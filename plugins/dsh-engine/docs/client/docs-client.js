@@ -23,6 +23,8 @@ import {Conversion} from './conversion.js'
   // P13-W152：侧栏运行流投影（A1298）与封闭封套（A0861/M016）同构建内联。
   import { createRevisionRun, createRevisionRunTransport, createClientToolCallOwner } from './revision-run.js'
   import { buildEnvelope, validateEnvelope } from '../editor-context.mjs'
+  // P06-W06（A0370）：人工列值校验纯函数（服务端/客户端同一实现，无 Node 依赖）。
+  import { validateManualValue } from '../extracts-manual.mjs'
   const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   const API = '/v1/dsh/plugin-api/api/juscite-docs/'
   async function api(action, body) {
@@ -3940,6 +3942,8 @@ import {Conversion} from './conversion.js'
           h(DocAiPanel, { key: 'doc-ai-' + (current ? current.id : 'none'), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
           h(MatrixPage, { key: 'matrix-page', api, current }),
           h(MatrixReviewPage, { key: 'matrix-review-page', api, current }),
+          // P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取字段集编辑器、运行进度格、人工复核队列与三轴克隆确认。
+          h(ExtractsPage, { key: 'extracts-page', api, current }),
           h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
             const drafting = event.nativeEvent.submitter?.value === 'draft'
@@ -7814,8 +7818,415 @@ import {Conversion} from './conversion.js'
       notice !== '' ? h('span', { role: 'status', 'data-export-word-notice': '1', style: { color: 'var(--ds-faint, #667085)', fontSize: '11px' } }, notice) : null)
   }
 
+  // ── P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取字段集编辑器、运行视图、人工复核队列、三轴克隆确认 ──
+  const EXTRACT_MANUAL_TYPES = ['STRING', 'TEXT', 'BOOLEAN', 'INTEGER', 'FLOAT', 'DATE', 'DATETIME', 'URL', 'EMAIL', 'CHOICE', 'MULTI_CHOICE', 'JSON']
+  const EXTRACT_QUEUE_FILTERS = [['all', '全部'], ['pending', '待复核'], ['approved', '已批准'], ['rejected', '已拒绝'], ['failed', '失败/中断'], ['manual_pending', '人工待录']]
+  const extractFormatValue = (value, has = true) => {
+    if (!has) return '（无）'
+    if (value === null) return 'null'
+    if (typeof value === 'string') return value
+    try { return JSON.stringify(value) } catch { return String(value) }
+  }
+  const extractEmptyColumn = () => ({
+    id: '', name: '新列', type: 'model', query: '', matchText: '', mustContainText: '', outputType: 'text',
+    limitToLabel: '', instructions: '', extractIsList: false, taskName: 'doc_extract_query_task',
+    dataType: '', validationConfig: {}, helpText: '',
+  })
+  const extractColumnConfig = column => (column && column.validationConfig && typeof column.validationConfig === 'object' && !Array.isArray(column.validationConfig) ? column.validationConfig : {})
+  const extractReviewState = cell => {
+    if (cell?.rejectedBy) return 'rejected'
+    if (cell?.approvedBy) return 'approved'
+    if (['failed', 'interrupted'].includes(cell?.status)) return 'failed'
+    if (cell?.status === 'manual_pending') return 'manual_pending'
+    if (['completed', 'not_found'].includes(cell?.status)) return 'pending'
+    return cell?.status || 'queued'
+  }
+  const extractParseEditValue = (cell, text) => {
+    const raw = typeof text === 'string' ? text : ''
+    const dataType = cell?.column?.dataType || ''
+    if (cell?.columnType === 'manual') {
+      const trimmed = raw.trim()
+      if (dataType === 'BOOLEAN') return trimmed === 'true' ? true : trimmed === 'false' ? false : raw
+      if (['INTEGER', 'FLOAT'].includes(dataType)) return trimmed !== '' && Number.isFinite(Number(trimmed)) ? Number(trimmed) : raw
+      if (dataType === 'JSON') { try { return JSON.parse(raw) } catch { return raw } }
+      if (dataType === 'MULTI_CHOICE') {
+        try { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) return parsed } catch { /* 逗号分隔回退 */ }
+        return raw.split(/[,，]/).map(item => item.trim()).filter(Boolean)
+      }
+      return raw
+    }
+    const trimmed = raw.trim()
+    if (trimmed === '') return ''
+    if (/^["{\[]/.test(trimmed) || /^(true|false|null|-?\d+(\.\d+)?)$/.test(trimmed)) {
+      try { return JSON.parse(trimmed) } catch { return raw }
+    }
+    return raw
+  }
+  const extractPrecheck = (cell, text) => (cell?.columnType === 'manual' ? validateManualValue(cell.column || {}, extractParseEditValue(cell, text)) : null)
+
+  /** 字段集编辑器：字段集选择/新建/保存 + 列增删排序 + 模型列 schema 与人工列规则表单。 */
+  function renderFieldsetEditor({ fieldsets = [], selectedId = '', draft = { title: '', description: '', columns: [] }, busy = false, error = '', notice = '', onSelect, onNew, onSave, onDraft = () => {} } = {}) {
+    const columns = Array.isArray(draft.columns) ? draft.columns : []
+    const patchDraft = patch => onDraft({ ...draft, ...patch })
+    const patchColumn = (index, patch) => patchDraft({ columns: columns.map((column, i) => (i === index ? { ...column, ...patch } : column)) })
+    const patchConfig = (index, patch) => patchColumn(index, { validationConfig: { ...extractColumnConfig(columns[index]), ...patch } })
+    const moveColumn = (index, delta) => {
+      const target = index + delta
+      if (target < 0 || target >= columns.length) return
+      const next = columns.slice()
+      const [item] = next.splice(index, 1)
+      next.splice(target, 0, item)
+      patchDraft({ columns: next })
+    }
+    const removeColumn = index => patchDraft({ columns: columns.filter((_, i) => i !== index) })
+    const addColumn = () => patchDraft({ columns: [...columns, extractEmptyColumn()] })
+    const renderManualRules = (column, index) => {
+      const config = extractColumnConfig(column)
+      const dataType = column.dataType || 'TEXT'
+      const updateValue = key => event => {
+        const raw = event.target.value.trim(), next = { ...extractColumnConfig(columns[index]) }
+        if (raw === '') delete next[key]
+        else if (['DATE', 'DATETIME'].includes(dataType)) next[key] = raw
+        else next[key] = Number.isFinite(Number(raw)) ? Number(raw) : raw
+        patchColumn(index, { validationConfig: next })
+      }
+      const updateLength = key => event => {
+        const raw = event.target.value.trim(), next = { ...extractColumnConfig(columns[index]) }
+        if (raw === '') delete next[key]
+        else if (Number.isSafeInteger(Number(raw)) && Number(raw) >= 0) next[key] = Number(raw)
+        patchColumn(index, { validationConfig: next })
+      }
+      return h('div', { className: 'jd-column-editor', 'data-extract-column-manual-rules': index },
+        h('div', { className: 'jd-cr-row' },
+          h('select', { value: dataType, 'data-extract-column-data-type': index, 'aria-label': '人工数据类型 ' + index, onChange: event => patchColumn(index, { dataType: event.target.value }) },
+            EXTRACT_MANUAL_TYPES.map(type => h('option', { key: type, value: type }, type))),
+          h('label', null, h('input', { type: 'checkbox', checked: config.required === true, 'data-extract-column-required': index, onChange: event => patchConfig(index, { required: event.target.checked }) }), '必填'),
+          h('input', { type: 'text', value: config.min_value ?? '', placeholder: dataType === 'DATE' ? 'min YYYY-MM-DD' : 'min_value', 'data-extract-column-min-value': index, onChange: updateValue('min_value') }),
+          h('input', { type: 'text', value: config.max_value ?? '', placeholder: dataType === 'DATE' ? 'max YYYY-MM-DD' : 'max_value', 'data-extract-column-max-value': index, onChange: updateValue('max_value') })),
+        h('div', { className: 'jd-cr-row' },
+          h('input', { type: 'text', value: config.min_length ?? '', placeholder: 'min_length', 'data-extract-column-min-length': index, onChange: updateLength('min_length') }),
+          h('input', { type: 'text', value: config.max_length ?? '', placeholder: 'max_length', 'data-extract-column-max-length': index, onChange: updateLength('max_length') }),
+          h('input', { type: 'text', value: Array.isArray(config.choices) ? config.choices.join(', ') : '', placeholder: 'choices（逗号分隔，CHOICE/MULTI_CHOICE 必填）', 'data-extract-column-choices': index, onChange: event => { const next = { ...extractColumnConfig(columns[index]) }; const list = event.target.value.split(/[,，]/).map(item => item.trim()).filter(Boolean); if (list.length) next.choices = list; else delete next.choices; patchColumn(index, { validationConfig: next }) } }),
+          h('input', { type: 'text', value: config.regex_pattern ?? '', placeholder: 'regex_pattern（可选）', 'data-extract-column-regex': index, onChange: event => { const next = { ...extractColumnConfig(columns[index]) }; const raw = event.target.value; if (raw === '') delete next.regex_pattern; else next.regex_pattern = raw; patchColumn(index, { validationConfig: next }) } })),
+        h('p', { className: 'jd-muted' }, '人工录入只经 validateManualValue 校验（模型零调用）；false/0/空串/null/缺字段区分，必填只拒 null 与缺字段；金额用精确文本或整数分。'))
+    }
+    const renderModelRules = (column, index) => h('div', { className: 'jd-column-editor', 'data-extract-column-model-rules': index },
+      h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', value: column.query || '', placeholder: 'query 抽取问题', 'data-extract-column-query': index, onChange: event => patchColumn(index, { query: event.target.value }) }),
+        h('input', { type: 'text', value: column.matchText || '', placeholder: 'match_text 精确匹配', 'data-extract-column-match-text': index, onChange: event => patchColumn(index, { matchText: event.target.value }) }),
+        h('input', { type: 'text', value: column.mustContainText || '', placeholder: 'must_contain_text', 'data-extract-column-must-contain': index, onChange: event => patchColumn(index, { mustContainText: event.target.value }) }),
+        h('input', { type: 'text', value: column.outputType || 'text', placeholder: 'output_type', 'data-extract-column-output-type': index, onChange: event => patchColumn(index, { outputType: event.target.value }) }),
+        h('input', { type: 'text', value: column.limitToLabel || '', placeholder: 'limit_to_label', 'data-extract-column-limit-label': index, onChange: event => patchColumn(index, { limitToLabel: event.target.value }) }),
+        h('label', null, h('input', { type: 'checkbox', checked: column.extractIsList === true, 'data-extract-column-is-list': index, onChange: event => patchColumn(index, { extractIsList: event.target.checked }) }), '列表 extract_is_list')),
+      h('textarea', { rows: 2, value: column.instructions || '', placeholder: 'instructions（列提示/抽取要求）', 'data-extract-column-instructions': index, onChange: event => patchColumn(index, { instructions: event.target.value }) }))
+    return h('section', { className: 'jd-stage', 'data-extracts-fieldset-editor': '1' },
+      h('div', { className: 'jd-stage-head' },
+        h('div', null,
+          h('h2', null, '字段集与列定义 ', h('span', null, fieldsets.length + ' 个字段集')),
+          h('p', { className: 'jd-muted' }, '模型列：query/match_text/must_contain_text/output_type/instructions/limit_to_label/extract_is_list；人工列：data_type 与 required/range/length/choice 规则。改 schema 后旧运行仍用自己的列快照。')),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: selectedId || '', 'data-extracts-fieldset-select': '1', 'aria-label': '选择字段集', onChange: event => onSelect && onSelect(event.target.value) },
+            h('option', { value: '' }, '（新建字段集）'),
+            fieldsets.map(item => h('option', { key: item.id, value: item.id }, item.title + ' · ' + (item.columns || []).length + ' 列'))),
+          h('button', { type: 'button', disabled: busy, 'data-extracts-fieldset-new': '1', onClick: () => onNew && onNew() }, '新建字段集'),
+          h('button', { type: 'button', disabled: busy, 'data-extracts-fieldset-save': '1', onClick: () => onSave && onSave(draft) }, busy ? '保存中…' : '保存字段集'))),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', value: draft.title || '', placeholder: '字段集标题', 'aria-label': '字段集标题', 'data-extracts-fieldset-title': '1', onChange: event => patchDraft({ title: event.target.value }) }),
+        h('input', { type: 'text', value: draft.description || '', placeholder: '说明（可选）', 'aria-label': '字段集说明', 'data-extracts-fieldset-description': '1', onChange: event => patchDraft({ description: event.target.value }) })),
+      columns.map((column, index) => {
+        const type = column.type === 'manual' ? 'manual' : 'model'
+        return h('article', { key: column.id || ('new-column-' + index), className: 'jd-change', 'data-extract-column': index, 'data-extract-column-type': type },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, '#' + index + ' ' + (column.name || '')), h('span', null, column.id ? '列 id ' + column.id : '新列')),
+          h('div', { className: 'jd-cr-row' },
+            h('input', { type: 'text', value: column.name || '', placeholder: '列名', 'aria-label': '列名 ' + index, 'data-extract-column-name': index, onChange: event => patchColumn(index, { name: event.target.value }) }),
+            h('select', { value: type, 'data-extract-column-type-select': index, 'aria-label': '列类型 ' + index, onChange: event => patchColumn(index, { type: event.target.value, ...(event.target.value === 'manual' ? { dataType: column.dataType || 'TEXT', validationConfig: extractColumnConfig(column) } : {}) }) },
+              h('option', { value: 'model' }, '模型列（Pi 回合）'), h('option', { value: 'manual' }, '人工录入列')),
+            h('button', { type: 'button', disabled: busy || index === 0, 'data-extract-column-up': index, onClick: () => moveColumn(index, -1) }, '上移'),
+            h('button', { type: 'button', disabled: busy || index === columns.length - 1, 'data-extract-column-down': index, onClick: () => moveColumn(index, 1) }, '下移'),
+            h('button', { type: 'button', disabled: busy, 'data-extract-column-remove': index, onClick: () => removeColumn(index) }, '删除列')),
+          type === 'manual' ? renderManualRules(column, index) : renderModelRules(column, index))
+      }),
+      h('div', { className: 'jd-actions' }, h('button', { type: 'button', disabled: busy, 'data-extract-column-add': '1', onClick: addColumn }, '新增列')),
+      error ? h('p', { className: 'jd-error', role: 'alert', 'data-extracts-fieldset-error': '1' }, error) : null,
+      notice ? h('p', { className: 'jd-notice', role: 'status', 'data-extracts-fieldset-notice': '1' }, notice) : null)
+  }
+
+  /** 人工复核队列 + 运行视图（doc×column 进度格）+ 克隆迭代三轴差异确认。 */
+  function renderDatacellQueue({ run = null, runs = [], filter = 'all', busy = false, error = '', notice = '', drafts = {}, prechecks = {}, cloneAxis = 'MODEL', cloneDocIds = '', clonePreview = null, cloning = false, actor = 'local', onFilter, onSelectRun, onRefresh, onCancelRun, onRetryCell, onDraftChange, onPrecheck, onReview, onLocateSource, onCloneAxis, onCloneDocIds, onClonePreview, onCloneConfirm } = {}) {
+    const cells = Array.isArray(run?.cells) ? run.cells : []
+    const counts = run?.counts || {}
+    const filtered = filter === 'all' ? cells : cells.filter(cell => extractReviewState(cell) === filter)
+    const columns = []
+    for (const cell of cells) if (cell.columnId && !columns.some(item => item.id === cell.columnId)) columns.push({ id: cell.columnId, name: cell.columnName || cell.columnId, index: cell.columnIndex })
+    columns.sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    const documents = []
+    for (const cell of cells) if (cell.documentId && !documents.includes(cell.documentId)) documents.push(cell.documentId)
+    const cellAt = (documentId, columnId) => cells.find(cell => cell.documentId === documentId && cell.columnId === columnId)
+    const locate = (cell, action, extra) => onReview && onReview(cell, action, { actor, expectedRevision: cell.expectedRevision, ...extra })
+    const runView = run && h('div', { 'data-extract-run-view': '1' },
+      h('div', { className: 'jd-cr-row', 'data-extract-run-summary': '1' },
+        h('strong', null, run.name || run.id),
+        h('span', { 'data-extract-run-status': run.status }, '状态 ' + run.status),
+        h('span', { 'data-extract-run-counts': '1' }, Object.entries(counts).filter(([key]) => key !== 'total').map(([key, value]) => key + '=' + value).join(' · ')),
+        h('span', { className: 'jd-muted' }, '父运行 ' + (run.parentRunId || '（根）') + ' · 迭代轴 ' + (run.axis || '—') + ' · 模型快照 ' + (run.modelSnapshot?.model || '—'))),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || ['completed', 'cancelled'].includes(run.status), 'data-extract-run-cancel': '1', onClick: () => onCancelRun && onCancelRun(run.id) }, '取消运行'),
+        h('button', { type: 'button', disabled: busy, 'data-extract-run-refresh': '1', onClick: () => onRefresh && onRefresh(run.id) }, '刷新进度')),
+      h('div', { className: 'jd-matrix-table-wrap', 'data-extract-progress-grid': '1' },
+        h('table', { className: 'jd-matrix-table' },
+          h('thead', null, h('tr', null, h('th', null, '文书 / 列'), columns.map(column => h('th', { key: column.id }, column.name)))),
+          h('tbody', null, documents.map(documentId => h('tr', { key: documentId, 'data-extract-progress-row': documentId },
+            h('th', null, documentId + ' · r' + (cellAt(documentId, columns[0]?.id)?.sourceRevision ?? '—')),
+            columns.map(column => {
+              const cell = cellAt(documentId, column.id)
+              if (!cell) return h('td', { key: column.id, 'data-extract-progress-cell': documentId + ':' + column.id }, '—')
+              const state = extractReviewState(cell)
+              return h('td', { key: column.id, 'data-extract-progress-cell': cell.id, 'data-extract-progress-status': cell.status, 'data-extract-progress-review': state },
+                h('div', null, cell.status + ' / ' + state),
+                h('small', { className: 'jd-muted' }, extractFormatValue(cell.hasCorrected ? cell.correctedData : cell.data, cell.hasCorrected || cell.hasData)),
+                cell.sources?.length ? h('small', { className: 'jd-muted', 'data-extract-progress-sources': cell.sources.length }, '来源 ' + cell.sources.length + (cell.sourceVerified ? ' 已核实' : ' 未核实')) : null,
+                cell.llmLog?.turnId ? h('small', { className: 'jd-muted', 'data-extract-progress-turn': cell.llmLog.turnId }, 'turn ' + cell.llmLog.turnId) : null)
+            })))))),
+      h('div', { 'data-datacell-queue': '1' },
+        h('div', { className: 'jd-actions' }, EXTRACT_QUEUE_FILTERS.map(([key, label]) => h('button', { key, type: 'button', 'aria-pressed': filter === key ? 'true' : 'false', disabled: filter === key, 'data-datacell-filter': key, onClick: () => onFilter && onFilter(key) }, label + '（' + (key === 'all' ? cells.length : cells.filter(cell => extractReviewState(cell) === key).length) + '）'))),
+        filtered.length === 0 ? h('p', { className: 'jd-muted', 'data-datacell-empty': '1' }, '该筛选下没有数据格。') : null,
+        filtered.map(cell => {
+          const state = extractReviewState(cell)
+          const draft = drafts[cell.id]
+          const precheck = prechecks[cell.id] || null
+          const sources = Array.isArray(cell.sources) ? cell.sources : []
+          return h('article', { key: cell.id, className: 'jd-change', 'data-datacell-cell': cell.id, 'data-datacell-status': cell.status, 'data-datacell-review-state': state, 'data-datacell-column': cell.columnName, 'data-datacell-document': cell.documentId, 'data-datacell-manual': cell.columnType === 'manual' ? '1' : '0' },
+            h('div', { className: 'jd-change-meta' }, h('strong', null, cell.columnName + ' · ' + cell.documentId), h('span', null, (cell.columnType === 'manual' ? '人工列' : '模型列') + ' · r' + cell.sourceRevision + ' · ' + state + ' / ' + cell.status)),
+            h('div', { className: 'jd-cr-row' },
+              h('span', { 'data-datacell-original': '1' }, '原值：' + extractFormatValue(cell.data, cell.hasData)),
+              h('span', { 'data-datacell-corrected': '1' }, '更正：' + extractFormatValue(cell.correctedData, cell.hasCorrected))),
+            cell.error || cell.errorCode ? h('p', { className: 'jd-error', 'data-datacell-error': '1' }, (cell.errorCode || 'error') + '：' + (cell.error || '')) : null,
+            cell.columnType !== 'manual' && ['failed', 'interrupted'].includes(cell.status) ? h('button', { type: 'button', disabled: busy, 'data-datacell-retry': cell.id, onClick: () => onRetryCell && onRetryCell(cell) }, '重试') : null,
+            h('div', { 'data-datacell-sources': '1' },
+              h('small', { className: 'jd-muted' }, '来源（' + (sources.length ? (cell.sourceVerified ? '已核实' : '含未核实 unverified') : '无来源') + '）'),
+              sources.map((source, index) => h('div', { key: 'src-' + index, className: 'jd-cr-row', 'data-datacell-source': index, 'data-datacell-source-verified': source.verified ? '1' : '0' },
+                h('span', null, (source.verified ? '已核实' : 'unverified') + ' · ' + source.documentId + ' r' + source.revision + ' · 引文「' + (source.quote || '') + '」' + (source.span ? ' · span[' + source.span.start + ',' + source.span.end + ']' : ' · span 缺失')),
+                onLocateSource ? h('button', { type: 'button', 'data-datacell-locate-source': index, onClick: () => onLocateSource(cell, source) }, '定位来源') : null))),
+            h('div', { className: 'jd-cr-row', 'data-datacell-llm-log': '1' },
+              h('small', { className: 'jd-muted' }, '执行记录：' + (cell.llmLog?.transport || cell.llmLog?.mode || '—') + (cell.llmLog?.threadId ? ' · thread ' + cell.llmLog.threadId : '') + (cell.llmLog?.turnId ? ' · turn ' + cell.llmLog.turnId : '') + (cell.llmLog?.model ? ' · model ' + cell.llmLog.model : '') + ' · 尝试 ' + cell.attempts)),
+            h('div', { className: 'jd-actions' },
+              h('button', { type: 'button', disabled: busy || state === 'approved', 'aria-pressed': state === 'approved' ? 'true' : 'false', 'data-datacell-approve': cell.id, onClick: () => locate(cell, 'approve') }, state === 'approved' ? '已批准' : '批准'),
+              h('button', { type: 'button', disabled: busy || state === 'rejected', 'aria-pressed': state === 'rejected' ? 'true' : 'false', 'data-datacell-reject': cell.id, onClick: () => locate(cell, 'reject', { reason: (drafts[cell.id + ':reason'] || '') }) }, state === 'rejected' ? '已拒绝' : '拒绝')),
+            h('div', { className: 'jd-cr-row' },
+              h('textarea', { rows: 2, value: draft ?? '', placeholder: cell.columnType === 'manual' ? '人工录入/更正（' + (cell.column?.dataType || '') + '）' : 'corrected_json 更正値', 'data-datacell-edit-input': cell.id, onChange: event => { const text = event.target.value; if (onDraftChange) onDraftChange(cell, text); if (onPrecheck) onPrecheck(cell, text) } }),
+              h('button', { type: 'button', disabled: busy || Boolean(precheck && precheck.ok === false), 'data-datacell-edit': cell.id, onClick: () => locate(cell, 'edit', { value: extractParseEditValue(cell, draft ?? '') }) }, '提交更正')),
+            precheck ? h('p', { className: precheck.ok ? 'jd-muted' : 'jd-error', role: precheck.ok ? undefined : 'alert', 'data-datacell-precheck': precheck.ok ? 'ok' : 'error', 'data-datacell-precheck-code': precheck.code || '' }, '预检：' + (precheck.ok ? '通过' : precheck.code + ' ' + precheck.message)) : null,
+            h('div', { 'data-datacell-history': '1' },
+              h('small', { className: 'jd-muted' }, '历史 ' + (cell.history || []).length + ' 条'),
+              (cell.history || []).slice(-4).map((entry, index) => h('div', { key: 'hist-' + index, className: 'jd-muted' }, (entry.action || '') + ' · ' + (entry.actor || '') + ' · ' + (entry.at || '') + (entry.clearedApproval ? ' · 旧批准置待复核' : '')))))
+        })))
+    const clonePanel = run ? h('div', { className: 'jd-stage', 'data-extract-clone-entry': '1' },
+      h('h2', null, '克隆迭代（三轴差异确认）', h('span', null, '新 run 引用父 run，不改父')),
+      h('div', { className: 'jd-cr-row' },
+        h('select', { value: cloneAxis, 'data-extract-clone-axis': '1', 'aria-label': '克隆轴', onChange: event => onCloneAxis && onCloneAxis(event.target.value) },
+          h('option', { value: 'MODEL' }, 'MODEL：换模型快照（列/文书不变）'),
+          h('option', { value: 'DOCUMENT_VERSIONS' }, 'DOCUMENT_VERSIONS：文书取当前 revision'),
+          h('option', { value: 'FIELDSET' }, 'FIELDSET：克隆字段集列')),
+        h('input', { type: 'text', value: cloneDocIds, placeholder: '可选：换文档集（逗号分隔 documentId）', 'data-extract-clone-docs': '1', onChange: event => onCloneDocIds && onCloneDocIds(event.target.value) }),
+        h('button', { type: 'button', disabled: busy, 'data-extract-clone-preview': '1', onClick: () => onClonePreview && onClonePreview() }, '预览三轴差异'),
+        h('button', { type: 'button', disabled: busy || cloning, 'data-extract-clone-confirm': '1', onClick: () => onCloneConfirm && onCloneConfirm() }, cloning ? '克隆中…' : '确认克隆')),
+      h('div', { 'data-extract-clone-diff': '1' },
+        h('span', { 'data-extract-clone-diff-fieldset': clonePreview?.fieldsetChanged ? '1' : '0' }, '字段集：' + (clonePreview?.fieldsetChanged ? '克隆新字段集（列覆盖）' : '同父字段集快照')),
+        h('span', { 'data-extract-clone-diff-model': clonePreview?.modelChanged ? '1' : '0' }, '模型：' + (clonePreview?.modelChanged ? '新模型快照' : '沿用父模型快照')),
+        h('span', { 'data-extract-clone-diff-documents': clonePreview?.documentsChanged ? '1' : '0' }, '文书：' + (clonePreview?.documentsChanged ? (clonePreview?.documents?.length || 0) + ' 份新快照' : '同父文书/版本')),
+        clonePreview?.fallbacks?.length ? h('span', { className: 'jd-error', 'data-extract-clone-fallbacks': clonePreview.fallbacks.length }, '版本缺失回退 ' + clonePreview.fallbacks.length + ' 份（保旧并显示）') : null,
+        clonePreview?.documents?.length ? h('span', { className: 'jd-muted' }, '新文档：' + clonePreview.documents.map(item => item.documentId + '@r' + item.revision).join('、')) : null)) : null
+    return h('section', { className: 'jd-stage', 'data-extracts-queue-panel': '1' },
+      h('div', { className: 'jd-cr-row' },
+        h('select', { value: run?.id || '', 'data-extract-run-select': '1', 'aria-label': '选择抽取运行', onChange: event => onSelectRun && onSelectRun(event.target.value) },
+          h('option', { value: '' }, '选择抽取运行…'),
+          runs.map(item => h('option', { key: item.id, value: item.id }, (item.name || item.id) + ' · ' + item.status + ' · ' + (item.documentIds || []).length + ' 文书'))),
+        h('button', { type: 'button', disabled: busy, 'data-extract-runs-refresh': '1', onClick: () => onRefresh && onRefresh(run?.id) }, '刷新列表')),
+      runView || h('p', { className: 'jd-muted', 'data-extract-no-run': '1' }, '尚未选择抽取运行。'),
+      clonePanel,
+      error ? h('p', { className: 'jd-error', role: 'alert', 'data-extracts-queue-error': '1' }, error) : null,
+      notice ? h('p', { className: 'jd-notice', role: 'status', 'data-extracts-queue-notice': '1' }, notice) : null)
+  }
+
+  /** 抽取页：字段集编辑器 + 发起运行 + 进度格 + 人工复核队列 + 三轴克隆。 */
+  function ExtractsPage({ api, current } = {}) {
+    const [fieldsets, setFieldsets] = useState([])
+    const [selectedFieldsetId, setSelectedFieldsetId] = useState('')
+    const [draft, setDraft] = useState({ title: '', description: '', columns: [] })
+    const [runs, setRuns] = useState([])
+    const [selectedRunId, setSelectedRunId] = useState('')
+    const [run, setRun] = useState(null)
+    const [filter, setFilter] = useState('all')
+    const [drafts, setDrafts] = useState({})
+    const [prechecks, setPrechecks] = useState({})
+    const [cloneAxis, setCloneAxis] = useState('MODEL')
+    const [cloneDocIds, setCloneDocIds] = useState('')
+    const [clonePreview, setClonePreview] = useState(null)
+    const [newRunDocs, setNewRunDocs] = useState(current?.id || '')
+    const [busy, setBusy] = useState(false)
+    const [cloning, setCloning] = useState(false)
+    const [fieldsetError, setFieldsetError] = useState('')
+    const [fieldsetNotice, setFieldsetNotice] = useState('')
+    const [queueError, setQueueError] = useState('')
+    const [queueNotice, setQueueNotice] = useState('')
+    const alive = useRef(true)
+    useEffect(() => () => { alive.current = false }, [])
+    const loadFieldsets = async () => {
+      const result = await api('extracts/fieldsets')
+      const list = result.fieldsets || []
+      if (alive.current) setFieldsets(list)
+      return list
+    }
+    const loadRuns = async () => {
+      const result = await api('extracts/runs')
+      const list = result.runs || []
+      if (alive.current) setRuns(list)
+      return list
+    }
+    const loadRun = async id => {
+      if (!id) { if (alive.current) { setRun(null); setSelectedRunId('') } return null }
+      const result = await api('extracts/runs/item?id=' + encodeURIComponent(id))
+      if (alive.current) { setRun(result.run || null); setSelectedRunId(id) }
+      return result.run
+    }
+    useEffect(() => {
+      loadFieldsets().catch(failure => alive.current && setFieldsetError(failure.message || String(failure)))
+      loadRuns().then(list => { if (list[0]) return loadRun(list[0].id) }).catch(failure => alive.current && setQueueError(failure.message || String(failure)))
+    }, [])
+    const selectFieldset = id => {
+      setSelectedFieldsetId(id)
+      const hit = (fieldsets || []).find(item => item.id === id)
+      if (hit) setDraft(JSON.parse(JSON.stringify(hit))), setFieldsetError(''), setFieldsetNotice('')
+      else setDraft({ title: '', description: '', columns: [] })
+    }
+    const newFieldset = () => { setSelectedFieldsetId(''); setDraft({ title: '', description: '', columns: [extractEmptyColumn()] }); setFieldsetError(''); setFieldsetNotice('') }
+    const saveFieldset = async source => {
+      setBusy(true); setFieldsetError(''); setFieldsetNotice('')
+      try {
+        const input = source || draft
+        const payload = { title: input.title || '', description: input.description || '', columns: (input.columns || []).map(column => ({ ...column, ...(column.id ? { id: column.id } : {}) })) }
+        if (selectedFieldsetId) payload.id = selectedFieldsetId
+        const result = await api('extracts/fieldsets', payload)
+        const saved = result.fieldset
+        await loadFieldsets()
+        if (alive.current) { setSelectedFieldsetId(saved.id); setDraft(JSON.parse(JSON.stringify(saved))); setFieldsetNotice('字段集已保存：' + saved.title + '（' + saved.columns.length + ' 列）') }
+      } catch (failure) { if (alive.current) setFieldsetError(failure.message || String(failure)) }
+      finally { if (alive.current) setBusy(false) }
+    }
+    const startRun = async () => {
+      setBusy(true); setQueueError(''); setQueueNotice('')
+      try {
+        const fieldsetId = selectedFieldsetId || (draft.id || '')
+        if (!fieldsetId) throw new Error('请先保存字段集')
+        const documentIds = String(newRunDocs || current?.id || '').split(/[,，\s]+/).map(item => item.trim()).filter(Boolean)
+        if (!documentIds.length) throw new Error('请填写要抽取的文书 id')
+        const result = await api('extracts/runs', { fieldsetId, documentIds, autoStart: true })
+        await loadRuns()
+        if (alive.current) { setRun(result.run); setSelectedRunId(result.run.id); setQueueNotice('已创建并启动运行 ' + result.run.id) }
+      } catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+      finally { if (alive.current) setBusy(false) }
+    }
+    const refreshRun = async id => {
+      try { await loadRun(id || selectedRunId); await loadRuns() }
+      catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+    }
+    const cancelRun = async id => {
+      setBusy(true); setQueueError(''); setQueueNotice('')
+      try {
+        const result = await api('extracts/runs/cancel', { runId: id, reason: 'user_cancel' })
+        if (alive.current) { if (result.run) setRun(result.run); setQueueNotice('运行已取消：interrupted ' + (result.interrupted || 0) + ' 格，未跑格保持未跑') }
+        await loadRuns()
+      } catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+      finally { if (alive.current) setBusy(false) }
+    }
+    const retryCell = async cell => {
+      setBusy(true); setQueueError(''); setQueueNotice('')
+      try {
+        const result = await api('extracts/cells/retry', { cellId: cell.id })
+        if (alive.current) { if (result.run) setRun(result.run); setQueueNotice('已重试单元格 ' + cell.id + '：' + (result.cell?.status || '')) }
+        await loadRuns()
+      } catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+      finally { if (alive.current) setBusy(false) }
+    }
+    const changeDraft = (cell, text) => {
+      setDrafts(previous => ({ ...previous, [cell.id]: text }))
+      const check = extractPrecheck(cell, text)
+      setPrechecks(previous => { const next = { ...previous }; if (check) next[cell.id] = check; else delete next[cell.id]; return next })
+    }
+    const precheckCell = (cell, text) => {
+      const check = extractPrecheck(cell, text)
+      setPrechecks(previous => { const next = { ...previous }; if (check) next[cell.id] = check; else delete next[cell.id]; return next })
+    }
+    const review = async (cell, action, payload) => {
+      setQueueError(''); setQueueNotice('')
+      const body = { cellId: cell.id, action, actor: payload.actor || 'local', expectedRevision: payload.expectedRevision, ...payload }
+      if (action === 'edit' && cell.columnType === 'manual') {
+        const check = validateManualValue(cell.column || {}, body.value)
+        setPrechecks(previous => ({ ...previous, [cell.id]: check }))
+        if (!check.ok) { setQueueError('预检拒绝 ' + check.code + '：' + check.message); return }
+      }
+      setBusy(true)
+      try {
+        const result = await api('extracts/cells/review', body)
+        if (alive.current) {
+          setQueueNotice('复核已记录：' + action + '（' + (result.cell?.approvedBy || result.cell?.rejectedBy || result.cell?.reviewAction || '') + '）')
+          setDrafts(previous => { const next = { ...previous }; delete next[cell.id]; return next })
+          setPrechecks(previous => { const next = { ...previous }; delete next[cell.id]; return next })
+        }
+        await loadRun(selectedRunId)
+        await loadRuns()
+      } catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+      finally { if (alive.current) setBusy(false) }
+    }
+    const locateSource = (cell, source) => {
+      setQueueNotice('来源定位：' + source.documentId + ' r' + source.revision + (source.span ? ' · 段 [' + source.span.start + ',' + source.span.end + ']' : ' · 缺 span') + ' · 引文「' + (source.quote || '') + '」' + (source.verified ? '（已核实）' : '（未核实 unverified）'))
+    }
+    const previewClone = () => {
+      if (!run) return
+      const ids = String(cloneDocIds || '').split(/[,，\s]+/).map(item => item.trim()).filter(Boolean)
+      setClonePreview({
+        axis: cloneAxis,
+        fieldsetChanged: cloneAxis === 'FIELDSET',
+        modelChanged: cloneAxis === 'MODEL',
+        documentsChanged: ids.length > 0 || cloneAxis === 'DOCUMENT_VERSIONS',
+        documents: ids.length ? ids.map(id => ({ documentId: id, revision: 'current' })) : (run.documents || []).map(doc => ({ documentId: doc.documentId, revision: cloneAxis === 'DOCUMENT_VERSIONS' ? 'current' : doc.revision })),
+        fallbacks: [],
+      })
+    }
+    const confirmClone = async () => {
+      if (!run) return
+      setCloning(true); setQueueError(''); setQueueNotice('')
+      try {
+        const ids = String(cloneDocIds || '').split(/[,，\s]+/).map(item => item.trim()).filter(Boolean)
+        const body = { sourceRunId: run.id, axis: cloneAxis, ...(ids.length ? { documentIds: ids } : {}) }
+        const result = await api('extracts/runs/clone', body)
+        if (alive.current) {
+          setRun(result.run); setSelectedRunId(result.run.id)
+          setClonePreview({ axis: result.axis, fieldsetChanged: Boolean(result.diffs?.fieldset), modelChanged: Boolean(result.diffs?.model), documentsChanged: Boolean(result.diffs?.documents), documents: result.run.documents || [], fallbacks: result.fallbacks || [] })
+          setQueueNotice('已克隆迭代：' + result.axis + ' 轴新 run ' + result.run.id + '；父 run 未修改' + (result.fallbacks?.length ? '（版本缺失回退 ' + result.fallbacks.length + ' 份）' : ''))
+        }
+        await loadRuns()
+      } catch (failure) { if (alive.current) setQueueError(failure.message || String(failure)) }
+      finally { if (alive.current) setCloning(false) }
+    }
+    return h('section', { className: 'jd-stage', 'data-extracts-page': '1' },
+      h('h2', null, '字段集抽取与人工复核', h('span', null, '字段集 → doc×column 运行 → 人工复核 → 克隆迭代')),
+      renderFieldsetEditor({ fieldsets, selectedId: selectedFieldsetId, draft, busy, error: fieldsetError, notice: fieldsetNotice, onSelect: selectFieldset, onNew: newFieldset, onSave: saveFieldset, onDraft: setDraft }),
+      h('div', { className: 'jd-cr-row', 'data-extract-run-create': '1' },
+        h('input', { type: 'text', value: newRunDocs, placeholder: '要抽取的文书 id（逗号分隔；缺省当前文书）', 'data-extract-run-docs': '1', onChange: event => setNewRunDocs(event.target.value) }),
+        h('button', { type: 'button', disabled: busy || (!selectedFieldsetId && !draft.id), 'data-extract-run-start': '1', onClick: startRun }, '发起抽取运行')),
+      renderDatacellQueue({
+        run, runs, filter, busy, error: queueError, notice: queueNotice, drafts, prechecks, cloneAxis, cloneDocIds, clonePreview, cloning, actor: 'local',
+        onFilter: setFilter, onSelectRun: id => loadRun(id).catch(failure => setQueueError(failure.message || String(failure))),
+        onRefresh: refreshRun, onCancelRun: cancelRun, onRetryCell: retryCell,
+        onDraftChange: changeDraft, onPrecheck: precheckCell, onReview: review, onLocateSource: locateSource,
+        onCloneAxis: value => { setCloneAxis(value); setClonePreview(null) }, onCloneDocIds: value => { setCloneDocIds(value); setClonePreview(null) },
+        onClonePreview: previewClone, onCloneConfirm: confirmClone,
+      }))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

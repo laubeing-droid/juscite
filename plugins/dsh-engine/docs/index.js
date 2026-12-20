@@ -172,6 +172,8 @@ import { mountInlineCompletion } from './inline-completion.js'
 // P06-W51（A0047-A0057/A0082）：矩阵列内容层路由/工具（matrix.js：mountMatrixContent/registerMatrixContentTools：draft-prompt/export + cite_table_cells）。
 // P06-W03（A0046/A0049/A0125/A0126）：矩阵生成生命周期/表上聊天路由与 read_table_cells 工具（matrix.js：mountMatrixLifecycle/registerMatrixLifecycleTools）。
 import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, mountMatrixContent, registerMatrixContentTools, mountMatrixLifecycle, registerMatrixLifecycleTools, resolveModelCatalog } from './matrix.js'
+// P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取字段集/数据格/编排/复核（extracts.js；人工验证纯函数 extracts-manual.mjs）。
+import { createExtractsService, mountExtracts, registerExtractTools } from './extracts.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
 //（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
@@ -4233,6 +4235,18 @@ export function apply(ctx, config) {
     return json({...map(row),bytes:undefined,content:Buffer.from(row.bytes).toString('base64'),currentRevision:current.revision})
   })
   const governance=mountGovernance(ctx,{db,docs,apiRoute,businessRequest,lockState:docxService.lockState})
+  // P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取服务挂载（/extracts/* 路由 + extract_run_start/status 工具；
+  // 复核动作先过 docs 现治理 authorize：单用户本地按声明 actor，团队模式按宿主鉴权主体，撤权 403）。
+  const extracts=createExtractsService({
+    db,docs,docx:docxService,http:businessRequest,
+    authorize:async(documentId,action,actor,signal)=>{
+      if(!documentId)return actor||'local'
+      const principal=await governance.authorize(documentId,action==='approve'?'approve':'review',signal)
+      return principal?.local?(actor||principal.id||'local'):(principal?.id||'local')
+    },
+  })
+  mountExtracts({apiRoute,json,service:extracts})
+  registerExtractTools(ctx,{service:extracts,defineTool})
   mountConversion(ctx,{apiRoute,json,docs,docxService,governance,businessRequest,settings:{gotenberg:config?.conversion?.gotenberg||process.env.JUSCITE_GOTENBERG_URL}})
   mountApprovals(ctx,{db,docs,apiRoute,governance})
   mountPublicApprovals(ctx,{db,docs,apiRoute,governance})

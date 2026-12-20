@@ -8590,3 +8590,1078 @@ section('P06-W05', '矩阵决策模型：封闭问题判定、拒答回退、问
   }
 });
 
+
+// ---------------------------------------------------------------------------
+// P06-W06 抽取工程：字段集/数据格/迭代编排/人工复核与分块重组装
+// （合成字段集与文书 / 假 /v1/threads 传输 / 合成分片；隔离 rig，finally close。）
+// ---------------------------------------------------------------------------
+section('P06-W06', 'OpenContracts 抽取工程：字段集/人工验证/编排与复核互斥/三轴克隆/分块重组装', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, readFileSync, readdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { setTimeout: sleep } = await import('node:timers/promises');
+  const { validateManualValue } = await import('../plugins/dsh-engine/docs/extracts-manual.mjs');
+  const {
+    ChunkReassembler, ChunkReassemblyError, encodeTokenRanges, decodeTokenRanges, isSpanFormat, isCompactFormat,
+    compactAnnotationJson, expandAnnotationJson, iterPageAnnotations, offsetAnnotationJson, hasAnyTokens,
+  } = await import('../plugins/dsh-engine/docs/upstream/opencontracts/chunk-reassembler.mjs');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+  // 假 Pi /v1/threads 传输：POST thread → POST turn → GET turn 状态；支持完成/挂起/失败/interrupt。
+  const fake = { threadSeq: 0, turnSeq: 0, turns: new Map(), turnRequests: [], interrupts: [], handler: null };
+  const readReqBody = req => new Promise(done => { const chunks = []; req.on('data', chunk => chunks.push(chunk)); req.on('end', () => done(Buffer.concat(chunks).toString('utf8'))); });
+  const fakeThreads = async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/threads')) return false;
+    const send = (status, body) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); return true; };
+    if (req.method === 'POST' && url.pathname === '/v1/threads') {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      return send(200, { id: 'synthetic-thread-' + (++fake.threadSeq), title: body.title, mode: body.mode });
+    }
+    const turnPost = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+    if (req.method === 'POST' && turnPost) {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const threadId = decodeURIComponent(turnPost[1]);
+      const turnId = 'synthetic-turn-' + (++fake.turnSeq);
+      const turn = { turnId, threadId, body, status: 'running', response: null, error: '', hold: false };
+      fake.turns.set(turnId, turn);
+      fake.turnRequests.push({ threadId, turnId, body });
+      const plan = fake.handler ? (fake.handler(turn, body, fake.turnRequests.length) || {}) : {};
+      if (plan.hold) turn.hold = true;
+      else if (plan.status === 'failed' || plan.status === 'aborted') { turn.status = plan.status; turn.error = plan.error || 'synthetic_failure'; }
+      else {
+        turn.status = 'completed';
+        turn.response = {
+          text: typeof plan.text === 'string' ? plan.text : JSON.stringify(plan.payload ?? { found: false, value: null, sources: [] }),
+          usage: plan.usage || { promptTokens: 12, completionTokens: 4, totalTokens: 16 },
+        };
+      }
+      return send(200, { turnId });
+    }
+    const turnGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && turnGet) {
+      const threadId = decodeURIComponent(turnGet[1]);
+      const turnId = decodeURIComponent(turnGet[2]);
+      const turn = fake.turns.get(turnId);
+      if (!turn || (turn.threadId && turn.threadId !== threadId)) return send(404, { error: 'turn not found' });
+      if (turn.status === 'failed' || turn.status === 'aborted') return send(200, { turnId, threadId, status: turn.status, error: turn.error, items: [] });
+      if (turn.status === 'running') return send(200, { turnId, threadId, status: 'running', items: [] });
+      return send(200, { turnId, threadId, status: 'completed', items: [{ kind: 'assistant_text', text: turn.response?.text ?? '' }], usage: turn.response?.usage || {} });
+    }
+    const interruptPost = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+    if (req.method === 'POST' && interruptPost) {
+      const body = JSON.parse((await readReqBody(req)) || '{}');
+      const threadId = decodeURIComponent(interruptPost[1]);
+      const turnId = decodeURIComponent(interruptPost[2]);
+      fake.interrupts.push({ threadId, turnId, body });
+      const turn = fake.turns.get(turnId);
+      if (turn) { turn.status = 'aborted'; turn.error = 'run-cancelled'; turn.hold = false; }
+      return send(200, { ok: true, discard: body.discard === false ? false : true });
+    }
+    return false;
+  };
+
+  const savedTeam = process.env.JUSCITE_TEAM_MODE;
+  delete process.env.JUSCITE_TEAM_MODE;
+  const rig = await absorbRig({ prefix: 'p06w06-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs', extra: fakeThreads });
+  const { api, request } = rig;
+  const err = async (path, body, code, status = 400) => {
+    const res = await request(path, body);
+    assert.equal(res.status, status, JSON.stringify(res.body));
+    assert.equal(res.body.reason_code ?? res.body.code, code, JSON.stringify(res.body));
+    return res;
+  };
+  const waitRun = async (runId, predicate, timeoutMs = 10000, label = '') => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const detail = await api('/extracts/runs/item?id=' + encodeURIComponent(runId));
+      if (predicate(detail.run)) return detail.run;
+      if (Date.now() > deadline) throw new Error(`run wait timeout ${label} status=${detail.run.status} counts=${JSON.stringify(detail.run.counts)}`);
+      await sleep(15);
+    }
+  };
+  const refresh = async runId => (await api('/extracts/runs/item?id=' + encodeURIComponent(runId))).run;
+  const cellOf = (run, predicate) => (run.cells || []).find(predicate);
+
+  try {
+    const docText1 = [
+      '合成合同第一段：甲方应于十日内支付合同价款人民币一百元。',
+      '合成合同第二段：逾期付款的违约金为每日万分之一。',
+      '合成合同第三段：乙方应于二十日内交付全部标的物。',
+    ].join('\n');
+    const docText2 = [
+      '合成合同第一段：甲方应于十日内支付合同价款人民币二百元。',
+      '合成合同第二段：争议提交合成仲裁委员会仲裁。',
+    ].join('\n');
+    const docText3 = [
+      '合成合同第一段：甲方应于十日内支付合同价款人民币三百元。',
+      '合成合同第二段：逾期付款的违约金为每日万分之二。',
+    ].join('\n');
+    const makeDoc = async (title, content) => (await api('/documents/create', { title, content })).document;
+    const doc1 = await makeDoc('合成合同一', docText1);
+    const doc2 = await makeDoc('合成合同二', docText2);
+    const doc3 = await makeDoc('合成合同三', docText3);
+    assert.equal(doc1.revision, 1);
+
+    // ===== 1. 字段集 4 独特列（标量/列表/精确匹配/限定label）保存→reopen→原定义不丢；改 schema 旧 run 仍原列快照 =====
+    const schemaColumns = [
+      { name: '标的额', type: 'model', query: '合同价款是多少？', output_type: 'text', instructions: '只取原文金额，精确文本' },
+      { name: '义务清单', type: 'model', query: '列出乙方义务', output_type: 'text', extract_is_list: true },
+      { name: '违约金条款', type: 'model', match_text: '违约金', must_contain_text: '每日', output_type: 'text', limit_to_label: 'clause' },
+      { name: '当事人名称', type: 'model', query: '甲方是谁', output_type: 'text', limit_to_label: 'party', instructions: '保留原文称谓' },
+    ];
+    const schemaFieldset = (await api('/extracts/fieldsets', { title: '合成字段集A', description: '四独特列', columns: schemaColumns })).fieldset;
+    assert.equal(schemaFieldset.columns.length, 4, '4 列保存');
+    assert.equal(schemaFieldset.columns[0].query, '合同价款是多少？');
+    assert.equal(schemaFieldset.columns[0].outputType, 'text');
+    assert.equal(schemaFieldset.columns[1].extractIsList, true, 'extract_is_list 保真');
+    assert.equal(schemaFieldset.columns[2].matchText, '违约金', 'match_text 保真');
+    assert.equal(schemaFieldset.columns[2].mustContainText, '每日', 'must_contain_text 保真');
+    assert.equal(schemaFieldset.columns[2].limitToLabel, 'clause', 'limit_to_label 保真');
+    assert.equal(schemaFieldset.columns[3].instructions, '保留原文称谓');
+    const schemaSignature = fieldset => fieldset.columns.map(column => ({
+      name: column.name, type: column.type, query: column.query, matchText: column.matchText, mustContainText: column.mustContainText,
+      outputType: column.outputType, limitToLabel: column.limitToLabel, instructions: column.instructions,
+      extractIsList: column.extractIsList, taskName: column.taskName,
+    }));
+    await rig.reopen();
+    const reopenedFieldsets = (await api('/extracts/fieldsets')).fieldsets;
+    const schemaAgain = reopenedFieldsets.find(item => item.id === schemaFieldset.id);
+    assert.ok(schemaAgain, '重开后字段集仍在');
+    assert.deepEqual(schemaSignature(schemaAgain), schemaSignature(schemaFieldset), '保存重开原定义不丢');
+    const schemaRun0 = (await api('/extracts/runs', { fieldsetId: schemaFieldset.id, documentIds: [doc1.id, doc2.id, doc3.id], autoStart: false })).run;
+    assert.equal(schemaRun0.cells.length, 12, '3 文档×4 列=12 格');
+    assert.equal(new Set(schemaRun0.cells.map(cell => cell.documentId)).size, 3, '3 文档');
+    assert.equal(new Set(schemaRun0.cells.map(cell => cell.columnId)).size, 4, '4 独特列');
+    assert.ok(schemaRun0.cells.every(cell => cell.columnType === 'model' && cell.status === 'queued'), '模型列全 queued');
+    const updatedSchema = (await api('/extracts/fieldsets', {
+      id: schemaFieldset.id, title: '合成字段集A（改）',
+      columns: [{ ...schemaColumns[0], query: '改后的问题' }, schemaColumns[1], schemaColumns[2], schemaColumns[3], { name: '新增列', type: 'manual', data_type: 'CHOICE', validation_config: { choices: ['是', '否'] } }],
+    })).fieldset;
+    assert.equal(updatedSchema.columns.length, 5);
+    assert.equal(updatedSchema.columns[0].query, '改后的问题');
+    const schemaRunOld = await refresh(schemaRun0.id);
+    assert.equal(schemaRunOld.fieldsetSnapshot.title, '合成字段集A', '旧 run 标题快照不变');
+    assert.equal(schemaRunOld.fieldsetSnapshot.columns.length, 4, '改 schema 后旧 run 仍 4 列快照');
+    assert.equal(schemaRunOld.fieldsetSnapshot.columns[0].query, '合同价款是多少？', '旧 run 保留原 query 快照');
+    assert.equal(schemaRunOld.cells.length, 12, '旧 run 仍 12 格原列快照');
+
+    // 列定义校验失败不留半 fieldset
+    const fieldsetCountBeforeBad = (await api('/extracts/fieldsets')).fieldsets.length;
+    await err('/extracts/fieldsets', { title: '坏列重复', columns: [{ name: '重复列', type: 'model', query: 'q' }, { name: '重复列', type: 'model', query: 'q2' }] }, 'duplicate_column_name');
+    await err('/extracts/fieldsets', { title: '坏人工类型', columns: [{ name: '合法列', type: 'model', query: 'ok' }, { name: '坏类型', type: 'manual', data_type: 'NOPE' }] }, 'manual_data_type_invalid');
+    await err('/extracts/fieldsets', { title: '坏人工规则', columns: [{ name: '选择列', type: 'manual', data_type: 'CHOICE', validation_config: { required: true } }] }, 'manual_choice_required');
+    await err('/extracts/fieldsets', { title: '缺人工类型', columns: [{ name: '无类型', type: 'manual' }] }, 'manual_data_type_required');
+    await err('/extracts/fieldsets', { title: '坏模型列', columns: [{ name: '空模型列', type: 'model', output_type: 'text' }] }, 'column_query_required');
+    assert.equal((await api('/extracts/fieldsets')).fieldsets.length, fieldsetCountBeforeBad, '校验失败不留下半 fieldset');
+
+    // ===== 2. 人工列值校验纯函数：false/0/空串/null/缺字段区分、必填只拒 null/缺、range/length/choice/date/JSON =====
+    const colBoolReq = { name: '是否保密', dataType: 'BOOLEAN', validationConfig: { required: true } };
+    assert.equal(validateManualValue(colBoolReq, false).ok, true, 'false 不算缺');
+    assert.equal(validateManualValue(colBoolReq, null).code, 'manual_value_required', '必填 null 拒');
+    assert.equal(validateManualValue(colBoolReq, undefined).code, 'manual_value_required', '必填缺字段拒');
+    assert.equal(validateManualValue(colBoolReq, 'false').code, 'manual_value_type', '字符串 false 拒');
+    const colIntReq = { name: '份数', dataType: 'INTEGER', validationConfig: { required: true, min_value: 0, max_value: 10 } };
+    assert.equal(validateManualValue(colIntReq, 0).ok, true, '0 不算缺');
+    assert.equal(validateManualValue(colIntReq, -1).code, 'manual_value_range', '整数下界拒');
+    assert.equal(validateManualValue(colIntReq, 11).code, 'manual_value_range', '整数上界拒');
+    assert.equal(validateManualValue(colIntReq, false).code, 'manual_value_type', 'false 不误当 0');
+    assert.equal(validateManualValue(colIntReq, 1.5).code, 'manual_value_type', '小数拒 INTEGER');
+    const colStrReq = { name: '名称', dataType: 'STRING', validationConfig: { required: true } };
+    assert.equal(validateManualValue(colStrReq, '').ok, true, '必填空串不误判缺（与 null/缺字段区分）');
+    assert.equal(validateManualValue(colStrReq, null).code, 'manual_value_required');
+    assert.equal(validateManualValue(colStrReq, undefined).code, 'manual_value_required');
+    const colStrLen = { name: '备注', dataType: 'STRING', validationConfig: { min_length: 2, max_length: 5 } };
+    assert.equal(validateManualValue(colStrLen, '甲').code, 'manual_value_length', '长度不足拒');
+    assert.equal(validateManualValue(colStrLen, '甲乙丙丁戊己').code, 'manual_value_length', '长度超限拒');
+    assert.equal(validateManualValue(colStrLen, '甲').ok, false);
+    const colDate = { name: '签署日期', dataType: 'DATE', validationConfig: { required: true, min_value: '2020-01-01', max_value: '2030-12-31' } };
+    assert.equal(validateManualValue(colDate, '2026-02-30').code, 'manual_value_date_format', '非法日历日拒');
+    assert.equal(validateManualValue(colDate, '2035-01-01').code, 'manual_value_date_range', '越界日期具名拒');
+    assert.equal(validateManualValue(colDate, '2026-03-01').ok, true);
+    assert.equal(validateManualValue(colDate, 20260301).code, 'manual_value_type');
+    assert.equal(validateManualValue(colDate, null).code, 'manual_value_required');
+    const colChoice = { name: '风险标签', dataType: 'CHOICE', validationConfig: { choices: ['高', '中', '低'] } };
+    assert.equal(validateManualValue(colChoice, '高').ok, true);
+    assert.equal(validateManualValue(colChoice, '超高').code, 'manual_value_choice', 'enum 非法值拒');
+    assert.equal(validateManualValue(colChoice, 0).code, 'manual_value_choice', '0 不在枚举拒');
+    const colMulti = { name: '多选', dataType: 'MULTI_CHOICE', validationConfig: { choices: ['甲', '乙'] } };
+    assert.equal(validateManualValue(colMulti, ['甲', '乙']).ok, true);
+    assert.equal(validateManualValue(colMulti, '甲').code, 'manual_value_type');
+    assert.equal(validateManualValue(colMulti, ['甲', '丙']).code, 'manual_value_choice');
+    const colJson = { name: '元数据', dataType: 'JSON', validationConfig: {} };
+    assert.equal(validateManualValue(colJson, { a: 1 }).ok, true, 'JSON 对象通过');
+    assert.equal(validateManualValue(colJson, [1, 2]).ok, true, 'JSON 数组通过');
+    assert.equal(validateManualValue(colJson, '坏结构对象值').code, 'manual_value_json', '坏结构对象值具名拒');
+    assert.equal(validateManualValue(colJson, 42).code, 'manual_value_json');
+
+    // ===== 3. 字段集 B：模型列「合同金额」+ 人工列「签署日期」date 规则 + 人工列「风险标签」choice 三选 =====
+    const fieldsetB = (await api('/extracts/fieldsets', {
+      title: '合成字段集B',
+      columns: [
+        { name: '合同金额', type: 'model', query: '合同价款金额是多少？', output_type: 'text', instructions: '精确文本，不换算' },
+        { name: '签署日期', type: 'manual', data_type: 'DATE', validation_config: { required: true, min_value: '2020-01-01', max_value: '2030-12-31' } },
+        { name: '风险标签', type: 'manual', data_type: 'CHOICE', validation_config: { choices: ['高', '中', '低'] } },
+      ],
+    })).fieldset;
+    const modelColB = fieldsetB.columns.find(column => column.name === '合同金额');
+    const dateColB = fieldsetB.columns.find(column => column.name === '签署日期');
+    const tagColB = fieldsetB.columns.find(column => column.name === '风险标签');
+    assert.equal(modelColB.type, 'model');
+    assert.equal(dateColB.type, 'manual');
+    assert.equal(dateColB.dataType, 'DATE');
+    assert.equal(dateColB.validationConfig.required, true);
+    assert.deepEqual(tagColB.validationConfig.choices, ['高', '中', '低']);
+
+    // 运行 B：2 文档×3 列＝6 格；模型列逐格 Pi 回合，人工列模型零调用
+    fake.handler = (turn, body) => {
+      const prompt = String(body.prompt || '');
+      const quote = /甲方应于十日内支付合同价款人民币[一二三]百元/.exec(prompt);
+      return { payload: { found: Boolean(quote), value: quote ? quote[0] : null, sources: quote ? [{ quote: quote[0] }] : [] } };
+    };
+    const turnsBeforeB = fake.turnRequests.length;
+    const runB = (await api('/extracts/runs', { fieldsetId: fieldsetB.id, documentIds: [doc1.id, doc2.id], model: 'synthetic-pi-model', autoStart: true })).run;
+    assert.equal(runB.cells.length, 6, '2 文档×3 列=6 格');
+    assert.equal(runB.modelSnapshot.model, 'synthetic-pi-model', '模型轴记录当前 Pi 选择快照');
+    const runBdone = await waitRun(runB.id, run => run.counts.running === 0 && run.counts.completed === 2 && run.status === 'partial', 10000, 'runB');
+    assert.equal(runBdone.counts.total, 6);
+    assert.equal(runBdone.counts.completed, 2, '模型列 2 格完成');
+    assert.equal(runBdone.counts.manual_pending, 4, '人工列 4 格待录入');
+    assert.equal(runBdone.status, 'partial', '人工列未录入不冒 completed');
+    assert.equal(fake.turnRequests.length - turnsBeforeB, 2, '人工列零模型调用（仅 2 次模型回合）');
+    assert.ok(fake.turnRequests.slice(turnsBeforeB).every(item => String(item.body.prompt).includes('合同金额') && String(item.body.prompt).includes('不得调用工具') && item.body.toolPolicy === 'none'), '模型列 prompt 带列 schema、材料不可信约束、toolPolicy none');
+    const modelCellsB = runBdone.cells.filter(cell => cell.columnType === 'model');
+    assert.equal(modelCellsB.length, 2);
+    for (const cell of modelCellsB) {
+      const expected = cell.documentId === doc1.id ? '甲方应于十日内支付合同价款人民币一百元' : '甲方应于十日内支付合同价款人民币二百元';
+      assert.equal(cell.status, 'completed');
+      assert.equal(cell.data, expected, '模型值落 data_json');
+      assert.equal(cell.correctedData, null);
+      assert.equal(cell.sourceVerified, true, '来源有真实 doc/revision/quote/span 已核实');
+      assert.equal(cell.sources[0].documentId, cell.documentId);
+      assert.equal(cell.sources[0].revision, 1);
+      assert.equal(cell.sources[0].quote, expected);
+      assert.equal(cell.sources[0].verified, true);
+      assert.ok(cell.sources[0].span.end > cell.sources[0].span.start, '真实 span 偏移');
+      assert.equal(cell.llmLog.transport, 'pi_turn');
+      assert.ok(cell.llmLog.threadId && cell.llmLog.turnId, 'LLM 日志只保真实 thread/turn 引用');
+      assert.ok(!('prompt' in cell.llmLog) && !('text' in cell.llmLog), 'LLM 日志不另存会话全文');
+      assert.equal(cell.attempts, 1);
+    }
+    const manualCellsB = runBdone.cells.filter(cell => cell.columnType === 'manual');
+    assert.equal(manualCellsB.length, 4);
+    assert.ok(manualCellsB.every(cell => cell.status === 'manual_pending' && !cell.turnId && !cell.threadId && !cell.llmLog.turnId), '人工列零 thread/turn');
+    // 缺原文返回未找到不造值（doc 无匹配时 found=false → not_found 无 data）
+    const docNoMatch = await makeDoc('合成无关文书', '本页没有任何价款约定，仅有合成占位文字。');
+    fake.handler = () => ({ payload: { found: false, value: null, sources: [] } });
+    const runNoMatch = (await api('/extracts/runs', { fieldsetId: fieldsetB.id, documentIds: [docNoMatch.id], autoStart: true })).run;
+    const runNoMatchDone = await waitRun(runNoMatch.id, run => run.counts.running === 0 && run.counts.not_found === 1 && run.counts.manual_pending === 2, 10000, 'runNoMatch');
+    assert.equal(runNoMatchDone.status, 'partial', 'not_found 与人工待录计 partial');
+    const noMatchCell = cellOf(runNoMatchDone, cell => cell.columnType === 'model');
+    assert.equal(noMatchCell.status, 'not_found');
+    assert.equal(noMatchCell.hasData, false, '未找到不造值');
+    assert.equal(noMatchCell.sources.length, 0);
+
+    // 人工录入：越界日期具名拒（不改库）→ 合法日期写入 → edit 改正 corrected_json 且原 data_json 保留
+    const dateCellDoc1 = cellOf(runBdone, cell => cell.documentId === doc1.id && cell.columnName === '签署日期');
+    const tagCellDoc1 = cellOf(runBdone, cell => cell.documentId === doc1.id && cell.columnName === '风险标签');
+    const tagCellDoc2 = cellOf(runBdone, cell => cell.documentId === doc2.id && cell.columnName === '风险标签');
+    const dateCellDoc2 = cellOf(runBdone, cell => cell.documentId === doc2.id && cell.columnName === '签署日期');
+    await err('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: dateCellDoc1.columnId, value: '2035-01-01', actor: '律师甲' }, 'manual_value_date_range');
+    const afterBadDate = cellOf(await refresh(runB.id), cell => cell.id === dateCellDoc1.id);
+    assert.equal(afterBadDate.data, null, '越界日期未写入 data');
+    assert.equal(afterBadDate.correctedData, null);
+    assert.equal(afterBadDate.status, 'manual_pending');
+    assert.equal(afterBadDate.expectedRevision, 1, '拒绝不推进 revision');
+    await err('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: dateCellDoc1.columnId, value: '2026-02-30', actor: '律师甲' }, 'manual_value_date_format');
+    const turnsBeforeManual = fake.turnRequests.length;
+    const manualSet = await api('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: dateCellDoc1.columnId, value: '2026-03-01', actor: '律师甲' });
+    assert.equal(manualSet.cell.data, '2026-03-01', '人工值写 data_json');
+    assert.equal(manualSet.cell.status, 'completed');
+    assert.equal(manualSet.cell.history.length, 1);
+    assert.equal(manualSet.cell.history[0].action, 'manual_set');
+    assert.equal(manualSet.cell.history[0].actor, '律师甲', 'actor 入账');
+    assert.ok(manualSet.cell.history[0].at, '时间入账');
+    assert.equal(fake.turnRequests.length, turnsBeforeManual, '人工录入零模型调用');
+    const editedDate = await api('/extracts/cells/review', { cellId: dateCellDoc1.id, action: 'edit', value: '2026-04-15', actor: '律师乙', expectedRevision: manualSet.cell.expectedRevision });
+    assert.equal(editedDate.cell.correctedData, '2026-04-15', '改正更新 corrected_json');
+    assert.equal(editedDate.cell.data, '2026-03-01', '原 data_json 保留');
+    assert.equal(editedDate.cell.history.length, 2);
+    assert.equal(editedDate.cell.history[1].action, 'edit');
+    assert.equal(editedDate.cell.history[1].actor, '律师乙');
+    assert.equal(editedDate.cell.history[1].previous.data_json, JSON.stringify('2026-03-01'), '历史留旧值');
+    assert.equal(fake.turnRequests.length, turnsBeforeManual, '人工改正零模型调用');
+    // 跨 schema 列 ID / 不在本文书集写入拒；非法枚举拒
+    await err('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: schemaFieldset.columns[0].id, value: 'x' }, 'column_not_in_schema');
+    await err('/extracts/cells/manual', { runId: runB.id, documentId: doc3.id, columnId: dateCellDoc1.columnId, value: '2026-03-01' }, 'document_not_in_run', 403);
+    await err('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: tagCellDoc1.columnId, value: '超高', actor: '律师甲' }, 'manual_value_choice');
+    // 补齐人工列后 run completed（六格对账）
+    await api('/extracts/cells/manual', { runId: runB.id, documentId: doc1.id, columnId: tagCellDoc1.columnId, value: '高', actor: '律师甲' });
+    await api('/extracts/cells/manual', { runId: runB.id, documentId: doc2.id, columnId: dateCellDoc2.columnId, value: '2026-05-01', actor: '律师甲' });
+    await api('/extracts/cells/manual', { runId: runB.id, documentId: doc2.id, columnId: tagCellDoc2.columnId, value: '中', actor: '律师甲' });
+    const runBcomplete = await refresh(runB.id);
+    assert.equal(runBcomplete.counts.total, 6);
+    assert.equal(runBcomplete.counts.completed, 6, '六格全部完成');
+    assert.equal(runBcomplete.counts.manual_pending, 0);
+    assert.equal(runBcomplete.status, 'completed', '人工列补齐后 run completed');
+
+    // ===== 4. 失败：模型列回合失败该 cell 具名 error 可重试；确定性 match 列零模型；已完成格不重跑 =====
+    const fieldsetC = (await api('/extracts/fieldsets', {
+      title: '合成字段集C',
+      columns: [
+        { name: '模型问题列', type: 'model', query: '问一', output_type: 'text' },
+        { name: '精确匹配列', type: 'model', match_text: '违约金', must_contain_text: '每日', output_type: 'text' },
+      ],
+    })).fieldset;
+    let failOnce = true;
+    fake.handler = (turn, body) => {
+      const prompt = String(body.prompt || '');
+      if (prompt.includes('模型问题列')) {
+        if (failOnce) { failOnce = false; return { status: 'failed', error: '合成模型故障' }; }
+        return { payload: { found: true, value: '重试成功', sources: [{ quote: '甲方应于十日内支付合同价款人民币一百元' }] } };
+      }
+      return { payload: { found: false, value: null, sources: [] } };
+    };
+    const turnsBeforeC = fake.turnRequests.length;
+    const runC = (await api('/extracts/runs', { fieldsetId: fieldsetC.id, documentIds: [doc1.id], autoStart: true })).run;
+    const runCfailed = await waitRun(runC.id, run => run.counts.failed === 1 && run.counts.completed === 1 && run.counts.running === 0, 10000, 'runC-fail');
+    assert.equal(runCfailed.counts.total, 2);
+    assert.equal(runCfailed.status, 'partial', '失败 cell 计入 partial 不冒完成');
+    const failedCellC = cellOf(runCfailed, cell => cell.status === 'failed');
+    assert.equal(failedCellC.errorCode, 'turn_failed', '失败具名 error');
+    assert.ok(failedCellC.error.includes('合成模型故障'), '错误文本含回合失败理由');
+    assert.equal(failedCellC.attempts, 1);
+    assert.equal(failedCellC.hasData, false);
+    const deterministicCellC = cellOf(runCfailed, cell => cell.columnName === '精确匹配列');
+    assert.equal(deterministicCellC.status, 'completed', '确定性 match 列零模型完成');
+    assert.equal(deterministicCellC.data, '违约金');
+    assert.equal(deterministicCellC.llmLog.transport, 'deterministic_match');
+    assert.equal(deterministicCellC.sourceVerified, true);
+    assert.equal(deterministicCellC.attempts, 1);
+    assert.equal(fake.turnRequests.length - turnsBeforeC, 1, '仅模型列失败一次回合');
+    const retriedC = await api('/extracts/cells/retry', { cellId: failedCellC.id });
+    assert.equal(retriedC.retried, true);
+    assert.equal(retriedC.cell.status, 'completed', '重试成功完成');
+    assert.equal(retriedC.cell.data, '重试成功');
+    assert.equal(retriedC.cell.attempts, 2, '重试 attempts=2');
+    const runCcomplete = await waitRun(runC.id, run => run.counts.completed === 2 && run.counts.running === 0 && run.status === 'completed', 10000, 'runC-retry');
+    assert.equal(fake.turnRequests.length - turnsBeforeC, 2, '重试只重跑失败格');
+    assert.equal(cellOf(runCcomplete, cell => cell.id === deterministicCellC.id).attempts, 1, '已完成确定性格不重跑');
+    await err('/extracts/cells/retry', { cellId: deterministicCellC.id }, 'cell_not_retryable', 409);
+    const turnsBeforeResume = fake.turnRequests.length;
+    await api('/extracts/runs/resume', { runId: runC.id });
+    const runCresumed = await waitRun(runC.id, run => run.status === 'completed' && run.counts.running === 0, 10000, 'runC-resume');
+    assert.equal(fake.turnRequests.length, turnsBeforeResume, 'resume 不重跑已完成 cell');
+    assert.equal(cellOf(runCresumed, cell => cell.id === failedCellC.id).data, '重试成功', '已完成结果不丢');
+    assert.equal(cellOf(runCresumed, cell => cell.id === failedCellC.id).attempts, 2);
+
+    // ===== 4b. 2文档×3列混合六格：2成功1未找到1错误1取消1未跑，六格与 run 计数严格对账 =====
+    const fieldsetM = (await api('/extracts/fieldsets', {
+      title: '合成字段集M',
+      columns: [
+        { name: '问题一', type: 'model', query: '问一', output_type: 'text' },
+        { name: '问题二', type: 'model', query: '问二', output_type: 'text' },
+        { name: '问题三', type: 'model', query: '问三', output_type: 'text' },
+      ],
+    })).fieldset;
+    let mixedSeq = 0;
+    fake.handler = (turn, body) => {
+      mixedSeq += 1;
+      const prompt = String(body.prompt || '');
+      const quote = /合同价款人民币[一二三]百元/.exec(prompt)?.[0] || '';
+      if (mixedSeq <= 2) return { payload: { found: true, value: '成功' + mixedSeq, sources: quote ? [{ quote }] : [] } };
+      if (mixedSeq === 3) return { payload: { found: false, value: null, sources: [] } };
+      if (mixedSeq === 4) return { status: 'failed', error: '合成模型故障' };
+      return { hold: true };
+    };
+    const assertMixedCounts = (run, expected) => {
+      assert.deepEqual({ total: run.counts.total, completed: run.counts.completed, not_found: run.counts.not_found, failed: run.counts.failed, interrupted: run.counts.interrupted, queued: run.counts.queued }, expected, '六格与 run 计数严格对账');
+      const sum = Object.entries(run.counts).filter(([key]) => key !== 'total').reduce((total, [, value]) => total + Number(value), 0);
+      assert.equal(sum, run.counts.total, '状态计数之和等于 total');
+    };
+    const turnsBeforeM = fake.turnRequests.length;
+    const runM = (await api('/extracts/runs', { fieldsetId: fieldsetM.id, documentIds: [doc1.id, doc2.id], autoStart: true })).run;
+    const runMrunning = await waitRun(runM.id, run => run.counts.total === 6 && run.counts.completed === 2 && run.counts.not_found === 1 && run.counts.failed === 1 && run.counts.running === 1 && run.counts.queued === 1, 10000, 'runM-mixed');
+    await assertMixedCounts(runMrunning, { total: 6, completed: 2, not_found: 1, failed: 1, interrupted: 0, queued: 1 });
+    assert.equal(runMrunning.status, 'running');
+    const mixedCancel = await api('/extracts/runs/cancel', { runId: runM.id, reason: 'mixed-cancel' });
+    assert.equal(mixedCancel.cancelled, true);
+    const runMcanceled = await refresh(runM.id);
+    await assertMixedCounts(runMcanceled, { total: 6, completed: 2, not_found: 1, failed: 1, interrupted: 1, queued: 1 });
+    assert.equal(runMcanceled.status, 'cancelled', '取消后 run 标 cancelled');
+    assert.equal(fake.turnRequests.length - turnsBeforeM, 5, '6 格仅 5 格进入 Pi 回合（未跑格零调用）');
+    assert.deepEqual(runMcanceled.cells.map(cell => cell.status).sort(), ['completed', 'completed', 'failed', 'interrupted', 'not_found', 'queued'], '六格状态恰为 2 成功 1 未找到 1 错误 1 取消(interrupted) 1 未跑(queued)');
+    assert.ok(runMcanceled.cells.filter(cell => ['queued', 'interrupted', 'failed', 'not_found'].includes(cell.status)).every(cell => !cell.hasData), '未成功格不造值');
+
+    // ===== 5. 取消：running cell 标 interrupted 不假完成；未跑格保持 queued =====
+    const fieldsetD = (await api('/extracts/fieldsets', {
+      title: '合成字段集D',
+      columns: [
+        { name: '确定性列', type: 'model', match_text: '违约金', must_contain_text: '每日', output_type: 'text' },
+        { name: '持有列', type: 'model', query: '延后处理的问题', output_type: 'text' },
+        { name: '未跑列A', type: 'model', query: '未跑问题A', output_type: 'text' },
+        { name: '未跑列B', type: 'model', query: '未跑问题B', output_type: 'text' },
+      ],
+    })).fieldset;
+    fake.handler = (turn, body) => (String(body.prompt || '').includes('持有列') ? { hold: true } : { payload: { found: true, value: '即时值', sources: [] } });
+    const turnsBeforeD = fake.turnRequests.length;
+    const runD = (await api('/extracts/runs', { fieldsetId: fieldsetD.id, documentIds: [doc1.id], autoStart: true })).run;
+    const runDrunning = await waitRun(runD.id, run => run.counts.completed === 1 && run.counts.running === 1 && run.status === 'running' && run.cells.some(cell => cell.status === 'running' && cell.turnId), 10000, 'runD-running');
+    assert.equal(runDrunning.counts.total, 4);
+    assert.equal(runDrunning.counts.queued, 2, '未跑格仍 queued');
+    const runningCellD = cellOf(runDrunning, cell => cell.status === 'running');
+    assert.equal(runningCellD.columnName, '持有列');
+    assert.ok(runningCellD.threadId && runningCellD.turnId, '运行中可见真实 thread/turn');
+    assert.equal(fake.turnRequests.length - turnsBeforeD, 1, '确定性列零回合 + 持有列 1 回合');
+    const cancelRes = await api('/extracts/runs/cancel', { runId: runD.id, reason: 'user_cancel' });
+    assert.equal(cancelRes.cancelled, true);
+    assert.equal(cancelRes.interrupted, 1, '取消中断 1 个 running cell');
+    assert.equal(cancelRes.run.status, 'cancelled');
+    const canceledRun = await refresh(runD.id);
+    assert.equal(canceledRun.status, 'cancelled');
+    const interruptedCell = cellOf(canceledRun, cell => cell.id === runningCellD.id);
+    assert.equal(interruptedCell.status, 'interrupted', 'running cell 标 interrupted');
+    assert.equal(interruptedCell.errorCode, 'run_cancelled');
+    assert.equal(interruptedCell.hasData, false, '取消不假完成不落 data');
+    const neverRunCells = canceledRun.cells.filter(cell => ['未跑列A', '未跑列B'].includes(cell.columnName));
+    assert.ok(neverRunCells.every(cell => cell.status === 'queued' && !cell.hasData), '未跑格保持 queued 未跑');
+    assert.equal(canceledRun.counts.queued, 2);
+    assert.equal(canceledRun.counts.interrupted, 1);
+    assert.equal(canceledRun.counts.completed, 1);
+    assert.equal(canceledRun.counts.total, 4, '取消后计数严格对账');
+    assert.ok(fake.interrupts.some(item => item.turnId === runningCellD.turnId && item.body.discard === false), '取消向原 Pi 回合发 interrupt');
+    await sleep(120);
+    const canceledLate = await refresh(runD.id);
+    assert.equal(canceledLate.status, 'cancelled', '迟到结果不把取消 run 变完成');
+    assert.equal(cellOf(canceledLate, cell => cell.id === runningCellD.id).status, 'interrupted');
+    assert.equal(cellOf(canceledLate, cell => cell.id === runningCellD.id).hasData, false);
+
+    // ===== 6. 重启恢复：先查既有 turn（不新建/不重复 attempts）；未登记回合的 running 格标 interrupted 不盲重跑 =====
+    const fieldsetE = (await api('/extracts/fieldsets', {
+      title: '合成字段集E',
+      columns: [{ name: '恢复列', type: 'model', query: '恢复问题', output_type: 'text' }, { name: '未知列', type: 'model', query: '未知问题', output_type: 'text' }],
+    })).fieldset;
+    const runE = (await api('/extracts/runs', { fieldsetId: fieldsetE.id, documentIds: [doc1.id], autoStart: false })).run;
+    const recoverCell = cellOf(runE, cell => cell.columnName === '恢复列');
+    const unknownCell = cellOf(runE, cell => cell.columnName === '未知列');
+    const docsDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+    try {
+      docsDb.prepare("UPDATE doc_extract_cells SET status='running', attempts=1, attempt_token=?, started_at=?, thread_id=?, turn_id=? WHERE id=?")
+        .run('att-frozen', '2026-12-20T00:00:00.000Z', 'synthetic-thread-frozen', 'synthetic-turn-frozen', recoverCell.id);
+      docsDb.prepare("UPDATE doc_extract_cells SET status='running', attempts=1, attempt_token='att-unknown', started_at=? WHERE id=?")
+        .run('2026-12-20T00:00:00.000Z', unknownCell.id);
+    } finally { docsDb.close(); }
+    fake.turns.set('synthetic-turn-frozen', {
+      turnId: 'synthetic-turn-frozen', threadId: 'synthetic-thread-frozen', status: 'completed', error: '',
+      response: { text: JSON.stringify({ found: true, value: '恢复结果', sources: [{ quote: '甲方应于十日内支付合同价款人民币一百元' }] }), usage: { totalTokens: 9 } },
+    });
+    const turnsBeforeE = fake.turnRequests.length, threadsBeforeE = fake.threadSeq;
+    await api('/extracts/runs/resume', { runId: runE.id });
+    const runEafter = await waitRun(runE.id, run => run.counts.running === 0 && run.counts.completed === 1 && run.counts.interrupted === 1, 10000, 'runE-resume');
+    assert.equal(fake.turnRequests.length, turnsBeforeE, '恢复既有 turn 不新建 Pi 回合');
+    assert.equal(fake.threadSeq, threadsBeforeE, '恢复既有 turn 不新建 thread');
+    const recoveredCell = cellOf(runEafter, cell => cell.id === recoverCell.id);
+    assert.equal(recoveredCell.status, 'completed', '既有 turn 轮询完成');
+    assert.equal(recoveredCell.data, '恢复结果');
+    assert.equal(recoveredCell.attempts, 1, '恢复不重复计 attempts');
+    assert.equal(recoveredCell.threadId, 'synthetic-thread-frozen');
+    assert.equal(recoveredCell.turnId, 'synthetic-turn-frozen');
+    const unknownAfter = cellOf(runEafter, cell => cell.id === unknownCell.id);
+    assert.equal(unknownAfter.status, 'interrupted', '未登记回合的 running 格标 interrupted');
+    assert.equal(unknownAfter.errorCode, 'turn_unknown', '未知结果不盲重跑');
+    assert.equal(unknownAfter.hasData, false);
+    assert.equal(runEafter.status, 'partial', '1 完成 1 中断 = partial 不冒完成');
+    assert.equal(runEafter.counts.total, 2);
+
+    // ===== 7. 人工复核互斥：approve/reject/edit、expectedRevision、actor/时间/历史、并发 409 =====
+    const runBnow = await refresh(runB.id);
+    const modelA = cellOf(runBnow, cell => cell.documentId === doc1.id && cell.columnName === '合同金额');
+    const modelB = cellOf(runBnow, cell => cell.documentId === doc2.id && cell.columnName === '合同金额');
+    const tagDoc2Cell = cellOf(runBnow, cell => cell.documentId === doc2.id && cell.columnName === '风险标签');
+    await err('/extracts/cells/review', { cellId: modelA.id, action: 'approve', actor: '复核员甲' }, 'expected_revision_required');
+    await err('/extracts/cells/review', { cellId: modelA.id, action: 'delete', actor: '复核员甲', expectedRevision: modelA.expectedRevision }, 'unknown_review_action');
+    const approveA = (await api('/extracts/cells/review', { cellId: modelA.id, action: 'approve', actor: '复核员甲', expectedRevision: modelA.expectedRevision })).cell;
+    assert.equal(approveA.approvedBy, '复核员甲');
+    assert.equal(approveA.rejectedBy, '', '批准清 reject');
+    assert.ok(approveA.reviewedAt, '批准时间入账');
+    assert.equal(approveA.history.at(-1).action, 'approve');
+    assert.equal(approveA.history.at(-1).actor, '复核员甲');
+    const editA = (await api('/extracts/cells/review', { cellId: modelA.id, action: 'edit', actor: '复核员乙', value: '更正金额人民币一百元', expectedRevision: approveA.expectedRevision })).cell;
+    assert.equal(editA.correctedData, '更正金额人民币一百元', 'edit 写 corrected_json');
+    assert.equal(editA.data, '甲方应于十日内支付合同价款人民币一百元', 'edit 不改原 data_json（模型原值保留）');
+    assert.equal(editA.approvedBy, '', '编辑更正值后旧批准置待复核');
+    assert.equal(editA.history.at(-1).clearedApproval, true, '历史记旧批准置待复核');
+    assert.equal(editA.reviewAction, 'edit');
+    const reapproveA = (await api('/extracts/cells/review', { cellId: modelA.id, action: 'approve', actor: '复核员甲', expectedRevision: editA.expectedRevision })).cell;
+    assert.equal(reapproveA.approvedBy, '复核员甲', '再批准成功');
+    assert.equal(reapproveA.correctedData, '更正金额人民币一百元', '更正値保留');
+    assert.equal(reapproveA.history.length, 3);
+    await err('/extracts/cells/review', { cellId: modelA.id, action: 'reject', actor: '复核员甲', reason: '旧版本', expectedRevision: modelA.expectedRevision }, 'cell_revision_conflict', 409);
+    const rejectB = (await api('/extracts/cells/review', { cellId: modelB.id, action: 'reject', actor: '复核员丙', reason: '引文不足', expectedRevision: modelB.expectedRevision })).cell;
+    assert.equal(rejectB.rejectedBy, '复核员丙');
+    assert.equal(rejectB.approvedBy, '', '拒绝清 approve');
+    assert.equal(rejectB.rejectedReason, '引文不足');
+    const approveB = (await api('/extracts/cells/review', { cellId: modelB.id, action: 'approve', actor: '复核员甲', expectedRevision: rejectB.expectedRevision })).cell;
+    assert.equal(approveB.approvedBy, '复核员甲');
+    assert.equal(approveB.rejectedBy, '', '再批准清 reject');
+    const raceRev = tagDoc2Cell.expectedRevision;
+    const race = await Promise.all([
+      request('/extracts/cells/review', { cellId: tagDoc2Cell.id, action: 'approve', actor: '窗口一', expectedRevision: raceRev }),
+      request('/extracts/cells/review', { cellId: tagDoc2Cell.id, action: 'approve', actor: '窗口二', expectedRevision: raceRev }),
+    ]);
+    assert.deepEqual(race.map(item => item.status).sort(), [200, 409], '两窗口同时审批恰一成功一冲突');
+    assert.equal(race.find(item => item.status === 409).body.code, 'cell_revision_conflict');
+    const tagAfterRace = cellOf(await refresh(runB.id), cell => cell.id === tagDoc2Cell.id);
+    assert.equal(tagAfterRace.history.filter(entry => entry.action === 'approve').length, 1, '仅一次批准入账');
+    assert.ok(['窗口一', '窗口二'].includes(tagAfterRace.approvedBy));
+
+    // ===== 7b. 重复启动同一 cell 不双跑：并发 resume 同一 run 只认领一次（CAS/attempts=1/单 thread·turn） =====
+    const fieldsetH = (await api('/extracts/fieldsets', { title: '合成字段集H', columns: [{ name: '互斥列', type: 'model', query: '互斥问题', output_type: 'text' }] })).fieldset;
+    fake.handler = () => ({ hold: true });
+    const turnsBeforeH = fake.turnRequests.length, threadsBeforeH = fake.threadSeq;
+    const runH = (await api('/extracts/runs', { fieldsetId: fieldsetH.id, documentIds: [doc1.id], autoStart: false })).run;
+    const [resumeH1, resumeH2] = await Promise.all([
+      request('/extracts/runs/resume', { runId: runH.id }),
+      request('/extracts/runs/resume', { runId: runH.id }),
+    ]);
+    assert.deepEqual([resumeH1.status, resumeH2.status], [200, 200], '并发 resume 均 200');
+    const runHrunning = await waitRun(runH.id, run => run.counts.running === 1 && run.cells.some(cell => cell.status === 'running' && cell.turnId), 10000, 'runH-running');
+    assert.equal(runHrunning.cells.length, 1);
+    assert.equal(runHrunning.cells[0].attempts, 1, '重复启动同一 cell 只一次 attempt（CAS 抢占）');
+    assert.equal(fake.turnRequests.length - turnsBeforeH, 1, '同一 cell 不双跑 Pi 回合');
+    assert.equal(fake.threadSeq - threadsBeforeH, 1, '同一 cell 只建一个 thread');
+    const cancelH = await api('/extracts/runs/cancel', { runId: runH.id, reason: 'cleanup' });
+    assert.equal(cancelH.cancelled, true);
+
+    // ===== 8. 三轴克隆：FIELDSET / MODEL / DOCUMENT_VERSIONS + 换文档集；父 run 不被修改 =====
+    const parentBefore = await refresh(runB.id);
+    const fieldsetCountBeforeClone = (await api('/extracts/fieldsets')).fieldsets.length;
+    const runCountBeforeClone = (await api('/extracts/runs')).runs.length;
+    await err('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'FIELDSET', columnOverrides: { [modelColB.id]: { name: tagColB.name } } }, 'duplicate_column_name');
+    assert.equal((await api('/extracts/fieldsets')).fieldsets.length, fieldsetCountBeforeClone, '克隆失败不留下半 fieldset');
+    assert.equal((await api('/extracts/runs')).runs.length, runCountBeforeClone, '克隆失败不建 run');
+    await err('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'BOGUS' }, 'invalid_axis');
+    const cloneF = await api('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'FIELDSET', columnOverrides: { [modelColB.id]: { name: '合同金额（迭代）', instructions: '只取数字文本' } }, autoStart: false });
+    assert.equal(cloneF.axis, 'FIELDSET');
+    assert.equal(cloneF.run.parentRunId, runB.id, 'parentRun lineage 记父');
+    assert.notEqual(cloneF.run.fieldsetId, parentBefore.fieldsetId, 'FIELDSET 轴克隆新字段集');
+    assert.equal(cloneF.diffs.fieldset, true);
+    assert.equal(cloneF.diffs.model, false, 'FIELDSET 轴模型快照不变');
+    assert.equal(cloneF.diffs.documents, false, 'FIELDSET 轴文书不变');
+    const clonedModelCol = cloneF.run.fieldsetSnapshot.columns.find(column => column.name === '合同金额（迭代）');
+    assert.ok(clonedModelCol, '覆盖列名生效');
+    assert.equal(clonedModelCol.instructions, '只取数字文本');
+    assert.notEqual(clonedModelCol.id, modelColB.id, '克隆列新 id');
+    assert.deepEqual(cloneF.run.fieldsetSnapshot.columns.find(column => column.name === '签署日期').validationConfig, { required: true, min_value: '2020-01-01', max_value: '2030-12-31' }, '未覆盖列原规则保留');
+    assert.deepEqual(cloneF.run.modelSnapshot, parentBefore.modelSnapshot, '模型快照沿用');
+    assert.deepEqual(cloneF.run.documents.map(doc => [doc.documentId, doc.revision]), parentBefore.documents.map(doc => [doc.documentId, doc.revision]), '文书集/版本不变');
+    assert.equal(cloneF.run.cells.length, 6, '克隆 run 建 6 格');
+    const cloneM = await api('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'MODEL', modelConfig: { model: 'synthetic-model-2', provider: 'synthetic' }, autoStart: false });
+    assert.equal(cloneM.run.parentRunId, runB.id);
+    assert.equal(cloneM.diffs.model, true, 'MODEL 轴模型快照变化');
+    assert.equal(cloneM.diffs.fieldset, false);
+    assert.equal(cloneM.diffs.documents, false);
+    assert.equal(cloneM.run.modelSnapshot.model, 'synthetic-model-2');
+    assert.equal(cloneM.run.fieldsetId, parentBefore.fieldsetId, '沿用父字段集');
+    assert.deepEqual(cloneM.run.fieldsetSnapshot, parentBefore.fieldsetSnapshot, '列定义快照不变');
+    const cloneM2 = await api('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'MODEL', autoStart: false });
+    assert.equal(cloneM2.diffs.model, false, '未传 modelConfig 继承父快照');
+    assert.deepEqual(cloneM2.run.modelSnapshot, parentBefore.modelSnapshot);
+    assert.deepEqual(await refresh(runB.id), parentBefore, '克隆不改父 run 记录/快照/cells');
+    // DOCUMENT_VERSIONS：当前 revision 替换；删除/缺失回退保旧并显式 fallback；新 cells 记新 revision
+    const doc4 = await makeDoc('合成合同四（将被删除）', '合成合同第四份：甲方应于五日内支付合同价款人民币四百元。');
+    const runF = (await api('/extracts/runs', { fieldsetId: fieldsetB.id, documentIds: [doc1.id, doc3.id, doc4.id], autoStart: false })).run;
+    const updatedDoc1 = (await api('/documents/update', { id: doc1.id, expected_revision: 1, content: docText1 + '\n新版补充：签署日期顺延。', note: '合成升版' })).document;
+    assert.equal(updatedDoc1.revision, 2);
+    await api('/documents/delete', { id: doc4.id });
+    const cloneV = await api('/extracts/runs/clone', { sourceRunId: runF.id, axis: 'DOCUMENT_VERSIONS', autoStart: false });
+    assert.equal(cloneV.diffs.documents, true, 'DOCUMENT_VERSIONS 轴文书版本变化');
+    assert.equal(cloneV.diffs.model, false);
+    assert.equal(cloneV.diffs.fieldset, false);
+    assert.equal(cloneV.run.documents.find(doc => doc.documentId === doc1.id).revision, 2, '当前版本替换为 r2');
+    assert.equal(cloneV.run.documents.find(doc => doc.documentId === doc4.id).revision, 1, '缺失当前版本保旧 r1 不假新版');
+    assert.ok(Array.isArray(cloneV.fallbacks) && cloneV.fallbacks.length === 1, '版本缺失显式 fallback');
+    assert.equal(cloneV.fallbacks[0].documentId, doc4.id);
+    assert.equal(cloneV.fallbacks[0].reason, 'current_missing');
+    assert.equal(cloneV.run.documents.find(doc => doc.documentId === doc3.id).revision, 1, '未升版文档保持 r1');
+    assert.equal(cloneV.run.cells.length, 9, '3 文档×3 列=9 格新 cells');
+    assert.equal(cloneV.run.cells.find(cell => cell.documentId === doc1.id).sourceRevision, 2, '新 cells 记 r2');
+    assert.equal(cloneV.run.cells.find(cell => cell.documentId === doc4.id).sourceRevision, 1, '回退格记旧 r1');
+    assert.ok(cloneV.run.cells.filter(cell => cell.documentId === doc3.id).every(cell => cell.sourceRevision === 1), '同轴未变文档记 r1');
+    // 换文档集迭代（clone 带 documentIds）并 autoStart 启动
+    fake.handler = () => ({ payload: { found: true, value: '三百元', sources: [{ quote: '甲方应于十日内支付合同价款人民币三百元' }] } });
+    const turnsBeforeG = fake.turnRequests.length;
+    const cloneG = await api('/extracts/runs/clone', { sourceRunId: runB.id, axis: 'MODEL', documentIds: [doc3.id], modelConfig: { model: 'synthetic-model-3' }, autoStart: true });
+    assert.equal(cloneG.run.parentRunId, runB.id);
+    assert.deepEqual(cloneG.run.documentIds, [doc3.id], '换文档集迭代');
+    assert.equal(cloneG.run.cells.length, 3, '新文档集 1 文档×3 列');
+    assert.ok(cloneG.run.cells.every(cell => cell.documentId === doc3.id && cell.sourceRevision === 1));
+    const cloneGdone = await waitRun(cloneG.run.id, run => run.counts.running === 0 && run.counts.completed === 1 && run.counts.manual_pending === 2, 10000, 'cloneG');
+    assert.equal(fake.turnRequests.length - turnsBeforeG, 1, '仅新文档集模型列发起回合');
+    const cloneParentAfter = await refresh(runB.id);
+    assert.deepEqual(cloneParentAfter.documentIds, parentBefore.documentIds, '换文档集不改父 run 文书');
+    assert.deepEqual(cloneParentAfter.cells, parentBefore.cells, '换文档集不改父 run cells');
+
+    // ===== 9. 模型工具 extract_run_start / extract_run_status（两处传 exec.signal） =====
+    fake.handler = () => ({ payload: { found: true, value: '工具值', sources: [] } });
+    const turnsBeforeTool = fake.turnRequests.length;
+    const toolStart = await rig.tool('extract_run_start', { fieldsetId: fieldsetB.id, documentIds: [doc3.id], model: 'synthetic-tool-model' });
+    assert.equal(toolStart.ok, true);
+    assert.ok(toolStart.run?.id, 'extract_run_start 返回 run');
+    assert.equal(toolStart.run.modelSnapshot.model, 'synthetic-tool-model');
+    assert.equal(toolStart.run.cells.length, 3);
+    const toolRunDone = await waitRun(toolStart.run.id, run => run.counts.running === 0 && run.counts.completed === 1 && run.counts.manual_pending === 2, 10000, 'tool-run');
+    assert.equal(toolRunDone.status, 'partial');
+    const toolStatus = await rig.tool('extract_run_status', { runId: toolStart.run.id });
+    assert.equal(toolStatus.ok, true);
+    assert.equal(toolStatus.run.id, toolStart.run.id);
+    assert.equal(toolStatus.run.counts.total, 3);
+    assert.equal(fake.turnRequests.length - turnsBeforeTool, 1, '工具创建运行只跑模型列');
+    const docsTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs');
+    const startTool = docsTools.find(tool => tool.name === 'extract_run_start');
+    const statusTool = docsTools.find(tool => tool.name === 'extract_run_status');
+    assert.ok(startTool && statusTool, '两工具注册在 docs owner');
+    const controller = new AbortController();
+    fake.handler = (turn, body) => (String(body.prompt || '').includes('合同金额') ? { hold: true } : { payload: { found: true, value: 'x', sources: [] } });
+    const execId = 'abort-tool-' + Date.now();
+    rig.store.createThread({ id: execId, title: execId, status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_' + execId, thread_id: execId, status: 'running' });
+    const startedBySignal = await Promise.resolve(startTool.run({ fieldsetId: fieldsetB.id, documentIds: [doc1.id], name: '信号中止观测' }, { threadId: execId, turnId: 'turn_' + execId, callId: 'call_' + execId, mode: 'agent', signal: controller.signal }));
+    assert.equal(startedBySignal.ok, true);
+    await waitRun(startedBySignal.run.id, run => run.counts.running === 1, 10000, 'signal-run');
+    controller.abort(new Error('synthetic_abort'));
+    const signalRun = await waitRun(startedBySignal.run.id, run => run.status === 'cancelled' && run.counts.running === 0 && run.counts.interrupted === 1, 10000, 'signal-run-cancel');
+    assert.equal(signalRun.cancelRequested, true, 'exec.signal 中止联动取消 run');
+    assert.equal(signalRun.cells.filter(cell => cell.status === 'interrupted').length, 1);
+    const abortedStatus = new AbortController();
+    abortedStatus.abort(new Error('synthetic_abort_status'));
+    await assert.rejects(
+      () => Promise.resolve(statusTool.run({ runId: toolStart.run.id }, { threadId: execId, turnId: 'turn_' + execId, callId: 'call_' + execId, mode: 'agent', signal: abortedStatus.signal })),
+      /cancel|abort/i,
+      'extract_run_status 传 exec.signal 中止拒绝',
+    );
+
+    // ===== 10. 分块重组装 ChunkReassembler + compact_json 纯函数（合成两重叠 PDF 分片 / TXT 绝对 range / 具名拒） =====
+    assert.equal(encodeTokenRanges([1, 2, 3, 5, 7, 8, 9]), '1-3,5,7-9');
+    assert.equal(encodeTokenRanges([42]), '42');
+    assert.equal(encodeTokenRanges([]), '');
+    assert.equal(encodeTokenRanges([5, 3, 5, 4]), '3-5');
+    assert.deepEqual(decodeTokenRanges('1-3,5,7-9'), [1, 2, 3, 5, 7, 8, 9]);
+    assert.deepEqual(decodeTokenRanges(''), []);
+    assert.deepEqual(decodeTokenRanges('3-1,5'), [5], '坏区间跳过');
+    assert.equal(isSpanFormat({ start: 0, end: 3 }), true);
+    assert.equal(isSpanFormat({ start: '0', end: 3 }), false);
+    assert.equal(isCompactFormat({ v: 2, p: {} }), true);
+    assert.equal(isCompactFormat({ v: 1, 0: {} }), false);
+    const v1Json = { 0: { bounds: { top: 1, left: 2, right: 30, bottom: 20 }, tokensJsons: [{ pageIndex: 0, tokenIndex: 1 }, { pageIndex: 0, tokenIndex: 2 }, { pageIndex: 0, tokenIndex: 4 }], rawText: '原文' } };
+    const v2Json = compactAnnotationJson(v1Json);
+    assert.deepEqual(v2Json, { v: 2, p: { 0: { b: [1, 2, 30, 20], t: '1-2,4' } } });
+    const expanded = expandAnnotationJson(v2Json, '原文');
+    assert.deepEqual(expanded['0'].tokensJsons, [{ pageIndex: 0, tokenIndex: 1 }, { pageIndex: 0, tokenIndex: 2 }, { pageIndex: 0, tokenIndex: 4 }]);
+    assert.equal(expanded['0'].bounds.top, 1);
+    assert.equal(expanded['0'].rawText, '原文');
+    assert.deepEqual([...iterPageAnnotations(v2Json, '原文')][0], { pageIndex: 0, bounds: { top: 1, left: 2, right: 30, bottom: 20 }, tokenIndices: [1, 2, 4], rawText: '原文' });
+    const shiftedV1 = offsetAnnotationJson(v1Json, 2);
+    assert.ok(Object.hasOwn(shiftedV1, '2') && shiftedV1['2'].tokensJsons.every(token => token.pageIndex === 2), 'v1 页键与 token pageIndex 平移');
+    const shiftedV2 = offsetAnnotationJson(v2Json, 3);
+    assert.ok(Object.hasOwn(shiftedV2.p, '3') && Object.hasOwn(shiftedV2.p, '0') === false, 'v2 页键平移');
+    assert.equal(offsetAnnotationJson({ start: 4, end: 9 }, 5).start, 4, 'span 不按页 offset 平移');
+    assert.equal(hasAnyTokens(v2Json), true);
+    assert.equal(hasAnyTokens({ start: 1, end: 2 }), true);
+    for (const bad of [
+      () => [...iterPageAnnotations({ x: { bounds: {}, tokensJsons: [] } })],
+      () => expandAnnotationJson({ v: 2, p: { x: { b: [0, 0, 0, 0], t: '1' } } }),
+      () => offsetAnnotationJson({ x: { bounds: {}, tokensJsons: [] } }, 1),
+      () => [...iterPageAnnotations({ v: 2, p: { bad: { b: [0, 0, 0, 0], t: '1' } } })],
+    ]) {
+      assert.throws(bad, error => error instanceof ChunkReassemblyError && error.code === 'invalid_page_key', '坏 page key 抛具名 invalid_page_key 不默认 0');
+    }
+
+    // 合成两重叠 PDF 分片：chunk0 页 0/1，chunk1 页 offset 1（页 1 重叠 + 页 2）；同页/token/label/文本/bbox 相同者去重
+    const bounds12 = { top: 10, left: 5, right: 40, bottom: 22 };
+    const tokens12 = [{ pageIndex: 1, tokenIndex: 1 }, { pageIndex: 1, tokenIndex: 2 }];
+    const sharedAnn = (id, localPage, tokens) => ({
+      id, page: localPage, parent_id: null, annotationLabel: 'clause', rawText: '重叠标注',
+      annotation_json: { [String(localPage)]: { bounds: { ...bounds12, top: localPage === 0 ? 10 : 11 }, tokensJsons: tokens } },
+    });
+    // 用相同 raw bbox 让 chunk1 的本地页 0 在 offset 后与 chunk0 的页 1 完全一致
+    const overlapAnn0 = { id: 'a3', page: 1, parent_id: null, annotationLabel: 'clause', rawText: '重叠标注', annotation_json: { '1': { bounds: bounds12, tokensJsons: tokens12 } } };
+    const overlapAnn1 = { id: 'b3', page: 0, parent_id: null, annotationLabel: 'clause', rawText: '重叠标注', annotation_json: { '0': { bounds: bounds12, tokensJsons: [{ pageIndex: 0, tokenIndex: 1 }, { pageIndex: 0, tokenIndex: 2 }] } } };
+    const chunk0 = {
+      source_version: 'v1', title: '合成两分片文书', description: '合成描述', page_count: 2, content: '第一页正文',
+      doc_labels: ['A', '共有'], pawls_file_content: [
+        { page: { index: 0, width: 600, height: 800 }, tokens: ['甲', '乙'] },
+        { page: { index: 1, width: 600, height: 800 }, tokens: ['丙', '丁'] },
+      ],
+      labelled_text: [
+        { id: 'a1', page: 0, parent_id: null, annotationLabel: 'party', rawText: '甲方', annotation_json: { '0': { bounds: { top: 1, left: 1, right: 9, bottom: 4 }, tokensJsons: [{ pageIndex: 0, tokenIndex: 1 }] } } },
+        { id: 'a2', page: 1, parent_id: null, annotationLabel: 'party', rawText: '乙方', annotation_json: { '1': { bounds: { top: 2, left: 2, right: 8, bottom: 5 }, tokensJsons: [{ pageIndex: 1, tokenIndex: 1 }] } } },
+        overlapAnn0,
+      ],
+      relationships: [
+        { id: 'r1', relationshipLabel: 'rel', source_annotation_ids: ['a2'], target_annotation_ids: ['a3'] },
+        { id: 'r-orphan0', relationshipLabel: 'ghost', source_annotation_ids: ['a1'], target_annotation_ids: ['ghost-id'] },
+      ],
+    };
+    const chunk1 = {
+      source_version: 'v1', title: '合成两分片文书', page_count: 2, content: '第二页正文',
+      doc_labels: ['共有', 'B'], pawls_file_content: [
+        { page: { index: 0, width: 600, height: 800 }, tokens: ['丙', '丁'] },
+        { page: { index: 1, width: 600, height: 800 }, tokens: ['戊', '己'] },
+      ],
+      labelled_text: [
+        { id: 'b2', page: 0, parent_id: null, annotationLabel: 'party', rawText: '乙方', annotation_json: { '0': { bounds: { top: 2, left: 2, right: 8, bottom: 5 }, tokensJsons: [{ pageIndex: 0, tokenIndex: 1 }] } } },
+        overlapAnn1,
+        // 子标注父指向重复副本 b3 → 重链回 canonical c0_a3
+        { id: 'b4', page: 1, parent_id: 'b3', annotationLabel: 'clause', rawText: '子标注', annotation_json: { '1': { bounds: { top: 50, left: 5, right: 40, bottom: 60 }, tokensJsons: [{ pageIndex: 1, tokenIndex: 5 }] } } },
+        // 孤儿父引用
+        { id: 'b6', page: 1, parent_id: 'missing-parent', annotationLabel: 'clause', rawText: '孤儿父', annotation_json: { '1': { bounds: { top: 70, left: 5, right: 40, bottom: 80 }, tokensJsons: [{ pageIndex: 1, tokenIndex: 6 }] } } },
+      ],
+      relationships: [
+        // 与 chunk0 r1 在去重/重链后签名相同 → 合并
+        { id: 'r-dup', relationshipLabel: 'rel', source_annotation_ids: ['b2'], target_annotation_ids: ['b3'] },
+        { id: 'r-orphan1', relationshipLabel: 'ghost', source_annotation_ids: ['b4'], target_annotation_ids: ['ghost-endpoint'] },
+      ],
+    };
+    const chunk0Snapshot = JSON.parse(JSON.stringify(chunk0));
+    const chunk1Snapshot = JSON.parse(JSON.stringify(chunk1));
+    const reassembler = new ChunkReassembler();
+    reassembler.addChunk(chunk0, 0, 0);
+    reassembler.addChunk(chunk1, 1, 1);
+    assert.deepEqual(chunk0, chunk0Snapshot, 'addChunk 外层结构副本不改调用方 chunk0');
+    assert.deepEqual(chunk1, chunk1Snapshot, 'addChunk 外层结构副本不改调用方 chunk1');
+    const merged = reassembler.finalize();
+    assert.deepEqual(merged.pawls_file_content.map(page => page.page.index), [0, 1, 2], '重叠页按 pageIndex 去重且 page offset 生效');
+    assert.equal(merged.page_count, 3, 'page_count 取唯一全局页数非两片求和');
+    assert.equal(merged.content, '第一页正文\n第二页正文');
+    assert.deepEqual(merged.doc_labels, ['A', '共有', 'B'], 'doc_labels 去重保序');
+    const ids = merged.labelled_text.map(ann => ann.id);
+    assert.ok(ids.every(id => id.startsWith('c0_') || id.startsWith('c1_')), 'c<chunkIndex>_ 前缀');
+    assert.deepEqual(ids.sort(), ['c0_a1', 'c0_a2', 'c0_a3', 'c1_b4', 'c1_b6'].sort(), '同签名重叠标注去重，保留首个 canonical c0_a3');
+    const canonicalA3 = merged.labelled_text.find(ann => ann.id === 'c0_a3');
+    assert.deepEqual(canonicalA3.annotation_json['1'].bounds, bounds12, 'bbox 保原值不改');
+    const childB4 = merged.labelled_text.find(ann => ann.id === 'c1_b4');
+    assert.equal(childB4.parent_id, 'c0_a3', '子标注父引用重链到 canonical id');
+    const orphanB6 = merged.labelled_text.find(ann => ann.id === 'c1_b6');
+    assert.equal(orphanB6.parent_id, 'c1_missing-parent');
+    assert.equal(merged.relationships.length, 3, '关系集合去重（跨片重复 rel 合并，无重复）');
+    const relMain = merged.relationships.find(rel => rel.relationshipLabel === 'rel');
+    assert.equal(merged.relationships.filter(rel => rel.relationshipLabel === 'rel').length, 1, '跨片重复 rel 合并为一条');
+    assert.equal(relMain.id, 'c0_r1', '重复关系首个 canonical 保留');
+    assert.deepEqual(relMain.source_annotation_ids, ['c0_a2'], '关系端点重链到 canonical source');
+    assert.deepEqual(relMain.target_annotation_ids, ['c0_a3'], '关系端点重链到 canonical target');
+    const relIds = merged.relationships.map(rel => rel.id).sort();
+    assert.deepEqual(relIds, ['c0_r-orphan0', 'c0_r1', 'c1_r-orphan1'].sort(), '关系集合去重且孤儿关系保留');
+    assert.equal(merged.partial, true, '残余孤儿引用标 partial 不宣称完整');
+    assert.equal(merged.status, 'partial');
+    assert.ok(merged.unresolved.some(item => item.kind === 'parent' && item.annotation_id === 'c1_b6' && item.ref === 'c1_missing-parent'), 'unresolved 列父孤儿');
+    assert.ok(merged.unresolved.some(item => item.kind === 'relationship' && item.relationship_id === 'c0_r-orphan0' && item.ref === 'c0_ghost-id'), 'unresolved 列关系孤儿（端点随前缀）');
+    assert.ok(merged.unresolved.some(item => item.kind === 'relationship' && item.ref === 'c1_ghost-endpoint'));
+    // finalize 二次调用抛错且不再 offset
+    const idsBeforeSecond = merged.labelled_text.map(ann => ann.id).slice();
+    assert.throws(() => reassembler.finalize(), error => error instanceof ChunkReassemblyError && error.code === 'finalize_called_twice', 'finalize 二次调用具名拒');
+    assert.deepEqual(merged.labelled_text.map(ann => ann.id), idsBeforeSecond, '二次 finalize 拒绝后不再 offset');
+    assert.throws(() => reassembler.addChunk(chunk0, 0, 2), error => error instanceof ChunkReassemblyError && error.code === 'reassembler_finalized', 'finalize 后 addChunk 拒');
+    // 重复 chunk index / 跨 revision / 坏 page key / 坏 PAWLs index / 空 finalize
+    const dupIdx = new ChunkReassembler();
+    dupIdx.addChunk(JSON.parse(JSON.stringify(chunk0)), 0, 0);
+    assert.throws(() => dupIdx.addChunk(JSON.parse(JSON.stringify(chunk1)), 1, 0), error => error instanceof ChunkReassemblyError && error.code === 'duplicate_chunk_index', '同 chunk index 重复具名拒');
+    const crossRev = new ChunkReassembler();
+    crossRev.addChunk(JSON.parse(JSON.stringify(chunk0)), 0, 0);
+    assert.throws(() => crossRev.addChunk({ ...JSON.parse(JSON.stringify(chunk1)), source_version: 'v2' }, 1, 1), error => error instanceof ChunkReassemblyError && error.code === 'chunk_revision_mismatch', '跨 revision 具名拒');
+    assert.throws(() => new ChunkReassembler().finalize(), error => error instanceof ChunkReassemblyError && error.code === 'empty_reassembler', '空 reassembler finalize 拒');
+    const badKeyChunk = { content: 'x', labelled_text: [{ id: 'k1', page: 0, annotationLabel: 'party', rawText: 'x', annotation_json: { bad: { bounds: { top: 0, left: 0, right: 1, bottom: 1 }, tokensJsons: [] } } }] };
+    assert.throws(() => new ChunkReassembler().addChunk(badKeyChunk, 0, 0), error => error instanceof ChunkReassemblyError && error.code === 'invalid_page_key', '坏 page key 具名拒（不默认 0 吞掉）');
+    const badPawls = { content: 'x', pawls_file_content: [{ page: { width: 600, height: 800 } }], labelled_text: [] };
+    assert.throws(() => new ChunkReassembler().addChunk(badPawls, 0, 0), error => error instanceof ChunkReassemblyError && error.code === 'invalid_page_index', '坏 PAWLs page index 具名拒');
+    // 近而不相同的 bbox 不合并（不再 round2）；原 bbox 保留
+    const makeBboxChunk = (chunkIndex, top) => ({
+      content: '', page_count: 1,
+      pawls_file_content: [{ page: { index: 0, width: 600, height: 800 } }],
+      labelled_text: [{ id: 'x' + chunkIndex, page: 0, annotationLabel: 'clause', rawText: '近框', annotation_json: { '0': { bounds: { top, left: 1, right: 9, bottom: 4 }, tokensJsons: [] } } }],
+      relationships: [],
+    });
+    const bboxRe = new ChunkReassembler();
+    bboxRe.addChunk(makeBboxChunk(0, 10.001), 0, 0);
+    bboxRe.addChunk(makeBboxChunk(1, 10.002), 0, 1);
+    const bboxMerged = bboxRe.finalize();
+    assert.equal(bboxMerged.labelled_text.length, 2, '极近但不同 bbox 不合并（精确签名）');
+    assert.deepEqual(bboxMerged.labelled_text.map(ann => ann.annotation_json['0'].bounds.top), [10.001, 10.002], '原 bbox 值不改');
+    assert.equal(bboxMerged.status, 'complete');
+    // TXT/MD 分片：绝对 char range（span 不平移，不按块从 0 合并）；缺跨界端点列明 unresolved
+    const textChunk0 = {
+      source_type: 'text', content: '甲段乙段', page_count: 1,
+      labelled_text: [
+        { id: 't1', page: 0, parent_id: null, annotationLabel: 'clause', rawText: '甲段', annotation_json: { start: 0, end: 2 } },
+        { id: 't2', page: 0, parent_id: null, annotationLabel: 'clause', rawText: '乙段', annotation_json: { start: 2, end: 4 } },
+      ],
+      relationships: [{ id: 'tr1', relationshipLabel: 'rel', source_annotation_ids: ['t1'], target_annotation_ids: ['t2'] }],
+    };
+    const textChunk1 = {
+      source_type: 'text', content: '乙段丙段', page_count: 1,
+      labelled_text: [
+        { id: 'u2', page: 0, parent_id: null, annotationLabel: 'clause', rawText: '乙段', annotation_json: { start: 2, end: 4 } },
+        { id: 'u3', page: 0, parent_id: null, annotationLabel: 'clause', rawText: '丙段', annotation_json: { start: 4, end: 6 } },
+      ],
+      relationships: [{ id: 'ur', relationshipLabel: 'rel', source_annotation_ids: ['u3'], target_annotation_ids: ['not-in-text'] }],
+    };
+    const textRe = new ChunkReassembler();
+    textRe.addChunk(textChunk0, 0, 0);
+    textRe.addChunk(textChunk1, 0, 1);
+    const textMerged = textRe.finalize();
+    const spans = textMerged.labelled_text.map(ann => [ann.id, ann.annotation_json.start, ann.annotation_json.end]);
+    assert.deepEqual(spans, [['c0_t1', 0, 2], ['c0_t2', 2, 4], ['c1_u3', 4, 6]], 'TXT 绝对 source range 保留，重叠 span canonical 去重，不按块从 0 重算');
+    assert.equal(textMerged.relationships.length, 2);
+    const textRel = textMerged.relationships.find(rel => rel.id === 'c0_tr1');
+    assert.deepEqual(textRel.source_annotation_ids, ['c0_t1']);
+    assert.deepEqual(textRel.target_annotation_ids, ['c0_t2'], 'TXT span 关系端点重链 canonical');
+    const textOrphanRel = textMerged.relationships.find(rel => rel.id === 'c1_ur');
+    assert.deepEqual(textOrphanRel.source_annotation_ids, ['c1_u3']);
+    assert.deepEqual(textOrphanRel.target_annotation_ids, ['c1_not-in-text']);
+    assert.ok(textMerged.unresolved.some(item => item.kind === 'relationship' && item.ref === 'c1_not-in-text'), '缺跨界端点在产物列明未解');
+    assert.equal(textMerged.partial, true, '缺跨界端点 partial 不称完整');
+    assert.equal(textMerged.content, '甲段乙段\n乙段丙段', '原正文不改');
+    assert.throws(() => new ChunkReassembler().addChunk({ source_type: 'text', content: 'x', labelled_text: [] }, 2, 0),
+      error => error instanceof ChunkReassemblyError && error.code === 'text_mode_page_offset', 'TXT 分片不得拿 PDF 页 offset 冒文本坐标');
+
+    // ===== 11. 客户端构建产物：单 factory、React external、标记、CSS ctx.effect、SSR、真实 boot 链 =====
+    const builtPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js');
+    const built = readFileSync(builtPath, 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, '构建产物恰一个 ModuleLoader factory');
+    const escaped = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of [
+      'data-extracts-page', 'data-extracts-fieldset-editor', 'data-extract-column', 'data-extract-column-manual-rules', 'data-extract-column-query',
+      'data-extract-column-data-type', 'data-extract-column-min-value', 'data-extract-column-choices', 'data-datacell-queue', 'data-datacell-cell',
+      'data-datacell-approve', 'data-datacell-reject', 'data-datacell-edit', 'data-datacell-precheck', 'data-datacell-original', 'data-datacell-corrected',
+      'data-datacell-source', 'data-extract-clone-entry', 'data-extract-clone-axis', 'data-extract-clone-diff-model', 'data-extract-progress-grid', 'validateManualValue',
+    ]) assert.ok(built.includes(marker) || built.includes(escaped(marker)), '构建产物含抽取面标记：' + marker);
+    assert.ok(built.includes('require("react")') || built.includes("require('react')"), 'React 保持宿主 external');
+    assert.ok(!built.includes('react.production.min'), '构建产物未内联第二份 React');
+    const styleTexts = []; let styleRemoved = 0;
+    const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value) }, get textContent() { return styleTexts[styleTexts.length - 1] }, remove: () => { styleRemoved += 1 } }), head: { append: () => {} } };
+    const loadedModules = [];
+    const vmGlobals = { MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort, structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask };
+    runInNewContext(built, { ...vmGlobals, window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }) } } }, console, document: fakeDocument });
+    assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
+    assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+    const plugin = loadedModules[0].factory(shellRequire);
+    const slots = new Map(); const cleanups = [];
+    plugin.apply({ effect: fn => { const cleanup = fn(); cleanups.push(cleanup); return cleanup }, slots: { register: (descriptor, render) => slots.set(descriptor.key, { descriptor, render }) } });
+    assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
+    assert.ok(styleTexts.some(text => String(text).includes('.jd-page{')), 'docs CSS 经 ctx.effect 注入');
+    assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
+    cleanups[0]();
+    assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
+    const React = shellRequire('react');
+    const ReactDOMServer = shellRequire('react-dom/server');
+    const renderNode = element => ReactDOMServer.renderToStaticMarkup(element);
+    assert.equal(typeof plugin.ExtractsPage, 'function', '导出 ExtractsPage');
+    assert.equal(typeof plugin.renderFieldsetEditor, 'function', '导出 renderFieldsetEditor');
+    assert.equal(typeof plugin.renderDatacellQueue, 'function', '导出 renderDatacellQueue');
+    const editorHtml = renderNode(plugin.renderFieldsetEditor({
+      fieldsets: [{ id: 'efs-1', title: '合成字段集', columns: [{}, {}] }], selectedId: 'efs-1',
+      draft: {
+        title: '合成字段集', description: 'SSR',
+        columns: [
+          { id: 'col-1', name: '合同金额', type: 'model', query: '金额？', matchText: '', mustContainText: '', outputType: 'text', limitToLabel: '', instructions: '精确', extractIsList: true },
+          { id: 'col-2', name: '签署日期', type: 'manual', dataType: 'DATE', validationConfig: { required: true, min_value: '2020-01-01', max_value: '2030-12-31', choices: ['高', '中'] } },
+        ],
+      },
+    }));
+    assert.ok(editorHtml.includes('data-extracts-fieldset-editor="1"'), '字段集编辑器渲染');
+    assert.ok(editorHtml.includes('data-extract-column="0"') && editorHtml.includes('data-extract-column-type="model"'), '模型列卡片');
+    assert.ok(editorHtml.includes('data-extract-column-query="0"') && editorHtml.includes('data-extract-column-is-list="0"'), '模型列 schema 表单');
+    assert.ok(editorHtml.includes('data-extract-column="1"') && editorHtml.includes('data-extract-column-type="manual"'), '人工列卡片');
+    assert.ok(editorHtml.includes('data-extract-column-data-type="1"') && editorHtml.includes('data-extract-column-required="1"'), '人工列 data_type 与必填规则');
+    assert.ok(editorHtml.includes('data-extract-column-min-value="1"') && editorHtml.includes('2030-12-31'), '人工列 range 规则');
+    assert.ok(editorHtml.includes('data-extract-column-choices="1"') && editorHtml.includes('高, 中'), '人工列 choice 规则');
+    assert.ok(editorHtml.includes('data-extract-column-add="1"') && editorHtml.includes('data-extracts-fieldset-save="1"') && editorHtml.includes('data-extract-column-remove="0"'), '列增删/保存按钮');
+    const queueRun = {
+      id: 'ern-ssr', name: '合成运行', status: 'partial', parentRunId: 'ern-parent', axis: 'MODEL',
+      counts: { total: 3, queued: 0, running: 0, completed: 2, not_found: 0, failed: 1, interrupted: 0, cancelled: 0, manual_pending: 0 },
+      modelSnapshot: { model: 'synthetic-model' }, documents: [{ documentId: 'doc-1', revision: 1 }],
+      cells: [
+        { id: 'cell-1', documentId: 'doc-1', columnId: 'col-1', columnIndex: 0, columnName: '合同金额', columnType: 'model', column: { name: '合同金额', type: 'model' }, sourceRevision: 1, status: 'completed', data: '人民币一百元', correctedData: null, hasData: true, hasCorrected: false, approvedBy: '', rejectedBy: '', rejectedReason: '', expectedRevision: 3, attempts: 1, sources: [{ documentId: 'doc-1', revision: 1, quote: '甲方应于十日内支付合同价款人民币一百元', span: { start: 14, end: 30 }, verified: true }], sourceVerified: true, llmLog: { transport: 'pi_turn', threadId: 'synthetic-thread-1', turnId: 'synthetic-turn-1', model: 'synthetic-model' }, history: [{ action: 'manual_set', actor: '律师甲', at: '2026-12-20T00:00:00.000Z' }, { action: 'edit', actor: '律师乙', at: '2026-12-20T00:00:01.000Z', clearedApproval: true }], error: '', errorCode: '' },
+        { id: 'cell-2', documentId: 'doc-1', columnId: 'col-2', columnIndex: 1, columnName: '签署日期', columnType: 'manual', column: { name: '签署日期', type: 'manual', dataType: 'DATE', validationConfig: { required: true, min_value: '2020-01-01', max_value: '2030-12-31' } }, sourceRevision: 1, status: 'manual_pending', data: null, correctedData: null, hasData: false, hasCorrected: false, approvedBy: '复核员甲', rejectedBy: '', rejectedReason: '', expectedRevision: 2, attempts: 0, sources: [], sourceVerified: false, llmLog: {}, history: [], error: '', errorCode: '' },
+        { id: 'cell-3', documentId: 'doc-2', columnId: 'col-1', columnIndex: 0, columnName: '合同金额', columnType: 'model', column: { name: '合同金额', type: 'model' }, sourceRevision: 1, status: 'failed', data: null, correctedData: null, hasData: false, hasCorrected: false, approvedBy: '', rejectedBy: '复核员丙', rejectedReason: '引文不足', expectedRevision: 2, attempts: 1, sources: [{ documentId: 'doc-2', revision: 1, quote: '不存在的引文', span: null, verified: false }], sourceVerified: false, llmLog: { transport: 'pi_turn', threadId: 'synthetic-thread-2', turnId: 'synthetic-turn-2' }, history: [{ action: 'reject', actor: '复核员丙', at: '2026-12-20T00:00:02.000Z' }], error: 'Pi 回合失败：合成模型故障', errorCode: 'turn_failed' },
+      ],
+    };
+    const queueHtml = renderNode(plugin.renderDatacellQueue({
+      run: queueRun, runs: [{ id: 'ern-ssr', name: '合成运行', status: 'partial', documentIds: ['doc-1', 'doc-2'] }], filter: 'all',
+      drafts: { 'cell-2': '2035-01-01' },
+      prechecks: { 'cell-2': validateManualValue({ name: '签署日期', dataType: 'DATE', validationConfig: { required: true, min_value: '2020-01-01', max_value: '2030-12-31' } }, '2035-01-01') },
+      cloneAxis: 'FIELDSET', clonePreview: { fieldsetChanged: true, modelChanged: false, documentsChanged: false, documents: [{ documentId: 'doc-1', revision: 1 }], fallbacks: [] },
+    }));
+    assert.ok(queueHtml.includes('data-datacell-queue="1"') && queueHtml.includes('data-extract-progress-grid="1"'), '复核队列与进度格渲染');
+    assert.ok(queueHtml.includes('data-extract-run-status="partial"') && queueHtml.includes('data-datacell-filter="pending"') && queueHtml.includes('data-datacell-filter="manual_pending"'), '状态与按状态过滤');
+    assert.ok(queueHtml.includes('原值：人民币一百元') && queueHtml.includes('data-datacell-llm-log="1"') && queueHtml.includes('synthetic-turn-1'), '原值/LLM 日志分栏');
+    assert.ok(queueHtml.includes('data-datacell-approve="cell-1"') && queueHtml.includes('data-datacell-reject="cell-1"') && queueHtml.includes('data-datacell-edit-input="cell-1"'), 'approve/reject/edit 控件');
+    const cell2Html = queueHtml.slice(queueHtml.indexOf('data-datacell-cell="cell-2"'), queueHtml.indexOf('data-datacell-cell="cell-3"'));
+    const approve2Tag = /<button[^>]*data-datacell-approve="cell-2"[^>]*>/.exec(cell2Html)?.[0] || '';
+    assert.ok(approve2Tag.includes('disabled=""') && approve2Tag.includes('aria-pressed="true"'), '已批准格批准按钮置灰');
+    const cell3Html = queueHtml.slice(queueHtml.indexOf('data-datacell-cell="cell-3"'));
+    const reject3Tag = /<button[^>]*data-datacell-reject="cell-3"[^>]*>/.exec(cell3Html)?.[0] || '';
+    assert.ok(reject3Tag.includes('disabled=""') && reject3Tag.includes('aria-pressed="true"'), '已拒绝格拒绝按钮置灰');
+    assert.ok(queueHtml.includes('data-datacell-precheck="error"') && queueHtml.includes('data-datacell-precheck-code="manual_value_date_range"'), '人工录入越界日期就地预检具名拒');
+    assert.ok(queueHtml.includes('data-datacell-source-verified="1"') && queueHtml.includes('data-datacell-source-verified="0"') && queueHtml.includes('unverified'), '来源已核实/未核实分栏');
+    assert.ok(queueHtml.includes('data-datacell-history="1"') && queueHtml.includes('旧批准置待复核'), '历史与旧批准置待复核展示');
+    assert.ok(queueHtml.includes('data-extract-clone-entry="1"') && queueHtml.includes('data-extract-clone-diff-fieldset="1"') && queueHtml.includes('data-extract-clone-diff-model="0"') && queueHtml.includes('data-extract-clone-axis="1"'), '克隆迭代三轴差异确认');
+    const pageHtml = renderNode(React.createElement(plugin.ExtractsPage, { api: async () => ({ fieldsets: [], runs: [] }), current: { id: 'doc-1' } }));
+    assert.ok(pageHtml.includes('data-extracts-page="1"') && pageHtml.includes('data-extracts-fieldset-editor="1"') && pageHtml.includes('data-extracts-queue-panel="1"'), 'ExtractsPage SSR 初始渲染');
+    // 真实 boot 链（Playwright + 当前 loader）：装载 docs bundle、打开文书起草页并见抽取页签区；禁用→无 slot→再启用
+    {
+      const buildRepo = process.env.JUSCITE_BUILD_REPO || repo;
+      const { chromium } = createRequire(join(buildRepo, '..', '.tools', 'package.json'))('playwright-core');
+      const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
+      const executablePath = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter(name => name.startsWith('chromium_headless_shell-')).sort().reverse().map(name => join(cache, name, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe')).find(existsSync);
+      const shell = join(buildRepo, 'shell-source');
+      const { build: esbuildBuild } = createRequire(join(shell, 'package.json'))('esbuild');
+      const harnessCode = await esbuildBuild({
+        stdin: { resolveDir: join(shell, 'src/renderer/src'), loader: 'tsx', contents: `
+          import React from 'react'
+          import {createRoot} from 'react-dom/client'
+          import {bootPluginClientBundles} from './slots/plugin-client-boot'
+          import {SlotOutlet} from './slots/SlotOutlet'
+          import './i18n'
+          window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return {ok:r.ok,status:r.status,body:await r.text()}}}
+          const root=createRoot(document.querySelector('main'))
+          window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+          window.boot=bootPluginClientBundles()
+        ` },
+        bundle: true, platform: 'browser', write: false, jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'error',
+      });
+      const browser = await chromium.launch({ headless: true, executablePath });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(15000);
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        const bundleRows = () => rig.host.clientBundles().filter(entry => entry.plugin === '@juscite/dsh-docs').map(entry => ({ plugin: entry.plugin, platform: entry.platform, code: readFileSync(entry.file, 'utf8') }));
+        await page.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== rig.base) return route.abort();
+          if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+          if (url.pathname === '/v1/dsh/client-bundles') return route.fulfill({ json: { bundles: bundleRows() } });
+          return route.continue();
+        });
+        const launch = async expected => {
+          const rows = bundleRows();
+          assert.equal(rows.length, expected, 'clientBundles 数量 ' + expected);
+          for (const row of rows) assert.equal(row.code.split('window.__ModuleLoader__.load(').length, 2, '每插件恰一 factory：' + row.plugin);
+          await page.goto(rig.base);
+          await page.addScriptTag({ content: harnessCode.outputFiles[0].text });
+          const boot = await page.evaluate(() => window.boot);
+          assert.deepEqual(boot.failed, [], '真实 loader 装载无失败');
+          assert.equal(new Set(boot.applied).size, expected, '应用 bundle 数=' + expected);
+          if (expected === 0) assert.equal(boot.snapshot['sidebar.pages'], 0, '禁用后无 sidebar slot');
+          return boot.snapshot;
+        };
+        const openDocs = async () => {
+          await page.evaluate(() => window.mount('docs-writing'));
+          await page.getByText('文书起草', { exact: true }).first().waitFor();
+          await page.getByText('字段集抽取与人工复核').first().waitFor();
+        };
+        const firstSnapshot = await launch(1);
+        await openDocs();
+        await page.goto('about:blank');
+        await rig.host.disposeAllAsync();
+        await launch(0);
+        await rig.reopen();
+        const reEnabled = await launch(1);
+        assert.deepEqual(reEnabled, firstSnapshot, '禁用/再启用后 loader snapshot 一致');
+        await openDocs();
+        assert.deepEqual(pageErrors, [], '真实 boot 链无页面错误');
+      } finally {
+        await browser.close();
+      }
+    }
+
+  } finally {
+    await rig.close();
+  }
+
+  // 团队模式撤权验证（独立隔离 rig；带 requestCredentials 上下文的插件路由）
+  let teamRig = null;
+  try {
+    const { requestCredentials } = await import('../runtime/dist/server/request-context.js');
+    const users = ['lawyer', 'approver1', 'outsider'];
+    const teamExtra = async (req, res, url) => {
+      if (!url.pathname.startsWith('/v1/dsh/plugin-api/api/juscite-')) return false;
+      const path = url.pathname.replace('/v1/dsh/plugin-api', '');
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      const principal = /principal=([^;]+)/.exec(req.headers.cookie || '')?.[1] || 'lawyer';
+      if (path.startsWith('/api/juscite-workspace/team/') || path.endsWith('cases/access/check')) {
+        const data = body.length ? JSON.parse(body.toString('utf8')) : {};
+        const sendJson = (status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); return true; };
+        if (path.endsWith('/prefs')) return sendJson(200, { ok: true, principalId: principal, organizationId: 'org', role: 'member' });
+        if (path.endsWith('/members')) return sendJson(200, { ok: true, members: users.map(id => ({ id })) });
+        if (path.endsWith('/invites')) return sendJson(200, { ok: true, invites: [] });
+        return sendJson(200, { caseId: 'matter', allowed: data.resourceId === 'matter' && (principal === 'lawyer' || (principal === 'approver1' && ['view', 'review', 'edit', 'approve'].includes(data.action))) });
+      }
+      const route = teamRig.host.connectionFetchResolve(path);
+      if (!route) return false;
+      const response = await requestCredentials.run({ cookie: req.headers.cookie || 'principal=lawyer' }, () => route.fetch(new Request(url.href, { method: req.method, ...(body.length ? { body, headers: { 'content-type': 'application/json' } } : {}) })));
+      res.writeHead(response.status, { 'content-type': response.headers.get('content-type') || 'application/json' });
+      res.end(await response.text());
+      return true;
+    };
+    teamRig = await absorbRig({ prefix: 'p06w06-team-', plugins: ['docs'], domain: 'docs', extra: teamExtra });
+    const teamFetch = async (path, body, principal = 'lawyer') => {
+      const response = await fetch(teamRig.base + '/v1/dsh/plugin-api/api/juscite-docs' + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), cookie: 'principal=' + principal },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    // 先建文档（无成员行时 protect 直接放行），再建字段集/运行/人工值（仍单用户放行）
+    const teamDoc = (await teamFetch('/documents/create', { title: '团队合成文书', content: '合成合同：甲方应于十日内支付合同价款人民币一百元。', caseId: 'matter' })).body.document;
+    assert.equal(teamDoc.revision, 1);
+    const teamFieldset = (await teamFetch('/extracts/fieldsets', { title: '团队字段集', columns: [{ name: '风险标签', type: 'manual', data_type: 'CHOICE', validation_config: { choices: ['高', '中', '低'] } }] })).body.fieldset;
+    const teamRun = (await teamFetch('/extracts/runs', { fieldsetId: teamFieldset.id, documentIds: [teamDoc.id], autoStart: false })).body.run;
+    const teamCell = teamRun.cells[0];
+    // grant 前本地放行录入值（actor 声明 local）
+    const localManual = await teamFetch('/extracts/cells/manual', { runId: teamRun.id, documentId: teamDoc.id, columnId: teamCell.columnId, value: '中', actor: '本地律师' });
+    assert.equal(localManual.status, 200);
+    assert.equal(localManual.body.cell.data, '中');
+    // 开团队模式：lawyer 授予 approver1 approver 角色
+    process.env.JUSCITE_TEAM_MODE = '1';
+    const grantRes = await teamFetch('/governance/members/grant', { documentId: teamDoc.id, revision: 1, changes: [{ principal: 'approver1', role: 'approver' }] }, 'lawyer');
+    assert.equal(grantRes.status, 200, JSON.stringify(grantRes.body));
+    assert.ok(grantRes.body.members?.some(member => member.principal === 'approver1' && member.role === 'approver'), 'approver1 获批 approver 角色');
+    const afterGrantCell = (await teamFetch('/extracts/runs/item?id=' + encodeURIComponent(teamRun.id), undefined, 'approver1')).body.run.cells[0];
+    // approver1 批准：actor 取宿主鉴权主体 approver1（忽略 body 冒充）
+    const approvedByApprover = await teamFetch('/extracts/cells/review', { cellId: teamCell.id, action: 'approve', actor: 'spoofed-actor', expectedRevision: afterGrantCell.expectedRevision }, 'approver1');
+    assert.equal(approvedByApprover.status, 200, JSON.stringify(approvedByApprover.body));
+    assert.equal(approvedByApprover.body.cell.approvedBy, 'approver1', '团队模式 actor 记 canonical 鉴权主体');
+    // 未授权外人不能批
+    const outsiderAttempt = await teamFetch('/extracts/cells/review', { cellId: teamCell.id, action: 'reject', actor: 'outsider', reason: '无权限', expectedRevision: approvedByApprover.body.cell.expectedRevision }, 'outsider');
+    assert.equal(outsiderAttempt.status, 403, JSON.stringify(outsiderAttempt.body));
+    assert.equal(outsiderAttempt.body.code, 'no_permission', '未授权者复核 403 no_permission');
+    // 撤权 approver1 后不能批（撤权者不能批）
+    const revokeRes = await teamFetch('/governance/members/revoke', { documentId: teamDoc.id, revision: 1, principal: 'approver1', memberRevision: 1 }, 'lawyer');
+    assert.equal(revokeRes.status, 200, JSON.stringify(revokeRes.body));
+    assert.equal(revokeRes.body.revoked, true);
+    const revokedAttempt = await teamFetch('/extracts/cells/review', { cellId: teamCell.id, action: 'approve', actor: 'approver1', expectedRevision: approvedByApprover.body.cell.expectedRevision }, 'approver1');
+    assert.equal(revokedAttempt.status, 403, JSON.stringify(revokedAttempt.body));
+    assert.equal(revokedAttempt.body.code, 'no_permission', '撤权者不能批 403 no_permission');
+    const afterRevoke = (await teamFetch('/extracts/runs/item?id=' + encodeURIComponent(teamRun.id), undefined, 'lawyer')).body.run.cells[0];
+    assert.equal(afterRevoke.approvedBy, 'approver1', '被拒复核不改原批准');
+    assert.equal(afterRevoke.expectedRevision, approvedByApprover.body.cell.expectedRevision, '被拒复核不推进 revision');
+    assert.equal(afterRevoke.history.length, approvedByApprover.body.cell.history.length, '被拒复核不留历史');
+  } finally {
+    if (teamRig) await teamRig.close();
+    if (savedTeam === undefined) delete process.env.JUSCITE_TEAM_MODE;
+    else process.env.JUSCITE_TEAM_MODE = savedTeam;
+  }
+
+  console.log('PASS P06-W06 字段集4列保存重开/改schema旧run快照/人工验证false-0-空串-null-缺字段区分与range-length-choice-date-JSON具名拒/模型列Pi回合polling与人工列零调用/越界日期具名拒改正留原值/失败partial重试/已完成不重跑/取消interrupted未跑queued/重启查既有turn不盲重跑/approve-reject-edit互斥与并发409/三轴克隆与fallback/换文档集不改父/两工具exec.signal/ChunkReassembler重叠去重精确bbox-关系重链-孤儿unresolved-finalize一次/TXT绝对range/客户端构建SSR与真实boot链/团队模式撤权者不能批');
+});

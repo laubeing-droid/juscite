@@ -326,7 +326,7 @@ function createDOMPurify() {
     ...svg$1,
     ...svgFilters,
     ...mathMl$1,
-    ...text
+    ...text2
   ]);
   let ALLOWED_ATTR = null;
   const DEFAULT_ALLOWED_ATTR = addToSet({}, [
@@ -518,7 +518,7 @@ function createDOMPurify() {
     if (RETURN_DOM_FRAGMENT) RETURN_DOM = true;
     if (USE_PROFILES) {
       if ((objectHasOwnProperty(cfg, "ALLOWED_TAGS") || objectHasOwnProperty(cfg, "ALLOWED_ATTR")) && typeof console !== "undefined" && typeof console.warn === "function") console.warn("DOMPurify: USE_PROFILES overrides ALLOWED_TAGS and ALLOWED_ATTR. Do not use these options together.");
-      ALLOWED_TAGS2 = addToSet({}, text);
+      ALLOWED_TAGS2 = addToSet({}, text2);
       ALLOWED_ATTR = create(null);
       if (USE_PROFILES.html === true) {
         addToSet(ALLOWED_TAGS2, html$1);
@@ -1049,9 +1049,9 @@ function createDOMPurify() {
       return true;
     }
     if (SAFE_FOR_TEMPLATES && nodeType === NODE_TYPE.text) {
-      const text8 = currentNode.textContent;
-      const content3 = _stripTemplateExpressions(text8);
-      if (text8 !== content3) {
+      const text9 = currentNode.textContent;
+      const content3 = _stripTemplateExpressions(text9);
+      if (text9 !== content3) {
         arrayPush(DOMPurify.removed, { element: currentNode.cloneNode() });
         currentNode.textContent = content3;
       }
@@ -1396,7 +1396,7 @@ function createDOMPurify() {
   };
   return DOMPurify;
 }
-var entries, objectKeys, setPrototypeOf, isFrozen, getPrototypeOf, getOwnPropertyDescriptor, freeze, seal, create, _ref, apply, construct, arrayForEach, arrayLastIndexOf, arrayPop, arrayPush, arraySlice, arraySplice, arrayIsArray, setCreate, setAdd, setHas, setDelete, mapCreate, mapGet, mapSet, stringToLowerCase, stringToString, stringMatch, stringReplace, stringIndexOf, stringTrim, numberToString, booleanToString, bigintToString, symbolToString, objectHasOwnProperty, objectToString, regExpTestRaw, regExpTest, typeErrorCreate, html$1, svg$1, svgFilters, svgDisallowed, mathMl$1, mathMlDisallowed, text, html, svg, mathMl, xml, MUSTACHE_EXPR, ERB_EXPR, TMPLIT_EXPR, TMPL_MARKER, NON_WHITESPACE, NUL, DATA_ATTR, ARIA_ATTR, IS_ALLOWED_URI, IS_SCRIPT_OR_DATA, ATTR_WHITESPACE, DOCTYPE_NAME, CUSTOM_ELEMENT, ELEMENT_MARKUP_PROBE, COMMENT_MARKUP_PROBE, COMMENT_UNSAFE, FALLBACK_TAG_CLOSE, SELF_CLOSING_TAG, ATTR_VALUE_BREAKOUT, LEADING_WHITESPACE, NODE_TYPE, LITERAL_TEXT_ELEMENTS, ESCAPABLE_TEXT_ELEMENTS, VOID_ELEMENTS, getGlobal, _createTrustedTypesPolicy, _createHooksMap, _resolveSetOption, _resolveObjectOption, purify_default;
+var entries, objectKeys, setPrototypeOf, isFrozen, getPrototypeOf, getOwnPropertyDescriptor, freeze, seal, create, _ref, apply, construct, arrayForEach, arrayLastIndexOf, arrayPop, arrayPush, arraySlice, arraySplice, arrayIsArray, setCreate, setAdd, setHas, setDelete, mapCreate, mapGet, mapSet, stringToLowerCase, stringToString, stringMatch, stringReplace, stringIndexOf, stringTrim, numberToString, booleanToString, bigintToString, symbolToString, objectHasOwnProperty, objectToString, regExpTestRaw, regExpTest, typeErrorCreate, html$1, svg$1, svgFilters, svgDisallowed, mathMl$1, mathMlDisallowed, text2, html, svg, mathMl, xml, MUSTACHE_EXPR, ERB_EXPR, TMPLIT_EXPR, TMPL_MARKER, NON_WHITESPACE, NUL, DATA_ATTR, ARIA_ATTR, IS_ALLOWED_URI, IS_SCRIPT_OR_DATA, ATTR_WHITESPACE, DOCTYPE_NAME, CUSTOM_ELEMENT, ELEMENT_MARKUP_PROBE, COMMENT_MARKUP_PROBE, COMMENT_UNSAFE, FALLBACK_TAG_CLOSE, SELF_CLOSING_TAG, ATTR_VALUE_BREAKOUT, LEADING_WHITESPACE, NODE_TYPE, LITERAL_TEXT_ELEMENTS, ESCAPABLE_TEXT_ELEMENTS, VOID_ELEMENTS, getGlobal, _createTrustedTypesPolicy, _createHooksMap, _resolveSetOption, _resolveObjectOption, purify_default;
 var init_purify_es = __esm({
   "plugins/dsh-engine/docs/client/vendor/dompurify/purify.es.mjs"() {
     init_define_import_meta_env();
@@ -1733,7 +1733,7 @@ var init_purify_es = __esm({
       "mprescripts",
       "none"
     ]);
-    text = freeze(["#text"]);
+    text2 = freeze(["#text"]);
     html = freeze([
       "accept",
       "action",
@@ -4368,7 +4368,7 @@ function one(state2, node2, key) {
     return root(state2, node2, key);
   }
   if (node2.type === "text") {
-    return text2(state2, node2);
+    return text3(state2, node2);
   }
 }
 function element(state2, node2, key) {
@@ -4436,7 +4436,7 @@ function root(state2, node2, key) {
   addChildren(props, createChildren(state2, node2));
   return state2.create(node2, state2.Fragment, props, key);
 }
-function text2(_, node2) {
+function text3(_, node2) {
   return node2.value;
 }
 function addNode(state2, props, type, node2) {
@@ -5517,7 +5517,7 @@ function resolveAllAttention(events2, context) {
             },
             end
           };
-          const text8 = {
+          const text9 = {
             type: use > 1 ? "strongText" : "emphasisText",
             start: {
               ...events2[open][1].end
@@ -5545,9 +5545,9 @@ function resolveAllAttention(events2, context) {
           if (events2[open][1].end.offset - events2[open][1].start.offset) {
             nextEvents = push(nextEvents, [["enter", events2[open][1], context], ["exit", events2[open][1], context]]);
           }
-          nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text8, context]]);
+          nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text9, context]]);
           nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events2.slice(open + 1, index3), context));
-          nextEvents = push(nextEvents, [["exit", text8, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
+          nextEvents = push(nextEvents, [["exit", text9, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
           let offset = 0;
           if (events2[index3][1].end.offset - events2[index3][1].start.offset) {
             offset = 2;
@@ -7149,13 +7149,13 @@ function resolveHeadingAtx(events2, context) {
       start: events2[contentStart][1].start,
       end: events2[contentEnd][1].end
     };
-    const text8 = {
+    const text9 = {
       type: "chunkText",
       start: events2[contentStart][1].start,
       end: events2[contentEnd][1].end,
       contentType: "text"
     };
-    splice(events2, contentStart, contentEnd - contentStart + 1, [["enter", content3, context], ["enter", text8, context], ["exit", text8, context], ["exit", content3, context]]);
+    splice(events2, contentStart, contentEnd - contentStart + 1, [["enter", content3, context], ["enter", text9, context], ["exit", text9, context], ["exit", content3, context]]);
   }
   return events2;
 }
@@ -8047,7 +8047,7 @@ function resolveToLabelEnd(events2, context) {
       ...events2[close][1].end
     }
   };
-  const text8 = {
+  const text9 = {
     type: "labelText",
     start: {
       ...events2[open + offset + 2][1].end
@@ -8058,9 +8058,9 @@ function resolveToLabelEnd(events2, context) {
   };
   media = [["enter", group, context], ["enter", label, context]];
   media = push(media, events2.slice(open + 1, open + offset + 3));
-  media = push(media, [["enter", text8, context]]);
+  media = push(media, [["enter", text9, context]]);
   media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events2.slice(open + offset + 4, close - 3), context));
-  media = push(media, [["exit", text8, context], events2[close - 2], events2[close - 1], ["exit", label, context]]);
+  media = push(media, [["exit", text9, context], events2[close - 2], events2[close - 1], ["exit", label, context]]);
   media = push(media, events2.slice(close + 1));
   media = push(media, [["exit", group, context]]);
   splice(events2, open, events2.length, media);
@@ -8517,7 +8517,7 @@ function resolveToSetextUnderline(events2, context) {
   const editMap = new EditMap();
   let index3 = events2.length;
   let content3;
-  let text8;
+  let text9;
   let definition3;
   while (index3--) {
     if (events2[index3][0] === "enter") {
@@ -8526,7 +8526,7 @@ function resolveToSetextUnderline(events2, context) {
         break;
       }
       if (events2[index3][1].type === "paragraph") {
-        text8 = index3;
+        text9 = index3;
       }
     } else {
       if (events2[index3][1].type === "content") {
@@ -8546,9 +8546,9 @@ function resolveToSetextUnderline(events2, context) {
       ...events2[events2.length - 1][1].end
     }
   };
-  events2[text8][1].type = "setextHeadingText";
+  events2[text9][1].type = "setextHeadingText";
   if (definition3) {
-    editMap.add(text8, 0, [["enter", heading3, context]]);
+    editMap.add(text9, 0, [["enter", heading3, context]]);
     editMap.add(definition3 + 1, 0, [["exit", events2[content3][1], context]]);
     events2[content3][1].end = {
       ...events2[definition3][1].end
@@ -8699,10 +8699,10 @@ function initializeFactory(field3) {
   function initializeText(effects) {
     const self2 = this;
     const constructs2 = this.parser.constructs[field3];
-    const text8 = effects.attempt(constructs2, start2, notText);
+    const text9 = effects.attempt(constructs2, start2, notText);
     return start2;
     function start2(code4) {
-      return atBreak(code4) ? text8(code4) : notText(code4);
+      return atBreak(code4) ? text9(code4) : notText(code4);
     }
     function notText(code4) {
       if (code4 === null) {
@@ -8716,7 +8716,7 @@ function initializeFactory(field3) {
     function data(code4) {
       if (atBreak(code4)) {
         effects.exit("data");
-        return text8(code4);
+        return text9(code4);
       }
       effects.consume(code4);
       return data;
@@ -8826,7 +8826,7 @@ function resolveAllLineSuffixes(events2, context) {
   editMap.consume(events2);
   return events2;
 }
-var resolver, string, text3;
+var resolver, string, text4;
 var init_text = __esm({
   "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/initialize/text.js"() {
     init_define_import_meta_env();
@@ -8835,7 +8835,7 @@ var init_text = __esm({
       resolveAll: createResolver()
     };
     string = initializeFactory("string");
-    text3 = initializeFactory("text");
+    text4 = initializeFactory("text");
   }
 });
 
@@ -8850,9 +8850,9 @@ __export(constructs_exports, {
   flowInitial: () => flowInitial,
   insideSpan: () => insideSpan,
   string: () => string2,
-  text: () => text4
+  text: () => text5
 });
-var document3, contentInitial, flowInitial, flow2, string2, text4, insideSpan, attentionMarkers, disable;
+var document3, contentInitial, flowInitial, flow2, string2, text5, insideSpan, attentionMarkers, disable;
 var init_constructs = __esm({
   "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/constructs.js"() {
     init_define_import_meta_env();
@@ -8896,7 +8896,7 @@ var init_constructs = __esm({
       [38]: characterReference,
       [92]: characterEscape
     };
-    text4 = {
+    text5 = {
       [-5]: lineEnding,
       [-4]: lineEnding,
       [-3]: lineEnding,
@@ -9271,7 +9271,7 @@ function parse(options) {
     flow: create3(flow),
     lazy: {},
     string: create3(string),
-    text: create3(text3)
+    text: create3(text4)
   };
   return parser;
   function create3(initial2) {
@@ -9852,7 +9852,7 @@ function compiler(options) {
     const siblings = node2.children;
     let tail = siblings[siblings.length - 1];
     if (!tail || tail.type !== "text") {
-      tail = text8();
+      tail = text9();
       tail.position = {
         start: point3(token.start),
         // @ts-expect-error: we’ll add `end` later.
@@ -10111,7 +10111,7 @@ function compiler(options) {
       position: void 0
     };
   }
-  function text8() {
+  function text9() {
     return {
       type: "text",
       value: "",
@@ -10501,13 +10501,13 @@ var init_image = __esm({
 
 // <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js
 function inlineCode(state2, node2) {
-  const text8 = { type: "text", value: node2.value.replace(/\r?\n|\r/g, " ") };
-  state2.patch(node2, text8);
+  const text9 = { type: "text", value: node2.value.replace(/\r?\n|\r/g, " ") };
+  state2.patch(node2, text9);
   const result = {
     type: "element",
     tagName: "code",
     properties: {},
-    children: [text8]
+    children: [text9]
   };
   state2.patch(node2, result);
   return state2.applyData(node2, result);
@@ -10859,7 +10859,7 @@ var init_trim_lines = __esm({
 });
 
 // <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js
-function text5(state2, node2) {
+function text6(state2, node2) {
   const result = { type: "text", value: trimLines(String(node2.value)) };
   state2.patch(node2, result);
   return state2.applyData(node2, result);
@@ -10942,7 +10942,7 @@ var init_handlers = __esm({
       table,
       tableCell,
       tableRow,
-      text: text5,
+      text: text6,
       thematicBreak: thematicBreak2,
       toml: ignore,
       yaml: ignore,
@@ -11901,7 +11901,7 @@ var require_extend = __commonJS({
       }
       return toStr.call(arr) === "[object Array]";
     };
-    var isPlainObject2 = function isPlainObject3(obj) {
+    var isPlainObject3 = function isPlainObject4(obj) {
       if (!obj || toStr.call(obj) !== "[object Object]") {
         return false;
       }
@@ -11958,12 +11958,12 @@ var require_extend = __commonJS({
             src = getProperty(target, name2);
             copy = getProperty(options, name2);
             if (target !== copy) {
-              if (deep && copy && (isPlainObject2(copy) || (copyIsArray = isArray(copy)))) {
+              if (deep && copy && (isPlainObject3(copy) || (copyIsArray = isArray(copy)))) {
                 if (copyIsArray) {
                   copyIsArray = false;
                   clone2 = src && isArray(src) ? src : [];
                 } else {
-                  clone2 = src && isPlainObject2(src) ? src : {};
+                  clone2 = src && isPlainObject3(src) ? src : {};
                 }
                 setProperty(target, { name: name2, newValue: extend2(deep, clone2, copy) });
               } else if (typeof copy !== "undefined") {
@@ -11979,7 +11979,7 @@ var require_extend = __commonJS({
 });
 
 // <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/is-plain-obj/index.js
-function isPlainObject(value) {
+function isPlainObject2(value) {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -12907,7 +12907,7 @@ function assertUnfrozen(name2, frozen) {
   }
 }
 function assertNode(node2) {
-  if (!isPlainObject(node2) || typeof node2.type !== "string") {
+  if (!isPlainObject2(node2) || typeof node2.type !== "string") {
     throw new TypeError("Expected node, got `" + node2 + "`");
   }
 }
@@ -13525,7 +13525,7 @@ var init_lib18 = __esm({
           } else if (parameters2.length > 0) {
             let [primary, ...rest] = parameters2;
             const currentPrimary = attachers[entryIndex][1];
-            if (isPlainObject(currentPrimary) && isPlainObject(primary)) {
+            if (isPlainObject2(currentPrimary) && isPlainObject2(primary)) {
               primary = (0, import_extend.default)(true, currentPrimary, primary);
             }
             attachers[entryIndex] = [plugin, primary, ...rest];
@@ -15559,12 +15559,12 @@ function link2(node2, _, state2, info) {
   const exit3 = state2.enter("link");
   let subexit = state2.enter("label");
   let value = tracker.move("[");
-  const text8 = state2.containerPhrasing(node2, {
+  const text9 = state2.containerPhrasing(node2, {
     before: value,
     after: "](",
     ...tracker.current()
   });
-  value += tracker.move(text8);
+  value += tracker.move(text9);
   subexit();
   value += tracker.move("](");
   const enclose = /^<|[\0- \u007F]/.test(node2.url);
@@ -15572,10 +15572,10 @@ function link2(node2, _, state2, info) {
   let title = node2.title || void 0;
   if (!title && !enclose && (last === "\n" || last === "\r")) {
     let index3 = 0;
-    while (index3 < text8.length && text8.charCodeAt(index3) !== 93) {
-      index3 += text8.charCodeAt(index3) === 92 ? 2 : 1;
+    while (index3 < text9.length && text9.charCodeAt(index3) !== 93) {
+      index3 += text9.charCodeAt(index3) === 92 ? 2 : 1;
     }
-    if (text8.charCodeAt(index3 + 1) === 58) title = "";
+    if (text9.charCodeAt(index3 + 1) === 58) title = "";
   }
   if (
     // If there’s no url but there is a title…
@@ -15635,12 +15635,12 @@ function linkReference2(node2, _, state2, info) {
   let subexit = state2.enter("label");
   const tracker = state2.createTracker(info);
   let value = tracker.move("[");
-  const text8 = state2.containerPhrasing(node2, {
+  const text9 = state2.containerPhrasing(node2, {
     before: value,
     after: "]",
     ...tracker.current()
   });
-  value += tracker.move(text8 + "][");
+  value += tracker.move(text9 + "][");
   subexit();
   const stack = state2.stack;
   state2.stack = stack.filter(function(d) {
@@ -15655,7 +15655,7 @@ function linkReference2(node2, _, state2, info) {
   subexit();
   state2.stack = stack;
   exit3();
-  if (type === "full" || !text8 || text8 !== reference) {
+  if (type === "full" || !text9 || text9 !== reference) {
     value += tracker.move(reference + "]");
   } else if (type === "shortcut") {
     value = value.slice(0, -1);
@@ -15928,7 +15928,7 @@ var init_strong2 = __esm({
 });
 
 // <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js
-function text6(node2, parent, state2, info) {
+function text7(node2, parent, state2, info) {
   const siblings = parent ? parent.children : [];
   const index3 = state2.indexStack[state2.indexStack.length - 1];
   return state2.safe(node2.value, {
@@ -16015,7 +16015,7 @@ var init_handle = __esm({
       paragraph: paragraph2,
       root: root3,
       strong: strong2,
-      text: text6,
+      text: text7,
       thematicBreak: thematicBreak3
     };
   }
@@ -16391,7 +16391,7 @@ var init_mdast_util_gfm = __esm({
 // <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
 function gfmAutolinkLiteral() {
   return {
-    text: text7
+    text: text8
   };
 }
 function tokenizeEmailAutolink(effects, ok3, nok) {
@@ -16678,7 +16678,7 @@ function previousUnbalanced(events2) {
   }
   return result;
 }
-var wwwPrefix, domain, path, trail, emailDomainDotTrail, wwwAutolink, protocolAutolink, emailAutolink, text7, code3;
+var wwwPrefix, domain, path, trail, emailDomainDotTrail, wwwAutolink, protocolAutolink, emailAutolink, text8, code3;
 var init_syntax = __esm({
   "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js"() {
     init_define_import_meta_env();
@@ -16718,22 +16718,22 @@ var init_syntax = __esm({
       tokenize: tokenizeEmailAutolink,
       previous: previousEmail
     };
-    text7 = {};
+    text8 = {};
     code3 = 48;
     while (code3 < 123) {
-      text7[code3] = emailAutolink;
+      text8[code3] = emailAutolink;
       code3++;
       if (code3 === 58) code3 = 65;
       else if (code3 === 91) code3 = 97;
     }
-    text7[43] = emailAutolink;
-    text7[45] = emailAutolink;
-    text7[46] = emailAutolink;
-    text7[95] = emailAutolink;
-    text7[72] = [emailAutolink, protocolAutolink];
-    text7[104] = [emailAutolink, protocolAutolink];
-    text7[87] = [emailAutolink, wwwAutolink];
-    text7[119] = [emailAutolink, wwwAutolink];
+    text8[43] = emailAutolink;
+    text8[45] = emailAutolink;
+    text8[46] = emailAutolink;
+    text8[95] = emailAutolink;
+    text8[72] = [emailAutolink, protocolAutolink];
+    text8[104] = [emailAutolink, protocolAutolink];
+    text8[87] = [emailAutolink, wwwAutolink];
+    text8[119] = [emailAutolink, wwwAutolink];
   }
 });
 
@@ -17076,17 +17076,17 @@ function gfmStrikethrough(options) {
               start: Object.assign({}, events2[open][1].start),
               end: Object.assign({}, events2[index3][1].end)
             };
-            const text8 = {
+            const text9 = {
               type: "strikethroughText",
               start: Object.assign({}, events2[open][1].end),
               end: Object.assign({}, events2[index3][1].start)
             };
-            const nextEvents = [["enter", strikethrough2, context], ["enter", events2[open][1], context], ["exit", events2[open][1], context], ["enter", text8, context]];
+            const nextEvents = [["enter", strikethrough2, context], ["enter", events2[open][1], context], ["exit", events2[open][1], context], ["enter", text9, context]];
             const insideSpan2 = context.parser.constructs.insideSpan.null;
             if (insideSpan2) {
               splice(nextEvents, nextEvents.length, 0, resolveAll(insideSpan2, events2.slice(open + 1, index3), context));
             }
-            splice(nextEvents, nextEvents.length, 0, [["exit", text8, context], ["enter", events2[index3][1], context], ["exit", events2[index3][1], context], ["exit", strikethrough2, context]]);
+            splice(nextEvents, nextEvents.length, 0, [["exit", text9, context], ["enter", events2[index3][1], context], ["exit", events2[index3][1], context], ["exit", strikethrough2, context]]);
             splice(events2, open - 1, index3 - open + 3, nextEvents);
             index3 = open + nextEvents.length - 2;
             break;
@@ -18000,9 +18000,9 @@ __export(matrix_cell_exports, {
 function validFlag(value) {
   return typeof value === "string" && FLAG_VALUES.includes(value) ? value : void 0;
 }
-function preprocessCitations(text8) {
+function preprocessCitations(text9) {
   const citations = [];
-  const processed = String(text8 ?? "").replace(/\[\[([^\]]+)\]\]/g, (raw, content3) => {
+  const processed = String(text9 ?? "").replace(/\[\[([^\]]+)\]\]/g, (raw, content3) => {
     const body = content3.trim();
     const isCitation = /\|\|\s*page\s*:/i.test(body) || /\|\|\s*quote\s*:/i.test(body) || /^document\s*:/i.test(body) || /^page\s*:/i.test(body);
     if (!isCitation) return raw;
@@ -18032,8 +18032,8 @@ function preprocessCitations(text8) {
   });
   return { processed, citations };
 }
-function preprocessCellMarkdown(text8) {
-  const { processed: withCits, citations } = preprocessCitations(text8);
+function preprocessCellMarkdown(text9) {
+  const { processed: withCits, citations } = preprocessCitations(text9);
   const pills = [];
   let out = withCits.replace(/\[\[([^\]]+)\]\]/g, (_, content3) => {
     const idx = pills.length;
@@ -18089,7 +18089,7 @@ function CellCitations({
   )) });
 }
 function CellMarkdown({
-  text: text8,
+  text: text9,
   citations,
   pills,
   column,
@@ -18142,7 +18142,7 @@ function CellMarkdown({
       return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("code", { className: "mc-md-code", ...props, children });
     }
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Markdown, { remarkPlugins: [remarkGfm], components, children: String(text8 ?? "") });
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Markdown, { remarkPlugins: [remarkGfm], components, children: String(text9 ?? "") });
 }
 function parseCellContentForUi(raw) {
   if (raw === void 0 || raw === null || raw === "") return null;
@@ -18523,15 +18523,15 @@ var require_react_dom_server_legacy_browser_production = __commonJS({
       ["xHeight", "x-height"]
     ]);
     var matchHtmlRegExp = /["'&<>]/;
-    function escapeTextForBrowser(text8) {
-      if ("boolean" === typeof text8 || "number" === typeof text8 || "bigint" === typeof text8)
-        return "" + text8;
-      text8 = "" + text8;
-      var match = matchHtmlRegExp.exec(text8);
+    function escapeTextForBrowser(text9) {
+      if ("boolean" === typeof text9 || "number" === typeof text9 || "bigint" === typeof text9)
+        return "" + text9;
+      text9 = "" + text9;
+      var match = matchHtmlRegExp.exec(text9);
       if (match) {
         var html6 = "", index3, lastIndex = 0;
-        for (index3 = match.index; index3 < text8.length; index3++) {
-          switch (text8.charCodeAt(index3)) {
+        for (index3 = match.index; index3 < text9.length; index3++) {
+          switch (text9.charCodeAt(index3)) {
             case 34:
               match = "&quot;";
               break;
@@ -18550,13 +18550,13 @@ var require_react_dom_server_legacy_browser_production = __commonJS({
             default:
               continue;
           }
-          lastIndex !== index3 && (html6 += text8.slice(lastIndex, index3));
+          lastIndex !== index3 && (html6 += text9.slice(lastIndex, index3));
           lastIndex = index3 + 1;
           html6 += match;
         }
-        text8 = lastIndex !== index3 ? html6 + text8.slice(lastIndex, index3) : html6;
+        text9 = lastIndex !== index3 ? html6 + text9.slice(lastIndex, index3) : html6;
       }
-      return text8;
+      return text9;
     }
     var uppercasePattern = /([A-Z])/g;
     var msPattern = /^ms-/;
@@ -20544,10 +20544,10 @@ var require_react_dom_server_legacy_browser_production = __commonJS({
         generateStaticMarkup
       };
     }
-    function pushTextInstance(target, text8, renderState, textEmbedded) {
+    function pushTextInstance(target, text9, renderState, textEmbedded) {
       if (renderState.generateStaticMarkup)
-        return target.push(escapeTextForBrowser(text8)), false;
-      "" === text8 ? target = textEmbedded : (textEmbedded && target.push("<!-- -->"), target.push(escapeTextForBrowser(text8)), target = true);
+        return target.push(escapeTextForBrowser(text9)), false;
+      "" === text9 ? target = textEmbedded : (textEmbedded && target.push("<!-- -->"), target.push(escapeTextForBrowser(text9)), target = true);
       return target;
     }
     function pushSegmentFinale(target, renderState, lastPushedText, textEmbedded) {
@@ -23743,15 +23743,15 @@ var require_react_dom_server_browser_production = __commonJS({
       ["xHeight", "x-height"]
     ]);
     var matchHtmlRegExp = /["'&<>]/;
-    function escapeTextForBrowser(text8) {
-      if ("boolean" === typeof text8 || "number" === typeof text8 || "bigint" === typeof text8)
-        return "" + text8;
-      text8 = "" + text8;
-      var match = matchHtmlRegExp.exec(text8);
+    function escapeTextForBrowser(text9) {
+      if ("boolean" === typeof text9 || "number" === typeof text9 || "bigint" === typeof text9)
+        return "" + text9;
+      text9 = "" + text9;
+      var match = matchHtmlRegExp.exec(text9);
       if (match) {
         var html6 = "", index3, lastIndex = 0;
-        for (index3 = match.index; index3 < text8.length; index3++) {
-          switch (text8.charCodeAt(index3)) {
+        for (index3 = match.index; index3 < text9.length; index3++) {
+          switch (text9.charCodeAt(index3)) {
             case 34:
               match = "&quot;";
               break;
@@ -23770,13 +23770,13 @@ var require_react_dom_server_browser_production = __commonJS({
             default:
               continue;
           }
-          lastIndex !== index3 && (html6 += text8.slice(lastIndex, index3));
+          lastIndex !== index3 && (html6 += text9.slice(lastIndex, index3));
           lastIndex = index3 + 1;
           html6 += match;
         }
-        text8 = lastIndex !== index3 ? html6 + text8.slice(lastIndex, index3) : html6;
+        text9 = lastIndex !== index3 ? html6 + text9.slice(lastIndex, index3) : html6;
       }
-      return text8;
+      return text9;
     }
     var uppercasePattern = /([A-Z])/g;
     var msPattern = /^ms-/;
@@ -24066,10 +24066,10 @@ var require_react_dom_server_browser_production = __commonJS({
       return resumableState + "_";
     }
     var textSeparator = stringToPrecomputedChunk("<!-- -->");
-    function pushTextInstance(target, text8, renderState, textEmbedded) {
-      if ("" === text8) return textEmbedded;
+    function pushTextInstance(target, text9, renderState, textEmbedded) {
+      if ("" === text9) return textEmbedded;
       textEmbedded && target.push(textSeparator);
-      target.push(stringToChunk(escapeTextForBrowser(text8)));
+      target.push(stringToChunk(escapeTextForBrowser(text9)));
       return true;
     }
     function pushViewTransitionAttributes(target, formatContext) {
@@ -31143,11 +31143,11 @@ __export(table_quote_locator_exports, {
   looseComparable: () => looseComparable,
   uniqueRowIndex: () => uniqueRowIndex
 });
-function compactQuote(text8) {
-  return String(text8 ?? "").replace(/\s/g, "").replace(/[“”＂]/g, '"').replace(/[‘’＇]/g, "'");
+function compactQuote(text9) {
+  return String(text9 ?? "").replace(/\s/g, "").replace(/[“”＂]/g, '"').replace(/[‘’＇]/g, "'");
 }
-function looseComparable(text8) {
-  return compactQuote(text8).replace(/[，。；：、,.;:！？!?（）()【】\[\]]/g, "");
+function looseComparable(text9) {
+  return compactQuote(text9).replace(/[，。；：、,.;:！？!?（）()【】\[\]]/g, "");
 }
 function interleaves(quote, cells) {
   if (cells.length < 2 || cells.reduce((sum, cell) => sum + cell.length, 0) !== quote.length) return false;
@@ -31229,8 +31229,8 @@ __export(review_delivery_exports, {
   reconcileRecipients: () => reconcileRecipients,
   tallyItem: () => tallyItem
 });
-function countWords(text8) {
-  const body = str(text8);
+function countWords(text9) {
+  const body = str(text9);
   if (body === "") return 0;
   let words = 0;
   for (const token of body.split(/\s+/)) {
@@ -31245,9 +31245,9 @@ function countWords(text8) {
   }
   return words;
 }
-function checkLength({ text: text8, channel = "email", limit } = {}) {
+function checkLength({ text: text9, channel = "email", limit } = {}) {
   const cap3 = Number.isInteger(limit) && limit > 0 ? limit : CHANNEL_LENGTH_CAPS[str(channel)] ?? 200;
-  const words = countWords(text8);
+  const words = countWords(text9);
   return {
     words,
     cap: cap3,
@@ -31612,8 +31612,8 @@ function mountReviewDelivery(ctx, { db, docs: docs2, apiRoute, json }) {
   apiRoute("/review-deliveries/compliance-manifest", ["GET", "HEAD"], async (request) => json(service2.complianceManifest(query(request))));
   return service2;
 }
-function classifyEffect(text8, clauseHint = "") {
-  const haystack = `${str(text8)}
+function classifyEffect(text9, clauseHint = "") {
+  const haystack = `${str(text9)}
 ${str(clauseHint)}`;
   for (const { effect, pattern } of EFFECT_MATCHERS) {
     if (pattern.test(haystack)) return effect;
@@ -32068,7 +32068,7 @@ function Conversion({ current, api: api2 }) {
 init_define_import_meta_env();
 var import_react2 = __toESM(require("react"), 1);
 var { createElement: h3, useState: useState2, useRef: useRef2, useEffect: useEffect2 } = import_react2.default;
-var button2 = (text8, onClick, disabled = false) => h3("button", { type: "button", onClick, disabled }, text8);
+var button2 = (text9, onClick, disabled = false) => h3("button", { type: "button", onClick, disabled }, text9);
 async function fileData(file) {
   if (!file || file.size > 32 * 1024 * 1024) throw Error("\u8BF7\u9009\u53D6 32 MiB \u5185\u7684\u6587\u4EF6");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -32815,7 +32815,7 @@ function CaseBriefCard({ request, onInsert }) {
       "article",
       null,
       h6("p", null, brief.sourceVersion.title, " \xB7 r", brief.sourceVersion.revision),
-      ...Object.entries(brief.sections).map(([name2, text8]) => h6("p", { key: name2 }, h6("strong", null, name2), " ", text8)),
+      ...Object.entries(brief.sections).map(([name2, text9]) => h6("p", { key: name2 }, h6("strong", null, name2), " ", text9)),
       onInsert && h6("button", {
         type: "button",
         className: button4,
@@ -33053,7 +33053,7 @@ function createRevisionRun({
   let flushing = false;
   let terminal = null;
   let status2 = "pending";
-  let text8 = "";
+  let text9 = "";
   let detached = true;
   let disposed = false;
   let activeTransport = transport;
@@ -33145,7 +33145,7 @@ function createRevisionRun({
     appliedFrames.push(bound);
     if (bound.kind === "assistant_text_delta") {
       const delta = bound.text ?? bound.delta ?? bound.data?.delta ?? bound.data?.text ?? bound.item?.text ?? "";
-      if (typeof delta === "string") text8 += delta;
+      if (typeof delta === "string") text9 += delta;
     }
     if (status2 === "pending" || status2 === "running") status2 = "running";
     handlePending(bound);
@@ -33321,7 +33321,7 @@ function createRevisionRun({
     lastAppliedSeq,
     appliedSeqs: [...appliedSeqs].sort((a, b) => a - b),
     appliedCount: appliedFrames.length,
-    text: text8,
+    text: text9,
     detached
   });
   return {
@@ -33467,21 +33467,21 @@ var EditorContextError = class extends Error {
 var fail2 = (code4, message) => {
   throw new EditorContextError(code4, message);
 };
-function hasLoneSurrogate(text8) {
-  if (typeof text8 !== "string") return false;
-  for (let i = 0; i < text8.length; i++) {
-    const unit = text8.charCodeAt(i);
+function hasLoneSurrogate(text9) {
+  if (typeof text9 !== "string") return false;
+  for (let i = 0; i < text9.length; i++) {
+    const unit = text9.charCodeAt(i);
     if (unit >= 55296 && unit <= 56319) {
-      const next = text8.charCodeAt(i + 1);
+      const next = text9.charCodeAt(i + 1);
       if (!(next >= 56320 && next <= 57343)) return true;
       i += 1;
     } else if (unit >= 56320 && unit <= 57343) return true;
   }
   return false;
 }
-function unicodeLength(text8) {
-  if (typeof text8 !== "string") return 0;
-  return Array.from(text8).length;
+function unicodeLength(text9) {
+  if (typeof text9 !== "string") return 0;
+  return Array.from(text9).length;
 }
 function normalizeBudgets(raw) {
   if (raw !== void 0 && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
@@ -33533,19 +33533,19 @@ function buildEnvelope({
     if (boundRevision !== void 0 && Number(boundRevision) !== revision) {
       fail2("editor_context_stale_selection", "\u9009\u533A\u7ED1\u5B9A\u7684 revision \u4E0D\u662F\u5F53\u524D\u6587\u4E66\u7248\u672C");
     }
-    const text8 = selection.text;
-    if (typeof text8 !== "string") fail2("editor_context_selection_invalid", "\u9009\u533A\u7F3A\u5C11 text");
+    const text9 = selection.text;
+    if (typeof text9 !== "string") fail2("editor_context_selection_invalid", "\u9009\u533A\u7F3A\u5C11 text");
     const start2 = selection.start, end = selection.end;
-    if (text8.trim() === "" || start2 === end || !text8.length) {
+    if (text9.trim() === "" || start2 === end || !text9.length) {
       fail2("editor_context_empty_selection", "\u7A7A\u9009\u533A\u4E0D\u80FD\u8FDB\u5165\u5C01\u5957");
     }
-    if (hasLoneSurrogate(text8)) {
+    if (hasLoneSurrogate(text9)) {
       fail2("editor_context_invalid_unicode", "\u9009\u533A\u542B\u6B8B\u7F3A\u4EE3\u7406\u5BF9\uFF08\u975E\u6CD5 Unicode\uFF09");
     }
     if (!Number.isSafeInteger(start2) || !Number.isSafeInteger(end) || start2 < 0 || end < 0 || end <= start2 || start2 > 1e7 || end > 1e7) {
       fail2("editor_context_selection_range_invalid", "\u9009\u533A\u533A\u95F4\u65E0\u6548");
     }
-    const points = unicodeLength(text8);
+    const points = unicodeLength(text9);
     if (points > normalizedBudgets.max_selected_characters) {
       fail2("editor_context_selection_over_budget", `\u9009\u533A ${points} \u5B57\u7B26\u8D85\u8FC7\u9884\u7B97 ${normalizedBudgets.max_selected_characters}`);
     }
@@ -33559,7 +33559,7 @@ function buildEnvelope({
       }
       selectionAnchor = { anchor_id: anchorId.trim(), revision };
     }
-    selectedText = text8;
+    selectedText = text9;
     selectionRange = { start: start2, end };
   }
   const envelope = {
@@ -33679,6 +33679,132 @@ function validateEnvelope(envelope, options = {}) {
   return JSON.parse(JSON.stringify(envelope));
 }
 
+// plugins/dsh-engine/docs/extracts-manual.mjs
+init_define_import_meta_env();
+var MANUAL_DATA_TYPES = Object.freeze([
+  "STRING",
+  "TEXT",
+  "BOOLEAN",
+  "INTEGER",
+  "FLOAT",
+  "DATE",
+  "DATETIME",
+  "URL",
+  "EMAIL",
+  "CHOICE",
+  "MULTI_CHOICE",
+  "JSON"
+]);
+var EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+var URL_RE = /^https?:\/\/[^\s/$.?#].[^\s]*$/;
+var text = (value) => typeof value === "string" ? value : "";
+var isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function isIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+function manualConfigOf(column = {}) {
+  const config = column.validationConfig ?? column.validation_config ?? column.manualConfig ?? column.manual_config ?? {};
+  return isPlainObject(config) ? config : {};
+}
+function manualDataTypeOf(column = {}) {
+  return text(column.dataType ?? column.data_type ?? "").toUpperCase();
+}
+var finish = (errors) => ({
+  ok: errors.length === 0,
+  code: errors[0]?.code ?? "",
+  message: errors.map((error) => error.message).join("\uFF1B"),
+  errors
+});
+function validateManualValue(column, value) {
+  const name2 = text(column?.name) || "\u5B57\u6BB5";
+  const config = manualConfigOf(column);
+  const dataType = manualDataTypeOf(column);
+  const errors = [];
+  const fail4 = (code4, detail) => errors.push({ code: code4, message: `${name2}: ${detail}` });
+  if (value === void 0) {
+    if (config.required === true) fail4("manual_value_required", "\u5FC5\u586B\u5B57\u6BB5\u4E0D\u80FD\u7559\u7A7A\uFF08\u7F3A\u5B57\u6BB5\uFF09");
+    return finish(errors);
+  }
+  if (value === null) {
+    if (config.required === true) fail4("manual_value_required", "\u5FC5\u586B\u5B57\u6BB5\u4E0D\u80FD\u4E3A null");
+    return finish(errors);
+  }
+  if (dataType === "BOOLEAN") {
+    if (typeof value !== "boolean") fail4("manual_value_type", "\u5FC5\u987B\u662F\u5E03\u5C14\u503C\uFF08true/false\uFF09");
+  } else if (dataType === "INTEGER") {
+    if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+      fail4("manual_value_type", "\u5FC5\u987B\u662F\u5B89\u5168\u6574\u6570\uFF08\u91D1\u989D\u8BF7\u7528\u6574\u6570\u5206\u6216 STRING \u7CBE\u786E\u6587\u672C\uFF09");
+    } else {
+      if (config.min_value !== void 0 && value < config.min_value) fail4("manual_value_range", `\u6570\u503C\u4E0D\u80FD\u5C0F\u4E8E ${config.min_value}`);
+      if (config.max_value !== void 0 && value > config.max_value) fail4("manual_value_range", `\u6570\u503C\u4E0D\u80FD\u5927\u4E8E ${config.max_value}`);
+    }
+  } else if (dataType === "FLOAT") {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      fail4("manual_value_type", "\u5FC5\u987B\u662F\u6709\u9650\u6570\u503C");
+    } else {
+      if (config.min_value !== void 0 && value < config.min_value) fail4("manual_value_range", `\u6570\u503C\u4E0D\u80FD\u5C0F\u4E8E ${config.min_value}`);
+      if (config.max_value !== void 0 && value > config.max_value) fail4("manual_value_range", `\u6570\u503C\u4E0D\u80FD\u5927\u4E8E ${config.max_value}`);
+    }
+  } else if (["STRING", "TEXT", "URL", "EMAIL"].includes(dataType)) {
+    if (typeof value !== "string") {
+      fail4("manual_value_type", "\u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
+    } else {
+      if (config.min_length !== void 0 && value.length < config.min_length) fail4("manual_value_length", `\u957F\u5EA6\u4E0D\u80FD\u5C11\u4E8E ${config.min_length} \u4E2A\u5B57\u7B26`);
+      if (config.max_length !== void 0 && value.length > config.max_length) fail4("manual_value_length", `\u957F\u5EA6\u4E0D\u80FD\u8D85\u8FC7 ${config.max_length} \u4E2A\u5B57\u7B26`);
+      if (dataType === "EMAIL" && !EMAIL_RE.test(value)) fail4("manual_value_email", "\u4E0D\u662F\u6709\u6548\u90AE\u7BB1\u5730\u5740");
+      if (dataType === "URL" && !URL_RE.test(value)) fail4("manual_value_url", "\u4E0D\u662F\u6709\u6548 URL");
+      if (typeof config.regex_pattern === "string" && config.regex_pattern !== "") {
+        try {
+          if (!new RegExp(config.regex_pattern).test(value)) fail4("manual_value_pattern", `\u683C\u5F0F\u4E0D\u7B26\u5408\u8981\u6C42 ${config.regex_pattern}`);
+        } catch {
+          fail4("manual_value_pattern", `regex_pattern \u65E0\u6548 ${config.regex_pattern}`);
+        }
+      }
+    }
+  } else if (dataType === "DATE") {
+    if (typeof value !== "string") {
+      fail4("manual_value_type", "\u5FC5\u987B\u662F\u65E5\u671F\u5B57\u7B26\u4E32 YYYY-MM-DD");
+    } else if (!isIsoDate(value)) {
+      fail4("manual_value_date_format", "\u5FC5\u987B\u662F\u6709\u6548\u7684 YYYY-MM-DD \u65E5\u671F");
+    } else {
+      if (typeof config.min_value === "string" && value < config.min_value) fail4("manual_value_date_range", `\u65E5\u671F\u4E0D\u80FD\u65E9\u4E8E ${config.min_value}`);
+      if (typeof config.max_value === "string" && value > config.max_value) fail4("manual_value_date_range", `\u65E5\u671F\u4E0D\u80FD\u665A\u4E8E ${config.max_value}`);
+    }
+  } else if (dataType === "DATETIME") {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) || Number.isNaN(Date.parse(value))) {
+      fail4("manual_value_datetime_format", "\u5FC5\u987B\u662F ISO \u65E5\u671F\u65F6\u95F4");
+    } else if (typeof config.min_value === "string" && config.min_value !== "" && Date.parse(value) < Date.parse(config.min_value)) {
+      fail4("manual_value_range", `\u65F6\u95F4\u4E0D\u80FD\u65E9\u4E8E ${config.min_value}`);
+    } else if (typeof config.max_value === "string" && config.max_value !== "" && Date.parse(value) > Date.parse(config.max_value)) {
+      fail4("manual_value_range", `\u65F6\u95F4\u4E0D\u80FD\u665A\u4E8E ${config.max_value}`);
+    }
+  } else if (dataType === "CHOICE") {
+    const choices = Array.isArray(config.choices) ? config.choices : [];
+    if (!choices.includes(value)) fail4("manual_value_choice", `\u53D6\u503C\u5FC5\u987B\u662F\u4EE5\u4E0B\u4E4B\u4E00\uFF1A${choices.join(" / ")}`);
+  } else if (dataType === "MULTI_CHOICE") {
+    if (!Array.isArray(value)) {
+      fail4("manual_value_type", "\u5FC5\u987B\u662F\u9009\u9879\u5217\u8868");
+    } else {
+      const choices = Array.isArray(config.choices) ? config.choices : [];
+      for (const item of value) {
+        if (!choices.includes(item)) {
+          fail4("manual_value_choice", `\u53D6\u503C\u5FC5\u987B\u662F\u4EE5\u4E0B\u4E4B\u4E00\uFF1A${choices.join(" / ")}`);
+          break;
+        }
+      }
+    }
+  } else if (dataType === "JSON") {
+    if (!isPlainObject(value) && !Array.isArray(value)) fail4("manual_value_json", "\u5FC5\u987B\u662F JSON \u5BF9\u8C61\u6216\u6570\u7EC4");
+  } else {
+    fail4("manual_data_type_unknown", `\u672A\u77E5\u4EBA\u5DE5\u6570\u636E\u7C7B\u578B ${dataType || "(\u7A7A)"}`);
+  }
+  return finish(errors);
+}
+
 // plugins/dsh-engine/docs/client/docs-client.js
 var React5 = require("react");
 var h7 = React5.createElement;
@@ -33729,11 +33855,11 @@ function fetchDocxOpen(documentId, revision, fetcher = api, clientRequestId) {
   docxBytesInFlight.set(key, pending);
   return pending;
 }
-var fromBase64 = (text8) => Uint8Array.from(atob(text8), (value) => value.charCodeAt(0));
+var fromBase64 = (text9) => Uint8Array.from(atob(text9), (value) => value.charCodeAt(0));
 function toBase64(bytes) {
-  let text8 = "";
-  for (let index3 = 0; index3 < bytes.length; index3 += 32768) text8 += String.fromCharCode(...bytes.subarray(index3, index3 + 32768));
-  return btoa(text8);
+  let text9 = "";
+  for (let index3 = 0; index3 < bytes.length; index3 += 32768) text9 += String.fromCharCode(...bytes.subarray(index3, index3 + 32768));
+  return btoa(text9);
 }
 var OFFICE_MIMES = {
   docx: MIME,
@@ -33978,7 +34104,7 @@ async function createDocxEditor({ element: element3, toolbar, bytes, filename, a
     const items = Object.values(api2.asc_GetTrackRevisionsReportByAuthors()).flat().map((change) => {
       if (!identities.has(change)) identities.set(change, "revision-" + ++revisionSequence);
       const id = identities.get(change), type = change.get_Type(), raw = change.get_Value();
-      const text8 = Array.isArray(raw) ? raw.filter((value) => typeof value === "string").join("") : typeof raw === "string" ? raw : "";
+      const text9 = Array.isArray(raw) ? raw.filter((value) => typeof value === "string").join("") : typeof raw === "string" ? raw : "";
       revisions.set(id, change);
       const position3 = (value) => value ? value.ub.slice(0, value.Zq) : [], start2 = position3(change.get_StartPos()), end = position3(change.get_EndPos());
       const paragraphIndex = wrappers.findIndex((wrapper2) => wrapper2.Ha === change.Element), wrapper = wrappers[paragraphIndex];
@@ -33989,9 +34115,9 @@ async function createDocxEditor({ element: element3, toolbar, bytes, filename, a
         type: type === constants.TextAdd ? "insertion" : type === constants.TextRem ? "deletion" : "formatting",
         author: change.get_UserName(),
         date: change.get_DateTime(),
-        deletedText: type === constants.TextRem ? text8 : "",
-        insertedText: type === constants.TextAdd ? text8 : "",
-        excerpt: text8,
+        deletedText: type === constants.TextRem ? text9 : "",
+        insertedText: type === constants.TextAdd ? text9 : "",
+        excerpt: text9,
         paragraphId: paragraphs.get(change.Element),
         paragraphIndex,
         start: start2,
@@ -34121,10 +34247,10 @@ async function createDocxEditor({ element: element3, toolbar, bytes, filename, a
       const slideRaw = selection?.getCurrentSlide?.() ?? selection?.slide ?? selection?.slideIndex ?? api2.asc_getCurrentSlide?.();
       const slide = typeof slideRaw === "number" ? slideRaw + 1 : typeof slideRaw?.getIndex === "function" ? Number(slideRaw.getIndex()) + 1 : Number.isFinite(Number(slideRaw)) ? Number(slideRaw) + 1 : txt(slideRaw);
       const object = txt(selection?.getObjectId?.() ?? selection?.objectId ?? selection?.id ?? "");
-      const text8 = txt(selection?.getText?.() ?? selection?.text ?? api2.asc_GetSelectedText?.() ?? "").trim();
-      if (slide === "" && !object && !text8) throw new Error("\u5E7B\u706F\u7247\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 slide+object/text");
-      const locator = { type: "pptx", documentId, sourceRevision: revision, slide, object, text: text8 };
-      return { documentId, revision, fileType: "slide", text: text8, slide, object, anchor: JSON.stringify({ slide, object }), locator };
+      const text9 = txt(selection?.getText?.() ?? selection?.text ?? api2.asc_GetSelectedText?.() ?? "").trim();
+      if (slide === "" && !object && !text9) throw new Error("\u5E7B\u706F\u7247\u9009\u533A\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u51BB\u7ED3 slide+object/text");
+      const locator = { type: "pptx", documentId, sourceRevision: revision, slide, object, text: text9 };
+      return { documentId, revision, fileType: "slide", text: text9, slide, object, anchor: JSON.stringify({ slide, object }), locator };
     },
     destroy() {
       clearInterval(poll);
@@ -34404,7 +34530,7 @@ function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest 
         h7(
           "select",
           { value: form.steps[id] || "unknown", disabled: busy, "aria-label": label + " \u72B6\u6001", onChange: (event) => onForm({ ...form, steps: { ...form.steps, [id]: event.target.value } }) },
-          [["covered", "covered"], ["unknown", "unknown"], ["not_applicable", "not_applicable"]].map(([value, text8]) => h7("option", { value, key: value }, text8))
+          [["covered", "covered"], ["unknown", "unknown"], ["not_applicable", "not_applicable"]].map(([value, text9]) => h7("option", { value, key: value }, text9))
         )
       )
     )),
@@ -34680,7 +34806,7 @@ function DocumentHistory({ id }) {
         "section",
         null,
         h7("h4", null, "\u539F\u4EF6\u53EA\u8BFB \xB7 r" + preview.revision),
-        preview.paragraphs.map((text8, i) => h7("p", { key: i }, text8)),
+        preview.paragraphs.map((text9, i) => h7("p", { key: i }, text9)),
         button5("\u5173\u95ED\u539F\u4EF6", () => view(null))
       ),
       h7("h4", null, "\u7248\u672C\u8BA8\u8BBA \xB7 r" + data.revision + "\uFF08\u4E0D\u5199\u5165 Word \u6279\u6CE8\uFF09"),
@@ -34724,7 +34850,7 @@ function PdfTools() {
   const [values, setValues] = useState10({}), [request, setRequest] = useState10(""), [error, setError] = useState10("");
   const [signed, setSigned] = useState10(false), [confirm2, setConfirm] = useState10(false), [manual, setManual] = useState10(false);
   const [pages, setPages] = useState10("1"), [angle, setAngle] = useState10(90), [page, setPage] = useState10(1);
-  const [box, setBox] = useState10("30,30,180,24"), [text8, setText] = useState10(""), [thread, setThread] = useState10("");
+  const [box, setBox] = useState10("30,30,180,24"), [text9, setText] = useState10(""), [thread, setThread] = useState10("");
   const [allowance, setAllowance] = useState10("");
   const secret = useRef8(null), live = useRef8(true), active = useRef8("");
   useEffect9(() => {
@@ -34769,7 +34895,7 @@ function PdfTools() {
     });
     if (op === "preview" || op === "overlay") {
       options.page = page;
-      if (text8) options.boxes = [{ page, rect: box.split(/[,，]/).map(Number), text: text8 }];
+      if (text9) options.boxes = [{ page, rect: box.split(/[,，]/).map(Number), text: text9 }];
     }
     const previewId = result?.previewId;
     setResult();
@@ -34898,7 +35024,7 @@ function PdfTools() {
           setBox(e.target.value);
           setResult();
         } })),
-        h7("label", null, "\u53E0\u5199\u6587\u5B57\uFF08\u7559\u7A7A\u53EA\u9884\u89C8\uFF09", h7("input", { value: text8, onChange: (e) => {
+        h7("label", null, "\u53E0\u5199\u6587\u5B57\uFF08\u7559\u7A7A\u53EA\u9884\u89C8\uFF09", h7("input", { value: text9, onChange: (e) => {
           setText(e.target.value);
           setResult();
         } })),
@@ -34948,8 +35074,8 @@ var ZH_NAV_CUE = /^\s*(?:请)?(?:定位|跳转到?|转到|找到|查找|搜索|�
 var ZH_EDIT_CUE = /^\s*(?:请)?(?:修改|改写|改成|改为|替换|删除|删掉|去掉|删去|插入|增加|添加|补上|调整|润色|精简|缩短|扩写)/;
 var ZH_EDIT_BA = /(?:把|将).{1,60}?(?:改成|改为|替换为|换成|修改为|调整为|调成|变更为|删除|删掉|去掉|删去)/;
 var INTENT_VAGUE_TARGET = /^(?:任何|所有|全部|一些)?\s*(?:问题|风险|毛病|隐患|漏洞|疑点|事项|issues?|problems?|risks?|concerns?|anything|everything)(?:吗|呢)?[？?。]?$/i;
-function classifyIntent(text8) {
-  const t = String(text8 == null ? "" : text8).trim();
+function classifyIntent(text9) {
+  const t = String(text9 == null ? "" : text9).trim();
   if (!t) return { action: "ask" };
   const lower = t.toLowerCase();
   if (INTENT_CLEAN_CUE.test(lower) || ZH_CLEAN_CUE.test(t)) return { action: "cleanCopy" };
@@ -34991,8 +35117,8 @@ function classifyIntent(text8) {
   if (ZH_EDIT_BA.test(t) || ZH_EDIT_CUE.test(t)) return { action: "edit" };
   return { action: "ask" };
 }
-function intentChips(text8) {
-  const intent = classifyIntent(text8);
+function intentChips(text9) {
+  const intent = classifyIntent(text9);
   if (intent.action === "edit") return [{ ...intent, label: "\u4FEE\u6539\uFF08docx_edit \u5199\u539F\u751F\u4FEE\u8BA2\uFF0C\u9700\u786E\u8BA4\uFF09", tool: "docx_edit", requiresConfirm: true }];
   if (intent.action === "navigate") return [{ ...intent, label: "\u5B9A\u4F4D\u300C" + intent.target + "\u300D\uFF08docx_read\uFF09", tool: "docx_read", requiresConfirm: false }];
   if (intent.action === "comment") return [{ ...intent, label: "\u6279\u6CE8\u300C" + intent.target + "\u300D\uFF08markup \u56DE\u590D\uFF0C\u9700\u786E\u8BA4\uFF09", tool: "markup-replies", requiresConfirm: true }];
@@ -35520,9 +35646,9 @@ function deliveryPane({ api: api2, current }) {
     Promise.resolve().then(fn).catch((e) => setError(String(e.message || e))).finally(() => setBusy(false));
   };
   const parseItems = () => {
-    const text8 = itemsText.trim();
-    if (!text8) throw new Error("\u8BF7\u586B\u5165\u6240\u9009\u5BA1\u67E5\u6761\u76EE\uFF08JSON \u6570\u7EC4\uFF1Afind/quote\u3001replace\u3001action\u3001occurrence\u3001reason\u3001risk\uFF09");
-    const parsed = JSON.parse(text8);
+    const text9 = itemsText.trim();
+    if (!text9) throw new Error("\u8BF7\u586B\u5165\u6240\u9009\u5BA1\u67E5\u6761\u76EE\uFF08JSON \u6570\u7EC4\uFF1Afind/quote\u3001replace\u3001action\u3001occurrence\u3001reason\u3001risk\uFF09");
+    const parsed = JSON.parse(text9);
     if (!Array.isArray(parsed) || !parsed.length) throw new Error("\u6240\u9009\u6761\u76EE\u987B\u4E3A\u975E\u7A7A JSON \u6570\u7EC4");
     return parsed;
   };
@@ -37202,10 +37328,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     setInsightState((state2) => ({ ...state2 ?? {}, items: list4.items ?? [] }));
     if (alive.current) setNotice("\u6CE8\u610F\u9879\u5DF2\u786E\u8BA4\u4E3A\u5F85\u529E" + (taskId ? "\uFF08task " + taskId + "\uFF09" : ""));
   });
-  const jumpToMemoAnchor = (anchor, text8) => {
+  const jumpToMemoAnchor = (anchor, text9) => {
     const document4 = documentRef.current;
     if (!document4) return setError("\u8BF7\u5148\u9009\u62E9\u6587\u4E66");
-    navigateDocumentIntent("focusClause", { clauseId: anchor, bookmark: anchor, fallbackText: text8 });
+    navigateDocumentIntent("focusClause", { clauseId: anchor, bookmark: anchor, fallbackText: text9 });
   };
   const bulkDecide = (action) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -37322,8 +37448,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       setContractReviewStale(null);
       return;
     }
-    readContractReviewStale(current.id).then((text8) => {
-      if (!cancelled) setContractReviewStale(text8);
+    readContractReviewStale(current.id).then((text9) => {
+      if (!cancelled) setContractReviewStale(text9);
     }).catch(() => {
       if (!cancelled) setContractReviewStale(null);
     });
@@ -37529,11 +37655,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const outcome = await replySelectionComment({
       comments: list4.comments || [],
       result: result ?? selectionTool.result,
-      reply: async ({ thread, text: text8 }) => {
+      reply: async ({ thread, text: text9 }) => {
         const written = await api("markup-replies", {
           documentId: documentRef.current.id,
           baseRevision: documentRef.current.revision,
-          replies: [{ thread, text: text8 }]
+          replies: [{ thread, text: text9 }]
         });
         return { id: written.replies?.[0]?.id ?? thread, status: "inserted", reason: "", revision: written.revision };
       }
@@ -37896,10 +38022,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
             throw new Error("\u65E0\u6CD5\u6253\u5F00\u6240\u9009\u6587\u4E66\u7248\u672C\u3002\u53EF\u5728\u5F53\u524D\u6587\u4E66\u9875\u65B0\u5EFA\u8349\u7A3F\u3002");
           }
           if (kind === "draft" && payload.quote) {
-            const text8 = payload.quote;
-            if (typeof text8 !== "string" || !payload.revision || !text8.trim()) throw new Error("\u5F15\u7528\u7248\u672C\u65E0\u6548");
-            const located = findRanges(editor.current.nativeApi, text8);
-            if (located.status !== "found" || typeof located.range?.Select !== "function" || safeRangeText(located.range) !== text8) throw new Error("\u539F\u6587\u7F3A\u5931\u3001\u5339\u914D\u4E0D\u552F\u4E00\u6216\u5185\u5BB9\u5DF2\u6539\u53D8");
+            const text9 = payload.quote;
+            if (typeof text9 !== "string" || !payload.revision || !text9.trim()) throw new Error("\u5F15\u7528\u7248\u672C\u65E0\u6548");
+            const located = findRanges(editor.current.nativeApi, text9);
+            if (located.status !== "found" || typeof located.range?.Select !== "function" || safeRangeText(located.range) !== text9) throw new Error("\u539F\u6587\u7F3A\u5931\u3001\u5339\u914D\u4E0D\u552F\u4E00\u6216\u5185\u5BB9\u5DF2\u6539\u53D8");
             located.range.Select();
             setNotice("\u5DF2\u5B9A\u4F4D\u672C\u7248\u6587\u4E66\u9009\u533A");
           }
@@ -38353,7 +38479,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (alive.current) setAnn((state2) => ({ ...state2, region: result.images ? { empty: true, row } : { url: "data:image/png;base64," + result.image_base64, source: result.source } }));
   });
   const regionLocator = (source) => source ? "\u6765\u6E90 r" + source.revision + " \xB7 \u7B2C " + source.page + " \u9875 \xB7 \u9009\u533A [" + (source.bbox || []).join(", ") + "]" + (source.parser_version ? " \xB7 \u89E3\u6790 " + source.parser_version : " \xB7 \u7528\u6237\u6CE8") : "";
-  const button5 = (text8, callback, props = {}) => h7("button", { type: "button", disabled: busy, onClick: callback, ...props }, text8);
+  const button5 = (text9, callback, props = {}) => h7("button", { type: "button", disabled: busy, onClick: callback, ...props }, text9);
   const before = (row) => row.deletedText ?? row.replacement?.deleted?.excerpt ?? "";
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
   const reviewRows = groupAgentChanges(native, proposals);
@@ -38986,6 +39112,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         h7(DocAiPanel, { key: "doc-ai-" + (current ? current.id : "none"), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
         h7(MatrixPage, { key: "matrix-page", api, current }),
         h7(MatrixReviewPage, { key: "matrix-review-page", api, current }),
+        // P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取字段集编辑器、运行进度格、人工复核队列与三轴克隆确认。
+        h7(ExtractsPage, { key: "extracts-page", api, current }),
         h7(ApprovalReviewPage, { key: current ? current.id + "@" + current.revision : caseId, api, current, dirty }),
         h7(
           "form",
@@ -39681,7 +39809,7 @@ function renderRegistryPanel({ busy, hasCurrent, registry, onForm, onRefresh, on
 }
 function renderProposalsPanel({ proposals, nativeRows, onAccept, onReject, busy } = {}) {
   const pending = (proposals || []).filter((row) => row.status === "pending" || row.status === "recheck");
-  const actionButton = (text8, onClick, props = {}) => h7("button", { type: "button", disabled: !!busy, onClick, ...props }, text8);
+  const actionButton = (text9, onClick, props = {}) => h7("button", { type: "button", disabled: !!busy, onClick, ...props }, text9);
   return h7(
     "div",
     { className: "jd-proposals", "aria-label": "\u53D8\u66F4\u63D0\u6848" },
@@ -40119,8 +40247,8 @@ function gatherExtraScopes(doc) {
       const count = container.GetElementsCount();
       for (let index3 = 0; index3 < count; index3++) {
         const element3 = container.GetElement(index3);
-        const text8 = element3 && typeof element3.GetText === "function" ? element3.GetText() : "";
-        if (text8 && text8.trim()) texts.push(text8.trim());
+        const text9 = element3 && typeof element3.GetText === "function" ? element3.GetText() : "";
+        if (text9 && text9.trim()) texts.push(text9.trim());
       }
     } catch {
       texts.length = 0;
@@ -40151,7 +40279,7 @@ function gatherExtraScopes(doc) {
         } catch {
           return "";
         }
-      }).filter((text8) => text8 && text8.trim());
+      }).filter((text9) => text9 && text9.trim());
       if (texts.length > 0) scopes.push({ scope, texts, ranges });
     } catch {
     }
@@ -40184,7 +40312,7 @@ function searchExtraScope(doc, scopeKey, variants) {
       }
     } else {
       for (const variant of variants) {
-        const texts = extra.texts.filter((text8) => collapseSpace(text8).includes(collapseSpace(variant.needle)));
+        const texts = extra.texts.filter((text9) => collapseSpace(text9).includes(collapseSpace(variant.needle)));
         if (texts.length > 0) return { status: texts.length > 1 ? "ambiguous" : "found", needle: variant.needle, scope: extra.scope, texts };
       }
     }
@@ -40238,7 +40366,7 @@ function findRanges(native, query, options = {}) {
       const result = searchExtraScope(doc, scope, variants);
       if (result.status !== "not_found") {
         log.push({ attempt, scope, hits: result.status === "found" ? 1 : result.hits.length ?? result.texts?.length ?? 1 });
-        return result.status === "found" ? { status: "found", needle: result.needle, scope: result.scope, ...result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }, attempts: log } : { status: "ambiguous", needle: result.needle, candidates: (result.hits || result.texts.map((text8) => ({ text: text8 }))).map((hit, index3) => candidateOf(hit, index3, result.scope)), attempts: log };
+        return result.status === "found" ? { status: "found", needle: result.needle, scope: result.scope, ...result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }, attempts: log } : { status: "ambiguous", needle: result.needle, candidates: (result.hits || result.texts.map((text9) => ({ text: text9 }))).map((hit, index3) => candidateOf(hit, index3, result.scope)), attempts: log };
       }
       log.push({ attempt, scope, hits: 0 });
       continue;
@@ -40250,7 +40378,7 @@ function findRanges(native, query, options = {}) {
       for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
         const extraResult = searchExtraScope(doc, key, variants);
         if (extraResult.status === "found") collected.push(extraResult.hits ? { range: extraResult.hits[0], scope: extraResult.scope } : { text: extraResult.texts[0], scope: extraResult.scope });
-        else if (extraResult.status === "ambiguous") collected.push(...(extraResult.hits || extraResult.texts.map((text8) => ({ text: text8 }))).map((hit) => ({ ...hit, scope: extraResult.scope })));
+        else if (extraResult.status === "ambiguous") collected.push(...(extraResult.hits || extraResult.texts.map((text9) => ({ text: text9 }))).map((hit) => ({ ...hit, scope: extraResult.scope })));
       }
       if (collected.length === 1) return { status: "found", needle: variants[0].needle, ...collected[0].range !== void 0 ? { range: collected[0].range } : { text: collected[0].text, range: null }, scope: collected[0].scope, attempts: log };
       if (collected.length > 1) return { status: "ambiguous", needle: variants[0].needle, candidates: collected.map((hit, index3) => candidateOf(hit, index3, hit.scope)), attempts: log };
@@ -40274,7 +40402,7 @@ function findRanges(native, query, options = {}) {
       }
       if (extraResult.status === "ambiguous") {
         log.push({ attempt, variant: key, hits: (extraResult.hits || extraResult.texts).length });
-        return { status: "ambiguous", needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map((text8) => ({ text: text8 }))).map((hit, index3) => candidateOf(hit, index3, extraResult.scope)), attempts: log };
+        return { status: "ambiguous", needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map((text9) => ({ text: text9 }))).map((hit, index3) => candidateOf(hit, index3, extraResult.scope)), attempts: log };
       }
     }
     log.push({ attempt, variant: "none", hits: 0 });
@@ -40398,9 +40526,9 @@ function watchDocumentChanges(native, { onParagraph, onComment, onSelection } = 
 function useSelectionSafe(native, document4) {
   const api2 = typeof native === "function" ? native() : native;
   if (!api2 || typeof api2.asc_GetSelectedText !== "function") return null;
-  let text8 = "";
+  let text9 = "";
   try {
-    text8 = String(api2.asc_GetSelectedText() ?? "");
+    text9 = String(api2.asc_GetSelectedText() ?? "");
   } catch {
     return null;
   }
@@ -40410,7 +40538,7 @@ function useSelectionSafe(native, document4) {
   } catch {
     bounds = null;
   }
-  return { documentId: document4?.id ?? null, revision: document4?.revision ?? null, text: text8.trim(), anchor: JSON.stringify(bounds ?? null) };
+  return { documentId: document4?.id ?? null, revision: document4?.revision ?? null, text: text9.trim(), anchor: JSON.stringify(bounds ?? null) };
 }
 function selectionConflict(current, snapshot) {
   if (!snapshot) return "\u7F3A\u5C11\u5206\u6790\u65F6\u9009\u533A\u5FEB\u7167";
@@ -40812,9 +40940,9 @@ function casebriefInsertRegion({ document: document4, onInsert }) {
 function escapeHtml2(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-function clauseBlocks(text8) {
-  const blocks = String(text8 ?? "").split(/\n\s*\n/).map((p2) => p2.trim()).filter((p2) => p2.length > 0);
-  return blocks.length > 0 ? blocks : [String(text8 ?? "").trim()];
+function clauseBlocks(text9) {
+  const blocks = String(text9 ?? "").split(/\n\s*\n/).map((p2) => p2.trim()).filter((p2) => p2.length > 0);
+  return blocks.length > 0 ? blocks : [String(text9 ?? "").trim()];
 }
 function buildDraftHtml(draft) {
   const body = clauseBlocks(draft.body).map((p2) => `<p>${escapeHtml2(p2)}</p>`).join("");
@@ -41119,7 +41247,7 @@ function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
   for (const kind of wanted) perType[kind] = 0;
   for (let index3 = 0; index3 < controls.length; index3++) {
     const control = controls[index3];
-    const text8 = typeof control.GetText === "function" ? String(control.GetText() ?? "") : "";
+    const text9 = typeof control.GetText === "function" ? String(control.GetText() ?? "") : "";
     const currentTag = typeof control.GetTag === "function" ? String(control.GetTag() ?? "") : "";
     if (currentTag === tag) {
       already += 1;
@@ -41133,7 +41261,7 @@ function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
     }
     const match = wanted.find((kind) => {
       if ((counters.get(kind) || 0) >= MAX_PER_TYPE) return false;
-      return (CONTROL_FIELD_PATTERNS[kind] || []).some((pattern) => new RegExp(pattern.source, pattern.flags).test(text8));
+      return (CONTROL_FIELD_PATTERNS[kind] || []).some((pattern) => new RegExp(pattern.source, pattern.flags).test(text9));
     });
     if (!match) {
       items.push({ index: index3, status: "skipped_unmatched", reason: "\u65E0\u5339\u914D\u5B57\u6BB5\u7C7B\u578B" });
@@ -41380,9 +41508,9 @@ function insertCitationFootnote(native, row, action = "footnote") {
   if (!row?.verified || !row.quoteSupported) throw new Error("\u8BF7\u5148\u56DE\u8BFB\u539F\u4EF6\u9010\u5B57\u6838\u9A8C\u5F15\u6587");
   if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
   const doc = native.GetDocument(), range = doc.GetRangeBySelect();
-  const text8 = citationText(row);
+  const text9 = citationText(row);
   if (action === "comment") {
-    if (!range?.GetText()?.trim() || !range.AddComment(text8, "Juscite")) throw new Error("\u8BF7\u9009\u62E9\u8981\u6279\u6CE8\u7684\u6587\u5B57");
+    if (!range?.GetText()?.trim() || !range.AddComment(text9, "Juscite")) throw new Error("\u8BF7\u9009\u62E9\u8981\u6279\u6CE8\u7684\u6587\u5B57");
     return;
   }
   if (range) {
@@ -41391,13 +41519,13 @@ function insertCitationFootnote(native, row, action = "footnote") {
   }
   if (action === "body") {
     const paragraph4 = native.CreateParagraph();
-    paragraph4.AddText(text8);
+    paragraph4.AddText(text9);
     if (doc.InsertContent([paragraph4]) === false) throw new Error("\u6B63\u6587\u63D2\u5165\u5931\u8D25");
     return;
   }
   const note = doc.AddFootnote();
   const paragraph3 = note?.GetElement(0);
-  if (!paragraph3 || paragraph3.AddText(" " + text8) === false) throw new Error("\u811A\u6CE8\u6B63\u6587\u672A\u80FD\u5199\u5165\uFF0C\u8BF7\u5728\u7F16\u8F91\u5668\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
+  if (!paragraph3 || paragraph3.AddText(" " + text9) === false) throw new Error("\u811A\u6CE8\u6B63\u6587\u672A\u80FD\u5199\u5165\uFF0C\u8BF7\u5728\u7F16\u8F91\u5668\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
 }
 function insertCitationTable(native, rows) {
   if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
@@ -41414,9 +41542,9 @@ function insertCitationTable(native, rows) {
   const position3 = anchor.GetPosInParent();
   if (!Number.isInteger(position3) || position3 < 0 || doc.GetElement(position3)?.GetClassType() !== anchor.GetClassType()) throw new Error("\u4EC5\u652F\u6301\u6B63\u6587\u548C\u6B63\u6587\u5185\u8868\u683C");
   const lines = ["\u5F15\u8BC1\u76EE\u5F55\uFF08\u9759\u6001\uFF0C\u6539\u9875\u540E\u8BF7\u91CD\u65B0\u6838\u5BF9\uFF09", ...[...rows].sort((a, b) => String(a.title || a.sourceID).localeCompare(String(b.title || b.sourceID), "zh-CN")).map(citationText)];
-  const paragraphs = lines.map((text8) => {
+  const paragraphs = lines.map((text9) => {
     const p2 = native.CreateParagraph();
-    p2.AddText(text8);
+    p2.AddText(text9);
     return p2;
   });
   paragraphs.forEach((p2, i) => {
@@ -41433,7 +41561,7 @@ function locateCitation(editor, query) {
     const pack = (items) => {
       for (const [id, parts] of items) if (parts) hits.push({ id, context: parts.join("") });
     };
-    const finish = (error) => {
+    const finish2 = (error) => {
       clearTimeout(timer);
       native.asc_unregisterCallback("asc_onGetTextAroundSearchPack", pack);
       native.asc_unregisterCallback("asc_onEndTextAroundSearch", end);
@@ -41441,15 +41569,15 @@ function locateCitation(editor, query) {
       else if (!hits.length) reject(new Error("\u539F\u6587\u672A\u547D\u4E2D"));
       else resolve(hits);
     };
-    const end = () => finish();
-    const timer = setTimeout(() => finish(new Error("\u5B9A\u4F4D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5")), 1e4);
+    const end = () => finish2();
+    const timer = setTimeout(() => finish2(new Error("\u5B9A\u4F4D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5")), 1e4);
     native.asc_registerCallback("asc_onGetTextAroundSearchPack", pack);
     native.asc_registerCallback("asc_onEndTextAroundSearch", end);
     try {
-      if (!native.asc_findText(settings, true)) return finish(new Error("\u539F\u6587\u672A\u547D\u4E2D"));
+      if (!native.asc_findText(settings, true)) return finish2(new Error("\u539F\u6587\u672A\u547D\u4E2D"));
       native.asc_StartTextAroundSearch();
     } catch (error) {
-      finish(error);
+      finish2(error);
     }
   });
 }
@@ -41618,7 +41746,7 @@ function counterReplyOutgoingText(draft) {
   return String(draft.text ?? "").replace(/\r\n?/g, "\n").trim();
 }
 function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft, onChange, onInsert, busy = false, commentId = "", onCommentIdChange, playbookText = "", onPlaybookText, documentId = "" } = {}) {
-  const text8 = counterReplyOutgoingText(draft);
+  const text9 = counterReplyOutgoingText(draft);
   return h7(
     "section",
     { className: "jd-stage", "aria-label": "\u7B54\u590D\u8349\u62DF\u5361" },
@@ -41630,7 +41758,7 @@ function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft,
         "div",
         { className: "jd-actions" },
         h7("button", { type: "button", disabled: busy || !String(changeText).trim(), onClick: () => onDraft && onDraft({ changeText, playbookText }) }, "\u8349\u62DF margin \u56DE\u590D"),
-        h7("button", { type: "button", disabled: busy || !text8 || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text: text8 }) }, "\u63D2\u5165\u771F\u5B9E\u6279\u6CE8\u7EBF\u7A0B\uFF08\u4E0D\u6539\u6B63\u6587\uFF09")
+        h7("button", { type: "button", disabled: busy || !text9 || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text: text9 }) }, "\u63D2\u5165\u771F\u5B9E\u6279\u6CE8\u7EBF\u7A0B\uFF08\u4E0D\u6539\u6B63\u6587\uFF09")
       )
     ),
     h7("p", { className: "jd-muted" }, "\u53EA\u5199\u6279\u6CE8\u4E0D\u6539\u6B63\u6587\uFF1B\u5185\u90E8\u5E95\u7EBF\u5907\u6CE8\u4E0D\u8FDB\u5165\u5916\u53D1\u6587\u672C\uFF1B\u65E0\u5B8C\u6574\u6388\u6743\u89C4\u5219\u5FEB\u7167\u65F6\u4E0D\u58F0\u79F0 grounded\u3002"),
@@ -41841,7 +41969,7 @@ function DraftJobsPanel({ api: api2, current } = {}) {
       setBusy(false);
     }
   };
-  const parseSections = (text8) => String(text8 || "").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+  const parseSections = (text9) => String(text9 || "").split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
     const sep = line.indexOf("|");
     return sep > 0 ? { title: line.slice(0, sep).trim(), prompt: line.slice(sep + 1).trim() } : { title: "", prompt: line };
   });
@@ -42991,7 +43119,7 @@ function pollMatrixStatus({ api: api2, reviewId, intervalMs = 500, onUpdate, onE
     resolveDone = resolve;
   });
   const previous3 = /* @__PURE__ */ new Map();
-  const finish = () => {
+  const finish2 = () => {
     if (!stopped) stopped = true;
     if (timer) {
       clearTimeout(timer);
@@ -43016,7 +43144,7 @@ function pollMatrixStatus({ api: api2, reviewId, intervalMs = 500, onUpdate, onE
   };
   const tick = async () => {
     if (stopped || signal && signal.aborted) {
-      finish();
+      finish2();
       return;
     }
     polls += 1;
@@ -43027,39 +43155,39 @@ function pollMatrixStatus({ api: api2, reviewId, intervalMs = 500, onUpdate, onE
       const generation = detail && detail.generation || {};
       if (onUpdate) onUpdate({ detail, changedCells, generation });
       if (generation.status !== "running" || maxPolls > 0 && polls >= maxPolls) {
-        finish();
+        finish2();
         return;
       }
     } catch (failure) {
       if (onError) onError(failure);
       if (maxPolls > 0 && polls >= maxPolls) {
-        finish();
+        finish2();
         return;
       }
     }
     if (!stopped) timer = setTimeout(tick, intervalMs);
   };
   if (!reviewId || typeof api2 !== "function") {
-    finish();
-    return { stop: finish, done, get polls() {
+    finish2();
+    return { stop: finish2, done, get polls() {
       return polls;
     } };
   }
   tick();
-  return { stop: finish, done, get polls() {
+  return { stop: finish2, done, get polls() {
     return polls;
   } };
 }
 function renderChatMessageContent(content3, { citations = [], onLocateCell } = {}) {
   const byRef = new Map((citations || []).map((citation) => [Number(citation.ref), citation]));
-  const text8 = String(content3 || "");
+  const text9 = String(content3 || "");
   const nodes = [];
   const pattern = /\[(\d+)\]|\[COL\s*:\s*(\d+)\s*ROW\s*:\s*(\d+)\]/g;
   let last = 0;
   let match;
   let index3 = 0;
-  while ((match = pattern.exec(text8)) !== null) {
-    if (match.index > last) nodes.push(text8.slice(last, match.index));
+  while ((match = pattern.exec(text9)) !== null) {
+    if (match.index > last) nodes.push(text9.slice(last, match.index));
     if (match[1] !== void 0) {
       const ref = Number(match[1]);
       const citation = byRef.get(ref);
@@ -43094,7 +43222,7 @@ function renderChatMessageContent(content3, { citations = [], onLocateCell } = {
     last = match.index + match[0].length;
     index3 += 1;
   }
-  if (last < text8.length) nodes.push(text8.slice(last));
+  if (last < text9.length) nodes.push(text9.slice(last));
   return nodes;
 }
 function renderChatPanel({ reviewId = "", revision = 0, chats = [], activeThreadId = "", messages = [], question = "", busy = false, error = "", rows = [], columns = [], rowIndices = [], colIndices = [], onQuestionChange, onAsk, onSelectChat, onToggleRowIndex, onToggleColIndex, onLocateCell } = {}) {
@@ -43419,7 +43547,7 @@ function renderConceptColumnEditor({ column, columns, value, rawValue, error = "
     ) : resolvedType === "labels" ? h7(
       "span",
       { "data-concept-label-config": index3 },
-      h7("input", { type: "text", value: Array.isArray(item.labels) ? item.labels.join(", ") : "", disabled: busy, "data-concept-column-labels": index3, "aria-label": "\u53EF\u7528\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "\u81F3\u5C11 2 \u4E2A\u4E0D\u91CD\u590D\u6807\u7B7E\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => patchColumn(index3, { labels: event.target.value.split(/[,，]/).map((text8) => text8.trim()).filter(Boolean) }) }),
+      h7("input", { type: "text", value: Array.isArray(item.labels) ? item.labels.join(", ") : "", disabled: busy, "data-concept-column-labels": index3, "aria-label": "\u53EF\u7528\u6807\u7B7E\uFF08\u9017\u53F7\u5206\u9694\uFF09", placeholder: "\u81F3\u5C11 2 \u4E2A\u4E0D\u91CD\u590D\u6807\u7B7E\uFF0C\u9017\u53F7\u5206\u9694", onChange: (event) => patchColumn(index3, { labels: event.target.value.split(/[,，]/).map((text9) => text9.trim()).filter(Boolean) }) }),
       h7(
         "select",
         { value: item.classificationType === "multi_label" ? "multi_label" : "multi_class", disabled: busy, "data-concept-classification-type": index3, "aria-label": "\u6807\u7B7E\u5206\u7C7B\u7C7B\u578B", onChange: (event) => patchColumn(index3, { classificationType: event.target.value }) },
@@ -44280,8 +44408,687 @@ function ExportWordAction(props) {
     notice !== "" ? h7("span", { role: "status", "data-export-word-notice": "1", style: { color: "var(--ds-faint, #667085)", fontSize: "11px" } }, notice) : null
   );
 }
+var EXTRACT_MANUAL_TYPES = ["STRING", "TEXT", "BOOLEAN", "INTEGER", "FLOAT", "DATE", "DATETIME", "URL", "EMAIL", "CHOICE", "MULTI_CHOICE", "JSON"];
+var EXTRACT_QUEUE_FILTERS = [["all", "\u5168\u90E8"], ["pending", "\u5F85\u590D\u6838"], ["approved", "\u5DF2\u6279\u51C6"], ["rejected", "\u5DF2\u62D2\u7EDD"], ["failed", "\u5931\u8D25/\u4E2D\u65AD"], ["manual_pending", "\u4EBA\u5DE5\u5F85\u5F55"]];
+var extractFormatValue = (value, has = true) => {
+  if (!has) return "\uFF08\u65E0\uFF09";
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+};
+var extractEmptyColumn = () => ({
+  id: "",
+  name: "\u65B0\u5217",
+  type: "model",
+  query: "",
+  matchText: "",
+  mustContainText: "",
+  outputType: "text",
+  limitToLabel: "",
+  instructions: "",
+  extractIsList: false,
+  taskName: "doc_extract_query_task",
+  dataType: "",
+  validationConfig: {},
+  helpText: ""
+});
+var extractColumnConfig = (column) => column && column.validationConfig && typeof column.validationConfig === "object" && !Array.isArray(column.validationConfig) ? column.validationConfig : {};
+var extractReviewState = (cell) => {
+  if (cell?.rejectedBy) return "rejected";
+  if (cell?.approvedBy) return "approved";
+  if (["failed", "interrupted"].includes(cell?.status)) return "failed";
+  if (cell?.status === "manual_pending") return "manual_pending";
+  if (["completed", "not_found"].includes(cell?.status)) return "pending";
+  return cell?.status || "queued";
+};
+var extractParseEditValue = (cell, text9) => {
+  const raw = typeof text9 === "string" ? text9 : "";
+  const dataType = cell?.column?.dataType || "";
+  if (cell?.columnType === "manual") {
+    const trimmed2 = raw.trim();
+    if (dataType === "BOOLEAN") return trimmed2 === "true" ? true : trimmed2 === "false" ? false : raw;
+    if (["INTEGER", "FLOAT"].includes(dataType)) return trimmed2 !== "" && Number.isFinite(Number(trimmed2)) ? Number(trimmed2) : raw;
+    if (dataType === "JSON") {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    }
+    if (dataType === "MULTI_CHOICE") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+      }
+      return raw.split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+    }
+    return raw;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") return "";
+  if (/^["{\[]/.test(trimmed) || /^(true|false|null|-?\d+(\.\d+)?)$/.test(trimmed)) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+};
+var extractPrecheck = (cell, text9) => cell?.columnType === "manual" ? validateManualValue(cell.column || {}, extractParseEditValue(cell, text9)) : null;
+function renderFieldsetEditor({ fieldsets = [], selectedId = "", draft = { title: "", description: "", columns: [] }, busy = false, error = "", notice = "", onSelect, onNew, onSave, onDraft = () => {
+} } = {}) {
+  const columns = Array.isArray(draft.columns) ? draft.columns : [];
+  const patchDraft = (patch2) => onDraft({ ...draft, ...patch2 });
+  const patchColumn = (index3, patch2) => patchDraft({ columns: columns.map((column, i) => i === index3 ? { ...column, ...patch2 } : column) });
+  const patchConfig = (index3, patch2) => patchColumn(index3, { validationConfig: { ...extractColumnConfig(columns[index3]), ...patch2 } });
+  const moveColumn = (index3, delta) => {
+    const target = index3 + delta;
+    if (target < 0 || target >= columns.length) return;
+    const next = columns.slice();
+    const [item] = next.splice(index3, 1);
+    next.splice(target, 0, item);
+    patchDraft({ columns: next });
+  };
+  const removeColumn = (index3) => patchDraft({ columns: columns.filter((_, i) => i !== index3) });
+  const addColumn = () => patchDraft({ columns: [...columns, extractEmptyColumn()] });
+  const renderManualRules = (column, index3) => {
+    const config = extractColumnConfig(column);
+    const dataType = column.dataType || "TEXT";
+    const updateValue = (key) => (event) => {
+      const raw = event.target.value.trim(), next = { ...extractColumnConfig(columns[index3]) };
+      if (raw === "") delete next[key];
+      else if (["DATE", "DATETIME"].includes(dataType)) next[key] = raw;
+      else next[key] = Number.isFinite(Number(raw)) ? Number(raw) : raw;
+      patchColumn(index3, { validationConfig: next });
+    };
+    const updateLength = (key) => (event) => {
+      const raw = event.target.value.trim(), next = { ...extractColumnConfig(columns[index3]) };
+      if (raw === "") delete next[key];
+      else if (Number.isSafeInteger(Number(raw)) && Number(raw) >= 0) next[key] = Number(raw);
+      patchColumn(index3, { validationConfig: next });
+    };
+    return h7(
+      "div",
+      { className: "jd-column-editor", "data-extract-column-manual-rules": index3 },
+      h7(
+        "div",
+        { className: "jd-cr-row" },
+        h7(
+          "select",
+          { value: dataType, "data-extract-column-data-type": index3, "aria-label": "\u4EBA\u5DE5\u6570\u636E\u7C7B\u578B " + index3, onChange: (event) => patchColumn(index3, { dataType: event.target.value }) },
+          EXTRACT_MANUAL_TYPES.map((type) => h7("option", { key: type, value: type }, type))
+        ),
+        h7("label", null, h7("input", { type: "checkbox", checked: config.required === true, "data-extract-column-required": index3, onChange: (event) => patchConfig(index3, { required: event.target.checked }) }), "\u5FC5\u586B"),
+        h7("input", { type: "text", value: config.min_value ?? "", placeholder: dataType === "DATE" ? "min YYYY-MM-DD" : "min_value", "data-extract-column-min-value": index3, onChange: updateValue("min_value") }),
+        h7("input", { type: "text", value: config.max_value ?? "", placeholder: dataType === "DATE" ? "max YYYY-MM-DD" : "max_value", "data-extract-column-max-value": index3, onChange: updateValue("max_value") })
+      ),
+      h7(
+        "div",
+        { className: "jd-cr-row" },
+        h7("input", { type: "text", value: config.min_length ?? "", placeholder: "min_length", "data-extract-column-min-length": index3, onChange: updateLength("min_length") }),
+        h7("input", { type: "text", value: config.max_length ?? "", placeholder: "max_length", "data-extract-column-max-length": index3, onChange: updateLength("max_length") }),
+        h7("input", { type: "text", value: Array.isArray(config.choices) ? config.choices.join(", ") : "", placeholder: "choices\uFF08\u9017\u53F7\u5206\u9694\uFF0CCHOICE/MULTI_CHOICE \u5FC5\u586B\uFF09", "data-extract-column-choices": index3, onChange: (event) => {
+          const next = { ...extractColumnConfig(columns[index3]) };
+          const list4 = event.target.value.split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+          if (list4.length) next.choices = list4;
+          else delete next.choices;
+          patchColumn(index3, { validationConfig: next });
+        } }),
+        h7("input", { type: "text", value: config.regex_pattern ?? "", placeholder: "regex_pattern\uFF08\u53EF\u9009\uFF09", "data-extract-column-regex": index3, onChange: (event) => {
+          const next = { ...extractColumnConfig(columns[index3]) };
+          const raw = event.target.value;
+          if (raw === "") delete next.regex_pattern;
+          else next.regex_pattern = raw;
+          patchColumn(index3, { validationConfig: next });
+        } })
+      ),
+      h7("p", { className: "jd-muted" }, "\u4EBA\u5DE5\u5F55\u5165\u53EA\u7ECF validateManualValue \u6821\u9A8C\uFF08\u6A21\u578B\u96F6\u8C03\u7528\uFF09\uFF1Bfalse/0/\u7A7A\u4E32/null/\u7F3A\u5B57\u6BB5\u533A\u5206\uFF0C\u5FC5\u586B\u53EA\u62D2 null \u4E0E\u7F3A\u5B57\u6BB5\uFF1B\u91D1\u989D\u7528\u7CBE\u786E\u6587\u672C\u6216\u6574\u6570\u5206\u3002")
+    );
+  };
+  const renderModelRules = (column, index3) => h7(
+    "div",
+    { className: "jd-column-editor", "data-extract-column-model-rules": index3 },
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7("input", { type: "text", value: column.query || "", placeholder: "query \u62BD\u53D6\u95EE\u9898", "data-extract-column-query": index3, onChange: (event) => patchColumn(index3, { query: event.target.value }) }),
+      h7("input", { type: "text", value: column.matchText || "", placeholder: "match_text \u7CBE\u786E\u5339\u914D", "data-extract-column-match-text": index3, onChange: (event) => patchColumn(index3, { matchText: event.target.value }) }),
+      h7("input", { type: "text", value: column.mustContainText || "", placeholder: "must_contain_text", "data-extract-column-must-contain": index3, onChange: (event) => patchColumn(index3, { mustContainText: event.target.value }) }),
+      h7("input", { type: "text", value: column.outputType || "text", placeholder: "output_type", "data-extract-column-output-type": index3, onChange: (event) => patchColumn(index3, { outputType: event.target.value }) }),
+      h7("input", { type: "text", value: column.limitToLabel || "", placeholder: "limit_to_label", "data-extract-column-limit-label": index3, onChange: (event) => patchColumn(index3, { limitToLabel: event.target.value }) }),
+      h7("label", null, h7("input", { type: "checkbox", checked: column.extractIsList === true, "data-extract-column-is-list": index3, onChange: (event) => patchColumn(index3, { extractIsList: event.target.checked }) }), "\u5217\u8868 extract_is_list")
+    ),
+    h7("textarea", { rows: 2, value: column.instructions || "", placeholder: "instructions\uFF08\u5217\u63D0\u793A/\u62BD\u53D6\u8981\u6C42\uFF09", "data-extract-column-instructions": index3, onChange: (event) => patchColumn(index3, { instructions: event.target.value }) })
+  );
+  return h7(
+    "section",
+    { className: "jd-stage", "data-extracts-fieldset-editor": "1" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7(
+        "div",
+        null,
+        h7("h2", null, "\u5B57\u6BB5\u96C6\u4E0E\u5217\u5B9A\u4E49 ", h7("span", null, fieldsets.length + " \u4E2A\u5B57\u6BB5\u96C6")),
+        h7("p", { className: "jd-muted" }, "\u6A21\u578B\u5217\uFF1Aquery/match_text/must_contain_text/output_type/instructions/limit_to_label/extract_is_list\uFF1B\u4EBA\u5DE5\u5217\uFF1Adata_type \u4E0E required/range/length/choice \u89C4\u5219\u3002\u6539 schema \u540E\u65E7\u8FD0\u884C\u4ECD\u7528\u81EA\u5DF1\u7684\u5217\u5FEB\u7167\u3002")
+      ),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7(
+          "select",
+          { value: selectedId || "", "data-extracts-fieldset-select": "1", "aria-label": "\u9009\u62E9\u5B57\u6BB5\u96C6", onChange: (event) => onSelect && onSelect(event.target.value) },
+          h7("option", { value: "" }, "\uFF08\u65B0\u5EFA\u5B57\u6BB5\u96C6\uFF09"),
+          fieldsets.map((item) => h7("option", { key: item.id, value: item.id }, item.title + " \xB7 " + (item.columns || []).length + " \u5217"))
+        ),
+        h7("button", { type: "button", disabled: busy, "data-extracts-fieldset-new": "1", onClick: () => onNew && onNew() }, "\u65B0\u5EFA\u5B57\u6BB5\u96C6"),
+        h7("button", { type: "button", disabled: busy, "data-extracts-fieldset-save": "1", onClick: () => onSave && onSave(draft) }, busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u5B57\u6BB5\u96C6")
+      )
+    ),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7("input", { type: "text", value: draft.title || "", placeholder: "\u5B57\u6BB5\u96C6\u6807\u9898", "aria-label": "\u5B57\u6BB5\u96C6\u6807\u9898", "data-extracts-fieldset-title": "1", onChange: (event) => patchDraft({ title: event.target.value }) }),
+      h7("input", { type: "text", value: draft.description || "", placeholder: "\u8BF4\u660E\uFF08\u53EF\u9009\uFF09", "aria-label": "\u5B57\u6BB5\u96C6\u8BF4\u660E", "data-extracts-fieldset-description": "1", onChange: (event) => patchDraft({ description: event.target.value }) })
+    ),
+    columns.map((column, index3) => {
+      const type = column.type === "manual" ? "manual" : "model";
+      return h7(
+        "article",
+        { key: column.id || "new-column-" + index3, className: "jd-change", "data-extract-column": index3, "data-extract-column-type": type },
+        h7("div", { className: "jd-change-meta" }, h7("strong", null, "#" + index3 + " " + (column.name || "")), h7("span", null, column.id ? "\u5217 id " + column.id : "\u65B0\u5217")),
+        h7(
+          "div",
+          { className: "jd-cr-row" },
+          h7("input", { type: "text", value: column.name || "", placeholder: "\u5217\u540D", "aria-label": "\u5217\u540D " + index3, "data-extract-column-name": index3, onChange: (event) => patchColumn(index3, { name: event.target.value }) }),
+          h7(
+            "select",
+            { value: type, "data-extract-column-type-select": index3, "aria-label": "\u5217\u7C7B\u578B " + index3, onChange: (event) => patchColumn(index3, { type: event.target.value, ...event.target.value === "manual" ? { dataType: column.dataType || "TEXT", validationConfig: extractColumnConfig(column) } : {} }) },
+            h7("option", { value: "model" }, "\u6A21\u578B\u5217\uFF08Pi \u56DE\u5408\uFF09"),
+            h7("option", { value: "manual" }, "\u4EBA\u5DE5\u5F55\u5165\u5217")
+          ),
+          h7("button", { type: "button", disabled: busy || index3 === 0, "data-extract-column-up": index3, onClick: () => moveColumn(index3, -1) }, "\u4E0A\u79FB"),
+          h7("button", { type: "button", disabled: busy || index3 === columns.length - 1, "data-extract-column-down": index3, onClick: () => moveColumn(index3, 1) }, "\u4E0B\u79FB"),
+          h7("button", { type: "button", disabled: busy, "data-extract-column-remove": index3, onClick: () => removeColumn(index3) }, "\u5220\u9664\u5217")
+        ),
+        type === "manual" ? renderManualRules(column, index3) : renderModelRules(column, index3)
+      );
+    }),
+    h7("div", { className: "jd-actions" }, h7("button", { type: "button", disabled: busy, "data-extract-column-add": "1", onClick: addColumn }, "\u65B0\u589E\u5217")),
+    error ? h7("p", { className: "jd-error", role: "alert", "data-extracts-fieldset-error": "1" }, error) : null,
+    notice ? h7("p", { className: "jd-notice", role: "status", "data-extracts-fieldset-notice": "1" }, notice) : null
+  );
+}
+function renderDatacellQueue({ run = null, runs = [], filter = "all", busy = false, error = "", notice = "", drafts = {}, prechecks = {}, cloneAxis = "MODEL", cloneDocIds = "", clonePreview = null, cloning = false, actor = "local", onFilter, onSelectRun, onRefresh, onCancelRun, onRetryCell, onDraftChange, onPrecheck, onReview, onLocateSource, onCloneAxis, onCloneDocIds, onClonePreview, onCloneConfirm } = {}) {
+  const cells = Array.isArray(run?.cells) ? run.cells : [];
+  const counts = run?.counts || {};
+  const filtered = filter === "all" ? cells : cells.filter((cell) => extractReviewState(cell) === filter);
+  const columns = [];
+  for (const cell of cells) if (cell.columnId && !columns.some((item) => item.id === cell.columnId)) columns.push({ id: cell.columnId, name: cell.columnName || cell.columnId, index: cell.columnIndex });
+  columns.sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const documents = [];
+  for (const cell of cells) if (cell.documentId && !documents.includes(cell.documentId)) documents.push(cell.documentId);
+  const cellAt = (documentId, columnId) => cells.find((cell) => cell.documentId === documentId && cell.columnId === columnId);
+  const locate = (cell, action, extra) => onReview && onReview(cell, action, { actor, expectedRevision: cell.expectedRevision, ...extra });
+  const runView = run && h7(
+    "div",
+    { "data-extract-run-view": "1" },
+    h7(
+      "div",
+      { className: "jd-cr-row", "data-extract-run-summary": "1" },
+      h7("strong", null, run.name || run.id),
+      h7("span", { "data-extract-run-status": run.status }, "\u72B6\u6001 " + run.status),
+      h7("span", { "data-extract-run-counts": "1" }, Object.entries(counts).filter(([key]) => key !== "total").map(([key, value]) => key + "=" + value).join(" \xB7 ")),
+      h7("span", { className: "jd-muted" }, "\u7236\u8FD0\u884C " + (run.parentRunId || "\uFF08\u6839\uFF09") + " \xB7 \u8FED\u4EE3\u8F74 " + (run.axis || "\u2014") + " \xB7 \u6A21\u578B\u5FEB\u7167 " + (run.modelSnapshot?.model || "\u2014"))
+    ),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("button", { type: "button", disabled: busy || ["completed", "cancelled"].includes(run.status), "data-extract-run-cancel": "1", onClick: () => onCancelRun && onCancelRun(run.id) }, "\u53D6\u6D88\u8FD0\u884C"),
+      h7("button", { type: "button", disabled: busy, "data-extract-run-refresh": "1", onClick: () => onRefresh && onRefresh(run.id) }, "\u5237\u65B0\u8FDB\u5EA6")
+    ),
+    h7(
+      "div",
+      { className: "jd-matrix-table-wrap", "data-extract-progress-grid": "1" },
+      h7(
+        "table",
+        { className: "jd-matrix-table" },
+        h7("thead", null, h7("tr", null, h7("th", null, "\u6587\u4E66 / \u5217"), columns.map((column) => h7("th", { key: column.id }, column.name)))),
+        h7("tbody", null, documents.map((documentId) => h7(
+          "tr",
+          { key: documentId, "data-extract-progress-row": documentId },
+          h7("th", null, documentId + " \xB7 r" + (cellAt(documentId, columns[0]?.id)?.sourceRevision ?? "\u2014")),
+          columns.map((column) => {
+            const cell = cellAt(documentId, column.id);
+            if (!cell) return h7("td", { key: column.id, "data-extract-progress-cell": documentId + ":" + column.id }, "\u2014");
+            const state2 = extractReviewState(cell);
+            return h7(
+              "td",
+              { key: column.id, "data-extract-progress-cell": cell.id, "data-extract-progress-status": cell.status, "data-extract-progress-review": state2 },
+              h7("div", null, cell.status + " / " + state2),
+              h7("small", { className: "jd-muted" }, extractFormatValue(cell.hasCorrected ? cell.correctedData : cell.data, cell.hasCorrected || cell.hasData)),
+              cell.sources?.length ? h7("small", { className: "jd-muted", "data-extract-progress-sources": cell.sources.length }, "\u6765\u6E90 " + cell.sources.length + (cell.sourceVerified ? " \u5DF2\u6838\u5B9E" : " \u672A\u6838\u5B9E")) : null,
+              cell.llmLog?.turnId ? h7("small", { className: "jd-muted", "data-extract-progress-turn": cell.llmLog.turnId }, "turn " + cell.llmLog.turnId) : null
+            );
+          })
+        )))
+      )
+    ),
+    h7(
+      "div",
+      { "data-datacell-queue": "1" },
+      h7("div", { className: "jd-actions" }, EXTRACT_QUEUE_FILTERS.map(([key, label]) => h7("button", { key, type: "button", "aria-pressed": filter === key ? "true" : "false", disabled: filter === key, "data-datacell-filter": key, onClick: () => onFilter && onFilter(key) }, label + "\uFF08" + (key === "all" ? cells.length : cells.filter((cell) => extractReviewState(cell) === key).length) + "\uFF09"))),
+      filtered.length === 0 ? h7("p", { className: "jd-muted", "data-datacell-empty": "1" }, "\u8BE5\u7B5B\u9009\u4E0B\u6CA1\u6709\u6570\u636E\u683C\u3002") : null,
+      filtered.map((cell) => {
+        const state2 = extractReviewState(cell);
+        const draft = drafts[cell.id];
+        const precheck = prechecks[cell.id] || null;
+        const sources = Array.isArray(cell.sources) ? cell.sources : [];
+        return h7(
+          "article",
+          { key: cell.id, className: "jd-change", "data-datacell-cell": cell.id, "data-datacell-status": cell.status, "data-datacell-review-state": state2, "data-datacell-column": cell.columnName, "data-datacell-document": cell.documentId, "data-datacell-manual": cell.columnType === "manual" ? "1" : "0" },
+          h7("div", { className: "jd-change-meta" }, h7("strong", null, cell.columnName + " \xB7 " + cell.documentId), h7("span", null, (cell.columnType === "manual" ? "\u4EBA\u5DE5\u5217" : "\u6A21\u578B\u5217") + " \xB7 r" + cell.sourceRevision + " \xB7 " + state2 + " / " + cell.status)),
+          h7(
+            "div",
+            { className: "jd-cr-row" },
+            h7("span", { "data-datacell-original": "1" }, "\u539F\u503C\uFF1A" + extractFormatValue(cell.data, cell.hasData)),
+            h7("span", { "data-datacell-corrected": "1" }, "\u66F4\u6B63\uFF1A" + extractFormatValue(cell.correctedData, cell.hasCorrected))
+          ),
+          cell.error || cell.errorCode ? h7("p", { className: "jd-error", "data-datacell-error": "1" }, (cell.errorCode || "error") + "\uFF1A" + (cell.error || "")) : null,
+          cell.columnType !== "manual" && ["failed", "interrupted"].includes(cell.status) ? h7("button", { type: "button", disabled: busy, "data-datacell-retry": cell.id, onClick: () => onRetryCell && onRetryCell(cell) }, "\u91CD\u8BD5") : null,
+          h7(
+            "div",
+            { "data-datacell-sources": "1" },
+            h7("small", { className: "jd-muted" }, "\u6765\u6E90\uFF08" + (sources.length ? cell.sourceVerified ? "\u5DF2\u6838\u5B9E" : "\u542B\u672A\u6838\u5B9E unverified" : "\u65E0\u6765\u6E90") + "\uFF09"),
+            sources.map((source, index3) => h7(
+              "div",
+              { key: "src-" + index3, className: "jd-cr-row", "data-datacell-source": index3, "data-datacell-source-verified": source.verified ? "1" : "0" },
+              h7("span", null, (source.verified ? "\u5DF2\u6838\u5B9E" : "unverified") + " \xB7 " + source.documentId + " r" + source.revision + " \xB7 \u5F15\u6587\u300C" + (source.quote || "") + "\u300D" + (source.span ? " \xB7 span[" + source.span.start + "," + source.span.end + "]" : " \xB7 span \u7F3A\u5931")),
+              onLocateSource ? h7("button", { type: "button", "data-datacell-locate-source": index3, onClick: () => onLocateSource(cell, source) }, "\u5B9A\u4F4D\u6765\u6E90") : null
+            ))
+          ),
+          h7(
+            "div",
+            { className: "jd-cr-row", "data-datacell-llm-log": "1" },
+            h7("small", { className: "jd-muted" }, "\u6267\u884C\u8BB0\u5F55\uFF1A" + (cell.llmLog?.transport || cell.llmLog?.mode || "\u2014") + (cell.llmLog?.threadId ? " \xB7 thread " + cell.llmLog.threadId : "") + (cell.llmLog?.turnId ? " \xB7 turn " + cell.llmLog.turnId : "") + (cell.llmLog?.model ? " \xB7 model " + cell.llmLog.model : "") + " \xB7 \u5C1D\u8BD5 " + cell.attempts)
+          ),
+          h7(
+            "div",
+            { className: "jd-actions" },
+            h7("button", { type: "button", disabled: busy || state2 === "approved", "aria-pressed": state2 === "approved" ? "true" : "false", "data-datacell-approve": cell.id, onClick: () => locate(cell, "approve") }, state2 === "approved" ? "\u5DF2\u6279\u51C6" : "\u6279\u51C6"),
+            h7("button", { type: "button", disabled: busy || state2 === "rejected", "aria-pressed": state2 === "rejected" ? "true" : "false", "data-datacell-reject": cell.id, onClick: () => locate(cell, "reject", { reason: drafts[cell.id + ":reason"] || "" }) }, state2 === "rejected" ? "\u5DF2\u62D2\u7EDD" : "\u62D2\u7EDD")
+          ),
+          h7(
+            "div",
+            { className: "jd-cr-row" },
+            h7("textarea", { rows: 2, value: draft ?? "", placeholder: cell.columnType === "manual" ? "\u4EBA\u5DE5\u5F55\u5165/\u66F4\u6B63\uFF08" + (cell.column?.dataType || "") + "\uFF09" : "corrected_json \u66F4\u6B63\u5024", "data-datacell-edit-input": cell.id, onChange: (event) => {
+              const text9 = event.target.value;
+              if (onDraftChange) onDraftChange(cell, text9);
+              if (onPrecheck) onPrecheck(cell, text9);
+            } }),
+            h7("button", { type: "button", disabled: busy || Boolean(precheck && precheck.ok === false), "data-datacell-edit": cell.id, onClick: () => locate(cell, "edit", { value: extractParseEditValue(cell, draft ?? "") }) }, "\u63D0\u4EA4\u66F4\u6B63")
+          ),
+          precheck ? h7("p", { className: precheck.ok ? "jd-muted" : "jd-error", role: precheck.ok ? void 0 : "alert", "data-datacell-precheck": precheck.ok ? "ok" : "error", "data-datacell-precheck-code": precheck.code || "" }, "\u9884\u68C0\uFF1A" + (precheck.ok ? "\u901A\u8FC7" : precheck.code + " " + precheck.message)) : null,
+          h7(
+            "div",
+            { "data-datacell-history": "1" },
+            h7("small", { className: "jd-muted" }, "\u5386\u53F2 " + (cell.history || []).length + " \u6761"),
+            (cell.history || []).slice(-4).map((entry, index3) => h7("div", { key: "hist-" + index3, className: "jd-muted" }, (entry.action || "") + " \xB7 " + (entry.actor || "") + " \xB7 " + (entry.at || "") + (entry.clearedApproval ? " \xB7 \u65E7\u6279\u51C6\u7F6E\u5F85\u590D\u6838" : "")))
+          )
+        );
+      })
+    )
+  );
+  const clonePanel = run ? h7(
+    "div",
+    { className: "jd-stage", "data-extract-clone-entry": "1" },
+    h7("h2", null, "\u514B\u9686\u8FED\u4EE3\uFF08\u4E09\u8F74\u5DEE\u5F02\u786E\u8BA4\uFF09", h7("span", null, "\u65B0 run \u5F15\u7528\u7236 run\uFF0C\u4E0D\u6539\u7236")),
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "select",
+        { value: cloneAxis, "data-extract-clone-axis": "1", "aria-label": "\u514B\u9686\u8F74", onChange: (event) => onCloneAxis && onCloneAxis(event.target.value) },
+        h7("option", { value: "MODEL" }, "MODEL\uFF1A\u6362\u6A21\u578B\u5FEB\u7167\uFF08\u5217/\u6587\u4E66\u4E0D\u53D8\uFF09"),
+        h7("option", { value: "DOCUMENT_VERSIONS" }, "DOCUMENT_VERSIONS\uFF1A\u6587\u4E66\u53D6\u5F53\u524D revision"),
+        h7("option", { value: "FIELDSET" }, "FIELDSET\uFF1A\u514B\u9686\u5B57\u6BB5\u96C6\u5217")
+      ),
+      h7("input", { type: "text", value: cloneDocIds, placeholder: "\u53EF\u9009\uFF1A\u6362\u6587\u6863\u96C6\uFF08\u9017\u53F7\u5206\u9694 documentId\uFF09", "data-extract-clone-docs": "1", onChange: (event) => onCloneDocIds && onCloneDocIds(event.target.value) }),
+      h7("button", { type: "button", disabled: busy, "data-extract-clone-preview": "1", onClick: () => onClonePreview && onClonePreview() }, "\u9884\u89C8\u4E09\u8F74\u5DEE\u5F02"),
+      h7("button", { type: "button", disabled: busy || cloning, "data-extract-clone-confirm": "1", onClick: () => onCloneConfirm && onCloneConfirm() }, cloning ? "\u514B\u9686\u4E2D\u2026" : "\u786E\u8BA4\u514B\u9686")
+    ),
+    h7(
+      "div",
+      { "data-extract-clone-diff": "1" },
+      h7("span", { "data-extract-clone-diff-fieldset": clonePreview?.fieldsetChanged ? "1" : "0" }, "\u5B57\u6BB5\u96C6\uFF1A" + (clonePreview?.fieldsetChanged ? "\u514B\u9686\u65B0\u5B57\u6BB5\u96C6\uFF08\u5217\u8986\u76D6\uFF09" : "\u540C\u7236\u5B57\u6BB5\u96C6\u5FEB\u7167")),
+      h7("span", { "data-extract-clone-diff-model": clonePreview?.modelChanged ? "1" : "0" }, "\u6A21\u578B\uFF1A" + (clonePreview?.modelChanged ? "\u65B0\u6A21\u578B\u5FEB\u7167" : "\u6CBF\u7528\u7236\u6A21\u578B\u5FEB\u7167")),
+      h7("span", { "data-extract-clone-diff-documents": clonePreview?.documentsChanged ? "1" : "0" }, "\u6587\u4E66\uFF1A" + (clonePreview?.documentsChanged ? (clonePreview?.documents?.length || 0) + " \u4EFD\u65B0\u5FEB\u7167" : "\u540C\u7236\u6587\u4E66/\u7248\u672C")),
+      clonePreview?.fallbacks?.length ? h7("span", { className: "jd-error", "data-extract-clone-fallbacks": clonePreview.fallbacks.length }, "\u7248\u672C\u7F3A\u5931\u56DE\u9000 " + clonePreview.fallbacks.length + " \u4EFD\uFF08\u4FDD\u65E7\u5E76\u663E\u793A\uFF09") : null,
+      clonePreview?.documents?.length ? h7("span", { className: "jd-muted" }, "\u65B0\u6587\u6863\uFF1A" + clonePreview.documents.map((item) => item.documentId + "@r" + item.revision).join("\u3001")) : null
+    )
+  ) : null;
+  return h7(
+    "section",
+    { className: "jd-stage", "data-extracts-queue-panel": "1" },
+    h7(
+      "div",
+      { className: "jd-cr-row" },
+      h7(
+        "select",
+        { value: run?.id || "", "data-extract-run-select": "1", "aria-label": "\u9009\u62E9\u62BD\u53D6\u8FD0\u884C", onChange: (event) => onSelectRun && onSelectRun(event.target.value) },
+        h7("option", { value: "" }, "\u9009\u62E9\u62BD\u53D6\u8FD0\u884C\u2026"),
+        runs.map((item) => h7("option", { key: item.id, value: item.id }, (item.name || item.id) + " \xB7 " + item.status + " \xB7 " + (item.documentIds || []).length + " \u6587\u4E66"))
+      ),
+      h7("button", { type: "button", disabled: busy, "data-extract-runs-refresh": "1", onClick: () => onRefresh && onRefresh(run?.id) }, "\u5237\u65B0\u5217\u8868")
+    ),
+    runView || h7("p", { className: "jd-muted", "data-extract-no-run": "1" }, "\u5C1A\u672A\u9009\u62E9\u62BD\u53D6\u8FD0\u884C\u3002"),
+    clonePanel,
+    error ? h7("p", { className: "jd-error", role: "alert", "data-extracts-queue-error": "1" }, error) : null,
+    notice ? h7("p", { className: "jd-notice", role: "status", "data-extracts-queue-notice": "1" }, notice) : null
+  );
+}
+function ExtractsPage({ api: api2, current } = {}) {
+  const [fieldsets, setFieldsets] = useState10([]);
+  const [selectedFieldsetId, setSelectedFieldsetId] = useState10("");
+  const [draft, setDraft] = useState10({ title: "", description: "", columns: [] });
+  const [runs, setRuns] = useState10([]);
+  const [selectedRunId, setSelectedRunId] = useState10("");
+  const [run, setRun] = useState10(null);
+  const [filter, setFilter] = useState10("all");
+  const [drafts, setDrafts] = useState10({});
+  const [prechecks, setPrechecks] = useState10({});
+  const [cloneAxis, setCloneAxis] = useState10("MODEL");
+  const [cloneDocIds, setCloneDocIds] = useState10("");
+  const [clonePreview, setClonePreview] = useState10(null);
+  const [newRunDocs, setNewRunDocs] = useState10(current?.id || "");
+  const [busy, setBusy] = useState10(false);
+  const [cloning, setCloning] = useState10(false);
+  const [fieldsetError, setFieldsetError] = useState10("");
+  const [fieldsetNotice, setFieldsetNotice] = useState10("");
+  const [queueError, setQueueError] = useState10("");
+  const [queueNotice, setQueueNotice] = useState10("");
+  const alive = useRef8(true);
+  useEffect9(() => () => {
+    alive.current = false;
+  }, []);
+  const loadFieldsets = async () => {
+    const result = await api2("extracts/fieldsets");
+    const list4 = result.fieldsets || [];
+    if (alive.current) setFieldsets(list4);
+    return list4;
+  };
+  const loadRuns = async () => {
+    const result = await api2("extracts/runs");
+    const list4 = result.runs || [];
+    if (alive.current) setRuns(list4);
+    return list4;
+  };
+  const loadRun = async (id) => {
+    if (!id) {
+      if (alive.current) {
+        setRun(null);
+        setSelectedRunId("");
+      }
+      return null;
+    }
+    const result = await api2("extracts/runs/item?id=" + encodeURIComponent(id));
+    if (alive.current) {
+      setRun(result.run || null);
+      setSelectedRunId(id);
+    }
+    return result.run;
+  };
+  useEffect9(() => {
+    loadFieldsets().catch((failure) => alive.current && setFieldsetError(failure.message || String(failure)));
+    loadRuns().then((list4) => {
+      if (list4[0]) return loadRun(list4[0].id);
+    }).catch((failure) => alive.current && setQueueError(failure.message || String(failure)));
+  }, []);
+  const selectFieldset = (id) => {
+    setSelectedFieldsetId(id);
+    const hit = (fieldsets || []).find((item) => item.id === id);
+    if (hit) setDraft(JSON.parse(JSON.stringify(hit))), setFieldsetError(""), setFieldsetNotice("");
+    else setDraft({ title: "", description: "", columns: [] });
+  };
+  const newFieldset = () => {
+    setSelectedFieldsetId("");
+    setDraft({ title: "", description: "", columns: [extractEmptyColumn()] });
+    setFieldsetError("");
+    setFieldsetNotice("");
+  };
+  const saveFieldset = async (source) => {
+    setBusy(true);
+    setFieldsetError("");
+    setFieldsetNotice("");
+    try {
+      const input = source || draft;
+      const payload = { title: input.title || "", description: input.description || "", columns: (input.columns || []).map((column) => ({ ...column, ...column.id ? { id: column.id } : {} })) };
+      if (selectedFieldsetId) payload.id = selectedFieldsetId;
+      const result = await api2("extracts/fieldsets", payload);
+      const saved = result.fieldset;
+      await loadFieldsets();
+      if (alive.current) {
+        setSelectedFieldsetId(saved.id);
+        setDraft(JSON.parse(JSON.stringify(saved)));
+        setFieldsetNotice("\u5B57\u6BB5\u96C6\u5DF2\u4FDD\u5B58\uFF1A" + saved.title + "\uFF08" + saved.columns.length + " \u5217\uFF09");
+      }
+    } catch (failure) {
+      if (alive.current) setFieldsetError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const startRun = async () => {
+    setBusy(true);
+    setQueueError("");
+    setQueueNotice("");
+    try {
+      const fieldsetId = selectedFieldsetId || (draft.id || "");
+      if (!fieldsetId) throw new Error("\u8BF7\u5148\u4FDD\u5B58\u5B57\u6BB5\u96C6");
+      const documentIds = String(newRunDocs || current?.id || "").split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
+      if (!documentIds.length) throw new Error("\u8BF7\u586B\u5199\u8981\u62BD\u53D6\u7684\u6587\u4E66 id");
+      const result = await api2("extracts/runs", { fieldsetId, documentIds, autoStart: true });
+      await loadRuns();
+      if (alive.current) {
+        setRun(result.run);
+        setSelectedRunId(result.run.id);
+        setQueueNotice("\u5DF2\u521B\u5EFA\u5E76\u542F\u52A8\u8FD0\u884C " + result.run.id);
+      }
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const refreshRun = async (id) => {
+    try {
+      await loadRun(id || selectedRunId);
+      await loadRuns();
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    }
+  };
+  const cancelRun = async (id) => {
+    setBusy(true);
+    setQueueError("");
+    setQueueNotice("");
+    try {
+      const result = await api2("extracts/runs/cancel", { runId: id, reason: "user_cancel" });
+      if (alive.current) {
+        if (result.run) setRun(result.run);
+        setQueueNotice("\u8FD0\u884C\u5DF2\u53D6\u6D88\uFF1Ainterrupted " + (result.interrupted || 0) + " \u683C\uFF0C\u672A\u8DD1\u683C\u4FDD\u6301\u672A\u8DD1");
+      }
+      await loadRuns();
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const retryCell = async (cell) => {
+    setBusy(true);
+    setQueueError("");
+    setQueueNotice("");
+    try {
+      const result = await api2("extracts/cells/retry", { cellId: cell.id });
+      if (alive.current) {
+        if (result.run) setRun(result.run);
+        setQueueNotice("\u5DF2\u91CD\u8BD5\u5355\u5143\u683C " + cell.id + "\uFF1A" + (result.cell?.status || ""));
+      }
+      await loadRuns();
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const changeDraft = (cell, text9) => {
+    setDrafts((previous3) => ({ ...previous3, [cell.id]: text9 }));
+    const check2 = extractPrecheck(cell, text9);
+    setPrechecks((previous3) => {
+      const next = { ...previous3 };
+      if (check2) next[cell.id] = check2;
+      else delete next[cell.id];
+      return next;
+    });
+  };
+  const precheckCell = (cell, text9) => {
+    const check2 = extractPrecheck(cell, text9);
+    setPrechecks((previous3) => {
+      const next = { ...previous3 };
+      if (check2) next[cell.id] = check2;
+      else delete next[cell.id];
+      return next;
+    });
+  };
+  const review = async (cell, action, payload) => {
+    setQueueError("");
+    setQueueNotice("");
+    const body = { cellId: cell.id, action, actor: payload.actor || "local", expectedRevision: payload.expectedRevision, ...payload };
+    if (action === "edit" && cell.columnType === "manual") {
+      const check2 = validateManualValue(cell.column || {}, body.value);
+      setPrechecks((previous3) => ({ ...previous3, [cell.id]: check2 }));
+      if (!check2.ok) {
+        setQueueError("\u9884\u68C0\u62D2\u7EDD " + check2.code + "\uFF1A" + check2.message);
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const result = await api2("extracts/cells/review", body);
+      if (alive.current) {
+        setQueueNotice("\u590D\u6838\u5DF2\u8BB0\u5F55\uFF1A" + action + "\uFF08" + (result.cell?.approvedBy || result.cell?.rejectedBy || result.cell?.reviewAction || "") + "\uFF09");
+        setDrafts((previous3) => {
+          const next = { ...previous3 };
+          delete next[cell.id];
+          return next;
+        });
+        setPrechecks((previous3) => {
+          const next = { ...previous3 };
+          delete next[cell.id];
+          return next;
+        });
+      }
+      await loadRun(selectedRunId);
+      await loadRuns();
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const locateSource = (cell, source) => {
+    setQueueNotice("\u6765\u6E90\u5B9A\u4F4D\uFF1A" + source.documentId + " r" + source.revision + (source.span ? " \xB7 \u6BB5 [" + source.span.start + "," + source.span.end + "]" : " \xB7 \u7F3A span") + " \xB7 \u5F15\u6587\u300C" + (source.quote || "") + "\u300D" + (source.verified ? "\uFF08\u5DF2\u6838\u5B9E\uFF09" : "\uFF08\u672A\u6838\u5B9E unverified\uFF09"));
+  };
+  const previewClone = () => {
+    if (!run) return;
+    const ids = String(cloneDocIds || "").split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
+    setClonePreview({
+      axis: cloneAxis,
+      fieldsetChanged: cloneAxis === "FIELDSET",
+      modelChanged: cloneAxis === "MODEL",
+      documentsChanged: ids.length > 0 || cloneAxis === "DOCUMENT_VERSIONS",
+      documents: ids.length ? ids.map((id) => ({ documentId: id, revision: "current" })) : (run.documents || []).map((doc) => ({ documentId: doc.documentId, revision: cloneAxis === "DOCUMENT_VERSIONS" ? "current" : doc.revision })),
+      fallbacks: []
+    });
+  };
+  const confirmClone = async () => {
+    if (!run) return;
+    setCloning(true);
+    setQueueError("");
+    setQueueNotice("");
+    try {
+      const ids = String(cloneDocIds || "").split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
+      const body = { sourceRunId: run.id, axis: cloneAxis, ...ids.length ? { documentIds: ids } : {} };
+      const result = await api2("extracts/runs/clone", body);
+      if (alive.current) {
+        setRun(result.run);
+        setSelectedRunId(result.run.id);
+        setClonePreview({ axis: result.axis, fieldsetChanged: Boolean(result.diffs?.fieldset), modelChanged: Boolean(result.diffs?.model), documentsChanged: Boolean(result.diffs?.documents), documents: result.run.documents || [], fallbacks: result.fallbacks || [] });
+        setQueueNotice("\u5DF2\u514B\u9686\u8FED\u4EE3\uFF1A" + result.axis + " \u8F74\u65B0 run " + result.run.id + "\uFF1B\u7236 run \u672A\u4FEE\u6539" + (result.fallbacks?.length ? "\uFF08\u7248\u672C\u7F3A\u5931\u56DE\u9000 " + result.fallbacks.length + " \u4EFD\uFF09" : ""));
+      }
+      await loadRuns();
+    } catch (failure) {
+      if (alive.current) setQueueError(failure.message || String(failure));
+    } finally {
+      if (alive.current) setCloning(false);
+    }
+  };
+  return h7(
+    "section",
+    { className: "jd-stage", "data-extracts-page": "1" },
+    h7("h2", null, "\u5B57\u6BB5\u96C6\u62BD\u53D6\u4E0E\u4EBA\u5DE5\u590D\u6838", h7("span", null, "\u5B57\u6BB5\u96C6 \u2192 doc\xD7column \u8FD0\u884C \u2192 \u4EBA\u5DE5\u590D\u6838 \u2192 \u514B\u9686\u8FED\u4EE3")),
+    renderFieldsetEditor({ fieldsets, selectedId: selectedFieldsetId, draft, busy, error: fieldsetError, notice: fieldsetNotice, onSelect: selectFieldset, onNew: newFieldset, onSave: saveFieldset, onDraft: setDraft }),
+    h7(
+      "div",
+      { className: "jd-cr-row", "data-extract-run-create": "1" },
+      h7("input", { type: "text", value: newRunDocs, placeholder: "\u8981\u62BD\u53D6\u7684\u6587\u4E66 id\uFF08\u9017\u53F7\u5206\u9694\uFF1B\u7F3A\u7701\u5F53\u524D\u6587\u4E66\uFF09", "data-extract-run-docs": "1", onChange: (event) => setNewRunDocs(event.target.value) }),
+      h7("button", { type: "button", disabled: busy || !selectedFieldsetId && !draft.id, "data-extract-run-start": "1", onClick: startRun }, "\u53D1\u8D77\u62BD\u53D6\u8FD0\u884C")
+    ),
+    renderDatacellQueue({
+      run,
+      runs,
+      filter,
+      busy,
+      error: queueError,
+      notice: queueNotice,
+      drafts,
+      prechecks,
+      cloneAxis,
+      cloneDocIds,
+      clonePreview,
+      cloning,
+      actor: "local",
+      onFilter: setFilter,
+      onSelectRun: (id) => loadRun(id).catch((failure) => setQueueError(failure.message || String(failure))),
+      onRefresh: refreshRun,
+      onCancelRun: cancelRun,
+      onRetryCell: retryCell,
+      onDraftChange: changeDraft,
+      onPrecheck: precheckCell,
+      onReview: review,
+      onLocateSource: locateSource,
+      onCloneAxis: (value) => {
+        setCloneAxis(value);
+        setClonePreview(null);
+      },
+      onCloneDocIds: (value) => {
+        setCloneDocIds(value);
+        setClonePreview(null);
+      },
+      onClonePreview: previewClone,
+      onCloneConfirm: confirmClone
+    })
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;
