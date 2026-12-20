@@ -7086,3 +7086,197 @@ section('P07-W14', '文书标注、要素-证据关联、庭审对抗分析表�
     if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
   }
 });
+
+section('P07-W04', '诉请固定/抗辩归类封闭表、反诉同图与要素/争点方法资产', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const rig = await absorbRig({ plugins: ['cases'] });
+  try {
+    const api = (path, body) => rig.api(path, body, 'cases');
+    const request = (path, body) => rig.request(path, body, 'cases');
+    // ── J/K 封闭表六改坏样例与转账年份不计数入金额走 Python selftest（判据正本在
+    //    check_claims.py）；路由层管登记、版本与重启。全部合成材料。──
+    const python = process.env.JUSCITE_OFFICE_PYTHON
+      || join(rig.repo, 'packaging/assets-src/office-runtime/python/python.exe');
+    const pyArgs = (script) => (existsSync(python)
+      ? [python, ['-X', 'utf8', join(rig.repo, script), '--selftest']]
+      : ['py', ['-X', 'utf8', join(rig.repo, script), '--selftest']]);
+    const claimsSelftest = spawnSync(...pyArgs('packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_claims.py'),
+      { windowsHide: true, shell: false, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+    assert.equal(claimsSelftest.status, 0, 'A0797: check_claims --selftest 全绿（J/K 封闭表六改坏样例+转账年份不计数入金额）：' + claimsSelftest.stdout.slice(-400) + claimsSelftest.stderr.slice(0, 300));
+    assert.ok(claimsSelftest.stdout.includes('表外诉请类型具名拒绝') && claimsSelftest.stdout.includes('转账年份不计金额'), 'A0797/U0031: 表外类型具名拒绝与转账年份断言在 selftest 内');
+    const figureSelftest = spawnSync(...pyArgs('packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py'),
+      { windowsHide: true, shell: false, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+    assert.equal(figureSelftest.status, 0, 'A1159: to_figure --selftest 全绿（unknown 不默认抗辩/空段归因/ref→母表真实行）：' + figureSelftest.stdout.slice(-400) + figureSelftest.stderr.slice(0, 300));
+
+    const createCase = async (title) => (await api('/workbench/save', {
+      title, party: '合成甲公司', opponent: '合成乙公司', caseNo: '', owner: '合成律师', case_type: 'civil_first',
+      cause: '买卖合同纠纷', court: '合成法院', our_role: '原告代理人', opened_on: '', closed_on: '',
+      amount_cents: 0, agency_fee_cents: '', case_status: 'active', conflictReviewed: true, conflictReason: '',
+    })).case;
+    const kase = await createCase('P07-W04 对抗分析案');
+    const clientParty = 'party_primary_' + kase.id;
+    const defendantParty = 'party_opponent_' + kase.id;
+
+    // ── 底稿：3 条判断（1 条『我觉得欺诈』主观表述走 ai_candidate；1 条 stance unknown）──
+    let saved = await api('/facts/save', { caseId: kase.id, expectedRevision: 1, operations: [
+      { op: 'add', fact: { item: '订立合同', text: '双方签订买卖合同，约定货款 10 元。', group: '货款', stance: 'claim', sourceRef: '合同第3页', confLaw: '高', confEvid: '低', decisive: true, date: '2024-03-01' } },
+      { op: 'add', fact: { item: '部分付款', text: '2023年12月转账 3 元，尚欠余款。', group: '货款', stance: 'claim', sourceRef: '银行流水第1页', confLaw: '中', confEvid: '中', date: '2023-12-05' } },
+      { op: 'add', fact: { item: '涉嫌欺诈', text: '我觉得对方构成欺诈。', group: '货款', stance: 'unknown', factStatus: 'ai_candidate', sourceRef: '会谈记录第2页', confEvid: '低', date: '' } },
+    ] });
+    assert.equal(saved.touched.filter(t => t.op === 'add').map(t => t.fid).join(','), 'F001,F002,F003', 'F001–F003 顺序分配');
+    let revision = saved.revision;
+
+    // ── 保存攻防分析：trialInput 来自底稿推演（无模型，全手工）；程序三项一项已过两项 unknown；L1 ──
+    const claims = await api('/facts/claims?caseId=' + encodeURIComponent(kase.id));
+    assert.ok(claims.trialInput && Array.isArray(claims.trialInput.parts), '底稿推演 trialInput 就绪（无模型、纯手工）');
+    const excludedFids = new Set((claims.excluded || []).map(x => x.fid));
+    assert.ok(!excludedFids.has('F003'), 'F003 有来源引用，不因候选身份被逐出清单');
+    const trialParts = claims.trialInput.parts;
+    const unknownBurdenElement = trialParts.flatMap(p => (p.claim_bases || []).flatMap(cb => cb.elements || [])).find(e => e.burden === 'unknown');
+    assert.ok(unknownBurdenElement, 'stance unknown 的判断在矩阵中负担为 unknown（不默认抗辩方）');
+    const firstElement = trialParts.flatMap(p => (p.claim_bases || []).flatMap(cb => cb.elements || []))[0];
+    assert.equal(firstElement.facts, '双方签订买卖合同，约定货款 10 元。', '同一 FID 底稿原文与矩阵表格一致（清单↔表格）');
+    const procedural = { jurisdiction: { verdict: '已过', basis: '被告住所地在辖区' }, parties: { verdict: 'unknown', basis: '原告主体资格待补营业执照' }, res_judicata: { verdict: 'unknown', basis: '' } };
+    const payloadOf = extra => ({
+      analysisId: extra.analysisId,
+      basisRevision: extra.basisRevision ?? revision,
+      claims: claims.trialInput.claims || [],
+      parts: extra.parts || trialParts,
+      claim_bases: trialParts.flatMap(p => p.claim_bases || []),
+      elements: trialParts.flatMap(p => (p.claim_bases || []).flatMap(cb => cb.elements || [])),
+      scope: { ...(claims.trialInput.scope || {}), maturity: extra.maturity || 'L1' },
+      procedural,
+      counterattacks: extra.counterattacks || [],
+      case: claims.trialInput.case,
+      emphasis: claims.trialInput.emphasis,
+      scattered: claims.trialInput.scattered,
+      ...extra,
+    });
+    saved = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R1' }) });
+    assert.equal(saved.ok, true, 'trial/analysis POST 保存成功');
+    revision = saved.revision;
+    let state = (await request('/facts/trial/analysis?caseId=' + encodeURIComponent(kase.id))).body;
+    assert.equal(state.trialAnalysis.analysisId, 'TA-P07W04-R1', 'GET trial/analysis 回读同 analysisId');
+    assert.equal(state.trialAnalysis.basisRevision, revision - 1, 'analysis 所据 basisRevision 与保存时底稿版本同轨（保存后底稿自增到 r' + revision + '）');
+    assert.equal(state.trialAnalysis.scope.maturity, 'L1', 'L1 成熟度随快照保存（M1 语义，结构照算）');
+    assert.deepEqual(state.trialAnalysis.procedural.parties, { verdict: 'unknown', basis: '原告主体资格待补营业执照' }, '程序站归一化，unknown 保依据');
+    const storedUnknown = state.trialAnalysis.elements.find(e => e.burden === 'unknown');
+    assert.ok(storedUnknown, 'unknown 负担随快照保存（矩阵与图均显示待核，不默认抗辩方）');
+    const idsBefore = state.trialAnalysis.elements.map(e => e.id).join(',');
+    const savedL1 = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R1b', maturity: 'L1' }) });
+    assert.equal(savedL1.trialAnalysis.elements.map(e => e.id).join(','), idsBefore, 'L1 与 L3 结构/ID 不变（只降证据置信不降结构）');
+    revision = savedL1.revision;
+
+    // ── 版本冲突：basisRevision 过期 409 → 显式刷新（重读后以新 basisRevision 再存）──
+    const stale = await request('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R2', basisRevision: 1 }) });
+    assert.equal(stale.status, 409, 'basisRevision 过期 409（显式刷新，不静默接受）');
+    assert.equal(stale.body.code, 'revision_conflict', '版本冲突具名 revision_conflict');
+    saved = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R2' }) });
+    assert.equal(saved.ok, true, '刷新 basisRevision 后保存成功（显式刷新路径）');
+    revision = saved.revision;
+
+    // ── 反诉：登记另 part；无对应 part 时提示缺口 ──
+    const caBody = { caseId: kase.id, expectedRevision: revision, counterattack: { kind: '反诉', requestingParty: defendantParty, handling: '本案反诉，费用与期限见反诉状' } };
+    let ca = await api('/facts/trial/counterattacks', caBody);
+    revision = ca.revision;
+    assert.ok(ca.gap && ca.gap.code === 'counterattack_part_missing', '无 track=反诉 的对抗部分时返回缺口提示（A1159）');
+    const caFake = await request('/facts/trial/counterattacks', { ...caBody, counterattack: { kind: '反诉', requestingParty: 'party_ghost_999', handling: 'x' } });
+    assert.equal(caFake.status, 404, 'requestingParty 非本案真实 partyId → 404');
+    const caClient = await request('/facts/trial/counterattacks', { ...caBody, counterattack: { kind: '反诉', requestingParty: clientParty, handling: 'x' } });
+    assert.equal(caClient.status, 400, '提出方非被告（委托人）→ 400 具名拒绝');
+    const counterPart = { label: '质量反诉', track: '反诉', partyId: defendantParty, claim_bases: [] };
+    saved = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R3', parts: [...trialParts, counterPart] }) });
+    revision = saved.revision;
+    ca = await api('/facts/trial/counterattacks', { ...caBody, expectedRevision: revision });
+    revision = ca.revision;
+    assert.equal(ca.gap, null, '补上 track=反诉 且 partyId 对应的对抗部分后缺口消失');
+    assert.equal(ca.counterattack.track, '反诉', '反诉登记 track=反诉、提出方为被告（同图另起对抗部分）');
+
+    // ── 确认与导出门：确认生效；标记 exported；同 analysisId 再改 409 ──
+    // （再保存是整版替换：parts/counterattacks 原样带上，反诉行组与登记不丢。）
+    const withCounterPart = extra => payloadOf({ parts: [...trialParts, counterPart], counterattacks: [ca.counterattack], ...extra });
+    saved = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...withCounterPart({ analysisId: 'TA-P07W04-R3', confirm: true }) });
+    assert.equal(saved.confirmed, true, '律师显式确认（confirm=true）生效');
+    assert.equal(saved.trialAnalysis.counterattacks.length, 1, '确认保存不丢反诉登记');
+    revision = saved.revision;
+    const exportedSave = await api('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...withCounterPart({ analysisId: 'TA-P07W04-R3', confirm: true, markExported: true }) });
+    revision = exportedSave.revision;
+    const overwrite = await request('/facts/trial/analysis', { caseId: kase.id, expectedRevision: revision, ...payloadOf({ analysisId: 'TA-P07W04-R3' }) });
+    assert.equal(overwrite.status, 409, '同 analysisId 已导出快照不得静默覆盖（409 trial_analysis_exported）');
+    assert.equal(overwrite.body.code, 'trial_analysis_exported', '已导出快照保护具名');
+
+    // ── 争点主档（A0942）：模型候选→pending_review；仅一方材料不得确认；合并不悬空 FID ──
+    let issueResp = await api('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, issue: {
+      title: '货款是否已付清？', level: 'core', kind: 'fact', source: 'model',
+      partyClaims: [{ partyId: clientParty, claim: '尚欠余款未付' }],
+      factRefs: ['F001', 'F002'],
+    } });
+    assert.equal(issueResp.issue.status, 'pending_review', '模型建议落 pending_review 候选（律师确认才 confirmed）');
+    assert.equal(issueResp.issue.issueId, 'I001', 'issueID 用 I 前缀独立编号（不占 FID/证明目的 ID）');
+    revision = issueResp.revision;
+    const confirmSingle = await request('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, issue: {
+      issueId: 'I001', title: '货款是否已付清？', level: 'core', kind: 'fact', status: 'confirmed',
+      partyClaims: [{ partyId: clientParty, claim: '尚欠余款未付' }], factRefs: ['F001', 'F002'],
+    } });
+    assert.equal(confirmSingle.status, 400, '仅一方主张确认定论 → 400（不得把对方未出现主张当无争议）');
+    assert.ok(confirmSingle.body.error.includes('仅一方材料'), '单方材料具名提示：' + confirmSingle.body.error);
+    issueResp = await api('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, issue: {
+      issueId: 'I001', title: '货款是否已付清？', level: 'core', kind: 'fact', status: 'confirmed',
+      partyClaims: [{ partyId: clientParty, claim: '尚欠余款未付' }, { partyId: defendantParty, claim: '已付清，有收据为凭' }],
+      factRefs: ['F001', 'F002'],
+    } });
+    assert.equal(issueResp.issue.status, 'confirmed', '双方主张齐备后律师确认成功');
+    revision = issueResp.revision;
+    issueResp = await api('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, issue: {
+      title: '交付是否完成？', level: 'secondary', kind: 'mixed',
+      partyClaims: [{ partyId: clientParty, claim: '未交付' }], factRefs: ['F002'], status: 'open',
+    } });
+    assert.equal(issueResp.issue.issueId, 'I002', '新争点分配 I002');
+    revision = issueResp.revision;
+    const dangling = await request('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, issue: {
+      title: '悬空引用', level: 'core', kind: 'fact', partyClaims: [{ partyId: clientParty, claim: 'x' }], factRefs: ['F999'],
+    } });
+    assert.equal(dangling.status, 400, 'factRef 指向不存在 FID → 400（合并不悬空 FID 同一守卫）');
+    issueResp = await api('/facts/trial/issues', { caseId: kase.id, expectedRevision: revision, action: 'merge', issueId: 'I001', mergeIssueIds: ['I002'], newTitle: '货款支付与交付是否两讫？' });
+    assert.equal(issueResp.issue.title, '货款支付与交付是否两讫？', '合并支持改题（保留原题=不传 newTitle）');
+    assert.deepEqual([...issueResp.issue.factRefs].sort(), ['F001', 'F002'], '合并后 factRefs 并集且都指向真实 FID（不悬空）');
+    revision = issueResp.revision;
+    // 新材料/主张更新使相关争点待复核：底稿再存一版 → I001.basisRevision 落后 → stale
+    saved = await api('/facts/save', { caseId: kase.id, expectedRevision: revision, operations: [{ op: 'reorder', order: ['F001', 'F002', 'F003'] }] });
+    revision = saved.revision;
+    const issueList = await api('/facts/trial/issues?caseId=' + encodeURIComponent(kase.id));
+    assert.equal(issueList.issues.find(i => i.issueId === 'I001').stale, true, '底稿更新后相关争点标待复核（stale）');
+    const sheetAfter = (await api('/facts/sheet?caseId=' + encodeURIComponent(kase.id))).payload;
+    assert.ok(sheetAfter.issues.length >= 2 && sheetAfter.facts.every(f => !/^I\d+$/.test(f.fid)), 'issueID 独立 namespace：不写进 FID，事实/证明目的编号不被覆盖');
+
+    // ── A0941：『我觉得欺诈』保原句、候选语义；律师接管后成对留痕 ──
+    const factOf = fid => sheetAfter.facts.find(f => f.fid === fid);
+    assert.equal(factOf('F003').text, '我觉得对方构成欺诈。', '主观表述保原句（不直接落确凿欺诈事实）');
+    assert.equal(factOf('F003').factStatus, 'ai_candidate', '抽取候选停在 ai_candidate（待律师确认/驳回）');
+    const decision = await api('/facts/decision', { caseId: kase.id, expectedRevision: revision, decision: {
+      action: 'accept', objectType: 'fact', objectId: 'F003',
+      aiSuggestion: '我觉得对方构成欺诈。', finalText: '对方在洽谈中隐瞒设备已设定抵押的事实（待补书面证据）', reason: '主观表述转为可核事实表述，律师接管',
+    } });
+    assert.ok(decision.touched.some(t => t.op === 'decision'), '律师决定写底稿（成对留痕）');
+    revision = decision.revision;
+    const afterDecision = (await api('/facts/sheet?caseId=' + encodeURIComponent(kase.id))).payload;
+    assert.equal(afterDecision.facts.find(f => f.fid === 'F003').factStatus, 'finding', '律师采纳后候选才成确认事实（finding）');
+    assert.ok(afterDecision.facts.find(f => f.fid === 'F003').pairTraces.some(t => t.aiSuggestion === '我觉得对方构成欺诈。'), '原始候选句留痕（原始叙述永久回指材料）');
+
+    // ── 重启恢复：dispose+remount 后 trial_analysis/issues 原样 ──
+    await rig.reopen();
+    const reopened = (await request('/facts/trial/analysis?caseId=' + encodeURIComponent(kase.id))).body;
+    assert.equal(reopened.trialAnalysis.analysisId, 'TA-P07W04-R3', '重启后 trial_analysis 原样（同一快照）');
+    assert.equal(reopened.trialAnalysis.confirmed, true, '重启后确认状态保留');
+    assert.equal(reopened.trialAnalysis.counterattacks.length, 1, '重启后反诉登记保留');
+    const issuesReopened = await api('/facts/trial/issues?caseId=' + encodeURIComponent(kase.id));
+    assert.equal(issuesReopened.issues.find(i => i.issueId === 'I001').status, 'confirmed', '重启后争点主档原样');
+    console.log('P07-W04 trial/analysis + counterattacks + issues + selftest asserted（全程无模型，手工分析可用）');
+  } finally {
+    await rig.close();
+  }
+});

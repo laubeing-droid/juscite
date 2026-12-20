@@ -367,8 +367,18 @@ function sheetInvalid(message) {
 }
 
 function emptyPayload() {
-  return { facts: [], next_fid: 1, used: [], deleted: [], sources: [], pair_traces: [], digests: null, digest_input: null, digest_context: null, trial_analysis: null }
+  return { facts: [], next_fid: 1, used: [], deleted: [], sources: [], pair_traces: [], digests: null, digest_input: null, digest_context: null, trial_analysis: null, issues: [] }
 }
+
+// ── P07-W04（A0797/A1159/A0941/A0942）：庭审攻防分析封闭常量 ──
+// 诉请/抗辩/攻击性防御的封闭表与判据正本在 viz-trial-confrontation-master
+// check_claims.py（J1/K1/G2 机械归类）；facts 层只做形状与真实引用校验，
+// 表外类型不在这里拒——归类判定由 check_claims 具名报出（闭表可存候选待律师分类）。
+export const ISSUE_LEVELS = ['core', 'secondary', 'background']
+export const ISSUE_KINDS = ['fact', 'legal', 'mixed']
+export const ISSUE_STATUSES = ['open', 'pending_review', 'confirmed']
+export const COUNTERATTACK_KINDS = ['反诉', '抵销', '违约金酌减', '另案主张']
+export const TRIAL_MATURITY = ['L0', 'L1', 'L2', 'L3']
 
 function loadSheet(db, caseId) {
   const row = db.prepare('SELECT * FROM case_fact_sheets WHERE case_id = ?').get(caseId)
@@ -798,6 +808,7 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
         digests: sheet.payload.digests,
         digestInput: sheet.payload.digest_input,
         trialAnalysis: sheet.payload.trial_analysis ?? null,
+        issues: sheet.payload.issues ?? [],
         updatedAt: sheet.updatedAt,
       },
     }
@@ -992,6 +1003,406 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
     return { ok: true, casefile, snapshotBase64: Buffer.from(JSON.stringify(casefile), 'utf8').toString('base64'), check: result, note: '快照交 docs 出件（Word/XLSX 读同一份）；check 仅提示不阻断出件' }
   })
 
+  // ═══ P07-W04（A0797 诉请固定/抗辩归类封闭表、A1159 反诉同图+程序站+成熟度、
+  // A0941 要素提取候选、A0942 争点主档）：trial_analysis / issues 读写。
+  // 写同一 case_fact_sheets.payload，不另建表；分析新版本显式刷新（换 analysisId），
+  // 不静默覆盖已导出快照；模型只出候选（pending_review），律师确认才 confirmed。 ═══
+
+  /** 程序三项规范化：jurisdiction / subject→parties / duplicate_suit→res_judicata。
+   * 每项 {verdict, basis}；可 unknown 并保依据（A1159 程序站先行）。 */
+  function normalizeProcedural(input) {
+    const raw = input && typeof input === 'object' ? input : {}
+    const station = (keys) => {
+      for (const key of keys) {
+        const value = raw[key]
+        if (value === undefined || value === null || value === '') continue
+        if (typeof value === 'string') return { verdict: 'unknown', basis: value.slice(0, 400) }
+        if (typeof value === 'object')
+          return { verdict: String(value.verdict ?? '').trim().slice(0, 40) || 'unknown', basis: String(value.basis ?? '').trim().slice(0, 400) }
+      }
+      return { verdict: 'unknown', basis: '' }
+    }
+    return {
+      jurisdiction: station(['jurisdiction']),
+      parties: station(['parties', 'subject']),
+      res_judicata: station(['res_judicata', 'duplicate_suit']),
+    }
+  }
+
+  /** GET /facts/trial/analysis：当前攻防分析快照（无则 null）。 */
+  function getTrialAnalysis(caseId) {
+    const sheet = loadSheet(db, caseId)
+    return { caseId, revision: sheet.revision, trialAnalysis: sheet.payload.trial_analysis ?? null }
+  }
+
+  /** POST /facts/trial/analysis：保存一版攻防分析。
+   * basisRevision 必须等于底稿当前 revision，过期 409 → 客户端显式刷新（重读后再存）；
+   * 同 analysisId 已导出快照的不得静默覆盖（409 trial_analysis_exported，须换新 ID 开新版本）；
+   * confirm=true = 律师明确确认这一版（导出前置）；markExported=true = 这版已交 docs 出件。 */
+  function saveTrialAnalysis(caseId, input, actor = 'local operator') {
+    const expectedRevision = input.expectedRevision
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw sheetInvalid('需要 expectedRevision（底稿版本号）')
+    const analysisId = String(input.analysisId ?? '').trim()
+    if (!analysisId || analysisId.length > 80) throw sheetInvalid('需要 analysisId（≤80 字；新版本须换新 ID，不静默覆盖）')
+    const basisRevision = input.basisRevision
+    if (!Number.isSafeInteger(basisRevision) || basisRevision < 1) throw sheetInvalid('需要 basisRevision（分析所据底稿版本号）')
+    const scope = input.scope && typeof input.scope === 'object' ? input.scope : null
+    if (!scope || !TRIAL_MATURITY.includes(scope.maturity)) throw sheetInvalid('scope.maturity 须在 L0–L3 内（材料成熟度只降精确度不降结构）')
+    db.exec('BEGIN IMMEDIATE')
+    let result
+    try {
+      const sheet = loadSheet(db, caseId)
+      const payload = sheet.payload
+      if (expectedRevision !== sheet.revision)
+        throw new NamedApiError('revision_conflict', '底稿已被另一窗口修改，请刷新后核对再保存。', 409, {
+          conflict: { current: sheet.revision, submitted: expectedRevision },
+        })
+      if (basisRevision !== sheet.revision)
+        throw new NamedApiError('revision_conflict', `basisRevision r${basisRevision} 已过期（底稿当前 r${sheet.revision}）：请刷新底稿后以新版本显式刷新分析。`, 409, {
+          conflict: { current: sheet.revision, submitted: basisRevision },
+        })
+      const existing = payload.trial_analysis && typeof payload.trial_analysis === 'object' ? payload.trial_analysis : null
+      if (existing && existing.analysisId === analysisId && existing.exported)
+        throw new NamedApiError('trial_analysis_exported', `分析 ${analysisId} 已导出快照：不静默覆盖已导出版本，请换新 analysisId 显式开新版本。`, 409, {
+          conflict: { analysisId, exportedAt: existing.exported?.at ?? null },
+        })
+      const confirmed = input.confirm === true
+        ? true
+        : (existing && existing.analysisId === analysisId ? existing.confirmed === true : false)
+      const analysis = {
+        analysisId,
+        basisRevision,
+        claims: Array.isArray(input.claims) ? input.claims : [],
+        parts: Array.isArray(input.parts) ? input.parts : [],
+        claim_bases: Array.isArray(input.claim_bases) ? input.claim_bases : [],
+        elements: Array.isArray(input.elements) ? input.elements : [],
+        scope: {
+          obtained: Array.isArray(scope.obtained) ? scope.obtained.map((row) => String(row).slice(0, 80)) : [],
+          not_obtained: Array.isArray(scope.not_obtained) ? scope.not_obtained.map((row) => String(row).slice(0, 80)) : [],
+          maturity: scope.maturity,
+          note: String(scope.note ?? '').slice(0, 400),
+        },
+        procedural: normalizeProcedural(input.procedural),
+        counterattacks: Array.isArray(input.counterattacks) ? input.counterattacks : [],
+        // 底稿推演随附字段（P09-W51 underlying 同源）：全案标题/立场/研判与强调标记
+        // 随快照保存，出表/出图消费同一份，保证图表一致（不重算两遍）。
+        ...(input.case && typeof input.case === 'object' ? { case: input.case } : {}),
+        ...(input.emphasis && typeof input.emphasis === 'object' ? { emphasis: input.emphasis } : {}),
+        ...(typeof input.scattered === 'boolean' ? { scattered: input.scattered } : {}),
+        confirmed,
+        ...(input.confirm === true ? { confirmedAt: now(), confirmedBy: actor } : {}),
+        ...(input.markExported === true ? { exported: { at: now() } } : {}),
+        updatedAt: now(),
+        updatedBy: actor,
+      }
+      payload.trial_analysis = analysis
+      const revision = writeSheet(db, caseId, undefined, payload)
+      registry.cases.appendAudit('facts.trial_analysis', caseId, { analysisId, basisRevision, confirmed, revision, actor })
+      result = { ok: true, caseId, revision, analysisId, confirmed, trialAnalysis: analysis }
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    db.exec('COMMIT')
+    return result
+  }
+
+  /** POST /facts/trial/counterattacks：登记攻击性防御（A1159 反诉同图）。
+   * track 固定 '反诉'、提出方必须是本案真实 partyId 且为被告；分析 parts[] 尚无
+   * track=反诉 的对应对抗部分时照常登记并返回 gap 提示（反诉行组缺口）。 */
+  function registerCounterattack(caseId, input, actor = 'local operator') {
+    const expectedRevision = input.expectedRevision
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw sheetInvalid('需要 expectedRevision（底稿版本号）')
+    const counterattack = input.counterattack && typeof input.counterattack === 'object' ? input.counterattack : null
+    if (!counterattack) throw sheetInvalid('需要 counterattack 对象')
+    const kind = String(counterattack.kind ?? '').trim()
+    if (!COUNTERATTACK_KINDS.includes(kind))
+      throw sheetInvalid(`攻击性防御类别须在封闭表内（反诉/抵销/违约金酌减/另案主张），实为 ${JSON.stringify(kind)}；表外不得混入抗辩四分法`)
+    const requestingParty = String(counterattack.requestingParty ?? counterattack.partyId ?? '').trim()
+    if (!requestingParty) throw sheetInvalid('需要 requestingParty（提出方的真实 partyId）')
+    const party = registry.cases.getParty(requestingParty)
+    if (!party || party.caseId !== caseId)
+      throw new NamedApiError('not_found', `requestingParty 不是本案真实 partyId：${requestingParty}`, 404)
+    const roleLabel = `${party.role ?? ''} ${party.roleLabel ?? ''} ${party.name ?? ''}`
+    if (!(String(party.role ?? '').includes('OPPOSING') || /被告/.test(roleLabel)))
+      throw sheetInvalid(`反诉的提出方须为被告（本案对抗结构中的对方当事人），${requestingParty} 实为 ${JSON.stringify(party.role ?? party.name ?? '')}`)
+    const handling = String(counterattack.handling ?? '').trim()
+    if (!handling) throw sheetInvalid('需要 handling（处理路径：本案反诉/另案，及费用与期限）')
+    const note = String(counterattack.note ?? '').slice(0, 400)
+    db.exec('BEGIN IMMEDIATE')
+    let result
+    try {
+      const sheet = loadSheet(db, caseId)
+      if (expectedRevision !== sheet.revision)
+        throw new NamedApiError('revision_conflict', '底稿已被另一窗口修改，请刷新后核对再保存。', 409, {
+          conflict: { current: sheet.revision, submitted: expectedRevision },
+        })
+      const payload = sheet.payload
+      if (!payload.trial_analysis || typeof payload.trial_analysis !== 'object')
+        throw new NamedApiError('not_found', '本案尚无攻防分析：先保存 /facts/trial/analysis 再登记反诉', 404)
+      const analysis = payload.trial_analysis
+      if (!Array.isArray(analysis.counterattacks)) analysis.counterattacks = []
+      const duplicate = analysis.counterattacks.some(
+        (row) => row && row.kind === kind && String(row.requestingParty ?? '') === requestingParty)
+      if (duplicate) {
+        result = { ok: true, caseId, revision: sheet.revision, duplicate: true, gap: null }
+      } else {
+        const entry = {
+          track: '反诉',
+          kind,
+          requestingParty,
+          requestingPartyName: String(party.name ?? ''),
+          handling,
+          ...(note ? { note } : {}),
+          registeredBy: actor,
+          at: now(),
+        }
+        analysis.counterattacks.push(entry)
+        const revision = writeSheet(db, caseId, undefined, payload)
+        registry.cases.appendAudit('facts.counterattack', caseId, { kind, requestingParty, revision, actor })
+        const hasPart = Array.isArray(analysis.parts) && analysis.parts.some(
+          (part) => part && part.track === '反诉' && String(part.partyId ?? part.requestingParty ?? '') === requestingParty)
+        result = {
+          ok: true,
+          caseId,
+          revision,
+          counterattack: entry,
+          gap: hasPart ? null : {
+            code: 'counterattack_part_missing',
+            message: `已登记反诉（提出方 ${party.name ?? requestingParty}），但分析 parts[] 中尚无 track=反诉 且提出方为该 partyId 的对抗部分：对抗图还没有反诉行组，请为反诉另起一个对抗部分（否则反诉不上图）。`,
+          },
+        }
+      }
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    db.exec('COMMIT')
+    return result
+  }
+
+  /** 争点 ID：I001 起，永不回收；与事实 FID / 证明目的 ID 分 namespace（A0942：
+   * issueID 与证明目的 ID 分开，不用 FID 位）。 */
+  function nextIssueId(payload) {
+    let max = 0
+    for (const issue of payload.issues ?? []) {
+      const matched = /^I(\d+)$/.exec(String(issue?.issueId ?? ''))
+      if (matched) max = Math.max(max, Number(matched[1]))
+    }
+    return `I${String(max + 1).padStart(3, '0')}`
+  }
+
+  /** 争点规范化：封闭枚举 + 真实引用（partyId 须为本案当事人、factRef 须为底稿 FID
+   * 且非墓碑）。仅一方主张时不得确认为定论（A0942：不得把对方未出现主张当无争议）。 */
+  function normalizeIssue(payload, caseId, input, existing) {
+    const level = String(input.level ?? existing?.level ?? '').trim()
+    if (!ISSUE_LEVELS.includes(level)) throw sheetInvalid(`level 须在 core/secondary/background 内，实为 ${JSON.stringify(input.level)}`)
+    const kind = String(input.kind ?? existing?.kind ?? '').trim()
+    if (!ISSUE_KINDS.includes(kind)) throw sheetInvalid(`kind 须在 fact/legal/mixed 内，实为 ${JSON.stringify(input.kind)}`)
+    const title = String(input.title ?? existing?.title ?? '').trim()
+    if (!title) throw sheetInvalid('需要 title（疑问式争点标题）')
+    if ([...title].length > 80) throw sheetInvalid('title 超 80 字，请精简')
+    const partyClaims = Array.isArray(input.partyClaims) ? input.partyClaims : (existing?.partyClaims ?? [])
+    const seenParties = new Set()
+    for (const claimRow of partyClaims) {
+      if (!claimRow || typeof claimRow !== 'object') throw sheetInvalid('partyClaims 项必须是对象')
+      const partyId = String(claimRow.partyId ?? '').trim()
+      if (!partyId) throw sheetInvalid('partyClaims 项需要 partyId')
+      if (!seenParties.has(partyId)) seenParties.add(partyId)
+      if (!claimRow.claim || !String(claimRow.claim).trim()) throw sheetInvalid(`partyClaims[${partyId}] 需要 claim（该方主张原文）`)
+      const party = registry.cases.getParty(partyId)
+      if (!party || party.caseId !== caseId)
+        throw new NamedApiError('not_found', `partyClaims 的 partyId 不是本案真实 partyId：${partyId}`, 404)
+    }
+    const factRefs = Array.isArray(input.factRefs) ? input.factRefs : (existing?.factRefs ?? [])
+    for (const fid of factRefs) {
+      const fact = payload.facts.find((row) => row.fid === String(fid))
+      if (!fact) throw sheetInvalid(`factRef 指向不存在的 FID：${fid}（合并不悬空 FID）`)
+      if (fact.deleted) throw sheetInvalid(`factRef 指向已删除墓碑 ${fid}：请先恢复该事实或改引其替代事实`)
+    }
+    const stringList = (value, fallback) => (Array.isArray(value) ? value.map((row) => String(row).trim()).filter(Boolean) : fallback ?? [])
+    // 模型建议（source='model' 或 candidate=true）一律落 pending_review：模型只出候选。
+    const isCandidate = input.candidate === true || String(input.source ?? '') === 'model'
+    const status = String((isCandidate ? 'pending_review' : (input.status ?? existing?.status ?? 'open'))).trim()
+    if (!ISSUE_STATUSES.includes(status)) throw sheetInvalid(`status 须在 open/pending_review/confirmed 内，实为 ${JSON.stringify(status)}`)
+    const singleSided = seenParties.size < 2
+    if (status === 'confirmed' && singleSided)
+      throw sheetInvalid('仅一方材料/主张不得确认为定论（不得把对方未出现主张当无争议）：请保持待核（pending_review），待对方主张或材料补齐后由律师复核')
+    if (singleSided && String(input.dispute ?? existing?.dispute ?? '').includes('无争议'))
+      throw sheetInvalid('仅一方材料不得标无争议：对方主张未出现，只能存疑待核')
+    return {
+      issueId: existing?.issueId ?? nextIssueId(payload),
+      level,
+      kind,
+      title,
+      partyClaims: partyClaims.map((row) => ({
+        partyId: String(row.partyId).trim(),
+        claim: String(row.claim).slice(0, 400),
+        sourceRefs: stringList(row.sourceRefs),
+      })),
+      factRefs: [...new Set(factRefs.map((row) => String(row)))],
+      evidenceRefs: stringList(input.evidenceRefs, existing?.evidenceRefs),
+      specRefs: stringList(input.specRefs, existing?.specRefs),
+      status,
+      ...(singleSided ? { review: 'single_sided_material' } : {}),
+      ...(input.candidate || input.source === 'model'
+        ? { candidate: { source: String(input.source ?? 'model').slice(0, 40), suggestedAt: now() } }
+        : {}),
+      updatedAt: now(),
+      updatedBy: input.updatedBy ?? existing?.updatedBy ?? '',
+    }
+  }
+
+  /** GET /facts/trial/issues：争点主档列表。basisRevision 落后于底稿当前版本的争点
+   * 标 stale（新材料/主张更新使相关争点待复核），由律师保留原题/改题/合并后再确认。 */
+  function listIssues(caseId, query = {}) {
+    const sheet = loadSheet(db, caseId)
+    const revision = sheet.revision
+    let issues = (Array.isArray(sheet.payload.issues) ? sheet.payload.issues : []).map((issue) => ({
+      ...issue,
+      stale: Number(issue.basisRevision ?? 0) < revision,
+      mergedFrom: (Array.isArray(sheet.payload.issues) ? sheet.payload.issues : [])
+        .filter((row) => row.mergedInto === issue.issueId).map((row) => row.issueId),
+    }))
+    const status = String(query.status ?? '').trim()
+    if (status) issues = issues.filter((issue) => issue.status === status)
+    const level = String(query.level ?? '').trim()
+    if (level) issues = issues.filter((issue) => issue.level === level)
+    if (String(query.stale ?? '').trim() === 'true') issues = issues.filter((issue) => issue.stale)
+    const counts = { total: issues.length, byLevel: {}, byStatus: {}, stale: 0 }
+    for (const issue of issues) {
+      counts.byLevel[issue.level] = (counts.byLevel[issue.level] ?? 0) + 1
+      counts.byStatus[issue.status] = (counts.byStatus[issue.status] ?? 0) + 1
+      if (issue.stale) counts.stale += 1
+    }
+    return { ok: true, caseId, revision, issues, counts }
+  }
+
+  /** POST /facts/trial/issues：争点主档写入（upsert / merge / 改题）。
+   * 模型建议（source='model' 或 candidate=true）一律落 pending_review 候选，
+   * 律师显式确认（status='confirmed'）才成定论；合并只并引用集合，不悬空 FID。 */
+  function saveIssue(caseId, input, actor = 'local operator') {
+    const expectedRevision = input.expectedRevision
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw sheetInvalid('需要 expectedRevision（底稿版本号）')
+    db.exec('BEGIN IMMEDIATE')
+    let result
+    try {
+      const sheet = loadSheet(db, caseId)
+      if (expectedRevision !== sheet.revision)
+        throw new NamedApiError('revision_conflict', '底稿已被另一窗口修改，请刷新后核对再保存。', 409, {
+          conflict: { current: sheet.revision, submitted: expectedRevision },
+        })
+      const payload = sheet.payload
+      if (!Array.isArray(payload.issues)) payload.issues = []
+      if (input.action === 'merge') {
+        const targetId = String(input.issueId ?? '').trim()
+        const target = payload.issues.find((row) => row.issueId === targetId)
+        if (!target) throw new NamedApiError('not_found', `目标争点不存在：${targetId}`, 404)
+        const sourceIds = Array.isArray(input.mergeIssueIds) ? input.mergeIssueIds.map((row) => String(row).trim()) : []
+        if (!sourceIds.length) throw sheetInvalid('merge 需要 mergeIssueIds（并入方 issueId 数组）')
+        const sources = []
+        for (const sourceId of sourceIds) {
+          if (sourceId === targetId) throw sheetInvalid('不能把争点并进它自己')
+          const source = payload.issues.find((row) => row.issueId === sourceId)
+          if (!source) throw new NamedApiError('not_found', `并入方争点不存在：${sourceId}`, 404)
+          if (source.mergedInto) throw sheetInvalid(`争点 ${sourceId} 已并入 ${source.mergedInto}，不可重复合并`)
+          sources.push(source)
+        }
+        const byParty = new Map((target.partyClaims ?? []).map((row) => [row.partyId, { ...row, sourceRefs: [...(row.sourceRefs ?? [])] }]))
+        for (const source of sources) {
+          for (const row of source.partyClaims ?? []) {
+            const merged = byParty.get(row.partyId)
+            if (!merged) byParty.set(row.partyId, { ...row, sourceRefs: [...(row.sourceRefs ?? [])] })
+            else for (const ref of row.sourceRefs ?? []) if (!merged.sourceRefs.includes(ref)) merged.sourceRefs.push(ref)
+          }
+          for (const key of ['factRefs', 'evidenceRefs', 'specRefs']) {
+            const merged = new Set([...(target[key] ?? []), ...(source[key] ?? [])])
+            target[key] = [...merged]
+          }
+        }
+        target.partyClaims = [...byParty.values()]
+        if (input.newTitle !== undefined && String(input.newTitle).trim()) target.title = String(input.newTitle).trim().slice(0, 80)
+        const singleSided = new Set(target.partyClaims.map((row) => row.partyId)).size < 2
+        if (singleSided && target.status === 'confirmed') target.status = 'pending_review'
+        if (singleSided) target.review = 'single_sided_material'
+        target.updatedAt = now()
+        target.updatedBy = actor
+        for (const source of sources) {
+          source.mergedInto = targetId
+          source.mergedAt = now()
+        }
+        const revision = writeSheet(db, caseId, undefined, payload)
+        target.basisRevision = revision
+        registry.cases.appendAudit('facts.issue_merge', caseId, { target: targetId, sources: sourceIds, revision, actor })
+        result = { ok: true, caseId, revision, issue: target, mergedFrom: sourceIds }
+      } else {
+        // 争点字段接受平铺或 {issue:{…}} 两种形状（客户端/探针用嵌套，工具面用平铺）。
+        const issueInput = input.issue && typeof input.issue === 'object' ? input.issue : input
+        const issueId = String(input.issueId ?? issueInput.issueId ?? '').trim()
+        const existing = issueId ? payload.issues.find((row) => row.issueId === issueId) : null
+        if (issueId && !existing) throw new NamedApiError('not_found', `争点不存在：${issueId}`, 404)
+        const issue = normalizeIssue(payload, caseId, { ...issueInput, updatedBy: actor }, existing)
+        issue.updatedBy = actor
+        if (issue.status === 'confirmed') {
+          issue.confirmedAt = now()
+          issue.confirmedBy = actor
+        }
+        if (existing) Object.assign(existing, issue)
+        else payload.issues.push(issue)
+        const revision = writeSheet(db, caseId, undefined, payload)
+        issue.basisRevision = revision
+        if (existing) existing.basisRevision = revision
+        registry.cases.appendAudit('facts.issue_save', caseId, { issueId: issue.issueId, status: issue.status, revision, actor })
+        result = { ok: true, caseId, revision, issue, created: !existing }
+      }
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    db.exec('COMMIT')
+    return result
+  }
+
+  // ── /facts/trial/* 路由：同一路径 GET+POST 一次注册（exact 路由不允许重复 path），
+  // 本地 helper 与上方 route() 同形，另把 method 传进 handler 供 GET/POST 分支。 ──
+  const routeTrial = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases${path}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      const json = (body, status = 200) => new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      })
+      try {
+        return await registry.access.asActor(request.signal, async (principal) => {
+          const post = request.method === 'POST'
+          const input = post ? await request.json() : Object.fromEntries(new URL(request.url).searchParams)
+          const caseId = String(input?.caseId ?? '').trim()
+          if (!caseId || /[\\/\0]/.test(caseId)) throw sheetInvalid('需要合法的 caseId')
+          await registry.access.must(caseId, post ? 'edit' : 'view')
+          const data = await handler(input, { caseId, actor: principal, headers: request.headers, signal: request.signal, method: request.method })
+          return data instanceof Response ? data : json(data)
+        })
+      } catch (error) {
+        if (error instanceof NamedApiError)
+          return json({ ok: false, code: error.code, error: error.message, ...(error.extra ?? {}) }, error.status)
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400)
+      }
+    },
+  }), `juscite-cases: /api/juscite-cases${path}`)
+
+  routeTrial('/facts/trial/analysis', ['GET', 'HEAD', 'POST'], async (input, { caseId, actor, method }) => {
+    if (method === 'POST') return saveTrialAnalysis(caseId, input, actor?.principalId ?? 'local operator')
+    return { ok: true, ...getTrialAnalysis(caseId) }
+  })
+  routeTrial('/facts/trial/counterattacks', ['POST'], async (input, { caseId, actor }) =>
+    registerCounterattack(caseId, input, actor?.principalId ?? 'local operator'))
+  routeTrial('/facts/trial/issues', ['GET', 'HEAD', 'POST'], async (input, { caseId, actor, method }) => {
+    if (method === 'POST') return saveIssue(caseId, input, actor?.principalId ?? 'local operator')
+    return listIssues(caseId, input)
+  })
+
   // ── 工具面 ──
   ctx.tools.register(defineTool({
     name: 'facts_read',
@@ -1023,7 +1434,11 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
     },
   }))
 
-  return { getFactSheet, saveFactSheet, addFactSource, exportSnapshot, computeDigests, checkCasefile }
+  return {
+    getFactSheet, saveFactSheet, addFactSource, exportSnapshot, computeDigests, checkCasefile,
+    // P07-W04：trial_analysis / issues 读写面（路由见 /facts/trial/*）。
+    saveTrialAnalysis, getTrialAnalysis, registerCounterattack, listIssues, saveIssue,
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

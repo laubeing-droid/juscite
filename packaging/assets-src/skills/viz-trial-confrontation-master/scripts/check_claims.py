@@ -34,15 +34,18 @@ NON_MONEY_UNIT = _re.compile(r'[台件份套个吨项只辆张本册条]')
 def _amount_cents(t):
     """「金额或数量」→ 分值 int（精确十进制）；取不出数或非金钱实物数量返回 None。
     优先消费 cases 已由现 calc.parseYuanToCents 核好的带币种分值（amount_check），
-    未给 amount_check 时按原文精确解析，绝不改明细凑合计。"""
+    未给 amount_check 时按原文精确解析，绝不改明细凑合计。
+    U0031：紧跟着「年／月／日」的数字是日期成分（转账年份、几月几日），不是金额——
+    跳过它继续找，后文真正的金额（如「2023年12月转账后尚欠5000元」里的 5000 元）照常取到。"""
     s=str(t).replace(" ","").replace(",","")
-    m=NUM.search(s)
-    if not m: return None
-    if m.group(3) is None and NON_MONEY_UNIT.search(s): return None
-    try: value=Decimal(m.group(1))
-    except InvalidOperation: return None
-    if m.group(2): value*=10000
-    return int((value*100).to_integral_value())
+    for m in NUM.finditer(s):
+        if s[m.end():m.end()+1] in ("年", "月", "日"): continue   # 日期成分不计数入金额
+        if m.group(3) is None and NON_MONEY_UNIT.search(s): return None
+        try: value=Decimal(m.group(1))
+        except InvalidOperation: continue
+        if m.group(2): value*=10000
+        return int((value*100).to_integral_value())
+    return None
 
 def _breakdown_cents(b):
     """明细行金额→分；支持 cases/calc 的 amount_cents（整数分字符串）与 amount 数值/文本。"""
@@ -262,11 +265,102 @@ def check(D):
                          f'{e["id"]} 归类附三问路径（实为 {reason[:18]!r}）')
     return r
 
+def _selftest():
+    """--selftest：J/K 封闭表六改坏样例 + 转账年份不计金额（U0031），全部合成材料。
+    每个坏样例只改一处，必须恰好打出点名编号；好样例必须全绿。任何一条不符即退出码 1。"""
+    for _stream in (sys.stdout, sys.stderr):
+        try: _stream.reconfigure(encoding="utf-8")
+        except Exception: pass
+    def base():
+        return {
+            "case": {
+                "title": "合成货款纠纷庭前推演",
+                "stance": "原告向",
+                "procedural": {"jurisdiction": "本院有管辖权", "parties": "双方均为适格当事人", "res_judicata": "无重复起诉情形"},
+                "counterattacks": [{"kind": "反诉", "partyId": "p-def", "handling": "本案反诉，费用与期限见反诉状"}],
+            },
+            "scope": {"maturity": "L2", "obtained": ["起诉状", "答辩状"], "not_obtained": ["质证意见"]},
+            "claims": [
+                {"id": "C1", "type": "给付钱款",
+                 "fields": {"给付主体": "被告向原告给付", "标的种类": "货款", "金额或数量": "10元", "构成及计算方法": "本金10元"},
+                 "breakdown": [{"item": "货款本金", "amount_cents": "1000", "basis": "购销合同第4条"}],
+                 "amount_check": {"kind": "money", "currency": "CNY", "claimed_cents": "1000"}},
+                {"id": "C2", "type": "确认", "fields": {"对象": "确认合同有效"}, "boundary": "确认之诉不按要件拆：转法律关系分析法，本图只呈现就该确认对象的攻防"},
+            ],
+            "parts": [
+                {"label": "货款给付义务", "track": "本诉", "claim_ref": "C1",
+                 "claim_bases": [{"basis": "买卖合同价款请求权", "norm_type": "主要规范", "verify": "已核",
+                                  "concurrence": "无竞合", "recharacterization_risk": "法院可能定性为承揽价款",
+                                  "elements": [
+                                      {"id": "P1-1", "name": "价款约定成立", "dispute": "有争议待证",
+                                       "burden": "提出请求的一方", "direction": "请求方有利", "prospect": "存疑",
+                                       "decisive": "是", "conf_law": "高", "conf_evid": "低", "source": "合同第4条",
+                                       "todo": "补交付凭证", "burden_conclusion": "该要件真伪不明时不利后果由提出请求的一方承担",
+                                       "claim": "已成立", "response": "对方否认金额", "response_class": "否认",
+                                       "response_burden": "claim", "counter": "书面合同优先", "second": "—",
+                                       "second_class": "—", "st_plaintiff": "合同原件已提交", "st_defendant": "口头否认",
+                                       "st_replik": "书面优先", "st_duplik": "—", "gap": "无", "self_defeat": "无",
+                                       "triage": "真争点", "issue_kind": "事实争点", "evidence": "合同",
+                                       "court_standard": "合同成立与价款认定标准",
+                                       "class_reason": "一问：否认要件事实本身；二问：未引入新事实；三问：举证责任仍在请求方"}]}]},
+                {"label": "质量反诉", "track": "反诉", "claim_ref": "", "partyId": "p-def", "claim_bases": []},
+                {"label": "合同效力确认", "track": "本诉", "claim_ref": "C2", "method": "法律关系分析法", "claim_bases": []},
+            ],
+        }
+    def mutate(base_, fn):
+        import copy as _copy
+        data = _copy.deepcopy(base_)
+        fn(data)
+        return data
+    checks = []
+    def expect(name, data, codes):
+        result = check(data)
+        hit = sorted(set(result.errs) & set(codes))
+        ok = bool(hit) == bool(codes) and (not codes or hit == sorted(set(codes)))
+        # 单改坏样例只要求点名编号出现（伴随编号如实列出）；好样例要求零错。
+        ok = (sorted(set(result.errs)) == sorted(set(codes))) if codes else (not result.errs)
+        checks.append((name, ok, sorted(set(result.errs)), sorted(set(codes))))
+    expect("好样例全绿", base(), [])
+    expect("J1 表外诉请类型具名拒绝", mutate(base(), lambda d: d["claims"][0].__setitem__("type", "返还青春损失费")), ["J1"])
+    expect("J2 必填项缺「金额或数量」全列", mutate(base(), lambda d: d["claims"][0]["fields"].__setitem__("金额或数量", "")), ["J2"])
+    expect("J3b 明细与主张额不符且无调整项", mutate(base(), lambda d: (
+        d["claims"][0]["breakdown"].append({"item": "利息", "amount_cents": "200", "basis": "口头约定"}),)), ["J3b"])
+    expect("J4 claim_ref 指向不存在的诉请", mutate(base(), lambda d: d["parts"][0].__setitem__("claim_ref", "C9")), ["J4"])
+    expect("K1 表外抗辩归类具名拒绝", mutate(base(), lambda d: d["parts"][0]["claim_bases"][0]["elements"][0].__setitem__("response_class", "情有可原")), ["K1"])
+    expect("K5 空/unknown 负担不得默认 defend", mutate(base(), lambda d: (
+        d["parts"][0]["claim_bases"][0]["elements"][0].__setitem__("response_class", "权利消灭"),
+        d["parts"][0]["claim_bases"][0]["elements"][0].__setitem__("response_burden", ""))), ["K2", "K5"])
+    expect("E1 确认之诉缺边界具名报出", mutate(base(), lambda d: d["claims"][1].pop("boundary")), ["E1"])
+    expect("M2 L1 决定性要件须证据置信低并列待补", mutate(base(), lambda d: (
+        d["scope"].__setitem__("maturity", "L1"),
+        d["parts"][0]["claim_bases"][0]["elements"][0].__setitem__("conf_evid", "高"))), ["M2"])
+    # U0031：转账年份/日期成分不计数入金额（年份跳过、后文真金额照取、非金额不称元）
+    year_checks = [
+        ("2023年12月转账", None),
+        ("2024年1月转账后尚欠5000元", 500000),
+        ("5万元", 5000000),
+        ("3台设备", None),
+        ("拖欠货款10元", 1000),
+    ]
+    for text, want in year_checks:
+        got = _amount_cents(text)
+        checks.append((f"_amount_cents({text!r})=={want}", got == want, got, want))
+    print("  check_claims --selftest（J/K 封闭表六改坏样例 + 转账年份不计金额）")
+    bad = 0
+    for name, ok, got, want in checks:
+        print(("  OK  " if ok else "  FAIL") + f"  {name}" + ("" if ok else f"（实得 {got}，期望 {want}）"))
+        if not ok: bad += 1
+    print()
+    print("  全部通过" if not bad else f"  未通过：{bad} 条")
+    return 1 if bad else 0
+
 if __name__=="__main__":
     if {"-h", "--help"} & set(__import__("sys").argv[1:]):   # 只打印用法、什么都不做（原来会把 --help 当成文件名）
         getattr(__import__("sys").stdout, "reconfigure", lambda **k: None)(encoding="utf-8")
         print((__doc__ or "").strip() or "用法见本模块的 SKILL.md")
         raise SystemExit(0)
+    if "--selftest" in __import__("sys").argv[1:]:
+        raise SystemExit(_selftest())
     try:                                   # 常见输入错误（路径、JSON、编码）说人话，不甩堆栈
         __import__("_cli_errors").install()
     except ImportError:

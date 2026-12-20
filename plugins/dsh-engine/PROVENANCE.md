@@ -5569,3 +5569,15 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
   - `probes/absorb-P07.suite.mjs`（modify）：末尾追加 `section('P07-W14', …)`，只追加不改既有段，不新建 probes/*.mjs。
 - U0090/K0500/K0501（现有实现·随本包验收）：docs canonical bytes 单份（U0090）、参考文档附件沿现附件→起草回合→保存流程（K0500）、grounded chat 沿现 quote/attachment 路径不默认送前 300k 字符（K0501）——本包不改这三条既有链路，验收随本包断言复核。
 - 验证现状：见 `分包施工/施工记录/P07-W14/回传.md`。NOT_RUN：真实 Electron/EXE 端到端与桌面点击（本轮以真实 boot 链装载/禁用/再启用替代）、真实模型/真实 OCR 质量、法律效力判断。
+
+## P07-W04 诉请固定/抗辩归类封闭表、反诉同图与要素/争点方法资产（A0797 主项 + A0941/A0942/A1159 并入 + U0031 状态说明；2026-12-21）
+
+- 来源与许可（集中令：登记集中账，改过的原文件不加文件头来源声明；随包资产另写目录 SOURCE.md）：
+  - new-litigation-visualization（AGPL-3.0-only；PREP-02 已整目录搬入 `packaging/assets-src/skills/viz-trial-confrontation-master/`，LICENSE.txt/SOURCE.md 原样保留）：本包按 A0797/A1159/U0031 薄改 `scripts/check_claims.py`（U0031：紧随「年/月/日」的数字是日期成分不计入金额，跳过后继续找真金额——修「转账年份不计数入金额」；补 `--selftest`：J/K 封闭表六改坏样例+转账年份断言）与 `scripts/to_figure.py`（补 `--selftest`：unknown 不默认抗辩/无争议不出组不伪造第一项/空段归因/ref=要件 ID 且 row=母表真实行/逐要件透传），SKILL.md 与三份 references 按本包施工单补接线说明与纪律段；`render_main.py` 的两处修（0/3+ 分散态无红块、html.escape）已由 P09-W51 落实，本包核验未再改。
+  - juscite-cn-doc-261205-v0.3.17（无许可文件=未授予复制权；业主 2026-12-08 取材授权，对外发布前业主另获授权）：`legal-element-extraction/SKILL.md`（501 行）与 `dispute-issue-identification/SKILL.md`（126 行）原样复制到 `packaging/assets-src/skills/` 同名连字符目录（wiring 点名路径），仅在 frontmatter 后插入 4 行适配说明（编号映射现 FID/证据 ID、模型输出一律候选；焦点清单写入现争点主档、level/kind 映射、issueID 与证明目的 ID 分开、仅一方材料不标无争议）；原件正文逐字未改（本包已逐行比对核验），许可状态登记在各目录 SOURCE.md。注：批 1-01 已搬入的下划线目录（`legal_element_extraction` 等）是技能市场正本，与本包两个 wiring 目标并存，互不替代。
+- 实际修改：
+  - `plugins/dsh-engine/cases/facts.js`（modify，共享序 P07-W03→P09-W51→本包）：追加 saveTrialAnalysis/getTrialAnalysis（trial_analysis 读写：analysisId+basisRevision 与底稿版本同轨，过期 409 revision_conflict=显式刷新；同 analysisId 已导出快照 409 trial_analysis_exported 不静默覆盖；confirm=律师确认门、markExported=导出标记；procedural 三项 subject→parties/duplicate_suit→res_judicata 归一化、unknown 保依据；case/emphasis/scattered 随快照透传保图表一致）、registerCounterattack（track=反诉、提出方须为本案真实 partyId 且为被告，分析 parts 无对应 track=反诉对抗部分时返回 gap 提示；类别封闭表）、listIssues/saveIssue（争点主档 payload.issues[]：level/kind 封闭枚举、partyId/factRef 真实引用（墓碑具名拒）、模型建议强制 pending_review、仅一方主张不得确认或标无争议（具名提示）、merge 并引用集合不改题不悬空 FID、stale=basisRevision 落后即待复核）；/facts/trial/analysis（GET+POST）、/facts/trial/counterattacks（POST）、/facts/trial/issues（GET+POST）三路由（本地 routeTrial 同 route() 形状并透传 method，exact 路由同 path 一次注册）；emptyPayload/getFactSheet 各加一行 issues 形状位。
+  - `plugins/dsh-engine/cases/client/cases-client-source.js`（modify，只追加）：TrialAnalysisPanel（事实底稿 tab 内攻防分析区：九步法顺序、程序三项可 unknown 带依据、成熟度 L0–L3、反诉请求方切换与缺口提示、要件矩阵逐行 claim_ref/claim_basis/负担方向（unknown 显示「待核」）、两置信与方向、四段原文+缺材料（未获取）与已获无记载分开归因、争点子区层级/类型/双方主张/待复核/确认/改题/合并/模型候选、确认后经 docs Python 桥 /trial-matrix-export 出表校验并 markExported）；挂载于 factsheet tab（FactSheetPanel 之后），不删不改他包组件。
+  - `plugins/dsh-engine/cases/client/cases-client.js`：build-dsh-client.mjs 重建（同插件同批次一次构建）。
+  - `probes/absorb-P07.suite.mjs`（modify）：末尾追加 `section('P07-W04', …)`，只追加不改既有段。
+- 验证现状：见 `分包施工/施工记录/P07-W04/回传.md`。NOT_RUN：真实 Electron/EXE 端到端与桌面点击、真实模型/真实 OCR、法律正确性判断。

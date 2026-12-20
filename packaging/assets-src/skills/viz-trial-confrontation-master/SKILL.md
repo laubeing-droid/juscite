@@ -41,6 +41,12 @@ metadata:
 
 AI 助手接到材料后，按 `references/casefile-guide.md` 把卷宗读成 `案件.json`，先跑 `check_claims.py` 全绿，再跑第 ③ 步。
 
+**在 Juscite 里的接线（现 P 公开面）。** 分析表 JSON 不必手工拼：工作台「事实底稿 · 攻防分析」把它存在
+cases 的 `/api/juscite-cases/facts/trial/analysis`（版本号 basisRevision 与底稿同轨，律师确认后才算定稿），
+争点与反诉写同一底稿的 `/facts/trial/issues` 与 `/facts/trial/counterattacks`；出表/出图经 docs 的
+`/api/juscite-docs/trial-matrix-export`（Python 桥）调本技能的 `build_matrix.py`／`check_claims.py`。
+本文件其余 `scripts/…` 路径写法只在独立运行本技能时适用，两条入口用的是同一批脚本。
+
 **适用与不适用**
 
 | 适合 | 不适合 |
@@ -135,6 +141,12 @@ AI 助手接到材料后，按 `references/casefile-guide.md` 把卷宗读成 `�
 ## 立场
 
 模型读懂意思并作带标的判断，代码算几何与验一致性。任何一条判据不成立即拒绝出图。
+
+**代码阶段只消费已经确认的分析 JSON。** 在 Juscite 里，管线吃的是 cases facts 路由里 `confirmed`
+的 trial_analysis 快照；模型产出的候选（pending_review）只是草稿，律师未确认前不得直接出件。
+
+**L0／L1 不得靠修改 prospect 破坏图表一致性。** 材料薄只降证据置信并列明待补，
+prospect 是决定性判定的输入：为表达「材料少」去改写它，表里的决定性标记和图上的强调就会分岔。
 
 ## 先读什么
 

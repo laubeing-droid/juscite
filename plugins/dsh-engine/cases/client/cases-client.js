@@ -58,9 +58,9 @@ var init_improve_shared = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
 var require_dist = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function OrderedMap(content2) {
@@ -183,9 +183,9 @@ var require_dist = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
 var require_dist2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _createForOfIteratorHelper(r, e) {
@@ -3161,9 +3161,9 @@ var require_dist2 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
 var require_dist3 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _wrapNativeSuper(t2) {
@@ -5210,9 +5210,9 @@ var require_dist3 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
 var require_transform = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -5229,9 +5229,9 @@ var require_transform = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
 var require_dist4 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _get() {
@@ -6208,9 +6208,9 @@ var require_dist4 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
 var require_dist5 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -6833,9 +6833,9 @@ var require_dist5 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
 var require_commands = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6852,9 +6852,9 @@ var require_commands = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
 var require_state = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6871,9 +6871,9 @@ var require_state = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
 var require_model = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6890,9 +6890,9 @@ var require_model = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
 var require_dist6 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7133,9 +7133,9 @@ var require_dist6 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
 var require_schema_list = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7152,9 +7152,9 @@ var require_schema_list = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
 var require_dist7 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -12806,9 +12806,9 @@ var require_dist7 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
 var require_view = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12825,9 +12825,9 @@ var require_view = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
+// plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
 var require_w3c_keyname = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12941,9 +12941,9 @@ var require_w3c_keyname = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
 var require_dist8 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var w3cKeyname = require_w3c_keyname();
@@ -13014,9 +13014,9 @@ var require_dist8 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
 var require_keymap = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13033,9 +13033,9 @@ var require_keymap = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
 var require_dist9 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20102,9 +20102,9 @@ img.ProseMirror-separator {
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
 var require_dist10 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20146,9 +20146,9 @@ var require_dist10 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
 var require_dist11 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20235,9 +20235,9 @@ var require_dist11 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
 var require_dist12 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20279,9 +20279,9 @@ var require_dist12 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
 var require_dist13 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20375,9 +20375,9 @@ var require_dist13 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
 var require_jsx_runtime = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20428,17 +20428,17 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
 var require_jsx_runtime2 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
     init_define_import_meta_env();
     module2.exports = require_jsx_runtime();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
 var require_dist14 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20564,9 +20564,9 @@ var require_dist14 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
 var require_dist15 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20690,9 +20690,9 @@ var require_dist15 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
 var require_dist16 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20797,9 +20797,9 @@ var require_dist16 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
 var require_dist17 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20933,9 +20933,9 @@ ${prefix}
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
 var require_dist18 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21301,9 +21301,9 @@ var require_dist18 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
 var require_dist19 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21409,9 +21409,9 @@ var require_dist19 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
 var require_dist20 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -23011,9 +23011,9 @@ var require_dist20 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
+// plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
 var require_linkify = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var encodedTlds = "aaa1rp3bb0ott3vie4c1le2ogado5udhabi7c0ademy5centure6ountant0s9o1tor4d0s1ult4e0g1ro2tna4f0l1rica5g0akhan5ency5i0g1rbus3force5tel5kdn3l0ibaba4pay4lfinanz6state5y2sace3tom5m0azon4ericanexpress7family11x2fam3ica3sterdam8nalytics7droid5quan4z2o0l2partments8p0le4q0uarelle8r0ab1mco4chi3my2pa2t0e3s0da2ia2sociates9t0hleta5torney7u0ction5di0ble3o3spost5thor3o0s4w0s2x0a2z0ure5ba0by2idu3namex4d1k2r0celona5laycard4s5efoot5gains6seball5ketball8uhaus5yern5b0c1t1va3cg1n2d1e0ats2uty4er2rlin4st0buy5t2f1g1h0arti5i0ble3d1ke2ng0o3o1z2j1lack0friday9ockbuster8g1omberg7ue3m0s1w2n0pparibas9o0ats3ehringer8fa2m1nd2o0k0ing5sch2tik2on4t1utique6x2r0adesco6idgestone9oadway5ker3ther5ussels7s1t1uild0ers6siness6y1zz3v1w1y1z0h3ca0b1fe2l0l1vinklein9m0era3p2non3petown5ital0one8r0avan4ds2e0er0s4s2sa1e1h1ino4t0ering5holic7ba1n1re3c1d1enter4o1rn3f0a1d2g1h0anel2nel4rity4se2t2eap3intai5ristmas6ome4urch5i0priani6rcle4sco3tadel4i0c2y3k1l0aims4eaning6ick2nic1que6othing5ud3ub0med6m1n1o0ach3des3ffee4llege4ogne5m0mbank4unity6pany2re3uter5sec4ndos3struction8ulting7tact3ractors9oking4l1p2rsica5untry4pon0s4rses6pa2r0edit0card4union9icket5own3s1uise0s6u0isinella9v1w1x1y0mru3ou3z2dad1nce3ta1e1ing3sun4y2clk3ds2e0al0er2s3gree4livery5l1oitte5ta3mocrat6ntal2ist5si0gn4v2hl2iamonds6et2gital5rect0ory7scount3ver5h2y2j1k1m1np2o0cs1tor4g1mains5t1wnload7rive4tv2ubai3pont4rban5vag2r2z2earth3t2c0o2deka3u0cation8e1g1mail3erck5nergy4gineer0ing9terprises10pson4quipment8r0icsson6ni3s0q1tate5t1u0rovision8s2vents5xchange6pert3osed4ress5traspace10fage2il1rwinds6th3mily4n0s2rm0ers5shion4t3edex3edback6rrari3ero6i0delity5o2lm2nal1nce1ial7re0stone6mdale6sh0ing5t0ness6j1k1lickr3ghts4r2orist4wers5y2m1o0o0d1tball6rd1ex2sale4um3undation8x2r0ee1senius7l1ogans4ntier7tr2ujitsu5n0d2rniture7tbol5yi3ga0l0lery3o1up4me0s3p1rden4y2b0iz3d0n2e0a1nt0ing5orge5f1g0ee3h1i0ft0s3ves2ing5l0ass3e1obal2o4m0ail3bh2o1x2n1odaddy5ld0point6f2odyear5g0le4p1t1v2p1q1r0ainger5phics5tis4een3ipe3ocery4up4s1t1u0cci3ge2ide2tars5ru3w1y2hair2mburg5ngout5us3bo2dfc0bank7ealth0care8lp1sinki6re1mes5iphop4samitsu7tachi5v2k0t2m1n1ockey4ldings5iday5medepot5goods5s0ense7nda3rse3spital5t0ing5t0els3mail5use3w2r1sbc3t1u0ghes5yatt3undai7ibm2cbc2e1u2d1e0ee3fm2kano4l1m0amat4db2mo0bilien9n0c1dustries8finiti5o2g1k1stitute6urance4e4t0ernational10uit4vestments10o1piranga7q1r0ish4s0maili5t0anbul7t0au2v3jaguar4va3cb2e0ep2tzt3welry6io2ll2m0p2nj2o0bs1urg4t1y2p0morgan6rs3uegos6kaufen5ddi3e0rryhotels6properties14fh2g1h1i0a1ds2m1ndle4tchen5wi3m1n1oeln3matsu5sher5p0mg2n2r0d1ed3uokgroup8w1y0oto4z2la0caixa5mborghini8er3nd0rover6xess5salle5t0ino3robe5w0yer5b1c1ds2ease3clerc5frak4gal2o2xus4gbt3i0dl2fe0insurance9style7ghting6ke2lly3mited4o2ncoln4k2ve1ing5k1lc1p2oan0s3cker3us3l1ndon4tte1o3ve3pl0financial11r1s1t0d0a3u0ndbeck6xe1ury5v1y2ma0drid4if1son4keup4n0agement7go3p1rket0ing3s4riott5shalls7ttel5ba2c0kinsey7d1e0d0ia3et2lbourne7me1orial6n0u2rck0msd7g1h1iami3crosoft7l1ni1t2t0subishi9k1l0b1s2m0a2n1o0bi0le4da2e1i1m1nash3ey2ster5rmon3tgage6scow4to0rcycles9v0ie4p1q1r1s0d2t0n1r2u0seum3ic4v1w1x1y1z2na0b1goya4me2vy3ba2c1e0c1t0bank4flix4work5ustar5w0s2xt0direct7us4f0l2g0o2hk2i0co2ke1on3nja3ssan1y5l1o0kia3rton4w0ruz3tv4p1r0a1w2tt2u1yc2z2obi1server7ffice5kinawa6layan0group9lo3m0ega4ne1g1l0ine5oo2pen3racle3nge4g0anic5igins6saka4tsuka4t2vh3pa0ge2nasonic7ris2s1tners4s1y3y2ccw3e0t2f0izer5g1h0armacy6d1ilips5one2to0graphy6s4ysio5ics1tet2ures6d1n0g1k2oneer5zza4k1l0ace2y0station9umbing5s3m1n0c2ohl2ker3litie5rn2st3r0axi3ess3ime3o0d0uctions8f1gressive8mo2perties3y5tection8u0dential9s1t1ub2w0c2y2qa1pon3uebec3st5racing4dio4e0ad1lestate6tor2y4cipes5d0umbrella9hab3ise0n3t2liance6n0t0als5pair3ort3ublican8st0aurant8view0s5xroth6ich0ardli6oh3l1o1p2o0cks3deo3gers4om3s0vp3u0gby3hr2n2w0e2yukyu6sa0arland6fe0ty4kura4le1on3msclub4ung5ndvik0coromant12ofi4p1rl2s1ve2xo3b0i1s2c0b1haeffler7midt4olarships8ol3ule3warz5ience5ot3d1e0arch3t2cure1ity6ek2lect4ner3rvices6ven3w1x0y3fr2g1h0angrila6rp3ell3ia1ksha5oes2p0ping5uji3w3i0lk2na1gles5te3j1k0i0n2y0pe4l0ing4m0art3ile4n0cf3o0ccer3ial4ftbank4ware6hu2lar2utions7ng1y2y2pa0ce3ort2t3r0l2s1t0ada2ples4r1tebank4farm7c0group6ockholm6rage3e3ream4udio2y3yle4u0cks3pplies3y2ort5rf1gery5zuki5v1watch4iss4x1y0dney4stems6z2tab1ipei4lk2obao4rget4tamotors6r2too4x0i3c0i2d0k2eam2ch0nology8l1masek5nnis4va3f1g1h0d1eater2re6iaa2ckets5enda4ps2res2ol4j0maxx4x2k0maxx5l1m0all4n1o0day3kyo3ols3p1ray3shiba5tal3urs3wn2yota3s3r0ade1ing4ining5vel0ers0insurance16ust3v2t1ube2i1nes3shu4v0s2w1z2ua1bank3s2g1k1nicom3versity8o2ol2ps2s1y1z2va0cations7na1guard7c1e0gas3ntures6risign5m\xF6gensberater2ung14sicherung10t2g1i0ajes4deo3g1king4llas4n1p1rgin4sa1ion4va1o3laanderen9n1odka3lvo3te1ing3o2yage5u2wales2mart4ter4ng0gou5tch0es6eather0channel12b0cam3er2site5d0ding5ibo2r3f1hoswho6ien2ki2lliamhill9n0dows4e1ners6me2oodside6rk0s2ld3w2s1tc1f3xbox3erox4ihuan4n2xx2yz3yachts4hoo3maxun5ndex5e1odobashi7ga2kohama6u0tube6t1un3za0ppos4ra3ero3ip2m1one3uerich6w2";
@@ -24291,9 +24291,9 @@ var require_linkify = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
 var require_dist21 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -24934,9 +24934,9 @@ var require_dist21 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
 var require_dist22 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25171,9 +25171,9 @@ var require_dist22 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
 var require_dropcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25190,9 +25190,9 @@ var require_dropcursor = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
 var require_dist23 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25520,9 +25520,9 @@ var require_dist23 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
 var require_gapcursor = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25539,9 +25539,9 @@ var require_gapcursor = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
 var require_dist24 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var GOOD_LEAF_SIZE = 200;
@@ -25728,9 +25728,9 @@ var require_dist24 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
 var require_dist25 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -26155,9 +26155,9 @@ var require_dist25 = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
 var require_history = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -26174,9 +26174,9 @@ var require_history = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
+// plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
 var require_dist26 = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
+  "plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -80552,6 +80552,310 @@ function FactSheetPanel({ caseId }) {
     error && h22("p", { role: "alert" }, error)
   );
 }
+function TrialAnalysisPanel({ caseId, parties: parties2 = [] }) {
+  const [sheet, setSheet] = useState22(null);
+  const [claimsInfo, setClaimsInfo] = useState22(null);
+  const [trial, setTrial] = useState22(null);
+  const [issues, setIssues] = useState22(null);
+  const [busy, setBusy] = useState22(false), [error, setError] = useState22(""), [notice2, setNotice] = useState22("");
+  const [maturity, setMaturity] = useState22("L1");
+  const [proc, setProc] = useState22({ jurisdiction: "unknown", parties: "unknown", resJudicata: "unknown" });
+  const [procBasis, setProcBasis] = useState22({ jurisdiction: "", parties: "", resJudicata: "" });
+  const [analysisId, setAnalysisId] = useState22("");
+  const [caDraft, setCaDraft] = useState22({ requestingParty: "", handling: "" });
+  const [caGap, setCaGap] = useState22(null);
+  const [issueDraft, setIssueDraft] = useState22({ title: "", level: "core", kind: "fact", partyId: "", claim: "", factRefs: "", candidate: false });
+  const [mergePick, setMergePick] = useState22({});
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.status === 409 ? "\u4FDD\u5B58\u88AB\u62D2\uFF08" + (e.payload?.code || "\u7248\u672C\u51B2\u7A81") + "\uFF09\uFF1A" + e.message : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = () => run(async () => {
+    const value = await api("/facts/sheet?caseId=" + encodeURIComponent(caseId));
+    setSheet(value);
+    try {
+      setClaimsInfo(await api("/facts/claims?caseId=" + encodeURIComponent(caseId)));
+    } catch (e) {
+      setClaimsInfo({ error: e.message });
+    }
+    try {
+      setTrial(await api("/facts/trial/analysis?caseId=" + encodeURIComponent(caseId)));
+    } catch (e) {
+      setTrial(null);
+    }
+    try {
+      setIssues(await api("/facts/trial/issues?caseId=" + encodeURIComponent(caseId)));
+    } catch (e) {
+      setIssues({ error: e.message });
+    }
+  });
+  useEffect19(() => {
+    load();
+  }, [caseId]);
+  if (!sheet) return h22("p", { style: { color: color.muted } }, error || "\u6B63\u5728\u8BFB\u53D6\u653B\u9632\u5206\u6790\u2026");
+  const analysis = trial?.trialAnalysis || null;
+  const saved = analysis !== null;
+  const usedAnalysisId = analysisId.trim() || (saved && !analysis.exported ? analysis.analysisId : "TA-" + caseId.slice(-6) + "-r" + sheet.revision + "-" + (analysis ? analysis.updatedAt : Date.now()));
+  const defendantParties = parties2.filter((p) => String(p.role || "").includes("OPPOSING") || /被告/.test(`${p.role || ""} ${p.name || ""}`));
+  const stationValue = (key2) => ({ verdict: proc[key2] || "unknown", basis: procBasis[key2] || "" });
+  const buildPayload = (extra) => {
+    const input2 = claimsInfo?.trialInput || null;
+    if (!input2) return null;
+    return {
+      analysisId: usedAnalysisId,
+      basisRevision: sheet.revision,
+      claims: input2.claims || [],
+      parts: input2.parts || [],
+      claim_bases: (input2.parts || []).flatMap((p) => p.claim_bases || []),
+      elements: (input2.parts || []).flatMap((p) => (p.claim_bases || []).flatMap((cb) => cb.elements || [])),
+      scope: { ...input2.scope || {}, maturity },
+      procedural: { jurisdiction: stationValue("jurisdiction"), parties: stationValue("parties"), res_judicata: stationValue("resJudicata") },
+      counterattacks: analysis?.counterattacks || [],
+      case: input2.case || void 0,
+      emphasis: input2.emphasis || void 0,
+      scattered: typeof input2.scattered === "boolean" ? input2.scattered : void 0,
+      ...extra
+    };
+  };
+  const saveAnalysis = (extra) => run(async () => {
+    const payload = buildPayload(extra);
+    if (!payload) throw new Error("\u5E95\u7A3F\u63A8\u6F14\u4E0D\u53EF\u7528\uFF08\u51B3\u5B9A\u6027\u8981\u4EF6\u8D85\u9650\u6216\u65E0\u5224\u65AD\uFF09\uFF1A\u8BF7\u5148\u5728\u4E0A\u65B9\u5E95\u7A3F\u91CC\u88C1\u526A/\u8865\u6765\u6E90\u5F15\u7528");
+    const value = await api("/facts/trial/analysis", { caseId, expectedRevision: sheet.revision, ...payload });
+    setAnalysisId(value.analysisId);
+    setNotice("\u5DF2\u4FDD\u5B58\u653B\u9632\u5206\u6790 " + value.analysisId + (value.confirmed ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : "\uFF08\u8349\u7A3F\uFF09") + " \xB7 \u5E95\u7A3F r" + value.revision);
+    await load();
+  });
+  const registerCa = () => run(async () => {
+    const value = await api("/facts/trial/counterattacks", {
+      caseId,
+      expectedRevision: sheet.revision,
+      counterattack: { kind: "\u53CD\u8BC9", requestingParty: caDraft.requestingParty.trim(), handling: caDraft.handling.trim() }
+    });
+    setCaGap(value.gap || null);
+    setNotice(value.duplicate ? "\u8BE5\u53CD\u8BC9\u5DF2\u767B\u8BB0\u8FC7\uFF08\u5E42\u7B49\u672A\u91CD\u653E\uFF09" : "\u5DF2\u767B\u8BB0\u53CD\u8BC9\uFF08track=\u53CD\u8BC9\uFF0C\u63D0\u51FA\u65B9\u4E3A\u88AB\u544A\uFF09");
+    await load();
+  });
+  const exportMatrix = () => run(async () => {
+    if (!analysis || !analysis.confirmed) throw new Error("\u5F8B\u5E08\u660E\u786E\u786E\u8BA4\u8FD9\u4E00\u7248\u4E4B\u524D\u4E0D\u5BFC\u51FA\uFF1A\u5148\u300C\u786E\u8BA4\u8FD9\u4E00\u7248\u300D\uFF0C\u518D\u51FA\u8868\u6821\u9A8C");
+    const station = (row10) => row10.verdict === "unknown" ? "unknown" + (row10.basis ? "\uFF1A" + row10.basis : "") : row10.verdict + (row10.basis ? "\uFF1A" + row10.basis : "");
+    const matrix = {
+      case: {
+        title: "\u5EAD\u5BA1\u5BF9\u6297\u5206\u6790\u8868\u3000\xB7\u3000" + (analysis.case?.title || caseId),
+        triage: analysis.case?.triage || "\uFF08\u5F85\u5F8B\u5E08\u586B\uFF1A\u521D\u6B65\u7814\u5224\uFF09",
+        stance: analysis.case?.stance || "\u539F\u544A\u5411",
+        procedural: {
+          jurisdiction: station(analysis.procedural?.jurisdiction || { verdict: "unknown" }),
+          parties: station(analysis.procedural?.parties || { verdict: "unknown" }),
+          res_judicata: station(analysis.procedural?.res_judicata || { verdict: "unknown" })
+        },
+        counterattacks: analysis.counterattacks || []
+      },
+      claims: analysis.claims || [],
+      parts: analysis.parts || [],
+      scope: analysis.scope || {},
+      ...analysis.emphasis && typeof analysis.emphasis === "object" ? { emphasis: analysis.emphasis } : {},
+      ...typeof analysis.scattered === "boolean" ? { scattered: analysis.scattered } : {}
+    };
+    const docsBase = "/v1/dsh/plugin-api/api/juscite-docs";
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(docsBase + "/trial-matrix-export", "POST", JSON.stringify({ matrix, formats: ["xlsx", "check"] }));
+    let value;
+    try {
+      value = JSON.parse(response.body || "{}");
+    } catch {
+      throw new Error("\u672A\u6536\u5230\u53EF\u8BFB\u53D6\u7684\u54CD\u5E94\uFF0C\u8BF7\u91CD\u8BD5");
+    }
+    if (!response.ok) throw new Error(typeof value.error === "string" ? value.error : "\u51FA\u8868\u6821\u9A8C\u672A\u5B8C\u6210");
+    const failed = (value.results || []).filter((row10) => !row10.ok);
+    if (failed.length) throw new Error("docs \u6865\u8FD4\u56DE\u5931\u8D25\uFF1A" + failed.map((row10) => row10.format + " " + (row10.error || "")).join("\uFF1B"));
+    await api("/facts/trial/analysis", { caseId, expectedRevision: sheet.revision, ...buildPayload({ markExported: true }) });
+    const link = (value.results || []).find((row10) => row10.format === "xlsx" && row10.path);
+    setNotice("\u5DF2\u51FA\u8868\u5E76\u901A\u8FC7 check_claims \u6821\u9A8C" + (link ? "\uFF1A" + link.path : "") + "\uFF1B\u8FD9\u7248\u5DF2\u6807\u8BB0\u5BFC\u51FA\uFF0C\u518D\u6539\u987B\u6362\u65B0 analysisId");
+    await load();
+  });
+  const segAttribution = (element, key2) => {
+    const raw = String(element?.[key2] ?? "").trim();
+    if (raw && raw !== "\u2014") return { text: raw, missing: false };
+    const name2 = (element?.src || {})[key2] || { claim: "\u8D77\u8BC9\u72B6", response: "\u7B54\u8FA9\u72B6", counter: "\u4EE3\u7406\u610F\u89C1", second: "\u8D28\u8BC1\u610F\u89C1" }[key2];
+    const notObtained = analysis?.scope?.not_obtained || claimsInfo?.trialInput?.scope?.not_obtained || [];
+    return { text: notObtained.includes(name2) ? "\u672A\u83B7\u53D6\uFF1A" + name2 : "\u65E0\u4E66\u9762\u8BB0\u8F7D", missing: true };
+  };
+  const saveIssue = (body2, okMsg) => run(async () => {
+    await api("/facts/trial/issues", { caseId, expectedRevision: sheet.revision, ...body2 });
+    setNotice(okMsg);
+    await load();
+  });
+  const addIssue = () => {
+    const draft = issueDraft;
+    if (!draft.title.trim() || !draft.partyId.trim() || !draft.claim.trim()) {
+      setError("\u4E89\u70B9\u9700\u8981\uFF1A\u6807\u9898\u3001\u4E00\u65B9 partyId \u4E0E\u8BE5\u65B9\u4E3B\u5F20");
+      return;
+    }
+    saveIssue({
+      issue: {
+        title: draft.title.trim(),
+        level: draft.level,
+        kind: draft.kind,
+        partyClaims: [{ partyId: draft.partyId.trim(), claim: draft.claim.trim() }],
+        factRefs: draft.factRefs.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean),
+        ...draft.candidate ? { source: "model" } : {}
+      }
+    }, draft.candidate ? "\u5DF2\u8BB0\u4E3A\u6A21\u578B\u5019\u9009\uFF08pending_review\uFF0C\u5F85\u5F8B\u5E08\u590D\u6838\uFF09" : "\u5DF2\u65B0\u589E\u4E89\u70B9\uFF08open\uFF09");
+    setIssueDraft({ ...draft, title: "", claim: "", factRefs: "" });
+  };
+  const elements = (analysis?.parts || []).flatMap((p) => (p.claim_bases || []).map((cb) => ({ part: p, cb, elements: cb.elements || [] })));
+  const steps = ["1 \u6444\u5165", "2 \u8BC9\u8BF7\u56FA\u5B9A", "3 \u6297\u8FA9\u5F52\u7C7B", "4 \u7A0B\u5E8F\u7AD9", "5 \u8BF7\u6C42\u6743\u57FA\u7840\u4E0E\u8981\u4EF6", "6 \u51B3\u5B9A\u6027\u8981\u4EF6", "7 \u4E3E\u8BC1\u8D23\u4EFB", "8 \u8BC1\u660E\u524D\u666F", "9 \u7ED3\u8BBA\uFF08\u7559\u5F8B\u5E08\uFF09"];
+  return h22(
+    "div",
+    { "data-trial-analysis": true, style: { marginTop: 16, borderTop: "1px solid " + color.border, paddingTop: 12 } },
+    h22("h3", null, "\u653B\u9632\u5206\u6790\uFF08\u4E5D\u6B65\u6CD5\uFF09"),
+    h22("p", { style: { display: "flex", flexWrap: "wrap", gap: 6, color: color.muted } }, steps.map((s) => h22("span", { key: s }, s))),
+    h22("p", { style: { color: color.muted } }, "\u53EF\u53EA\u624B\u5DE5\u5206\u6790\uFF1A\u4E0D\u7B49\u6A21\u578B\u3001\u4E0D\u7B49\u5728\u7EBF\u6CD5\u6761\u3001\u4E0D\u7B49\u5168\u91CF\u6750\u6599\u3002\u6A21\u578B\u5EFA\u8BAE\u53EA\u662F\u5019\u9009\uFF08pending_review\uFF09\uFF0C\u5F8B\u5E08\u786E\u8BA4\u624D\u6210\u5B9A\u8BBA\u3002"),
+    claimsInfo && !claimsInfo.trialInput && h22(
+      "p",
+      { role: "alert", "data-trial-input-missing": true, style: { color: color.danger } },
+      "\u5E95\u7A3F\u63A8\u6F14\u6682\u4E0D\u53EF\u7528\uFF1A" + (claimsInfo.rejection?.message || claimsInfo.error || "\u8BF7\u5148\u5728\u5E95\u7A3F\u8865\u5224\u65AD\u4E0E\u6765\u6E90\u5F15\u7528")
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 } },
+      h22("input", { style: { ...control2, width: 240 }, "aria-label": "\u5206\u6790\u7248\u672C analysisId", placeholder: "analysisId\uFF08\u65B0\u7248\u672C\u6362\u65B0 ID\uFF09", value: analysisId, onChange: (e) => setAnalysisId(e.target.value) }),
+      h22(
+        "select",
+        { style: control2, "aria-label": "\u6750\u6599\u6210\u719F\u5EA6", value: maturity, onChange: (e) => setMaturity(e.target.value) },
+        ["L0", "L1", "L2", "L3"].map((v) => h22("option", { key: v, value: v }, "\u6210\u719F\u5EA6 " + v))
+      ),
+      ["jurisdiction", "parties", "resJudicata"].map((key2) => h22(
+        "select",
+        { key: key2, style: control2, "aria-label": "\u7A0B\u5E8F\xB7" + key2, value: proc[key2], onChange: (e) => setProc({ ...proc, [key2]: e.target.value }) },
+        [["\u5DF2\u8FC7", key2 + " \u5DF2\u8FC7"], ["unknown", key2 + " unknown\uFF08\u5F85\u6838\uFF09"], ["\u6709\u7455\u75B5", key2 + " \u6709\u7455\u75B5"]].map(([v, t2]) => h22("option", { key: v, value: v }, t2))
+      )),
+      button8("\u4FDD\u5B58\u5206\u6790" + (saved && !analysis.exported ? "\uFF08\u539F\u7248\u672C\uFF09" : "\uFF08\u65B0\u7248\u672C\uFF09"), () => saveAnalysis({}), busy || !claimsInfo?.trialInput)
+    ),
+    ["jurisdiction", "parties", "resJudicata"].map((key2) => h22("input", { key: "b-" + key2, style: { ...control2, width: "100%", marginBottom: 4 }, "aria-label": "\u7A0B\u5E8F\u4F9D\u636E\xB7" + key2, placeholder: "\u7A0B\u5E8F\u4E09\u9879\u4F9D\u636E\uFF08unknown \u65F6\u5FC5\u586B\u4F9D\u636E\uFF09\uFF1A" + { jurisdiction: "\u7BA1\u8F96", parties: "\u4E3B\u4F53", resJudicata: "\u91CD\u590D\u8D77\u8BC9" }[key2], value: procBasis[key2], onChange: (e) => setProcBasis({ ...procBasis, [key2]: e.target.value }) })),
+    saved && h22(
+      "div",
+      { "data-trial-state": analysis.analysisId, style: { border: "1px solid " + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
+      h22("strong", null, "\u5F53\u524D\u5206\u6790 " + analysis.analysisId + " \xB7 \u6240\u636E\u5E95\u7A3F r" + analysis.basisRevision + (analysis.basisRevision < sheet.revision ? "\uFF08\u5E95\u7A3F\u5DF2\u5230 r" + sheet.revision + "\uFF0C\u4FDD\u5B58\u5373\u663E\u5F0F\u5237\u65B0\uFF09" : "")),
+      h22("div", null, "\u5F8B\u5E08\u786E\u8BA4\uFF1A" + (analysis.confirmed ? "\u662F\uFF08" + (analysis.confirmedBy || "") + "\uFF09" : "\u5426\u2014\u2014\u786E\u8BA4\u524D\u4E0D\u5BFC\u51FA") + " \xB7 \u5BFC\u51FA\uFF1A" + (analysis.exported ? "\u5DF2\u5BFC\u51FA\uFF08\u518D\u6539\u987B\u6362\u65B0 analysisId\uFF09" : "\u672A\u5BFC\u51FA")),
+      analysis.confirmed && !analysis.exported && button8("\u51FA\u8868+\u56FE\u6821\u9A8C\uFF08docs Python \u6865\uFF09", exportMatrix, busy, { "data-export-trial": true })
+    ),
+    h22("h4", null, "\u53CD\u8BC9\uFF08track=\u53CD\u8BC9\uFF0C\u63D0\u51FA\u65B9\u4E3A\u88AB\u544A\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 6 } },
+      h22(
+        "select",
+        { style: control2, "aria-label": "\u53CD\u8BC9\u8BF7\u6C42\u65B9\uFF08\u88AB\u544A\uFF09", value: caDraft.requestingParty, onChange: (e) => setCaDraft({ ...caDraft, requestingParty: e.target.value }) },
+        [h22("option", { key: "", value: "" }, "\u9009\u62E9\u53CD\u8BC9\u8BF7\u6C42\u65B9\uFF08\u88AB\u544A\uFF09")].concat(defendantParties.map((p) => h22("option", { key: p.id, value: p.id }, (p.name || p.id) + "\uFF08" + (p.role || "") + "\uFF09")))
+      ),
+      h22("input", { style: { ...control2, flex: 1 }, "aria-label": "\u53CD\u8BC9\u5904\u7406\u8DEF\u5F84", placeholder: "\u5904\u7406\u8DEF\u5F84\uFF08\u672C\u6848\u53CD\u8BC9/\u53E6\u6848\uFF0C\u53CA\u8D39\u7528\u4E0E\u671F\u9650\uFF09", value: caDraft.handling, onChange: (e) => setCaDraft({ ...caDraft, handling: e.target.value }) }),
+      button8("\u767B\u8BB0\u53CD\u8BC9", registerCa, busy || !caDraft.requestingParty || !caDraft.handling.trim())
+    ),
+    caGap && h22("p", { role: "alert", "data-counterattack-gap": true, style: { color: color.danger } }, "\u7F3A\u53E3\uFF1A" + caGap.message),
+    (analysis?.counterattacks || []).length > 0 && h22(
+      "ul",
+      { "data-counterattack-list": true },
+      analysis.counterattacks.map((row10, i) => h22("li", { key: i }, (row10.kind || "") + " \xB7 " + (row10.requestingPartyName || row10.requestingParty) + " \xB7 " + (row10.handling || "")))
+    ),
+    h22("h4", null, "\u8981\u4EF6\u77E9\u9635\uFF08\u8D1F\u62C5 unknown \u663E\u793A\u300C\u5F85\u6838\u300D\uFF0C\u4E0D\u9ED8\u8BA4\u6297\u8FA9\u65B9\uFF09"),
+    elements.length === 0 && h22("p", { style: { color: color.muted } }, saved ? "\u8FD9\u7248\u5206\u6790\u6CA1\u6709\u884C\u7EC4\u8981\u4EF6\u3002" : "\u5C1A\u672A\u4FDD\u5B58\u5206\u6790\uFF1B\u4FDD\u5B58\u540E\u6B64\u5904\u9010\u8981\u4EF6\u663E\u793A\u77E9\u9635\u3002"),
+    elements.length > 0 && h22(
+      "table",
+      { style: { width: "100%", borderCollapse: "collapse" }, "aria-label": "\u8981\u4EF6\u77E9\u9635" },
+      h22("thead", null, h22("tr", null, ["\u8981\u4EF6\u53F7/\u540D\u79F0", "\u6240\u5C5E\u90E8\u5206(track)", "claim_ref", "claim_basis", "\u8D1F\u62C5\u65B9\u5411", "\u4E89\u8BAE/\u51B3\u5B9A\u6027", "\u4E24\u7F6E\u4FE1\u4E0E\u65B9\u5411", "\u56DB\u6BB5\u653B\u9632\uFF08\u539F\u6587/\u6E90/\u5F52\u56E0\uFF09"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
+      h22("tbody", null, elements.map(({ part, cb, elements: rows }) => rows.map((e) => h22(
+        "tr",
+        { key: part.label + "-" + e.id },
+        h22("td", { style: leadCell }, h22("strong", null, e.id), " " + (e.name || "")),
+        h22("td", { style: leadCell }, part.track || "\u672C\u8BC9"),
+        h22("td", { style: leadCell }, part.claim_ref || "\u2014"),
+        h22("td", { style: leadCell }, (cb.basis || "") + "\uFF08" + (cb.norm_type || "") + "\uFF09"),
+        h22("td", { style: leadCell, "data-burden": e.burden || "unknown" }, e.burden === "\u63D0\u51FA\u8BF7\u6C42\u7684\u4E00\u65B9" ? "\u63D0\u51FA\u8BF7\u6C42\u7684\u4E00\u65B9" : e.burden === "\u6297\u8FA9\u7684\u4E00\u65B9" ? "\u6297\u8FA9\u7684\u4E00\u65B9" : "\u5F85\u6838"),
+        h22("td", { style: leadCell }, (e.dispute || "") + (e.decisive === true || e.decisive === "\u662F" ? " \xB7 \u51B3\u5B9A\u6027" : "")),
+        h22("td", { style: leadCell }, "\u6CD5\u5F8B " + (e.conf_law || "unknown") + " / \u8BC1\u636E " + (e.conf_evid || "unknown") + " / " + (e.direction || "unknown")),
+        h22("td", { style: leadCell }, ["claim", "response", "counter", "second"].map((key2) => {
+          const seg = segAttribution(e, key2);
+          return h22(
+            "div",
+            { key: key2, style: { color: seg.missing ? color.muted : color.text } },
+            { claim: "\u4E3B\u5F20", response: "\u56DE\u5E94", counter: "\u53CD\u5236", second: "\u518D\u56DE\u5E94" }[key2] + "\uFF1A" + seg.text
+          );
+        }))
+      ))))
+    ),
+    h22("h4", null, "\u4E89\u70B9\u4E3B\u6863\uFF08\u5C42\u7EA7/\u7C7B\u578B/\u53CC\u65B9\u4E3B\u5F20/\u5F85\u590D\u6838\uFF09"),
+    issues && !issues.error && h22(
+      "div",
+      { "data-issue-archive": true },
+      h22("p", { style: { color: color.muted } }, "issueID\uFF08I001\u2026\uFF09\u4E0E\u8BC1\u660E\u76EE\u7684 ID \u5206\u5F00\uFF1B\u4EC5\u4E00\u65B9\u6750\u6599\u4E0D\u5F97\u6807\u65E0\u4E89\u8BAE\uFF1B\u5E95\u7A3F\u66F4\u65B0\u540E\u76F8\u5173\u4E89\u70B9\u6807\u5F85\u590D\u6838\uFF0C\u53EF\u4FDD\u7559\u539F\u9898/\u6539\u9898/\u5408\u5E76\u3002"),
+      h22(
+        "table",
+        { style: { width: "100%", borderCollapse: "collapse" }, "aria-label": "\u4E89\u70B9\u4E3B\u6863" },
+        h22("thead", null, h22("tr", null, ["issueID", "\u5C42\u7EA7/\u7C7B\u578B", "\u6807\u9898", "\u53CC\u65B9\u4E3B\u5F20", "\u4E8B\u5B9E\u5F15\u7528", "\u72B6\u6001", "\u5F85\u590D\u6838", "\u64CD\u4F5C"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
+        h22("tbody", null, (issues.issues || []).map((issue) => h22(
+          "tr",
+          { key: issue.issueId, "data-issue": issue.issueId },
+          h22("td", { style: leadCell }, issue.issueId + (issue.mergedInto ? "\uFF08\u5DF2\u5E76\u5165 " + issue.mergedInto + "\uFF09" : "")),
+          h22("td", { style: leadCell }, { core: "\u6838\u5FC3", secondary: "\u6B21\u7EA7", background: "\u80CC\u666F" }[issue.level] + " / " + { fact: "\u4E8B\u5B9E", legal: "\u6CD5\u5F8B", mixed: "\u6DF7\u5408" }[issue.kind]),
+          h22("td", { style: leadCell }, issue.title),
+          h22("td", { style: leadCell }, (issue.partyClaims || []).map((row10) => row10.claim + "\uFF08" + row10.partyId + "\uFF09").join("\uFF1B") || "\uFF08\u65E0\uFF09"),
+          h22("td", { style: leadCell }, (issue.factRefs || []).join("\u3001") || "\u2014"),
+          h22("td", { style: leadCell, "data-issue-status": issue.status }, { open: "open", pending_review: "\u5F85\u590D\u6838\u5019\u9009", confirmed: "\u5DF2\u786E\u8BA4" }[issue.status] || issue.status),
+          h22("td", { style: leadCell, "data-issue-stale": issue.stale ? "true" : "false" }, issue.stale ? "\u5E95\u7A3F\u5DF2\u66F4\u65B0\uFF0C\u5F85\u590D\u6838" : issue.review === "single_sided_material" ? "\u4EC5\u4E00\u65B9\u6750\u6599\uFF0C\u4FDD\u5B58\u8BA4\u8BC1\u524D\u987B\u8865\u5BF9\u65B9\u4E3B\u5F20" : "\u2014"),
+          !issue.mergedInto && h22(
+            "td",
+            { style: leadCell },
+            button8("\u786E\u8BA4", () => saveIssue({ issueId: issue.issueId, level: issue.level, kind: issue.kind, title: issue.title, partyClaims: issue.partyClaims, factRefs: issue.factRefs, evidenceRefs: issue.evidenceRefs, specRefs: issue.specRefs, status: "confirmed" }, "\u4E89\u70B9 " + issue.issueId + " \u5DF2\u786E\u8BA4"), busy, { "data-issue-confirm": issue.issueId }),
+            " ",
+            h22("input", { style: { ...control2, width: 120 }, "aria-label": issue.issueId + " \u6539\u9898", placeholder: "\u6539\u9898\uFF08\u7559\u7A7A=\u4FDD\u7559\u539F\u9898\uFF09", onBlur: (e) => {
+              const t2 = e.target.value.trim();
+              if (t2 && t2 !== issue.title) saveIssue({ issueId: issue.issueId, level: issue.level, kind: issue.kind, title: t2, partyClaims: issue.partyClaims, factRefs: issue.factRefs, evidenceRefs: issue.evidenceRefs, specRefs: issue.specRefs, status: issue.status }, "\u4E89\u70B9 " + issue.issueId + " \u5DF2\u6539\u9898");
+            } }),
+            " ",
+            h22(
+              "select",
+              { style: control2, "aria-label": issue.issueId + " \u5408\u5E76\u76EE\u6807", value: mergePick[issue.issueId] || "", onChange: (e) => setMergePick({ ...mergePick, [issue.issueId]: e.target.value }) },
+              [h22("option", { key: "", value: "" }, "\u5E76\u5165\u2026")].concat((issues.issues || []).filter((other) => other.issueId !== issue.issueId && !other.mergedInto).map((other) => h22("option", { key: other.issueId, value: other.issueId }, other.issueId)))
+            ),
+            mergePick[issue.issueId] && button8("\u5408\u5E76", () => saveIssue({ action: "merge", issueId: mergePick[issue.issueId], mergeIssueIds: [issue.issueId] }, "\u5DF2\u5408\u5E76 " + issue.issueId + " \u2192 " + mergePick[issue.issueId]), busy, { "data-issue-merge": issue.issueId })
+          )
+        )))
+      )
+    ),
+    issues && issues.error && h22("p", { role: "note" }, "\u4E89\u70B9\u6682\u4E0D\u53EF\u8BFB\uFF1A" + issues.error),
+    h22(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 } },
+      h22("input", { style: { ...control2, flex: 2 }, "aria-label": "\u65B0\u4E89\u70B9\u6807\u9898", placeholder: "\u7591\u95EE\u5F0F\u4E89\u70B9\u6807\u9898\uFF08\u5982\uFF1A\u8D27\u6B3E\u91D1\u989D\u662F\u5426\u5DF2\u4ED8\u6E05\uFF1F\uFF09", value: issueDraft.title, onChange: (e) => setIssueDraft({ ...issueDraft, title: e.target.value }) }),
+      h22("select", { style: control2, "aria-label": "\u4E89\u70B9\u5C42\u7EA7", value: issueDraft.level, onChange: (e) => setIssueDraft({ ...issueDraft, level: e.target.value }) }, ["core", "secondary", "background"].map((v) => h22("option", { key: v, value: v }, v))),
+      h22("select", { style: control2, "aria-label": "\u4E89\u70B9\u7C7B\u578B", value: issueDraft.kind, onChange: (e) => setIssueDraft({ ...issueDraft, kind: e.target.value }) }, ["fact", "legal", "mixed"].map((v) => h22("option", { key: v, value: v }, v))),
+      h22(
+        "select",
+        { style: control2, "aria-label": "\u4E3B\u5F20\u65B9", value: issueDraft.partyId, onChange: (e) => setIssueDraft({ ...issueDraft, partyId: e.target.value }) },
+        [h22("option", { key: "", value: "" }, "\u4E3B\u5F20\u65B9")].concat(parties2.map((p) => h22("option", { key: p.id, value: p.id }, (p.name || p.id) + "\uFF08" + (p.role || "") + "\uFF09")))
+      ),
+      h22("input", { style: { ...control2, flex: 1 }, "aria-label": "\u8BE5\u65B9\u4E3B\u5F20", placeholder: "\u8BE5\u65B9\u4E3B\u5F20\uFF08\u7167\u5F55\uFF09", value: issueDraft.claim, onChange: (e) => setIssueDraft({ ...issueDraft, claim: e.target.value }) }),
+      h22("input", { style: control2, "aria-label": "\u4E8B\u5B9E\u5F15\u7528 FID", placeholder: "FID\uFF08\u9017\u53F7\u5206\u9694\uFF09", value: issueDraft.factRefs, onChange: (e) => setIssueDraft({ ...issueDraft, factRefs: e.target.value }) }),
+      h22(
+        "label",
+        { style: { display: "inline-flex", gap: 4, alignItems: "center" } },
+        h22("input", { type: "checkbox", checked: issueDraft.candidate, onChange: (e) => setIssueDraft({ ...issueDraft, candidate: e.target.checked }) }),
+        "\u8BB0\u4E3A\u6A21\u578B\u5019\u9009"
+      ),
+      button8("\u65B0\u589E\u4E89\u70B9", addIssue, busy)
+    ),
+    notice2 && h22("p", { role: "status" }, notice2),
+    error && h22("p", { role: "alert" }, error)
+  );
+}
 function ChronologyPanel({ caseId }) {
   const DOCS = "/v1/dsh/plugin-api/api/juscite-docs";
   const [state, setState] = useState22(null), [preflight, setPreflight] = useState22(null);
@@ -82654,6 +82958,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h22(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
         h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
         tab2 === "factsheet" && h22(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
+        tab2 === "factsheet" && h22(TrialAnalysisPanel, { key: "trial-analysis-" + selected2.case.id, caseId: selected2.case.id, parties: parties2 }),
         tab2 === "chronology" && h22(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "facts" && h22(CaseFactCandidates, { key: "facts-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "analysis" && h22(CaseAnalysis, { key: selected2.case.id, caseId: selected2.case.id, onTab: setTab }),

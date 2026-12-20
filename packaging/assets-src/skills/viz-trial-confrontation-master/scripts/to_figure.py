@@ -104,11 +104,84 @@ def convert(M):
         out["scattered"]=_scattered
     return out
 
+def _selftest():
+    """--selftest：unknown 负担不默认抗辩、无争议不出组（去 els[:1] 假争点）、
+    空段不画卡但保逐段归因、ref=要件 ID 且 row=母表真实行、逐要件透传
+    （decisive/两置信/来源/方向/track/独立抗辩例外，辅助规范不误跨项）。全合成材料。"""
+    for _stream in (sys.stdout, sys.stderr):
+        try: _stream.reconfigure(encoding="utf-8")
+        except Exception: pass
+    import copy as _copy
+    element = {
+        "id": "P1-1", "name": "价款约定成立", "dispute": "有争议待证", "burden": "unknown",
+        "decisive": "是", "conf_law": "低", "conf_evid": "低", "source": "合同第4条",
+        "direction": "unknown", "prospect": "低", "court_standard": "合同成立与价款的认定标准。",
+        "claim": "已成立", "response": "—", "counter": "—", "second": "—",
+        "src": {"claim": "起诉状", "response": "答辩状"}, "independent_defense": True,
+    }
+    def base():
+        return {
+            "case": {"title": "庭审对抗分析表　·　合成件", "stance": "原告向",
+                     "procedural": {"jurisdiction": "本院有管辖权", "parties": "双方适格", "res_judicata": "无重复起诉"}},
+            "claims": [{"id": "C1", "type": "给付钱款"}],
+            "parts": [{"label": "货款给付义务", "track": "反诉", "partyId": "p-def",
+                       "claim_bases": [{"basis": "买卖合同价款请求权", "norm_type": "主要规范",
+                                        "concurrence": "无竞合", "elements": [_copy.deepcopy(element)]}]},
+                      {"label": "另一个本诉部分", "track": "本诉", "partyId": "",
+                       "claim_bases": [{"basis": "另一份辅助规范（不得跨项套用）", "norm_type": "辅助规范",
+                                        "concurrence": "不独立存在", "elements": []}]}],
+            "scope": {"maturity": "L1", "obtained": ["起诉状"], "not_obtained": ["答辩状"]},
+        }
+    checks = []
+    def expect(name, ok, got=""):
+        checks.append((name, bool(ok), got))
+    F = convert(base())
+    expect("无争议要件不出组：只出有争议待证的 P1-1（去 els[:1] 假争点）",
+           [p["id"] for p in F["parts"]] == ["P1-1"], [p["id"] for p in F["parts"]])
+    expect("burden unknown 输出 unknown/待核，不默认抗辩方",
+           F["parts"][0]["center"]["burden"] == "unknown", F["parts"][0]["center"]["burden"])
+    expect("图中 ref 为要件 ID，row 为母表真实行号",
+           F["parts"][0]["ref"] == "P1-1" and F["parts"][0]["row"] == matrix_rows(base())["P1-1"],
+           (F["parts"][0]["ref"], F["parts"][0]["row"]))
+    expect("逐要件透传 decisive/两置信/来源/方向/track/独立抗辩例外",
+           F["parts"][0]["decisive"] == "是" and F["parts"][0]["conf_law"] == "低"
+           and F["parts"][0]["conf_evid"] == "低" and F["parts"][0]["source"] == "合同第4条"
+           and F["parts"][0]["direction"] == "unknown" and F["parts"][0]["track"] == "反诉"
+           and F["parts"][0]["independent_defense"] is True,
+           {k: F["parts"][0][k] for k in ("decisive", "conf_law", "conf_evid", "source", "direction", "track", "independent_defense")})
+    expect("本要件只带自己的 claim_basis，同 part 其他辅助规范不跨项",
+           F["parts"][0]["claim_basis"]["basis"] == "买卖合同价款请求权"
+           and F["parts"][0]["claim_basis"]["norm_type"] == "主要规范",
+           F["parts"][0]["claim_basis"]["basis"])
+    absent = {row["key"]: row for row in F["parts"][0]["absent"]}
+    expect("空段不画卡但保逐段归因（未获取：答辩状）",
+           absent.get("response", {}).get("empty") is True
+           and absent.get("response", {}).get("attribution") == "（未获取：答辩状）"
+           and all(card["title"] != "抗辩方回应" for card in F["parts"][0]["cards"]),
+           absent.get("response"))
+    # 无争议-only：整份分析没有有争议待证要件 → 空图 + 说明，不伪造第一项
+    empty = _copy.deepcopy(base())
+    empty["parts"][0]["claim_bases"][0]["elements"][0]["dispute"] = "无争议"
+    F2 = convert(empty)
+    expect("无争议时给空图说明（EMPTY_NOTE），不出任何行组",
+           F2["parts"] == [] and "无有争议待证" in F2["empty_note"],
+           (len(F2["parts"]), F2["empty_note"][:20]))
+    print("  to_figure --selftest（unknown 不默认抗辩／空段归因断言）")
+    bad = 0
+    for name, ok, got in checks:
+        print(("  OK  " if ok else "  FAIL") + f"  {name}" + ("" if ok else f"（实得 {got!r}）"))
+        if not ok: bad += 1
+    print()
+    print("  全部通过" if not bad else f"  未通过：{bad} 条")
+    return 1 if bad else 0
+
 if __name__=="__main__":
     if {"-h", "--help"} & set(__import__("sys").argv[1:]):   # 只打印用法、什么都不做（原来会把 --help 当成文件名）
         getattr(__import__("sys").stdout, "reconfigure", lambda **k: None)(encoding="utf-8")
         print((__doc__ or "").strip() or "用法见本模块的 SKILL.md")
         raise SystemExit(0)
+    if "--selftest" in __import__("sys").argv[1:]:
+        raise SystemExit(_selftest())
     try:                                   # 常见输入错误（路径、JSON、编码）说人话，不甩堆栈
         __import__("_cli_errors").install()
     except ImportError:

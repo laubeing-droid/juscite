@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 20983 files, 1265661363 bytes
+# 20987 files, 1265714823 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -18967,6 +18967,8 @@ c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/asse
 e705dc70dbf4dae43a65143e44e877dc4af5d61198f237bce2c4c9ec2a358625  packaging/assets-src/skills/design-partner-review/SKILL.md
 ef006a8065f9b37d701b60018040db90d5055f2300d9cf617b9426653d50c3d7  packaging/assets-src/skills/design-partner-review/SOURCE.md
 b589c24d15a118ee518b26a72468694eef89f83634a8b7e47cc61416d908527d  packaging/assets-src/skills/design-partner-review/assets/template.docx
+705f68bc2f687a6cd9e94487ab8d6c0b9726d0682035da0c3a9af34c867ac49a  packaging/assets-src/skills/dispute-issue-identification/SKILL.md
+22c2202513fae3d323dfac8171dc96143db0e7106a5a3c5274298ec84d5a1f87  packaging/assets-src/skills/dispute-issue-identification/SOURCE.md
 306bd04c1f7aafc81e504d8c294a511e60cbda12cdb574dbeef1277a0899d4b8  packaging/assets-src/skills/dispute_and_performance_risk/SKILL.md
 3718b94cad1f945dd93e618d3dbf63221d4dca901118a832f0405d6a8a8a07b4  packaging/assets-src/skills/dispute_and_performance_risk/skill.json
 0ad48aa6b79c8fa379c3665d19ca0314071a62c44856ececd1321d3aff4a11aa  packaging/assets-src/skills/dispute_issue_identification/SKILL.md
@@ -19287,6 +19289,8 @@ c0852b4d4917c3de76ff8eca9efe4f5dbad0672beb5275d4894a94ca14653f5f  packaging/asse
 d490fa76cbfbea6bae5c7899a4742ddfe4025c766d17961c548667ba8dda835d  packaging/assets-src/skills/legal-doc-from-evidence/references/法律意见书（诉讼用）格式规范.md
 7d00cbe39a3d77f846d15f5a51e980f11f5e623fa23fa609aed412edbc157932  packaging/assets-src/skills/legal-doc-from-evidence/references/法律意见书（非诉用）格式规范.md
 a17e77ad06934753db723c676ac7bf48eb05d02337ff21ff38ed5abd48757f0f  packaging/assets-src/skills/legal-doc-from-evidence/references/知识产权专家法律意见书格式规范.md
+0c4edbb410dc28a80ffb1464f1a6e448da56b159c9a9f264aa0912058a6397e6  packaging/assets-src/skills/legal-element-extraction/SKILL.md
+b7327254d406e320e3ea20e63dbad6c235452fc264ed70d1bfb5e9e0bf590cc0  packaging/assets-src/skills/legal-element-extraction/SOURCE.md
 e994b35a4dbf5d4e7995906f379559ea803c552ae11a9c1dfb40a35df4ef12a0  packaging/assets-src/skills/legal-memo-generator/SKILL.md
 13b4352a0cbfac4a8e3b39d964db8e803f6246ce751d1cd8414df6b9b325b6c1  packaging/assets-src/skills/legal-memo-generator/skill.json
 eaa65a329d6d30d7b478a212c3bb4cffb9da48b6b3764515b0fd790debf0b89b  packaging/assets-src/skills/legal-paper-anti-ai-traces/SKILL.md
@@ -20259,8 +20263,8 @@ dee08a64a5123765608dcb6cbd8c790ce74d7765d139861c1dd6400d0ca9a82b  packaging/asse
 f344d956e6eb7c5f7a55ebc526f11cda447fab6a8dbfab080ce644e45bb0f9d5  packaging/assets-src/skills/viz-trial-confrontation-master/CHANGELOG.md
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-trial-confrontation-master/LICENSE.txt
 ad2ec142c595ce9168eca9720cd71f478206a8c412811df19a147a83cae81151  packaging/assets-src/skills/viz-trial-confrontation-master/README.md
-d8d5e35a6a0c049f928f325a0e1281a988edd129964f6c8402dd4fc2fb3aa2db  packaging/assets-src/skills/viz-trial-confrontation-master/SKILL.md
-115bcabf6fae996f54503d754dbc0e623434bf74ff695f8edf0917369ec8c79b  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
+9f6600b4c02d72b1475ea941716fc9dfb38f262815d453012bfd13cc461c1ca5  packaging/assets-src/skills/viz-trial-confrontation-master/SKILL.md
+9c877f3d7041572d120ff94caf14b1832500991bfbd15d834b3bb5b4c2b77951  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
 04f49f217bd45907f5eebc00c69ac236375b596e11d6f086128b5f85a026feca  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0001-no-sub-figures.md
 86624d16bed3b58f59e0653e9659670f9ce9a218cd640969167a4a7c08e89a22  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0002-not-for-the-court.md
 86739bd0e699022927158343bbfa7279c2ee6c1d1fd47432815e6fad441ad073  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0003-judgement-with-tags.md
@@ -20270,14 +20274,14 @@ c8aa259b1d64c629ba00f02ccde58a34b5d9c1ab5c32df67cec009474c3989c4  packaging/asse
 e821859863c13aa242f2e23fde791bcaf85f6603705838e6264fda080a5e2c07  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0007-scope-and-stance.md
 cd02635be0f79153d1a7262c97db31e75db1c157799589d5b0e23ec208f694d1  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/README.md
 ab157dea1bf55a9b49768a85506058519763235d968cab8a8f0a268b3757a8c8  packaging/assets-src/skills/viz-trial-confrontation-master/examples/matrix-input.json
-da7cff87b906b18016313ffeb3a0631c498e955c16ae5f2a11904a5327acbbbb  packaging/assets-src/skills/viz-trial-confrontation-master/references/casefile-guide.md
-d1075b3551f2746548b17ed770db806d705e85b6b85db044e9704bce9c2a2e2f  packaging/assets-src/skills/viz-trial-confrontation-master/references/extraction.md
+9a8da6b8196d7c45ceb3fbc19014cba10b72f82509bd26e1cd704b446d4076d2  packaging/assets-src/skills/viz-trial-confrontation-master/references/casefile-guide.md
+04e97d72e58747c3ef4ea88d93d5f71a058b5dc5e7d6be9b39030d965c44bf37  packaging/assets-src/skills/viz-trial-confrontation-master/references/extraction.md
 c73597ab3c4c867a398c4746cf5baf7b641dd4e583477f52d9727e05ac75db8b  packaging/assets-src/skills/viz-trial-confrontation-master/references/faq.md
-0354b09f8b3e1bc6d0166375b45077ad32e830b957d9d1e75d181c4525c6ec31  packaging/assets-src/skills/viz-trial-confrontation-master/references/intake.md
+45d663cc7ceac838deb2df4ab89337c6e41c53c35f47223ed951a81a6774f43a  packaging/assets-src/skills/viz-trial-confrontation-master/references/intake.md
 4f5cb26de87b5e8f0b3b6dbf6bec7f8a952675af16fe3478c05e6647e39038cc  packaging/assets-src/skills/viz-trial-confrontation-master/references/layout-constraints.md
 8fe38c3dc395730d7441ebc9d526d2e891ffa049800be5ea7e6d14fc0aba7af6  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/_cli_errors.py
 f8f3a41d62353252400df539f2437fdf72113b11c26162a1aea74b6631fb8672  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/build_matrix.py
-5141153410a8495e920e819cb695419cde1e723e13799100b6605ac6fb01db95  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_claims.py
+72e6479c62943001d4d3384752508412df94d9e692167d999174816dd4a92b50  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_claims.py
 f5f1da43ee73febf16babddaed5146b59275e210cd76dc2cff6c8a2f92d8209c  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/check_figure.py
 96adb2d5a54795df66fea64adc3a364bcbf84272beacef75a92e720ebbb276e2  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/geom.py
 aed6be396ca496bc4b08ae4071088c342286bf73301df156de7c96cfbb06ed5a  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/ingest.py
@@ -20286,7 +20290,7 @@ e122d8d72fe4d15c3e033b6c572952d971283265b6025c65554cc43782b61a34  packaging/asse
 3d665f701a1a8a2dc0609b91c4cea141ffce1a529d80f3dc75402b65cf3dc344  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/raster_fallback.py
 c9418c19feb7b2739851f99f47f3ada745965761fe7a06ea722bd26f84804f32  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/rasterize.py
 61636092ed5d811edc1071c2117ae671829258d07c2f6939cdbe03e73d3d42a9  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/render_main.py
-7bae58a7c93efc0f18ed963672b0333683c66fabaf05a5e43fd253c01ace1b83  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py
+a62f2d2fb04d822723ee926ae67adb769f103c14592ec5b726f1c98e86c8af92  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py
 69545b9f9d0b52afe6f2e7f1d9d38c94463434f603ece42a53e58d89771c96f6  packaging/assets-src/skills/viz-trial-confrontation-master/tests/arrow_geom_check.py
 4484a8890a275d9807b77e40b606c130bb5312f66e4ec6d47a710c335b3feace  packaging/assets-src/skills/viz-trial-confrontation-master/tests/break_tests.py
 e9b168de8a050a2a2edb680c762538d89c0c6593f8279a0d4968ceed22de4e63  packaging/assets-src/skills/viz-trial-confrontation-master/tests/cli_checks.py
