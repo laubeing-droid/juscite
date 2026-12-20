@@ -1209,6 +1209,7 @@ import { registerBrowserTool } from './browser.js'
 import { registerComputerUse } from './computer-use.js'
 import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import {createChannelsService,mountChannelRoutes} from './channels.js'
+import {createCommunityService} from './community.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
 
@@ -2057,6 +2058,21 @@ export async function apply(ctx, config = {}) {
       }
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
+
+  // ── P01-W05（A0589）：社区页（帮助叶子）——URL 只读现配置 community.url，
+  // 无配置 {enabled:false} 且 0 远程请求；取图经现出站闸（assertOutbound）+
+  // guardedFetch（registerVideo 注入款），redirect:'error'、同 origin、12s 取消、
+  // 5MB 流式上限、图片 MIME 白名单；只挂 GET /community，释放经 ctx.effect。──
+  const community = createCommunityService({
+    config,
+    authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
+    fetchExternal(url, init) {
+      ctx.connection.assertOutbound(new URL(url).hostname)
+      return guardedFetch(url, init)
+    },
+  })
+  ctx.effect(() => () => community.close())
+  apiRoute('/community', ['GET', 'HEAD'], async request => json(await community.get(request)))
 
   // ── P11-W06 派生工作区 HTTP 面（UI「派生成品」栏 / GUI 保存按钮；用户动作才改
   // 编辑目标/另存许可/显式复制；路由只转调同一 derivedDocuments / researchDelivery）。──

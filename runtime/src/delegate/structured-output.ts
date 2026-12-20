@@ -1,4 +1,5 @@
 import type { Api, Model, SimpleStreamOptions, AssistantMessageEventStream } from '@earendil-works/pi-ai';
+import { createHash } from 'node:crypto';
 import { RuntimeApiError } from '../contract/types.js';
 import { applyResponseSchema, type ResponseSchemaSpec, type SchemaEndpointFormat } from './structured-output-payload.js';
 
@@ -15,6 +16,10 @@ export interface StructuredOutput {
 export interface StructuredCall extends StructuredRequest {
   disableNativeSearch?: boolean;
   reportStructuredOutput?: (value: StructuredOutput) => void;
+  /** P01-W05（A0592）：发前 body 摘要观察（A1176 schema 改写后的最终 JSON body
+   * 的 bytes/sha256）。只交摘要、无原文留存；非结构化请求不挂此钩子（审计摘要
+   * 是该明确功能的必要字段，其余请求不加自审中间件）。每次发送尝试各报一次。 */
+  onRequestSummary?: (summary: { bytes: number; sha256: string }) => void;
 }
 
 function invalid(): never {
@@ -111,6 +116,12 @@ export async function structuredStream(
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw failure('structured_output_unavailable');
         const next = applyResponseSchema(value as Record<string, unknown>, strict, call.responseSchema);
         applied = true;
+        // P01-W05（A0592）：schema 改写后的最终 body 发前摘要（bytes/sha256）；
+        // 这是发前观察面，不等于网络已送达——对账由 response_received/error 完成。
+        if (call.onRequestSummary) {
+          const encoded = Buffer.from(JSON.stringify(next), 'utf8');
+          call.onRequestSummary({ bytes: encoded.byteLength, sha256: createHash('sha256').update(encoded).digest('hex') });
+        }
         return next;
       }} : ordinary);
     } catch (error) {

@@ -660,6 +660,9 @@ function main(): void {
     if (skillRoots.length > 0) process.env.JUSCITE_SKILL_ROOTS = skillRoots.join(delimiter);
   }
   let assertPluginOutbound = (_domain: string): void => { throw new Error('outbound policy unavailable'); };
+  // P01-W05（A0591）：出站运输层 gate 的卸载柄（重装先卸旧；进程退出还原
+  // globalThis.fetch，订阅/controller 不跨装配泄漏）。
+  let uninstallFetchGate: (() => void) | undefined;
   const dshHost = new DshPluginHost({
     assertOutbound: (domain) => assertPluginOutbound(domain),
     ...(hostKeychain ? { keychain: hostKeychain } : {}),
@@ -805,10 +808,14 @@ function main(): void {
     },
     // #165 S2：Pi 模型出站的飞行模式闸回接缝（http-server 宿主装配 airplane
     // 模块后回调注入；mcpProvider.setAssertOutbound 同款两段式惯例）。
-    setPiOutboundGate: (gate) => {
+    // P01-W05（A0591）：同一回调把闸的当前网络信号 getter 接给委托（离线中止
+    // 在途回合，不自动换云商/重发）与运输层（AbortSignal.any 组合）；重装先卸
+    // 旧 gate（重复开关/重启装配无泄漏），进程退出经 uninstall 还原。
+    setPiOutboundGate: (gate, airplane) => {
       assertPluginOutbound = gate;
-      piDelegate?.setOutboundGate(gate);
-      installOutboundFetchGate(gate);
+      piDelegate?.setOutboundGate(gate, airplane);
+      uninstallFetchGate?.();
+      uninstallFetchGate = installOutboundFetchGate(gate, airplane ? () => airplane.signal() : undefined);
     },
   });
 
@@ -921,6 +928,13 @@ function main(): void {
       // disposable
     }
     // #165 S2：codex 执行器随旧核退役，无子进程需要 reap（Pi 进程内自持）。
+    // P01-W05（A0591）：退出时卸出站运输层 gate（还原 globalThis.fetch），退订。
+    try {
+      uninstallFetchGate?.();
+      uninstallFetchGate = undefined;
+    } catch {
+      // disposable
+    }
   };
   process.on('exit', closeRuntimeHandles);
   let shutdown: Promise<void> | undefined;

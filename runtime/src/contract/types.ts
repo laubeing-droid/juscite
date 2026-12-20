@@ -212,6 +212,14 @@ export interface TurnClassification {
   questions: unknown[];
 }
 
+/** P01-W05（A0592）：通用请求关联元数据（turn 创建面可选字段）。只放通用关联
+ * 字段——correlationId（调用方作业关联键）+ ownerRef（调用方归属引用）；
+ * 不放姓名/路径/token 等隐私业务字段。审计行按它与回合终态对账。 */
+export interface TurnRequestMetadata {
+  correlationId: string;
+  ownerRef: string;
+}
+
 /** Discriminator is `kind`; fields are FLAT (no payload sub-object). */
 export interface TurnItem {
   id: string;
@@ -236,6 +244,9 @@ export interface TurnItem {
   memoryPolicy?: 'none';
   /** P06-W05（A1177）：可选原生 Decision 分类请求，随 user_message 持久化；缺省零改动。 */
   classification?: TurnClassification;
+  /** P01-W05（A0592）：通用请求关联元数据，随 user_message 持久化（排队重放/
+   * 重启恢复后仍随回合传递）；仅 correlationId/ownerRef 两个通用关联字段。 */
+  requestMetadata?: TurnRequestMetadata;
   background?: boolean;
   budget?: import('../delegate/types.js').TurnBudget;
   // #101 会话引用批注: the quoted fragments + annotations ride the turn body

@@ -1,6 +1,6 @@
 /** Calendar adapters only. Court-notice facts remain in board.js; dependencies stay independent. */
 import { randomUUID } from 'node:crypto'
-import { BoardApiError } from './board.js'
+import { BoardApiError, createScheduleBoardService } from './board.js'
 const fail=(code,message,status=400)=>{throw new BoardApiError(code,message,status)}
 const dateOk=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value
 const addDays=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
@@ -63,8 +63,45 @@ export function clearHearingOverride(db,hearingId){
   return{ok:true,hearingId,restored:true}
 }
 
-/** RFC5545 library parser. Imported events remain external until an explicit court-notice registration. */
-export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
+/* ---- P01-W05（A0470）渠道确认创建日程：同表 kind='event'，外部来源键幂等 ----
+ * channel:<sourceChannel>:<pendingId> 记录在该行 source_key（该列现仅庭期覆盖
+ * 语义使用，kind='event' 行未占用）。确认超时重试按键命中返回已存在记录
+ * （created:false），同确认只落一条真实日程；due/start 无效即拒绝（真实日历
+ * round-trip，同 board /events 口径）。行写入复用 createScheduleBoardService
+ * （同一创建实现，不复制第二份）；本函数只包幂等与键登记。 */
+const isoEventTimeOk=v=>typeof v==='string'&&!Number.isNaN(Date.parse(v))
+ &&(!/^\d{4}-\d{2}-\d{2}T/.test(v)||new Date(`${v.slice(0,10)}T00:00:00Z`).toISOString().slice(0,10)===v.slice(0,10))
+export function createEvent(db,input){
+ const title=typeof input?.title==='string'?input.title.trim():''
+ if(!title)fail('validation_error','event needs a non-empty string title')
+ const start=typeof input?.start==='string'?input.start.trim():''
+ if(!isoEventTimeOk(start))fail('validation_error','event start must be an ISO datetime string')
+ const end=input?.end===undefined||input?.end===null?undefined:typeof input.end==='string'?input.end.trim():NaN
+ if(end!==undefined&&(typeof end!=='string'||!isoEventTimeOk(end)))fail('validation_error','event end must be an ISO datetime string')
+ if(typeof end==='string'&&end<start)fail('validation_error',`event end ${end} < start ${start} (half-open segment convention; negative segment rejected)`)
+ const remindLeadMinutes=input?.remindLeadMinutes
+ if(remindLeadMinutes!==undefined&&(typeof remindLeadMinutes!=='number'||!Number.isFinite(remindLeadMinutes)||remindLeadMinutes<0||remindLeadMinutes>1440))fail('validation_error','event remindLeadMinutes must be a number in [0, 1440]')
+ const channel=typeof input?.sourceChannel==='string'?input.sourceChannel.trim():''
+ const pendingId=typeof input?.pendingId==='string'?input.pendingId.trim():''
+ if(Boolean(channel)!==Boolean(pendingId))fail('validation_error','外部来源键需要 sourceChannel 与 pendingId 成对提供')
+ const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const value=action();db.exec('COMMIT');return value}catch(error){db.exec('ROLLBACK');throw error}}
+ return transaction(()=>{
+  if(channel&&pendingId){
+   const key=`channel:${channel}:${pendingId}`
+   const existing=db.prepare("SELECT id FROM schedule_event WHERE kind='event' AND source_key=?").get(key)
+   if(existing){
+    const row=db.prepare("SELECT * FROM schedule_event WHERE id=? AND kind='event'").get(existing.id)
+    return{ok:true,created:false,event:{id:row.id,title:row.title,start:row.start,end:row.end,remindLeadMinutes:row.remind_lead_minutes}}
+   }
+   const created=createScheduleBoardService(db).create({title,start,...(typeof end==='string'?{end}:{}) ,...(typeof remindLeadMinutes==='number'?{remindLeadMinutes}:{})})
+   db.prepare("UPDATE schedule_event SET source_key=? WHERE id=? AND kind='event'").run(key,created.id)
+   return{ok:true,created:true,event:created}
+  }
+  return{ok:true,created:true,event:createScheduleBoardService(db).create({title,start,...(typeof end==='string'?{end}:{}),...(typeof remindLeadMinutes==='number'?{remindLeadMinutes}:{})})}
+ })
+}
+
+/** RFC5545 library parser. Imported events remain external until an explicit court-notice registration. */export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
   const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const value=action();db.exec('COMMIT');return value}catch(error){db.exec('ROLLBACK');throw error}}
   const componentOf=text=>{try{const value=new ICAL.Component(ICAL.parse(text));if(value.name!=='vcalendar')throw Error();return value}catch{fail('calendar_ics_invalid','文件不是有效的 VCALENDAR；未导入任何记录')}}
   const importIcs=(text,sourceId='file-import',replace=false)=>{
@@ -254,6 +291,9 @@ export function mountCalendarFace(ctx,options){
     return{ok:true,...rows,hearings:hearingRows.filter(authorized),events,external:external.events,issues:external.issues,deadlines:allDeadlines.filter(authorized).map(row=>({...row,kind:'deadline'})),tasks,sourceStatus:{todo:taskStatus,hearing:'available'},days,calendars,culture:calendarCulture(selected,Solar),aggregationEnd:addDays(selected,6)}
   })
   boardRoute('/ics/import',['POST'],async request=>{const body=await readBody(request);return(await calendar()).importIcs(body?.text)})
+  // P01-W05（A0470）：渠道确认创建日程叶子路由——外部来源键幂等（同确认重试
+  // 只落一条），真实日历校验同 /events 口径；行写入复用同一 board 服务。
+  boardRoute('/events/confirm',['POST'],async request=>createEvent(db,await readBody(request)))
   boardRoute('/ics/export',['GET','HEAD'],async request=>({ok:true,fileName:'juscite-calendar.ics',contentType:'text/calendar; charset=utf-8',text:(await calendar()).exportIcs(null,await options.visible(request,'hearing',null,true))}))
   let connections
   const connected=async()=>connections||(connections=createCalendarConnections({db,hearings,calendar:await calendar(),dav:options.dav||await import('tsdav'),keychain:ctx.keychain,authorize:options.authorize||((request,stepUp)=>ownerRead('/v1/dsh/plugin-api/api/juscite-workspace/access/authorize',request,stepUp)),assertOutbound:domain=>ctx.connection.assertOutbound(domain),...(options.fetchRemote?{fetch:options.fetchRemote}:{})}))

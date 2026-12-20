@@ -838,6 +838,9 @@ export class PiDelegate implements TurnDelegate {
   private readonly closedTurns = new Set<string>();
   /** M21 飞行模式闸（http-server 宿主装配两段式回接；undefined=未接） */
   private outboundGate?: PiOutboundGate;
+  /** P01-W05（A0591）：飞行模式当前网络信号 getter（闸换代后返回新信号；
+   * undefined=宿主未接，离线中止路径不激活，行为与先前逐位一致）。 */
+  private airplane?: { signal(): AbortSignal | undefined };
   /** 请求级工具目录刷新缝（S3 面占位：S2 恒空目录）。S3 接线=serve-entry 传
    * toolDirectory（pi-tool-catalog.liveDirectory），opts.tools 保留为探针静态
    * 注入缝（在场时优先=目录真源可替换）。 */
@@ -916,9 +919,12 @@ export class PiDelegate implements TurnDelegate {
   }
 
   /** M21 出站闸回接缝（宿主装配后调用；同 mcpProvider.setAssertOutbound）——
-   * 转发给供应商集合（闸活在供应商流入口）。 */
-  setOutboundGate(gate: PiOutboundGate | undefined): void {
+   * 转发给供应商集合（闸活在供应商流入口）。P01-W05（A0591）：可选第二参
+   * airplane=当前网络信号 getter——在途回合的模型请求组合该信号，开闸同步中止；
+   * 离线中止的回合以具名 policy_blocked 结束，不自动换云商/重发。 */
+  setOutboundGate(gate: PiOutboundGate | undefined, airplane?: { signal(): AbortSignal | undefined }): void {
     this.outboundGate = gate;
+    this.airplane = airplane;
     this.bundle?.setOutboundGate(gate);
   }
 
@@ -971,7 +977,10 @@ export class PiDelegate implements TurnDelegate {
             });
             live.routed = { steer: 0, follow_up: 0 };
           }
-          const signals = [live?.input.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
+          // P01-W05（A0591）：飞行模式当前网络信号并入每步模型请求信号链——开闸
+          // 同步中止在途请求；具名离线原因在 execute 终态侧映射（不自动换云商/重发）。
+          const airplaneSignal = this.airplane?.signal?.();
+          const signals = [live?.input.signal, options?.signal, airplaneSignal].filter((signal): signal is AbortSignal => Boolean(signal));
           // Keep the per-turn snapshot outside the cached agent and committed transcript.
           if (live?.preferences) {
             const [first, ...rest] = context.messages;
@@ -989,6 +998,21 @@ export class PiDelegate implements TurnDelegate {
               disableNativeSearch: live.input.toolPolicy !== undefined || live.input.documentContext !== undefined,
               allowSchemaFallback: live.input.allowSchemaFallback,
               reportStructuredOutput: live.input.reportStructuredOutput,
+              // P01-W05（A0592）：A1176 schema 改写后的最终 body 摘要随 turn/step
+              // 元数据发 request_summary；不保存完整 body/headers/token。
+              onRequestSummary: (summary) => {
+                if (live) {
+                  this.stage(live, 'request_summary', {
+                    ...summary,
+                    stepIndex: live.stepNo,
+                    model: model.id,
+                    ...(live.input.requestMetadata ? {
+                      correlationId: live.input.requestMetadata.correlationId,
+                      ownerRef: live.input.requestMetadata.ownerRef,
+                    } : {}),
+                  });
+                }
+              },
             } : (live?.input.documentContext ? { disableNativeSearch: true } : {})),
             ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
             admissionObserver: { start() { if (step) step.admitted = true; }, end() {} },
@@ -1738,6 +1762,9 @@ export class PiDelegate implements TurnDelegate {
       if (input.signal.aborted) onAbortSettle();
       else input.signal.addEventListener('abort', onAbortSettle, { once: true });
     });
+    // P01-W05（A0591）：回合开始时飞行模式网络信号的 abort 基线——结束时才 abort
+    // =在途被离线闸中止；开始时已 abort=发前闸拒（出站闸 policy_blocked 原路径）。
+    const airplaneAbortedAtStart = this.airplane?.signal?.()?.aborted === true;
 
     try {
       if (input.signal.aborted) return;
@@ -1782,6 +1809,13 @@ export class PiDelegate implements TurnDelegate {
       // abortSettle 已赢（用户中止/护栏）——静默返回，TurnManager 以信号收敛
       // aborted 终态（委托不抢唯一终态归属）。
       if (live.finished || input.signal.aborted) return;
+      // P01-W05（A0591）：模型请求被飞行模式闸中止——回合开始时网络信号未 abort、
+      // 结束时已 abort 且非用户中止 → 具名 policy_blocked 结束本次 turn；不自动
+      // 换云商/重发（TurnManager 落 failed 终态；用户取消/超时仍按原原因）。
+      const airplaneSignal = this.airplane?.signal?.();
+      if (airplaneSignal?.aborted && !airplaneAbortedAtStart && !input.signal.aborted) {
+        throw Object.assign(new Error('policy_blocked: airplane mode aborted the in-flight model request'), { code: 'policy_blocked' });
+      }
       if (guardError) throw guardError;
       const final = live.finalAssistant;
       if (input.responseSchema && final?.stopReason === 'stop' &&

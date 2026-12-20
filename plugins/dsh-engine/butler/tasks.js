@@ -440,6 +440,28 @@ export function createTasksBoardService(db, deps = {}) {
 
     create(input) {
       const now = Date.now()
+      // P01-W05（A0470）：外部来源键幂等——渠道助理（sourceChannel+pendingId）
+      // 在 owner 事务内按 origin 唯一索引查重，命中返回已存在记录（同确认超时
+      // 重试只留一条真实待办）；不跨插件私写 SQLite（写仍在本 owner 服务内）。
+      const channel = typeof input.sourceChannel === 'string' ? input.sourceChannel.trim() : ''
+      const pendingId = typeof input.pendingId === 'string' ? input.pendingId.trim() : ''
+      if (channel && pendingId) {
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const originKey = { kind: `channel:${channel}`, id: pendingId, action: 'confirm' }
+          const previous = db.prepare('SELECT * FROM tasks WHERE origin_kind=? AND origin_id=? AND origin_action=?')
+            .get(originKey.kind, originKey.id, originKey.action)
+          if (previous) { db.exec('COMMIT'); return { ...rowToTask(previous), created: false } }
+          const id = `task_${randomUUID()}`
+          db.prepare(
+            `INSERT INTO tasks (id, title, status, due, thread_id, case_id, source, priority, origin_kind, origin_id, origin_action, created_at, updated_at)
+             VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(id, input.title, input.due ?? null, input.threadId ?? null, input.caseId ?? null,
+            input.source ?? 'manual', input.priority ?? 'normal', originKey.kind, originKey.id, originKey.action, now, now)
+          db.exec('COMMIT')
+          return this.get(id)
+        } catch (error) { db.exec('ROLLBACK'); throw error }
+      }
       const id = `task_${randomUUID()}`
       db.prepare(
         `INSERT INTO tasks (id, title, status, due, thread_id, case_id, source, priority, created_at, updated_at)
@@ -769,6 +791,13 @@ export function mountTasksFace(ctx, config, deps = {}) {
         throw new TasksApiError('validation_error', 'task threadId must be a string', 400)
       }
       if (b.priority !== undefined && !PRIORITIES.includes(b.priority)) throw new TasksApiError('validation_error', '待办优先级无效')
+      // P01-W05（A0470）：外部来源键（sourceChannel+pendingId）必须成对出现且为
+      // 非空字符串；带键走幂等 create（命中返回已存在记录 created:false）。
+      const sourceChannel = typeof b.sourceChannel === 'string' ? b.sourceChannel.trim() : ''
+      const pendingId = typeof b.pendingId === 'string' ? b.pendingId.trim() : ''
+      if (Boolean(sourceChannel) !== Boolean(pendingId)) {
+        throw new TasksApiError('validation_error', '外部来源键需要 sourceChannel 与 pendingId 成对提供', 400)
+      }
       const caseId = typeof b.caseId === 'string' && b.caseId.trim() ? b.caseId.trim() : undefined
       await svc.requireCaseRef(caseId ?? null, request)
       const task = svc.create({
@@ -778,6 +807,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
         ...(caseId ? { caseId } : {}),
         priority: b.priority ?? 'normal',
         ...(typeof b.source === 'string' && b.source.trim() ? { source: b.source.trim() } : {}),
+        ...(sourceChannel && pendingId ? { sourceChannel, pendingId } : {}),
       })
       svc.audit('task.add', task.id, { title: task.title, caseId: task.caseId })
       await svc.syncTodos(task.caseId, request)

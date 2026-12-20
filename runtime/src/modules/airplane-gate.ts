@@ -80,9 +80,16 @@ export interface AirplaneState {
 /** 宿主装配注入的审计联动（M19 哈希链 append；缺失 = 变更不落链，模块照常启动）。 */
 export type AirplaneAuditAppend = (input: { kind: string; subject?: string; payload?: unknown }) => unknown;
 
+/** P01-W05（A0591）：仅状态变化的订阅回调（状态重复写入不通知）。 */
+export type AirplaneStateListener = (state: AirplaneState) => void;
+
 /** 离线闸（模块自有 DB 的唯一写者）。 */
 export class AirplaneGateStore {
   private readonly db: Database.Database;
+  /** A0591：当前网络代际 controller——开闸同步 abort（在途远端请求及时取消），
+   * 关闸换新（新请求不再拿到已 abort 的旧信号）。DB 仍是唯一状态正本。 */
+  private networkController = new AbortController();
+  private readonly listeners = new Set<AirplaneStateListener>();
 
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -112,14 +119,46 @@ export class AirplaneGateStore {
   }
 
   set(input: { enabled: boolean; reason?: string }): AirplaneState {
+    const previous = this.get().enabled;
     this.db
       .prepare('UPDATE airplane_state SET enabled = ?, reason = ?, updated_at = ? WHERE id = 1')
       .run(input.enabled ? 1 : 0, input.reason ?? null, Date.now());
-    return this.get();
+    const state = this.get();
+    // A0591：仅状态变化才通知/换代——重复写同状态不通知、不 abort、不换代。
+    if (state.enabled !== previous) {
+      if (state.enabled) {
+        // 开闸：同步 abort 当前网络 controller（在途远端 HTTP 立即可取消）。
+        this.networkController.abort();
+      } else {
+        // 关闸：换新 controller——未来在线请求拿未 abort 的新信号。
+        this.networkController = new AbortController();
+      }
+      for (const listener of this.listeners) {
+        try {
+          listener(state);
+        } catch (error) {
+          process.stderr.write(`[juscite runtime] airplane state listener failed: ${error instanceof Error ? error.message : String(error)}\n`);
+        }
+      }
+    }
+    return state;
   }
 
   isOffline(): boolean {
     return this.get().enabled;
+  }
+
+  /** A0591：仅状态变化订阅（重复状态写入不回调）；返回退订函数。 */
+  onStateChange(listener: AirplaneStateListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** A0591：当前网络代际信号——运输层用 AbortSignal.any 与调用者 signal 组合。 */
+  networkSignal(): AbortSignal {
+    return this.networkController.signal;
   }
 
   /**
@@ -136,7 +175,14 @@ export class AirplaneGateStore {
     return { allowed: true };
   }
 
+  /** A0591：dispose 清订阅并 abort 网络 controller（宿主关闭路径）。 */
+  dispose(): void {
+    this.listeners.clear();
+    if (!this.networkController.signal.aborted) this.networkController.abort();
+  }
+
   close(): void {
+    this.dispose();
     this.db.close();
   }
 }

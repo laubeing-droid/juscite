@@ -52,6 +52,23 @@ export function outboundPromptText(packet){
  return ['【已签副本引用】'+copies.join('；'),'【清洁标题】'+titles.join('；'),'【复核派生文字】',String(packet.derivedText??'')].join('\n')
 }
 
+/** P01-W05（A0592）：工具输出内嵌隐私报告按真实工具调用 ID 去重合并——同一
+ * report 在嵌套输出重复出现只计一次；模型正文写出来的 "report" 不是引擎报告，
+ * 本函数只接受带真实 callId 的条目。 */
+export function mergePrivacyToolReports(reports){
+ if(!Array.isArray(reports))return []
+ const seen=new Map()
+ for(const item of reports){
+  if(!item||typeof item!=='object')continue
+  const callId=typeof item.callId==='string'&&item.callId.trim()?item.callId.trim():null
+  if(!callId)continue
+  if(!seen.has(callId))seen.set(callId,{callId,...item})
+ }
+ return [...seen.values()]
+}
+
+const MODEL_TURN_RESULTS=new Set(['prepared','transport_attempted','response_received','error'])
+
 const mountedPrivacyControls=new WeakMap()
 
 /** 同插件内其它模块（intake/research）在请求期取当前挂载的 privacy-control 服务。 */
@@ -61,6 +78,41 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
  const shutdown=new AbortController(),prepared=new Map(),outboundReceipts=new Map()
 
  const rules=createPrivacyRulesOwner(documentReview),vault=createPrivacyVaultCompatibility({dataDir,keychain}),{store,cipher,audit}=vault,pendingReview=new Map(),legacyReviews=new Map()
+ // P01-W05（A0592）：隐私专项审计行（沿用现 audit_events 表与写入点，不建新表）。
+ // requestId/turnId/step/provider/model/scenario/规则版本/来源revision/分类计数/
+ // 结果（prepared｜transport_attempted｜response_received｜error）；引擎报告只取
+ // 真实已签交付的公开结果，拿不到标 report_unavailable；不存完整 body/headers/token。
+ const modelTurnAudit=entry=>{
+  if(!entry||typeof entry!=='object')fail('privacy_audit_entry_invalid')
+  if(!MODEL_TURN_RESULTS.has(entry.result))fail('privacy_audit_result_invalid')
+  const requestId=typeof entry.requestId==='string'&&entry.requestId.trim()?entry.requestId.trim():null
+  const turnId=typeof entry.turnId==='string'&&entry.turnId.trim()?entry.turnId.trim():null
+  if(!requestId&&!turnId)fail('privacy_audit_subject_invalid')
+  const summary=entry.summary&&typeof entry.summary==='object'
+   &&Number.isSafeInteger(entry.summary.bytes)&&entry.summary.bytes>=0
+   &&typeof entry.summary.sha256==='string'&&/^[0-9a-f]{64}$/.test(entry.summary.sha256)
+   ?{bytes:entry.summary.bytes,sha256:entry.summary.sha256}:null
+  const engineReport=entry.engineReport&&typeof entry.engineReport==='object'
+   &&Array.isArray(entry.engineReport.documentIds)&&entry.engineReport.documentIds.length
+   ?{documentIds:[...new Set(entry.engineReport.documentIds.map(id=>String(id)).filter(Boolean))]}
+   :'report_unavailable'
+  audit('privacy.model.turn',requestId||turnId,{
+   requestId,turnId:turnId??null,
+   result:entry.result,
+   step:Number.isSafeInteger(entry.step)?entry.step:null,
+   provider:typeof entry.provider==='string'?entry.provider:null,
+   model:typeof entry.model==='string'?entry.model:null,
+   scenario:typeof entry.scenario==='string'&&entry.scenario.trim()?entry.scenario.trim():'unreviewed_input',
+   rulesRevision:Number.isSafeInteger(entry.rulesRevision)?entry.rulesRevision:null,
+   sourceRevision:typeof entry.sourceRevision==='string'?entry.sourceRevision:null,
+   counts:entry.counts&&typeof entry.counts==='object'?entry.counts:null,
+   summary,
+   engineReport,
+   attempts:Number.isSafeInteger(entry.attempts)&&entry.attempts>0?entry.attempts:1,
+   detail:typeof entry.detail==='string'?entry.detail.slice(0,200):null,
+  })
+  return{ok:true,requestId,turnId}
+ }
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='revision'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='migration_source_id'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN migration_source_id TEXT')
  store.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS pending_migration_once ON pending_ai_request(migration_source_id) WHERE migration_source_id IS NOT NULL')
@@ -155,6 +207,14 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    const saved=await savePayload(value,payload,'privacy.pending.outbound.confirm')
    const stored={...receipt,pendingRevision:saved.revision,cancelledAt:null}
    outboundReceipts.set(receipt.requestId,{pendingId:value.id,issuedAt,cancelledAt:null,receipt:stored})
+   // P01-W05（A0592）：回执签发=prepared，不是已发送——审计行如实区分（后续
+   // transport_attempted/response_received/error 由真实回合尝试与 request_summary 对账）。
+   let rulesRevision=null
+   try{rulesRevision=Number.isSafeInteger((await rules.list()).revision)?(await rules.list()).revision:null}catch{rulesRevision=null}
+   modelTurnAudit({requestId:receipt.requestId,turnId:null,scenario:'reviewed_delivery',
+    rulesRevision,sourceRevision:String(value.revision),result:'prepared',
+    engineReport:{documentIds:copies.map(copy=>copy.documentId)},
+    detail:'outbound receipt issued; nothing sent yet'})
    return{pending:saved,outboundReceipt:stored,ready:true,automaticCloudSend:false,requiresHumanConfirmation:true}
   },
   async cancelOutbound(input){
@@ -345,9 +405,13 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    const checked=payload.attachments.length?await service.preflight({pendingId:value.id},request):{ready:true,items:[]}
    const attachments=checked.items.map(({source,delivery})=>({sourceId:source.id,delivery}))
    if(!checked.ready||attachments.some(({delivery})=>!delivery.downloadUrl))return{pending:dto(value),review,attachments,ready:false,requiresAttachmentReview:true}
-   audit('privacy.pending.local-delivery',value.id,{attachmentCount:attachments.length});return{pending:dto(value),review,attachments,ready:true,automaticCloudSend:false}
+   // P01-W05（A0592）：resumePending 只完成本机交付=prepared，不是已发送——不提前标已发送。
+   audit('privacy.pending.local-delivery',value.id,{attachmentCount:attachments.length,result:'prepared'});return{pending:dto(value),review,attachments,ready:true,automaticCloudSend:false}
   },
   async deletePending(input,request){const value=row(input.id);if(current(value)){if(input.expectedRevision!==value.revision)fail('privacy_pending_revision_conflict',409);const payload=await decode(value);if(payload.review?.documentId){try{await invokePrivacy('document-cancel',{documentId:payload.review.documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure}}}else if(legacyReviews.has(value.id)){try{await invokePrivacy('document-cancel',{documentId:legacyReviews.get(value.id).documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure}legacyReviews.delete(value.id)}if(pendingReview.has(input.id))fail('privacy_pending_review_busy',409);store.deletePending(value.id);audit('privacy.pending.delete',value.id);return{deleted:true}},
+  /** P01-W05（A0592）：回合尝试的审计行写入点（intake 按真实终态回写
+   * response_received/error；transport_attempted 行由 request_summary 订阅落）。 */
+  recordModelTurn:entry=>modelTurnAudit(entry),
   audits:()=>({items:store.db.prepare('SELECT id,kind,subject,created_at AS createdAt,payload_json AS counts FROM audit_events ORDER BY created_at DESC LIMIT 500').all()}),
   async close(){shutdown.abort();prepared.clear();await Promise.allSettled([...pendingReview.values()]);await sources.drain?.();await scopes.close();await rules.close();vault.close()},
  };return service
@@ -358,6 +422,18 @@ export function mountPrivacyControlRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_
  const invokePrivacy=async(action,input,request,options)=>{if(options?.rulesSnapshot)return privacyService.submitReview(input,request,{textReview:action==='review-submit',rulesSnapshot:options.rulesSnapshot});const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)throw Object.assign(new PrivacyRulesError(value.error||'privacy_operation_failed',response.status),{running:value.running});return value}
  let service
  const sources=mountPrivacySourceRoutes(ctx,{dataDir,privacyService,getRuleSnapshot:(source,input,request)=>service.scopes.snapshot(source,input,request)});service=createPrivacyControl({dataDir,keychain:ctx.keychain,modelText:ctx.modelText,documentReview,invokePrivacy,sources,privacyService})
+ // P01-W05（A0592）：发前观察对账——runtime request_summary（A1176 schema 改写后
+ // 最终 body 的 bytes/sha256，随 turn/step 与通用关联元数据发布）落 transport_attempted
+ // 审计行；仅带 correlationId 的审计回合落行（其余回合零新中间件）。该行是发前观察，
+ // 不等于网络已送达——终态由 response_received/error 行对账。
+ ctx.effect(()=>ctx.on('pipeline_stage',ev=>{
+  if(ev?.stage!=='request_summary')return
+  const details=ev?.details
+  const correlationId=typeof details?.correlationId==='string'?details.correlationId:''
+  if(!correlationId)return
+  try{service.recordModelTurn({requestId:correlationId,turnId:typeof ev.turnId==='string'?ev.turnId:null,
+   step:Number.isSafeInteger(details.stepIndex)?details.stepIndex:null,model:typeof details.model==='string'?details.model:null,
+   scenario:'reviewed_delivery',summary:{bytes:details.bytes,sha256:details.sha256},result:'transport_attempted'})}catch{/* 摘要行失败不阻断回合事件流；终态行仍如实落 */}}))
  const routes=[['control-state','GET',()=>service.state()],['engine-readiness','POST',()=>service.readiness()],['rules','GET',()=>service.listRules()],['rules-apply','POST',input=>service.applyRules(input)],['rules-export','POST',input=>service.exportRules(input)],['rules-import','POST',input=>service.importRules(input)],['legacy-rules-export','POST',input=>service.vault.exportLegacyRules(input.ids,input.password)],['contexts','GET',()=>service.contexts()],['preflight','POST',(input,request)=>service.preflight(input,request)],['pending','GET',()=>service.pending()],['pending-save','POST',input=>service.savePending(input)],['pending-review','POST',(input,request)=>service.reviewPending(input,request)],['pending-resume','POST',(input,request)=>service.resumePending(input,request)],['pending-delete','POST',(input,request)=>service.deletePending(input,request)],['audit','GET',()=>service.audits()]]
  routes.push(['backup-scope','GET',()=>service.backupScope()],['context-save','POST',(input,request)=>service.scopes.saveContext(input,request)],['scope-rules','GET',input=>service.scopes.list(input)],['scope-rule-save','POST',input=>service.scopes.save(input)],['scope-rule-delete','POST',input=>service.scopes.delete(input)],['scope-rule-migrate','POST',(input,request)=>service.scopes.migrate(input,request)],['scope-rules-export','POST',input=>service.scopes.export(input)],['scope-rules-import','POST',input=>service.scopes.import(input)])
  routes.push(['send-strict','POST',(input,request)=>service.sendStrict(input,request)],['review-candidates','POST',(input,request)=>service.reviewCandidates(input,request)],['review-decision','POST',(input,request)=>service.reviewDecision(input,request)])

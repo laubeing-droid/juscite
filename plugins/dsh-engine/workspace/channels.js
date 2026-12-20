@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {revisionKey} from './extract.mjs'
 import {openChannelStore} from './channels/store.js'
 import {createChannelWorker} from './channels/worker.js'
+import {createLawxActions,mountLawxPendingStore} from './channels/channel-actions.js'
 
 function textParts(text){
   const parts=[]
@@ -35,6 +36,45 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
   const {run,get,all,close,transaction}=openChannelStore(dataDir)
   const jobs=new Map(),pending=new Map(),active=new Map()
   const shutdown=new AbortController()
+  // P01-W05（A0470）：微信助理动作层（channel-actions.js）——pending 草稿/案件范围
+  // 存同 channels.db；查询直读 cases/butler/schedule-links 公开 API；确认幂等键=
+  // 稳定 pending.id（写超时先查目标回执不盲重发）。默认只在 direct（本人显式打开
+  // 远程控制）模式响应命令；客户聊天/草稿模式照旧转 turn，不自动发法律结论。
+  const lawxPending=mountLawxPendingStore({run,get},{now})
+  const lawxContextOf=(row,source)=>({accountId:row.id,chatId:source.chatId??row.peer,sender:source.sender??row.peer,
+    version:row.sourceVersion,caseId:row.caseId??null,provider:row.provider})
+  const lawxFor=(row,req)=>createLawxActions({
+    read:(path,body)=>requestOwner(path,{...(body===undefined?{method:'GET'}:{method:'POST',body}),
+      requestHeaders:req.headers,signal:AbortSignal.any([req.signal,AbortSignal.timeout(timeoutMs)])}),
+    pendingStore:lawxPending,sourceKey:context=>'assistant:'+context.provider+':'+context.accountId,now})
+  /** 本人渠道本地动作入口；返回 null=非本地动作（照旧转 turn）。 */
+  async function lawxDeliver(row,source,id,req){
+    const command=source.body.trim(),context=lawxContextOf(row,source)
+    let reply=null
+    if(command==='/停止'){
+      // interrupt 本人绑定线程的活动 turn；队列中旧来件（pending）退回 draft=丢弃
+      // 同队列旧 generation（不取消其他渠道/案件——只动本人绑定线程与本人账号队列）。
+      try{
+        const detail=await requestOwner('/v1/threads/'+encodeURIComponent(row.threadBinding),{requestHeaders:req.headers,signal:req.signal})
+        if(detail?.runningTurnId)await requestOwner('/v1/threads/'+encodeURIComponent(row.threadBinding)+'/turns/'+encodeURIComponent(detail.runningTurnId)+'/interrupt',
+          {method:'POST',requestHeaders:req.headers,signal:req.signal,body:{discard:true,reason:'channel-stop'}})
+        reply=detail?.runningTurnId?'已停止当前回答，排队中的问题也已取消。':'当前没有进行中的回答；排队中的问题也已取消。'
+      }catch{reply='停止请求未完成：线程不可达，未假报已停止。'}
+      run("UPDATE channel_inbound SET state='draft' WHERE state='pending' AND sourceId IN (SELECT id FROM channel_messages WHERE accountId=?)",row.id)
+    }else if(command==='/新对话'){
+      lawxPending.clear(context)
+      lawxPending.clearScope(context)
+      reply='已新建对话：旧的待确认草稿与进入案件范围已清除。'
+    }else{
+      reply=await lawxFor(row,req).processText(source.body,context)
+    }
+    if(reply===null)return null
+    transaction(()=>{
+      run("UPDATE channel_inbound SET state='turned',turnId='local' WHERE sourceId=?",id)
+      run("UPDATE channel_messages SET status='turned' WHERE id=?",id)
+    })
+    return {reply,handled:'local'}
+  }
   const authorized=async(req,write)=>{
     const scope=await authorize(req,write)
     const identity=await access.authorizeRequest(req,{enrolledMfa:write})
@@ -332,6 +372,13 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
       await scope(req,row.threadBinding,row.caseId)
       assertReady(row)
       return {turnId:source.turnId}
+    }
+    // P01-W05（A0470）：本人 direct 渠道先过本地动作层（命令/五动作 JSON 本地执行，
+    // 查询结果在应答内如实返回、不自动外发）；draft 模式照旧转 turn（默认只收件草稿）。
+    if(row.provider==='weixin'&&source.sender===row.peer
+      &&modeFor(row,source.chatType,source.chatId,source.sender)==='direct'){
+      const local=await lawxDeliver(row,source,id,req)
+      if(local)return local
     }
     if(delivery.has(id))return delivery.get(id)
     const pendingTurn=operation(row,req,async(secret,signal)=>{

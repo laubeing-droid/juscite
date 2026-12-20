@@ -8,7 +8,7 @@
  * JUSCITE_DELEGATE=stub). The retired OpenCodeDelegate/codex pair was removed
  * with the legacy kernel (#165 S2, §6.1 行1-2 清退).
  */
-import type { DocumentTurnContext, TurnClassification, TurnItem, TurnRecord } from '../contract/types.js';
+import type { DocumentTurnContext, TurnClassification, TurnItem, TurnRecord, TurnRequestMetadata } from '../contract/types.js';
 import type { GuiPlanContext } from '../shared/gui-plan.js';
 import type { QuotedRef } from '../shared/quoted-ref.js';
 import type { TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
@@ -39,6 +39,10 @@ export interface DelegateTurnInput extends StructuredCall {
   memoryPolicy?: 'none';
   /** P06-W05（A1177）：可选原生 Decision 分类请求（纯 JSON；缺省=普通回合零改动）。 */
   classification?: TurnClassification;
+  /** P01-W05（A0592）：通用请求关联元数据沿队列透传（同 A1176 字段风格——
+   * 随 user_message 持久化，排队重放/重启恢复仍随回合；仅 correlationId/ownerRef）。
+   * 委托侧只用于 request_summary 元数据发布，不进模型提示词。 */
+  requestMetadata?: TurnRequestMetadata;
   /** P03-W06：文书专属回合的当轮快照（宿主注入、仅本轮模型提示使用；
    * 不写侧栏历史/正文库；同时强制无工具、无搜索、无记忆）。 */
   documentContext?: DocumentTurnContext;

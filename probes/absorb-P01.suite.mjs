@@ -9726,3 +9726,663 @@ elif mode == 'pdf-pages':
     await rig.close()
   }
 })
+
+/* ==================== P01-W05 ==================== */
+section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模式/隐私审计/凭据）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const Module = (await import('node:module')).default;
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createHash } = await import('node:crypto');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+  // ═══════════ 第一部分：A0591 AirplaneGateStore 订阅/网络代际（真模块单元） ═══════════
+  {
+    const { AirplaneGateStore } = await import('../runtime/dist/modules/airplane-gate.js');
+    const dir = mkdtempSync(join(tmpdir(), 'juscite-p01-w05-gate-'));
+    const store = new AirplaneGateStore(join(dir, 'gate.db'));
+    try {
+      const events = [];
+      const unsubscribe = store.onStateChange((state) => events.push(state.enabled));
+      assert.equal(store.networkSignal().aborted, false, 'fresh store network signal not aborted');
+      store.set({ enabled: true, reason: 'synthetic' });
+      assert.equal(store.networkSignal().aborted, true, '开闸同步 abort 当前网络 controller');
+      assert.equal(store.isOffline(), true, 'gate offline');
+      store.set({ enabled: true }); // 重复写同状态：不通知、不换代
+      assert.equal(events.length, 1, '仅状态变化的订阅通知（重复写同状态不回调）');
+      assert.equal(store.networkSignal().aborted, true, '重复开闸不换代（仍同一已 abort 信号）');
+      store.set({ enabled: false });
+      assert.equal(store.networkSignal().aborted, false, '关闸换新 controller（新信号未 abort）');
+      assert.equal(events.length, 2, '状态变化通知次数=2');
+      assert.equal(events[0] === true && events[1] === false, true, '通知按真实状态变化序列');
+      unsubscribe();
+      store.set({ enabled: true });
+      assert.equal(events.length, 2, '退订后不再通知');
+      const first = store.networkSignal();
+      store.dispose();
+      assert.equal(first.aborted, true, 'dispose 同步 abort 网络 controller');
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    console.log('PASS P01-W05 A0591 AirplaneGateStore：仅状态变化订阅/开闸 abort/关闸换新/退订/dispose');
+  }
+
+  // ═══════════ 第二部分：A0591 outbound-fetch 组合信号（真模块+假 fetch） ═══════════
+  {
+    const { installOutboundFetchGate } = await import('../runtime/dist/server/outbound-fetch.js');
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let offline = new AbortController();
+    let seenInit = null;
+    let seenInput = null;
+    globalThis.fetch = async (input, init) => {
+      calls.push(String(input instanceof Request ? input.url : input));
+      seenInit = init;
+      seenInput = input;
+      const signal = init?.signal;
+      if (signal) {
+        await new Promise((resolvePromise) => {
+          if (signal.aborted) return resolvePromise();
+          signal.addEventListener('abort', resolvePromise, { once: true });
+          setTimeout(resolvePromise, 250);
+        });
+        if (signal.aborted) throw Object.assign(new Error('aborted by composed signal'), { name: 'AbortError' });
+      }
+      return { ok: true, status: 200, headers: new Headers(), body: null, text: async () => '{}' };
+    };
+    const uninstall = installOutboundFetchGate((domain) => {
+      if (offline.signal.aborted) throw Object.assign(new Error(`airplane mode: outbound blocked (${domain})`), { code: 'policy_blocked' });
+    }, () => offline.signal);
+    try {
+      // loopback 例外不受网络信号影响，redirect 收敛 'error'
+      await fetch('http://127.0.0.1:1/loopback');
+      assert.equal(seenInit.redirect, 'error', 'loopback 例外 redirect 收敛 error');
+      assert.equal(seenInit.signal, undefined, 'loopback 不组合网络信号');
+      // 远端 HTTP：调用者 signal + 网络信号组合；开闸 → 在途请求及时 abort
+      const inFlight = fetch('https://fake-model.invalid/v1/stream', { signal: AbortSignal.timeout(5000), headers: { 'x-synthetic': '1' } }).catch((error) => error);
+      await new Promise((r) => setTimeout(r, 30));
+      offline.abort(); // 模拟飞行模式开闸（闸 abort 当前网络 controller）
+      const outcome = await inFlight;
+      assert.match(String(outcome?.message || outcome), /aborted/, '开闸后在途远端请求及时 abort（组合信号生效）');
+      assert.equal(seenInit.headers['x-synthetic'], '1', '调用者 init 字段透传保留');
+      // Request 对象直接透传：body/method 不丢（不把 Request 转 URL）
+      const request = new Request('https://fake-model.invalid/v1/chat', { method: 'POST', body: '{"synthetic":true}', headers: { 'content-type': 'application/json' } });
+      offline = new AbortController(); // 关闸换新 controller（fresh 信号可发）
+      const response = await fetch(request);
+      assert.equal(response.status, 200, '关闸换新后新请求可用');
+      assert.ok(seenInput instanceof Request, 'Request 对象本体透传（未转 URL）');
+      assert.equal(seenInput.method, 'POST', 'Request method 保留');
+      assert.equal(await seenInput.clone().text(), '{"synthetic":true}', 'Request body 保留');
+      assert.ok(seenInit.signal, '远端请求组合了网络信号');
+      assert.equal(seenInit.signal.aborted, false, '组合信号来自换新后的 controller');
+      // 离线闸（assertAllowed 抛 policy_blocked）仍在组合前拒绝新远端请求
+      offline = new AbortController();
+      offline.abort();
+      await assert.rejects(() => fetch('https://fake-model.invalid/v1/chat', { method: 'POST', body: 'x' }), (error) => error.code === 'policy_blocked' || /airplane mode/.test(error.message), '离线闸新远端请求具名 policy_blocked');
+      // 本地模型/loopback 不受离线影响（组合信号不进 loopback 分支）
+      const localResponse = await fetch('http://localhost:1/local-ocr');
+      assert.equal(localResponse.status, 200, 'loopback 在离线态仍可用（本地模型/OCR 不受影响）');
+    } finally {
+      uninstall();
+      globalThis.fetch = originalFetch;
+    }
+    assert.equal(globalThis.fetch, originalFetch, '卸载还原 globalThis.fetch（退出退订无泄漏）');
+    console.log('PASS P01-W05 A0591 outbound-fetch：开闸 abort/关闸换新/Request 透传/loopback 例外/卸载还原');
+  }
+
+  // ═══════════ 第三部分：A0584 五种 URL 判定（shell 编译产物 isAllowedNavigation） ═══════════
+  {
+    const shellOutMain = join(repo, 'shell-source', 'out', 'main');
+    assert.ok(existsSync(join(shellOutMain, 'index.js')), 'shell-source/out/main/index.js must be built');
+    const workRoot = mkdtempSync(join(tmpdir(), 'juscite-p01-w05-shell-'));
+    const shellUserData = join(workRoot, 'shell-profile');
+    mkdirSync(shellUserData, { recursive: true });
+    writeFileSync(join(shellUserData, 'juscite-settings.json'), JSON.stringify({ version: 1, agents: { juscite: { autoStart: false, dataDir: join(workRoot, 'shell-rt') } } }), 'utf8');
+    const rendererRoot = join(workRoot, 'renderer');
+    mkdirSync(join(rendererRoot, 'sub'), { recursive: true });
+    mkdirSync(rendererRoot + '-sibling', { recursive: true });
+    writeFileSync(join(rendererRoot, 'index.html'), '<html>in-root</html>', 'utf8');
+    writeFileSync(join(rendererRoot, 'sub', 'page.html'), '<html>sub</html>', 'utf8');
+    writeFileSync(join(rendererRoot + '-sibling', 'index.html'), '<html>sibling</html>', 'utf8');
+    writeFileSync(join(dirname(rendererRoot), 'outside.html'), '<html>outside</html>', 'utf8');
+    const savedUserData = process.env.JUSCITE_USER_DATA_DIR;
+    process.env.JUSCITE_USER_DATA_DIR = shellUserData;
+    const origLoad = Module._load;
+    const fakeElectron = {
+      app: {
+        isPackaged: false,
+        getPath: (name) => (name === 'userData' ? shellUserData : join(workRoot, `app-${name}`)),
+        setPath: () => {}, getAppPath: () => repo, getVersion: () => '0.4.0-synthetic', setName: () => {},
+        setAppUserModelId: () => {}, requestSingleInstanceLock: () => true, whenReady: () => new Promise(() => {}), on: () => {}, quit: () => {}, exit: () => {},
+      },
+      BrowserWindow: class { static getAllWindows() { return []; } },
+      ipcMain: { handle: () => {}, on: () => {}, removeAllListeners: () => {} },
+      dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showErrorBox: () => {}, showMessageBox: async () => ({ response: 0 }) },
+      Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+      Notification: { isSupported: () => false },
+      screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }), on: () => {} },
+      session: { defaultSession: { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => true, webRequest: { onBeforeRequest: () => {}, onHeadersReceived: () => {} }, setWindowOpenHandler: () => {} } },
+      shell: { openExternal: async () => {}, openPath: async () => '' },
+      Tray: class { setToolTip() {} setContextMenu() {} setImage() {} on() {} destroy() {} },
+      nativeImage: { createFromPath: () => ({}), createEmpty: () => ({}) },
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: (s) => Buffer.from(s, 'utf8'), decryptString: (b) => b.toString('utf8') },
+      clipboard: { write: () => {}, readImage: () => ({ isEmpty: () => true }) },
+      crashReporter: { start: () => {} },
+      desktopCapturer: { getSources: async () => [] },
+      net: { fetch: async () => { throw Error('synthetic net'); } },
+      systemPreferences: { getUserDefault: () => undefined, isAeroGlassEnabled: () => true },
+      powerMonitor: { on: () => {} },
+      globalShortcut: { register: () => true, unregister: () => {}, unregisterAll: () => {} },
+    };
+    try {
+      Module._load = function (request, parent, isMain) {
+        if (request === 'electron') return fakeElectron;
+        return origLoad.call(this, request, parent, isMain);
+      };
+      const req = createRequire(join(repo, 'shell-source', 'package.json'));
+      const mainIndexMod = req(join(shellOutMain, 'index.js'));
+      assert.equal(typeof mainIndexMod.isAllowedNavigation, 'function', 'isAllowedNavigation 从壳主进程编译产物导出');
+      const guard = (url) => mainIndexMod.isAllowedNavigation(url, rendererRoot);
+      // 1) 根内 index.html（含 hash/query）
+      assert.equal(guard(pathToFileURL(join(rendererRoot, 'index.html')).href + '#/cases'), true, '根内 index.html 可导航（hash 路由可用）');
+      assert.equal(guard(pathToFileURL(join(rendererRoot, 'sub', 'page.html')).href + '?k=1#s'), true, '根内子路径可导航');
+      // 2) 根外 file
+      assert.equal(guard(pathToFileURL(join(dirname(rendererRoot), 'outside.html')).href), false, '根外 file 拒绝');
+      // 3) 同名前缀目录
+      assert.equal(guard(pathToFileURL(join(rendererRoot + '-sibling', 'index.html')).href), false, '同名前缀目录拒绝（路径比较含目录分隔符）');
+      // 4) 编码越界 ../（%2e%2e 与 ..%2f）
+      const rootHref = pathToFileURL(rendererRoot).href.replace(/\/$/, '');
+      assert.equal(guard(`${rootHref}/%2e%2e/secret.html`), false, '编码 %2e%2e 越界拒绝');
+      assert.equal(guard(`${rootHref}/..%2fsecret.html`), false, '编码 ..%2f 越界拒绝');
+      // 5) https
+      assert.equal(guard('https://example.invalid/page'), false, 'https 主窗导航拒绝（转系统浏览器走 setWindowOpenHandler）');
+      // dev 仅放开发配置同源
+      assert.equal(mainIndexMod.isAllowedNavigation('http://127.0.0.1:5173/panel', rendererRoot, 'http://127.0.0.1:5173'), true, 'dev 开发配置同源放行');
+      assert.equal(mainIndexMod.isAllowedNavigation('http://127.0.0.1:5174/panel', rendererRoot, 'http://127.0.0.1:5173'), false, 'dev 任意 localhost 不放行（仅同源）');
+    } finally {
+      Module._load = origLoad;
+      if (savedUserData === undefined) delete process.env.JUSCITE_USER_DATA_DIR;
+      else process.env.JUSCITE_USER_DATA_DIR = savedUserData;
+      rmSync(workRoot, { recursive: true, force: true });
+    }
+    console.log('PASS P01-W05 A0584 五种 URL 判定：根内放行；根外/同名前缀/编码越界/https 全拒；dev 同源');
+  }
+
+  // ═══════════ 第四部分：A0590 SecretStore fail-closed（shell 编译产物，开发/打包一致） ═══════════
+  {
+    const shellOutMain = join(repo, 'shell-source', 'out', 'main');
+    const workRoot = mkdtempSync(join(tmpdir(), 'juscite-p01-w05-secrets-'));
+    const savedUserData = process.env.JUSCITE_USER_DATA_DIR;
+    process.env.JUSCITE_USER_DATA_DIR = workRoot;
+    const origLoad = Module._load;
+    let decryptCalls = 0;
+    let encryptionAvailable = false;
+    const fakeElectron = {
+      app: { isPackaged: true, getPath: () => workRoot, whenReady: () => new Promise(() => {}), on: () => {} },
+      safeStorage: {
+        isEncryptionAvailable: () => encryptionAvailable,
+        encryptString: (s) => Buffer.from('enc:' + s, 'utf8'),
+        decryptString: (b) => { decryptCalls += 1; const text = b.toString('utf8'); if (!text.startsWith('enc:')) throw Error('bad ciphertext'); return text.slice(4); },
+      },
+    };
+    try {
+      Module._load = function (request, parent, isMain) {
+        if (request === 'electron') return fakeElectron;
+        return origLoad.call(this, request, parent, isMain);
+      };
+      const req = createRequire(join(repo, 'shell-source', 'package.json'));
+      // 清 out/main 模块缓存（前一节的假 electron 已绑进缓存实例）
+      const outPrefix = resolve(shellOutMain).toLowerCase();
+      for (const key of Object.keys(req.cache)) if (key.toLowerCase().startsWith(outPrefix)) delete req.cache[key];
+      const { SecretStore, SecretStoreError } = req(join(shellOutMain, 'secure-store.js'));
+      const userData = join(workRoot, 'profile');
+      mkdirSync(userData, { recursive: true });
+      const store = new SecretStore(userData);
+      // 加密不可用（开发与打包同口径）：set 拒绝、不落明文
+      assert.equal(store.isAvailable(), false, '加密不可用态');
+      assert.throws(() => store.set('provider.key', 'plaintext-secret'), (error) => error instanceof SecretStoreError && error.code === 'encryption_unavailable', 'set 无系统加密具名拒绝（不落明文）');
+      assert.ok(!existsSync(join(userData, 'secrets.json')), 'set 拒绝后不写明文文件');
+      assert.equal(store.get('provider.key'), undefined, 'get 缺键返回 undefined');
+      // has/listKeys 不调用 decryptString
+      const valid = new SecretStore(userData);
+      encryptionAvailable = true;
+      valid.set('provider.key', 'real-secret');
+      encryptionAvailable = false;
+      decryptCalls = 0;
+      assert.equal(valid.has('provider.key'), true, 'has 只查键名');
+      assert.deepEqual(valid.listKeys(), ['provider.key'], 'listKeys 只报键名');
+      assert.equal(decryptCalls, 0, 'has/listKeys 不调用 decryptString');
+      assert.equal(valid.status().keys.length, 1, '诊断只含键名与可用性');
+      // 坏密文：具名失败且原文件不被清空
+      encryptionAvailable = true;
+      const secretsPath = join(userData, 'secrets.json');
+      const goodContent = readFileSync(secretsPath, 'utf8');
+      const corrupted = JSON.parse(goodContent);
+      corrupted.entries['provider.key'] = Buffer.from('not-a-valid-cipher').toString('base64');
+      const corruptedWritten = JSON.stringify(corrupted);
+      writeFileSync(secretsPath, corruptedWritten, 'utf8');
+      const broken = new SecretStore(userData);
+      assert.throws(() => broken.get('provider.key'), (error) => error instanceof SecretStoreError && error.code === 'decrypt_failed', '坏密文 get 具名 decrypt_failed');
+      assert.equal(readFileSync(secretsPath, 'utf8'), corruptedWritten, '坏密文失败后原文件未被清空');
+      // 坏 JSON：malformed_file 具名且不清空
+      const before = readFileSync(secretsPath, 'utf8');
+      writeFileSync(secretsPath, '{broken json', 'utf8');
+      assert.throws(() => new SecretStore(userData), (error) => error instanceof SecretStoreError && error.code === 'malformed_file', '坏 JSON 具名 malformed_file');
+      assert.equal(readFileSync(secretsPath, 'utf8'), '{broken json', '坏 JSON 原文件未被清空');
+      writeFileSync(secretsPath, before, 'utf8');
+    } finally {
+      Module._load = origLoad;
+      if (savedUserData === undefined) delete process.env.JUSCITE_USER_DATA_DIR;
+      else process.env.JUSCITE_USER_DATA_DIR = savedUserData;
+      rmSync(workRoot, { recursive: true, force: true });
+    }
+    console.log('PASS P01-W05 A0590 SecretStore：set 拒绝/具名抛错/has,listKeys 不解密/坏密文坏 JSON 不清空');
+  }
+
+  // ═══════════ 第五部分：A0589 社区页服务（无配置 0 请求/同 origin/5MB/MIME/重试） ═══════════
+  {
+    const { createCommunityService } = await import('../plugins/dsh-engine/workspace/community.js');
+    const calls = [];
+    let communityCrossOrigin = false;
+    let communityBigImage = false;
+    let communityBadMime = false;
+    const fakeFetchExternal = async (url, init) => {
+      calls.push({ url: String(url), redirect: init?.redirect, accept: init?.headers?.accept });
+      const target = new URL(String(url));
+      if (target.pathname === '/community') {
+        if (communityCrossOrigin) return { ok: true, status: 200, json: async () => ({ enabled: true, title: '合成社区', image_url: 'https://evil.invalid/qrcode.png' }) };
+        return { ok: true, status: 200, json: async () => ({ enabled: true, title: '合成社区', image_url: '/qrcode.png' }) };
+      }
+      if (communityBigImage) {
+        const chunk = Buffer.alloc(3 * 1024 * 1024, 7);
+        let sent = 0;
+        return { ok: true, status: 200, headers: new Headers({ 'content-type': 'image/png' }), body: (async function* () { while (sent < 3) { sent += 1; yield chunk; } })() };
+      }
+      if (communityBadMime) return { ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }), body: (async function* () { yield Buffer.from('<html>') })() };
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(16, 1)]);
+      return { ok: true, status: 200, headers: new Headers({ 'content-type': 'image/png' }), body: (async function* () { yield png })() };
+    };
+    const authorizeHosts = [];
+    const authorizeExternal = (host) => { authorizeHosts.push(host); };
+    // 无配置：0 远程请求
+    const disabled = createCommunityService({ config: {}, authorizeExternal, fetchExternal: fakeFetchExternal });
+    const disabledResult = await disabled.get(undefined);
+    assert.equal(disabledResult.enabled, false, '无配置返回 enabled:false');
+    assert.equal(calls.length, 0, '无配置 0 远程请求');
+    disabled.close();
+    // 有配置：合成同源图
+    const service = createCommunityService({ config: { community: { url: 'https://community.synthetic.invalid' } }, authorizeExternal, fetchExternal: fakeFetchExternal });
+    const ready = await service.get(undefined);
+    assert.equal(ready.enabled, true, '有配置 enabled:true');
+    assert.equal(ready.title, '合成社区', '标题透传');
+    assert.match(ready.imageDataUrl, /^data:image\/png;base64,/, '合成同源图以 data URL 返回');
+    assert.ok(authorizeHosts.filter((host) => host.includes('community.synthetic.invalid')).length >= 2, '取图经现出站闸（authorizeExternal 注入款）');
+    assert.ok(calls.every((call) => call.redirect === 'error'), 'redirect:error（不跟跨源跳转）');
+    // 跨源配置/跳转具名失败
+    communityCrossOrigin = true;
+    await assert.rejects(() => service.get(undefined), /community_image_origin_rejected/, '跨配置 origin 图片具名失败');
+    communityCrossOrigin = false;
+    // 假 MIME 具名失败
+    communityBadMime = true;
+    await assert.rejects(() => service.get(undefined), /community_image_mime_rejected/, '假 MIME 具名失败');
+    communityBadMime = false;
+    // 超 5MB 流式立即中止
+    communityBigImage = true;
+    await assert.rejects(() => service.get(undefined), /community_image_size_limit/, '流式累计超 5MB 具名失败');
+    communityBigImage = false;
+    // 故障可重试：再次调用成功
+    const retried = await service.get(undefined);
+    assert.equal(retried.enabled, true, '故障只影响该动作且可重试');
+    service.close();
+    // 客户端构建产物含帮助区社区条目
+    const builtRaw = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    const built = builtRaw.replace(/\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})/g, (_, u, x) => String.fromCharCode(parseInt(u ?? x, 16)));
+    assert.ok(built.includes('data-workspace-community'), '构建产物含社区条目标记');
+    assert.ok(built.includes('加载社区信息') && built.includes('社区未配置'), '构建产物含点击加载与未配置文案');
+    console.log('PASS P01-W05 A0589 社区页：无配置 0 请求/同源图/跨源/假MIME/超5MB 具名失败/可重试/构建产物标记');
+  }
+
+  // ═══════════ 第六部分：A0592 摘要钩子+门校验（真模块） ═══════════
+  {
+    // 6a. structured-output：A1176 schema 改写后的最终 body 摘要与假服务实收一致
+    const { structuredStream, structuredRequest } = await import('../runtime/dist/delegate/structured-output.js');
+    const summaries = [];
+    const call = {
+      ...structuredRequest({ responseSchema: { name: 'synthetic_draft', schema: { type: 'object', properties: {}, additionalProperties: false }, strict: true } }),
+      allowSchemaFallback: true,
+      onRequestSummary: (summary) => summaries.push(summary),
+    };
+    let receivedBodyString = '';
+    const fakeSend = async (options) => {
+      // 假模型服务：发送前调用 onPayload（含 A1176 改写）得到最终 payload，序列化即实收 body。
+      // 送入的是选材签后交付的已脱敏清洁副本（脱敏责任在上游 intake/复核链，非本钩子）。
+      const finalPayload = await options.onPayload({ model: 'fake-model', messages: [{ role: 'user', content: '【已签副本引用】doc@rev1:doc1；【复核派生文字】姓名[姓名-1]，电话[号码-1]，凭据已由选材链替换' }], store: false }, { id: 'fake-model' });
+      receivedBodyString = JSON.stringify(finalPayload);
+      return {
+        result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: '{"ok":true}' }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } }),
+      };
+    };
+    const stream = await structuredStream({ api: 'openai-completions', id: 'fake-model' }, {}, call, fakeSend);
+    assert.ok(stream, 'structuredStream 正常返回');
+    assert.equal(summaries.length, 1, '发送尝试各报一次摘要');
+    assert.equal(summaries[0].sha256, createHash('sha256').update(Buffer.from(receivedBodyString, 'utf8')).digest('hex'), '审计摘要 sha256 与假服务实收 body 一致');
+    assert.equal(summaries[0].bytes, Buffer.byteLength(receivedBodyString, 'utf8'), '审计摘要 bytes 与实收 body 一致');
+    assert.ok(receivedBodyString.includes('json_schema'), '摘要取自 A1176 schema 改写后的最终 body');
+    assert.ok(receivedBodyString.includes('[姓名-1]') && !receivedBodyString.includes('张三三'), '外发 body 仅含清洁副本（原姓名不外发）');
+    // 6b. TurnManager 门校验+持久化+委托透传
+    const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+    const rig = await absorbRig({ plugins: ['butler'] });
+    try {
+      let captured = null;
+      const delegate = { name: 'capture', async execute(input) { captured = input; } };
+      const manager = new TurnManager(rig.store, rig.bus, delegate);
+      const threadId = 'thread_p01w05_meta';
+      rig.store.createThread({ id: threadId, title: 'P01-W05', status: 'idle', mode: 'agent' });
+      // 坏形状具名 400
+      assert.throws(() => manager.startTurn(threadId, { prompt: 'x', requestMetadata: { correlationId: '' } }), /requestMetadata/, 'requestMetadata 缺 ownerRef 具名 400');
+      assert.throws(() => manager.startTurn(threadId, { prompt: 'x', requestMetadata: 'nope' }), /requestMetadata/, 'requestMetadata 非对象具名 400');
+      // 合法：随 user_item 持久化并随委托传递
+      const response = manager.startTurn(threadId, { prompt: '合成回合', requestMetadata: { correlationId: 'job_synthetic', ownerRef: 'juscite-workspace/intake' } });
+      assert.ok(response.turnId, '回合接纳');
+      await new Promise((r) => setTimeout(r, 30));
+      assert.deepEqual(captured?.requestMetadata, { correlationId: 'job_synthetic', ownerRef: 'juscite-workspace/intake' }, 'requestMetadata 随 DelegateTurnInput 传递');
+      const userItem = rig.store.listItemsOfTurn(response.turnId).find((item) => item.kind === 'user_message');
+      assert.deepEqual(userItem?.requestMetadata, { correlationId: 'job_synthetic', ownerRef: 'juscite-workspace/intake' }, 'requestMetadata 随 user_message 持久化（排队重放/重启可还原）');
+    } finally {
+      await rig.close();
+    }
+    console.log('PASS P01-W05 A0592 摘要钩子+requestMetadata 门校验/持久化/委托透传');
+  }
+
+  console.log('SECTION-P01-W05-CORE-DONE');
+  // ═══════════ 第七部分：A0592+A0470 插件装配面（rig：intake 审计行/渠道动作/幂等） ═══════════
+  const intakeFake = { threadCreates: [], turnBodies: [], interrupts: [], turnFail: false, threadHasRunning: false };
+  const rig = await absorbRig({
+    plugins: ['butler', 'schedule-links', 'cases', 'workspace', 'data-provider'],
+    extra: async (req, res, url) => {
+      const path = url.pathname;
+      if (path === '/v1/runtime/models') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ configured: true, servedModel: 'fake-model', catalog: { entries: ['fake-model'] }, imageInput: false }));
+        return true;
+      }
+      if (path === '/v1/threads' && req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        intakeFake.threadCreates.push(body);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'thread_intake_fake', title: body.title ?? '', status: 'idle', mode: 'agent' }));
+        return true;
+      }
+      if (path.match(/^\/v1\/threads\/[^/]+\/turns$/) && req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        intakeFake.turnBodies.push(body);
+        const turnId = intakeFake.turnFail ? 'turn_intake_fail' : 'turn_intake_ok';
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ turnId, threadId: 'thread_intake_fake' }));
+        return true;
+      }
+      if (path.match(/^\/v1\/threads\/[^/]+\/turns\/[^/]+$/) && req.method === 'GET') {
+        const failed = intakeFake.turnFail;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(failed
+          ? { id: 'turn_intake_fail', status: 'failed', error: 'synthetic provider timeout' }
+          : { id: 'turn_intake_ok', status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ title: '合成来件草稿', case_status: 'draft', tasks: [], unknowns: [], citations: [], reason: '', empty: false }) }] }));
+        return true;
+      }
+      if (path.match(/^\/v1\/threads\/[^/]+\/turns\/[^/]+\/interrupt$/) && req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        intakeFake.interrupts.push(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'aborted' }));
+        return true;
+      }
+      if (path.match(/^\/v1\/threads\/[^/]+$/) && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'thread_channel_fake', status: intakeFake.threadHasRunning ? 'running' : 'idle', runningTurnId: intakeFake.threadHasRunning ? 'turn_channel_running' : undefined, latestSeq: 0 }));
+        return true;
+      }
+      return false;
+    },
+  });
+  try {
+    // ── 7a. A0592 intake 接线：turn 创建体附 requestMetadata；审计行 prepared/transport_attempted/response_received/error ──
+    {
+      const recognized = await rig.request('/intake/recognize', { mode: 'smart', auxiliaryNames: false, text: '合成来件：原告某公司诉被告某人，合同纠纷。' }, 'workspace');
+      assert.equal(recognized.status, 200, 'intake recognize 接纳');
+      const jobId = recognized.body.job.id;
+      let job = null;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const poll = await rig.request('/intake/jobs?id=' + encodeURIComponent(jobId), undefined, 'workspace');
+        job = poll.body.job;
+        if (['completed', 'failed', 'cancelled'].includes(job.status)) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(job.status, 'completed', 'intake 作业完成（假模型回合）');
+      const turnBody = intakeFake.turnBodies[0];
+      assert.ok(turnBody, 'intake 创建了回合');
+      assert.deepEqual(turnBody.requestMetadata, { correlationId: jobId, ownerRef: 'juscite-workspace/intake' }, 'intake turn 创建体附通用 requestMetadata（correlationId=job.id/ownerRef）');
+      assert.ok(!JSON.stringify(turnBody.requestMetadata).includes('原告') && !JSON.stringify(turnBody.requestMetadata).includes('合同'), 'requestMetadata 只含通用关联字段，不传原文');
+      // 审计行：prepared + transport_attempted（订阅 request_summary）+ response_received
+      const readRows = async () => (await rig.request('/privacy/audit', undefined, 'workspace')).body.items
+        .filter((item) => item.kind === 'privacy.model.turn' && item.subject === jobId)
+        .map((item) => JSON.parse(item.counts));
+      let payloads = await readRows();
+      assert.ok(payloads.some((p) => p.result === 'prepared' && p.turnId === 'turn_intake_ok'), '回合接纳落 prepared 审计行（实收：' + JSON.stringify(payloads).slice(0, 600) + '）');
+      assert.ok(payloads.some((p) => p.result === 'response_received' && p.turnId === 'turn_intake_ok'), '真实终态回写 response_received');
+      assert.ok(payloads.every((p) => p.scenario === 'unreviewed_input'), '普通未选材聊天审计显示 unreviewed_input');
+      assert.ok(payloads.every((p) => p.engineReport === 'report_unavailable'), '拿不到引擎报告标 report_unavailable');
+      // transport_attempted 行由 request_summary 订阅落（发前观察，不多算成功）
+      rig.bus.emit('thread_intake_fake', 'pipeline_stage', { stage: 'request_summary', label: 'request_summary', details: { bytes: 1234, sha256: 'a'.repeat(64), stepIndex: 0, model: 'fake-model', correlationId: jobId, ownerRef: 'juscite-workspace/intake' } }, { turnId: 'turn_intake_ok' });
+      await new Promise((r) => setTimeout(r, 30));
+      payloads = await readRows();
+      const transport = payloads.find((p) => p.result === 'transport_attempted');
+      assert.ok(transport, 'request_summary 订阅落 transport_attempted 行');
+      assert.equal(transport.summary.bytes, 1234, 'transport_attempted 行带 body bytes');
+      assert.equal(payloads.filter((p) => p.result === 'response_received').length, 1, 'transport_attempted 不多算成功（response_received 仍恰一条）');
+      // 发送前失败回合也如实记 error（mode:'model' 强制模型模式无离线兜底）
+      intakeFake.turnFail = true;
+      const failed = await rig.request('/intake/recognize', { mode: 'model', auxiliaryNames: false, text: '合成失败样例。' }, 'workspace');
+      const failedJobId = failed.body.job.id;
+      let failedJob = null;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const poll = await rig.request('/intake/jobs?id=' + encodeURIComponent(failedJobId), undefined, 'workspace');
+        failedJob = poll.body.job;
+        if (['completed', 'failed', 'cancelled'].includes(failedJob.status)) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(failedJob.status, 'failed', '失败回合如实失败');
+      const failedRows = (await rig.request('/privacy/audit', undefined, 'workspace')).body.items
+        .filter((item) => item.kind === 'privacy.model.turn' && item.subject === failedJobId).map((item) => JSON.parse(item.counts));
+      assert.ok(failedRows.some((p) => p.result === 'error' && p.turnId === 'turn_intake_fail'), '回合失败终态回写 error 行');
+      assert.ok(!failedRows.some((p) => p.result === 'response_received'), '失败回合不记 response_received（不多算成功）');
+      // 工具报告按真实工具调用 ID 去重合并
+      const { mergePrivacyToolReports } = await import('../plugins/dsh-engine/workspace/privacy-control.js');
+      const deduped = mergePrivacyToolReports([
+        { callId: 'call_1', counts: { 姓名: 2 } }, { callId: 'call_1', counts: { 姓名: 2 } }, { callId: 'call_2', counts: {} }, { counts: {} },
+      ]);
+      assert.equal(deduped.length, 2, '同一工具调用 ID 重复报告只计一次');
+      assert.ok(deduped.every((item) => item.callId), '无真实调用 ID 的条目不冒充引擎报告');
+      console.log('PASS P01-W05 A0592 intake 接线：requestMetadata/审计四态/unreviewed_input/工具报告去重');
+    }
+
+    // ── 7b. A0470 渠道动作层：parse/列案/幂等确认/切案失效/过期/他人/停止/新对话 ──
+    {
+      const { parseWeixinLocalAction, mountLawxPendingStore } = await import('../plugins/dsh-engine/workspace/channels/channel-actions.js');
+      // 五种结构动作原枚举
+      assert.deepEqual(
+        [parseWeixinLocalAction('{"channel_action":"list_cases"}').channel_action,
+         parseWeixinLocalAction('```json\n{"channel_action":"create_task","title":"提交答辩","due":"2026-12-30"}\n```').channel_action,
+         parseWeixinLocalAction('{"channel_action":"create_schedule","title":"客户会议","start_at":"2030-01-02 10:00"}').channel_action,
+         parseWeixinLocalAction('{"channel_action":"list_schedule"}').channel_action,
+         parseWeixinLocalAction('{"channel_action":"list_tasks","done":false}').channel_action],
+        ['list_cases', 'create_task', 'create_schedule', 'list_schedule', 'list_tasks'], '五种结构动作枚举不变');
+      assert.equal(parseWeixinLocalAction('{"channel_action":"send_document"}'), null, '枚举外动作拒绝');
+      assert.equal(parseWeixinLocalAction('不是 JSON'), null, '非 JSON 返回 null');
+
+      // 合成案件（两个同名前缀语义=两个同名前缀案件）
+      const caseA = await rig.api('/cases', { title: '合成前缀案件甲', caseNo: '（2026）合0101民1号' }, 'cases');
+      const caseB = await rig.api('/cases', { title: '合成前缀案件乙', caseNo: '（2026）合0101民2号' }, 'cases');
+      assert.ok(caseA.id && caseB.id, '合成案件两件');
+
+      // 种渠道账号/绑定 direct 模式（直写 channels.sqlite = 服务同库）
+      const channelsDb = join(process.env.JUSCITE_DATA_DIR, 'modules', 'channels.sqlite');
+      assert.ok(existsSync(channelsDb), 'channels.db 已由服务建立');
+      const seed = new DatabaseSync(channelsDb);
+      const owner = '["personal","local"]';
+      const threadId = 'thread_channel_fake';
+      seed.prepare("INSERT INTO channel_accounts(id,owner,provider,label,status,credentialsRef,threadBinding,caseId,peer,cursor,sourceVersion,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run('acc_synthetic', owner, 'weixin', '合成账号', 'ready', 'workspace.channels.weixin.acc_synthetic', threadId, caseA.id, 'lawyer-self', '', 1, Date.now());
+      seed.prepare("INSERT INTO channel_bindings VALUES(?,?,?,?,?,?,?,?)")
+        .run('weixin', 'acc_synthetic', 'private', 'lawyer-self', 'lawyer-self', threadId, 1, 'direct');
+      const inboxPost = async (sourceId) => rig.request('/channels/inbox', {
+        confirmed: true, sourceId, accountId: 'acc_synthetic', threadId, caseId: caseA.id,
+      }, 'workspace');
+      const seedInbound = (id, body) => {
+        seed.prepare("INSERT INTO channel_messages(id,accountId,direction,externalMsgId,threadId,caseId,summaryJson,status,createdAt) VALUES(?,?,?,?,?,?,?,?,?)")
+          .run(id, 'acc_synthetic', 'inbox', 'ext-' + id, threadId, caseA.id, JSON.stringify({ author: 'lawyer-self', kind: 'text' }), 'candidate', Date.now());
+        seed.prepare("INSERT INTO channel_inbound(sourceId,bindingVersion,chatType,chatId,sender,body,attachments,state,turnId) VALUES(?,?,?,?,?,?,?,?,NULL)")
+          .run(id, 1, 'private', 'lawyer-self', 'lawyer-self', body, '[]', 'pending');
+      };
+
+      // 列案（本人渠道查询直读 cases 公开 API）
+      seedInbound('msg_list', '{"channel_action":"list_cases"}');
+      const listed = await inboxPost('msg_list');
+      assert.equal(listed.status, 200, '列案请求接纳');
+      assert.match(String(listed.body.reply), /合成前缀案件甲/, '本人渠道列案正常（直读 cases 公开 API）');
+      assert.match(String(listed.body.reply), /合成前缀案件乙/, '列案含第二件');
+      assert.equal(listed.body.handled, 'local', '本地动作在渠道层处理，不自动转 turn/不自动外发');
+      // 多案匹配不误选：模糊查询让本人指定
+      seedInbound('msg_multi', '{"channel_action":"create_task","title":"核对该案材料","case_query":"合成前缀"}');
+      const multi = await inboxPost('msg_multi');
+      assert.match(String(multi.body.reply), /多个匹配案件/, '多案匹配让本人指定，不取第一条');
+      // 指定完整案号创建待办草稿 → 确认幂等
+      seedInbound('msg_create', '{"channel_action":"create_task","title":"提交答辩状","due":"2026-12-30","case_query":"（2026）合0101民2号"}');
+      const created = await inboxPost('msg_create');
+      assert.match(String(created.body.reply), /请确认新建待办/, 'create_task 先产草稿摘要');
+      assert.match(String(created.body.reply), /合成前缀案件乙/, '草稿展示关联案件');
+      assert.match(String(created.body.reply), /截止日期/, '草稿展示 due');
+      seedInbound('msg_confirm', '确认');
+      const confirmed = await inboxPost('msg_confirm');
+      assert.match(String(confirmed.body.reply), /待办已创建/, '确认落库（实收：' + JSON.stringify(confirmed.body).slice(0, 400) + '）');
+      const tasksByCase = await rig.request('/tasks?caseId=' + encodeURIComponent(caseB.id), undefined, 'butler');
+      const originTasks = tasksByCase.body.tasks.filter((task) => task.origin?.kind === 'channel:assistant:weixin:acc_synthetic');
+      assert.equal(originTasks.length, 1, '渠道来源任务落 butler 库（origin 来源键）');
+      const pendingId = originTasks[0].origin.id;
+      // 同确认超时重试只留一条：重放同 pending 再确认 → 命中已存在记录
+      seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run(pendingId, 'task', 'acc_synthetic', 'lawyer-self', 'lawyer-self', caseB.id, JSON.stringify({ id: pendingId, kind: 'task', expiresAt: Date.now() + 60000, title: '提交答辩状', due: '2026-12-30', caseId: caseB.id, caseTitle: '合成前缀案件乙' }), 1, Date.now() + 60000, Date.now());
+      seedInbound('msg_confirm_retry', '确认');
+      const confirmedRetry = await inboxPost('msg_confirm_retry');
+      assert.match(String(confirmedRetry.body.reply), /已经创建/, '同确认重试命中已存在记录');
+      const tasksAgain = await rig.request('/tasks?caseId=' + encodeURIComponent(caseB.id), undefined, 'butler');
+      assert.equal(tasksAgain.body.tasks.filter((task) => task.origin?.id === pendingId).length, 1, '同 pending.id 重试只落一条真实待办（幂等）');
+      // 过期草稿确认不落库
+      seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run('task-expired', 'task', 'acc_synthetic', 'lawyer-self', 'lawyer-self', caseA.id, JSON.stringify({ id: 'task-expired', kind: 'task', expiresAt: Date.now() - 1000, title: '过期草稿', caseId: caseA.id, caseTitle: '合成前缀案件甲' }), 1, Date.now() - 1000, Date.now());
+      seedInbound('msg_confirm_expired', '确认');
+      const confirmedExpired = await inboxPost('msg_confirm_expired');
+      assert.match(String(confirmedExpired.body.reply), /没有待确认|过期/, '过期草稿确认不落库（channel 同款失效即清、如实告知无待确认）');
+      // 他人/他 chat：不同 sender 的 pending 不被本渠道草稿面读取
+      const pendingStore = mountLawxPendingStore({ run: (sql, ...a) => seed.prepare(sql).run(...a), get: (sql, ...a) => seed.prepare(sql).get(...a) }, { now: Date.now });
+      seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run('task-other', 'task', 'acc_synthetic', 'lawyer-self', 'someone-else', caseA.id, JSON.stringify({ id: 'task-other', kind: 'task', expiresAt: Date.now() + 60000, title: '他人草稿', caseId: caseA.id }), 1, Date.now() + 60000, Date.now());
+      assert.equal(pendingStore.active({ accountId: 'acc_synthetic', chatId: 'lawyer-self', sender: 'lawyer-self', version: 1 }), null, '本人会话读不到他人/他 chat 草稿（不落错数据）');
+      // 日程确认：显式展示开始/结束/地点/提醒（默认一小时/30分钟前只是草稿默认值）
+      seedInbound('msg_sched', '{"channel_action":"create_schedule","title":"客户会议","start_at":"2030-01-02 10:00","location":"合成会议室"}');
+      const schedDraft = await inboxPost('msg_sched');
+      assert.match(String(schedDraft.body.reply), /时间：1月2日 10:00—1月2日 11:00/, '开始/结束显式展示（默认一小时为草稿默认值；实收：' + JSON.stringify(schedDraft.body).slice(0, 400) + '）');
+      assert.match(String(schedDraft.body.reply), /地点：合成会议室/, '地点显式展示');
+      assert.match(String(schedDraft.body.reply), /提醒：提前 30 分钟/, '提醒显式展示（默认 30 分钟为草稿默认值）');
+      // 日程 pending 键在确认前取（确认后即清）
+      const schedPendingId = seed.prepare("SELECT id FROM channel_pending WHERE kind='schedule' AND sender='lawyer-self'").get()?.id;
+      assert.ok(schedPendingId, '日程草稿带稳定 pending.id');
+      seedInbound('msg_sched_ok', '确认');
+      const schedOk = await inboxPost('msg_sched_ok');
+      assert.match(String(schedOk.body.reply), /日程已创建/, '日程确认落库');
+      const events = await rig.request('/events?limit=200', undefined, 'schedule-links');
+      const schedRows = events.body.events.filter((event) => String(event.title).includes('客户会议'));
+      assert.equal(schedRows.length, 1, '渠道日程落 schedule-links（同确认只一条）');
+      const schedConfirm = await rig.request('/events/confirm', {
+        title: '客户会议（合成会议室）', start: '2030-01-02T10:00:00+08:00', end: '2030-01-02T11:00:00+08:00', remindLeadMinutes: 30,
+        sourceChannel: 'assistant:weixin:acc_synthetic', pendingId: schedPendingId,
+      }, 'schedule-links');
+      assert.equal(schedConfirm.body.created, false, '/events/confirm 同来源键幂等返回已存在记录');
+      const eventsAgain = await rig.request('/events?limit=200', undefined, 'schedule-links');
+      assert.equal(eventsAgain.body.events.filter((event) => String(event.title).includes('客户会议')).length, 1, '日程重试仍只一条（幂等）');
+      // 无效日历日期拒绝
+      const badDue = await rig.request('/events/confirm', { title: 'x', start: '2030-02-30T10:00:00+08:00', sourceChannel: 'assistant:weixin:acc_synthetic', pendingId: 'p-bad' }, 'schedule-links');
+      assert.ok(badDue.status >= 400, '无效日历日期拒绝（02-30 真实日历校验）');
+      // 切案件使旧确认失效：草稿绑乙案 → /进入案件 甲 → 旧确认不落错数据
+      seedInbound('msg_sched2', '{"channel_action":"create_task","title":"切换前草稿","case_query":"合成前缀案件乙"}');
+      await inboxPost('msg_sched2');
+      seedInbound('msg_enter', '/进入案件 合成前缀案件甲');
+      const entered = await inboxPost('msg_enter');
+      assert.match(String(entered.body.reply), /已进入案件/, '/进入案件 切换案件范围');
+      seedInbound('msg_confirm_stale', '确认');
+      const staleConfirm = await inboxPost('msg_confirm_stale');
+      assert.ok(/没有待确认/.test(String(staleConfirm.body.reply)) || /过期/.test(String(staleConfirm.body.reply)), '切案后旧确认失效');
+      const caseBTasks = await rig.request('/tasks?caseId=' + encodeURIComponent(caseB.id), undefined, 'butler');
+      assert.equal(caseBTasks.body.tasks.filter((task) => task.title === '切换前草稿').length, 0, '切案后旧草稿未落错案件');
+      // /停止：interrupt 活动 turn + 丢弃同队列旧 generation；不取消其他渠道/案件
+      intakeFake.threadHasRunning = true;
+      seedInbound('msg_stop', '/停止');
+      const stopped = await inboxPost('msg_stop');
+      assert.match(String(stopped.body.reply), /已停止当前回答/, '/停止 具名回复');
+      assert.deepEqual(intakeFake.interrupts, [{ discard: true, reason: 'channel-stop' }], '/停止 interrupt 本人绑定线程活动 turn（discard 丢弃）');
+      // 队列旧来件退回 draft（丢弃同队列旧 generation）
+      seedInbound('msg_queued_old', '排队中的旧问题');
+      seedInbound('msg_stop2', '/停止');
+      await inboxPost('msg_stop2');
+      const queuedState = seed.prepare("SELECT state FROM channel_inbound WHERE sourceId=?").get('msg_queued_old');
+      assert.equal(queuedState.state, 'draft', '/停止 后队列旧问题失效（退回 draft 不转 turn）');
+      intakeFake.threadHasRunning = false;
+      // /新对话 清旧绑定
+      seedInbound('msg_reset', '/新对话');
+      const reset = await inboxPost('msg_reset');
+      assert.match(String(reset.body.reply), /已新建对话/, '/新对话 清旧绑定');
+      // draft 模式（本人未打开远程控制）不启命令：改绑 draft 后 确认 不走本地层
+      seed.prepare("UPDATE channel_bindings SET mode='draft' WHERE accountId=?").run('acc_synthetic');
+      seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run('task-draft-mode', 'task', 'acc_synthetic', 'lawyer-self', 'lawyer-self', caseA.id, JSON.stringify({ id: 'task-draft-mode', kind: 'task', expiresAt: Date.now() + 60000, title: '草稿模式草稿', caseId: caseA.id }), 1, Date.now() + 60000, Date.now());
+      seedInbound('msg_draft_mode', '确认');
+      const draftMode = await inboxPost('msg_draft_mode');
+      assert.ok(draftMode.body.handled !== 'local' || !String(draftMode.body.reply || '').includes('已经创建'), 'draft 模式不启远程命令（无本人开关不响应确认）');
+      assert.equal((await rig.request('/tasks?caseId=' + encodeURIComponent(caseA.id), undefined, 'butler')).body.tasks.filter((task) => task.title === '草稿模式草稿').length, 0, 'draft 模式确认不落库');
+      seed.prepare("UPDATE channel_bindings SET mode='direct' WHERE accountId=?").run('acc_synthetic');
+      seed.close();
+      console.log('PASS P01-W05 A0470 渠道动作层：五动作/列案/多案不误选/幂等/过期/他人/切案失效/停止/新对话/draft 不启命令');
+    }
+
+    // ── 7c. A0470 tasks 无键路径行为不变 ──
+    {
+      const manual = await rig.request('/tasks', { title: '普通手动待办' }, 'butler');
+      assert.ok(manual.status === 200 && manual.body.id, '无外部来源键的 create 行为不变');
+      console.log('PASS P01-W05 A0470 tasks 无键路径行为不变');
+    }
+
+    // ── 7d. A0589/A0470 真实宿主 boot 链：装载→禁用（disposeAllAsync）→重新启用（同宿主重挂）──
+    {
+      await rig.reopen();
+      const communityRecheck = await rig.request('/community', undefined, 'workspace');
+      assert.equal(communityRecheck.status, 200, '重新启用后 GET /community 可用（无配置 enabled:false）');
+      assert.equal(communityRecheck.body.enabled, false, '重新启用后无配置仍 0 远程请求面');
+      const intakeRecheck = await rig.request('/intake/state', undefined, 'workspace');
+      assert.equal(intakeRecheck.status, 200, '重新启用后 intake 面可用');
+      console.log('PASS P01-W05 真实宿主 boot 链：DshPluginHost 五插件装载→禁用→重新启用全部 started');
+    }
+  } finally {
+    await rig.close();
+  }
+})

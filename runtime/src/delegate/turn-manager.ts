@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
-import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnClassification, TurnItem, TurnRecord, TurnThinkingLevel } from '../contract/types.js';
+import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnClassification, TurnItem, TurnRecord, TurnRequestMetadata, TurnThinkingLevel } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { requestCredentials } from '../server/request-context.js';
 import type { DelegateTurnInput, TurnBudget, TurnDelegate } from './types.js';
@@ -39,6 +39,9 @@ export interface StartTurnParams extends StructuredRequest {
   memoryPolicy?: 'none';
   /** P06-W05（A1177）：可选原生 Decision 分类请求（公共边界校验 input/questions 基本形状）。 */
   classification?: TurnClassification;
+  /** P01-W05（A0592）：通用请求关联元数据（仅 correlationId/ownerRef；门校验
+   * 均为非空 string），随 user_message 持久化、随回合传递给委托。 */
+  requestMetadata?: TurnRequestMetadata;
   /** P03-W06：文书专属回合的当轮快照（仅宿主文档入口注入；不来自 HTTP body，
    * 不写进用户消息/侧栏历史；持久化只留 document_meta 摘要）。 */
   documentContext?: DocumentTurnContext;
@@ -228,6 +231,17 @@ export class TurnManager {
       if (!verdict.ok) throw new RuntimeApiError('validation_error', `classification_invalid: ${verdict.error}`, 400);
       params = { ...params, classification: verdict.classification };
     }
+    // P01-W05（A0592）：通用请求关联元数据门校验——两个字段都必须是非空 string；
+    // 形状不符具名 400，不静默忽略（FIX-20 红线同款）。不含任何隐私业务字段。
+    if (params.requestMetadata !== undefined) {
+      const meta = params.requestMetadata;
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)
+        || typeof meta.correlationId !== 'string' || !meta.correlationId.trim()
+        || typeof meta.ownerRef !== 'string' || !meta.ownerRef.trim()) {
+        throw new RuntimeApiError('validation_error', 'requestMetadata needs non-empty string correlationId and ownerRef', 400);
+      }
+      params = { ...params, requestMetadata: { correlationId: meta.correlationId.trim(), ownerRef: meta.ownerRef.trim() } };
+    }
     if (params.background !== undefined && typeof params.background !== 'boolean') {
       throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
@@ -304,6 +318,9 @@ export class TurnManager {
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         ...(params.classification ? { classification: params.classification } : {}),
+        // P01-W05（A0592）：最少通用关联数据随 user_message 持久化（排队重放/
+        // 重启恢复经同一 item 还原后随回合传递），不另存 PII 策略。
+        ...(params.requestMetadata ? { requestMetadata: params.requestMetadata } : {}),
         ...(budget ? { budget } : {}),
         ...(params.background === true ? { background: true } : {}),
         // #101: quote blocks persist on the item (single truth - what the
@@ -454,6 +471,8 @@ export class TurnManager {
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
           ...(userItem.memoryPolicy ? { memoryPolicy: userItem.memoryPolicy } : {}),
           ...(userItem.classification ? { classification: userItem.classification } : {}),
+          // P01-W05（A0592）：队列重放经持久化 user_item 还原同一关联元数据。
+          ...(userItem.requestMetadata ? { requestMetadata: userItem.requestMetadata } : {}),
           ...(userItem.budget ? { budget: userItem.budget } : {}),
           ...(userItem.background === true ? { background: true } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
@@ -664,6 +683,9 @@ export class TurnManager {
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         ...(params.classification ? { classification: params.classification } : {}),
+        // P01-W05（A0592）：最少通用请求关联数据随 turn 传递（委托只用于
+        // request_summary 元数据发布，不进模型提示词、不另存 PII 策略）。
+        ...(params.requestMetadata ? { requestMetadata: params.requestMetadata } : {}),
         ...(params.documentContext ? { documentContext: params.documentContext } : {}),
         ...(params.thinkingLevel !== undefined ? { thinkingLevel: params.thinkingLevel } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,

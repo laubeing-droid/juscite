@@ -14759,6 +14759,33 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
     { name: "conversation.input.activity", id: "juscite-workspace-composer", scope: "session", order: 1 },
     (props) => (props.draftKey || props.threadId) && props.getText ? h23(ComposerActivity, { ...props, threadId: props.draftKey || props.threadId, key: props.draftKey || props.threadId, call: composerRequest }) : null
   );
+  function CommunityEntry() {
+    const [state, setState] = useState27(null);
+    const load = () => {
+      setState({ status: "loading" });
+      homeRequest("juscite-workspace/community").then((value) => {
+        if (value && value.enabled === true) setState({ status: "ready", title: value.title, imageDataUrl: value.imageDataUrl });
+        else setState({ status: "disabled" });
+      }, (error) => setState({ status: "error", message: error.message || String(error) }));
+    };
+    return h23(
+      "section",
+      { "data-workspace-community": "", className: "juscite-backup-card" },
+      h23("h2", null, "\u793E\u533A"),
+      (state === null || state.status === "idle") && h23("p", null, "\u6309\u9700\u52A0\u8F7D\u793E\u533A\u4FE1\u606F\uFF1B\u4E0D\u70B9\u51FB\u4E0D\u53D1\u8D77\u4EFB\u4F55\u7F51\u7EDC\u8BF7\u6C42\u3002"),
+      state?.status === "loading" && h23("p", null, "\u6B63\u5728\u8BFB\u53D6\u793E\u533A\u4FE1\u606F\u2026"),
+      state?.status === "disabled" && h23("p", null, "\u793E\u533A\u672A\u914D\u7F6E\u3002"),
+      state?.status === "ready" && h23(
+        React16.Fragment,
+        null,
+        h23("p", null, state.title || "\u4EA7\u54C1\u793E\u533A"),
+        h23("img", { src: state.imageDataUrl, alt: "\u793E\u533A\u4E8C\u7EF4\u7801", style: { maxWidth: 240 } })
+      ),
+      state?.status === "error" && h23("p", { role: "alert" }, "\u793E\u533A\u4FE1\u606F\u52A0\u8F7D\u5931\u8D25\uFF1A" + state.message),
+      (state === null || state.status === "idle" || state.status === "error") && h23("button", { type: "button", className: "juscite-backup-button", onClick: load }, state?.status === "error" ? "\u91CD\u8BD5\u52A0\u8F7D\u793E\u533A\u4FE1\u606F" : "\u52A0\u8F7D\u793E\u533A\u4FE1\u606F")
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-help", id: "workspace-help", scope: "application", category: "desktop", settingsTab: true, label: "\u5E2E\u52A9", order: 8 }, () => h23(CommunityEntry));
   ctx.slots.register({ name: "conversation.input.activity", id: "juscite-workspace-voice", scope: "session", order: 0 }, (props) => h23(VoiceActivity, props));
   ctx.effect(() => {
     const style = document.createElement("style");

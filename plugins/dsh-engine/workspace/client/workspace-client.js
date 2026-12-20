@@ -3077,6 +3077,29 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
     registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
     ctx.slots.register({name:'conversation.input.activity',id:'juscite-workspace-composer',scope:'session',order:1},
       props => (props.draftKey||props.threadId) && props.getText ? h(ComposerActivity,{...props,threadId:props.draftKey||props.threadId,key:props.draftKey||props.threadId,call:composerRequest}) : null)
+    /* ── P01-W05（A0589）：帮助区社区条目——用户点击才请求 /community；
+       enabled:false 显示未配置；故障只影响本动作并给重试，不影响案件/文书区。── */
+    function CommunityEntry() {
+      const [state, setState] = useState(null)
+      const load = () => {
+        setState({ status: 'loading' })
+        homeRequest('juscite-workspace/community').then(value => {
+          if (value && value.enabled === true) setState({ status: 'ready', title: value.title, imageDataUrl: value.imageDataUrl })
+          else setState({ status: 'disabled' })
+        }, error => setState({ status: 'error', message: error.message || String(error) }))
+      }
+      return h('section', { 'data-workspace-community': '', className: 'juscite-backup-card' },
+        h('h2', null, '社区'),
+        (state === null || state.status === 'idle') && h('p', null, '按需加载社区信息；不点击不发起任何网络请求。'),
+        state?.status === 'loading' && h('p', null, '正在读取社区信息…'),
+        state?.status === 'disabled' && h('p', null, '社区未配置。'),
+        state?.status === 'ready' && h(React.Fragment, null,
+          h('p', null, state.title || '产品社区'),
+          h('img', { src: state.imageDataUrl, alt: '社区二维码', style: { maxWidth: 240 } })),
+        state?.status === 'error' && h('p', { role: 'alert' }, '社区信息加载失败：' + state.message),
+        (state === null || state.status === 'idle' || state.status === 'error') && h('button', { type: 'button', className: 'juscite-backup-button', onClick: load }, state?.status === 'error' ? '重试加载社区信息' : '加载社区信息'))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-help', id: 'workspace-help', scope: 'application', category: 'desktop', settingsTab: true, label: '帮助', order: 8 }, () => h(CommunityEntry))
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))

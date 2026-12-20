@@ -189,8 +189,9 @@ export interface RuntimeContext {
    * 伪造清单。 */
   modelsProviders?: () => Promise<unknown>;
   /** #165 S2：Pi 模型出站飞行模式闸回接缝（airplane 模块宿主装配后注入；
-   * 摘要请求同走供应商流入口=同一闸）。 */
-  setPiOutboundGate?: (gate: (domain: string) => void) => void;
+   * 摘要请求同走供应商流入口=同一闸）。P01-W05（A0591）：可选第二参 airplane
+   * =当前网络信号 getter（闸开闸换代后返回对应信号）；缺省零行为变化。 */
+  setPiOutboundGate?: (gate: (domain: string) => void, airplane?: { signal(): AbortSignal | undefined }) => void;
   /** A8 子代理委派 (ROADMAP B7): the delegation runtime (child runs + budgets
    * + the renderer child payload). Absent on stub rigs that never wire it -
    * the capability face and both /v1/runtime/delegation/* routes answer the
@@ -697,7 +698,12 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // #165 S2（方案 §3.2 第 4 条）：Pi 模型出站从供应商流入口接同一飞行模式
   // 闸（对话流与摘要请求同入口=同闸；离线 policy_blocked 具名拒绝，错误流
   // 收敛 turn failed——绝不静默降级）。stub 装配态缺 setter 零影响。
-  effectiveCtx.setPiOutboundGate?.((domain) => airplaneMounted.store.assertOutboundAllowed(domain));
+  // P01-W05（A0591）：同一装配点把闸的当前网络信号 getter 一并回接（同一闸
+  // 状态，不创建第二离线机制）——运输层组合 signal 与委托侧离线中止共用。
+  effectiveCtx.setPiOutboundGate?.(
+    (domain) => airplaneMounted.store.assertOutboundAllowed(domain),
+    { signal: () => airplaneMounted.store.networkSignal() },
+  );
   // 批6 M08：law-library 远端更新链出站的离线闸回接（law 先挂于 airplane，
   // settings-book setIsOffline 同款两段式）
   lawMounted.handle.setIsOffline(() => airplaneMounted.store.isOffline());
@@ -1506,6 +1512,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         ...(body?.memoryPolicy !== undefined ? { memoryPolicy: body.memoryPolicy } : {}),
         // P06-W05（A1177）：可选原生分类请求透传（字段缺失零改动）。
         ...(body?.classification !== undefined ? { classification: body.classification } : {}),
+        // P01-W05（A0592）：通用请求关联元数据透传（仅 correlationId/ownerRef，
+        // 形状门校验在 TurnManager；缺省零改动）。
+        ...(body?.requestMetadata !== undefined ? { requestMetadata: body.requestMetadata } : {}),
         ...(body?.budget !== undefined ? { budget: body.budget } : {}),
         ...(body?.background !== undefined ? { background: body.background } : {}),
         // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
