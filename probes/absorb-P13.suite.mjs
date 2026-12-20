@@ -24660,3 +24660,187 @@ section('P13-W113', '插件状态页与帮助入口（无市场：自带插件�
     await rig.close();
   }
 })
+
+
+section('P13-W41', '截图选择器交互脚本与样式（随 P11 截图闭包的资源补齐）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const requireJsdom = createRequire(join(resolve(dirname(fileURLToPath(import.meta.url))), 'absorb-rig.mjs'));
+  const { JSDOM } = requireJsdom('jsdom');
+
+  // 合成 DOM 直载本包真实四件闭包文件；captureSelector/capturePreview 用合成桩记录调用，
+  // 对象 URL 用合成 registry 记活。只用合成材料，无真实屏幕/窗口。
+  const DIR = 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture';
+  const asset = (name) => readFileSync(join(process.cwd(), DIR, name), 'utf8');
+  const selectorHtml = asset('selector.html');
+  const selectorJs = asset('selector.js');
+  const previewHtml = asset('preview.html');
+  const previewJs = asset('preview.js');
+
+  const makeSelectorWindow = ({ width, height }) => {
+    const dom = new JSDOM(selectorHtml, { url: 'file:///synthetic/selector.html', runScripts: 'outside-only' });
+    const window = dom.window;
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+    const env = { window, doc: window.document, confirmCalls: [], cancelCalls: [] };
+    let confirmResult = () => Promise.resolve();
+    let cancelResult = () => Promise.resolve();
+    window.captureSelector = {
+      onImage() {},
+      confirm(payload) { env.confirmCalls.push(payload); return confirmResult(); },
+      cancel() { env.cancelCalls.push(true); return cancelResult(); },
+    };
+    env.setConfirm = (fn) => { confirmResult = fn; };
+    env.setCancel = (fn) => { cancelResult = fn; };
+    // jsdom 合成事件没有活动指针，真实浏览器 setPointerCapture 必然成功——桩成 no-op。
+    window.document.body.setPointerCapture = () => {};
+    window.eval(selectorJs);
+    return env;
+  };
+
+  const pointer = (window, target, type, x, y) => {
+    target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+  };
+  const click = (window, target) => target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const flush = () => new Promise((resolveTick) => setImmediate(resolveTick));
+
+  // ===== 预期1：反向拉框、边缘移动、四角缩放均返回 0–1 归一化有效框；小于 4px 不确认；Esc 取消零出图 =====
+  {
+    const env = makeSelectorWindow({ width: 1920, height: 1080 });
+    const { window, doc } = env;
+    // 反向拉框：右下(800,600) → 左上(200,150)
+    pointer(window, doc.body, 'pointerdown', 800, 600);
+    pointer(window, doc.body, 'pointermove', 200, 150);
+    pointer(window, doc.body, 'pointerup', 200, 150);
+    click(window, doc.getElementById('confirm'));
+    assert.equal(env.confirmCalls.length, 1, '反向拉框后确认一次');
+    let box = env.confirmCalls[0];
+    for (const value of [box.x1, box.y1, box.x2, box.y2]) {
+      assert.ok(Number.isFinite(value) && value >= 0 && value <= 1, '反向拉框返回 0–1 归一化坐标');
+    }
+    assert.ok(box.x2 > box.x1 && box.y2 > box.y1, '反向拉框仍返回左上→右下有效框');
+    // 拖到屏幕边缘：框内按住往左拖出屏 → left 钳制为 0
+    pointer(window, doc.body, 'pointerdown', 1000, 500);
+    pointer(window, doc.body, 'pointermove', 1100, 600);
+    pointer(window, doc.body, 'pointerup', 1100, 600);
+    pointer(window, doc.getElementById('selection'), 'pointerdown', 1050, 550);
+    pointer(window, doc.body, 'pointermove', -500, 550);
+    pointer(window, doc.body, 'pointerup', -500, 550);
+    click(window, doc.getElementById('confirm'));
+    box = env.confirmCalls[1];
+    assert.equal(box.x1, 0, '拖到屏幕左边缘钳制为 0（出屏负坐标面）');
+    assert.ok(box.x2 > 0 && box.x2 < 1 && box.y2 > box.y1, '边缘框仍为归一化有效框');
+    // 四角八柄缩放：se 柄放大到 (1500,900)
+    pointer(window, doc.body, 'pointerdown', 300, 300);
+    pointer(window, doc.body, 'pointermove', 900, 700);
+    pointer(window, doc.body, 'pointerup', 900, 700);
+    pointer(window, doc.querySelector('i[data-handle=se]'), 'pointerdown', 900, 700);
+    pointer(window, doc.body, 'pointermove', 1500, 900);
+    pointer(window, doc.body, 'pointerup', 1500, 900);
+    click(window, doc.getElementById('confirm'));
+    box = env.confirmCalls[2];
+    assert.deepEqual([box.x1, box.y1, box.x2, box.y2], [300 / 1920, 300 / 1080, 1500 / 1920, 900 / 1080], 'se 柄缩放返回精确归一化框');
+    // nw 柄反向缩到 (120,200)
+    pointer(window, doc.querySelector('i[data-handle=nw]'), 'pointerdown', 300, 300);
+    pointer(window, doc.body, 'pointermove', 120, 200);
+    pointer(window, doc.body, 'pointerup', 120, 200);
+    click(window, doc.getElementById('confirm'));
+    box = env.confirmCalls[3];
+    assert.deepEqual([box.x1, box.y1, box.x2, box.y2], [120 / 1920, 200 / 1080, 1500 / 1920, 900 / 1080], 'nw 柄缩放返回精确归一化框');
+    // 小于 4px 不确认：3px 拖拽
+    pointer(window, doc.body, 'pointerdown', 1600, 900);
+    pointer(window, doc.body, 'pointermove', 1603, 900);
+    pointer(window, doc.body, 'pointerup', 1603, 900);
+    click(window, doc.getElementById('confirm'));
+    assert.equal(env.confirmCalls.length, 4, '小于 4px 不产生确认（无新增出图）');
+    // Esc 取消零出图
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(env.cancelCalls.length, 1, 'Esc 触发 cancel');
+    assert.equal(env.confirmCalls.length, 4, 'Esc 取消零出图（确认数不变）');
+    // 取消路径其余错误具名显示（空 catch 只保留 closed 一种）
+    env.setCancel(() => Promise.reject(new Error('no active capture session')));
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(doc.getElementById('errorbar').textContent, 'no active capture session', '取消路径非 closed 错误具名显示');
+    env.setCancel(() => Promise.reject(new Error('capture session closed')));
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(doc.getElementById('errorbar').textContent, 'no active capture session', '会话已关闭类错误静默（不覆盖具名错误条）');
+  }
+
+  // ===== 预期2：确认失败在浮层显示『写入临时预览失败』具名错误条；closed 静默 =====
+  {
+    const env = makeSelectorWindow({ width: 1920, height: 1080 });
+    const { window, doc } = env;
+    pointer(window, doc.body, 'pointerdown', 100, 100);
+    pointer(window, doc.body, 'pointermove', 500, 400);
+    pointer(window, doc.body, 'pointerup', 500, 400);
+    env.setConfirm(() => Promise.reject(new Error('写入临时预览失败')));
+    click(window, doc.getElementById('confirm'));
+    await flush();
+    const errorbar = doc.getElementById('errorbar');
+    assert.ok(errorbar && errorbar.hidden === false, '确认失败时错误条在浮层可见');
+    assert.equal(errorbar.textContent, '写入临时预览失败', '错误条具名显示确认失败文案');
+    env.setConfirm(() => Promise.reject(new Error('capture session closed')));
+    click(window, doc.getElementById('confirm'));
+    await flush();
+    assert.equal(doc.getElementById('errorbar').textContent, '写入临时预览失败', 'closed 类确认失败静默（不显示、不覆盖）');
+  }
+
+  // ===== 预期3：连拍 10 次更新预览，存活对象 URL 数为 1（旧 URL 已释放）；关闭后全部释放 =====
+  {
+    const dom = new JSDOM(previewHtml, { url: 'file:///synthetic/preview.html', runScripts: 'outside-only' });
+    const window = dom.window;
+    const alive = new Map();
+    let seq = 0;
+    window.URL.createObjectURL = (blob) => { const url = `blob:synth/${++seq}`; alive.set(url, blob); return url; };
+    window.URL.revokeObjectURL = (url) => { alive.delete(url); };
+    let onImage = null;
+    window.capturePreview = { onImage(callback) { onImage = callback; } };
+    window.eval(previewJs);
+    assert.ok(typeof onImage === 'function', 'preview.js 注册 onImage');
+    for (let i = 0; i < 10; i += 1) onImage(new window.Uint8Array([65, 66, i]));
+    assert.equal(seq, 10, '连拍 10 次共创建 10 个对象 URL');
+    assert.equal(alive.size, 1, '连拍 10 次后仅最新对象 URL 存活（旧 URL 已释放，无旧 Blob 残留）');
+    assert.equal(window.document.getElementById('capture').src, 'blob:synth/10', '预览图指向最新对象 URL');
+    window.dispatchEvent(new window.Event('pagehide'));
+    assert.equal(alive.size, 0, '关闭（pagehide）后对象 URL 全部释放');
+  }
+
+  // ===== 预期4：DPI 150% 副屏负坐标换算正确 =====
+  {
+    // 150% 缩放下 1920×1080 物理屏的 CSS 视口为 1280×720：全视口框归一化为 (0,0,1,1)
+    const env = makeSelectorWindow({ width: 1280, height: 720 });
+    const { window, doc } = env;
+    pointer(window, doc.body, 'pointerdown', 0, 0);
+    pointer(window, doc.body, 'pointermove', 1280, 720);
+    pointer(window, doc.body, 'pointerup', 1280, 720);
+    click(window, doc.getElementById('confirm'));
+    let box = env.confirmCalls[0];
+    assert.deepEqual([box.x1, box.y1, box.x2, box.y2], [0, 0, 1, 1], 'DPI 150% 视口全屏框归一化为 (0,0,1,1)');
+    pointer(window, doc.body, 'pointerdown', 640, 360);
+    pointer(window, doc.body, 'pointermove', 1280, 720);
+    pointer(window, doc.body, 'pointerup', 1280, 720);
+    click(window, doc.getElementById('confirm'));
+    box = env.confirmCalls[1];
+    assert.deepEqual([box.x1, box.y1, box.x2, box.y2], [0.5, 0.5, 1, 1], 'DPI 150% 半屏框归一化正确');
+    pointer(window, doc.body, 'pointerdown', 320, 180);
+    pointer(window, doc.body, 'pointermove', -500, 540);
+    pointer(window, doc.body, 'pointerup', -500, 540);
+    click(window, doc.getElementById('confirm'));
+    box = env.confirmCalls[2];
+    assert.deepEqual([box.x1, box.y1], [0, 0.25], '负坐标方向钳制为 0 且归一化正确');
+    // 同闭包 geometry 换算：副屏 origin=-1920（负坐标）＋150% 物理截图 2880×1620 → 像素矩形
+    const { contentBoundsToPixelRect } = requireJsdom(join(process.cwd(), DIR, 'geometry.cjs'));
+    const pixelRect = contentBoundsToPixelRect(
+      { x: -1500, y: 108, width: 480, height: 324 },
+      { x: -1920, y: 0, width: 1920, height: 1080 },
+      { width: 2880, height: 1620 },
+    );
+    assert.deepEqual(pixelRect, { x: 630, y: 162, width: 720, height: 486 }, '副屏 origin=-1920 与 150% 物理图换算正确');
+  }
+});

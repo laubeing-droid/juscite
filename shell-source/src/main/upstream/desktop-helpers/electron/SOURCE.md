@@ -52,3 +52,17 @@ cjs 按 createRequire 两级候选加载）+ `ipc.ts` `screenshot:request`（结
 探测失败返回 `{ok:false,error:'printer_probe_failed',diagnostic:{code}}` 不伪装零打印机，
 诊断只整数/布尔不记打印机名）。
 来源同时登记于 `plugins/dsh-engine/PROVENANCE.md` 的 P11-W52 节。
+---
+
+# desktop-helpers阅卷截图选择器/预览 UI 补件适配（P13-W41 U0147）
+
+来源：同上 P11-W52 节的 `juscite-desktop-helpers阅卷-261205-v1.1.13`（`source/electron/screen-capture/`）。来源仓库**无许可文件（NONE：未授予复制权）**——照搬依据业主对自有接手件的授权（业主 2026-12-08 定照搬，条款照记，对外发布前由业主掌握）；未标注任何宽许可。
+
+P11-W52 已将本目录四件逐字节复制；本包按施工单只做 U0147 适配（改过的原文件不加文件头声明，改动说明落此处与 `plugins/dsh-engine/PROVENANCE.md` 的 P13-W41 节）：
+
+| 文件 | 改动 |
+|---|---|
+| `selector.js` | 复制后适配：原 `ignoreClosedSession` 空 catch 吞掉所有 promise 错误 → 改为仅 `err.message` 含 `closed`（会话已关闭）静默，其余错误在浮层顶部具名错误条 `#errorbar` 显示（新增 `showError` 与 `errorbarElement`，confirm/cancel/Esc 三路共用）；`clamp/draw/pointer/八柄 resize/归一化坐标 confirm` 与其余行为逐字保留。 |
+| `selector.css` | 追加一条 `#errorbar` 布局规则（浮层顶部全宽错误条；hidden 态由 UA `[hidden]{display:none}` 生效）；其余逐字节保留。 |
+| `preview.js` | 复制后适配：追加 `pagehide` 时 `revokeObjectURL` 释放当前对象 URL（关窗不留 Blob 残留）；原「更新即释放」逻辑逐字保留。 |
+| `preview.css` | 无改动（与原件逐字节一致）。 |

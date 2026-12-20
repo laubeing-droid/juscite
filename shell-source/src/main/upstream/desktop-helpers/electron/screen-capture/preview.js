@@ -6,3 +6,7 @@ window.capturePreview.onImage((bytes) => {
   imageUrl = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
   document.getElementById("capture").src = imageUrl;
 });
+// P13-W41：关窗（导航/销毁均触发 pagehide）时释放对象 URL，不留 Blob 残留。
+window.addEventListener("pagehide", () => {
+  if (imageUrl) URL.revokeObjectURL(imageUrl);
+});

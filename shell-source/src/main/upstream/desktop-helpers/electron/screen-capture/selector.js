@@ -53,7 +53,22 @@ document.addEventListener("pointermove", (event) => {
   draw();
 });
 document.addEventListener("pointerup", () => { operation = null; });
-function ignoreClosedSession(promise) { void promise.catch(() => undefined); }
+// U0147（P13-W41）适配：确认失败必须经浮层具名显示；空 catch 只保留给「会话已关闭」一种。
+const errorbarElement = document.createElement("div");
+errorbarElement.id = "errorbar";
+errorbarElement.hidden = true;
+document.body.appendChild(errorbarElement);
+function showError(message) {
+  errorbarElement.textContent = message;
+  errorbarElement.hidden = false;
+}
+function ignoreClosedSession(promise) {
+  void promise.catch((error) => {
+    const message = String(error?.message ?? error ?? "");
+    if (message.includes("closed")) return;
+    showError(message);
+  });
+}
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") ignoreClosedSession(api.cancel()); });
 document.getElementById("cancel").addEventListener("click", () => ignoreClosedSession(api.cancel()));
 document.getElementById("confirm").addEventListener("click", () => {

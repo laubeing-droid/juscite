@@ -5686,3 +5686,13 @@ case-access-ref，获准本机 20261206 快照 fdb81bc0e66b3a8cfbe4437eab07287b7
 - `plugins/dsh-engine/workspace/client/workspace-client.js`（modify；共享序本包位）：HomePage 区块内追加 PluginStatusPanel（经现插件管理公开面 GET /v1/dsh/client-bundles 显示已挂载插件清单：enabled／failed 行显示归因摘要；接口未返回显示「状态未请求」；只有显示面，无安装/更新/下载入口与市场链接，启停沿壳侧插件管理）与 HelpEntry（HomePage 底部「帮助」链接：点击才 GET /api/juscite-workspace/community，enabled=false 显示「未配置帮助内容」零图片加载；enabled 渲染文本与图片，远程图仅 http(s) 且同源才显示，其余具名拒绝；data: 图直接显示）。
 - `plugins/dsh-engine/workspace/client/index.js`（generated）：由 build-dsh-client.mjs 重建（esbuild charset=ascii）。
 - `probes/absorb-P13.suite.mjs`（modify；共享序本包位）：末尾追加 section('P13-W113',…)——absorbRig({plugins:['workspace'],assertOutbound,extra}) 隔离＋finally close；断言：禁用/缺文件 {enabled:false} 零远程请求、配置透传、跨源重定向具名失败且失败不缓存、超大/假 MIME 具名 community_content_invalid、出站闸具名拒绝外部域且本机业务路由照常、路由面无插件市场/安装/下载入口、构建产物含状态区/归因/未配置帮助结构标记。
+## P13-W41 截图选择器交互脚本与样式（随 P11 截图闭包的资源补齐）（U0147 主项；2026-12-21；来源=juscite-desktop-helpers阅卷-261205-v1.1.13 复制原件适配（P11-W52 已登记复制，本包做 U0147 行为适配））
+
+来源：P11-W52 节已登记的 `juscite-desktop-helpers阅卷-261205-v1.1.13/source/electron/screen-capture/`（来源仓库无许可文件＝未授予复制权，不标宽许可）。该包已将 10 件逐字节复制；本包按施工单只做 U0147 适配（改过的原文件不加文件头声明，改动说明落本节与 shell-source/src/main/upstream/desktop-helpers/electron/SOURCE.md 的 P13-W41 节）。
+
+落点清单：
+- `shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/selector.js`（modify；独占）：U0147 适配——原 `ignoreClosedSession` 空 catch 吞掉全部 promise 错误改为：仅 `err.message` 含 `closed`（会话已关闭）静默，其余错误经新增 `showError` 在浮层顶部具名错误条（`#errorbar`）就地显示，confirm/cancel/Esc 三路共用该过滤；`clamp/draw/pointer/八柄 resize/归一化坐标 confirm` 与其余行为逐字保留。
+- `shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/selector.css`（modify；独占）：追加一条 `#errorbar` 布局规则（浮层顶部全宽错误条；hidden 态走 UA `[hidden]{display:none}`）；其余逐字节保留。
+- `shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/preview.js`（modify；独占）：追加 `pagehide` 时 `revokeObjectURL` 释放当前对象 URL（关窗不留 Blob 残留）；原「更新即释放」逻辑逐字保留。
+- `shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/preview.css`：无改动（与原件逐字节一致）。
+- `probes/absorb-P13.suite.mjs`（modify；共享序本包位）：末尾追加 section('P13-W41',…)——jsdom 合成 DOM 直载 selector.html/selector.js/preview.html/preview.js 真实文件（captureSelector/capturePreview 合成桩、对象 URL 合成 registry）；断言：反向拉框/边缘钳制/四角八柄缩放返回 0–1 归一化有效框、小于 4px 不确认、Esc 取消零出图、取消路径非 closed 错误具名显示且 closed 静默、确认失败『写入临时预览失败』具名错误条且 closed 静默、连拍 10 次后存活对象 URL 为 1 且 pagehide 后为 0、DPI 150% 视口归一化与同闭包 geometry 副屏 origin=-1920 负坐标换算正确。
