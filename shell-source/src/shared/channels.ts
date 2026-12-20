@@ -168,7 +168,17 @@ export const INVOKE_CHANNELS = [
   // P13-W33（A0611）：多窗口新建（window:new）与按发送窗口写入关闭策略
   // （window:setCloseAction）。两通道白名单追加，CHANNEL_COUNTS +2。
   'window:new',
-  'window:setCloseAction'
+  'window:setCloseAction',
+  // P11-W51（A0574/A0575/A0924/A0682）：授权与窗口三通道同源追加——
+  // local-path:hint＝用户本轮输入的本地路径嗅探（服务端 FilesService containment，
+  // 只回受控 JSON 候选，不读取/不上传/不切根）；workspace:hint-root＝页面建议路径
+  // 的主进程 realpath+范围闸+OS 级确认入口（渲染层 confirmed 字段一律不跳过该框）；
+  // window:close-dirty＝renderer 未保存编辑状态上报（关闭确认协调的唯一 dirty 事实源）。
+  // 白名单追加，CHANNEL_COUNTS +3；EVENT_CHANNELS 不动（协调器对 renderer 的
+  // 'tg:window:close-requested' 提示信号不进白名单事件面，关闭决定权在主进程）。
+  'local-path:hint',
+  'workspace:hint-root',
+  'window:close-dirty'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];

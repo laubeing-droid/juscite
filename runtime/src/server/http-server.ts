@@ -1360,6 +1360,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       // 显示同一事实）
       pendingTurnIds: pending.map((t) => t.id),
       latestAssistantText: store.latestAssistantText(thread.id),
+      // P11-W51（A0576）：线程忙碌事实随详情面返回（{busy,running,queued}，权威=
+      // store 内存 runningTurnOfThread/pendingTurnsOfThread）——workspace 插件
+      // resource-scopes busyCheck 经 loopback 消费本字段，页面值不作数。仅加返回
+      // 字段，不改 turn 调度。
+      busy: Boolean(running) || pending.length > 0,
+      running: running ? 1 : 0,
+      queued: pending.length,
     };
   });
 
@@ -1399,7 +1406,16 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     });
     if (!updated) throw { code: 'not_found', message: 'thread not found' } as any;
     bus.emit(updated.id, 'thread_updated', { title: updated.title, status: updated.status });
-    return toContractThread(updated);
+    // P11-W51（A0576）：线程工作区/案件改绑入口（既有 busy 检查相邻 handler）随
+    // 响应返回真实忙碌事实 {busy,running,queued}——权威在 runtime 内存，页面值不作数。
+    const patchedRunning = store.runningTurnOfThread(updated.id);
+    const patchedPending = store.pendingTurnsOfThread(updated.id);
+    return {
+      ...toContractThread(updated),
+      busy: Boolean(patchedRunning) || patchedPending.length > 0,
+      running: patchedRunning ? 1 : 0,
+      queued: patchedPending.length,
+    };
   });
 
   router.delete('/v1/threads/:id', (_req, m) => {

@@ -75,7 +75,7 @@ import { registerFilesBatch } from './files-batch.js'
 import { createRenameBatchesService, mountRenameBatches } from './rename-batches.js'
 import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, createCourtDocumentService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
 import { createMaterialIndex } from './material-index.js'
-import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth, createResourcePolicies, mountResourcePolicyRoutes } from './resources.js'
+import { createWorkspaceResources, renderThumbnailWithWorker, clampThumbnailWidth, createResourcePolicies, mountResourcePolicyRoutes, createResourceScopes, mountResourceScopeRoutes } from './resources.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
@@ -2439,6 +2439,13 @@ export async function apply(ctx, config = {}) {
   const resourcePolicies = createResourcePolicies({ dataDir })
   ctx.effect(() => () => resourcePolicies.close())
   mountResourcePolicyRoutes({ apiRoute, json, policies: resourcePolicies })
+
+  // ── P11-W51（A0576）：线程授权单选与忙碌锁（与 P14-A0550 共用单元，不叠第二
+  // 全局 grantedRoots）。未绑定线程的默认授权沿用现案卷根语义（readWorkspacePath
+  // 同源只读边界）；忙碌事实权威=运行核（busyCheck loopback GET /v1/threads/:id），
+  // 页面值不作数；scope 落 dataDir/resource-scopes.json（原子写，重启恢复一致）。──
+  const resourceScopes = createResourceScopes({ dataDir, defaultRoots: () => [] })
+  mountResourceScopeRoutes({ apiRoute, json, scopes: resourceScopes })
   const parsing=new Map()
   ctx.effect(()=>()=>{for(const row of parsing.values())row.controller.abort()})
   async function parseOwner(request,caseId,requestId){

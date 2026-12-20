@@ -15,6 +15,7 @@ import {
   BarChart3,
   File as FileIcon,
   FileText,
+  Folder,
   GitFork,
   ListTodo,
   Loader2,
@@ -37,7 +38,7 @@ import { SlotOutlet } from '../../slots/SlotOutlet'
 
 export type DraftBridge = (threadId: string, input: string, attachmentIds: string[]) =>
   Promise<(receipt: { threadId: string; turnId: string; messageId: string }) => Promise<void>>
-import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
+import type { LocalPathHintCandidate, LocalPathHintResult, ModelProviderModelGroup } from '@shared/ds-gui-api'
 import type { WorkspaceEntry } from '@shared/workspace-file'
 import type { AttachmentReference } from '../../agent/types'
 import { SendIcon } from '../icons/SendIcon'
@@ -717,6 +718,31 @@ export function FloatingComposer({
   }, [slashQuery])
   const [composerCursor, setComposerCursor] = useState(() => input.length)
   const [interruptChoice, setInterruptChoice] = useState<'queue' | 'guide'>('queue')
+  // P11-W51（A0924）：发送前本地路径嗅探——只探测本组件用户本轮输入（input 是
+  // 用户打字缓冲；草稿恢复亦属用户输入；模型回显不流经此处）。服务端 containment
+  // 只回受控候选（零读取/上传/切根）；350ms 去抖 + 竞态守卫（只收最新一轮结果）；
+  // 清空输入即清除提示（取消发送零副作用）；不改动用户可见原消息文本。
+  const [pathHint, setPathHint] = useState<LocalPathHintResult | null>(null)
+  const pathHintRequestRef = useRef(0)
+  useEffect(() => {
+    const text = input.trim()
+    if (!text || !canCompose || typeof window.dsGui?.localPathHint !== 'function') {
+      pathHintRequestRef.current += 1
+      setPathHint(null)
+      return
+    }
+    const requestId = ++pathHintRequestRef.current
+    const timer = window.setTimeout(() => {
+      void window.dsGui.localPathHint(text.slice(0, 8192))
+        .then((result) => {
+          if (pathHintRequestRef.current === requestId) setPathHint(result)
+        })
+        .catch(() => {
+          if (pathHintRequestRef.current === requestId) setPathHint(null)
+        })
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [input, canCompose])
   const prevBusyRef = useRef(busy)
   useEffect(() => {
     if (prevBusyRef.current && !busy) {
@@ -1309,6 +1335,51 @@ export function FloatingComposer({
       window.requestAnimationFrame(() => syncComposerCursor())
     }
     draft.focusComposer()
+  }
+
+  // P11-W51（A0924）：候选 chip 点击——文件→插入文件引用（引用 chip 单独挂账，
+  // 不改动用户可见原消息文本）；目录→在光标处插入相对路径（显式点击，非悄改）。
+  const applyPathHintCandidate = (candidate: LocalPathHintCandidate): void => {
+    if (candidate.kind === 'file') {
+      const relativePath = relativeWorkspacePath(candidate.path, effectiveWorkspaceRoot) || candidate.path
+      onAddFileReference?.({
+        path: candidate.path,
+        relativePath,
+        name: candidate.path.split(/[\\/]/).at(-1) || candidate.path
+      })
+      draft.focusComposer()
+      return
+    }
+    const relativePath = relativeWorkspacePath(candidate.path, effectiveWorkspaceRoot) || candidate.path
+    const textarea = draft.textareaRef.current
+    const cursor = textarea ? textarea.selectionStart ?? input.length : input.length
+    const token = ` ${relativePath} `
+    const nextInput = input.slice(0, cursor) + token + input.slice(cursor)
+    setInput(nextInput)
+    window.requestAnimationFrame(() => {
+      syncComposerCursor(textarea)
+      textarea?.focus()
+      textarea?.setSelectionRange(cursor + token.length, cursor + token.length)
+    })
+  }
+
+  // P11-W51（A0574/A0575）：「手动选择根」小按钮——先走 hintRoot（主进程
+  // realpath+范围闸+OS 级确认，确认才生效）；不可走/被拒时回退现有
+  // workspace:pick-directory 原生框（选中结果只过闸不二次弹框）。
+  const pickHintRoot = (): void => {
+    const suggested = pathHint && typeof (pathHint as { rawPath?: unknown }).rawPath === 'string'
+      ? (pathHint as { rawPath: string }).rawPath
+      : ''
+    if (!suggested || typeof window.dsGui?.hintRoot !== 'function') {
+      onPickWorkspace?.()
+      return
+    }
+    void window.dsGui.hintRoot(suggested.slice(0, 4096)).then((result) => {
+      if (result?.admitted === true) return
+      onPickWorkspace?.()
+    }).catch(() => {
+      onPickWorkspace?.()
+    })
   }
 
   const handlePrimaryAction = (): void => {
@@ -1945,6 +2016,48 @@ export function FloatingComposer({
                   </button>
                 ) : null}
               </div>
+            </div>
+          ) : null}
+          {pathHint && (pathHint.candidates.length > 0 || (pathHint.detected && pathHint.suggestionOnly)) ? (
+            // P11-W51（A0924）：输入框上方候选区——根内命中=可点击候选 chip
+            // （点击插入文件引用/相对路径，原消息文本不改动）；外根/未命中=一行
+            // 灰色建议 + 「手动选择根」小按钮（hintRoot→workspace:pick-directory
+            // 现有框）。纯提示面：零读取/上传/切根，取消发送零副作用。
+            <div className="flex flex-col gap-1 px-1" data-path-hint>
+              {pathHint.candidates.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pathHint.candidates.map((candidate) => (
+                    <button
+                      key={`${candidate.kind}:${candidate.path}`}
+                      type="button"
+                      onClick={() => applyPathHintCandidate(candidate)}
+                      className="ds-no-drag inline-flex max-w-full items-center gap-1.5 rounded-[10px] border border-ds-border-muted bg-[color-mix(in_srgb,var(--ds-surface-card)_80%,transparent)] px-2 py-1 text-[12px] text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink"
+                      title={candidate.path}
+                    >
+                      {candidate.kind === 'dir' ? (
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.8} />
+                      ) : (
+                        <FileIcon className="h-3.5 w-3.5 shrink-0 text-ds-faint" strokeWidth={1.8} />
+                      )}
+                      <span className="min-w-0 truncate">
+                        {relativeWorkspacePath(candidate.path, effectiveWorkspaceRoot) || candidate.path}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {pathHint.detected && pathHint.suggestionOnly ? (
+                <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] leading-4 text-ds-faint">
+                  <span>{t('pathHintSuggestion')}</span>
+                  <button
+                    type="button"
+                    onClick={pickHintRoot}
+                    className="ds-no-drag rounded-[8px] border border-ds-border-muted px-1.5 py-0.5 text-[11px] font-semibold text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink"
+                  >
+                    {t('pathHintPickRoot')}
+                  </button>
+                </span>
+              ) : null}
             </div>
           ) : null}
           {rich ? (

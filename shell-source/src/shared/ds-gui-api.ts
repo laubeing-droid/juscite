@@ -250,6 +250,18 @@ export type TurnCompleteNotificationPayload = {
 export type SystemNotificationResult =
   | { ok: true; shown: boolean; reason?: string }
   | { ok: false; message: string }
+// P11-W51（A0924/A0574/A0575）：路径嗅探候选与授权确认结果（与 ipc.ts 实现同形）。
+export type LocalPathHintCandidate = { path: string; kind: 'file' | 'dir'; inside: boolean }
+export type LocalPathHintResult = {
+  candidates: LocalPathHintCandidate[]
+  /** true＝只给建议（外根/根内未命中），不给可点击候选；零读取/上传/切根。 */
+  suggestionOnly: boolean
+  /** 嗅探是否命中本机路径（区分「外根/未命中出建议」与「没有路径不出提示」）。 */
+  detected: boolean
+  /** 嗅到的原始路径串（即用户本轮输入里的原文，回传给「手动选择根」走 hintRoot）。 */
+  rawPath?: string
+}
+export type HintRootResult = { admitted: boolean; path?: string; reason?: string }
 export type ClawChannelActivityPayload = {
   channelId: string
   threadId: string
@@ -464,6 +476,15 @@ export type DsGuiApi = {
   showTurnCompleteNotification: (
     payload: TurnCompleteNotificationPayload
   ) => Promise<SystemNotificationResult>
+  // ---- P11-W51：路径嗅探 / 授权确认 / 未保存编辑上报 ----------------------
+  /** 用户本轮输入的本地路径嗅探（服务端 FilesService 真实 containment；只回受控
+   * JSON 候选，不交 fs 对象；不读取/不上传/不切根）。文本 8KB 截断在 preload 侧。 */
+  localPathHint: (text: string) => Promise<LocalPathHintResult>
+  /** 页面建议路径的主进程授权入口：realpath+范围闸+OS 级确认；确认才生效，
+   * 拒绝/取消保旧设置（渲染层任何 confirmed 字段都不跳过该框）。 */
+  hintRoot: (path: string) => Promise<HintRootResult>
+  /** 未保存编辑状态上报（按发送窗口记录；关闭确认协调的唯一 dirty 事实源）。 */
+  reportDirty: (dirty: boolean) => void
   getAppVersion: () => Promise<string>
   getGuiUpdateState: () => Promise<GuiUpdateState>
   checkGuiUpdate: (channel?: GuiUpdateChannel) => Promise<GuiUpdateInfo>

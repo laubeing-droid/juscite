@@ -18,12 +18,15 @@ import { startMcpOauthLoopback,cancelMcpOauthLoopback,type McpLoopback } from '.
 import { installFlint, matchesFlint, type FlintResources } from './flint-chart.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
+// P11-W51（A0924/A0574/A0575）：本地路径嗅探与授权范围闸纯函数（fs 探测注入式；
+// 上游原件留存 shell-source/src/main/upstream/workspace-sync-hintpath/）。
+import { decideWorkspaceRootAdmission, detectLocalPath, resolveHint, type LocalPathProbeOps } from '../shared/local-path-hint.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
 import { DESKTOP_COMMANDS as GUI_DESKTOP_COMMANDS, describeDataComplianceUnreachable, shapeDataComplianceStatus, type BalanceSnapshot } from '../shared/ds-gui-api.js';
@@ -86,6 +89,8 @@ export interface ShellContext {
   isShellWindow?(window: BrowserWindow): boolean;
   createWindow?(options: { from: BrowserWindow | null; caseId?: string; threadId?: string }): BrowserWindow;
   setWindowCloseAction?(window: BrowserWindow, action: CloseBehavior): void;
+  /** P11-W51 A0682：renderer 未保存编辑状态上报落点（index.ts 按窗记录，关闭确认协调消费）。 */
+  setWindowDirty?(window: BrowserWindow, dirty: boolean): void;
   quickEntry?: { acknowledge(id: string): boolean; refresh(): { ok: boolean; reason?: string } };
   broadcast(channel: EventChannel, payload: unknown): void;
 }
@@ -265,6 +270,116 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const put = (channel: InvokeChannel, handler: Handler): void => {
     handlers.set(channel, handler);
   };
+
+  // ---- P11-W51（A0574/A0575/A0576/A0924）：授权入口统一 ---------------------
+  // 来源：workspace-syncAI src/main.js tooBroadDir(147-150)/warnTooBroad(154-166)/
+  // setWorkspaceFromHint(240-274) 等价小函数；纯决策面在 shared/local-path-hint.ts
+  // （decideWorkspaceRootAdmission/isTooBroadDir，原件留存在 upstream/workspace-sync-hintpath/）。
+  // 判定在主进程做不在渲染层做：渲染层是模型正文能到达的地方，渲染层传来的
+  // confirmed=true 字段一律不跳过 OS 确认框。
+  const admissionOps = {
+    realpath: (p: string): string => realpathSync(p),
+    resolve: (p: string): string => resolve(p),
+    dirname: (p: string): string => dirname(p),
+    home: (): string => homedir(),
+  } satisfies Parameters<typeof decideWorkspaceRootAdmission>[1];
+
+  /** OS 级警告框（范围闸/解析失败拒绝时说明实际访问范围；保旧设置）。 */
+  const warnWorkspaceRoot = async (win: BrowserWindow | null, title: string, message: string, detail: string): Promise<void> => {
+    try {
+      const options = { type: 'warning' as const, buttons: ['知道了'], title, message, detail, noLink: true };
+      if (win && !win.isDestroyed()) await dialog.showMessageBox(win, options);
+      else await dialog.showMessageBox(options);
+    } catch (error) {
+      // 框失败不吞拒绝决定：拒绝已定，只记具名诊断。
+      ctx.logs.append({ category: 'workspace', message: `workspace root warning dialog failed: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  };
+
+  /** 线程忙碌事实（A0576）：权威在 runtime server 内存；经既有 proxy 面读
+   * GET /v1/threads/:id 的 {busy,running,queued}（http-server 同包追加字段）。
+   * 页面值不作数；读不到=unknown（fail-closed：改授权是危险动作，宁可不改）。 */
+  const threadBusyFact = async (threadId: string): Promise<{ state: 'busy' | 'idle' | 'unknown'; running: number; queued: number }> => {
+    try {
+      const response = await ctx.runtime.request(`/v1/threads/${encodeURIComponent(threadId)}`, 'GET');
+      if (!response.ok) return { state: 'unknown', running: 0, queued: 0 };
+      const parsed = JSON.parse(response.body) as { busy?: unknown; running?: unknown; queued?: unknown };
+      if (typeof parsed.busy !== 'boolean') return { state: 'unknown', running: 0, queued: 0 };
+      return {
+        state: parsed.busy ? 'busy' : 'idle',
+        running: typeof parsed.running === 'number' ? parsed.running : 0,
+        queued: typeof parsed.queued === 'number' ? parsed.queued : 0,
+      };
+    } catch {
+      return { state: 'unknown', running: 0, queued: 0 };
+    }
+  };
+
+  type AdmitVia = 'picker' | 'settings' | 'hint';
+  /**
+   * 授权入口统一（三步）：realpath 解析 → isTooBroadDir 范围闸 → OS 确认框
+   * （仅非 picker 来源；picker 本身已显式选目录，只过闸不二次弹框）。
+   * 拒绝/取消一律保旧设置；忙（threadId 运行中/忙碌事实未知）拒改并提示先停止。
+   */
+  const admitWorkspaceRoot = async (
+    rawPath: unknown,
+    win: BrowserWindow | null,
+    opts: { via: AdmitVia; threadId?: string }
+  ): Promise<{ admitted: boolean; path?: string; reason?: string }> => {
+    const decision = decideWorkspaceRootAdmission(rawPath, admissionOps);
+    if (!decision.ok) {
+      const detail = decision.reason === 'path_required'
+        ? '未提供可解析的目录路径，已保留原设置。'
+        : decision.reason === 'path_unresolvable'
+          ? `主进程 realpath 无法解析该路径（不存在或不可达），已保留原设置。\n${String(rawPath).slice(0, 400)}`
+          : '整个磁盘、文件系统根或整个用户主目录不能设为授权根。\n'
+            + 'AI 能读写的就是这个根 —— 选到这一级等于把这台电脑上的所有文件都交出去。\n'
+            + '请选一个具体的文件夹，比如「文档/合同」。';
+      if (decision.reason !== 'path_required') {
+        await warnWorkspaceRoot(win, decision.reason === 'too_broad' ? '这个文件夹范围太大' : '无法解析的路径',
+          decision.reason === 'too_broad' ? '磁盘根或用户主目录不能设为本地授权根。' : '该路径无法解析，已保留原设置。', detail);
+      }
+      ctx.logs.append({ category: 'workspace', message: `admitWorkspaceRoot refused: reason=${decision.reason} via=${opts.via}` });
+      return { admitted: false, reason: decision.reason };
+    }
+    if (opts.threadId) {
+      const busy = await threadBusyFact(opts.threadId);
+      if (busy.state !== 'idle') {
+        // 忙（或忙碌事实未知）拒改：运行中改授权会让一轮里的本机调用落在换过的根上。
+        ctx.logs.append({ category: 'workspace', message: `admitWorkspaceRoot refused: reason=turn_in_progress thread=${opts.threadId} state=${busy.state}` });
+        await warnWorkspaceRoot(win, '本轮对话进行中', '该会话正在运行中，授权范围变更已拒绝。',
+          `先停止当前回复再改授权范围（busy 事实来自运行核：running=${busy.running} queued=${busy.queued}）。`);
+        return { admitted: false, reason: busy.state === 'busy' ? 'turn_in_progress' : 'thread_busy_unknown' };
+      }
+    }
+    if (opts.via !== 'picker') {
+      // 非 picker 来源：OS 级确认框显示解析后的最终目录与受影响范围，确认才生效。
+      const previous = (ctx.settings.get() as { workspaceRoot?: unknown }).workspaceRoot;
+      const confirmOptions = {
+        type: 'question' as const,
+        buttons: ['设为授权根', '取消'],
+        defaultId: 1,
+        cancelId: 1,
+        title: '把这个文件夹设为授权根？',
+        message: '把这个文件夹设为授权根？',
+        // 摆的是 realpath 解析之后的最终目录，不是用户/页面打的那串字。
+        detail: decision.path
+          + '\n\n· AI 可以直接读写这个根里的文件\n'
+          + '· 它能碰到的就是这一个根\n'
+          + (previous && typeof previous === 'string' && previous ? `· 原来的「${previous}」当场失效\n` : ''),
+        noLink: true,
+      };
+      const confirm = win && !win.isDestroyed()
+        ? await dialog.showMessageBox(win, confirmOptions)
+        : await dialog.showMessageBox(confirmOptions);
+      if (confirm.response !== 0) {
+        ctx.logs.append({ category: 'workspace', message: `admitWorkspaceRoot declined: via=${opts.via}` });
+        return { admitted: false, reason: 'declined' };
+      }
+    }
+    return { admitted: true, path: decision.path };
+  };
+
   let ima: ReturnType<typeof createImaAuth> | undefined
   for(const channel of ['ima:auth-status','ima:auth-login','ima:auth-relogin','ima:auth-logout',
     'ima:get-config','ima:get-mcp-config','ima:auth-refresh'] as const) {
@@ -334,6 +449,19 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!permission.ok) throw new Error(permission.error || 'access_login_required');
     const runtime = (partial.agents as { juscite?: Record<string, unknown> } | undefined)?.juscite;
     if (runtime?.runtimeToken === SECRET_MASK) delete runtime.runtimeToken;
+    // P11-W51（A0574）：通用 settings 写 workspaceRoot 不能绕过确认——非空且
+    // 变化的 root 走 admitWorkspaceRoot（OS 级确认框，渲染层 confirmed 字段不
+    // 跳过）；拒绝/取消保旧设置（丢弃本次的 workspaceRoot 键，其余键原行为），
+    // 非 root 设置不受影响。清空 root（''）是收窄方向，不走确认闸。
+    if (typeof partial.workspaceRoot === 'string' && partial.workspaceRoot.trim()) {
+      const current = (ctx.settings.get() as { workspaceRoot?: unknown }).workspaceRoot;
+      const differs = typeof current !== 'string' || resolve(partial.workspaceRoot) !== resolve(current);
+      if (differs) {
+        const admission = await admitWorkspaceRoot(partial.workspaceRoot, ctx.getMainWindow(), { via: 'settings' });
+        if (admission.admitted) partial.workspaceRoot = admission.path;
+        else delete partial.workspaceRoot;
+      }
+    }
     ctx.settings.patch(partial);
     const quickEntry = Object.hasOwn(partial, 'keyboardShortcuts') ? ctx.quickEntry?.refresh() : undefined;
     return { ...await settingsSnapshot(), ...(quickEntry ? { quickEntry } : {}), nativeAudit: await recordNative('shell.settings.changed', 'settings') };
@@ -619,15 +747,96 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('workspace:pick-directory', async (payload) => {
     const win = ctx.getMainWindow();
     // renderer 只能从存活窗口发 IPC，getMainWindow 的 null 分支在此不可达（基线类型收窄）。
+    // payload 兼容两形：string=defaultPath；{defaultPath?, threadId?}=带线程上下文
+    //（threadId 携带时 admit 先做忙碌联动，运行中拒改并提示先停止）。
+    const opts = (typeof payload === 'object' && payload !== null ? payload : {}) as { defaultPath?: unknown; threadId?: unknown };
+    const defaultPath = typeof payload === 'string' ? payload : (typeof opts.defaultPath === 'string' ? opts.defaultPath : '');
+    const threadId = typeof opts.threadId === 'string' && opts.threadId ? opts.threadId : undefined;
     const result = await dialog.showOpenDialog(win!, {
       title: '选择工作区目录',
-      ...(typeof payload === 'string' && payload ? { defaultPath: payload } : {}),
+      ...(defaultPath ? { defaultPath } : {}),
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || result.filePaths.length === 0) return { canceled: true, path: null };
     const chosen = result.filePaths[0]!;
-    ctx.settings.patch({ workspaceRoot: chosen });
-    return { canceled: false, path: chosen };
+    // P11-W51（A0574/A0575）：原生 picker 本身已显式选目录——选中结果只过
+    // realpath+范围闸（盘根/UNC share 根/home 拒绝并 OS 警告说明实际范围），
+    // 不再二次弹确认框；拒绝保旧设置。
+    const admission = await admitWorkspaceRoot(chosen, win, { via: 'picker', ...(threadId ? { threadId } : {}) });
+    if (!admission.admitted) {
+      return { canceled: false, path: null, reason: admission.reason ?? 'workspace_root_rejected' };
+    }
+    ctx.settings.patch({ workspaceRoot: admission.path! });
+    return { canceled: false, path: admission.path };
+  });
+
+  // P11-W51（A0574/A0924）：页面/模型建议路径的主进程授权入口——只做
+  // realpath+范围闸+OS 级确认，确认才写 workspaceRoot（渲染层 confirmed 字段
+  // 一律不跳过该框）；拒绝/取消保旧设置。threadId 携带时先做忙碌联动
+  // （A0576：运行中拒改并提示先停止，忙碌事实来自运行核，页面值不作数）。
+  put('workspace:hint-root', async (payload) => {
+    const p = (payload ?? {}) as { path?: unknown; threadId?: unknown };
+    const win = ctx.getMainWindow();
+    const admission = await admitWorkspaceRoot(p.path, win, {
+      via: 'hint',
+      ...(typeof p.threadId === 'string' && p.threadId ? { threadId: p.threadId } : {})
+    });
+    if (!admission.admitted) return { admitted: false, reason: admission.reason ?? 'workspace_root_rejected' };
+    ctx.settings.patch({ workspaceRoot: admission.path! });
+    return { admitted: true, path: admission.path };
+  });
+
+  // P11-W51（A0924）路径嗅探服务端半边：只对整段文本跑 detectLocalPath（不解析
+  // 模型正文；调用方保证只传用户本轮输入），命中后用现 FilesService.resolvePath
+  // 同款 resolveInside 做真实 containment：根内命中返回受控候选（path/kind/inside），
+  // 外根/未命中返回 suggestionOnly——只提示，不读取/不上传/不切根。
+  put('local-path:hint', (payload) => {
+    const p = (payload ?? {}) as { text?: unknown; threadRoot?: unknown };
+    const text = typeof p.text === 'string' ? p.text.slice(0, 8192) : '';
+    const detected = detectLocalPath(text);
+    if (!detected) return { candidates: [], suggestionOnly: false, detected: false };
+    const overrideRoot = typeof p.threadRoot === 'string' && p.threadRoot.trim() ? p.threadRoot.trim() : undefined;
+    let root = overrideRoot;
+    if (!root) {
+      const configured = (ctx.settings.get() as { workspaceRoot?: unknown }).workspaceRoot;
+      root = typeof configured === 'string' && configured.trim() ? configured.trim() : undefined;
+    }
+    const hintOps: LocalPathProbeOps = {
+      exists: (candidate) => { try { return existsSync(candidate); } catch { return false; } },
+      isFile: (candidate) => { try { return statSync(candidate).isFile(); } catch { return false; } },
+      isDir: (candidate) => { try { return statSync(candidate).isDirectory(); } catch { return false; } },
+      dirname: (candidate) => dirname(candidate),
+    };
+    const resolved = resolveHint(detected.raw, hintOps);
+    if (!resolved || !root) return { candidates: [], suggestionOnly: true, detected: true, rawPath: detected.raw };
+    // 真实 containment：resolveInside 词法+realpath 双面（越根/跨卷逃逸具名拒绝）。
+    const insideOf = (target: string): string | null => {
+      try {
+        const absolute = resolveInside(resolve(root!), resolve(target));
+        return absolute;
+      } catch {
+        return null;
+      }
+    };
+    const candidates: Array<{ path: string; kind: 'file' | 'dir'; inside: boolean }> = [];
+    if (resolved.file) {
+      const file = insideOf(resolved.file);
+      if (file) candidates.push({ path: file, kind: 'file', inside: true });
+    }
+    const dir = insideOf(resolved.dir);
+    if (dir) candidates.push({ path: dir, kind: 'dir', inside: true });
+    if (candidates.length === 0) return { candidates: [], suggestionOnly: true, detected: true, rawPath: detected.raw };
+    return { candidates, suggestionOnly: false, detected: true };
+  });
+
+  // P11-W51（A0682）：未保存编辑状态上报——按发送窗口记录（index.ts 注入），
+  // 关闭确认协调只在确有未保存编辑时走 requestPending 弹一次确认。
+  put('window:close-dirty', (payload, event) => {
+    const dirty = payload === true;
+    const host = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    if (!host) return { ok: false, message: 'ipc_sender_window_unavailable' };
+    ctx.setWindowDirty?.(host, dirty);
+    return { ok: true, dirty };
   });
 
   const wsOverrideRoot = (payload: unknown): string | undefined => {

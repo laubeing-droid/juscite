@@ -409,6 +409,64 @@ const windows = new Map<number, BrowserWindow>();
 const windowCloseActions = new WeakMap<BrowserWindow, CloseBehavior>();
 /** 正在等待关闭询问回复的窗口（按窗隔离，防同窗重复弹询）。 */
 const closeAskPending = new WeakSet<BrowserWindow>();
+/** P11-W51 A0682：每窗未保存编辑标志（renderer 经 window:close-dirty 上报；主进程持有，页面值不作权威）。 */
+const windowDirtyStates = new WeakMap<BrowserWindow, boolean>();
+/** P11-W51 A0682：已通过关闭确认的窗口（放行本次 close，避免二次弹框）。 */
+const closeCoordinatorConfirmed = new WeakSet<BrowserWindow>();
+/** P11-W51 A0682：每窗关闭协调器实例（按窗口身份核对，确认期间换窗不误关新窗）。 */
+const windowCloseCoordinators = new WeakMap<BrowserWindow, WindowCloseCoordinator>();
+
+/** P11-W51 A0682：desktop-helpers阅卷关闭协调原件的窄类型面（原件 API 原样）。 */
+interface WindowCloseCoordinator {
+  reset(): void;
+  allowClose(): void;
+  isCloseAllowed(): boolean;
+  isRequestPending(): boolean;
+  shouldInterceptQuit(): boolean;
+  request(): Promise<boolean>;
+  confirm(): void;
+  cancel(): void;
+}
+
+/**
+ * P11-W51 A0682：定位desktop-helpers阅卷关闭协调原件（cjs 为原码资产不进 tsc 编译面，按
+ * resolvePrintingPrimitive 同款 createRequire 两级候选加载：编译产物同级
+ * out/main/upstream/desktop-helpers/electron/ → 源码树 src/main/upstream/desktop-helpers/electron/）。
+ * 找不到时具名抛错，不静默降级。原件留存与许可（NONE）见该目录 SOURCE.md。
+ */
+function resolveWindowCloseCoordinator(): {
+  WINDOW_CLOSE_CONFIRMATION: Record<string, unknown>;
+  createWindowCloseCoordinator(deps: {
+    app: typeof import('electron').app;
+    dialog: typeof import('electron').dialog;
+    getWindow: () => BrowserWindow | null;
+  }): WindowCloseCoordinator;
+} {
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const localRequire = createRequire(__filename);
+  const candidates = [
+    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'window-close-coordinator.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'window-close-coordinator.cjs')
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return localRequire(candidate);
+  }
+  throw new Error(`关闭协调原件缺失（window-close-coordinator.cjs 不在已知路径：${candidates.join(' ; ')}）`);
+}
+
+/** P11-W51 A0682：按窗取协调器（惰性实例化；getWindow 绑定该窗身份）。 */
+function closeCoordinatorFor(window: BrowserWindow): WindowCloseCoordinator {
+  let coordinator = windowCloseCoordinators.get(window);
+  if (!coordinator) {
+    coordinator = resolveWindowCloseCoordinator().createWindowCloseCoordinator({
+      app,
+      dialog,
+      getWindow: () => (window.isDestroyed() ? null : window)
+    });
+    windowCloseCoordinators.set(window, coordinator);
+  }
+  return coordinator;
+}
 
 /** 当前存活窗口：优先主窗，主窗已销毁时回退到任一登记窗；无窗口返回 null。 */
 function liveWindow(): BrowserWindow | null {
@@ -626,6 +684,22 @@ function createMainWindow(options: {
       ensureTray();
       return;
     }
+    // P11-W51 A0682：关闭确认协调——仅当本窗确有未保存编辑（renderer 经
+    // window:close-dirty 上报，主进程 WeakMap 持有）时走协调器 requestPending
+    // 弹一次原生确认（requestPending 防重入=双击只一框；getWindow() 窗口身份
+    // 核对=确认期间换窗不误关新窗）；确认（request() 已向该窗发
+    // tg:window:close-requested）后对同一窗口放行本次 close。无未保存编辑保持
+    // 现关闭行为；runInBackground/托盘语义在上面原样不动。
+    if (windowDirtyStates.get(window) === true && !closeCoordinatorConfirmed.has(window)) {
+      event.preventDefault();
+      void closeCoordinatorFor(window).request().then((confirmed) => {
+        if (confirmed && !window.isDestroyed()) {
+          closeCoordinatorConfirmed.add(window);
+          window.close();
+        }
+      });
+      return;
+    }
     if (behavior === 'quit') {
       event.preventDefault();
       quitApplication();
@@ -638,6 +712,8 @@ function createMainWindow(options: {
   window.on('closed', () => {
     windows.delete(window.id);
     windowCloseActions.delete(window);
+    windowDirtyStates.delete(window);
+    closeCoordinatorConfirmed.delete(window);
     if (ctx && ctx.mainWindowId === window.id) ctx.mainWindowId = undefined;
     if (mainWindow === window) mainWindow = null;
   });
@@ -902,6 +978,10 @@ async function bootstrap(): Promise<void> {
       ...(threadId ? { threadId } : {})
     }),
     setWindowCloseAction: (window, action) => { windowCloseActions.set(window, action); },
+    // P11-W51 A0682：renderer 未保存编辑状态上报落点（window:close-dirty 消费）。
+    setWindowDirty: (window, dirty) => {
+      if (!window.isDestroyed()) windowDirtyStates.set(window, dirty === true);
+    },
     broadcast
   };
   const quickRenderer = join(__dirname, '..', 'renderer', 'index.html');

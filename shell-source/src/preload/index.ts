@@ -181,6 +181,12 @@ export interface DsGuiApi {
   uploadAttachmentFile(file: File, payload: Record<string, unknown>): Promise<unknown>;
   showTurnCompleteNotification(payload: unknown): Promise<unknown>;
 
+  // ---- P11-W51：路径嗅探 / 授权确认 / 未保存编辑上报 ------------------------
+  // 参数只收字符串/布尔；文本 8KB 截断在 preload 侧先行（超长输入不进主进程）。
+  localPathHint(text: string): Promise<unknown>;
+  hintRoot(path: string): Promise<unknown>;
+  reportDirty(dirty: boolean): void;
+
   // ---- app / update / logs ------------------------------------------------
   getAppVersion(): Promise<unknown>;
   getGuiUpdateState(): Promise<unknown>;
@@ -369,6 +375,12 @@ const api: DsGuiApi = {
     });
   },
   showTurnCompleteNotification: (payload) => invoke('notification:turn-complete', payload),
+  // P11-W51：三新通道暴露。参数只收字符串/布尔；文本 8KB 截断先行；不交任何
+  // fs 对象给 renderer（候选是受控 JSON）。reportDirty 为尽力而为状态上报
+  // （失败不阻塞输入；dirty 事实源仍以主进程记录为准），非业务承诺面。
+  localPathHint: (text) => invoke('local-path:hint', typeof text === 'string' ? text.slice(0, 8192) : ''),
+  hintRoot: (path) => invoke('workspace:hint-root', typeof path === 'string' ? path.slice(0, 4096) : ''),
+  reportDirty: (dirty) => { void invoke('window:close-dirty', dirty === true).catch(() => undefined); },
 
   getAppVersion: () => invoke('app:version'),
   getGuiUpdateState: () => invoke('gui:update-state'),

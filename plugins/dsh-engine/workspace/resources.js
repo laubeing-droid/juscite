@@ -15,10 +15,10 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { officeRuntime } from './intake-document.js'
@@ -663,4 +663,249 @@ export function mountResourcePolicyRoutes({ apiRoute, json, policies }) {
   }))
   apiRoute('/resources/hard-delete', ['POST'], respond(async request => policies.hardDelete(await request.json() ?? {})))
   apiRoute('/resources/recycle', ['POST'], respond(async request => policies.recycle(await request.json() ?? {})))
+}
+
+/* ==========================================================================
+ * P11-W51（A0576）：线程授权单选与忙碌锁（追加在 P01-W04/P12-W14 基础上，
+ * 不改动既有缩略图/检查点/删除策略函数；P14-A0550 的 guest/角色子集在此之上增）。
+ *
+ * 来源：workspace-syncAI source/src/rootsplan.js（dirKey/planRoots）——「AI 能碰到的=
+ * 当前唯一选中文件夹」（0 或 1 根；换=换范围当场失效，不与旧并集；文件夹被
+ * 删/移走即失效不再算授权）与 source/src/main.js:168-225 的忙碌锁语义（运行中
+ * 不让换授权范围）。适配：权限事实由现 workspace 资源范围/线程绑定固定，系统
+ * 只传 context；忙碌事实权威=runtime server 内存（runningTurnOfThread/
+ * pendingTurnsOfThread），busyCheck 经既有 loopback 读 GET /v1/threads/:id 的
+ * {busy,running,queued}（http-server 同包追加字段），页面 busyOwners 不作权威。
+ * 不叠第二全局 grantedRoots；不宣称 OS 级沙箱（绑定是本仓资源面的一层授权）。
+ * 来源登记见 plugins/dsh-engine/PROVENANCE.md P11-W51 节。
+ * ========================================================================== */
+
+const RESOURCE_SCOPES_FILE = 'resource-scopes.json'
+const RESOURCE_SCOPES_MAX_ROOTS = 1
+
+/** 本段具名失败（顶层 fail 不带附加字段；busy/bindingRevision 需随错误体透出）。 */
+const scopeFail = (code, message, status = 400, extra = {}) => {
+  throw Object.assign(new Error(message), { code, status, ...extra })
+}
+
+/** 归一化比较键（Windows 路径大小写不敏感；rootsplan.js dirKey 同语义）。 */
+function resourceScopeDirKey(dir, platform, resolvePath) {
+  if (!dir) return ''
+  const p = resolvePath(String(dir))
+  return platform === 'win32' ? p.toLowerCase() : p
+}
+
+/**
+ * planRoots 单选语义（rootsplan.js planRoots 适配）：授权清单只可能是 0 或 1 根。
+ * 目录被删/移走即失效不再算授权（继续列着只会让 AI 反复读到不存在）。
+ * @param {string[]} roots 绑定的根（至多 1 条）
+ * @param {{exists?: (p: string) => boolean, resolvePath?: (p: string) => string, platform?: string}} [opts]
+ * @returns {{path: string}[]}
+ */
+export function planResourceRoots(roots, opts = {}) {
+  const exists = typeof opts.exists === 'function' ? opts.exists : () => true
+  const resolvePath = typeof opts.resolvePath === 'function' ? opts.resolvePath : (p) => p
+  const platform = typeof opts.platform === 'string' ? opts.platform : process.platform
+  const list = Array.isArray(roots) ? roots : []
+  const dir = typeof list[0] === 'string' ? list[0].trim() : ''
+  if (!dir) return []
+  if (!resourceScopeDirKey(dir, platform, resolvePath)) return []
+  if (!exists(dir)) return []
+  return [{ path: resolvePath(dir) }]
+}
+
+/** 运行核忙碌事实回环查询（127.0.0.1 自进程=非出站；读不到返回 null）。 */
+async function runtimeBusyQuery(threadId) {
+  const base = typeof process.env.JUSCITE_RUNTIME_URL === 'string' ? process.env.JUSCITE_RUNTIME_URL.trim().replace(/\/+$/, '') : ''
+  if (!base) return null
+  let url
+  try { url = new URL(`/v1/threads/${encodeURIComponent(threadId)}`, base) } catch { return null }
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null
+  const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
+  try {
+    const response = await fetch(url, {
+      headers: { accept: 'application/json', ...(token === '' ? {} : { authorization: `Bearer ${token}` }) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok) return null
+    const body = await response.json().catch(() => null)
+    return body && typeof body === 'object' ? body : null
+  } catch { return null }
+}
+
+/**
+ * 线程授权单选单元（A0576）。
+ * @param {{dataDir: string, busyQuery?: (threadId: string) => Promise<object|null>, defaultRoots?: () => string[]}} options
+ *   busyQuery 注入点（探针/宿主可合成）；缺省 runtimeBusyQuery（loopback 读运行核）。
+ *   defaultRoots = 未绑定线程的默认用户授权（缺省空=沿用现 workspace 案卷根语义）。
+ */
+export function createResourceScopes({ dataDir, busyQuery, defaultRoots } = {}) {
+  if (typeof dataDir !== 'string' || !dataDir) fail('resource_scopes_storage_unavailable', '资源目录尚未配置', 503)
+  const file = join(dataDir, RESOURCE_SCOPES_FILE)
+  mkdirSync(dirname(file), { recursive: true })
+
+  function readState() {
+    let raw
+    try { raw = readFileSync(file, 'utf8') } catch (error) {
+      if (error && error.code === 'ENOENT') return { threads: {} }
+      fail('resource_scopes_unreadable', `授权范围文件不可读：${error instanceof Error ? error.message : String(error)}`, 500)
+    }
+    try {
+      const parsed = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.threads !== 'object' || parsed.threads === null || Array.isArray(parsed.threads)) {
+        fail('resource_scopes_corrupt', '授权范围文件结构非法（需 {threads:{}}），拒绝启动以免旧绑定被静默清空', 500)
+      }
+      return parsed
+    } catch (error) {
+      if (error && error.code) throw error
+      fail('resource_scopes_corrupt', '授权范围文件损坏（JSON 解析失败），拒绝启动以免旧绑定被静默清空', 500)
+    }
+  }
+
+  /** 原子写（临时文件 + rename；断电/并发不留半份）。 */
+  function writeStateAtomic(next) {
+    const payload = JSON.stringify(next)
+    const temporary = join(dirname(file), `.${basename(file)}.${process.pid}-${randomBytes(6).toString('hex')}.tmp`)
+    writeFileSync(temporary, payload, { mode: 0o600 })
+    try {
+      renameSync(temporary, file)
+    } catch (error) {
+      try { rmSync(temporary, { force: true }) } catch { /* 临时件清理失败不掩盖原始错误 */ }
+      throw error
+    }
+  }
+
+  let state = readState()
+
+  const entryOf = (threadId) => {
+    const entry = state.threads[threadId]
+    if (!entry || typeof entry !== 'object') return null
+    const revision = Number(entry.bindingRevision)
+    const roots = Array.isArray(entry.roots) ? entry.roots.filter(r => typeof r === 'string') : []
+    return { roots, bindingRevision: Number.isFinite(revision) && revision > 0 ? revision : 1 }
+  }
+
+  const scopeDto = (threadId) => {
+    const entry = entryOf(threadId)
+    if (!entry) {
+      const defaults = typeof defaultRoots === 'function' ? defaultRoots(threadId) : []
+      return { threadId, bound: false, default: true, roots: planResourceRoots(defaults), bindingRevision: 0 }
+    }
+    // 解析面带存在性失效（planRoots 语义）：目录被删/移走即不再算授权。
+    return { threadId, bound: true, default: false, roots: planResourceRoots(entry.roots, { exists: existsSync }), bindingRevision: entry.bindingRevision }
+  }
+
+  /**
+   * 忙碌锁事实（权威=运行核内存；页面值不作数）。
+   * 读不到权威事实时 authoritative:false 且 busy 视为真（fail-closed：改授权是
+   * 危险动作，宁可不改）；GET /resource-scopes/busy 原样透出 unknown，不冒充事实。
+   */
+  async function busyCheck(threadId) {
+    if (typeof threadId !== 'string' || !threadId) fail('resource_scope_invalid', '缺少 threadId')
+    const query = typeof busyQuery === 'function' ? busyQuery : runtimeBusyQuery
+    const fact = await query(threadId)
+    const busy = fact && typeof fact === 'object' && typeof fact.busy === 'boolean'
+    if (!busy) return { busy: true, running: 0, queued: 0, authoritative: false, reason: 'thread_busy_unknown' }
+    return {
+      busy: fact.busy === true,
+      running: Number(fact.running) || 0,
+      queued: Number(fact.queued) || 0,
+      authoritative: true,
+    }
+  }
+
+  const requireUservia = (via) => {
+    // 越权闸：只接受用户明确动作（picker/settings/hint 三入口）；
+    // 模型参数/未声明来源扩大 workspace 范围一律拒。
+    if (via !== 'picker' && via !== 'settings' && via !== 'hint') {
+      fail('workspace_scope_expansion_denied', '授权范围变更只接受用户明确动作（picker/settings/hint），模型参数请求一律拒绝', 403)
+    }
+  }
+
+  function requireRoots(roots) {
+    if (!Array.isArray(roots)) fail('resource_scope_invalid', 'roots 必须是数组')
+    if (roots.length > RESOURCE_SCOPES_MAX_ROOTS) fail('resource_scope_invalid', `授权范围单选：至多 ${RESOURCE_SCOPES_MAX_ROOTS} 个根（换=换范围，不并集）`)
+    const cleaned = roots.map(r => String(r ?? '').trim()).filter(Boolean)
+    for (const root of cleaned) {
+      if (!existsSync(root)) fail('resource_scope_path_missing', `绑定的根不存在：${root}`, 422)
+    }
+    return cleaned
+  }
+
+  function mutateScope(threadId, next, expectedRevision) {
+    const entry = entryOf(threadId)
+    const currentRevision = entry?.bindingRevision ?? 0
+    if (expectedRevision !== undefined && expectedRevision !== null && Number(expectedRevision) !== currentRevision) {
+      scopeFail('resource_scope_revision_conflict', '授权范围已被他人更新，请刷新后重试', 409, { bindingRevision: currentRevision })
+    }
+    if (next.length === 0) delete state.threads[threadId]
+    else state.threads[threadId] = { roots: next, bindingRevision: currentRevision + 1 }
+    writeStateAtomic(state)
+    return scopeDto(threadId)
+  }
+
+  /** CAS 改单线程 scope：切换即整体替换，不与旧并集；运行中拒改（忙碌锁）。 */
+  async function bindThreadScope(threadId, roots, expectedRevision, options = {}) {
+    if (typeof threadId !== 'string' || !threadId) fail('resource_scope_invalid', '缺少 threadId')
+    requireUservia(options.via)
+    const fact = await busyCheck(threadId)
+    if (fact.busy) {
+      scopeFail('turn_in_progress', `该会话正在运行中（running=${fact.running} queued=${fact.queued}），授权范围变更已拒绝；请先停止当前回复`, 409, { busy: fact })
+    }
+    return mutateScope(threadId, requireRoots(roots), expectedRevision)
+  }
+
+  /** 解除绑定（回到默认用户授权）；同样受忙碌锁与 CAS 保护。 */
+  async function unbindThreadScope(threadId, expectedRevision, options = {}) {
+    if (typeof threadId !== 'string' || !threadId) fail('resource_scope_invalid', '缺少 threadId')
+    requireUservia(options.via)
+    const fact = await busyCheck(threadId)
+    if (fact.busy) {
+      scopeFail('turn_in_progress', `该会话正在运行中（running=${fact.running} queued=${fact.queued}），授权范围变更已拒绝；请先停止当前回复`, 409, { busy: fact })
+    }
+    return mutateScope(threadId, [], expectedRevision)
+  }
+
+  /** 该线程当前授权 roots：绑定态走 planRoots 单选+存在性失效；未绑定用默认授权。 */
+  function resolve(threadId) {
+    if (typeof threadId !== 'string' || !threadId) fail('resource_scope_invalid', '缺少 threadId')
+    return scopeDto(threadId)
+  }
+
+  return { busyCheck, bindThreadScope, unbindThreadScope, resolve }
+}
+
+/** 把线程授权单选路由挂到 workspace apiRoute 上（P11-W51 四条同源路由）。 */
+export function mountResourceScopeRoutes({ apiRoute, json, scopes }) {
+  const respond = (fn) => async (request) => {
+    try {
+      return json(await fn(request))
+    } catch (error) {
+      return json({
+        ok: false, code: error.code || 'resource_scope_error', error: error.message,
+        ...(error.busy ? { busy: error.busy } : {}),
+        ...(error.bindingRevision !== undefined ? { bindingRevision: error.bindingRevision } : {}),
+      }, Number(error.status) || 400)
+    }
+  }
+  const threadIdOf = (request) => new URL(request.url).searchParams.get('threadId') ?? ''
+  apiRoute('/resource-scopes', ['GET', 'HEAD'], respond(async (request) => {
+    const threadId = threadIdOf(request)
+    if (!threadId) fail('resource_scope_invalid', '缺少 threadId')
+    return { ok: true, scope: scopes.resolve(threadId), busy: await scopes.busyCheck(threadId) }
+  }))
+  apiRoute('/resource-scopes/bind', ['POST'], respond(async (request) => {
+    const body = await request.json() ?? {}
+    return { ok: true, scope: await scopes.bindThreadScope(body.threadId, body.roots, body.expectedRevision, { via: body.via }) }
+  }))
+  apiRoute('/resource-scopes/unbind', ['POST'], respond(async (request) => {
+    const body = await request.json() ?? {}
+    return { ok: true, scope: await scopes.unbindThreadScope(body.threadId, body.expectedRevision, { via: body.via }) }
+  }))
+  apiRoute('/resource-scopes/busy', ['GET', 'HEAD'], respond(async (request) => {
+    const threadId = threadIdOf(request)
+    if (!threadId) fail('resource_scope_invalid', '缺少 threadId')
+    return { ok: true, threadId, ...(await scopes.busyCheck(threadId)) }
+  }))
 }

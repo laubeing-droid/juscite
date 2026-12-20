@@ -3281,3 +3281,283 @@ section('P11-W06','派生工作区文件模型与研究交付契约（documents 
     if(!failed&&rig){try{fs.rmSync(rig.root,{recursive:true,force:true})}catch{}}
   }
 })
+
+section('P11-W51', 'shell 授权与窗口：授权变更 OS 级确认／盘根主目录闸／线程授权单选与忙碌锁／关闭确认协调／路径嗅探', async () => {
+  const { join, dirname, resolve } = await import('node:path')
+  const { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync, realpathSync, statSync } = await import('node:fs')
+  const { tmpdir, homedir } = await import('node:os')
+  const { createRequire } = await import('node:module')
+  const { once } = await import('node:events')
+  const { default: assert } = await import('node:assert/strict')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const hint = await import('../shell-source/src/shared/local-path-hint.ts')
+  const resources = await import('../plugins/dsh-engine/workspace/resources.js')
+
+  // 合成路径材料（fs 探针用临时目录+junction；包号前缀，finally 清理）。
+  const fsRoots = mkdtempSync(join(tmpdir(), 'p11-w51-materials-'))
+  const base = join(fsRoots, '合同 项目') // 带空格目录
+  mkdirSync(base, { recursive: true })
+  const dirA = join(fsRoots, 'scope-a')
+  const dirB = join(fsRoots, 'scope-b')
+  const dirC = join(fsRoots, 'scope-c')
+  const fileInside = join(base, '报告 终稿.docx')
+  for (const d of [dirA, dirB, dirC]) mkdirSync(d, { recursive: true })
+  writeFileSync(fileInside, '合成正文')
+  const fsOps = {
+    exists: (p) => { try { return existsSync(p) } catch { return false } },
+    isFile: (p) => { try { return statSync(p).isFile() } catch { return false } },
+    isDir: (p) => { try { return statSync(p).isDirectory() } catch { return false } },
+    dirname: (p) => dirname(p),
+  }
+  const admissionOps = { realpath: (p) => realpathSync(p), resolve: (p) => resolve(p), dirname: (p) => dirname(p), home: () => homedir() }
+  const winRoot = process.platform === 'win32' ? 'C:\\' : '/'
+  let rigStore = null
+  let nativeHttp = null
+  const rig = await absorbRig({ prefix: 'abs-p11-w51-', plugins: ['workspace'], extra: async (req, res, url) => {
+    // /v1/threads/:id 忙碌事实面（同 http-server GET 面字段）：busyCheck 真实回环消费。
+    const match = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname)
+    if (!match) return false
+    const running = rigStore.runningTurnOfThread(decodeURIComponent(match[1]))
+    const pending = rigStore.pendingTurnsOfThread(decodeURIComponent(match[1]))
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ id: match[1], busy: Boolean(running) || pending.length > 0, running: running ? 1 : 0, queued: pending.length }))
+    return true
+  } })
+  try {
+    rigStore = rig.store
+    /* ── 1. 路径嗅探纯函数（A0924）：Win/UNC/~/带空格/中文尾句与 URL 不误判 ── */
+    const detectedWin = hint.detectLocalPath('帮我把 C:\\Users\\合成用户\\My Documents\\报告 终稿.docx 翻译一下')
+    assert.ok(detectedWin, 'Win 盘符路径命中')
+    assert.ok(/报告 终稿\.docx 翻译一下$/.test(detectedWin.raw), '捕获组到行尾（含空格/中文+尾随指令）')
+    assert.equal(hint.detectLocalPath('见 https://example.com/p://x 文档'), null, 'URL 的 :// 不当盘符（防误判）')
+    const detectedUnc = hint.detectLocalPath('服务器路径 \\\\fileserver\\share\\合同\\扫描.pdf 在哪')
+    assert.ok(detectedUnc && detectedUnc.raw.startsWith('\\\\fileserver\\share'), 'UNC 路径命中')
+    assert.ok(hint.detectLocalPath('请看 ~/documents/报告.docx'), '~ 路径命中')
+    assert.equal(hint.detectLocalPath('普通文本没有路径'), null, '无路径不出提示（detected=false 的前提）')
+
+    /* ── 2. resolveHint（真 fs）：尾随指令逐词回退/引号剥离/命中文件用父目录/逐级上溯 ── */
+    const resolved = hint.resolveHint(fileInside + ' 请帮我翻译', fsOps)
+    assert.ok(resolved && resolved.file === fileInside, '尾随中文指令逐词回退命中真实文件')
+    assert.equal(resolved.dir, base, '命中文件用其父目录（含空格路径保留）')
+    const quoted = hint.resolveHint('"' + fileInside + '"', fsOps)
+    assert.ok(quoted && quoted.file === fileInside, '首尾引号剥离后命中')
+    assert.equal(hint.resolveHint('  ', fsOps), null, '空串返回 null')
+    const ascended = hint.resolveHint(join(fsRoots, '不存在', '更深', '路径.docx 提炼要点'), fsOps)
+    assert.ok(ascended && ascended.file === null && ascended.dir === fsRoots, '全不命中逐级上溯到最近存在目录')
+
+    /* ── 3. 范围闸（A0575）：盘根/home/UNC 根/junction 解析后拒绝；子目录可选；realpath 失败具名 ── */
+    assert.ok(hint.isFsRoot('C:\\', dirname) && hint.isFsRoot('/', dirname), 'isFsRoot 盘根/文件系统根')
+    assert.ok(!hint.isFsRoot('C:\\Users\\x', dirname), 'isFsRoot 子目录放行')
+    assert.ok(hint.isTooBroadDir('\\\\fileserver\\share\\', admissionOps), 'UNC share 根范围闸（纯判定）')
+    assert.ok(!hint.isTooBroadDir('\\\\fileserver\\share\\合成子目录', admissionOps), 'UNC 子目录过闸（纯判定）')
+    assert.ok(hint.isTooBroadDir(homedir(), admissionOps), 'home 范围闸')
+    const subVerdict = hint.decideWorkspaceRootAdmission(join(base, '子目录'), admissionOps)
+    assert.equal(subVerdict.ok, false, '不存在子目录先具名拒绝（而非悄悄放行）')
+    assert.equal(subVerdict.reason, 'path_unresolvable')
+    const subReal = join(base, '子目录')
+    mkdirSync(subReal, { recursive: true })
+    const okVerdict = hint.decideWorkspaceRootAdmission(subReal, admissionOps)
+    assert.ok(okVerdict.ok, '具体子目录可选')
+    assert.equal(resolve(okVerdict.path), resolve(realpathSync(subReal)), '通过时返回 realpath 后的最终目录')
+    assert.equal(hint.decideWorkspaceRootAdmission(winRoot, admissionOps).reason, 'too_broad', '盘根拒绝')
+    const junctionToRoot = join(fsRoots, 'junc-root')
+    let junctionRootOk = true
+    try { symlinkSync(winRoot, junctionToRoot, 'junction') } catch { junctionRootOk = false }
+    if (junctionRootOk) {
+      const verdict = hint.decideWorkspaceRootAdmission(junctionToRoot, admissionOps)
+      assert.equal(verdict.reason, 'too_broad', 'junction→盘根拒绝（realpath 解析后判定，非字符串比较）')
+    }
+    const junctionToHome = join(fsRoots, 'junc-home')
+    symlinkSync(homedir(), junctionToHome, 'junction')
+    const homeAliasVerdict = hint.decideWorkspaceRootAdmission(junctionToHome, admissionOps)
+    assert.equal(homeAliasVerdict.reason, 'too_broad', 'home 别名（junction 解析后）拒绝')
+    assert.equal(hint.decideWorkspaceRootAdmission('Q:\\合成\\不存在目录', admissionOps).reason, 'path_unresolvable', 'realpath 失败具名拒绝')
+    assert.equal(hint.decideWorkspaceRootAdmission('', admissionOps).reason, 'path_required', '空路径具名拒绝')
+
+    /* ── 4. planRoots 单选与失效语义（A0576；rootsplan 来源） ── */
+    assert.deepEqual(resources.planResourceRoots([]), [], '0 根')
+    assert.deepEqual(resources.planResourceRoots([dirA, dirB]), [{ path: dirA }], '单选：只取第一条（换=换范围，不并集）')
+    assert.deepEqual(resources.planResourceRoots([join(fsRoots, '已删除目录')], { exists: () => false }), [], '目录被删即失效不再算授权')
+    assert.deepEqual(resources.planResourceRoots([dirA], { exists: () => true }), [{ path: dirA }], '存在目录保留')
+
+    /* ── 5. busyCheck fail-closed：权威事实未知=busy 视为真（不冒充事实） ── */
+    const unknownScopes = resources.createResourceScopes({ dataDir: join(rig.root, 'scopes-unknown'), busyQuery: async () => null })
+    const unknownFact = await unknownScopes.busyCheck('任何线程')
+    assert.equal(unknownFact.busy, true, '忙碌事实未知 fail-closed')
+    assert.equal(unknownFact.authoritative, false, '不冒充权威（authoritative:false）')
+
+    /* ── 6. 线程授权四条路由（真实挂载+回环忙碌锁；A0576） ── */
+    for (const threadId of ['p11w51-thread-a', 'p11w51-thread-b', 'p11w51-thread-c']) {
+      rigStore.createThread({ id: threadId, title: threadId, status: 'idle', mode: 'agent' })
+    }
+    const ws = async (path, body) => rig.request(path, body, 'workspace')
+    const scopeOf = async (threadId) => (await ws('/resource-scopes?threadId=' + encodeURIComponent(threadId))).body
+    const unbound = await scopeOf('p11w51-thread-a')
+    assert.equal(unbound.scope.bound, false, '未绑定线程=默认授权（bound:false default:true）')
+    assert.equal(unbound.scope.default, true)
+    // 越权：模型参数/未声明来源扩大 workspace 范围一律拒
+    const modelBind = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirA], via: 'model' })
+    assert.equal(modelBind.status, 403, '模型参数请求扩范围被拒（403）')
+    assert.equal(modelBind.body.code, 'workspace_scope_expansion_denied')
+    const noViaBind = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirA] })
+    assert.equal(noViaBind.status, 403, '无 via（非用户明确动作）同样拒')
+    // 用户动作绑定：A→dirA、B→dirB、C→dirC（并发两线程各绑 A/B 目录）
+    const bindA = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirA], expectedRevision: 0, via: 'hint' })
+    assert.equal(bindA.status, 200, 'hint 入口绑定成功')
+    assert.equal(bindA.body.scope.bound, true)
+    assert.deepEqual(bindA.body.scope.roots, [{ path: dirA }], '绑定 roots=单选对象根')
+    const bindB = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-b', roots: [dirB], expectedRevision: 0, via: 'settings' })
+    assert.equal(bindB.status, 200, 'settings 入口绑定成功（B 仍读 B）')
+    const bindC = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-c', roots: [dirC], expectedRevision: 0, via: 'picker' })
+    assert.equal(bindC.status, 200, 'picker 入口绑定成功')
+    // 单选闸：两根拒绝
+    const twoRoots = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirA, dirB], expectedRevision: 1, via: 'hint' })
+    assert.equal(twoRoots.status, 400, '授权范围单选（至多 1 根）')
+    // CAS：旧 revision 冲突 409
+    const staleBind = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirB], expectedRevision: 0, via: 'hint' })
+    assert.equal(staleBind.status, 409, 'expectedRevision 过期具名冲突')
+    assert.equal(staleBind.body.code, 'resource_scope_revision_conflict')
+    // A 切 C：切换即整体替换（不并集）
+    const switchA = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirC], expectedRevision: 1, via: 'picker' })
+    assert.equal(switchA.status, 200, 'A 切 C 成功')
+    const scopeA = (await scopeOf('p11w51-thread-a')).scope
+    assert.deepEqual(scopeA.roots, [{ path: dirC }], 'A 当前授权=唯一选中 C')
+    assert.ok(!scopeA.roots.some((r) => r.path === dirA), 'A 切 C 后不能读 A（旧范围当场失效）')
+    assert.deepEqual((await scopeOf('p11w51-thread-b')).scope.roots, [{ path: dirB }], 'B 不动：仍读 B')
+    // 忙碌锁：运行中的线程 A 拒改授权（真实回环 busyCheck；伪造页面 busy=false 不绕过）
+    rigStore.createTurn({ id: 'p11w51-turn-a', thread_id: 'p11w51-thread-a', status: 'running' })
+    const busyBind = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-a', roots: [dirA], expectedRevision: scopeA.bindingRevision, via: 'hint', busy: false })
+    assert.equal(busyBind.status, 409, '运行中改线程 A 授权被拒（真实 running）')
+    assert.equal(busyBind.body.code, 'turn_in_progress')
+    assert.ok((busyBind.body.error || '').includes('先停止'), '拒绝提示先停止')
+    assert.ok(busyBind.body.busy && busyBind.body.busy.authoritative === true, 'busy 事实权威（authoritative:true）')
+    const busyUnbind = await ws('/resource-scopes/unbind', { threadId: 'p11w51-thread-a', expectedRevision: scopeA.bindingRevision, via: 'hint' })
+    assert.equal(busyUnbind.status, 409, '运行中解绑同样拒')
+    // B 空闲不受 A 忙碌影响
+    const bindB2 = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-b', roots: [dirB], expectedRevision: 1, via: 'picker' })
+    assert.equal(bindB2.status, 200, 'B 空闲可改（忙碌锁按线程隔离）')
+    // busy 事实面
+    const busyFace = await ws('/resource-scopes/busy?threadId=' + encodeURIComponent('p11w51-thread-a'))
+    assert.equal(busyFace.status, 200)
+    assert.equal(busyFace.body.busy, true, 'busy 面=真')
+    assert.equal(busyFace.body.running, 1, 'running 事实')
+    assert.equal(busyFace.body.authoritative, true, '权威事实（页面值不作数）')
+    // 不存在的根绑定拒绝
+    const missingBind = await ws('/resource-scopes/bind', { threadId: 'p11w51-thread-b', roots: [join(fsRoots, '已消失')], expectedRevision: 2, via: 'hint' })
+    assert.equal(missingBind.status, 422, '绑定不存在根具名拒绝')
+    assert.equal(missingBind.body.code, 'resource_scope_path_missing')
+    // 重启恢复：resource-scopes.json 重开一致
+    await rig.reopen()
+    const reopenedA = (await scopeOf('p11w51-thread-a')).scope
+    assert.deepEqual(reopenedA.roots, [{ path: dirC }], '重启后 A 绑定一致')
+    assert.equal(reopenedA.bindingRevision, scopeA.bindingRevision, '重启后 revision 一致')
+    assert.deepEqual((await scopeOf('p11w51-thread-c')).scope.roots, [{ path: dirC }], '重启后 C 绑定一致')
+    // 解除绑定回默认授权
+    const unbindC = await ws('/resource-scopes/unbind', { threadId: 'p11w51-thread-c', expectedRevision: 1, via: 'settings' })
+    assert.equal(unbindC.status, 200, 'unbind 成功')
+    assert.equal((await scopeOf('p11w51-thread-c')).scope.bound, false, '解绑后回默认授权')
+
+    /* ── 7. http-server 忙碌事实字段（真实 createHttpServer；A0576 系统面） ── */
+    const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+    const token = 'synthetic-p11-w51-native'
+    nativeHttp = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: rig.root, insecure: false, token, approvalPolicy: 'auto', startedAt: new Date() },
+      store: rigStore, bus: rig.bus, turns: {}, servedModel: 'synthetic-p11-w51',
+      gate: new (await import('../runtime/dist/server/approval-gate.js')).ApprovalGate(rigStore, rig.bus),
+      userInputGate: new (await import('../runtime/dist/server/user-input-gate.js')).UserInputGate(),
+      dshPluginApi: {
+        connectionResolve: (path) => rig.host.connectionFetchResolve(path),
+        requestRejection: (headers) => rig.host.connectionRequestRejection(headers),
+        webServerResolve: (method, path) => rig.host.webServerResolve(method, path),
+      },
+    })
+    nativeHttp.listen(0, '127.0.0.1')
+    await once(nativeHttp, 'listening')
+    const nativeBase = 'http://127.0.0.1:' + nativeHttp.address().port
+    const nativeHeaders = { authorization: 'Bearer ' + token }
+    rigStore.createThread({ id: 'p11w51-http-thread', title: '合成HTTP线程', status: 'idle', mode: 'agent' })
+    const idleDetail = await (await fetch(nativeBase + '/v1/threads/p11w51-http-thread', { headers: nativeHeaders })).json()
+    assert.equal(idleDetail.busy, false, 'GET 线程详情：空闲 busy=false')
+    assert.equal(idleDetail.running, 0, 'running=0')
+    assert.equal(idleDetail.queued, 0, 'queued=0')
+    rigStore.createTurn({ id: 'p11w51-http-turn', thread_id: 'p11w51-http-thread', status: 'running' })
+    const busyDetail = await (await fetch(nativeBase + '/v1/threads/p11w51-http-thread', { headers: nativeHeaders })).json()
+    assert.equal(busyDetail.busy, true, 'GET 线程详情：运行中 busy=true（权威在 runtime 内存）')
+    assert.equal(busyDetail.running, 1)
+    const patched = await (await fetch(nativeBase + '/v1/threads/p11w51-http-thread', {
+      method: 'PATCH', headers: { ...nativeHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ title: '改名合成' }),
+    })).json()
+    assert.equal(patched.title, '改名合成')
+    assert.equal(patched.busy, true, 'PATCH（工作区/案件改绑相邻 handler）随响应返回忙碌事实')
+    assert.equal(patched.running, 1)
+    assert.equal(patched.queued, 0)
+
+    /* ── 8. 关闭确认协调原件（A0682）：requestPending 防重入+窗口身份核对 ── */
+    const nodeRequire = createRequire(import.meta.url)
+    const coordinatorModule = nodeRequire(join(rig.repo, 'shell-source/src/main/upstream/desktop-helpers/electron/window-close-coordinator.cjs'))
+    assert.ok(coordinatorModule.WINDOW_CLOSE_CONFIRMATION, 'WINDOW_CLOSE_CONFIRMATION 原样在位')
+    assert.deepEqual(coordinatorModule.WINDOW_CLOSE_CONFIRMATION.buttons, ['确认关闭', '取消'])
+    const fakeWindow = () => ({
+      destroyed: false,
+      webContents: { sent: [], send(msg) { this.sent.push(msg) } },
+      isDestroyed() { return this.destroyed === true },
+    })
+    const hangDialog = { showMessageBox: () => new Promise(() => {}) }
+    let currentWin = fakeWindow()
+    const hangCoordinator = coordinatorModule.createWindowCloseCoordinator({ app: {}, dialog: hangDialog, getWindow: () => currentWin })
+    const pendingRequest = hangCoordinator.request()
+    const doubleClick = await hangCoordinator.request()
+    assert.equal(doubleClick, false, '连续双击只一框（requestPending 防重入）')
+    assert.ok(pendingRequest instanceof Promise, '首框在等用户回应')
+    // 确认期间换窗不误关新窗：对话框期间 getWindow 已变窗 → 放弃关闭
+    const winA = fakeWindow()
+    const winB = fakeWindow()
+    let switchCurrent = winA
+    const switchCoordinator = coordinatorModule.createWindowCloseCoordinator({
+      app: {}, dialog: { async showMessageBox() { switchCurrent = winB; return { response: 0 } } }, getWindow: () => switchCurrent,
+    })
+    const switched = await switchCoordinator.request()
+    assert.equal(switched, false, '确认期间换窗→放弃（不误关新窗）')
+    assert.deepEqual(winA.webContents.sent, [], '旧窗未收到 close-requested')
+    // 正常确认：弹一次框 + 只向该窗发 tg:window:close-requested
+    const confirmDialog = { async showMessageBox() { return { response: 0 } } }
+    const confirmWin = fakeWindow()
+    const confirmCoordinator = coordinatorModule.createWindowCloseCoordinator({ app: {}, dialog: confirmDialog, getWindow: () => confirmWin })
+    assert.equal(await confirmCoordinator.request(), true, '确认关闭返回 true')
+    assert.deepEqual(confirmWin.webContents.sent, ['tg:window:close-requested'], '确认后通知前端')
+    // 取消分支
+    const cancelCoordinator = coordinatorModule.createWindowCloseCoordinator({
+      app: {}, dialog: { async showMessageBox() { return { response: 1 } } }, getWindow: () => fakeWindow(),
+    })
+    assert.equal(await cancelCoordinator.request(), false, '用户取消→false 不关闭')
+
+    /* ── 9. A0690 verify-only 基线 + 授权三通道/嗅探接线在位（静态源核对） ── */
+    const ipcSource = readFileSync(join(rig.repo, 'shell-source/src/main/ipc.ts'), 'utf8')
+    assert.ok(ipcSource.includes("if (!Notification.isSupported()) return false;"), 'A0690 能力门控现样（不支持环境 shown=false 路径）')
+    assert.equal((ipcSource.match(/new Notification\(/g) || []).length, 1, '无第二通知构造（不新增通知服务）')
+    assert.ok(ipcSource.includes('function showTurnComplete'), 'showTurnComplete 保持现样')
+    for (const channel of ["put('workspace:hint-root'", "put('local-path:hint'", "put('window:close-dirty'"])
+      assert.ok(ipcSource.includes(channel), '通道接线在位 ' + channel)
+    assert.ok(ipcSource.includes('admitWorkspaceRoot(partial.workspaceRoot'), 'settings 写 root 走 admit（伪造 confirmed=true 不跳过框）')
+    assert.ok(ipcSource.includes("via: 'picker'"), 'picker 来源只过闸不二次弹框')
+    const channelsSource = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8')
+    for (const channel of ["'local-path:hint'", "'workspace:hint-root'", "'window:close-dirty'"])
+      assert.ok(channelsSource.includes(channel), '白名单声明在位 ' + channel)
+    const preloadSource = readFileSync(join(rig.repo, 'shell-source/src/preload/index.ts'), 'utf8')
+    assert.ok(preloadSource.includes("invoke('local-path:hint'") && preloadSource.includes('slice(0, 8192)'), 'preload 暴露 + 8KB 截断在位')
+    assert.ok(preloadSource.includes("invoke('window:close-dirty'"), 'preload dirty 上报在位')
+    const composerSource = readFileSync(join(rig.repo, 'shell-source/src/renderer/src/components/chat/FloatingComposer.tsx'), 'utf8')
+    assert.ok(composerSource.includes('window.dsGui.localPathHint'), 'composer 发送前嗅探在位')
+    assert.ok(composerSource.includes('data-path-hint'), '候选 chip 区块在位')
+    console.log('P11-W51 admission gates + thread scope busy-lock + close coordinator + path hint ok')
+  } catch (error) {
+    console.log('P11-W51 失败：' + (error && error.message))
+    throw error
+  } finally {
+    try { if (nativeHttp) { nativeHttp.closeAllConnections?.(); await new Promise((r) => nativeHttp.close(r)) } } catch { /* 已关 */ }
+    try { await rig.close() } catch { /* 可重复释放 */ }
+    try { rigStore?.close?.() } catch { /* 已关 */ }
+    if (rig) { try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* 临时区由调用方回收 */ } }
+    try { rmSync(fsRoots, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
+  }
+})

@@ -632,6 +632,8 @@
   "composerSkillTaskPlaceholder": "Describe the task for “{{name}}”…",
   "composerRemoveSelectedSkill": "Remove Skill: {{name}}",
   "composerInterruptAndSend": "Guide",
+  "pathHintSuggestion": "Local path detected, but outside the authorized workspace root (suggestion only)",
+  "pathHintPickRoot": "Choose root…",
   "pluginUserInstalled": "User installed",
   "pluginUserInstalledEmpty": "No user-installed Skills yet. Import a local Skill folder or zip.",
   "pluginMcpRestartHint": "After saving MCP config, a running local runtime may need a restart before the change fully applies.",

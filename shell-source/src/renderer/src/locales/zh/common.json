@@ -632,6 +632,8 @@
   "composerSkillTaskPlaceholder": "描述你希望“{{name}}”完成的任务…",
   "composerRemoveSelectedSkill": "移除 Skill：{{name}}",
   "composerInterruptAndSend": "引导",
+  "pathHintSuggestion": "检测到本机路径，但不在当前授权根内（只提示，不读取不上传）",
+  "pathHintPickRoot": "手动选择根",
   "pluginUserInstalled": "用户自装",
   "pluginUserInstalledEmpty": "还没有用户自装 Skill。可以导入本地 Skill 文件夹或 zip。",
   "pluginMcpRestartHint": "MCP 配置保存后，正在运行的本地运行时可能需要重启后才会完全生效。",
