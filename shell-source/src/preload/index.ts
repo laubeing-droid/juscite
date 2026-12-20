@@ -187,6 +187,21 @@ export interface DsGuiApi {
   hintRoot(path: string): Promise<unknown>;
   reportDirty(dirty: boolean): void;
 
+  // ---- P11-W52：内嵌终端 / 系统打印 / 下载 reveal / 区域截图 ----------------
+  // 终端五动作：data/exit 按回发 payload 的 id 分发；订阅返回取消函数（成对暴露）。
+  terminalStart(payload?: { cwd?: string; cols?: number; rows?: number }): Promise<unknown>;
+  terminalWrite(id: string, data: string): Promise<boolean>;
+  terminalResize(id: string, cols: number, rows: number): Promise<boolean>;
+  terminalKill(id: string): Promise<boolean>;
+  onTerminalData(handler: (payload: { id: string; data: string }) => void): () => void;
+  onTerminalExit(handler: (payload: { id: string; code: number | null; signal: string | null }) => void): () => void;
+  /** print:system：本次受控请求（授权工作区内文件）与结果。 */
+  printSystem(payload: { path: string; deviceName?: string; copies?: number }): Promise<unknown>;
+  /** download:reveal：只登记 ID 与状态（页面拿不到绝对路径登记面）。 */
+  revealDownload(id: string, options?: { showItem?: boolean }): Promise<unknown>;
+  /** screenshot:request：截图受控请求（沿当前窗口身份；结果只回本窗口）。 */
+  requestScreenshot(): Promise<unknown>;
+
   // ---- app / update / logs ------------------------------------------------
   getAppVersion(): Promise<unknown>;
   getGuiUpdateState(): Promise<unknown>;
@@ -381,6 +396,18 @@ const api: DsGuiApi = {
   localPathHint: (text) => invoke('local-path:hint', typeof text === 'string' ? text.slice(0, 8192) : ''),
   hintRoot: (path) => invoke('workspace:hint-root', typeof path === 'string' ? path.slice(0, 4096) : ''),
   reportDirty: (dirty) => { void invoke('window:close-dirty', dirty === true).catch(() => undefined); },
+
+  // P11-W52：终端五动作（write 文本 1MB 上限在主进程二次校验，preload 先按
+  // 字符长度粗截）、print/download-reveal/screenshot 受控请求。订阅成对暴露。
+  terminalStart: (payload) => invoke('terminal:start', payload),
+  terminalWrite: (id, data) => invoke('terminal:write', { id: String(id ?? '').slice(0, 128), data: String(data ?? '') }),
+  terminalResize: (id, cols, rows) => invoke('terminal:resize', { id: String(id ?? '').slice(0, 128), cols, rows }),
+  terminalKill: (id) => invoke('terminal:kill', { id: String(id ?? '').slice(0, 128) }),
+  onTerminalData: (handler) => subscribe('terminal:data', handler),
+  onTerminalExit: (handler) => subscribe('terminal:exit', handler),
+  printSystem: (payload) => invoke('print:system', payload),
+  revealDownload: (id, options) => invoke('download:reveal', { id: String(id ?? '').slice(0, 128), ...(options?.showItem === true ? { showItem: true } : {}) }),
+  requestScreenshot: () => invoke('screenshot:request'),
 
   getAppVersion: () => invoke('app:version'),
   getGuiUpdateState: () => invoke('gui:update-state'),

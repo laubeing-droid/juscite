@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:;" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>选择截图区域</title>
+    <link rel="stylesheet" href="selector.css" />
+  </head>
+  <body>
+    <img id="screen" alt="" draggable="false" />
+    <div id="shade"></div>
+    <div id="selection" hidden>
+      <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="sw"></i><i data-handle="se"></i>
+      <div id="actions"><button id="cancel" type="button">取消</button><button id="confirm" type="button">置顶</button></div>
+    </div>
+    <script src="selector.js"></script>
+  </body>
+</html>

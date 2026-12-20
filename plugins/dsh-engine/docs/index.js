@@ -159,6 +159,8 @@ import { createContractHistoryService } from './contract-history.js'
 // P07-W03（A1137）：编年史快照导出两步面（preview→正式，序列化前后各重查
 // revision/源版本 409；只追加本挂载，不改通用 render/exportRender）。
 import { mountChronologyExport } from './chronology-export.js'
+// P11-W52（A0546）：打印桩与打印机收藏（court-directory 字段映射转写；收藏存现 docs 库）。
+import { registerPrintTools } from './print.js'
 // P02-W04：起草管线与多阶段方法（单写者 lean run / 无状态生成 / 三观四步法 /
 // 答复草拟 / 行内补全 / 断电恢复文档链接；来源登记见 PROVENANCE.md 本包节）。
 import { mountDrafting } from './drafting.js'
@@ -3580,6 +3582,11 @@ export function apply(ctx, config) {
   const shelf = createShelfService(config)
   ctx.effect(() => () => shelf.close())
   mountShelfFace(ctx, shelf, json)
+
+  // ── P11-W52（A0546）：打印桩 + 打印机收藏（/print/stub、/print/favorites 族、
+  // print_case_stub 工具；桩数据从 cases/schedule-links 公开面读，打印投递由页面
+  // 走 shell print:system，本模块不驱动打印机；收藏存现 docs 库偏好表）。
+  registerPrintTools(ctx, { apiRoute, defineTool, json, businessRequest, db })
 
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。

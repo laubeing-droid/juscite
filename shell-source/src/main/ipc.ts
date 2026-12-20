@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
@@ -38,6 +38,8 @@ import { createImaAuth } from './ima-auth-manager.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import { RuntimeError, type RuntimeSupervisor } from './runtime-client.js';
+// P11-W52（A0933）：下载完成登记的具名回查面（download:reveal 消费）。
+import { completedDownloadPath } from './download.js';
 import { saveDocumentZip } from './document-zip.js';
 import type { BackupBridge } from './backup-bridge.js';
 import type { McpConfigurationOwner } from './mcp-configuration.js';
@@ -91,11 +93,167 @@ export interface ShellContext {
   setWindowCloseAction?(window: BrowserWindow, action: CloseBehavior): void;
   /** P11-W51 A0682：renderer 未保存编辑状态上报落点（index.ts 按窗记录，关闭确认协调消费）。 */
   setWindowDirty?(window: BrowserWindow, dirty: boolean): void;
+  /** P11-W52 A1077：区域截图原件（index.ts 装配 manager.cjs；缺件时通道具名拒绝）。 */
+  screenCapture?: { captureRegionAndPin(): Promise<{ status: string }> };
+  /** P11-W52 A1036：内嵌终端处理器集（index.ts 装配 terminal.ts；owner 校验在其内）。 */
+  terminal?: TerminalIpcController;
   quickEntry?: { acknowledge(id: string): boolean; refresh(): { ok: boolean; reason?: string } };
   broadcast(channel: EventChannel, payload: unknown): void;
 }
 
+/** P11-W52：terminal.ts 处理器集窄类型面（真=registerTerminalIpc 返回值；探针可注入同形）。 */
+export interface TerminalIpcController {
+  sessions: Map<string, unknown>;
+  disposeAll(): void;
+  start(event: { sender: { id: number; isDestroyed(): boolean; once(eventName: string, listener: () => void): unknown } }, payload?: { cwd?: unknown; cols?: unknown; rows?: unknown }): Promise<{ id: string; cwd: string | null; shell: string; error?: string }>;
+  write(event: { sender: { id: number } }, id: unknown, data: unknown): boolean;
+  resize(event: { sender: { id: number } }, id: unknown, size?: { cols?: unknown; rows?: unknown }): boolean;
+  kill(event: { sender: { id: number } }, id: unknown): boolean;
+}
+
 type Handler = (payload: unknown, event?: IpcMainInvokeEvent) => Promise<unknown> | unknown;
+
+// ---- P11-W52（A1076 系统打印 / A0933 下载 reveal / A1036 终端 / A1077 截图）----
+// 系统打印原语：desktop-helpers printing.cjs 适配版（openPrintDialog/inspectPrinters/
+// classifyPrintFailure/canonicalizeLocalPath；原件留存与改动说明见该目录 SOURCE.md）。
+// cjs 原件不进 tsc 编译面，按 resolvePrintingPrimitive 同款 createRequire 两级候选加载。
+interface PrintDialogPrimitive {
+  openPrintDialog(options: { html: string; documentTitle?: string; landscape?: boolean }, ctx: {
+    window?: BrowserWindow | null;
+    deviceName?: string;
+    copies?: number;
+    allowedFiles?: string[];
+  }): Promise<{ printed: boolean; printers: number | null }>;
+  classifyPrintFailure(reason: string, hasDefaultPrinter: boolean): { code: string; message: string };
+  printerDiagnosticDetail(printerInfo: { count: number | null; hasDefault: boolean; defaultStatus: number | null }): string;
+  canonicalizeLocalPath(candidate: string): string;
+}
+
+function resolvePrintDialogPrimitive(): PrintDialogPrimitive {
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const localRequire = createRequire(__filename);
+  const candidates = [
+    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'bridge', 'printing.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'bridge', 'printing.cjs')
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return localRequire(candidate);
+  }
+  throw new Error(`系统打印原语缺失（printing.cjs 不在已知路径：${candidates.join(' ; ')}）`);
+}
+
+/** print:system 支持的原件类型（DOCX 等经导 PDF 主路径后再打，此处具名拒绝）。 */
+const PRINTABLE_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.html', '.htm', '.svg', '.txt']);
+
+/** 终端/截图/打印/下载 reveal 的统一注册（施工单 ipc.ts 三处登记）。 */
+function registerDesktopOutputIpc(ctx: ShellContext, put: (channel: InvokeChannel, handler: Handler) => void): void {
+  // (1) 终端五动作：terminal:start/write/resize/kill（invoke）+ data/exit（事件通道
+  // 由 terminal.ts sendToSender 直发）。owner 校验（第二窗口拿到 id 也不能操作）在
+  // terminal.ts 内逐动作执行；参数尺寸/字节量一次校验（TERMINAL_WRITE_LIMIT_BYTES）。
+  const terminal = ctx.terminal;
+  put('terminal:start', async (payload, event) => {
+    if (!terminal) throw new Error('terminal_unavailable');
+    const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
+    if (input.cwd !== undefined && typeof input.cwd !== 'string') throw new Error('cwd must be a string');
+    // cwd 限用户可见目录内：只接受绝对路径且不越出用户主目录/授权工作区根（缺省回 home）。
+    if (typeof input.cwd === 'string' && input.cwd.trim() !== '') {
+      const home = homedir();
+      const candidate = resolve(input.cwd.trim());
+      const workspaceRoot = (ctx.settings.get() as { workspaceRoot?: unknown }).workspaceRoot;
+      const withinHome = candidate === home || candidate.startsWith(home + sep);
+      const withinWorkspace = typeof workspaceRoot === 'string' && workspaceRoot.trim() !== ''
+        && (candidate === resolve(workspaceRoot) || candidate.startsWith(resolve(workspaceRoot) + sep));
+      if (!withinHome && !withinWorkspace) {
+        throw new Error('terminal cwd 必须位于用户主目录或授权工作区内');
+      }
+    }
+    return terminal.start({ sender: event!.sender }, input);
+  });
+  put('terminal:write', (payload, event) => {
+    if (!terminal) throw new Error('terminal_unavailable');
+    const input = requireRecord(payload);
+    return terminal.write({ sender: event!.sender }, input.id, input.data);
+  });
+  put('terminal:resize', (payload, event) => {
+    if (!terminal) throw new Error('terminal_unavailable');
+    const input = requireRecord(payload);
+    return terminal.resize({ sender: event!.sender }, input.id, { cols: input.cols, rows: input.rows });
+  });
+  put('terminal:kill', (payload, event) => {
+    if (!terminal) throw new Error('terminal_unavailable');
+    const input = requireRecord(payload);
+    return terminal.kill({ sender: event!.sender }, input.id);
+  });
+
+  // (2) print:system：body {path, deviceName?, copies?}——sender 核验在 registerIpc
+  // 统一面；path 经 canonicalizeLocalPath+resolveInside 限本机受控目录（授权工作区根
+  // 内）；打印机探测失败返回 {ok:false,error:'printer_probe_failed',diagnostic:{code}}
+  // 不伪装零打印机；诊断只整数/布尔。
+  put('print:system', async (payload, event) => {
+    const input = requireRecord(payload);
+    const rawPath = requireString(input.path, 'path');
+    const primitive = resolvePrintDialogPrimitive();
+    const canonical = primitive.canonicalizeLocalPath(rawPath);
+    const workspaceRoot = (ctx.settings.get() as { workspaceRoot?: unknown }).workspaceRoot;
+    if (typeof workspaceRoot !== 'string' || workspaceRoot.trim() === '') throw new Error('workspace_root_unset');
+    resolveInside(workspaceRoot, canonical); // 越界抛 PathGuardError（不进打印窗）
+    if (!existsSync(canonical)) throw new Error('print_source_missing');
+    const ext = extname(canonical).toLowerCase();
+    if (!PRINTABLE_EXTENSIONS.has(ext)) {
+      throw new Error(`unsupported_print_format: ${ext || '(无后缀)'} — 请先经导出 PDF 主路径生成 PDF 再打印`);
+    }
+    const fileHref = require('node:url').pathToFileURL(canonical).href;
+    const html = ext === '.pdf'
+      ? `<!doctype html><html><body style="margin:0"><embed src="${fileHref}" type="application/pdf" style="width:100%;height:100vh"></body></html>`
+      : ext === '.txt'
+        ? `<!doctype html><html><head><meta charset="utf-8"><pre style="white-space:pre-wrap">${readFileSync(canonical, 'utf8').replace(/[<>&]/g, (ch: string) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[ch] ?? ch)}</pre></html>`
+        : `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center"><img src="${fileHref}" style="max-width:100%;max-height:100vh"></body></html>`;
+    const senderWindow = event ? BrowserWindow.fromWebContents(event.sender) : null;
+    try {
+      const outcome = await primitive.openPrintDialog(
+        { html, documentTitle: basename(canonical) },
+        {
+          window: senderWindow && !senderWindow.isDestroyed() ? senderWindow : null,
+          ...(typeof input.deviceName === 'string' && input.deviceName.trim() !== '' ? { deviceName: input.deviceName.trim().slice(0, 200) } : {}),
+          ...(Number.isInteger(input.copies) && (input.copies as number) > 0 ? { copies: Math.min(input.copies as number, 999) } : {}),
+          ...(ext === '.pdf' ? { allowedFiles: [canonical] } : {})
+        }
+      );
+      return { ok: true, printed: outcome.printed, printers: outcome.printers };
+    } catch (error) {
+      const err = error as Error & { code?: string };
+      ctx.logs.append({ category: 'print', message: `print:system failed code=${String(err.code ?? 'unknown')}` });
+      if (err.code === 'NO_PRINTER_AVAILABLE') {
+        return { ok: false, error: 'NO_PRINTER_AVAILABLE', message: err.message, diagnostic: { code: 0, hasDefault: false } };
+      }
+      return { ok: false, error: 'printer_probe_failed', message: err.message, diagnostic: { code: 1 } };
+    }
+  });
+
+  // (3) download:reveal：主进程登记唯一 ID 回查真实文件后 shell.openPath /
+  // showItemInFolder 现原语；登记表没有/文件已不在=具名 not_found（不猜）。
+  put('download:reveal', async (payload) => {
+    const input = requireRecord(payload);
+    const id = requireString(input.id, 'id');
+    const path = completedDownloadPath(id);
+    if (!path || !existsSync(path)) return { ok: false, error: 'download_not_found' };
+    if (input.showItem === true) shell.showItemInFolder(path);
+    else {
+      const failure = await shell.openPath(path);
+      if (failure) return { ok: false, error: 'open_failed', message: failure };
+    }
+    return { ok: true, path };
+  });
+
+  // (4) screenshot:request：区域截图（A1077）。sender 核验在统一面；token+sender/
+  // 预算/取消/隐藏置顶窗语义在 manager.cjs 原件内；结果只回调用方（invoke 返回值），
+  // 不自动入案/不发送。
+  put('screenshot:request', async () => {
+    if (!ctx.screenCapture) throw new Error('screen_capture_unavailable');
+    return ctx.screenCapture.captureRegionAndPin();
+  });
+}
+
 
 function changesConnectionSecrets(current: unknown, incoming: unknown, key = ''): boolean {
   if (incoming === SECRET_MASK) return false;
@@ -270,6 +428,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const put = (channel: InvokeChannel, handler: Handler): void => {
     handlers.set(channel, handler);
   };
+
+  // P11-W52：终端五动作/print:system/download:reveal/screenshot:request（见函数注）。
+  registerDesktopOutputIpc(ctx, put);
 
   // ---- P11-W51（A0574/A0575/A0576/A0924）：授权入口统一 ---------------------
   // 来源：workspace-syncAI src/main.js tooBroadDir(147-150)/warnTooBroad(154-166)/

@@ -262,6 +262,23 @@ export type LocalPathHintResult = {
   rawPath?: string
 }
 export type HintRootResult = { admitted: boolean; path?: string; reason?: string }
+
+// ---- P11-W52：终端 / 打印 / 下载 reveal / 截图 类型面（与 IPC 同形）--------
+
+/** PTY 会话启动结果：cwd 如实可空（Windows 无廉价查询=null，不捏造）。 */
+export type TerminalStartResult = { id: string; cwd: string | null; shell: string; error?: string }
+export type TerminalDataPayload = { id: string; data: string }
+export type TerminalExitPayload = { id: string; code: number | null; signal: string | null }
+/** 系统打印请求/结果：探测失败具名 printer_probe_failed，诊断只整数/布尔。 */
+export type PrintSystemRequest = { path: string; deviceName?: string; copies?: number }
+export type PrintSystemResult =
+  | { ok: true; printed: boolean; printers: number | null }
+  | { ok: false; error: 'printer_probe_failed' | 'NO_PRINTER_AVAILABLE'; message?: string; diagnostic: { code: number; hasDefault?: boolean } }
+export type DownloadRevealResult =
+  | { ok: true; path: string }
+  | { ok: false; error: 'download_not_found' | 'open_failed'; message?: string }
+/** 区域截图：pinned=已置顶；cancelled=用户取消不出图；预算/权限拒绝在 error 面。 */
+export type ScreenshotRequestResult = { status: 'pinned' | 'cancelled' | string; error?: string }
 export type ClawChannelActivityPayload = {
   channelId: string
   threadId: string
@@ -485,6 +502,24 @@ export type DsGuiApi = {
   hintRoot: (path: string) => Promise<HintRootResult>
   /** 未保存编辑状态上报（按发送窗口记录；关闭确认协调的唯一 dirty 事实源）。 */
   reportDirty: (dirty: boolean) => void
+  // ---- P11-W52：内嵌终端 / 系统打印 / 下载 reveal / 区域截图 ----------------
+  /** 启动一个本机 PTY 会话（cwd 缺省=主目录；cwd 如实可空——Windows 无廉价
+   * per-process cwd 查询时 TerminalStartResult.cwd 为 null，不捏造查询）。 */
+  terminalStart: (payload?: { cwd?: string; cols?: number; rows?: number }) => Promise<TerminalStartResult>
+  terminalWrite: (id: string, data: string) => Promise<boolean>
+  terminalResize: (id: string, cols: number, rows: number) => Promise<boolean>
+  /** 关闭面板即释放 PTY 并清订阅（归属窗口销毁同样回收）。 */
+  terminalKill: (id: string) => Promise<boolean>
+  /** 终端数据/退出按回发 payload 的 id 分发；返回取消函数（成对暴露）。 */
+  onTerminalData: (handler: (payload: TerminalDataPayload) => void) => () => void
+  onTerminalExit: (handler: (payload: TerminalExitPayload) => void) => () => void
+  /** 系统打印对话框（授权工作区内 PDF/图片/文本原件；探测失败具名
+   * printer_probe_failed 且诊断只含整数/布尔，不伪装零打印机）。 */
+  printSystem: (payload: PrintSystemRequest) => Promise<PrintSystemResult>
+  /** 下载完成件按登记 ID 回查后 openPath / showItemInFolder（页面无绝对路径面）。 */
+  revealDownload: (id: string, options?: { showItem?: boolean }) => Promise<DownloadRevealResult>
+  /** 区域截图置顶（token+sender 校验/预算在主进程原件内；结果只回调用方窗口）。 */
+  requestScreenshot: () => Promise<ScreenshotRequestResult>
   getAppVersion: () => Promise<string>
   getGuiUpdateState: () => Promise<GuiUpdateState>
   checkGuiUpdate: (channel?: GuiUpdateChannel) => Promise<GuiUpdateInfo>

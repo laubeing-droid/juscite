@@ -178,7 +178,23 @@ export const INVOKE_CHANNELS = [
   // 'tg:window:close-requested' 提示信号不进白名单事件面，关闭决定权在主进程）。
   'local-path:hint',
   'workspace:hint-root',
-  'window:close-dirty'
+  'window:close-dirty',
+  // P11-W52（A1036/A1076/A1077/A0933）：桌面输出与终端七通道同批追加——
+  // terminal:start/write/resize/kill＝内嵌 PTY 终端四动作（data/exit 走下方
+  // EVENT_CHANNELS，payload 带 id；owner webContents 校验在 terminal.ts 内，
+  // 第二窗口拿到 id 也不能写/关/改尺寸）；print:system＝系统打印对话框
+  // （desktop-helpers printing.cjs 适配版；路径限授权工作区，探测失败具名
+  // printer_probe_failed 不伪装零打印机）；download:reveal＝按完成登记 ID
+  // 回查真实文件后 openPath/showItemInFolder；screenshot:request＝区域截图
+  // 置顶（desktop-helpers manager.cjs 原件，token+sender/预算/取消在原件内，结果只回
+  // 调用方窗口，不自动入案）。白名单追加，CHANNEL_COUNTS +7。
+  'terminal:start',
+  'terminal:write',
+  'terminal:resize',
+  'terminal:kill',
+  'print:system',
+  'download:reveal',
+  'screenshot:request'
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
@@ -194,7 +210,11 @@ export const EVENT_CHANNELS = [
   'file:workspace-changed',
   'claw:channel-activity',
   'data-compliance:install-progress',
-  'gui:update-state'
+  'gui:update-state',
+  // P11-W52（A1036）：内嵌终端数据/退出事件（payload 带 {id,...}，按 id 分发与
+  // 取消监听；通道为闭集固定名，不开按会话动态通道）。EVENT_CHANNELS +2。
+  'terminal:data',
+  'terminal:exit'
 ] as const;
 
 export type RuntimeCrashNotice = {

@@ -32,7 +32,10 @@ export function isAllowedDevPreviewHostname(hostname: string): boolean {
   const octets = parseIpv4(host)
   if (!octets) return false
 
-  const [a, b] = octets
+  // P11-W52：补默认值（parseIpv4 保证 length===4 且全为合法整数，默认值永不生效）——
+  // 本文件经 index.ts 的 webview 守卫 import 首次进入 tsconfig.node.json 图（其
+  // noUncheckedIndexedAccess 下解构值为 number|undefined），类型级补齐不改行为。
+  const [a = -1, b = -1] = octets
   return (
     a === 10 ||
     a === 127 ||

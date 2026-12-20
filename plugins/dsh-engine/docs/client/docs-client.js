@@ -2270,6 +2270,62 @@ import {Conversion} from './conversion.js'
     // P04-W11：规则库页开关——工具栏「规则库」按钮切到 PlaybookPage（源文档仍同原件
     // 编辑器，切回即恢复；不新增页面插槽）。
     const [showPlaybooks, setShowPlaybooks] = useState(false)
+    // P11-W52（A0546）：打印桩预览/收藏面板（桩由 /print/stub 从案件公开面生成；
+    // 投递打印走 shell print:system——先写工作区受控文件再投递，DOCX 原件提示先导 PDF）。
+    const [printStub, setPrintStub] = useState({ html: null, meta: null, busy: false, notice: '' })
+    const [printFavorites, setPrintFavorites] = useState([])
+    const loadPrintFavorites = async () => {
+      try {
+        const value = await api('print/favorites')
+        setPrintFavorites(Array.isArray(value.favorites) ? value.favorites : [])
+      } catch { setPrintFavorites([]) }
+    }
+    const generatePrintStub = async () => {
+      const caseId = assignCase.trim()
+      if (!caseId) { setPrintStub(current => ({ ...current, notice: '先在上方输入目标案件 ID' })); return }
+      setPrintStub(current => ({ ...current, busy: true, notice: '' }))
+      try {
+        const value = await api('print/stub', { caseId, taskType: 'handakte' })
+        setPrintStub(current => ({ ...current, html: value.html, meta: value.stub, busy: false }))
+      } catch (error) {
+        setPrintStub(current => ({ ...current, busy: false, notice: '打印桩生成失败：' + (error instanceof Error ? error.message : String(error)) }))
+      }
+    }
+    const savePrintFavorite = async () => {
+      if (!printStub.meta) return
+      const printerName = window.prompt('输入打印机名称（系统设置里的准确名称）')
+      if (!printerName || !printerName.trim()) return
+      const displayLabel = window.prompt('显示名（可中文，留空=用打印机名）') ?? ''
+      try {
+        await api('print/favorites', { printerName: printerName.trim(), taskType: printStub.meta.taskType || 'handakte', displayLabel })
+        await loadPrintFavorites()
+      } catch (error) { setPrintStub(current => ({ ...current, notice: '收藏失败：' + (error instanceof Error ? error.message : String(error)) })) }
+    }
+    const removePrintFavorite = async (row) => {
+      try {
+        await api('print/favorites/delete', { printerName: row.printerName, taskType: row.taskType })
+        await loadPrintFavorites()
+      } catch { /* 列表刷新失败不阻断 */ }
+    }
+    const deliverPrintStub = async () => {
+      if (!printStub.html || !printStub.meta) return
+      const gui = typeof window.dsGui !== 'undefined' ? window.dsGui : null
+      if (!gui?.printSystem || !gui?.writeWorkspaceFile) { setPrintStub(current => ({ ...current, notice: '当前环境不支持桌面打印投递' })); return }
+      setPrintStub(current => ({ ...current, busy: true, notice: '' }))
+      try {
+        const written = await gui.writeWorkspaceFile({ path: '打印桩/' + (printStub.meta.fileNumber || 'stub') + '.html', content: printStub.html })
+        const result = await gui.printSystem({ path: written.path })
+        if (result && result.ok === false) {
+          setPrintStub(current => ({ ...current, busy: false, notice: result.error === 'NO_PRINTER_AVAILABLE'
+            ? '系统未检测到可用打印机（可先「导出 PDF」）'
+            : '打印未完成：' + (result.message || result.error) }))
+          return
+        }
+        setPrintStub(current => ({ ...current, busy: false, notice: '系统打印对话框已关闭（打印结果以打印机为准）' }))
+      } catch (error) {
+        setPrintStub(current => ({ ...current, busy: false, notice: '投递失败：' + (error instanceof Error ? error.message : String(error)) }))
+      }
+    }
     // P04-W12：取证校对/质量审查/对抗评估三面板开关（报告独立附件，采纳才走 tracked）。
     const [showProofread, setShowProofread] = useState(false)
     const [showQualityReview, setShowQualityReview] = useState(false)
@@ -3942,6 +3998,9 @@ import {Conversion} from './conversion.js'
         }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }), button('格式规范化', () => act(pickReferenceFormat), { disabled: busy || !current }),
         // P04-W11：规则库入口——在本页内渲染 PlaybookPage（导入指南编译/运行审查/规则簿生成）。
         button('规则库', () => setShowPlaybooks(value => !value), { 'aria-pressed': showPlaybooks }),
+        // P11-W52（A0546）：打印桩入口——按目标案件 ID（复用归案输入框值）生成桩并预览；
+        // 预览区内可收藏打印机偏好与投递系统打印对话框。
+        button('打印桩', () => { setPrintStub(current => ({ ...current, html: current.html ? null : current.html })); void loadPrintFavorites() }),
         // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
         button('校对', () => setShowProofread(value => !value), { 'aria-pressed': showProofread, disabled: busy || !current }),
         button('质量审查', () => setShowQualityReview(value => !value), { 'aria-pressed': showQualityReview, disabled: busy || !current }),
@@ -4185,6 +4244,20 @@ import {Conversion} from './conversion.js'
       // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南
       // 编译/运行审查/规则簿生成；不新增页面插槽；源文档仍同原件编辑器，再点按钮切回）。
       showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
+      // P11-W52（A0546）：打印桩预览与收藏面板——桩 HTML 只读预览（iframe srcdoc），
+      // 「投递打印」经工作区受控文件走 shell print:system；收藏按任务类独立，取消保 label。
+      printStub.html || printStub.notice ? h('section', { className: 'jd-print-stub', 'aria-label': '打印桩', key: 'print-stub', style: { border: '1px solid #d5d9de', borderRadius: 8, padding: 12, margin: '8px 0' } },
+        h('div', { className: 'jd-actions' },
+          button('按目标案件生成桩', () => act(generatePrintStub), { disabled: printStub.busy || !assignCase.trim() }),
+          button('收藏打印机偏好', () => void savePrintFavorite(), { disabled: !printStub.meta }),
+          button('投递打印', () => void deliverPrintStub(), { disabled: printStub.busy || !printStub.html })),
+        printStub.notice ? h('p', { className: 'jd-muted' }, printStub.notice) : null,
+        printStub.html ? h('iframe', { title: '打印桩预览', srcDoc: printStub.html, style: { width: '100%', height: 420, border: '1px solid #d5d9de', borderRadius: 4 } }) : null,
+        printFavorites.length ? h('div', null,
+          h('p', { className: 'jd-muted' }, '打印机收藏（按任务类独立；取消收藏保留自定义显示名）：'),
+          ...printFavorites.map(row => h('div', { className: 'jd-actions', key: row.printerName + '@' + row.taskType },
+            h('span', null, (row.displayLabel || row.printerName) + ' · ' + row.taskType + (row.selected === false ? '（未选）' : '')),
+            h('button', { type: 'button', onClick: () => void removePrintFavorite(row) }, '取消收藏')))) : null) : null,
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           selected&&h(DocumentHistory,{id:selected,key:selected+'@'+(current?.revision||0)}),

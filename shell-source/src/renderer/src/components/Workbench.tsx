@@ -61,6 +61,10 @@ import { parseGuiPlanCommand } from '../plan/plan-command'
 import { DevPreviewLaunchCard } from './DevPreviewLaunchCard'
 import { RuntimeBanner } from './RuntimeBanner'
 import { RightPanelDock } from './RightPanelDock'
+// P11-W52 A1036：内嵌终端面板（手动入口，自包含开关条；不默认创建 PTY 进程）。
+const TerminalPanel = lazy(() =>
+  import('./TerminalPanel').then((module) => ({ default: module.TerminalPanel }))
+)
 import { ActivityRail } from './ActivityRail'
 import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
@@ -2325,6 +2329,10 @@ export function Workbench(): ReactElement {
           />
 
           {renderRightPanel()}
+
+          {/* P11-W52 A1036：内嵌终端手动入口（底部 dock；仅手动开才创建 PTY 进程，
+              面板关闭即 terminal:kill；选中文本可「加入对话」作不可信引用）。 */}
+          <TerminalPanel onSendToComposer={(selected) => setInput((current) => (current ? current + '\n' : '') + selected.split('\n').map((line) => `> ${line}`).join('\n') + '\n')} />
         </div>
 
           </>

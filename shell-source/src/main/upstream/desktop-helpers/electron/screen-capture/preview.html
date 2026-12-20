@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:;" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>截图置顶</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header id="statusbar">
+      <span class="title">截图置顶</span>
+      <span class="status"><i aria-hidden="true"></i>已置顶</span>
+    </header>
+    <main><img id="capture" alt="置顶截图" draggable="false" /></main>
+    <script src="preview.js"></script>
+  </body>
+</html>

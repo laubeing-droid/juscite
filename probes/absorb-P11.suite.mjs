@@ -3561,3 +3561,515 @@ section('P11-W51', 'shell 授权与窗口：授权变更 OS 级确认／盘根�
     try { rmSync(fsRoots, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
   }
 })
+
+section('P11-W52', 'shell 桌面输出与终端：打印桩与系统打印／区域截图置顶／下载另存为／内嵌 PTY 终端／开发者浏览器面板', async () => {
+  const { join, dirname, resolve } = await import('node:path')
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { createRequire } = await import('node:module')
+  const { createServer } = await import('node:http')
+  const { default: assert } = await import('node:assert/strict')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const download = await import('../shell-source/src/main/download.ts')
+  const terminal = await import('../shell-source/src/main/terminal.ts')
+  const devPreview = await import('../shell-source/src/shared/dev-preview-url.ts')
+
+  // ── electron 假模块（printing.cjs require('electron') 用；manager.cjs 无 electron require）──
+  function makeFakeElectron() {
+    const calls = { printOptions: [], printersLists: [], windows: [], loads: [] }
+    let fakeWebContentsSeq = 0
+    function makeFakeWebContents() {
+      let printSettle = null
+      const wc = {
+        id: ++fakeWebContentsSeq,
+        print(options, callback) { calls.printOptions.push(options); calls.__lastPrintWc = wc; printSettle = callback },
+        __settlePrint(success, failureReason) { if (printSettle) { const cb = printSettle; printSettle = null; cb(success, failureReason) } },
+        getPrintersAsync() { const item = calls.printersLists.shift() ?? []; if (item === 'THROW') return Promise.reject(new Error('spooler down')); return Promise.resolve(item) },
+        setWindowOpenHandler() {},
+        session: {
+          // manager 的 lockDownLocalWindow 单参调用、printing.cjs 带 urls filter 两参调用——取最后一个函数实参。
+          webRequest: { onBeforeRequest(...args) { wc.__beforeRequestHandler = args.filter((row) => typeof row === 'function').at(-1) } },
+        },
+        on() {}, once() {}, addListener() {}, removeListener() {}, send() {},
+        isDestroyed: () => false,
+      }
+      return wc
+    }
+    const fakeElectron = {
+      __calls: calls,
+      BrowserWindow: class FakeBrowserWindow {
+        constructor(options) {
+          this.options = options
+          this.webContents = makeFakeWebContents()
+          this.__destroyed = false
+          this.__handlers = new Map()
+          calls.windows.push(this)
+        }
+        destroy() { this.__destroyed = true }
+        close() {}
+        isDestroyed() { return this.__destroyed }
+        loadFile(url) { calls.loads.push(String(url)); return Promise.resolve() }
+        setTitle() {} show() {} focus() {} hide() {}
+        setMenuBarVisibility() {} setAlwaysOnTop() {}
+        on(event, handler) {
+          const list = this.__handlers.get(event) ?? []
+          list.push(handler)
+          this.__handlers.set(event, list)
+        }
+        once(event, handler) { this.on(event, () => handler()) }
+        removeListener(event, handler) {
+          const list = (this.__handlers.get(event) ?? []).filter((row) => row !== handler)
+          this.__handlers.set(event, list)
+        }
+      },
+      dialog: { showSaveDialog: async () => ({ canceled: true, filePath: null }) },
+    }
+    return fakeElectron
+  }
+
+  const ModuleProto = (await import('node:module')).default
+  const fakeElectron = makeFakeElectron()
+  const originalLoad = ModuleProto._load
+  ModuleProto._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'electron') return fakeElectron
+    return originalLoad.call(this, request, parent, isMain)
+  }
+
+  /** 具名拒绝断言：必须抛出且 error.code 精确等于期望码（不匹配时如实报出实际码）。 */
+  const rejectsNamed = async (fn, code, label) => {
+    try { await fn() } catch (error) {
+      assert.equal(error?.code, code, label + '（实际 code=' + String(error?.code) + ' message=' + String(error?.message).slice(0, 120) + '）')
+      return
+    }
+    assert.fail(label + '：未抛出（期望 code=' + code + '）')
+  }
+
+  const cleanups = []
+  // schedule-links 插件在本探针 staged 区缺 vendor 依赖链（@js-temporal/polyfill 解析
+  // 断链，W52 前历席 P11 段均未挂载该插件）——复查项来源按同 URL 真实回环 HTTP 合成
+  // 面承接（print.js 的 businessRequest 接线不变，消费的仍是 /api/juscite-schedule-links
+  // 同一 URL 面）。
+  const syntheticDeadlines = []
+  const rig = await absorbRig({ prefix: 'abs-p11-w52-', plugins: ['docs', 'cases'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    extra: async (req, res, url) => {
+      const path = url.pathname
+      if (path !== '/v1/dsh/plugin-api/api/juscite-schedule-links/deadlines' && path !== '/v1/dsh/plugin-api/api/juscite-schedule-links/deadlines/save') return false
+      if (path.endsWith('/save')) {
+        const chunks = []
+        for await (const chunk of req) chunks.push(chunk)
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+        if (typeof body.title !== 'string' || !body.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(body.dueDate ?? ''))) {
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ ok: false, message: '期限标题或日期无效' }))
+          return true
+        }
+        const deadline = { id: 'dl_' + (syntheticDeadlines.length + 1), kind: 'deadline', caseId: String(body.caseId ?? ''), title: body.title, dueDate: body.dueDate, status: 'queued', assignee: '' }
+        syntheticDeadlines.push(deadline)
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({ ok: true, deadline, created: true }))
+        return true
+      }
+      const caseId = url.searchParams.get('caseId') ?? ''
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ ok: true, deadlines: syntheticDeadlines.filter((row) => row.caseId === caseId), total: syntheticDeadlines.length }))
+      return true
+    } })
+  const repo = rig.repo
+  const requireCjs = createRequire(join(repo, 'probes', 'absorb-run.mjs'))
+  let printing
+  let manager
+  try {
+    printing = requireCjs(join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/bridge/printing.cjs'))
+    manager = requireCjs(join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/manager.cjs'))
+  } finally {
+    ModuleProto._load = originalLoad
+  }
+  cleanups.push(async () => { try { await rig.close() } catch { /* 可重复释放 */ } try { rmSync(rig.root, { recursive: true, force: true }) } catch { /* 已清 */ } })
+  const tmp = mkdtempSync(join(tmpdir(), 'p11-w52-materials-'))
+  cleanups.push(async () => { try { rmSync(tmp, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ } })
+
+  try {
+    /* ── 1. 打印原语（A1076）：失败分类/诊断只整数布尔/路径归一/对话框取消与零打印机 ── */
+    assert.equal(printing.classifyPrintFailure('Invalid printer settings', true).code, 'PRINT_SETTINGS_INVALID', '设置无效+有默认→PRINT_SETTINGS_INVALID')
+    assert.equal(printing.classifyPrintFailure('Invalid printer settings', false).code, 'PRINT_NO_DEFAULT_PRINTER', '设置无效+无默认→PRINT_NO_DEFAULT_PRINTER')
+    assert.equal(printing.classifyPrintFailure('Printing failed', true).code, 'PRINT_JOB_FAILED', '任务失败→PRINT_JOB_FAILED')
+    assert.equal(printing.classifyPrintFailure('', false).code, 'PRINT_NO_DEFAULT_PRINTER', '未知失败+无默认→PRINT_NO_DEFAULT_PRINTER')
+    assert.equal(printing.classifyPrintFailure('', true).code, 'PRINT_DIALOG_FAILED', '未知失败+有默认→PRINT_DIALOG_FAILED')
+    const detail = printing.printerDiagnosticDetail({ count: 2, hasDefault: false, defaultStatus: null })
+    assert.equal(detail, 'printers=2;hasDefault=false;defaultStatus=null', '诊断串=整数与布尔（无打印机名）')
+    assert.equal(printing.canonicalizeLocalPath(process.platform === 'win32' ? 'C:\\Users\\公共\\A.TXT' : '/tmp/a.txt'), process.platform === 'win32' ? 'c:\\users\\公共\\a.txt' : '/tmp/a.txt', 'canonicalizeLocalPath 归一大小写（win32）')
+    assert.equal(printing.isSameLocalFile('http://127.0.0.1/x.pdf', '/tmp/a.pdf'), false, '非 file:// URL 拒绝')
+    assert.throws(() => printing.validatePrintDialogRequest({ html: '' }), '空打印内容具名拒绝')
+    assert.throws(() => printing.validatePrintDialogRequest(null), '缺内容具名拒绝')
+
+    // 假窗系统打印流程：系统面板用户取消（USER CANCELED）正常返回不报错。
+    {
+      fakeElectron.__calls.printersLists.unshift([{ name: '合成打印机', isDefault: true, status: 0 }])
+      const dialogPromise = printing.openPrintDialog({ html: '<p>合成打印桩</p>', documentTitle: '合成件' }, { window: null })
+      await new Promise((r) => setTimeout(r, 20))
+      const wc = fakeElectron.__calls.__lastPrintWc
+      assert.ok(wc, 'print() 已被调用（宿主窗 show 后）')
+      wc.__settlePrint(false, 'USER CANCELED')
+      const outcome = await dialogPromise
+      assert.equal(outcome.printed, false, '用户取消→printed:false 正常返回（不报错）')
+      assert.ok(outcome.printers >= 1, '对话框返回打印机事实计数')
+    }
+    // 零打印机：count===0 → NO_PRINTER_AVAILABLE（不伪装）。
+    {
+      fakeElectron.__calls.printersLists.unshift([])
+      await assert.rejects(
+        () => printing.openPrintDialog({ html: '<p>x</p>' }, {}),
+        (error) => error.code === 'NO_PRINTER_AVAILABLE',
+        '零打印机→NO_PRINTER_AVAILABLE',
+      )
+    }
+    // 探测失败（getPrintersAsync throw）→ printers:null 不伪装零打印机，放行给系统面板。
+    {
+      fakeElectron.__calls.printersLists.unshift('THROW')
+      const dialogPromise = printing.openPrintDialog({ html: '<p>x</p>' }, {})
+      await new Promise((r) => setTimeout(r, 20))
+      fakeElectron.__calls.__lastPrintWc.__settlePrint(false, 'USER CANCELED')
+      const outcome = await dialogPromise
+      assert.equal(outcome.printers, null, '探测失败 printers=null（不伪装 0）')
+    }
+
+    /* ── 2. 区域截图原件（A1077）：token+sender 双校验/预算/取消/闭集网络拦截 ── */
+    {
+      const fakeIpcHandlers = new Map()
+      const fakeIpcMain = {
+        handle(channel, handler) { fakeIpcHandlers.set(channel, handler) },
+        removeHandler(channel) { fakeIpcHandlers.delete(channel) },
+      }
+      function managerThumb(width, height) {
+        return {
+          getSize: () => ({ width, height }),
+          isEmpty: () => false,
+          crop: () => managerThumb(Math.max(1, width >> 1), Math.max(1, height >> 1)),
+          toPNG: () => Buffer.from('PNG'),
+        }
+      }
+      const fakeCapturer = { async getSources() { return [{ display_id: '1', thumbnail: managerThumb(64, 48) }] } }
+      const fakeScreen = {
+        getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+        getDisplayNearestPoint: () => ({ id: 1, bounds: { x: 0, y: 0, width: 64, height: 48 }, workArea: { x: 0, y: 0, width: 64, height: 48 }, scaleFactor: 1, rotation: 0 }),
+        on() {}, removeListener() {},
+      }
+      const makeManager = () => new manager.ScreenCaptureManager({
+        BrowserWindow: fakeElectron.BrowserWindow,
+        desktopCapturer: fakeCapturer,
+        ipcMain: fakeIpcMain,
+        screen: fakeScreen,
+        shell: { openExternal: async () => {} },
+        systemPreferences: { getMediaAccessStatus: () => 'granted' },
+        platform: 'win32',
+        baseDir: join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture'),
+      })
+      const mgr = makeManager()
+      // token+sender 双校验：伪造 token / 无会话伪造 sender 一律拒绝。
+      const confirmHandler = fakeIpcHandlers.get('tg:screenCapture:selector:confirm')
+      const cancelHandler = fakeIpcHandlers.get('tg:screenCapture:selector:cancel')
+      assert.ok(confirmHandler && cancelHandler, '内部 confirm/cancel 通道已注册')
+      const fakeEvent = (senderId) => ({ sender: { id: senderId } })
+      await rejectsNamed(() => confirmHandler(fakeEvent(999), { token: 'fake', selection: { x1: 0, y1: 0, x2: 1, y2: 1 } }),
+        'SCREEN_CAPTURE_UNAVAILABLE', '无会话（伪造 sender/token）拒绝')
+      // 取消不出图：真会话走到 selector cancel。
+      const cancelPromise = mgr.captureRegionAndPin()
+      await new Promise((r) => setTimeout(r, 150))
+      const selectorSession = mgr.active
+      assert.ok(selectorSession, '选择会话在位（token+webContentsId）')
+      await rejectsNamed(() => cancelHandler(fakeEvent(selectorSession.webContentsId), { token: '过期的 token' }),
+        'SCREEN_CAPTURE_UNAVAILABLE', '过期 token 拒绝')
+      const cancelOutcome = await cancelHandler(fakeEvent(selectorSession.webContentsId), { token: selectorSession.token })
+      assert.equal(cancelOutcome.accepted, true, '正确 token+sender 的 cancel 接受')
+      const cancelled = await cancelPromise
+      assert.deepEqual(cancelled, { status: 'cancelled' }, '取消不出图')
+      // 预算：8 图上限。
+      const display = fakeScreen.getDisplayNearestPoint({ x: 0, y: 0 })
+      const image = managerThumb(100, 100)
+      for (let i = 0; i < 8; i++) mgr.createPreview(image, display)
+      assert.throws(() => mgr.createPreview(image, display), (error) => error.code === 'SCREEN_CAPTURE_PREVIEW_LIMIT', '超 8 图拒绝')
+      // 36MP 上限（6001*6001>36,000,000）。
+      assert.throws(() => mgr.createPreview(managerThumb(6001, 6001), display), (error) => error.code === 'SCREEN_CAPTURE_PREVIEW_LIMIT', '超 36MP 拒绝')
+      mgr.dispose()
+      assert.equal(fakeIpcHandlers.has('tg:screenCapture:selector:confirm'), false, 'dispose 后内部通道摘除')
+      // 闭集网络拦截：lockDownLocalWindow 对 selector 窗注册 onBeforeRequest，http(s) cancel。
+      const locked = makeManager()
+      const pinPromise = locked.captureRegionAndPin()
+      await new Promise((r) => setTimeout(r, 150))
+      const selectorWindow = fakeElectron.__calls.windows.at(-1)
+      const lockHandler = selectorWindow?.webContents.__beforeRequestHandler
+      assert.ok(lockHandler, 'lockDownLocalWindow 拦截器已注册')
+      const httpAnswer = await new Promise((resolveBlock) => lockHandler({ url: 'http://evil.example/x' }, (answer) => resolveBlock(answer)))
+      assert.equal(httpAnswer.cancel, true, '预览/选择窗 http(s) 请求被拦（拒外网）')
+      const fileAnswer = await new Promise((resolveBlock) => lockHandler({ url: 'file:///x/selector.html' }, (answer) => resolveBlock(answer)))
+      assert.equal(fileAnswer.cancel, false, '本机资源放行')
+      locked.dispose()
+      await pinPromise.catch(() => undefined)
+    }
+
+    /* ── 3. 下载另存为（A0933）：判型/中文文件名/断流无半成品/取消/逐跳出站闸 ── */
+    const headersOf = (record) => new Headers(Object.entries(record).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v)]))
+    assert.equal(download.isDownloadResponse(headersOf({ 'content-disposition': 'attachment; filename="a.docx"' })), true, 'attachment→下载')
+    assert.equal(download.isDownloadResponse(headersOf({ 'content-type': 'text/html; charset=utf-8' })), false, 'text/html→不下载')
+    assert.equal(download.isDownloadResponse(headersOf({ 'content-type': 'application/octet-stream' })), true, '八位流→下载')
+    assert.equal(download.utf8FromLatin1(Buffer.from('AI 类案报告.docx', 'utf8').toString('latin1')), 'AI 类案报告.docx', 'latin1 承载 UTF-8 还原中文')
+    {
+      const res = { headers: headersOf({ 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('起诉状（中文）.docx')}` }) }
+      assert.equal(download.filenameOf(res, 'http://127.0.0.1/x/fallback.pdf'), '起诉状（中文）.docx', '中文 filename* 优先')
+      const res2 = { headers: headersOf({}) }
+      assert.equal(download.filenameOf(res2, 'http://127.0.0.1/path/to/%E5%90%88%E5%90%8C.pdf'), '合同.pdf', 'URL 回退解码中文')
+      const res3 = { headers: headersOf({ 'content-disposition': 'attachment; filename="bad:name?.docx"' }) }
+      assert.equal(download.filenameOf(res3, 'http://127.0.0.1/x'), 'bad_name_.docx', '非法字符替换')
+    }
+    // saveBody：本机回环 HTTP 服务器（正常/无 ContentLength/断流/慢速取消四态）。
+    {
+      const server = createServer((req, res) => {
+        if (req.url === '/full') {
+          res.writeHead(200, { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('合同 终稿.docx')}`, 'content-length': '9' })
+          res.end('COMPLETE9')
+        } else if (req.url === '/nolen') {
+          res.writeHead(200, { 'content-disposition': 'attachment; filename="nolen.bin"' })
+          res.end('NO-LENGTH-BODY')
+        } else if (req.url === '/broken') {
+          res.writeHead(200, { 'content-disposition': 'attachment; filename="broken.bin"', 'content-length': '100' })
+          res.write('PART')
+          setTimeout(() => { res.destroy() }, 30)
+        } else if (req.url === '/slow') {
+          res.writeHead(200, { 'content-disposition': 'attachment; filename="slow.bin"' })
+          res.write('SLOW')
+          const timer = setInterval(() => res.write('x'), 50)
+          req.on('close', () => clearInterval(timer))
+          res.on('close', () => clearInterval(timer))
+        } else { res.writeHead(404); res.end() }
+      })
+      await new Promise((r) => server.listen(0, '127.0.0.1', r))
+      const base = 'http://127.0.0.1:' + server.address().port
+      cleanups.unshift(async () => { try { server.closeAllConnections(); await new Promise((r) => server.close(r)) } catch { /* 已关 */ } })
+      const fetchFn = (url) => fetch(url, { redirect: 'error' })
+      const target = join(tmp, 'downloads')
+      mkdirSync(target, { recursive: true })
+      const full = await download.fetchIfDownload(fetchFn, base + '/full')
+      assert.ok(full && full.ok, '探头判下载')
+      const outPath = join(target, '合同 终稿.docx')
+      const ratios = []
+      await download.saveBody(full, outPath, (ratio) => ratios.push(ratio))
+      assert.equal(readFileSync(outPath, 'utf8'), 'COMPLETE9', '中文文件名成品落盘')
+      assert.ok(ratios.length >= 1 && Math.abs(ratios.at(-1) - 1) < 1e-9, '进度只真实字节（终值=1）')
+      assert.equal(existsSync(outPath + '.part'), false, '无 .part 残留')
+      const nolen = await download.fetchIfDownload(fetchFn, base + '/nolen')
+      const nolenRatios = []
+      await download.saveBody(nolen, join(target, 'nolen.bin'), (ratio) => nolenRatios.push(ratio))
+      assert.equal(readFileSync(join(target, 'nolen.bin'), 'utf8'), 'NO-LENGTH-BODY', '无 ContentLength 正常')
+      assert.equal(nolenRatios.length, 0, '无 ContentLength 不伪造进度')
+      const broken = await download.fetchIfDownload(fetchFn, base + '/broken')
+      await assert.rejects(() => download.saveBody(broken, join(target, 'broken.bin')), '断流具名失败')
+      assert.equal(existsSync(join(target, 'broken.bin')), false, '断流无成品')
+      assert.equal(existsSync(join(target, 'broken.bin.part')), false, '断流半成品已删')
+      const slowCtrl = new AbortController()
+      const slowPromise = (async () => {
+        const res = await fetch(base + '/slow', { signal: slowCtrl.signal })
+        await download.saveBody(res, join(target, 'slow.bin'))
+      })()
+      await new Promise((r) => setTimeout(r, 80))
+      slowCtrl.abort()
+      await assert.rejects(() => slowPromise, '取消即停')
+      assert.equal(existsSync(join(target, 'slow.bin')), false, '取消无成品')
+    }
+    // netFetcher 手动逐跳出站闸（假 net：redirect manual，两跳，authorize 每跳必查）。
+    {
+      const { EventEmitter } = await import('node:events')
+      const { Readable } = await import('node:stream')
+      const hops = []
+      const authorizeCalls = []
+      const authorize = async (target) => { authorizeCalls.push(target) }
+      const fakeNet = {
+        request(options) {
+          hops.push(options.url)
+          const req = new EventEmitter()
+          req.setHeader = () => req
+          req.end = () => {
+            setImmediate(() => {
+              const isSecondHop = hops.length > 1
+              // 响应体须是 stream.Readable（download.ts 走 Readable.toWeb）。
+              const body = Readable.from(isSecondHop ? [Buffer.from('BODY')] : [])
+              body.statusCode = isSecondHop ? 200 : 302
+              body.headers = isSecondHop
+                ? { 'content-type': ['application/octet-stream'] }
+                : { location: [options.url + '/next'] }
+              req.emit('response', body)
+            })
+          }
+          req.abort = () => req.emit('error', new Error('aborted'))
+          return req
+        },
+      }
+      const fetchManual = download.netFetcher(fakeNet, {}, authorize)
+      const res = await fetchManual('http://127.0.0.1/first', {})
+      assert.equal(res.status, 200, '手动逐跳到最终 200')
+      assert.deepEqual(hops, ['http://127.0.0.1/first', 'http://127.0.0.1/first/next'], '两跳逐跳请求')
+      assert.deepEqual(authorizeCalls, hops, '每一跳都先过出站闸 authorize')
+    }
+
+    /* ── 4. 内嵌终端（A1036）：shell 解析/env 白名单/owner 校验/假 PTY 全流程 ── */
+    assert.deepEqual(terminal.shellSpecFor('C:\\Program Files\\PowerShell\\7\\pwsh.exe').args, ['-NoLogo'], 'pwsh -NoLogo')
+    assert.deepEqual(terminal.shellSpecFor('C:\\Windows\\cmd.exe').args, [], 'cmd 无参数')
+    assert.deepEqual(terminal.shellSpecFor('/bin/bash').args, ['-il'], 'bash 交互登录')
+    assert.equal(terminal.terminalLcCtype({}, 'darwin'), 'UTF-8', 'darwin LC_CTYPE')
+    assert.equal(terminal.terminalLcCtype({ LANG: 'C.UTF-8' }, 'linux'), 'C.UTF-8', 'glibc 用用户 LANG')
+    const shellSpec = terminal.terminalShellCommand({ isWindows: true, findOnPath: (cmd) => (cmd === 'pwsh.exe' ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' : null), processEnv: { PATH: 'C:\\Windows' } })
+    assert.ok(shellSpec.name.startsWith('pwsh'), 'Windows 优先 pwsh')
+    const env = terminal.terminalShellEnv({ isWindows: true, processEnv: { PATH: 'C:\\Windows', JUSCITE_RUNTIME_TOKEN: 'secret-token', JUSCITE_DATA_DIR: 'x', TEMP: 'C:\\Temp' }, appVersion: '0.4.0' })
+    assert.equal(env.JUSCITE_RUNTIME_TOKEN, undefined, '环境白名单无 runtime token')
+    assert.equal(env.JUSCITE_DATA_DIR, undefined, '环境白名单无 JUSCITE_*')
+    assert.equal(env.TEMP, 'C:\\Temp', '白名单系统键保留')
+    assert.equal(env.TERM, 'xterm-256color', '终端 TERM 注入')
+    const homeDir = tmp
+    assert.equal(terminal.safeTerminalCwd(join(homeDir, '不存在目录'), homeDir), homeDir, '不存在 cwd 回 home')
+    mkdirSync(join(homeDir, '中文 空格目录'), { recursive: true })
+    assert.equal(terminal.safeTerminalCwd(join(homeDir, '中文 空格目录'), homeDir), join(homeDir, '中文 空格目录'), '中文/空格目录可开')
+    // 假 PTY 全流程（同构 cmd /c echo：emit data→terminal:data 事件；exit→kill 顺序）。
+    {
+      const sent = []
+      const killed = []
+      const fakePtySize = { cols: 0, rows: 0 }
+      const makeFakePty = () => {
+        const listeners = { data: [], exit: [] }
+        return {
+          pid: 4321,
+          write: (text) => sent.push(text),
+          resize: (cols, rows) => { fakePtySize.cols = cols; fakePtySize.rows = rows },
+          kill: () => killed.push(1),
+          onData: (fn) => listeners.data.push(fn),
+          onExit: (fn) => listeners.exit.push(fn),
+          __emitData: (text) => listeners.data.forEach((fn) => fn(text)),
+          __emitExit: (code) => listeners.exit.forEach((fn) => fn({ exitCode: code, signal: null })),
+        }
+      }
+      let spawned = null
+      const controller = terminal.registerTerminalIpc({
+        isWindows: true,
+        findOnPath: (cmd) => (cmd === 'pwsh.exe' ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' : null),
+        rememberLog: () => {},
+        createPty: (command, args, options) => { spawned = { command, args, options }; return makeFakePty() },
+        sendToSender: (sender, channel, payload) => sent.push({ __event: channel, payload }),
+        homePath: homeDir,
+        processEnv: { PATH: 'C:\\Windows', JUSCITE_RUNTIME_TOKEN: 'must-not-leak' },
+      })
+      const owner = { id: 11, isDestroyed: () => false, once: () => {} }
+      const stranger = { id: 22, isDestroyed: () => false, once: () => {} }
+      const startResult = await controller.start({ sender: owner }, { cwd: join(homeDir, '中文 空格目录'), cols: 100, rows: 30 })
+      assert.ok(startResult.id, 'start 返回会话 id')
+      assert.equal(startResult.cwd, join(homeDir, '中文 空格目录'), '中文/空格 cwd 生效')
+      assert.equal(startResult.shell, 'pwsh.exe', 'shell 解析 pwsh')
+      assert.equal(spawned.command, 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'spawn 走解析后的 pwsh')
+      assert.equal(spawned.options.env.JUSCITE_RUNTIME_TOKEN, undefined, 'PTY env 无 runtime token')
+      assert.deepEqual([spawned.options.cols, spawned.options.rows], [100, 30], 'start 尺寸透传')
+      const session = controller.sessions.get(startResult.id)
+      session.pty.__emitData('中文输出 UTF8 ✓\r\n')
+      const dataEvent = sent.filter((row) => row && row.__event === 'terminal:data').at(-1)
+      assert.equal(dataEvent.payload.data, '中文输出 UTF8 ✓\r\n', 'terminal:data 回发 UTF8 输出（数据原样无改写）')
+      assert.equal(controller.write({ sender: stranger }, startResult.id, 'dir'), false, '第二窗口写被拒')
+      assert.equal(controller.resize({ sender: stranger }, startResult.id, { cols: 40, rows: 10 }), false, '第二窗口 resize 被拒')
+      assert.equal(controller.kill({ sender: stranger }, startResult.id), false, '第二窗口 kill 被拒')
+      assert.equal(controller.write({ sender: owner }, startResult.id, 'dir\r'), true, 'owner 写通过')
+      assert.equal(controller.resize({ sender: owner }, startResult.id, { cols: 120, rows: 40 }), true, 'owner resize 通过')
+      assert.deepEqual(fakePtySize, { cols: 120, rows: 40 }, 'PTY 尺寸同步')
+      assert.equal(controller.write({ sender: owner }, startResult.id, 'x'.repeat(1024 * 1024 + 1)), false, '超 1MB 写拒绝（尺寸闸）')
+      session.pty.__emitExit(0)
+      assert.ok(killed.length >= 1, 'exit 后 kill 释放 master fd（hermes 顺序）')
+      assert.equal(controller.sessions.has(startResult.id), false, '退出后会话摘除（无遗留进程/订阅）')
+      const second = await controller.start({ sender: owner }, {})
+      assert.equal(controller.kill({ sender: owner }, second.id), true, '面板关闭 kill 生效')
+      assert.equal(controller.sessions.size, 0, '全部会话回收')
+      controller.disposeAll()
+    }
+
+    /* ── 5. 打印桩与收藏（A0546）：合成案件 2 当事人 3 复查项/字段顺序/中文 label 往返/快照对账 ── */
+    const caseInput = { party: '合成委托人', case_status: 'draft', case_type: 'civil_first', our_role: '原告', amount_cents: 0 }
+    const caseId = (await rig.api('/workbench/save', { ...caseInput, title: '合成打印桩案件' }, 'cases')).case.id
+    await rig.request('/parties/add', { caseId, name: '合成当事人甲', role: '原告', client_name: '甲公司' }, 'cases')
+    await rig.request('/parties/add', { caseId, name: '合成当事人乙', role: '被告', client_name: '乙公司' }, 'cases')
+    for (const [index, title] of ['举证期限', '答辩期', '上诉期'].entries()) {
+      const saved = await rig.request('/deadlines/save', { caseId, title: title + '（合成）', dueDate: '2026-02-0' + (index + 5), mode: 'manual' }, 'schedule-links')
+      assert.equal(saved.status, 200, '合成复查项保存 ' + title + '：' + JSON.stringify(saved.body).slice(0, 200))
+    }
+    const stubResponse = await rig.request('/print/stub', { caseId, taskType: 'handakte' })
+    assert.equal(stubResponse.status, 200, '打印桩生成：' + JSON.stringify(stubResponse.body).slice(0, 200))
+    const stub = stubResponse.body.stub
+    assert.equal(stub.fileNumber, caseId, '桩 fileNumber=案件 ID（原件 ID 保留）')
+    assert.equal(stub.name, '合成打印桩案件', '桩 name=案件标题')
+    assert.equal(stub.taskType, 'handakte', '任务类落桩')
+    assert.ok(stub.searchCriteria.includes('任务类=handakte'), '筛选范围/时间串在位')
+    const partyKeys = Object.keys(stub.parties[0] ?? {})
+    assert.deepEqual(partyKeys, ['city', 'company', 'country', 'email', 'fax', 'firstName', 'name', 'phone', 'mobile', 'street', 'streetNumber', 'website', 'zipCode', 'reference', 'contact', 'partyType'], '当事人字段顺序=AddressDetail 原件顺序')
+    assert.equal(stub.parties.length, 3, '建档默认当事人 + 显式添加 2 人 = 3 当事人')
+    assert.ok(stub.parties.some((party) => party.name === '合成当事人甲'), '显式添加的当事人甲映射在桩')
+    assert.ok(stub.parties.some((party) => party.name === '合成当事人乙'), '显式添加的当事人乙映射在桩')
+    assert.equal(stub.parties[0].fax, '                         ', '空 fax=25 空格占位（原件语义）')
+    const reviewKeys = Object.keys(stub.reviews[0] ?? {})
+    assert.deepEqual(reviewKeys, ['doneStatus', 'fileName', 'assignee', 'fileNumber', 'reviewTypeName', 'reviewDate', 'reviewReason'], '复查字段顺序=ReviewsDetail 原件顺序')
+    assert.equal(stub.reviews.length, 3, '3 复查项')
+    assert.equal(stub.reviews[0].doneStatus, '未办', '复查 doneStatus=未办（queued）')
+    assert.equal(stub.reviews[0].reviewTypeName, '期限', '复查类型名映射')
+    assert.ok(stubResponse.body.html.includes('打印桩'), '桩可预览 HTML 含标题')
+    // 收藏：按 taskType 独立、中文 label 保存往返、取消收藏保自定义 label。
+    const favPost = await rig.request('/print/favorites', { printerName: '合成打印机-一楼', taskType: 'handakte', displayLabel: '一楼中文打印机' })
+    assert.equal(favPost.status, 200, '收藏保存')
+    await rig.request('/print/favorites', { printerName: '合成打印机-一楼', taskType: 'documents', displayLabel: '文档专用' })
+    await rig.request('/print/favorites', { printerName: '合成打印机-一楼', taskType: 'reviews', displayLabel: '' })
+    const favRows = (await rig.request('/print/favorites')).body.favorites
+    assert.equal(favRows.filter((row) => row.printer_name === '合成打印机-一楼').length, 3, '同打印机按 taskType 独立三行')
+    assert.equal(favRows.find((row) => row.task_type === 'handakte').display_label, '一楼中文打印机', '中文 label 保存往返')
+    await rig.request('/print/favorites/delete', { printerName: '合成打印机-一楼', taskType: 'handakte' })
+    const favAfterDelete = (await rig.request('/print/favorites')).body.favorites
+    const deletedRow = favAfterDelete.find((row) => row.task_type === 'handakte' && row.printer_name === '合成打印机-一楼')
+    assert.equal(deletedRow.selected, 0, '取消收藏=未选')
+    assert.equal(deletedRow.display_label, '一楼中文打印机', '取消收藏保自定义 label')
+    // 快照对账：实体打印机移除后刷新不把缓存当在线（online=false），在快照内=在线。
+    const reconciled = (await rig.request('/print/favorites?printers=' + encodeURIComponent('别的打印机'))).body.favorites
+    assert.equal(reconciled.find((row) => row.taskType === 'documents').online, false, '不在快照的收藏 online=false（缓存不当在线）')
+    const reconciledOnline = (await rig.request('/print/favorites?printers=' + encodeURIComponent('合成打印机-一楼'))).body.favorites
+    assert.equal(reconciledOnline.find((row) => row.taskType === 'documents').online, true, '快照内收藏 online=true')
+    // 取消的任务不记成功：缺 caseId 400；桩生成不驱动打印机。
+    assert.equal((await rig.request('/print/stub', {})).status, 400, '缺 caseId 具名 400（不冒成功）')
+    const toolValue = await rig.tool('print_case_stub', { case_id: caseId, task_type: 'reviews' })
+    assert.equal(toolValue.stub.taskType, 'reviews', '工具按任务类生成桩')
+    assert.equal(toolValue.stub.reviews.length, 3, '工具桩带 3 复查项')
+
+    /* ── 6. 开发者面板护栏（A0719）与 K0288 现状：webviewTag+will-attach 守卫/shared URL 核 ── */
+    const indexSource = readFileSync(join(rig.repo, 'shell-source/src/main/index.ts'), 'utf8')
+    assert.ok(indexSource.includes('webviewTag: true'), '主窗 webPreferences 开 webviewTag（A0719）')
+    assert.ok(indexSource.includes("contents.on('will-attach-webview'"), 'will-attach-webview 守卫在位')
+    assert.ok(indexSource.includes('isAllowedDevPreviewUrl(src)'), 'attach src 经 shared URL 核（公网/越界拒）')
+    assert.ok(indexSource.includes('webPreferences.nodeIntegration = false'), '守卫剥 Node')
+    assert.ok(indexSource.includes('delete webPreferences.preload'), '守卫剥 preload')
+    assert.ok(indexSource.includes("contents.getType() !== 'webview'"), '导航守卫只作用 webview（不覆盖主窗）')
+    assert.equal(devPreview.isAllowedDevPreviewUrl('http://127.0.0.1:5173/'), true, 'shared URL 核：本机页放行')
+    assert.equal(devPreview.isAllowedDevPreviewUrl('http://evil.example/'), false, 'shared URL 核：公网拒')
+    assert.equal(devPreview.isAllowedDevPreviewUrl('file:///C:/Windows/system32'), false, 'shared URL 核：file: 拒')
+    // K0288（verify-only 现状）：面板组件在役 + 挂载点 + 专用分区——查看网页≠自动法院提交授权。
+    const devPanelSource = readFileSync(join(rig.repo, 'shell-source/src/renderer/src/components/DevBrowserPanel.tsx'), 'utf8')
+    assert.ok(devPanelSource.includes('persist:deepseek-dev-browser'), 'K0288：专用分区在役（不共用整 Chrome profile）')
+    assert.ok(devPanelSource.includes('webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"'), 'K0288：webview 无 Node')
+    const dockSource = readFileSync(join(rig.repo, 'shell-source/src/renderer/src/components/RightPanelDock.tsx'), 'utf8')
+    assert.ok(dockSource.includes('DevBrowserPanel'), 'K0288：面板挂右侧 dock（集成验收核对授权语义）')
+    // 终端/截图/打印/下载通道白名单登记（channels/preload 同源核对）。
+    const channelsSource = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8')
+    for (const channel of ["'terminal:start'", "'terminal:write'", "'terminal:resize'", "'terminal:kill'", "'print:system'", "'download:reveal'", "'screenshot:request'"])
+      assert.ok(channelsSource.includes(channel), 'invoke 白名单在位 ' + channel)
+    for (const channel of ["'terminal:data'", "'terminal:exit'"])
+      assert.ok(channelsSource.includes(channel), 'event 白名单在位 ' + channel)
+    const preloadSource = readFileSync(join(rig.repo, 'shell-source/src/preload/index.ts'), 'utf8')
+    assert.ok(preloadSource.includes("invoke('terminal:start'") && preloadSource.includes("subscribe('terminal:data'"), 'preload 终端面在位（订阅成对）')
+    assert.ok(preloadSource.includes("invoke('print:system'") && preloadSource.includes("invoke('download:reveal'") && preloadSource.includes("invoke('screenshot:request'"), 'preload 打印/下载/截图面在位')
+    const repackSource = readFileSync(join(rig.repo, 'packaging/scripts/repack-lite.mjs'), 'utf8')
+    assert.ok(repackSource.includes('node_modules/node-pty'), 'repack-lite unpack glob 含 node-pty')
+    console.log('P11-W52 打印桩/系统打印/截图预算/下载另存/PTY owner 校验/webview 护栏 ok')
+  } catch (error) {
+    console.log('P11-W52 失败：' + (error && error.message))
+    if (error && error.stack) console.log(String(error.stack).split('\n').slice(0, 8).join('\n'))
+    throw error
+  } finally {
+    for (const cleanup of cleanups.reverse()) await cleanup()
+  }
+})

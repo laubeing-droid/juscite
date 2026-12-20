@@ -37034,6 +37034,69 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [reviewInput, setReviewInput] = useState10({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
   const [contractReviewStale, setContractReviewStale] = useState10(null);
   const [showPlaybooks, setShowPlaybooks] = useState10(false);
+  const [printStub, setPrintStub] = useState10({ html: null, meta: null, busy: false, notice: "" });
+  const [printFavorites, setPrintFavorites] = useState10([]);
+  const loadPrintFavorites = async () => {
+    try {
+      const value = await api("print/favorites");
+      setPrintFavorites(Array.isArray(value.favorites) ? value.favorites : []);
+    } catch {
+      setPrintFavorites([]);
+    }
+  };
+  const generatePrintStub = async () => {
+    const caseId2 = assignCase.trim();
+    if (!caseId2) {
+      setPrintStub((current2) => ({ ...current2, notice: "\u5148\u5728\u4E0A\u65B9\u8F93\u5165\u76EE\u6807\u6848\u4EF6 ID" }));
+      return;
+    }
+    setPrintStub((current2) => ({ ...current2, busy: true, notice: "" }));
+    try {
+      const value = await api("print/stub", { caseId: caseId2, taskType: "handakte" });
+      setPrintStub((current2) => ({ ...current2, html: value.html, meta: value.stub, busy: false }));
+    } catch (error2) {
+      setPrintStub((current2) => ({ ...current2, busy: false, notice: "\u6253\u5370\u6869\u751F\u6210\u5931\u8D25\uFF1A" + (error2 instanceof Error ? error2.message : String(error2)) }));
+    }
+  };
+  const savePrintFavorite = async () => {
+    if (!printStub.meta) return;
+    const printerName = window.prompt("\u8F93\u5165\u6253\u5370\u673A\u540D\u79F0\uFF08\u7CFB\u7EDF\u8BBE\u7F6E\u91CC\u7684\u51C6\u786E\u540D\u79F0\uFF09");
+    if (!printerName || !printerName.trim()) return;
+    const displayLabel = window.prompt("\u663E\u793A\u540D\uFF08\u53EF\u4E2D\u6587\uFF0C\u7559\u7A7A=\u7528\u6253\u5370\u673A\u540D\uFF09") ?? "";
+    try {
+      await api("print/favorites", { printerName: printerName.trim(), taskType: printStub.meta.taskType || "handakte", displayLabel });
+      await loadPrintFavorites();
+    } catch (error2) {
+      setPrintStub((current2) => ({ ...current2, notice: "\u6536\u85CF\u5931\u8D25\uFF1A" + (error2 instanceof Error ? error2.message : String(error2)) }));
+    }
+  };
+  const removePrintFavorite = async (row) => {
+    try {
+      await api("print/favorites/delete", { printerName: row.printerName, taskType: row.taskType });
+      await loadPrintFavorites();
+    } catch {
+    }
+  };
+  const deliverPrintStub = async () => {
+    if (!printStub.html || !printStub.meta) return;
+    const gui = typeof window.dsGui !== "undefined" ? window.dsGui : null;
+    if (!gui?.printSystem || !gui?.writeWorkspaceFile) {
+      setPrintStub((current2) => ({ ...current2, notice: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u684C\u9762\u6253\u5370\u6295\u9012" }));
+      return;
+    }
+    setPrintStub((current2) => ({ ...current2, busy: true, notice: "" }));
+    try {
+      const written = await gui.writeWorkspaceFile({ path: "\u6253\u5370\u6869/" + (printStub.meta.fileNumber || "stub") + ".html", content: printStub.html });
+      const result = await gui.printSystem({ path: written.path });
+      if (result && result.ok === false) {
+        setPrintStub((current2) => ({ ...current2, busy: false, notice: result.error === "NO_PRINTER_AVAILABLE" ? "\u7CFB\u7EDF\u672A\u68C0\u6D4B\u5230\u53EF\u7528\u6253\u5370\u673A\uFF08\u53EF\u5148\u300C\u5BFC\u51FA PDF\u300D\uFF09" : "\u6253\u5370\u672A\u5B8C\u6210\uFF1A" + (result.message || result.error) }));
+        return;
+      }
+      setPrintStub((current2) => ({ ...current2, busy: false, notice: "\u7CFB\u7EDF\u6253\u5370\u5BF9\u8BDD\u6846\u5DF2\u5173\u95ED\uFF08\u6253\u5370\u7ED3\u679C\u4EE5\u6253\u5370\u673A\u4E3A\u51C6\uFF09" }));
+    } catch (error2) {
+      setPrintStub((current2) => ({ ...current2, busy: false, notice: "\u6295\u9012\u5931\u8D25\uFF1A" + (error2 instanceof Error ? error2.message : String(error2)) }));
+    }
+  };
   const [showProofread, setShowProofread] = useState10(false);
   const [showQualityReview, setShowQualityReview] = useState10(false);
   const [showAdversarial, setShowAdversarial] = useState10(false);
@@ -39014,6 +39077,12 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         button6("\u683C\u5F0F\u89C4\u8303\u5316", () => act(pickReferenceFormat), { disabled: busy || !current }),
         // P04-W11：规则库入口——在本页内渲染 PlaybookPage（导入指南编译/运行审查/规则簿生成）。
         button6("\u89C4\u5219\u5E93", () => setShowPlaybooks((value) => !value), { "aria-pressed": showPlaybooks }),
+        // P11-W52（A0546）：打印桩入口——按目标案件 ID（复用归案输入框值）生成桩并预览；
+        // 预览区内可收藏打印机偏好与投递系统打印对话框。
+        button6("\u6253\u5370\u6869", () => {
+          setPrintStub((current2) => ({ ...current2, html: current2.html ? null : current2.html }));
+          void loadPrintFavorites();
+        }),
         // P04-W12：校对/质量审查/对抗评估三入口（报告独立附件；采纳才走 tracked 面）。
         button6("\u6821\u5BF9", () => setShowProofread((value) => !value), { "aria-pressed": showProofread, disabled: busy || !current }),
         button6("\u8D28\u91CF\u5BA1\u67E5", () => setShowQualityReview((value) => !value), { "aria-pressed": showQualityReview, disabled: busy || !current }),
@@ -39453,6 +39522,32 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南
     // 编译/运行审查/规则簿生成；不新增页面插槽；源文档仍同原件编辑器，再点按钮切回）。
     showPlaybooks && h7(PlaybookPage2, { key: "playbooks-page" }),
+    // P11-W52（A0546）：打印桩预览与收藏面板——桩 HTML 只读预览（iframe srcdoc），
+    // 「投递打印」经工作区受控文件走 shell print:system；收藏按任务类独立，取消保 label。
+    printStub.html || printStub.notice ? h7(
+      "section",
+      { className: "jd-print-stub", "aria-label": "\u6253\u5370\u6869", key: "print-stub", style: { border: "1px solid #d5d9de", borderRadius: 8, padding: 12, margin: "8px 0" } },
+      h7(
+        "div",
+        { className: "jd-actions" },
+        button6("\u6309\u76EE\u6807\u6848\u4EF6\u751F\u6210\u6869", () => act(generatePrintStub), { disabled: printStub.busy || !assignCase.trim() }),
+        button6("\u6536\u85CF\u6253\u5370\u673A\u504F\u597D", () => void savePrintFavorite(), { disabled: !printStub.meta }),
+        button6("\u6295\u9012\u6253\u5370", () => void deliverPrintStub(), { disabled: printStub.busy || !printStub.html })
+      ),
+      printStub.notice ? h7("p", { className: "jd-muted" }, printStub.notice) : null,
+      printStub.html ? h7("iframe", { title: "\u6253\u5370\u6869\u9884\u89C8", srcDoc: printStub.html, style: { width: "100%", height: 420, border: "1px solid #d5d9de", borderRadius: 4 } }) : null,
+      printFavorites.length ? h7(
+        "div",
+        null,
+        h7("p", { className: "jd-muted" }, "\u6253\u5370\u673A\u6536\u85CF\uFF08\u6309\u4EFB\u52A1\u7C7B\u72EC\u7ACB\uFF1B\u53D6\u6D88\u6536\u85CF\u4FDD\u7559\u81EA\u5B9A\u4E49\u663E\u793A\u540D\uFF09\uFF1A"),
+        ...printFavorites.map((row) => h7(
+          "div",
+          { className: "jd-actions", key: row.printerName + "@" + row.taskType },
+          h7("span", null, (row.displayLabel || row.printerName) + " \xB7 " + row.taskType + (row.selected === false ? "\uFF08\u672A\u9009\uFF09" : "")),
+          h7("button", { type: "button", onClick: () => void removePrintFavorite(row) }, "\u53D6\u6D88\u6536\u85CF")
+        ))
+      ) : null
+    ) : null,
     h7(
       "div",
       { className: "jd-workspace" },

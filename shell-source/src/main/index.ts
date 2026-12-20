@@ -22,9 +22,9 @@
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
  *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
-import { app, BrowserWindow, crashReporter, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
-import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { app, BrowserWindow, crashReporter, desktopCapturer, dialog, Menu, net, Notification, screen, session, shell, systemPreferences, Tray, nativeImage, ipcMain, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
+import { accessSync, appendFileSync, existsSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { createQuickEntry } from './quick-entry.js';
 import { resolveKeyboardShortcutBindings } from '../shared/keyboard-shortcuts.js';
@@ -41,7 +41,7 @@ import { SettingsStore, type CloseBehavior } from './settings.js';
 import { copyNotificationIcon, PACKAGED_APP_ID, registerAumid, resolveAumidAppId } from './aumid.js';
 import { RuntimeError, RuntimeSupervisor } from './runtime-client.js';
 import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/upstream-doc-tools/process-gone-policy.js';
-import { installSessionOutboundGate } from './outbound-policy.js';
+import { assertRuntimeOutbound, installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
 import { McpConfigurationOwner } from './mcp-configuration.js';
 import { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
@@ -51,7 +51,11 @@ import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
 import { registerIpc, registerShellLog, type ShellContext } from './ipc.js';
+// P11-W52（A0933/A1036/A1076/A1077）：外链下载另存／内嵌 PTY 终端／系统打印／区域截图。
+import { filenameOf, probeAndSaveExternalDownload, registerCompletedDownload, findCompletedDownloadIdByPath, completedDownloadPath } from './download.js';
+import { registerTerminalIpc } from './terminal.js';
 import { bindTrayInstance, clearTrayStatus } from './tray-status.js';
+import { isAllowedDevPreviewUrl } from '../shared/dev-preview-url.js';
 import { importTemplatesOnce } from './template-library.js';
 import {
   resolveDataRoot,
@@ -593,6 +597,9 @@ function createMainWindow(options: {
       // channel table is inlined at build time by scripts/build-preload.mjs.
       // (Defect CD-1: a relative require here used to kill the bridge silently.)
       sandbox: true,
+      // P11-W52 A0719：开发者浏览器面板（DevBrowserPanel 的受限 webview）。
+      // attach/导航护栏见 installWebviewGuards()（剥 Node/preload、shared URL 核）。
+      webviewTag: true,
       webSecurity: true
     }
   });
@@ -625,14 +632,24 @@ function createMainWindow(options: {
 
   // Navigation guards: the renderer may not navigate away or spawn windows.
   // P13-W33 K0165：外链只放行 web/mail（http/https/mailto）；file/custom scheme 不外开。
+  // P11-W52 A0933：外链（http/https）先探测判型——会被下载的走客户端另存为
+  // （download.ts 全套：逐跳出站闸/进度/取消/中文文件名），能显示的照旧开系统浏览器。
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
+    if (isAllowedExternalUrl(url)) {
+      if (url.startsWith('http:') || url.startsWith('https:')) handleExternalLink(window, url);
+      else void shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
     const target = resolveRendererIndex();
     const root = target ? dirname(target) : '';
-    if (!root || !isAllowedNavigation(url, root)) event.preventDefault();
+    if (!root || !isAllowedNavigation(url, root)) {
+      event.preventDefault();
+      if (isAllowedExternalUrl(url) && (url.startsWith('http:') || url.startsWith('https:'))) {
+        handleExternalLink(window, url);
+      }
+    }
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     if (shouldReportRenderProcessGone(details, isQuitting)) {
@@ -851,6 +868,9 @@ function showMainWindow(): void {
 
 function quitApplication(): void {
   isQuitting = true;
+  // P11-W52 A1036：退出前杀掉全部 PTY（关闭不留进程）并销毁截图置顶窗。
+  try { terminalController?.disposeAll(); } catch { /* 已回收 */ }
+  try { screenCaptureController?.dispose(); } catch { /* 已销毁 */ }
   app.quit();
 }
 
@@ -883,6 +903,189 @@ function resolvePrintingPrimitive(): { renderHtmlToPdf: (html: string, outPath: 
   }
   throw new Error(`HTML→PDF 原语缺失（printing.cjs 不在已知路径：${candidates.join(' ; ')}）`);
 }
+
+// ── P11-W52（A1077 区域截图 / A0719 开发者面板 webview / A0933 下载另存）────────
+
+/** 截图管理器窄类型面（manager.cjs 原件 API）。 */
+interface ScreenCaptureManagerLike {
+  captureRegionAndPin(): Promise<{ status: string }>;
+  dispose(): void;
+}
+
+/**
+ * P11-W52 A1077：定位并实例化desktop-helpers截图原件（manager.cjs 整文件复制留存，见
+ * upstream/desktop-helpers/electron/SOURCE.md）。selector/preview 窗口与会话由原件自建，
+ * token+sender 双校验/预算（8 图/36MP/512MB）/取消语义原件自带；selector 内部
+ * 通道 tg:screenCapture:* 不进本宿主白名单（窗口自带 preload 直连）。
+ * cjs 原件不进 tsc 编译面，按 resolvePrintingPrimitive 同款 createRequire 两级候选加载。
+ */
+function resolveScreenCaptureManager(): ScreenCaptureManagerLike {
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const localRequire = createRequire(__filename);
+  const candidates = [
+    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'screen-capture', 'manager.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'screen-capture', 'manager.cjs')
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      const mod = localRequire(candidate) as { ScreenCaptureManager: new (deps: Record<string, unknown>) => ScreenCaptureManagerLike };
+      return new mod.ScreenCaptureManager({
+        BrowserWindow,
+        desktopCapturer,
+        ipcMain,
+        screen,
+        shell,
+        systemPreferences,
+        platform: process.platform,
+        baseDir: dirname(candidate)
+      });
+    }
+  }
+  throw new Error(`截图原语缺失（manager.cjs 不在已知路径：${candidates.join(' ; ')}）`);
+}
+
+/**
+ * P11-W52 A0719：webview 护栏（upstream-doc-tools 原分支同构，只取护栏不改全局 allow）：
+ * attach 时剥 Node/preload 并锁 webPreferences；导航/弹窗经现 shared URL 核
+ * （isAllowedDevPreviewUrl：本机/私网放行，公网/越界拒）；非 webview 窗口的
+ * window-open 保持各窗现有 deny（不搬 upstream-doc-tools 的非 webview allow 分支）。
+ */
+function installWebviewGuards(): void {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-attach-webview', (event, webPreferences, params) => {
+      const src = typeof params.src === 'string' ? params.src : '';
+      if (!isAllowedDevPreviewUrl(src)) {
+        event.preventDefault();
+        return;
+      }
+      delete webPreferences.preload;
+      delete (webPreferences as { preloadURL?: string }).preloadURL;
+      webPreferences.nodeIntegration = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.sandbox = true;
+      webPreferences.webSecurity = true;
+      webPreferences.allowRunningInsecureContent = false;
+    });
+    contents.on('will-navigate', (event, navigationUrl) => {
+      if (contents.getType() !== 'webview') return;
+      if (!isAllowedDevPreviewUrl(navigationUrl)) event.preventDefault();
+    });
+    // webview 内弹窗一律 deny（本宿主弹窗保持现 deny，无 allow 分支）。
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  });
+}
+
+/** 外链下载会话流共享面（模块级单实例；bootstrap 时装配）。 */
+let externalDownloadFlow: ((url: string, referrer?: string) => Promise<void>) | null = null;
+let sessionDownloadInstalled = false;
+/** 退出清理句柄（bootstrap 装配后赋值）。 */
+let terminalController: { disposeAll(): void } | null = null;
+let screenCaptureController: ScreenCaptureManagerLike | null = null;
+
+/**
+ * P11-W52 A0933：外站链接先 GET 探响应头判型（workspace-sync download.js 原语义：
+ * 会被下载的→客户端另存为直接写这次响应正文；能直接显示的→照旧交系统浏览器）。
+ * netFetcher 每跳先过现出站闸（assertRuntimeOutbound）；取消即 cancel 同一请求。
+ */
+function handleExternalLink(window: BrowserWindow, url: string, referrer?: string): void {
+  const flow = externalDownloadFlow;
+  if (!flow) { void shell.openExternal(url); return; }
+  void flow(url, referrer ?? (() => { try { return window.webContents.getURL(); } catch { return ''; } })()).catch((error) => {
+    logs.append({ category: 'download', message: `external download probe failed: ${error instanceof Error ? error.message : String(error)}` });
+    void shell.openExternal(url);
+  });
+}
+
+/**
+ * P11-W52 A0933：session will-download 另存为流（Electron 原生下载事件）：
+ * filenameOf 判名 → 另存为对话框（用户未选即 cancel）→ 原生落盘；任务栏进度
+ * setProgressBar 只用真实字节；完成登记 reveal ID；中断/取消清残件不冒成功。
+ */
+function installSessionDownloadFlow(): void {
+  if (sessionDownloadInstalled) return;
+  sessionDownloadInstalled = true;
+  const ses = session.defaultSession;
+  ses.on('will-download', (_event, item) => {
+    const headers = new Headers();
+    const responseHeaders = (item as unknown as { getResponseHeaders(): Record<string, string[]> | undefined }).getResponseHeaders() ?? {};
+    for (const [key, values] of Object.entries(responseHeaders)) {
+      for (const value of Array.isArray(values) ? values : [values]) headers.append(key, String(value));
+    }
+    const fileName = filenameOf({ headers }, item.getURL());
+    const pickWindow = liveWindow();
+    void dialog.showSaveDialog(pickWindow && !pickWindow.isDestroyed() ? pickWindow : {
+      title: '另存为',
+      defaultPath: fileName,
+      filters: [{ name: '所有文件', extensions: ['*'] }]
+    }).then((choice) => {
+      if (choice.canceled || !choice.filePath) { item.cancel(); return; }
+      const targetPath = choice.filePath;
+      item.setSavePath(targetPath);
+      const total = item.getTotalBytes();
+      item.on('updated', (_u, state) => {
+        const received = item.getReceivedBytes();
+        const win = liveWindow();
+        // 任务栏进度只用真实字节；total 未知时不伪造比率。
+        if (win && !win.isDestroyed()) {
+          win.setProgressBar(total > 0 ? received / total : 2);
+        }
+        if (state === 'interrupted') {
+          logs.append({ category: 'download', message: `download interrupted: ${fileName}` });
+        }
+      });
+      item.once('done', (_d, state) => {
+        const win = liveWindow();
+        if (win && !win.isDestroyed()) win.setProgressBar(-1);
+        if (state === 'completed') {
+          registerCompletedDownload(targetPath);
+          if (Notification.isSupported() && process.platform === 'win32') {
+            const notice = new Notification({ title: '下载完成', body: fileName });
+            notice.on('click', () => {
+              const downloadId = findCompletedDownloadIdByPath(targetPath);
+              if (downloadId) {
+                const found = completedDownloadPath(downloadId);
+                if (found) void shell.showItemInFolder(found);
+              }
+            });
+            notice.show();
+          }
+          logs.append({ category: 'download', message: `download completed: ${fileName} (${item.getReceivedBytes()} bytes)` });
+        } else {
+          // 中断/取消：清掉残件，绝不让半成品冒成功。
+          try { unlinkSync(targetPath); } catch { /* 目标不存在即无残件 */ }
+          logs.append({ category: 'download', message: `download ${state}: ${fileName}` });
+        }
+      });
+    }).catch((error) => {
+      item.cancel();
+      logs.append({ category: 'download', message: `save dialog failed: ${error instanceof Error ? error.message : String(error)}` });
+    });
+  });
+
+  // 外链探测→另存为全流程（handleExternalLink 的异步实现）。
+  externalDownloadFlow = async (url, referrer) => {
+    const saved = await probeAndSaveExternalDownload({
+      net,
+      session: ses,
+      authorize: (target) => assertRuntimeOutbound(runtime, target),
+      onPickPath: async (suggestedName) => {
+        const win = liveWindow();
+        const choice = win && !win.isDestroyed()
+          ? await dialog.showSaveDialog(win, { title: '另存为', defaultPath: suggestedName })
+          : await dialog.showSaveDialog({ title: '另存为', defaultPath: suggestedName });
+        return choice.canceled || !choice.filePath ? null : choice.filePath;
+      }
+    }, url, referrer);
+    // 探测=非下载（能直接显示的网页/PDF/图片）→ 保持现语义交系统浏览器。
+    if (!saved) { void shell.openExternal(url); return; }
+    if (Notification.isSupported() && process.platform === 'win32') {
+      new Notification({ title: '下载完成', body: saved.fileName }).show();
+    }
+    logs.append({ category: 'download', message: `external download saved: ${saved.fileName} -> ${saved.path}` });
+  };
+}
+
+/** reveal 反查完成（completedDownloadPath 供通知点击 showItemInFolder；主面在 ipc.ts）。 */
 
 async function bootstrap(): Promise<void> {
   app.setName(APP_PRODUCT_NAME);
@@ -952,6 +1155,40 @@ async function bootstrap(): Promise<void> {
   );
   gateSession(session.defaultSession);
 
+  // P11-W52：webview 护栏（A0719）、will-download 另存为流与外链探测（A0933）
+  // 在任何窗口创建前挂好；截图管理器与终端处理器装配后经 ctx 供 ipc.ts 注册。
+  installWebviewGuards();
+  installSessionDownloadFlow();
+  let screenCapture: ScreenCaptureManagerLike | null = null;
+  try {
+    screenCapture = resolveScreenCaptureManager();
+  } catch (error) {
+    // 缺件具名告警不阻断启动；screenshot:request 通道按 not_available 拒绝。
+    logs.append({ category: 'boot', message: `screen capture unavailable: ${error instanceof Error ? error.message : String(error)}` });
+  }
+  const terminal = registerTerminalIpc({
+    isWindows: process.platform === 'win32',
+    findOnPath: (command) => {
+      const suffix = process.platform === 'win32' ? '.exe' : '';
+      const pathValue = process.env.PATH ?? '';
+      for (const dir of pathValue.split(process.platform === 'win32' ? ';' : ':')) {
+        if (!dir) continue;
+        const candidate = join(dir, command.endsWith(suffix) || suffix === '' ? command : command + suffix);
+        try {
+          accessSync(candidate);
+          return candidate;
+        } catch { /* 下一个候选目录 */ }
+      }
+      return null;
+    },
+    rememberLog: (line) => logs.append({ category: 'terminal', message: line }),
+    createPty: (command, args, options) => require('node-pty').spawn(command, args, options) as import('./terminal.js').PtyProcess,
+    sendToSender: (target, channel, payload) => target.send(channel, payload),
+    homePath: homedir(),
+    processEnv: process.env,
+    appVersion: app.getVersion()
+  });
+
   ctx = {
     settings,
     secrets,
@@ -982,8 +1219,15 @@ async function bootstrap(): Promise<void> {
     setWindowDirty: (window, dirty) => {
       if (!window.isDestroyed()) windowDirtyStates.set(window, dirty === true);
     },
+    // P11-W52：区域截图（A1077，manager.cjs 原件）与内嵌终端处理器（A1036）。
+    screenCapture: screenCapture
+      ? { captureRegionAndPin: () => screenCapture!.captureRegionAndPin() }
+      : undefined,
+    terminal,
     broadcast
   };
+  terminalController = terminal;
+  screenCaptureController = screenCapture;
   const quickRenderer = join(__dirname, '..', 'renderer', 'index.html');
   const quickPreload = join(__dirname, '..', 'preload', 'quick-entry.js');
   const quickEntry = existsSync(quickRenderer) && existsSync(quickPreload)
