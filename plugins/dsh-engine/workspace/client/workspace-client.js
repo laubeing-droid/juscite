@@ -2021,6 +2021,59 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
   }
 
   const composerRequest = (path,body) => homeRequest('juscite-workspace/'+path,body)
+  // ===== P13-W113（K0294）工作台插件状态区：经现插件管理公开面
+  //（GET /v1/dsh/client-bundles）取已挂载插件清单——行状态 enabled（已挂载）/
+  // failed（该行 bundle.error，显示归因摘要）；状态接口未返回（读取失败/不可达）
+  // 显示「状态未请求」。自家插件随软件发、自动挂载（K0295 负向边界）：这里只有
+  // 显示面——无安装/更新/下载入口、无市场链接，启停沿壳侧插件管理，不在此实现。
+  function PluginStatusPanel() {
+    const [rows,setRows]=useState(null),[unavailable,setUnavailable]=useState(false)
+    useEffect(()=>{let live=true;(async()=>{
+      try{
+        const response=await(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/client-bundles','GET')
+        const value=JSON.parse(response.body)
+        if(!response.ok)throw new Error('插件状态未请求（'+response.status+'）')
+        if(live)setRows((value.bundles||[]).map(row=>({name:row.plugin,status:row.error?'failed':'enabled',reason:row.error||''})))
+      }catch{if(live)setUnavailable(true)}
+    })();return()=>{live=false}},[])
+    const badge=(label,tone)=>h('span',{'data-plugin-badge':label,style:{fontSize:11,padding:'2px 8px',borderRadius:10,border:'1px solid '+(tone==='failed'?'var(--ds-danger)':'var(--ds-border)'),color:tone==='failed'?'var(--ds-danger)':'var(--ds-text-muted)'}},label)
+    return h('section',{'data-plugin-status':'',className:'juscite-home-card',style:{marginBottom:18}},
+      h('header',{className:'juscite-home-row'},h('h2',null,'插件'),h('small',{className:'juscite-home-muted'},'自带插件随软件发；启停在壳侧插件管理。')),
+      unavailable?h('p',{role:'status','data-plugin-status-unrequested':''},'状态未请求：插件状态接口未返回。')
+        :rows===null?h('p',{className:'juscite-home-muted'},'正在读取插件状态…')
+        :rows.length?h('ul',{style:{listStyle:'none',padding:0,margin:'8px 0 0'}},rows.map(row=>h('li',{key:row.name,'data-plugin-row':row.name,'data-plugin-state':row.status,style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--ds-border)'}},
+          h('strong',null,row.name),badge(row.status==='failed'?'failed':'enabled',row.status),
+          row.status==='failed'&&h('small',{role:'alert','data-plugin-reason':'',style:{overflowWrap:'anywhere'}},'归因：'+row.reason))))
+        :h('p',{className:'juscite-home-muted'},'暂无已挂载插件。'))
+  }
+  // ===== P13-W113（C055）帮助入口：按需拉取——点击才 GET
+  // /api/juscite-workspace/community；enabled=false（或未配置 contentUrl）显示
+  // 「未配置帮助内容」且不发起任何图片加载；enabled 时渲染返回文本与图片：图片
+  // 仅 http(s) 且同源才显示（其余具名「帮助图片已拒绝」），旧面 data: 图直接显示。
+  // 离线/未授权域名点击＝现出站闸/运输层具名拒绝，不影响文书与案件页。
+  function HelpEntry() {
+    const [help,setHelp]=useState(null)
+    const open=async()=>{
+      setHelp({state:'loading'})
+      try{
+        const value=await homeRequest('juscite-workspace/community')
+        if(value.enabled===false)setHelp({state:'none'})
+        else setHelp({state:'ready',title:value.title||value.content?.title||'',text:value.text||value.content?.text||'',image:value.imageDataUrl||null,remoteImage:value.image||value.content?.image||''})
+      }catch(error){setHelp({state:'error',message:error.message,code:error.code||''})}
+    }
+    const sameOriginImage=url=>{try{const target=new URL(url,location.href);return['http:','https:'].includes(target.protocol)&&target.origin===location.origin?target.href:null}catch{return null}}
+    const remote=sameOriginImage(help?.remoteImage||'')
+    return h('section',{'data-help-entry':'',style:{marginTop:18}},
+      h('p',null,h('button',{type:'button',className:'juscite-home-button',onClick:open,disabled:help?.state==='loading'},'帮助')),
+      help?.state==='loading'&&h('p',{role:'status'},'正在读取帮助内容…'),
+      help?.state==='none'&&h('p',{role:'status','data-help-unconfigured':''},'未配置帮助内容。'),
+      help?.state==='error'&&h('p',{role:'alert','data-help-error':help.code||''},'帮助内容读取未完成：'+(help.code?help.code+'（'+help.message+'）':help.message)),
+      help?.state==='ready'&&h('article',{'data-help-ready':''},
+        help.title&&h('h2',null,help.title),
+        help.text&&h('p',null,help.text),
+        help.image&&h('img',{src:help.image,alt:help.title||'帮助图片',style:{maxWidth:'100%'},'data-help-image':'inline'}),
+        help.remoteImage&&(remote?h('img',{src:remote,alt:help.title||'帮助图片',style:{maxWidth:'100%'},'data-help-image':'same-origin'}):h('p',{role:'alert','data-help-image-rejected':''},'帮助图片已拒绝：仅显示与本机帮助同源的 http(s) 图片。'))))
+  }
   function HomePage({activeThreadId,openDraftThread,onNavigateApplication,navigationTarget,pendingIntent,ackApplicationIntent,runApplicationIntent,insertApplicationDraft}={}) {
     const [intentDraft,setIntentDraft]=useState('')
     const [intentFailure,setIntentFailure]=useState('')
@@ -2125,6 +2178,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       !expired&&h(WorkspaceTaskHistoryPanel,{key:'task-history',caseId:navigationTarget?.caseId,onNavigateApplication}),
       !expired&&h(SessionActivityPanel,{key:'session-activity',threadId:activeThreadId}),
       !expired&&h(WorkspaceSearchPanel,{key:'workspace-web-search'}),
+      !expired&&h(PluginStatusPanel,{key:'plugin-status'}),
       !guideDismissed&&h('section',{className:'juscite-home-card','data-onboarding-guide':'',style:{marginBottom:18}},
         h('header',{className:'juscite-home-row'},h('h2',null,'开始使用'),button('跳过引导',dismissGuide)),
         h('p',{className:'juscite-home-muted'},'三项能力按真实就绪状态显示；实际可用后自动登记引导进度，随时可跳过，不再打扰。'),
@@ -2155,6 +2209,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       card('案件结构',cases?h(React.Fragment,null,h('div',{className:'juscite-home-structure'},h('svg',{viewBox:'0 0 120 120',role:'img','aria-label':'案件类型占比'},h('circle',{cx:60,cy:60,r:45,fill:'none',stroke:'currentColor',strokeWidth:14,opacity:.1}),cases.cases.byType.reduce((out,row,index)=>{const share=cases.cases.total?row.count/cases.cases.total:0,offset=out.offset||0;out.items.push(h('circle',{key:row.name,cx:60,cy:60,r:45,fill:'none',stroke:'currentColor',strokeWidth:14,pathLength:100,strokeDasharray:share*100+' '+(100-share*100),strokeDashoffset:-offset*100,opacity:1-index/(cases.cases.byType.length+1),transform:'rotate(-90 60 60)'},h('title',null,(caseMeta?.procedures?.[row.name]||row.name)+' '+row.count)));out.offset=offset+share;return out},{items:[],offset:0}).items),h('ul',null,cases.cases.byType.map(row=>h('li',{key:row.name},(caseMeta?.procedures?.[row.name]||row.name)+' · '+row.count)))),h('div',{className:'juscite-home-ratios'},completion('案件结案',cases.cases.byStatus.closed,cases.cases.total),completion('工作节点完成',cases.nodes.done,cases.nodes.total),tasks?completion('任务完成',tasks.completion.done,tasks.completion.total):h('p',null,'任务完成率来源不可读取')),h('small',null,'归档案件独立保留，不并入已结；已取消任务不计完成率分母。')):unknown('cases')),
       top('我方地位 Top5',cases?.cases.ourRoleTop,'ourRole'),top('法院 Top5',cases?.cases.courtTop,'court'),h(ElectronicMaterialsPreview,{navigationTarget})),
       h('details',{className:'juscite-home-sources'},h('summary',null,'数据口径与来源状态'+(sectionMissing.length?' · '+sectionMissing.length+' 项未接通':'')),h('p',null,'所有指标即时读取原业务拥有者，不保存统计快照。工作节点是办案清单，不能当作法定期限。法律期限仅计已登记或人工复核的期限。'),Object.entries(sources).map(([key,row])=>h('p',{key},({caseMeta:'案件分类名称',cases:'案件与案源',tasks:'律师待办',schedule:'期限与庭期',finance:'费用与收款',rates:'利率',profile:'我的资料'})[key]+'：'+(row.state==='available'?'已接通':row.reason))),cases&&h('p',null,'案件缺收案日 '+cases.partial.cases.missingOpenedOn+'，无效收案日 '+cases.partial.cases.invalidOpenedOn+'；缺结案日 '+cases.partial.cases.missingClosedOn+'，无效结案日 '+cases.partial.cases.invalidClosedOn+'；缺法院 '+cases.partial.cases.missingCourt+'、我方地位 '+cases.partial.cases.missingOurRole+'、类型 '+cases.partial.cases.missingCaseType+'；未知状态 '+cases.partial.cases.unknownStatus+'。工作节点缺日期 '+cases.partial.nodes.missingDueDate+'，无效日期 '+cases.partial.nodes.invalidDueDate+'。案源缺跟进日 '+cases.partial.leads.missingNextFollowUp+'。'),finance&&h('p',null,'财务无日期记录 '+finance.undated_count+'。'+finance.boundary),schedule&&h('p',null,schedule.boundary+' 未分类历史日程 '+schedule.excludedLegacyScheduleDates+' 项。'),button('刷新全部来源',refresh)),
+      h(HelpEntry,{key:'help-entry'}),
       (editor||mail)&&h('div',{className:'juscite-home-overlay',onKeyDown:event=>{if(event.key==='Escape'&&!busy){setEditor(null);setMail(null)}if(event.key==='Tab'){const nodes=[...dialog.current.querySelectorAll('input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled])')],target=event.shiftKey&&document.activeElement===nodes[0]?nodes.at(-1):!event.shiftKey&&document.activeElement===nodes.at(-1)?nodes[0]:null;if(target){event.preventDefault();target.focus()}}}},h('section',{ref:dialog,className:'juscite-home-dialog',role:'dialog','aria-modal':true,'aria-label':editor?(editor.deleting?'确认删除待办':'编辑待办'):'待办邮件'},
         editor?h('form',{onSubmit:event=>{event.preventDefault();void run(async()=>{await homeRequest('juscite-butler/tasks/'+(editor.deleting?'delete':'update'),editor.deleting?{id:editor.id}:{id:editor.id,title:editor.title,due:editor.due||'',caseId:editor.caseId||'',priority:editor.priority});setEditor(null)},editor.deleting?'待办已删除或取消，派生来源不会因重试复活。':'待办已更新。')}},h('h2',null,editor.deleting?'确认删除待办':'编辑待办'),editor.deleting?h('p',null,'确认删除“'+editor.title+'”？来源派生任务保留取消记录。'):h(React.Fragment,null,field('待办标题',editor.title,value=>setEditor({...editor,title:value}),'text',{required:true}),field('日期（未确定可留空）',editor.due,value=>setEditor({...editor,due:value}),'date'),h('label',null,'优先级',h('select',{value:editor.priority,onChange:event=>setEditor({...editor,priority:event.target.value})},[['high','高'],['normal','普通'],['low','低']].map(([value,label])=>h('option',{key:value,value},label))))),h('button',{type:'submit',className:'juscite-home-button',disabled:busy},editor.deleting?'确认删除':'保存待办')):
         h(React.Fragment,null,h('h2',null,'待办邮件'),h('p',null,'先在本机保存草稿，再明确确认发送。不猜测收件地址。'),!mail.accounts.length?h('p',null,'尚无启用的邮件账户。请先在邮件页配置。'):h(React.Fragment,null,h('form',{onSubmit:event=>{event.preventDefault();void saveDraft()}},h('label',null,'发件账户',h('select',{value:mail.account_id,disabled:!!mail.job,onChange:event=>changeMail('account_id',event.target.value)},mail.accounts.map(row=>h('option',{key:row.id,value:row.id},row.label+' <'+row.address+'>')))),field('收件人',mail.to,value=>changeMail('to',value),'email',{required:true,disabled:!!mail.job}),field('主题',mail.subject,value=>changeMail('subject',value),'text',{required:true,disabled:!!mail.job}),h('label',null,'邮件正文',h('textarea',{value:mail.text,required:true,disabled:!!mail.job,onChange:event=>changeMail('text',event.target.value),rows:5})),h('button',{type:'submit',className:'juscite-home-button',disabled:busy||!!mail.job},mail.draft?'更新本机草稿':'保存本机草稿')),mail.draft&&!mail.job&&h(React.Fragment,null,h('label',{className:'juscite-home-consent'},h('input',{type:'checkbox',checked:confirmed,onChange:event=>setConfirmed(event.target.checked)}),'我已核对发件账户、收件人和正文，确认发送'),button('确认发送邮件',sendMail,{disabled:busy||!confirmed}))),mail.job&&h('p',{role:'status'},'传输作业：'+({running:'处理中',queued:'等待处理',completed:'处理完成',partial:'部分完成',failed:'失败',cancelled:'已取消'})[mail.job.status]+(mail.job.error_code?'（'+mail.job.error_code+'）':'')),mail.message&&h('p',{role:'status'},'邮件状态：'+mail.message.status+'。SMTP接纳仅表示服务器接受，实际送达与阅读情况未知。'),button('打开邮件页',()=>navigate('case-mail',mail.message?{sourceId:mail.message.id}:undefined))),button('关闭',()=>{setEditor(null);setMail(null)},{disabled:busy}))))

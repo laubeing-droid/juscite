@@ -12878,6 +12878,76 @@ function WorkspaceSearchPanel({ request: request6 = homeRequest } = {}) {
   );
 }
 var composerRequest = (path, body) => homeRequest("juscite-workspace/" + path, body);
+function PluginStatusPanel() {
+  const [rows, setRows] = useState27(null), [unavailable, setUnavailable] = useState27(false);
+  useEffect26(() => {
+    let live = true;
+    (async () => {
+      try {
+        const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/client-bundles", "GET");
+        const value = JSON.parse(response.body);
+        if (!response.ok) throw new Error("\u63D2\u4EF6\u72B6\u6001\u672A\u8BF7\u6C42\uFF08" + response.status + "\uFF09");
+        if (live) setRows((value.bundles || []).map((row9) => ({ name: row9.plugin, status: row9.error ? "failed" : "enabled", reason: row9.error || "" })));
+      } catch {
+        if (live) setUnavailable(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+  const badge = (label2, tone) => h23("span", { "data-plugin-badge": label2, style: { fontSize: 11, padding: "2px 8px", borderRadius: 10, border: "1px solid " + (tone === "failed" ? "var(--ds-danger)" : "var(--ds-border)"), color: tone === "failed" ? "var(--ds-danger)" : "var(--ds-text-muted)" } }, label2);
+  return h23(
+    "section",
+    { "data-plugin-status": "", className: "juscite-home-card", style: { marginBottom: 18 } },
+    h23("header", { className: "juscite-home-row" }, h23("h2", null, "\u63D2\u4EF6"), h23("small", { className: "juscite-home-muted" }, "\u81EA\u5E26\u63D2\u4EF6\u968F\u8F6F\u4EF6\u53D1\uFF1B\u542F\u505C\u5728\u58F3\u4FA7\u63D2\u4EF6\u7BA1\u7406\u3002")),
+    unavailable ? h23("p", { role: "status", "data-plugin-status-unrequested": "" }, "\u72B6\u6001\u672A\u8BF7\u6C42\uFF1A\u63D2\u4EF6\u72B6\u6001\u63A5\u53E3\u672A\u8FD4\u56DE\u3002") : rows === null ? h23("p", { className: "juscite-home-muted" }, "\u6B63\u5728\u8BFB\u53D6\u63D2\u4EF6\u72B6\u6001\u2026") : rows.length ? h23("ul", { style: { listStyle: "none", padding: 0, margin: "8px 0 0" } }, rows.map((row9) => h23(
+      "li",
+      { key: row9.name, "data-plugin-row": row9.name, "data-plugin-state": row9.status, style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: "1px solid var(--ds-border)" } },
+      h23("strong", null, row9.name),
+      badge(row9.status === "failed" ? "failed" : "enabled", row9.status),
+      row9.status === "failed" && h23("small", { role: "alert", "data-plugin-reason": "", style: { overflowWrap: "anywhere" } }, "\u5F52\u56E0\uFF1A" + row9.reason)
+    ))) : h23("p", { className: "juscite-home-muted" }, "\u6682\u65E0\u5DF2\u6302\u8F7D\u63D2\u4EF6\u3002")
+  );
+}
+function HelpEntry() {
+  const [help, setHelp] = useState27(null);
+  const open = async () => {
+    setHelp({ state: "loading" });
+    try {
+      const value = await homeRequest("juscite-workspace/community");
+      if (value.enabled === false) setHelp({ state: "none" });
+      else setHelp({ state: "ready", title: value.title || value.content?.title || "", text: value.text || value.content?.text || "", image: value.imageDataUrl || null, remoteImage: value.image || value.content?.image || "" });
+    } catch (error) {
+      setHelp({ state: "error", message: error.message, code: error.code || "" });
+    }
+  };
+  const sameOriginImage = (url2) => {
+    try {
+      const target = new URL(url2, location.href);
+      return ["http:", "https:"].includes(target.protocol) && target.origin === location.origin ? target.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const remote = sameOriginImage(help?.remoteImage || "");
+  return h23(
+    "section",
+    { "data-help-entry": "", style: { marginTop: 18 } },
+    h23("p", null, h23("button", { type: "button", className: "juscite-home-button", onClick: open, disabled: help?.state === "loading" }, "\u5E2E\u52A9")),
+    help?.state === "loading" && h23("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5E2E\u52A9\u5185\u5BB9\u2026"),
+    help?.state === "none" && h23("p", { role: "status", "data-help-unconfigured": "" }, "\u672A\u914D\u7F6E\u5E2E\u52A9\u5185\u5BB9\u3002"),
+    help?.state === "error" && h23("p", { role: "alert", "data-help-error": help.code || "" }, "\u5E2E\u52A9\u5185\u5BB9\u8BFB\u53D6\u672A\u5B8C\u6210\uFF1A" + (help.code ? help.code + "\uFF08" + help.message + "\uFF09" : help.message)),
+    help?.state === "ready" && h23(
+      "article",
+      { "data-help-ready": "" },
+      help.title && h23("h2", null, help.title),
+      help.text && h23("p", null, help.text),
+      help.image && h23("img", { src: help.image, alt: help.title || "\u5E2E\u52A9\u56FE\u7247", style: { maxWidth: "100%" }, "data-help-image": "inline" }),
+      help.remoteImage && (remote ? h23("img", { src: remote, alt: help.title || "\u5E2E\u52A9\u56FE\u7247", style: { maxWidth: "100%" }, "data-help-image": "same-origin" }) : h23("p", { role: "alert", "data-help-image-rejected": "" }, "\u5E2E\u52A9\u56FE\u7247\u5DF2\u62D2\u7EDD\uFF1A\u4EC5\u663E\u793A\u4E0E\u672C\u673A\u5E2E\u52A9\u540C\u6E90\u7684 http(s) \u56FE\u7247\u3002"))
+    )
+  );
+}
 function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent, insertApplicationDraft } = {}) {
   const [intentDraft, setIntentDraft] = useState27("");
   const [intentFailure, setIntentFailure] = useState27("");
@@ -13136,6 +13206,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
     !expired && h23(WorkspaceTaskHistoryPanel, { key: "task-history", caseId: navigationTarget?.caseId, onNavigateApplication }),
     !expired && h23(SessionActivityPanel, { key: "session-activity", threadId: activeThreadId }),
     !expired && h23(WorkspaceSearchPanel, { key: "workspace-web-search" }),
+    !expired && h23(PluginStatusPanel, { key: "plugin-status" }),
     !guideDismissed && h23(
       "section",
       { className: "juscite-home-card", "data-onboarding-guide": "", style: { marginBottom: 18 } },
@@ -13185,6 +13256,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       h23(ElectronicMaterialsPreview, { navigationTarget })
     ),
     h23("details", { className: "juscite-home-sources" }, h23("summary", null, "\u6570\u636E\u53E3\u5F84\u4E0E\u6765\u6E90\u72B6\u6001" + (sectionMissing.length ? " \xB7 " + sectionMissing.length + " \u9879\u672A\u63A5\u901A" : "")), h23("p", null, "\u6240\u6709\u6307\u6807\u5373\u65F6\u8BFB\u53D6\u539F\u4E1A\u52A1\u62E5\u6709\u8005\uFF0C\u4E0D\u4FDD\u5B58\u7EDF\u8BA1\u5FEB\u7167\u3002\u5DE5\u4F5C\u8282\u70B9\u662F\u529E\u6848\u6E05\u5355\uFF0C\u4E0D\u80FD\u5F53\u4F5C\u6CD5\u5B9A\u671F\u9650\u3002\u6CD5\u5F8B\u671F\u9650\u4EC5\u8BA1\u5DF2\u767B\u8BB0\u6216\u4EBA\u5DE5\u590D\u6838\u7684\u671F\u9650\u3002"), Object.entries(sources).map(([key2, row9]) => h23("p", { key: key2 }, { caseMeta: "\u6848\u4EF6\u5206\u7C7B\u540D\u79F0", cases: "\u6848\u4EF6\u4E0E\u6848\u6E90", tasks: "\u5F8B\u5E08\u5F85\u529E", schedule: "\u671F\u9650\u4E0E\u5EAD\u671F", finance: "\u8D39\u7528\u4E0E\u6536\u6B3E", rates: "\u5229\u7387", profile: "\u6211\u7684\u8D44\u6599" }[key2] + "\uFF1A" + (row9.state === "available" ? "\u5DF2\u63A5\u901A" : row9.reason))), cases && h23("p", null, "\u6848\u4EF6\u7F3A\u6536\u6848\u65E5 " + cases.partial.cases.missingOpenedOn + "\uFF0C\u65E0\u6548\u6536\u6848\u65E5 " + cases.partial.cases.invalidOpenedOn + "\uFF1B\u7F3A\u7ED3\u6848\u65E5 " + cases.partial.cases.missingClosedOn + "\uFF0C\u65E0\u6548\u7ED3\u6848\u65E5 " + cases.partial.cases.invalidClosedOn + "\uFF1B\u7F3A\u6CD5\u9662 " + cases.partial.cases.missingCourt + "\u3001\u6211\u65B9\u5730\u4F4D " + cases.partial.cases.missingOurRole + "\u3001\u7C7B\u578B " + cases.partial.cases.missingCaseType + "\uFF1B\u672A\u77E5\u72B6\u6001 " + cases.partial.cases.unknownStatus + "\u3002\u5DE5\u4F5C\u8282\u70B9\u7F3A\u65E5\u671F " + cases.partial.nodes.missingDueDate + "\uFF0C\u65E0\u6548\u65E5\u671F " + cases.partial.nodes.invalidDueDate + "\u3002\u6848\u6E90\u7F3A\u8DDF\u8FDB\u65E5 " + cases.partial.leads.missingNextFollowUp + "\u3002"), finance && h23("p", null, "\u8D22\u52A1\u65E0\u65E5\u671F\u8BB0\u5F55 " + finance.undated_count + "\u3002" + finance.boundary), schedule && h23("p", null, schedule.boundary + " \u672A\u5206\u7C7B\u5386\u53F2\u65E5\u7A0B " + schedule.excludedLegacyScheduleDates + " \u9879\u3002"), button12("\u5237\u65B0\u5168\u90E8\u6765\u6E90", refresh)),
+    h23(HelpEntry, { key: "help-entry" }),
     (editor || mail) && h23("div", { className: "juscite-home-overlay", onKeyDown: (event) => {
       if (event.key === "Escape" && !busy) {
         setEditor(null);

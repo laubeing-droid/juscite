@@ -1209,7 +1209,7 @@ import { registerBrowserTool } from './browser.js'
 import { registerComputerUse } from './computer-use.js'
 import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import {createChannelsService,mountChannelRoutes} from './channels.js'
-import {createCommunityService} from './community.js'
+import {createCommunityService, mountCommunityRoutes} from './community.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
 
@@ -2072,7 +2072,9 @@ export async function apply(ctx, config = {}) {
     },
   })
   ctx.effect(() => () => community.close())
-  apiRoute('/community', ['GET', 'HEAD'], async request => json(await community.get(request)))
+  // P13-W113：GET /api/juscite-workspace/community 的登记移至 apply() 末尾的
+  // mountCommunityRoutes（同路径同方法同错误封套；dataDir/community.json 优先，
+  // 未启用回落本服务 config 面——exact 路由重复注册即 bridge_bad_decl，只能有一个登记者）。
 
   // ── P11-W06 派生工作区 HTTP 面（UI「派生成品」栏 / GUI 保存按钮；用户动作才改
   // 编辑目标/另存许可/显式复制；路由只转调同一 derivedDocuments / researchDelivery）。──
@@ -4363,4 +4365,10 @@ export async function apply(ctx, config = {}) {
     }
     return json({ ok: true, run: result.run })
   })
+  // ── P13-W113（K0294/C055）：帮助入口按需拉取面——dataDir/community.json
+  //（{enabled, contentUrl?}，缺文件即 enabled=false）；未启用直接 {enabled:false}
+  // 零远程请求；启用经 guardedFetch（redirect:'error'、≤2MiB、application/json）
+  // 透传，错误具名 community_fetch_failed/community_content_invalid。guardedFetch
+  // 与 P13-W10 同一 import。不新增其他路由。──
+  mountCommunityRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, guardedFetch, community })
 }

@@ -5753,7 +5753,7 @@ section('P13-W61', '对话分支画布、真实选中与同案持久关系', asy
   const { createRequire } = await import('node:module');
   const { join } = await import('node:path');
   const { once } = await import('node:events');
-  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { readFileSync, rmSync, writeFileSync } = await import('node:fs');
   const { setTimeout: delay } = await import('node:timers/promises');
   const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
   const { openStore } = await import('../runtime/dist/store/db.js');
@@ -24545,5 +24545,118 @@ section('P13-W54', '壳入口加固：导航白名单、IPC 发送方校验、�
     feedServer.close();
     purgeShellOutCache();
     try { rmSync(tempRoot, { recursive: true, force: true }); } catch { /* 临时目录尽力清 */ }
+  }
+})
+
+section('P13-W113', '插件状态页与帮助入口（无市场：自带插件随软件发＋按需帮助页）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, rmSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  // 合成：contentUrl 全部指向 rig 回环（出站闸只放行 127.0.0.1，其余域具名拒绝）；
+  // /community-content 按内容模式应答并计数，验证零远程请求/透传/跨源重定向/超大/假 MIME。
+  let contentMode = 'content'; // content | redirect | oversize | fakemime
+  let contentHits = 0;
+  const rig = await absorbRig({
+    plugins: ['workspace'],
+    assertOutbound: (domain) => {
+      if (domain === '127.0.0.1') return;
+      const error = new Error('outbound_domain_not_allowed');
+      error.code = 'outbound_domain_not_allowed';
+      throw error;
+    },
+    extra: async (req, res, url) => {
+      if (url.pathname !== '/community-content') return false;
+      contentHits += 1;
+      if (contentMode === 'redirect') {
+        // 跨源重定向：Location 指到同一主机另一端口（不同源），redirect:'error' 必须拒绝。
+        res.writeHead(302, { location: 'http://127.0.0.1:' + (Number(url.port || 80) + 1) + '/elsewhere' });
+        res.end();
+        return true;
+      }
+      if (contentMode === 'oversize') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ pad: 'x'.repeat(2 * 1024 * 1024 + 1) }));
+        return true;
+      }
+      if (contentMode === 'fakemime') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end(JSON.stringify({ title: '伪 MIME 帮助' }));
+        return true;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ enabled: true, title: '合成帮助', text: '内测群二维码占位文本', image: rig.base + '/community-image' }));
+      return true;
+    },
+  });
+  try {
+    const community = async () => (await rig.request('/community', undefined, 'workspace'));
+    const configPath = join(rig.root, 'runtime', 'community.json');
+    const setConfig = (value) => writeFileSync(configPath, JSON.stringify(value), 'utf8');
+    // ---- 预期：无配置时对 contentUrl 零远程请求，界面显示「未配置帮助内容」（必补：无配置零请求）----
+    contentHits = 0;
+    setConfig({ enabled: false, contentUrl: rig.base + '/community-content' });
+    let out = await community();
+    assert.equal(out.status, 200, '禁用配置下帮助入口仍 200（无社区登录前置）');
+    assert.equal(out.body.enabled, false, '禁用时返回 enabled=false（客户端据此显示未配置帮助内容）');
+    assert.equal(contentHits, 0, '禁用时对 contentUrl 零远程请求');
+    rmSync(configPath);
+    const missing = await community();
+    assert.equal(missing.body.enabled, false, '缺 community.json 文件同样 enabled=false');
+    // ---- 预期：配置后内容与合成图正常显示（透传）----
+    contentHits = 0;
+    setConfig({ enabled: true, contentUrl: rig.base + '/community-content' });
+    contentMode = 'content';
+    out = await community();
+    assert.equal(out.status, 200, '启用且未配置时正常拉取');
+    assert.equal(out.body.title, '合成帮助', '配置内容文本原样透传');
+    assert.equal(out.body.text, '内测群二维码占位文本', '配置正文原样透传');
+    assert.equal(out.body.image, rig.base + '/community-image', '合成图地址透传（客户端按同源 http(s) 校验后显示）');
+    assert.equal(contentHits, 1, '启用时恰一次 contentUrl 请求（每次现读现拉，不缓存）');
+    // ---- 预期：跨源重定向具名失败不缓存为空内容（必补：跨源拒绝）----
+    setConfig({ enabled: true, contentUrl: rig.base + '/community-content' });
+    contentMode = 'redirect';
+    out = await community();
+    assert.match(String(out.body.code), /^(community_fetch_failed|web_redirect_blocked)$/, '跨源重定向被具名拒绝');
+    assert.notEqual(out.body.enabled, true, '失败不当作空内容成功态返回');
+    contentMode = 'content';
+    out = await community();
+    assert.equal(out.body.title, '合成帮助', '失败后恢复配置内容照常返回（失败未缓存为空内容）');
+    // ---- 预期：超大/假 MIME 具名失败 ----
+    // 注：runtime 对 400 响应按 ERROR_CODES 闭集投影，非闭集 code 落 error 字段
+    //（全库插件 400 具名错误同约定，隐私面客户端即按 value.error 匹配）。
+    contentMode = 'oversize';
+    out = await community();
+    assert.equal(out.status, 400, '超过 2MiB 拒绝（400）');
+    assert.equal(out.body.error, 'community_content_invalid', '超过 2MiB 具名 community_content_invalid');
+    contentMode = 'fakemime';
+    out = await community();
+    assert.equal(out.body.error, 'community_content_invalid', 'content-type 非 application/json 具名 community_content_invalid');
+    contentMode = 'content';
+    // ---- 预期：断网时文书/案件打开不受影响；点击帮助请求被现出站闸拒绝并具名（必补：离线不阻业务）----
+    setConfig({ enabled: true, contentUrl: 'http://external.example/community' });
+    out = await community();
+    assert.equal(out.body.error, 'outbound_domain_not_allowed', '离线/未授权域名点击帮助被现出站闸具名拒绝');
+    const profile = await rig.request('/profile', { name: '', role: '执业律师', firm: '', license: '', phone: '', city: '', email: '', wechat: '' }, 'workspace');
+    assert.equal(profile.status, 200, '出站闸拒绝外部域的同时本机业务路由照常（离线不阻业务）');
+    setConfig({ enabled: false, contentUrl: rig.base + '/community-content' });
+    contentHits = 0;
+    out = await community();
+    assert.equal(contentHits, 0, '出站闸在位时禁用配置仍零远程请求');
+    // ---- 预期：插件区三行状态正确、failed 显示归因、无安装/下载入口（K0294 显示面＋K0295 负向）----
+    const routes = rig.host.connectionFetchRoutesList().map(row => row.path);
+    assert.ok(!routes.some(path => /marketplace|plugin[-/]*(install|download|market|store)|plugins?[-/](install|download)/i.test(path)), 'workspace 路由面无任何插件市场/安装/下载入口（无用户安装面）');
+    // 产物（esbuild charset=ascii，中文以转义序列入包）断结构标记；中文文案在源文件断。
+    const clientBuilt = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'workspace', 'client', 'index.js'), 'utf8');
+    assert.ok(clientBuilt.includes('data-plugin-status'), '构建产物含插件状态区（状态页已构建进候选 exports）');
+    assert.ok(clientBuilt.includes('data-plugin-reason'), '构建产物含 failed 归因摘要展示');
+    assert.ok(clientBuilt.includes('data-help-unconfigured'), '构建产物含帮助未配置态');
+    assert.ok(!/marketplace|插件市场|插件下载|安装插件/i.test(clientBuilt), '构建产物无市场/下载/安装入口');
+    const clientSrc = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'workspace', 'client', 'workspace-client.js'), 'utf8');
+    assert.ok(clientSrc.includes('状态未请求'), '源含「状态未请求」态（状态接口未返回时显示）');
+    assert.ok(clientSrc.includes('未配置帮助内容'), '源含帮助未配置提示');
+    assert.ok(clientSrc.includes('data-plugin-reason') && clientSrc.includes('data-help-entry'), '源含插件行归因与帮助入口（HomePage 区块内）');
+  } finally {
+    await rig.close();
   }
 })
