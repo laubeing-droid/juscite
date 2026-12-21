@@ -2817,21 +2817,37 @@
     const [error, setError] = useState('')
     const [notice, setNotice] = useState('')
     const [busy, setBusy] = useState(false)
+    // P13-W52（C014）：/analysis/stale 陈旧标注按 requestId 对齐到行。
+    const [staleMarks, setStaleMarks] = useState({})
     const sectionRef = useRef(null)
     const seq = useRef(0)
     const load = async (nextOffset = offset) => {
       const token = ++seq.current
       setError('')
       try {
-        const [ov, rv] = await Promise.all([
+        const [ov, rv, sv] = await Promise.all([
           request('/analysis/overview?id=' + encodeURIComponent(caseId)),
           request('/analysis/runs?caseId=' + encodeURIComponent(caseId) + '&limit=' + PAGE + (nextOffset > 0 ? '&offset=' + nextOffset : '')),
+          request('/analysis/stale?caseId=' + encodeURIComponent(caseId)),
         ])
         if (token !== seq.current) return
         setOverview(ov); setRuns(rv)
+        setStaleMarks(Object.fromEntries(((sv && sv.results) || []).map((row) => [row.id, row])))
       } catch (e) {
         if (token === seq.current) setError(e.message)
       }
+    }
+    // P13-W52（C014）：「刷新此产物」＝用户显式触发走现复核重跑路径（案件画像抽取 reaggregate）；
+    // 无自动重算，旧结果行保留可回查。
+    const refreshRun = async (row) => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        await request('/extraction/reaggregate', { caseId })
+        setNotice('已提交显式重跑（' + row.id + ' 所在分析族）；旧结果版本保留可回查。')
+        await load(offset)
+      } catch (e) {
+        setError(e.message)
+      } finally { setBusy(false) }
     }
     useEffect(() => { setOverview(null); setRuns(null); setOffset(0); setExpanded(''); setNotice(''); setError(''); load(0); return () => { seq.current++ } }, [caseId])
     // P13-W51（U0346）：同案更新先本地按 id 分派（异案整批拒绝、已删行不复活），随后立即重取服务端权威列表覆盖。
@@ -2883,6 +2899,7 @@
             h('strong', null, row.kind),
             h('span', { 'data-run-badge': row.status }, ANALYSIS_STATUS_LABEL[row.status] || row.status),
             stale && h('span', { 'data-run-stale-badge': true, style: { background: '#fff3b0', color: '#6b5300', padding: '1px 6px', borderRadius: 4 } }, '输入已变化'),
+            h(StaleMarkChip, { mark: staleMarks[row.id], onRefresh: () => refreshRun(row), busy }),
             row.published && h('span', { 'data-run-published': true }, '已发布定稿'),
             h('span', { style: { color: color.muted } }, new Date(row.createdAt).toLocaleString()),
             button(open ? '收起' : '展开', () => setExpanded(open ? '' : row.id), false, { 'data-run-toggle': row.id }),
@@ -3898,6 +3915,66 @@
       preview&&h('pre',{style:{whiteSpace:'pre-wrap',maxHeight:350,overflow:'auto'}},preview))
   }
 
+  // P13-W52（K0449）：项目详情计数条——邮件线程真实计数；读不到的域显示「未读取（原因）」不显示 0。
+  function NonlitCounts({ projectId }) {
+    const [counts,setCounts]=useState(null),[error,setError]=useState('')
+    useEffect(()=>{let alive=true;(async()=>{try{const value=await api('/nonlit/counts?id='+encodeURIComponent(projectId));if(alive)setCounts(value.counts??value)}catch(e){if(alive)setError(e.message)}})();return()=>{alive=false}},[projectId])
+    const cell=(key,row)=>row&&row.available
+      ?h('span',{'data-nonlit-count':key},'邮件线程 '+(row.total??0)+' 条')
+      :h('span',{'data-nonlit-count':'unread-'+key,title:(row&&row.reason)||''},'未读取（'+((row&&row.reason)||'原因未给出')+'）')
+    return h('div',{'data-nonlit-counts':true,style:{display:'flex',gap:12,flexWrap:'wrap',margin:'8px 0'}},
+      error?h('span',{role:'alert',style:{color:color.danger}},'计数未读取（'+error+'）')
+        :counts?[cell('mailThreads',counts.mailThreads),cell('documents',counts.documents),cell('matrices',counts.matrices)]
+        :h('span',{className:'nonlit-muted'},'正在读取关联计数…'))
+  }
+
+  // P13-W52（K0450）：项目会话块——只列真实绑定（case_threads kind='project'，源聊天正文
+  // 仍在现 R thread 主档，不把 workspace 线程猜归此项目）；R 侧已删的绑定行标记缺失并可
+  // 解除关系；绑定需输入真实会话 ID（服务端核 R 侧存在）；解绑只删绑定行，项目主档不动。
+  function ProjectThreadsPanel({ projectId }) {
+    const [threads,setThreads]=useState(null),[threadId,setThreadId]=useState('')
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const list=async()=>{
+      const rows=((await api('/threads/list?caseId='+encodeURIComponent(projectId)+'&kind=project')).threads)||[]
+      // R 侧存在性逐行核对（/v1/threads/:id 404 = 源会话已删，绑定行标 missing）。
+      const request=window.jusciteRuntimeRequest||window.dsGui.runtimeRequest
+      setThreads(await Promise.all(rows.map(async row=>{
+        let missing=false
+        try { const response=await request('/v1/threads/'+encodeURIComponent(row.thread_id),'GET'); missing=!response.ok && response.status===404 }
+        catch { missing=false }
+        return {...row,missing}
+      })))
+    }
+    useEffect(()=>{run(list)},[projectId])
+    const bind=()=>run(async()=>{await api('/threads/bind',{threadId:threadId.trim(),caseId:projectId,kind:'project'});setThreadId('');await list();setNotice('已绑定项目会话')})
+    const unbind=row=>run(async()=>{await api('/threads/unbind',{threadId:row.thread_id,caseId:projectId,kind:'project'});await list();setNotice('已解除会话关系（项目主档不变）')})
+    const rowText=row=>(row.title||'未命名会话')+' · '+row.thread_id+(row.missing?'（源会话已删，缺失关系）':row.archived?'（已归档）':'')
+    return h('section',{'data-project-threads':true,style:{border:'1px solid var(--ds-border)',borderRadius:6,padding:12,margin:'12px 0'}},
+      h('h3',{style:{margin:'0 0 6px',fontSize:14}},'项目会话'),
+      h('div',{className:'nonlit-actions'},
+        h('input',{'aria-label':'当前会话 ID',placeholder:'当前会话 ID（threadId）',value:threadId,onChange:e=>setThreadId(e.target.value),style:{...control,width:220}}),
+        button('绑定当前会话',bind,busy||!threadId.trim())),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      threads===null?h('p',{className:'nonlit-muted'},'正在读取项目会话…')
+        :threads.length===0?h('p',{className:'nonlit-muted'},'本项目还没有绑定的会话。')
+        :h('ul',null,threads.map(row=>h('li',{key:row.id,'data-project-thread':row.thread_id,'data-thread-missing':row.missing?'true':'false',className:'nonlit-actions'},
+          h('span',null,rowText(row)),
+          button(row.missing?'解除关系':'解绑',()=>unbind(row),busy,{'data-unbind-thread':row.thread_id})))))
+  }
+
+  // P13-W52（C014）：派生产物陈旧标注——/analysis/stale 按 requestId 对齐；stale:true 黄标
+  // 「原输入已变化」+原因；stale:null 灰标「未核」；stale:false 无标。刷新是显式动作
+  // （用户点按钮走现复核重跑路径），无自动重算，旧结果行仍可回查。
+  function StaleMarkChip({ mark, onRefresh, busy }) {
+    if (!mark || mark.stale === false) return null
+    return h('span',{className:'jd-actions','data-stale-chip':mark.stale===true?'stale':'unchecked',style:{display:'inline-flex',gap:6,alignItems:'center'}},
+      mark.stale===true
+        ?h('span',{style:{background:'#fff3b0',color:'#6b5300',padding:'1px 6px',borderRadius:4}},'原输入已变化'+(mark.reason?' · '+mark.reason:''))
+        :h('span',{style:{background:'#eef0f3',color:'#6b7280',padding:'1px 6px',borderRadius:4}},'未核'+(mark.reason?' · '+mark.reason:'')),
+      mark.stale===true&&button('刷新此产物',()=>onRefresh&&onRefresh(),busy,{'data-refresh-run':true}))
+  }
+
   function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent}={}) {
     const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[service,setService]=useState(null)
     const [cases,setCases]=useState([]),[clients,setClients]=useState([]),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[caseId,setCaseId]=useState(navigationTarget?.caseId||'')
@@ -3953,6 +4030,8 @@
         h(WorkerClassificationPanel,{key:'worker-classification',onAskAgent}),
         h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
+        h(NonlitCounts,{projectId:selected.project.id,key:'counts-'+selected.project.id}),
+        h(ProjectThreadsPanel,{projectId:selected.project.id,key:'threads-'+selected.project.id}),
         selected.project.case_id&&h(DiligencePanel,{project:selected.project,key:selected.project.id}),
         selected.project.case_id&&h(ProjectHandoff,{key:'handoff-'+selected.project.id+selected.project.case_id,project:selected.project,services:selected.services}),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),

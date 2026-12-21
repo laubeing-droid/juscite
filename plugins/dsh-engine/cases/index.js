@@ -171,7 +171,7 @@ import { mountIntentRoutes } from './assets/methods/intent-route/intent-service.
 export const name = 'juscite-cases'
 
 /** 工具面 + 同源 HTTP 读面（G2 柜台 connection.fetch）。 */
-import {createReviewMemoService} from './review-memo.js'
+import {createReviewMemoService,mountReviewMemo} from './review-memo.js'
 import {mountClosing} from './closing.js'
 import {mountWorkLogs} from './work-logs.js'
 import {scopedAudit} from './registry.js'
@@ -846,6 +846,8 @@ export function apply(ctx, config) {
   mountContacts(ctx, registry)
   mountRelations(ctx, registry, { apiRoute, json, evidenceStore, comms })
   mountCouriers(ctx,registry,evidenceStore)
+  // P13-W52（U0367）：审查工具字段纪律+台账登记骨架（生成 handler external 归 A0292 各领域工具）。
+  mountReviewMemo(ctx, registry, { apiRoute })
   // P13-W21（A0617/G026）：显式意图识别路由（规则段 + 0.6 阈值 + 能力映射，真实 modelText，可取消）。
   mountIntentRoutes(ctx, { registry })
   // P13-W19（A0757）：案件补充遥测聚合与按案清除（事件订阅 + cases 库式映射）；

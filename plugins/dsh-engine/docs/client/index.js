@@ -13735,7 +13735,7 @@ var init_ccount = __esm({
   }
 });
 
-// shell-source/node_modules/escape-string-regexp/index.js
+// shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js
 function escapeStringRegexp(string3) {
   if (typeof string3 !== "string") {
     throw new TypeError("Expected a string");
@@ -13743,7 +13743,7 @@ function escapeStringRegexp(string3) {
   return string3.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&").replace(/-/g, "\\x2d");
 }
 var init_escape_string_regexp = __esm({
-  "shell-source/node_modules/escape-string-regexp/index.js"() {
+  "shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js"() {
     init_define_import_meta_env();
   }
 });
@@ -13783,7 +13783,9 @@ function findAndReplace(tree, list4, options) {
       if (typeof value === "string") {
         value = value.length > 0 ? { type: "text", value } : void 0;
       }
-      if (value !== false) {
+      if (value === false) {
+        find2.lastIndex = position3 + 1;
+      } else {
         if (start2 !== position3) {
           add({ type: "text", value: node2.value.slice(start2, position3) });
         }
@@ -13794,10 +13796,6 @@ function findAndReplace(tree, list4, options) {
         }
         start2 = position3 + match[0].length;
         change = true;
-      }
-      if (value === false || match[0].length === 0) {
-        const code4 = node2.value.codePointAt(position3) || 0;
-        find2.lastIndex = position3 + (/[uv]/.test(find2.flags) && code4 > 65535 ? 2 : 1);
       }
       if (!find2.global) {
         break;
@@ -13897,13 +13895,14 @@ function gfmAutolinkLiteralToMarkdown() {
       },
       {
         character: ".",
-        before: "[Ww]{3}",
+        before: "[Ww]",
+        after: "[\\-.\\w]",
         inConstruct,
         notInConstruct
       },
       {
         character: ":",
-        before: "[PSps]",
+        before: "[ps]",
         after: "\\/",
         inConstruct,
         notInConstruct
@@ -14686,8 +14685,8 @@ function definition2(node2, _, state2, info) {
   subexit();
   if (
     // If there’s no url, or…
-    !node2.url || // If there are control characters, whitespace, or a leading `<`.
-    /^<|[\0- \u007F]/.test(node2.url)
+    !node2.url || // If there are control characters or whitespace.
+    /[\0- \u007F]/.test(node2.url)
   ) {
     subexit = state2.enter("destinationLiteral");
     value += tracker.move("<");
@@ -14820,29 +14819,25 @@ var init_encode_info = __esm({
 
 // shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js
 function htmlKind(value) {
-  let index3 = 0;
-  let code4 = value.charCodeAt(index3);
-  while (code4 === 9 || code4 === 32) {
-    code4 = value.charCodeAt(++index3);
-  }
-  if (code4 !== 60) return;
-  code4 = value.charCodeAt(++index3);
-  if (code4 === 33) {
-    code4 = value.charCodeAt(++index3);
-    if (code4 === 45) return 2;
-    if (code4 === 91) return 5;
-    if (asciiAlpha(code4)) return 4;
+  if (value.charCodeAt(0) !== 60) return;
+  const next = value.charCodeAt(1);
+  if (next === 33) {
+    const code5 = value.charCodeAt(2);
+    if (code5 === 45) return 2;
+    if (code5 === 91) return 5;
+    if (asciiAlpha(code5)) return 4;
     return;
   }
-  if (code4 === 63) return 3;
-  const closing = code4 === 47;
-  if (closing) code4 = value.charCodeAt(++index3);
+  if (next === 63) return 3;
+  const closing = next === 47;
+  const start2 = closing ? 2 : 1;
+  let end = start2;
+  let code4 = value.charCodeAt(end);
   if (!asciiAlpha(code4)) return;
-  const start2 = index3;
   while (code4 === 45 || asciiAlphanumeric(code4)) {
-    code4 = value.charCodeAt(++index3);
+    code4 = value.charCodeAt(++end);
   }
-  const name2 = value.slice(start2, index3).toLowerCase();
+  const name2 = value.slice(start2, end).toLowerCase();
   if (!closing && code4 !== 47 && htmlRawNames.includes(name2)) {
     return 1;
   }
@@ -15181,19 +15176,10 @@ function render(items, chosen, before, after) {
     const marker = sequence.charAt(0);
     const next = items[index3 + 1];
     const outsideBefore = previous3;
-    let outsideAfter = firstCharacter(
+    const outsideAfter = firstCharacter(
       next === void 0 ? after : typeof next === "string" ? next : chosen.get(next) || next.sequences[0]
     );
     const inside = render(item.children, chosen, sequence, sequence);
-    let end = inside.length;
-    while (end && inside[end - 1].value === "\\\n") end--;
-    const breaks = inside.splice(end);
-    if (breaks.length > 0) outsideAfter = "\\";
-    if (inside.length === 0) {
-      tokens.push(...breaks);
-      previous3 = "\n";
-      continue;
-    }
     const head = inside[0].value;
     const open = encodeInfo(
       outsideBefore.charCodeAt(outsideBefore.length - 1),
@@ -15212,13 +15198,11 @@ function render(items, chosen, before, after) {
       encode(tokens, false);
     }
     if (close.outside) encodeAfter = outsideAfter;
-    tokens.push(
-      { value: sequence, attention: item },
-      ...inside,
-      { value: sequence, attention: item },
-      ...breaks
-    );
-    previous3 = breaks.length > 0 ? "\n" : sequence.charAt(sequence.length - 1);
+    tokens.push({ value: sequence, attention: item }, ...inside, {
+      value: sequence,
+      attention: item
+    });
+    previous3 = sequence.charAt(sequence.length - 1);
   }
   return tokens;
 }
@@ -15381,8 +15365,8 @@ function image2(node2, _, state2, info) {
   subexit();
   if (
     // If there’s no url but there is a title…
-    !node2.url && node2.title || // If there are control characters, whitespace, or a leading `<`.
-    /^<|[\0- \u007F]/.test(node2.url)
+    !node2.url && node2.title || // If there are control characters or whitespace.
+    /[\0- \u007F]/.test(node2.url)
   ) {
     subexit = state2.enter("destinationLiteral");
     value += tracker.move("<");
@@ -15567,7 +15551,7 @@ function link2(node2, _, state2, info) {
   value += tracker.move(text9);
   subexit();
   value += tracker.move("](");
-  const enclose = /^<|[\0- \u007F]/.test(node2.url);
+  const enclose = /[\0- \u007F]/.test(node2.url);
   const last = info.before.charAt(info.before.length - 1);
   let title = node2.title || void 0;
   if (!title && !enclose && (last === "\n" || last === "\r")) {
@@ -31954,7 +31938,9 @@ var init_review_delivery = __esm({
 // plugins/dsh-engine/docs/client/docs-client.js
 var docs_client_exports = {};
 __export(docs_client_exports, {
-  default: () => docs_client_default
+  buildCaseNoteBody: () => buildCaseNoteBody,
+  default: () => docs_client_default,
+  saveAnswerToCaseNotes: () => saveAnswerToCaseNotes
 });
 module.exports = __toCommonJS(docs_client_exports);
 init_define_import_meta_env();
@@ -35151,6 +35137,7 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
   const [attachedFreeze, setAttachedFreeze] = useState10(null);
   const [sideMode, setSideMode] = useState10("read_only");
   const [runProjection, setRunProjection] = useState10(null);
+  const [noteDraft, setNoteDraft] = useState10(null);
   const attachedFreezeRef = useRef8(null);
   const revisionRunRef = useRef8(null);
   const toolOwnerRef = useRef8(null);
@@ -35455,13 +35442,19 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
           "article",
           { className: "jd-change", key: turn.id, "data-doc-chat-turn": turn.id, "data-turn-status": turn.status },
           h7("div", { className: "jd-change-meta" }, h7("strong", null, "\u56DE\u5408 " + turn.id), h7("span", null, turn.status + (turn.document && turn.document.revision ? " \xB7 \u5FEB\u7167 r" + turn.document.revision : ""))),
-          (turn.items || []).map((item) => h7(
+          (turn.items || []).map((item) => item.kind === "assistant_text" ? h7(
+            "div",
+            { key: item.id, "data-chat-item-kind": item.kind, className: "jd-actions" },
+            h7("p", { style: { flex: "1 1 auto", margin: "3px 0" } }, "\u7B54\uFF1A" + (item.text || item.message || item.displayText || "")),
+            h7("button", { type: "button", disabled: busy || !current, "data-save-case-note": turn.id, onClick: () => setNoteDraft({ text: String(item.text || item.message || item.displayText || "") }) }, "\u5B58\u4E3A\u6848\u4EF6\u5907\u6CE8")
+          ) : h7(
             "p",
             { key: item.id, "data-chat-item-kind": item.kind, className: item.kind === "assistant_reasoning" ? "jd-muted" : "" },
             ({ user_message: "\u95EE\uFF1A", assistant_text: "\u7B54\uFF1A", assistant_reasoning: "\u63A8\u7406\u6458\u8981\uFF08\u53EF\u89C1\uFF09\uFF1A", error: "\u9519\u8BEF\uFF1A" }[item.kind] || item.kind + "\uFF1A") + (item.text || item.message || item.displayText || "")
           ))
         ))
       ),
+      noteDraft && h7(CaseNoteDialog, { documentId: docId, revision, text: noteDraft.text, onClose: () => setNoteDraft(null) }),
       h7(
         "div",
         { "data-doc-chat-changes": true },
@@ -41796,6 +41789,84 @@ async function apiCases(path2, body) {
   if (!response.ok || value.ok === false) throw new Error(value.message || value.error || "\u6848\u4EF6\u57DF\u64CD\u4F5C\u672A\u5B8C\u6210");
   return value;
 }
+function buildCaseNoteBody(text9, documentId, revision) {
+  return String(text9 ?? "") + "\n\uFF08\u6765\u6E90\uFF1A\u6587\u4E66 " + documentId + " r" + revision + "\uFF09";
+}
+function CaseNoteDialog({ documentId, revision, text: text9, onClose }) {
+  const [keyword, setKeyword] = useState10("");
+  const [candidates2, setCandidates] = useState10(null);
+  const [selected, setSelected] = useState10(null);
+  const [busy, setBusy] = useState10(false);
+  const [error, setError] = useState10("");
+  const [notice, setNotice] = useState10("");
+  const search2 = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await apiCases("workbench/cases?limit=20" + (keyword.trim() ? "&q=" + encodeURIComponent(keyword.trim()) : ""));
+      setCandidates((result.cases || []).slice(0, 20));
+      if (!(result.cases || []).length) setError("\u6CA1\u6709\u5339\u914D\u6848\u4EF6\uFF0C\u8BF7\u6362\u5173\u952E\u8BCD");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!selected) {
+      setError("\u8BF7\u5148\u9009\u62E9\u6848\u4EF6");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await apiCases("notes/add", { caseId: selected.caseId, body: buildCaseNoteBody(text9, documentId, revision) });
+      setNotice("\u5DF2\u5B58\u4E3A\u6848\u4EF6\u529E\u6848\u7B14\u8BB0");
+    } catch (failure) {
+      setError(failure.message + "\uFF08\u6587\u672C\u4E0E\u6240\u9009\u6848\u4EF6\u5DF2\u4FDD\u7559\uFF0C\u53EF\u76F4\u63A5\u91CD\u8BD5\uFF09");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tail = (id) => String(id).slice(-6);
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5B58\u4E3A\u6848\u4EF6\u529E\u6848\u7B14\u8BB0", "data-case-note-dialog": true, style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 12, margin: "8px 0" } },
+    h7("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u5B58\u4E3A\u6848\u4EF6\u529E\u6848\u7B14\u8BB0"),
+    text9 && h7("pre", { "data-case-note-text": true, style: { whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto", font: "inherit", margin: "0 0 6px" } }, buildCaseNoteBody(text9, documentId, revision)),
+    h7(
+      "div",
+      { className: "jd-actions" },
+      h7("input", { type: "text", value: keyword, placeholder: "\u6848\u4EF6\u5173\u952E\u8BCD\uFF08\u6807\u9898/\u6848\u53F7\uFF09", "aria-label": "\u9009\u6848\u5173\u952E\u8BCD", style: { width: 200 }, onChange: (event) => setKeyword(event.target.value) }),
+      h7("button", { type: "button", disabled: busy, "data-case-note-search": true, onClick: search2 }, "\u641C\u7D22\u6848\u4EF6"),
+      selected && h7("span", { "data-case-note-selected": selected.caseId }, "\u5DF2\u9009\uFF1A" + (selected.caseNo || selected.title || "") + " \xB7 ID \u5C3E\u53F7 " + tail(selected.caseId)),
+      h7("button", { type: "button", disabled: busy, "data-case-note-save": true, onClick: save }, notice ? "\u518D\u6B21\u4FDD\u5B58" : "\u4FDD\u5B58"),
+      h7("button", { type: "button", disabled: busy, onClick: onClose }, "\u5173\u95ED")
+    ),
+    h7(
+      "div",
+      { "data-case-note-candidates": true },
+      candidates2 === null ? h7("p", { className: "jd-muted" }, "\u5148\u641C\u7D22\u5E76\u70B9\u9009\u4E00\u6761\u6848\u4EF6\uFF08\u5FC5\u987B\u660E\u786E\u9009\u6848\uFF0C\u540C\u540D\u6848\u6309 ID \u533A\u5206\uFF09\u3002") : candidates2.map((row) => h7(
+        "button",
+        { key: row.id, type: "button", disabled: busy, "data-case-note-pick": row.id, style: selected && selected.caseId === row.id ? { fontWeight: 700 } : void 0, onClick: () => {
+          setSelected({ caseId: row.id, caseNo: row.case_no || row.caseNo, title: row.title });
+          setError("");
+        } },
+        (row.title || "\u672A\u547D\u540D\u6848\u4EF6") + " \xB7 " + (row.case_no || row.caseNo || "\u65E0\u6848\u53F7") + " \xB7 ID \u5C3E\u53F7 " + tail(row.id)
+      ))
+    ),
+    error && h7("p", { className: "jd-error", role: "alert", "data-case-note-error": true }, error),
+    notice && h7("p", { className: "jd-notice", role: "status", "data-case-note-saved": true }, notice)
+  );
+}
+async function saveAnswerToCaseNotes({ documentId, revision, text: text9, chooseCase, saveNote }) {
+  const selected = await chooseCase();
+  if (!selected) return { ok: false, saved: false, reason: "\u8BF7\u5148\u9009\u62E9\u6848\u4EF6" };
+  const body = buildCaseNoteBody(text9, documentId, revision);
+  await saveNote({ caseId: selected.caseId, body });
+  return { ok: true, saved: true, caseId: selected.caseId, body };
+}
 function snapshotDecisionRows(snapshot) {
   const decisions = snapshot && typeof snapshot.decisions === "object" && snapshot.decisions ? Object.entries(snapshot.decisions) : [];
   if (!decisions.length) return [h7("p", { className: "jd-muted", key: "empty" }, "\u5FEB\u7167\u65E0\u72EC\u7ACB\u51B3\u5B9A\u8BB0\u5F55\u3002")];
@@ -45535,7 +45606,7 @@ function ExtractsPage({ api: api2, current } = {}) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}.jd-matrix-table-wrap{max-height:420px;overflow:auto;margin:8px 0}.jd-matrix-table{border-collapse:collapse;width:100%;font-size:12px}.jd-matrix-table th,.jd-matrix-table td{border:1px solid var(--ds-border);padding:4px 6px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.jd-matrix-table th{position:sticky;top:0;background:var(--ds-surface-card)}.jd-column-editor input,.jd-column-editor select,.jd-column-editor textarea{font:inherit;font-size:12px;margin:2px 4px 2px 0;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px}.jd-column-editor textarea{width:100%}.jd-matrix-cell-stale{background:#FFF7E0}.mc-cell{position:relative;font-size:12px;line-height:1.5}.mc-cell-row{display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer;padding:2px 4px;border-radius:4px}.mc-cell-row:hover{background:var(--ds-surface-subtle)}.mc-cell-collapsed{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc-flag{display:inline-flex;align-items:center;gap:2px;font-size:10px;padding:1px 5px;border-radius:9px;border:1px solid transparent;flex:none}.mc-flag-green{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-flag-grey{background:#EEF0F3;border-color:#AAB2BD;color:#4A5563}.mc-flag-yellow{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-flag-red{background:#FDECEA;border-color:#D99A94;color:#8E2620}.mc-flag-label{font-weight:600}.mc-cell-overlay{position:absolute;left:0;top:0;z-index:50;min-width:260px;max-width:520px;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;box-shadow:0 6px 18px rgba(0,0,0,.14)}.mc-cell-overlay-body{position:relative;padding:8px 12px 8px 8px;max-height:320px;overflow:auto}.mc-cell-overlay-footer{display:flex;justify-content:flex-end;padding:4px 8px;border-top:1px solid var(--ds-border)}.mc-see-details{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:11px;background:transparent;border:0;color:var(--ds-text-muted);cursor:pointer}.mc-expand-icon{width:12px;height:12px}.mc-pill{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;line-height:1.4;margin:0 2px}.mc-pill-yes{background:#E6F4EA;color:#1F5E35}.mc-pill-no{background:#FDECEA;color:#8E2620}.mc-pill-muted{background:#EEF0F3;color:#4A5563}.mc-pill-currency{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-0{background:#E8F0FE;color:#1B4B9A}.mc-pill-tag-1{background:#F3E8FD;color:#5B2A86}.mc-pill-tag-2{background:#FDE8F1;color:#8E2663}.mc-pill-tag-3{background:#FFF0E0;color:#8A4A12}.mc-pill-tag-4{background:#E0F5F2;color:#1F6057}.mc-pill-tag-5{background:#FFF7E0;color:#6E5510}.mc-pill-tag-6{background:#E8E9FD;color:#33347E}.mc-pill-tag-7{background:#FDE8E8;color:#8E2620}.mc-citation-marker{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#E3E6EA;color:#3C4652;font-size:9px;font-weight:600;margin:0 2px;vertical-align:super;cursor:pointer}.mc-citation-marker:hover{background:#CDD2D8}.mc-md-p{margin:0 0 4px}.mc-md-ul{list-style:disc;padding-left:16px;margin:2px 0}.mc-md-ol{list-style:decimal;padding-left:16px;margin:2px 0}.mc-md-code{background:#EEF0F3;padding:1px 3px;border-radius:3px;font-family:ui-monospace,monospace;font-size:11px}.mc-md-link{color:#1B4B9A;text-decoration:underline}.mc-cell-generating .mc-skeleton,.mc-skeleton{height:14px;width:100%;border-radius:4px;background:#EEF0F3;animation:mc-pulse 1.4s ease-in-out infinite}@keyframes mc-pulse{0%,100%{opacity:1}50%{opacity:.45}}.mc-cell-error{display:flex;align-items:center;gap:4px;color:#8E2620}.mc-error-icon{width:14px;height:14px}.mc-cell-pending,.mc-cell-empty{min-height:18px}.mc-verification{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--ds-border);color:var(--ds-text-muted);flex:none}.mc-verification-needs_review{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.mc-verification-ok{background:#E6F4EA;border-color:#7FA98B;color:#1F5E35}.mc-reasoning{margin-top:6px;font-size:11px;color:var(--ds-text-muted)}.mc-reasoning summary{cursor:pointer}.mc-stale{color:#8E2620}.mc-cell-citations-row{margin-top:4px}.jd-matrix-chat{margin-top:10px;border:1px solid var(--ds-border);border-radius:6px;padding:10px 12px}.jd-chat-ref{font:inherit;font-size:11px;padding:1px 5px;margin:0 2px;border-radius:8px;background:#E8F0FE;color:#1B4B9A;border:1px solid #B9CDF5;cursor:pointer}.jd-chat-ref-stale{background:#FFF7E0;border-color:#E0C97F;color:#6E5510}.jd-matrix-cell-located{outline:2px solid var(--ds-accent);outline-offset:-2px}.jd-matrix-cell-regen{font:inherit;font-size:10px;padding:1px 5px;margin-top:3px;border:1px solid var(--ds-border);border-radius:4px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

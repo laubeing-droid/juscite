@@ -43,6 +43,7 @@
     "upstream/prism/usagePolicy.mjs",
     "upstream/prism/LICENSE.txt",
     "upstream/prism/SOURCE.md",
+    "upstream/doc-heuristics/stale-rules.js",
     "contacts.js",
     "mail.js", "mail-layout.js", "review-memo.js", "case-output.js", "work-logs.js", "closing.js", "case-history.js",
     "mail-graph.js",

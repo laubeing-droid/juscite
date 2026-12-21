@@ -75,6 +75,8 @@ import { NamedApiError } from './index.js'
 import { CASE_COLUMNS, requireCalendarDate, caseBelongsToWorkspace } from './workbench.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
+// P13-W52（C014）：派生产物陈旧标记——静态六条规则纯匹配（本地 ruleVersion，不接云同步）。
+import { checkStale, RULE_VERSION } from './upstream/doc-heuristics/stale-rules.js'
 // P03-W13（A0587）：案件工作区 AGENTS.md 待办块同步走 butler 现有 syncCaseWorkspaceTodos
 // ——cases 建案/改名处经 businessRequest 触发但ler /tasks/workspace-sync（附属面
 // fail-silent，不阻断建案/改名主操作；待办清单以 butler 库为准，cases 不直读别家主库）。
@@ -649,7 +651,8 @@ function rowToConflict(r) {
 function rowToAiRequest(r) {
   return {
     id: r.id,
-    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || ['recognizeContract','reaggregate','case_profile_extract'].includes(r.kind) ? r.kind : 'autoFill'),
+    // P13-W52（U0367）：审查工具台账行（review_memo_start/classify_rows/refine）同面可读，kind 不再并成 autoFill。
+    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || ['recognizeContract','reaggregate','case_profile_extract','review_memo_start','classify_rows','refine'].includes(r.kind) ? r.kind : 'autoFill'),
     caseId: r.case_id, targetPath: r.target_path,
     status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || ['error','failed','aborted','stale','reviewed'].includes(r.status) ? r.status : 'pending',
     errorCode: r.error_code,
@@ -1994,7 +1997,8 @@ export class CasesRegistryStore {
     const requestId = typeof input?.requestId === 'string' ? input.requestId.trim() : ''
     if (!requestId) throw new NamedApiError('validation_error', 'AI复核需要 requestId')
     const row = this.db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(requestId)
-    if (!row || !['autoFill', 'analyzeImportFolder', 'recognizeContract'].includes(row.kind)) {
+    // P13-W52（U0367）：审查工具台账行（review_memo_start/classify_rows/refine）的采纳走同一复核写点。
+    if (!row || !['autoFill', 'analyzeImportFolder', 'recognizeContract', 'review_memo_start', 'classify_rows', 'refine'].includes(row.kind)) {
       throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
     }
     if (typeof input.id === 'string' && input.id && row.case_id && row.case_id !== input.id) {
@@ -2015,9 +2019,16 @@ export class CasesRegistryStore {
       reviewedAt: now,
       ...(input.usage ? { usage: input.usage } : {}),
     }
-    this.db
-      .prepare("UPDATE case_ai_requests SET result = ?, status = 'reviewed', updated_at = ? WHERE id = ?")
+    // P13-W52（U0367）：带 expectedRevision 的采纳是并发互斥写点——CAS（status 未归档才
+    // 能写）保证同台账行双窗复核只有一窗成功，另一窗 409；不带该字段的 W19 既有调用
+    // 保持无条件覆盖，行为零变化。
+    const guarded = Number.isSafeInteger(input.expectedRevision)
+    const updated = this.db
+      .prepare(`UPDATE case_ai_requests SET result = ?, status = 'reviewed', updated_at = ? WHERE id = ?${guarded ? " AND status != 'reviewed'" : ''}`)
       .run(JSON.stringify(result), now, requestId)
+    if (guarded && Number(updated.changes) !== 1) {
+      throw new NamedApiError('revision_conflict', '该产物已被另一窗口复核归档，不能重放旧版本', 409)
+    }
     this.appendAudit('ai.review', requestId, {
       caseId: input.id,
       decision: input.decision,
@@ -2252,6 +2263,40 @@ export function analysisAiRuns(cases, query = {}) {
   const total = Number(cases.db.prepare(`SELECT COUNT(*) AS n FROM case_ai_requests WHERE ${where}`).get(caseId).n)
   const rows = cases.db.prepare(`SELECT * FROM case_ai_requests WHERE ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`).all(caseId, limit, offset)
   return { runs: rows.map((row) => analysisRunRow(row, caseRow)), total, offset, limit }
+}
+
+/**
+ * P13-W52（C014）：派生产物陈旧标记读面——GET /analysis/stale 的 caseId-only sweep 分支
+ * （runId 分支＝P04-W05 单产物 reasons 读，注册点在 case-analysis.js：exact 路由单注册，
+ * 按 query 分支共用同一路由名）。对带输入谱系（result JSON inputs.evidenceIds
+ * [{id,revision}]）的 case_ai_requests 行逐条比对当前证据 revision：任一方向漂移即
+ * 「原输入已变化（列 file 名）」（迟到产物带实际输入版本提交后随旧源比同样标 stale）；
+ * 无谱系/登记证据已不存在/未知输入类型一律「未核」，不重算不冒充。静态六条规则纯匹配
+ * 零外呼零时钟（云同步明确不接）；旧结果版本保留，刷新由用户显式触发，本读面只读不改行。
+ */
+export function analysisStaleSweep(cases, evidenceStore, rawCaseId) {
+  const id = assertSafeCaseId(rawCaseId ?? '')
+  if (!cases.get(id)) throw new NamedApiError('not_found', `case not found: ${id}`, 404)
+  const liveEvidence = (evidenceId) => evidenceStore?.db
+    .prepare('SELECT name, revision FROM evidence_records WHERE id = ? AND case_id = ? AND deleted_at IS NULL')
+    .get(evidenceId, id) ?? null
+  const results = cases.listAiRequests({ caseId: id, limit: 200 }).map((row) => {
+    const registered = Array.isArray(row.result?.inputs?.evidenceIds)
+      ? row.result.inputs.evidenceIds.filter((item) => item && typeof item.id === 'string' && Number.isSafeInteger(item.revision))
+      : []
+    if (!registered.length) return { id: row.id, kind: row.kind, stale: null, reason: '未核：无输入谱系' }
+    const resolved = [], lost = []
+    for (const item of registered) {
+      const live = liveEvidence(item.id)
+      if (live) resolved.push({ id: item.id, name: live.name, revision: item.revision, current: live.revision, sourceType: 'file' })
+      else lost.push(item.id)
+    }
+    if (!resolved.length) return { id: row.id, kind: row.kind, stale: null, reason: '未核：登记证据已不存在' }
+    const mark = checkStale(row, resolved)
+    if (mark.stale === false && lost.length) return { id: row.id, kind: row.kind, stale: null, reason: '未核：登记证据已不存在' }
+    return { id: row.id, kind: row.kind, stale: mark.stale, reason: mark.reason }
+  })
+  return { results, ruleVersion: RULE_VERSION, scope: '静态规则匹配；旧结果版本保留，刷新由用户显式触发' }
 }
 
 // ===========================================================================
@@ -3139,6 +3184,20 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const b = await readBody(request)
     if (!b || typeof b !== 'object' || typeof b.requestId !== 'string' || !b.requestId.trim()) {
       throw new NamedApiError('validation_error', 'AI复核需要 requestId')
+    }
+    // P13-W52（U0367）：采纳带 expectedRevision 时校验材料版本——登记谱系的证据当前
+    // revision 与提交不符（旧 revision 重放/材料已换版）→ 409 conflict；台账行已按更
+    // 新版本复核归档后再重放同样 409。不带 expectedRevision 的 W19 既有调用零变化。
+    if (Number.isSafeInteger(b.expectedRevision)) {
+      const current = cases.getAiRequest(b.requestId)
+      if (!current) throw new NamedApiError('not_found', 'AI请求台账行不存在', 404)
+      if (current.status === 'reviewed') throw new NamedApiError('revision_conflict', '该产物已按当前版本复核归档，旧版本复核不能重放', 409)
+      const lineage = Array.isArray(current.result?.inputs?.evidenceIds) ? current.result.inputs.evidenceIds : []
+      for (const item of lineage) {
+        if (!item || typeof item.id !== 'string' || !Number.isSafeInteger(item.revision)) continue
+        const live = deps.evidenceStore?.db.prepare('SELECT revision FROM evidence_records WHERE id = ? AND deleted_at IS NULL').get(item.id)
+        if (live && live.revision !== b.expectedRevision) throw new NamedApiError('revision_conflict', '输入材料已换版，请重新预览后再采纳', 409)
+      }
     }
     return cases.recordAiReview(b)
   })

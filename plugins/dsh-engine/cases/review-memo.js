@@ -171,6 +171,11 @@ import {randomUUID,createHash} from 'node:crypto'
 import {reject} from './communication.js'
 import {assembleDocx,publishWord,originalWord} from './case-output.js'
 import {pdfRunner} from './evidence-segments.js'
+// P13-W52（U0367）：字段纪律面所需——created_by 走 W51 同款 access/status 回环；
+// caseId 经 registry 路径守卫；工具沿 DSH-REAL-01 的 defineTool→ctx.tools.register。
+import {businessRequest} from './leads.js'
+import {assertSafeCaseId} from './registry.js'
+import {defineTool} from '@deepseek-ai/dsh-tools'
 
 const memoHash=row=>createHash('sha256').update(JSON.stringify(row)).digest('hex')
 const conflict=()=>reject('memo_changed','原件、卷目、转录或页卡已换版，请重新生成',409)
@@ -365,4 +370,94 @@ export function createReviewMemoService(ctx,{comms,materialPages,defineTool}){
   ctx.effect(()=>async()=>{closing=true;for(const job of workers.values())if(!job.publishing)job.pause=true;await Promise.all([...workers.values()].map(j=>j.finished))})
   // P11-W56（A0292）：memo 工具面直调作业模块所需句柄；只加返回值，不改任何行为。
   return {dispatch}
+}
+
+// ── P13-W52（U0367）：审查工具字段纪律与台账登记骨架 ──
+// ReviewMemoStart/ClassifyRows/Refine 三工具在本包只做「字段纪律校验+台账登记」：
+// 生成 handler 归 A0292 各领域工具（external），本面不实现模型生成。抽样页如实回显
+// coverage:'pages' 不冒充全文；额外字段一律拒绝；classify 预览零材料写入，实际采纳走
+// POST /api/juscite-cases/ai-requests/review（W19 写点）带 expectedRevision（旧 revision
+// 409 conflict）；created_by 取可信操作上下文（access/status 登录身份，W51 同款），
+// 客户端字符串不当身份；caseId 必填，不沿 memo_generate legacy case=0。
+
+/** 三工具请求字段闭集（清单外键一律 validation_error 拒绝）。 */
+export const REVIEW_MEMO_FIELDS = {
+  review_memo_start: ['caseId', 'materialUid', 'pageStart', 'pageEnd', 'volumeIds'],
+  classify_rows: ['caseId', 'materialUid', 'pageStart', 'pageEnd', 'volumeIds'],
+  refine: ['caseId', 'requestId', 'instruction'],
+}
+
+/** body 出现字段清单外的键即拒绝，并列明字段名。 */
+export function assertAllowedFields(tool, body) {
+  const allowed = REVIEW_MEMO_FIELDS[tool]
+  if (!allowed) throw reject('validation_error', `未知审查工具：${tool}`, 400)
+  const extra = Object.keys(body ?? {}).filter(key => !allowed.includes(key))
+  if (extra.length) throw reject('validation_error', `工具 ${tool} 不接受额外字段：${extra.join(',')}`, 400)
+}
+
+const positiveInt = value => Number.isSafeInteger(value) && value >= 1
+
+/** 字段纪律：闭集校验后归一化；返回三工具统一的可登记形状。 */
+export function assertReviewMemoFields(tool, body, cases) {
+  assertAllowedFields(tool, body)
+  if (!body || typeof body !== 'object') throw reject('validation_error', '请提供请求字段', 400)
+  const caseId = assertSafeCaseId(body.caseId)
+  if (!cases.get(caseId)) throw reject('not_found', '案件不存在', 404)
+  if (tool === 'refine') {
+    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : ''
+    const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : ''
+    if (!requestId) throw reject('validation_error', 'refine 须带已登记的 requestId', 400)
+    if (!instruction) throw reject('validation_error', 'refine 须带 instruction（改写要求）', 400)
+    return { caseId, requestId, instruction }
+  }
+  const materialUid = typeof body.materialUid === 'string' ? body.materialUid.trim() : ''
+  if (!materialUid) throw reject('validation_error', '须带材料 ID（materialUid）', 400)
+  if (!positiveInt(body.pageStart) || !positiveInt(body.pageEnd)) throw reject('validation_error', 'pageStart/pageEnd 须为正整数', 400)
+  if (body.pageStart > body.pageEnd) throw reject('validation_error', `页范围倒置：pageStart ${body.pageStart} > pageEnd ${body.pageEnd}（抽样页须如实声明）`, 400)
+  if (!Array.isArray(body.volumeIds) || body.volumeIds.some(id => typeof id !== 'string')) {
+    throw reject('validation_error', 'volumeIds 须为字符串数组；空数组=明确「不限卷」', 400)
+  }
+  return { caseId, materialUid, pageStart: body.pageStart, pageEnd: body.pageEnd, volumeIds: body.volumeIds }
+}
+
+/**
+ * 挂审查工具三件（字段纪律+台账登记；生成 handler external 归 A0292）。
+ * @param ctx cases 插件注册上下文。
+ * @param {{cases: object}} registry mountRegistryFace 返回值（cases=台账 store）。
+ * @param {{apiRoute?: Function}} [options] 采纳写点走既有 W19 /ai-requests/review（registry.js），
+ *   本挂载不再另开 HTTP 路由；apiRoute 形参按接线签名保留。
+ */
+export function mountReviewMemo(ctx, { cases }, { apiRoute } = {}) {
+  const register = async (tool, args, exec) => {
+    const fields = assertReviewMemoFields(tool, args, cases)
+    // created_by：access/status 登录身份（W51 同款）；单机/合成环境无认证面时按本机身份
+    // 记 local——绝不采纳请求方字符串（字段闭集已拒绝 createdBy 等冒名字段）。
+    let createdBy = 'local'
+    try {
+      const status = await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status', undefined, ctx.connection.requestHeaders?.() ?? {}, exec?.signal)
+      if (status?.authenticated === true && String(status.username ?? '').trim()) createdBy = String(status.username).trim()
+    } catch (error) { /* 无 workspace 认证面（本机单人模式）→ 本机身份 */ }
+    const row = cases.createAiRequest(tool, { caseId: fields.caseId, targetPath: 'review-memo' })
+    cases.db.prepare('UPDATE case_ai_requests SET result=? WHERE id=?')
+      .run(JSON.stringify({ createdBy, tool, request: fields }), row.id)
+    if (tool === 'refine') return { requestId: row.id, registered: true, createdBy }
+    // 抽样页限制如实回显；空 volumeIds=「不限卷」并显式回显。
+    return { requestId: row.id, registered: true, coverage: 'pages', pageStart: fields.pageStart, pageEnd: fields.pageEnd,
+      ...(fields.volumeIds.length ? { volumeIds: fields.volumeIds } : { explicitUnboundedVolumes: true }) }
+  }
+  const pageFields = {
+    caseId: { type: 'string', required: true }, materialUid: { type: 'string', required: true },
+    pageStart: { type: 'integer', required: true }, pageEnd: { type: 'integer', required: true },
+    volumeIds: { type: 'array' },
+  }
+  ctx.tools.register(defineTool({ name: 'review_memo_start', policy: 'on-request',
+    description: '登记阅卷起稿请求（字段纪律校验+台账登记；抽样页如实回显，不冒充全文；本面不生成正文）。',
+    parameters: pageFields, execute: (args, exec) => register('review_memo_start', args, exec) }))
+  ctx.tools.register(defineTool({ name: 'classify_rows', policy: 'on-request',
+    description: '登记材料行分类预览（只记 pending 台账行，零材料写入；实际采纳须律师经复核写点确认）。',
+    parameters: pageFields, execute: (args, exec) => register('classify_rows', args, exec) }))
+  ctx.tools.register(defineTool({ name: 'refine', policy: 'on-request',
+    description: '登记对已预览产物的改写要求（字段纪律校验+台账登记，不改材料）。',
+    parameters: { caseId: { type: 'string', required: true }, requestId: { type: 'string', required: true }, instruction: { type: 'string', required: true } },
+    execute: (args, exec) => register('refine', args, exec) }))
 }

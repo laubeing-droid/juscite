@@ -12,7 +12,7 @@ import {NamedApiError} from './index.js'
 // P13-W23：现有 GET /analysis/runs 路由由 P04-W05/W06 注册；P13-W23 的
 // case_ai_requests 运行页并入同一响应（runs/total/offset/limit），避免 G2 exact
 // 路由重复注册冲突（见 P13-W23 回传偏差说明）。
-import {analysisAiRuns} from './registry.js'
+import {analysisAiRuns,analysisStaleSweep} from './registry.js'
 
 
 export function mountCaseAnalysis({comms,evidenceStore,evPaths,workbench}){
@@ -503,7 +503,12 @@ function analysisWorkspace(comms,evidenceStore,evPaths,workbench){
     const row=await recover(read(caseId,runId),signal,actor)
     return {run:view(row),payload:JSON.parse(row.payload_json),recovery:row.recovery}
   })
-  route('stale','GET',async({caseId,runId},actor,signal)=>({reasons:await staleReasons(read(caseId,runId),signal)}))
+  // P13-W52（C014）：/analysis/stale 双分支共用单注册（exact 路由不可重复登记）——
+  // 带 runId＝P04-W05 单产物 reasons 读；仅 caseId＝派生产物台账 sweep（registry.js
+  // analysisStaleSweep：静态六条规则纯匹配，未核不冒充，刷新显式）。
+  route('stale','GET',async(input,actor,signal)=>input.runId
+    ?{reasons:await staleReasons(read(input.caseId,input.runId),signal)}
+    :analysisStaleSweep(cases,evidenceStore,input.caseId))
   route('trace','GET',({caseId,runId})=>{
     const run=view(read(caseId,runId))
     const events=db.prepare("SELECT id AS event_id,kind,created_at,payload_json FROM audit_events WHERE subject=? AND kind LIKE 'case.analysis.%' ORDER BY created_at,rowid").all(runId)

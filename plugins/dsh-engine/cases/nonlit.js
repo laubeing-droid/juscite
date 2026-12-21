@@ -36,7 +36,16 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     db.exec('BEGIN IMMEDIATE')
     try { const value=write();db.exec('COMMIT');return value } catch(error) { db.exec('ROLLBACK');throw error }
   }
-  const detail = id => ({project:project(id),services:db.prepare('SELECT * FROM nonlit_services WHERE project_id=? ORDER BY created_at DESC,id').all(id)})
+  // P13-W52（K0449）：项目关联计数——能读的域给真实计数，读不到的域一律带原因标
+  // 「未读取」，不报 0 冒充。documents/matrices 等拥有者读面接入前恒为不可用。
+  const counts = id => {
+    const parent=project(id)
+    let mailThreads
+    try { mailThreads={available:true,total:db.prepare('SELECT COUNT(*) AS n FROM case_mail_threads WHERE case_id=?').get(parent.case_id).n} }
+    catch (error) { mailThreads={available:false,reason:'邮件面未挂载'} }
+    return {mailThreads,documents:{available:false,reason:'文书目录计数由 A1011 文书目录读面接入'},matrices:{available:false,reason:'矩阵计数由矩阵拥有者读面接入'}}
+  }
+  const detail = id => ({project:project(id),services:db.prepare('SELECT * FROM nonlit_services WHERE project_id=? ORDER BY created_at DESC,id').all(id),counts:counts(id)})
   const route=(path,methods,handler)=>ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-cases/nonlit'+path,methods,requestBody:'buffered',async fetch(request){
     try {
       if(request.signal.aborted)throw invalid('操作已取消，未保存')
@@ -95,6 +104,8 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     cases.appendAudit(row?'nonlit.service.update':'nonlit.service.create',id,{projectId:parent.id,caseId:parent.case_id,status:value.status})
     return detail(parent.id)
   }))
+  // P13-W52（K0449）：列表页批量显示关联计数；detail 本体其余不变。
+  route('/counts',['GET','HEAD'],request=>counts(new URL(request.url).searchParams.get('id')))
   // ── P02-W14（A0334）跨国用工扩张子记录：挂同一事项/同一 DB/同一认证面，不另建项目核。──
   // country/roles/headcount/owner/due/source/depends_on 稳定 ID（源 schema 缺依赖字段，具名补齐）；
   // EOR/实体只存决策因素与问题，不给 break-even/国别法律答案；简报可草拟/导出/回收答复核销，发送人工控制。

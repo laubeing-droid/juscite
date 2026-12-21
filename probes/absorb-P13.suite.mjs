@@ -24844,3 +24844,201 @@ section('P13-W41', '截图选择器交互脚本与样式（随 P11 截图闭包�
     assert.deepEqual(pixelRect, { x: 630, y: 162, width: 720, height: 486 }, '副屏 origin=-1920 与 150% 物理图换算正确');
   }
 });
+
+section('P13-W52', '项目域与非诉薄补：项目关联计数、项目会话、审查工具字段纪律、文书页备注存案、产物陈旧标记', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  // ── C014 转录件六条规则纯函数合成断言（不触网）──
+  const { FALLBACK_RULES, getAffectedSnapshots, checkStale, RULE_VERSION, derivedSnapshotOf } = await import('../plugins/dsh-engine/cases/upstream/doc-heuristics/stale-rules.js')
+  assert.equal(FALLBACK_RULES.length, 6)
+  assert.ok(FALLBACK_RULES.every(r => r.productRuleVersion === 'local-1.0'))
+  for (const subtype of ['timeline', 'keyFacts', 'legalRelationship']) assert.deepEqual(getAffectedSnapshots('skillOutput', subtype), ['analysis_summary'])
+  assert.deepEqual([...getAffectedSnapshots('file')].sort(), ['analysis_summary', 'evidence_summary'])
+  assert.deepEqual(getAffectedSnapshots('evidenceItem'), ['evidence_summary'])
+  assert.deepEqual(getAffectedSnapshots('document'), ['draft_summary'])
+  assert.deepEqual(getAffectedSnapshots('skillOutput'), [])
+  assert.deepEqual(getAffectedSnapshots('unknownKind'), [])
+  assert.equal(RULE_VERSION, 'local-1.0')
+  assert.equal(derivedSnapshotOf({ id: 'r', kind: 'recognizeContract', result: null }), 'analysis_summary')
+  assert.equal(derivedSnapshotOf({ id: 'r', kind: 'recognizeContract', result: { snapshot: 'draft_summary' } }), 'draft_summary')
+  const fileInput = over => ({ id: 'ev1', name: '合同扫描件.pdf', revision: 2, current: 2, sourceType: 'file', ...over })
+  const staleRow = kind => ({ id: 'r', kind, result: null })
+  assert.deepEqual(checkStale(staleRow('recognizeContract'), [fileInput()]), { stale: false, reason: '', affectedRule: null }, '一致行无标')
+  const changed = checkStale(staleRow('recognizeContract'), [fileInput({ current: 3 })])
+  assert.equal(changed.stale, true, 'file 输入变化 → analysis_summary 类 stale')
+  assert.match(changed.reason, /原输入已变化/)
+  assert.match(changed.reason, /合同扫描件\.pdf/)
+  assert.equal(changed.affectedRule, 'file')
+  assert.equal(checkStale(staleRow('recognizeContract'), [fileInput({ current: 1 })]).stale, true, '迟到产物随旧源比同样标 stale')
+  assert.equal(checkStale(staleRow('recognizeContract'), [fileInput({ sourceType: 'evidenceItem', current: 3 })]).stale, false, 'evidenceItem 变化不标 analysis_summary 类')
+  const unknownInput = checkStale(staleRow('recognizeContract'), [fileInput({ sourceType: 'skillOutput', current: 3 })])
+  assert.equal(unknownInput.stale, null, '未知输入类型标未核不重算')
+  assert.match(unknownInput.reason, /未核：未知输入类型/)
+  const documentInput = checkStale(staleRow('recognizeContract'), [fileInput({ sourceType: 'document', current: 3 })])
+  assert.equal(documentInput.stale, null, '文书版本读面未接前 document 输入未核')
+  assert.match(documentInput.reason, /未核：文书版本读面未接入/)
+  assert.equal(checkStale({ id: 'r', kind: 'mystery', result: null }, [fileInput({ current: 3 })]).stale, null, '未知产物类型未核')
+
+  // ── 真实插件挂载隔离（counts/绑定/三工具/stale/采纳/备注存案）──
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'cases', extra(req, res, url) {
+    const reply = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); return true }
+    if (url.pathname === '/v1/dsh/plugin-api/api/juscite-workspace/access/status') return reply({ authenticated: true, username: '合成律师' })
+    if (url.pathname.startsWith('/v1/threads/')) {
+      const thread = rig.store.getThread(url.pathname.split('/').at(-1))
+      return thread ? reply(thread) : reply({ message: '合成线程不存在' }, 404)
+    }
+    return false
+  } })
+  try {
+    const { api, request } = rig
+    const db = new DatabaseSync(join(rig.root, 'registry.db'))
+    const ev = new DatabaseSync(join(rig.root, 'evidence.db'))
+    const caseInput = { title: '同名案甲', party: '合成委托人', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '' }
+    const caseA = (await api('/workbench/save', caseInput)).case.id
+    const caseB = (await api('/workbench/save', caseInput)).case.id
+    const projA = (await api('/nonlit/save', { title: '项目A', party_name: '合成方', kind: 'nonlit', status: 'active', case_id: caseA })).project.id
+    const projB = (await api('/nonlit/save', { title: '项目B', party_name: '合成方', kind: 'nonlit', status: 'active', case_id: caseB })).project.id
+    // A 关联案 2 条 case_mail_threads → counts 真实计数
+    for (let i = 0; i < 2; i++) db.prepare("INSERT INTO case_mail_threads(id,account_id,root_message_id,subject,case_id,created_at,updated_at) VALUES(?,'acc',?,'合成邮件',?,1,1)").run('mt-w52-' + i, 'rm-w52-' + i, caseA)
+    const counts = await api('/nonlit/counts?id=' + projA)
+    assert.equal(counts.mailThreads.available, true, '邮件线程计数面可用')
+    assert.equal(counts.mailThreads.total, 2, 'A 邮件线程=2 真实计数')
+    assert.equal(counts.documents.available, false, 'documents 未读取不报 0')
+    assert.match(counts.documents.reason, /文书目录/)
+    assert.equal(counts.matrices.available, false, 'matrices 未读取不报 0')
+    assert.match(counts.matrices.reason, /矩阵/)
+    assert.equal((await api('/nonlit/item?id=' + projA)).counts.mailThreads.total, 2, 'detail 本体带 counts')
+    assert.equal((await request('/nonlit/counts?id=nonlit_missing')).status, 404, 'counts 对不存在项目 404')
+    assert.equal((await api('/nonlit/counts?id=' + projB)).mailThreads.total, 0, '切换对象计数不串（B 案 0 条）')
+    // 项目会话：A/B 各绑 1 条真实线程；绑定不存在的项目 404
+    rig.store.createThread({ id: 'ta-w52', title: 'A会话', status: 'idle', mode: 'agent' })
+    rig.store.createThread({ id: 'tb-w52', title: 'B会话', status: 'idle', mode: 'agent' })
+    await api('/threads/bind', { caseId: projA, threadId: 'ta-w52', kind: 'project', title: '项目A会话' })
+    await api('/threads/bind', { caseId: projB, threadId: 'tb-w52', kind: 'project', title: '项目B会话' })
+    assert.equal((await request('/threads/bind', { caseId: 'nonlit_missing', threadId: 'ta-w52', kind: 'project' })).status, 404, '绑定项目不存在的 ID 404')
+    // B 名下 R 侧已删的幽灵绑定行
+    db.prepare("INSERT INTO case_threads(thread_id,case_id,kind,title,created_at,updated_at) VALUES('ghost-w52',?,'project','幽灵绑定',1,1)").run(projB)
+    const listA = (await api('/threads/list?caseId=' + projA + '&kind=project')).threads
+    const listB = (await api('/threads/list?caseId=' + projB + '&kind=project')).threads
+    assert.equal(listA.length, 1, 'A 只列真实绑定 1 条')
+    assert.equal(listA[0].thread_id, 'ta-w52')
+    assert.equal(listB.length, 2, 'B 列 2 条（真实+幽灵）')
+    assert.ok(listB.some(r => r.thread_id === 'ghost-w52'), '缺失关系行在列')
+    // 对 B 的缺失行解除关系；解绑只去关系，项目主档不变
+    await api('/threads/unbind', { caseId: projB, threadId: 'ghost-w52', kind: 'project' })
+    assert.equal((await api('/threads/list?caseId=' + projB + '&kind=project')).threads.length, 1, '解除缺失关系后只剩真实绑定')
+    assert.equal((await api('/nonlit/item?id=' + projB)).project.id, projB, '解绑后项目主档不变')
+    // 重启恢复：绑定关系落库
+    await rig.reopen()
+    assert.equal((await api('/threads/list?caseId=' + projA + '&kind=project')).threads.length, 1, '重启后绑定关系落库可读')
+    // 三工具字段纪律
+    const casesOwner = 'juscite.bridge.juscite-cases'
+    const started = await rig.tool('review_memo_start', { caseId: caseA, materialUid: 'ev-w52', pageStart: 1, pageEnd: 3, volumeIds: [] }, casesOwner)
+    assert.equal(started.coverage, 'pages', '抽样页如实回显 coverage:pages 不冒充全文')
+    assert.equal(started.explicitUnboundedVolumes, true, '空 volumeIds 回显 explicitUnboundedVolumes:true')
+    await assert.rejects(() => rig.tool('review_memo_start', { caseId: caseA, materialUid: 'ev-w52', pageStart: 1, pageEnd: 2, volumeIds: [], createdBy: '冒名身份' }, casesOwner), /不接受额外字段：createdBy/, '额外字段 400 且列明字段名（冒名字段进不来）')
+    await assert.rejects(() => rig.tool('classify_rows', { caseId: caseA, materialUid: 'ev-w52', pageStart: 3, pageEnd: 2, volumeIds: [] }, casesOwner), /页范围倒置/, 'pageStart>pageEnd 400')
+    await assert.rejects(() => rig.tool('classify_rows', { caseId: 'case_missing', materialUid: 'ev-w52', pageStart: 1, pageEnd: 2, volumeIds: [] }, casesOwner), /案件不存在/, 'caseId 必填且须为真实案件')
+    const classify = await rig.tool('classify_rows', { caseId: caseA, materialUid: 'ev-w52', pageStart: 2, pageEnd: 2, volumeIds: ['v1'] }, casesOwner)
+    assert.equal(classify.registered, true, 'classify 预览登记 pending 台账行')
+    await assert.rejects(() => rig.tool('refine', { caseId: caseA, requestId: classify.requestId }, casesOwner), /instruction/, 'refine 缺 instruction 400')
+    const refined = await rig.tool('refine', { caseId: caseA, requestId: classify.requestId, instruction: '按卷核对重点重述' }, casesOwner)
+    assert.equal(refined.registered, true)
+    const classifyRow = db.prepare('SELECT * FROM case_ai_requests WHERE id = ?').get(classify.requestId)
+    assert.equal(JSON.parse(classifyRow.result).createdBy, '合成律师', '台账 created_by 来自登录身份而非请求字符串')
+    // 合成证据（已确认语义 revision=2）及其派生台账行 + 无谱系旧行
+    ev.prepare("INSERT INTO evidence_records(id,case_id,fid,name,detail,revision,created_at,updated_at) VALUES('ev-w52',?,'f-w52','合同扫描件.pdf','{}',2,1,1)").run(caseA)
+    const evidenceRevision = () => ev.prepare('SELECT revision FROM evidence_records WHERE id = ?').get('ev-w52').revision
+    assert.equal(evidenceRevision(), 2, 'classify 预览零材料写入（证据 revision 不变）')
+    db.prepare("INSERT INTO case_ai_requests(id,kind,case_id,target_path,status,result,created_at,updated_at) VALUES('aireq-w52-lineage','recognizeContract',?,'review-memo','pending',?,1,1)").run(caseA, JSON.stringify({ inputs: { evidenceIds: [{ id: 'ev-w52', revision: 2 }] } }))
+    db.prepare("INSERT INTO case_ai_requests(id,kind,case_id,target_path,status,result,created_at,updated_at) VALUES('aireq-w52-nolineage','recognizeContract',?,'review-memo','pending',NULL,1,1)").run(caseA)
+    const staleById = async id => (await api('/analysis/stale?caseId=' + caseA)).results.find(r => r.id === id)
+    assert.equal((await staleById('aireq-w52-lineage')).stale, false, '一致行无标')
+    const noLineage = await staleById('aireq-w52-nolineage')
+    assert.equal(noLineage.stale, null, '无谱系行灰标未核')
+    assert.match(noLineage.reason, /未核/)
+    // 改证据正文（不 reconfirm）→ revision+1 → 派生行黄标「原输入已变化」并列 file 名
+    ev.prepare('UPDATE evidence_records SET revision = revision + 1 WHERE id = ?').run('ev-w52')
+    const staleMark = await staleById('aireq-w52-lineage')
+    assert.equal(staleMark.stale, true, '输入变化后派生行黄标 stale')
+    assert.match(staleMark.reason, /原输入已变化/)
+    assert.match(staleMark.reason, /合同扫描件\.pdf/, 'reason 列 file 名')
+    assert.equal(db.prepare('SELECT status FROM case_ai_requests WHERE id = ?').get('aireq-w52-lineage').status, 'pending', '刷新是显式动作，台账行未被自动改写')
+    assert.ok((await api('/analysis/runs?caseId=' + caseA)).runs.some(r => r.id === 'aireq-w52-lineage'), '旧结果行仍可回查')
+    const staleScope = await api('/analysis/stale?caseId=' + caseA)
+    assert.equal(staleScope.ruleVersion, 'local-1.0', '本地 ruleVersion 标注（不接云）')
+    assert.match(staleScope.scope, /刷新由用户显式触发/)
+    // 登记证据已不存在 → 未核
+    db.prepare("INSERT INTO case_ai_requests(id,kind,case_id,target_path,status,result,created_at,updated_at) VALUES('aireq-w52-unknown','recognizeContract',?,'review-memo','pending',?,1,1)").run(caseA, JSON.stringify({ inputs: { evidenceIds: [{ id: 'ev-gone', revision: 1 }] } }))
+    const unknownRow = await staleById('aireq-w52-unknown')
+    assert.equal(unknownRow.stale, null, '未知输入类型（证据不存在）标未核不重算')
+    assert.equal((await request('/analysis/stale?caseId=case_missing')).status, 404, 'stale 读面对不存在案件 404')
+    // 采纳写点（W19）：旧 revision → 409；并发双窗仅一窗成功；复核归档后重放 → 409
+    db.prepare("INSERT INTO case_ai_requests(id,kind,case_id,target_path,status,result,created_at,updated_at) VALUES('aireq-w52-adopt','recognizeContract',?,'review-memo','pending',?,1,1)").run(caseA, JSON.stringify({ inputs: { evidenceIds: [{ id: 'ev-w52', revision: 2 }] } }))
+    assert.equal((await request('/ai-requests/review', { requestId: 'aireq-w52-adopt', decision: 'adopted', expectedRevision: 2 })).status, 409, 'confirmed+旧 revision 返回 conflict（材料已换版）')
+    db.prepare("INSERT INTO case_ai_requests(id,kind,case_id,target_path,status,result,created_at,updated_at) VALUES('aireq-w52-race','recognizeContract',?,'review-memo','pending',?,1,1)").run(caseA, JSON.stringify({ inputs: { evidenceIds: [{ id: 'ev-w52', revision: 3 }] } }))
+    const race = await Promise.all([1, 2].map(() => request('/ai-requests/review', { requestId: 'aireq-w52-race', decision: 'adopted', expectedRevision: 3 })))
+    assert.deepEqual(race.map(r => r.status).sort(), [200, 409], '同 revision 双窗仅一窗成功')
+    assert.equal((await request('/ai-requests/review', { requestId: 'aireq-w52-race', decision: 'adopted', expectedRevision: 3 })).status, 409, '复核归档后重放旧版本 409')
+    // 不带 expectedRevision 的 W19 既有调用零变化
+    const adoptedPreview = await api('/ai-requests/review', { requestId: classify.requestId, decision: 'edited', finalText: '按卷重述' })
+    assert.equal(adoptedPreview.status, 'reviewed', 'W19 原路径行为不变')
+    // 备注存案（K0505）：同名两案各自存入正确案件（notes 按 caseId 隔离），正文带来源行
+    const noteBody = '本案合同以书面形式订立。\n（来源：文书 doc-w52 r2）'
+    await api('/notes/add', { caseId: caseA, body: noteBody })
+    await api('/notes/add', { caseId: caseB, body: noteBody })
+    const notesA = (await api('/workbench/case?id=' + caseA)).notes
+    const notesB = (await api('/workbench/case?id=' + caseB)).notes
+    assert.equal(notesA.length, 1, 'A 案 1 条备注')
+    assert.equal(notesB.length, 1, 'B 案 1 条备注')
+    assert.notEqual(notesA[0].id, notesB[0].id, 'notes 按 caseId 隔离不混案')
+    assert.match(notesA[0].body, /来源：文书 doc-w52 r2/, '正文带文书来源行')
+    assert.equal(notesB[0].caseId, caseB, '同名案按 ID 各自存入正确案件')
+    // 取消/中止：abort 后无写入
+    const abort = new AbortController(); abort.abort()
+    await assert.rejects(() => fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/notes/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ caseId: caseA, body: '中止稿' }), signal: abort.signal }), undefined, '中止请求不发成功')
+    assert.equal(((await api('/workbench/case?id=' + caseA)).notes).length, 1, 'abort 后无写入')
+    // 存案目标案件必须真实（非法案件 404，原案备注不变＝失败不落库）
+    assert.equal((await request('/notes/add', { caseId: 'case_missing', body: noteBody })).status, 404, '存案目标案件必须真实')
+    assert.equal(((await api('/workbench/case?id=' + caseA)).notes).length, 1, '失败后原案备注不变')
+    // 回归 K0442：list_documents 语义按 caseId 列材料不混案
+    await rig.api('/documents/create', { title: 'A案合成文书', caseId: caseA, content: 'A 案材料' }, 'docs')
+    await rig.api('/documents/create', { title: 'B案合成文书', caseId: caseB, content: 'B 案材料' }, 'docs')
+    const docsA = (await rig.api('/documents?caseId=' + caseA, undefined, 'docs')).documents
+    const docsB = (await rig.api('/documents?caseId=' + caseB, undefined, 'docs')).documents
+    assert.equal(docsA.length, 1, 'A 案材料清单只含 A 案文书')
+    assert.equal(docsA[0].case_id, caseA)
+    assert.equal(docsB.length, 1, 'B 案材料清单只含 B 案文书')
+    assert.equal(docsB[0].case_id, caseB)
+    // 回归 K0403：非诉卡片入口打开原事项 ID（同事项主档/服务记录不变）
+    const matter = await api('/nonlit/item?id=' + projA)
+    assert.equal(matter.project.id, projA)
+    assert.ok(Array.isArray(matter.services), '非诉入口返回同事项主档与服务记录')
+    // 客户端源与构建产物结构标记（选案对话框/未选案不发请求/断网保留重试/未读取不报 0/陈旧标注）
+    const docsSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    assert.match(docsSource, /请先选择案件/, '未选案不发请求（对话框拦截文案在源）')
+    assert.match(docsSource, /来源：文书/, '正文自动附文书来源行')
+    assert.match(docsSource, /文本与所选案件已保留，可直接重试/, '网络错误保留文本与所选案可重试')
+    assert.match(docsSource, /存为案件备注/, '文书页回答区入口按钮在源')
+    assert.match(docsSource, /notes\/add/, '存案走现 /notes/add（客户备注独立身份，不建新库）')
+    const casesSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    assert.match(casesSource, /未读取（'/, 'documents/matrices 显示「未读取（原因）」不显示 0')
+    assert.match(casesSource, /nonlit\/counts/, '计数条走 /nonlit/counts')
+    assert.match(casesSource, /data-project-threads/, '项目会话块在源')
+    assert.match(casesSource, /解除关系/, '缺失关系行显示解除关系')
+    assert.match(casesSource, /data-stale-chip/, '分析面板陈旧标注 chips 在源')
+    assert.match(casesSource, /原输入已变化/, '黄标文案在源')
+    assert.match(casesSource, /刷新此产物/, '显式刷新按钮在源')
+    const builtCases = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.match(builtCases, /data-nonlit-counts/, '构建产物含计数条结构')
+    assert.match(builtCases, /data-project-thread/, '构建产物含项目会话结构')
+    assert.match(builtCases, /data-stale-chip/, '构建产物含陈旧标注结构')
+    assert.match(builtCases, /case-nonlit/, 'K0403 非诉卡片入口标记仍在产物')
+    const builtDocs = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    assert.match(builtDocs, /data-case-note-dialog/, '构建产物含选案存案对话框结构')
+    console.log('P13-W52 counts/project-threads/three-tool discipline/stale marks/notes PASS')
+  } finally { await rig.close() }
+})

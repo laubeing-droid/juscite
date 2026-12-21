@@ -81566,21 +81566,38 @@ function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken
   const [error, setError] = useState22("");
   const [notice2, setNotice] = useState22("");
   const [busy, setBusy] = useState22(false);
+  const [staleMarks, setStaleMarks] = useState22({});
   const sectionRef = useRef19(null);
   const seq = useRef19(0);
   const load = async (nextOffset = offset) => {
     const token = ++seq.current;
     setError("");
     try {
-      const [ov, rv] = await Promise.all([
+      const [ov, rv, sv] = await Promise.all([
         request("/analysis/overview?id=" + encodeURIComponent(caseId)),
-        request("/analysis/runs?caseId=" + encodeURIComponent(caseId) + "&limit=" + PAGE + (nextOffset > 0 ? "&offset=" + nextOffset : ""))
+        request("/analysis/runs?caseId=" + encodeURIComponent(caseId) + "&limit=" + PAGE + (nextOffset > 0 ? "&offset=" + nextOffset : "")),
+        request("/analysis/stale?caseId=" + encodeURIComponent(caseId))
       ]);
       if (token !== seq.current) return;
       setOverview(ov);
       setRuns(rv);
+      setStaleMarks(Object.fromEntries((sv && sv.results || []).map((row10) => [row10.id, row10])));
     } catch (e) {
       if (token === seq.current) setError(e.message);
+    }
+  };
+  const refreshRun = async (row10) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await request("/extraction/reaggregate", { caseId });
+      setNotice("\u5DF2\u63D0\u4EA4\u663E\u5F0F\u91CD\u8DD1\uFF08" + row10.id + " \u6240\u5728\u5206\u6790\u65CF\uFF09\uFF1B\u65E7\u7ED3\u679C\u7248\u672C\u4FDD\u7559\u53EF\u56DE\u67E5\u3002");
+      await load(offset);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
   useEffect19(() => {
@@ -81666,6 +81683,7 @@ function AnalysisOverviewPanel({ caseId, api: requestApi, onOpenCase, focusToken
           h22("strong", null, row10.kind),
           h22("span", { "data-run-badge": row10.status }, ANALYSIS_STATUS_LABEL[row10.status] || row10.status),
           stale && h22("span", { "data-run-stale-badge": true, style: { background: "#fff3b0", color: "#6b5300", padding: "1px 6px", borderRadius: 4 } }, "\u8F93\u5165\u5DF2\u53D8\u5316"),
+          h22(StaleMarkChip, { mark: staleMarks[row10.id], onRefresh: () => refreshRun(row10), busy }),
           row10.published && h22("span", { "data-run-published": true }, "\u5DF2\u53D1\u5E03\u5B9A\u7A3F"),
           h22("span", { style: { color: color.muted } }, new Date(row10.createdAt).toLocaleString()),
           button8(open ? "\u6536\u8D77" : "\u5C55\u5F00", () => setExpanded(open ? "" : row10.id), false, { "data-run-toggle": row10.id }),
@@ -83616,6 +83634,102 @@ function ProjectHandoff({ project, services }) {
     preview && h22("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 350, overflow: "auto" } }, preview)
   );
 }
+function NonlitCounts({ projectId }) {
+  const [counts, setCounts] = useState22(null), [error, setError] = useState22("");
+  useEffect19(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const value = await api("/nonlit/counts?id=" + encodeURIComponent(projectId));
+        if (alive) setCounts(value.counts ?? value);
+      } catch (e) {
+        if (alive) setError(e.message);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [projectId]);
+  const cell = (key2, row10) => row10 && row10.available ? h22("span", { "data-nonlit-count": key2 }, "\u90AE\u4EF6\u7EBF\u7A0B " + (row10.total ?? 0) + " \u6761") : h22("span", { "data-nonlit-count": "unread-" + key2, title: row10 && row10.reason || "" }, "\u672A\u8BFB\u53D6\uFF08" + (row10 && row10.reason || "\u539F\u56E0\u672A\u7ED9\u51FA") + "\uFF09");
+  return h22(
+    "div",
+    { "data-nonlit-counts": true, style: { display: "flex", gap: 12, flexWrap: "wrap", margin: "8px 0" } },
+    error ? h22("span", { role: "alert", style: { color: color.danger } }, "\u8BA1\u6570\u672A\u8BFB\u53D6\uFF08" + error + "\uFF09") : counts ? [cell("mailThreads", counts.mailThreads), cell("documents", counts.documents), cell("matrices", counts.matrices)] : h22("span", { className: "nonlit-muted" }, "\u6B63\u5728\u8BFB\u53D6\u5173\u8054\u8BA1\u6570\u2026")
+  );
+}
+function ProjectThreadsPanel({ projectId }) {
+  const [threads, setThreads] = useState22(null), [threadId, setThreadId] = useState22("");
+  const [busy, setBusy] = useState22(false), [error, setError] = useState22(""), [notice2, setNotice] = useState22("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const list = async () => {
+    const rows = (await api("/threads/list?caseId=" + encodeURIComponent(projectId) + "&kind=project")).threads || [];
+    const request = window.jusciteRuntimeRequest || window.dsGui.runtimeRequest;
+    setThreads(await Promise.all(rows.map(async (row10) => {
+      let missing = false;
+      try {
+        const response = await request("/v1/threads/" + encodeURIComponent(row10.thread_id), "GET");
+        missing = !response.ok && response.status === 404;
+      } catch {
+        missing = false;
+      }
+      return { ...row10, missing };
+    })));
+  };
+  useEffect19(() => {
+    run(list);
+  }, [projectId]);
+  const bind = () => run(async () => {
+    await api("/threads/bind", { threadId: threadId.trim(), caseId: projectId, kind: "project" });
+    setThreadId("");
+    await list();
+    setNotice("\u5DF2\u7ED1\u5B9A\u9879\u76EE\u4F1A\u8BDD");
+  });
+  const unbind = (row10) => run(async () => {
+    await api("/threads/unbind", { threadId: row10.thread_id, caseId: projectId, kind: "project" });
+    await list();
+    setNotice("\u5DF2\u89E3\u9664\u4F1A\u8BDD\u5173\u7CFB\uFF08\u9879\u76EE\u4E3B\u6863\u4E0D\u53D8\uFF09");
+  });
+  const rowText = (row10) => (row10.title || "\u672A\u547D\u540D\u4F1A\u8BDD") + " \xB7 " + row10.thread_id + (row10.missing ? "\uFF08\u6E90\u4F1A\u8BDD\u5DF2\u5220\uFF0C\u7F3A\u5931\u5173\u7CFB\uFF09" : row10.archived ? "\uFF08\u5DF2\u5F52\u6863\uFF09" : "");
+  return h22(
+    "section",
+    { "data-project-threads": true, style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 12, margin: "12px 0" } },
+    h22("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u9879\u76EE\u4F1A\u8BDD"),
+    h22(
+      "div",
+      { className: "nonlit-actions" },
+      h22("input", { "aria-label": "\u5F53\u524D\u4F1A\u8BDD ID", placeholder: "\u5F53\u524D\u4F1A\u8BDD ID\uFF08threadId\uFF09", value: threadId, onChange: (e) => setThreadId(e.target.value), style: { ...control2, width: 220 } }),
+      button8("\u7ED1\u5B9A\u5F53\u524D\u4F1A\u8BDD", bind, busy || !threadId.trim())
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    threads === null ? h22("p", { className: "nonlit-muted" }, "\u6B63\u5728\u8BFB\u53D6\u9879\u76EE\u4F1A\u8BDD\u2026") : threads.length === 0 ? h22("p", { className: "nonlit-muted" }, "\u672C\u9879\u76EE\u8FD8\u6CA1\u6709\u7ED1\u5B9A\u7684\u4F1A\u8BDD\u3002") : h22("ul", null, threads.map((row10) => h22(
+      "li",
+      { key: row10.id, "data-project-thread": row10.thread_id, "data-thread-missing": row10.missing ? "true" : "false", className: "nonlit-actions" },
+      h22("span", null, rowText(row10)),
+      button8(row10.missing ? "\u89E3\u9664\u5173\u7CFB" : "\u89E3\u7ED1", () => unbind(row10), busy, { "data-unbind-thread": row10.thread_id })
+    )))
+  );
+}
+function StaleMarkChip({ mark, onRefresh, busy }) {
+  if (!mark || mark.stale === false) return null;
+  return h22(
+    "span",
+    { className: "jd-actions", "data-stale-chip": mark.stale === true ? "stale" : "unchecked", style: { display: "inline-flex", gap: 6, alignItems: "center" } },
+    mark.stale === true ? h22("span", { style: { background: "#fff3b0", color: "#6b5300", padding: "1px 6px", borderRadius: 4 } }, "\u539F\u8F93\u5165\u5DF2\u53D8\u5316" + (mark.reason ? " \xB7 " + mark.reason : "")) : h22("span", { style: { background: "#eef0f3", color: "#6b7280", padding: "1px 6px", borderRadius: 4 } }, "\u672A\u6838" + (mark.reason ? " \xB7 " + mark.reason : "")),
+    mark.stale === true && button8("\u5237\u65B0\u6B64\u4EA7\u7269", () => onRefresh && onRefresh(), busy, { "data-refresh-run": true })
+  );
+}
 function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState22([]), [selected2, setSelected] = useState22(null), [form2, setForm] = useState22(null), [service, setService] = useState22(null);
   const [cases, setCases] = useState22([]), [clients, setClients] = useState22([]), [query2, setQuery] = useState22(""), [kind, setKind] = useState22(""), [status, setStatus] = useState22(""), [caseId, setCaseId] = useState22(navigationTarget?.caseId || "");
@@ -83749,6 +83863,8 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       h22("p", { className: "nonlit-muted" }, `\u670D\u52A1\u671F\u95F4 ${selected2.project.started_on || "\u672A\u767B\u8BB0"} \u81F3 ${selected2.project.ended_on || "\u672A\u767B\u8BB0"} \xB7 ${selected2.project.owner || "\u627F\u529E\u4EBA\u672A\u767B\u8BB0"}`),
       h22("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.scope),
       h22("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.notes),
+      h22(NonlitCounts, { projectId: selected2.project.id, key: "counts-" + selected2.project.id }),
+      h22(ProjectThreadsPanel, { projectId: selected2.project.id, key: "threads-" + selected2.project.id }),
       selected2.project.case_id && h22(DiligencePanel, { project: selected2.project, key: selected2.project.id }),
       selected2.project.case_id && h22(ProjectHandoff, { key: "handoff-" + selected2.project.id + selected2.project.case_id, project: selected2.project, services: selected2.services }),
       h22("div", { className: "nonlit-actions", style: { marginTop: 24 } }, h22("h2", null, "\u670D\u52A1\u8BB0\u5F55"), button8("\u767B\u8BB0\u670D\u52A1", () => setService({ title: "", body: "", service_on: "", minutes: "", status: "open" }), busy)),
