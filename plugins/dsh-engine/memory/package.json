@@ -23,10 +23,8 @@
     "legacy/",
     "client/",
     "upstream/MemOS",
-    "LICENSE.txt",
     "SOURCE.md",
-    "cordis.patch.yml",
-    "README.md"
+    "cordis.patch.yml"
   ],
   "license": "MIT",
   "dsh": {

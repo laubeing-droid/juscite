@@ -117,7 +117,15 @@ function gen() {
     '# 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包',
     `# ${files.length} files, ${totalBytes} bytes`,
   ];
-  for (const rel of files) lines.push(`${sha256File(p(rel))}  ${rel}`);
+  const byTarget = new Map();
+  for (const rel of files) {
+    const hash = sha256File(p(rel));
+    const target = toRepoRel(appDirFaceOf(rel)).toLowerCase();
+    const previous = byTarget.get(target);
+    if (previous && previous.hash !== hash) die(`asset_target_conflict: ${previous.rel} / ${rel} → ${target}`);
+    byTarget.set(target, { rel, hash });
+    lines.push(`${hash}  ${rel}`);
+  }
   mkdirSync(HASHES, { recursive: true });
   writeFileSync(ASSETS_SHA, lines.join('\n') + '\n', 'utf8');
 

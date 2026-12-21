@@ -12,6 +12,7 @@
  *       ③新 app.asar 体积与基线同量级（±15%）。
  * 注意：产物哈希基线重建与 E-3 业主裁定联动（FIX-14 红线），本脚本不改任何哈希档案。
  */
+import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ const OUT_ASAR = p('packaging', 'out', 'lite-app.asar');
 const OUT_UNPACKED = p('packaging', 'out', 'lite-app.asar.unpacked');
 const APP_ASAR = p('packaging', 'out', 'app-dir', 'resources', 'app.asar');
 const APP_UNPACKED = p('packaging', 'out', 'app-dir', 'resources', 'app.asar.unpacked');
-const ASAR_CLI = join(fileURLToPath(new URL('../../../.tools', import.meta.url)), 'node_modules', '@electron', 'asar', 'bin', 'asar.mjs');
+const ASAR_CLI = asarCli(join(fileURLToPath(new URL('../../../.tools', import.meta.url)), 'node_modules', '@electron', 'asar', 'bin', 'asar.mjs'));
 // 基线九项 unpack glob（construction-log §⑧：juscite/vendor/@napi-rs/@openai/
 // better-sqlite3/bindings/file-uri-to-path/jszip/pdf-parse 全外置）。
 // P11-W52 A1036：追加 node-pty——PTY 原生 ConPTY 原件（prebuild 的 windows
@@ -37,7 +38,7 @@ const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,
 const BASELINE_ASAR_BYTES = 171_467_122; // docs/internal/VERIFICATION.md r2 正本口径（同量级参照，非门禁）
 
 function sh(file, args) {
-  execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  execFileSync(file, args, { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
 /** robocopy 镜像同步（exit <8 视为成功，口径同 packaging/scripts/robocopy-step.ps1）。 */
@@ -89,19 +90,39 @@ execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mj
 const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
   ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
   : null;
-mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
-stageSandbox?.(join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine', 'workspace', 'vendor', 'native'));
+const pluginStage = join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine');
+const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox });
+verifyPluginDependencies(pluginStage);
+console.log('[stage-plugins]', JSON.stringify(plugins));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
+mirror(p('runtime', 'dsh-shims'), join(pluginStage, 'node_modules'));
 
 // 2. 重打 asar（独立 lite 暂存名：不动历史 new-app.asar——它可能被索引器锁住，
 //    且作为首轮重打产物有留档价值；清自身旧产物防 unpacked 残留混入）
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
 sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 // 3. app-dir 原位刷新（asar 单文件 copy + unpacked 镜像）
+const BASELINE_EFFECTIVE = (() => {
+  const f = p('packaging', 'out', 'repack-baseline.json');
+  if (existsSync(f)) {
+    const j = JSON.parse(readFileSync(f, 'utf8'));
+    if (typeof j.baselineAsarBytes === 'number' && Number.isFinite(j.baselineAsarBytes) && j.baselineAsarBytes > 0) {
+      return { bytes: j.baselineAsarBytes, source: '（override: repack-baseline.json）' };
+    }
+    console.warn(`[repack-lite] repack-baseline.json 存在但 baselineAsarBytes 非正数——用缺省常数 ${BASELINE_ASAR_BYTES}`);
+  }
+  return { bytes: BASELINE_ASAR_BYTES, source: '' };
+})();
+const asarBytes = statSync(OUT_ASAR).size;
+const drift = ((asarBytes - BASELINE_EFFECTIVE.bytes) / BASELINE_EFFECTIVE.bytes) * 100;
+if (Math.abs(drift) > 15) throw new Error(`asar size out of band: ${asarBytes} vs baseline ${BASELINE_EFFECTIVE.bytes} (${drift.toFixed(2)}%)`);
+
 copyFileSync(OUT_ASAR, APP_ASAR);
 mirror(OUT_UNPACKED, APP_UNPACKED);
+verifyPluginStage(pluginStage, join(APP_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 // 4. 后验对账
 const srcFiles = listFiles(OUT_UNPACKED);
@@ -118,10 +139,6 @@ for (const f of listFiles(DIST)) {
   }
   checked += 1;
 }
-const asarBytes = statSync(APP_ASAR).size;
-const drift = ((asarBytes - BASELINE_ASAR_BYTES) / BASELINE_ASAR_BYTES) * 100;
-if (Math.abs(drift) > 15) throw new Error(`asar size out of band: ${asarBytes} vs baseline ${BASELINE_ASAR_BYTES} (${drift.toFixed(2)}%)`);
-
 const h = createHash('sha256').update(readFileSync(APP_ASAR)).digest('hex');
 writeFileSync(p('packaging', 'out', 'repack-lite-last.json'), JSON.stringify({ asarBytes, sha256: h, unpackedFiles: srcFiles.length, distFilesChecked: checked, at: new Date().toISOString() }, null, 2));
 console.log(`REPACK-LITE-OK app.asar=${asarBytes}B (drift ${drift.toFixed(+2)}%) sha256=${h} unpacked=${srcFiles.length} dist-byte-equal=${checked}`);

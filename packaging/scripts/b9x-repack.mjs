@@ -5,6 +5,7 @@
  * staging/runtime dist 逐文件字节全等）→ 原位刷新 app-dir/resources/app.asar +
  * unpacked 全树镜像。非批次分发门禁脚本（NSIS/zip 重出走 electron-builder）。
  */
+import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -18,7 +19,7 @@ const ASAR_SRC = p('packaging', 'out', 'asar-src');
 const APP_RES = p('packaging', 'out', 'app-dir', 'resources');
 const OUT_ASAR = p('packaging', 'out', 'b9x-app.asar');
 const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
-const ASAR_CLI = '<local>/1.法律工作区/juscite工作区/.tools/node_modules/@electron/asar/bin/asar.mjs';
+const ASAR_CLI = asarCli('<local>/1.法律工作区/juscite工作区/.tools/node_modules/@electron/asar/bin/asar.mjs');
 // repack-lite 基线九项 unpack glob（construction-log §⑧）
 const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
 const BASELINE_ASAR_BYTES = 78_557_839; // 2026-12-04 source candidate: original MiSans fonts embedded, unused root deps removed; measured header/content comparison in current VERIFICATION.
@@ -37,7 +38,7 @@ const BASELINE_EFFECTIVE = (() => {
   return { bytes: BASELINE_ASAR_BYTES, source: '' };
 })();
 
-const sh = (file, args) => execFileSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+const sh = (file, args) => execFileSync(file, args, { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
 /** robocopy 镜像同步（口径同 repack-lite.mjs：exit <8 视为成功）。#122 步2：
  *  自家插件池+DSH shim 两树随包（UNPACK_GLOB 已含 'juscite'，重打自动解出真盘；
  *  清单解析链=serve-entry 包内缺省探测；dsh-shims 落 juscite/ 命中 dshShimsRoot
@@ -66,6 +67,16 @@ const byteEqual = (a, b) => Buffer.compare(readFileSync(a), readFileSync(b)) ===
 if (!existsSync(join(ASAR_SRC, 'juscite', 'dist', 'cli', 'serve-entry.js'))) throw new Error('asar-src dist missing');
 if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found: ${ASAR_CLI}`);
 
+// #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
+const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
+  ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
+  : null;
+execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mjs'), '--package-root', join(ASAR_SRC, 'juscite')],
+  { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+const pluginStage = join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine');
+const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox });
+verifyPluginDependencies(pluginStage);
+console.log('[stage-plugins]', JSON.stringify(plugins));
 // Native video/PDF dependencies are separate from the plugin mirror and Office site-packages.
 execFileSync(p('packaging', 'assets-src', 'office-runtime', 'python', 'python.exe'),
   ['-I', '-B', '-X', 'utf8', p('packaging', 'scripts', 'stage-watermark.py'),
@@ -73,13 +84,6 @@ execFileSync(p('packaging', 'assets-src', 'office-runtime', 'python', 'python.ex
   { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
 
 await import('./stage-interview-runtime.mjs').then(m => m.stageInterviewRuntime(APP_RES));
-
-// #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
-const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
-  ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
-  : null;
-mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
-stageSandbox?.(join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine', 'workspace', 'vendor', 'native'));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
 // Resolve our bundled plugins' compatibility imports without copying their
 // immutable payloads into the user profile on every launch. External plugins
@@ -95,6 +99,7 @@ for (const name of ['@earendil-works/pi-codemode', 'quickjs-wasi']) {
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
 sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 const stagedDist = listFiles(join(ASAR_SRC, 'juscite', 'dist'));
 const unpackedDist = listFiles(join(OUT_UNPACKED, 'juscite', 'dist'));
@@ -126,6 +131,8 @@ try {
   const code = e?.status ?? 99;
   if (code >= 8) throw new Error(`robocopy /MIR failed: exit ${code}`);
 }
+
+verifyPluginStage(pluginStage, join(APP_RES, 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine'));
 
 // #93 落点4：托盘 icon 落位（组管线一处 copy 黑白主标）。trayIconPath() 三候选中
 // 打包态可满足的是候选2字面路径 <resources>/app.asar.unpacked/resources/icon.png

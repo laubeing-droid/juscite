@@ -103,6 +103,9 @@
     "upstream/opencontracts/**",
     "upstream/doc-bridge/**",
     "vendor",
+    "LICENSE-case-ref.txt",
+    "LICENSE.mike.txt",
+    "NOTICE-case-ref.txt",
     "cordis.patch.yml",
     "README.md"
   ],

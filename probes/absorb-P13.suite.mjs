@@ -25042,3 +25042,185 @@ section('P13-W52', '项目域与非诉薄补：项目关联计数、项目会话
     console.log('P13-W52 counts/project-threads/three-tool discipline/stale marks/notes PASS')
   } finally { await rig.close() }
 })
+section('P13-W140','两线共享白名单、私有件与链接拒绝、版本口径和隔离解包件绑定',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {spawnSync}=await import('node:child_process')
+  const {mkdtempSync,readFileSync,realpathSync,writeFileSync,rmSync,mkdirSync,copyFileSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join,dirname,resolve,relative,isAbsolute}=await import('node:path')
+  const tmp=mkdtempSync(join(process.env.JUSCITE_PROBE_DATA_ROOT||tmpdir(),'release-stage-'))
+  try{
+    const guard=join(tmp,'offline.cjs')
+    writeFileSync(guard,`const net=require('node:net'),connect=net.Socket.prototype.connect
+      net.Socket.prototype.connect=function(...args){
+        const a=Array.isArray(args[0])?args[0]:args
+        if((a[0]?.host??a[1])!=='127.0.0.1'&&!a[0]?.path)throw Error('stage_offline')
+        return connect.apply(this,args)
+      }
+      require('node:assert').throws(()=>net.Socket.prototype.connect({host:'example.invalid'}),/stage_offline/)
+      const cp=require('node:child_process')
+      for(const method of ['spawn','spawnSync','execFileSync']){
+        const start=cp[method]
+        cp[method]=(name,args,opts)=>start(name,args,{...opts,windowsHide:true})
+      }
+      require('node:module').syncBuiltinESMExports()`)
+    const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(?:systemroot|windir|comspec|path|programfiles|processor_architecture)$/i.test(k)))
+    Object.assign(env,{TEMP:tmp,TMP:tmp,HOME:tmp,USERPROFILE:tmp,LOCALAPPDATA:tmp,APPDATA:tmp,
+      NODE_OPTIONS:'--require="'+guard.replaceAll('\\','/')+'"',npm_config_cache:join(tmp,'cache'),JUSCITE_SKIP_LOCAL_ENV:'1'})
+    const run=(args,cwd=process.cwd(),status=0)=>{
+      const r=spawnSync(process.execPath,args,{env,cwd,windowsHide:true,encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024})
+      const text=r.stdout+'\n'+r.stderr
+      assert.equal(r.status,status,String(r.error||'')+text.slice(-2600))
+      return text
+    }
+    const read=p=>readFileSync(p,'utf8')
+    // Real generator and staging commands, synthetic locked engine. A stale second source must not overwrite the baseline.
+    const assetRoot=join(tmp,'asset-check')
+    const asset=(path,data)=>{
+      const file=join(assetRoot,path);mkdirSync(dirname(file),{recursive:true});writeFileSync(file,data)
+    }
+    const gen='packaging/scripts/gen-assets-manifest.mjs', stageBuiltin='packaging/scripts/stage-anonymizer-runtime.mjs'
+    for (const file of [gen,stageBuiltin]) asset(file,read(file))
+    asset('packaging/repack/electron-builder.yml','electronVersion: 45.5.0\n')
+    const engine='packaging/assets-src/anonymizer-runtime/'
+    for(const pkg of ['dsh-bundle','packages/engine'])asset(engine+pkg+'/package.json',JSON.stringify({name:'synthetic',version:'1.0.0'}))
+    asset(engine+'python/lcc/LICENSE.txt','fixture')
+    const code=engine+'packages/engine/test.mjs'
+    asset(code,'export default "initial"')
+    run([stageBuiltin,'--builtin','--record-source'],assetRoot)
+    run([gen,'gen'],assetRoot)
+    const baseline=join(assetRoot,'packaging/hashes/assets.sha256'),original=read(baseline)
+    asset(code,'export default "new"')
+    assert.match(run([gen,'gen'],assetRoot,1),/asset_target_conflict/)
+    assert.equal(read(baseline),original)
+    run([stageBuiltin],assetRoot)
+    assert.equal(read(join(assetRoot,'vendor/anonymizer-runtime/packages/engine/test.mjs')),'export default "new"')
+    run([gen,'gen'],assetRoot)
+    assert.notEqual(read(baseline),original)
+    assert.match(run([gen,'verify'],assetRoot),/ASSETS-VERIFY-OK/)
+    console.log('asset dual-source conflict, baseline retention, builtin refresh and verify PASS')
+    const tests=run(['packaging/scripts/stage-plugins.mjs','--selftest'])
+    for(const name of ['staging_private_file_error','staging_escape_error','damaged vendor detection PASS'])assert.ok(tests.includes(name))
+    console.log(tests.trim())
+    for(const name of ['b9x-repack','repack-lite']){
+      const script=read('packaging/scripts/'+name+'.mjs')
+      const stage=script.indexOf('await stagePlugins('),pack=script.indexOf("[ASAR_CLI, 'pack'")
+      assert.ok(script.indexOf('apply-pi-sdk-patches.mjs')>0 && stage>script.indexOf('apply-pi-sdk-patches.mjs') && pack>stage)
+      assert.doesNotMatch(script,/mirror\(p\('plugins', 'dsh-engine'\)/)
+      assert.ok(script.indexOf('verifyPluginDependencies(pluginStage)')<pack && script.indexOf('verifyPluginDependencies(pluginStage)')>stage)
+      assert.ok(script.indexOf('verifyPluginStage(pluginStage, join(OUT_UNPACKED')>pack)
+      assert.equal(script.match(/verifyPluginStage\(pluginStage,/g).length,2)
+    }
+    const stack='probes/probe-d1-stack-lock.mjs',pkg='packaging/out/asar-src/package.json'
+    for(const file of [stack,pkg,'tools/stack-lock.json','runtime/package.json','shell-source/package.json','packaging/repack/electron-builder.yml','packaging/hashes/opencode.exe.sha256']){
+      const to=join(tmp,file);mkdirSync(dirname(to),{recursive:true});copyFileSync(file,to)
+    }
+    const face='packaging/out/app-dir/resources/app.asar.unpacked/juscite/node_modules/better-sqlite3/'
+    for(const file of ['package.json','prebuilds/win32-x64.node']){
+      const to=join(tmp,face,file);mkdirSync(dirname(to),{recursive:true});copyFileSync('runtime/node_modules/better-sqlite3/'+file,to)
+    }
+    assert.match(run([stack],tmp),/ALL PASS/)
+    for(const [file,code] of [[pkg,'SL-3'],['shell-source/package.json','SL-6']]){
+      const v=JSON.parse(read(file))
+      if(file===pkg)v.version='0.0.0-mismatch'
+      else v.dependencies.electron='0.0.0-mismatch'
+      writeFileSync(join(tmp,file),JSON.stringify(v))
+      const negative=run([stack],tmp,1)
+      assert.ok(negative.includes('FAIL ['+code+']')&&negative.includes('1 FAILED'))
+      copyFileSync(file,join(tmp,file))
+    }
+    console.log('K0578 isolated stack lock + two single-field disagreements PASS')
+    const target=process.env.JUSCITE_VERIFY_PLUGIN_TREE
+    if(!target){
+      console.log('NOT_RUN: 未提供 JUSCITE_VERIFY_PLUGIN_TREE，逐线实际 ASAR 挂载与合成重启另测')
+      return
+    }
+    const tree=realpathSync(target)
+    assert.match(tree.replaceAll('\\','/'),/\.asar\.unpacked\/juscite$/)
+    assert.ok([resolve('packaging/out'),process.env.JUSCITE_PROBE_DATA_ROOT||tmpdir()].some(root=>{
+      const rel=relative(realpathSync(root),tree);return rel&&!rel.startsWith('..')&&!isAbsolute(rel)
+    }))
+    const plugins=join(tree,'plugins/dsh-engine')
+    assert.deepEqual(JSON.parse(read(join(plugins,'plugins.json'))),JSON.parse(read('plugins/dsh-engine/plugins.json')))
+    const {verifyPluginDependencies,verifyPluginStage}=await import('../packaging/scripts/stage-plugins.mjs')
+    const staging=resolve(tree,tree.replaceAll('\\','/').endsWith('/app-dir/resources/app.asar.unpacked/juscite')?'../../../..':'../..','asar-src/juscite/plugins/dsh-engine')
+    verifyPluginStage(staging,plugins)
+    verifyPluginDependencies(plugins)
+    Object.assign(env,{DSH_HOME:join(tmp,'dsh'),JUSCITE_DATA_DIR:join(tmp,'runtime'),JUSCITE_CASES_DIR:join(tmp,'engine'),JUSCITE_CASES_REGISTRY_DB:join(tmp,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(tmp,'files'),JUSCITE_CLIENTS_BOOK_DB:join(tmp,'clients.db'),JUSCITE_EVIDENCE_DB:join(tmp,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(tmp,'evidence'),JUSCITE_DOCS_DB:join(tmp,'docs.db'),JUSCITE_PATENT_DB:join(tmp,'patent.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-stage',JUSCITE_SKILLS_CUSTOM_ROOT:join(tmp,'skills'),JUSCITE_SKILLS_TRASH_ROOT:join(tmp,'trash'),JUSCITE_SKILL_ROOTS:join(tmp,'roots')})
+    const mount=async()=>{
+      const {default:assert}=await import('node:assert/strict')
+      const {readFileSync,writeFileSync,existsSync}=await import('node:fs')
+      const {join,resolve}=await import('node:path')
+      const {openStore}=await import('./dist/store/db.js')
+      const {EventBus}=await import('./dist/server/events.js')
+      const {ApprovalGate}=await import('./dist/server/approval-gate.js')
+      const {UserInputGate}=await import('./dist/server/user-input-gate.js')
+      const {DshPluginHost}=await import('./dist/host/dsh/host.js')
+      const dataDir=process.env.JUSCITE_DATA_DIR,store=openStore(dataDir),bus=new EventBus(store)
+      const host=new DshPluginHost({dataDir,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',assertOutbound:()=>{throw Error('stage_offline')}})
+      try{
+        const manifest=resolve('plugins/dsh-engine/plugins.json')
+        const rows=JSON.parse(readFileSync(manifest)).plugins.filter(x=>!x.disabled)
+        const report=await host.mountFromManifest(manifest)
+        assert.equal(report.failed.length+report.skipped.length,0,JSON.stringify([report.failed,report.skipped]))
+        assert.deepEqual(new Set(report.started.map(x=>x.sourceDir)),new Set(rows.map(r=>resolve('plugins/dsh-engine',r.source))))
+        const clients=host.clientBundles()
+        assert.ok(clients.length>0 && clients.every(c=>existsSync(c.file)))
+        for(const r of rows){
+          const path=resolve('plugins/dsh-engine',r.source)
+          const pkg=JSON.parse(readFileSync(join(path,'package.json')))
+          if(pkg.exports?.['./client'])assert.ok(clients.some(c=>c.file===join(path,pkg.exports['./client'])),r.source)
+        }
+        const call=async(path,body)=>{
+          const url=new URL('/api/juscite-cases'+path,'http://127.0.0.1')
+          const route=host.connectionFetchResolve(url.pathname)
+          const response=await route.fetch(new Request(url.href,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}))
+          const value=await response.json()
+          assert.equal(response.status,200,JSON.stringify(value))
+          return value
+        }
+        const file=join(process.env.TEMP,'receipt.json')
+        if(!existsSync(file)){
+          const title='合成隔离挂载案'
+          const {case:{id}}=await call('/workbench/save',{title,party:'合成',case_type:'civil_first',our_role:'代理人',case_status:'draft',amount_cents:0})
+          const fromPath=join(process.env.TEMP,'合成附件.txt')
+          writeFileSync(fromPath,'synthetic material')
+          const evidence=await call('/evidence',{caseId:id,name:'合成附件.txt',fromPath})
+          assert.ok(evidence.id && evidence.sha256)
+          writeFileSync(file,JSON.stringify({title,id,evidence}))
+        }else{
+          const {title,id,evidence}=JSON.parse(readFileSync(file))
+          assert.equal((await call('/workbench/case?id='+id)).case.title,title)
+          const rows=(await call('/evidence?caseId='+id)).evidence
+          assert.equal(rows.find(x=>x.id===evidence.id)?.sha256,evidence.sha256)
+        }
+        const {TurnManager}=await import('./dist/delegate/turn-manager.js')
+        const thread=store.createThread({id:'synthetic-stage-'+process.pid,title:'测试重试',status:'active',mode:'agent'})
+        let calls=0,abort=0
+        const manager=new TurnManager(store,bus,{
+          async execute({signal}){
+            calls++
+            if(calls===1)await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+          },async abort(){abort++}
+        })
+        const first=manager.startTurn(thread.id,{prompt:'合成文本',toolPolicy:'none'})
+        assert.equal(calls,1)
+        manager.interruptTurn(thread.id,first.turnId)
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.equal(abort,1)
+        assert.equal(store.getTurn(first.turnId).status,'aborted')
+        const retry=manager.startTurn(thread.id,{prompt:'合成文本',toolPolicy:'none'})
+        await new Promise(resolve=>setImmediate(resolve))
+        assert.notEqual(first.turnId,retry.turnId)
+        assert.equal(calls,2)
+        assert.equal(store.getTurn(retry.turnId).status,'completed')
+        console.log('STAGED-MOUNT-PASS',JSON.stringify({cancelRetry:'PASS',started:report.started.length,failed:0,skipped:0,clients:clients.length,tools:report.started.reduce((n,r)=>n+r.tools.length,0)}))
+      } finally {await host.disposeAllAsync()}
+    }
+    for(const pass of ['create/import','restart/read']){
+      const output=run(['--input-type=module','-e','await ('+mount.toString()+')()'],tree)
+      assert.match(output,/STAGED-MOUNT-PASS/)
+      console.log(pass,output.split(/\r?\n/).find(x=>x.startsWith('STAGED-MOUNT-PASS')))
+    }
+  }finally{rmSync(tmp,{recursive:true,force:true,maxRetries:3})}
+})

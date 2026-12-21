@@ -39,7 +39,13 @@ if(source){
  removeOwned(cache,join(repo,'vendor'));renameSync(staging,cache);
  console.log('PASS source read-only staging: '+inventory.packages.length+' locked runtime packages; private NER/OCR weights excluded');
 }
-if(process.argv.includes('--builtin')){
+// The locked built-in source can change without a version bump. Never ship an earlier cached copy.
+const useBuiltin = !source && existsSync(lockPath) && json(lockPath).source === 'builtin:packaging/assets-src/anonymizer-runtime';
+if(useBuiltin && !process.argv.includes('--builtin') && existsSync(join(cache,marker))){
+ if(JSON.stringify(json(lockPath))!==JSON.stringify(json(join(cache,marker))))throw Error('anonymizer_staged_lock_mismatch');
+ if(existsSync(join(cache,'models/ner-cn-v3')))throw Error('anonymizer_private_model_forbidden');
+}
+if(process.argv.includes('--builtin') || useBuiltin){
  const input=join(repo,'packaging/assets-src/anonymizer-runtime'),bundle=json(join(input,'dsh-bundle/package.json')),engine=json(join(input,'packages/engine/package.json'));
  const inventory={version:1,source:'builtin:packaging/assets-src/anonymizer-runtime',publicBundle:{name:bundle.name,version:bundle.version,license:'MIT'},engine:{name:engine.name,version:engine.version},packages:[],excluded:['none: builtin engine ships only repository sources and MIT-licensed LegalTech CC originals']};
  if(record)writeFileSync(lockPath,JSON.stringify(inventory,null,2)+'\n');else if(JSON.stringify(json(lockPath))!==JSON.stringify(inventory))throw Error('anonymizer_runtime_lock_drift');

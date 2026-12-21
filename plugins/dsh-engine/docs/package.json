@@ -86,6 +86,8 @@
     "upstream/redline/template-fill-leaf.mjs",
     "client/index.js",
     "client/docs-client.js",
+    "client/pdf-assembly.js",
+    "client/edit-cards-section.tsx",
     "client/playbooks.js",
     "client/html-import.js",
     "playbooks.js",
