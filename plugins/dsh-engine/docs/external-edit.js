@@ -47,6 +47,10 @@ export function createExternalEditService({ db, docx, shellOpen }) {
     id TEXT PRIMARY KEY, document_id TEXT NOT NULL, base_revision INTEGER NOT NULL,
     copy_path TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', last_seen_mtime INTEGER,
     created_at TEXT, updated_at TEXT)`)
+  // P11-W56（A0535 release 子集/A0545 doc-unlock）：会话 owner 列（释放权限按 actor 判）。
+  if (!db.prepare('PRAGMA table_info(docx_external_sessions)').all().some(column => column.name === 'owner')) {
+    db.exec("ALTER TABLE docx_external_sessions ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+  }
   const externalDir = join(docx.filesDir, 'external-edits')
   mkdirSync(externalDir, { recursive: true })
 
@@ -176,8 +180,10 @@ export function createExternalEditService({ db, docx, shellOpen }) {
       const copyPath = join(externalDir, `${id}.docx`)
       writeFileSync(copyPath, bytes, { flag: 'wx', mode: 0o600 })
       const now = new Date().toISOString()
-      db.prepare(`INSERT INTO docx_external_sessions (id, document_id, base_revision, copy_path, status, last_seen_mtime, created_at, updated_at)
-        VALUES (?,?,?,?,'open',?,?,?)`).run(id, documentId, file.revision, copyPath, Date.now(), now, now)
+      // P11-W56：登记会话 owner（actor 可选；未传按空=本机单用户遗留语义）。
+      const owner = typeof input?.actor === 'string' ? input.actor.trim() : ''
+      db.prepare(`INSERT INTO docx_external_sessions (id, document_id, base_revision, copy_path, status, last_seen_mtime, created_at, updated_at, owner)
+        VALUES (?,?,?,?,'open',?,?,?,?,?)`).run(id, documentId, file.revision, copyPath, Date.now(), now, now, owner)
       // 开会话时的副本即基线：同内容事件不重复升版；CAS 基线=开会话版本
       lastImported.set(id, bytes)
       expectedRevision.set(id, file.revision)
@@ -304,5 +310,63 @@ export function createExternalEditService({ db, docx, shellOpen }) {
       expectedRevision.clear()
       conflicts.clear()
     },
+
+    /** P11-W56（A0535 release 子集/A0545 doc-unlock）：释放一个外部编辑会话。
+     *  只允许当前 actor 释放自己的会话（或本机遗留无 owner 会话）；他人活跃会话
+     *  409 具名拒绝（不能取消别人活跃 CAS）；非 open 会话幂等返回。 */
+    async release(input) {
+      const outcome = releaseExternalSession(db, input?.id, input?.actor)
+      if (outcome.released) stopWatch(String(input?.id ?? ''))
+      return outcome
+    },
   }
+}
+
+/** P11-W56：释放外部编辑会话的独立面（服务方法与运维 CLI doc-unlock 共用同一实现）。
+ *  db=docs 库连接。actor 缺失或非本人（owner 非空且不等）→ 409；未 open 幂等。 */
+export function releaseExternalSession(db, id, actor) {
+  const sessionId = String(id ?? '')
+  const who = typeof actor === 'string' ? actor.trim() : ''
+  if (!sessionId) fail('缺少外部编辑会话 id（id）')
+  if (!who) fail('释放会话须携带 actor（本机单用户为 local）')
+  const row = db.prepare('SELECT * FROM docx_external_sessions WHERE id=?').get(sessionId)
+  if (!row) fail('外部编辑会话不存在', 404)
+  if (row.status !== 'open') return { ok: true, released: false, already: true, session: { id: row.id, status: row.status } }
+  if (row.owner && row.owner !== who) {
+    fail('他人的活跃外部编辑会话不能由本 actor 释放（不能取消别人活跃 CAS）', 409)
+  }
+  const now = new Date().toISOString()
+  db.prepare("UPDATE docx_external_sessions SET status='released', updated_at=? WHERE id=?").run(now, sessionId)
+  try { unlinkSync(row.copy_path) } catch { /* staging 清理失败不掩盖释放本身；副本可能已被外部清理 */ }
+  return { ok: true, released: true, session: { id: sessionId, document_id: row.document_id, status: 'released', releasedBy: who } }
+}
+
+/** P11-W56：外部编辑会话列表与释放路由（A0535 同函数面；CLI doc-unlock 走
+ *  releaseExternalSession 独立面，本路由面供 docs 客户端/运维 UI 使用）。
+ *  DSH 插件路由为精确路径（无 :param），释放按动词子路径 POST /external-edit/sessions/release。 */
+export function registerExternalEditRoutes(ctx, { docs } = {}) {
+  if (!docs || typeof docs.listSessions !== 'function' || typeof docs.release !== 'function')
+    throw new Error('registerExternalEditRoutes 需要 docs 外部编辑服务（listSessions/release）')
+  const json = (body, status = 200) => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  })
+  const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-docs${path}`, methods, requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        return await handler(request)
+      } catch (error) {
+        const status = error?.docsStatus || 400
+        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
+      }
+    },
+  }), `juscite-docs: /api/juscite-docs${path}`)
+  route('/external-edit/sessions', ['GET', 'HEAD'], request => {
+    const url = new URL(request.url)
+    return json({ ok: true, sessions: docs.listSessions({ documentId: url.searchParams.get('documentId') ?? undefined }) })
+  })
+  route('/external-edit/sessions/release', ['POST'], async request => {
+    const body = await request.json()
+    return json({ ok: true, ...await docs.release({ id: body?.id, actor: body?.actor }) })
+  })
 }

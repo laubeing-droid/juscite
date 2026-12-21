@@ -36,8 +36,9 @@
  * @module juscite-interviews
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { NamedApiError } from './index.js'
 import {mountCollaboration} from './interview-collaboration.js'
@@ -2222,4 +2223,234 @@ export function createInterviewSupplementService({ db, keychain, assertOutbound,
     chatPost, chatList,
     speakQuestion, debugVariables,
   }
+}
+
+
+/* ── P11-W56（A0454）问卷题目朗读面：独立 mountInterviewTts（题目制，与 P13-W130
+ * 的 phrase 制 speakQuestion 并存、互不覆盖）。来源义务：docassemble tts/views.py
+ * 的「按文本+语言缓存音频」流程参照登记 plugins/dsh-engine/PROVENANCE.md 本包节；
+ * 合成走现 VoiceRSS 协议（密钥沿本包 keychain 名 'tts.voicerss.key'），OGG 由随包
+ * FFmpeg 转。行为合同（施工单第三节 A0454）：
+ *  - POST /api/juscite-cases/interviews/speak {sessionId, questionId, lang, voice, revision}：
+ *    题干取自已保存题目（该 revision 的 definition 字段 label）；答案值一律不混入
+ *    题干（敏感答案默认不混入＝从不混入，语音只读题干）；
+ *  - 缓存键绑定问卷会话 grant（sessionId 进键），换会话读不到他会话缓存；
+ *  - 未配置密钥报 provider_unavailable 且零外发；首次启用返回外发说明文案；
+ *  - 核 content-type 与解码（错误串/≤100 字节不冒音频）才写缓存；
+ *  - format='ogg' 经随包 FFmpeg 转（非零退出/缺 ffmpeg 具名失败，不冒成功）。 ── */
+
+const SPEAK_TTS_KEY_NAME = 'tts.voicerss.key'
+const SPEAK_TTS_ENDPOINT = 'https://api.voicerss.org/'
+const SPEAK_TTS_TIMEOUT_MS = 20_000
+const SPEAK_TTS_OUTBOUND_NOTICE = '启用朗读后，题目题干文本（不含答案）会发送到第三方语音合成服务 api.voicerss.org（VoiceRSS）以生成音频。'
+const SPEAK_MIN_AUDIO_BYTES = 100
+
+export function mountInterviewTts(ctx, { cases, keychain, ffmpegPath, apiRoute, json, access }) {
+  const cacheKeyOf = (sessionId, revision, questionId, lang, voice, format) =>
+    ['speak', sessionId, revision, questionId, lang, voice || 'default', format].join(':')
+
+  /** 问卷会话 grant 校验：case_questionnaires owner（[org, principal]）、
+   *  interview_sessions 在册参与人（P14-W57 协作问卷）或 interview_leases owner
+   *  与当前 actor 一致；不认识会话 → 403（不跨 grant 读题干与音频）。 */
+  const authorizeSessionOwner = (actor, sessionId) => {
+    if (!sessionId || typeof sessionId !== 'string') throw new NamedApiError('validation_error', '需要 sessionId', 400)
+    const principal = typeof actor?.principalId === 'string' ? actor.principalId : ''
+    if (!principal) throw new NamedApiError('interview_authentication_required', '需要已认证身份', 401)
+    const questionnaire = cases.db.prepare('SELECT id, case_id, actor, definition, engine, revision FROM case_questionnaires WHERE id = ?').get(sessionId)
+    if (questionnaire) {
+      let owner = null
+      try { owner = JSON.parse(questionnaire.actor || '[]') } catch { owner = null }
+      const org = typeof actor?.organizationId === 'string' ? actor.organizationId : ''
+      if (!Array.isArray(owner) || owner.length < 2 || String(owner[0]) !== org || String(owner[1]) !== principal)
+        throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+      return { sessionId, kind: 'questionnaire', revision: Number(questionnaire.revision) || 1 }
+    }
+    const collaboration = cases.db.prepare('SELECT id, revision FROM interview_sessions WHERE id = ?').get(sessionId)
+    if (collaboration) {
+      const participant = cases.db.prepare('SELECT principal, role, account FROM interview_participants WHERE session_id = ? AND left_at IS NULL AND (principal = ? OR account = ?)').get(sessionId, principal, principal)
+      if (!participant) throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+      return { sessionId, kind: 'collaboration', revision: Number(collaboration.revision) || 1, role: participant.role }
+    }
+    const lease = cases.db.prepare('SELECT session_id, actor, revision FROM interview_leases WHERE session_id = ?').get(sessionId)
+    if (lease && String(lease.actor ?? '') === principal) return { sessionId, kind: 'lease', revision: Number(lease.revision) || 1 }
+    throw new NamedApiError('interview_forbidden', '问卷会话不存在或无权访问', 403)
+  }
+
+  /** 题干真源：已保存题目定义的字段 label（questionnaire=该 revision 的
+   *  case_question_revisions；collaboration=interview_forms 定义+补充题，可见性按
+   *  interview-collaboration readable 同源规则）。answers 永不进入朗读文本。 */
+  const questionStem = (session, questionId) => {
+    const { sessionId, kind, revision, role } = session
+    const byLabel = item => typeof item?.label === 'string' ? item.label.trim() : ''
+    if (kind === 'questionnaire') {
+      const row = revision
+        ? cases.db.prepare('SELECT definition FROM case_question_revisions WHERE session = ? AND revision = ?').get(sessionId, revision)
+        : cases.db.prepare('SELECT definition FROM case_question_revisions WHERE session = ? ORDER BY revision DESC LIMIT 1').get(sessionId)
+      if (!row) throw new NamedApiError('interview_revision_missing', '该问卷版本不存在，未伪造题目文本', 404)
+      let def = null
+      try { def = JSON.parse(row.definition) } catch { def = null }
+      const field = def?.fields?.find(item => item?.key === questionId)
+      if (!field || !byLabel(field))
+        throw new NamedApiError('interview_question_unsupported', '该题目不支持朗读（未找到可读题干）', 400)
+      return { text: byLabel(field), engine: String(def.engine ?? ''), revision: row.revision }
+    }
+    if (kind === 'collaboration') {
+      const formRow = cases.db.prepare('SELECT definition_json FROM interview_forms WHERE id = (SELECT form_id FROM interview_sessions WHERE id = ?)').get(sessionId)
+      if (!formRow) throw new NamedApiError('interview_revision_missing', '问卷定义不存在，未伪造题目文本', 404)
+      let questions = []
+      try { questions = JSON.parse(formRow.definition_json) } catch { questions = [] }
+      for (const row of cases.db.prepare('SELECT question FROM interview_supplements WHERE session_id = ? ORDER BY rowid').all(sessionId)) {
+        try { questions = questions.concat(JSON.parse(row.question)) } catch { /* 损坏补充题不阻塞其余题 */ }
+      }
+      const question = questions.find(item => item?.id === questionId)
+      const isOwner = role === 'owner', lawyer = role === 'owner' || role === 'lawyer'
+      const readable = isOwner || (question && !question.hidden && !question.sensitive && !question.role && !question.principal)
+        || (!isOwner && role !== 'observer' && question && (question.role ? question.role === role : lawyer))
+      if (!question || !byLabel(question) || !readable)
+        throw new NamedApiError('interview_question_unsupported', '该题目不支持朗读（不存在、无题干或对本身份不可见）', 400)
+      return { text: byLabel(question), engine: 'collaboration', revision }
+    }
+    throw new NamedApiError('interview_question_unsupported', '该会话类型没有可读题干，不支持朗读', 400)
+  }
+
+  const convertToOgg = (mp3, signal) => new Promise((resolve, reject) => {
+    if (!ffmpegPath || !existsSync(ffmpegPath)) {
+      reject(new NamedApiError('interview_tts_ffmpeg_unavailable', 'OGG 转换需要随包 FFmpeg，当前不可用（未冒充音频）', 503)); return
+    }
+    let dir
+    try { dir = mkdtempSync(join(tmpdir(), 'juscite-speak-')) } catch (error) {
+      reject(new NamedApiError('interview_tts_ffmpeg_failed', 'OGG 转换临时目录创建失败：' + error.message, 500)); return
+    }
+    const input = join(dir, 'in.mp3'), output = join(dir, 'out.ogg')
+    let settled = false
+    const finish = (fn, value) => { if (settled) return; settled = true; try { rmSync(dir, { recursive: true, force: true }) } catch { /* 清理幂等 */ } fn(value) }
+    try { writeFileSync(input, mp3, { mode: 0o600 }) } catch (error) { finish(reject, new NamedApiError('interview_tts_ffmpeg_failed', 'OGG 转换输入写入失败：' + error.message, 500)); return }
+    const child = spawn(ffmpegPath, ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, '-vn', '-c:a', 'libvorbis', output],
+      { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', chunk => { stderr += chunk })
+    const timer = setTimeout(() => { try { child.kill() } catch { /* 已退出 */ } }, 60_000)
+    const onAbort = () => { try { child.kill() } catch { /* 已退出 */ } }
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+    child.on('error', error => { clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort); finish(reject, new NamedApiError('interview_tts_ffmpeg_failed', 'OGG 转换启动失败：' + error.message, 503)) })
+    child.on('close', code => {
+      clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort)
+      if (signal?.aborted) { finish(reject, new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)); return }
+      if (code !== 0) { finish(reject, new NamedApiError('interview_tts_ffmpeg_failed', 'FFmpeg 转换失败（退出码 ' + code + '）' + (stderr.trim() ? '：' + stderr.trim().slice(0, 300) : ''), 502)); return }
+      try { finish(resolve, readFileSync(output)) } catch (error) { finish(reject, new NamedApiError('interview_tts_ffmpeg_failed', 'OGG 输出读取失败：' + error.message, 500)) }
+    })
+  })
+
+  /** 显式启用/换钥面：首次启用返回外发说明文案（A0454），key 只入 keychain。 */
+  const configure = async input => {
+    if (!keychain || typeof keychain.set !== 'function')
+      throw new NamedApiError('keychain_unavailable', '系统密钥链不可用，朗读凭据未保存', 503)
+    const value = typeof input?.key === 'string' ? input.key.trim() : ''
+    if (!value || value.length > 200) throw new NamedApiError('validation_error', '需要有效的 VoiceRSS key', 400)
+    const existing = await Promise.resolve(keychain.get(SPEAK_TTS_KEY_NAME)).catch(() => null)
+    await Promise.resolve(keychain.set(SPEAK_TTS_KEY_NAME, value)).catch(() => {
+      throw new NamedApiError('keychain_unavailable', '密钥链写入失败，朗读凭据未保存', 503)
+    })
+    return { configured: true, firstEnabled: !existing, outboundNotice: SPEAK_TTS_OUTBOUND_NOTICE }
+  }
+
+  const speak = async (request, input) => {
+    const actor = await access.asActor(request.signal, actor => actor)
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    const session = authorizeSessionOwner(actor, sessionId)
+    const questionId = typeof input.questionId === 'string' ? input.questionId.trim() : ''
+    if (!questionId || questionId.length > 200) throw new NamedApiError('validation_error', 'questionId 须为非空文本', 400)
+    const format = input.format === undefined || input.format === '' ? 'mp3' : String(input.format)
+    if (!['mp3', 'ogg'].includes(format)) throw new NamedApiError('validation_error', 'format 仅支持 mp3 或 ogg', 400)
+    const language = input.lang === undefined || input.lang === null || input.lang === '' ? 'zh-cn' : String(input.lang)
+    if (!/^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$/.test(language)) throw new NamedApiError('validation_error', 'lang 无效', 400)
+    const voice = input.voice === undefined || input.voice === null ? '' : String(input.voice)
+    if (voice.length > 40 || (voice && !/^[A-Za-z0-9_-]+$/.test(voice))) throw new NamedApiError('validation_error', 'voice 无效', 400)
+    const requestedRevision = input.revision === undefined || input.revision === null || input.revision === '' ? session.revision : Number(input.revision)
+    if (!Number.isSafeInteger(requestedRevision) || requestedRevision < 1) throw new NamedApiError('validation_error', 'revision 须为正整数', 400)
+    const stem = questionStem(session, questionId)
+    const cacheKey = cacheKeyOf(sessionId, requestedRevision, questionId, language, voice, format)
+    const cached = cases.db.prepare('SELECT audio, voice FROM interview_tts_cache WHERE question_revision = ?').get(cacheKey)
+    if (cached) {
+      return { available: true, cached: true, sessionId, questionId, revision: requestedRevision, format, contentType: format === 'ogg' ? 'audio/ogg' : 'audio/mpeg', voice: cached.voice, audioBase64: Buffer.from(cached.audio).toString('base64'), disclosure: SPEAK_TTS_OUTBOUND_NOTICE }
+    }
+    const credential = await Promise.resolve(keychain?.get?.(SPEAK_TTS_KEY_NAME)).catch(() => null)
+    if (!credential) throw new NamedApiError('provider_unavailable', '未配置朗读服务（VoiceRSS key），本次零请求；可在朗读设置里启用并查看外发说明', 503, { outboundNotice: SPEAK_TTS_OUTBOUND_NOTICE })
+    if (typeof ctx.connection?.assertOutbound !== 'function')
+      throw new NamedApiError('interview_tts_outbound_denied', '出站闸不可用，为不静默外发拒绝合成', 503)
+    ctx.connection.assertOutbound(new URL(SPEAK_TTS_ENDPOINT).hostname)
+    const body = new URLSearchParams({ key: credential, src: stem.text, hl: language, v: voice, f: 'mp3,16khz' })
+    const timeout = AbortSignal.timeout(SPEAK_TTS_TIMEOUT_MS)
+    const combined = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout
+    let response
+    try {
+      response = await globalThis.fetch(SPEAK_TTS_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: combined })
+    } catch (error) {
+      if (request.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      throw new NamedApiError('interview_tts_failed', timeout.aborted ? '朗读服务请求超时' : '朗读服务请求失败：' + (error instanceof Error ? error.message : String(error)), 504)
+    }
+    if (response.status !== 200) throw new NamedApiError('interview_tts_failed', '朗读服务返回错误状态 ' + response.status, 502, { httpStatus: response.status })
+    let audio
+    try {
+      const buffer = Buffer.from(await response.arrayBuffer())
+      if (request.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      const contentType = typeof response.headers?.get === 'function' ? String(response.headers.get('content-type') || '') : ''
+      if (/text\/plain|text\/html/i.test(contentType) || /^ERROR/i.test(buffer.subarray(0, 16).toString('utf8')))
+        throw new NamedApiError('interview_tts_failed', '朗读服务返回错误内容：' + buffer.subarray(0, 120).toString('utf8').trim(), 502)
+      if (buffer.length === 0 || buffer.length <= SPEAK_MIN_AUDIO_BYTES)
+        throw new NamedApiError('interview_tts_failed', '朗读服务返回内容过短（≤' + SPEAK_MIN_AUDIO_BYTES + ' 字节），不冒充音频', 502)
+      if (contentType !== '' && !/^audio\//i.test(contentType))
+        throw new NamedApiError('interview_tts_failed', '朗读服务返回了非音频 content-type（' + contentType + '），不冒充音频', 502)
+      audio = buffer
+    } catch (error) {
+      if (error instanceof NamedApiError) throw error
+      if (request.signal?.aborted) throw new NamedApiError('interview_tts_cancelled', '朗读请求已取消', 499)
+      throw new NamedApiError('interview_tts_failed', '朗读音频读取失败', 502)
+    }
+    let audioOut = audio, contentType = 'audio/mpeg'
+    if (format === 'ogg') {
+      audioOut = await convertToOgg(audio, request.signal)
+      contentType = 'audio/ogg'
+    }
+    try {
+      cases.db.prepare('INSERT INTO interview_tts_cache (question_revision, audio, voice, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(question_revision) DO NOTHING')
+        .run(cacheKey, audioOut, voice, Date.now())
+    } catch {
+      throw new NamedApiError('interview_tts_cache_failed', '朗读缓存写入失败', 500)
+    }
+    return { available: true, cached: false, sessionId, questionId, revision: requestedRevision, format, contentType, voice, audioBase64: audioOut.toString('base64'), disclosure: SPEAK_TTS_OUTBOUND_NOTICE }
+  }
+
+  apiRoute('/interviews/tts/configure', ['POST'], async request => {
+    try {
+      const input = await request.json()
+      return json({ ok: true, ...await configure(input) })
+    } catch (error) {
+      if (error instanceof NamedApiError) return json({ ok: false, code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status || 400)
+      return json({ ok: false, code: 'interview_tts_failed', message: error instanceof Error ? error.message : String(error) }, 500)
+    }
+  })
+  apiRoute('/interviews/speak', ['POST'], async request => {
+    let input
+    try {
+      if (request.headers.get('sec-fetch-site') === 'cross-site'
+        || (request.headers.has('origin') && request.headers.get('origin') !== new URL(request.url).origin))
+        throw new NamedApiError('forbidden', '请求来源无效', 403)
+      if (!/^application\/json\b/i.test(request.headers.get('content-type') || '')) throw new NamedApiError('invalid_body', '需要 JSON', 415)
+      input = await request.json()
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new NamedApiError('validation_error', '需要 JSON 对象', 400)
+    } catch (error) {
+      if (error instanceof NamedApiError) return json({ ok: false, code: error.code, message: error.message }, error.status || 400)
+      return json({ ok: false, code: 'invalid_body', message: 'JSON 格式错误' }, 400)
+    }
+    try {
+      const result = await speak(request, input)
+      return json({ ok: true, ...result })
+    } catch (error) {
+      if (error instanceof NamedApiError) return json({ ok: false, code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status || 400)
+      return json({ ok: false, code: 'interview_tts_failed', message: error instanceof Error ? error.message : String(error) }, 500)
+    }
+  })
+  return { speak, configure }
 }

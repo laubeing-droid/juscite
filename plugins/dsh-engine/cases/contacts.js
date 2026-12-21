@@ -3,6 +3,8 @@
  * P13-W18 改了什么：新增 POST /clients/parse-preview（文本解析预览，纯函数不落库）与
  * POST /clients/email-check（邮箱归一化重复提示）两个 route，及内部纯函数
  * parsePartyBlocks/idTypeOf/entityTypeOf/normalizeEmailHint/usedByOtherEmail；不改 export/CSV 与筛选逻辑。
+ * P11-W56 改了什么（A0545）：新增导出 setExternalId/migrateContacts（运维 CLI 用的事务迁移面）
+ * 与 client 表 archived/external_ids_json 补列、client_merges ID 映射表；不改既有 route 行为。
  */
 import {NamedApiError} from './index.js'
 import {CLIENT_PROFILE_FIELDS,ROLE_LABEL,ROLES} from './registry.js'
@@ -126,4 +128,116 @@ export function mountContacts(ctx,{cases,clients}) {
     const normalized=normalizeEmailHint(input.contact)
     return{normalized,duplicate:usedByOtherEmail(normalized,input.excludeId,await scope(request))}
   })
+  ensureContactMigrationColumns(clients.db)
+}
+
+/* ── P11-W56（A0545）联系人运维迁移面（供 workspace/cli.mjs 调用；本插件 route 不挂）。
+ * 语义（施工单第三节）：预览返回受影响案件数/外部 ID 冲突清单；执行保 role 与登记来源、
+ * 外部 ID 同系统不同值整批拒绝不改；成功后旧联系人软合并（archived=1）并保留 ID 映射表；
+ * 重试幂等（已迁移项跳过）。迁移原子性跨两库：ATTACH 案件登记库后同一 BEGIN IMMEDIATE。 ── */
+
+const CONTACT_EXT_SYSTEM_MAX = 64
+const CONTACT_EXT_VALUE_MAX = 256
+
+/** client 表补列与映射表（幂等；沿 PRAGMA table_info + ALTER 迁移法）。 */
+export function ensureContactMigrationColumns(db){
+  const columns=new Set(db.prepare('PRAGMA table_info(client)').all().map(row=>row.name))
+  if(!columns.has('archived'))db.exec('ALTER TABLE client ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+  if(!columns.has('external_ids_json'))db.exec("ALTER TABLE client ADD COLUMN external_ids_json TEXT NOT NULL DEFAULT '{}'")
+  db.exec(`CREATE TABLE IF NOT EXISTS client_merges(
+    from_id TEXT PRIMARY KEY,
+    to_id TEXT NOT NULL,
+    merged_at INTEGER NOT NULL)`)
+}
+
+const extIdsOf=row=>{try{return JSON.parse(row.external_ids_json||'{}')}catch{return {}}}
+const contactRow=(db,id)=>db.prepare('SELECT * FROM client WHERE id=?').get(String(id??''))
+
+/** 给联系人登记一个外部系统 ID（court-directory contactextid 语义：system 名 + 外部值）。
+ * 同系统同值被其他在册联系人占用 → 整批不改（409）。db=当事人档案库连接。 */
+export function setExternalId(db,input){
+  ensureContactMigrationColumns(db)
+  const system=String(input?.system??'').trim(),value=String(input?.value??'').trim()
+  if(!/^[\w.-]{1,64}$/.test(system))throw new NamedApiError('validation_error','外部系统名无效（字母数字._-，≤64）',400)
+  if(!value||value.length>CONTACT_EXT_VALUE_MAX)throw new NamedApiError('validation_error','外部 ID 须为非空文本（≤256）',400)
+  if(!Number.isSafeInteger(input?.expectedRevision)||input.expectedRevision<1)throw new NamedApiError('validation_error','修改须携带 expectedRevision',400)
+  const from=contactRow(db,input?.contactId)
+  if(!from)throw new NamedApiError('not_found','当事人档案不存在',404)
+  if(from.archived)throw new NamedApiError('contact_archived','该联系人已合并归档，外部 ID 请登记到承接联系人',409)
+  const clash=db.prepare('SELECT id,name,external_ids_json FROM client WHERE id<>? AND archived=0').all(from.id)
+    .find(row=>extIdsOf(row)[system]===value)
+  if(clash)throw new NamedApiError('external_id_conflict','外部 ID 已被其他联系人占用，未修改',409,{system,value,existing:{id:clash.id,name:clash.name}})
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(from.revision!==input.expectedRevision)throw new NamedApiError('revision_conflict','当事人档案已被另一窗口修改，请刷新核对',409)
+    const ids=extIdsOf(from)
+    if(ids[system]===value){db.exec('COMMIT');return{contactId:from.id,system,value,unchanged:true}}
+    ids[system]=value
+    db.prepare('UPDATE client SET external_ids_json=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?')
+      .run(JSON.stringify(ids),Date.now(),from.id,input.expectedRevision)
+    db.exec('COMMIT')
+    return{contactId:from.id,system,value,unchanged:false}
+  }catch(error){db.exec('ROLLBACK');throw error}
+}
+
+/** 联系人事务迁移（A0545 contact-migrate）。
+ * db=当事人档案库连接（client 表）；input={fromContactId,toContactId,expectedRevision,
+ * partiesDb,execute}；partiesDb=案件登记库文件路径（case_parties 所在，ATTACH 同事务）。
+ * 默认预览（execute!==true 只读返回）；execute=true 才写。 */
+export function migrateContacts(db,input){
+  ensureContactMigrationColumns(db)
+  const fromId=String(input?.fromContactId??''),toId=String(input?.toContactId??'')
+  if(!fromId||!toId)throw new NamedApiError('validation_error','迁移须提供 fromContactId 与 toContactId',400)
+  if(fromId===toId)throw new NamedApiError('validation_error','迁移两端不能是同一联系人',400)
+  const from=contactRow(db,fromId),to=contactRow(db,toId)
+  if(!from||!to)throw new NamedApiError('not_found','当事人档案不存在',404)
+  if(!Number.isSafeInteger(input?.expectedRevision)||input.expectedRevision<1)throw new NamedApiError('validation_error','迁移须携带承接方的 expectedRevision',400)
+  if(typeof input?.partiesDb!=='string'||!input.partiesDb.trim())throw new NamedApiError('validation_error','迁移须提供案件登记库路径 partiesDb',400)
+  const execute=input.execute===true
+  const fromIds=extIdsOf(from),toIds=extIdsOf(to)
+  const mergedBefore=db.prepare('SELECT * FROM client_merges WHERE from_id=?').get(fromId)
+  // 外部 ID 冲突清单：同系统两端都有且值不同；或该值已被第三方在册联系人占用。
+  const conflicts=[]
+  for(const system of new Set([...Object.keys(fromIds),...Object.keys(toIds)])){
+    if(fromIds[system]!==undefined&&toIds[system]!==undefined&&fromIds[system]!==toIds[system])
+      conflicts.push({system,from:fromIds[system],to:toIds[system],reason:'同系统两端值不同'})
+    else if(fromIds[system]!==undefined&&toIds[system]===undefined){
+      const clash=db.prepare('SELECT id,name,external_ids_json FROM client WHERE id<>? AND id<>? AND archived=0').all(fromId,toId)
+        .find(row=>extIdsOf(row)[system]===fromIds[system])
+      if(clash)conflicts.push({system,value:fromIds[system],reason:'外部 ID 已被其他联系人占用',existing:{id:clash.id,name:clash.name}})
+    }
+  }
+  const attached=input.partiesDb.replaceAll("'","''")
+  db.exec(`ATTACH DATABASE '${attached}' AS casebook`)
+  try{
+    db.exec('BEGIN IMMEDIATE')
+    try{
+      const parties=db.prepare('SELECT id,case_id,role,name,client_name FROM casebook.case_parties WHERE client_id=? ORDER BY created_at,id').all(fromId)
+      const result={
+        from:{id:from.id,name:from.name,archived:!!from.archived},to:{id:to.id,name:to.name,revision:to.revision},
+        affectedCases:[...new Set(parties.map(row=>row.case_id))],affectedParties:parties.map(row=>({partyId:row.id,caseId:row.case_id,role:row.role,nameAtRegistration:row.name})),
+        externalIdConflicts:conflicts,externalIdsMerged:conflicts.length?[]:fromIds,
+      }
+      if(mergedBefore||from.archived){
+        result.migrated=false;result.already=true;result.mergedAt=mergedBefore?.merged_at??null
+        db.exec('COMMIT');return result
+      }
+      if(to.revision!==input.expectedRevision)throw new NamedApiError('revision_conflict','承接联系人已被另一窗口修改，请刷新核对',409)
+      if(conflicts.length&&execute)throw new NamedApiError('external_id_conflict','外部 ID 冲突，整批拒绝不改',409,{conflicts})
+      if(!execute){db.exec('COMMIT');result.migrated=false;result.preview=true;return result}
+      for(const party of parties){
+        db.prepare(`UPDATE casebook.case_parties SET client_id=?,client_name=CASE WHEN client_name IS ? THEN ? ELSE client_name END WHERE id=? AND case_id=?`)
+          .run(toId,from.name,to.name,party.id,party.case_id)
+      }
+      db.prepare('UPDATE client SET external_ids_json=?,revision=revision+1,updated_at=? WHERE id=?')
+        .run(JSON.stringify(conflicts.length?toIds:{...toIds,...fromIds}),Date.now(),toId)
+      db.prepare('UPDATE client SET archived=1,updated_at=? WHERE id=?').run(Date.now(),fromId)
+      db.prepare('INSERT INTO client_merges(from_id,to_id,merged_at) VALUES(?,?,?)').run(fromId,toId,Date.now())
+      result.migrated=true
+      db.exec('COMMIT')
+      return result
+    }catch(error){db.exec('ROLLBACK');throw error}
+  }finally{
+    try{db.exec('DETACH DATABASE casebook')}catch{/* 已在异常路径回滚后仍需摘除 */}
+  }
 }

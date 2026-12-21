@@ -2035,6 +2035,67 @@ export async function apply(ctx, config = {}) {
     output:{schema:{type:'object',additionalProperties:true}},
     execute:(args,exec)=>durable.start({...args,mode:name==='workspace_translate'?'translate':args.mode==='strict'?'strict':'single'},runHeaders(),exec?.signal,name),
     presentCall:()=>({card:'generic',title:description,kind:'other'})}))
+  // ── P11-W56（A0292）workspace 侧五工具：evidence_list/evidence_search/evidence_read/
+  // evidence_pages(连续页读)/task_get(材料整理任务 get)。读面经 cases 页卡模块与证据检索
+  // 的既有回环路由（loopback 纯运输段），跨案/越权由 cases access 真鉴权；输出含范围、
+  // partial/缺页、源 revision、真实材料 ID；检索命中只代表定位线索，不称全文已读。 ──
+  const casesLoopback = (path, body, exec) => loopback('/v1/dsh/plugin-api' + path, {
+    method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body }),
+    requestHeaders: runHeaders(), signal: exec?.signal,
+  })
+  ctx.tools.register(defineTool({
+    name: 'evidence_list',
+    description: '列出案件证据材料（卷宗）清单与版本。这是进入页卡阅读前的入口：先用它拿材料 ID，再调用 evidence_read。卷内页卡数量以 materials/pages 实读为准。',
+    parameters: { caseId: { type: 'string', required: true } },
+    async execute(args, exec) {
+      await ownershipCheck(str(args?.caseId), args)
+      const result = await casesLoopback('/api/juscite-cases/evidence-lists', { caseId: str(args?.caseId), action: 'read' }, exec)
+      return { caseId: str(args?.caseId), materials: result.materials ?? [], lists: result.lists ?? [] }
+    },
+    presentCall: () => ({ card: 'generic', title: '证据材料清单', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'evidence_search',
+    description: '按关键词检索已授权案件的证据材料与页卡（人名、文书名、交易关键词）。返回命中定位线索；检索命中只代表定位线索，不等于已经覆盖阅读，不据此称全文已读。',
+    parameters: { query: { type: 'string', required: true } },
+    async execute(args, exec) {
+      const query = str(args?.query)
+      const result = await casesLoopback('/api/juscite-cases/evidence/search?q=' + encodeURIComponent(query), undefined, exec)
+      return { query, hits: result.hits ?? [], count: result.count ?? 0, note: '命中=定位线索；覆盖阅读须用 evidence_read/evidence_pages 逐页读完' }
+    },
+    presentCall: () => ({ card: 'generic', title: '证据检索', kind: 'read' }),
+  }))
+  const registerPagesTool = (name, description, extra) => ctx.tools.register(defineTool({
+    name, description,
+    parameters: {
+      caseId: { type: 'string', required: true }, volume_id: { type: 'string', required: true, description: '材料（卷宗）ID' },
+      material_uid: { type: 'string', description: '可选材料条目 UID' },
+      page_start: { type: 'number' }, page_end: { type: 'number' }, context_pages: { type: 'number' },
+      ...extra,
+    },
+    async execute(args, exec) {
+      await ownershipCheck(str(args?.caseId), args)
+      return casesLoopback('/api/juscite-cases/materials/pages', {
+        caseId: str(args?.caseId), volumeId: str(args?.volume_id), material_uid: str(args?.material_uid),
+        page_start: args?.page_start, page_end: args?.page_end, context_pages: args?.context_pages,
+      }, exec)
+    },
+    presentCall: () => ({ card: 'generic', title: name === 'evidence_read' ? '页卡阅读' : '连续页阅读', kind: 'read' }),
+  }))
+  registerPagesTool('evidence_read', '按材料 ID 读取页卡正文与视觉/OCR 摘录（默认起始页，带上下文可扩）。这是办案分析的关键工具：必须基于返回的页卡内容，而不是只凭文件名或目录标题；不得以抽样代替覆盖阅读。')
+  registerPagesTool('evidence_pages', '按材料 ID 连续页范围读取页卡（page_start/page_end，含末页与失败页状态）。完整阅读用连续范围或分批连续调用；输出带 partial/缺页清单与源 revision。')
+  ctx.tools.register(defineTool({
+    name: 'task_get',
+    description: '按任务 ID 读取单个材料整理（解析/识别）任务的详细进度快照。任务 ID 来自材料作业；只读监控，不会暂停或修改任务。',
+    parameters: { taskId: { type: 'string', required: true } },
+    async execute(args, exec) {
+      const taskId = str(args?.taskId)
+      const { job } = materialJobs.status(taskId)
+      await ownershipCheck(str(job?.caseId), args)
+      return { taskId, job: { id: job.id, caseId: job.caseId, status: job.status, attempt: job.attempt, counts: job.counts ?? null, message: job.message ?? '', failed: (job.items ?? []).filter(item => item.status === 'failed').map(item => ({ name: item.name, code: item.error?.code ?? '', message: item.error?.message ?? '' })), rejected: (job.items ?? []).filter(item => item.status === 'rejected').map(item => ({ name: item.name, message: item.error?.message ?? '' })) } }
+    },
+    presentCall: () => ({ card: 'generic', title: '材料整理任务进度', kind: 'read' }),
+  }))
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },

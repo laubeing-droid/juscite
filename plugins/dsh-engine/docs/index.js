@@ -115,7 +115,7 @@ import { createActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
 import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans } from './annotations.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
-import { createExternalEditService } from './external-edit.js'
+import { createExternalEditService, registerExternalEditRoutes } from './external-edit.js'
 import { createWopiService } from './wopi.js'
 // P02-W54 C046：按段对照人工确认翻译草稿（/translations/* 路由；translate 适配器
 // 由挂载方注入——生产未配置模型会话时具名失败，不建离线翻译服务）。
@@ -5708,6 +5708,8 @@ export function apply(ctx, config) {
   apiRoute('/external-edit/status', ['GET', 'HEAD'], async request => json(externalEdit.status(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/external-edit/finish', ['POST'], async request => json(await externalEdit.finish(await request.json())))
   apiRoute('/external-edit/recover', ['POST'], async request => json(await externalEdit.recover(await request.json())))
+  // P11-W56（A0535 release 子集/A0545 doc-unlock）：外部编辑会话列表与释放路由（external-edit.js 本包导出面）。
+  registerExternalEditRoutes(ctx, { docs: externalEdit })
   apiRoute('/annotations/carry', ['POST'], async request => json(annotations.carryVersion(await request.json())))
   apiRoute('/annotations/propose', ['POST'], async request => json(annotations.propose(await request.json())))
   apiRoute('/annotations/decisions', ['GET', 'HEAD'], async request => json(annotations.humanAnnotations(Object.fromEntries(new URL(request.url).searchParams))))

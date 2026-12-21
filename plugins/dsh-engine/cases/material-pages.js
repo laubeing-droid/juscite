@@ -236,5 +236,6 @@ export function mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
       return comms.access.asActor(exec.signal,actor=>dispatch('pages',{...args,volumeId:args.volume_id},actor,exec.signal))
     }
   }))
-  return {read,range}
+  // P11-W56（A0292）：evidence_correct 工具直调精化模块所需句柄；只加导出，不改行为。
+  return {read,range,dispatch}
 }

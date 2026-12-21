@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Juscite workspace Host half: bounded case-workspace file listing / text reading / content search plus per-case research records, as model tools and same-origin HTTP routes.",
   "main": "index.js",
+  "bin": { "juscite-cli": "./cli.mjs" },
   "scripts": {
     "build:client": "cd ../../.. && node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/workspace/client/workspace-client.js @juscite/dsh-workspace/client plugins/dsh-engine/workspace/client/index.js"
   },
@@ -21,7 +22,7 @@
     "browser.js", "browser/**", "changes.js", "images.js", "image-worker.py",
     "computer-use.js", "computer-use/**",
     "connectors.js",
-    "index.js", "voice.js", "voice/**", "task-duration.js",
+    "index.js", "cli.mjs", "voice.js", "voice/**", "task-duration.js",
     "integrations.js",
     "webhooks.js",
     "profile.js",

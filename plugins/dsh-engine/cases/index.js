@@ -84,6 +84,8 @@ import {
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { dirname, extname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -144,7 +146,7 @@ import {mountIntakeAgent} from './intake-agent.js'
 import {mountChannels} from './upstream/intake-channels/index.js'
 import {createInterviewChannels} from './interview-channels.js'
 import {mountInterviewAuthoring} from './interview-authoring.js'
-import { mountInterviews, createInterviewLeaseService } from './interviews.js'
+import { mountInterviews, createInterviewLeaseService, mountInterviewTts } from './interviews.js'
 import { createContractsService, mountContracts, mountCaseContracts } from './contracts.js'
 // P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
 // P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
@@ -574,7 +576,9 @@ export function apply(ctx, config) {
   mountCaseAnalysis({comms,evidenceStore,evPaths,workbench})
   createExecutionInvestigationService(ctx,{comms,evidenceStore,defineTool})
   const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
-  createReviewMemoService(ctx,{comms,materialPages,defineTool})
+  // P11-W56（A0292）：memo 工具面直调 memo 作业模块，取服务句柄（createReviewMemoService
+  // 返回 {dispatch}；本包只加返回值，不改其行为）。
+  const reviewMemo=createReviewMemoService(ctx,{comms,materialPages,defineTool})
   mountClosing({comms,workbench,materialPages})
   mountCaseHistory(comms,evidenceStore)
   mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
@@ -628,6 +632,99 @@ export function apply(ctx, config) {
     ['/interviews/tts', 'POST', (input, actor, signal) => interviews.speakQuestion({ ...input, actor, signal })],
     ['/interviews/debug/variables', 'GET', (input, actor, signal) => interviews.debugVariables({ ...input, actor, signal })],
   ]) supplementRoute(path, method, run)
+  // ── P11-W56（A0454）问卷朗读面：题目制 /interviews/speak（问卷页签朗读按钮）。
+  // FFmpeg 路径沿现 video context 同源探测（同一候选链：config/env/随包 vendor/winget）。 ──
+  const speakFfmpegPath = (() => {
+    const homedirProbe = homedir()
+    const candidates = [config?.ffmpegPath, process.env.JUSCITE_VIDEO_FFMPEG_PATH, process.env.doc-worker_FFMPEG_PATH,
+      ...(process.platform === 'win32' && process.arch === 'x64'
+        ? [fileURLToPath(new URL('../workspace/video/vendor/ffmpeg/win32-x64/ffmpeg.exe', import.meta.url))] : [])]
+    const winget = join(homedirProbe, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Packages')
+    if (existsSync(winget)) {
+      for (const entry of readdirSync(winget).filter(name => name.startsWith('Gyan.FFmpeg_'))) {
+        const root = join(winget, entry)
+        try {
+          for (const version of readdirSync(root)) candidates.push(join(root, version, 'bin', 'ffmpeg.exe'))
+        } catch { /* 目录不可读时跳过该候选 */ }
+      }
+    }
+    return candidates.find(path => path && existsSync(path)) || null
+  })()
+  mountInterviewTts(ctx, { cases: registry.cases, keychain: ctx.keychain, ffmpegPath: speakFfmpegPath, apiRoute, json, access: registry.access })
+  // ── P11-W56（A0292）cases 侧五工具：memo_generate/memo_list/memo_get/evidence_correct/
+  // evidence_status(旧 status 别名)。直调 review-memo 作业模块与 A0282 精化模块（materialPages），
+  // 不经中间 execute 路由；输出带 before/after/revision/真实任务 ID；错误 taskId 不跨案（load 按
+  // case+owner 查）。 ──
+  ctx.tools.register(defineTool({
+    name: 'memo_generate',
+    description: '启动阅卷笔录生成任务（真实后台作业，返回可查任务 ID）：按所选材料与审查尺度生成结构化笔录，言词材料忠实转录、其他材料保真结构化摘要。用于生成正式阅卷笔录；不要在聊天中手工拼长文档。',
+    parameters: { caseId: { type: 'string', required: true }, materials: { type: 'array', required: true, description: '[{volume,materialId,type}]，type∈言词/文书/表格/图片' }, template: { type: 'string', description: 'academic/litigation/legal-default，默认 litigation' }, scale: { type: 'string', description: '逐页核读/争点核对/证据审查，默认逐页核读' } },
+    async execute(args, exec) {
+      return registry.access.asActor(exec.signal, async actor => {
+        const task = await reviewMemo.dispatch({ caseId: str(args?.caseId), action: 'start', materials: args?.materials, template: args?.template, scale: args?.scale }, actor, exec.signal)
+        return { taskId: task.id, status: task.status, outputRevision: task.outputRevision, volumes: task.volumes?.length ?? 0, note: '任务 ID 可用 memo_get / evidence_status 查询进度；未产物不造路径' }
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '生成阅卷笔录', kind: 'other' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'memo_list',
+    description: '列出本人当前案件的阅卷笔录生成任务（只读监控，不启动也不取消任务）。',
+    parameters: { caseId: { type: 'string', required: true } },
+    async execute(args, exec) {
+      return registry.access.asActor(exec.signal, async actor =>
+        reviewMemo.dispatch({ caseId: str(args?.caseId), action: 'list' }, actor, exec.signal))
+    },
+    presentCall: () => ({ card: 'generic', title: '阅卷任务列表', kind: 'read' }),
+  }))
+  const memoStatusTool = (name, description) => ctx.tools.register(defineTool({
+    name, description,
+    parameters: { caseId: { type: 'string', required: true }, id: { type: 'string', required: true, description: '阅卷笔录任务 ID' } },
+    async execute(args, exec) {
+      return registry.access.asActor(exec.signal, async actor => {
+        const { task } = await reviewMemo.dispatch({ caseId: str(args?.caseId), id: str(args?.id), action: 'status' }, actor, exec.signal)
+        return { id: task.id, status: task.status, completed: task.completed, coverage: task.coverage ?? null, document: task.document ?? null }
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '阅卷任务进度', kind: 'read' }),
+  }))
+  memoStatusTool('memo_get', '按任务 ID 读取单个阅卷笔录生成任务的详细进度与输出（未产物不造路径）.')
+  // 旧 status 别名：review_memo_status 语义保留，与 memo_get 同一查询函数、同状态。
+  memoStatusTool('evidence_status', '兼容别名：查询阅卷笔录生成任务状态和输出文件路径（与 memo_get 同一任务查询，同状态）.')
+  ctx.tools.register(defineTool({
+    name: 'evidence_correct',
+    description: '更正证据材料元数据（材料类别/证明目的等标签，仅元数据，带 before/after 审计，不改原始 PDF 字节）。OCR/边界误判的类型更正用本工具；用户明确要求修改后才传 confirmed=true 写入。',
+    parameters: {
+      caseId: { type: 'string', required: true }, volume_id: { type: 'string', required: true, description: '卷宗/材料原件 ID' },
+      material_id: { type: 'string', required: true, description: '要更正的材料条目 ID' },
+      category: { type: 'string', description: '新的材料类别（如 笔录）' }, purposes: { type: 'array', items: { type: 'string' }, description: '新的证明目的列表' },
+      reason: { type: 'string', required: true, description: '更正原因（审计留痕）' },
+      expectedRevision: { type: 'number', required: true, description: '卷目当前版本（CAS）' },
+      confirmed: { type: 'boolean', description: '默认 false 只预览；true 才写入' },
+    },
+    async execute(args, exec) {
+      return registry.access.asActor(exec.signal, async actor => {
+        const caseId = str(args?.caseId), volumeId = str(args?.volume_id)
+        const operations = []
+        if (typeof args?.category === 'string' && args.category.trim()) operations.push({ action: 'reclassify', id: str(args?.material_id), category: args.category.trim() })
+        if (Array.isArray(args?.purposes) && args.purposes.length) operations.push({ action: 'purposes', id: str(args?.material_id), purposes: args.purposes.map(item => String(item)) })
+        if (!operations.length) throw new NamedApiError('invalid_request', '请至少提供 category 或 purposes 之一', 400)
+        // 同一任务查询函数复用：先 catalog 取 sourceSha256/revision（CAS 基线），再进精化模块。
+        const catalog = await materialPages.dispatch('catalog', { caseId, volumeId }, actor, exec.signal)
+        if (Number.isSafeInteger(args?.expectedRevision) && args.expectedRevision !== catalog.revision)
+          throw new NamedApiError('material_changed', '卷目已被另一窗口修改，请重新预览', 409)
+        const input = { caseId, volumeId, reason: str(args?.reason), expectedRevision: catalog.revision, sourceSha256: catalog.sourceSha256 }
+        const op = operations.length === 1 ? operations[0].action : 'batch'
+        const payload = op === 'batch' ? { ...input, operations } : { ...input, ...operations[0] }
+        if (args?.confirmed !== true) return materialPages.dispatch(op, { ...payload, preview: true }, actor, exec.signal)
+        // 精化模块写路径要求 previewed 回显（两段式：先预览取证，再原样确认写入）。
+        const view = await materialPages.dispatch(op, { ...payload, preview: true }, actor, exec.signal)
+        const { ok, ...previewed } = view
+        return materialPages.dispatch(op, { ...payload, previewed }, actor, exec.signal)
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '更正材料元数据', kind: 'edit' }),
+  }))
   // ── P03-W14（A0953/A1220/A0455）：简报更正链、结构化法律分析报告与会话独占编辑 ──
   // docs 服务对象：本插件无直接注入，按 mountContractReviews 同源取法经 comms.internal
   // （businessRequest + 当前 actor 头/信号）访问 juscite-docs 路由；四件套注册面不变。

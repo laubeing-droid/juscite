@@ -4,7 +4,27 @@ import {createInterviewLeaseBar} from './interview-lease.js'
 
 const InterviewLeaseBar=createInterviewLeaseBar({createElement:h,useState,useEffect})
 const example=JSON.stringify([{id:'name',type:'text',label:'如何称呼您？'},{id:'facts',type:'list',label:'希望核对哪些事项？'}],null,2)
-function MonitorPanel({view,act,chat}){
+/* P11-W56（A0454）题目朗读按钮：调 POST /interviews/speak（题干取自服务端已保存题目，
+   答案不进题干；缓存按 sessionId+revision+题目+语言+voice 绑定，换会话拒绝）。
+   MP3 直接给 HTML audio；停止/下一题不再续播；provider 失败显示具体错误。 */
+function SpeakControl({api,sessionId,questionId,revision}){
+  const [speaking,setSpeaking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[src,setSrc]=useState('')
+  const stop=()=>{setSrc('');setSpeaking(false)}
+  const speak=async()=>{
+    setBusy(true);setError('')
+    try{
+      const value=await api('/interviews/speak',{sessionId,questionId,revision})
+      setSrc(value.audioBase64?'data:'+(value.contentType||'audio/mpeg')+';base64,'+value.audioBase64:'')
+      setSpeaking(Boolean(value.audioBase64))
+    }catch(e){setError(e.message);setSrc('');setSpeaking(false)}
+    finally{setBusy(false)}
+  }
+  return h('span',{'data-interview-speak':questionId,style:{display:'inline-flex',gap:6,alignItems:'center',flexWrap:'wrap'}},
+    speaking?button('停止朗读',stop,busy):button('朗读',speak,busy),
+    speaking&&h('audio',{key:src,src,autoPlay:true,controls:true,style:{height:32},onEnded:stop}),
+    error&&h('small',{role:'alert',style:{color:'#b91c1c'}},error))
+}
+function MonitorPanel({view,act,chat,api}){
   const readonly=view.role==='observer'||view.state!=='active',current=view.current,owner=view.role==='owner'
   const save=(q={})=>act('sessions/answer',{expectedRevision:view.revision,...q})
   const upload=async e=>{
@@ -23,7 +43,7 @@ function MonitorPanel({view,act,chat}){
     view.role==='observer'&&line('只读旁观',button('申请协助',()=>act('request-control',{}))),
     view.transient.map(t=>h('p',{key:t.by},'临时共享输入（未保存） · '+JSON.stringify(t.value))),
     view.waitingFor&&h('p',null,'等待 '+view.waitingFor+' 作答'),
-    current&&h('div',{key:current.id},h('strong',null,current.label),
+    current&&h('div',{key:current.id},h('strong',null,current.label),api&&h(SpeakControl,{api,sessionId:view.sessionId,questionId:current.id,revision:view.revision}),
       !readonly&&!view.waitingFor&&h('div',null,current.type==='file'?h('input',{type:'file',multiple:true,onChange:upload}):
         current.type==='signature'?'签名须前往网页端处理。':form(q=>save({value:current.type==='boolean'?q.value==='1':current.type==='number'?q.value===''?null:Number(q.value):current.type==='list'?q.value.split(/[,，]/):q.value}),
           line(current.type==='boolean'?select('value',[['1','是'],['0','否']]):current.type==='choice'?select('value',current.options.map(k=>[k,k])):
@@ -31,6 +51,7 @@ function MonitorPanel({view,act,chat}){
         button('跳过',()=>save({action:'skip'}),current.required))),
     h('h4',null,'原始回答 · 非核验事实'),
     view.questions.map(t=>h('div',{key:t.id},line(t.label,Object.hasOwn(view.answers,t.id)?JSON.stringify(view.answers[t.id]):'待答',
+      api&&h(SpeakControl,{api,sessionId:view.sessionId,questionId:t.id,revision:view.revision}),
       !readonly&&Object.hasOwn(view.answers,t.id)&&button('撤回',()=>save({action:'withdraw',id:t.id}))),
       t.type==='file'&&view.answers[t.id]?.map(ref=>button('下载 '+ref.id,()=>act('download',{fileId:ref.id,revision:ref.revision},r=>{
         const u=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0))],{type:'application/octet-stream'}))
@@ -124,5 +145,5 @@ export function InterviewRunner({api,navigationTarget}){
     rows?.sessions.map(s=>h('div',{key:s.id},line(s.title,s.role,s.state,'r'+s.revision,button(s.role==='observer'?'只读旁观':'继续',()=>pick(s.id))))),
     sessionId&&form(q=>restore(q,q.extend),line(field('fragment','暂存片段','password'),field('extend','仅续期','checkbox'),h('button',null,'读取暂存'))),
     sessionId&&h(InterviewLeaseBar,{key:sessionId,api,caseId,sessionId,view}),
-    view&&h(MonitorPanel,{view,act,chat}))
+    view&&h(MonitorPanel,{view,act,chat,api}))
 }

@@ -75510,7 +75510,36 @@ function createInterviewLeaseBar(React22) {
 // plugins/dsh-engine/cases/client/interview-runner.js
 var InterviewLeaseBar = createInterviewLeaseBar({ createElement: import_react15.createElement, useState: import_react15.useState, useEffect: import_react15.useEffect });
 var example2 = JSON.stringify([{ id: "name", type: "text", label: "\u5982\u4F55\u79F0\u547C\u60A8\uFF1F" }, { id: "facts", type: "list", label: "\u5E0C\u671B\u6838\u5BF9\u54EA\u4E9B\u4E8B\u9879\uFF1F" }], null, 2);
-function MonitorPanel({ view, act, chat }) {
+function SpeakControl({ api: api2, sessionId, questionId, revision }) {
+  const [speaking, setSpeaking] = (0, import_react15.useState)(false), [busy, setBusy] = (0, import_react15.useState)(false), [error, setError] = (0, import_react15.useState)(""), [src, setSrc] = (0, import_react15.useState)("");
+  const stop = () => {
+    setSrc("");
+    setSpeaking(false);
+  };
+  const speak = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api2("/interviews/speak", { sessionId, questionId, revision });
+      setSrc(value.audioBase64 ? "data:" + (value.contentType || "audio/mpeg") + ";base64," + value.audioBase64 : "");
+      setSpeaking(Boolean(value.audioBase64));
+    } catch (e) {
+      setError(e.message);
+      setSrc("");
+      setSpeaking(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (0, import_react15.createElement)(
+    "span",
+    { "data-interview-speak": questionId, style: { display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+    speaking ? button("\u505C\u6B62\u6717\u8BFB", stop, busy) : button("\u6717\u8BFB", speak, busy),
+    speaking && (0, import_react15.createElement)("audio", { key: src, src, autoPlay: true, controls: true, style: { height: 32 }, onEnded: stop }),
+    error && (0, import_react15.createElement)("small", { role: "alert", style: { color: "#b91c1c" } }, error)
+  );
+}
+function MonitorPanel({ view, act, chat, api: api2 }) {
   const readonly = view.role === "observer" || view.state !== "active", current = view.current, owner = view.role === "owner";
   const save = (q = {}) => act("sessions/answer", { expectedRevision: view.revision, ...q });
   const upload = async (e) => {
@@ -75535,6 +75564,7 @@ function MonitorPanel({ view, act, chat }) {
       "div",
       { key: current.id },
       (0, import_react15.createElement)("strong", null, current.label),
+      api2 && (0, import_react15.createElement)(SpeakControl, { api: api2, sessionId: view.sessionId, questionId: current.id, revision: view.revision }),
       !readonly && !view.waitingFor && (0, import_react15.createElement)(
         "div",
         null,
@@ -75552,6 +75582,7 @@ function MonitorPanel({ view, act, chat }) {
       line(
         t2.label,
         Object.hasOwn(view.answers, t2.id) ? JSON.stringify(view.answers[t2.id]) : "\u5F85\u7B54",
+        api2 && (0, import_react15.createElement)(SpeakControl, { api: api2, sessionId: view.sessionId, questionId: t2.id, revision: view.revision }),
         !readonly && Object.hasOwn(view.answers, t2.id) && button("\u64A4\u56DE", () => save({ action: "withdraw", id: t2.id }))
       ),
       t2.type === "file" && view.answers[t2.id]?.map((ref3) => button("\u4E0B\u8F7D " + ref3.id, () => act("download", { fileId: ref3.id, revision: ref3.revision }, (r) => {
@@ -75721,7 +75752,7 @@ function InterviewRunner({ api: api2, navigationTarget }) {
     rows?.sessions.map((s) => (0, import_react15.createElement)("div", { key: s.id }, line(s.title, s.role, s.state, "r" + s.revision, button(s.role === "observer" ? "\u53EA\u8BFB\u65C1\u89C2" : "\u7EE7\u7EED", () => pick(s.id))))),
     sessionId && form((q) => restore(q, q.extend), line(field("fragment", "\u6682\u5B58\u7247\u6BB5", "password"), field("extend", "\u4EC5\u7EED\u671F", "checkbox"), (0, import_react15.createElement)("button", null, "\u8BFB\u53D6\u6682\u5B58"))),
     sessionId && (0, import_react15.createElement)(InterviewLeaseBar, { key: sessionId, api: api2, caseId, sessionId, view }),
-    view && (0, import_react15.createElement)(MonitorPanel, { view, act, chat })
+    view && (0, import_react15.createElement)(MonitorPanel, { view, act, chat, api: api2 })
   );
 }
 
@@ -86045,6 +86076,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
 function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
   const labels2 = { preparing: "\u5F85\u5BC4\u9001", in_transit: "\u5DF2\u5BC4\u51FA/\u8DDF\u8FDB\u4E2D", delivered: "\u5DF2\u7B7E\u6536", exception: "\u5F02\u5E38\u5F85\u5904\u7406", cancelled: "\u5DF2\u64A4\u9500" }, [rows, setRows] = useState22([]), [cases, setCases] = useState22([]), [selected2, setSelected] = useState22(null), [form2, setForm] = useState22(null), [materials, setMaterials] = useState22([]);
   const [query2, setQuery] = useState22(""), [caseId, setCaseId] = useState22(""), [status, setStatus] = useState22(""), [sort, setSort] = useState22("updated"), [archive, setArchive] = useState22("active"), [eventForm, setEventForm] = useState22(null), [due, setDue] = useState22(""), [remind, setRemind] = useState22(false), [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false), [duplicate, setDuplicate] = useState22(null), sequence = useRef19(0);
+  const [track, setTrack] = useState22(null), [phone4, setPhone4] = useState22(""), [configure, setConfigure] = useState22(null);
   const filters = () => new URLSearchParams({ q: query2, ...caseId ? { caseId } : {}, status, sort, archive }).toString();
   const refresh = async () => {
     const seq = ++sequence.current, [value, owners] = await Promise.all([api("/couriers?" + filters()), api("/workbench/cases")]);
@@ -86060,6 +86092,8 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
     setRemind(false);
     setDue("");
     setDuplicate(null);
+    setTrack(null);
+    setPhone4("");
   };
   const run = async (fn) => {
     setBusy(true);
@@ -86102,13 +86136,28 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
     setNotice("\u5DF2\u5BFC\u51FA\u5F53\u524D\u5168\u90E8\u7B5B\u9009\u8303\u56F4 " + value.count + " \u6761\u4EBA\u5DE5\u767B\u8BB0\u8BB0\u5F55\u3002");
   });
+  const queryTrack = () => run(async () => {
+    if (/顺丰|中通|SF|ZTO/i.test(record.carrier) && !phone4 && !record.phoneLast4) {
+      setError("\u987A\u4E30/\u4E2D\u901A\u67E5\u8BE2\u5FC5\u987B\u5148\u767B\u8BB0\u6536\u5BC4\u4EF6\u4EBA\u624B\u673A\u53F7\u540E 4 \u4F4D\uFF0C\u672C\u6B21\u672A\u53D1\u9001\u8BF7\u6C42\u3002");
+      return;
+    }
+    const value = await api("/couriers/query-tracking", { id: record.id, ...phone4 ? { phone_last4: phone4 } : {} });
+    setTrack(value.track);
+    setSelected({ ...selected2, record: value.record });
+    setNotice("\u8F68\u8FF9\u5DF2\u66F4\u65B0\uFF08\u6765\u6E90 provider\uFF09\u3002\u7269\u6D41\u7B7E\u6536\u2260\u6CD5\u5F8B\u9001\u8FBE\uFF1A\u4EBA\u5DE5\u7B7E\u6536\u65E5\u671F\u4E0E\u72B6\u6001\u4ECD\u7531\u5F8B\u5E08\u786E\u8BA4\uFF0C\u4E0D\u81EA\u52A8\u8D77\u7B97\u6CD5\u5B9A\u671F\u9650\u3002");
+  });
+  const refreshBatch = () => run(async () => {
+    const value = await api("/couriers/refresh-tracking", caseId ? { caseId } : {});
+    const ok = value.results.filter((row10) => row10.status !== void 0).length;
+    setNotice("\u672C\u6279\u5237\u65B0 " + value.count + " \u6761\uFF1A\u6210\u529F " + ok + "\u3001\u5931\u8D25\u6216\u8DF3\u8FC7 " + (value.count - ok) + (value.cancelled ? "\uFF08\u5DF2\u53D6\u6D88\uFF09" : "") + "\uFF1B\u9010\u5355\u9519\u8BEF\u89C1\u5404\u8BB0\u5F55\u8BE6\u60C5\u7684\u300C\u4E0A\u6B21\u67E5\u8BE2\u9519\u8BEF\u300D\u3002");
+  });
   const record = selected2?.record;
   return h22(
     "section",
     { "data-courier-workbench": true, style: { padding: 24, height: "100%", overflow: "auto", boxSizing: "border-box", fontSize: 13, color: color.text, background: color.background } },
     h22("style", null, ".courier-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.courier-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.courier-fields label{display:grid;gap:5px}.courier-fields input,.courier-fields select,.courier-fields textarea{box-sizing:border-box;width:100%;font:inherit;color:var(--ds-text);background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px}.courier-muted{color:var(--ds-text-muted)}"),
     h22("header", { className: "courier-actions", style: { justifyContent: "space-between", marginBottom: 20 } }, h22("div", null, h22("h1", { style: { fontSize: 22, margin: 0 } }, "\u5FEB\u9012\u5BC4\u6536"), h22("p", { className: "courier-muted" }, "\u8BC9\u8BBC\u6750\u6599\u3001\u8DDF\u8FDB\u4E0E\u7B7E\u6536\u8BB0\u5F55")), h22("div", { className: "courier-actions" }, button8("\u5237\u65B0\u5BC4\u6536\u8BB0\u5F55", () => run(refresh), busy), button8("\u767B\u8BB0\u5BC4\u6536", () => edit2(), busy, { style: primaryControl }))),
-    h22("p", { role: "note", className: "courier-muted" }, "\u5F53\u524D\u5747\u4E3A\u4EBA\u5DE5\u767B\u8BB0\uFF0C\u672A\u63A5\u5B9E\u65F6\u7269\u6D41\u6E90\uFF1B\u72B6\u6001\u548C\u65E5\u671F\u4E0D\u4EE3\u8868\u627F\u8FD0\u4EBA\u5916\u90E8\u6838\u9A8C\u3002"),
+    h22("p", { role: "note", className: "courier-muted" }, "\u8BB0\u5F55\u5747\u4E3A\u4EBA\u5DE5\u767B\u8BB0\uFF1B\u8F68\u8FF9\u67E5\u8BE2\u4E3A\u53EF\u9009\u5FEB\u9012100 \u5B9E\u65F6\u6E90\uFF08\u9700\u914D\u7F6E\u51ED\u636E\uFF0C\u8BE6\u60C5\u9875\u5F00\u542F\uFF09\uFF0C\u672A\u5728\u7EBF\u67E5\u8BE2\u7684\u72B6\u6001\u548C\u65E5\u671F\u4E0D\u4EE3\u8868\u627F\u8FD0\u4EBA\u5916\u90E8\u6838\u9A8C\u3002"),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error),
     duplicate && button8("\u6253\u5F00\u5DF2\u6709\u5355\u53F7\u8BB0\u5F55", () => run(() => open(duplicate.id, duplicate.caseId)), busy),
     notice2 && h22("p", { role: "status" }, notice2),
@@ -86154,6 +86203,25 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
       h22("p", null, "\u5BC4\u51FA\u65E5\u671F\uFF1A" + (record.sent_on || "\u672A\u767B\u8BB0") + " \xB7 \u7B7E\u6536\u65E5\u671F\uFF1A" + (record.received_on || "\u672A\u767B\u8BB0")),
       h22("p", { style: { whiteSpace: "pre-wrap" } }, record.material_note),
       h22("p", { style: { whiteSpace: "pre-wrap" } }, record.note),
+      h22(
+        "fieldset",
+        { "data-courier-tracking": true, style: { marginTop: 16, border: "1px solid var(--ds-border)" } },
+        h22("legend", null, "\u5B9E\u65F6\u8F68\u8FF9\uFF08\u5FEB\u9012100\uFF1B\u7269\u6D41\u7B7E\u6536\u2260\u6CD5\u5F8B\u9001\u8FBE\uFF0C\u7B7E\u6536\u65E5\u671F\u4E0E\u5F85\u529E\u4ECD\u7531\u5F8B\u5E08\u786E\u8BA4\uFF09"),
+        h22("p", { className: "courier-muted" }, "\u8F68\u8FF9\u6765\u6E90\uFF1A" + (record.tracking_source === "provider" ? "\u5FEB\u9012100 \u5B9E\u65F6\u67E5\u8BE2" : "\u4EBA\u5DE5\u767B\u8BB0\uFF08\u5C1A\u672A\u5728\u7EBF\u67E5\u8BE2\uFF09") + " \xB7 \u624B\u673A\u53F7\u540E 4\uFF1A" + (record.phoneLast4 || "\u672A\u767B\u8BB0") + " \xB7 \u4E0A\u6B21\u67E5\u8BE2\uFF1A" + (record.lastPolledAt ? new Date(record.lastPolledAt).toLocaleString() : "\u672A\u67E5\u8BE2") + (record.autoRefresh ? " \xB7 \u81EA\u52A8\u5237\u65B0\u5DF2\u5F00\u542F" : " \xB7 \u81EA\u52A8\u5237\u65B0\u5173\u95ED") + (record.lastError ? " \xB7 \u4E0A\u6B21\u67E5\u8BE2\u9519\u8BEF\uFF1A" + record.lastError : "")),
+        track && h22("div", null, h22("p", null, "\u72B6\u6001\uFF1A" + track.stateText + "\uFF08state " + track.state + "\uFF09\xB7 \u67E5\u8BE2\u65F6\u95F4 " + new Date(track.pollTime).toLocaleString()), track.nodes.length ? h22("ol", null, track.nodes.map((node, i) => h22("li", { key: i }, node.time + " " + node.context))) : h22("p", { className: "courier-muted" }, "\u8BE5\u5355\u53F7\u6682\u65E0\u8F68\u8FF9\u8282\u70B9\u3002")),
+        h22("div", { className: "courier-actions" }, h22("label", null, "\u624B\u673A\u53F7\u540E 4 \u4F4D ", h22("input", { "aria-label": "\u6536\u5BC4\u4EF6\u4EBA\u624B\u673A\u53F7\u540E4\u4F4D", maxLength: 4, value: phone4, style: { maxWidth: 90 }, onChange: (e) => setPhone4(e.target.value.replace(/\D/g, "")) })), button8("\u67E5\u8BE2\u8F68\u8FF9", queryTrack, busy), button8("\u624B\u52A8\u5237\u65B0\u672C\u6279", refreshBatch, busy), h22("label", null, h22("input", { type: "checkbox", "aria-label": "\u81EA\u52A8\u5237\u65B0\u5F00\u5173", checked: !!record.autoRefresh, onChange: (e) => run(async () => {
+          setSelected(await api("/couriers/auto-refresh", { id: record.id, enabled: e.target.checked, expectedRevision: record.revision }));
+        }) }), " \u81EA\u52A8\u5237\u65B0")),
+        configure ? h22("form", { onSubmit: (e) => {
+          e.preventDefault();
+          run(async () => {
+            const value = await api("/couriers/configure-tracking", configure);
+            setConfigure(null);
+            setNotice(value.note || "\u67E5\u8BE2\u51ED\u636E\u5DF2\u4FDD\u5B58\uFF08key \u4E0D\u56DE\u663E\uFF09\u3002");
+          });
+        }, className: "courier-fields", style: { marginTop: 10 } }, h22("label", null, "\u5FEB\u9012100 customer", h22("input", { "aria-label": "\u5FEB\u9012100 customer", value: configure.customer || "", onChange: (e) => setConfigure({ ...configure, customer: e.target.value }) })), h22("label", null, "\u5FEB\u9012100 key", h22("input", { "aria-label": "\u5FEB\u9012100 key", type: "password", value: configure.key || "", onChange: (e) => setConfigure({ ...configure, key: e.target.value }) })), h22("div", { className: "courier-actions" }, h22("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u67E5\u8BE2\u51ED\u636E"), button8("\u53D6\u6D88\u914D\u7F6E", () => setConfigure(null), busy))) : button8("\u914D\u7F6E\u67E5\u8BE2\u51ED\u636E", () => setConfigure({ customer: "", key: "" }), busy),
+        h22("p", { className: "courier-muted" }, "\u67E5\u8BE2\u5931\u8D25\u65F6\u65E7\u5FEB\u7167\u4E0E\u9519\u8BEF\u4FDD\u7559\u53EF\u67E5\uFF08HTTP \u72B6\u6001/\u4E1A\u52A1\u8FD4\u56DE\u7801\u900F\u4F20\uFF09\uFF1B\u672A\u914D\u7F6E\u51ED\u636E\u6216\u7F3A\u624B\u673A\u53F7\u540E 4 \u4F4D\u65F6\u96F6\u8BF7\u6C42\u3002")
+      ),
       h22("h3", null, "\u5173\u8054\u6750\u6599"),
       selected2.materials.length ? selected2.materials.map((row10) => h22("p", { key: row10.id }, row10.available ? button8("\u5B9A\u4F4D\u6848\u4EF6\u6750\u6599 " + row10.name, () => navigate("juscite-cases-workbench", { caseId: record.case_id, sourceId: row10.id }), busy) : row10.id + " \xB7 " + row10.reason)) : h22("p", { className: "courier-muted" }, "\u672A\u5173\u8054\u6750\u6599\u539F\u4EF6\uFF0C\u53EF\u5728\u4FEE\u6539\u8BB0\u5F55\u65F6\u9009\u62E9\u672C\u6848\u5B9E\u9645\u8BC1\u636E\u3002"),
       h22("div", { className: "courier-actions", style: { marginTop: 20 } }, button8("\u8BB0\u5F55\u8DDF\u8FDB\u4E8B\u4EF6", () => {

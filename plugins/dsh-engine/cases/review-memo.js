@@ -363,4 +363,6 @@ export function createReviewMemoService(ctx,{comms,materialPages,defineTool}){
       return {id,status:task.status,completed:task.completed,coverage:task.coverage}
     })}))
   ctx.effect(()=>async()=>{closing=true;for(const job of workers.values())if(!job.publishing)job.pause=true;await Promise.all([...workers.values()].map(j=>j.finished))})
+  // P11-W56（A0292）：memo 工具面直调作业模块所需句柄；只加返回值，不改任何行为。
+  return {dispatch}
 }

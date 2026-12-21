@@ -4073,3 +4073,433 @@ section('P11-W52', 'shell 桌面输出与终端：打印桩与系统打印／区
     for (const cleanup of cleanups.reverse()) await cleanup()
   }
 })
+
+section('P11-W56', 'P11-W56 独立小集成：快递实时轨迹／问卷 TTS 朗读／客户端运维 CLI／天气技能／阅卷材料工具注册', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { spawnSync } = await import('node:child_process')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const vault = new Map()
+  const keychain = {
+    has: async k => vault.has(k), get: async k => vault.get(k) ?? null,
+    set: async (k, v) => { vault.set(k, v) }, delete: async k => { vault.delete(k) },
+  }
+  // ── 快递100 mock（大写 MD5 校验 / 业务 returnCode 408/401/500 / HTTP 500 / 非 JSON）──
+  let kuaidiMode = 'ok', kuaidiCalls = 0, kuaidiSigns = [], kuaidiParams = [], kuaidiState = '0'
+  const kuaidiServer = createServer((req, res) => {
+    const chunks = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      kuaidiCalls++
+      const form = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
+      let param = {}
+      try { param = JSON.parse(form.param ?? '{}') } catch { param = {} }
+      kuaidiParams.push(param)
+      const expected = createHash('md5').update(form.param + 'syn-courier-key' + 'syn-cust').digest('hex').toUpperCase()
+      kuaidiSigns.push({ got: form.sign, expected, customer: form.customer })
+      if (kuaidiMode === 'http500') { res.writeHead(500, { 'content-type': 'text/plain' }); res.end('synthetic 500'); return }
+      if (kuaidiMode === 'badjson') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>not json</html>'); return }
+      const body = { result: false, returnCode: String(kuaidiMode === 'rc408' ? '408' : kuaidiMode === 'rc401' ? '401' : '500'), message: '合成错误' + kuaidiMode }
+      if (kuaidiMode === 'ok') {
+        assert.equal(form.sign, expected, '快递100 mock：签名须为大写 MD5(param+key+customer)')
+        assert.equal(form.customer, 'syn-cust', '快递100 mock：customer 须随表单提交')
+        body.result = true
+        body.state = kuaidiState
+        body.data = [{ ftime: '2026-12-20 09:00', context: '【合成市】已揽收' }, { time: '2026-12-20 10:00', context: '【合成市】运输中' }]
+        if (kuaidiState === '3') body.data.push({ ftime: '2026-12-21 08:00', context: '【合成市】已签收' })
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
+    })
+  })
+  await new Promise(resolve => kuaidiServer.listen(0, '127.0.0.1', resolve))
+  // ── VoiceRSS mock（错误串/短文件/挂起/正常音频；记录 src 供敏感答案断言）──
+  let voiceMode = 'ok', voiceCalls = 0, voiceSrcs = []
+  const wavBytes = (() => {
+    const sampleRate = 8000, samples = sampleRate / 5
+    const data = Buffer.alloc(samples * 2)
+    for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(1200 * Math.sin(i / 8)), i * 2)
+    const header = Buffer.alloc(44)
+    header.write('RIFF', 0); header.writeUInt32LE(36 + data.length, 4); header.write('WAVE', 8)
+    header.write('fmt ', 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22)
+    header.writeUInt32LE(sampleRate, 24); header.writeUInt32LE(sampleRate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34)
+    header.write('data', 36); header.writeUInt32LE(data.length, 40)
+    return Buffer.concat([header, data])
+  })()
+  const voiceServer = createServer((req, res) => {
+    const chunks = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      voiceCalls++
+      const params = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
+      voiceSrcs.push(params.src ?? '')
+      if (voiceMode === 'hang') return
+      if (voiceMode === 'text-error') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ERROR synthetic voice key'); return }
+      if (voiceMode === 'short') { res.writeHead(200, { 'content-type': 'audio/mpeg' }); res.end('tiny'); return }
+      if (voiceMode === 'garbage') { res.writeHead(200, { 'content-type': 'audio/mpeg' }); res.end(Buffer.alloc(600, 7)); return }
+      res.writeHead(200, { 'content-type': 'audio/mpeg' })
+      res.end(wavBytes)
+    })
+  })
+  await new Promise(resolve => voiceServer.listen(0, '127.0.0.1', resolve))
+  const nativeFetch = globalThis.fetch.bind(globalThis)
+  globalThis.fetch = (input, init) => {
+    const target = typeof input === 'string' ? input : input?.url
+    if (target === 'https://poll.kuaidi100.com/poll/query.do')
+      return nativeFetch('http://127.0.0.1:' + kuaidiServer.address().port + '/kuaidi', { method: 'POST', headers: init?.headers, body: init?.body, signal: init?.signal })
+    if (target === 'https://api.voicerss.org/')
+      return nativeFetch('http://127.0.0.1:' + voiceServer.address().port + '/voice', { method: init?.method || 'POST', headers: init?.headers, body: init?.body, signal: init?.signal })
+    return nativeFetch(input, init)
+  }
+  let rig
+  try {
+    rig = await absorbRig({
+      prefix: 'p11w56-', plugins: ['cases', 'docs', 'workspace'], domain: 'cases', keychain,
+      toolOwner: 'juscite.bridge.juscite-cases',
+      assertOutbound: host => { if (!['api.voicerss.org', 'poll.kuaidi100.com', '127.0.0.1'].includes(host)) throw Error('p11w56 outbound denied: ' + host) },
+    })
+  } catch (error) {
+    globalThis.fetch = nativeFetch
+    kuaidiServer.closeAllConnections?.(); kuaidiServer.close()
+    voiceServer.closeAllConnections?.(); voiceServer.close()
+    throw error
+  }
+  const cleanups = [() => { globalThis.fetch = nativeFetch }, () => { voiceServer.closeAllConnections?.(); voiceServer.close() }, () => { kuaidiServer.closeAllConnections?.(); kuaidiServer.close() }]
+  const py = process.env.PYTHON || 'py'
+  try {
+    const req = async (path, body, status = 200, domain = 'cases') => {
+      const r = await rig.request(path, body, domain)
+      assert.equal(r.status, status, path + ' → ' + status + '，实际 ' + r.status + ' ' + JSON.stringify(r.body).slice(0, 300))
+      return r.body
+    }
+    const request = async (path, body, _status, domain = 'cases') => await rig.request(path, body, domain)
+    // ── 合成输入：案件 / 寄收记录×3（顺丰带后4、中通缺后4、圆通）+ 同号异承运人 ──
+    const createCase = async title => (await req('/workbench/save', { title, party: '合成客户', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '', closed_on: '', amount_cents: 0, agency_fee_cents: '' })).case.id
+    const caseId = await createCase('寄收合成案甲')
+    const saveCourier = body => req('/couriers/save', { sender: '甲', recipient: '乙', material_ids: [], sent_on: '', received_on: '', status: 'preparing', note: '合成寄收', ...body })
+    const courierOf = {}
+    courierOf.sf = (await saveCourier({ title: '寄送证据原件顺丰', case_id: caseId, direction: 'outbound', carrier: '顺丰', tracking_no: 'SF123SYN', sent_on: '2026-12-18', status: 'in_transit' })).record
+    courierOf.zt = (await saveCourier({ title: '寄送证据原件中通', case_id: caseId, direction: 'outbound', carrier: '中通', tracking_no: 'ZT456SYN', status: 'in_transit' })).record
+    courierOf.yt = (await saveCourier({ title: '寄送证据原件圆通', case_id: caseId, direction: 'outbound', carrier: '圆通', tracking_no: 'YT789SYN', status: 'in_transit' })).record
+    assert.notEqual((await saveCourier({ title: '同号圆通', case_id: caseId, direction: 'outbound', carrier: '圆通', tracking_no: 'SAME001' })).record.id, courierOf.yt.id)
+    const sameCarrier = (await saveCourier({ title: '同号中通', case_id: caseId, direction: 'outbound', carrier: '中通', tracking_no: 'SAME001' })).record
+console.log('W56 phase: courier start')
+    // ── A0806 快递实时轨迹 ──
+    const kc = name => 'plugins.juscite.bridge.juscite-cases.' + name
+    vault.set(kc('courier.kuaidi100'), JSON.stringify({ customer: 'syn-cust', key: 'syn-courier-key' }))
+    kuaidiCalls = 0
+    const sfQuery = await req('/couriers/query-tracking', { id: courierOf.sf.id, phone_last4: '1234' })
+    assert.equal(kuaidiCalls, 1, '顺丰带后 4：恰发 1 次快递100 请求')
+    assert.equal(kuaidiSigns[0].got, kuaidiSigns[0].expected, '大写 MD5(param+key+customer) 签名校验通过')
+    assert.equal(kuaidiParams[0].phone, '1234', 'phone 后 4 随 param 落请求')
+    assert.equal(kuaidiParams[0].resultv2, '4', 'param 带 resultv2=4（原协议）')
+    assert.equal(sfQuery.track.tracking_source, 'provider', '接口轨迹带 tracking_source=provider')
+    assert.equal(sfQuery.track.stateText, '在途', 'state_text 协议映射（0=在途）')
+    assert.equal(sfQuery.record.tracking_source, 'provider', '记录含 provider 快照来源')
+    assert.equal(sfQuery.record.phoneLast4, '1234', 'phone 后 4 随记录落库')
+    // 缺后 4 零请求先提示
+    const ztBefore = kuaidiCalls
+    const ztFail = await request('/couriers/query-tracking', { id: courierOf.zt.id }, 422)
+    assert.equal(ztFail.body.code, 'courier_phone_required', '顺丰/中通缺后 4 → 具名 courier_phone_required')
+    assert.equal(kuaidiCalls, ztBefore, '缺后 4 零请求（mock 计数不变）')
+    // 业务 408 具名透出 + 旧快照/错误/查询时间可查
+    kuaidiMode = 'rc408'
+    const sf408 = await request('/couriers/query-tracking', { id: courierOf.sf.id }, 502)
+    assert.equal(sf408.body.code, 'courier_query_failed', '快递100 result=false → courier_query_failed 具名')
+    assert.ok(sf408.body.message.includes('408'), '业务返回码 408 经错误信息原样透出 BODY=' + JSON.stringify(sf408.body))
+    const sfAfter408 = (await req('/couriers/item?id=' + encodeURIComponent(courierOf.sf.id))).record
+    assert.equal(sfAfter408.providerSnapshot?.state, '0', '失败后旧轨迹快照保留可查')
+    assert.ok(sfAfter408.lastError.includes('408'), '旧快照错误可见（last_error 含 408）')
+    assert.notEqual(sfAfter408.lastPolledAt, null, '查询时间（last_polled_at）可查')
+    // 401/500/非 JSON 具名
+    kuaidiMode = 'rc401'
+    assert.ok((await request('/couriers/query-tracking', { id: courierOf.sf.id }, 502)).body.message.includes('401'), '401 具名透出（错误信息含返回码）')
+    kuaidiMode = 'http500'
+    assert.equal((await request('/couriers/query-tracking', { id: courierOf.sf.id }, 502)).body.code, 'courier_http_error', 'HTTP 500 → courier_http_error（不冒充 Unknown 成功）')
+    kuaidiMode = 'badjson'
+    assert.equal((await request('/couriers/query-tracking', { id: courierOf.sf.id }, 502)).body.code, 'courier_response_invalid', '非 JSON 响应具名（不冒充成功）')
+    kuaidiMode = 'ok'
+    // 同号不同承运人独立 + 刷新逐单 + 物流签收不改人工状态
+    kuaidiState = '3'
+    const refreshed = await req('/couriers/refresh-tracking', {})
+    assert.ok(refreshed.results.length >= 5, '手动刷新本批逐单返回（全部活动记录）')
+    const ztResult = refreshed.results.find(row => row.id === courierOf.zt.id)
+    assert.ok(ztResult.error, '刷新逐单 error（中通缺后 4 记 last_error 不吞错）')
+    const ytResult = refreshed.results.find(row => row.id === courierOf.yt.id)
+    assert.equal(ytResult.status, '3', '圆通刷新取得物流签收 state=3')
+    assert.equal(ytResult.stateText, '已签收', '物流签收 stateText=已签收')
+    const ytAfter = (await req('/couriers/item?id=' + encodeURIComponent(courierOf.yt.id))).record
+    assert.equal(ytAfter.status, 'in_transit', '物流签收不改人工登记 status')
+    assert.equal(ytAfter.received_on, '', '物流签收不自动写人工 received_on（不自动起算法定期限）')
+    const sameAfter = (await req('/couriers/item?id=' + encodeURIComponent(sameCarrier.id))).record
+    assert.ok(sameAfter.providerSnapshot === null || sameAfter.providerSnapshot.num === 'SAME001', '同号不同承运人独立（按 id/承运人+单号，不跨承运人删）')
+    // 自动刷新显式开关（开→关）
+    const autoOn = await req('/couriers/auto-refresh', { id: courierOf.yt.id, enabled: true, expectedRevision: ytAfter.revision })
+    assert.equal(autoOn.record.autoRefresh, true, '显式开启自动刷新开关落库')
+    const autoOff = await req('/couriers/auto-refresh', { id: courierOf.yt.id, enabled: false, expectedRevision: autoOn.record.revision })
+    assert.equal(autoOff.record.autoRefresh, false, '自动刷新可再关闭')
+    // 断网（出站闸拒绝）查询失败，离线手动登记仍可用
+    const previousOutbound = rig.host.opts.assertOutbound
+    rig.host.opts.assertOutbound = () => { throw Error('synthetic-offline') }
+    const offlineQuery = await request('/couriers/query-tracking', { id: courierOf.sf.id }, 500)
+    rig.host.opts.assertOutbound = previousOutbound
+    assert.ok(offlineQuery.body.message.includes('synthetic-offline'), '断网出站闸拒绝 → 查询具名失败不冒成功')
+    const manualOffline = await req('/couriers/events/add', { id: courierOf.yt.id, expectedRevision: autoOff.record.revision, kind: 'note', note: '断网期间人工跟进', event_on: '2026-12-21' })
+    assert.notEqual(manualOffline.record.note, undefined, '离线手动路径可用（人工事件照常登记）')
+    // 超时/取消（provider 级 deadline 取消；经 repo 模块直调）
+    const providerUrl = 'file:///' + join(rig.repo, 'plugins/dsh-engine/cases/courier-provider.js').replace(/\\/g, '/')
+    const { queryCourierTrack } = await import(providerUrl)
+    await assert.rejects(
+      queryCourierTrack({ customer: 'c', key: 'k', com: 'yuantong', num: 'TIMEOUT1', authorizeOutbound: () => {}, fetchImpl: (url, init) => new Promise((resolve, reject) => { const signal = init?.signal; if (signal?.aborted) { reject(new Error('aborted')); return } signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }) }), timeoutMs: 120 }),
+      error => error.code === 'courier_timeout', '快递查询 deadline 超时 → courier_timeout 具名')
+    await assert.rejects(
+      queryCourierTrack({ customer: 'c', key: 'k', com: 'yuantong', num: 'CANCEL1', authorizeOutbound: () => {}, fetchImpl: (url, init) => new Promise((resolve, reject) => { const signal = init?.signal; if (signal?.aborted) { reject(new Error('aborted')); return } signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }) }), signal: AbortSignal.abort('x'), timeoutMs: 5000 }),
+      error => error.code === 'courier_cancelled', '请求取消 → courier_cancelled 具名')
+console.log('W56 phase: tts start')
+    // ── A0454 问卷朗读（合成中英两题）──
+    const regDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    const definition = JSON.stringify({ engine: 'finite', id: 'case_form:syn', title: '合成问卷', version: 1, fields: [
+      { key: 'name_zh', label: '当事人姓名（中文合成题）' }, { key: 'name_en', label: 'Client full name (English synthetic)' },
+    ] })
+    regDb.prepare("INSERT INTO case_questionnaires(id,case_id,actor,definition,engine,revision,modified) VALUES('q-syn-a',?,'[\"local\",\"local\"]','case_form:syn','finite',2,?)").run(caseId, Date.now())
+    regDb.prepare("INSERT INTO case_question_revisions(session,revision,definition,snapshot,created) VALUES('q-syn-a',1,?,?,?)").run(definition, JSON.stringify({ answers: { name_zh: '张三（敏感答案值-不应入题干）' } }), Date.now())
+    regDb.prepare("INSERT INTO case_question_revisions(session,revision,definition,snapshot,created) VALUES('q-syn-a',2,?,?,?)").run(definition, JSON.stringify({ answers: { name_zh: '张三改（敏感答案值-不应入题干）' } }), Date.now())
+    regDb.prepare("INSERT INTO case_questionnaires(id,case_id,actor,definition,engine,revision,modified) VALUES('q-syn-b',?,'[\"local\",\"local\"]','case_form:syn','finite',2,?)").run(caseId, Date.now())
+    regDb.prepare("INSERT INTO case_question_revisions(session,revision,definition,snapshot,created) VALUES('q-syn-b',2,?,?,?)").run(definition, '{}', Date.now())
+    regDb.close()
+    // 未配置密钥：provider_unavailable 且零请求
+    vault.delete(kc('tts.voicerss.key'))
+    const unconfigured = await request('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2 }, 503)
+    assert.equal(unconfigured.body.code, 'provider_unavailable', '未配置朗读密钥 → provider_unavailable 具名')
+    assert.equal(voiceCalls, 0, '未配置零外发（VoiceRSS mock 计数 0）')
+    assert.ok(unconfigured.body.outboundNotice?.includes('api.voicerss.org'), '未配置响应带外发说明文案')
+    // 首次启用返回外发说明
+    const configured = await req('/interviews/tts/configure', { key: 'syn-tts-key' })
+    assert.equal(configured.firstEnabled, true, '首次启用标记 firstEnabled')
+    assert.ok(configured.outboundNotice.includes('题干') && configured.outboundNotice.includes('api.voicerss.org'), '首次启用返回外发说明文案')
+    // 中文题合成音频
+    voiceMode = 'ok'; voiceCalls = 0
+    const speakZh = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2 })
+    assert.equal(speakZh.available, true, '中文题取得可播放音频')
+    assert.equal(speakZh.contentType, 'audio/mpeg', '音频 content type=audio/mpeg')
+    assert.ok(Buffer.from(speakZh.audioBase64, 'base64').length > 100, '音频解码成功且非错误串（>100 字节）')
+    assert.equal(voiceSrcs.at(-1), '当事人姓名（中文合成题）', '外发文本=已保存题干')
+    assert.ok(!voiceSrcs.at(-1).includes('张三'), '敏感答案默认不混入题干（答案值不出现在外发文本）')
+    const speakZhCached = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2 })
+    assert.equal(speakZhCached.cached, true, '同题同语言同 revision 二次命中缓存')
+    const rawDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    const cacheCount = () => rawDb.prepare('SELECT count(*) AS n FROM interview_tts_cache').get().n
+    const cacheBefore = cacheCount()
+    // 切语言 / voice / revision 独立命中
+    const speakEn = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_en', lang: 'en', revision: 2 })
+    assert.ok(speakEn.available && voiceSrcs.at(-1) === 'Client full name (English synthetic)', '英文题按已保存题干合成')
+    const speakVoice = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', lang: 'en', voice: 'synvoice', revision: 2 })
+    assert.equal(speakVoice.voice, 'synvoice', 'voice 切换被受理并回显')
+    const speakR1 = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 1 })
+    assert.equal(speakR1.revision, 1, '题目 revision 切换独立取版本 1 题干')
+    assert.equal(cacheCount(), cacheBefore + 3, '语言/voice/revision 各自独立命中缓存')
+    // provider JSON 错误 / 短文件：失败显示具体错误且不创建成功缓存
+    voiceMode = 'text-error'
+    const voiceErr = cacheCount()
+    const failed = await request('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2, format: 'ogg' }, 502)
+    assert.equal(failed.body.code, 'interview_tts_failed', 'provider 错误串 → interview_tts_failed 具名')
+    assert.ok(failed.body.message.includes('ERROR'), '失败显示具体错误内容')
+    assert.equal(cacheCount(), voiceErr, '失败不创建成功缓存')
+    voiceMode = 'short'
+    assert.equal((await request('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2, format: 'ogg' }, 502)).body.code, 'interview_tts_failed', '≤100 字节不冒音频 → 具名失败')
+    assert.equal(cacheCount(), voiceErr, '短文件失败不建缓存')
+    // OGG：FFmpeg 真转（合成 WAV→libvorbis）与非零退出具名失败
+    voiceMode = 'ok'
+    const speakOgg = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2, format: 'ogg' })
+    assert.equal(speakOgg.contentType, 'audio/ogg', 'OGG 转换成功 → audio/ogg')
+    assert.equal(Buffer.from(speakOgg.audioBase64, 'base64').subarray(0, 4).toString('binary'), 'OggS', 'OGG 输出真魔数（随包 FFmpeg 实转，非改名）')
+    voiceMode = 'short'
+    voiceMode = 'garbage'
+    assert.equal((await request('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2, format: 'ogg', voice: 'ogg2' }, 502)).body.code, 'interview_tts_ffmpeg_failed', 'FFmpeg 非零退出 → 具名失败（不冒音频）')
+    // 换会话拒绝：会话 B 同题不读 A 的缓存
+    voiceMode = 'ok'
+    const speakB = await req('/interviews/speak', { sessionId: 'q-syn-b', questionId: 'name_zh', revision: 2 })
+    assert.equal(speakB.cached, false, '会话 B 不命中会话 A 缓存（缓存键绑问卷 grant，换会话拒绝）')
+    const rowsA = rawDb.prepare("SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision LIKE 'speak:q-syn-a:%'").get().n
+    const rowsB = rawDb.prepare("SELECT count(*) AS n FROM interview_tts_cache WHERE question_revision LIKE 'speak:q-syn-b:%'").get().n
+    assert.ok(rowsA >= 1 && rowsB >= 1, '缓存条目按会话隔离（A/B 各自键空间）')
+    // 朗读取消路径（挂住 mock + 客户端中止）
+    voiceMode = 'hang'
+    const cancelOutcome = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/interviews/speak', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.JUSCITE_RUNTIME_TOKEN },
+      body: JSON.stringify({ sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2, voice: 'hangv' }), signal: AbortSignal.timeout(400),
+    }).then(r => r.status).catch(e => (e.name === 'TimeoutError' || e.name === 'AbortError' ? 'aborted' : String(e)))
+    assert.ok(cancelOutcome === 'aborted' || cancelOutcome === 499, '朗读请求可中止（停止/下一题不续播的取消路径）')
+    voiceMode = 'ok'
+    rawDb.close()
+console.log('W56 phase: cli start')
+    // ── A0545 CLI（settings / 迁移 / 解锁 / case-ref / sync / 退出码 / 脱敏）──
+    const cli = join(rig.repo, 'plugins/dsh-engine/workspace/cli.mjs')
+    const modulesDir = join(process.env.JUSCITE_DATA_DIR, 'modules')
+    mkdirSync(modulesDir, { recursive: true })
+    const settingsDb = new DatabaseSync(join(modulesDir, 'juscite.settings.book.db'))
+    settingsDb.exec("CREATE TABLE IF NOT EXISTS settings_kv(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    settingsDb.prepare("INSERT OR REPLACE INTO settings_kv(key,value) VALUES('personalisation',?)").run(JSON.stringify({ customInstructions: '', responseStyle: { length: null, tone: null, format: null, riskExplanation: null }, onboardingVersion: 0, revision: 0 }))
+    settingsDb.close()
+    mkdirSync(join(process.env.JUSCITE_DATA_DIR, 'backup-jobs'), { recursive: true })
+    const runCli = args => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 180000, windowsHide: true })
+    // settings 中文含空格往返
+    const setValue = '诉讼时效 三年 自 2026-01-01 起算（中文含空格合成值）'
+    const setOut = runCli(['settings', 'set', '--key', 'customInstructions', '--value', setValue])
+    assert.equal(setOut.status, 0, 'settings set 成功 exit 0：' + setOut.stderr.slice(0, 300))
+    const getOut = runCli(['settings', 'get', '--key', 'customInstructions'])
+    assert.equal(getOut.status, 0, 'settings get exit 0')
+    assert.equal(JSON.parse(getOut.stdout).value, setValue, '中文含空格值完整 argv 往返')
+    assert.equal(runCli(['settings', 'set', '--key', 'not_allowed_key', '--value', 'x']).status, 1, '仅允许设置键可写（越界键业务失败 exit 1）')
+    // 联系人迁移：跨 3 案件数据
+    const clientsDb = new DatabaseSync(process.env.JUSCITE_CLIENTS_BOOK_DB)
+    clientsDb.exec(`CREATE TABLE IF NOT EXISTS client(id TEXT PRIMARY KEY,name TEXT NOT NULL,contact TEXT,note TEXT,profile_json TEXT NOT NULL DEFAULT '{}',revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`)
+    clientsDb.prepare("INSERT OR REPLACE INTO client(id,name,contact,note,created_at,updated_at) VALUES('c-from','合成联系人甲','','',?,?)").run(Date.now(), Date.now())
+    clientsDb.prepare("INSERT OR REPLACE INTO client(id,name,contact,note,created_at,updated_at) VALUES('c-to','合成联系人乙','','',?,?)").run(Date.now(), Date.now())
+    clientsDb.close()
+    const regDb2 = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    regDb2.exec("CREATE TABLE IF NOT EXISTS case_parties(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,client_name TEXT,client_id TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL)")
+    const partyRoles = []
+    for (let i = 0; i < 3; i++) {
+      const migratedCase = await createCase('迁移案' + i)
+      partyRoles.push(i === 0 ? 'CLIENT' : 'DEFENDANT')
+      regDb2.prepare("INSERT INTO case_parties(id,case_id,name,role,client_name,client_id,created_at) VALUES(?,?,?,?,?,?,?)")
+        .run('party-syn-' + i, migratedCase, '合成联系人甲', partyRoles[i], '合成联系人甲', 'c-from', Date.now())
+    }
+    regDb2.close()
+    const previewOut = runCli(['contact-migrate', '--from', 'c-from', '--to', 'c-to'])
+    assert.equal(previewOut.status, 0, '迁移预览 exit 0')
+    const previewBody = JSON.parse(previewOut.stdout)
+    assert.equal(previewBody.affectedCases.length, 3, '预览返回受影响案件数=3')
+    assert.equal(previewBody.migrated, false, '预览态不执行迁移')
+    // 外部 ID 同系统不同值：--confirm 整批拒绝不改
+    assert.equal(runCli(['contact-extid', '--contact', 'c-from', '--system', 'crm', '--value', 'crm-001']).status, 0, 'contact-extid 登记 exit 0')
+    assert.equal(runCli(['contact-extid', '--contact', 'c-to', '--system', 'crm', '--value', 'crm-002']).status, 0, '承接联系人外部 ID 登记 exit 0')
+    const clash = runCli(['contact-extid', '--contact', 'c-to', '--system', 'crm', '--value', 'crm-001'])
+    assert.equal(clash.status, 1, '外部 ID 同值被他人占用 → 具名拒绝 exit 1')
+    const conflictOut = runCli(['contact-migrate', '--from', 'c-from', '--to', 'c-to', '--confirm'])
+    assert.equal(conflictOut.status, 1, '外部 ID 同系统不同值 → --confirm 整批拒绝 exit 1')
+    assert.ok(conflictOut.stderr.includes('整批拒绝'), '整批拒绝具名输出')
+    const conflictDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    const unchanged = conflictDb.prepare("SELECT count(*) AS n FROM case_parties WHERE client_id='c-from'").get().n
+    conflictDb.close()
+    assert.equal(unchanged, 3, '冲突执行整批不改（3 条当事人归属未动）')
+    const clearDb = new DatabaseSync(process.env.JUSCITE_CLIENTS_BOOK_DB)
+    clearDb.prepare("UPDATE client SET external_ids_json='{}' WHERE id='c-to'").run()
+    clearDb.close()
+    const migrateOut = runCli(['contact-migrate', '--from', 'c-from', '--to', 'c-to', '--confirm'])
+    assert.equal(migrateOut.status, 0, '迁移 --confirm 成功 exit 0')
+    const migratedDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    const rolesAfter = migratedDb.prepare("SELECT role FROM case_parties WHERE client_id='c-to'").all().map(row => row.role)
+    const orphans = migratedDb.prepare("SELECT count(*) AS n FROM case_parties WHERE client_id='c-from'").get().n
+    migratedDb.close()
+    assert.equal(rolesAfter.length, 3, '迁移保全部当事人（3 案全转移到承接人）')
+    assert.ok(partyRoles.every(role => rolesAfter.includes(role)), '保全部角色（CLIENT/DEFENDANT 原样保留）')
+    assert.equal(orphans, 0, '迁移后无孤儿（旧归属清零）')
+    const mergedDb = new DatabaseSync(process.env.JUSCITE_CLIENTS_BOOK_DB)
+    assert.equal(mergedDb.prepare("SELECT archived FROM client WHERE id='c-from'").get().archived, 1, '旧联系人软合并 archived=1')
+    assert.equal(mergedDb.prepare("SELECT to_id FROM client_merges WHERE from_id='c-from'").get()?.to_id, 'c-to', 'ID 映射表保留（from→to）')
+    mergedDb.close()
+    const retryBody = JSON.parse(runCli(['contact-migrate', '--from', 'c-from', '--to', 'c-to', '--confirm']).stdout)
+    assert.equal(retryBody.already, true, '重试幂等（已迁移项跳过）')
+    assert.equal(retryBody.migrated, false, '重试不重复执行迁移')
+    // doc-unlock：本 actor 成功 / 他人活跃被拒
+    const docsDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+    docsDb.exec(`CREATE TABLE IF NOT EXISTS docx_external_sessions(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,base_revision INTEGER NOT NULL,copy_path TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',last_seen_mtime INTEGER,created_at TEXT,updated_at TEXT,owner TEXT NOT NULL DEFAULT '')`)
+    const copyA = join(rig.root, 'session-a.docx'), copyB = join(rig.root, 'session-b.docx')
+    writeFileSync(copyA, 'synthetic-a'); writeFileSync(copyB, 'synthetic-b')
+    const sessionNow = new Date().toISOString()
+    docsDb.prepare("INSERT OR REPLACE INTO docx_external_sessions(id,document_id,base_revision,copy_path,status,created_at,updated_at,owner) VALUES('ext-syn-a','doc-a',1,?,'open',?,?, 'user-a')").run(copyA, sessionNow, sessionNow)
+    docsDb.prepare("INSERT OR REPLACE INTO docx_external_sessions(id,document_id,base_revision,copy_path,status,created_at,updated_at,owner) VALUES('ext-syn-b','doc-b',1,?,'open',?,?, 'user-b')").run(copyB, sessionNow, sessionNow)
+    docsDb.close()
+    assert.equal(runCli(['doc-unlock', '--session', 'ext-syn-a', '--actor', 'user-a']).status, 0, 'doc-unlock 本 actor 会话成功 exit 0')
+    const unlockOther = runCli(['doc-unlock', '--session', 'ext-syn-b', '--actor', 'user-a'])
+    assert.equal(unlockOther.status, 1, 'doc-unlock 他人活跃会话被拒 exit 1')
+    assert.ok(unlockOther.stderr.includes('不能由本 actor 释放'), '他人活跃具名拒绝（不能取消别人活跃 CAS）')
+    const unlockDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+    const releasedStatus = unlockDb.prepare("SELECT status FROM docx_external_sessions WHERE id='ext-syn-a'").get().status
+    const otherStatus = unlockDb.prepare("SELECT status FROM docx_external_sessions WHERE id='ext-syn-b'").get().status
+    unlockDb.close()
+    assert.equal(releasedStatus, 'released', '本 actor 会话已释放')
+    assert.equal(otherStatus, 'open', '他人会话原样保留')
+    // case-ref / sync status / 未知命令 / sys-info 脱敏
+    const caseRef = runCli(['case-ref', '--case', caseId, '--case-no', '（2026）合民初字第1号'])
+    assert.equal(caseRef.status, 0, 'case-ref 设置案号 exit 0')
+    assert.equal(JSON.parse(caseRef.stdout).case.caseNo, '（2026）合民初字第1号', '案号含中文括号完整写入')
+    assert.equal(runCli(['case-ref', '--case', 'no-such-case', '--case-no', 'x']).status, 1, '业务失败（案件不存在）exit 1')
+    const syncStatus = runCli(['sync', 'status'])
+    assert.equal(syncStatus.status, 0, 'sync status exit 0（读现连接状态，BOX 名转现连接不假造硬件）')
+    const syncBody = JSON.parse(syncStatus.stdout)
+    assert.ok(syncBody.enabled === false || syncBody.state === 'disabled', 'sync 状态如实 disabled')
+    assert.equal(runCli(['definitely-not-a-command']).status, 2, '未知命令 exit 2 + usage')
+    const sysInfo = runCli(['sys-info'])
+    assert.equal(sysInfo.status, 0, 'sys-info exit 0')
+    const sysText = sysInfo.stdout + sysInfo.stderr
+    assert.ok(!sysText.includes('synthetic-abs') && !sysText.includes('JUSCITE_RUNTIME_TOKEN') && !sysText.includes('password'), 'sys-info 无 token/密码/凭据输出')
+    const serverInfo = runCli(['server-info'])
+    assert.equal(serverInfo.status, 0, 'server-info exit 0')
+    assert.ok(!serverInfo.stdout.includes('syn-courier-key') && !serverInfo.stdout.includes('syn-tts-key'), 'server-info 凭据脱敏（keychain 内容不回显）')
+console.log('W56 phase: tools start')
+    // ── A0292 阅卷 10 工具 ──
+    const wsTool = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-workspace')
+    await assert.rejects(rig.tool('memo_get', { caseId, id: 'no-such-memo' }), error => (error.message || '').includes('未找到本人的本案笔录任务'), '错误 taskId 具名拒绝')
+    await assert.rejects(rig.tool('memo_get', { caseId: 'no-such-case', id: 'no-such-memo' }), () => true, '错误 taskId 跨案同样具名 404（不泄其他案内容）')
+    const memoList = await rig.tool('memo_list', { caseId })
+    assert.ok(Array.isArray(memoList.tasks), 'memo_list 返回本人任务清单（可为空）')
+    // 连续页读（末页与失败页）经 workspace 侧工具
+    const pdfPath = join(rig.root, '合成三页卷.pdf')
+    const pdfRun = spawnSync(py, ['-I', '-B', '-c', 'from pypdf import PdfWriter;import sys;w=PdfWriter()\nfor _ in range(3):w.add_blank_page(width=300,height=400)\nw.write(sys.argv[1])', pdfPath], { encoding: 'utf8', timeout: 90000, windowsHide: true })
+    assert.equal(pdfRun.status, 0, '合成 PDF 生成成功：' + String(pdfRun.stderr).slice(0, 200))
+    const volume = (await req('/evidence', { caseId, name: '合成三页卷.pdf', fromPath: pdfPath })).id
+    await req('/evidence/text', { evidenceId: volume, text: '第一页合成正文\f\f第三页合成正文' })
+    const pagesTool = await wsTool('evidence_pages', { caseId, volume_id: volume, page_start: 2, page_end: 3 })
+    assert.equal(pagesTool.rows.map(row => row.physicalPage).join(','), '2,3', '连续页范围正确（含末页）')
+    assert.equal(pagesTool.partial, true, '失败页/未读页计入 partial')
+    assert.ok(pagesTool.pending.includes(2), '失败页进 pending 清单（不称已覆盖）')
+    const readTool = await wsTool('evidence_read', { caseId, volume_id: volume })
+    assert.ok(readTool.rows.some(row => row.layers.transcript.text.includes('第一页合成正文')), 'evidence_read 取得页卡正文')
+    const listTool = await wsTool('evidence_list', { caseId })
+    assert.ok(listTool.materials.some(row => row.id === volume), 'evidence_list 列出材料清单（页卡阅读入口）')
+    const searchTool = await wsTool('evidence_search', { query: '合成正文' })
+    assert.ok(searchTool.note.includes('定位线索') && !searchTool.note.includes('全文已读'), '检索命中带定位线索声明（不称全文已读）')
+    // 更正仅元数据（原件字节不变）+ 预览→写入
+    const bytesBefore = createHash('sha256').update(readFileSync(pdfPath)).digest('hex')
+    const correctPreview = await rig.tool('evidence_correct', { caseId, volume_id: volume, material_id: volume, category: '笔录', reason: '合成更正', confirmed: false })
+    assert.ok(correctPreview.before && correctPreview.after, 'evidence_correct 预览返回 before/after')
+    assert.equal(correctPreview.after[0].category, '笔录', '预览 after 含新类别（尚未写入）')
+    const correctWrite = await rig.tool('evidence_correct', { caseId, volume_id: volume, material_id: volume, category: '笔录', purposes: ['证明送达'], reason: '合成更正确认', confirmed: true })
+    assert.equal(correctWrite.after[0].category, '笔录', '更正写入（confirmed=true）')
+    assert.equal(createHash('sha256').update(readFileSync(pdfPath)).digest('hex'), bytesBefore, '更正仅元数据：原件字节不变')
+    await assert.rejects(wsTool('task_get', { taskId: 'no-such-job' }), () => true, 'task_get 未知任务 ID 具名拒绝（不返回任何案件内容）')
+console.log('W56 phase: weather start')
+    // ── A0583 天气技能资产 ──
+    const weatherSkill = join(rig.repo, 'packaging/assets-src/skills/optional/weather/SKILL.md')
+    assert.equal(existsSync(weatherSkill), true, 'weather 技能落在 optional 目录（未启用不主动查询）')
+    const weatherText = readFileSync(weatherSkill, 'utf8')
+    assert.ok(weatherText.includes('web-content-fetcher') && weatherText.includes('web-access'), '工具调用名换现真实网络工具')
+    assert.ok(weatherText.includes('不取精确定位') && weatherText.includes('不作为停庭、交通或法定期限的认定事实'), '两行约束在位（地点/按需/不当作事实）')
+    assert.ok(weatherText.includes('wttr.in') && weatherText.includes('open-meteo'), '原 wttr.in / Open-Meteo 两源方法保留（复制原件）')
+    assert.equal(existsSync(join(rig.repo, 'packaging/assets-src/skills/optional/weather/SOURCE.md')), true, 'SOURCE.md 来源登记在位（cn-doc NONE 许可）')
+    assert.ok(readFileSync(join(rig.repo, 'packaging/hashes/assets.sha256'), 'utf8').includes('skills/optional/weather/SKILL.md'), '资产哈希基线已刷新（含两件新件）')
+console.log('W56 phase: reopen start')
+    // 真实宿主链：全部插件卸载（禁用）→ 重新挂载（再启用）→ 寄收与朗读面仍可用
+    await rig.reopen()
+    const reloaded = await req('/couriers?')
+    assert.ok(Array.isArray(reloaded.records), '宿主禁用/再启用后寄收面重新可用')
+    assert.equal(reloaded.records.length >= 5, true, '再启用后寄收记录与 provider 列迁移保持')
+    const reSpeak = await req('/interviews/speak', { sessionId: 'q-syn-a', questionId: 'name_zh', revision: 2 })
+    assert.equal(reSpeak.cached, true, '再启用后朗读面在位且缓存持久命中（keychain/库随宿主重挂仍一致）')
+    console.log('P11-W56 快递轨迹/TTS 朗读/CLI/天气资产/阅卷工具 全部断言 ok')
+  } catch (error) {
+    console.log('P11-W56 失败：' + (error && error.message))
+    if (error && error.stack) console.log(String(error.stack).split('\n').slice(0, 10).join('\n'))
+    throw error
+  } finally {
+    for (const cleanup of cleanups.reverse()) cleanup()
+    await rig.close()
+  }
+})
