@@ -6663,3 +6663,135 @@ section('P14-W50', '三云盘导入与 Google Drive/Workspace 协作', async () 
     await rig.close()
   }
 })
+
+section('P14-W70', '技能小口：工作流 email 分享 ACL、后果动作闸接线、pack 方法资产导入', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createWorkflowSharing, inspectWorkflowPacks, normalizeEmail, resolveWorkflowAccess } = await import('../plugins/dsh-engine/skills/sharing.js')
+  const { evaluateTerminationReviewGate } = await import('../plugins/dsh-engine/flow/index.js')
+
+  const rig = await absorbRig({ plugins: ['flow', 'skills'] })
+  const tempDir = mkdtempSync(join(rig.root, 'p14-w70-'))
+  let sharing
+  try {
+    // 1. A0043: ACL semantics (owner / reader / editor / system / revoke / duplicate email / non-owner denied)
+    sharing = createWorkflowSharing({ dataDir: tempDir })
+    sharing.registerWorkflow({ workflowId: 'wf-custom', ownerId: 'owner-1', ownerEmail: 'owner@example.invalid', isSystem: false, title: 'v1' })
+    sharing.registerWorkflow({ workflowId: 'wf-sys', ownerId: 'owner-1', ownerEmail: 'owner@example.invalid', isSystem: true, title: 'sys-v1' })
+
+    // Duplicate email with different case/whitespace keeps ONE row and updates allow_edit
+    const s1 = sharing.upsertShare({ workflowId: 'wf-custom', actorId: 'owner-1', actorEmail: 'owner@example.invalid', email: '  Reader@Example.INVALID ', allowEdit: false })
+    assert.equal(s1.share.email_normalized, 'reader@example.invalid')
+    assert.equal(s1.emailSent, false)
+    assert.equal(s1.deliveryStatus, 'not_sent_local_acl_only')
+    assert.equal(s1.onlineAllowEdit.code, 'shared_delivery_unavailable')
+    assert.equal(s1.onlineAllowEdit.remoteReadOnlyEnforced, false)
+
+    // Reader can read, cannot patch
+    const rRead = sharing.readShares({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid' })
+    assert.equal(rRead.role, 'reader')
+    assert.equal(rRead.allowEdit, false)
+    assert.throws(() => sharing.patchWorkflow({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid', title: 'hack' }), e => e.code === 'share_readonly')
+
+    // Non-owner cannot add/update/revoke shares
+    assert.throws(() => sharing.upsertShare({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid', email: 'x@example.invalid', allowEdit: false }), e => e.code === 'share_owner_required')
+    assert.throws(() => sharing.revokeShare({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid', email: 'reader@example.invalid' }), e => e.code === 'share_owner_required')
+
+    // Re-upsert same email (case/space variation) updates allow_edit to true -> single row!
+    const s2 = sharing.upsertShare({ workflowId: 'wf-custom', actorId: 'owner-1', actorEmail: 'owner@example.invalid', email: 'READER@example.invalid', allowEdit: true })
+    assert.equal(s2.share.allow_edit, true)
+    assert.equal(s2.share.revision, 2)
+    assert.equal(sharing.readShares({ workflowId: 'wf-custom', actorId: 'owner-1' }).shares.length, 1)
+
+    // Editor can patch non-system workflow
+    const patched = sharing.patchWorkflow({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid', title: 'v2-edited' })
+    assert.equal(patched.title, 'v2-edited')
+
+    // System workflow rejects edits for EVERYONE (owner and editor)
+    sharing.upsertShare({ workflowId: 'wf-sys', actorId: 'owner-1', actorEmail: 'owner@example.invalid', email: 'editor@example.invalid', allowEdit: true })
+    assert.throws(() => sharing.patchWorkflow({ workflowId: 'wf-sys', actorId: 'owner-1', title: 'bad' }), e => e.code === 'workflow_system_readonly')
+    assert.throws(() => sharing.patchWorkflow({ workflowId: 'wf-sys', actorId: 'u-ed', actorEmail: 'editor@example.invalid', title: 'bad' }), e => e.code === 'workflow_system_readonly')
+    assert.throws(() => sharing.updateShare({ workflowId: 'wf-sys', actorId: 'owner-1', email: 'editor@example.invalid', allowEdit: false }), e => e.code === 'workflow_system_readonly')
+
+    // Revoke immediately removes reader access
+    sharing.revokeShare({ workflowId: 'wf-custom', actorId: 'owner-1', email: 'reader@example.invalid' })
+    assert.throws(() => sharing.readShares({ workflowId: 'wf-custom', actorId: 'u-reader', actorEmail: 'reader@example.invalid' }), e => e.code === 'share_not_found')
+
+    // Self-share denied & email normalization helper
+    assert.equal(normalizeEmail('  A@B.COM '), 'a@b.com')
+    assert.throws(() => sharing.upsertShare({ workflowId: 'wf-custom', actorId: 'owner-1', actorEmail: 'owner@example.invalid', email: 'OWNER@example.invalid' }), e => e.code === 'share_self_denied')
+    assert.equal(resolveWorkflowAccess(sharing.db, 'wf-custom', 'owner-1', 'owner@example.invalid').isOwner, true)
+
+    // Copy delivery explicitly marks independent copy, no remote enforcement, no false email sent
+    const copyMeta = sharing.describeCopyDelivery({ workflowId: 'wf-custom', actorId: 'owner-1', email: 'friend@example.invalid', draftCreated: true })
+    assert.equal(copyMeta.independentCopy, true)
+    assert.equal(copyMeta.remoteReadOnlyEnforced, false)
+    assert.equal(copyMeta.emailSent, false)
+    assert.equal(copyMeta.onlineAllowEdit.code, 'shared_delivery_unavailable')
+
+    // 2. Host HTTP routes registered via absorbRig ({ plugins: ['flow', 'skills'] })
+    const packsResp = await rig.api('/packs', undefined, 'skills')
+    assert.equal(packsResp.ok, true)
+    assert.equal(packsResp.count, 10)
+    assert.equal(packsResp.packs.filter(p => p.category === 'assistant-workflows').length, 6)
+    assert.equal(packsResp.packs.filter(p => p.category === 'tabular-review-workflows').length, 4)
+    // Verify each pack.yaml has # source: header and LICENSE.txt / SOURCE.md exist
+    const packsBase = join(rig.repo, 'packaging/assets-src/skills/packs')
+    assert.ok(existsSync(join(packsBase, 'LICENSE.txt')))
+    assert.ok(existsSync(join(packsBase, 'SOURCE.md')))
+    for (const p of packsResp.packs) {
+      const yaml = readFileSync(join(packsBase, p.packPath), 'utf8')
+      assert.ok(yaml.startsWith('# source: mike-workflows/'))
+      assert.ok(p.connectorWarning.includes('未配置远端'))
+    }
+    const copyResp = await rig.api('/shares/copy', { workflowId: 'wf-demo' }, 'skills')
+    assert.equal(copyResp.independentCopy, true)
+    assert.equal(copyResp.remoteReadOnlyEnforced, false)
+    assert.equal(copyResp.emailSent, false)
+
+    // 3. U0100: missing member pack explicitly names missing Skill & is NOT runnable; local override vs upstream
+    const fakePacks = join(tempDir, 'fake-packs')
+    mkdirSync(join(fakePacks, 'assistant-workflows', 'demo-pack'), { recursive: true })
+    writeFileSync(join(fakePacks, 'assistant-workflows', 'demo-pack', 'pack.yaml'),
+      '# source: mike-workflows/assistant-workflows/demo-pack/pack.yaml\nid: "demo-pack"\ntitle: "Demo"\nlicense: "MIT"\nworkflows:\n  - "installed-skill"\n  - "missing-skill-xyz"\n')
+    const inspected = inspectWorkflowPacks({ packsRoot: fakePacks, installedSkills: ['installed-skill'], localOverrides: ['demo-pack'] })
+    assert.equal(inspected.length, 1)
+    assert.equal(inspected[0].runnable, false)
+    assert.deepEqual(inspected[0].missingMembers, ['missing-skill-xyz'])
+    assert.equal(inspected[0].originKind, 'local_modified')
+
+    // 4. A1086: termination-review consequence action gate (3 scenarios)
+    const missingFacts = evaluateTerminationReviewGate({ role: 'hr', factsComplete: false, exec: { threadId: 't1', turnId: 'r1', actorId: 'u1' } })
+    assert.equal(missingFacts.status, 'brief_pending_review')
+    assert.equal(missingFacts.briefOnly, true)
+    assert.equal(missingFacts.clearToProceed, false)
+    assert.equal(missingFacts.autoExecuted, false)
+    assert.equal(missingFacts.sent, false)
+    assert.equal(missingFacts.actionSource.threadId, 't1')
+
+    // role=律师 NEVER turns unverified citations into clear!
+    const lawyerUnverified = evaluateTerminationReviewGate({ role: '律师', factsComplete: true, unverifiedCitations: ['劳动合同法第三十九条'], lawyerReviewed: true, exec: { threadId: 't2', turnId: 'r2' } })
+    assert.equal(lawyerUnverified.status, 'needs_citation_verification')
+    assert.equal(lawyerUnverified.clearToProceed, false)
+    assert.equal(lawyerUnverified.autoExecuted, false)
+    assert.equal(lawyerUnverified.sent, false)
+
+    // Complete facts + verified citations + no instruction -> does NOT auto-send/terminate/file/OA
+    const completeNoCmd = evaluateTerminationReviewGate({ role: '律师', factsComplete: true, verifiedCitations: ['劳动合同法第三十九条'], lawyerReviewed: true, actionRequested: null, exec: { threadId: 't3', turnId: 'r3' } })
+    assert.equal(completeNoCmd.status, 'ready_for_lawyer_review')
+    assert.equal(completeNoCmd.autoExecuted, false)
+    assert.equal(completeNoCmd.sent, false)
+    assert.deepEqual(completeNoCmd.actionsTaken, [])
+
+    // Client bundle check (React external, includes sharing + packs panel)
+    const builtSkillsClient = readFileSync(join(rig.repo, 'plugins/dsh-engine/skills/client.js'), 'utf8')
+    assert.match(builtSkillsClient, /shared_delivery_unavailable/)
+    assert.match(builtSkillsClient, /require\(["']react["']\)/)
+  } finally {
+    try { sharing?.close() } catch {}
+    rmSync(tempDir, { recursive: true, force: true })
+    await rig.close()
+  }
+})

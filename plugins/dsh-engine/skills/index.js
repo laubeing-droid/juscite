@@ -113,6 +113,7 @@ import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, reso
 // P12-W05（A1305）：lawd 办案技能族引用验真只读面（extractCaseworkCitations
 // + casework_citation_review 工具；确认前零查、渠道不可用不出验真报告）。
 import { mountCaseworkCitationReview } from './casework-citation.mjs'
+import { createWorkflowSharing, inspectWorkflowPacks } from './sharing.js'
 // P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
 // P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
@@ -1877,5 +1878,102 @@ export function apply(ctx, config = {}) {
     const id = str(body.id)
     if (id === '') throw new Error('请提供快捷动作 ID（id）')
     return json({ ok: true, deleted: deleteQuickAction(quickActionsFile, id) })
+  })
+
+  // ---- P14-W70（A0043/U0100）：工作流 email 分享 ACL + 10 份方法 pack 目录 ----
+  const sharing = createWorkflowSharing({ dataDir: dataRoot })
+  ctx.effect(() => () => sharing.close())
+  const packsRootCandidates = [
+    typeof config.packsRoot === 'string' && config.packsRoot.trim() !== '' ? config.packsRoot.trim() : '',
+    skillsCatalog.locations.assetsSkillRoot ? join(skillsCatalog.locations.assetsSkillRoot, 'packs') : '',
+    process.env.JUSCITE_ASSETS_SKILL_ROOT ? join(process.env.JUSCITE_ASSETS_SKILL_ROOT, 'packs') : '',
+    resolve(process.cwd(), 'packaging/assets-src/skills/packs'),
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../../packaging/assets-src/skills/packs'),
+  ].filter(Boolean)
+  const packsRoot = packsRootCandidates.find((p) => existsSync(p)) || packsRootCandidates[packsRootCandidates.length - 1]
+  const actorOf = (request, body = {}) => ({
+    actorId: str(request.headers.get('x-juscite-actor') || body.actorId || 'local-owner'),
+    actorEmail: str(request.headers.get('x-juscite-actor-email') || body.actorEmail || ''),
+  })
+  const shareReply = (fn) => async (request) => {
+    try {
+      return json({ ok: true, ...(await fn(request)) })
+    } catch (error) {
+      if (error?.shareError) return json({ ok: false, error: error.code }, error.status || 400)
+      return json({ ok: false, error: error?.message || 'share_error' }, 400)
+    }
+  }
+  apiRoute('/shares/upsert', ['POST'], shareReply(async (request) => {
+    const body = (await request.json()) ?? {}
+    const { actorId, actorEmail } = actorOf(request, body)
+    return sharing.upsertShare({
+      workflowId: str(body.workflowId),
+      actorId,
+      actorEmail,
+      email: body.email,
+      allowEdit: body.allowEdit === true,
+      isSystem: body.isSystem === true,
+    })
+  }))
+  apiRoute('/shares/read', ['GET', 'HEAD'], shareReply(async (request) => {
+    const params = new URL(request.url).searchParams
+    const { actorId, actorEmail } = actorOf(request)
+    return sharing.readShares({
+      workflowId: str(params.get('workflowId')),
+      actorId,
+      actorEmail,
+    })
+  }))
+  apiRoute('/shares/update', ['POST'], shareReply(async (request) => {
+    const body = (await request.json()) ?? {}
+    const { actorId, actorEmail } = actorOf(request, body)
+    return sharing.updateShare({
+      workflowId: str(body.workflowId),
+      actorId,
+      actorEmail,
+      email: body.email,
+      allowEdit: body.allowEdit === true,
+    })
+  }))
+  apiRoute('/shares/revoke', ['POST'], shareReply(async (request) => {
+    const body = (await request.json()) ?? {}
+    const { actorId, actorEmail } = actorOf(request, body)
+    return sharing.revokeShare({
+      workflowId: str(body.workflowId),
+      actorId,
+      actorEmail,
+      email: body.email,
+    })
+  }))
+  apiRoute('/shares/copy', ['POST'], shareReply(async (request) => {
+    const body = (await request.json()) ?? {}
+    const { actorId } = actorOf(request, body)
+    const workflowId = str(body.workflowId)
+    if (!workflowId) throw new Error('workflow_id_required')
+    let zipBase64 = null
+    if (existsSync(join(SKILLS_DIR, workflowId))) {
+      const view = packageView(join(SKILLS_DIR, workflowId), 'manual')
+      const files = walkFiles(view.root).map((entry) => ({ path: entry.relative, data: readFileSync(entry.path) }))
+      zipBase64 = writeZipEntries(files).toString('base64')
+    }
+    return {
+      ...sharing.describeCopyDelivery({ workflowId, actorId, email: body.email || null, draftCreated: body.draft === true }),
+      zip: zipBase64,
+    }
+  }))
+  apiRoute('/packs', ['GET', 'HEAD'], async () => {
+    const installedNames = existsSync(SKILLS_DIR)
+      ? readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+      : []
+    const configuredPacksDir = typeof config.packsRoot === 'string' && config.packsRoot.trim() !== ''
+      ? config.packsRoot.trim()
+      : packsRoot
+    const packs = inspectWorkflowPacks({
+      packsRoot: configuredPacksDir,
+      installedSkills: installedNames,
+      configuredConnectors: Array.isArray(config.configuredConnectors) ? config.configuredConnectors : [],
+      localOverrides: Array.isArray(config.localPackOverrides) ? config.localPackOverrides : [],
+    })
+    return json({ ok: true, count: packs.length, packs })
   })
 }

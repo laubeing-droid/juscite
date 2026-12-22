@@ -5844,3 +5844,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **hermes-acp-a58c96e（无许可文件）**：仅作行为差异参照（拒绝将 `allow_session` 伪装为永久授权、未知 session 具名 `unknown` 不新建），**未复制任何文件**。
 - **接线修改**：`plugins/dsh-engine/workspace/package.json`（`optionalDependencies` 声明 `@agentclientprotocol/sdk@1.4.0`，因离线宿主闭包拒未安装 `dependencies`；`files` 加 `acp`）、`plugins/dsh-engine/workspace/README.md`（加「ACP 对外协议（默认关闭）」节）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W82', ...)`）。
 - 未验证边界：离线环境未联网安装外部 `@agentclientprotocol/sdk@1.4.0`（`stdio.mjs` 运行时自动探测，离线走内置等价 JSON-RPC 2.0 NDJSON stdio 适配并向 `stderr` 报 `sdkLoaded=false`）；真实外部 IDE ACP 客户端与真实大模型端到端回合 NOT_RUN。
+
+## P14-W70 技能小口：工作流 email 分享 ACL、后果动作闸接线、pack 方法资产导入
+
+- 角色与成员：A0043（主项）、A1086（并入差异）、U0100（并入差异）；共享组 P14，拥有者 skills。
+- 来源与许可：
+  - **mike**（MIT；`1-关注/mike/20261206_克隆/mike`）：`backend/src/modules/workflows/{workflows.access.ts,workflows.sharing.ts}` → 转写为 `plugins/dsh-engine/skills/sharing.js`（保 `resolveWorkflowAccess`、email trim+lowercase、重复 upsert 更新 `allow_edit`、owner/reader/editor/`is_system` 四条原权限；在线 `allow_edit` 明确报 `shared_delivery_unavailable`；参考线索 `review-anchor backend/src/routes/workflows.ts:269` 照记）。
+  - **mike-workflows**（MIT；`1-关注/mike/20261206_克隆/mike-workflows`）：`assistant-workflows/` 6 份 + `tabular-review-workflows/` 4 份（实际共 10 份 `pack.yaml`）导入 `packaging/assets-src/skills/packs/{assistant-workflows,tabular-review-workflows}/`，附仓库根 `LICENSE.txt` 与 `SOURCE.md`；每份 `pack.yaml` 顶部加 `# source:` 注释，未复制 pack 执行器。
+  - **diligence**（Apache-2.0；`1-关注/diligence/20261206_克隆/diligence`）：`employment-legal/skills/termination-review/SKILL.md`（资产三件已由 `P14-W58` 建）→ `plugins/dsh-engine/flow/index.js` 接线 `evaluateTerminationReviewGate` 与 `termination_review_gate` 工具（挂接真实 `exec` 上下文，资料不足只待核简报，`role=律师` 不将未核法条变 clear，无指令不发送/不自动解除/立案/OA/发函）。
+- 本包改动文件：
+  - 新增：`plugins/dsh-engine/skills/sharing.js`、`packaging/assets-src/skills/packs/{assistant-workflows,tabular-review-workflows}/**`（10 份 pack + `LICENSE.txt` + `SOURCE.md`）
+  - 修改：`plugins/dsh-engine/skills/index.js`、`plugins/dsh-engine/skills/package.json`、`plugins/dsh-engine/skills/client-source.js`、`plugins/dsh-engine/flow/index.js`、`probes/absorb-P14.suite.mjs`
+  - 生成物：`plugins/dsh-engine/skills/client.js`（经 `build-dsh-client.mjs` 构建，React external）

@@ -625,6 +625,7 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
     "section",
     { "data-skills-panel": "", style: { font: "inherit", color: "var(--ds-text)", maxWidth: 960, margin: "auto", padding: 24 } },
     h(Methods, { key: activeThreadId, sessionId: activeThreadId, insertApplicationDraft, refresh: load, state: installed, showHidden }),
+    h(WorkflowSharesAndPacksPanel, { skills: data?.skills || [] }),
     h(ImportedAssetsPanel, { insertApplicationDraft }),
     h(LocalInstallPanel, { refresh: load }),
     h(
@@ -709,6 +710,95 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
       );
     }),
     data?.validationErrors?.length > 0 && h("p", { role: "note", style: { fontSize: 12, color: "var(--ds-text-muted)" } }, `${data.validationErrors.length} \u9879\u6280\u80FD\u672A\u901A\u8FC7\u539F\u76EE\u5F55\u6821\u9A8C\uFF0C\u672A\u4F5C\u4E3A\u53EF\u7528\u6280\u80FD\u5217\u51FA\u3002`)
+  );
+}
+function WorkflowSharesAndPacksPanel({ skills = [] }) {
+  const [workflowId, setWorkflowId] = useState("");
+  const [email, setEmail] = useState("");
+  const [allowEdit, setAllowEdit] = useState(false);
+  const [sharesData, setSharesData] = useState(null);
+  const [packs, setPacks] = useState([]);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const loadPacks = async () => {
+    try {
+      const res = await skillsApi("packs");
+      setPacks(res.packs || []);
+    } catch (e) {
+      setNotice(e.message);
+    }
+  };
+  useEffect(() => {
+    loadPacks();
+  }, []);
+  const run = async (fn) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadShares = () => run(async () => {
+    if (!workflowId.trim()) return;
+    setSharesData(await skillsApi("shares/read?workflowId=" + encodeURIComponent(workflowId.trim())));
+  });
+  const upsert = () => run(async () => {
+    const res = await skillsApi("shares/upsert", { workflowId: workflowId.trim(), email: email.trim(), allowEdit });
+    setNotice("\u5DF2\u767B\u8BB0\u672C\u5730\u5206\u4EAB ACL\uFF08\u672A\u53D1\u9001\u90AE\u4EF6\uFF1B\u5728\u7EBF allow_edit\uFF1A" + (res.onlineAllowEdit?.code || "shared_delivery_unavailable") + "\uFF09");
+    await loadShares();
+  });
+  const copyZip = () => run(async () => {
+    const res = await skillsApi("shares/copy", { workflowId: workflowId.trim(), email: email.trim() || void 0 });
+    setNotice(res.deliveryNote || "\u5DF2\u751F\u6210\u72EC\u7ACB\u526F\u672C\uFF08\u672A\u5F3A\u5236\u8FDC\u7AEF\u53EA\u8BFB\uFF0C\u672A\u53D1\u9001\u90AE\u4EF6\uFF09");
+  });
+  return h(
+    "div",
+    { "data-workflow-shares-packs": "", style: { margin: "16px 0", padding: 14, border: "1px solid var(--ds-border)", borderRadius: 6, background: "var(--ds-surface-subtle)" } },
+    h("h3", { style: { fontSize: 15, margin: "0 0 8px" } }, "\u5DE5\u4F5C\u6D41\u5206\u4EAB ACL \u4E0E\u65B9\u6CD5 Pack \u76EE\u5F55"),
+    h("p", { style: { fontSize: 12, color: "var(--ds-text-muted)", margin: "0 0 8px" } }, "\u5728\u7EBF allow_edit \u5F53\u524D\u4E0D\u53EF\u7528\uFF08shared_delivery_unavailable\uFF1A\u5F53\u524D\u672C\u5730\u5355\u8D26\u6237\u65E0\u6536\u4EF6\u4EBA\u8BA4\u8BC1\u4E0E\u5171\u540C\u670D\u52A1\u7AEF\u8BFB\u9762\uFF09\u3002\u526F\u672C\u4F20\u9012\u8BF7\u4F7F\u7528\u72EC\u7ACB ZIP \u5BFC\u51FA\u6216\u90AE\u4EF6\u8349\u7A3F\u3002"),
+    h(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 } },
+      h("input", { "aria-label": "\u5DE5\u4F5C\u6D41 ID", placeholder: "\u5DE5\u4F5C\u6D41 ID", value: workflowId, onChange: (e) => setWorkflowId(e.target.value), style: control }),
+      h("input", { "aria-label": "\u5206\u4EAB\u90AE\u7BB1", placeholder: "\u90AE\u7BB1", value: email, onChange: (e) => setEmail(e.target.value), style: control }),
+      h(
+        "label",
+        { style: { display: "flex", gap: 4, alignItems: "center", fontSize: 12 } },
+        h("input", { type: "checkbox", checked: allowEdit, onChange: (e) => setAllowEdit(e.target.checked) }),
+        "allow_edit\uFF08\u4EC5 ACL \u8BB0\u5F55\uFF09"
+      ),
+      h("button", { type: "button", disabled: busy, style: control, onClick: loadShares }, "\u67E5\u770B\u5206\u4EAB"),
+      h("button", { type: "button", disabled: busy || !workflowId || !email, style: control, onClick: upsert }, "\u4FDD\u5B58 ACL"),
+      h("button", { type: "button", disabled: busy || !workflowId, style: control, onClick: copyZip }, "\u53D1\u72EC\u7ACB\u526F\u672C")
+    ),
+    notice && h("p", { role: "status", style: { fontSize: 12 } }, notice),
+    sharesData && h(
+      "div",
+      { style: { fontSize: 12, marginTop: 8 } },
+      h("p", { style: { margin: "4px 0" } }, "\u5F53\u524D\u89D2\u8272\uFF1A" + sharesData.role + (sharesData.isSystem ? " \xB7 \u7CFB\u7EDF\u5185\u7F6E\u4EF6\u53EA\u8BFB" : "")),
+      (sharesData.shares || []).map((s) => h(
+        "div",
+        { key: s.email_normalized, style: { display: "flex", gap: 8, alignItems: "center", padding: "4px 0" } },
+        h("span", null, s.email_normalized + " \xB7 " + (s.allow_edit ? "editor" : "reader") + (s.is_system ? " \xB7 system" : "") + " \xB7 rev " + s.revision)
+      ))
+    ),
+    h(
+      "details",
+      { style: { marginTop: 10 } },
+      h("summary", { style: { fontSize: 13, cursor: "pointer" } }, "\u5DE5\u4F5C\u6D41\u65B9\u6CD5 Pack\uFF08\u5171 " + packs.length + " \u4EFD\uFF0C\u53EF\u9009\u8D44\u4EA7\uFF09"),
+      packs.map((p) => h(
+        "div",
+        { key: p.packPath, style: { borderTop: "1px solid var(--ds-border)", padding: "6px 0", fontSize: 12 } },
+        h("strong", null, p.title || p.id),
+        " \xB7 " + p.category + " \xB7 " + (p.originKind === "local_modified" ? "\u4E2A\u4EBA\u4FEE\u6539" : "\u4E0A\u6E38\u539F\u4EF6"),
+        !p.runnable && h("span", { style: { marginLeft: 8, color: "var(--ds-danger, #c00)" } }, "\u7F3A\u6210\u5458\u4E0D\u53EF\u8FD0\u884C\uFF1A" + (p.missingMembers || []).join(", ")),
+        h("div", { style: { color: "var(--ds-text-muted)" } }, p.sourcePath + " \xB7 " + p.connectorWarning)
+      ))
+    )
   );
 }
 var control = { font: "inherit", fontSize: 13, padding: "8px 12px", border: "1px solid var(--ds-border)", borderRadius: 6, background: "var(--ds-surface-card)", color: "var(--ds-text)" };

@@ -24,6 +24,7 @@
     "build-presets.mjs",
     "presets.js",
     "personas.js",
+    "sharing.js",
     "zip.mjs",
     "zipWrite.mjs",
     "vendor/",

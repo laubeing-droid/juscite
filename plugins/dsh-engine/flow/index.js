@@ -32,6 +32,92 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { handoffTool } from './handoff.js'
 import { severityRank, verifyQuoteBack } from './quote-back.mjs'
 
+/**
+ * Consequence action gate for termination-review (A1086, P14-W70).
+ * Adapted from diligence (Apache-2.0):
+ *   employment-legal/skills/termination-review/SKILL.md
+ * Substantive conclusions stay with the lawyer; missing facts emit only a
+ * pending-review brief; role=lawyer never flips unverified citations to clear;
+ * no automatic termination/filing/OA/letter dispatch without explicit instruction.
+ */
+export function evaluateTerminationReviewGate({
+  role = 'non-lawyer',
+  factsComplete = false,
+  verifiedCitations = [],
+  unverifiedCitations = [],
+  legalFlags = [],
+  lawyerReviewed = false,
+  actionRequested = null,
+  exec = null,
+} = {}) {
+  const actionSource = {
+    tool: 'termination_review_gate',
+    threadId: exec?.threadId ?? null,
+    turnId: exec?.turnId ?? null,
+    actorId: exec?.actorId ?? null,
+    role,
+  }
+  const hasUnverified = Array.isArray(unverifiedCitations) && unverifiedCitations.length > 0
+  const hasFlags = Array.isArray(legalFlags) && legalFlags.length > 0
+  const base = {
+    skill: 'termination-review',
+    actionSource,
+    verifiedCitations: Array.isArray(verifiedCitations) ? verifiedCitations : [],
+    unverifiedCitations: hasUnverified ? unverifiedCitations : [],
+    legalFlags: hasFlags ? legalFlags : [],
+    lawyerReviewed: Boolean(lawyerReviewed),
+    autoExecuted: false,
+    sent: false,
+    actionsTaken: [],
+    blockedActions: ['terminate', 'file_case', 'submit_oa', 'send_letter'],
+  }
+  if (!factsComplete) {
+    return {
+      ...base,
+      status: 'brief_pending_review',
+      clearToProceed: false,
+      briefOnly: true,
+      note: '资料不足，仅生成待核简报；不自动解除/立案/OA/发函。',
+    }
+  }
+  if (hasUnverified) {
+    // role=律师 NEVER turns unverified legal citations into clear!
+    return {
+      ...base,
+      status: 'needs_citation_verification',
+      clearToProceed: false,
+      briefOnly: true,
+      note: '存在未核法条/引文，即使当前角色为律师亦不得标为 clear；需完成核验并由律师复核。',
+    }
+  }
+  if (hasFlags && !lawyerReviewed) {
+    return {
+      ...base,
+      status: 'escalate_to_lawyer',
+      clearToProceed: false,
+      briefOnly: true,
+      note: '命中高风险标记，须先升级至执业律师确认后再继续。',
+    }
+  }
+  if (!actionRequested) {
+    return {
+      ...base,
+      status: 'ready_for_lawyer_review',
+      clearToProceed: false,
+      briefOnly: false,
+      note: '无明确执行指令，不发送、不自动解除/立案/OA/发函；实体结论待律师确认。',
+    }
+  }
+  return {
+    ...base,
+    status: lawyerReviewed ? 'reviewed_awaiting_explicit_send' : 'escalate_to_lawyer',
+    clearToProceed: false,
+    briefOnly: !lawyerReviewed,
+    requestedAction: String(actionRequested),
+    note: '后果动作闸不自动执行解除/立案/OA/发函，需通过现授权/审批面由律师显式触发。',
+  }
+}
+
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-flow'
 
@@ -110,6 +196,26 @@ export function apply(ctx) {
   }))
 
   ctx.tools.register(defineTool(handoffTool(ctx)))
+
+  // P14-W70 (A1086): termination-review consequence action gate wired to real exec provenance.
+  ctx.tools.register(defineTool({
+    name: 'termination_review_gate',
+    policy: 'on-request',
+    description: 'termination-review 后果动作闸：挂接本次真实动作来源（exec 上下文）。资料不足只出待核简报；role=律师不把未核法条变 clear；无指令不发送、不自动解除/立案/OA/发函。',
+    parameters: {
+      role: { type: 'string', description: '当前操作角色（例如 律师 / lawyer / hr / non-lawyer）' },
+      factsComplete: { type: 'boolean', description: '基础事实资料是否齐全' },
+      verifiedCitations: { type: 'array', items: { type: 'string' }, description: '已核验法条/引文清单' },
+      unverifiedCitations: { type: 'array', items: { type: 'string' }, description: '未核验法条/引文清单' },
+      legalFlags: { type: 'array', items: { type: 'string' }, description: '命中高风险标记清单' },
+      lawyerReviewed: { type: 'boolean', description: '是否已有律师复核签核' },
+      actionRequested: { type: 'string', description: '可选请求的动作名；本工具恒不自动执行或发送' },
+    },
+    execute(args, exec) {
+      return Promise.resolve(evaluateTerminationReviewGate({ ...args, exec }))
+    },
+    presentCall: () => ({ card: 'generic', title: '后果动作闸', kind: 'read' }),
+  }))
 
   ctx.tools.register(defineTool({
     name: 'quote_back_severity_rank',

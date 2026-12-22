@@ -350,6 +350,7 @@ import React from 'react'
       .filter(skill => showHidden || skill.hidden !== true)
     return h('section', { 'data-skills-panel': '', style: { font: 'inherit', color: 'var(--ds-text)', maxWidth: 960, margin: 'auto', padding: 24 } },
       h(Methods,{key:activeThreadId,sessionId:activeThreadId,insertApplicationDraft,refresh:load,state:installed,showHidden}),
+      h(WorkflowSharesAndPacksPanel,{skills:data?.skills || []}),
       h(ImportedAssetsPanel,{insertApplicationDraft}),
       h(LocalInstallPanel,{refresh:load}),
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center' } }, h('div', null, h('h2', { style: { fontSize: 18, margin: '0 0 8px' } }, '本机技能'), h('p', { style: { fontSize: 13, color: 'var(--ds-text-muted)', margin: 0 } }, '启停沿同一技能目录生效。关闭后不会自动注入，也不能由加载工具重新启用。')),
@@ -388,6 +389,58 @@ import React from 'react'
           own && materialsOpen === skill.id && h(SkillMaterials, { skillName: own.name }))
       }),
       data?.validationErrors?.length > 0 && h('p', { role: 'note', style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, `${data.validationErrors.length} 项技能未通过原目录校验，未作为可用技能列出。`))
+  }
+  function WorkflowSharesAndPacksPanel({ skills = [] }) {
+    const [workflowId, setWorkflowId] = useState('')
+    const [email, setEmail] = useState('')
+    const [allowEdit, setAllowEdit] = useState(false)
+    const [sharesData, setSharesData] = useState(null)
+    const [packs, setPacks] = useState([])
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const loadPacks = async () => {
+      try {
+        const res = await skillsApi('packs')
+        setPacks(res.packs || [])
+      } catch (e) { setNotice(e.message) }
+    }
+    useEffect(() => { loadPacks() }, [])
+    const run = async fn => { setBusy(true); setNotice(''); try { await fn() } catch (e) { setNotice(e.message) } finally { setBusy(false) } }
+    const loadShares = () => run(async () => {
+      if (!workflowId.trim()) return
+      setSharesData(await skillsApi('shares/read?workflowId=' + encodeURIComponent(workflowId.trim())))
+    })
+    const upsert = () => run(async () => {
+      const res = await skillsApi('shares/upsert', { workflowId: workflowId.trim(), email: email.trim(), allowEdit })
+      setNotice('已登记本地分享 ACL（未发送邮件；在线 allow_edit：' + (res.onlineAllowEdit?.code || 'shared_delivery_unavailable') + '）')
+      await loadShares()
+    })
+    const copyZip = () => run(async () => {
+      const res = await skillsApi('shares/copy', { workflowId: workflowId.trim(), email: email.trim() || undefined })
+      setNotice(res.deliveryNote || '已生成独立副本（未强制远端只读，未发送邮件）')
+    })
+    return h('div', { 'data-workflow-shares-packs': '', style: { margin: '16px 0', padding: 14, border: '1px solid var(--ds-border)', borderRadius: 6, background: 'var(--ds-surface-subtle)' } },
+      h('h3', { style: { fontSize: 15, margin: '0 0 8px' } }, '工作流分享 ACL 与方法 Pack 目录'),
+      h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)', margin: '0 0 8px' } }, '在线 allow_edit 当前不可用（shared_delivery_unavailable：当前本地单账户无收件人认证与共同服务端读面）。副本传递请使用独立 ZIP 导出或邮件草稿。'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+        h('input', { 'aria-label': '工作流 ID', placeholder: '工作流 ID', value: workflowId, onChange: e => setWorkflowId(e.target.value), style: control }),
+        h('input', { 'aria-label': '分享邮箱', placeholder: '邮箱', value: email, onChange: e => setEmail(e.target.value), style: control }),
+        h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 12 } },
+          h('input', { type: 'checkbox', checked: allowEdit, onChange: e => setAllowEdit(e.target.checked) }), 'allow_edit（仅 ACL 记录）'),
+        h('button', { type: 'button', disabled: busy, style: control, onClick: loadShares }, '查看分享'),
+        h('button', { type: 'button', disabled: busy || !workflowId || !email, style: control, onClick: upsert }, '保存 ACL'),
+        h('button', { type: 'button', disabled: busy || !workflowId, style: control, onClick: copyZip }, '发独立副本')),
+      notice && h('p', { role: 'status', style: { fontSize: 12 } }, notice),
+      sharesData && h('div', { style: { fontSize: 12, marginTop: 8 } },
+        h('p', { style: { margin: '4px 0' } }, '当前角色：' + sharesData.role + (sharesData.isSystem ? ' · 系统内置件只读' : '')),
+        (sharesData.shares || []).map(s => h('div', { key: s.email_normalized, style: { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' } },
+          h('span', null, s.email_normalized + ' · ' + (s.allow_edit ? 'editor' : 'reader') + (s.is_system ? ' · system' : '') + ' · rev ' + s.revision)))),
+      h('details', { style: { marginTop: 10 } },
+        h('summary', { style: { fontSize: 13, cursor: 'pointer' } }, '工作流方法 Pack（共 ' + packs.length + ' 份，可选资产）'),
+        packs.map(p => h('div', { key: p.packPath, style: { borderTop: '1px solid var(--ds-border)', padding: '6px 0', fontSize: 12 } },
+          h('strong', null, p.title || p.id), ' · ' + p.category + ' · ' + (p.originKind === 'local_modified' ? '个人修改' : '上游原件'),
+          !p.runnable && h('span', { style: { marginLeft: 8, color: 'var(--ds-danger, #c00)' } }, '缺成员不可运行：' + (p.missingMembers || []).join(', ')),
+          h('div', { style: { color: 'var(--ds-text-muted)' } }, p.sourcePath + ' · ' + p.connectorWarning)))))
   }
   const control = { font: 'inherit', fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6, background: 'var(--ds-surface-card)', color: 'var(--ds-text)' }
   // P02-W56（A0630）：现 docs 文档列表选择器数据面（需材料动作拿稳定文档
