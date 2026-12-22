@@ -120,6 +120,8 @@ import { createWorkflowSharing, inspectWorkflowPacks } from './sharing.js'
 // installAssets（安装落盘统一写面，原 writePackageFiles 并入）。
 import { createPersonasService, mountPersonasFace } from './personas.js'
 import { createAssetsService, mountSkillsAssets, validateSkillPackage, installAssets } from './assets.js'
+import { createDistillDraftsService, mountDistillFace } from './distill-drafts.js'
+import { createRunsService, mountRunsFace } from './runs.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-skills'
@@ -1975,5 +1977,36 @@ export function apply(ctx, config = {}) {
       localOverrides: Array.isArray(config.localPackOverrides) ? config.localPackOverrides : [],
     })
     return json({ ok: true, count: packs.length, packs })
+  })
+
+  // ── P12-W06（C007 / A1290 / A0981 / A0988）：本机方法蒸馏草稿（默认关+单任务）与 method_runs 遥测 ──
+  const distillService = createDistillDraftsService({
+    dataDir: resolve(dataRoot),
+    enabled: config.distillEnabled === true,
+    piTurn: typeof config.piTurn === 'function' ? config.piTurn : null,
+    cancelTurn: typeof config.cancelTurn === 'function' ? config.cancelTurn : null,
+    saveCustom,
+    onAdopted: () => { try { skillsCatalog?.catalog?.refresh?.() } catch { /* refresh best effort */ } },
+    getCurrentSourceHash: typeof config.getCurrentSourceHash === 'function' ? config.getCurrentSourceHash : null,
+  })
+  mountDistillFace(ctx, distillService, { apiRoute, json })
+
+  const runsService = createRunsService({
+    dataDir: resolve(dataRoot),
+    checkAssetReady: (catalogId) => {
+      const id = String(catalogId || '').trim()
+      if (!id) return false
+      return existsSync(join(SKILLS_DIR, id))
+    },
+    checkTemplateReady: typeof config.checkTemplateReady === 'function' ? config.checkTemplateReady : () => false,
+    isModelAvailable: typeof config.isModelAvailable === 'function' ? config.isModelAvailable : () => typeof config.executeTurn === 'function',
+    executeTurn: typeof config.executeTurn === 'function' ? config.executeTurn : null,
+    cancelTurn: typeof config.cancelTurn === 'function' ? config.cancelTurn : null,
+  })
+  mountRunsFace(ctx, runsService, { apiRoute, json })
+
+  ctx.effect(() => () => {
+    try { distillService.close() } catch { /* ignore */ }
+    try { runsService.close() } catch { /* ignore */ }
   })
 }

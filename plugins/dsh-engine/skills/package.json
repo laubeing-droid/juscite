@@ -21,6 +21,8 @@
     "client-source.js",
     "catalog.js",
     "assets.js",
+    "distill-drafts.js",
+    "runs.js",
     "build-presets.mjs",
     "presets.js",
     "personas.js",

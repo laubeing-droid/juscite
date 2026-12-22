@@ -360,6 +360,7 @@ import React from 'react'
               h('option', { value: 'on' }, 'on'), h('option', { value: 'dry' }, 'dry'), h('option', { value: 'off' }, 'off'))),
           h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 13 } }, h('input', { type: 'checkbox', 'aria-label': '查看隐藏', disabled: busy, checked: showHidden, onChange: event => setShowHidden(event.target.checked) }), '查看隐藏'),
           h('button', { type: 'button', disabled: busy, onClick: () => act(() => api('refresh', {})), style: control }, '刷新技能'))),
+      h(DistillWizard, { onAdopted: load }),
       error && h('p', { role: 'alert', style: { background: 'var(--ds-surface-subtle)', padding: 12 } }, error),
       h('label', { style: { display: 'block', margin: '20px 0 8px', fontSize: 13 } }, '搜索技能', h('input', { 'aria-label': '搜索技能', value: query, onChange: event => setQuery(event.target.value), style: { ...control, width: '100%', boxSizing: 'border-box', marginTop: 8 } })),
       // A0943：外部候选只作参考，安装一律走本机导入。
@@ -389,7 +390,8 @@ import React from 'react'
           h('label', { style: { display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0, fontSize: 13 } },
             own && h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', marginRight: 8 } }, h('input', { type: 'checkbox', 'aria-label': '隐藏' + skill.name, disabled: busy, checked: skill.hidden === true, onChange: event => act(() => skillsApi('hidden', { name: own.name, hidden: event.target.checked })) }), '隐藏'),
             h('input', { type: 'checkbox', 'aria-label': '启用' + skill.name, disabled: busy, checked: skill.enabled !== false, onChange: event => act(() => api('activation', { id: skill.id, enabled: event.target.checked })) }), skill.enabled === false ? '已关闭' : '已启用')),
-          own && materialsOpen === skill.id && h(SkillMaterials, { skillName: own.name }))
+          own && materialsOpen === skill.id && h(SkillMaterials, { skillName: own.name }),
+          h(RunsTelemetryRow, { catalogId: skill.id }))
       }),
       data?.validationErrors?.length > 0 && h('p', { role: 'note', style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, `${data.validationErrors.length} 项技能未通过原目录校验，未作为可用技能列出。`))
   }
@@ -593,7 +595,75 @@ import React from 'react'
         h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 } },
           doc-worker_VARIANTS.map((v) => h('button', { key: v.id, type: 'button', style: control, 'data-doc-worker-variant': v.id, onClick: () => select(v) }, v.label)))))
   }
-  export default { name: 'juscite-skills-client', inject: ['slots'], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, apply(ctx) {
+  // ── P12-W06（C007 / A1290 / A0981）：本机蒸馏草稿向导（默认关）与 method_runs 遥测折叠 ──
+  const DISTILL_REASON_LABELS = {
+    distill_disabled: '本机蒸馏默认关闭',
+    task_in_progress: '已有蒸馏任务在途（单任务互斥）',
+    model_unavailable: '本机模型不可用（不降级转云）',
+    task_incomplete: '任务结构不完整',
+    schema_invalid: '候选 schema 不合法',
+    classification_invalid: '分类 scope 非法',
+    content_too_long: '内容长度超出上限',
+    too_many_atoms: '原子条目过多',
+    secret_detected: '检测到密钥/令牌，已拒绝',
+    pii_detected: '检测到手机号/身份证号，已拒绝',
+    source_exact_overlap: '与源文本高度重合，疑似照抄',
+    source_version_stale: '源版本已变化，候选已过期（不可采纳）',
+    stale_cannot_adopt: '候选已过期（stale），不可采纳',
+    v1_review_only_cannot_adopt: 'v1 atoms 仅供审阅，不自动安装',
+    tool_induction_blocked: '检测到工具诱导指令，已阻断',
+  }
+  function DistillWizard({ onAdopted } = {}) {
+    const [status, setStatus] = useState(null), [open, setOpen] = useState(false), [step, setStep] = useState(1)
+    const [sourceText, setSourceText] = useState(''), [namesText, setNamesText] = useState('')
+    const [preview, setPreview] = useState(null), [drafts, setDrafts] = useState([]), [msg, setMsg] = useState('')
+    useEffect(() => {
+      let alive = true
+      skillsApi('distill/status').then(s => { if (alive) setStatus(s) }).catch(() => {})
+      return () => { alive = false }
+    }, [])
+    if (!status?.enabled) return null
+    const refreshDrafts = async () => setDrafts((await skillsApi('distill/list')).drafts || [])
+    const doPreview = async () => {
+      const p = await skillsApi('distill/preview', { projectionTexts: [sourceText], names: namesText.split(/[,，]/).map(s => s.trim()).filter(Boolean) })
+      setPreview(p); setStep(2)
+    }
+    const doStart = async () => {
+      setStep(3); setMsg('正在本机蒸馏…')
+      const r = await skillsApi('distill/start', { sourceRefs: ['manual-selection'], projectionTexts: [sourceText], names: namesText.split(/[,，]/).map(s => s.trim()).filter(Boolean) })
+      setMsg(r.ok ? '已生成草稿，请人工审阅后再采纳' : (DISTILL_REASON_LABELS[r.reason] || r.reason || '蒸馏失败'))
+      await refreshDrafts()
+    }
+    return h('div', { 'data-p12-w06-distill': '1', style: { marginBlock: 12, padding: 12, border: '1px solid var(--ds-border)', borderRadius: 6 } },
+      h('button', { type: 'button', style: control, onClick: () => { setOpen(!open); if (!open) refreshDrafts().catch(() => {}) } }, '提炼方法草稿'),
+      open && h('div', { style: { marginTop: 8, display: 'grid', gap: 8 } },
+        step === 1 && h('div', { style: { display: 'grid', gap: 6 } },
+          h('textarea', { 'aria-label': '已复核会话片段', rows: 4, value: sourceText, onChange: e => setSourceText(e.target.value), placeholder: '粘贴已复核会话片段或本机指引' }),
+          h('input', { 'aria-label': '待映射人名', value: namesText, onChange: e => setNamesText(e.target.value), placeholder: '待区分姓名（逗号分隔）' }),
+          h('button', { type: 'button', style: control, onClick: doPreview }, '预览脱敏投影')),
+        step === 2 && preview && h('div', { style: { display: 'grid', gap: 6 } },
+          h('pre', { style: { whiteSpace: 'pre-wrap', background: 'var(--ds-surface-subtle)', padding: 8 } }, (preview.projected || []).join('\n---\n')),
+          h('button', { type: 'button', style: control, onClick: doStart }, '开始本机蒸馏')),
+        msg && h('p', { role: 'status' }, msg),
+        drafts.map(d => h('div', { key: d.id, 'data-draft-status': d.status, style: { borderTop: '1px solid var(--ds-border)', paddingTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          d.status === 'stale' && h('span', { 'data-stale-badge': '1', style: { color: '#c00', fontWeight: 'bold' } }, '● 已过期'),
+          h('span', null, d.id + ' · ' + d.status + (d.rejectReason ? ' · ' + (DISTILL_REASON_LABELS[d.rejectReason] || d.rejectReason) : '')),
+          d.status === 'draft' && !d.reviewOnly && h('button', { type: 'button', style: control, onClick: async () => { await skillsApi('distill/adopt', { draftId: d.id }); await refreshDrafts(); onAdopted?.() } }, '采纳为技能')))))
+  }
+  function RunsTelemetryRow({ catalogId }) {
+    const [open, setOpen] = useState(false), [pf, setPf] = useState(null), [runs, setRuns] = useState([])
+    const load = async () => {
+      const [p, l] = await Promise.all([skillsApi('runs/preflight', { catalogId }), skillsApi('runs/list?catalogId=' + encodeURIComponent(catalogId) + '&limit=10')])
+      setPf(p); setRuns(l.runs || [])
+    }
+    return h('details', { 'data-p12-w06-runs': catalogId, style: { marginTop: 6, fontSize: 12 }, onToggle: e => { if (e.target.open && !open) { setOpen(true); load().catch(() => {}) } } },
+      h('summary', null, '运行/变体/最近记录'),
+      pf && h('div', null, '预检：' + (pf.ok ? '就绪' : pf.missing.map(m => m.detail).join('；'))),
+      runs.map(r => h('div', { key: r.runId, style: { display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' } },
+        h('span', null, r.runId + ' · ' + r.status + ' · ' + r.reviewStatus + (r.artifactDocIds?.length ? ' · 产物 ' + r.artifactDocIds.join(',') : '')),
+        h('button', { type: 'button', style: control, title: '重新生成将创建新运行，不覆盖人工修改稿', onClick: () => skillsApi('runs/regenerate', { parentRunId: r.runId }).then(load).catch(() => {}) }, '重新生成'))))
+  }
+  export default { name: 'juscite-skills-client', inject: ['slots'], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, props => h(SkillsPanel,props))
     // P02-W56（A0630）：快捷动作面板新挂载点（独立 sidebar 页；owner props 含
     // 宿主 onAskAgent——同一 factory 打回原 client.js，不加第二 React/新加载器）。

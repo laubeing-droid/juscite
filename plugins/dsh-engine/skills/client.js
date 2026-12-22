@@ -27,7 +27,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// plugins/dsh-engine/skills/client-source.js
+// absorb/plugins/dsh-engine/skills/client-source.js
 var client_source_exports = {};
 __export(client_source_exports, {
   default: () => client_source_default
@@ -655,6 +655,7 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
         h("button", { type: "button", disabled: busy, onClick: () => act(() => api("refresh", {})), style: control }, "\u5237\u65B0\u6280\u80FD")
       )
     ),
+    h(DistillWizard, { onAdopted: load }),
     error && h("p", { role: "alert", style: { background: "var(--ds-surface-subtle)", padding: 12 } }, error),
     h("label", { style: { display: "block", margin: "20px 0 8px", fontSize: 13 } }, "\u641C\u7D22\u6280\u80FD", h("input", { "aria-label": "\u641C\u7D22\u6280\u80FD", value: query, onChange: (event) => setQuery(event.target.value), style: { ...control, width: "100%", boxSizing: "border-box", marginTop: 8 } })),
     // A0943：外部候选只作参考，安装一律走本机导入。
@@ -709,7 +710,8 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
             skill.enabled === false ? "\u5DF2\u5173\u95ED" : "\u5DF2\u542F\u7528"
           )
         ),
-        own && materialsOpen === skill.id && h(SkillMaterials, { skillName: own.name })
+        own && materialsOpen === skill.id && h(SkillMaterials, { skillName: own.name }),
+        h(RunsTelemetryRow, { catalogId: skill.id })
       );
     }),
     data?.validationErrors?.length > 0 && h("p", { role: "note", style: { fontSize: 12, color: "var(--ds-text-muted)" } }, `${data.validationErrors.length} \u9879\u6280\u80FD\u672A\u901A\u8FC7\u539F\u76EE\u5F55\u6821\u9A8C\uFF0C\u672A\u4F5C\u4E3A\u53EF\u7528\u6280\u80FD\u5217\u51FA\u3002`)
@@ -1024,7 +1026,118 @@ function registerMethodPicker({ input = "", setInput, onActiveMethodChange } = {
     )
   );
 }
-var client_source_default = { name: "juscite-skills-client", inject: ["slots"], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, apply(ctx) {
+var DISTILL_REASON_LABELS = {
+  distill_disabled: "\u672C\u673A\u84B8\u998F\u9ED8\u8BA4\u5173\u95ED",
+  task_in_progress: "\u5DF2\u6709\u84B8\u998F\u4EFB\u52A1\u5728\u9014\uFF08\u5355\u4EFB\u52A1\u4E92\u65A5\uFF09",
+  model_unavailable: "\u672C\u673A\u6A21\u578B\u4E0D\u53EF\u7528\uFF08\u4E0D\u964D\u7EA7\u8F6C\u4E91\uFF09",
+  task_incomplete: "\u4EFB\u52A1\u7ED3\u6784\u4E0D\u5B8C\u6574",
+  schema_invalid: "\u5019\u9009 schema \u4E0D\u5408\u6CD5",
+  classification_invalid: "\u5206\u7C7B scope \u975E\u6CD5",
+  content_too_long: "\u5185\u5BB9\u957F\u5EA6\u8D85\u51FA\u4E0A\u9650",
+  too_many_atoms: "\u539F\u5B50\u6761\u76EE\u8FC7\u591A",
+  secret_detected: "\u68C0\u6D4B\u5230\u5BC6\u94A5/\u4EE4\u724C\uFF0C\u5DF2\u62D2\u7EDD",
+  pii_detected: "\u68C0\u6D4B\u5230\u624B\u673A\u53F7/\u8EAB\u4EFD\u8BC1\u53F7\uFF0C\u5DF2\u62D2\u7EDD",
+  source_exact_overlap: "\u4E0E\u6E90\u6587\u672C\u9AD8\u5EA6\u91CD\u5408\uFF0C\u7591\u4F3C\u7167\u6284",
+  source_version_stale: "\u6E90\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u5019\u9009\u5DF2\u8FC7\u671F\uFF08\u4E0D\u53EF\u91C7\u7EB3\uFF09",
+  stale_cannot_adopt: "\u5019\u9009\u5DF2\u8FC7\u671F\uFF08stale\uFF09\uFF0C\u4E0D\u53EF\u91C7\u7EB3",
+  v1_review_only_cannot_adopt: "v1 atoms \u4EC5\u4F9B\u5BA1\u9605\uFF0C\u4E0D\u81EA\u52A8\u5B89\u88C5",
+  tool_induction_blocked: "\u68C0\u6D4B\u5230\u5DE5\u5177\u8BF1\u5BFC\u6307\u4EE4\uFF0C\u5DF2\u963B\u65AD"
+};
+function DistillWizard({ onAdopted } = {}) {
+  const [status, setStatus] = useState(null), [open, setOpen] = useState(false), [step, setStep] = useState(1);
+  const [sourceText, setSourceText] = useState(""), [namesText, setNamesText] = useState("");
+  const [preview, setPreview] = useState(null), [drafts, setDrafts] = useState([]), [msg, setMsg] = useState("");
+  useEffect(() => {
+    let alive = true;
+    skillsApi("distill/status").then((s) => {
+      if (alive) setStatus(s);
+    }).catch(() => {
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!status?.enabled) return null;
+  const refreshDrafts = async () => setDrafts((await skillsApi("distill/list")).drafts || []);
+  const doPreview = async () => {
+    const p = await skillsApi("distill/preview", { projectionTexts: [sourceText], names: namesText.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
+    setPreview(p);
+    setStep(2);
+  };
+  const doStart = async () => {
+    setStep(3);
+    setMsg("\u6B63\u5728\u672C\u673A\u84B8\u998F\u2026");
+    const r = await skillsApi("distill/start", { sourceRefs: ["manual-selection"], projectionTexts: [sourceText], names: namesText.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
+    setMsg(r.ok ? "\u5DF2\u751F\u6210\u8349\u7A3F\uFF0C\u8BF7\u4EBA\u5DE5\u5BA1\u9605\u540E\u518D\u91C7\u7EB3" : DISTILL_REASON_LABELS[r.reason] || r.reason || "\u84B8\u998F\u5931\u8D25");
+    await refreshDrafts();
+  };
+  return h(
+    "div",
+    { "data-p12-w06-distill": "1", style: { marginBlock: 12, padding: 12, border: "1px solid var(--ds-border)", borderRadius: 6 } },
+    h("button", { type: "button", style: control, onClick: () => {
+      setOpen(!open);
+      if (!open) refreshDrafts().catch(() => {
+      });
+    } }, "\u63D0\u70BC\u65B9\u6CD5\u8349\u7A3F"),
+    open && h(
+      "div",
+      { style: { marginTop: 8, display: "grid", gap: 8 } },
+      step === 1 && h(
+        "div",
+        { style: { display: "grid", gap: 6 } },
+        h("textarea", { "aria-label": "\u5DF2\u590D\u6838\u4F1A\u8BDD\u7247\u6BB5", rows: 4, value: sourceText, onChange: (e) => setSourceText(e.target.value), placeholder: "\u7C98\u8D34\u5DF2\u590D\u6838\u4F1A\u8BDD\u7247\u6BB5\u6216\u672C\u673A\u6307\u5F15" }),
+        h("input", { "aria-label": "\u5F85\u6620\u5C04\u4EBA\u540D", value: namesText, onChange: (e) => setNamesText(e.target.value), placeholder: "\u5F85\u533A\u5206\u59D3\u540D\uFF08\u9017\u53F7\u5206\u9694\uFF09" }),
+        h("button", { type: "button", style: control, onClick: doPreview }, "\u9884\u89C8\u8131\u654F\u6295\u5F71")
+      ),
+      step === 2 && preview && h(
+        "div",
+        { style: { display: "grid", gap: 6 } },
+        h("pre", { style: { whiteSpace: "pre-wrap", background: "var(--ds-surface-subtle)", padding: 8 } }, (preview.projected || []).join("\n---\n")),
+        h("button", { type: "button", style: control, onClick: doStart }, "\u5F00\u59CB\u672C\u673A\u84B8\u998F")
+      ),
+      msg && h("p", { role: "status" }, msg),
+      drafts.map((d) => h(
+        "div",
+        { key: d.id, "data-draft-status": d.status, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 6, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+        d.status === "stale" && h("span", { "data-stale-badge": "1", style: { color: "#c00", fontWeight: "bold" } }, "\u25CF \u5DF2\u8FC7\u671F"),
+        h("span", null, d.id + " \xB7 " + d.status + (d.rejectReason ? " \xB7 " + (DISTILL_REASON_LABELS[d.rejectReason] || d.rejectReason) : "")),
+        d.status === "draft" && !d.reviewOnly && h("button", { type: "button", style: control, onClick: async () => {
+          await skillsApi("distill/adopt", { draftId: d.id });
+          await refreshDrafts();
+          onAdopted?.();
+        } }, "\u91C7\u7EB3\u4E3A\u6280\u80FD")
+      ))
+    )
+  );
+}
+function RunsTelemetryRow({ catalogId }) {
+  const [open, setOpen] = useState(false), [pf, setPf] = useState(null), [runs, setRuns] = useState([]);
+  const load = async () => {
+    const [p, l] = await Promise.all([skillsApi("runs/preflight", { catalogId }), skillsApi("runs/list?catalogId=" + encodeURIComponent(catalogId) + "&limit=10")]);
+    setPf(p);
+    setRuns(l.runs || []);
+  };
+  return h(
+    "details",
+    { "data-p12-w06-runs": catalogId, style: { marginTop: 6, fontSize: 12 }, onToggle: (e) => {
+      if (e.target.open && !open) {
+        setOpen(true);
+        load().catch(() => {
+        });
+      }
+    } },
+    h("summary", null, "\u8FD0\u884C/\u53D8\u4F53/\u6700\u8FD1\u8BB0\u5F55"),
+    pf && h("div", null, "\u9884\u68C0\uFF1A" + (pf.ok ? "\u5C31\u7EEA" : pf.missing.map((m) => m.detail).join("\uFF1B"))),
+    runs.map((r) => h(
+      "div",
+      { key: r.runId, style: { display: "flex", gap: 8, alignItems: "center", padding: "2px 0" } },
+      h("span", null, r.runId + " \xB7 " + r.status + " \xB7 " + r.reviewStatus + (r.artifactDocIds?.length ? " \xB7 \u4EA7\u7269 " + r.artifactDocIds.join(",") : "")),
+      h("button", { type: "button", style: control, title: "\u91CD\u65B0\u751F\u6210\u5C06\u521B\u5EFA\u65B0\u8FD0\u884C\uFF0C\u4E0D\u8986\u76D6\u4EBA\u5DE5\u4FEE\u6539\u7A3F", onClick: () => skillsApi("runs/regenerate", { parentRunId: r.runId }).then(load).catch(() => {
+      }) }, "\u91CD\u65B0\u751F\u6210")
+    ))
+  );
+}
+var client_source_default = { name: "juscite-skills-client", inject: ["slots"], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
   ctx.slots.register({ name: "sidebar.pages", key: "skills-catalog", id: "skills-catalog", scope: "application", category: "knowledge", label: "\u672C\u673A\u6280\u80FD", order: 40 }, (props) => h(SkillsPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "skills-quick-actions", id: "skills-quick-actions", scope: "application", category: "knowledge", label: "\u5FEB\u6377\u52A8\u4F5C", order: 41 }, (props) => h(QuickActionsPanel, props));
 } };

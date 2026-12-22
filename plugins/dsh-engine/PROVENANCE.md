@@ -6515,3 +6515,14 @@ ormalizeFolder/getFolderSegments/summary-full 两级读/树/HTML 净化去脚本
   - EmailTemplate.java、SendEmailFrame.java → docs/index.js doc_templates 增 email_metadata/signing_config 列；cases/mail.js /send 增 equireSenderVerified 强制门（mail-worker.py 既含 UTF-8 plain+html dd_alternative 未改动）。
 - **自有接线与产物**：plugins/dsh-engine/docs/package.json（iles 追加 	ext-blocks.js）、docs/client/{signatures-client.js,docs-client.js,index.js}、cases/client/{cases-client-source.js,cases-client.js}（按 #32 双端临时联接重建，React external）、probes/absorb-P02.suite.mjs（末尾追加 section('P02-W53', ...)）。
 - **未验证边界**：真实 SMTP 外发与 cases 实机收件箱联调、Electron/EXE 界面走查与插件启停、真实 Word 文档光标撤销、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 esign / court-directory-org **AGPL-3.0** 对外发布前法务审核均如实记 NOT_RUN。
+## P12-W06（本机方法蒸馏草稿、能力运行遥测 method_runs 与合规门）
+
+- **juscite-doc-heuristics-261205-v0.3.24**（**NONE / 无许可文件**，按业主 2026-12-08 / `#60` 拍板登记，未改标 MIT）：
+  - `source/out/main/index.js`（符号 `parseSkillDistillCandidate` / `scanDistilledCandidate`）→ `plugins/dsh-engine/skills/upstream/doc-heuristics/distill-checks.js`（纯零 IO、零网络规则重写：v2task 严格 schema、v1atoms 兼容审阅、secret/pii/高重合/工具诱导拦截、同请求两人名脱敏投影）；不含云策略/云生成/候选云库/自动学习管线。
+- **juscite-doc-worker-261205-v1.3.7**（**NONE / 无许可文件**，按业主 2026-12-08 / `#60` 拍板登记，未改标 MIT）：
+  - `source/out-tests/main/services/ai-assistant/skillRunTelemetry.shared.js` → `plugins/dsh-engine/skills/upstream/doc-worker/services/ai-assistant/skillRunTelemetry.shared.js`（整文件逐字节原样复制，由 `runs.js` 薄接）。
+  - `source/out-tests/main/services/ai-assistant/legalPersonaPrompt.shared.js` → `packaging/assets-src/skills/legal-case-analysis/references/legal-persona.md`（去产品/许可/固定路由耦合，仅作参考资产不覆盖全局系统提示词）。
+- **宿主接线与客户端**：
+  - 新增 `plugins/dsh-engine/skills/distill-drafts.js`（`distill.db`，默认关 + 单任务互斥 + CAS + stale 阻采纳 + 取消丢尾包 + 重启 `interrupted` 可重试 + 仅经 `saveCustom` 采纳）与 `plugins/dsh-engine/skills/runs.js`（`runs.db`，不落全文、无产物禁报完成、`regenerate` 关联 `parent_run_id` 不覆盖人改稿、合规门待核不签已复核）。
+  - 修改 `plugins/dsh-engine/skills/assets.js`（10 `moduleScopes` 映射、`validateDistillSchema`、`queueStaleCheck`、`overlapHint`）、`skills/index.js`、`skills/package.json`、`skills/client-source.js`（重建 `skills/client.js`）。
+- 未验证边界：真实在线 Pi 模型端到端蒸馏/执行、Electron/EXE 界面向导与启停走查、历史 `workspace/video` 9-slot concat 夹具均如实记 `NOT_RUN`；doc-heuristics/doc-worker（NONE）对外发布前待法务复核。

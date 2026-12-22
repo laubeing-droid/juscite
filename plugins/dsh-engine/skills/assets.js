@@ -1472,3 +1472,56 @@ export function recommendedSkillsForCaseType(caseTypeOrPrompt, options = {}) {
       : null,
   }
 }
+
+/* ── P12-W06（A1290）：蒸馏校验段（10 moduleScopes 映射/schema 复核/stale 队列/启发式 overlap） ── */
+import { parseSkillDistillCandidate, overlapRatio as distillOverlapRatio } from './upstream/doc-heuristics/distill-checks.js'
+
+export const DISTILL_SCOPE_MAP = Object.freeze({
+  agentL0: 'agent',
+  documentGen: 'drafting',
+  evidence: 'evidence',
+  evidenceCatalog: 'evidence',
+  caseQA: 'analysis',
+  claimBasis: 'research',
+  caseFramework: 'analysis',
+  caseAnalysis: 'analysis',
+  projectFile: 'workspace',
+  crossExam: 'litigation',
+})
+
+export function validateDistillSchema(candidate) {
+  const parsed = parseSkillDistillCandidate(candidate)
+  if (!parsed.ok) return { ok: false, reason: parsed.reason, mappedCategory: null }
+  const scope = parsed.candidate?.classification?.moduleScope
+  return {
+    ok: true,
+    reviewOnly: parsed.reviewOnly,
+    moduleScope: scope,
+    mappedCategory: DISTILL_SCOPE_MAP[scope] || null,
+    candidate: parsed.candidate,
+  }
+}
+
+const staleQueueState = new Map()
+export function queueStaleCheck(assetId, version, { currentRevision } = {}) {
+  const key = String(assetId || '')
+  const recorded = staleQueueState.get(key)
+  if (currentRevision !== undefined && version !== undefined && String(currentRevision) !== String(version)) {
+    return { assetId: key, stale: true, reason: 'source_version_stale', startedVersion: version, currentRevision }
+  }
+  if (currentRevision !== undefined) staleQueueState.set(key, String(currentRevision))
+  if (recorded && version !== undefined && recorded !== String(version)) {
+    return { assetId: key, stale: true, reason: 'source_version_stale', startedVersion: version, currentRevision: recorded }
+  }
+  return { assetId: key, stale: false, reason: null, version: version ?? recorded ?? null }
+}
+
+/** 启发式重合提示布尔（仅作提示，绝不冒充隐私审核通过）。 */
+export function overlapHint(candidateText, others = []) {
+  const ratio = distillOverlapRatio(typeof candidateText === 'string' ? candidateText : JSON.stringify(candidateText || ''), others)
+  return {
+    hasOverlapHint: ratio > 0.6,
+    ratio,
+    privacyAuditPassed: false,
+  }
+}
