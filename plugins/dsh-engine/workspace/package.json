@@ -78,6 +78,8 @@
     "material-ocr.js",
     "video.js",
     "video",
+    "media-generation.js",
+    "media-generation",
     "client",
     "backup.js",
     "backup-sync.js",

@@ -5744,3 +5744,14 @@ modify_existing（无新增第三方复制）：`docs/export-manifest.js`（新�
 - 接线修改：`plugins/dsh-engine/legal/legal-sidecar-leaf.py`（新增 `verify-signature`/`capabilities`/`challenge-build`/`challenge-replay` 及 `--allow-needs-ocr`）、`plugins/dsh-engine/legal/legal-sidecar.js`（新增四方法与五工具 `legal-sidecar_build_release`/`legal-sidecar_activate_release`/`legal-sidecar_verify_signature`/`legal-sidecar_capabilities`/`legal-sidecar_challenge`，复用同一 service 实例）、`plugins/dsh-engine/legal/upstream/legal-sidecar/SOURCE.md`、`probes/absorb-P13.suite.mjs`。
 - 成员勘察注记：U0256/U0257/U0258/U0260/U0262 为范围与边界说明，未额外拷贝 `contracts/`、`tests/`、`docs/`、`adapters/obsidian/` 或 `__pycache__/.git/var`。
 - 未验证边界：真实 Word/Electron/真模型/生产数据/官方发布私钥与线上信任根/法律准确性均 NOT_RUN 或 UNKNOWN。
+
+## P12-W84 生成媒体（图/视频）与取证复核幂等归档（A0656 主项 / A0203 并入，2026-12-23）
+
+1. **hermes媒体原模块-a58c96e**（`https://github.com/NousResearch/hermes-agent` @ `a58c96e7a24e5a5ef385c6d02932b6885c81e13d`，MIT；原 `LICENSE` 与 `SOURCE.json` 原样保留）：
+   - 整目录复制 `agent/`、`plugins/image_gen/`、`plugins/video_gen/` 至 `plugins/dsh-engine/workspace/media-generation/upstream/`（保原相对 imports；未搬 `hermes_cli/` setup/discovery/Nous 订阅网关）；同步附 `SOURCE.md`。
+   - 新建薄 Python 入口 `plugins/dsh-engine/workspace/media-generation/worker.py`：仅按明确 `(kind, provider)` 加载指定模块（不沿用原 `image_gen_registry.py` fallback），stdin 注入每 job 密钥不改宿主 `os.environ`，禁重定向与私网/内网下载阻断，下载失败标 `remote_url_only`。
+   - 新建 `plugins/dsh-engine/workspace/media-generation.js`（复刻 `video.js` 原子 `job.json`/AbortController/重启 `interrupted`/close 全取消模式；出站走 `authorizeExternal` + `fetchExternal` `redirect: 'error'`；注册 `media_generate`/`media_status` 与 `/api/juscite-workspace/media-generation/*`；产物恒标 `kind: 'generated'` / `isEvidenceOriginal: false`）。
+   - 成员原账所列 `agentor-ref + image_generation_tool.py / video_generation_tool.py / hermes-media-studio` 线索照录；各 provider 实际在线账户调用均记 `NOT_RUN`。
+2. **legal-reasoning**（`backend/app/api/local_forensics.py:104-144`，来源仓库无许可文件＝未授予复制权，**未复制原文件、不标 MIT**）：
+   - 仅移植跨进程幂等归档事务语义至 `plugins/dsh-engine/cases/index.js`（`EvidenceStore.archiveEvidenceRun` / `reviewEvidenceRun`，SQLite `BEGIN IMMEDIATE` + `(case_id, run_id, derived_sha256)` 唯一索引，状态 `pending_review`，驳回后 `confirmed=false`）与 `plugins/dsh-engine/workspace/video.js`（`archiveToCase` + `/archive-to-case`）。
+3. 宿主接线与客户端：`plugins/dsh-engine/workspace/index.js`（挂载 `registerMediaGeneration`）、`plugins/dsh-engine/workspace/package.json`（`files` 增 `media-generation.js`/`media-generation`）、`plugins/dsh-engine/workspace/client/video-client.js`（增「生成素材」页签与「归档为证据」按钮，经 `build-dsh-client.mjs` 重建 `client/index.js`）。

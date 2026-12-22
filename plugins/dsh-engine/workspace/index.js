@@ -63,6 +63,7 @@ import { mountIntakeRoutes, createFolderWatcher, discoverWorkspaceRoots, workspa
 import { officeRuntime } from './intake-document.js'
 import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
+import { registerMediaGeneration } from './media-generation.js'
 import { guardedFetch, guardedBackupFetch, resolvedAddressFetch } from './web-network.mjs'
 import { registerNetworkResearchTools } from './network-research.js'
 import { mountComposerRefineRoutes } from './composer-refine.js'
@@ -1378,6 +1379,17 @@ export async function apply(ctx, config = {}) {
       // P13-W10（K0311/U0193）：授权闸不变，运输换 web-network.mjs 的 guardedFetch
       //（URL 规整/私网策略/DNS 解析后固定 IP 建连防重绑定/8MiB 读体上限）。
       return guardedFetch(url, init)
+    },
+  })
+  // P12-W84 (A0656): optional media generation leaf (image / image edit / video).
+  // Separate jobs & artifacts from video analysis / evidence originals; no auto-fallback.
+  registerMediaGeneration(ctx, {
+    dataDir,
+    defineTool,
+    authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
+    async fetchExternal(url, init) {
+      ctx.connection.assertOutbound(new URL(url).hostname)
+      return guardedFetch(url, { ...init, redirect: 'error' })
     },
   })
   // ── P13-W110（K0392）：Exa/Firecrawl 条件注册 5 工具（缺 Key 不注册，无假可用）。

@@ -5829,3 +5829,366 @@ with ZipFile(sys.argv[1], 'w', ZIP_DEFLATED) as z:
     }
   }
 })
+
+section('P12-W84', '生成媒体（图/视频）与取证复核幂等归档', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { pathToFileURL } = await import('node:url')
+
+  const repo = process.cwd()
+  const wsDir = join(repo, 'plugins/dsh-engine/workspace')
+  const casesDir = join(repo, 'plugins/dsh-engine/cases')
+  const { createMediaGenerationService } = await import(pathToFileURL(join(wsDir, 'media-generation.js')).href)
+  const { createVideoService } = await import(pathToFileURL(join(wsDir, 'video.js')).href)
+  const { EvidenceStore } = await import(pathToFileURL(join(casesDir, 'index.js')).href)
+
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+  const box = mkdtempSync(join(tmpdir(), 'juscite-p12-w84-'))
+  const dataDir = join(box, 'data')
+  const fixtureWorker = join(box, 'synthetic-worker.py')
+  const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
+  const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32])
+
+  // Synthetic worker fixture covering image / image edit (2 refs) / video submit-poll-download / slow / cancel / remote_url_only / redirect / missing-key
+  writeFileSync(fixtureWorker, `
+import json, os, sys, time
+from pathlib import Path
+req = json.loads(sys.stdin.read())
+job_id = req["jobId"]
+kind = req["kind"]
+provider = req["provider"]
+model = req.get("model") or ("syn-img-1" if kind == "image" else "syn-vid-1")
+out_dir = Path(req["outDir"])
+out_dir.mkdir(parents=True, exist_ok=True)
+mode = (req.get("params") or {}).get("mode", "ok")
+def emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+if mode == "slow_cancel":
+    emit({"type": "progress", "jobId": job_id, "phase": "submitted", "remoteJobId": "rmt-cancel-1"})
+    time.sleep(10)
+    (out_dir / "late.png").write_bytes(${JSON.stringify([...fakePng])}.__class__(${JSON.stringify([...fakePng])}))
+    emit({"type": "result", "jobId": job_id, "status": "completed", "localPath": str(out_dir / "late.png"), "provider": provider, "model": model})
+    sys.exit(0)
+if mode == "slow_timeout":
+    emit({"type": "progress", "jobId": job_id, "phase": "polling", "remoteJobId": "rmt-timeout-1"})
+    time.sleep(10)
+    sys.exit(0)
+if mode == "slow_unpaid":
+    time.sleep(10)
+    sys.exit(0)
+if mode == "missing_key":
+    emit({"type": "error", "jobId": job_id, "error": "auth_required", "message": "API key missing", "provider": provider, "model": model})
+    sys.exit(1)
+if mode == "bad_modality":
+    emit({"type": "error", "jobId": job_id, "error": "media_modality_unsupported", "message": "edit modality unsupported", "provider": provider, "model": model})
+    sys.exit(1)
+if mode == "private_url":
+    emit({"type": "result", "jobId": job_id, "status": "remote_url_pending", "downloadUrl": req["params"]["url"], "remoteJobId": "rmt-priv-1", "provider": provider, "model": model})
+    sys.exit(0)
+if mode == "redirect_url":
+    emit({"type": "result", "jobId": job_id, "status": "remote_url_pending", "downloadUrl": req["params"]["url"], "remoteJobId": "rmt-redir-1", "provider": provider, "model": model})
+    sys.exit(0)
+if kind == "image":
+    refs = req.get("referenceImages") or []
+    assert "SYN_KEY_123" in str((req.get("keys") or {}).get("OPENAI_API_KEY", "")) or not req.get("keys")
+    assert "OPENAI_API_KEY" not in os.environ
+    p = out_dir / ("edited.png" if refs else "generated.png")
+    p.write_bytes(bytes(${JSON.stringify([...fakePng])}))
+    emit({"type": "progress", "jobId": job_id, "phase": "submitted", "remoteJobId": "rmt-img-" + job_id})
+    emit({"type": "result", "jobId": job_id, "status": "completed", "localPath": str(p), "remoteJobId": "rmt-img-" + job_id, "provider": provider, "model": model, "modality": "image" if refs else "text"})
+else:
+    emit({"type": "progress", "jobId": job_id, "phase": "submitted", "remoteJobId": "rmt-vid-" + job_id})
+    emit({"type": "progress", "jobId": job_id, "phase": "polling", "percent": 50, "remoteJobId": "rmt-vid-" + job_id})
+    p = out_dir / "generated.mp4"
+    p.write_bytes(bytes(${JSON.stringify([...fakeMp4])}))
+    emit({"type": "result", "jobId": job_id, "status": "completed", "localPath": str(p), "remoteJobId": "rmt-vid-" + job_id, "provider": provider, "model": model, "modality": "text"})
+`, 'utf8')
+
+  let rig
+  let mediaSvc
+  let videoSvc
+  let evStore
+  let redirectServer
+  try {
+    // 1) Verify real upstream worker.py compiles & fails closed on missing key / unknown provider / no fallback to fal
+    const pyCandidates = [process.env.JUSCITE_PYTHON, process.env.JUSCITE_VIDEO_OCR_PYTHON, 'D:\\文档处理\\venv\\Scripts\\python.exe', 'py', 'python', 'python3'].filter(Boolean)
+    const pyExe = pyCandidates.find((cmd) => {
+      const r = spawnSync(cmd, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' })
+      return r.status === 0
+    })
+    assert.ok(pyExe, 'python executable available for worker test')
+    const comp = spawnSync(pyExe, ['-m', 'py_compile', join(wsDir, 'media-generation/worker.py')], { encoding: 'utf8' })
+    assert.equal(comp.status, 0, 'worker.py py_compile: ' + (comp.stderr || comp.error?.message || ''))
+
+    const realWorkerMissingKey = spawnSync(pyExe, ['-I', '-B', '-X', 'utf8', join(wsDir, 'media-generation/worker.py')], {
+      input: JSON.stringify({ jobId: 'chk1', kind: 'image', provider: 'openai', prompt: 'test', keys: {}, outDir: join(box, 'wk-out') }),
+      encoding: 'utf8',
+    })
+    assert.notEqual(realWorkerMissingKey.status, 0, 'real worker missing key fails closed')
+    const missingEvt = realWorkerMissingKey.stdout.trim().split('\n').map(l => JSON.parse(l)).at(-1)
+    assert.equal(missingEvt.type, 'error')
+    assert.ok(['auth_required', 'missing_dependency', 'missing_credentials'].includes(missingEvt.error), JSON.stringify(missingEvt))
+
+    const realWorkerNoFallback = spawnSync(pyExe, ['-I', '-B', '-X', 'utf8', join(wsDir, 'media-generation/worker.py')], {
+      input: JSON.stringify({ jobId: 'chk2', kind: 'image', provider: 'nonexistent-provider', prompt: 'test', keys: {}, outDir: join(box, 'wk-out2') }),
+      encoding: 'utf8',
+    })
+    assert.notEqual(realWorkerNoFallback.status, 0, 'unknown provider does NOT fallback to fal')
+    const noFbEvt = realWorkerNoFallback.stdout.trim().split('\n').map(l => JSON.parse(l)).at(-1)
+    assert.equal(noFbEvt.error, 'media_provider_unavailable')
+
+    // Local redirect server (for redirect blocking test)
+    redirectServer = createServer((_req, res) => { res.writeHead(302, { Location: 'http://example.invalid/evil.png' }).end() })
+    await new Promise(r => redirectServer.listen(0, '127.0.0.1', r))
+    const redirUrl = `http://127.0.0.1:${redirectServer.address().port}/r`
+
+    const outboundCalls = []
+    mediaSvc = createMediaGenerationService({
+      dataDir,
+      workerCommand: pyExe,
+      workerPath: fixtureWorker,
+      timeoutMs: 2500,
+      authorizeExternal: ({ provider }) => {
+        outboundCalls.push(provider)
+        if (provider === 'blocked.invalid') throw new Error('outbound_denied')
+      },
+      fetchExternal: (url, init) => fetch(url, { ...init, redirect: 'error' }),
+    })
+
+    // 2) Image gen, image edit (2 ref images), video submit->poll->download
+    const imgJob = (await mediaSvc.start({ kind: 'image', provider: 'openai', model: 'gpt-image-test', prompt: 'courtroom diagram', keys: { OPENAI_API_KEY: 'SYN_KEY_123' } })).job
+    assert.equal(imgJob.status, 'completed')
+    assert.equal(imgJob.badge, '生成素材')
+    assert.equal(imgJob.isEvidenceOriginal, false)
+    assert.equal(imgJob.provider, 'openai')
+    assert.equal(imgJob.model, 'gpt-image-test')
+    assert.ok(imgJob.remoteJobId?.startsWith('rmt-img-'))
+    const imgArt = mediaSvc.artifact(imgJob.id, 'output')
+    assert.ok(readFileSync(imgArt.path).subarray(0, 8).equals(fakePng.subarray(0, 8)), 'image artifact readable PNG')
+    assert.equal(existsSync(join(dataDir, 'media-generation/jobs', imgJob.id, 'job.json')), true)
+    assert.equal(existsSync(join(dataDir, 'media-generation/jobs', imgJob.id, 'job.json.tmp')), false, 'atomic job.json leaves no .tmp')
+    assert.equal(readFileSync(join(dataDir, 'media-generation/jobs', imgJob.id, 'job.json'), 'utf8').includes('SYN_KEY_123'), false, 'keys never persisted in job.json')
+
+    const editJob = (await mediaSvc.start({ kind: 'image', provider: 'openai', model: 'gpt-image-test', prompt: 'combine refs', referenceImageFids: ['ref1', 'ref2'], referenceImages: ['a.png', 'b.png'], keys: { OPENAI_API_KEY: 'SYN_KEY_123' } })).job
+    assert.equal(editJob.status, 'completed')
+    assert.equal(editJob.modality, 'image')
+    assert.deepEqual(editJob.referenceImageFids, ['ref1', 'ref2'])
+
+    const vidJob = (await mediaSvc.start({ kind: 'video', provider: 'fal', model: 'fal-vid-test', prompt: 'intro clip' })).job
+    assert.equal(vidJob.status, 'completed')
+    assert.equal(vidJob.provider, 'fal')
+    assert.equal(vidJob.model, 'fal-vid-test')
+    assert.ok(vidJob.remoteJobId?.startsWith('rmt-vid-'))
+    const vidArt = mediaSvc.artifact(vidJob.id, 'output')
+    assert.ok(readFileSync(vidArt.path).subarray(4, 8).toString('ascii') === 'ftyp', 'video artifact readable MP4')
+
+    // 3) Named errors: missing key, bad modality, missing provider, outbound denied, private URL, redirect blocked
+    const missJob = (await mediaSvc.start({ kind: 'image', provider: 'openai', prompt: 'no key', params: { mode: 'missing_key' } })).job
+    assert.equal(missJob.status, 'failed')
+    assert.equal(missJob.error, 'auth_required')
+    assert.equal(missJob.artifacts.length, 0)
+
+    const modJob = (await mediaSvc.start({ kind: 'image', provider: 'krea', prompt: 'bad edit', params: { mode: 'bad_modality' } })).job
+    assert.equal(modJob.status, 'failed')
+    assert.equal(modJob.error, 'media_modality_unsupported')
+    assert.equal(modJob.artifacts.length, 0)
+
+    await assert.rejects(() => mediaSvc.start({ kind: 'image', provider: '', prompt: 'x' }), (e) => e.code === 'media_provider_required')
+    await assert.rejects(() => mediaSvc.start({ kind: 'image', provider: 'openai', prompt: 'x', baseUrl: 'https://blocked.invalid/v1' }), /outbound_denied/)
+
+    const privJob = (await mediaSvc.start({ kind: 'image', provider: 'openai', prompt: 'priv dl', params: { mode: 'private_url', url: 'http://10.0.0.1/secret.png' } })).job
+    assert.equal(privJob.status, 'remote_url_only')
+    assert.equal(privJob.error, 'media_download_private_blocked')
+    assert.equal(privJob.artifacts.length, 0)
+
+    const privLoopJob = (await mediaSvc.start({ kind: 'image', provider: 'openai', prompt: 'loop dl', params: { mode: 'private_url', url: redirUrl } })).job
+    assert.equal(privLoopJob.status, 'remote_url_only')
+    assert.equal(privLoopJob.error, 'media_download_private_blocked')
+
+    // Test redirect blocking directly via allowLoopbackDownload:true against our 302 server
+    const redirSvc = createMediaGenerationService({
+      dataDir: join(box, 'redir-data'),
+      workerCommand: pyExe,
+      workerPath: fixtureWorker,
+      allowLoopbackDownload: true,
+      fetchExternal: (url, init) => fetch(url, { ...init, redirect: 'error' }),
+    })
+    try {
+      const redirJob = (await redirSvc.start({ kind: 'image', provider: 'openai', prompt: 'redir', params: { mode: 'redirect_url', url: redirUrl } })).job
+      assert.equal(redirJob.status, 'remote_url_only')
+      assert.equal(redirJob.artifacts.length, 0)
+    } finally {
+      await redirSvc.close()
+    }
+
+    // 4) Cancel (R3): exits child, marks cancelled, records remote billing note, NO late output committed
+    const startedCancel = (await mediaSvc.start({ kind: 'image', provider: 'openai', prompt: 'cancel me', params: { mode: 'slow_cancel' } }, { wait: false })).job
+    await new Promise(r => setTimeout(r, 250))
+    const cancelledJob = (await mediaSvc.cancel(startedCancel.id)).job
+    assert.equal(cancelledJob.status, 'cancelled')
+    assert.equal(cancelledJob.artifacts.length, 0, 'no late artifact committed after cancel')
+    assert.equal(existsSync(join(dataDir, 'media-generation/jobs', startedCancel.id, 'out/late.png')), false)
+    assert.match(cancelledJob.billingNote || cancelledJob.message, /rmt-cancel-1|计费/)
+
+    // 5) Poll timeout (R1)
+    const fastTimeoutSvc = createMediaGenerationService({
+      dataDir: join(box, 'to-data'),
+      workerCommand: pyExe,
+      workerPath: fixtureWorker,
+      timeoutMs: 300,
+    })
+    try {
+      const toJob = (await fastTimeoutSvc.start({ kind: 'video', provider: 'fal', prompt: 'slow', params: { mode: 'slow_timeout' } })).job
+      assert.equal(toJob.status, 'failed')
+      assert.equal(toJob.error, 'media_poll_timeout')
+      assert.equal(toJob.artifacts.length, 0)
+    } finally {
+      await fastTimeoutSvc.close()
+    }
+
+    // 6) Restart recovery: running paid job -> interrupted, refuses silent resubmit; unpaid job -> retryable
+    const crashPaidId = 'abcdef123456'
+    const crashPaidDir = join(dataDir, 'media-generation/jobs', crashPaidId)
+    mkdirSync(crashPaidDir, { recursive: true })
+    writeFileSync(join(crashPaidDir, 'job.json'), JSON.stringify({
+      id: crashPaidId, kind: 'video', provider: 'fal', prompt: 'paid', status: 'running',
+      remoteJobId: 'rmt-paid-99', paidRemoteSubmitted: true, artifacts: {}, attempts: [{ number: 1, status: 'running' }],
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }))
+    const crashUnpaidId = 'fedcba654321'
+    const crashUnpaidDir = join(dataDir, 'media-generation/jobs', crashUnpaidId)
+    mkdirSync(crashUnpaidDir, { recursive: true })
+    writeFileSync(join(crashUnpaidDir, 'job.json'), JSON.stringify({
+      id: crashUnpaidId, kind: 'image', provider: 'openai', prompt: 'unpaid-resume', status: 'running',
+      remoteJobId: null, paidRemoteSubmitted: false, artifacts: {}, attempts: [{ number: 1, status: 'running' }],
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }))
+    const restarted = createMediaGenerationService({ dataDir, workerCommand: pyExe, workerPath: fixtureWorker })
+    try {
+      const recovered = restarted.status(crashPaidId).job
+      assert.equal(recovered.status, 'interrupted')
+      assert.equal(recovered.retryable, false)
+      assert.match(recovered.billingNote, /rmt-paid-99/)
+      await assert.rejects(() => restarted.retry(crashPaidId), (e) => e.code === 'media_paid_job_already_submitted')
+
+      const unpaid = restarted.status(crashUnpaidId).job
+      assert.equal(unpaid.status, 'interrupted')
+      assert.equal(unpaid.retryable, true)
+      const resumed = (await restarted.retry(crashUnpaidId)).job
+      assert.equal(resumed.status, 'completed')
+      assert.equal(resumed.artifacts.length, 1)
+    } finally {
+      await restarted.close()
+    }
+
+    // 7) Forensic archive: idempotency, concurrent double-click, distinct cases, running/failed reject, tampered reject, manual reject, original untouched
+    const evDbPath = join(dataDir, 'modules', 'juscite.evidence.board.db')
+    evStore = new EvidenceStore(evDbPath)
+    videoSvc = createVideoService({ dataDir })
+    const origDir = join(box, 'orig')
+    mkdirSync(origDir, { recursive: true })
+    const origFile = join(origDir, 'clip.mp4')
+    const origBytes = Buffer.from('original-video-bytes-unchanged-v1')
+    writeFileSync(origFile, origBytes)
+    const origSha = sha(origBytes)
+
+    // Create succeeded, running, and tampered forensic runs under dataDir/forensics
+    const mkForensic = (runId, status, fileBytes = origBytes, tamperResult = false) => {
+      const fDir = join(dataDir, 'forensics', runId)
+      mkdirSync(fDir, { recursive: true })
+      const srcCopy = join(fDir, 'original.mp4')
+      writeFileSync(srcCopy, fileBytes)
+      const resultFile = join(fDir, 'result.json')
+      const resContent = JSON.stringify({ runId, status })
+      writeFileSync(resultFile, resContent)
+      const recordedResultSha = tamperResult ? sha(Buffer.from('different-content')) : sha(Buffer.from(resContent))
+      const job = {
+        runId, kind: 'video', frames: 6, status,
+        source: { file: 'original.mp4', name: 'clip.mp4', size: origBytes.length, sha256: origSha, derived: false },
+        artifacts: [], resultDigest: recordedResultSha, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      }
+      writeFileSync(join(fDir, 'job.json'), JSON.stringify(job))
+    }
+    const okRun = 'a1'.repeat(12)
+    const runningRun = 'b2'.repeat(12)
+    const failedRun = 'c3'.repeat(12)
+    const tamperedSrcRun = 'd4'.repeat(12)
+    const tamperedResRun = 'e5'.repeat(12)
+    mkForensic(okRun, 'completed')
+    mkForensic(runningRun, 'running')
+    mkForensic(failedRun, 'failed')
+    mkForensic(tamperedSrcRun, 'completed', Buffer.from('TAMPERED-BYTES'))
+    mkForensic(tamperedResRun, 'completed', origBytes, true)
+
+    const evDirFor = (cid) => join(dataDir, 'modules', 'juscite.evidence.board', 'cases', cid, 'evidence')
+    const archiveFn = (p) => evStore.archiveEvidenceRun({ ...p, evidenceDir: evDirFor(p.caseId) })
+
+    // Concurrent double-click same case+run => single stable evId & pending_review
+    const [a1, a2, a3] = await Promise.all([
+      videoSvc.archiveToCase({ id: okRun, caseId: 'case-1', purpose: 'check', archiveHandler: archiveFn }),
+      videoSvc.archiveToCase({ id: okRun, caseId: 'case-1', purpose: 'check', archiveHandler: archiveFn }),
+      videoSvc.archiveToCase({ id: okRun, caseId: 'case-1', purpose: 'check', archiveHandler: archiveFn }),
+    ])
+    assert.equal(a1.evId, a2.evId)
+    assert.equal(a2.evId, a3.evId)
+    assert.equal(a1.status, 'pending_review')
+
+    // Different case => distinct evId
+    const b1 = await videoSvc.archiveToCase({ id: okRun, caseId: 'case-2', purpose: 'check', archiveHandler: archiveFn })
+    assert.notEqual(b1.evId, a1.evId)
+
+    // running / failed / tampered source / tampered result all rejected
+    await assert.rejects(() => videoSvc.archiveToCase({ id: runningRun, caseId: 'case-1', archiveHandler: archiveFn }), (e) => e.code === 'video_archive_invalid_status')
+    await assert.rejects(() => videoSvc.archiveToCase({ id: failedRun, caseId: 'case-1', archiveHandler: archiveFn }), (e) => e.code === 'video_archive_invalid_status')
+    await assert.rejects(() => videoSvc.archiveToCase({ id: tamperedSrcRun, caseId: 'case-1', archiveHandler: archiveFn }), (e) => e.code === 'forensic_source_changed')
+    await assert.rejects(() => videoSvc.archiveToCase({ id: tamperedResRun, caseId: 'case-1', archiveHandler: archiveFn }), (e) => e.code === 'forensic_result_changed')
+
+    // Original source untouched & copied into EvidenceStore
+    assert.deepEqual(readFileSync(origFile), origBytes, 'original source file untouched')
+    const copiedEv = evStore.get(a1.evId)
+    assert.ok(existsSync(join(evDirFor('case-1'), copiedEv.fileName)))
+    assert.equal(copiedEv.sha256, origSha)
+    assert.equal(copiedEv.confirmed, false)
+
+    // Manual confirm -> manual reject clears confirmed state
+    const confirmedEv = evStore.reviewEvidenceRun({ evidenceId: a1.evId, status: 'confirmed', reviewer: 'lawyer-A', note: 'ok' })
+    assert.equal(confirmedEv.confirmed, true)
+    assert.equal(confirmedEv.reviewStatus, 'confirmed')
+    const rejectedEv = evStore.reviewEvidenceRun({ evidenceId: a1.evId, status: 'rejected', reviewer: 'lawyer-A', note: 'bad frame' })
+    assert.equal(rejectedEv.confirmed, false, 'rejected archived run must NOT display confirmed')
+    assert.equal(rejectedEv.reviewStatus, 'rejected')
+    assert.equal(rejectedEv.approvedBy, '')
+
+    // Separate directories: original video jobs never overwritten by media generation
+    assert.equal(readdirSync(join(dataDir, 'video/jobs')).length, 0)
+    assert.ok(readdirSync(join(dataDir, 'media-generation/jobs')).length >= 4)
+
+    // 8) Real plugin boot via absorbRig + built client bundle verification
+    rig = await absorbRig({ plugins: ['cases', 'workspace'] })
+    const provRes = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/media-generation/providers')
+    assert.equal(provRes.status, 200)
+    const provJson = await provRes.json()
+    assert.equal(provJson.ok, true)
+    assert.ok(provJson.image.includes('openai') && provJson.video.includes('fal'))
+
+    const builtClient = readFileSync(join(wsDir, 'client/index.js'), 'utf8')
+    assert.ok(builtClient.includes('workspace-video'), 'built client registers workspace-video slot')
+    assert.ok(/生成素材|\\u751f\\u6210\\u7d20\\u6750/i.test(builtClient), 'built client includes generated-material tab')
+    assert.ok(/归档为证据|\\u5f52\\u6863\\u4e3a\\u8bc1\\u636e/i.test(builtClient), 'built client includes archive-to-evidence button')
+    assert.ok(!builtClient.includes('__SECRET_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'), 'React stays external, not double-bundled')
+  } finally {
+    if (redirectServer) await new Promise(r => redirectServer.close(r))
+    try { await mediaSvc?.close() } catch {}
+    try { await videoSvc?.close() } catch {}
+    try { evStore?.close() } catch {}
+    try { await rig?.close() } catch {}
+    rmSync(box, { recursive: true, force: true })
+  }
+})

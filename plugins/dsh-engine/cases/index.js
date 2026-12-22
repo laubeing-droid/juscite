@@ -976,6 +976,16 @@ function rowToEvidence(r) {
     revision: Number(r.revision ?? 1),
     approvedBy: r.approved_by || '',
     approvedAt: r.approved_at || null,
+    // P12-W84 (A0203): forensic run archive & review projection (rejected never shows confirmed).
+    kind: r.kind ?? null,
+    runId: r.run_id ?? null,
+    derivedSha256: r.derived_sha256 ?? null,
+    summary: r.summary ?? '',
+    reviewStatus: r.review_status ?? null,
+    reviewNote: r.review_note ?? '',
+    reviewedBy: r.reviewed_by ?? '',
+    reviewedAt: r.reviewed_at ?? null,
+    confirmed: r.review_status === 'confirmed' || (r.review_status == null && !!r.approved_by),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -990,6 +1000,7 @@ export class EvidenceStore {
    * @param {string} dbPath - SQLite file (runtime module DB path by default).
    */
   constructor(dbPath) {
+    this.dbPath = dbPath
     mkdirSync(dirname(dbPath), { recursive: true })
     this.db = new DatabaseSync(dbPath)
     this.db.exec('PRAGMA journal_mode = WAL')
@@ -1029,6 +1040,25 @@ export class EvidenceStore {
         : column === 'approved_by' ? "TEXT NOT NULL DEFAULT ''" : 'INTEGER'
       this.db.exec(`ALTER TABLE evidence ADD COLUMN ${column} ${definition}`)
     }
+    // P12-W84 (A0203): forensic archive & review columns (PRAGMA+ALTER additive migration).
+    const existingCols = new Set(this.db.prepare('PRAGMA table_info(evidence)').all().map((c) => c.name))
+    const archiveCols = [
+      ['kind', 'TEXT'],
+      ['run_id', 'TEXT'],
+      ['derived_sha256', 'TEXT'],
+      ['summary', "TEXT NOT NULL DEFAULT ''"],
+      ['review_status', 'TEXT'],
+      ['review_note', "TEXT NOT NULL DEFAULT ''"],
+      ['reviewed_by', "TEXT NOT NULL DEFAULT ''"],
+      ['reviewed_at', 'INTEGER'],
+    ]
+    for (const [col, def] of archiveCols) {
+      if (!existingCols.has(col)) this.db.exec(`ALTER TABLE evidence ADD COLUMN ${col} ${def}`)
+    }
+    // Cross-process idempotency index for forensic run archives.
+    this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_evidence_forensic_dedupe
+      ON evidence(case_id, run_id, derived_sha256)
+      WHERE run_id IS NOT NULL AND derived_sha256 IS NOT NULL`)
     installIntegrity(this.db)
   }
 
@@ -1124,6 +1154,135 @@ export class EvidenceStore {
   delete(id) {
     this.db.prepare('DELETE FROM evidence_text WHERE evidence_id = ?').run(id)
     this.db.prepare('DELETE FROM evidence WHERE id = ?').run(id)
+  }
+
+  /**
+   * P12-W84 (A0203): Idempotent forensic run archive inside one SQLite BEGIN IMMEDIATE
+   * transaction (cross-process safe, not just in-memory thread lock).
+   * Deduplicates strictly by (case_id, run_id, derived_sha256), copies original to
+   * EvidenceStore without touching the source file, and starts at pending_review.
+   */
+  archiveEvidenceRun({ caseId, runId, resultSha256, sourcePath, sourceSha256, summary = '', purpose = '', evidenceDir, name } = {}) {
+    const cid = assertSafeSegment(String(caseId ?? ''), 'caseId')
+    const rid = assertSafeSegment(String(runId ?? ''), 'runId')
+    const derivedSha = String(resultSha256 ?? '').trim().toLowerCase()
+    if (!/^[a-f0-9]{64}$/.test(derivedSha)) {
+      throw new NamedApiError('validation_error', 'resultSha256 must be a 64-char lowercase hex SHA-256', 400)
+    }
+    if (typeof sourcePath !== 'string' || !sourcePath.trim() || !existsSync(sourcePath) || !lstatSync(sourcePath).isFile()) {
+      throw new NamedApiError('forensic_source_missing', '归档原件不存在或不可读取', 409)
+    }
+    // Verify original file bytes BEFORE registering or copying.
+    const actualSourceBytes = readFileSync(sourcePath)
+    const actualSourceSha = createHash('sha256').update(actualSourceBytes).digest('hex')
+    if (sourceSha256 !== undefined && String(sourceSha256).trim().toLowerCase() !== actualSourceSha) {
+      throw new NamedApiError('forensic_source_changed', '原件内容已变化，拒绝归档', 409)
+    }
+    const db = this.db
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = db.prepare(
+        'SELECT * FROM evidence WHERE case_id = ? AND run_id = ? AND derived_sha256 = ?',
+      ).get(cid, rid, derivedSha)
+      if (existing) {
+        db.exec('COMMIT')
+        const mapped = this.enrich(rowToEvidence(existing))
+        return {
+          evId: mapped.id,
+          id: mapped.id,
+          caseId: cid,
+          runId: rid,
+          status: mapped.reviewStatus || 'pending_review',
+          reviewStatus: mapped.reviewStatus || 'pending_review',
+          confirmed: mapped.confirmed,
+          deduplicated: true,
+          fileName: mapped.fileName,
+          sha256: mapped.sha256,
+        }
+      }
+      const evId = `ev_${randomUUID()}`
+      const ext = extname(sourcePath) || '.bin'
+      const fileName = `${evId}${ext}`
+      const targetDir = evidenceDir || join(dirname(this.dbPath), 'juscite.evidence.board', 'cases', cid, 'evidence')
+      mkdirSync(targetDir, { recursive: true })
+      const targetPath = join(targetDir, fileName)
+      const tmpPath = `${targetPath}.${randomUUID()}.part`
+      writeFileSync(tmpPath, actualSourceBytes, { mode: 0o600 })
+      renameSync(tmpPath, targetPath)
+      const now = Date.now()
+      const displayName = typeof name === 'string' && name.trim() ? name.trim() : `取证归档 · ${rid}`
+      const summaryText = String(summary || purpose || '').slice(0, 2000)
+      db.prepare(
+        `INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at, sha256, kind, run_id, derived_sha256, summary, review_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'forensic_run', ?, ?, ?, 'pending_review')`,
+      ).run(evId, cid, displayName, fileName, sourcePath, 'forensic_run', actualSourceBytes.byteLength, now, now, actualSourceSha, rid, derivedSha, summaryText)
+      this.appendAudit('forensic_run_archived', evId, { caseId: cid, runId: rid, derivedSha256: derivedSha, sourceSha256: actualSourceSha, status: 'pending_review' })
+      db.exec('COMMIT')
+      return {
+        evId,
+        id: evId,
+        caseId: cid,
+        runId: rid,
+        status: 'pending_review',
+        reviewStatus: 'pending_review',
+        confirmed: false,
+        deduplicated: false,
+        fileName,
+        sha256: actualSourceSha,
+      }
+    } catch (error) {
+      try { db.exec('ROLLBACK') } catch {}
+      // Cross-process unique index race recovery: re-read the winning row.
+      if (String(error?.message || '').includes('UNIQUE constraint failed')) {
+        const winner = db.prepare(
+          'SELECT * FROM evidence WHERE case_id = ? AND run_id = ? AND derived_sha256 = ?',
+        ).get(cid, rid, derivedSha)
+        if (winner) {
+          const mapped = this.enrich(rowToEvidence(winner))
+          return {
+            evId: mapped.id,
+            id: mapped.id,
+            caseId: cid,
+            runId: rid,
+            status: mapped.reviewStatus || 'pending_review',
+            reviewStatus: mapped.reviewStatus || 'pending_review',
+            confirmed: mapped.confirmed,
+            deduplicated: true,
+            fileName: mapped.fileName,
+            sha256: mapped.sha256,
+          }
+        }
+      }
+      throw error
+    }
+  }
+
+  /**
+   * P12-W84 (A0203): Update manual review state for an archived forensic run.
+   * Rejecting clears approved_by/approved_at so confirmed is strictly false.
+   */
+  reviewEvidenceRun({ evidenceId, status, reviewer = '', note = '' } = {}) {
+    const id = String(evidenceId ?? '').trim()
+    if (!id) throw new NamedApiError('validation_error', 'evidenceId is required', 400)
+    if (!['pending_review', 'confirmed', 'rejected'].includes(status)) {
+      throw new NamedApiError('validation_error', 'review status must be pending_review|confirmed|rejected', 400)
+    }
+    const existing = this.get(id)
+    if (!existing) throw new NamedApiError('not_found', `evidence not found: ${id}`, 404)
+    const now = Date.now()
+    const actor = String(reviewer ?? '').trim()
+    const memo = String(note ?? '').trim().slice(0, 2000)
+    if (status === 'confirmed') {
+      this.db.prepare(
+        `UPDATE evidence SET review_status = 'confirmed', review_note = ?, reviewed_by = ?, reviewed_at = ?, approved_by = ?, approved_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+      ).run(memo, actor, now, actor || 'manual', now, now, id)
+    } else {
+      this.db.prepare(
+        `UPDATE evidence SET review_status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, approved_by = '', approved_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+      ).run(status, memo, actor, now, now, id)
+    }
+    this.appendAudit('forensic_run_reviewed', id, { caseId: existing.caseId, runId: existing.runId, status, reviewer: actor })
+    return this.get(id)
   }
 
   count() {
@@ -1623,6 +1782,29 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
       sourceEvidence: sourceRow ? { id: sourceRow.id, revision: sourceRow.revision, approvedBy: sourceRow.approvedBy || '', approved: !!sourceRow.approvedBy } : null,
       corrections: projections,
     }
+  })
+
+  // P12-W84 (A0203): Idempotent forensic run archive & manual review projection routes.
+  evRoute('/evidence/archive-run', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const caseId = assertSafeSegment(String(b.caseId ?? ''), 'caseId')
+    return store.archiveEvidenceRun({
+      caseId,
+      runId: b.runId,
+      resultSha256: b.resultSha256,
+      sourcePath: b.sourcePath,
+      sourceSha256: b.sourceSha256,
+      summary: b.summary,
+      purpose: b.purpose,
+      name: b.name,
+      evidenceDir: evidenceDirOf(caseId),
+    })
+  })
+  evRoute('/evidence/review-run', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    return { evidence: store.reviewEvidenceRun({ evidenceId: b.evidenceId, status: b.status, reviewer: b.reviewer, note: b.note }) }
   })
 
   // GET /audit-events 只读面 = registry.js 统一出口（#124 批1b：cases 库+证据库

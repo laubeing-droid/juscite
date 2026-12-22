@@ -3919,6 +3919,83 @@ function TranscriptPreview({ job }) {
   );
 }
 function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplicationDraft, attachTranscript } = {}) {
+  const [archiveCaseId, setArchiveCaseId] = useState14("");
+  const [archiveState, setArchiveState] = useState14({});
+  const [mediaJobs, setMediaJobs] = useState14([]);
+  const [mediaPrompt, setMediaPrompt] = useState14("");
+  const [mediaKind, setMediaKind] = useState14("image");
+  const [mediaProvider, setMediaProvider] = useState14("openai");
+  const [mediaTab, setMediaTab] = useState14("video");
+  async function mediaApi(action, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+      "/v1/dsh/plugin-api/api/juscite-workspace/media-generation/" + action,
+      body === void 0 ? "GET" : "POST",
+      body === void 0 ? void 0 : JSON.stringify(body)
+    );
+    const value = JSON.parse(response.body);
+    if (!response.ok || value.ok === false) throw new Error(value.message || value.error || "\u751F\u6210\u7D20\u6750\u64CD\u4F5C\u672A\u5B8C\u6210");
+    return value;
+  }
+  const refreshMediaJobs = async () => {
+    try {
+      const res = await mediaApi("jobs");
+      setMediaJobs(res.jobs || []);
+    } catch {
+    }
+  };
+  useEffect13(() => {
+    refreshMediaJobs();
+  }, []);
+  function archiveToCase(job) {
+    if (!archiveCaseId.trim()) {
+      setError("\u8BF7\u5148\u586B\u5199\u5F52\u6863\u6848\u4EF6 ID");
+      return;
+    }
+    run(async () => {
+      const res = await api("archive-to-case", { id: job.id, caseId: archiveCaseId.trim() });
+      setArchiveState((prev) => ({ ...prev, [job.id]: res }));
+      setNotice("\u5DF2\u5F52\u6863\u4E3A\u8BC1\u636E " + res.evId + "\uFF08" + (res.reviewStatus === "rejected" ? "\u5DF2\u9A73\u56DE" : res.reviewStatus === "confirmed" ? "\u5DF2\u786E\u8BA4" : "\u5F85\u4EBA\u5DE5\u590D\u6838") + "\uFF09");
+      return res;
+    });
+  }
+  const reviewLabel = (status2) => status2 === "rejected" ? "\u5DF2\u9A73\u56DE" : status2 === "confirmed" ? "\u5DF2\u786E\u8BA4" : "pending_review\uFF08\u5F85\u4EBA\u5DE5\u590D\u6838\uFF09";
+  function renderMediaGenerationPanel() {
+    return h15(
+      "section",
+      { className: "video-intake", "aria-label": "\u751F\u6210\u7D20\u6750" },
+      h15("h2", null, "\u751F\u6210\u7D20\u6750\uFF08\u56FE / \u89C6\u9891\uFF09\xB7 \u975E\u8BC1\u636E\u539F\u4EF6"),
+      h15("p", { className: "video-muted" }, "\u660E\u786E\u6307\u5B9A provider \u4E0E\u6A21\u578B\u751F\u6210\u914D\u56FE\u6216\u77ED\u89C6\u9891\uFF1B\u4EA7\u7269\u6807\u6CE8\u300C\u751F\u6210\u7D20\u6750\u300D\uFF0C\u4E0D\u8986\u76D6\u539F\u4EF6\u5206\u6790/ASR/\u8BC1\u636E\u539F\u4EF6\u3002"),
+      h15(
+        "div",
+        { className: "video-options" },
+        h15("label", null, "\u7C7B\u578B", h15(
+          "select",
+          { value: mediaKind, onChange: (e) => setMediaKind(e.target.value) },
+          h15("option", { value: "image" }, "\u56FE\u50CF"),
+          h15("option", { value: "video" }, "\u89C6\u9891")
+        )),
+        h15("label", null, "Provider", h15("input", { value: mediaProvider, onChange: (e) => setMediaProvider(e.target.value), placeholder: "openai / fal / deepinfra" })),
+        h15("label", null, "\u63D0\u793A\u8BCD", h15("input", { value: mediaPrompt, onChange: (e) => setMediaPrompt(e.target.value), placeholder: "\u63CF\u8FF0\u8981\u751F\u6210\u7684\u914D\u56FE\u6216\u77ED\u89C6\u9891\u7D20\u6750" })),
+        button12("\u5F00\u59CB\u751F\u6210", () => run(async () => {
+          const res = await mediaApi("start", { kind: mediaKind, provider: mediaProvider, prompt: mediaPrompt });
+          await refreshMediaJobs();
+          return res;
+        }), { disabled: busy || !mediaPrompt.trim() || !mediaProvider.trim() }),
+        button12("\u5237\u65B0\u5217\u8868", refreshMediaJobs)
+      ),
+      mediaJobs.length ? h15("ul", null, mediaJobs.map((item) => h15(
+        "li",
+        { key: item.id },
+        h15("strong", null, "[\u751F\u6210\u7D20\u6750] "),
+        `${item.kind} \xB7 ${item.provider}${item.model ? "/" + item.model : ""} \xB7 ${item.status} \xB7 ${item.prompt}`,
+        item.billingNote ? h15("span", { className: "video-muted" }, " \xB7 " + item.billingNote) : null,
+        ["pending", "running", "cancelling"].includes(item.status) && button12("\u53D6\u6D88", () => run(async () => {
+          await mediaApi("cancel", { id: item.id });
+          await refreshMediaJobs();
+        }))
+      ))) : h15("p", { className: "video-muted" }, "\u6682\u65E0\u751F\u6210\u7D20\u6750\u4EFB\u52A1\u3002")
+    );
+  }
   const [dictateCorrection, enableTerms] = useState14(false), [asrTerms, editTerms] = useState14("");
   useEffect13(() => {
     enableTerms(false);
@@ -4152,11 +4229,16 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
   return h15(
     "main",
     { className: "juscite-video", "aria-label": "\u672C\u673A\u89C6\u9891\u63D0\u53D6" },
-    h15("header", null, h15("div", null, h15("p", { className: "video-eyebrow" }, "MATERIALS \xB7 VIDEO"), h15("h1", null, "\u89C6\u9891\u63D0\u53D6"), h15("p", null, "\u8BC6\u522B\u753B\u9762\u6587\u5B57\u4E0E\u8BED\u97F3\uFF0C\u56DE\u5230\u539F\u89C6\u9891\u9010\u9879\u6838\u5BF9\u3002\u63D0\u53D6\u5019\u9009\u4E0D\u81EA\u52A8\u8BA4\u5B9A\u4E3A\u6CD5\u5F8B\u4E8B\u5B9E\u3002")), button12("\u5237\u65B0", () => run(async () => {
+    h15("header", null, h15("div", null, h15("p", { className: "video-eyebrow" }, "MATERIALS \xB7 VIDEO"), h15("h1", null, "\u89C6\u9891\u63D0\u53D6"), h15("p", null, "\u8BC6\u522B\u753B\u9762\u6587\u5B57\u4E0E\u8BED\u97F3\uFF0C\u56DE\u5230\u539F\u89C6\u9891\u9010\u9879\u6838\u5BF9\u3002\u63D0\u53D6\u5019\u9009\u4E0D\u81EA\u52A8\u8BA4\u5B9A\u4E3A\u6CD5\u5F8B\u4E8B\u5B9E\u3002")), h15("div", null, button12("\u539F\u4EF6\u5206\u6790", () => setMediaTab("video"), { "aria-pressed": mediaTab === "video" }), button12("\u751F\u6210\u7D20\u6750", () => {
+      setMediaTab("generated");
+      refreshMediaJobs();
+    }, { "aria-pressed": mediaTab === "generated" }), button12("\u5237\u65B0", () => run(async () => {
       setEnvironment(await api("environment"));
       await settingsApi("transcription/status");
       await refresh();
-    }))),
+      await refreshMediaJobs();
+    })))),
+    mediaTab === "generated" && renderMediaGenerationPanel(),
     h15(Forensics, { api, materials: jobs, selection: selected && selected.id === navigationTarget?.jobId && String(selected.updatedAt) === navigationTarget.revision ? navigationTarget : null }),
     error && h15("p", { role: "alert", className: "video-error" }, error),
     notice && h15("p", { role: "status" }, notice),
@@ -4213,7 +4295,7 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
       h15("section", { className: "video-results" }, selected ? h15(
         React9.Fragment,
         null,
-        h15("div", { className: "video-result-heading" }, h15("div", null, h15("h2", null, selected.fileName), h15("p", { role: "status" }, (labels[selected.status] || "\u72B6\u6001\u672A\u77E5") + " \xB7 \u7B2C " + selected.attempts.length + " \u6B21\u5904\u7406")), busyStates.includes(selected.status) ? button12("\u505C\u6B62\u5E76\u4FDD\u7559\u6210\u679C", () => run(() => api("cancel", { id: selected.id }))) : !selected.watchOnly && button12("\u91CD\u8BD5\u672A\u5B8C\u6210\u90E8\u5206", () => run(() => api("retry", { id: selected.id, threadId: activeThreadId })), { disabled: busy || running })),
+        h15("div", { className: "video-result-heading" }, h15("div", null, h15("h2", null, selected.fileName), h15("p", { role: "status" }, (labels[selected.status] || "\u72B6\u6001\u672A\u77E5") + " \xB7 \u7B2C " + selected.attempts.length + " \u6B21\u5904\u7406")), h15("div", null, (selected.status === "completed" || selected.status === "succeeded") && h15("span", null, h15("input", { "aria-label": "\u5F52\u6863\u6848\u4EF6 ID", value: archiveCaseId, onChange: (e) => setArchiveCaseId(e.target.value), placeholder: "\u6848\u4EF6 ID", style: { width: 120, marginRight: 6 } }), button12("\u5F52\u6863\u4E3A\u8BC1\u636E", () => archiveToCase(selected), { disabled: busy })), archiveState[selected.id] && h15("span", { className: "video-muted", style: { marginLeft: 8 } }, "\u5F52\u6863\uFF1A" + reviewLabel(archiveState[selected.id].reviewStatus)), busyStates.includes(selected.status) ? button12("\u505C\u6B62\u5E76\u4FDD\u7559\u6210\u679C", () => run(() => api("cancel", { id: selected.id }))) : !selected.watchOnly && button12("\u91CD\u8BD5\u672A\u5B8C\u6210\u90E8\u5206", () => run(() => api("retry", { id: selected.id, threadId: activeThreadId })), { disabled: busy || running }))),
         h15(MediaDraft, { key: selected.id + selected.updatedAt, job: selected, digest, activeThreadId, attachTranscript, seek, imageUrl: localSources.get(selected.id) }),
         selected.kind !== "image" && h15(SubtitlePanel, {
           key: "sub" + selected.id,

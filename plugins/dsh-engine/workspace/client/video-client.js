@@ -56,7 +56,64 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
         h('button',{type:'button',disabled:busy,onClick:confirmExport},'确认导出候选稿')))
   }
   function VideoPage({onAskAgent,navigationTarget,activeThreadId,insertApplicationDraft,attachTranscript}={}) {
-    const [dictateCorrection,enableTerms]=useState(false),[asrTerms,editTerms]=useState('')
+  const [archiveCaseId, setArchiveCaseId] = useState('')
+  const [archiveState, setArchiveState] = useState({})
+  const [mediaJobs, setMediaJobs] = useState([])
+  const [mediaPrompt, setMediaPrompt] = useState('')
+  const [mediaKind, setMediaKind] = useState('image')
+  const [mediaProvider, setMediaProvider] = useState('openai')
+  const [mediaTab, setMediaTab] = useState('video')
+  async function mediaApi(action, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+      '/v1/dsh/plugin-api/api/juscite-workspace/media-generation/' + action,
+      body === undefined ? 'GET' : 'POST',
+      body === undefined ? undefined : JSON.stringify(body),
+    )
+    const value = JSON.parse(response.body)
+    if (!response.ok || value.ok === false) throw new Error(value.message || value.error || '生成素材操作未完成')
+    return value
+  }
+  const refreshMediaJobs = async () => {
+    try { const res = await mediaApi('jobs'); setMediaJobs(res.jobs || []) } catch {}
+  }
+  useEffect(() => { refreshMediaJobs() }, [])
+  function archiveToCase(job) {
+    if (!archiveCaseId.trim()) { setError('请先填写归档案件 ID'); return }
+    run(async () => {
+      const res = await api('archive-to-case', { id: job.id, caseId: archiveCaseId.trim() })
+      setArchiveState(prev => ({ ...prev, [job.id]: res }))
+      setNotice('已归档为证据 ' + res.evId + '（' + (res.reviewStatus === 'rejected' ? '已驳回' : res.reviewStatus === 'confirmed' ? '已确认' : '待人工复核') + '）')
+      return res
+    })
+  }
+  const reviewLabel = (status) => status === 'rejected' ? '已驳回' : status === 'confirmed' ? '已确认' : 'pending_review（待人工复核）'
+  function renderMediaGenerationPanel() {
+    return h('section', { className: 'video-intake', 'aria-label': '生成素材' },
+      h('h2', null, '生成素材（图 / 视频）· 非证据原件'),
+      h('p', { className: 'video-muted' }, '明确指定 provider 与模型生成配图或短视频；产物标注「生成素材」，不覆盖原件分析/ASR/证据原件。'),
+      h('div', { className: 'video-options' },
+        h('label', null, '类型', h('select', { value: mediaKind, onChange: e => setMediaKind(e.target.value) },
+          h('option', { value: 'image' }, '图像'), h('option', { value: 'video' }, '视频'))),
+        h('label', null, 'Provider', h('input', { value: mediaProvider, onChange: e => setMediaProvider(e.target.value), placeholder: 'openai / fal / deepinfra' })),
+        h('label', null, '提示词', h('input', { value: mediaPrompt, onChange: e => setMediaPrompt(e.target.value), placeholder: '描述要生成的配图或短视频素材' })),
+        button('开始生成', () => run(async () => {
+          const res = await mediaApi('start', { kind: mediaKind, provider: mediaProvider, prompt: mediaPrompt })
+          await refreshMediaJobs()
+          return res
+        }), { disabled: busy || !mediaPrompt.trim() || !mediaProvider.trim() }),
+        button('刷新列表', refreshMediaJobs),
+      ),
+      mediaJobs.length ? h('ul', null, mediaJobs.map(item => h('li', { key: item.id },
+        h('strong', null, '[生成素材] '),
+        `${item.kind} · ${item.provider}${item.model ? '/' + item.model : ''} · ${item.status} · ${item.prompt}`,
+        item.billingNote ? h('span', { className: 'video-muted' }, ' · ' + item.billingNote) : null,
+        ['pending', 'running', 'cancelling'].includes(item.status) && button('取消', () => run(async () => {
+          await mediaApi('cancel', { id: item.id }); await refreshMediaJobs()
+        })),
+      ))) : h('p', { className: 'video-muted' }, '暂无生成素材任务。'),
+    )
+  }
+  const [dictateCorrection,enableTerms]=useState(false),[asrTerms,editTerms]=useState('')
     useEffect(()=>{enableTerms(false);editTerms('')},[activeThreadId])
     const [environment, setEnvironment] = useState(null), [jobs, setJobs] = useState([]), [selected, setSelected] = useState(null)
     const [stereoSpeakers,setStereoSpeakers]=useState(false)
@@ -175,7 +232,8 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
     const running = jobs.some(job => busyStates.includes(job.status)), filtered = candidates.filter(row => !query || row.text.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     const gaps = digest?.ledger?.gaps || []
     return h('main', { className: 'juscite-video', 'aria-label': '本机视频提取' },
-      h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment'));await settingsApi('transcription/status'); await refresh() }))),
+      h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), h('div', null, button('原件分析', () => setMediaTab('video'), { 'aria-pressed': mediaTab === 'video' }), button('生成素材', () => { setMediaTab('generated'); refreshMediaJobs() }, { 'aria-pressed': mediaTab === 'generated' }), button('刷新', () => run(async () => { setEnvironment(await api('environment'));await settingsApi('transcription/status'); await refresh(); await refreshMediaJobs() })))),
+      mediaTab === 'generated' && renderMediaGenerationPanel(),
       h(Forensics,{api,materials:jobs,selection:selected&&selected.id===navigationTarget?.jobId&&String(selected.updatedAt)===navigationTarget.revision?navigationTarget:null}),
       error && h('p', { role: 'alert', className: 'video-error' }, error), notice && h('p', { role: 'status' }, notice),
       h(SpeechPanel,{key:activeThreadId,api,insertApplicationDraft:text=>insertApplicationDraft?.(text,activeThreadId)}),
@@ -200,7 +258,7 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
         h('details', null, h('summary', null, '处理环境与可选能力'), environment ? h('dl', { className: 'video-environment' }, ['ffmpeg', 'ocr', 'asr', 'vision'].map(key => h(React.Fragment, { key }, h('dt', null, ({ ffmpeg: '视频组件', ocr: '本机文字识别', asr: '本机语音转写', vision: '可选视觉结构' })[key] + ' · ' + (labels[environment[key].status] || environment[key].status)), h('dd', null, environment[key].message))), h('dt',null,'AIGC 帧检测'),h('dd',null,environment.forensics?.status==='configured'?'可用':button('未配置 · 如何安装',()=>setNotice(environment.forensics?.instructions))), h('dt', null, '可选云端转写'), h('dd', null, environment.cloud.message + '。当前：' + (labels[environment.cloud.status] || environment.cloud.status))) : h('p', null, '正在读取本机环境…'))),
       h('div', { className: 'video-layout' }, h('aside', { 'aria-label': '视频任务记录' }, h('h2', null, '任务记录'), jobs.length ? jobs.map(job => button(job.fileName + ' · ' + job.id.slice(-6) + ' · ' + (labels[job.status] || '状态未知'), () => setSelected(job), { key: job.id, className: selected?.id === job.id ? 'is-current' : '', 'aria-pressed': selected?.id === job.id })) : h('p', null, '尚未手动创建任务。')),
         h('section', { className: 'video-results' }, selected ? h(React.Fragment, null,
-          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : !selected.watchOnly&&button('重试未完成部分', () => run(() => api('retry', { id: selected.id,threadId:activeThreadId })), { disabled: busy || running })),
+          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), h('div', null, (selected.status === 'completed' || selected.status === 'succeeded') && h('span', null, h('input', { 'aria-label': '归档案件 ID', value: archiveCaseId, onChange: e => setArchiveCaseId(e.target.value), placeholder: '案件 ID', style: { width: 120, marginRight: 6 } }), button('归档为证据', () => archiveToCase(selected), { disabled: busy })), archiveState[selected.id] && h('span', { className: 'video-muted', style: { marginLeft: 8 } }, '归档：' + reviewLabel(archiveState[selected.id].reviewStatus)), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : !selected.watchOnly&&button('重试未完成部分', () => run(() => api('retry', { id: selected.id,threadId:activeThreadId })), { disabled: busy || running }))),
           h(MediaDraft,{key:selected.id+selected.updatedAt,job:selected,digest,activeThreadId,attachTranscript,seek,imageUrl:localSources.get(selected.id)}),
           selected.kind!=='image'&&h(SubtitlePanel,{key:'sub'+selected.id,job:selected,player,seek:ms=>seekJob(selected.id,ms),activeThreadId,
             quote:reference?.videoJobId===selected.id?reference.quote:null,insertApplicationDraft,bound:localSources.has(selected.id)}),

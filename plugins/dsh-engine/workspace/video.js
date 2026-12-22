@@ -11,7 +11,7 @@ import { createLedgerHost } from './video/ledger-host.js'
 import { createVideoComparison } from './video/forensics/comparison.js'
 import { applyReplacementRules } from './video/adapters.js'
 import { loopback } from './research.js'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -265,6 +265,102 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: audioTypes[extname(task.fileName).toLowerCase()]||imageTypes[extname(task.fileName).toLowerCase()]||videoMimeTypeOf(extname(task.fileName)), size: info.size } },
     bindSource(input) { const task = read(input.id); if (typeof input.filePath !== 'string' || !isAbsolute(input.filePath)) fail('video_source_required', '请手动重新选择原视频'); const path = realpathSync(input.filePath), normalize = value => process.platform === 'win32' ? value.toLowerCase() : value; if (normalize(path) !== normalize(task.sourcePath)) fail('video_source_mismatch', '所选文件不是该任务的原视频；请选择同一路径下的原件', 409); checkSource(task); return { job: dto(task) } },
     async frame(id, timeMs) { const task = read(id); if(task.kind&&task.kind!=='video')fail('video_frame_unsupported','音频或单图不抽取视频帧'); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
+    async archiveToCase(input, request) {
+      const id = String(input?.id ?? input?.runId ?? '').trim()
+      const caseId = String(input?.caseId ?? '').trim()
+      if (!id) fail('video_archive_id_required', '请指定要归档的任务编号', 400)
+      if (!caseId) fail('video_archive_case_required', '请指定要归档的案件编号', 400)
+      const purpose = typeof input?.purpose === 'string' ? input.purpose.trim() : ''
+      const shaOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
+      let task
+      let isForensic = false
+      let sourcePath
+      let sourceSha256
+      let resultSha256
+      let summary = purpose
+      if (/^[a-f0-9]{24}$/.test(id)) {
+        task = forensics.read(id)
+        isForensic = true
+        if (task.status !== 'completed' && task.status !== 'succeeded') {
+          fail('video_archive_invalid_status', '仅已完成的检测任务可归档为证据', 409)
+        }
+        const fDir = join(dataDir, 'forensics', id)
+        sourcePath = join(fDir, task.source.file)
+        if (!existsSync(sourcePath)) fail('forensic_source_missing', '原件缺失，无法归档', 409)
+        sourceSha256 = task.source.sha256
+        if (sourceSha256 && shaOf(sourcePath) !== sourceSha256) {
+          fail('forensic_source_changed', '原件已变化，拒绝归档', 409)
+        }
+        const resultFile = join(fDir, 'result.json')
+        if (existsSync(resultFile)) {
+          resultSha256 = shaOf(resultFile)
+          if (task.resultDigest && resultSha256 !== task.resultDigest) {
+            fail('forensic_result_changed', '检测结果产物已变化，拒绝归档', 409)
+          }
+        } else if (task.resultDigest) {
+          fail('forensic_result_missing', '检测结果产物缺失，拒绝归档', 409)
+        } else {
+          resultSha256 = sourceSha256 || shaOf(sourcePath)
+        }
+        summary = purpose || `视频取证检测 ${id}`
+      } else {
+        task = read(id)
+        if (task.status !== 'completed' && task.status !== 'succeeded') {
+          fail('video_archive_invalid_status', '仅已完成的视频任务可归档为证据', 409)
+        }
+        if (!existsSync(task.sourcePath)) fail('video_source_changed', '原件已缺失，拒绝归档', 409)
+        const info = statSync(task.sourcePath)
+        if (info.size !== task.sourceSize || info.mtimeMs !== task.sourceMtimeMs) {
+          fail('video_source_changed', '原件已变化，拒绝归档', 409)
+        }
+        sourcePath = task.sourcePath
+        sourceSha256 = shaOf(sourcePath)
+        const digestName = task.artifacts?.digest || task.artifacts?.report
+        resultSha256 = digestName && existsSync(join(directory(id), digestName))
+          ? shaOf(join(directory(id), digestName))
+          : sourceSha256
+        summary = purpose || `视频检测归档 ${task.fileName}`
+      }
+      const archivePayload = {
+        caseId,
+        runId: id,
+        resultSha256,
+        sourcePath,
+        sourceSha256,
+        summary,
+        purpose,
+        name: `取证归档 · ${task.source?.name || task.fileName || id}`,
+      }
+      const archived = typeof input?.archiveHandler === 'function'
+        ? await input.archiveHandler(archivePayload)
+        : await loopback('/v1/dsh/plugin-api/api/juscite-cases/evidence/archive-run', {
+            method: 'POST',
+            body: archivePayload,
+            requestHeaders: request ? new Headers(request.headers) : undefined,
+            signal: request?.signal,
+          })
+      if (!isForensic) {
+        task.archived = {
+          caseId,
+          evId: archived.evId,
+          status: archived.status || 'pending_review',
+          reviewStatus: archived.reviewStatus || archived.status || 'pending_review',
+          resultSha256,
+          updatedAt: now(),
+        }
+        write(task)
+      }
+      return {
+        evId: archived.evId,
+        id: archived.evId,
+        caseId,
+        runId: id,
+        status: archived.status || 'pending_review',
+        reviewStatus: archived.reviewStatus || archived.status || 'pending_review',
+        deduplicated: archived.deduplicated === true,
+        resultSha256,
+      }
+    },
     async close() { closed = true; await detector.close(); await forensics.close(); for (const operation of active.values()) operation.controller.abort(); await Promise.all([...active.values()].map(operation => operation.promise)) },
   }
   return service
@@ -300,6 +396,7 @@ export function registerVideo(ctx, options) {
     ['forensics/jobs',['GET'],()=>service.forensics.list()],
     ['forensics/status',['GET'],request=>({job:service.forensics.read(new URL(request.url).searchParams.get('id'))})],
     ['forensics/cancel',['POST'],async request=>service.forensics.cancel((await request.json()).id)],
+    ['archive-to-case',['POST'],async request=>service.archiveToCase(await request.json(),request)],
     ['forensics/export',['POST'],async request=>service.forensics.generate(await request.json())],
     ['forensics/file',['GET'],request=>{
       const q=new URL(request.url).searchParams
