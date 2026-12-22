@@ -4807,6 +4807,106 @@ def cmd_evidence_catalog(args: argparse.Namespace) -> None:
     })
 
 
+def cmd_fields(args: argparse.Namespace) -> None:
+    """P02-W52 (A0157): 抽取 DOCX 模板变量与出现位置（正文/表格/页眉/页脚）。"""
+    operation = "fields"
+    if DocxTemplate is None:
+        unsupported(
+            f"docxtpl engine unavailable in this runtime: {DOCXTPL_IMPORT_ERROR}",
+            operation=operation,
+            detail={"engine": "docxtpl", "reason": "docxtpl_dependency_missing"},
+        )
+    src = Path(args.input).expanduser().resolve()
+    if not src.is_file():
+        fail(f"input DOCX not found: {src}", operation=operation)
+    try:
+        tpl = DocxTemplate(str(src))
+        # 用 docxtpl 原方法抽未声明变量（含 Jinja2 循环/条件/正文/表格/页眉变量）
+        undeclared = sorted(str(v) for v in tpl.get_undeclared_template_variables())
+    except Exception as exc:
+        fail(f"DOCX template fields parse failed: {exc}", operation=operation)
+    # 逐部件扫描出现位置（正文/表格/页眉/页脚），合并 {{ var }} 与 {% for x in var %} 命中
+    var_re = re.compile(r"\{\{\s*([^{}|]+?)(?:\s*\|[^{}]*)?\s*\}\}")
+    for_re = re.compile(r"\{%-?\s*for\s+\w+\s+in\s+([^\s%]+)\s*-?%\}")
+    locations: dict[str, list[dict[str, str]]] = {}
+    all_names: set[str] = set(undeclared)
+    try:
+        import xml.etree.ElementTree as ET
+        with zipfile.ZipFile(src) as zf:
+            for part_name in sorted(zf.namelist()):
+                if not re.match(r"^word/(document|header\d*|footer\d*)\.xml$", part_name):
+                    continue
+                xml_bytes = zf.read(part_name)
+                root = ET.fromstring(xml_bytes)
+                ns_w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                # Check body paragraphs and table cells separately
+                def _scan_text(text: str, container: str) -> None:
+                    for m in var_re.finditer(text):
+                        raw = m.group(1).strip()
+                        base = raw.split(".", 1)[0].strip()
+                        if raw:
+                            all_names.add(raw if "." not in raw else base)
+                            key = raw if raw in all_names else base
+                            locations.setdefault(key, []).append({"part": part_name, "container": container})
+                    for m in for_re.finditer(text):
+                        raw = m.group(1).strip().split(".", 1)[0].strip()
+                        if raw:
+                            all_names.add(raw)
+                            locations.setdefault(raw, []).append({"part": part_name, "container": f"{container}:loop"})
+                for p_el in root.iter(f"{ns_w}p"):
+                    p_text = "".join(t.text or "" for t in p_el.iter(f"{ns_w}t"))
+                    if p_text:
+                        _scan_text(p_text, "paragraph")
+                for tbl_el in root.iter(f"{ns_w}tbl"):
+                    for tc_el in tbl_el.iter(f"{ns_w}tc"):
+                        t_text = "".join(t.text or "" for t in tc_el.iter(f"{ns_w}t"))
+                        if t_text:
+                            _scan_text(t_text, "table")
+    except Exception as exc:
+        fail(f"DOCX XML location scan failed: {exc}", operation=operation)
+
+    fields_out: list[dict[str, Any]] = []
+    for name in sorted(all_names):
+        if not name:
+            continue
+        locs = locations.get(name, [])
+        # Deduplicate locations preserving order
+        seen_locs: set[tuple[str, str]] = set()
+        uniq_locs: list[dict[str, str]] = []
+        for loc in locs:
+            k = (loc["part"], loc["container"])
+            if k not in seen_locs:
+                seen_locs.add(k)
+                uniq_locs.append(loc)
+        is_loop = any(l["container"].endswith(":loop") for l in uniq_locs)
+        fields_out.append({
+            "id": name,
+            "name": name,
+            "label": name,
+            "type": "list" if is_loop else "text",
+            "required": True,
+            "locations": uniq_locs,
+        })
+    emit({
+        "status": "ok",
+        "operation": operation,
+        "engine": "docxtpl",
+        "undeclared": undeclared,
+        "fields": fields_out,
+        "questions": [
+            {
+                "id": f["id"],
+                "label": f["label"],
+                "type": f["type"],
+                "required": f["required"],
+                "prompt": f"请填写「{f['label']}」",
+                "locations": f["locations"],
+            }
+            for f in fields_out
+        ],
+    })
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic DOCX worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -4865,6 +4965,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--theme", default=None, help="主题 JSON 文件（font_east_asia/font_latin/body_color/primary_color/secondary_color/typescale）")
     p.add_argument("--landscape", action="store_true", help="以横向页面创建新文档")
     p.set_defaults(func=cmd_from_markdown)
+
+    p = sub.add_parser("fields")
+    p.add_argument("--input", required=True, help="DOCX 模板路径（抽取 Jinja2 变量与出现位置）")
+    p.set_defaults(func=cmd_fields)
 
     p = sub.add_parser("fields-validate")
     p.add_argument("--schema", required=True, help="字段元数据 JSON（fields[].validations）")

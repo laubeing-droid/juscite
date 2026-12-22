@@ -119,6 +119,8 @@ import { createActionsService, createDocActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
 import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans, createLabelVocabularyService } from './annotations.js'
 import { mountDocsTagging } from './tagging.js'
+import { createInterviewService } from './template-interview.js'
+import { createDraftsService } from './drafts.js'
 import { createNamingService, renderDocumentName } from './naming.js'
 import { createTagRulesService } from './tag-rules.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
@@ -5881,6 +5883,77 @@ export function apply(ctx, config) {
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
   mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
   mountDocsTagging(ctx, { db })
+  // P02-W52（A0090/A0037/A0109/A0157/K0270/M022）：模板访谈向导状态机 + 答案草稿 CAS + 模板草稿净化发布。
+  const interviewService = createInterviewService({ db, docs })
+  const draftsService = createDraftsService({ db, docs })
+  const w52Err = (error) => json(
+    { ok: false, code: error?.code || 'docs_error', error: error instanceof Error ? error.message : String(error), ...(error?.extra ?? {}) },
+    error?.docsStatus || error?.status || (error instanceof SyntaxError ? 400 : 500),
+  )
+  const w52Route = (path, methods, handler) => apiRoute(path, methods, async (request) => {
+    try { return json(await handler(request)) } catch (error) { return w52Err(error) }
+  })
+  const w52Body = async (req) => {
+    const raw = await req.text()
+    return raw.trim() ? JSON.parse(raw) : {}
+  }
+  w52Route('/interview/start', ['POST'], async (req) => interviewService.startInterview(await w52Body(req)))
+  w52Route('/interview/get', ['GET', 'HEAD'], async (req) => {
+    const chatId = new URL(req.url).searchParams.get('chatId') || ''
+    const state = interviewService.getInterview(chatId)
+    if (!state) return json({ ok: false, code: 'interview_not_found', error: '访谈会话不存在' }, 404)
+    return { ok: true, interview: state }
+  })
+  w52Route('/interview/answer', ['POST'], async (req) => interviewService.answerInterview(await w52Body(req)))
+  w52Route('/interview/skip', ['POST'], async (req) => interviewService.skipInterview((await w52Body(req)).chatId))
+  w52Route('/interview/cancel', ['POST'], async (req) => interviewService.cancelInterview((await w52Body(req)).chatId))
+  w52Route('/interview/resume', ['POST'], async (req) => interviewService.resumeInterview((await w52Body(req)).chatId))
+  w52Route('/interview/complete', ['POST'], async (req) => interviewService.completeInterview(await w52Body(req)))
+  w52Route('/interview/learn-candidate', ['POST'], async (req) => interviewService.extractTemplateLearnCandidate(await w52Body(req)))
+  w52Route('/interview/learn-confirm', ['POST'], async (req) => interviewService.confirmLearnTemplate(await w52Body(req)))
+
+  w52Route('/drafts/answers/get', ['GET', 'HEAD'], async (req) => {
+    const sp = new URL(req.url).searchParams
+    return { ok: true, ...draftsService.readDraft(sp.get('draftId') || '', sp.get('scope') || '') }
+  })
+  w52Route('/drafts/answers/save', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.saveDraftAnswers(b.draftId, b.scope, { answers: b.answers, revision: b.revision }) }
+  })
+  w52Route('/drafts/answers/clear', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.clearDraftScope(b.draftId, b.scope) }
+  })
+  w52Route('/drafts/answers/delete-session', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.deleteSessionAnswerDrafts(b.draftId, b.sessionId) }
+  })
+  w52Route('/drafts/templates/create', ['POST'], async (req) => ({ ok: true, draft: draftsService.createTemplateDraft(await w52Body(req)) }))
+  w52Route('/drafts/templates/list', ['GET', 'HEAD'], async () => ({ ok: true, ...draftsService.listTemplateDrafts() }))
+  w52Route('/drafts/templates/get', ['GET', 'HEAD'], async (req) => {
+    const sp = new URL(req.url).searchParams
+    return { ok: true, draft: draftsService.getTemplateDraft(sp.get('id') || '', sp.get('includeBytes') === '1') }
+  })
+  w52Route('/drafts/templates/update', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, draft: draftsService.updateTemplateDraft(b.id, b) }
+  })
+  w52Route('/drafts/templates/attach', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.attachDraftFile(b.id, b.attachment ?? b) }
+  })
+  w52Route('/drafts/templates/detach', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.detachDraftFile(b.id, b.attachmentId) }
+  })
+  w52Route('/drafts/templates/publish', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.publishTemplateDraft(b.id, b) }
+  })
+  w52Route('/drafts/templates/instantiate', ['POST'], async (req) => {
+    const b = await w52Body(req)
+    return { ok: true, ...draftsService.instantiateFromSharedTemplate(b) }
+  })
   // P09-W06（A0367）：标注间关系边（annotation_relations；挂同库，路由 /annotation-relations/*）。
   docs.annotationRelations = annotationRelations({ db, docs, apiRoute, json })
   // P01-W14（A0695）：文档上下文文件挂载面（doc_context_files 关系表；canRead 走

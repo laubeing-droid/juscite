@@ -5986,3 +5986,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `plugins/dsh-engine/workspace/package.json`：`files` 增 `material-classifier.js` 与 `upstream/upstream-doc-tools/**`。
   - `plugins/dsh-engine/workspace/client/workspace-client.js` 与重建产物 `workspace/client/index.js`：追加 `ManagedMaterialsPanel` 与 `workspace-managed-materials` 页签。
 - **未验证边界**：`useModel` 严格隔离上下文（依赖 `A1050` 隔离子修复）、真实 Electron/EXE UI 打开与启停、`A0713` 文献 `WP6.1`/`WP7.1` 整套 OCR/ASR 流水线、历史 `workspace/video` 9-slot concat 夹具与 PolyForm-NC 商业授权复核均如实记 `NOT_RUN` / `BLOCKED`。
+## P02-W52 模板访谈问卷与草稿（字段→问卷→答案→草稿会话→模板净化）（A0090 主项＋A0037/A0109/A0157/K0270/M022；2026-12-23）
+
+- **case-access-ref（AGPL-3.0，不得标为 MIT）**：
+  - 原件逐字节复制：`backend/src/lib/templateInterview.ts`、`LICENSE` → `plugins/dsh-engine/docs/upstream/prism-interview/{templateInterview.ts,LICENSE.txt}`（附 `SOURCE.md`）。
+  - 适配转写：`plugins/dsh-engine/docs/template-interview.js`（Unicode 优先 `normalizeFieldId` 防中文字段碰撞、`docs.db` 同库持久化 `template_interviews`、必填禁 skip、一次多 key 回答、取消保留已收字段可恢复、完成幂等创建单 `documentId` 并关联 `templateId@rN`；另含 K0270/M022 模板学习候选校验流：超 30k 提示未覆盖与分批、非 JSON 拒、`fields` 非数组拒、无 `confirm=true` 不写库）。
+- **redline（GPL-3.0，不得标为 MIT）**：
+  - `services/ingest/src/template-drafts.ts:360-548` → `plugins/dsh-engine/docs/upstream/redline/template-clean.js`（原 `docs/upstream/redline/LICENSE.txt` 保留；宏/嵌入/修订/绑定/外链/不支持域具名 422 拒，移除 `docProps`/`customXml`/`comments`/`people` 并重命名书签保交叉引用）。
+  - `services/ingest/src/answer-drafts.ts` + `template-drafts.ts` → `plugins/dsh-engine/docs/drafts.js`（复合键 `(draft_id, scope)` 严格隔离、CAS 409、发布独立模板 ID 与描述、实例化新事项不带源案上下文）。
+- **docassemble（MIT，只引用算法规则，零代码复制）**：
+  - 参照递归 AcroForm 规则在 `packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py` 新增 `fields` 子命令（中文名解码、保留 `false`/`0` 默认、重复域位置合并、坏 PDF 具名失败）。
+- **其他接线**：`docx_worker.py`（`fields` 子命令调 `docxtpl.get_undeclared_template_variables` + XML 位置扫描）、`docs/tools.js`（`OPERATIONS.docx`/`pdf` 增 `fields`）、`docs/index.js`（挂 `/interview/*` 与 `/drafts/*`）、`docs/package.json`、`docs/client/docs-client.js`（追加 `renderInterviewPanel`/`renderDraftsPanel` 并重建 `docs/client/index.js`）、`probes/absorb-P02.suite.mjs`。
+- 未验证边界：真实 Electron/EXE UI 打开与启停禁用、真实模型回合驱动 K0270 抽取、历史 `workspace/video` 9-slot concat / TSX CSS 夹具均 NOT_RUN。

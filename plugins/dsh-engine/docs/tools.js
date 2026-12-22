@@ -56,13 +56,13 @@ const OPERATIONS = {
   // format-normalize / word-to-markdown（同 worker 派生操作，仍同唯一工具）。
   // P01-W15：docx/document-list（卷宗文档清单 DOCX 生成器，经 cn-doc-document-organization
   // 脚本同 worker 通道；产物登记现 docs 导入面）。
-  docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill',
+  docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill', 'fields',
     'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown', 'document-list']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
   // P01-W15：bates（有序源 PDF 连续 Bates 编号，upstream/marisol/bates_number）。
   // P10-W08：outline（PDF 书签大纲→标题候选/token 匹配，upstream/opencontracts/pdf_outline）。
-  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates', 'outline']),
+  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates', 'outline', 'fields']),
   xlsx: new Set(['inspect', 'from-json', 'replace', 'mother-table']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -886,6 +886,7 @@ function hasArg(args, name) {
 /** kind/operation 各自必需的 worker 参数（原 missingDocumentWorkerArgs）。 */
 function missingDocumentWorkerArgs(kind, operation, args) {
   const required = []
+  if ((kind === 'docx' || kind === 'pdf') && operation === 'fields') required.push('--input')
   if (kind === 'docx' && operation === 'inspect') required.push('--input')
   if (kind === 'docx' && (operation === 'normalize' || operation === 'page')) required.push('--input', '--output')
   if (kind === 'docx' && operation === 'replace') required.push('--input', '--output', '--old', '--new')
@@ -1694,7 +1695,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
     return errorOutcome(`unsupported ${kind} operation: ${operation || '(empty)'}; supported operations: ${[...(OPERATIONS[kind] ?? [])].join(', ')}`)
   }
   if (!workerArgs) return errorOutcome('args must be a bounded string array')
-  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc','bates','outline'].includes(operation)){
+  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc','bates','outline','fields'].includes(operation)){
     return pdfTools?pdfTools(args,exec):errorOutcome('PDF_ENGINE_UNAVAILABLE')
   }
   if (content !== undefined && content.length > MAX_INLINE_CONTENT_CHARS) {

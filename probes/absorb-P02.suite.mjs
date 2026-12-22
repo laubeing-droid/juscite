@@ -9834,3 +9834,341 @@ section('P02-W58', '案件报告导出（单文件 HTML/Word/内置报告模板�
     if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
   }
 });
+
+section('P02-W52', '模板访谈问卷与草稿（字段→问卷→答案→草稿会话→模板净化）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { unzipSync, zipSync, strToU8 } = await import('../plugins/dsh-engine/docs/upstream/doc-bridge/vendor/fflate.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p02-w52-'))
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  const docxWorker = join(rig.repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py')
+  const pdfWorker = join(rig.repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py')
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+
+  try {
+    // ─── 1) A0090 模板访谈状态机：中文字段不碰撞、多 key 一次填、必填禁 skip、取消保留、幂等单 docId ───
+    const started = await rig.api('/interview/start', {
+      chatId: 'chat_w52_1',
+      templateId: 'tpl_w52_test',
+      templateName: '合成借款协议',
+      templateRevision: 3,
+      fields: [
+        { id: '甲方名称', label: '甲方名称', type: 'text', required: true },
+        { id: '乙方名称', label: '乙方名称', type: 'text', required: true },
+        { id: '补充说明', label: '补充说明', type: 'text', required: false },
+      ],
+    })
+    assert.equal(started.fields.length, 3)
+    assert.notEqual(started.fields[0].id, started.fields[1].id, 'Chinese field IDs must NOT collide')
+
+    // 必填缺失不能提前生成且缺项清楚
+    const earlyComplete = await rig.request('/interview/complete', { chatId: 'chat_w52_1' })
+    assert.equal(earlyComplete.status, 400, JSON.stringify(earlyComplete.body))
+    assert.match(earlyComplete.body.error || earlyComplete.body.message, /必填字段/, JSON.stringify(earlyComplete.body))
+    assert.equal(earlyComplete.body.missingRequired.length, 2)
+
+    // 必填不能 skip
+    const badSkip = await rig.request('/interview/skip', { chatId: 'chat_w52_1' })
+    assert.equal(badSkip.status, 400, JSON.stringify(badSkip.body))
+    assert.match(badSkip.body.error || badSkip.body.message, /不能跳过/, JSON.stringify(badSkip.body))
+
+    // 一次回答多 key 分别填入
+    const multiAns = await rig.api('/interview/answer', {
+      chatId: 'chat_w52_1',
+      message: '甲方名称：张三公司\n乙方名称=李四公司',
+    })
+    assert.equal(multiAns.collectedValues['甲方名称'], '张三公司')
+    assert.equal(multiAns.collectedValues['乙方名称'], '李四公司')
+    assert.equal(multiAns.missingRequired.length, 0)
+
+    // 取消保留已收字段 + 恢复可继续
+    const cancelled = await rig.api('/interview/cancel', { chatId: 'chat_w52_1' })
+    assert.equal(cancelled.status, 'cancelled')
+    assert.equal(cancelled.collectedValues['甲方名称'], '张三公司')
+    assert.equal(cancelled.preservedCount, 2)
+
+    const resumed = await rig.api('/interview/resume', { chatId: 'chat_w52_1' })
+    assert.equal(resumed.status, 'active')
+    assert.equal(resumed.collectedValues['乙方名称'], '李四公司')
+
+    // 可选字段可以 skip
+    const skipped = await rig.api('/interview/skip', { chatId: 'chat_w52_1' })
+    assert.equal(skipped.skipped, true)
+    assert.equal(skipped.complete, true)
+
+    // 完成只创建一个真实 documentId 并指回模板版本；二次调用幂等
+    const done1 = await rig.api('/interview/complete', { chatId: 'chat_w52_1', title: '访谈成稿1' })
+    assert.equal(done1.status, 'completed')
+    assert.ok(done1.createdDocumentId)
+    assert.equal(done1.document.source_of, 'tpl_w52_test@r3')
+    const done2 = await rig.api('/interview/complete', { chatId: 'chat_w52_1', title: '访谈成稿1' })
+    assert.equal(done2.idempotent, true)
+    assert.equal(done2.createdDocumentId, done1.createdDocumentId)
+
+    // ─── 2) A0037 answer-drafts 复合域隔离 + CAS 409 + 删除 A 不改 B + lean/session 校验 ───
+    const r0 = await rig.api('/drafts/answers/get?draftId=draftA&scope=session.s1')
+    assert.equal(r0.revision, 0)
+    assert.deepEqual(r0.answers, {})
+
+    // session 值须为对象，lean 值须为字符串
+    const badLean = await rig.request('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'lean.s1', revision: 0, answers: { q1: { nested: 'no' } },
+    })
+    assert.equal(badLean.status, 400)
+    const badSession = await rig.request('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'session.s1', revision: 0, answers: { q1: 'plain-string-not-obj' },
+    })
+    assert.equal(badSession.status, 400)
+
+    // 窗口 A 写变 revision 1，窗口 B 仍写 revision 0 → 409
+    const wA = await rig.api('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'session.s1', revision: 0, answers: { q1: { text: '窗口A内容', flag: true, tags: ['x'] } },
+    })
+    assert.equal(wA.revision, 1)
+    const wB = await rig.request('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'session.s1', revision: 0, answers: { q1: { text: '窗口B本地输入' } },
+    })
+    assert.equal(wB.status, 409, JSON.stringify(wB.body))
+    assert.match(wB.body.error || wB.body.message, /changed in another browser/, JSON.stringify(wB.body))
+
+    // 两 draft 同 scope 与同 draft 两 scope 互不串
+    await rig.api('/drafts/answers/save', {
+      draftId: 'draftB', scope: 'session.s1', revision: 0, answers: { q1: { text: 'draftB内容' } },
+    })
+    await rig.api('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'session.s2', revision: 0, answers: { q1: { text: 'session2内容' } },
+    })
+    await rig.api('/drafts/answers/save', {
+      draftId: 'draftA', scope: 'lean.l1', revision: 0, answers: { k1: '纯字符串值' },
+    })
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftB&scope=session.s1')).answers.q1.text, 'draftB内容')
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftA&scope=session.s2')).answers.q1.text, 'session2内容')
+
+    // 删除会话 s1（draftA）不影响 s2 或 draftB；clear 成功清除
+    await rig.api('/drafts/answers/delete-session', { draftId: 'draftA', sessionId: 's1' })
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftA&scope=session.s1')).revision, 0)
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftA&scope=session.s2')).answers.q1.text, 'session2内容')
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftB&scope=session.s1')).answers.q1.text, 'draftB内容')
+
+    // ─── 3) A0157 DOCX / PDF fields 抽取与坏文件具名报错 ───
+    const tplDocxPath = join(box, 'synth_template.docx')
+    const badDocxPath = join(box, 'corrupt.docx')
+    const badPdfPath = join(box, 'corrupt.pdf')
+    const synthPdfPath = join(box, 'synth_form.pdf')
+    writeFileSync(badDocxPath, Buffer.from('not-a-valid-zip'))
+    writeFileSync(badPdfPath, Buffer.from('%PDF-corrupt-garbage'))
+
+    const genDocx = spawnSync('py', ['-X', 'utf8', '-c', `
+from docx import Document
+d = Document()
+d.sections[0].header.paragraphs[0].text = '页眉：{{ 案号 }}'
+d.add_paragraph('甲方名称：{{ 甲方名称 }}')
+d.add_paragraph('乙方名称：{{ 乙方名称 }}')
+t = d.add_table(rows=1, cols=2)
+t.cell(0, 0).text = '{% for item in 清单明细 %}{{ item.name }}'
+t.cell(0, 1).text = '{{ item.amount }}{% endfor %}'
+d.save(r'${tplDocxPath}')
+print('DOCX_OK')
+`], { encoding: 'utf8' })
+    assert.equal(genDocx.status, 0, genDocx.stderr)
+
+    const docxFieldsRes = spawnSync('py', ['-X', 'utf8', docxWorker, 'fields', '--input', tplDocxPath], { encoding: 'utf8' })
+    assert.equal(docxFieldsRes.status, 0, docxFieldsRes.stderr)
+    const docxFields = JSON.parse(docxFieldsRes.stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(docxFields.status, 'ok')
+    assert.ok(docxFields.undeclared.includes('甲方名称'), JSON.stringify(docxFields))
+    assert.ok(docxFields.undeclared.includes('乙方名称'))
+    assert.ok(docxFields.undeclared.includes('案号'))
+    assert.ok(docxFields.fields.some((f) => f.locations.some((l) => l.part.includes('header'))), 'header variable location preserved')
+    assert.ok(docxFields.fields.some((f) => f.locations.some((l) => l.container.includes('table'))), 'table variable location preserved')
+
+    // 坏 DOCX 具名失败（不回空 fields）
+    const badDocxRes = spawnSync('py', ['-X', 'utf8', docxWorker, 'fields', '--input', badDocxPath], { encoding: 'utf8' })
+    assert.notEqual(badDocxRes.status, 0)
+
+    // 合成 PDF AcroForm（文本/checkbox/radio/select/signature/中文名/默认 false/0/重复域）
+    const genPdf = spawnSync('py', ['-X', 'utf8', '-c', `
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, ArrayObject, NameObject, TextStringObject, NumberObject
+w = PdfWriter()
+page = w.add_blank_page(width=400, height=500)
+def mk_field(name, ft, rect, ff=0, dv=None, v=None, opt=None):
+    d = DictionaryObject({
+        NameObject('/Type'): NameObject('/Annot'),
+        NameObject('/Subtype'): NameObject('/Widget'),
+        NameObject('/FT'): NameObject(ft),
+        NameObject('/T'): TextStringObject(name),
+        NameObject('/Rect'): ArrayObject([NumberObject(x) for x in rect]),
+        NameObject('/Ff'): NumberObject(ff),
+    })
+    if dv is not None: d[NameObject('/DV')] = dv
+    if v is not None: d[NameObject('/V')] = v
+    if opt is not None: d[NameObject('/Opt')] = ArrayObject([TextStringObject(o) for o in opt])
+    return d
+fields = [
+    mk_field('客户姓名', '/Tx', [10, 400, 200, 420], dv=TextStringObject('0')),
+    mk_field('客户姓名', '/Tx', [10, 360, 200, 380]),
+    mk_field('是否加急', '/Btn', [10, 320, 30, 340], dv=NameObject('/Off')),
+    mk_field('审级选择', '/Btn', [10, 280, 30, 300], ff=(1 << 15)),
+    mk_field('文书类别', '/Ch', [10, 240, 150, 260], opt=['起诉状', '答辩状']),
+    mk_field('律师签名', '/Sig', [10, 180, 150, 210]),
+]
+refs = [w._add_object(f) for f in fields]
+page[NameObject('/Annots')] = ArrayObject(refs)
+w._root_object[NameObject('/AcroForm')] = w._add_object(DictionaryObject({NameObject('/Fields'): ArrayObject(refs)}))
+with open(r'${synthPdfPath}', 'wb') as out:
+    w.write(out)
+print('PDF_OK')
+`], { encoding: 'utf8' })
+    assert.equal(genPdf.status, 0, genPdf.stderr)
+
+    const pdfFieldsRes = spawnSync('py', ['-X', 'utf8', pdfWorker, 'fields', '--input', synthPdfPath], { encoding: 'utf8' })
+    assert.equal(pdfFieldsRes.status, 0, pdfFieldsRes.stderr)
+    const pdfFields = JSON.parse(pdfFieldsRes.stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(pdfFields.status, 'ok')
+    const byName = new Map(pdfFields.fields.map((f) => [f.name, f]))
+    assert.equal(byName.get('客户姓名')?.type, 'text')
+    assert.equal(byName.get('客户姓名')?.duplicate, true, 'duplicate field must merge locations')
+    assert.equal(byName.get('客户姓名')?.locations.length, 2)
+    assert.equal(byName.get('客户姓名')?.default_value, 0, 'default 0 preserved')
+    assert.equal(byName.get('是否加急')?.type, 'checkbox')
+    assert.equal(byName.get('是否加急')?.default_value, false, 'default false preserved')
+    assert.equal(byName.get('审级选择')?.type, 'radio')
+    assert.equal(byName.get('文书类别')?.type, 'select')
+    assert.deepEqual(byName.get('文书类别')?.options, ['起诉状', '答辩状'])
+    assert.equal(byName.get('律师签名')?.type, 'signature')
+
+    // 坏 PDF 具名失败（不回空 fields）
+    const badPdfRes = spawnSync('py', ['-X', 'utf8', pdfWorker, 'fields', '--input', badPdfPath], { encoding: 'utf8' })
+    assert.notEqual(badPdfRes.status, 0)
+
+    // ─── 4) A0109 模板草稿会话：净化（移除 docProps/comments/bookmark 重命名，source 字节不变）、拒修订、CAS、发布独立 ID ───
+    const rawZip = unzipSync(readFileSync(tplDocxPath))
+    rawZip['docProps/core.xml'] = strToU8('<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">保密客户王五</dc:creator></cp:coreProperties>')
+    rawZip['word/comments.xml'] = strToU8('<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="1" w:author="内部律师"><w:p><w:r><w:t>敏感批注</w:t></w:r></w:p></w:comment></w:comments>')
+    rawZip['word/document.xml'] = strToU8(
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      '<w:bookmarkStart w:id="0" w:name="ClientWangWu"/><w:bookmarkEnd w:id="0"/>' +
+      '<w:p><w:r><w:t>可见客户姓名：王五</w:t></w:r></w:p></w:body></w:document>',
+    )
+    const dirtyBytes = Buffer.from(zipSync(rawZip))
+    const dirtySha = sha(dirtyBytes)
+
+    const draft = (await rig.api('/drafts/templates/create', {
+      sourceName: 'client_contract.docx',
+      sourceCaseId: 'case_src_secret',
+      sourceBase64: dirtyBytes.toString('base64'),
+      questions: docxFields.questions,
+    })).draft
+    assert.equal(draft.source.sha256, dirtySha)
+    assert.equal(draft.visibleNamesPendingReview, true)
+    assert.ok(draft.removedParts.some((p) => p.startsWith('docProps/')), 'docProps must be removed')
+    assert.ok(draft.removedParts.some((p) => p.includes('comments.xml')), 'comments.xml must be removed')
+    assert.ok(draft.generalizedBookmarks.ClientWangWu, 'bookmark name must be generalized')
+
+    // 确认 proposal 移除敏感元数据而 source 字节分毫不差
+    const withBytes = (await rig.api(`/drafts/templates/get?id=${draft.id}&includeBytes=1`)).draft
+    assert.equal(sha(Buffer.from(withBytes.sourceBase64, 'base64')), dirtySha, 'source bytes must remain unchanged')
+    const proposalParts = unzipSync(Buffer.from(withBytes.proposalBase64, 'base64'))
+    assert.ok(!proposalParts['docProps/core.xml'])
+    assert.ok(!proposalParts['word/comments.xml'])
+
+    // 含跟踪修订（w:ins）的 DOCX 必须具名 422 拒绝净化（不假 ok）
+    const trackedZip = { ...rawZip }
+    trackedZip['word/document.xml'] = strToU8(
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      '<w:p><w:ins w:id="1"><w:r><w:t>新增修订</w:t></w:r></w:ins></w:p></w:body></w:document>',
+    )
+    const trackedRes = await rig.request('/drafts/templates/create', {
+      sourceName: 'tracked.docx',
+      sourceBase64: Buffer.from(zipSync(trackedZip)).toString('base64'),
+    })
+    assert.equal(trackedRes.status, 422, JSON.stringify(trackedRes.body))
+    assert.match(trackedRes.body.error || trackedRes.body.message, /tracked changes/i, JSON.stringify(trackedRes.body))
+
+    // 附件不串域 + 问题编辑重开不重置 + CAS 409 + 发布独立共享模板 + 实例化不带源案上下文
+    const draft2 = (await rig.api('/drafts/templates/create', {
+      sourceName: 'clean2.docx',
+      sourceBase64: readFileSync(tplDocxPath).toString('base64'),
+    })).draft
+    await rig.api('/drafts/templates/attach', { id: draft.id, fid: 'ev_only_draft1', name: '仅草稿1附件.pdf' })
+    assert.equal((await rig.api(`/drafts/templates/get?id=${draft2.id}`)).draft.attachments.length, 0)
+
+    const editedQuestions = [{ id: 'q_custom', label: '自定义问题', type: 'text', required: true }]
+    const upd1 = (await rig.api('/drafts/templates/update', {
+      id: draft.id, revision: 0, name: '通用借款模板.docx', description: '去客户化共享模板', questions: editedQuestions,
+    })).draft
+    assert.equal(upd1.revision, 1)
+    assert.deepEqual((await rig.api(`/drafts/templates/get?id=${draft.id}`)).draft.questions, editedQuestions)
+
+    const staleUpd = await rig.request('/drafts/templates/update', {
+      id: draft.id, revision: 0, description: '旧版本冲突',
+    })
+    assert.equal(staleUpd.status, 409)
+
+    const published = await rig.api('/drafts/templates/publish', {
+      id: draft.id, revision: 1, name: '通用借款模板', description: '去客户化共享模板',
+    })
+    assert.equal(published.draft.status, 'published')
+    assert.ok(published.template.id)
+    assert.equal(published.template.description, '去客户化共享模板')
+
+    // 已发布不可再无声改
+    const editAfterPub = await rig.request('/drafts/templates/update', {
+      id: draft.id, revision: published.draft.revision, description: '不应修改',
+    })
+    assert.equal(editAfterPub.status, 409)
+
+    // 用共享模板新建事项文书（全新 documentId，不带源案 case_src_secret 上下文）
+    const inst = await rig.api('/drafts/templates/instantiate', {
+      templateId: published.template.id,
+      caseId: 'case_new_target',
+      title: '新事项文书',
+      values: { '自定义问题': '新答案' },
+    })
+    assert.ok(inst.documentId)
+    assert.equal(inst.document.case_id, 'case_new_target')
+    assert.ok(!String(inst.document.source_of).includes('case_src_secret'))
+
+    // ─── 5) K0270 / M022 模板学习候选校验 ───
+    const learnOver30k = await rig.api('/interview/learn-candidate', {
+      text: 'x'.repeat(35000),
+      modelOutput: JSON.stringify({ name: '超长模板', fields: [{ label: '甲方', required: true }] }),
+    })
+    assert.equal(learnOver30k.ok, true)
+    assert.equal(learnOver30k.truncated, true)
+    assert.equal(learnOver30k.uncoveredChars, 5000)
+    assert.equal(learnOver30k.batchSuggested, true)
+
+    const learnBadJson = await rig.api('/interview/learn-candidate', { text: '正文', modelOutput: 'not json {{{' })
+    assert.equal(learnBadJson.ok, false)
+    assert.equal(learnBadJson.code, 'non_json_output')
+    assert.equal(learnBadJson.canApply, false)
+
+    const learnBadFields = await rig.api('/interview/learn-candidate', {
+      text: '正文', modelOutput: JSON.stringify({ name: '错结构', fields: 'not-an-array' }),
+    })
+    assert.equal(learnBadFields.ok, false)
+    assert.equal(learnBadFields.code, 'fields_must_be_array')
+
+    // 无确认不写模板库
+    const noConfirm = await rig.request('/interview/learn-confirm', { candidate: learnOver30k, confirm: false })
+    assert.equal(noConfirm.status, 400, JSON.stringify(noConfirm.body))
+    assert.match(noConfirm.body.error || noConfirm.body.message, /未显式确认/, JSON.stringify(noConfirm.body))
+
+    // ─── 6) 重启恢复：剩余草稿 / 已完成访谈 / 草稿会话 ───
+    await rig.reopen()
+    assert.equal((await rig.api('/drafts/answers/get?draftId=draftA&scope=session.s2')).answers.q1.text, 'session2内容')
+    assert.equal((await rig.api('/interview/get?chatId=chat_w52_1')).interview.createdDocumentId, done1.createdDocumentId)
+    assert.equal((await rig.api(`/drafts/templates/get?id=${draft.id}`)).draft.status, 'published')
+  } finally {
+    await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

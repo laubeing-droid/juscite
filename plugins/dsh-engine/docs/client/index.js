@@ -45696,7 +45696,65 @@ function renderMaintenancePanel(props = {}) {
     )))
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, apply(ctx) {
+function renderInterviewPanel(props = {}) {
+  const { interview, onAnswer, onSkip, onCancel, onComplete } = props;
+  const fields = interview?.fields || [];
+  const collected = interview?.collectedValues || {};
+  const missing = interview?.missingRequired || [];
+  const canGenerate = interview?.status === "active" && missing.length === 0;
+  return h7(
+    "section",
+    { className: "jd-w52-interview", "data-interview-panel": interview?.chatId || "" },
+    h7("h3", null, `\u6A21\u677F\u8BBF\u8C08\u95EE\u5377\uFF08${interview?.templateName || "\u672A\u542F\u52A8"}\uFF09`),
+    interview?.status && h7("p", { "data-interview-status": interview.status }, `\u72B6\u6001\uFF1A${interview.status}`),
+    h7("ul", null, fields.map((f) => h7(
+      "li",
+      { key: f.id },
+      `${f.label}${f.required ? " *" : "\uFF08\u53EF\u9009\uFF09"}\uFF1A${collected[f.id] ?? "\u2014"}`
+    ))),
+    missing.length > 0 && h7(
+      "p",
+      { "data-interview-missing": missing.map((m) => m.id).join(","), role: "alert" },
+      `\u7F3A\u5C11\u5FC5\u586B\u9879\uFF1A${missing.map((m) => m.label).join("\u3001")}`
+    ),
+    interview?.nextQuestion && h7("p", null, interview.nextQuestion),
+    h7(
+      "div",
+      { style: { display: "flex", gap: 8 } },
+      h7("button", { type: "button", onClick: () => onAnswer?.() }, "\u63D0\u4EA4\u7B54\u590D"),
+      h7("button", { type: "button", disabled: interview?.nextField?.required === true, onClick: () => onSkip?.() }, "\u8DF3\u8FC7\u53EF\u9009"),
+      h7("button", { type: "button", onClick: () => onCancel?.() }, "\u53D6\u6D88\uFF08\u4FDD\u7559\u5DF2\u6536\u5B57\u6BB5\uFF09"),
+      h7("button", { type: "button", disabled: !canGenerate, onClick: () => onComplete?.() }, "\u751F\u6210\u6587\u4E66")
+    )
+  );
+}
+function renderDraftsPanel(props = {}) {
+  const { draft, dirtyAnswers, conflict, onSave, onReload, onPublish } = props;
+  return h7(
+    "section",
+    { className: "jd-w52-drafts", "data-drafts-panel": draft?.id || "" },
+    h7("h3", null, `\u8349\u7A3F\u4F1A\u8BDD\uFF08r${draft?.revision ?? 0}\uFF09`),
+    conflict && h7(
+      "p",
+      { "data-draft-conflict": "1", role: "alert" },
+      "\u8349\u7A3F\u5DF2\u5728\u53E6\u4E00\u7A97\u53E3\u4FEE\u6539\uFF08409\uFF09\uFF0C\u672C\u5730\u672A\u4FDD\u5B58\u8F93\u5165\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u5237\u65B0\u5BF9\u7167\u540E\u518D\u63D0\u4EA4\u3002"
+    ),
+    dirtyAnswers && h7("pre", { "data-draft-dirty": "1" }, JSON.stringify(dirtyAnswers, null, 2)),
+    draft?.status === "published" && h7(
+      "p",
+      { "data-draft-published": draft.publishedTemplateId || "" },
+      `\u5DF2\u53D1\u5E03\u5171\u4EAB\u6A21\u677F\uFF1A${draft.publishedTemplateId} \u2014 ${draft.description || ""}`
+    ),
+    h7(
+      "div",
+      { style: { display: "flex", gap: 8 } },
+      h7("button", { type: "button", onClick: () => onSave?.(dirtyAnswers) }, "\u4FDD\u5B58\u8349\u7A3F"),
+      h7("button", { type: "button", onClick: () => onReload?.() }, "\u5237\u65B0\u5BF9\u7167"),
+      h7("button", { type: "button", disabled: draft?.status === "published", onClick: () => onPublish?.() }, "\u53D1\u5E03\u4E3A\u5171\u4EAB\u6A21\u677F")
+    )
+  );
+}
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

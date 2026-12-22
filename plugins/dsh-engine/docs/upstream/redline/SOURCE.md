@@ -58,3 +58,8 @@ P11-W04: `redline/lib/list-label.ts` at 23b848b43c → `list-label.js`, ESM type
 ## P10-W08（A0063/A0294/G034）
 
 - `redline/lib/redactions.ts`（GPL-3.0；原目录 `LICENSE.txt` 保留）的 `scrubDocxPackage`（第 239 行起）与 `docxPackageResidue` 辅助（`xmlVariants`/`readXml`/`values`/`percentDecoded`/`urlNeedle`/`holds`/`splitRunHits`/`leafText`/`bytesContain`）照搬适配进 `plugins/dsh-engine/docs/docx-metadata.js`：`scrubDocxPackage(bytes, needle, label)` 保持包级可读值清理与百分号编码 URL 副本替换；扩展 `collectPartResiduals(bytes, values)` 做多值逐部件复扫（含拆 run/跨段/残修订/嵌入二进制/不可读部件 opaqueParts），并供 `cleanCopy` 零残留交付闸使用。改法：TS→JS、`@xmldom/xmldom`/`fflate` 直接使用（docs 既有依赖）；修订内文本/结构性关系属性/Content_Types 不可改写值留作残留阻断；docVar/descr/title 等内容属性可整值改写。
+
+## P02-W52（A0037/A0109）
+
+- `template-clean.js` ← `redline services/ingest/src/template-drafts.ts:360-548`（GPL-3.0；原目录 `LICENSE.txt` 保留，未改标 MIT）：TS→JS 独立导出 `TemplateDraftError`/`cleanTemplateCopy`/`cleanFields`/`cleanChangedLinks`，依赖既有 `@xmldom/xmldom` 与 `fflate`。
+- `plugins/dsh-engine/docs/drafts.js` ← `redline services/ingest/src/answer-drafts.ts` + `template-drafts.ts`（GPL-3.0）：Hono/Bun `openDb` 替换为 `docs.db` 同库连接，保 `validAnswers`/CAS 409/复合域键 `(draft_id, scope)`/模板净化发布独立 ID 与不带源案上下文。

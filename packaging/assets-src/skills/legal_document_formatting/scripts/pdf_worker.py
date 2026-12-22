@@ -2268,6 +2268,203 @@ def cmd_combine(args: argparse.Namespace) -> None:
         emit({"ok": False, "operation": "combine", "code": "combine_failed", "error": str(exc)}, 1)
 
 
+def _decode_pdf_str(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, bytes):
+        if val.startswith(b"\xfe\xff"):
+            return val[2:].decode("utf-16-be", errors="replace")
+        if val.startswith(b"\xff\xfe"):
+            return val[2:].decode("utf-16-le", errors="replace")
+        try:
+            return val.decode("utf-8")
+        except Exception:
+            return val.decode("latin-1", errors="replace")
+    return str(val)
+
+
+def cmd_fields(args: argparse.Namespace) -> None:
+    """P02-W52 (A0157): 递归解析 PDF AcroForm 字段（按 docassemble 继承规则；中文名解码；坏 PDF 具名报错）。"""
+    src = Path(args.input).expanduser().resolve()
+    if not src.is_file():
+        emit({"status": "error", "ok": False, "operation": "fields", "code": "file_missing", "error": f"PDF not found: {src}"}, 1)
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(src))
+        # 建立 widget -> page_no 索引
+        widget_pages: dict[int, int] = {}
+        for page_idx, page in enumerate(reader.pages, start=1):
+            annots = page.get("/Annots")
+            if not annots:
+                continue
+            try:
+                annot_list = annots.get_object()
+            except Exception:
+                continue
+            for annot_ref in annot_list:
+                try:
+                    idnum = getattr(annot_ref, "idnum", None)
+                    if idnum is not None:
+                        widget_pages[idnum] = page_idx
+                except Exception:
+                    continue
+
+        root = reader.trailer.get("/Root")
+        acro = root.get("/AcroForm") if root else None
+        if not acro:
+            emit({"status": "ok", "ok": True, "operation": "fields", "fields": [], "count": 0})
+        acro_obj = acro.get_object()
+        top_fields = acro_obj.get("/Fields") or []
+    except SystemExit:
+        raise
+    except Exception as exc:
+        emit({"status": "error", "ok": False, "operation": "fields", "code": "pdf_parse_failed", "error": f"PDF parse failed: {exc}"}, 1)
+
+    collected: list[dict[str, Any]] = []
+    by_name: dict[str, dict[str, Any]] = {}
+
+    def _walk(node_ref: Any, parent_name: str, inherited: dict[str, Any]) -> None:
+        try:
+            node = node_ref.get_object()
+        except Exception:
+            return
+        local_name = _decode_pdf_str(node.get("/T")) if "/T" in node else ""
+        full_name = f"{parent_name}.{local_name}" if (parent_name and local_name) else (local_name or parent_name)
+        ft = str(node.get("/FT") or inherited.get("ft") or "")
+        ff = int(node.get("/Ff") or inherited.get("ff") or 0)
+        dv = node.get("/DV") if "/DV" in node else inherited.get("dv")
+        val = node.get("/V") if "/V" in node else inherited.get("v")
+        opt = node.get("/Opt") if "/Opt" in node else inherited.get("opt")
+        kids = node.get("/Kids")
+        next_inherited = {"ft": ft, "ff": ff, "dv": dv, "v": val, "opt": opt}
+
+        # 判别类型：/Tx -> text, /Sig -> signature, /Ch -> select, /Btn -> radio(bit 16) | checkbox
+        if ft == "/Tx":
+            ftype = "text"
+        elif ft == "/Sig":
+            ftype = "signature"
+        elif ft == "/Ch":
+            ftype = "select"
+        elif ft == "/Btn":
+            ftype = "radio" if (ff & (1 << 15)) else "checkbox"
+        else:
+            ftype = "unknown"
+
+        export_values: list[str] = []
+        ap = node.get("/AP")
+        if ap:
+            try:
+                n_dict = ap.get_object().get("/N")
+                if n_dict:
+                    n_obj = n_dict.get_object()
+                    if hasattr(n_obj, "keys"):
+                        export_values = [str(k).lstrip("/") for k in n_obj.keys() if str(k) != "/Off"]
+            except Exception:
+                pass
+
+        is_widget = "/Rect" in node or node.get("/Subtype") == "/Widget"
+        if kids:
+            kid_objs = []
+            try:
+                kid_objs = list(kids.get_object())
+            except Exception:
+                kid_objs = []
+            # 若 kids 全部是带 /Rect 的 widget 且无自身 /T，则归并为同一字段多个位置（radio/重复域）
+            all_widgets = bool(kid_objs) and all(
+                "/T" not in (k.get_object() if hasattr(k, "get_object") else {}) for k in kid_objs
+            )
+            if not all_widgets:
+                for k in kid_objs:
+                    _walk(k, full_name, next_inherited)
+                return
+            locations: list[dict[str, Any]] = []
+            for k in kid_objs:
+                ko = k.get_object()
+                kid_id = getattr(k, "idnum", None)
+                page_no = widget_pages.get(kid_id, 0) if kid_id is not None else 0
+                rect = [float(x) for x in ko.get("/Rect", [])] if "/Rect" in ko else []
+                locations.append({"page": page_no, "rect": rect})
+                kap = ko.get("/AP")
+                if kap:
+                    try:
+                        kn = kap.get_object().get("/N")
+                        if kn and hasattr(kn.get_object(), "keys"):
+                            for ak in kn.get_object().keys():
+                                s = str(ak).lstrip("/")
+                                if s and s != "Off" and s not in export_values:
+                                    export_values.append(s)
+                    except Exception:
+                        pass
+            _register_field(full_name, ftype, ff, dv, val, opt, export_values, locations)
+        elif is_widget or ft:
+            node_id = getattr(node_ref, "idnum", None)
+            page_no = widget_pages.get(node_id, 0) if node_id is not None else 0
+            rect = [float(x) for x in node.get("/Rect", [])] if "/Rect" in node else []
+            _register_field(full_name, ftype, ff, dv, val, opt, export_values, [{"page": page_no, "rect": rect}])
+
+    def _norm_default(ftype: str, raw: Any) -> Any:
+        if raw is None:
+            return False if ftype == "checkbox" else ""
+        s = _decode_pdf_str(raw)
+        if ftype == "checkbox":
+            if s in ("/Off", "Off", "", "0", "false", "False"):
+                return False
+            return True
+        if s == "0":
+            return 0
+        if s.startswith("/"):
+            return s[1:]
+        return s
+
+    def _register_field(name: str, ftype: str, ff: int, dv: Any, val: Any, opt: Any, export_values: list[str], locations: list[dict[str, Any]]) -> None:
+        if not name:
+            return
+        options: list[str] = []
+        if opt:
+            try:
+                for item in opt:
+                    if isinstance(item, list) and len(item) >= 2:
+                        options.append(_decode_pdf_str(item[1]))
+                    else:
+                        options.append(_decode_pdf_str(item))
+            except Exception:
+                pass
+        if name in by_name:
+            entry = by_name[name]
+            entry["locations"].extend(locations)
+            entry["duplicate"] = True
+            for ev in export_values:
+                if ev not in entry["export_values"]:
+                    entry["export_values"].append(ev)
+            return
+        entry = {
+            "id": name,
+            "name": name,
+            "label": name,
+            "type": ftype,
+            "required": bool(ff & (1 << 1)),
+            "default_value": _norm_default(ftype, dv if dv is not None else val),
+            "value": _norm_default(ftype, val),
+            "options": options,
+            "export_values": export_values,
+            "locations": locations,
+            "duplicate": False,
+        }
+        by_name[name] = entry
+        collected.append(entry)
+
+    for ref in top_fields:
+        _walk(ref, "", {})
+
+    emit({
+        "status": "ok",
+        "ok": True,
+        "operation": "fields",
+        "fields": collected,
+        "count": len(collected),
+    })
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2327,6 +2524,10 @@ def main() -> None:
     thumbnail.add_argument("--input", required=True)
     thumbnail.add_argument("--output", required=True)
     thumbnail.set_defaults(func=cmd_thumbnail)
+    # P02-W52 (A0157): 递归抽取 PDF AcroForm 字段 JSON。
+    pfields = sub.add_parser("fields")
+    pfields.add_argument("--input", required=True)
+    pfields.set_defaults(func=cmd_fields)
     # P10-W08（A1255）：PDF 书签大纲摄取（--mode outline 别名也接受；标题候选/token 匹配）。
     outline = sub.add_parser("outline")
     outline.add_argument("--input", required=True)
