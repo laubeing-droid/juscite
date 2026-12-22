@@ -9666,3 +9666,310 @@ section('P12-W11', '全所主数据与利冲：法院名录·跨案扫描·留�
     await rig.close()
   }
 })
+
+section('P12-W20', '语料库实体/分类/挂载/fork＋不可变源版本与血统＋CAML 文章＋摄取来源监视台', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, unlinkSync, mkdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['knowledge', 'workspace'], domain: 'knowledge' })
+  try {
+    const repo = rig.repo
+    const dataDir = join(rig.root, 'p12-w20-data')
+    mkdirSync(dataDir, { recursive: true })
+    const kbModUrl = (rel) => pathToFileURL(join(repo, 'plugins/dsh-engine/knowledge', rel)).href
+
+    // ===== 1) Live KS routes: A0513 / A0448 / A0512 / A0514 =====
+    const wA = await rig.request('/wikis/create', { name: '库甲-合成' })
+    assert.equal(wA.status, 201, JSON.stringify(wA.body))
+    const wikiA = wA.body.wiki_id
+    const wB = await rig.request('/wikis/create', { name: '库乙-空' })
+    assert.equal(wB.status, 201, JSON.stringify(wB.body))
+    const wikiB = wB.body.wiki_id
+    assert.notEqual(wikiA, wikiB)
+
+    // Categories: create two, duplicate 409, rename keeps id, delete only unlinks
+    const cat1 = await rig.request('/categories/create', { name: '合同范本', wiki_id: wikiA, sort: 1 })
+    assert.equal(cat1.status, 201, JSON.stringify(cat1.body))
+    const cat2 = await rig.request('/categories/create', { name: '争议解决', wiki_id: wikiA, sort: 2 })
+    assert.equal(cat2.status, 201, JSON.stringify(cat2.body))
+    const catDup = await rig.request('/categories/create', { name: '合同范本', wiki_id: wikiA })
+    assert.equal(catDup.status, 409, '同名分类冲突须返回具名 409')
+    const catUnlinked = await rig.request('/categories/list', { allowed_wiki_ids: [wikiB] })
+    assert.equal(catUnlinked.status, 200)
+    const c1ForB = catUnlinked.body.items.find((c) => c.id === cat1.body.id)
+    assert.equal(c1ForB.wiki_count, 0, '分类计数不得泄露未授权库')
+
+    // Rename wiki A: wiki_id stays stable
+    const renamedA = await rig.request('/wikis/rename', { wiki_id: wikiA, name: '库甲-已改名' })
+    assert.equal(renamedA.status, 200, JSON.stringify(renamedA.body))
+    assert.equal(renamedA.body.wiki_id, wikiA, '改名后 wiki_id 不变')
+    assert.equal(renamedA.body.name, '库甲-已改名')
+
+    // Delete category only unlinks
+    const delCat = await rig.request('/categories/delete', { id: cat2.body.id })
+    assert.equal(delCat.status, 200, JSON.stringify(delCat.body))
+    const listAfterDel = await rig.request('/wikis/list', {})
+    assert.ok(listAfterDel.body.items.some((w) => w.wiki_id === wikiA), '删分类后库仍在')
+
+    // Permission: unauthorized wiki mutation returns 403
+    const denied = await rig.request('/memberships/add', {
+      wiki_id: wikiA, doc_id: 'doc-x', revision: 1, mode: 'pinned', authorized_wiki_ids: [wikiB],
+    })
+    assert.equal(denied.status, 403, '未授权 wiki 挂载须返回 403')
+
+    // Cross-corpus memberships: pinned keeps rev 1 bytes, follow_latest tracks rev 2 update record, move keeps revision, remove isolated
+    const regV1 = await rig.request('/source-history/register', {
+      wiki_id: wikiA, filename: 'shared-contract.docx', content: 'DOCX-BYTE-V1-OLD', encoding: 'utf8',
+    })
+    assert.equal(regV1.status, 201, JSON.stringify(regV1.body))
+    const sharedKey = regV1.body.sourceKey
+    const mA = await rig.request('/memberships/add', {
+      wiki_id: wikiA, doc_id: sharedKey, revision: 1, mode: 'pinned', path: '/a/shared-contract.docx', source_wiki_id: wikiA,
+    })
+    assert.equal(mA.status, 201, JSON.stringify(mA.body))
+    const mB = await rig.request('/memberships/add', {
+      wiki_id: wikiB, doc_id: sharedKey, revision: 1, mode: 'follow_latest', path: '/b/shared-contract.docx', source_wiki_id: wikiA,
+    })
+    assert.equal(mB.status, 201, JSON.stringify(mB.body))
+
+    // Update source document bytes to V2 -> follow_latest must reflect rev 2 & update record, pinned must stay rev 1
+    const regV2 = await rig.request('/source-history/register', {
+      wiki_id: wikiA, filename: 'shared-contract.docx', content: 'DOCX-BYTE-V2-NEW', encoding: 'utf8',
+    })
+    assert.equal(regV2.status, 201, JSON.stringify(regV2.body))
+    assert.equal(regV2.body.sourceRevision, 2)
+    assert.ok(regV2.body.follow_latest_updated.some((u) => u.wiki_id === wikiB && u.latest_revision === 2), 'follow_latest 挂载须收到更新通知')
+    assert.ok(!regV2.body.follow_latest_updated.some((u) => u.wiki_id === wikiA), 'pinned 挂载不得被升版改写')
+
+    const listMemABefore = await rig.request('/memberships/list', { wiki_id: wikiA })
+    const itemA = listMemABefore.body.items.find((x) => x.id === mA.body.id)
+    assert.equal(itemA.effective_revision, 1, 'pinned 挂载有效版本须保持旧 rev 1')
+    assert.equal(itemA.has_update, false)
+    const readA = await rig.request('/source-history/read', { source_key: sharedKey, revision: itemA.effective_revision })
+    assert.equal(readA.body.content, 'DOCX-BYTE-V1-OLD', 'pinned 挂载读取须为旧 rev 1 字节')
+
+    const listMemB = await rig.request('/memberships/list', { wiki_id: wikiB })
+    const itemB = listMemB.body.items.find((x) => x.id === mB.body.id)
+    assert.equal(itemB.effective_revision, 2, 'follow_latest 挂载有效版本须跟随 rev 2')
+    assert.equal(itemB.latest_revision, 2)
+    assert.equal(itemB.has_update, true, 'follow_latest 挂载须显示更新记录')
+    assert.equal(itemB.updates.length, 1)
+    assert.equal(itemB.updates[0].revision, 2)
+    const readB = await rig.request('/source-history/read', { source_key: sharedKey, revision: itemB.effective_revision })
+    assert.equal(readB.body.content, 'DOCX-BYTE-V2-NEW', 'follow_latest 挂载读取须为新 rev 2 字节')
+
+    const movedB = await rig.request('/memberships/move', { id: mB.body.id, wiki_id: wikiB, path: '/b/renamed/shared-contract.docx' })
+    assert.equal(movedB.status, 200, JSON.stringify(movedB.body))
+    assert.equal(movedB.body.revision, 1, '移动/重命名挂载不得升正文 revision')
+    assert.equal(movedB.body.doc_id, sharedKey, 'doc_id 不变')
+    const rmB = await rig.request('/memberships/remove', { id: mB.body.id, wiki_id: wikiB })
+    assert.equal(rmB.status, 200, JSON.stringify(rmB.body))
+    const listMemA = await rig.request('/memberships/list', { wiki_id: wikiA })
+    assert.equal(listMemA.body.items.length, 1, '解除库乙挂载不影响库甲')
+    assert.equal(listMemA.body.items[0].mode, 'pinned')
+    assert.equal(listMemA.body.items[0].effective_revision, 1)
+
+    // Fork: success + simulated transaction rollback (no half-wiki)
+    const forkFail = await rig.request('/wikis/fork', { parent_wiki_id: wikiA, name: '库丙-失败', simulate_fail: true })
+    assert.ok(forkFail.status === 500 || forkFail.status === 502, `模拟 fork 事务失败须返回 500/502（实得 ${forkFail.status}）`)
+    const listAfterFail = await rig.request('/wikis/list', {})
+    assert.ok(!listAfterFail.body.items.some((w) => w.name === '库丙-失败'), '失败后不得留下半库')
+    assert.ok(listAfterFail.body.items.some((w) => w.wiki_id === wikiA), '失败后源库仍可读')
+
+    const forkOk = await rig.request('/wikis/fork', { parent_wiki_id: wikiA, name: '库丙-副本' })
+    assert.equal(forkOk.status, 201, JSON.stringify(forkOk.body))
+    assert.equal(forkOk.body.visibility, 'private', 'fork 新库默认私有')
+    assert.ok(forkOk.body.id_map?.wiki?.[wikiA] === forkOk.body.child_wiki_id)
+    assert.ok(Object.keys(forkOk.body.id_map.memberships).length === 1)
+    console.log('[P12-W20] 1) A0513/A0448/A0512/A0514 live KS routes PASS')
+
+    // ===== 2) source-history.mjs: A0258 / A0198 / U0251 =====
+    const sh = await import(kbModUrl('source-history.mjs'))
+    const histSvc = sh.createSourceHistoryService({ dataDir })
+    const bytesV1 = Buffer.from('synthetic-docx-v1-content')
+    const bytesV2 = Buffer.from('synthetic-docx-v2-updated')
+
+    const r1 = histSvc.registerSourceVersion(wikiA, 'contract.docx', bytesV1, { caseId: 'case-1', title: '合同范本', kind: 'original', locator: 'p.1' })
+    assert.equal(r1.sourceRevision, 1)
+    assert.equal(r1.event, 'new')
+    const r1Dup = histSvc.registerSourceVersion(wikiA, 'contract.docx', bytesV1, { caseId: 'case-1' })
+    assert.equal(r1Dup.idempotent, true, '同字节重试幂等不新建 revision')
+    assert.equal(r1Dup.sourceRevision, 1)
+    assert.equal(r1Dup.event, 'unchanged')
+
+    const r2 = histSvc.registerSourceVersion(wikiA, 'contract.docx', bytesV2, { caseId: 'case-1', locator: 'p.2' })
+    assert.equal(r2.sourceRevision, 2)
+    assert.equal(r2.previousRevision, 1)
+    assert.equal(r2.event, 'modified')
+
+    // Renamed upload with same bytes MUST get a new source_key (never merge)
+    const rRenamed = histSvc.registerSourceVersion(wikiA, 'contract-renamed.docx', bytesV1, { renamedFrom: r1.sourceKey, locator: 'p.1' })
+    assert.notEqual(rRenamed.sourceKey, r1.sourceKey, '改名同字节文件须出新 source_key')
+    assert.equal(rRenamed.event, 'renamed')
+
+    // Same-name different origin stays isolated
+    const rOtherOrigin = histSvc.registerSourceVersion(wikiA, 'contract.docx', bytesV1, { originId: 'origin-B' })
+    assert.notEqual(rOtherOrigin.sourceKey, r1.sourceKey, '同名不同源不串链')
+
+    // Directory partial_success
+    const dirRes = histSvc.registerDirectory(wikiA, [
+      { filename: 'ok.md', bytes: Buffer.from('ok') },
+      { filename: 'bad.md', error: 'corrupted_zip' },
+    ])
+    assert.equal(dirRes.status, 'partial_success')
+    assert.equal(dirRes.succeeded, 1)
+    assert.equal(dirRes.failed, 1)
+
+    // U0251: pending_review / rejected does not pollute active; scope isolation; asset revoke keeps history
+    const rPending = histSvc.registerSourceVersion(wikiA, 'contract.docx', Buffer.from('pending-v3'), { caseId: 'case-1', pendingReview: true })
+    assert.equal(rPending.status, 'pending_review')
+    assert.equal(histSvc.recallActiveSources({ wikiId: wikiA, caseId: 'case-1' }).find((x) => x.sourceKey === r1.sourceKey).sourceRevision, 2, '待审核后继不得污染 active')
+    histSvc.reviewSourceRevision({ sourceKey: r1.sourceKey, revision: rPending.sourceRevision, decision: 'reject', reason: '内容不符' })
+    assert.equal(histSvc.recallActiveSources({ wikiId: wikiA, caseId: 'case-1' }).find((x) => x.sourceKey === r1.sourceKey).sourceRevision, 2, '审核拒绝不得污染 active')
+    assert.equal(histSvc.recallActiveSources({ wikiId: wikiB }).some((x) => x.sourceKey === r1.sourceKey), false, 'scope 外不返回')
+
+    histSvc.linkAssetRef({ assetId: 'ast-extract-1', sourceKey: r1.sourceKey, sourceRevision: 1, kind: 'extract', title: '同名结论', locator: 'sec.1' })
+    histSvc.linkAssetRef({ assetId: 'ast-judge-1', sourceKey: r1.sourceKey, sourceRevision: 1, kind: 'judgement', title: '同名结论', locator: 'sec.2' })
+    histSvc.revokeAssetRef({ assetId: 'ast-extract-1', reason: '引用已作废' })
+
+    // softRemove requires non-empty reason; hides from recall; old bytes stay readable
+    assert.throws(() => histSvc.softRemoveSource(r1.sourceKey, ''), /reason/)
+    const removed = histSvc.softRemoveSource(r1.sourceKey, '版本废止')
+    assert.equal(removed.event, 'deleted')
+    assert.equal(histSvc.recallActiveSources({ wikiId: wikiA }).some((x) => x.sourceKey === r1.sourceKey), false, 'softRemove 后不入新召回')
+    const oldBytes = histSvc.readSourceRevisionBytes(r1.sourceKey, 1)
+    assert.equal(oldBytes.bytes.toString(), bytesV1.toString(), '旧字节仍可读')
+    assert.equal(oldBytes.bytesVerified, true)
+
+    // Missing raw snapshot file reports bytesVerified:false + '链可读、字节未验证'
+    unlinkSync(r2.byteDir)
+    const lineage = histSvc.listLineage(rRenamed.sourceKey)
+    assert.ok(lineage.some((e) => e.event === 'deleted'))
+    assert.ok(lineage.some((e) => e.event === 'renamed'))
+    const missingEv = lineage.find((e) => e.sourceKey === r1.sourceKey && e.sourceRevision === 2)
+    assert.equal(missingEv.bytesVerified, false, '源丢失须标 bytesVerified:false')
+    assert.equal(missingEv.verificationNote, '链可读、字节未验证')
+    assert.ok(lineage.find((e) => e.sourceRevision === 1).assetRefs.some((a) => a.revokedReason === '引用已作废'), '撤销资产不抹历史')
+    histSvc.close()
+    console.log('[P12-W20] 2) A0258/A0198/U0251 source-history & lineage PASS')
+
+    // ===== 3) corpus-article.mjs: A1254 =====
+    const ca = await import(kbModUrl('corpus-article.mjs'))
+    const md = [
+      '# 语料库概述',
+      '',
+      '这是待引证的第二段正文内容，包含关键事实望仙桥。',
+      '',
+      '```md',
+      '{{@cite mode=paragraph source="fake-in-fence"}}',
+      '{{@agent run="dangerous"}}',
+      '```',
+      '',
+      '| 列 | 值 |',
+      '| --- | --- |',
+      '| 伪 | {{@cite source="fake-in-table"}} |',
+      '',
+      '重复子串 重复子串',
+    ].join('\n')
+    const parsed = ca.readArticle(md)
+    assert.equal(parsed.directives.length, 0, '围栏与表格内伪指令不计有效指令')
+    assert.ok(parsed.ignoredDirectives.some((d) => d.reason === 'in_code_fence'))
+    assert.ok(parsed.ignoredDirectives.some((d) => d.reason === 'in_table'))
+    assert.equal(parsed.agentDirectivesExecuted, false)
+    assert.ok(parsed.candidate_block_indices.length >= 1)
+
+    const prop = await ca.proposeCitation(parsed, [
+      { wikiId: wikiA, sourceKey: 'src-real', filename: 'contract.docx', revision: 1, text: '这是待引证的第二段正文内容，包含关键事实望仙桥。', locator: 'p.1' },
+    ], { wikiId: wikiA, requestedRefs: ['fake-annotation-id'] })
+    assert.equal(prop.candidates.length, 1)
+    assert.equal(prop.candidates[0].sourceKey, 'src-real')
+    assert.ok(prop.unverifiable.some((u) => u.ref === 'fake-annotation-id' && u.label === '未核'))
+
+    const noHit = await ca.applyEdit(md, '完全不存在的片段', '新文本', 1, { currentRevision: 1 })
+    assert.equal(noHit.ok, false)
+    assert.equal(noHit.draftPreserved, true)
+    const ambig = await ca.applyEdit(md, '重复子串', '新文本', 1, { currentRevision: 1 })
+    assert.equal(ambig.ok, false)
+    assert.equal(ambig.code, 'target_ambiguous')
+    assert.equal(ambig.draftPreserved, true)
+    const stale = await ca.applyEdit(md, '这是待引证的第二段正文内容', '新文本', 1, { currentRevision: 2 })
+    assert.equal(stale.ok, false)
+    assert.equal(stale.status, 409)
+    assert.equal(stale.draftPreserved, true)
+    assert.equal(stale.draft, '新文本')
+    const applied = await ca.applyEdit(md, '这是待引证的第二段正文内容', `这是待引证的第二段正文内容 ${prop.candidates[0].directive}`, 2, { currentRevision: 2, docId: 'doc-art-1' })
+    assert.equal(applied.ok, true)
+    assert.equal(applied.revision, 3)
+    assert.equal(applied.docId, 'doc-art-1')
+    assert.equal(applied.agentDirectivesExecuted, false)
+    console.log('[P12-W20] 3) A1254 corpus-article CAML PASS')
+
+    // ===== 4) materials.mjs: A1256 ingestion sources/jobs/pagination/retry =====
+    const mat = await import(kbModUrl('materials.mjs'))
+    const mdb = mat.openMaterialsDatabase({ dataDir })
+    const s1 = mat.registerIngestionSource(mdb, { name: 'manual-upload', type: 'manual', creator: 'lawyer-a', note: '本机导入' })
+    assert.equal(s1.active, true)
+    assert.throws(() => mat.registerIngestionSource(mdb, { name: 'manual-upload' }), (e) => e.status === 409 && e.code === 'ingestion_source_conflict')
+    const jOk = mat.recordIngestionJob(mdb, { sourceId: s1.id, batchId: 'b1', filename: 'a.pdf', version: '1', pages: 5, bytes: 1024, status: 'completed', startedAt: '2026-12-23T00:00:00Z', finishedAt: '2026-12-23T00:00:02Z' })
+    const jFail = mat.recordIngestionJob(mdb, { sourceId: s1.id, batchId: 'b1', filename: 'b.pdf', version: '1', pages: null, bytes: null, status: 'failed', error: 'ocr_timeout' })
+    const jRun = mat.recordIngestionJob(mdb, { sourceId: s1.id, batchId: 'b1', filename: 'c.pdf', version: '1', pages: null, bytes: 2048, status: 'running' })
+    mat.recordIngestionJob(mdb, { sourceId: s1.id, batchId: 'b1', filename: 'a-summary.md', version: '1', status: 'completed', isDerived: true })
+
+    const page1 = mat.listIngestionJobs(mdb, { sourceId: s1.id, page: 1, pageSize: 10 })
+    assert.equal(page1.total, 4)
+    assert.equal(page1.originalDocCount, 3, '派生 summary 不虚增原件数')
+    assert.equal(page1.derivedCount, 1)
+    assert.equal(page1.items.find((x) => x.id === jFail.id).pages, null, '未知 pages 保 null 不补 0')
+    assert.equal(page1.items.find((x) => x.id === jFail.id).bytes, null, '未知 bytes 保 null 不补 0')
+    assert.equal(page1.items.find((x) => x.id === jFail.id).retryable, true)
+    assert.equal(page1.items.find((x) => x.id === jOk.id).retryable, false)
+    assert.equal(page1.items.find((x) => x.id === jRun.id).retryable, false)
+
+    assert.throws(() => mat.retryIngestionJob(mdb, jOk.id), (e) => e.status === 409)
+    const retried = mat.retryIngestionJob(mdb, jFail.id)
+    assert.equal(retried.status, 'queued')
+    assert.equal(retried.attempt, 2)
+    assert.equal(mat.listIngestionJobs(mdb, { status: 'running' }).total, 1, '重试仅影响失败行')
+
+    mat.setSourceActive(mdb, s1.id, false)
+    assert.equal(mat.listIngestionSources(mdb).find((x) => x.id === s1.id).active, false)
+    assert.equal(mat.listIngestionJobs(mdb, { sourceId: s1.id }).total, 4, '停用来源不删已成 job')
+    mdb.close()
+    console.log('[P12-W20] 4) A1256 ingestion monitor catalog/jobs/retry PASS')
+
+    // ===== 5) In-memory SQLite DDL sanity check for KS extension tables + client bundle anchors + N017 =====
+    const mem = new DatabaseSync(':memory:')
+    mem.exec(`
+      CREATE TABLE wiki_category (id TEXT PRIMARY KEY, wiki_id TEXT, service_id TEXT, team_id TEXT, name TEXT NOT NULL UNIQUE, sort INTEGER NOT NULL DEFAULT 0, icon TEXT, color TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE wiki_membership (id TEXT PRIMARY KEY, wiki_id TEXT NOT NULL, doc_id TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, mode TEXT NOT NULL CHECK(mode IN ('pinned','follow_latest')), path TEXT NOT NULL DEFAULT '', source_wiki_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE wiki_relation (id TEXT PRIMARY KEY, wiki_id TEXT NOT NULL, source_path TEXT NOT NULL, target_path TEXT NOT NULL, relation_type TEXT NOT NULL DEFAULT 'link', opposite_of TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE wiki_fork (id TEXT PRIMARY KEY, parent_wiki_id TEXT NOT NULL, child_wiki_id TEXT NOT NULL, id_map TEXT NOT NULL, summary TEXT, created_at TEXT NOT NULL);
+    `)
+    assert.throws(() => mem.exec("INSERT INTO wiki_membership VALUES('m1','w1','d1',1,'invalid','','w1','t','t')"))
+    mem.close()
+
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const kbBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8'))
+    assert.ok(kbBundle.includes('renderLibraryManager'))
+    assert.ok(kbBundle.includes('renderLineagePanel'))
+    assert.ok(kbBundle.includes('renderArticleEditor'))
+    assert.ok(kbBundle.includes('链可读、字节未验证'))
+    assert.ok(kbBundle.includes('未核'))
+    const wsBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('workspace-ingestion-monitor'))
+    assert.ok(wsBundle.includes('data-p12-w20-ingestion-monitor'))
+    assert.ok(wsBundle.includes('摄取监视'))
+    assert.ok(wsBundle.includes('未知'))
+    // N017 negative check: no subscription/publishing platform route or UI
+    assert.ok(!kbBundle.includes('/subscribe/platform'))
+    assert.ok(!wsBundle.includes('订阅发布平台'))
+    console.log('[P12-W20] 5) DDL, client bundles & N017 negative PASS')
+    console.log('P12-W20 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

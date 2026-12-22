@@ -6688,6 +6688,62 @@ function migrate(_db, raw) {
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_corpus_votes_corpus_principal
       ON corpus_votes(corpus_id, principal);
+
+    -- P12-W20: corpus library extensions (categories, cross-wiki memberships,
+    -- relations with opposite_of, fork tracking). Adapted from OpenContracts (MIT).
+    CREATE TABLE IF NOT EXISTS wiki_category (
+      id         TEXT PRIMARY KEY,
+      wiki_id    TEXT,
+      service_id TEXT,
+      team_id    TEXT,
+      name       TEXT NOT NULL UNIQUE,
+      sort       INTEGER NOT NULL DEFAULT 0,
+      icon       TEXT,
+      color      TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_category_link (
+      wiki_id     TEXT NOT NULL,
+      category_id TEXT NOT NULL,
+      created_at  TEXT NOT NULL,
+      PRIMARY KEY (wiki_id, category_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_membership (
+      id             TEXT PRIMARY KEY,
+      wiki_id        TEXT NOT NULL,
+      doc_id         TEXT NOT NULL,
+      revision       INTEGER NOT NULL DEFAULT 1,
+      mode           TEXT NOT NULL CHECK(mode IN ('pinned', 'follow_latest')),
+      path           TEXT NOT NULL DEFAULT '',
+      source_wiki_id TEXT,
+      created_at     TEXT NOT NULL,
+      updated_at     TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wiki_membership_wiki
+      ON wiki_membership(wiki_id);
+
+    CREATE TABLE IF NOT EXISTS wiki_relation (
+      id            TEXT PRIMARY KEY,
+      wiki_id       TEXT NOT NULL,
+      source_path   TEXT NOT NULL,
+      target_path   TEXT NOT NULL,
+      relation_type TEXT NOT NULL DEFAULT 'link',
+      opposite_of   TEXT,
+      created_at    TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_fork (
+      id             TEXT PRIMARY KEY,
+      parent_wiki_id TEXT NOT NULL,
+      child_wiki_id  TEXT NOT NULL,
+      id_map         TEXT NOT NULL,
+      summary        TEXT,
+      created_at     TEXT NOT NULL
+    );
   `);
 	addColumnIfMissing(raw, "knowledge_code_graph", "service_url", "TEXT");
 	addColumnIfMissing(raw, "knowledge_code_graph", "summary", "TEXT");
@@ -12164,6 +12220,238 @@ var SqliteKnowledgeStore = class {
 			updated_at: r.updatedAt,
 			deleted_at: r.deletedAt ?? null
 		};
+	}
+	// ---- P12-W20: category / membership / fork CRUD + audit (OpenContracts MIT) ----
+	_rawClient() {
+		return this.db.$client ?? this.db;
+	}
+	listCategories(serviceId, teamId, opts = {}) {
+		const raw = this._rawClient();
+		const rows = raw.prepare(
+			"SELECT * FROM wiki_category WHERE (service_id IS NULL OR service_id = ?) AND (team_id IS NULL OR team_id = ?) ORDER BY sort ASC, name ASC"
+		).all(serviceId ?? "local", teamId ?? "local");
+		const allowedSet = Array.isArray(opts.allowedWikiIds) ? new Set(opts.allowedWikiIds) : null;
+		return rows.map((r) => {
+			const links = raw.prepare("SELECT wiki_id FROM wiki_category_link WHERE category_id = ?").all(r.id).map((l) => l.wiki_id);
+			const visibleLinks = allowedSet ? links.filter((id) => allowedSet.has(id)) : links;
+			return { ...r, wiki_ids: visibleLinks, wiki_count: visibleLinks.length };
+		});
+	}
+	createCategory(serviceId, teamId, input = {}) {
+		const raw = this._rawClient();
+		const name = String(input.name ?? "").trim();
+		if (!name) throw Object.assign(new Error("category name is required"), { code: "category_name_required", status: 400 });
+		const dup = raw.prepare("SELECT id FROM wiki_category WHERE name = ?").get(name);
+		if (dup) throw Object.assign(new Error(`category name already exists: ${name}`), { code: "category_name_conflict", status: 409 });
+		const id = input.id ? String(input.id) : "cat-" + randomSuffix();
+		const ts = nowIso$1();
+		raw.prepare(
+			"INSERT INTO wiki_category (id, wiki_id, service_id, team_id, name, sort, icon, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+		).run(id, input.wiki_id ?? null, serviceId ?? "local", teamId ?? "local", name, Number(input.sort ?? 0), input.icon ?? null, input.color ?? null, ts, ts);
+		if (input.wiki_id) {
+			raw.prepare("INSERT OR IGNORE INTO wiki_category_link (wiki_id, category_id, created_at) VALUES (?, ?, ?)").run(String(input.wiki_id), id, ts);
+			this.appendWikiAudit({ asset_id: String(input.wiki_id), service_id: serviceId, version: 0, action: "category_create", detail: `${id}:${name}` });
+		}
+		return raw.prepare("SELECT * FROM wiki_category WHERE id = ?").get(id);
+	}
+	updateCategory(serviceId, categoryId, patch = {}) {
+		const raw = this._rawClient();
+		const existing = raw.prepare("SELECT * FROM wiki_category WHERE id = ?").get(String(categoryId));
+		if (!existing) throw Object.assign(new Error("category not found"), { code: "category_not_found", status: 404 });
+		const nextName = patch.name !== undefined ? String(patch.name).trim() : existing.name;
+		if (!nextName) throw Object.assign(new Error("category name is required"), { code: "category_name_required", status: 400 });
+		if (nextName !== existing.name) {
+			const dup = raw.prepare("SELECT id FROM wiki_category WHERE name = ? AND id != ?").get(nextName, existing.id);
+			if (dup) throw Object.assign(new Error(`category name already exists: ${nextName}`), { code: "category_name_conflict", status: 409 });
+		}
+		const ts = nowIso$1();
+		raw.prepare("UPDATE wiki_category SET name = ?, sort = ?, icon = ?, color = ?, updated_at = ? WHERE id = ?")
+			.run(nextName, patch.sort !== undefined ? Number(patch.sort) : existing.sort, patch.icon !== undefined ? patch.icon : existing.icon, patch.color !== undefined ? patch.color : existing.color, ts, existing.id);
+		if (existing.wiki_id) {
+			this.appendWikiAudit({ asset_id: existing.wiki_id, service_id: serviceId, version: 0, action: "category_update", detail: `${existing.id}:${nextName}` });
+		}
+		return raw.prepare("SELECT * FROM wiki_category WHERE id = ?").get(existing.id);
+	}
+	deleteCategory(serviceId, categoryId) {
+		const raw = this._rawClient();
+		const existing = raw.prepare("SELECT * FROM wiki_category WHERE id = ?").get(String(categoryId));
+		if (!existing) throw Object.assign(new Error("category not found"), { code: "category_not_found", status: 404 });
+		const ts = nowIso$1();
+		raw.exec("BEGIN IMMEDIATE");
+		try {
+			const links = raw.prepare("SELECT wiki_id FROM wiki_category_link WHERE category_id = ?").all(existing.id);
+			raw.prepare("DELETE FROM wiki_category_link WHERE category_id = ?").run(existing.id);
+			raw.prepare("DELETE FROM wiki_category WHERE id = ?").run(existing.id);
+			for (const l of links) {
+				this.appendWikiAudit({ asset_id: l.wiki_id, service_id: serviceId, version: 0, action: "category_delete", detail: existing.id });
+			}
+			raw.exec("COMMIT");
+			return { ok: true, id: existing.id, unlinked_wikis: links.map((l) => l.wiki_id), deleted_at: ts };
+		} catch (err) {
+			raw.exec("ROLLBACK");
+			throw err;
+		}
+	}
+	addMembership(serviceId, input = {}) {
+		const raw = this._rawClient();
+		const wikiId = String(input.wiki_id ?? "").trim();
+		const docId = String(input.doc_id ?? "").trim();
+		const mode = input.mode === "follow_latest" ? "follow_latest" : input.mode === "pinned" ? "pinned" : null;
+		if (!wikiId || !docId || !mode) {
+			throw Object.assign(new Error("wiki_id, doc_id and mode(pinned|follow_latest) are required"), { code: "membership_invalid", status: 400 });
+		}
+		const id = input.id ? String(input.id) : "mem-" + randomSuffix();
+		const ts = nowIso$1();
+		const rev = Number(input.revision ?? 1);
+		const path = String(input.path ?? docId);
+		raw.prepare(
+			"INSERT INTO wiki_membership (id, wiki_id, doc_id, revision, mode, path, source_wiki_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+		).run(id, wikiId, docId, rev, mode, path, input.source_wiki_id ?? null, ts, ts);
+		this.appendWikiAudit({ asset_id: wikiId, service_id: serviceId, version: rev, action: "membership_add", detail: `${id}:${docId}:${mode}` });
+		return raw.prepare("SELECT * FROM wiki_membership WHERE id = ?").get(id);
+	}
+	moveMembership(serviceId, membershipId, newPath) {
+		const raw = this._rawClient();
+		const existing = raw.prepare("SELECT * FROM wiki_membership WHERE id = ?").get(String(membershipId));
+		if (!existing) throw Object.assign(new Error("membership not found"), { code: "membership_not_found", status: 404 });
+		const ts = nowIso$1();
+		// Moving/renaming a mount path MUST NOT bump document revision.
+		raw.prepare("UPDATE wiki_membership SET path = ?, updated_at = ? WHERE id = ?").run(String(newPath ?? existing.path), ts, existing.id);
+		this.appendWikiAudit({ asset_id: existing.wiki_id, service_id: serviceId, version: existing.revision, action: "membership_move", detail: `${existing.id}:${newPath}` });
+		return raw.prepare("SELECT * FROM wiki_membership WHERE id = ?").get(existing.id);
+	}
+	removeMembership(serviceId, membershipId) {
+		const raw = this._rawClient();
+		const existing = raw.prepare("SELECT * FROM wiki_membership WHERE id = ?").get(String(membershipId));
+		if (!existing) throw Object.assign(new Error("membership not found"), { code: "membership_not_found", status: 404 });
+		raw.prepare("DELETE FROM wiki_membership WHERE id = ?").run(existing.id);
+		this.appendWikiAudit({ asset_id: existing.wiki_id, service_id: serviceId, version: existing.revision, action: "membership_remove", detail: `${existing.id}:${existing.doc_id}` });
+		return { ok: true, id: existing.id, doc_id: existing.doc_id, wiki_id: existing.wiki_id };
+	}
+	listMemberships(wikiId) {
+		const raw = this._rawClient();
+		const rows = raw.prepare("SELECT * FROM wiki_membership WHERE wiki_id = ? ORDER BY created_at ASC").all(String(wikiId));
+		const hasSrcRev = Boolean(raw.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='source_revision'").get());
+		return rows.map((m) => {
+			if (m.mode === "pinned") {
+				return { ...m, effective_revision: m.revision, latest_revision: m.revision, has_update: false, updates: [] };
+			}
+			if (!hasSrcRev) {
+				return { ...m, effective_revision: m.revision, latest_revision: m.revision, has_update: false, updates: [] };
+			}
+			const baseName = String(m.path || "").split(/[\\/]/).pop() || "";
+			const revs = raw.prepare(
+				"SELECT source_key, revision, content_hash, transfer_event, created_at FROM source_revision WHERE status != 'rejected' AND removed_reason IS NULL AND (source_key = ? OR filename = ? OR (? != '' AND filename = ?)) ORDER BY revision ASC, id ASC"
+			).all(String(m.doc_id), String(m.doc_id), baseName, baseName);
+			if (revs.length === 0) {
+				return { ...m, effective_revision: m.revision, latest_revision: m.revision, has_update: false, updates: [] };
+			}
+			const latest = revs[revs.length - 1];
+			const updates = revs.filter((r) => Number(r.revision) > Number(m.revision)).map((r) => ({
+				source_key: r.source_key,
+				revision: Number(r.revision),
+				content_hash: r.content_hash,
+				event: r.transfer_event,
+				created_at: r.created_at,
+			}));
+			const effective = Math.max(Number(m.revision), Number(latest.revision));
+			return {
+				...m,
+				effective_revision: effective,
+				latest_revision: Number(latest.revision),
+				latest_source_key: latest.source_key,
+				latest_content_hash: latest.content_hash,
+				has_update: updates.length > 0,
+				updates,
+			};
+		});
+	}
+	syncFollowLatestMemberships(serviceId, input = {}) {
+		const raw = this._rawClient();
+		const rev = Number(input.revision ?? 0);
+		if (!rev || rev < 1) return { updated: [] };
+		const keys = [input.doc_id, input.source_key, input.filename].map((v) => String(v ?? "").trim()).filter(Boolean);
+		if (keys.length === 0) return { updated: [] };
+		const candidates = raw.prepare("SELECT * FROM wiki_membership WHERE mode = 'follow_latest'").all();
+		const ts = nowIso$1();
+		const updated = [];
+		for (const m of candidates) {
+			const baseName = String(m.path || "").split(/[\\/]/).pop() || "";
+			if (!keys.includes(m.doc_id) && (!baseName || !keys.includes(baseName))) continue;
+			if (rev <= Number(m.revision)) continue;
+			raw.prepare("UPDATE wiki_membership SET updated_at = ? WHERE id = ?").run(ts, m.id);
+			this.appendWikiAudit({
+				asset_id: m.wiki_id,
+				service_id: serviceId,
+				version: rev,
+				action: "membership_source_updated",
+				detail: `${m.id}:${m.doc_id}:r${m.revision}->r${rev}:${input.content_hash ?? ""}`,
+			});
+			updated.push({ id: m.id, wiki_id: m.wiki_id, doc_id: m.doc_id, from_revision: Number(m.revision), latest_revision: rev });
+		}
+		return { updated };
+	}
+	forkWiki(serviceId, teamId, parentWikiId, opts = {}) {
+		const raw = this._rawClient();
+		const parent = raw.prepare("SELECT * FROM knowledge_wiki WHERE wiki_id = ? AND service_id = ? AND deleted_at IS NULL").get(String(parentWikiId), serviceId);
+		if (!parent) throw Object.assign(new Error("parent wiki not found"), { code: "wiki_not_found", status: 404 });
+		const targetName = String(opts.name ?? `${parent.name}-fork-${randomSuffix(4)}`).trim();
+		const childWikiId = opts.child_wiki_id ? String(opts.child_wiki_id) : genWikiId();
+		const ts = nowIso$1();
+		const idMap = { wiki: { [parent.wiki_id]: childWikiId }, memberships: {}, relations: {}, pages: {} };
+		const report = { succeeded: [], failed: [], skipped: [] };
+		raw.exec("BEGIN IMMEDIATE");
+		try {
+			raw.prepare(`INSERT INTO knowledge_wiki (
+				wiki_id, service_id, team_id, name, source_type, source_url, owner_user_id, user_id,
+				agent_id, task_id, visibility, status, internal_status, sync_error, page_count, icon_ref,
+				branding_state, version, last_sync_at, created_at, updated_at, deleted_at, service_url, summary
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'private', ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
+				.run(childWikiId, serviceId, teamId ?? parent.team_id, targetName, parent.source_type, parent.source_url,
+					opts.owner_user_id ?? parent.owner_user_id, opts.user_id ?? parent.user_id, parent.agent_id, parent.task_id,
+					parent.status, parent.internal_status, parent.page_count, parent.icon_ref, parent.branding_state,
+					parent.version, parent.last_sync_at, ts, ts, parent.service_url, parent.summary);
+			const catLinks = raw.prepare("SELECT category_id FROM wiki_category_link WHERE wiki_id = ?").all(parent.wiki_id);
+			for (const cl of catLinks) {
+				raw.prepare("INSERT OR IGNORE INTO wiki_category_link (wiki_id, category_id, created_at) VALUES (?, ?, ?)").run(childWikiId, cl.category_id, ts);
+			}
+			const memberships = raw.prepare("SELECT * FROM wiki_membership WHERE wiki_id = ?").all(parent.wiki_id);
+			for (const m of memberships) {
+				const newMid = "mem-" + randomSuffix();
+				raw.prepare("INSERT INTO wiki_membership (id, wiki_id, doc_id, revision, mode, path, source_wiki_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+					.run(newMid, childWikiId, m.doc_id, m.revision, "pinned", m.path, parent.wiki_id, ts, ts);
+				idMap.memberships[m.id] = newMid;
+				report.succeeded.push({ kind: "membership", oldId: m.id, newId: newMid });
+			}
+			const relations = raw.prepare("SELECT * FROM wiki_relation WHERE wiki_id = ?").all(parent.wiki_id);
+			for (const rel of relations) {
+				const newRid = "rel-" + randomSuffix();
+				raw.prepare("INSERT INTO wiki_relation (id, wiki_id, source_path, target_path, relation_type, opposite_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+					.run(newRid, childWikiId, rel.source_path, rel.target_path, rel.relation_type, rel.opposite_of, ts);
+				idMap.relations[rel.id] = newRid;
+				report.succeeded.push({ kind: "relation", oldId: rel.id, newId: newRid });
+			}
+			if (opts.simulateFail) {
+				throw Object.assign(new Error("simulated fork transaction failure"), { code: "fork_simulated_failure", status: 500 });
+			}
+			const forkId = "fork-" + randomSuffix();
+			raw.prepare("INSERT INTO wiki_fork (id, parent_wiki_id, child_wiki_id, id_map, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+				.run(forkId, parent.wiki_id, childWikiId, JSON.stringify(idMap), JSON.stringify(report), ts);
+			this.appendWikiAudit({ asset_id: childWikiId, service_id: serviceId, version: parent.version, action: "fork", detail: `from:${parent.wiki_id}:${forkId}` });
+			raw.exec("COMMIT");
+			return {
+				fork_id: forkId,
+				parent_wiki_id: parent.wiki_id,
+				child_wiki_id: childWikiId,
+				name: targetName,
+				visibility: "private",
+				id_map: idMap,
+				report,
+			};
+		} catch (err) {
+			raw.exec("ROLLBACK");
+			throw err;
+		}
 	}
 };
 //#endregion
@@ -22671,6 +22959,176 @@ function createCorpusVoteRoutes(deps) {
 	});
 	return app;
 }
+// P12-W20: corpus library routes (categories, memberships, rename, transactional fork).
+// Adapted from OpenContracts (MIT); reuses existing KS `knowledge_wiki` & `raw` handle.
+function createCorpusLibraryRoutes(deps) {
+	const app = new Hono();
+	const { raw, wikiService } = deps;
+	const store = wikiService.store;
+	const svcOf = (c) => extractServiceId(c.req.header("x-tdai-service-id")) || "local";
+	app.post("/wikis/list", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		const serviceId = svcOf(c);
+		const teamId = typeof body.team_id === "string" && body.team_id ? body.team_id : "local";
+		const filterCats = Array.isArray(body.category_ids) ? body.category_ids.map(String).filter(Boolean) : [];
+		const rows = store.listWikis(serviceId, teamId, { limit: Number(body.limit ?? 100), offset: Number(body.offset ?? 0) })
+			.filter((w) => !w.deleted_at);
+		const items = rows.map((w, idx) => {
+			const catRows = raw.prepare(
+				"SELECT c.id, c.name, c.sort, c.icon, c.color FROM wiki_category c JOIN wiki_category_link l ON l.category_id = c.id WHERE l.wiki_id = ? ORDER BY c.sort ASC, c.name ASC"
+			).all(w.wiki_id);
+			return { ...w, categories: catRows, is_default: idx === rows.length - 1 };
+		}).filter((w) => filterCats.length === 0 || filterCats.every((cid) => w.categories.some((cat) => cat.id === cid)));
+		return c.json(wrapOk({ items, total: items.length }));
+	});
+	app.post("/wikis/rename", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		const serviceId = svcOf(c);
+		const wikiId = String(body.wiki_id ?? "").trim();
+		const name = String(body.name ?? "").trim();
+		if (!wikiId || !name) return c.json(wrapError(400, "wiki_id and name are required"), 400);
+		const cur = store.getWikiById(serviceId, wikiId);
+		if (!cur) return c.json(wrapError(404, "wiki not found"), 404);
+		const dup = raw.prepare("SELECT wiki_id FROM knowledge_wiki WHERE service_id = ? AND team_id = ? AND name = ? AND wiki_id != ? AND deleted_at IS NULL")
+			.get(serviceId, cur.team_id, name, wikiId);
+		if (dup) return c.json(wrapError(409, `wiki_name_conflict: ${name}`), 409);
+		const updated = wikiService.updateMeta(serviceId, wikiId, { name });
+		store.appendWikiAudit({ asset_id: wikiId, service_id: serviceId, version: updated.version, action: "rename", detail: `${cur.name} -> ${name}` });
+		return c.json(wrapOk(toWikiDetail(updated)));
+	});
+	app.post("/wikis/fork", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		const serviceId = svcOf(c);
+		const parentWikiId = String(body.parent_wiki_id ?? body.wiki_id ?? "").trim();
+		if (!parentWikiId) return c.json(wrapError(400, "parent_wiki_id is required"), 400);
+		const teamId = typeof body.team_id === "string" && body.team_id ? body.team_id : "local";
+		try {
+			const res = store.forkWiki(serviceId, teamId, parentWikiId, {
+				name: body.name,
+				simulateFail: body.simulate_fail === true,
+				owner_user_id: body.owner_user_id,
+				user_id: body.user_id,
+			});
+			// Copy visible page files (best-effort; skipped files recorded in report)
+			const parentRow = store.getWikiById(serviceId, parentWikiId);
+			const childRow = store.getWikiById(serviceId, res.child_wiki_id);
+			if (parentRow && childRow) {
+				const pDir = wikiService.dirFor(serviceId, parentRow.team_id, parentWikiId);
+				const cDir = wikiService.dirFor(serviceId, childRow.team_id, res.child_wiki_id);
+				mkdirSync$1(join$1(cDir, "raw", "sources"), { recursive: true });
+				const copyTree = (sub) => {
+					const src = join$1(pDir, sub);
+					const dst = join$1(cDir, sub);
+					if (!existsSync$1(src)) return;
+					mkdirSync$1(dst, { recursive: true });
+					for (const ent of readdirSync$1(src, { withFileTypes: true })) {
+						if (ent.isDirectory()) copyTree(join$1(sub, ent.name));
+						else if (ent.isFile() && !ent.name.startsWith(".")) {
+							const data = readFileSync$1(join$1(src, ent.name));
+							writeFileSync$1(join$1(dst, ent.name), data);
+							const rel = join$1(sub, ent.name).replace(/\\/g, "/");
+							res.id_map.pages[rel] = rel;
+							res.report.succeeded.push({ kind: "page", path: rel });
+						}
+					}
+				};
+				copyTree("wiki");
+			}
+			return c.json(wrapOk(res), 201);
+		} catch (err) {
+			const status = err?.status ?? 500;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/categories/list", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		const items = store.listCategories(svcOf(c), body.team_id ?? "local", { allowedWikiIds: body.allowed_wiki_ids });
+		return c.json(wrapOk({ items, total: items.length }));
+	});
+	app.post("/categories/create", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			const row = store.createCategory(svcOf(c), body.team_id ?? "local", body);
+			return c.json(wrapOk(row), 201);
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/categories/update", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			const row = store.updateCategory(svcOf(c), body.id, body);
+			return c.json(wrapOk(row));
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/categories/delete", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			return c.json(wrapOk(store.deleteCategory(svcOf(c), body.id)));
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/categories/link", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		if (!body.wiki_id || !body.category_id) return c.json(wrapError(400, "wiki_id and category_id required"), 400);
+		raw.prepare("INSERT OR IGNORE INTO wiki_category_link (wiki_id, category_id, created_at) VALUES (?, ?, ?)")
+			.run(String(body.wiki_id), String(body.category_id), new Date().toISOString());
+		return c.json(wrapOk({ ok: true, wiki_id: String(body.wiki_id), category_id: String(body.category_id) }));
+	});
+	app.post("/categories/unlink", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		if (!body.wiki_id || !body.category_id) return c.json(wrapError(400, "wiki_id and category_id required"), 400);
+		raw.prepare("DELETE FROM wiki_category_link WHERE wiki_id = ? AND category_id = ?")
+			.run(String(body.wiki_id), String(body.category_id));
+		return c.json(wrapOk({ ok: true, wiki_id: String(body.wiki_id), category_id: String(body.category_id) }));
+	});
+	app.post("/memberships/list", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		if (!body.wiki_id) return c.json(wrapError(400, "wiki_id required"), 400);
+		const items = store.listMemberships(body.wiki_id);
+		return c.json(wrapOk({ items, total: items.length }));
+	});
+	app.post("/memberships/add", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			const row = store.addMembership(svcOf(c), body);
+			return c.json(wrapOk(row), 201);
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/memberships/move", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			const row = store.moveMembership(svcOf(c), body.id, body.path);
+			return c.json(wrapOk(row));
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/memberships/remove", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		try {
+			return c.json(wrapOk(store.removeMembership(svcOf(c), body.id)));
+		} catch (err) {
+			const status = err?.status ?? 400;
+			return c.json(wrapError(status, err?.code ? `${err.code}: ${err.message}` : String(err?.message ?? err)), status);
+		}
+	});
+	app.post("/memberships/sync-latest", async (c) => {
+		const body = await c.req.json().catch(() => ({}));
+		return c.json(wrapOk(store.syncFollowLatestMemberships(svcOf(c), body)));
+	});
+	return app;
+}
 //#endregion
 //#region src/routes/tools.ts
 /**
@@ -24753,6 +25211,8 @@ function createApp() {
 	}));
 	// P14-W71: corpus votes（同 KS DB 小表 corpus_votes；挂载无 prefix 同 auto-sync 形）。
 	api.route("/", createCorpusVoteRoutes({ raw, wikiService: knowledgeModule.wikiService, wikiMgr: knowledgeModule.wikiMgr }));
+	// P12-W20: corpus library extensions (categories / memberships / rename / transactional fork).
+	api.route("/", createCorpusLibraryRoutes({ raw, wikiService: knowledgeModule.wikiService, wikiMgr: knowledgeModule.wikiMgr }));
 	api.route("/code-graph", createCodeGraphRoutes({
 		cgService: knowledgeModule.cgService,
 		instancePool: knowledgeModule.instancePool,

@@ -2038,6 +2038,239 @@ function VoteBlock(props) {
     voteError ? h2("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
   );
 }
+function renderLibraryManager(props) {
+  var wikiId = props && props.wikiId;
+  var wikis = props && props.wikis || [];
+  var categories = props && props.categories || [];
+  var selectedCats = props && props.selectedCats || [];
+  var onCreateWiki = props && props.onCreateWiki;
+  var onRenameWiki = props && props.onRenameWiki;
+  var onToggleCat = props && props.onToggleCat;
+  var onForkWiki = props && props.onForkWiki;
+  return h2(
+    "div",
+    { "data-kb-library-manager": "", style: { display: "flex", flexDirection: "column", gap: 6, padding: "6px 8px", border: "1px solid " + C.borderSoft, borderRadius: 9, background: C.card, marginBottom: 8 } },
+    h2(
+      "div",
+      { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 } },
+      h2("strong", { style: { fontSize: 12, color: C.ink } }, "\u5E93\u7BA1\u7406"),
+      wikiId ? h2("span", { "data-kb-wiki-id": wikiId, style: { fontSize: 10.5, color: C.muted } }, "ID: " + wikiId) : null
+    ),
+    categories.length > 0 ? h2(
+      "div",
+      { "data-kb-cat-filter": "", style: { display: "flex", flexWrap: "wrap", gap: 4 } },
+      categories.map(function(cat) {
+        var active = selectedCats.indexOf(cat.id) >= 0;
+        return h2("button", {
+          key: cat.id,
+          type: "button",
+          "data-kb-cat-chip": cat.id,
+          onClick: function() {
+            if (onToggleCat) onToggleCat(cat.id);
+          },
+          style: { fontSize: 10.5, padding: "2px 7px", borderRadius: 999, border: "1px solid " + (active ? C.accent : C.borderSoft), background: active ? "color-mix(in srgb, " + C.accent + " 14%, transparent)" : "transparent", color: active ? C.accent : C.muted, cursor: "pointer" }
+        }, cat.name + (cat.wiki_count != null ? " (" + cat.wiki_count + ")" : ""));
+      })
+    ) : null,
+    h2(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
+      h2("button", { type: "button", "data-kb-wiki-create-btn": "", onClick: onCreateWiki, style: { fontSize: 11, padding: "3px 8px", borderRadius: 7, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, cursor: "pointer" } }, "\u65B0\u5EFA\u5E93"),
+      h2("button", { type: "button", "data-kb-wiki-rename-btn": "", disabled: !wikiId, onClick: onRenameWiki, style: { fontSize: 11, padding: "3px 8px", borderRadius: 7, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, cursor: wikiId ? "pointer" : "default" } }, "\u6539\u540D\uFF08\u4FDD ID\uFF09"),
+      h2("button", { type: "button", "data-kb-wiki-fork-btn": "", disabled: !wikiId, onClick: onForkWiki, style: { fontSize: 11, padding: "3px 8px", borderRadius: 7, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, cursor: wikiId ? "pointer" : "default" } }, "Fork \u526F\u672C")
+    ),
+    wikis.length > 0 ? h2("div", { "data-kb-wiki-count": String(wikis.length), style: { fontSize: 10.5, color: C.muted } }, "\u5DF2\u8F7D\u5165 " + wikis.length + " \u4E2A\u77E5\u8BC6\u5E93") : null
+  );
+}
+function renderLineagePanel(docId, events, onOpenRevision) {
+  var list = Array.isArray(events) ? events : [];
+  return h2(
+    "div",
+    { "data-kb-lineage-panel": docId || "", style: { display: "flex", flexDirection: "column", gap: 4, padding: "6px 8px", border: "1px solid " + C.borderSoft, borderRadius: 9, background: C.card } },
+    h2("strong", { style: { fontSize: 12, color: C.ink } }, "\u6E90\u7248\u672C\u8840\u7EDF" + (docId ? " \xB7 " + docId : "")),
+    list.length === 0 ? h2("div", { style: { fontSize: 11, color: C.muted } }, "\u6682\u65E0\u8840\u7EDF\u4E8B\u4EF6\u3002") : null,
+    list.map(function(ev, i) {
+      var note = ev.bytesVerified === false ? "\u94FE\u53EF\u8BFB\u3001\u5B57\u8282\u672A\u9A8C\u8BC1" : "\u5B57\u8282\u5DF2\u9A8C\u8BC1";
+      return h2(
+        "div",
+        { key: "ln" + i, "data-kb-lineage-event": ev.event || "new", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 11, color: ev.bytesVerified === false ? C.danger : C.ink, borderBottom: "1px solid " + C.borderSoft, paddingBottom: 3 } },
+        h2("span", null, "[" + (ev.event || "new") + "] r" + (ev.sourceRevision ?? ev.revision ?? "?") + " \xB7 " + (ev.locator || ev.filename || "") + " \xB7 " + note),
+        h2("button", {
+          type: "button",
+          "data-kb-lineage-open": String(ev.sourceRevision ?? ev.revision ?? ""),
+          onClick: function() {
+            if (onOpenRevision) onOpenRevision(ev);
+          },
+          style: { fontSize: 10.5, padding: "2px 6px", borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.accent, cursor: "pointer" }
+        }, "\u67E5\u770B\u539F\u4EF6")
+      );
+    })
+  );
+}
+function renderArticleEditor(state) {
+  var st = state || {};
+  var draft = st.draft ?? st.content ?? "";
+  var candidates = Array.isArray(st.candidates) ? st.candidates : [];
+  var unverifiable = Array.isArray(st.unverifiable) ? st.unverifiable : [];
+  var conflict = st.conflict || null;
+  return h2(
+    "div",
+    { "data-kb-article-editor": "", style: { display: "flex", flexDirection: "column", gap: 5, padding: "6px 8px", border: "1px solid " + C.borderSoft, borderRadius: 9, background: C.card } },
+    h2(
+      "div",
+      { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 } },
+      h2("strong", { style: { fontSize: 12, color: C.ink } }, "CAML \u6587\u7AE0\u7F16\u8F91\u5668"),
+      st.revision != null ? h2("span", { "data-kb-article-rev": String(st.revision), style: { fontSize: 10.5, color: C.muted } }, "r" + st.revision) : null
+    ),
+    conflict ? h2(
+      "div",
+      { "data-kb-article-conflict": "", role: "alert", style: { fontSize: 11, color: C.danger } },
+      "\u7248\u672C\u51B2\u7A81\uFF08\u670D\u52A1\u7AEF\u5F53\u524D r" + (conflict.currentRevision ?? "?") + "\uFF09\uFF0C\u8349\u7A3F\u5DF2\u4FDD\u7559"
+    ) : null,
+    h2("textarea", {
+      "data-kb-article-input": "",
+      value: draft,
+      rows: 5,
+      onChange: st.onChange || function() {
+      },
+      placeholder: "\u8F93\u5165 Markdown / {{@cite ...}} \u6307\u4EE4\uFF08\u4EE3\u7801\u56F4\u680F\u5185\u6307\u4EE4\u8DF3\u8FC7\u4E0D\u6267\u884C\uFF09",
+      style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "5px 7px", resize: "vertical" }
+    }),
+    h2(
+      "div",
+      { style: { display: "flex", gap: 6 } },
+      h2("button", { type: "button", "data-kb-article-propose": "", onClick: st.onPropose, style: { fontSize: 11, padding: "3px 9px", borderRadius: 7, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, cursor: "pointer" } }, "\u5019\u9009\u5F15\u7528\u6838\u5BF9"),
+      h2("button", { type: "button", "data-kb-article-apply": "", onClick: st.onApply, style: { fontSize: 11, padding: "3px 9px", borderRadius: 7, border: "1px solid " + C.accent, background: "color-mix(in srgb, " + C.accent + " 12%, transparent)", color: C.accent, cursor: "pointer" } }, "Apply")
+    ),
+    candidates.length > 0 ? h2(
+      "div",
+      { "data-kb-article-candidates": "", style: { fontSize: 11, color: C.ink } },
+      candidates.map(function(c, i) {
+        return h2("div", { key: "ac" + i }, "\u53EF\u6838\u5F15\u7528\uFF1A" + (c.filename || c.sourceKey) + " @r" + c.sourceRevision + " " + (c.locator || ""));
+      })
+    ) : null,
+    unverifiable.length > 0 ? h2(
+      "div",
+      { "data-kb-article-unverifiable": "", style: { fontSize: 11, color: C.danger } },
+      unverifiable.map(function(u, i) {
+        return h2("div", { key: "au" + i }, "\u3010\u672A\u6838\u3011" + (u.ref || "\u65E0\u5339\u914D\u6E90"));
+      })
+    ) : null
+  );
+}
+function LibraryExtensionsPanel(props) {
+  var wikiId = props.wikiId;
+  var wikisSt = useState5([]), wikis = wikisSt[0], setWikis = wikisSt[1];
+  var catsSt = useState5([]), cats = catsSt[0], setCats = catsSt[1];
+  var selCatsSt = useState5([]), selCats = selCatsSt[0], setSelCats = selCatsSt[1];
+  var eventsSt = useState5([]), events = eventsSt[0], setEvents = eventsSt[1];
+  var artDraftSt = useState5(""), artDraft = artDraftSt[0], setArtDraft = artDraftSt[1];
+  var artRevSt = useState5(1), artRev = artRevSt[0], setArtRev = artRevSt[1];
+  var artCandSt = useState5([]), artCand = artCandSt[0], setArtCand = artCandSt[1];
+  var artUnvSt = useState5([]), artUnv = artUnvSt[0], setArtUnv = artUnvSt[1];
+  var artConfSt = useState5(null), artConf = artConfSt[0], setArtConf = artConfSt[1];
+  var msgSt = useState5(""), msg = msgSt[0], setMsg = msgSt[1];
+  var refresh = useCallback(function() {
+    api("/wikis/list", { category_ids: selCats }).then(function(d) {
+      setWikis(d.items || []);
+    }).catch(function() {
+    });
+    api("/categories/list", {}).then(function(d) {
+      setCats(d.items || []);
+    }).catch(function() {
+    });
+  }, [selCats]);
+  useEffect5(function() {
+    refresh();
+  }, [refresh]);
+  return h2(
+    "div",
+    { "data-kb-p12-w20": "", style: { display: "flex", flexDirection: "column", gap: 6, paddingBottom: 8 } },
+    renderLibraryManager({
+      wikiId,
+      wikis,
+      categories: cats,
+      selectedCats: selCats,
+      onToggleCat: function(cid) {
+        setSelCats(function(prev) {
+          return prev.indexOf(cid) >= 0 ? prev.filter(function(x) {
+            return x !== cid;
+          }) : prev.concat([cid]);
+        });
+      },
+      onCreateWiki: function() {
+        var name = typeof window !== "undefined" && window.prompt ? window.prompt("\u65B0\u5EFA\u77E5\u8BC6\u5E93\u540D\u79F0") : "";
+        if (!name || !name.trim()) return;
+        api("/wikis/create", { name: name.trim() }).then(function() {
+          setMsg("\u5DF2\u521B\u5EFA\uFF1A" + name.trim());
+          refresh();
+        }).catch(function(e) {
+          setMsg(String(e.message || e));
+        });
+      },
+      onRenameWiki: function() {
+        if (!wikiId) return;
+        var name = typeof window !== "undefined" && window.prompt ? window.prompt("\u65B0\u540D\u79F0\uFF08wiki_id \u4E0D\u53D8\uFF09") : "";
+        if (!name || !name.trim()) return;
+        api("/wikis/rename", { wiki_id: wikiId, name: name.trim() }).then(function() {
+          setMsg("\u5DF2\u6539\u540D\uFF08ID \u4E0D\u53D8\uFF09\uFF1A" + wikiId);
+          refresh();
+        }).catch(function(e) {
+          setMsg(String(e.message || e));
+        });
+      },
+      onForkWiki: function() {
+        if (!wikiId) return;
+        var ok = typeof window !== "undefined" && window.confirm ? window.confirm("\u5C06\u628A\u5F53\u524D\u5E93\uFF08" + wikiId + "\uFF09\u7684\u5168\u90E8\u53EF\u89C1\u5FEB\u7167\u4E0E\u5173\u7CFB fork \u4E3A\u79C1\u6709\u526F\u672C\uFF0C\u786E\u8BA4\u6267\u884C\uFF1F") : false;
+        if (!ok) return;
+        api("/wikis/fork", { parent_wiki_id: wikiId }).then(function(d) {
+          setMsg("\u5DF2 Fork \u79C1\u6709\u526F\u672C\uFF1A" + (d.child_wiki_id || ""));
+          refresh();
+        }).catch(function(e) {
+          setMsg(String(e.message || e));
+        });
+      }
+    }),
+    renderLineagePanel(wikiId || "", events, function(ev) {
+      api("/source-history/read", { source_key: ev.sourceKey, revision: ev.sourceRevision }).then(function(d) {
+        setMsg(d.verification_note || "\u5DF2\u8BFB\u53D6 r" + d.revision);
+      }).catch(function(e) {
+        setMsg(String(e.message || e));
+      });
+    }),
+    renderArticleEditor({
+      draft: artDraft,
+      revision: artRev,
+      candidates: artCand,
+      unverifiable: artUnv,
+      conflict: artConf,
+      onChange: function(e) {
+        setArtDraft(e.target.value);
+      },
+      onPropose: function() {
+        api("/article/propose", { wiki_id: wikiId, markdown: artDraft }).then(function(d) {
+          setArtCand(d.candidates || []);
+          setArtUnv(d.unverifiable || []);
+        }).catch(function(e) {
+          setMsg(String(e.message || e));
+        });
+      },
+      onApply: function() {
+        setArtConf(null);
+        api("/article/apply", { wiki_id: wikiId, markdown: artDraft, current_revision: artRev, expected_revision: artRev, target_text: artDraft, replacement_text: artDraft }).then(function(d) {
+          if (!d.ok && d.code === "revision_conflict") {
+            setArtConf({ currentRevision: d.currentRevision });
+            return;
+          }
+          if (d.revision != null) setArtRev(d.revision);
+        }).catch(function(e) {
+          setMsg(String(e.message || e));
+        });
+      }
+    }),
+    msg ? h2("div", { style: { fontSize: 10.5, color: C.muted } }, msg) : null
+  );
+}
 function CapsulePanel({ results }) {
   const [selected, choose] = useState5([]);
   const [compiled, save] = useState5(null);
@@ -3302,6 +3535,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     h2(SnapshotPanel, { api }),
     h2(WatchPanel, { api }),
     h2(BrandingPanel, { api, wikiId }),
+    h2(LibraryExtensionsPanel, { wikiId }),
     pageRows,
     h2(VoteBlock, { wikiId }),
     // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
@@ -3566,6 +3800,9 @@ var knowledge_client_source_default = {
         markSourceReferences,
         renderMarkdown,
         parseFrontmatterSources,
+        renderLibraryManager,
+        renderLineagePanel,
+        renderArticleEditor,
         sources: function() {
           return JSON.parse(JSON.stringify(recentSourceMap));
         },

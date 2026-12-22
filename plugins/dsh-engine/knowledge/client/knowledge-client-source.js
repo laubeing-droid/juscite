@@ -514,6 +514,161 @@ import ResearchPanel from './research-panel.tsx';
       );
     }
 
+    // ------------------------------------------------------------------
+    // P12-W20 追加：库管理（A0513/A0448/A0512/A0514）、血统面板（A0198/A0258）、
+    // CAML 文章编辑器（A1254）。只追加，不改动 W19/W71 等既有函数。
+    // ------------------------------------------------------------------
+
+    function renderLibraryManager(props) {
+      var wikiId = props && props.wikiId;
+      var wikis = (props && props.wikis) || [];
+      var categories = (props && props.categories) || [];
+      var selectedCats = (props && props.selectedCats) || [];
+      var onCreateWiki = props && props.onCreateWiki;
+      var onRenameWiki = props && props.onRenameWiki;
+      var onToggleCat = props && props.onToggleCat;
+      var onForkWiki = props && props.onForkWiki;
+      return h('div', { 'data-kb-library-manager': '', style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 8px', border: '1px solid ' + C.borderSoft, borderRadius: 9, background: C.card, marginBottom: 8 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 } },
+          h('strong', { style: { fontSize: 12, color: C.ink } }, '库管理'),
+          wikiId ? h('span', { 'data-kb-wiki-id': wikiId, style: { fontSize: 10.5, color: C.muted } }, 'ID: ' + wikiId) : null
+        ),
+        categories.length > 0 ? h('div', { 'data-kb-cat-filter': '', style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
+          categories.map(function (cat) {
+            var active = selectedCats.indexOf(cat.id) >= 0;
+            return h('button', {
+              key: cat.id, type: 'button', 'data-kb-cat-chip': cat.id,
+              onClick: function () { if (onToggleCat) onToggleCat(cat.id); },
+              style: { fontSize: 10.5, padding: '2px 7px', borderRadius: 999, border: '1px solid ' + (active ? C.accent : C.borderSoft), background: active ? 'color-mix(in srgb, ' + C.accent + ' 14%, transparent)' : 'transparent', color: active ? C.accent : C.muted, cursor: 'pointer' }
+            }, cat.name + (cat.wiki_count != null ? ' (' + cat.wiki_count + ')' : ''));
+          })
+        ) : null,
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
+          h('button', { type: 'button', 'data-kb-wiki-create-btn': '', onClick: onCreateWiki, style: { fontSize: 11, padding: '3px 8px', borderRadius: 7, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, cursor: 'pointer' } }, '新建库'),
+          h('button', { type: 'button', 'data-kb-wiki-rename-btn': '', disabled: !wikiId, onClick: onRenameWiki, style: { fontSize: 11, padding: '3px 8px', borderRadius: 7, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, cursor: wikiId ? 'pointer' : 'default' } }, '改名（保 ID）'),
+          h('button', { type: 'button', 'data-kb-wiki-fork-btn': '', disabled: !wikiId, onClick: onForkWiki, style: { fontSize: 11, padding: '3px 8px', borderRadius: 7, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, cursor: wikiId ? 'pointer' : 'default' } }, 'Fork 副本')
+        ),
+        wikis.length > 0 ? h('div', { 'data-kb-wiki-count': String(wikis.length), style: { fontSize: 10.5, color: C.muted } }, '已载入 ' + wikis.length + ' 个知识库') : null
+      );
+    }
+
+    function renderLineagePanel(docId, events, onOpenRevision) {
+      var list = Array.isArray(events) ? events : [];
+      return h('div', { 'data-kb-lineage-panel': docId || '', style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px', border: '1px solid ' + C.borderSoft, borderRadius: 9, background: C.card } },
+        h('strong', { style: { fontSize: 12, color: C.ink } }, '源版本血统' + (docId ? ' · ' + docId : '')),
+        list.length === 0 ? h('div', { style: { fontSize: 11, color: C.muted } }, '暂无血统事件。') : null,
+        list.map(function (ev, i) {
+          var note = ev.bytesVerified === false ? '链可读、字节未验证' : '字节已验证';
+          return h('div', { key: 'ln' + i, 'data-kb-lineage-event': ev.event || 'new', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 11, color: ev.bytesVerified === false ? C.danger : C.ink, borderBottom: '1px solid ' + C.borderSoft, paddingBottom: 3 } },
+            h('span', null, '[' + (ev.event || 'new') + '] r' + (ev.sourceRevision ?? ev.revision ?? '?') + ' · ' + (ev.locator || ev.filename || '') + ' · ' + note),
+            h('button', {
+              type: 'button', 'data-kb-lineage-open': String(ev.sourceRevision ?? ev.revision ?? ''),
+              onClick: function () { if (onOpenRevision) onOpenRevision(ev); },
+              style: { fontSize: 10.5, padding: '2px 6px', borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.accent, cursor: 'pointer' }
+            }, '查看原件')
+          );
+        })
+      );
+    }
+
+    function renderArticleEditor(state) {
+      var st = state || {};
+      var draft = st.draft ?? st.content ?? '';
+      var candidates = Array.isArray(st.candidates) ? st.candidates : [];
+      var unverifiable = Array.isArray(st.unverifiable) ? st.unverifiable : [];
+      var conflict = st.conflict || null;
+      return h('div', { 'data-kb-article-editor': '', style: { display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 8px', border: '1px solid ' + C.borderSoft, borderRadius: 9, background: C.card } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 } },
+          h('strong', { style: { fontSize: 12, color: C.ink } }, 'CAML 文章编辑器'),
+          st.revision != null ? h('span', { 'data-kb-article-rev': String(st.revision), style: { fontSize: 10.5, color: C.muted } }, 'r' + st.revision) : null
+        ),
+        conflict ? h('div', { 'data-kb-article-conflict': '', role: 'alert', style: { fontSize: 11, color: C.danger } },
+          '版本冲突（服务端当前 r' + (conflict.currentRevision ?? '?') + '），草稿已保留') : null,
+        h('textarea', {
+          'data-kb-article-input': '', value: draft, rows: 5,
+          onChange: st.onChange || function () {},
+          placeholder: '输入 Markdown / {{@cite ...}} 指令（代码围栏内指令跳过不执行）',
+          style: { fontSize: 11.5, borderRadius: 6, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '5px 7px', resize: 'vertical' }
+        }),
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('button', { type: 'button', 'data-kb-article-propose': '', onClick: st.onPropose, style: { fontSize: 11, padding: '3px 9px', borderRadius: 7, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, cursor: 'pointer' } }, '候选引用核对'),
+          h('button', { type: 'button', 'data-kb-article-apply': '', onClick: st.onApply, style: { fontSize: 11, padding: '3px 9px', borderRadius: 7, border: '1px solid ' + C.accent, background: 'color-mix(in srgb, ' + C.accent + ' 12%, transparent)', color: C.accent, cursor: 'pointer' } }, 'Apply')
+        ),
+        candidates.length > 0 ? h('div', { 'data-kb-article-candidates': '', style: { fontSize: 11, color: C.ink } },
+          candidates.map(function (c, i) { return h('div', { key: 'ac' + i }, '可核引用：' + (c.filename || c.sourceKey) + ' @r' + c.sourceRevision + ' ' + (c.locator || '')); })
+        ) : null,
+        unverifiable.length > 0 ? h('div', { 'data-kb-article-unverifiable': '', style: { fontSize: 11, color: C.danger } },
+          unverifiable.map(function (u, i) { return h('div', { key: 'au' + i }, '【未核】' + (u.ref || '无匹配源')); })
+        ) : null
+      );
+    }
+
+    function LibraryExtensionsPanel(props) {
+      var wikiId = props.wikiId;
+      var wikisSt = useState([]), wikis = wikisSt[0], setWikis = wikisSt[1];
+      var catsSt = useState([]), cats = catsSt[0], setCats = catsSt[1];
+      var selCatsSt = useState([]), selCats = selCatsSt[0], setSelCats = selCatsSt[1];
+      var eventsSt = useState([]), events = eventsSt[0], setEvents = eventsSt[1];
+      var artDraftSt = useState(''), artDraft = artDraftSt[0], setArtDraft = artDraftSt[1];
+      var artRevSt = useState(1), artRev = artRevSt[0], setArtRev = artRevSt[1];
+      var artCandSt = useState([]), artCand = artCandSt[0], setArtCand = artCandSt[1];
+      var artUnvSt = useState([]), artUnv = artUnvSt[0], setArtUnv = artUnvSt[1];
+      var artConfSt = useState(null), artConf = artConfSt[0], setArtConf = artConfSt[1];
+      var msgSt = useState(''), msg = msgSt[0], setMsg = msgSt[1];
+      var refresh = useCallback(function () {
+        api('/wikis/list', { category_ids: selCats }).then(function (d) { setWikis(d.items || []); }).catch(function () {});
+        api('/categories/list', {}).then(function (d) { setCats(d.items || []); }).catch(function () {});
+      }, [selCats]);
+      useEffect(function () { refresh(); }, [refresh]);
+      return h('div', { 'data-kb-p12-w20': '', style: { display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 8 } },
+        renderLibraryManager({
+          wikiId: wikiId, wikis: wikis, categories: cats, selectedCats: selCats,
+          onToggleCat: function (cid) {
+            setSelCats(function (prev) { return prev.indexOf(cid) >= 0 ? prev.filter(function (x) { return x !== cid; }) : prev.concat([cid]); });
+          },
+          onCreateWiki: function () {
+            var name = typeof window !== 'undefined' && window.prompt ? window.prompt('新建知识库名称') : '';
+            if (!name || !name.trim()) return;
+            api('/wikis/create', { name: name.trim() }).then(function () { setMsg('已创建：' + name.trim()); refresh(); }).catch(function (e) { setMsg(String(e.message || e)); });
+          },
+          onRenameWiki: function () {
+            if (!wikiId) return;
+            var name = typeof window !== 'undefined' && window.prompt ? window.prompt('新名称（wiki_id 不变）') : '';
+            if (!name || !name.trim()) return;
+            api('/wikis/rename', { wiki_id: wikiId, name: name.trim() }).then(function () { setMsg('已改名（ID 不变）：' + wikiId); refresh(); }).catch(function (e) { setMsg(String(e.message || e)); });
+          },
+          onForkWiki: function () {
+            if (!wikiId) return;
+            var ok = typeof window !== 'undefined' && window.confirm ? window.confirm('将把当前库（' + wikiId + '）的全部可见快照与关系 fork 为私有副本，确认执行？') : false;
+            if (!ok) return;
+            api('/wikis/fork', { parent_wiki_id: wikiId }).then(function (d) { setMsg('已 Fork 私有副本：' + (d.child_wiki_id || '')); refresh(); }).catch(function (e) { setMsg(String(e.message || e)); });
+          }
+        }),
+        renderLineagePanel(wikiId || '', events, function (ev) {
+          api('/source-history/read', { source_key: ev.sourceKey, revision: ev.sourceRevision }).then(function (d) {
+            setMsg(d.verification_note || ('已读取 r' + d.revision));
+          }).catch(function (e) { setMsg(String(e.message || e)); });
+        }),
+        renderArticleEditor({
+          draft: artDraft, revision: artRev, candidates: artCand, unverifiable: artUnv, conflict: artConf,
+          onChange: function (e) { setArtDraft(e.target.value); },
+          onPropose: function () {
+            api('/article/propose', { wiki_id: wikiId, markdown: artDraft }).then(function (d) {
+              setArtCand(d.candidates || []); setArtUnv(d.unverifiable || []);
+            }).catch(function (e) { setMsg(String(e.message || e)); });
+          },
+          onApply: function () {
+            setArtConf(null);
+            api('/article/apply', { wiki_id: wikiId, markdown: artDraft, current_revision: artRev, expected_revision: artRev, target_text: artDraft, replacement_text: artDraft }).then(function (d) {
+              if (!d.ok && d.code === 'revision_conflict') { setArtConf({ currentRevision: d.currentRevision }); return; }
+              if (d.revision != null) setArtRev(d.revision);
+            }).catch(function (e) { setMsg(String(e.message || e)); });
+          }
+        }),
+        msg ? h('div', { style: { fontSize: 10.5, color: C.muted } }, msg) : null
+      );
+    }
+
     /**
      * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
      * { activeThreadId }（宿主注入；本页不消费会话上下文）。
@@ -1424,6 +1579,7 @@ import ResearchPanel from './research-panel.tsx';
         h(SnapshotPanel,{api}),
         h(WatchPanel,{api}),
         h(BrandingPanel, { api: api, wikiId: wikiId }),
+        h(LibraryExtensionsPanel, { wikiId: wikiId }),
         pageRows,
         h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
         patrolBlock
@@ -1609,6 +1765,9 @@ import ResearchPanel from './research-panel.tsx';
             markSourceReferences: markSourceReferences,
             renderMarkdown: renderMarkdown,
             parseFrontmatterSources: parseFrontmatterSources,
+            renderLibraryManager: renderLibraryManager,
+            renderLineagePanel: renderLineagePanel,
+            renderArticleEditor: renderArticleEditor,
             sources: function () { return JSON.parse(JSON.stringify(recentSourceMap)); },
             upload: function (fileList) {
               if (!debugUploadRef) return false;

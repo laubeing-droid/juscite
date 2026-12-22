@@ -6054,3 +6054,24 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `app.routes.ts` / `modules.ts` 导航单真源与深链/`returnURL` 思路适配进 `shell-source/src/renderer/src/components/Workbench.tsx`（仅浏览器模式启用，过滤密钥参数）、`runtime-request.ts`、`runtime-client.ts`（同源 `fetch`/`EventSource`/HTML `File`/具名 `browser_native_unavailable`）与 `runtime/src/server/http-server.ts`（`marks` 路由后追加静态 `/app`、`/app/*` 供给，防越界，无业务/分权逻辑）。
 - **K0285（仅验收）**：现有 52 家模型服务配置保存/启动通道保持不变，校验只拦截非法输入。
 - 未验证边界：真实 Chrome + Electron 双端同 `caseID` 实机联调、完整 HTTPS 远程部署及逐页插件浏览器镜像挂载均为 `NOT_RUN`。
+
+## P12-W20 语料库实体/分类/挂载/fork＋不可变源版本与血统＋CAML 文章＋摄取来源监视台（A0513 主项＋A0198/A0258/A0448/A0512/A0514/A1254/A1256＋N017＋U0251，2026-12-23）
+
+- **legal-sidecar（Apache-2.0，不得标为 MIT）**：
+  - 上游原许可全文保留于 `plugins/dsh-engine/knowledge/upstream/legal-sidecar/LICENSE.txt` 及 `SOURCE.md`。
+  - 涉及原件：`src/legal-sidecar/knowledge_store.py`（:780-960 / :2375-3042 / :5050-5272）、`knowledge_compiler.py`、`knowledge_cli.py`（:347-451 / :743）。
+  - 适配新建：`plugins/dsh-engine/knowledge/source-history.mjs`（ESM + `node:sqlite`，保留 `source_revision` / `asset_ref(original|extract|judgement)`、不可变字节快照目录、同 hash 幂等、rename/move 分配新 `source_key` 不凭同名合并、`softRemoveSource` 必填 reason、`restoreSource`、`registerDirectory` `partial_success`、`pending_review`/`rejected` 审核隔离、`revokeAssetRef` 与源丢失 `bytesVerified:false` 提示「链可读、字节未验证」）。
+- **OpenContracts（MIT）**：
+  - 上游原许可全文保留于 `plugins/dsh-engine/knowledge/upstream/opencontracts/LICENSE.txt` 及 `SOURCE.md`。
+  - 涉及原件：`corpuses/models.py`（:80 / :140）、`annotations/models.py`（`CorpusReference` :1959-2116）、`documents/models.py`（`IngestionSource` :737-800、`DocumentPath` :820-1022）、`documents/services/ingestion_admin.py`（:39-161）、`tasks/fork_tasks.py`（:47-424）、`llms/tools/core_tools/caml_article.py`（:80 / :296 / :328 / :438）。
+  - 适配新建：`plugins/dsh-engine/knowledge/corpus-article.mjs`（`readArticle` / `proposeCitation` / `applyEdit`，跳过代码围栏与表格内伪指令，绝不执行 `{{@agent}}`，候选逐 ID 核实同库源、唯一子串替换与 revision CAS 拒写保草稿）。
+  - 接线修改：
+    - `plugins/dsh-engine/knowledge/ks/dist/server.mjs`（追加 `wiki_category` / `wiki_category_link` / `wiki_membership` / `wiki_relation` / `wiki_fork` 五表、`SqliteKnowledgeStore` CRUD + 事务级 `forkWiki` 与审计、`createCorpusLibraryRoutes` 挂载）。
+    - `plugins/dsh-engine/knowledge/materials.mjs`（仅末尾与建表处追加 `ingestion_source` / `ingestion_job` 表与 `registerIngestionSource` / `listIngestionSources` / `setSourceActive` / `recordIngestionJob` / `listIngestionJobs` / `retryIngestionJob`；未覆盖 P05-W09/W10 现有函数）。
+    - `plugins/dsh-engine/knowledge/client-api.mjs`（`/upload` 写前登记不可变版本快照；追加 `/wikis/*`、`/categories/*`、`/memberships/*`、`/lineage`、`/source-history/*`、`/article/*`、`/materials/sources*`、`/materials/jobs*` 并带 403/404/409 状态透传）。
+    - `plugins/dsh-engine/knowledge/client/knowledge-client-source.js` + 重建 `knowledge-client.js`（追加 `renderLibraryManager`、`renderLineagePanel`、`renderArticleEditor` 及 `LibraryExtensionsPanel`）。
+    - `plugins/dsh-engine/workspace/client/workspace-client.js` + 重建 `workspace/client/index.js`（追加 `IngestionMonitorTab` 与 `workspace-ingestion-monitor` 侧栏页）。
+    - `plugins/dsh-engine/knowledge/package.json`（`files` 登记 `source-history.mjs`、`corpus-article.mjs`）。
+    - `probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W20', ...)`）。
+- **负向要求（N017）**：不重建订阅/发布平台，导出与分享沿用既有链。
+- **未验证边界**：Electron/EXE 真实 UI 交互启停、真实多人团队授权联调、`probe-b14-knowledge-client.mjs` 中 Electron S*/U* 段、历史 `workspace/video` 9-slot concat / TSX CSS 夹具与 `P09-W06` 标注 sidecar 对接（本包降级为普通材料 ID）。

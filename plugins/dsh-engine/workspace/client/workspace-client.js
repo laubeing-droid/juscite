@@ -3826,7 +3826,86 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('ul', { style: { paddingLeft: 18, fontSize: 12 } },
             receipts.map((r, i) => h('li', { key: i }, `${r.at} · ${r.path || r.from || ''} · ${r.ok ? '成功' : '失败：' + (r.error || '')}`)))))
     }
+    // P12-W20 追加（A1256）：摄取监视页签 IngestionMonitorTab
+    function IngestionMonitorTab() {
+      const [sources, setSources] = useState([])
+      const [sourceFilter, setSourceFilter] = useState('')
+      const [statusFilter, setStatusFilter] = useState('')
+      const [page, setPage] = useState(1)
+      const [data, setData] = useState({ items: [], total: 0, page: 1, pageSize: 20, originalDocCount: 0, derivedCount: 0 })
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const kbCall = async (suffix, body) => {
+        const reqFn = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
+        if (typeof reqFn !== 'function') throw new Error('runtime_bridge_unavailable')
+        const reply = await reqFn('/v1/dsh/plugin-api/api/juscite-knowledge' + suffix, 'POST', JSON.stringify(body || {}))
+        const parsed = reply?.body ? JSON.parse(reply.body) : {}
+        if (!reply?.ok || parsed?.ok === false) throw new Error(parsed?.error || ('HTTP ' + (reply?.status || '')))
+        return parsed
+      }
+      const load = async (targetPage = page) => {
+        setBusy(true); setError('')
+        try {
+          const [sRes, jRes] = await Promise.all([
+            kbCall('/materials/sources', { action: 'list' }),
+            kbCall('/materials/jobs', { sourceId: sourceFilter || undefined, status: statusFilter || undefined, page: targetPage, pageSize: 20 }),
+          ])
+          setSources(Array.isArray(sRes.items) ? sRes.items : [])
+          setData(jRes)
+        } catch (err) {
+          setError(String(err?.message || err))
+        } finally {
+          setBusy(false)
+        }
+      }
+      useEffect(() => { load(page) }, [sourceFilter, statusFilter, page])
+      const retryJob = async (jobId) => {
+        setBusy(true); setError('')
+        try {
+          await kbCall('/materials/jobs/retry', { job_id: jobId })
+          await load(page)
+        } catch (err) {
+          setError(String(err?.message || err))
+          setBusy(false)
+        }
+      }
+      const fmtUnknown = (val, unit = '') => (val === null || val === undefined ? '未知' : `${val}${unit}`)
+      return h('section', { 'data-p12-w20-ingestion-monitor': '', style: { padding: 12, fontSize: 12 } },
+        h('h3', { style: { margin: '0 0 8px' } }, '摄取监视'),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 } },
+          h('select', { value: sourceFilter, onChange: (e) => { setSourceFilter(e.target.value); setPage(1) }, 'aria-label': '来源筛选' },
+            h('option', { value: '' }, '全部来源'),
+            sources.map((s) => h('option', { key: s.id, value: s.id }, `${s.name}${s.active ? '' : '（已停用）'}`))),
+          h('select', { value: statusFilter, onChange: (e) => { setStatusFilter(e.target.value); setPage(1) }, 'aria-label': '状态筛选' },
+            [['', '全部状态'], ['queued', '排队中'], ['running', '运行中'], ['completed', '已完成'], ['failed', '失败'], ['interrupted', '已中断']].map(([v, label]) =>
+              h('option', { key: v, value: v }, label))),
+          h('button', { type: 'button', disabled: busy, onClick: () => load(page) }, busy ? '刷新中…' : '刷新'),
+          h('span', { 'data-ingestion-summary': '' }, `总计 ${data.total ?? 0} · 原件 ${data.originalDocCount ?? 0} · 派生 ${data.derivedCount ?? 0}`)),
+        error && h('p', { role: 'alert', style: { color: 'var(--ds-danger, #c43c35)' } }, error),
+        h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 11.5 } },
+          h('thead', null, h('tr', null, ['来源', '批次', '文件', '版本', '状态', '页数', '尺寸', '起止', '耗时', '错误', '操作'].map((t) =>
+            h('th', { key: t, style: { textAlign: 'left', borderBottom: '1px solid var(--ds-border)', padding: 4 } }, t)))),
+          h('tbody', null, (data.items || []).map((row) => h('tr', { key: row.id, 'data-ingestion-job-status': row.status },
+            h('td', { style: { padding: 4 } }, row.source_id),
+            h('td', { style: { padding: 4 } }, row.batch_id),
+            h('td', { style: { padding: 4 } }, row.filename || row.doc_id),
+            h('td', { style: { padding: 4 } }, row.version),
+            h('td', { style: { padding: 4 } }, row.status),
+            h('td', { style: { padding: 4 } }, fmtUnknown(row.pages)),
+            h('td', { style: { padding: 4 } }, fmtUnknown(row.bytes, ' B')),
+            h('td', { style: { padding: 4 } }, `${row.started_at || '未知'} ~ ${row.finished_at || '未知'}`),
+            h('td', { style: { padding: 4 } }, fmtUnknown(row.duration_ms, ' ms')),
+            h('td', { style: { padding: 4 } }, row.error || ''),
+            h('td', { style: { padding: 4 } }, row.status === 'failed'
+              ? h('button', { type: 'button', 'data-ingestion-retry': row.id, disabled: busy, onClick: () => retryJob(row.id) }, '重试')
+              : '—'))))),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' } },
+          h('button', { type: 'button', disabled: busy || page <= 1, onClick: () => setPage(page - 1) }, '上一页'),
+          h('span', null, `第 ${data.page || page} 页`),
+          h('button', { type: 'button', disabled: busy || (page * (data.pageSize || 20)) >= (data.total || 0), onClick: () => setPage(page + 1) }, '下一页')))
+    }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-devices', id: 'workspace-devices', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '设备与同步', order: 4 }, () => h(DevicesSettingsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }

@@ -29,6 +29,8 @@
     "search-feedback.mjs",
     "qa",
     "materials.mjs",
+    "source-history.mjs",
+    "corpus-article.mjs",
     "sources.js",
     "research.mjs",
     "ima-source.mjs",

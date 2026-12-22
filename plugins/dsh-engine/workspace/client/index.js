@@ -16282,7 +16282,112 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       )
     );
   }
+  function IngestionMonitorTab() {
+    const [sources, setSources] = useState28([]);
+    const [sourceFilter, setSourceFilter] = useState28("");
+    const [statusFilter, setStatusFilter] = useState28("");
+    const [page3, setPage] = useState28(1);
+    const [data, setData] = useState28({ items: [], total: 0, page: 1, pageSize: 20, originalDocCount: 0, derivedCount: 0 });
+    const [busy, setBusy] = useState28(false);
+    const [error, setError] = useState28("");
+    const kbCall = async (suffix, body) => {
+      const reqFn = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+      if (typeof reqFn !== "function") throw new Error("runtime_bridge_unavailable");
+      const reply = await reqFn("/v1/dsh/plugin-api/api/juscite-knowledge" + suffix, "POST", JSON.stringify(body || {}));
+      const parsed = reply?.body ? JSON.parse(reply.body) : {};
+      if (!reply?.ok || parsed?.ok === false) throw new Error(parsed?.error || "HTTP " + (reply?.status || ""));
+      return parsed;
+    };
+    const load = async (targetPage = page3) => {
+      setBusy(true);
+      setError("");
+      try {
+        const [sRes, jRes] = await Promise.all([
+          kbCall("/materials/sources", { action: "list" }),
+          kbCall("/materials/jobs", { sourceId: sourceFilter || void 0, status: statusFilter || void 0, page: targetPage, pageSize: 20 })
+        ]);
+        setSources(Array.isArray(sRes.items) ? sRes.items : []);
+        setData(jRes);
+      } catch (err) {
+        setError(String(err?.message || err));
+      } finally {
+        setBusy(false);
+      }
+    };
+    useEffect27(() => {
+      load(page3);
+    }, [sourceFilter, statusFilter, page3]);
+    const retryJob = async (jobId) => {
+      setBusy(true);
+      setError("");
+      try {
+        await kbCall("/materials/jobs/retry", { job_id: jobId });
+        await load(page3);
+      } catch (err) {
+        setError(String(err?.message || err));
+        setBusy(false);
+      }
+    };
+    const fmtUnknown = (val, unit = "") => val === null || val === void 0 ? "\u672A\u77E5" : `${val}${unit}`;
+    return h24(
+      "section",
+      { "data-p12-w20-ingestion-monitor": "", style: { padding: 12, fontSize: 12 } },
+      h24("h3", { style: { margin: "0 0 8px" } }, "\u6444\u53D6\u76D1\u89C6"),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 } },
+        h24(
+          "select",
+          { value: sourceFilter, onChange: (e) => {
+            setSourceFilter(e.target.value);
+            setPage(1);
+          }, "aria-label": "\u6765\u6E90\u7B5B\u9009" },
+          h24("option", { value: "" }, "\u5168\u90E8\u6765\u6E90"),
+          sources.map((s) => h24("option", { key: s.id, value: s.id }, `${s.name}${s.active ? "" : "\uFF08\u5DF2\u505C\u7528\uFF09"}`))
+        ),
+        h24(
+          "select",
+          { value: statusFilter, onChange: (e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }, "aria-label": "\u72B6\u6001\u7B5B\u9009" },
+          [["", "\u5168\u90E8\u72B6\u6001"], ["queued", "\u6392\u961F\u4E2D"], ["running", "\u8FD0\u884C\u4E2D"], ["completed", "\u5DF2\u5B8C\u6210"], ["failed", "\u5931\u8D25"], ["interrupted", "\u5DF2\u4E2D\u65AD"]].map(([v, label2]) => h24("option", { key: v, value: v }, label2))
+        ),
+        h24("button", { type: "button", disabled: busy, onClick: () => load(page3) }, busy ? "\u5237\u65B0\u4E2D\u2026" : "\u5237\u65B0"),
+        h24("span", { "data-ingestion-summary": "" }, `\u603B\u8BA1 ${data.total ?? 0} \xB7 \u539F\u4EF6 ${data.originalDocCount ?? 0} \xB7 \u6D3E\u751F ${data.derivedCount ?? 0}`)
+      ),
+      error && h24("p", { role: "alert", style: { color: "var(--ds-danger, #c43c35)" } }, error),
+      h24(
+        "table",
+        { style: { width: "100%", borderCollapse: "collapse", fontSize: 11.5 } },
+        h24("thead", null, h24("tr", null, ["\u6765\u6E90", "\u6279\u6B21", "\u6587\u4EF6", "\u7248\u672C", "\u72B6\u6001", "\u9875\u6570", "\u5C3A\u5BF8", "\u8D77\u6B62", "\u8017\u65F6", "\u9519\u8BEF", "\u64CD\u4F5C"].map((t) => h24("th", { key: t, style: { textAlign: "left", borderBottom: "1px solid var(--ds-border)", padding: 4 } }, t)))),
+        h24("tbody", null, (data.items || []).map((row10) => h24(
+          "tr",
+          { key: row10.id, "data-ingestion-job-status": row10.status },
+          h24("td", { style: { padding: 4 } }, row10.source_id),
+          h24("td", { style: { padding: 4 } }, row10.batch_id),
+          h24("td", { style: { padding: 4 } }, row10.filename || row10.doc_id),
+          h24("td", { style: { padding: 4 } }, row10.version),
+          h24("td", { style: { padding: 4 } }, row10.status),
+          h24("td", { style: { padding: 4 } }, fmtUnknown(row10.pages)),
+          h24("td", { style: { padding: 4 } }, fmtUnknown(row10.bytes, " B")),
+          h24("td", { style: { padding: 4 } }, `${row10.started_at || "\u672A\u77E5"} ~ ${row10.finished_at || "\u672A\u77E5"}`),
+          h24("td", { style: { padding: 4 } }, fmtUnknown(row10.duration_ms, " ms")),
+          h24("td", { style: { padding: 4 } }, row10.error || ""),
+          h24("td", { style: { padding: 4 } }, row10.status === "failed" ? h24("button", { type: "button", "data-ingestion-retry": row10.id, disabled: busy, onClick: () => retryJob(row10.id) }, "\u91CD\u8BD5") : "\u2014")
+        )))
+      ),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 8, alignItems: "center" } },
+        h24("button", { type: "button", disabled: busy || page3 <= 1, onClick: () => setPage(page3 - 1) }, "\u4E0A\u4E00\u9875"),
+        h24("span", null, `\u7B2C ${data.page || page3} \u9875`),
+        h24("button", { type: "button", disabled: busy || page3 * (data.pageSize || 20) >= (data.total || 0), onClick: () => setPage(page3 + 1) }, "\u4E0B\u4E00\u9875")
+      )
+    );
+  }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h24(ManagedMaterialsPanel));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-ingestion-monitor", id: "workspace-ingestion-monitor", scope: "application", category: "materials", label: "\u6444\u53D6\u76D1\u89C6", order: 12 }, () => h24(IngestionMonitorTab));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-devices", id: "workspace-devices", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u8BBE\u5907\u4E0E\u540C\u6B65", order: 4 }, () => h24(DevicesSettingsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };

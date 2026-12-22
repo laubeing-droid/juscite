@@ -27,6 +27,9 @@ import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { readSnapshot, importCatalogSnapshot, setCatalogItemDisabled, catalogSummary, catalogState } from './legal-snapshot.mjs';
 import { buildQueryReceipt, verifyQueryReceipt } from './receipts.mjs';
 import { generateLocalIcon, generateAiIcon, generateReadmeCandidate, parseBrandingState } from './branding.mjs';
+import { createSourceHistoryService } from './source-history.mjs';
+import { readArticle, proposeCitation, applyEdit } from './corpus-article.mjs';
+import { registerIngestionSource, listIngestionSources, setSourceActive, listIngestionJobs, retryIngestionJob } from './materials.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +83,35 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     if (files.length === 0) return json({ ok: false, error: 'knowledge_client_api: files 需为非空数组' }, 400);
     if (files.length > 10) return json({ ok: false, error: `knowledge_client_api: 单批 ≤10 文件（got ${files.length}）；请分批` }, 400);
     const wikiId = await ks.ensureWiki(typeof body.wiki_id === 'string' ? body.wiki_id : undefined);
+    // P12-W20 (A0258): register immutable source version snapshots BEFORE /wiki/raw/write.
+    const registeredRevisions = [];
+    try {
+      const historySvc = getSourceHistory();
+      for (const f of files) {
+        const fname = String(f?.filename ?? '');
+        const enc = f?.encoding === 'base64' ? 'base64' : 'utf8';
+        const rawBytes = Buffer.from(String(f?.content ?? ''), enc);
+        if (fname) {
+          const rec = historySvc.registerSourceVersion(wikiId, fname, rawBytes, {
+            renamedFrom: body.renamed_from || undefined,
+            movedFrom: body.moved_from || undefined,
+            originId: body.origin_id || undefined,
+            caseId: body.case_id || undefined,
+            pendingReview: body.pending_review === true,
+          });
+          registeredRevisions.push(rec);
+          if (!rec.idempotent && rec.status === 'active') {
+            await ks.call('/memberships/sync-latest', {
+              doc_id: rec.sourceKey,
+              source_key: rec.sourceKey,
+              filename: rec.filename,
+              revision: rec.sourceRevision,
+              content_hash: rec.contentHash,
+            }).catch(() => {});
+          }
+        }
+      }
+    } catch { /* 源版本登记异常不阻塞既有上传主流程 */ }
     await ks.call('/wiki/raw/write', {
       team_id: 'local',
       wiki_id: wikiId,
@@ -95,6 +127,7 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
       wiki_id: wikiId,
       uploaded: files.length,
       files: files.map((f) => ({ filename: String(f?.filename ?? ''), ok: true })),
+      ...(registeredRevisions.length > 0 ? { revisions: registeredRevisions } : {}),
       status: queued.status ?? null,
       queued: queued.queued === true,
       note: '蒸馏为异步任务：status 路由轮询 wiki.status=ready 后可检索。',
@@ -596,6 +629,290 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     return json({ ok: true, wiki_id: wikiId, accepted: true, summary: updated?.summary ?? text, branding_state: parseBrandingState(updated?.branding_state) || nextState });
   });
 
+  // ---- P12-W20 追加面（A0513/A0448/A0512/A0514/A0258/A0198/A1254/A1256）----
+  let sourceHistorySvc = null;
+  const getSourceHistory = () => {
+    if (!sourceHistorySvc) {
+      sourceHistorySvc = createSourceHistoryService({
+        dataDir: ks.cfg?.dataDir || join(process.cwd(), '.knowledge-data'),
+        dbPath: ks.cfg?.dbPath || undefined,
+      });
+    }
+    return sourceHistorySvc;
+  };
+  const ingestionTarget = () => (materials ?? { dataDir: ks.cfg?.dataDir || join(process.cwd(), '.knowledge-data') });
+  const statusFromErr = (err) => {
+    if (Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599) return err.status;
+    const msg = String(err?.message ?? err ?? '');
+    const m = /^ks_http_(\d{3})\b/.exec(msg);
+    if (m) return Number(m[1]);
+    if (/conflict/i.test(msg)) return 409;
+    if (/not found/i.test(msg)) return 404;
+    if (/forbidden|unauthorized/i.test(msg)) return 403;
+    return 400;
+  };
+  const errResp = (err) => json({
+    ok: false,
+    code: err?.code ?? undefined,
+    error: err instanceof Error ? err.message : String(err),
+  }, statusFromErr(err));
+  const checkWikiAuthorized = async (wikiId, body = {}, request) => {
+    if (!wikiId || !String(wikiId).trim()) return { ok: false, status: 400, code: 'wiki_id_required', error: 'wiki_id 必填' };
+    // Explicit authorized_wiki_ids list or options hook (supports tests & team ACL).
+    const explicitAllowed = Array.isArray(body.authorized_wiki_ids) ? body.authorized_wiki_ids
+      : Array.isArray(options.authorizedWikiIds) ? options.authorizedWikiIds : null;
+    if (explicitAllowed && !explicitAllowed.includes(wikiId)) {
+      return { ok: false, status: 403, code: 'wiki_forbidden', error: `无权访问知识库：${wikiId}` };
+    }
+    const list = await ks.call('/wiki/list', { team_id: 'local', limit: 200 });
+    const row = (list.items ?? []).find((w) => w.wiki_id === wikiId);
+    if (!row) return { ok: false, status: 404, code: 'wiki_not_found', error: `知识库不存在：${wikiId}` };
+    const reqUser = request?.headers?.get?.('x-juscite-user') || body.user_id || null;
+    if (row.visibility === 'private' && reqUser && row.owner_user_id && row.owner_user_id !== reqUser) {
+      return { ok: false, status: 403, code: 'wiki_forbidden', error: `无权操作私有知识库：${wikiId}` };
+    }
+    return { ok: true, row };
+  };
+  const wikiGuard = (fn) => async (request) => {
+    try { return await fn(request); } catch (err) { return errResp(err); }
+  };
+
+  const wikisList = wikiGuard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    return json({ ok: true, ...(await ks.call('/wikis/list', { team_id: 'local', ...body })) });
+  });
+  const wikisCreate = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const name = String(body.name ?? '').trim();
+    if (!name) return json({ ok: false, code: 'wiki_name_required', error: 'name 必填' }, 400);
+    const data = await ks.call('/wiki/create', { team_id: 'local', name, source_type: body.source_type, source_url: body.source_url });
+    return json({ ok: true, ...data }, 201);
+  });
+  const wikisRename = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const auth = await checkWikiAuthorized(body.wiki_id, body, request);
+    if (!auth.ok) return json({ ok: false, code: auth.code, error: auth.error }, auth.status);
+    return json({ ok: true, ...(await ks.call('/wikis/rename', { wiki_id: body.wiki_id, name: body.name })) });
+  });
+  const wikisFork = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const parentId = body.parent_wiki_id ?? body.wiki_id;
+    const auth = await checkWikiAuthorized(parentId, body, request);
+    if (!auth.ok) return json({ ok: false, code: auth.code, error: auth.error }, auth.status);
+    return json({ ok: true, ...(await ks.call('/wikis/fork', { team_id: 'local', ...body, parent_wiki_id: parentId })) }, 201);
+  });
+  const categoriesRoute = (action) => wikiGuard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    if (body.wiki_id && action !== 'list') {
+      const auth = await checkWikiAuthorized(body.wiki_id, body, request);
+      if (!auth.ok) return json({ ok: false, code: auth.code, error: auth.error }, auth.status);
+    }
+    return json({ ok: true, ...(await ks.call(`/categories/${action}`, { team_id: 'local', ...body })) }, action === 'create' ? 201 : 200);
+  });
+  const membershipsRoute = (action) => wikiGuard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    if (body.wiki_id) {
+      const auth = await checkWikiAuthorized(body.wiki_id, body, request);
+      if (!auth.ok) return json({ ok: false, code: auth.code, error: auth.error }, auth.status);
+    }
+    const data = await ks.call(`/memberships/${action}`, body);
+    if (action === 'list' && Array.isArray(data?.items)) {
+      const hist = getSourceHistory();
+      data.items = data.items.map((m) => {
+        const revs = (() => {
+          try { return hist.listLineage(m.doc_id, { includeAncestors: false }); } catch { return []; }
+        })();
+        if (m.mode === 'pinned') {
+          const pinnedEv = revs.find((r) => Number(r.sourceRevision) === Number(m.revision));
+          return {
+            ...m,
+            effective_revision: Number(m.revision),
+            latest_revision: Number(m.revision),
+            has_update: false,
+            updates: [],
+            ...(pinnedEv ? { content_hash: pinnedEv.contentHash, pinned_bytes_verified: pinnedEv.bytesVerified } : {}),
+          };
+        }
+        const activeRevs = revs.filter((r) => r.status !== 'rejected' && !r.removedReason);
+        if (activeRevs.length === 0) return m;
+        const latest = activeRevs[activeRevs.length - 1];
+        const updates = activeRevs.filter((r) => Number(r.sourceRevision) > Number(m.revision)).map((r) => ({
+          source_key: r.sourceKey,
+          revision: Number(r.sourceRevision),
+          content_hash: r.contentHash,
+          event: r.event,
+          created_at: r.createdAt,
+        }));
+        return {
+          ...m,
+          effective_revision: Math.max(Number(m.revision), Number(latest.sourceRevision)),
+          latest_revision: Number(latest.sourceRevision),
+          latest_content_hash: latest.contentHash,
+          has_update: updates.length > 0,
+          updates,
+        };
+      });
+    }
+    return json({ ok: true, ...data }, action === 'add' ? 201 : 200);
+  });
+  const lineageRoute = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const sourceKey = String(body.source_key ?? body.sourceKey ?? '').trim();
+    if (!sourceKey) return json({ ok: false, code: 'source_key_required', error: 'source_key 必填' }, 400);
+    const events = getSourceHistory().listLineage(sourceKey, { includeAncestors: body.include_ancestors !== false });
+    return json({ ok: true, source_key: sourceKey, events });
+  });
+  const sourceHistoryRegister = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const auth = await checkWikiAuthorized(body.wiki_id, body, request);
+    if (!auth.ok) return json({ ok: false, code: auth.code, error: auth.error }, auth.status);
+    const enc = body.encoding === 'base64' ? 'base64' : 'utf8';
+    const bytes = Buffer.from(String(body.content ?? ''), enc);
+    const rec = getSourceHistory().registerSourceVersion(body.wiki_id, body.filename, bytes, {
+      sourceKey: body.source_key,
+      renamedFrom: body.renamed_from,
+      movedFrom: body.moved_from,
+      originId: body.origin_id,
+      caseId: body.case_id,
+      title: body.title,
+      kind: body.kind,
+      locator: body.locator,
+      assetId: body.asset_id,
+      pendingReview: body.pending_review === true,
+    });
+    let followLatestUpdated = [];
+    if (!rec.idempotent && rec.status === 'active') {
+      const sync = await ks.call('/memberships/sync-latest', {
+        doc_id: body.doc_id || rec.sourceKey,
+        source_key: rec.sourceKey,
+        filename: rec.filename,
+        revision: rec.sourceRevision,
+        content_hash: rec.contentHash,
+      }).catch(() => null);
+      if (Array.isArray(sync?.updated)) followLatestUpdated = sync.updated;
+    }
+    return json({ ok: true, ...rec, follow_latest_updated: followLatestUpdated }, rec.idempotent ? 200 : 201);
+  });
+  const sourceHistoryRead = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const rec = getSourceHistory().readSourceRevisionBytes(body.source_key ?? body.sourceKey, body.revision);
+    return json({
+      ok: true,
+      source_key: rec.sourceKey,
+      revision: rec.sourceRevision,
+      filename: rec.filename,
+      content_hash: rec.contentHash,
+      bytes_verified: rec.bytesVerified,
+      verification_note: rec.verificationNote,
+      content: rec.bytes ? rec.bytes.toString('utf8') : null,
+      content_base64: rec.bytes ? rec.bytes.toString('base64') : null,
+    });
+  });
+  const sourceHistoryRemove = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const res = getSourceHistory().softRemoveSource(body.source_key ?? body.sourceKey, body.reason);
+    return json(res);
+  });
+  const sourceHistoryRestore = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    return json(getSourceHistory().restoreSource(body.source_key ?? body.sourceKey, body.reason));
+  });
+  const sourceHistoryReview = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    return json({ ok: true, ...getSourceHistory().reviewSourceRevision({
+      sourceKey: body.source_key ?? body.sourceKey,
+      revision: body.revision,
+      decision: body.decision,
+      reason: body.reason,
+    }) });
+  });
+  const articleRead = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    let md = typeof body.markdown === 'string' ? body.markdown : (typeof body.content === 'string' ? body.content : '');
+    let docId = body.doc_id ?? null;
+    let revision = body.revision ?? null;
+    if (!md && docId && process.env.JUSCITE_RUNTIME_URL) {
+      const docRes = await businessRequest('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id=' + encodeURIComponent(docId), undefined, request.headers, request.signal);
+      md = String(docRes?.document?.content ?? docRes?.content ?? '');
+      revision = docRes?.document?.revision ?? docRes?.revision ?? revision;
+    }
+    const parsed = readArticle(md);
+    return json({ ok: true, doc_id: docId, revision, ...parsed });
+  });
+  const articlePropose = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const sources = Array.isArray(body.sources) ? body.sources : [];
+    const result = await proposeCitation(body.markdown ?? body.content ?? '', sources, {
+      wikiId: body.wiki_id ?? null,
+      queryText: body.query_text,
+      requestedRefs: body.requested_refs,
+      limit: body.limit,
+      readRaw: body.wiki_id ? async ({ wikiId, filename }) => {
+        const res = await ks.call('/wiki/raw/read', { team_id: 'local', wiki_id: wikiId, filenames: [filename] });
+        const item = (res.items ?? [])[0];
+        if (!item || item.error) return { missing: true };
+        return { content: item.content ?? item.text ?? '' };
+      } : null,
+    });
+    return json({ ok: true, ...result });
+  });
+  const articleApply = wikiGuard(async (request) => {
+    const body = await readBody(request);
+    const docId = body.doc_id ?? null;
+    const docsClient = docId && process.env.JUSCITE_RUNTIME_URL ? {
+      updateDocument: async ({ id, content, expected_revision }) => {
+        const res = await businessRequest('/v1/dsh/plugin-api/api/juscite-docs/documents/update', {
+          id, content, expected_revision,
+        }, request.headers, request.signal);
+        return res?.document ?? res;
+      },
+    } : null;
+    const result = await applyEdit({
+      docId,
+      content: String(body.markdown ?? body.content ?? ''),
+      currentRevision: body.current_revision,
+      targetText: String(body.target_text ?? body.targetText ?? ''),
+      replacementText: String(body.replacement_text ?? body.replacementText ?? ''),
+      expectedRevision: body.expected_revision ?? body.expectedRevision,
+      sources: Array.isArray(body.sources) ? body.sources : undefined,
+      wikiId: body.wiki_id ?? null,
+      docsClient,
+    });
+    return json(result, result.status ?? (result.ok ? 200 : 400));
+  });
+  const materialsSourcesRoute = wikiGuard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    const action = String(body.action ?? 'list');
+    const target = ingestionTarget();
+    if (action === 'create') {
+      const src = registerIngestionSource(target, body);
+      return json({ ok: true, source: src }, 201);
+    }
+    if (action === 'activate' || action === 'deactivate') {
+      const active = action === 'activate' ? body.active !== false : false;
+      const src = setSourceActive(target, body.id ?? body.name, active);
+      return json({ ok: true, source: src });
+    }
+    const items = listIngestionSources(target, { activeOnly: body.activeOnly === true });
+    return json({ ok: true, items, total: items.length });
+  });
+  const materialsJobsRoute = wikiGuard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    const target = ingestionTarget();
+    if (body.action === 'retry') {
+      const job = retryIngestionJob(target, body.job_id ?? body.id);
+      return json({ ok: true, job });
+    }
+    const res = listIngestionJobs(target, {
+      sourceId: body.sourceId ?? body.source_id,
+      status: body.status,
+      owner: body.owner,
+      page: body.page ?? 1,
+      pageSize: body.pageSize ?? body.page_size ?? 20,
+    });
+    return json({ ok: true, ...res });
+  });
+
   return [
     { path: `${BASE}/branding/status`, methods: ['GET', 'HEAD', 'POST'], requestBody: 'buffered', fetch: brandingStatus },
     route('/branding/run', brandingRun),
@@ -704,5 +1021,43 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     route('/regulatory-watch/run', watchRoute('run')),
     route('/regulatory-watch/report', watchRoute('report')),
     route('/regulatory-watch/coverage', watchRoute('coverage')),
+    // P12-W20 追加路由
+    route('/wikis/list', wikisList),
+    route('/wikis/create', wikisCreate),
+    route('/wikis/rename', wikisRename),
+    route('/wikis/fork', wikisFork),
+    route('/categories/list', categoriesRoute('list')),
+    route('/categories/create', categoriesRoute('create')),
+    route('/categories/update', categoriesRoute('update')),
+    route('/categories/delete', categoriesRoute('delete')),
+    route('/categories/link', categoriesRoute('link')),
+    route('/categories/unlink', categoriesRoute('unlink')),
+    route('/memberships/list', membershipsRoute('list')),
+    route('/memberships/add', membershipsRoute('add')),
+    route('/memberships/move', membershipsRoute('move')),
+    route('/memberships/remove', membershipsRoute('remove')),
+    route('/lineage', lineageRoute),
+    route('/source-history/register', sourceHistoryRegister),
+    route('/source-history/read', sourceHistoryRead),
+    route('/source-history/remove', sourceHistoryRemove),
+    route('/source-history/restore', sourceHistoryRestore),
+    route('/source-history/review', sourceHistoryReview),
+    route('/article/read', articleRead),
+    route('/article/propose', articlePropose),
+    route('/article/apply', articleApply),
+    route('/materials/sources', materialsSourcesRoute),
+    route('/materials/sources/create', wikiGuard(async (req) => {
+      const body = await readBody(req);
+      return json({ ok: true, source: registerIngestionSource(ingestionTarget(), body) }, 201);
+    })),
+    route('/materials/sources/activate', wikiGuard(async (req) => {
+      const body = await readBody(req);
+      return json({ ok: true, source: setSourceActive(ingestionTarget(), body.id ?? body.name, body.active !== false) });
+    })),
+    route('/materials/jobs', materialsJobsRoute),
+    route('/materials/jobs/retry', wikiGuard(async (req) => {
+      const body = await readBody(req);
+      return json({ ok: true, job: retryIngestionJob(ingestionTarget(), body.job_id ?? body.id) });
+    })),
   ];
 }

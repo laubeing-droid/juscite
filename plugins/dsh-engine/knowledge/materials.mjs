@@ -89,6 +89,45 @@ CREATE TABLE IF NOT EXISTS material_job_steps(
 CREATE INDEX IF NOT EXISTS idx_material_steps_job ON material_job_steps(job_id);
 `;
 
+/* ── P12-W20 追加（A1256）：IngestionSource 来源目录与摄取批次作业分页表
+   （适配自 OpenContracts documents/models.py:737-800 与 ingestion_admin.py:39-161，MIT）。
+   不建外部爬虫、不删已成历史 job、未知 pages/bytes 保持 NULL 不补 0。── */
+export const INGESTION_DDL = `
+CREATE TABLE IF NOT EXISTS ingestion_source(
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL UNIQUE,
+ type TEXT NOT NULL DEFAULT 'manual',
+ config_ref TEXT,
+ active INTEGER NOT NULL DEFAULT 1,
+ creator TEXT NOT NULL DEFAULT 'local',
+ note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ingestion_job(
+ id TEXT PRIMARY KEY,
+ source_id TEXT NOT NULL,
+ batch_id TEXT NOT NULL,
+ doc_owner TEXT NOT NULL DEFAULT 'local',
+ doc_id TEXT NOT NULL,
+ filename TEXT NOT NULL DEFAULT '',
+ version TEXT NOT NULL DEFAULT '1',
+ pages INTEGER,
+ bytes INTEGER,
+ status TEXT NOT NULL DEFAULT 'queued',
+ started_at TEXT,
+ finished_at TEXT,
+ duration_ms INTEGER,
+ error TEXT,
+ attempt INTEGER NOT NULL DEFAULT 1,
+ is_derived INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ingestion_job_source ON ingestion_job(source_id, status);
+CREATE INDEX IF NOT EXISTS idx_ingestion_job_batch ON ingestion_job(batch_id);
+`;
+
 /** 失败保因截断上限（源 doc_tasks.py 消费的 MAX_PROCESSING_ERROR_LENGTH=5000 同语义） */
 export const MATERIAL_JOB_ERROR_MAX = 5000;
 /** 分批调和批内上限（源 reconcile_stuck_documents fetch cap+1 探测 capped 同语义） */
@@ -201,6 +240,7 @@ export function openMaterialsDatabase(config = {}) {
     db.exec(FTS_DDL);
     db.exec(MATERIAL_INDEX_STATE_DDL);
     db.exec(MATERIAL_JOBS_DDL);
+    db.exec(INGESTION_DDL);
     // 暂停状态/完成状态写面装配（indexingPausedState / indexingCompletionNotifier 消费）
     setPausedStateDatabase(db);
     setIndexingCompletionStateWriter(() => {
@@ -1406,6 +1446,13 @@ export function createMaterialService(options = {}) {
         resumeMaterialJob,
         completeMaterialJob,
         materialJobStatus,
+        // P12-W20 (A1256) ingestion source catalog & job monitor
+        registerIngestionSource: (input) => registerIngestionSource(getDb(), input),
+        listIngestionSources: (opts) => listIngestionSources(getDb(), opts),
+        setSourceActive: (idOrName, active) => setSourceActive(getDb(), idOrName, active),
+        recordIngestionJob: (input) => recordIngestionJob(getDb(), input),
+        listIngestionJobs: (opts) => listIngestionJobs(getDb(), opts),
+        retryIngestionJob: (jobId) => retryIngestionJob(getDb(), jobId),
         close,
         /** 诊断面：模型目录与 SparseEncoder（sourceManager_adapter 注入面） */
         __diagnostics: {
@@ -1417,4 +1464,204 @@ export function createMaterialService(options = {}) {
     // 装配：sparseEmbedding.encodeSparseForChunk 经 materials.encode 取稀疏
     setMaterialsService(service);
     return service;
+}
+
+/* ── P12-W20 追加导出（A1256）：IngestionSource 与摄取监视分页/重试纯函数 ── */
+
+function resolveIngestionDb(target) {
+    if (target && typeof target.prepare === 'function') {
+        target.exec(INGESTION_DDL);
+        return { db: target, close: () => {} };
+    }
+    if (target && typeof target.scanDatabase === 'function') {
+        const d = target.scanDatabase();
+        d.exec(INGESTION_DDL);
+        return { db: d, close: () => {} };
+    }
+    const db = openMaterialsDatabase(typeof target === 'string' ? { dataDir: target } : (target ?? {}));
+    return { db, close: () => db.close() };
+}
+
+function mapSourceRow(r) {
+    if (!r) return null;
+    return {
+        id: r.id,
+        name: r.name,
+        type: r.type,
+        config_ref: r.config_ref ?? null,
+        active: Boolean(r.active),
+        creator: r.creator,
+        note: r.note ?? '',
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    };
+}
+
+function mapIngestionJobRow(r) {
+    if (!r) return null;
+    return {
+        id: r.id,
+        source_id: r.source_id,
+        batch_id: r.batch_id,
+        doc_owner: r.doc_owner,
+        doc_id: r.doc_id,
+        filename: r.filename ?? '',
+        version: r.version ?? '1',
+        pages: r.pages === null || r.pages === undefined ? null : Number(r.pages),
+        bytes: r.bytes === null || r.bytes === undefined ? null : Number(r.bytes),
+        status: r.status,
+        started_at: r.started_at ?? null,
+        finished_at: r.finished_at ?? null,
+        duration_ms: r.duration_ms === null || r.duration_ms === undefined ? null : Number(r.duration_ms),
+        error: r.error ?? null,
+        attempt: Number(r.attempt ?? 1),
+        is_derived: Boolean(r.is_derived),
+        retryable: r.status === 'failed' || r.status === 'interrupted',
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    };
+}
+
+/** 登记摄取来源（唯一名冲突具名 409；登记不自动 crawl/外发）。 */
+export function registerIngestionSource(target, input = {}) {
+    const name = String(input?.name ?? '').trim();
+    if (!name) throw namedError('ingestion_source_name_required', '来源名称 name 必填', 400);
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const dup = db.prepare('SELECT id FROM ingestion_source WHERE name = ?').get(name);
+        if (dup) throw namedError('ingestion_source_conflict', `摄取来源名称已存在：${name}`, 409);
+        const now = new Date().toISOString();
+        const id = input.id ? String(input.id).trim() : `src_${generateId()}`;
+        const type = String(input.type ?? 'manual').trim() || 'manual';
+        const configRef = input.config_ref ?? input.configRef ?? null;
+        const creator = String(input.creator ?? 'local').trim() || 'local';
+        const note = String(input.note ?? '').trim();
+        const active = input.active === false ? 0 : 1;
+        db.prepare(`INSERT INTO ingestion_source(id,name,type,config_ref,active,creator,note,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?)`)
+            .run(id, name, type, configRef == null ? null : String(configRef), active, creator, note, now, now);
+        return mapSourceRow(db.prepare('SELECT * FROM ingestion_source WHERE id = ?').get(id));
+    } finally {
+        close();
+    }
+}
+
+/** 列摄取来源（可选 activeOnly）。 */
+export function listIngestionSources(target, { activeOnly = false } = {}) {
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const sql = activeOnly
+            ? 'SELECT * FROM ingestion_source WHERE active = 1 ORDER BY created_at DESC, name ASC'
+            : 'SELECT * FROM ingestion_source ORDER BY created_at DESC, name ASC';
+        return db.prepare(sql).all().map(mapSourceRow);
+    } finally {
+        close();
+    }
+}
+
+/** 停用/启用摄取来源：setSourceActive(target, idOrName, false) 只停用，不删行不删 job。 */
+export function setSourceActive(target, idOrName, active) {
+    const key = String(idOrName ?? '').trim();
+    if (!key) throw namedError('ingestion_source_id_required', '来源 id 或 name 必填', 400);
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const now = new Date().toISOString();
+        const flag = active ? 1 : 0;
+        const info = db.prepare('UPDATE ingestion_source SET active = ?, updated_at = ? WHERE id = ? OR name = ?')
+            .run(flag, now, key, key);
+        if (Number(info.changes) === 0) throw namedError('ingestion_source_not_found', `未找到摄取来源：${key}`, 404);
+        return mapSourceRow(db.prepare('SELECT * FROM ingestion_source WHERE id = ? OR name = ?').get(key, key));
+    } finally {
+        close();
+    }
+}
+
+/** 记录一条摄取作业（pages/bytes 未知保 null，不补 0；derived 标记用于区分原件数）。 */
+export function recordIngestionJob(target, input = {}) {
+    const sourceId = String(input.source_id ?? input.sourceId ?? '').trim();
+    if (!sourceId) throw namedError('ingestion_job_source_required', 'sourceId 必填', 400);
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const now = new Date().toISOString();
+        const id = input.id ? String(input.id).trim() : `job_${generateId()}`;
+        const batchId = String(input.batch_id ?? input.batchId ?? `batch_${generateId()}`);
+        const docOwner = String(input.doc_owner ?? input.docOwner ?? 'local');
+        const docId = String(input.doc_id ?? input.docId ?? id);
+        const filename = String(input.filename ?? '');
+        const version = String(input.version ?? '1');
+        const pages = input.pages === undefined || input.pages === null ? null : Number(input.pages);
+        const bytes = input.bytes === undefined || input.bytes === null ? null : Number(input.bytes);
+        const status = String(input.status ?? 'queued');
+        const startedAt = input.started_at ?? input.startedAt ?? null;
+        const finishedAt = input.finished_at ?? input.finishedAt ?? null;
+        const durationMs = input.duration_ms ?? input.durationMs ?? (
+            startedAt && finishedAt ? Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) : null
+        );
+        const error = input.error == null ? null : String(input.error);
+        const isDerived = input.is_derived || input.isDerived ? 1 : 0;
+        db.prepare(`INSERT INTO ingestion_job(
+            id,source_id,batch_id,doc_owner,doc_id,filename,version,pages,bytes,
+            status,started_at,finished_at,duration_ms,error,attempt,is_derived,created_at,updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+            .run(id, sourceId, batchId, docOwner, docId, filename, version, pages, bytes,
+                status, startedAt, finishedAt, durationMs, error, isDerived, now, now);
+        return mapIngestionJobRow(db.prepare('SELECT * FROM ingestion_job WHERE id = ?').get(id));
+    } finally {
+        close();
+    }
+}
+
+/** 分页查询摄取作业（未知 pages/bytes 返 null；failed/interrupted 标 retryable:true；
+ *  originalDocCount 不计派生 summary 行）。 */
+export function listIngestionJobs(target, { sourceId, status, owner, page = 1, pageSize = 20 } = {}) {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeSize = Math.max(1, Math.min(200, Number(pageSize) || 20));
+    const offset = (safePage - 1) * safeSize;
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const where = [];
+        const params = [];
+        if (sourceId) { where.push('source_id = ?'); params.push(String(sourceId)); }
+        if (status) { where.push('status = ?'); params.push(String(status)); }
+        if (owner) { where.push('doc_owner = ?'); params.push(String(owner)); }
+        const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const totalRow = db.prepare(`SELECT COUNT(*) AS n FROM ingestion_job ${clause}`).get(...params);
+        const origRow = db.prepare(`SELECT COUNT(*) AS n FROM ingestion_job ${clause ? clause + ' AND' : 'WHERE'} is_derived = 0`).get(...params);
+        const derivedRow = db.prepare(`SELECT COUNT(*) AS n FROM ingestion_job ${clause ? clause + ' AND' : 'WHERE'} is_derived = 1`).get(...params);
+        const items = db.prepare(
+            `SELECT * FROM ingestion_job ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
+        ).all(...params, safeSize, offset).map(mapIngestionJobRow);
+        return {
+            items,
+            total: Number(totalRow?.n ?? 0),
+            page: safePage,
+            pageSize: safeSize,
+            originalDocCount: Number(origRow?.n ?? 0),
+            derivedCount: Number(derivedRow?.n ?? 0),
+        };
+    } finally {
+        close();
+    }
+}
+
+/** 仅重试失败或中断的摄取作业（不影响其他行；running/completed 具名 409）。 */
+export function retryIngestionJob(target, jobId) {
+    const id = String(jobId ?? '').trim();
+    if (!id) throw namedError('ingestion_job_id_required', 'jobId 必填', 400);
+    const { db, close } = resolveIngestionDb(target);
+    try {
+        const row = db.prepare('SELECT * FROM ingestion_job WHERE id = ?').get(id);
+        if (!row) throw namedError('ingestion_job_not_found', `未找到摄取作业：${id}`, 404);
+        if (row.status !== 'failed' && row.status !== 'interrupted') {
+            throw namedError('ingestion_job_not_retryable', `仅失败或中断的作业可重试（当前状态：${row.status}）`, 409);
+        }
+        const now = new Date().toISOString();
+        db.prepare(`UPDATE ingestion_job
+            SET status = 'queued', error = NULL, attempt = attempt + 1, updated_at = ?
+            WHERE id = ? AND status IN ('failed', 'interrupted')`)
+            .run(now, id);
+        return mapIngestionJobRow(db.prepare('SELECT * FROM ingestion_job WHERE id = ?').get(id));
+    } finally {
+        close();
+    }
 }
