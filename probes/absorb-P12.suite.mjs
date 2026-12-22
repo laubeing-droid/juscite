@@ -7934,3 +7934,245 @@ section('P12-W21', '文书标注标签体系＋智能标签 search-or-create＋�
     await rig.close()
   }
 })
+
+section('P12-W81', 'QQ 渠道＋元宝渠道（独立 SDK/原 adapter 接 A1302 共用宿主）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, existsSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { YUANBAO_TOOL_NAMES } = await import('../plugins/dsh-engine/workspace/channels/yuanbao-tools.js')
+  const { createChannelWorker } = await import('../plugins/dsh-engine/workspace/channels/worker.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p12-w81-'))
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  try {
+    // 0) 资产/许可/worker 分发表/客户端产物检查
+    const chDir = join(process.cwd(), 'plugins/dsh-engine/workspace/channels')
+    assert.equal(existsSync(join(chDir, 'upstream/qqbot_agent_sdk/LICENSE')), true)
+    assert.equal(existsSync(join(chDir, 'upstream/qqbot_agent_sdk/SOURCE.md')), true)
+    assert.equal(existsSync(join(chDir, 'upstream/yuanbao/LICENSE')), true)
+    assert.equal(existsSync(join(chDir, 'upstream/yuanbao/SOURCE.md')), true)
+    const worker = createChannelWorker({ assertOutbound: () => {} })
+    assert.equal(typeof worker.qqbot?.begin, 'function')
+    assert.equal(typeof worker.qqbot?.send, 'function')
+    assert.equal(typeof worker.yuanbao?.begin, 'function')
+    const clientBundle = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.match(clientBundle, /qqbot/i)
+    assert.match(clientBundle, /yuanbao/i)
+
+    // 1) 真实 rig 注册五工具 + 绑定授权拒越界 + 空贴纸拒发
+    const wsTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace')
+    for (const name of YUANBAO_TOOL_NAMES) {
+      assert.ok(wsTools.some((t) => t.name === name), `missing registered tool ${name}`)
+    }
+    // 未绑定会话执行 yb_send_dm 必须具名拒绝
+    await assert.rejects(
+      () => rig.tool('yb_send_dm', { chat_id: 'group-arbitrary', text: 'hi' }, 'juscite.bridge.juscite-workspace'),
+      /channel_scope_denied|channel_thread_required/,
+    )
+    // yb_search_sticker 可正常读内置目录
+    const searchRes = await rig.tool('yb_search_sticker', { query: '比心', limit: 5 }, 'juscite.bridge.juscite-workspace')
+    assert.ok(searchRes !== undefined)
+
+    // 2) Python 端到端合成测试：QQ 独立 SDK 适配器 + 元宝适配器（含重启恢复/多页/ACK 双检/按钮一次性/零悬挂）
+    const pyScript = `
+import json, sys, tempfile, time, struct
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(chDir)})
+from qqbot import create_qq_account, chunk_text
+from yuanbao import create_yuanbao_account
+
+tmp = Path(${JSON.stringify(box)})
+
+# === QQ A1048 ===
+qa = create_qq_account(account_id='qq_a', app_id='1001', client_secret='sec-a', state_dir=str(tmp / 'qq'), bot_user_id='bot-a')
+qb = create_qq_account(account_id='qq_b', app_id='1002', client_secret='sec-b', state_dir=str(tmp / 'qq'), bot_user_id='bot-b')
+
+# READY / RESUMED / HEARTBEAT / DISCONNECT
+assert qa.handle_ws_frame('READY', {'session_id': 'sess-1', 'intents': 123, 'user': {'username': 'BotA'}}, seq=10)['kind'] == 'ready'
+assert qa.handle_ws_frame('HEARTBEAT', {}, seq=11)['count'] == 1
+assert qa.handle_ws_frame('DISCONNECT', {}, seq=11)['kind'] == 'disconnect'
+assert qa.handle_ws_frame('RESUMED', {}, seq=12)['kind'] == 'resumed'
+
+# C2C / GROUP / GUILD / DM + attachment + echo + unknown
+c2c = qa.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'm1', 'content': '你好', 'timestamp': '2026-01-01T00:00:00Z', 'author': {'user_openid': 'u-same'}, 'attachments': [{'url': 'https://example.com/a.pdf', 'filename': 'a.pdf', 'content_type': 'application/pdf', 'size': 10}]}, seq=13)
+assert c2c['accepted'] and c2c['event']['chatScope'] == 'c2c' and len(c2c['event']['attachments']) == 1
+grp = qa.handle_ws_frame('GROUP_AT_MESSAGE_CREATE', {'id': 'm2', 'content': '<@!bot-a> 群消息', 'timestamp': '2026-01-01T00:00:01Z', 'group_openid': 'g-1', 'author': {'member_openid': 'u-1'}}, seq=14)
+assert grp['accepted'] and grp['event']['chatScope'] == 'group'
+gld = qa.handle_ws_frame('GUILD_AT_MESSAGE_CREATE', {'id': 'm3', 'content': '<@!bot-a> 频道', 'timestamp': '2026-01-01T00:00:02Z', 'channel_id': 'ch-1', 'author': {'id': 'u-2'}}, seq=15)
+assert gld['accepted'] and gld['event']['chatScope'] == 'guild'
+dm = qa.handle_ws_frame('DIRECT_MESSAGE_CREATE', {'id': 'm4', 'content': '私信', 'timestamp': '2026-01-01T00:00:03Z', 'guild_id': 'gd-1', 'author': {'id': 'u-3'}}, seq=16)
+assert dm['accepted'] and dm['event']['chatScope'] == 'dm'
+
+# Unknown event & bot echo rejected
+assert qa.handle_ws_frame('UNKNOWN_FUTURE_EVENT', {'id': 'u1'}, seq=17)['accepted'] is False
+assert qa.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'echo1', 'content': 'hi', 'timestamp': 't', 'author': {'user_openid': 'bot-a'}}, seq=18)['reason'] == 'bot_echo_filtered'
+
+# Duplicate message_id dropped; same text NEW message_id kept; same chatId on account B does NOT collide
+assert qa.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'm1', 'content': '你好', 'timestamp': 't', 'author': {'user_openid': 'u-same'}}, seq=19)['reason'] == 'duplicate_message_id'
+assert qa.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'm1-new', 'content': '你好', 'timestamp': 't', 'author': {'user_openid': 'u-same'}}, seq=20)['accepted'] is True
+assert qb.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'm1', 'content': '你好', 'timestamp': 't', 'author': {'user_openid': 'u-same'}}, seq=1)['accepted'] is True
+
+# Restart recovery: WSSessionStore & inbox_seen persist across restart
+qa.stop()
+qa2 = create_qq_account(account_id='qq_a', app_id='1001', client_secret='sec-a', state_dir=str(tmp / 'qq'))
+assert qa2.session_store.get('1001').session_id == 'sess-1'
+assert qa2.handle_ws_frame('C2C_MESSAGE_CREATE', {'id': 'm1', 'content': 'replay', 'timestamp': 't', 'author': {'user_openid': 'u-same'}})['reason'] == 'duplicate_message_id'
+assert 'sec-a' not in json.dumps(qa2.status())
+
+# 5000-char chunking + timeout -> unknown (no retry)
+sent_calls = []
+def ok_transport(idx, cid, body):
+    sent_calls.append((idx, len(body)))
+    return {'ok': True, 'message_id': f'out-{idx}'}
+long_res = qa2.send_text_chunked(chat_id='u-same', text='甲' * 5000, transport=ok_transport)
+assert long_res['status'] == 'sent' and long_res['totalChunks'] == 3 and [x[0] for x in sent_calls] == [0, 1, 2]
+to_calls = []
+def timeout_transport(idx, cid, body):
+    to_calls.append(idx)
+    if idx == 1:
+        raise TimeoutError('socket timeout')
+    return {'ok': True, 'message_id': f'ok-{idx}'}
+to_res = qa2.send_text_chunked(chat_id='u-same', text='乙' * 5000, transport=timeout_transport)
+assert to_res['status'] == 'unknown' and to_calls == [0, 1]
+
+# Attachments: only selected uploaded; partial receipt
+uploaded_ids = []
+def mock_upload(item):
+    uploaded_ids.append(item['id'])
+    return {'ok': item['id'] != 'f1', 'message_id': 'msg-' + item['id'], 'error': 'presign_failed'}
+att_res = qa2.send_attachments(
+    selected_files=[{'id': 'f0', 'selected': False}, {'id': 'f1', 'selected': True}, {'id': 'f2', 'selected': True}],
+    uploader=mock_upload,
+)
+assert uploaded_ids == ['f1', 'f2'] and att_res['status'] == 'partial'
+
+# Button approval ticket binding: single-use, expired, forwarded, invalid option
+qa2.approvals.issue(ticket_id='tk1', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c1', version=1, ttl_sec=60)
+assert qa2.approvals.redeem(ticket_id='tk1', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c1', version=1, decision='allow-always')['error'] == 'approval_option_rejected'
+assert qa2.approvals.redeem(ticket_id='tk1', account_id='qq_a', chat_id='u-other', sender='u-other', call_id='c1', version=1, decision='allow-once')['error'] == 'approval_binding_mismatch'
+assert qa2.approvals.redeem(ticket_id='tk1', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c1', version=1, decision='allow-once')['ok'] is True
+assert qa2.approvals.redeem(ticket_id='tk1', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c1', version=1, decision='allow-once')['error'] == 'approval_already_consumed'
+qa2.approvals.issue(ticket_id='tk-exp', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c2', version=1, ttl_sec=1)
+qa2.approvals._tickets['tk-exp'].expires_at = time.time() - 5
+assert qa2.approvals.redeem(ticket_id='tk-exp', account_id='qq_a', chat_id='u-same', sender='u-same', call_id='c2', version=1, decision='allow-once')['error'] == 'approval_expired'
+qa2.stop()
+
+# === Yuanbao A1049 ===
+ya = create_yuanbao_account(account_id='yb_a', bot_id='bot-1', token='tok-a', state_dir=str(tmp / 'yb'))
+yb = create_yuanbao_account(account_id='yb_b', bot_id='bot-2', token='tok-b', state_dir=str(tmp / 'yb'))
+assert ya.token_cache_dir != yb.token_cache_dir
+
+# AUTH_BIND fail (head.status=0 but protobuf business code=999!) vs success
+biz_err_pb = bytes([0x08, 0xe7, 0x07, 0x12, 0x03]) + b'err'  # field 1=999, field 2='err'
+assert ya.handle_auth_bind({'head': {'status': 0}, 'data': biz_err_pb})['ok'] is False
+assert ya.handle_auth_bind({'head': {'status': 0}})['ok'] is True
+assert ya.handle_ping_pong()['heartbeats'] == 1
+assert ya.handle_reconnect()['connected'] is True
+
+# T05 push dedupe & zero auto-DM on group messages
+p1 = ya.handle_inbound_push({'messageId': 'yb-m1', 'chatType': 'group', 'chatId': 'g100', 'sender': 'u1', 'text': 'hello', 'seq': 5})
+assert p1['accepted'] and p1['autoDmTriggered'] is False
+assert ya.handle_inbound_push({'messageId': 'yb-m1', 'chatType': 'group', 'chatId': 'g100', 'sender': 'u1', 'text': 'hello', 'seq': 5})['reason'] == 'duplicate_push'
+assert ya.status()['autoDmCount'] == 0
+assert yb.handle_inbound_push({'messageId': 'yb-m1', 'chatType': 'group', 'chatId': 'g100', 'sender': 'u1', 'text': 'hello', 'seq': 1})['accepted'] is True
+
+# Restart recovery for Yuanbao cursor & dedupe
+ya.stop()
+ya2 = create_yuanbao_account(account_id='yb_a', bot_id='bot-1', token='tok-a', state_dir=str(tmp / 'yb'))
+assert ya2.status()['cursor'] == 5
+assert ya2.handle_inbound_push({'messageId': 'yb-m1', 'chatType': 'group', 'chatId': 'g100', 'sender': 'u1', 'text': 'dup', 'seq': 6})['reason'] == 'duplicate_push'
+assert 'tok-a' not in json.dumps(ya2.status())
+
+# 450 members across 3 pages; page 2 failure -> partial; stuck offset -> partial; None -> failed vs empty -> complete
+all_members = [{'user_id': f'u{i}', 'nickname': '张三' if i in (1, 2) else f'成员{i}'} for i in range(450)]
+def fetch_ok(gc, offset, limit):
+    chunk = all_members[offset:offset + limit]
+    return {'members': chunk, 'next_offset': offset + len(chunk), 'is_complete': offset + len(chunk) >= 450}
+m_ok = ya2.list_all_group_members('g100', fetch_ok)
+assert m_ok['ok'] is True and m_ok['status'] == 'complete' and m_ok['total'] == 450 and m_ok['coveredPages'] == [0, 1, 2]
+
+def fetch_p2_fail(gc, offset, limit):
+    if offset == 200:
+        return None
+    return {'members': all_members[offset:offset + limit], 'next_offset': offset + limit, 'is_complete': False}
+m_p2 = ya2.list_all_group_members('g100', fetch_p2_fail)
+assert m_p2['ok'] is False and m_p2['status'] == 'partial' and m_p2['total'] == 200 and len(m_p2['failedPages']) == 1
+
+def fetch_stuck(gc, offset, limit):
+    return {'members': all_members[:10], 'next_offset': 0, 'is_complete': False}
+m_stuck = ya2.list_all_group_members('g100', fetch_stuck)
+assert m_stuck['ok'] is False and m_stuck['status'] == 'partial' and m_stuck['failedPages'][0]['error'] == 'offset_not_advancing'
+
+m_fail_none = ya2.list_all_group_members('g100', lambda gc, o, l: None)
+assert m_fail_none['ok'] is False and m_fail_none['status'] == 'failed' and m_fail_none['isEmpty'] is False
+m_empty = ya2.list_all_group_members('g100', lambda gc, o, l: {'members': [], 'is_complete': True})
+assert m_empty['ok'] is True and m_empty['status'] == 'complete' and m_empty['isEmpty'] is True
+
+# Duplicate nickname vs explicit user_id
+dup_rec = ya2.resolve_recipient(all_members, name='张三')
+assert dup_rec['ok'] is False and dup_rec['error'] == 'ambiguous_nickname' and len(dup_rec['candidates']) == 2
+exp_rec = ya2.resolve_recipient(all_members, user_id='u2')
+assert exp_rec['ok'] is True and exp_rec['userId'] == 'u2' and exp_rec['resolution'] == 'explicit_user_id'
+
+# Long DM chunking + WS status=0 biz code!=0 + malformed ACK + batch partial
+dm_bad_biz = ya2.send_dm_chunked(target_user_id='u2', text='丙' * 2000, transport=lambda i, t, b: {'head': {'status': 0}, 'data': biz_err_pb})
+assert dm_bad_biz['ok'] is False and dm_bad_biz['status'] == 'failed'
+dm_bad_ack = ya2.send_dm_chunked(target_user_id='u2', text='短消息', transport=lambda i, t, b: {'head': {'status': 0}, 'data': b'\\x80'})
+assert dm_bad_ack['ok'] is False and dm_bad_ack['status'] == 'failed'
+dm_ok = ya2.send_dm_chunked(target_user_id='u2', text='丁' * 4000, transport=lambda i, t, b: {'head': {'status': 0, 'msg_id': f'yb-{i}'}})
+assert dm_ok['ok'] is True and dm_ok['totalChunks'] == 3
+
+batch_res = ya2.send_batch(
+    items=[{'id': 'f1', 'kind': 'media', 'selectedArtifact': True}, {'id': 'f2', 'kind': 'media', 'selectedArtifact': True}],
+    transport=lambda it: {'head': {'status': 500}} if it['id'] == 'f1' else {'head': {'status': 0, 'msg_id': 'yb-ok'}},
+)
+assert batch_res['ok'] is False and batch_res['status'] == 'partial'
+
+# Sticker search & empty param refusal (no random send)
+hits = ya2.search_stickers('比心', limit=5)
+assert len(hits) >= 1 and hits[0]['name'] == '比心'
+assert ya2.build_sticker_payload('')['error'] == 'sticker_required_no_random'
+st_ok = ya2.build_sticker_payload('比心')
+assert st_ok['ok'] is True and st_ok['msgBody'][0]['msg_type'] == 'TIMFaceElem'
+
+ya2.stop()
+yb.stop()
+print('P12_W81_PY_OK')
+`
+    const pyRes = spawnSync('py', ['-X', 'utf8', '-c', pyScript], { encoding: 'utf8' })
+    assert.equal(pyRes.status, 0, `python probe failed:\nSTDOUT:${pyRes.stdout}\nSTDERR:${pyRes.stderr}`)
+    assert.match(pyRes.stdout, /P12_W81_PY_OK/)
+
+    // 3) 真实 stdio JSON-lines 子进程验证（qqbot.py / yuanbao.py 独立进程，无悬挂线程）
+    const qqProc = spawnSync('py', ['-X', 'utf8', join(chDir, 'qqbot.py')], {
+      input: [
+        JSON.stringify({ op: 'init', accountId: 'proc_qq', appId: '9999', clientSecret: 's', stateDir: join(box, 'proc') }),
+        JSON.stringify({ op: 'status' }),
+        JSON.stringify({ op: 'stop' }),
+      ].join('\n') + '\n',
+      encoding: 'utf8',
+    })
+    assert.equal(qqProc.status, 0, qqProc.stderr)
+    const qqLines = qqProc.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l))
+    assert.equal(qqLines[2].stopped, true)
+
+    const ybProc = spawnSync('py', ['-X', 'utf8', join(chDir, 'yuanbao.py')], {
+      input: [
+        JSON.stringify({ op: 'init', accountId: 'proc_yb', botId: 'b1', token: 't', stateDir: join(box, 'proc') }),
+        JSON.stringify({ op: 'build_sticker', sticker: '' }),
+        JSON.stringify({ op: 'stop' }),
+      ].join('\n') + '\n',
+      encoding: 'utf8',
+    })
+    assert.equal(ybProc.status, 0, ybProc.stderr)
+    const ybLines = ybProc.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l))
+    assert.equal(ybLines[1].error, 'sticker_required_no_random')
+    assert.equal(ybLines[2].stopped, true)
+  } finally {
+    await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

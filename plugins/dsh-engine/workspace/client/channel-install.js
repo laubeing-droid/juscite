@@ -2,7 +2,7 @@ import {createElement as h,useEffect,useRef,useState} from 'react'
 import {QRCodeSVG} from 'qrcode.react'
 
 const row=(...children)=>h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBlock:8}},...children)
-const label={feishu:'飞书 / Lark',weixin:'微信 iLink 机器人账号',qq:'QQ 机器人'}
+const label={feishu:'飞书 / Lark',weixin:'微信 iLink 机器人账号',qq:'QQ 机器人',qqbot:'QQ 独立 SDK 机器人',yuanbao:'腾讯元宝「派」'}
 const states={turned:'已转回合',replaced:'已另建待核件',partial:'部分完成',ready:'已启用',disabled:'未启用',needs_reconnect:'需重新连接',starting:'正在申请二维码',waiting:'等待扫码',applying:'正在保存凭据',expired:'二维码已过期',cancelled:'已取消',error:'配对失败',unknown:'发送结果未知，请先在平台核对',pending:'待审批',candidate:'待处理来件',sent:'平台已收件',failed:'失败',rejected:'已拒绝',sending:'发送中'}
 async function call(path,input){
   const res=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/channels/'+path,
@@ -56,7 +56,7 @@ export function ChannelInstall({activeThreadId:threadId,onSelectThread}){
   async function install(start){
     if(start){cancel();setJob({status:'starting'});reset()}
     const attempt=epoch.current
-    const data=start?{provider,isLark:lark,appId:app.current?.value,appSecret:secret.current?.value}:
+    const data=start?{provider,isLark:lark,appId:app.current?.value,botId:app.current?.value,appSecret:secret.current?.value,token:secret.current?.value}:
       {provider,jobId:job.id,pin:pin.current?.value}
     if(secret.current)secret.current.value=''
     if(pin.current)pin.current.value=''
@@ -86,9 +86,11 @@ export function ChannelInstall({activeThreadId:threadId,onSelectThread}){
     row(h('select',{'aria-label':'选择平台',disabled:busy,value:provider,onChange:e=>{cancel();choose(e.target.value);setJob(null)}},
       Object.entries(label).map(([key,name])=>h('option',{key,value:key},name))),
       provider==='feishu'&&h('label',null,h('input',{type:'checkbox',checked:lark,disabled:busy||waiting,onChange:e=>region(e.target.checked)}),'国际版 Lark'),
-      provider==='qq'&&h('label',null,'QQ 开放平台 AppID ',h('input',{ref:app,autoComplete:'off'})),
-      provider==='qq'&&h('label',null,'AppSecret ',h('input',{ref:secret,type:'password',autoComplete:'new-password'})),
-      button(provider==='qq'?'核验 QQ 凭据':waiting?'更换二维码':'安装配对',()=>run(()=>install(true))),
+      (provider==='qq'||provider==='qqbot')&&h('label',null,'QQ 开放平台 AppID ',h('input',{ref:app,autoComplete:'off'})),
+      (provider==='qq'||provider==='qqbot')&&h('label',null,'AppSecret ',h('input',{ref:secret,type:'password',autoComplete:'new-password'})),
+      provider==='yuanbao'&&h('label',null,'元宝 BotID ',h('input',{ref:app,autoComplete:'off'})),
+      provider==='yuanbao'&&h('label',null,'AUTH_BIND Token ',h('input',{ref:secret,type:'password',autoComplete:'new-password'})),
+      button(provider==='qq'||provider==='qqbot'?'核验 QQ 凭据':provider==='yuanbao'?'核验元宝配置':waiting?'更换二维码':'安装配对',()=>run(()=>install(true))),
       waiting&&button('查询配对状态',()=>run(()=>install(false))),
       (waiting||job?.status==='starting')&&h('button',{type:'button',onClick:()=>{cancel();setJob({status:'cancelled'})}},'取消配对')),
     waiting&&seconds>0&&row(h(QRCodeSVG,{value:job.url,size:168,marginSize:3}),

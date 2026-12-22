@@ -1777,7 +1777,7 @@ init_define_import_meta_env();
 var import_react6 = require("react");
 var import_qrcode = require("qrcode.react");
 var row3 = (...children) => (0, import_react6.createElement)("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBlock: 8 } }, ...children);
-var label = { feishu: "\u98DE\u4E66 / Lark", weixin: "\u5FAE\u4FE1 iLink \u673A\u5668\u4EBA\u8D26\u53F7", qq: "QQ \u673A\u5668\u4EBA" };
+var label = { feishu: "\u98DE\u4E66 / Lark", weixin: "\u5FAE\u4FE1 iLink \u673A\u5668\u4EBA\u8D26\u53F7", qq: "QQ \u673A\u5668\u4EBA", qqbot: "QQ \u72EC\u7ACB SDK \u673A\u5668\u4EBA", yuanbao: "\u817E\u8BAF\u5143\u5B9D\u300C\u6D3E\u300D" };
 var states = { turned: "\u5DF2\u8F6C\u56DE\u5408", replaced: "\u5DF2\u53E6\u5EFA\u5F85\u6838\u4EF6", partial: "\u90E8\u5206\u5B8C\u6210", ready: "\u5DF2\u542F\u7528", disabled: "\u672A\u542F\u7528", needs_reconnect: "\u9700\u91CD\u65B0\u8FDE\u63A5", starting: "\u6B63\u5728\u7533\u8BF7\u4E8C\u7EF4\u7801", waiting: "\u7B49\u5F85\u626B\u7801", applying: "\u6B63\u5728\u4FDD\u5B58\u51ED\u636E", expired: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F", cancelled: "\u5DF2\u53D6\u6D88", error: "\u914D\u5BF9\u5931\u8D25", unknown: "\u53D1\u9001\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u5728\u5E73\u53F0\u6838\u5BF9", pending: "\u5F85\u5BA1\u6279", candidate: "\u5F85\u5904\u7406\u6765\u4EF6", sent: "\u5E73\u53F0\u5DF2\u6536\u4EF6", failed: "\u5931\u8D25", rejected: "\u5DF2\u62D2\u7EDD", sending: "\u53D1\u9001\u4E2D" };
 async function call3(path, input2) {
   const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
@@ -1858,7 +1858,7 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
       reset();
     }
     const attempt = epoch.current;
-    const data = start ? { provider, isLark: lark, appId: app.current?.value, appSecret: secret.current?.value } : { provider, jobId: job.id, pin: pin.current?.value };
+    const data = start ? { provider, isLark: lark, appId: app.current?.value, botId: app.current?.value, appSecret: secret.current?.value, token: secret.current?.value } : { provider, jobId: job.id, pin: pin.current?.value };
     if (secret.current) secret.current.value = "";
     if (pin.current) pin.current.value = "";
     const { job: next } = await call3(start ? "install/qr" : "install/poll", data);
@@ -1900,9 +1900,11 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
         Object.entries(label).map(([key2, name]) => (0, import_react6.createElement)("option", { key: key2, value: key2 }, name))
       ),
       provider === "feishu" && (0, import_react6.createElement)("label", null, (0, import_react6.createElement)("input", { type: "checkbox", checked: lark, disabled: busy || waiting, onChange: (e) => region(e.target.checked) }), "\u56FD\u9645\u7248 Lark"),
-      provider === "qq" && (0, import_react6.createElement)("label", null, "QQ \u5F00\u653E\u5E73\u53F0 AppID ", (0, import_react6.createElement)("input", { ref: app, autoComplete: "off" })),
-      provider === "qq" && (0, import_react6.createElement)("label", null, "AppSecret ", (0, import_react6.createElement)("input", { ref: secret, type: "password", autoComplete: "new-password" })),
-      button13(provider === "qq" ? "\u6838\u9A8C QQ \u51ED\u636E" : waiting ? "\u66F4\u6362\u4E8C\u7EF4\u7801" : "\u5B89\u88C5\u914D\u5BF9", () => run(() => install(true))),
+      (provider === "qq" || provider === "qqbot") && (0, import_react6.createElement)("label", null, "QQ \u5F00\u653E\u5E73\u53F0 AppID ", (0, import_react6.createElement)("input", { ref: app, autoComplete: "off" })),
+      (provider === "qq" || provider === "qqbot") && (0, import_react6.createElement)("label", null, "AppSecret ", (0, import_react6.createElement)("input", { ref: secret, type: "password", autoComplete: "new-password" })),
+      provider === "yuanbao" && (0, import_react6.createElement)("label", null, "\u5143\u5B9D BotID ", (0, import_react6.createElement)("input", { ref: app, autoComplete: "off" })),
+      provider === "yuanbao" && (0, import_react6.createElement)("label", null, "AUTH_BIND Token ", (0, import_react6.createElement)("input", { ref: secret, type: "password", autoComplete: "new-password" })),
+      button13(provider === "qq" || provider === "qqbot" ? "\u6838\u9A8C QQ \u51ED\u636E" : provider === "yuanbao" ? "\u6838\u9A8C\u5143\u5B9D\u914D\u7F6E" : waiting ? "\u66F4\u6362\u4E8C\u7EF4\u7801" : "\u5B89\u88C5\u914D\u5BF9", () => run(() => install(true))),
       waiting && button13("\u67E5\u8BE2\u914D\u5BF9\u72B6\u6001", () => run(() => install(false))),
       (waiting || job?.status === "starting") && (0, import_react6.createElement)("button", { type: "button", onClick: () => {
         cancel();

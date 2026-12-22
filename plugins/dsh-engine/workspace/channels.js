@@ -130,7 +130,7 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
   }
   async function install(action,input,owner,req){
     const {provider}=input
-    if(!['feishu','weixin','qq'].includes(provider)||!worker[provider])fail('channel_provider_unavailable',503)
+    if(!['feishu','weixin','qq','qqbot','yuanbao'].includes(provider)||!worker[provider])fail('channel_provider_unavailable',503)
     if(action==='qr'){
       for(const old of jobs.values())if(old.owner===owner&&old.provider===provider&&!terminal.has(old.status))end(old,'cancelled')
       const j={id:randomUUID(),provider,owner,status:'starting',accountId:randomUUID(),controller:new AbortController(),expiresAt:now()+timeoutMs}
@@ -532,7 +532,12 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
     }
     fail('channel_action_unavailable')
   }
-  return {handle,close(){
+  const resolveYuanbaoBinding=(threadId)=>{
+    if(!threadId)return null
+    const row=get("SELECT id,peer,caseId,sourceVersion FROM channel_accounts WHERE provider='yuanbao' AND threadBinding=? AND status='ready' ORDER BY createdAt DESC LIMIT 1",threadId)
+    return row?{accountId:row.id,peer:row.peer,caseId:row.caseId,sourceVersion:row.sourceVersion}:null
+  }
+  return {handle,resolveYuanbaoBinding,close(){
     shutdown.abort()
     for(const job of jobs.values())end(job,'cancelled')
     close()

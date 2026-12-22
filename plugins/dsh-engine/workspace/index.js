@@ -1243,6 +1243,7 @@ import { registerBrowserTool } from './browser.js'
 import { registerComputerUse } from './computer-use.js'
 import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import {createChannelsService,mountChannelRoutes} from './channels.js'
+import { registerYuanbaoTools } from './channels/yuanbao-tools.js'
 import {createCommunityService, mountCommunityRoutes} from './community.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createCloudDrivesService, mountCloudRoutes } from './cloud-drives.js'
@@ -2416,7 +2417,10 @@ export async function apply(ctx, config = {}) {
   registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,dataDir,controllers:config.browserControllers,network:config.browserNetwork})
   registerComputerUse(ctx, { apiRoute, json, access })
   const auditOutbound=mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
-  mountChannelRoutes(ctx,{apiRoute,json,service:createChannelsService({...connection,materials,sessions,auditOutbound,requestOwner:loopback,authorize,access})})
+  const channelsService=createChannelsService({...connection,materials,sessions,auditOutbound,requestOwner:loopback,authorize,access})
+  mountChannelRoutes(ctx,{apiRoute,json,service:channelsService})
+  // P12-W81（A1049）：元宝五工具登记（只读常驻，send 类 on-request，绑定 exec.threadId）。
+  registerYuanbaoTools(ctx,{service:channelsService,defineTool})
   const citationsService = createCitationsService({ readWorkspacePath })
   apiRoute('/documents/locate',['POST'],async request=>json(await researchService.locateExcerpt(
     await request.json(),new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)))

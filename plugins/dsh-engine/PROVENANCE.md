@@ -5870,3 +5870,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 * A0495（设备同步，个人多设备）：取复制原件自 case-ref（20261206_克隆/case-board，**PolyForm-Noncommercial-1.0.0**，不得标为 MIT）：src-tauri/src/device_sync/{mod.rs,net.rs,source.rs,store.rs,workspace.rs} 与根 LICENSE 逐字节复制至 plugins/dsh-engine/workspace/upstream/case-ref-device-sync/（附 SOURCE.md）。按 2026-12-14 主审改口，同目录新增独立编写的 Node 26 隐藏子进程 worker.mjs（标准 HChaCha20 + Node 26 内置 chacha20-poly1305 实现真实 XChaCha20-Poly1305 AEAD，零外部依赖；JSON-lines 协议；完整实现四处主力/副约束、2MiB 分块续传与 .part 截断恢复、SHA-256 校验、同名异内容保留、冲突 packet 与墓碑遇编辑保编辑、DTO 路径/密钥剔除）及协调服务 plugins/dsh-engine/workspace/device-sync.js。
 * A0555（局域网设备配对，移动端）：**只引用文件**参照 R5-billing-ref-受控会话/openapi.json（无许可文件，零代码复制）。实现落在 plugins/dsh-engine/workspace/devices.js（原子单用配对码 CAS、SHA-256 哈希令牌、零 runtime bearer 泄露、显式启用仅监听 127.0.0.1:0 只读回环页、撤销立即失效）。
 * 接线：plugins/dsh-engine/workspace/webhooks.js 单处发前 isAutomationOwner() 复核；plugins/dsh-engine/workspace/index.js、package.json、client/workspace-client.js 与重建产物 client/index.js。
+
+## P12-W81 QQ 渠道＋元宝渠道（独立 SDK/原 adapter 接 A1302 共用宿主）（A1048/A1049，2026-12-23）
+
+- **tencent-connect/qqbot-agent-sdk @ `6163b5dc979a2f12379b1916805009075008c3c3`（MIT）**：
+  - 整目录原样复制 `src/qqbot_agent_sdk/` + `tests/` + `LICENSE` + `SOURCE.json` → `plugins/dsh-engine/workspace/channels/upstream/qqbot_agent_sdk/`（附 `SOURCE.md`）。
+  - 新建薄装配 `plugins/dsh-engine/workspace/channels/qqbot.py`（`create_qq_account` / `QqAccount` / `ApprovalTicketStore` / `chunk_text` / JSON-lines `main()`）：按账号隔离 `WSSessionStore` 与 `inbox_seen.json`、`(account_id, message_id)` 幂等去重、顺序分块且超时标 `unknown` 不透明重发、按钮一次性绑定核验。
+- **hermes-labs-plugins @ `9ab596a4bf468598147b2545653811f64414abce` `yuanbao/`（MIT）**：
+  - 整目录原样复制 → `plugins/dsh-engine/workspace/channels/upstream/yuanbao/`（附 `SOURCE.md`）。
+  - 新建薄装配 `plugins/dsh-engine/workspace/channels/yuanbao.py`（`create_yuanbao_account` / `YuanbaoAccount` / JSON-lines `main()`）：每账号独立状态与 token 缓存目录（避开单例混用）、`next_offset`/`is_complete` 多页成员查询（失败/卡offset 标 `partial`/`failed`）、`send_ack.ack_from_response` 双重判定、移除静默裁剪、逐件 `partial`、空贴纸拒发、群消息零自动私聊。
+  - 新建 `plugins/dsh-engine/workspace/channels/yuanbao-tools.js`（`registerYuanbaoTools`）：`defineTool` 登记五工具（`yb_query_group_info`/`yb_query_group_members`/`yb_search_sticker`/`yb_send_dm`/`yb_send_sticker`），写工具 `on-request` 且严格绑定 `exec.threadId` 授权目标。
+- **接线修改**：`plugins/dsh-engine/workspace/channels/worker.js`、`channels.js`、`index.js`、`package.json`（Python 依赖不进 npm `dependencies`）、`client/channel-install.js`（重建 `client/index.js`）、`probes/absorb-P12.suite.mjs`。
+- 未验证边界：真实 QQ 开放平台扫码/机器人账号、真实腾讯元宝「派」账号/在线 WS/COS 上传、真机 Electron/EXE UI 打开与启停禁用均 NOT_RUN。
