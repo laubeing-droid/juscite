@@ -4708,3 +4708,323 @@ section('P11-W07', '导出下载任务族：任务化保存／同名发布围栏
     srv.close()
   }
 })
+
+section('P11-W54', '律所 OA 集成（element-templates JTN 闭包）：立案草稿／字段同步与 GUID 查询／盖章归档／半自动利冲预检', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { spawn } = await import('node:child_process')
+  const { readFileSync, mkdirSync, writeFileSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const SECRET_PASS = 'synth_oa_secret_PASS_9981'
+  const SECRET_TOKEN = 'synth_oa_secret_TOK_7722'
+  let guidHits = []
+  let draftMode = 'ok'
+  let draftPosts = 0
+  let stampMode = 'ok'
+  let gatewayStage = 0
+  let feilianMissing = false
+  let slowMs = 0
+
+  const oaSrv = createServer(async (req, res) => {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const bodyText = Buffer.concat(chunks).toString('utf8')
+    const send = (code, obj, headers = {}) => {
+      res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...headers })
+      res.end(JSON.stringify(obj))
+    }
+    if (slowMs > 0 && u.pathname === '/oa/guid/lookup') {
+      await new Promise((r) => setTimeout(r, slowMs))
+    }
+    if (u.pathname === '/oa/guid/lookup') {
+      return send(200, { candidates: guidHits })
+    }
+    if (u.pathname === '/oa/filing/draft') {
+      draftPosts += 1
+      if (draftMode === '401') return send(401, { error: 'login_required' })
+      return send(200, { receipt: { draftId: `DR-${draftPosts}`, status: 'draft_saved', caseNo: JSON.parse(bodyText || '{}')?.snapshot?.caseNo || '' } })
+    }
+    if (u.pathname === '/oa/stamp-archive') {
+      if (stampMode === 'item3_fail') {
+        return send(422, { error: 'attachment_upload_failed', items: [1, 2, 3, 4, 5].map((i) => ({ index: i, status: i === 3 ? 'failed' : (i < 3 ? 'uploaded' : 'skipped') })) })
+      }
+      return send(200, { verified: true, receipt: { receiptNo: 'SA-2026-001' }, items: [1, 2, 3, 4, 5].map((i) => ({ index: i, status: 'uploaded' })) })
+    }
+    if (u.pathname === '/oa/session/check') {
+      const ck = req.headers.cookie || ''
+      if (ck.includes('oa_app_sid=ok')) return send(200, { ok: true })
+      if (feilianMissing) return send(401, { needGateway: true, feilianMissing: true })
+      return send(401, { needGateway: true })
+    }
+    if (u.pathname === '/oa/gateway/login') {
+      gatewayStage = 1
+      return send(200, { ok: true }, { 'set-cookie': 'oa_gw_sid=gwok; Path=/; HttpOnly' })
+    }
+    if (u.pathname === '/oa/app/login') {
+      const ck = req.headers.cookie || ''
+      if (!ck.includes('oa_gw_sid=gwok')) return send(401, { error: 'missing_gateway_cookie' })
+      gatewayStage = 2
+      return send(200, { ok: true }, { 'set-cookie': 'oa_app_sid=ok; Path=/; HttpOnly' })
+    }
+    if (u.pathname === '/oa/conflict-check') {
+      return send(200, { candidates: [{ name: '合成同名主体', alias: '旧名A', historicalMatter: 'HT-001' }] })
+    }
+    return send(404, { error: 'not_found' })
+  })
+  await new Promise((r) => oaSrv.listen(0, '127.0.0.1', r))
+  const mockSiteUrl = `http://127.0.0.1:${oaSrv.address().port}`
+
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' })
+  try {
+    const repo = rig.repo
+    const cliPath = join(repo, 'packaging/assets-src/skills/law-firm-oa/scripts/oa_cli.py')
+    assert.ok(existsSync(cliPath), 'oa_cli.py 应存在')
+    assert.ok(existsSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/LICENSE.txt')), 'LICENSE.txt 应保留')
+    assert.ok(readFileSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/LICENSE.txt'), 'utf8').includes('附加限制条款'), 'LICENSE.txt 须原样保留element-templates附加限制条款')
+    assert.ok(existsSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/scripts/jtn/adapter.py')), 'jtn 闭包应已复制')
+
+    const runCli = (inputObj, extraEnv = {}) => new Promise((resolveRun) => {
+      const child = spawn('py', ['-X', 'utf8', cliPath], {
+        env: { ...process.env, ...extraEnv },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      let stdout = ''
+      let stderr = ''
+      const timer = setTimeout(() => { try { child.kill('SIGTERM') } catch {} }, 10000)
+      child.stdout.on('data', (d) => { stdout += d.toString('utf8') })
+      child.stderr.on('data', (d) => { stderr += d.toString('utf8') })
+      child.on('close', (status) => {
+        clearTimeout(timer)
+        resolveRun({ status, stdout, stderr })
+      })
+      child.stdin.write(JSON.stringify(inputObj))
+      child.stdin.end()
+    })
+
+    // 1) oa_cli.py protocol / invalid action / unconfigured / missing browser / secrets / timeout
+    const badAct = await runCli({ action: 'nope' })
+    assert.equal(badAct.status, 2, '非法 action 退出码 2')
+    const noSite = await runCli({ action: 'lookup-case-guid', payload: { caseNo: 'C-1' } })
+    assert.equal(noSite.status, 1)
+    assert.ok(noSite.stdout.includes('oa_site_unconfigured'), '缺站点配置具名 oa_site_unconfigured')
+    const noBrowser = await runCli({ action: 'open-oa', payload: { siteUrl: mockSiteUrl, mode: 'playwright' }, credentials: {} }, { JUSCITE_PLAYWRIGHT_CHROMIUM: join(rig.root, 'missing-chromium.exe') })
+    assert.equal(noBrowser.status, 1)
+    assert.ok(noBrowser.stdout.includes('browser_binary_missing'), '缺浏览器具名 browser_binary_missing')
+
+    // 0 / 1 / 2 GUID hits + secret scrubbing
+    guidHits = []
+    assert.equal(JSON.parse((await runCli({ action: 'lookup-case-guid', payload: { siteUrl: mockSiteUrl, caseNo: 'OA-0' }, credentials: { username: 'u1', password: SECRET_PASS, token: SECRET_TOKEN } })).stdout.trim().split(/\r?\n/).at(-1)).hitCount, 0)
+    guidHits = [{ guid: 'g-1', caseNo: 'OA-1' }]
+    const oneRes = await runCli({ action: 'lookup-case-guid', payload: { siteUrl: mockSiteUrl, caseNo: 'OA-1' }, credentials: { username: 'u1', password: SECRET_PASS, token: SECRET_TOKEN } })
+    assert.equal(oneRes.status, 0)
+    assert.equal(oneRes.stdout.includes(SECRET_PASS), false, 'stdout 不得泄露密码')
+    assert.equal(oneRes.stdout.includes(SECRET_TOKEN), false, 'stdout 不得泄露 token')
+    assert.equal(oneRes.stderr.includes(SECRET_PASS), false, 'stderr 不得泄露密码')
+    const oneLast = JSON.parse(oneRes.stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(oneLast.hitCount, 1)
+    assert.equal(oneLast.lookupOnly, true, 'GUID 查询不得冒充已建卷')
+    guidHits = [{ guid: 'g-a', caseNo: 'OA-2' }, { guid: 'g-b', caseNo: 'OA-2' }]
+    assert.equal(JSON.parse((await runCli({ action: 'lookup-case-guid', payload: { siteUrl: mockSiteUrl, caseNo: 'OA-2' } })).stdout.trim().split(/\r?\n/).at(-1)).hitCount, 2)
+
+    // Pre-submit 401 -> playwright fallback
+    draftMode = '401'
+    const draft401 = JSON.parse((await runCli({ action: 'create-draft', payload: { siteUrl: mockSiteUrl, caseNo: 'OA-D1' } })).stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(draft401.fallback, 'playwright')
+    assert.equal(draft401.preSubmit, true)
+    draftMode = 'ok'
+
+    // Cookie chain: expired -> gateway -> app login preserving Set-Cookie
+    gatewayStage = 0
+    feilianMissing = false
+    const openOk = JSON.parse((await runCli({ action: 'open-oa', payload: { siteUrl: mockSiteUrl, httpFallbackOnly: true } })).stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(openOk.status, 'done')
+    assert.equal(gatewayStage, 2, '须走完网关→应用登录链并保留 Set-Cookie')
+    assert.equal(openOk.manualSubmissionRequired, true)
+    // Feilian missing branch
+    feilianMissing = true
+    const openNoFl = JSON.parse((await runCli({ action: 'open-oa', payload: { siteUrl: mockSiteUrl, httpFallbackOnly: true } })).stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(openNoFl.error, 'feilian_missing')
+    assert.equal(openNoFl.manualScanRequired, true)
+    feilianMissing = false
+
+    // Conflict check keeps candidates, never auto-clears
+    const confRes = JSON.parse((await runCli({ action: 'conflict-check', payload: { siteUrl: mockSiteUrl, query: '合成' } })).stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(confRes.autoCleared, false)
+    assert.equal(confRes.candidates.length, 1)
+
+    // Timeout kills slow transport cleanly
+    slowMs = 800
+    const timeoutRes = await runCli({ action: 'lookup-case-guid', payload: { siteUrl: mockSiteUrl, caseNo: 'SLOW' }, timeoutMs: 200 })
+    slowMs = 0
+    assert.equal(timeoutRes.status, 1)
+    assert.equal(JSON.parse(timeoutRes.stdout.trim().split(/\r?\n/).at(-1)).status, 'cancelled', 'timeoutMs 到点取消')
+
+    // 2) HTTP route without siteConfig MUST refuse with oa_site_unconfigured
+    const noCfgJob = await rig.request('/oa/jobs', { action: 'create-draft', caseNo: 'C-NO-CFG' })
+    assert.equal(noCfgJob.status, 409)
+    assert.equal(noCfgJob.body.code, 'oa_site_unconfigured', '无站点配置不开空 handler')
+
+    // Read-only preview via HTTP route
+    const httpPrev = await rig.request('/oa/preview', { action: 'create-draft', caseNo: 'C-1', caseType: 'unknown_type', clientCandidates: [{ id: 'c1', name: '张三', idNumber: '1' }, { id: 'c2', name: '张三', idNumber: '2' }] })
+    assert.equal(httpPrev.status, 200)
+    assert.equal(httpPrev.body.dbMutated, false)
+    assert.equal(httpPrev.body.snapshot.requiresCaseTypeSelection, true, '未知案型不得默认民事')
+    assert.equal(httpPrev.body.snapshot.requiresClientSelection, true, '多同名客户不得取首行')
+
+    // 3) Direct createOaService verification: CAS 409, deepest binding, cross-retainer, concurrency 2, cancel, restart recovery, secret grep
+    const oaMod = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/cases/oa.js')).href)
+    const dbFile = join(rig.root, 'oa-test.db')
+    const testDb = new DatabaseSync(dbFile)
+    const attRoot = join(rig.root, 'oa-att-root')
+    mkdirSync(join(attRoot, 'ret-A', 'sub'), { recursive: true })
+    const okFile = join(attRoot, 'ret-A', 'sub', 'f1.docx')
+    writeFileSync(okFile, 'SYNTH-DOCX-BYTES')
+    const crossFile = join(attRoot, 'ret-B', 'other.docx')
+    mkdirSync(join(attRoot, 'ret-B'), { recursive: true })
+    writeFileSync(crossFile, 'CROSS')
+    testDb.exec(`
+      CREATE TABLE contracts (
+        id TEXT PRIMARY KEY, category TEXT DEFAULT 'retainer', title TEXT DEFAULT '', contract_no TEXT,
+        client_id TEXT DEFAULT '', case_id TEXT DEFAULT '', fixed_amount TEXT DEFAULT '', risk_rate TEXT DEFAULT '',
+        law_firm_oa_url TEXT DEFAULT '', law_firm_oa_case_number TEXT DEFAULT '', law_firm_oa_guid TEXT DEFAULT '',
+        revision INTEGER DEFAULT 1, created_at INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0
+      );
+      INSERT INTO contracts (id, title, law_firm_oa_url, law_firm_oa_case_number, law_firm_oa_guid, revision)
+      VALUES ('ret-1', '合成委托', '', '', '', 1);
+    `)
+    const memKeys = new Map([['oa.site1', JSON.stringify({ username: 'lawyer1', password: SECRET_PASS, token: SECRET_TOKEN })]])
+    const keychain = { get: async (k) => memKeys.get(k), set: async (k, v) => memKeys.set(k, v) }
+    let peakRunning = 0
+    let curRunning = 0
+    let runnerMode = 'normal'
+
+    const svc = oaMod.createOaService({
+      db: testDb,
+      dataDir: rig.root,
+      keychain,
+      defaultSiteConfig: { site: 'site1', siteUrl: mockSiteUrl },
+      allowedAttachmentRoots: [attRoot],
+      maxConcurrent: 2,
+      runner: async ({ job, emitProgress }) => {
+        curRunning += 1
+        peakRunning = Math.max(peakRunning, curRunning)
+        emitProgress({ stage: 'exec', status: 'running', detail: `token=${SECRET_TOKEN}` })
+        try {
+          if (runnerMode === 'slow') await new Promise((r) => setTimeout(r, 120))
+          if (runnerMode === 'timeout_unknown') return { status: 'cancelled', reason: 'timeout', pendingVerify: true }
+          if (runnerMode === 'item3_fail') return { status: 'failed', error: 'attachment_upload_failed', items: [1, 2, 3, 4, 5].map((i) => ({ i, ok: i !== 3 })) }
+          if (runnerMode === 'presubmit_401') return { status: 'failed', error: 'pre_submit_login_failed', preSubmit: true, fallback: 'playwright' }
+          if (job.action === 'sync-fields') return { status: 'done', candidates: [{ guid: 'G-100', caseNo: 'OA-100' }], receipt: { lookupOnly: true } }
+          return { status: 'done', receipt: { draftId: `D-${job.id}`, caseNo: job.snapshot.caseNo } }
+        } finally {
+          curRunning -= 1
+        }
+      },
+    })
+    try {
+      // Pure preview does not mutate DB rows
+      const cntBefore = testDb.prepare('SELECT COUNT(*) n FROM oa_jobs').get().n
+      const p = svc.preview({ action: 'sync-fields', retainerId: 'ret-1', caseNo: 'OA-100' })
+      assert.equal(p.dbMutated, false)
+      assert.equal(testDb.prepare('SELECT COUNT(*) n FROM oa_jobs').get().n, cntBefore)
+
+      // Attachment deepest binding, cross-retainer, path traversal
+      const bindings = [
+        { folderPath: attRoot, caseId: 'c1', retainerId: 'ret-other' },
+        { folderPath: join(attRoot, 'ret-A'), caseId: 'c1', retainerId: 'ret-1' },
+      ]
+      const okAtt = svc.validateAttachments([{ fid: 'F1', name: 'f1.docx', path: okFile, revision: 1 }], { caseId: 'c1', retainerId: 'ret-1', bindings, roots: [attRoot] })
+      assert.equal(okAtt.ok, true, '最深绑定匹配正确委托允许预览')
+      const badCross = svc.validateAttachments([{ fid: 'F2', name: 'other.docx', path: crossFile, revision: 1, retainerId: 'ret-B' }], { caseId: 'c1', retainerId: 'ret-1', bindings, roots: [attRoot] })
+      assert.equal(badCross.ok, false)
+      assert.equal(badCross.issues[0].code, 'cross_retainer_attachment')
+      const badTrav = svc.validateAttachments([{ fid: 'F3', name: 'evil.docx', path: join(attRoot, '..', 'secret.docx') }], { caseId: 'c1', retainerId: 'ret-1', roots: [attRoot] })
+      assert.equal(badTrav.ok, false)
+      assert.equal(badTrav.issues[0].code, 'path_outside_root')
+
+      // sync-fields CAS write + race conflict 409 + fillEmptyOnly
+      const sfJob = svc.createJob({ action: 'sync-fields', retainerId: 'ret-1', caseNo: 'OA-100' }).job
+      await svc.confirmJob(sfJob.id, { expectedSnapshotHash: sfJob.snapshotHash })
+      await new Promise((r) => setTimeout(r, 80))
+      const rowAfterSync = testDb.prepare('SELECT * FROM contracts WHERE id=?').get('ret-1')
+      assert.equal(rowAfterSync.law_firm_oa_guid, 'G-100')
+      assert.equal(rowAfterSync.revision, 2)
+      assert.throws(() => svc.applyContractOaFieldsCas({ retainerId: 'ret-1', expectedRevision: 1, oaGuid: 'STALE' }), (err) => err.status === 409 && err.code === 'revision_conflict')
+      const fillKeep = svc.applyContractOaFieldsCas({ retainerId: 'ret-1', expectedRevision: 2, oaGuid: 'SHOULD_NOT_OVERWRITE', oaCaseNumber: 'SHOULD_NOT_OVERWRITE', oaUrl: 'https://oa.test/fill', fillEmptyOnly: true })
+      assert.equal(fillKeep.law_firm_oa_guid, 'G-100', 'fillEmptyOnly 不覆盖人工/已有值')
+
+      // create-draft stale snapshot rejected + idempotency dedup
+      const dr = svc.createJob({ action: 'create-draft', caseId: 'c1', caseNo: 'OA-D9', caseType: 'civil_first', clientName: '合成甲' }).job
+      await assert.rejects(() => svc.confirmJob(dr.id, { expectedSnapshotHash: 'stale-hash' }), (err) => err.status === 409 && err.code === 'snapshot_stale')
+      await svc.confirmJob(dr.id, { expectedSnapshotHash: dr.snapshotHash })
+      await new Promise((r) => setTimeout(r, 50))
+      const dr2 = svc.createJob({ action: 'create-draft', caseId: 'c1', caseNo: 'OA-D9', caseType: 'civil_first', clientName: '合成甲', idempotencyKey: dr.idempotencyKey }).job
+      const dedup = await svc.confirmJob(dr2.id, { expectedSnapshotHash: dr2.snapshotHash })
+      assert.equal(dedup.deduplicated, true, '同案号已存在草稿不得发第二草稿')
+
+      // pending_verify lock & stamp-archive partial failure not all-green & pre-submit PW fallback
+      runnerMode = 'timeout_unknown'
+      const pvJob = svc.createJob({ action: 'stamp-archive', caseId: 'c1', retainerId: 'ret-1' }).job
+      await svc.confirmJob(pvJob.id)
+      await new Promise((r) => setTimeout(r, 50))
+      assert.equal(svc.getJob(pvJob.id).status, 'pending_verify')
+      await assert.rejects(() => svc.confirmJob(pvJob.id), (err) => err.status === 409 && err.code === 'pending_verify_locked')
+
+      runnerMode = 'item3_fail'
+      const stJob = svc.createJob({ action: 'stamp-archive', caseId: 'c1', retainerId: 'ret-1' }).job
+      await svc.confirmJob(stJob.id)
+      await new Promise((r) => setTimeout(r, 50))
+      assert.equal(svc.getJob(stJob.id).status, 'failed', '第 3 项失败不得全绿')
+
+      runnerMode = 'presubmit_401'
+      const fbJob = svc.createJob({ action: 'create-draft', caseId: 'c2', caseNo: 'OA-FB', caseType: 'civil_first', clientName: '乙' }).job
+      await svc.confirmJob(fbJob.id)
+      await new Promise((r) => setTimeout(r, 50))
+      assert.equal(svc.getJob(fbJob.id).fallbackMode, 'playwright')
+
+      // 3 concurrent jobs -> max 2 running, 3rd queued & cancelable
+      runnerMode = 'slow'
+      peakRunning = 0
+      const j1 = svc.createJob({ action: 'lookup-case-guid', caseNo: 'Q1' }).job
+      const j2 = svc.createJob({ action: 'lookup-case-guid', caseNo: 'Q2' }).job
+      const j3 = svc.createJob({ action: 'lookup-case-guid', caseNo: 'Q3' }).job
+      await svc.confirmJob(j1.id)
+      await svc.confirmJob(j2.id)
+      const q3 = await svc.confirmJob(j3.id)
+      assert.equal(q3.queuedCount >= 1 || q3.runningCount <= 2, true)
+      const cancel3 = svc.cancelJob(j3.id)
+      assert.equal(cancel3.job.status, 'cancelled')
+      await new Promise((r) => setTimeout(r, 260))
+      assert.ok(peakRunning <= 2, `并发上限 2，实测 ${peakRunning}`)
+
+      // Secret grep across oa_jobs table
+      const allRowsJson = JSON.stringify(testDb.prepare('SELECT * FROM oa_jobs').all())
+      assert.equal(allRowsJson.includes(SECRET_PASS), false, 'oa_jobs 表不得含密码')
+      assert.equal(allRowsJson.includes(SECRET_TOKEN), false, 'oa_jobs 表不得含 token')
+
+      // Restart recovery marks leftover running rows as interrupted
+      testDb.prepare(`INSERT INTO oa_jobs (id, action, status, created_at, updated_at) VALUES ('oaj_crash', 'create-draft', 'running', 1, 1)`).run()
+      const svc2 = oaMod.createOaService({ db: testDb, dataDir: rig.root, keychain, defaultSiteConfig: { site: 'site1', siteUrl: mockSiteUrl } })
+      assert.equal(svc2.getJob('oaj_crash').status, 'interrupted', '重启恢复把遗留 running 置 interrupted')
+      svc2.close()
+    } finally {
+      svc.close()
+      testDb.close()
+    }
+
+    // 4) Client bundle anchors check
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const casesBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    assert.ok(casesBundle.includes('data-p11-w54-oa-panel'), 'cases-client.js 须包含 OaWorkflowPanel 锚点')
+    assert.ok(casesBundle.includes('对外法院提交须在 OA/官方界面人工完成'), '须包含人工提交提示')
+    console.log('P11-W54 ALL PASS')
+  } finally {
+    await rig.close()
+    oaSrv.close()
+  }
+})

@@ -6191,3 +6191,18 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `@doc-heuristics/db-schema/dist/sqlite/cases.js:30-38` → `plugins/dsh-engine/cases/workbench.js`（`CASE_COLUMNS` 扩五列与只读 `/workbench/research-gate`）。
 - **客户端构建与探针**：`plugins/dsh-engine/cases/client/cases-client-source.js` 追加导出 `CaseMetaExtraFields`、`AssignmentsPanel`、`PropertyCluesPanel`、`WorkflowStageBar`、`InsightsPanel`、`EnforcementPanel` 并重建 `cases-client.js`；`probes/absorb-P12.suite.mjs` 追加 `P12-W12`。
 - **未验证边界**：真实 Electron/EXE 六组件人工走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、DOCX 执行申请书跨插件导出、PolyForm-NC / AGPL-3.0 对外发布法务核查均如实标 `NOT_RUN`。
+## P11-W54 律所 OA 集成（element-templates JTN 闭包）：立案草稿／字段同步与 GUID 查询／盖章归档／半自动利冲预检（2026-12-23）
+- 角色与成员：A0420（主项）、A0480、A0482、A0483（并入差异）；共享组 P11，拥有者 cases。
+- 来源与许可（如实登记，**不得简化或改标为纯 MIT**）：
+  - **element-templatesHybridSystem**（**MIT + ADDITIONAL RESTRICTIONS，element-templates附加限制条款，2026-11-29 起适用：含禁止打包对外提供服务等三项禁止性条款**）：
+    - 原仓根 `LICENSE` 逐字节保留于 `packaging/assets-src/skills/law-firm-oa/LICENSE.txt`。
+    - `packaging/assets-src/skills/law-firm-oa/scripts/jtn/` ← 原样复制 `backend/apps/oa_filing/services/oa_scripts/jtn/` 45 个 `.py` 文件（保留站点常量、字段映射与 DOM 步骤，不启动 Django/Redis）。
+    - `packaging/assets-src/skills/law-firm-oa/scripts/oa_cli.py` ← 单次进程薄入口（stdin JSON → stdout `{stage,status,detail}` emit 协议，凭据仅驻当次内存、不入 argv/日志/产物，超时/取消杀进程树）。
+    - `packaging/assets-src/skills/law-firm-oa/requirements.txt` ← 自 `backend/pyproject.toml` 锁定 `httpx[http2]==0.28.1`、`lxml==6.1.1`、`playwright==1.65.2`。
+    - `plugins/dsh-engine/cases/oa.js` ← 保留 `P12-W52` 全部导出与路由，参照 `script_executor_service.py`（并发上限 2/取消/中断语义）与 `workspace/video.js` 追加 `createOaService` / `ensureOaJobsSchema` / `resolveDeepestAttachmentBinding` / 6 路由 / `oa_lookup` 只读工具。
+- 本包改动文件：
+  - 新增：`packaging/assets-src/skills/law-firm-oa/{LICENSE.txt,SOURCE.md,requirements.txt,SKILL.md,scripts/oa_cli.py,scripts/jtn/**}`（45 个 `.py`）
+  - 修改：`plugins/dsh-engine/cases/oa.js`、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/client/cases-client-source.js`（追加 `OaWorkflowPanel`）
+  - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（按 #32 临时联接重建，React external）
+  - 修改：`probes/absorb-P11.suite.mjs`（末尾追加 `section('P11-W54', ...)`）
+- 未验证边界：真实律所 OA 登录/提交/盖章法律效力（UNKNOWN/NOT_RUN）、真实飞连客户端扫码、随包 Chromium 浏览器实际驱动（缺浏览器按 `browser_binary_missing` 具名提示）、Electron/EXE `OaWorkflowPanel` 真实界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、element-templates附加限制条款对外发布法务评估照实保留 `NOT_RUN`。

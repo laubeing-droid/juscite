@@ -369,6 +369,9 @@ export function apply(ctx, config) {
   mountCourts(ctx, registry)
   mountDemo(ctx, registry)
   mountOa(ctx, registry, {
+    dataDir,
+    keychain: ctx.keychain,
+    defineTool,
     conflictScan: (q) => registry.cases.scanFirmConflicts({ queries: [q], scope: 'all', roster: registry.clients.list({ limit: 500 }) }),
   })
   mountAssignments(ctx, registry)

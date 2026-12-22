@@ -29611,6 +29611,7 @@ __export(cases_client_source_exports, {
   MaterialsTab: () => MaterialsTab,
   MatterGatePanel: () => MatterGatePanel,
   OaImportPanel: () => OaImportPanel,
+  OaWorkflowPanel: () => OaWorkflowPanel,
   PreparationChecklist: () => PreparationChecklist,
   PropertyCluesPanel: () => PropertyCluesPanel,
   QuickSearchPanel: () => QuickSearchPanel,
@@ -91438,6 +91439,152 @@ function EnforcementPanel({ caseId } = {}) {
     ),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error),
     data2 && h22("p", null, `\u6267\u884C\u4F9D\u636E ${data2.titles?.length || 0}\uFF08\u53EF\u7533\u8BF7 ${data2.summary?.enforceableTitles || 0}\uFF09\xB7 \u91D1\u94B1\u4E49\u52A1 ${data2.summary?.moneyObligations || 0} \xB7 \u975E\u91D1\u94B1\u4E49\u52A1 ${data2.summary?.nonMoneyObligations || 0} \xB7 \u63AA\u65BD ${data2.summary?.totalMeasures || 0}`)
+  );
+}
+function OaWorkflowPanel({ api: requestApi, caseId = "", retainerId = "" } = {}) {
+  const call2 = requestApi || api;
+  const [action, setAction] = useState22("create-draft");
+  const [site, setSite] = useState22("default");
+  const [previewData, setPreviewData] = useState22(null);
+  const [jobs, setJobs] = useState22([]);
+  const [selectedCaseType, setSelectedCaseType] = useState22("");
+  const [selectedClientId, setSelectedClientId] = useState22("");
+  const [selectedGuid, setSelectedGuid] = useState22("");
+  const [selectedRevision, setSelectedRevision] = useState22("");
+  const [error, setError] = useState22("");
+  const [notice2, setNotice] = useState22("");
+  const loadJobs = async () => {
+    try {
+      const res = await call2("/oa/jobs/list" + (caseId ? `?caseId=${encodeURIComponent(caseId)}` : ""));
+      setJobs(res.jobs || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const doPreview = async () => {
+    setError("");
+    setNotice("");
+    try {
+      const res = await call2("/oa/preview", { action, caseId, retainerId, site });
+      setPreviewData(res);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const createAndConfirm = async () => {
+    if (!previewData?.snapshotHash) return;
+    setError("");
+    setNotice("");
+    try {
+      const created = await call2("/oa/jobs", { action, caseId, retainerId, site, selectedClientId, selectedGuid, selectedRevision: selectedRevision ? Number(selectedRevision) : void 0 });
+      await call2("/oa/jobs/confirm", {
+        id: created.job.id,
+        expectedSnapshotHash: previewData.snapshotHash,
+        selectedCaseType: selectedCaseType || void 0,
+        selectedClientId: selectedClientId || void 0,
+        selectedGuid: selectedGuid || void 0,
+        selectedRevision: selectedRevision ? Number(selectedRevision) : void 0
+      });
+      setNotice(`\u5DF2\u63D0\u4EA4\u4EFB\u52A1 ${created.job.id}`);
+      await loadJobs();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const cancel = async (id2) => {
+    setError("");
+    try {
+      await call2("/oa/jobs/cancel", { id: id2 });
+      await loadJobs();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const pendingVerify = jobs.filter((j) => j.status === "pending_verify");
+  return h22(
+    "section",
+    { "data-p11-w54-oa-panel": true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+    h22("h3", null, "\u5F8B\u6240 OA\uFF08\u8349\u7A3F / \u5B57\u6BB5\u540C\u6B65 / \u76D6\u7AE0\u5F52\u6863 / \u5229\u51B2\u9884\u68C0\uFF09"),
+    h22("p", { role: "note", style: { color: color.muted } }, "\u5BF9\u5916\u6CD5\u9662\u63D0\u4EA4\u987B\u5728 OA/\u5B98\u65B9\u754C\u9762\u4EBA\u5DE5\u5B8C\u6210\u3002\u51ED\u636E\u4EC5\u5B58\u672C\u673A\u94A5\u5319\u4E32\u3002"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h22(
+        "select",
+        { value: action, onChange: (e) => {
+          setAction(e.target.value);
+          setPreviewData(null);
+        }, style: control2 },
+        h22("option", { value: "create-draft" }, "\u7ACB\u6848\u8349\u7A3F\uFF08create-draft\uFF09"),
+        h22("option", { value: "sync-fields" }, "\u5408\u540C\u4E09\u5B57\u6BB5\u540C\u6B65\uFF08sync-fields\uFF09"),
+        h22("option", { value: "lookup-case-guid" }, "\u6848\u53F7\u67E5 GUID\uFF08\u53EA\u8BFB\uFF09"),
+        h22("option", { value: "stamp-archive" }, "\u76D6\u7AE0\u4E0E\u5F52\u6863\uFF08stamp-archive\uFF09"),
+        h22("option", { value: "open-oa" }, "\u534A\u81EA\u52A8\u6253\u5F00 OA\uFF08open-oa\uFF09"),
+        h22("option", { value: "conflict-check" }, "\u5229\u51B2\u9884\u68C0\uFF08conflict-check\uFF09")
+      ),
+      h22("input", { value: site, onChange: (e) => setSite(e.target.value), placeholder: "\u7AD9\u70B9\u6807\u8BC6", style: control2 }),
+      button8("\u9884\u89C8\u786E\u8BA4\u5FEB\u7167\uFF08\u96F6\u5199\u5165\uFF09", doPreview),
+      button8("\u5237\u65B0\u4EFB\u52A1\u5217\u8868", loadJobs)
+    ),
+    previewData && h22(
+      "div",
+      { "data-oa-preview": true, style: { padding: 8, background: color.card, borderRadius: 6, marginBottom: 8 } },
+      h22("p", null, `\u5FEB\u7167\u54C8\u5E0C\uFF1A${String(previewData.snapshotHash || "").slice(0, 12)} \xB7 \u7F3A\u9879\uFF1A${(previewData.snapshot?.missingFields || []).join("\u3001") || "\u65E0"}`),
+      previewData.snapshot?.requiresCaseTypeSelection && h22(
+        "label",
+        null,
+        "\u6848\u578B\uFF08\u5FC5\u9009\uFF09\uFF1A",
+        h22("input", { value: selectedCaseType, onChange: (e) => setSelectedCaseType(e.target.value), placeholder: "civil_first \u7B49", style: control2 })
+      ),
+      previewData.snapshot?.requiresClientSelection && h22(
+        "label",
+        null,
+        "\u5BA2\u6237\u5019\u9009\uFF08\u5FC5\u9009\uFF09\uFF1A",
+        h22(
+          "select",
+          { value: selectedClientId, onChange: (e) => setSelectedClientId(e.target.value), style: control2 },
+          h22("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+          (previewData.snapshot.clientCandidates || []).map((c) => h22("option", { key: c.id, value: c.id }, `${c.name} (${c.idNumber || c.id})`))
+        )
+      ),
+      previewData.snapshot?.requiresGuidSelection && h22(
+        "label",
+        null,
+        "GUID \u5019\u9009\uFF08\u5FC5\u9009\uFF09\uFF1A",
+        h22(
+          "select",
+          { value: selectedGuid, onChange: (e) => setSelectedGuid(e.target.value), style: control2 },
+          h22("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+          (previewData.snapshot.guidCandidates || []).map((g) => h22("option", { key: g.guid, value: g.guid }, `${g.caseNo || ""} ${g.guid}`))
+        )
+      ),
+      previewData.snapshot?.requiresRevisionSelection && h22(
+        "label",
+        null,
+        "\u4E0A\u4F20\u6587\u4E66 revision\uFF08\u5FC5\u9009\uFF09\uFF1A",
+        h22("input", { type: "number", value: selectedRevision, onChange: (e) => setSelectedRevision(e.target.value), style: control2 })
+      ),
+      button8("\u786E\u8BA4\u5E76\u6267\u884C", createAndConfirm)
+    ),
+    pendingVerify.length > 0 && h22(
+      "div",
+      { "data-oa-pending-verify": true, style: { padding: 8, border: `1px solid ${color.danger}`, borderRadius: 6, marginBottom: 8 } },
+      h22("strong", null, `\u5F85\u6838\u6E05\u5355\uFF08${pendingVerify.length}\uFF09\uFF1A\u54CD\u5E94\u4E0D\u660E\uFF0C\u4E25\u7981\u81EA\u52A8\u91CD\u53D1`),
+      pendingVerify.map((j) => h22("p", { key: j.id }, `${j.id} \xB7 ${j.action} \xB7 ${j.error?.message || "pending_verify"}`))
+    ),
+    jobs.length > 0 && h22(
+      "ul",
+      { "data-oa-job-list": true },
+      jobs.map((j) => h22(
+        "li",
+        { key: j.id },
+        `${j.id} \xB7 ${j.action} \xB7 ${j.status}${j.fallbackMode ? `\uFF08\u53EF\u8F6C ${j.fallbackMode}\uFF09` : ""} `,
+        j.receipt && h22("span", null, "\u56DE\u6267\u5DF2\u8BB0\u5F55 "),
+        ["waiting_confirm", "queued", "running"].includes(j.status) && button8("\u53D6\u6D88", () => cancel(j.id))
+      ))
+    ),
+    notice2 && h22("p", { role: "status" }, notice2),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
   );
 }
 

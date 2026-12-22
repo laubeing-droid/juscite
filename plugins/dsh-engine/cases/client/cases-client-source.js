@@ -7780,4 +7780,92 @@ const ContactImportWizard = createContactImportWizard(React)
       data && h('p', null, `执行依据 ${data.titles?.length || 0}（可申请 ${data.summary?.enforceableTitles || 0}）· 金钱义务 ${data.summary?.moneyObligations || 0} · 非金钱义务 ${data.summary?.nonMoneyObligations || 0} · 措施 ${data.summary?.totalMeasures || 0}`))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel }
+  function OaWorkflowPanel({ api: requestApi, caseId = '', retainerId = '' } = {}) {
+    const call = requestApi || api
+    const [action, setAction] = useState('create-draft')
+    const [site, setSite] = useState('default')
+    const [previewData, setPreviewData] = useState(null)
+    const [jobs, setJobs] = useState([])
+    const [selectedCaseType, setSelectedCaseType] = useState('')
+    const [selectedClientId, setSelectedClientId] = useState('')
+    const [selectedGuid, setSelectedGuid] = useState('')
+    const [selectedRevision, setSelectedRevision] = useState('')
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const loadJobs = async () => {
+      try {
+        const res = await call('/oa/jobs/list' + (caseId ? `?caseId=${encodeURIComponent(caseId)}` : ''))
+        setJobs(res.jobs || [])
+      } catch (e) { setError(e.message) }
+    }
+    const doPreview = async () => {
+      setError(''); setNotice('')
+      try {
+        const res = await call('/oa/preview', { action, caseId, retainerId, site })
+        setPreviewData(res)
+      } catch (e) { setError(e.message) }
+    }
+    const createAndConfirm = async () => {
+      if (!previewData?.snapshotHash) return
+      setError(''); setNotice('')
+      try {
+        const created = await call('/oa/jobs', { action, caseId, retainerId, site, selectedClientId, selectedGuid, selectedRevision: selectedRevision ? Number(selectedRevision) : undefined })
+        await call('/oa/jobs/confirm', {
+          id: created.job.id,
+          expectedSnapshotHash: previewData.snapshotHash,
+          selectedCaseType: selectedCaseType || undefined,
+          selectedClientId: selectedClientId || undefined,
+          selectedGuid: selectedGuid || undefined,
+          selectedRevision: selectedRevision ? Number(selectedRevision) : undefined,
+        })
+        setNotice(`已提交任务 ${created.job.id}`)
+        await loadJobs()
+      } catch (e) { setError(e.message) }
+    }
+    const cancel = async (id) => {
+      setError('')
+      try { await call('/oa/jobs/cancel', { id }); await loadJobs() } catch (e) { setError(e.message) }
+    }
+    const pendingVerify = jobs.filter((j) => j.status === 'pending_verify')
+    return h('section', { 'data-p11-w54-oa-panel': true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+      h('h3', null, '律所 OA（草稿 / 字段同步 / 盖章归档 / 利冲预检）'),
+      h('p', { role: 'note', style: { color: color.muted } }, '对外法院提交须在 OA/官方界面人工完成。凭据仅存本机钥匙串。'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        h('select', { value: action, onChange: (e) => { setAction(e.target.value); setPreviewData(null) }, style: control },
+          h('option', { value: 'create-draft' }, '立案草稿（create-draft）'),
+          h('option', { value: 'sync-fields' }, '合同三字段同步（sync-fields）'),
+          h('option', { value: 'lookup-case-guid' }, '案号查 GUID（只读）'),
+          h('option', { value: 'stamp-archive' }, '盖章与归档（stamp-archive）'),
+          h('option', { value: 'open-oa' }, '半自动打开 OA（open-oa）'),
+          h('option', { value: 'conflict-check' }, '利冲预检（conflict-check）')),
+        h('input', { value: site, onChange: (e) => setSite(e.target.value), placeholder: '站点标识', style: control }),
+        button('预览确认快照（零写入）', doPreview),
+        button('刷新任务列表', loadJobs)),
+      previewData && h('div', { 'data-oa-preview': true, style: { padding: 8, background: color.card, borderRadius: 6, marginBottom: 8 } },
+        h('p', null, `快照哈希：${String(previewData.snapshotHash || '').slice(0, 12)} · 缺项：${(previewData.snapshot?.missingFields || []).join('、') || '无'}`),
+        previewData.snapshot?.requiresCaseTypeSelection && h('label', null, '案型（必选）：',
+          h('input', { value: selectedCaseType, onChange: (e) => setSelectedCaseType(e.target.value), placeholder: 'civil_first 等', style: control })),
+        previewData.snapshot?.requiresClientSelection && h('label', null, '客户候选（必选）：',
+          h('select', { value: selectedClientId, onChange: (e) => setSelectedClientId(e.target.value), style: control },
+            h('option', { value: '' }, '请选择'),
+            (previewData.snapshot.clientCandidates || []).map((c) => h('option', { key: c.id, value: c.id }, `${c.name} (${c.idNumber || c.id})`)))),
+        previewData.snapshot?.requiresGuidSelection && h('label', null, 'GUID 候选（必选）：',
+          h('select', { value: selectedGuid, onChange: (e) => setSelectedGuid(e.target.value), style: control },
+            h('option', { value: '' }, '请选择'),
+            (previewData.snapshot.guidCandidates || []).map((g) => h('option', { key: g.guid, value: g.guid }, `${g.caseNo || ''} ${g.guid}`)))),
+        previewData.snapshot?.requiresRevisionSelection && h('label', null, '上传文书 revision（必选）：',
+          h('input', { type: 'number', value: selectedRevision, onChange: (e) => setSelectedRevision(e.target.value), style: control })),
+        button('确认并执行', createAndConfirm)),
+      pendingVerify.length > 0 && h('div', { 'data-oa-pending-verify': true, style: { padding: 8, border: `1px solid ${color.danger}`, borderRadius: 6, marginBottom: 8 } },
+        h('strong', null, `待核清单（${pendingVerify.length}）：响应不明，严禁自动重发`),
+        pendingVerify.map((j) => h('p', { key: j.id }, `${j.id} · ${j.action} · ${j.error?.message || 'pending_verify'}`))),
+      jobs.length > 0 && h('ul', { 'data-oa-job-list': true },
+        jobs.map((j) => h('li', { key: j.id },
+          `${j.id} · ${j.action} · ${j.status}${j.fallbackMode ? `（可转 ${j.fallbackMode}）` : ''} `,
+          j.receipt && h('span', null, '回执已记录 '),
+          ['waiting_confirm', 'queued', 'running'].includes(j.status) && button('取消', () => cancel(j.id))))),
+      notice && h('p', { role: 'status' }, notice),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel }
