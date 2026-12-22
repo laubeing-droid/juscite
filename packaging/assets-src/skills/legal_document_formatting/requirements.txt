@@ -35,3 +35,4 @@ defusedxml==0.7.1
 google-api-python-client==2.202.0
 httplib2==0.32.1
 oauth2client==4.1.3
+# P10-W58 A0919：AES-256 PDF 加密使用 PyMuPDF 1.28.2（经 A0284 CP311 离线 wheel 公共 stage 提供，不在此重复 pin 第二来源）。

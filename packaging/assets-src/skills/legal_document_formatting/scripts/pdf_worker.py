@@ -2537,6 +2537,11 @@ def main() -> None:
     outline.add_argument("--max-entries", dest="max_entries", type=int, default=500)
     outline.add_argument("--max-depth", dest="max_depth", type=int, default=6)
     outline.set_defaults(func=cmd_outline)
+    # P10-W58（A0919）：PDF AES-256 口令加密导出（--mode encrypt 别名也接受；口令仅从 stdin JSON 读取）。
+    encrypt = sub.add_parser("encrypt")
+    encrypt.add_argument("--input", required=True)
+    encrypt.add_argument("--output", required=True)
+    encrypt.set_defaults(func=cmd_encrypt)
     for operation in ("archive-ready","archive","form-apply","watermark","seal","inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
         pdf = sub.add_parser(operation)
         pdf.add_argument("--input", action="append", required=operation!="merge-supplement")
@@ -2545,10 +2550,141 @@ def main() -> None:
         pdf.add_argument("--output")
         pdf.set_defaults(func=cmd_pdf)
     argv = sys.argv[1:]
-    if len(argv) >= 2 and argv[0] == "--mode" and argv[1] == "outline":
-        argv = ["outline", *argv[2:]]
+    if len(argv) >= 2 and argv[0] == "--mode" and argv[1] in ("outline", "encrypt"):
+        argv = [argv[1], *argv[2:]]
     args = parser.parse_args(argv)
     args.func(args)
+
+
+def cmd_encrypt(args: argparse.Namespace) -> None:
+    """P10-W58 (A0919): AES-256 PDF encryption via PyMuPDF.
+    Passwords arrive ONLY via stdin JSON {userPw, ownerPw?, permissions?, pdfa?};
+    never placed in argv, logs, or JSON stdout."""
+    import os
+    import secrets
+    import tempfile
+
+    try:
+        import pymupdf as fitz  # PyMuPDF 1.28.2+
+    except ImportError:
+        try:
+            import fitz  # type: ignore
+        except ImportError:
+            emit({
+                "status": "dependency_missing",
+                "ok": False,
+                "code": "fitz_unavailable",
+                "operation": "encrypt",
+                "error": "未安装 PyMuPDF (pymupdf/fitz)，拒绝产生空加密成功回执",
+            }, 2)
+
+    raw_stdin = sys.stdin.read()
+    try:
+        payload = json.loads(raw_stdin) if raw_stdin.strip() else {}
+    except Exception:
+        emit({"status": "error", "ok": False, "code": "invalid_encrypt_payload", "error": "stdin JSON 解析失败"}, 1)
+
+    if not isinstance(payload, dict):
+        emit({"status": "error", "ok": False, "code": "invalid_encrypt_payload", "error": "stdin 载荷必须是 JSON 对象"}, 1)
+
+    if payload.get("pdfa") is True:
+        emit({"status": "error", "ok": False, "code": "pdfa_encrypt_unsupported", "error": "PDF/A 归档标准与加密导出冲突，明确拒绝"}, 1)
+
+    user_pw = payload.get("userPw")
+    if not isinstance(user_pw, str) or len(user_pw) < 1:
+        emit({"status": "error", "ok": False, "code": "encrypt_password_required", "error": "缺少加密口令 userPw"}, 1)
+
+    owner_pw = payload.get("ownerPw")
+    if not isinstance(owner_pw, str) or len(owner_pw) < 1:
+        owner_pw = secrets.token_urlsafe(24)
+
+    perm_opts = payload.get("permissions")
+    if isinstance(perm_opts, int):
+        perms = perm_opts
+    else:
+        # 明确默认权限：仅允许打印，禁止修改/复制/批注（除非显式放行）。
+        opts = perm_opts if isinstance(perm_opts, dict) else {}
+        perms = 0
+        if opts.get("print", True):
+            perms |= int(fitz.PDF_PERM_PRINT)
+        if opts.get("modify", False):
+            perms |= int(fitz.PDF_PERM_MODIFY)
+        if opts.get("copy", False):
+            perms |= int(fitz.PDF_PERM_COPY)
+        if opts.get("annotate", False):
+            perms |= int(fitz.PDF_PERM_ANNOTATE)
+
+    src_path = Path(args.input).resolve()
+    dst_path = Path(args.output).resolve()
+    if not src_path.exists():
+        emit({"status": "error", "ok": False, "code": "encrypt_input_missing", "error": f"输入 PDF 不存在：{src_path.name}"}, 1)
+
+    doc = fitz.open(str(src_path))
+    try:
+        # 检查源文档 XMP 是否含 PDF/A 标识
+        xmp = (doc.get_xml_metadata() or "")
+        if "pdfaid:part" in xmp.lower():
+            emit({"status": "error", "ok": False, "code": "pdfa_encrypt_unsupported", "error": "源文档包含 PDF/A 标识，ISO 19005 禁止加密"}, 1)
+        src_pages = doc.page_count
+        src_toc = doc.get_toc()
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".enc-", suffix=".pdf", dir=str(dst_path.parent))
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            doc.save(
+                str(tmp_path),
+                encryption=fitz.PDF_ENCRYPT_AES_256,
+                user_pw=user_pw,
+                owner_pw=owner_pw,
+                permissions=perms,
+                deflate=True,
+                garbage=3,
+            )
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            raise
+    finally:
+        doc.close()
+
+    # 回开核验：无密码须受保护、错误密码拒、正确 user_pw 可开且页数/书签保持。
+    check = fitz.open(str(tmp_path))
+    try:
+        needs_pass = bool(check.needs_pass)
+        if not needs_pass:
+            tmp_path.unlink(missing_ok=True)
+            emit({"status": "error", "ok": False, "code": "encrypt_verify_failed", "error": "输出 PDF 未受密码保护"}, 1)
+        if check.authenticate(user_pw) == 0:
+            tmp_path.unlink(missing_ok=True)
+            emit({"status": "error", "ok": False, "code": "encrypt_verify_failed", "error": "所输密码无法重新打开加密副本"}, 1)
+        dst_pages = check.page_count
+        dst_toc = check.get_toc()
+    finally:
+        check.close()
+
+    if dst_pages != src_pages:
+        tmp_path.unlink(missing_ok=True)
+        emit({"status": "error", "ok": False, "code": "encrypt_verify_failed", "error": "加密后页数不一致"}, 1)
+
+    os.replace(str(tmp_path), str(dst_path))
+    size_bytes = dst_path.stat().st_size
+    emit({
+        "status": "ok",
+        "ok": True,
+        "operation": "encrypt",
+        "encryption": "AES-256",
+        "filename": dst_path.name,
+        "output": str(dst_path),
+        "bytes": size_bytes,
+        "pages": dst_pages,
+        "tocCount": len(dst_toc),
+        "tocPreserved": len(dst_toc) == len(src_toc),
+        "needsPassword": True,
+        "permissions": perms,
+    })
 
 
 if __name__ == "__main__":

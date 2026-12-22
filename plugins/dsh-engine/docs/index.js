@@ -219,7 +219,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 // 读磁盘——避免 docx.js 被 esbuild 到 probes/out 临时目录时因资产不在 work 目录而 ENOENT。
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
-import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, ensureSignatureViewsSchema } from './signatures.js'
+import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, mountSignatureProfileRoutes, ensureSignatureViewsSchema } from './signatures.js'
 import { mountTextBlockRoutes } from './text-blocks.js'
 import { mountSigningRoutes } from './signing.js'
 import { createTemplateAssetService, mountTemplateAssetRoutes } from './template-assets.js'
@@ -8869,6 +8869,7 @@ export function apply(ctx, config) {
   mountSigningRoutes(ctx, { db, apiRoute, json, docs })
   // ── P12-W22（A0443/K0568/A0045）：签署六视图、模板资产 ZIP 导入导出、内置 14 项工作流单源 ──
   mountSignatureViews(ctx, { db, apiRoute, json })
+  mountSignatureProfileRoutes(ctx, { db, apiRoute, json })
   mountTextBlockRoutes(ctx, { db, apiRoute, json })
   mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
   mountBuiltinWorkflows({ apiRoute, json })

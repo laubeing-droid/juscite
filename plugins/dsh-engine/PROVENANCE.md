@@ -6504,6 +6504,17 @@ egisterMethodPicker、ROLE_METHODS、doc-worker_VARIANTS 并重建 client.js（�
   - `backend/app/skills/router.py`（`CASE_TYPE_SKILL_MAP` 与缺失项显式提示语义）→ `plugins/dsh-engine/skills/assets.js`（`CASE_TYPE_SKILL_MAP` / `classifyCaseType` / `recommendedSkillsForCaseType`，全映射真实已装 SKILL ID）并接入 `plugins/dsh-engine/skills/catalog.js`（`SkillsInjector.resolveTurn` 未命中回退推荐，保留 `EMPTY_RESOLUTION` 形状，缺项进 `skipped` 不静默缩减）。
 - 未验证边界：真模型执行四组业务审查产出（解雇案/手册四查/PRD 发布双产物/营销稿改写）、`P03-W52` 同版本 DOCX 导出实机联调、Electron/EXE 真实界面走查与历史 `workspace/video` 9-slot concat 夹具均如实记 `NOT_RUN`；`doc-worker` / `legal-reasoning`（NONE）对外发布前待法务复核。
 
+## P10-W58（交付准备与来源边界：默认签名、PDF 加密导出、去向检查、连接器准入、法库阅读面）
+
+- **esign**（**AGPL-3.0**，沿用 `docs/upstream/esign/LICENSE.txt`，未改标 MIT）：
+  - `apps/esign/src/pages/Managesign.jsx` & `saveSignature.js` → `plugins/dsh-engine/docs/signatures.js`（`createSignatureProfileService`、`mountSignatureProfileRoutes`：`/signatures/profile/{get,save,clear}`，actor+org 严格隔离、显式 null 清除、≥1 非 default 启用校验，不覆盖 `P01-W16` `/signatures/get`）与 `docs/client/signatures-client.js`（`DefaultSignatureProfilePanel`）。
+- **diligence**（**Apache-2.0**，沿用 `packaging/assets-src/skills/cfl-work-methods/LICENSE.txt`）：
+  - `CONNECTORS.md` → `packaging/assets-src/skills/cfl-work-methods/references/CONNECTORS.md`（逐字节复制）及 `plugins/dsh-engine/flow/index.js`（`projectConnectorResult` 闭集状态与 403「无权访问」/ 凭证剥离 / 指令非执行标注）。
+  - `product-legal/skills/launch-review/SKILL.md` → `packaging/assets-src/skills/cfl-work-methods/references/launch-review-source.md`（逐字节复制）及 `plugins/dsh-engine/docs/shelf.js`（`export_destinations` 与 `/export-destination` 三要素去向确认）。
+  - `packaging/assets-src/skills/cfl-work-methods/SKILL.md` 增量追加去向检查与连接器准入说明。
+- **channel-law-view-original.mjs**（**NONE / 无许可文件**，未改标 MIT）：沿用既已落地的 `plugins/dsh-engine/legal/client/law-library-view.js`、`legal-client.js`、`legal/package.json`（`U0038`，本包核验 slot 与导出完整，不重复搬运）。
+- **自有接线（A0919 / A0910 / A0911）**：`packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py`（`cmd_encrypt` / `--mode encrypt`，PyMuPDF 1.28.2 AES-256，stdin JSON 传密、回开核验、PDF/A 拒收、缺 fitz 具名状态）；`plugins/dsh-engine/docs/tools.js`（`generateEncryptPassword`、`pdf_encrypt`）；`plugins/dsh-engine/cases/material-volume.js`（`volume_password_states` 三态登记，先新 artifact 后改状态）；`docs/client/docs-client.js`（`PdfEncryptExportPanel`、`DestinationCheckBar`、`DefaultSignatureProfilePanel`）；`cases/client/cases-client-source.js`（`VolumePasswordRow`）；`probes/check_pdf_encrypt.py` 与 `probes/absorb-P10.suite.mjs`（`section('P10-W58', ...)`）。
+
 ## P02-W53 签署模板与邮件模板（角色/占位签署配置、9 操作管理、邀请邮件预验证、邮件/文本块库）（2026-12-23）
 - **esign（AGPL-3.0，全文见 docs/upstream/esign/LICENSE.txt，不得改标为 MIT）**：
   - pps/esignServer/cloud/parsefunction/{saveAsTemplate.js,TemplateAfterSave.js} → plugins/dsh-engine/docs/signatures.js（saveAsSigningTemplate 重置 recipient/strip SignUrl/过滤 prefill + NextReminderDate 映射；instantiateSigningTemplate 独立副本不随模板改版漂移）。

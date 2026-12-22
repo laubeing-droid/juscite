@@ -32591,6 +32591,40 @@ function renderInviteMailDialog({
     h3("button", { type: "button", disabled: !verified, onClick: () => onSend?.() }, "\u53D1\u9001\u9080\u8BF7")
   );
 }
+function DefaultSignatureProfilePanel({ profile = null, onSave, onClear, busy = false } = {}) {
+  const enabled = Array.isArray(profile?.enabledTypes) ? profile.enabledTypes : ["draw"];
+  const hasNonDefault = enabled.some((t) => t !== "default");
+  return h3(
+    "section",
+    { className: "jd-p10-w58-sig-profile", "data-p10-w58-sig-profile": "1" },
+    h3("h3", null, "\u9ED8\u8BA4\u7B7E\u540D\u8D44\u4EA7\uFF08\u624B\u7ED8 / \u7F29\u5199 / \u5370\u7AE0\uFF09"),
+    h3("p", { role: "note" }, "\u9ED8\u8BA4\u8D44\u4EA7\u4EC5\u4F5C\u624B\u52A8\u9009\u7528\uFF0C\u4E0D\u6784\u6210\u81EA\u52A8\u7B7E\u7F72\u6388\u6743\uFF1BPFX \u79C1\u94A5\u4ECD\u7531\u5BC6\u94A5\u94FE\u4FDD\u7BA1\u3002"),
+    h3(
+      "div",
+      { "data-p10-w58-assets": "1", style: { display: "flex", gap: 12, flexWrap: "wrap" } },
+      h3(
+        "div",
+        null,
+        `\u7B7E\u540D\u56FE\uFF1A${profile?.signatureImage ? "\u5DF2\u8BBE\u7F6E" : "\u672A\u8BBE\u7F6E"}`,
+        h3("button", { type: "button", disabled: busy, onClick: () => onClear?.(["signatureImage"]) }, "\u6E05\u9664")
+      ),
+      h3(
+        "div",
+        null,
+        `\u7F29\u5199\uFF1A${profile?.initials ? "\u5DF2\u8BBE\u7F6E" : "\u672A\u8BBE\u7F6E"}`,
+        h3("button", { type: "button", disabled: busy, onClick: () => onClear?.(["initials"]) }, "\u6E05\u9664\u7F29\u5199")
+      ),
+      h3(
+        "div",
+        null,
+        `\u5370\u7AE0\uFF1A${profile?.stamp ? "\u5DF2\u8BBE\u7F6E" : "\u672A\u8BBE\u7F6E"}`,
+        h3("button", { type: "button", disabled: busy, onClick: () => onClear?.(["stamp"]) }, "\u6E05\u9664\u5370\u7AE0")
+      )
+    ),
+    !hasNonDefault && h3("p", { role: "alert" }, "\u8BF7\u81F3\u5C11\u542F\u7528\u4E00\u79CD\u975E default \u7B7E\u540D\u7C7B\u578B\uFF08draw/type/upload\uFF09\u3002"),
+    h3("button", { type: "button", disabled: busy || !hasNonDefault, onClick: () => onSave?.(profile) }, "\u4FDD\u5B58\u9ED8\u8BA4\u7B7E\u540D")
+  );
+}
 
 // absorb/plugins/dsh-engine/docs/client/pdf-client.js
 init_define_import_meta_env();
@@ -47444,7 +47478,32 @@ function renderTextBlockMenu({ items = [], query = "", onSelect, onInsert } = {}
     }, `${it.folder ? it.folder + " / " : ""}${it.name}${it.htmlAvailable ? " [HTML]" : ""}${it.textAvailable ? " [\u6587\u672C]" : ""}`))
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, routeDraftState, reorderRecipientsImmutable, RecipientListPanel, RecipientSignPage, renderSigningPanel, renderTemplateAdminActions, renderInviteMailDialog, renderTextBlockMenu, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, CaseTemplateRenderPanel, PptxGeneratorPanel, renderEditCardsGroup, loadColumnPrefs, saveColumnPrefs, renderColumnSelector, ApiCreateInfoCard, SharePresignPanel, ExtSignDeliveryPanel, apply(ctx) {
+function PdfEncryptExportPanel({ filename = "", bytes = null, generatedHint = "", onEncrypt, onGeneratePassword } = {}) {
+  return h11(
+    "section",
+    { className: "jd-p10-w58-pdf-encrypt", "data-p10-w58-pdf-encrypt": "1" },
+    h11("h3", null, "\u52A0\u5BC6\u5BFC\u51FA PDF\uFF08AES-256 \u72EC\u7ACB\u526F\u672C\uFF09"),
+    h11("p", { role: "note" }, "\u8BF7\u5C06\u5BC6\u7801\u4E0E\u52A0\u5BC6\u6587\u4EF6\u5206\u5F00\u4FDD\u5B58\uFF1B\u53E3\u4EE4\u4E0D\u5165\u547D\u4EE4\u884C\u3001\u65E5\u5FD7\u6216\u6A21\u578B\u56DE\u6267\u3002"),
+    h11(
+      "div",
+      { style: { display: "flex", gap: 8 } },
+      h11("button", { type: "button", onClick: () => onGeneratePassword?.() }, "\u751F\u6210 16\u201332 \u4F4D\u5B89\u5168\u5BC6\u7801"),
+      h11("button", { type: "button", onClick: () => onEncrypt?.() }, "\u786E\u8BA4\u52A0\u5BC6\u5BFC\u51FA")
+    ),
+    generatedHint && h11("div", { "data-p10-w58-pw-hint": "1" }, generatedHint),
+    filename && h11("div", { "data-p10-w58-encrypt-result": "1" }, `\u5DF2\u751F\u6210\uFF1A${filename}${bytes !== null ? `\uFF08${bytes} \u5B57\u8282\uFF09` : ""}`)
+  );
+}
+function DestinationCheckBar({ destination = "", audience = "", confidentiality = "internal", confirmed = false, onConfirm } = {}) {
+  const promptRequired = !confirmed || !destination;
+  return h11(
+    "div",
+    { className: "jd-p10-w58-destination-bar", "data-p10-w58-destination-bar": "1", "data-prompt-required": String(promptRequired) },
+    h11("span", null, `\u53BB\u5411\uFF1A${destination || "\u672A\u6307\u5B9A"} \xB7 \u8BFB\u8005\uFF1A${audience || "\u672A\u6307\u5B9A"} \xB7 \u4FDD\u5BC6\uFF1A${confidentiality} \xB7 ${confirmed ? "\u5DF2\u786E\u8BA4\uFF08\u540C\u7C7B\u4E0D\u91CD\u590D\u8FFD\u95EE\uFF09" : "\u5F85\u786E\u8BA4\uFF08\u672A\u786E\u8BA4\u4E0D\u81EA\u52A8\u5916\u53D1\uFF09"}`),
+    promptRequired && h11("button", { type: "button", onClick: () => onConfirm?.() }, "\u786E\u8BA4\u5BFC\u51FA\u53BB\u5411")
+  );
+}
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, routeDraftState, reorderRecipientsImmutable, RecipientListPanel, RecipientSignPage, renderSigningPanel, renderTemplateAdminActions, renderInviteMailDialog, DefaultSignatureProfilePanel, PdfEncryptExportPanel, DestinationCheckBar, renderTextBlockMenu, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, CaseTemplateRenderPanel, PptxGeneratorPanel, renderEditCardsGroup, loadColumnPrefs, saveColumnPrefs, renderColumnSelector, ApiCreateInfoCard, SharePresignPanel, ExtSignDeliveryPanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css + "\n" + ANNOTATION_VIEW_CSS;

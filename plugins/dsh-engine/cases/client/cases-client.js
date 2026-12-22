@@ -29639,6 +29639,7 @@ __export(cases_client_source_exports, {
   TeamPanel: () => TeamPanel,
   VendorsPanel: () => VendorsPanel,
   VolumePanel: () => VolumePanel,
+  VolumePasswordRow: () => VolumePasswordRow,
   WorkflowStageBar: () => WorkflowStageBar,
   YuandianInvestigationPanel: () => YuandianInvestigationPanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
@@ -88828,7 +88829,7 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     )
   );
 }
-var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], renderMailTemplatePicker, renderTextBlockInsert, apply(ctx) {
+var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], renderMailTemplatePicker, renderTextBlockInsert, VolumePasswordRow, apply(ctx) {
   const hasPage = (key2) => typeof ctx.slots?.hasPage === "function" ? ctx.slots.hasPage(key2) === true : false;
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h22(CaseApplication, { ...ownerProps, hasPage })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-notes", id: "case-notes", scope: "application", category: "cases", order: 45, label: "\u7B14\u8BB0" }, (ownerProps) => h22(NotesRoot2, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === "string" ? ownerProps.navigationTarget.notebookId : void 0 })));
@@ -92496,6 +92497,16 @@ function renderTextBlockInsert({ blocks: blocks2 = [], onInsert } = {}) {
       type: "button",
       onClick: () => onInsert?.(b)
     }, `${b.folder ? b.folder + "/" : ""}${b.name}`))
+  );
+}
+function VolumePasswordRow({ volumeId = "", state = "unset", error = "", onSetPassword } = {}) {
+  const label = state === "set" ? "\u5DF2\u8BBE" : state === "input_required" ? "\u9700\u8F93\u5165" : "\u672A\u8BBE";
+  return h22(
+    "div",
+    { "data-p10-w58-volume-password": volumeId || "1", "data-state": state, style: { display: "flex", gap: 8, alignItems: "center" } },
+    h22("span", null, `\u5377\u5B97\u5BC6\u7801\u72B6\u6001\uFF1A${label}`),
+    h22("button", { type: "button", onClick: () => onSetPassword?.(volumeId) }, "\u8BBE\u7F6E\u5BC6\u7801"),
+    error && h22("span", { role: "alert" }, error)
   );
 }
 

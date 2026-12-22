@@ -5,6 +5,7 @@ import {reject} from './communication.js'
 export function mountMaterialVolume(ctx,comms){
   const {db,access}=comms
   db.exec('CREATE TABLE IF NOT EXISTS material_volumes(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,owner TEXT NOT NULL,title TEXT NOT NULL,receipt TEXT NOT NULL,pdf BLOB NOT NULL,created INTEGER NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS volume_password_states(volume_id TEXT PRIMARY KEY,case_id TEXT NOT NULL,owner TEXT NOT NULL,state TEXT NOT NULL,keychain_ref TEXT NOT NULL,artifact_revision INTEGER NOT NULL DEFAULT 1,updated INTEGER NOT NULL)')
   const running=new Map()
   ctx.effect(()=>()=>{for(const task of running.values())task.control.abort()})
   comms.route('/materials/volume','POST',async(input,actor,signal)=>{
@@ -34,6 +35,35 @@ export function mountMaterialVolume(ctx,comms){
       return {page:input.page,image:value.image}
     }
     if(action==='list')return {volumes:db.prepare('SELECT id,title,created FROM material_volumes WHERE case_id=? AND owner=? ORDER BY created DESC').all(caseId,owner)}
+    // P10-W58（A0919）：单卷设密状态（仅存 keychain_ref 与三态，先新 artifact 成功再登记）。
+    if(action==='password-status'){
+      const vid=String(input.id??input.volumeId??'')
+      const row=db.prepare('SELECT volume_id,state,keychain_ref,artifact_revision,updated FROM volume_password_states WHERE volume_id=? AND case_id=? AND owner=?').get(vid,caseId,owner)
+      if(!row)return {volumeId:vid,state:'unset',hasPassword:false,keychainRef:'',artifactRevision:0}
+      return {volumeId:row.volume_id,state:row.state,hasPassword:row.state==='set',keychainRef:row.keychain_ref,artifactRevision:Number(row.artifact_revision),updated:row.updated}
+    }
+    if(action==='password-set'){
+      const vid=String(input.id??input.volumeId??'')
+      const vol=db.prepare('SELECT id FROM material_volumes WHERE id=? AND case_id=? AND owner=?').get(vid,caseId,owner)
+      if(!vol)reject('volume_missing','未找到本案合卷',404)
+      if(input.artifactOk!==true)reject('volume_artifact_required','必须先成功生成加密副本后才可登记密码状态',409)
+      const ref=String(input.keychainRef||'').trim()
+      if(!ref)reject('keychain_ref_required','仅允许登记 keychain 引用，不接收明文口令',400)
+      const rev=Number.isSafeInteger(input.artifactRevision)&&input.artifactRevision>0?input.artifactRevision:1
+      const now=Date.now()
+      db.prepare('INSERT INTO volume_password_states(volume_id,case_id,owner,state,keychain_ref,artifact_revision,updated) VALUES(?,?,?,?,?,?,?) ON CONFLICT(volume_id) DO UPDATE SET state=excluded.state,keychain_ref=excluded.keychain_ref,artifact_revision=excluded.artifact_revision,updated=excluded.updated')
+        .run(vid,caseId,owner,'set',ref,rev,now)
+      return {ok:true,volumeId:vid,state:'set',hasPassword:true,keychainRef:ref,artifactRevision:rev,updated:now}
+    }
+    if(action==='password-clear'){
+      const vid=String(input.id??input.volumeId??'')
+      const vol=db.prepare('SELECT id FROM material_volumes WHERE id=? AND case_id=? AND owner=?').get(vid,caseId,owner)
+      if(!vol)reject('volume_missing','未找到本案合卷',404)
+      if(input.artifactOk!==true)reject('volume_artifact_required','清除密码状态前须先成功产出未加密新副本',409)
+      const now=Date.now()
+      db.prepare("UPDATE volume_password_states SET state='unset',keychain_ref='',updated=? WHERE volume_id=? AND case_id=? AND owner=?").run(now,vid,caseId,owner)
+      return {ok:true,volumeId:vid,state:'unset',hasPassword:false,keychainRef:'',updated:now}
+    }
     if(active)reject('volume_busy','本案有合卷进行中',409)
     if(action!=='create'||!Array.isArray(items)||!items.length||items.length>100)reject('volume_input','请选 1 至 100 份材料')
     const task={owner,control:new AbortController(),key:input.requestId||randomUUID(),checked:0}

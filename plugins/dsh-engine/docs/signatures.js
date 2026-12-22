@@ -3589,3 +3589,163 @@ export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = ()
   }))
   return verifier
 }
+
+/* ── P10-W58（A0217）：个人默认签名资产 profile 管理（esign Managesign.jsx AGPL-3.0） ──
+ * 注意：与 P01-W16 的签署请求服务 createSignaturesService / /signatures/get 命名分离，
+ * 避免覆盖既有签署请求路由；本服务挂 /signatures/profile/{get,save,clear}，严格按 actor+org 隔离。
+ */
+const ALLOWED_SIGNATURE_TYPES = new Set(['draw', 'type', 'upload', 'default'])
+
+export function createSignatureProfileService({ db }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS signature_profiles (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT NOT NULL,
+      org_id TEXT NOT NULL DEFAULT 'default',
+      display_name TEXT NOT NULL DEFAULT '',
+      signature_image TEXT,
+      initials TEXT,
+      stamp TEXT,
+      enabled_types_json TEXT NOT NULL DEFAULT '["draw"]',
+      default_type TEXT NOT NULL DEFAULT 'draw',
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_sig_profiles_actor_org ON signature_profiles(actor_id, org_id);
+  `)
+
+  const toDto = (row) => {
+    if (!row) return null
+    let enabledTypes = ['draw']
+    try {
+      const parsed = JSON.parse(row.enabled_types_json || '["draw"]')
+      if (Array.isArray(parsed)) enabledTypes = parsed
+    } catch { /* fallback */ }
+    return {
+      id: row.id,
+      actorId: row.actor_id,
+      orgId: row.org_id,
+      displayName: row.display_name,
+      signatureImage: row.signature_image ?? null,
+      initials: row.initials ?? null,
+      stamp: row.stamp ?? null,
+      enabledTypes,
+      defaultType: row.default_type,
+      autoSignAuthorized: false,
+      updatedAt: row.updated_at,
+    }
+  }
+
+  const get = ({ actorId, orgId = 'default', profileId } = {}) => {
+    const actor = String(actorId ?? '').trim()
+    const org = String(orgId ?? 'default').trim() || 'default'
+    if (!actor) throw sigError('signature_actor_required', '缺少已认证操作者身份', 401)
+    if (profileId) {
+      const byId = db.prepare('SELECT * FROM signature_profiles WHERE id = ? AND actor_id = ? AND org_id = ?').get(String(profileId), actor, org)
+      if (!byId) throw sigError('signature_profile_not_found', '签名档案不存在或无权访问', 404)
+      return toDto(byId)
+    }
+    const row = db.prepare('SELECT * FROM signature_profiles WHERE actor_id = ? AND org_id = ?').get(actor, org)
+    return toDto(row)
+  }
+
+  const save = (input = {}, { actorId, orgId = 'default' } = {}) => {
+    const actor = String(actorId ?? '').trim()
+    const org = String(orgId ?? 'default').trim() || 'default'
+    if (!actor) throw sigError('signature_actor_required', '缺少已认证操作者身份', 401)
+    // 忽略 caller 传入的 owner/actor 字段，强制按已认证 actor+org 匹配。
+    let existing = null
+    if (input.id) {
+      existing = db.prepare('SELECT * FROM signature_profiles WHERE id = ? AND actor_id = ? AND org_id = ?').get(String(input.id), actor, org)
+      if (!existing) throw sigError('signature_profile_not_found', '指定的签名档案不存在或不属于当前用户', 404)
+    } else {
+      existing = db.prepare('SELECT * FROM signature_profiles WHERE actor_id = ? AND org_id = ?').get(actor, org)
+    }
+    const rawTypes = input.enabledTypes ?? input.enabled_types
+    let enabledTypes
+    if (rawTypes !== undefined) {
+      if (!Array.isArray(rawTypes)) throw sigError('invalid_enabled_types', 'enabledTypes 必须是数组', 400)
+      enabledTypes = [...new Set(rawTypes.map((t) => String(t).trim().toLowerCase()).filter((t) => ALLOWED_SIGNATURE_TYPES.has(t)))]
+    } else if (existing) {
+      try { enabledTypes = JSON.parse(existing.enabled_types_json || '["draw"]') } catch { enabledTypes = ['draw'] }
+    } else {
+      enabledTypes = ['draw']
+    }
+    const hasNonDefault = enabledTypes.some((t) => t !== 'default')
+    if (!hasNonDefault) {
+      throw sigError('non_default_type_required', '至少需要启用一种非 default 签名类型（draw/type/upload）', 400)
+    }
+    const defaultType = String(input.defaultType ?? input.default_type ?? existing?.default_type ?? enabledTypes.find((t) => t !== 'default')).trim().toLowerCase()
+    if (!ALLOWED_SIGNATURE_TYPES.has(defaultType)) {
+      throw sigError('invalid_default_type', `不支持的默认签名类型：${defaultType}`, 400)
+    }
+    const displayName = input.displayName !== undefined ? String(input.displayName ?? '') : (existing?.display_name ?? '')
+    // 支持显式 null 清除单个资产（非 truthy-only）。
+    const signatureImage = Object.prototype.hasOwnProperty.call(input, 'signatureImage')
+      ? (input.signatureImage === null ? null : String(input.signatureImage))
+      : (existing?.signature_image ?? null)
+    const initials = Object.prototype.hasOwnProperty.call(input, 'initials')
+      ? (input.initials === null ? null : String(input.initials))
+      : (existing?.initials ?? null)
+    const stamp = Object.prototype.hasOwnProperty.call(input, 'stamp')
+      ? (input.stamp === null ? null : String(input.stamp))
+      : (existing?.stamp ?? null)
+    const now = new Date().toISOString()
+    const id = existing?.id || `sigp_${randomUUID().slice(0, 12)}`
+    if (existing) {
+      db.prepare(`UPDATE signature_profiles SET display_name=?, signature_image=?, initials=?, stamp=?, enabled_types_json=?, default_type=?, updated_at=? WHERE id=? AND actor_id=? AND org_id=?`)
+        .run(displayName, signatureImage, initials, stamp, JSON.stringify(enabledTypes), defaultType, now, id, actor, org)
+    } else {
+      db.prepare(`INSERT INTO signature_profiles (id, actor_id, org_id, display_name, signature_image, initials, stamp, enabled_types_json, default_type, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, actor, org, displayName, signatureImage, initials, stamp, JSON.stringify(enabledTypes), defaultType, now)
+    }
+    return get({ actorId: actor, orgId: org, profileId: id })
+  }
+
+  const clear = ({ actorId, orgId = 'default', profileId, fields } = {}) => {
+    const actor = String(actorId ?? '').trim()
+    const org = String(orgId ?? 'default').trim() || 'default'
+    if (!actor) throw sigError('signature_actor_required', '缺少已认证操作者身份', 401)
+    const existing = profileId
+      ? db.prepare('SELECT * FROM signature_profiles WHERE id = ? AND actor_id = ? AND org_id = ?').get(String(profileId), actor, org)
+      : db.prepare('SELECT * FROM signature_profiles WHERE actor_id = ? AND org_id = ?').get(actor, org)
+    if (!existing) throw sigError('signature_profile_not_found', '签名档案不存在或不属于当前用户', 404)
+    const targetFields = Array.isArray(fields) && fields.length > 0 ? new Set(fields) : new Set(['signatureImage', 'initials', 'stamp'])
+    const nextSig = targetFields.has('signatureImage') ? null : existing.signature_image
+    const nextInit = targetFields.has('initials') ? null : existing.initials
+    const nextStamp = targetFields.has('stamp') ? null : existing.stamp
+    const now = new Date().toISOString()
+    db.prepare('UPDATE signature_profiles SET signature_image=?, initials=?, stamp=?, updated_at=? WHERE id=? AND actor_id=? AND org_id=?')
+      .run(nextSig, nextInit, nextStamp, now, existing.id, actor, org)
+    return { ...get({ actorId: actor, orgId: org, profileId: existing.id }), canvasCacheCleared: true }
+  }
+
+  return { get, save, clear }
+}
+
+export function mountSignatureProfileRoutes(ctx, { db, apiRoute, json }) {
+  const svc = createSignatureProfileService({ db })
+  const actorOf = (req, body = {}) => req.headers.get('x-juscite-actor') || body.actorId || 'local'
+  const orgOf = (req, body = {}) => req.headers.get('x-juscite-org') || body.orgId || 'default'
+  const wrap = (fn) => async (req) => {
+    try {
+      return await fn(req)
+    } catch (err) {
+      if (err?.docsStatus) return json({ ok: false, code: err.code || 'signature_profile_error', reason_code: err.code || 'signature_profile_error', error: err.message }, err.docsStatus)
+      throw err
+    }
+  }
+  apiRoute('/signatures/profile/get', ['GET', 'HEAD'], wrap(async (req) => {
+    const q = new URL(req.url).searchParams
+    const profileId = q.get('id') || q.get('profileId') || undefined
+    return json({ ok: true, profile: svc.get({ actorId: actorOf(req), orgId: orgOf(req), profileId }) })
+  }))
+  apiRoute('/signatures/profile/save', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, profile: svc.save(b, { actorId: actorOf(req, b), orgId: orgOf(req, b) }) })
+  }))
+  apiRoute('/signatures/profile/clear', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, profile: svc.clear({ actorId: actorOf(req, b), orgId: orgOf(req, b), profileId: b.id ?? b.profileId, fields: b.fields }) })
+  }))
+  return svc
+}

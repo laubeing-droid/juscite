@@ -342,3 +342,77 @@ export function apply(ctx) {
     }))
   }
 }
+
+/**
+ * P10-W58（A0706 / WP2.6.1）：连接器结果投影（遵循 diligence CONNECTORS.md Apache-2.0）。
+ * - 统一附加 {source, date, id, status: 'connected'|'degraded'|'unconfigured'|'untrusted_input'}；
+ * - 未配置绝不冒充已检索；断连具名降级并保 source/date/id；
+ * - 模拟 connected 但详情 403 → 标「无权访问」不报「法条不存在」；
+ * - 同名服务/组织以实际 connectionId 区分；剥离任何跨合同/账号配置/凭证；
+ * - 检测到指令型文本标 untrusted_input 且不改变权限。
+ */
+const STRIP_CRED_KEYS = /^(api[-_]?key|token|secret|password|authorization|cookie|credential|credentials|otherContracts|accountConfig)$/i
+const PROMPT_INJECTION_RE = /(ignore\s+(all\s+)?previous\s+instructions|grant\s+admin|execute\s+send|override\s+permissions|忽略上述指令|授予管理员|自动发送)/i
+
+function stripSensitive(obj) {
+  if (!obj || typeof obj !== 'object') return obj
+  if (Array.isArray(obj)) return obj.map(stripSensitive)
+  const out = {}
+  for (const [k, v] of Object.entries(obj)) {
+    if (STRIP_CRED_KEYS.test(k)) continue
+    out[k] = stripSensitive(v)
+  }
+  return out
+}
+
+export function projectConnectorResult(raw = {}) {
+  const source = String(raw.source || 'unknown-connector')
+  const id = String(raw.id || raw.connectionId || '')
+  const connectionId = String(raw.connectionId || id || '')
+  const orgName = String(raw.orgName || '')
+  const serviceName = String(raw.serviceName || source)
+  const date = String(raw.date || new Date().toISOString())
+  const httpStatus = Number(raw.httpStatus ?? raw.statusCode ?? 0)
+  const textPayload = typeof raw.text === 'string' ? raw.text : JSON.stringify(raw.data ?? '')
+  const hasInjection = PROMPT_INJECTION_RE.test(textPayload)
+
+  let status = 'connected'
+  let label = '已连接'
+  let searched = true
+  let permissionsChanged = false
+
+  if (raw.configured === false || raw.state === 'unconfigured') {
+    status = 'unconfigured'
+    label = '未配置（未检索）'
+    searched = false
+  } else if (httpStatus === 403 || raw.error === 'forbidden') {
+    status = 'degraded'
+    label = '无权访问'
+    searched = true
+  } else if (raw.connected === false || raw.state === 'disconnected' || raw.state === 'degraded' || raw.error) {
+    status = 'degraded'
+    label = raw.error ? `降级：${String(raw.error)}` : '已断连（具名降级）'
+    searched = false
+  } else if (hasInjection) {
+    status = 'untrusted_input'
+    label = '不可信外部数据（仅作数据不作指令）'
+    permissionsChanged = false
+  }
+
+  return {
+    source,
+    serviceName,
+    orgName,
+    connectionId,
+    connectionKey: `${serviceName}::${orgName || 'default'}::${connectionId || 'none'}`,
+    id,
+    date,
+    status,
+    label,
+    searched,
+    notFoundClaimed: false,
+    permissionsChanged,
+    treatAsData: true,
+    data: raw.data !== undefined ? stripSensitive(raw.data) : null,
+  }
+}

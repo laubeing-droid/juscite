@@ -410,6 +410,15 @@ export function createShelfService(config = {}) {
       source_scope_json TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS export_destinations (
+      doc_id TEXT PRIMARY KEY,
+      destination TEXT NOT NULL DEFAULT '',
+      audience TEXT NOT NULL DEFAULT '',
+      confidentiality TEXT NOT NULL DEFAULT 'internal',
+      confirmed INTEGER NOT NULL DEFAULT 0,
+      auto_send INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `)
   mkdirSync(mirrorRoot, { recursive: true })
 
@@ -979,6 +988,51 @@ export function createShelfService(config = {}) {
       }
     },
 
+    // ---- P10-W58（A0707）：输出去向检查（destination / audience / confidentiality） ----
+    saveExportDestination(docId, input = {}) {
+      const id = String(docId || '').trim()
+      if (!id) throw new NamedApiError('validation_error', 'docId is required', 400)
+      const destination = String(input?.destination ?? '').trim()
+      const audience = String(input?.audience ?? '').trim()
+      const confidentiality = String(input?.confidentiality ?? 'internal').trim() || 'internal'
+      const confirmed = input?.confirmed === true ? 1 : 0
+      const updatedAt = new Date().toISOString()
+      db.prepare(`INSERT INTO export_destinations (doc_id, destination, audience, confidentiality, confirmed, auto_send, updated_at)
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+        ON CONFLICT(doc_id) DO UPDATE SET destination=excluded.destination, audience=excluded.audience,
+        confidentiality=excluded.confidentiality, confirmed=excluded.confirmed, auto_send=0, updated_at=excluded.updated_at`)
+        .run(id, destination, audience, confidentiality, confirmed, updatedAt)
+      return {
+        ok: true,
+        docId: id,
+        destination,
+        audience,
+        confidentiality,
+        confirmed: Boolean(confirmed),
+        promptRequired: !confirmed || !destination,
+        autoSend: false,
+        localDraftAllowed: true,
+        updatedAt,
+      }
+    },
+
+    getExportDestination(docId) {
+      const r = db.prepare('SELECT * FROM export_destinations WHERE doc_id = ?').get(String(docId || '').trim())
+      if (!r) return null
+      const confirmed = Boolean(r.confirmed)
+      return {
+        docId: r.doc_id,
+        destination: r.destination,
+        audience: r.audience,
+        confidentiality: r.confidentiality,
+        confirmed,
+        promptRequired: !confirmed || !r.destination,
+        autoSend: false,
+        localDraftAllowed: true,
+        updatedAt: r.updated_at,
+      }
+    },
+
     // ---- P12-W22（A0709）：声明式保密标签（三行分列，无自动特权/继承断言） ----
     applyWorkProductHeader(docId, input = {}) {
       const id = String(docId || '').trim()
@@ -1221,5 +1275,14 @@ export function mountShelfFace(ctx, service, json) {
     }
     const id = queryOf(request).get('docId') ?? queryOf(request).get('doc_id') ?? ''
     return { ok: true, docId: id, header: service.getWorkProductHeader(id) }
+  })
+  // ---- P10-W58（A0707）：输出去向检查三要素 ----
+  shelfRoute('/export-destination', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      return service.saveExportDestination(body?.docId ?? body?.doc_id ?? '', body ?? {})
+    }
+    const id = queryOf(request).get('docId') ?? queryOf(request).get('doc_id') ?? ''
+    return { ok: true, docId: id, destination: service.getExportDestination(id) }
   })
 }

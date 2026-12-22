@@ -490,3 +490,21 @@ export function renderInviteMailDialog({
     h('div', null, body || '默认签署邀请正文'),
     h('button', { type: 'button', disabled: !verified, onClick: () => onSend?.() }, '发送邀请'))
 }
+
+/* ── P10-W58（A0217）：个人默认签名资产面板（esign Managesign.jsx AGPL-3.0） ── */
+export function DefaultSignatureProfilePanel({ profile = null, onSave, onClear, busy = false } = {}) {
+  const enabled = Array.isArray(profile?.enabledTypes) ? profile.enabledTypes : ['draw']
+  const hasNonDefault = enabled.some((t) => t !== 'default')
+  return h('section', { className: 'jd-p10-w58-sig-profile', 'data-p10-w58-sig-profile': '1' },
+    h('h3', null, '默认签名资产（手绘 / 缩写 / 印章）'),
+    h('p', { role: 'note' }, '默认资产仅作手动选用，不构成自动签署授权；PFX 私钥仍由密钥链保管。'),
+    h('div', { 'data-p10-w58-assets': '1', style: { display: 'flex', gap: 12, flexWrap: 'wrap' } },
+      h('div', null, `签名图：${profile?.signatureImage ? '已设置' : '未设置'}`,
+        h('button', { type: 'button', disabled: busy, onClick: () => onClear?.(['signatureImage']) }, '清除')),
+      h('div', null, `缩写：${profile?.initials ? '已设置' : '未设置'}`,
+        h('button', { type: 'button', disabled: busy, onClick: () => onClear?.(['initials']) }, '清除缩写')),
+      h('div', null, `印章：${profile?.stamp ? '已设置' : '未设置'}`,
+        h('button', { type: 'button', disabled: busy, onClick: () => onClear?.(['stamp']) }, '清除印章'))),
+    !hasNonDefault && h('p', { role: 'alert' }, '请至少启用一种非 default 签名类型（draw/type/upload）。'),
+    h('button', { type: 'button', disabled: busy || !hasNonDefault, onClick: () => onSave?.(profile) }, '保存默认签名'))
+}

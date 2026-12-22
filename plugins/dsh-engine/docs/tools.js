@@ -34,6 +34,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync, mkdtempSync, writeFileSync, rmSync, mkdirSync, linkSync, realpathSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +63,7 @@ const OPERATIONS = {
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
   // P01-W15：bates（有序源 PDF 连续 Bates 编号，upstream/marisol/bates_number）。
   // P10-W08：outline（PDF 书签大纲→标题候选/token 匹配，upstream/opencontracts/pdf_outline）。
-  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates', 'outline', 'fields']),
+  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc', 'bates', 'outline', 'fields', 'encrypt']),
   xlsx: new Set(['inspect', 'from-json', 'replace', 'mother-table']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -2150,6 +2151,95 @@ export function registerDocTools(ctx,pdfTools,docSummaries,briefFace,redactTools
     },
     presentCall: () => ({ card: 'generic', title: 'PDF 大纲摄取', kind: 'read' }),
   }))
+  // P10-W58（A0919）：PDF AES-256 加密导出（口令仅走 stdin JSON，不入 argv/日志/模型输出）。
+  ctx.tools.register(defineTool({
+    name: 'pdf_encrypt',
+    description: '将 PDF 加密导出为独立 AES-256 副本（不覆盖原件）。口令仅通过进程 stdin 传入，不写入命令行参数、日志或工具返回值；支持显式 PDF/A 拒收。',
+    parameters: {
+      input: { type: 'string', required: true, description: '源 PDF 路径.' },
+      output: { type: 'string', required: true, description: '目标加密 PDF 独立输出路径.' },
+      password: { type: 'string', description: '可选：用户口令；不传时由 Node crypto 随机生成（仅内部使用，绝不回显）. ' },
+      owner_password: { type: 'string', description: '可选：所有者口令；缺省使用独立安全随机口令.' },
+      permissions: { type: 'object', additionalProperties: true, description: '可选：{print, modify, copy, annotate}.' },
+      pdfa: { type: 'boolean', description: '可选：目标是否为 PDF/A（为 true 时明确拒绝加密）. ' },
+    },
+    policy: 'on-request',
+    execute: async (args, exec) => {
+      const input = stringArg(args?.input)
+      const output = stringArg(args?.output)
+      if (!input || !output) return { output: { status: 'error', code: 'pdf_encrypt_path_required', error: '必须指定 input 与 output 独立副本路径' }, isError: true }
+      if (resolve(input) === resolve(output)) return { output: { status: 'error', code: 'pdf_encrypt_same_path', error: '禁止原地覆盖原件，请指定独立输出路径' }, isError: true }
+      if (exec?.signal?.aborted) return { output: { status: 'cancelled', code: 'pdf_encrypt_cancelled' }, isError: true }
+      if (args?.pdfa === true) return { output: { status: 'error', code: 'pdfa_encrypt_unsupported', error: 'PDF/A 归档标准与加密导出冲突，明确拒绝' }, isError: true }
+      const root = documentSkillRoot()
+      const worker = root ? join(root, 'scripts', 'pdf_worker.py') : ''
+      if (!root || !existsSync(worker)) return { output: { status: 'dependency_missing', code: 'pdf_worker_missing', error: '未找到 pdf_worker.py' }, isError: true }
+      const found = await findPython(root, exec?.signal)
+      if (!found) return { output: { status: 'dependency_missing', code: 'office_python_missing', error: '未找到可用 Python 运行时' }, isError: true }
+      const userPw = typeof args?.password === 'string' && args.password.length > 0 ? args.password : generateEncryptPassword({ length: 20 })
+      const ownerPw = typeof args?.owner_password === 'string' && args.owner_password.length > 0 ? args.owner_password : undefined
+      const stdinPayload = JSON.stringify({ userPw, ...(ownerPw ? { ownerPw } : {}), ...(args?.permissions ? { permissions: args.permissions } : {}) })
+      const procArgs = [...(found.prefix || []), worker, 'encrypt', '--input', input, '--output', output]
+      try {
+        const res = await new Promise((resolvePromise, rejectPromise) => {
+          const child = spawn(found.command, procArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(found.env || {}), PYTHONIOENCODING: 'utf-8' } })
+          let stdout = '', stderr = ''
+          const onAbort = () => { try { child.kill() } catch { /* ignore */ } }
+          exec?.signal?.addEventListener?.('abort', onAbort, { once: true })
+          child.stdout.on('data', (c) => { stdout += c.toString('utf8') })
+          child.stderr.on('data', (c) => { stderr += c.toString('utf8') })
+          child.on('error', (err) => { exec?.signal?.removeEventListener?.('abort', onAbort); rejectPromise(err) })
+          child.on('close', (code) => { exec?.signal?.removeEventListener?.('abort', onAbort); resolvePromise({ code, stdout, stderr }) })
+          child.stdin.end(stdinPayload, 'utf8')
+        })
+        if (exec?.signal?.aborted) return { output: { status: 'cancelled', code: 'pdf_encrypt_cancelled' }, isError: true }
+        let parsed = null
+        try { parsed = JSON.parse(String(res.stdout || '').trim().split('\n').pop() || '{}') } catch { parsed = null }
+        if (res.code !== 0 || !parsed?.ok) {
+          return { output: { status: parsed?.status || 'error', code: parsed?.code || 'pdf_encrypt_failed', error: parsed?.error || res.stderr.slice(0, 400) || '加密导出失败' }, isError: true }
+        }
+        // 结果绝不回显 userPw / ownerPw！
+        return {
+          output: {
+            ok: true,
+            status: 'ok',
+            encryption: parsed.encryption,
+            filename: parsed.filename,
+            bytes: parsed.bytes,
+            pages: parsed.pages,
+            tocCount: parsed.tocCount,
+            tocPreserved: parsed.tocPreserved,
+            needsPassword: parsed.needsPassword,
+            sourceRevision: args?.sourceRevision ?? null,
+            notice: '请将密码与加密文件分开保存',
+          },
+        }
+      } catch (err) {
+        return { output: { status: 'error', code: 'pdf_encrypt_failed', error: err?.message || String(err) }, isError: true }
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: 'PDF AES-256 加密导出', kind: 'write' }),
+  }))
+}
+
+/** P10-W58（A0919）：安全随机密码生成器（16-32 字符，保证覆盖所选字符类，使用 node:crypto.randomInt）。 */
+export function generateEncryptPassword({ length = 20, upper = true, lower = true, digits = true, symbols = true } = {}) {
+  const len = Math.max(16, Math.min(32, Math.floor(Number(length) || 20)))
+  const sets = []
+  if (upper) sets.push('ABCDEFGHJKLMNPQRSTUVWXYZ')
+  if (lower) sets.push('abcdefghijkmnopqrstuvwxyz')
+  if (digits) sets.push('23456789')
+  if (symbols) sets.push('!@#$%^&*-_=+?')
+  if (sets.length === 0) sets.push('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789')
+  const chars = []
+  for (const s of sets) chars.push(s[randomInt(0, s.length)])
+  const all = sets.join('')
+  while (chars.length < len) chars.push(all[randomInt(0, all.length)])
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(0, i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars.join('')
 }
 
 // ---------------------------------------------------------------------------

@@ -59,3 +59,10 @@ diligence（commit `4a6c651889c97cc9140580363c73e0eb17379c2b` / `20261206_克隆
 - `employment-legal/CLAUDE.md` → `references/employment-practice-CLAUDE.md`（40270 B，A1086 角色与复核说明参考）
 
 `SKILL.md` 仅追加本项目独立编写的中文说明、组合指引与法域边界声明；不把 `escalation-flagger` 等美法参考当作中国法结论或自动发送依据。
+
+## P10-W58 · A0706/A0707 连接器准入与输出去向检查参考
+
+`diligence`（`20261206_克隆`，本目录 `LICENSE.txt` 与仓库 `LICENSE` 原文一致，**Apache-2.0**；不得改标为 MIT）：
+- `CONNECTORS.md` → `references/CONNECTORS.md`（逐字节复制，连接器 provenance / 写操作确认 / 不可信数据 / 优雅降级规范）
+- `product-legal/skills/launch-review/SKILL.md` → `references/launch-review-source.md`（逐字节复制自 `references/upstream/product-legal/skills/launch-review/SKILL.source.md`，仅作去向检查参考）
+- 沿用既有 `references/root-CLAUDE.md`（不覆盖）。`SKILL.md` 仅追加本项目独立编写的中文去向检查与连接器准入规范段落。
