@@ -6162,3 +6162,17 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 移植 `src/legal-sidecar/projection/{builder,incremental}.py`（`identity`/`input_refs`/`authority`/`created/updated/deleted/unchanged` hash-level diff）至 `plugins/dsh-engine/knowledge/projections.mjs`（新增 `buildProjectionPreview`、`applyProjectionDiff`、`resolveProjectionAlias`、`createProjectionStore`、`activateProjection`，强制 `authority='derived'`，拒绝覆写手工页，失败保留旧已发布页）。
 - **自有接线与 UI**：`plugins/dsh-engine/knowledge/client-api.mjs`（追加 `/patrol/candidates`、`/projections/preview`、`/projections/activate` 三条 POST 路由）、`package.json`（`files` 增 `projections.mjs`）、`client/knowledge-client-source.js` + 重建产物 `client/knowledge-client.js`。
 - **未验证边界**：真实 Electron/EXE 知识库 UI 打开/启停与人工审核按钮联动、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、语义矛盾准确率评估及外部真实向量检索联调均如实记 `NOT_RUN`。
+
+## P14-W08 对外签署请求服务：请求/参与人/字段/事件主链与按序签署门（A0280 主项＋A0221/A0362，2026-12-23）
+
+- **esign（AGPL-3.0，不得标为 MIT；原文 `LICENSE.txt` 保留于 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`）**：
+  - 涉及原文件：`apps/esignServer/utils/workflowUtils.js` → `plugins/dsh-engine/docs/upstream/esign/workflow-utils.js`（补 `allowedActions` 参数、`isCompletionRelevant` 排除 `viewer`/`prefill` 及双开关头注）。
+- **response-schema（AGPL-3.0，不得标为 MIT；仅借鉴请求/对手方/指派/撤销服务端状态机语义，零 Ecto/Postgres 复制）**：
+  - 参考源：`lib/response-schema_doc/documents/signatures.ex`、`router.ex:561-575,659-668`。
+- **自有接线修改**：
+  - `plugins/dsh-engine/docs/signatures.js`（末尾追加 `normalizeSignerEmail`、`createSignWorkflowService`、`mountSignWorkflowRoutes` 与 `sign_requests`/`sign_participants`/`sign_fields`/`sign_events` 四表及 8 条 `/sign/*` 路由，未覆盖 `P01-W16`/`P03-W53` 已有函数）。
+  - `plugins/dsh-engine/docs/index.js`（挂载 `mountSignWorkflowRoutes`，`/state` 增加 `sign_requests` 计数）。
+  - `plugins/dsh-engine/docs/package.json`（`files` 登记 `upstream/esign/workflow-utils.js`）。
+  - `plugins/dsh-engine/docs/client/{signatures-client.js,docs-client.js,index.js}`（追加 `RequestList`、`ParticipantEditor`、`SigningWorkflowPage`，注册 `docs-signing`「对外签署」，按 #32 重建，React external）。
+  - `probes/absorb-P14.suite.mjs`（末尾追加 `section('P14-W08', ...)`）。
+- **未验证边界**：外部签署商 DocuSign/Documenso（移交 `workspace/signing-providers.js` / `A0552`）、自签 P12/PKCS#7 验签、真实 Electron/EXE `docs-signing` 页面打开与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具及 AGPL-3.0 发布前法务核查均如实记 `NOT_RUN`。

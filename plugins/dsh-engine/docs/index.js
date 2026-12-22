@@ -216,7 +216,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 // 读磁盘——避免 docx.js 被 esbuild 到 probes/out 临时目录时因资产不在 work 目录而 ENOENT。
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
-import { mountSignatures, mountSignatureWidgetsRoutes } from './signatures.js'
+import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes } from './signatures.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -6459,6 +6459,7 @@ export function apply(ctx, config) {
     return json({
     approvals:db.prepare("SELECT count(*) n FROM approval_instances WHERE state='pending' AND document_id IN (SELECT value FROM json_each(?))").get(ids).n,
     governance:db.prepare("SELECT count(DISTINCT document_id) n FROM document_members WHERE document_id IN (SELECT value FROM json_each(?))").get(ids).n,
+    sign_requests:(() => { try { return db.prepare('SELECT count(*) n FROM sign_requests').get().n } catch { return 0 } })(),
     ok: true,
     templates: docs.listTemplates(),
     builtinReportTemplates: docs.listBuiltinReportTemplates(),
@@ -8497,5 +8498,7 @@ export function apply(ctx, config) {
   mountSignatures(ctx, { db, apiRoute, json, docs, buildZip })
   // ── P03-W53（A0295/A0296/A0272/A0274/A0218/A0219/A0220）：esign 16 类签署控件族与盖章引擎 ──
   mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs })
+  // ── P14-W08（A0280/A0221/A0362）：对外签署请求主链、严格按序签署门与邮箱规范化 ──
+  mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, defineTool })
 
 }

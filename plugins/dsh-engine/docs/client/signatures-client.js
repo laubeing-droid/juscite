@@ -115,3 +115,93 @@ export function SignaturesPage(props = {}) {
     request && h('div', { 'data-p03-w53-counts': '1' },
       `签署人 ${(request.activeRecipients || []).length} · 预填控件 ${request.prefillCount || 0} · 签署控件 ${request.signerWidgetCount || 0}`))
 }
+
+/* ── P14-W08（A0280 / A0221 / A0362）：对外签署请求列表、参与人编辑与 docs-signing 入口 ── */
+
+export function RequestList(props = {}) {
+  const { requests = [], onSelect, onSend, onRevoke, busy = false } = props
+  return h('div', { className: 'jd-w08-request-list', 'data-p14-w08-request-list': '1' },
+    requests.length === 0
+      ? h('p', null, '暂无签署请求。')
+      : requests.map((req) => h('div', { key: req.id, 'data-sign-request': req.id, style: { borderBottom: '1px solid var(--ds-border)', padding: '6px 0' } },
+        h('strong', null, `${req.title || req.id} · ${req.status} · r${req.revision}`),
+        h('span', { style: { marginLeft: 8, fontSize: 12 } }, `参与人 ${(req.participants || []).length} · 字段 ${(req.fields || []).length}`),
+        h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+          h('button', { type: 'button', onClick: () => onSelect?.(req) }, '详情'),
+          req.status === 'draft' && h('button', { type: 'button', disabled: busy, onClick: () => onSend?.(req.id) }, '发送'),
+          req.status !== 'completed' && req.status !== 'revoked' && h('button', { type: 'button', disabled: busy, onClick: () => onRevoke?.(req.id) }, '撤销')))))
+}
+
+export function ParticipantEditor(props = {}) {
+  const { onAdd, conflict = null, busy = false } = props
+  const [email, setEmail] = React.useState('')
+  const [role, setRole] = React.useState('signer')
+  const [sequence, setSequence] = React.useState(1)
+  const [required, setRequired] = React.useState(true)
+  return h('div', { className: 'jd-w08-participant-editor', 'data-p14-w08-participant-editor': '1', style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+    h('input', { value: email, placeholder: '参与人邮箱（服务端规范化）', onChange: (e) => setEmail(e.target.value) }),
+    h('select', { value: role, onChange: (e) => setRole(e.target.value) },
+      ['signer', 'approver', 'viewer', 'prefill'].map((r) => h('option', { key: r, value: r }, r))),
+    h('input', { type: 'number', min: 1, value: sequence, style: { width: 56 }, onChange: (e) => setSequence(Number(e.target.value) || 1) }),
+    h('label', null, h('input', { type: 'checkbox', checked: required, onChange: (e) => setRequired(e.target.checked) }), '必填'),
+    h('button', { type: 'button', disabled: busy || !email.trim(), onClick: () => onAdd?.({ email, role, sequence, required }) }, '添加参与人'),
+    conflict && h('span', { role: 'alert', style: { fontSize: 12 } }, `邮箱冲突（${conflict.email_normalized}），请显式选择归并或独立角色`))
+}
+
+export function SigningWorkflowPage() {
+  const [items, setItems] = React.useState([])
+  const [selected, setSelected] = React.useState(null)
+  const [msg, setMsg] = React.useState('')
+  const [conflict, setConflict] = React.useState(null)
+  const [busy, setBusy] = React.useState(false)
+  const call = async (path, body) => {
+    const reqFn = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
+    if (typeof reqFn !== 'function') throw new Error('runtime_bridge_unavailable')
+    const r = await reqFn('/v1/dsh/plugin-api/api/juscite-docs' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const parsed = r?.body ? JSON.parse(r.body) : {}
+    if (!r?.ok || parsed?.ok === false) {
+      const e = new Error(parsed?.error || '请求失败')
+      e.payload = parsed
+      throw e
+    }
+    return parsed
+  }
+  const load = async () => {
+    setBusy(true); setMsg('')
+    try {
+      const res = await call('/sign/requests')
+      setItems(Array.isArray(res.items) ? res.items : [])
+    } catch (e) { setMsg(e.message) } finally { setBusy(false) }
+  }
+  React.useEffect(() => { void load() }, [])
+  return h('section', { className: 'jd-w08-signing-page', 'data-p14-w08-signing-page': '1', style: { padding: 12 } },
+    h('h2', null, '对外签署'),
+    h('button', { type: 'button', disabled: busy, onClick: load }, '刷新请求'),
+    h(RequestList, {
+      requests: items, busy, onSelect: setSelected,
+      onSend: (id) => call('/sign/send', { request_id: id }).then(load, (e) => setMsg(e.message)),
+      onRevoke: (id) => call('/sign/revoke', { request_id: id, reason: 'manual_revoke' }).then(load, (e) => setMsg(e.message)),
+    }),
+    selected && h('div', { 'data-p14-w08-detail': selected.id, style: { marginTop: 10 } },
+      h('h3', null, `详情 · ${selected.title}（${selected.status}）`),
+      h(ParticipantEditor, {
+        busy, conflict,
+        onAdd: (p) => {
+          setConflict(null)
+          call('/sign/participants', { request_id: selected.id, ...p }).then(
+            () => load(),
+            (e) => { if (e.payload?.requireExplicitChoice) setConflict(e.payload); setMsg(e.message) },
+          )
+        },
+      }),
+      h('p', { style: { fontSize: 12 } }, `已存字段行：${(selected.fields || []).length} 条`)),
+    msg && h('p', { role: 'status' }, msg))
+}
+
+export default {
+  name: 'juscite-docs-signatures-client',
+  inject: ['slots'],
+  apply(ctx) {
+    ctx.slots.register({ name: 'sidebar.pages', key: 'docs-signing', id: 'docs-signing', scope: 'application', category: 'documents', label: '对外签署', order: 25 }, props => h(SigningWorkflowPage, props))
+  },
+}

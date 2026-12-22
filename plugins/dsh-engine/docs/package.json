@@ -52,6 +52,7 @@
     "client/conversion.js",
     "pdf-tools.js",
     "signatures.js",
+    "upstream/esign/workflow-utils.js",
     "client/signatures-client.js",
     "client/upstream/esign",
     "pdf.js",

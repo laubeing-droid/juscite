@@ -12,7 +12,8 @@
  * 备注：按主审改口，P14-W10 证书文件面尚未合并时，本模块预留 certificate_pdf_path 字段与缺失检测，
  * 不阻塞主体交付。
  */
-import { randomUUID, createHash } from 'node:crypto'
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import { findPlaceholderIndex, findPendingPriorSigner } from './upstream/esign/workflow-utils.js'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -980,4 +981,492 @@ export function mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs }) {
     return json({ ok: true, request: svc.archive({ ...b, ownerId: actorOf(req, b) || undefined }) })
   }))
   return svc
+}
+
+/* ── P14-W08（A0280 / A0221 / A0362）：对外签署请求主链、严格按序门与邮箱规范化 ──
+ * 来源：response-schema signatures.ex（AGPL-3.0 业务语义）+ esign workflowUtils.js（AGPL-3.0）。
+ * 均不得改标为 MIT。复用 docs 同库 SQLite（sign_requests/sign_participants/sign_fields/sign_events）。 */
+
+const SIGN_ROLES = new Set(['signer', 'approver', 'viewer', 'prefill'])
+
+/** A0362: trim + lowercase domain ONLY; preserve local-part dots, plus tags, and casing. */
+export function normalizeSignerEmail(raw) {
+  const trimmed = String(raw ?? '').trim()
+  const at = trimmed.lastIndexOf('@')
+  if (at <= 0 || at === trimmed.length - 1) {
+    throw sigError('invalid_email', `邮箱格式无效：${trimmed || '(空)'}`, 400)
+  }
+  const local = trimmed.slice(0, at)
+  const domain = trimmed.slice(at + 1).toLowerCase()
+  return `${local}@${domain}`
+}
+
+function hashToken(tok) {
+  return createHash('sha256').update(String(tok ?? '')).digest('hex')
+}
+
+function safeEqualHex(a, b) {
+  const ba = Buffer.from(String(a ?? ''), 'utf8')
+  const bb = Buffer.from(String(b ?? ''), 'utf8')
+  return ba.length === bb.length && timingSafeEqual(ba, bb)
+}
+
+function wfErr(code, message, status = 400, extra = {}) {
+  return sigError(code, message, status, extra)
+}
+
+function ensureSignWorkflowSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sign_requests (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      source_artifact_id TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      send_in_order INTEGER NOT NULL DEFAULT 0,
+      strict_order INTEGER NOT NULL DEFAULT 0,
+      expiry_at TEXT,
+      owner_principal TEXT NOT NULL DEFAULT 'local',
+      org_id TEXT NOT NULL DEFAULT 'local',
+      row_revision INTEGER NOT NULL DEFAULT 1,
+      allowed_actions_json TEXT NOT NULL DEFAULT '["Signed"]',
+      identity_basis TEXT NOT NULL DEFAULT 'local_single_user',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sign_requests_doc ON sign_requests(document_id, revision);
+
+    CREATE TABLE IF NOT EXISTS sign_participants (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL REFERENCES sign_requests(id) ON DELETE CASCADE,
+      contact_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL,
+      email_normalized TEXT NOT NULL,
+      display_name TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'signer',
+      sequence INTEGER NOT NULL DEFAULT 1,
+      required INTEGER NOT NULL DEFAULT 1,
+      state TEXT NOT NULL DEFAULT 'pending',
+      token_hash TEXT NOT NULL,
+      otp_config TEXT,
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sign_participants_req ON sign_participants(request_id, sequence);
+
+    CREATE TABLE IF NOT EXISTS sign_fields (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL REFERENCES sign_requests(id) ON DELETE CASCADE,
+      participant_id TEXT NOT NULL,
+      page INTEGER NOT NULL DEFAULT 1,
+      x REAL NOT NULL DEFAULT 0,
+      y REAL NOT NULL DEFAULT 0,
+      w REAL NOT NULL DEFAULT 100,
+      h REAL NOT NULL DEFAULT 36,
+      type TEXT NOT NULL DEFAULT 'signature',
+      value_json TEXT,
+      state TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sign_fields_req ON sign_fields(request_id);
+
+    CREATE TABLE IF NOT EXISTS sign_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id TEXT NOT NULL REFERENCES sign_requests(id) ON DELETE CASCADE,
+      participant_id TEXT,
+      action TEXT NOT NULL,
+      ip TEXT,
+      meta_json TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sign_events_req ON sign_events(request_id, id);
+  `)
+}
+
+function inImmediateTx(db, fn) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const out = fn()
+    db.exec('COMMIT')
+    return out
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+export function createSignWorkflowService({ db, docs }) {
+  ensureSignWorkflowSchema(db)
+
+  const stripParticipant = (p) => {
+    if (!p) return null
+    const { token_hash, ...pub } = p
+    return { ...pub, required: Boolean(pub.required) }
+  }
+
+  const getRequestRow = (id) => db.prepare('SELECT * FROM sign_requests WHERE id = ?').get(String(id ?? ''))
+
+  const getRequest = (id) => {
+    const row = getRequestRow(id)
+    if (!row) throw wfErr('sign_request_not_found', `未找到签署请求：${id}`, 404)
+    const participants = db.prepare('SELECT * FROM sign_participants WHERE request_id = ? ORDER BY sequence ASC, created_at ASC').all(row.id).map(stripParticipant)
+    const fields = db.prepare('SELECT * FROM sign_fields WHERE request_id = ? ORDER BY page ASC, id ASC').all(row.id)
+    const events = db.prepare('SELECT * FROM sign_events WHERE request_id = ? ORDER BY id ASC').all(row.id)
+    let allowedActions = ['Signed']
+    try { allowedActions = JSON.parse(row.allowed_actions_json || '["Signed"]') } catch {}
+    return {
+      ...row,
+      send_in_order: Boolean(row.send_in_order),
+      strict_order: Boolean(row.strict_order),
+      allowed_actions: allowedActions,
+      participants,
+      fields,
+      events,
+    }
+  }
+
+  const listRequests = ({ documentId, orgId } = {}) => {
+    const clauses = []
+    const params = []
+    if (documentId) { clauses.push('document_id = ?'); params.push(String(documentId)) }
+    if (orgId) { clauses.push('org_id = ?'); params.push(String(orgId)) }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    const rows = db.prepare(`SELECT id FROM sign_requests ${where} ORDER BY created_at DESC`).all(...params)
+    return { items: rows.map((r) => getRequest(r.id)), total: rows.length, identity_basis: 'local_single_user' }
+  }
+
+  const verifyDocAndRevision = (documentId, revision) => {
+    const docId = String(documentId ?? '').trim()
+    const rev = Number(revision)
+    if (!docId || !Number.isInteger(rev) || rev < 1) {
+      throw wfErr('document_ref_invalid', 'document_id 与正整数 revision 必填', 400)
+    }
+    let doc = null
+    try {
+      doc = docs?.getDocument ? docs.getDocument(docId) : db.prepare('SELECT id, revision FROM documents WHERE id = ?').get(docId)
+    } catch {
+      doc = db.prepare('SELECT id, revision FROM documents WHERE id = ?').get(docId)
+    }
+    if (!doc) throw wfErr('document_not_found', `文书不存在：${docId}`, 404)
+    if (Number(doc.revision) === rev) return { docId, revision: rev }
+    const ver = db.prepare('SELECT revision FROM doc_versions WHERE document_id = ? AND revision = ?').get(docId, rev)
+    if (!ver) {
+      throw wfErr('document_revision_mismatch', `文书 ${docId} 不存在版本 r${rev}`, 409)
+    }
+    return { docId, revision: rev }
+  }
+
+  const assertOwner = (reqRow, actorPrincipal) => {
+    if (!actorPrincipal || actorPrincipal === reqRow.owner_principal) return
+    throw wfErr('owner_forbidden', '非请求所有者，拒绝操作', 403)
+  }
+
+  const addParticipantInner = (requestId, input = {}, now = new Date().toISOString()) => {
+    const emailRaw = String(input.email ?? '').trim()
+    const emailNormalized = normalizeSignerEmail(emailRaw)
+    const role = String(input.role ?? 'signer').trim()
+    if (!SIGN_ROLES.has(role)) throw wfErr('invalid_role', `无效参与人角色：${role}`, 400)
+    const resolution = input.conflictResolution ?? input.conflict_resolution ?? null
+
+    const existing = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId)
+    const exactDup = existing.find((e) => e.email_normalized === emailNormalized)
+    const caseDup = !exactDup && existing.find((e) => e.email_normalized.toLowerCase() === emailNormalized.toLowerCase())
+    if ((exactDup || caseDup) && resolution !== 'merge' && resolution !== 'separate_role') {
+      throw wfErr('email_conflict', `邮箱规范化冲突：${emailNormalized}，请显式选择 merge 或 separate_role`, 409, {
+        email_normalized: emailNormalized,
+        requireExplicitChoice: true,
+        existingParticipantId: (exactDup || caseDup).id,
+      })
+    }
+    if (exactDup && resolution === 'merge') {
+      return { participant: stripParticipant(exactDup), token: null, merged: true }
+    }
+    const pid = input.id ? String(input.id) : `sp_${randomUUID().slice(0, 12)}`
+    const rawToken = randomBytes(24).toString('base64url')
+    const tokenHash = hashToken(rawToken)
+    const seq = Number.isInteger(Number(input.sequence)) ? Number(input.sequence) : existing.length + 1
+    const required = role === 'viewer' || role === 'prefill' ? 0 : (input.required === false ? 0 : 1)
+    db.prepare(`INSERT INTO sign_participants (
+      id, request_id, contact_id, email, email_normalized, display_name, role, sequence,
+      required, state, token_hash, otp_config, revision, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, 1, ?, ?)`).run(
+      pid, requestId, String(input.contact_id ?? input.contactId ?? ''), emailRaw, emailNormalized,
+      String(input.display_name ?? input.displayName ?? emailRaw), role, seq, required, tokenHash,
+      input.otp_config ? JSON.stringify(input.otp_config) : null, now, now,
+    )
+    const row = db.prepare('SELECT * FROM sign_participants WHERE id = ?').get(pid)
+    return { participant: stripParticipant(row), token: rawToken, merged: false }
+  }
+
+  const updateFieldsInner = (requestId, fields = [], now = new Date().toISOString()) => {
+    const validPids = new Set(db.prepare('SELECT id FROM sign_participants WHERE request_id = ?').all(requestId).map((r) => r.id))
+    const saved = []
+    for (const f of Array.isArray(fields) ? fields : []) {
+      const pid = String(f.participant_id ?? f.participantId ?? '')
+      if (!validPids.has(pid)) throw wfErr('participant_not_in_request', `字段关联参与人不在本请求内：${pid}`, 400)
+      const fid = f.id ? String(f.id) : `sf_${randomUUID().slice(0, 12)}`
+      db.prepare(`INSERT INTO sign_fields (id, request_id, participant_id, page, x, y, w, h, type, value_json, state, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        ON CONFLICT(id) DO UPDATE SET page=excluded.page, x=excluded.x, y=excluded.y, w=excluded.w, h=excluded.h, type=excluded.type, value_json=excluded.value_json, updated_at=excluded.updated_at`).run(
+        fid, requestId, pid, Number(f.page ?? 1), Number(f.x ?? 0), Number(f.y ?? 0), Number(f.w ?? 100), Number(f.h ?? 36),
+        String(f.type ?? 'signature'), f.value !== undefined ? JSON.stringify(f.value) : null, now, now,
+      )
+      saved.push(fid)
+    }
+    return saved
+  }
+
+  const createRequest = (input = {}, serverPrincipal = 'local') => {
+    const { docId, revision } = verifyDocAndRevision(input.document_id ?? input.documentId, input.revision)
+    const artifactId = String(input.source_artifact_id ?? input.sourceArtifactId ?? '').trim()
+    if (!artifactId) {
+      throw wfErr('source_artifact_required', 'source_artifact_id（固定 revision PDF 快照引用）必填', 400)
+    }
+    const owner = String(serverPrincipal || 'local').trim() || 'local'
+    if (input.owner_principal && String(input.owner_principal) !== owner) {
+      throw wfErr('owner_spoof_rejected', 'owner_principal 由服务端确定，拒绝客户端伪造', 403)
+    }
+    const id = `sreq_${randomUUID().slice(0, 12)}`
+    const now = new Date().toISOString()
+    const allowedActions = Array.isArray(input.allowed_actions) && input.allowed_actions.length > 0
+      ? input.allowed_actions.map(String)
+      : ['Signed']
+    const sendInOrder = input.send_in_order || input.sendInOrder ? 1 : 0
+    const strictOrder = input.strict_order || input.strictOrder ? 1 : 0
+    const orgId = String(input.org_id ?? input.orgId ?? 'local').trim() || 'local'
+
+    const issuedTokens = {}
+    inImmediateTx(db, () => {
+      db.prepare(`INSERT INTO sign_requests (
+        id, document_id, revision, source_artifact_id, title, status, send_in_order, strict_order,
+        expiry_at, owner_principal, org_id, row_revision, allowed_actions_json, identity_basis, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 1, ?, 'local_single_user', ?, ?)`).run(
+        id, docId, revision, artifactId, String(input.title ?? '').trim() || `签署请求 ${docId}`,
+        sendInOrder, strictOrder, input.expiry_at ?? input.expiryAt ?? null, owner, orgId,
+        JSON.stringify(allowedActions), now, now,
+      )
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
+        .run(id, 'created', JSON.stringify({ document_id: docId, revision, owner }), now)
+
+      if (Array.isArray(input.participants)) {
+        for (const p of input.participants) {
+          const added = addParticipantInner(id, p, now)
+          if (added.token) issuedTokens[added.participant.id] = added.token
+        }
+      }
+      if (Array.isArray(input.fields)) {
+        updateFieldsInner(id, input.fields, now)
+      }
+    })
+    return { request: getRequest(id), tokens: issuedTokens }
+  }
+
+  const addParticipant = (requestId, input = {}, actorPrincipal = 'local') => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (reqRow.status !== 'draft') throw wfErr('request_not_editable', `当前状态 ${reqRow.status} 不可新增参与人`, 409)
+      return addParticipantInner(requestId, input)
+    })
+  }
+
+  const updateFields = (requestId, fields, actorPrincipal = 'local') => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (reqRow.status !== 'draft') throw wfErr('request_not_editable', `当前状态 ${reqRow.status} 不可修改字段`, 409)
+      const ids = updateFieldsInner(requestId, fields)
+      return { request: getRequest(requestId), savedFieldIds: ids }
+    })
+  }
+
+  const send = (requestId, actorPrincipal = 'local', expectedRevision) => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (reqRow.status !== 'draft') throw wfErr('request_already_sent', `请求已处于 ${reqRow.status} 状态`, 409)
+      if (expectedRevision !== undefined && Number(reqRow.row_revision) !== Number(expectedRevision)) {
+        throw wfErr('revision_conflict', '签署请求版本冲突', 409, { currentRevision: reqRow.row_revision })
+      }
+      const pCount = db.prepare('SELECT COUNT(*) AS n FROM sign_participants WHERE request_id = ?').get(requestId).n
+      if (Number(pCount) === 0) throw wfErr('participants_required', '发送前至少需要一名参与人', 400)
+      const now = new Date().toISOString()
+      db.prepare("UPDATE sign_requests SET status = 'sent', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
+        .run(requestId, 'sent', JSON.stringify({ strict_order: Boolean(reqRow.strict_order), send_in_order: Boolean(reqRow.send_in_order) }), now)
+      return { request: getRequest(requestId) }
+    })
+  }
+
+  const revoke = (requestId, actorPrincipal = 'local', reason = '') => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (reqRow.status === 'completed') throw wfErr('request_already_completed', '已完成的签署请求不可撤销', 409)
+      if (reqRow.status === 'revoked') return { request: getRequest(requestId), alreadyRevoked: true }
+      const now = new Date().toISOString()
+      db.prepare("UPDATE sign_requests SET status = 'revoked', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
+        .run(requestId, 'revoked', JSON.stringify({ reason: String(reason || '') }), now)
+      return { request: getRequest(requestId) }
+    })
+  }
+
+  const submitAction = (requestId, { participantId, token, action = 'Signed', actorPrincipal, ip, meta } = {}) => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      if (reqRow.status === 'revoked') throw wfErr('request_revoked', '签署请求已撤销，拒绝任何签署动作', 409)
+      if (reqRow.status === 'expired' || (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= Date.now())) {
+        throw wfErr('request_expired', '签署请求已过期', 409)
+      }
+      if (reqRow.status === 'draft') throw wfErr('request_not_sent', '签署请求尚未发送', 409)
+      if (actorPrincipal && actorPrincipal !== reqRow.owner_principal && !token) {
+        throw wfErr('owner_forbidden', '伪造 owner 身份或缺少参与人令牌，拒绝提交', 403)
+      }
+      const pRow = db.prepare('SELECT * FROM sign_participants WHERE id = ? AND request_id = ?').get(String(participantId ?? ''), requestId)
+      if (!pRow) throw wfErr('participant_unauthorized', '参与人不存在或不属于本签署请求', 403)
+      if (!token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
+        throw wfErr('participant_unauthorized', '参与人令牌无效', 403)
+      }
+
+      const normAction = String(action ?? 'Signed').trim()
+      let allowedActions = ['Signed']
+      try { allowedActions = JSON.parse(reqRow.allowed_actions_json || '["Signed"]') } catch {}
+      const lowerAllowed = allowedActions.map((a) => String(a).toLowerCase())
+      const nextState = normAction.toLowerCase() === 'approved' ? 'approved'
+        : normAction.toLowerCase() === 'declined' ? 'declined'
+          : normAction.toLowerCase() === 'viewed' ? 'viewed'
+            : 'signed'
+
+      if (pRow.state === nextState && (nextState === 'signed' || nextState === 'approved')) {
+        return { ok: true, duplicate: true, state: pRow.state, request: getRequest(requestId) }
+      }
+      if (reqRow.status === 'completed') {
+        return { ok: true, duplicate: true, state: pRow.state, request: getRequest(requestId) }
+      }
+
+      if (Number(reqRow.strict_order) === 1 && (nextState === 'signed' || nextState === 'approved')) {
+        const allParticipants = db.prepare('SELECT * FROM sign_participants WHERE request_id = ? ORDER BY sequence ASC, created_at ASC').all(requestId)
+        const placeholders = allParticipants.map((p) => ({
+          signerObjId: p.id,
+          Role: p.role,
+        }))
+        const idx = findPlaceholderIndex(placeholders, pRow.id)
+        if (idx > 0) {
+          const events = db.prepare('SELECT * FROM sign_events WHERE request_id = ? ORDER BY id ASC').all(requestId)
+          const auditTrail = events.map((ev) => ({
+            UserPtr: { objectId: ev.participant_id },
+            Activity: ev.action,
+          }))
+          const pendingPrior = findPendingPriorSigner(placeholders, idx, auditTrail, allowedActions)
+          if (pendingPrior) {
+            throw wfErr('OPERATION_FORBIDDEN', `按序签署门拒绝：请等待前序参与人 ${pendingPrior} 完成签署`, 409, {
+              pendingPriorSigner: pendingPrior,
+            })
+          }
+        }
+      }
+
+      const now = new Date().toISOString()
+      db.prepare('UPDATE sign_participants SET state = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(nextState, now, pRow.id)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(requestId, pRow.id, normAction, ip ?? null, meta ? JSON.stringify(meta) : null, now)
+
+      const allNow = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId)
+      const requiredSigners = allNow.filter((p) => Number(p.required) === 1 && p.role !== 'viewer' && p.role !== 'prefill')
+      const completedDistinct = new Set(requiredSigners.filter((p) => lowerAllowed.includes(p.state.toLowerCase())).map((p) => p.id))
+      if (nextState === 'declined') {
+        db.prepare("UPDATE sign_requests SET status = 'declined', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      } else if (requiredSigners.length > 0 && completedDistinct.size === requiredSigners.length) {
+        db.prepare("UPDATE sign_requests SET status = 'completed', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      }
+
+      return { ok: true, duplicate: false, state: nextState, completedCount: completedDistinct.size, requiredCount: requiredSigners.length, request: getRequest(requestId) }
+    })
+  }
+
+  return {
+    createRequest,
+    addParticipant,
+    updateFields,
+    send,
+    revoke,
+    submitAction,
+    getRequest,
+    listRequests,
+    normalizeSignerEmail,
+    stats: () => ({ sign_requests: Number(db.prepare('SELECT COUNT(*) AS n FROM sign_requests').get().n) }),
+  }
+}
+
+export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json }) {
+  const wf = createSignWorkflowService({ db, docs })
+  const actorOf = (req, body = {}) => req.headers.get('x-juscite-actor') || body.actor_principal || body.owner_principal || 'local'
+  const wrap = (fn) => async (req) => {
+    try {
+      return await fn(req)
+    } catch (error) {
+      if (error && error.docsStatus) {
+        return json({
+          ok: false,
+          code: error.code || 'invalid_request',
+          error: error.message,
+          ...(error.pendingPriorSigner ? { pendingPriorSigner: error.pendingPriorSigner } : {}),
+          ...(error.requireExplicitChoice ? { requireExplicitChoice: true, email_normalized: error.email_normalized, existingParticipantId: error.existingParticipantId } : {}),
+          ...(error.currentRevision !== undefined ? { currentRevision: error.currentRevision } : {}),
+        }, error.docsStatus)
+      }
+      throw error
+    }
+  }
+
+  apiRoute('/sign/requests', ['GET', 'HEAD'], wrap(async (req) => {
+    const url = new URL(req.url)
+    return json({ ok: true, ...wf.listRequests({ documentId: url.searchParams.get('document_id') || undefined, orgId: url.searchParams.get('org_id') || undefined }) })
+  }))
+  apiRoute('/sign/requests/create', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, ...wf.createRequest(b, req.headers.get('x-juscite-actor') || 'local') }, 201)
+  }))
+  apiRoute('/sign/requests/get', ['GET', 'HEAD'], wrap(async (req) => {
+    const id = new URL(req.url).searchParams.get('id') || ''
+    return json({ ok: true, request: wf.getRequest(id), identity_basis: 'local_single_user' })
+  }))
+  apiRoute('/sign/participants', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, ...wf.addParticipant(b.request_id ?? b.requestId, b, actorOf(req, b)) }, 201)
+  }))
+  apiRoute('/sign/fields', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, ...wf.updateFields(b.request_id ?? b.requestId, b.fields, actorOf(req, b)) })
+  }))
+  apiRoute('/sign/send', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, ...wf.send(b.request_id ?? b.requestId, actorOf(req, b), b.expected_revision ?? b.expectedRevision) })
+  }))
+  apiRoute('/sign/action', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    const authActor = req.headers.get('x-juscite-actor') || b.owner_principal || undefined
+    return json(wf.submitAction(b.request_id ?? b.requestId, {
+      participantId: b.participant_id ?? b.participantId,
+      token: b.token,
+      action: b.action,
+      actorPrincipal: authActor,
+      ip: req.headers.get('x-forwarded-for') || null,
+      meta: b.meta,
+    }))
+  }))
+  apiRoute('/sign/revoke', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json({ ok: true, ...wf.revoke(b.request_id ?? b.requestId, actorOf(req, b), b.reason) })
+  }))
+  return wf
 }

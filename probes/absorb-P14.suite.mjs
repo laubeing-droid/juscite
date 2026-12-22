@@ -8070,3 +8070,179 @@ section('P14-W63', '双端一致与浏览器镜像：BYOK 模型配置校验套�
     64,
   )
 })
+
+section('P14-W08', '对外签署请求服务：请求/参与人/字段/事件主链与按序签署门', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  try {
+    const repo = rig.repo
+    const wuUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/esign/workflow-utils.js')).href
+    const wu = await import(wuUrl)
+
+    // 1) Pure workflow-utils sanity (viewer/prefill excluded; allowedActions explicit)
+    const phs = [
+      { signerObjId: 'v1', Role: 'viewer' },
+      { signerObjId: 'p1', Role: 'prefill' },
+      { signerObjId: 'a1', Role: 'approver' },
+      { signerObjId: 's1', Role: 'signer' },
+    ]
+    assert.equal(wu.findPlaceholderIndex(phs, 'v1'), -1, 'viewer 不占签署顺位')
+    assert.equal(wu.findPlaceholderIndex(phs, 'p1'), -1, 'prefill 不占签署顺位')
+    const idxS = wu.findPlaceholderIndex(phs, 's1')
+    assert.equal(wu.findPendingPriorSigner(phs, idxS, [{ UserPtr: { objectId: 'a1' }, Activity: 'Approved' }], ['Signed']), 'a1', '仅允许 Signed 时 Approved 不放行')
+    assert.equal(wu.findPendingPriorSigner(phs, idxS, [{ UserPtr: { objectId: 'a1' }, Activity: 'Approved' }], ['Signed', 'Approved']), null, '配置 Approved 后放行')
+
+    // 2) Create a real document in docs via HTTP API
+    const docRes = await rig.request('/documents/create', { title: '合成签署合同-中文名', content: '合同正文第一条', kind: 'contract' })
+    assert.equal(docRes.status, 200, JSON.stringify(docRes.body))
+    const docId = docRes.body.document.id
+    const docRev = docRes.body.document.revision
+
+    // Missing documentId / mismatched revision MUST fail
+    const badDoc = await rig.request('/sign/requests/create', { document_id: 'no-such-doc', revision: 1, source_artifact_id: 'pdf-snap-1' })
+    assert.equal(badDoc.status, 404)
+    const badRev = await rig.request('/sign/requests/create', { document_id: docId, revision: docRev + 99, source_artifact_id: 'pdf-snap-1' })
+    assert.equal(badRev.status, 409)
+    const badOwner = await rig.request('/sign/requests/create', { document_id: docId, revision: docRev, source_artifact_id: 'pdf-snap-1', owner_principal: 'spoofed-owner' })
+    assert.equal(badOwner.status, 403, '伪 owner 创建须 403')
+
+    // 3) Create strict-order request with viewer + A + B (distinct emails a.b@ vs ab@)
+    const created = await rig.request('/sign/requests/create', {
+      document_id: docId,
+      revision: docRev,
+      source_artifact_id: 'pdf-snap-r1',
+      title: '双签合同',
+      send_in_order: true,
+      strict_order: true,
+      participants: [
+        { email: 'viewer@example.test', display_name: '抄送人', role: 'viewer', sequence: 0 },
+        { email: 'a.b@example.test', display_name: '甲方A', role: 'signer', sequence: 1, required: true },
+        { email: 'ab@example.test', display_name: '乙方B', role: 'signer', sequence: 2, required: true },
+      ],
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    const reqId = created.body.request.id
+    const pA = created.body.request.participants.find((p) => p.email_normalized === 'a.b@example.test')
+    const pB = created.body.request.participants.find((p) => p.email_normalized === 'ab@example.test')
+    assert.ok(pA && pB && pA.id !== pB.id, 'a.b@ 与 ab@ 两个规范化地址不得合并')
+    assert.equal(pA.token_hash, undefined, '对外不得回显 token_hash')
+    const tokA = created.body.tokens[pA.id]
+    const tokB = created.body.tokens[pB.id]
+    assert.ok(tokA && tokB)
+
+    // Duplicate email conflict requires explicit choice; separate_role creates independent participant
+    const dupEmail = await rig.request('/sign/participants', {
+      request_id: reqId, email: '  a.b@EXAMPLE.TEST  ', display_name: '重复测试', role: 'signer',
+    })
+    assert.equal(dupEmail.status, 409, '同规范化地址冲突须具名 409')
+    assert.equal(dupEmail.body.requireExplicitChoice, true)
+    const sepRole = await rig.request('/sign/participants', {
+      request_id: reqId, email: '  a.b@EXAMPLE.TEST  ', display_name: '独立审阅人', role: 'prefill', conflictResolution: 'separate_role',
+    })
+    assert.equal(sepRole.status, 201, '显式 separate_role 创建独立参与人')
+    assert.notEqual(sepRole.body.participant.id, pA.id, '同地址独立角色须不同 participantId')
+    assert.equal(sepRole.body.participant.required, false, 'prefill 不占必填完成计数')
+
+    // Org isolation check on listRequests
+    const orgMiss = await rig.request('/sign/requests?org_id=other-org')
+    assert.equal(orgMiss.status, 200)
+    assert.equal(orgMiss.body.total, 0, '其他组织不得串见本组织签署请求')
+
+    // Attach 1 field per signer + send
+    const fldRes = await rig.request('/sign/fields', {
+      request_id: reqId,
+      fields: [
+        { participant_id: pA.id, page: 1, x: 50, y: 100, w: 120, h: 40, type: 'signature' },
+        { participant_id: pB.id, page: 1, x: 250, y: 100, w: 120, h: 40, type: 'signature' },
+      ],
+    })
+    assert.equal(fldRes.status, 200, JSON.stringify(fldRes.body))
+    const sentRes = await rig.request('/sign/send', { request_id: reqId })
+    assert.equal(sentRes.status, 200, JSON.stringify(sentRes.body))
+    assert.equal(sentRes.body.request.status, 'sent')
+
+    // 4) B signs early -> blocked by strict-order gate returning pendingPriorSigner = pA.id
+    const earlyB = await rig.request('/sign/action', { request_id: reqId, participant_id: pB.id, token: tokB, action: 'Signed' })
+    assert.equal(earlyB.status, 409, 'B 先签须被顺序门拒绝')
+    assert.equal(earlyB.body.code, 'OPERATION_FORBIDDEN')
+    assert.equal(earlyB.body.pendingPriorSigner, pA.id)
+
+    // Fake participantId / spoofed owner -> 403, no events written
+    const evBeforeBad = (await rig.request(`/sign/requests/get?id=${reqId}`)).body.request.events.length
+    const fakeP = await rig.request('/sign/action', { request_id: reqId, participant_id: 'sp_fake', token: tokA, action: 'Signed' })
+    assert.equal(fakeP.status, 403)
+    const fakeOwner = await rig.request('/sign/action', { request_id: reqId, participant_id: pA.id, owner_principal: 'fake-owner', action: 'Signed' })
+    assert.equal(fakeOwner.status, 403)
+    assert.equal((await rig.request(`/sign/requests/get?id=${reqId}`)).body.request.events.length, evBeforeBad, '非法提交不得写入事件')
+
+    // 5) A signs -> duplicate A signs (idempotent, no extra event)
+    const signA = await rig.request('/sign/action', { request_id: reqId, participant_id: pA.id, token: tokA, action: 'Signed' })
+    assert.equal(signA.status, 200, JSON.stringify(signA.body))
+    assert.equal(signA.body.completedCount, 1)
+    assert.equal(signA.body.request.status, 'sent')
+    const evAfterA = signA.body.request.events.length
+    const signADup = await rig.request('/sign/action', { request_id: reqId, participant_id: pA.id, token: tokA, action: 'Signed' })
+    assert.equal(signADup.status, 200)
+    assert.equal(signADup.body.duplicate, true, '重复提交须幂等返回当前状态')
+    assert.equal(signADup.body.request.events.length, evAfterA, '重复提交不得追加推进事件')
+
+    // 6) Revoke a second request, then reject subsequent action keeping prior events
+    const r2 = await rig.request('/sign/requests/create', {
+      document_id: docId, revision: docRev, source_artifact_id: 'pdf-snap-r2', title: '待撤销请求',
+      participants: [{ email: 'c@example.test', role: 'signer', sequence: 1 }],
+    })
+    const req2Id = r2.body.request.id
+    const pC = r2.body.request.participants[0]
+    const tokC = r2.body.tokens[pC.id]
+    await rig.request('/sign/send', { request_id: req2Id })
+    const revRes = await rig.request('/sign/revoke', { request_id: req2Id, reason: '客户取消' })
+    assert.equal(revRes.status, 200)
+    assert.equal(revRes.body.request.status, 'revoked')
+    const actAfterRevoke = await rig.request('/sign/action', { request_id: req2Id, participant_id: pC.id, token: tokC, action: 'Signed' })
+    assert.equal(actAfterRevoke.status, 409, 'revoked 后动作须被拒')
+    assert.equal(actAfterRevoke.body.code, 'request_revoked')
+    const getR2 = await rig.request(`/sign/requests/get?id=${req2Id}`)
+    assert.equal(getR2.body.request.status, 'revoked')
+    assert.ok(getR2.body.request.events.some((e) => e.action === 'revoked'), '已写事件保留')
+
+    // 7) Complete first request via concurrent B signing after A (only 1 effective completion/event)
+    const [b1, b2] = await Promise.all([
+      rig.request('/sign/action', { request_id: reqId, participant_id: pB.id, token: tokB, action: 'Signed' }),
+      rig.request('/sign/action', { request_id: reqId, participant_id: pB.id, token: tokB, action: 'Signed' }),
+    ])
+    assert.equal(b1.status, 200, JSON.stringify(b1.body))
+    assert.equal(b2.status, 200, JSON.stringify(b2.body))
+    assert.equal([b1.body.duplicate, b2.body.duplicate].filter((x) => !x).length, 1, '并发 B 重复提交仅一次有效推进')
+    const finalR1 = (await rig.request(`/sign/requests/get?id=${reqId}`)).body.request
+    assert.equal(finalR1.status, 'completed', '两必填参与人完成签署后置 completed')
+    assert.equal(finalR1.events.filter((e) => e.participant_id === pB.id && e.action === 'Signed').length, 1, 'B 只写一条 Signed 事件')
+
+    // 8) Reopen persistence + /state sign_requests count + client bundle anchor
+    await rig.reopen()
+    const listAfter = await rig.request('/sign/requests')
+    assert.equal(listAfter.status, 200)
+    assert.equal(listAfter.body.total, 2, '重启后签署请求全部还在')
+    assert.equal(listAfter.body.identity_basis, 'local_single_user')
+    const stateAfter = await rig.request('/state')
+    assert.equal(stateAfter.status, 200)
+    assert.equal(stateAfter.body.sign_requests, 2, '/state 须显示 sign_requests 计数')
+    const loadedR1 = listAfter.body.items.find((x) => x.id === reqId)
+    assert.equal(loadedR1.status, 'completed')
+    assert.equal(loadedR1.fields.length, 2)
+    assert.equal(loadedR1.participants.length, 4)
+
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const docsBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(docsBundle.includes('docs-signing'))
+    assert.ok(docsBundle.includes('data-p14-w08-signing-page'))
+    assert.ok(docsBundle.includes('对外签署'))
+    console.log('P14-W08 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

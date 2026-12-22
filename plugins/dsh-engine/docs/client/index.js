@@ -32154,6 +32154,115 @@ function SignaturesPage(props = {}) {
     )
   );
 }
+function RequestList(props = {}) {
+  const { requests = [], onSelect, onSend, onRevoke, busy = false } = props;
+  return h3(
+    "div",
+    { className: "jd-w08-request-list", "data-p14-w08-request-list": "1" },
+    requests.length === 0 ? h3("p", null, "\u6682\u65E0\u7B7E\u7F72\u8BF7\u6C42\u3002") : requests.map((req) => h3(
+      "div",
+      { key: req.id, "data-sign-request": req.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "6px 0" } },
+      h3("strong", null, `${req.title || req.id} \xB7 ${req.status} \xB7 r${req.revision}`),
+      h3("span", { style: { marginLeft: 8, fontSize: 12 } }, `\u53C2\u4E0E\u4EBA ${(req.participants || []).length} \xB7 \u5B57\u6BB5 ${(req.fields || []).length}`),
+      h3(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        h3("button", { type: "button", onClick: () => onSelect?.(req) }, "\u8BE6\u60C5"),
+        req.status === "draft" && h3("button", { type: "button", disabled: busy, onClick: () => onSend?.(req.id) }, "\u53D1\u9001"),
+        req.status !== "completed" && req.status !== "revoked" && h3("button", { type: "button", disabled: busy, onClick: () => onRevoke?.(req.id) }, "\u64A4\u9500")
+      )
+    ))
+  );
+}
+function ParticipantEditor(props = {}) {
+  const { onAdd, conflict = null, busy = false } = props;
+  const [email, setEmail] = import_react2.default.useState("");
+  const [role, setRole] = import_react2.default.useState("signer");
+  const [sequence, setSequence] = import_react2.default.useState(1);
+  const [required, setRequired] = import_react2.default.useState(true);
+  return h3(
+    "div",
+    { className: "jd-w08-participant-editor", "data-p14-w08-participant-editor": "1", style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
+    h3("input", { value: email, placeholder: "\u53C2\u4E0E\u4EBA\u90AE\u7BB1\uFF08\u670D\u52A1\u7AEF\u89C4\u8303\u5316\uFF09", onChange: (e) => setEmail(e.target.value) }),
+    h3(
+      "select",
+      { value: role, onChange: (e) => setRole(e.target.value) },
+      ["signer", "approver", "viewer", "prefill"].map((r) => h3("option", { key: r, value: r }, r))
+    ),
+    h3("input", { type: "number", min: 1, value: sequence, style: { width: 56 }, onChange: (e) => setSequence(Number(e.target.value) || 1) }),
+    h3("label", null, h3("input", { type: "checkbox", checked: required, onChange: (e) => setRequired(e.target.checked) }), "\u5FC5\u586B"),
+    h3("button", { type: "button", disabled: busy || !email.trim(), onClick: () => onAdd?.({ email, role, sequence, required }) }, "\u6DFB\u52A0\u53C2\u4E0E\u4EBA"),
+    conflict && h3("span", { role: "alert", style: { fontSize: 12 } }, `\u90AE\u7BB1\u51B2\u7A81\uFF08${conflict.email_normalized}\uFF09\uFF0C\u8BF7\u663E\u5F0F\u9009\u62E9\u5F52\u5E76\u6216\u72EC\u7ACB\u89D2\u8272`)
+  );
+}
+function SigningWorkflowPage() {
+  const [items, setItems] = import_react2.default.useState([]);
+  const [selected, setSelected] = import_react2.default.useState(null);
+  const [msg, setMsg] = import_react2.default.useState("");
+  const [conflict, setConflict] = import_react2.default.useState(null);
+  const [busy, setBusy] = import_react2.default.useState(false);
+  const call = async (path2, body) => {
+    const reqFn = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+    if (typeof reqFn !== "function") throw new Error("runtime_bridge_unavailable");
+    const r = await reqFn("/v1/dsh/plugin-api/api/juscite-docs" + path2, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+    const parsed = r?.body ? JSON.parse(r.body) : {};
+    if (!r?.ok || parsed?.ok === false) {
+      const e = new Error(parsed?.error || "\u8BF7\u6C42\u5931\u8D25");
+      e.payload = parsed;
+      throw e;
+    }
+    return parsed;
+  };
+  const load = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await call("/sign/requests");
+      setItems(Array.isArray(res.items) ? res.items : []);
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  import_react2.default.useEffect(() => {
+    void load();
+  }, []);
+  return h3(
+    "section",
+    { className: "jd-w08-signing-page", "data-p14-w08-signing-page": "1", style: { padding: 12 } },
+    h3("h2", null, "\u5BF9\u5916\u7B7E\u7F72"),
+    h3("button", { type: "button", disabled: busy, onClick: load }, "\u5237\u65B0\u8BF7\u6C42"),
+    h3(RequestList, {
+      requests: items,
+      busy,
+      onSelect: setSelected,
+      onSend: (id) => call("/sign/send", { request_id: id }).then(load, (e) => setMsg(e.message)),
+      onRevoke: (id) => call("/sign/revoke", { request_id: id, reason: "manual_revoke" }).then(load, (e) => setMsg(e.message))
+    }),
+    selected && h3(
+      "div",
+      { "data-p14-w08-detail": selected.id, style: { marginTop: 10 } },
+      h3("h3", null, `\u8BE6\u60C5 \xB7 ${selected.title}\uFF08${selected.status}\uFF09`),
+      h3(ParticipantEditor, {
+        busy,
+        conflict,
+        onAdd: (p2) => {
+          setConflict(null);
+          call("/sign/participants", { request_id: selected.id, ...p2 }).then(
+            () => load(),
+            (e) => {
+              if (e.payload?.requireExplicitChoice) setConflict(e.payload);
+              setMsg(e.message);
+            }
+          );
+        }
+      }),
+      h3("p", { style: { fontSize: 12 } }, `\u5DF2\u5B58\u5B57\u6BB5\u884C\uFF1A${(selected.fields || []).length} \u6761`)
+    ),
+    msg && h3("p", { role: "status" }, msg)
+  );
+}
 
 // plugins/dsh-engine/docs/client/pdf-assembly.js
 init_define_import_meta_env();
@@ -45923,7 +46032,7 @@ function renderSubtypePicker(props = {}) {
     )
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;
@@ -45933,6 +46042,7 @@ var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], rend
   ctx.effect(() => renderReportExportActions(ctx), void 0, "application");
   ctx.slots.register({ name: "sidebar.pages", key: "docs-writing", id: "docs-writing", scope: "application", keepAlive: true, category: "documents", label: "\u6587\u4E66\u8D77\u8349", order: 20 }, (props) => h8(DocsPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "docs-signatures", id: "docs-signatures", scope: "application", keepAlive: true, category: "documents", label: "\u7535\u5B50\u7B7E\u7F72", order: 25 }, (props) => h8(SignaturesPage, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "docs-signing", id: "docs-signing", scope: "application", category: "documents", label: "\u5BF9\u5916\u7B7E\u7F72", order: 25 }, (props) => h8(SigningWorkflowPage, props));
 } };
 /*! @license DOMPurify 3.5.1 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.1/LICENSE */
 /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
