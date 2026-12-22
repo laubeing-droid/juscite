@@ -3154,6 +3154,95 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         state?.status === 'error' && h('p', { role: 'alert' }, '社区信息加载失败：' + state.message),
         (state === null || state.status === 'idle' || state.status === 'error') && h('button', { type: 'button', className: 'juscite-backup-button', onClick: load }, state?.status === 'error' ? '重试加载社区信息' : '加载社区信息'))
     }
+    /* P12-W13（A0417/A0487/A0525/A0541）：统一收件箱与批量入卷页签（调既有 6 条 /inbox* 路由）。 */
+    function renderDocumentName(template, ctx = {}) {
+      const orig = String(ctx.origName || '未命名')
+      const dot = orig.lastIndexOf('.')
+      const ext = dot > 0 ? orig.slice(dot) : ''
+      const stem = dot > 0 ? orig.slice(0, dot) : orig
+      const raw = String(template || '').trim()
+      if (!raw) return orig
+      const dict = { caseId: ctx.caseId || '', origName: orig, stem, ext, date: ctx.date || '', party: ctx.party || '', direction: ctx.direction || '', keywords: ctx.keywords || '' }
+      return raw.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, k) => (dict[k] ? String(dict[k]).trim() : `{${k}}`))
+    }
+    function InboxPage() {
+      const [items, setItems] = useState([])
+      const [sources, setSources] = useState([])
+      const [tab, setTab] = useState('all')
+      const [selected, setSelected] = useState(null)
+      const [checkedIds, setCheckedIds] = useState({})
+      const [watchDir, setWatchDir] = useState('')
+      const [splitRoot, setSplitRoot] = useState('')
+      const [splitPlan, setSplitPlan] = useState(null)
+      const [caseId, setCaseId] = useState('')
+      const [folder, setFolder] = useState('')
+      const [template, setTemplate] = useState('{origName}')
+      const [metadata, setMetadata] = useState({ date: '', party: '', direction: '', keywords: '' })
+      const [batch, setBatch] = useState(null)
+      const [msg, setMsg] = useState('')
+      const refresh = () => homeRequest('juscite-workspace/inbox').then(v => {
+        setItems(Array.isArray(v?.items) ? v.items : [])
+        setSources(Array.isArray(v?.sources) ? v.sources : [])
+      }).catch(e => setMsg(e.message || String(e)))
+      useEffect(() => { refresh() }, [])
+      const doScan = () => homeRequest('juscite-workspace/inbox/scan', 'POST', { dir: watchDir }).then(v => {
+        setMsg(`扫描完成：新增 ${v.added?.length || 0}，未稳定 ${v.unstable?.length || 0}，缺失 ${v.missing?.length || 0}`)
+        refresh()
+      }).catch(e => setMsg(e.message || String(e)))
+      const doAssign = (id) => homeRequest('juscite-workspace/inbox/assign', 'POST', { id, caseId, folder, template, metadata }).then(v => {
+        setMsg(`指派成功：${v.documentId} r${v.revision}`)
+        refresh()
+      }).catch(e => setMsg(e.message || String(e)))
+      const doBatch = (ids) => homeRequest('juscite-workspace/inbox/batch', 'POST', { ids, defaults: { caseId, folder, template, metadata } }).then(v => {
+        setBatch(v)
+        refresh()
+      }).catch(e => setMsg(e.message || String(e)))
+      const doPlanSplit = () => homeRequest('juscite-workspace/inbox/plan-split', 'POST', { root: splitRoot }).then(v => {
+        setSplitPlan(v)
+      }).catch(e => setMsg(e.message || String(e)))
+      const filtered = tab === 'all' ? items : items.filter(it => it.sourceKind === tab)
+      const selectedIds = Object.keys(checkedIds).filter(k => checkedIds[k])
+      return h('section', { 'data-workspace-inbox': '', className: 'juscite-backup-card' },
+        h('h2', null, '收件箱与批量入卷'),
+        msg && h('p', { role: 'status' }, msg),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+          [['all', '全部来源'], ['imap', '邮件账号'], ['watch_dir', '观察目录'], ['manual', '手动上传'], ['court_inbox', '法院来源']].map(([k, label]) =>
+            h('button', { key: k, type: 'button', className: 'juscite-backup-button', onClick: () => setTab(k), 'aria-pressed': tab === k }, label))),
+        h('p', { style: { fontSize: 12 } }, `已登记来源：${sources.length}（法院在线适配器未接入时不会显示同步成功）`),
+        h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+          h('input', { style: control, placeholder: '观察目录路径', value: watchDir, onChange: e => setWatchDir(e.target.value) }),
+          h('button', { type: 'button', className: 'juscite-backup-button', onClick: doScan }, '扫描一次'),
+          h('input', { style: control, placeholder: '多案拆分目录', value: splitRoot, onChange: e => setSplitRoot(e.target.value) }),
+          h('button', { type: 'button', className: 'juscite-backup-button', onClick: doPlanSplit }, '预览拆分预案')),
+        h('ul', null, filtered.map(it => h('li', { key: it.itemID },
+          h('input', { type: 'checkbox', checked: !!checkedIds[it.itemID], onChange: e => setCheckedIds(prev => ({ ...prev, [it.itemID]: e.target.checked })) }),
+          ' ', `[${it.sourceKind}] ${it.origName} (${it.status}) `,
+          h('button', { type: 'button', onClick: () => homeRequest(`juscite-workspace/inbox/item?id=${encodeURIComponent(it.itemID)}`).then(v => setSelected(v.item)).catch(e => setMsg(e.message)) }, '预览'),
+          ' ', h('button', { type: 'button', onClick: () => doAssign(it.itemID) }, '指派'))))),
+        selected && h('div', { 'data-inbox-preview': '', style: { border: '1px solid var(--ds-border)', padding: 8, marginTop: 8 } },
+          h('strong', null, `预览：${selected.origName}`),
+          h('pre', { style: { whiteSpace: 'pre-wrap' } }, selected.bodyFull || selected.docText || '(无文本)'),
+          selected.reviewHint && h('p', null, selected.reviewHint)),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
+          h('input', { style: control, placeholder: '目标案件 ID', value: caseId, onChange: e => setCaseId(e.target.value) }),
+          h('input', { style: control, placeholder: '目标文件夹', value: folder, onChange: e => setFolder(e.target.value) }),
+          h('input', { style: control, placeholder: '命名模板如 {date}_{origName}', value: template, onChange: e => setTemplate(e.target.value) }),
+          h('input', { style: control, placeholder: '日期', value: metadata.date, onChange: e => setMetadata(m => ({ ...m, date: e.target.value })) }),
+          h('input', { style: control, placeholder: '来往主体', value: metadata.party, onChange: e => setMetadata(m => ({ ...m, party: e.target.value })) }),
+          h('button', { type: 'button', className: 'juscite-backup-button', disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `批量入卷 (${selectedIds.length})`)),
+        selected && h('p', { style: { fontSize: 12 } }, `命名预览：${renderDocumentName(template, { caseId, origName: selected.origName, ...metadata })}`),
+        batch && h('div', { 'data-inbox-batch': '', style: { marginTop: 8 } },
+          h('p', null, `批次 ${batch.batchId}：成功 ${batch.succeeded} / partial ${batch.partial} / 失败 ${batch.failed} / 待处理 ${batch.pending}（总计 ${batch.total}）`),
+          batch.items?.filter(x => x.status !== 'succeeded').map(x => h('div', { key: x.itemID },
+            `${x.itemID}: ${x.status} ${x.error} `,
+            h('button', { type: 'button', onClick: () => doBatch([x.itemID]) }, '重试单项')))),
+        splitPlan && h('div', { 'data-inbox-split-plan': '', style: { border: '1px solid var(--ds-border)', padding: 8, marginTop: 8 } },
+          h('strong', null, `拆分预案（${splitPlan.multi ? '多案' : '单案'}，候选 ${splitPlan.cases?.length || 0}）`),
+          (splitPlan.warnings || []).map((w, i) => h('p', { key: i, role: 'alert' }, w)),
+          h('ul', null, (splitPlan.cases || []).map(c => h('li', { key: c.dir }, `${c.suggestedName}（${c.docCount} 文件，默认${c.defaultSelected ? '勾选' : '不选'}）`))),
+          h('ul', null, (splitPlan.ignored || []).map((ig, i) => h('li', { key: i }, `忽略：${ig.path} — ${ig.reason}`))))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-inbox', id: 'workspace-inbox', scope: 'application', category: 'materials', label: '收件箱', order: 4 }, props => h(InboxPage, props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-help', id: 'workspace-help', scope: 'application', category: 'desktop', settingsTab: true, label: '帮助', order: 8 }, () => h(CommunityEntry))
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')

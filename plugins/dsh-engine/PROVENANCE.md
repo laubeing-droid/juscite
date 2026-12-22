@@ -5791,3 +5791,11 @@ onlit_projects 增列 settlement_offers_json/settlement_acceptances_json/stale_f
 esolveMentions/deriveMemberWatermarks/
 elabelControlFrames/uildPrompt/planNextTask/
 econstructTaskPlan/planPublication）与 gent/prompt_builder.py 的 11 条 CONTROL_FRAME_OPENERS；持久化落 workspace 自有 SQLite（discussions/discussion_tasks/discussion_events/discussion_checkpoints/discussion_opinions）；接线 workspace/index.js（默认 config.groupDiscussion !== true 零定时器/零后台负载）与 workspace/client/workspace-client.js（GroupDiscussionPanel）。
+
+## P12-W13 收件箱与批量入卷（邮件四源＋观察目录＋多案拆分＋入函出函）（2026-12-23）
+
+- **element-templatesHybridSystem（MIT）**：复制 `backend/apps/message_hub/services/imap/imap_fetcher.py` → `plugins/dsh-engine/workspace/upstream/element-templates/imap.py`，保留 `ImapFetcher`/`fetch_new_messages`/MIME 头解码/正文提取/附件提取/主机候选/发件人过滤，移除 Django ORM/storage 依赖，补 `UIDVALIDITY` 游标重置检测、`textPreview`（≤2000 字）与 `bodyTextFull` 全文分离、离线 `.eml` 目录拉取辅助与 `main()` stdin/stdout JSON 薄入口。许可全文副本见 `plugins/dsh-engine/workspace/upstream/element-templates/LICENSE.txt`。
+- **case-board（PolyForm-Noncommercial-1.0.0）**：移植 `src-tauri/src/ingest/case_split.rs` 的 `strip_num_prefix`/`collect_cases`/`plan_folder` 与四词表纯函数至 `plugins/dsh-engine/workspace/intake-inbox.js`（`stripNumPrefix`/`collectCases`/`planFolderSplit`），修「五分类误拆五案」过拆，增权限失败具名与重复导入保留原 ID 保护。许可全文见 `plugins/dsh-engine/workspace/LICENSE-case-ref.txt` 与 `NOTICE-case-ref.txt`（非商业许可条款照记，对外发布前由业主掌握，不得标为 MIT）。
+- **court-directory-org（AGPL-3.0）**：仅参考设计语义（未复制源码）——`DocumentObserver.observe` 双 `stat` 稳定判据与 `BulkSaveEntryProcessor` pre/save/post 三段顺序。
+- **自有接线修改**：`workspace/intake-inbox.js`（含 U0168 入函/出函/反函/交接摘要本机扩展）、`workspace/intake.js`（追加 6 条 `/inbox*` 路由与 `intake_source` 附表）、`workspace/material-jobs.js`（追加 `recordExternalJob` 支持 `inbox-scan`/`inbox-batch`）、`workspace/index.js`、`workspace/package.json`、`workspace/client/workspace-client.js`（追加 `InboxPage` 与 `workspace-inbox` 页签并重建 `client/index.js`）、`docs/index.js`（`external_key` 幂等建文书）、`cases/index.js`（`createDraftCaseWithLinks` 单事务建草稿案关联，零 `delete_case`）、`probes/absorb-P12.suite.mjs`。
+- 未验证边界：真实远程 IMAP/TLS 邮箱连接、法院在线庭审适配器（未接入，明确报 `provider_unavailable`）、真实 Electron/EXE 端到端 UI 打开与启停核验、完整 P12 整组回归均 NOT_RUN。

@@ -64,6 +64,7 @@
     "compliance.js",
     "compliance-worker.py",
     "intake.js",
+    "intake-inbox.js",
     "electronic-data.js", "finance-sort.js", "reports.js",
     "uploads.js",
     "material-jobs.js",

@@ -60,6 +60,7 @@ import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes, createFolderWatcher, discoverWorkspaceRoots, workspaceRootStatus, readWorkspaceRootRegistry, writeWorkspaceRootRegistry, relocatePreview, relocateWorkspaceRoot, collectRootRefs } from './intake.js'
+import { createInboxService } from './intake-inbox.js'
 import { officeRuntime } from './intake-document.js'
 import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
@@ -1498,6 +1499,23 @@ export async function apply(ctx, config = {}) {
     },
   }
   const derivedDocuments = createDerivedDocumentsService({ dataDir, docsWrite, loopback })
+  // P12-W13（A0417/A0487/A0525/A0541）：统一收件箱与批量入卷装配（挂现有 intake/materialJobs/docsWrite）。
+  const inboxService = createInboxService({
+    dataDir,
+    materialJobs,
+    readonlyDirs: Array.isArray(config?.inbox?.readonlyDirs) ? config.inbox.readonlyDirs : [],
+    docs: {
+      async importDocument({ externalKey, caseId, title, content, attachmentPath }) {
+        const res = await loopback('/v1/dsh/plugin-api/api/juscite-docs/documents/create', {
+          method: 'POST',
+          body: { externalKey, caseId, title, content, attachmentPath },
+        })
+        return { documentId: res?.document?.id || '', revision: Number(res?.document?.revision ?? 1), document: res?.document }
+      },
+    },
+  })
+  intake.setInboxService(inboxService)
+  ctx.effect(() => () => inboxService.close())
   registerDerivedTools(ctx, { defineTool, docsWrite, dataDir, loopback, service: derivedDocuments })
   const researchDelivery = createResearchDelivery()
   // ── P05-W16 法规深研（A0307 单代理/A0346 严格编排/A0308 记录侧车/A0395 就绪门

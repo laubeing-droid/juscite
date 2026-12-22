@@ -974,6 +974,37 @@ export function apply(ctx, config) {
     config,
     createError: (code, message, status = 400, extra = undefined) => new NamedApiError(code, message, status, extra),
   })
+  // P12-W13（A0487）：供 intake-inbox 拆分预案调用的同库事务建草稿案与材料关联（零 delete_case）。
+  registry.cases.db.exec(`CREATE TABLE IF NOT EXISTS case_draft_source_links (
+    case_id TEXT NOT NULL, source_id TEXT NOT NULL, source_folder TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, PRIMARY KEY (case_id, source_id)
+  )`)
+  registry.createDraftCaseWithLinks = (fields = {}, sourceIds = []) => {
+    const title = typeof fields.title === 'string' && fields.title.trim() ? fields.title.trim() : '未命名草稿案'
+    const now = Date.now()
+    const id = `case_${randomUUID()}`
+    const folder = typeof fields.sourceFolder === 'string' ? fields.sourceFolder : ''
+    registry.cases.db.exec('BEGIN IMMEDIATE')
+    try {
+      registry.cases.db.prepare(
+        `INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, ?, ?)`,
+      ).run(id, title, fields.caseNo ?? null, fields.party ?? null, fields.owner ?? null, now, now)
+      const insLink = registry.cases.db.prepare(
+        'INSERT OR IGNORE INTO case_draft_source_links (case_id, source_id, source_folder, created_at) VALUES (?, ?, ?, ?)',
+      )
+      for (const sid of (Array.isArray(sourceIds) ? sourceIds : [])) {
+        if (typeof sid === 'string' && sid.trim()) insLink.run(id, sid.trim(), folder, now)
+      }
+      registry.cases.db.exec('COMMIT')
+    } catch (error) {
+      if (registry.cases.db.isTransaction) registry.cases.db.exec('ROLLBACK')
+      throw error
+    }
+    registry.access?.created?.(id)
+    registry.cases.ensureCaseDir?.(id)
+    return { ...registry.cases.get(id), sourceIds: Array.isArray(sourceIds) ? sourceIds : [] }
+  }
 }
 
 // ---------------------------------------------------------------------------

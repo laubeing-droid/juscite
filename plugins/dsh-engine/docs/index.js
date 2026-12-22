@@ -1744,6 +1744,11 @@ function migrateDocumentsSchema(db) {
   // P02-W54 A0036/A0072：角色/生成来源/批关联/展示编号（旧数据保默认值——
   // artifact_role='unknown' 不自动当原证据，display_no 空串不打乱老引用）。
   if (!columns.has('artifact_role')) db.exec("ALTER TABLE documents ADD COLUMN artifact_role TEXT NOT NULL DEFAULT 'unknown'")
+  // P12-W13（A0541）：供收件幂等固化的外部键（不改旧记录）。
+  if (!columns.has('external_key')) {
+    db.exec("ALTER TABLE documents ADD COLUMN external_key TEXT NOT NULL DEFAULT ''")
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_documents_external_key ON documents(external_key) WHERE external_key != ''")
+  }
   if (!columns.has('source_of')) db.exec("ALTER TABLE documents ADD COLUMN source_of TEXT NOT NULL DEFAULT ''")
   if (!columns.has('deliverable_batch')) db.exec("ALTER TABLE documents ADD COLUMN deliverable_batch TEXT NOT NULL DEFAULT ''")
   if (!columns.has('display_no')) db.exec("ALTER TABLE documents ADD COLUMN display_no TEXT NOT NULL DEFAULT ''")
@@ -2494,6 +2499,11 @@ export function createDocsService(db, dbPath, options = {}) {
      *   deliverable_batch?: string, deliverableBatch?: string, displayPrefix?: string }} input
      */
     createDocument(input = {}) {
+      const externalKey = str(input?.externalKey ?? input?.external_key)
+      if (externalKey !== '') {
+        const prior = db.prepare("SELECT * FROM documents WHERE external_key = ? AND deleted_at = '' LIMIT 1").get(externalKey)
+        if (prior) return getDocumentRow(prior.id)
+      }
       const title = str(input?.title)
       if (title === '') throw docsError('文书标题不能为空', 400)
       const roleRaw = str(input?.artifact_role ?? input?.artifactRole)
@@ -2516,13 +2526,13 @@ export function createDocsService(db, dbPath, options = {}) {
         }
         db.prepare(`INSERT INTO documents
           (id, title, kind, case_id, content, source, render_id, attachment_path,
-           artifact_role, source_of, deliverable_batch, display_no, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+           artifact_role, source_of, deliverable_batch, display_no, external_key, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
           id, title.slice(0, 200), kind, str(input?.case_id ?? input?.caseId),
           bodyText(input?.content), 'manual', '',
           str(input?.attachment_path ?? input?.attachmentPath),
           artifactRole, str(input?.source_of ?? input?.sourceOf),
-          str(input?.deliverable_batch ?? input?.deliverableBatch), displayNo, timestamp, timestamp,
+          str(input?.deliverable_batch ?? input?.deliverableBatch), displayNo, externalKey, timestamp, timestamp,
         )
         const created = getDocumentRow(id)
         this.actions?.dispatch('document_imported',created)

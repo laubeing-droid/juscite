@@ -1254,6 +1254,35 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       },
     },
 
+    // P12-W13（A0525/A0541）：在同一作业目录下记录收件扫描/批量入卷任务状态（inbox-scan / inbox-batch），不改既有解析路由。
+    recordExternalJob({ id, kind, caseId = '', status = 'completed', progress = {}, result = null, error = '' } = {}) {
+      if (!['inbox-batch', 'inbox-scan'].includes(kind)) {
+        fail('invalid_external_job_kind', `不支持的外部任务类型: ${kind}`, 400)
+      }
+      const jobId = String(id || `${kind}-${Date.now()}`)
+      const dir = join(jobsDir, jobId)
+      mkdirSync(dir, { recursive: true })
+      const jobFile = join(dir, 'job.json')
+      const tmp = `${jobFile}.${randomBytes(4).toString('hex')}.tmp`
+      const record = {
+        id: jobId,
+        kind,
+        jobKind: kind,
+        caseId: String(caseId || ''),
+        status: String(status || 'completed'),
+        progress,
+        result,
+        error: String(error || ''),
+        updatedAt: now(),
+        createdAt: existsSync(jobFile)
+          ? (() => { try { return JSON.parse(readFileSync(jobFile, 'utf8')).createdAt || now() } catch { return now() } })()
+          : now(),
+      }
+      writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8')
+      renameSync(tmp, jobFile)
+      return record
+    },
+
     async close() {
       closed = true
       for (const timer of captchaTimers.values()) clearTimeout(timer)

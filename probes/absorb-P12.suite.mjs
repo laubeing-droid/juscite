@@ -6774,3 +6774,378 @@ section('P12-W85', '托管房间审校讨论（多角度/点名/轮数/收束，
     await rig.close()
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W13 收件箱与批量入卷（邮件四源＋观察目录＋多案拆分＋入函出函）
+// 覆盖 A0417（含 WP8.3）、A0487、A0525、A0541、U0168
+// ---------------------------------------------------------------------------
+section('P12-W13', '收件箱与批量入卷（邮件四源＋观察目录＋多案拆分＋入函出函）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const {
+    createInboxService,
+    planFolderSplit,
+    stripNumPrefix,
+    renderDocumentName,
+  } = await import('../plugins/dsh-engine/workspace/intake-inbox.js')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, unlinkSync, chmodSync } = await import('node:fs')
+  const { join, resolve, dirname } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const imapPy = join(repo, 'plugins/dsh-engine/workspace/upstream/element-templates/imap.py')
+  const rig = await absorbRig({ prefix: 'p12w13-', plugins: ['cases', 'docs', 'workspace'] })
+  const box = mkdtempSync(join(rig.root, 'inbox-'))
+  let inbox
+
+  const runImap = (payload) => spawnSync('py', ['-X', 'utf8', imapPy], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+
+  try {
+    // 0. 现 intake 路由 /state 照常通过 + 6 条新 /inbox* 路由已挂载
+    for (const p of ['/api/juscite-workspace/intake/state', '/api/juscite-workspace/inbox', '/api/juscite-workspace/inbox/scan', '/api/juscite-workspace/inbox/item', '/api/juscite-workspace/inbox/assign', '/api/juscite-workspace/inbox/batch', '/api/juscite-workspace/inbox/plan-split']) {
+      assert.ok(rig.host.connectionFetchResolve(p), `route missing: ${p}`)
+    }
+    const intakeState = await rig.api('/intake/state', undefined, 'workspace')
+    assert.equal(intakeState.ok, true)
+
+    // 1. A0417：两 IMAP 账号同 UID 不串件、UIDVALIDITY 更换重置游标不漏邮件、2000 字摘要不冒充全文、中文 HTML 附件保留
+    const emlDirA = join(box, 'imap-a')
+    const emlDirB = join(box, 'imap-b')
+    mkdirSync(emlDirA, { recursive: true })
+    mkdirSync(emlDirB, { recursive: true })
+    const longBody = '甲'.repeat(2400) + '尾部唯一标记-FULL-END'
+    const makeEml = (subj, body, attachName, attachBody) => [
+      'From: sender@example.invalid',
+      `Subject: =?utf-8?B?${Buffer.from(subj).toString('base64')}?=`,
+      'Date: Mon, 01 Dec 2026 08:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="BOUND"',
+      '',
+      '--BOUND',
+      'Content-Type: text/plain; charset="utf-8"',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      body,
+      '--BOUND',
+      'Content-Type: text/html; charset="utf-8"',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      '<p>原始HTML不渲染<script>alert(1)</script></p>',
+      '--BOUND',
+      `Content-Type: text/html; charset="utf-8"; name="${attachName}"`,
+      `Content-Disposition: attachment; filename*=utf-8''${encodeURIComponent(attachName)}`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(attachBody, 'utf8').toString('base64'),
+      '--BOUND--',
+      '',
+    ].join('\r\n')
+    writeFileSync(join(emlDirA, '1_mail.eml'), makeEml('账号甲来信', longBody, '中文附件.html', '<b>附件内容</b>'), 'utf8')
+    writeFileSync(join(emlDirB, '1_mail.eml'), makeEml('账号乙同UID', '乙账号正文', '乙附件.html', '<i>乙</i>'), 'utf8')
+    writeFileSync(join(emlDirA, 'uidvalidity.txt'), '100', 'utf8')
+    writeFileSync(join(emlDirB, 'uidvalidity.txt'), '200', 'utf8')
+
+    const pyA1 = runImap({ accountId: 'acct-a', emlDir: emlDirA, sinceUid: 0, uidvalidity: '' })
+    const pyB1 = runImap({ accountId: 'acct-b', emlDir: emlDirB, sinceUid: 0, uidvalidity: '' })
+    assert.equal(pyA1.status, 0, pyA1.stdout + pyA1.stderr)
+    assert.equal(pyB1.status, 0, pyB1.stdout + pyB1.stderr)
+    const parsedA1 = JSON.parse(pyA1.stdout)
+    const parsedB1 = JSON.parse(pyB1.stdout)
+    assert.equal(parsedA1.messages[0].textPreview.length, 2000, 'preview capped at 2000 chars')
+    assert.ok(parsedA1.messages[0].bodyTextFull.includes('FULL-END'), 'full text must not be truncated to 2000')
+    assert.equal(parsedA1.messages[0].attachments[0].filename, '中文附件.html')
+    assert.ok(parsedA1.messages[0].bodyHtml.includes('<script>'), 'HTML stored raw without executing/stripping')
+
+    const docsMap = new Map()
+    let docSeq = 0
+    const docsStub = {
+      async importDocument({ externalKey, caseId, title, content }) {
+        if (externalKey && docsMap.has(externalKey)) return { ...docsMap.get(externalKey), reused: true }
+        docSeq += 1
+        const rec = { documentId: `doc_${docSeq}`, revision: 1, caseId, title, content }
+        if (externalKey) docsMap.set(externalKey, rec)
+        return rec
+      },
+    }
+    const createdDraftCases = []
+    const casesStub = {
+      createDraftCaseWithLinks(fields, sourceIds) {
+        const rec = { id: `draft_case_${createdDraftCases.length + 1}`, ...fields, sourceIds }
+        createdDraftCases.push(rec)
+        return rec
+      },
+    }
+
+    const inboxDataDir = join(box, 'inbox-data')
+    mkdirSync(inboxDataDir, { recursive: true })
+    inbox = createInboxService({
+      dataDir: inboxDataDir,
+      docs: docsStub,
+      cases: casesStub,
+      stableWaitMs: 60,
+    })
+    const syncA1 = inbox.syncImapMessages({ accountId: 'acct-a', uidvalidity: parsedA1.newUidvalidity, messages: parsedA1.messages })
+    const syncB1 = inbox.syncImapMessages({ accountId: 'acct-b', uidvalidity: parsedB1.newUidvalidity, messages: parsedB1.messages })
+    assert.equal(syncA1.ingested.length, 1)
+    assert.equal(syncB1.ingested.length, 1)
+    assert.notEqual(syncA1.ingested[0], syncB1.ingested[0], 'same UID across different IMAP accounts must not collide')
+    assert.equal(inbox.getItem(syncA1.ingested[0]).docText.length, 2000)
+    assert.ok(inbox.getItem(syncA1.ingested[0]).bodyFull.includes('FULL-END'))
+
+    // UIDVALIDITY 更换重置游标不漏后续邮件
+    writeFileSync(join(emlDirA, 'uidvalidity.txt'), '101', 'utf8')
+    writeFileSync(join(emlDirA, '2_after.eml'), makeEml('更换游标后', '新邮件正文', '后.html', '<p>ok</p>'), 'utf8')
+    const pyA2 = runImap({ accountId: 'acct-a', emlDir: emlDirA, sinceUid: syncA1.lastUid, uidvalidity: syncA1.uidvalidity })
+    assert.equal(pyA2.status, 0, pyA2.stdout)
+    const parsedA2 = JSON.parse(pyA2.stdout)
+    assert.equal(parsedA2.uidvalidityReset, true)
+    assert.equal(parsedA2.messages.length, 2)
+    const syncA2 = inbox.syncImapMessages({ accountId: 'acct-a', uidvalidity: parsedA2.newUidvalidity, messages: parsedA2.messages })
+    assert.equal(syncA2.uidvalidityReset, true)
+    assert.equal(syncA2.ingested.length, 2)
+
+    // 法院来源缺席绝不伪报同步成功
+    const courtSt = inbox.courtSourceStatus()
+    assert.equal(courtSt.status, 'provider_unavailable')
+    assert.equal(courtSt.synced, false)
+
+    // 并发同消息转包只一份 + 附件 404 显示 partial 并可重试补齐 + 草稿旧 revision 冲突 409
+    let attCalls = 0
+    const [pkg1, pkg2] = await Promise.all([
+      inbox.convertMessageToPackage({
+        messageKey: 'msg-concurrent-1',
+        attachments: [{ filename: 'a.pdf', content: 'A' }, { filename: 'b.pdf', content: 'B' }],
+        fetchAttachment: async (att) => {
+          attCalls += 1
+          if (att.filename === 'b.pdf') return { status: 404 }
+          return { filename: att.filename, content: att.content }
+        },
+      }),
+      inbox.convertMessageToPackage({
+        messageKey: 'msg-concurrent-1',
+        attachments: [{ filename: 'a.pdf', content: 'A' }, { filename: 'b.pdf', content: 'B' }],
+        fetchAttachment: async (att) => ({ filename: att.filename, content: att.content }),
+      }),
+    ])
+    assert.equal(pkg1.packageId, pkg2.packageId, 'concurrent message conversion must yield one package')
+    assert.equal(pkg1.status, 'partial')
+    assert.equal(pkg1.missingAttachments.length, 1)
+    assert.equal(attCalls, 2)
+    await assert.rejects(
+      () => inbox.convertMessageToPackage({ messageKey: 'msg-concurrent-1', attachments: [], expectedRevision: 999 }),
+      (err) => err.code === 'draft_revision_conflict' && err.status === 409,
+    )
+    const pkgRetry = await inbox.convertMessageToPackage({
+      messageKey: 'msg-concurrent-1',
+      attachments: [{ filename: 'a.pdf', content: 'A' }, { filename: 'b.pdf', content: 'B' }],
+      expectedRevision: pkg1.revision,
+      fetchAttachment: async (att) => ({ filename: att.filename, content: att.content }),
+    })
+    assert.equal(pkgRetry.status, 'completed', 'pkgRetry: ' + JSON.stringify(pkgRetry))
+    assert.equal(pkgRetry.documentIds.length, 2, 'retry must complete missing attachment without duplicating saved one')
+
+    // 2. A0525：观察目录稳定判据（边写文件不入预览、lock/tmp 跳过、同名不同路径各自唯一 ID、重启不重复指派、法院文书仅待核提示）
+    const watchDir = join(box, 'watch')
+    const sub1 = join(watchDir, 'p1')
+    const sub2 = join(watchDir, 'p2')
+    mkdirSync(sub1, { recursive: true })
+    mkdirSync(sub2, { recursive: true })
+    const growingFile = join(watchDir, 'growing.pdf')
+    const stableA = join(sub1, '同名.docx')
+    const stableB = join(sub2, '同名.docx')
+    const lockFile = join(watchDir, 'draft.lock')
+    const tmpFile = join(watchDir, 'draft.tmp')
+    const courtPdf = join(watchDir, '一审判决书.pdf')
+    writeFileSync(growingFile, 'initial', 'utf8')
+    writeFileSync(stableA, 'A', 'utf8')
+    writeFileSync(stableB, 'B', 'utf8')
+    writeFileSync(lockFile, 'lk', 'utf8')
+    writeFileSync(tmpFile, 'tp', 'utf8')
+    writeFileSync(courtPdf, 'court', 'utf8')
+
+    // 启动扫描的同时追加字节模拟边写边增长
+    const scanPromise = inbox.scanOnce(watchDir, { waitMs: 120 })
+    setTimeout(() => { try { writeFileSync(growingFile, 'initial-plus-growing-bytes', 'utf8') } catch {} }, 30)
+    const scan1 = await scanPromise
+    assert.ok(scan1.unstable.includes('growing.pdf'), 'growing file must not enter preview')
+    assert.ok(scan1.skipped.some((s) => s.endsWith('.lock')) && scan1.skipped.some((s) => s.endsWith('.tmp')))
+    assert.equal(scan1.added.length, 3, 'two same-name files + court pdf')
+    const listed1 = inbox.listItems({ sourceKind: 'watch_dir' })
+    assert.ok(listed1.items.some((it) => it.origName === '一审判决书.pdf' && it.reviewHint.includes('未核送达日')))
+    const [item1, item2] = listed1.items.filter((it) => it.origName === '同名.docx')
+    assert.notEqual(item1.itemID, item2.itemID)
+
+    // 取消扫描不新增写入
+    const abortScan = new AbortController()
+    abortScan.abort()
+    await assert.rejects(() => inbox.scanOnce(watchDir, { signal: abortScan.signal, waitMs: 50 }), (err) => err.code === 'inbox_cancelled')
+
+    // 逐件指派 2 件（不同案、改名），源文件保留且重启不重复指派
+    const a1 = await inbox.assignOne(item1.itemID, { caseId: 'CASE-1', origName: '改名甲.docx' })
+    const a2 = await inbox.assignOne(item2.itemID, { caseId: 'CASE-2', origName: '改名乙.docx' })
+    assert.equal(a1.sourcePreserved, true)
+    assert.equal(a2.sourcePreserved, true)
+    assert.ok(existsSync(stableA) && existsSync(stableB))
+    assert.equal((await inbox.assignOne(item1.itemID, { caseId: 'CASE-1' })).reused, true)
+
+    // 3. A0487：多案文件夹拆分（不将五分类拆五案、非案件目录默认不选但可恢复、>100 预览截断提示但确认完整排队、>4 深度提示、重复导入不复制案）
+    const splitRoot = join(box, 'split-root')
+    for (const [c, sub] of [['01_张三案', '01_诉讼文书'], ['02_李四案', '01_证据']]) {
+      mkdirSync(join(splitRoot, c, sub), { recursive: true })
+      writeFileSync(join(splitRoot, c, sub, 'a.pdf'), 'x', 'utf8')
+      writeFileSync(join(splitRoot, c, sub, 'b.pdf'), 'y', 'utf8')
+    }
+    const fiveCat = join(splitRoot, '03_五分类案')
+    for (const cat of ['起诉文书', '法院文件', '合同与证据', '保全查控', '主体材料']) {
+      mkdirSync(join(fiveCat, cat), { recursive: true })
+      writeFileSync(join(fiveCat, cat, 'doc.pdf'), 'z', 'utf8')
+    }
+    const promo = join(splitRoot, '04_宣传侵权案')
+    mkdirSync(join(promo, '01_证据'), { recursive: true })
+    writeFileSync(join(promo, '01_证据', 'p.pdf'), 'p', 'utf8')
+    const sharedDir = join(splitRoot, '00_共用证据')
+    mkdirSync(sharedDir, { recursive: true })
+    writeFileSync(join(sharedDir, 's.pdf'), 's', 'utf8')
+    const bigCase = join(splitRoot, '05_百件案')
+    mkdirSync(join(bigCase, '01_证据'), { recursive: true })
+    for (let i = 0; i < 105; i += 1) writeFileSync(join(bigCase, '01_证据', `f${i}.txt`), 't', 'utf8')
+    const deepDir = join(splitRoot, '06_深层案', 'a', 'b', 'c', 'd', 'e')
+    mkdirSync(deepDir, { recursive: true })
+    writeFileSync(join(deepDir, 'deep.pdf'), 'd', 'utf8')
+
+    assert.equal(stripNumPrefix('02_案件A'), '案件A')
+    const plan = planFolderSplit(splitRoot, { existingCaseRoots: [] })
+    assert.equal(plan.multi, true)
+    assert.ok(plan.sharedDirs.length === 1)
+    assert.ok(plan.cases.some((c) => c.suggestedName === '五分类案'), 'five category dirs must collapse into one case')
+    assert.ok(!plan.cases.some((c) => c.suggestedName === '起诉文书'))
+    const promoCand = plan.cases.find((c) => c.suggestedName === '宣传侵权案')
+    assert.equal(promoCand.defaultSelected, false, 'exclude-hint dir defaults unchecked but remains recoverable')
+    const bigCand = plan.cases.find((c) => c.suggestedName === '百件案')
+    assert.equal(bigCand.previewTruncated, true)
+    assert.equal(bigCand.files.length, 100)
+    assert.equal(bigCand.allFilesCount, 105)
+    assert.equal(plan.depthExceeded, true)
+    assert.ok(plan.warnings.some((w) => w.includes('100')) && plan.warnings.some((w) => w.includes('深度')))
+
+    const confirm1 = inbox.confirmSplitImport(plan, { selectedDirs: plan.cases.filter((c) => c.defaultSelected).concat(promoCand).map((c) => c.dir) })
+    assert.equal(confirm1.skippedDuplicate, false)
+    assert.ok(confirm1.cases.some((c) => c.title === '宣传侵权案'), 'excluded dir can be re-checked and imported')
+    const confirm2 = inbox.confirmSplitImport(plan)
+    assert.equal(confirm2.skippedDuplicate, true, 're-importing same folder must not duplicate cases/materials')
+
+    // 4. A0541：18 件批量入卷（分 3 案、2 命名规则、第 7 件元数据失败、第 11 件复制失败后停止，分母 18 精确分类，重启重试无重复 documentId）
+    const batchItemIds = []
+    for (let i = 1; i <= 18; i += 1) {
+      const f = join(box, `batch-${i}.txt`)
+      writeFileSync(f, `content-${i}`, 'utf8')
+      batchItemIds.push(`bitem_${i}`)
+      inbox.db.prepare(`
+        INSERT INTO intake_item (itemID, sourceKind, dirRelPath, sourcePath, size, mtime, status, origName, receivedAt, docText, updatedAt)
+        VALUES (?, 'manual', ?, ?, 10, 1, 'pending', ?, ?, ?, ?)
+      `).run(`bitem_${i}`, `batch-${i}.txt`, f, `文件${i}.txt`, Date.now(), `正文${i}`, Date.now())
+    }
+    const batchAbort = new AbortController()
+    const overrides = {}
+    batchItemIds.forEach((id, idx) => {
+      overrides[id] = {
+        caseId: `CASE-${(idx % 3) + 1}`,
+        template: idx % 2 === 0 ? '{date}_{origName}' : '{party}_{origName}',
+        metadata: { date: '2026-12-01', party: `主体${idx + 1}` },
+      }
+    })
+    const batch1 = await inbox.startBatch({
+      itemIds: batchItemIds,
+      defaults: { metadata: { date: 'DEFAULT-DATE', direction: 'in' } },
+      overrides,
+      signal: batchAbort.signal,
+      injectStepFailure: (idx) => {
+        if (idx === 6) return 'pre' // 第 7 件元数据失败
+        if (idx === 10) return 'save' // 第 11 件复制失败
+        if (idx === 2) return 'post' // 一件 partial
+        return null
+      },
+      onStep: (idx) => {
+        if (idx === 10) batchAbort.abort() // 第 11 件后点停止
+      },
+    })
+    assert.equal(batch1.total, 18)
+    assert.equal(batch1.succeeded + batch1.partial + batch1.failed + batch1.pending, 18, 'denominator must equal 18 exactly')
+    assert.equal(batch1.succeeded, 8)
+    assert.equal(batch1.partial, 1)
+    assert.equal(batch1.failed, 2)
+    assert.equal(batch1.pending, 7)
+    assert.equal(batch1.cancelled, true)
+    assert.equal(batch1.items[0].targetName, '2026-12-01_文件1.txt')
+    assert.equal(batch1.items[1].targetName, '主体2_文件2.txt')
+
+    // 重启恢复：重开 SQLite 后收件表与批次状态一致，重试只补未完成项且无重复 documentId
+    const docsCountBeforeRetry = docSeq
+    inbox.close()
+    inbox = createInboxService({ dataDir: inboxDataDir, docs: docsStub, cases: casesStub, stableWaitMs: 60 })
+    const reopenedBatch = inbox.getBatch(batch1.batchId)
+    assert.equal(reopenedBatch.total, 18)
+    assert.equal(reopenedBatch.succeeded, 8)
+    assert.equal(reopenedBatch.partial, 1)
+    assert.equal(reopenedBatch.failed, 2)
+    assert.equal(reopenedBatch.pending, 7)
+    const retried = await inbox.retryBatch(batch1.batchId)
+    assert.equal(retried.status, 'completed', 'retried: ' + JSON.stringify({ status: retried.status, succeeded: retried.succeeded, partial: retried.partial, failed: retried.failed, pending: retried.pending, errs: retried.items.filter(x => x.status !== 'succeeded') }))
+    assert.equal(retried.succeeded, 18)
+    assert.equal(docSeq - docsCountBeforeRetry, 9, 'retry creates docs only for 2 failed + 7 pending (not 8 succeeded or 1 partial)')
+    assert.equal(new Set(retried.items.map((x) => x.documentId)).size, 18, 'zero duplicate documentIds')
+
+    // 5. docs externalKey 幂等验证（真实宿主 /documents/create）
+    const d1 = await rig.api('/documents/create', { externalKey: 'p12w13-idemp-1', title: '收件幂等文书', content: '正文' }, 'docs')
+    const d2 = await rig.api('/documents/create', { externalKey: 'p12w13-idemp-1', title: '收件幂等文书-重复', content: '不同' }, 'docs')
+    assert.equal(d1.document.id, d2.document.id, 'same externalKey must return existing documentId')
+    assert.equal(d1.document.revision, d2.document.revision)
+
+    // 6. U0168：入函关联案/独立记录、已送 v1 生成 v2 不覆盖、反函双向链接、交接跳过无权案具名不泄密
+    const inbound = inbox.createLetter({ direction: 'inbound', caseId: 'CASE-1', title: '对方律师函', content: '函件内容', sourceFilePtr: 'ptr://in-1' })
+    const standalone = inbox.createLetter({ direction: 'inbound', caseId: '', title: '未成案入函', content: '独立留痕' })
+    assert.equal(standalone.caseId, '')
+    const counter = inbox.createCounterLetter(inbound.letterId, { title: '回函草稿', content: '答复' })
+    assert.equal(counter.parentLetterId, inbound.letterId)
+    assert.ok(inbox.getLetter(inbound.letterId).relatedLetterIds.includes(counter.letterId), 'bidirectional link')
+    const v1 = inbox.createLetter({ direction: 'outbound', caseId: 'CASE-1', title: '发函v1', content: '初版已送', status: 'sent' })
+    const v2 = inbox.reviseLetter(v1.letterId, { content: '二版补充', status: 'draft' })
+    assert.equal(v2.version, 2)
+    assert.equal(v2.supersedesId, v1.letterId)
+    assert.equal(inbox.getLetter(v1.letterId).content, '初版已送', 'v1 must remain immutable')
+    const handoff = inbox.buildHandoffSummaries({
+      caseIds: ['CASE-1', 'CASE-DENIED'],
+      authorize: (cid) => cid === 'CASE-1',
+      getCaseSnapshot: (cid) => ({ title: `机密-${cid}`, deadlines: [], comms: [], filePointers: ['p1'] }),
+    })
+    assert.equal(handoff.summaries.length, 1)
+    assert.equal(handoff.skipped.length, 1)
+    assert.equal(handoff.skipped[0].caseId, 'CASE-DENIED')
+    assert.ok(!JSON.stringify(handoff.skipped).includes('机密-CASE-DENIED'), 'inaccessible case details must not leak')
+
+    // 7. 命名模板缺字段提示 + 客户端产物单 factory 检查
+    const tmplRes = renderDocumentName('{date}_{party}_{origName}', { origName: '合同.pdf', date: '2026-12-01' })
+    assert.deepEqual(tmplRes.missingFields, ['party'])
+    const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.equal(builtClient.split('window.__ModuleLoader__.load(').length, 2, 'single ModuleLoader factory')
+    assert.ok(builtClient.includes('workspace-inbox'), 'built client must register workspace-inbox')
+
+    // 8. 走真实 HTTP 路由跑 plan-split（不依赖白名单配置即可测）
+    const httpPlan = await rig.api('/inbox/plan-split', { root: splitRoot }, 'workspace')
+    assert.equal(httpPlan.ok, true)
+    assert.equal(httpPlan.multi, true)
+    assert.ok(httpPlan.cases.some((c) => c.suggestedName === '五分类案'))
+
+    inbox.close()
+    inbox = null
+  } finally {
+    try { inbox?.close() } catch {}
+    await rig.close()
+    try { rmSync(box, { recursive: true, force: true }) } catch {}
+  }
+})

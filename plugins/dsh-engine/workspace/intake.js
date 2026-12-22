@@ -851,6 +851,44 @@ export function mountIntakeRoutes(ctx,config={},dependencies) {
   if(body.confirm!==true)throw Object.assign(fail('relocate_unconfirmed','搬迁重指须先预览并显式确认（confirm=true）'),{status:400})
   return relocateWorkspaceRoot({dataDir:process.env.JUSCITE_DATA_DIR,workspaceId:body.workspaceId,oldRoot:body.oldRoot??body.root,newRoot:body.newRoot??body.newRootPath,expectedRoot:body.expectedRoot,refs:body.refs})
  })
+ // P12-W13（A0417/A0487/A0525/A0541）：收件箱 6 条路由（沿 p12Route 注册式与具名错误包装；同库 intake_source 附表）。
+ let inboxService=dependencies?.inboxService??null
+ const requireInbox=()=>{if(!inboxService)throw Object.assign(fail('inbox_unavailable','收件箱服务尚未启用或未配置允许目录'),{status:503});return inboxService}
+ service.setInboxService=next=>{
+  inboxService=next??null
+  if(inboxService?.db){
+   inboxService.db.exec(`CREATE TABLE IF NOT EXISTS intake_source(
+    sourceId TEXT PRIMARY KEY,kind TEXT NOT NULL,externalId TEXT NOT NULL DEFAULT '',
+    uidvalidity TEXT NOT NULL DEFAULT '',fidRefs TEXT NOT NULL DEFAULT '[]',json TEXT NOT NULL DEFAULT '{}')`)
+  }
+ }
+ if(inboxService)service.setInboxService(inboxService)
+ p12Route('/inbox',['GET','HEAD'],async request=>{
+  const q=new URL(request.url).searchParams
+  return {ok:true,...requireInbox().listItems({cursor:q.get('cursor')??'',limit:Number(q.get('limit')??50)||50,status:q.get('status')??'',sourceKind:q.get('sourceKind')??''})}
+ })
+ p12Route('/inbox/scan',['POST'],async request=>{
+  const body=await readJson(request)
+  return {ok:true,...await requireInbox().scanOnce(body.dir,{signal:request.signal,waitMs:body.waitMs})}
+ })
+ p12Route('/inbox/item',['GET','HEAD'],async request=>{
+  const id=new URL(request.url).searchParams.get('id')??''
+  const item=requireInbox().getItem(id)
+  if(!item)throw Object.assign(fail('intake_item_not_found','找不到收件项'),{status:404})
+  return {ok:true,item}
+ })
+ p12Route('/inbox/assign',['POST'],async request=>{
+  const body=await readJson(request)
+  return {ok:true,...await requireInbox().assignOne(body.id,{caseId:body.caseId,folder:body.folder,template:body.template,metadata:body.metadata??{},origName:body.origName,signal:request.signal})}
+ })
+ p12Route('/inbox/batch',['POST'],async request=>{
+  const body=await readJson(request)
+  return {ok:true,...await requireInbox().startBatch({itemIds:body.ids??body.itemIds??[],defaults:body.defaults??{},overrides:body.overrides??{},signal:request.signal})}
+ })
+ p12Route('/inbox/plan-split',['POST'],async request=>{
+  const body=await readJson(request)
+  return {ok:true,...requireInbox().planFolderSplit(body.root,{existingCaseRoots:body.existingCaseRoots??[]})}
+ })
  if(!dependencies?.folderWatcher)ctx.effect(()=>()=>folderWatcher.close())
  if(dependencies){
   const links=createUploadLinkService({dataDir:process.env.JUSCITE_DATA_DIR,...dependencies})

@@ -14939,6 +14939,119 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       (state === null || state.status === "idle" || state.status === "error") && h23("button", { type: "button", className: "juscite-backup-button", onClick: load }, state?.status === "error" ? "\u91CD\u8BD5\u52A0\u8F7D\u793E\u533A\u4FE1\u606F" : "\u52A0\u8F7D\u793E\u533A\u4FE1\u606F")
     );
   }
+  function renderDocumentName(template, ctx2 = {}) {
+    const orig = String(ctx2.origName || "\u672A\u547D\u540D");
+    const dot = orig.lastIndexOf(".");
+    const ext = dot > 0 ? orig.slice(dot) : "";
+    const stem = dot > 0 ? orig.slice(0, dot) : orig;
+    const raw = String(template || "").trim();
+    if (!raw) return orig;
+    const dict = { caseId: ctx2.caseId || "", origName: orig, stem, ext, date: ctx2.date || "", party: ctx2.party || "", direction: ctx2.direction || "", keywords: ctx2.keywords || "" };
+    return raw.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, k) => dict[k] ? String(dict[k]).trim() : `{${k}}`);
+  }
+  function InboxPage() {
+    const [items, setItems] = useState27([]);
+    const [sources, setSources] = useState27([]);
+    const [tab, setTab] = useState27("all");
+    const [selected, setSelected] = useState27(null);
+    const [checkedIds, setCheckedIds] = useState27({});
+    const [watchDir, setWatchDir] = useState27("");
+    const [splitRoot, setSplitRoot] = useState27("");
+    const [splitPlan, setSplitPlan] = useState27(null);
+    const [caseId, setCaseId] = useState27("");
+    const [folder, setFolder] = useState27("");
+    const [template, setTemplate] = useState27("{origName}");
+    const [metadata, setMetadata] = useState27({ date: "", party: "", direction: "", keywords: "" });
+    const [batch, setBatch] = useState27(null);
+    const [msg, setMsg] = useState27("");
+    const refresh = () => homeRequest("juscite-workspace/inbox").then((v) => {
+      setItems(Array.isArray(v?.items) ? v.items : []);
+      setSources(Array.isArray(v?.sources) ? v.sources : []);
+    }).catch((e) => setMsg(e.message || String(e)));
+    useEffect26(() => {
+      refresh();
+    }, []);
+    const doScan = () => homeRequest("juscite-workspace/inbox/scan", "POST", { dir: watchDir }).then((v) => {
+      setMsg(`\u626B\u63CF\u5B8C\u6210\uFF1A\u65B0\u589E ${v.added?.length || 0}\uFF0C\u672A\u7A33\u5B9A ${v.unstable?.length || 0}\uFF0C\u7F3A\u5931 ${v.missing?.length || 0}`);
+      refresh();
+    }).catch((e) => setMsg(e.message || String(e)));
+    const doAssign = (id) => homeRequest("juscite-workspace/inbox/assign", "POST", { id, caseId, folder, template, metadata }).then((v) => {
+      setMsg(`\u6307\u6D3E\u6210\u529F\uFF1A${v.documentId} r${v.revision}`);
+      refresh();
+    }).catch((e) => setMsg(e.message || String(e)));
+    const doBatch = (ids) => homeRequest("juscite-workspace/inbox/batch", "POST", { ids, defaults: { caseId, folder, template, metadata } }).then((v) => {
+      setBatch(v);
+      refresh();
+    }).catch((e) => setMsg(e.message || String(e)));
+    const doPlanSplit = () => homeRequest("juscite-workspace/inbox/plan-split", "POST", { root: splitRoot }).then((v) => {
+      setSplitPlan(v);
+    }).catch((e) => setMsg(e.message || String(e)));
+    const filtered = tab === "all" ? items : items.filter((it) => it.sourceKind === tab);
+    const selectedIds = Object.keys(checkedIds).filter((k) => checkedIds[k]);
+    return h23(
+      "section",
+      { "data-workspace-inbox": "", className: "juscite-backup-card" },
+      h23("h2", null, "\u6536\u4EF6\u7BB1\u4E0E\u6279\u91CF\u5165\u5377"),
+      msg && h23("p", { role: "status" }, msg),
+      h23(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+        [["all", "\u5168\u90E8\u6765\u6E90"], ["imap", "\u90AE\u4EF6\u8D26\u53F7"], ["watch_dir", "\u89C2\u5BDF\u76EE\u5F55"], ["manual", "\u624B\u52A8\u4E0A\u4F20"], ["court_inbox", "\u6CD5\u9662\u6765\u6E90"]].map(([k, label2]) => h23("button", { key: k, type: "button", className: "juscite-backup-button", onClick: () => setTab(k), "aria-pressed": tab === k }, label2))
+      ),
+      h23("p", { style: { fontSize: 12 } }, `\u5DF2\u767B\u8BB0\u6765\u6E90\uFF1A${sources.length}\uFF08\u6CD5\u9662\u5728\u7EBF\u9002\u914D\u5668\u672A\u63A5\u5165\u65F6\u4E0D\u4F1A\u663E\u793A\u540C\u6B65\u6210\u529F\uFF09`),
+      h23(
+        "div",
+        { style: { display: "flex", gap: 8, marginBottom: 8 } },
+        h23("input", { style: control2, placeholder: "\u89C2\u5BDF\u76EE\u5F55\u8DEF\u5F84", value: watchDir, onChange: (e) => setWatchDir(e.target.value) }),
+        h23("button", { type: "button", className: "juscite-backup-button", onClick: doScan }, "\u626B\u63CF\u4E00\u6B21"),
+        h23("input", { style: control2, placeholder: "\u591A\u6848\u62C6\u5206\u76EE\u5F55", value: splitRoot, onChange: (e) => setSplitRoot(e.target.value) }),
+        h23("button", { type: "button", className: "juscite-backup-button", onClick: doPlanSplit }, "\u9884\u89C8\u62C6\u5206\u9884\u6848")
+      ),
+      h23("ul", null, filtered.map((it) => h23(
+        "li",
+        { key: it.itemID },
+        h23("input", { type: "checkbox", checked: !!checkedIds[it.itemID], onChange: (e) => setCheckedIds((prev) => ({ ...prev, [it.itemID]: e.target.checked })) }),
+        " ",
+        `[${it.sourceKind}] ${it.origName} (${it.status}) `,
+        h23("button", { type: "button", onClick: () => homeRequest(`juscite-workspace/inbox/item?id=${encodeURIComponent(it.itemID)}`).then((v) => setSelected(v.item)).catch((e) => setMsg(e.message)) }, "\u9884\u89C8"),
+        " ",
+        h23("button", { type: "button", onClick: () => doAssign(it.itemID) }, "\u6307\u6D3E")
+      )))
+    ), selected && h23(
+      "div",
+      { "data-inbox-preview": "", style: { border: "1px solid var(--ds-border)", padding: 8, marginTop: 8 } },
+      h23("strong", null, `\u9884\u89C8\uFF1A${selected.origName}`),
+      h23("pre", { style: { whiteSpace: "pre-wrap" } }, selected.bodyFull || selected.docText || "(\u65E0\u6587\u672C)"),
+      selected.reviewHint && h23("p", null, selected.reviewHint)
+    ), h23(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
+      h23("input", { style: control2, placeholder: "\u76EE\u6807\u6848\u4EF6 ID", value: caseId, onChange: (e) => setCaseId(e.target.value) }),
+      h23("input", { style: control2, placeholder: "\u76EE\u6807\u6587\u4EF6\u5939", value: folder, onChange: (e) => setFolder(e.target.value) }),
+      h23("input", { style: control2, placeholder: "\u547D\u540D\u6A21\u677F\u5982 {date}_{origName}", value: template, onChange: (e) => setTemplate(e.target.value) }),
+      h23("input", { style: control2, placeholder: "\u65E5\u671F", value: metadata.date, onChange: (e) => setMetadata((m) => ({ ...m, date: e.target.value })) }),
+      h23("input", { style: control2, placeholder: "\u6765\u5F80\u4E3B\u4F53", value: metadata.party, onChange: (e) => setMetadata((m) => ({ ...m, party: e.target.value })) }),
+      h23("button", { type: "button", className: "juscite-backup-button", disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `\u6279\u91CF\u5165\u5377 (${selectedIds.length})`)
+    ), selected && h23("p", { style: { fontSize: 12 } }, `\u547D\u540D\u9884\u89C8\uFF1A${renderDocumentName(template, { caseId, origName: selected.origName, ...metadata })}`), batch && h23(
+      "div",
+      { "data-inbox-batch": "", style: { marginTop: 8 } },
+      h23("p", null, `\u6279\u6B21 ${batch.batchId}\uFF1A\u6210\u529F ${batch.succeeded} / partial ${batch.partial} / \u5931\u8D25 ${batch.failed} / \u5F85\u5904\u7406 ${batch.pending}\uFF08\u603B\u8BA1 ${batch.total}\uFF09`),
+      batch.items?.filter((x) => x.status !== "succeeded").map((x) => h23(
+        "div",
+        { key: x.itemID },
+        `${x.itemID}: ${x.status} ${x.error} `,
+        h23("button", { type: "button", onClick: () => doBatch([x.itemID]) }, "\u91CD\u8BD5\u5355\u9879")
+      ))
+    ), splitPlan && h23(
+      "div",
+      { "data-inbox-split-plan": "", style: { border: "1px solid var(--ds-border)", padding: 8, marginTop: 8 } },
+      h23("strong", null, `\u62C6\u5206\u9884\u6848\uFF08${splitPlan.multi ? "\u591A\u6848" : "\u5355\u6848"}\uFF0C\u5019\u9009 ${splitPlan.cases?.length || 0}\uFF09`),
+      (splitPlan.warnings || []).map((w, i) => h23("p", { key: i, role: "alert" }, w)),
+      h23("ul", null, (splitPlan.cases || []).map((c) => h23("li", { key: c.dir }, `${c.suggestedName}\uFF08${c.docCount} \u6587\u4EF6\uFF0C\u9ED8\u8BA4${c.defaultSelected ? "\u52FE\u9009" : "\u4E0D\u9009"}\uFF09`))),
+      h23("ul", null, (splitPlan.ignored || []).map((ig, i) => h23("li", { key: i }, `\u5FFD\u7565\uFF1A${ig.path} \u2014 ${ig.reason}`)))
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-inbox", id: "workspace-inbox", scope: "application", category: "materials", label: "\u6536\u4EF6\u7BB1", order: 4 }, (props) => h23(InboxPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-help", id: "workspace-help", scope: "application", category: "desktop", settingsTab: true, label: "\u5E2E\u52A9", order: 8 }, () => h23(CommunityEntry));
   ctx.slots.register({ name: "conversation.input.activity", id: "juscite-workspace-voice", scope: "session", order: 0 }, (props) => h23(VoiceActivity, props));
   ctx.effect(() => {
