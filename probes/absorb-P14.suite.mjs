@@ -7090,3 +7090,481 @@ section('P14-W53', '设备接入：局域网配对（移动端）与个人多设
     await rig.close()
   }
 })
+
+section('P14-W06', '外部身份接入：多提供方 SSO、社交登录与资源 OTP 免密', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { createHash, generateKeyPairSync, sign } = await import('node:crypto')
+  const { mkdtempSync, readFileSync, rmSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { createSsoService, PROVIDER_IDS } = await import('../plugins/dsh-engine/workspace/sso.js')
+  const { createResourceOtpService } = await import('../plugins/dsh-engine/workspace/resource-otp.js')
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p14-w06-'))
+  const dbFile = join(tempRoot, 'modules', 'team-access.sqlite')
+  const secrets = new Map()
+  const keychain = {
+    get: async key => secrets.get(key) ?? null,
+    set: async (key, value) => { secrets.set(key, String(value)) },
+    delete: async key => { secrets.delete(key) },
+  }
+
+  let clock = 1_766_400_000_000
+  const now = () => clock
+
+  // Local synthetic OIDC / OAuth2 / WeChat / Feishu / OTP HTTP fixture
+  let currentIdpResponse = { sub: 'sub-default', email: 'lawyer@example.invalid', email_verified: true, org: 'EvilAdmins', role: 'owner', groups: ['owner'] }
+  let currentTokenIssuer = null
+  let currentUserinfoIssuer = null
+  let tokenErrorStatus = 0
+  let tokenDelayMs = 0
+  const otpSent = []
+  let failOtpSend = false
+  const receivedHosts = []
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    receivedHosts.push(url.pathname)
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/otp/email' || url.pathname === '/otp/sms') {
+      const chunks = []
+      for await (const c of req) chunks.push(c)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (failOtpSend) {
+        res.statusCode = 500
+        res.end(JSON.stringify({ ok: false, error: 'synthetic_send_failure' }))
+        return
+      }
+      otpSent.push({ channel: url.pathname.endsWith('email') ? 'email' : 'sms', ...body })
+      res.end(JSON.stringify({ ok: true }))
+      return
+    }
+    if (url.pathname.endsWith('/token')) {
+      if (tokenDelayMs > 0) await new Promise(r => setTimeout(r, tokenDelayMs))
+      if (tokenErrorStatus > 0) {
+        res.statusCode = tokenErrorStatus
+        res.end(JSON.stringify({ error: 'invalid_grant', access_token: 'SECRET_LEAK_TOKEN_999' }))
+        return
+      }
+      const iss = currentTokenIssuer
+      if (url.pathname.includes('/feishu/')) {
+        res.end(JSON.stringify({ code: 0, data: { access_token: 'tok-feishu-synthetic', ...(iss ? { issuer: iss } : {}) } }))
+      } else if (url.pathname.includes('/wechat/')) {
+        res.end(JSON.stringify({ access_token: 'tok-wechat-synthetic', openid: 'wx-open-1', ...(iss ? { issuer: iss } : {}) }))
+      } else {
+        res.end(JSON.stringify({ access_token: 'tok-synthetic-access-12345', token_type: 'Bearer', ...(iss ? { issuer: iss } : {}) }))
+      }
+      return
+    }
+    if (url.pathname.endsWith('/userinfo')) {
+      const iss = currentUserinfoIssuer
+      const payload = { ...currentIdpResponse, ...(iss ? { iss } : {}) }
+      if (url.pathname.includes('/feishu/')) {
+        res.end(JSON.stringify({ code: 0, data: payload }))
+      } else {
+        res.end(JSON.stringify(payload))
+      }
+      return
+    }
+    res.statusCode = 404
+    res.end(JSON.stringify({ error: 'not_found' }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  const baseUrl = `http://127.0.0.1:${port}`
+
+  const { publicKey: rsaPub, privateKey: rsaPriv } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const rsaJwk = { ...rsaPub.export({ format: 'jwk' }), kid: 'test-rsa-1', alg: 'RS256', use: 'sig' }
+  const signRs256Jwt = (claims, kid = 'test-rsa-1') => {
+    const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid })).toString('base64url')
+    const p = Buffer.from(JSON.stringify(claims)).toString('base64url')
+    const sig = sign('RSA-SHA256', Buffer.from(`${h}.${p}`, 'ascii'), rsaPriv).toString('base64url')
+    return `${h}.${p}.${sig}`
+  }
+
+  let sso
+  let ssoReopened
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  try {
+    // ── 1. Direct unit/integration tests on sso.js with synthetic IdP fixture ──
+    sso = createSsoService({ dbFile, keychain, now, callbackBaseUrl: baseUrl })
+    assert.equal(PROVIDER_IDS.length, 10)
+
+    // Verify Facebook & Azure legacy endpoints are NOT hardcoded as active defaults
+    const initConfigs = await sso.listConfigs()
+    const fbInit = initConfigs.providers.find(p => p.provider === 'facebook')
+    const azInit = initConfigs.providers.find(p => p.provider === 'azure')
+    assert.equal(fbInit.deprecatedDefault, true)
+    assert.equal(fbInit.authorizeUrl, '')
+    assert.equal(azInit.deprecatedDefault, true)
+    assert.equal(azInit.authorizeUrl, '')
+
+    // Seed two active principals in team-access.sqlite (same DB as team-access.js)
+    const seedDb = new DatabaseSync(dbFile)
+    seedDb.prepare('INSERT INTO principals(id, displayName, emailNorm, disabledAt, createdAt) VALUES(?, ?, ?, NULL, ?)').run('p-member', '张三', 'lawyer@example.invalid', clock)
+    seedDb.prepare('INSERT INTO memberships(principalId, role) VALUES(?, ?)').run('p-member', 'member')
+    seedDb.prepare('INSERT INTO principals(id, displayName, emailNorm, disabledAt, createdAt) VALUES(?, ?, ?, NULL, ?)').run('p-other', '李四', 'other@example.invalid', clock)
+    seedDb.prepare('INSERT INTO memberships(principalId, role) VALUES(?, ?)').run('p-other', 'member')
+    seedDb.close()
+
+    // Configure & test all 8 docassemble standard providers
+    const eight = ['google', 'facebook', 'azure', 'auth0', 'authentik', 'keycloak', 'zitadel', 'miniorange']
+    for (const provider of eight) {
+      const issuer = `${baseUrl}/${provider}`
+      await sso.saveProviderConfig(provider, {
+        enabled: true,
+        clientId: `cid-${provider}`,
+        clientSecret: `sec-${provider}`,
+        issuer,
+        authorizeUrl: `${issuer}/authorize`,
+        tokenUrl: `${issuer}/token`,
+        userinfoUrl: `${issuer}/userinfo`,
+        redirectUri: `${baseUrl}/sso/callback?provider=${provider}`,
+        ...(provider === 'auth0' ? { audience: `${issuer}/userinfo` } : {}),
+        ...(provider === 'keycloak' ? { realm: 'demo' } : {}),
+      })
+      const sub = `${provider}-u1`
+      sso.linkIdentity('p-member', { provider, issuer, subject: sub })
+      if (['facebook', 'miniorange'].includes(provider)) {
+        currentIdpResponse = { id: sub, email: 'lawyer@example.invalid', name: '张三' }
+      } else if (provider === 'azure') {
+        currentIdpResponse = { id: sub, displayName: '张三' } // no mail field
+      } else {
+        currentIdpResponse = { sub, email: 'lawyer@example.invalid', email_verified: true, org: 'FakeOwnerOrg', role: 'owner', groups: ['owner'] }
+      }
+      const auth = await sso.authorize(provider, { resourceKind: 'document', resourceId: 'doc-1', returnTarget: '/documents/doc-1' })
+      const u = new URL(auth.authorizeUrl)
+      assert.equal(u.searchParams.get('state'), auth.state)
+      assert.equal(u.searchParams.get('code_challenge_method'), 'S256')
+      assert.equal(u.searchParams.get('code_challenge'), auth.codeChallenge)
+      assert.equal(u.searchParams.get('redirect_uri'), `${baseUrl}/sso/callback?provider=${provider}`)
+      const cb = await sso.callback(provider, { state: auth.state, code: `code-${provider}` })
+      assert.equal(cb.ok, true)
+      assert.equal(cb.principalId, 'p-member')
+      assert.equal(cb.tokenType, 'narrow_resource_session')
+      assert.equal(cb.memberRole, 'member', `${provider}: external org/role must NOT elevate local role`)
+      assert.equal(sso.verifyExternalSession(cb.sessionToken, { resourceKind: 'document', resourceId: 'doc-1' }).ok, true)
+    }
+
+    // Secrets must never be echoed by listConfigs() or stored in sso_configs SQLite rows
+    const afterCfg = await sso.listConfigs()
+    for (const p of afterCfg.providers) {
+      assert.equal('clientSecret' in p, false)
+      assert.equal('secret' in p, false)
+    }
+    const rawCheckDb = new DatabaseSync(dbFile)
+    const rawCfgRows = rawCheckDb.prepare('SELECT configJson FROM sso_configs').all()
+    for (const row of rawCfgRows) assert.equal(row.configJson.includes('sec-google'), false)
+    rawCheckDb.close()
+
+    // Error injection checks: state mismatch, reuse, expired, PKCE wrong, subject empty, email mismatch, issuer mismatch, userinfo override, external returnTarget
+    const gAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => sso.callback('google', { state: 'wrong-state', code: 'c1' }), e => e.code === 'sso_state_invalid')
+    await assert.rejects(() => sso.callback('google', { state: gAuth.state, code: 'c1', userinfoUrl: 'https://evil.example/userinfo' }), e => e.code === 'sso_userinfo_url_rejected')
+    await assert.rejects(() => sso.authorize('google', { returnTarget: 'https://evil.example/steal' }), e => e.code === 'sso_return_target_invalid')
+    await assert.rejects(() => sso.callback('google', { state: gAuth.state, code: 'c1', code_verifier: 'wrong-pkce-verifier' }), e => e.code === 'sso_pkce_invalid')
+    // Replaying same state after claim must fail
+    await assert.rejects(() => sso.callback('google', { state: gAuth.state, code: 'c1' }), e => e.code === 'sso_state_reused')
+
+    // Expired state
+    const expAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    clock += 11 * 60_000
+    await assert.rejects(() => sso.callback('google', { state: expAuth.state, code: 'c2' }), e => e.code === 'sso_state_expired')
+
+    // Sweep & cancel state
+    const cancelAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    assert.equal(sso.cancelState(cancelAuth.state).cancelled, true)
+    await assert.rejects(() => sso.callback('google', { state: cancelAuth.state, code: 'c3' }), e => e.code === 'sso_state_invalid')
+
+    // Empty subject
+    currentIdpResponse = { email: 'lawyer@example.invalid', email_verified: true }
+    const noSubAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => sso.callback('google', { state: noSubAuth.state, code: 'c4' }), e => e.code === 'sso_subject_missing')
+
+    // Email mismatch
+    currentIdpResponse = { sub: 'google-u1', email: 'attacker@evil.invalid', email_verified: true }
+    const mmAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => sso.callback('google', { state: mmAuth.state, code: 'c5' }), e => e.code === 'sso_email_mismatch')
+
+    // Issuer mismatch
+    currentIdpResponse = { sub: 'google-u1', email: 'lawyer@example.invalid', email_verified: true }
+    currentUserinfoIssuer = 'https://evil-issuer.invalid'
+    const issAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => sso.callback('google', { state: issAuth.state, code: 'c6' }), e => e.code === 'sso_issuer_mismatch')
+    currentUserinfoIssuer = null
+
+    // Azure no-mail unbound identity => manualBindRequired, does NOT auto-create account
+    currentIdpResponse = { id: 'az-unlinked-99', displayName: '未绑定用户' }
+    const azAuth = await sso.authorize('azure', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(
+      () => sso.callback('azure', { state: azAuth.state, code: 'c7' }),
+      e => e.code === 'sso_not_linked' && e.extra?.manualBindRequired === true,
+    )
+    // Unverified same email from Google unbound sub => must NOT auto-merge
+    currentIdpResponse = { sub: 'google-unlinked-same-email', email: 'lawyer@example.invalid', email_verified: false }
+    const unvAuth = await sso.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => sso.callback('google', { state: unvAuth.state, code: 'c8' }), e => e.code === 'sso_not_linked')
+
+    // Google ID token signature + audience verification
+    const googleIss = `${baseUrl}/google`
+    const ssoJwt = createSsoService({
+      dbFile,
+      keychain,
+      now,
+      config: { google: { enabled: true, clientId: 'cid-google', issuer: googleIss, authorizeUrl: `${googleIss}/authorize`, tokenUrl: `${googleIss}/token`, userinfoUrl: `${googleIss}/userinfo`, jwks: { keys: [rsaJwk] } } },
+    })
+    const nowSec = Math.floor(now() / 1000)
+    const validJwt = signRs256Jwt({ iss: googleIss, aud: 'cid-google', sub: 'google-u1', email: 'lawyer@example.invalid', email_verified: true, exp: nowSec + 300 })
+    const jwtAuth1 = await ssoJwt.authorize('google', { returnTarget: '/documents/doc-1' })
+    const jwtCb1 = await ssoJwt.callback('google', { state: jwtAuth1.state, id_token: validJwt })
+    assert.equal(jwtCb1.principalId, 'p-member')
+    const wrongAudJwt = signRs256Jwt({ iss: googleIss, aud: 'wrong-audience', sub: 'google-u1', email: 'lawyer@example.invalid', exp: nowSec + 300 })
+    const jwtAuth2 = await ssoJwt.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => ssoJwt.callback('google', { state: jwtAuth2.state, id_token: wrongAudJwt }), e => e.code === 'sso_id_token_audience_invalid')
+    const tamperedJwt = validJwt.slice(0, -4) + 'AAAA'
+    const jwtAuth3 = await ssoJwt.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => ssoJwt.callback('google', { state: jwtAuth3.state, id_token: tamperedJwt }), e => e.code === 'sso_id_token_signature_invalid')
+    const algNoneJwt = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url') + '.' + Buffer.from(JSON.stringify({ iss: googleIss, aud: 'cid-google', sub: 'google-u1', exp: nowSec + 300 })).toString('base64url') + '.x'
+    const jwtAuth4 = await ssoJwt.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => ssoJwt.callback('google', { state: jwtAuth4.state, id_token: algNoneJwt }), e => e.code === 'sso_id_token_invalid')
+    ssoJwt.close()
+
+    // Reopen sso after ssoJwt cleared states; verify identities/config persisted and old state cleared
+    sso.close()
+    ssoReopened = createSsoService({ dbFile, keychain, now, callbackBaseUrl: baseUrl })
+    assert.ok(ssoReopened.listIdentities('p-member').identities.length >= 8)
+
+    // Pre-restart state cleared on boot
+    const bootStateAuth = await ssoReopened.authorize('google', { returnTarget: '/documents/doc-1' })
+    ssoReopened.close()
+    ssoReopened = createSsoService({ dbFile, keychain, now, callbackBaseUrl: baseUrl })
+    await assert.rejects(() => ssoReopened.callback('google', { state: bootStateAuth.state, code: 'after-restart' }), e => e.code === 'sso_state_invalid')
+
+    // WeChat & Feishu contracts + conflict/unlink + concurrent atomic completion code
+    for (const provider of ['wechat', 'feishu']) {
+      const issuer = `${baseUrl}/${provider}`
+      await ssoReopened.saveProviderConfig(provider, {
+        enabled: true,
+        clientId: `app-${provider}`,
+        clientSecret: `appsec-${provider}`,
+        issuer,
+        authorizeUrl: `${issuer}/authorize`,
+        tokenUrl: `${issuer}/token`,
+        userinfoUrl: `${issuer}/userinfo`,
+      })
+      const sub = `${provider}-union-1`
+      currentIdpResponse = provider === 'wechat'
+        ? { unionid: sub, nickname: '微信测试' }
+        : { union_id: sub, name: '飞书测试' }
+      const authUnbound = await ssoReopened.authorize(provider, { returnTarget: '/documents/doc-1' })
+      await assert.rejects(() => ssoReopened.callback(provider, { state: authUnbound.state, code: 'c-u' }), e => e.code === 'sso_not_linked')
+
+      ssoReopened.linkIdentity('p-member', { provider, issuer, subject: sub })
+      assert.throws(() => ssoReopened.linkIdentity('p-other', { provider, issuer, subject: sub }), e => e.code === 'sso_identity_conflict')
+
+      const authBound = await ssoReopened.authorize(provider, { returnTarget: '/documents/doc-1' })
+      const urlCheck = new URL(authBound.authorizeUrl)
+      assert.equal(urlCheck.searchParams.get(provider === 'wechat' ? 'appid' : 'app_id'), `app-${provider}`)
+      const cc = await ssoReopened.callback(provider, { state: authBound.state, code: 'c-b', issueCode: true })
+      assert.equal(cc.mode, 'completion_code')
+      const race = await Promise.allSettled(Array.from({ length: 5 }, () => Promise.resolve().then(() => ssoReopened.exchangeCompletionCode(cc.completionCode))))
+      assert.equal(race.filter(r => r.status === 'fulfilled').length, 1, `${provider}: concurrent completion code must succeed strictly once`)
+      assert.equal(race.filter(r => r.status === 'rejected').length, 4)
+
+      const activeSess = race.find(r => r.status === 'fulfilled').value
+      assert.equal(ssoReopened.verifyExternalSession(activeSess.sessionToken).ok, true)
+      assert.equal(ssoReopened.unlinkIdentity('p-member', { provider, issuer, subject: sub }).unlinked, true)
+      assert.throws(() => ssoReopened.verifyExternalSession(activeSess.sessionToken), e => e.code === 'sso_session_revoked')
+    }
+
+    // Timeout test: AbortSignal.timeout(15000) -> named sso_timeout (HTTP code sso_login_failed)
+    let sawAbortSignal = false
+    const ssoTimeout = createSsoService({
+      dbFile,
+      keychain,
+      now,
+      fetchFn: async (_url, init) => {
+        sawAbortSignal = init?.signal instanceof AbortSignal
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      },
+    })
+    const toAuth = await ssoTimeout.authorize('google', { returnTarget: '/documents/doc-1' })
+    await assert.rejects(() => ssoTimeout.callback('google', { state: toAuth.state, code: 'c-to' }), e => e.code === 'sso_timeout')
+    assert.equal(sawAbortSignal, true)
+    const errRes = await ssoTimeout.errorResponse(Object.assign(new Error('sso_timeout'), { code: 'sso_timeout', status: 504 }))
+    assert.equal((await errRes.json()).code, 'sso_login_failed')
+    ssoTimeout.close()
+
+    // Error response never leaks access_token on upstream HTTP failure
+    tokenErrorStatus = 400
+    const leakAuth = await ssoReopened.authorize('google', { returnTarget: '/documents/doc-1' })
+    try {
+      await ssoReopened.callback('google', { state: leakAuth.state, code: 'bad' })
+      assert.fail('expected rejection')
+    } catch (err) {
+      const httpErr = await ssoReopened.errorResponse(err).text()
+      assert.equal(httpErr.includes('SECRET_LEAK_TOKEN_999'), false)
+      assert.equal(JSON.parse(httpErr).code, 'sso_login_failed')
+    }
+    tokenErrorStatus = 0
+
+    // Disabling principal invalidates old external sessions immediately
+    const pSession = ssoReopened.issueExternalSession({ principalId: 'p-member', source: 'sso', provider: 'google', resourceKind: 'document', resourceId: 'doc-1' })
+    assert.equal(ssoReopened.verifyExternalSession(pSession.sessionToken).ok, true)
+    const disDb = new DatabaseSync(dbFile)
+    disDb.prepare('UPDATE principals SET disabledAt = ? WHERE id = ?').run(now(), 'p-member')
+    disDb.close()
+    assert.throws(() => ssoReopened.verifyExternalSession(pSession.sessionToken), e => e.code === 'sso_session_revoked' || e.code === 'sso_principal_disabled')
+
+    // ── 2. Resource OTP tests (email + sms, rate limit, 5 wrong attempts, atomic concurrent consume, send failure) ──
+    const otpUnconfigured = createResourceOtpService({ challenges: new Map(), issueGuestToken: input => ssoReopened.issueExternalSession(input), now })
+    await assert.rejects(
+      () => otpUnconfigured.requestOtp({ contact: 'client@example.invalid', channel: 'email', purpose: 'signing', resourceId: 'sign-1' }),
+      e => e.code === 'otp_channel_unavailable',
+    )
+    await assert.rejects(
+      () => otpUnconfigured.requestOtp({ contact: '+8613800138000', channel: 'sms', purpose: 'questionnaire', resourceId: 'q-1' }),
+      e => e.code === 'otp_channel_unavailable',
+    )
+
+    const sendHttp = path => async (recipient, text, meta) => {
+      const r = await fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ recipient, text, meta }) })
+      if (!r.ok) throw new Error('send_failed')
+    }
+    const otp = createResourceOtpService({
+      challenges: new Map(),
+      sendEmail: sendHttp('/otp/email'),
+      sendSms: sendHttp('/otp/sms'),
+      issueGuestToken: input => ssoReopened.issueExternalSession(input),
+      now,
+    })
+
+    // Send failure must NOT create verified contact or live challenge
+    failOtpSend = true
+    await assert.rejects(
+      () => otp.requestOtp({ contact: 'fail@example.invalid', channel: 'email', purpose: 'signing', resourceId: 'sign-fail' }),
+      e => e.code === 'otp_send_failed',
+    )
+    assert.equal(otp.listVerifiedContacts().length, 0)
+    failOtpSend = false
+
+    // Request OTP over email; response has NO code; 60s resend limit enforced
+    const req1 = await otp.requestOtp({ contact: 'client@example.invalid', channel: 'email', purpose: 'signing', resourceId: 'sign-1', returnTarget: '/signing/sign-1' })
+    assert.equal(req1.ok, true)
+    assert.equal('code' in req1, false)
+    const sent1 = otpSent.at(-1)
+    const code1 = /\b(\d{6})\b/.exec(sent1.text)?.[1]
+    assert.ok(code1 && !JSON.stringify(req1).includes(code1))
+    await assert.rejects(
+      () => otp.requestOtp({ contact: 'client@example.invalid', channel: 'email', purpose: 'signing', resourceId: 'sign-1' }),
+      e => e.code === 'otp_rate_limited',
+    )
+    // Wrong resource / external domain / other contact rejected
+    await assert.rejects(() => otp.verifyOtp({ contact: 'client@example.invalid', code: code1, purpose: 'signing', resourceId: 'sign-OTHER' }), e => e.code === 'otp_invalid')
+    await assert.rejects(() => otp.verifyOtp({ contact: 'client@example.invalid', code: code1, purpose: 'signing', resourceId: 'sign-1', returnTarget: 'https://evil.example/x' }), e => e.code === 'otp_return_target_invalid')
+    await assert.rejects(() => otp.verifyOtp({ contact: 'other@example.invalid', code: code1, purpose: 'signing', resourceId: 'sign-1' }), e => e.code === 'otp_invalid')
+    await assert.rejects(() => otp.requestOtp({ contact: 'client@example.invalid', channel: 'email', purpose: 'signing', resourceId: 'sign-1', returnTarget: '/signing/sign-1?code=123456' }), e => e.code === 'otp_return_target_invalid')
+
+    // Concurrent verify: strictly 1 succeeds, 4 fail
+    const otpRace = await Promise.allSettled(Array.from({ length: 5 }, () => otp.verifyOtp({ contact: 'client@example.invalid', code: code1, purpose: 'signing', resourceId: 'sign-1', returnTarget: '/signing/sign-1' })))
+    assert.equal(otpRace.filter(r => r.status === 'fulfilled').length, 1, 'OTP concurrent verify must succeed strictly once')
+    assert.equal(otpRace.filter(r => r.status === 'rejected').length, 4)
+    const otpSession = otpRace.find(r => r.status === 'fulfilled').value
+    assert.equal(otpSession.tokenType, 'narrow_resource_session')
+    assert.equal(otpSession.resourceKind, 'signing')
+    assert.equal(otpSession.resourceId, 'sign-1')
+    assert.equal(JSON.stringify(otpSession).includes(code1), false)
+    // Reuse fails
+    await assert.rejects(() => otp.verifyOtp({ contact: 'client@example.invalid', code: code1, purpose: 'signing', resourceId: 'sign-1' }), e => e.code === 'otp_invalid')
+
+    // 5 wrong attempts invalidates SMS challenge
+    clock += 61_000
+    await otp.requestOtp({ contact: '+8613800138000', channel: 'sms', purpose: 'questionnaire', resourceId: 'q-1' })
+    const codeSms = /\b(\d{6})\b/.exec(otpSent.at(-1).text)?.[1]
+    for (let i = 0; i < 5; i++) {
+      await assert.rejects(() => otp.verifyOtp({ contact: '+8613800138000', code: '000000', purpose: 'questionnaire', resourceId: 'q-1' }), e => e.code === 'otp_invalid')
+    }
+    await assert.rejects(() => otp.verifyOtp({ contact: '+8613800138000', code: codeSms, purpose: 'questionnaire', resourceId: 'q-1' }), e => e.code === 'otp_invalid')
+
+    // Expired challenge fails
+    clock += 61_000
+    await otp.requestOtp({ contact: 'exp@example.invalid', channel: 'email', purpose: 'questionnaire', resourceId: 'q-2' })
+    const codeExp = /\b(\d{6})\b/.exec(otpSent.at(-1).text)?.[1]
+    clock += 11 * 60_000
+    await assert.rejects(() => otp.verifyOtp({ contact: 'exp@example.invalid', code: codeExp, purpose: 'questionnaire', resourceId: 'q-2' }), e => e.code === 'otp_expired')
+
+    // ── 3. Mounted host routes via absorbRig ({ plugins: ['workspace'] }) + C085 offline negative check ──
+    const cfgRes = await rig.api('/sso/config', undefined, 'workspace')
+    assert.equal(cfgRes.ok, true)
+    assert.equal(cfgRes.providers.length, 10)
+    assert.ok(cfgRes.providers.every(p => ['configured', 'needs_config', 'unconfigured'].includes(p.status)))
+    const chRes = await rig.api('/otp/channels', undefined, 'workspace')
+    assert.equal(chRes.ok, true)
+    assert.equal(chRes.channels.email, false)
+    assert.equal(chRes.channels.sms, false)
+    const accessStatus = await rig.api('/access/status', undefined, 'workspace')
+    assert.equal(accessStatus.ok, true)
+    const otpReqHost = await rig.request('/otp/request', { contact: 'c@example.invalid', channel: 'email', purpose: 'signing', resourceId: 's-1' }, 'workspace')
+    assert.equal(otpReqHost.status, 503)
+    assert.equal(otpReqHost.body.code, 'otp_channel_unavailable')
+
+    // Verify shareDelegateFor in built runtime/dist/server/http-server.js handles exact 4 public routes
+    const { shareDelegateFor } = await import('../runtime/dist/server/http-server.js')
+    const { Readable } = await import('node:stream')
+    const dispatched = []
+    const delegate = shareDelegateFor(path => {
+      if (path !== '/api/juscite-workspace/share-public') return undefined
+      return {
+        fetch: async req => {
+          dispatched.push({ method: req.method, pathname: new URL(req.url).pathname })
+          return Response.json({ ok: true, relayed: true })
+        },
+      }
+    })
+    const makeFakeReq = (method, pathname, headers = {}, bodyStr = '') => {
+      const s = Readable.from(bodyStr ? [Buffer.from(bodyStr)] : [])
+      return Object.assign(s, { method, url: pathname, headers: { host: '127.0.0.1:8899', ...headers }, socket: { remoteAddress: '127.0.0.1' } })
+    }
+    const rAuth = await delegate(makeFakeReq('GET', '/sso/authorize?provider=google'), new URL('http://127.0.0.1:8899/sso/authorize?provider=google'))
+    assert.equal(rAuth.status, 200)
+    for (const p of ['/sso/callback', '/otp/request', '/otp/verify']) {
+      const rPost = await delegate(makeFakeReq('POST', p, { 'content-type': 'application/json' }, '{}'), new URL('http://127.0.0.1:8899' + p))
+      assert.equal(rPost.status, 200, `${p} must dispatch without x-share-token`)
+    }
+    const rGuestNoTok = await delegate(makeFakeReq('POST', '/share/guest/read', { 'content-type': 'application/json' }, '{}'), new URL('http://127.0.0.1:8899/share/guest/read'))
+    assert.equal(rGuestNoTok.status, 401, 'existing /share/guest/read must still require x-share-token')
+    const rUnknown = await delegate(makeFakeReq('GET', '/sso/config'), new URL('http://127.0.0.1:8899/sso/config'))
+    assert.equal(rUnknown, undefined, '/sso/config must NOT be exposed publicly')
+    assert.deepEqual(dispatched.map(d => d.pathname), ['/sso/authorize', '/sso/callback', '/otp/request', '/otp/verify'])
+
+    // C085 negative: zero vendor cloud/credits/skillhub/activation domains in new modules & client bundle
+    for (const rel of ['plugins/dsh-engine/workspace/sso.js', 'plugins/dsh-engine/workspace/resource-otp.js']) {
+      const src = readFileSync(join(rig.repo, rel), 'utf8')
+      for (const banned of ['skillhub', 'SSO_API_URL', 'credits_api', 'activation_code', 'agentor-ref']) {
+        assert.equal(src.toLowerCase().includes(banned.toLowerCase()), false, `${rel} must not reference ${banned}`)
+      }
+    }
+    const clientBundle = join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js')
+    assert.ok(existsSync(clientBundle))
+    const bundleText = readFileSync(clientBundle, 'utf8')
+    assert.ok(bundleText.includes('ExternalIdentityPanel') || bundleText.includes('外部身份'))
+    assert.ok(bundleText.includes('ResourceOtpPanel') || bundleText.includes('资源 OTP'))
+
+    // Verify shareDelegateFor in http-server.ts contains all 4 exact public routes
+    const httpServerSrc = readFileSync(join(rig.repo, 'runtime/src/server/http-server.ts'), 'utf8')
+    for (const pubPath of ['/sso/authorize', '/sso/callback', '/otp/request', '/otp/verify']) {
+      assert.ok(httpServerSrc.includes(`'${pubPath}'`), `http-server.ts must route ${pubPath}`)
+    }
+    // Confirm docassemble MIT LICENSE retained verbatim
+    assert.ok(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/upstream/docassemble-auth/LICENSE.txt'), 'utf8').includes('The MIT License'))
+  } finally {
+    try { ssoReopened?.close() } catch {}
+    try { sso?.close() } catch {}
+    await new Promise(resolve => server.close(resolve))
+    rmSync(tempRoot, { recursive: true, force: true })
+    await rig.close()
+  }
+})

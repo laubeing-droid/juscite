@@ -524,6 +524,8 @@ export function shareDelegateFor(
     ['/share/guest', 'GET'], ['/share/guest/exchange', 'POST'], ['/share/guest/read', 'POST'],
     ['/share/guest/write', 'POST'], ['/share/guest/events', 'GET'],
     ['/oauth2/callback', 'GET'],
+    ['/sso/authorize', 'GET'], ['/sso/callback', 'POST'],
+    ['/otp/request', 'POST'], ['/otp/verify', 'POST'],
   ]);
   return async (request, url) => {
     const path = url.pathname;
@@ -564,7 +566,8 @@ export function shareDelegateFor(
       if (typeof value === 'string') headers.set(name, value);
     }
     const upload = path === '/share/material-link/files';
-    if (expected === 'POST' && !headers.has(upload ? 'x-upload-token' : 'x-share-token'))
+    const openAuthPost = path === '/sso/callback' || path === '/otp/request' || path === '/otp/verify';
+    if (expected === 'POST' && !openAuthPost && !headers.has(upload ? 'x-upload-token' : 'x-share-token'))
       return fail(401, 'share_credential_required');
     if (upload) {
       if (!/^[A-Za-z0-9_-]{43}$/.test(headers.get('x-upload-token')!)) return fail(401, 'share_credential_invalid');
@@ -1081,7 +1084,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     return;
   }
 
-  if (ctx.shareDelegate && (url.pathname.startsWith('/share/') || url.pathname === '/oauth2/callback')) {
+  if (ctx.shareDelegate && (url.pathname.startsWith('/share/') || url.pathname === '/oauth2/callback' || url.pathname === '/sso/authorize' || url.pathname === '/sso/callback' || url.pathname === '/otp/request' || url.pathname === '/otp/verify')) {
     const shared = await ctx.shareDelegate(req, url);
     if (shared) { await sendDshPluginResponse(res, shared); return; }
   }

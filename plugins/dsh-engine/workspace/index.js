@@ -54,6 +54,8 @@ import { mountProfilePreferences } from './profile-preferences.js'
 import {createSecurityEvents,mountSecurityEventRoutes} from './security-events.js'
 import { mountAccessRoutes } from './access.js'
 import { mountSharingRoutes, mountExchange } from './sharing.js'
+import { createSsoService, mountSsoRoutes } from './sso.js'
+import { createResourceOtpService, mountResourceOtpRoutes } from './resource-otp.js'
 import { mountDepartureRoutes } from './departure.js'
 import { createTeamAccessService, mountTeamRoutes } from './team-access.js'
 import { mountPrivacyRoutes } from './privacy.js'
@@ -1343,6 +1345,8 @@ export async function apply(ctx, config = {}) {
   mountTeamRoutes(ctx,team,access)
   mountSecurityEventRoutes(ctx,securityEvents,access,team)
   let oauthCallbackRef
+  let ssoPublicRef
+  let otpPublicRef
   mountSharingRoutes(ctx,team,access,loopback)
   mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
@@ -1427,7 +1431,47 @@ export async function apply(ctx, config = {}) {
   const folderWatcher = createFolderWatcher({ dataDir, markStale: (fid, revision) => markStaleByFid(dataDir, fid, revision) })
   ctx.effect(() => () => folderWatcher.close())
   const intake = mountIntakeRoutes(ctx, config, { team, access, loopback, folderWatcher })
-  mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside, oauthCallbackHandler: req => oauthCallbackRef ? oauthCallbackRef(req) : Response.json({ ok: false, code: 'oauth_unavailable' }, { status: 503 }) })
+  mountExchange(ctx, {
+    team, access, privacyService, intake, dataDir, resolveInside,
+    oauthCallbackHandler: req => oauthCallbackRef ? oauthCallbackRef(req) : Response.json({ ok: false, code: 'oauth_unavailable' }, { status: 503 }),
+    ssoPublicHandler: req => ssoPublicRef ? ssoPublicRef(req) : Response.json({ ok: false, code: 'sso_unavailable' }, { status: 503 }),
+    otpPublicHandler: req => otpPublicRef ? otpPublicRef(req) : Response.json({ ok: false, code: 'otp_unavailable' }, { status: 503 }),
+  })
+  // ── P14-W06（A0519/G016/A0453）：外部身份多提供方 SSO 与资源 OTP 免密 ──
+  const ssoService = createSsoService({
+    dbFile: join(dataDir, 'modules', 'team-access.sqlite'),
+    dataDir,
+    keychain: ctx.keychain,
+    config: config.sso,
+    ...(typeof config.ssoFetch === 'function' ? { fetchFn: config.ssoFetch } : {}),
+  })
+  ssoPublicRef = req => ssoService.publicHandler(req)
+  mountSsoRoutes(ctx, { service: ssoService })
+  const otpEmailCfg = config.otp?.email
+  const otpSmsCfg = config.otp?.sms ?? config.accessSms
+  const makeHttpOtpSender = (cfg, tokenKey, label) => async (recipient, text, meta) => {
+    const endpoint = typeof cfg?.endpoint === 'string' ? cfg.endpoint.trim() : ''
+    if (!endpoint) throw new Error('otp_channel_unavailable')
+    ctx.connection.assertOutbound(new URL(endpoint).hostname)
+    const token = await ctx.keychain.get(tokenKey).catch(() => '')
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify({ to: recipient, phone: recipient, text, purpose: meta?.purpose, resourceId: meta?.resourceId }),
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok) throw new Error(`otp_${label}_rejected_${response.status}`)
+    return response
+  }
+  const resourceOtp = createResourceOtpService({
+    challenges: new Map(),
+    ...(otpEmailCfg?.endpoint ? { sendEmail: makeHttpOtpSender(otpEmailCfg, 'workspace.otp.email.token', 'email') } : {}),
+    ...(otpSmsCfg?.endpoint ? { sendSms: makeHttpOtpSender(otpSmsCfg, 'workspace.access.sms.token', 'sms') } : {}),
+    issueGuestToken: input => ssoService.issueExternalSession(input),
+  })
+  otpPublicRef = req => resourceOtp.publicHandler(req)
+  mountResourceOtpRoutes(ctx, { service: resourceOtp })
+  ctx.effect(() => () => { ssoService.close() })
   const privacyControl = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const { sources } = privacyControl
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })

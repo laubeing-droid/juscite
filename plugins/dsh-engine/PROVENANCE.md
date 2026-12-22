@@ -5882,3 +5882,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 新建 `plugins/dsh-engine/workspace/channels/yuanbao-tools.js`（`registerYuanbaoTools`）：`defineTool` 登记五工具（`yb_query_group_info`/`yb_query_group_members`/`yb_search_sticker`/`yb_send_dm`/`yb_send_sticker`），写工具 `on-request` 且严格绑定 `exec.threadId` 授权目标。
 - **接线修改**：`plugins/dsh-engine/workspace/channels/worker.js`、`channels.js`、`index.js`、`package.json`（Python 依赖不进 npm `dependencies`）、`client/channel-install.js`（重建 `client/index.js`）、`probes/absorb-P12.suite.mjs`。
 - 未验证边界：真实 QQ 开放平台扫码/机器人账号、真实腾讯元宝「派」账号/在线 WS/COS 上传、真机 Electron/EXE UI 打开与启停禁用均 NOT_RUN。
+
+## P14-W06 外部身份接入：多提供方 SSO、社交登录与资源 OTP 免密（A0519 / G016 / A0453 / C085，2026-12-23）
+
+- **docassemble（MIT，`Copyright (c) 2015-2026 Jonathan Pyle`）**：
+  - 原仓库许可全文原样保留：`plugins/dsh-engine/workspace/upstream/docassemble-auth/LICENSE.txt`。
+  - `plugins/dsh-engine/workspace/sso.js` ← 转写自 `docassemble_webapp/docassemble/webapp/auth/{oauth.py,helpers.py,google.py,facebook.py,azure.py,auth0.py,authentik.py,keycloak.py,zitadel.py,miniorange.py,views.py}`：保留 8 家提供方参数与用户映射语义，改写为 Node.js ESM + `node:sqlite` + 全局 `fetch`（不移植 Flask/Redis/账户站）；Facebook Graph v3.0 与 Azure v1.0 旧端点不硬编码为默认；补齐 PKCE S256、state 摘要与一次性原子消费、Google ID token 验签（RS256/ES256 + `aud`/`iss`/`exp`）、禁任意 `userinfoUrl`、禁未验证邮箱自动合并、外部组织/角色声明不提权、仅签发窄资源会话、禁用 principal 即失效与重启清扫 `sso_states`。
+  - `plugins/dsh-engine/workspace/resource-otp.js` ← 转写自 `docassemble_webapp/docassemble/webapp/phonelogin/views.py`（两步请求/验证流程），复用 P14-W01 `access.js` 的 `issueOtpChallenge`/`verifyOtpChallenge`（6 位随机码、SHA-256 摘要、10 分钟过期、60 秒重发限制、错误 5 次作废、一次消费），限定 `['questionnaire', 'signing']` 窄资源会话，发码失败不建联系人，URL/日志/响应不含明码。
+- **element-templatesHybridSystem social_auth（MIT）**：微信（`appid`/`secret`/`unionid|openid`）与飞书（`app_id`/`app_secret`/`data.union_id|open_id`）可选提供方契约及短时一次性完成码语义并入同一 `sso.js`，修正读删非原子问题为 SQLite `BEGIN IMMEDIATE` 条件 `UPDATE` 原子消费。
+- **case-access-ref（行为参照）**：Google 配置开关与禁止不同邮箱自动链接语义并入唯一 `google` 条目，不重复实现。
+- **C085（负向）**：未接入厂商 OIDC/云账号/积分/激活/远程技能市场。
+- **接线修改**：`plugins/dsh-engine/workspace/index.js`（装配 `ssoService` 与 `resourceOtp`）、`plugins/dsh-engine/workspace/sharing.js`（`share-public` 精确分派，共享关闭仍 404）、`runtime/src/server/http-server.ts`（`shareDelegateFor` 追加 `/sso/authorize`、`/sso/callback`、`/otp/request`、`/otp/verify` 4 条精确公开路径；注：实际 `shareDelegateFor` 位于 `http-server.ts` 而非 `serve-entry.ts`）、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（追加 `ExternalIdentityPanel` 与 `ResourceOtpPanel` 并重建 `client/index.js`）、`probes/absorb-P14.suite.mjs`。
+- 未验证边界：真实 8 家 OAuth/OIDC 与微信/飞书生产账号端到端、真实邮件/短信网关投递、Electron 桌面端 UI 实机操作均为 `NOT_RUN`。

@@ -373,7 +373,7 @@ export function createPrivateContentService({schema,get,all,run,member,resource,
 import {guestPage} from './client/guest-page.js'
 import {createShareDownloadService} from './share-download.js'
 
-export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,resolveInside,oauthCallbackHandler}) {
+export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,resolveInside,oauthCallbackHandler,ssoPublicHandler,otpPublicHandler}) {
   const enabled=()=>process.env.JUSCITE_SHARING_ENABLED==='1'&&Boolean(team.config())
   let download,guest
   function downloads(){
@@ -419,6 +419,10 @@ export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,res
         if(path==='/oauth2/callback'&&request.method==='GET'&&oauthCallbackHandler)
           return await oauthCallbackHandler(request)
         if(!enabled())return unavailable(404)
+        if(ssoPublicHandler&&(path==='/sso/authorize'||path==='/sso/callback'))
+          return await ssoPublicHandler(request)
+        if(otpPublicHandler&&(path==='/otp/request'||path==='/otp/verify'))
+          return await otpPublicHandler(request)
         if(['/share/material-link','/share/material-link/files','/share/material-link/info','/share/material-link/result-file'].includes(path))
           return await intake.publicHandler(request)
         if(request.method==='GET'){

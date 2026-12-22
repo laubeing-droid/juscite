@@ -307,7 +307,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
+      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel), h(ExternalIdentityPanel), h(ResourceOtpPanel))
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
@@ -474,6 +474,159 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('label',null,h('input',{type:'checkbox',name:'deletes',defaultChecked:prefs.allowMemberDeletes}),'允许成员删除')),
         admin&&h('details',null,h('summary',null,'授权审计'),audit.map(e=>h('p',{key:e.id},new Date(e.createdAt).toLocaleString()+' · '+e.actor+' · '+e.action+' · '+e.result)),
           audit.length>0&&button('更早记录',()=>perform(async()=>setAudit((await call('audit?before='+audit.at(-1).id)).events)))) ))
+  }
+  /* P14-W06（A0519/G016）：外部身份接入（多提供方 SSO 与身份绑定） */
+  function ExternalIdentityPanel() {
+    const [providers, setProviders] = useState([])
+    const [identities, setIdentities] = useState([])
+    const [members, setMembers] = useState([])
+    const [selected, setSelected] = useState('google')
+    const [form, setForm] = useState({ enabled: false, clientId: '', issuer: '', domain: '', realm: '', authorizeUrl: '', tokenUrl: '', userinfoUrl: '', secret: '' })
+    const [bindForm, setBindForm] = useState({ principalId: '', subject: '', issuer: '' })
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const stateLabel = s => ({ configured: '已配置', needs_config: '需配置', unconfigured: '未接入' }[s] || s)
+    const ssoCall = (path, body) => homeRequest('juscite-workspace/sso/' + path, body)
+    async function load() {
+      setBusy(true); setNotice('')
+      try {
+        const cfg = await ssoCall('config')
+        const list = cfg.providers || []
+        setProviders(list)
+        const idRes = await ssoCall('identities').catch(() => ({ identities: [] }))
+        setIdentities(idRes.identities || [])
+        const memRes = await homeRequest('juscite-workspace/team/members').catch(() => ({ members: [] }))
+        setMembers((memRes.members || []).filter(m => !m.disabledAt))
+        const cur = list.find(p => p.provider === selected)
+        if (cur) setForm({ enabled: !!cur.enabled, clientId: cur.clientId || '', issuer: cur.issuer || '', domain: cur.domain || '', realm: cur.realm || '', authorizeUrl: cur.authorizeUrl || '', tokenUrl: cur.tokenUrl || '', userinfoUrl: cur.userinfoUrl || '', secret: '' })
+      } catch (e) { setNotice(e.message || '读取外部身份配置失败') }
+      finally { setBusy(false) }
+    }
+    const active = providers.find(p => p.provider === selected)
+    async function saveProvider(e) {
+      e.preventDefault(); setBusy(true); setNotice('')
+      try {
+        const payload = { provider: selected, enabled: form.enabled, clientId: form.clientId, issuer: form.issuer, domain: form.domain, realm: form.realm, authorizeUrl: form.authorizeUrl, tokenUrl: form.tokenUrl, userinfoUrl: form.userinfoUrl, ...(form.secret ? { clientSecret: form.secret } : {}) }
+        await ssoCall('config', payload)
+        setForm(prev => ({ ...prev, secret: '' }))
+        setNotice('已保存提供方配置（密钥已写入系统凭据库，不再回显）')
+        await load()
+      } catch (err) { setNotice(err.message || '保存失败') }
+      finally { setBusy(false) }
+    }
+    async function linkMember(principalId) {
+      setBusy(true); setNotice('')
+      try {
+        await ssoCall('link', { principalId, identity: { provider: selected, issuer: bindForm.issuer || active?.issuer || '', subject: bindForm.subject } })
+        setBindForm(prev => ({ ...prev, subject: '' }))
+        setNotice('已绑定外部身份')
+        await load()
+      } catch (err) { setNotice(err.message || '绑定失败') }
+      finally { setBusy(false) }
+    }
+    async function unlinkIdentity(row) {
+      setBusy(true); setNotice('')
+      try {
+        await ssoCall('unlink', { principalId: row.principalId, identity: { provider: row.provider, issuer: row.issuer, subject: row.subject } })
+        setNotice('已解除外部身份绑定')
+        await load()
+      } catch (err) { setNotice(err.message || '解除失败') }
+      finally { setBusy(false) }
+    }
+    async function startLogin(provider) {
+      setBusy(true); setNotice('')
+      try {
+        const r = await ssoCall('authorize?provider=' + encodeURIComponent(provider))
+        setNotice('已生成授权请求（含 state 与 PKCE）：' + (r.authorizeUrl || ''))
+      } catch (err) { setNotice(err.message || '发起外部登录失败') }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'aria-label': '外部身份', style: { marginTop: 24 } },
+      h('h3', null, '外部身份（SSO / 社交登录）'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '仅允许已绑定的外部身份换取窄资源会话，不会替代本机口令/TOTP 或授予全局权限。'),
+      h('button', { type: 'button', style: control, disabled: busy, onClick: load }, '加载提供方状态'),
+      notice && h('p', { role: 'status' }, notice),
+      providers.length > 0 && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 } },
+        providers.map(p => h('button', { key: p.provider, type: 'button', style: { ...control, fontWeight: p.provider === selected ? 700 : 400 }, onClick: () => {
+          setSelected(p.provider)
+          setForm({ enabled: !!p.enabled, clientId: p.clientId || '', issuer: p.issuer || '', domain: p.domain || '', realm: p.realm || '', authorizeUrl: p.authorizeUrl || '', tokenUrl: p.tokenUrl || '', userinfoUrl: p.userinfoUrl || '', secret: '' })
+        } }, p.label + ' · ' + stateLabel(p.status)))),
+      active && h('form', { onSubmit: saveProvider, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10, marginTop: 12 } },
+        active.note && h('p', { style: { gridColumn: '1 / -1', color: 'var(--ds-text-muted)' } }, active.note),
+        h('label', null, h('input', { type: 'checkbox', checked: form.enabled, onChange: e => setForm({ ...form, enabled: e.target.checked }) }), ' 启用此提供方'),
+        h('label', null, 'Client ID', h('input', { style: control, value: form.clientId, onChange: e => setForm({ ...form, clientId: e.target.value }) })),
+        h('label', null, 'Issuer URL', h('input', { style: control, value: form.issuer, onChange: e => setForm({ ...form, issuer: e.target.value }) })),
+        h('label', null, '回调地址（本机自动生成）', h('input', { style: control, readOnly: true, value: active.callbackUrl || '' })),
+        h('label', null, 'Client Secret（提交后不回显）', h('input', { type: 'password', autoComplete: 'new-password', style: control, value: form.secret, placeholder: active.hasSecret ? '已保存于系统凭据库' : '未保存', onChange: e => setForm({ ...form, secret: e.target.value }) })),
+        h('button', { type: 'submit', style: control, disabled: busy }, '保存配置')),
+      members.length > 0 && h('div', { style: { marginTop: 14 } },
+        h('h4', null, '成员外部身份绑定'),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+          h('input', { style: control, placeholder: '外部 Subject（如 sub / unionid）', value: bindForm.subject, onChange: e => setBindForm({ ...bindForm, subject: e.target.value }) }),
+          h('input', { style: control, placeholder: 'Issuer（可留空取当前提供方）', value: bindForm.issuer, onChange: e => setBindForm({ ...bindForm, issuer: e.target.value }) })),
+        members.map(m => {
+          const linked = identities.filter(i => i.principalId === m.id)
+          return h('div', { key: m.id, style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBlock: 4 } },
+            h('span', null, m.displayName + ' · ' + m.emailNorm),
+            h('button', { type: 'button', style: control, disabled: busy || !bindForm.subject, onClick: () => linkMember(m.id) }, '绑定'),
+            linked.map(row => h(React.Fragment, { key: row.provider + ':' + row.issuer + ':' + row.subject },
+              h('span', null, '[' + row.provider + ':' + row.subject + ']'),
+              h('button', { type: 'button', style: control, disabled: busy, onClick: () => unlinkIdentity(row) }, '解除'),
+              h('button', { type: 'button', style: control, disabled: busy, onClick: () => startLogin(row.provider) }, '用此外部身份登录'))))
+        })))
+  }
+  /* P14-W06（A0453）：资源 OTP 免密入口（问卷 / 签署） */
+  function ResourceOtpPanel() {
+    const [channels, setChannels] = useState(null)
+    const [purpose, setPurpose] = useState('signing')
+    const [resourceId, setResourceId] = useState('')
+    const [channel, setChannel] = useState('email')
+    const [contact, setContact] = useState('')
+    const [code, setCode] = useState('')
+    const [linkInfo, setLinkInfo] = useState(null)
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const otpCall = (path, body) => homeRequest('juscite-workspace/otp/' + path, body)
+    async function loadChannels() {
+      try { setChannels((await otpCall('channels')).channels) } catch (e) { setNotice(e.message || '读取通道状态失败') }
+    }
+    async function requestCode() {
+      setBusy(true); setNotice('')
+      try {
+        const res = await otpCall('request', { purpose, resourceId, channel, contact })
+        setLinkInfo({ url: res.returnTarget, expiresAt: res.expiresAt })
+        setNotice('验证码已发送，有效期至 ' + new Date(res.expiresAt).toLocaleString())
+      } catch (e) { const code = e.code || e.message; setNotice(code === 'otp_channel_unavailable' ? '该通道未配置，不可发码' : code === 'otp_rate_limited' ? '发送过于频繁，请 60 秒后重试' : (e.message || '发送失败')) }
+      finally { setBusy(false) }
+    }
+    async function verifyCode() {
+      setBusy(true); setNotice('')
+      try {
+        const res = await otpCall('verify', { purpose, resourceId, channel, contact, code })
+        setCode('')
+        setNotice('验证通过，已签发窄资源会话（跳转目标：' + res.returnTarget + '）')
+      } catch (e) { setNotice(e.message || '验证码无效或已过期') }
+      finally { setBusy(false) }
+    }
+    const unavailable = channels && !channels[channel]
+    return h('section', { 'aria-label': '资源 OTP', style: { marginTop: 24 } },
+      h('h3', null, '资源 OTP 免密（问卷 / 签署）'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '外部客户经六位一次性验证码进入指定问卷或签署资源（60 秒重发限制、错误 5 次作废、仅限该资源窄会话）。'),
+      h('button', { type: 'button', style: control, onClick: loadChannels }, '检查发送通道'),
+      channels && h('p', null, '邮件通道：' + (channels.email ? '已配置' : '未配置（不可发码）') + ' · 短信通道：' + (channels.sms ? '已配置' : '未配置（不可发码）')),
+      notice && h('p', { role: 'status' }, notice),
+      linkInfo && h('p', null, '免密入口：' + linkInfo.url + '（有效期至 ' + new Date(linkInfo.expiresAt).toLocaleString() + '）'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
+        h('select', { style: control, value: purpose, onChange: e => setPurpose(e.target.value), 'aria-label': '资源类型' },
+          h('option', { value: 'signing' }, '签署资源'), h('option', { value: 'questionnaire' }, '问卷资源')),
+        h('input', { style: control, placeholder: '资源 ID', value: resourceId, onChange: e => setResourceId(e.target.value) }),
+        h('select', { style: control, value: channel, onChange: e => setChannel(e.target.value), 'aria-label': '发送通道' },
+          h('option', { value: 'email' }, '邮件'), h('option', { value: 'sms' }, '短信')),
+        h('input', { style: control, placeholder: channel === 'email' ? '客户邮箱' : '客户手机号', value: contact, onChange: e => setContact(e.target.value) }),
+        h('button', { type: 'button', style: control, disabled: busy || unavailable || !resourceId || !contact, onClick: requestCode }, unavailable ? '通道未配置不可发码' : '生成免密链接并发送')),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
+        h('input', { style: control, placeholder: '6 位验证码', value: code, maxLength: 6, onChange: e => setCode(e.target.value) }),
+        h('button', { type: 'button', style: control, disabled: busy || code.length !== 6, onClick: verifyCode }, '验证并进入资源')))
   }
   /* P13-W16（K0245）导入旧画像：粘贴/选择旧画像 JSON → 服务端预览（不落盘）→
      merged/skipped/unrecognized 三列如实展示 → 用户点「确认导入」才落盘；

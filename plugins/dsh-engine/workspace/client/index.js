@@ -9180,7 +9180,9 @@ function Profile({ onSelectThread } = {}) {
     h24(UsageQuotaPanel),
     h24(CommandPermissions),
     h24(AccessPanel),
-    h24(TeamPanel)
+    h24(TeamPanel),
+    h24(ExternalIdentityPanel),
+    h24(ResourceOtpPanel)
   );
 }
 function TeamPanel() {
@@ -9503,6 +9505,229 @@ function TeamPanel() {
         audit.map((e) => h24("p", { key: e.id }, new Date(e.createdAt).toLocaleString() + " \xB7 " + e.actor + " \xB7 " + e.action + " \xB7 " + e.result)),
         audit.length > 0 && button13("\u66F4\u65E9\u8BB0\u5F55", () => perform(async () => setAudit((await call5("audit?before=" + audit.at(-1).id)).events)))
       )
+    )
+  );
+}
+function ExternalIdentityPanel() {
+  const [providers3, setProviders] = useState28([]);
+  const [identities, setIdentities] = useState28([]);
+  const [members, setMembers] = useState28([]);
+  const [selected, setSelected] = useState28("google");
+  const [form2, setForm] = useState28({ enabled: false, clientId: "", issuer: "", domain: "", realm: "", authorizeUrl: "", tokenUrl: "", userinfoUrl: "", secret: "" });
+  const [bindForm, setBindForm] = useState28({ principalId: "", subject: "", issuer: "" });
+  const [notice2, setNotice] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const stateLabel = (s) => ({ configured: "\u5DF2\u914D\u7F6E", needs_config: "\u9700\u914D\u7F6E", unconfigured: "\u672A\u63A5\u5165" })[s] || s;
+  const ssoCall = (path, body) => homeRequest("juscite-workspace/sso/" + path, body);
+  async function load() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const cfg = await ssoCall("config");
+      const list = cfg.providers || [];
+      setProviders(list);
+      const idRes = await ssoCall("identities").catch(() => ({ identities: [] }));
+      setIdentities(idRes.identities || []);
+      const memRes = await homeRequest("juscite-workspace/team/members").catch(() => ({ members: [] }));
+      setMembers((memRes.members || []).filter((m) => !m.disabledAt));
+      const cur = list.find((p) => p.provider === selected);
+      if (cur) setForm({ enabled: !!cur.enabled, clientId: cur.clientId || "", issuer: cur.issuer || "", domain: cur.domain || "", realm: cur.realm || "", authorizeUrl: cur.authorizeUrl || "", tokenUrl: cur.tokenUrl || "", userinfoUrl: cur.userinfoUrl || "", secret: "" });
+    } catch (e) {
+      setNotice(e.message || "\u8BFB\u53D6\u5916\u90E8\u8EAB\u4EFD\u914D\u7F6E\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const active = providers3.find((p) => p.provider === selected);
+  async function saveProvider(e) {
+    e.preventDefault();
+    setBusy(true);
+    setNotice("");
+    try {
+      const payload2 = { provider: selected, enabled: form2.enabled, clientId: form2.clientId, issuer: form2.issuer, domain: form2.domain, realm: form2.realm, authorizeUrl: form2.authorizeUrl, tokenUrl: form2.tokenUrl, userinfoUrl: form2.userinfoUrl, ...form2.secret ? { clientSecret: form2.secret } : {} };
+      await ssoCall("config", payload2);
+      setForm((prev) => ({ ...prev, secret: "" }));
+      setNotice("\u5DF2\u4FDD\u5B58\u63D0\u4F9B\u65B9\u914D\u7F6E\uFF08\u5BC6\u94A5\u5DF2\u5199\u5165\u7CFB\u7EDF\u51ED\u636E\u5E93\uFF0C\u4E0D\u518D\u56DE\u663E\uFF09");
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u4FDD\u5B58\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function linkMember(principalId) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await ssoCall("link", { principalId, identity: { provider: selected, issuer: bindForm.issuer || active?.issuer || "", subject: bindForm.subject } });
+      setBindForm((prev) => ({ ...prev, subject: "" }));
+      setNotice("\u5DF2\u7ED1\u5B9A\u5916\u90E8\u8EAB\u4EFD");
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u7ED1\u5B9A\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function unlinkIdentity(row10) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await ssoCall("unlink", { principalId: row10.principalId, identity: { provider: row10.provider, issuer: row10.issuer, subject: row10.subject } });
+      setNotice("\u5DF2\u89E3\u9664\u5916\u90E8\u8EAB\u4EFD\u7ED1\u5B9A");
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u89E3\u9664\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function startLogin(provider) {
+    setBusy(true);
+    setNotice("");
+    try {
+      const r = await ssoCall("authorize?provider=" + encodeURIComponent(provider));
+      setNotice("\u5DF2\u751F\u6210\u6388\u6743\u8BF7\u6C42\uFF08\u542B state \u4E0E PKCE\uFF09\uFF1A" + (r.authorizeUrl || ""));
+    } catch (err) {
+      setNotice(err.message || "\u53D1\u8D77\u5916\u90E8\u767B\u5F55\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return h24(
+    "section",
+    { "aria-label": "\u5916\u90E8\u8EAB\u4EFD", style: { marginTop: 24 } },
+    h24("h3", null, "\u5916\u90E8\u8EAB\u4EFD\uFF08SSO / \u793E\u4EA4\u767B\u5F55\uFF09"),
+    h24("p", { style: { color: "var(--ds-text-muted)" } }, "\u4EC5\u5141\u8BB8\u5DF2\u7ED1\u5B9A\u7684\u5916\u90E8\u8EAB\u4EFD\u6362\u53D6\u7A84\u8D44\u6E90\u4F1A\u8BDD\uFF0C\u4E0D\u4F1A\u66FF\u4EE3\u672C\u673A\u53E3\u4EE4/TOTP \u6216\u6388\u4E88\u5168\u5C40\u6743\u9650\u3002"),
+    h24("button", { type: "button", style: control2, disabled: busy, onClick: load }, "\u52A0\u8F7D\u63D0\u4F9B\u65B9\u72B6\u6001"),
+    notice2 && h24("p", { role: "status" }, notice2),
+    providers3.length > 0 && h24(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 } },
+      providers3.map((p) => h24("button", { key: p.provider, type: "button", style: { ...control2, fontWeight: p.provider === selected ? 700 : 400 }, onClick: () => {
+        setSelected(p.provider);
+        setForm({ enabled: !!p.enabled, clientId: p.clientId || "", issuer: p.issuer || "", domain: p.domain || "", realm: p.realm || "", authorizeUrl: p.authorizeUrl || "", tokenUrl: p.tokenUrl || "", userinfoUrl: p.userinfoUrl || "", secret: "" });
+      } }, p.label + " \xB7 " + stateLabel(p.status)))
+    ),
+    active && h24(
+      "form",
+      { onSubmit: saveProvider, style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10, marginTop: 12 } },
+      active.note && h24("p", { style: { gridColumn: "1 / -1", color: "var(--ds-text-muted)" } }, active.note),
+      h24("label", null, h24("input", { type: "checkbox", checked: form2.enabled, onChange: (e) => setForm({ ...form2, enabled: e.target.checked }) }), " \u542F\u7528\u6B64\u63D0\u4F9B\u65B9"),
+      h24("label", null, "Client ID", h24("input", { style: control2, value: form2.clientId, onChange: (e) => setForm({ ...form2, clientId: e.target.value }) })),
+      h24("label", null, "Issuer URL", h24("input", { style: control2, value: form2.issuer, onChange: (e) => setForm({ ...form2, issuer: e.target.value }) })),
+      h24("label", null, "\u56DE\u8C03\u5730\u5740\uFF08\u672C\u673A\u81EA\u52A8\u751F\u6210\uFF09", h24("input", { style: control2, readOnly: true, value: active.callbackUrl || "" })),
+      h24("label", null, "Client Secret\uFF08\u63D0\u4EA4\u540E\u4E0D\u56DE\u663E\uFF09", h24("input", { type: "password", autoComplete: "new-password", style: control2, value: form2.secret, placeholder: active.hasSecret ? "\u5DF2\u4FDD\u5B58\u4E8E\u7CFB\u7EDF\u51ED\u636E\u5E93" : "\u672A\u4FDD\u5B58", onChange: (e) => setForm({ ...form2, secret: e.target.value }) })),
+      h24("button", { type: "submit", style: control2, disabled: busy }, "\u4FDD\u5B58\u914D\u7F6E")
+    ),
+    members.length > 0 && h24(
+      "div",
+      { style: { marginTop: 14 } },
+      h24("h4", null, "\u6210\u5458\u5916\u90E8\u8EAB\u4EFD\u7ED1\u5B9A"),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+        h24("input", { style: control2, placeholder: "\u5916\u90E8 Subject\uFF08\u5982 sub / unionid\uFF09", value: bindForm.subject, onChange: (e) => setBindForm({ ...bindForm, subject: e.target.value }) }),
+        h24("input", { style: control2, placeholder: "Issuer\uFF08\u53EF\u7559\u7A7A\u53D6\u5F53\u524D\u63D0\u4F9B\u65B9\uFF09", value: bindForm.issuer, onChange: (e) => setBindForm({ ...bindForm, issuer: e.target.value }) })
+      ),
+      members.map((m) => {
+        const linked = identities.filter((i) => i.principalId === m.id);
+        return h24(
+          "div",
+          { key: m.id, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBlock: 4 } },
+          h24("span", null, m.displayName + " \xB7 " + m.emailNorm),
+          h24("button", { type: "button", style: control2, disabled: busy || !bindForm.subject, onClick: () => linkMember(m.id) }, "\u7ED1\u5B9A"),
+          linked.map((row10) => h24(
+            React16.Fragment,
+            { key: row10.provider + ":" + row10.issuer + ":" + row10.subject },
+            h24("span", null, "[" + row10.provider + ":" + row10.subject + "]"),
+            h24("button", { type: "button", style: control2, disabled: busy, onClick: () => unlinkIdentity(row10) }, "\u89E3\u9664"),
+            h24("button", { type: "button", style: control2, disabled: busy, onClick: () => startLogin(row10.provider) }, "\u7528\u6B64\u5916\u90E8\u8EAB\u4EFD\u767B\u5F55")
+          ))
+        );
+      })
+    )
+  );
+}
+function ResourceOtpPanel() {
+  const [channels, setChannels] = useState28(null);
+  const [purpose, setPurpose] = useState28("signing");
+  const [resourceId, setResourceId] = useState28("");
+  const [channel, setChannel] = useState28("email");
+  const [contact, setContact] = useState28("");
+  const [code, setCode] = useState28("");
+  const [linkInfo, setLinkInfo] = useState28(null);
+  const [notice2, setNotice] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const otpCall = (path, body) => homeRequest("juscite-workspace/otp/" + path, body);
+  async function loadChannels() {
+    try {
+      setChannels((await otpCall("channels")).channels);
+    } catch (e) {
+      setNotice(e.message || "\u8BFB\u53D6\u901A\u9053\u72B6\u6001\u5931\u8D25");
+    }
+  }
+  async function requestCode() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await otpCall("request", { purpose, resourceId, channel, contact });
+      setLinkInfo({ url: res.returnTarget, expiresAt: res.expiresAt });
+      setNotice("\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001\uFF0C\u6709\u6548\u671F\u81F3 " + new Date(res.expiresAt).toLocaleString());
+    } catch (e) {
+      const code2 = e.code || e.message;
+      setNotice(code2 === "otp_channel_unavailable" ? "\u8BE5\u901A\u9053\u672A\u914D\u7F6E\uFF0C\u4E0D\u53EF\u53D1\u7801" : code2 === "otp_rate_limited" ? "\u53D1\u9001\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7 60 \u79D2\u540E\u91CD\u8BD5" : e.message || "\u53D1\u9001\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verifyCode() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await otpCall("verify", { purpose, resourceId, channel, contact, code });
+      setCode("");
+      setNotice("\u9A8C\u8BC1\u901A\u8FC7\uFF0C\u5DF2\u7B7E\u53D1\u7A84\u8D44\u6E90\u4F1A\u8BDD\uFF08\u8DF3\u8F6C\u76EE\u6807\uFF1A" + res.returnTarget + "\uFF09");
+    } catch (e) {
+      setNotice(e.message || "\u9A8C\u8BC1\u7801\u65E0\u6548\u6216\u5DF2\u8FC7\u671F");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const unavailable = channels && !channels[channel];
+  return h24(
+    "section",
+    { "aria-label": "\u8D44\u6E90 OTP", style: { marginTop: 24 } },
+    h24("h3", null, "\u8D44\u6E90 OTP \u514D\u5BC6\uFF08\u95EE\u5377 / \u7B7E\u7F72\uFF09"),
+    h24("p", { style: { color: "var(--ds-text-muted)" } }, "\u5916\u90E8\u5BA2\u6237\u7ECF\u516D\u4F4D\u4E00\u6B21\u6027\u9A8C\u8BC1\u7801\u8FDB\u5165\u6307\u5B9A\u95EE\u5377\u6216\u7B7E\u7F72\u8D44\u6E90\uFF0860 \u79D2\u91CD\u53D1\u9650\u5236\u3001\u9519\u8BEF 5 \u6B21\u4F5C\u5E9F\u3001\u4EC5\u9650\u8BE5\u8D44\u6E90\u7A84\u4F1A\u8BDD\uFF09\u3002"),
+    h24("button", { type: "button", style: control2, onClick: loadChannels }, "\u68C0\u67E5\u53D1\u9001\u901A\u9053"),
+    channels && h24("p", null, "\u90AE\u4EF6\u901A\u9053\uFF1A" + (channels.email ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E\uFF08\u4E0D\u53EF\u53D1\u7801\uFF09") + " \xB7 \u77ED\u4FE1\u901A\u9053\uFF1A" + (channels.sms ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E\uFF08\u4E0D\u53EF\u53D1\u7801\uFF09")),
+    notice2 && h24("p", { role: "status" }, notice2),
+    linkInfo && h24("p", null, "\u514D\u5BC6\u5165\u53E3\uFF1A" + linkInfo.url + "\uFF08\u6709\u6548\u671F\u81F3 " + new Date(linkInfo.expiresAt).toLocaleString() + "\uFF09"),
+    h24(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
+      h24(
+        "select",
+        { style: control2, value: purpose, onChange: (e) => setPurpose(e.target.value), "aria-label": "\u8D44\u6E90\u7C7B\u578B" },
+        h24("option", { value: "signing" }, "\u7B7E\u7F72\u8D44\u6E90"),
+        h24("option", { value: "questionnaire" }, "\u95EE\u5377\u8D44\u6E90")
+      ),
+      h24("input", { style: control2, placeholder: "\u8D44\u6E90 ID", value: resourceId, onChange: (e) => setResourceId(e.target.value) }),
+      h24(
+        "select",
+        { style: control2, value: channel, onChange: (e) => setChannel(e.target.value), "aria-label": "\u53D1\u9001\u901A\u9053" },
+        h24("option", { value: "email" }, "\u90AE\u4EF6"),
+        h24("option", { value: "sms" }, "\u77ED\u4FE1")
+      ),
+      h24("input", { style: control2, placeholder: channel === "email" ? "\u5BA2\u6237\u90AE\u7BB1" : "\u5BA2\u6237\u624B\u673A\u53F7", value: contact, onChange: (e) => setContact(e.target.value) }),
+      h24("button", { type: "button", style: control2, disabled: busy || unavailable || !resourceId || !contact, onClick: requestCode }, unavailable ? "\u901A\u9053\u672A\u914D\u7F6E\u4E0D\u53EF\u53D1\u7801" : "\u751F\u6210\u514D\u5BC6\u94FE\u63A5\u5E76\u53D1\u9001")
+    ),
+    h24(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
+      h24("input", { style: control2, placeholder: "6 \u4F4D\u9A8C\u8BC1\u7801", value: code, maxLength: 6, onChange: (e) => setCode(e.target.value) }),
+      h24("button", { type: "button", style: control2, disabled: busy || code.length !== 6, onClick: verifyCode }, "\u9A8C\u8BC1\u5E76\u8FDB\u5165\u8D44\u6E90")
     )
   );
 }
