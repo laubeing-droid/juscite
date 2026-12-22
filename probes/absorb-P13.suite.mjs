@@ -26787,3 +26787,294 @@ section('P13-W37', '本地故障视图：具名失败分流、兜底页专用通
     rmSync(tmp, { recursive: true, force: true });
   }
 })
+
+section('P13-W11', '案卷文件面：扫描导入/拖拽导入/整理移动/文件夹 CRUD/AI 取件与分段读取', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, readdirSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { splitLocal, resolveInRoot, realpathGuard, pathnormReject, folderMoveIsAcyclic } = await import('../plugins/dsh-engine/workspace/files.js');
+  const { judgeFileState, fetchFiles } = await import('../plugins/dsh-engine/workspace/sync.js');
+  const { moveMaterialFile, readMaterialSegment } = await import('../plugins/dsh-engine/workspace/materials.js');
+
+  const rig = await absorbRig({ plugins: ['cases', 'workspace'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace' });
+  const casesRoot = join(rig.root, 'cases-dirs');
+  const d1 = join(casesRoot, 'd1');
+  const d2 = join(casesRoot, 'd2');
+  const outside = join(casesRoot, 'outside');
+  try {
+    // 合成案卷根 D1 / D2 与根外目录
+    for (const sub of ['documents', 'evidence', 'notes', 'outputs']) {
+      mkdirSync(join(d1, sub), { recursive: true });
+      mkdirSync(join(d2, sub), { recursive: true });
+    }
+    mkdirSync(join(d1, 'documents', 'l1', 'l2'), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    const outsideSecret = join(outside, 'secret.txt');
+    writeFileSync(outsideSecret, 'SECRET_OUTSIDE', 'utf8');
+    const nestedPdf = join(d1, 'documents', 'l1', 'l2', 'nested.pdf');
+    writeFileSync(nestedPdf, '%PDF-1.4\n% synthetic nested pdf\n', 'utf8');
+    writeFileSync(join(d1, '.hidden.pdf'), '%PDF-1.4 hidden', 'utf8');
+    writeFileSync(join(d1, 'hidden.tmp'), 'tmp data', 'utf8');
+    writeFileSync(join(d1, 'notes', 'note.md'), '第一行合同正文\n第二行违约金约定：百分之二十\n第三行管辖法院：合成区法院\n', 'utf8');
+    writeFileSync(join(d1, 'notes', 'binary.bin'), Buffer.from([0x00, 0x01, 0x02, 0x03, 0x00, 0x55]));
+    writeFileSync(join(d1, 'evidence', 'existing.txt'), '原始目标文件', 'utf8');
+    writeFileSync(join(d2, 'notes', 'd2only.txt'), '案卷二专属内容', 'utf8');
+
+    // 建立根内符号链接/junction 指向根外（Windows 目录 junction 无需提权）
+    const escapeLinkDir = join(d1, 'escape-dir');
+    try { symlinkSync(outside, escapeLinkDir, process.platform === 'win32' ? 'junction' : 'dir'); } catch { /* 平台限制时仍用 mock realpathSync 测 */ }
+
+    // ===== 1) files.js 三条直接路径防线单测（K0006）=====
+    assert.equal(resolveInRoot(d1, 'notes/note.md'), join(d1, 'notes', 'note.md'), '根内常规路径应通过 resolveInRoot');
+    assert.equal(realpathGuard(d1, join(d1, 'notes', 'note.md')), true, '根内常规文件应通过 realpathGuard');
+    assert.equal(resolveInRoot(d1, '../outside/secret.txt'), null, '越界 ../ 路径必须被 resolveInRoot 拒绝');
+    assert.equal(
+      realpathGuard(d1, join(d1, 'link-escape', 'new', 'deep.txt'), {
+        sep: '/',
+        dirname: (p) => p.split('/').slice(0, -1).join('/') || '/',
+        realpathSync: (p) => {
+          if (p === d1) return '/root/d1';
+          if (p === join(d1, 'link-escape')) return '/root/outside';
+          const err = new Error('ENOENT'); err.code = 'ENOENT'; throw err;
+        },
+      }),
+      false,
+      '嵌套未存在路径经祖先 symlink 逃逸必须被 realpathGuard 拒绝'
+    );
+    if (existsSync(escapeLinkDir)) {
+      assert.equal(realpathGuard(d1, join(escapeLinkDir, 'sub', 'never-exists.txt')), false, '真实祖先链接逃逸必须拒绝');
+    }
+    assert.equal(splitLocal('../bad.txt'), null, 'splitLocal 拒绝 ../');
+    assert.equal(pathnormReject('bad').name, 'PathRejected', 'pathnormReject 返回 PathRejected');
+    assert.equal(folderMoveIsAcyclic('evidence/sub', 'evidence/sub/child'), false, '移到自身后代判有环');
+    assert.equal(folderMoveIsAcyclic('evidence/sub', 'evidence/sub'), false, '移到自身判有环');
+    assert.equal(folderMoveIsAcyclic('evidence/sub', 'documents/other'), true, '移到兄弟目录无环');
+    console.log('[P13-W11] 1) files.js 3 path-defense unit checks PASS');
+
+    // ===== 2) sync.js 四态判定与本地/模拟远端清单（K0005）=====
+    assert.equal(judgeFileState({ path: 'a.txt', size: 1 }, null).state, 'local-only');
+    assert.equal(judgeFileState(null, { path: 'b.txt', size: 2 }).state, 'cloud-only');
+    assert.equal(judgeFileState({ path: 'c.txt', sha256: 'abc' }, { path: 'c.txt', sha256: 'abc' }).state, 'both');
+    const heldConflict = judgeFileState(
+      { path: 'd.txt', sha256: 'local1', held: true },
+      { path: 'd.txt', sha256: 'remote2' }
+    );
+    assert.equal(heldConflict.state, 'conflict');
+    assert.equal(heldConflict.held, true);
+    assert.equal(heldConflict.overwriteAllowed, false);
+    assert.equal(heldConflict.action, 'hold_local_pending');
+    const localOnly = await fetchFiles(d1, { limit: 2, cursor: 0 });
+    assert.equal(localOnly.mode, 'local-only');
+    assert.equal(localOnly.truncated, true);
+    assert.ok(localOnly.next_cursor !== null, '分页须返回 next_cursor');
+    assert.ok(localOnly.entries.every((e) => e.state === 'local-only'), '未配置远端时全部 local-only');
+    const synced = await fetchFiles(d1, {
+      endpoint: 'https://sync.example.invalid/files',
+      held: { 'notes/note.md': true },
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            cursor: 'next-1',
+            files: [
+              { path: 'cloud-only.pdf', size: 10, sha256: 'c1' },
+              { path: 'notes/note.md', size: 99999, sha256: 'remote-diff' },
+              { path: 'evidence/existing.txt', size: statSync(join(d1, 'evidence', 'existing.txt')).size },
+            ],
+          };
+        },
+      }),
+    });
+    assert.equal(synced.mode, 'synced');
+    assert.equal(synced.summary['cloud-only'], 1);
+    assert.equal(synced.summary.conflict, 1);
+    assert.equal(synced.summary.both, 1);
+    assert.ok(synced.held.includes('notes/note.md'));
+    assert.equal(synced.next_cursor, 'next-1');
+    console.log('[P13-W11] 2) sync.js 4-state & cursor/held PASS');
+
+    // 在 cases.db 登记合成案件 D1 / D2
+    const casesDbPath = process.env.JUSCITE_CASES_DB || join(process.env.DSH_HOME, 'data', 'juscite-cases', 'cases.db');
+    mkdirSync(join(casesDbPath, '..'), { recursive: true });
+    const cdb = new DatabaseSync(casesDbPath);
+    try {
+      const cols = new Set(cdb.prepare('PRAGMA table_info(cases)').all().map((r) => r.name));
+      if (cols.size === 0) {
+        cdb.exec('CREATE TABLE cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, deleted_at TEXT DEFAULT \'\')');
+      }
+      const ins = cols.has('deleted_at')
+        ? cdb.prepare('INSERT INTO cases (id, title, workspace_path, deleted_at) VALUES (?, ?, ?, \'\')')
+        : cdb.prepare('INSERT INTO cases (id, title, workspace_path) VALUES (?, ?, ?)');
+      ins.run('case-d1', '合成案件一', d1);
+      ins.run('case-d2', '合成案件二', d2);
+    } finally {
+      cdb.close();
+    }
+
+    // ===== 3) GET /files?mode=scan（K0076）=====
+    const listNormal = await rig.api('/files?caseId=case-d1');
+    assert.equal(listNormal.mode, undefined, '普通列表契约不含 mode');
+    const scanRes = await rig.api('/files?caseId=case-d1&mode=scan');
+    assert.equal(scanRes.mode, 'scan');
+    assert.ok(scanRes.candidates.some((e) => e.path.endsWith('nested.pdf') && e.extractable === true), '嵌套 PDF 应入候选');
+    assert.ok(!scanRes.entries.some((e) => e.name === '.hidden.pdf'), '隐藏文件应被跳过');
+    assert.ok(!scanRes.entries.some((e) => e.name === 'escape-dir'), '符号链接/junction 应被跳过');
+    assert.ok(!scanRes.candidates.some((e) => e.name === 'hidden.tmp'), '.tmp 不应入候选');
+    console.log('[P13-W11] 3) GET /files?mode=scan PASS');
+
+    // ===== 4) POST /materials/import 逐件导入与防覆盖/格式/跨案（K0078）=====
+    const pdfBytesA = Buffer.from('%PDF-1.4\n% payload A1\n');
+    const pdfBytesB = Buffer.from('%PDF-1.4\n% payload A2\n');
+    const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const imp = await rig.api('/materials/import', {
+      caseId: 'case-d1',
+      items: [
+        { name: 'a.pdf', contentBase64: pdfBytesA.toString('base64') },
+        { name: 'a.pdf', contentBase64: pdfBytesB.toString('base64') },
+        { name: 'photo.jpg', contentBase64: jpgBytes.toString('base64') },
+        { name: 'hidden.tmp', text: 'bad' },
+        { name: 'folder-item', isDir: true },
+        { name: 'huge.pdf', contentBase64: Buffer.from('x').toString('base64'), size: 101 * 1024 * 1024 },
+      ],
+    });
+    assert.equal(imp.items.length, 6);
+    assert.equal(imp.items[0].path, 'evidence/a.pdf');
+    assert.equal(imp.items[1].path, 'evidence/a (2).pdf');
+    assert.equal(imp.items[2].path, 'evidence/photo.jpg');
+    assert.equal(imp.items[3].error, 'unsupported_format');
+    assert.equal(imp.items[4].skipped, true);
+    assert.equal(imp.items[4].error, 'directory_skipped');
+    assert.equal(imp.items[5].error, 'file_too_large');
+    assert.deepEqual(readFileSync(join(d1, 'evidence', 'a.pdf')), pdfBytesA, 'D1 第一份原字节可读回');
+    assert.deepEqual(readFileSync(join(d1, 'evidence', 'a (2).pdf')), pdfBytesB, 'D1 同名副本原字节可读回');
+    assert.equal(readdirSync(join(d2, 'evidence')).length, 0, 'D2 不得出现新文件');
+    const aPdfFid = imp.items[0].materialId;
+    assert.ok(aPdfFid, '导入应登记稳定 materialId');
+    const badImport = await rig.request('/materials/import', { caseId: 'case-d2', targetDir: '../d1/evidence', items: [{ name: 'x.txt', text: 'no' }] });
+    assert.equal(badImport.status, 400, '跨案 targetDir 逃逸应 400');
+    console.log('[P13-W11] 4) POST /materials/import PASS');
+
+    // ===== 5) POST /materials/move + 幂等 + 冲突后缀 + FID 重定位 + EXDEV 保源（K0079）=====
+    const mv1 = await rig.api('/materials/move', { caseId: 'case-d1', from: 'evidence/a.pdf', to: 'documents/a.pdf' });
+    assert.equal(mv1.ok, true);
+    assert.equal(existsSync(join(d1, 'evidence', 'a.pdf')), false);
+    assert.equal(existsSync(join(d1, 'documents', 'a.pdf')), true);
+    const resolvedAfterMove = await rig.api(`/materials/resolve?caseId=case-d1&materialId=${encodeURIComponent(aPdfFid)}`);
+    assert.equal(resolvedAfterMove.path, 'documents/a.pdf');
+    assert.ok(resolvedAfterMove.relocated, '移动后 FID 仍可定位且标 relocated');
+    const mvIdem = await rig.api('/materials/move', { caseId: 'case-d1', from: 'documents/a.pdf', to: 'documents/a.pdf' });
+    assert.equal(mvIdem.ok, true);
+    assert.equal(mvIdem.idempotent, true);
+    // 冲突加后缀不覆盖
+    writeFileSync(join(d1, 'documents', 'conflict.txt'), 'new-source', 'utf8');
+    writeFileSync(join(d1, 'evidence', 'conflict.txt'), 'keep-target', 'utf8');
+    const mvConflict = await rig.api('/materials/move', { caseId: 'case-d1', from: 'documents/conflict.txt', to: 'evidence/conflict.txt' });
+    assert.equal(mvConflict.conflictRenamed, true);
+    assert.equal(mvConflict.to, 'evidence/conflict (2).txt');
+    assert.equal(readFileSync(join(d1, 'evidence', 'conflict.txt'), 'utf8'), 'keep-target', '目标原文件不得被覆盖');
+    // EXDEV 失败保留源文件
+    const exdevSrc = join(d1, 'documents', 'exdev-keep.txt');
+    writeFileSync(exdevSrc, 'EXDEV_KEEP_ME', 'utf8');
+    const exdevFail = await moveMaterialFile(d1, 'documents/exdev-keep.txt', 'outputs/exdev-keep.txt', {
+      rename: async () => { const e = new Error('cross-device'); e.code = 'EXDEV'; throw e; },
+      copyFile: async () => { const e = new Error('disk full'); e.code = 'ENOSPC'; throw e; },
+    });
+    assert.equal(exdevFail.ok, false);
+    assert.equal(exdevFail.error, 'exdev_copy_failed');
+    assert.equal(exdevFail.sourcePreserved, true);
+    assert.equal(readFileSync(exdevSrc, 'utf8'), 'EXDEV_KEEP_ME');
+    // EXDEV 成功回退
+    const exdevOk = await moveMaterialFile(d1, 'documents/exdev-keep.txt', 'outputs/exdev-keep.txt', {
+      rename: async () => { const e = new Error('cross-device'); e.code = 'EXDEV'; throw e; },
+    });
+    assert.equal(exdevOk.ok, true);
+    assert.equal(exdevOk.exdevFallback, true);
+    assert.equal(existsSync(exdevSrc), false);
+    assert.equal(readFileSync(join(d1, 'outputs', 'exdev-keep.txt'), 'utf8'), 'EXDEV_KEEP_ME');
+    console.log('[P13-W11] 5) POST /materials/move & EXDEV PASS');
+
+    // ===== 6) 目录四动词 CRUD（K0227）=====
+    await rig.api('/folders/create', { caseId: 'case-d1', path: 'evidence/subdir' });
+    const dupFolder = await rig.request('/folders/create', { caseId: 'case-d1', path: 'evidence/subdir' });
+    assert.equal(dupFolder.status, 409);
+    assert.equal(dupFolder.body.error, 'folder_exists');
+    const innerImp = await rig.api('/materials/import', { caseId: 'case-d1', targetDir: 'evidence/subdir', items: [{ name: 'inside.txt', text: 'inside folder fid test' }] });
+    const innerFid = innerImp.items[0].materialId;
+    await rig.api('/folders/rename', { caseId: 'case-d1', from: 'evidence/subdir', name: 'subdir-renamed' });
+    const innerResolved = await rig.api(`/materials/resolve?caseId=case-d1&materialId=${encodeURIComponent(innerFid)}`);
+    assert.equal(innerResolved.path, 'evidence/subdir-renamed/inside.txt', '目录重命名后内部 FID 仍可定位');
+    const acyclicFail = await rig.request('/folders/move', { caseId: 'case-d1', from: 'evidence/subdir-renamed', to: 'evidence/subdir-renamed/child' });
+    assert.equal(acyclicFail.status, 400);
+    assert.equal(acyclicFail.body.error, 'folder_move_acyclic');
+    const delNonEmpty = await rig.request('/folders/delete-empty', { caseId: 'case-d1', path: 'evidence/subdir-renamed' });
+    assert.equal(delNonEmpty.status, 409);
+    assert.equal(delNonEmpty.body.error, 'folder_not_empty');
+    rmSync(join(d1, 'evidence', 'subdir-renamed', 'inside.txt'));
+    const delEmpty = await rig.api('/folders/delete-empty', { caseId: 'case-d1', path: 'evidence/subdir-renamed' });
+    assert.equal(delEmpty.ok, true);
+    console.log('[P13-W11] 6) POST /folders/* CRUD PASS');
+
+    // ===== 7) case_file_read / /file 分段读、document_ref、二进制拒读、检索行号与跨案隔离（K0343/K0376/K0441）=====
+    const regNoteImp = await rig.api('/materials/import', {
+      caseId: 'case-d1', targetDir: 'notes',
+      items: [{ name: 'long-zh.txt', text: '中文分段读取测试：甲乙丙丁戊己庚辛壬癸，违约金条款一二三四五六七八九十。' }],
+    });
+    const longZhPath = regNoteImp.items[0].path;
+    const expectedText = readFileSync(join(d1, longZhPath), 'utf8');
+    let cursorOff = 0;
+    let joined = '';
+    let guard = 0;
+    while (guard++ < 20) {
+      const seg = await rig.api(`/file?caseId=case-d1&path=${encodeURIComponent(longZhPath)}&offset=${cursorOff}&maxBytes=20`);
+      assert.equal(seg.document_ref.materialId, regNoteImp.items[0].materialId);
+      assert.ok(seg.document_ref.revision);
+      joined += seg.text;
+      if (!seg.has_more) {
+        assert.equal(seg.next_offset, seg.bytes);
+        break;
+      }
+      assert.ok(seg.next_offset > cursorOff, 'next_offset 必须严格前进');
+      assert.equal(seg.document_ref.coverage, 'partial');
+      cursorOff = seg.next_offset;
+    }
+    assert.equal(joined, expectedText, '分段拼接必须无乱码、无静默截断');
+    // 未登记文件回 { materialId: null }
+    const unregRead = await rig.tool('case_file_read', { case_id: 'case-d1', path: 'notes/note.md' });
+    assert.equal(unregRead.document_ref.materialId, null);
+    // 二进制拒读
+    const binReq = await rig.request('/file?caseId=case-d1&path=notes/binary.bin');
+    assert.equal(binReq.status, 400);
+    await assert.rejects(() => readMaterialSegment(d1, 'notes/binary.bin', 0, 100), /二进制/);
+    // workspace_search 行号精确回原文件
+    const sr = await rig.tool('workspace_search', { case_id: 'case-d1', query: '违约金' });
+    const hit = sr.matches.find((m) => m.path === 'notes/note.md');
+    assert.ok(hit && hit.line === 2, '检索行号应精确对应原文件第 2 行');
+    // 跨案隔离
+    const crossReq = await rig.request('/file?caseId=case-d2&path=' + encodeURIComponent('../d1/notes/note.md'));
+    assert.equal(crossReq.status, 400);
+    const crossMissing = await rig.request('/file?caseId=case-d2&path=notes/note.md');
+    assert.equal(crossMissing.status, 404);
+    console.log('[P13-W11] 7) segmented read, document_ref, binary reject, search line, cross-case PASS');
+
+    // ===== 8) 客户端重建产物锚点核对（U0118/K0078/K0079）=====
+    const decodeU = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    const wsClient = decodeU(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'));
+    assert.ok(wsClient.includes('data-p13-w11-status-row'));
+    assert.ok(wsClient.includes('data-p13-w11-review-chip'));
+    assert.ok(wsClient.includes('scan_permission_denied'));
+    assert.ok(wsClient.includes('目录不可读，请重选或授权后重试'));
+    const casesClient = decodeU(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'));
+    assert.ok(casesClient.includes('data-p13-w11-dropzone'));
+    assert.ok(casesClient.includes('data-p13-w11-import-receipts'));
+    assert.ok(casesClient.includes('/materials/import'));
+    assert.ok(casesClient.includes('/materials/move'));
+    console.log('[P13-W11] 8) built client bundle anchors PASS');
+
+    console.log('P13-W11 ALL PASS');
+  } finally {
+    await rig.close();
+  }
+})

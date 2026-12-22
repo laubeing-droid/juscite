@@ -85,6 +85,7 @@
     "material-jobs.js",
     "material-index.js",
     "case-actions.js", "files.js", "files-batch.js", "rename-batches.js",
+    "sync.js", "materials.js",
     "upstream/workspace-sync",
     "resources.js",
     "conversion-jobs.js", "archive-worker.js",

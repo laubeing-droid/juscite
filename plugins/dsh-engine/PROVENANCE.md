@@ -5939,3 +5939,10 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `cases/index.js`（主审改口 2026-12-14）：团队模式禁用旧库 `case_risk` 与 `/cases/risk`（`case_risk_team_unavailable` 403）；新增 `teamFilter`、`GET /permissions/list` 与 `POST /permissions/batch`（逐案本地 `BEGIN IMMEDIATE` 事务，团队同步失败回滚/补偿）。
   - 客户端：`workspace/client/workspace-client.js` 补三态名册并重建 `workspace/client/index.js`；`cases/client/cases-client-source.js` 补列表徽标与 `CaseAccessPanel` 两列面板并重建 `cases/client/cases-client.js`。
 - **未验证边界**：真实 Electron/EXE 端到端 UI 打开/启停、联网环境真实多机服务与 AGPL-3.0 发布法务复核均为 NOT_RUN。
+## P13-W11 案卷文件面：扫描导入/拖拽导入/整理移动/文件夹 CRUD/AI 取件与分段读取（K0076 主项＋K0005/K0006/K0077/K0078/K0079/K0227/K0343/K0376/K0441/K0477/U0118，2026-12-23）
+- **juscite-workspace-syncAI-261206-v1.2.3**（**UNLICENSED**，来源仓库无 LICENSE/NOTICE 文件，不得标为 MIT；按 2026-12-08 取材口径与 `#60` 公告保留原状并如实登记）：
+  - 复用 `plugins/dsh-engine/workspace/upstream/workspace-sync/{pathnorm.js,localfs.js,sync.js}`，在 `plugins/dsh-engine/workspace/files.js` 追加导出 `splitLocal`、`resolveInRoot`、`realpathGuard`、`pathnormReject`、`folderMoveIsAcyclic`（不覆盖 P11-W05 已有实现）。
+  - 新建 `plugins/dsh-engine/workspace/sync.js`（四态判定 `judgeFileState` 与 `fetchFiles`，未配置远端时恒 `local-only`，远端请求经 `guardedFetch`）。
+  - 新建 `plugins/dsh-engine/workspace/materials.js`（`materials.json` 原子写、稳定 `materialId`/版本跟踪与 `relocated` 标记、安全分段读取 `readMaterialSegment`、`moveMaterialFile` 含同名防覆盖与 `EXDEV` 复制-改名回退保源）。
+- **自有接线与 UI**：`plugins/dsh-engine/workspace/index.js`（`walk` `mode=scan` 跳过隐藏与符号链接且 `EACCES`/`EPERM` 具名返回 `scan_permission_denied`；`POST /materials/import`、`POST /materials/move`、`GET /materials/{resolve,list}`、`POST /folders/{create,rename,move,delete-empty}`；`case_file_read`/`/file`/`case_file_extract`/`/extract` 附加 `document_ref` 与分段读参数）、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（`IntakePage` 两级计数/`待核` chip/权限错误重试）与重建产物 `client/index.js`、`plugins/dsh-engine/cases/client/cases-client-source.js`（证据页拖放导入与移动到子目录）与重建产物 `cases-client.js`、`probes/absorb-P13.suite.mjs`（末尾追加 `P13-W11` 段）。
+- 未验证边界：真实操作系统 ACL 拒读（探针用注入/权限模拟或跳过说明）、真实桌面拖拽事件与 Electron/EXE 端到端界面开关、历史 `workspace/video` concat 夹具均照实记 `NOT_RUN`。

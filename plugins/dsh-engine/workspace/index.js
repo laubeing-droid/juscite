@@ -33,7 +33,7 @@ import {fileURLToPath} from 'node:url'
 import {readRegistryWorkspace} from './browser/registry.js'
 import {mountConversion} from './conversion-jobs.js'
 import {createUploadJobs} from './uploads.js'
-import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -46,7 +46,7 @@ import {mountWorkspaceGovernance} from './confirmations.js'
 import {registerDocumentTools,registerCaseDocumentFindFace} from './documents.js'
 import { createSelectedMaterials, registerPresentTool, assertObjectOwnership, registerObjectOwnershipResolver, releaseObjectOwnershipResolvers } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
-import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
+import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
@@ -77,7 +77,8 @@ import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { registerFiles } from './files.js'
+import { registerFiles, resolveInRoot, realpathGuard, folderMoveIsAcyclic } from './files.js'
+import { createMaterialsStore, readMaterialSegment, moveMaterialFile } from './materials.js'
 import { registerFilesBatch } from './files-batch.js'
 import { createRenameBatchesService, mountRenameBatches } from './rename-batches.js'
 import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, createCourtDocumentService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
@@ -508,28 +509,57 @@ async function describeEntry(root, fullPath) {
   }
 }
 
+const EXTRACTABLE_SET = new Set(EXTRACTABLE_EXTENSIONS.map((e) => e.toLowerCase()))
+const IMPORTABLE_EXTENSIONS = new Set([...EXTRACTABLE_SET, ...IMAGE_OCR_EXTENSIONS, '.doc', '.xls', '.ppt', '.pptx', '.epub'])
+const MAX_IMPORT_BYTES = 100 * 1024 * 1024
+
+function sanitizeImportName(rawName) {
+  const base = basename(String(rawName ?? '')).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').trim()
+  return base || 'material'
+}
+
 /** Depth-bounded, count-bounded directory walk. */
 async function walk(root, start, options) {
+  const isScan = options?.mode === 'scan'
+  const errors = Array.isArray(options?.errors) ? options.errors : []
   const entries = []
   const queue = [{ dir: start, depth: 0 }]
   while (queue.length > 0 && entries.length < options.limit) {
     const { dir, depth } = queue.shift()
+    const relDir = relative(root, dir).split(sep).join('/')
     let children
     try {
-      children = await readdir(resolveInside(root, relative(root, dir)), { withFileTypes: true })
-    } catch {
+      children = await readdir(resolveInside(root, relDir), { withFileTypes: true })
+    } catch (err) {
+      if (isScan) {
+        const code = err?.code || 'READ_ERROR'
+        errors.push({ path: relDir || '.', code })
+        if (code === 'EACCES' || code === 'EPERM') {
+          return { ok: false, error: 'scan_permission_denied', path: relDir || '.', code, entries, errors }
+        }
+      }
       continue
     }
     for (const child of children) {
       if (entries.length >= options.limit) break
+      if (isScan && child.name.startsWith('.')) continue
       if (child.isDirectory() && SKIP_DIRS.has(child.name)) continue
       const full = join(dir, child.name)
+      if (isScan) {
+        const info = await lstat(full).catch(() => null)
+        if (!info || info.isSymbolicLink()) continue
+      }
       const entry = await describeEntry(root, full).catch(() => null)
-      if (entry) entries.push(entry)
+      if (entry) {
+        if (isScan && !entry.is_dir) {
+          entry.extractable = EXTRACTABLE_SET.has(extname(entry.name).toLowerCase())
+        }
+        entries.push(entry)
+      }
       if (child.isDirectory() && depth + 1 < options.depth) queue.push({ dir: full, depth: depth + 1 })
     }
   }
-  return entries
+  return isScan ? { ok: true, entries, errors } : entries
 }
 
 /** Detect binary content by looking for NUL bytes in the first 1 KB. */
@@ -1351,6 +1381,7 @@ export async function apply(ctx, config = {}) {
   mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
+  const materialsStore = createMaterialsStore({ dataDir })
   const connection = { dataDir, keychain:ctx.keychain, assertOutbound:domain => ctx.connection.assertOutbound(domain) }
   mountConnectorRoutes(ctx, {team,access,service:createConnectorsService({...connection,active:scope=>{
     const [org,id]=JSON.parse(scope)
@@ -1691,6 +1722,7 @@ export async function apply(ctx, config = {}) {
     parameters: {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       path: { type: 'string', required: true, description: '相对案卷目录的文件路径.' },
+      offset: { type: 'integer', description: '起始字节偏移，默认 0（分段续读）.' },
       max_bytes: { type: 'integer', description: '读取字节上限，默认 262144，最大 1048576.' },
     },
     output: {
@@ -1703,6 +1735,10 @@ export async function apply(ctx, config = {}) {
           preview_bytes: { type: 'integer', required: true },
           truncated: { type: 'boolean', required: true },
           text: { type: 'string', required: true },
+          offset: { type: 'integer' },
+          next_offset: { type: 'integer' },
+          has_more: { type: 'boolean' },
+          document_ref: { type: 'object', additionalProperties: true },
         },
       },
       render: (_args, value) => [{
@@ -1716,7 +1752,27 @@ export async function apply(ctx, config = {}) {
       const found = readWorkspacePath(caseId)
       const target = resolveInside(found.root, args?.path)
       if (!existsSync(target)) throw workspaceError(`文件不存在: ${args?.path}`, 404)
-      return readTextFile(found.root, target, args?.max_bytes)
+      const relPath = relative(found.root, target).split(sep).join('/')
+      const hasOffset = args?.offset !== undefined && args?.offset !== null && args?.offset !== ''
+      const rawMax = args?.max_bytes !== undefined && args?.max_bytes !== null && args?.max_bytes !== '' ? Number(args.max_bytes) : null
+      if (hasOffset || (rawMax !== null && rawMax < 1024)) {
+        const seg = await readMaterialSegment(found.root, relPath, hasOffset ? Number(args.offset) : 0, rawMax ?? LIMITS.readBytes)
+        const docRef = materialsStore.documentRefFor(caseId, relPath, { coverage: seg.has_more ? 'partial' : 'full' })
+        return {
+          path: seg.path,
+          bytes: seg.bytes,
+          preview_bytes: seg.preview_bytes,
+          truncated: seg.truncated,
+          text: seg.text,
+          offset: seg.offset,
+          next_offset: seg.next_offset,
+          has_more: seg.has_more,
+          document_ref: docRef,
+        }
+      }
+      const res = await readTextFile(found.root, target, args?.max_bytes)
+      const docRef = materialsStore.documentRefFor(caseId, relPath, { coverage: res.truncated ? 'partial' : 'full' })
+      return { ...res, offset: 0, next_offset: res.preview_bytes, has_more: res.truncated, document_ref: docRef }
     },
     presentCall: () => ({ card: 'generic', title: '读取材料', kind: 'read' }),
   }))
@@ -1878,6 +1934,7 @@ export async function apply(ctx, config = {}) {
           truncated: { type: 'boolean', required: true, description: 'text 投影是否因 max_chars 被截断（pages 不截断）.' },
           extractor_version: { type: 'string', required: true, description: '解析器版本标注.' },
           text: { type: 'string', required: true, description: '抽取到的纯文本（可能截断）.' },
+          document_ref: { type: 'object', additionalProperties: true, description: '稳定材料引用（materialId/revision/coverage/relocated?）.' },
         },
       },
       render: (_args, value) => [{
@@ -1938,6 +1995,10 @@ export async function apply(ctx, config = {}) {
         truncated,
         extractor_version: extracted.extractorVersion,
         text,
+        document_ref: materialsStore.documentRefFor(caseId, materialPath, {
+          coverage: (truncated || extracted.needs_ocr === true || (extracted.coverage ?? []).some((c) => c.source === 'missing')) ? 'partial' : 'full',
+          revision: extracted.revision,
+        }),
       }
     },
     presentCall: () => ({ card: 'generic', title: '解析材料', kind: 'read' }),
@@ -2540,18 +2601,64 @@ export async function apply(ctx, config = {}) {
     const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
     const start = resolveInside(found.root, url.searchParams.get('subpath') ?? '')
     if (!existsSync(start)) throw workspaceError(`子目录不存在: ${url.searchParams.get('subpath')}`, 404)
-    const entries = await walk(found.root, start, {
-      limit: Math.min(Math.max(Number(url.searchParams.get('limit')) || 200, 1), LIMITS.files),
-      depth: LIMITS.depth,
-    })
-    return json({ ok: true, root: found.root, count: entries.length, entries })
+    const mode = url.searchParams.get('mode') === 'scan' ? 'scan' : 'list'
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 200, 1), LIMITS.files)
+    const walkResult = await walk(found.root, start, { limit, depth: LIMITS.depth, mode })
+    if (mode === 'scan') {
+      if (walkResult.ok === false) {
+        return json({
+          ok: false,
+          mode: 'scan',
+          error: walkResult.error,
+          path: walkResult.path,
+          code: walkResult.code,
+          retryable: true,
+          message: '目录不可读，请重选或授权后重试',
+          root: found.root,
+          count: walkResult.entries.length,
+          entries: walkResult.entries,
+          errors: walkResult.errors,
+        }, 403)
+      }
+      const entries = walkResult.entries
+      return json({
+        ok: true,
+        mode: 'scan',
+        root: found.root,
+        count: entries.length,
+        entries,
+        candidates: entries.filter((e) => !e.is_dir && e.extractable),
+        errors: walkResult.errors,
+      })
+    }
+    return json({ ok: true, root: found.root, count: walkResult.length, entries: walkResult })
   })
   apiRoute('/file', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
-    const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const found = readWorkspacePath(caseId)
     const target = resolveInside(found.root, url.searchParams.get('path') ?? '')
     if (!existsSync(target)) throw workspaceError(`文件不存在: ${url.searchParams.get('path')}`, 404)
-    return json({ ok: true, ...await readTextFile(found.root, target, url.searchParams.get('maxBytes')) })
+    const relPath = relative(found.root, target).split(sep).join('/')
+    const hasOffset = url.searchParams.has('offset')
+    const rawMax = url.searchParams.has('maxBytes') ? Number(url.searchParams.get('maxBytes')) : null
+    if (hasOffset || (rawMax !== null && rawMax < 1024)) {
+      const seg = await readMaterialSegment(found.root, relPath, hasOffset ? Number(url.searchParams.get('offset')) : 0, rawMax ?? LIMITS.readBytes)
+      return json({
+        ...seg,
+        ok: true,
+        document_ref: materialsStore.documentRefFor(caseId, relPath, { coverage: seg.has_more ? 'partial' : 'full' }),
+      })
+    }
+    const res = await readTextFile(found.root, target, url.searchParams.get('maxBytes'))
+    return json({
+      ok: true,
+      ...res,
+      offset: 0,
+      next_offset: res.preview_bytes,
+      has_more: res.truncated,
+      document_ref: materialsStore.documentRefFor(caseId, relPath, { coverage: res.truncated ? 'partial' : 'full' }),
+    })
   })
   apiRoute('/search', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
@@ -2796,6 +2903,10 @@ export async function apply(ctx, config = {}) {
       extractor_version: extracted.extractorVersion,
       revision: extracted.revision,
       ...(extracted.degraded ? { degraded: extracted.degraded } : {}),
+      document_ref: materialsStore.documentRefFor(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '', materialPath, {
+        coverage: (truncated || extracted.needs_ocr === true || (extracted.coverage ?? []).some((c) => c.source === 'missing')) ? 'partial' : 'full',
+        revision: extracted.revision,
+      }),
       text: truncated ? extracted.text.slice(0, limit) : extracted.text,
     })
   })
@@ -4667,6 +4778,195 @@ export async function apply(ctx, config = {}) {
     const auth = await access.authorizeRequest(request)
     if (!auth?.ok) return json({ ok: false, error: auth?.error || 'unauthorized' }, auth?.status || 401)
     return json(await deviceSync.stop())
+  })
+  // ── P13-W11（K0076/K0078/K0079/K0227/K0376/K0441）：案卷材料逐件导入、移动、FID 解析与目录四动词 ──
+  apiRoute('/materials/import', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    if (!caseId) throw workspaceError('缺少案件 id', 400)
+    const found = readWorkspacePath(caseId)
+    const targetDirRaw = String(body.targetDir ?? body.target_dir ?? 'evidence').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') || 'evidence'
+    const dirAbs = resolveInRoot(found.root, targetDirRaw)
+    if (!dirAbs || !realpathGuard(found.root, dirAbs)) {
+      throw workspaceError('目标目录越界：只能导入到当前案卷目录内', 400)
+    }
+    await mkdir(dirAbs, { recursive: true })
+    const rawItems = Array.isArray(body.items) ? body.items : (body.name ? [body] : [])
+    const results = []
+    for (const item of rawItems) {
+      const rawName = String(item?.name ?? '').trim()
+      if (item?.isDir === true || item?.is_dir === true || item?.kind === 'directory') {
+        results.push({ name: rawName, path: null, bytes: 0, skipped: true, error: 'directory_skipped', reason: '不支持直接导入目录，请展开后逐件选择' })
+        continue
+      }
+      const safeName = sanitizeImportName(rawName)
+      const ext = extname(safeName).toLowerCase()
+      if (!IMPORTABLE_EXTENSIONS.has(ext)) {
+        results.push({ name: rawName, path: null, bytes: 0, error: 'unsupported_format', reason: `不支持的文件格式：${ext || '无扩展名'}` })
+        continue
+      }
+      let buf
+      if (typeof item?.contentBase64 === 'string') {
+        buf = Buffer.from(item.contentBase64, 'base64')
+      } else if (typeof item?.text === 'string') {
+        buf = Buffer.from(item.text, 'utf8')
+      } else if (typeof item?.sourcePath === 'string' && item.sourcePath.trim()) {
+        const srcAbs = resolve(item.sourcePath.trim())
+        const srcStat = await lstat(srcAbs).catch(() => null)
+        if (!srcStat) { results.push({ name: rawName, path: null, bytes: 0, error: 'source_missing' }); continue }
+        if (srcStat.isDirectory()) { results.push({ name: rawName, path: null, bytes: 0, skipped: true, error: 'directory_skipped', reason: '不支持直接导入目录' }); continue }
+        if (srcStat.isSymbolicLink()) { results.push({ name: rawName, path: null, bytes: 0, error: 'symlink_rejected' }); continue }
+        if (srcStat.size > MAX_IMPORT_BYTES) { results.push({ name: rawName, path: null, bytes: srcStat.size, error: 'file_too_large' }); continue }
+        buf = await readFile(srcAbs)
+      } else {
+        results.push({ name: rawName, path: null, bytes: 0, error: 'empty_payload' })
+        continue
+      }
+      const declaredSize = Number(item?.size)
+      if (buf.length > MAX_IMPORT_BYTES || (Number.isFinite(declaredSize) && declaredSize > MAX_IMPORT_BYTES)) {
+        results.push({ name: rawName, path: null, bytes: Math.max(buf.length, declaredSize || 0), error: 'file_too_large', reason: '单文件超过 100 MiB 上限' })
+        continue
+      }
+      const stem = ext ? safeName.slice(0, -ext.length) : safeName
+      let finalName = safeName
+      let relPath = `${targetDirRaw}/${finalName}`
+      let counter = 2
+      while (existsSync(join(found.root, relPath)) && counter <= 100) {
+        finalName = `${stem} (${counter})${ext}`
+        relPath = `${targetDirRaw}/${finalName}`
+        counter += 1
+      }
+      const destAbs = resolveInRoot(found.root, relPath)
+      if (!destAbs || !realpathGuard(found.root, destAbs)) {
+        results.push({ name: rawName, path: null, bytes: 0, error: 'path_escaped' })
+        continue
+      }
+      try {
+        await writeFile(destAbs, buf, { flag: 'wx' })
+        const st = await stat(destAbs)
+        const rev = revisionKey(buf)
+        const mat = materialsStore.registerMaterial(relPath, { size: st.size, mtimeMs: st.mtimeMs, sha256: rev, revision: rev }, { caseId })
+        results.push({ name: finalName, originalName: rawName, path: relPath, bytes: buf.length, materialId: mat.materialId, revision: mat.revision, error: null })
+      } catch (err) {
+        results.push({ name: rawName, path: null, bytes: 0, error: err?.code || 'write_failed', reason: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return json({ ok: true, caseId, targetDir: targetDirRaw, count: results.length, items: results })
+  })
+  apiRoute('/materials/move', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    if (!caseId) throw workspaceError('缺少案件 id', 400)
+    const found = readWorkspacePath(caseId)
+    const moveOne = async (fromRaw, toRaw) => {
+      const moved = await moveMaterialFile(found.root, fromRaw, toRaw)
+      if (moved.ok && !moved.idempotent) {
+        materialsStore.updateMaterialPath(caseId, moved.from, moved.to)
+      }
+      return moved
+    }
+    if (Array.isArray(body.items)) {
+      const items = []
+      for (const entry of body.items) {
+        try {
+          items.push(await moveOne(entry?.from, entry?.to))
+        } catch (err) {
+          items.push({ ok: false, from: entry?.from ?? null, to: entry?.to ?? null, error: err?.code || 'move_failed', message: err instanceof Error ? err.message : String(err) })
+        }
+      }
+      return json({ ok: true, caseId, items })
+    }
+    const moved = await moveOne(body.from, body.to)
+    return json(moved, moved.ok ? 200 : 500)
+  })
+  apiRoute('/materials/resolve', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const materialId = url.searchParams.get('materialId') ?? url.searchParams.get('material_id') ?? ''
+    const found = readWorkspacePath(caseId)
+    const resolved = materialsStore.resolveMaterial(caseId, materialId, { root: found.root })
+    return json(resolved, resolved.ok ? 200 : 404)
+  })
+  apiRoute('/materials/list', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    readWorkspacePath(caseId)
+    return json({ ok: true, caseId, items: materialsStore.listMaterials(caseId) })
+  })
+  const normFolderRel = (raw) => String(raw ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim()
+  apiRoute('/folders/create', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    const found = readWorkspacePath(caseId)
+    const rel = normFolderRel(body.path)
+    if (!rel) throw workspaceError('目录路径不能为空', 400)
+    const abs = resolveInRoot(found.root, rel)
+    if (!abs || !realpathGuard(found.root, abs)) throw workspaceError('路径越界：只能访问案卷目录内', 400)
+    if (existsSync(abs)) return json({ ok: false, error: 'folder_exists', path: rel, message: '同名目录或文件已存在' }, 409)
+    await mkdir(abs, { recursive: true })
+    return json({ ok: true, path: rel })
+  })
+  apiRoute('/folders/rename', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    const found = readWorkspacePath(caseId)
+    const fromRel = normFolderRel(body.from)
+    const toName = sanitizeImportName(body.name ?? basename(normFolderRel(body.to)))
+    const toRel = body.to ? normFolderRel(body.to) : normFolderRel(`${dirname(fromRel) === '.' ? '' : dirname(fromRel)}/${toName}`)
+    if (!fromRel || !toRel) throw workspaceError('缺少目录路径', 400)
+    const fromAbs = resolveInRoot(found.root, fromRel)
+    const toAbs = resolveInRoot(found.root, toRel)
+    if (!fromAbs || !toAbs || !realpathGuard(found.root, fromAbs) || !realpathGuard(found.root, toAbs)) {
+      throw workspaceError('路径越界：只能访问案卷目录内', 400)
+    }
+    const st = await lstat(fromAbs).catch(() => null)
+    if (!st || !st.isDirectory() || st.isSymbolicLink()) throw workspaceError('源目录不存在或不是普通目录', 404)
+    if (fromRel !== toRel && existsSync(toAbs)) return json({ ok: false, error: 'folder_exists', path: toRel, message: '同名兄弟目录已存在' }, 409)
+    if (fromRel !== toRel) {
+      await rename(fromAbs, toAbs)
+      materialsStore.updateMaterialPath(caseId, fromRel, toRel)
+    }
+    return json({ ok: true, from: fromRel, to: toRel, path: toRel })
+  })
+  apiRoute('/folders/move', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    const found = readWorkspacePath(caseId)
+    const fromRel = normFolderRel(body.from)
+    const toRel = normFolderRel(body.to)
+    if (!fromRel || !toRel) throw workspaceError('缺少目录路径', 400)
+    if (!folderMoveIsAcyclic(fromRel, toRel)) {
+      return json({ ok: false, error: 'folder_move_acyclic', from: fromRel, to: toRel, message: '不能把目录移动到自身或其后代目录内' }, 400)
+    }
+    const fromAbs = resolveInRoot(found.root, fromRel)
+    const toAbs = resolveInRoot(found.root, toRel)
+    if (!fromAbs || !toAbs || !realpathGuard(found.root, fromAbs) || !realpathGuard(found.root, toAbs)) {
+      throw workspaceError('路径越界：只能访问案卷目录内', 400)
+    }
+    const st = await lstat(fromAbs).catch(() => null)
+    if (!st || !st.isDirectory() || st.isSymbolicLink()) throw workspaceError('源目录不存在或不是普通目录', 404)
+    if (existsSync(toAbs)) return json({ ok: false, error: 'folder_exists', path: toRel, message: '目标位置已存在同名目录' }, 409)
+    await mkdir(dirname(toAbs), { recursive: true })
+    await rename(fromAbs, toAbs)
+    materialsStore.updateMaterialPath(caseId, fromRel, toRel)
+    return json({ ok: true, from: fromRel, to: toRel, path: toRel })
+  })
+  apiRoute('/folders/delete-empty', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '').trim()
+    const found = readWorkspacePath(caseId)
+    const rel = normFolderRel(body.path)
+    if (!rel) throw workspaceError('目录路径不能为空', 400)
+    const abs = resolveInRoot(found.root, rel)
+    if (!abs || !realpathGuard(found.root, abs)) throw workspaceError('路径越界：只能访问案卷目录内', 400)
+    const st = await lstat(abs).catch(() => null)
+    if (!st || !st.isDirectory() || st.isSymbolicLink()) throw workspaceError('目标目录不存在或不是普通目录', 404)
+    const items = await readdir(abs)
+    if (items.length > 0) {
+      return json({ ok: false, error: 'folder_not_empty', path: rel, count: items.length, entries: items.slice(0, 20), message: '目录非空，请先确认并移出内含材料' }, 409)
+    }
+    await rmdir(abs)
+    return json({ ok: true, deleted: rel })
   })
   ctx.effect(() => () => { deviceSync.close(); devices.close() })
 }

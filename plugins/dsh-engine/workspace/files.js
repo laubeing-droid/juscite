@@ -38,6 +38,21 @@ const CHUNK=1024*1024
 const TTL=900000
 
 export {MODE_NEW,MODE_EXISTING,pathnorm,localfs}
+export const {splitLocal,resolveInRoot,realpathGuard}=localfs
+/** P13-W11（K0006）：与 upstream/workspace-sync/localfs.js 同形的 PathRejected 构造（上游未导出）。 */
+export function pathnormReject(reason){
+  const e=new Error(reason)
+  e.name='PathRejected'
+  e.reason=reason
+  return e
+}
+/** P13-W11（K0227）：判定目录移动是否无环（禁止移入自身或自身后代）。 */
+export function folderMoveIsAcyclic(fromRel,toRel){
+  const norm=(v)=>pathnorm.nfc(String(v??'').replace(/\\/g,'/').replace(/^\/+|\/+$/g,'')).toLowerCase()
+  const from=norm(fromRel),to=norm(toRel)
+  if(!from||!to)return false
+  return to!==from&&!to.startsWith(`${from}/`)
+}
 export function newRelpath(rel){return pathnorm.normRelpath(rel,MODE_NEW)}
 export function existingRelpath(rel){return pathnorm.normRelpath(rel,MODE_EXISTING)}
 /** 模型产出路径/新造名的双模式包装：新造走 MODE_NEW（严格），读已有文件走 MODE_EXISTING（仅安全类）。 */

@@ -82312,6 +82312,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const [analysisFocus, setAnalysisFocus] = useState22(0);
   const [evidenceFocus, setEvidenceFocus] = useState22(null);
   const [quickOpen, setQuickOpen] = useState22(false);
+  const [importReceipts, setImportReceipts] = useState22([]), [moveTargets, setMoveTargets] = useState22({});
   const viewRequest = useRef19(0), navigationRef = useRef19(navigationTarget), runRequest = useRef19(0);
   navigationRef.current = navigationTarget;
   const superseded = () => Object.assign(new Error("\u6848\u4EF6\u89C6\u56FE\u5DF2\u5207\u6362"), { code: "view_superseded" });
@@ -83152,6 +83153,66 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         tab2 === "evidence" && h22(
           "div",
           null,
+          h22(
+            "div",
+            {
+              "data-p13-w11-dropzone": "",
+              style: { border: "1px dashed var(--ds-border)", borderRadius: 6, padding: "8px 10px", marginBottom: 8 },
+              onDragOver: (e) => {
+                e.preventDefault?.();
+              },
+              onDrop: (e) => {
+                e.preventDefault?.();
+                const dropped = [...e.dataTransfer?.files || []];
+                if (!dropped.length) return;
+                run(async () => {
+                  const items = [];
+                  for (const file2 of dropped) {
+                    const bytes = new Uint8Array(await file2.arrayBuffer());
+                    let bin = "";
+                    for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+                    items.push({ name: file2.name, size: file2.size, contentBase64: btoa(bin) });
+                  }
+                  const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/materials/import", "POST", JSON.stringify({ caseId: selected2.case.id, items }));
+                  const payload = JSON.parse(resp.body || "{}");
+                  if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || "\u5BFC\u5165\u5931\u8D25");
+                  setImportReceipts(payload.items || []);
+                  await open(selected2.case.id);
+                });
+              }
+            },
+            h22("span", { style: { color: color.muted, marginRight: 8 } }, "\u62D6\u653E\u6587\u4EF6\u5230\u6B64\u5165\u5377\uFF0C\u6216\u9009\u62E9\u6587\u4EF6\u5BFC\u5165\uFF1A"),
+            h22("input", {
+              type: "file",
+              multiple: true,
+              "aria-label": "\u9009\u62E9\u6750\u6599\u5BFC\u5165\u6848\u5377",
+              disabled: busy,
+              onChange: (e) => {
+                const picked = [...e.target.files || []];
+                e.target.value = "";
+                if (!picked.length) return;
+                run(async () => {
+                  const items = [];
+                  for (const file2 of picked) {
+                    const bytes = new Uint8Array(await file2.arrayBuffer());
+                    let bin = "";
+                    for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+                    items.push({ name: file2.name, size: file2.size, contentBase64: btoa(bin) });
+                  }
+                  const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/materials/import", "POST", JSON.stringify({ caseId: selected2.case.id, items }));
+                  const payload = JSON.parse(resp.body || "{}");
+                  if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || "\u5BFC\u5165\u5931\u8D25");
+                  setImportReceipts(payload.items || []);
+                  await open(selected2.case.id);
+                });
+              }
+            }),
+            importReceipts.length > 0 && h22(
+              "ul",
+              { "data-p13-w11-import-receipts": "", style: { margin: "6px 0 0", paddingLeft: 18 } },
+              importReceipts.map((r, i) => h22("li", { key: i, style: r.error ? { color: color.danger } : void 0 }, r.name + (r.error ? " \xB7 " + (r.reason || r.error) : " \u2192 " + r.path)))
+            )
+          ),
           h22("textarea", { "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", placeholder: "\u6BCF\u884C\u586B\u5199\u4E00\u6761\u672C\u673A\u539F\u4EF6\u5B8C\u6574\u8DEF\u5F84", value: source, onChange: (e) => setSource(e.target.value), style: control2 }),
           button8("\u767B\u8BB0\u539F\u4EF6", () => registerFiles(source.split(/\r?\n/).map((p) => p.trim()).filter(Boolean)), busy || !source.trim()),
           button8("\u590D\u6838\u6765\u6E90", () => run(() => open(selected2.case.id)), busy),
@@ -83167,6 +83228,20 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
                 setNotice("\u8BC1\u636E\u5DF2\u786E\u8BA4\uFF1A" + (result.approvedBy || ""));
                 setEvidence((old) => old.map((ev) => ev.id === result.id ? { ...ev, ...result } : ev));
               } }),
+              h22(
+                "span",
+                { style: { marginLeft: 8 } },
+                h22("input", { "aria-label": "\u79FB\u52A8\u5230\u76EE\u6807\u5B50\u76EE\u5F55 " + item.name, placeholder: "documents/", value: moveTargets[item.id] || "", style: { ...control2, width: 120 }, onChange: (e) => setMoveTargets((prev) => ({ ...prev, [item.id]: e.target.value })) }),
+                button8("\u79FB\u52A8\u5230\u2026", () => run(async () => {
+                  const dest = (moveTargets[item.id] || "").trim();
+                  if (!dest) throw new Error("\u8BF7\u586B\u5199\u76EE\u6807\u5B50\u76EE\u5F55");
+                  const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/materials/move", "POST", JSON.stringify({ caseId: selected2.case.id, from: item.sourcePath || "evidence/" + item.name, to: dest }));
+                  const payload = JSON.parse(resp.body || "{}");
+                  if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || "\u79FB\u52A8\u5931\u8D25");
+                  setNotice("\u5DF2\u79FB\u52A8\u81F3 " + payload.to);
+                  await open(selected2.case.id);
+                }), busy)
+              ),
               item.sourceAvailable === false && h22("span", null, "\u6765\u6E90\u4E0D\u53EF\u7528\u3002\u8BF7\u5728\u767B\u8BB0\u6846\u586B\u5199\u4E00\u6761\u65B0\u8DEF\u5F84\u3002", button8("\u590D\u6838\u6062\u590D", () => {
                 if (window.confirm("\u4FDD\u7559\u539F\u8BB0\u5F55 " + item.id + "\uFF0C\u4ECE\u4EE5\u4E0B\u65B0\u8DEF\u5F84\u53E6\u884C\u767B\u8BB0\u6750\u6599\uFF1F\n" + source.trim())) registerFiles([source.trim()]);
               }, busy || !source.trim() || source.trim().includes("\n")))

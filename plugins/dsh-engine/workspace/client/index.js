@@ -12719,6 +12719,7 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
   const edited = useRef22(/* @__PURE__ */ new Set()), [backup, setBackup] = useState28("");
   const [job, setJob] = useState28(null), [draft, setDraft] = useState28(null), [row10, setRow] = useState28(null), [recognition, setRecognition] = useState28(null), [entryTitle, setEntryTitle] = useState28(""), [due, setDue] = useState28(""), [amount, setAmount] = useState28("");
   const [records, setRecords] = useState28([]), [pending, setPending] = useState28(null), [archive, setArchive] = useState28("active"), [status2, setStatus] = useState28(""), [query, setQuery] = useState28(""), [procedures, setProcedures] = useState28({}), [clients, setClients] = useState28([]);
+  const [scanError, setScanError] = useState28(null), [lastScanParams, setLastScanParams] = useState28(null), [materialCounts, setMaterialCounts] = useState28({ processing: 0, pending: 0, review: 0 });
   const [busy, setBusy] = useState28(false), [error, setError] = useState28(""), [notice2, setNotice] = useState28(""), [confirmed, setConfirmed] = useState28(false), [detail3, setDetail] = useState28(null), [conflict, setConflict] = useState28(null);
   const batchPicker = useRef22(null), imagePicker = useRef22(null), documentPicker = useRef22(null), live = useRef22(true), activeJob = job?.status === "running", locked = row10?.status === "converted";
   const api2 = (path, body) => homeRequest("juscite-cases/intake" + path, body), recognizer = (path, body) => homeRequest("juscite-workspace/intake" + path, body);
@@ -12727,7 +12728,34 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
     if (live.current) {
       setRecords(result.records);
       setPending(result.pending);
+      const activeRows = (result.records || []).filter((r) => !r.archived);
+      const review = activeRows.filter((r) => r.status === "pending").length;
+      let processing = 0, pendingJobs = 0;
+      try {
+        const j = await materialJobsRequest("/jobs");
+        for (const job2 of j?.jobs || []) {
+          if (["running"].includes(job2.status)) processing += 1;
+          else if (["queued", "pending", "interrupted", "partial"].includes(job2.status)) pendingJobs += 1;
+        }
+      } catch {
+      }
+      setMaterialCounts({ processing, pending: pendingJobs + review, review });
     }
+  };
+  const retryScan = async () => {
+    if (!lastScanParams) return;
+    await run(async () => {
+      const qs2 = new URLSearchParams({ ...lastScanParams, mode: "scan" }).toString();
+      const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/files?" + qs2, "GET");
+      const payload2 = JSON.parse(res.body || "{}");
+      if (!res.ok && payload2.error === "scan_permission_denied") {
+        setScanError(payload2);
+        return;
+      }
+      if (!res.ok) throw new Error(payload2.message || "\u626B\u63CF\u5931\u8D25");
+      setScanError(null);
+      setNotice("\u76EE\u5F55\u626B\u63CF\u5B8C\u6210\uFF0C\u5171 " + (payload2.candidates?.length || 0) + " \u4E2A\u53EF\u63D0\u53D6\u5019\u9009\u3002");
+    });
   };
   const reloadState = async () => {
     const state = await recognizer("/state");
@@ -12969,6 +12997,8 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       h24(
         "div",
         { className: "juscite-intake-work" },
+        h24("div", { "data-p13-w11-status-row": "", className: "juscite-home-row", style: { marginBottom: 10, gap: 10, alignItems: "center" } }, h24("span", { "data-p13-w11-processing": materialCounts.processing }, "\u52A0\u5DE5\u4E2D " + materialCounts.processing), h24("span", { "data-p13-w11-pending": materialCounts.pending }, "\u5F85\u5904\u7406 " + materialCounts.pending), h24("span", { "data-p13-w11-review-chip": materialCounts.review, style: { padding: "2px 8px", borderRadius: 12, border: "1px solid var(--ds-border)", fontSize: 12 } }, "\u5F85\u6838 " + materialCounts.review)),
+        scanError && h24("div", { role: "alert", "data-p13-w11-scan-error": "", className: "juscite-home-row", style: { marginBottom: 10, gap: 8 } }, h24("span", null, "\u76EE\u5F55\u4E0D\u53EF\u8BFB\uFF1A" + (scanError.path || "")), button13("\u76EE\u5F55\u4E0D\u53EF\u8BFB\uFF0C\u8BF7\u91CD\u9009\u6216\u6388\u6743\u540E\u91CD\u8BD5", retryScan, { disabled: busy })),
         h24(IntakeUploads, { activeThreadId, batchPicker, request: homeRequest, caseId: navigationTarget?.caseId, disabled: busy || activeJob || locked, onText: (value) => {
           edited.current.clear();
           setBackup("");

@@ -3375,6 +3375,8 @@
     const [evidenceFocus,setEvidenceFocus]=useState(null)
     // P13-W21（K0475）：快捷搜索浮层开关（右上搜索按钮或 Ctrl+K 打开）。
     const [quickOpen,setQuickOpen]=useState(false)
+    // P13-W11（K0078/K0079）：材料拖放导入回执与移动到目标子目录状态。
+    const [importReceipts,setImportReceipts]=useState([]),[moveTargets,setMoveTargets]=useState({})
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
@@ -3788,6 +3790,54 @@
               button('取消编辑当事人', () => setEditingParty(null), busy)))) : h('p', { style: { color: color.muted } }, '暂无单独登记的当事人；委托人已保存在案件主档。')),
           tab === 'schedule' && h('div', null, h('p', { style: { color: color.muted } }, '按六类记录本案办案待办（动议/证据/期限跟踪/等待外部/会访/其他办案事项）；来源提取的候选先待确认，拟办不进真实期限/庭期统计。'), button('打开本案办案日程', () => navigateCaseLink('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' }), busy)),
           tab === 'evidence' && h('div', null,
+            h('div', {
+              'data-p13-w11-dropzone': '',
+              style: { border: '1px dashed var(--ds-border)', borderRadius: 6, padding: '8px 10px', marginBottom: 8 },
+              onDragOver: (e) => { e.preventDefault?.() },
+              onDrop: (e) => {
+                e.preventDefault?.()
+                const dropped = [...(e.dataTransfer?.files || [])]
+                if (!dropped.length) return
+                run(async () => {
+                  const items = []
+                  for (const file of dropped) {
+                    const bytes = new Uint8Array(await file.arrayBuffer())
+                    let bin = ''
+                    for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768))
+                    items.push({ name: file.name, size: file.size, contentBase64: btoa(bin) })
+                  }
+                  const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/materials/import', 'POST', JSON.stringify({ caseId: selected.case.id, items }))
+                  const payload = JSON.parse(resp.body || '{}')
+                  if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || '导入失败')
+                  setImportReceipts(payload.items || [])
+                  await open(selected.case.id)
+                })
+              },
+            },
+              h('span', { style: { color: color.muted, marginRight: 8 } }, '拖放文件到此入卷，或选择文件导入：'),
+              h('input', {
+                type: 'file', multiple: true, 'aria-label': '选择材料导入案卷', disabled: busy,
+                onChange: (e) => {
+                  const picked = [...(e.target.files || [])]; e.target.value = ''
+                  if (!picked.length) return
+                  run(async () => {
+                    const items = []
+                    for (const file of picked) {
+                      const bytes = new Uint8Array(await file.arrayBuffer())
+                      let bin = ''
+                      for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768))
+                      items.push({ name: file.name, size: file.size, contentBase64: btoa(bin) })
+                    }
+                    const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/materials/import', 'POST', JSON.stringify({ caseId: selected.case.id, items }))
+                    const payload = JSON.parse(resp.body || '{}')
+                    if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || '导入失败')
+                    setImportReceipts(payload.items || [])
+                    await open(selected.case.id)
+                  })
+                },
+              }),
+              importReceipts.length > 0 && h('ul', { 'data-p13-w11-import-receipts': '', style: { margin: '6px 0 0', paddingLeft: 18 } },
+                importReceipts.map((r, i) => h('li', { key: i, style: r.error ? { color: color.danger } : undefined }, r.name + (r.error ? ' · ' + (r.reason || r.error) : ' → ' + r.path))))),
             h('textarea',{'aria-label':'证据原件路径',placeholder:'每行填写一条本机原件完整路径',value:source,onChange:e=>setSource(e.target.value),style:control}),
             button('登记原件',()=>registerFiles(source.split(/\r?\n/).map(p=>p.trim()).filter(Boolean)),busy||!source.trim()),
             button('复核来源',()=>run(()=>open(selected.case.id)),busy),
@@ -3796,6 +3846,17 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               activeEvidenceFocus?.evidenceId===item.id&&h('span',{'data-evidence-source-label':true,style:{marginLeft:8,color:'var(--ds-accent)'}},'↳ '+activeEvidenceFocus.label),
               h(EvidenceConfirmAction,{key:'confirm-'+item.id,row:item,api:caseRequest,onConfirmed:(result)=>{setNotice('证据已确认：'+(result.approvedBy||''));setEvidence((old)=>old.map((ev)=>ev.id===result.id?{...ev,...result}:ev))}}),
+              h('span', { style: { marginLeft: 8 } },
+                h('input', { 'aria-label': '移动到目标子目录 ' + item.name, placeholder: 'documents/', value: moveTargets[item.id] || '', style: { ...control, width: 120 }, onChange: (e) => setMoveTargets((prev) => ({ ...prev, [item.id]: e.target.value })) }),
+                button('移动到…', () => run(async () => {
+                  const dest = (moveTargets[item.id] || '').trim()
+                  if (!dest) throw new Error('请填写目标子目录')
+                  const resp = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/materials/move', 'POST', JSON.stringify({ caseId: selected.case.id, from: item.sourcePath || ('evidence/' + item.name), to: dest }))
+                  const payload = JSON.parse(resp.body || '{}')
+                  if (!resp.ok || payload.ok === false) throw new Error(payload.message || payload.error || '移动失败')
+                  setNotice('已移动至 ' + payload.to)
+                  await open(selected.case.id)
+                }), busy)),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
               },busy||!source.trim()||source.trim().includes('\n'))))}), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(CaseAiAnalysisPanels,{key:'case-ai-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(CasesBatesPanel,{key:'bates-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy }), h(CitationAnchorPanel, { caseId: selected.case.id, evidence }), h(CourtPresentPanel, { caseId: selected.case.id, evidence, api: caseRequest })),
