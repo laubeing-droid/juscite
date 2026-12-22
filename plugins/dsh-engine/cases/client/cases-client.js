@@ -29586,7 +29586,9 @@ var init_own_words_shared = __esm({
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
+  ArchivePanel: () => ArchivePanel,
   CaseApplication: () => CaseApplication,
+  ClosingPanel: () => ClosingPanel,
   ContractsTab: () => ContractsTab,
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
@@ -89442,6 +89444,254 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
         session.status === "failed" && button8("\u91CD\u626B", () => start(false), disabled, { "data-scan-rescan": session.id })
       )
     )
+  );
+}
+function ArchivePanel({ contractId, domain = "retainer", api: requestApi }) {
+  const call = requestApi || api;
+  const [matrix, setMatrix] = useState22(null), [compact, setCompact] = useState22(false);
+  const [derivatives, setDerivatives] = useState22([]), [staging, setStaging] = useState22(null);
+  const [candidates, setCandidates] = useState22([]), [scanPath, setScanPath] = useState22(""), [evidenceId, setEvidenceId] = useState22("");
+  const [ruleText, setRuleText] = useState22(""), [sourceVersion, setSourceVersion] = useState22("v1");
+  const [reasons, setReasons] = useState22({});
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
+  const refresh = async (nextCompact = compact) => {
+    if (!contractId) return;
+    const [m, d, s] = await Promise.all([
+      call(`/archive/matrix?ownerType=contract&ownerId=${encodeURIComponent(contractId)}&domain=${encodeURIComponent(domain)}&compact=${nextCompact ? 1 : 0}`),
+      call(`/archive/derivatives?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`),
+      call(`/archive/staging?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`)
+    ]);
+    setMatrix(m);
+    setDerivatives(d.derivatives || []);
+    setStaging(s.staging || null);
+  };
+  useEffect19(() => {
+    refresh().catch((e) => setError(e.message));
+  }, [contractId, domain]);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveRules = () => run(async () => {
+    const required = ruleText.split(/\r?\n/).map((line4) => line4.trim()).filter(Boolean).map((key2) => ({ key: key2, label: key2, basis: key2 }));
+    await call("/archive/rules/save", { domain, sourceVersion: sourceVersion.trim() || "v1", required });
+    setNotice("\u5F52\u6863\u6E05\u5355\u89C4\u5219\u5DF2\u4FDD\u5B58");
+    await refresh();
+  });
+  const scanCards = () => run(async () => {
+    const res = await call("/archive/supervision/scan", { evidenceId: evidenceId.trim(), path: scanPath.trim() });
+    setCandidates(res.candidates || []);
+    setNotice("\u76D1\u7763\u5361\u5019\u9009\u626B\u63CF\u5B8C\u6210\uFF08\u4EC5\u4F5C\u5019\u9009\uFF0C\u539F\u4EF6\u672A\u6539\uFF09");
+  });
+  const decideCandidate = (c, ignore) => run(async () => {
+    const res = await call("/archive/supervision/confirm", { evidenceId: c.evidenceId, pageNo: c.pageNo, confirmedBy: ignore ? "" : "\u5F53\u524D\u5F8B\u5E08", ignore });
+    setCandidates((prev) => prev.map((x) => x.pageNo === c.pageNo && x.evidenceId === c.evidenceId ? { ...x, status: res.status } : x));
+    setNotice(ignore ? `\u7B2C ${c.pageNo} \u9875\u5DF2\u5FFD\u7565` : `\u7B2C ${c.pageNo} \u9875\u5DF2\u786E\u8BA4\u63D0\u53D6\uFF08\u539F\u4EF6\u672A\u6539\uFF09`);
+  });
+  const makeA4 = () => run(async () => {
+    await call("/archive/derivatives/a4", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), path: scanPath.trim() });
+    setNotice("\u5DF2\u751F\u6210 A4 \u7B49\u6BD4\u7F29\u653E\u884D\u751F\u4EF6");
+    await refresh();
+  });
+  const combineAll = () => run(async () => {
+    const files = scanPath.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    await call("/archive/derivatives/combine", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), files });
+    setNotice("\u5DF2\u751F\u6210\u5408\u8BA2\u884D\u751F\u4EF6");
+    await refresh();
+  });
+  const publish = () => run(async () => {
+    const res = await call("/archive/staging/publish", { ownerType: "contract", ownerId: contractId });
+    setStaging(res);
+    setNotice(`\u53D1\u5E03\u72B6\u6001\uFF1A${res.state}${res.state === "partial" ? "\uFF08\u5B58\u5728\u5931\u8D25\u4EA7\u7269\uFF0C\u65E7\u6B63\u5F0F\u4EA7\u7269\u4ECD\u53EF\u8BFB\uFF09" : ""}`);
+  });
+  const archiveMissing = (requiredKey) => run(async () => {
+    const stateReason = String(reasons[requiredKey] || "").trim();
+    await call("/archive/matrix/archive-missing", { ownerType: "contract", ownerId: contractId, requiredKey, stateReason });
+    setNotice("\u7F3A\u4EF6\u5DF2\u5E26\u7406\u7531\u5F52\u6863\uFF08\u4E0D\u81EA\u52A8\u7ED3\u6848\uFF09");
+    await refresh();
+  });
+  return h22(
+    "section",
+    { "data-archive-panel": contractId || "", style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h22("h4", { style: { margin: "0 0 6px" } }, "\u5408\u540C\u5F52\u6863\u6750\u6599\uFF08retainer\uFF09"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 } },
+      button8(compact ? "\u5207\u6362\u5B8C\u6574\u89C6\u56FE" : "\u5207\u6362\u7CBE\u7B80\u89C6\u56FE\uFF08\u5206\u6BCD\u4E0D\u53D8\uFF09", () => {
+        const next = !compact;
+        setCompact(next);
+        refresh(next).catch((e) => setError(e.message));
+      }, busy),
+      matrix && h22("span", { "data-archive-denominator": matrix.denominator }, `\u5206\u6BCD ${matrix.denominator} \u9879 \xB7 \u7F3A\u4EF6 ${matrix.missingCount} \u9879 \xB7 ${matrix.ready ? "\u53EF\u5F52\u6863" : "\u672A\u9F50\u5907"}${matrix.templateMissing ? "\uFF08\u6A21\u677F\u672A\u914D\u7F6E\uFF09" : ""}`)
+    ),
+    matrix && h22(
+      "table",
+      { "aria-label": "\u5F52\u6863\u7F3A\u4EF6\u77E9\u9635", style: { width: "100%", borderCollapse: "collapse", marginBottom: 8 } },
+      h22("thead", null, h22("tr", null, ["\u9879\u76EE", "\u72B6\u6001", "\u4F9D\u636E", "\u884D\u751F\u4EF6", "\u5E26\u7406\u7531\u5F52\u6863"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
+      h22("tbody", null, (matrix.rows || []).map((row10) => h22(
+        "tr",
+        { key: row10.required_key },
+        h22("td", { style: leadCell }, row10.required_key),
+        h22("td", { style: leadCell }, row10.state),
+        h22("td", { style: leadCell }, row10.basis || ""),
+        h22("td", { style: leadCell }, row10.derived_id || "\u2014"),
+        h22(
+          "td",
+          { style: leadCell },
+          h22("input", { "aria-label": `\u5F52\u6863\u7406\u7531 ${row10.required_key}`, placeholder: "\u7F3A\u4EF6\u7406\u7531", value: reasons[row10.required_key] || "", onChange: (e) => setReasons({ ...reasons, [row10.required_key]: e.target.value }), style: { ...control2, width: 120, marginRight: 4 } }),
+          button8("\u5E26\u7406\u7531\u5F52\u6863", () => archiveMissing(row10.required_key), busy)
+        )
+      )))
+    ),
+    h22(
+      "div",
+      { style: { marginBottom: 8 } },
+      h22("input", { "aria-label": "\u89C4\u5219\u6765\u6E90\u7248\u672C", value: sourceVersion, onChange: (e) => setSourceVersion(e.target.value), style: { ...control2, width: 100, marginRight: 6 } }),
+      h22("textarea", { "aria-label": "\u89C4\u5219\u6E05\u5355\u9879", placeholder: "\u6BCF\u884C\u4E00\u6761 required \u4F9D\u636E", value: ruleText, onChange: (e) => setRuleText(e.target.value), style: { ...control2, width: 260, verticalAlign: "middle", marginRight: 6 } }),
+      button8("\u4FDD\u5B58\u89C4\u5219", saveRules, busy || !ruleText.trim())
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
+      h22("input", { "aria-label": "\u8BC1\u636E ID", placeholder: "evidenceId", value: evidenceId, onChange: (e) => setEvidenceId(e.target.value), style: control2 }),
+      h22("input", { "aria-label": "\u6E90 PDF \u8DEF\u5F84", placeholder: "PDF \u8DEF\u5F84\uFF08\u5408\u8BA2\u6BCF\u884C\u4E00\u4EFD\uFF09", value: scanPath, onChange: (e) => setScanPath(e.target.value), style: { ...control2, minWidth: 220 } }),
+      button8("\u626B\u63CF\u76D1\u7763\u5361\u5019\u9009", scanCards, busy || !evidenceId.trim() || !scanPath.trim()),
+      button8("\u751F\u6210 A4 \u884D\u751F\u4EF6", makeA4, busy || !evidenceId.trim() || !scanPath.trim()),
+      button8("\u5408\u8BA2", combineAll, busy || !evidenceId.trim() || !scanPath.trim()),
+      button8("\u53D1\u5E03", publish, busy)
+    ),
+    candidates.length > 0 && h22(
+      "ul",
+      { "data-supervision-candidates": true },
+      candidates.map((c) => h22(
+        "li",
+        { key: `${c.evidenceId}-${c.pageNo}` },
+        `\u7B2C ${c.pageNo} \u9875 \xB7 \u5173\u952E\u8BCD\u300C${c.keyword}\u300D \xB7 ${c.status} \xB7 ${c.excerpt || ""} `,
+        button8("\u786E\u8BA4", () => decideCandidate(c, false), busy || c.status === "confirmed"),
+        " ",
+        button8("\u5FFD\u7565", () => decideCandidate(c, true), busy || c.status === "ignored")
+      ))
+    ),
+    derivatives.length > 0 && h22(
+      "ul",
+      { "data-archive-derivatives": true },
+      derivatives.map((d) => h22("li", { key: d.id }, `${d.fileName} \xB7 ${d.kind} \xB7 \u6E90 ${d.sourceEvidenceId}@r${d.sourceRevision} \xB7 \u9875\u6620\u5C04 ${d.pageMap?.length || 0} \u9875`))
+    ),
+    staging && h22(
+      "div",
+      { "data-archive-staging": staging.state },
+      h22("p", null, `\u53D1\u5E03\u72B6\u6001\uFF1A${staging.state}${staging.state === "partial" ? "\uFF08\u5B58\u5728\u5931\u8D25\uFF0C\u65E7\u6B63\u5F0F\u4EA7\u7269\u4ECD\u53EF\u8BFB\uFF09" : ""}`),
+      h22("ul", null, (staging.results || []).map((r, i) => h22("li", { key: r.id || i }, `${r.fileName || r.id}\uFF1A${r.status}${r.error ? " \xB7 " + r.error : ""}`)))
+    )
+  );
+}
+function ClosingPanel({ contractId, api: requestApi }) {
+  const call = requestApi || api;
+  const [data2, setData] = useState22(null);
+  const [form2, setForm] = useState22({ actionType: "consent", sourceKind: "pa", sourceRef: "", title: "", category: "Third-party consents", blocking: false, dueOn: "", estimateDays: "" });
+  const [evidenceNote, setEvidenceNote] = useState22("");
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
+  const refresh = async () => {
+    if (!contractId) return;
+    setData(await call(`/closing?contractId=${encodeURIComponent(contractId)}`));
+  };
+  useEffect19(() => {
+    refresh().catch((e) => setError(e.message));
+  }, [contractId]);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addItem = (e) => {
+    e.preventDefault();
+    run(async () => {
+      await call("/closing/upsert", { contractId, ...form2, estimateDays: form2.estimateDays === "" ? null : Number(form2.estimateDays) });
+      setForm({ ...form2, sourceRef: "", title: "" });
+      setNotice("\u5DF2\u5199\u5165\u4EA4\u5272\u6E05\u5355");
+      await refresh();
+    });
+  };
+  const setStatus = (item, status) => run(async () => {
+    await call("/closing/status", { id: item.id, expectedRevision: item.revision, status, evidence: evidenceNote.trim() ? { note: evidenceNote.trim() } : void 0 });
+    setNotice(`\u5DF2\u66F4\u65B0\u72B6\u6001\u4E3A ${status}`);
+    await refresh();
+  });
+  return h22(
+    "section",
+    { "data-closing-panel": contractId || "", style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h22("h4", { style: { margin: "0 0 6px" } }, "\u4EA4\u5272\u6E05\u5355\u9A71\u52A8\uFF08CP / \u4EA4\u4ED8 / \u5148\u884C\u4E49\u52A1\uFF09"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    data2 && h22(
+      "p",
+      { "data-closing-ready": String(data2.ready) },
+      data2.ready ? "\u4EA4\u5272\u6E05\u5355\uFF1A\u5DF2\u5168\u90E8\u6EE1\u8DB3/\u8C41\u514D\uFF08\u6700\u7EC8\u653E\u6B3E/\u4EA4\u5272\u8BC1\u4E66\u4ECD\u7531\u5F8B\u5E08\u63A7\u5236\uFF09" : `\u672A ready\uFF1A\u4ECD\u6709 ${data2.notReadyItems?.length || 0} \u9879\u672A\u51B3`,
+      h22("span", { style: { marginLeft: 8, color: color.muted } }, data2.note || "\u4F30\u7B97\u4F59\u91CF\u975E\u5173\u952E\u8DEF\u5F84\u7B97\u6CD5")
+    ),
+    h22(
+      "form",
+      { onSubmit: addItem, style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 } },
+      h22(
+        "select",
+        { "aria-label": "\u884C\u52A8\u7C7B\u578B", value: form2.actionType, onChange: (e) => setForm({ ...form2, actionType: e.target.value }), style: control2 },
+        ["consent", "release", "filing", "deliverable", "waiver"].map((v) => h22("option", { key: v, value: v }, v))
+      ),
+      h22(
+        "select",
+        { "aria-label": "\u6765\u6E90\u7C7B\u578B", value: form2.sourceKind, onChange: (e) => setForm({ ...form2, sourceKind: e.target.value }), style: control2 },
+        ["pa", "dd", "disclosure", "summary"].map((v) => h22("option", { key: v, value: v }, v))
+      ),
+      h22("input", { "aria-label": "\u6765\u6E90\u6761\u6B3E", placeholder: "\u6765\u6E90\u6761\u6B3E/ID", value: form2.sourceRef, onChange: (e) => setForm({ ...form2, sourceRef: e.target.value }), style: control2 }),
+      h22("input", { "aria-label": "\u6807\u9898", placeholder: "\u4EA4\u5272\u9879\u6807\u9898", value: form2.title, onChange: (e) => setForm({ ...form2, title: e.target.value }), style: control2 }),
+      h22("input", { "aria-label": "\u622A\u6B62\u65E5\u671F", placeholder: "YYYY-MM-DD", value: form2.dueOn, onChange: (e) => setForm({ ...form2, dueOn: e.target.value }), style: { ...control2, width: 115 } }),
+      h22("input", { "aria-label": "\u4F30\u65F6\u5929\u6570", placeholder: "\u4F30\u65F6\u5929", value: form2.estimateDays, onChange: (e) => setForm({ ...form2, estimateDays: e.target.value }), style: { ...control2, width: 70 } }),
+      h22("label", null, h22("input", { type: "checkbox", checked: form2.blocking, onChange: (e) => setForm({ ...form2, blocking: e.target.checked }) }), " \u963B\u585E"),
+      h22("button", { type: "submit", disabled: busy || !form2.sourceRef.trim(), style: control2 }, "\u65B0\u589E\u9879")
+    ),
+    h22(
+      "div",
+      { style: { marginBottom: 6 } },
+      h22("input", { "aria-label": "\u5B8C\u6210\u6216\u8C41\u514D\u51ED\u636E", placeholder: "\u51ED\u636E\uFF08satisfied/waived/replaced \u5FC5\u586B\uFF09", value: evidenceNote, onChange: (e) => setEvidenceNote(e.target.value), style: { ...control2, width: 320 } })
+    ),
+    data2 && h22(
+      "table",
+      { "aria-label": "\u4EA4\u5272\u6E05\u5355", style: { width: "100%", borderCollapse: "collapse" } },
+      h22("thead", null, h22("tr", null, ["\u6807\u9898", "\u5206\u7C7B", "\u963B\u585E", "\u72B6\u6001", "\u622A\u6B62", "\u963B\u585E\u5173\u7CFB/\u4F59\u91CF", "\u64CD\u4F5C"].map((t2) => h22("th", { key: t2, style: leadCell }, t2)))),
+      h22("tbody", null, (data2.items || []).map((item) => h22(
+        "tr",
+        { key: item.id },
+        h22("td", { style: leadCell }, item.title),
+        h22("td", { style: leadCell }, item.category),
+        h22("td", { style: leadCell }, item.blocking ? "\u662F" : "\u5426"),
+        h22("td", { style: leadCell }, item.status),
+        h22("td", { style: leadCell }, item.dueOn || "\u2014"),
+        h22("td", { style: leadCell }, `blockedBy:${(item.blockedBy || []).length} \xB7 slack:${item.slackDays ?? "\u2014"} \xB7 ${item.atRisk ? "at-risk" : "ok"}`),
+        h22(
+          "td",
+          { style: leadCell },
+          ["open", "satisfied", "waived", "replaced", "pending_countersignature"].map((st) => button8(st, () => setStatus(item, st), busy || item.status === st, { key: st, style: { ...control2, marginRight: 3, fontSize: 12 } }))
+        )
+      )))
+    ),
+    h22("p", { style: { color: color.muted, fontSize: 12 } }, "\u6CE8\uFF1A\u4F59\u91CF\u63D0\u793A\u4EC5\u505A\u786E\u5B9A\u6027\u5230\u671F\u65E5\u51CF\u4F30\u65F6\uFF0C\u4F30\u7B97\u4F59\u91CF\u975E\u5173\u952E\u8DEF\u5F84\u7B97\u6CD5\u3002")
   );
 }
 

@@ -6591,4 +6591,151 @@
           (session.status === 'staged' || session.status === 'completed') && button('确认入卷', confirm, disabled, { 'data-scan-confirm': session.id }),
           session.status === 'failed' && button('重扫', () => start(false), disabled, { 'data-scan-rescan': session.id }))))
   }
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel }
+  function ArchivePanel({ contractId, domain = 'retainer', api: requestApi }) {
+    const call = requestApi || api
+    const [matrix, setMatrix] = useState(null), [compact, setCompact] = useState(false)
+    const [derivatives, setDerivatives] = useState([]), [staging, setStaging] = useState(null)
+    const [candidates, setCandidates] = useState([]), [scanPath, setScanPath] = useState(''), [evidenceId, setEvidenceId] = useState('')
+    const [ruleText, setRuleText] = useState(''), [sourceVersion, setSourceVersion] = useState('v1')
+    const [reasons, setReasons] = useState({})
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const refresh = async (nextCompact = compact) => {
+      if (!contractId) return
+      const [m, d, s] = await Promise.all([
+        call(`/archive/matrix?ownerType=contract&ownerId=${encodeURIComponent(contractId)}&domain=${encodeURIComponent(domain)}&compact=${nextCompact ? 1 : 0}`),
+        call(`/archive/derivatives?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`),
+        call(`/archive/staging?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`),
+      ])
+      setMatrix(m); setDerivatives(d.derivatives || []); setStaging(s.staging || null)
+    }
+    useEffect(() => { refresh().catch((e) => setError(e.message)) }, [contractId, domain])
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const saveRules = () => run(async () => {
+      const required = ruleText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((key) => ({ key, label: key, basis: key }))
+      await call('/archive/rules/save', { domain, sourceVersion: sourceVersion.trim() || 'v1', required })
+      setNotice('归档清单规则已保存'); await refresh()
+    })
+    const scanCards = () => run(async () => {
+      const res = await call('/archive/supervision/scan', { evidenceId: evidenceId.trim(), path: scanPath.trim() })
+      setCandidates(res.candidates || []); setNotice('监督卡候选扫描完成（仅作候选，原件未改）')
+    })
+    const decideCandidate = (c, ignore) => run(async () => {
+      const res = await call('/archive/supervision/confirm', { evidenceId: c.evidenceId, pageNo: c.pageNo, confirmedBy: ignore ? '' : '当前律师', ignore })
+      setCandidates((prev) => prev.map((x) => x.pageNo === c.pageNo && x.evidenceId === c.evidenceId ? { ...x, status: res.status } : x))
+      setNotice(ignore ? `第 ${c.pageNo} 页已忽略` : `第 ${c.pageNo} 页已确认提取（原件未改）`)
+    })
+    const makeA4 = () => run(async () => {
+      await call('/archive/derivatives/a4', { ownerType: 'contract', ownerId: contractId, sourceEvidenceId: evidenceId.trim(), path: scanPath.trim() })
+      setNotice('已生成 A4 等比缩放衍生件'); await refresh()
+    })
+    const combineAll = () => run(async () => {
+      const files = scanPath.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+      await call('/archive/derivatives/combine', { ownerType: 'contract', ownerId: contractId, sourceEvidenceId: evidenceId.trim(), files })
+      setNotice('已生成合订衍生件'); await refresh()
+    })
+    const publish = () => run(async () => {
+      const res = await call('/archive/staging/publish', { ownerType: 'contract', ownerId: contractId })
+      setStaging(res); setNotice(`发布状态：${res.state}${res.state === 'partial' ? '（存在失败产物，旧正式产物仍可读）' : ''}`)
+    })
+    const archiveMissing = (requiredKey) => run(async () => {
+      const stateReason = String(reasons[requiredKey] || '').trim()
+      await call('/archive/matrix/archive-missing', { ownerType: 'contract', ownerId: contractId, requiredKey, stateReason })
+      setNotice('缺件已带理由归档（不自动结案）'); await refresh()
+    })
+    return h('section', { 'data-archive-panel': contractId || '', style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '合同归档材料（retainer）'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+        button(compact ? '切换完整视图' : '切换精简视图（分母不变）', () => { const next = !compact; setCompact(next); refresh(next).catch((e) => setError(e.message)) }, busy),
+        matrix && h('span', { 'data-archive-denominator': matrix.denominator }, `分母 ${matrix.denominator} 项 · 缺件 ${matrix.missingCount} 项 · ${matrix.ready ? '可归档' : '未齐备'}${matrix.templateMissing ? '（模板未配置）' : ''}`)),
+      matrix && h('table', { 'aria-label': '归档缺件矩阵', style: { width: '100%', borderCollapse: 'collapse', marginBottom: 8 } },
+        h('thead', null, h('tr', null, ['项目', '状态', '依据', '衍生件', '带理由归档'].map((t) => h('th', { key: t, style: leadCell }, t)))),
+        h('tbody', null, (matrix.rows || []).map((row) => h('tr', { key: row.required_key },
+          h('td', { style: leadCell }, row.required_key),
+          h('td', { style: leadCell }, row.state),
+          h('td', { style: leadCell }, row.basis || ''),
+          h('td', { style: leadCell }, row.derived_id || '—'),
+          h('td', { style: leadCell },
+            h('input', { 'aria-label': `归档理由 ${row.required_key}`, placeholder: '缺件理由', value: reasons[row.required_key] || '', onChange: (e) => setReasons({ ...reasons, [row.required_key]: e.target.value }), style: { ...control, width: 120, marginRight: 4 } }),
+            button('带理由归档', () => archiveMissing(row.required_key), busy)))))),
+      h('div', { style: { marginBottom: 8 } },
+        h('input', { 'aria-label': '规则来源版本', value: sourceVersion, onChange: (e) => setSourceVersion(e.target.value), style: { ...control, width: 100, marginRight: 6 } }),
+        h('textarea', { 'aria-label': '规则清单项', placeholder: '每行一条 required 依据', value: ruleText, onChange: (e) => setRuleText(e.target.value), style: { ...control, width: 260, verticalAlign: 'middle', marginRight: 6 } }),
+        button('保存规则', saveRules, busy || !ruleText.trim())),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 } },
+        h('input', { 'aria-label': '证据 ID', placeholder: 'evidenceId', value: evidenceId, onChange: (e) => setEvidenceId(e.target.value), style: control }),
+        h('input', { 'aria-label': '源 PDF 路径', placeholder: 'PDF 路径（合订每行一份）', value: scanPath, onChange: (e) => setScanPath(e.target.value), style: { ...control, minWidth: 220 } }),
+        button('扫描监督卡候选', scanCards, busy || !evidenceId.trim() || !scanPath.trim()),
+        button('生成 A4 衍生件', makeA4, busy || !evidenceId.trim() || !scanPath.trim()),
+        button('合订', combineAll, busy || !evidenceId.trim() || !scanPath.trim()),
+        button('发布', publish, busy)),
+      candidates.length > 0 && h('ul', { 'data-supervision-candidates': true },
+        candidates.map((c) => h('li', { key: `${c.evidenceId}-${c.pageNo}` },
+          `第 ${c.pageNo} 页 · 关键词「${c.keyword}」 · ${c.status} · ${c.excerpt || ''} `,
+          button('确认', () => decideCandidate(c, false), busy || c.status === 'confirmed'), ' ',
+          button('忽略', () => decideCandidate(c, true), busy || c.status === 'ignored')))),
+      derivatives.length > 0 && h('ul', { 'data-archive-derivatives': true },
+        derivatives.map((d) => h('li', { key: d.id }, `${d.fileName} · ${d.kind} · 源 ${d.sourceEvidenceId}@r${d.sourceRevision} · 页映射 ${d.pageMap?.length || 0} 页`))),
+      staging && h('div', { 'data-archive-staging': staging.state },
+        h('p', null, `发布状态：${staging.state}${staging.state === 'partial' ? '（存在失败，旧正式产物仍可读）' : ''}`),
+        h('ul', null, (staging.results || []).map((r, i) => h('li', { key: r.id || i }, `${r.fileName || r.id}：${r.status}${r.error ? ' · ' + r.error : ''}`)))))
+  }
+  function ClosingPanel({ contractId, api: requestApi }) {
+    const call = requestApi || api
+    const [data, setData] = useState(null)
+    const [form, setForm] = useState({ actionType: 'consent', sourceKind: 'pa', sourceRef: '', title: '', category: 'Third-party consents', blocking: false, dueOn: '', estimateDays: '' })
+    const [evidenceNote, setEvidenceNote] = useState('')
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const refresh = async () => {
+      if (!contractId) return
+      setData(await call(`/closing?contractId=${encodeURIComponent(contractId)}`))
+    }
+    useEffect(() => { refresh().catch((e) => setError(e.message)) }, [contractId])
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const addItem = (e) => {
+      e.preventDefault()
+      run(async () => {
+        await call('/closing/upsert', { contractId, ...form, estimateDays: form.estimateDays === '' ? null : Number(form.estimateDays) })
+        setForm({ ...form, sourceRef: '', title: '' }); setNotice('已写入交割清单'); await refresh()
+      })
+    }
+    const setStatus = (item, status) => run(async () => {
+      await call('/closing/status', { id: item.id, expectedRevision: item.revision, status, evidence: evidenceNote.trim() ? { note: evidenceNote.trim() } : undefined })
+      setNotice(`已更新状态为 ${status}`); await refresh()
+    })
+    return h('section', { 'data-closing-panel': contractId || '', style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '交割清单驱动（CP / 交付 / 先行义务）'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      data && h('p', { 'data-closing-ready': String(data.ready) },
+        data.ready ? '交割清单：已全部满足/豁免（最终放款/交割证书仍由律师控制）' : `未 ready：仍有 ${data.notReadyItems?.length || 0} 项未决`,
+        h('span', { style: { marginLeft: 8, color: color.muted } }, data.note || '估算余量非关键路径算法')),
+      h('form', { onSubmit: addItem, style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+        h('select', { 'aria-label': '行动类型', value: form.actionType, onChange: (e) => setForm({ ...form, actionType: e.target.value }), style: control },
+          ['consent', 'release', 'filing', 'deliverable', 'waiver'].map((v) => h('option', { key: v, value: v }, v))),
+        h('select', { 'aria-label': '来源类型', value: form.sourceKind, onChange: (e) => setForm({ ...form, sourceKind: e.target.value }), style: control },
+          ['pa', 'dd', 'disclosure', 'summary'].map((v) => h('option', { key: v, value: v }, v))),
+        h('input', { 'aria-label': '来源条款', placeholder: '来源条款/ID', value: form.sourceRef, onChange: (e) => setForm({ ...form, sourceRef: e.target.value }), style: control }),
+        h('input', { 'aria-label': '标题', placeholder: '交割项标题', value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }), style: control }),
+        h('input', { 'aria-label': '截止日期', placeholder: 'YYYY-MM-DD', value: form.dueOn, onChange: (e) => setForm({ ...form, dueOn: e.target.value }), style: { ...control, width: 115 } }),
+        h('input', { 'aria-label': '估时天数', placeholder: '估时天', value: form.estimateDays, onChange: (e) => setForm({ ...form, estimateDays: e.target.value }), style: { ...control, width: 70 } }),
+        h('label', null, h('input', { type: 'checkbox', checked: form.blocking, onChange: (e) => setForm({ ...form, blocking: e.target.checked }) }), ' 阻塞'),
+        h('button', { type: 'submit', disabled: busy || !form.sourceRef.trim(), style: control }, '新增项')),
+      h('div', { style: { marginBottom: 6 } },
+        h('input', { 'aria-label': '完成或豁免凭据', placeholder: '凭据（satisfied/waived/replaced 必填）', value: evidenceNote, onChange: (e) => setEvidenceNote(e.target.value), style: { ...control, width: 320 } })),
+      data && h('table', { 'aria-label': '交割清单', style: { width: '100%', borderCollapse: 'collapse' } },
+        h('thead', null, h('tr', null, ['标题', '分类', '阻塞', '状态', '截止', '阻塞关系/余量', '操作'].map((t) => h('th', { key: t, style: leadCell }, t)))),
+        h('tbody', null, (data.items || []).map((item) => h('tr', { key: item.id },
+          h('td', { style: leadCell }, item.title),
+          h('td', { style: leadCell }, item.category),
+          h('td', { style: leadCell }, item.blocking ? '是' : '否'),
+          h('td', { style: leadCell }, item.status),
+          h('td', { style: leadCell }, item.dueOn || '—'),
+          h('td', { style: leadCell }, `blockedBy:${(item.blockedBy || []).length} · slack:${item.slackDays ?? '—'} · ${item.atRisk ? 'at-risk' : 'ok'}`),
+          h('td', { style: leadCell },
+            ['open', 'satisfied', 'waived', 'replaced', 'pending_countersignature'].map((st) =>
+              button(st, () => setStatus(item, st), busy || item.status === st, { key: st, style: { ...control, marginRight: 3, fontSize: 12 } }))))))),
+      h('p', { style: { color: color.muted, fontSize: 12 } }, '注：余量提示仅做确定性到期日减估时，估算余量非关键路径算法。'))
+  }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel }

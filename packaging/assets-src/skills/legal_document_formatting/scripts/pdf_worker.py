@@ -2080,6 +2080,194 @@ def cmd_outline(args: argparse.Namespace) -> None:
               "code": "PDF_OUTLINE_FAILED", "error": str(exc)}, 1)
 
 
+# P12-W09（A0086）：element-templates services/archive（MIT）只读衍生子命令：supervision_scan / a4_scale / combine。
+# 来源：element-templatesHybridSystem backend/apps/contracts/services/archive/{supervision_card_extractor.py,generation/pdf_utils.py}。
+# 全部只读源 PDF，输出独立衍生件；缺 pypdf 时 emit 具名错误（pypdf_unavailable），绝不假成功。
+A4_W, A4_H = 595.0, 842.0
+A4_TOLERANCE = 1.0
+DEFAULT_SUPERVISION_KEYWORDS = "监督卡,服务质量,办案质量,服务质量监督卡,办案服务质量监督卡"
+
+
+def is_a4_size(width: float, height: float) -> bool:
+    """判断页面是否为 A4 尺寸（含横竖两朝向，复用自element-templates pdf_utils.is_a4_size）。"""
+    return (
+        (abs(width - A4_W) < A4_TOLERANCE and abs(height - A4_H) < A4_TOLERANCE)
+        or (abs(width - A4_H) < A4_TOLERANCE and abs(height - A4_W) < A4_TOLERANCE)
+    )
+
+
+def _require_pypdf(operation: str) -> Any:
+    try:
+        import pypdf
+        return pypdf
+    except ImportError as exc:
+        emit(
+            {
+                "ok": False,
+                "operation": operation,
+                "code": "pypdf_unavailable",
+                "error": f"pypdf is required for {operation}: {exc}",
+            },
+            1,
+        )
+        raise AssertionError("unreachable")
+
+
+def cmd_supervision_scan(args: argparse.Namespace) -> None:
+    """只读扫描 PDF 文本层，命中监督卡关键词的页只作候选返回，不改原件。"""
+    pypdf = _require_pypdf("supervision_scan")
+    source = Path(args.input).expanduser()
+    if not source.is_file():
+        emit({"ok": False, "operation": "supervision_scan", "code": "input_missing", "error": f"PDF input not found: {source}"}, 1)
+    raw_kw = args.keywords if getattr(args, "keywords", None) else DEFAULT_SUPERVISION_KEYWORDS
+    keywords = [k.strip() for k in str(raw_kw).split(",") if k.strip()]
+    if not keywords:
+        emit({"ok": False, "operation": "supervision_scan", "code": "invalid_keywords", "error": "keywords must be non-empty"}, 1)
+    try:
+        reader = pypdf.PdfReader(str(source), strict=False)
+        candidates: list[dict[str, Any]] = []
+        for idx, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            for kw in keywords:
+                if kw in text:
+                    candidates.append({"page": idx, "keyword": kw, "excerpt": text[:200].replace("\n", " ")})
+                    break
+        emit({
+            "ok": True,
+            "operation": "supervision_scan",
+            "input": str(source),
+            "page_count": len(reader.pages),
+            "candidates": candidates,
+        })
+    except Exception as exc:
+        emit({"ok": False, "operation": "supervision_scan", "code": "supervision_scan_failed", "error": str(exc)}, 1)
+
+
+def cmd_a4_scale(args: argparse.Namespace) -> None:
+    """只读源 PDF，将非 A4 页按比例居中缩放到同朝向 A4 画布（不裁切签字/印章），写出新衍生件与页映射。"""
+    pypdf = _require_pypdf("a4_scale")
+    source = Path(args.input).expanduser()
+    output = Path(args.output).expanduser()
+    if not source.is_file():
+        emit({"ok": False, "operation": "a4_scale", "code": "input_missing", "error": f"PDF input not found: {source}"}, 1)
+    if output.resolve() == source.resolve():
+        emit({"ok": False, "operation": "a4_scale", "code": "overwrite_forbidden", "error": "output must not overwrite source PDF"}, 1)
+    try:
+        reader = pypdf.PdfReader(str(source), strict=False)
+        writer = pypdf.PdfWriter()
+        page_map: list[dict[str, Any]] = []
+        scaled_pages = 0
+        a4_pages = 0
+        for idx, page in enumerate(reader.pages, start=1):
+            pw = float(page.mediabox.width)
+            ph = float(page.mediabox.height)
+            if is_a4_size(pw, ph):
+                writer.add_page(page)
+                a4_pages += 1
+                page_map.append({
+                    "source_page": idx,
+                    "output_page": idx,
+                    "scaled": False,
+                    "source_size": [round(pw, 2), round(ph, 2)],
+                    "target_size": [round(pw, 2), round(ph, 2)],
+                    "scale": 1.0,
+                })
+            else:
+                tw, th = (A4_H, A4_W) if pw > ph else (A4_W, A4_H)
+                scale = min(tw / pw, th / ph) if pw > 0 and ph > 0 else 1.0
+                tx = (tw - pw * scale) / 2.0
+                ty = (th - ph * scale) / 2.0
+                blank = writer.add_blank_page(width=tw, height=th)
+                blank.merge_transformed_page(
+                    page,
+                    pypdf.Transformation().scale(scale, scale).translate(tx, ty),
+                )
+                scaled_pages += 1
+                page_map.append({
+                    "source_page": idx,
+                    "output_page": idx,
+                    "scaled": True,
+                    "source_size": [round(pw, 2), round(ph, 2)],
+                    "target_size": [round(tw, 2), round(th, 2)],
+                    "scale": round(scale, 6),
+                })
+        output.parent.mkdir(parents=True, exist_ok=True)
+        tmp = output.with_name(output.name + ".tmp")
+        with open(tmp, "wb") as handle:
+            writer.write(handle)
+        os.replace(str(tmp), str(output))
+        map_out = getattr(args, "page_map", None)
+        if map_out:
+            mp = Path(map_out).expanduser()
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps({"page_map": page_map}, ensure_ascii=False, indent=2), encoding="utf-8")
+        emit({
+            "ok": True,
+            "operation": "a4_scale",
+            "input": str(source),
+            "output": str(output),
+            "page_count": len(page_map),
+            "scaled_pages": scaled_pages,
+            "a4_pages": a4_pages,
+            "page_map": page_map,
+        })
+    except Exception as exc:
+        emit({"ok": False, "operation": "a4_scale", "code": "a4_scale_failed", "error": str(exc)}, 1)
+
+
+def cmd_combine(args: argparse.Namespace) -> None:
+    """按 --files 顺序合订多份 PDF 为单一衍生件，写出逐页来源页映射；绝不改动源文件。"""
+    pypdf = _require_pypdf("combine")
+    raw_files: list[str] = list(getattr(args, "files", None) or [])
+    expanded: list[Path] = []
+    for item in raw_files:
+        text = str(item).strip()
+        if text.startswith("["):
+            for entry in json.loads(text):
+                expanded.append(Path(str(entry)).expanduser())
+        else:
+            expanded.append(Path(text).expanduser())
+    if not expanded:
+        emit({"ok": False, "operation": "combine", "code": "empty_files", "error": "no input PDFs provided"}, 1)
+    output = Path(args.output).expanduser()
+    resolved_out = output.resolve()
+    for path in expanded:
+        if not path.is_file():
+            emit({"ok": False, "operation": "combine", "code": "input_missing", "error": f"PDF input not found: {path}"}, 1)
+        if path.resolve() == resolved_out:
+            emit({"ok": False, "operation": "combine", "code": "overwrite_forbidden", "error": "output must not overwrite any source PDF"}, 1)
+    try:
+        writer = pypdf.PdfWriter()
+        page_map: list[dict[str, Any]] = []
+        global_page = 0
+        for path in expanded:
+            reader = pypdf.PdfReader(str(path), strict=False)
+            for idx, page in enumerate(reader.pages, start=1):
+                writer.add_page(page)
+                global_page += 1
+                page_map.append({"file": str(path), "page": idx, "output_page": global_page})
+        output.parent.mkdir(parents=True, exist_ok=True)
+        tmp = output.with_name(output.name + ".tmp")
+        with open(tmp, "wb") as handle:
+            writer.write(handle)
+        os.replace(str(tmp), str(output))
+        map_out = getattr(args, "map_out", None)
+        if map_out:
+            mp = Path(map_out).expanduser()
+            mp.parent.mkdir(parents=True, exist_ok=True)
+            mp.write_text(json.dumps({"page_map": page_map}, ensure_ascii=False, indent=2), encoding="utf-8")
+        emit({
+            "ok": True,
+            "operation": "combine",
+            "output": str(output),
+            "file_count": len(expanded),
+            "page_count": global_page,
+            "page_map": page_map,
+        })
+    except Exception as exc:
+        emit({"ok": False, "operation": "combine", "code": "combine_failed", "error": str(exc)}, 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2104,6 +2292,21 @@ def main() -> None:
     command.add_argument("--input", required=True)
     command.add_argument("--output", required=True)
     command.set_defaults(func=cmd_from_docx)
+    # P12-W09（A0086）：只读监督卡候选扫描、A4 等比缩放与合订衍生件三子命令。
+    sup = sub.add_parser("supervision_scan")
+    sup.add_argument("--input", required=True)
+    sup.add_argument("--keywords", default=DEFAULT_SUPERVISION_KEYWORDS)
+    sup.set_defaults(func=cmd_supervision_scan)
+    a4 = sub.add_parser("a4_scale")
+    a4.add_argument("--input", required=True)
+    a4.add_argument("--output", required=True)
+    a4.add_argument("--page-map", dest="page_map", default=None)
+    a4.set_defaults(func=cmd_a4_scale)
+    comb = sub.add_parser("combine")
+    comb.add_argument("--files", nargs="+", required=True)
+    comb.add_argument("--output", required=True)
+    comb.add_argument("--map-out", dest="map_out", default=None)
+    comb.set_defaults(func=cmd_combine)
     # P01-W12：PDF/A-2b/tagged 本机 LibreOffice 真分支（from-docx 的 bundled
     # 渲染路径原样保留，两分支互不替代）。
     native = sub.add_parser("native-export")

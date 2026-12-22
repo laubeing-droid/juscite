@@ -78,6 +78,7 @@ export class NamedApiError extends Error {
 }
 
 import { createHash, randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import {
   closeSync, openSync, realpathSync, lstatSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
@@ -153,7 +154,8 @@ import { createContractsService, mountContracts, mountCaseContracts } from './co
 import { p04w03MountContractIntakes } from './contracts.js'
 // P12-W08（A0176/A0085）：律师委托／收费合同（retainer）台账与补充协议面；
 // 与 P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
-import { p12w08MountContracts } from './contracts.js'
+import { p12w08MountContracts, mountClosingChecklist } from './contracts.js'
+import { mountArchive } from './archive.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
 import { createDataRightsService, mountDataRights } from './data-rights.js'
 // P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
@@ -298,6 +300,59 @@ export function apply(ctx, config) {
   // P12-W08：合同台账（/api/juscite-cases/contracts*）先挂，再注入 folders 的绑定/扫描依赖。
   const retainerContracts = p12w08MountContracts(ctx, registry)
   mountCaseFolders(ctx, registry, { contracts: retainerContracts })
+  // P12-W09（A0376/A0086）：交割清单与归档材料全流程（PDF 操作走受管 Office Python pdf_worker.py）。
+  mountClosingChecklist(ctx, registry)
+  function pdfRun(action, payload = {}, { signal } = {}) {
+    const py = process.env.JUSCITE_OFFICE_PYTHON
+    if (!py || !existsSync(py)) {
+      return Promise.reject(new NamedApiError('office_python_unavailable', '受管 Office Python 未配置，无法执行 pdf_worker', 503))
+    }
+    const here = dirname(fileURLToPath(import.meta.url))
+    let workerPath = ''
+    for (let root = here; ; root = dirname(root)) {
+      for (const candidate of [
+        join(root, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py'),
+        join(root, 'assets', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py'),
+      ]) {
+        if (existsSync(candidate)) { workerPath = candidate; break }
+      }
+      if (workerPath || root === dirname(root)) break
+    }
+    if (!workerPath) {
+      return Promise.reject(new NamedApiError('pdf_worker_missing', '找不到 pdf_worker.py', 503))
+    }
+    const args = [workerPath, action]
+    if (action === 'supervision_scan') {
+      args.push('--input', String(payload.input))
+      if (payload.keywords) args.push('--keywords', String(payload.keywords))
+    } else if (action === 'a4_scale') {
+      args.push('--input', String(payload.input), '--output', String(payload.output))
+      if (payload.pageMap) args.push('--page-map', String(payload.pageMap))
+    } else if (action === 'combine') {
+      args.push('--files', ...(Array.isArray(payload.files) ? payload.files.map(String) : [String(payload.files)]), '--output', String(payload.output))
+      if (payload.mapOut) args.push('--map-out', String(payload.mapOut))
+    } else {
+      return Promise.reject(new NamedApiError('invalid_request', `不支持的 pdf_worker 动作：${action}`, 400))
+    }
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' })); return }
+      const child = spawn(py, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8') })
+      child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8') })
+      child.on('error', (err) => reject(err))
+      child.on('close', () => {
+        const line = stdout.trim().split(/\r?\n/).at(-1) ?? ''
+        try {
+          resolve(JSON.parse(line))
+        } catch {
+          reject(new NamedApiError('pdf_worker_bad_output', stderr.trim().slice(-400) || 'pdf_worker 返回非 JSON', 422))
+        }
+      })
+    })
+  }
+  mountArchive(ctx, registry, { pdfWorker: pdfRun, evidenceStore, dataDir })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{

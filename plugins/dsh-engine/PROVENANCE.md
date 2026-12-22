@@ -5755,3 +5755,12 @@ modify_existing（无新增第三方复制）：`docs/export-manifest.js`（新�
 2. **legal-reasoning**（`backend/app/api/local_forensics.py:104-144`，来源仓库无许可文件＝未授予复制权，**未复制原文件、不标 MIT**）：
    - 仅移植跨进程幂等归档事务语义至 `plugins/dsh-engine/cases/index.js`（`EvidenceStore.archiveEvidenceRun` / `reviewEvidenceRun`，SQLite `BEGIN IMMEDIATE` + `(case_id, run_id, derived_sha256)` 唯一索引，状态 `pending_review`，驳回后 `confirmed=false`）与 `plugins/dsh-engine/workspace/video.js`（`archiveToCase` + `/archive-to-case`）。
 3. 宿主接线与客户端：`plugins/dsh-engine/workspace/index.js`（挂载 `registerMediaGeneration`）、`plugins/dsh-engine/workspace/package.json`（`files` 增 `media-generation.js`/`media-generation`）、`plugins/dsh-engine/workspace/client/video-client.js`（增「生成素材」页签与「归档为证据」按钮，经 `build-dsh-client.mjs` 重建 `client/index.js`）。
+
+## P12-W09 合同归档材料全流程＋交割清单驱动（2026-12-23）
+
+- 来源仓库（2 家，按业主 2026-12-08 综合优化办，不堆砌重复实现）：
+  1. `element-templatesHybridSystem`（`20261206_克隆`，MIT）：`backend/apps/contracts/services/archive/{checklist/service.py,learning_service.py,supervision_card_extractor.py,generation/pdf_utils.py,generation/products.py}` → 适配进 `plugins/dsh-engine/cases/archive.js`（新建）与 `packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py`（新增 `supervision_scan`/`a4_scale`/`combine` 三只读衍生子命令）。
+  2. `diligence`（commit `4a6c651889c97cc9140580363c73e0eb17379c2b`，Apache-2.0）：`corporate-legal/skills/closing-checklist/SKILL.md` → 复制适配至 `packaging/assets-src/skills/due_diligence/references/closing-checklist.md`（仅替换第 14 行宿主绝对路径），结构化交割区追加至 `plugins/dsh-engine/cases/contracts.js`（`mountClosingChecklist`/`upsertClosingItem`/`updateClosingItemStatus`/`computeClosingBlocking`）。
+- 许可义务：`packaging/assets-src/skills/due_diligence/references/LICENSE.txt`（Apache-2.0）与 `SOURCE.md` 已同步登记；未改动 `THIRD-PARTY-NOTICES.md`。
+- 其他修改：`plugins/dsh-engine/docs/evidence-export.js`（追加只读 `mountEvidenceExport`）、`plugins/dsh-engine/cases/index.js`（挂载 `mountClosingChecklist`/`mountArchive` 与 `pdfRun`）、`plugins/dsh-engine/cases/package.json`（`files` 加 `archive.js`）、`plugins/dsh-engine/cases/client/cases-client-source.js`（追加 `ArchivePanel`/`ClosingPanel`）及构建产物 `plugins/dsh-engine/cases/client/cases-client.js`、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W09', ...)`）。
+- 边界与未验项：律师委托（retainer）归档与企业交易义务（A0022）分离；监督卡/A4/合订不删改原件；规则仅存 JSON 不 eval 不自动外发；余量提示非 CPM 关键路径算法；跨组 `docs/index.js` 未修改（沿施工单跨组建议留 P03 组合并时挂载一行）。真实 Electron/EXE 端到端与 `build:renderer` 整包构建 NOT_RUN。

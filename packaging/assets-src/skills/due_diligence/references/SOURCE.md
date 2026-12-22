@@ -26,3 +26,9 @@
 - A0377 · corporate-legal/agents/dataroom-watcher.md → dataroom-watcher.md
 
 工作流在上级 SKILL.md 另作本地操作说明。上游的服务、目录和代理权限不在此运行。
+
+## P12-W09 · 2026-12-23
+
+- A0376 · `corporate-legal/skills/closing-checklist/SKILL.md`（commit `4a6c651889c97cc9140580363c73e0eb17379c2b`，Apache-2.0）→ `closing-checklist.md`。
+- 唯一删改：将第 14 行宿主绝对路径 `Read ~/.claude/plugins/config/diligence/corporate-legal/deals/[code]/closing-checklist.yaml and use the modes below.` 替换为 `清单文件由 cases 交割区提供，路径见当前 matter。`；其余方法段原样保留。沿用本目录 `LICENSE.txt`（Apache-2.0）。
+

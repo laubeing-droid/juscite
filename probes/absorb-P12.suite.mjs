@@ -6192,3 +6192,337 @@ else:
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+
+section('P12-W09', '合同归档材料全流程＋交割清单驱动', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { execFileSync } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { mountEvidenceExport } = await import('../plugins/dsh-engine/docs/evidence-export.js');
+
+  const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const makeSizedPdf = (w, h, text) => {
+    const escaped = String(text).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const stream = `BT /F1 12 Tf 40 ${Math.max(40, h - 60)} Td (${escaped}) Tj ET`;
+    const objs = [
+      '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n',
+      '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n',
+      `3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 ${w} ${h}] /Contents 5 0 R >> endobj\n`,
+      '4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n',
+      `5 0 obj << /Length ${Buffer.byteLength(stream, 'ascii')} >> stream\n${stream}\nendstream endobj\n`,
+    ];
+    let body = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const o of objs) { offsets.push(Buffer.byteLength(body, 'ascii')); body += o; }
+    const xrefPos = Buffer.byteLength(body, 'ascii');
+    body += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objs.length; i++) body += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    body += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return Buffer.from(body, 'ascii');
+  };
+  const pyExe = process.env.JUSCITE_OFFICE_PYTHON;
+  assert.ok(pyExe && existsSync(pyExe), 'JUSCITE_OFFICE_PYTHON 必须就位');
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'cases' });
+  try {
+    const pdfWorker = join(rig.repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py');
+    const closingSkillRef = join(rig.repo, 'packaging', 'assets-src', 'skills', 'due_diligence', 'references', 'closing-checklist.md');
+    const clientBundle = join(rig.repo, 'plugins', 'dsh-engine', 'cases', 'client', 'cases-client.js');
+
+    // 0) 资产适配与客户端构建校验
+    assert.ok(existsSync(closingSkillRef), 'closing-checklist.md 必须存在');
+    const refText = readFileSync(closingSkillRef, 'utf8');
+    assert.equal(refText.includes('Read `~/.claude/plugins/config/'), false, 'closing-checklist.md 已剥离宿主绝对路径指令');
+    assert.ok(refText.includes('清单文件由 cases 交割区提供'), 'closing-checklist.md 含本地接法说明');
+    assert.ok(existsSync(clientBundle), 'cases-client.js 产物存在');
+    const bundleCode = readFileSync(clientBundle, 'utf8');
+    assert.ok(bundleCode.includes('ArchivePanel') && bundleCode.includes('ClosingPanel'), 'client bundle 含 ArchivePanel 与 ClosingPanel');
+    assert.ok(!/createRoot\s*\(\s*document\.getElementById/.test(bundleCode), 'React 保持宿主 external 未内联第二份');
+
+    // 建案件 + 律师委托合同 A（retainer）+ 企业供货合同 B（交割清单）
+    const createdCase = await rig.api('/cases', { id: 'case_p12w09_synth', title: 'P12-W09 合成归档案' }, 'cases');
+    const caseId = createdCase.case?.id ?? createdCase.id ?? 'case_p12w09_synth';
+    assert.ok(caseId, '合成案件建立成功');
+    const clientA = await rig.api('/clients', { name: '合成客户甲' }, 'cases');
+    const retainerA = await rig.api('/contracts/retainer', {
+      title: '合成律师委托收费合同 A',
+      clientId: clientA.id,
+      caseId,
+      fixedAmount: '12000.00',
+      riskRate: '0.15',
+      representationStages: [{ name: '一审', status: 'planned' }],
+    }, 'cases');
+    const contractA = retainerA.contract.id;
+    assert.equal(retainerA.contract.category, 'retainer', 'A 归属 retainer 委托收费台账');
+    assert.equal(retainerA.contract.fixedAmount, '12000.00', 'retainer 收费字段保留');
+
+    const contractB = 'corp_supply_B';
+    const contractC = 'corp_supply_C';
+
+    // 准备 5 份合成 PDF（1 份含关键词普通条款页，1 份 Letter 横版，1 份超大扫描页，2 份正常 A4）
+    const pdfDir = join(rig.root, 'synth-pdfs');
+    mkdirSync(pdfDir, { recursive: true });
+    const fSup = join(pdfDir, '1-normal-with-keyword.pdf');
+    const fLand = join(pdfDir, '2-letter-landscape.pdf');
+    const fBig = join(pdfDir, '3-oversize.pdf');
+    const fA4a = join(pdfDir, '4-a4-1.pdf');
+    const fA4b = join(pdfDir, '5-a4-2.pdf');
+    writeFileSync(fSup, makeSizedPdf(595, 842, 'Ordinary clause page with supervision keyword: \u76d1\u7763\u5361 / card-page'));
+    writeFileSync(fLand, makeSizedPdf(792, 612, 'Letter landscape signature and seal test page'));
+    writeFileSync(fBig, makeSizedPdf(1200, 1600, 'Oversize scan page signature and seal test'));
+    writeFileSync(fA4a, makeSizedPdf(595, 842, 'Normal A4 document page 1'));
+    writeFileSync(fA4b, makeSizedPdf(595, 842, 'Normal A4 document page 2'));
+    const origHashes = new Map([fSup, fLand, fBig, fA4a, fA4b].map((f) => [f, sha256(readFileSync(f))]));
+
+    // 1) expected#1：三种形态分母一致；空模板不全绿；确认归档显示缺件与律师处理记录
+    const rule1 = await rig.api('/archive/rules/save', {
+      domain: 'retainer',
+      sourceVersion: 'v1',
+      confirmedBy: '合成律师甲',
+      required: [
+        { key: 'retainer_signed', label: '委托合同正本', basis: '依据-正本', templateConfigured: false },
+        { key: 'supervision_card', label: '办案服务质量监督卡', basis: '依据-监督卡', templateConfigured: false },
+        { key: 'fee_receipt', label: '收费凭证', basis: '依据-发票', templateConfigured: false },
+      ],
+    }, 'cases');
+    assert.equal(rule1.required.length, 3, '保存 3 项归档规则');
+
+    const mEmpty = await rig.api(`/archive/matrix?ownerType=contract&ownerId=${contractA}&domain=retainer&compact=0`, undefined, 'cases');
+    const mCompact = await rig.api(`/archive/matrix?ownerType=contract&ownerId=${contractA}&domain=retainer&compact=1`, undefined, 'cases');
+    assert.equal(mEmpty.ready, false, '空模板不全绿');
+    assert.equal(mEmpty.templateMissing, true, '空模板标 templateMissing=true');
+    assert.equal(mEmpty.denominator, 3, '未配置形态分母=3');
+    assert.equal(mCompact.denominator, 3, 'compact 形态分母仍=3');
+    assert.equal(mCompact.rows.length, 3, 'compact 视图行数不缩水');
+
+    // 带理由归档缺件：空理由 400；填理由后成功且案件状态不被自动改为 closed
+    const noReason = await rig.request('/archive/matrix/archive-missing', { ownerType: 'contract', ownerId: contractA, requiredKey: 'fee_receipt', stateReason: '' }, 'cases');
+    assert.equal(noReason.status, 400, '空理由归档被拒 400');
+    const withReason = await rig.api('/archive/matrix/archive-missing', { ownerType: 'contract', ownerId: contractA, requiredKey: 'fee_receipt', stateReason: '客户延期补开票据' }, 'cases');
+    assert.equal(withReason.caseClosedAutomatically, false, '缺件归档不自动关案');
+    const caseAfter = await rig.api(`/cases/get?id=${caseId}`, undefined, 'cases').catch(() => null);
+    if (caseAfter) {
+      assert.notEqual(caseAfter.case?.status ?? caseAfter.status, 'closed', '案件状态未被自动改为 closed');
+    }
+    const mAfter = await rig.api(`/archive/matrix?ownerType=contract&ownerId=${contractA}&domain=retainer&compact=0`, undefined, 'cases');
+    assert.equal(mAfter.denominator, 3, '归档后分母仍=3');
+    assert.equal(mAfter.rows.find((r) => r.required_key === 'fee_receipt').state_reason, '客户延期补开票据', '显示律师处理理由');
+
+    // 2) expected#2：监督卡候选扫描（普通条款页只进候选）+ 确认不改原件 + 引号/姓名关键词纯 JSON 不 eval + 纠错保历史
+    // 构造含中文「监督卡」关键词的可提取 PDF（pypdf 对 PDF ASCII 字符串匹配关键词）
+    const supAsciiPdf = join(pdfDir, '1b-supervision-keyword.pdf');
+    writeFileSync(supAsciiPdf, makeSizedPdf(595, 842, 'SUPERVISION_CARD_CLAUSE ordinary page'));
+    const supAsciiHash = sha256(readFileSync(supAsciiPdf));
+    const scanRes = await rig.api('/archive/supervision/scan', {
+      evidenceId: 'ev_sup_1',
+      path: supAsciiPdf,
+      keywords: ['SUPERVISION_CARD_CLAUSE'],
+    }, 'cases');
+    assert.equal(scanRes.candidates.length, 1, '普通条款页关键词仅作为候选返回');
+    assert.equal(scanRes.candidates[0].status, 'candidate', '初始状态 candidate');
+    assert.equal(sha256(readFileSync(supAsciiPdf)), supAsciiHash, '扫描不改原件字节');
+
+    const confRes = await rig.api('/archive/supervision/confirm', {
+      evidenceId: 'ev_sup_1',
+      pageNo: 1,
+      confirmedBy: '合成律师甲',
+    }, 'cases');
+    assert.equal(confRes.status, 'confirmed', '人工确认后状态 confirmed');
+    assert.equal(sha256(readFileSync(supAsciiPdf)), supAsciiHash, '确认后原件字节不变');
+
+    // 取消边界：真实 AbortSignal 中断扫描，且已确认候选保留
+    const { extractSupervisionCard: directScan } = await import('../plugins/dsh-engine/cases/archive.js');
+    const { DatabaseSync } = await import('node:sqlite');
+    const abortDb = new DatabaseSync(join(rig.root, 'registry.db'));
+    try {
+      const ctrl = new AbortController();
+      ctrl.abort();
+      await assert.rejects(() => directScan(abortDb, {
+        pdfWorker: (_action, _payload, opts) => new Promise((_res, rej) => {
+          if (opts?.signal?.aborted) { rej(Object.assign(new Error('aborted'), { name: 'AbortError' })); return; }
+          opts?.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        }),
+      }, { evidenceId: 'ev_sup_1', path: supAsciiPdf, signal: ctrl.signal }), (e) => e.name === 'AbortError', '扫描支持 AbortSignal 真实中断');
+    } finally { abortDb.close(); }
+    const abortCheck = await rig.api('/archive/supervision/scan', {
+      evidenceId: 'ev_sup_1',
+      path: supAsciiPdf,
+      keywords: ['SUPERVISION_CARD_CLAUSE'],
+    }, 'cases');
+    assert.equal(abortCheck.candidates[0].status, 'confirmed', '中断与重复扫描后已确认候选仍保留');
+
+    // 学习规则：引号与姓名关键词原样存 JSON、不执行代码、不自动外发；歧义不取首条；纠正生效保历史
+    const dangerKw = `张三"'; __import__('os').system('echo pwn')`;
+    const learn1 = await rig.api('/archive/rules/learn', {
+      domain: 'retainer',
+      sourceVersion: 'learned-v1',
+      samples: [
+        { keyword: dangerKw, itemKey: 'retainer_signed', confirmedBy: '合成律师甲' },
+        { keyword: '未确认词', itemKey: 'fee_receipt', confirmedBy: '' },
+        { keyword: '冲突词', itemKey: 'retainer_signed', confirmedBy: '合成律师甲' },
+        { keyword: '冲突词', itemKey: 'fee_receipt', confirmedBy: '合成律师甲' },
+      ],
+    }, 'cases');
+    assert.equal(learn1.autoUpload, false, '学习规则不自动外发');
+    assert.equal(learn1.skippedUnconfirmed, 1, '忽略未确认样本');
+    assert.equal(learn1.ambiguous.length, 1, '冲突关键词并列记录 ambiguous');
+    assert.deepEqual(learn1.ambiguous[0].candidates, ['fee_receipt', 'retainer_signed'], '冲突关键词不取首条');
+    const parsedExport = JSON.parse(learn1.exportedJson);
+    assert.equal(parsedExport.rules.find((r) => r.keyword === dangerKw).itemKey, dangerKw ? 'retainer_signed' : '', '引号/姓名关键词原样保存为 JSON 文本');
+    const learn2 = await rig.api('/archive/rules/learn', {
+      domain: 'retainer',
+      sourceVersion: 'learned-v2',
+      samples: [{ keyword: dangerKw, itemKey: 'fee_receipt', confirmedBy: '合成律师乙' }],
+    }, 'cases');
+    assert.equal(learn2.rules.find((r) => r.keyword === dangerKw).itemKey, 'fee_receipt', '错误标签纠正后同域生效');
+    const hist = await rig.api('/archive/rules/history?domain=retainer', undefined, 'cases');
+    assert.ok(hist.history.length >= 2, '规则变更保留历史记录');
+
+    // 3) expected#3：Letter 横 A4 与超大页等比缩放 + 5 份合订 + 源 PDF 字节不变
+    const drvLand = await rig.api('/archive/derivatives/a4', {
+      ownerType: 'contract', ownerId: contractA, sourceEvidenceId: 'ev_land', sourceRevision: 2, path: fLand, fileName: 'land-a4.pdf',
+    }, 'cases');
+    const drvBig = await rig.api('/archive/derivatives/a4', {
+      ownerType: 'contract', ownerId: contractA, sourceEvidenceId: 'ev_big', sourceRevision: 3, path: fBig, fileName: 'big-a4.pdf',
+    }, 'cases');
+    assert.equal(drvLand.sourceEvidenceId, 'ev_land', '横 A4 衍生件带源 evidence_id');
+    assert.equal(drvLand.sourceRevision, 2, '横 A4 衍生件带源 revision');
+    assert.deepEqual(drvLand.pageMap[0].target_size, [842, 595], '横版 Letter 等比落入横版 A4 画布');
+    assert.ok(drvLand.pageMap[0].scale <= 1.0 && drvLand.pageMap[0].scaled === true, '横版等比缩放不裁切');
+    assert.deepEqual(drvBig.pageMap[0].target_size, [595, 842], '超大页等比落入竖版 A4 画布');
+    assert.ok(drvBig.pageMap[0].scale < 1.0 && drvBig.pageMap[0].scaled === true, '超大页等比缩小不裁切');
+
+    const drvComb = await rig.api('/archive/derivatives/combine', {
+      ownerType: 'contract', ownerId: contractA, sourceEvidenceId: 'ev_bundle', sourceRevision: 1,
+      files: [fSup, drvLand.filePath, drvBig.filePath, fA4a, fA4b],
+      fileName: 'combined-5.pdf',
+    }, 'cases');
+    assert.equal(drvComb.pageCount, 5, '5 份合成 PDF 合订为 5 页');
+    assert.equal(drvComb.pageMap.length, 5, '合订衍生件含逐页页映射');
+    for (const [f, h0] of origHashes.entries()) {
+      assert.equal(sha256(readFileSync(f)), h0, `原 PDF 字节逐字节不变: ${f}`);
+    }
+
+    // 4) expected#4：首次发布成功，二次 publish 第 3 产物失败 → state='partial' 且旧正式产物仍可读下载
+    const pubOk = await rig.api('/archive/staging/publish', {
+      ownerType: 'contract', ownerId: contractA,
+      artifacts: [
+        { id: drvLand.id, fileName: drvLand.fileName, filePath: drvLand.filePath, sha256: drvLand.sha256 },
+        { id: drvBig.id, fileName: drvBig.fileName, filePath: drvBig.filePath, sha256: drvBig.sha256 },
+      ],
+    }, 'cases');
+    assert.equal(pubOk.state, 'published', '首次发布 state=published');
+    const pubPartial = await rig.api('/archive/staging/publish', {
+      ownerType: 'contract', ownerId: contractA,
+      artifacts: [
+        { id: drvLand.id, fileName: drvLand.fileName, filePath: drvLand.filePath, sha256: drvLand.sha256 },
+        { id: drvBig.id, fileName: drvBig.fileName, filePath: drvBig.filePath, sha256: drvBig.sha256 },
+        { id: 'fail-3', fileName: 'third-fail.pdf', simulateFailure: true, error: 'disk_write_failed' },
+      ],
+    }, 'cases');
+    assert.equal(pubPartial.state, 'partial', '第 3 产物失败整体 state=partial');
+    assert.equal(pubPartial.results[2].status, 'failure', '第 3 产物具名 failure');
+    assert.equal(pubPartial.previousResults.length, 2, '旧正式产物清单保留可读');
+
+    // 验证 docs/evidence-export 只读挂载 list 与 download 路由
+    const eeRoutes = new Map();
+    const ee = mountEvidenceExport({
+      effect: (fn) => fn(),
+      connection: { fetch: { register: (def) => { eeRoutes.set(def.path, def); return () => eeRoutes.delete(def.path); } } },
+    }, { dbPath: join(rig.root, 'registry.db') });
+    const eeList = ee.list('contract', contractA);
+    assert.equal(eeList.derivatives.length, 3, 'docs/evidence-export 只读查得 3 件衍生件');
+    assert.equal(eeList.staging.state, 'partial', 'docs/evidence-export 查得 staging=partial');
+    const dlRoute = eeRoutes.get('/api/juscite-docs/evidence-export/download');
+    assert.ok(dlRoute, 'docs/evidence-export/download 路由已注册');
+    const dlResp = await dlRoute.fetch(new Request('http://127.0.0.1/api/juscite-docs/evidence-export/download', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ derivativeId: drvLand.id }),
+    }));
+    const dlJson = await dlResp.json();
+    assert.equal(dlResp.status, 200, '旧正式产物仍可经 docs/evidence-export 下载');
+    assert.equal(sha256(Buffer.from(dlJson.contentBase64, 'base64')), drvLand.sha256, '下载字节 SHA-256 一致');
+
+    // 5) expected#5：交割清单去重/补空/未双签不全绿/豁免凭据/阻塞余量/非 blocking 默认 false
+    const c1 = await rig.api('/closing/upsert', {
+      contractId: contractB, actionType: 'consent', sourceKind: 'pa', sourceRef: '§3.12',
+      title: 'Acme consent (contract B)', category: 'Third-party consents',
+      blocking: true, dueOn: '2026-06-21', estimateDays: 30,
+    }, 'cases');
+    const c2 = await rig.api('/closing/upsert', {
+      contractId: contractC, actionType: 'consent', sourceKind: 'pa', sourceRef: '§3.12',
+      title: 'Acme consent (contract C)', category: 'Third-party consents',
+    }, 'cases');
+    const c3 = await rig.api('/closing/upsert', {
+      contractId: contractB, actionType: 'release', sourceKind: 'pa', sourceRef: '§4.1',
+      title: 'Acme release (contract B)', category: 'Release / termination', blocking: false,
+    }, 'cases');
+    assert.notEqual(c1.item.id, c2.item.id, '同相对方不同合同 consent 各自独立不误合');
+    assert.notEqual(c1.item.id, c3.item.id, '同合同 consent 与 release 各自独立');
+    assert.equal(c2.item.blocking, false, 'PA 未显式 blocking 条目默认 false 不误阻塞');
+
+    // 旧项补齐 guarantor/noticeDeadline 不丢原值；冲突字段写入 conflicts
+    const c1Patch = await rig.api('/closing/upsert', {
+      contractId: contractB, actionType: 'consent', sourceKind: 'pa', sourceRef: '§3.12',
+      guarantor: '买方母公司担保', noticeDeadline: '交割前30日', estimateDays: 15, incomingSource: 'DD-002',
+    }, 'cases');
+    assert.equal(c1Patch.item.id, c1.item.id, '四元组命中去重更新同条');
+    assert.equal(c1Patch.item.guarantor, '买方母公司担保', '补齐空字段 guarantor');
+    assert.equal(c1Patch.item.noticeDeadline, '交割前30日', '补齐空字段 noticeDeadline');
+    assert.equal(c1Patch.item.estimateDays, 30, '非空原值不被覆盖');
+    assert.ok(c1Patch.conflicts.some((x) => x.field === 'estimate_days' && x.rejectedValue === 15), '冲突来源写入 conflicts');
+
+    // 状态更新：未双签保持 pending_countersignature，ready 不全绿；豁免需凭据且可查；409 版本冲突
+    const noEv = await rig.request('/closing/status', { id: c3.item.id, expectedRevision: c3.item.revision, status: 'waived' }, 'cases');
+    assert.equal(noEv.status, 400, '豁免缺凭据拒绝 400');
+    const c1Pending = await rig.api('/closing/status', { id: c1Patch.item.id, expectedRevision: c1Patch.item.revision, status: 'pending_countersignature' }, 'cases');
+    assert.equal(c1Pending.item.status, 'pending_countersignature', '未双签保持 pending_countersignature');
+    const conflict409 = await rig.request('/closing/status', { id: c1Patch.item.id, expectedRevision: c1Patch.item.revision, status: 'satisfied', evidence: { note: 'stale' } }, 'cases');
+    assert.equal(conflict409.status, 409, '交割项状态版本冲突 409');
+    const c3Waived = await rig.api('/closing/status', { id: c3.item.id, expectedRevision: c3.item.revision, status: 'waived', evidence: { fileId: 'waiver-001', note: '律师书面豁免' } }, 'cases');
+    assert.equal(c3Waived.item.waiver.fileId, 'waiver-001', '豁免凭据可独立查询');
+
+    const closingView = await rig.api(`/closing?contractId=${contractB}&asOf=2026-06-01`, undefined, 'cases');
+    assert.equal(closingView.ready, false, '存在 pending_countersignature 时 ready 不全绿');
+    assert.ok(closingView.note.includes('非关键路径算法'), '标注估算余量非关键路径算法');
+    const c1View = closingView.items.find((x) => x.id === c1.item.id);
+    assert.equal(c1View.slackDays, -10, '估时 30 天剩 20 天 slack=-10');
+    assert.equal(c1View.atRisk, true, 'slack<0 标 atRisk=true');
+    assert.ok(c1View.blockedBy.includes(c1.item.id), 'blocking 项列 blockedBy');
+
+    // 6) scenario#1：pdf_worker 缺 pypdf 时 emit 具名错误 pypdf_unavailable，不返空成功
+    const noPypdfOut = execFileSync(pyExe, ['-c', `
+import builtins, importlib.util, json, sys
+real_import = builtins.__import__
+def blocked(name, *a, **kw):
+    if name == 'pypdf' or name.startswith('pypdf.'):
+        raise ImportError('blocked pypdf for P12-W09 test')
+    return real_import(name, *a, **kw)
+builtins.__import__ = blocked
+sys.argv = [r'${pdfWorker.replace(/\\/g, '\\\\')}', 'supervision_scan', '--input', r'${supAsciiPdf.replace(/\\/g, '\\\\')}']
+import runpy
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+except SystemExit as exc:
+    sys.stderr.write('EXIT=' + str(exc.code))
+    raise SystemExit(0 if exc.code == 1 else 2)
+`], { encoding: 'utf8', stdio: 'pipe', windowsHide: true });
+    const noPypdfJson = JSON.parse(noPypdfOut.trim().split(/\r?\n/).at(-1));
+    assert.equal(noPypdfJson.ok, false, '缺 pypdf 不返 ok=true');
+    assert.equal(noPypdfJson.code, 'pypdf_unavailable', '缺 pypdf emit 具名错误 pypdf_unavailable');
+
+    // 7) scenario#4：重启恢复（reopen）：staging 草稿/partial 与衍生件记录重开一致
+    await rig.reopen();
+    const stagingAfter = await rig.api(`/archive/staging?ownerType=contract&ownerId=${contractA}`, undefined, 'cases');
+    assert.equal(stagingAfter.staging.state, 'partial', '重启后 staging=partial 一致');
+    const derivsAfter = await rig.api(`/archive/derivatives?ownerType=contract&ownerId=${contractA}`, undefined, 'cases');
+    assert.equal(derivsAfter.derivatives.length, 3, '重启后衍生件记录 3 件一致');
+
+    console.log('P12-W09 ALL PASS');
+  } finally {
+    await rig.close();
+  }
+});

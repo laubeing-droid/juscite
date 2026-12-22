@@ -35,6 +35,7 @@
     "entity-compliance.js",
     "entity-report.py",
     "contracts.js",
+    "archive.js",
     "execution.js",
     "playbooks.js",
     "investigations.js",
