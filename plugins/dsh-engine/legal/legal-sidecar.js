@@ -46,13 +46,24 @@ async function legalLeaf(args, { home, signal, request }) {
       })
       input.end(JSON.stringify(request), 'utf8')
     }
-    return JSON.parse((await child).stdout)
+    const rawStdout = (await child).stdout
+    try {
+      return JSON.parse(rawStdout)
+    } catch {
+      throw auditError('legal-sidecar_cli_error', 'legal-sidecar CLI 返回非有效 JSON', 502)
+    }
   } catch (error) {
-    if (error.code === 'legal-sidecar_python_unavailable' || error.name === 'AbortError') throw error
+    if (error.code === 'legal-sidecar_python_unavailable' || error.code === 'legal-sidecar_cli_error' || error.name === 'AbortError') throw error
+    if (error.killed && error.signal) {
+      throw auditError('legal-sidecar_cli_timeout', 'legal-sidecar CLI 执行超时并已终止进程', 504)
+    }
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      throw auditError('legal-sidecar_cli_error', 'legal-sidecar CLI 输出或 stderr 超限', 502)
+    }
     const missing = /(?:ModuleNotFoundError|ImportError): ([^\r\n]*)/.exec(error.stderr ?? '')
     if (missing) throw auditError('legal-sidecar_python_dependency_missing', 'Office Python 依赖缺失：' + missing[1], 503)
-    const diagnostic = (error.stderr ?? '').trim().split(/\r?\n/).at(-1) ?? ''
-    const detail = /^[\w.]+(?:Error|Exception): /.test(diagnostic) ? diagnostic : 'legal-sidecar 法律作业未完成'
+    const diagnostic = (error.stderr ?? '').replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '<REDACTED_KEY>').trim().split(/\r?\n/).at(-1) ?? ''
+    const detail = /^(?:[\w.]+(?:Error|Exception): |legal-sidecar: )/.test(diagnostic) ? diagnostic : 'legal-sidecar 法律作业未完成'
     const publicDetail = [home, here].reduce((message, path) => message
       .replaceAll(path, '<受管目录>')
       .replaceAll(path.replaceAll('\\', '/'), '<受管目录>'), detail)
@@ -143,7 +154,7 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
     }
     return { inputId, sourceRoot, manifestPath, overlayPath: hasOverlay ? overlayPath : null, manifestSha256, overlaySha256, manifestBytes, overlayBytes, missing, changes }
   }
-  async function publish({ inputId, releaseId }, context, activate) {
+  async function publish({ inputId, releaseId, allowNeedsOcr }, context, activate) {
     if (publishing || reviewing) throw auditError('legal-sidecar_publish_in_progress', '已有发布操作在运行', 409)
     publishing = true
     try {
@@ -153,17 +164,20 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
       await trustedPath(home, releases)
       const snapshot = await mkdtemp(join(home, 'build-input-'))
       let id
+      let report = null
       try {
         const manifest = join(snapshot, 'manifest.json')
         await writeFile(manifest, input.manifestBytes)
         const args = ['build', '--source-root', input.sourceRoot, '--manifest', manifest, '--output-root', releases, '--pdf-fallback', 'off']
+        if (allowNeedsOcr === true && !activate) args.push('--allow-needs-ocr')
         if (input.overlayBytes) {
           const overlay = join(snapshot, 'overlay.json')
           await writeFile(overlay, input.overlayBytes)
           args.push('--review-overlay', overlay)
         }
         const built = await runLeaf(args, options(context?.signal))
-        id = built.report?.release_id
+        report = built.report ?? null
+        id = report?.release_id
         if (!releasePattern.test(id ?? '')) throw auditError('legal-sidecar_invalid_release', '无法确认构建版本', 422)
         const records = join(home, 'release-inputs')
         await mkdir(records, { recursive: true })
@@ -185,7 +199,8 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
         await rm(snapshot, { recursive: true, force: true })
       }
       return { status: activate ? 'active' : 'built', releaseId: id, inputId,
-        manifestSha256: input.manifestSha256, overlaySha256: input.overlaySha256, changes: input.changes }
+        manifestSha256: input.manifestSha256, overlaySha256: input.overlaySha256, changes: input.changes,
+        ...(report ? { report } : {}) }
     } finally { publishing = false }
   }
   async function activeRelease() {
@@ -281,12 +296,109 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
     return { ...result, available: true, release_id: active }
   }
 
+  async function resolveReleaseDb(releaseId) {
+    if (releaseId !== undefined && releaseId !== null) {
+      if (!releasePattern.test(releaseId)) throw auditError('legal-sidecar_invalid_release', '发布版本 ID 格式非法')
+      const db = join(releases, releaseId, 'legal-sidecar.sqlite3')
+      await trustedPath(home, db)
+      return { releaseId, db }
+    }
+    const active = await activeRelease()
+    if (!active) return null
+    return { releaseId: active, db: join(releases, active, 'legal-sidecar.sqlite3') }
+  }
+
+  async function verifySignature(input = {}, context) {
+    if (input?.privateKey || input?.private_key || input?.keyFile || input?.key_file) {
+      throw auditError('legal-sidecar_private_key_forbidden', '验签接口不接受私钥或签名密钥文件', 400)
+    }
+    const { catalogPath, signaturePath, trustStorePath } = input
+    if (typeof catalogPath !== 'string' || !catalogPath.trim() || catalogPath.includes('\0')) {
+      throw auditError('legal-sidecar_invalid_input', '须指定有效的目录文件路径')
+    }
+    const args = ['verify-signature', '--catalog', catalogPath]
+    if (signaturePath !== undefined && signaturePath !== null) {
+      if (typeof signaturePath !== 'string' || !signaturePath.trim() || signaturePath.includes('\0')) {
+        throw auditError('legal-sidecar_invalid_input', '签名文件路径无效')
+      }
+      args.push('--signature', signaturePath)
+    }
+    if (trustStorePath !== undefined && trustStorePath !== null) {
+      if (typeof trustStorePath !== 'string' || !trustStorePath.trim() || trustStorePath.includes('\0')) {
+        throw auditError('legal-sidecar_invalid_input', '信任库文件路径无效')
+      }
+      args.push('--trust-store', trustStorePath)
+    }
+    context?.signal?.throwIfAborted()
+    return runLeaf(args, options(context?.signal))
+  }
+
+  async function capabilities({ release_id, segment_id, as_of, duties } = {}, context) {
+    if (typeof segment_id !== 'string' || !segment_id || segment_id.length > 128) {
+      throw auditError('legal-sidecar_query_invalid', 'capabilities 需要合法 segment_id')
+    }
+    if (as_of != null && !dateValid(as_of)) {
+      throw auditError('legal-sidecar_query_invalid', 'capabilities as_of 日期格式非法')
+    }
+    if (duties !== undefined && (!Array.isArray(duties) || duties.length > 32 || duties.some(d => typeof d !== 'string' || !d.trim() || d.length > 100))) {
+      throw auditError('legal-sidecar_query_invalid', 'capabilities duties 清单非法')
+    }
+    const target = await resolveReleaseDb(release_id)
+    if (!target) return { available: false, reason: 'legal-sidecar_release_unavailable' }
+    context?.signal?.throwIfAborted()
+    const result = await runLeaf(['capabilities', '--db', target.db], {
+      ...options(context?.signal),
+      request: { segment_id, ...(as_of != null ? { as_of } : {}), ...(duties !== undefined ? { duties } : {}) },
+    })
+    return { ...result, available: true }
+  }
+
+  async function challengeBuild({ release_id, query, purpose, as_of, limit, max_chars, document_types } = {}, context) {
+    if (typeof query !== 'string' || !query.trim() || query.length > 8000 ||
+        (purpose !== undefined && typeof purpose !== 'string') ||
+        (as_of != null && !dateValid(as_of)) ||
+        (limit !== undefined && !Number.isSafeInteger(limit)) ||
+        (max_chars !== undefined && !Number.isSafeInteger(max_chars)) ||
+        (document_types !== undefined && (!Array.isArray(document_types) || document_types.length > 8 || document_types.some(v => typeof v !== 'string' || v.length > 80)))) {
+      throw auditError('legal-sidecar_query_invalid', 'challenge-build 参数不合法')
+    }
+    const target = await resolveReleaseDb(release_id)
+    if (!target) return { available: false, reason: 'legal-sidecar_release_unavailable' }
+    context?.signal?.throwIfAborted()
+    const result = await runLeaf(['challenge-build', '--db', target.db], {
+      ...options(context?.signal),
+      request: { query, purpose, as_of, limit, max_chars, document_types },
+    })
+    return { ...result, available: true }
+  }
+
+  async function challengeReplay({ release_id, trace, query_snapshot, expected_as_of } = {}, context) {
+    if (!trace || typeof trace !== 'object' || Array.isArray(trace)) {
+      throw auditError('legal-sidecar_query_invalid', 'challenge-replay 需要 trace JSON 对象')
+    }
+    if (expected_as_of != null && !dateValid(expected_as_of)) {
+      throw auditError('legal-sidecar_query_invalid', 'challenge-replay expected_as_of 日期格式非法')
+    }
+    const target = await resolveReleaseDb(release_id)
+    if (!target) return { available: false, reason: 'legal-sidecar_release_unavailable' }
+    context?.signal?.throwIfAborted()
+    const result = await runLeaf(['challenge-replay', '--db', target.db], {
+      ...options(context?.signal),
+      request: { trace, ...(query_snapshot !== undefined ? { query_snapshot } : {}), ...(expected_as_of != null ? { expected_as_of } : {}) },
+    })
+    return { ...result, available: true }
+  }
+
   return {
     search: (input, context) => research('research', input, context),
     getSegment: (input, context) => research('get-segment', input, context),
     verifySegment: (input, context) => research('verify-segment', input, context),
     verifyRelease: (input, context) => research('verify-release', input, context),
     queryPlan: (input, context) => research('query-plan', input, context),
+    verifySignature,
+    capabilities,
+    challengeBuild,
+    challengeReplay,
     async inputs() {
       await mkdir(home, { recursive: true })
       await trustedPath(home, home)
@@ -410,5 +522,77 @@ export function mountlegal-sidecar(ctx, { db } = {}) {
     execute: (args, exec) => evidenceGraph(args ?? {}, { signal: exec?.signal }),
     presentCall: () => ({ card: 'generic', title: '证据引用图', kind: 'read' }),
   }))
-  return { evidenceGraph }
+  // P13-W171（A0255/A0197/A0194/A0257）：五件 legal-sidecar 法源证据链工具（复用同一 service 实例；无私钥入参）。
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_build_release',
+    description: '从已登记的法源清单构建不可变法律 release（字节级 manifest 与 build report）；不自动激活。',
+    policy: 'on-request',
+    parameters: {
+      inputId: { type: 'string', required: true, description: '受管 inbox 内的法源输入编号。' },
+      allowNeedsOcr: { type: 'boolean', description: '显式允许构建含需 OCR 页的候选 release（该版本仍禁止激活）。' },
+    },
+    execute: (args, exec) => service.build(args ?? {}, { signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '构建法源 release', kind: 'other' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_activate_release',
+    description: '校验并激活指定不可变法律 release；含需 OCR 或坏段时拒绝激活且原 ACTIVE 不变。',
+    policy: 'on-request',
+    parameters: {
+      inputId: { type: 'string', required: true, description: '受管 inbox 内的法源输入编号。' },
+      releaseId: { type: 'string', required: true, description: '待激活的 release ID（lawrel_...）。' },
+    },
+    execute: (args, exec) => service.activate(args ?? {}, { signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '激活法源 release', kind: 'other' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_verify_signature',
+    description: '离线验证法源目录的 Ed25519 分离签名与受信公钥库（不接受私钥；通过仅代表发布者/字节身份，不代表法效准确）。',
+    policy: 'auto',
+    parameters: {
+      catalogPath: { type: 'string', required: true, description: '待验目录文件路径。' },
+      signaturePath: { type: 'string', description: '分离签名文件路径（缺省为 <catalogPath>.sig）。' },
+      trustStorePath: { type: 'string', description: '受信公钥库 JSON 路径（缺省为随包官方信任库）。' },
+    },
+    execute: (args, exec) => service.verifySignature(args ?? {}, { signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '验签法源目录', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_capabilities',
+    description: '从已验证 release 读取法源段的六面证据能力与义务缺口（OCR 未复核标 review_required，超 reviewed_on 标 unverified，不代表法律准确）。',
+    policy: 'auto',
+    parameters: {
+      segment_id: { type: 'string', required: true, description: '法源段 ID（seg_...）。' },
+      release_id: { type: 'string', description: '指定 release ID（缺省使用当前 ACTIVE）。' },
+      as_of: { type: 'string', description: '评估日期 YYYY-MM-DD。' },
+      duties: { type: 'array', description: '待检查义务清单（如 primary_rule、temporal_status_version）。', items: { type: 'string' } },
+    },
+    execute: (args, exec) => service.capabilities(args ?? {}, { signal: exec?.signal }),
+    presentCall: () => ({ card: 'generic', title: '法源证据能力', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal-sidecar_challenge',
+    description: '对已验证 release 构建（mode=build）或回放（mode=replay）七类确定性挑战轨迹；仅表达取证谓词/未决，法律判断 UNKNOWN。',
+    policy: 'on-request',
+    parameters: {
+      mode: { type: 'string', required: true, enum: ['build', 'replay'], description: 'build 或 replay。' },
+      release_id: { type: 'string', description: '指定 release ID（缺省使用当前 ACTIVE）。' },
+      query: { type: 'string', description: 'mode=build 时的检索查询词。' },
+      purpose: { type: 'string', description: 'mode=build 时的检索目的。' },
+      as_of: { type: 'string', description: 'mode=build 时的评估日期 YYYY-MM-DD。' },
+      limit: { type: 'integer', description: 'mode=build 时的结果上限。' },
+      max_chars: { type: 'integer', description: 'mode=build 时的字符上限。' },
+      trace: { type: 'object', additionalProperties: true, description: 'mode=replay 时的挑战 trace 对象。' },
+      query_snapshot: { type: 'object', additionalProperties: true, description: 'mode=replay 时绑定的不可变查询快照。' },
+      expected_as_of: { type: 'string', description: 'mode=replay 时的预期评估日期 YYYY-MM-DD。' },
+    },
+    execute: (args, exec) => {
+      const { mode, ...rest } = args ?? {}
+      if (mode === 'build') return service.challengeBuild(rest, { signal: exec?.signal })
+      if (mode === 'replay') return service.challengeReplay(rest, { signal: exec?.signal })
+      throw auditError('legal-sidecar_query_invalid', 'legal-sidecar_challenge mode 须为 build 或 replay')
+    },
+    presentCall: () => ({ card: 'generic', title: '法源挑战回放', kind: 'read' }),
+  }))
+  return { evidenceGraph, service }
 }

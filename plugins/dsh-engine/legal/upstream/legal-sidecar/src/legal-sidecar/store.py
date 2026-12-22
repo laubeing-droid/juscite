@@ -1,3 +1,8 @@
+# Source: Eysn0130/legal-sidecar @ 5990687918e7b017e40da00a2c258267bc41e7f5 (Apache-2.0)
+# Original path: src/legal-sidecar/store.py
+# Changes (P13-W171 / A0255): fail closed in activate_release when
+# build-report.json marks needs_ocr or when any segment is empty or has a
+# mismatched text_sha256, keeping the previous ACTIVE pointer untouched.
 from __future__ import annotations
 
 import json
@@ -814,6 +819,29 @@ def activate_release(output_root: Path, release_id: str) -> Path:
         raise RuntimeError("legal-sidecar home and releases directory must not be symbolic links")
     database = output_root / release_id / "legal-sidecar.sqlite3"
     verify_release_artifact(database)
+    report_path = database.parent / "build-report.json"
+    try:
+        report_data = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"legal-sidecar_release_report_invalid: {report_path}") from error
+    if any(
+        isinstance(doc, dict) and bool(doc.get("needs_ocr"))
+        for doc in report_data.get("documents", [])
+    ):
+        raise RuntimeError(
+            "legal-sidecar_release_needs_ocr: release contains documents requiring OCR and cannot be activated"
+        )
+    with closing(connect_readonly(database)) as connection:
+        for row in connection.execute("SELECT segment_id, text, text_sha256 FROM segments"):
+            text = row["text"]
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or sha256_bytes(text.encode("utf-8")) != row["text_sha256"]
+            ):
+                raise RuntimeError(
+                    f"legal-sidecar_release_bad_segment: invalid segment {row['segment_id']}"
+                )
     active = var_root / "ACTIVE"
     if active.is_symlink():
         raise RuntimeError(f"legal-sidecar ACTIVE pointer must not be a symbolic link: {active}")

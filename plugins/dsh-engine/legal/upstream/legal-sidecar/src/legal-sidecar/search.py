@@ -1,3 +1,8 @@
+# Source: Eysn0130/legal-sidecar @ 5990687918e7b017e40da00a2c258267bc41e7f5 (Apache-2.0)
+# Original path: src/legal-sidecar/search.py
+# Changes (P13-W171 / A0194, A0257): classify as_of > reviewed_on as
+# unverified_metadata in evidence_capabilities; pass segment_lookup and optional
+# search_result/expected_as_of in replay_challenge_trace.
 from __future__ import annotations
 
 import json
@@ -1069,6 +1074,8 @@ class legal-sidecar:
             temporal_classification = "not_evaluated"
         elif not self.temporal_metadata_verified:
             temporal_classification = "unverified_metadata"
+        elif not self.temporal_reviewed_on or as_of > self.temporal_reviewed_on:
+            temporal_classification = "unverified_metadata"
         else:
             in_scope = (
                 (row["effective_from"] is None or row["effective_from"] <= as_of)
@@ -1145,7 +1152,13 @@ class legal-sidecar:
         except KeyError as error:
             raise KeyError(f"unknown trace_id: {trace_id}") from error
 
-    def replay_challenge_trace(self, trace: dict[str, Any]) -> dict[str, Any]:
+    def replay_challenge_trace(
+        self,
+        trace: dict[str, Any],
+        *,
+        search_result: dict[str, Any] | None = None,
+        expected_as_of: str | None = None,
+    ) -> dict[str, Any]:
         from .authoritative_challenges import replay_challenge_trace
 
         return replay_challenge_trace(
@@ -1155,6 +1168,9 @@ class legal-sidecar:
                 segment_id,
                 as_of=as_of,
             ),
+            segment_lookup=lambda segment_id: self.get(segment_id, max_chars=500),
+            search_result=search_result,
+            expected_as_of=expected_as_of,
         )
 
     def audit_citation(self, citation: dict[str, Any]) -> dict[str, Any]:

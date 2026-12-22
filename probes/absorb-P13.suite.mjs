@@ -25656,3 +25656,441 @@ section('P13-W158', '导出防篡改清单与 Ed25519 签名、下载头 RFC5987
     console.log('P13-W158 ALL PASS');
   } finally { await rig.close(); }
 })
+
+
+section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信任库、能力清单与挑战回放', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { execFileSync } = await import('node:child_process');
+  const { createHash, generateKeyPairSync, sign: cryptoSign } = await import('node:crypto');
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+
+  const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const canonicalJson = (value) => {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+    return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}';
+  };
+  const makePdf = (text) => {
+    const escaped = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const stream = `BT /F1 12 Tf 72 720 Td (${escaped}) Tj ET`;
+    const objs = [
+      '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n',
+      '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n',
+      '3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >> endobj\n',
+      '4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n',
+      `5 0 obj << /Length ${Buffer.byteLength(stream, 'ascii')} >> stream\n${stream}\nendstream endobj\n`,
+    ];
+    let body = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const o of objs) { offsets.push(Buffer.byteLength(body, 'ascii')); body += o; }
+    const xrefPos = Buffer.byteLength(body, 'ascii');
+    body += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objs.length; i++) body += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    body += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return Buffer.from(body, 'ascii');
+  };
+  const writeDocx = (pyExe, targetPath, paragraphs) => {
+    const script = [
+      'import json, sys, zipfile',
+      'from xml.sax.saxutils import escape',
+      'out, paras = sys.argv[1], json.loads(sys.argv[2])',
+      'body = "".join(f"<w:p><w:r><w:t>{escape(p)}</w:t></w:r></w:p>" for p in paras)',
+      'with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:',
+      '    z.writestr("[Content_Types].xml", \'<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>\')',
+      '    z.writestr("_rels/.rels", \'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>\')',
+      '    z.writestr("word/document.xml", \'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>\' + body + \'</w:body></w:document>\')',
+    ].join('\n');
+    execFileSync(pyExe, ['-c', script, targetPath, JSON.stringify(paragraphs)], { windowsHide: true });
+  };
+  const rehashTrace = (trace) => {
+    const copy = structuredClone(trace);
+    for (const ch of copy.challenges) {
+      const body = { ...ch };
+      delete body.witness_sha256;
+      ch.witness_sha256 = sha256(Buffer.from(canonicalJson(body), 'utf8'));
+    }
+    const tBody = { ...copy };
+    delete tBody.trace_hash;
+    delete tBody.trace_id;
+    copy.trace_hash = sha256(Buffer.from(canonicalJson(tBody), 'utf8'));
+    copy.trace_id = 'lawtrace_' + sha256(Buffer.from(copy.release_id + '\0' + copy.trace_hash, 'utf8')).slice(0, 24);
+    return copy;
+  };
+  const pyExe = process.env.JUSCITE_OFFICE_PYTHON;
+  assert.ok(pyExe && existsSync(pyExe), 'JUSCITE_OFFICE_PYTHON 必须就位');
+
+  const rig = await absorbRig({ plugins: ['legal'], toolOwner: 'juscite.bridge.juscite-legal' });
+  try {
+    // 0) 校验五件工具均已在 legal 插件挂载且策略符合要求
+    const legalTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-legal');
+    const toolMap = new Map(legalTools.map((t) => [t.name, t]));
+    assert.equal(toolMap.get('legal-sidecar_build_release')?.policy, 'on-request', 'legal-sidecar_build_release 须为 on-request');
+    assert.equal(toolMap.get('legal-sidecar_activate_release')?.policy, 'on-request', 'legal-sidecar_activate_release 须为 on-request');
+    assert.equal(toolMap.get('legal-sidecar_verify_signature')?.policy, 'auto', 'legal-sidecar_verify_signature 须为 auto');
+    assert.equal(toolMap.get('legal-sidecar_capabilities')?.policy, 'auto', 'legal-sidecar_capabilities 须为 auto');
+    assert.equal(toolMap.get('legal-sidecar_challenge')?.policy, 'on-request', 'legal-sidecar_challenge 须为 on-request');
+
+    // 准备隔离合成 inbox（宿主工具共用 <root>/runtime/legal/legal-sidecar）
+    const dlHome = join(rig.root, 'runtime', 'legal', 'legal-sidecar');
+    const inboxV1 = join(dlHome, 'inbox', 'synth-v1');
+    mkdirSync(join(inboxV1, 'sources'), { recursive: true });
+    const docxPath = join(inboxV1, 'sources', 'law.docx');
+    const pdfPath = join(inboxV1, 'sources', 'rule.pdf');
+    writeDocx(pyExe, docxPath, [
+      '中华人民共和国合成测试法',
+      '第一条 为了验证不可变法源发布构建与证据能力清单，制定本合成法规。本条仅供测试使用，不构成任何法律依据。',
+      '第二条 合成例外规则：在测试期限内出现异常情形的，应当保留原始字节记录与未决缺口说明，不得宣称法律准确。',
+    ]);
+    const nativePdfText = 'Synthetic Legal Test Regulation Article 1: This native PDF text layer contains enough ASCII characters to verify deterministic release extraction without OCR fallback in P13-W171.';
+    writeFileSync(pdfPath, makePdf(nativePdfText));
+
+    const docxBytes = readFileSync(docxPath);
+    const pdfBytes = readFileSync(pdfPath);
+    const manifestV1 = {
+      package: { name: 'synth-p13-w171', retrievedOn: '2026-06-01', reviewedOn: '2026-06-01' },
+      documents: [
+        {
+          path: 'law.docx',
+          title: '中华人民共和国合成测试法',
+          format: 'DOCX',
+          officialSource: 'https://example.invalid/synth/law',
+          byteSize: docxBytes.length,
+          sha256: sha256(docxBytes),
+          effectiveDate: '2025-01-01',
+          status: 'unverified_current',
+        },
+        {
+          path: 'rule.pdf',
+          title: '合成配套 PDF 规则',
+          format: 'PDF',
+          officialSource: 'https://example.invalid/synth/rule',
+          byteSize: pdfBytes.length,
+          sha256: sha256(pdfBytes),
+          effectiveDate: '2025-06-01',
+          status: 'unverified_current',
+        },
+      ],
+    };
+    writeFileSync(join(inboxV1, 'manifest.json'), JSON.stringify(manifestV1, null, 2));
+
+    // 1) A0255：构建 release，校验段计数、重复构建复用同 ID、改一字节生成新 ID 且旧版仍可读
+    const built1 = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v1' });
+    assert.equal(built1.status, 'built', '首次构建返回 built');
+    assert.match(built1.releaseId, /^lawrel_[0-9a-f]{32}$/, 'releaseId 格式合法');
+    assert.equal(built1.report.document_count, 2, 'build report 文档计数与输入一致');
+    assert.ok(built1.report.segment_count >= 2, 'build report 段计数 >= 2');
+    const sumSegs = built1.report.documents.reduce((acc, d) => acc + d.segments, 0);
+    assert.equal(built1.report.segment_count, sumSegs, 'build report 总段计数与各文档段数之和一致');
+
+    const built1Again = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v1' });
+    assert.equal(built1Again.releaseId, built1.releaseId, '同清单重复构建复用同 release ID');
+
+    const activated1 = await rig.tool('legal-sidecar_activate_release', { inputId: 'synth-v1', releaseId: built1.releaseId });
+    assert.equal(activated1.status, 'active', '合法 release 激活成功');
+    const activePointerPath = join(dlHome, 'ACTIVE');
+    const activeIdBefore = readFileSync(activePointerPath, 'utf8').trim();
+    assert.equal(activeIdBefore, built1.releaseId, 'ACTIVE 指向已激活 release');
+
+    // 改清单内 DOCX 一字节 → 新 ID，且旧 release 仍可读
+    const inboxV2 = join(dlHome, 'inbox', 'synth-v2');
+    mkdirSync(join(inboxV2, 'sources'), { recursive: true });
+    const docxV2 = join(inboxV2, 'sources', 'law.docx');
+    writeDocx(pyExe, docxV2, [
+      '中华人民共和国合成测试法',
+      '第一条 为了验证不可变法源发布构建与证据能力清单，制定本合成法规。本条仅供测试使用，不构成任何法律依据。改一字',
+      '第二条 合成例外规则：在测试期限内出现异常情形的，应当保留原始字节记录与未决缺口说明，不得宣称法律准确。',
+    ]);
+    writeFileSync(join(inboxV2, 'sources', 'rule.pdf'), makePdf(nativePdfText));
+    const docxV2Bytes = readFileSync(docxV2);
+    const manifestV2 = structuredClone(manifestV1);
+    manifestV2.documents[0].byteSize = docxV2Bytes.length;
+    manifestV2.documents[0].sha256 = sha256(docxV2Bytes);
+    writeFileSync(join(inboxV2, 'manifest.json'), JSON.stringify(manifestV2, null, 2));
+    const built2 = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v2' });
+    assert.notEqual(built2.releaseId, built1.releaseId, '改一字生成新 release ID');
+    const oldDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const oldSeg = oldDb.prepare('SELECT segment_id FROM segments LIMIT 1').get();
+    oldDb.close();
+    assert.ok(oldSeg?.segment_id, '旧 release 仍可读且含原段');
+
+    // 2) 输入哈希中途被改具名拒绝；需 OCR 的候选 release 禁止激活且原 ACTIVE 不变
+    const inboxTamper = join(dlHome, 'inbox', 'synth-tamper');
+    mkdirSync(join(inboxTamper, 'sources'), { recursive: true });
+    writeFileSync(join(inboxTamper, 'sources', 'law.docx'), readFileSync(docxPath));
+    const manifestTamper = structuredClone(manifestV1);
+    manifestTamper.documents = [{ ...manifestV1.documents[0], sha256: '0'.repeat(64) }];
+    writeFileSync(join(inboxTamper, 'manifest.json'), JSON.stringify(manifestTamper, null, 2));
+    await assert.rejects(() => rig.tool('legal-sidecar_build_release', { inputId: 'synth-tamper' }), (e) => e.code === 'legal-sidecar_source_hash_mismatch', '输入字节失配具名拒绝');
+
+    const inboxOcr = join(dlHome, 'inbox', 'synth-ocr');
+    mkdirSync(join(inboxOcr, 'sources'), { recursive: true });
+    const ocrPdfPath = join(inboxOcr, 'sources', 'scan.pdf');
+    writeFileSync(ocrPdfPath, makePdf('Scan page placeholder text.'));
+    const ocrPdfBytes = readFileSync(ocrPdfPath);
+    const manifestOcr = {
+      package: { name: 'synth-ocr-p13-w171', retrievedOn: '2026-06-01', reviewedOn: '2026-06-01' },
+      documents: [{
+        path: 'scan.pdf',
+        title: '合成扫描件占位',
+        format: 'PDF',
+        officialSource: 'https://example.invalid/synth/scan',
+        byteSize: ocrPdfBytes.length,
+        sha256: sha256(ocrPdfBytes),
+        status: 'unverified_current',
+      }],
+    };
+    writeFileSync(join(inboxOcr, 'manifest.json'), JSON.stringify(manifestOcr, null, 2));
+    await assert.rejects(() => rig.tool('legal-sidecar_build_release', { inputId: 'synth-ocr' }), (e) => e.code === 'legal-sidecar_leaf_failed', '默认构建拒接需 OCR PDF');
+    const builtOcr = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-ocr', allowNeedsOcr: true });
+    assert.equal(builtOcr.report.documents[0].needs_ocr, true, '候选 build report 保留 needs_ocr=true');
+    assert.ok(builtOcr.report.documents[0].review_required_segments >= 1, '候选报告保留 review_required 段计数');
+    await assert.rejects(() => rig.tool('legal-sidecar_activate_release', { inputId: 'synth-ocr', releaseId: builtOcr.releaseId }), (e) => e.code === 'legal-sidecar_leaf_failed' && /PDF text quality gate failed|legal-sidecar_release_needs_ocr/.test(e.message), '需 OCR 的 release 激活具名拒绝（经宿主工具）');
+    assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', builtOcr.releaseId], {
+      env: { ...process.env, legal-sidecar_HOME: dlHome, JUSCITE_legal-sidecar_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
+      stdio: 'pipe', encoding: 'utf8', windowsHide: true,
+    }), (e) => /legal-sidecar_release_needs_ocr/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活需 OCR release 具名拒绝');
+    assert.equal(readFileSync(activePointerPath, 'utf8').trim(), built1.releaseId, '激活失败后原 ACTIVE 不变');
+
+    // 坏段 release（tampered text with updated db sha256）激活被拒且原 ACTIVE 不变
+    const badRelDir = join(dlHome, 'releases', built2.releaseId);
+    const badDbPath = join(badRelDir, 'legal-sidecar.sqlite3');
+    const badDb = new DatabaseSync(badDbPath);
+    badDb.prepare("UPDATE segments SET text = 'CORRUPTED' WHERE segment_id = (SELECT segment_id FROM segments LIMIT 1)").run();
+    badDb.close();
+    const badRelMetaPath = join(badRelDir, 'release.json');
+    const badRelMeta = JSON.parse(readFileSync(badRelMetaPath, 'utf8'));
+    badRelMeta.database_sha256 = sha256(readFileSync(badDbPath));
+    writeFileSync(badRelMetaPath, JSON.stringify(badRelMeta, null, 2) + '\n');
+    await assert.rejects(() => rig.tool('legal-sidecar_activate_release', { inputId: 'synth-v2', releaseId: built2.releaseId }), (e) => e.code === 'legal-sidecar_leaf_failed' && /existing immutable release failed verification|legal-sidecar_release_bad_segment/.test(e.message), '坏段 release 经宿主激活具名拒绝');
+    assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', built2.releaseId], {
+      env: { ...process.env, legal-sidecar_HOME: dlHome, JUSCITE_legal-sidecar_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
+      stdio: 'pipe', encoding: 'utf8', windowsHide: true,
+    }), (e) => /legal-sidecar_release_bad_segment/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活坏段 release 具名拒绝');
+    assert.equal(readFileSync(activePointerPath, 'utf8').trim(), built1.releaseId, '坏段激活失败后原 ACTIVE 不变');
+
+    // 3) A0197：Ed25519 签名验证与信任库（含带空格路径、改单字节、换 key、revoked、禁传私钥）
+    const sigDir = join(rig.root, 'sig dir with spaces');
+    mkdirSync(sigDir, { recursive: true });
+    const catalogBytes = Buffer.from(JSON.stringify({ catalog: 'synth-p13-w171', version: 1 }) + '\n', 'utf8');
+    const catalogPath = join(sigDir, 'official-catalog.json');
+    const signaturePath = join(sigDir, 'official-catalog.json.sig');
+    writeFileSync(catalogPath, catalogBytes);
+
+    const makeKey = () => {
+      const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+      const spki = publicKey.export({ type: 'spki', format: 'der' });
+      const rawPub = spki.subarray(spki.length - 32);
+      const keyId = 'ed25519:' + sha256(rawPub);
+      return { privateKey, rawPub, keyId };
+    };
+    const key1 = makeKey();
+    const key2 = makeKey();
+    const sigRaw = cryptoSign(null, Buffer.concat([Buffer.from('legal-sidecar.catalog-signature/v1\0'), catalogBytes]), key1.privateKey);
+    const sigObj = {
+      schemaVersion: 'legal-sidecar.catalog-signature/v1',
+      algorithm: 'Ed25519',
+      keyId: key1.keyId,
+      catalogSha256: sha256(catalogBytes),
+      signature: sigRaw.toString('base64'),
+    };
+    writeFileSync(signaturePath, JSON.stringify(sigObj, null, 2) + '\n');
+    const trustActivePath = join(sigDir, 'trust-active.json');
+    writeFileSync(trustActivePath, JSON.stringify({
+      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      keys: [{ keyId: key1.keyId, algorithm: 'Ed25519', publicKey: key1.rawPub.toString('base64'), status: 'active' }],
+    }, null, 2));
+    const trustOtherPath = join(sigDir, 'trust-other.json');
+    writeFileSync(trustOtherPath, JSON.stringify({
+      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      keys: [{ keyId: key2.keyId, algorithm: 'Ed25519', publicKey: key2.rawPub.toString('base64'), status: 'active' }],
+    }, null, 2));
+    const trustRevokedPath = join(sigDir, 'trust-revoked.json');
+    writeFileSync(trustRevokedPath, JSON.stringify({
+      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      keys: [{ keyId: key1.keyId, algorithm: 'Ed25519', publicKey: key1.rawPub.toString('base64'), status: 'revoked' }],
+    }, null, 2));
+
+    const verifiedSig = await rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath });
+    assert.equal(verifiedSig.verified, true, '受信 active key + 原目录验签通过（含空格路径）');
+    assert.equal(verifiedSig.key_id, key1.keyId, 'key_id 匹配');
+    assert.equal(JSON.stringify(verifiedSig).includes('PRIVATE KEY'), false, '返回不含私钥');
+
+    const tamperedCatalogPath = join(sigDir, 'tampered-catalog.json');
+    writeFileSync(tamperedCatalogPath, Buffer.concat([catalogBytes, Buffer.from(' ')]));
+    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath: tamperedCatalogPath, signaturePath, trustStorePath: trustActivePath }), (e) => /SHA-256/.test(e.message), '改单字节验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustOtherPath }), (e) => /unknown key/.test(e.message), '换 key 验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustRevokedPath }), (e) => /revoked key/.test(e.message), 'revoked key 验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath, privateKey: 'forbidden' }), (e) => e.code === 'legal-sidecar_private_key_forbidden', '拒绝私钥入参');
+
+    // 4) A0194：能力清单（六面 + duty 缺口 + OCR review_required + 超 reviewed_on 为 unverified）
+    const activeDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const firstSegId = activeDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
+    activeDb.close();
+    const capRes = await rig.tool('legal-sidecar_capabilities', {
+      segment_id: firstSegId,
+      as_of: '2026-05-01',
+      duties: ['primary_rule', 'temporal_status_version', 'exact_citation'],
+    });
+    assert.equal(capRes.verified_release, true, '能力查询绑定已验证 release');
+    assert.equal(capRes.legal_accuracy, 'UNKNOWN', '明确法律准确性 UNKNOWN');
+    assert.equal(capRes.capabilities.integrity, 'verified', '完整性 verified');
+    assert.equal(capRes.capabilities.source_identity, 'declared', '未验签目录不标 signed_official');
+    assert.equal(capRes.capabilities.temporal, 'unknown', '无 review overlay 时 temporal 为 unknown');
+    assert.equal(capRes.temporal_status, 'unverified', 'temporal_status 显示 unverified');
+    const temporalDuty = capRes.duties.find((d) => d.duty_id === 'temporal_status_version');
+    assert.equal(temporalDuty.satisfied, false, '缺失时间能力时 duty 未满足');
+    assert.ok(temporalDuty.missing_capabilities.includes('temporal:verified_at'), '列出缺失谓词');
+
+    // OCR 候选 release 段显示 extraction review_required
+    const ocrDb = new DatabaseSync(join(dlHome, 'releases', builtOcr.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const ocrSegId = ocrDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
+    ocrDb.close();
+    const ocrCap = await rig.tool('legal-sidecar_capabilities', { release_id: builtOcr.releaseId, segment_id: ocrSegId });
+    assert.equal(ocrCap.extraction_review_required, true, 'OCR 未复核段标记 extraction_review_required=true');
+    assert.equal(ocrCap.extraction_status, 'review_required', 'OCR 未复核段显示 review_required');
+
+    // 经 review overlay 确认时间 metadata 后：as_of <= reviewed_on 为 verified_at，> reviewed_on 为 unverified
+    const reviewedService = createlegal-sidecarService({
+      dataDir: join(rig.root, 'reviewed-legal'),
+      verifyOperator: async () => ({ actor: '合成律师', date: '2026-06-01' }),
+    });
+    const revInbox = join(rig.root, 'reviewed-legal', 'legal-sidecar', 'inbox', 'rev-v1');
+    mkdirSync(join(revInbox, 'sources'), { recursive: true });
+    writeFileSync(join(revInbox, 'sources', 'law.docx'), readFileSync(docxPath));
+    const revManifest = {
+      package: { name: 'synth-reviewed-p13-w171', retrievedOn: '2026-06-01', reviewedOn: '2026-06-01' },
+      documents: [{
+        path: 'law.docx',
+        title: '中华人民共和国合成测试法',
+        format: 'DOCX',
+        officialSource: 'https://example.invalid/synth/law',
+        byteSize: docxBytes.length,
+        sha256: sha256(docxBytes),
+        effectiveDate: '2025-01-01',
+        status: 'verified_current',
+      }],
+    };
+    const revOverlay = {
+      schemaVersion: 'legal-sidecar.review-overlay/v1',
+      package: {
+        reviewedAsOf: '2026-06-01',
+        reviewerKind: 'human',
+        reviewScope: 'synthetic_p13_w171',
+        temporalStatus: 'verified',
+        redistributionStatus: 'not_assessed',
+      },
+      documents: [{
+        sourceSha256: sha256(docxBytes),
+        path: 'law.docx',
+        title: '中华人民共和国合成测试法',
+        status: 'verified_current',
+        effectiveDate: '2025-01-01',
+        documentType: 'law',
+        issuer: '合成测试机关',
+        authorityRank: 100,
+        canonicalAuthorityUrl: 'https://example.invalid/synth/law',
+        retrievalSourceUrl: 'https://example.invalid/synth/law',
+        sourceReviewStatus: 'human_reviewed',
+        temporalReviewStatus: 'human_reviewed',
+        extractionReviewStatus: 'human_reviewed',
+        redistributionStatus: 'not_assessed',
+        statusAsOf: '2026-06-01',
+        evidenceUrls: ['https://example.invalid/synth/law'],
+        relations: [],
+        note: '合成人工复核测试日期',
+      }],
+    };
+    writeFileSync(join(revInbox, 'manifest.json'), JSON.stringify(revManifest, null, 2));
+    writeFileSync(join(revInbox, 'overlay.json'), JSON.stringify(revOverlay, null, 2));
+    const revBuilt = await reviewedService.build({ inputId: 'rev-v1' });
+    await reviewedService.activate({ inputId: 'rev-v1', releaseId: revBuilt.releaseId });
+    const revDb = new DatabaseSync(join(rig.root, 'reviewed-legal', 'legal-sidecar', 'releases', revBuilt.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const revSegId = revDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
+    revDb.close();
+    const capInRange = await reviewedService.capabilities({ segment_id: revSegId, as_of: '2026-05-01' });
+    assert.equal(capInRange.capabilities.temporal, 'verified_at', 'as_of <= reviewed_on 为 verified_at');
+    assert.equal(capInRange.capabilities.temporal_as_of, '2026-05-01', 'temporal_as_of 正确记录');
+    const capExpired = await reviewedService.capabilities({ segment_id: revSegId, as_of: '2026-07-01' });
+    assert.equal(capExpired.capabilities.temporal, 'unknown', 'as_of > reviewed_on 为 unknown');
+    assert.equal(capExpired.temporal_status, 'unverified', '日期超 reviewed_on 显示 unverified');
+    assert.equal(capExpired.capabilities.temporal_as_of, null, '超期不回 temporal_as_of');
+
+    // 5) A0257：七类挑战 build/replay + 确定性 + 全负向场景
+    const builtTrace1 = await reviewedService.challengeBuild({ query: '中华人民共和国合成测试法第一条', as_of: '2026-05-01' });
+    const builtTrace2 = await reviewedService.challengeBuild({ query: '中华人民共和国合成测试法第一条', as_of: '2026-05-01' });
+    assert.equal(builtTrace1.legal_judgment, 'UNKNOWN', '挑战 trace 明确法律判断 UNKNOWN');
+    assert.equal(builtTrace1.trace.challenges.length, 7, '七类挑战各一');
+    assert.equal(builtTrace1.trace.trace_id, builtTrace2.trace.trace_id, '同输入 trace_id 确定性一致');
+    assert.equal(builtTrace1.trace.trace_hash, builtTrace2.trace.trace_hash, '同输入 trace_hash 确定性一致');
+
+    const replayOk = await reviewedService.challengeReplay({ trace: builtTrace1.trace, query_snapshot: builtTrace1.query_snapshot });
+    assert.equal(replayOk.valid, true, '合法七类 trace 回放通过');
+    assert.equal(replayOk.reason, 'verified', '合法回放 reason=verified');
+
+    // 覆盖不全仍 unresolved（无 segment 不得 satisfied）
+    const unresolvedCount = builtTrace1.trace.challenges.filter((c) => c.result === 'unresolved').length;
+    assert.ok(unresolvedCount >= 0 && builtTrace1.trace.challenges.every((c) => c.result !== 'satisfied' || c.candidate_segment_id !== null), '无 segment 不出 satisfied');
+
+    // 删一类（重算哈希）
+    const deletedTrace = structuredClone(builtTrace1.trace);
+    deletedTrace.challenges.pop();
+    const deletedRes = await reviewedService.challengeReplay({ trace: rehashTrace(deletedTrace) });
+    assert.equal(deletedRes.valid, false, '删类拒绝');
+    assert.equal(deletedRes.reason, 'challenge_set_invalid', '删类具名 challenge_set_invalid');
+
+    // 重复一类（重算哈希）
+    const dupTrace = structuredClone(builtTrace1.trace);
+    dupTrace.challenges[1] = structuredClone(dupTrace.challenges[0]);
+    const dupRes = await reviewedService.challengeReplay({ trace: rehashTrace(dupTrace) });
+    assert.equal(dupRes.valid, false, '重复类拒绝');
+    assert.equal(dupRes.reason, 'challenge_set_invalid', '重复类具名 challenge_set_invalid');
+
+    // 改 result（重算哈希）
+    const modResultTrace = structuredClone(builtTrace1.trace);
+    const targetCh = modResultTrace.challenges.find((c) => c.result === 'unresolved') ?? modResultTrace.challenges[0];
+    targetCh.result = targetCh.result === 'satisfied' ? 'unresolved' : 'satisfied';
+    const modResultRes = await reviewedService.challengeReplay({ trace: rehashTrace(modResultTrace), query_snapshot: builtTrace1.query_snapshot });
+    assert.equal(modResultRes.valid, false, '改 result 拒绝');
+    assert.ok(['invalid_satisfied_without_segment', 'challenge_witness_mismatch', 'capability_predicate_failed'].includes(modResultRes.reason), '改 result 具名失败：' + modResultRes.reason);
+
+    // 伪造 receipt（重算哈希）
+    const withSeg = builtTrace1.trace.challenges.find((c) => c.candidate_segment_id !== null);
+    assert.ok(withSeg, '测试 trace 至少含一条带 segment 的挑战');
+    const forgedReceiptTrace = structuredClone(builtTrace1.trace);
+    const forgedCh = forgedReceiptTrace.challenges.find((c) => c.challenge_type === withSeg.challenge_type);
+    forgedCh.evidence.receipt_id = 'lawrcpt_' + 'f'.repeat(32);
+    const forgedRes = await reviewedService.challengeReplay({ trace: rehashTrace(forgedReceiptTrace), query_snapshot: builtTrace1.query_snapshot });
+    assert.equal(forgedRes.valid, false, '伪造 receipt 拒绝');
+    assert.equal(forgedRes.reason, 'receipt_mismatch', '伪造 receipt 具名 receipt_mismatch');
+
+    // 错 release
+    const wrongRelRes = await rig.tool('legal-sidecar_challenge', { mode: 'replay', release_id: built1.releaseId, trace: builtTrace1.trace });
+    assert.equal(wrongRelRes.valid, false, '错 release 拒绝');
+    assert.equal(wrongRelRes.reason, 'release_mismatch', '错 release 具名 release_mismatch');
+
+    // 改 query_plan
+    const tamperedSnap = structuredClone(builtTrace1.query_snapshot);
+    tamperedSnap.query_plan.query = '被篡改的查询';
+    const planMismatchRes = await reviewedService.challengeReplay({ trace: builtTrace1.trace, query_snapshot: tamperedSnap });
+    assert.equal(planMismatchRes.valid, false, '改 query_plan 拒绝');
+    assert.equal(planMismatchRes.reason, 'query_plan_mismatch', '改 query_plan 具名 query_plan_mismatch');
+
+    // 过期日期（as_of > reviewed_on）
+    const expiredReplayRes = await reviewedService.challengeReplay({ trace: builtTrace1.trace, expected_as_of: '2026-07-01' });
+    assert.equal(expiredReplayRes.valid, false, '过期日期回放拒绝');
+    assert.ok(['temporal_witness_expired', 'capability_witness_changed'].includes(expiredReplayRes.reason), '过期日期具名失败：' + expiredReplayRes.reason);
+
+    // U0260 取消/中止边界
+    const abortCtrl = new AbortController();
+    abortCtrl.abort();
+    await assert.rejects(() => reviewedService.capabilities({ segment_id: revSegId }, { signal: abortCtrl.signal }), (e) => e.name === 'AbortError', 'AbortSignal 正确取消');
+
+    console.log('P13-W171 ALL PASS');
+  } finally {
+    await rig.close();
+  }
+});

@@ -5726,3 +5726,21 @@ A1232 的名单、链接拒绝和错误分类按卡独立实现。打包入口�
 2. review-anchor `backend/src/lib/storage.ts:149-172` 四个纯函数（AGPL-3.0，20261206_克隆在档）→ 就近并入 `plugins/dsh-engine/docs/index.js`（normalizeDownloadFilename/sanitizeDispositionFilename/encodeRFC5987/buildContentDisposition，export 函数）：适配①清洗名沿用现 safeExportName 产物、本四函数只做边界兜底；②ASCII 备用名与 filename* 同一清洗后名字（备用名把非 ASCII 折 '_'，原件引号内直接放原名对中文会落非 ASCII 进头）；③encodeRFC5987 补转义 '()*。review-anchor 来源仓库许可（AGPL-3.0）已由业主掌握；本件为并入式少量函数复制，登记于此与 upstream/review-anchor/SOURCE.md（已存在，本次补一行）。
 
 modify_existing（无新增第三方复制）：`docs/export-manifest.js`（新建自有模块：workflow-schema projects.export.ts buildProjectExportManifest 查询换现 documents/doc_versions/docx_changes 三表，memory 导出不搬；verification_scope 固定口径行）；`docs/docx.js`（save 归档快照行 content_sha256 写点 archiveContentDigest、ack 追加 decision 事件行、backfillContentDigest 服务方法与 /docx/digests/backfill 触发面）；`docs/index.js`（doc_versions content_sha256/migrated_at 列迁移、/export 头换 buildContentDisposition、createDocsService 第三可选参 {keychain} 与 exportWithManifest、/export-manifest 路由）；`docs/docx-metadata.js`（追加 cleanForExport 外发包级净化——按 P03-W09 主审集中令本文件不设文件头来源声明，登记落本节；实现为本文件既有 fflate+xmldom 字节面复用的自有代码）；`docs/index.js` 另挂 /docx/clean-export 路由、`workspace/index.js`（redactCaseDocx 写 outputs 前经业务通道调用 docs 的 /docx/clean-export——staging 按插件目录独立复制，跨插件相对 import 断链，故净化实现唯一真源留在 docs，workspace 侧按 DSH-REAL-01 取 cases/leads.js 同款 businessRequest 纯运输段，不复制净化业务）。
+
+
+## P13-W171 legal-sidecar 法源证据链：release 构建、签名信任库、能力清单与挑战回放（2026-12-23）
+
+- 来源仓库：Eysn0130/legal-sidecar @ `5990687918e7b017e40da00a2c258267bc41e7f5`（Apache-2.0；本地克隆 `竞品情报工作区/产品/juscite线/2-观察/legal-sidecar/20261206_克隆/legal-sidecar`）。
+- 许可义务：原 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`SOURCE.md` 随 `plugins/dsh-engine/legal/upstream/legal-sidecar/` 保留，未改为 MIT。
+- 逐字补拷 4 件（Apache-2.0）：
+  - `plugins/dsh-engine/legal/upstream/legal-sidecar/src/legal-sidecar/catalog_signing.py`（SHA-256 `1a9689e4fdca2a764699e5c7fd5ca4511ccddb9330fbd33f9a4893143dc1492a`；对应 A0197）
+  - `plugins/dsh-engine/legal/upstream/legal-sidecar/src/legal-sidecar/windows_acl.py`（SHA-256 `8ffd33c277a88fe50532bb8bcd50d13e1f103afbc8ec894d970eea7bb14b7b16`；Windows ACL 依赖）
+  - `plugins/dsh-engine/legal/upstream/legal-sidecar/src/legal-sidecar/bounded_subprocess.py`（SHA-256 `430a4e13a7189452ba12f4f71cc17c5786b9517d6216dd01afcce16f705e557f`；`windows_acl.py` 依赖）
+  - `plugins/dsh-engine/legal/upstream/legal-sidecar/src/legal-sidecar/subprocess_environment.py`（SHA-256 `e00f4adf776e854452c077e04baa84b61d59778ee2f7a24c36ceac9cd46b3b41`；`windows_acl.py` 依赖）
+- 局部补丁 3 件（保留 Apache-2.0，文件头注明来源/版本/改法）：
+  - `src/legal-sidecar/authoritative_challenges.py`（A0257：禁止无 segment 出 `satisfied`；闭合同 7 类唯一性/duty 映射/result-reason-gap 不变式、可选快照重建、回执与 `expected_as_of` 校验）
+  - `src/legal-sidecar/search.py`（A0194/A0257：`evidence_capabilities` 补 `as_of > reviewed_on` → `unverified_metadata`；`replay_challenge_trace` 透传 `segment_lookup`/`search_result`/`expected_as_of`）
+  - `src/legal-sidecar/store.py`（A0255：`activate_release` 在切换 `ACTIVE` 前拒绝 `needs_ocr` 或空/哈希失配坏段）
+- 接线修改：`plugins/dsh-engine/legal/legal-sidecar-leaf.py`（新增 `verify-signature`/`capabilities`/`challenge-build`/`challenge-replay` 及 `--allow-needs-ocr`）、`plugins/dsh-engine/legal/legal-sidecar.js`（新增四方法与五工具 `legal-sidecar_build_release`/`legal-sidecar_activate_release`/`legal-sidecar_verify_signature`/`legal-sidecar_capabilities`/`legal-sidecar_challenge`，复用同一 service 实例）、`plugins/dsh-engine/legal/upstream/legal-sidecar/SOURCE.md`、`probes/absorb-P13.suite.mjs`。
+- 成员勘察注记：U0256/U0257/U0258/U0260/U0262 为范围与边界说明，未额外拷贝 `contracts/`、`tests/`、`docs/`、`adapters/obsidian/` 或 `__pycache__/.git/var`。
+- 未验证边界：真实 Word/Electron/真模型/生产数据/官方发布私钥与线上信任根/法律准确性均 NOT_RUN 或 UNKNOWN。
