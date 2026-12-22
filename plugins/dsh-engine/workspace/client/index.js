@@ -8750,6 +8750,244 @@ function composeAdoptedDraft({ derivedText, restoredText, adopted = false, title
   };
 }
 
+// plugins/dsh-engine/workspace/mentions-client.js
+init_define_import_meta_env();
+var SAFE_URL_PREFIXES = ["/case/", "/doc/", "/evidence/", "/material/", "/note/", "/agent/"];
+var FILE_REF_RE = /^(?:\.\/|\.\.\/|\/|[A-Za-z]:\\|.*\.(?:pdf|docx?|xlsx?|pptx?|txt|md|png|jpe?g|csv|json)$)/i;
+function isSafeMentionUrl(url2) {
+  const s = String(url2 ?? "").trim();
+  if (!s || s.includes("..") || /^[a-z]+:/i.test(s) || s.startsWith("//")) return false;
+  return SAFE_URL_PREFIXES.some((p) => s.startsWith(p));
+}
+function extractMentionAtCursor(value, cursor) {
+  const text = String(value ?? "");
+  const pos = Number.isInteger(cursor) ? Math.max(0, Math.min(cursor, text.length)) : text.length;
+  const prefix4 = text.slice(0, pos);
+  const atIdx = prefix4.lastIndexOf("@");
+  if (atIdx < 0) return null;
+  if (atIdx > 0 && /[A-Za-z0-9._-]/.test(prefix4[atIdx - 1])) return null;
+  const query = prefix4.slice(atIdx + 1);
+  if (/\s/.test(query)) return null;
+  if (FILE_REF_RE.test(query)) return null;
+  return { start: atIdx, end: pos, query };
+}
+function attachMentionPicker(textarea, {
+  fetchMentions,
+  onInsert,
+  onOpen,
+  debounceMs = 150,
+  endpoint = "/v1/dsh/plugin-api/api/juscite-workspace/mentions"
+} = {}) {
+  let composing = false;
+  let timer = null;
+  let activeAbort = null;
+  let reqSeq = 0;
+  let dropdownEl = null;
+  const state = {
+    open: false,
+    query: "",
+    range: null,
+    items: [],
+    selectedIndex: 0,
+    loading: false,
+    mode: "single_user_mode",
+    unavailable: []
+  };
+  const doFetch = async (query, signal) => {
+    if (typeof fetchMentions === "function") {
+      return fetchMentions(query, { signal });
+    }
+    if (typeof fetch === "function") {
+      const r = await fetch(`${endpoint}?q=${encodeURIComponent(query)}`, { signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    }
+    return { items: [], mode: "single_user_mode", unavailable: [{ type: "all", status: "unavailable", reason: "no_fetcher" }] };
+  };
+  const cancelInFlight = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
+  };
+  const render = () => {
+    if (typeof document === "undefined" || !textarea?.parentElement) return;
+    if (!state.open) {
+      if (dropdownEl) dropdownEl.style.display = "none";
+      return;
+    }
+    if (!dropdownEl) {
+      dropdownEl = document.createElement("div");
+      dropdownEl.setAttribute("data-p12-w17-mention-dropdown", "true");
+      dropdownEl.setAttribute("role", "listbox");
+      dropdownEl.style.cssText = "position:relative;z-index:50;border:1px solid #cbd5e1;border-radius:6px;background:#fff;padding:4px;max-height:240px;overflow:auto;font-size:12px;";
+      textarea.parentElement.appendChild(dropdownEl);
+    }
+    dropdownEl.style.display = "block";
+    dropdownEl.innerHTML = "";
+    if (state.loading) {
+      const el = document.createElement("div");
+      el.textContent = "\u641C\u7D22\u4E2D\u2026";
+      dropdownEl.appendChild(el);
+      return;
+    }
+    if (state.items.length === 0) {
+      const el = document.createElement("div");
+      el.textContent = "\u65E0\u5339\u914D\u5B9E\u4F53";
+      dropdownEl.appendChild(el);
+      return;
+    }
+    state.items.forEach((item, idx) => {
+      const btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.setAttribute("role", "option");
+      btn2.setAttribute("aria-selected", String(idx === state.selectedIndex));
+      btn2.setAttribute("data-mention-key", `${item.type}:${item.id}`);
+      btn2.style.cssText = `display:block;width:100%;text-align:left;padding:4px 8px;border:none;border-radius:4px;cursor:pointer;background:${idx === state.selectedIndex ? "#e2e8f0" : "transparent"};`;
+      btn2.textContent = `[${item.type}] ${item.label} (${item.id})${item.preview ? " \u2014 " + item.preview.slice(0, 60) : ""}`;
+      btn2.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        selectIndex(idx);
+      });
+      dropdownEl.appendChild(btn2);
+    });
+  };
+  const close = () => {
+    cancelInFlight();
+    state.open = false;
+    state.loading = false;
+    state.items = [];
+    state.query = "";
+    state.range = null;
+    state.selectedIndex = 0;
+    render();
+  };
+  const selectIndex = (index) => {
+    const item = state.items[index];
+    if (!item || !state.range) return null;
+    const text = String(textarea.value ?? "");
+    const tag = `@[${item.label}](${item.type}:${item.id})`;
+    const nextValue = text.slice(0, state.range.start) + tag + " " + text.slice(state.range.end);
+    const nextCursor = state.range.start + tag.length + 1;
+    textarea.value = nextValue;
+    if (typeof textarea.setSelectionRange === "function") {
+      try {
+        textarea.setSelectionRange(nextCursor, nextCursor);
+      } catch {
+      }
+    }
+    const payload2 = { item, tag, start: state.range.start, end: state.range.end, value: nextValue, cursor: nextCursor };
+    close();
+    if (typeof onInsert === "function") onInsert(payload2);
+    return payload2;
+  };
+  const openUrl = (item) => {
+    const url2 = item?.url || "";
+    if (!isSafeMentionUrl(url2)) return false;
+    if (typeof onOpen === "function") onOpen(url2, item);
+    return true;
+  };
+  const triggerCheck = () => {
+    if (composing) return;
+    const range = extractMentionAtCursor(textarea.value, textarea.selectionStart);
+    if (!range) {
+      close();
+      return;
+    }
+    state.open = true;
+    state.query = range.query;
+    state.range = range;
+    state.loading = true;
+    render();
+    cancelInFlight();
+    const seq = ++reqSeq;
+    const ctrl = new AbortController();
+    activeAbort = ctrl;
+    const run = async () => {
+      try {
+        const res = await doFetch(range.query, ctrl.signal);
+        if (seq !== reqSeq || ctrl.signal.aborted) return;
+        state.items = Array.isArray(res?.items) ? res.items : [];
+        state.mode = res?.mode || "single_user_mode";
+        state.unavailable = Array.isArray(res?.unavailable) ? res.unavailable : [];
+        state.selectedIndex = 0;
+        state.loading = false;
+        render();
+      } catch (err) {
+        if (ctrl.signal.aborted || seq !== reqSeq) return;
+        state.items = [];
+        state.loading = false;
+        state.unavailable = [{ type: "all", status: "unavailable", reason: err instanceof Error ? err.message : String(err) }];
+        render();
+      }
+    };
+    if (debounceMs <= 0) void run();
+    else timer = setTimeout(run, debounceMs);
+  };
+  const onCompositionStart = () => {
+    composing = true;
+    cancelInFlight();
+  };
+  const onCompositionEnd = () => {
+    composing = false;
+    triggerCheck();
+  };
+  const onInput = () => triggerCheck();
+  const onKeyDown = (ev) => {
+    if (composing || !state.open) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault?.();
+      close();
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault?.();
+      if (state.items.length > 0) {
+        state.selectedIndex = (state.selectedIndex + 1) % state.items.length;
+        render();
+      }
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault?.();
+      if (state.items.length > 0) {
+        state.selectedIndex = (state.selectedIndex - 1 + state.items.length) % state.items.length;
+        render();
+      }
+    } else if (ev.key === "Enter" && state.items.length > 0) {
+      ev.preventDefault?.();
+      selectIndex(state.selectedIndex);
+    }
+  };
+  if (textarea && typeof textarea.addEventListener === "function") {
+    textarea.addEventListener("compositionstart", onCompositionStart);
+    textarea.addEventListener("compositionend", onCompositionEnd);
+    textarea.addEventListener("input", onInput);
+    textarea.addEventListener("keydown", onKeyDown);
+  }
+  const destroy = () => {
+    cancelInFlight();
+    if (textarea && typeof textarea.removeEventListener === "function") {
+      textarea.removeEventListener("compositionstart", onCompositionStart);
+      textarea.removeEventListener("compositionend", onCompositionEnd);
+      textarea.removeEventListener("input", onInput);
+      textarea.removeEventListener("keydown", onKeyDown);
+    }
+    if (dropdownEl && dropdownEl.parentElement) {
+      dropdownEl.parentElement.removeChild(dropdownEl);
+    }
+    dropdownEl = null;
+  };
+  return {
+    getState: () => ({ ...state, composing }),
+    triggerCheck,
+    selectIndex,
+    cancel: close,
+    openUrl,
+    destroy
+  };
+}
+
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var React16 = require("react");
 var h25 = React16.createElement;
@@ -17016,7 +17254,97 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
     );
   }
   void ConversationExportTrigger;
+  function DirectoryStatsAndMentionsPanel() {
+    const [caseId, setCaseId] = useState29("");
+    const [stats, setStats] = useState29(null);
+    const [proj, setProj] = useState29(null);
+    const [noteText, setNoteText] = useState29("");
+    const [inserted, setInserted] = useState29([]);
+    const [err, setErr] = useState29("");
+    const noteRef = useRef22(null);
+    const callWs = async (path) => {
+      const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        "GET"
+      );
+      const data = res.body ? JSON.parse(res.body) : {};
+      if (!res.ok || data.ok === false) throw new Error(data.code ? `${data.code}: ${data.error || ""}` : data.error || `HTTP ${res.status}`);
+      return data;
+    };
+    useEffect27(() => {
+      if (!noteRef.current) return;
+      const picker = attachMentionPicker(noteRef.current, {
+        fetchMentions: (q, { signal }) => fetch(
+          `/v1/dsh/plugin-api/api/juscite-workspace/mentions?caseId=${encodeURIComponent(caseId.trim())}&q=${encodeURIComponent(q)}`,
+          { signal }
+        ).then((r) => r.json()),
+        onInsert: ({ item, value }) => {
+          setNoteText(value);
+          setInserted((cur) => [...cur, item]);
+        }
+      });
+      return () => picker.destroy();
+    }, [caseId]);
+    const loadStats = async () => {
+      setErr("");
+      try {
+        setStats(await callWs(`/documents/stats?caseId=${encodeURIComponent(caseId.trim())}`));
+      } catch (e) {
+        setErr(e.message);
+      }
+    };
+    const openProjection = async () => {
+      setErr("");
+      setProj(null);
+      try {
+        setProj(await callWs(`/research?caseId=${encodeURIComponent(caseId.trim())}`));
+      } catch (e) {
+        setErr(e.message);
+      }
+    };
+    return h25(
+      "section",
+      { "data-p12-w17-stats-panel": true, style: { padding: 12, fontSize: 12 } },
+      h25("h3", null, "\u76EE\u5F55\u7EDF\u8BA1\u76F4\u7B54\u4E0E\u7814\u7A76\u6295\u5F71"),
+      h25(
+        "div",
+        { style: { display: "flex", gap: 6, marginBottom: 8 } },
+        h25("input", { value: caseId, onChange: (e) => setCaseId(e.target.value), placeholder: "\u6848\u4EF6 ID" }),
+        h25("button", { type: "button", onClick: loadStats, disabled: !caseId.trim() }, "\u7EDF\u8BA1\u76EE\u5F55\uFF08\u96F6\u6A21\u578B\uFF09"),
+        h25("button", { type: "button", onClick: openProjection, disabled: !caseId.trim() }, "\u6253\u5F00\u7814\u7A76\u6295\u5F71")
+      ),
+      err && h25("p", { role: "alert", "data-p12-w17-error": true }, err),
+      stats && h25(
+        "div",
+        { "data-p12-w17-stats-card": true, style: { border: "1px solid #cbd5e1", borderRadius: 6, padding: 8, marginBottom: 8 } },
+        h25("div", null, `fsEntries=${stats.fsEntries} / materials=${stats.materials} / evidenceItems=${stats.evidenceItems}`),
+        h25("div", null, `\u5DF2\u89E3\u6790\u9875\u6570\uFF1A${stats.parsedPages} \u9875\uFF5C\u672A\u77E5\u9875\u6570\u6750\u6599\uFF1A${stats.unknownPages} \u4EFD\uFF08\u4E0D\u8BA1\u4E3A 0\uFF09\uFF5C\u6392\u9664\u6D3E\u751F\u7A3F\uFF1A${stats.derivedExcluded} \u4EFD`),
+        h25("div", { role: "note", style: { opacity: 0.75, marginTop: 4 } }, stats.disclaimer || "\u672C\u7EDF\u8BA1\u4EC5\u53CD\u6620\u5F53\u524D\u76EE\u5F55\u4E0E\u5DF2\u767B\u8BB0\u5143\u6570\u636E\u5206\u6BCD\uFF0C\u4E0D\u8BC1\u660E\u5B8C\u6574\u9605\u5377\u3002")
+      ),
+      proj?.projection && h25(
+        "div",
+        { "data-p12-w17-research-projection": true, style: { marginBottom: 8 } },
+        `\u6295\u5F71 ID\uFF1A${proj.projection.pageId}\uFF08\u53EA\u8BFB\uFF0C\u4EC5\u7531\u6848\u53F7\u6D3E\u751F\uFF09`
+      ),
+      h25("label", null, "\u7B14\u8BB0 @\u63D0\u53CA\u8F93\u5165\uFF08\u4E2D\u6587 IME \u5B89\u5168\uFF09\uFF1A"),
+      h25("textarea", {
+        ref: noteRef,
+        "data-p12-w17-mention-input": true,
+        rows: 3,
+        value: noteText,
+        onChange: (e) => setNoteText(e.target.value),
+        placeholder: "\u8F93\u5165 @ \u641C\u7D22\u6848\u4EF6/\u6587\u4E66/\u8BC1\u636E/\u6750\u6599/\u7B14\u8BB0/\u52A9\u624B",
+        style: { width: "100%", marginTop: 4 }
+      }),
+      inserted.length > 0 && h25("div", null, inserted.map((it) => h25("a", {
+        key: it.key || `${it.type}:${it.id}`,
+        href: it.url,
+        style: { marginRight: 8 }
+      }, `[${it.type}] ${it.label}`)))
+    );
+  }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h25(ManagedMaterialsPanel));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-stats-mentions", id: "workspace-stats-mentions", scope: "application", category: "materials", label: "\u76EE\u5F55\u7EDF\u8BA1\u4E0E\u63D0\u53CA", order: 18 }, () => h25(DirectoryStatsAndMentionsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-ingestion-monitor", id: "workspace-ingestion-monitor", scope: "application", category: "materials", label: "\u6444\u53D6\u76D1\u89C6", order: 12 }, () => h25(IngestionMonitorTab));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-export-transfers", id: "workspace-export-transfers", scope: "application", category: "materials", label: "\u5BFC\u51FA\u4EFB\u52A1", order: 14 }, () => h25(ExportTransfersPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-court-accounts", id: "workspace-court-accounts", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u6CD5\u9662\u8D26\u53F7\u4E0E\u9001\u8FBE", order: 16 }, () => h25(CourtAccountsPanel));

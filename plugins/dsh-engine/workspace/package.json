@@ -44,6 +44,8 @@
     "answer-envelopes.js",
     "selected-materials.js",
     "documents.js",
+    "mentions.js",
+    "mentions-client.js",
     "derived-documents.js",
     "profile-preferences.js",
     "access.js", "security-events.js", "account-data.js",

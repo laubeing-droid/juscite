@@ -43,7 +43,8 @@ import {registerImageTools} from './images.js'
 import {createChangeCapture,registerChangeRoutes} from './changes.js'
 import { registerWorkspaceCommandTools } from './commands.js'
 import {mountWorkspaceGovernance} from './confirmations.js'
-import {registerDocumentTools,registerCaseDocumentFindFace} from './documents.js'
+import {registerDocumentTools,registerCaseDocumentFindFace,caseDocumentsStats,CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION} from './documents.js'
+import {createMentionsService,MENTION_TYPES} from './mentions.js'
 import { createSelectedMaterials, registerPresentTool, assertObjectOwnership, registerObjectOwnershipResolver, releaseObjectOwnershipResolvers } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
 import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
@@ -670,6 +671,24 @@ function researchPath(caseId) {
   if (key === '') throw workspaceError('缺少案件 id', 400)
   const safe = key.replace(/[^A-Za-z0-9._-]/g, '_')
   return join(resolveResearchDir(), `${safe}.json`)
+}
+
+export function buildResearchProjection(requestedCaseId, record) {
+  const cid = str(requestedCaseId)
+  const pageId = `research:${cid}`
+  const recCaseId = str(record?.case_id)
+  if (cid && recCaseId && recCaseId !== cid) {
+    return {
+      ok: false,
+      code: 'research_case_mismatch',
+      error: `研究记录所属案号（${recCaseId}）与请求案号（${cid}）不匹配，拒绝返回他案内容`,
+      projection: { pageId, caseId: cid, matched: false, identitySource: 'case_id', readOnly: true },
+    }
+  }
+  return {
+    ok: true,
+    projection: { pageId, caseId: cid, matched: true, identitySource: 'case_id', readOnly: true },
+  }
 }
 
 async function readResearch(caseId) {
@@ -2960,7 +2979,13 @@ export async function apply(ctx, config = {}) {
   })
   apiRoute('/research', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
-    return json({ ok: true, record: await readResearch(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '') })
+    const cid = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const record = await readResearch(cid)
+    const proj = buildResearchProjection(cid, record)
+    if (!proj.ok) {
+      return json({ ok: false, code: proj.code, error: proj.error, projection: proj.projection }, 409)
+    }
+    return json({ ok: true, record, projection: proj.projection })
   })
   apiRoute('/research/save', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
@@ -5247,5 +5272,123 @@ export async function apply(ctx, config = {}) {
     intakeBatches.set(batchId, batch)
     return json({ ok: true, batch })
   })
+  // ── P12-W17（A0901/A0912）：确定性目录统计直答 + 六类实体 @提及聚合（零模型、只读投影） ──
+  const readCasesForMention = ({ scope } = {}) => {
+    const dbPath = resolveCasesDbPath()
+    if (!existsSync(dbPath)) return []
+    const db = new DatabaseSync(dbPath, { readOnly: true })
+    try {
+      const wantCase = str(scope?.caseId)
+      const rows = wantCase
+        ? db.prepare('SELECT id, title, case_no, party, stage FROM cases WHERE id = ?').all(wantCase)
+        : db.prepare('SELECT id, title, case_no, party, stage FROM cases ORDER BY updated_at DESC LIMIT 100').all()
+      return rows.map((r) => ({ id: r.id, caseId: r.id, label: r.title || r.id, description: `${r.case_no || ''} ${r.party || ''} ${r.stage || ''}`.trim() }))
+    } finally {
+      db.close()
+    }
+  }
+  const readMaterialManifestForCase = (caseId) => {
+    const baseDir = process.env.JUSCITE_DATA_DIR || dataDir || ''
+    if (!baseDir || !caseId) return null
+    const file = join(baseDir, 'workspace-data', 'material-jobs', 'cases', Buffer.from(String(caseId), 'utf8').toString('hex') + '.json')
+    if (!existsSync(file)) return null
+    try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null }
+  }
+  const readMaterialsForCase = (caseId) => {
+    const manifest = readMaterialManifestForCase(caseId)
+    if (!manifest || !manifest.materials || typeof manifest.materials !== 'object') return null
+    return Object.entries(manifest.materials).map(([id, m]) => ({
+      id,
+      caseId,
+      label: m.title || m.name || m.path || id,
+      path: m.path || '',
+      category: m.category || m.docType || m.doc_type || '',
+      pages: m.pages ?? m.pageCount ?? m.page_count ?? null,
+      parties: m.parties ?? m.people ?? null,
+      derived: Boolean(m.derived || m.isDerived),
+      description: m.description || m.path || '',
+      deleted: Boolean(m.deleted),
+      isCurrent: m.isCurrent !== false,
+    }))
+  }
+  const readNotesForMention = async ({ scope } = {}) => {
+    const dir = resolveResearchDir()
+    if (!existsSync(dir)) return []
+    const files = (await readdir(dir)).filter((f) => f.endsWith('.json'))
+    const out = []
+    for (const f of files) {
+      try {
+        const rec = JSON.parse(await readFile(join(dir, f), 'utf8'))
+        const cid = str(rec?.case_id)
+        if (scope?.caseId && cid && cid !== scope.caseId) continue
+        out.push({ id: cid || f.replace(/\.json$/, ''), caseId: cid, label: rec.topic || cid || f, content: rec.notes || '' })
+      } catch { /* skip unreadable note */ }
+    }
+    return out
+  }
+  const mentionsService = createMentionsService({
+    readCases: typeof config?.mentionsReaders?.cases === 'function' ? config.mentionsReaders.cases : readCasesForMention,
+    readDocuments: typeof config?.mentionsReaders?.documents === 'function' ? config.mentionsReaders.documents : null,
+    readEvidence: typeof config?.mentionsReaders?.evidence === 'function' ? config.mentionsReaders.evidence : null,
+    readMaterials: typeof config?.mentionsReaders?.materials === 'function'
+      ? config.mentionsReaders.materials
+      : ({ scope } = {}) => readMaterialsForCase(scope?.caseId) ?? [],
+    readNotes: typeof config?.mentionsReaders?.notes === 'function' ? config.mentionsReaders.notes : readNotesForMention,
+    readAgents: typeof config?.mentionsReaders?.agents === 'function' ? config.mentionsReaders.agents : null,
+  })
+  apiRoute('/mentions', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const scope = {
+      caseId: url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '',
+      corpusId: url.searchParams.get('corpusId') ?? url.searchParams.get('corpus_id') ?? '',
+    }
+    const query = url.searchParams.get('q') ?? url.searchParams.get('query') ?? ''
+    const types = url.searchParams.get('types') || null
+    const limit = Number(url.searchParams.get('limit') ?? 20)
+    return json(await mentionsService.search(scope, { query, types, limit, signal: request.signal }))
+  })
+  ctx.tools.register(defineTool({
+    name: 'mention_search',
+    description: '聚合搜索六类实体（case/document/evidence/material/note/agent）用于 @提及定位；未配多人目录返回 single_user_mode，不泄露凭据。',
+    parameters: {
+      case_id: { type: 'string', description: '可选案件 id 限定范围' },
+      query: { type: 'string', description: '搜索关键词' },
+      types: { type: 'string', description: '逗号分隔实体类型：' + MENTION_TYPES.join(',') },
+      limit: { type: 'integer', description: '返回上限，默认 20，最大 100' },
+    },
+    execute: async (args, exec) => mentionsService.search(
+      { caseId: args?.case_id ?? '' },
+      { query: args?.query ?? '', types: args?.types ?? null, limit: args?.limit ?? 20, signal: exec?.signal },
+    ),
+    presentCall: () => ({ card: 'generic', title: '搜索可提及实体', kind: 'read' }),
+  }))
+  const runCaseDocumentsStats = async (caseId) => caseDocumentsStats(caseId, {
+    readWorkspacePath,
+    walk,
+    readMaterials: async (cid) => {
+      const mats = readMaterialsForCase(cid)
+      if (mats !== null) return mats
+      const found = readWorkspacePath(cid)
+      const walked = await walk(found.root, found.root, { limit: 500, depth: 5 })
+      return Array.isArray(walked) ? walked.filter((e) => !e.is_dir) : []
+    },
+    readEvidence: typeof config?.statsReaders?.evidence === 'function' ? config.statsReaders.evidence : async () => [],
+    readDocVersions: typeof config?.statsReaders?.docVersions === 'function' ? config.statsReaders.docVersions : async () => [],
+  })
+  apiRoute('/documents/stats', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    if (!str(caseId)) throw workspaceError('缺少案件 id', 400)
+    return json(await runCaseDocumentsStats(caseId))
+  })
+  ctx.tools.register(defineTool({
+    name: 'case_documents_stats',
+    description: CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION,
+    parameters: {
+      case_id: { type: 'string', required: true, description: '已绑定案件 id' },
+    },
+    execute: async (args) => runCaseDocumentsStats(args?.case_id),
+    presentCall: () => ({ card: 'generic', title: '案件目录统计', kind: 'read' }),
+  }))
   ctx.effect(() => () => { deviceSync.close(); devices.close() })
 }

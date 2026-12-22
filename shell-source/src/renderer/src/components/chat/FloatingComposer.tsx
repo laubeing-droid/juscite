@@ -127,6 +127,8 @@ type Props = {
   rich?: boolean
   /** P12-W23：六类实体 @ 候选注入（A0912 有权读面输出 {kind,id,label,revision,context}）；未注入时纯文件候选。 */
   suggestEntities?: (query: { category?: string; text: string }) => ComposerMentionSource[]
+  /** P12-W17: optional generic entity @mention picker attachment for plain textarea mode */
+  onAttachEntityMentions?: (textarea: HTMLTextAreaElement) => (() => void) | void
   webAccessAvailable?: boolean
   skillCommands?: Array<{
     id: string
@@ -612,6 +614,7 @@ export function FloatingComposer({
   fileReferences = [],
   rich = false,
   suggestEntities,
+  onAttachEntityMentions,
   skillCommands = [],
   selectedSkill = null,
   onSelectSkill,
@@ -727,6 +730,15 @@ export function FloatingComposer({
     if (slashQuery) setSkillMenuExpanded(false)
   }, [slashQuery])
   const [composerCursor, setComposerCursor] = useState(() => input.length)
+  // P12-W17（A0912）：纯 textarea 模式下透传真实 input/cursor 给通用 @实体选择器
+  // （法律实体检索由 workspace 插件负责；保留 IME 与原有文件 @ 功能不变）。
+  useEffect(() => {
+    if (rich || !canCompose || typeof onAttachEntityMentions !== 'function') return
+    const el = draft.textareaRef.current
+    if (!el) return
+    const cleanup = onAttachEntityMentions(el)
+    return () => { if (typeof cleanup === 'function') cleanup() }
+  }, [canCompose, draft.textareaRef, onAttachEntityMentions, rich])
   const [interruptChoice, setInterruptChoice] = useState<'queue' | 'guide'>('queue')
   // P11-W51（A0924）：发送前本地路径嗅探——只探测本组件用户本轮输入（input 是
   // 用户打字缓冲；草稿恢复亦属用户输入；模型回显不流经此处）。服务端 containment

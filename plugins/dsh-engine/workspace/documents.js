@@ -506,3 +506,123 @@ export function registerCaseDocumentFindFace(ctx, { readWorkspacePath, resolveIn
     execute(input, exec) { return run(input, exec?.signal) },
   }))
 }
+
+// ── P12-W17（A0901）：确定性目录统计直答（参照 vendor-registry law-review-local app/retrieval/search.py:117 statistics_answer，MIT） ──
+export const STATS_DISCLAIMER = '本统计仅反映当前目录与已登记元数据分母，不证明完整阅卷，也不替代逐件原文核对。'
+export const CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION = '仅目录类统计（文件系统条目、已收材料、证据事项、已解析/未知页数、分类与相关主体），零模型调用；问合同金额、违约金、条款内容等实体法律问题时不要使用本工具。'
+
+function isDerivedEntry(entry) {
+  if (!entry || typeof entry !== 'object') return false
+  if (entry.derived === true || entry.isDerived === true || entry.is_derived === true) return true
+  const kind = String(entry.kind || entry.category || '').toLowerCase()
+  if (kind === 'derived' || kind === 'report' || kind === 'derived_report') return true
+  const rel = String(entry.path ?? entry.relativePath ?? entry.name ?? '').replace(/\\/g, '/').toLowerCase()
+  return rel.startsWith('outputs/') || rel.includes('/outputs/')
+}
+
+/**
+ * 确定性案件目录统计（零模型调用、无新索引）：
+ * 三分母分列（fsEntries / materials / evidenceItems），排除派生报告，
+ * 已解析页数与未知页数分列（未知页数绝不记为 0）。
+ */
+export async function caseDocumentsStats(caseId, {
+  walkEntries = null,
+  readMaterials = null,
+  readEvidence = null,
+  readDocVersions = null,
+  readWorkspacePath = null,
+  walk = null,
+} = {}) {
+  const cid = String(caseId ?? '').trim()
+  if (!cid) {
+    throw Object.assign(new Error('缺少案件 id'), { code: 'case_id_required', workspaceStatus: 400 })
+  }
+
+  let rawFs = []
+  if (typeof walkEntries === 'function') {
+    rawFs = await walkEntries(cid)
+  } else if (typeof readWorkspacePath === 'function' && typeof walk === 'function') {
+    const found = readWorkspacePath(cid)
+    const walked = await walk(found.root, found.root, { limit: 500, depth: 5 })
+    rawFs = Array.isArray(walked) ? walked.filter((e) => !e.is_dir) : []
+  }
+
+  const fsList = Array.isArray(rawFs) ? rawFs : []
+  const rawMaterials = typeof readMaterials === 'function' ? (await readMaterials(cid)) : fsList
+  const matList = Array.isArray(rawMaterials) ? rawMaterials : []
+  const rawEvidence = typeof readEvidence === 'function' ? (await readEvidence(cid)) : []
+  const evList = Array.isArray(rawEvidence) ? rawEvidence : []
+  const rawVersions = typeof readDocVersions === 'function' ? (await readDocVersions(cid)) : []
+  const verList = Array.isArray(rawVersions) ? rawVersions : []
+
+  let derivedExcluded = 0
+  const primaryFs = []
+  for (const entry of fsList) {
+    if (isDerivedEntry(entry)) { derivedExcluded += 1; continue }
+    primaryFs.push(entry)
+  }
+  const primaryMaterials = matList.filter((m) => !isDerivedEntry(m))
+
+  // 证据事项按 stableId（或 id）去重计数
+  const seenEvidence = new Set()
+  for (const ev of evList) {
+    const key = String(ev?.stableId ?? ev?.stable_id ?? ev?.id ?? '').trim()
+    if (key) seenEvidence.add(key)
+  }
+
+  // 已解析页数与未知页数分列（未知页数不记 0）
+  let parsedPages = 0
+  let unknownPages = 0
+  const pageSource = verList.length > 0 ? verList : primaryMaterials
+  for (const item of pageSource) {
+    const p = item?.pages ?? item?.pageCount ?? item?.page_count
+    if (typeof p === 'number' && Number.isFinite(p) && p > 0) {
+      parsedPages += Math.floor(p)
+    } else if (p === null || p === undefined || p === '' || p === 'unknown') {
+      unknownPages += 1
+    } else {
+      const n = Number(p)
+      if (Number.isFinite(n) && n > 0) parsedPages += Math.floor(n)
+      else unknownPages += 1
+    }
+  }
+
+  // 分类与相关主体仅取已登记元数据
+  const catCounts = new Map()
+  const partySet = new Set()
+  for (const m of primaryMaterials) {
+    const cat = String(m?.category ?? m?.docType ?? m?.doc_type ?? '').trim()
+    if (cat) catCounts.set(cat, (catCounts.get(cat) || 0) + 1)
+    const rawParties = Array.isArray(m?.parties) ? m.parties
+      : (typeof m?.people === 'string' ? m.people.split(/[、,，;；\s]+/) : (m?.party ? [m.party] : []))
+    for (const pt of rawParties) {
+      const clean = String(pt || '').trim()
+      if (clean) partySet.add(clean)
+    }
+  }
+  const categories = [...catCounts.entries()]
+    .map(([category, count]) => ({ category, count }))
+    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category, 'zh-CN'))
+  const parties = [...partySet]
+
+  const breakdown = categories.map((c) => `${c.category} ${c.count} 份`).join('、') || '暂无分类元数据'
+  const answer = `当前案件（${cid}）目录统计：文件系统原材料条目 ${primaryFs.length} 项、已收材料 ${primaryMaterials.length} 份、证据事项 ${seenEvidence.size} 项（已排除派生报告 ${derivedExcluded} 份）；已解析页数 ${parsedPages} 页，未知页数材料 ${unknownPages} 份（未知页数不计为 0）。分类构成：${breakdown}。相关主体：${parties.length ? parties.join('、') : '暂无'}。\n\n${STATS_DISCLAIMER}`
+
+  return {
+    ok: true,
+    caseId: cid,
+    fsEntries: primaryFs.length,
+    materials: primaryMaterials.length,
+    evidenceItems: seenEvidence.size,
+    parsedPages,
+    unknownPages,
+    derivedExcluded,
+    categories,
+    parties,
+    citations: [],
+    modelCalls: 0,
+    deterministic: true,
+    disclaimer: STATS_DISCLAIMER,
+    answer,
+  }
+}

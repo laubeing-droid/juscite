@@ -56,3 +56,7 @@
 本目录对译件按 MIT 来源（OpenContracts）复制，其来源许可在 LICENSE.txt 保留；
 不把本目录文件标成产品级 MIT 之外的许可表述（义务 3）；
 `packaging/THIRD-PARTY-NOTICES.md` 由 gen-notices.mjs 生成，不手改。
+
+## P12-W17 增补（A0912 / MIT）
+
+- `config/graphql/search_queries.py`（`AgentConfigurationService.search_mentionable_agents@589`、`Left("content", 400)@707`、`label_match` 优先排序与范围过滤）→ `plugins/dsh-engine/workspace/mentions.js` 与 `mentions-client.js`（MIT 许可全文复用同目录 `LICENSE.txt`）。数据面全部改接本机各 owner 公开只读接口，不搬 Strawberry/Guardian/Postgres。

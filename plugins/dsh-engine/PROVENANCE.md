@@ -6386,3 +6386,13 @@ eadPptxSlideDeck 与 POST /templates/render-from-case、POST /pptx/generate、GE
   - plugins/dsh-engine/docs/client/docs-client.js（追加导出 CaseTemplateRenderPanel、PptxGeneratorPanel）。
   - probes/absorb-P13.suite.mjs（末尾追加 section('P13-W155', ...)）。
 - 许可声明：各外部来源严格按原许可登记，未把 Apache-2.0 / AGPL-3.0 / NONE 改标为 MIT。
+
+
+## P12-W17 目录统计直答、六类实体 @提及与案件研究页稳定投影（2026-12-23）
+- **OpenContracts（MIT，全文见 workspace/upstream/opencontracts/LICENSE.txt）**：
+  - config/graphql/search_queries.py（六个 mention resolver、AgentConfigurationService.search_mentionable_agents@589、Left("content", 400)@707、label_match 优先排序、范围/可见过滤）→ plugins/dsh-engine/workspace/mentions.js、plugins/dsh-engine/workspace/mentions-client.js（数据面全部换接本机 owner 只读接口，不搬 Strawberry/Guardian/Postgres；未配多人目录返回 single_user_mode 且不泄露凭据；URL 宿主白名单生成）。
+- **law-review-local / vendor-registry（MIT，仅参考语义未整文件复制）**：
+  - pp/retrieval/search.py:117（statistics_answer）→ plugins/dsh-engine/workspace/documents.js（追加 caseDocumentsStats：三分母分列、排除派生稿、已解析/未知页数分列、零模型调用、固定脚注「不证明完整阅卷」）。
+- **本机扩展（A1181）**：plugins/dsh-engine/workspace/index.js（uildResearchProjection 挂载于既有 GET /research：pageId='research:'+caseId、esearch_case_mismatch 拒绝他案内容、零写入零 Markdown 生成）。
+- **自有接线与产物**：plugins/dsh-engine/workspace/index.js（/mentions、/documents/stats、mention_search、case_documents_stats）、plugins/dsh-engine/workspace/package.json、plugins/dsh-engine/workspace/client/{workspace-client.js,index.js}、shell-source/src/renderer/src/components/chat/FloatingComposer.tsx（可选 onAttachEntityMentions 透传槽位）、probes/absorb-P12.suite.mjs（末尾追加 section('P12-W17', ...)）。
+- **未验证边界**：真实 Electron/EXE 界面走查与启停、FloatingComposer 真机中文 IME 候选按键交互、历史 workspace/video 9-slot concat / TSX CSS 夹具均如实记 NOT_RUN。

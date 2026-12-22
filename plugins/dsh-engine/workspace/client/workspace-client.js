@@ -25,6 +25,7 @@ import { VoiceInput } from './voice/VoiceInput.tsx'
 import { MicrophonePicker } from './voice/MicrophonePicker.tsx'
 import { Recording } from './voice/audio.ts'
 import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIGHT_TARGETS,PRIVILEGE_PREFLIGHT_TERM_SOURCES,gradePrivilegePreflight,preflightFormSnapshot,backfillDiffColumns,composeAdoptedDraft} from './privilege-preflight.js'
+import { attachMentionPicker } from '../mentions-client.js'
   const React = require('react'), h = React.createElement
   const { useState, useEffect, useRef, useCallback } = React
   const { QRCodeSVG } = require('qrcode.react')
@@ -4237,7 +4238,78 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         h(ConversationExportDialog, { open, threadId, conversationTitle, answers, onClose: () => setOpen(false) }))
     }
     void ConversationExportTrigger
+    /* P12-W17 (A0901/A0912/A1181): 目录统计卡 + 六类实体 @提及输入框 + 研究页稳定投影入口 */
+    function DirectoryStatsAndMentionsPanel() {
+      const [caseId, setCaseId] = useState('')
+      const [stats, setStats] = useState(null)
+      const [proj, setProj] = useState(null)
+      const [noteText, setNoteText] = useState('')
+      const [inserted, setInserted] = useState([])
+      const [err, setErr] = useState('')
+      const noteRef = useRef(null)
+      const callWs = async (path) => {
+        const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path, 'GET',
+        )
+        const data = res.body ? JSON.parse(res.body) : {}
+        if (!res.ok || data.ok === false) throw new Error(data.code ? `${data.code}: ${data.error || ''}` : (data.error || `HTTP ${res.status}`))
+        return data
+      }
+      useEffect(() => {
+        if (!noteRef.current) return
+        const picker = attachMentionPicker(noteRef.current, {
+          fetchMentions: (q, { signal }) => fetch(
+            `/v1/dsh/plugin-api/api/juscite-workspace/mentions?caseId=${encodeURIComponent(caseId.trim())}&q=${encodeURIComponent(q)}`,
+            { signal },
+          ).then((r) => r.json()),
+          onInsert: ({ item, value }) => {
+            setNoteText(value)
+            setInserted((cur) => [...cur, item])
+          },
+        })
+        return () => picker.destroy()
+      }, [caseId])
+      const loadStats = async () => {
+        setErr('')
+        try { setStats(await callWs(`/documents/stats?caseId=${encodeURIComponent(caseId.trim())}`)) }
+        catch (e) { setErr(e.message) }
+      }
+      const openProjection = async () => {
+        setErr(''); setProj(null)
+        try { setProj(await callWs(`/research?caseId=${encodeURIComponent(caseId.trim())}`)) }
+        catch (e) { setErr(e.message) }
+      }
+      return h('section', { 'data-p12-w17-stats-panel': true, style: { padding: 12, fontSize: 12 } },
+        h('h3', null, '目录统计直答与研究投影'),
+        h('div', { style: { display: 'flex', gap: 6, marginBottom: 8 } },
+          h('input', { value: caseId, onChange: (e) => setCaseId(e.target.value), placeholder: '案件 ID' }),
+          h('button', { type: 'button', onClick: loadStats, disabled: !caseId.trim() }, '统计目录（零模型）'),
+          h('button', { type: 'button', onClick: openProjection, disabled: !caseId.trim() }, '打开研究投影')),
+        err && h('p', { role: 'alert', 'data-p12-w17-error': true }, err),
+        stats && h('div', { 'data-p12-w17-stats-card': true, style: { border: '1px solid #cbd5e1', borderRadius: 6, padding: 8, marginBottom: 8 } },
+          h('div', null, `fsEntries=${stats.fsEntries} / materials=${stats.materials} / evidenceItems=${stats.evidenceItems}`),
+          h('div', null, `已解析页数：${stats.parsedPages} 页｜未知页数材料：${stats.unknownPages} 份（不计为 0）｜排除派生稿：${stats.derivedExcluded} 份`),
+          h('div', { role: 'note', style: { opacity: 0.75, marginTop: 4 } }, stats.disclaimer || '本统计仅反映当前目录与已登记元数据分母，不证明完整阅卷。')),
+        proj?.projection && h('div', { 'data-p12-w17-research-projection': true, style: { marginBottom: 8 } },
+          `投影 ID：${proj.projection.pageId}（只读，仅由案号派生）`),
+        h('label', null, '笔记 @提及输入（中文 IME 安全）：'),
+        h('textarea', {
+          ref: noteRef,
+          'data-p12-w17-mention-input': true,
+          rows: 3,
+          value: noteText,
+          onChange: (e) => setNoteText(e.target.value),
+          placeholder: '输入 @ 搜索案件/文书/证据/材料/笔记/助手',
+          style: { width: '100%', marginTop: 4 },
+        }),
+        inserted.length > 0 && h('div', null, inserted.map((it) => h('a', {
+          key: it.key || `${it.type}:${it.id}`,
+          href: it.url,
+          style: { marginRight: 8 },
+        }, `[${it.type}] ${it.label}`))))
+    }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-stats-mentions', id: 'workspace-stats-mentions', scope: 'application', category: 'materials', label: '目录统计与提及', order: 18 }, () => h(DirectoryStatsAndMentionsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-export-transfers', id: 'workspace-export-transfers', scope: 'application', category: 'materials', label: '导出任务', order: 14 }, () => h(ExportTransfersPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-court-accounts', id: 'workspace-court-accounts', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '法院账号与送达', order: 16 }, () => h(CourtAccountsPanel))

@@ -11435,3 +11435,230 @@ section('P12-W51', '案件问答与上下文：绑定问答·技能产出版本�
     await rig.close()
   }
 })
+
+section('P12-W17', '目录统计直答、六类实体 @提及与案件研究页稳定投影', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  const workDir = mkdtempSync(join(tmpdir(), 'juscite-p12w17-'))
+  try {
+    const {
+      caseDocumentsStats,
+      CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION,
+      STATS_DISCLAIMER,
+    } = await import('../plugins/dsh-engine/workspace/documents.js')
+    const {
+      createMentionsService,
+      MENTION_TYPES,
+      PREVIEW_LIMIT,
+      buildSafeMentionUrl,
+    } = await import('../plugins/dsh-engine/workspace/mentions.js')
+    const {
+      attachMentionPicker,
+      extractMentionAtCursor,
+      isSafeMentionUrl,
+    } = await import('../plugins/dsh-engine/workspace/mentions-client.js')
+    const { buildResearchProjection } = await import('../plugins/dsh-engine/workspace/index.js')
+
+    // ── 1) A0901 确定性目录统计直答（三分母分列、排除派生稿、未知页数不记 0、零模型）──
+    const mats = [
+      { id: 'm1', path: 'documents/contract.pdf', category: '合同', pages: 5, parties: ['张三'] },
+      { id: 'm2', path: 'documents/notice.pdf', category: '函件', pages: null, parties: ['张三'] },
+      { id: 'm3', path: 'documents/appendix.pdf', category: '合同', pages: 2, parties: [] },
+    ]
+    const fsEntries = [
+      ...mats,
+      { path: 'outputs/draft_report.md', derived: true },
+      { path: 'outputs/summary.docx', kind: 'derived' },
+    ]
+    const evs = [
+      { stableId: 'ev1' }, { stableId: 'ev2' }, { stableId: 'ev3' }, { stableId: 'ev4' },
+      { stableId: 'ev4' }, // duplicate stableId must count once
+    ]
+    const callStats = () => caseDocumentsStats('case-w17-a', {
+      walkEntries: async () => fsEntries,
+      readMaterials: async () => mats,
+      readEvidence: async () => evs,
+    })
+    const [s1, s2] = await Promise.all([callStats(), callStats()])
+    assert.equal(s1.modelCalls, 0)
+    assert.equal(s1.deterministic, true)
+    assert.equal(s1.fsEntries, 3)
+    assert.equal(s1.materials, 3)
+    assert.equal(s1.evidenceItems, 4)
+    assert.equal(s1.derivedExcluded, 2)
+    assert.equal(s1.parsedPages, 7)
+    assert.equal(s1.unknownPages, 1, '未知页数单列不记 0')
+    assert.equal(s1.categories.length, 2)
+    assert.deepEqual(s1.parties, ['张三'])
+    assert.equal(s1.citations.length, 0, '不塞无关第一页作引用')
+    assert.ok(s1.answer.includes('不证明完整阅卷') && s1.disclaimer === STATS_DISCLAIMER)
+    assert.deepEqual(s1, s2, '同案并发两窗口统计完全一致')
+    assert.ok(CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION.includes('合同金额'), '工具描述明示合同金额不走目录统计')
+
+    // 修改元数据后刷新即新值
+    mats[0].pages = 8
+    mats[2].parties = ['李四']
+    const sUpdated = await callStats()
+    assert.equal(sUpdated.parsedPages, 10)
+    assert.ok(sUpdated.parties.includes('李四'))
+    console.log('[P12-W17] 1) A0901 deterministic stats + concurrent + refresh PASS')
+
+    // ── 2) A0912 六类实体 @提及聚合（排序、400字预览、过滤、容错、取消、single_user_mode）──
+    const long600 = '甲'.repeat(600)
+    const mentions = createMentionsService({
+      readCases: async () => [
+        { id: 'c1', caseId: 'case-w17-a', label: '买卖合同纠纷案', description: long600 },
+        { id: 'c2', caseId: 'case-other', label: '买卖合同他案', description: '越界不应出现' },
+      ],
+      readDocuments: async () => [
+        { id: 'd1', caseId: 'case-w17-a', label: '买卖合同', sourceRevision: 'r3', url: 'javascript:alert(1)', description: '主合同正文' },
+        { id: 'd2', caseId: 'case-w17-a', label: '买卖合同旧版', sourceRevision: 'r1', isCurrent: false, description: '旧版排除' },
+        { id: 'd3', caseId: 'case-w17-a', label: '已删除合同', deleted: true, description: '买卖合同' },
+        { id: 'd4', caseId: 'case-w17-a', label: '附录清单', description: '正文含买卖合同字样' },
+      ],
+      readEvidence: async () => { throw new Error('evidence_owner_down') },
+      readMaterials: async () => [
+        { id: 'mat1', caseId: 'case-w17-a', label: '买卖合同扫描件', apiKey: 'sk-never-leak' },
+      ],
+      readNotes: async () => [
+        { id: 'n1', caseId: 'case-w17-a', label: '买卖合同', content: '笔记要点' },
+      ],
+      readAgents: null,
+    })
+    assert.equal(MENTION_TYPES.length, 6)
+    const mRes = await mentions.search({ caseId: 'case-w17-a' }, { query: '买卖合同', limit: 20 })
+    assert.equal(mRes.ok, true)
+    assert.equal(mRes.mode, 'single_user_mode', '未配多人目录明示 single_user_mode')
+    assert.ok(mRes.unavailable.some((u) => u.type === 'evidence' && u.status === 'unavailable' && u.reason === 'evidence_owner_down'), '某 owner 不可用须缺省并明示')
+    assert.ok(!mRes.items.some((i) => i.id === 'c2' || i.id === 'd2' || i.id === 'd3'), '过滤跨案/旧版本/已删除')
+    const sameNameDocs = mRes.items.filter((i) => i.label === '买卖合同')
+    assert.equal(sameNameDocs.length, 2, '同名两实体按 type+id 保留')
+    assert.notEqual(sameNameDocs[0].key, sameNameDocs[1].key)
+    const d1 = mRes.items.find((i) => i.key === 'document:d1')
+    assert.equal(d1.url, '/doc/d1?rev=r3', 'URL 走宿主白名单，拒绝 javascript: 伪协议')
+    const c1 = mRes.items.find((i) => i.key === 'case:c1')
+    assert.equal(Array.from(c1.preview).length, PREVIEW_LIMIT, 'preview 截断至 400 字')
+    const mat1 = mRes.items.find((i) => i.key === 'material:mat1')
+    assert.equal(mat1.apiKey, undefined, '不暴露凭据字段')
+    const titleIdx = mRes.items.findIndex((i) => i.key === 'document:d1')
+    const bodyIdx = mRes.items.findIndex((i) => i.key === 'document:d4')
+    assert.ok(titleIdx < bodyIdx, '标题命中排在正文命中之前')
+    // AbortSignal 取消
+    const ac = new AbortController()
+    ac.abort()
+    await assert.rejects(() => mentions.search({ caseId: 'case-w17-a' }, { query: 'x', signal: ac.signal }))
+    console.log('[P12-W17] 2) A0912 mentions 6-type/ranking/400-preview/scope/unavailable/abort PASS')
+
+    // ── 3) mentions-client：中文 IME、普通文件引用豁免、键盘选插入、Esc 取消、URL 安全校验 ──
+    assert.equal(extractMentionAtCursor('@./a.pdf', 8), null, '普通相对文件引用不触发')
+    assert.equal(extractMentionAtCursor('@C:\\dir\\doc.docx', 16), null, 'Windows 路径不触发')
+    assert.equal(extractMentionAtCursor('mail@example.com', 16), null, '邮箱不触发')
+    assert.equal(extractMentionAtCursor('请看 @买卖', 6).query, '买卖')
+    assert.equal(isSafeMentionUrl('/doc/d1?rev=r3'), true)
+    assert.equal(isSafeMentionUrl('javascript:alert(1)'), false)
+    assert.equal(isSafeMentionUrl('//evil.invalid/x'), false)
+    assert.equal(isSafeMentionUrl('/doc/../secret'), false)
+    assert.equal(buildSafeMentionUrl('document', 'a/b', 'r1'), '/doc/a%2Fb?rev=r1')
+
+    const listeners = {}
+    const fakeTa = {
+      value: '',
+      selectionStart: 0,
+      addEventListener: (ev, fn) => { listeners[ev] = fn },
+      removeEventListener: (ev) => { delete listeners[ev] },
+      setSelectionRange: (s) => { fakeTa.selectionStart = s },
+    }
+    let fetchCalls = 0
+    let insertedPayload = null
+    let openedUrl = null
+    const picker = attachMentionPicker(fakeTa, {
+      debounceMs: 0,
+      fetchMentions: async () => {
+        fetchCalls += 1
+        return { items: sameNameDocs, mode: 'single_user_mode', unavailable: [] }
+      },
+      onInsert: (p) => { insertedPayload = p },
+      onOpen: (u) => { openedUrl = u },
+    })
+    // IME 组合期间不触发
+    listeners.compositionstart()
+    fakeTa.value = '请看 @买卖'
+    fakeTa.selectionStart = fakeTa.value.length
+    listeners.input()
+    assert.equal(fetchCalls, 0, 'IME composition 期间不得误触发')
+    listeners.compositionend()
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(fetchCalls, 1)
+    assert.equal(picker.getState().items.length, 2)
+    // 键盘 ArrowDown + Enter 插入第二项
+    listeners.keydown({ key: 'ArrowDown', preventDefault() {} })
+    listeners.keydown({ key: 'Enter', preventDefault() {} })
+    assert.ok(insertedPayload && insertedPayload.tag.includes(sameNameDocs[1].key))
+    assert.equal(picker.openUrl(sameNameDocs[1]), true)
+    assert.equal(openedUrl, sameNameDocs[1].url)
+    assert.equal(picker.openUrl({ url: 'javascript:alert(1)' }), false)
+    // Esc 干净取消
+    fakeTa.value = '@买'
+    fakeTa.selectionStart = 2
+    listeners.input()
+    await new Promise((r) => setTimeout(r, 15))
+    listeners.keydown({ key: 'Escape', preventDefault() {} })
+    assert.equal(picker.getState().open, false)
+    picker.destroy()
+    console.log('[P12-W17] 3) mentions-client IME/file-exempt/keyboard/Esc/safe-url PASS')
+
+    // ── 4) A1181 研究页稳定投影（改名/挪目录稳定、同名不合并、mismatch 拒绝、notes 字节不变、重启一致）──
+    const caseDir = join(workDir, 'case-dir-old')
+    mkdirSync(join(caseDir, 'notes'), { recursive: true })
+    const noteFile = join(caseDir, 'notes', '同名研究.md')
+    const noteRaw = Buffer.from('---\npageId: forged-id\n---\n用户自有笔记字节不可变\n', 'utf8')
+    writeFileSync(noteFile, noteRaw)
+
+    const p1 = buildResearchProjection('case-w17-a', { case_id: 'case-w17-a', topic: '旧标题', notes: 'n' })
+    const pRenamed = buildResearchProjection('case-w17-a', { case_id: 'case-w17-a', topic: '新标题', workspace_path: join(workDir, 'case-dir-new') })
+    const pSameTitleOther = buildResearchProjection('case-w17-b', { case_id: 'case-w17-b', topic: '新标题' })
+    const pMismatch = buildResearchProjection('case-w17-a', { case_id: 'case-w17-b', topic: '他案内容' })
+    assert.equal(p1.projection.pageId, 'research:case-w17-a')
+    assert.equal(pRenamed.projection.pageId, 'research:case-w17-a', '改名/挪目录后同一 pageId')
+    assert.notEqual(pSameTitleOther.projection.pageId, p1.projection.pageId, '另一案同名不合并')
+    assert.equal(pMismatch.ok, false)
+    assert.equal(pMismatch.code, 'research_case_mismatch')
+    assert.equal(pMismatch.record, undefined, 'case_id 不匹配不得泄漏他案内容')
+
+    // 现 /research 路由实测 + 重启恢复 + notes 文件字节不变
+    await rig.api('/research/save', { caseId: 'case-w17-a', topic: '合成案A研究', notes: '要点' }, 'workspace')
+    const beforeFiles = readdirSync(join(caseDir, 'notes')).sort()
+    const gotResearch = await rig.api('/research?caseId=case-w17-a', undefined, 'workspace')
+    assert.equal(gotResearch.ok, true)
+    assert.equal(gotResearch.projection.pageId, 'research:case-w17-a')
+    assert.deepEqual(readdirSync(join(caseDir, 'notes')).sort(), beforeFiles, 'GET 不生成 Markdown 文件')
+    assert.ok(readFileSync(noteFile).equals(noteRaw), '用户 notes 文件字节不变')
+
+    // HTTP /mentions 路由
+    const httpMentions = await rig.api('/mentions?caseId=case-w17-a&q=合成', undefined, 'workspace')
+    assert.equal(httpMentions.ok, true)
+    assert.equal(httpMentions.mode, 'single_user_mode')
+
+    // 重启恢复
+    await rig.reopen()
+    const afterReopen = await rig.api('/research?caseId=case-w17-a', undefined, 'workspace')
+    assert.equal(afterReopen.projection.pageId, 'research:case-w17-a')
+    assert.equal(afterReopen.record.topic, '合成案A研究')
+
+    // 客户端构建产物锚点
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    for (const anchor of ['data-p12-w17-stats-card', 'data-p12-w17-research-projection', 'data-p12-w17-mention-input', '不证明完整阅卷']) {
+      assert.ok(bundle.includes(anchor), `workspace/client/index.js 缺少锚点：${anchor}`)
+    }
+    console.log('[P12-W17] 4) A1181 projection/mismatch/notes-bytes/HTTP/reopen/bundle PASS')
+    console.log('P12-W17 ALL PASS')
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+    await rig.close()
+  }
+})
