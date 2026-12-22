@@ -51,7 +51,7 @@ import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes, createBackupService } from './backup.js'
 import { mountBackupSchedule } from './backup-schedule.js'
 import { registerWorkspaceSync, mountWorkspaceSyncRoutes, createSyncAdapter, mountSyncRoutes } from './sync.js'
-import { registerTransfers } from './transfers.js'
+import { registerTransfers, mountTransfers } from './transfers.js'
 import { createCleanupService } from './data-cleanup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
@@ -5198,6 +5198,14 @@ export async function apply(ctx, config = {}) {
     dataDir: p13w05DataDir,
     secureStore: config?.secureStore ?? null,
     authorize: (target) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(target) : true,
+  })
+  // P11-W07（A0686/A0691/A1069/A1070/A1072/A1073）：导出下载任务族（持久化/围栏/意图合并/分包/迁移/明细）。
+  mountTransfers(ctx, {
+    dataDir: p13w05DataDir,
+    secureStore: config?.secureStore ?? null,
+    authorize: (domain) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(domain) : true,
+    fetchImpl: (url, init) => fetch(url, { ...init, redirect: 'error' }),
+    resolveDir: (name) => join(p13w05DataDir, name),
   })
   const intakeBatches = new Map()
   apiRoute('/intake/batch-paths', ['POST'], async (request) => {

@@ -4503,3 +4503,208 @@ console.log('W56 phase: reopen start')
     await rig.close()
   }
 })
+
+section('P11-W07', '导出下载任务族：任务化保存／同名发布围栏／意图合并／分包汇总／目录迁移／批量明细', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+
+  // 本机合成 HTTP 文件服务器：支持 200 正常、403 拒绝、断流、慢速超时
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1')
+    if (u.pathname === '/ok.txt') {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('OK-CONTENT-12345')
+    } else if (u.pathname === '/forbidden') {
+      res.writeHead(403, { 'content-type': 'text/plain' })
+      res.end('forbidden')
+    } else if (u.pathname === '/trunc.bin') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' })
+      res.end('PARTIAL')
+    } else if (u.pathname === '/slow.bin') {
+      setTimeout(() => { if (!res.writableEnded) { res.writeHead(200); res.end('late') } }, 1500)
+    } else {
+      res.writeHead(404); res.end('missing')
+    }
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const port = srv.address().port
+
+  const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace' })
+  const api = async (path, opts = {}) => {
+    const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
+    const r = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-workspace${path}`, {
+      method,
+      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : {},
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+    return { status: r.status, body: await r.json().catch(() => ({})) }
+  }
+
+  let parentTaskId = ''
+  let targetDir = ''
+  let migratedDir = ''
+  try {
+    targetDir = join(rig.root, 'exp-dir-1')
+    migratedDir = join(rig.root, 'exp-dir-2')
+    mkdirSync(targetDir, { recursive: true })
+    mkdirSync(migratedDir, { recursive: true })
+
+    // ── 1) A1070 60 件材料自动拆 exportPart 分包（默认每包 25 => 3 包），取消 & 汇总 ──
+    const items60 = Array.from({ length: 60 }, (_, i) => ({
+      source: `mat_${i}`,
+      fileName: i === 1 ? 'dup.txt' : `doc_${i}.txt`,
+      bytesContent: `内容-${i}`,
+    }))
+    const batch60 = await api('/transfers', { body: { caseId: 'c_w07', dir: targetDir, items: items60 } })
+    assert.equal(batch60.status, 200)
+    assert.equal(batch60.body.task.kind, 'parent')
+    assert.equal(batch60.body.task.totalParts, 3, '60 件按 25 拆分 3 个 exportPart 子包')
+    assert.equal(batch60.body.task.children.length, 3)
+    assert.equal(batch60.body.task.status, 'completed')
+    parentTaskId = batch60.body.task.id
+
+    // ── 2) A1069 同 intentKey 合并复用，revision 变化生成新任务，意图持久化失败阻发起 ──
+    const int1 = await api('/transfers', { body: { caseId: 'c_int', sourceIds: ['s1', 's2'], revisions: { s1: 1, s2: 1 }, dir: targetDir, items: [{ source: 's1', fileName: 'i1.txt', bytesContent: 'v1' }] } })
+    const int2 = await api('/transfers', { body: { caseId: 'c_int', sourceIds: ['s1', 's2'], revisions: { s1: 1, s2: 1 }, dir: targetDir, items: [{ source: 's1', fileName: 'i1.txt', bytesContent: 'v1' }] } })
+    assert.equal(int2.body.merged, true, '同 intentKey 必须合并复用')
+    assert.equal(int2.body.task.id, int1.body.task.id)
+    const int3 = await api('/transfers', { body: { caseId: 'c_int', sourceIds: ['s1', 's2'], revisions: { s1: 2, s2: 1 }, dir: targetDir, items: [{ source: 's1', fileName: 'i1.txt', bytesContent: 'v2' }] } })
+    assert.equal(int3.body.merged, false, 'revision 变化生成新任务')
+    assert.notEqual(int3.body.task.id, int1.body.task.id)
+    const intFail = await api('/transfers', { body: { caseId: 'c_int', intentPersistFail: true, items: [{ source: 's9', fileName: 'x.txt', bytesContent: 'x' }] } })
+    assert.ok(intFail.status >= 500, '意图持久化失败阻发起')
+    console.log('[P11-W07] 1-2) A1070 exportPart & A1069 intentKey merge PASS')
+
+    // ── 3) A0686 同名发布围栏：同名自动 (2) 后缀 + 他方替换占位返回 blocked 且不删对方文件 + 本方取消只清自己占位 ──
+    const txMod = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/workspace/transfers.js')).href)
+    const { fencedPublish, createExportTasksService } = txMod
+    const fDir = join(rig.root, 'fence-dir')
+    mkdirSync(fDir, { recursive: true })
+    const p1 = fencedPublish({ sourceBytes: Buffer.from('FIRST'), dir: fDir, fileName: 'same.txt' })
+    const p2 = fencedPublish({ sourceBytes: Buffer.from('SECOND'), dir: fDir, fileName: 'same.txt' })
+    assert.equal(p1.status, 'completed')
+    assert.equal(p2.status, 'completed')
+    assert.notEqual(p1.path, p2.path, '同名自动后缀不覆盖原件')
+    assert.equal(readFileSync(p1.path, 'utf8'), 'FIRST')
+    assert.equal(readFileSync(p2.path, 'utf8'), 'SECOND')
+    // 模拟另一进程在发布前替换占位
+    let otherPath = ''
+    const blocked = fencedPublish({
+      sourceBytes: Buffer.from('MINE'),
+      dir: fDir,
+      fileName: 'race.txt',
+      expectedHolder: 'other-proc-99',
+      beforePublishHook: (_tmp, candidate) => {
+        otherPath = candidate
+        writeFileSync(candidate, 'OTHER-HOLDER-DATA')
+      },
+    })
+    assert.equal(blocked.status, 'blocked')
+    assert.equal(blocked.code, 'DOWNLOAD_TARGET_CHANGED')
+    assert.equal(blocked.holder, 'other-proc-99')
+    assert.equal(readFileSync(otherPath, 'utf8'), 'OTHER-HOLDER-DATA', '绝不得删除或覆盖对方占位文件')
+    // 本方取消只清自己的占位
+    const ac = new AbortController()
+    let cancelCandidate = ''
+    const canc = fencedPublish({
+      sourceBytes: Buffer.from('CANCEL'),
+      dir: fDir,
+      fileName: 'cancelme.txt',
+      signal: ac.signal,
+      beforePublishHook: (_tmp, candidate) => {
+        cancelCandidate = candidate
+        ac.abort()
+      },
+    })
+    assert.equal(canc.status, 'cancelled')
+    assert.equal(existsSync(cancelCandidate), false, '本方取消清理自己的占位')
+    assert.equal(existsSync(otherPath), true, '不影响他方文件')
+    console.log('[P11-W07] 3) A0686 publish fence, suffix & holder protection PASS')
+
+    // ── 4) A1072 目录迁移 + 中断保原记录 + 迁移后新目录可读 ──
+    const relSrc = await api('/transfers', { body: { dir: targetDir, items: [{ source: 'rel_1', fileName: 'move.txt', bytesContent: 'MOVED-DATA' }] } })
+    const relFail = await api('/transfers/task-relocate', { body: { id: relSrc.body.task.id, newDir: migratedDir, simulateFail: true } })
+    assert.ok(relFail.status >= 500, '迁移中断报错')
+    const afterFail = await api(`/transfers?id=${encodeURIComponent(relSrc.body.task.id)}`)
+    assert.equal(afterFail.body.task.dir, targetDir, '中断后保留原目录记录')
+    const relOk = await api('/transfers/task-relocate', { body: { id: relSrc.body.task.id, newDir: migratedDir } })
+    assert.equal(relOk.status, 200)
+    const movedFile = relOk.body.task.items[0].path
+    assert.ok(movedFile.startsWith(migratedDir) && readFileSync(movedFile, 'utf8') === 'MOVED-DATA', '迁移后新目录可读')
+    console.log('[P11-W07] 4) A1072 relocation & rollback preservation PASS')
+
+    // ── 5) A1073 + A0691 HTTP 断流/403/慢速超时/ENOSPC/未授权零外呼/切身份/单项重试 ──
+    let unauthorizedCalls = 0
+    const deniedSvc = createExportTasksService({
+      dataDir: join(rig.root, 'denied-tx'),
+      authorize: () => false,
+      fetchImpl: () => { unauthorizedCalls++; throw new Error('should_not_fetch') },
+    })
+    try {
+      const dRes = await deniedSvc.save({ items: [{ source: `http://127.0.0.1:${port}/ok.txt`, fileName: 'deny.txt' }] })
+      assert.equal(dRes.task.items[0].code, 'OUTBOUND_DENIED')
+      assert.equal(unauthorizedCalls, 0, '未授权域必须零外呼')
+    } finally { deniedSvc.close() }
+
+    const httpSvc = createExportTasksService({
+      dataDir: join(rig.root, 'http-tx'),
+      authorize: () => true,
+      defaultTimeoutMs: 250,
+    })
+    try {
+      const mix = await httpSvc.save({
+        dir: join(rig.root, 'http-out'),
+        items: [
+          { source: `http://127.0.0.1:${port}/ok.txt`, fileName: 'ok.txt' },
+          { source: `http://127.0.0.1:${port}/forbidden`, fileName: 'forb.txt' },
+          { source: `http://127.0.0.1:${port}/trunc.bin`, fileName: 'trunc.bin', expectedLength: 1000 },
+          { source: `http://127.0.0.1:${port}/slow.bin`, fileName: 'slow.bin' },
+          { source: 'enospc_item', fileName: 'disk.bin', simulateErrorCode: 'ENOSPC' },
+        ],
+      })
+      assert.equal(mix.task.status, 'partial', '部分失败不得整批标成功')
+      assert.equal(mix.task.items[0].status, 'completed')
+      assert.equal(mix.task.items[1].code, 'DOWNLOAD_HTTP_ERROR')
+      assert.equal(mix.task.items[1].httpStatus, 403)
+      assert.equal(mix.task.items[2].code, 'DOWNLOAD_CONNECTION_RESET')
+      assert.ok(mix.task.items[2].checkpointPath && existsSync(mix.task.items[2].checkpointPath), '断流落 checkpoint')
+      assert.equal(mix.task.items[3].code, 'DOWNLOAD_TIMEOUT', '慢速流按超时中止')
+      assert.equal(mix.task.items[4].code, 'DOWNLOAD_STORAGE_FULL', 'ENOSPC 白名单码稳定')
+      // 单项重试只重发指定失败项，不影响已成功项
+      const retryOk = await httpSvc.retryTask(mix.task.id, { itemIndex: 4 })
+      assert.equal(retryOk.task.items[4].status, 'failed') // 无 sourceBytes 不会假成功
+      const retryFix = await httpSvc.retryTask(mix.task.id, {
+        itemIndex: 1,
+        fetchImpl: async () => new Response('RETRY-OK', { status: 200 }),
+      })
+      assert.equal(retryFix.task.items[1].status, 'completed', '失败件单项重试成功')
+      assert.equal(retryFix.task.items[0].status, 'completed', '已成功项保持不变')
+      // 切身份
+      const sw = httpSvc.setActiveScope('other-user')
+      assert.equal(sw.scopeId, 'other-user')
+      // 分包 partIndex 越界与变更拒绝
+      await assert.rejects(() => httpSvc.save({ taskId: 'tp', partIndex: 10001, items: [{ source: 'x', bytesContent: 'x' }] }), /1\.\.10000/)
+      await assert.rejects(() => httpSvc.save({ taskId: 'tp', partIndex: 2, expectedPartIndex: 1, items: [{ source: 'x', bytesContent: 'x' }] }), /partIndex/)
+    } finally { httpSvc.close() }
+    console.log('[P11-W07] 5) A1073/A0691 HTTP 403/trunc/timeout/ENOSPC/outbound-0-call/retry PASS')
+
+    // ── 6) UI 构建产物锚点 + 重启恢复 ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(bundle.includes('workspace-export-transfers'), '应注册 workspace-export-transfers 侧栏页')
+    assert.ok(bundle.includes('data-p11-w07-transfers'), '应包含 ExportTransfersPanel 锚点')
+    await rig.reopen()
+    const reopen = await api(`/transfers?id=${encodeURIComponent(parentTaskId)}`)
+    assert.equal(reopen.status, 200)
+    assert.equal(reopen.body.task.children.length, 3, '重启后父子任务持久化一致')
+    console.log('[P11-W07] 6) client bundle anchors & restart recovery PASS')
+    console.log('P11-W07 ALL PASS')
+  } finally {
+    await rig.close()
+    srv.close()
+  }
+})

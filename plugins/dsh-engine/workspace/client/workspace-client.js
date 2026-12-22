@@ -4044,8 +4044,30 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('span', null, `第 ${data.page || page} 页`),
           h('button', { type: 'button', disabled: busy || (page * (data.pageSize || 20)) >= (data.total || 0), onClick: () => setPage(page + 1) }, '下一页')))
     }
+    function ExportTransfersPanel() {
+      const [tasks, setTasks] = useState([])
+      const [error, setError] = useState('')
+      const callTx = async (method, path, body) => {
+        const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace' + path, method, body ? JSON.stringify(body) : undefined)
+        const data = JSON.parse(res.body || '{}')
+        if (!res.ok || data.ok === false) throw new Error(data.error || data.message || '导出任务操作失败')
+        return data
+      }
+      const load = () => callTx('GET', '/transfers/tasks').then((res) => setTasks(res.tasks || [])).catch((e) => setError(e.message))
+      useEffect(() => { load() }, [])
+      return h('section', { 'data-p11-w07-transfers': true, style: { padding: 12 } },
+        h('h3', null, '导出 / 下载任务（手动触发，非全局队列）'),
+        error && h('p', { role: 'alert' }, error),
+        h('button', { type: 'button', onClick: load }, '刷新任务'),
+        h('ul', null, tasks.map((t) => h('li', { key: t.id },
+          `${t.id} · ${t.status} · ${t.completedItems}/${t.totalItems} · ${t.dir}`,
+          t.status === 'blocked' && h('span', null, `（占位持有者：${t.holder || '未知'}，请更换文件名）`),
+          h('button', { type: 'button', onClick: () => callTx('POST', '/transfers/task-cancel', { id: t.id }).then(load).catch((e) => setError(e.message)) }, '取消'),
+          h('button', { type: 'button', onClick: () => callTx('POST', '/transfers/retry', { id: t.id }).then(load).catch((e) => setError(e.message)) }, '重试失败项')))))
+    }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-export-transfers', id: 'workspace-export-transfers', scope: 'application', category: 'materials', label: '导出任务', order: 14 }, () => h(ExportTransfersPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-devices', id: 'workspace-devices', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '设备与同步', order: 4 }, () => h(DevicesSettingsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }

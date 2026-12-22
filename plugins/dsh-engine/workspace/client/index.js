@@ -16628,8 +16628,38 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       )
     );
   }
+  function ExportTransfersPanel() {
+    const [tasks, setTasks] = useState28([]);
+    const [error, setError] = useState28("");
+    const callTx = async (method, path, body) => {
+      const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace" + path, method, body ? JSON.stringify(body) : void 0);
+      const data = JSON.parse(res.body || "{}");
+      if (!res.ok || data.ok === false) throw new Error(data.error || data.message || "\u5BFC\u51FA\u4EFB\u52A1\u64CD\u4F5C\u5931\u8D25");
+      return data;
+    };
+    const load = () => callTx("GET", "/transfers/tasks").then((res) => setTasks(res.tasks || [])).catch((e) => setError(e.message));
+    useEffect27(() => {
+      load();
+    }, []);
+    return h24(
+      "section",
+      { "data-p11-w07-transfers": true, style: { padding: 12 } },
+      h24("h3", null, "\u5BFC\u51FA / \u4E0B\u8F7D\u4EFB\u52A1\uFF08\u624B\u52A8\u89E6\u53D1\uFF0C\u975E\u5168\u5C40\u961F\u5217\uFF09"),
+      error && h24("p", { role: "alert" }, error),
+      h24("button", { type: "button", onClick: load }, "\u5237\u65B0\u4EFB\u52A1"),
+      h24("ul", null, tasks.map((t) => h24(
+        "li",
+        { key: t.id },
+        `${t.id} \xB7 ${t.status} \xB7 ${t.completedItems}/${t.totalItems} \xB7 ${t.dir}`,
+        t.status === "blocked" && h24("span", null, `\uFF08\u5360\u4F4D\u6301\u6709\u8005\uFF1A${t.holder || "\u672A\u77E5"}\uFF0C\u8BF7\u66F4\u6362\u6587\u4EF6\u540D\uFF09`),
+        h24("button", { type: "button", onClick: () => callTx("POST", "/transfers/task-cancel", { id: t.id }).then(load).catch((e) => setError(e.message)) }, "\u53D6\u6D88"),
+        h24("button", { type: "button", onClick: () => callTx("POST", "/transfers/retry", { id: t.id }).then(load).catch((e) => setError(e.message)) }, "\u91CD\u8BD5\u5931\u8D25\u9879")
+      )))
+    );
+  }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h24(ManagedMaterialsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-ingestion-monitor", id: "workspace-ingestion-monitor", scope: "application", category: "materials", label: "\u6444\u53D6\u76D1\u89C6", order: 12 }, () => h24(IngestionMonitorTab));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-export-transfers", id: "workspace-export-transfers", scope: "application", category: "materials", label: "\u5BFC\u51FA\u4EFB\u52A1", order: 14 }, () => h24(ExportTransfersPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-devices", id: "workspace-devices", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u8BBE\u5907\u4E0E\u540C\u6B65", order: 4 }, () => h24(DevicesSettingsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };

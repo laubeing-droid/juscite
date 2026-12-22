@@ -6139,3 +6139,17 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 修改：`plugins/dsh-engine/cases/registry.js`、`plugins/dsh-engine/cases/contacts.js`、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`、`probes/absorb-P12.suite.mjs`
   - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（经 `build-dsh-client.mjs` 重建，React external）
 - 未验证边界：真实 Electron/EXE 四组件界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实远端 OA 站点抓取与 Playwright 登录兜底（本地未配凭据时明确返回 `integration_not_configured`）、`doc-worker` 无许可文件对外分发前法务核查照实保留 `NOT_RUN`。
+
+
+## P11-W07 导出下载任务族：任务化保存／同名发布围栏／意图合并／分包汇总／目录迁移／批量明细（2026-12-23）
+
+- 角色与成员：A0691（主项）、A0686、A1069、A1070、A1072、A1073（并入差异）；共享组 P11，拥有者 workspace。
+- 来源与许可（按业主口径 #60 如实保留，**不得重新标注为 MIT**）：
+  - **juscite-desktop-helpers阅卷-261205-v1.1.13**（**UNLICENSED / NONE，无许可文件**）：复用 `plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/` 既有 9 件模块（`fileIdentity`/`publishFile`/`relocateCheckpoint`/`downloadFailure` 等均直接 `require` 复用，未重写、未重复复制）。
+- 本包改动文件：
+  - 修改：`plugins/dsh-engine/workspace/transfers.js`（保留 `P13-W05`/`P10-W59` 全部导出与路由，追加 `createExportTasksService`/`mountTransfers`/`computeIntentKey`/`fencedPublish`，SQLite `transfer_tasks` 持久化、`intentKey` 意图合并、`exportPart` 父子汇总、同名发布围栏、目录迁移、白名单失败码与单项重试、切身份停止任务）
+  - 修改：`plugins/dsh-engine/workspace/index.js`（挂载 `mountTransfers`）
+  - 修改：`plugins/dsh-engine/workspace/client/workspace-client.js`（追加 `ExportTransfersPanel` 与 `workspace-export-transfers` 侧栏页）
+  - 生成物：`plugins/dsh-engine/workspace/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）
+  - 修改：`probes/absorb-P11.suite.mjs`（末尾追加 `section('P11-W07', ...)`）
+- 未验证边界：真实 Electron/EXE `workspace-export-transfers` 页面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实外网 HTTPS/OSS 断流与desktop-helpers阅卷无许可文件法务核查照实保留 `NOT_RUN`。
