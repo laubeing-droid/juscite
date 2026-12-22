@@ -86,7 +86,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 // resolveAssetPath（真实文件解析：包内/共享资产位 + 拒越界/symlink/缺失）、
 // validateSkillPackage（.docx 成员最小 ZIP 校验 + 引用对账报告）与
 // validateDocxTemplate（legacy 包 assets/ 发现的 .docx 逐一校验），安装边界共用。
-import { resolveAssetPath, validateSkillPackage, validateDocxTemplate } from './assets.js'
+import { resolveAssetPath, validateSkillPackage, validateDocxTemplate, CASE_TYPE_SKILL_MAP, recommendedSkillsForCaseType } from './assets.js'
+export { CASE_TYPE_SKILL_MAP, recommendedSkillsForCaseType }
 
 /** 具名 API 错误（#124 registry.js / docs shelf.js 同款；{code,message,details?}
  * 与 runtime 分派器序列化同形）。 */
@@ -1392,6 +1393,36 @@ export class SkillsInjector {
       this.lastActivations = activations
       this.lastInjection = { activeSkillIds: [], injectedBytes: 0, budgetBytes: INSTRUCTION_BUDGET_BYTES, blockedToolNames: [] }
       return { ...EMPTY_RESOLUTION, activations }
+    }
+    // P04-W13（A1225）：无显式/触发命中时查询案型→技能映射推荐；绝不冒充已激活/已完成分析，
+    // 沿用 EMPTY_RESOLUTION 既有字段（activations=推荐已装ID，skipped=missing_recommended 缺项）。
+    if (matches.length === 0) {
+      const enabledIds = this.catalog.diagnostics().skills
+        .filter((s) => s.enabled !== false && s.hidden !== true)
+        .map((s) => s.id)
+      const rec = recommendedSkillsForCaseType(input.prompt, {
+        installedIds: enabledIds,
+        ...(input.caseTypeSkillMap ? { map: input.caseTypeSkillMap } : {}),
+      })
+      if (rec.configured) {
+        const activations = rec.skills.map((skillId) => ({
+          skillId,
+          reason: `case_type_recommend:${rec.classification}`,
+          score: 100,
+        }))
+        const skipped = rec.missing.map((skillId) => ({
+          skillId,
+          reason: 'missing_recommended',
+          score: 0,
+          detail: rec.installHint,
+        }))
+        this.lastActivations = activations
+        this.lastInjection = { activeSkillIds: [], injectedBytes: 0, budgetBytes: INSTRUCTION_BUDGET_BYTES, blockedToolNames: [] }
+        return { ...EMPTY_RESOLUTION, activations, skipped }
+      }
+      this.lastActivations = []
+      this.lastInjection = { activeSkillIds: [], injectedBytes: 0, budgetBytes: INSTRUCTION_BUDGET_BYTES, blockedToolNames: [] }
+      return { ...EMPTY_RESOLUTION }
     }
     // ② 活动上限 3：priority 序前 3 注入；其余记截断（下文标注，绝不静默丢）。
     const active = matches.slice(0, ACTIVE_SKILL_LIMIT)

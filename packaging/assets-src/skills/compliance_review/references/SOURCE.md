@@ -37,3 +37,10 @@
      （本包核验脚本 VERBATIM-ALL-PASSED：目标正文与源正文逐字节一致）。
 - `LICENSE.txt`（Apache-2.0，P02-W14 已置）原样保留；产品代码落点与登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W59 节。
+
+## P04-W13 补记（2026-12-23）
+
+- 复制件追加（同上仓锚 `4a6c651889c9`，**Apache-2.0**，`LICENSE.txt` 原样保留）：
+  - `launch-review.md` ← `product-legal/skills/launch-review/SKILL.md`（成员 `A0339` 发布审查八类框架）。改动：frontmatter 增 `user-invocable: false`，正文前插 Juscite 适配注记（纠正七类名引用 `eight-category-framework.md`、禁 UI-only 自动免审 privacy/security、AI 触发研究待办且 8 类完整、house 快速尺度不清除法源必需条件、双产物同 revision 且摘要无内部推演、零自动发工单），其余全文逐字保留。
+  - `eight-category-framework.md` ← `product-legal/skills/launch-review/references/seven-category-framework.md`（成员 `A0339`，原文件实含 8 类，落目标已更名为 `eight-category-framework.md`）。改动：正文前插四态依据与禁自动跳过注记，其余全文逐字保留。
+  - `marketing-claims-review.md` ← `product-legal/skills/marketing-claims-review/SKILL.md`（成员 `A0340` 营销主张核查）。改动：frontmatter 增 `user-invocable: false`，正文前插 Juscite 适配注记（10 句五类分母完整、模糊句保不处理理由、旧硬件 benchmark 标未充分支持、未核法条不标已法律批准、logo 暗示列需人工审图未覆盖、短长资产均交实改稿），其余全文逐字保留。

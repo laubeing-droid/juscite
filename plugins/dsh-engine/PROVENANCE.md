@@ -6488,3 +6488,18 @@ egisterMethodPicker、ROLE_METHODS、doc-worker_VARIANTS 并重建 client.js（�
   - plugins/dsh-engine/skills/legal-research/references/researcher.md（追加角色边界、工具面交集、结构化 JSON 回传、幂等、取消、面板字段）。
   - plugins/dsh-engine/skills/client-source.js（SkillsPanel 追加「插入引用」按钮插入 $<skill.id> 不自动发送）与重建 plugins/dsh-engine/skills/client.js。
   - probes/absorb-P13.suite.mjs（末尾追加 section('P13-W170', ...)）。
+
+## P04-W13（专项领域审查方法资产与案型技能映射：解雇/手册/发布/营销+合同审查 prompts）
+
+- **diligence**（commit `4a6c651889c9`，**Apache-2.0**，两目录均已原样保留仓库根 `LICENSE.txt`，`SOURCE.md` 逐件补记）：
+  - `employment-legal/skills/termination-review/SKILL.md` → `packaging/assets-src/skills/contract-domain-labor/references/termination-review.md`（`A0328`）
+  - `employment-legal/skills/handbook-updates/SKILL.md` → `packaging/assets-src/skills/contract-domain-labor/references/handbook-updates.md`（`A0331`）
+  - `product-legal/skills/launch-review/SKILL.md` → `packaging/assets-src/skills/compliance_review/references/launch-review.md`（`A0339`）
+  - `product-legal/skills/launch-review/references/seven-category-framework.md` → `packaging/assets-src/skills/compliance_review/references/eight-category-framework.md`（`A0339`，实含 8 类已更名）
+  - `product-legal/skills/marketing-claims-review/SKILL.md` → `packaging/assets-src/skills/compliance_review/references/marketing-claims-review.md`（`A0340`）
+- **juscite-doc-worker-261205-v1.3.7**（**NONE / 无许可文件**，按业主 2026-12-08 / `#60` 拍板照搬登记，未改标 MIT）：
+  - `source/out-tests/main/services/contractReview/prompts/{partyExtract,plan,reviewCheck,fullReview,aggregate}.prompt.js` → `packaging/assets-src/skills/contract_risk_review/references/doc-worker/contract-review-prompts.md`（`U0064`，对齐 `A0113` `quote+occurrence` 段落锚，不新增第二合同 Agent 内核）
+  - 追加对齐注记至既有 `contract_risk_review/references/doc-worker/contract-review-opinion.md` 与 `legal-case-analysis/references/doc-worker/case-context-overview.md`。
+- **legal-reasoning**（**NONE / 无许可文件**，按业主 2026-12-08 / `#60` 拍板照搬登记，未改标 MIT）：
+  - `backend/app/skills/router.py`（`CASE_TYPE_SKILL_MAP` 与缺失项显式提示语义）→ `plugins/dsh-engine/skills/assets.js`（`CASE_TYPE_SKILL_MAP` / `classifyCaseType` / `recommendedSkillsForCaseType`，全映射真实已装 SKILL ID）并接入 `plugins/dsh-engine/skills/catalog.js`（`SkillsInjector.resolveTurn` 未命中回退推荐，保留 `EMPTY_RESOLUTION` 形状，缺项进 `skipped` 不静默缩减）。
+- 未验证边界：真模型执行四组业务审查产出（解雇案/手册四查/PRD 发布双产物/营销稿改写）、`P03-W52` 同版本 DOCX 导出实机联调、Electron/EXE 真实界面走查与历史 `workspace/video` 9-slot concat 夹具均如实记 `NOT_RUN`；`doc-worker` / `legal-reasoning`（NONE）对外发布前待法务复核。

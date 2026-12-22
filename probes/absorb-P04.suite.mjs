@@ -5450,3 +5450,173 @@ print(json.dumps(mod.compare(payload), ensure_ascii=False))
   }
 })
 
+section('P04-W13', '专项领域审查方法资产与案型技能映射（解雇/手册/发布/营销+合同审查 prompts）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { CASE_TYPE_SKILL_MAP, classifyCaseType, recommendedSkillsForCaseType } = await import('../plugins/dsh-engine/skills/assets.js')
+  const { EMPTY_RESOLUTION, SkillsInjector } = await import('../plugins/dsh-engine/skills/catalog.js')
+
+  const rig = await absorbRig({ plugins: ['skills'] })
+  try {
+    const skillsAssetRoot = join(rig.repo, 'packaging/assets-src/skills')
+
+    // ── 1) Collect all real installed SKILL.md frontmatter IDs from packaging/assets-src/skills ──
+    const dirMap = {
+      'legal-research': 'legal_research',
+      'contract-risk-review': 'contract_risk_review',
+      'contract-domain-labor': 'contract-domain-labor',
+      'compliance-review': 'compliance_review',
+      'litigation-prep': 'litigation-prep',
+      'legal-case-analysis': 'legal-case-analysis',
+      'evidence-evaluation': 'evidence_evaluation',
+      'document-drafting': 'document_drafting',
+      'legal-risk-assessment': 'legal_risk_assessment',
+    }
+    const installedIds = new Set()
+    for (const [id, dir] of Object.entries(dirMap)) {
+      const md = readFileSync(join(skillsAssetRoot, dir, 'SKILL.md'), 'utf8')
+      assert.ok(new RegExp(`^id:\\s*${id}\\s*$`, 'm').test(md), `技能 ${dir} 必须声明 id: ${id}`)
+      installedIds.add(id)
+    }
+
+    // ── 2) A1225: CASE_TYPE_SKILL_MAP 全 ID 存在性 + 一般案型推荐 + 缺项不静默缩减 + 禁用动态变化 + EMPTY_RESOLUTION 回退 ──
+    const allMappedIds = [...new Set(Object.values(CASE_TYPE_SKILL_MAP).flat())]
+    assert.ok(allMappedIds.length >= 6, 'CASE_TYPE_SKILL_MAP 须覆盖核心已装技能')
+    for (const id of allMappedIds) {
+      assert.ok(installedIds.has(id), `映射技能 ID 必须真实已装: ${id}`)
+    }
+    assert.equal(classifyCaseType('一般民事咨询请求'), '一般民事')
+    assert.equal(classifyCaseType('合同违约纠纷'), '合同纠纷')
+    assert.equal(classifyCaseType('劳动解雇辞退'), '劳动争议')
+    assert.equal(classifyCaseType('新功能发布审查'), '合规审查')
+    assert.equal(classifyCaseType('今天天气真好'), '')
+
+    // Missing mapped skill must be explicitly reported (no silent shrinking)
+    const missingCheck = recommendedSkillsForCaseType('一般民事咨询请求', {
+      installedIds,
+      map: { ...CASE_TYPE_SKILL_MAP, '一般民事': ['legal-research', 'not-installed-skill-xyz'] },
+    })
+    assert.deepEqual(missingCheck.skills, ['legal-research'])
+    assert.deepEqual(missingCheck.missing, ['not-installed-skill-xyz'])
+    assert.match(missingCheck.installHint, /未安装或已停用|手工选择/)
+
+    // Unconfigured case type returns empty without claiming completed analysis
+    const unconf = recommendedSkillsForCaseType('完全无关的闲聊问题', { installedIds })
+    assert.equal(unconf.configured, false)
+    assert.deepEqual(unconf.skills, [])
+    assert.deepEqual(unconf.missing, [])
+
+    // SkillsInjector.resolveTurn integration: dynamic enable/disable + EMPTY_RESOLUTION shape preserved
+    const makeFakeCatalog = (disabled = new Set()) => ({
+      diagnostics: () => ({
+        skills: [...installedIds].map((id) => ({
+          id,
+          name: id,
+          description: '',
+          enabled: !disabled.has(id),
+          hidden: false,
+          source: 'native',
+          priority: 10,
+          allowedTools: [],
+          triggers: { commands: [], keywords: [], promptPatterns: [], fileTypes: [], tools: [] },
+        })),
+      }),
+      instructionsOf: () => '',
+    })
+    const prevInj = process.env.JUSCITE_SKILL_INJECTION
+    delete process.env.JUSCITE_SKILL_INJECTION
+    try {
+      const inj = new SkillsInjector(makeFakeCatalog())
+      const civilRes = inj.resolveTurn({ prompt: '一般民事咨询请求' })
+      assert.deepEqual(civilRes.activeSkillIds, [], '一般案型推荐不得冒充已激活/已完成分析')
+      assert.deepEqual(civilRes.instructions, [])
+      assert.ok(civilRes.activations.some((a) => a.skillId === 'legal-research' && a.reason === 'case_type_recommend:一般民事'))
+      assert.deepEqual(civilRes.skipped, [])
+
+      // Disable one mapped skill -> dynamically reflected in activations & skipped (missing_recommended)
+      const injDisabled = new SkillsInjector(makeFakeCatalog(new Set(['evidence-evaluation'])))
+      const resDisabled = injDisabled.resolveTurn({ prompt: '一般民事咨询请求' })
+      assert.ok(!resDisabled.activations.some((a) => a.skillId === 'evidence-evaluation'), '禁用技能后推荐须随目录移除')
+      assert.ok(resDisabled.skipped.some((s) => s.skillId === 'evidence-evaluation' && s.reason === 'missing_recommended'))
+
+      // Inject uninstalled skill name into map override -> explicit missing_recommended
+      const resBadMap = inj.resolveTurn({
+        prompt: '一般民事咨询请求',
+        caseTypeSkillMap: { '一般民事': ['legal-research', 'ghost-skill-404'] },
+      })
+      assert.deepEqual(resBadMap.activations.map((a) => a.skillId), ['legal-research'])
+      assert.equal(resBadMap.skipped[0].skillId, 'ghost-skill-404')
+      assert.equal(resBadMap.skipped[0].reason, 'missing_recommended')
+
+      // Unmatched prompt falls back cleanly to EMPTY_RESOLUTION
+      const emptyRes = inj.resolveTurn({ prompt: '今天天气不错' })
+      assert.deepEqual(emptyRes, EMPTY_RESOLUTION)
+
+      // off mode still returns pure EMPTY_RESOLUTION
+      process.env.JUSCITE_SKILL_INJECTION = 'off'
+      assert.deepEqual(inj.resolveTurn({ prompt: '一般民事咨询请求' }), EMPTY_RESOLUTION)
+    } finally {
+      if (prevInj === undefined) delete process.env.JUSCITE_SKILL_INJECTION
+      else process.env.JUSCITE_SKILL_INJECTION = prevInj
+    }
+    console.log('[P04-W13] 1) A1225 CASE_TYPE_SKILL_MAP / missing / disable / EMPTY_RESOLUTION PASS')
+
+    // ── 3) Check all 19 md asset landings exist, non-empty, and carry source headers ──
+    const mdChecks = [
+      // 5 diligence (Apache-2.0) references
+      ['contract-domain-labor/references/termination-review.md', /diligence.*Apache-2\.0/s],
+      ['contract-domain-labor/references/handbook-updates.md', /diligence.*Apache-2\.0/s],
+      ['compliance_review/references/launch-review.md', /diligence.*Apache-2\.0/s],
+      ['compliance_review/references/eight-category-framework.md', /seven-category-framework\.md.*eight-category-framework\.md/s],
+      ['compliance_review/references/marketing-claims-review.md', /diligence.*Apache-2\.0/s],
+      // 10 doc-worker references/doc-worker/*.md
+      ['legal-case-analysis/references/doc-worker/case-context-overview.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['legal-case-analysis/references/doc-worker/case-summary.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-worker/complaint-draft.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['contract_risk_review/references/doc-worker/contract-review-opinion.md', /quote.*occurrence/s],
+      ['document_drafting/references/doc-worker/defense-draft.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['due_diligence/references/doc-worker/due-diligence-report.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-worker/lawyer-letter.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-worker/legal-document-formatting.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['legal_risk_assessment/references/doc-worker/legal-risk-alert.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['evidence_evaluation/references/doc-worker/missing-materials.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      // 1 consolidated 5-prompts file (U0064)
+      ['contract_risk_review/references/doc-worker/contract-review-prompts.md', /partyExtract.*plan.*reviewCheck.*fullReview.*aggregate/s],
+      // 3 host SKILL.md indexes
+      ['contract-domain-labor/SKILL.md', /references\/termination-review\.md.*references\/handbook-updates\.md/s],
+      ['compliance_review/SKILL.md', /references\/launch-review\.md.*references\/eight-category-framework\.md.*references\/marketing-claims-review\.md/s],
+      ['contract_risk_review/SKILL.md', /references\/doc-worker\/contract-review-prompts\.md/],
+    ]
+    assert.equal(mdChecks.length, 19, '必须核对 19 个 md 落点')
+    for (const [rel, pattern] of mdChecks) {
+      const full = join(skillsAssetRoot, rel)
+      assert.ok(existsSync(full), `缺失方法资产文件: ${rel}`)
+      const text = readFileSync(full, 'utf8')
+      assert.ok(text.length > 200, `资产文件过短: ${rel}`)
+      assert.match(text, pattern, `资产文件缺来源或适配标识: ${rel}`)
+    }
+
+    // Specific adaptation rule assertions (A0328/A0331/A0339/A0340)
+    const termText = readFileSync(join(skillsAssetRoot, 'contract-domain-labor/references/termination-review.md'), 'utf8')
+    assert.ok(termText.includes('at-will') && termText.includes('21/45') && termText.includes('why-now') && termText.includes('unknown') && termText.includes('不执行'))
+    const hbText = readFileSync(join(skillsAssetRoot, 'contract-domain-labor/references/handbook-updates.md'), 'utf8')
+    assert.ok(hbText.includes('P03-W02') && hbText.includes('串号') && hbText.includes('不阻止') && hbText.includes('员工确认'))
+    const lrText = readFileSync(join(skillsAssetRoot, 'compliance_review/references/launch-review.md'), 'utf8')
+    assert.ok(lrText.includes('eight-category-framework.md') && lrText.includes('UI-only') && lrText.includes('PIA 1 天') && lrText.includes('可提交的草稿') && lrText.includes('零自动发工单'))
+    const efText = readFileSync(join(skillsAssetRoot, 'compliance_review/references/eight-category-framework.md'), 'utf8')
+    for (let i = 1; i <= 8; i++) assert.ok(efText.includes(`## ${i}.`), `八类框架须含第 ${i} 类`)
+    const mkText = readFileSync(join(skillsAssetRoot, 'compliance_review/references/marketing-claims-review.md'), 'utf8')
+    assert.ok(mkText.includes('分母') && mkText.includes('快50%') && mkText.includes('未充分支持') && mkText.includes('已法律批准') && mkText.includes('需人工审图'))
+    // Ensure Apache-2.0 LICENSE.txt preserved in both c4l reference dirs
+    assert.ok(readFileSync(join(skillsAssetRoot, 'contract-domain-labor/references/LICENSE.txt'), 'utf8').includes('Apache License'))
+    assert.ok(readFileSync(join(skillsAssetRoot, 'compliance_review/references/LICENSE.txt'), 'utf8').includes('Apache License'))
+
+    console.log('[P04-W13] 2) 19/19 md assets + adaptation markers + Apache-2.0 LICENSE.txt PASS')
+    console.log('P04-W13 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
+

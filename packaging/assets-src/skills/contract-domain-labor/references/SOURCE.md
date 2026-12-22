@@ -48,3 +48,9 @@
 ## P08-W05 工时问答
 
 wage-hour-qa.md 来自 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 employment-legal/skills/wage-hour-qa/SKILL.md，Apache-2.0。保留实务核对和问答结构，去掉独立插件触发和专用配置加载，改为当前授权事项与本机计算器，增加适用性及美法假设核验提醒。根 LICENSE 与本目录 LICENSE.txt 相同；该来源根未见 NOTICE。
+
+## P04-W13 补记（2026-12-23）
+
+- 复制件追加（同上仓锚 `4a6c651889c9`，**Apache-2.0**，`LICENSE.txt` 原样保留）：
+  - `termination-review.md` ← `employment-legal/skills/termination-review/SKILL.md`（成员 `A0328` 解雇审查）。改动：frontmatter 增 `user-invocable: false`，正文前插 Juscite 适配注记（已发生/计划分范围、禁通用化美国 at-will/OWBPA/21/45 天、未知项不标 clear、清单缺起算事实保 unknown、Go/No-go 不执行终止关系），其余全文逐字保留。
+  - `handbook-updates.md` ← `employment-legal/skills/handbook-updates/SKILL.md`（成员 `A0331` 手册更新四查）。改动：frontmatter 增 `user-invocable: false`，正文前插 Juscite 适配注记（复用 `P03-W02` diff 不另写引擎、四查可定位与串号检出、减少承诺仅列法律待核不阻止编辑、发布勾选≠员工确认），其余全文逐字保留。

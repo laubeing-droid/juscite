@@ -103,3 +103,9 @@ description: >-
 - 合同条款有歧义时应同时分析多种可能解释
 - 在 limitations 中包含"本合同审查意见为 AI 生成的草稿，仅供参考，需律师审核完善后使用"
 - 当案件知识库不可用或检索无命中时，在 limitations 中明确标注
+
+## P04-W13 合同审查 prompts 对齐注记（U0064）
+
+- 本方法对应 doc-worker 合同审查 `fullReview` 主 prompt；五件逐字提取（`partyExtract` / `plan` / `reviewCheck` / `fullReview` / `aggregate`）统一归档于同目录 [`contract-review-prompts.md`](contract-review-prompts.md)（来源：`juscite-doc-worker-261205-v1.3.7` `source/out-tests/main/services/contractReview/prompts/*.prompt.js`，**NONE / 无许可文件**）。
+- **段落锚对齐（`A0113` / `P03-W03`）**：审查发现必须携带 `paragraphId` + 原文 `quote`（及出现序次 `occurrence`），严禁改写原文摘录；意见回原段落并保持人工逐条接受/拒绝，不自动替律师签署法律结论。
+- 不重复注册 52 个工具，不另建第二合同 Agent 内核。

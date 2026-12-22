@@ -129,3 +129,8 @@ description: 合同风险审查：对合同文本进行系统性法律风险识�
 ## 七、局限性
 
 第一，合同审查的效果依赖于法律规范的准确理解和适用，法律规范的变化可能影响审查结论的有效性。第二，审查结论中的风险判断具有一定的专业性，不同律师可能对同一条款有不同的风险判断。第三，商业风险和纯法律风险有时难以截然分开，需要结合具体的商业背景进行综合判断。第四，部分风险可能在合同文本层面无法完全消除，需要结合实际的履行管理来控制。第五，跨境合同的审查还面临法律适用的不确定性、语言翻译的准确性等问题。
+
+## 参考方法
+
+- `references/doc-worker/contract-review-opinion.md`——合同审查意见方法（对应 `fullReview` 主流程，保留段落锚与人工确认）。
+- `references/doc-worker/contract-review-prompts.md`——doc-worker 合同审查 prompts 五件逐字提取（`partyExtract` / `plan` / `reviewCheck` / `fullReview` / `aggregate`，对齐 `A0113` `quote+occurrence` 审核链，来源许可 `NONE` 待法务复核）。

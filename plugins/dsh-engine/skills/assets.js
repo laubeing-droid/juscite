@@ -1412,3 +1412,63 @@ export function removeMethodEntry(id, options = {}) {
   if (mdPath.startsWith(resolve(dir) + sep) && existsSync(mdPath)) { rmSync(mdPath); removed = true }
   return { ok: true, id: entryId, removed, memoryTouched: false, caseDataTouched: false }
 }
+
+/* ── P04-W13（A1225）：legal-reasoning router.py CASE_TYPE_SKILL_MAP 适配（NONE / 无许可文件） ──
+ * 来源：legal-reasoning/backend/app/skills/router.py（无许可文件，按业主 2026-12-08 / #60 拍板登记，不得改标 MIT）
+ * 仅迁案型→技能有序映射与缺失项显式提示语义；不复制 BaseSkill/SkillRuntime/模型路由/不可变注册表。
+ * 所有映射 ID 均为本仓 packaging/assets-src/skills/ 实际已装 SKILL.md frontmatter id。 */
+export const CASE_TYPE_SKILL_MAP = Object.freeze({
+  '合同纠纷': Object.freeze(['legal-research', 'contract-risk-review', 'litigation-prep']),
+  '劳动争议': Object.freeze(['legal-research', 'contract-domain-labor', 'litigation-prep']),
+  '合规审查': Object.freeze(['legal-research', 'compliance-review', 'legal-risk-assessment']),
+  '一般民事': Object.freeze(['legal-research', 'legal-case-analysis', 'evidence-evaluation', 'document-drafting']),
+})
+
+export function classifyCaseType(caseTypeOrPrompt = '') {
+  const s = String(caseTypeOrPrompt ?? '').trim()
+  if (!s) return ''
+  const lower = s.toLowerCase()
+  if (s.includes('合同') || lower.includes('contract')) return '合同纠纷'
+  if (s.includes('劳动') || s.includes('解雇') || s.includes('辞退') || s.includes('手册') || s.includes('工时') || lower.includes('employment') || lower.includes('termination')) return '劳动争议'
+  if (s.includes('合规') || s.includes('发布审查') || s.includes('营销') || s.includes('广告') || lower.includes('compliance') || lower.includes('launch review')) return '合规审查'
+  if (s.includes('民事') || s.includes('咨询') || s.includes('起诉') || s.includes('纠纷')) return '一般民事'
+  return ''
+}
+
+/**
+ * 按案型返回当前已安装可用推荐技能与显式缺项（绝不静默缩减，也不虚报「已完成分析」）。
+ * @param {string} caseTypeOrPrompt
+ * @param {{ installedIds?: Iterable<string>|null, map?: Record<string, readonly string[]> }} [options]
+ */
+export function recommendedSkillsForCaseType(caseTypeOrPrompt, options = {}) {
+  const map = options.map ?? CASE_TYPE_SKILL_MAP
+  const direct = Object.prototype.hasOwnProperty.call(map, caseTypeOrPrompt) ? caseTypeOrPrompt : ''
+  const classification = direct || classifyCaseType(caseTypeOrPrompt)
+  const expected = classification && Array.isArray(map[classification]) ? [...map[classification]] : []
+  if (!classification || expected.length === 0) {
+    return {
+      classification: classification || null,
+      skills: [],
+      missing: [],
+      configured: false,
+      installHint: '未配置该案型推荐技能，请手工选择已安装技能。',
+    }
+  }
+  const hasFilter = options.installedIds != null
+  const installed = hasFilter ? new Set([...options.installedIds].map(String)) : null
+  const skills = []
+  const missing = []
+  for (const id of expected) {
+    if (!hasFilter || installed.has(id)) skills.push(id)
+    else missing.push(id)
+  }
+  return {
+    classification,
+    skills,
+    missing,
+    configured: true,
+    installHint: missing.length > 0
+      ? `映射中以下技能未安装或已停用：${missing.join('、')}；请安装对应技能或手工选择替代方法（不静默缩减）。`
+      : null,
+  }
+}

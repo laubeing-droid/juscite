@@ -78,3 +78,8 @@ description: Juscite 预装技能：劳动合同域专项——合同期限、�
 
 - 守门不过：具名拒（NOT_PASS），绝不以未核状态签 PASS。
 - 缺数据（如登记公示信息无数据源接入）：具名缺口待核，绝不编造。
+
+## 参考方法
+
+- `references/termination-review.md`——解雇审查（已发生/计划分范围；法域时点现行规则；不通用化美国参数；Go/No-go 仅律师待决建议，不执行终止关系）。
+- `references/handbook-updates.md`——手册更新四查（diff/交叉引用/地区补充/承诺检查；复用差异底稿不另写 diff 引擎；减少承诺只列法律待核不阻止编辑）。

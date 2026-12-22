@@ -118,6 +118,12 @@ description: 合规审查：对企业经营行为、合同条款、数据合规�
 | 合同风险审查 | 并行 | 合同中的合规风险审查 |
 | 尽职调查 | 并行 | 并购项目中的合规尽职调查 |
 | 风险评估 | 下游 | 合规审查结论支持风险评估 |
+
+## 参考方法
+
+- `references/launch-review.md`——发布八类框架审查（八类计数完整；不自动免审 privacy/security；house 快速尺度不清除法源必需条件；双产物同 revision，摘要无内部推演，零自动发工单）。
+- `references/eight-category-framework.md`——发布审查八类框架明细（原 `seven-category-framework.md` 更名，四态有依据）。
+- `references/marketing-claims-review.md`——营销主张核查（五类识别/逐句证据/分母完整/视觉暗示列人工审图未覆盖/短长资产均交付实改语言）。
 | 数据合规 | 专门领域 | 数据合规审查的专项深化 |
 
 ## 七、局限性
