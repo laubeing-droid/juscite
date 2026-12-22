@@ -330,6 +330,56 @@ export type DocumentMaterialExtractionResult =
  * #165 S1 延伸：generation=运行时进程代数（每次成功启动 +1，健康重连不变代）
  * ——健康进程点击重连不再杀进程，代数区分「同一 runtime」与「重启后的新代」，
  * 回合侧时间点记录以它做进程归属关联。可选字段（旧回执 {ready,port} 兼容）。 */
+export type DiagnosticTextSaveResult =
+  | { ok: true; saved: true; path: string; summary: DiagnosticSummary }
+  | { ok: false; saved: false; canceled: true }
+  | { ok: false; saved: false; message: string }
+
+export type FallbackReason = 'runtime_unreachable' | 'runtime_start_failed' | 'frontend_load_failed'
+export type FallbackInfo = { reason: FallbackReason; errorId: string }
+export type FallbackAction = 'retry' | 'cancel' | 'return'
+export type FallbackBridgeApi = {
+  retry: (action?: FallbackAction) => Promise<{ ok: boolean; action: FallbackAction; ready?: boolean; port?: number; generation?: number; canceled?: boolean }>
+  copySummary: () => Promise<{ ok: boolean; summary: DiagnosticSummary; text: string }>
+  saveSummary: (format?: 'txt' | 'zip') => Promise<DiagnosticTextSaveResult & { format?: 'txt' | 'zip' }>
+  quit: () => Promise<{ ok: boolean }>
+}
+
+export type MaintenanceDataScopeItem = {
+  id: string
+  label: string
+  path: string
+  retainedOnUninstall: boolean
+}
+
+export type MaintenanceRuntimeStatus = {
+  state: 'not_configured' | 'not_started' | 'configured_unprobed' | 'probe_failed' | 'ready'
+  modelConfigured: boolean
+  generation: number
+  lastProbedAt: string | null
+  lastError: string
+  availabilityHistory: null
+}
+
+export type MaintenanceSummary = {
+  appVersion: string
+  userDataDir: string
+  runtimeVersion: string
+  backupState: { busy: boolean; blocked: boolean; phase: string; code: string }
+  dataScope: MaintenanceDataScopeItem[]
+  runtimeStatus: MaintenanceRuntimeStatus
+}
+
+export type MaintenanceRestartResult = {
+  ok: boolean
+  ready: boolean
+  port: number
+  generation: number
+  activeTurn?: boolean
+  restarted: boolean
+  reason?: string
+}
+
 export type RuntimeReconnectResult = { ready: boolean; port: number; generation?: number }
 
 export type DsGuiApi = {
@@ -352,6 +402,12 @@ export type DsGuiApi = {
    * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
   reconnectRuntime: (options?: { forceRestart?: boolean }) => Promise<RuntimeReconnectResult>
   getMaintenanceState: () => Promise<{ busy: boolean; blocked: boolean; phase: string; code: string }>
+  /** P13-W37（A1038）：维护页真实版本/数据范围/运行状态摘要。 */
+  maintenanceSummary: () => Promise<MaintenanceSummary>
+  /** P13-W37（A1038）：仅打开 Windows 应用卸载管理（ms-settings:appsfeatures），零删除。 */
+  openUninstall: () => Promise<{ ok: boolean; target?: string; reason?: string }>
+  /** P13-W37（A1038）：两段式重启；false=健康重连，true=空闲检查后才强制重启。 */
+  restartRuntime: (confirmed: boolean) => Promise<MaintenanceRestartResult>
   backupAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; code?: string; details?: unknown }>
   // #97 全局离线开关（跑路版 A26 交互正本）：get=读 M21 闸状态；set=切闸
   // （on→运行时全出站具名拒绝，off→恢复；持久在 runtime 模块库，重启保持）。
@@ -534,6 +590,8 @@ export type DsGuiApi = {
   collectDiagnostics: () => Promise<DiagnosticSummary>
   sampleDiagnosticCpu: (command: DiagnosticProfileCommand) => Promise<DiagnosticProfileResult>
   exportDiagnostics: () => Promise<DiagnosticExportResult>
+  /** P13-W37（U0148）：把同一份白名单 DiagnosticSummary 另存为纯文本 TXT。 */
+  saveDiagnosticsText: () => Promise<DiagnosticTextSaveResult>
 
   // IMA 知识库认证
   imaAuthStatus: () => Promise<{ kind: string; auth?: { clientId?: string; apiKey?: string } }>

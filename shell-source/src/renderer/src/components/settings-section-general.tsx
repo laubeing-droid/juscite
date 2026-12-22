@@ -203,6 +203,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
   const [diagBusy, setDiagBusy] = useState(false)
   const [diagError, setDiagError] = useState<string | null>(null)
   const [diagSavedPath, setDiagSavedPath] = useState<string | null>(null)
+  const [diagTextCanceled, setDiagTextCanceled] = useState(false)
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileResult, setProfileResult] = useState<DiagnosticProfileResult | null>(null)
   const profileActive = useRef(false)
@@ -240,6 +241,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
 
   const exportDiagBundle = async (): Promise<void> => {
     setDiagError(null)
+    setDiagTextCanceled(false)
     setDiagBusy(true)
     try {
       const result = await window.dsGui.exportDiagnostics()
@@ -249,6 +251,29 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
         // summary 刷新清单页——屏幕上每条固定说明 == ZIP 内 diagnostic-summary.json。
         setDiagSummary(result.summary)
       } else if (!('canceled' in result && result.canceled)) {
+        setDiagError(('message' in result ? result.message : null) ?? 'Unknown error')
+      }
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDiagBusy(false)
+    }
+  }
+
+  const saveDiagText = async (): Promise<void> => {
+    if (diagBusy || typeof window.dsGui?.saveDiagnosticsText !== 'function') return
+    setDiagError(null)
+    setDiagSavedPath(null)
+    setDiagTextCanceled(false)
+    setDiagBusy(true)
+    try {
+      const result = await window.dsGui.saveDiagnosticsText()
+      if (result.saved) {
+        setDiagSavedPath(result.path)
+        setDiagSummary(result.summary)
+      } else if ('canceled' in result && result.canceled) {
+        setDiagTextCanceled(true)
+      } else {
         setDiagError(('message' in result ? result.message : null) ?? 'Unknown error')
       }
     } catch (e) {
@@ -615,6 +640,9 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                           <code className="ml-1 font-mono">{diagSavedPath}</code>
                         </p>
                       ) : null}
+                      {diagTextCanceled ? (
+                        <p role="status" className="text-[12px] text-ds-muted">{t('diagTextCanceled')}</p>
+                      ) : null}
                       {diagError ? (
                         <p className="text-[12px] text-red-700 dark:text-red-300">{diagError}</p>
                       ) : null}
@@ -628,6 +656,15 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                           }}
                         >
                           {t('diagClose')}
+                        </button>
+                        <button
+                          type="button"
+                          data-p13-w37-diag-save-txt
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-ds-border bg-ds-card px-3 py-1.5 text-[12.5px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover disabled:cursor-not-allowed disabled:opacity-50"
+                          disabled={diagBusy || typeof window.dsGui?.saveDiagnosticsText !== 'function'}
+                          onClick={() => void saveDiagText()}
+                        >
+                          {t('diagSaveTextAction')}
                         </button>
                         <button
                           type="button"

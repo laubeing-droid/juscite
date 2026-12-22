@@ -646,6 +646,8 @@
   "diagExcludedSecrets": "密钥、令牌与提示词",
   "diagModalNote": "错误说明为固定模板（功能名 在 失败步骤 失败（错误码）），不携带原始报错文本；案号、客户姓名、文书片段、密钥、路径零入包。",
   "diagSaveAction": "选择保存位置…",
+  "diagSaveTextAction": "另存为 TXT",
+  "diagTextCanceled": "已取消另存为，未写入任何文件。",
   "diagSaving": "正在保存…",
   "diagSavedOk": "已保存：",
   "diagClose": "关闭",

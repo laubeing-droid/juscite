@@ -249,6 +249,12 @@ export class RuntimeSupervisor {
   private bootPromise: Promise<void> | null = null;
   /** Bumped on every successful child boot; lets callers tell runtime generations apart. */
   private generation = 0;
+  /** P13-W37 (A1038): aborts only the active spawn generation so a later retry succeeds. */
+  private bootAbortController: AbortController | null = null;
+  /** P13-W37 (A1038): actual package version reported in JUSCITE_READY (empty => '未报告'). */
+  private runtimeVersionValue = '';
+  /** P13-W37 (K0241): last explicit health probe outcome (never fabricated availability history). */
+  private lastProbeResult: { ok: boolean; at: string; code?: string } | null = null;
   private imaEnvironment?: () => NodeJS.ProcessEnv;
   setImaEnvironment(read: () => NodeJS.ProcessEnv): void { this.imaEnvironment=read; }
   /** Last named boot failure (kept for `status()` / reconnect diagnostics). */
@@ -296,6 +302,24 @@ export class RuntimeSupervisor {
   /** Monotonic runtime generation (successful boots only). */
   currentGeneration(): number {
     return this.generation;
+  }
+
+  /** Actual runtime version from the latest JUSCITE_READY payload, or '未报告'. */
+  runtimeVersion(): string {
+    return this.runtimeVersionValue || '未报告';
+  }
+
+  /** Last health probe outcome recorded by reconnect/probe (null if unprobed). */
+  lastHealthProbe(): { ok: boolean; at: string; code?: string } | null {
+    return this.lastProbeResult ? { ...this.lastProbeResult } : null;
+  }
+
+  /** P13-W37 (A1038): abort only the current boot spawn generation; later start/retry succeeds. */
+  cancelCurrentGeneration(): boolean {
+    const controller = this.bootAbortController;
+    if (!controller || controller.signal.aborted) return false;
+    controller.abort();
+    return true;
   }
 
   status(): { ready: boolean; port: number; pid: number | null; generation: number; lastError: string } {
@@ -355,19 +379,22 @@ export class RuntimeSupervisor {
     // guard, and an operator can opt back into a token via settings.
     this.token = '';
     this.stopping = false;
+    this.runtimeVersionValue = '';
 
+    const bootController = new AbortController();
+    this.bootAbortController = bootController;
     const deadline = Date.now() + STARTUP_BUDGET_MS;
     let preferredError: RuntimeError | null = null;
     try {
-      await this.spawnOnce(entry, this.options.preferredPort, deadline);
+      await this.spawnOnce(entry, this.options.preferredPort, deadline, bootController.signal);
       this.markReady(`port ${this.options.preferredPort}`);
       return;
     } catch (error) {
       preferredError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
       await this.killChild();
       // A fallback bind only makes sense when the preferred port itself is
-      // taken; crashes / timeouts / missing entries are terminal, by name.
-      if (this.stopping || preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
+      // taken; crashes / timeouts / missing entries / cancellations are terminal, by name.
+      if (this.stopping || bootController.signal.aborted || preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
         this.lastError = preferredError.message;
         throw preferredError;
       }
@@ -375,17 +402,23 @@ export class RuntimeSupervisor {
     }
 
     try {
-      await this.spawnOnce(entry, 0, deadline);
+      await this.spawnOnce(entry, 0, deadline, bootController.signal);
       this.markReady(`fallback port (requested 0, bound ${this.port})`);
     } catch (error) {
       const fallbackError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
       await this.killChild();
+      if (bootController.signal.aborted) {
+        this.lastError = fallbackError.message;
+        throw fallbackError;
+      }
       this.lastError = `preferred: ${preferredError.message}; fallback: ${fallbackError.message}`;
       throw new RuntimeError(
         'runtime_port_conflict',
         `runtime_port_conflict: preferred port ${this.options.preferredPort} and the single fallback bind both failed within the ${STARTUP_BUDGET_MS}ms startup budget; ` +
           `preferred: ${preferredError.message}; fallback: ${fallbackError.message}`
       );
+    } finally {
+      if (this.bootAbortController === bootController) this.bootAbortController = null;
     }
   }
 
@@ -418,8 +451,12 @@ export class RuntimeSupervisor {
    *     (the old code kept polling health for the full 30s after a秒崩);
    *   - the budget deadline.
    */
-  private spawnOnce(entry: string, port: number, deadline: number): Promise<void> {
+  private spawnOnce(entry: string, port: number, deadline: number, signal?: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new RuntimeError('runtime_offline', 'runtime_boot_canceled'));
+        return;
+      }
       const args = [
         entry,
         '--port',
@@ -550,9 +587,18 @@ export class RuntimeSupervisor {
         settled = true;
         clearTimeout(budgetTimer);
         if (healthTimer) clearInterval(healthTimer);
+        if (signal) signal.removeEventListener('abort', onAbort);
         if (error) reject(error);
         else resolve();
       };
+      const onAbort = (): void => {
+        this.options.onLog(`spawn: generation canceled by caller (pid=${child.pid ?? 'none'})`);
+        try {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+        } catch { /* child already exited */ }
+        finish(new RuntimeError('runtime_offline', 'runtime_boot_canceled'));
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
       const lastStderr = (): string => {
         const line = stderrTail[stderrTail.length - 1];
         return line ? `; last stderr: ${line.slice(0, 200)}` : '';
@@ -603,7 +649,10 @@ export class RuntimeSupervisor {
           const ready = /^JUSCITE_READY (\{.*\})$/.exec(line);
           if (ready) {
             try {
-              const info = JSON.parse(ready[1]!) as { port?: unknown };
+              const info = JSON.parse(ready[1]!) as { port?: unknown; version?: unknown };
+              if (typeof info.version === 'string' && info.version.trim()) {
+                this.runtimeVersionValue = info.version.trim();
+              }
               if (typeof info.port === 'number' && Number.isFinite(info.port) && info.port > 0) {
                 readyPort = info.port;
                 this.options.onLog(`spawn: READY from this child on port ${readyPort}; attributing /health`);
@@ -710,6 +759,91 @@ export class RuntimeSupervisor {
   }
 
   /**
+   * P13-W37 (A1038): ask the owned child over private parent-child IPC to make an
+   * atomic "shutdown only if idle (no running or queued turns)" decision.
+   */
+  private shutdownIfIdleViaIpc(child: RuntimeChild, timeoutMs = 5_000): Promise<{ activeTurn: boolean; shuttingDown: boolean; supported: boolean }> {
+    if (!child.connected) return Promise.resolve({ activeTurn: false, shuttingDown: false, supported: false });
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (result: { activeTurn: boolean; shuttingDown: boolean; supported: boolean }) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        child.off('message', onMessage);
+        child.off('disconnect', onDisconnect);
+        child.off('exit', onDisconnect);
+        resolve(result);
+      };
+      const onDisconnect = () => finish({ activeTurn: false, shuttingDown: false, supported: false });
+      const onMessage = (reply: unknown) => {
+        if (!reply || typeof reply !== 'object') return;
+        const msg = reply as { type?: unknown; id?: unknown; activeTurn?: unknown; shuttingDown?: unknown };
+        if (msg.type !== 'juscite-runtime-shutdown-if-idle-result' || msg.id !== id) return;
+        finish({
+          activeTurn: msg.activeTurn === true,
+          shuttingDown: msg.shuttingDown === true,
+          supported: true
+        });
+      };
+      const timer = setTimeout(() => finish({ activeTurn: false, shuttingDown: false, supported: false }), timeoutMs);
+      timer.unref?.();
+      child.on('message', onMessage);
+      child.once('disconnect', onDisconnect);
+      child.once('exit', onDisconnect);
+      child.send({ type: 'juscite-runtime-shutdown-if-idle', id }, (error) => {
+        if (error) onDisconnect();
+      });
+    });
+  }
+
+  /**
+   * P13-W37 (A1038): explicit force restart guarded by an idle wait (default 30s).
+   * Polls the runtime child's atomic idle-shutdown IPC; returns `{ activeTurn: true,
+   * restarted: false }` without killing the child if turns remain active/queued.
+   */
+  async forceRestart(waitForIdle = true, maxWaitMs = 30_000): Promise<{ ready: boolean; port: number; generation: number; activeTurn?: boolean; restarted: boolean }> {
+    this.assertCanStart();
+    if (this.bootPromise) {
+      await this.bootPromise;
+      return { ready: this.ready, port: this.port, generation: this.generation, restarted: false };
+    }
+    const child = this.child;
+    if (waitForIdle && child && child.exitCode === null && child.signalCode === null && child.connected) {
+      const deadline = Date.now() + Math.max(0, maxWaitMs);
+      while (true) {
+        if (child.exitCode !== null || child.signalCode !== null || !child.connected) break;
+        const decision = await this.shutdownIfIdleViaIpc(child);
+        if (!decision.supported) {
+          // Child did not answer idle check (disconnected or non-supporting stub): fail closed if still alive.
+          if (child.exitCode === null && child.signalCode === null) {
+            return { ready: this.ready, port: this.port, generation: this.generation, activeTurn: true, restarted: false };
+          }
+          break;
+        }
+        if (decision.shuttingDown) {
+          // Child already committed to graceful exit; wait for it to terminate before spawning the replacement.
+          await this.retireOwnedChild();
+          this.ready = false;
+          await this.start();
+          return { ready: this.ready, port: this.port, generation: this.generation, restarted: true };
+        }
+        if (decision.activeTurn) {
+          if (Date.now() >= deadline) {
+            return { ready: this.ready, port: this.port, generation: this.generation, activeTurn: true, restarted: false };
+          }
+          await new Promise((r) => setTimeout(r, Math.min(250, Math.max(10, deadline - Date.now()))));
+          continue;
+        }
+        break;
+      }
+    }
+    await this.restart();
+    return { ready: this.ready, port: this.port, generation: this.generation, restarted: true };
+  }
+
+  /**
    * Forced recovery (watchdog / model-switch): kill whatever is running, then
    * boot again through the single-flight `start()`. An already-in-flight boot
    * is joined, not duplicated.
@@ -745,14 +879,17 @@ export class RuntimeSupervisor {
       try {
         const res = await httpRequest({ port: this.port, path: '/health', method: 'GET', timeoutMs: 4_000 });
         if (res.ok) {
+          this.lastProbeResult = { ok: true, at: new Date().toISOString() };
           this.options.onLog(`runtime reconnect: healthy runtime kept (generation ${this.generation}, port ${this.port}); no restart`);
           return { ready: true, port: this.port, generation: this.generation };
         }
+        this.lastProbeResult = { ok: false, at: new Date().toISOString(), code: `http_${res.status}` };
         this.options.onLog(`runtime reconnect: /health answered HTTP ${res.status}; keeping the process (watchdog owns a stuck-but-alive child)`);
         return { ready: false, port: this.port, generation: this.generation };
       } catch (error) {
         // Alive per Node, but the loopback is not answering: the watchdog's
         // cadence owns recovery here - do NOT kill a live child on a click.
+        this.lastProbeResult = { ok: false, at: new Date().toISOString(), code: 'probe_error' };
         this.options.onLog(`runtime reconnect: health probe failed on a live child (${error instanceof Error ? error.message : String(error)}); watchdog owns recovery`);
         return { ready: false, port: this.port, generation: this.generation };
       }

@@ -646,6 +646,8 @@
   "diagExcludedSecrets": "Keys, tokens and prompts",
   "diagModalNote": "Error descriptions use a fixed template (feature / failed step / error code) and never carry raw error text; case numbers, client names, document fragments, keys and paths never enter the bundle.",
   "diagSaveAction": "Choose save location…",
+  "diagSaveTextAction": "Save as TXT",
+  "diagTextCanceled": "Save canceled; no file was written.",
   "diagSaving": "Saving…",
   "diagSavedOk": "Saved: ",
   "diagClose": "Close",

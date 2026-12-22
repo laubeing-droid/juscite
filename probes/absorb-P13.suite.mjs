@@ -2459,7 +2459,7 @@ section('P13-W35', '系统代理检测、运行时子进程治理与模型 provi
       external: ['electron', 'react', 'react-dom', 'react-i18next'],
     }).outputFiles[0];
     runInNewContext(text, { module, exports: module.exports, require: (id) => overrides[id] ?? shellRequire(id),
-      process, console, URL, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, ...globals });
+      process, console, URL, Buffer, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, ...globals });
     return module.exports;
   };
   const snapshot = (value) => JSON.parse(JSON.stringify(value));
@@ -26094,3 +26094,696 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     await rig.close();
   }
 });
+
+section('P13-W37', '本地故障视图：具名失败分流、兜底页专用通道与维护修复/卸载入口', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { once } = await import('node:events');
+
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRoot = join(repoRoot, 'shell-source');
+  const shellOut = join(shellRoot, 'out');
+  const req = createRequire(import.meta.url);
+  const Module = req('node:module');
+
+  const tmp = mkdtempSync(join(tmpdir(), 'p13-w37-'));
+  const fakeUserData = join(tmp, 'userData');
+  const fakeDataDir = join(tmp, 'cases-data');
+  const fakeWorkspace = join(tmp, 'workspace-materials');
+  const fakeCreds = join(tmp, 'credentials');
+  mkdirSync(fakeUserData, { recursive: true });
+  mkdirSync(fakeDataDir, { recursive: true });
+  mkdirSync(fakeWorkspace, { recursive: true });
+  mkdirSync(fakeCreds, { recursive: true });
+  writeFileSync(join(fakeDataDir, 'case.db'), 'SYNTHETIC_CASE_BYTES', 'utf8');
+  writeFileSync(join(fakeWorkspace, 'evidence.txt'), 'SYNTHETIC_MATERIAL_BYTES', 'utf8');
+  writeFileSync(join(fakeCreds, 'cred.json'), 'SYNTHETIC_CREDENTIAL_BYTES', 'utf8');
+
+  const loadWithMockElectron = (absFile, electronMock) => {
+    const prevLoad = Module._load;
+    const resolved = req.resolve(absFile);
+    delete req.cache[resolved];
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') return electronMock;
+      return prevLoad.apply(this, arguments);
+    };
+    try {
+      return req(resolved);
+    } finally {
+      Module._load = prevLoad;
+    }
+  };
+
+  try {
+    // ===== 1) 通道白名单与专用 preload 闭集 =====
+    const channelsMod = req(join(shellOut, 'shared', 'channels.js'));
+    const addedChannels = [
+      'fallback:retry', 'fallback:copy-summary', 'fallback:save-summary', 'fallback:quit',
+      'maintenance:summary', 'maintenance:uninstall', 'maintenance:restart-runtime', 'diagnostics:save-text'
+    ];
+    for (const ch of addedChannels) {
+      assert.ok(channelsMod.INVOKE_CHANNELS.includes(ch), `INVOKE_CHANNELS missing ${ch}`);
+    }
+    assert.equal(new Set(channelsMod.INVOKE_CHANNELS).size, channelsMod.INVOKE_CHANNELS.length, 'INVOKE_CHANNELS must have zero duplicates');
+    assert.equal(channelsMod.CHANNEL_COUNTS.invoke, channelsMod.INVOKE_CHANNELS.length, 'CHANNEL_COUNTS.invoke matches length');
+    assert.deepEqual([...channelsMod.FALLBACK_ONLY_CHANNELS], ['fallback:retry', 'fallback:copy-summary', 'fallback:save-summary', 'fallback:quit']);
+    assert.equal(channelsMod.isFallbackOnlyChannel('fallback:retry'), true);
+    assert.equal(channelsMod.isFallbackOnlyChannel('maintenance:summary'), false);
+
+    const fallbackPreloadSrc = readFileSync(join(shellOut, 'preload', 'fallback.js'), 'utf8');
+    const fbRequires = [...fallbackPreloadSrc.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)].map(m => m[1]);
+    assert.deepEqual(fbRequires, ['electron'], 'fallback preload may only require electron');
+    assert.ok(fallbackPreloadSrc.includes('fallbackBridge'), 'fallback preload exposes fallbackBridge');
+    assert.ok(!/exposeInMainWorld\(\s*['"]dsGui['"]/.test(fallbackPreloadSrc), 'fallback preload must not expose dsGui');
+    const exposedFallback = {};
+    loadWithMockElectron(join(shellOut, 'preload', 'fallback.js'), {
+      contextBridge: { exposeInMainWorld: (name, obj) => { exposedFallback[name] = obj; } },
+      ipcRenderer: { invoke: async () => ({ ok: true }) }
+    });
+    assert.deepEqual(Object.keys(exposedFallback), ['fallbackBridge'], 'fallback preload exposes only fallbackBridge namespace');
+    assert.deepEqual(Object.keys(exposedFallback.fallbackBridge).sort(), ['copySummary', 'quit', 'retry', 'saveSummary'], 'fallbackBridge exposes exact 4 methods');
+
+    const mainPreloadSrc = readFileSync(join(shellOut, 'preload', 'index.js'), 'utf8');
+    for (const ch of addedChannels) {
+      assert.ok(mainPreloadSrc.includes(ch), `inlined preload missing ${ch}`);
+    }
+    for (const method of ['maintenanceSummary', 'openUninstall', 'restartRuntime', 'saveDiagnosticsText']) {
+      assert.ok(mainPreloadSrc.includes(method), `main preload missing ${method}`);
+    }
+    console.log('[P13-W37] 1) channels & narrow preload PASS');
+
+    // ===== 2) 故障分流、fallback 专用 sender 闭集、TXT 保存与取消、维护摘要/卸载零删除/两段式重启 =====
+    const fallbackHtmlPath = join(shellRoot, 'public', 'frontend-unavailable.html');
+    assert.ok(existsSync(fallbackHtmlPath), 'frontend-unavailable.html must exist');
+    const fallbackHtml = readFileSync(fallbackHtmlPath, 'utf8');
+    assert.ok(!/qrcode|tgdiag|https?:\/\//i.test(fallbackHtml), 'fallback html has no QR/TGDIAG/remote URL');
+    for (const action of ['retry', 'cancel', 'return', 'copySummary', 'saveSummary', 'quit']) {
+      assert.ok(fallbackHtml.includes(action), `fallback html wires ${action}`);
+    }
+    const fallbackUrl = pathToFileURL(fallbackHtmlPath).href;
+    const rendererIndexPath = join(shellOut, 'renderer', 'index.html');
+    const rendererUrl = pathToFileURL(rendererIndexPath).href;
+
+    const fakeMainWebContents = { id: 101, mainFrame: { url: rendererUrl }, getURL: () => rendererUrl };
+    const fakeMainWin = { id: 1, isDestroyed: () => false, focus: () => {}, webContents: fakeMainWebContents };
+    const fakeFallbackWebContents = { id: 202, mainFrame: { url: `${fallbackUrl}?reason=runtime_unreachable&errorId=deadbeef` }, getURL: () => `${fallbackUrl}?reason=runtime_unreachable&errorId=deadbeef` };
+    const fakeFallbackWin = { id: 2, isDestroyed: () => false, close: () => {}, webContents: fakeFallbackWebContents };
+    const fakeRemoteWebContents = { id: 303, mainFrame: { url: 'https://evil.example/page.html' }, getURL: () => 'https://evil.example/page.html' };
+    const fakeRemoteWin = { id: 3, isDestroyed: () => false, webContents: fakeRemoteWebContents };
+    const fakeOtherFileWebContents = { id: 404, mainFrame: { url: pathToFileURL(join(tmp, 'other.html')).href }, getURL: () => pathToFileURL(join(tmp, 'other.html')).href };
+    const fakeOtherFileWin = { id: 4, isDestroyed: () => false, webContents: fakeOtherFileWebContents };
+    const winMap = new Map([
+      [fakeMainWebContents, fakeMainWin],
+      [fakeFallbackWebContents, fakeFallbackWin],
+      [fakeRemoteWebContents, fakeRemoteWin],
+      [fakeOtherFileWebContents, fakeOtherFileWin]
+    ]);
+
+    const ipcRegistered = new Map();
+    const openedExternal = [];
+    let clipboardText = '';
+    let saveDialogBehavior = { canceled: true };
+    let quitCalled = false;
+    let fallbackClosed = false;
+    let lastReconnectOpts = null;
+    let lastForceRestartWait = null;
+    let mockActiveTurn = false;
+    let mockCancelCalled = false;
+
+    const mockElectron = {
+      app: {
+        isPackaged: false,
+        getVersion: () => '0.4.0-test',
+        getPath: () => fakeUserData,
+        quit: () => { quitCalled = true; }
+      },
+      BrowserWindow: { fromWebContents: (wc) => winMap.get(wc) ?? null },
+      clipboard: { writeText: (text) => { clipboardText = text; }, write: async () => {} },
+      ClipboardItem: class {},
+      dialog: {
+        showSaveDialog: async (...args) => {
+          const opts = args.length === 2 ? args[1] : args[0];
+          if (saveDialogBehavior.onOpen) saveDialogBehavior.onOpen(opts);
+          return saveDialogBehavior.result ?? { canceled: true };
+        },
+        showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+        showMessageBox: async () => ({ response: 1 })
+      },
+      ipcMain: {
+        handle: (ch, fn) => { ipcRegistered.set(ch, fn); },
+        removeAllListeners: () => {},
+        on: () => {}
+      },
+      nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      shell: {
+        openExternal: async (url) => { openedExternal.push(url); },
+        openPath: async () => '',
+        showItemInFolder: () => {}
+      }
+    };
+
+    const diagMod = req(join(shellOut, 'main', 'diagnostics.js'));
+    const hub = new diagMod.DiagnosticsHub({ getAppVersion: () => '0.4.0-test', productName: 'juscite' });
+    hub.record({ feature: 'runtime', step: 'runtime-request', code: 'runtime_offline' });
+
+    const ipcMod = loadWithMockElectron(join(shellOut, 'main', 'ipc.js'), mockElectron);
+    const { JsonCollection } = req(join(shellOut, 'main', 'local-store.js'));
+    const realHistory = new JsonCollection(join(fakeUserData, 'document-history.json'));
+    const mockCtx = {
+      settings: {
+        get: () => ({ agents: { juscite: { dataDir: fakeDataDir, baseUrl: '', model: '', apiKey: '' } }, workspaceRoot: fakeWorkspace, closeBehavior: 'ask' }),
+        patch: () => {},
+        rendererSnapshot: () => ({})
+      },
+      secrets: { get: () => null, set: () => {}, delete: () => {} },
+      logs: { append: () => {}, getPath: () => join(tmp, 'app.log'), openDir: async () => {} },
+      runtime: {
+        status: () => ({ ready: false, port: 0, pid: null, generation: 0, lastError: 'synthetic offline' }),
+        runtimeVersion: () => '0.1.0',
+        lastHealthProbe: () => null,
+        cancelCurrentGeneration: () => { mockCancelCalled = true; return true; },
+        reconnect: async (opts) => { lastReconnectOpts = opts; return { ready: true, port: 8899, generation: 1 }; },
+        forceRestart: async (waitForIdle) => {
+          lastForceRestartWait = waitForIdle;
+          if (mockActiveTurn) return { ready: true, port: 8899, generation: 1, activeTurn: true, restarted: false };
+          return { ready: true, port: 8899, generation: 2, restarted: true };
+        },
+        request: async () => ({ ok: false, status: 503, body: '{}' }),
+        checkAccess: async () => ({ ok: true }),
+        protectionConfigured: () => false
+      },
+      maintenance: { state: () => ({ busy: false, blocked: false, phase: 'idle', code: '' }) },
+      files: {},
+      updater: { getState: () => ({}), check: async () => ({}), download: async () => ({}), install: async () => ({}) },
+      templates: { list: () => [], get: () => null, save: () => ({}), delete: () => false },
+      history: realHistory,
+      debugTraces: { list: () => [], clear: () => 0 },
+      diagnostics: hub,
+      getMainWindow: () => fakeMainWin,
+      mainWindowId: fakeMainWin.id,
+      getFallbackWindow: () => ({ window: fakeFallbackWin, url: fallbackUrl }),
+      closeFallbackWindow: () => { fallbackClosed = true; },
+      quitApplication: () => { quitCalled = true; },
+      isShellWindow: (w) => w === fakeMainWin,
+      broadcast: () => {}
+    };
+
+    ipcMod.registerIpc(mockCtx);
+    const fbEvent = { sender: fakeFallbackWebContents, senderFrame: fakeFallbackWebContents.mainFrame };
+    const remoteEvent = { sender: fakeRemoteWebContents, senderFrame: fakeRemoteWebContents.mainFrame };
+    const otherFileEvent = { sender: fakeOtherFileWebContents, senderFrame: fakeOtherFileWebContents.mainFrame };
+    const iframeEvent = { sender: fakeFallbackWebContents, senderFrame: { url: fallbackUrl } };
+    const mainEvent = { sender: fakeMainWebContents, senderFrame: fakeMainWebContents.mainFrame };
+
+    // 远端/非绑定 file:/iframe 调用全部 4 个 fallback 通道必须拒绝 fallback_bridge_forbidden
+    for (const ch of ['fallback:retry', 'fallback:copy-summary', 'fallback:save-summary', 'fallback:quit']) {
+      await assert.rejects(() => ipcRegistered.get(ch)(remoteEvent, { action: 'retry' }), /fallback_bridge_forbidden/, `remote rejected on ${ch}`);
+      await assert.rejects(() => ipcRegistered.get(ch)(otherFileEvent, { action: 'retry' }), /fallback_bridge_forbidden/, `other file rejected on ${ch}`);
+      await assert.rejects(() => ipcRegistered.get(ch)(iframeEvent, { action: 'retry' }), /fallback_bridge_forbidden/, `iframe rejected on ${ch}`);
+    }
+
+    // 绑定故障页合法调用
+    const cancelRes = await ipcRegistered.get('fallback:retry')(fbEvent, { action: 'cancel' });
+    assert.equal(cancelRes.canceled, true);
+    assert.equal(mockCancelCalled, true);
+
+    const retryRes = await ipcRegistered.get('fallback:retry')(fbEvent, { action: 'retry' });
+    assert.equal(retryRes.ok, true);
+    assert.equal(lastReconnectOpts.forceRestart, false, 'retry must prefer health-first reconnect');
+    assert.equal(fallbackClosed, true);
+
+    const copyRes = await ipcRegistered.get('fallback:copy-summary')(fbEvent);
+    assert.equal(copyRes.ok, true);
+    assert.ok(clipboardText.includes(`app.version: ${copyRes.summary.app.version}`));
+    assert.ok(clipboardText.includes('runtime_offline'));
+    assert.ok(!clipboardText.includes('SYNTHETIC_CASE_BYTES'));
+
+    // TXT 另存：保存与取消零写入（设置页与故障页共用 saveDiagnosticText）
+    const settingsTxtPath = join(tmp, 'settings-diag.txt');
+    let seenDefaultPath = '';
+    saveDialogBehavior = {
+      onOpen: (opts) => { seenDefaultPath = opts.defaultPath; },
+      result: { canceled: false, filePath: settingsTxtPath }
+    };
+    const txtSaved = await ipcRegistered.get('diagnostics:save-text')(mainEvent);
+    assert.equal(txtSaved.saved, true);
+    assert.match(seenDefaultPath, /^juscite-diagnostics-\d{8}-\d{6}\.txt$/);
+    assert.equal(readFileSync(settingsTxtPath, 'utf8'), diagMod.formatDiagnosticSummaryText(txtSaved.summary), 'TXT matches exact summary snapshot');
+
+    const canceledPath = join(tmp, 'must-not-exist.txt');
+    saveDialogBehavior = { result: { canceled: true, filePath: canceledPath } };
+    const settingsCancel = await ipcRegistered.get('diagnostics:save-text')(mainEvent);
+    assert.equal(settingsCancel.saved, false);
+    assert.equal(existsSync(canceledPath), false, 'canceled settings save writes zero files');
+
+    const fbTxtPath = join(tmp, 'fallback-diag.txt');
+    saveDialogBehavior = { result: { canceled: false, filePath: fbTxtPath } };
+    const fbSaved = await ipcRegistered.get('fallback:save-summary')(fbEvent);
+    assert.equal(fbSaved.saved, true);
+    assert.equal(readFileSync(fbTxtPath, 'utf8'), diagMod.formatDiagnosticSummaryText(fbSaved.summary));
+
+    saveDialogBehavior = { result: { canceled: true, filePath: canceledPath } };
+    const fbCancel = await ipcRegistered.get('fallback:save-summary')(fbEvent);
+    assert.equal(fbCancel.saved, false);
+    assert.equal(existsSync(canceledPath), false, 'canceled fallback save writes zero files');
+
+    await ipcRegistered.get('fallback:quit')(fbEvent);
+    assert.equal(quitCalled, true);
+
+    // 维护摘要、系统卸载零删除、两段式重启
+    const mSummary = await ipcRegistered.get('maintenance:summary')(mainEvent);
+    assert.equal(mSummary.appVersion, '0.4.0-test');
+    assert.equal(mSummary.userDataDir, fakeUserData);
+    assert.equal(mSummary.runtimeVersion, '0.1.0');
+    assert.equal(mSummary.runtimeStatus.state, 'not_configured');
+    assert.equal(mSummary.runtimeStatus.availabilityHistory, null, 'no fake uptime history');
+    assert.ok(mSummary.dataScope.every(item => item.retainedOnUninstall === true));
+
+    const uninstallRes = await ipcRegistered.get('maintenance:uninstall')(mainEvent);
+    if (process.platform === 'win32') {
+      assert.equal(uninstallRes.ok, true);
+      assert.deepEqual(openedExternal, ['ms-settings:appsfeatures']);
+    }
+    assert.equal(readFileSync(join(fakeDataDir, 'case.db'), 'utf8'), 'SYNTHETIC_CASE_BYTES');
+    assert.equal(readFileSync(join(fakeWorkspace, 'evidence.txt'), 'utf8'), 'SYNTHETIC_MATERIAL_BYTES');
+    assert.equal(readFileSync(join(fakeCreds, 'cred.json'), 'utf8'), 'SYNTHETIC_CREDENTIAL_BYTES');
+
+    const softRestart = await ipcRegistered.get('maintenance:restart-runtime')(mainEvent, { confirmed: false });
+    assert.equal(softRestart.restarted, false);
+    assert.equal(softRestart.ready, true);
+
+    mockActiveTurn = true;
+    const blockedRestart = await ipcRegistered.get('maintenance:restart-runtime')(mainEvent, { confirmed: true });
+    assert.equal(lastForceRestartWait, true);
+    assert.equal(blockedRestart.activeTurn, true);
+    assert.equal(blockedRestart.restarted, false);
+
+    mockActiveTurn = false;
+    const okRestart = await ipcRegistered.get('maintenance:restart-runtime')(mainEvent, { confirmed: true });
+    assert.equal(okRestart.restarted, true);
+    assert.equal(okRestart.generation, 2);
+    console.log('[P13-W37] 2) fallback闭集/TXT同源与取消/维护与卸载零删除 PASS');
+
+    // ===== 2b) 真实 index.js 导出调用：classifyRuntimeFailureReason / createErrorId / showFrontendUnavailable =====
+    const createdFallbackWindows = [];
+    const indexMockElectron = {
+      app: {
+        isPackaged: false,
+        isReady: () => false,
+        whenReady: () => new Promise(() => {}),
+        requestSingleInstanceLock: () => false,
+        getVersion: () => '0.4.0-test',
+        getPath: () => fakeUserData,
+        setPath: () => {},
+        setName: () => {},
+        on: () => {},
+        quit: () => {},
+        exit: () => { throw new Error('unexpected app.exit'); }
+      },
+      BrowserWindow: class MockBrowserWindow {
+        constructor(opts) {
+          this.opts = opts;
+          this.handlers = new Map();
+          this.wcHandlers = new Map();
+          this.sent = [];
+          this.loaded = null;
+          this.destroyed = false;
+          this.webContents = {
+            setWindowOpenHandler: (fn) => { this.windowOpenHandler = fn; },
+            on: (ev, fn) => { this.wcHandlers.set(ev, fn); },
+            send: (ch, payload) => { this.sent.push({ ch, payload }); }
+          };
+          createdFallbackWindows.push(this);
+        }
+        on(ev, fn) { this.handlers.set(ev, fn); }
+        isDestroyed() { return this.destroyed; }
+        show() {}
+        focus() {}
+        close() { this.destroyed = true; this.handlers.get('closed')?.(); }
+        async loadFile(filePath, loadOpts) {
+          this.loaded = { filePath, loadOpts };
+          this.wcHandlers.get('did-finish-load')?.();
+        }
+      },
+      crashReporter: { start: () => {} },
+      desktopCapturer: {},
+      dialog: mockElectron.dialog,
+      Menu: { setApplicationMenu: () => {}, buildFromTemplate: () => ({}) },
+      net: {},
+      Notification: { isSupported: () => false },
+      screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1280, height: 800 } }) },
+      session: { defaultSession: { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, on: () => {}, webRequest: { onBeforeRequest: () => {} } } },
+      shell: mockElectron.shell,
+      systemPreferences: {},
+      Tray: class {},
+      nativeImage: mockElectron.nativeImage,
+      ipcMain: mockElectron.ipcMain,
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => '' }
+    };
+    const prevUserDataEnv = process.env.JUSCITE_USER_DATA_DIR;
+    const prevDataRootEnv = process.env.JUSCITE_DATA_ROOT;
+    const fakeDataRoot = join(tmp, 'synthetic-data-root');
+    mkdirSync(join(fakeDataRoot, 'shell'), { recursive: true });
+    mkdirSync(join(fakeDataRoot, 'runtime'), { recursive: true });
+    process.env.JUSCITE_USER_DATA_DIR = fakeUserData;
+    process.env.JUSCITE_DATA_ROOT = fakeDataRoot;
+    let indexMod;
+    try {
+      indexMod = loadWithMockElectron(join(shellOut, 'main', 'index.js'), indexMockElectron);
+    } finally {
+      if (prevUserDataEnv === undefined) delete process.env.JUSCITE_USER_DATA_DIR;
+      else process.env.JUSCITE_USER_DATA_DIR = prevUserDataEnv;
+      if (prevDataRootEnv === undefined) delete process.env.JUSCITE_DATA_ROOT;
+      else process.env.JUSCITE_DATA_ROOT = prevDataRootEnv;
+    }
+    const rtClientModForErr = loadWithMockElectron(join(shellOut, 'main', 'runtime-client.js'), { app: { getVersion: () => '0.4.0-test' } });
+    assert.equal(indexMod.classifyRuntimeFailureReason(new rtClientModForErr.RuntimeError('runtime_child_exit', 'boom')), 'runtime_start_failed');
+    assert.equal(indexMod.classifyRuntimeFailureReason(new rtClientModForErr.RuntimeError('runtime_not_found', 'missing')), 'runtime_start_failed');
+    assert.equal(indexMod.classifyRuntimeFailureReason(new rtClientModForErr.RuntimeError('runtime_offline', 'offline')), 'runtime_unreachable');
+    assert.equal(indexMod.classifyRuntimeFailureReason(new rtClientModForErr.RuntimeError('runtime_startup_timeout', 'timeout')), 'runtime_unreachable');
+    assert.equal(indexMod.classifyRuntimeFailureReason(new Error('ECONNREFUSED 127.0.0.1')), 'runtime_unreachable');
+    const eid1 = indexMod.createErrorId(), eid2 = indexMod.createErrorId();
+    assert.match(eid1, /^[a-f0-9]{12}$/);
+    assert.notEqual(eid1, eid2, 'createErrorId produces unique short IDs');
+
+    for (const reason of ['runtime_start_failed', 'runtime_unreachable', 'frontend_load_failed']) {
+      const errorId = indexMod.createErrorId();
+      const childWin = indexMod.showFrontendUnavailable(null, { reason, errorId });
+      assert.ok(childWin, `showFrontendUnavailable returned window for ${reason}`);
+      assert.equal(childWin.opts.modal, false, 'fallback window must be non-modal');
+      assert.equal(childWin.opts.webPreferences.contextIsolation, true);
+      assert.equal(childWin.opts.webPreferences.nodeIntegration, false);
+      assert.equal(childWin.opts.webPreferences.sandbox, true);
+      assert.ok(childWin.opts.webPreferences.preload.endsWith('fallback.js'), 'uses narrow fallback.js preload');
+      assert.ok(childWin.sent.some(m => m.ch === 'frontend-unavailable:info' && m.payload.reason === reason && m.payload.errorId === errorId), `sends frontend-unavailable:info for ${reason}`);
+      assert.deepEqual(childWin.windowOpenHandler({ url: 'https://evil.example' }), { action: 'deny' });
+      let navPrevented = false;
+      childWin.wcHandlers.get('will-navigate')?.({ preventDefault: () => { navPrevented = true; } });
+      assert.equal(navPrevented, true, 'fallback window blocks navigation');
+      childWin.close();
+    }
+    console.log('[P13-W37] 2b) index.js 具名分流/createErrorId/showFrontendUnavailable 三类场景 PASS');
+
+    // ===== 2c) 故障页脱敏诊断 ZIP 导出 + 断网本地业务 + K0241 四态 + 兜底页交互防抖/清横幅/复原 =====
+    const fbZipPath = join(tmp, 'fallback-diag.zip');
+    let zipDefaultPath = '';
+    saveDialogBehavior = {
+      onOpen: (opts) => { zipDefaultPath = opts.defaultPath; },
+      result: { canceled: false, filePath: fbZipPath }
+    };
+    await assert.rejects(() => ipcRegistered.get('fallback:save-summary')(remoteEvent, { format: 'zip' }), /fallback_bridge_forbidden/);
+    const fbZipRes = await ipcRegistered.get('fallback:save-summary')(fbEvent, { format: 'zip' });
+    assert.equal(fbZipRes.saved, true);
+    assert.equal(fbZipRes.format, 'zip');
+    assert.match(zipDefaultPath, /^juscite-diagnostics-\d{8}-\d{6}\.zip$/);
+    const zipBytes = readFileSync(fbZipPath);
+    assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'valid ZIP local header');
+    const zipText = zipBytes.toString('utf8');
+    assert.ok(zipText.includes('diagnostic-summary.json') && zipText.includes('README.txt'), 'ZIP contains whitelist files');
+    assert.ok(!zipText.includes('SYNTHETIC_CASE_BYTES'), 'ZIP excludes case data');
+    assert.ok(zipText.includes(fbZipRes.summary.generatedAt), 'ZIP matches returned summary snapshot');
+    saveDialogBehavior = { result: { canceled: true, filePath: join(tmp, 'must-not-exist.zip') } };
+    const fbZipCancel = await ipcRegistered.get('fallback:save-summary')(fbEvent, { format: 'zip' });
+    assert.equal(fbZipCancel.saved, false);
+    assert.equal(existsSync(join(tmp, 'must-not-exist.zip')), false);
+
+    // 断网本地业务照常可用（history CRUD + TXT/ZIP/copy/maintenance 均在 runtime ECONNREFUSED 下通过）
+    const savedHistory = await ipcRegistered.get('history:save')(mainEvent, { id: 'hist_offline_1', title: '离线草稿' });
+    assert.ok(savedHistory);
+    const listedHistory = await ipcRegistered.get('history:list')(mainEvent);
+    assert.equal(Array.isArray(listedHistory), true);
+    assert.equal(listedHistory.some(item => item.id === 'hist_offline_1'), true, 'local history works offline');
+    assert.equal((await ipcRegistered.get('fallback:copy-summary')(fbEvent)).summary.health.api.status, 'down');
+
+    // K0241 四态全部实测（模型未配/服务未启/已配置未探测/真实探测失败）+ ready
+    let mockSettingsState = { agents: { juscite: { dataDir: fakeDataDir, baseUrl: '', model: '', apiKey: '' } }, workspaceRoot: fakeWorkspace, closeBehavior: 'ask' };
+    let mockRtStatus = { ready: false, port: 0, pid: null, generation: 0, lastError: '' };
+    let mockProbe = null;
+    const k0241Ctx = {
+      ...mockCtx,
+      settings: { ...mockCtx.settings, get: () => mockSettingsState },
+      runtime: { ...mockCtx.runtime, status: () => mockRtStatus, lastHealthProbe: () => mockProbe }
+    };
+    const k0241Handlers = new Map();
+    const k0241Electron = { ...mockElectron, ipcMain: { handle: (ch, fn) => k0241Handlers.set(ch, fn), removeAllListeners: () => {}, on: () => {} } };
+    loadWithMockElectron(join(shellOut, 'main', 'ipc.js'), k0241Electron).registerIpc(k0241Ctx);
+    const readK0241 = () => k0241Handlers.get('maintenance:summary')(mainEvent);
+    assert.equal((await readK0241()).runtimeStatus.state, 'not_configured', 'K0241 模型未配');
+    mockSettingsState = { agents: { juscite: { dataDir: fakeDataDir, baseUrl: 'https://api.example.invalid', model: 'm1', apiKey: 'k-synthetic' } }, workspaceRoot: fakeWorkspace, closeBehavior: 'ask' };
+    assert.equal((await readK0241()).runtimeStatus.state, 'not_started', 'K0241 服务未启');
+    mockRtStatus = { ready: true, port: 8899, pid: 123, generation: 1, lastError: '' };
+    assert.equal((await readK0241()).runtimeStatus.state, 'configured_unprobed', 'K0241 已配置未探测');
+    mockProbe = { ok: false, at: '2026-12-23T00:00:00.000Z', code: 'http_503' };
+    const failedSummary = await readK0241();
+    assert.equal(failedSummary.runtimeStatus.state, 'probe_failed', 'K0241 真实探测失败');
+    assert.equal(failedSummary.runtimeStatus.availabilityHistory, null, 'K0241 无历史不伪造可用率');
+    mockProbe = { ok: true, at: '2026-12-23T00:00:01.000Z' };
+    assert.equal((await readK0241()).runtimeStatus.state, 'ready', 'K0241 运行中');
+
+    // 执行 frontend-unavailable.html 内联脚本（vm + 合成 DOM）：清旧错误横幅、连续点击防重、失败/取消复原按钮
+    const { runInNewContext: runVm } = await import('node:vm');
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(fallbackHtml);
+    assert.ok(scriptMatch, 'fallback html has inline script');
+    const els = new Map();
+    const mkEl = (id) => {
+      const listeners = new Map();
+      const el = { id, textContent: '', className: '', disabled: false, listeners,
+        addEventListener: (ev, fn) => listeners.set(ev, fn) };
+      els.set(id, el);
+      return el;
+    };
+    for (const id of ['reason', 'error-id', 'status', 'btn-retry', 'btn-cancel', 'btn-return', 'btn-copy', 'btn-save', 'btn-save-zip', 'btn-quit']) mkEl(id);
+    let saveCalls = 0, resolvePendingSave = null, failNextRetry = true;
+    const bridgeMock = {
+      retry: async () => {
+        if (failNextRetry) { failNextRetry = false; return { ok: false, action: 'retry' }; }
+        return { ok: true, action: 'retry' };
+      },
+      copySummary: async () => ({ ok: true }),
+      saveSummary: (fmt) => {
+        saveCalls += 1;
+        if (fmt === 'zip') return Promise.reject(new Error('synthetic disk full'));
+        return new Promise((r) => { resolvePendingSave = r; });
+      },
+      quit: async () => ({ ok: true })
+    };
+    runVm(scriptMatch[1], {
+      URLSearchParams,
+      window: { location: { search: '?reason=runtime_start_failed&errorId=a1b2c3d4e5f6' }, fallbackBridge: bridgeMock },
+      document: { getElementById: (id) => els.get(id) }
+    });
+    assert.ok(els.get('reason').textContent.includes('runtime_start_failed'));
+    assert.equal(els.get('error-id').textContent, 'a1b2c3d4e5f6');
+    // 先触发失败横幅，再重试 → 清旧错误横幅且按钮复原
+    await els.get('btn-retry').listeners.get('click')();
+    assert.equal(els.get('status').className, 'status error');
+    assert.equal(els.get('btn-retry').disabled, false);
+    const secondRetry = els.get('btn-retry').listeners.get('click')();
+    assert.equal(els.get('status').className, 'status', 'retry immediately clears prior error banner');
+    await secondRetry;
+    assert.equal(els.get('btn-retry').disabled, false);
+    // 连续点击 btn-save 不重复生成；取消后按钮复原且不提示成功
+    const p1 = els.get('btn-save').listeners.get('click')();
+    const p2 = els.get('btn-save').listeners.get('click')();
+    assert.equal(saveCalls, 1, 'rapid double-click must not trigger duplicate save');
+    resolvePendingSave({ ok: false, saved: false, canceled: true });
+    await Promise.all([p1, p2]);
+    assert.equal(els.get('btn-save').disabled, false, 'button re-enabled after cancel');
+    assert.ok(els.get('status').textContent.includes('取消') && !els.get('status').textContent.includes('已保存'));
+    // 失败后按钮复原
+    await els.get('btn-save-zip').listeners.get('click')();
+    assert.equal(els.get('btn-save-zip').disabled, false, 'button re-enabled after failure');
+    assert.equal(els.get('status').className, 'status error');
+    console.log('[P13-W37] 2c) ZIP导出/断网本地业务/K0241四态/兜底页防重与清横幅 PASS');
+
+    // ===== 3) RuntimeSupervisor：取消当次 spawn、健康重连不杀进程、活动 turn 阻止强制重启、READY version =====
+    const rtClientMod = loadWithMockElectron(join(shellOut, 'main', 'runtime-client.js'), { app: { getVersion: () => '0.4.0-test' } });
+    const stubAppRoot = join(tmp, 'stub-app');
+    const stubEntryDir = join(stubAppRoot, 'juscite', 'boot');
+    mkdirSync(stubEntryDir, { recursive: true });
+    const modeFile = join(tmp, 'stub-mode.txt');
+    const stubScript = [
+      "const fs = require('node:fs');",
+      "const http = require('node:http');",
+      "const mode = fs.existsSync(process.env.STUB_MODE_FILE) ? fs.readFileSync(process.env.STUB_MODE_FILE, 'utf8').trim() : 'healthy';",
+      "if (mode === 'hang') {",
+      "  setInterval(() => {}, 1000);",
+      "} else {",
+      "  const server = http.createServer((req, res) => {",
+      "    if (req.url === '/health') {",
+      "      res.writeHead(200, { 'content-type': 'application/json' });",
+      "      res.end(JSON.stringify({ status: 'ok', service: 'juscite', mode: 'serve' }));",
+      "      return;",
+      "    }",
+      "    res.writeHead(404); res.end('{}');",
+      "  });",
+      "  server.listen(0, '127.0.0.1', () => {",
+      "    const port = server.address().port;",
+      "    const payload = { service: 'juscite', mode: 'serve', port };",
+      "    if (mode !== 'noversion') payload.version = '0.1.0-stub';",
+      "    process.stdout.write('JUSCITE_READY ' + JSON.stringify(payload) + '\\n');",
+      "  });",
+      "  process.on('message', (msg) => {",
+      "    if (!msg || typeof msg !== 'object') return;",
+      "    if (msg.type === 'juscite-runtime-shutdown-if-idle') {",
+      "      const cur = fs.readFileSync(process.env.STUB_MODE_FILE, 'utf8').trim();",
+      "      if (cur === 'busy') {",
+      "        process.send?.({ type: 'juscite-runtime-shutdown-if-idle-result', id: msg.id, activeTurn: true, shuttingDown: false });",
+      "      } else {",
+      "        process.send?.({ type: 'juscite-runtime-shutdown-if-idle-result', id: msg.id, activeTurn: false, shuttingDown: true }, () => { server.close(); process.exit(0); });",
+      "      }",
+      "    } else if (msg.type === 'juscite-runtime-shutdown') {",
+      "      server.close(); process.exit(0);",
+      "    }",
+      "  });",
+      "}"
+    ].join('\n');
+    writeFileSync(join(stubEntryDir, 'serve-entry.js'), stubScript, 'utf8');
+    process.env.STUB_MODE_FILE = modeFile;
+    const supervisor = new rtClientMod.RuntimeSupervisor({
+      appRoot: stubAppRoot,
+      nodeExecutable: process.execPath,
+      dataDir: fakeDataDir,
+      preferredPort: 0,
+      approvalPolicy: 'auto',
+      provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: '' }),
+      onChildMessage: async () => null,
+      onLog: () => {}
+    });
+    try {
+      // 取消当次启动只终止该代次，下一次 retry 可成功
+      writeFileSync(modeFile, 'hang', 'utf8');
+      const hanging = supervisor.start();
+      await new Promise(r => setTimeout(r, 150));
+      assert.equal(supervisor.cancelCurrentGeneration(), true, 'cancelCurrentGeneration aborted active boot');
+      await assert.rejects(() => hanging, /runtime_boot_canceled/);
+      assert.equal(supervisor.runtimeVersion(), '未报告', 'no READY version reports 未报告');
+
+      // 下一 retry 正常就绪并记录 READY version
+      writeFileSync(modeFile, 'healthy', 'utf8');
+      await supervisor.start();
+      const pid1 = supervisor.processId();
+      assert.ok(pid1 > 0);
+      assert.equal(supervisor.runtimeVersion(), '0.1.0-stub');
+      assert.equal(supervisor.currentGeneration(), 1);
+
+      // 健康重连不杀进程
+      const recon = await supervisor.reconnect({ forceRestart: false });
+      assert.equal(recon.ready, true);
+      assert.equal(supervisor.processId(), pid1, 'health-first reconnect keeps same pid');
+      assert.equal(supervisor.currentGeneration(), 1);
+
+      // 活动 turn 阻止强制重启
+      writeFileSync(modeFile, 'busy', 'utf8');
+      const busyRestart = await supervisor.forceRestart(true, 300);
+      assert.equal(busyRestart.activeTurn, true);
+      assert.equal(busyRestart.restarted, false);
+      assert.equal(supervisor.processId(), pid1, 'active turn must prevent killing runtime');
+
+      // 空闲后允许原子强制重启
+      writeFileSync(modeFile, 'healthy', 'utf8');
+      const idleRestart = await supervisor.forceRestart(true, 2000);
+      assert.equal(idleRestart.restarted, true);
+      assert.equal(supervisor.currentGeneration(), 2);
+      assert.notEqual(supervisor.processId(), pid1, 'idle forceRestart spawns new generation');
+    } finally {
+      await supervisor.stop();
+      delete process.env.STUB_MODE_FILE;
+    }
+    console.log('[P13-W37] 3) RuntimeSupervisor 取消/健康重连/空闲重启/version PASS');
+
+    // ===== 4) 真实 runtime serve-entry.js：READY version + 私有 IPC 空闲才关机 =====
+    const rtPkg = JSON.parse(readFileSync(join(repoRoot, 'runtime', 'package.json'), 'utf8'));
+    const rtDataDir = join(tmp, 'rt-real');
+    mkdirSync(rtDataDir, { recursive: true });
+    const rtChild = spawn(process.execPath, [
+      join(repoRoot, 'runtime', 'dist', 'cli', 'serve-entry.js'),
+      '--port', '0', '--data-dir', rtDataDir, '--insecure'
+    ], {
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      windowsHide: true,
+      env: { ...process.env, JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_DELEGATE: 'stub' }
+    });
+    try {
+      let stdout = '';
+      const readyObj = await new Promise((resolveReady, rejectReady) => {
+        const timer = setTimeout(() => rejectReady(new Error('real runtime READY timeout')), 15_000);
+        rtChild.stdout.setEncoding('utf8');
+        rtChild.stdout.on('data', (chunk) => {
+          stdout += chunk;
+          const m = /JUSCITE_READY (\{.*\})/.exec(stdout);
+          if (m) {
+            clearTimeout(timer);
+            resolveReady(JSON.parse(m[1]));
+          }
+        });
+        rtChild.once('exit', (code) => {
+          clearTimeout(timer);
+          rejectReady(new Error(`real runtime exited early code=${code}`));
+        });
+      });
+      assert.equal(readyObj.version, rtPkg.version, 'JUSCITE_READY reports actual runtime package version');
+      const ipcReply = await new Promise((resolveReply, rejectReply) => {
+        const timer = setTimeout(() => rejectReply(new Error('idle shutdown ipc timeout')), 5_000);
+        rtChild.on('message', (msg) => {
+          if (msg && msg.type === 'juscite-runtime-shutdown-if-idle-result' && msg.id === 'probe-idle') {
+            clearTimeout(timer);
+            resolveReply(msg);
+          }
+        });
+        rtChild.send({ type: 'juscite-runtime-shutdown-if-idle', id: 'probe-idle' });
+      });
+      assert.equal(ipcReply.activeTurn, false);
+      assert.equal(ipcReply.shuttingDown, true);
+      const [exitCode] = await once(rtChild, 'exit');
+      assert.equal(exitCode, 0, 'idle runtime exited cleanly after atomic IPC shutdown');
+    } finally {
+      if (rtChild.exitCode === null && rtChild.signalCode === null) rtChild.kill('SIGKILL');
+    }
+    console.log('[P13-W37] 4) real serve-entry READY version & atomic idle IPC PASS');
+
+    // ===== 5) TurnManager.hasActiveOrQueuedTurns 单元核对（running & queued & document scope）=====
+    const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+    const mockStore = {
+      running: [],
+      threads: [],
+      pendingByThread: new Map(),
+      listRunningTurns() { return this.running; },
+      listThreads(_limit, _sideParentId, includeDocs) { return includeDocs ? this.threads : this.threads.filter(t => t.scope !== 'document'); },
+      pendingTurnsOfThread(id) { return this.pendingByThread.get(id) ?? []; }
+    };
+    const tm = new TurnManager(mockStore, { emit: () => {} }, {});
+    assert.equal(tm.hasActiveOrQueuedTurns(), false, 'idle TurnManager');
+    mockStore.running = [{ id: 't1' }];
+    assert.equal(tm.hasActiveOrQueuedTurns(), true, 'running turn blocks shutdown');
+    mockStore.running = [];
+    mockStore.threads = [{ id: 'doc_1', scope: 'document' }];
+    mockStore.pendingByThread.set('doc_1', [{ id: 'q1' }]);
+    assert.equal(tm.hasActiveOrQueuedTurns(), true, 'queued document turn blocks shutdown');
+    console.log('[P13-W37] 5) TurnManager.hasActiveOrQueuedTurns PASS');
+
+    // ===== 6) UI 静态接线与无二维码核对 =====
+    const generalSrc = readFileSync(join(shellRoot, 'src', 'renderer', 'src', 'components', 'settings-section-general.tsx'), 'utf8');
+    const diagStart = generalSrc.indexOf('白名单诊断包三步交互');
+    const diagSlice = generalSrc.slice(diagStart);
+    assert.ok(diagSlice.includes('data-p13-w37-diag-save-txt'));
+    assert.ok(diagSlice.includes('saveDiagnosticsText'));
+    assert.ok(!/qrcode|二维码/i.test(diagSlice), 'diagnostics area has zero QR code');
+
+    const maintSrc = readFileSync(join(shellRoot, 'src', 'renderer', 'src', 'components', 'settings-section-maintenance.tsx'), 'utf8');
+    assert.ok(maintSrc.includes('MaintenanceSummarySection'));
+    assert.ok(maintSrc.includes('卸载在 Windows 系统设置完成，本页不清除案件与材料'));
+    assert.ok(maintSrc.includes('有正在进行的回答，等它结束再重启'));
+    assert.ok(maintSrc.includes('不展示 100% 可用率'));
+    console.log('[P13-W37] 6) renderer UI & no-QR checks PASS');
+
+    console.log('P13-W37 ALL PASS');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+})

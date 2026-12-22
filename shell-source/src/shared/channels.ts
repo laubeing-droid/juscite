@@ -194,8 +194,28 @@ export const INVOKE_CHANNELS = [
   'terminal:kill',
   'print:system',
   'download:reveal',
-  'screenshot:request'
+  'screenshot:request',
+  // P13-W37（A1038/A1064/A1065/U0148）：本地故障视图专用闭集四通道（仅绑定故障窗
+  // 主 frame 且匹配确切 file URL 放行）+ 维护摘要/系统卸载/两段式重启 + 离线诊断
+  // 纯文本另存通道。白名单追加 8 项，CHANNEL_COUNTS 同步 +8。
+  'fallback:retry',
+  'fallback:copy-summary',
+  'fallback:save-summary',
+  'fallback:quit',
+  'maintenance:summary',
+  'maintenance:uninstall',
+  'maintenance:restart-runtime',
+  'diagnostics:save-text'
 ] as const;
+
+export const FALLBACK_ONLY_CHANNELS = [
+  'fallback:retry',
+  'fallback:copy-summary',
+  'fallback:save-summary',
+  'fallback:quit'
+] as const;
+
+export type FallbackOnlyChannel = (typeof FALLBACK_ONLY_CHANNELS)[number];
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
 
@@ -228,6 +248,7 @@ export type EventChannel = (typeof EVENT_CHANNELS)[number];
 
 const invokeSet: ReadonlySet<string> = new Set(INVOKE_CHANNELS);
 const eventSet: ReadonlySet<string> = new Set(EVENT_CHANNELS);
+const fallbackOnlySet: ReadonlySet<string> = new Set(FALLBACK_ONLY_CHANNELS);
 
 /**
  * Preload-side gate. The original preload rejected unknown channels with
@@ -236,6 +257,10 @@ const eventSet: ReadonlySet<string> = new Set(EVENT_CHANNELS);
  */
 export function isInvokeChannel(channel: string): channel is InvokeChannel {
   return invokeSet.has(channel);
+}
+
+export function isFallbackOnlyChannel(channel: string): channel is FallbackOnlyChannel {
+  return fallbackOnlySet.has(channel);
 }
 
 export function isEventChannel(channel: string): channel is EventChannel {

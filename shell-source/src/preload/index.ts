@@ -59,6 +59,9 @@ export interface DsGuiApi {
    * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
   reconnectRuntime(options?: { forceRestart?: boolean }): Promise<unknown>;
   getMaintenanceState(): Promise<unknown>;
+  maintenanceSummary(): Promise<unknown>;
+  openUninstall(): Promise<unknown>;
+  restartRuntime(confirmed: boolean): Promise<unknown>;
   backupAction(payload: Record<string, unknown>): Promise<unknown>;
 
   // ---- M21 全局离线开关（#97：跑路版 A26 交互正本通道）--------------------
@@ -217,6 +220,7 @@ export interface DsGuiApi {
   collectDiagnostics(): Promise<unknown>;
   sampleDiagnosticCpu(command: 'start' | 'cancel'): Promise<unknown>;
   exportDiagnostics(): Promise<unknown>;
+  saveDiagnosticsText(): Promise<unknown>;
 
   // ---- knowledge sources (ima / pkulaw；批6-04 J3 退役：yuandian/wk/tyc/qcc 四
   // open-console 方法已撤——死桩无 handler，业主圈定砍，数据源走官方 MCP) ------
@@ -252,6 +256,9 @@ const api: DsGuiApi = {
   runtimeRequest: (path, method, body) => invoke('runtime:request', { path, method, body }),
   reconnectRuntime: (options) => invoke('runtime:reconnect', options),
   getMaintenanceState: () => invoke('maintenance:state'),
+  maintenanceSummary: () => invoke('maintenance:summary'),
+  openUninstall: () => invoke('maintenance:uninstall'),
+  restartRuntime: (confirmed) => invoke('maintenance:restart-runtime', { confirmed: confirmed === true }),
   backupAction: payload => invoke('backup:action', payload),
   // #97 全局离线开关：代理 runtime M21 出站闸 state 路由（body 原文不解析，
   // runtime:request 同一纪律，调用方 JSON.parse）。
@@ -422,6 +429,7 @@ const api: DsGuiApi = {
   collectDiagnostics: () => invoke('diagnostics:collect'),
   sampleDiagnosticCpu: (command) => invoke('diagnostics:profile', command),
   exportDiagnostics: () => invoke('diagnostics:export'),
+  saveDiagnosticsText: () => invoke('diagnostics:save-text'),
 
   imaAuthStatus: () => invoke('ima:auth-status'),
   imaLogin: () => invoke('ima:auth-login'),

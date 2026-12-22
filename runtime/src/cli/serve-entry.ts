@@ -966,13 +966,24 @@ function main(): void {
     });
   };
 
+  // P13-W37 (A1038): include actual runtime package version in READY line;
+  // omit/mark unknown cleanly when package metadata cannot be read.
+  let runtimeVersion: string | undefined;
+  try {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: unknown };
+    if (typeof pkg.version === 'string' && pkg.version.trim()) runtimeVersion = pkg.version.trim();
+  } catch {
+    runtimeVersion = undefined;
+  }
+
   server.listen(port, host, () => {
     // #122 步6：插件回环读面 URL——实际绑定端口（--port 0 探测态 port 变量不可用）；
     // 提供方插件请求期惰性读取（回调注入先于挂载发起=先于任何插件请求）。
     process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${(server.address() as any)?.port ?? port}`;
     // readiness line parsed by the shell: `JUSCITE_READY ` prefix + single-line JSON
     process.stdout.write(
-      `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port })}\n`,
+      `JUSCITE_READY ${JSON.stringify({ service: 'juscite', mode: 'serve', port: (server.address() as any)?.port ?? port, ...(runtimeVersion ? { version: runtimeVersion } : {}) })}\n`,
     );
     // The desktop acknowledges its attributed /health before potentially
     // synchronous plugin setup can occupy the runtime event loop.
@@ -1001,7 +1012,7 @@ function main(): void {
   };
   process.on('exit', closeRuntimeHandles);
   let shutdown: Promise<void> | undefined;
-  const requestShutdown = () => {
+  const requestShutdown = (beforeExit?: Promise<void>) => {
     shutdown ??= (async () => {
       server.closeAllConnections(); server.close();
       dshMountAbort.abort();
@@ -1009,6 +1020,7 @@ function main(): void {
       modelAuth?.cancelAll();
       await credentials?.close();
       await dshHost.disposeAllAsync();
+      if (beforeExit) await beforeExit;
     })();
     void shutdown.then(() => process.exit(0), (error) => {
       process.stderr.write(`[juscite shutdown] ${error instanceof Error ? error.message : String(error)}\n`);
@@ -1016,8 +1028,30 @@ function main(): void {
     });
   };
   process.on('message', (message) => {
-    if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-shutdown') requestShutdown();
-    else if (message && typeof message === 'object' && 'type' in message && message.type === 'juscite-runtime-started') startDshMount();
+    if (!message || typeof message !== 'object' || !('type' in message)) return;
+    if (message.type === 'juscite-runtime-shutdown') {
+      requestShutdown();
+    } else if (message.type === 'juscite-runtime-shutdown-if-idle') {
+      // P13-W37 (A1038): atomic idle-only shutdown decision over private parent-child IPC.
+      const id = 'id' in message && typeof message.id === 'string' ? message.id : undefined;
+      const activeTurn = Boolean(shutdown) ? false : turns.hasActiveOrQueuedTurns();
+      if (activeTurn) {
+        if (typeof process.send === 'function') {
+          process.send({ type: 'juscite-runtime-shutdown-if-idle-result', id, activeTurn: true, shuttingDown: false });
+        }
+        return;
+      }
+      const replySent = new Promise<void>((resolve) => {
+        if (typeof process.send !== 'function') { resolve(); return; }
+        process.send(
+          { type: 'juscite-runtime-shutdown-if-idle-result', id, activeTurn: false, shuttingDown: true },
+          () => resolve()
+        );
+      });
+      requestShutdown(replySent);
+    } else if (message.type === 'juscite-runtime-started') {
+      startDshMount();
+    }
   });
   // A private Node child must drain its owned workers when the desktop parent exits.
   if (typeof process.send === 'function') process.once('disconnect', requestShutdown);

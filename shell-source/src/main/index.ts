@@ -24,6 +24,7 @@
  */
 import { app, BrowserWindow, crashReporter, desktopCapturer, dialog, Menu, net, Notification, screen, session, shell, systemPreferences, Tray, nativeImage, ipcMain, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
 import { accessSync, appendFileSync, existsSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { createQuickEntry } from './quick-entry.js';
@@ -50,7 +51,8 @@ import { WorkspaceFiles } from './files.js';
 import { JsonCollection } from './local-store.js';
 import { Updater } from './updater.js';
 import { DiagnosticsHub } from './diagnostics.js';
-import { registerIpc, registerShellLog, isAllowedExternalUrl, type ShellContext } from './ipc.js';
+import { registerIpc, registerShellLog, isAllowedExternalUrl, saveDiagnosticText, type ShellContext } from './ipc.js';
+export { saveDiagnosticText };
 // P11-W52（A0933/A1036/A1076/A1077）：外链下载另存／内嵌 PTY 终端／系统打印／区域截图。
 import { filenameOf, probeAndSaveExternalDownload, registerCompletedDownload, findCompletedDownloadIdByPath, completedDownloadPath } from './download.js';
 import { registerTerminalIpc } from './terminal.js';
@@ -75,6 +77,7 @@ const WINDOW_MIN_WIDTH = 900;
 const WINDOW_MIN_HEIGHT = 640;
 
 let mainWindow: BrowserWindow | null = null;
+let fallbackWindow: { window: BrowserWindow; url: string } | null = null;
 let ctx: ShellContext | null = null;
 let quickEntryController: ReturnType<typeof createQuickEntry> | undefined;
 let tray: Tray | null = null;
@@ -332,11 +335,16 @@ const runtimeBoot: Promise<void> = app.whenReady().then(() => {
   return runtime.start();
 }).catch((error) => {
   // A missing runtime build is a named, non-fatal condition: the shell must
-  // still show its UI and report the failure, never a blank window.
+  // still show its UI and report the failure with a named reason/errorId.
+  const reason = classifyRuntimeFailureReason(error);
+  const errorId = createErrorId();
   logs.append({
     category: 'runtime',
-    message: `runtime start failed: ${error instanceof Error ? error.message : String(error)}`
+    message: `runtime start failed (${reason}, errorId=${errorId}): ${error instanceof Error ? error.message : String(error)}`
   });
+  if (app.isReady() && !isQuitting && mainWindow && !mainWindow.isDestroyed()) {
+    showFrontendUnavailable(mainWindow, { reason, errorId });
+  }
 });
 
 /** Push an event to every live renderer. */
@@ -348,6 +356,95 @@ function broadcast(channel: EventChannel, payload: unknown): void {
 
 function resolvePreload(): string {
   return join(__dirname, '..', 'preload', 'index.js');
+}
+
+function resolveFallbackPreload(): string {
+  return join(__dirname, '..', 'preload', 'fallback.js');
+}
+
+function resolveFallbackHtml(): string {
+  const candidates = [
+    join(__dirname, '..', 'renderer', 'frontend-unavailable.html'),
+    join(__dirname, '..', '..', 'public', 'frontend-unavailable.html'),
+    join(appRoot, 'renderer', 'frontend-unavailable.html')
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return candidates[0]!;
+}
+
+export type FallbackReason = 'runtime_unreachable' | 'runtime_start_failed' | 'frontend_load_failed';
+export type FallbackInfo = { reason: FallbackReason; errorId: string };
+
+export function createErrorId(): string {
+  return randomBytes(6).toString('hex');
+}
+
+export function classifyRuntimeFailureReason(error: unknown): FallbackReason {
+  if (error instanceof RuntimeError) {
+    if (error.code === 'runtime_offline' || error.code === 'runtime_unhealthy' || error.code === 'runtime_startup_timeout') {
+      return 'runtime_unreachable';
+    }
+    return 'runtime_start_failed';
+  }
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (/unreachable|offline|ECONNREFUSED|timeout/i.test(message)) return 'runtime_unreachable';
+  return 'runtime_start_failed';
+}
+
+/**
+ * P13-W37 (A1064/A1065/U0148): show the non-modal local fallback window so the
+ * unsaved main workbench stays open while giving retry/copy/save/quit controls
+ * backed solely by the bound fallback window's exact `file:` URL.
+ */
+export function showFrontendUnavailable(win: BrowserWindow | null, info: FallbackInfo): BrowserWindow | null {
+  if (isQuitting) return null;
+  const htmlPath = resolveFallbackHtml();
+  const exactUrl = pathToFileURL(htmlPath).href;
+  if (fallbackWindow && !fallbackWindow.window.isDestroyed()) {
+    fallbackWindow.url = exactUrl;
+    fallbackWindow.window.show();
+    fallbackWindow.window.focus();
+    fallbackWindow.window.webContents.send('frontend-unavailable:info', info);
+    return fallbackWindow.window;
+  }
+  const child = new BrowserWindow({
+    width: 560,
+    height: 440,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    modal: false,
+    show: true,
+    autoHideMenuBar: true,
+    backgroundColor: '#f5f6f8',
+    title: 'Juscite 本地服务暂不可用',
+    webPreferences: {
+      preload: resolveFallbackPreload(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+  fallbackWindow = { window: child, url: exactUrl };
+  child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  child.webContents.on('will-navigate', (event) => event.preventDefault());
+  child.webContents.on('did-finish-load', () => {
+    if (!child.isDestroyed()) child.webContents.send('frontend-unavailable:info', info);
+  });
+  child.on('closed', () => {
+    if (fallbackWindow?.window === child) fallbackWindow = null;
+  });
+  void child.loadFile(htmlPath, { query: { reason: info.reason, errorId: info.errorId } }).catch(() => {
+    logs.append({ category: 'window', message: `fallback window load failed (${info.reason}, errorId=${info.errorId})` });
+  });
+  return child;
+}
+
+function closeFallbackWindow(): void {
+  const target = fallbackWindow?.window;
+  fallbackWindow = null;
+  if (target && !target.isDestroyed()) target.close();
 }
 
 function resolveRendererIndex(): string {
@@ -683,13 +780,15 @@ function createMainWindow(options: {
   // 回打包入口（isAllowedEntryUrl 放行）。整页替换一次即恢复入口可点，同一
   // 失败不重复弹窗。
   window.webContents.on('did-fail-load', (_event, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean) => {
-    logs.append({ category: 'window', message: 'renderer failed to load', detail: { errorCode, errorDescription, isMainFrame } });
+    const errorId = createErrorId();
+    logs.append({ category: 'window', message: 'renderer failed to load', detail: { errorCode, errorDescription, isMainFrame, errorId, reason: 'frontend_load_failed' } });
     if (!isMainFrame || errorCode === -3 /* ERR_ABORTED */ || isQuitting || window.isDestroyed()) return;
+    showFrontendUnavailable(window, { reason: 'frontend_load_failed', errorId });
     const entry = pathToFileURL(resolveRendererIndex()).href.replace(/'/g, '%27');
     const page = `<!doctype html><html><head><meta charset="utf-8"><title>Juscite</title></head>`
       + `<body style="font-family:system-ui,sans-serif;background:#eef0f2;margin:0">`
       + `<div style="max-width:520px;margin:18vh auto;text-align:center">`
-      + `<h2>本地页面加载失败</h2><p style="color:#5a6068">错误码 ${errorCode}${errorDescription ? `：${errorDescription}` : ''}</p>`
+      + `<h2>本地页面加载失败</h2><p style="color:#5a6068">原因 frontend_load_failed · 错误编号 ${errorId} · 错误码 ${errorCode}${errorDescription ? `：${errorDescription}` : ''}</p>`
       + `<button style="padding:8px 28px;font-size:14px;cursor:pointer" onclick="location.replace('${entry}')">重试</button>`
       + `</div></body></html>`;
     void window.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`).catch(() => { /* 错误面加载失败保持具名日志即可 */ });
@@ -1241,6 +1340,9 @@ async function bootstrap(): Promise<void> {
     debugTraces,
     diagnostics,
     getMainWindow: () => liveWindow(),
+    getFallbackWindow: () => fallbackWindow,
+    closeFallbackWindow,
+    quitApplication,
     // P13-W33 A0611：多窗口壳接线（window:new / window:setCloseAction / 发送方核验）。
     isShellWindow: (window) => windows.get(window.id) === window,
     createWindow: ({ from, caseId, threadId }) => createMainWindow({

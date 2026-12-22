@@ -306,6 +306,43 @@ export function bundleFileName(at: Date): string {
   );
 }
 
+/** TXT file name sharing the exact naming convention of `bundleFileName`. */
+export function textBundleFileName(at: Date): string {
+  return bundleFileName(at).replace(/\.zip$/i, '.txt');
+}
+
+/** Render a whitelist DiagnosticSummary as deterministic plain-text key-value lines. */
+export function formatDiagnosticSummaryText(summary: DiagnosticSummary): string {
+  const lines = [
+    'Juscite 诊断摘要（白名单口径，离线导出）',
+    `generatedAt: ${summary.generatedAt}`,
+    `app.productName: ${summary.app.productName}`,
+    `app.version: ${summary.app.version}`,
+    `system.platform: ${summary.system.platform}`,
+    `system.release: ${summary.system.release}`,
+    `system.arch: ${summary.system.arch}`,
+    `system.locale: ${summary.system.locale}`,
+    `health.api.status: ${summary.health.api.status}`,
+    `health.api.elapsedMs: ${summary.health.api.elapsedMs}`,
+    ...(summary.health.api.errorCode ? [`health.api.errorCode: ${summary.health.api.errorCode}`] : []),
+    `health.workspaceDb.status: ${summary.health.workspaceDb.status}`,
+    `health.workspaceDb.elapsedMs: ${summary.health.workspaceDb.elapsedMs}`,
+    ...(summary.health.workspaceDb.errorCode ? [`health.workspaceDb.errorCode: ${summary.health.workspaceDb.errorCode}`] : []),
+    `errors.count: ${summary.errors.length}`,
+  ];
+  summary.errors.forEach((entry, index) => {
+    lines.push(
+      `errors[${index}].ts: ${entry.ts}`,
+      `errors[${index}].occurrenceCount: ${entry.occurrenceCount}`,
+      `errors[${index}].feature: ${entry.feature}`,
+      `errors[${index}].step: ${entry.step}`,
+      `errors[${index}].code: ${entry.code}`,
+      `errors[${index}].summary: ${entry.summary}`
+    );
+  });
+  return lines.join('\r\n') + '\r\n';
+}
+
 /** Result of one export build: the ZIP bytes, the exact summary inside it, and the file name. */
 export interface DiagnosticExportBundle {
   zip: Buffer;

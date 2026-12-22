@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Juscite 本地服务暂不可用</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f5f6f8;
+      color: #1f2329;
+      line-height: 1.55;
+    }
+    .card {
+      max-width: 500px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #d9dde3;
+      border-radius: 12px;
+      padding: 22px 24px;
+    }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+    p { margin: 0 0 12px; font-size: 13px; color: #525866; }
+    .meta {
+      background: #f5f6f8;
+      border: 1px solid #e5e8ed;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      color: #2b303a;
+      margin-bottom: 14px;
+      word-break: break-all;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    button {
+      border: 1px solid #cbd2dc;
+      background: #ffffff;
+      color: #1f2329;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status { font-size: 12px; color: #2b303a; min-height: 18px; }
+    .status.error { color: #b91c1c; }
+    .note { margin-top: 10px; font-size: 12px; color: #6b7280; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>本地运行服务暂不可用</h1>
+    <p id="desc">主工作台窗口已保留，未保存内容不会被关闭。网络不可达不影响本机已保存的案件与材料。</p>
+    <div class="meta">
+      <div>原因代码：<span id="reason">unknown</span></div>
+      <div>错误编号：<span id="error-id">-</span></div>
+    </div>
+    <div class="actions">
+      <button id="btn-retry" class="primary" type="button">重试连接</button>
+      <button id="btn-cancel" type="button">取消当次启动</button>
+      <button id="btn-return" type="button">返回工作台</button>
+      <button id="btn-copy" type="button">复制诊断摘要</button>
+      <button id="btn-save" type="button">另存摘要 (TXT)</button>
+      <button id="btn-save-zip" type="button">导出诊断包 (ZIP)</button>
+      <button id="btn-quit" type="button">退出应用</button>
+    </div>
+    <div id="status" class="status" role="status"></div>
+    <p class="note">离线导出仅提供白名单脱敏摘要（ZIP / TXT），不包含案件正文、客户姓名或密钥，不会自动上传。</p>
+  </main>
+  <script>
+    (() => {
+      const REASON_LABELS = {
+        runtime_unreachable: '本机运行服务暂时不可达（runtime_unreachable）',
+        runtime_start_failed: '本机运行服务启动失败（runtime_start_failed）',
+        frontend_load_failed: '本地界面资源加载失败（frontend_load_failed）'
+      };
+      const params = new URLSearchParams(window.location.search);
+      const reasonEl = document.getElementById('reason');
+      const errorIdEl = document.getElementById('error-id');
+      const statusEl = document.getElementById('status');
+      const btnRetry = document.getElementById('btn-retry');
+      const btnCancel = document.getElementById('btn-cancel');
+      const btnReturn = document.getElementById('btn-return');
+      const btnCopy = document.getElementById('btn-copy');
+      const btnSave = document.getElementById('btn-save');
+      const btnSaveZip = document.getElementById('btn-save-zip');
+      const btnQuit = document.getElementById('btn-quit');
+
+      const applyInfo = (info) => {
+        if (!info) return;
+        const code = info.reason || 'unknown';
+        reasonEl.textContent = REASON_LABELS[code] || code;
+        errorIdEl.textContent = info.errorId || '-';
+      };
+      applyInfo({ reason: params.get('reason'), errorId: params.get('errorId') });
+
+      const setStatus = (text, isError) => {
+        statusEl.textContent = text || '';
+        statusEl.className = isError ? 'status error' : 'status';
+      };
+
+      const buttons = [btnRetry, btnCancel, btnReturn, btnCopy, btnSave, btnSaveZip, btnQuit];
+      let busy = false;
+      const run = async (work) => {
+        if (busy) return;
+        busy = true;
+        setStatus('', false);
+        buttons.forEach((b) => { b.disabled = true; });
+        try {
+          await work();
+        } catch (err) {
+          setStatus(err && err.message ? err.message : '操作未完成，请重试。', true);
+        } finally {
+          busy = false;
+          buttons.forEach((b) => { b.disabled = false; });
+        }
+      };
+
+      const bridge = window.fallbackBridge;
+      if (!bridge) {
+        setStatus('兜底桥接不可用，请退出后重新打开应用。', true);
+        buttons.forEach((b) => { b.disabled = true; });
+        return;
+      }
+
+      btnRetry.addEventListener('click', () => run(async () => {
+        setStatus('正在尝试健康重连…', false);
+        const res = await bridge.retry('retry');
+        if (res && res.ok) setStatus('已恢复连接，正在返回工作台。', false);
+        else setStatus('运行服务尚未恢复，请稍后重试或先导出诊断摘要。', true);
+      }));
+
+      btnCancel.addEventListener('click', () => run(async () => {
+        const res = await bridge.retry('cancel');
+        setStatus(res && res.canceled ? '已取消当次启动，可再次点击重试。' : '当前没有进行中的启动任务。', false);
+      }));
+
+      btnReturn.addEventListener('click', () => run(async () => {
+        await bridge.retry('return');
+      }));
+
+      btnCopy.addEventListener('click', () => run(async () => {
+        await bridge.copySummary();
+        setStatus('已复制脱敏诊断摘要到剪贴板。', false);
+      }));
+
+      btnSave.addEventListener('click', () => run(async () => {
+        const res = await bridge.saveSummary('txt');
+        if (res && res.saved) setStatus('已保存 TXT 摘要：' + res.path, false);
+        else if (res && res.saved === false && res.canceled) setStatus('已取消另存为，未写入任何文件。', false);
+        else setStatus((res && res.message) || '另存摘要失败。', true);
+      }));
+
+      btnSaveZip.addEventListener('click', () => run(async () => {
+        const res = await bridge.saveSummary('zip');
+        if (res && res.saved) setStatus('已保存 ZIP 诊断包：' + res.path, false);
+        else if (res && res.saved === false && res.canceled) setStatus('已取消导出 ZIP，未写入任何文件。', false);
+        else setStatus((res && res.message) || '导出诊断包失败。', true);
+      }));
+
+      btnQuit.addEventListener('click', () => run(async () => {
+        await bridge.quit();
+      }));
+    })();
+  </script>
+</body>
+</html>

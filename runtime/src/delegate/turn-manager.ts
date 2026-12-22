@@ -141,6 +141,18 @@ export class TurnManager {
     return turnId ? this.aborts.get(turnId)?.signal : undefined;
   }
 
+  /** P13-W37 (A1038): atomic idle check for parent-child IPC shutdown decision.
+   * Any running, in-flight, or queued turn (including recovered queued rows and
+   * document-scoped threads) blocks shutdown. */
+  hasActiveOrQueuedTurns(): boolean {
+    if (this.activeRuns.size > 0 || this.aborts.size > 0 || this.queuedCookies.size > 0) return true;
+    if (this.store.listRunningTurns().length > 0) return true;
+    for (const thread of this.store.listThreads(100_000, undefined, true)) {
+      if (this.store.pendingTurnsOfThread(thread.id).length > 0) return true;
+    }
+    return false;
+  }
+
   startTurn(threadId: string, params: StartTurnParams, options: StartTurnOptions = {}): StartTurnResponse {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);

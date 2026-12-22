@@ -23,7 +23,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
+import { INVOKE_CHANNELS, isFallbackOnlyChannel, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // P11-W51（A0924/A0574/A0575）：本地路径嗅探与授权范围闸纯函数（fs 探测注入式；
 // 上游原件留存 shell-source/src/main/upstream/workspace-sync-hintpath/）。
 import { decideWorkspaceRootAdmission, detectLocalPath, resolveHint, type LocalPathProbeOps } from '../shared/local-path-hint.js';
@@ -50,8 +50,8 @@ import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInsid
 // 历史形态（G6 族），不走 git。】
 import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
-import { buildDiagnosticExport, type DiagnosticsHub } from './diagnostics.js';
-import type { DiagnosticHealthCheck, DiagnosticProfileResult } from '../shared/diagnostics-contract.js';
+import { buildDiagnosticExport, formatDiagnosticSummaryText, textBundleFileName, type DiagnosticsHub } from './diagnostics.js';
+import type { DiagnosticHealthCheck, DiagnosticProfileResult, DiagnosticSummary } from '../shared/diagnostics-contract.js';
 import { deleteDocsTemplate, listDocsLibrary, saveDocsTemplate } from './template-library.js';
 import { syncTrayState } from './tray-status.js';
 import { createRemoteWindowCommand } from './remote-window.js';
@@ -87,6 +87,10 @@ export interface ShellContext {
   diagnostics: DiagnosticsHub;
   getMainWindow(): BrowserWindow | null;
   mainWindowId?: number;
+  /** P13-W37 (A1065): bound local fallback child window and its exact file URL. */
+  getFallbackWindow?(): { window: BrowserWindow; url: string } | null;
+  closeFallbackWindow?(): void;
+  quitApplication?(): void;
   /** P13-W33 A0611：多窗口壳接线（index.ts 注入；旧单窗测试上下文不提供时对应通道具名不可用）。 */
   isShellWindow?(window: BrowserWindow): boolean;
   createWindow?(options: { from: BrowserWindow | null; caseId?: string; threadId?: string }): BrowserWindow;
@@ -2062,6 +2066,148 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return { ok: true, path: targetPath, summary };
   });
 
+  // P13-W37 (U0148): shared plain-text diagnostic export (same collect as ZIP).
+  const collectSingleSummary = async () => buildDiagnosticExport(ctx.diagnostics, new Date(), await collectHealthSnapshot()).summary;
+  put('diagnostics:save-text', async () => {
+    const summary = await collectSingleSummary();
+    return saveDiagnosticText(ctx.getMainWindow(), summary);
+  });
+
+  // P13-W37 (A1065/U0148): fallback-only closed-set handlers (sender checked in registerIpc).
+  put('fallback:retry', async (payload, event) => {
+    if (!verifyFallbackSender(ctx, event)) throw new Error('fallback_bridge_forbidden');
+    const actionRaw = typeof payload === 'string'
+      ? payload
+      : (payload && typeof payload === 'object' && 'action' in payload ? (payload as { action?: unknown }).action : 'retry');
+    const action = actionRaw === 'cancel' || actionRaw === 'return' ? actionRaw : 'retry';
+    if (action === 'cancel') {
+      const canceled = typeof ctx.runtime.cancelCurrentGeneration === 'function' ? ctx.runtime.cancelCurrentGeneration() : false;
+      return { ok: true, action: 'cancel', canceled };
+    }
+    if (action === 'return') {
+      ctx.closeFallbackWindow?.();
+      const main = ctx.getMainWindow();
+      if (main && !main.isDestroyed()) main.focus();
+      return { ok: true, action: 'return' };
+    }
+    const result = await ctx.runtime.reconnect({ forceRestart: false });
+    if (result.ready) {
+      ctx.closeFallbackWindow?.();
+      const main = ctx.getMainWindow();
+      if (main && !main.isDestroyed()) main.focus();
+    }
+    return { ok: result.ready, action: 'retry', ...result };
+  });
+  put('fallback:copy-summary', async (_payload, event) => {
+    if (!verifyFallbackSender(ctx, event)) throw new Error('fallback_bridge_forbidden');
+    const summary = await collectSingleSummary();
+    const text = formatDiagnosticSummaryText(summary);
+    clipboard.writeText(text);
+    return { ok: true, summary, text };
+  });
+  put('fallback:save-summary', async (payload, event) => {
+    if (!verifyFallbackSender(ctx, event)) throw new Error('fallback_bridge_forbidden');
+    const format = payload && typeof payload === 'object' && (payload as { format?: unknown }).format === 'zip' ? 'zip' : 'txt';
+    const bundle = buildDiagnosticExport(ctx.diagnostics, new Date(), await collectHealthSnapshot());
+    const fallbackWin = ctx.getFallbackWindow?.()?.window ?? ctx.getMainWindow();
+    if (format === 'zip') {
+      const options = {
+        title: '保存脱敏诊断包 (ZIP)',
+        defaultPath: bundle.fileName,
+        filters: [{ name: 'ZIP 诊断包', extensions: ['zip'] }]
+      };
+      const result = fallbackWin && !fallbackWin.isDestroyed()
+        ? await dialog.showSaveDialog(fallbackWin, options)
+        : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) return { ok: false, saved: false, canceled: true };
+      try {
+        mkdirSync(dirname(result.filePath), { recursive: true });
+        writeFileSync(result.filePath, bundle.zip, { mode: 0o600 });
+        return { ok: true, saved: true, path: result.filePath, summary: bundle.summary, format: 'zip' };
+      } catch (error) {
+        return { ok: false, saved: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    return saveDiagnosticText(fallbackWin, bundle.summary);
+  });
+  put('fallback:quit', (_payload, event) => {
+    if (!verifyFallbackSender(ctx, event)) throw new Error('fallback_bridge_forbidden');
+    if (ctx.quitApplication) ctx.quitApplication();
+    else app.quit();
+    return { ok: true };
+  });
+
+  // P13-W37 (A1038/K0241): maintenance summary, Windows uninstall entry (zero deletion),
+  // and two-step runtime restart (health-first reconnect, idle-checked force restart).
+  put('maintenance:summary', () => {
+    const userDataDir = app.getPath('userData');
+    const rtStatus = ctx.runtime.status();
+    const settingsSnapshot = ctx.settings.get() as { agents?: { juscite?: { dataDir?: unknown; baseUrl?: unknown; model?: unknown; apiKey?: unknown } }; workspaceRoot?: unknown };
+    const runtimeDataDir = typeof settingsSnapshot?.agents?.juscite?.dataDir === 'string' ? settingsSnapshot.agents.juscite.dataDir : '';
+    const workspaceRoot = typeof settingsSnapshot?.workspaceRoot === 'string' ? settingsSnapshot.workspaceRoot : '';
+    const baseUrl = typeof settingsSnapshot?.agents?.juscite?.baseUrl === 'string' ? settingsSnapshot.agents.juscite.baseUrl.trim() : '';
+    const model = typeof settingsSnapshot?.agents?.juscite?.model === 'string' ? settingsSnapshot.agents.juscite.model.trim() : '';
+    const apiKey = typeof settingsSnapshot?.agents?.juscite?.apiKey === 'string' ? settingsSnapshot.agents.juscite.apiKey.trim() : '';
+    const modelConfigured = Boolean(baseUrl && model && apiKey);
+    const probe = typeof ctx.runtime.lastHealthProbe === 'function' ? ctx.runtime.lastHealthProbe() : null;
+    const state = probe && !probe.ok
+      ? 'probe_failed'
+      : !modelConfigured
+        ? 'not_configured'
+        : !rtStatus.ready
+          ? 'not_started'
+          : !probe
+            ? 'configured_unprobed'
+            : 'ready';
+    return {
+      appVersion: app.getVersion(),
+      userDataDir,
+      runtimeVersion: typeof ctx.runtime.runtimeVersion === 'function' ? ctx.runtime.runtimeVersion() : '未报告',
+      backupState: ctx.maintenance?.state() ?? { busy: false, blocked: false, phase: 'unavailable', code: '' },
+      dataScope: [
+        { id: 'cases', label: '案件、证据与运行数据库', path: runtimeDataDir || '(随应用数据根)', retainedOnUninstall: true },
+        { id: 'workspace', label: '工作区文件与材料', path: workspaceRoot || '(未设置默认工作区)', retainedOnUninstall: true },
+        { id: 'shell', label: '设置、凭据与本地历史', path: userDataDir, retainedOnUninstall: true }
+      ],
+      runtimeStatus: {
+        state,
+        modelConfigured,
+        generation: rtStatus.generation,
+        lastProbedAt: probe?.at ?? null,
+        lastError: rtStatus.lastError,
+        availabilityHistory: null
+      }
+    };
+  });
+  put('maintenance:uninstall', async () => {
+    const target = 'ms-settings:appsfeatures';
+    if (process.platform !== 'win32') {
+      return { ok: false, target, reason: 'unsupported_platform' };
+    }
+    await shell.openExternal(target);
+    return { ok: true, target };
+  });
+  put('maintenance:restart-runtime', async (payload) => {
+    const confirmed = Boolean(payload && typeof payload === 'object' && (payload as { confirmed?: unknown }).confirmed === true);
+    if (!confirmed) {
+      const result = await ctx.runtime.reconnect({ forceRestart: false });
+      return { ok: result.ready, ready: result.ready, port: result.port, generation: result.generation, restarted: false };
+    }
+    const result = await ctx.runtime.forceRestart(true);
+    if (result.activeTurn) {
+      return {
+        ok: false,
+        ready: result.ready,
+        port: result.port,
+        generation: result.generation,
+        activeTurn: true,
+        restarted: false,
+        reason: 'active_turn'
+      };
+    }
+    return { ok: result.ready, ready: result.ready, port: result.port, generation: result.generation, restarted: result.restarted };
+  });
+
   return handlers;
 }
 
@@ -2167,6 +2313,63 @@ export function isAllowedExternalUrl(url: string, serviceDomains: readonly strin
   });
 }
 
+/**
+ * P13-W37 (U0148): shared plain-text diagnostic summary save helper.
+ * Used identically by `'diagnostics:save-text'` and `'fallback:save-summary'`.
+ * Writes zero bytes when the user cancels.
+ */
+export async function saveDiagnosticText(
+  win: BrowserWindow | null,
+  summary: DiagnosticSummary,
+  at: Date = new Date()
+): Promise<{ ok: true; saved: true; path: string; summary: DiagnosticSummary } | { ok: false; saved: false; canceled: true } | { ok: false; saved: false; message: string }> {
+  const defaultPath = textBundleFileName(at);
+  const options = {
+    title: '另存诊断摘要 (TXT)',
+    defaultPath,
+    filters: [{ name: '文本文件', extensions: ['txt'] }]
+  };
+  const result = win && !win.isDestroyed()
+    ? await dialog.showSaveDialog(win, options)
+    : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) return { ok: false, saved: false, canceled: true };
+  try {
+    mkdirSync(dirname(result.filePath), { recursive: true });
+    writeFileSync(result.filePath, formatDiagnosticSummaryText(summary), { encoding: 'utf8', mode: 0o600 });
+    return { ok: true, saved: true, path: result.filePath, summary };
+  } catch (error) {
+    return { ok: false, saved: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * P13-W37 (A1065): strict sender check for the 4 fallback-only IPC channels.
+ * Allows ONLY the bound fallback child window's main frame loaded from its exact
+ * local `file:` URL. Any remote page, iframe, or non-fallback window is rejected.
+ */
+export function verifyFallbackSender(ctx: ShellContext, event?: IpcMainInvokeEvent): boolean {
+  if (!event?.sender || !event.senderFrame) return false;
+  const senderUrl = (() => {
+    try { return event.sender.getURL(); } catch { return ''; }
+  })();
+  if (!senderUrl.startsWith('file:') || !event.senderFrame.url.startsWith('file:')) return false;
+  const bound = ctx.getFallbackWindow?.();
+  if (!bound || bound.window.isDestroyed()) return false;
+  const senderWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!senderWindow || senderWindow !== bound.window) return false;
+  if (event.sender !== bound.window.webContents) return false;
+  if (event.senderFrame !== bound.window.webContents.mainFrame) return false;
+  try {
+    const actualPath = resolve(fileURLToPath(new URL(event.senderFrame.url)));
+    const expectedPath = resolve(fileURLToPath(new URL(bound.url)));
+    return process.platform === 'win32'
+      ? actualPath.toLowerCase() === expectedPath.toLowerCase()
+      : actualPath === expectedPath;
+  } catch {
+    return false;
+  }
+}
+
 /** Helper: register every channel, routing the unhandled ones to a loud stub. */
 export function registerIpc(ctx: ShellContext): {
   restored: InvokeChannel[];
@@ -2182,6 +2385,11 @@ export function registerIpc(ctx: ShellContext): {
     else stubbed.push(channel);
 
     ipcMain.handle(channel, async (event: IpcMainInvokeEvent, payload: unknown) => {
+      if (isFallbackOnlyChannel(channel)) {
+        if (!verifyFallbackSender(ctx, event)) throw new Error('fallback_bridge_forbidden');
+        if (!handler) throw new NotImplementedError(channel);
+        return handler(payload, event);
+      }
       // P10-W06（A0659）：发送方核验最前——主窗未开/伪造 sender/副窗/子 iframe/
       // file: 另页/缺 senderFrame 一律具名拒绝并经错误通道返回；下方既有
       // 白名单闸与各分支不变，合法设置/文件/打印调用不受影响。
@@ -2193,7 +2401,7 @@ export function registerIpc(ctx: ShellContext): {
         throw new Error('ipc_sender_rejected: ' + channel);
       }
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'balance:get', 'balance:refresh', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'window:new', 'window:setCloseAction', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'balance:get', 'balance:refresh', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'maintenance:summary', 'maintenance:uninstall', 'maintenance:restart-runtime', 'diagnostics:save-text', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'window:new', 'window:setCloseAction', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }
