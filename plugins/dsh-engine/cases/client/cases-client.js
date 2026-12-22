@@ -29587,6 +29587,7 @@ var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
   ArchivePanel: () => ArchivePanel,
+  BundleMergeDialog: () => BundleMergeDialog,
   CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
   ClosingPanel: () => ClosingPanel,
@@ -29596,6 +29597,7 @@ __export(cases_client_source_exports, {
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
   FolderBindingPanel: () => FolderBindingPanel,
   IntentSuggestBar: () => IntentSuggestBar,
+  MaterialsTab: () => MaterialsTab,
   MatterGatePanel: () => MatterGatePanel,
   PreparationChecklist: () => PreparationChecklist,
   QuickSearchPanel: () => QuickSearchPanel,
@@ -29603,7 +29605,9 @@ __export(cases_client_source_exports, {
   ReviewSignoffPanel: () => ReviewSignoffPanel,
   ScanSessionPanel: () => ScanSessionPanel,
   SupplementaryPanel: () => SupplementaryPanel,
+  TagFilterBar: () => TagFilterBar,
   TeamPanel: () => TeamPanel,
+  VolumePanel: () => VolumePanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
@@ -90243,6 +90247,360 @@ function CaseAccessPanel({ caseId, api: requestApi }) {
           )
         )
       )
+    )
+  );
+}
+function MaterialsTab({ caseId, api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [items, setItems] = useState22([]);
+  const [editing, setEditing] = useState22(null);
+  const [draft, setDraft] = useState22({ summary: "", purposeNote: "", dateFrom: "", dateTo: "" });
+  const [filter, setFilter] = useState22({ partyId: "", type: "", dateFrom: "", pendingOnly: false });
+  const [dragId, setDragId] = useState22(null);
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
+  const load = async () => {
+    if (!caseId) return;
+    const qs = new URLSearchParams({ caseId });
+    if (filter.partyId) qs.set("partyId", filter.partyId);
+    if (filter.type) qs.set("type", filter.type);
+    if (filter.dateFrom) qs.set("dateFrom", filter.dateFrom);
+    if (filter.pendingOnly) qs.set("pendingOnly", "1");
+    try {
+      const res = await call(`/materials?${qs.toString()}`);
+      setItems(res.materials || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, [caseId, filter.partyId, filter.type, filter.dateFrom, filter.pendingOnly]);
+  const saveMeta = async () => {
+    if (!editing) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await call("/materials/metadata", {
+        id: editing.id,
+        expectedMetadataRevision: editing.metadataRevision,
+        patch: {
+          summary: draft.summary === "" ? null : draft.summary,
+          purposeNote: draft.purposeNote === "" ? null : draft.purposeNote,
+          dateFrom: draft.dateFrom === "" ? null : draft.dateFrom,
+          dateTo: draft.dateTo === "" ? null : draft.dateTo
+        }
+      });
+      setNotice(res.changed ? `\u5DF2\u66F4\u65B0\uFF08v${res.material.metadataRevision}\uFF09` : "\u96F6\u5DEE\u5F02\u672A\u5347\u7248");
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setError(e.message);
+      if (String(e.message).includes("409") || String(e.code || "").includes("conflict")) await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onDropRow = async (targetId) => {
+    if (!dragId || dragId === targetId) return;
+    const list = [...items];
+    const from = list.findIndex((x) => x.id === dragId);
+    const to = list.findIndex((x) => x.id === targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    setItems(list);
+    setDragId(null);
+    try {
+      await call("/materials/reorder", { caseId, orderedIds: list.map((x) => x.id) });
+      setNotice("\u5206\u7EC4\u987A\u5E8F\u5DF2\u4FDD\u5B58");
+      await load();
+    } catch (e) {
+      setError(e.message);
+      await load();
+    }
+  };
+  return h22(
+    "section",
+    { "data-materials-tab": caseId || "" },
+    h22("h3", null, "\u6848\u4EF6\u6750\u6599\u4F53\u7CFB"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h22("input", { "aria-label": "\u6309\u5F53\u4E8B\u4EBA\u8FC7\u6EE4", placeholder: "partyId", value: filter.partyId, onChange: (e) => setFilter((f) => ({ ...f, partyId: e.target.value })), style: control2 }),
+      h22("input", { "aria-label": "\u6309\u7C7B\u578B\u8FC7\u6EE4", placeholder: "\u7C7B\u578B", value: filter.type, onChange: (e) => setFilter((f) => ({ ...f, type: e.target.value })), style: control2 }),
+      h22("input", { "aria-label": "\u8D77\u59CB\u65E5\u671F", placeholder: "YYYY-MM-DD", value: filter.dateFrom, onChange: (e) => setFilter((f) => ({ ...f, dateFrom: e.target.value })), style: control2 }),
+      h22("label", null, h22("input", { type: "checkbox", checked: filter.pendingOnly, onChange: (e) => setFilter((f) => ({ ...f, pendingOnly: e.target.checked })) }), "\u4EC5\u5F85\u6838")
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    h22(
+      "table",
+      { style: { width: "100%", borderCollapse: "collapse" } },
+      h22("thead", null, h22("tr", null, ["\u5E8F", "\u5927\u7C7B", "\u7ACB\u573A", "\u7C7B\u578B", "\u5F53\u4E8B\u4EBA", "\u8BC1\u660E\u76EE\u7684", "\u7248\u672C", "\u64CD\u4F5C"].map((t2) => h22("th", { key: t2 }, t2)))),
+      h22("tbody", null, items.map((m) => h22(
+        "tr",
+        {
+          key: m.id,
+          draggable: true,
+          onDragStart: () => setDragId(m.id),
+          onDragOver: (e) => e.preventDefault(),
+          onDrop: () => onDropRow(m.id)
+        },
+        h22("td", null, m.groupOrder),
+        h22("td", null, m.category),
+        h22("td", null, m.side),
+        h22("td", null, m.type),
+        h22("td", null, (m.partyIds || []).join("\u3001")),
+        h22("td", null, m.purposeNote),
+        h22("td", null, `v${m.metadataRevision}`),
+        h22("td", null, button8("\u7F16\u8F91", () => {
+          setEditing(m);
+          setDraft({ summary: m.summary || "", purposeNote: m.purposeNote || "", dateFrom: m.dateFrom || "", dateTo: m.dateTo || "" });
+        }, busy))
+      )))
+    ),
+    editing && h22(
+      "div",
+      { "data-material-editor": editing.id, style: { border: `1px solid ${color.border}`, padding: 8, marginTop: 8 } },
+      h22("div", null, `\u7F16\u8F91 ${editing.evidenceName || editing.id}\uFF08v${editing.metadataRevision}\uFF09`),
+      h22("input", { placeholder: "\u6458\u8981\uFF08\u7559\u7A7A\u6E05\u7A7A\uFF09", value: draft.summary, onChange: (e) => setDraft((d) => ({ ...d, summary: e.target.value })), style: control2 }),
+      h22("input", { placeholder: "\u8BC1\u660E\u76EE\u7684", value: draft.purposeNote, onChange: (e) => setDraft((d) => ({ ...d, purposeNote: e.target.value })), style: control2 }),
+      h22("input", { placeholder: "\u8D77\u59CB\u65E5\u671F", value: draft.dateFrom, onChange: (e) => setDraft((d) => ({ ...d, dateFrom: e.target.value })), style: control2 }),
+      h22("input", { placeholder: "\u7ED3\u675F\u65E5\u671F", value: draft.dateTo, onChange: (e) => setDraft((d) => ({ ...d, dateTo: e.target.value })), style: control2 }),
+      button8("\u4FDD\u5B58", saveMeta, busy),
+      button8("\u53D6\u6D88", () => setEditing(null), busy)
+    )
+  );
+}
+function VolumePanel({ caseId, api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [volumes, setVolumes] = useState22([]);
+  const [volumeNo, setVolumeNo] = useState22(""), [name2, setName] = useState22("");
+  const [localPath, setLocalPath] = useState22(""), [password, setPassword] = useState22("");
+  const [workspaceEvId, setWorkspaceEvId] = useState22("");
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
+  const load = async () => {
+    if (!caseId) return;
+    try {
+      const res = await call(`/materials/volumes?caseId=${encodeURIComponent(caseId)}`);
+      setVolumes(res.volumes || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, [caseId]);
+  const submit = async (payload, okMsg) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await call("/materials/volume/create", payload);
+      setPassword("");
+      setNotice(res.locked ? "\u5DF2\u767B\u8BB0\u4E3A locked\uFF08\u52A0\u5BC6 PDF \u672A\u63D0\u4F9B\u5BC6\u7801\uFF09" : okMsg);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-volume-panel": caseId || "" },
+    h22("h3", null, "\u5377\u5B97\u767B\u8BB0"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h22("input", { placeholder: "\u5377\u53F7", value: volumeNo, onChange: (e) => setVolumeNo(e.target.value), style: control2 }),
+      h22("input", { placeholder: "\u5377\u540D", value: name2, onChange: (e) => setName(e.target.value), style: control2 }),
+      h22("input", { placeholder: "\u672C\u5730 PDF \u8DEF\u5F84", value: localPath, onChange: (e) => setLocalPath(e.target.value), style: control2 }),
+      h22("input", { type: "password", placeholder: "PDF \u5BC6\u7801\uFF08\u4EC5\u63D0\u4EA4\u4E0D\u56DE\u663E\uFF09", value: password, onChange: (e) => setPassword(e.target.value), style: control2 }),
+      button8("\u767B\u8BB0\u672C\u5730 PDF", () => submit({ caseId, volumeNo, name: name2, path: localPath, ...password ? { password } : {} }, "\u672C\u5730 PDF \u5377\u5B97\u5DF2\u767B\u8BB0"), busy || !volumeNo || !name2 || !localPath),
+      h22("input", { placeholder: "\u5DF2\u6709\u6750\u6599 evidenceId", value: workspaceEvId, onChange: (e) => setWorkspaceEvId(e.target.value), style: control2 }),
+      button8("\u5F15\u7528\u5DF2\u6709\u6750\u6599", () => submit({ caseId, volumeNo, name: name2, evidenceId: workspaceEvId }, "\u5DE5\u4F5C\u533A\u6750\u6599\u5DF2\u5F52\u5377"), busy || !volumeNo || !name2 || !workspaceEvId)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    volumes.map((v) => h22(
+      "div",
+      { key: v.id, style: { border: `1px solid ${color.border}`, padding: 8, marginBottom: 6 } },
+      h22("strong", null, `${v.volumeNo} \xB7 ${v.name}`),
+      h22("ul", null, (v.items || []).map((it) => h22(
+        "li",
+        { key: it.evidenceId },
+        `${it.name}\uFF08\u7269\u7406\u9875:${it.physicalPages || "-"} / \u5377\u9875:${it.volumePage || 0}\uFF09`,
+        it.locked && h22("span", { "data-locked-badge": true }, " [locked]"),
+        it.missingFile && h22("span", { "data-missing-badge": true, style: { color: color.danger } }, " [\u7F3A\u6587\u4EF6]")
+      )))
+    ))
+  );
+}
+function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
+  const call = requestApi || api;
+  const [defs, setDefs] = useState22([]);
+  const [newName, setNewName] = useState22(""), [newKind, setNewKind] = useState22("enum"), [newValuesText, setNewValuesText] = useState22("");
+  const [selected2, setSelected] = useState22({});
+  const [mode, setMode] = useState22("OR");
+  const [impact, setImpact] = useState22(null);
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22("");
+  const load = async () => {
+    try {
+      const res = await call(`/tags/defs?domain=${encodeURIComponent(domain)}`);
+      setDefs(res.defs || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, [domain]);
+  const createDef = async () => {
+    setError("");
+    setNotice("");
+    try {
+      const values2 = newKind === "enum" ? newValuesText.split("\n").filter((x) => x !== "") : [];
+      await call("/tags/defs/create", { domain, name: newName, kind: newKind, values: values2 });
+      setNewName("");
+      setNewValuesText("");
+      setNotice("\u6807\u7B7E\u5DF2\u521B\u5EFA");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const runQuery = async () => {
+    const conds = Object.entries(selected2).filter(([, vals]) => vals && vals.length > 0).map(([tagId, values2]) => ({ tagId, values: values2, op: "OR" }));
+    try {
+      const res = await call("/tags/query", { domain, conds, mode });
+      if (onQuery) onQuery(res);
+      setNotice(`\u547D\u4E2D ${res.count} \u6761`);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const toggleValue = (tagId, value) => {
+    setSelected((prev) => {
+      const cur2 = new Set(prev[tagId] || []);
+      if (cur2.has(value)) cur2.delete(value);
+      else cur2.add(value);
+      return { ...prev, [tagId]: [...cur2] };
+    });
+  };
+  return h22(
+    "section",
+    { "data-tag-filter-bar": domain },
+    h22("h3", null, `\u7EDF\u4E00\u6807\u7B7E\uFF08${domain}\uFF09`),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h22("input", { placeholder: "\u6807\u7B7E\u540D", value: newName, onChange: (e) => setNewName(e.target.value), style: control2 }),
+      h22(
+        "select",
+        { value: newKind, onChange: (e) => setNewKind(e.target.value), style: control2 },
+        h22("option", { value: "boolean" }, "\u5E03\u5C14"),
+        h22("option", { value: "enum" }, "\u591A\u503C\u679A\u4E3E")
+      ),
+      newKind === "enum" && h22("textarea", { placeholder: "\u6BCF\u884C\u4E00\u4E2A\u9009\u9879\u503C\uFF08\u4E0D\u6309\u9017\u53F7\u62C6\u5206\uFF09", value: newValuesText, onChange: (e) => setNewValuesText(e.target.value), style: control2 }),
+      button8("\u65B0\u5EFA\u6807\u7B7E", createDef, !newName.trim())
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      defs.map((d) => h22(
+        "div",
+        { key: d.id, style: { border: `1px solid ${color.border}`, padding: 6 } },
+        h22("strong", null, `${d.name} (${d.kind})`),
+        d.kind === "boolean" ? h22("label", null, h22("input", { type: "checkbox", checked: (selected2[d.id] || []).includes("__bool__"), onChange: () => toggleValue(d.id, "__bool__") }), "\u5DF2\u6807\u8BB0") : (d.values || []).map((v) => h22(
+          "label",
+          { key: v, style: { marginLeft: 6 } },
+          h22("input", { type: "checkbox", checked: (selected2[d.id] || []).includes(v), onChange: () => toggleValue(d.id, v) }),
+          v
+        )),
+        button8("\u9884\u89C8\u6539\u540D\u5F71\u54CD", async () => {
+          const next = `${d.name}_renamed`;
+          setImpact(await call("/tags/defs/rename", { domain, tagId: d.id, newName: next }));
+        })
+      )),
+      h22(
+        "select",
+        { value: mode, onChange: (e) => setMode(e.target.value), style: control2 },
+        h22("option", { value: "OR" }, "\u6807\u7B7E\u95F4 OR"),
+        h22("option", { value: "AND" }, "\u6807\u7B7E\u95F4 AND")
+      ),
+      button8("\u7B5B\u9009", runQuery)
+    ),
+    impact && h22("p", { "data-tag-impact": true }, `\u5F71\u54CD ${impact.affectedCount} \u6761\u8D4B\u503C\uFF08${impact.oldName} \u2192 ${impact.newName}\uFF09`),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2)
+  );
+}
+function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
+  const call = requestApi || api;
+  const [zipPath, setZipPath] = useState22("");
+  const [preview, setPreview] = useState22(null);
+  const [targetCaseId, setTargetCaseId] = useState22("");
+  const [report, setReport] = useState22(null);
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const doPreview = async () => {
+    setBusy(true);
+    setError("");
+    setReport(null);
+    try {
+      const res = await call("/bundle/preview", { zipPath });
+      setPreview(res);
+      if (!targetCaseId && res.candidates?.[0]) setTargetCaseId(res.candidates[0].caseId);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doMerge = async (createNew = false) => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await call("/bundle/merge", { zipPath, targetCaseId: createNew ? void 0 : targetCaseId, createNew, confirm: true });
+      setReport(res);
+      if (onMerged) onMerged(res);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-bundle-merge-dialog": true },
+    h22("h3", null, "\u6848\u4EF6\u8D44\u6599\u5305\u5408\u5E76"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h22("input", { placeholder: "\u8D44\u6599\u5305 ZIP \u8DEF\u5F84", value: zipPath, onChange: (e) => setZipPath(e.target.value), style: { ...control2, flex: "1 1 260px" } }),
+      button8("\u9884\u89C8\u8D44\u6599\u5305", doPreview, busy || !zipPath.trim())
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    preview && h22(
+      "div",
+      { "data-bundle-preview": true },
+      h22("div", null, `\u5019\u9009\u5339\u914D\u6848\u4EF6\uFF08${(preview.candidates || []).length}\uFF09\uFF1A`),
+      h22(
+        "select",
+        { value: targetCaseId, onChange: (e) => setTargetCaseId(e.target.value), style: control2 },
+        (preview.candidates || []).map((c) => h22("option", { key: c.caseId, value: c.caseId }, `${c.name} (${c.caseNo || c.caseId})`))
+      ),
+      h22("ul", null, (preview.files || []).map((f) => h22("li", { key: f.rel }, `${f.name} \xB7 hashMatch=${String(f.hashMatch)} \xB7 ${f.status}`))),
+      (preview.violations || []).length > 0 && h22("p", { style: { color: color.danger } }, `\u6821\u9A8C\u62D2\u7EDD\uFF1A${JSON.stringify(preview.violations)}`),
+      button8("\u5408\u5E76\u5230\u9009\u5B9A\u6848\u4EF6", () => doMerge(false), busy || !targetCaseId),
+      button8("\u65B0\u5EFA\u8349\u7A3F\u6848\u5E76\u5408\u5E76", () => doMerge(true), busy)
+    ),
+    report && h22(
+      "div",
+      { "data-bundle-report": true },
+      h22("p", null, `\u65B0\u589E ${report.added} \xB7 \u8DF3\u8FC7 ${report.skipped} \xB7 \u5931\u8D25 ${(report.failed || []).length} \xB7 \u4FDD\u7559\u51B2\u7A81\u5B57\u6BB5 ${(report.fieldConflicts || []).length}`),
+      (report.failed || []).length > 0 && button8("\u91CD\u8BD5\u5408\u5E76", () => doMerge(false), busy)
     )
   );
 }

@@ -156,6 +156,9 @@ import { p04w03MountContractIntakes } from './contracts.js'
 // 与 P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
 import { p12w08MountContracts, mountClosingChecklist } from './contracts.js'
 import { mountArchive } from './archive.js'
+import { mountMaterials } from './materials.js'
+import { mountTagging } from './tagging.js'
+import { mountCaseBundle } from './case-bundle.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
 import { createDataRightsService, mountDataRights } from './data-rights.js'
 // P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
@@ -355,6 +358,9 @@ export function apply(ctx, config) {
     })
   }
   mountArchive(ctx, registry, { pdfWorker: pdfRun, evidenceStore, dataDir })
+  const materials = mountMaterials(ctx, registry, { evidenceStore, keychain: ctx.keychain, evPaths })
+  mountTagging(ctx, registry)
+  mountCaseBundle(ctx, registry, { evidenceStore, materials, evPaths })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{

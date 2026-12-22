@@ -8399,3 +8399,475 @@ section('P12-W18', '律师与律所档案：多档案/默认我方、访谈式�
     await rig.close()
   }
 })
+
+section('P12-W10', '案件材料体系：分类分组·卷宗登记·元数据校准·三域标签·资料包合并', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, writeFileSync, existsSync, rmSync, readdirSync, mkdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { buildZipStore, createCaseBundleService } = await import('../plugins/dsh-engine/cases/case-bundle.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p12-w10-'))
+  const secrets = new Map()
+  const mockKeychain = {
+    set(k, v) { secrets.set(k, v) },
+    get(k) { return secrets.get(k) },
+  }
+  const rig = await absorbRig({ plugins: ['cases', 'docs', 'workspace'], domain: 'cases', keychain: mockKeychain })
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+  const countPhysicalFiles = (dir) => {
+    if (!existsSync(dir)) return 0
+    let n = 0
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, entry.name)
+      if (entry.isDirectory()) n += countPhysicalFiles(p)
+      else if (entry.isFile() && !entry.name.endsWith('.txt')) n += 1
+    }
+    return n
+  }
+
+  try {
+    // 准备合成案件 A / B / C 及当事人
+    const caseA = (await rig.api('/cases', { title: '合成案件A', caseNo: '(2026)民初1号', summary: 'A案件概括' }))
+    const caseB = (await rig.api('/cases', { title: '合成案件B', caseNo: '（２０２６）民初　１号', summary: 'B人工概括' }))
+    const caseC = (await rig.api('/cases', { title: '合成案件C', caseNo: ' (2026) 民初 1 号 ', summary: 'C概括' }))
+    const caseAId = caseA.case?.id ?? caseA.id
+    const caseBId = caseB.case?.id ?? caseB.id
+    const caseCId = caseC.case?.id ?? caseC.id
+    await rig.api('/cases/summary', { id: caseAId, summary: 'A案件概括' })
+    await rig.api('/cases/summary', { id: caseBId, summary: 'B人工概括' })
+    await rig.api('/cases/summary', { id: caseCId, summary: 'C概括' })
+
+    const partyA1 = await rig.api('/parties/add', { caseId: caseAId, name: '甲公司', role: 'CLIENT' })
+    const partyB1 = await rig.api('/parties/add', { caseId: caseBId, name: '乙公司', role: 'OPPOSING_PARTY' })
+    const partyA1Id = partyA1.party?.id ?? partyA1.id
+    const partyB1Id = partyB1.party?.id ?? partyB1.id
+    assert.ok(partyA1Id && partyB1Id, 'party IDs should exist')
+
+    // 生成合成文件（共享字节 PDF、独有文件、真实加密 PDF）
+    const sharedBytes = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n% shared synthetic content\n%%EOF\n')
+    const uniqueABytes = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n% unique A material\n%%EOF\n')
+    const sharedPathA = join(box, 'shared_from_A.pdf')
+    const sharedPathB = join(box, 'shared_renamed_B.pdf')
+    const uniqueAPath = join(box, 'unique_A.pdf')
+    const encPdfPath = join(box, 'encrypted.pdf')
+    writeFileSync(sharedPathA, sharedBytes)
+    writeFileSync(sharedPathB, sharedBytes)
+    writeFileSync(uniqueAPath, uniqueABytes)
+
+    const encGen = spawnSync('py', ['-X', 'utf8', '-c', `
+from pypdf import PdfWriter
+w = PdfWriter()
+w.add_blank_page(width=200, height=200)
+w.encrypt('secret-pw-123')
+with open(r'${encPdfPath}', 'wb') as f:
+    w.write(f)
+print('OK')
+`], { encoding: 'utf8' })
+    assert.equal(encGen.status, 0, encGen.stderr)
+
+    // ─── 1) A 材料全量 bind（含越案 party_id 整批拒绝）+ 拖排分组 + 重载一致 ───
+    const evListA = []
+    const sides = [['party', 'our'], ['party', 'our'], ['party', 'opponent'], ['party', 'opponent'], ['non_party', 'court'], ['non_party', 'court']]
+    for (let i = 0; i < 6; i++) {
+      const f = join(box, `mat_a_${i}.pdf`)
+      writeFileSync(f, i === 0 ? sharedBytes : Buffer.from(`%PDF-1.4\n% synthetic material A #${i}\n%%EOF\n`))
+      const ev = await rig.api('/evidence', { caseId: caseAId, name: `材料A_${i}.pdf`, fromPath: f })
+      evListA.push(ev)
+    }
+
+    // 含 1 个越案 partyId 尝试 → 整批拒绝
+    const badBind = await rig.request('/materials/bind', {
+      caseId: caseAId,
+      items: [
+        { evidenceId: evListA[0].id, category: 'party', side: 'our', type: '合同', partyIds: [partyA1Id], purposeNote: '证明合同成立' },
+        { evidenceId: evListA[1].id, category: 'party', side: 'our', type: '转账', partyIds: [partyB1Id], purposeNote: '越案' },
+      ],
+    })
+    assert.equal(badBind.status, 400, JSON.stringify(badBind.body))
+    assert.match(badBind.body.message, /不属于案件/, JSON.stringify(badBind.body))
+    assert.equal(badBind.body.partyId, partyB1Id)
+    assert.equal((await rig.api(`/materials?caseId=${caseAId}`)).total, 0, 'failed bind must write zero rows')
+
+    // 正常全量 bind（我方/对方/法院各 2 type）
+    const bound = await rig.api('/materials/bind', {
+      caseId: caseAId,
+      items: evListA.map((ev, i) => ({
+        evidenceId: ev.id,
+        category: sides[i][0],
+        side: sides[i][1],
+        type: `类型${i}`,
+        partyIds: sides[i][0] === 'party' ? [partyA1Id] : [],
+        authority: sides[i][1] === 'court' ? '某某法院' : '',
+        purposeNote: `证明目的_${i}`,
+      })),
+    })
+    assert.equal(bound.count, 6)
+    const matIds = bound.materials.map((m) => m.id)
+    const origEvId0 = bound.materials[0].evidenceId
+    const origSha0 = evListA[0].sha256
+
+    // 拖排倒序 → 只改 group_order，不动 FID/原件
+    const reversed = [...matIds].reverse()
+    await rig.api('/materials/reorder', { caseId: caseAId, orderedIds: reversed })
+    const afterReorder = await rig.api(`/materials?caseId=${caseAId}`)
+    assert.deepEqual(afterReorder.materials.map((m) => m.id), reversed)
+    assert.equal(afterReorder.materials.find((m) => m.id === matIds[0]).evidenceId, origEvId0)
+    assert.equal(afterReorder.materials.find((m) => m.id === matIds[0]).sha256, origSha0)
+
+    // 云盘未接入诚实返回
+    const cloud = await rig.api('/materials/cloud-status', {})
+    assert.equal(cloud.connected, false)
+    assert.equal(cloud.code, 'cloud_provider_not_configured')
+
+    // ─── 2) 卷宗双路登记 + 跨案单份原件 + 改卷名 + 删关联不删共享 + 加密 PDF + 失联 ───
+    const volA = await rig.api('/materials/volume/create', {
+      caseId: caseAId, volumeNo: 'V1', name: '一审正卷', path: sharedPathA, physicalPages: '1-3', volumePage: 1,
+    })
+    const filesCountAfterA = countPhysicalFiles(join(rig.root, 'evidence'))
+    const volB = await rig.api('/materials/volume/create', {
+      caseId: caseBId, volumeNo: 'V1', name: 'B案正卷', path: sharedPathB, physicalPages: '1-3', volumePage: 1,
+    })
+    const filesCountAfterB = countPhysicalFiles(join(rig.root, 'evidence'))
+    assert.equal(volB.deduplicatedOriginal, true, 'same-byte PDF across cases must deduplicate original')
+    assert.equal(filesCountAfterB, filesCountAfterA, 'disk must keep only 1 physical file for identical sha256')
+
+    // 改卷名不改材料 ID
+    const volARenamed = await rig.api('/materials/volume/rename', { volumeId: volA.volume.id, name: '一审正卷-已更名' })
+    assert.equal(volARenamed.name, '一审正卷-已更名')
+    const volsListA = await rig.api(`/materials/volumes?caseId=${caseAId}`)
+    assert.equal(volsListA.volumes[0].items[0].evidenceId, volA.evidenceId)
+
+    // 工作区路线引用已有 evidenceId（不增物理文件）
+    const volAWs = await rig.api('/materials/volume/create', {
+      caseId: caseAId, volumeNo: 'V2', name: '工作区副卷', evidenceId: evListA[1].id, physicalPages: '4-6', volumePage: 2,
+    })
+    assert.equal(volAWs.deduplicatedOriginal, true)
+
+    // 删 A 的共享关联不删 B 的物理原件
+    const unlinkRes = await rig.api('/materials/unlink', { caseId: caseAId, evidenceId: volA.evidenceId })
+    assert.equal(unlinkRes.removedPhysicalFile, false, 'deleting A link must NOT remove physical file shared with B')
+    const volsListBAfterUnlink = await rig.api(`/materials/volumes?caseId=${caseBId}`)
+    assert.equal(volsListBAfterUnlink.volumes[0].items[0].missingFile, false, 'B shared PDF must still exist on disk')
+
+    // 加密 PDF：无密码 → locked；错密码 → 400 不建空卷；正密码 → 进 keychain 不泄密
+    const encLocked = await rig.api('/materials/volume/create', { caseId: caseAId, volumeNo: 'V-LOCK', name: '加密卷', path: encPdfPath })
+    assert.equal(encLocked.locked, true)
+    const encWrong = await rig.request('/materials/volume/create', { caseId: caseAId, volumeNo: 'V-BAD', name: '错密码卷', path: encPdfPath, password: 'wrong-password' })
+    assert.equal(encWrong.status, 400, JSON.stringify(encWrong.body))
+    assert.match(encWrong.body.message, /密码错误/, JSON.stringify(encWrong.body))
+    assert.ok(!(await rig.api(`/materials/volumes?caseId=${caseAId}`)).volumes.some((v) => v.volumeNo === 'V-BAD'), 'wrong password must NOT create empty volume')
+
+    const encOk = await rig.api('/materials/volume/create', { caseId: caseAId, volumeNo: 'V-OK', name: '已解锁卷', path: encPdfPath, password: 'secret-pw-123' })
+    assert.equal(encOk.locked, false)
+    assert.equal(encOk.passwordStored, true)
+    assert.ok(!JSON.stringify(encOk).includes('secret-pw-123'))
+    assert.ok(!JSON.stringify(await rig.api(`/materials/volumes?caseId=${caseAId}`)).includes('secret-pw-123'))
+    assert.ok(!JSON.stringify(await rig.api(`/materials?caseId=${caseAId}`)).includes('secret-pw-123'))
+
+    // 失联原件仍列卷信息并报缺文件
+    const missingSrc = join(box, 'will_vanish.pdf')
+    writeFileSync(missingSrc, Buffer.from('%PDF-1.4\n% vanish soon\n%%EOF\n'))
+    const volMiss = await rig.api('/materials/volume/create', { caseId: caseAId, volumeNo: 'V-MISS', name: '失联测试卷', path: missingSrc })
+    const evMissDir = join(rig.root, 'evidence', 'cases', caseAId, 'evidence')
+    for (const f of readdirSync(evMissDir)) {
+      if (f.startsWith(volMiss.evidenceId)) rmSync(join(evMissDir, f), { force: true })
+    }
+    const missList = (await rig.api(`/materials/volumes?caseId=${caseAId}`)).volumes.find((v) => v.volumeNo === 'V-MISS')
+    assert.equal(missList.items[0].missingFile, true)
+    assert.equal(missList.items[0].missingReason, 'file_missing')
+
+    // ─── 3) 元数据人工校准 + expectedMetadataRevision CAS + 批改原子 + 审计 diff ───
+    const targetMat = bound.materials[2]
+    const evBeforeMeta = (await rig.api(`/evidence?caseId=${caseAId}`)).evidence.find((e) => e.id === targetMat.evidenceId)
+
+    // expectedMetadataRevision 必传
+    const noVer = await rig.request('/materials/metadata', { id: targetMat.id, patch: { summary: 'x' } })
+    assert.equal(noVer.status, 400, JSON.stringify(noVer.body))
+    assert.match(noVer.body.message, /expectedMetadataRevision/, JSON.stringify(noVer.body))
+
+    // 并发同版修改 → 仅一个成功另一 409
+    const [r1, r2] = await Promise.all([
+      rig.request('/materials/metadata', { id: targetMat.id, expectedMetadataRevision: 1, patch: { summary: '窗口1摘要', dateFrom: '2026-01-01', tags: { op: 'SET', values: ['甲', '乙'] } } }),
+      rig.request('/materials/metadata', { id: targetMat.id, expectedMetadataRevision: 1, patch: { summary: '窗口2摘要' } }),
+    ])
+    const statuses = [r1.status, r2.status].sort()
+    assert.deepEqual(statuses, [200, 409], JSON.stringify([r1.body, r2.body]))
+
+    // 空 patch 与相同值不升版
+    const curMat = (r1.status === 200 ? r1.body : r2.body).material
+    const emptyPatch = await rig.api('/materials/metadata', { id: targetMat.id, expectedMetadataRevision: curMat.metadataRevision, patch: {} })
+    assert.equal(emptyPatch.changed, false)
+    assert.equal(emptyPatch.material.metadataRevision, curMat.metadataRevision)
+    const samePatch = await rig.api('/materials/metadata', { id: targetMat.id, expectedMetadataRevision: curMat.metadataRevision, patch: { summary: curMat.summary } })
+    assert.equal(samePatch.changed, false)
+    assert.equal(samePatch.material.metadataRevision, curMat.metadataRevision)
+
+    // 显式 null 只清目标字段 + 关键词 ADD/REMOVE
+    const cleared = await rig.api('/materials/metadata', {
+      id: targetMat.id,
+      expectedMetadataRevision: curMat.metadataRevision,
+      patch: { dateFrom: null, tags: { op: 'ADD', values: ['丙'] } },
+    })
+    assert.equal(cleared.material.dateFrom, null)
+    assert.equal(cleared.material.summary, curMat.summary)
+    assert.ok(cleared.material.tags.includes('丙'))
+    const removedTag = await rig.api('/materials/metadata', {
+      id: targetMat.id,
+      expectedMetadataRevision: cleared.material.metadataRevision,
+      patch: { tags: { op: 'REMOVE', values: ['丙'] } },
+    })
+    assert.ok(!removedTag.material.tags.includes('丙'))
+
+    // 批改 20 条中 1 项旧版 → 整批 409，零半改
+    const batchIds = []
+    const perItemExpected = {}
+    for (let i = 0; i < 20; i++) {
+      const f = join(box, `batch_${i}.pdf`)
+      writeFileSync(f, Buffer.from(`%PDF-1.4\n% batch ${i}\n%%EOF\n`))
+      const ev = await rig.api('/evidence', { caseId: caseAId, name: `批_${i}.pdf`, fromPath: f })
+      const b = await rig.api('/materials/bind', { caseId: caseAId, items: [{ evidenceId: ev.id, category: 'party', side: 'our', type: '批改类' }] })
+      const m = b.materials[0]
+      batchIds.push(m.id)
+      perItemExpected[m.id] = i === 19 ? 999 : m.metadataRevision
+    }
+    const batchFail = await rig.request('/materials/metadata-batch', {
+      ids: batchIds,
+      caseId: caseAId,
+      patch: { summary: '不应该写入' },
+      perItemExpected,
+    })
+    assert.equal(batchFail.status, 409)
+    const afterBatchFail = await rig.api(`/materials?caseId=${caseAId}`)
+    assert.ok(!afterBatchFail.materials.some((m) => m.summary === '不应该写入'), 'failed batch must leave zero partial edits')
+
+    // 审计 diff 精确 before/after + 原件 canonical revision/bytes 不变
+    const evAfterMeta = (await rig.api(`/evidence?caseId=${caseAId}`)).evidence.find((e) => e.id === targetMat.evidenceId)
+    assert.equal(evAfterMeta.revision, evBeforeMeta.revision, 'metadata edit must NOT bump canonical evidence revision')
+    assert.equal(evAfterMeta.sha256, evBeforeMeta.sha256)
+    const auditRes = await rig.api('/audit-events?limit=100')
+    const metaAudit = (auditRes.events || []).find((e) => e.kind === 'case.material.metadata' && e.subject === targetMat.id && e.payload?.diff?.summary)
+    assert.ok(metaAudit, 'audit log must record exact field diff')
+    assert.ok('before' in metaAudit.payload.diff.summary && 'after' in metaAudit.payload.diff.summary)
+
+    // 视图切换保持稳定材料 ID
+    const byType = await rig.api(`/materials?caseId=${caseAId}&type=${encodeURIComponent(targetMat.type)}`)
+    assert.equal(byType.materials[0].id, targetMat.id)
+
+    // ─── 4) 三域统一标签（cases + contacts + docs）───
+    const doc1 = (await rig.api('/documents/create', { title: '合同文书1', kind: 'contract', content: '正文' }, 'docs')).document
+    assert.ok(doc1?.id)
+
+    const client1 = await rig.api('/clients', { name: '合成客户1' })
+    const client1Id = client1.client?.id ?? client1.id
+
+    // 三域各建同名 boolean 标签（跨域允许）
+    const caseBool = await rig.api('/tags/defs/create', { domain: 'case', name: '重点标记', kind: 'boolean' })
+    const contactBool = await rig.api('/tags/defs/create', { domain: 'contact', name: '重点标记', kind: 'boolean' })
+    const docBool = await rig.api('/tags/defs/create', { domain: 'document', name: '重点标记', kind: 'boolean' }, 'docs')
+    assert.ok(caseBool.id && contactBool.id && docBool.id)
+
+    // 同域异 kind → 409
+    const clashCase = await rig.request('/tags/defs/create', { domain: 'case', name: '重点标记', kind: 'enum', values: ['高'] })
+    assert.equal(clashCase.status, 409, JSON.stringify(clashCase.body))
+    assert.match(clashCase.body.message, /不得同时定义/, JSON.stringify(clashCase.body))
+    const clashDoc = await rig.request('/tags/defs/create', { domain: 'document', name: '重点标记', kind: 'enum', values: ['高'] }, 'docs')
+    assert.equal(clashDoc.status, 409)
+
+    // enum 值含逗号/冒号/等号/emoji 往返仍一值
+    const specialVal = '甲,乙:丙=丁🔥'
+    const enumDef = await rig.api('/tags/defs/create', {
+      domain: 'case', name: '进展', kind: 'enum', values: [specialVal, '普通', '归档'],
+    })
+    assert.deepEqual(enumDef.values, [specialVal, '普通', '归档'])
+
+    // 赋值 + boolean 无 value 兼容 + auto → manual 覆盖
+    const bSet = await rig.api('/tags/set', { domain: 'case', entityId: caseAId, tagId: caseBool.id })
+    assert.equal(bSet.value, null)
+    await rig.api('/tags/set', { domain: 'contact', entityId: client1Id, tagId: contactBool.id })
+    await rig.api('/tags/set', { domain: 'document', entityId: doc1.id, tagId: docBool.id }, 'docs')
+    await rig.api('/tags/set', { domain: 'case', entityId: caseAId, tagId: enumDef.id, value: specialVal, source: 'auto' })
+    const manualOverride = await rig.api('/tags/set', { domain: 'case', entityId: caseAId, tagId: enumDef.id, value: specialVal, source: 'manual' })
+    assert.equal(manualOverride.previousSource, 'auto')
+    await rig.api('/tags/set', { domain: 'case', entityId: caseBId, tagId: enumDef.id, value: '普通' })
+
+    // 多值 OR / 标签间 AND 精确返回 ID 与计数
+    const qOr = await rig.api('/tags/query', { domain: 'case', conds: [{ tagId: enumDef.id, values: [specialVal, '普通'] }], mode: 'OR' })
+    assert.equal(qOr.count, 2)
+    assert.deepEqual(qOr.entityIds, [caseAId, caseBId].sort())
+    const qAnd = await rig.api('/tags/query', { domain: 'case', conds: [{ tagId: caseBool.id }, { tagId: enumDef.id, values: [specialVal] }], mode: 'AND' })
+    assert.deepEqual(qAnd.entityIds, [caseAId])
+
+    // 改名先预览再执行，保稳定 tagId
+    const renPreview = await rig.api('/tags/defs/rename', { domain: 'case', tagId: enumDef.id, newName: '办理进展' })
+    assert.equal(renPreview.preview, true)
+    assert.equal(renPreview.affectedCount, 2)
+    const renDone = await rig.api('/tags/defs/rename', { domain: 'case', tagId: enumDef.id, newName: '办理进展', mode: 'update' })
+    assert.equal(renDone.tagId, enumDef.id)
+
+    // 退役值后孤值可见可复核
+    const retPreview = await rig.api('/tags/defs/retire-value', { domain: 'case', tagId: enumDef.id, value: specialVal })
+    assert.equal(retPreview.affectedCount, 1)
+    const retDone = await rig.api('/tags/defs/retire-value', { domain: 'case', tagId: enumDef.id, value: specialVal, mode: 'retire' })
+    assert.equal(retDone.orphanCount, 1)
+    const orphans = await rig.api(`/tags/orphans?domain=case&tagId=${enumDef.id}`)
+    assert.equal(orphans.count, 1)
+    assert.equal(orphans.orphans[0].value, specialVal)
+
+    // docs 域路由直接可读
+    const docsDefs = await rig.api('/tags/defs', undefined, 'docs')
+    assert.equal(docsDefs.domain, 'document')
+    assert.ok(docsDefs.defs.some((d) => d.name === '重点标记'))
+
+    // ─── 5) 资料包导出 → 多候选预览 → merge → 重复 merge → 恶意 ZIP → 失败零孤儿 ───
+    const srcCaseRaw = await rig.api('/cases', { title: '导出源案', caseNo: '(2026)民初1号' })
+    const srcCaseId = srcCaseRaw.case?.id ?? srcCaseRaw.id
+    await rig.api('/cases/summary', { id: srcCaseId, summary: '源案概括' })
+    const evSharedSrc = await rig.api('/evidence', { caseId: srcCaseId, name: '同字节不同名.pdf', fromPath: sharedPathA })
+    const evUniqueSrc = await rig.api('/evidence', { caseId: srcCaseId, name: '独有新材料.pdf', fromPath: uniqueAPath })
+    await rig.api('/materials/bind', {
+      caseId: srcCaseId,
+      items: [
+        { evidenceId: evSharedSrc.id, category: 'party', side: 'our', type: '合同', purposeNote: '不同证明目的B' },
+        { evidenceId: evUniqueSrc.id, category: 'party', side: 'our', type: '补充', purposeNote: '新证据' },
+      ],
+    })
+    const exported = await rig.api('/bundle/export', { caseId: srcCaseId, includeFacts: true })
+    assert.equal(exported.ok, true)
+    assert.equal(exported.fileCount, 2)
+    assert.ok(exported.manifest.excluded.some((e) => e.reason === 'excluded_by_policy_notes_todos'))
+    assert.ok(exported.manifest.excluded.some((e) => e.reason === 'excluded_by_policy_secrets'))
+    assert.ok(!Buffer.from(exported.zipBase64, 'base64').toString('utf8').includes('secret-pw-123'))
+
+    const bundleZip = join(box, 'bundle_src.zip')
+    writeFileSync(bundleZip, Buffer.from(exported.zipBase64, 'base64'))
+
+    // 多候选预览（全半角归一同时列出 caseA / caseB / caseC / srcCase）
+    const preview = await rig.api('/bundle/preview', { zipPath: bundleZip })
+    assert.equal(preview.ok, true)
+    assert.ok(preview.candidates.length >= 3, `expected >=3 normalized caseNo candidates, got ${preview.candidates.length}`)
+    assert.ok(preview.files.every((f) => f.hashMatch === true))
+
+    // merge 进 caseB（仅增 1 份真实新字节 + 保留不同证明目的链接 + 保留 B 已有概括并列冲突）
+    const merged1 = await rig.api('/bundle/merge', { zipPath: bundleZip, targetCaseId: caseBId, confirm: true })
+    assert.equal(merged1.added, 1, JSON.stringify(merged1))
+    assert.equal(merged1.linksAdded.length, 1, 'same-content distinct purposeNote link must be preserved')
+    assert.ok(merged1.fieldConflicts.some((c) => c.field === 'summary' && c.kept === 'target'))
+
+    // 重复 merge → 增 0 且不增重复链接
+    const merged2 = await rig.api('/bundle/merge', { zipPath: bundleZip, targetCaseId: caseBId, confirm: true })
+    assert.equal(merged2.added, 0)
+    assert.equal(merged2.linksAdded.length, 0)
+
+    // 失败回滚无孤儿文件 + 可重试（独立临时 DB 调 createCaseBundleService 注入写后异常，断言零孤儿且重试成功）
+    const { DatabaseSync } = await import('node:sqlite')
+    const { EvidenceStore } = await import('../plugins/dsh-engine/cases/index.js')
+    const retryRoot = join(box, 'retry-bundle')
+    mkdirSync(retryRoot, { recursive: true })
+    const retryCasesDb = new DatabaseSync(join(retryRoot, 'cases.db'))
+    retryCasesDb.exec('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, title TEXT, case_no TEXT, summary TEXT, created_at INTEGER)')
+    retryCasesDb.prepare('INSERT INTO cases VALUES (?,?,?,?,?)').run('case_retry', '重试案', '(2026)民初9号', '', Date.now())
+    const retryEvStore = new EvidenceStore(join(retryRoot, 'ev.db'))
+    const retryRegistry = {
+      cases: {
+        db: retryCasesDb,
+        get: (id) => {
+          const r = retryCasesDb.prepare('SELECT * FROM cases WHERE id=?').get(id)
+          return r ? { id: r.id, title: r.title, caseNo: r.case_no, summary: r.summary } : undefined
+        },
+        listParties: () => [],
+        appendAudit: () => {},
+      },
+    }
+    const retrySvc = createCaseBundleService(retryRegistry, {
+      evidenceStore: retryEvStore,
+      evPaths: { caseRoot: join(retryRoot, 'files') },
+    })
+    await assert.rejects(
+      () => retrySvc.mergeCaseBundle(bundleZip, 'case_retry', { confirm: true, _failAfterStageAt: 0 }),
+      /injected_merge_failure/,
+    )
+    const retryEvDir = join(retryRoot, 'files', 'cases', 'case_retry', 'evidence')
+    assert.equal(countPhysicalFiles(retryEvDir), 0, 'failed merge must clean up staged files (zero orphans)')
+    assert.equal(retryEvStore.listByCase('case_retry').length, 0, 'failed merge must roll back DB rows')
+    const retryOk = await retrySvc.mergeCaseBundle(bundleZip, 'case_retry', { confirm: true })
+    assert.equal(retryOk.added, 2, 'retry merge after rollback must succeed cleanly')
+    retryEvStore.db.close()
+    retryCasesDb.close()
+
+
+    // 伪造 manifest hash（宣称已有 sha，实际为新字节）→ 不得误判去重
+    const fakeContent = Buffer.from('%PDF-1.4\n% forged new content\n%%EOF\n')
+    const fakeManifest = {
+      version: 1,
+      caseId: srcCaseId,
+      name: '伪造包',
+      files: [{ name: 'forged.pdf', rel: 'materials/0_forged.pdf', sha256: sha(sharedBytes), size: fakeContent.length }],
+      excluded: [],
+    }
+    const forgedZip = join(box, 'forged.zip')
+    writeFileSync(forgedZip, buildZipStore([
+      { name: 'materials/0_forged.pdf', data: fakeContent },
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(fakeManifest)) },
+    ]))
+    const forgedMerge = await rig.api('/bundle/merge', { zipPath: forgedZip, targetCaseId: caseBId, confirm: true })
+    assert.equal(forgedMerge.added, 0)
+    assert.equal(forgedMerge.failed.length, 1)
+    assert.equal(forgedMerge.failed[0].reason, 'manifest_sha256_mismatch')
+
+    // 恶意 ZIP（2001 entries / 150MiB 声明单文件 / ../ 路径穿越）→ 逐项具名拒绝
+    const badEntries = []
+    for (let i = 0; i < 2001; i++) badEntries.push({ name: `f_${i}.txt`, data: Buffer.from('a') })
+    const badCountZip = join(box, 'too_many.zip')
+    writeFileSync(badCountZip, buildZipStore(badEntries))
+    const prevMany = await rig.api('/bundle/preview', { zipPath: badCountZip })
+    assert.equal(prevMany.ok, false)
+    assert.ok(prevMany.violations.some((v) => v.reason === 'exceeds_max_entries'))
+
+    // 构造声明 uncompressedSize = 150MiB 的恶意 ZIP 头 + 路径穿越
+    const bigZipBuf = buildZipStore([
+      { name: 'huge.bin', data: Buffer.from('x') },
+      { name: '../escape.pdf', data: Buffer.from('y') },
+    ])
+    const cdSig = Buffer.from([0x50, 0x4b, 0x01, 0x02])
+    const cdPos = bigZipBuf.indexOf(cdSig)
+    assert.ok(cdPos >= 0)
+    bigZipBuf.writeUInt32LE(150 * 1024 * 1024, cdPos + 24)
+    const badBigZip = join(box, 'huge_and_escape.zip')
+    writeFileSync(badBigZip, bigZipBuf)
+    const prevBig = await rig.api('/bundle/preview', { zipPath: badBigZip })
+    assert.equal(prevBig.ok, false)
+    assert.ok(prevBig.violations.some((v) => v.reason === 'exceeds_max_file_size'))
+    assert.ok(prevBig.violations.some((v) => v.reason === 'path_traversal_not_allowed'))
+
+    // ─── 6) W08 目录重扫不把 source='merge' 材料当新候选重复入卷 ───
+    const scanDir = join(rig.root, 'files', 'cases', caseBId, 'merge-scan')
+    mkdirSync(scanDir, { recursive: true })
+    writeFileSync(join(scanDir, '独有新材料.pdf'), uniqueABytes)
+    const scanRes = await rig.api('/folders/scan/start', {
+      ownerType: 'case',
+      ownerId: caseBId,
+      root: scanDir,
+      scope: 'materials',
+    })
+    assert.equal(scanRes.session.candidates.length, 0, `merged file must not be re-listed as new candidate: ${JSON.stringify(scanRes.session.candidates)}`)
+
+    // ─── 7) 重启恢复：卷/标签/排序重开一致 ───
+    await rig.reopen()
+    const afterReopenOrder = await rig.api(`/materials?caseId=${caseAId}`)
+    assert.equal(afterReopenOrder.materials.find((m) => m.id === matIds[0]).groupOrder,
+      afterReorder.materials.find((m) => m.id === matIds[0]).groupOrder)
+    const afterReopenVols = await rig.api(`/materials/volumes?caseId=${caseBId}`)
+    assert.equal(afterReopenVols.volumes[0].items[0].name, 'shared_renamed_B.pdf')
+    const afterReopenTags = await rig.api('/tags/query', { domain: 'case', conds: [{ tagId: enumDef.id, values: [specialVal] }] })
+    assert.deepEqual(afterReopenTags.entityIds, [caseAId])
+    const afterReopenMerge = await rig.api('/bundle/merge', { zipPath: bundleZip, targetCaseId: caseBId, confirm: true })
+    assert.equal(afterReopenMerge.added, 0)
+  } finally {
+    await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

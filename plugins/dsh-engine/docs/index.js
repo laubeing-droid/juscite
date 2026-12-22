@@ -118,6 +118,7 @@ import { mountOcrPipeline } from './ocr-pipeline.js'
 import { createActionsService, createDocActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
 import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans, createLabelVocabularyService } from './annotations.js'
+import { mountDocsTagging } from './tagging.js'
 import { createNamingService, renderDocumentName } from './naming.js'
 import { createTagRulesService } from './tag-rules.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
@@ -5879,6 +5880,7 @@ export function apply(ctx, config) {
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
   mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
+  mountDocsTagging(ctx, { db })
   // P09-W06（A0367）：标注间关系边（annotation_relations；挂同库，路由 /annotation-relations/*）。
   docs.annotationRelations = annotationRelations({ db, docs, apiRoute, json })
   // P01-W14（A0695）：文档上下文文件挂载面（doc_context_files 关系表；canRead 走

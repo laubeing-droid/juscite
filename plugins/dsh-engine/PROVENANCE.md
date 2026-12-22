@@ -5946,3 +5946,19 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 新建 `plugins/dsh-engine/workspace/materials.js`（`materials.json` 原子写、稳定 `materialId`/版本跟踪与 `relocated` 标记、安全分段读取 `readMaterialSegment`、`moveMaterialFile` 含同名防覆盖与 `EXDEV` 复制-改名回退保源）。
 - **自有接线与 UI**：`plugins/dsh-engine/workspace/index.js`（`walk` `mode=scan` 跳过隐藏与符号链接且 `EACCES`/`EPERM` 具名返回 `scan_permission_denied`；`POST /materials/import`、`POST /materials/move`、`GET /materials/{resolve,list}`、`POST /folders/{create,rename,move,delete-empty}`；`case_file_read`/`/file`/`case_file_extract`/`/extract` 附加 `document_ref` 与分段读参数）、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（`IntakePage` 两级计数/`待核` chip/权限错误重试）与重建产物 `client/index.js`、`plugins/dsh-engine/cases/client/cases-client-source.js`（证据页拖放导入与移动到子目录）与重建产物 `cases-client.js`、`probes/absorb-P13.suite.mjs`（末尾追加 `P13-W11` 段）。
 - 未验证边界：真实操作系统 ACL 拒读（探针用注入/权限模拟或跳过说明）、真实桌面拖拽事件与 Electron/EXE 端到端界面开关、历史 `workspace/video` concat 夹具均照实记 `NOT_RUN`。
+
+## P12-W10 案件材料体系：分类分组·卷宗登记·元数据校准·三域标签·资料包合并（A0246 主项＋A0228/A0496/A0500/A0528；2026-12-23）
+
+- **case-ref `case_bundle`（PolyForm-Noncommercial-1.0.0，不得标为 MIT）**：
+  - 原件逐字节复制：`src-tauri/src/case_bundle/mod.rs`、`LICENSE` → `plugins/dsh-engine/cases/upstream/case-ref-bundle/{mod.rs,LICENSE.txt}`（附 `SOURCE.md`）。
+  - 适配转写：`plugins/dsh-engine/cases/case-bundle.js`（Node.js ESM；内置 `node:zlib` STORE/DEFLATE 有界 ZIP 读写器，entry≤2000 / 总解压≤512MiB / 单文件≤100MiB / 规范相对路径；全半角案号归一列全部候选；逐文件实际读字节算 SHA-256 防伪造清单跳过；同内容复用原件并保留不同证明目的链接；`source='merge'` 独立登记；`BEGIN IMMEDIATE` 单事务回滚并清暂存文件；导出显式 `excluded` 列表且不含密码与对方笔记/待办）。
+- **element-templatesHybridSystem（MIT + 附加限制条款，非纯 MIT；只引用算法语义）**：
+  - 参照 `backend/apps/cases/services/material/case_material_binding_workflow.py:35-126` 与 `models/material.py:16-27` 实现 `plugins/dsh-engine/cases/materials.js`（`bindMaterials` 越案 `party_id` 整批拒绝、`reorderGroups` 只改 `group_order`）。
+- **billing-ref `openapi.json`（无许可文件，只引用接口形状，零代码复制）**：
+  - 参照 `#/paths/~1api~1cases~1volumes~1add-local` 卷宗形状落 `case_volumes`/`case_volume_items`（本地 PDF 与工作区 `evidenceId` 双路；全库按 SHA-256 复用单份磁盘原件；加密 PDF 经 `pypdf`/头检测，`ctx.keychain` 存密码不回显；错密码 400 不建空卷；失联原件仍列卷报缺文件）。
+- **vendor-registry（MIT，只引用算法语义）**：
+  - 参照 `app/api/routes/documents.py:249 update_directory` 合 `DocumentMetadataPatch` 实现 `patchMaterialMetadata`/`batchPatchMetadata`（`expectedMetadataRevision` 必传、未提供不变、显式 `null` 清空、关键词 `ADD/REMOVE/SET`、零差异零升号、批改全过才写、精确 `before/after` 审计 diff、不改原件字节与 canonical `revision`）。
+- **court-directory-org（AGPL-3.0，只引用规格约束，零 Java 代码复制）**：
+  - 参照 `openspec/specs/tagging/spec.md:7` 实现 `plugins/dsh-engine/cases/tagging.js`（`case`/`contact` 域）与 `plugins/dsh-engine/docs/tagging.js`（`document` 域，复用 `docs/index.js` 同库句柄）：选项一行一值存 `tag_def_values`（逗号/冒号/等号/emoji 原样保存）、同域异 `kind` 409、结构化 `{tagId,values}` 查询（多值 OR、标签间 OR/AND）、改名/退役先预览影响数再执行、孤值可见。
+- **接线与客户端**：`cases/index.js`、`cases/package.json`、`docs/index.js`（仅两行追加）、`docs/package.json`、`cases/client/cases-client-source.js`（追加 `MaterialsTab`/`VolumePanel`/`TagFilterBar`/`BundleMergeDialog` 并重建 `cases-client.js`）、`probes/absorb-P12.suite.mjs`。
+- 未验证边界：真实 Electron/EXE UI 打开与启停禁用、真实云盘 provider 接入、历史 9-slot concat / TSX CSS 挂载卸载夹具均 NOT_RUN。

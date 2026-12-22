@@ -7085,4 +7085,259 @@
               batchResults.map((r, i) => h('li', { key: `${r.caseId}-${i}`, 'data-batch-ok': r.ok ? 'true' : 'false' },
                 `${r.caseId} · ${r.ok ? '成功 (' + r.action + ')' : '失败：' + (r.code || '') + ' ' + (r.error || '')}`)))))))
   }
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel }
+  function MaterialsTab({ caseId, api: requestApi } = {}) {
+    const call = requestApi || api
+    const [items, setItems] = useState([])
+    const [editing, setEditing] = useState(null)
+    const [draft, setDraft] = useState({ summary: '', purposeNote: '', dateFrom: '', dateTo: '' })
+    const [filter, setFilter] = useState({ partyId: '', type: '', dateFrom: '', pendingOnly: false })
+    const [dragId, setDragId] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => {
+      if (!caseId) return
+      const qs = new URLSearchParams({ caseId })
+      if (filter.partyId) qs.set('partyId', filter.partyId)
+      if (filter.type) qs.set('type', filter.type)
+      if (filter.dateFrom) qs.set('dateFrom', filter.dateFrom)
+      if (filter.pendingOnly) qs.set('pendingOnly', '1')
+      try {
+        const res = await call(`/materials?${qs.toString()}`)
+        setItems(res.materials || [])
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [caseId, filter.partyId, filter.type, filter.dateFrom, filter.pendingOnly])
+    const saveMeta = async () => {
+      if (!editing) return
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const res = await call('/materials/metadata', {
+          id: editing.id,
+          expectedMetadataRevision: editing.metadataRevision,
+          patch: {
+            summary: draft.summary === '' ? null : draft.summary,
+            purposeNote: draft.purposeNote === '' ? null : draft.purposeNote,
+            dateFrom: draft.dateFrom === '' ? null : draft.dateFrom,
+            dateTo: draft.dateTo === '' ? null : draft.dateTo,
+          },
+        })
+        setNotice(res.changed ? `已更新（v${res.material.metadataRevision}）` : '零差异未升版')
+        setEditing(null)
+        await load()
+      } catch (e) {
+        setError(e.message)
+        if (String(e.message).includes('409') || String(e.code || '').includes('conflict')) await load()
+      } finally { setBusy(false) }
+    }
+    const onDropRow = async (targetId) => {
+      if (!dragId || dragId === targetId) return
+      const list = [...items]
+      const from = list.findIndex((x) => x.id === dragId)
+      const to = list.findIndex((x) => x.id === targetId)
+      if (from < 0 || to < 0) return
+      const [moved] = list.splice(from, 1)
+      list.splice(to, 0, moved)
+      setItems(list); setDragId(null)
+      try {
+        await call('/materials/reorder', { caseId, orderedIds: list.map((x) => x.id) })
+        setNotice('分组顺序已保存')
+        await load()
+      } catch (e) { setError(e.message); await load() }
+    }
+    return h('section', { 'data-materials-tab': caseId || '' },
+      h('h3', null, '案件材料体系'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        h('input', { 'aria-label': '按当事人过滤', placeholder: 'partyId', value: filter.partyId, onChange: (e) => setFilter((f) => ({ ...f, partyId: e.target.value })), style: control }),
+        h('input', { 'aria-label': '按类型过滤', placeholder: '类型', value: filter.type, onChange: (e) => setFilter((f) => ({ ...f, type: e.target.value })), style: control }),
+        h('input', { 'aria-label': '起始日期', placeholder: 'YYYY-MM-DD', value: filter.dateFrom, onChange: (e) => setFilter((f) => ({ ...f, dateFrom: e.target.value })), style: control }),
+        h('label', null, h('input', { type: 'checkbox', checked: filter.pendingOnly, onChange: (e) => setFilter((f) => ({ ...f, pendingOnly: e.target.checked })) }), '仅待核')),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+        h('thead', null, h('tr', null, ['序', '大类', '立场', '类型', '当事人', '证明目的', '版本', '操作'].map((t) => h('th', { key: t }, t)))),
+        h('tbody', null, items.map((m) => h('tr', {
+          key: m.id, draggable: true,
+          onDragStart: () => setDragId(m.id),
+          onDragOver: (e) => e.preventDefault(),
+          onDrop: () => onDropRow(m.id),
+        },
+          h('td', null, m.groupOrder),
+          h('td', null, m.category),
+          h('td', null, m.side),
+          h('td', null, m.type),
+          h('td', null, (m.partyIds || []).join('、')),
+          h('td', null, m.purposeNote),
+          h('td', null, `v${m.metadataRevision}`),
+          h('td', null, button('编辑', () => {
+            setEditing(m)
+            setDraft({ summary: m.summary || '', purposeNote: m.purposeNote || '', dateFrom: m.dateFrom || '', dateTo: m.dateTo || '' })
+          }, busy)))))),
+      editing && h('div', { 'data-material-editor': editing.id, style: { border: `1px solid ${color.border}`, padding: 8, marginTop: 8 } },
+        h('div', null, `编辑 ${editing.evidenceName || editing.id}（v${editing.metadataRevision}）`),
+        h('input', { placeholder: '摘要（留空清空）', value: draft.summary, onChange: (e) => setDraft((d) => ({ ...d, summary: e.target.value })), style: control }),
+        h('input', { placeholder: '证明目的', value: draft.purposeNote, onChange: (e) => setDraft((d) => ({ ...d, purposeNote: e.target.value })), style: control }),
+        h('input', { placeholder: '起始日期', value: draft.dateFrom, onChange: (e) => setDraft((d) => ({ ...d, dateFrom: e.target.value })), style: control }),
+        h('input', { placeholder: '结束日期', value: draft.dateTo, onChange: (e) => setDraft((d) => ({ ...d, dateTo: e.target.value })), style: control }),
+        button('保存', saveMeta, busy),
+        button('取消', () => setEditing(null), busy)))
+  }
+
+  function VolumePanel({ caseId, api: requestApi } = {}) {
+    const call = requestApi || api
+    const [volumes, setVolumes] = useState([])
+    const [volumeNo, setVolumeNo] = useState(''), [name, setName] = useState('')
+    const [localPath, setLocalPath] = useState(''), [password, setPassword] = useState('')
+    const [workspaceEvId, setWorkspaceEvId] = useState('')
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => {
+      if (!caseId) return
+      try {
+        const res = await call(`/materials/volumes?caseId=${encodeURIComponent(caseId)}`)
+        setVolumes(res.volumes || [])
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [caseId])
+    const submit = async (payload, okMsg) => {
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const res = await call('/materials/volume/create', payload)
+        setPassword('')
+        setNotice(res.locked ? '已登记为 locked（加密 PDF 未提供密码）' : okMsg)
+        await load()
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-volume-panel': caseId || '' },
+      h('h3', null, '卷宗登记'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        h('input', { placeholder: '卷号', value: volumeNo, onChange: (e) => setVolumeNo(e.target.value), style: control }),
+        h('input', { placeholder: '卷名', value: name, onChange: (e) => setName(e.target.value), style: control }),
+        h('input', { placeholder: '本地 PDF 路径', value: localPath, onChange: (e) => setLocalPath(e.target.value), style: control }),
+        h('input', { type: 'password', placeholder: 'PDF 密码（仅提交不回显）', value: password, onChange: (e) => setPassword(e.target.value), style: control }),
+        button('登记本地 PDF', () => submit({ caseId, volumeNo, name, path: localPath, ...(password ? { password } : {}) }, '本地 PDF 卷宗已登记'), busy || !volumeNo || !name || !localPath),
+        h('input', { placeholder: '已有材料 evidenceId', value: workspaceEvId, onChange: (e) => setWorkspaceEvId(e.target.value), style: control }),
+        button('引用已有材料', () => submit({ caseId, volumeNo, name, evidenceId: workspaceEvId }, '工作区材料已归卷'), busy || !volumeNo || !name || !workspaceEvId)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      volumes.map((v) => h('div', { key: v.id, style: { border: `1px solid ${color.border}`, padding: 8, marginBottom: 6 } },
+        h('strong', null, `${v.volumeNo} · ${v.name}`),
+        h('ul', null, (v.items || []).map((it) => h('li', { key: it.evidenceId },
+          `${it.name}（物理页:${it.physicalPages || '-'} / 卷页:${it.volumePage || 0}）`,
+          it.locked && h('span', { 'data-locked-badge': true }, ' [locked]'),
+          it.missingFile && h('span', { 'data-missing-badge': true, style: { color: color.danger } }, ' [缺文件]')))))))
+  }
+
+  function TagFilterBar({ domain = 'case', api: requestApi, onQuery } = {}) {
+    const call = requestApi || api
+    const [defs, setDefs] = useState([])
+    const [newName, setNewName] = useState(''), [newKind, setNewKind] = useState('enum'), [newValuesText, setNewValuesText] = useState('')
+    const [selected, setSelected] = useState({})
+    const [mode, setMode] = useState('OR')
+    const [impact, setImpact] = useState(null)
+    const [error, setError] = useState(''), [notice, setNotice] = useState('')
+    const load = async () => {
+      try {
+        const res = await call(`/tags/defs?domain=${encodeURIComponent(domain)}`)
+        setDefs(res.defs || [])
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [domain])
+    const createDef = async () => {
+      setError(''); setNotice('')
+      try {
+        const values = newKind === 'enum' ? newValuesText.split('\n').filter((x) => x !== '') : []
+        await call('/tags/defs/create', { domain, name: newName, kind: newKind, values })
+        setNewName(''); setNewValuesText(''); setNotice('标签已创建')
+        await load()
+      } catch (e) { setError(e.message) }
+    }
+    const runQuery = async () => {
+      const conds = Object.entries(selected)
+        .filter(([, vals]) => vals && vals.length > 0)
+        .map(([tagId, values]) => ({ tagId, values, op: 'OR' }))
+      try {
+        const res = await call('/tags/query', { domain, conds, mode })
+        if (onQuery) onQuery(res)
+        setNotice(`命中 ${res.count} 条`)
+      } catch (e) { setError(e.message) }
+    }
+    const toggleValue = (tagId, value) => {
+      setSelected((prev) => {
+        const cur = new Set(prev[tagId] || [])
+        if (cur.has(value)) cur.delete(value); else cur.add(value)
+        return { ...prev, [tagId]: [...cur] }
+      })
+    }
+    return h('section', { 'data-tag-filter-bar': domain },
+      h('h3', null, `统一标签（${domain}）`),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        h('input', { placeholder: '标签名', value: newName, onChange: (e) => setNewName(e.target.value), style: control }),
+        h('select', { value: newKind, onChange: (e) => setNewKind(e.target.value), style: control },
+          h('option', { value: 'boolean' }, '布尔'),
+          h('option', { value: 'enum' }, '多值枚举')),
+        newKind === 'enum' && h('textarea', { placeholder: '每行一个选项值（不按逗号拆分）', value: newValuesText, onChange: (e) => setNewValuesText(e.target.value), style: control }),
+        button('新建标签', createDef, !newName.trim())),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        defs.map((d) => h('div', { key: d.id, style: { border: `1px solid ${color.border}`, padding: 6 } },
+          h('strong', null, `${d.name} (${d.kind})`),
+          d.kind === 'boolean'
+            ? h('label', null, h('input', { type: 'checkbox', checked: (selected[d.id] || []).includes('__bool__'), onChange: () => toggleValue(d.id, '__bool__') }), '已标记')
+            : (d.values || []).map((v) => h('label', { key: v, style: { marginLeft: 6 } },
+              h('input', { type: 'checkbox', checked: (selected[d.id] || []).includes(v), onChange: () => toggleValue(d.id, v) }), v)),
+          button('预览改名影响', async () => {
+            const next = `${d.name}_renamed`
+            setImpact(await call('/tags/defs/rename', { domain, tagId: d.id, newName: next }))
+          }))),
+        h('select', { value: mode, onChange: (e) => setMode(e.target.value), style: control },
+          h('option', { value: 'OR' }, '标签间 OR'),
+          h('option', { value: 'AND' }, '标签间 AND')),
+        button('筛选', runQuery)),
+      impact && h('p', { 'data-tag-impact': true }, `影响 ${impact.affectedCount} 条赋值（${impact.oldName} → ${impact.newName}）`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice))
+  }
+
+  function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
+    const call = requestApi || api
+    const [zipPath, setZipPath] = useState('')
+    const [preview, setPreview] = useState(null)
+    const [targetCaseId, setTargetCaseId] = useState('')
+    const [report, setReport] = useState(null)
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const doPreview = async () => {
+      setBusy(true); setError(''); setReport(null)
+      try {
+        const res = await call('/bundle/preview', { zipPath })
+        setPreview(res)
+        if (!targetCaseId && res.candidates?.[0]) setTargetCaseId(res.candidates[0].caseId)
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const doMerge = async (createNew = false) => {
+      setBusy(true); setError('')
+      try {
+        const res = await call('/bundle/merge', { zipPath, targetCaseId: createNew ? undefined : targetCaseId, createNew, confirm: true })
+        setReport(res)
+        if (onMerged) onMerged(res)
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-bundle-merge-dialog': true },
+      h('h3', null, '案件资料包合并'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        h('input', { placeholder: '资料包 ZIP 路径', value: zipPath, onChange: (e) => setZipPath(e.target.value), style: { ...control, flex: '1 1 260px' } }),
+        button('预览资料包', doPreview, busy || !zipPath.trim())),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      preview && h('div', { 'data-bundle-preview': true },
+        h('div', null, `候选匹配案件（${(preview.candidates || []).length}）：`),
+        h('select', { value: targetCaseId, onChange: (e) => setTargetCaseId(e.target.value), style: control },
+          (preview.candidates || []).map((c) => h('option', { key: c.caseId, value: c.caseId }, `${c.name} (${c.caseNo || c.caseId})`))),
+        h('ul', null, (preview.files || []).map((f) => h('li', { key: f.rel }, `${f.name} · hashMatch=${String(f.hashMatch)} · ${f.status}`))),
+        (preview.violations || []).length > 0 && h('p', { style: { color: color.danger } }, `校验拒绝：${JSON.stringify(preview.violations)}`),
+        button('合并到选定案件', () => doMerge(false), busy || !targetCaseId),
+        button('新建草稿案并合并', () => doMerge(true), busy)),
+      report && h('div', { 'data-bundle-report': true },
+        h('p', null, `新增 ${report.added} · 跳过 ${report.skipped} · 失败 ${(report.failed || []).length} · 保留冲突字段 ${(report.fieldConflicts || []).length}`),
+        (report.failed || []).length > 0 && button('重试合并', () => doMerge(false), busy)))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog }

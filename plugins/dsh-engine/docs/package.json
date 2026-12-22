@@ -35,6 +35,7 @@
     "ocr-pipeline.js",
     "ocr-pipeline-worker.py",
     "annotations.js",
+    "tagging.js",
     "naming.js",
     "tag-rules.js",
     "actions.js",
