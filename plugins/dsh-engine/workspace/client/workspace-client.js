@@ -4231,13 +4231,12 @@ import { attachMentionPicker } from '../mentions-client.js'
           (j.status === 'failed' || j.status === 'partial') && h('button', { type: 'button', onClick: () => callWs('POST', '/court-sms/jobs/retry', { id: j.id }).then(load).catch((e) => setError(e.message)) }, '重试失败项')))))
     }
     // P05-W22（K0111）：沿现有面板挂「导出底稿」按钮（不新增 slot），复用 ConversationExportDialog
-    function ConversationExportTrigger({ threadId = '', conversationTitle = '当前会话', answers = [] } = {}) {
+    function ConversationExportTrigger({ threadId = '', conversationTitle = '当前会话', answers = [], label = '导出会话', pdfAvailable = false } = {}) {
       const [open, setOpen] = useState(false)
-      return h('div', { 'data-p05-w22-export-trigger': true, style: { marginTop: 8 } },
-        h('button', { type: 'button', onClick: () => setOpen(true) }, '导出底稿'),
-        h(ConversationExportDialog, { open, threadId, conversationTitle, answers, onClose: () => setOpen(false) }))
+      return h('div', { 'data-p05-w22-export-trigger': true, 'data-p06-w53-export-trigger': true, style: { display: 'inline-block' } },
+        h('button', { type: 'button', onClick: () => setOpen(true) }, label),
+        h(ConversationExportDialog, { open, threadId, conversationTitle, answers, pdfAvailable, onClose: () => setOpen(false) }))
     }
-    void ConversationExportTrigger
     /* P12-W17 (A0901/A0912/A1181): 目录统计卡 + 六类实体 @提及输入框 + 研究页稳定投影入口 */
     function DirectoryStatsAndMentionsPanel() {
       const [caseId, setCaseId] = useState('')
@@ -4308,6 +4307,7 @@ import { attachMentionPicker } from '../mentions-client.js'
           style: { marginRight: 8 },
         }, `[${it.type}] ${it.label}`))))
     }
+    ctx.slots.register({ name: 'application.toolbar', key: 'workspace-export-conversation', id: 'workspace-export-conversation', scope: 'application', label: '导出会话', order: 90 }, (props) => h(ConversationExportTrigger, props || {}))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-stats-mentions', id: 'workspace-stats-mentions', scope: 'application', category: 'materials', label: '目录统计与提及', order: 18 }, () => h(DirectoryStatsAndMentionsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))

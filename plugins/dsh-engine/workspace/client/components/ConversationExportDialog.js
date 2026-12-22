@@ -13,10 +13,12 @@ export function ConversationExportDialog({
   conversationTitle = '新对话',
   answers = [],
   messageCount = null,
+  pdfAvailable = false,
   onClose,
   onExported,
 }) {
   const [scope, setScope] = useState('conversation')
+  const [format, setFormat] = useState('docx')
   const [messageId, setMessageId] = useState(answers[0]?.messageId ?? '')
   const [docTitle, setDocTitle] = useState(conversationTitle)
   const [includeSources, setIncludeSources] = useState(true)
@@ -48,12 +50,15 @@ export function ConversationExportDialog({
       const req = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
       if (typeof req !== 'function') throw new Error('runtime_bridge_unavailable')
       const res = await req(
-        '/v1/dsh/plugin-api/api/juscite-docs/export/conversation',
+        format === 'md'
+          ? '/v1/dsh/plugin-api/api/juscite-docs/export/conversation'
+          : '/v1/dsh/plugin-api/api/juscite-docs/export-conversation',
         'POST',
         JSON.stringify({
           threadId,
           docTitle: String(docTitle || conversationTitle).trim() || '会话底稿',
           scope,
+          format,
           messageId: scope === 'message' ? messageId : undefined,
           includeSources,
           includeThinkingTime: false,
@@ -87,6 +92,10 @@ export function ConversationExportDialog({
         answers.map((a) => h('option', { key: a.messageId, value: a.messageId }, a.label))),
       manyHint && h('p', { role: 'status' }, manyHint),
       h('label', null, h('input', { type: 'checkbox', checked: includeSources, onChange: (e) => setIncludeSources(e.target.checked), disabled: busy }), '包含来源清单（保留原引用编号 [n]）'),
+      h('div', { role: 'radiogroup', 'aria-label': '导出格式', style: { display: 'flex', gap: 12 } },
+        h('label', null, h('input', { type: 'radio', name: 'p06-export-format', checked: format === 'docx', onChange: () => setFormat('docx'), disabled: busy }), 'DOCX'),
+        h('label', null, h('input', { type: 'radio', name: 'p06-export-format', checked: format === 'pdf', onChange: () => setFormat('pdf'), disabled: busy || !pdfAvailable }), pdfAvailable ? 'PDF' : 'PDF（当前环境未就绪）'),
+        h('label', null, h('input', { type: 'radio', name: 'p06-export-format', checked: format === 'md', onChange: () => setFormat('md'), disabled: busy }), 'Markdown')),
       h('select', { value: action, onChange: (e) => setAction(e.target.value), disabled: busy, 'aria-label': '操作模式' },
         h('option', { value: 'export' }, '导出为新稿'),
         h('option', { value: 'regenerate' }, '重新生成（不覆盖已改稿）'),

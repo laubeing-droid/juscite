@@ -9665,3 +9665,246 @@ section('P06-W06', 'OpenContracts 抽取工程：字段集/人工验证/编排�
 
   console.log('PASS P06-W06 字段集4列保存重开/改schema旧run快照/人工验证false-0-空串-null-缺字段区分与range-length-choice-date-JSON具名拒/模型列Pi回合polling与人工列零调用/越界日期具名拒改正留原值/失败partial重试/已完成不重跑/取消interrupted未跑queued/重启查既有turn不盲重跑/approve-reject-edit互斥与并发409/三轴克隆与fallback/换文档集不改父/两工具exec.signal/ChunkReassembler重叠去重精确bbox-关系重链-孤儿unresolved-finalize一次/TXT绝对range/客户端构建SSR与真实boot链/团队模式撤权者不能批');
 });
+
+section('P06-W53', '会话导出 docx/pdf、回答校验三件套与客户端界面小件', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] })
+  const workDir = mkdtempSync(join(tmpdir(), 'juscite-p06w53-'))
+  try {
+    const { exportConversation } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportService.js')
+    const {
+      buildDefaultExportFileName,
+      collectExportSections,
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportMarkdown.shared.js')
+    const {
+      validateAnswerBundle,
+      checkCitationCoverage,
+      detectSpeculativeLanguage,
+      answerValidationService,
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/answerValidationService.js')
+    const {
+      parseCitationMarkers,
+      verifyQuoteBack,
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/citationBindingService.js')
+
+    // ── 1) A0980 会话导出：10 条合成消息保留 [1][2]、默认文件名、写失败保留旧文件（绝不 rm）、取消无残留 ──
+    const messages10 = [
+      { id: 'u1', role: 'user', content: '合同违约责任如何约定？', createdAt: 1700000000 },
+      { id: 'a1', role: 'assistant', answerMarkdown: '据合同第5条[1]，违约方须支付违约金[2]。据推测可能还涉及利息。', createdAt: 1700000010, refs: [{ marker: '[1]', sourceId: 'doc-1', sourceLabel: '主合同', snippet: '违约方应支付合同总价10%的违约金', bindingStatus: 'bound' }, { marker: '[2]', sourceId: 'doc-2', sourceLabel: '补充协议', snippet: '逾期利息按日万分之五计收', bindingStatus: 'stale' }] },
+      { id: 'u2', role: 'user', content: '交付期限？', createdAt: 1700000020 },
+      { id: 'a2', role: 'assistant', answerMarkdown: '应在签约后30日内交付[1]。', createdAt: 1700000030, refs: [{ marker: '[1]', sourceId: 'doc-1', sourceLabel: '主合同', snippet: '乙方于30日内完成交付', bindingStatus: 'bound' }] },
+      { id: 'u3', role: 'user', content: '有无验收条款？', createdAt: 1700000040 },
+      { id: 'a3', role: 'assistant', answerMarkdown: '第7条约定到货后7日内验收。', createdAt: 1700000050, refs: [] },
+      { id: 'u4', role: 'user', content: '争议解决？', createdAt: 1700000060 },
+      { id: 'a4', role: 'assistant', answerMarkdown: '提交北京仲裁委员会仲裁。', createdAt: 1700000070, refs: [] },
+      { id: 'u5', role: 'user', content: '失效消息测试', createdAt: 1700000080 },
+      { id: 'a5', role: 'assistant', status: 'failed', answerMarkdown: '不应导出', createdAt: 1700000090, refs: [] },
+    ]
+    const sections = collectExportSections(messages10, 'conversation', undefined, (m) => m.refs || [], (m) => m.answerMarkdown || m.content)
+    assert.equal(sections.length, 4, '排除 failed 消息，保留 4 组问答')
+    assert.equal(sections[0].citations[0].marker, '[1]')
+    assert.equal(sections[0].citations[1].marker, '[2]')
+    assert.equal(sections[0].citations[1].bindingStatus, 'stale', '保留历史失效来源状态')
+    const defName = buildDefaultExportFileName('买卖/纠纷:会话', new Date('2026-12-23T00:00:00Z'))
+    assert.equal(defName, '买卖_纠纷_会话_20261223')
+
+    // HTTP POST /export-conversation → 合法 DOCX ZIP + 入文书库可打开（201）
+    const exportedRes = await rig.request('/export-conversation', {
+      threadId: 'th-w53',
+      docTitle: '买卖纠纷会话',
+      scope: 'conversation',
+      format: 'docx',
+      messages: messages10,
+      includeSources: true,
+    }, 'docs')
+    assert.equal(exportedRes.status, 201, JSON.stringify(exportedRes.body))
+    const exported = exportedRes.body
+    assert.equal(exported.ok, true)
+    assert.equal(exported.format, 'docx')
+    assert.equal(exported.sectionCount, 4)
+    const docxBuf = Buffer.from(exported.docxBase64, 'base64')
+    assert.equal(docxBuf.subarray(0, 2).toString('ascii'), 'PK', '导出产物必须是合法 DOCX ZIP')
+    const docBack = await rig.api(`/documents?id=${encodeURIComponent(exported.documentId)}`, undefined, 'docs')
+    assert.ok(docBack.ok || docBack.document, '产物可在文书库打开')
+
+    // 无原生 PDF 能力时返回具名 pdf_unavailable（501）不崩溃
+    const pdfRes = await rig.request('/export-conversation', { threadId: 'th-w53', format: 'pdf', messages: messages10 }, 'docs')
+    assert.equal(pdfRes.status, 501)
+    assert.equal(pdfRes.body.code, 'pdf_unavailable')
+    assert.equal(pdfRes.body.pdfAvailable, false)
+
+    // 写失败保留旧文件（绝不 rm 旧目标）+ 同名无 confirmOverwrite 拒覆盖 + 取消无临时残留
+    const existingTarget = join(workDir, 'keep_me.docx')
+    const oldBytes = Buffer.from('OLD_USER_FILE_BYTES_MUST_SURVIVE')
+    writeFileSync(existingTarget, oldBytes)
+    await assert.rejects(
+      () => exportConversation(
+        { docTitle: 'T', scope: 'conversation', format: 'docx', targetPath: existingTarget, messages: messages10 },
+        { convertMarkdownToDocxBase64: async () => Buffer.from('NEW').toString('base64') },
+      ),
+      (e) => e.code === 'export_target_exists',
+    )
+    assert.ok(readFileSync(existingTarget).equals(oldBytes), '未确认覆盖不得改动旧文件')
+
+    await assert.rejects(
+      () => exportConversation(
+        { docTitle: 'T', scope: 'conversation', format: 'docx', targetPath: existingTarget, confirmOverwrite: true, messages: messages10 },
+        {
+          convertMarkdownToDocxBase64: async () => Buffer.from('NEW').toString('base64'),
+          writeFile: async (tmp) => { writeFileSync(tmp, 'PARTIAL'); throw new Error('disk_full_injected') },
+        },
+      ),
+      /disk_full_injected/,
+    )
+    assert.ok(readFileSync(existingTarget).equals(oldBytes), '写失败必须逐字保留旧文件，绝不 rm 旧目标')
+    assert.equal(readdirSync(workDir).filter((f) => f.endsWith('.tmp')).length, 0, '写失败不得残留临时文件')
+
+    const ac = new AbortController()
+    ac.abort()
+    await assert.rejects(
+      () => exportConversation(
+        { docTitle: 'T', scope: 'conversation', format: 'docx', targetPath: join(workDir, 'aborted.docx'), messages: messages10 },
+        { signal: ac.signal, convertMarkdownToDocxBase64: async () => Buffer.from('X').toString('base64') },
+      ),
+      (e) => e.code === 'export_cancelled',
+    )
+    assert.equal(existsSync(join(workDir, 'aborted.docx')), false, '取消不落半成品')
+    console.log('[P06-W53] 1) A0980 export docx/pdf-guard/preserve-old/cancel PASS')
+
+    // ── 2) A0986 回答校验三件套（列全未覆盖 required 含 partial、推测语言、逐字回核两态、异常 degraded 非 PASS、落库）──
+    assert.deepEqual(parseCitationMarkers('结论[1]与[2]再引用[1]').map((m) => m.index), [1, 2])
+    assert.ok(detectSpeculativeLanguage('据推测可能是对方违约').includes('据推测'))
+    const covPartial = checkCitationCoverage({}, [
+      { name: '管辖法院', required: true, status: 'partial' },
+      { name: '违约金标准', required: true, status: 'missing' },
+      { name: '签约日期', required: true, status: 'covered' },
+    ])
+    assert.equal(covPartial.length, 2, 'partial 与 missing 的 required 目标必须全部列出')
+    assert.equal(verifyQuoteBack('支付合同总价10%的违约金', '乙方违约须支付合同总价10%的违约金。').supported, true)
+    assert.equal(verifyQuoteBack('不存在的伪造引文', '乙方违约须支付合同总价10%的违约金。').highlight, false)
+
+    const degradedDirect = await answerValidationService.validate({ answerMarkdown: 'ok', citations: [], claims: [], limitations: [] }, { forceError: 'boom' })
+    assert.equal(degradedDirect.overallStatus, 'degraded', '校验异常必须返回 degraded 而非 PASS')
+    assert.equal(degradedDirect.reviewRequired, true)
+
+    const valRes = await rig.api('/answers/validate', {
+      docId: exported.documentId,
+      revision: 1,
+      taskType: 'current_material_analysis',
+      answerMarkdown: '据推测对方应在10日内赔付[1]，另见[2]。',
+      coverageTargets: [
+        { name: '交付时间', required: true, status: 'covered' },
+        { name: '违约金计算', required: true, status: 'covered' },
+        { name: '诉讼时效', required: true, status: 'partial' },
+      ],
+      sources: [
+        { sourceId: 's1', revision: 1, text: '甲方应于十日内支付货款人民币一百元。' },
+        { sourceId: 's2', revision: 2, text: '旧版本已修改的正文。' },
+      ],
+      citations: [
+        { id: 'c1', sourceId: 's1', sourceRevision: 1, quote: '甲方应于十日内支付货款人民币一百元。' },
+        { id: 'c2', sourceId: 's1', sourceRevision: 1, quote: '这是完全编造的错引文' },
+        { id: 'c3', sourceId: 's-missing', quote: '任意文本' },
+        { id: 'c4', sourceId: 's2', sourceRevision: 1, quote: '旧版本' },
+      ],
+    }, 'docs')
+    assert.equal(valRes.ok, true)
+    assert.equal(valRes.overallStatus, 'insufficient')
+    assert.equal(valRes.uncoveredRequired.length, 1)
+    assert.equal(valRes.uncoveredRequired[0].name, '诉讼时效')
+    assert.ok(valRes.speculativeMatches.includes('据推测'))
+    assert.equal(valRes.citationChecks[0].supported, true)
+    assert.equal(valRes.citationChecks[0].matched_excerpt, '甲方应于十日内支付货款人民币一百元。')
+    assert.equal(valRes.citationChecks[1].supported, false)
+    assert.equal(valRes.citationChecks[1].highlight, false)
+    assert.equal(valRes.citationChecks[2].reason, 'source_not_found')
+    assert.equal(valRes.citationChecks[3].reason, 'stale_revision')
+    assert.ok(valRes.validationId, '校验结果已落库')
+
+    const degHttp = await rig.api('/answers/validate', { answerMarkdown: 'x', forceError: 'injected_err' }, 'docs')
+    assert.equal(degHttp.overallStatus, 'degraded')
+    assert.equal(degHttp.degraded, true)
+    console.log('[P06-W53] 2) A0986 answer validation trio + quote-back + degraded PASS')
+
+    // ── 3) U0078/U0264/A0447：构建产物锚点 + 列偏好坏 JSON 容错/六视图隔离/全隐藏恢复/重启 ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const docsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    for (const anchor of ['renderEditCardsGroup', 'loadColumnPrefs', 'saveColumnPrefs', 'renderColumnSelector', 'data-p06-w53-edit-group', 'data-p06-w53-column-selector', '恢复全部列']) {
+      assert.ok(docsBundle.includes(anchor), `docs/client/index.js 缺少锚点：${anchor}`)
+    }
+    const wsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('workspace-export-conversation') && wsBundle.includes('export-conversation'), 'workspace/client/index.js 缺少导出会话入口')
+
+    // 通过真实 window.__ModuleLoader__.load 协议加载构建产物 docs/client/index.js（React 保持宿主 external）
+    const { createRequire } = await import('node:module')
+    const vm = await import('node:vm')
+    const shellReq = createRequire(join(rig.repo, 'shell-source', 'package.json'))
+    const React = shellReq('react')
+    const { renderToStaticMarkup } = shellReq('react-dom/server')
+    const rawBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    let loadedSpec = null
+    const sandbox = {
+      console,
+      URL,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      Uint8Array,
+      Buffer,
+      setTimeout,
+      clearTimeout,
+      MessageChannel,
+      AbortController,
+      fetch: globalThis.fetch,
+      navigator: { userAgent: 'node' },
+      document: { createElement: () => ({ append() {}, remove() {}, style: {}, setAttribute() {} }), head: { append() {} } },
+      window: {
+        localStorage: null,
+        __ModuleLoader__: { load: (spec) => { loadedSpec = spec } },
+      },
+    }
+    vm.runInNewContext(rawBundle, sandbox, { filename: 'docs-client-index.js' })
+    assert.ok(loadedSpec && typeof loadedSpec.factory === 'function', '__ModuleLoader__.load 应收到 factory')
+    const req = (id) => (id === 'react' ? React : (id === 'react/jsx-runtime' ? shellReq('react/jsx-runtime') : (id === 'react-dom' ? shellReq('react-dom') : shellReq(id))))
+    const factory = loadedSpec.factory(req)
+    assert.equal(typeof factory.renderEditCardsGroup, 'function')
+    assert.equal(typeof factory.loadColumnPrefs, 'function')
+    const mem = new Map()
+    const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+    const allColumns = ['title', 'status', 'signer', 'updatedAt']
+    factory.saveColumnPrefs({ view: 'awaiting_me', orgId: 'orgA', visibleColumns: ['title', 'signer'], storage })
+    factory.saveColumnPrefs({ view: 'completed', orgId: 'orgA', visibleColumns: ['title', 'status'], storage })
+    factory.saveColumnPrefs({ view: 'awaiting_me', orgId: 'orgB', visibleColumns: ['updatedAt'], storage })
+    assert.deepEqual([...factory.loadColumnPrefs({ view: 'awaiting_me', orgId: 'orgA', allColumns, storage })], ['title', 'signer'])
+    assert.deepEqual([...factory.loadColumnPrefs({ view: 'completed', orgId: 'orgA', allColumns, storage })], ['title', 'status'])
+    assert.deepEqual([...factory.loadColumnPrefs({ view: 'awaiting_me', orgId: 'orgB', allColumns, storage })], ['updatedAt'])
+    storage.setItem('juscite.docs.columns.orgA.draft', '{bad json')
+    assert.deepEqual([...factory.loadColumnPrefs({ view: 'draft', orgId: 'orgA', allColumns, storage })], allColumns, '坏 JSON 安全回退为全部列')
+    storage.setItem('juscite.docs.columns.orgA.expired', JSON.stringify(['title', 'legacy_removed_col']))
+    assert.deepEqual([...factory.loadColumnPrefs({ view: 'expired', orgId: 'orgA', allColumns, storage })], ['title'], '未知旧列安全过滤')
+
+    // 全隐藏出现「恢复全部列」按钮；两组 3 卡折叠仅收起同组
+    const allHiddenHtml = renderToStaticMarkup(factory.renderColumnSelector({ view: 'awaiting_me', orgId: 'orgA', allColumns, visibleColumns: [], storage }))
+    assert.ok(allHiddenHtml.includes('恢复全部列'))
+    const singleHtml = renderToStaticMarkup(factory.renderEditCardsGroup({ groupId: 'g-single', cards: [{ id: 'c1', excerpt: '单卡内容' }] }))
+    assert.ok(!singleHtml.includes('data-p06-w53-edit-group'), '单卡不套组')
+    const g1Html = renderToStaticMarkup(factory.renderEditCardsGroup({ groupId: 'g1', cards: [{ id: '1' }, { id: '2' }, { id: '3' }], collapsed: true, batchResult: { done: 3, total: 5, conflicts: 2 } }))
+    const g2Html = renderToStaticMarkup(factory.renderEditCardsGroup({ groupId: 'g2', cards: [{ id: '4' }, { id: '5' }, { id: '6' }], collapsed: false }))
+    assert.ok(g1Html.includes('data-collapsed="true"') && g1Html.includes('3/5') && !g1Html.includes('data-edit-card="1"'), 'g1 折叠且保留部分失败汇总 3/5')
+    assert.ok(g2Html.includes('data-collapsed="false"') && g2Html.includes('data-edit-card="4"'), 'g2 不受影响')
+
+    // 重启恢复校验
+    await rig.reopen()
+    const docAfterReopen = await rig.api(`/documents?id=${encodeURIComponent(exported.documentId)}`, undefined, 'docs')
+    assert.ok(docAfterReopen.ok || docAfterReopen.document, '重启后导出记录一致')
+    console.log('[P06-W53] 3) U0078/U0264/A0447 group cards + column prefs + restart PASS')
+    console.log('P06-W53 ALL PASS')
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+    await rig.close()
+  }
+})

@@ -137,7 +137,8 @@ import { mountTranslation } from './translation.js'
 // 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
 // 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
 import { mountReviewDelivery } from './review-delivery.js'
-import { assembleConversationMarkdown } from './upstream/doc-worker/services/ai-assistant/conversationExportService.js'
+import { assembleConversationMarkdown, exportConversation } from './upstream/doc-worker/services/ai-assistant/conversationExportService.js'
+import { validateAnswerBundle } from './upstream/doc-worker/services/ai-assistant/answerValidationService.js'
 // P04-W10 A0083/A0146：红线归约与 review memo 纯函数（deal-redux 六类效应/守恒对账/
 // response 恒空 + ReviewMemo.tsx Substantive/Housekeeping/Flag 分组语义；纯函数体在
 // review-delivery.js 同文件尾部，登记见 PROVENANCE.md「docs 包 P04-W10」节）。
@@ -8896,4 +8897,151 @@ export function apply(ctx, config) {
     })
   })
 
+  // ── P06-W53（A0980/A0986）：会话导出 docx/pdf（同任务入文书库）与回答校验三件套（落库 + 工具 exec.signal） ──
+  db.exec(`CREATE TABLE IF NOT EXISTS answer_validations (
+    id TEXT PRIMARY KEY,
+    doc_id TEXT,
+    revision INTEGER,
+    overall_status TEXT NOT NULL,
+    degraded INTEGER NOT NULL DEFAULT 0,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_answer_validations_doc ON answer_validations(doc_id, revision);`)
+
+  apiRoute('/export-conversation', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+    const format = str(body.format || 'docx').toLowerCase()
+    if (format === 'pdf' && body.pdfAvailable !== true && typeof config?.renderDocxToPdf !== 'function') {
+      return json({
+        ok: false,
+        code: 'pdf_unavailable',
+        pdfAvailable: false,
+        error: '当前环境未就绪原生 PDF 导出分支，请选择 docx 格式',
+      }, 501)
+    }
+    const threadId = str(body.threadId || body.conversationId)
+    const docTitle = str(body.docTitle || body.title).trim() || '会话底稿'
+    const messages = Array.isArray(body.messages) ? body.messages : []
+    let assembled
+    try {
+      assembled = assembleConversationMarkdown({
+        threadId,
+        title: docTitle,
+        scope: body.scope,
+        messageId: body.messageId,
+        caseName: body.caseName,
+        messages,
+        includeSources: body.includeSources ?? true,
+        includeThinkingTime: false,
+      }, { signal: request.signal })
+    } catch (err) {
+      return json({ ok: false, code: err?.code || 'export_invalid', error: err instanceof Error ? err.message : String(err) }, err?.aborted ? 499 : 400)
+    }
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+    const docxBuffer = buildDocx(assembled.markdown)
+    let payloadBuffer = docxBuffer
+    if (format === 'pdf' && typeof config?.renderDocxToPdf === 'function') {
+      payloadBuffer = await config.renderDocxToPdf(docxBuffer)
+    }
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+    // 可选写盘路径（走修复后原子 temp+rename，绝不 rm 旧目标）
+    let savedPath = null
+    if (body.targetPath) {
+      const saved = await exportConversation({
+        caseId: body.caseId,
+        conversationId: threadId,
+        docTitle,
+        scope: body.scope,
+        messageId: body.messageId,
+        messages,
+        includeSources: body.includeSources ?? true,
+        format: format === 'pdf' ? 'pdf' : 'docx',
+        targetPath: String(body.targetPath),
+        confirmOverwrite: body.confirmOverwrite === true,
+      }, {
+        signal: request.signal,
+        convertMarkdownToDocxBase64: () => docxBuffer.toString('base64'),
+        renderDocxToPdf: typeof config?.renderDocxToPdf === 'function' ? config.renderDocxToPdf : undefined,
+      })
+      savedPath = saved.savedPath
+    }
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+    const created = docs.createDocument({
+      title: docTitle,
+      content: assembled.markdown,
+      caseId: body.caseId || undefined,
+      source: 'conversation_export',
+    })
+    return json({
+      ok: true,
+      documentId: created.id,
+      document: created,
+      format: format === 'pdf' ? 'pdf' : 'docx',
+      savedPath,
+      defaultFileName: `${assembled.defaultFileName}.${format === 'pdf' ? 'pdf' : 'docx'}`,
+      sectionCount: assembled.sectionCount,
+      charCount: assembled.charCount,
+      bytes: payloadBuffer.length,
+      docxBase64: format === 'pdf' ? undefined : payloadBuffer.toString('base64'),
+      pdfAvailable: typeof config?.renderDocxToPdf === 'function',
+    }, 201)
+  })
+
+  const runAnswerValidate = async (body = {}, signal) => {
+    const result = await validateAnswerBundle({
+      answerMarkdown: body.answerMarkdown ?? body.answer ?? '',
+      citations: Array.isArray(body.citations) ? body.citations : [],
+      coverageTargets: Array.isArray(body.coverageTargets) ? body.coverageTargets : [],
+      sources: Array.isArray(body.sources) ? body.sources : [],
+      claims: Array.isArray(body.claims) ? body.claims : [],
+      limitations: Array.isArray(body.limitations) ? body.limitations : [],
+      taskType: str(body.taskType || 'current_material_analysis'),
+      docId: body.docId ?? body.documentId ?? null,
+      revision: body.revision ?? null,
+      forceError: body.forceError ?? null,
+      signal,
+    })
+    const vid = `av_${randomUUID().slice(0, 12)}`
+    db.prepare(`INSERT INTO answer_validations (id, doc_id, revision, overall_status, degraded, payload_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+      vid,
+      result.docId ? String(result.docId) : null,
+      result.revision !== null && result.revision !== undefined ? Number(result.revision) : null,
+      result.overallStatus,
+      result.degraded ? 1 : 0,
+      JSON.stringify(result),
+      result.validatedAt,
+    )
+    return { ...result, validationId: vid }
+  }
+
+  apiRoute('/answers/validate', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    return json(await runAnswerValidate(body, request.signal))
+  })
+
+  ctx.tools.register(defineTool({
+    name: 'answer_validate',
+    description: '对助手回答执行三件套校验（覆盖检查/规则校验与推测性语言检测/逐字引用回核），按 docId/revision 落库。',
+    parameters: {
+      answerMarkdown: { type: 'string', required: true, description: '待校验回答 Markdown' },
+      citations: { type: 'array', description: '引用数组 [{id,sourceId,quote,sourceRevision}]' },
+      coverageTargets: { type: 'array', description: '覆盖目标 [{name,required,status}]' },
+      sources: { type: 'array', description: '来源候选 [{sourceId,revision,text}]' },
+      taskType: { type: 'string', description: '任务类型' },
+      docId: { type: 'string', description: '绑定文书 ID' },
+      revision: { type: 'integer', description: '绑定文书版本' },
+    },
+    execute: (args, exec) => runAnswerValidate(args, exec?.signal),
+  }))
 }

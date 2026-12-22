@@ -6413,3 +6413,15 @@ ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/ende
   - 修改：`plugins/dsh-engine/docs/signatures.js`（`ensureBatchAndReminderSchema`/`createBatchAndReminderService`/`mountBatchAndReminderRoutes`）、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/signatures-client.js`、`plugins/dsh-engine/butler/notifications.js`（`docs-sign-reminder` 来源与 `projectSignReminders`）、`plugins/dsh-engine/docs/upstream/esign/SOURCE.md`、`probes/absorb-P14.suite.mjs`。
   - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
 - 未验证边界：真实 SMTP 出站投递与 `cases/mail.js` 真实网络联调、真实 Electron/EXE 三个面板走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 esign **AGPL-3.0** 对外发布前法务审核均如实记 `NOT_RUN`。
+
+
+## P06-W53 会话导出 docx/pdf、回答校验三件套与客户端界面小件（2026-12-23）
+- **juscite-doc-worker-261205-v1.3.7（NONE / 无许可文件 — 未授予复制权，禁止改标为 MIT）**：
+  - out-tests/main/services/ai-assistant/citationBindingService.js、nswerValidationService.js → plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/（修三缺陷：列全全部未覆盖 required 含 partial、异常返 degraded 非 PASS、接 erifyQuoteBack 逐字回核与旧版/空 ID 拦截）。
+  - conversationExportService.js（既由 P05-W22 建）：修原 writeFileSync 失败 mSync(targetPath) 毁旧文件缺陷——改写临时文件 + 失败仅清临时文件 + export_target_exists 守卫 + 原子 enameSync。
+  - workspace/client/components/ConversationExportDialog.js（既由 P05-W22 建）：增加 DOCX / PDF（未就绪自动禁用） / Markdown 格式切换并接 POST /api/juscite-docs/export-conversation。
+- **mike（MIT）**：仅参考 packages/ui/src/EditCardsSectionUI.tsx 折叠结构（单卡直显/多卡折叠），合入 plugins/dsh-engine/docs/client/docs-client.js enderEditCardsGroup。
+- **review-anchor（AGPL-3.0）**：仅参考 AssistantMessage.tsx:209-298 EditCardsSection 组卡交互与部分失败汇总 done/total 语义（未搬整页）。
+- **esign（AGPL-3.0）**：仅参考 pps/esign/src/components/ColumnSelector.jsx 与 Report.jsx 偏好加载/保存逻辑，合入 plugins/dsh-engine/docs/client/docs-client.js loadColumnPrefs/saveColumnPrefs/enderColumnSelector（对外发布前待法务核查）。
+- **自有接线与产物**：plugins/dsh-engine/docs/index.js（POST /export-conversation、POST /answers/validate、nswer_validate 工具带 exec.signal、nswer_validations 表）、plugins/dsh-engine/docs/client/{docs-client.js,index.js}、plugins/dsh-engine/workspace/client/{workspace-client.js,index.js}、probes/absorb-P06.suite.mjs（末尾追加 section('P06-W53', ...)）。
+- **未验证边界**：原生 PDF 渲染分支（当前环境未注入 enderDocxToPdf 时对话框禁用 PDF 并返回 501 pdf_unavailable）、真实 Electron/EXE 界面走查与启停、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 NONE/AGPL-3.0 许可对外发布前法务审核均如实记 NOT_RUN。

@@ -36,7 +36,7 @@ var init_define_import_meta_env = __esm({
   }
 });
 
-// plugins/dsh-engine/workspace/client/improve-shared.js
+// absorb/plugins/dsh-engine/workspace/client/improve-shared.js
 var improve_shared_exports = {};
 __export(improve_shared_exports, {
   improveApplyDecision: () => improveApplyDecision
@@ -50,12 +50,12 @@ function improveApplyDecision(value, currentText) {
   return { mode: "apply", reason: "ok" };
 }
 var init_improve_shared = __esm({
-  "plugins/dsh-engine/workspace/client/improve-shared.js"() {
+  "absorb/plugins/dsh-engine/workspace/client/improve-shared.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/legal/client/law-api.js
+// absorb/plugins/dsh-engine/legal/client/law-api.js
 async function call4(runtimeRequest, path, method = "GET", body) {
   const response = await runtimeRequest(path, method, body === void 0 ? void 0 : JSON.stringify(body));
   let value;
@@ -110,7 +110,7 @@ function createLawApi(runtimeRequest) {
 }
 var API, qs;
 var init_law_api = __esm({
-  "plugins/dsh-engine/legal/client/law-api.js"() {
+  "absorb/plugins/dsh-engine/legal/client/law-api.js"() {
     init_define_import_meta_env();
     API = "/v1/dsh/plugin-api/api/juscite-legal";
     qs = (params = {}) => {
@@ -124,7 +124,7 @@ var init_law_api = __esm({
   }
 });
 
-// plugins/dsh-engine/legal/client/delivery.tsx
+// absorb/plugins/dsh-engine/legal/client/delivery.tsx
 var delivery_exports = {};
 __export(delivery_exports, {
   DeliveryLookup: () => DeliveryLookup,
@@ -253,7 +253,7 @@ function DeliveryPanel({ runId, caseId, lawApi = bridge }) {
 }
 var import_react16, import_jsx_runtime2, reasons, labels4, providers2, bridge;
 var init_delivery = __esm({
-  "plugins/dsh-engine/legal/client/delivery.tsx"() {
+  "absorb/plugins/dsh-engine/legal/client/delivery.tsx"() {
     init_define_import_meta_env();
     import_react16 = require("react");
     init_law_api();
@@ -272,7 +272,7 @@ var init_delivery = __esm({
   }
 });
 
-// plugins/dsh-engine/workspace/client/workspace-client.js
+// absorb/plugins/dsh-engine/workspace/client/workspace-client.js
 var workspace_client_exports = {};
 __export(workspace_client_exports, {
   DerivedWorkspacePanel: () => DerivedWorkspacePanel,
@@ -290,7 +290,7 @@ __export(workspace_client_exports, {
 module.exports = __toCommonJS(workspace_client_exports);
 init_define_import_meta_env();
 
-// plugins/dsh-engine/workspace/client/browser-controls.js
+// absorb/plugins/dsh-engine/workspace/client/browser-controls.js
 init_define_import_meta_env();
 var import_react = __toESM(require("react"), 1);
 var { createElement: h, useState, useEffect, useRef } = import_react.default;
@@ -370,11 +370,11 @@ function BrowserControls({ threadId, request: request6 }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/security-forensics.js
+// absorb/plugins/dsh-engine/workspace/client/security-forensics.js
 init_define_import_meta_env();
 var import_react2 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/workspace/client/media-scenarios.json
+// absorb/plugins/dsh-engine/workspace/client/media-scenarios.json
 var media_scenarios_default = [
   {
     id: "video-reuse",
@@ -414,7 +414,7 @@ var media_scenarios_default = [
   }
 ];
 
-// plugins/dsh-engine/workspace/client/security-forensics.js
+// absorb/plugins/dsh-engine/workspace/client/security-forensics.js
 var { createElement: h2, useEffect: useEffect2, useState: useState2 } = import_react2.default;
 function SecurityEvents({ request: request6, expiresAt }) {
   const [filter, setFilter] = useState2(""), [page3, setPage] = useState2(null), [error, setError] = useState2("");
@@ -635,7 +635,7 @@ function Forensics({ api: api2, selection, materials = [] }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/SharingPanel.js
+// absorb/plugins/dsh-engine/workspace/client/SharingPanel.js
 init_define_import_meta_env();
 var { createElement: h3, useState: useState3 } = require("react");
 var roles = { viewer: "\u53EA\u8BFB", suggestor: "\u4FEE\u8BA2\u4E0E\u6279\u6CE8", editor: "\u7F16\u8F91" };
@@ -870,7 +870,7 @@ function SharingPanel({ prefs, members, call: call5 }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/public-upload.js
+// absorb/plugins/dsh-engine/workspace/client/public-upload.js
 init_define_import_meta_env();
 function PublicUploadPage({ caseId = "" } = {}) {
   const React17 = require("react"), h26 = React17.createElement, { useState: useState30, useEffect: useEffect28, useRef: useRef23 } = React17;
@@ -1004,7 +1004,7 @@ function PublicUploadPage({ caseId = "" } = {}) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/finance-pages.js
+// absorb/plugins/dsh-engine/workspace/client/finance-pages.js
 init_define_import_meta_env();
 var import_react3 = __toESM(require("react"), 1);
 var { createElement: h4, useState: useState4, useEffect: useEffect3 } = import_react3.default;
@@ -1221,7 +1221,7 @@ function ReportsPage() {
   );
 }
 
-// plugins/dsh-engine/workspace/client/file-organizer.js
+// absorb/plugins/dsh-engine/workspace/client/file-organizer.js
 init_define_import_meta_env();
 var import_react4 = __toESM(require("react"), 1);
 var { createElement: h5, useState: useState5, useEffect: useEffect4, useCallback } = import_react4.default;
@@ -1560,7 +1560,7 @@ function FileOrganizerPage() {
   );
 }
 
-// plugins/dsh-engine/workspace/client/connectors.js
+// absorb/plugins/dsh-engine/workspace/client/connectors.js
 init_define_import_meta_env();
 var import_react5 = require("react");
 var line2 = (...items) => (0, import_react5.createElement)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginBlock: 8 } }, ...items);
@@ -1768,11 +1768,11 @@ function ConnectorSettings() {
   );
 }
 
-// plugins/dsh-engine/workspace/client/integrations-client.js
+// absorb/plugins/dsh-engine/workspace/client/integrations-client.js
 init_define_import_meta_env();
 var import_react8 = require("react");
 
-// plugins/dsh-engine/workspace/client/channel-install.js
+// absorb/plugins/dsh-engine/workspace/client/channel-install.js
 init_define_import_meta_env();
 var import_react6 = require("react");
 var import_qrcode = require("qrcode.react");
@@ -2013,7 +2013,7 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/cloud-drives.js
+// absorb/plugins/dsh-engine/workspace/client/cloud-drives.js
 init_define_import_meta_env();
 var import_react7 = require("react");
 var row4 = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBlock: 8 };
@@ -2272,7 +2272,7 @@ function CloudDrivesPanel({ caseId: initialCaseId = "" }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/integrations-client.js
+// absorb/plugins/dsh-engine/workspace/client/integrations-client.js
 var import_qrcode2 = require("qrcode.react");
 var row5 = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBlock: 8 };
 var line4 = (...children) => (0, import_react8.createElement)("div", { style: row5 }, ...children);
@@ -2570,7 +2570,7 @@ function IntegrationsPage({ profileId = "default", activeThreadId, onSelectThrea
   );
 }
 
-// plugins/dsh-engine/workspace/client/governance.js
+// absorb/plugins/dsh-engine/workspace/client/governance.js
 init_define_import_meta_env();
 var import_react9 = __toESM(require("react"), 1);
 var { createElement: h10, useState: useState10, useEffect: useEffect9, useRef: useRef6 } = import_react9.default;
@@ -2936,16 +2936,16 @@ function QuotePage({ request: request6, activeThreadId, pendingIntent, onNavigat
   );
 }
 
-// plugins/dsh-engine/workspace/client/context-tabs.js
+// absorb/plugins/dsh-engine/workspace/client/context-tabs.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/workspace/client/video-client.js
+// absorb/plugins/dsh-engine/workspace/client/video-client.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/workspace/client/video-speech.js
+// absorb/plugins/dsh-engine/workspace/client/video-speech.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/workspace/client/pcm-worklet.js
+// absorb/plugins/dsh-engine/workspace/client/pcm-worklet.js
 init_define_import_meta_env();
 var pcmWorklet = String.raw`
 class LocalPCM extends AudioWorkletProcessor{
@@ -2994,7 +2994,7 @@ class LocalPCM extends AudioWorkletProcessor{
 registerProcessor('local-pcm',LocalPCM)
 `;
 
-// plugins/dsh-engine/workspace/client/voice.js
+// absorb/plugins/dsh-engine/workspace/client/voice.js
 init_define_import_meta_env();
 var owner;
 function installVoiceLifecycle(cancel, timeout = 18e4, { blur = "blur", visibility = "visibilitychange" } = {}) {
@@ -3019,7 +3019,7 @@ function installVoiceLifecycle(cancel, timeout = 18e4, { blur = "blur", visibili
   return release;
 }
 
-// plugins/dsh-engine/workspace/client/video-speech.js
+// absorb/plugins/dsh-engine/workspace/client/video-speech.js
 var import_react10 = require("react");
 var button6 = (label2, onClick, disabled = false) => (0, import_react10.createElement)("button", { type: "button", onClick, disabled }, label2);
 function ArchiveQuestion({ job, threadId, ask, api: api2, seek }) {
@@ -3286,11 +3286,11 @@ function SpeechPanel({ api: api2, insertApplicationDraft }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/media-panel.js
+// absorb/plugins/dsh-engine/workspace/client/media-panel.js
 init_define_import_meta_env();
 var import_react11 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/workspace/video/aiSendMessageAudio.shared.js
+// absorb/plugins/dsh-engine/workspace/video/aiSendMessageAudio.shared.js
 init_define_import_meta_env();
 var providerLabels = { "local-whisper": "\u672C\u673A Whisper", "aliyun-funasr": "\u963F\u91CC\u767E\u70BC", "xfyun-lfasr": "\u8BAF\u98DE\u6807\u51C6\u7248" };
 function formatTranscriptionTimestamp(ms) {
@@ -3308,7 +3308,7 @@ function transcriptDraft(name, audio) {
   return name + " \xB7 " + providerLabels[audio.provider] + " \xB7 AI \u751F\u6210\u8349\u7A3F\uFF0C\u987B\u4EBA\u5DE5\u6838\u5BF9" + (audio.fromCache ? " \xB7 \u590D\u7528\u65E2\u6709\u8F6C\u5199" : "") + "\n" + body;
 }
 
-// plugins/dsh-engine/workspace/client/media-panel.js
+// absorb/plugins/dsh-engine/workspace/client/media-panel.js
 var { createElement: h12, useState: useState12, useEffect: useEffect11 } = import_react11.default;
 var providers = { "aliyun-funasr": "\u963F\u91CC\u767E\u70BC", "xfyun-lfasr": "\u8BAF\u98DE\u6807\u51C6\u7248", vision: "\u89C6\u89C9\u670D\u52A1" };
 var secretFields = { "aliyun-funasr": ["apiKey"], "xfyun-lfasr": ["appId", "apiSecret"], vision: ["apiKey"] };
@@ -3425,7 +3425,7 @@ function MediaDraft({ job, digest, activeThreadId, attachTranscript, seek, image
   );
 }
 
-// plugins/dsh-engine/workspace/client/video-comparison.js
+// absorb/plugins/dsh-engine/workspace/client/video-comparison.js
 init_define_import_meta_env();
 var { createElement: h13, useState: useState13, useEffect: useEffect12, useRef: useRef8 } = require("react");
 var reference = (job) => ({ id: job.id, updatedAt: job.updatedAt, attempt: job.watchOnly ? null : job.attempts.at(-1)?.number });
@@ -3559,7 +3559,7 @@ function VideoComparison({ job, jobs, api: api2, refresh, seekJob }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/task-file.js
+// absorb/plugins/dsh-engine/workspace/client/task-file.js
 init_define_import_meta_env();
 var import_react12 = __toESM(require("react"), 1);
 var h14 = import_react12.default.createElement;
@@ -3617,11 +3617,11 @@ function TaskFile({ activeThreadId, navigationTarget, onNavigateApplication }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/ledger-panel.js
+// absorb/plugins/dsh-engine/workspace/client/ledger-panel.js
 init_define_import_meta_env();
 var import_react13 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/workspace/client/subtitles.js
+// absorb/plugins/dsh-engine/workspace/client/subtitles.js
 init_define_import_meta_env();
 var clock = (value) => {
   const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/.exec(value);
@@ -3763,7 +3763,7 @@ var QuoteSession = class {
   }
 };
 
-// plugins/dsh-engine/workspace/client/ledger-panel.js
+// absorb/plugins/dsh-engine/workspace/client/ledger-panel.js
 var { createElement: h15, useEffect: useEffect13, useRef: useRef9, useState: useState14, useMemo } = import_react13.default;
 var button7 = (label2, onClick, disabled = false) => h15("button", { type: "button", onClick, disabled }, label2);
 var row7 = (...nodes) => h15("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 7, marginBlock: 8 } }, ...nodes);
@@ -4090,7 +4090,7 @@ function LedgerPanel({ job, activeThreadId, api: api2, saveBlob: saveBlob2, seek
   );
 }
 
-// plugins/dsh-engine/workspace/client/video-client.js
+// absorb/plugins/dsh-engine/workspace/client/video-client.js
 var React9 = require("react");
 var h16 = React9.createElement;
 var { useState: useState15, useEffect: useEffect14, useRef: useRef10 } = React9;
@@ -4624,7 +4624,7 @@ function registerVideoPage(ctx) {
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-video", id: "workspace-video", scope: "application", category: "materials", label: "\u89C6\u9891\u63D0\u53D6", order: 7 }, (props) => h16(VideoPage, props));
 }
 
-// plugins/dsh-engine/workspace/client/context-tabs.js
+// absorb/plugins/dsh-engine/workspace/client/context-tabs.js
 var { createElement: h17, useState: useState16, useRef: useRef11, useEffect: useEffect15, Suspense } = require("react");
 var labels2 = { document: "\u6587\u4E66", pdf: "PDF", file: "\u6848\u5377\u6587\u4EF6", video: "\u89C6\u9891\u4EFB\u52A1" };
 var row8 = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", paddingBlock: 4 };
@@ -4892,7 +4892,7 @@ function MaterialPanel({ threadId, request: request6, onNavigateApplication, ins
   );
 }
 
-// plugins/dsh-engine/workspace/client/session-library.js
+// absorb/plugins/dsh-engine/workspace/client/session-library.js
 init_define_import_meta_env();
 var { createElement: h18, useEffect: useEffect16, useRef: useRef12, useState: useState17 } = require("react");
 var button9 = (label2, onClick, disabled = false) => h18("button", { type: "button", onClick, disabled }, label2);
@@ -5243,7 +5243,7 @@ function ImageReview({ caseId, threadId, request: request6 }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/composer.js
+// absorb/plugins/dsh-engine/workspace/client/composer.js
 init_define_import_meta_env();
 var React10 = require("react");
 var { useState: useState18, useEffect: useEffect17, useRef: useRef13, createElement: h19 } = React10;
@@ -5494,11 +5494,11 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
   );
 }
 
-// plugins/dsh-engine/workspace/client/ConversationBranches.tsx
+// absorb/plugins/dsh-engine/workspace/client/ConversationBranches.tsx
 init_define_import_meta_env();
 var import_react14 = require("react");
 
-// plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout.ts
+// absorb/plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout.ts
 init_define_import_meta_env();
 function layoutConversationCanvas(nodes, direction2) {
   const horizontal = direction2 === "horizontal";
@@ -5583,7 +5583,7 @@ function conversationNodeSize(node) {
   };
 }
 
-// plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections.ts
+// absorb/plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections.ts
 init_define_import_meta_env();
 function conversationCanvasConnection(source, target, direction2) {
   const horizontal = direction2 === "horizontal";
@@ -5605,7 +5605,7 @@ function conversationCanvasConnection(source, target, direction2) {
   };
 }
 
-// plugins/dsh-engine/workspace/client/ConversationBranches.tsx
+// absorb/plugins/dsh-engine/workspace/client/ConversationBranches.tsx
 var import_jsx_runtime = require("react/jsx-runtime");
 var direction = "vertical";
 var labels3 = { primary: "\u4E3B\u7EBF", fork: "\u5206\u652F", side: "\u65C1\u652F" };
@@ -5787,7 +5787,7 @@ function ConversationBranches({ activeThreadId, onSelectThread }) {
   ] });
 }
 
-// plugins/dsh-engine/workspace/client/components/ConversationExportDialog.js
+// absorb/plugins/dsh-engine/workspace/client/components/ConversationExportDialog.js
 init_define_import_meta_env();
 var import_react15 = require("react");
 function ConversationExportDialog({
@@ -5796,10 +5796,12 @@ function ConversationExportDialog({
   conversationTitle = "\u65B0\u5BF9\u8BDD",
   answers = [],
   messageCount = null,
+  pdfAvailable = false,
   onClose,
   onExported
 }) {
   const [scope, setScope] = (0, import_react15.useState)("conversation");
+  const [format, setFormat] = (0, import_react15.useState)("docx");
   const [messageId, setMessageId] = (0, import_react15.useState)(answers[0]?.messageId ?? "");
   const [docTitle, setDocTitle] = (0, import_react15.useState)(conversationTitle);
   const [includeSources, setIncludeSources] = (0, import_react15.useState)(true);
@@ -5827,12 +5829,13 @@ function ConversationExportDialog({
       const req = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
       if (typeof req !== "function") throw new Error("runtime_bridge_unavailable");
       const res = await req(
-        "/v1/dsh/plugin-api/api/juscite-docs/export/conversation",
+        format === "md" ? "/v1/dsh/plugin-api/api/juscite-docs/export/conversation" : "/v1/dsh/plugin-api/api/juscite-docs/export-conversation",
         "POST",
         JSON.stringify({
           threadId,
           docTitle: String(docTitle || conversationTitle).trim() || "\u4F1A\u8BDD\u5E95\u7A3F",
           scope,
+          format,
           messageId: scope === "message" ? messageId : void 0,
           includeSources,
           includeThinkingTime: false,
@@ -5876,6 +5879,13 @@ function ConversationExportDialog({
       manyHint && (0, import_react15.createElement)("p", { role: "status" }, manyHint),
       (0, import_react15.createElement)("label", null, (0, import_react15.createElement)("input", { type: "checkbox", checked: includeSources, onChange: (e) => setIncludeSources(e.target.checked), disabled: busy }), "\u5305\u542B\u6765\u6E90\u6E05\u5355\uFF08\u4FDD\u7559\u539F\u5F15\u7528\u7F16\u53F7 [n]\uFF09"),
       (0, import_react15.createElement)(
+        "div",
+        { role: "radiogroup", "aria-label": "\u5BFC\u51FA\u683C\u5F0F", style: { display: "flex", gap: 12 } },
+        (0, import_react15.createElement)("label", null, (0, import_react15.createElement)("input", { type: "radio", name: "p06-export-format", checked: format === "docx", onChange: () => setFormat("docx"), disabled: busy }), "DOCX"),
+        (0, import_react15.createElement)("label", null, (0, import_react15.createElement)("input", { type: "radio", name: "p06-export-format", checked: format === "pdf", onChange: () => setFormat("pdf"), disabled: busy || !pdfAvailable }), pdfAvailable ? "PDF" : "PDF\uFF08\u5F53\u524D\u73AF\u5883\u672A\u5C31\u7EEA\uFF09"),
+        (0, import_react15.createElement)("label", null, (0, import_react15.createElement)("input", { type: "radio", name: "p06-export-format", checked: format === "md", onChange: () => setFormat("md"), disabled: busy }), "Markdown")
+      ),
+      (0, import_react15.createElement)(
         "select",
         { value: action, onChange: (e) => setAction(e.target.value), disabled: busy, "aria-label": "\u64CD\u4F5C\u6A21\u5F0F" },
         (0, import_react15.createElement)("option", { value: "export" }, "\u5BFC\u51FA\u4E3A\u65B0\u7A3F"),
@@ -5899,7 +5909,7 @@ function ConversationExportDialog({
   );
 }
 
-// plugins/dsh-engine/workspace/client/research-client.js
+// absorb/plugins/dsh-engine/workspace/client/research-client.js
 init_define_import_meta_env();
 var React12 = require("react");
 var h21 = React12.createElement;
@@ -6983,11 +6993,11 @@ function registerResearchWorkPage(props = {}) {
   return h21(P13W07ResearchPage, props);
 }
 
-// plugins/dsh-engine/workspace/client/intake-uploads.js
+// absorb/plugins/dsh-engine/workspace/client/intake-uploads.js
 init_define_import_meta_env();
 var import_react19 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/workspace/client/batch-convert.js
+// absorb/plugins/dsh-engine/workspace/client/batch-convert.js
 init_define_import_meta_env();
 var import_react17 = __toESM(require("react"), 1);
 var h22 = import_react17.default.createElement;
@@ -7142,7 +7152,7 @@ function BatchConvert({ items, call: call5, scope, disabled }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/WatermarkPanel.js
+// absorb/plugins/dsh-engine/workspace/client/WatermarkPanel.js
 init_define_import_meta_env();
 var import_react18 = __toESM(require("react"), 1);
 var h23 = import_react18.default.createElement;
@@ -7322,7 +7332,7 @@ function WatermarkPanel({ item, call: call5, refresh, download: download2 }) {
   );
 }
 
-// plugins/dsh-engine/workspace/client/intake-uploads.js
+// absorb/plugins/dsh-engine/workspace/client/intake-uploads.js
 var h24 = import_react19.default.createElement;
 var chunkSize = 1048576;
 var key = "juscite:intake-uploads";
@@ -7645,7 +7655,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
   );
 }
 
-// plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
+// absorb/plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
 init_define_import_meta_env();
 var import_react20 = require("react");
 var import_jsx_runtime3 = require("react/jsx-runtime");
@@ -7903,11 +7913,11 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
   ] });
 }
 
-// plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
+// absorb/plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
 init_define_import_meta_env();
 var import_react22 = require("react");
 
-// plugins/dsh-engine/workspace/client/voice/audio.ts
+// absorb/plugins/dsh-engine/workspace/client/voice/audio.ts
 init_define_import_meta_env();
 var RecordingError = class extends Error {
   constructor(kind) {
@@ -8125,13 +8135,13 @@ var Recording = class {
   }
 };
 
-// plugins/dsh-engine/workspace/client/voice/failure-text.ts
+// absorb/plugins/dsh-engine/workspace/client/voice/failure-text.ts
 init_define_import_meta_env();
 function failureText(failure, messages2) {
   return failure instanceof RecordingError ? String(messages2[failure.kind] ?? failure.kind) : messages2.failed({ message: failure instanceof Error ? failure.message : String(failure) });
 }
 
-// plugins/dsh-engine/workspace/client/voice/Waveform.tsx
+// absorb/plugins/dsh-engine/workspace/client/voice/Waveform.tsx
 init_define_import_meta_env();
 var import_react21 = require("react");
 var import_jsx_runtime4 = require("react/jsx-runtime");
@@ -8176,7 +8186,7 @@ function Waveform({ recording, label: label2 }) {
   )) });
 }
 
-// plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
+// absorb/plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
 var import_jsx_runtime5 = require("react/jsx-runtime");
 var voiceMessages = {
   dictate: "\u8BED\u97F3\u8F93\u5165",
@@ -8425,7 +8435,7 @@ function VoiceInput({
   ] });
 }
 
-// plugins/dsh-engine/workspace/client/voice/MicrophonePicker.tsx
+// absorb/plugins/dsh-engine/workspace/client/voice/MicrophonePicker.tsx
 init_define_import_meta_env();
 var import_react23 = require("react");
 var import_jsx_runtime6 = require("react/jsx-runtime");
@@ -8579,7 +8589,7 @@ function MicrophonePicker({ selected, onSelectDevice, createRecording }) {
   ] });
 }
 
-// plugins/dsh-engine/workspace/client/privilege-preflight.js
+// absorb/plugins/dsh-engine/workspace/client/privilege-preflight.js
 init_define_import_meta_env();
 var PRIVILEGE_PREFLIGHT_FACTORS = Object.freeze([
   { key: "client_identifiability", code: "a", label: "\u5BA2\u6237\u53EF\u8BC6\u522B\u6027", guide: "\u76F4\u63A5\u6807\u8BC6\uFF08\u516C\u53F8\u540D\u3001\u767B\u8BB0\u53F7\u3001\u4E2A\u4EBA\u59D3\u540D\u3001\u6848\u53F7\uFF09\u4E0E\u9A6C\u8D5B\u514B\uFF1A\u884C\u4E1A\u3001\u57CE\u5E02\u3001\u4E89\u8BAE\u91D1\u989D\u3001\u4E8B\u4EF6\u65E5\u671F\u7EC4\u5408\u80FD\u5426\u9501\u5B9A\u540C\u4E00\u5BA2\u6237\u3002" },
@@ -8750,7 +8760,7 @@ function composeAdoptedDraft({ derivedText, restoredText, adopted = false, title
   };
 }
 
-// plugins/dsh-engine/workspace/mentions-client.js
+// absorb/plugins/dsh-engine/workspace/mentions-client.js
 init_define_import_meta_env();
 var SAFE_URL_PREFIXES = ["/case/", "/doc/", "/evidence/", "/material/", "/note/", "/agent/"];
 var FILE_REF_RE = /^(?:\.\/|\.\.\/|\/|[A-Za-z]:\\|.*\.(?:pdf|docx?|xlsx?|pptx?|txt|md|png|jpe?g|csv|json)$)/i;
@@ -8988,7 +8998,7 @@ function attachMentionPicker(textarea, {
   };
 }
 
-// plugins/dsh-engine/workspace/client/workspace-client.js
+// absorb/plugins/dsh-engine/workspace/client/workspace-client.js
 var React16 = require("react");
 var h25 = React16.createElement;
 var { useState: useState29, useEffect: useEffect27, useRef: useRef22, useCallback: useCallback4 } = React16;
@@ -17244,16 +17254,15 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       )))
     );
   }
-  function ConversationExportTrigger({ threadId = "", conversationTitle = "\u5F53\u524D\u4F1A\u8BDD", answers = [] } = {}) {
+  function ConversationExportTrigger({ threadId = "", conversationTitle = "\u5F53\u524D\u4F1A\u8BDD", answers = [], label: label2 = "\u5BFC\u51FA\u4F1A\u8BDD", pdfAvailable = false } = {}) {
     const [open, setOpen] = useState29(false);
     return h25(
       "div",
-      { "data-p05-w22-export-trigger": true, style: { marginTop: 8 } },
-      h25("button", { type: "button", onClick: () => setOpen(true) }, "\u5BFC\u51FA\u5E95\u7A3F"),
-      h25(ConversationExportDialog, { open, threadId, conversationTitle, answers, onClose: () => setOpen(false) })
+      { "data-p05-w22-export-trigger": true, "data-p06-w53-export-trigger": true, style: { display: "inline-block" } },
+      h25("button", { type: "button", onClick: () => setOpen(true) }, label2),
+      h25(ConversationExportDialog, { open, threadId, conversationTitle, answers, pdfAvailable, onClose: () => setOpen(false) })
     );
   }
-  void ConversationExportTrigger;
   function DirectoryStatsAndMentionsPanel() {
     const [caseId, setCaseId] = useState29("");
     const [stats, setStats] = useState29(null);
@@ -17343,6 +17352,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       }, `[${it.type}] ${it.label}`)))
     );
   }
+  ctx.slots.register({ name: "application.toolbar", key: "workspace-export-conversation", id: "workspace-export-conversation", scope: "application", label: "\u5BFC\u51FA\u4F1A\u8BDD", order: 90 }, (props) => h25(ConversationExportTrigger, props || {}));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h25(ManagedMaterialsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-stats-mentions", id: "workspace-stats-mentions", scope: "application", category: "materials", label: "\u76EE\u5F55\u7EDF\u8BA1\u4E0E\u63D0\u53CA", order: 18 }, () => h25(DirectoryStatsAndMentionsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-ingestion-monitor", id: "workspace-ingestion-monitor", scope: "application", category: "materials", label: "\u6444\u53D6\u76D1\u89C6", order: 12 }, () => h25(IngestionMonitorTab));
@@ -17353,4 +17363,4 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
 } };
 var workspace_client_default = plugin;
 
-const __plugin=module.exports.default??module.exports;const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin="@juscite/dsh-workspace/client";style.textContent="/* plugins/dsh-engine/workspace/client/electronic-data-viewer.css */\n.jv-viewer {\n  margin: 18px 0;\n  padding: 18px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 8px;\n  background: var(--ds-surface-card, transparent);\n  color: var(--ds-text, inherit);\n  font: inherit;\n}\n.jv-viewer-head {\n  display: flex;\n  justify-content: space-between;\n  gap: 14px;\n  margin-bottom: 10px;\n}\n.jv-viewer-title {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 600;\n  overflow-wrap: anywhere;\n}\n.jv-viewer-muted {\n  margin: 6px 0;\n  font-size: 12px;\n  color: var(--ds-text-muted, #999);\n  overflow-wrap: anywhere;\n}\n.jv-viewer-error {\n  margin: 8px 0;\n  font-size: 12px;\n  color: var(--ds-danger, #d66);\n  overflow-wrap: anywhere;\n}\n.jv-viewer-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: end;\n  gap: 10px;\n  margin: 10px 0;\n}\n.jv-viewer-label {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  font-size: 12px;\n}\n.jv-viewer-select,\n.jv-viewer-input {\n  font: inherit;\n  font-size: 13px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 5px;\n  padding: 6px 9px;\n  min-width: 0;\n}\n.jv-viewer-input[type=search] {\n  min-width: 260px;\n}\n.jv-viewer-button {\n  font: inherit;\n  font-size: 12px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 5px;\n  padding: 6px 11px;\n  cursor: pointer;\n}\n.jv-viewer button:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n.jv-viewer :focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 2px;\n}\n.jv-viewer-columns {\n  font-size: 12px;\n  margin: 10px 0;\n}\n.jv-viewer-columns summary {\n  cursor: pointer;\n}\n.jv-viewer-column-choice {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  margin: 4px 12px 4px 0;\n}\n.jv-viewer-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 12px;\n  text-align: left;\n}\n.jv-viewer-table th,\n.jv-viewer-table td {\n  padding: 6px 8px;\n  border-bottom: 1px solid var(--ds-border, #444);\n  vertical-align: top;\n  overflow-wrap: anywhere;\n}\n.jv-viewer-table th {\n  font-weight: 600;\n}\n.jv-viewer-row-number {\n  color: var(--ds-text-muted, #999);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.jv-viewer td.jv-viewer-muted {\n  text-align: center;\n}\n\n/* plugins/dsh-engine/workspace/client/voice/VoiceInput.module.css */\n.VoiceInput_jv-trigger {\n  width: 28px;\n  padding: 0;\n  flex: none;\n  font: inherit;\n  color: inherit;\n  background: transparent;\n  border: 0;\n  border-radius: 6px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 28px;\n  cursor: pointer;\n}\n.VoiceInput_jv-trigger:hover:not(:disabled) {\n  background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.15));\n}\n.VoiceInput_jv-triggerAnchor {\n  display: inline-flex;\n  flex: none;\n}\n.VoiceInput_jv-capture-row {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n  min-height: 34px;\n}\n.VoiceInput_jv-round-button {\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border-radius: 50%;\n  corner-shape: round;\n  flex: none;\n  background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.18));\n  color: inherit;\n  font: inherit;\n  border: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .VoiceInput_jv-round-button:hover:not(:disabled) {\n    background: var(--ds-hover, var(--ds-surface-subtle, rgba(128, 128, 128, 0.25)));\n  }\n}\n.VoiceInput_jv-waveform {\n  display: block;\n  flex: 1;\n  width: 0;\n  height: 24px;\n  min-width: 24px;\n  color: var(--ds-text-muted, #999);\n}\n.VoiceInput_jv-activity-message {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n  color: var(--ds-text-muted, #999);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.VoiceInput_jv-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--ds-text-muted, #999);\n  animation: VoiceInput_jv-pulse 1.2s ease-in-out infinite;\n}\n@keyframes VoiceInput_jv-pulse {\n  0%, 100% {\n    opacity: 0.35;\n  }\n  50% {\n    opacity: 1;\n  }\n}\n.VoiceInput_jv-inline-action {\n  flex: none;\n  font: inherit;\n  font-size: 12px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n  padding: 5px 10px;\n  cursor: pointer;\n}\n.VoiceInput_jv-panel-picker {\n  flex: none;\n  font: inherit;\n  font-size: 12px;\n}\n.VoiceInput_jv-panel-picker summary {\n  cursor: pointer;\n  color: var(--ds-text-muted, #999);\n  list-style: none;\n  padding: 4px 8px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n}\n.VoiceInput_jv-panel-picker[open] summary {\n  color: var(--ds-text, inherit);\n}\n.VoiceInput_jv-panel-device-pop {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  right: 0;\n  z-index: 60;\n  min-width: 300px;\n  padding: 12px;\n  background: var(--ds-surface-card, #1c1c1e);\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 8px;\n  box-shadow: var(--ds-shadow-panel, 0 8px 24px rgba(0, 0, 0, 0.3));\n}\n.VoiceInput_jv-device-row,\n.VoiceInput_jv-panel-device-pop label {\n  display: grid;\n  font-size: 12px;\n}\n.VoiceInput_jv-device-row {\n  grid-template-columns: 64px minmax(120px, 240px);\n  align-items: center;\n  gap: 12px;\n}\n.VoiceInput_jv-device-row select {\n  font: inherit;\n  font-size: 12px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n  padding: 6px 10px;\n  background: transparent;\n  color: inherit;\n}\n.VoiceInput_jv-device-field {\n  position: relative;\n  display: block;\n  min-width: 0;\n}\n.VoiceInput_jv-device-field select {\n  width: 100%;\n}\n.VoiceInput_jv-device-field select.VoiceInput_jv-device-select-meter {\n  padding-right: 72px;\n}\n.VoiceInput_jv-device-meter {\n  position: absolute;\n  top: 50%;\n  right: 24px;\n  display: inline-flex;\n  transform: translateY(-50%);\n  pointer-events: none;\n}\n.VoiceInput_jv-device-error {\n  grid-column: 2;\n  min-width: 0;\n  color: var(--ds-danger, #d66);\n  overflow-wrap: anywhere;\n  font-size: 12px;\n}\n.VoiceInput_jv-input-level {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  flex: none;\n}\n.VoiceInput_jv-input-level > span {\n  width: 3px;\n  height: 12px;\n  border-radius: 1px;\n  background: var(--ds-border, #555);\n}\n.VoiceInput_jv-input-level > span[data-active=true] {\n  background: var(--ds-text, currentColor);\n}\n@media (max-width: 480px) {\n  .VoiceInput_jv-device-row,\n  .VoiceInput_jv-panel-device-pop label {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 6px;\n  }\n  .VoiceInput_jv-device-error {\n    grid-column: 1;\n  }\n}\n";document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};return __plugin;}});
+const __plugin=module.exports.default??module.exports;const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin="@juscite/dsh-workspace/client";style.textContent="/* absorb/plugins/dsh-engine/workspace/client/electronic-data-viewer.css */\n.jv-viewer {\n  margin: 18px 0;\n  padding: 18px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 8px;\n  background: var(--ds-surface-card, transparent);\n  color: var(--ds-text, inherit);\n  font: inherit;\n}\n.jv-viewer-head {\n  display: flex;\n  justify-content: space-between;\n  gap: 14px;\n  margin-bottom: 10px;\n}\n.jv-viewer-title {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 600;\n  overflow-wrap: anywhere;\n}\n.jv-viewer-muted {\n  margin: 6px 0;\n  font-size: 12px;\n  color: var(--ds-text-muted, #999);\n  overflow-wrap: anywhere;\n}\n.jv-viewer-error {\n  margin: 8px 0;\n  font-size: 12px;\n  color: var(--ds-danger, #d66);\n  overflow-wrap: anywhere;\n}\n.jv-viewer-controls {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: end;\n  gap: 10px;\n  margin: 10px 0;\n}\n.jv-viewer-label {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  font-size: 12px;\n}\n.jv-viewer-select,\n.jv-viewer-input {\n  font: inherit;\n  font-size: 13px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 5px;\n  padding: 6px 9px;\n  min-width: 0;\n}\n.jv-viewer-input[type=search] {\n  min-width: 260px;\n}\n.jv-viewer-button {\n  font: inherit;\n  font-size: 12px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 5px;\n  padding: 6px 11px;\n  cursor: pointer;\n}\n.jv-viewer button:disabled {\n  opacity: 0.45;\n  cursor: default;\n}\n.jv-viewer :focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: 2px;\n}\n.jv-viewer-columns {\n  font-size: 12px;\n  margin: 10px 0;\n}\n.jv-viewer-columns summary {\n  cursor: pointer;\n}\n.jv-viewer-column-choice {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  margin: 4px 12px 4px 0;\n}\n.jv-viewer-table {\n  width: 100%;\n  border-collapse: collapse;\n  font-size: 12px;\n  text-align: left;\n}\n.jv-viewer-table th,\n.jv-viewer-table td {\n  padding: 6px 8px;\n  border-bottom: 1px solid var(--ds-border, #444);\n  vertical-align: top;\n  overflow-wrap: anywhere;\n}\n.jv-viewer-table th {\n  font-weight: 600;\n}\n.jv-viewer-row-number {\n  color: var(--ds-text-muted, #999);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n}\n.jv-viewer td.jv-viewer-muted {\n  text-align: center;\n}\n\n/* absorb/plugins/dsh-engine/workspace/client/voice/VoiceInput.module.css */\n.VoiceInput_jv-trigger {\n  width: 28px;\n  padding: 0;\n  flex: none;\n  font: inherit;\n  color: inherit;\n  background: transparent;\n  border: 0;\n  border-radius: 6px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 28px;\n  cursor: pointer;\n}\n.VoiceInput_jv-trigger:hover:not(:disabled) {\n  background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.15));\n}\n.VoiceInput_jv-triggerAnchor {\n  display: inline-flex;\n  flex: none;\n}\n.VoiceInput_jv-capture-row {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  width: 100%;\n  min-width: 0;\n  min-height: 34px;\n}\n.VoiceInput_jv-round-button {\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border-radius: 50%;\n  corner-shape: round;\n  flex: none;\n  background: var(--ds-surface-subtle, rgba(128, 128, 128, 0.18));\n  color: inherit;\n  font: inherit;\n  border: 0;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n}\n@media (hover: hover) {\n  .VoiceInput_jv-round-button:hover:not(:disabled) {\n    background: var(--ds-hover, var(--ds-surface-subtle, rgba(128, 128, 128, 0.25)));\n  }\n}\n.VoiceInput_jv-waveform {\n  display: block;\n  flex: 1;\n  width: 0;\n  height: 24px;\n  min-width: 24px;\n  color: var(--ds-text-muted, #999);\n}\n.VoiceInput_jv-activity-message {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n  color: var(--ds-text-muted, #999);\n  overflow: hidden;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n.VoiceInput_jv-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--ds-text-muted, #999);\n  animation: VoiceInput_jv-pulse 1.2s ease-in-out infinite;\n}\n@keyframes VoiceInput_jv-pulse {\n  0%, 100% {\n    opacity: 0.35;\n  }\n  50% {\n    opacity: 1;\n  }\n}\n.VoiceInput_jv-inline-action {\n  flex: none;\n  font: inherit;\n  font-size: 12px;\n  color: inherit;\n  background: transparent;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n  padding: 5px 10px;\n  cursor: pointer;\n}\n.VoiceInput_jv-panel-picker {\n  flex: none;\n  font: inherit;\n  font-size: 12px;\n}\n.VoiceInput_jv-panel-picker summary {\n  cursor: pointer;\n  color: var(--ds-text-muted, #999);\n  list-style: none;\n  padding: 4px 8px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n}\n.VoiceInput_jv-panel-picker[open] summary {\n  color: var(--ds-text, inherit);\n}\n.VoiceInput_jv-panel-device-pop {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  right: 0;\n  z-index: 60;\n  min-width: 300px;\n  padding: 12px;\n  background: var(--ds-surface-card, #1c1c1e);\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 8px;\n  box-shadow: var(--ds-shadow-panel, 0 8px 24px rgba(0, 0, 0, 0.3));\n}\n.VoiceInput_jv-device-row,\n.VoiceInput_jv-panel-device-pop label {\n  display: grid;\n  font-size: 12px;\n}\n.VoiceInput_jv-device-row {\n  grid-template-columns: 64px minmax(120px, 240px);\n  align-items: center;\n  gap: 12px;\n}\n.VoiceInput_jv-device-row select {\n  font: inherit;\n  font-size: 12px;\n  border: 1px solid var(--ds-border, #444);\n  border-radius: 6px;\n  padding: 6px 10px;\n  background: transparent;\n  color: inherit;\n}\n.VoiceInput_jv-device-field {\n  position: relative;\n  display: block;\n  min-width: 0;\n}\n.VoiceInput_jv-device-field select {\n  width: 100%;\n}\n.VoiceInput_jv-device-field select.VoiceInput_jv-device-select-meter {\n  padding-right: 72px;\n}\n.VoiceInput_jv-device-meter {\n  position: absolute;\n  top: 50%;\n  right: 24px;\n  display: inline-flex;\n  transform: translateY(-50%);\n  pointer-events: none;\n}\n.VoiceInput_jv-device-error {\n  grid-column: 2;\n  min-width: 0;\n  color: var(--ds-danger, #d66);\n  overflow-wrap: anywhere;\n  font-size: 12px;\n}\n.VoiceInput_jv-input-level {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  flex: none;\n}\n.VoiceInput_jv-input-level > span {\n  width: 3px;\n  height: 12px;\n  border-radius: 1px;\n  background: var(--ds-border, #555);\n}\n.VoiceInput_jv-input-level > span[data-active=true] {\n  background: var(--ds-text, currentColor);\n}\n@media (max-width: 480px) {\n  .VoiceInput_jv-device-row,\n  .VoiceInput_jv-panel-device-pop label {\n    grid-template-columns: minmax(0, 1fr);\n    gap: 6px;\n  }\n  .VoiceInput_jv-device-error {\n    grid-column: 1;\n  }\n}\n";document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};return __plugin;}});

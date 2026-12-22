@@ -8907,7 +8907,104 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
       items.length > 0 && h('ul', null, items.map((item) => h('li', { key: item.id },
         h('a', { href: item.downloadPath, download: item.filename }, `${item.title}（r${item.revision}）`)))))
   }
-  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, CaseTemplateRenderPanel, PptxGeneratorPanel, apply(ctx) {
+  /* ── P06-W53（U0078/U0264/A0447）：折叠组卡（单卡直显/多卡折叠保计数与批量部分失败计数）+ 报告列选择器与本地 KV 偏好 ── */
+  const COLUMN_PREFS_PREFIX = 'juscite.docs.columns'
+  function columnPrefsKey(view = 'default', orgId = 'local') {
+    const clean = (s) => String(s || 'default').replace(/[^A-Za-z0-9._-]/g, '_')
+    return `${COLUMN_PREFS_PREFIX}.${clean(orgId)}.${clean(view)}`
+  }
+  function loadColumnPrefs({ view = 'default', orgId = 'local', allColumns = [], storage = null } = {}) {
+    const store = storage || (typeof window !== 'undefined' ? window.localStorage : null)
+    const fallback = Array.isArray(allColumns) ? [...allColumns] : []
+    if (!store || typeof store.getItem !== 'function') return fallback
+    try {
+      const raw = store.getItem(columnPrefsKey(view, orgId))
+      if (!raw) return fallback
+      const parsed = JSON.parse(raw)
+      if (!Array.isArray(parsed)) return fallback
+      const allowed = new Set(fallback)
+      // 过滤未知旧列，不崩
+      return parsed.filter((c) => allowed.has(c))
+    } catch {
+      // 坏 JSON 安全回退为全部列，不影响文书
+      return fallback
+    }
+  }
+  function saveColumnPrefs({ view = 'default', orgId = 'local', visibleColumns = [], storage = null } = {}) {
+    const store = storage || (typeof window !== 'undefined' ? window.localStorage : null)
+    const clean = Array.isArray(visibleColumns) ? [...new Set(visibleColumns.map(String))] : []
+    if (store && typeof store.setItem === 'function') {
+      store.setItem(columnPrefsKey(view, orgId), JSON.stringify(clean))
+    }
+    return clean
+  }
+  function renderColumnSelector({
+    isOpen = true,
+    view = 'default',
+    orgId = 'local',
+    allColumns = [],
+    columnLabels = {},
+    visibleColumns,
+    storage = null,
+    onApply,
+    onClose,
+  } = {}) {
+    const current = Array.isArray(visibleColumns)
+      ? visibleColumns.filter((c) => allColumns.includes(c))
+      : loadColumnPrefs({ view, orgId, allColumns, storage })
+    const allHidden = allColumns.length > 0 && current.length === 0
+    const toggle = (col) => {
+      const next = current.includes(col) ? current.filter((c) => c !== col) : [...current, col]
+      saveColumnPrefs({ view, orgId, visibleColumns: next, storage })
+      onApply?.(next)
+    }
+    const restoreAll = () => {
+      const next = [...allColumns]
+      saveColumnPrefs({ view, orgId, visibleColumns: next, storage })
+      onApply?.(next)
+    }
+    if (!isOpen) return null
+    return h('div', { className: 'jd-p06-w53-col-selector', 'data-p06-w53-column-selector': view, 'data-org-id': orgId, role: 'dialog', 'aria-label': '选择显示列' },
+      h('div', { className: 'jd-col-list' }, allColumns.map((col) => h('label', { key: col, style: { display: 'flex', gap: 6, alignItems: 'center' } },
+        h('input', { type: 'checkbox', checked: current.includes(col), onChange: () => toggle(col), 'aria-label': columnLabels[col] || col }),
+        h('span', null, columnLabels[col] || col)))),
+      h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
+        allHidden && h('button', { type: 'button', 'data-p06-w53-restore-columns': '1', onClick: restoreAll }, '恢复全部列'),
+        h('button', { type: 'button', onClick: () => { saveColumnPrefs({ view, orgId, visibleColumns: current, storage }); onApply?.(current); onClose?.() } }, '应用')))
+  }
+  function renderEditCardsGroup({
+    groupId = 'group-1',
+    cards = [],
+    summary = '',
+    collapsed = false,
+    batchResult = null,
+    onToggle,
+    onBulkAccept,
+    onBulkReject,
+    renderCard,
+  } = {}) {
+    const list = Array.isArray(cards) ? cards : []
+    if (list.length === 0) return null
+    // 单卡不套组，直接显示（mike EditCardsSectionUI.tsx 语义）
+    if (list.length === 1) {
+      return typeof renderCard === 'function' ? renderCard(list[0], 0) : h('div', { 'data-edit-card': list[0]?.id || 'single' }, list[0]?.excerpt || String(list[0]?.id || ''))
+    }
+    const headerSummary = summary || `${list.length} 项修订建议`
+    const batchText = batchResult && typeof batchResult.total === 'number'
+      ? `已处理 ${batchResult.done ?? 0}/${batchResult.total}${batchResult.conflicts ? `（${batchResult.conflicts} 冲突保留）` : ''}`
+      : null
+    return h('section', { className: 'jd-p06-w53-edit-group', 'data-p06-w53-edit-group': groupId, 'data-collapsed': String(Boolean(collapsed)), 'data-card-count': String(list.length) },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+        h('strong', null, headerSummary),
+        batchText && h('span', { 'data-batch-summary': '1' }, batchText),
+        h('button', { type: 'button', 'aria-expanded': String(!collapsed), onClick: () => onToggle?.(groupId, !collapsed) }, collapsed ? '展开' : '折叠'),
+        onBulkAccept && h('button', { type: 'button', onClick: () => onBulkAccept(groupId, list) }, '全部接受'),
+        onBulkReject && h('button', { type: 'button', onClick: () => onBulkReject(groupId, list) }, '全部拒绝')),
+      !collapsed && h('div', { className: 'jd-p06-w53-edit-group-body' }, list.map((c, idx) =>
+        typeof renderCard === 'function' ? renderCard(c, idx) : h('div', { key: c?.id || idx, 'data-edit-card': c?.id || String(idx) }, c?.excerpt || String(c?.id || '')))))
+  }
+
+  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, CaseTemplateRenderPanel, PptxGeneratorPanel, renderEditCardsGroup, loadColumnPrefs, saveColumnPrefs, renderColumnSelector, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css + '\n' + ANNOTATION_VIEW_CSS; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

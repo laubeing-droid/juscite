@@ -8,7 +8,8 @@
  *   - 新增 `assembleConversationMarkdown` 纯装配入口供 docs 导出路由 `POST /api/juscite-docs/export/conversation` 调用
  *   - 保留原失败清理半成品语义（`AbortSignal` 中断或写盘异常时不留半稿）
  */
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname } from 'node:path';
 import {
     MAX_CONVERSATION_EXPORT_CHARS,
@@ -129,11 +130,27 @@ export async function exportConversation(input, deps = {}) {
     if (deps.signal?.aborted) {
         throw Object.assign(new Error('导出已取消，未落半稿'), { code: 'export_cancelled', aborted: true });
     }
+    // P06-W53（A0980）：修复原写失败 rm 旧目标风险——
+    // 1) 同名已存在且未显式 confirmOverwrite 时直接具名拒覆盖（旧文件逐字不变）；
+    // 2) 先写同目录临时文件，写失败/取消只删本次临时文件，绝不 rm 旧目标；
+    // 3) 写入且未取消后原子 rename。
+    if (existsSync(input.targetPath) && input.confirmOverwrite !== true && input.allowOverwrite !== true) {
+        throw Object.assign(new Error('导出目标文件已存在，未覆盖旧文件，请明确确认替换'), { code: 'export_target_exists', status: 409 });
+    }
+    const tmpPath = `${input.targetPath}.${randomUUID()}.tmp`;
     try {
-        writeFileSync(input.targetPath, payload);
+        if (typeof deps.writeFile === 'function') {
+            await deps.writeFile(tmpPath, payload);
+        } else {
+            writeFileSync(tmpPath, payload);
+        }
+        if (deps.signal?.aborted) {
+            throw Object.assign(new Error('导出已取消，未落半稿'), { code: 'export_cancelled', aborted: true });
+        }
+        renameSync(tmpPath, input.targetPath);
     } catch (error) {
-        if (existsSync(input.targetPath)) {
-            try { rmSync(input.targetPath, { force: true }); } catch { /* 清理失败不掩盖原始错误 */ }
+        if (existsSync(tmpPath)) {
+            try { rmSync(tmpPath, { force: true }); } catch { /* 清理临时文件失败不掩盖原始错误 */ }
         }
         throw error;
     }
