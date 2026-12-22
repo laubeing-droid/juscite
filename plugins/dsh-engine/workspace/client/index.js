@@ -12105,6 +12105,19 @@ function BackupPage({ mode } = {}) {
           }),
           button13("\u5237\u65B0\u4F20\u8F93\u5217\u8868", () => {
             void homeRequest("juscite-workspace/transfers/list").then((v) => setNotice("\u4F20\u8F93\u6761\u76EE\uFF1A" + (v.items?.length ?? 0) + " \u9879")).catch((e) => setError(e.message));
+          }),
+          button13("\u5237\u65B0\u4E0B\u8F7D\u72B6\u6001", () => {
+            void homeRequest("juscite-workspace/transfers/status").then((v) => setNotice("\u4E0B\u8F7D\u72B6\u6001\uFF1A" + (v.items?.length ?? 0) + " \u9879" + (v.items?.[0] ? " \xB7 " + v.items[0].status : ""))).catch((e) => setError(e.message));
+          }),
+          button13("\u53D6\u6D88\u6700\u8FD1\u4E0B\u8F7D", () => {
+            void homeRequest("juscite-workspace/transfers/status").then((v) => {
+              const active = (v.items || []).find((i) => ["preparing", "downloading", "writing"].includes(i.status));
+              if (!active) {
+                setNotice("\u5F53\u524D\u65E0\u8FDB\u884C\u4E2D\u7684\u4E0B\u8F7D\u4EFB\u52A1");
+                return;
+              }
+              return homeRequest("juscite-workspace/transfers/cancel", { id: active.id }).then(() => setNotice("\u5DF2\u8BF7\u6C42\u53D6\u6D88\u4E0B\u8F7D\uFF1A" + active.id));
+            }).catch((e) => setError(e.message));
           })
         )
       ),

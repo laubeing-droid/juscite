@@ -6091,3 +6091,14 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `probes/absorb-P03.suite.mjs`（末尾追加 `section('P03-W53', ...)`）。
 - 依赖说明：`pdf-lib@1.17.1` 已存在于仓内 `plugins/dsh-engine/viz/node_modules/pdf-lib`，但本机离线未向 `docs/node_modules` 安装 `pdf-lib`/`@pdf-lib/fontkit`/`react-signature-canvas`；真实 PDF 盖章与中文字体渲染由随包 Python `pymupdf 1.28.2` + `pypdf 6.16.1` + `Pillow 12.3.0` 执行（零联网）。
 - 未验证边界：真实 Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实 `react-signature-canvas` 浏览器手绘交互、AGPL-3.0 对外分发法务核查照实保留 `NOT_RUN`。
+
+
+## P10-W59 材料下载与 OCR 入口加固：逐跳 HTTPS 下载管理、离线 socket 守卫、OCR worker 协议（A1079 主项 / A0660、U0042）（2026-12-23）
+
+- **juscite-desktop-helpers阅卷-261205-v1.1.13（UNLICENSED / NONE，沿用 P13-W05 已落盘原件，不得改标 MIT）**：
+  - 复用 `plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/*`（`constants.cjs`、`download-checkpoint.cjs`、`download-failure.cjs`、`download-manager.cjs`、`download-relocation.cjs`、`download-resolver.cjs`、`download-stream.cjs`、`download-target.cjs`、`net.cjs`、`state.cjs`）。
+  - 改造：`download-stream.cjs` 增加逐跳 `outboundGate` 校验（初始 URL 与每次 301/302/303/307/308 重定向均强制校验 HTTPS 与出站闸）、可注入 `fetch` 与 `onAuthExpired` 钩子；`transfers.js` 补 `create`/`status`/`cancel` 路由及单 `sourceId` 15s 授权刷新超时与临时件清理（复用 `download-resolver.cjs` 的 `requestDownloadUrl`/`resolveDownloadUrl`）。
+- **LegalTech CC v1.4.1（MIT，Copyright (c) 2026 whatcccup，SHA-256 7f89c91796da1dd007ab42ae8909390894d24a5a72889712cc90deb492c79dcc）**：
+  - 移植 `_support/tool/contract_sensitive_detector.py:2647-2686` 的 `enforce_loopback_only` / `enforce_offline` 至 `plugins/dsh-engine/workspace/intake-document-worker.py`（补覆盖 `socket.socket.{connect,connect_ex,sendto}`、`socket.socket`、`create_connection`、`getaddrinfo`），并加 `activate_network_guard`（仅允许 `offline` / `loopback` 闭集，缺省 `offline`，仅当前子进程生效，不提供白名单 patch）。
+- **U0042（复用现实现）**：不复活 `opencode.exe` / `redaction-ocr.exe`；`intake-document.js` 补 `network_mode` 透传校验、`stderr` 尾部捕获、坏 JSON / 非零退出具名失败、`SIGKILL` / `taskkill /T /F` 真停子进程；`intake-document-worker.py` 缺模型错误附带 `resourcePath` 指向本机离线 OCR 资源目录。
+- **未验证边界**：真实外部 HTTPS/OSS 预签端点联调、真实 Electron/EXE `safeStorage` 与 UI 启停打开、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、native/任意命令级网络隔离（仅覆盖 Python sockets）、desktop-helpers阅卷 UNLICENSED 对外发布授权复核均如实记 `NOT_RUN`。

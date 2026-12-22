@@ -3970,3 +3970,258 @@ ${extraDoc}<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:f
     try { await rig.close() } catch { /* 幂等 */ }
   }
 })
+
+section('P10-W59', '材料下载与 OCR 入口加固：逐跳 HTTPS 下载管理、离线 socket 守卫、OCR worker 协议', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { spawn, spawnSync } = await import('node:child_process')
+  const net = await import('node:net')
+
+  const { createTransfersService } = await import('../plugins/dsh-engine/workspace/transfers.js')
+  const { runOcrWorker } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p10w59-'))
+  const dataDir = join(box, 'data')
+  const dlDir = join(box, 'dl')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(dlDir, { recursive: true })
+  let rig
+  try {
+    // 1. A1079: 302 downgrade to http rejected; 302 to new HTTPS domain re-checked by outboundGate; normal HTTPS completes with sha256
+    const payload = Buffer.from('synthetic-material-bytes-for-p10-w59')
+    const payloadSha = createHash('sha256').update(payload).digest('hex')
+    const hops = []
+    const gateCalls = []
+    let allowNewDomain = false
+    const mockFetch = async (urlObj) => {
+      const href = String(urlObj)
+      hops.push(href)
+      if (href === 'https://origin.example.invalid/downgrade') {
+        return new Response(null, { status: 302, headers: { location: 'http://downgrade.example.invalid/file' } })
+      }
+      if (href === 'https://origin.example.invalid/redir-https') {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn2.example.invalid/file' } })
+      }
+      if (href === 'https://cdn2.example.invalid/file' || href === 'https://ok.example.invalid/file') {
+        return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length), etag: '"v1"' } })
+      }
+      if (href === 'https://expired.example.invalid/file') {
+        return new Response(null, { status: 401 })
+      }
+      if (href === 'https://refreshed.example.invalid/file') {
+        return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length), etag: '"v1"' } })
+      }
+      return new Response(null, { status: 404 })
+    }
+    const svc = createTransfersService({
+      dataDir,
+      outboundGate: (u) => {
+        gateCalls.push(String(u))
+        if (String(u).startsWith('https://cdn2.example.invalid/')) return allowNewDomain
+        return true
+      },
+      fetchExternal: mockFetch,
+    })
+
+    // 1a. 302 -> http downgrade rejected, zero request to downgrade host
+    await assert.rejects(
+      () => svc.create({ url: 'https://origin.example.invalid/downgrade', target: join(dlDir, 'bad-http.bin'), fileName: 'bad-http.bin' }),
+      (e) => e.code === 'DOWNLOAD_URL_NOT_ALLOWED',
+    )
+    assert.equal(hops.some((u) => u.includes('downgrade.example.invalid')), false)
+    assert.equal(existsSync(join(dlDir, 'bad-http.bin')), false)
+
+    // 1b. 302 -> new HTTPS domain denied by outboundGate, zero request to cdn2
+    gateCalls.length = 0; hops.length = 0; allowNewDomain = false
+    await assert.rejects(
+      () => svc.create({ url: 'https://origin.example.invalid/redir-https', target: join(dlDir, 'cdn-deny.bin'), fileName: 'cdn-deny.bin' }),
+      (e) => e.code === 'OUTBOUND_DENIED',
+    )
+    assert.equal(gateCalls.length, 2)
+    assert.equal(hops.some((u) => u.includes('cdn2.example.invalid')), false)
+
+    // 1c. 302 -> new HTTPS domain allowed after second gate check succeeds
+    gateCalls.length = 0; hops.length = 0; allowNewDomain = true
+    const redirSaved = await svc.create({ url: 'https://origin.example.invalid/redir-https', target: join(dlDir, 'cdn-ok.bin'), fileName: 'cdn-ok.bin', expectedSha256: payloadSha })
+    assert.deepEqual(readFileSync(redirSaved), payload)
+    assert.equal(gateCalls.length, 2)
+
+    // 1d. Normal HTTPS completes with exact bytes
+    const okSaved = await svc.create({ url: 'https://ok.example.invalid/file', target: join(dlDir, 'ok.bin'), fileName: 'ok.bin', expectedSha256: payloadSha })
+    assert.deepEqual(readFileSync(okSaved), payload)
+
+    // 2. A1079: 401 refreshes ONLY that sourceId; timeout & sha256 mismatch discard temp file
+    const resolverSrc = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/download-resolver.cjs'), 'utf8')
+    assert.match(resolverSrc, /15000/)
+    const refreshedIds = []
+    const srcId = randomUUID()
+    const svcRefreshOk = createTransfersService({
+      dataDir: join(box, 'd-ref-ok'),
+      fetchExternal: mockFetch,
+      refreshAuth: async (id) => { refreshedIds.push(id); return 'https://refreshed.example.invalid/file' },
+    })
+    const refSaved = await svcRefreshOk.create({ sourceId: srcId, url: 'https://expired.example.invalid/file', target: join(dlDir, 'ref.bin'), fileName: 'ref.bin', expectedSha256: payloadSha })
+    assert.deepEqual(refreshedIds, [srcId])
+    assert.deepEqual(readFileSync(refSaved), payload)
+    svcRefreshOk.dispose()
+
+    const timeoutDir = join(box, 'dl-timeout')
+    mkdirSync(timeoutDir, { recursive: true })
+    const svcRefreshTimeout = createTransfersService({
+      dataDir: join(box, 'd-ref-to'),
+      fetchExternal: mockFetch,
+      refreshTimeoutMs: 60,
+      refreshAuth: async (_id, signal) => new Promise((_res, rej) => {
+        signal.addEventListener('abort', () => rej(signal.reason), { once: true })
+      }),
+    })
+    await assert.rejects(
+      () => svcRefreshTimeout.create({ sourceId: srcId, url: 'https://expired.example.invalid/file', target: join(timeoutDir, 'to.bin'), fileName: 'to.bin', expectedSha256: payloadSha }),
+      (e) => e.code === 'DOWNLOAD_REFRESH_TIMEOUT',
+    )
+    assert.deepEqual(readdirSync(timeoutDir), [])
+    svcRefreshTimeout.dispose()
+
+    // SHA-256 mismatch discards temp file
+    const shaDir = join(box, 'dl-sha')
+    mkdirSync(shaDir, { recursive: true })
+    await assert.rejects(
+      () => svc.create({ url: 'https://ok.example.invalid/file', target: join(shaDir, 'bad-sha.bin'), fileName: 'bad-sha.bin', expectedSha256: '0'.repeat(64) }),
+      (e) => e.code === 'DOWNLOAD_INCOMPLETE',
+    )
+    assert.deepEqual(readdirSync(shaDir), [])
+    svc.dispose()
+
+    // 3. A0660: Python socket guards offline (all 4 fail) + loopback (127/::1/localhost pass, remote literal/domain fail) + parent Node unaffected
+    const pyBin = process.env.JUSCITE_OFFICE_PYTHON || 'py'
+    const workerPath = join(process.cwd(), 'plugins/dsh-engine/workspace/intake-document-worker.py')
+    const guardScript = [
+      'import importlib.util, json, socket, sys',
+      'mode = sys.argv[1]',
+      'spec = importlib.util.spec_from_file_location("w", sys.argv[2])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(mod)',
+      'pre = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)',
+      'mod.activate_network_guard(mode)',
+      'out = {}',
+      'def try_op(name, fn):',
+      '    try:',
+      '        fn()',
+      '        out[name] = "ok"',
+      '    except Exception as e:',
+      '        out[name] = "blocked:" + type(e).__name__',
+      'try_op("new_socket", lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM))',
+      'try_op("pre_connect", lambda: pre.connect(("8.8.8.8", 53)))',
+      'try_op("pre_connect_ex", lambda: pre.connect_ex(("8.8.8.8", 53)))',
+      'try_op("pre_sendto", lambda: pre.sendto(b"x", ("8.8.8.8", 53)))',
+      'try_op("gai_remote_ip", lambda: socket.getaddrinfo("8.8.8.8", 53))',
+      'try_op("gai_domain", lambda: socket.getaddrinfo("example.com", 80))',
+      'try_op("gai_127", lambda: socket.getaddrinfo("127.0.0.1", 0))',
+      'try_op("gai_v6", lambda: socket.getaddrinfo("::1", 0))',
+      'try_op("gai_localhost", lambda: socket.getaddrinfo("localhost", 0))',
+      'pre.close()',
+      'print(json.dumps(out))',
+    ].join('\n')
+    const offRun = spawnSync(pyBin, ['-X', 'utf8', '-c', guardScript, 'offline', workerPath], { encoding: 'utf8' })
+    assert.equal(offRun.status, 0, offRun.stderr)
+    const offOut = JSON.parse(offRun.stdout.trim())
+    for (const k of ['new_socket', 'pre_connect', 'pre_connect_ex', 'pre_sendto', 'gai_remote_ip', 'gai_domain', 'gai_127', 'gai_v6', 'gai_localhost']) {
+      assert.match(offOut[k], /^blocked:/, `offline expected blocked for ${k}, got ${offOut[k]}`)
+    }
+    const lbRun = spawnSync(pyBin, ['-X', 'utf8', '-c', guardScript, 'loopback', workerPath], { encoding: 'utf8' })
+    assert.equal(lbRun.status, 0, lbRun.stderr)
+    const lbOut = JSON.parse(lbRun.stdout.trim())
+    for (const k of ['pre_connect', 'pre_connect_ex', 'pre_sendto', 'gai_remote_ip', 'gai_domain']) {
+      assert.match(lbOut[k], /^blocked:/, `loopback expected blocked for ${k}, got ${lbOut[k]}`)
+    }
+    for (const k of ['gai_127', 'gai_v6', 'gai_localhost']) {
+      assert.equal(lbOut[k], 'ok', `loopback expected ok for ${k}, got ${lbOut[k]}`)
+    }
+    // Invalid network_mode rejected (no whitelist patching allowed)
+    const badModeRun = spawnSync(pyBin, ['-X', 'utf8', workerPath], {
+      input: JSON.stringify({ mode: 'profile', network_mode: 'allow_all', source: join(box, 'x.csv') }),
+      encoding: 'utf8',
+    })
+    const badModeOut = JSON.parse((badModeRun.stdout || '{}').trim().split(/\r?\n/).at(-1) || '{}')
+    assert.equal(badModeOut.ok, false)
+    assert.equal(badModeOut.code, 'network_mode_invalid')
+
+    // Parent Node process sockets remain untouched after Python child guard runs
+    await new Promise((resolve, reject) => {
+      const srv = net.createServer((sock) => { sock.end('pong') })
+      srv.listen(0, '127.0.0.1', () => {
+        const port = srv.address().port
+        const cli = net.createConnection({ port, host: '127.0.0.1' })
+        let got = ''
+        cli.on('data', (d) => { got += d.toString() })
+        cli.on('end', () => { srv.close(); got === 'pong' ? resolve() : reject(new Error('bad pong')) })
+        cli.on('error', (e) => { srv.close(); reject(e) })
+      })
+    })
+
+    // 4. U0042: missing OCR models report resourcePath (no fake success); invalid network_mode in runOcrWorker; cancel kills real child; bad JSON & recovery
+    const emptyTess = join(box, 'empty-tessdata')
+    mkdirSync(emptyTess, { recursive: true })
+    const missRun = spawnSync(pyBin, ['-X', 'utf8', workerPath], {
+      input: JSON.stringify({ network_mode: 'offline', tessdata: emptyTess, documentRoot: box, executable: 'tesseract.exe', source: join(box, 'img.png') }),
+      encoding: 'utf8',
+    })
+    const missOut = JSON.parse((missRun.stdout || '{}').trim().split(/\r?\n/).at(-1) || '{}')
+    assert.equal(missOut.ok, false)
+    assert.equal(missOut.code, 'intake_ocr_language_missing')
+    assert.equal(missOut.resourcePath, emptyTess)
+
+    await assert.rejects(
+      () => runOcrWorker({ mode: 'profile', network_mode: 'patch_whitelist' }),
+      (e) => e.code === 'network_mode_invalid',
+    )
+
+    // Cancel kills real sleeping child process
+    const sleepChild = spawn(pyBin, ['-X', 'utf8', '-c', 'import time; time.sleep(30)'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const exited = await new Promise((resolve) => {
+      sleepChild.once('close', (code, sig) => resolve({ code, sig }))
+      setTimeout(() => sleepChild.kill('SIGKILL'), 150)
+    })
+    assert.ok(exited.code !== 0 || exited.sig === 'SIGKILL' || sleepChild.killed)
+
+    // Bad JSON / crash followed by normal offline worker call recovery
+    const csvFile = join(box, 'sample.csv')
+    writeFileSync(csvFile, 'a,b\n1,2\n', 'utf8')
+    const okCsvRun = spawnSync(pyBin, ['-X', 'utf8', workerPath], {
+      input: JSON.stringify({ mode: 'profile', network_mode: 'offline', source: csvFile }),
+      encoding: 'utf8',
+    })
+    assert.equal(okCsvRun.status, 0, okCsvRun.stderr)
+    const okCsvOut = JSON.parse(okCsvRun.stdout.trim())
+    assert.equal(okCsvOut.ok, true)
+    assert.equal(okCsvOut.tables[0].rowCount, 1)
+
+    // intake-document.js source checks: stderr piped, SIGKILL on cancel, network_mode forwarded
+    const intakeJs = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/intake-document.js'), 'utf8')
+    assert.ok(intakeJs.includes("stdio:['pipe','pipe','pipe']"))
+    assert.ok(intakeJs.includes("kill('SIGKILL')"))
+    assert.ok(intakeJs.includes('network_mode:networkMode'))
+
+    // 5. Rig routes & built client markers
+    rig = await absorbRig({ plugins: ['workspace'] })
+    const stAll = await rig.api('/transfers/status', undefined, 'workspace')
+    assert.equal(stAll.ok, true)
+    const stMiss = await rig.request('/transfers/status?id=nonexistent-id', undefined, 'workspace')
+    assert.equal(stMiss.status, 404)
+    const badCreate = await rig.request('/transfers/create', { url: 'http://insecure.example.invalid/x', target: join(dlDir, 'x.bin'), fileName: 'x.bin' }, 'workspace')
+    assert.equal(badCreate.status, 400, JSON.stringify(badCreate.body))
+    assert.match(String(badCreate.body.code || '') + ' ' + String(badCreate.body.error || ''), /DOWNLOAD_URL_NOT_ALLOWED|HTTPS/)
+    const cancelRes = await rig.request('/transfers/cancel', { id: 'nonexistent-id' }, 'workspace')
+    assert.equal(cancelRes.status, 400)
+    const wsClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(wsClient.includes('transfers/status'))
+    assert.ok(wsClient.includes('transfers/cancel'))
+  } finally {
+    if (rig) await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

@@ -330,8 +330,80 @@ def document_layout(request):
         blocks.append(block)
     return {'ok': True, 'layout': 'docling', 'structureBlocks': blocks}
 
+# P10-W59 (A0660): 进程级 socket 离线守卫双档
+# 来源：LegalTech CC v1.4.1 _support/tool/contract_sensitive_detector.py:2647-2686
+# 许可：MIT, Copyright (c) 2026 whatcccup
+# 仅对当前 Python worker 子进程生效，不影响父 Node 进程；不接受白名单 patch 参数。
+def enforce_loopback_only():
+    import socket, ipaddress
+    if getattr(socket, '_contract_loopback_guard', False):
+        return
+    connect, connect_ex, getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
+    sendto = socket.socket.sendto
+    def allowed(address):
+        if not isinstance(address, (tuple, list)) or not address:
+            return False
+        host = address[0]
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return isinstance(host, str) and host.lower() == 'localhost'
+    def safe_connect(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and not allowed(address):
+            raise RuntimeError('合同处理进程禁止外部网络连接')
+        return connect(sock, address)
+    def safe_connect_ex(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and not allowed(address):
+            raise RuntimeError('合同处理进程禁止外部网络连接')
+        return connect_ex(sock, address)
+    def safe_getaddrinfo(host, port, *args, **kwargs):
+        if host is not None and not allowed((host, port)):
+            raise RuntimeError('合同处理进程禁止外部DNS查询')
+        return getaddrinfo(host, port, *args, **kwargs)
+    def safe_sendto(sock, data, *args):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and not allowed(args[-1]):
+            raise RuntimeError('合同处理进程禁止外部UDP发送')
+        return sendto(sock, data, *args)
+    socket.socket.sendto = safe_sendto
+    socket.socket.connect = safe_connect
+    socket.socket.connect_ex = safe_connect_ex
+    socket.getaddrinfo = safe_getaddrinfo
+    socket._contract_loopback_guard = True
+
+
+def enforce_offline() -> None:
+    """禁用 socket，任何联网尝试立即抛错 —— 从机制层面保证不外传。"""
+    import socket
+
+    def _deny(*_a, **_k):
+        raise RuntimeError("离线模式已开启：本工具禁止任何网络连接")
+
+    # 覆盖已创建 socket 的实例方法，并封死新建/连接/DNS 解析入口
+    socket.socket.connect = _deny        # type: ignore[assignment]
+    socket.socket.connect_ex = _deny     # type: ignore[assignment]
+    socket.socket.sendto = _deny         # type: ignore[assignment]
+    socket.socket = _deny                # type: ignore[assignment]
+    socket.create_connection = _deny     # type: ignore[assignment]
+    socket.getaddrinfo = _deny           # type: ignore[assignment]
+
+
+def activate_network_guard(network_mode=None):
+    mode = 'offline' if network_mode is None else network_mode
+    if mode not in ('offline', 'loopback'):
+        raise ValueError(f'network_mode_invalid:{mode}')
+    if mode == 'offline':
+        enforce_offline()
+    else:
+        enforce_loopback_only()
+    return mode
+
+
 def main():
     request = json.load(sys.stdin)
+    try:
+        activate_network_guard(request.get('network_mode'))
+    except ValueError:
+        return {'ok': False, 'code': 'network_mode_invalid', 'message': '仅允许预定义的 offline 或 loopback 网络模式'}
     mode = request.get("mode")
     if '--layout' in sys.argv or mode == 'document_layout':
         return document_layout(request)
@@ -435,7 +507,8 @@ def main():
         return citation_extract(request)
     tessdata = Path(request['tessdata'])
     if not all((tessdata / (lang + '.traineddata')).is_file() for lang in ('chi_sim', 'eng')):
-        return {'ok': False, 'code': 'intake_ocr_language_missing', 'message': '本机OCR简体中文或英文模型缺失，请修复安装；未回退其他语言或联网模型'}
+        return {'ok': False, 'code': 'intake_ocr_language_missing', 'resourcePath': str(tessdata),
+                'message': f'本机OCR简体中文或英文模型缺失（离线资源目录：{tessdata}），请修复安装；未回退其他语言或联网模型'}
     sys.path.insert(0, str(Path(request['documentRoot']).parent))
     import pytesseract
     pytesseract.pytesseract.tesseract_cmd = request['executable']
@@ -480,9 +553,10 @@ def main():
             'pages_structure': result.pages, 'pages_payload': result.pages, 'parser_version': parserVersion(result)}
 
 
-try:
-    response = main()
-except Exception:
-    response = {'ok': False, 'code': 'intake_ocr_failed', 'message': '本机OCR运行环境或文档解析失败，请核对源文件及安装；未调用联网模型'}
-print(json.dumps(response, ensure_ascii=False))
-raise SystemExit(0 if response['ok'] else 1)
+if __name__ == '__main__':
+    try:
+        response = main()
+    except Exception:
+        response = {'ok': False, 'code': 'intake_ocr_failed', 'message': '本机OCR运行环境或文档解析失败，请核对源文件及安装；未调用联网模型'}
+    print(json.dumps(response, ensure_ascii=False))
+    raise SystemExit(0 if response['ok'] else 1)

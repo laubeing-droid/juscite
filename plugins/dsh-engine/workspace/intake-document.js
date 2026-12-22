@@ -54,6 +54,8 @@ export async function runOcrWorker(request,{signal,onPage}={}){
  const streaming=request.mode==='ocr_pages'
  const inspecting=request.mode==='intake_probe'
  const layoutMode=request.mode==='document_layout'||request.layout==='docling'
+ const networkMode=request.network_mode===undefined?'offline':request.network_mode
+ if(!['offline','loopback'].includes(networkMode))throw failure('network_mode_invalid','仅允许预定义的 offline 或 loopback 网络模式',400)
  signal?.throwIfAborted()
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
@@ -80,18 +82,20 @@ export async function runOcrWorker(request,{signal,onPage}={}){
     PADDLE_PDX_CACHE_HOME:directory,PADDLE_HOME:directory,HF_HUB_OFFLINE:'1',FLAGS_allocator_strategy:'auto_growth',OMP_NUM_THREADS:'1'})
   const run=()=>new Promise((resolve,reject)=>{
    const workerArgs=['-I','-B','-X','utf8',worker,...(layoutMode?['--layout','docling']:[])]
-   const child=spawn(paddle?assets.python:runtime.python,workerArgs,{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
-   let stdout='',startError,stopping,timedOut=false
+   const child=spawn(paddle?assets.python:runtime.python,workerArgs,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:environment,cwd:directory})
+   let stdout='',stderrTail='',startError,stopping,timedOut=false
+   child.stderr.setEncoding('utf8')
+   child.stderr.on('data',chunk=>{stderrTail=(stderrTail+chunk).slice(-4096)})
    const stop=()=>{
     if(child.exitCode!==null||child.signalCode!==null)return
     if(stopping)return
     // The pure contract worker never forks. Terminate it immediately, without waiting for taskkill startup.
-    if(contract||render){child.kill();stopping=Promise.resolve();return}
+    if(contract||render){child.kill('SIGKILL');stopping=Promise.resolve();return}
     if(process.platform==='win32'&&child.pid)stopping=new Promise(done=>{
      const killer=spawn(join(process.env.SystemRoot||'C:/Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
-     killer.on('error',error=>{startError=error;child.kill();done()});killer.on('close',()=>done())
+     killer.on('error',error=>{startError=error;child.kill('SIGKILL');done()});killer.on('close',()=>done())
     })
-    else{child.kill();stopping=Promise.resolve()}
+    else{child.kill('SIGKILL');stopping=Promise.resolve()}
    }
    const timeout=setTimeout(()=>{timedOut=true;stop()},layoutMode?20000:streaming?600000:90000)
    signal?.addEventListener('abort',stop,{once:true})
@@ -124,12 +128,13 @@ export async function runOcrWorker(request,{signal,onPage}={}){
     if(startError?.status){reject(startError);return}
     if(startError){reject(failure('intake_ocr_unavailable','随包本机OCR运行环境无法启动，请修复安装',503));return}
     let result
-    try{result=streaming&&summary?summary:JSON.parse(stdout)}catch{if(contract){reject(failure('review_worker_failed','引用契约进程输出异常',502));return}reject(failure('intake_ocr_failed','本机OCR未正常完成，请核对文档或缩小文件后重试',502));return}
-    if(code!==0||!result.ok){reject(failure(result.code||'intake_ocr_failed',result.message||'本机OCR未完成，原文未替换',422));return}
+    const tail=stderrTail.trim()?`（${stderrTail.trim().slice(-240)}）`:''
+    try{result=streaming&&summary?summary:JSON.parse(stdout)}catch{if(contract){reject(failure('review_worker_failed','引用契约进程输出异常'+tail,502));return}reject(failure('intake_ocr_failed','本机OCR未正常完成（坏输出或异常退出），请核对文档或缩小文件后重试'+tail,502));return}
+    if(code!==0||!result.ok){reject(failure(result.code||'intake_ocr_failed',(result.message||'本机OCR未完成，原文未替换')+tail,422));return}
     resolve(result)
    })
    child.stdin.on('error',error=>{if(error.code!=='EPIPE')startError=error})
-   child.stdin.end(JSON.stringify({...request,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata'),...(citation?{eyeCiteRoot:join(runtime.office,'addons','eyecite','py311-site')}: {})}))
+   child.stdin.end(JSON.stringify({...request,network_mode:networkMode,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata'),...(citation?{eyeCiteRoot:join(runtime.office,'addons','eyecite','py311-site')}: {})}))
    if(signal?.aborted)stop()
   })
   const value=await (paddle?locks.request('juscite:ppstructure:gpu0',{signal},run):run())

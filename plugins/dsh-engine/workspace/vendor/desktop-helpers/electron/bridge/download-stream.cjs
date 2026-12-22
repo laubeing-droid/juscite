@@ -8,7 +8,16 @@ const cp = require("./download-checkpoint.cjs");
 const { downloadFailure } = require("./download-failure.cjs");
 const { validateHttpsOssDownloadUrl } = require("./net.cjs");
 
-async function writeDownloadStream(url, target, job, exclusive = false, expectedSha256) {
+async function writeDownloadStream(url, target, job, exclusive = false, expectedSha256, options = {}) {
+  const fetchFn = typeof options?.fetch === "function" ? options.fetch : (typeof job?.fetch === "function" ? job.fetch : globalThis.fetch);
+  const outboundGate = typeof options?.outboundGate === "function" ? options.outboundGate : (typeof job?.outboundGate === "function" ? job.outboundGate : null);
+  const assertHopAllowed = async (href) => {
+    if (!outboundGate) return;
+    const verdict = await outboundGate(href);
+    if (verdict === false) {
+      throw Object.assign(new DesktopBridgeError("OUTBOUND_DENIED", `下载目标域未授权外发: ${href}`), { code: "OUTBOUND_DENIED", status: 403 });
+    }
+  };
   const resumable=Boolean(job?.checkpoint && expectedSha256);
   let state=resumable ? job.getCheckpoint() : null;
   const temporary=state?.path ?? path.join(path.dirname(target), `.desktop-helpers-download-${crypto.randomUUID()}.downloading`);
@@ -36,15 +45,23 @@ async function writeDownloadStream(url, target, job, exclusive = false, expected
       job.checkpoint(null);return actual;
     }
     let next = validateHttpsOssDownloadUrl(String(url));
-    // Revalidate every redirect: HTTPS must not silently downgrade to an arbitrary scheme.
+    // Revalidate every redirect: HTTPS must not silently downgrade to an arbitrary scheme, and every hop must pass outboundGate.
     for (let hop = 0; hop < 6; hop++) {
       job?.check();
-      response = await fetch(next, { signal: job?.signal, redirect: "manual",
+      await assertHopAllowed(next.href);
+      response = await fetchFn(next, { signal: job?.signal, redirect: "manual",
         headers: { 'Accept-Encoding': 'identity', ...(offset ? {Range:`bytes=${offset}-`, 'If-Range':state.etag} : {}) }, });
       if ([301,302,303,307,308].includes(response.status)) {
         const location = response.headers.get("location"); await response.body?.cancel();
         if (!location) throw new DesktopBridgeError("DOWNLOAD_FAILED", "下载重定向无效");
         next = validateHttpsOssDownloadUrl(new URL(location, next).href); continue;
+      }
+      if ([401,403,410].includes(response.status) && typeof options?.onAuthExpired === "function" && !options._authRefreshed) {
+        await response.body?.cancel().catch(() => {});
+        const refreshedUrl = await options.onAuthExpired({ url: next.href, status: response.status, signal: job?.signal });
+        next = validateHttpsOssDownloadUrl(String(refreshedUrl));
+        options = { ...options, _authRefreshed: true };
+        continue;
       }
       break;
     }
