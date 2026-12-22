@@ -174,6 +174,7 @@ import { createContractHistoryService } from './contract-history.js'
 // P07-W03（A1137）：编年史快照导出两步面（preview→正式，序列化前后各重查
 // revision/源版本 409；只追加本挂载，不改通用 render/exportRender）。
 import { mountChronologyExport } from './chronology-export.js'
+import { createResearchReportService } from './research-report.js'
 // P11-W52（A0546）：打印桩与打印机收藏（court-directory 字段映射转写；收藏存现 docs 库）。
 import { registerPrintTools } from './print.js'
 // P02-W04：起草管线与多阶段方法（单写者 lean run / 无状态生成 / 三观四步法 /
@@ -9044,4 +9045,33 @@ export function apply(ctx, config) {
     },
     execute: (args, exec) => runAnswerValidate(args, exec?.signal),
   }))
+
+  // ── P05-W81（A0723）：研究报告结构完整性与受控续写（至多 5 轮） ──
+  const researchReportService = createResearchReportService({
+    stateStore: shelf,
+    docsRead: (docId) => {
+      try { return shelf.getDocument(docId) } catch { return null }
+    },
+    docsWrite: ({ docId, content }) => {
+      try {
+        return shelf.updateDocumentContent(docId, { content })
+      } catch {
+        return null
+      }
+    },
+  })
+  apiRoute('/research-report/status', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const docId = url.searchParams.get('docId') || url.searchParams.get('doc_id') || ''
+    return json(researchReportService.getStatus(docId))
+  })
+  apiRoute('/research-report/continue', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const docId = str(body.docId ?? body.doc_id)
+    return json(await researchReportService.continueReport(docId, {
+      maxRounds: body.maxRounds,
+      content: body.content,
+      signal: request.signal,
+    }))
+  })
 }

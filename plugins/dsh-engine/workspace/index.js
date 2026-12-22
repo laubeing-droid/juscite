@@ -104,6 +104,7 @@ import { workspaceWebSearch, availableWebSearchEngines } from './web-search.mjs'
 import { mountProviderStatus, mountOcrStatus } from './provider-status.js'
 import { mountUsageAnalytics, composeReadiness } from './usage-analytics.js'
 import { createRecipePolicy, lintRecipe, effectiveTools, RECIPES, RECIPE_TOOL_TABLE, validateLeafOutput, renderSteering, renderRecipeDraft, createRecipeStepRunner } from './recipe-policy.js'
+import { createResearchLog, appendLogSection, replyToAnnotation, readLog } from './research-log.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-workspace'
@@ -696,9 +697,12 @@ async function readResearch(caseId) {
   try {
     const text = await readFile(path, 'utf8')
     const parsed = JSON.parse(text)
-    return { ...parsed, path }
-  } catch {
-    return { case_id: str(caseId), topic: '', notes: '', candidates: [], updated_at: '', path }
+    return { logs: {}, ...parsed, path }
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return { case_id: str(caseId), topic: '', notes: '', candidates: [], logs: {}, updated_at: '', path }
+    }
+    throw workspaceError(`读取研究记录失败（${err?.code || 'parse_error'}）：${err?.message || String(err)}`, 500)
   }
 }
 
@@ -708,16 +712,25 @@ async function saveResearch(caseId, input = {}) {
   const candidates = Array.isArray(input.candidates)
     ? input.candidates.map((entry) => str(entry)).filter((entry) => entry !== '')
     : current.candidates
+  const logs = { ...(current.logs && typeof current.logs === 'object' ? current.logs : {}) }
+  if (input.log_meta && typeof input.log_meta === 'object' && input.log_meta.logId) {
+    logs[str(input.log_meta.logId)] = {
+      path: str(input.log_meta.path),
+      topic: str(input.log_meta.topic),
+      date: str(input.log_meta.date),
+    }
+  }
   const record = {
     case_id: str(caseId),
     topic: input.topic === undefined ? current.topic : str(input.topic),
     notes: input.notes === undefined ? current.notes : String(input.notes ?? ''),
     candidates,
+    ...(Object.keys(logs).length ? { logs } : {}),
     updated_at: new Date().toISOString(),
   }
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
-  return { ...record, path }
+  return { ...record, logs, path }
 }
 
 /* ------------------------------------------------------------------ 材料解析状态机（A0636） ---- */
@@ -856,6 +869,7 @@ const RESEARCH_SCHEMA = {
     topic: { type: 'string', required: true, description: '检索/研究主题.' },
     notes: { type: 'string', required: true, description: '研究要点（Markdown 文本）.' },
     candidates: { type: 'array', required: true, items: { type: 'string' }, description: '候选法源/判例/材料条目.' },
+    logs: { type: 'object', description: '关联检索日志元数据（log_id → {path,topic,date}）.' },
     updated_at: { type: 'string', required: true, description: 'ISO 时间戳; 空表示还没保存过.' },
     path: { type: 'string', required: true, description: '记录文件路径.' },
   },
@@ -1869,6 +1883,10 @@ export async function apply(ctx, config = {}) {
     },
     async execute(args) {
       await ownershipCheck(str(args?.case_id), args)
+      if (args?.log_op === 'read' && args?.log_path) {
+        const { root } = readWorkspacePath(args?.case_id)
+        return { record: await readResearch(args?.case_id), log: await readLog(root, args.log_path) }
+      }
       return { record: await readResearch(args?.case_id) }
     },
     presentCall: () => ({ card: 'generic', title: '研究记录', kind: 'read' }),
@@ -1899,6 +1917,22 @@ export async function apply(ctx, config = {}) {
     async execute(args) {
       await ownershipCheck(str(args?.case_id), args)
       if (str(args?.case_id) === '') throw workspaceError('缺少案件 id', 400)
+      if (args?.log_op) {
+        const { root } = readWorkspacePath(args.case_id)
+        if (args.log_op === 'create') {
+          const created = await createResearchLog(root, args.case_id, args.task_id || args.log_id || 'task', args)
+          const record = await saveResearch(args.case_id, { log_meta: created })
+          return { record, log: created }
+        }
+        if (args.log_op === 'append') {
+          const appended = await appendLogSection(root, args.log_path, args)
+          return { record: await readResearch(args.case_id), log: appended }
+        }
+        if (args.log_op === 'reply') {
+          const replied = await replyToAnnotation(root, args.log_path, args)
+          return { record: await readResearch(args.case_id), log: replied }
+        }
+      }
       return { record: await saveResearch(args.case_id, args ?? {}) }
     },
     presentCall: () => ({ card: 'generic', title: '保存研究记录', kind: 'other' }),
@@ -2980,10 +3014,17 @@ export async function apply(ctx, config = {}) {
   apiRoute('/research', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     const cid = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const logOp = url.searchParams.get('logOp') ?? url.searchParams.get('log_op') ?? ''
+    const logPath = url.searchParams.get('logPath') ?? url.searchParams.get('log_path') ?? ''
     const record = await readResearch(cid)
     const proj = buildResearchProjection(cid, record)
     if (!proj.ok) {
       return json({ ok: false, code: proj.code, error: proj.error, projection: proj.projection }, 409)
+    }
+    if (logOp === 'read' && logPath) {
+      const { root } = readWorkspacePath(cid)
+      const log = await readLog(root, logPath)
+      return json({ ok: log.ok, record, projection: proj.projection, log }, log.ok ? 200 : 500)
     }
     return json({ ok: true, record, projection: proj.projection })
   })
@@ -2991,6 +3032,27 @@ export async function apply(ctx, config = {}) {
     const body = (await request.json()) ?? {}
     const caseId = body.caseId ?? body.case_id ?? ''
     if (str(caseId) === '') throw workspaceError('缺少案件 id', 400)
+    const logOp = str(body.logOp ?? body.log_op)
+    if (logOp) {
+      const { root } = readWorkspacePath(caseId)
+      if (logOp === 'create') {
+        const created = await createResearchLog(root, caseId, body.taskId || body.task_id || 'task', body)
+        const record = await saveResearch(caseId, { ...body, log_meta: created })
+        return json({ ok: true, record, log: created })
+      }
+      if (logOp === 'append') {
+        const appended = await appendLogSection(root, body.logPath || body.log_path, body)
+        return json({ ok: appended.ok, record: await readResearch(caseId), log: appended }, appended.ok ? 200 : (appended.code === 'log_changed' ? 409 : 500))
+      }
+      if (logOp === 'reply') {
+        const replied = await replyToAnnotation(root, body.logPath || body.log_path, body)
+        return json({ ok: replied.ok, record: await readResearch(caseId), log: replied }, replied.ok ? 200 : (replied.code === 'log_changed' ? 409 : 400))
+      }
+      if (logOp === 'read') {
+        const readRes = await readLog(root, body.logPath || body.log_path)
+        return json({ ok: readRes.ok, record: await readResearch(caseId), log: readRes }, readRes.ok ? 200 : 500)
+      }
+    }
     return json({ ok: true, record: await saveResearch(caseId, body) })
   })
   // ── P05-W16 法规深研 HTTP 面（照做清单 5：5 条路由，经现 apiRoute 同款注册；

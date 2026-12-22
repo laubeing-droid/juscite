@@ -6425,3 +6425,11 @@ ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/ende
 - **esign（AGPL-3.0）**：仅参考 pps/esign/src/components/ColumnSelector.jsx 与 Report.jsx 偏好加载/保存逻辑，合入 plugins/dsh-engine/docs/client/docs-client.js loadColumnPrefs/saveColumnPrefs/enderColumnSelector（对外发布前待法务核查）。
 - **自有接线与产物**：plugins/dsh-engine/docs/index.js（POST /export-conversation、POST /answers/validate、nswer_validate 工具带 exec.signal、nswer_validations 表）、plugins/dsh-engine/docs/client/{docs-client.js,index.js}、plugins/dsh-engine/workspace/client/{workspace-client.js,index.js}、probes/absorb-P06.suite.mjs（末尾追加 section('P06-W53', ...)）。
 - **未验证边界**：原生 PDF 渲染分支（当前环境未注入 enderDocxToPdf 时对话框禁用 PDF 并返回 501 pdf_unavailable）、真实 Electron/EXE 界面走查与启停、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 NONE/AGPL-3.0 许可对外发布前法务审核均如实记 NOT_RUN。
+
+## P05-W81 研究报告续写与检索日志：调研报告完整性判定与自动延续、法律检索人机共读日志（2026-12-23）
+- **upstream-doc-tools（PolyForm-Noncommercial-1.0.0，原 `LICENSE` 已复制到 `docs/upstream/upstream-doc-tools/LICENSE.txt`，不得改标 MIT）**：
+  - `apps/desktop-upstream-doc-tools/upstream-doc-tools/src/loop/legal-research-workflow.ts` → `plugins/dsh-engine/docs/upstream/upstream-doc-tools/legal-research-workflow.mjs`（去 TS 类型转 ESM，保留全部导出函数）。
+- **doc-bridge（MIT，随包许可与 NOTICE 见 `packaging/assets-src/skills/legal_research/references/doc-bridge/`）**：
+  - `plugins/legal-research/legal-research/references/research-log-template.md` → `packaging/assets-src/skills/legal_research/references/doc-bridge-research-log-template.md`（正文原样保留，仅将相对 SKILL 引用改为 `../SKILL.md`）。
+- **自有接线与胶水**：`docs/research-report.js`（结构/来源分列、至多 5 轮受控续写、取消/新要求即时中止、	oolPolicy:'none'）、`docs/shelf.js`（`research_report_states` 三类字段读写）、`docs/index.js`（`POST /research-report/continue` 与 `GET /research-report/status`）、`docs/package.json`、`workspace/research-log.js`（受控 `logs/` 目录、批注保护、外部修改 `log_changed` 冲突拒绝、30 天重核策略、非 ENOENT 读错具名保文件）、`workspace/index.js`（`logs` 元数据与既有两工具/两 API 的 `log` 分支）、`workspace/package.json`、`packaging/assets-src/skills/legal_research/SKILL.md`、`probes/absorb-P05.suite.mjs`（末尾追加 `section('P05-W81', ...)`）。
+- **未验证边界**：真实 Pi 模型受控续写正文质量、真实法规/案例库在线检索与引文核验、Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / 合成 TSX CSS 夹具、以及 upstream-doc-tools `PolyForm-Noncommercial-1.0.0` 对外商用前法务审查均如实记 `NOT_RUN`。

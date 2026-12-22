@@ -202,6 +202,7 @@
     "upstream/jszip/SOURCE.md",
     "pptx.mjs",
     "template-fields-safe.js",
+    "research-report.js",
     "client/src/report-html.tsx",
     "client/src/entry.tsx",
     "tsdown.config.ts"

@@ -403,6 +403,13 @@ export function createShelfService(config = {}) {
       legal_status TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS research_report_states (
+      doc_id TEXT PRIMARY KEY,
+      structure_state TEXT NOT NULL DEFAULT 'partial',
+      continue_count INTEGER NOT NULL DEFAULT 0,
+      source_scope_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    );
   `)
   mkdirSync(mirrorRoot, { recursive: true })
 
@@ -1018,6 +1025,41 @@ export function createShelfService(config = {}) {
           `法律地位：${r.legal_status}`,
         ],
         autoPrivilegeAssertion: false,
+        updatedAt: r.updated_at,
+      }
+    },
+
+    // ---- P05-W81（A0723）：研究报告结构状态存取（仅三类字段，标题齐全不标法律已核） ----
+    saveResearchReportState(input = {}) {
+      const id = String(input?.docId ?? '').trim()
+      if (!id) throw new NamedApiError('validation_error', 'docId is required', 400)
+      const structureState = String(input?.structureState ?? 'partial').trim() || 'partial'
+      const continueCount = Math.min(5, Math.max(0, Math.floor(Number(input?.continueCount ?? 0))))
+      const rawScope = (input?.sourceScope && typeof input.sourceScope === 'object') ? input.sourceScope : {}
+      const sourceScope = { ...rawScope, sourcesAssessed: false, officialVerificationSuppressed: false }
+      const updatedAt = new Date().toISOString()
+      db.prepare(`INSERT INTO research_report_states (doc_id, structure_state, continue_count, source_scope_json, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(doc_id) DO UPDATE SET structure_state=excluded.structure_state, continue_count=excluded.continue_count,
+        source_scope_json=excluded.source_scope_json, updated_at=excluded.updated_at`)
+        .run(id, structureState, continueCount, JSON.stringify(sourceScope), updatedAt)
+      return { docId: id, structureState, continueCount, remainingRounds: Math.max(0, 5 - continueCount), sourceScope, updatedAt }
+    },
+
+    getResearchReportState(docId) {
+      const id = String(docId || '').trim()
+      if (!id) return null
+      const r = db.prepare('SELECT * FROM research_report_states WHERE doc_id = ?').get(id)
+      if (!r) return null
+      let sourceScope = { sourcesAssessed: false, officialVerificationSuppressed: false }
+      try { sourceScope = { ...JSON.parse(r.source_scope_json || '{}'), sourcesAssessed: false } } catch { /* keep default */ }
+      const count = Math.min(5, Math.max(0, Number(r.continue_count || 0)))
+      return {
+        docId: r.doc_id,
+        structureState: r.structure_state,
+        continueCount: count,
+        remainingRounds: Math.max(0, 5 - count),
+        sourceScope,
         updatedAt: r.updated_at,
       }
     },

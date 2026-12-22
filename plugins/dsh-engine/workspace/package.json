@@ -118,6 +118,7 @@
     "admission.js", "already-indexed.js",
     "research.js",
     "research-record.js",
+    "research-log.js",
     "review-context.js",
     "research/**",
     "citations.js",

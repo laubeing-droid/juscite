@@ -10089,3 +10089,230 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
     await rig.close()
   }
 })
+
+section('P05-W81', '研究报告续写与检索日志：调研报告完整性判定与自动延续、法律检索人机共读日志', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const { writeFile, mkdir } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const {
+    isPublishedLegalResearchPlan,
+    isCompleteLegalResearchReport,
+    hasUsablePrimaryLegalDatabaseEvidence,
+  } = await import('../plugins/dsh-engine/docs/upstream/upstream-doc-tools/legal-research-workflow.mjs')
+  const { assessReportCompleteness, createResearchReportService, MAX_CONTINUE_ROUNDS } = await import('../plugins/dsh-engine/docs/research-report.js')
+  const { createResearchLog, appendLogSection, replyToAnnotation, readLog, summarizeLogStatus } = await import('../plugins/dsh-engine/workspace/research-log.js')
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs', 'workspace'] })
+  try {
+    // ── 1) 三份合成报告：四段标题+300字仅结构齐不标已核；PKU/元典+160字不抑制官方核验；缺第4节/仅规划 ──
+    const fourSections300 = [
+      '# 调研报告',
+      '## 一、结论摘要',
+      '这是一段用于测试结构完整性的占位结论摘要文本，用于验证字数达到三百字且四个标题齐全时，系统仅判定结构完整而不自动标记为来源已核验。'.repeat(2),
+      '## 二、法律依据',
+      '此处列出待核法规占位文字，不包含已经核验的官方条文原文与最新效力审查结论。'.repeat(2),
+      '## 三、相关案例',
+      '暂无相关案例（待补案例核验，严禁为凑齐章节编造任何虚构案号）。',
+      '## 四、来源',
+      'pkulaw 北大法宝与 yuandian 元典数据库名称及超过一百六十字符的摘要占位信息：'.repeat(3),
+    ].join('\n\n')
+    assert.equal(isCompleteLegalResearchReport(fourSections300), true)
+    const a1 = assessReportCompleteness(fourSections300)
+    assert.equal(a1.structureComplete, true)
+    assert.equal(a1.sourcesAssessed, false, '标题齐全+300字绝不标法律已核')
+    assert.equal(a1.officialVerificationSuppressed, false, 'PKU/元典名称+160字不得抑制官方检索/核验')
+    assert.equal(a1.sourceScope.vendorNameHintOnly, true)
+    assert.ok(a1.gaps.some((g) => g.kind === 'case_gap'), '无案例须保留缺口')
+    assert.equal(a1.panels.structure.status, 'complete')
+    assert.equal(a1.panels.sources.status, 'unverified')
+
+    const planOnly = '# 调研规划\n1. 查法规\n2. 查案例\n3. 核效力'
+    assert.equal(isPublishedLegalResearchPlan(planOnly), true)
+    const aPlan = assessReportCompleteness(planOnly)
+    assert.equal(aPlan.structureComplete, false)
+    assert.equal(aPlan.structureState, 'plan_only')
+
+    const missingSec = '# 调研报告\n## 一、结论摘要\n短稿内容。\n## 二、法律依据\n民法典待核。'
+    const aMiss = assessReportCompleteness({ content: missingSec, verificationStatus: 'failed' })
+    assert.equal(aMiss.structureComplete, false)
+    assert.equal(aMiss.readable, true, '核验失败草稿仍可阅读')
+    assert.equal(aMiss.exportable, true, '核验失败草稿仍可导出')
+    assert.equal(aMiss.verificationStatus, 'verification_failed')
+    assert.ok(hasUsablePrimaryLegalDatabaseEvidence([{ turnId: 't1', kind: 'tool_result', toolName: 'pkulaw_law', output: '北大法宝法规正文'.repeat(30) }], 't1'))
+    console.log('[P05-W81] 1) report completeness/plan-only/no-suppression/two-panel PASS')
+
+    // ── 2) 受控续写 ≤5 轮返 partial、第 3 轮取消立即中止、失败保已得稿、toolPolicy:none ──
+    const store = new Map()
+    const saved = new Map()
+    const policies = []
+    const svc = createResearchReportService({
+      docsRead: (id) => ({ id, content: saved.get(id) ?? '## 一、结论摘要\n初始草稿内容。' }),
+      docsWrite: async ({ docId, content }) => { saved.set(docId, content) },
+      stateStore: {
+        getResearchReportState: (id) => store.get(id) || null,
+        saveResearchReportState: (s) => { store.set(s.docId, s); return s },
+      },
+      pi: async ({ round, toolPolicy }) => {
+        policies.push(toolPolicy)
+        return `### 补写轮次 ${round}\n无可用案例（待补核）。`
+      },
+    })
+    assert.equal(MAX_CONTINUE_ROUNDS, 5)
+    const r5 = await svc.continueReport('doc_partial')
+    assert.equal(r5.status, 'partial', '第 5 轮仍缺节须返回 partial')
+    assert.equal(r5.continueCount, 5)
+    assert.equal(r5.remainingRounds, 0)
+    assert.equal(r5.roundsExecuted.length, 5)
+    assert.ok(policies.every((p) => p === 'none'), '生成阶段强制 toolPolicy: none')
+    assert.ok(saved.get('doc_partial').includes('补写轮次 5'), '已得全文保存')
+
+    const ac = new AbortController()
+    let cRounds = 0
+    const rCancel = await svc.continueReport('doc_cancel', {
+      signal: ac.signal,
+      piRun: async ({ round }) => {
+        cRounds += 1
+        if (round === 3) ac.abort()
+        return `第 ${round} 轮已得文字`
+      },
+    })
+    assert.equal(cRounds, 3, '第 3 轮取消后立即结束后续轮')
+    assert.equal(rCancel.stoppedReason, 'cancelled')
+    assert.ok(saved.get('doc_cancel').includes('第 3 轮已得文字'), '取消前已得全文保存')
+
+    const rFail = await svc.continueReport('doc_fail', {
+      content: '## 结论\n原始已得稿保留',
+      piRun: async () => { throw new Error('pi_down') },
+    })
+    assert.equal(rFail.stoppedReason, 'round_failed')
+    assert.ok(saved.get('doc_fail').includes('原始已得稿保留'), '续写失败保已得稿')
+    console.log('[P05-W81] 2) continueReport max5/partial/cancel/fail-preserve/toolPolicy:none PASS')
+
+    // ── 3) docs HTTP 路由（shelf 三类字段） ──
+    const createdDoc = await rig.api('/shelf/documents', { title: '合成调研报告', content: missingSec }, 'docs')
+    const stRes = await rig.api(`/research-report/status?docId=${encodeURIComponent(createdDoc.id)}`, undefined, 'docs')
+    assert.equal(stRes.ok, true)
+    assert.equal(stRes.remainingRounds, 5)
+    assert.equal(stRes.sourceScope.sourcesAssessed, false)
+    const contRes = await rig.api('/research-report/continue', { docId: createdDoc.id }, 'docs')
+    assert.equal(contRes.ok, true)
+    assert.equal(contRes.stoppedReason, 'model_unavailable')
+    console.log('[P05-W81] 3) docs shelf research-report HTTP routes PASS')
+
+    // ── 4) workspace/research-log.js：两任务日志、批注保护、外部冲突 log_changed、31 天重核、非 ENOENT 读错 ──
+    const wsRoot = join(rig.root, 'ws_log_test')
+    const oldDate = new Date(Date.now() - 31 * 86_400_000).toISOString().slice(0, 10)
+    const today = new Date().toISOString().slice(0, 10)
+    const log1 = await createResearchLog(wsRoot, 'case_log', 'task_a', {
+      topic: '违约金调减标准',
+      date: today,
+      materials: [
+        { id: 'F01', kind: 'law', title: '民法典第585条', location: 'flk.npc.gov.cn', verifiedAt: oldDate, status: '待核' },
+        { id: 'C01', kind: 'case', title: '指导性案例占位', location: '待核', verifiedAt: today, dependsOnSubsequentRuling: true, status: 'UNKNOWN' },
+      ],
+    })
+    const log2 = await createResearchLog(wsRoot, 'case_log', 'task_b', { topic: '管辖异议', date: today })
+    assert.ok(log1.ok && log2.ok && log1.path !== log2.path)
+    assert.equal(log1.summary.summaryAtTop, true, '状态摘要必须置顶')
+    assert.ok(log1.summary.materialIds.includes('F01') && log1.summary.materialIds.includes('C01'))
+    assert.ok(log1.reverify.some((r) => r.id === 'F01' && r.reason.includes('31 天')))
+    assert.ok(log1.reverify.some((r) => r.id === 'C01' && r.status === 'UNKNOWN'))
+
+    // 模拟用户添加批注后 AI 追加与回写 `> 已处理：`
+    const abs1 = join(wsRoot, log1.path)
+    const withUserNote = readFileSync(abs1, 'utf8') + '\n> 用户：该案已改判，请收窄结论\n'
+    await writeFile(abs1, withUserNote, 'utf8')
+    const cur1 = await readLog(wsRoot, log1.path)
+    const app1 = await appendLogSection(wsRoot, log1.path, {
+      heading: '周期 2',
+      body: '补充最高法复核检索结果。',
+      expectedSha256: cur1.sha256,
+    })
+    assert.equal(app1.ok, true)
+    assert.ok(readFileSync(abs1, 'utf8').includes('> 用户：该案已改判，请收窄结论'), '用户批注原文永不删除')
+    const rep1 = await replyToAnnotation(wsRoot, log1.path, {
+      annotationMatch: '该案已改判',
+      reply: '已核对并收窄报告结论，见周期 2',
+      expectedSha256: app1.sha256,
+    })
+    assert.equal(rep1.ok, true)
+    const repLines = readFileSync(abs1, 'utf8').split(/\r?\n/)
+    const uIdx = repLines.findIndex((l) => l.includes('> 用户：该案已改判'))
+    assert.ok(uIdx >= 0 && repLines[uIdx + 1].startsWith('> 已处理：'), '> 已处理：必须紧跟选中批注正下方')
+
+    // 外部修改冲突不覆盖，回执 log_changed
+    await writeFile(abs1, readFileSync(abs1, 'utf8') + '\n外部编辑器改动\n', 'utf8')
+    const clash = await appendLogSection(wsRoot, log1.path, {
+      heading: '周期 3',
+      body: '不应覆盖外部改动',
+      expectedSha256: rep1.sha256,
+    })
+    assert.equal(clash.ok, false)
+    assert.equal(clash.code, 'log_changed')
+    assert.ok(readFileSync(abs1, 'utf8').includes('外部编辑器改动'), '冲突时外部修改完整保留')
+    assert.ok(!readFileSync(abs1, 'utf8').includes('不应覆盖外部改动'))
+
+    // ENOENT 返回空；非 ENOENT（EISDIR）具名返回并保留
+    const missingLog = await readLog(wsRoot, 'logs/does-not-exist.md')
+    assert.equal(missingLog.ok, true)
+    assert.equal(missingLog.exists, false)
+    const dirPath = join(wsRoot, 'logs', 'fake-dir.md')
+    await mkdir(dirPath, { recursive: true })
+    const eisdir = await readLog(wsRoot, 'logs/fake-dir.md')
+    assert.equal(eisdir.ok, false)
+    assert.equal(eisdir.code, 'EISDIR')
+    assert.equal(eisdir.preserved, true)
+    assert.ok(existsSync(dirPath))
+    console.log('[P05-W81] 4) research-log annotation/conflict/31d-reverify/EISDIR PASS')
+
+    // ── 5) workspace /research 原 notes/candidates 不丢 + log 元数据；模板与 SKILL.md 存在 ──
+    const createdCase = await rig.api('/cases', { title: '合成日志案', workspacePath: wsRoot, workspace_path: wsRoot }, 'cases')
+    const caseLogId = createdCase?.case?.id || createdCase?.id || 'case_w81'
+    const { DatabaseSync } = await import('node:sqlite')
+    const { dirname } = await import('node:path')
+    const casesDbPath = process.env.JUSCITE_CASES_DB || join(process.env.DSH_HOME || join(rig.root, 'dsh'), 'data', 'juscite-cases', 'cases.db')
+    const regDbPath = join(rig.root, 'registry.db')
+    if (existsSync(regDbPath)) {
+      const rdb = new DatabaseSync(regDbPath)
+      try { rdb.prepare('UPDATE cases SET workspace_path = ? WHERE id = ?').run(wsRoot, caseLogId) } catch { /* optional */ }
+      rdb.close()
+    }
+    if (!existsSync(casesDbPath)) {
+      await mkdir(dirname(casesDbPath), { recursive: true })
+      const cdb = new DatabaseSync(casesDbPath)
+      cdb.exec('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)')
+      cdb.prepare('INSERT OR REPLACE INTO cases (id, title, workspace_path) VALUES (?, ?, ?)').run(caseLogId, '合成日志案', wsRoot)
+      cdb.close()
+    } else {
+      const cdb = new DatabaseSync(casesDbPath)
+      cdb.prepare('UPDATE cases SET workspace_path = ? WHERE id = ?').run(wsRoot, caseLogId)
+      cdb.close()
+    }
+    const wsSaved = await rig.api('/research/save', { caseId: caseLogId, topic: '检索命题', notes: '原研究要点', candidates: ['民法典第585条'] }, 'workspace')
+    assert.equal(wsSaved.ok, true)
+    assert.equal(wsSaved.record.notes, '原研究要点')
+    assert.deepEqual(wsSaved.record.candidates, ['民法典第585条'])
+    const wsLog = await rig.api('/research/save', { caseId: caseLogId, logOp: 'create', taskId: 'tw81', topic: '违约金' }, 'workspace')
+    assert.equal(wsLog.ok, true)
+    assert.equal(wsLog.record.notes, '原研究要点', '追加 log 元数据不丢原 notes')
+    assert.deepEqual(wsLog.record.candidates, ['民法典第585条'], '追加 log 元数据不丢原 candidates')
+    assert.ok(wsLog.record.logs && Object.keys(wsLog.record.logs).length >= 1)
+    assert.ok(summarizeLogStatus(readFileSync(abs1, 'utf8')).userAnnotationCount >= 1)
+    // 验证 /research GET logOp=read 回读
+    const wsRead = await rig.api(`/research?caseId=${encodeURIComponent(caseLogId)}&logOp=read&logPath=${encodeURIComponent(wsLog.log.path)}`, undefined, 'workspace')
+    assert.equal(wsRead.ok, true)
+    assert.equal(wsRead.log.exists, true)
+
+    const tmpl = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/references/doc-bridge-research-log-template.md'), 'utf8')
+    assert.ok(tmpl.includes('F01') && tmpl.includes('C01') && tmpl.includes('> 用户：') && tmpl.includes('> 已处理：') && tmpl.includes('../SKILL.md'))
+    const skillMd = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
+    assert.ok(skillMd.includes('doc-bridge-research-log-template.md') && skillMd.includes('case_research_get'))
+    assert.ok(existsSync(join(rig.repo, 'plugins/dsh-engine/docs/upstream/upstream-doc-tools/LICENSE.txt')))
+    console.log('[P05-W81] 5) workspace /research log_id compat + template + SKILL + LICENSE PASS')
+    console.log('P05-W81 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
