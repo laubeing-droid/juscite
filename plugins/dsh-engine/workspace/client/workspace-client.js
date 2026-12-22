@@ -1518,6 +1518,78 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       message&&h('p',{role:'status'},message))
   }
 
+  /* P12-W83 (A0925/A1288): 工作空间双向同步与冲突双版本裁决卡片（内嵌备份页，不开新后台控制台）。 */
+  function WorkspaceSyncCard({ button }) {
+    const [syncState, setSyncState] = useState(null)
+    const [rootId, setRootId] = useState('')
+    const [profileId, setProfileId] = useState('')
+    const [pathsText, setPathsText] = useState('')
+    const [msg, setMsg] = useState('')
+    const [err, setErr] = useState('')
+    const [busy, setBusy] = useState(false)
+    const refresh = async () => {
+      try {
+        const res = await homeRequest('juscite-workspace/sync/status')
+        setSyncState(res)
+        setErr('')
+      } catch (e) { setErr(e.message) }
+    }
+    useEffect(() => { void refresh() }, [])
+    const runStart = async () => {
+      setBusy(true); setErr(''); setMsg('')
+      try {
+        const paths = pathsText.split(/[\r\n,]+/).map(s => s.trim()).filter(Boolean)
+        const res = await homeRequest('juscite-workspace/sync/start', { rootId: rootId.trim() || undefined, remoteProfileId: profileId.trim() || undefined, paths })
+        setSyncState(res.status || res)
+        setMsg('同步已启动')
+      } catch (e) {
+        setErr(e.code === 'sync_unavailable' ? '未配置云端工作空间，同步暂不可用（本地导入与整理不受影响）' : e.message)
+      } finally { setBusy(false) }
+    }
+    const runStop = async () => {
+      setBusy(true); setErr(''); setMsg('')
+      try {
+        const res = await homeRequest('juscite-workspace/sync/stop', {})
+        setSyncState(res.status || res)
+        setMsg('已停止同步并保留待同步项')
+      } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    }
+    const resolve = async (relPath, choice) => {
+      setBusy(true); setErr(''); setMsg('')
+      try {
+        const res = await homeRequest('juscite-workspace/sync/conflict/resolve', { relPath, choice })
+        setSyncState(res.status || res)
+        setMsg(`冲突已处理（${relPath} → ${choice}）`)
+      } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    }
+    const stageLabels = { full: '全量同步', up: '上行推送', down: '下行拉取', retry: '重试中', conflict: '冲突待决', stopped: '已停止', idle: '空闲', partial: '部分待同步', waiting: '等待释放', unavailable: '未配置云端' }
+    const conflicts = syncState?.conflicts || []
+    return h('section', { className: 'juscite-backup-card', 'data-workspace-sync': true, 'aria-label': '工作空间双向同步' },
+      h('h2', null, '工作空间双向同步'),
+      h('p', null, '单执行器（full > up > down）：显式选定根、文件范围与目标云端 profile。冲突默认保留本地备份与云端版本，由你裁决后替换并可回滚。'),
+      syncState?.profile && h('p', { 'data-sync-profile': true }, `目标：${syncState.profile.origin} · 版本：${syncState.profile.version} · 外发域：${syncState.profile.outboundHost || '未指定'}`),
+      syncState && h('p', { 'data-sync-stage': syncState.stage || syncState.state }, `阶段：${stageLabels[syncState.stage] || syncState.stage || syncState.state} · 待同步：${syncState.pendingCount ?? 0} 项`),
+      (syncState?.offlineNotice || (syncState?.pendingCount > 0 && syncState?.state !== 'syncing')) && h('p', { className: 'juscite-backup-notice', 'data-sync-offline-notice': true }, syncState.offlineNotice || '待同步项已保留、未外发'),
+      err && h('p', { role: 'alert', className: 'juscite-backup-error' }, err),
+      msg && h('p', { role: 'status', className: 'juscite-backup-notice' }, msg),
+      h('label', null, '工作区根 ID（留空用当前活动根）', h('input', { value: rootId, onChange: e => setRootId(e.target.value), placeholder: 'activeWorkspaceId' })),
+      h('label', null, '远端 Profile ID', h('input', { value: profileId, onChange: e => setProfileId(e.target.value), placeholder: 'default' })),
+      h('label', null, '指定同步文件（每行或逗号分隔相对路径，留空按已登记集合）', h('input', { value: pathsText, onChange: e => setPathsText(e.target.value), placeholder: '例：合同/草稿.txt' })),
+      h('div', { className: 'juscite-backup-actions' },
+        button('开始同步', runStart, { disabled: busy, className: 'juscite-backup-button primary' }),
+        button('停止同步', runStop, { disabled: busy }),
+        button('刷新同步状态', () => { void refresh() }, { disabled: busy })),
+      conflicts.length > 0 && h('div', { 'data-sync-conflicts': true, style: { marginTop: 12 } },
+        h('h3', { style: { fontSize: 14, margin: '8px 0' } }, `冲突裁决（${conflicts.length}）`),
+        conflicts.map(c => h('article', { key: c.relPath, className: 'juscite-backup-point', 'data-sync-conflict-item': c.relPath },
+          h('strong', null, `${c.relPath} · ${c.choice ? '已选 ' + c.choice : '待裁决'}`),
+          h('p', null, `本地备份：${c.backupPath || '无'} · 云端副本：${c.remotePath || '无'}`),
+          h('div', { className: 'juscite-backup-actions' },
+            button('保留本地副本', () => { void resolve(c.relPath, 'local') }, { disabled: busy }),
+            button('保留云端副本', () => { void resolve(c.relPath, 'remote') }, { disabled: busy }),
+            (c.rollbackPath || c.backupPath) && button('从备份回滚', () => { void resolve(c.relPath, 'rollback') }, { disabled: busy }))))))
+  }
+
   function BackupPage({mode}={}){
     const recovery=mode==='recovery',[maintenance,setMaintenance]=useState(null),[stateError,setStateError]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loginRequired,setLoginRequired]=useState(false)
     const [archive,setArchive]=useState(''),[restoreMode,setRestoreMode]=useState('merge'),[directory,setDirectory]=useState(''),[jobId,setJobId]=useState(()=>localStorage.getItem('juscite.backup.jobId')||''),[job,setJob]=useState(null),[prepared,setPrepared]=useState(null),[points,setPoints]=useState([]),[confirmation,setConfirmation]=useState(null),[consent,setConsent]=useState(false)
@@ -1550,6 +1622,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         h('section',{className:'juscite-backup-card','aria-label':'从归档恢复'},h('h2',null,'从归档恢复'),h('input',{ref:file,type:'file',accept:'.zip',hidden:true,'aria-label':'选择本机备份ZIP',onChange:chooseArchive}),h('label',null,'备份归档',h('input',{readOnly:true,value:archive,placeholder:'请选择本机备份ZIP'})),button('浏览备份归档',()=>file.current.click(),{disabled:!available||working}),h('label',null,'恢复方式',h('select',{'aria-label':'恢复方式',value:restoreMode,disabled:working,onChange:event=>{setRestoreMode(event.target.value);setPrepared(null);setConfirmation(null)}},h('option',{value:'merge'},'合并：只补缺失资料'),h('option',{value:'replace'},'替换：先留回滚点再恢复'))),h('p',null,restoreMode==='merge'?'合并保留本机已有记录与原件，只补缺项。':'替换会更新当前业务资料，执行前先创建完整回滚点。'),button('校验并预览',()=>begin('prepare'),{disabled:!available||working||!archive,className:'juscite-backup-button primary'}))),
         available&&h(BackupSettings,{button,directory,chooseDirectory,job,restore:path=>{setArchive(path);setPrepared(null);setConfirmation(null)}}),
         h(DataPortabilityCard,{button}),
+        h(WorkspaceSyncCard,{button}),
         h('section',{className:'juscite-backup-card','data-backup-automation':true,'aria-label':'自动备份、WebDAV、文件夹同步与传输'},
           h('h2',null,'自动备份与传输'),
           h('p',null,'日/周自动备份与保留份数（不要求 WebDAV 启用；输出目录禁入受备份源内）、WebDAV 快照同步（凭据入 keychain，未启用零外网）、案件文件夹游标同步（/workspace-sync/*）与断点下载/受控 OSS 直传（/transfers/*，302 与未授权域拒发）。'),

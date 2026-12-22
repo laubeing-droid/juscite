@@ -10,3 +10,8 @@
 - `wsfetch.js`：整文件复制并适配：`putOnce/putFile` 接受 `{authorize, ifMatch}`，每次实际 PUT 前先调 `authorize(hostname)`，带 `If-Match` 与 `signal`，仍按改动前后真实 stat 重传。
 - `reconcile.js`：整文件复制（99 行）。
 - `sync.js`：按原件 WorkspaceSync 执行器与 held 机制重写为可注入适配（原 `config/vault/Electron` 绑定去掉；单执行器 full>up>down、cursor+pending、mtime/size 后才哈希、每文件 claim、真 AbortSignal、held 同 ETag 只本地改名、只通知一次、换版丢弃旧 held、切根/取消旧 tmp 不写新 scope 保留）。远端协议为 `workspace-sync-compatible-v1`：`changes{since,tracked}`→`{cursor,files}`、`download-urls{relpaths}`→`{files}`、`presign{relpath,file_size,content_type}`→`{put_url,etag,content_type,file_id}`、`files/:id/overwrite-confirm`；每次请求前经注入的当前出站授权。
+
+## P12-W83 增量改动（2026-12-23，仍为 UNLICENSED，不得标为 MIT）
+- `syncstore.js`：同库追加 `conflicts` 决策表与 `conflicts/getConflict/setConflict` 方法，兼容不含 `conflicts` 字段的历史记录；保持损坏/不可读/写失败显式状态不吞为空。
+- `sync.js`：新增冲突「双版本」（本地 `.workspace-sync-backup/<stem>.conflict-<stamp><ext>` + 云端原名 + `onConflict` + `resolveConflict('local'|'remote'|'rollback')`）、备份不可写具名 `backup_failed`（保 pending 不静默覆盖）、每实际 PUT 前 `_checkAuthorize`（拒绝 0 外发并保 pending）、`PUT_IF_MATCH_FAILED` 具名处理、跨实例同根单执行器锁、`allowedPaths` 范围限定与 URL 获取失败立即原子落盘 `cursor+pending`。
+- `wsfetch.js`、`reconcile.js`、`localfs.js`、`pathnorm.js` 未改（保持单份实现与原有语义）。

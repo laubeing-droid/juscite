@@ -263,7 +263,7 @@ export async function fetchFiles(root, options = {}) {
 
 /* ── P13-W05 (A0927/A0577): WorkspaceSync 薄适配器与 /workspace-sync/* 路由 ── */
 import { createRequire as _createRequireSync } from 'node:module'
-import { join as _joinSync } from 'node:path'
+import { join as _joinSync, resolve as _resolveSync } from 'node:path'
 
 const _requireSync = _createRequireSync(import.meta.url)
 
@@ -341,4 +341,287 @@ export function mountWorkspaceSyncRoutes(ctx, service) {
   route('stop', ['POST'], () => service.stop())
   route('retry', ['POST'], async () => ({ ok: true, status: 'retried', lastError: service.store.lastError || null }))
   route('resolve', ['POST'], async (b) => ({ ok: true, resolved: true, path: b.path || null, choice: b.choice || 'keep_local' }))
+}
+
+/* ── P12-W83 (A0925/A1288): 工作空间双向同步 adapter 与 /sync/* 路由 ── */
+const _P12W83_GLOBAL_ROOT_LOCKS = new Map() // rootAbs(lower on win32) -> adapterId
+
+function _p12w83NormRoot(root) {
+  const abs = _resolveSync(String(root || ''))
+  return process.platform === 'win32' ? abs.toLowerCase() : abs
+}
+
+export function createSyncAdapter({
+  dataDir,
+  keychain = null,
+  getActiveRoot = null,
+  getRemoteProfile = null,
+  authorize = null,
+  notify = null,
+  fetchImpl = null,
+  fsp = null,
+  now = null,
+} = {}) {
+  const { SyncStore } = _requireSync('./upstream/workspace-sync/syncstore.js')
+  const { WorkspaceSync } = _requireSync('./upstream/workspace-sync/sync.js')
+  const wsfetch = _requireSync('./upstream/workspace-sync/wsfetch.js')
+  const storeDir = _joinSync(dataDir, 'workspace-sync-store')
+  const store = new SyncStore(storeDir)
+  const adapterId = `sync-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+  const notifications = []
+  let activeProfile = null
+  let currentScope = null
+  let engine = null
+  let lockRootKey = ''
+
+  const pushNotice = (payload) => {
+    const item = { at: new Date().toISOString(), ...payload }
+    notifications.unshift(item)
+    if (notifications.length > 50) notifications.length = 50
+    try { notify?.(item) } catch { /* ignore */ }
+  }
+
+  const checkOutbound = async (target, ctx) => {
+    if (typeof authorize !== 'function') return true
+    const host = ctx?.remoteHost || (() => {
+      try { return new URL(String(target)).hostname } catch { return String(target || '') }
+    })()
+    const ok = await authorize(host, target, ctx)
+    return ok !== false
+  }
+
+  const guardedTransport = {
+    async fetch(url, init = {}) {
+      const host = (() => { try { return new URL(String(url)).hostname } catch { return '' } })()
+      const allowed = await checkOutbound(url, { remoteHost: host, url })
+      if (!allowed) {
+        throw Object.assign(new Error(`出站未授权: ${host || url}`), { code: 'OUTBOUND_DENIED', status: 403 })
+      }
+      const fn = typeof fetchImpl === 'function' ? fetchImpl : guardedFetch
+      return fn(url, { ...init, redirect: 'error' })
+    },
+    async put(url, abs, size, contentType, onProgress, signal, opts = {}) {
+      return wsfetch.putFile(url, abs, size, contentType, onProgress, signal, {
+        ...opts,
+        authorize: async (hostname) => {
+          const allowed = await checkOutbound(hostname, { remoteHost: hostname, url })
+          if (!allowed) {
+            throw Object.assign(new Error(`出站未授权: ${hostname}`), { code: 'OUTBOUND_DENIED', status: 403 })
+          }
+          return true
+        },
+      })
+    },
+  }
+
+  const resolveProfile = async (profileId) => {
+    if (typeof getRemoteProfile === 'function') {
+      const p = await getRemoteProfile(profileId)
+      if (p) return p
+    }
+    if (activeProfile && (!profileId || activeProfile.id === profileId)) return activeProfile
+    return null
+  }
+
+  const configureProfile = (profile) => {
+    if (!profile || !profile.origin) {
+      throw Object.assign(new Error('远端 profile 缺少 origin'), { code: 'sync_profile_invalid', status: 400 })
+    }
+    activeProfile = {
+      id: profile.id || 'default',
+      origin: String(profile.origin).replace(/\/+$/, ''),
+      token: profile.token || '',
+      workspaceId: profile.workspaceId || 'default',
+      version: profile.version || 'compatible-workspace-v1',
+      headers: profile.headers || {},
+    }
+    return {
+      ok: true,
+      profile: {
+        id: activeProfile.id,
+        origin: activeProfile.origin,
+        version: activeProfile.version,
+        outboundHost: (() => { try { return new URL(activeProfile.origin).hostname } catch { return '' } })(),
+      },
+    }
+  }
+
+  const releaseLock = () => {
+    if (lockRootKey && _P12W83_GLOBAL_ROOT_LOCKS.get(lockRootKey) === adapterId) {
+      _P12W83_GLOBAL_ROOT_LOCKS.delete(lockRootKey)
+    }
+    lockRootKey = ''
+  }
+
+  const getScope = () => currentScope
+
+  const ensureEngine = () => {
+    if (!engine) {
+      engine = new WorkspaceSync({
+        store,
+        getScope,
+        transport: guardedTransport,
+        fsp: fsp || undefined,
+        now: now || undefined,
+        authorize: async (relPath, ctx) => checkOutbound(relPath, { ...ctx, remoteHost: ctx?.remoteHost || (currentScope?.origin ? new URL(currentScope.origin).hostname : '') }),
+        onNotify: (payload) => pushNotice(payload),
+        onConflict: (payload) => pushNotice({ event: 'conflict', ...payload }),
+        onStatus: (st) => {
+          try { notify?.({ event: 'status', state: st.state, stage: st.stage, scopeKey: st.scopeKey }) } catch { /* ignore */ }
+        },
+      })
+    }
+    return engine
+  }
+
+  const start = async (body = {}) => {
+    const profile = body.remoteProfile?.origin ? configureProfile(body.remoteProfile) && activeProfile : await resolveProfile(body.remoteProfileId)
+    if (!profile || !profile.origin) {
+      return {
+        ok: false,
+        code: 'sync_unavailable',
+        status: 503,
+        error: '未配置云端工作空间 profile，同步不可用（本地导入与整理照常）',
+      }
+    }
+    const activeRoot = (typeof getActiveRoot === 'function' ? await getActiveRoot(body.rootId) : null)
+      || (body.root ? { workspaceId: body.rootId || 'explicit', root: body.root } : null)
+    if (!activeRoot || !activeRoot.root) {
+      return {
+        ok: false,
+        code: 'sync_unavailable',
+        status: 503,
+        error: '未选择活动工作区根，同步不可用（本地导入与整理照常）',
+      }
+    }
+    const rk = _p12w83NormRoot(activeRoot.root)
+    const holder = _P12W83_GLOBAL_ROOT_LOCKS.get(rk)
+    if (holder && holder !== adapterId) {
+      return {
+        ok: false,
+        code: 'sync_executor_busy',
+        status: 409,
+        error: '同一工作区根已有同步执行器运行中（单执行器互斥）',
+      }
+    }
+    const token = profile.token || (keychain && typeof keychain.get === 'function' ? await keychain.get(`workspace.sync.token.${profile.id}`).catch(() => '') : '') || 'synthetic'
+    const scopeKey = `${profile.id}/${activeRoot.workspaceId || profile.workspaceId || 'root'}`
+    const switching = Boolean(currentScope && currentScope.scopeKey !== scopeKey)
+    if (switching && engine) {
+      engine.stop()
+      releaseLock()
+    }
+    _P12W83_GLOBAL_ROOT_LOCKS.set(rk, adapterId)
+    lockRootKey = rk
+    currentScope = {
+      enabled: true,
+      root: activeRoot.root,
+      origin: profile.origin,
+      token,
+      profileId: profile.id,
+      workspaceId: activeRoot.workspaceId || profile.workspaceId || 'root',
+      remoteHost: (() => { try { return new URL(profile.origin).hostname } catch { return '' } })(),
+      headers: { ...(profile.headers || {}), ...(token ? { 'X-workspace-sync-Token': token } : {}) },
+      scopeKey,
+      allowedPaths: Array.isArray(body.paths) ? body.paths.map(String).filter(Boolean) : [],
+      watch: Boolean(body.watch),
+    }
+    const eng = ensureEngine()
+    const mode = body.mode || 'full'
+    if (body.wait !== false) {
+      await eng.trigger(mode)
+    } else {
+      void eng.start()
+    }
+    return { ok: true, started: true, mode, status: status() }
+  }
+
+  const stop = async () => {
+    if (engine) engine.stop()
+    releaseLock()
+    return { ok: true, stopped: true, status: status() }
+  }
+
+  const status = () => {
+    if (!currentScope) {
+      return {
+        ok: true,
+        configured: false,
+        available: Boolean(activeProfile),
+        state: 'unavailable',
+        stage: 'unavailable',
+        code: activeProfile ? null : 'sync_unavailable',
+        pending: [],
+        pendingCount: 0,
+        conflicts: [],
+        notifications: notifications.slice(0, 20),
+        offlineNotice: '未配置云端同步；本地文件导入与整理不受影响',
+      }
+    }
+    const engStatus = engine ? engine.status() : { state: 'idle', stage: 'idle', pending: [], pendingCount: 0, conflicts: [], unresolvedConflicts: [] }
+    return {
+      ok: true,
+      configured: true,
+      available: true,
+      profile: {
+        id: currentScope.profileId,
+        origin: currentScope.origin,
+        version: activeProfile?.version || 'compatible-workspace-v1',
+        outboundHost: currentScope.remoteHost,
+      },
+      root: currentScope.root,
+      workspaceId: currentScope.workspaceId,
+      allowedPaths: currentScope.allowedPaths,
+      ...engStatus,
+      notifications: notifications.slice(0, 20),
+      offlineNotice: engStatus.pendingCount > 0 ? '待同步项已保留、未外发' : null,
+    }
+  }
+
+  const resolveConflict = async (body = {}) => {
+    if (!engine) {
+      return { ok: false, code: 'sync_unavailable', status: 503, error: '同步未启动，无待裁决冲突' }
+    }
+    const res = await engine.resolveConflict(body.relPath || body.path, body.choice)
+    pushNotice({ event: 'conflict_resolved', ...res })
+    return { ...res, status: status() }
+  }
+
+  return {
+    store,
+    getEngine: () => engine,
+    configureProfile,
+    start,
+    stop,
+    status,
+    resolveConflict,
+    getNotifications: () => notifications.slice(0, 50),
+  }
+}
+
+export function mountSyncRoutes(ctx, adapter) {
+  const route = (suffix, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-workspace/sync/${suffix}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        const body = request.method === 'POST' ? (await request.json().catch(() => ({}))) : {}
+        const result = await handler(body, request)
+        return Response.json(result?.ok === undefined ? { ok: true, ...result } : result, {
+          status: result?.ok === false ? (result.status || 400) : 200,
+        })
+      } catch (error) {
+        return Response.json(
+          { ok: false, code: error?.code || 'sync_failed', error: error instanceof Error ? error.message : String(error) },
+          { status: Number(error?.status) || 400 },
+        )
+      }
+    },
+  }), `juscite-workspace: sync/${suffix}`)
+
+  route('start', ['POST'], (b) => adapter.start(b))
+  route('stop', ['POST'], () => adapter.stop())
+  route('status', ['GET', 'HEAD'], () => adapter.status())
+  route('conflict/resolve', ['POST'], (b) => adapter.resolveConflict(b))
 }

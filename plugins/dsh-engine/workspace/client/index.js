@@ -11864,6 +11864,119 @@ function DiskMaintenance() {
     message && h24("p", { role: "status" }, message)
   );
 }
+function WorkspaceSyncCard({ button: button13 }) {
+  const [syncState, setSyncState] = useState28(null);
+  const [rootId, setRootId] = useState28("");
+  const [profileId, setProfileId] = useState28("");
+  const [pathsText, setPathsText] = useState28("");
+  const [msg, setMsg] = useState28("");
+  const [err, setErr] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const refresh = async () => {
+    try {
+      const res = await homeRequest("juscite-workspace/sync/status");
+      setSyncState(res);
+      setErr("");
+    } catch (e) {
+      setErr(e.message);
+    }
+  };
+  useEffect27(() => {
+    void refresh();
+  }, []);
+  const runStart = async () => {
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const paths = pathsText.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean);
+      const res = await homeRequest("juscite-workspace/sync/start", { rootId: rootId.trim() || void 0, remoteProfileId: profileId.trim() || void 0, paths });
+      setSyncState(res.status || res);
+      setMsg("\u540C\u6B65\u5DF2\u542F\u52A8");
+    } catch (e) {
+      setErr(e.code === "sync_unavailable" ? "\u672A\u914D\u7F6E\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u540C\u6B65\u6682\u4E0D\u53EF\u7528\uFF08\u672C\u5730\u5BFC\u5165\u4E0E\u6574\u7406\u4E0D\u53D7\u5F71\u54CD\uFF09" : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runStop = async () => {
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await homeRequest("juscite-workspace/sync/stop", {});
+      setSyncState(res.status || res);
+      setMsg("\u5DF2\u505C\u6B62\u540C\u6B65\u5E76\u4FDD\u7559\u5F85\u540C\u6B65\u9879");
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const resolve = async (relPath, choice) => {
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const res = await homeRequest("juscite-workspace/sync/conflict/resolve", { relPath, choice });
+      setSyncState(res.status || res);
+      setMsg(`\u51B2\u7A81\u5DF2\u5904\u7406\uFF08${relPath} \u2192 ${choice}\uFF09`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stageLabels = { full: "\u5168\u91CF\u540C\u6B65", up: "\u4E0A\u884C\u63A8\u9001", down: "\u4E0B\u884C\u62C9\u53D6", retry: "\u91CD\u8BD5\u4E2D", conflict: "\u51B2\u7A81\u5F85\u51B3", stopped: "\u5DF2\u505C\u6B62", idle: "\u7A7A\u95F2", partial: "\u90E8\u5206\u5F85\u540C\u6B65", waiting: "\u7B49\u5F85\u91CA\u653E", unavailable: "\u672A\u914D\u7F6E\u4E91\u7AEF" };
+  const conflicts = syncState?.conflicts || [];
+  return h24(
+    "section",
+    { className: "juscite-backup-card", "data-workspace-sync": true, "aria-label": "\u5DE5\u4F5C\u7A7A\u95F4\u53CC\u5411\u540C\u6B65" },
+    h24("h2", null, "\u5DE5\u4F5C\u7A7A\u95F4\u53CC\u5411\u540C\u6B65"),
+    h24("p", null, "\u5355\u6267\u884C\u5668\uFF08full > up > down\uFF09\uFF1A\u663E\u5F0F\u9009\u5B9A\u6839\u3001\u6587\u4EF6\u8303\u56F4\u4E0E\u76EE\u6807\u4E91\u7AEF profile\u3002\u51B2\u7A81\u9ED8\u8BA4\u4FDD\u7559\u672C\u5730\u5907\u4EFD\u4E0E\u4E91\u7AEF\u7248\u672C\uFF0C\u7531\u4F60\u88C1\u51B3\u540E\u66FF\u6362\u5E76\u53EF\u56DE\u6EDA\u3002"),
+    syncState?.profile && h24("p", { "data-sync-profile": true }, `\u76EE\u6807\uFF1A${syncState.profile.origin} \xB7 \u7248\u672C\uFF1A${syncState.profile.version} \xB7 \u5916\u53D1\u57DF\uFF1A${syncState.profile.outboundHost || "\u672A\u6307\u5B9A"}`),
+    syncState && h24("p", { "data-sync-stage": syncState.stage || syncState.state }, `\u9636\u6BB5\uFF1A${stageLabels[syncState.stage] || syncState.stage || syncState.state} \xB7 \u5F85\u540C\u6B65\uFF1A${syncState.pendingCount ?? 0} \u9879`),
+    (syncState?.offlineNotice || syncState?.pendingCount > 0 && syncState?.state !== "syncing") && h24("p", { className: "juscite-backup-notice", "data-sync-offline-notice": true }, syncState.offlineNotice || "\u5F85\u540C\u6B65\u9879\u5DF2\u4FDD\u7559\u3001\u672A\u5916\u53D1"),
+    err && h24("p", { role: "alert", className: "juscite-backup-error" }, err),
+    msg && h24("p", { role: "status", className: "juscite-backup-notice" }, msg),
+    h24("label", null, "\u5DE5\u4F5C\u533A\u6839 ID\uFF08\u7559\u7A7A\u7528\u5F53\u524D\u6D3B\u52A8\u6839\uFF09", h24("input", { value: rootId, onChange: (e) => setRootId(e.target.value), placeholder: "activeWorkspaceId" })),
+    h24("label", null, "\u8FDC\u7AEF Profile ID", h24("input", { value: profileId, onChange: (e) => setProfileId(e.target.value), placeholder: "default" })),
+    h24("label", null, "\u6307\u5B9A\u540C\u6B65\u6587\u4EF6\uFF08\u6BCF\u884C\u6216\u9017\u53F7\u5206\u9694\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u7559\u7A7A\u6309\u5DF2\u767B\u8BB0\u96C6\u5408\uFF09", h24("input", { value: pathsText, onChange: (e) => setPathsText(e.target.value), placeholder: "\u4F8B\uFF1A\u5408\u540C/\u8349\u7A3F.txt" })),
+    h24(
+      "div",
+      { className: "juscite-backup-actions" },
+      button13("\u5F00\u59CB\u540C\u6B65", runStart, { disabled: busy, className: "juscite-backup-button primary" }),
+      button13("\u505C\u6B62\u540C\u6B65", runStop, { disabled: busy }),
+      button13("\u5237\u65B0\u540C\u6B65\u72B6\u6001", () => {
+        void refresh();
+      }, { disabled: busy })
+    ),
+    conflicts.length > 0 && h24(
+      "div",
+      { "data-sync-conflicts": true, style: { marginTop: 12 } },
+      h24("h3", { style: { fontSize: 14, margin: "8px 0" } }, `\u51B2\u7A81\u88C1\u51B3\uFF08${conflicts.length}\uFF09`),
+      conflicts.map((c) => h24(
+        "article",
+        { key: c.relPath, className: "juscite-backup-point", "data-sync-conflict-item": c.relPath },
+        h24("strong", null, `${c.relPath} \xB7 ${c.choice ? "\u5DF2\u9009 " + c.choice : "\u5F85\u88C1\u51B3"}`),
+        h24("p", null, `\u672C\u5730\u5907\u4EFD\uFF1A${c.backupPath || "\u65E0"} \xB7 \u4E91\u7AEF\u526F\u672C\uFF1A${c.remotePath || "\u65E0"}`),
+        h24(
+          "div",
+          { className: "juscite-backup-actions" },
+          button13("\u4FDD\u7559\u672C\u5730\u526F\u672C", () => {
+            void resolve(c.relPath, "local");
+          }, { disabled: busy }),
+          button13("\u4FDD\u7559\u4E91\u7AEF\u526F\u672C", () => {
+            void resolve(c.relPath, "remote");
+          }, { disabled: busy }),
+          (c.rollbackPath || c.backupPath) && button13("\u4ECE\u5907\u4EFD\u56DE\u6EDA", () => {
+            void resolve(c.relPath, "rollback");
+          }, { disabled: busy })
+        )
+      ))
+    )
+  );
+}
 function BackupPage({ mode } = {}) {
   const recovery = mode === "recovery", [maintenance, setMaintenance] = useState28(null), [stateError, setStateError] = useState28(""), [busy, setBusy] = useState28(false), [error, setError] = useState28(""), [notice2, setNotice] = useState28(""), [loginRequired, setLoginRequired] = useState28(false);
   const [archive, setArchive] = useState28(""), [restoreMode, setRestoreMode] = useState28("merge"), [directory, setDirectory] = useState28(""), [jobId, setJobId] = useState28(() => localStorage.getItem("juscite.backup.jobId") || ""), [job, setJob] = useState28(null), [prepared, setPrepared] = useState28(null), [points, setPoints] = useState28([]), [confirmation, setConfirmation] = useState28(null), [consent, setConsent] = useState28(false);
@@ -12089,6 +12202,7 @@ function BackupPage({ mode } = {}) {
         setConfirmation(null);
       } }),
       h24(DataPortabilityCard, { button: button13 }),
+      h24(WorkspaceSyncCard, { button: button13 }),
       h24(
         "section",
         { className: "juscite-backup-card", "data-backup-automation": true, "aria-label": "\u81EA\u52A8\u5907\u4EFD\u3001WebDAV\u3001\u6587\u4EF6\u5939\u540C\u6B65\u4E0E\u4F20\u8F93" },

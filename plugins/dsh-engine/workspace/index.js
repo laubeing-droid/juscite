@@ -50,7 +50,7 @@ import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes, createBackupService } from './backup.js'
 import { mountBackupSchedule } from './backup-schedule.js'
-import { registerWorkspaceSync, mountWorkspaceSyncRoutes } from './sync.js'
+import { registerWorkspaceSync, mountWorkspaceSyncRoutes, createSyncAdapter, mountSyncRoutes } from './sync.js'
 import { registerTransfers } from './transfers.js'
 import { createCleanupService } from './data-cleanup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
@@ -5175,6 +5175,21 @@ export async function apply(ctx, config = {}) {
     authorize: (target) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(target) : true,
   })
   mountWorkspaceSyncRoutes(ctx, p13w05Sync)
+  // ── P12-W83 (A0925/A1288): 工作空间双向同步（单执行器/冲突双版本+用户裁决/授权边界） ──
+  const p12w83Sync = createSyncAdapter({
+    dataDir: p13w05DataDir,
+    keychain: ctx.keychain,
+    getActiveRoot: (rootId) => {
+      const entries = readRootRegistry()
+      if (rootId) return entries.find((e) => e.workspaceId === rootId) ?? null
+      return activeWorkspaceEntry(entries)
+    },
+    getRemoteProfile: () => config?.workspaceSyncProfile ?? null,
+    authorize: (host) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(host) : true,
+    notify: (payload) => { try { ctx.emit?.('juscite:workspace-sync-changed', payload) } catch { /* ignore */ } },
+  })
+  mountSyncRoutes(ctx, p12w83Sync)
+  ctx.effect(() => () => { void p12w83Sync.stop() }, 'juscite-workspace: p12w83 sync dispose')
   registerTransfers(ctx, {
     dataDir: p13w05DataDir,
     secureStore: config?.secureStore ?? null,

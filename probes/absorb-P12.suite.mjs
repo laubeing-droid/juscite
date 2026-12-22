@@ -9973,3 +9973,374 @@ section('P12-W20', '语料库实体/分类/挂载/fork＋不可变源版本与�
     await rig.close()
   }
 })
+
+section('P12-W83', '工作空间双向同步（full>up>down 单执行器、冲突本地备份＋用户裁决、离线不外发）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createRequire } = await import('node:module')
+  const fs = await import('node:fs')
+  const fsp = await import('node:fs/promises')
+  const http = await import('node:http')
+  const { join } = await import('node:path')
+  const { createSyncAdapter } = await import('../plugins/dsh-engine/workspace/sync.js')
+  const req = createRequire(import.meta.url)
+  const { SyncStore } = req('../plugins/dsh-engine/workspace/upstream/workspace-sync/syncstore.js')
+  const { WorkspaceSync } = req('../plugins/dsh-engine/workspace/upstream/workspace-sync/sync.js')
+  const wsfetch = req('../plugins/dsh-engine/workspace/upstream/workspace-sync/wsfetch.js')
+
+  const remoteFiles = new Map()
+  let serverCursor = 'c1'
+  let failDownloadUrls = false
+  let failPutIfMatch = false
+  let stallDownloadMs = 0
+  let presignOverrideEtag = null
+  const serverHits = []
+  let mockServer
+  let mockBase = ''
+
+  const readJsonBody = (r) => new Promise((resolve) => {
+    const chunks = []
+    r.on('data', (c) => chunks.push(c))
+    r.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')) } catch { resolve({}) }
+    })
+  })
+  const startMock = () => new Promise((resolve) => {
+    mockServer = http.createServer(async (r, res) => {
+      const u = new URL(r.url, 'http://127.0.0.1')
+      serverHits.push({ method: r.method, path: u.pathname, ifMatch: r.headers['if-match'] || '' })
+      if (r.method === 'POST' && u.pathname === '/api/workspace/changes') {
+        const body = await readJsonBody(r)
+        const files = [...remoteFiles.entries()].map(([relpath, f]) => ({ relpath, etag: f.etag, output: f.output !== false }))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ cursor: serverCursor, since: body.since || null, files }))
+        return
+      }
+      if (r.method === 'POST' && u.pathname === '/api/workspace/download-urls') {
+        if (failDownloadUrls) {
+          res.writeHead(500, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'url_fetch_failed' }))
+          return
+        }
+        const body = await readJsonBody(r)
+        const files = (body.relpaths || []).map((relpath) => {
+          const f = remoteFiles.get(relpath)
+          if (!f) return { relpath, url: '', etag: '' }
+          return { relpath, url: `${mockBase}/dl/${encodeURIComponent(relpath)}`, etag: f.etag }
+        })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ files }))
+        return
+      }
+      if (r.method === 'GET' && u.pathname.startsWith('/dl/')) {
+        const rel = decodeURIComponent(u.pathname.slice(4))
+        const f = remoteFiles.get(rel)
+        if (!f) { res.writeHead(404); res.end(); return }
+        if (stallDownloadMs > 0) {
+          const timer = setTimeout(() => {
+            if (!res.destroyed) { res.writeHead(200, { etag: f.etag }); res.end(f.content) }
+          }, stallDownloadMs)
+          r.on('close', () => clearTimeout(timer))
+          return
+        }
+        res.writeHead(200, { etag: f.etag })
+        res.end(f.content)
+        return
+      }
+      if (r.method === 'POST' && u.pathname === '/api/workspace/presign') {
+        const body = await readJsonBody(r)
+        const f = remoteFiles.get(body.relpath)
+        const etag = presignOverrideEtag !== null ? presignOverrideEtag : (f ? f.etag : '"e-new"')
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          put_url: `${mockBase}/put/${encodeURIComponent(body.relpath)}`,
+          etag,
+          content_type: body.content_type || 'text/plain',
+          file_id: `fid-${body.relpath}`,
+        }))
+        return
+      }
+      if (r.method === 'PUT' && u.pathname.startsWith('/put/')) {
+        if (failPutIfMatch) {
+          res.writeHead(412, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'precondition_failed' }))
+          return
+        }
+        const rel = decodeURIComponent(u.pathname.slice(5))
+        const chunks = []
+        r.on('data', (c) => chunks.push(c))
+        r.on('end', () => {
+          const buf = Buffer.concat(chunks)
+          const nextEtag = `"u-${Date.now()}-${buf.length}"`
+          remoteFiles.set(rel, { etag: nextEtag, content: buf, output: true })
+          res.writeHead(200, { etag: nextEtag })
+          res.end()
+        })
+        return
+      }
+      if (r.method === 'POST' && u.pathname.startsWith('/api/files/') && u.pathname.endsWith('/overwrite-confirm')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
+      res.writeHead(404); res.end()
+    })
+    mockServer.listen(0, '127.0.0.1', () => {
+      const addr = mockServer.address()
+      mockBase = `http://127.0.0.1:${addr.port}`
+      resolve()
+    })
+  })
+
+  await startMock()
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  try {
+    // ── 1) 未配云直接调 /sync/start 返 sync_unavailable，现本地资料路由照常 ──
+    const st0 = await rig.api('/sync/status', undefined, 'workspace')
+    assert.equal(st0.configured, false)
+    assert.equal(st0.state, 'unavailable')
+    assert.equal(st0.code, 'sync_unavailable')
+    const start0 = await rig.request('/sync/start', {}, 'workspace')
+    assert.equal(start0.status, 503)
+    assert.equal(start0.body.code, 'sync_unavailable')
+    const localWrite = await rig.api('/materials/write', { path: 'local-check.txt', content: '本地导入照常' }, 'workspace')
+    assert.equal(localWrite.ok, true, '未配云不得影响本地资料导入/读写')
+    const localTree = await rig.api('/materials/tree', undefined, 'workspace')
+    assert.ok(localTree.items.some((i) => i.path === 'local-check.txt'), '现本地资料树照常可读')
+    console.log('[P12-W83] 1) unconfigured sync_unavailable + local unaffected PASS')
+
+    const dataDir = join(rig.root, 'p12w83-data')
+    const rootA = join(rig.root, 'p12w83-root-a')
+    const rootB = join(rig.root, 'p12w83-root-b')
+    fs.mkdirSync(dataDir, { recursive: true })
+    fs.mkdirSync(rootA, { recursive: true })
+    fs.mkdirSync(rootB, { recursive: true })
+
+    // ── 2) full→up→down 单执行器；冲突双版本 + 用户裁决 + 回滚 ──
+    let authorized = true
+    const notices = []
+    const adapterA = createSyncAdapter({
+      dataDir,
+      getActiveRoot: () => ({ workspaceId: 'ws-a', root: rootA }),
+      authorize: () => authorized,
+      notify: (n) => notices.push(n),
+      fetchImpl: (url, init) => fetch(url, init),
+    })
+    adapterA.configureProfile({ id: 'mock', origin: mockBase, token: 'tok-w83', workspaceId: 'ws-a' })
+
+    fs.writeFileSync(join(rootA, 'conflict-untracked.txt'), '本地未跟踪版本')
+    fs.writeFileSync(join(rootA, 'out-of-scope.txt'), '范围外文件')
+    remoteFiles.set('conflict-untracked.txt', { etag: '"c-r1"', content: Buffer.from('云端版本一'), output: true })
+    remoteFiles.set('normal.txt', { etag: '"n-1"', content: Buffer.from('云端正常文件'), output: true })
+    remoteFiles.set('out-of-scope.txt', { etag: '"o-1"', content: Buffer.from('范围外云端'), output: true })
+
+    const r1 = await adapterA.start({ paths: ['conflict-untracked.txt', 'normal.txt'], mode: 'full' })
+    assert.equal(r1.ok, true)
+    assert.equal(fs.readFileSync(join(rootA, 'normal.txt'), 'utf8'), '云端正常文件')
+    assert.equal(fs.readFileSync(join(rootA, 'out-of-scope.txt'), 'utf8'), '范围外文件', '范围外文件未被覆盖')
+    assert.equal(r1.status.jobLog[0].kind, 'full', '首轮单执行器执行 full')
+
+    assert.equal(fs.readFileSync(join(rootA, 'conflict-untracked.txt'), 'utf8'), '云端版本一', '云端版本落原名')
+    const stAfterConflict = adapterA.status()
+    assert.ok(stAfterConflict.conflicts.length >= 1, '冲突已记录')
+    const cRec = stAfterConflict.conflicts.find((c) => c.relPath === 'conflict-untracked.txt')
+    assert.ok(cRec && cRec.choice === null, '默认等待用户裁决，不静默丢弃本地版')
+    assert.ok(cRec.backupPath.includes('.conflict-'), '使用冲突备份 stamp 命名')
+    assert.equal(fs.readFileSync(cRec.backupPath, 'utf8'), '本地未跟踪版本', '本地备份内容完整可读')
+    assert.ok(notices.some((n) => n.event === 'conflict' && n.localBackup === cRec.backupPath && n.remotePath === cRec.remotePath), '通知对应实际文件')
+
+    const resLocal = await adapterA.resolveConflict({ relPath: 'conflict-untracked.txt', choice: 'local' })
+    assert.equal(resLocal.ok, true)
+    assert.equal(fs.readFileSync(join(rootA, 'conflict-untracked.txt'), 'utf8'), '本地未跟踪版本', '裁决 local 后替换副本')
+    assert.ok(resLocal.rollbackPath && fs.existsSync(resLocal.rollbackPath), '生成可回滚副本')
+    const resRb = await adapterA.resolveConflict({ relPath: 'conflict-untracked.txt', choice: 'rollback' })
+    assert.equal(resRb.ok, true)
+    assert.equal(fs.readFileSync(join(rootA, 'conflict-untracked.txt'), 'utf8'), '云端版本一', '可从回滚副本恢复')
+    const resRem = await adapterA.resolveConflict({ relPath: 'conflict-untracked.txt', choice: 'remote' })
+    assert.equal(resRem.ok, true)
+    assert.equal(fs.readFileSync(cRec.backupPath, 'utf8'), '本地未跟踪版本', '选 remote 后原本地备份仍可打开')
+    console.log('[P12-W83] 2) A0925 dual-version conflict + resolve + rollback PASS')
+
+    // ── 3) URL 获取失败 → pending 完整且 cursor 同次落盘 → 断电重开可补不重复外发 ──
+    serverCursor = 'c2'
+    failDownloadUrls = true
+    remoteFiles.set('pending-after-url-fail.txt', { etag: '"p-1"', content: Buffer.from('断电后补拉内容'), output: true })
+    await adapterA.start({ paths: ['pending-after-url-fail.txt'], mode: 'down' })
+    failDownloadUrls = false
+    const storeJsonPath = join(dataDir, 'workspace-sync-store', 'mock', 'ws-a.json')
+    const diskSnap = JSON.parse(fs.readFileSync(storeJsonPath, 'utf8'))
+    assert.equal(diskSnap.cursor, 'c2', 'URL 失败时 cursor 已同次落盘')
+    assert.equal(diskSnap.pending['pending-after-url-fail.txt'], 'P-1', 'URL 失败时 pending 完整落盘')
+    const putCountBeforeRestart = serverHits.filter((h) => h.method === 'PUT').length
+    await adapterA.stop()
+
+    const adapterRestart = createSyncAdapter({
+      dataDir,
+      getActiveRoot: () => ({ workspaceId: 'ws-a', root: rootA }),
+      authorize: () => true,
+      fetchImpl: (url, init) => fetch(url, init),
+    })
+    adapterRestart.configureProfile({ id: 'mock', origin: mockBase, token: 'tok-w83', workspaceId: 'ws-a' })
+    await adapterRestart.start({ paths: ['pending-after-url-fail.txt', 'normal.txt'], mode: 'down' })
+    assert.equal(fs.readFileSync(join(rootA, 'pending-after-url-fail.txt'), 'utf8'), '断电后补拉内容', '重启后补齐 pending')
+    assert.equal(serverHits.filter((h) => h.method === 'PUT').length, putCountBeforeRestart, '重启恢复不重复外发未改文件')
+    await adapterRestart.stop()
+    console.log('[P12-W83] 3) URL fail atomic cursor+pending + restart recovery PASS')
+
+    // ── 4) 备份目录不可写具名 backup_failed + 两端各改冲突 ──
+    const roRoot = join(rig.root, 'p12w83-ro-backup')
+    fs.mkdirSync(roRoot, { recursive: true })
+    fs.writeFileSync(join(roRoot, 'ro-conflict.txt'), '本地编辑内容')
+    remoteFiles.set('ro-conflict.txt', { etag: '"ro-1"', content: Buffer.from('云端新内容'), output: true })
+    const roNotices = []
+    const failingFsp = {
+      ...fsp,
+      copyFile: async (src, dst, mode) => {
+        if (String(dst).includes('.workspace-sync-backup')) {
+          throw Object.assign(new Error('permission denied'), { code: 'EACCES', path: dst })
+        }
+        return fsp.copyFile(src, dst, mode)
+      },
+    }
+    const roStore = new SyncStore(join(rig.root, 'p12w83-ro-store'))
+    const roEngine = new WorkspaceSync({
+      store: roStore,
+      getScope: () => ({ enabled: true, root: roRoot, origin: mockBase, token: 'tok', profileId: 'ro', workspaceId: 'ws-ro', scopeKey: 'ro/ws-ro' }),
+      transport: { fetch: (url, init) => fetch(url, init), put: wsfetch.putFile },
+      fsp: failingFsp,
+      onNotify: (n) => roNotices.push(n),
+    })
+    await roEngine.trigger('down')
+    const roStatus = roEngine.status()
+    assert.equal(fs.readFileSync(join(roRoot, 'ro-conflict.txt'), 'utf8'), '本地编辑内容', '备份失败绝不覆盖本地文件')
+    assert.ok(roStatus.pending.includes('ro-conflict.txt'), '备份失败文件留在 pending')
+    assert.equal(roStatus.error, 'backup_failed', '具名报 backup_failed')
+    assert.ok(roNotices.some((n) => n.code === 'backup_failed'), '通知含 backup_failed')
+    roEngine.stop()
+
+    const bothRoot = join(rig.root, 'p12w83-both')
+    fs.mkdirSync(bothRoot, { recursive: true })
+    const bothFile = join(bothRoot, 'both.txt')
+    fs.writeFileSync(bothFile, 'v1')
+    const bothSt1 = fs.statSync(bothFile)
+    const bothStore = new SyncStore(join(rig.root, 'p12w83-both-store'))
+    bothStore.set('b/w', 'both.txt', { mtimeMs: bothSt1.mtimeMs, size: bothSt1.size, hash: wsfetch.hashBuffer(Buffer.from('v1')), etag: 'B1' })
+    fs.writeFileSync(bothFile, 'v2-local-changed')
+    presignOverrideEtag = '"B2-CLOUD-CHANGED"'
+    const bothConflicts = []
+    const bothEngine = new WorkspaceSync({
+      store: bothStore,
+      getScope: () => ({ enabled: true, root: bothRoot, origin: mockBase, token: 'tok', profileId: 'b', workspaceId: 'w', scopeKey: 'b/w' }),
+      transport: { fetch: (url, init) => fetch(url, init), put: wsfetch.putFile },
+      onConflict: (c) => bothConflicts.push(c),
+    })
+    bothEngine._upSet.add('both.txt')
+    bothEngine._key = 'b/w'
+    await bothEngine._up({ root: bothRoot, origin: mockBase, token: 'tok', profileId: 'b', workspaceId: 'w', sk: 'b/w', scopeKey: 'b/w', signal: new AbortController().signal })
+    presignOverrideEtag = null
+    assert.equal(bothConflicts.length, 1, '两端各改触发 onConflict')
+    assert.equal(bothStore.getConflict('b/w', 'both.txt').reason, 'both_modified')
+    bothEngine.stop()
+    console.log('[P12-W83] 4) backup_failed + both_modified conflict PASS')
+
+    // ── 5) 授权撤销 → 0 外发、pending 保留；PUT If-Match 412 具名 ──
+    const authRoot = join(rig.root, 'p12w83-auth')
+    fs.mkdirSync(authRoot, { recursive: true })
+    const authFile = join(authRoot, 'secret-brief.txt')
+    fs.writeFileSync(authFile, 'v1')
+    const ast1 = fs.statSync(authFile)
+    const authStore = new SyncStore(join(rig.root, 'p12w83-auth-store'))
+    authStore.set('a/w', 'secret-brief.txt', { mtimeMs: ast1.mtimeMs, size: ast1.size, hash: wsfetch.hashBuffer(Buffer.from('v1')), etag: 'A1' })
+    fs.writeFileSync(authFile, 'v2-needs-upload')
+    const hitsBeforeRevoke = serverHits.length
+    const authEngine = new WorkspaceSync({
+      store: authStore,
+      getScope: () => ({ enabled: true, root: authRoot, origin: mockBase, token: 'tok', profileId: 'a', workspaceId: 'w', scopeKey: 'a/w' }),
+      authorize: () => false,
+      transport: { fetch: (url, init) => fetch(url, init), put: wsfetch.putFile },
+    })
+    authEngine._upSet.add('secret-brief.txt')
+    authEngine._key = 'a/w'
+    await authEngine._up({ root: authRoot, origin: mockBase, token: 'tok', profileId: 'a', workspaceId: 'w', sk: 'a/w', scopeKey: 'a/w', signal: new AbortController().signal })
+    assert.equal(serverHits.length, hitsBeforeRevoke, '授权撤销后 0 外发')
+    assert.ok('secret-brief.txt' in authStore.pending('a/w'), '授权撤销后 pending 完整保留')
+    assert.equal(authEngine.status().error, 'OUTBOUND_DENIED')
+    authEngine.stop()
+
+    remoteFiles.set('secret-brief.txt', { etag: '"A1"', content: Buffer.from('v1'), output: true })
+    failPutIfMatch = true
+    const imEngine = new WorkspaceSync({
+      store: authStore,
+      getScope: () => ({ enabled: true, root: authRoot, origin: mockBase, token: 'tok', profileId: 'a', workspaceId: 'w', scopeKey: 'a/w' }),
+      authorize: () => true,
+      transport: { fetch: (url, init) => fetch(url, init), put: wsfetch.putFile },
+    })
+    imEngine._upSet.add('secret-brief.txt')
+    imEngine._key = 'a/w'
+    await imEngine._up({ root: authRoot, origin: mockBase, token: 'tok', profileId: 'a', workspaceId: 'w', sk: 'a/w', scopeKey: 'a/w', signal: new AbortController().signal })
+    failPutIfMatch = false
+    assert.equal(imEngine.status().error, 'PUT_IF_MATCH_FAILED', 'If-Match 412 具名失败')
+    assert.ok('secret-brief.txt' in authStore.pending('a/w'), 'If-Match 失败保留 pending')
+    imEngine.stop()
+    console.log('[P12-W83] 5) outbound revoke 0-send + PUT If-Match 412 PASS')
+
+    // ── 6) 并发互斥（两窗口同根只一个执行器）+ 取消 stop + 范围切换 + watch ──
+    stallDownloadMs = 5000
+    remoteFiles.set('slow.txt', { etag: '"slow-1"', content: Buffer.from('slow'), output: true })
+    const lockRoot = join(rig.root, 'p12w83-lock')
+    fs.mkdirSync(lockRoot, { recursive: true })
+    const w1 = createSyncAdapter({
+      dataDir: join(rig.root, 'p12w83-w1'),
+      getActiveRoot: (id) => id === 'ws-b' ? { workspaceId: 'ws-b', root: rootB } : { workspaceId: 'lk', root: lockRoot },
+      authorize: () => true,
+      fetchImpl: (u, i) => fetch(u, i),
+    })
+    const w2 = createSyncAdapter({
+      dataDir: join(rig.root, 'p12w83-w2'),
+      getActiveRoot: () => ({ workspaceId: 'lk', root: lockRoot }),
+      authorize: () => true,
+      fetchImpl: (u, i) => fetch(u, i),
+    })
+    w1.configureProfile({ id: 'lk', origin: mockBase, token: 't', workspaceId: 'lk' })
+    w2.configureProfile({ id: 'lk', origin: mockBase, token: 't', workspaceId: 'lk' })
+    await w1.start({ paths: ['slow.txt'], mode: 'down', wait: false })
+    const w2Res = await w2.start({ paths: ['slow.txt'], mode: 'down', wait: false })
+    assert.equal(w2Res.ok, false, '第二窗口同根必须被单执行器锁拒绝')
+    assert.equal(w2Res.code, 'sync_executor_busy')
+    await w1.stop()
+    assert.equal(w1.status().state, 'stopped', 'stop 停真网络并置 stopped')
+    stallDownloadMs = 0
+
+    const watchEngine = w1.getEngine()
+    watchEngine._sk = 'lk/lk'
+    watchEngine._onFsEvent('unregistered-file.txt')
+    assert.equal(watchEngine._upSet.size, 0, 'watch 忽略未登记文件')
+    const rootAFilesBefore = fs.readdirSync(rootA).sort()
+    await w1.start({ rootId: 'ws-b', paths: ['normal.txt'], mode: 'down' })
+    assert.deepEqual(fs.readdirSync(rootA).sort(), rootAFilesBefore, '范围切换旧作业不回写旧范围')
+    assert.equal(fs.readFileSync(join(rootB, 'normal.txt'), 'utf8'), '云端正常文件', '新范围独立拉取')
+    await w1.stop()
+    console.log('[P12-W83] 6) single-executor lock + cancel + scope switch + watch registered-only PASS')
+
+    // ── 7) SyncStore 损坏不吞 + 客户端构建产物锚点校验 ──
+    const corruptDir = join(rig.root, 'p12w83-corrupt')
+    fs.mkdirSync(join(corruptDir, 'p'), { recursive: true })
+    const corruptFile = join(corruptDir, 'p', 'w.json')
+    fs.writeFileSync(corruptFile, '{corrupt')
+    const corruptStore = new SyncStore(corruptDir)
+    assert.throws(() => corruptStore.conflicts('p/w'), (e) => e.code === 'sync_store_corrupt')
+    assert.equal(fs.readFileSync(corruptFile, 'utf8'), '{corrupt', '损坏记录原样保留')
+
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsClient = unesc(fs.readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    for (const anchor of ['data-workspace-sync', 'data-sync-stage', 'data-sync-conflicts', 'data-sync-offline-notice', 'sync/conflict/resolve', '待同步项已保留、未外发']) {
+      assert.ok(wsClient.includes(anchor), `workspace/client/index.js 缺少 ${anchor}`)
+    }
+    console.log('[P12-W83] 7) corrupt store preserved + client bundle anchors PASS')
+    console.log('P12-W83 ALL PASS')
+  } finally {
+    await rig.close()
+    mockServer.closeAllConnections?.()
+    await new Promise((resolve) => mockServer.close(() => resolve()))
+  }
+})

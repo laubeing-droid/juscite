@@ -1,7 +1,11 @@
 'use strict';
 /**
  * 工作空间同步记录：每个账号的每个工作文件夹一个文件 `<dir>/<key>.json`（key = `<uid>/<wsKey>`），
- * `{ cursor, pending: { rel: etag }, files: { rel: { mtimeMs, size, hash, etag } } }`。
+ * `{ cursor, pending: { rel: etag }, files: { rel: { mtimeMs, size, hash, etag } }, conflicts: { rel: { choice, backupPath, remotePath, etag, localHash, remoteHash, rollbackPath, at, resolvedAt } } }`。
+ *
+ * P12-W83 改动（源：juscite-workspace-syncAI-261206-v1.2.3，UNLICENSED，不得标为 MIT）：
+ *   追加同库 conflicts 决策表与 conflicts/getConflict/setConflict 方法；保持
+ *   cursor/pending/files/原子 rename 及损坏/写失败显式状态不吞为空记录。
  *
  * - cursor：服务端 /api/workspace/changes 给的游标，原样存、原样传回（客户端不用自己的时钟）。
  * - pending：下行没处理成功（下载失败 / 文件被占用 / 被取文件跳过）的文件，下一次下行接着处理。
@@ -26,7 +30,7 @@ class SyncStore {
   _load(key) {
     let d = this._data.get(key);
     if (d) return d;
-    d = { cursor: null, pending: {}, files: {} };
+    d = { cursor: null, pending: {}, files: {}, conflicts: {} };
     let raw;
     try {
       raw = fs.readFileSync(this._file(key), 'utf8');
@@ -42,7 +46,8 @@ class SyncStore {
       this.lastError = 'sync_store_corrupt';
       throw Object.assign(new Error('同步记录已损坏，拒绝按空记录继续；请保留现场文件排查或显式重置'), { code: 'sync_store_corrupt' });
     }
-    d = { cursor: j.cursor ?? null, pending: { ...j.pending }, files: { ...j.files } };
+    const conflicts = j.conflicts && typeof j.conflicts === 'object' && !Array.isArray(j.conflicts) ? { ...j.conflicts } : {};
+    d = { cursor: j.cursor ?? null, pending: { ...j.pending }, files: { ...j.files }, conflicts };
     this._data.set(key, d);
     return d;
   }
@@ -77,6 +82,20 @@ class SyncStore {
   }
 
   pending(key) { return this._load(key).pending; }
+
+  conflicts(key) { return this._load(key).conflicts; }
+
+  getConflict(key, rel) { return this._load(key).conflicts[rel] || null; }
+
+  /** rec 为 null 删掉冲突记录 */
+  setConflict(key, rel, rec) {
+    const d = this._load(key);
+    const prev = d.conflicts[rel];
+    const next = rec || undefined;
+    if (JSON.stringify(prev) === JSON.stringify(next)) return;
+    if (rec) d.conflicts[rel] = { ...rec }; else delete d.conflicts[rel];
+    this._touch(key);
+  }
 
   /** 切根到新案卷根时丢弃该 scopeKey 的旧回执（cursor/pending/files 全清，文件删除；不把旧记录套给新根）。 */
   reset(key) {

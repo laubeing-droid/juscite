@@ -6102,3 +6102,10 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 移植 `_support/tool/contract_sensitive_detector.py:2647-2686` 的 `enforce_loopback_only` / `enforce_offline` 至 `plugins/dsh-engine/workspace/intake-document-worker.py`（补覆盖 `socket.socket.{connect,connect_ex,sendto}`、`socket.socket`、`create_connection`、`getaddrinfo`），并加 `activate_network_guard`（仅允许 `offline` / `loopback` 闭集，缺省 `offline`，仅当前子进程生效，不提供白名单 patch）。
 - **U0042（复用现实现）**：不复活 `opencode.exe` / `redaction-ocr.exe`；`intake-document.js` 补 `network_mode` 透传校验、`stderr` 尾部捕获、坏 JSON / 非零退出具名失败、`SIGKILL` / `taskkill /T /F` 真停子进程；`intake-document-worker.py` 缺模型错误附带 `resourcePath` 指向本机离线 OCR 资源目录。
 - **未验证边界**：真实外部 HTTPS/OSS 预签端点联调、真实 Electron/EXE `safeStorage` 与 UI 启停打开、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、native/任意命令级网络隔离（仅覆盖 Python sockets）、desktop-helpers阅卷 UNLICENSED 对外发布授权复核均如实记 `NOT_RUN`。
+
+## P12-W83 工作空间双向同步（full>up>down 单执行器、冲突本地备份＋用户裁决、离线不外发）（2026-12-23）
+- 角色与成员：`A1288`（主项）、`A0925`（并入差异）；共享组 `P12`，拥有者 `workspace`。
+- 来源与许可（按业主口径 #60，**UNLICENSED 如实登记，不得标为 MIT**）：
+  - **juscite-workspace-syncAI-261206-v1.2.3**（`UNLICENSED`，无 LICENSE/NOTICE 文件）：在 `P11-W05`/`P13-W05` 已落盘的 `plugins/dsh-engine/workspace/upstream/workspace-sync/` 六件基础上增量改造 `syncstore.js`（追加 `conflicts` 决策表）与 `sync.js`（双版本冲突 + 用户裁决/回滚、备份失败具名 `backup_failed`、每 PUT 前出站授权、跨实例同根单执行器互斥、`allowedPaths` 范围限定、URL 失败即时原子落盘 `cursor+pending`）；`wsfetch.js`、`reconcile.js`、`localfs.js`、`pathnorm.js` 保持未改。
+- 接线修改：`plugins/dsh-engine/workspace/sync.js`（新增 `createSyncAdapter`、`mountSyncRoutes`）、`plugins/dsh-engine/workspace/index.js`（装配并挂载 `POST /sync/start`、`POST /sync/stop`、`GET /sync/status`、`POST /sync/conflict/resolve` 及 `ctx.effect` dispose）、`plugins/dsh-engine/workspace/client/workspace-client.js`（`BackupPage` 内嵌 `WorkspaceSyncCard`，不开新后台控制台；经 `build-dsh-client.mjs` 重建 `client/index.js`）、`probes/absorb-P12.suite.mjs`。
+- 未验证边界：真实云端 compatible-workspace 账号联调、真实 Electron/EXE 端到端 UI 打开/启停禁用、历史 `workspace/video` 9-slot concat 与合成 TSX/CSS 夹具均如实保留 `NOT_RUN`。
