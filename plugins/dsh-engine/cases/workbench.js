@@ -60,6 +60,64 @@ export const CASE_COLUMNS = {
   workflow_stage: "TEXT NOT NULL DEFAULT ''",
   workflow_stage_locked: 'INTEGER NOT NULL DEFAULT 0',
   workflow_inferred_json: "TEXT NOT NULL DEFAULT ''",
+  // P12-W50（A0101）：matter 上下文（来源 redline matter.ts，GPL-3.0）
+  context_json: "TEXT NOT NULL DEFAULT '{}'",
+  context_revision: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+/* ── P12-W50（A0101）：redline services/ingest/src/matter.ts（GPL-3.0）纯字段规范转写 ── */
+export const MATTER_POSTURES = ['client-favorable', 'balanced', 'conservative']
+export const MATTER_CLIENT_MAX_LENGTH = 200
+
+export function normalizeClientName(value) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string') throw invalid('client 须为字符串')
+  const cleaned = value.replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim()
+  if (cleaned.length > MATTER_CLIENT_MAX_LENGTH) {
+    throw invalid(`client 长度不得超过 ${MATTER_CLIENT_MAX_LENGTH} 字符（收到 ${cleaned.length}），拒绝截断`)
+  }
+  return cleaned
+}
+
+export function normalizePosture(value) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string') throw invalid('posture 须为字符串')
+  const lower = value.trim().toLowerCase()
+  if (!lower) return ''
+  if (!MATTER_POSTURES.includes(lower)) {
+    throw invalid(`posture 须为 ${MATTER_POSTURES.join(' / ')} 之一`)
+  }
+  return lower
+}
+
+export function normalizeMatterContext(raw = {}, clients = null) {
+  if (raw === undefined || raw === null) return {}
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw invalid('matter context 须为对象')
+  const out = {}
+  if (raw.jurisdictions !== undefined) {
+    if (!Array.isArray(raw.jurisdictions)) throw invalid('jurisdictions 须为字符串数组')
+    out.jurisdictions = [...new Set(raw.jurisdictions.map((j) => String(j ?? '').trim()).filter(Boolean))]
+  }
+  if (raw.playbookId !== undefined) out.playbookId = String(raw.playbookId ?? '').trim()
+  if (raw.playbookRevision !== undefined) {
+    if (raw.playbookRevision === null || raw.playbookRevision === '') out.playbookRevision = null
+    else {
+      const rev = Number(raw.playbookRevision)
+      if (!Number.isSafeInteger(rev) || rev < 1) throw invalid('playbookRevision 须为正整数')
+      out.playbookRevision = rev
+    }
+  }
+  if (raw.clientId !== undefined) {
+    const cid = String(raw.clientId ?? '').trim()
+    if (cid && clients && typeof clients.get === 'function' && !clients.get(cid)) {
+      throw invalid(`clientId 无效或不存在：${cid}`)
+    }
+    out.clientId = cid
+  }
+  if (raw.clientName !== undefined) out.clientName = normalizeClientName(raw.clientName)
+  if (raw.posture !== undefined) out.posture = normalizePosture(raw.posture)
+  if (raw.source !== undefined) out.source = String(raw.source ?? '').trim()
+  return out
 }
 export const PROCEDURES = {
   civil_first: '民事一审', civil_second: '民事二审', civil_retrial: '民事再审',
@@ -303,9 +361,20 @@ export function createCaseWorkbench(cases, clients, extra = {}) {
           if (courtRow) courtSnapshotVal = courtRow.name
         }
         const courtLegacyVal = typeof input.court_legacy_text === 'string' ? input.court_legacy_text : (current?.court_legacy_text ?? (input.court || current?.court || ''))
+        let nextContextJson = current?.context_json || '{}'
+        let nextContextRev = Number(current?.context_revision ?? 0)
+        if (input.context !== undefined) {
+          const prevCtx = (() => { try { return JSON.parse(current?.context_json || '{}') } catch { return {} } })()
+          const normalizedPatch = normalizeMatterContext(input.context, clients)
+          const mergedCtx = { ...prevCtx, ...normalizedPatch }
+          nextContextJson = JSON.stringify(mergedCtx)
+          if (nextContextJson !== (current?.context_json || '{}')) nextContextRev += 1
+        }
         db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')}${hasCourtMasterCols ? ',court_id=?,court_name_snapshot=?,court_legacy_text=?' : ''},updated_at=?,revision=revision+? WHERE id=?`)
           .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
             ...Object.keys(CASE_COLUMNS).map((k) => {
+              if (k === 'context_json') return nextContextJson
+              if (k === 'context_revision') return nextContextRev
               if (k === 'workflow_stage_locked') {
                 if (input[k] === undefined) return Number(current?.workflow_stage_locked ?? 0)
                 return input[k] === true || input[k] === 1 ? 1 : 0
@@ -328,9 +397,14 @@ export function createCaseWorkbench(cases, clients, extra = {}) {
         party.run(`party_primary_${row.id}`, row.id, input.party.trim(), 'CLIENT', input.party.trim(), Date.now())
         if (input.opponent?.trim()) party.run(`party_opponent_${row.id}`, row.id, input.opponent.trim(), 'OPPOSING_PARTY', null, Date.now())
         else db.prepare('DELETE FROM case_parties WHERE id=? AND case_id=?').run(`party_opponent_${row.id}`, row.id)
+        const decisionState = input.conflictReviewed === true
+          ? (input.conflictBypass === true ? 'bypass' : 'cleared')
+          : 'pending'
         cases.appendAudit(isNew ? 'case.workbench.create' : 'case.workbench.update', row.id, {
           procedure: input.case_type, conflictCheck: check?.id ?? null, professionalReview: input.conflictReviewed === true,
           reviewReason: input.conflictReason || '',
+          decisionState,
+          bypassReason: input.conflictReviewed === true ? (input.conflictReason || '') : '',
           ...(input.conflictReviewed === true ? { reviewSource: 'detailed-record', conflictCheckId: check?.id ?? null } : {}),
           deadlineRulesApplied: false,
           caseStatus:input.case_status,openedOn:input.opened_on||'',closedOn:input.closed_on||'',
@@ -654,6 +728,34 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles, evidenceSto
       return synced
     }
     return result
+  })
+  // P12-W50（A0101）：matter-context 只读事实源（带版本号与最后利冲复核态），供审查/起草方冻结快照。
+  route('/matter-context', ['GET', 'HEAD'], (request) => {
+    const caseId = new URL(request.url).searchParams.get('caseId') || ''
+    if (!caseId.trim()) throw invalid('请指定 caseId')
+    const row = cases.get(caseId.trim())
+    if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
+    let context = {}
+    try { context = JSON.parse(row.context_json || '{}') } catch {}
+    const lastAudit = cases.db.prepare(`SELECT payload_json, created_at FROM audit_events WHERE subject = ? AND kind IN ('case.workbench.create','case.workbench.update') ORDER BY created_at DESC LIMIT 1`).get(row.id)
+    let lastReview = null
+    if (lastAudit) {
+      try {
+        const p = JSON.parse(lastAudit.payload_json || '{}')
+        lastReview = {
+          decisionState: p.decisionState || (p.professionalReview ? 'cleared' : 'pending'),
+          bypassReason: p.bypassReason || p.reviewReason || '',
+          reviewedAt: lastAudit.created_at,
+        }
+      } catch {}
+    }
+    return {
+      caseId: row.id,
+      context,
+      contextRevision: Number(row.context_revision ?? 0),
+      caseRevision: Number(row.revision ?? 1),
+      conflict: { lastReview },
+    }
   })
   // P12-W07 A0501：lifecycle 三态路由（归档/移入回收站/恢复/永久清理），均经 mutateCase(expectedRevision)；
   // 永久清理需人工 confirm:true，阻止项由 purgeCase 逐项列出（purge_blocked 409）。

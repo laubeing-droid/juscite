@@ -6154,6 +6154,22 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 修改：`probes/absorb-P11.suite.mjs`（末尾追加 `section('P11-W07', ...)`）
 - 未验证边界：真实 Electron/EXE `workspace-export-transfers` 页面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实外网 HTTPS/OSS 断流与desktop-helpers阅卷无许可文件法务核查照实保留 `NOT_RUN`。
 
+## P12-W50 项目/matter 工作区：matter 上下文·项目文档空间·项目对话·AI 事务工作区·复合工作台导航（2026-12-23）
+- 角色与成员：A0101（主项，含文献 `WP2.4`）、A0118、A0181、A1010、A1011（含文献 `INH-02`）、G014（并入差异）；共享组 P12，拥有者 cases。
+- 来源与许可（如实登记，**不得改标为 MIT**）：
+  - **redline**（**GPL-3.0**；原仓根 `LICENSE` 既有留档于 `plugins/dsh-engine/cases/upstream/redline/LICENSE.txt`）：参照/转写 `services/ingest/src/matter.ts`（`normalizeClientName`/`normalizePosture`/`normalizeMatterContext` 纯字段规范，保留 200 字符超限拒绝不截断、三姿态白名单 `client-favorable`/`balanced`/`conservative`）与 `apps/web/src/pages/MatterDetail.tsx`（`CaseDocDrawer` 抽屉开关不丢会话）。
+  - **workflow-schema**（**AGPL-3.0**，仅行为/字段语义参照，未复制源码）：`projects.folders.ts`、`projects.documents.ts`、`projectChat.routes.ts`。
+  - **case-ref**（**PolyForm-Noncommercial-1.0.0**，仅行为参照，未复制源码）：`ai_workspace/commands.rs`（收藏/最近/归档与工作区链接去重）。
+  - **doc-bridge**（**MIT**，仅参照，未复制源码）：`research-log-template.md`。
+- 本包改动文件：
+  - 修改：`plugins/dsh-engine/cases/workbench.js`（`CASE_COLUMNS` 追加 `context_json`/`context_revision`；导出 `MATTER_POSTURES`/`normalizeClientName`/`normalizePosture`/`normalizeMatterContext`；`save()` 写入上下文与结构化 `decisionState`；新增 `GET /workbench/matter-context`）
+  - 修改：`plugins/dsh-engine/cases/nonlit.js`（`nonlit_projects` 补 4 列；新建 `project_folders`/`project_documents`/`project_threads`/`workspace_links` 四表；扩展 `kind` 白名单支持 `research`/`transaction`；实现 G014 `visited` 环检测与 `folder_cycle_broken`、文书链接/复制/批量移夹 CAS 409、>1000 全量目录、线程映射、上下文继承/覆盖、收藏/最近与 AI 工作区成品幂等保存/归档）
+  - 修改：`plugins/dsh-engine/cases/index.js`（`docsImport` loopback 回调注入 `mountNonlit` 第三参，不可用返 `502 docs_unavailable`）
+  - 修改：`plugins/dsh-engine/cases/client/cases-client-source.js` + 重建 `cases-client.js`（追加导出 `ProjectWorkbenchTab`/`ProjectFoldersTree`/`ProjectThreadsPanel`/`MatterContextForm`/`ProjectWorkspacePanel`/`CaseDocDrawer`）
+  - 修改：`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W50', ...)`）
+- `docs-client.js` 仅核对未改（`verify_only`）。
+- 未验证边界：真实 Electron/EXE 六组件走查与 `docs` `keepAlive` iframe 跳转实机验证、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实模型对话与 `WP2.4`/`INH-02` 人工业务审查及 `GPL-3.0`/`AGPL-3.0`/`PolyForm-NC` 法务评估照实保留 `NOT_RUN`。
+
 
 ## P13-W44 知识派生面薄补：巡检候选与投影预览（U0250 主项 / U0254）（2026-12-23）
 

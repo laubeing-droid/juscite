@@ -2,7 +2,7 @@
 import { businessRequest } from './leads.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { NamedApiError } from './index.js'
-import { requireCalendarDate } from './workbench.js'
+import { requireCalendarDate, normalizeMatterContext } from './workbench.js'
 
 const invalid = (message) => new NamedApiError('invalid_request', message, 400)
 const day = (value, label) => value === '' || value === undefined ? '' : requireCalendarDate(value, label)
@@ -24,6 +24,7 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     db.exec("ALTER TABLE nonlit_services ADD COLUMN deliverables_json TEXT NOT NULL DEFAULT '[]'")
   }
   // P14-W58（A0703）：非诉事项追加和解要约/实际接受/陈旧旗/更新理由/历史留痕列，互不混淆。
+  // P12-W50（A0101/A0118/A1010/A1011/G014）：扩展 nonlit_projects 4 列 + 4 张工作区关联表
   for (const [column, ddl] of [
     ['settlement_offers_json', "TEXT NOT NULL DEFAULT '[]'"],
     ['settlement_acceptances_json', "TEXT NOT NULL DEFAULT '[]'"],
@@ -31,11 +32,57 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     ['stale_since', "TEXT NOT NULL DEFAULT ''"],
     ['last_update_reason', "TEXT NOT NULL DEFAULT ''"],
     ['matter_history_json', "TEXT NOT NULL DEFAULT '[]'"],
+    ['favorite', 'INTEGER NOT NULL DEFAULT 0'],
+    ['last_opened_at', 'INTEGER'],
+    ['context_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['archive_status', "TEXT NOT NULL DEFAULT 'active'"],
   ]) {
     if (!db.prepare('PRAGMA table_info(nonlit_projects)').all().some((c) => c.name === column)) {
       db.exec(`ALTER TABLE nonlit_projects ADD COLUMN ${column} ${ddl}`)
     }
   }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS project_folders(
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      parent_id TEXT,
+      title TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_folders_project ON project_folders(project_id, parent_id);
+    CREATE TABLE IF NOT EXISTS project_documents(
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      folder_id TEXT,
+      document_id TEXT NOT NULL,
+      document_revision INTEGER NOT NULL DEFAULT 1,
+      link_kind TEXT NOT NULL CHECK(link_kind IN ('linked','copied')),
+      source_document_id TEXT,
+      created_at INTEGER NOT NULL,
+      UNIQUE(project_id, document_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_documents_project ON project_documents(project_id, folder_id);
+    CREATE TABLE IF NOT EXISTS project_threads(
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      selected_refs_json TEXT NOT NULL DEFAULT '[]',
+      UNIQUE(project_id, thread_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_threads_project ON project_threads(project_id);
+    CREATE TABLE IF NOT EXISTS workspace_links(
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      resource_kind TEXT NOT NULL CHECK(resource_kind IN ('material','deliverable','thread')),
+      resource_id TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      UNIQUE(project_id, resource_kind, resource_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_workspace_links_project ON workspace_links(project_id, resource_kind);
+  `)
+  const PROJECT_KINDS = ['advisory', 'nonlit', 'research', 'transaction']
   const project = id => {
     const row=db.prepare('SELECT * FROM nonlit_projects WHERE id=?').get(String(id ?? ''))
     if (!row) throw new NamedApiError('not_found','非诉项目不存在',404)
@@ -56,7 +103,15 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     let mailThreads
     try { mailThreads={available:true,total:db.prepare('SELECT COUNT(*) AS n FROM case_mail_threads WHERE case_id=?').get(parent.case_id).n} }
     catch (error) { mailThreads={available:false,reason:'邮件面未挂载'} }
-    return {mailThreads,documents:{available:false,reason:'文书目录计数由 A1011 文书目录读面接入'},matrices:{available:false,reason:'矩阵计数由矩阵拥有者读面接入'}}
+    const docTotal = db.prepare('SELECT COUNT(*) AS n FROM project_documents WHERE project_id=?').get(id).n
+    const folderTotal = db.prepare('SELECT COUNT(*) AS n FROM project_folders WHERE project_id=?').get(id).n
+    const threadTotal = db.prepare('SELECT COUNT(*) AS n FROM project_threads WHERE project_id=?').get(id).n
+    return {
+      mailThreads,
+      documents: { available: true, total: docTotal, folders: folderTotal },
+      threads: { available: true, total: threadTotal },
+      matrices: { available: false, reason: '矩阵计数由矩阵拥有者读面接入' },
+    }
   }
   const parseArray = raw => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
   const detail = id => {
@@ -88,23 +143,31 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
         if(!input || typeof input!=='object' || Array.isArray(input))throw invalid('请提供资料对象')
       }
       return Response.json({ok:true,...await handler(request,input,{...(ctx.connection.requestHeaders?.()??{})})},{headers:{'cache-control':'no-store'}})
-    } catch(error) {return Response.json({ok:false,code:error.code||'internal_error',message:error.message},{status:error.status||500})}
+    } catch(error) {return Response.json({ok:false,code:error.code||'internal_error',...(error.code?{reasonCode:error.code}:{}),message:error.message},{status:error.status||500})}
   }}))
   route('',['GET','HEAD'],request=>{
-    const q=new URL(request.url).searchParams,query=(q.get('q')||'').toLocaleLowerCase(),kind=q.get('kind')||'',status=q.get('status')||'',caseId=q.get('case_id')
-    if(kind && !['advisory','nonlit'].includes(kind)||status && !['active','closed','archived'].includes(status))throw invalid('项目筛选条件无效')
-    return {records:db.prepare('SELECT * FROM nonlit_projects ORDER BY updated_at DESC,id').all().filter(row=>(!kind||row.kind===kind)&&(!status||row.status===status)&&(caseId===null||row.case_id===caseId)&&(!query||[row.title,row.party_name,row.owner,row.scope].some(v=>v.toLocaleLowerCase().includes(query))))}
+    const q=new URL(request.url).searchParams,query=(q.get('q')||'').toLocaleLowerCase(),kind=q.get('kind')||'',status=q.get('status')||'',caseId=q.get('case_id'),order=q.get('order')||''
+    if(kind && !PROJECT_KINDS.includes(kind)||status && !['active','closed','archived'].includes(status))throw invalid('项目筛选条件无效')
+    const sqlOrder = order === 'lastOpened'
+      ? 'COALESCE(last_opened_at, updated_at) DESC, id'
+      : 'updated_at DESC, id'
+    return {records:db.prepare(`SELECT * FROM nonlit_projects ORDER BY ${sqlOrder}`).all().filter(row=>(!kind||row.kind===kind)&&(!status||row.status===status)&&(caseId===null||row.case_id===caseId)&&(!query||[row.title,row.party_name,row.owner,row.scope].some(v=>v.toLocaleLowerCase().includes(query))))}
   })
   route('/item',['GET','HEAD'],request=>detail(new URL(request.url).searchParams.get('id')))
   route('/save',['POST'],(_,input)=>transaction(()=>{
     const value=text(input,['title','party_name','client_id','case_id','owner','scope','notes'])
-    if(!value.title || !value.party_name)throw invalid('请填写项目名称和服务对象')
-    if(!['advisory','nonlit'].includes(input.kind)||!['active','closed','archived'].includes(input.status))throw invalid('项目类别或状态无效')
+    if(!PROJECT_KINDS.includes(input.kind)||!['active','closed','archived'].includes(input.status))throw invalid('项目类别或状态无效')
+    const partyOptional = input.kind === 'research' || input.kind === 'transaction'
+    if(!value.title || (!partyOptional && !value.party_name))throw invalid('请填写项目名称和服务对象')
     if(value.case_id&&!cases.get(value.case_id))throw invalid('关联案件不存在')
     if(value.client_id&&!clients.get(value.client_id))throw invalid('关联当事人不存在')
     Object.assign(value,{kind:input.kind,status:input.status,started_on:day(input.started_on,'服务开始日'),ended_on:day(input.ended_on,'服务结束日')})
     if(value.started_on&&value.ended_on&&value.ended_on<value.started_on)throw invalid('服务结束日早于开始日')
     const row=input.id?project(input.id):null,id=row?.id||`nonlit_${randomUUID()}`,now=Date.now()
+    if(input.context!==undefined){
+      const prevCtx = (() => { try { return JSON.parse(row?.context_json || '{}') } catch { return {} } })()
+      value.context_json = JSON.stringify({ ...prevCtx, ...normalizeMatterContext(input.context, clients) })
+    }
     if(row){revision(row,input.expectedRevision);db.prepare(`UPDATE nonlit_projects SET ${Object.keys(value).map(k=>k+'=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`).run(...Object.values(value),now,id)}
     else db.prepare(`INSERT INTO nonlit_projects(id,${Object.keys(value).join(',')},created_at,updated_at) VALUES(${Array(Object.keys(value).length+3).fill('?').join(',')})`).run(id,...Object.values(value),now,now)
     cases.appendAudit(row?'nonlit.update':'nonlit.create',id,{caseId:value.case_id,kind:value.kind,status:value.status})
@@ -393,6 +456,326 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
   route('/matters/offer', ['POST'], (_, input) => recordOffer(input))
   route('/matters/acceptance', ['POST'], (_, input) => recordAcceptance(input))
   route('/matters/stale', ['POST'], (_, input) => markStale(input))
+
+  // ── P12-W50（A0101/A0118/A1010/A1011/G014）：项目资料夹树、文书空间、对话关联、上下文继承/覆盖与 AI 工作区 ──
+  const getFolder = (id) => {
+    const row = db.prepare('SELECT * FROM project_folders WHERE id=?').get(String(id ?? ''))
+    if (!row) throw new NamedApiError('folder_not_found', `资料夹不存在：${id}`, 404)
+    return row
+  }
+
+  /** G014: ancestor walk with visited Set & same-project guard (never hangs on corrupted cycles). */
+  const checkFolderMoveCycle = (folderRow, targetParentId) => {
+    if (!targetParentId) return
+    if (targetParentId === folderRow.id) {
+      throw new NamedApiError('folder_cycle', '不可将资料夹移动到自身', 400)
+    }
+    const visited = new Set([folderRow.id])
+    let cursorId = String(targetParentId)
+    while (cursorId) {
+      if (visited.has(cursorId)) {
+        // If we hit folderRow.id directly it's moving into a descendant; otherwise pre-existing broken cycle
+        if (cursorId === folderRow.id) {
+          throw new NamedApiError('folder_cycle', '不可将资料夹移动到其自身后代', 400)
+        }
+        throw new NamedApiError('folder_cycle_broken', '检测到资料夹父链已存在环路，已安全中止防挂死', 400)
+      }
+      visited.add(cursorId)
+      const node = db.prepare('SELECT * FROM project_folders WHERE id=?').get(cursorId)
+      if (!node) {
+        throw new NamedApiError('folder_cycle_broken', `资料夹父链断裂：未找到 ${cursorId}`, 400)
+      }
+      if (node.project_id !== folderRow.project_id) {
+        throw new NamedApiError('folder_cross_project', '不可跨项目移动或挂载资料夹', 400)
+      }
+      cursorId = node.parent_id ? String(node.parent_id) : ''
+    }
+  }
+
+  route('/projects/folders/create', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const title = String(input.title ?? '').trim()
+    if (!title) throw invalid('资料夹名称必填')
+    const parentId = input.parent_id ?? input.parentId ?? null
+    if (parentId) {
+      const parent = getFolder(parentId)
+      if (parent.project_id !== p.id) throw new NamedApiError('folder_cross_project', '父资料夹不属于当前项目', 400)
+    }
+    const dup = db.prepare('SELECT id FROM project_folders WHERE project_id=? AND COALESCE(parent_id,\'\')=COALESCE(?,\'\') AND title=?')
+      .get(p.id, parentId, title)
+    if (dup) throw new NamedApiError('folder_duplicate', `同级已存在同名资料夹：${title}`, 409)
+    const id = `pf_${randomUUID().slice(0, 12)}`
+    const now = Date.now()
+    db.prepare('INSERT INTO project_folders(id,project_id,parent_id,title,revision,created_at,updated_at) VALUES(?,?,?,?,1,?,?)')
+      .run(id, p.id, parentId, title, now, now)
+    return { folder: getFolder(id) }
+  }))
+
+  route('/projects/folders/rename', ['POST'], (_, input) => transaction(() => {
+    const row = getFolder(input.id)
+    if (input.expectedRevision !== undefined) revision(row, input.expectedRevision)
+    const title = String(input.title ?? '').trim()
+    if (!title) throw invalid('资料夹名称必填')
+    const dup = db.prepare('SELECT id FROM project_folders WHERE project_id=? AND COALESCE(parent_id,\'\')=COALESCE(?,\'\') AND title=? AND id<>?')
+      .get(row.project_id, row.parent_id, title, row.id)
+    if (dup) throw new NamedApiError('folder_duplicate', `同级已存在同名资料夹：${title}`, 409)
+    db.prepare('UPDATE project_folders SET title=?,revision=revision+1,updated_at=? WHERE id=?').run(title, Date.now(), row.id)
+    return { folder: getFolder(row.id) }
+  }))
+
+  route('/projects/folders/move', ['POST'], (_, input) => transaction(() => {
+    const row = getFolder(input.id)
+    if (input.expectedRevision !== undefined) revision(row, input.expectedRevision)
+    const targetParentId = input.parent_id ?? input.parentId ?? null
+    checkFolderMoveCycle(row, targetParentId ? String(targetParentId) : null)
+    db.prepare('UPDATE project_folders SET parent_id=?,revision=revision+1,updated_at=? WHERE id=?')
+      .run(targetParentId ? String(targetParentId) : null, Date.now(), row.id)
+    return { folder: getFolder(row.id) }
+  }))
+
+  route('/projects/folders/delete', ['POST'], (_, input) => transaction(() => {
+    const row = getFolder(input.id)
+    const unlinked = db.prepare('UPDATE project_documents SET folder_id=NULL WHERE project_id=? AND folder_id=?').run(row.project_id, row.id)
+    db.prepare('UPDATE project_folders SET parent_id=? WHERE project_id=? AND parent_id=?').run(row.parent_id, row.project_id, row.id)
+    db.prepare('DELETE FROM project_folders WHERE id=?').run(row.id)
+    return { deleted: true, id: row.id, unlinkedDocuments: Number(unlinked.changes || 0) }
+  }))
+
+  route('/projects/folders/tree', ['GET', 'HEAD'], (request) => {
+    const pid = new URL(request.url).searchParams.get('project_id') || ''
+    project(pid)
+    const folders = db.prepare('SELECT * FROM project_folders WHERE project_id=? ORDER BY created_at ASC, id ASC').all(pid)
+    return { project_id: pid, folders }
+  })
+
+  route('/projects/documents/link', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const docId = String(input.document_id ?? input.documentId ?? '').trim()
+    if (!docId) throw invalid('document_id 必填')
+    const docRev = Number(input.document_revision ?? input.documentRevision ?? 1)
+    if (!Number.isSafeInteger(docRev) || docRev < 1) throw invalid('document_revision 须为正整数')
+    const folderId = input.folder_id ?? input.folderId ?? null
+    if (folderId) {
+      const f = getFolder(folderId)
+      if (f.project_id !== p.id) throw new NamedApiError('folder_cross_project', '目标资料夹不属于当前项目', 400)
+    }
+    const existing = db.prepare('SELECT * FROM project_documents WHERE project_id=? AND document_id=?').get(p.id, docId)
+    if (existing) return { document: existing, duplicate: true }
+    const id = `pdoc_${randomUUID().slice(0, 12)}`
+    db.prepare(`INSERT INTO project_documents(id,project_id,folder_id,document_id,document_revision,link_kind,source_document_id,created_at)
+      VALUES(?,?,?,?,?,'linked',NULL,?)`).run(id, p.id, folderId, docId, docRev, Date.now())
+    return { document: db.prepare('SELECT * FROM project_documents WHERE id=?').get(id) }
+  }))
+
+  route('/projects/documents/copy', ['POST'], async (_, input, requestHeaders) => {
+    const p = project(input.project_id ?? input.projectId)
+    const sourceDocId = String(input.document_id ?? input.documentId ?? '').trim()
+    if (!sourceDocId) throw invalid('document_id 必填')
+    const folderId = input.folder_id ?? input.folderId ?? null
+    if (folderId) {
+      const f = getFolder(folderId)
+      if (f.project_id !== p.id) throw new NamedApiError('folder_cross_project', '目标资料夹不属于当前项目', 400)
+    }
+    if (typeof evidence.docsImport !== 'function') {
+      throw new NamedApiError('docs_unavailable', '文书复制回调未配置（docs 面不可用）', 502)
+    }
+    const copied = await evidence.docsImport(p.id, sourceDocId, requestHeaders)
+    if (!copied || !copied.documentId) {
+      throw new NamedApiError('docs_unavailable', 'docs 服务未返回新 documentId', 502)
+    }
+    return transaction(() => {
+      const id = `pdoc_${randomUUID().slice(0, 12)}`
+      db.prepare(`INSERT INTO project_documents(id,project_id,folder_id,document_id,document_revision,link_kind,source_document_id,created_at)
+        VALUES(?,?,?,?,?,'copied',?,?)`).run(id, p.id, folderId, String(copied.documentId), Number(copied.revision || 1), sourceDocId, Date.now())
+      return { document: db.prepare('SELECT * FROM project_documents WHERE id=?').get(id), copied }
+    })
+  })
+
+  route('/projects/documents/move', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const items = Array.isArray(input.items) ? input.items : []
+    if (!items.length) throw invalid('items 数组必填')
+    const targetFolderId = input.folder_id ?? input.folderId ?? null
+    if (targetFolderId) {
+      const f = getFolder(targetFolderId)
+      if (f.project_id !== p.id) throw new NamedApiError('folder_cross_project', '目标资料夹不属于当前项目', 400)
+    }
+    for (const item of items) {
+      const docId = String(item.document_id ?? item.documentId ?? '')
+      const row = db.prepare('SELECT * FROM project_documents WHERE project_id=? AND document_id=?').get(p.id, docId)
+      if (!row) throw new NamedApiError('not_found', `项目内未找到文书：${docId}`, 404)
+      const expRev = item.expected_revision ?? item.expectedRevision ?? item.document_revision
+      if (expRev !== undefined && Number(row.document_revision) !== Number(expRev)) {
+        throw new NamedApiError('revision_conflict', `文书 ${docId} 版本冲突（当前 r${row.document_revision}，期望 r${expRev}），整批未修改`, 409)
+      }
+      db.prepare('UPDATE project_documents SET folder_id=? WHERE id=?').run(targetFolderId, row.id)
+    }
+    return { moved: items.length, project_id: p.id, folder_id: targetFolderId }
+  }))
+
+  route('/projects/documents/unlink', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const docId = String(input.document_id ?? input.documentId ?? '')
+    const res = db.prepare('DELETE FROM project_documents WHERE project_id=? AND document_id=?').run(p.id, docId)
+    return { unlinked: Number(res.changes || 0), document_id: docId }
+  }))
+
+  // A1011: No 1000-row cap — returns full project document directory.
+  route('/projects/documents/list', ['GET', 'HEAD'], (request) => {
+    const pid = new URL(request.url).searchParams.get('project_id') || ''
+    project(pid)
+    const documents = db.prepare('SELECT * FROM project_documents WHERE project_id=? ORDER BY created_at ASC, id ASC').all(pid)
+    return { project_id: pid, total: documents.length, documents }
+  })
+
+  route('/projects/threads/attach', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const threadId = String(input.thread_id ?? input.threadId ?? '').trim()
+    if (!threadId) throw invalid('thread_id 必填')
+    const refs = Array.isArray(input.selected_refs ?? input.selectedRefs)
+      ? (input.selected_refs ?? input.selectedRefs).map((r) => ({
+          documentId: String(r.documentId ?? r.document_id ?? ''),
+          revision: Number(r.revision ?? 1),
+          attachmentId: String(r.attachmentId ?? r.attachment_id ?? ''),
+        }))
+      : []
+    const existing = db.prepare('SELECT * FROM project_threads WHERE project_id=? AND thread_id=?').get(p.id, threadId)
+    if (existing) {
+      db.prepare('UPDATE project_threads SET selected_refs_json=? WHERE id=?').run(JSON.stringify(refs), existing.id)
+      return { thread: { ...db.prepare('SELECT * FROM project_threads WHERE id=?').get(existing.id), selected_refs: refs }, updated: true }
+    }
+    const id = `pth_${randomUUID().slice(0, 12)}`
+    db.prepare('INSERT INTO project_threads(id,project_id,thread_id,selected_refs_json) VALUES(?,?,?,?)')
+      .run(id, p.id, threadId, JSON.stringify(refs))
+    return { thread: { ...db.prepare('SELECT * FROM project_threads WHERE id=?').get(id), selected_refs: refs } }
+  }))
+
+  route('/projects/threads/detach', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const threadId = String(input.thread_id ?? input.threadId ?? '').trim()
+    const res = db.prepare('DELETE FROM project_threads WHERE project_id=? AND thread_id=?').run(p.id, threadId)
+    return { detached: Number(res.changes || 0), thread_id: threadId }
+  }))
+
+  route('/projects/threads/list', ['GET', 'HEAD'], (request) => {
+    const pid = new URL(request.url).searchParams.get('project_id') || ''
+    project(pid)
+    const threads = db.prepare('SELECT * FROM project_threads WHERE project_id=? ORDER BY id ASC').all(pid)
+      .map((r) => ({ ...r, selected_refs: parseArray(r.selected_refs_json) }))
+    return { project_id: pid, total: threads.length, threads }
+  })
+
+  const buildProjectContextView = (p) => {
+    let local = {}
+    try { local = JSON.parse(p.context_json || '{}') } catch {}
+    let caseCtx = {}
+    let caseContextRevision = 0
+    if (p.case_id) {
+      const cRow = cases.get(p.case_id)
+      if (cRow) {
+        try { caseCtx = JSON.parse(cRow.context_json || '{}') } catch {}
+        caseContextRevision = Number(cRow.context_revision ?? 0)
+      }
+    }
+    const fields = ['jurisdictions', 'playbookId', 'playbookRevision', 'clientId', 'clientName', 'posture', 'source']
+    const effective = {}
+    const inherited = {}
+    const overridden = {}
+    for (const k of fields) {
+      const hasLocal = local[k] !== undefined && local[k] !== '' && !(Array.isArray(local[k]) && local[k].length === 0)
+      const hasCase = caseCtx[k] !== undefined && caseCtx[k] !== '' && !(Array.isArray(caseCtx[k]) && caseCtx[k].length === 0)
+      if (hasLocal) {
+        effective[k] = local[k]
+        overridden[k] = hasCase
+        inherited[k] = false
+      } else if (hasCase) {
+        effective[k] = caseCtx[k]
+        inherited[k] = true
+        overridden[k] = false
+      }
+    }
+    return {
+      project_id: p.id,
+      case_id: p.case_id || '',
+      caseContextRevision,
+      local,
+      effective,
+      inherited,
+      overridden,
+    }
+  }
+
+  route('/projects/context', ['GET', 'HEAD', 'POST'], (request, input) => {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const pid = new URL(request.url).searchParams.get('project_id') || ''
+      return buildProjectContextView(project(pid))
+    }
+    return transaction(() => {
+      const p = project(input.project_id ?? input.projectId)
+      if (input.expectedRevision !== undefined) revision(p, input.expectedRevision)
+      const normalized = normalizeMatterContext(input.context ?? input, clients)
+      let prev = {}
+      try { prev = JSON.parse(p.context_json || '{}') } catch {}
+      const merged = { ...prev, ...normalized }
+      db.prepare('UPDATE nonlit_projects SET context_json=?,revision=revision+1,updated_at=? WHERE id=?')
+        .run(JSON.stringify(merged), Date.now(), p.id)
+      return buildProjectContextView(project(p.id))
+    })
+  })
+
+  // Note: /projects/context GET needs query params; provide clean GET route /projects/context/get as well
+  route('/projects/context/get', ['GET', 'HEAD'], (request) => {
+    const pid = new URL(request.url).searchParams.get('project_id') || ''
+    return buildProjectContextView(project(pid))
+  })
+
+  route('/projects/favorite', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const fav = input.favorite !== undefined ? (input.favorite ? 1 : 0) : (p.favorite ? 0 : 1)
+    const openedAt = input.touchOpened ? Date.now() : (p.last_opened_at ?? Date.now())
+    db.prepare('UPDATE nonlit_projects SET favorite=?,last_opened_at=?,updated_at=? WHERE id=?')
+      .run(fav, openedAt, Date.now(), p.id)
+    const updated = project(p.id)
+    return { project_id: updated.id, favorite: Boolean(updated.favorite), last_opened_at: updated.last_opened_at }
+  }))
+
+  route('/projects/workspace', ['GET', 'HEAD'], (request) => {
+    const pid = new URL(request.url).searchParams.get('project_id') || ''
+    const p = project(pid)
+    const links = db.prepare('SELECT * FROM workspace_links WHERE project_id=? ORDER BY added_at DESC').all(pid)
+    return {
+      project_id: pid,
+      archive_status: p.archive_status || 'active',
+      favorite: Boolean(p.favorite),
+      last_opened_at: p.last_opened_at ?? null,
+      materials: links.filter((l) => l.resource_kind === 'material'),
+      deliverables: links.filter((l) => l.resource_kind === 'deliverable'),
+      threads: links.filter((l) => l.resource_kind === 'thread'),
+    }
+  })
+
+  route('/projects/workspace/save', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const kind = String(input.resource_kind ?? input.resourceKind ?? 'deliverable')
+    if (!['material', 'deliverable', 'thread'].includes(kind)) throw invalid('resource_kind 须为 material/deliverable/thread')
+    const rid = String(input.resource_id ?? input.resourceId ?? '').trim()
+    if (!rid) throw invalid('resource_id 必填')
+    const existing = db.prepare('SELECT * FROM workspace_links WHERE project_id=? AND resource_kind=? AND resource_id=?').get(p.id, kind, rid)
+    if (existing) return { link: existing, duplicate: true }
+    const id = `wl_${randomUUID().slice(0, 12)}`
+    db.prepare('INSERT INTO workspace_links(id,project_id,resource_kind,resource_id,added_at) VALUES(?,?,?,?,?)')
+      .run(id, p.id, kind, rid, Date.now())
+    return { link: db.prepare('SELECT * FROM workspace_links WHERE id=?').get(id), duplicate: false }
+  }))
+
+  route('/projects/workspace/archive', ['POST'], (_, input) => transaction(() => {
+    const p = project(input.project_id ?? input.projectId)
+    const status = input.archive_status === 'active' ? 'active' : 'archived'
+    db.prepare('UPDATE nonlit_projects SET archive_status=?,revision=revision+1,updated_at=? WHERE id=?')
+      .run(status, Date.now(), p.id)
+    return { project_id: p.id, archive_status: status, originalsPreserved: true }
+  }))
+
   mountDiligence({db,project,route,transaction,cases,access,...evidence})
   return {db,project,detail,route,revision,transaction,expansionDetail,access}
 }

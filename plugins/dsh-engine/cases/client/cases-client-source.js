@@ -7868,4 +7868,198 @@ const ContactImportWizard = createContactImportWizard(React)
       error && h('p', { role: 'alert', style: { color: color.danger } }, error))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel }
+  /* ── P12-W50（A0101/A0118/A0181/A1010/A1011/G014）：项目/matter 工作区 6 组件 ── */
+  function ProjectFoldersTree({ api: requestApi, projectId } = {}) {
+    const call = requestApi || api
+    const [folders, setFolders] = useState([])
+    const [docs, setDocs] = useState([])
+    const [title, setTitle] = useState('')
+    const [docId, setDocId] = useState('')
+    const [docRev, setDocRev] = useState('1')
+    const [error, setError] = useState('')
+    const load = async () => {
+      if (!projectId) return
+      setError('')
+      try {
+        const [fRes, dRes] = await Promise.all([
+          call(`/nonlit/projects/folders/tree?project_id=${encodeURIComponent(projectId)}`),
+          call(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(projectId)}`),
+        ])
+        setFolders(fRes.folders || [])
+        setDocs(dRes.documents || [])
+      } catch (e) { setError(e.message) }
+    }
+    const addFolder = async () => {
+      if (!projectId || !title.trim()) return
+      setError('')
+      try { await call('/nonlit/projects/folders/create', { project_id: projectId, title: title.trim() }); setTitle(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const linkDoc = async () => {
+      if (!projectId || !docId.trim()) return
+      setError('')
+      try { await call('/nonlit/projects/documents/link', { project_id: projectId, document_id: docId.trim(), document_revision: Number(docRev) || 1 }); setDocId(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const copyDoc = async (sourceId) => {
+      setError('')
+      try { await call('/nonlit/projects/documents/copy', { project_id: projectId, document_id: sourceId }); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const moveFolder = async (folderId, parentId) => {
+      setError('')
+      try { await call('/nonlit/projects/folders/move', { id: folderId, parent_id: parentId || null }); await load() }
+      catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-p12-w50-folders': true },
+      h('h4', null, '项目资料夹与文书空间'),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 } },
+        h('input', { value: title, onChange: (e) => setTitle(e.target.value), placeholder: '新资料夹名', style: control }),
+        button('新建资料夹', addFolder),
+        button('刷新', load)),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 } },
+        h('input', { value: docId, onChange: (e) => setDocId(e.target.value), placeholder: '关联 documentId', style: control }),
+        h('input', { type: 'number', value: docRev, onChange: (e) => setDocRev(e.target.value), style: { ...control, width: 72 } }),
+        button('关联现文书', linkDoc)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, folders.map((f) => h('li', { key: f.id },
+        f.title, ' ',
+        h('select', { value: f.parent_id || '', onChange: (e) => moveFolder(f.id, e.target.value), style: control },
+          h('option', { value: '' }, '顶层'),
+          folders.filter((o) => o.id !== f.id).map((o) => h('option', { key: o.id, value: o.id }, `移入 ${o.title}`)))))),
+      h('ul', null, docs.map((d) => h('li', { key: d.id },
+        `${d.document_id} r${d.document_revision} [${d.link_kind === 'copied' ? '独立副本' : '关联'}] `,
+        d.link_kind === 'linked' && button('复制为独立稿', () => copyDoc(d.document_id))))))
+  }
+
+  function P12W50ProjectThreadsPanel({ api: requestApi, projectId } = {}) {
+    const call = requestApi || api
+    const [threads, setThreads] = useState([])
+    const [threadId, setThreadId] = useState('')
+    const [error, setError] = useState('')
+    const load = async () => {
+      if (!projectId) return
+      try { const res = await call(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(projectId)}`); setThreads(res.threads || []) }
+      catch (e) { setError(e.message) }
+    }
+    const attach = async () => {
+      if (!projectId || !threadId.trim()) return
+      try { await call('/nonlit/projects/threads/attach', { project_id: projectId, thread_id: threadId.trim() }); setThreadId(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const detach = async (tid) => {
+      try { await call('/nonlit/projects/threads/detach', { project_id: projectId, thread_id: tid }); await load() }
+      catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-p12-w50-threads': true },
+      h('h4', null, '项目对话（关联 Pi 会话）'),
+      h('div', { style: { display: 'flex', gap: 6, marginBottom: 6 } },
+        h('input', { value: threadId, onChange: (e) => setThreadId(e.target.value), placeholder: '现有 threadId', style: control }),
+        button('关联当前会话', attach),
+        button('刷新', load)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, threads.map((t) => h('li', { key: t.id },
+        `${t.thread_id} · 引用 ${(t.selected_refs || []).length} `,
+        button('取消关联', () => detach(t.thread_id))))))
+  }
+
+  function MatterContextForm({ api: requestApi, projectId } = {}) {
+    const call = requestApi || api
+    const [ctxView, setCtxView] = useState(null)
+    const [jurisdictions, setJurisdictions] = useState('')
+    const [playbookId, setPlaybookId] = useState('')
+    const [posture, setPosture] = useState('')
+    const [error, setError] = useState('')
+    const load = async () => {
+      if (!projectId) return
+      try {
+        const res = await call(`/nonlit/projects/context?project_id=${encodeURIComponent(projectId)}`)
+        setCtxView(res)
+        setJurisdictions((res.effective?.jurisdictions || []).join(','))
+        setPlaybookId(res.effective?.playbookId || '')
+        setPosture(res.effective?.posture || '')
+      } catch (e) { setError(e.message) }
+    }
+    const save = async () => {
+      if (!projectId) return
+      setError('')
+      try {
+        const res = await call('/nonlit/projects/context', {
+          project_id: projectId,
+          context: { jurisdictions: jurisdictions.split(',').map((s) => s.trim()).filter(Boolean), playbookId: playbookId.trim(), posture },
+        })
+        setCtxView(res)
+      } catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-p12-w50-context': true },
+      h('h4', null, 'Matter 上下文'),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+        h('input', { value: jurisdictions, onChange: (e) => setJurisdictions(e.target.value), placeholder: '法域（逗号分隔）', style: control }),
+        h('input', { value: playbookId, onChange: (e) => setPlaybookId(e.target.value), placeholder: 'playbookId', style: control }),
+        h('select', { value: posture, onChange: (e) => setPosture(e.target.value), style: control },
+          h('option', { value: '' }, '默认姿态'),
+          h('option', { value: 'client-favorable' }, 'client-favorable'),
+          h('option', { value: 'balanced' }, 'balanced'),
+          h('option', { value: 'conservative' }, 'conservative')),
+        button('读取', load),
+        button('保存覆盖', save)),
+      ctxView && h('p', { style: { color: color.muted } },
+        `继承字段：${Object.entries(ctxView.inherited || {}).filter(([, v]) => v).map(([k]) => k).join('、') || '无'} · 覆盖字段：${Object.entries(ctxView.overridden || {}).filter(([, v]) => v).map(([k]) => k).join('、') || '无'}`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  function ProjectWorkspacePanel({ api: requestApi, projectId } = {}) {
+    const call = requestApi || api
+    const [ws, setWs] = useState(null)
+    const [rid, setRid] = useState('')
+    const [error, setError] = useState('')
+    const load = async () => {
+      if (!projectId) return
+      try { setWs(await call(`/nonlit/projects/workspace?project_id=${encodeURIComponent(projectId)}`)) }
+      catch (e) { setError(e.message) }
+    }
+    const saveDeliv = async () => {
+      if (!projectId || !rid.trim()) return
+      try { await call('/nonlit/projects/workspace/save', { project_id: projectId, resource_kind: 'deliverable', resource_id: rid.trim() }); setRid(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const archive = async () => {
+      if (!projectId) return
+      try { await call('/nonlit/projects/workspace/archive', { project_id: projectId }); await load() }
+      catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-p12-w50-workspace': true },
+      h('h4', null, 'AI 事务工作区（资料 / 成品 / 会话）'),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+        h('input', { value: rid, onChange: (e) => setRid(e.target.value), placeholder: '成品 docs ID', style: control }),
+        button('保存为成品', saveDeliv),
+        button('归档工作区（不删原件）', archive),
+        button('刷新', load)),
+      ws && h('p', null, `状态：${ws.archive_status} · 资料 ${ws.materials?.length || 0} · 成品 ${ws.deliverables?.length || 0} · 会话 ${ws.threads?.length || 0}`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  function ProjectWorkbenchTab({ api: requestApi, projectId } = {}) {
+    return h('div', { 'data-p12-w50-workbench': true, style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
+      h('div', null,
+        h(MatterContextForm, { api: requestApi, projectId }),
+        h(ProjectFoldersTree, { api: requestApi, projectId })),
+      h('div', null,
+        h(P12W50ProjectThreadsPanel, { api: requestApi, projectId }),
+        h(ProjectWorkspacePanel, { api: requestApi, projectId })))
+  }
+
+  function CaseDocDrawer({ caseId, documents = [], error = '', onNavigateApplication } = {}) {
+    const [open, setOpen] = useState(false)
+    const triggerRef = useRef(null)
+    const close = () => { setOpen(false); triggerRef.current?.focus?.() }
+    return h('div', { 'data-p12-w50-doc-drawer': true },
+      h('button', { type: 'button', ref: triggerRef, onClick: () => setOpen((v) => !v), style: control }, open ? '收起文档抽屉' : `文档抽屉（${documents.length}）`),
+      open && h('aside', { role: 'region', 'aria-label': '案件文档抽屉', style: { border: `1px solid ${color.border}`, padding: 10, marginTop: 6, background: color.card } },
+        button('关闭', close),
+        error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+        h('ul', null, documents.map((d) => h('li', { key: `${d.id}:${d.revision || 1}` },
+          button(`${d.title || d.id} r${d.revision || 1}`, () => onNavigateApplication?.({ caseId, documentId: d.id, revision: d.revision || 1 })))))))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer }

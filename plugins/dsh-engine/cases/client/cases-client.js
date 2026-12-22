@@ -29591,6 +29591,7 @@ __export(cases_client_source_exports, {
   BundleMergeDialog: () => BundleMergeDialog,
   CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
+  CaseDocDrawer: () => CaseDocDrawer,
   CaseMetaExtraFields: () => CaseMetaExtraFields,
   CaseRecoveryDialog: () => CaseRecoveryDialog,
   ClientProfileExtraFields: () => ClientProfileExtraFields,
@@ -29609,10 +29610,15 @@ __export(cases_client_source_exports, {
   InsightsPanel: () => InsightsPanel,
   IntentSuggestBar: () => IntentSuggestBar,
   MaterialsTab: () => MaterialsTab,
+  MatterContextForm: () => MatterContextForm,
   MatterGatePanel: () => MatterGatePanel,
   OaImportPanel: () => OaImportPanel,
   OaWorkflowPanel: () => OaWorkflowPanel,
+  P12W50ProjectThreadsPanel: () => P12W50ProjectThreadsPanel,
   PreparationChecklist: () => PreparationChecklist,
+  ProjectFoldersTree: () => ProjectFoldersTree,
+  ProjectWorkbenchTab: () => ProjectWorkbenchTab,
+  ProjectWorkspacePanel: () => ProjectWorkspacePanel,
   PropertyCluesPanel: () => PropertyCluesPanel,
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
@@ -91585,6 +91591,309 @@ function OaWorkflowPanel({ api: requestApi, caseId = "", retainerId = "" } = {})
     ),
     notice2 && h22("p", { role: "status" }, notice2),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function ProjectFoldersTree({ api: requestApi, projectId } = {}) {
+  const call2 = requestApi || api;
+  const [folders, setFolders] = useState22([]);
+  const [docs, setDocs] = useState22([]);
+  const [title, setTitle] = useState22("");
+  const [docId, setDocId] = useState22("");
+  const [docRev, setDocRev] = useState22("1");
+  const [error, setError] = useState22("");
+  const load = async () => {
+    if (!projectId) return;
+    setError("");
+    try {
+      const [fRes, dRes] = await Promise.all([
+        call2(`/nonlit/projects/folders/tree?project_id=${encodeURIComponent(projectId)}`),
+        call2(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(projectId)}`)
+      ]);
+      setFolders(fRes.folders || []);
+      setDocs(dRes.documents || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const addFolder = async () => {
+    if (!projectId || !title.trim()) return;
+    setError("");
+    try {
+      await call2("/nonlit/projects/folders/create", { project_id: projectId, title: title.trim() });
+      setTitle("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const linkDoc = async () => {
+    if (!projectId || !docId.trim()) return;
+    setError("");
+    try {
+      await call2("/nonlit/projects/documents/link", { project_id: projectId, document_id: docId.trim(), document_revision: Number(docRev) || 1 });
+      setDocId("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const copyDoc = async (sourceId) => {
+    setError("");
+    try {
+      await call2("/nonlit/projects/documents/copy", { project_id: projectId, document_id: sourceId });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const moveFolder = async (folderId, parentId) => {
+    setError("");
+    try {
+      await call2("/nonlit/projects/folders/move", { id: folderId, parent_id: parentId || null });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-p12-w50-folders": true },
+    h22("h4", null, "\u9879\u76EE\u8D44\u6599\u5939\u4E0E\u6587\u4E66\u7A7A\u95F4"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 } },
+      h22("input", { value: title, onChange: (e) => setTitle(e.target.value), placeholder: "\u65B0\u8D44\u6599\u5939\u540D", style: control2 }),
+      button8("\u65B0\u5EFA\u8D44\u6599\u5939", addFolder),
+      button8("\u5237\u65B0", load)
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 } },
+      h22("input", { value: docId, onChange: (e) => setDocId(e.target.value), placeholder: "\u5173\u8054 documentId", style: control2 }),
+      h22("input", { type: "number", value: docRev, onChange: (e) => setDocRev(e.target.value), style: { ...control2, width: 72 } }),
+      button8("\u5173\u8054\u73B0\u6587\u4E66", linkDoc)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, folders.map((f) => h22(
+      "li",
+      { key: f.id },
+      f.title,
+      " ",
+      h22(
+        "select",
+        { value: f.parent_id || "", onChange: (e) => moveFolder(f.id, e.target.value), style: control2 },
+        h22("option", { value: "" }, "\u9876\u5C42"),
+        folders.filter((o) => o.id !== f.id).map((o) => h22("option", { key: o.id, value: o.id }, `\u79FB\u5165 ${o.title}`))
+      )
+    ))),
+    h22("ul", null, docs.map((d) => h22(
+      "li",
+      { key: d.id },
+      `${d.document_id} r${d.document_revision} [${d.link_kind === "copied" ? "\u72EC\u7ACB\u526F\u672C" : "\u5173\u8054"}] `,
+      d.link_kind === "linked" && button8("\u590D\u5236\u4E3A\u72EC\u7ACB\u7A3F", () => copyDoc(d.document_id))
+    )))
+  );
+}
+function P12W50ProjectThreadsPanel({ api: requestApi, projectId } = {}) {
+  const call2 = requestApi || api;
+  const [threads, setThreads] = useState22([]);
+  const [threadId, setThreadId] = useState22("");
+  const [error, setError] = useState22("");
+  const load = async () => {
+    if (!projectId) return;
+    try {
+      const res = await call2(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(projectId)}`);
+      setThreads(res.threads || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const attach = async () => {
+    if (!projectId || !threadId.trim()) return;
+    try {
+      await call2("/nonlit/projects/threads/attach", { project_id: projectId, thread_id: threadId.trim() });
+      setThreadId("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const detach = async (tid) => {
+    try {
+      await call2("/nonlit/projects/threads/detach", { project_id: projectId, thread_id: tid });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-p12-w50-threads": true },
+    h22("h4", null, "\u9879\u76EE\u5BF9\u8BDD\uFF08\u5173\u8054 Pi \u4F1A\u8BDD\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, marginBottom: 6 } },
+      h22("input", { value: threadId, onChange: (e) => setThreadId(e.target.value), placeholder: "\u73B0\u6709 threadId", style: control2 }),
+      button8("\u5173\u8054\u5F53\u524D\u4F1A\u8BDD", attach),
+      button8("\u5237\u65B0", load)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, threads.map((t2) => h22(
+      "li",
+      { key: t2.id },
+      `${t2.thread_id} \xB7 \u5F15\u7528 ${(t2.selected_refs || []).length} `,
+      button8("\u53D6\u6D88\u5173\u8054", () => detach(t2.thread_id))
+    )))
+  );
+}
+function MatterContextForm({ api: requestApi, projectId } = {}) {
+  const call2 = requestApi || api;
+  const [ctxView, setCtxView] = useState22(null);
+  const [jurisdictions, setJurisdictions] = useState22("");
+  const [playbookId, setPlaybookId] = useState22("");
+  const [posture, setPosture] = useState22("");
+  const [error, setError] = useState22("");
+  const load = async () => {
+    if (!projectId) return;
+    try {
+      const res = await call2(`/nonlit/projects/context?project_id=${encodeURIComponent(projectId)}`);
+      setCtxView(res);
+      setJurisdictions((res.effective?.jurisdictions || []).join(","));
+      setPlaybookId(res.effective?.playbookId || "");
+      setPosture(res.effective?.posture || "");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const save = async () => {
+    if (!projectId) return;
+    setError("");
+    try {
+      const res = await call2("/nonlit/projects/context", {
+        project_id: projectId,
+        context: { jurisdictions: jurisdictions.split(",").map((s) => s.trim()).filter(Boolean), playbookId: playbookId.trim(), posture }
+      });
+      setCtxView(res);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-p12-w50-context": true },
+    h22("h4", null, "Matter \u4E0A\u4E0B\u6587"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+      h22("input", { value: jurisdictions, onChange: (e) => setJurisdictions(e.target.value), placeholder: "\u6CD5\u57DF\uFF08\u9017\u53F7\u5206\u9694\uFF09", style: control2 }),
+      h22("input", { value: playbookId, onChange: (e) => setPlaybookId(e.target.value), placeholder: "playbookId", style: control2 }),
+      h22(
+        "select",
+        { value: posture, onChange: (e) => setPosture(e.target.value), style: control2 },
+        h22("option", { value: "" }, "\u9ED8\u8BA4\u59FF\u6001"),
+        h22("option", { value: "client-favorable" }, "client-favorable"),
+        h22("option", { value: "balanced" }, "balanced"),
+        h22("option", { value: "conservative" }, "conservative")
+      ),
+      button8("\u8BFB\u53D6", load),
+      button8("\u4FDD\u5B58\u8986\u76D6", save)
+    ),
+    ctxView && h22(
+      "p",
+      { style: { color: color.muted } },
+      `\u7EE7\u627F\u5B57\u6BB5\uFF1A${Object.entries(ctxView.inherited || {}).filter(([, v]) => v).map(([k]) => k).join("\u3001") || "\u65E0"} \xB7 \u8986\u76D6\u5B57\u6BB5\uFF1A${Object.entries(ctxView.overridden || {}).filter(([, v]) => v).map(([k]) => k).join("\u3001") || "\u65E0"}`
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function ProjectWorkspacePanel({ api: requestApi, projectId } = {}) {
+  const call2 = requestApi || api;
+  const [ws, setWs] = useState22(null);
+  const [rid, setRid] = useState22("");
+  const [error, setError] = useState22("");
+  const load = async () => {
+    if (!projectId) return;
+    try {
+      setWs(await call2(`/nonlit/projects/workspace?project_id=${encodeURIComponent(projectId)}`));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const saveDeliv = async () => {
+    if (!projectId || !rid.trim()) return;
+    try {
+      await call2("/nonlit/projects/workspace/save", { project_id: projectId, resource_kind: "deliverable", resource_id: rid.trim() });
+      setRid("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const archive = async () => {
+    if (!projectId) return;
+    try {
+      await call2("/nonlit/projects/workspace/archive", { project_id: projectId });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-p12-w50-workspace": true },
+    h22("h4", null, "AI \u4E8B\u52A1\u5DE5\u4F5C\u533A\uFF08\u8D44\u6599 / \u6210\u54C1 / \u4F1A\u8BDD\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+      h22("input", { value: rid, onChange: (e) => setRid(e.target.value), placeholder: "\u6210\u54C1 docs ID", style: control2 }),
+      button8("\u4FDD\u5B58\u4E3A\u6210\u54C1", saveDeliv),
+      button8("\u5F52\u6863\u5DE5\u4F5C\u533A\uFF08\u4E0D\u5220\u539F\u4EF6\uFF09", archive),
+      button8("\u5237\u65B0", load)
+    ),
+    ws && h22("p", null, `\u72B6\u6001\uFF1A${ws.archive_status} \xB7 \u8D44\u6599 ${ws.materials?.length || 0} \xB7 \u6210\u54C1 ${ws.deliverables?.length || 0} \xB7 \u4F1A\u8BDD ${ws.threads?.length || 0}`),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function ProjectWorkbenchTab({ api: requestApi, projectId } = {}) {
+  return h22(
+    "div",
+    { "data-p12-w50-workbench": true, style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } },
+    h22(
+      "div",
+      null,
+      h22(MatterContextForm, { api: requestApi, projectId }),
+      h22(ProjectFoldersTree, { api: requestApi, projectId })
+    ),
+    h22(
+      "div",
+      null,
+      h22(P12W50ProjectThreadsPanel, { api: requestApi, projectId }),
+      h22(ProjectWorkspacePanel, { api: requestApi, projectId })
+    )
+  );
+}
+function CaseDocDrawer({ caseId, documents = [], error = "", onNavigateApplication } = {}) {
+  const [open, setOpen] = useState22(false);
+  const triggerRef = useRef19(null);
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus?.();
+  };
+  return h22(
+    "div",
+    { "data-p12-w50-doc-drawer": true },
+    h22("button", { type: "button", ref: triggerRef, onClick: () => setOpen((v) => !v), style: control2 }, open ? "\u6536\u8D77\u6587\u6863\u62BD\u5C49" : `\u6587\u6863\u62BD\u5C49\uFF08${documents.length}\uFF09`),
+    open && h22(
+      "aside",
+      { role: "region", "aria-label": "\u6848\u4EF6\u6587\u6863\u62BD\u5C49", style: { border: `1px solid ${color.border}`, padding: 10, marginTop: 6, background: color.card } },
+      button8("\u5173\u95ED", close),
+      error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+      h22("ul", null, documents.map((d) => h22(
+        "li",
+        { key: `${d.id}:${d.revision || 1}` },
+        button8(`${d.title || d.id} r${d.revision || 1}`, () => onNavigateApplication?.({ caseId, documentId: d.id, revision: d.revision || 1 }))
+      )))
+    )
   );
 }
 

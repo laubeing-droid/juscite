@@ -10911,3 +10911,181 @@ section('P12-W12', '案件台账·指派·著录扩展·财产线索·11 档状�
     await rig.close()
   }
 })
+
+section('P12-W50', '项目/matter 工作区：matter 上下文·项目文档空间·项目对话·AI 事务工作区·复合工作台导航', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'cases' })
+  try {
+    const req = async (path, body) => {
+      const r = await rig.request(path, body)
+      return r
+    }
+
+    // 1) Create case A with matter context (jurisdictions, playbook, posture, Chinese title)
+    const caseRes = await req('/workbench/save', {
+      title: '测试：股权回购争议',
+      party: '合成客户甲',
+      our_role: '原告代理人',
+      case_type: 'civil_first',
+      case_status: 'draft',
+      opened_on: '2026-12-01',
+      closed_on: '',
+      amount_cents: 0,
+      agency_fee_cents: '',
+      context: { jurisdictions: ['CN', 'HK'], playbookId: 'pb-equity', playbookRevision: 2, posture: 'balanced', source: 'intake' },
+    })
+    assert.equal(caseRes.status, 200, JSON.stringify(caseRes.body))
+    const caseA = caseRes.body.case.id
+
+    // Verify /workbench/matter-context returns context & contextRevision
+    const mc1 = await req(`/workbench/matter-context?caseId=${encodeURIComponent(caseA)}`)
+    assert.equal(mc1.status, 200)
+    assert.deepEqual(mc1.body.context.jurisdictions, ['CN', 'HK'])
+    assert.equal(mc1.body.context.playbookRevision, 2)
+    assert.equal(mc1.body.context.posture, 'balanced')
+    const rev1 = mc1.body.contextRevision
+
+    // Invalid posture / >200 char client / invalid clientId -> 400 (no truncation)
+    const baseSave = { id: caseA, expectedRevision: caseRes.body.case.revision, title: '测试：股权回购争议', party: '合成客户甲', our_role: '原告代理人', case_type: 'civil_first', case_status: 'draft', opened_on: '2026-12-01', closed_on: '', amount_cents: 0, agency_fee_cents: '' }
+    const badPosture = await req('/workbench/save', { ...baseSave, context: { posture: 'invalid-stance' } })
+    assert.equal(badPosture.status, 400, '非法 posture 须 400')
+    assert.match(String(badPosture.body.message || ''), /posture/, '须报 posture 非法而非缺其他字段')
+    const badClientLen = await req('/workbench/save', { ...baseSave, context: { clientName: '长'.repeat(201) } })
+    assert.equal(badClientLen.status, 400, 'clientName > 200 须 400 不截断')
+    assert.match(String(badClientLen.body.message || ''), /200/, '须报 200 字符上限')
+    const badClientId = await req('/workbench/save', { ...baseSave, context: { clientId: 'no-such-client' } })
+    assert.equal(badClientId.status, 400, '非法 clientId 须 400')
+    assert.match(String(badClientId.body.message || ''), /clientId/, '须报 clientId 无效')
+
+    // Rename keeps case ID stable
+    const renamed = await req('/workbench/save', { ...baseSave, title: '测试：股权回购争议（更名）' })
+    assert.equal(renamed.status, 200)
+    assert.equal(renamed.body.case.id, caseA, 'ID 不随重命名变')
+
+    // 2) Create research project (empty party_name allowed) + case-linked project (inherit vs override posture)
+    const pRes = await req('/nonlit/save', { title: '独立法研项目', kind: 'research', party_name: '', status: 'active' })
+    assert.equal(pRes.status, 200, JSON.stringify(pRes.body))
+    const pResearch = pRes.body.project.id
+    const pLinkRes = await req('/nonlit/save', { title: '关联案项目', kind: 'transaction', party_name: '', case_id: caseA, status: 'active' })
+    assert.equal(pLinkRes.status, 200, JSON.stringify(pLinkRes.body))
+    const pLinked = pLinkRes.body.project.id
+
+    // Inherit case context before override
+    const inh = await req(`/nonlit/projects/context?project_id=${encodeURIComponent(pLinked)}`)
+    assert.equal(inh.status, 200)
+    assert.equal(inh.body.inherited.posture, true, '关联案件默认继承 posture')
+    assert.equal(inh.body.effective.posture, 'balanced')
+
+    // Override posture explicitly on project
+    const ovr = await req('/nonlit/projects/context', { project_id: pLinked, context: { posture: 'conservative' } })
+    assert.equal(ovr.status, 200)
+    assert.equal(ovr.body.overridden.posture, true, '项目显式覆盖 posture')
+    assert.equal(ovr.body.effective.posture, 'conservative')
+    assert.equal(ovr.body.inherited.playbookId, true, '未覆盖字段继续继承')
+
+    // 3) Folders 3-level tree + move into self/descendant + cross-project + corrupted cycle (G014) + delete unlinks docs
+    const f1 = (await req('/nonlit/projects/folders/create', { project_id: pResearch, title: 'L1' })).body.folder
+    const f2 = (await req('/nonlit/projects/folders/create', { project_id: pResearch, parent_id: f1.id, title: 'L2' })).body.folder
+    const f3 = (await req('/nonlit/projects/folders/create', { project_id: pResearch, parent_id: f2.id, title: 'L3' })).body.folder
+    const fOther = (await req('/nonlit/projects/folders/create', { project_id: pLinked, title: 'OTHER' })).body.folder
+
+    // Move L1 into L3 (descendant) -> 400 folder_cycle
+    const cycMove = await req('/nonlit/projects/folders/move', { id: f1.id, parent_id: f3.id })
+    assert.equal(cycMove.status, 400)
+    assert.equal(cycMove.body.reasonCode || cycMove.body.code, 'folder_cycle')
+    // Cross-project move -> 400 folder_cross_project
+    const crossMove = await req('/nonlit/projects/folders/move', { id: f1.id, parent_id: fOther.id })
+    assert.equal(crossMove.status, 400)
+    assert.equal(crossMove.body.reasonCode || crossMove.body.code, 'folder_cross_project')
+
+    // Manually corrupt DB to create pre-existing 2-node cycle A<->B, then move -> folder_cycle_broken (no hang!)
+    const db = new DatabaseSync(join(rig.root, 'registry.db'))
+    try {
+      db.prepare("INSERT INTO project_folders(id,project_id,parent_id,title,revision,created_at,updated_at) VALUES('pf_cycA',?,'pf_cycB','A',1,1,1)").run(pResearch)
+      db.prepare("INSERT INTO project_folders(id,project_id,parent_id,title,revision,created_at,updated_at) VALUES('pf_cycB',?,'pf_cycA','B',1,1,1)").run(pResearch)
+    } finally { db.close() }
+    const brokenMove = await req('/nonlit/projects/folders/move', { id: f1.id, parent_id: 'pf_cycA' })
+    assert.equal(brokenMove.status, 400)
+    assert.equal(brokenMove.body.reasonCode || brokenMove.body.code, 'folder_cycle_broken', '坏环返回 folder_cycle_broken 不挂死')
+
+    // Link doc into L3, delete L3 -> doc unlinked (folder_id=NULL) not deleted
+    const linkedDoc = await req('/nonlit/projects/documents/link', { project_id: pResearch, folder_id: f3.id, document_id: 'doc-real-1', document_revision: 1 })
+    assert.equal(linkedDoc.status, 200)
+    assert.equal(linkedDoc.body.document.link_kind, 'linked')
+    const delF = await req('/nonlit/projects/folders/delete', { id: f3.id })
+    assert.equal(delF.status, 200)
+    assert.equal(delF.body.unlinkedDocuments, 1)
+    const docsAfterDel = await req(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(pResearch)}`)
+    assert.equal(docsAfterDel.body.documents[0].folder_id, null, '删夹后材料回未分类仍可打开')
+
+    // Batch move documents with stale revision -> entire batch 409 (no partial move)
+    await req('/nonlit/projects/documents/link', { project_id: pResearch, folder_id: f1.id, document_id: 'doc-real-2', document_revision: 2 })
+    const batchBad = await req('/nonlit/projects/documents/move', {
+      project_id: pResearch,
+      folder_id: f2.id,
+      items: [{ document_id: 'doc-real-1', expected_revision: 1 }, { document_id: 'doc-real-2', expected_revision: 99 }],
+    })
+    assert.equal(batchBad.status, 409, '移夹 revision 过期须整批 409')
+    const docsAfterBad = await req(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(pResearch)}`)
+    assert.equal(docsAfterBad.body.documents.find((d) => d.document_id === 'doc-real-1').folder_id, null, '整批回滚无半改')
+
+    // A1011: >1000 documents not truncated (1001 rows)
+    const db2 = new DatabaseSync(join(rig.root, 'registry.db'))
+    try {
+      db2.exec('BEGIN IMMEDIATE')
+      const ins = db2.prepare("INSERT INTO project_documents(id,project_id,folder_id,document_id,document_revision,link_kind,source_document_id,created_at) VALUES(?,?,NULL,?,1,'linked',NULL,1)")
+      for (let i = 0; i < 1001; i += 1) ins.run(`pd_bulk_${i}`, pLinked, `bulk-doc-${i}`)
+      db2.exec('COMMIT')
+    } finally { db2.close() }
+    const bulkList = await req(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(pLinked)}`)
+    assert.equal(bulkList.body.total, 1001, '1001 文稿目录不得按 1000 截断')
+
+    // docs copy returns 502 docs_unavailable when docs endpoint cannot open synthetic missing doc
+    const copyMiss = await req('/nonlit/projects/documents/copy', { project_id: pResearch, document_id: 'nonexistent-docx' })
+    assert.equal(copyMiss.status, 502, 'docs 面不可用/打开失败须具名 502')
+    assert.equal(copyMiss.body.code, 'docs_unavailable')
+
+    // 4) Threads attach/detach + AI workspace idempotent deliverable save + archive (originals preserved)
+    await req('/nonlit/projects/threads/attach', { project_id: pResearch, thread_id: 'thr-1', selected_refs: [{ documentId: 'doc-real-1', revision: 1 }] })
+    await req('/nonlit/projects/threads/attach', { project_id: pResearch, thread_id: 'thr-2' })
+    await req('/nonlit/projects/threads/attach', { project_id: pLinked, thread_id: 'thr-A' })
+    assert.equal((await req(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(pResearch)}`)).body.total, 2)
+    await req('/nonlit/projects/threads/detach', { project_id: pResearch, thread_id: 'thr-1' })
+    assert.equal((await req(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(pLinked)}`)).body.total, 1, '清本项目映射不误删别项目')
+
+    const wSave1 = await req('/nonlit/projects/workspace/save', { project_id: pResearch, resource_kind: 'deliverable', resource_id: 'deliv-1' })
+    const wSave2 = await req('/nonlit/projects/workspace/save', { project_id: pResearch, resource_kind: 'deliverable', resource_id: 'deliv-1' })
+    assert.equal(wSave1.body.duplicate, false)
+    assert.equal(wSave2.body.duplicate, true, '重复保存成品不建第二份')
+    const wArch = await req('/nonlit/projects/workspace/archive', { project_id: pResearch })
+    assert.equal(wArch.body.archive_status, 'archived')
+    assert.equal(wArch.body.originalsPreserved, true)
+
+    // Favorite & restart recovery
+    await req('/nonlit/projects/favorite', { project_id: pResearch, favorite: true, touchOpened: true })
+    await rig.reopen()
+    const reopenFav = await req(`/nonlit/projects/workspace?project_id=${encodeURIComponent(pResearch)}`)
+    assert.equal(reopenFav.body.favorite, true, '重启后收藏状态保留')
+    assert.equal(reopenFav.body.archive_status, 'archived')
+    assert.equal(reopenFav.body.deliverables.length, 1)
+    assert.equal((await req(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(pResearch)}`)).body.total, 1, '重启后线程映射保留')
+    const mcAfter = await req(`/workbench/matter-context?caseId=${encodeURIComponent(caseA)}`)
+    assert.deepEqual(mcAfter.body.context.jurisdictions, ['CN', 'HK'], '重启后法域列表保留')
+    assert.equal(mcAfter.body.contextRevision, rev1)
+
+    // 5) Client bundle anchors check (6 components)
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const casesBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    for (const anchor of ['data-p12-w50-workbench', 'data-p12-w50-folders', 'data-p12-w50-threads', 'data-p12-w50-context', 'data-p12-w50-workspace', 'data-p12-w50-doc-drawer']) {
+      assert.ok(casesBundle.includes(anchor), `cases-client.js 缺少 ${anchor}`)
+    }
+    console.log('P12-W50 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

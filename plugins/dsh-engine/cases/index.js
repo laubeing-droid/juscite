@@ -1014,7 +1014,28 @@ export function apply(ctx, config) {
   mountCompliance(ctx, createComplianceService({ cases: registry.cases }))
   // P04-W03：mountNonlit 只调用一次（共享 const nonlit）；intake 分诊面在审查面之前挂载
   //（原 mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases) 内联写法相应替换，行为不变）。
-  const nonlit = mountNonlit(ctx, registry, { evidenceStore, saveRows(caseId,items) {
+  // P12-W50（A1011）：docs 复制回调（loopback 调 docs docx/open + docx/import；不可用时 502 docs_unavailable）
+  async function docsImport(projectId, documentId, requestHeaders = {}) {
+    try {
+      const opened = await businessRequest(`/v1/dsh/plugin-api/api/juscite-docs/docx/open?id=${encodeURIComponent(documentId)}`, undefined, requestHeaders)
+      if (!opened || opened.ok === false || !opened.base64) {
+        throw new NamedApiError('docs_unavailable', '文书打开失败，无法复制为独立稿', 502)
+      }
+      const imported = await businessRequest('/v1/dsh/plugin-api/api/juscite-docs/docx/import', {
+        title: `${opened.title || documentId}-副本`,
+        base64: opened.base64,
+        sourceDocumentId: documentId,
+        projectId,
+      }, requestHeaders)
+      const newId = imported?.document?.id || imported?.documentId || imported?.id
+      if (!newId) throw new NamedApiError('docs_unavailable', '文书导入未返回新 documentId', 502)
+      return { documentId: newId, revision: Number(imported?.document?.revision ?? imported?.revision ?? 1) }
+    } catch (err) {
+      if (err instanceof NamedApiError && err.code === 'docs_unavailable') throw err
+      throw new NamedApiError('docs_unavailable', `docs 面不可用：${err?.message || err}`, 502)
+    }
+  }
+  const nonlit = mountNonlit(ctx, registry, { evidenceStore, docsImport, saveRows(caseId,items) {
     const folder=join(evPaths.caseRoot,'cases',assertSafeSegment(caseId,'caseId'),'evidence')
     mkdirSync(folder,{recursive:true})
     const created=[]
