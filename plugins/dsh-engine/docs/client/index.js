@@ -46867,7 +46867,90 @@ function renderWorkProductHeader(header) {
     lines.map((line, i) => h11("div", { key: i }, line))
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, apply(ctx) {
+function ComparisonPanel(props = {}) {
+  const { leftDoc = null, rightDoc = null, result = null, pendingWarning = "", onCompare, onSwap, onDownloadRedline, onExportXlsx, busy = false } = props;
+  const changes = Array.isArray(result?.changes) ? result.changes : [];
+  return h11(
+    "section",
+    { className: "jd-p04-w09-comparison", "data-p04-w09-comparison": "1", "data-direction": result?.direction || "original_to_revised" },
+    h11("h3", null, "\u6587\u6863\u6BD4\u5BF9\uFF08\u7EA2\u7EBF\u4FEE\u8BA2 \xB7 \u539F\u4EF6\u5B57\u8282\u4E0D\u53D8\uFF09"),
+    pendingWarning && h11("p", { role: "alert", "data-pending-revisions": "1" }, pendingWarning),
+    h11(
+      "div",
+      null,
+      h11("span", null, `\u5DE6\u4FA7\uFF1A${leftDoc ? `${leftDoc.title}@V${leftDoc.revision}` : "\u672A\u9009"} `),
+      h11("span", null, `\u53F3\u4FA7\uFF1A${rightDoc ? `${rightDoc.title}@V${rightDoc.revision}` : "\u672A\u9009"}`)
+    ),
+    h11(
+      "div",
+      null,
+      h11("button", { type: "button", disabled: busy, onClick: () => onCompare?.() }, "\u5F00\u59CB\u6BD4\u5BF9"),
+      h11("button", { type: "button", disabled: busy, onClick: () => onSwap?.() }, "\u4EA4\u6362\u65B9\u5411\uFF08\u6E05\u7A7A\u65E7\u9884\u89C8\uFF09"),
+      result?.blacklineBase64 && h11("button", { type: "button", onClick: () => onDownloadRedline?.(result) }, "\u4E0B\u8F7D\u7EA2\u7EBF DOCX"),
+      changes.length > 0 && h11("button", { type: "button", onClick: () => onExportXlsx?.(result) }, "\u4FDD\u5B58\u4E3A\u5BF9\u7167\u8868(XLSX)")
+    ),
+    h11("ul", { "data-diff-list": "1" }, changes.map((c, i) => h11(
+      "li",
+      { key: c.diff_id || i, "data-diff-id": c.diff_id || "unlocated" },
+      `${c.diff_id || "unlocated"} \xB7 ${c.kind || "modified"} \xB7 L${c.before_line ?? "-"}\u2192L${c.after_line ?? "-"}`
+    )))
+  );
+}
+function VersionComparePanel(props = {}) {
+  const { documentId = "", versions = [], selectedLeft = null, selectedRight = null, result = null, onSelectLeft, onSelectRight, onCompare, onSwap, onDownloadRedline, busy = false } = props;
+  return h11(
+    "section",
+    { className: "jd-p04-w09-version-compare", "data-p04-w09-version-compare": "1" },
+    h11("h3", null, `\u5386\u53F2\u7248\u672C\u4E24\u7248\u5BF9\u7167\uFF08${documentId || "\u5F53\u524D\u6587\u4E66"}\uFF09`),
+    h11(
+      "div",
+      null,
+      h11(
+        "select",
+        { "aria-label": "\u5DE6\u4FA7\u7248\u672C", value: selectedLeft ?? "", onChange: (e) => onSelectLeft?.(Number(e.target.value)) },
+        versions.map((v) => h11("option", { key: v.revision, value: v.revision }, `V${v.revision} ${v.display_name || ""}`))
+      ),
+      h11(
+        "select",
+        { "aria-label": "\u53F3\u4FA7\u7248\u672C", value: selectedRight ?? "", onChange: (e) => onSelectRight?.(Number(e.target.value)) },
+        versions.map((v) => h11("option", { key: v.revision, value: v.revision }, `V${v.revision} ${v.display_name || ""}`))
+      )
+    ),
+    ComparisonPanel({ leftDoc: selectedLeft ? { title: documentId, revision: selectedLeft } : null, rightDoc: selectedRight ? { title: documentId, revision: selectedRight } : null, result, onCompare, onSwap, onDownloadRedline, busy })
+  );
+}
+function MultiDocTablePanel(props = {}) {
+  const { table: table2 = null, onGenerate, onExportXlsx, onJumpSource, busy = false } = props;
+  const cols = Array.isArray(table2?.columns) ? table2.columns : [];
+  const rows = Array.isArray(table2?.rows) ? table2.rows : [];
+  const takeaways = Array.isArray(table2?.keyTakeaways) ? table2.keyTakeaways.slice(0, 5) : [];
+  return h11(
+    "section",
+    { className: "jd-p04-w09-multi-table", "data-p04-w09-multi-table": "1", "data-column-count": String(cols.length) },
+    h11("h3", null, "\u591A\u6587\u6863\u7ED3\u6784\u5316\u5BF9\u7167\u8868\uFF082\u20138 \u4EFD\uFF09"),
+    h11(
+      "div",
+      null,
+      h11("button", { type: "button", disabled: busy, onClick: () => onGenerate?.() }, "\u751F\u6210\u5BF9\u7167\u8868"),
+      rows.length > 0 && h11("button", { type: "button", onClick: () => onExportXlsx?.(table2) }, "\u5BFC\u51FA XLSX")
+    ),
+    cols.length > 0 && h11(
+      "table",
+      null,
+      h11("thead", null, h11("tr", null, cols.map((c, i) => h11("th", { key: i }, c)))),
+      h11("tbody", null, rows.map((r, ri) => h11(
+        "tr",
+        { key: ri },
+        h11("td", null, r.topic),
+        (r.cells || []).map((cell, ci) => h11("td", { key: ci, onClick: () => cell.present && onJumpSource?.(cell) }, cell.text || "Not stated")),
+        h11("td", null, r.difference),
+        h11("td", null, r.risk)
+      )))
+    ),
+    takeaways.length > 0 && h11("ul", { "data-takeaways": "1" }, takeaways.map((t, i) => h11("li", { key: i }, t)))
+  );
+}
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css + "\n" + ANNOTATION_VIEW_CSS;

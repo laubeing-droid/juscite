@@ -4743,6 +4743,28 @@ export function apply(ctx, config) {
   apiRoute('/structural-decide', ['POST'], async request => json(await structural.decide(await request.json(), { signal: request.signal })))
   apiRoute('/structural-list', ['GET'], async request => json(structural.list(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/compare', ['POST'], async request => json(await comparison.compare(await request.json(), { signal: request.signal })))
+  // ── P04-W09（A0023/A0078/A0093/A0141/A0149/A0173/R004）：双版本红线/多文对照表与 version_compare 工具 ──
+  apiRoute('/comparison/run', ['POST'], async request => json(await comparison.runCompare(await request.json(), { signal: request.signal })))
+  apiRoute('/comparison/table', ['POST'], async request => json(await comparison.multiDocTableInputs(await request.json(), { signal: request.signal })))
+  ctx.tools.register(defineTool({
+    name: 'version_compare',
+    description: '输出带 diff_id 的逐条差异与可下载红线 DOCX，不改原稿。支持任意两版比对、交换方向、保留既有未决修订与过期版本 CAS 409。',
+    parameters: {
+      document_id: { type: 'string', description: '左侧文书 ID。' },
+      expected_revision: { type: 'number', description: '可选基线版本号，过期则返回 409 revision_conflict。' },
+      right_document_id: { type: 'string', description: '右侧文书 ID（同文书历史版本或他文书）。' },
+      right_revision: { type: 'number', description: '右侧版本号。' },
+      mode: { type: 'string', enum: ['redline', 'text'], description: 'redline 生成原生修订红线 DOCX；text 仅文本预览。' },
+    },
+    execute: (args, exec) => comparison.runCompare({
+      documentId: args.document_id,
+      expectedRevision: args.expected_revision,
+      rightDocumentId: args.right_document_id,
+      rightRevision: args.right_revision,
+      mode: args.mode || 'redline',
+    }, { signal: exec.signal }),
+    presentCall: () => ({ card: 'generic', title: '双版本比对', kind: 'read' }),
+  }))
   // P03-W03：文档往来/条款历史/对方 markup/修订登记四服务（接线位=P03-W02 挂载行
   // 后；json 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板；不放 R；本包
   // 不改 docx.js——四个服务都以调用方身份使用现有 docx.open/save/edit 接口）。

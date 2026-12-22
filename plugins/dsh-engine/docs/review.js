@@ -233,12 +233,15 @@ export function registerReviewTools(ctx, docs, options = {}) {
   }))
   ctx.tools.register(defineTool({
     name: 'contract_compare',
-    description: '确定性对比两份合同全文或 .docx，返回逐段增删改、行范围和比对报告。DOCX 使用当前正文视图（插入可见、删除修订不计入）；不作法律判断。',
+    description: '确定性对比两份合同全文或 .docx，返回带稳定 diff_id 的逐段增删改、行范围、来源位置和比对报告；DOCX 对比走原件引擎（插入/删除修订均计入红线结果），结果可另存比较红线 DOCX；不作法律判断。',
     parameters: {
       granularity: { type:'string', enum:['line','character'], description:'默认 line 逐段比对，character 逐字定位原始条文，返回从零开始的 Unicode 码点偏移。' },
       before_text: { type: 'string' }, after_text: { type: 'string' },
       before_path: { type: 'string', description: '原稿 .docx 绝对路径，与 before_text 二选一。' },
       after_path: { type: 'string', description: '修订稿 .docx 绝对路径，与 after_text 二选一。' },
+      right_document_id: { type: 'string', description: '可选右侧文书 ID（mode=redline 时走双版本原件比对）。' },
+      right_revision: { type: 'number', description: '可选右侧文书版本号。' },
+      mode: { type: 'string', enum: ['redline', 'text'], description: '默认 text；redline 调 comparison.runCompare 生成原生修订红线。' },
       filename: { type: 'string', description: '可选 Markdown 比对报告文件名（导出目录内）。' },
     },
     execute: (args, exec) => docs.contractCompare(args, { signal: exec.signal }),

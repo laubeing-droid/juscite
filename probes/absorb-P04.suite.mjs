@@ -5235,3 +5235,218 @@ section('P04-W08', '模拟庭审四模式、显式等待协议与执行立场编
     await rig.close();
   }
 })
+
+section('P04-W09', '文档比对与版本对照（红线比对/双版本明细/多文对照表）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  const pyCmd = process.platform === 'win32' ? 'py' : 'python3'
+  const pyArgs = process.platform === 'win32' ? ['-X', 'utf8'] : []
+  const sha = (b64) => createHash('sha256').update(Buffer.from(b64, 'base64')).digest('hex')
+  const api = async (path, body) => {
+    const res = await fetch(`${rig.base}/api/juscite-docs${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  try {
+    // ── Generate synthetic 3-version DOCX (v1, v2 w/ table row + pending revision, v3 w/ header change + new para) + 3 distinct contract DOCXs ──
+    const genPy = `
+import base64, io, json, zipfile
+
+def make_docx(paragraphs, header_text='合同页眉V1', table_rows=None, pending_rev=None):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>''')
+        z.writestr('_rels/.rels', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>''')
+        z.writestr('word/_rels/document.xml.rels', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>''')
+        z.writestr('word/styles.xml', '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>''')
+        z.writestr('word/header1.xml', f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p><w:r><w:t>{header_text}</w:t></w:r></w:p>
+</w:hdr>''')
+        body_parts = []
+        for p in paragraphs:
+            body_parts.append(f'<w:p><w:r><w:t>{p}</w:t></w:r></w:p>')
+        if pending_rev:
+            body_parts.append(f'<w:p><w:ins w:id="99" w:author="既有审阅者" w:date="2026-12-01T00:00:00Z"><w:r><w:t>{pending_rev}</w:t></w:r></w:ins></w:p>')
+        if table_rows:
+            rows_xml = ''.join(f'<w:tr><w:tc><w:p><w:r><w:t>{c1}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>{c2}</w:t></w:r></w:p></w:tc></w:tr>' for c1, c2 in table_rows)
+            body_parts.append(f'<w:tbl>{rows_xml}</w:tbl>')
+        body_parts.append('<w:sectPr><w:headerReference w:type="default" r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></w:sectPr>')
+        z.writestr('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + ''.join(body_parts) + '</w:body></w:document>')
+    return base64.b64encode(buf.getvalue()).decode('ascii')
+
+print(json.dumps({
+    'v1': make_docx(['当事人：甲方与乙方', '合同价款为人民币100元'], '合同页眉V1', [('项1', '基础服务')]),
+    'v2': make_docx(['当事人：甲方与乙方', '合同价款为人民币200元'], '合同页眉V1', [('项1', '基础服务'), ('项2', '增值服务')], pending_rev='既有审阅者新增待决句'),
+    'v3': make_docx(['当事人：甲方与乙方', '合同价款为人民币200元', '新增补充条款段落'], '合同页眉V3', [('项1', '基础服务'), ('项2', '增值服务')]),
+    'c1': make_docx(['当事人：甲公司与丙公司', '价款：5000元', '保密条款：双方须严格保密', '违约责任：赔偿损失']),
+    'c2': make_docx(['当事人：甲公司与丁公司', '价款：8000元', '保密条款：保密期三年', '违约责任：违约金20%']),
+    'c3': make_docx(['当事人：甲公司与戊公司', '价款：5000元', '违约责任：按实际损失赔偿']),
+}))
+`
+    const genRes = spawnSync(pyCmd, [...pyArgs, '-c', genPy], { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 })
+    assert.equal(genRes.status, 0, genRes.stderr)
+    const fx = JSON.parse(genRes.stdout.trim())
+
+    // Import v1, then save v2 and v3 as revisions of same document
+    const imp1 = await api('/docx/import', { filename: '合成合同.docx', contentBase64: fx.v1 })
+    assert.equal(imp1.status, 200, JSON.stringify(imp1.body))
+    const docId = imp1.body.document.id
+    const saveV2 = await api('/docx/save', { documentId: docId, expectedRevision: 1, contentBase64: fx.v2, note: 'v2 改金额加行带未决修订' })
+    assert.equal(saveV2.status, 200, JSON.stringify(saveV2.body))
+    const saveV3 = await api('/docx/save', { documentId: docId, expectedRevision: 2, contentBase64: fx.v3, note: 'v3 改页眉加段' })
+    assert.equal(saveV3.status, 200, JSON.stringify(saveV3.body))
+
+    const origV1Sha = sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=1`)).body.contentBase64)
+    const origV2Sha = sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=2`)).body.contentBase64)
+    const origV3Sha = sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=3`)).body.contentBase64)
+
+    // ── 1) Redline compare v1 -> v2 twice -> stable diff_id, real w:ins/w:del, pending revision warning ──
+    const cmp1 = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, mode: 'redline' })
+    assert.equal(cmp1.status, 200, JSON.stringify(cmp1.body))
+    assert.equal(cmp1.body.engine, 'docxodus-14.3.0')
+    assert.ok(cmp1.body.changes.length >= 1, 'v1→v2 应检出差异')
+    assert.ok(cmp1.body.changes.every((c) => typeof c.diff_id === 'string' && c.diff_id.startsWith('d')), '每条差异须带稳定 diff_id')
+    assert.ok(cmp1.body.pendingRevisions.rightCount >= 1, '应检出 v2 既有审阅者未决修订')
+    assert.ok(cmp1.body.pendingRevisionsWarning, '须给出未决修订保留提示')
+    assert.ok(cmp1.body.blacklineBase64, '须输出可下载红线 DOCX')
+
+    // Verify redline DOCX contains genuine w:ins / w:del XML
+    const xmlCheck = spawnSync(pyCmd, [...pyArgs, '-c', `
+import base64, io, sys, zipfile
+raw = base64.b64decode(sys.stdin.read())
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+    doc_xml = z.read('word/document.xml').decode('utf-8', errors='replace')
+    print('INS=' + str('w:ins' in doc_xml) + ' DEL=' + str('w:del' in doc_xml))
+`], { input: cmp1.body.blacklineBase64, encoding: 'utf8' })
+    assert.ok(xmlCheck.stdout.includes('INS=True') || xmlCheck.stdout.includes('DEL=True'), `红线 DOCX 必须含真实修订: ${xmlCheck.stdout}`)
+
+    const cmp2 = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, mode: 'redline' })
+    assert.deepEqual(
+      cmp1.body.changes.map((c) => c.diff_id),
+      cmp2.body.changes.map((c) => c.diff_id),
+      '同对版本连续两次比较 diff_id 必须完全一致',
+    )
+
+    // ── 2) Swap direction flips left/right & clears old preview; v2->v3 header change ──
+    const swapped = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, swap: true, mode: 'redline' })
+    assert.equal(swapped.status, 200)
+    assert.equal(swapped.body.direction, 'swapped')
+    assert.equal(swapped.body.previewCleared, true)
+    assert.equal(swapped.body.left.revision, 2)
+    assert.equal(swapped.body.right.revision, 1)
+
+    const cmp23 = await api('/comparison/run', { left: { documentId: docId, revision: 2 }, right: { documentId: docId, revision: 3 }, mode: 'redline' })
+    assert.equal(cmp23.status, 200)
+    assert.ok(cmp23.body.changes.length >= 1, 'v2→v3 页眉/段改动应检出')
+
+    // Verify original v1/v2/v3 bytes NEVER mutated
+    assert.equal(sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=1`)).body.contentBase64), origV1Sha)
+    assert.equal(sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=2`)).body.contentBase64), origV2Sha)
+    assert.equal(sha((await api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=3`)).body.contentBase64), origV3Sha)
+    console.log('[P04-W09] 1) 3-version redline compare, stable diff_id, swap & original integrity PASS')
+
+    // ── 3) Expired expectedRevision 409, invalid mode enum, non-DOCX, abort, out-of-range diff_id ──
+    const stale = await api('/comparison/run', { left: { documentId: docId, revision: 2 }, right: { documentId: docId, revision: 3 }, expectedRevision: 1, mode: 'redline' })
+    assert.equal(stale.status, 409, '过期 expectedRevision 须返回 409')
+
+    const fakeMode = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, mode: 'semantic' })
+    assert.equal(fakeMode.status, 400, '不得允许 full/structural/semantic 假枚举')
+
+    const badDocx = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { contentBase64: Buffer.from('not a docx').toString('base64'), name: 'bad.txt' } })
+    assert.equal(badDocx.status, 400, '非 DOCX 输入须具名拒绝')
+
+    const unlocRes = await api('/comparison/run', { left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, mode: 'redline', saveCopy: false, requestedIndex: 999 })
+    assert.equal(unlocRes.status, 200)
+    assert.equal(unlocRes.body.locatedDiff.diff_id, 'unlocated', '越界 diffNumber 不得归第一条')
+    assert.equal(unlocRes.body.locatedDiff.located, false)
+
+    // Abort cancellation produces zero output
+    const ac = new AbortController()
+    const abortPromise = fetch(`${rig.base}/api/juscite-docs/comparison/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ left: { documentId: docId, revision: 1 }, right: { documentId: docId, revision: 2 }, mode: 'redline' }),
+      signal: ac.signal,
+    })
+    ac.abort()
+    await assert.rejects(() => abortPromise)
+    console.log('[P04-W09] 2) CAS 409, reject fake mode, non-DOCX, unlocated diff_id & abort PASS')
+
+    // ── 4) Multi-doc comparison table (3 contracts -> 1+3+2=6 cols, Not stated, takeaways<=5, failed doc isolation) ──
+    const ic1 = await api('/docx/import', { filename: '合同A.docx', contentBase64: fx.c1 })
+    const ic2 = await api('/docx/import', { filename: '合同B.docx', contentBase64: fx.c2 })
+    const ic3 = await api('/docx/import', { filename: '合同C.docx', contentBase64: fx.c3 })
+    const tbl = await api('/comparison/table', {
+      documentIds: [ic1.body.document.id, ic2.body.document.id, ic3.body.document.id, 'missing_doc_id'],
+      topics: ['当事人', '价款', '保密条款', '违约责任'],
+    })
+    assert.equal(tbl.status, 200, JSON.stringify(tbl.body))
+    assert.equal(tbl.body.columnCount, 6, '3 份有效合同列数须为 1+3+2=6')
+    assert.equal(tbl.body.failedDocs.length, 1, '失败文档须单列不丢其他 3 份结果')
+    const confRow = tbl.body.rows.find((r) => r.topic === '保密条款')
+    assert.equal(confRow.cells[2].text, 'Not stated', '缺保密条款一格须如实写 Not stated')
+    assert.ok(tbl.body.keyTakeaways.length <= 5, 'keyTakeaways 须 <= 5')
+    assert.equal(tbl.body.triggersSigning, false)
+    assert.equal(tbl.body.triggersEmail, false)
+    console.log('[P04-W09] 3) multi-doc table (1+3+2=6 cols, Not stated, failed isolation, takeaways<=5) PASS')
+
+    // ── 5) 60-diff text compare via real review-worker.py retains all 60 diffs with stable diff_id & source ──
+    const linesA = Array.from({ length: 120 }, (_, i) => i % 2 === 0 ? `第${i + 1}条：原值A_${i}` : `不变条款_${i}`).join('\n')
+    const linesB = Array.from({ length: 120 }, (_, i) => i % 2 === 0 ? `第${i + 1}条：新值B_${i}` : `不变条款_${i}`).join('\n')
+    const pyWorker = join(rig.repo, 'plugins/dsh-engine/docs/review-worker.py')
+    const wRes = spawnSync(pyCmd, [...pyArgs, '-c', `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('rw', sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+payload = json.loads(sys.stdin.read())
+print(json.dumps(mod.compare(payload), ensure_ascii=False))
+`, pyWorker], { input: JSON.stringify({ before_text: linesA, after_text: linesB }), encoding: 'utf8' })
+    assert.equal(wRes.status, 0, wRes.stderr)
+    const txtCmp = JSON.parse(wRes.stdout.trim())
+    assert.equal(txtCmp.ok, true)
+    assert.equal(txtCmp.count, 60, '60 处合成差异须全部返回')
+    assert.ok(txtCmp.changes.every((c) => c.diff_id && c.diff_id.startsWith('d') && c.source && c.source.before_line >= 1), '每条 text diff 须带 diff_id 与 source 行号')
+    console.log('[P04-W09] 4) 60-diff review-worker.py compare w/ diff_id & source PASS')
+
+    // ── 6) Client bundle anchors & SKILL.md asset check ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(bundle.includes('data-p04-w09-comparison'), 'bundle 须含 ComparisonPanel 锚点')
+    assert.ok(bundle.includes('data-p04-w09-version-compare'), 'bundle 须含 VersionComparePanel 锚点')
+    assert.ok(bundle.includes('data-p04-w09-multi-table'), 'bundle 须含 MultiDocTablePanel 锚点')
+    const skill = readFileSync(join(rig.repo, 'packaging/assets-src/skills/compare-documents/SKILL.md'), 'utf8')
+    assert.ok(skill.includes('version_compare') && skill.includes('unlocated') && skill.includes('Not stated'))
+    console.log('[P04-W09] 5) UI bundle anchors & SKILL.md PASS')
+    console.log('P04-W09 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
+

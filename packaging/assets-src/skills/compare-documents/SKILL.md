@@ -71,3 +71,15 @@ Do not invent facts, clauses, parties, dates, amounts, or obligations. If a topi
    - **异议/多数与少数意见**（无则显式标「无公开异议意见」）
    - **本方解释/实务评注**（显式标为「本方解释」，不得冒充法院原文）
 4. **法域与置信度声明**：芬兰法或任何境外实体/程序规则仅作为原法域可选注记，不直接翻译或转换为中国法结论；来源材料中的 `0.7` 自评阈值不得当作已校准正确率使用。
+
+## P04-W09 / A0078 风险列、稳定 diff_id 与本仓真实工具映射
+
+- **真实工具替换**：原工作流名一律映射至本仓真实工具——`version_compare`（双版本原生修订红线）、`contract_compare`（逐段/逐字确定性比对，带稳定 `diff_id` 与 `source`）、`docx_read`（读取受控原件段落）、`xlsx from-json`（导出多文对照表 XLSX）。
+- **风险列与 Takeaways（doc-worker `aiRiskAnalyzer.js` 风险语义并入）**：
+  - 每条 `Difference` 必须附带风险等级与跟进建议（`风险/跟进` 列）；
+  - `Key Takeaways` 最多 **5** 条；
+  - 越界或未知 `diff_id` 必须标记为 `unlocated`，禁止归入第一条差异；
+  - 超过 200 项差异时按批次推进并显式标注未覆盖范围。
+- **不可比与溯源底线**：不可比时明确给出原因与最接近的有用比较；所有位置引用必须回指受控原件的 `documentId` + `revision`；缺失主题一律写 `"Not stated"`，不得杜撰。
+- **隔离边界**：文档比对流程绝不触发签署、短信/邮件发送或自动出证；不声明 `full/structural/semantic` 三型假枚举，不替代律师法律判断。
+

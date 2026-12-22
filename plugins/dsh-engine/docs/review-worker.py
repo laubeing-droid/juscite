@@ -498,6 +498,13 @@ def compare(request):
             return required_string(request[key], key).replace("\r\n", "\n")
         _, parts = read_package(request.get(path_key))
         return "\n".join(text_content(p) for p in paragraphs(parse_xml(parts["word/document.xml"])))
+    def _diff_id(idx, before_s, after_s):
+        import hashlib
+        b8 = (before_s or "")[:8]
+        a8 = (after_s or "")[:8]
+        digest = hashlib.sha1((b8 + "\x00" + a8).encode("utf-8")).hexdigest()[:8]
+        return f"d{idx + 1}_{digest}"
+
     before, after = content("before_text", "before_path"), content("after_text", "after_path")
     if granularity == 'character':
         changes = []
@@ -505,9 +512,12 @@ def compare(request):
         for kind, a, b, c, d in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
             if kind == 'equal':
                 continue
-            changes.append(dict(kind=kind, before=before[a:b], after=after[c:d],
+            b_txt, a_txt = before[a:b], after[c:d]
+            changes.append(dict(kind=kind, before=b_txt, after=a_txt,
+                                diff_id=_diff_id(len(changes), b_txt, a_txt),
+                                source=dict(before_line=before.count('\n', 0, a) + 1, after_line=after.count('\n', 0, c) + 1, paragraph_index=0),
                                 char_offsets=dict(a_start=a, a_end=b, b_start=c, b_end=d)))
-            report.append(f'{kind} · 原文 [{a},{b}) {before[a:b]!r} → 修订 [{c},{d}) {after[c:d]!r}')
+            report.append(f'{kind} · 原文 [{a},{b}) {b_txt!r} → 修订 [{c},{d}) {a_txt!r}')
         return dict(ok=True, identical=not changes, count=len(changes), changes=changes,
                     before=before, after=after, granularity='character', offset_unit='unicode_codepoint',
                     content='\n\n'.join(report), legal_assessment='not_performed')
@@ -515,7 +525,16 @@ def compare(request):
     changes = []
     for kind, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
         if kind != "equal":
-            changes.append({"kind": kind, "before_range": [a+1, b], "after_range": [c+1, d], "before": old[a:b], "after": new[c:d]})
+            b_lines, a_lines = old[a:b], new[c:d]
+            changes.append({
+                "kind": kind,
+                "diff_id": _diff_id(len(changes), "\n".join(b_lines), "\n".join(a_lines)),
+                "source": {"before_line": a + 1, "after_line": c + 1, "paragraph_index": a},
+                "before_range": [a + 1, b],
+                "after_range": [c + 1, d],
+                "before": b_lines,
+                "after": a_lines,
+            })
     report = "# 合同比对\n\n" + f"共 {len(changes)} 处差异。\n\n" + "\n".join(
         f"## 差异 {i+1} · {row['kind']}\n\n原稿：\n\n" + "\n".join("> " + line for line in row["before"]) + "\n\n修订稿：\n\n" + "\n".join("> " + line for line in row["after"]) + "\n" for i, row in enumerate(changes))
     return {"ok": True, "identical": not changes, "count": len(changes), "changes": changes, "content": report,

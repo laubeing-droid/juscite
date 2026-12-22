@@ -6330,3 +6330,17 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - 负向验收与主档复用（U0188/K0438）：未搬移 doc-bridge `service/src/storage` 172 件/80 repository，未建第二会话库；复用 `P12-W50` `nonlit.js` 既有 `project_documents`/`project_threads` 表，新增 `GET /nonlit/projects/documents/read` 拦截跨项目默认读取（`403 doc_cross_project_denied`）。
 - 其他接线：`plugins/dsh-engine/workspace/sessions.js` 追加 `recordCommittedMessage`/`getCommittedMessagesWithRefs`；`plugins/dsh-engine/docs/index.js` 追加 `POST /export/conversation`、`POST /documents/save-draft`；`cases-client-source.js` 追加导出 `EvidenceSearchHitRow`/`GroundedSanitizePanel`/`ProjectDocsChatPanel`；`workspace-client.js` 引入 `ConversationExportDialog`；`probes/absorb-P05.suite.mjs` 末尾追加 `section('P05-W22', ...)`。
 - 未验证边界：真实 Electron/EXE 界面走查（`ConversationExportDialog`/检索跳页/`GroundedSanitizePanel`）与插件热启停、真实 PdfJs 文字层 quote 高亮定位（依赖 `P05-W57` 未就位回第 1 页并如实标注）、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、`NONE` 无许可来源对外发布前法务核查均如实标记 `NOT_RUN`。
+
+
+## P04-W09 文档比对与版本对照（红线比对/双版本明细/多文对照表）（2026-12-23）
+- 角色与成员：A0023（主项）、A0078（主项）、A0093（verify）、A0141、A0149、A0173、R004；共享组 P04，拥有者 docs。
+- 来源与许可（按业主口径 #60 如实保留，**不得改标为 MIT**）：
+  - **redline**（`version-compare.ts` / `redline-round-trip.ts` / `docxodus.ts`）：**GPL-3.0**（直接复用 `P03-W02` 既有 `upstream/redline/` 纯闭包与 `docxodus 14.3.0`，未复制第二份引擎）。
+  - **workflow-schema-workflows**（`compare-documents/SKILL.md`）：**Apache-2.0**（在 `P12-W22` 已建 `packaging/assets-src/skills/compare-documents/SKILL.md` 末尾追加 `P04-W09`/`A0078` 规则，未覆盖原文）。
+  - **ms-word-addin**（`compare.ts` / `compareDiff.ts`）：**Apache-2.0**（适配方向/待决修订提示/DTO 语义入 `docs/comparison.js`）。
+  - **response-schema**（`documents.ex:1027,1056`）：**AGPL-3.0**（仅引用「任意两版选择+某版对前版」交互语义）。
+  - **doc-worker**（`aiRiskAnalyzer.js` / `fileCompare.js`）：**NONE / 无许可文件**（仅引用风险列与 `diff_id` 越界 `unlocated` 语义）。
+- 变动文件：
+  - 修改：`plugins/dsh-engine/docs/review-worker.py`（`compare` 增 `diff_id`/`source`）、`plugins/dsh-engine/docs/comparison.js`（追加 `diffsWithStableIds`/`resolveCompareSide`/`runCompare`/`multiDocTableInputs`）、`plugins/dsh-engine/docs/review.js`（更新 `contract_compare` 工具描述与可选参数）、`plugins/dsh-engine/docs/index.js`（挂载 `/comparison/run`、`/comparison/table`、`version_compare` 工具）、`packaging/assets-src/skills/compare-documents/SKILL.md`、`plugins/dsh-engine/docs/client/docs-client.js`、`probes/absorb-P04.suite.mjs`。
+  - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
+- 未验证边界：真实 Word 桌面端打开红线 DOCX 目视核验、真实 Electron/EXE 三个面板（`ComparisonPanel`/`VersionComparePanel`/`MultiDocTablePanel`）交互走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 GPL-3.0/AGPL-3.0/doc-worker 无许可文件对外发布前法务审查均如实记 `NOT_RUN`。
