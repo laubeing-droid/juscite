@@ -27410,3 +27410,156 @@ section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同�
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P13-W44', '知识派生面薄补：巡检候选与投影预览', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const { likelyContradiction, semanticLint, detectCommunities, createPatrolService } = await import('../plugins/dsh-engine/knowledge/patrol.mjs')
+  const { buildProjectionPreview, applyProjectionDiff, resolveProjectionAlias, createProjectionStore, activateProjection } = await import('../plugins/dsh-engine/knowledge/projections.mjs')
+
+  const box = mkdtempSync(join(tmpdir(), 'p13w44-'))
+  const dataDir = join(box, 'data')
+  let rig
+  try {
+    // 1. U0250: contradiction candidates (never claim 法律相互否定), exact negation pair, unrelated abstain
+    const rels = [
+      { subject: '合同A', predicate: '保证金金额', object: '100万', effectiveDate: '2025-01-01', unit: 'CNY_WAN', sourceRef: 'doc://a#p1' },
+      { subject: '合同A', predicate: '保证金金额', object: '80万', effectiveDate: '2026-01-01', unit: 'CNY_WAN', sourceRef: 'doc://b#p2' },
+      { text: '甲方不得转让本合同项下权利义务', sourceRef: 'doc://c#p3' },
+      { text: '甲方转让本合同项下权利义务', sourceRef: 'doc://d#p4' },
+    ]
+    const relsSnapshot = structuredClone(rels)
+    const cands = semanticLint(rels)
+    assert.deepEqual(rels, relsSnapshot, '巡检不得修改原输入关系')
+    const amt = cands.find((c) => c.subject === '合同A' && c.predicate === '保证金金额')
+    assert.ok(amt, '应生成保证金金额差异候选')
+    assert.equal(amt.sourceRefA, 'doc://a#p1')
+    assert.equal(amt.sourceRefB, 'doc://b#p2')
+    assert.match(amt.reason, /effective_date_differs/)
+    assert.equal(amt.authority, 'none')
+    assert.equal(/法律相互否定/.test(JSON.stringify(cands)), false)
+    const neg = cands.find((c) => c.reason === 'exact_negation_pair')
+    assert.ok(neg, '应生成精确否定句对候选')
+    assert.equal(neg.sourceRefA, 'doc://c#p3')
+    assert.equal(neg.sourceRefB, 'doc://d#p4')
+    assert.equal(likelyContradiction('合同于周五签署', '违约金按日万分之五计算'), null)
+
+    // 2. U0250: 8-node 2-community graph deterministic stability & navigation-only
+    const nodes = ['a1', 'a2', 'a3', 'a4', 'b1', 'b2', 'b3', 'b4']
+    const edges = [
+      { source: 'a1', target: 'a2' }, { source: 'a2', target: 'a3' }, { source: 'a3', target: 'a4' }, { source: 'a4', target: 'a1' },
+      { source: 'b1', target: 'b2' }, { source: 'b2', target: 'b3' }, { source: 'b3', target: 'b4' }, { source: 'b4', target: 'b1' },
+    ]
+    const comm1 = detectCommunities(nodes, edges)
+    const comm2 = detectCommunities(nodes, edges)
+    assert.equal(comm1.length, 2)
+    assert.deepEqual(comm1, comm2, '同图重复运行社区分组必须稳定')
+    for (const c of comm1) {
+      assert.equal(c.authority, 'none')
+      assert.equal(c.navigation_only, true)
+    }
+
+    // 3. U0250:同库 knowledge.db 持久化与重开一致
+    const p1 = createPatrolService({ config: { dataDir } })
+    const runRes = p1.runPatrol({ relations: rels, nodeIds: nodes })
+    assert.equal(runRes.similarity_label, 'hash_only_not_embedding')
+    assert.equal(runRes.authority, 'none')
+    assert.equal(runRes.candidates.length, 2)
+    p1.close()
+    const p2 = createPatrolService({ config: { dataDir } })
+    const listed = p2.listCandidates()
+    assert.equal(listed.candidates.length, 2)
+    assert.equal(listed.candidates[0].status, 'pending')
+    p2.close()
+
+    // 4. U0254: projections 4-state diff, stale-only-related, alias resolution, manual overwrite refusal, fail-safe preserve
+    const v1 = buildProjectionPreview([
+      { sourceId: 's1', revision: 1, title: 'S1', content: 'alpha v1', path: 'wiki/derived/s1.md' },
+      { sourceId: 's2', revision: 1, title: 'S2', content: 'beta stable', path: 'wiki/derived/s2.md' },
+      { sourceId: 's3', revision: 1, title: 'S3', content: 'gamma removed', path: 'wiki/derived/s3.md' },
+    ])
+    const v2 = buildProjectionPreview([
+      { sourceId: 's1', revision: 2, title: 'S1', content: 'alpha v2 changed', path: 'wiki/derived/s1.md' },
+      { sourceId: 's2', revision: 1, title: 'S2', content: 'beta stable', path: 'wiki/derived/s2.md' },
+      { sourceId: 's4', revision: 1, title: 'S4', content: 'delta created', path: 'wiki/derived/s4.md' },
+    ], { previousManifest: v1.manifest })
+    assert.deepEqual(v2.diff.created.map((x) => x.path), ['wiki/derived/s4.md'])
+    assert.deepEqual(v2.diff.updated.map((x) => x.path), ['wiki/derived/s1.md'])
+    assert.deepEqual(v2.diff.deleted.map((x) => x.path), ['wiki/derived/s3.md'])
+    assert.deepEqual(v2.diff.unchanged.map((x) => x.path), ['wiki/derived/s2.md'])
+    assert.equal(v2.stale.includes('wiki/derived/s2.md'), false, '未变源不得标 stale')
+    assert.equal(v2.manifest.pages[0].metadata.authority, 'derived')
+    assert.equal(v2.manifest.pages[0].metadata.legal_authority, false)
+    assert.equal(v2.manifest.pages[0].metadata.official_evidence, false)
+
+    // Alias resolution: unique / unresolved / ambiguous
+    const aliasMap = { oldA: 'src-a', ambig: ['src-x', 'src-y'] }
+    assert.deepEqual(resolveProjectionAlias('oldA', aliasMap), { ok: true, status: 'resolved', alias: 'oldA', sourceId: 'src-a' })
+    assert.equal(resolveProjectionAlias('missing', aliasMap).status, 'unresolved')
+    assert.equal(resolveProjectionAlias('ambig', aliasMap).status, 'ambiguous')
+    assert.equal(resolveProjectionAlias('ambig', aliasMap).sourceId, null)
+
+    // Activation: first publish -> manual overwrite refused -> write failure preserves old page -> reopen consistent
+    const pStore = createProjectionStore({ dataDir })
+    const written = new Map()
+    const act1 = await activateProjection(v1, { store: pStore, wiki: { writePage: async (pg) => { written.set(pg.path, pg) } } })
+    assert.equal(act1.ok, true)
+    assert.equal(act1.activated.length, 3)
+
+    const manualRes = await activateProjection(v2, {
+      store: pStore,
+      selectedPaths: ['wiki/derived/s1.md'],
+      manualPaths: ['wiki/derived/s1.md'],
+      wiki: { writePage: async () => { throw new Error('should_not_write') } },
+    })
+    assert.equal(manualRes.ok, false)
+    assert.equal(manualRes.refused[0].code, 'projection_manual_overwrite_refused')
+    assert.equal(pStore.getPage('wiki/derived/s1.md').content, 'alpha v1')
+
+    const failRes = await activateProjection(v2, {
+      store: pStore,
+      selectedPaths: ['wiki/derived/s1.md'],
+      wiki: { writePage: async () => { throw new Error('disk_full') } },
+    })
+    assert.equal(failRes.ok, false)
+    assert.equal(failRes.failed[0].code, 'projection_activation_failed')
+    assert.equal(failRes.failed[0].preserved, true)
+    assert.equal(pStore.getPage('wiki/derived/s1.md').content, 'alpha v1', '激活失败必须保留旧已发布页')
+    pStore.close()
+
+    const pStore2 = createProjectionStore({ dataDir })
+    assert.equal(pStore2.getPage('wiki/derived/s1.md').content, 'alpha v1')
+    assert.equal(pStore2.getPage('wiki/derived/s1.md').authority, 'derived')
+    pStore2.close()
+
+    // 5. Real DSH mount routes + built client anchors
+    rig = await absorbRig({ plugins: ['knowledge'], domain: 'knowledge' })
+    const candRun = await rig.api('/patrol/candidates', { run: true, relations: rels, nodeIds: nodes }, 'knowledge')
+    assert.equal(candRun.ok, true)
+    assert.equal(candRun.candidates.length, 2)
+    const candList = await rig.api('/patrol/candidates', {}, 'knowledge')
+    assert.equal(candList.candidates.length, 2)
+    const prevApi = await rig.api('/projections/preview', { sources: [{ sourceId: 's1', revision: 1, content: 'hello' }] }, 'knowledge')
+    assert.equal(prevApi.ok, true)
+    assert.equal(prevApi.diff.created.length, 1)
+    const actApi = await rig.api('/projections/activate', { sources: [{ sourceId: 's1', revision: 1, content: 'hello' }] }, 'knowledge')
+    assert.equal(actApi.ok, true)
+    assert.equal(actApi.activated[0].authority, 'derived')
+    const actManual = await rig.request('/projections/activate', { sources: [{ sourceId: 's1', revision: 2, content: 'manual' }], manualPaths: ['wiki/derived/s1.md'] }, 'knowledge')
+    assert.equal(actManual.status, 409)
+    assert.equal(actManual.body.refused[0].code, 'projection_manual_overwrite_refused')
+
+    const clientJs = readFileSync(join(process.cwd(), 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8')
+    assert.ok(clientJs.includes('data-kb-p13-w44'))
+    assert.ok(clientJs.includes('/patrol/candidates'))
+    assert.ok(clientJs.includes('/projections/preview'))
+    assert.ok(clientJs.includes('/projections/activate'))
+  } finally {
+    if (rig) await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

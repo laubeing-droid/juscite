@@ -6153,3 +6153,12 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 生成物：`plugins/dsh-engine/workspace/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）
   - 修改：`probes/absorb-P11.suite.mjs`（末尾追加 `section('P11-W07', ...)`）
 - 未验证边界：真实 Electron/EXE `workspace-export-transfers` 页面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实外网 HTTPS/OSS 断流与desktop-helpers阅卷无许可文件法务核查照实保留 `NOT_RUN`。
+
+
+## P13-W44 知识派生面薄补：巡检候选与投影预览（U0250 主项 / U0254）（2026-12-23）
+
+- **legal-sidecar（Apache-2.0，沿用 `plugins/dsh-engine/knowledge/upstream/legal-sidecar/LICENSE.txt`，不得改标 MIT）**：
+  - 移植 `src/legal-sidecar/knowledge_intelligence.py`（`likely_contradiction` / `detect_communities` / `_NEGATION`）至 `plugins/dsh-engine/knowledge/patrol.mjs`（保留 `P12-W19` 原有全部导出；追加 `likelyContradiction`、`semanticLint`、`detectCommunities`、`createPatrolService`，持久化同库 `knowledge.db` 的 `patrol_candidates`）。
+  - 移植 `src/legal-sidecar/projection/{builder,incremental}.py`（`identity`/`input_refs`/`authority`/`created/updated/deleted/unchanged` hash-level diff）至 `plugins/dsh-engine/knowledge/projections.mjs`（新增 `buildProjectionPreview`、`applyProjectionDiff`、`resolveProjectionAlias`、`createProjectionStore`、`activateProjection`，强制 `authority='derived'`，拒绝覆写手工页，失败保留旧已发布页）。
+- **自有接线与 UI**：`plugins/dsh-engine/knowledge/client-api.mjs`（追加 `/patrol/candidates`、`/projections/preview`、`/projections/activate` 三条 POST 路由）、`package.json`（`files` 增 `projections.mjs`）、`client/knowledge-client-source.js` + 重建产物 `client/knowledge-client.js`。
+- **未验证边界**：真实 Electron/EXE 知识库 UI 打开/启停与人工审核按钮联动、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、语义矛盾准确率评估及外部真实向量检索联调均如实记 `NOT_RUN`。

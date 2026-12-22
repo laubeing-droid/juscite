@@ -329,3 +329,272 @@ export async function runKnowledgePatrol(ks, { wikiId, budget, query } = {}) {
     degradedPaths,
   };
 }
+
+// ============================================================================
+// P13-W44 (U0250): 巡检候选纯函数与同库 patrol_candidates 持久化服务
+// 来源：legal-sidecar（20261206 克隆快照）src/legal-sidecar/knowledge_intelligence.py
+//   likely_contradiction (:143-169), detect_communities (:548-605), _NEGATION (:51-54)
+// 许可：Apache-2.0（全文见 upstream/legal-sidecar/LICENSE.txt；不得改标为 MIT）
+// 注意：仅产提示候选与导航社区分组，绝不判定法律矛盾、绝不自动修改事实行。
+// ============================================================================
+import { createHash as _createHashPatrol } from 'node:crypto';
+import { join as _joinPatrol } from 'node:path';
+import { mkdirSync as _mkdirSyncPatrol } from 'node:fs';
+import { DatabaseSync as _DatabaseSyncPatrol } from 'node:sqlite';
+
+const _NEGATION_RE = /(?:\bnot\b|\bnever\b|\bno\b|\bcannot\b|\bfalse\b|不(?:是|会|能|应|得)|没有|从未|禁止)/gi;
+const _hasNegation = (text) => new RegExp(_NEGATION_RE.source, 'i').test(String(text ?? ''));
+const _stripNegation = (text) => String(text ?? '').replace(new RegExp(_NEGATION_RE.source, 'gi'), '').replace(/\s+/g, ' ').trim().toLowerCase();
+const _normIdentity = (value) => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const _stablePatrolId = (prefix, ...parts) => {
+  const h = _createHashPatrol('sha256').update(JSON.stringify([prefix, ...parts])).digest('hex').slice(0, 24);
+  return `${prefix}_${h}`;
+};
+
+/**
+ * 高精度矛盾候选检测（转写 legal-sidecar likely_contradiction）。
+ * 仅产待人工核对候选；绝不包含「法律相互否定」等法律结论。
+ * @param {string|object} a 陈述文本或关系/断言对象 {subject,predicate,object,polarity,text,effectiveDate,unit,sourceRef}
+ * @param {string|object} b 同上
+ * @returns {object|null}
+ */
+export function likelyContradiction(a, b) {
+  const isObjA = a && typeof a === 'object';
+  const isObjB = b && typeof b === 'object';
+  const srcRefA = isObjA ? String(a.sourceRef ?? a.source_ref ?? a.ref ?? '') : '';
+  const srcRefB = isObjB ? String(b.sourceRef ?? b.source_ref ?? b.ref ?? '') : '';
+  if (isObjA && isObjB && a.subject && a.predicate && a.subject === b.subject && a.predicate === b.predicate) {
+    const valA = a.object ?? a.value ?? null;
+    const valB = b.object ?? b.value ?? null;
+    const polA = a.polarity ?? 'positive';
+    const polB = b.polarity ?? 'positive';
+    const dateDiff = Boolean((a.effectiveDate || b.effectiveDate) && a.effectiveDate !== b.effectiveDate);
+    const unitDiff = Boolean((a.unit || b.unit) && a.unit !== b.unit);
+    if ((valA === valB && polA !== polB) || (valA !== valB && polA === polB)) {
+      const reasonParts = [valA === valB ? 'polarity_negation' : 'value_difference_candidate'];
+      if (dateDiff) reasonParts.push('effective_date_differs');
+      if (unitDiff) reasonParts.push('unit_differs');
+      return {
+        subject: String(a.subject),
+        predicate: String(a.predicate),
+        objectA: valA === null ? '' : String(valA),
+        objectB: valB === null ? '' : String(valB),
+        sourceRefA: srcRefA,
+        sourceRefB: srcRefB,
+        reason: reasonParts.join(','),
+        note: '仅作人工复核候选，未考虑全部时间/单位语境，不构成法律结论，不自动修改事实',
+        authority: 'none',
+      };
+    }
+    return null;
+  }
+  const textA = isObjA ? String(a.text ?? a.statement ?? '') : String(a ?? '');
+  const textB = isObjB ? String(b.text ?? b.statement ?? '') : String(b ?? '');
+  const cleanA = _stripNegation(textA);
+  const cleanB = _stripNegation(textB);
+  if (cleanA && cleanA === cleanB && _hasNegation(textA) !== _hasNegation(textB)) {
+    return {
+      subject: isObjA ? String(a.subject ?? '') : '',
+      predicate: isObjA ? String(a.predicate ?? '') : '',
+      objectA: textA,
+      objectB: textB,
+      sourceRefA: srcRefA,
+      sourceRefB: srcRefB,
+      reason: 'exact_negation_pair',
+      note: '仅作人工复核候选（除否定词外表述一致），不构成法律结论，不自动修改事实',
+      authority: 'none',
+    };
+  }
+  return null;
+}
+
+/**
+ * 批量扫描关系/陈述快照生成矛盾候选列表（只读纯函数）。
+ * @param {Array<object|string>} relations
+ * @returns {Array<object>}
+ */
+export function semanticLint(relations = []) {
+  const list = Array.isArray(relations) ? relations : [];
+  const candidates = [];
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const hit = likelyContradiction(list[i], list[j]);
+      if (hit) {
+        candidates.push({
+          id: _stablePatrolId('pcand', hit.subject, hit.predicate, hit.objectA, hit.objectB, hit.sourceRefA, hit.sourceRefB),
+          status: 'pending',
+          ...hit,
+        });
+      }
+    }
+  }
+  return candidates;
+}
+
+/**
+ * 确定性加权标签传播社区发现（转写 legal-sidecar detect_communities，最多 25 轮）。
+ * 仅作知识图导航分组，不升级权威。
+ * @param {Iterable<string>} nodeIds
+ * @param {Array<object>} relations
+ * @param {Record<string, string|null>} [semanticKeys]
+ */
+export function detectCommunities(nodeIds = [], relations = [], semanticKeys = {}) {
+  const nodes = [...new Set(Array.from(nodeIds, String))].sort();
+  const adjacency = new Map(nodes.map((n) => [n, new Map()]));
+  const addWeight = (u, v, w) => {
+    if (!adjacency.has(u) || !adjacency.has(v) || u === v) return;
+    adjacency.get(u).set(v, (adjacency.get(u).get(v) || 0) + w);
+    adjacency.get(v).set(u, (adjacency.get(v).get(u) || 0) + w);
+  };
+  for (const rel of Array.isArray(relations) ? relations : []) {
+    if (!rel || typeof rel !== 'object') continue;
+    const left = String(rel.subject_knowledge_id ?? rel.source ?? rel.from ?? '');
+    const right = String(rel.object_knowledge_id ?? rel.target ?? rel.to ?? '');
+    const weight = rel.predicate === 'same_as' || rel.predicate === 'alias_of' ? 2.0 : (Number(rel.weight) > 0 ? Number(rel.weight) : 1.0);
+    addWeight(left, right, weight);
+  }
+  const buckets = new Map();
+  if (semanticKeys && typeof semanticKeys === 'object') {
+    for (const [node, key] of Object.entries(semanticKeys)) {
+      const norm = _normIdentity(key || '');
+      if (norm.length >= 3) {
+        const prefix = norm.slice(0, 8);
+        if (!buckets.has(prefix)) buckets.set(prefix, []);
+        buckets.get(prefix).push(node);
+      }
+    }
+    for (const members of buckets.values()) {
+      if (members.length > 100) continue;
+      const sorted = [...members].sort();
+      for (let i = 0; i < sorted.length; i += 1) {
+        for (let j = i + 1; j < sorted.length; j += 1) {
+          addWeight(sorted[i], sorted[j], 0.35);
+        }
+      }
+    }
+  }
+  const labels = new Map(nodes.map((n) => [n, n]));
+  for (let round = 0; round < 25; round += 1) {
+    let changed = false;
+    for (const node of nodes) {
+      const scores = new Map();
+      for (const [neighbor, w] of adjacency.get(node).entries()) {
+        const lbl = labels.get(neighbor);
+        scores.set(lbl, (scores.get(lbl) || 0) + w);
+      }
+      if (scores.size === 0) continue;
+      let bestLabel = labels.get(node);
+      let bestScore = -1;
+      for (const [lbl, sc] of scores.entries()) {
+        if (sc > bestScore || (sc === bestScore && lbl < bestLabel)) {
+          bestScore = sc;
+          bestLabel = lbl;
+        }
+      }
+      if (bestLabel !== labels.get(node)) {
+        labels.set(node, bestLabel);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const grouped = new Map();
+  for (const node of nodes) {
+    const lbl = labels.get(node);
+    if (!grouped.has(lbl)) grouped.set(lbl, []);
+    grouped.get(lbl).push(node);
+  }
+  const communities = [];
+  for (const members of grouped.values()) {
+    const sortedMembers = [...members].sort();
+    communities.push({
+      community_id: _stablePatrolId('community', ...sortedMembers),
+      knowledge_ids: sortedMembers,
+      algorithm: 'weighted-label-propagation+semantic-bridges/1',
+      authority: 'none',
+      navigation_only: true,
+    });
+  }
+  return communities.sort((a, b) => a.community_id.localeCompare(b.community_id));
+}
+
+/**
+ * 巡检候选持久化服务（同插件 knowledge.db 附属表 patrol_candidates）。
+ * 绝不自动修改任何知识事实表；候选处置复用既有人工审核通道。
+ */
+export function createPatrolService({ ks = null, config = {} } = {}) {
+  const dataDir = config?.dataDir ?? ks?.cfg?.dataDir ?? null;
+  let dbPath = ':memory:';
+  if (typeof dataDir === 'string' && dataDir.trim()) {
+    _mkdirSyncPatrol(dataDir, { recursive: true });
+    dbPath = _joinPatrol(dataDir, 'knowledge.db');
+  }
+  const db = new _DatabaseSyncPatrol(dbPath);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS patrol_candidates (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'pending',
+      subject TEXT NOT NULL DEFAULT '',
+      predicate TEXT NOT NULL DEFAULT '',
+      objectA TEXT NOT NULL DEFAULT '',
+      objectB TEXT NOT NULL DEFAULT '',
+      sourceRefA TEXT NOT NULL DEFAULT '',
+      sourceRefB TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      community TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )
+  `);
+  const insertStmt = db.prepare(`
+    INSERT OR IGNORE INTO patrol_candidates
+      (id, status, subject, predicate, objectA, objectB, sourceRefA, sourceRefB, reason, community, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const listAllStmt = db.prepare('SELECT * FROM patrol_candidates ORDER BY created_at DESC, id ASC');
+  const listByStatusStmt = db.prepare('SELECT * FROM patrol_candidates WHERE status = ? ORDER BY created_at DESC, id ASC');
+
+  return {
+    dbPath,
+    runPatrol({ relations = [], nodeIds = [], semanticKeys = {} } = {}) {
+      const candidates = semanticLint(relations);
+      const communities = detectCommunities(nodeIds, relations, semanticKeys);
+      const nodeToCommunity = new Map();
+      for (const c of communities) {
+        for (const nid of c.knowledge_ids) nodeToCommunity.set(nid, c.community_id);
+      }
+      const now = new Date().toISOString();
+      const enriched = candidates.map((cand) => {
+        const comm = nodeToCommunity.get(cand.subject) || nodeToCommunity.get(cand.sourceRefA) || '';
+        insertStmt.run(
+          cand.id,
+          'pending',
+          cand.subject,
+          cand.predicate,
+          cand.objectA,
+          cand.objectB,
+          cand.sourceRefA,
+          cand.sourceRefB,
+          cand.reason,
+          comm,
+          now,
+        );
+        return { ...cand, community: comm, created_at: now };
+      });
+      return {
+        ok: true,
+        candidates: enriched,
+        communities,
+        authority: 'none',
+        similarity_label: 'hash_only_not_embedding',
+        note: '候选仅作人工复核提示，未修改任何事实行',
+      };
+    },
+    listCandidates({ status = null } = {}) {
+      const rows = status ? listByStatusStmt.all(String(status)) : listAllStmt.all();
+      return { ok: true, candidates: rows, authority: 'none' };
+    },
+    close() {
+      try { db.close(); } catch { /* idempotent */ }
+    },
+  };
+}

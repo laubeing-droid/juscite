@@ -1555,6 +1555,14 @@ import ResearchPanel from './research-panel.tsx';
         uploadBlock,
         searchBlock,
         h(SourceManager,{api,initialCase:navigationTarget?.caseId,wiki:wikiId}),
+        h('div', { 'data-kb-p13-w44': '', style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 2px', borderTop: '1px solid ' + C.borderSoft } },
+          h('div', { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, '巡检候选与投影预览（authority=derived，仅提示不改事实）'),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('button', { type: 'button', 'data-kb-patrol-candidates-btn': '', onClick: function () { void api('/patrol/candidates', {}).catch(function (e) { setError(e.message); }); }, style: { fontSize: 11.5, padding: '3px 8px', borderRadius: 6, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' } }, '查看待审候选'),
+            h('button', { type: 'button', 'data-kb-projections-preview-btn': '', onClick: function () { void api('/projections/preview', { sources: [] }).catch(function (e) { setError(e.message); }); }, style: { fontSize: 11.5, padding: '3px 8px', borderRadius: 6, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' } }, '投影差异预览'),
+            h('button', { type: 'button', 'data-kb-projections-activate-btn': '', onClick: function () { void api('/projections/activate', { sources: [] }).catch(function (e) { setError(e.message); }); }, style: { fontSize: 11.5, padding: '3px 8px', borderRadius: 6, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' } }, '激活派生页（失败保旧页）')
+          )
+        ),
         h(ImaPanel,{api,threadId:activeThreadId,key:activeThreadId}),
         h(ResearchPanel,{api,initialCase:navigationTarget?.caseId,verifyQuote,activeThreadId}),
         !expanded&&h('details',{'data-kb-dev':'',style:{paddingBottom:8}},

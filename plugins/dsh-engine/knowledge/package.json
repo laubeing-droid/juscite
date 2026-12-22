@@ -26,6 +26,7 @@
     "retrieval-state.mjs",
     "client-api.mjs",
     "patrol.mjs",
+    "projections.mjs",
     "search-feedback.mjs",
     "qa",
     "materials.mjs",

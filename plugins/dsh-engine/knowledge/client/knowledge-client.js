@@ -3500,6 +3500,30 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     uploadBlock,
     searchBlock,
     h2(SourceManager, { api, initialCase: navigationTarget?.caseId, wiki: wikiId }),
+    h2(
+      "div",
+      { "data-kb-p13-w44": "", style: { display: "flex", flexDirection: "column", gap: 4, padding: "6px 2px", borderTop: "1px solid " + C.borderSoft } },
+      h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u5DE1\u68C0\u5019\u9009\u4E0E\u6295\u5F71\u9884\u89C8\uFF08authority=derived\uFF0C\u4EC5\u63D0\u793A\u4E0D\u6539\u4E8B\u5B9E\uFF09"),
+      h2(
+        "div",
+        { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+        h2("button", { type: "button", "data-kb-patrol-candidates-btn": "", onClick: function() {
+          void api("/patrol/candidates", {}).catch(function(e) {
+            setError(e.message);
+          });
+        }, style: { fontSize: 11.5, padding: "3px 8px", borderRadius: 6, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" } }, "\u67E5\u770B\u5F85\u5BA1\u5019\u9009"),
+        h2("button", { type: "button", "data-kb-projections-preview-btn": "", onClick: function() {
+          void api("/projections/preview", { sources: [] }).catch(function(e) {
+            setError(e.message);
+          });
+        }, style: { fontSize: 11.5, padding: "3px 8px", borderRadius: 6, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" } }, "\u6295\u5F71\u5DEE\u5F02\u9884\u89C8"),
+        h2("button", { type: "button", "data-kb-projections-activate-btn": "", onClick: function() {
+          void api("/projections/activate", { sources: [] }).catch(function(e) {
+            setError(e.message);
+          });
+        }, style: { fontSize: 11.5, padding: "3px 8px", borderRadius: 6, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" } }, "\u6FC0\u6D3B\u6D3E\u751F\u9875\uFF08\u5931\u8D25\u4FDD\u65E7\u9875\uFF09")
+      )
+    ),
     h2(ImaPanel, { api, threadId: activeThreadId, key: activeThreadId }),
     h2(ResearchPanel, { api, initialCase: navigationTarget?.caseId, verifyQuote, activeThreadId }),
     !expanded && h2(

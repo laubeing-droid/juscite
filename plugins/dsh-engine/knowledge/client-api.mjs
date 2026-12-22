@@ -22,7 +22,8 @@
 import { businessRequest } from './materials-owner.mjs';
 import { retrieve, retrievalStatus } from './retrieval-state.mjs';
 import { KS_SERVICE_ID } from './ks-host.mjs';
-import { runKnowledgePatrol } from './patrol.mjs';
+import { runKnowledgePatrol, createPatrolService } from './patrol.mjs';
+import { buildProjectionPreview, activateProjection, createProjectionStore } from './projections.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { readSnapshot, importCatalogSnapshot, setCatalogItemDisabled, catalogSummary, catalogState } from './legal-snapshot.mjs';
 import { buildQueryReceipt, verifyQueryReceipt } from './receipts.mjs';
@@ -274,6 +275,51 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     } finally {
       patrolInFlight.delete(wikiId);
     }
+  });
+
+  // P13-W44 (U0250/U0254): 巡检候选与派生页投影预览/人手激活（同库 knowledge.db）
+  let patrolSvc = null;
+  const getPatrolService = () => {
+    if (!patrolSvc) patrolSvc = createPatrolService({ ks, config: { dataDir: ks.cfg?.dataDir } });
+    return patrolSvc;
+  };
+  let projectionStore = null;
+  const getProjectionStore = () => {
+    if (!projectionStore) projectionStore = createProjectionStore({ dataDir: ks.cfg?.dataDir });
+    return projectionStore;
+  };
+  const patrolCandidates = guard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    const svc = getPatrolService();
+    if (body.run === true) {
+      return json(svc.runPatrol({
+        relations: Array.isArray(body.relations) ? body.relations : [],
+        nodeIds: Array.isArray(body.nodeIds) ? body.nodeIds : [],
+        semanticKeys: body.semanticKeys && typeof body.semanticKeys === 'object' ? body.semanticKeys : {},
+      }));
+    }
+    return json(svc.listCandidates({ status: typeof body.status === 'string' ? body.status : null }));
+  });
+  const projectionsPreview = guard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    const store = getProjectionStore();
+    const prev = body.previousManifest ?? store.getManifest();
+    return json(buildProjectionPreview(Array.isArray(body.sources) ? body.sources : [], {
+      previousManifest: prev,
+      aliases: body.aliases && typeof body.aliases === 'object' ? body.aliases : {},
+    }));
+  });
+  const projectionsActivate = guard(async (request) => {
+    const body = await readBody(request).catch(() => ({}));
+    const store = getProjectionStore();
+    const preview = body.preview ?? buildProjectionPreview(Array.isArray(body.sources) ? body.sources : [], { previousManifest: store.getManifest() });
+    const res = await activateProjection(preview, {
+      store,
+      wiki: options?.projectionWiki ?? null,
+      selectedPaths: Array.isArray(body.selectedPaths) ? body.selectedPaths : null,
+      manualPaths: Array.isArray(body.manualPaths) ? body.manualPaths : [],
+    });
+    return json(res, res.ok ? 200 : 409);
   });
 
   /** 搜索回执签发（A0859）：对最近一次 /search 的 results 引用签发有界可过期 opaque
@@ -1059,5 +1105,9 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
       const body = await readBody(req);
       return json({ ok: true, job: retryIngestionJob(ingestionTarget(), body.job_id ?? body.id) });
     })),
+    // P13-W44 追加路由
+    route('/patrol/candidates', patrolCandidates),
+    route('/projections/preview', projectionsPreview),
+    route('/projections/activate', projectionsActivate),
   ];
 }
