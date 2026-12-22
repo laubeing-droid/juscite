@@ -6270,3 +6270,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `packaging/assets-src/skills/compare-documents/SKILL.md` 增补来源/工具映射与 `finnish-law-pack` 通用方法（多表不压一张、判决四列分列、`0.7` 自评不当校准正确率）。
 - **自有接线与产物**：`docs/index.js`、`docs/client/{docs-client.js,index.js}`（按 #32 重建，React external）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W22', ...)`）。
 - **未验证边界**：真实 Electron/EXE 界面走查与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、AGPL-3.0 对外发布法务审查均如实记 `NOT_RUN`。
+
+## P11-W55 法院送达与在线立案：外部账号加密存储／法院短信解析下载归案／送达全闭环编排／人民法院在线服务批填（2026-12-23）
+- 角色与成员：A0410（主项）、A0415、A0418、A0422（并入差异）；共享组 P11，拥有者 cases,workspace。
+- 来源与许可（如实登记，**不得简化或改标为纯 MIT**）：
+  - **case-board**（**PolyForm Noncommercial License 1.0.0**；Required Notice: `Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)`；原仓根 `LICENSE` 逐字节保留于 `plugins/dsh-engine/cases/upstream/court_filing_cli/LICENSE.txt`，商业用途须另获书面授权）：
+    - `src-tauri/src/court_sms/mod.rs` → `plugins/dsh-engine/workspace/court-sms.js`（精确 origin 白名单、伪 PDF/HTML 拒收、pathnorm 受控路径、同来源 ID 去重、接收时间与送达认定分列）。
+    - `standalone/court_filing_cli/` → `plugins/dsh-engine/cases/upstream/court_filing_cli/`（20 原文件 + `LICENSE.txt` + `SOURCE.md`；固定三处适配：stdin 凭据 + `--fixture` 离线模式、验证码答案脱敏与 `ddddocr` 缺装降级、上传/槽位失败非零退出并禁用自动地址/签章选择）。
+  - **element-templatesHybridSystem**（**MIT License + 附加限制条款 · ADDITIONAL RESTRICTIONS，2026-11-29 起适用**，含禁止打包对外提供服务、禁止转售、禁止向他人收费三项禁止性条款；原仓根 `LICENSE` 逐字节保留于 `plugins/dsh-engine/cases/upstream/element-templates/LICENSE.txt`）：
+    - `backend/apps/organization/models/credential.py` & `manual_captcha_service.py` → `plugins/dsh-engine/workspace/integrations.js`（仅追加 `createCourtAccountsService` / `mountIntegrations`，保留 `P14-W07` 全部导出；keychain 引用存储、团队可见不可改他人、≤5 批登录、日志脱敏）。
+    - `backend/apps/automation/{models/court_sms.py,services/sms/*}` & `message_hub/services/{inbox_sms_bridge,transfer_notice}.py` → `plugins/dsh-engine/cases/upstream/element-templates/notice-rules.py` 与 `plugins/dsh-engine/cases/incoming-notices.js`（10 态编排、600s 桶 SHA 去重、owner 隔离、多候选全量返回、下载签收分离、归档 partial 互斥、通知解耦、dry-run 恢复）。
+- 依赖锁定：`packaging/assets-src/office-runtime/requirements-court-filing.txt`（`playwright>=1.40,<2.0`、`httpx>=0.27,<1.0`；`ddddocr` 可选）。
+- 客户端与路由：`plugins/dsh-engine/workspace/client/workspace-client.js` 追加 `CourtAccountsPanel` 与槽位 `workspace-court-accounts`；`plugins/dsh-engine/cases/client/cases-client-source.js` 追加导出 `CourtDeliveryPanel`、`CourtFilingPanel`；`probes/absorb-P11.suite.mjs` 末尾追加 `section('P11-W55', ...)`。
+- 未验证边界：真实法院账号登录、现网 `zxfw.court.gov.cn` 在线立案/送达下载、随包 Chromium 真机驱动、Electron/EXE 真实界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、PolyForm-NC 与element-templates附加限制条款对外发布法务核查均照实标记 `NOT_RUN`。

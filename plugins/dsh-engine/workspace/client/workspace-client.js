@@ -4146,9 +4146,92 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('button', { type: 'button', onClick: () => callTx('POST', '/transfers/task-cancel', { id: t.id }).then(load).catch((e) => setError(e.message)) }, '取消'),
           h('button', { type: 'button', onClick: () => callTx('POST', '/transfers/retry', { id: t.id }).then(load).catch((e) => setError(e.message)) }, '重试失败项')))))
     }
+    // P11-W55 追加（A0410/A0415）：法院站点账号管理 + 批量登录 + 送达下载任务列表
+    function CourtAccountsPanel() {
+      const [accounts, setAccounts] = useState([])
+      const [jobs, setJobs] = useState([])
+      const [account, setAccount] = useState('')
+      const [secret, setSecret] = useState('')
+      const [scope, setScope] = useState('private')
+      const [selectedIds, setSelectedIds] = useState([])
+      const [batch, setBatch] = useState(null)
+      const [error, setError] = useState('')
+      const callWs = async (method, path, body) => {
+        const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path,
+          method,
+          body ? JSON.stringify(body) : undefined,
+        )
+        const data = JSON.parse(res.body || '{}')
+        if (!res.ok || data.ok === false) throw new Error(data.error || data.message || '操作失败')
+        return data
+      }
+      const load = async () => {
+        try {
+          const [aRes, jRes] = await Promise.all([
+            callWs('GET', '/integrations/accounts'),
+            callWs('GET', '/court-sms/jobs'),
+          ])
+          setAccounts(aRes.accounts || [])
+          setJobs(jRes.jobs || [])
+        } catch (e) { setError(e.message) }
+      }
+      useEffect(() => { load() }, [])
+      const addAccount = async () => {
+        setError('')
+        try {
+          await callWs('POST', '/integrations/accounts', { provider: 'court_zxfw', account, secret, scope })
+          setAccount(''); setSecret('')
+          await load()
+        } catch (e) { setError(e.message) }
+      }
+      const removeAccount = async (id) => {
+        setError('')
+        try { await callWs('POST', '/integrations/accounts/delete', { id }); await load() }
+        catch (e) { setError(e.message) }
+      }
+      const startBatch = async () => {
+        setError('')
+        try {
+          const res = await callWs('POST', '/integrations/login/batch', { accountIds: selectedIds.slice(0, 5) })
+          setBatch(res.batch)
+          await load()
+        } catch (e) { setError(e.message) }
+      }
+      const cancelBatch = async () => {
+        if (!batch?.id) return
+        try { const res = await callWs('POST', '/integrations/login/cancel', { id: batch.id }); setBatch(res.batch) }
+        catch (e) { setError(e.message) }
+      }
+      return h('section', { 'data-p11-w55-court-accounts': true, style: { padding: 12, fontSize: 12 } },
+        h('h3', null, '法院站点账号（court_zxfw）'),
+        h('p', { role: 'note' }, '密码仅存本机钥匙串引用，日志与任务表不包含密码或 token 前缀；无自动登录插件时保持人工登录会话。'),
+        error && h('p', { role: 'alert' }, error),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 } },
+          h('input', { value: account, onChange: (e) => setAccount(e.target.value), placeholder: '一张网账号' }),
+          h('input', { type: 'password', value: secret, onChange: (e) => setSecret(e.target.value), placeholder: '密码（仅入钥匙串）', autoComplete: 'new-password' }),
+          h('select', { value: scope, onChange: (e) => setScope(e.target.value) },
+            h('option', { value: 'private' }, '仅自己可见'),
+            h('option', { value: 'team-visible' }, '团队可见（他人不可改）')),
+          h('button', { type: 'button', onClick: addAccount, disabled: !account }, '保存账号'),
+          h('button', { type: 'button', onClick: startBatch, disabled: !selectedIds.length }, '批量登录（≤5 账号）'),
+          batch?.id && h('button', { type: 'button', onClick: cancelBatch }, '取消批登录')),
+        h('ul', null, accounts.map((a) => h('li', { key: a.id },
+          h('input', { type: 'checkbox', checked: selectedIds.includes(a.id), onChange: (e) => setSelectedIds((cur) => e.target.checked ? [...cur, a.id] : cur.filter((x) => x !== a.id)) }),
+          ` ${a.account} · ${a.provider} · ${a.scope} · 成功率 ${(a.successRate * 100).toFixed(0)}%（${a.successCount}/${a.attemptCount}）· 最近：${a.lastResult || '未尝试'} `,
+          a.manualLoginUrl && h('a', { href: a.manualLoginUrl, target: '_blank', rel: 'noreferrer' }, '打开真实登录页 '),
+          a.canEdit && h('button', { type: 'button', onClick: () => removeAccount(a.id) }, '删除')))),
+        batch && h('div', { 'data-p11-w55-batch-status': true }, `批次 ${batch.id} · ${batch.status} · 项数 ${(batch.items || []).length}`),
+        h('h4', { style: { marginTop: 12 } }, '送达下载任务'),
+        h('button', { type: 'button', onClick: load }, '刷新下载任务'),
+        h('ul', null, jobs.map((j) => h('li', { key: j.id },
+          `${j.id} · ${j.status} · 接收 ${j.receivedAt || '未知'} · 送达认定 ${j.legalServiceConfirmed ? j.legalServiceDate : '待人工核定'} `,
+          (j.status === 'failed' || j.status === 'partial') && h('button', { type: 'button', onClick: () => callWs('POST', '/court-sms/jobs/retry', { id: j.id }).then(load).catch((e) => setError(e.message)) }, '重试失败项')))))
+    }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-export-transfers', id: 'workspace-export-transfers', scope: 'application', category: 'materials', label: '导出任务', order: 14 }, () => h(ExportTransfersPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-court-accounts', id: 'workspace-court-accounts', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '法院账号与送达', order: 16 }, () => h(CourtAccountsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-devices', id: 'workspace-devices', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '设备与同步', order: 4 }, () => h(DevicesSettingsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }

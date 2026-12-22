@@ -46,6 +46,8 @@
     "courts.js",
     "demo.js",
     "oa.js",
+    "incoming-notices.js",
+    "court-filing.js",
     "assets/",
     "upstream/case-ref-bundle/",
     "upstream/court-directory-courts/",

@@ -100,6 +100,8 @@ import { mountLeadWorkspace, businessRequest } from './leads.js'
 import { mountCourts } from './courts.js'
 import { mountDemo } from './demo.js'
 import { mountOa } from './oa.js'
+import { mountIncomingNotices } from './incoming-notices.js'
+import { mountCourtFiling } from './court-filing.js'
 import { mountAssignments } from './assignments.js'
 import { mountEnforcement } from './enforcement.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
@@ -374,6 +376,13 @@ export function apply(ctx, config) {
     defineTool,
     conflictScan: (q) => registry.cases.scanFirmConflicts({ queries: [q], scope: 'all', roster: registry.clients.list({ limit: 500 }) }),
   })
+  mountIncomingNotices(ctx, {
+    dataDir,
+    caseLookup: () => {
+      try { return registry.cases.list?.({ limit: 500 }) || [] } catch { return [] }
+    },
+  })
+  mountCourtFiling(ctx, { dataDir, keychain: ctx.keychain, defineTool })
   mountAssignments(ctx, registry)
   mountEnforcement(ctx, registry, { businessRequest })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{

@@ -24,6 +24,7 @@
     "connectors.js",
     "index.js", "cli.mjs", "voice.js", "voice/**", "task-duration.js",
     "integrations.js",
+    "court-sms.js",
     "webhooks.js",
     "profile.js",
     "composer-refine.js",

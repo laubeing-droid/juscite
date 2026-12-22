@@ -8062,4 +8062,100 @@ const ContactImportWizard = createContactImportWizard(React)
           button(`${d.title || d.id} r${d.revision || 1}`, () => onNavigateApplication?.({ caseId, documentId: d.id, revision: d.revision || 1 })))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer }
+  // P11-W55 追加（A0418/A0422）：法院送达与在线立案两区
+  function CourtDeliveryPanel({ api: requestApi, caseId = '' } = {}) {
+    const call = requestApi || api
+    const [smsText, setSmsText] = useState('')
+    const [notices, setNotices] = useState([])
+    const [selected, setSelected] = useState(null)
+    const [dryRunPlan, setDryRunPlan] = useState(null)
+    const [error, setError] = useState('')
+    const load = async () => {
+      try {
+        const res = await call('/incoming-notices/list')
+        setNotices(res.notices || [])
+      } catch (e) { setError(e.message) }
+    }
+    const submitSms = async () => {
+      setError('')
+      try {
+        const res = await call('/incoming-notices', { rawSms: smsText })
+        setSelected(res.notice)
+        setSmsText('')
+        await load()
+      } catch (e) { setError(e.message) }
+    }
+    const claim = async (id, cid) => {
+      setError('')
+      try { const res = await call('/incoming-notices/claim', { id, caseId: cid || caseId }); setSelected(res.notice); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const runDryRun = async (id) => {
+      setError('')
+      try { setDryRunPlan(await call('/incoming-notices/dry-run', { id })) }
+      catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [])
+    return h('section', { 'data-p11-w55-court-delivery': true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+      h('h3', null, '法院送达（解析 / 候选 / 逐链接下载 / 归档 partial / dry-run 恢复）'),
+      h('p', { role: 'note', style: { color: color.muted } }, '未认案列表仅显示本人提交；短信接收时间与法律送达认定分列显示，归档与通知状态独立呈现。'),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('textarea', { value: smsText, onChange: (e) => setSmsText(e.target.value), placeholder: '粘贴法院送达短信原文', rows: 2, style: { ...control, flex: 1 } }),
+        button('解析并登记', submitSms)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, notices.map((n) => h('li', { key: n.id },
+        `${n.id} · ${n.status} · 归档=${n.archiveStatus} · 通知=${n.notificationStatus} · 接收 ${n.receivedAt} · 送达认定 ${n.legalServiceConfirmed ? '已确认' : '待核定'} `,
+        button('查看', () => setSelected(n)),
+        button('dry-run 恢复预览', () => runDryRun(n.id))))),
+      selected && h('div', { 'data-court-delivery-detail': true, style: { marginTop: 8 } },
+        h('p', null, `案号：${(selected.parsed?.caseNumbers || []).join('、') || '未识别'} · 缺失附件：${(selected.archiveMissingItems || []).join('、') || '无'}`),
+        (selected.candidates || []).map((c) => h('div', { key: c.caseId },
+          `${c.title || c.caseId}（${(c.reasons || []).join('，')}）`,
+          button('确认归属本案', () => claim(selected.id, c.caseId))))),
+      dryRunPlan && h('pre', { 'data-court-delivery-dryrun': true, style: { fontSize: 11 } }, JSON.stringify(dryRunPlan.plan || [], null, 2)))
+  }
+
+  function CourtFilingPanel({ api: requestApi, caseId = '' } = {}) {
+    const call = requestApi || api
+    const [filingType, setFilingType] = useState('civil')
+    const [jobs, setJobs] = useState([])
+    const [receiptNo, setReceiptNo] = useState('')
+    const [captchaAnswer, setCaptchaAnswer] = useState('')
+    const [error, setError] = useState('')
+    const load = async () => {
+      try { const res = await call('/court-filing/jobs'); setJobs(res.jobs || []) }
+      catch (e) { setError(e.message) }
+    }
+    const confirmReceipt = async (id) => {
+      setError('')
+      try { await call('/court-filing/jobs/confirm-manual', { id, receiptNo }); setReceiptNo(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    const submitCaptcha = async (j) => {
+      setError('')
+      try { await call('/court-filing/jobs/captcha', { id: j.id, round: j.captchaRound, answer: captchaAnswer }); setCaptchaAnswer(''); await load() }
+      catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [])
+    return h('section', { 'data-p11-w55-court-filing': true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+      h('h3', null, '人民法院在线服务 · 在线立案批填'),
+      h('p', { role: 'note', style: { color: color.muted } }, '请在官方界面完成送达地址、签章与最终提交；未提交状态不显示回执或立案成功宣称。'),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('select', { value: filingType, onChange: (e) => setFilingType(e.target.value), style: control },
+          h('option', { value: 'civil' }, '民事一审（6 步）'),
+          h('option', { value: 'execution' }, '申请执行（5 步）')),
+        button('刷新立案任务', load)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, jobs.map((j) => h('li', { key: j.id },
+        `${j.id} · ${j.filingType} · ${j.status} · 签章调用=${j.sealCallCount} · 提交=${j.submitted ? '已人工登记回执' : '未提交'} `,
+        j.captchaPending && h('span', null,
+          h('input', { value: captchaAnswer, onChange: (e) => setCaptchaAnswer(e.target.value), placeholder: `第 ${j.captchaRound} 轮验证码`, style: control }),
+          button('提交验证码', () => submitCaptcha(j))),
+        j.status === 'preview' && h('span', null,
+          h('input', { value: receiptNo, onChange: (e) => setReceiptNo(e.target.value), placeholder: '人工登记官方回执号', style: control }),
+          button('登记回执', () => confirmReceipt(j.id)),
+          button('释放浏览器', () => call('/court-filing/jobs/release-browser', { id: j.id }).then(load))),
+        j.status === 'running' && button('取消', () => call('/court-filing/jobs/cancel', { id: j.id }).then(load))))))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel }

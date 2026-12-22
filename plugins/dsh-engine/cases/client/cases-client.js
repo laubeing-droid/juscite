@@ -29599,6 +29599,8 @@ __export(cases_client_source_exports, {
   ConflictScanPanel: () => ConflictScanPanel,
   ContactImportEntry: () => ContactImportEntry,
   ContractsTab: () => ContractsTab,
+  CourtDeliveryPanel: () => CourtDeliveryPanel,
+  CourtFilingPanel: () => CourtFilingPanel,
   CourtsAdminPanel: () => CourtsAdminPanel,
   CrossCaseContactSearch: () => CrossCaseContactSearch,
   DemoSeedCard: () => DemoSeedCard,
@@ -91894,6 +91896,162 @@ function CaseDocDrawer({ caseId, documents = [], error = "", onNavigateApplicati
         button8(`${d.title || d.id} r${d.revision || 1}`, () => onNavigateApplication?.({ caseId, documentId: d.id, revision: d.revision || 1 }))
       )))
     )
+  );
+}
+function CourtDeliveryPanel({ api: requestApi, caseId = "" } = {}) {
+  const call2 = requestApi || api;
+  const [smsText, setSmsText] = useState22("");
+  const [notices, setNotices] = useState22([]);
+  const [selected2, setSelected] = useState22(null);
+  const [dryRunPlan, setDryRunPlan] = useState22(null);
+  const [error, setError] = useState22("");
+  const load = async () => {
+    try {
+      const res = await call2("/incoming-notices/list");
+      setNotices(res.notices || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const submitSms = async () => {
+    setError("");
+    try {
+      const res = await call2("/incoming-notices", { rawSms: smsText });
+      setSelected(res.notice);
+      setSmsText("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const claim = async (id2, cid) => {
+    setError("");
+    try {
+      const res = await call2("/incoming-notices/claim", { id: id2, caseId: cid || caseId });
+      setSelected(res.notice);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const runDryRun = async (id2) => {
+    setError("");
+    try {
+      setDryRunPlan(await call2("/incoming-notices/dry-run", { id: id2 }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, []);
+  return h22(
+    "section",
+    { "data-p11-w55-court-delivery": true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+    h22("h3", null, "\u6CD5\u9662\u9001\u8FBE\uFF08\u89E3\u6790 / \u5019\u9009 / \u9010\u94FE\u63A5\u4E0B\u8F7D / \u5F52\u6863 partial / dry-run \u6062\u590D\uFF09"),
+    h22("p", { role: "note", style: { color: color.muted } }, "\u672A\u8BA4\u6848\u5217\u8868\u4EC5\u663E\u793A\u672C\u4EBA\u63D0\u4EA4\uFF1B\u77ED\u4FE1\u63A5\u6536\u65F6\u95F4\u4E0E\u6CD5\u5F8B\u9001\u8FBE\u8BA4\u5B9A\u5206\u5217\u663E\u793A\uFF0C\u5F52\u6863\u4E0E\u901A\u77E5\u72B6\u6001\u72EC\u7ACB\u5448\u73B0\u3002"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22("textarea", { value: smsText, onChange: (e) => setSmsText(e.target.value), placeholder: "\u7C98\u8D34\u6CD5\u9662\u9001\u8FBE\u77ED\u4FE1\u539F\u6587", rows: 2, style: { ...control2, flex: 1 } }),
+      button8("\u89E3\u6790\u5E76\u767B\u8BB0", submitSms)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, notices.map((n) => h22(
+      "li",
+      { key: n.id },
+      `${n.id} \xB7 ${n.status} \xB7 \u5F52\u6863=${n.archiveStatus} \xB7 \u901A\u77E5=${n.notificationStatus} \xB7 \u63A5\u6536 ${n.receivedAt} \xB7 \u9001\u8FBE\u8BA4\u5B9A ${n.legalServiceConfirmed ? "\u5DF2\u786E\u8BA4" : "\u5F85\u6838\u5B9A"} `,
+      button8("\u67E5\u770B", () => setSelected(n)),
+      button8("dry-run \u6062\u590D\u9884\u89C8", () => runDryRun(n.id))
+    ))),
+    selected2 && h22(
+      "div",
+      { "data-court-delivery-detail": true, style: { marginTop: 8 } },
+      h22("p", null, `\u6848\u53F7\uFF1A${(selected2.parsed?.caseNumbers || []).join("\u3001") || "\u672A\u8BC6\u522B"} \xB7 \u7F3A\u5931\u9644\u4EF6\uFF1A${(selected2.archiveMissingItems || []).join("\u3001") || "\u65E0"}`),
+      (selected2.candidates || []).map((c) => h22(
+        "div",
+        { key: c.caseId },
+        `${c.title || c.caseId}\uFF08${(c.reasons || []).join("\uFF0C")}\uFF09`,
+        button8("\u786E\u8BA4\u5F52\u5C5E\u672C\u6848", () => claim(selected2.id, c.caseId))
+      ))
+    ),
+    dryRunPlan && h22("pre", { "data-court-delivery-dryrun": true, style: { fontSize: 11 } }, JSON.stringify(dryRunPlan.plan || [], null, 2))
+  );
+}
+function CourtFilingPanel({ api: requestApi, caseId = "" } = {}) {
+  const call2 = requestApi || api;
+  const [filingType, setFilingType] = useState22("civil");
+  const [jobs, setJobs] = useState22([]);
+  const [receiptNo, setReceiptNo] = useState22("");
+  const [captchaAnswer, setCaptchaAnswer] = useState22("");
+  const [error, setError] = useState22("");
+  const load = async () => {
+    try {
+      const res = await call2("/court-filing/jobs");
+      setJobs(res.jobs || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const confirmReceipt = async (id2) => {
+    setError("");
+    try {
+      await call2("/court-filing/jobs/confirm-manual", { id: id2, receiptNo });
+      setReceiptNo("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const submitCaptcha = async (j) => {
+    setError("");
+    try {
+      await call2("/court-filing/jobs/captcha", { id: j.id, round: j.captchaRound, answer: captchaAnswer });
+      setCaptchaAnswer("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, []);
+  return h22(
+    "section",
+    { "data-p11-w55-court-filing": true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginTop: 12 } },
+    h22("h3", null, "\u4EBA\u6C11\u6CD5\u9662\u5728\u7EBF\u670D\u52A1 \xB7 \u5728\u7EBF\u7ACB\u6848\u6279\u586B"),
+    h22("p", { role: "note", style: { color: color.muted } }, "\u8BF7\u5728\u5B98\u65B9\u754C\u9762\u5B8C\u6210\u9001\u8FBE\u5730\u5740\u3001\u7B7E\u7AE0\u4E0E\u6700\u7EC8\u63D0\u4EA4\uFF1B\u672A\u63D0\u4EA4\u72B6\u6001\u4E0D\u663E\u793A\u56DE\u6267\u6216\u7ACB\u6848\u6210\u529F\u5BA3\u79F0\u3002"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22(
+        "select",
+        { value: filingType, onChange: (e) => setFilingType(e.target.value), style: control2 },
+        h22("option", { value: "civil" }, "\u6C11\u4E8B\u4E00\u5BA1\uFF086 \u6B65\uFF09"),
+        h22("option", { value: "execution" }, "\u7533\u8BF7\u6267\u884C\uFF085 \u6B65\uFF09")
+      ),
+      button8("\u5237\u65B0\u7ACB\u6848\u4EFB\u52A1", load)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, jobs.map((j) => h22(
+      "li",
+      { key: j.id },
+      `${j.id} \xB7 ${j.filingType} \xB7 ${j.status} \xB7 \u7B7E\u7AE0\u8C03\u7528=${j.sealCallCount} \xB7 \u63D0\u4EA4=${j.submitted ? "\u5DF2\u4EBA\u5DE5\u767B\u8BB0\u56DE\u6267" : "\u672A\u63D0\u4EA4"} `,
+      j.captchaPending && h22(
+        "span",
+        null,
+        h22("input", { value: captchaAnswer, onChange: (e) => setCaptchaAnswer(e.target.value), placeholder: `\u7B2C ${j.captchaRound} \u8F6E\u9A8C\u8BC1\u7801`, style: control2 }),
+        button8("\u63D0\u4EA4\u9A8C\u8BC1\u7801", () => submitCaptcha(j))
+      ),
+      j.status === "preview" && h22(
+        "span",
+        null,
+        h22("input", { value: receiptNo, onChange: (e) => setReceiptNo(e.target.value), placeholder: "\u4EBA\u5DE5\u767B\u8BB0\u5B98\u65B9\u56DE\u6267\u53F7", style: control2 }),
+        button8("\u767B\u8BB0\u56DE\u6267", () => confirmReceipt(j.id)),
+        button8("\u91CA\u653E\u6D4F\u89C8\u5668", () => call2("/court-filing/jobs/release-browser", { id: j.id }).then(load))
+      ),
+      j.status === "running" && button8("\u53D6\u6D88", () => call2("/court-filing/jobs/cancel", { id: j.id }).then(load))
+    )))
   );
 }
 

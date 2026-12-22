@@ -5028,3 +5028,443 @@ section('P11-W54', '律所 OA 集成（element-templates JTN 闭包）：立案�
     oaSrv.close()
   }
 })
+
+
+section('P11-W55', '法院送达与在线立案：外部账号加密存储／法院短信解析下载归案／送达全闭环编排／人民法院在线服务批填', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { execFileSync } = await import('node:child_process')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const repo = join(import.meta.dirname, '..')
+  const SECRET_PASS = 'SyntPassW55#9988'
+  const SECRET_TOKEN = 'tokW55_secret_prefix_xyz'
+
+  // Mock court file server (fake PDF, HTML login page, expired 403 link, real PDF)
+  let mockFetchCount = 0
+  let expireFixed = false
+  const courtSrv = createServer((req, res) => {
+    mockFetchCount += 1
+    if (req.url === '/list') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        code: 200,
+        data: [
+          { id: 'doc_real', c_wsmc: '民事调解书', c_wjgs: 'pdf', wjlj: `http://127.0.0.1:${courtSrv.address().port}/real.pdf` },
+          { id: 'doc_fake', c_wsmc: '伪造PDF', c_wjgs: 'pdf', wjlj: `http://127.0.0.1:${courtSrv.address().port}/fake.pdf` },
+          { id: 'doc_html', c_wsmc: '登录页', c_wjgs: 'pdf', wjlj: `http://127.0.0.1:${courtSrv.address().port}/login.html` },
+          { id: 'doc_exp', c_wsmc: '过期链接', c_wjgs: 'pdf', wjlj: `http://127.0.0.1:${courtSrv.address().port}/expired.pdf` },
+        ],
+      }))
+      return
+    }
+    if (req.url === '/real.pdf') {
+      res.writeHead(200, { 'content-type': 'application/pdf' })
+      res.end(Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'))
+      return
+    }
+    if (req.url === '/fake.pdf') {
+      res.writeHead(200, { 'content-type': 'application/pdf' })
+      res.end(Buffer.from('NOT_A_PDF_BYTES_HERE'))
+      return
+    }
+    if (req.url === '/login.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><html><body>Please login</body></html>')
+      return
+    }
+    if (req.url === '/expired.pdf') {
+      if (!expireFixed) {
+        res.writeHead(403, { 'content-type': 'text/plain' })
+        res.end('expired')
+      } else {
+        res.writeHead(200, { 'content-type': 'application/pdf' })
+        res.end(Buffer.from('%PDF-1.4\nrecovered\n%%EOF'))
+      }
+      return
+    }
+    res.writeHead(404)
+    res.end('not found')
+  })
+  await new Promise((r) => courtSrv.listen(0, '127.0.0.1', r))
+  const mockBase = `http://127.0.0.1:${courtSrv.address().port}`
+
+  const rig = await absorbRig({ plugins: ['cases', 'workspace'] })
+  try {
+    // 1) A0410: Integrations account store, keychain-only secret, owner protection, batch login (<=5), cancel, no secret leak
+    const { createCourtAccountsService } = await import('../plugins/dsh-engine/workspace/integrations.js')
+    const kcMap = new Map()
+    const keychain = {
+      async get(k) { return kcMap.get(k) ?? null },
+      async set(k, v) { kcMap.set(k, v) },
+      async delete(k) { kcMap.delete(k) },
+    }
+    const acctSvc = createCourtAccountsService({ dataDir: rig.root, keychain })
+    const a1 = await acctSvc.upsertAccount({ actorId: 'lawyerA', provider: 'court_zxfw', account: '13800000001', secret: SECRET_PASS, scope: 'team-visible' })
+    const a2 = await acctSvc.upsertAccount({ actorId: 'lawyerA', provider: 'court_zxfw', account: '13800000002', secret: SECRET_PASS, scope: 'private' })
+    const a3 = await acctSvc.upsertAccount({ actorId: 'lawyerA', provider: 'court_zxfw', account: '13800000003', secret: SECRET_PASS, scope: 'private' })
+    // Verify plaintext password NOT in integrations.json
+    const acctJson = readFileSync(acctSvc.storePath, 'utf8')
+    assert.equal(acctJson.includes(SECRET_PASS), false, 'integrations.json 不得包含明文密码')
+    assert.equal(kcMap.size, 3, 'keychain 应保存 3 条引用')
+    // Team-visible account cannot be edited or deleted by another user
+    await assert.rejects(() => acctSvc.updateAccount({ id: a1.id, actorId: 'lawyerB', secret: 'hacked' }), /credential_owner_only/)
+    await assert.rejects(() => acctSvc.deleteAccount({ id: a1.id, actorId: 'lawyerB' }), /credential_owner_only/)
+    // Visible to lawyerB as read-only
+    const bList = acctSvc.listAccounts({ actorId: 'lawyerB' })
+    assert.equal(bList.length, 1)
+    assert.equal(bList[0].canEdit, false)
+    // Missing loginPlugin reports pending_integration (never fake success)
+    const pendingBatch = await acctSvc.startBatchLogin([a1.id], { actorId: 'lawyerA' })
+    assert.equal(pendingBatch.items[0].status, 'pending_integration')
+    assert.equal(pendingBatch.items[0].verified, false)
+    // Batch login with 3 accounts: success / bad password / captcha_required
+    const batch = await acctSvc.startBatchLogin([a1.id, a2.id, a3.id], {
+      actorId: 'lawyerA',
+      plugin: async ({ account }) => {
+        if (account === '13800000001') return { ok: true, verified: true, token: SECRET_TOKEN }
+        if (account === '13800000002') return { ok: false, error: `密码错误 password=${SECRET_PASS} token=${SECRET_TOKEN}` }
+        return { ok: false, status: 'captcha_required', message: '等待人工验证码' }
+      },
+    })
+    assert.deepEqual(batch.items.map((x) => x.status), ['success', 'failed', 'captcha_required'])
+    const refreshedA1 = acctSvc.listAccounts({ actorId: 'lawyerA' }).find((x) => x.id === a1.id)
+    assert.equal(refreshedA1.successCount, 1, '成功数准确')
+    assert.equal(refreshedA1.attemptCount, 2, '尝试数准确')
+    // Batch limit >5 rejected
+    await assert.rejects(() => acctSvc.startBatchLogin(['1', '2', '3', '4', '5', '6'], { actorId: 'lawyerA' }), /batch_limit_exceeded/)
+    // Log grep: no secret or token prefix
+    const logText = JSON.stringify(acctSvc.getLogs())
+    assert.equal(logText.includes(SECRET_PASS), false, '日志不得含密码')
+    assert.equal(logText.includes(SECRET_TOKEN.slice(0, 6)), false, '日志不得含 token 前缀')
+    // Delete clears keychain ref
+    const del = await acctSvc.deleteAccount({ id: a3.id, actorId: 'lawyerA' })
+    assert.equal(del.keychainCleared, true)
+    assert.equal(kcMap.size, 2, '删除账号必须同步清理 keychain 引用')
+    // Batch cancel terminates remaining accounts mid-flight
+    let cRuns = 0
+    let capturedBatchId = null
+    let firstAborted = false
+    const cBatch = await acctSvc.startBatchLogin([a1.id, a2.id], {
+      actorId: 'lawyerA',
+      plugin: async ({ batchId, signal }) => {
+        cRuns += 1
+        capturedBatchId = batchId
+        return await new Promise((resolveDone) => {
+          const timer = setTimeout(() => resolveDone({ ok: true, verified: true }), 500)
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer)
+            firstAborted = true
+            resolveDone({ ok: false, error: 'aborted' })
+          }, { once: true })
+          setTimeout(() => { acctSvc.cancelBatchLogin(batchId) }, 25)
+        })
+      },
+    })
+    assert.ok(capturedBatchId && cBatch.id === capturedBatchId)
+    assert.equal(cBatch.status, 'cancelled', '取消后批次状态必须为 cancelled')
+    assert.equal(cBatch.cancelled, true)
+    assert.equal(firstAborted, true, '进行中账号须收到 AbortSignal 中断')
+    assert.equal(cRuns, 1, '取消后不得继续执行第 2 个账号')
+    assert.deepEqual(cBatch.items.map((x) => x.status), ['cancelled', 'cancelled'])
+    // Verify HTTP routes mounted (GET/HEAD/POST closed set)
+    const acctRouteRes = await rig.request('/integrations/accounts', undefined, 'workspace')
+    assert.equal(acctRouteRes.status, 200, 'GET /integrations/accounts 应 200')
+    const smsParseRouteRes = await rig.request('/court-sms/parse', { text: 'https://zxfw.court.gov.cn.evil.com/?sdbh=1&qdbh=2&sdsin=3' }, 'workspace')
+    assert.equal(smsParseRouteRes.status, 200)
+    assert.equal(smsParseRouteRes.body.supported, false)
+    const ntcListRouteRes = await rig.request('/incoming-notices/list', undefined, 'cases')
+    assert.equal(ntcListRouteRes.status, 200, 'GET /incoming-notices/list 应 200')
+    const cfJobsRouteRes = await rig.request('/court-filing/jobs', undefined, 'cases')
+    assert.equal(cfJobsRouteRes.status, 200, 'GET /court-filing/jobs 应 200')
+
+    // 2) A0415: Court SMS parsing (strict origin whitelist), download validation, dedup, receivedAt vs legalServiceDate
+    const { parseSms, normalizeCaseNo, createCourtSmsService } = await import('../plugins/dsh-engine/workspace/court-sms.js')
+    assert.equal(normalizeCaseNo('（2026）苏 0214 民初 4654 号'), '(2026)苏0214民初4654号')
+    const valid = parseSms('【无锡市滨湖区人民法院】（2026）苏0214民初4654号 https://zxfw.court.gov.cn/sdfw/?sdbh=S1&qdbh=Q1&sdsin=SIG1')
+    assert.equal(valid.supported, true)
+    assert.equal(valid.court, '无锡市滨湖区人民法院')
+    assert.deepEqual({ sdbh: valid.link.sdbh, qdbh: valid.link.qdbh, sdsin: valid.link.sdsin }, { sdbh: 'S1', qdbh: 'Q1', sdsin: 'SIG1' })
+    const missing = parseSms('【某法院】没有链接的短信')
+    assert.equal(missing.supported, false)
+    const spoofed = parseSms('https://zxfw.court.gov.cn.evil.com/sdfw/?sdbh=S1&qdbh=Q1&sdsin=SIG1')
+    assert.equal(spoofed.supported, false)
+    const mixed = parseSms('https://zxfw.court.gov.cn/a?sdbh=S1 https://zxfw.court.gov.cn/b?qdbh=Q1&sdsin=SIG1')
+    assert.equal(mixed.supported, false)
+    const beforeUnsupportedCount = mockFetchCount
+    const smsSvc = createCourtSmsService({ dataDir: rig.root, allowMockUrl: true, listEndpoint: `${mockBase}/list` })
+    const rej = await smsSvc.downloadJob({ smsText: spoofed.raw || 'https://zxfw.court.gov.cn.evil.com/sdfw/?sdbh=S1&qdbh=Q1&sdsin=SIG1' })
+    assert.equal(rej.supported, false)
+    assert.equal(mockFetchCount, beforeUnsupportedCount, '伪域名/缺参/混参必须零请求')
+    // Download 4 docs: real PDF ok, fake PDF rejected, HTML login rejected, expired 403 -> retry succeeds
+    const dlRes = await smsSvc.downloadJob({ smsText: '【无锡市滨湖区人民法院】（2026）苏0214民初4654号 https://zxfw.court.gov.cn/sdfw/?sdbh=S1&qdbh=Q1&sdsin=SIG1', receivedAt: '2026-12-20T08:00:00Z' })
+    assert.equal(dlRes.job.status, 'partial')
+    assert.equal(dlRes.job.legalServiceConfirmed, false, '接收时间与法律送达认定必须分列')
+    assert.equal(dlRes.job.legalServiceDate, null)
+    const byId = Object.fromEntries(dlRes.job.items.map((x) => [x.sourceDocId, x]))
+    assert.equal(byId.doc_real.status, 'completed')
+    assert.equal(byId.doc_fake.status, 'failed')
+    assert.equal(byId.doc_fake.errorCode, 'fake_pdf_rejected')
+    assert.equal(byId.doc_html.status, 'failed')
+    assert.equal(byId.doc_html.errorCode, 'html_login_page_rejected')
+    assert.equal(byId.doc_exp.status, 'expired')
+    assert.equal(existsSync(join(dlRes.job.outputDir, '伪造PDF.pdf')), false, '伪 PDF 不得落盘')
+    assert.equal(existsSync(join(dlRes.job.outputDir, '登录页.pdf')), false, 'HTML 登录页不得落盘')
+    // Dedup: re-importing same doc returns duplicate without overwriting/duplicating
+    const dlDup = await smsSvc.downloadJob({ docs: [{ sourceDocId: 'doc_real', deliveryId: 'S1', name: '改名调解书', ext: 'pdf', wjlj: `${mockBase}/real.pdf` }], link: valid.link })
+    assert.equal(dlDup.job.items[0].status, 'duplicate')
+    // Retry expired link after fixing mock
+    expireFixed = true
+    const retried = await smsSvc.retryJob(dlRes.job.id)
+    assert.equal(retried.job.items.find((x) => x.sourceDocId === 'doc_exp').status, 'completed')
+    // Download timeout scenario: slow fetchImpl aborted by small timeoutMs, leaves no temp file
+    const timeoutDir = join(rig.root, 'sms-timeout')
+    let dlSignalAborted = false
+    await assert.rejects(
+      () => smsSvc.downloadDoc(
+        { sourceDocId: 'doc_slow', deliveryId: 'S1', name: '慢文件', ext: 'pdf', wjlj: `${mockBase}/slow.pdf` },
+        {
+          outputDir: timeoutDir,
+          timeoutMs: 60,
+          fetchImpl: (_url, init) => new Promise((_res, rej) => {
+            init.signal.addEventListener('abort', () => {
+              dlSignalAborted = true
+              rej(init.signal.reason || new Error('timeout'))
+            }, { once: true })
+          }),
+        },
+      ),
+      /timeout|abort/i,
+    )
+    assert.equal(dlSignalAborted, true, '下载超时必须触发 AbortSignal 中断')
+    assert.equal(existsSync(join(timeoutDir, '慢文件.pdf')), false, '超时不得留下文件')
+
+    // 3) A0418: Incoming notices 10-state orchestration, owner isolation, 600s bucket dedup, multi-candidate, partial archive, decoupled notify, dry-run
+    const { createIncomingNoticesService, COURT_SMS_STATES } = await import('../plugins/dsh-engine/cases/incoming-notices.js')
+    assert.equal(COURT_SMS_STATES.length, 10, '必须保留原 10 态')
+    const sampleCases = [
+      { id: 'c_1', title: '甲诉乙一审', case_no: '(2026)苏0214民初4654号', parties: ['甲公司', '乙公司'], case_type: 'civil', stage: 'first_trial', status: 'active' },
+      { id: 'c_2', title: '甲诉乙同号副本', case_no: '(2026)苏0214民初4654号', parties: ['甲公司', '乙公司'], case_type: 'civil', stage: 'second_trial', status: 'active' },
+      { id: 'c_3', title: '甲诉乙已结案', case_no: '(2025)苏0214民初9999号', parties: ['甲公司', '乙公司'], case_type: 'civil', stage: 'first_trial', status: 'closed' },
+    ]
+    let dlCalls = []
+    let notifyCalls = 0
+    const noticeSvc = createIncomingNoticesService({
+      dataDir: rig.root,
+      caseLookup: () => sampleCases,
+      downloader: async ({ link }) => {
+        dlCalls.push(link.id)
+        if (link.id === 'lnk_1') return { ok: true }
+        if (link.id === 'lnk_2') return { ok: false, status: 'captcha_required', message: '需验证码' }
+        return { ok: false, error: 'temp_fail' }
+      },
+      notifier: async ({ destination }) => {
+        notifyCalls += 1
+        if (destination === 'feishu-fail') return { ok: false, status: 'failed', error: 'webhook_down' }
+        if (destination === 'email-unknown') return { ok: false, status: 'unknown', error: 'timeout' }
+        return { ok: true, status: 'sent', receiptId: 'rcpt_1' }
+      },
+    })
+    const n1 = noticeSvc.submitNotice({
+      owner: 'alice',
+      rawSms: '（2026）苏0214民初4654号 https://zxfw.court.gov.cn/1 https://zxfw.court.gov.cn/2',
+      receivedAt: '2026-12-20T00:09:50Z',
+      partyNames: ['甲公司', '乙公司'],
+      attachments: [
+        { fid: 'f1', name: '起诉状.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sha256: 'aaa', present: true },
+        { fid: 'f2', name: '传票.pdf', mimeType: 'application/pdf', sha256: 'bbb', present: false },
+      ],
+      destinations: ['feishu-fail'],
+    })
+    assert.equal(n1.created, true)
+    // Candidate list keeps ALL matching cases (never picks max ID or first)
+    assert.equal(n1.notice.candidates.length, 3, '全部同号/同当事人候选都应返回')
+    // Owner isolation: bob cannot see alice's unclaimed notice
+    assert.equal(noticeSvc.listNotices({ actorId: 'bob' }).length, 0, '未认案列表不得泄他人条目')
+    assert.equal(noticeSvc.listNotices({ actorId: 'alice' }).length, 1)
+    // 600s cross-bucket duplicate click is intercepted
+    const n1Dup = noticeSvc.submitNotice({
+      owner: 'alice',
+      rawSms: '（2026）苏0214民初4654号 https://zxfw.court.gov.cn/1 https://zxfw.court.gov.cn/2',
+      receivedAt: '2026-12-20T00:10:05Z',
+      attachments: [
+        { fid: 'f1', name: '起诉状.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sha256: 'aaa', present: true },
+        { fid: 'f2', name: '传票.pdf', mimeType: 'application/pdf', sha256: 'bbb', present: false },
+      ],
+    })
+    assert.equal(n1Dup.duplicate, true, '跨 600 秒桶真实重复须拦截')
+    // Same text, different attachment content -> NOT swallowed
+    const n1DiffAtt = noticeSvc.submitNotice({
+      owner: 'alice',
+      rawSms: '（2026）苏0214民初4654号 https://zxfw.court.gov.cn/1 https://zxfw.court.gov.cn/2',
+      receivedAt: '2026-12-20T00:10:05Z',
+      attachments: [{ fid: 'f9', name: '起诉状.docx', sha256: 'zzz', present: true }],
+    })
+    assert.equal(n1DiffAtt.created, true, '同名不同内容附件不得被吞')
+    // Process pipeline: lnk_1 ok, lnk_2 captcha_required; archive partial; notification failed (decoupled!)
+    const proc1 = await noticeSvc.processPipeline(n1.notice.id)
+    assert.equal(proc1.notice.archiveStatus, 'partial', '缺第 2 附件应标 partial')
+    assert.equal(proc1.notice.notificationStatus, 'failed', '通知失败须独立呈现')
+    assert.equal(proc1.notice.artifacts[0].renamedName.endsWith('.docx'), true, '保持真扩展名')
+    assert.notEqual(proc1.notice.status, 'completed', '归档 partial + 通知失败不得报全绿')
+    // Retry only retries incomplete lnk_2 (does not re-download lnk_1)
+    dlCalls = []
+    await noticeSvc.processPipeline(n1.notice.id, { onlyIncomplete: true })
+    assert.deepEqual(dlCalls, ['lnk_2'], '重试仅未完成链接')
+    // Captcha round bound: stale round rejected
+    assert.throws(
+      () => noticeSvc.submitCaptchaAnswer(n1.notice.id, { linkId: 'lnk_2', round: 1, answer: '1234', actorId: 'alice' }),
+      (err) => err?.code === 'captcha_round_stale',
+    )
+    // Sign-off idempotency
+    const sig1 = noticeSvc.signOffNotice(n1.notice.id, { actorId: 'alice' })
+    const sig2 = noticeSvc.signOffNotice(n1.notice.id, { actorId: 'alice' })
+    assert.equal(sig1.duplicate, false)
+    assert.equal(sig2.duplicate, true, '重复签收不重执行')
+    // Dry-run recovery plan
+    noticeSvc.setStage(n1.notice.id, 'parsing')
+    const dry = noticeSvc.dryRunRecovery(n1.notice.id)
+    assert.equal(dry.willSendDuplicate, false)
+    assert.equal(dry.reusesOldCaptcha, false)
+    assert.ok(dry.plan.length >= 2)
+    // Concurrent archive mutex scenario: same eventId archives exactly once
+    let archiveWrites = 0
+    const concSvc = createIncomingNoticesService({
+      dataDir: join(rig.root, 'conc-notices'),
+      caseLookup: () => sampleCases,
+      archiveWriter: async () => {
+        archiveWrites += 1
+        await new Promise((r) => setTimeout(r, 80))
+      },
+    })
+    const concNotice = concSvc.submitNotice({
+      owner: 'alice',
+      eventId: 'evt_mutex_001',
+      rawSms: '（2026）苏0214民初4654号 并发互斥测试',
+      attachments: [{ fid: 'f_m1', name: '通知书.pdf', mimeType: 'application/pdf', sha256: 'm1', present: true }],
+    })
+    const [rConc1, rConc2] = await Promise.all([
+      concSvc.processPipeline(concNotice.notice.id),
+      concSvc.processPipeline(concNotice.notice.id),
+    ])
+    assert.equal(archiveWrites, 1, '同 eventId 并发归档只能落卷一次')
+    assert.equal([rConc1, rConc2].filter((r) => r.skippedConcurrent === true).length, 1, '并发第二次调用须被互斥跳过')
+
+    // 4) A0422: Court filing CLI offline fixture + P-side court-filing service
+    const pyExe = process.env.JUSCITE_OFFICE_PYTHON || 'py'
+    const cliPath = join(repo, 'plugins/dsh-engine/cases/upstream/court_filing_cli/cli.py')
+    const fxDir = join(rig.root, 'fx')
+    mkdirSync(fxDir, { recursive: true })
+    const okFixture = join(fxDir, 'civil_ok.json')
+    writeFileSync(okFixture, JSON.stringify({
+      task_id: 't_ok',
+      case_data: {
+        filing_type: 'civil',
+        court_name: '无锡市滨湖区人民法院',
+        cause_of_action: '合同纠纷',
+        target_amount: null,
+        plaintiffs: [{ id: 'p1', name: '张三' }, { id: 'p2', name: '张三' }],
+        defendants: [{ id: 'd1', name: '李四' }],
+      },
+      materials: { '0': [['a.pdf', '起诉状.pdf']], '1': [['b.pdf', '营业执照.pdf']] },
+      simulate: { captcha_rounds: 2 },
+      captcha_answers: [
+        { task_id: 't_ok', round: 1, answer: 'ABCD' },
+        { task_id: 't_ok', round: 2, answer: 'EFGH' },
+      ],
+    }))
+    const cliOut = execFileSync(pyExe, ['-X', 'utf8', '-I', cliPath, '--fixture', okFixture, '--credentials-stdin', '--output-dir', join(fxDir, 'out_ok')], {
+      input: JSON.stringify({ account: '13800009999', password: SECRET_PASS }) + '\n',
+      encoding: 'utf8',
+      windowsHide: true,
+    })
+    assert.equal(cliOut.includes(SECRET_PASS), false, 'JSONL 不得泄露凭据')
+    assert.equal(cliOut.includes('ABCD'), false, 'JSONL 不得泄露验证码答案')
+    assert.equal(cliOut.includes('"seal_call_count": 0'), true, '签章调用计数须为 0')
+    assert.equal(cliOut.includes('"submitted": false'), true, '未提交状态不得宣称成功')
+    // Failure fixture: upload failure -> non-zero exit
+    const failFixture = join(fxDir, 'fail_upload.json')
+    writeFileSync(failFixture, JSON.stringify({
+      task_id: 't_fail',
+      case_data: { filing_type: 'execution', court_name: '测试法院' },
+      materials: { '0': [['a.pdf', '执行申请书.pdf']] },
+      simulate: { fail_upload_slot: '0' },
+    }))
+    let failCode = 0
+    try {
+      execFileSync(pyExe, ['-X', 'utf8', '-I', cliPath, '--fixture', failFixture, '--credentials-stdin', '--output-dir', join(fxDir, 'out_fail')], {
+        input: JSON.stringify({ account: '13800009999', password: SECRET_PASS }) + '\n',
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+    } catch (e) {
+      failCode = e.status
+    }
+    assert.notEqual(failCode, 0, '上传失败必须非零退出')
+    // Stale captcha round answer rejected
+    const staleFixture = join(fxDir, 'stale_cap.json')
+    writeFileSync(staleFixture, JSON.stringify({
+      task_id: 't_stale',
+      case_data: { filing_type: 'civil', court_name: '测试法院' },
+      materials: {},
+      simulate: { captcha_rounds: 2, captcha_timeout: 1, captcha_poll_interval: 0.1 },
+      captcha_answers: [
+        { task_id: 't_stale', round: 1, answer: 'OLD1' },
+        { task_id: 't_stale', round: 1, answer: 'OLD1' },
+      ],
+    }))
+    let staleCode = 0
+    try {
+      execFileSync(pyExe, ['-X', 'utf8', '-I', cliPath, '--fixture', staleFixture, '--credentials-stdin', '--output-dir', join(fxDir, 'out_stale')], {
+        input: JSON.stringify({ account: '13800009999', password: SECRET_PASS }) + '\n',
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+    } catch (e) {
+      staleCode = e.status
+    }
+    assert.notEqual(staleCode, 0, '旧轮次验证码答案不得跨轮复用')
+    // Verify court-filing.js service validation (unknown amount not 0, same-name requires id)
+    const { validateFilingPayload, createCourtFilingService } = await import('../plugins/dsh-engine/cases/court-filing.js')
+    const valBad = validateFilingPayload({ filing_type: 'civil', plaintiffs: [{ name: '王五' }, { name: '王五' }] })
+    assert.equal(valBad.ok, false, '同名当事人缺稳定 id 须拒收')
+    const valOk = validateFilingPayload({ filing_type: 'civil', target_amount: null, plaintiffs: [{ id: '1', name: '王五' }] })
+    assert.equal(valOk.ok, true)
+    assert.ok(valOk.unknownFields.includes('target_amount'))
+    // End-to-end court-filing.js service run with offline fixture (no secrets in jobs.json or jsonl)
+    const cfSvc = createCourtFilingService({ dataDir: rig.root, pythonPath: existsSync(pyExe) ? pyExe : undefined })
+    // Fallback check when pythonPath is full exe (skip if bare 'py' command)
+    if (process.env.JUSCITE_OFFICE_PYTHON && existsSync(process.env.JUSCITE_OFFICE_PYTHON)) {
+      const cfRun = await cfSvc.createJob({
+        caseId: 'c_cf1',
+        caseData: { filing_type: 'civil', court_name: '测试法院', target_amount: null, plaintiffs: [{ id: 'p1', name: '张三' }] },
+        materials: { '0': [['a.pdf', '起诉状.pdf']] },
+        account: '13800009999',
+        password: SECRET_PASS,
+        simulate: { captcha_rounds: 0 },
+      })
+      assert.equal(cfRun.job.status, 'preview')
+      assert.equal(cfRun.job.browserActive, true)
+      assert.equal(cfRun.job.submitted, false)
+      assert.equal(cfRun.job.receipt, null)
+      assert.equal(cfRun.job.sealCallCount, 0)
+      assert.equal(readFileSync(cfSvc.storePath, 'utf8').includes(SECRET_PASS), false, 'jobs.json 不得含密码')
+      const rel = cfSvc.releaseBrowser(cfRun.job.id)
+      assert.equal(rel.job.browserActive, false)
+    }
+
+    // 5) Client bundles contain new anchors
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    const csBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    assert.ok(wsBundle.includes('data-p11-w55-court-accounts'), 'workspace client 须含法院站点账号面板')
+    assert.ok(csBundle.includes('data-p11-w55-court-delivery'), 'cases client 须含法院送达面板')
+    assert.ok(csBundle.includes('data-p11-w55-court-filing'), 'cases client 须含在线立案面板')
+    console.log('P11-W55 ALL PASS')
+  } finally {
+    await rig.close()
+    courtSrv.close()
+  }
+})

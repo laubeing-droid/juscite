@@ -1,0 +1,8 @@
+# 法院「一张网」在线立案 CLI 依赖锁定
+# 来源：case-board standalone/court_filing_cli/pyproject.toml（PolyForm-Noncommercial-1.0.0）
+# 人工验证码路径不依赖 ddddocr；ddddocr 缺失时 AutoDegradingRecognizer 自动降级为纯人工握手。
+playwright>=1.40,<2.0
+httpx>=0.27,<1.0
+
+# 可选（仅自动验证码识别需要；未安装不影响手动验证码流程）：
+# ddddocr>=1.4

@@ -1284,7 +1284,8 @@ import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import {createChannelsService,mountChannelRoutes} from './channels.js'
 import { registerYuanbaoTools } from './channels/yuanbao-tools.js'
 import {createCommunityService, mountCommunityRoutes} from './community.js'
-import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
+import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes, mountIntegrations } from './integrations.js'
+import { mountCourtSms } from './court-sms.js'
 import { createCloudDrivesService, mountCloudRoutes } from './cloud-drives.js'
 import { createGoogleWorkspaceService, mountGoogleRoutes } from './google-workspace.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
@@ -1402,6 +1403,8 @@ export async function apply(ctx, config = {}) {
   integrations = registry
   hooks = webhooks
   mountIntegrationsRoutes(ctx, { service:registry, authorize })
+  mountIntegrations(ctx, { dataDir, keychain: ctx.keychain })
+  mountCourtSms(ctx, { dataDir, archive: (item) => registerCloudMaterial(item) })
   mountWebhookRoutes(ctx, { service:webhooks, authorize })
   const registerCloudMaterial = async item => {
     const res = await loopback('/v1/dsh/plugin-api/api/juscite-cases/evidence', {

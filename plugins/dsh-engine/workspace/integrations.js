@@ -272,3 +272,402 @@ export function mountIntegrationsRoutes(ctx, { service, authorize }) {
     },
   })
 }
+
+// ── P11-W55（A0410）：外部账号凭证引用分组 + 成功统计 + 批量登录（最多 5 账号）──
+// 语义来源：element-templatesHybridSystem backend/apps/organization/models/credential.py 与 manual_captcha_service.py
+// 许可：MIT + 附加限制条款 · ADDITIONAL RESTRICTIONS（2026-11-29 起适用）；原密文 DB 与 private token 历史不迁。
+import { existsSync as p11Exists, readFileSync as p11Read, renameSync as p11Rename, writeFileSync as p11Write } from 'node:fs'
+import { createHash as p11Hash } from 'node:crypto'
+
+const COURT_ZXFW_LOGIN_URL = 'https://zxfw.court.gov.cn/zxfw/'
+const MAX_BATCH_ACCOUNTS = 5
+
+function redactSecrets(text, secrets = []) {
+  let out = String(text ?? '')
+  for (const s of secrets) {
+    if (typeof s === 'string' && s.length >= 4) {
+      out = out.split(s).join('[REDACTED]')
+      if (s.length >= 6) out = out.split(s.slice(0, 6)).join('[REDACTED_PREFIX]')
+    }
+  }
+  return out
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/(password|passwd|pwd|token|secret)\s*[:=]\s*["']?[^\s"',;}]+/gi, '$1=[REDACTED]')
+}
+
+function accountIdOf(owner, provider, account) {
+  return 'acct_' + p11Hash('sha256').update(`${owner}\0${provider}\0${account}`).digest('hex').slice(0, 16)
+}
+
+function sanitizeAccountPublic(row, actorId) {
+  const isOwner = row.owner === actorId
+  return {
+    id: row.id,
+    owner: row.owner,
+    provider: row.provider,
+    account: row.account,
+    scope: row.scope,
+    hasSecret: Boolean(row.secretRef),
+    lastAttemptAt: row.lastAttemptAt || null,
+    lastResult: row.lastResult || null,
+    successCount: Number(row.successCount || 0),
+    attemptCount: Number(row.attemptCount || 0),
+    successRate: row.attemptCount > 0 ? Number((row.successCount / row.attemptCount).toFixed(4)) : 0,
+    canEdit: isOwner,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    manualLoginUrl: row.provider === 'court_zxfw' ? COURT_ZXFW_LOGIN_URL : '',
+  }
+}
+
+export function createCourtAccountsService({ dataDir, keychain, loginPlugin = null, openLoginPage = null } = {}) {
+  if (typeof dataDir !== 'string' || !dataDir) rejectIntegration('integrations_data_dir_required', 503)
+  const storePath = join(resolve(dataDir), 'integrations.json')
+  const batches = new Map()
+  const logs = []
+
+  function loadStore() {
+    if (!p11Exists(storePath)) return { version: 1, accounts: [] }
+    try {
+      const parsed = JSON.parse(p11Read(storePath, 'utf8'))
+      return { version: 1, accounts: Array.isArray(parsed?.accounts) ? parsed.accounts : [] }
+    } catch {
+      rejectIntegration('integrations_store_corrupt', 500)
+    }
+  }
+
+  function saveStore(state) {
+    mkdirSync(resolve(dataDir), { recursive: true })
+    const tmp = storePath + '.tmp'
+    p11Write(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 })
+    p11Rename(tmp, storePath)
+  }
+
+  function appendLog(entry, secrets = []) {
+    logs.push({
+      at: new Date().toISOString(),
+      ...entry,
+      message: redactSecrets(entry.message || '', secrets),
+    })
+    if (logs.length > 500) logs.splice(0, logs.length - 500)
+  }
+
+  function listAccounts({ actorId = 'local-owner' } = {}) {
+    const state = loadStore()
+    return state.accounts
+      .filter((row) => row.owner === actorId || row.scope === 'team-visible')
+      .map((row) => sanitizeAccountPublic(row, actorId))
+  }
+
+  async function upsertAccount({ actorId = 'local-owner', provider = 'court_zxfw', account, secret, scope = 'private' } = {}) {
+    const acc = String(account ?? '').trim()
+    const prov = String(provider ?? 'court_zxfw').trim()
+    const vis = scope === 'team-visible' ? 'team-visible' : 'private'
+    if (!acc) rejectIntegration('account_required', 400)
+    if (!safeId(prov)) rejectIntegration('provider_invalid', 400)
+
+    const state = loadStore()
+    const id = accountIdOf(actorId, prov, acc)
+    const existingByAcc = state.accounts.find((r) => r.provider === prov && r.account === acc && r.owner !== actorId && r.scope === 'team-visible')
+    if (existingByAcc && !state.accounts.some((r) => r.id === id)) {
+      rejectIntegration('credential_owner_only', 403)
+    }
+    const existing = state.accounts.find((r) => r.id === id)
+    if (existing && existing.owner !== actorId) {
+      rejectIntegration('credential_owner_only', 403)
+    }
+
+    const secretStr = secret === undefined || secret === null ? '' : String(secret)
+    let secretRef = existing?.secretRef || ''
+    if (secretStr) {
+      if (!keychain || typeof keychain.set !== 'function') rejectIntegration('keychain_unavailable', 503)
+      secretRef = `workspace.integrations.${prov}.${id}`
+      await keychain.set(secretRef, secretStr)
+    }
+
+    const now = new Date().toISOString()
+    const row = existing || {
+      id,
+      owner: actorId,
+      provider: prov,
+      account: acc,
+      secretRef: '',
+      scope: vis,
+      lastAttemptAt: null,
+      lastResult: null,
+      successCount: 0,
+      attemptCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    }
+    row.secretRef = secretRef
+    row.scope = vis
+    row.updatedAt = now
+    if (!existing) state.accounts.push(row)
+    saveStore(state)
+    appendLog({ level: 'info', action: 'account_saved', accountId: id, provider: prov, message: `账号已保存（凭据仅存 keychain 引用）` }, secretStr ? [secretStr] : [])
+    return sanitizeAccountPublic(row, actorId)
+  }
+
+  async function updateAccount({ id, actorId = 'local-owner', secret, scope } = {}) {
+    const state = loadStore()
+    const row = state.accounts.find((r) => r.id === String(id ?? ''))
+    if (!row) rejectIntegration('account_not_found', 404)
+    if (row.owner !== actorId) rejectIntegration('credential_owner_only', 403)
+    if (scope !== undefined) row.scope = scope === 'team-visible' ? 'team-visible' : 'private'
+    const secretStr = secret === undefined || secret === null ? '' : String(secret)
+    if (secretStr) {
+      if (!keychain || typeof keychain.set !== 'function') rejectIntegration('keychain_unavailable', 503)
+      row.secretRef ||= `workspace.integrations.${row.provider}.${row.id}`
+      await keychain.set(row.secretRef, secretStr)
+    }
+    row.updatedAt = new Date().toISOString()
+    saveStore(state)
+    appendLog({ level: 'info', action: 'account_updated', accountId: row.id, message: `账号已更新` }, secretStr ? [secretStr] : [])
+    return sanitizeAccountPublic(row, actorId)
+  }
+
+  async function deleteAccount({ id, actorId = 'local-owner' } = {}) {
+    const state = loadStore()
+    const idx = state.accounts.findIndex((r) => r.id === String(id ?? ''))
+    if (idx < 0) rejectIntegration('account_not_found', 404)
+    const row = state.accounts[idx]
+    if (row.owner !== actorId) rejectIntegration('credential_owner_only', 403)
+    const ref = row.secretRef
+    if (ref && keychain && typeof keychain.delete === 'function') {
+      await keychain.delete(ref)
+    }
+    state.accounts.splice(idx, 1)
+    saveStore(state)
+    appendLog({ level: 'info', action: 'account_deleted', accountId: row.id, message: `账号已删除并清理 keychain 引用` })
+    return { deleted: true, id: row.id, keychainCleared: Boolean(ref) }
+  }
+
+  async function startBatchLogin(accountIds, { actorId = 'local-owner', plugin = loginPlugin } = {}) {
+    const ids = Array.isArray(accountIds) ? [...new Set(accountIds.map(String).filter(Boolean))] : []
+    if (!ids.length) rejectIntegration('batch_accounts_required', 400)
+    if (ids.length > MAX_BATCH_ACCOUNTS) rejectIntegration('batch_limit_exceeded', 400)
+
+    const batchId = 'bl_' + randomUUID().slice(0, 12)
+    const controller = new AbortController()
+    const batch = {
+      id: batchId,
+      owner: actorId,
+      status: 'running',
+      cancelled: false,
+      createdAt: new Date().toISOString(),
+      finishedAt: null,
+      items: ids.map((id) => ({
+        accountId: id,
+        status: 'pending',
+        verified: false,
+        manualLoginUrl: COURT_ZXFW_LOGIN_URL,
+        error: null,
+      })),
+      controller,
+    }
+    batches.set(batchId, batch)
+
+    const state = loadStore()
+    for (const item of batch.items) {
+      if (controller.signal.aborted || batch.cancelled) {
+        item.status = 'cancelled'
+        item.error = 'batch_cancelled'
+        continue
+      }
+      const row = state.accounts.find((r) => r.id === item.accountId)
+      if (!row) {
+        item.status = 'failed'
+        item.error = 'account_not_found'
+        continue
+      }
+      if (row.owner !== actorId) {
+        item.status = 'failed'
+        item.error = 'credential_owner_only'
+        continue
+      }
+      item.status = 'running'
+      item.account = row.account
+      item.provider = row.provider
+
+      if (typeof plugin !== 'function') {
+        item.status = 'pending_integration'
+        item.verified = false
+        item.error = '无自动化登录插件，待接入；请在真实登录页完成人工登录'
+        row.lastAttemptAt = new Date().toISOString()
+        row.lastResult = 'pending_integration'
+        row.attemptCount = Number(row.attemptCount || 0) + 1
+        appendLog({ level: 'info', batchId, accountId: row.id, message: `待接入：保持人工登录会话 ${COURT_ZXFW_LOGIN_URL}` })
+        if (typeof openLoginPage === 'function') {
+          try { await openLoginPage(COURT_ZXFW_LOGIN_URL) } catch { /* ignore */ }
+        }
+        continue
+      }
+
+      let secret = ''
+      try {
+        if (row.secretRef && keychain && typeof keychain.get === 'function') {
+          secret = String((await keychain.get(row.secretRef)) ?? '')
+        }
+      } catch {
+        item.status = 'failed'
+        item.error = 'keychain_unavailable'
+        continue
+      }
+
+      row.attemptCount = Number(row.attemptCount || 0) + 1
+      row.lastAttemptAt = new Date().toISOString()
+      try {
+        const res = await plugin({
+          batchId,
+          accountId: row.id,
+          provider: row.provider,
+          account: row.account,
+          secret,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted || batch.cancelled) {
+          item.status = 'cancelled'
+          item.error = 'batch_cancelled'
+          row.lastResult = 'cancelled'
+        } else if (res && res.ok === true && res.verified === true) {
+          item.status = 'success'
+          item.verified = true
+          row.successCount = Number(row.successCount || 0) + 1
+          row.lastResult = 'success'
+        } else if (res && res.status === 'captcha_required') {
+          item.status = 'captcha_required'
+          item.verified = false
+          item.error = res.message || '等待人工输入验证码'
+          row.lastResult = 'captcha_required'
+        } else {
+          item.status = 'failed'
+          item.verified = false
+          item.error = redactSecrets(res?.error || res?.message || 'login_unverified', [secret, res?.token])
+          row.lastResult = 'failed'
+        }
+        appendLog({ level: item.status === 'success' ? 'info' : 'warning', batchId, accountId: row.id, message: `登录结果=${item.status} ${item.error || ''}` }, [secret, res?.token])
+      } catch (err) {
+        if (controller.signal.aborted || batch.cancelled) {
+          item.status = 'cancelled'
+          item.error = 'batch_cancelled'
+          row.lastResult = 'cancelled'
+        } else {
+          item.status = 'failed'
+          item.error = redactSecrets(err?.message || 'login_error', [secret])
+          row.lastResult = 'failed'
+        }
+        appendLog({ level: 'error', batchId, accountId: row.id, message: `登录异常=${item.error}` }, [secret])
+      }
+    }
+
+    saveStore(state)
+    batch.status = batch.cancelled ? 'cancelled' : 'completed'
+    batch.finishedAt = new Date().toISOString()
+    return getBatchStatus(batchId)
+  }
+
+  function getBatchStatus(batchId) {
+    const batch = batches.get(String(batchId ?? ''))
+    if (!batch) return null
+    return {
+      id: batch.id,
+      status: batch.status,
+      cancelled: batch.cancelled,
+      createdAt: batch.createdAt,
+      finishedAt: batch.finishedAt,
+      items: batch.items.map((it) => ({ ...it })),
+    }
+  }
+
+  function cancelBatchLogin(batchId) {
+    const batch = batches.get(String(batchId ?? ''))
+    if (!batch) rejectIntegration('batch_not_found', 404)
+    batch.cancelled = true
+    batch.controller.abort()
+    for (const item of batch.items) {
+      if (item.status === 'pending' || item.status === 'running') {
+        item.status = 'cancelled'
+        item.error = 'batch_cancelled'
+      }
+    }
+    batch.status = 'cancelled'
+    batch.finishedAt = new Date().toISOString()
+    appendLog({ level: 'info', batchId: batch.id, message: '批次登录已取消' })
+    return getBatchStatus(batch.id)
+  }
+
+  function getLogs() {
+    return logs.map((l) => ({ ...l }))
+  }
+
+  return {
+    listAccounts,
+    upsertAccount,
+    updateAccount,
+    deleteAccount,
+    startBatchLogin,
+    getBatchStatus,
+    cancelBatchLogin,
+    getLogs,
+    storePath,
+  }
+}
+
+export function mountIntegrations(ctx, { dataDir, keychain, loginPlugin, openLoginPage, authorize } = {}) {
+  const accounts = createCourtAccountsService({ dataDir, keychain, loginPlugin, openLoginPage })
+  const resolveActor = async (req, write = false) => {
+    const headerActor = req.headers.get('x-juscite-actor')
+    if (headerActor && safeId(headerActor)) return headerActor
+    if (typeof authorize === 'function') {
+      try { return String((await authorize(req, write)) || 'local-owner') } catch (e) { throw e }
+    }
+    return 'local-owner'
+  }
+  const route = (path, methods, fn) => ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-workspace' + path,
+    methods,
+    requestBody: 'buffered',
+    async fetch(request) {
+      const headers = { 'cache-control': 'no-store' }
+      const reply = (val, status = 200) => request.method === 'HEAD'
+        ? new Response(null, { status, headers })
+        : Response.json(val, { status, headers })
+      try {
+        const write = request.method === 'POST'
+        const actorId = await resolveActor(request, write)
+        const url = new URL(request.url)
+        const input = write ? await request.json() : Object.fromEntries(url.searchParams)
+        return reply({ ok: true, ...(await fn(input, actorId, request)) }, 200)
+      } catch (err) {
+        if (err?.integrationError) return reply({ ok: false, error: err.message, code: err.message }, err.status || 400)
+        return reply({ ok: false, error: redactSecrets(err?.message || 'integrations_error') }, 500)
+      }
+    },
+  }))
+  // 闭集限制：runtime connection.fetch 只允许 GET/HEAD/POST，且同一精确路径只能注册一次；删除走 POST /integrations/accounts/delete。
+  route('/integrations/accounts', ['GET', 'HEAD', 'POST'], async (input, actorId, request) => {
+    if (request.method === 'POST') {
+      if (input?.action === 'delete') return await accounts.deleteAccount({ id: input.id, actorId })
+      if (input?.action === 'update' && input?.id) return { account: await accounts.updateAccount({ ...input, actorId }) }
+      return { account: await accounts.upsertAccount({ ...input, actorId }) }
+    }
+    return {
+      accounts: accounts.listAccounts({ actorId }),
+      logs: accounts.getLogs().slice(-50),
+    }
+  })
+  route('/integrations/accounts/delete', ['POST'], async (input, actorId) => await accounts.deleteAccount({ id: input?.id, actorId }))
+  route('/integrations/login/batch', ['GET', 'HEAD', 'POST'], async (input, actorId, request) => {
+    if (request.method === 'POST') {
+      return { batch: await accounts.startBatchLogin(input?.accountIds, { actorId }) }
+    }
+    const batch = accounts.getBatchStatus(input?.id)
+    if (!batch) rejectIntegration('batch_not_found', 404)
+    return { batch }
+  })
+  route('/integrations/login/cancel', ['POST'], async (input) => ({
+    batch: accounts.cancelBatchLogin(input?.id ?? input?.batchId),
+  }))
+  return accounts
+}

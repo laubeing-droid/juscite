@@ -16781,9 +16781,123 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       )))
     );
   }
+  function CourtAccountsPanel() {
+    const [accounts, setAccounts] = useState28([]);
+    const [jobs, setJobs] = useState28([]);
+    const [account, setAccount] = useState28("");
+    const [secret, setSecret] = useState28("");
+    const [scope, setScope] = useState28("private");
+    const [selectedIds, setSelectedIds] = useState28([]);
+    const [batch, setBatch] = useState28(null);
+    const [error, setError] = useState28("");
+    const callWs = async (method, path, body) => {
+      const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        method,
+        body ? JSON.stringify(body) : void 0
+      );
+      const data = JSON.parse(res.body || "{}");
+      if (!res.ok || data.ok === false) throw new Error(data.error || data.message || "\u64CD\u4F5C\u5931\u8D25");
+      return data;
+    };
+    const load = async () => {
+      try {
+        const [aRes, jRes] = await Promise.all([
+          callWs("GET", "/integrations/accounts"),
+          callWs("GET", "/court-sms/jobs")
+        ]);
+        setAccounts(aRes.accounts || []);
+        setJobs(jRes.jobs || []);
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    useEffect27(() => {
+      load();
+    }, []);
+    const addAccount = async () => {
+      setError("");
+      try {
+        await callWs("POST", "/integrations/accounts", { provider: "court_zxfw", account, secret, scope });
+        setAccount("");
+        setSecret("");
+        await load();
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    const removeAccount = async (id) => {
+      setError("");
+      try {
+        await callWs("POST", "/integrations/accounts/delete", { id });
+        await load();
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    const startBatch = async () => {
+      setError("");
+      try {
+        const res = await callWs("POST", "/integrations/login/batch", { accountIds: selectedIds.slice(0, 5) });
+        setBatch(res.batch);
+        await load();
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    const cancelBatch = async () => {
+      if (!batch?.id) return;
+      try {
+        const res = await callWs("POST", "/integrations/login/cancel", { id: batch.id });
+        setBatch(res.batch);
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    return h24(
+      "section",
+      { "data-p11-w55-court-accounts": true, style: { padding: 12, fontSize: 12 } },
+      h24("h3", null, "\u6CD5\u9662\u7AD9\u70B9\u8D26\u53F7\uFF08court_zxfw\uFF09"),
+      h24("p", { role: "note" }, "\u5BC6\u7801\u4EC5\u5B58\u672C\u673A\u94A5\u5319\u4E32\u5F15\u7528\uFF0C\u65E5\u5FD7\u4E0E\u4EFB\u52A1\u8868\u4E0D\u5305\u542B\u5BC6\u7801\u6216 token \u524D\u7F00\uFF1B\u65E0\u81EA\u52A8\u767B\u5F55\u63D2\u4EF6\u65F6\u4FDD\u6301\u4EBA\u5DE5\u767B\u5F55\u4F1A\u8BDD\u3002"),
+      error && h24("p", { role: "alert" }, error),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
+        h24("input", { value: account, onChange: (e) => setAccount(e.target.value), placeholder: "\u4E00\u5F20\u7F51\u8D26\u53F7" }),
+        h24("input", { type: "password", value: secret, onChange: (e) => setSecret(e.target.value), placeholder: "\u5BC6\u7801\uFF08\u4EC5\u5165\u94A5\u5319\u4E32\uFF09", autoComplete: "new-password" }),
+        h24(
+          "select",
+          { value: scope, onChange: (e) => setScope(e.target.value) },
+          h24("option", { value: "private" }, "\u4EC5\u81EA\u5DF1\u53EF\u89C1"),
+          h24("option", { value: "team-visible" }, "\u56E2\u961F\u53EF\u89C1\uFF08\u4ED6\u4EBA\u4E0D\u53EF\u6539\uFF09")
+        ),
+        h24("button", { type: "button", onClick: addAccount, disabled: !account }, "\u4FDD\u5B58\u8D26\u53F7"),
+        h24("button", { type: "button", onClick: startBatch, disabled: !selectedIds.length }, "\u6279\u91CF\u767B\u5F55\uFF08\u22645 \u8D26\u53F7\uFF09"),
+        batch?.id && h24("button", { type: "button", onClick: cancelBatch }, "\u53D6\u6D88\u6279\u767B\u5F55")
+      ),
+      h24("ul", null, accounts.map((a) => h24(
+        "li",
+        { key: a.id },
+        h24("input", { type: "checkbox", checked: selectedIds.includes(a.id), onChange: (e) => setSelectedIds((cur) => e.target.checked ? [...cur, a.id] : cur.filter((x) => x !== a.id)) }),
+        ` ${a.account} \xB7 ${a.provider} \xB7 ${a.scope} \xB7 \u6210\u529F\u7387 ${(a.successRate * 100).toFixed(0)}%\uFF08${a.successCount}/${a.attemptCount}\uFF09\xB7 \u6700\u8FD1\uFF1A${a.lastResult || "\u672A\u5C1D\u8BD5"} `,
+        a.manualLoginUrl && h24("a", { href: a.manualLoginUrl, target: "_blank", rel: "noreferrer" }, "\u6253\u5F00\u771F\u5B9E\u767B\u5F55\u9875 "),
+        a.canEdit && h24("button", { type: "button", onClick: () => removeAccount(a.id) }, "\u5220\u9664")
+      ))),
+      batch && h24("div", { "data-p11-w55-batch-status": true }, `\u6279\u6B21 ${batch.id} \xB7 ${batch.status} \xB7 \u9879\u6570 ${(batch.items || []).length}`),
+      h24("h4", { style: { marginTop: 12 } }, "\u9001\u8FBE\u4E0B\u8F7D\u4EFB\u52A1"),
+      h24("button", { type: "button", onClick: load }, "\u5237\u65B0\u4E0B\u8F7D\u4EFB\u52A1"),
+      h24("ul", null, jobs.map((j) => h24(
+        "li",
+        { key: j.id },
+        `${j.id} \xB7 ${j.status} \xB7 \u63A5\u6536 ${j.receivedAt || "\u672A\u77E5"} \xB7 \u9001\u8FBE\u8BA4\u5B9A ${j.legalServiceConfirmed ? j.legalServiceDate : "\u5F85\u4EBA\u5DE5\u6838\u5B9A"} `,
+        (j.status === "failed" || j.status === "partial") && h24("button", { type: "button", onClick: () => callWs("POST", "/court-sms/jobs/retry", { id: j.id }).then(load).catch((e) => setError(e.message)) }, "\u91CD\u8BD5\u5931\u8D25\u9879")
+      )))
+    );
+  }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h24(ManagedMaterialsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-ingestion-monitor", id: "workspace-ingestion-monitor", scope: "application", category: "materials", label: "\u6444\u53D6\u76D1\u89C6", order: 12 }, () => h24(IngestionMonitorTab));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-export-transfers", id: "workspace-export-transfers", scope: "application", category: "materials", label: "\u5BFC\u51FA\u4EFB\u52A1", order: 14 }, () => h24(ExportTransfersPanel));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-court-accounts", id: "workspace-court-accounts", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u6CD5\u9662\u8D26\u53F7\u4E0E\u9001\u8FBE", order: 16 }, () => h24(CourtAccountsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-devices", id: "workspace-devices", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u8BBE\u5907\u4E0E\u540C\u6B65", order: 4 }, () => h24(DevicesSettingsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };
