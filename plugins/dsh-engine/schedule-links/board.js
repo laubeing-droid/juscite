@@ -141,8 +141,183 @@ export function openScheduleBoardDatabase(dbPath) {
     sent_at INTEGER,
     viewed_at INTEGER,
     PRIMARY KEY(event_id,window_key,channel)
-  );`)
+  );
+  CREATE TABLE IF NOT EXISTS schedule_meta(
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS calendar_feed_tokens(
+    token TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_used TEXT,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS calendar_version_log(
+    version INTEGER PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  INSERT OR IGNORE INTO schedule_meta(key,value) VALUES('calendar_version','0');`)
   return db
+}
+
+/** P08-W03 (A0537): Monotonic persistent calendar version cursor. */
+export function getCalendarVersion(db) {
+  const row = db.prepare("SELECT value FROM schedule_meta WHERE key='calendar_version'").get()
+  return row ? Number(row.value) || 0 : 0
+}
+
+export function bumpCalendarVersion(db, { eventId = '', kind = 'event', deleted = false } = {}) {
+  db.prepare("INSERT OR IGNORE INTO schedule_meta(key,value) VALUES('calendar_version','0')").run()
+  db.prepare("UPDATE schedule_meta SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='calendar_version'").run()
+  const version = getCalendarVersion(db)
+  if (eventId) {
+    db.prepare('INSERT OR REPLACE INTO calendar_version_log(version,event_id,kind,deleted,created_at) VALUES(?,?,?,?,?)')
+      .run(version, String(eventId), String(kind), deleted ? 1 : 0, Date.now())
+  }
+  return version
+}
+
+/**
+ * P08-W03 (A0537): Delta query adhering to court-directory knownVersion/unchanged/truncated contract.
+ * - Missing/stale afterVersion (< currentVersion / 2 or negative) or changed scope/filter -> fullSnapshot:true
+ * - Same version + same scopeKey + same queryKey -> unchanged:true
+ * - Otherwise returns deterministic upserts + removedIds (including items moved out of window) + nextVersion
+ */
+export function queryCalendarDelta(db, {
+  from = null,
+  to = null,
+  afterVersion = null,
+  scopeKey = 'default',
+  lastScopeKey = null,
+  queryKey = '',
+  lastQueryKey = null,
+  limit = 200,
+  authorizedCaseIds = null,
+} = {}) {
+  const currentVersion = getCalendarVersion(db)
+  const cap = Math.max(1, Math.min(1000, Number(limit) || 200))
+  const inWindow = (row) => {
+    const day = String(row.due_date || row.start || '').slice(0, 10)
+    if (from && day && day < from) return false
+    if (to && day && day > to) return false
+    return true
+  }
+  const allowed = (row) => {
+    if (!authorizedCaseIds) return true
+    if (!row.case_id) return true
+    return authorizedCaseIds.has(row.case_id)
+  }
+  const allRows = db.prepare('SELECT * FROM schedule_event ORDER BY start, id').all()
+  const matching = allRows.filter(r => r.status !== 'cancelled' && allowed(r) && inWindow(r))
+  const toDto = (r) => ({
+    id: r.id,
+    kind: r.kind,
+    title: r.title,
+    start: r.start,
+    end: r.end,
+    dueDate: r.due_date || null,
+    status: r.status,
+    caseId: r.case_id || null,
+    revision: Number(r.revision || 1),
+    uid: r.ical_uid || null,
+  })
+
+  const scopeChanged = lastScopeKey !== null && lastScopeKey !== scopeKey
+  const queryChanged = lastQueryKey !== null && lastQueryKey !== queryKey
+  const parsedAfter = afterVersion === null || afterVersion === undefined || afterVersion === '' ? null : Number(afterVersion)
+  const tooOld = parsedAfter === null || !Number.isInteger(parsedAfter) || parsedAfter < 0 || (currentVersion > 10 && parsedAfter < Math.floor(currentVersion / 2))
+
+  if (scopeChanged || queryChanged || tooOld) {
+    const truncated = matching.length > cap
+    return {
+      fullSnapshot: true,
+      unchanged: false,
+      reason: scopeChanged ? 'scope_changed' : queryChanged ? 'filter_changed' : 'cursor_missing_or_stale',
+      upserts: matching.slice(0, cap).map(toDto),
+      removedIds: [],
+      nextVersion: currentVersion,
+      truncated,
+      clearCache: scopeChanged,
+    }
+  }
+  if (parsedAfter === currentVersion) {
+    return {
+      fullSnapshot: false,
+      unchanged: true,
+      upserts: [],
+      removedIds: [],
+      nextVersion: currentVersion,
+      truncated: false,
+      clearCache: false,
+    }
+  }
+  const logs = db.prepare('SELECT * FROM calendar_version_log WHERE version>? AND version<=? ORDER BY version ASC').all(parsedAfter, currentVersion)
+  const changedIds = [...new Set(logs.map(l => l.event_id))]
+  const byId = new Map(allRows.map(r => [r.id, r]))
+  const upserts = []
+  const removedIds = []
+  for (const id of changedIds) {
+    const row = byId.get(id)
+    if (!row || row.status === 'cancelled' || !allowed(row) || !inWindow(row)) {
+      removedIds.push(id)
+    } else {
+      upserts.push(toDto(row))
+    }
+  }
+  const truncated = upserts.length > cap
+  return {
+    fullSnapshot: false,
+    unchanged: false,
+    upserts: upserts.slice(0, cap),
+    removedIds,
+    nextVersion: truncated ? parsedAfter : currentVersion,
+    truncated,
+    clearCache: false,
+  }
+}
+
+/** P08-W03 (A0430): Revocable, expiring read-only ICS feed token lifecycle (element-templates CalendarFeedToken semantics). */
+export function issueFeedToken(db, { owner = 'local', scope = 'all', ttlDays = 90 } = {}) {
+  const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '')
+  const now = Date.now()
+  const expiresAt = new Date(now + Number(ttlDays) * 86_400_000).toISOString()
+  db.prepare('INSERT INTO calendar_feed_tokens(token,owner,scope,expires_at,last_used,revoked,created_at) VALUES(?,?,?,?,NULL,0,?)')
+    .run(token, String(owner), String(scope), expiresAt, now)
+  return {
+    token,
+    owner: String(owner),
+    scope: String(scope),
+    expiresAt,
+    path: `/api/juscite-schedule-links/calendar-feed/content?token=${token}`,
+    offlineNote: '应用关闭时订阅源离线，不提供云端常驻。',
+  }
+}
+
+export function rotateFeedToken(db, { owner = 'local', scope = 'all', ttlDays = 90 } = {}) {
+  db.prepare('UPDATE calendar_feed_tokens SET revoked=1 WHERE owner=? AND scope=? AND revoked=0').run(String(owner), String(scope))
+  return issueFeedToken(db, { owner, scope, ttlDays })
+}
+
+export function revokeFeedToken(db, token) {
+  const res = db.prepare('UPDATE calendar_feed_tokens SET revoked=1 WHERE token=?').run(String(token || ''))
+  return { revoked: res.changes > 0 }
+}
+
+export function verifyFeedToken(db, token, { requiredScope = null, nowMs = Date.now() } = {}) {
+  if (!token || typeof token !== 'string') return { ok: false, status: 401, code: 'feed_token_missing' }
+  const row = db.prepare('SELECT * FROM calendar_feed_tokens WHERE token=?').get(token)
+  if (!row) return { ok: false, status: 401, code: 'feed_token_invalid' }
+  if (row.revoked) return { ok: false, status: 403, code: 'feed_token_revoked' }
+  if (Date.parse(row.expires_at) <= nowMs) return { ok: false, status: 403, code: 'feed_token_expired' }
+  if (requiredScope && row.scope !== 'all' && row.scope !== requiredScope) return { ok: false, status: 403, code: 'feed_scope_denied' }
+  db.prepare('UPDATE calendar_feed_tokens SET last_used=? WHERE token=?').run(new Date(nowMs).toISOString(), token)
+  return { ok: true, owner: row.owner, scope: row.scope, expiresAt: row.expires_at }
 }
 
 function clampLimit(raw) {
@@ -498,8 +673,11 @@ export function createDeadlineService(db, { readCalendarYear, readCase, now = ()
     return { input: { country,region,start: input.start, applicableOn: input.applicableOn, rule }, result, calendars,
       legalApplicabilityVerified: false, reviewRequired: true, applicability: '具体规则和起算事实须由经办人复核；本服务不自动认定法定期限。' }
   }
-  const audit = (kind, id, payload) => db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?,?,?,?,?)')
-    .run('aud_' + randomUUID(), kind, id, JSON.stringify(payload), now().getTime())
+  const audit = (kind, id, payload) => {
+    const version = bumpCalendarVersion(db, { eventId: id, kind, deleted: payload?.after?.status === 'cancelled' || payload?.deleted === true })
+    db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?,?,?,?,?)')
+      .run('aud_' + randomUUID(), kind, id, JSON.stringify({ ...payload, version, deleted: payload?.after?.status === 'cancelled' || payload?.deleted === true }), now().getTime())
+  }
   return {
     get,
     async preview(input, request) { await requireLink(input, request); return calculate(input, request) },
@@ -618,7 +796,12 @@ export function createHearingService(db,{readCase,now=()=>new Date()}={}) {
     return{id:row.id,title:row.title,kind:'hearing',caseId:row.case_id,date:row.start.slice(0,10),assignee:row.assignee,principalId:row.assignee,assigneeName:row.assignee_label,time:row.start.slice(11,16),start:row.start,status:row.status,...fields,
       revision:row.revision,uid:row.ical_uid,createdAt:row.created_at,updatedAt:row.updated_at,countdownSeconds:['planned','confirmed'].includes(row.status)?Math.ceil((Date.parse(row.start)-now().getTime())/1000):null}
   }
-  const audit=(kind,id,before)=>db.prepare('INSERT INTO audit_events VALUES(?,?,?,?,?)').run('aud_'+randomUUID(),kind,id,JSON.stringify({before:before||null,after:get(id)}),now().getTime())
+  const audit=(kind,id,before)=>{
+    const after=get(id)
+    const deleted=after?.status==='cancelled'
+    const version=bumpCalendarVersion(db,{eventId:id,kind,deleted})
+    db.prepare('INSERT INTO audit_events VALUES(?,?,?,?,?)').run('aud_'+randomUUID(),kind,id,JSON.stringify({before:before||null,after,version,deleted}),now().getTime())
+  }
   const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const result=action();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}}
   const service={
     get,
@@ -844,12 +1027,14 @@ export function mountBoardFace(ctx, config, deps = {}) {
       if (b.remindLeadMinutes !== undefined && !leadMinutesOk(b.remindLeadMinutes)) {
         throw new BoardApiError('validation_error', 'event remindLeadMinutes must be a number in [0, 1440]', 400)
       }
-      return board.create({
+      const created = board.create({
         title: b.title,
         start: b.start,
         ...(typeof b.end === 'string' ? { end: b.end } : {}),
         ...(typeof b.remindLeadMinutes === 'number' ? { remindLeadMinutes: b.remindLeadMinutes } : {}),
       })
+      bumpCalendarVersion(db, { eventId: created.id, kind: 'event', deleted: false })
+      return created
     }
     const events = board.list(q(request, 'limit') !== null ? { limit: Number(q(request, 'limit')) } : {})
     return { events, count: events.length }
@@ -873,6 +1058,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
       ...(typeof b.remindLeadMinutes === 'number' ? { remindLeadMinutes: b.remindLeadMinutes } : {}),
     })
     if (!updated) throw new BoardApiError('not_found', `schedule event not found: ${bodyId(b, request)}`, 404)
+    bumpCalendarVersion(db, { eventId: updated.id, kind: 'event', deleted: false })
     return updated
   })
 
@@ -881,6 +1067,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
     const body = await readBody(request)
     const id = bodyId(body, request)
     if (!board.remove(id)) throw new BoardApiError('not_found', `schedule event not found: ${id}`, 404)
+    bumpCalendarVersion(db, { eventId: id, kind: 'event', deleted: true })
     return { deleted: id }
   })
 
@@ -1044,6 +1231,82 @@ export function mountBoardFace(ctx, config, deps = {}) {
   })
 
   mountCalendarFace(ctx,{db,visible,hearings,deadlines,boardRoute,readBody,ownerRead,config,...deps})
+
+  // P08-W03 (A0537): Incremental delta cursor endpoint.
+  boardRoute('/calendar/delta', ['GET', 'HEAD'], async (request) => {
+    const p = new URL(request.url).searchParams
+    const visibleCases = await visible(request, '')
+    const authorizedCaseIds = new Set(Object.keys(visibleCases || {}))
+    return {
+      ok: true,
+      ...queryCalendarDelta(db, {
+        from: p.get('from'),
+        to: p.get('to'),
+        afterVersion: p.get('afterVersion'),
+        scopeKey: p.get('scopeKey') || 'default',
+        lastScopeKey: p.get('lastScopeKey'),
+        queryKey: p.get('queryKey') || '',
+        lastQueryKey: p.get('lastQueryKey'),
+        limit: p.get('limit') ? Number(p.get('limit')) : 200,
+        authorizedCaseIds,
+      }),
+    }
+  })
+
+  // P08-W03 (A0430): Read-only revocable ICS feed token endpoints.
+  boardRoute('/calendar-feed/issue', ['POST'], async (request) => {
+    const body = await readBody(request)
+    const owner = request.headers.get('x-juscite-principal') || 'local'
+    return { ok: true, ...issueFeedToken(db, { owner, scope: body?.scope || 'all', ttlDays: body?.ttlDays || 90 }) }
+  })
+  boardRoute('/calendar-feed/rotate', ['POST'], async (request) => {
+    const body = await readBody(request)
+    const owner = request.headers.get('x-juscite-principal') || 'local'
+    return { ok: true, ...rotateFeedToken(db, { owner, scope: body?.scope || 'all', ttlDays: body?.ttlDays || 90 }) }
+  })
+  boardRoute('/calendar-feed/revoke', ['POST'], async (request) => {
+    const body = await readBody(request)
+    return { ok: true, ...revokeFeedToken(db, body?.token) }
+  })
+  boardRoute('/calendar-feed/content', ['GET'], async (request) => {
+    const p = new URL(request.url).searchParams
+    const token = p.get('token') || ''
+    const check = verifyFeedToken(db, token, { requiredScope: p.get('scope') || null })
+    if (!check.ok) {
+      return new Response(JSON.stringify({ ok: false, error: check.code }), {
+        status: check.status,
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      })
+    }
+    const rows = db.prepare("SELECT * FROM schedule_event WHERE kind IN ('hearing','external') ORDER BY start, id").all()
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Juscite//CalendarFeed//ZH-CN',
+      'CALSCALE:GREGORIAN',
+      'X-JUSCITE-OFFLINE-NOTE:应用关闭时离线',
+    ]
+    for (const r of rows) {
+      if (check.scope !== 'all' && r.case_id !== check.scope) continue
+      const uid = r.ical_uid || `${r.id}@juscite.local`
+      const status = r.status === 'cancelled' ? 'CANCELLED' : r.status === 'planned' ? 'TENTATIVE' : 'CONFIRMED'
+      const dt = String(r.start || '').replace(/[-:]/g, '').replace(/\+.*$/, '').slice(0, 15)
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `SUMMARY:${String(r.title || '').replace(/[\r\n]/g, ' ')}`,
+        `DTSTART:${dt || '20260101T090000'}`,
+        `SEQUENCE:${Number(r.revision || 1)}`,
+        `STATUS:${status}`,
+        'END:VEVENT',
+      )
+    }
+    lines.push('END:VCALENDAR', '')
+    return new Response(lines.join('\r\n'), {
+      status: 200,
+      headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  })
 
   /* ---- interval 模式：插件内定时器扫描到期事件并记账（runtime 同缺省 off）。
    * 只做判定+记账不假装投递——通知投递由壳按 host.notification 决定。 ---- */

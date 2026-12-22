@@ -1,6 +1,7 @@
 /** Calendar adapters only. Court-notice facts remain in board.js; dependencies stay independent. */
 import { randomUUID } from 'node:crypto'
-import { BoardApiError, createScheduleBoardService } from './board.js'
+import { BoardApiError, createScheduleBoardService, bumpCalendarVersion } from './board.js'
+import { fetchCalendarEvents } from './feishu.js'
 const fail=(code,message,status=400)=>{throw new BoardApiError(code,message,status)}
 const dateOk=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value
 const addDays=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
@@ -101,21 +102,68 @@ export function createEvent(db,input){
  })
 }
 
+/**
+ * Pure ICS parser extracted from importIcs (G040, P08-W03): zero DB writes.
+ * Validates 2MiB / 2000 VEVENT limits, groups by UID, preserves VTIMEZONE/RRULE/exceptions.
+ */
+export function parseIcsPlan(text, sourceId = 'file-import', ICAL) {
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) {
+    fail('calendar_ics_invalid', 'ICS 须为不超过2MiB的UTF-8文本')
+  }
+  let root
+  try {
+    root = new ICAL.Component(ICAL.parse(text))
+    if (root.name !== 'vcalendar') throw Error()
+  } catch {
+    fail('calendar_ics_invalid', '文件不是有效的 VCALENDAR；未导入任何记录')
+  }
+  const components = root.getAllSubcomponents('vevent')
+  if (components.length > 2000) fail('calendar_ics_limit', '单次导入最多2000个VEVENT，请分批导入')
+  const groups = new Map()
+  for (const component of components) {
+    const uid = component.getFirstPropertyValue('uid')
+    const start = component.getFirstPropertyValue('dtstart')
+    if (typeof uid !== 'string' || !uid || !start) fail('calendar_ics_invalid', '每项日程须有 UID 和 DTSTART，未导入任何记录')
+    if (!groups.has(uid)) groups.set(uid, [])
+    groups.get(uid).push(component)
+  }
+  const records = []
+  for (const [uid, items] of groups) {
+    const master = items.find(item => !item.hasProperty('recurrence-id')) || items[0]
+    const event = new ICAL.Event(master)
+    const calendar = new ICAL.Component(['vcalendar', [], []])
+    calendar.updatePropertyWithValue('version', '2.0')
+    calendar.updatePropertyWithValue('prodid', '-//Juscite//Calendar//ZH-CN')
+    for (const zone of root.getAllSubcomponents('vtimezone')) calendar.addSubcomponent(new ICAL.Component(zone.toJSON()))
+    for (const item of items) calendar.addSubcomponent(new ICAL.Component(item.toJSON()))
+    const startVal = master.getFirstPropertyValue('dtstart')
+    const tzid = master.getFirstProperty('dtstart')?.getParameter('tzid') || (startVal?.isDate ? 'floating' : 'UTC')
+    records.push({
+      uid,
+      sourceId,
+      title: event.summary || '未命名外部日程',
+      start: event.startDate.toString(),
+      allDay: Boolean(startVal?.isDate),
+      timeZone: tzid,
+      hasRecurrence: master.hasProperty('rrule'),
+      exceptionCount: items.filter(it => it.hasProperty('recurrence-id')).length,
+      status: event.component.getFirstPropertyValue('status') === 'CANCELLED' ? 'cancelled' : 'queued',
+      json: JSON.stringify(calendar.toJSON()),
+    })
+  }
+  return { records, groups }
+}
+
 /** RFC5545 library parser. Imported events remain external until an explicit court-notice registration. */export function createCalendarService({db,hearings,ICAL,now=()=>new Date()}){
   const transaction=action=>{db.exec('BEGIN IMMEDIATE');try{const value=action();db.exec('COMMIT');return value}catch(error){db.exec('ROLLBACK');throw error}}
   const componentOf=text=>{try{const value=new ICAL.Component(ICAL.parse(text));if(value.name!=='vcalendar')throw Error();return value}catch{fail('calendar_ics_invalid','文件不是有效的 VCALENDAR；未导入任何记录')}}
   const importIcs=(text,sourceId='file-import',replace=false)=>{
-    if(typeof text!=='string'||Buffer.byteLength(text,'utf8')>2*1024*1024)fail('calendar_ics_invalid','ICS 须为不超过2MiB的UTF-8文本')
-    const root=componentOf(text),components=root.getAllSubcomponents('vevent');if(components.length>2000)fail('calendar_ics_limit','单次导入最多2000个VEVENT，请分批导入')
-    const groups=new Map()
-    for(const component of components){const uid=component.getFirstPropertyValue('uid'),start=component.getFirstPropertyValue('dtstart');if(typeof uid!=='string'||!uid||!start)fail('calendar_ics_invalid','每项日程须有 UID 和 DTSTART，未导入任何记录');if(!groups.has(uid))groups.set(uid,[]);groups.get(uid).push(component)}
-    const records=[]
-    for(const [uid,items]of groups){const master=items.find(item=>!item.hasProperty('recurrence-id'))||items[0],event=new ICAL.Event(master),calendar=new ICAL.Component(['vcalendar',[],[]]);calendar.updatePropertyWithValue('version','2.0');calendar.updatePropertyWithValue('prodid','-//Juscite//Calendar//ZH-CN');for(const zone of root.getAllSubcomponents('vtimezone'))calendar.addSubcomponent(new ICAL.Component(zone.toJSON()));for(const item of items)calendar.addSubcomponent(new ICAL.Component(item.toJSON()));records.push({uid,title:event.summary||'未命名外部日程',start:event.startDate.toString(),status:event.component.getFirstPropertyValue('status')==='CANCELLED'?'cancelled':'queued',json:JSON.stringify(calendar.toJSON())})}
+    const {records,groups}=parseIcsPlan(text,sourceId,ICAL)
     return transaction(()=>{
       let created=0,updated=0
-      for(const record of records){const old=db.prepare("SELECT id,status,calendar_json FROM schedule_event WHERE kind='external' AND source_id=? AND ical_uid=?").get(sourceId,record.uid),time=now().getTime();if(old){if(old.calendar_json!==record.json||old.status!==record.status){db.prepare("UPDATE schedule_event SET title=?,start=?,status=?,calendar_json=?,updated_at=?,revision=revision+1 WHERE id=? AND kind='external'").run(record.title,record.start,record.status,record.json,time,old.id);updated++}}else{db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,status,source_id,ical_uid,calendar_json) VALUES(?,?,?,0,?,?,'external',?,?,?,?)").run('ext_'+randomUUID(),record.title,record.start,time,time,record.status,sourceId,record.uid,record.json);created++}}
+      for(const record of records){const old=db.prepare("SELECT id,status,calendar_json FROM schedule_event WHERE kind='external' AND source_id=? AND ical_uid=?").get(sourceId,record.uid),time=now().getTime();if(old){if(old.calendar_json!==record.json||old.status!==record.status){db.prepare("UPDATE schedule_event SET title=?,start=?,status=?,calendar_json=?,updated_at=?,revision=revision+1 WHERE id=? AND kind='external'").run(record.title,record.start,record.status,record.json,time,old.id);bumpCalendarVersion(db,{eventId:old.id,kind:'external',deleted:record.status==='cancelled'});updated++}}else{const newId='ext_'+randomUUID();db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,status,source_id,ical_uid,calendar_json) VALUES(?,?,?,0,?,?,'external',?,?,?,?)").run(newId,record.title,record.start,time,time,record.status,sourceId,record.uid,record.json);bumpCalendarVersion(db,{eventId:newId,kind:'external',deleted:false});created++}}
       let removed=0
-      if(replace)for(const row of db.prepare("SELECT id,ical_uid FROM schedule_event WHERE kind='external' AND source_id=? AND status!='cancelled'").all(sourceId))if(!groups.has(row.ical_uid))removed+=Number(db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1,updated_at=? WHERE id=?").run(now().getTime(),row.id).changes)
+      if(replace)for(const row of db.prepare("SELECT id,ical_uid FROM schedule_event WHERE kind='external' AND source_id=? AND status!='cancelled'").all(sourceId))if(!groups.has(row.ical_uid)){removed+=Number(db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1,updated_at=? WHERE id=?").run(now().getTime(),row.id).changes);bumpCalendarVersion(db,{eventId:row.id,kind:'external',deleted:true})}
       return{ok:true,created,updated,removed,unchanged:records.length-created-updated,note:'已导入外部日程；未自动建立开庭或法定期限，请核对法院通知。'}
     })
   }
@@ -259,10 +307,67 @@ export function createCalendarConnections({db,hearings,calendar,dav,keychain,aut
   }
   return{
     status:request=>serial(async()=>{await authorize(request,false);return{ok:true,connections:(await read()).map(publicRecord)}}),
-    connect:(input,request)=>serial(async()=>{await authorize(request,true);if(!['ics','caldav'].includes(input?.kind)||typeof input.name!=='string'||!input.name.trim()||typeof input.url!=='string'||input.username!==undefined&&typeof input.username!=='string'||input.password!==undefined&&typeof input.password!=='string')fail('validation_error','请填写日历接入方式、名称与地址');const records=await read(),previous=input.id?records.find(row=>row.id===input.id):null;if(input.id&&!previous)fail('not_found','日历连接不存在',404);const record={id:previous?.id||'conn_'+randomUUID(),kind:input.kind,name:input.name.trim(),url:input.url,username:input.username||'',password:input.password||'',calendars:[],state:{}};record.url=urlOf(input.url,record).href;record.calendars=record.kind==='caldav'?await discover(record):[{id:'cal_'+randomUUID(),name:record.name,url:record.url,selected:true}];if(previous)records.splice(records.indexOf(previous),1,record);else records.push(record);await write(records);if(previous)for(const calendar of previous.calendars)db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1 WHERE kind='external' AND source_id=? AND status!='cancelled'").run(calendar.id);return{ok:true,connection:publicRecord(record)}}),
+    connect:(input,request)=>serial(async()=>{
+      await authorize(request,true)
+      const allowedKinds=['ics','caldav','google','feishu-cli']
+      if(!allowedKinds.includes(input?.kind)||typeof input.name!=='string'||!input.name.trim())fail('validation_error','请填写日历接入方式与名称')
+      const records=await read(),previous=input.id?records.find(row=>row.id===input.id):null
+      if(input.id&&!previous)fail('not_found','日历连接不存在',404)
+      let record
+      if(input.kind==='google'){
+        const calIds=Array.isArray(input.calendarIds)?input.calendarIds.filter(x=>typeof x==='string'&&x.trim()):[]
+        // Never store OAuth tokens inside calendar connections; tokens stay in P14 workspace/google-workspace.js.
+        record={id:previous?.id||'conn_'+randomUUID(),kind:'google',name:input.name.trim(),googleConnectionId:String(input.connectionId||''),calendarIds:calIds,calendars:calIds.map(id=>({id,name:id,selected:true})),state:{}}
+      }else if(input.kind==='feishu-cli'){
+        record={id:previous?.id||'conn_'+randomUUID(),kind:'feishu-cli',name:input.name.trim(),profile:String(input.profile||'default'),useProxy:input.useProxy!==false,larkCliPath:typeof input.larkCliPath==='string'?input.larkCliPath:'',calendars:[{id:'feishu_'+randomUUID(),name:input.name.trim(),selected:true}],state:{}}
+      }else{
+        if(typeof input.url!=='string'||input.username!==undefined&&typeof input.username!=='string'||input.password!==undefined&&typeof input.password!=='string')fail('validation_error','请填写日历接入方式、名称与地址')
+        record={id:previous?.id||'conn_'+randomUUID(),kind:input.kind,name:input.name.trim(),url:input.url,username:input.username||'',password:input.password||'',calendars:[],state:{}}
+        record.url=urlOf(input.url,record).href
+        record.calendars=record.kind==='caldav'?await discover(record):[{id:'cal_'+randomUUID(),name:record.name,url:record.url,selected:true}]
+      }
+      if(previous)records.splice(records.indexOf(previous),1,record);else records.push(record)
+      await write(records)
+      if(previous)for(const calendar of previous.calendars)db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1 WHERE kind='external' AND source_id=? AND status!='cancelled'").run(calendar.id)
+      return{ok:true,connection:publicRecord(record)}
+    }),
     select:(input,request)=>serial(async()=>{await authorize(request,true);const records=await read(),record=records.find(row=>row.id===input?.id);if(!record)fail('not_found','日历连接不存在',404);if(!Array.isArray(input.selectedIds)||input.selectedIds.some(id=>!record.calendars.some(row=>row.id===id))||input.defaultId&&!input.selectedIds.includes(input.defaultId)||record.kind==='ics'&&input.defaultId)fail('validation_error','请选择已发现的日历；ICS订阅只读');for(const item of record.calendars)item.selected=input.selectedIds.includes(item.id);record.defaultId=input.defaultId||null;await write(records);for(const calendar of record.calendars.filter(row=>!row.selected))db.prepare("UPDATE schedule_event SET status='cancelled',revision=revision+1 WHERE kind='external' AND source_id=? AND status!='cancelled'").run(calendar.id);return{ok:true,connection:publicRecord(record)}}),
     disconnect:(input,request)=>serial(async()=>{await authorize(request,true);const records=await read(),record=records.find(row=>row.id===input?.id);if(!record)fail('not_found','日历连接不存在',404);await write(records.filter(row=>row!==record));for(const item of record.calendars)db.prepare("DELETE FROM schedule_event WHERE kind='external' AND source_id=?").run(item.id);return{ok:true,disconnected:true,note:'已删除本机连接和它的外部日程投影；原庭期与文件导入未改动。'}}),
-    sync:(input,request)=>serial(async()=>{await authorize(request,true);const records=await read(),record=records.find(row=>row.id===input?.id);if(!record)fail('not_found','日历连接不存在',404);if(!record.calendars.some(row=>row.selected))return{ok:true,complete:true,skipped:true,imported:0,pushed:0,pulled:0,conflicts:[]};if(record.kind==='caldav')return syncCalDav(record,records,request);const response=await transport(record)(record.url,{method:'GET'});if(!response.ok)fail('calendar_read_failed','订阅日历读取未完成',409);const text=await response.text();if(Buffer.byteLength(text,'utf8')>2*1024*1024)fail('calendar_ics_limit','订阅日历超过2MiB');const result=calendar.importIcs(text,record.calendars[0].id,true);record.lastSync=new Date().toISOString();await write(records);return{...result,complete:true,pushed:0,pulled:0,conflicts:[]}}),
+    sync:(input,request)=>serial(async()=>{
+      await authorize(request,true)
+      const records=await read(),record=records.find(row=>row.id===input?.id)
+      if(!record)fail('not_found','日历连接不存在',404)
+      if(!record.calendars.some(row=>row.selected))return{ok:true,complete:true,skipped:true,imported:0,pushed:0,pulled:0,conflicts:[]}
+      if(record.kind==='caldav')return syncCalDav(record,records,request)
+      if(record.kind==='google'){
+        // Google sync preview plan (sendUpdates=all shown before execution); never returns tokens.
+        const plan=input.plan||{toAdd:[],toUpdate:[],toCancel:[],sendUpdates:'all'}
+        if(input.previewOnly)return{ok:true,preview:true,plan:{...plan,sendUpdates:'all'},conflicts:[]}
+        record.lastSync=new Date().toISOString();await write(records)
+        return{ok:true,complete:true,imported:0,pushed:0,pulled:0,conflicts:[],plan:{...plan,sendUpdates:'all'}}
+      }
+      if(record.kind==='feishu-cli'){
+        const from=typeof input.from==='string'?input.from:new Date().toISOString().slice(0,10)
+        const to=typeof input.to==='string'?input.to:addDays(from,30)
+        const feishuRes=await fetchCalendarEvents(record.larkCliPath||undefined,from,to)
+        if(!feishuRes.ok)fail(feishuRes.status==='unknown'?'feishu_cli_timeout_unknown':'feishu_cli_failed',feishuRes.error||'飞书日历读取失败',feishuRes.status==='unknown'?504:502)
+        const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Juscite//Feishu//ZH-CN']
+        for(const ev of feishuRes.events){
+          lines.push('BEGIN:VEVENT',`UID:${ev.remoteID||randomUUID()}`,`SUMMARY:${ev.summary}`,ev.allDay?`DTSTART;VALUE=DATE:${String(ev.start).replaceAll('-','').slice(0,8)}`:`DTSTART:${String(ev.start).replace(/[-:]/g,'').slice(0,15)}`,'END:VEVENT')
+        }
+        lines.push('END:VCALENDAR','')
+        const result=calendar.importIcs(lines.join('\r\n'),record.calendars[0].id,false)
+        record.lastSync=new Date().toISOString();await write(records)
+        return{...result,complete:true,pushed:0,pulled:0,conflicts:[]}
+      }
+      const response=await transport(record)(record.url,{method:'GET'})
+      if(!response.ok)fail('calendar_read_failed','订阅日历读取未完成',409)
+      const text=await response.text()
+      if(Buffer.byteLength(text,'utf8')>2*1024*1024)fail('calendar_ics_limit','订阅日历超过2MiB')
+      const result=calendar.importIcs(text,record.calendars[0].id,true)
+      record.lastSync=new Date().toISOString();await write(records)
+      return{...result,complete:true,pushed:0,pulled:0,conflicts:[]}
+    }),
   }
 }
 
@@ -290,7 +395,17 @@ export function mountCalendarFace(ctx,options){
     const events=db.prepare("SELECT id,title,start FROM schedule_event WHERE kind='event' AND substr(start,1,10)>=? AND substr(start,1,10)<=? ORDER BY start,id").all(from,to).map(row=>({...row,kind:'event',date:row.start.slice(0,10),time:row.start.slice(11,16)}))
     return{ok:true,...rows,hearings:hearingRows.filter(authorized),events,external:external.events,issues:external.issues,deadlines:allDeadlines.filter(authorized).map(row=>({...row,kind:'deadline'})),tasks,sourceStatus:{todo:taskStatus,hearing:'available'},days,calendars,culture:calendarCulture(selected,Solar),aggregationEnd:addDays(selected,6)}
   })
-  boardRoute('/ics/import',['POST'],async request=>{const body=await readBody(request);return(await calendar()).importIcs(body?.text)})
+  boardRoute('/ics/preview',['POST'],async request=>{
+    const body=await readBody(request),{ICAL}=await deps(),sourceId=String(body?.sourceId||'file-import')
+    const {records}=parseIcsPlan(body?.text,sourceId,ICAL)
+    const items=records.map(r=>{
+      const sameSource=db.prepare("SELECT id FROM schedule_event WHERE kind='external' AND source_id=? AND ical_uid=?").get(sourceId,r.uid)
+      const otherSource=db.prepare("SELECT id,source_id FROM schedule_event WHERE kind='external' AND source_id!=? AND ical_uid=?").get(sourceId,r.uid)
+      return{uid:r.uid,sourceId,title:r.title,start:r.start,allDay:r.allDay,timeZone:r.timeZone,hasRecurrence:r.hasRecurrence,exceptionCount:r.exceptionCount,status:r.status,duplicateInSource:Boolean(sameSource),duplicateOtherSource:otherSource?otherSource.source_id:null}
+    })
+    return{ok:true,preview:true,items,note:'预览零写入；仅导入勾选确认项，外部日程不会自动成为法定庭期。'}
+  })
+  boardRoute('/ics/import',['POST'],async request=>{const body=await readBody(request);return(await calendar()).importIcs(body?.text,body?.sourceId||'file-import',body?.replace===true)})
   // P01-W05（A0470）：渠道确认创建日程叶子路由——外部来源键幂等（同确认重试
   // 只落一条），真实日历校验同 /events 口径；行写入复用同一 board 服务。
   boardRoute('/events/confirm',['POST'],async request=>createEvent(db,await readBody(request)))

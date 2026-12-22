@@ -1852,3 +1852,284 @@ section('P08-W51','执行分段、财务四层、债权、工时与凭证',async
    }
  }
 })
+
+section('P08-W03', '外部日历连接与增量同步（CalDAV/Google/本地/ICS 订阅/飞书）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { EventEmitter } = await import('node:events')
+  const { createRequire } = await import('node:module')
+  const ICAL = createRequire(new URL('../runtime/package.json', import.meta.url))('ical.js')
+  const {
+    openScheduleBoardDatabase,
+    bumpCalendarVersion,
+    getCalendarVersion,
+    queryCalendarDelta,
+    issueFeedToken,
+    rotateFeedToken,
+    revokeFeedToken,
+    verifyFeedToken,
+  } = await import('../plugins/dsh-engine/schedule-links/board.js')
+  const { parseIcsPlan, createCalendarService, createCalendarConnections } = await import('../plugins/dsh-engine/schedule-links/calendar.js')
+  const {
+    cleanEventSummary,
+    validateFeishuWebhookTarget,
+    parseFeishuResponse,
+    fetchCalendarEvents,
+    findCaseLocalPath,
+    buildDailyMessage,
+    normalizeExplicitReminderDate,
+    sendDailyFeishuReminder,
+    runLarkCli,
+  } = await import('../plugins/dsh-engine/schedule-links/feishu.js')
+
+  const rig = await absorbRig({ plugins: ['schedule-links', 'workspace'] })
+  const tempRoot = mkdtempSync(join(rig.root, 'p08-w03-'))
+  let db
+  try {
+    db = openScheduleBoardDatabase(join(tempRoot, 'board.db'))
+
+    // 1. A0537: Incremental cursor (calendarVersion / unchanged / remove-out-of-window / scope change / stale fullSnapshot / restart persistence)
+    const v0 = getCalendarVersion(db)
+    assert.equal(v0, 0)
+    for (let i = 1; i <= 5; i++) {
+      const id = `ev-${i}`
+      db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,status,case_id) VALUES(?,?,?,0,1,1,'event','queued',?)")
+        .run(id, `日程${i}`, `2026-12-1${i}T09:00:00+08:00`, i <= 3 ? 'c1' : 'c2')
+      bumpCalendarVersion(db, { eventId: id, kind: 'event', deleted: false })
+    }
+    const base = queryCalendarDelta(db, { from: '2026-12-01', to: '2026-12-31', afterVersion: null })
+    assert.equal(base.fullSnapshot, true)
+    assert.equal(base.upserts.length, 5)
+    assert.equal(base.nextVersion, 5)
+
+    // Repeat same afterVersion -> unchanged:true
+    const same = queryCalendarDelta(db, { from: '2026-12-01', to: '2026-12-31', afterVersion: 5 })
+    assert.equal(same.unchanged, true)
+    assert.equal(same.upserts.length, 0)
+
+    // Move ev-1 out of query window -> removedIds contains ev-1
+    db.prepare("UPDATE schedule_event SET start='2027-02-01T09:00:00+08:00', revision=revision+1 WHERE id='ev-1'").run()
+    bumpCalendarVersion(db, { eventId: 'ev-1', kind: 'event', deleted: false })
+    // Cancel ev-2 -> removedIds contains ev-2
+    db.prepare("UPDATE schedule_event SET status='cancelled', revision=revision+1 WHERE id='ev-2'").run()
+    bumpCalendarVersion(db, { eventId: 'ev-2', kind: 'event', deleted: true })
+    // Update ev-3 -> upserts contains ev-3
+    db.prepare("UPDATE schedule_event SET title='改期日程3', revision=revision+1 WHERE id='ev-3'").run()
+    bumpCalendarVersion(db, { eventId: 'ev-3', kind: 'event', deleted: false })
+    const delta = queryCalendarDelta(db, { from: '2026-12-01', to: '2026-12-31', afterVersion: 5 })
+    assert.equal(delta.fullSnapshot, false)
+    assert.ok(delta.removedIds.includes('ev-1'))
+    assert.ok(delta.removedIds.includes('ev-2'))
+    assert.ok(delta.upserts.some(u => u.id === 'ev-3' && u.title === '改期日程3'))
+
+    // Filter/scope change with same version -> forces fullSnapshot & clearCache on scope change
+    const scopeDelta = queryCalendarDelta(db, { from: '2026-12-01', to: '2026-12-31', afterVersion: 8, scopeKey: 's2', lastScopeKey: 's1', authorizedCaseIds: new Set(['c1']) })
+    assert.equal(scopeDelta.fullSnapshot, true)
+    assert.equal(scopeDelta.clearCache, true)
+    assert.ok(scopeDelta.upserts.every(u => u.caseId === 'c1'))
+
+    // Stale cursor (version > 10 and afterVersion < current/2) -> fullSnapshot
+    for (let k = 0; k < 6; k++) bumpCalendarVersion(db, { eventId: 'ev-4', kind: 'event', deleted: false })
+    const stale = queryCalendarDelta(db, { from: '2026-12-01', to: '2026-12-31', afterVersion: 1 })
+    assert.equal(stale.fullSnapshot, true)
+
+    // Restart persistence: calendarVersion does NOT regress
+    const vBefore = getCalendarVersion(db)
+    db.close()
+    db = openScheduleBoardDatabase(join(tempRoot, 'board.db'))
+    assert.equal(getCalendarVersion(db), vBefore)
+
+    // 2. A0430: Feed token issue / verify / rotate / revoke / expiry
+    const f1 = issueFeedToken(db, { owner: 'u1', scope: 'c1', ttlDays: 90 })
+    assert.equal(verifyFeedToken(db, f1.token, { requiredScope: 'c1' }).ok, true)
+    assert.equal(verifyFeedToken(db, f1.token, { requiredScope: 'c2' }).code, 'feed_scope_denied')
+    assert.equal(verifyFeedToken(db, 'bad-tok').code, 'feed_token_invalid')
+    assert.equal(verifyFeedToken(db, f1.token, { nowMs: Date.now() + 100 * 86_400_000 }).code, 'feed_token_expired')
+    const f2 = rotateFeedToken(db, { owner: 'u1', scope: 'c1', ttlDays: 90 })
+    assert.equal(verifyFeedToken(db, f1.token).code, 'feed_token_revoked')
+    assert.equal(verifyFeedToken(db, f2.token).ok, true)
+    assert.equal(revokeFeedToken(db, f2.token).revoked, true)
+    assert.equal(verifyFeedToken(db, f2.token).code, 'feed_token_revoked')
+    assert.ok(f1.offlineNote.includes('离线'))
+
+    // 3. G040: Pure ICS preview (zero writes) + dedup + recurrence/exception/all-day/timezone + cancel
+    const icsText = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Test//Test//EN',
+      'BEGIN:VEVENT',
+      'UID:uid-allday',
+      'DTSTART;VALUE=DATE:20261220',
+      'SUMMARY:全天中文庭期',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:uid-recur',
+      'DTSTART;TZID=Asia/Shanghai:20261221T090000',
+      'RRULE:FREQ=WEEKLY;COUNT=2',
+      'SUMMARY:重复开庭',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:uid-recur',
+      'RECURRENCE-ID;TZID=Asia/Shanghai:20261228T090000',
+      'DTSTART;TZID=Asia/Shanghai:20261229T100000',
+      'SUMMARY:重复开庭例外',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n')
+    const countBefore = db.prepare("SELECT COUNT(*) n FROM schedule_event WHERE kind='external'").get().n
+    const plan = parseIcsPlan(icsText, 'src-1', ICAL)
+    assert.equal(plan.records.length, 2)
+    assert.equal(plan.records.find(r => r.uid === 'uid-allday').allDay, true)
+    assert.equal(plan.records.find(r => r.uid === 'uid-recur').exceptionCount, 1)
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM schedule_event WHERE kind='external'").get().n, countBefore)
+
+    const calSvc = createCalendarService({ db, hearings: { get: () => null }, ICAL })
+    const imp1 = calSvc.importIcs(icsText, 'src-1', false)
+    assert.equal(imp1.created, 2)
+    const imp2 = calSvc.importIcs(icsText, 'src-1', false)
+    assert.equal(imp2.created, 0)
+    assert.equal(imp2.unchanged, 2)
+
+    // 4. A0566: Calendar connections (google / feishu-cli / caldav M21 deny & 401 auth failure)
+    const mem = new Map()
+    const kc = { get: async k => mem.get(k), set: async (k, v) => { mem.set(k, v) } }
+    const conns = createCalendarConnections({
+      db,
+      hearings: { get: () => null },
+      calendar: calSvc,
+      dav: { propfind: async opts => { await opts.fetch(opts.url); return [] }, calendarQuery: async () => [] },
+      keychain: kc,
+      authorize: async () => ({ ok: true }),
+      assertOutbound: host => { if (host === 'denied.invalid') throw new Error('m21_blocked') },
+      fetch: async () => new Response('unauthorized', { status: 401 }),
+    })
+    await assert.rejects(conns.connect({ kind: 'caldav', name: 'bad', url: 'https://denied.invalid/dav', password: 'pw' }), e => e.code === 'calendar_outbound_denied')
+    await assert.rejects(conns.connect({ kind: 'caldav', name: 'auth401', url: 'https://auth401.invalid/dav', password: 'pw' }), e => e.code === 'calendar_remote_auth_failed')
+    const gConn = await conns.connect({ kind: 'google', name: 'Google 主历', connectionId: 'gw-1', calendarIds: ['primary'] })
+    assert.equal(gConn.connection.kind, 'google')
+    assert.ok(!JSON.stringify(gConn).includes('secret'))
+    const gPlan = await conns.sync({ id: gConn.connection.id, previewOnly: true, plan: { toAdd: ['a'], toUpdate: [], toCancel: [] } })
+    assert.equal(gPlan.plan.sendUpdates, 'all')
+    const fConn = await conns.connect({ kind: 'feishu-cli', name: '飞书日历', profile: 'default' })
+    assert.equal(fConn.connection.kind, 'feishu-cli')
+
+    // 5. A0492: Feishu calendar mapping, 501 paginated case pool, mutually-contained candidates, 9:13 daily dedup, bare YYYY-MM excluded, timeout -> unknown
+    assert.equal(cleanEventSummary('张三案件开庭'), '张三')
+    assert.equal(normalizeExplicitReminderDate('2026-12'), null)
+    assert.equal(normalizeExplicitReminderDate('2026-12-25'), '2026-12-25')
+    assert.throws(() => validateFeishuWebhookTarget('http://open.feishu.cn/open-apis/bot/v2/hook/abc'), e => e.code === 'feishu_webhook_https_required')
+    const secretUrl = 'https://open.feishu.cn/open-apis/bot/v2/hook/super-secret-token'
+    assert.ok(validateFeishuWebhookTarget(secretUrl))
+    const errRes = parseFeishuResponse(200, JSON.stringify({ code: 19001, msg: secretUrl }), secretUrl)
+    assert.equal(errRes.ok, false)
+    assert.ok(!errRes.error.includes('super-secret-token'))
+
+    const feishuEv = await fetchCalendarEvents('lark-cli', '2026-12-01', '2026-12-31', {
+      runCli: async () => ({
+        ok: true,
+        status: 'ok',
+        data: {
+          data: [
+            { event_id: 'fe-1', summary: '跨时区庭审', start_time: { datetime: '2026-12-25T10:00:00+08:00', timezone: 'Asia/Shanghai' }, end_time: { datetime: '2026-12-25T11:00:00+08:00' } },
+            { event_id: 'fe-2', summary: '全天休假', start_time: { date: '2026-12-26' } },
+          ],
+        },
+      }),
+    })
+    assert.equal(feishuEv.events.length, 2)
+    assert.equal(feishuEv.events[0].timeZone, 'Asia/Shanghai')
+    assert.equal(feishuEv.events[0].requiresCourtNoticeConfirmation, true)
+    assert.equal(feishuEv.events[1].allDay, true)
+
+    // Paginated 501st hit + two mutually-contained names + out-of-bounds path blocked
+    const safeRoot = join(tempRoot, 'safe-cases')
+    const realCaseDir = join(safeRoot, 'case-501')
+    mkdirSync(realCaseDir, { recursive: true })
+    const pool = await findCaseLocalPath({ feishuEnabled: true, appToken: 'app', casesTableId: 'tbl' }, '张三诉李四', {
+      allowedRoots: [safeRoot],
+      apiCall: async (_m, path) => {
+        if (!path.includes('page_token=')) {
+          return {
+            ok: true,
+            data: {
+              data: {
+                has_more: true,
+                page_token: 'p2',
+                items: [
+                  { record_id: 'r1', fields: { '案件名称': '张三', '本地路径': '/outside/not-allowed' } },
+                  ...Array.from({ length: 499 }, (_, idx) => ({ record_id: `pad-${idx}`, fields: { '案件名称': `无关案${idx}` } })),
+                ],
+              },
+            },
+          }
+        }
+        return {
+          ok: true,
+          data: {
+            data: {
+              has_more: false,
+              items: [{ record_id: 'r501', fields: { '案件名称': '张三诉李四', '本地路径': realCaseDir } }],
+            },
+          },
+        }
+      },
+    })
+    assert.equal(pool.totalScanned, 501)
+    assert.equal(pool.candidates.length, 2)
+    assert.equal(pool.candidates[0].importable, false)
+    assert.equal(pool.candidates[1].importable, true)
+
+    // CLI timeout kills child and reports status='unknown'
+    let killed = false
+    const timedOut = await runLarkCli('fake', [], {
+      timeoutMs: 30,
+      spawnFn: () => {
+        const ee = new EventEmitter()
+        ee.stdout = new EventEmitter()
+        ee.stderr = new EventEmitter()
+        ee.kill = () => { killed = true }
+        return ee
+      },
+    })
+    assert.equal(timedOut.status, 'unknown')
+    assert.equal(killed, true)
+
+    // Daily reminder: groups by caseId (same caseName different IDs kept separate!), excludes bare YYYY-MM, sends once at 09:13
+    const built = buildDailyMessage([
+      { caseId: 'cA', caseName: '同名案', date: '2026-12-25', kind: '开庭', content: 'A庭' },
+      { caseId: 'cB', caseName: '同名案', date: '2026-12-25', kind: '开庭', content: 'B庭' },
+      { caseId: 'cC', caseName: '模糊年月案', date: '2026-12', kind: '待核' },
+    ])
+    assert.equal(built.groupCount, 2)
+    assert.equal(built.itemCount, 2)
+
+    await kc.set('feishu.webhook.v1', secretUrl)
+    const sent1 = await sendDailyFeishuReminder({
+      db, today: '2026-12-25', nowTime: '09:13', targetTime: '09:00', keychain: kc,
+      items: [{ caseId: 'cA', caseName: '案A', date: '2026-12-25', kind: '开庭', content: '一审' }],
+      fetchFn: async () => new Response(JSON.stringify({ code: 0 }), { status: 200 }),
+    })
+    assert.equal(sent1.status, 'sent')
+    const sent2 = await sendDailyFeishuReminder({
+      db, today: '2026-12-25', nowTime: '09:15', targetTime: '09:00', keychain: kc,
+      items: [{ caseId: 'cA', caseName: '案A', date: '2026-12-25', kind: '开庭', content: '一审' }],
+      fetchFn: async () => { throw new Error('must_not_send_twice') },
+    })
+    assert.equal(sent2.skipped, true)
+
+    // 6. Verify host assets, channels, preload, and rebuilt client bundle
+    const channelsSrc = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8')
+    assert.ok(channelsSrc.includes("'local-calendar:list'"))
+    assert.ok(channelsSrc.includes("'local-calendar:read-window'"))
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/schedule-links/client/schedule-client.js'), 'utf8')
+    assert.match(clientBundle, /calendar-feed\/issue/)
+    assert.match(clientBundle, /feishu-cli/)
+    assert.match(clientBundle, /require\(["']react["']\)/)
+  } finally {
+    try { db?.close() } catch {}
+    rmSync(tempRoot, { recursive: true, force: true })
+    await rig.close()
+  }
+})

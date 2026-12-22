@@ -96,6 +96,8 @@ export interface DsGuiApi {
 
   // ---- workspace + files --------------------------------------------------
   pickWorkspaceDirectory(defaultPath?: string): Promise<unknown>;
+  listLocalCalendars(): Promise<unknown>;
+  readLocalCalendarWindow(input: { calendarId?: string; from: string; to: string }): Promise<unknown>;
   listWorkspaceDirectory(options: unknown): Promise<unknown>;
   resolveWorkspaceFile(options: unknown): Promise<unknown>;
   readWorkspaceFile(options: unknown): Promise<unknown>;
@@ -308,6 +310,8 @@ const api: DsGuiApi = {
   onClawChannelActivity: (handler) => subscribe('claw:channel-activity', handler),
 
   pickWorkspaceDirectory: (defaultPath) => invoke('workspace:pick-directory', defaultPath),
+  listLocalCalendars: () => invoke('local-calendar:list'),
+  readLocalCalendarWindow: (input) => invoke('local-calendar:read-window', input),
   listWorkspaceDirectory: (options) => invoke('file:list-workspace-directory', options),
   resolveWorkspaceFile: (options) => invoke('file:resolve-workspace', options),
   readWorkspaceFile: (options) => invoke('file:read-workspace', options),

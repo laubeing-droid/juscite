@@ -1089,6 +1089,22 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     if (shared) { await sendDshPluginResponse(res, shared); return; }
   }
 
+  // P08-W03 (A0430): exact GET /api/juscite-schedule-links/calendar-feed/content bypasses Bearer
+  // and delegates capability feed-token verification straight into schedule-links.
+  if (req.method === 'GET' && url.pathname === '/api/juscite-schedule-links/calendar-feed/content') {
+    const feedRoute = ctx.dshPluginApi?.connectionResolve('/api/juscite-schedule-links/calendar-feed/content');
+    if (!feedRoute) {
+      sendJson(res, 503, { code: 'calendar_feed_unavailable', message: 'calendar feed unavailable' });
+      return;
+    }
+    const feedResponse = await feedRoute.fetch(new Request('http://127.0.0.1' + url.pathname + url.search, {
+      method: 'GET',
+      headers: { 'cache-control': 'no-store' },
+    }));
+    await sendDshPluginResponse(res, feedResponse instanceof Response ? feedResponse : Response.json({ ok: false, code: 'calendar_feed_unavailable' }, { status: 503 }));
+    return;
+  }
+
   let verifiedIdentity: { principalId?: string; identityRequired?: boolean } | undefined;
   if (ctx.authorizeRequest && isAuthorized(ctx, req.headers)) {
     const denial = await ctx.authorizeRequest(req, (identity) => { verifiedIdentity = identity; });

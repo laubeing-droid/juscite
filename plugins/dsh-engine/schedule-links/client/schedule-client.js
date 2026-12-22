@@ -692,7 +692,7 @@ function CalendarConnections({ close }) {
           setForm(blank());
         }, "\u8FDE\u63A5\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u9009\u62E9\u65E5\u5386\u5E76\u540C\u6B65");
       } },
-      h("label", null, "\u63A5\u5165\u65B9\u5F0F", h("select", { "aria-label": "\u63A5\u5165\u65B9\u5F0F", value: form.kind, onChange: (event) => field("kind", event.target.value) }, h("option", { value: "ics" }, "\u65E5\u5386\u8BA2\u9605\u94FE\u63A5\uFF08ICS\uFF0C\u53EA\u8BFB\uFF09"), h("option", { value: "caldav" }, "CalDAV \u8D26\u6237"))),
+      h("label", null, "\u63A5\u5165\u65B9\u5F0F", h("select", { "aria-label": "\u63A5\u5165\u65B9\u5F0F", value: form.kind, onChange: (event) => field("kind", event.target.value) }, h("option", { value: "ics" }, "\u65E5\u5386\u8BA2\u9605\u94FE\u63A5\uFF08ICS\uFF0C\u53EA\u8BFB\uFF09"), h("option", { value: "caldav" }, "CalDAV \u8D26\u6237"), h("option", { value: "google" }, "Google \u65E5\u5386\uFF08\u7ECF\u5DF2\u8FDE\u63A5\u7684 Google Workspace\uFF09"), h("option", { value: "feishu-cli" }, "\u98DE\u4E66 CLI"))),
       ...[["name", "\u663E\u793A\u540D\u79F0", "text", true], ["url", "\u65E5\u5386\u94FE\u63A5 / \u8D26\u6237\u6216\u96C6\u5408\u5730\u5740", "url", true], ["username", "\u7528\u6237\u540D\uFF08\u53EF\u7559\u7A7A\uFF09", "text", false], ["password", "\u5E94\u7528\u4E13\u7528\u5BC6\u7801 / \u6388\u6743\u7801\uFF08\u53EF\u7559\u7A7A\uFF09", visible ? "text" : "password", false]].map(([key, label, type, required]) => h(Field, { key, label, type, required, value: form[key], autoComplete: key === "password" ? "new-password" : "off", onChange: (event) => field(key, event.target.value) })),
       h("label", { className: "inline" }, h("input", { type: "checkbox", checked: visible, onChange: (event) => setVisible(event.target.checked) }), "\u663E\u793A\u672C\u6B21\u586B\u5199\u7684\u5BC6\u7801"),
       h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy }, busy ? "\u6B63\u5728\u5904\u7406\u2026" : "\u4FDD\u5B58\u5E76\u53D1\u73B0\u65E5\u5386")
@@ -722,7 +722,29 @@ function CalendarConnections({ close }) {
         }, "\u5DF2\u65AD\u5F00\u8FDE\u63A5\uFF0C\u672C\u673A\u5EAD\u671F\u4FDD\u7559");
       }, { disabled: busy }))
     )),
-    result && h("section", { "aria-label": "\u540C\u6B65\u7ED3\u679C" }, h("h3", null, result.skipped ? "\u672A\u9009\u62E9\u63A5\u5165\u65E5\u5386\uFF0C\u672A\u8FDB\u884C\u8054\u7F51\u540C\u6B65" : result.complete ? "\u672C\u8F6E\u540C\u6B65\u5B8C\u6210" : "\u5B58\u5728\u51B2\u7A81\uFF0C\u672A\u8986\u76D6\u51B2\u7A81\u5EAD\u671F"), h("p", null, `\u5916\u90E8\u5BFC\u5165 ${result.imported ?? result.created ?? 0} \u9879 \xB7 \u63A8\u9001 ${result.pushed || 0} \u9879 \xB7 \u56DE\u5199 ${result.pulled || 0} \u9879`), result.conflicts?.length > 0 && h("ul", null, result.conflicts.map((item) => h("li", { key: item.id }, item.id + " \xB7 " + ({ both_changed: "\u672C\u673A\u4E0E\u8FDC\u7AEF\u5747\u6709\u4FEE\u6539\uFF0C\u4FDD\u7559\u53CC\u65B9\u5185\u5BB9", remote_changed_during_write: "\u5199\u5165\u524D\u8FDC\u7AEF\u518D\u6B21\u4FEE\u6539\uFF0C\u672A\u8986\u76D6", remote_deleted_local_changed: "\u8FDC\u7AEF\u5220\u9664\u800C\u672C\u673A\u6709\u4FEE\u6539\uFF0C\u672A\u81EA\u52A8\u53D6\u6D88", etag_unavailable: "\u8FDC\u7AEF\u7F3A\u5C11\u5E76\u53D1\u7248\u672C\uFF0C\u672A\u5F3A\u884C\u5199\u5165", no_synchronization_baseline: "\u7F3A\u5C11\u53EF\u6838\u5BF9\u7684\u540C\u6B65\u57FA\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u4E24\u7AEF\u8BB0\u5F55" }[item.reason] || "\u9700\u8981\u4EBA\u5DE5\u6838\u5BF9")))))
+    result && h("section", { "aria-label": "\u540C\u6B65\u7ED3\u679C" }, h("h3", null, result.skipped ? "\u672A\u9009\u62E9\u63A5\u5165\u65E5\u5386\uFF0C\u672A\u8FDB\u884C\u8054\u7F51\u540C\u6B65" : result.complete ? "\u672C\u8F6E\u540C\u6B65\u5B8C\u6210" : "\u5B58\u5728\u51B2\u7A81\uFF0C\u672A\u8986\u76D6\u51B2\u7A81\u5EAD\u671F"), h("p", null, `\u5916\u90E8\u5BFC\u5165 ${result.imported ?? result.created ?? 0} \u9879 \xB7 \u63A8\u9001 ${result.pushed || 0} \u9879 \xB7 \u56DE\u5199 ${result.pulled || 0} \u9879`), result.conflicts?.length > 0 && h("ul", null, result.conflicts.map((item) => h("li", { key: item.id }, item.id + " \xB7 " + ({ both_changed: "\u672C\u673A\u4E0E\u8FDC\u7AEF\u5747\u6709\u4FEE\u6539\uFF0C\u4FDD\u7559\u53CC\u65B9\u5185\u5BB9", remote_changed_during_write: "\u5199\u5165\u524D\u8FDC\u7AEF\u518D\u6B21\u4FEE\u6539\uFF0C\u672A\u8986\u76D6", remote_deleted_local_changed: "\u8FDC\u7AEF\u5220\u9664\u800C\u672C\u673A\u6709\u4FEE\u6539\uFF0C\u672A\u81EA\u52A8\u53D6\u6D88", etag_unavailable: "\u8FDC\u7AEF\u7F3A\u5C11\u5E76\u53D1\u7248\u672C\uFF0C\u672A\u5F3A\u884C\u5199\u5165", no_synchronization_baseline: "\u7F3A\u5C11\u53EF\u6838\u5BF9\u7684\u540C\u6B65\u57FA\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u4E24\u7AEF\u8BB0\u5F55" }[item.reason] || "\u9700\u8981\u4EBA\u5DE5\u6838\u5BF9"))))),
+    h(
+      "section",
+      { "aria-label": "\u53EA\u8BFB ICS \u8BA2\u9605\u4E0E\u672C\u5730\u5BFC\u5165", style: { marginTop: 12, borderTop: "1px solid var(--ds-border)", paddingTop: 10 } },
+      h("h3", null, "\u5BF9\u5916\u53EA\u8BFB ICS \u8BA2\u9605"),
+      h("p", { className: "muted" }, "\u5E94\u7528\u5173\u95ED\u65F6\u8BA2\u9605\u6E90\u79BB\u7EBF\uFF0C\u4E0D\u63D0\u4F9B\u4E91\u7AEF\u5E38\u9A7B\u3002\u91CD\u7B7E\u540E\u65E7\u94FE\u63A5\u7ACB\u5373\u5931\u6548\u3002\u8FDC\u7AEF\u6539\u52A8\u5C06\u901A\u77E5\u53C2\u4E0E\u8005\uFF08sendUpdates=all\uFF09\uFF0C\u540C\u6B65\u524D\u8BF7\u6838\u5BF9\u8BA1\u5212\u9884\u89C8\u3002"),
+      h(
+        "div",
+        { className: "juscite-schedule-actions" },
+        button("\u7B7E\u53D1\u8BA2\u9605", () => {
+          void run(async () => {
+            const f = await request("/calendar-feed/issue", { scope: "all" });
+            setNotice("\u8BA2\u9605\u8DEF\u5F84\uFF08\u4EC5\u663E\u793A\u4E00\u6B21\uFF09\uFF1A" + f.path);
+          }, "");
+        }, { disabled: busy }),
+        button("\u91CD\u7B7E\u8BA2\u9605", () => {
+          void run(async () => {
+            const f = await request("/calendar-feed/rotate", { scope: "all" });
+            setNotice("\u65E7\u94FE\u63A5\u5DF2\u5931\u6548\uFF1B\u65B0\u8BA2\u9605\u8DEF\u5F84\uFF08\u4EC5\u663E\u793A\u4E00\u6B21\uFF09\uFF1A" + f.path);
+          }, "");
+        }, { disabled: busy })
+      )
+    )
   );
 }
 function HearingCalendarPage({ navigationTarget, onNavigateApplication } = {}) {

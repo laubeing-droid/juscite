@@ -23,6 +23,7 @@
     "calendar-data.js",
     "period.js",
     "calendar.js",
+    "feishu.js",
     "client",
     "vendor",
     "cordis.patch.yml",

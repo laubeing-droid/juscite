@@ -61,6 +61,8 @@ export const INVOKE_CHANNELS = [
   'claw:im-install:qrcode',
   'claw:im-install:poll',
   'workspace:pick-directory',
+  'local-calendar:list',
+  'local-calendar:read-window',
   'skill:list',
   'skill:read-file',
   'skill:save-file',

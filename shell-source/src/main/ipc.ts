@@ -15,6 +15,7 @@
  */
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type Session } from 'electron';
 import { startMcpOauthLoopback,cancelMcpOauthLoopback,type McpLoopback } from './mcp-oauth-loopback';
+import { listLocalCalendars, readLocalCalendarWindow } from './local-calendar.js';
 import { installFlint, matchesFlint, type FlintResources } from './flint-chart.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -909,6 +910,19 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // with files already on disk. Error discipline: family handlers catch and
   // return `{ok:false, message}` (the contract's failure branch) instead of
   // throwing; the path guard still rejects escapes inside.
+  put('local-calendar:list', async () => listLocalCalendars());
+  put('local-calendar:read-window', async (payload) => {
+    const input = (payload && typeof payload === 'object' ? payload : {}) as { calendarId?: unknown; from?: unknown; to?: unknown };
+    if (typeof input.from !== 'string' || typeof input.to !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.from) || !/^\d{4}-\d{2}-\d{2}$/.test(input.to)) {
+      throw new Error('local_calendar_invalid_window');
+    }
+    return readLocalCalendarWindow({
+      ...(typeof input.calendarId === 'string' && input.calendarId ? { calendarId: input.calendarId } : {}),
+      from: input.from,
+      to: input.to,
+    });
+  });
+
   put('workspace:pick-directory', async (payload) => {
     const win = ctx.getMainWindow();
     // renderer 只能从存活窗口发 IPC，getMainWindow 的 null 分支在此不可达（基线类型收窄）。

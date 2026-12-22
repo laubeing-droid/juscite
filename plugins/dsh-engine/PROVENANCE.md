@@ -5894,3 +5894,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **C085（负向）**：未接入厂商 OIDC/云账号/积分/激活/远程技能市场。
 - **接线修改**：`plugins/dsh-engine/workspace/index.js`（装配 `ssoService` 与 `resourceOtp`）、`plugins/dsh-engine/workspace/sharing.js`（`share-public` 精确分派，共享关闭仍 404）、`runtime/src/server/http-server.ts`（`shareDelegateFor` 追加 `/sso/authorize`、`/sso/callback`、`/otp/request`、`/otp/verify` 4 条精确公开路径；注：实际 `shareDelegateFor` 位于 `http-server.ts` 而非 `serve-entry.ts`）、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（追加 `ExternalIdentityPanel` 与 `ResourceOtpPanel` 并重建 `client/index.js`）、`probes/absorb-P14.suite.mjs`。
 - 未验证边界：真实 8 家 OAuth/OIDC 与微信/飞书生产账号端到端、真实邮件/短信网关投递、Electron 桌面端 UI 实机操作均为 `NOT_RUN`。
+
+## P08-W03 外部日历连接与增量同步（CalDAV/Google/本地/ICS 订阅/飞书）
+
+- 角色与成员：A0566（主项）、A0430、A0492、A0537、G040（并入差异）；共享组 P08，拥有者 schedule-links。
+- 来源与许可（按 #60 业主令 01:19 直接使用并如实登记，不得把非商业/AGPL 改标 MIT）：
+  - **case-board**（**PolyForm-Noncommercial-1.0.0**；`2-观察/case-ref/20261206_克隆/case-board`）：`src-tauri/src/feishu.rs`（`lark_cli_api`/`fetch_calendar_events`/`clean_event_summary`/`find_case_local_path`）与 `src-tauri/src/feishu_reminder.rs`（`build_message`/`parse_feishu_response`/`validate_feishu_webhook_target`/`should_send`）→ 转写改造为 `plugins/dsh-engine/schedule-links/feishu.js`（不强制 `LARK_CLI_NO_PROXY=1`、保完整时刻/时区/`allDay`/`remoteID`、案件池分页读全量返回所有候选、禁自动导入越界或不存在路径、按 `caseId` 分组、排除无明示日的 `YYYY-MM`、CLI 超时杀进程记 `unknown`、webhook 脱敏且凭据入 keychain）。
+  - **element-templatesHybridSystem**（MIT/含 2026-11-29 附加声明注记；`reminders/api/calendar_feed_api.py`）：语义转写为 `plugins/dsh-engine/schedule-links/board.js` 的 `calendar_feed_tokens` 表与签发/重签/撤销/内容 4 路由（`GET /calendar-feed/content` 经 `runtime/src/server/http-server.ts` 精确无 Bearer 委托校验）。
+  - **court-directory-org**（AGPL-3.0；`CalendarService.java:957-995`）：仅参考 `knownVersion`/`unchanged`/`truncated` 契约语义，落到 `board.js` 的 `schedule_meta` `calendar_version` 持久游标、`audit_events` version 快照与 `GET /calendar/delta`。
+  - **mike**（MIT；`googleWorkspaceApi.ts`）：沿用 `P14-W50` 已建 `plugins/dsh-engine/workspace/google-workspace.js`，本包在 `calendar.js` 扩 `google` 与 `feishu-cli` 连接类型及预览计划摘要（不存 token）。
+- 本包改动文件：
+  - 新增：`plugins/dsh-engine/schedule-links/feishu.js`、`shell-source/src/main/local-calendar.ts`
+  - 修改：`plugins/dsh-engine/schedule-links/{board.js,calendar.js,package.json,client/schedule-client-source.js}`、`runtime/src/server/http-server.ts`、`shell-source/src/{shared/channels.ts,preload/index.ts,main/ipc.ts}`、`probes/absorb-P08.suite.mjs`
+  - 生成物：`plugins/dsh-engine/schedule-links/client/schedule-client.js`（经 `build-dsh-client.mjs` 构建，React external）
