@@ -84,7 +84,7 @@ import {
 } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { dirname, extname, join, relative } from 'node:path'
+import { dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -104,6 +104,11 @@ import { mountIncomingNotices } from './incoming-notices.js'
 import { mountCourtFiling } from './court-filing.js'
 import { mountAssignments } from './assignments.js'
 import { mountEnforcement } from './enforcement.js'
+// P12-W51（A0605/A0610/A0595/A0658/U0279）：案件绑定问答、产出版本链、路由确认、庭审模拟与分析框架校验。
+import { mountCaseQa } from './case-qa.js'
+import { mountProjectRouting } from './project-routing.js'
+import { mountSimulation } from './simulation.js'
+import { mountReasoning } from './case-reasoning.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
 // 投影标记（analysis.js 本包追加的两个纯函数）。
 import { createSelectedMaterials } from './selected-materials.js'
@@ -385,6 +390,25 @@ export function apply(ctx, config) {
   mountCourtFiling(ctx, { dataDir, keychain: ctx.keychain, defineTool })
   mountAssignments(ctx, registry)
   mountEnforcement(ctx, registry, { businessRequest })
+  // P12-W51：挂载案件问答/版本链、项目路由确认、方法论框架校验与庭审模拟（无工具侧会话经 businessRequest）。
+  const createSideThread = async ({ caseId, toolPolicy = 'none', roleSlug = '', stage = '' } = {}) => {
+    try {
+      const res = await businessRequest('/v1/threads', { method: 'POST', body: { caseId, toolPolicy, title: `庭审模拟·${stage}·${roleSlug}` } })
+      const tid = res?.thread?.id || res?.threadId || res?.id
+      if (tid) return { threadId: String(tid) }
+    } catch { /* runtime 侧会话不可用时回退本地隔离标记 ID（不假称已建云会话） */ }
+    return { threadId: `local_sim_${caseId}_${stage}_${roleSlug}` }
+  }
+  mountCaseQa(ctx, registry)
+  mountProjectRouting(ctx, registry)
+  mountReasoning(ctx, registry)
+  const simAssetsCandidate = resolve(dirname(fileURLToPath(import.meta.url)), '../../../packaging/assets-src/skills')
+  mountSimulation(ctx, registry, {
+    evidenceStore,
+    createSideThread,
+    assetsDir: process.env.JUSCITE_BUILD_REPO ? join(process.env.JUSCITE_BUILD_REPO, 'packaging/assets-src/skills') : simAssetsCandidate,
+    memoryPolicyReady: false,
+  })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{

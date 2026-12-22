@@ -8158,4 +8158,53 @@ const ContactImportWizard = createContactImportWizard(React)
         j.status === 'running' && button('取消', () => call('/court-filing/jobs/cancel', { id: j.id }).then(load))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel }
+  /* ── P12-W51（A0605/A0610/A0595/A0658）：案件绑定问答、产出版本链、路由确认卡与庭审模拟面板 ── */
+  function CaseQaPanel({ caseId, threads = [], coverage = null, onNewQa, onClear } = {}) {
+    return h('section', { 'data-p12-w51-case-qa': true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+      h('h4', null, `案件绑定问答 · ${caseId || ''}`),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 } },
+        button('发起新问答', () => onNewQa?.(caseId)),
+        button('清除本案问答映射', () => onClear?.(caseId))),
+      coverage && h('div', { 'data-coverage-summary': true, style: { fontSize: 12 } },
+        `已覆盖 ${coverage.included ?? 0} · 未覆盖 ${coverage.truncatedUnread ?? 0} · 首块节选：${coverage.firstTruncated ? '是' : '否'} · OCR 部分：${(coverage.partial || []).length} · 过期：${(coverage.stale || []).length}`),
+      h('ul', null, threads.map((t) => h('li', { key: t.threadId || t.id }, `${t.threadId}（引用 ${(t.selectedRefs || []).length} 条）`))))
+  }
+  function OutputsChainPanel({ outputs = [], onSupersede, onAdopt } = {}) {
+    return h('section', { 'data-p12-w51-outputs-chain': true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+      h('h4', null, '技能产出版本链'),
+      outputs.length === 0
+        ? h('p', null, '暂无技能产出记录。')
+        : h('ul', null, outputs.map((o) => h('li', { key: o.id, 'data-output-depth': o.depth },
+          h('strong', null, `[${o.chainKind} · d${o.depth}] ${o.skillName}@${o.skillVersion}`),
+          h('span', { style: { marginLeft: 8, fontSize: 12 } }, `doc:${o.docId}@r${o.docRevision} · ${o.superseded ? '已作废（保留引用）' : o.confirmState}`),
+          h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+            !o.superseded && button('作废', () => onSupersede?.(o.id)),
+            button('采纳', () => onAdopt?.(o.id)))))))
+  }
+  function RoutingConfirmCard({ candidates = [], fixedCaseId = '', onConfirm, onReject } = {}) {
+    if (fixedCaseId) {
+      return h('div', { 'data-p12-w51-routing-fixed': true, style: { fontSize: 12, padding: 6 } }, `本会话已绑定案件：${fixedCaseId}`)
+    }
+    return h('div', { 'data-p12-w51-routing-card': true, role: 'region', 'aria-label': '案件路由确认', style: { border: `1px solid ${color.border}`, padding: 8, borderRadius: 6 } },
+      h('strong', null, '请确认是否绑定候选案件（未确认前不会注入候选案材料）：'),
+      h('ul', null, candidates.slice(0, 5).map((c) => h('li', { key: c.caseId, style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 } },
+        h('span', null, `${c.caseNo || c.caseId} · ${c.party || '—'} · 分数 ${c.score}（${(c.matchedFields || []).join(',')}）`),
+        button('确认绑定', () => onConfirm?.(c.caseId)),
+        button('拒绝', () => onReject?.(c.caseId))))))
+  }
+  function SimulationPanel({ assets = [], sessions = [], onInstall, onStart, onPause, onResume, onEnd } = {}) {
+    return h('section', { 'data-p12-w51-simulation': true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+      h('h4', null, '庭审三角色模拟（私密模拟隔离面未就绪，仅禁工具）'),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 } },
+        button('安装三角色预设', () => onInstall?.()),
+        ['courtroom-plaintiff', 'courtroom-judge', 'courtroom-defendant'].map((slug) =>
+          button(`启动 ${slug}`, () => onStart?.({ roleSlug: slug, stage: '举证质证' })))),
+      h('div', { style: { fontSize: 12 } }, `已安装角色：${assets.map((a) => `${a.slug}${a.customized ? '(已自定义跳过覆盖)' : ''}`).join('、') || '无'}`),
+      h('ul', null, sessions.map((s) => h('li', { key: s.id },
+        `${s.stage} · ${s.roleSlug} · ${s.status}（可见 ${(s.visibleRefs || []).length} 条）`,
+        s.status === 'active' && button('暂停', () => onPause?.(s.id)),
+        s.status === 'paused' && button('继续', () => onResume?.(s.id)),
+        s.status !== 'ended' && button('结束', () => onEnd?.(s.id))))))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel }

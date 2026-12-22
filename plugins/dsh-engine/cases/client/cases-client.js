@@ -29593,6 +29593,7 @@ __export(cases_client_source_exports, {
   CaseApplication: () => CaseApplication,
   CaseDocDrawer: () => CaseDocDrawer,
   CaseMetaExtraFields: () => CaseMetaExtraFields,
+  CaseQaPanel: () => CaseQaPanel,
   CaseRecoveryDialog: () => CaseRecoveryDialog,
   ClientProfileExtraFields: () => ClientProfileExtraFields,
   ClosingPanel: () => ClosingPanel,
@@ -29616,6 +29617,7 @@ __export(cases_client_source_exports, {
   MatterGatePanel: () => MatterGatePanel,
   OaImportPanel: () => OaImportPanel,
   OaWorkflowPanel: () => OaWorkflowPanel,
+  OutputsChainPanel: () => OutputsChainPanel,
   P12W50ProjectThreadsPanel: () => P12W50ProjectThreadsPanel,
   PreparationChecklist: () => PreparationChecklist,
   ProjectFoldersTree: () => ProjectFoldersTree,
@@ -29625,7 +29627,9 @@ __export(cases_client_source_exports, {
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
   ReviewSignoffPanel: () => ReviewSignoffPanel,
+  RoutingConfirmCard: () => RoutingConfirmCard,
   ScanSessionPanel: () => ScanSessionPanel,
+  SimulationPanel: () => SimulationPanel,
   SupplementaryPanel: () => SupplementaryPanel,
   TagFilterBar: () => TagFilterBar,
   TeamPanel: () => TeamPanel,
@@ -92051,6 +92055,83 @@ function CourtFilingPanel({ api: requestApi, caseId = "" } = {}) {
         button8("\u91CA\u653E\u6D4F\u89C8\u5668", () => call2("/court-filing/jobs/release-browser", { id: j.id }).then(load))
       ),
       j.status === "running" && button8("\u53D6\u6D88", () => call2("/court-filing/jobs/cancel", { id: j.id }).then(load))
+    )))
+  );
+}
+function CaseQaPanel({ caseId, threads = [], coverage = null, onNewQa, onClear } = {}) {
+  return h22(
+    "section",
+    { "data-p12-w51-case-qa": true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+    h22("h4", null, `\u6848\u4EF6\u7ED1\u5B9A\u95EE\u7B54 \xB7 ${caseId || ""}`),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 } },
+      button8("\u53D1\u8D77\u65B0\u95EE\u7B54", () => onNewQa?.(caseId)),
+      button8("\u6E05\u9664\u672C\u6848\u95EE\u7B54\u6620\u5C04", () => onClear?.(caseId))
+    ),
+    coverage && h22(
+      "div",
+      { "data-coverage-summary": true, style: { fontSize: 12 } },
+      `\u5DF2\u8986\u76D6 ${coverage.included ?? 0} \xB7 \u672A\u8986\u76D6 ${coverage.truncatedUnread ?? 0} \xB7 \u9996\u5757\u8282\u9009\uFF1A${coverage.firstTruncated ? "\u662F" : "\u5426"} \xB7 OCR \u90E8\u5206\uFF1A${(coverage.partial || []).length} \xB7 \u8FC7\u671F\uFF1A${(coverage.stale || []).length}`
+    ),
+    h22("ul", null, threads.map((t2) => h22("li", { key: t2.threadId || t2.id }, `${t2.threadId}\uFF08\u5F15\u7528 ${(t2.selectedRefs || []).length} \u6761\uFF09`)))
+  );
+}
+function OutputsChainPanel({ outputs = [], onSupersede, onAdopt } = {}) {
+  return h22(
+    "section",
+    { "data-p12-w51-outputs-chain": true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+    h22("h4", null, "\u6280\u80FD\u4EA7\u51FA\u7248\u672C\u94FE"),
+    outputs.length === 0 ? h22("p", null, "\u6682\u65E0\u6280\u80FD\u4EA7\u51FA\u8BB0\u5F55\u3002") : h22("ul", null, outputs.map((o) => h22(
+      "li",
+      { key: o.id, "data-output-depth": o.depth },
+      h22("strong", null, `[${o.chainKind} \xB7 d${o.depth}] ${o.skillName}@${o.skillVersion}`),
+      h22("span", { style: { marginLeft: 8, fontSize: 12 } }, `doc:${o.docId}@r${o.docRevision} \xB7 ${o.superseded ? "\u5DF2\u4F5C\u5E9F\uFF08\u4FDD\u7559\u5F15\u7528\uFF09" : o.confirmState}`),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        !o.superseded && button8("\u4F5C\u5E9F", () => onSupersede?.(o.id)),
+        button8("\u91C7\u7EB3", () => onAdopt?.(o.id))
+      )
+    )))
+  );
+}
+function RoutingConfirmCard({ candidates = [], fixedCaseId = "", onConfirm, onReject } = {}) {
+  if (fixedCaseId) {
+    return h22("div", { "data-p12-w51-routing-fixed": true, style: { fontSize: 12, padding: 6 } }, `\u672C\u4F1A\u8BDD\u5DF2\u7ED1\u5B9A\u6848\u4EF6\uFF1A${fixedCaseId}`);
+  }
+  return h22(
+    "div",
+    { "data-p12-w51-routing-card": true, role: "region", "aria-label": "\u6848\u4EF6\u8DEF\u7531\u786E\u8BA4", style: { border: `1px solid ${color.border}`, padding: 8, borderRadius: 6 } },
+    h22("strong", null, "\u8BF7\u786E\u8BA4\u662F\u5426\u7ED1\u5B9A\u5019\u9009\u6848\u4EF6\uFF08\u672A\u786E\u8BA4\u524D\u4E0D\u4F1A\u6CE8\u5165\u5019\u9009\u6848\u6750\u6599\uFF09\uFF1A"),
+    h22("ul", null, candidates.slice(0, 5).map((c) => h22(
+      "li",
+      { key: c.caseId, style: { display: "flex", gap: 8, alignItems: "center", marginTop: 4 } },
+      h22("span", null, `${c.caseNo || c.caseId} \xB7 ${c.party || "\u2014"} \xB7 \u5206\u6570 ${c.score}\uFF08${(c.matchedFields || []).join(",")}\uFF09`),
+      button8("\u786E\u8BA4\u7ED1\u5B9A", () => onConfirm?.(c.caseId)),
+      button8("\u62D2\u7EDD", () => onReject?.(c.caseId))
+    )))
+  );
+}
+function SimulationPanel({ assets = [], sessions = [], onInstall, onStart, onPause, onResume, onEnd } = {}) {
+  return h22(
+    "section",
+    { "data-p12-w51-simulation": true, style: { border: `1px solid ${color.border}`, padding: 10, borderRadius: 6 } },
+    h22("h4", null, "\u5EAD\u5BA1\u4E09\u89D2\u8272\u6A21\u62DF\uFF08\u79C1\u5BC6\u6A21\u62DF\u9694\u79BB\u9762\u672A\u5C31\u7EEA\uFF0C\u4EC5\u7981\u5DE5\u5177\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 } },
+      button8("\u5B89\u88C5\u4E09\u89D2\u8272\u9884\u8BBE", () => onInstall?.()),
+      ["courtroom-plaintiff", "courtroom-judge", "courtroom-defendant"].map((slug) => button8(`\u542F\u52A8 ${slug}`, () => onStart?.({ roleSlug: slug, stage: "\u4E3E\u8BC1\u8D28\u8BC1" })))
+    ),
+    h22("div", { style: { fontSize: 12 } }, `\u5DF2\u5B89\u88C5\u89D2\u8272\uFF1A${assets.map((a) => `${a.slug}${a.customized ? "(\u5DF2\u81EA\u5B9A\u4E49\u8DF3\u8FC7\u8986\u76D6)" : ""}`).join("\u3001") || "\u65E0"}`),
+    h22("ul", null, sessions.map((s) => h22(
+      "li",
+      { key: s.id },
+      `${s.stage} \xB7 ${s.roleSlug} \xB7 ${s.status}\uFF08\u53EF\u89C1 ${(s.visibleRefs || []).length} \u6761\uFF09`,
+      s.status === "active" && button8("\u6682\u505C", () => onPause?.(s.id)),
+      s.status === "paused" && button8("\u7EE7\u7EED", () => onResume?.(s.id)),
+      s.status !== "ended" && button8("\u7ED3\u675F", () => onEnd?.(s.id))
     )))
   );
 }

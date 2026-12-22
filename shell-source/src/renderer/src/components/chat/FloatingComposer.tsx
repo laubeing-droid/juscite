@@ -184,6 +184,10 @@ type Props = {
   onSelectWorkspace?: (workspaceRoot: string) => void
   onPickWorkspace?: () => void
   onClearWorkspace?: () => void
+  /** P12-W51（A0595）：未绑案发送前项目路由确认（可选，缺省不触发拦截）。 */
+  boundCaseId?: string
+  routingSessionKey?: string
+  onRouteConfirmed?: (caseId: string) => void
 }
 
 type ComposerTransferItem = {
@@ -634,9 +638,15 @@ export function FloatingComposer({
   workspaceRoots: projectPickerWorkspaceRoots = [],
   onSelectWorkspace,
   onPickWorkspace,
-  onClearWorkspace
+  onClearWorkspace,
+  boundCaseId,
+  routingSessionKey,
+  onRouteConfirmed
 }: Props): ReactElement {
   const { t, i18n } = useTranslation('common')
+  const [routingCandidates, setRoutingCandidates] = useState<Array<{ caseId: string; caseNo?: string; party?: string; title?: string; score: number; matchedFields?: string[] }>>([])
+  const [routingFixedCaseId, setRoutingFixedCaseId] = useState<string>('')
+  const [routingDecided, setRoutingDecided] = useState<boolean>(false)
   const route = useChatStore((s) => s.route)
   const workspaceRoot = useChatStore((s) => s.workspaceRoot)
   const activeThreadId = useChatStore((s) => s.activeThreadId)
@@ -1413,6 +1423,30 @@ export function FloatingComposer({
         return
       }
     }
+    if (!boundCaseId && routingSessionKey && !routingDecided && input.trim()) {
+      void fetch('/v1/dsh/plugin-api/api/juscite-cases/routing/match', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: input, sessionKey: routingSessionKey }),
+      })
+        .then((res) => res.ok ? res.json() : null)
+        .then((data) => {
+          if (!data) { onSend(); return }
+          if (data.fixed && data.boundCaseId) {
+            setRoutingFixedCaseId(String(data.boundCaseId))
+            setRoutingDecided(true)
+            onSend()
+            return
+          }
+          if (Array.isArray(data.candidates) && data.candidates.length > 0 && data.autoBind === false) {
+            setRoutingCandidates(data.candidates)
+            return
+          }
+          onSend()
+        })
+        .catch(() => onSend())
+      return
+    }
     onSend()
   }
 
@@ -2058,6 +2092,46 @@ export function FloatingComposer({
                   </button>
                 </span>
               ) : null}
+            </div>
+          ) : null}
+          {routingFixedCaseId ? (
+            <div data-p12-w51-routing-fixed="1" className="mb-1.5 rounded-md border border-ds-border-muted px-2 py-1 text-[11.5px] text-ds-faint">
+              本会话已绑定案件：{routingFixedCaseId}
+            </div>
+          ) : null}
+          {routingCandidates.length > 0 ? (
+            <div data-p12-w51-routing-card="1" role="region" aria-label="案件路由确认" className="mb-2 rounded-md border border-ds-border bg-ds-surface p-2 text-[12px]">
+              <div className="mb-1 font-medium text-ds-ink">请确认是否绑定候选案件（确认前不注入候选案材料）：</div>
+              <ul className="space-y-1">
+                {routingCandidates.slice(0, 5).map((c) => (
+                  <li key={c.caseId} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-ds-faint">{c.caseNo || c.caseId} · {c.party || '—'} · 分数 {c.score}</span>
+                    <span className="flex gap-1.5">
+                      <button type="button" className="rounded border border-ds-border px-2 py-0.5 text-[11px]" onClick={() => {
+                        void fetch('/v1/dsh/plugin-api/api/juscite-cases/routing/decide', {
+                          method: 'POST', headers: { 'content-type': 'application/json' },
+                          body: JSON.stringify({ sessionKey: routingSessionKey, caseId: c.caseId, decision: 'confirmed' }),
+                        }).finally(() => {
+                          setRoutingCandidates([])
+                          setRoutingDecided(true)
+                          onRouteConfirmed?.(c.caseId)
+                          onSend()
+                        })
+                      }}>确认</button>
+                      <button type="button" className="rounded border border-ds-border-muted px-2 py-0.5 text-[11px] text-ds-faint" onClick={() => {
+                        void fetch('/v1/dsh/plugin-api/api/juscite-cases/routing/decide', {
+                          method: 'POST', headers: { 'content-type': 'application/json' },
+                          body: JSON.stringify({ sessionKey: routingSessionKey, caseId: c.caseId, decision: 'rejected' }),
+                        }).finally(() => {
+                          setRoutingCandidates((prev) => prev.filter((x) => x.caseId !== c.caseId))
+                          setRoutingDecided(true)
+                          onSend()
+                        })
+                      }}>拒绝</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
           {rich ? (

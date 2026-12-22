@@ -6305,3 +6305,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 
 
 
+
+## P12-W51 案件问答与上下文：绑定问答·技能产出版本链·上下文组装·项目路由确认·庭审模拟·分析框架（2026-12-23）
+- **doc-worker `v1.3.7`（无许可文件，未授予复制权；对外发布前待法务核查）**：
+  - `out-tests/main/services/ai-assistant/{caseContextAssemblyService,caseContextAssembly.types,chunkFilterIntent}.js` → `plugins/dsh-engine/cases/context-assembly.js`（依赖注入适配、`sourceType:sourceId:revision:chunkId` 去重、正文/目的/历史分区、首块超预算节选与 `coverage`、规则过滤无 800ms 假旁路、跨案拒注入）。
+- **doc-heuristics `v0.3.24`（无许可文件，未授予复制权；对外发布前待法务核查）**：
+  - `out/main/index.js`、`@doc-heuristics/db-schema/dist/sqlite/skill-outputs.js` → `plugins/dsh-engine/cases/case-qa.js`（`case_threads`/`skill_outputs` 三链无环 409/作废保留引用/幂等采纳）与 `cases/project-routing.js`（`projectRouteScore`/`matchProjectRoute`、阈值 400、`confirmed`/`rejected`/`fixed`）。
+- **agentor-ref `v3.0.6`（产品模板 MIT，`electron-main.mjs` 参考无许可文件；对外发布前待法务核查）**：
+  - `runtime/app/resources/product-templates/{plaintiff,judge,defendant}/` → `packaging/assets-src/skills/courtroom-{plaintiff,judge,defendant}/`（`SOUL.md` 加 frontmatter 成 `SKILL.md`，`template.json` 与 `skills/` 原样复制）与 `plugins/dsh-engine/cases/simulation.js`（公开/本方分层、`toolPolicy:'none'`、`isolationReady:false` 诚实标注、暂停/结束禁输出）。
+- **legal-reasoning（无许可文件，未授予复制权；对外发布前待法务核查）**：
+  - `backend/app/services/legal_reasoning/validator.py:50` → `plugins/dsh-engine/cases/case-reasoning.js`（`validateReasoningGraph`、`unknown_fid`、DFS `cycle`、禁未核法条正则引用、仅拦 `framework:'legal_reasoning'`）。
+- **自有接线与产物**：`cases/index.js`、`cases/package.json`、`cases/client/{cases-client-source.js,cases-client.js}`（按 #32 重建，React external）、`shell-source/src/renderer/src/components/chat/FloatingComposer.tsx`（可选路由确认 props + 候选卡/固定徽标）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W51', ...)`）。
+- **未验证边界**：真实 Electron/EXE 界面走查（`FloatingComposer` 路由确认卡两分支与六组件页面）、真实 Pi 无工具侧会话与记忆隔离面（`P10-W04` 就绪后置 `isolationReady:true`）、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、WP3.5 真实 LLM 产出、以及四家无许可上游仓对外发布法务审查均如实记 `NOT_RUN`。
