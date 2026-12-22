@@ -100,6 +100,8 @@ import { mountLeadWorkspace, businessRequest } from './leads.js'
 import { mountCourts } from './courts.js'
 import { mountDemo } from './demo.js'
 import { mountOa } from './oa.js'
+import { mountAssignments } from './assignments.js'
+import { mountEnforcement } from './enforcement.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
 // 投影标记（analysis.js 本包追加的两个纯函数）。
 import { createSelectedMaterials } from './selected-materials.js'
@@ -369,6 +371,8 @@ export function apply(ctx, config) {
   mountOa(ctx, registry, {
     conflictScan: (q) => registry.cases.scanFirmConflicts({ queries: [q], scope: 'all', roster: registry.clients.list({ limit: 500 }) }),
   })
+  mountAssignments(ctx, registry)
+  mountEnforcement(ctx, registry, { businessRequest })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{
@@ -767,7 +771,7 @@ export function apply(ctx, config) {
       catch{process.emitWarning('upload_timeout_restore_failed')}
     }
   })
-  const workbench = mountCaseWorkbench(ctx, { ...registry, caseFiles })
+  const workbench = mountCaseWorkbench(ctx, { ...registry, caseFiles, evidenceStore })
   registry.setWorkbench?.(workbench)
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
@@ -787,7 +791,7 @@ export function apply(ctx, config) {
   mountCaseAnalysisEngine(ctx,registry,evidenceWorkbench)
   mountEvidenceSuggestions(ctx,registry,evidenceStore)
   mountMaterialVolume(ctx,comms)
-  mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access})
+  mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access,evidenceStore,registry})
   const intake=mountIntake(ctx,registry,workbench)
   mountExecutionFace(ctx, registry)
   // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经

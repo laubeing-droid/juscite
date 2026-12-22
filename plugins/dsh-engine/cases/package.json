@@ -24,6 +24,8 @@
     "folders.js",
     "access.js",
     "assignments.js",
+    "case-status.js",
+    "enforcement.js",
     "walls.js",
     "asset-bindings.js",
     "workbench.js",

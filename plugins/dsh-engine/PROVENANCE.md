@@ -6176,3 +6176,18 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `plugins/dsh-engine/docs/client/{signatures-client.js,docs-client.js,index.js}`（追加 `RequestList`、`ParticipantEditor`、`SigningWorkflowPage`，注册 `docs-signing`「对外签署」，按 #32 重建，React external）。
   - `probes/absorb-P14.suite.mjs`（末尾追加 `section('P14-W08', ...)`）。
 - **未验证边界**：外部签署商 DocuSign/Documenso（移交 `workspace/signing-providers.js` / `A0552`）、自签 P12/PKCS#7 验签、真实 Electron/EXE `docs-signing` 页面打开与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具及 AGPL-3.0 发布前法务核查均如实记 `NOT_RUN`。
+
+
+## P12-W12 案件台账·指派·著录扩展·财产线索·11 档状态推断·律师洞察·强制执行（A0428 主项 / A0349、A0350、A0437、A0491、A0565、LW27）（2026-12-23）
+- **element-templatesHybridSystem（MIT，`upstream/element-templates-assignments/LICENSE.txt`）**：
+  - `lawyer_assignment_service.py`、`contracts/models/party.py` → `plugins/dsh-engine/cases/assignments.js`（追加 `mountAssignments`、`setAssignments`、`syncFromContract`，保留原有 `createAssignments`；`manual`/`contract` 双来源不互覆盖、跨来源唯一主办 409）。
+  - `client/models/property_clue.py`、`property_clue_service.py` → `plugins/dsh-engine/cases/parties.js`（追加 `CLUE_TEMPLATES`、`createPropertyClue`、`updatePropertyClue`、`deletePropertyClue`、`attachClueEvidence`、`mountPropertyClues`，保留原有 `/party-certificates`）。
+- **case-ref（PolyForm-Noncommercial-1.0.0，`upstream/case-ref-status/LICENSE.txt`，不得改标 MIT）**：
+  - `src/modules/litigation/lib/inferStatus.ts` → `plugins/dsh-engine/cases/case-status.js`（`STATUS_DEFS` 11 档、`inferCaseStatus`、`resolveCaseStatus`、`compareCasesByStatusThenTime`；`appeal_window` 仅输出「判决线索待确认」，绝不自动计算 15 天剩余或判定终局）。
+  - `src-tauri/src/db/lawyer_insights.rs` → `plugins/dsh-engine/cases/workbench.js`（`buildInsights`：明确 `case_status` 枚举统计、30%/50% 集中度候选标签、`amount_cents` 整分统计无 NaN、未采集指标显式缺失、同快照 `dashboard-summary.insights` 与 `/insights` Markdown）。
+- **court-directory-org（AGPL-3.0，复用 `upstream/court-directory-courts/LICENSE.txt`，仅结构与同步语义参照）**：
+  - `EnforcementMeasure.java` 及伴生实体 → `plugins/dsh-engine/cases/enforcement.js`（`enforcement_titles`/`obligations`/`measures` 同库落地、`stable_key` 幂等、已完成/改期跳过并列 diffs、日程不可用返 `pending`、LW27 整分 BigInt 区分确认付款与争议口头付款且缺失生效日保持 `pending_review`；不迁入德国 750 欧/2 年/30 年规则或默认利率）。
+- **juscite-doc-heuristics-261205-v0.3.24（NONE / 无许可文件，仅字段语义引用未复制源码）**：
+  - `@doc-heuristics/db-schema/dist/sqlite/cases.js:30-38` → `plugins/dsh-engine/cases/workbench.js`（`CASE_COLUMNS` 扩五列与只读 `/workbench/research-gate`）。
+- **客户端构建与探针**：`plugins/dsh-engine/cases/client/cases-client-source.js` 追加导出 `CaseMetaExtraFields`、`AssignmentsPanel`、`PropertyCluesPanel`、`WorkflowStageBar`、`InsightsPanel`、`EnforcementPanel` 并重建 `cases-client.js`；`probes/absorb-P12.suite.mjs` 追加 `P12-W12`。
+- **未验证边界**：真实 Electron/EXE 六组件人工走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、DOCX 执行申请书跨插件导出、PolyForm-NC / AGPL-3.0 对外发布法务核查均如实标 `NOT_RUN`。

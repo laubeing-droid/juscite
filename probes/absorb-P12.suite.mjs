@@ -10611,3 +10611,303 @@ section('P12-W52', '新事项 intake·演示案件·案件恢复对话框·联�
     await rig.close()
   }
 })
+
+section('P12-W12', '案件台账·指派·著录扩展·财产线索·11 档状态推断·律师洞察·强制执行', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { STATUS_DEFS, inferCaseStatus, resolveCaseStatus } = await import('../plugins/dsh-engine/cases/case-status.js')
+  const { CLUE_TEMPLATES } = await import('../plugins/dsh-engine/cases/parties.js')
+
+  const rig = await absorbRig({ plugins: ['cases'] })
+  try {
+    const api = (p, b) => rig.api(p, b, 'cases')
+    const req = (p, b) => rig.request(p, b, 'cases')
+
+    // ── 1) A0349 著录扩展字段组 + CAS 409 + research-gate（不拦保存）+ 旧字段零改写 ──
+    const baseCase = await api('/workbench/save', {
+      title: 'P12-W12 合成诉讼案',
+      party: '合成委托人甲',
+      opponent: '合成对手公司',
+      case_type: 'civil_first',
+      case_status: 'draft',
+      caseNo: '(2026)合成民初1号',
+      court: '合成中院',
+      cause: '买卖合同纠纷',
+      our_role: '原告代理人',
+      amount_cents: 10000000,
+      opened_on: '2026-12-01',
+      closed_on: '',
+    })
+    const c1Id = baseCase.case.id
+    const rev1 = baseCase.case.revision
+    const upd1 = await api('/workbench/save', {
+      id: c1Id,
+      expectedRevision: rev1,
+      title: 'P12-W12 合成诉讼案',
+      party: '合成委托人甲',
+      opponent: '合成对手公司',
+      case_type: 'civil_first',
+      case_status: 'draft',
+      caseNo: '(2026)合成民初1号',
+      court: '合成中院',
+      cause: '买卖合同纠纷',
+      our_role: '原告代理人',
+      amount_cents: 10000000,
+      opened_on: '2026-12-01',
+      closed_on: '',
+      judge_name: '王法官',
+      opposing_counsel_name: '李律师',
+      opposing_counsel_firm: '',
+      opposing_company_name: '合成对手有限公司',
+      opposing_company_uscc: '',
+    })
+    assert.equal(upd1.case.judge_name, '王法官')
+    assert.equal(upd1.case.caseNo, '(2026)合成民初1号', '旧案号不变')
+    assert.equal(upd1.case.court, '合成中院', '旧法院不变')
+
+    // 另一窗口旧 expectedRevision → 409
+    const staleSave = await req('/workbench/save', {
+      id: c1Id,
+      expectedRevision: rev1,
+      title: '过期窗口覆盖',
+      party: '合成委托人甲',
+      case_type: 'civil_first',
+      case_status: 'draft',
+      our_role: '原告代理人',
+      amount_cents: 0,
+    })
+    assert.equal(staleSave.status, 409, '旧 expectedRevision 必须 409')
+
+    // research-gate：缺律所 & 缺 USCC
+    const gate1 = await api(`/workbench/research-gate?id=${encodeURIComponent(c1Id)}`)
+    assert.equal(gate1.ok, false)
+    assert.ok(gate1.missing.includes('对方律所'), '缺律所引导补录')
+    assert.ok(gate1.missing.includes('统一社会信用代码'), '缺 USCC 引导补录')
+    const upd2 = await api('/workbench/save', {
+      id: c1Id,
+      expectedRevision: upd1.case.revision,
+      title: 'P12-W12 合成诉讼案',
+      party: '合成委托人甲',
+      opponent: '合成对手公司',
+      case_type: 'civil_first',
+      case_status: 'draft',
+      caseNo: '(2026)合成民初1号',
+      court: '合成中院',
+      cause: '买卖合同纠纷',
+      our_role: '原告代理人',
+      amount_cents: 10000000,
+      opened_on: '2026-12-01',
+      closed_on: '',
+      judge_name: '王法官',
+      opposing_counsel_name: '李律师',
+      opposing_counsel_firm: '合成对手律所',
+      opposing_company_name: '合成对手有限公司',
+      opposing_company_uscc: '91110000MA0000001X',
+    })
+    const gate2 = await api(`/workbench/research-gate?id=${encodeURIComponent(c1Id)}`)
+    assert.equal(gate2.ok, true)
+    assert.deepEqual(gate2.missing, [])
+    console.log('[P12-W12] 1) A0349 extra metadata + CAS 409 + research-gate PASS')
+
+    // ── 2) A0428 律师指派（主办/协办排序、第二主办 409、重复 409、合同同步不丢 manual）──
+    const asg1 = await api('/assignments/set', {
+      caseId: c1Id,
+      expectedRevision: upd2.case.revision,
+      assignments: [
+        { personId: 'p-co1', personName: '协办甲', isPrimary: false, sortOrder: 1 },
+        { personId: 'p-lead', personName: '主办张', isPrimary: true, sortOrder: 2 },
+      ],
+    })
+    assert.equal(asg1.assignments[0].personId, 'p-lead', '按显式 is_primary 排首位而非 id')
+    const dupRes = await req('/assignments/set', {
+      caseId: c1Id,
+      expectedRevision: upd2.case.revision,
+      assignments: [
+        { personId: 'p-lead', personName: '主办张', isPrimary: true },
+        { personId: 'p-lead', personName: '主办张', isPrimary: false },
+      ],
+    })
+    assert.equal(dupRes.status, 409, '重复案件×律师必须 409')
+    const twoPrim = await req('/assignments/set', {
+      caseId: c1Id,
+      expectedRevision: upd2.case.revision,
+      assignments: [
+        { personId: 'p-lead', personName: '主办张', isPrimary: true },
+        { personId: 'p-co1', personName: '协办甲', isPrimary: true },
+      ],
+    })
+    assert.equal(twoPrim.status, 409, '第二主办必须 409')
+    // 合同同步添加合同成员 → 再移除合同成员 → manual 行保留
+    await api('/assignments/sync-contract', {
+      caseId: c1Id,
+      assignments: [{ personId: 'p-ct', personName: '合同律师乙', isPrimary: false, sortOrder: 5 }],
+    })
+    const afterSyncAdd = await api(`/assignments?caseId=${encodeURIComponent(c1Id)}`)
+    assert.ok(afterSyncAdd.assignments.some((a) => a.source === 'manual' && a.personId === 'p-lead'))
+    assert.ok(afterSyncAdd.assignments.some((a) => a.source === 'contract' && a.personId === 'p-ct'))
+    await api('/assignments/sync-contract', { caseId: c1Id, assignments: [] })
+    const afterSyncDel = await api(`/assignments?caseId=${encodeURIComponent(c1Id)}`)
+    assert.equal(afterSyncDel.assignments.some((a) => a.personId === 'p-ct'), false, '合同源移除')
+    assert.equal(afterSyncDel.assignments.filter((a) => a.source === 'manual').length, 2, 'manual 行绝不丢失')
+    console.log('[P12-W12] 2) A0428 assignments primary/sort/409/contract-sync PASS')
+
+    // ── 3) A0350 财产线索（五类模板、同主体双银行线索、附件去重与失败清理、归档案 403）──
+    const primaryPartyId = upd2.parties[0].id
+    assert.deepEqual(Object.keys(CLUE_TEMPLATES).sort(), ['alipay', 'bank', 'other', 'real_estate', 'wechat'])
+    const bc1 = await api('/parties/clues/create', { subjectKind: 'case_party', subjectId: primaryPartyId, caseId: c1Id, clueType: 'bank', fields: { '开户行': '工行合成支行', '账号尾号': '1234', '户名': '对手方' } })
+    const bc2 = await api('/parties/clues/create', { subjectKind: 'case_party', subjectId: primaryPartyId, caseId: c1Id, clueType: 'bank', fields: { '开户行': '招行合成支行', '账号尾号': '5678', '户名': '对手方' } })
+    const re1 = await api('/parties/clues/create', { subjectKind: 'case_party', subjectId: primaryPartyId, caseId: c1Id, clueType: 'real_estate' })
+    assert.equal(bc1.clue.status, 'unverified')
+    assert.deepEqual(re1.templateKeys, ['坐落', '权证号', '共有人'])
+    const listedClues = await api(`/parties/clues?subjectKind=case_party&subjectId=${encodeURIComponent(primaryPartyId)}`)
+    assert.equal(listedClues.clues.filter((c) => c.clueType === 'bank').length, 2, '同主体两条银行线索并存')
+
+    // 附件去重 & 失败清理暂存
+    const att1 = await api('/parties/clues/attach', { id: bc1.clue.id, evidenceId: 'ev-1', name: '银行流水.pdf' })
+    const att2 = await api('/parties/clues/attach', { id: bc1.clue.id, evidenceId: 'ev-1', name: '银行流水.pdf' })
+    assert.equal(att1.clue.attachments.length, 1)
+    assert.equal(att2.deduplicated, true)
+    assert.equal(att2.clue.attachments.length, 1, '重复附件不加行')
+    const stageDir = join(rig.root, 'p12w12-clue-stage')
+    const failAtt = await req('/parties/clues/attach', { id: bc1.clue.id, evidenceId: 'ev-fail', content: 'temp', stageDir, forceFailAfterStage: true })
+    assert.ok(failAtt.status >= 500, `附件 DB 失败应返回 5xx（实得 ${failAtt.status}）`)
+    assert.ok(JSON.stringify(failAtt.body).includes('attachment_db_failed') || JSON.stringify(failAtt.body).includes('DB'), JSON.stringify(failAtt.body))
+    const { readdirSync } = await import('node:fs')
+    assert.equal(existsSync(stageDir) ? readdirSync(stageDir).length : 0, 0, '附件 DB 失败清理暂存无遗留')
+
+    // 归档案只读拒写 403
+    const archCase = await api('/workbench/save', {
+      title: '归档只读案', party: '归档甲', case_type: 'civil_first', case_status: 'archived', our_role: '原告代理人', amount_cents: 0, opened_on: '2026-10-01', closed_on: '2026-11-01',
+    })
+    const archDeny = await req('/parties/clues/create', { subjectKind: 'case_party', subjectId: archCase.parties[0].id, caseId: archCase.case.id, clueType: 'bank' })
+    assert.equal(archDeny.status, 403)
+    assert.equal(archDeny.body.code, 'archived_readonly', '归档案写拒 403 archived_readonly')
+    const delClue = await api('/parties/clues/delete', { id: bc2.clue.id, expectedRevision: bc2.clue.revision })
+    assert.equal(delClue.deleted, true)
+    console.log('[P12-W12] 3) A0350 property clues templates/dedup/cleanup/readonly PASS')
+
+    // ── 4) A0437 11 档状态推断（判决无线索天数、未来开庭、锁定『再审』优先、解锁恢复、未知枚举 400）──
+    assert.equal(Object.keys(STATUS_DEFS).length, 11)
+    const infJudgment = inferCaseStatus({}, [{ id: 'd1', category: '判决书', revision: 'r1' }], [])
+    assert.equal(infJudgment.stage, 'appeal_window')
+    assert.ok(infJudgment.clue.includes('判决线索待确认'))
+    assert.ok(!JSON.stringify(infJudgment).includes('15 天剩余'), '绝不输出 15 天剩余')
+    assert.equal(infJudgment.daysRemaining, undefined)
+    assert.equal(infJudgment.isFinal, undefined)
+    const infFuture = inferCaseStatus({}, [], [{ event_type: '开庭', date: '2099-01-01' }], { today: '2026-12-23' })
+    assert.equal(infFuture.stage, 'awaiting_hearing', '未来开庭切 awaiting_hearing')
+    const infPast = inferCaseStatus({}, [], [{ event_type: '开庭', date: '2026-01-01' }], { today: '2026-12-23' })
+    assert.equal(infPast.stage, 'trial', '过去开庭切 trial')
+    const lockedResolved = resolveCaseStatus({ workflow_stage: 'retrial', workflow_stage_locked: 1 }, [{ id: 'd1', category: '判决书' }], [])
+    assert.equal(lockedResolved.stage, 'retrial', '锁定『再审』不被新材料覆盖')
+    assert.equal(lockedResolved.locked, true)
+    const unlockedResolved = resolveCaseStatus({ workflow_stage: 'retrial', workflow_stage_locked: 0 }, [{ id: 'd1', category: '判决书' }], [])
+    assert.equal(unlockedResolved.stage, 'appeal_window', '解锁后准确回推断')
+
+    const badStage = await req('/workbench/save', {
+      id: c1Id, expectedRevision: upd2.case.revision, title: 'x', party: 'x', case_type: 'civil_first', case_status: 'draft', our_role: '原告代理人', amount_cents: 0, workflow_stage: 'nonexistent_stage',
+    })
+    assert.equal(badStage.status, 400, '未知 stage 写入必须 400')
+    const savedLocked = await api('/workbench/save', {
+      id: c1Id, expectedRevision: upd2.case.revision, title: 'P12-W12 合成诉讼案', party: '合成委托人甲', opponent: '合成对手公司',
+      case_type: 'civil_first', case_status: 'draft', caseNo: '(2026)合成民初1号', court: '合成中院', cause: '买卖合同纠纷',
+      our_role: '原告代理人', amount_cents: 10000000, opened_on: '2026-12-01', closed_on: '', workflow_stage: 'retrial', workflow_stage_locked: 1,
+    })
+    assert.equal(savedLocked.workflow.stage, 'retrial')
+    const wfSuggest = await api(`/workbench/workflow-suggest?id=${encodeURIComponent(c1Id)}`)
+    assert.equal(wfSuggest.stage, 'retrial')
+    assert.equal(wfSuggest.locked, true)
+    console.log('[P12-W12] 4) A0437 11-stage workflow inference/lock/400 PASS')
+
+    // ── 5) A0491 律师洞察（30 案分布、严格枚举、30%/50% 候选、缺失指标、整分无 NaN、同快照导出 MD）──
+    // 已建 c1Id (draft) + archCase (archived)；再补 28 案凑足 30 案（closed 9 / active+draft 18 / archived 3）
+    for (let i = 0; i < 28; i++) {
+      const status = i < 9 ? 'closed' : i < 11 ? 'archived' : 'draft'
+      const cause = i < 15 ? '劳动争议' : i < 24 ? '建设工程' : '股权纠纷'
+      await api('/workbench/save', {
+        title: `样本案-${i}`, party: `当事人-${i}`, case_type: 'civil_first', case_status: status,
+        cause, court: i < 10 ? '样本中院' : '其他法院', our_role: i < 16 ? '原告代理人' : '被告代理人',
+        amount_cents: (i + 1) * 10000, opened_on: '2026-11-01', closed_on: status === 'closed' || status === 'archived' ? '2026-12-01' : '',
+      })
+    }
+    const dash = await api('/dashboard-summary')
+    const ins = await api('/insights')
+    assert.equal(dash.insights.total, 30)
+    assert.equal(ins.total, 30)
+    assert.equal(ins.byStatus.closed, 9, '严格枚举计数（无 contains 误判）')
+    assert.equal(ins.byStatus.archived, 3)
+    assert.equal(ins.byStatus.draft + ins.byStatus.active, 18)
+    assert.equal(dash.insights.markdown, ins.markdown, 'dashboard 与 /insights 同快照')
+    assert.ok(ins.buckets.cause.some((b) => b.label === '劳动争议' && b.candidate === '样本集中度候选'))
+    assert.ok(ins.buckets.ourRole.some((b) => b.label === '原告代理人' && b.candidate === '样本集中度候选'))
+    assert.deepEqual(ins.missing, ['胜诉率', '收入', '回购'])
+    assert.equal(ins.amounts.basis, 'amount_cents')
+    assert.ok(!ins.markdown.includes('NaN'))
+    console.log('[P12-W12] 5) A0491 insights snapshot/enum/candidates/missing/MD PASS')
+
+    // ── 6) A0565 + LW27 强制执行全流程（依据闸/金钱非金钱/口头争议款/措施幂等/跳过已完成/日程不可用 pending）──
+    const tBad = await api('/enforcement/titles', { caseId: c1Id, kind: 'accepted_agreement', amountCents: '10000000' })
+    assert.equal(tBad.title.isEnforceable, false, 'accepted_agreement 未确认不得标可申请')
+    const tBadReject = await req('/enforcement/titles', { caseId: c1Id, kind: 'accepted_agreement', isEnforceable: true })
+    assert.equal(tBadReject.status, 409)
+    const tGood = await api('/enforcement/titles', { caseId: c1Id, kind: 'effective_judgment', confirmedBy: '主办张', amountCents: '10000000', holdingText: '本审主文：给付100000元' })
+    assert.equal(tGood.title.isEnforceable, true)
+    assert.equal(tGood.title.applicationDeadlineStatus, 'pending_review', '缺失生效日保持待核，不自动算申请期限')
+
+    // LW27：本金 10 万，已确认付 2 万，口头争议 1 万 → 默认请求 8 万，另情景 7 万不覆盖主结果
+    const obMoney = await api('/enforcement/obligations', {
+      caseId: c1Id, titleId: tGood.title.id, kind: 'money', content: '给付本金10万元',
+      principalCents: '10000000', confirmedPaidCents: '2000000', disputedPaidCents: '1000000',
+      installments: [{ due: '2026-12-30', status: 'pending' }],
+    })
+    assert.equal(obMoney.obligation.defaultRequestCents, '8000000')
+    assert.equal(obMoney.obligation.altScenarioRequestCents, '7000000')
+    assert.equal(obMoney.obligation.disputedPendingReview, true)
+    const obNon = await api('/enforcement/obligations', { caseId: c1Id, titleId: tGood.title.id, kind: 'non_money', content: '交付设备一台' })
+    assert.equal(obNon.obligation.defaultRequestCents, null)
+
+    // 措施幂等 + 已完成不被覆盖 + 跨案拒绝
+    const m1 = await api('/enforcement/measures', { caseId: c1Id, obligationId: obMoney.obligation.id, measureKind: 'bank_freeze', addressee: '工行', deadlines: [{ kind: 'freeze_review', due: '2027-01-10' }] })
+    const m1Dup = await api('/enforcement/measures', { caseId: c1Id, obligationId: obMoney.obligation.id, measureKind: 'bank_freeze', addressee: '工行' })
+    assert.equal(m1.measure.id, m1Dup.measure.id, 'stable_key 重复同步不新增')
+    await api('/enforcement/measures', { caseId: c1Id, obligationId: obMoney.obligation.id, measureKind: 'bank_freeze', outcome: 'COMPLETED', outcomeDate: '2026-12-20' })
+    const mSkip = await api('/enforcement/measures', { caseId: c1Id, obligationId: obMoney.obligation.id, measureKind: 'bank_freeze', addressee: '新地址' })
+    assert.equal(mSkip.skipped, true, '已完成措施不被覆盖')
+    assert.ok(mSkip.diffs.length >= 1, '响应列出差异')
+    const m2 = await api('/enforcement/measures', { caseId: c1Id, obligationId: obNon.obligation.id, measureKind: 'delivery_notice', addressee: '被执行人', feeNote: '执行费待 calc 核对' })
+    assert.equal(m2.measure.confirmedByCalc, false)
+    const crossDeny = await req('/enforcement/obligations', { caseId: archCase.case.id, titleId: tGood.title.id, kind: 'money', content: '跨案' })
+    assert.equal(crossDeny.status, 403, '跨案 ID 关联拒绝')
+
+    // 未完成文书链接可补链 + 日程服务不可用返回 pending 而非假成功
+    const docUnlinked = await api('/enforcement/link-doc', { measureId: m2.measure.id, docId: 'doc-1', revision: 1, sourceLinked: false })
+    assert.equal(docUnlinked.measure.unlinkedDocs.length, 1)
+    const docRelink = await api('/enforcement/link-doc', { measureId: m2.measure.id, docId: 'doc-1', revision: 1, sourceLinked: true })
+    assert.equal(docRelink.measure.unlinkedDocs.length, 0)
+    const syncRes = await api('/enforcement/sync-deadlines', { caseId: c1Id })
+    assert.equal(syncRes.status, 'pending', '日程服务不可用返回可观察 pending 而非全成功')
+    assert.equal(syncRes.skipped, 1, '已完成措施在 sync-deadlines 中跳过')
+    console.log('[P12-W12] 6) A0565 + LW27 enforcement PASS')
+
+    // ── 7) 重启恢复 + 构建产物六组件锚点校验 ──
+    await rig.reopen()
+    const reopenWf = await api(`/workbench/workflow-suggest?id=${encodeURIComponent(c1Id)}`)
+    assert.equal(reopenWf.stage, 'retrial', '重启后锁定状态一致')
+    const reopenIns = await api('/insights')
+    assert.equal(reopenIns.total, 30, '重启后洞察快照一致')
+    const reopenEnf = await api(`/enforcement?caseId=${encodeURIComponent(c1Id)}`)
+    assert.equal(reopenEnf.measures.length, 2, '重启后执行措施持久化一致')
+
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    for (const anchor of ['data-case-meta-extra-fields', 'data-assignments-panel', 'data-property-clues-panel', 'data-workflow-stage-bar', 'data-insights-panel', 'data-enforcement-panel']) {
+      assert.ok(bundle.includes(anchor), `cases-client.js 缺少 ${anchor}`)
+    }
+    console.log('[P12-W12] 7) restart recovery + client bundle 6 anchors PASS')
+    console.log('P12-W12 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

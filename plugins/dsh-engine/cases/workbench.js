@@ -6,6 +6,7 @@ import { NamedApiError } from './index.js'
 import { createCaseFiles } from './case-files.js'
 import { rowToCase } from './registry.js'
 import { businessRequest } from './leads.js'
+import { STATUS_DEFS, inferCaseStatus, resolveCaseStatus } from './case-status.js'
 
 /** P12-W14：只读消费 workspace-roots.json 的 workspaceId → 根/案件归属过滤。 */
 export function readWorkspaceRootsRegistry(dataDir = process.env.JUSCITE_DATA_DIR) {
@@ -49,6 +50,16 @@ export const CASE_COLUMNS = {
   // 取值 review/hearing/deadline）与不适用理由；不从 23 节点名字自动算期限。
   required_event_kinds: "TEXT NOT NULL DEFAULT ''",
   review_waiver_reason: "TEXT NOT NULL DEFAULT ''",
+  // P12-W12（A0349）：著录扩展五列（doc-heuristics @doc-heuristics/db-schema sqlite/cases.js:30-38；已同义复用 court/case_no）
+  judge_name: "TEXT NOT NULL DEFAULT ''",
+  opposing_counsel_name: "TEXT NOT NULL DEFAULT ''",
+  opposing_counsel_firm: "TEXT NOT NULL DEFAULT ''",
+  opposing_company_name: "TEXT NOT NULL DEFAULT ''",
+  opposing_company_uscc: "TEXT NOT NULL DEFAULT ''",
+  // P12-W12（A0437）：11 档工作流状态三列（与 case_status/case_type 分开；人工锁定优先）
+  workflow_stage: "TEXT NOT NULL DEFAULT ''",
+  workflow_stage_locked: 'INTEGER NOT NULL DEFAULT 0',
+  workflow_inferred_json: "TEXT NOT NULL DEFAULT ''",
 }
 export const PROCEDURES = {
   civil_first: '民事一审', civil_second: '民事二审', civil_retrial: '民事再审',
@@ -107,8 +118,14 @@ function validate(input) {
   if (!['draft', 'active', 'closed', 'archived'].includes(input.case_status)) throw invalid('案件状态无效')
   if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents < 0) throw invalid('标的额必须按非负整数分提交')
   if (input.agency_fee_cents !== undefined && input.agency_fee_cents !== '' && (typeof input.agency_fee_cents !== 'string' || !/^\d+$/.test(input.agency_fee_cents))) throw invalid('约定代理费须为整数分字符串，与标的额分别登记')
-  for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => k !== 'amount_cents')]) {
+  for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => !['amount_cents', 'workflow_stage_locked'].includes(k))]) {
     if (input[key] !== undefined && typeof input[key] !== 'string' && !(input[key] === null && ['caseNo','owner'].includes(key))) throw invalid(`案件字段 ${key} 必须是文本`)
+  }
+  if (input.workflow_stage !== undefined && input.workflow_stage !== '' && !Object.hasOwn(STATUS_DEFS, input.workflow_stage)) {
+    throw invalid(`未知工作流状态: ${input.workflow_stage}`)
+  }
+  if (input.workflow_stage_locked !== undefined && ![0, 1, false, true].includes(input.workflow_stage_locked)) {
+    throw invalid('workflow_stage_locked 仅接受 0 或 1')
   }
   for (const key of ['opened_on', 'closed_on']) {
     if (!input[key]) continue
@@ -125,8 +142,33 @@ function validate(input) {
   }
 }
 
-export function createCaseWorkbench(cases, clients) {
+export function createCaseWorkbench(cases, clients, extra = {}) {
   const db = cases.db
+  const evidenceStore = extra?.evidenceStore ?? null
+  const workflowDocsAndDates = (caseId) => {
+    let docs = []
+    if (evidenceStore && typeof evidenceStore.listByCase === 'function') {
+      try {
+        docs = evidenceStore.listByCase(caseId).map((d) => ({
+          id: d.id,
+          name: d.name || d.fileName || '',
+          category: d.category || '',
+          revision: d.revision ?? d.sha256 ?? null,
+          deleted_at: d.deletedAt ?? d.deleted_at ?? null,
+        }))
+      } catch { docs = [] }
+    }
+    const stages = cases.listStages(caseId) || []
+    const keyDates = []
+    for (const s of stages) {
+      if (!s || !s.dueDate) continue
+      const name = String(s.name || '')
+      if (name.includes('开庭')) keyDates.push({ event_type: '开庭', date: s.dueDate, documentId: s.id })
+      else if (name.includes('判决')) keyDates.push({ event_type: '判决', date: s.dueDate, documentId: s.id })
+      else if (name.includes('执行')) keyDates.push({ event_type: '执行立案', date: s.dueDate, documentId: s.id })
+    }
+    return { docs, keyDates }
+  }
   // Only exact full legacy templates receive a provenance key; customized nodes
   // keep their original IDs/facts. New templates have one key per case/type/step.
   for(const {id}of db.prepare('SELECT id FROM cases').all()){
@@ -148,7 +190,9 @@ export function createCaseWorkbench(cases, clients) {
     const row = cases.get(id)
     if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
     const notes = cases.listNotes(id).map((note) => ({ ...note, sourceRef: noteSourceOf(note.id) }))
-    return { case: row, nodes: cases.listStages(id), parties: cases.listParties(id), notes }
+    const { docs, keyDates } = workflowDocsAndDates(id)
+    const workflow = resolveCaseStatus(row, docs, keyDates)
+    return { case: row, nodes: cases.listStages(id), parties: cases.listParties(id), notes, workflow }
   }
   function gate(input) {
     if (input.case_status !== 'active') return null
@@ -261,7 +305,15 @@ export function createCaseWorkbench(cases, clients) {
         const courtLegacyVal = typeof input.court_legacy_text === 'string' ? input.court_legacy_text : (current?.court_legacy_text ?? (input.court || current?.court || ''))
         db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')}${hasCourtMasterCols ? ',court_id=?,court_name_snapshot=?,court_legacy_text=?' : ''},updated_at=?,revision=revision+? WHERE id=?`)
           .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
-            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'agency_fee_cents' ? current?.agency_fee_cents ?? '' : k === 'amount_cents' ? 0 : '')),
+            ...Object.keys(CASE_COLUMNS).map((k) => {
+              if (k === 'workflow_stage_locked') {
+                if (input[k] === undefined) return Number(current?.workflow_stage_locked ?? 0)
+                return input[k] === true || input[k] === 1 ? 1 : 0
+              }
+              if (k === 'amount_cents') return input[k] ?? 0
+              if (k === 'agency_fee_cents') return input[k] ?? current?.agency_fee_cents ?? ''
+              return input[k] !== undefined ? input[k] : (current?.[k] ?? '')
+            }),
             ...(hasCourtMasterCols ? [courtIdVal, courtSnapshotVal, courtLegacyVal] : []),
             Date.now(), isNew ? 0 : 1, row.id)
         const applied=!isNew&&(db.prepare("SELECT id FROM case_stage_events WHERE case_id=? AND template_key LIKE ? LIMIT 1").get(row.id,input.case_type+':%')||db.prepare("SELECT id FROM audit_events WHERE subject=? AND kind IN ('case.workbench.create','case.workbench.update') AND json_extract(payload_json,'$.procedure')=? LIMIT 1").get(row.id,input.case_type))
@@ -336,8 +388,8 @@ export function createCaseWorkbench(cases, clients) {
   }
 }
 
-export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
-  const service = createCaseWorkbench(cases, clients)
+export function mountCaseWorkbench(ctx, { cases, clients, caseFiles, evidenceStore }) {
+  const service = createCaseWorkbench(cases, clients, { evidenceStore })
   const requests=new Set(),controllers=new Set();let closing=false
   const headers=()=>({...ctx.connection.requestHeaders?.()??{}})
   const nodeOf=input=>{if(typeof input?.caseId!=='string'||typeof input.nodeId!=='string')throw invalid('请指定案件与真实节点');const owner=service.detail(input.caseId),node=owner.nodes.find(node=>node.id===input.nodeId&&node.caseId===input.caseId);if(!node)throw new NamedApiError('not_found','节点不存在或不属于本案',404);return{owner,node}}
@@ -375,6 +427,56 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
       requests.add(action);action.finally(()=>{requests.delete(action);controllers.delete(controller)});return action
     },
   }))
+  // P12-W12（A0349）：对手研究与企业消歧只读前置面（不拦截保存，供 UI 引导补录）
+  route('/research-gate', ['GET', 'HEAD'], (request) => {
+    const id = new URL(request.url).searchParams.get('id') || ''
+    const row = service.detail(id).case
+    const missing = []
+    if (!String(row.opposing_counsel_name || '').trim()) missing.push('对方代理律师姓名')
+    if (!String(row.opposing_counsel_firm || '').trim()) missing.push('对方律所')
+    if (String(row.opposing_company_name || '').trim() && !String(row.opposing_company_uscc || '').trim()) {
+      missing.push('统一社会信用代码')
+    }
+    return {
+      ok: missing.length === 0,
+      caseId: row.id,
+      missing,
+      opponentResearchReady: Boolean(String(row.opposing_counsel_name || '').trim() && String(row.opposing_counsel_firm || '').trim()),
+      companyDisambiguationReady: !String(row.opposing_company_name || '').trim() || Boolean(String(row.opposing_company_uscc || '').trim()),
+    }
+  })
+  // P12-W12（A0437）：11 档工作流状态自动推断读面（人工锁定优先；appeal_window 不含剩余天数）
+  route('/workflow-suggest', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    const id = q.get('id') || ''
+    const asOf = q.get('asOf') || undefined
+    const row = cases.get(id)
+    if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
+    let docs = []
+    if (evidenceStore && typeof evidenceStore.listByCase === 'function') {
+      try {
+        docs = evidenceStore.listByCase(id).map((d) => ({
+          id: d.id,
+          name: d.name || d.fileName || '',
+          category: d.category || '',
+          revision: d.revision ?? d.sha256 ?? null,
+          deleted_at: d.deletedAt ?? d.deleted_at ?? null,
+        }))
+      } catch { docs = [] }
+    }
+    const stages = cases.listStages(id) || []
+    const keyDates = []
+    for (const s of stages) {
+      if (!s || !s.dueDate) continue
+      const name = String(s.name || '')
+      if (name.includes('开庭')) keyDates.push({ event_type: '开庭', date: s.dueDate, documentId: s.id })
+      else if (name.includes('判决')) keyDates.push({ event_type: '判决', date: s.dueDate, documentId: s.id })
+      else if (name.includes('执行')) keyDates.push({ event_type: '执行立案', date: s.dueDate, documentId: s.id })
+    }
+    const resolved = resolveCaseStatus(row, docs, keyDates, asOf ? { today: asOf } : {})
+    cases.db.prepare('UPDATE cases SET workflow_inferred_json = ? WHERE id = ?').run(JSON.stringify(resolved.inferred), id)
+    return { ok: true, caseId: id, ...resolved }
+  })
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   // P12-W11（A0401）：新建案件默认法院下拉只列 deactivated=0 的名录记录。
   route('/courts-select', ['GET', 'HEAD'], () => {
@@ -623,7 +725,121 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
 }
 
 /** Same live registry, no dashboard snapshot or replacement legal-deadline source. */
+/* ── P12-W12 (A0491): 律师洞察纯快照（转写自 case-ref lawyer_insights.rs，PolyForm-NC-1.0.0）── */
+function buildInsights(rows, asOf) {
+  const total = rows.length
+  const sampleIds = rows.map((r) => r.id)
+  const byStatus = Object.fromEntries(['draft', 'active', 'closed', 'archived'].map((st) => [st, rows.filter((r) => r.case_status === st).length]))
+  const roundRatio = (v) => (total === 0 ? 0 : Math.round((v / total) * 1000) / 1000)
+  const bucketize = (labelOf, threshold) => {
+    const map = new Map()
+    for (const r of rows) {
+      const label = labelOf(r)
+      const prev = map.get(label) || { count: 0, amountCents: 0n }
+      prev.count += 1
+      prev.amountCents += BigInt(Number.isSafeInteger(r.amount_cents) && r.amount_cents > 0 ? r.amount_cents : 0)
+      map.set(label, prev)
+    }
+    return [...map.entries()]
+      .map(([label, v]) => {
+        const concentration = roundRatio(v.count)
+        const isCandidate = threshold > 0 && label !== '未填写' && concentration >= threshold
+        return {
+          label,
+          count: v.count,
+          concentration,
+          amountCents: v.amountCents.toString(),
+          ...(isCandidate ? { candidate: '样本集中度候选' } : {}),
+        }
+      })
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'))
+  }
+  const causeBuckets = bucketize((r) => String(r.cause || '').trim() || '未填写', 0.30)
+  const courtBuckets = bucketize((r) => String(r.court || '').trim() || '未填写', 0.30)
+  const ourRoleBuckets = bucketize((r) => String(r.our_role || '').trim() || '未填写', 0.50)
+  const stageBuckets = bucketize((r) => String(r.workflow_stage || r.case_status || '').trim() || '未填写', 0)
+  const amountRows = rows.filter((r) => Number.isSafeInteger(r.amount_cents) && r.amount_cents > 0)
+  let totalAmountCents = 0n
+  for (const r of amountRows) totalAmountCents += BigInt(r.amount_cents)
+  const avgAmountCents = amountRows.length > 0 ? (totalAmountCents / BigInt(amountRows.length)).toString() : null
+  const missing = ['胜诉率', '收入', '回购']
+  const note = '阈值仅为集中度候选标签，非擅长/胜率结论'
+  const currencyNote = '未采集币种，不做跨币种合计'
+  const mdLines = [
+    '# 办案洞察报告',
+    '',
+    `> 时点：${asOf} · 样本数：${total} · ${note}`,
+    '',
+    '## 一、核心概览',
+    `- 案件总数：${total}`,
+    `- 明确枚举状态：草稿 ${byStatus.draft} / 在办 ${byStatus.active} / 已结 ${byStatus.closed} / 归档 ${byStatus.archived}`,
+    `- 标的额合计（整分）：${totalAmountCents.toString()}（${currencyNote}）`,
+    `- 平均标的额（整分）：${avgAmountCents ?? '暂无'}`,
+    '',
+    '## 二、案由分布（30% 候选阈值）',
+    ...causeBuckets.map((b) => `- ${b.label}：${b.count} 件（${Math.round(b.concentration * 100)}%）${b.candidate ? ' [' + b.candidate + ']' : ''}`),
+    '',
+    '## 三、法院分布（30% 候选阈值）',
+    ...courtBuckets.map((b) => `- ${b.label}：${b.count} 件（${Math.round(b.concentration * 100)}%）${b.candidate ? ' [' + b.candidate + ']' : ''}`),
+    '',
+    '## 四、我方立场分布（50% 候选阈值）',
+    ...ourRoleBuckets.map((b) => `- ${b.label}：${b.count} 件（${Math.round(b.concentration * 100)}%）${b.candidate ? ' [' + b.candidate + ']' : ''}`),
+    '',
+    '## 五、未采集指标',
+    ...missing.map((m) => `- ${m}（未采集，不推断）`),
+    '',
+    `样本 ID：${sampleIds.join(', ')}`,
+  ]
+  return {
+    asOf,
+    total,
+    sampleIds,
+    byStatus,
+    buckets: {
+      cause: causeBuckets,
+      court: courtBuckets,
+      ourRole: ourRoleBuckets,
+      stage: stageBuckets,
+    },
+    amounts: {
+      basis: 'amount_cents',
+      count: amountRows.length,
+      totalCents: totalAmountCents.toString(),
+      avgCents: avgAmountCents,
+      note: currencyNote,
+    },
+    missing,
+    note,
+    markdown: mdLines.join('\n'),
+  }
+}
+
 export function mountCaseDashboard(ctx,{cases},leads) {
+  const readDashboardRows = async (request, filters) => {
+    const scope = cases.access.team ? await cases.access.asActor(request.signal, async actor => {
+      if (filters.caseId) await cases.access.must(filters.caseId)
+      return cases.access.visibleCaseIds(actor)
+    }) : null
+    const match = matchesCase({ ...filters, query: filters.q })
+    const rows = cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all()
+      .filter(row => !scope || scope.has(row.id)).map(rowToCase).filter(match)
+    return { rows, scope }
+  }
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-cases/insights',
+    methods: ['GET', 'HEAD'],
+    async fetch(request) {
+      try {
+        const q = new URL(request.url).searchParams
+        const asOf = requireCalendarDate(q.get('asOf') || new Date().toLocaleDateString('sv-SE'), '汇总日期')
+        const filters = caseFilters(q)
+        const { rows } = await readDashboardRows(request, filters)
+        return Response.json({ ok: true, ...buildInsights(rows, asOf) }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return json({ ok: false, code: error.code || 'internal_error', message: error.message }, error.status || 500)
+      }
+    },
+  }), 'juscite-cases: /insights')
   ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-cases/dashboard-summary',methods:['GET','HEAD'],async fetch(request){
     try{
       const q=new URL(request.url).searchParams,asOf=requireCalendarDate(q.get('asOf')||new Date().toLocaleDateString('sv-SE'),'汇总日期'),monthIndex=Number(asOf.slice(0,4))*12+Number(asOf.slice(5,7))-1
@@ -655,7 +871,8 @@ export function mountCaseDashboard(ctx,{cases},leads) {
         opened:rows.filter(row=>row.opened_on===asOf).length,closed:rows.filter(row=>row.closed_on===asOf).length,
         links:{all:drill({}),opened:drill({day:asOf,monthField:'opened'}),closed:drill({day:asOf,monthField:'closed'})}
       }
-      return Response.json({ok:true,asOf,fromMonth,realtime:true,daily,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'当前范围的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,partial},{headers:{'cache-control':'no-store'}})
+      const insights=buildInsights(rows,asOf)
+      return Response.json({ok:true,asOf,fromMonth,realtime:true,daily,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'当前范围的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,insights,partial},{headers:{'cache-control':'no-store'}})
     }catch(error){return json({ok:false,code:error.code||'internal_error',message:error.message},error.status||500)}
   }}))
 }

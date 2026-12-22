@@ -1,4 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto'
+import { existsSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import {businessRequest} from './leads.js'
 
 const types={
@@ -13,7 +15,7 @@ function date(value){
   return value
 }
 
-export function mountParties(ctx,{db,apiRoute,json,cases,clients,access}){
+export function mountParties(ctx,{db,apiRoute,json,cases,clients,access,evidenceStore,registry}){
   db.exec('CREATE TABLE IF NOT EXISTS party_certificates(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,party_id TEXT NOT NULL,holder_kind TEXT NOT NULL,type TEXT NOT NULL,material_fid TEXT UNIQUE,revision TEXT,content BLOB,expiry_candidate TEXT,expiry_confirmed TEXT,long_term INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,version INTEGER NOT NULL DEFAULT 1,previous TEXT,party_name TEXT NOT NULL,client_id TEXT NOT NULL)')
   const select='SELECT id,case_id caseId,party_id partyId,holder_kind holderKind,type certType,material_fid materialFid,revision,expiry_candidate candidate,expiry_confirmed expiry,long_term longTerm,created_at createdAt,version,previous,party_name partyName,client_id clientId FROM party_certificates '
   const lookup=db.prepare(select+'WHERE case_id=? AND id=?')
@@ -107,5 +109,226 @@ export function mountParties(ctx,{db,apiRoute,json,cases,clients,access}){
       return json({ok:false,error:error.certificate?error.message:'证件访问被拒绝或关联服务不可用'},error.status||403)
     }
   })
+  mountPropertyClues(ctx, { db, apiRoute, json, cases, clients, access, evidenceStore, registry })
+}
+
+/* ── P12-W12 (A0350): 财产线索管理（五类模板/附件去重/写前可写核/失败清理暂存）──
+ * 来源：element-templatesHybridSystem (MIT) `backend/apps/client/models/property_clue.py`
+ *       & `property_clue_service.py`（同主体同类型多线索合法并存）。 */
+export const CLUE_TEMPLATES = Object.freeze({
+  bank: Object.freeze(['开户行', '账号尾号', '户名']),
+  alipay: Object.freeze(['账号', '户名']),
+  wechat: Object.freeze(['微信号', '绑定姓名']),
+  real_estate: Object.freeze(['坐落', '权证号', '共有人']),
+  other: Object.freeze(['描述']),
+})
+
+function ensurePropertyCluesTable(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS property_clues (
+    id TEXT PRIMARY KEY,
+    subject_kind TEXT NOT NULL CHECK(subject_kind IN('case_party','client')),
+    subject_id TEXT NOT NULL,
+    case_id TEXT NOT NULL DEFAULT '',
+    clue_type TEXT NOT NULL CHECK(clue_type IN('bank','alipay','wechat','real_estate','other')),
+    fields_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'unverified',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`)
+}
+
+function projectClue(r) {
+  let fields = {}, attachments = []
+  try { fields = JSON.parse(r.fields_json || '{}') } catch {}
+  try { attachments = JSON.parse(r.attachments_json || '[]') } catch {}
+  return {
+    id: r.id,
+    subjectKind: r.subject_kind,
+    subjectId: r.subject_id,
+    caseId: r.case_id || '',
+    clueType: r.clue_type,
+    templateKeys: CLUE_TEMPLATES[r.clue_type] || [],
+    fields,
+    status: r.status || 'unverified',
+    attachments,
+    revision: Number(r.revision),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }
+}
+
+function assertClueWritable(db, cases, clients, { subjectKind, subjectId, caseId = '' }) {
+  if (!['case_party', 'client'].includes(subjectKind)) {
+    throw Object.assign(new Error('subjectKind 须为 case_party 或 client'), { code: 'invalid_request', status: 400 })
+  }
+  const sid = String(subjectId || '').trim()
+  if (!sid) throw Object.assign(new Error('缺少 subjectId'), { code: 'invalid_request', status: 400 })
+  let resolvedCaseId = String(caseId || '').trim()
+  if (subjectKind === 'case_party') {
+    const party = resolvedCaseId
+      ? db.prepare('SELECT * FROM case_parties WHERE case_id = ? AND id = ?').get(resolvedCaseId, sid)
+      : db.prepare('SELECT * FROM case_parties WHERE id = ?').get(sid)
+    if (!party) throw Object.assign(new Error(`案件当事人不存在: ${sid}`), { code: 'not_found', status: 404 })
+    resolvedCaseId = party.case_id
+  } else {
+    const client = clients?.get ? clients.get(sid) : db.prepare('SELECT id FROM clients WHERE id = ?').get(sid)
+    if (!client) throw Object.assign(new Error(`客户主体不存在: ${sid}`), { code: 'not_found', status: 404 })
+  }
+  if (resolvedCaseId) {
+    const caseRow = db.prepare("SELECT case_status, lifecycle FROM cases WHERE id = ? AND deleted_at = ''").get(resolvedCaseId)
+    if (!caseRow) throw Object.assign(new Error('所属案件不存在'), { code: 'not_found', status: 404 })
+    if (caseRow.case_status === 'archived' || caseRow.lifecycle === 'archived') {
+      throw Object.assign(new Error('案件已归档（只读），禁止写入财产线索或附件'), { code: 'archived_readonly', status: 403 })
+    }
+  }
+  return resolvedCaseId
+}
+
+export function createPropertyClue(ctxDeps, input = {}) {
+  const { db, cases, clients } = ctxDeps
+  ensurePropertyCluesTable(db)
+  const subjectKind = String(input.subjectKind || '').trim()
+  const subjectId = String(input.subjectId || '').trim()
+  const clueType = String(input.clueType || '').trim()
+  if (!Object.hasOwn(CLUE_TEMPLATES, clueType)) {
+    throw Object.assign(new Error(`不支持的财产线索类型: ${clueType}`), { code: 'invalid_clue_type', status: 400 })
+  }
+  const caseId = assertClueWritable(db, cases, clients, { subjectKind, subjectId, caseId: input.caseId })
+  const tpl = CLUE_TEMPLATES[clueType]
+  const rawFields = input.fields && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields : {}
+  const fields = Object.fromEntries(tpl.map((k) => [k, rawFields[k] !== undefined ? String(rawFields[k]) : '']))
+  for (const [k, v] of Object.entries(rawFields)) if (!(k in fields)) fields[k] = String(v ?? '')
+  const id = `pc_${randomUUID().slice(0, 12)}`
+  const status = String(input.status || 'unverified')
+  const now = Date.now()
+  db.prepare(`INSERT INTO property_clues (id, subject_kind, subject_id, case_id, clue_type, fields_json, status, attachments_json, revision, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 1, ?, ?)`).run(id, subjectKind, subjectId, caseId, clueType, JSON.stringify(fields), status, now, now)
+  return { ok: true, clue: projectClue(db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)), templateKeys: tpl }
+}
+
+export function updatePropertyClue(ctxDeps, input = {}) {
+  const { db, cases, clients } = ctxDeps
+  ensurePropertyCluesTable(db)
+  const id = String(input.id || '').trim()
+  const row = db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)
+  if (!row) throw Object.assign(new Error('财产线索不存在'), { code: 'not_found', status: 404 })
+  assertClueWritable(db, cases, clients, { subjectKind: row.subject_kind, subjectId: row.subject_id, caseId: row.case_id })
+  const expected = Number(input.expectedRevision)
+  if (!Number.isSafeInteger(expected) || expected !== Number(row.revision)) {
+    throw Object.assign(new Error('财产线索已被修改，请刷新后重试'), { code: 'revision_conflict', status: 409 })
+  }
+  const fields = input.fields && typeof input.fields === 'object' ? { ...JSON.parse(row.fields_json || '{}'), ...input.fields } : JSON.parse(row.fields_json || '{}')
+  const status = input.status !== undefined ? String(input.status) : row.status
+  const res = db.prepare('UPDATE property_clues SET fields_json = ?, status = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?')
+    .run(JSON.stringify(fields), status, Date.now(), id, expected)
+  if (Number(res.changes) !== 1) throw Object.assign(new Error('并发冲突'), { code: 'revision_conflict', status: 409 })
+  return { ok: true, clue: projectClue(db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)) }
+}
+
+export function deletePropertyClue(ctxDeps, input = {}) {
+  const { db, cases, clients } = ctxDeps
+  ensurePropertyCluesTable(db)
+  const id = String(input.id || '').trim()
+  const row = db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)
+  if (!row) throw Object.assign(new Error('财产线索不存在'), { code: 'not_found', status: 404 })
+  assertClueWritable(db, cases, clients, { subjectKind: row.subject_kind, subjectId: row.subject_id, caseId: row.case_id })
+  const expected = Number(input.expectedRevision)
+  if (!Number.isSafeInteger(expected) || expected !== Number(row.revision)) {
+    throw Object.assign(new Error('财产线索已被修改，请刷新后重试'), { code: 'revision_conflict', status: 409 })
+  }
+  // 只删除本线索行与附件链接，保留原始证据/材料及其他线索引用
+  const res = db.prepare('DELETE FROM property_clues WHERE id = ? AND revision = ?').run(id, expected)
+  if (Number(res.changes) !== 1) throw Object.assign(new Error('并发冲突'), { code: 'revision_conflict', status: 409 })
+  return { ok: true, deleted: true, id }
+}
+
+export function attachClueEvidence(ctxDeps, input = {}) {
+  const { db, cases, clients } = ctxDeps
+  ensurePropertyCluesTable(db)
+  const id = String(input.id || input.clueId || '').trim()
+  const row = db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)
+  if (!row) throw Object.assign(new Error('财产线索不存在'), { code: 'not_found', status: 404 })
+  assertClueWritable(db, cases, clients, { subjectKind: row.subject_kind, subjectId: row.subject_id, caseId: row.case_id })
+  const evidenceId = String(input.evidenceId || '').trim()
+  if (!evidenceId) throw Object.assign(new Error('缺少 evidenceId'), { code: 'invalid_request', status: 400 })
+  let stagedFile = ''
+  try {
+    if (input.stageDir && input.content !== undefined) {
+      mkdirSync(input.stageDir, { recursive: true })
+      stagedFile = join(input.stageDir, `clue-${randomUUID().slice(0, 8)}.tmp`)
+      writeFileSync(stagedFile, String(input.content))
+    }
+    if (input.forceFailAfterStage === true) {
+      throw Object.assign(new Error('模拟附件 DB 提交失败'), { code: 'attachment_db_failed', status: 500 })
+    }
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const fresh = db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)
+      const list = JSON.parse(fresh.attachments_json || '[]')
+      const exists = list.some((a) => a && a.evidenceId === evidenceId)
+      if (!exists) {
+        list.push({
+          evidenceId,
+          name: String(input.name || evidenceId),
+          attachedAt: new Date().toISOString(),
+        })
+        db.prepare('UPDATE property_clues SET attachments_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
+          .run(JSON.stringify(list), Date.now(), id)
+      }
+      db.exec('COMMIT')
+      return { ok: true, deduplicated: exists, clue: projectClue(db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)) }
+    } catch (dbErr) {
+      try { db.exec('ROLLBACK') } catch {}
+      throw dbErr
+    }
+  } catch (err) {
+    if (stagedFile && existsSync(stagedFile)) {
+      try { unlinkSync(stagedFile) } catch {}
+    }
+    throw err
+  }
+}
+
+export function mountPropertyClues(ctx, ctxDeps) {
+  const { db, apiRoute, json } = ctxDeps
+  ensurePropertyCluesTable(db)
+  const wrap = (handler) => async (req) => {
+    try { return json(await handler(req)) } catch (e) {
+      return json({ ok: false, code: e?.code || 'clue_error', message: e?.message || String(e) }, e?.status || 500)
+    }
+  }
+  apiRoute('/parties/clues', ['GET', 'HEAD'], wrap(async (req) => {
+    const q = new URL(req.url).searchParams
+    const sk = q.get('subjectKind') || ''
+    const sid = q.get('subjectId') || ''
+    const cid = q.get('caseId') || ''
+    let rows
+    if (sk && sid) {
+      rows = db.prepare('SELECT * FROM property_clues WHERE subject_kind = ? AND subject_id = ? ORDER BY created_at ASC, id ASC').all(sk, sid)
+    } else if (cid) {
+      rows = db.prepare('SELECT * FROM property_clues WHERE case_id = ? ORDER BY created_at ASC, id ASC').all(cid)
+    } else {
+      rows = db.prepare('SELECT * FROM property_clues ORDER BY created_at ASC, id ASC').all()
+    }
+    return { ok: true, clues: rows.map(projectClue), templates: CLUE_TEMPLATES }
+  }))
+  apiRoute('/parties/clues/create', ['POST'], wrap(async (req) => createPropertyClue(ctxDeps, await req.json().catch(() => ({})))))
+  apiRoute('/parties/clues/update', ['POST'], wrap(async (req) => updatePropertyClue(ctxDeps, await req.json().catch(() => ({})))))
+  apiRoute('/parties/clues/delete', ['POST'], wrap(async (req) => deletePropertyClue(ctxDeps, await req.json().catch(() => ({})))))
+  apiRoute('/parties/clues/attach', ['POST'], wrap(async (req) => attachClueEvidence(ctxDeps, await req.json().catch(() => ({})))))
+  apiRoute('/parties/clues/detach', ['POST'], wrap(async (req) => {
+    const body = await req.json().catch(() => ({}))
+    const id = String(body.id || body.clueId || '').trim()
+    const evidenceId = String(body.evidenceId || '').trim()
+    const row = db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)
+    if (!row) throw Object.assign(new Error('财产线索不存在'), { code: 'not_found', status: 404 })
+    assertClueWritable(db, ctxDeps.cases, ctxDeps.clients, { subjectKind: row.subject_kind, subjectId: row.subject_id, caseId: row.case_id })
+    const list = JSON.parse(row.attachments_json || '[]').filter((a) => a && a.evidenceId !== evidenceId)
+    db.prepare('UPDATE property_clues SET attachments_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(list), Date.now(), id)
+    return { ok: true, clue: projectClue(db.prepare('SELECT * FROM property_clues WHERE id = ?').get(id)) }
+  }))
 }
 

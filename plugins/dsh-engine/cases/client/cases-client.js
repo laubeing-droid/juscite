@@ -5285,10 +5285,10 @@ var require_dist4 = __commonJS({
         return _possibleConstructorReturn(this, result);
       };
     }
-    function _possibleConstructorReturn(self, call) {
-      if (call && (_typeof(call) === "object" || typeof call === "function")) {
-        return call;
-      } else if (call !== void 0) {
+    function _possibleConstructorReturn(self, call2) {
+      if (call2 && (_typeof(call2) === "object" || typeof call2 === "function")) {
+        return call2;
+      } else if (call2 !== void 0) {
         throw new TypeError("Derived constructors may only return object or undefined");
       }
       return _assertThisInitialized(self);
@@ -25265,10 +25265,10 @@ var require_dist23 = __commonJS({
         return _possibleConstructorReturn(this, result);
       };
     }
-    function _possibleConstructorReturn(self, call) {
-      if (call && (_typeof(call) === "object" || typeof call === "function")) {
-        return call;
-      } else if (call !== void 0) {
+    function _possibleConstructorReturn(self, call2) {
+      if (call2 && (_typeof(call2) === "object" || typeof call2 === "function")) {
+        return call2;
+      } else if (call2 !== void 0) {
         throw new TypeError("Derived constructors may only return object or undefined");
       }
       return _assertThisInitialized(self);
@@ -29587,9 +29587,11 @@ var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
   ArchivePanel: () => ArchivePanel,
+  AssignmentsPanel: () => AssignmentsPanel,
   BundleMergeDialog: () => BundleMergeDialog,
   CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
+  CaseMetaExtraFields: () => CaseMetaExtraFields,
   CaseRecoveryDialog: () => CaseRecoveryDialog,
   ClientProfileExtraFields: () => ClientProfileExtraFields,
   ClosingPanel: () => ClosingPanel,
@@ -29599,15 +29601,18 @@ __export(cases_client_source_exports, {
   CourtsAdminPanel: () => CourtsAdminPanel,
   CrossCaseContactSearch: () => CrossCaseContactSearch,
   DemoSeedCard: () => DemoSeedCard,
+  EnforcementPanel: () => EnforcementPanel,
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
   FolderBindingPanel: () => FolderBindingPanel,
+  InsightsPanel: () => InsightsPanel,
   IntentSuggestBar: () => IntentSuggestBar,
   MaterialsTab: () => MaterialsTab,
   MatterGatePanel: () => MatterGatePanel,
   OaImportPanel: () => OaImportPanel,
   PreparationChecklist: () => PreparationChecklist,
+  PropertyCluesPanel: () => PropertyCluesPanel,
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
   ReviewSignoffPanel: () => ReviewSignoffPanel,
@@ -29617,6 +29622,7 @@ __export(cases_client_source_exports, {
   TeamPanel: () => TeamPanel,
   VendorsPanel: () => VendorsPanel,
   VolumePanel: () => VolumePanel,
+  WorkflowStageBar: () => WorkflowStageBar,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
@@ -32135,14 +32141,14 @@ function Logs({ run, request }) {
   const [model, choose] = (0, import_react11.useState)(""), [review, show2] = (0, import_react11.useState)(null), [checked, check2] = (0, import_react11.useState)(false);
   const now = /* @__PURE__ */ new Date();
   const [when, time] = (0, import_react11.useState)(() => new Date(+now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 16));
-  const call = (action, args = {}) => request("/workbench/logs", { action, ...args });
-  const refresh = async () => setRows((await call("list")).rows);
+  const call2 = (action, args = {}) => request("/workbench/logs", { action, ...args });
+  const refresh = async () => setRows((await call2("list")).rows);
   (0, import_react11.useEffect)(() => {
     run(refresh);
   }, []);
   const source = (r) => ({ id: r.id, expectedRevision: r.revision });
   const save = (action, p) => run(async () => {
-    await call(action, p);
+    await call2(action, p);
     show2(null);
     check2(false);
     if (action !== "task") {
@@ -32186,7 +32192,7 @@ function Logs({ run, request }) {
           h11("label", null, h11("input", { type: "checkbox", checked, onChange: (e) => check2(e.target.checked) }), "\u6211\u5DF2\u5BA1\u9605\u5E76\u540C\u610F\u672C\u6B21\u5411 " + review.model + " \u53D1\u9001\u4EE5\u4E0A\u5185\u5BB9"),
           btn3("\u672C\u6B21\u6574\u7406", () => run(async () => {
             check2(false);
-            show2({ ...await call("organize", { ...review.ref, token: review.token, confirm: true }), ref: review.ref });
+            show2({ ...await call2("organize", { ...review.ref, token: review.token, confirm: true }), ref: review.ref });
           }), !checked)
         )
       ),
@@ -32205,7 +32211,7 @@ function Logs({ run, request }) {
         }),
         !r.originId && btn3("\u67E5\u770B\u672C\u6B21\u53D1\u9001\u8303\u56F4", () => run(async () => {
           check2(false);
-          show2({ ...await call("review", { ...source(r), model }), model, ref: source(r) });
+          show2({ ...await call2("review", { ...source(r), model }), model, ref: source(r) });
         }), !model.trim())
       ),
       r.candidate?.todos.map((t2, i) => h11("div", { key: i }, r.tasks.find((x) => x.position === i)?.taskId ? "\u5DF2\u521B\u5EFA \xB7 " + t2 : btn3("\u786E\u8BA4\u5EFA\u5F85\u529E \xB7 " + t2, () => save("task", { ...source(r), position: i, confirm: true }), r.revision !== 1)))
@@ -32215,12 +32221,12 @@ function Logs({ run, request }) {
 function History({ run, request }) {
   const [q, set] = (0, import_react11.useState)({}), [data2, result] = (0, import_react11.useState)(null);
   const seq = (0, import_react11.useRef)(0);
-  const call = (action, args) => request("/workbench/history", { action, ...args });
+  const call2 = (action, args) => request("/workbench/history", { action, ...args });
   function load(page3) {
     const ticket = ++seq.current;
     run(async () => {
       try {
-        const r = await (page3 ? call("page", { token: data2.token, page: page3 }) : call("query", { ...q, from: q.from ? +new Date(q.from) : 0, to: q.to ? +new Date(q.to) : Date.now() }));
+        const r = await (page3 ? call2("page", { token: data2.token, page: page3 }) : call2("query", { ...q, from: q.from ? +new Date(q.from) : 0, to: q.to ? +new Date(q.to) : Date.now() }));
         if (seq.current === ticket) result(r);
       } catch (e) {
         if (seq.current === ticket) throw e;
@@ -32258,7 +32264,7 @@ function History({ run, request }) {
         "\u7B2C " + data2.page + " \u9875",
         btn3("\u4E0B\u4E00\u9875", () => load(data2.page + 1), data2.count <= 100 * data2.page),
         ...["print", "pdf", "xlsx"].map((action) => btn3(action === "print" ? "\u6253\u5370\u7B5B\u9009\u7ED3\u679C" : action.toUpperCase(), () => run(async () => {
-          const output = await call(action, { token: data2.token });
+          const output = await call2(action, { token: data2.token });
           if (action === "print") print(output);
           else file(output);
         })))
@@ -32275,8 +32281,8 @@ function History({ run, request }) {
 function Memo({ request, run, evidence, open }) {
   const [parts, set] = (0, import_react11.useState)([]), [template, style2] = (0, import_react11.useState)("litigation"), [scale2, level] = (0, import_react11.useState)("\u9010\u9875\u6838\u8BFB");
   const [tasks, list] = (0, import_react11.useState)([]), [value, show2] = (0, import_react11.useState)(null);
-  const call = (action, body2 = {}) => request("/review-memo/tasks", { action, ...body2 });
-  const load = async () => list((await call("list")).tasks);
+  const call2 = (action, body2 = {}) => request("/review-memo/tasks", { action, ...body2 });
+  const load = async () => list((await call2("list")).tasks);
   (0, import_react11.useEffect)(() => {
     run(load);
   }, []);
@@ -32286,7 +32292,7 @@ function Memo({ request, run, evidence, open }) {
   const send2 = (action, args = { id: task2?.id }) => {
     const i = ++seq.current;
     run(async () => {
-      const next = await call(action, args);
+      const next = await call2(action, args);
       if (i === seq.current) {
         show2(next);
         if (action === "start") await load();
@@ -32333,7 +32339,7 @@ function Memo({ request, run, evidence, open }) {
         task2.status === "running" && btn3("\u6682\u505C", () => send2("pause")),
         ["running", "paused", "pausing", "assembling"].includes(task2.status) && btn3("\u53D6\u6D88\u4EFB\u52A1", () => send2("cancel")),
         ["paused", "cancelled", "failed"].includes(task2.status) && btn3("\u6062\u590D", () => send2("resume")),
-        task2.document && btn3("\u4E0B\u8F7D\u7B14\u5F55 DOCX", () => run(async () => file(await call("download", { id: task2.id }))))
+        task2.document && btn3("\u4E0B\u8F7D\u7B14\u5F55 DOCX", () => run(async () => file(await call2("download", { id: task2.id }))))
       ),
       pre("\u6765\u6E90\u7248\u672C " + task2.sourceRevision + "\n" + JSON.stringify(task2.coverage || {})),
       blocks2.map((b) => h11(
@@ -32348,9 +32354,9 @@ function Memo({ request, run, evidence, open }) {
 }
 function Closing({ request, run, evidence, open }) {
   const [data2, show2] = (0, import_react11.useState)(null), [q, set] = (0, import_react11.useState)({}), [preview, read2] = (0, import_react11.useState)("");
-  const call = (action, args = {}) => request("/cases/closing-materials", { action, ...args });
+  const call2 = (action, args = {}) => request("/cases/closing-materials", { action, ...args });
   async function load() {
-    const d = await call("read");
+    const d = await call2("read");
     show2(d);
     const p2 = d.prior;
     if (p2) set({ partyId: p2.partyId, opponentId: p2.opponentId, paper: p2.paper, followups: p2.sources, doc: p2.final?.id, rev: p2.final?.revision });
@@ -32372,7 +32378,7 @@ function Closing({ request, run, evidence, open }) {
   const clause = (index, d) => update({ followups: sources.map((v, i) => i === index ? { ...v, ...d } : v) });
   const body2 = { ...q, ...revision, final: q.doc ? { id: q.doc, revision: Number(q.rev) } : null };
   const perform = (action) => run(async () => {
-    await call(action, body2);
+    await call2(action, body2);
     await load();
   });
   const archived = history2.at(-1)?.action === "archive";
@@ -32392,15 +32398,15 @@ function Closing({ request, run, evidence, open }) {
     )),
     row5(
       btn3("\u589E\u52A0\u8D28\u4FDD\u6216\u8DDF\u8FDB\u9879", () => update({ followups: [...sources, { volume: "", page: 1, text: "" }] })),
-      btn3("\u9884\u89C8\u56DB\u5757", () => run(async () => read2((await call("preview", body2)).markdown))),
+      btn3("\u9884\u89C8\u56DB\u5757", () => run(async () => read2((await call2("preview", body2)).markdown))),
       btn3("\u767B\u8BB0\u7ED3\u6848\u7A3F\u81F3\u6587\u4E66\u5E93", () => perform("generate"))
     ),
     pre(preview),
     p && btn3("\u4E0B\u8F7D\u672C\u7248 Markdown", () => file({ filename: "\u7ED3\u6848\u6750\u6599.md", contentBase64: btoa(Array.from(new TextEncoder().encode(p.markdown), (v) => String.fromCharCode(v)).join("")) })),
     p && row5(
       "\u6587\u4E66 " + p.document.id + " v" + p.document.revision,
-      btn3("\u4E0B\u8F7D\u4EA4\u63A5\u6E05\u5355", () => run(async () => file(await call("download", revision)))),
-      btn3("\u4E0B\u8F7D\u53EF\u63A5\u624B\u7D22\u5F15", () => run(async () => file(await call("index", revision)))),
+      btn3("\u4E0B\u8F7D\u4EA4\u63A5\u6E05\u5355", () => run(async () => file(await call2("download", revision)))),
+      btn3("\u4E0B\u8F7D\u53EF\u63A5\u624B\u7D22\u5F15", () => run(async () => file(await call2("index", revision)))),
       btn3(archived ? "\u64A4\u9500\u5F52\u6863\u5E76\u6062\u590D" : "\u4EC5\u5F52\u6863\u6B64\u7D22\u5F15", () => perform(archived ? "restore" : "archive"))
     ),
     pre(history2.map((x) => date(x.at) + " " + x.principal + " " + x.action + " v" + x.version).join("\n"))
@@ -74530,7 +74536,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
   const files = project.files || [], file2 = files.find((f) => f.path === path);
   const questions = files.filter((f) => /^data\/questions\/.*\.ya?ml$/i.test(f.path));
   const directory = useRef14(null), view = useRef14(null), request = useRef14(null);
-  const call = (op, q = {}) => api2("/interview-authoring/" + op, { caseId, projectId: id2, expectedRevision: project.revision, requestId: request.current, ...q });
+  const call2 = (op, q = {}) => api2("/interview-authoring/" + op, { caseId, projectId: id2, expectedRevision: project.revision, requestId: request.current, ...q });
   useEffect13(() => {
     const text = body(file2);
     if (!id2 || text === null) return;
@@ -74562,7 +74568,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
   };
   const btn4 = (s, fn, disabled = false, key2 = s) => button9(s, () => execute(fn), !!busy || disabled, { key: key2 });
   const refresh = async () => {
-    const { items } = await call("projects", { action: "list" });
+    const { items } = await call2("projects", { action: "list" });
     setProjects(items);
     return items;
   };
@@ -74582,7 +74588,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
       setProject({});
       return;
     }
-    const result = await call("files/list", { projectId });
+    const result = await call2("files/list", { projectId });
     const next = result.files.some((f) => f.path === preferred) ? preferred : result.files[0]?.path || "";
     const qs = result.files.filter((f) => /^data\/questions\/.*\.ya?ml$/i.test(f.path));
     setId(projectId);
@@ -74596,7 +74602,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
     if (result.settings) bind((r) => ({ ...r, repo: result.settings.repo, branch: result.settings.branch, commit: result.settings.lastCommit || "" }));
   };
   const update = async (op, q, next) => {
-    const r = await call(op, q);
+    const r = await call2(op, q);
     if (r.available === false) {
       report(r.reason);
       return;
@@ -74614,14 +74620,14 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
   const edit2 = (action) => update("files/save", { action, path, target, fileRevision: file2.revision }, target);
   const session = { sessionId: current?.sessionId, sessionRevision: current?.sessionRevision };
   const run = async (action, q = {}) => {
-    const next = await call("run", { ...session, action, entry, ...q });
+    const next = await call2("run", { ...session, action, entry, ...q });
     setSession(next);
     answer({});
-    const { sessions } = await call("files/list");
+    const { sessions } = await call2("files/list");
     setProject((p) => ({ ...p, sessions }));
   };
   const review = async (op, data2) => {
-    const result = await call(op, { action: "preview", ...data2 });
+    const result = await call2(op, { action: "preview", ...data2 });
     if (result.available === false) {
       report(result.reason);
       return;
@@ -74638,7 +74644,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
       if (change3 === "add") data2.samples = [{ input: JSON.parse(input2), label: JSON.parse(label) }];
       if (change3 === "relabel") data2.label = JSON.parse(label);
     }
-    const r = await call("run", data2);
+    const r = await call2("run", data2);
     if (change3 === "predict") predict(r);
     else {
       train(r);
@@ -74654,7 +74660,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
     group(box5("\u9879\u76EE\u540D", name2, rename), btn4("\u8BFB\u53D6\u672C\u6848\u9879\u76EE", refresh), btn4("\u65B0\u5EFA\u7A7A\u9879\u76EE", () => create(false)), btn4("\u65B0\u5EFA\u793A\u4F8B\u9879\u76EE", () => create(true))),
     group(...projects.map((p) => btn4(p.name + " \xB7 v" + p.revision, () => load(p.id), false, p.id))),
     notice2 && h16("p", { role: "status", style: wrap }, notice2),
-    busy && group("\u6B63\u5728\u5904\u7406\u2026", button9("\u505C\u6B62\u672C\u6B21\u8FD0\u884C", () => call("run", { action: "stop", requestId: busy }).catch((e) => report(e.message)))),
+    busy && group("\u6B63\u5728\u5904\u7406\u2026", button9("\u505C\u6B62\u672C\u6B21\u8FD0\u884C", () => call2("run", { action: "stop", requestId: busy }).catch((e) => report(e.message)))),
     id2 && h16(
       "fieldset",
       { disabled: !!busy, style: { minWidth: 0 } },
@@ -74694,7 +74700,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
         btn4("\u4FDD\u5B58\u5F53\u524D\u8349\u7A3F", () => update("files/save", { path, fileRevision: file2.revision, base64: encode(view.current.state.doc.toString()) }, path))
       ),
       group(
-        btn4("\u5BFC\u51FA\u52FE\u9009\u6587\u4EF6 ZIP", async () => download4(await call("export", { paths })), !paths.length),
+        btn4("\u5BFC\u51FA\u52FE\u9009\u6587\u4EF6 ZIP", async () => download4(await call2("export", { paths })), !paths.length),
         upload("\u5BFC\u5165 ZIP \u5E76\u9884\u89C8", (base64) => review("import", { base64 }))
       ),
       group(
@@ -74702,7 +74708,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
         activeThreadId && choice("\u5141\u8BB8\u672C\u6B21\u6A21\u677F\u8BFB\u53D6\u672C\u6848\u5F53\u524D\u5BF9\u8BDD", allow, () => authorize(!allow)),
         btn4("\u8BD5\u8FD0\u884C\u8349\u7A3F", () => run("start", { threadId: allow ? activeThreadId : null }), !entry),
         btn4("\u53D1\u5E03\u672C\u5730\u7248\u672C\u5E76\u4F5C\u7B54", () => run("publish", { threadId: allow ? activeThreadId : null }), !entry),
-        btn4("\u6838\u5BF9\u672C\u673A\u51FD\u6570", async () => show2(await call("run", { action: "inventory" })))
+        btn4("\u6838\u5BF9\u672C\u673A\u51FD\u6570", async () => show2(await call2("run", { action: "inventory" })))
       ),
       inventory && section("\u51FD\u6570\u72B6\u6001 \xB7 " + inventory.functions.length + " \u9879", h16("pre", { style: wrap }, inventory.functions.map((f) => f.name + " \xB7 " + f.status).join("\n"))),
       section("\u6062\u590D\u4F1A\u8BDD", ...project.sessions.map((s) => btn4(s.entry + " \xB7 v" + s.definition + " \xB7 " + new Date(s.created).toLocaleString(), () => run("resume", { sessionId: s.id }), false, s.id))),
@@ -74727,7 +74733,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
           !current.finished && btn4("\u63D0\u4EA4\u672C\u9898", () => run("answer", { values: answers })),
           btn4("\u8FD4\u56DE\u4E0A\u4E00\u9898", () => run("back")),
           current.actions?.map((a) => btn4("\u56DE\u770B " + a.field, () => run("action", { token: a.token }), false, a.token)),
-          current.hasOutput && ["docx", "pdf"].map((format) => btn4("\u4E0B\u8F7D\u5DF2\u6210 " + format.toUpperCase(), async () => download4(await call("run", { ...session, action: "download", format }))))
+          current.hasOutput && ["docx", "pdf"].map((format) => btn4("\u4E0B\u8F7D\u5DF2\u6210 " + format.toUpperCase(), async () => download4(await call2("run", { ...session, action: "download", format }))))
         )
       ),
       section(
@@ -74753,7 +74759,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
         "GitHub \xB7 \u4EC5\u901A\u8FC7\u5DF2\u914D\u7F6E\u7684 MCP \u5DE5\u5177",
         h16("p", null, "\u62C9\u53D6\u548C\u53D1\u5E03\u9700\u8981\u5F53\u524D\u6848\u4EF6\u4F1A\u8BDD\u3002\u8BF7\u6838\u5BF9\u76EE\u6807\u4E0E\u9009\u5B9A\u6587\u4EF6\uFF0C\u5207\u52FF\u586B\u5199\u5BC6\u94A5\u3002"),
         btn4("\u67E5\u627E\u5339\u914D\u5DE5\u5177", async () => {
-          const r = await call("github/status");
+          const r = await call2("github/status");
           setPairs(r.pairs || []);
           setPair(0);
           if (!r.available) report(r.reason);
@@ -74891,7 +74897,7 @@ function AuthorEditor({ initial: initial2, post, run, btn: btn4, download: downl
       editors.current = {};
     };
   }, [initial2]);
-  const call = (op, data2 = {}) => post(op, { definition: initial2.definition, expectedDefinitionRevision: revision, requestId: requestKey(), ...data2 });
+  const call2 = (op, data2 = {}) => post(op, { definition: initial2.definition, expectedDefinitionRevision: revision, requestId: requestKey(), ...data2 });
   const saved = (r) => {
     if (r.errors) {
       report(r.errors.map((x) => "\u7B2C " + x.row + " \u884C \xB7 " + x.reason).join("\n"));
@@ -74929,7 +74935,7 @@ function AuthorEditor({ initial: initial2, post, run, btn: btn4, download: downl
     )),
     h17("div", { style: row9 }, btn4("\u4FDD\u5B58\u8349\u7A3F", () => run(async () => {
       const values2 = Object.fromEntries(Object.entries(editors.current).map(([key2, bundle]) => [key2, bundle.ev.state.doc.toString()]));
-      saved(await call("definitions/save", values2));
+      saved(await call2("definitions/save", values2));
     }), readOnly2), btn4("\u5173\u95ED\u4F5C\u8005\u533A", close)),
     h17(
       "div",
@@ -74939,11 +74945,11 @@ function AuthorEditor({ initial: initial2, post, run, btn: btn4, download: downl
         { "aria-label": "\u7FFB\u8BD1\u76EE\u6807\u8BED\u8A00", value: target, disabled: busy, onChange: (e) => setTarget(e.target.value) },
         ["en", "es", "de"].map((code) => h17("option", { key: code, value: code }, languages[code]))
       ),
-      btn4("\u5BFC\u51FA\u7FFB\u8BD1\u5DE5\u4F5C\u7C3F", () => run(async () => download4(await call("translation_export", { language: target })))),
+      btn4("\u5BFC\u51FA\u7FFB\u8BD1\u5DE5\u4F5C\u7C3F", () => run(async () => download4(await call2("translation_export", { language: target })))),
       h17("label", null, "\u5BFC\u5165\u8BD1\u6587\u5E76\u751F\u6210\u65B0\u7248 ", h17("input", { type: "file", accept: ".xlsx", disabled: busy, onChange: (e) => {
         const file2 = e.target.files[0];
         e.target.value = "";
-        if (file2) run(async () => saved(await call("translation_import", { language: target, ...await selected(file2) })));
+        if (file2) run(async () => saved(await call2("translation_import", { language: target, ...await selected(file2) })));
       } }))
     ),
     notice2 && h17("p", { role: "status", style: { whiteSpace: "pre-wrap" } }, notice2)
@@ -76752,8 +76758,8 @@ function LayoutEditor({ caseId, api: api2, apply }) {
   const [mode, show2] = (0, import_react17.useState)("\u7F16\u8F91"), [mobile, resize] = (0, import_react17.useState)(false), [notice2, say] = (0, import_react17.useState)(""), [busy, lock] = (0, import_react17.useState)(false);
   const [type, pick] = (0, import_react17.useState)("Text"), [json2, update] = (0, import_react17.useState)(""), [dirty, mark] = (0, import_react17.useState)(true);
   const dragged = (0, import_react17.useRef)(null), file2 = (0, import_react17.useRef)(null);
-  const call = (action, p = {}) => api2("/mail/builder/templates", { action, caseId, ...p });
-  const load = async () => list((await call("list")).items);
+  const call2 = (action, p = {}) => api2("/mail/builder/templates", { action, caseId, ...p });
+  const load = async () => list((await call2("list")).items);
   const run = async (fn) => {
     lock(true);
     say("");
@@ -76786,7 +76792,7 @@ function LayoutEditor({ caseId, api: api2, apply }) {
     show2("\u7F16\u8F91");
   }
   async function open(id2, revision) {
-    const r = await call("read", { id: id2, revision });
+    const r = await call2("read", { id: id2, revision });
     replace2(r.documentJson, r);
   }
   function drop(e, owner, column, index) {
@@ -76901,18 +76907,18 @@ function LayoutEditor({ caseId, api: api2, apply }) {
         mark(true);
       } }),
       button9("\u4FDD\u5B58\u6A21\u677F", async () => {
-        const row10 = await call("save", { id: meta2.id, expectedRevision: meta2.revision, title: meta2.title, documentJson: doc2 });
+        const row10 = await call2("save", { id: meta2.id, expectedRevision: meta2.revision, title: meta2.title, documentJson: doc2 });
         await open(row10.id, row10.revision);
         await load();
         say("\u6A21\u677F\u5DF2\u4FDD\u5B58");
       }, !!error),
       button9("\u7528\u4E8E\u8349\u7A3F", async () => {
-        const row10 = await call("read", { id: meta2.id, revision: meta2.revision });
+        const row10 = await call2("read", { id: meta2.id, revision: meta2.revision });
         apply(row10);
         say("\u5DF2\u586B\u5165\u8349\u7A3F\uFF0C\u5C1A\u672A\u53D1\u9001");
       }, dirty || !meta2.id),
       button9("\u5220\u9664\u6A21\u677F", async () => {
-        await call("delete", { id: meta2.id, expectedRevision: meta2.revision });
+        await call2("delete", { id: meta2.id, expectedRevision: meta2.revision });
         replace2(initial(), { revision: 0, title: "\u9080\u8BF7" });
         await load();
       }, !meta2.id)
@@ -77977,7 +77983,7 @@ function CaseOcr({ caseId, wcall, initial: initial2 }) {
     )
   );
 }
-function CleanPage({ item, call }) {
+function CleanPage({ item, call: call2 }) {
   const [page3, setPage] = useState22(1), [choices, select4] = useState22([]), [data2, setData] = useState22(), [preview, show2] = useState22();
   const [busy, wait] = useState22(false), [error, warn] = useState22(""), [text, setText] = useState22("");
   const run = async (action) => {
@@ -77985,7 +77991,7 @@ function CleanPage({ item, call }) {
     warn("");
     setText("");
     try {
-      const value = await call("watermark", {
+      const value = await call2("watermark", {
         materialId: item.materialId,
         revision: item.revision,
         page: page3,
@@ -78050,13 +78056,13 @@ function CleanPage({ item, call }) {
 function MaterialJobsPanel({ source, wcall }) {
   const [jobs, setJobs] = useState22([]), [chosen, select4] = useState22([]), [notice2, say] = useState22(""), [busy, wait] = useState22(false);
   const seq = useRef19(0), [tick, reload] = useState22(0);
-  const call = (action, body2 = {}) => wcall("/material-jobs/" + action, { caseId: source.caseId, sourceId: source.id, ...body2 });
+  const call2 = (action, body2 = {}) => wcall("/material-jobs/" + action, { caseId: source.caseId, sourceId: source.id, ...body2 });
   useEffect19(() => {
     const current = ++seq.current;
     let timer;
     const refresh = async () => {
       try {
-        const value = await call("list");
+        const value = await call2("list");
         if (seq.current !== current) return;
         const matching2 = value.jobs.filter((job) => job.caseId === source.caseId && job.volumes.every((v) => source.items.some((i) => i.materialId === v.materialId)));
         setJobs(matching2);
@@ -78074,7 +78080,7 @@ function MaterialJobsPanel({ source, wcall }) {
   const act = async (action, body2 = {}) => {
     wait(true);
     try {
-      const result = await call(action, body2);
+      const result = await call2(action, body2);
       say(result.reused ? "\u5DF2\u627E\u5230\u540C\u7248\u4F5C\u4E1A\uFF0C\u8BF7\u6838\u5BF9\u9636\u6BB5\u7ED3\u679C\u3002" : "\u64CD\u4F5C\u5DF2\u53D7\u7406\u3002");
     } catch (error) {
       say(error.message);
@@ -78099,7 +78105,7 @@ function MaterialJobsPanel({ source, wcall }) {
         h22("input", { type: "checkbox", checked: chosen.includes(i.materialId), onChange: (e) => select4(e.target.checked ? [...chosen, i.materialId] : chosen.filter((id2) => id2 !== i.materialId)) }),
         i.name
       ),
-      i.extension === ".pdf" && h22(CleanPage, { item: i, call, key: i.revision })
+      i.extension === ".pdf" && h22(CleanPage, { item: i, call: call2, key: i.revision })
     )),
     button8("\u672C\u673A\u5206\u4EF6\u63D0\u53D6\u4E0E\u8868\u683C\u6838\u7B97", () => act("extract", { materialIds: chosen, overrides: { table: true } }), busy || !chosen.length),
     button8("\u5237\u65B0\u4F5C\u4E1A", () => reload((n) => n + 1), busy),
@@ -81239,7 +81245,7 @@ function ChronologyPanel({ caseId }) {
   );
 }
 function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged, busy }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [data2, setData] = useState22(null);
   const [templates2, setTemplates] = useState22([]);
   const [templateId, setTemplateId] = useState22("");
@@ -81253,7 +81259,7 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
   const [localBusy, setLocalBusy] = useState22(false);
   const load = async () => {
     try {
-      const value = await call("/folders?caseId=" + encodeURIComponent(caseId));
+      const value = await call2("/folders?caseId=" + encodeURIComponent(caseId));
       setData(value);
       setError("");
     } catch (e) {
@@ -81262,7 +81268,7 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
   };
   const loadTemplates = async () => {
     try {
-      const value = await call("/templates");
+      const value = await call2("/templates");
       setTemplates(value.templates || []);
     } catch (e) {
       setError(e.message);
@@ -81322,14 +81328,14 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
         setMoveTo(node.parentId || "");
         setError("");
       }, disabled, { "data-folder-move": node.id }),
-      button8("\u5220\u9664", () => run(() => call("/folders/delete", { caseId, folderId: node.id, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u5220\u9664\uFF08\u5939\u5185\u539F\u4EF6\u672A\u52A8\uFF09"), disabled, { "data-folder-delete": node.id })
+      button8("\u5220\u9664", () => run(() => call2("/folders/delete", { caseId, folderId: node.id, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u5220\u9664\uFF08\u5939\u5185\u539F\u4EF6\u672A\u52A8\uFF09"), disabled, { "data-folder-delete": node.id })
     ),
     editing?.id === node.id && editing.mode === "rename" && h22(
       "form",
       { style: { display: "flex", gap: 8, marginTop: 6 }, onSubmit: (e) => {
         e.preventDefault();
         if (!editName.trim()) return;
-        run(() => call("/folders/rename", { caseId, folderId: node.id, name: editName, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u91CD\u547D\u540D");
+        run(() => call2("/folders/rename", { caseId, folderId: node.id, name: editName, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u91CD\u547D\u540D");
       } },
       h22("input", { "aria-label": "\u6587\u4EF6\u5939\u65B0\u540D\u79F0", value: editName, onChange: (e) => setEditName(e.target.value), style: control2, required: true }),
       h22("button", { type: "submit", disabled, style: primaryControl }, "\u4FDD\u5B58\u540D\u79F0"),
@@ -81339,7 +81345,7 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
       "form",
       { style: { display: "flex", gap: 8, marginTop: 6 }, onSubmit: (e) => {
         e.preventDefault();
-        run(() => call("/folders/move", { caseId, folderId: node.id, parentId: moveTo || null, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u79FB\u52A8\uFF0CfolderID \u4E0D\u53D8");
+        run(() => call2("/folders/move", { caseId, folderId: node.id, parentId: moveTo || null, expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u79FB\u52A8\uFF0CfolderID \u4E0D\u53D8");
       } },
       h22("select", { "aria-label": "\u76EE\u6807\u7236\u6587\u4EF6\u5939", value: moveTo, onChange: (e) => setMoveTo(e.target.value), style: control2 }, optionsFor(node.id)),
       h22("button", { type: "submit", disabled, style: primaryControl }, "\u4FDD\u5B58\u79FB\u52A8"),
@@ -81364,7 +81370,7 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
           setError("\u8BF7\u586B\u5199\u6587\u4EF6\u5939\u540D\u79F0");
           return;
         }
-        run(() => call("/folders/create", { caseId, parentId: parentId || null, name: name2.trim(), expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u65B0\u5EFA");
+        run(() => call2("/folders/create", { caseId, parentId: parentId || null, name: name2.trim(), expectedRevision }), "\u6587\u4EF6\u5939\u5DF2\u65B0\u5EFA");
       }, disabled || !name2.trim(), { "data-folder-create-root": true }),
       h22("select", { "aria-label": "\u9009\u62E9\u5939\u6A21\u677F", value: templateId, onChange: (e) => setTemplateId(e.target.value), style: control2 }, [h22("option", { key: "none", value: "" }, "\u9009\u62E9\u5939\u6A21\u677F")].concat(templates2.map((tpl) => h22("option", { key: tpl.id, value: tpl.id }, tpl.name)))),
       button8("\u5957\u7528\u6A21\u677F", () => {
@@ -81372,14 +81378,14 @@ function CaseFoldersTree({ caseId, expectedRevision, api: requestApi, onChanged,
           setError("\u8BF7\u5148\u9009\u62E9\u5939\u6A21\u677F");
           return;
         }
-        run(() => call("/folders/apply-template", { caseId, templateId, expectedRevision }), (value) => `\u6A21\u677F\u5DF2\u5957\u7528\uFF1A\u65B0\u589E ${value?.createdCount ?? 0} \u5939`);
+        run(() => call2("/folders/apply-template", { caseId, templateId, expectedRevision }), (value) => `\u6A21\u677F\u5DF2\u5957\u7528\uFF1A\u65B0\u589E ${value?.createdCount ?? 0} \u5939`);
       }, disabled || !templateId, { "data-folder-apply-template": true })
     ),
     !data2 ? h22("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u6848\u5377\u5939\u2026") : folders.length === 0 ? h22("p", { style: { color: color.muted } }, "\u6682\u65E0\u6848\u5377\u5939\u3002") : renderTree(data2.tree || [])
   );
 }
 function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const row10 = caseRow || {};
   const lifecycle = row10.lifecycle || "active";
   const lifecycleLabel = { active: "\u5728\u529E\uFF08active\uFF09", archived: "\u5DF2\u5F52\u6863\uFF08archived\uFF09", trash: "\u56DE\u6536\u7AD9\uFF08trash\uFF09" }[lifecycle] || lifecycle;
@@ -81407,14 +81413,14 @@ function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
       setLocalBusy(false);
     }
   };
-  const changeLifecycle = (path, label) => act(() => call("/workbench/" + path, { id: row10.id, expectedRevision: row10.revision }), label);
+  const changeLifecycle = (path, label) => act(() => call2("/workbench/" + path, { id: row10.id, expectedRevision: row10.revision }), label);
   const probePurge = async () => {
     setLocalBusy(true);
     setError("");
     setNotice("");
     setBlocking(null);
     try {
-      await call("/workbench/purge", { id: row10.id });
+      await call2("/workbench/purge", { id: row10.id });
     } catch (e) {
       if (e.payload?.code === "purge_blocked" || Array.isArray(e.payload?.blocking) && e.payload.blocking.length) {
         setBlocking(e.payload?.blocking || []);
@@ -81435,7 +81441,7 @@ function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
       return;
     }
     try {
-      await call("/workbench/purge", { id: row10.id, confirm: true });
+      await call2("/workbench/purge", { id: row10.id, confirm: true });
       setNotice("\u6848\u4EF6\u5DF2\u6C38\u4E45\u6E05\u7406");
       if (onChanged) await onChanged();
     } catch (e) {
@@ -81476,12 +81482,12 @@ function CaseArchiveTab({ caseRow, api: requestApi, onChanged, busy }) {
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 8, margin: "8px 0" } },
         button8("\u91CD\u65B0\u751F\u6210", () => act(async () => {
-          const value = await call("/case-files/close-archive", { caseId: row10.id });
+          const value = await call2("/case-files/close-archive", { caseId: row10.id });
           setArchive(value);
           return value;
         }, (value) => "\u7ED3\u6848\u6848\u5377\u5DF2\u751F\u6210\uFF1A" + value.archivePath), disabled, { "data-archive-regenerate": true }),
         button8("\u5BFC\u51FA case.yaml", () => act(async () => {
-          const value = await call("/case-files/export-yaml", { caseId: row10.id });
+          const value = await call2("/case-files/export-yaml", { caseId: row10.id });
           setYaml(value);
           return value;
         }, (value) => "case.yaml \u5DF2\u5BFC\u51FA\uFF1A" + value.path), disabled, { "data-export-case-yaml": true })
@@ -88267,7 +88273,7 @@ async function loadCatalogModels() {
   for (const provider of data2.providers || []) for (const item of provider.models || []) add2(typeof item === "string" ? item : item?.modelID ?? item?.id);
   return ids;
 }
-function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call }) {
+function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call2 }) {
   const [mode, setMode] = useState22("procedure");
   const [models, setModels] = useState22([]);
   const [roleModels, setRoleModels] = useState22({ plaintiff: "", defendant: "", judge: "" });
@@ -88304,7 +88310,7 @@ function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], ca
     }
   };
   const loadItem = async (id2) => {
-    const item = await call("/trial/item?id=" + encodeURIComponent(id2));
+    const item = await call2("/trial/item?id=" + encodeURIComponent(id2));
     setRun(item.run);
     setTurns(item.turns || []);
     setFailures(item.failures || []);
@@ -88312,7 +88318,7 @@ function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], ca
     return item;
   };
   const loadRuns = async () => {
-    const list = await call("/trial/runs?caseId=" + encodeURIComponent(caseId));
+    const list = await call2("/trial/runs?caseId=" + encodeURIComponent(caseId));
     const items = list.items || [];
     setRuns(items);
     let target = "";
@@ -88372,7 +88378,7 @@ function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], ca
   const start = () => runOp(async () => {
     const roles2 = ["plaintiff", "defendant", "judge"].filter((role) => roleModels[role]).map((role) => ({ role, model: roleModels[role], ...roleParties[role] ? { partyId: roleParties[role] } : {} }));
     const focusIds = mode === "debate" ? [.../* @__PURE__ */ new Set([...focusOptions, ...focusInput.split(/[\n,，]/).map((s) => s.trim()).filter(Boolean)])] : [];
-    const value = await call("/trial/start", { caseId, mode, roles: roles2, evidenceIds, focusIds, level, rounds: Number(rounds) || 3 });
+    const value = await call2("/trial/start", { caseId, mode, roles: roles2, evidenceIds, focusIds, level, rounds: Number(rounds) || 3 });
     try {
       window.sessionStorage?.setItem("juscite-trial-run:" + caseId, value.run.id);
     } catch {
@@ -88385,33 +88391,33 @@ function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], ca
     return value;
   }, "\u6F14\u7EC3\u5DF2\u521B\u5EFA");
   const advance = () => runOp(async () => {
-    const value = await call("/trial/advance", { id: run.id, expectedRevision: run.revision });
+    const value = await call2("/trial/advance", { id: run.id, expectedRevision: run.revision });
     setWaitingHint(value.status === "waiting" ? `\u9700\u4EBA\u5DE5\u53D1\u8A00\uFF1A${value.stage} \xB7 ${value.nextRole || ""}${value.hint ? " \xB7 " + value.hint : ""}` : "");
     await loadItem(run.id);
     return value;
   });
   const speak = () => runOp(async () => {
-    const value = await call("/trial/speak", { id: run.id, text: speech, expectedRevision: run.revision });
+    const value = await call2("/trial/speak", { id: run.id, text: speech, expectedRevision: run.revision });
     setSpeech("");
     setWaitingHint(value.status === "waiting" ? `\u4ECD\u9700\u4EBA\u5DE5\u53D1\u8A00\uFF1A${value.stage} \xB7 ${value.nextRole || ""}` : "");
     await loadItem(run.id);
     return value;
   });
   const cancel = () => runOp(async () => {
-    const value = await call("/trial/cancel", { id: run.id });
+    const value = await call2("/trial/cancel", { id: run.id });
     setWaitingHint("");
     await loadItem(run.id);
     return value;
   }, "\u5DF2\u53D6\u6D88\u6F14\u7EC3");
   const makeReport = () => runOp(async () => {
-    const value = await call("/trial/report?id=" + encodeURIComponent(run.id));
+    const value = await call2("/trial/report?id=" + encodeURIComponent(run.id));
     setReport(value);
     return value;
   });
   const exportDocx = () => runOp(async () => {
     const author = (window.prompt("\u5BFC\u51FA author\uFF08\u7F72\u540D\uFF09", "\u5408\u6210\u5F8B\u5E08") || "").trim();
     if (!author) return;
-    const value = await call("/trial/export", { id: run.id, author, expectedRevision: run.revision });
+    const value = await call2("/trial/export", { id: run.id, author, expectedRevision: run.revision });
     setExported(value);
     setNotice("DOCX \u5DF2\u751F\u6210\uFF1A" + value.filename);
     return value;
@@ -88505,7 +88511,7 @@ function TrialRehearsalPanel({ caseId, evidence = [], parties: parties2 = [], ca
     )
   );
 }
-function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call }) {
+function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], caseRevision, api: call2 }) {
   const [stance, setStance] = useState22("unknown");
   const [partyId, setPartyId] = useState22("");
   const [materialIds, setMaterialIds] = useState22([]);
@@ -88536,14 +88542,14 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     }
   };
   const loadItem = async (id2) => {
-    const item = await call("/exec-inv/item?id=" + encodeURIComponent(id2));
+    const item = await call2("/exec-inv/item?id=" + encodeURIComponent(id2));
     setRun(item.run);
     setStaleInfo(item.stale ? { stale: true, reasons: item.reasons || [] } : null);
     if (item.report) setReport(item.report);
     return item;
   };
   const loadRuns = async () => {
-    const list = await call("/exec-inv/runs?caseId=" + encodeURIComponent(caseId));
+    const list = await call2("/exec-inv/runs?caseId=" + encodeURIComponent(caseId));
     const items = list.items || [];
     setRuns(items);
     if (items[0]) await loadItem(items[0].id);
@@ -88553,7 +88559,7 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     loadRuns().catch((e) => setError(e.message));
   }, [caseId]);
   const start = () => op(async () => {
-    const value = await call("/exec-inv/stance", { caseId, stance, partyId, partyRevision: caseRevision, ...materialIds.length ? { materialIds } : {} });
+    const value = await call2("/exec-inv/stance", { caseId, stance, partyId, partyRevision: caseRevision, ...materialIds.length ? { materialIds } : {} });
     setReport(null);
     setStaleInfo(null);
     await loadItem(value.run.id);
@@ -88561,12 +88567,12 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     return value;
   }, "\u6267\u884C\u7ACB\u573A\u7F16\u6392\u5DF2\u5EFA\u7ACB");
   const runOne = (phase) => op(async () => {
-    const value = await call("/exec-inv/phase", { id: run.id, phase, expectedRevision: run.revision });
+    const value = await call2("/exec-inv/phase", { id: run.id, phase, expectedRevision: run.revision });
     await loadItem(run.id);
     return value;
   });
   const publish = () => op(async () => {
-    const value = await call("/exec-inv/publish", { id: run.id, expectedRevision: run.revision });
+    const value = await call2("/exec-inv/publish", { id: run.id, expectedRevision: run.revision });
     await loadItem(run.id);
     if (value.stale) {
       setStaleInfo({ stale: true, reasons: value.reasons || [] });
@@ -88578,7 +88584,7 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     return value;
   }, "\u62A5\u544A\u5DF2\u53D1\u5E03");
   const showReport = () => op(async () => {
-    const value = await call("/exec-inv/report?id=" + encodeURIComponent(run.id));
+    const value = await call2("/exec-inv/report?id=" + encodeURIComponent(run.id));
     if (value.report) setReport(value.report);
     setStaleInfo(value.stale ? { stale: true, reasons: value.reasons || [] } : null);
     return value;
@@ -88703,7 +88709,7 @@ var ddForm = (submit) => (event) => {
 };
 function DiligencePanel({ project }) {
   const [tab2, setTab] = useState22(""), [data2, setData] = useState22(null), [busy, setBusy] = useState22(false), [note, setNote] = useState22("");
-  const call = (name2, body2 = {}) => api("/nonlit/dd/" + name2, { projectId: project.id, requestId: data2?.selected?.id, ...body2 });
+  const call2 = (name2, body2 = {}) => api("/nonlit/dd/" + name2, { projectId: project.id, requestId: data2?.selected?.id, ...body2 });
   async function run(fn) {
     setBusy(true);
     setNote("");
@@ -88715,13 +88721,13 @@ function DiligencePanel({ project }) {
       setBusy(false);
     }
   }
-  const refresh = async (requestId) => setData(await call("requests", { requestId }));
+  const refresh = async (requestId) => setData(await call2("requests", { requestId }));
   const change3 = (action, body2 = {}) => run(async () => {
-    const result = await call(action, body2);
+    const result = await call2(action, body2);
     await refresh(result.requestId ?? data2?.selected?.id);
     setNote(action === "vdr" ? "\u53D1\u73B0 " + result.changes.length + " \u4EFD\u65B0\u589E\u6216\u6362\u7248\u6750\u6599\uFF0C\u5C1A\u672A\u6838\u8BFB\u3002" : "\u5DF2\u66F4\u65B0");
   });
-  const props = { call, run, change: change3, busy, data: data2 };
+  const props = { call: call2, run, change: change3, busy, data: data2 };
   return h22(
     "section",
     { "aria-label": "\u6750\u6599\u5F52\u7C7B\u4E0E\u5C3D\u8C03", style: { padding: "12px 16px", border: "1px solid " + color.border, borderRadius: 10, marginTop: 18 } },
@@ -88734,16 +88740,16 @@ function DiligencePanel({ project }) {
     data2 && tab2 === "\u5C3D\u8C03" && h22(DueDiligenceTab, { ...props, key: data2.selected?.id ?? "new", refresh })
   );
 }
-function ElectronicClassifyTab({ call, run, change: change3, busy, data: data2 }) {
+function ElectronicClassifyTab({ call: call2, run, change: change3, busy, data: data2 }) {
   const [sources, setSources] = useState22([]), [active, setActive2] = useState22(null), [page3, setPage] = useState22(null);
   const [checks2, setChecks] = useState22([]), [selected2, setSelected] = useState22([]);
   useEffect19(() => {
-    run(async () => setSources((await call("sources")).sources));
+    run(async () => setSources((await call2("sources")).sources));
   }, []);
   const load = (source, table, offset = 0) => run(async () => {
     setActive2(source);
     setPage(null);
-    if (source) setPage(await call("rows", { sourceId: source.id, table, expectedRevision: source.revision, offset }));
+    if (source) setPage(await call2("rows", { sourceId: source.id, table, expectedRevision: source.revision, offset }));
   });
   const classify = (form2) => {
     const rows = form2.getAll("row").map((number2) => ({
@@ -88757,7 +88763,7 @@ function ElectronicClassifyTab({ call, run, change: change3, busy, data: data2 }
     }));
     change3("classify", { rows });
   };
-  const verify = () => run(async () => setChecks((await call("verify", { ids: selected2 })).checks));
+  const verify = () => run(async () => setChecks((await call2("verify", { ids: selected2 })).checks));
   const adopt = () => {
     if (window.confirm("\u786E\u8BA4\u5DF2\u4EBA\u5DE5\u6838\u5BF9\u5E76\u91C7\u7EB3\u8FD9\u4E9B\u884C\uFF1F\u5C06\u4FDD\u5B58\u884C\u6458\u5F55\uFF0C\u4E0D\u6539\u53D8\u539F\u4EF6\u3002")) change3("adopt", { ids: selected2, confirm: true });
   };
@@ -88832,7 +88838,7 @@ function ElectronicClassifyTab({ call, run, change: change3, busy, data: data2 }
     ))
   );
 }
-function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refresh }) {
+function DueDiligenceTab({ call: call2, run, change: change3, busy, data: data2, refresh }) {
   const [docs, setDocs] = useState22([]), [clauses, setClauses] = useState22([]);
   const [snapshot, setSnapshot] = useState22(null);
   const [openIssues, setOpenIssues] = useState22([]);
@@ -88872,7 +88878,7 @@ function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refres
     ddSubmit(item.id ? "\u8BB0\u5F55\u672C\u6B21\u56DE\u4EF6" : "\u65B0\u589E\u8BF7\u6C42\u884C", busy)
   );
   const download4 = (revision, kind) => run(async () => {
-    const result = await call("export", { revision, kind });
+    const result = await call2("export", { revision, kind });
     const a = document.createElement("a");
     a.download = result.name;
     a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))]));
@@ -88914,7 +88920,7 @@ function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refres
       h22(
         "div",
         { style: ddLine },
-        button8("\u67E5\u770B\u672C\u6848\u6587\u4E66", () => run(async () => setDocs((await call("documents")).documents)), busy),
+        button8("\u67E5\u770B\u672C\u6848\u6587\u4E66", () => run(async () => setDocs((await call2("documents")).documents)), busy),
         button8("\u626B\u63CF\u672C\u6848\u6587\u4E66\u589E\u91CF", () => change3("vdr"), busy),
         button8("\u672C\u673A\u63D0\u53D6\u672A\u8BFB\u95EE\u9898", () => change3("issues"), busy)
       ),
@@ -88955,7 +88961,7 @@ function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refres
         data2.reports.map(({ revision, stage }) => h22(
           "div",
           { key: revision, style: ddLine },
-          button8(stage + " r" + revision, () => run(async () => setSnapshot(await call("report", { revision }))), busy),
+          button8(stage + " r" + revision, () => run(async () => setSnapshot(await call2("report", { revision }))), busy),
           Object.entries({ coverage: "\u8986\u76D6 XLSX", issues: "\u95EE\u9898 MD", supplement: "\u8865\u4EF6 DOCX", work: "\u5DE5\u4F5C DOCX", workHtml: "\u5DE5\u4F5C HTML", management: "\u4EBA\u5BA1\u7BA1\u7406 DOCX", managementHtml: "\u4EBA\u5BA1\u7BA1\u7406 HTML" }).map(([kind, label]) => button8(label, () => download4(revision, kind), busy, { key: kind }))
         )),
         snapshot && h22(
@@ -88978,7 +88984,7 @@ function DueDiligenceTab({ call, run, change: change3, busy, data: data2, refres
       ))),
       section2(
         "\u95EE\u9898\u5224\u65AD\u4E0E\u4EA4\u6613\u5F15\u7528",
-        button8("\u8BFB\u53D6\u672C\u6848\u5408\u540C\u6761\u6B3E", () => run(async () => setClauses((await call("clauses")).clauses)), busy),
+        button8("\u8BFB\u53D6\u672C\u6848\u5408\u540C\u6761\u6B3E", () => run(async () => setClauses((await call2("clauses")).clauses)), busy),
         data2.issues.map((i) => h22(
           "details",
           { key: i.id, onToggle: (e) => {
@@ -89131,7 +89137,7 @@ var w08FormOfRow = (row10) => ({
   expectedRevision: row10.revision
 });
 function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [rows, setRows] = useState22([]), [clients, setClients] = useState22([]), [cases, setCases] = useState22([]);
   const [q, setQ] = useState22(""), [category, setCategory] = useState22(""), [archived, setArchived] = useState22("");
   const [form2, setForm] = useState22(null), [expanded, setExpanded] = useState22(""), [history2, setHistory] = useState22({});
@@ -89141,14 +89147,14 @@ function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {})
     if (q.trim()) params.set("q", q.trim());
     if (category) params.set("category", category);
     if (archived) params.set("archived", archived);
-    const result = await call("/contracts/retainer" + (params.toString() ? "?" + params.toString() : ""));
+    const result = await call2("/contracts/retainer" + (params.toString() ? "?" + params.toString() : ""));
     setRows(result.contracts || []);
   };
   useEffect19(() => {
     Promise.all([
-      call("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
+      call2("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
       }),
-      call("/workbench/cases?page=1&pageSize=50").then((v) => setCases(v.cases || [])).catch(() => {
+      call2("/workbench/cases?page=1&pageSize=50").then((v) => setCases(v.cases || [])).catch(() => {
       })
     ]);
   }, []);
@@ -89202,11 +89208,11 @@ function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {})
     };
     run(async () => {
       if (form2.id) {
-        await call("/contracts/retainer/update", { ...body2, id: form2.id, expectedRevision: form2.expectedRevision });
+        await call2("/contracts/retainer/update", { ...body2, id: form2.id, expectedRevision: form2.expectedRevision });
         setNotice("\u5408\u540C\u5DF2\u66F4\u65B0\uFF08\u65E7\u7248\u672C\u5DF2\u5165\u5386\u53F2\uFF09");
       } else {
         if (form2.deferredRoot.trim()) body2.deferredBinding = { rootPath: form2.deferredRoot.trim() };
-        const result = await call("/contracts/retainer", body2);
+        const result = await call2("/contracts/retainer", body2);
         if (result.binding && !result.binding.ok) {
           setNotice("\u5408\u540C\u5DF2\u5EFA\uFF08" + result.contract.id + "\uFF09\uFF0C\u4F46\u7ED1\u5B9A\u5931\u8D25\uFF1A" + (result.binding.error?.message || "\u672A\u77E5\u9519\u8BEF") + "\uFF1B\u53EF\u4EC5\u91CD\u8BD5\u7ED1\u5B9A\uFF0C\u4E0D\u53E6\u9020\u5408\u540C/\u76EE\u5F55");
         } else if (result.binding && result.binding.ok) {
@@ -89224,7 +89230,7 @@ function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {})
     setExpanded(id2);
     setError("");
     try {
-      const v = await call("/contracts/retainer/history?contractId=" + encodeURIComponent(id2));
+      const v = await call2("/contracts/retainer/history?contractId=" + encodeURIComponent(id2));
       setHistory((h23) => ({ ...h23, [id2]: v.history || [] }));
     } catch (e) {
       setError(e.message);
@@ -89356,7 +89362,7 @@ function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {})
               setError("");
               setNotice("");
             }, disabled),
-            button8("\u5220\u9664", () => run(() => call("/contracts/retainer/delete", { id: row10.id, expectedRevision: row10.revision }), "\u5408\u540C\u5DF2\u5220\u9664"), disabled, { "data-contract-delete": row10.id })
+            button8("\u5220\u9664", () => run(() => call2("/contracts/retainer/delete", { id: row10.id, expectedRevision: row10.revision }), "\u5408\u540C\u5DF2\u5220\u9664"), disabled, { "data-contract-delete": row10.id })
           )
         );
         if (expanded !== row10.id) return [main];
@@ -89387,17 +89393,17 @@ function ContractsTab({ api: requestApi, defaultCaseId, busy: parentBusy } = {})
   );
 }
 function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [agreements, setAgreements] = useState22([]), [clients, setClients] = useState22([]);
   const [form2, setForm] = useState22({ name: "", documentId: "", documentRevision: "", parties: [{ clientId: "", role: "CLIENT", name: "" }] });
   const [editing, setEditing] = useState22(null), [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [localBusy, setLocalBusy] = useState22(false);
   const load = async () => {
-    const v = await call("/contracts/retainer/supplementary?contractId=" + encodeURIComponent(contract.id));
+    const v = await call2("/contracts/retainer/supplementary?contractId=" + encodeURIComponent(contract.id));
     setAgreements(v.agreements || []);
   };
   useEffect19(() => {
     load().catch((e) => setError(e.message));
-    call("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
+    call2("/clients/profiles?page=1&pageSize=200").then((v) => setClients(v.records || [])).catch(() => {
     });
   }, [contract.id]);
   const disabled = busy || localBusy;
@@ -89415,8 +89421,8 @@ function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
         ...String(form2.documentId).trim() ? { documentRevision: Number(form2.documentRevision) } : {},
         parties: parties2
       };
-      if (editing) await call("/contracts/retainer/supplementary/update", { ...body2, id: editing.id, expectedRevision: editing.revision });
-      else await call("/contracts/retainer/supplementary/create", { ...body2, contractId: contract.id, expectedRevision: contract.revision });
+      if (editing) await call2("/contracts/retainer/supplementary/update", { ...body2, id: editing.id, expectedRevision: editing.revision });
+      else await call2("/contracts/retainer/supplementary/create", { ...body2, contractId: contract.id, expectedRevision: contract.revision });
       setNotice(editing ? "\u8865\u5145\u534F\u8BAE\u5DF2\u66F4\u65B0\uFF08\u4E3B\u5408\u540C/\u5BA2\u6237\u672A\u52A8\uFF09" : "\u8865\u5145\u534F\u8BAE\u5DF2\u521B\u5EFA\uFF08\u72EC\u7ACB\u53C2\u4E0E\u65B9\uFF1B\u4E3B\u5408\u540C\u672A\u52A8\uFF09");
       setEditing(null);
       setForm({ name: "", documentId: "", documentRevision: "", parties: blankParties() });
@@ -89444,7 +89450,7 @@ function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
     setLocalBusy(true);
     setError("");
     setNotice("");
-    Promise.resolve(call("/contracts/retainer/supplementary/delete", { id: row10.id, expectedRevision: row10.revision })).then(async () => {
+    Promise.resolve(call2("/contracts/retainer/supplementary/delete", { id: row10.id, expectedRevision: row10.revision })).then(async () => {
       setNotice("\u8865\u5145\u534F\u8BAE\u5DF2\u5220\u9664\uFF08\u4E3B\u5408\u540C/\u5BA2\u6237\u672A\u52A8\uFF09");
       await load();
       if (onChanged) await onChanged();
@@ -89529,7 +89535,7 @@ function SupplementaryPanel({ contract, api: requestApi, onChanged, busy }) {
   );
 }
 function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [selectedId, setSelectedId] = useState22(contract.id);
   const [rootPath, setRootPath] = useState22(contract.binding?.rootPath || "");
   const [preview, setPreview] = useState22(null), [binding, setBinding] = useState22(contract.binding || null);
@@ -89549,7 +89555,7 @@ function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
     setPreview(null);
     setBindingError(null);
     try {
-      const v = await call("/folders/contract-binding/preview", { contractId: selectedId, rootPath });
+      const v = await call2("/folders/contract-binding/preview", { contractId: selectedId, rootPath });
       setPreview(v);
       if (v.state === "already_bound") setBinding(v.binding);
     } catch (e) {
@@ -89565,7 +89571,7 @@ function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
     setNotice("");
     setBindingError(null);
     try {
-      const v = await call("/folders/contract-binding/bind", { contractId: selectedId, rootPath, expectedCategory: preview?.category || contract.category });
+      const v = await call2("/folders/contract-binding/bind", { contractId: selectedId, rootPath, expectedCategory: preview?.category || contract.category });
       setBinding(v.binding);
       setRootPath(v.binding.rootPath);
       setNotice("\u76EE\u5F55\u5DF2\u7ED1\u5B9A\uFF1A" + v.binding.rootPath);
@@ -89622,7 +89628,7 @@ function FolderBindingPanel({ contract, api: requestApi, onChanged, busy }) {
   );
 }
 function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [session, setSession] = useState22(null), [selected2, setSelected] = useState22([]);
   const [root, setRoot] = useState22(rootPath || ""), [scope, setScope] = useState22("all");
   const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [localBusy, setLocalBusy] = useState22(false);
@@ -89636,7 +89642,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
     setError("");
     setNotice("");
     try {
-      const v = await call("/folders/scan/start", { ownerType: "contract", ownerId: contract.id, root, scope: scope.trim() || "all", ...defer ? { defer: true } : {} });
+      const v = await call2("/folders/scan/start", { ownerType: "contract", ownerId: contract.id, root, scope: scope.trim() || "all", ...defer ? { defer: true } : {} });
       setSession(v.session);
       setSelected([]);
       setNotice((v.reused ? "\u5DF2\u590D\u7528\u6D3B\u52A8\u626B\u63CF\u4F1A\u8BDD " : "\u626B\u63CF\u4F1A\u8BDD\u5DF2\u521B\u5EFA ") + v.session.id + " \xB7 " + (statusLabels[v.session.status] || v.session.status));
@@ -89649,7 +89655,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
   const refresh = async () => {
     if (!session) return;
     try {
-      const v = await call("/folders/scan?id=" + encodeURIComponent(session.id));
+      const v = await call2("/folders/scan?id=" + encodeURIComponent(session.id));
       setSession(v.session);
     } catch (e) {
       setError(e.message);
@@ -89662,7 +89668,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
     setNotice("");
     try {
       const ids = selected2.length ? selected2 : (session.candidates || []).filter((c) => c.status !== "imported").map((c) => c.id);
-      const v = await call("/folders/scan/confirm", { sessionId: session.id, ids });
+      const v = await call2("/folders/scan/confirm", { sessionId: session.id, ids });
       setSession(v.session);
       setSelected([]);
       setNotice("\u786E\u8BA4\u5165\u5377\uFF1A\u65B0\u589E " + v.added + " \u4EF6\uFF0C\u8DF3\u8FC7 " + (v.skipped?.length || 0) + " \u4EF6");
@@ -89726,7 +89732,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
   );
 }
 function ArchivePanel({ contractId, domain = "retainer", api: requestApi }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [matrix, setMatrix] = useState22(null), [compact, setCompact] = useState22(false);
   const [derivatives, setDerivatives] = useState22([]), [staging, setStaging] = useState22(null);
   const [candidates, setCandidates] = useState22([]), [scanPath, setScanPath] = useState22(""), [evidenceId, setEvidenceId] = useState22("");
@@ -89736,9 +89742,9 @@ function ArchivePanel({ contractId, domain = "retainer", api: requestApi }) {
   const refresh = async (nextCompact = compact) => {
     if (!contractId) return;
     const [m, d, s] = await Promise.all([
-      call(`/archive/matrix?ownerType=contract&ownerId=${encodeURIComponent(contractId)}&domain=${encodeURIComponent(domain)}&compact=${nextCompact ? 1 : 0}`),
-      call(`/archive/derivatives?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`),
-      call(`/archive/staging?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`)
+      call2(`/archive/matrix?ownerType=contract&ownerId=${encodeURIComponent(contractId)}&domain=${encodeURIComponent(domain)}&compact=${nextCompact ? 1 : 0}`),
+      call2(`/archive/derivatives?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`),
+      call2(`/archive/staging?ownerType=contract&ownerId=${encodeURIComponent(contractId)}`)
     ]);
     setMatrix(m);
     setDerivatives(d.derivatives || []);
@@ -89761,39 +89767,39 @@ function ArchivePanel({ contractId, domain = "retainer", api: requestApi }) {
   };
   const saveRules = () => run(async () => {
     const required = ruleText.split(/\r?\n/).map((line4) => line4.trim()).filter(Boolean).map((key2) => ({ key: key2, label: key2, basis: key2 }));
-    await call("/archive/rules/save", { domain, sourceVersion: sourceVersion.trim() || "v1", required });
+    await call2("/archive/rules/save", { domain, sourceVersion: sourceVersion.trim() || "v1", required });
     setNotice("\u5F52\u6863\u6E05\u5355\u89C4\u5219\u5DF2\u4FDD\u5B58");
     await refresh();
   });
   const scanCards = () => run(async () => {
-    const res = await call("/archive/supervision/scan", { evidenceId: evidenceId.trim(), path: scanPath.trim() });
+    const res = await call2("/archive/supervision/scan", { evidenceId: evidenceId.trim(), path: scanPath.trim() });
     setCandidates(res.candidates || []);
     setNotice("\u76D1\u7763\u5361\u5019\u9009\u626B\u63CF\u5B8C\u6210\uFF08\u4EC5\u4F5C\u5019\u9009\uFF0C\u539F\u4EF6\u672A\u6539\uFF09");
   });
   const decideCandidate = (c, ignore) => run(async () => {
-    const res = await call("/archive/supervision/confirm", { evidenceId: c.evidenceId, pageNo: c.pageNo, confirmedBy: ignore ? "" : "\u5F53\u524D\u5F8B\u5E08", ignore });
+    const res = await call2("/archive/supervision/confirm", { evidenceId: c.evidenceId, pageNo: c.pageNo, confirmedBy: ignore ? "" : "\u5F53\u524D\u5F8B\u5E08", ignore });
     setCandidates((prev) => prev.map((x) => x.pageNo === c.pageNo && x.evidenceId === c.evidenceId ? { ...x, status: res.status } : x));
     setNotice(ignore ? `\u7B2C ${c.pageNo} \u9875\u5DF2\u5FFD\u7565` : `\u7B2C ${c.pageNo} \u9875\u5DF2\u786E\u8BA4\u63D0\u53D6\uFF08\u539F\u4EF6\u672A\u6539\uFF09`);
   });
   const makeA4 = () => run(async () => {
-    await call("/archive/derivatives/a4", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), path: scanPath.trim() });
+    await call2("/archive/derivatives/a4", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), path: scanPath.trim() });
     setNotice("\u5DF2\u751F\u6210 A4 \u7B49\u6BD4\u7F29\u653E\u884D\u751F\u4EF6");
     await refresh();
   });
   const combineAll = () => run(async () => {
     const files = scanPath.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    await call("/archive/derivatives/combine", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), files });
+    await call2("/archive/derivatives/combine", { ownerType: "contract", ownerId: contractId, sourceEvidenceId: evidenceId.trim(), files });
     setNotice("\u5DF2\u751F\u6210\u5408\u8BA2\u884D\u751F\u4EF6");
     await refresh();
   });
   const publish = () => run(async () => {
-    const res = await call("/archive/staging/publish", { ownerType: "contract", ownerId: contractId });
+    const res = await call2("/archive/staging/publish", { ownerType: "contract", ownerId: contractId });
     setStaging(res);
     setNotice(`\u53D1\u5E03\u72B6\u6001\uFF1A${res.state}${res.state === "partial" ? "\uFF08\u5B58\u5728\u5931\u8D25\u4EA7\u7269\uFF0C\u65E7\u6B63\u5F0F\u4EA7\u7269\u4ECD\u53EF\u8BFB\uFF09" : ""}`);
   });
   const archiveMissing = (requiredKey) => run(async () => {
     const stateReason = String(reasons[requiredKey] || "").trim();
-    await call("/archive/matrix/archive-missing", { ownerType: "contract", ownerId: contractId, requiredKey, stateReason });
+    await call2("/archive/matrix/archive-missing", { ownerType: "contract", ownerId: contractId, requiredKey, stateReason });
     setNotice("\u7F3A\u4EF6\u5DF2\u5E26\u7406\u7531\u5F52\u6863\uFF08\u4E0D\u81EA\u52A8\u7ED3\u6848\uFF09");
     await refresh();
   });
@@ -89875,14 +89881,14 @@ function ArchivePanel({ contractId, domain = "retainer", api: requestApi }) {
   );
 }
 function ClosingPanel({ contractId, api: requestApi }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [data2, setData] = useState22(null);
   const [form2, setForm] = useState22({ actionType: "consent", sourceKind: "pa", sourceRef: "", title: "", category: "Third-party consents", blocking: false, dueOn: "", estimateDays: "" });
   const [evidenceNote, setEvidenceNote] = useState22("");
   const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
   const refresh = async () => {
     if (!contractId) return;
-    setData(await call(`/closing?contractId=${encodeURIComponent(contractId)}`));
+    setData(await call2(`/closing?contractId=${encodeURIComponent(contractId)}`));
   };
   useEffect19(() => {
     refresh().catch((e) => setError(e.message));
@@ -89902,14 +89908,14 @@ function ClosingPanel({ contractId, api: requestApi }) {
   const addItem = (e) => {
     e.preventDefault();
     run(async () => {
-      await call("/closing/upsert", { contractId, ...form2, estimateDays: form2.estimateDays === "" ? null : Number(form2.estimateDays) });
+      await call2("/closing/upsert", { contractId, ...form2, estimateDays: form2.estimateDays === "" ? null : Number(form2.estimateDays) });
       setForm({ ...form2, sourceRef: "", title: "" });
       setNotice("\u5DF2\u5199\u5165\u4EA4\u5272\u6E05\u5355");
       await refresh();
     });
   };
   const setStatus = (item, status) => run(async () => {
-    await call("/closing/status", { id: item.id, expectedRevision: item.revision, status, evidence: evidenceNote.trim() ? { note: evidenceNote.trim() } : void 0 });
+    await call2("/closing/status", { id: item.id, expectedRevision: item.revision, status, evidence: evidenceNote.trim() ? { note: evidenceNote.trim() } : void 0 });
     setNotice(`\u5DF2\u66F4\u65B0\u72B6\u6001\u4E3A ${status}`);
     await refresh();
   });
@@ -90150,7 +90156,7 @@ function MatterGatePanel({ matter, settlement = { offers: [], acceptances: [] },
   );
 }
 function TeamPanel({ caseId, api: requestApi }) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [status, setStatus] = useState22(null);
   const [teamName, setTeamName] = useState22(""), [myName, setMyName] = useState22("");
   const [joinTeamId, setJoinTeamId] = useState22(""), [joinCode, setJoinCode] = useState22(""), [peerUrl, setPeerUrl] = useState22("");
@@ -90158,7 +90164,7 @@ function TeamPanel({ caseId, api: requestApi }) {
   const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
   const load = async () => {
     try {
-      const s = await call("/team/status");
+      const s = await call2("/team/status");
       setStatus(s);
       if (!targetMemberId && s?.memberId) setTargetMemberId(s.memberId);
     } catch (e) {
@@ -90190,7 +90196,7 @@ function TeamPanel({ caseId, api: requestApi }) {
     const next = new Set(selectedFields);
     if (next.has(field5)) next.delete(field5);
     else next.add(field5);
-    run(() => call("/team/join", { action: "fields", fields: [...next] }), "\u53EF\u516C\u5F00\u5B57\u6BB5\u5DF2\u66F4\u65B0");
+    run(() => call2("/team/join", { action: "fields", fields: [...next] }), "\u53EF\u516C\u5F00\u5B57\u6BB5\u5DF2\u66F4\u65B0");
   };
   return h22(
     "section",
@@ -90223,7 +90229,7 @@ function TeamPanel({ caseId, api: requestApi }) {
         { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
         h22("input", { "aria-label": "\u56E2\u961F\u540D\u79F0", placeholder: "\u65B0\u56E2\u961F\u540D\u79F0", value: teamName, onChange: (e) => setTeamName(e.target.value), style: control2 }),
         h22("input", { "aria-label": "\u672C\u4EBA\u540D\u79F0", placeholder: "\u672C\u4EBA\u663E\u793A\u540D", value: myName, onChange: (e) => setMyName(e.target.value), style: control2 }),
-        button8("\u521B\u5EFA\u56E2\u961F", () => run(() => call("/team/join", { action: "create", teamName, myName }), "\u56E2\u961F\u5DF2\u521B\u5EFA"), busy || !teamName.trim() || !myName.trim())
+        button8("\u521B\u5EFA\u56E2\u961F", () => run(() => call2("/team/join", { action: "create", teamName, myName }), "\u56E2\u961F\u5DF2\u521B\u5EFA"), busy || !teamName.trim() || !myName.trim())
       ),
       h22(
         "div",
@@ -90232,7 +90238,7 @@ function TeamPanel({ caseId, api: requestApi }) {
         h22("input", { "aria-label": "\u914D\u5BF9\u7801", placeholder: "6 \u4F4D\u4E00\u6B21\u914D\u5BF9\u7801", value: joinCode, onChange: (e) => setJoinCode(e.target.value), style: control2 }),
         h22("input", { "aria-label": "\u56E2\u961F\u957F\u5730\u5740", placeholder: "http://127.0.0.1:PORT", value: peerUrl, onChange: (e) => setPeerUrl(e.target.value), style: control2 }),
         h22("input", { "aria-label": "\u52A0\u5165\u663E\u793A\u540D", placeholder: "\u672C\u4EBA\u663E\u793A\u540D", value: myName, onChange: (e) => setMyName(e.target.value), style: control2 }),
-        button8("\u52A0\u5165\u56E2\u961F", () => run(() => call("/team/join", { teamId: joinTeamId, code: joinCode, peerUrl, myName }), "\u5DF2\u52A0\u5165\u56E2\u961F"), busy || !joinTeamId.trim() || !joinCode.trim() || !peerUrl.trim() || !myName.trim())
+        button8("\u52A0\u5165\u56E2\u961F", () => run(() => call2("/team/join", { teamId: joinTeamId, code: joinCode, peerUrl, myName }), "\u5DF2\u52A0\u5165\u56E2\u961F"), busy || !joinTeamId.trim() || !joinCode.trim() || !peerUrl.trim() || !myName.trim())
       )
     ) : h22(
       "div",
@@ -90241,10 +90247,10 @@ function TeamPanel({ caseId, api: requestApi }) {
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
         status.isLeader && status.pairingCode && h22("span", { "data-team-pairing": true }, `\u4E00\u6B21\u914D\u5BF9\u7801\uFF1A${status.pairingCode}`),
-        button8(status.lanEnabled ? "\u505C\u7528\u5C40\u57DF\u7F51\u76D1\u542C" : "\u542F\u7528\u5C40\u57DF\u7F51\u76D1\u542C", () => run(() => call("/team/join", { action: "enable", enabled: !status.lanEnabled }), "\u76D1\u542C\u72B6\u6001\u5DF2\u5207\u6362"), busy),
-        button8("\u7ACB\u5373\u63A5\u529B\u540C\u6B65", () => run(() => call("/team/join", { action: "sync" }), "\u540C\u6B65\u5B8C\u6210"), busy),
-        button8("\u6E05\u7A7A\u56E2\u961F\u7F13\u5B58", () => run(() => call("/team/clear", { clearSecret: false }), "\u56E2\u961F\u7F13\u5B58\u5DF2\u6E05\u7A7A\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy),
-        button8("\u9000\u51FA\u56E2\u961F", () => run(() => call("/team/leave", { action: "leave" }), "\u5DF2\u9000\u51FA\u56E2\u961F\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy)
+        button8(status.lanEnabled ? "\u505C\u7528\u5C40\u57DF\u7F51\u76D1\u542C" : "\u542F\u7528\u5C40\u57DF\u7F51\u76D1\u542C", () => run(() => call2("/team/join", { action: "enable", enabled: !status.lanEnabled }), "\u76D1\u542C\u72B6\u6001\u5DF2\u5207\u6362"), busy),
+        button8("\u7ACB\u5373\u63A5\u529B\u540C\u6B65", () => run(() => call2("/team/join", { action: "sync" }), "\u540C\u6B65\u5B8C\u6210"), busy),
+        button8("\u6E05\u7A7A\u56E2\u961F\u7F13\u5B58", () => run(() => call2("/team/clear", { clearSecret: false }), "\u56E2\u961F\u7F13\u5B58\u5DF2\u6E05\u7A7A\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy),
+        button8("\u9000\u51FA\u56E2\u961F", () => run(() => call2("/team/leave", { action: "leave" }), "\u5DF2\u9000\u51FA\u56E2\u961F\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy)
       ),
       h22(
         "div",
@@ -90276,8 +90282,8 @@ function TeamPanel({ caseId, api: requestApi }) {
           members.map((m) => h22("option", { key: m.memberId, value: m.memberId }, m.name))
         ),
         h22("input", { "aria-label": "\u56E2\u961F\u5907\u6CE8\u5185\u5BB9", placeholder: "\u8F93\u5165\u56E2\u961F\u5907\u6CE8\uFF08\u4EC5\u5907\u6CE8\uFF0C\u4E0D\u6539\u672C\u5730\u6848\u4EF6\u72B6\u6001\uFF09", value: noteText, onChange: (e) => setNoteText(e.target.value), style: { ...control2, flex: "1 1 240px" } }),
-        button8("\u63D0\u4EA4\u5907\u6CE8", () => run(() => call("/team/edits", { targetMemberId, caseId, field: "note", value: noteText }).then(() => setNoteText("")), "\u5907\u6CE8\u5DF2\u6392\u961F"), busy || !noteText.trim() || !targetMemberId),
-        button8("\u5E94\u7528\u5F85\u5904\u7406\u5907\u6CE8", () => run(() => call("/team/edits/apply", { action: "apply" }), "\u5DF2\u5E94\u7528\u672C\u4EBA\u6848\u4EF6\u5F85\u5904\u7406\u5907\u6CE8"), busy)
+        button8("\u63D0\u4EA4\u5907\u6CE8", () => run(() => call2("/team/edits", { targetMemberId, caseId, field: "note", value: noteText }).then(() => setNoteText("")), "\u5907\u6CE8\u5DF2\u6392\u961F"), busy || !noteText.trim() || !targetMemberId),
+        button8("\u5E94\u7528\u5F85\u5904\u7406\u5907\u6CE8", () => run(() => call2("/team/edits/apply", { action: "apply" }), "\u5DF2\u5E94\u7528\u672C\u4EBA\u6848\u4EF6\u5F85\u5904\u7406\u5907\u6CE8"), busy)
       ),
       h22(
         "div",
@@ -90287,8 +90293,8 @@ function TeamPanel({ caseId, api: requestApi }) {
           "li",
           { key: e.id, "data-team-edit-state": e.state, style: { marginBottom: 4 } },
           `[${e.state}] ${e.editorName}\uFF1A${e.value} `,
-          e.targetMemberId === status.memberId && (e.state === "pending" || e.state === "applied") && button8("\u64A4\u9500", () => run(() => call("/team/edits/apply", { action: "revert", editId: e.id }), "\u5907\u6CE8\u5DF2\u64A4\u9500"), busy),
-          e.targetMemberId === status.memberId && e.state === "applied" && button8("\u8F6C\u4E3A\u672C\u6848\u7B14\u8BB0", () => run(() => call("/team/edits/apply", { action: "convert_to_note", editId: e.id }), "\u5DF2\u663E\u5F0F\u8F6C\u4E3A\u672C\u6848\u5DE5\u4F5C\u7B14\u8BB0\uFF08\u4FDD\u4F5C\u8005\u6765\u6E90\uFF09"), busy)
+          e.targetMemberId === status.memberId && (e.state === "pending" || e.state === "applied") && button8("\u64A4\u9500", () => run(() => call2("/team/edits/apply", { action: "revert", editId: e.id }), "\u5907\u6CE8\u5DF2\u64A4\u9500"), busy),
+          e.targetMemberId === status.memberId && e.state === "applied" && button8("\u8F6C\u4E3A\u672C\u6848\u7B14\u8BB0", () => run(() => call2("/team/edits/apply", { action: "convert_to_note", editId: e.id }), "\u5DF2\u663E\u5F0F\u8F6C\u4E3A\u672C\u6848\u5DE5\u4F5C\u7B14\u8BB0\uFF08\u4FDD\u4F5C\u8005\u6765\u6E90\uFF09"), busy)
         )))
       )
     )
@@ -90403,7 +90409,7 @@ function CaseAccessPanel({ caseId, api: requestApi }) {
   );
 }
 function MaterialsTab({ caseId, api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [items, setItems] = useState22([]);
   const [editing, setEditing] = useState22(null);
   const [draft, setDraft] = useState22({ summary: "", purposeNote: "", dateFrom: "", dateTo: "" });
@@ -90418,7 +90424,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
     if (filter.dateFrom) qs.set("dateFrom", filter.dateFrom);
     if (filter.pendingOnly) qs.set("pendingOnly", "1");
     try {
-      const res = await call(`/materials?${qs.toString()}`);
+      const res = await call2(`/materials?${qs.toString()}`);
       setItems(res.materials || []);
     } catch (e) {
       setError(e.message);
@@ -90433,7 +90439,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
     setError("");
     setNotice("");
     try {
-      const res = await call("/materials/metadata", {
+      const res = await call2("/materials/metadata", {
         id: editing.id,
         expectedMetadataRevision: editing.metadataRevision,
         patch: {
@@ -90464,7 +90470,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
     setItems(list);
     setDragId(null);
     try {
-      await call("/materials/reorder", { caseId, orderedIds: list.map((x) => x.id) });
+      await call2("/materials/reorder", { caseId, orderedIds: list.map((x) => x.id) });
       setNotice("\u5206\u7EC4\u987A\u5E8F\u5DF2\u4FDD\u5B58");
       await load();
     } catch (e) {
@@ -90526,7 +90532,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
   );
 }
 function VolumePanel({ caseId, api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [volumes, setVolumes] = useState22([]);
   const [volumeNo, setVolumeNo] = useState22(""), [name2, setName] = useState22("");
   const [localPath, setLocalPath] = useState22(""), [password, setPassword] = useState22("");
@@ -90535,7 +90541,7 @@ function VolumePanel({ caseId, api: requestApi } = {}) {
   const load = async () => {
     if (!caseId) return;
     try {
-      const res = await call(`/materials/volumes?caseId=${encodeURIComponent(caseId)}`);
+      const res = await call2(`/materials/volumes?caseId=${encodeURIComponent(caseId)}`);
       setVolumes(res.volumes || []);
     } catch (e) {
       setError(e.message);
@@ -90549,7 +90555,7 @@ function VolumePanel({ caseId, api: requestApi } = {}) {
     setError("");
     setNotice("");
     try {
-      const res = await call("/materials/volume/create", payload);
+      const res = await call2("/materials/volume/create", payload);
       setPassword("");
       setNotice(res.locked ? "\u5DF2\u767B\u8BB0\u4E3A locked\uFF08\u52A0\u5BC6 PDF \u672A\u63D0\u4F9B\u5BC6\u7801\uFF09" : okMsg);
       await load();
@@ -90591,7 +90597,7 @@ function VolumePanel({ caseId, api: requestApi } = {}) {
   );
 }
 function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [defs, setDefs] = useState22([]);
   const [newName, setNewName] = useState22(""), [newKind, setNewKind] = useState22("enum"), [newValuesText, setNewValuesText] = useState22("");
   const [selected2, setSelected] = useState22({});
@@ -90600,7 +90606,7 @@ function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
   const [error, setError] = useState22(""), [notice2, setNotice] = useState22("");
   const load = async () => {
     try {
-      const res = await call(`/tags/defs?domain=${encodeURIComponent(domain)}`);
+      const res = await call2(`/tags/defs?domain=${encodeURIComponent(domain)}`);
       setDefs(res.defs || []);
     } catch (e) {
       setError(e.message);
@@ -90614,7 +90620,7 @@ function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
     setNotice("");
     try {
       const values2 = newKind === "enum" ? newValuesText.split("\n").filter((x) => x !== "") : [];
-      await call("/tags/defs/create", { domain, name: newName, kind: newKind, values: values2 });
+      await call2("/tags/defs/create", { domain, name: newName, kind: newKind, values: values2 });
       setNewName("");
       setNewValuesText("");
       setNotice("\u6807\u7B7E\u5DF2\u521B\u5EFA");
@@ -90626,7 +90632,7 @@ function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
   const runQuery = async () => {
     const conds = Object.entries(selected2).filter(([, vals]) => vals && vals.length > 0).map(([tagId, values2]) => ({ tagId, values: values2, op: "OR" }));
     try {
-      const res = await call("/tags/query", { domain, conds, mode });
+      const res = await call2("/tags/query", { domain, conds, mode });
       if (onQuery) onQuery(res);
       setNotice(`\u547D\u4E2D ${res.count} \u6761`);
     } catch (e) {
@@ -90673,7 +90679,7 @@ function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
         )),
         button8("\u9884\u89C8\u6539\u540D\u5F71\u54CD", async () => {
           const next = `${d.name}_renamed`;
-          setImpact(await call("/tags/defs/rename", { domain, tagId: d.id, newName: next }));
+          setImpact(await call2("/tags/defs/rename", { domain, tagId: d.id, newName: next }));
         })
       )),
       h22(
@@ -90690,7 +90696,7 @@ function TagFilterBar({ domain = "case", api: requestApi, onQuery } = {}) {
   );
 }
 function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [zipPath, setZipPath] = useState22("");
   const [preview, setPreview] = useState22(null);
   const [targetCaseId, setTargetCaseId] = useState22("");
@@ -90701,7 +90707,7 @@ function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
     setError("");
     setReport(null);
     try {
-      const res = await call("/bundle/preview", { zipPath });
+      const res = await call2("/bundle/preview", { zipPath });
       setPreview(res);
       if (!targetCaseId && res.candidates?.[0]) setTargetCaseId(res.candidates[0].caseId);
     } catch (e) {
@@ -90714,7 +90720,7 @@ function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
     setBusy(true);
     setError("");
     try {
-      const res = await call("/bundle/merge", { zipPath, targetCaseId: createNew ? void 0 : targetCaseId, createNew, confirm: true });
+      const res = await call2("/bundle/merge", { zipPath, targetCaseId: createNew ? void 0 : targetCaseId, createNew, confirm: true });
       setReport(res);
       if (onMerged) onMerged(res);
     } catch (e) {
@@ -90758,7 +90764,7 @@ function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
 }
 var ContactImportWizard = createContactImportWizard(React21);
 function CourtsAdminPanel({ api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [courts, setCourts] = useState22([]);
   const [form2, setForm] = useState22({ name: "", level: "", courtKind: "", address: "", contact: "", externalCode: "", externalProvider: "", fnScope: "", territoryScope: "", sourceNote: "", validFrom: "", sourceUpdatedAt: "" });
   const [csvText, setCsvText] = useState22("");
@@ -90767,7 +90773,7 @@ function CourtsAdminPanel({ api: requestApi } = {}) {
   const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
   const load = async (inc = includeDeactivated) => {
     try {
-      const res = await call("/courts?includeDeactivated=" + (inc ? "1" : "0"));
+      const res = await call2("/courts?includeDeactivated=" + (inc ? "1" : "0"));
       setCourts(res.courts || []);
     } catch (e) {
       setError(e.message);
@@ -90780,7 +90786,7 @@ function CourtsAdminPanel({ api: requestApi } = {}) {
       const scopes = [];
       if (form2.fnScope.trim()) scopes.push({ kind: "function", value: form2.fnScope.trim(), sourceNote: form2.sourceNote.trim() });
       if (form2.territoryScope.trim()) scopes.push({ kind: "territory", value: form2.territoryScope.trim(), sourceNote: form2.sourceNote.trim() });
-      await call("/courts", { ...form2, scopes });
+      await call2("/courts", { ...form2, scopes });
       setForm({ name: "", level: "", courtKind: "", address: "", contact: "", externalCode: "", externalProvider: "", fnScope: "", territoryScope: "", sourceNote: "", validFrom: "", sourceUpdatedAt: "" });
       await load();
     } catch (e) {
@@ -90793,7 +90799,7 @@ function CourtsAdminPanel({ api: requestApi } = {}) {
     setBusy(true);
     setError("");
     try {
-      await call("/courts/deactivate", { id: id2 });
+      await call2("/courts/deactivate", { id: id2 });
       await load();
     } catch (e) {
       setError(e.message);
@@ -90810,7 +90816,7 @@ function CourtsAdminPanel({ api: requestApi } = {}) {
         const [name2 = "", level = "", externalCode = "", externalProvider = ""] = line4.split(",").map((s) => s.trim());
         return { name: name2, level, externalCode, externalProvider };
       });
-      setCsvResult(await call("/courts/import-csv", { rows }));
+      setCsvResult(await call2("/courts/import-csv", { rows }));
       await load();
     } catch (e) {
       setError(e.message);
@@ -90864,7 +90870,7 @@ function CourtsAdminPanel({ api: requestApi } = {}) {
   );
 }
 function ConflictScanPanel({ api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [text, setText] = useState22("");
   const [role, setRole] = useState22("OPPOSING_PARTY");
   const [scope, setScope] = useState22("all");
@@ -90877,7 +90883,7 @@ function ConflictScanPanel({ api: requestApi } = {}) {
     setError("");
     try {
       const queries = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((name2) => ({ name: name2, role }));
-      setResult(await call("/conflicts/scan", { queries, scope }));
+      setResult(await call2("/conflicts/scan", { queries, scope }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -90890,7 +90896,7 @@ function ConflictScanPanel({ api: requestApi } = {}) {
     setError("");
     try {
       const rev = result.check.hitDetail?.revision || 1;
-      const updated = await call("/conflicts/resolve", { id: result.check.id, conclusion, note: overrideNote, reviewer, expectedRevision: rev });
+      const updated = await call2("/conflicts/resolve", { id: result.check.id, conclusion, note: overrideNote, reviewer, expectedRevision: rev });
       setResult({ ...result, check: updated });
     } catch (e) {
       setError(e.message);
@@ -90980,7 +90986,7 @@ function ClientProfileExtraFields({ profile = {}, onChange } = {}) {
   );
 }
 function CrossCaseContactSearch({ api: requestApi, onOpenCase } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [q, setQ] = useState22("");
   const [res, setRes] = useState22(null);
   const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
@@ -90988,7 +90994,7 @@ function CrossCaseContactSearch({ api: requestApi, onOpenCase } = {}) {
     setBusy(true);
     setError("");
     try {
-      setRes(await call("/clients/cross-case-search?q=" + encodeURIComponent(q.trim())));
+      setRes(await call2("/clients/cross-case-search?q=" + encodeURIComponent(q.trim())));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -91029,7 +91035,7 @@ function CrossCaseContactSearch({ api: requestApi, onOpenCase } = {}) {
   );
 }
 function VendorsPanel({ api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [vendors, setVendors] = useState22([]);
   const [stats, setStats] = useState22(null);
   const [name2, setName] = useState22("");
@@ -91038,9 +91044,9 @@ function VendorsPanel({ api: requestApi } = {}) {
     setBusy(true);
     setError("");
     try {
-      const res = await call("/vendors");
+      const res = await call2("/vendors");
       setVendors(res.vendors || []);
-      setStats(await call("/vendors/stats", { amounts: [] }));
+      setStats(await call2("/vendors/stats", { amounts: [] }));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -91051,7 +91057,7 @@ function VendorsPanel({ api: requestApi } = {}) {
     setBusy(true);
     setError("");
     try {
-      await call("/clients", { name: name2.trim(), profile: { category: "supplier", supplier: "supplier" } });
+      await call2("/clients", { name: name2.trim(), profile: { category: "supplier", supplier: "supplier" } });
       setName("");
       await load();
     } catch (e) {
@@ -91082,14 +91088,14 @@ function VendorsPanel({ api: requestApi } = {}) {
   );
 }
 function DemoSeedCard({ api: requestApi, onCreated } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [status, setStatus] = useState22(null);
   const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
   const createDemo = async (confirmRebuild = false) => {
     setBusy(true);
     setError("");
     try {
-      const res = await call("/demo/create", { confirmRebuild });
+      const res = await call2("/demo/create", { confirmRebuild });
       setStatus(res);
       if (res.caseId) onCreated?.(res);
     } catch (e) {
@@ -91110,14 +91116,14 @@ function DemoSeedCard({ api: requestApi, onCreated } = {}) {
   );
 }
 function CaseRecoveryDialog({ api: requestApi, caseId, expectedRevision, pickState = null, onRecovered } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [dir, setDir] = useState22(pickState?.selectedDir || "");
   const [res, setRes] = useState22(null);
   const [error, setError] = useState22(pickState?.error || "");
   const submit = async (confirm2 = false) => {
     setError("");
     try {
-      const out = await call("/cases/reconnect-dir", { id: caseId, expectedRevision, candidateDir: dir, confirm: confirm2 });
+      const out = await call2("/cases/reconnect-dir", { id: caseId, expectedRevision, candidateDir: dir, confirm: confirm2 });
       setRes(out);
       if (out.bound) onRecovered?.(out);
     } catch (e) {
@@ -91149,14 +91155,14 @@ function ContactImportEntry({ api: requestApi, onDone } = {}) {
   );
 }
 function OaImportPanel({ api: requestApi } = {}) {
-  const call = requestApi || api;
+  const call2 = requestApi || api;
   const [session, setSession] = useState22(null);
   const [error, setError] = useState22("");
   const confirm2 = async () => {
     if (!session?.sessionId) return;
     setError("");
     try {
-      setSession(await call("/oa/confirm", { sessionId: session.sessionId, expectedFileSha: session.fileSha256 }));
+      setSession(await call2("/oa/confirm", { sessionId: session.sessionId, expectedFileSha: session.fileSha256 }));
     } catch (e) {
       setError(e.message);
     }
@@ -91165,7 +91171,7 @@ function OaImportPanel({ api: requestApi } = {}) {
     if (!session?.sessionId) return;
     setError("");
     try {
-      setSession(await call("/oa/retry", { sessionId: session.sessionId }));
+      setSession(await call2("/oa/retry", { sessionId: session.sessionId }));
     } catch (e) {
       setError(e.message);
     }
@@ -91183,6 +91189,255 @@ function OaImportPanel({ api: requestApi } = {}) {
       button8("\u91CD\u8BD5\u5931\u8D25\u9879", retry)
     ),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function CaseMetaExtraFields({ value = {}, onChange, gate } = {}) {
+  const set = (k) => (e) => onChange?.({ ...value, [k]: e.target.value });
+  return h22(
+    "section",
+    { "data-case-meta-extra-fields": true },
+    h22("h4", null, "\u6848\u4EF6\u8457\u5F55\u6269\u5C55"),
+    gate && gate.ok === false && Array.isArray(gate.missing) && gate.missing.length > 0 && h22("p", { role: "status", style: { color: color.warning || "#b45309" } }, `\u5BF9\u624B\u7814\u7A76/\u4F01\u4E1A\u6D88\u6B67\u5F85\u8865\u9879\uFF08\u4E0D\u62E6\u622A\u4FDD\u5B58\uFF09\uFF1A${gate.missing.join("\u3001")}`),
+    h22(
+      "div",
+      { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 8 } },
+      h22("label", null, "\u627F\u529E\u6CD5\u5B98/\u5BA1\u5224\u5EAD", h22("input", { value: value.judge_name || "", onChange: set("judge_name"), style: control2 })),
+      h22("label", null, "\u5BF9\u65B9\u4EE3\u7406\u5F8B\u5E08\u59D3\u540D", h22("input", { value: value.opposing_counsel_name || "", onChange: set("opposing_counsel_name"), style: control2 })),
+      h22("label", null, "\u5BF9\u65B9\u5F8B\u6240\u5168\u79F0", h22("input", { value: value.opposing_counsel_firm || "", onChange: set("opposing_counsel_firm"), style: control2 })),
+      h22("label", null, "\u5BF9\u65B9\u4F01\u4E1A\u6CD5\u5B9A\u5168\u79F0", h22("input", { value: value.opposing_company_name || "", onChange: set("opposing_company_name"), style: control2 })),
+      h22("label", null, "\u5BF9\u65B9\u4F01\u4E1A\u7EDF\u4E00\u793E\u4F1A\u4FE1\u7528\u4EE3\u7801\uFF08USCC\uFF09", h22("input", { value: value.opposing_company_uscc || "", onChange: set("opposing_company_uscc"), style: control2 }))
+    )
+  );
+}
+function AssignmentsPanel({ caseId } = {}) {
+  const [rows, setRows] = useState22([]);
+  const [name2, setName] = useState22("");
+  const [error, setError] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const load = async () => {
+    if (!caseId) return;
+    try {
+      const res = await call(`/assignments?caseId=${encodeURIComponent(caseId)}`);
+      setRows(res.assignments || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const addMember = async (isPrimary = false) => {
+    if (!name2.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const manuals = rows.filter((r) => r.source === "manual").map((r) => ({ personId: r.personId, personName: r.personName, isPrimary: isPrimary ? false : r.isPrimary, sortOrder: r.sortOrder }));
+      manuals.push({ personId: name2.trim(), personName: name2.trim(), isPrimary, sortOrder: manuals.length });
+      const res = await call("/assignments/set", { caseId, assignments: manuals });
+      setRows(res.assignments || []);
+      setName("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-assignments-panel": true },
+    h22("h4", null, "\u627F\u529E\u5F8B\u5E08\u6307\u6D3E\uFF08\u4E3B\u529E/\u534F\u529E\uFF09"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22("input", { placeholder: "\u5F8B\u5E08\u59D3\u540D", value: name2, onChange: (e) => setName(e.target.value), style: control2 }),
+      button8("\u6DFB\u52A0\u534F\u529E", () => {
+        void addMember(false);
+      }, busy || !name2.trim()),
+      button8("\u8BBE\u4E3A\u4E3B\u529E", () => {
+        void addMember(true);
+      }, busy || !name2.trim()),
+      button8("\u5237\u65B0", () => {
+        void load();
+      }, busy)
+    ),
+    h22("ul", null, rows.map((r) => h22("li", { key: `${r.source}:${r.personId}` }, `${r.personName} \xB7 ${r.isPrimary ? "\u4E3B\u529E" : "\u534F\u529E"} \xB7 \u6765\u6E90\uFF1A${r.source === "contract" ? "\u5408\u540C" : "\u624B\u5DE5"} \xB7 \u5E8F ${r.sortOrder}`)))
+  );
+}
+function PropertyCluesPanel({ subjectKind = "case_party", subjectId = "", caseId = "" } = {}) {
+  const [clues, setClues] = useState22([]);
+  const [clueType, setClueType] = useState22("bank");
+  const [error, setError] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const load = async () => {
+    try {
+      const res = await call(`/parties/clues?subjectKind=${encodeURIComponent(subjectKind)}&subjectId=${encodeURIComponent(subjectId)}`);
+      setClues(res.clues || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const create = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await call("/parties/clues/create", { subjectKind, subjectId, caseId, clueType });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-property-clues-panel": true },
+    h22("h4", null, "\u8D22\u4EA7\u7EBF\u7D22\uFF08\u4E94\u7C7B\uFF09"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22(
+        "select",
+        { value: clueType, onChange: (e) => setClueType(e.target.value), style: control2 },
+        [["bank", "\u94F6\u884C\u8D26\u6237"], ["alipay", "\u652F\u4ED8\u5B9D"], ["wechat", "\u5FAE\u4FE1"], ["real_estate", "\u4E0D\u52A8\u4EA7"], ["other", "\u5176\u4ED6"]].map(([k, l]) => h22("option", { key: k, value: k }, l))
+      ),
+      button8("\u65B0\u5EFA\u7EBF\u7D22", () => {
+        void create();
+      }, busy || !subjectId),
+      button8("\u5237\u65B0", () => {
+        void load();
+      }, busy)
+    ),
+    h22("ul", null, clues.map((c) => h22("li", { key: c.id }, `${c.clueType} \xB7 ${c.status === "unverified" ? "\u5F85\u6838\u9A8C" : c.status} \xB7 \u9644\u4EF6 ${c.attachments?.length || 0}`)))
+  );
+}
+function WorkflowStageBar({ caseId, initialWorkflow, onSaveStage } = {}) {
+  const [wf, setWf] = useState22(initialWorkflow || null);
+  const [error, setError] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const suggest = async () => {
+    if (!caseId) return;
+    setBusy(true);
+    setError("");
+    try {
+      setWf(await call(`/workbench/workflow-suggest?id=${encodeURIComponent(caseId)}`));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const options3 = [["intake", "\u63A5\u6848"], ["filing", "\u7ACB\u6848\u4E2D"], ["arbitration", "\u4EF2\u88C1\u4E2D"], ["awaiting_hearing", "\u5F85\u5F00\u5EAD"], ["trial", "\u5BA1\u7406\u4E2D"], ["mediated", "\u5DF2\u8C03\u89E3"], ["appeal_window", "\u4E0A\u8BC9\u671F"], ["appeal", "\u4E8C\u5BA1\u4E2D"], ["retrial", "\u518D\u5BA1\u4E2D"], ["execution", "\u6267\u884C\u4E2D"], ["closed", "\u5DF2\u7ED3\u6848"]];
+  return h22(
+    "div",
+    { "data-workflow-stage-bar": true },
+    h22("strong", null, `\u5DE5\u4F5C\u6D41\u9636\u6BB5\uFF1A${wf?.label || "\u672A\u786E\u5B9A"}${wf?.locked ? "\uFF08\u5DF2\u9501\u5B9A\uFF09" : ""}`),
+    wf?.clue && h22("span", { style: { marginLeft: 8 } }, wf.clue),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" } },
+      h22(
+        "select",
+        { value: wf?.stage || "", onChange: (e) => onSaveStage?.(e.target.value, wf?.locked), style: control2 },
+        options3.map(([k, l]) => h22("option", { key: k, value: k }, l))
+      ),
+      button8("\u6309\u6750\u6599\u91CD\u65B0\u63A8\u65AD", () => {
+        void suggest();
+      }, busy)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function InsightsPanel() {
+  const [snap, setSnap] = useState22(null);
+  const [error, setError] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setSnap(await call("/insights"));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const exportMd = () => {
+    if (!snap?.markdown) return;
+    const blob = new Blob([snap.markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `insights-${snap.asOf || "snapshot"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return h22(
+    "section",
+    { "data-insights-panel": true },
+    h22("h4", null, "\u5F8B\u5E08\u6D1E\u5BDF\u770B\u677F\uFF08\u4EC5\u96C6\u4E2D\u5EA6\u5019\u9009\u6807\u7B7E\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      button8("\u5237\u65B0\u6D1E\u5BDF", () => {
+        void load();
+      }, busy),
+      button8("\u5BFC\u51FA Markdown", exportMd, !snap?.markdown)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    snap && h22(
+      "div",
+      null,
+      h22("p", null, `\u65F6\u70B9 ${snap.asOf} \xB7 \u6837\u672C ${snap.total} \u4EF6 \xB7 ${snap.note}`),
+      h22("p", null, `\u91D1\u989D\uFF08\u6574\u5206\uFF09\uFF1A\u5408\u8BA1 ${snap.amounts?.totalCents}\uFF08${snap.amounts?.note}\uFF09`),
+      h22("p", null, `\u672A\u91C7\u96C6\u6307\u6807\uFF1A${(snap.missing || []).join("\u3001")}`)
+    )
+  );
+}
+function EnforcementPanel({ caseId } = {}) {
+  const [data2, setData] = useState22(null);
+  const [error, setError] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const load = async () => {
+    if (!caseId) return;
+    setBusy(true);
+    setError("");
+    try {
+      setData(await call(`/enforcement?caseId=${encodeURIComponent(caseId)}`));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const syncDeadlines = async () => {
+    if (!caseId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await call("/enforcement/sync-deadlines", { caseId });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-enforcement-panel": true },
+    h22("h4", null, "\u5F3A\u5236\u6267\u884C\u5168\u6D41\u7A0B"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      button8("\u5237\u65B0\u6267\u884C\u53F0\u8D26", () => {
+        void load();
+      }, busy),
+      button8("\u540C\u6B65\u671F\u9650", () => {
+        void syncDeadlines();
+      }, busy)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    data2 && h22("p", null, `\u6267\u884C\u4F9D\u636E ${data2.titles?.length || 0}\uFF08\u53EF\u7533\u8BF7 ${data2.summary?.enforceableTitles || 0}\uFF09\xB7 \u91D1\u94B1\u4E49\u52A1 ${data2.summary?.moneyObligations || 0} \xB7 \u975E\u91D1\u94B1\u4E49\u52A1 ${data2.summary?.nonMoneyObligations || 0} \xB7 \u63AA\u65BD ${data2.summary?.totalMeasures || 0}`)
   );
 }
 
