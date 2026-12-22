@@ -9082,3 +9082,194 @@ section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催
   }
 })
 
+section('P14-W11', '收件人在线签署页、签署人/角色列表管理与草稿状态路由', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const vm = await import('node:vm')
+  const { DatabaseSync } = await import('node:sqlite')
+  const rig = await absorbRig({ plugins: ['docs'] })
+  try {
+    const { createSignWorkflowService } = await import('../plugins/dsh-engine/docs/signatures.js')
+    const db = new DatabaseSync(':memory:')
+    db.exec(`
+      CREATE TABLE documents (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+      CREATE TABLE doc_versions (document_id TEXT NOT NULL, revision INTEGER NOT NULL);
+      INSERT INTO documents (id, revision) VALUES ('doc_w11', 1);
+    `)
+    let fakeNow = Date.parse('2026-12-23T00:00:00.000Z')
+    const wf = createSignWorkflowService({ db, docs: {}, nowFn: () => fakeNow })
+
+    // ── 1) A0275 发起侧 3 名联系人 + prefill：草稿重排、删改、发送后拒改顺序 ──
+    const draft = wf.createRequest({
+      document_id: 'doc_w11',
+      revision: 1,
+      source_artifact_id: 'art_v1',
+      title: '双收件人合同',
+      strict_order: false,
+      participants: [
+        { id: 'pf', email: 'pf@example.invalid', display_name: '法务预填', role: 'prefill', sequence: 0 },
+        { id: 'pa', email: 'a@example.invalid', display_name: '收件人甲', role: 'signer', sequence: 1 },
+        { id: 'pb', email: 'b@example.invalid', display_name: '收件人乙', role: 'signer', sequence: 2 },
+        { id: 'pc', email: 'c@example.invalid', display_name: '抄送丙', role: 'viewer', sequence: 3 },
+      ],
+      fields: [
+        { id: 'fa', participant_id: 'pa', page: 1, type: 'signature' },
+        { id: 'fb', participant_id: 'pb', page: 2, type: 'signature' },
+      ],
+    }, 'local')
+    const reqId = draft.request.id
+    const tokA = draft.tokens.pa
+    const tokB = draft.tokens.pb
+
+    // 草稿态重排：pb 前置，prefill 独立 sequence=0
+    const reordered = wf.reorderParticipants(reqId, ['pb', 'pa', 'pc', 'pf'], { actorPrincipal: 'local' })
+    const seqOf = (id) => reordered.request.participants.find((p) => p.id === id).sequence
+    assert.equal(seqOf('pf'), 0, 'prefill 独立不进收件次序')
+    assert.equal(seqOf('pb'), 1)
+    assert.equal(seqOf('pa'), 2)
+    assert.equal(seqOf('pc'), 3)
+    // field 归属稳定不变
+    assert.equal(reordered.request.fields.find((f) => f.id === 'fa').participant_id, 'pa')
+    assert.equal(reordered.request.fields.find((f) => f.id === 'fb').participant_id, 'pb')
+
+    // 发送后禁止改顺序（需新版本）
+    const sent = wf.send(reqId, 'local')
+    assert.throws(
+      () => wf.reorderParticipants(reqId, ['pa', 'pb'], { actorPrincipal: 'local' }),
+      (e) => e.code === 'reorder_requires_new_revision',
+      '已发请求改顺序必须具名拒绝',
+    )
+    console.log('[P14-W11] 1) A0275 reorder + prefill independent + post-send lock PASS')
+
+    // ── 2) A0271 受限 /sign/view 投影：隐藏字段不进响应体；必填缺项精确定位；CAS 409 恢复合并 ──
+    const viewA0 = wf.getParticipantView(reqId, { participantId: 'pa', token: tokA })
+    const viewB0 = wf.getParticipantView(reqId, { participantId: 'pb', token: tokB })
+    assert.equal(viewA0.fields.length, 1)
+    assert.equal(viewA0.fields[0].id, 'fa')
+    assert.ok(!JSON.stringify(viewA0).includes('"fb"'), 'B 的隐藏字段绝不能出现在 A 的响应体中')
+    assert.equal(viewB0.fields.length, 1)
+    assert.equal(viewB0.fields[0].id, 'fb')
+    assert.ok(!JSON.stringify(viewB0).includes('"fa"'), 'A 的隐藏字段绝不能出现在 B 的响应体中')
+
+    // A 越权写 B 的字段 → 403 field_forbidden
+    assert.throws(
+      () => wf.submitAction(reqId, { participantId: 'pa', token: tokA, action: 'Signed', values: { fa: 'ok', fb: 'hijack' } }),
+      (e) => e.code === 'field_forbidden',
+    )
+    // A 漏填必填字段 → 400 required_field_missing 并定位精确 page/fieldId
+    assert.throws(
+      () => wf.submitAction(reqId, { participantId: 'pa', token: tokA, action: 'Signed', values: { fa: '' } }),
+      (e) => e.code === 'required_field_missing' && e.fieldId === 'fa' && e.page === 1,
+    )
+
+    // 模拟两窗口基于同一 row_revision 填写，先后提交
+    const baseRev = sent.request.row_revision
+    assert.equal(viewA0.request.row_revision, baseRev)
+    assert.equal(viewB0.request.row_revision, baseRev)
+    const subA = wf.submitAction(reqId, {
+      participantId: 'pa', token: tokA, action: 'Signed',
+      requestRevision: baseRev, values: { fa: 'SIG_A' },
+    })
+    assert.equal(subA.ok, true)
+    // B 持旧 baseRev 提交 → 409 revision_conflict 并返 latestRequest
+    let caughtConflict = null
+    try {
+      wf.submitAction(reqId, {
+        participantId: 'pb', token: tokB, action: 'Signed',
+        requestRevision: baseRev, values: { fb: 'SIG_B' },
+      })
+    } catch (e) { caughtConflict = e }
+    assert.ok(caughtConflict && caughtConflict.code === 'revision_conflict' && caughtConflict.docsStatus === 409)
+    assert.ok(caughtConflict.currentRevision > baseRev && caughtConflict.latestRequest)
+    // B 保留草稿值并用 latestRevision 重试合并，最终双签完成
+    const subB = wf.submitAction(reqId, {
+      participantId: 'pb', token: tokB, action: 'Signed',
+      requestRevision: caughtConflict.currentRevision, values: { fb: 'SIG_B' },
+    })
+    assert.equal(subB.request.status, 'completed')
+    assert.equal(subB.request.fields.find((f) => f.id === 'fa').value_json, '"SIG_A"')
+    assert.equal(subB.request.fields.find((f) => f.id === 'fb').value_json, '"SIG_B"')
+    // 签毕后只读视图
+    const viewAComp = wf.getParticipantView(reqId, { participantId: 'pa', token: tokA })
+    assert.equal(viewAComp.canSubmit, false)
+    assert.equal(viewAComp.readOnly, true)
+    console.log('[P14-W11] 2) A0271 view projection + field_forbidden + required loc + CAS 409 merge PASS')
+
+    // ── 3) revoked / expired 全部读写失效；HTTP /sign/view 404/409 检查 ──
+    const revDraft = wf.createRequest({
+      document_id: 'doc_w11', revision: 1, source_artifact_id: 'art_v1', title: '待撤销',
+      participants: [{ id: 'pr', email: 'r@example.invalid', role: 'signer', sequence: 1 }],
+    }, 'local')
+    wf.send(revDraft.request.id, 'local')
+    wf.revoke(revDraft.request.id, 'local', '撤销测试')
+    assert.throws(() => wf.getParticipantView(revDraft.request.id, { participantId: 'pr', token: revDraft.tokens.pr }), (e) => e.code === 'request_revoked')
+    assert.throws(() => wf.submitAction(revDraft.request.id, { participantId: 'pr', token: revDraft.tokens.pr, action: 'Signed' }), (e) => e.code === 'request_revoked')
+
+    const expDraft = wf.createRequest({
+      document_id: 'doc_w11', revision: 1, source_artifact_id: 'art_v1', title: '待过期',
+      expiry_at: '2026-12-22T00:00:00.000Z',
+      participants: [{ id: 'pe', email: 'e@example.invalid', role: 'signer', sequence: 1 }],
+    }, 'local')
+    wf.send(expDraft.request.id, 'local')
+    assert.throws(() => wf.getParticipantView(expDraft.request.id, { participantId: 'pe', token: expDraft.tokens.pe }), (e) => e.code === 'request_expired')
+
+    // HTTP /sign/view 路由存在性验证
+    const viewHttpRes = await rig.request('/sign/view?id=nonexistent&token=bad', undefined, 'docs')
+    assert.equal(viewHttpRes.status, 404)
+    assert.equal(viewHttpRes.body.code, 'sign_request_not_found')
+
+    // ── 4) A0216 真实 __ModuleLoader__.load 加载构建产物 docs/client/index.js 验证 6 分支路由 + 不可变排序 + SSR ──
+    const shellReq = createRequire(join(rig.repo, 'shell-source', 'package.json'))
+    const React = shellReq('react')
+    const { renderToStaticMarkup } = shellReq('react-dom/server')
+    const rawBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    let loadedSpec = null
+    vm.runInNewContext(rawBundle, {
+      console, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, Buffer,
+      setTimeout, clearTimeout, MessageChannel, AbortController, fetch: globalThis.fetch,
+      navigator: { userAgent: 'node' },
+      document: { createElement: () => ({ append() {}, remove() {}, style: {}, setAttribute() {} }), head: { append() {} } },
+      window: { localStorage: null, __ModuleLoader__: { load: (s) => { loadedSpec = s } } },
+    }, { filename: 'docs-client-index.js' })
+    const factory = loadedSpec.factory((id) => (id === 'react' ? React : shellReq(id)))
+    assert.equal(factory.routeDraftState({ status: 'draft', isSignYourself: true }).view, 'self-edit')
+    assert.equal(factory.routeDraftState({ status: 'draft', participants: [{ id: 'a' }] }).view, 'assign')
+    assert.equal(factory.routeDraftState({ status: 'sent', participants: [{ id: 'a' }] }).view, 'recipient-sign')
+    assert.equal(factory.routeDraftState({ status: 'completed', isSignYourself: true }).canPlace, false, 'completed 的 self 禁再落放置')
+    assert.equal(factory.routeDraftState({ status: 'completed', participants: [{ id: 'a' }] }).view, 'recipient-completed')
+    assert.equal(factory.routeDraftState({ status: 'declined', participants: [{ id: 'a' }] }).view, 'recipient-declined')
+    assert.equal(factory.routeDraftState({ status: 'revoked', isSignYourself: true }).canSubmit, false, 'revoked 禁自签绕回')
+    assert.equal(factory.routeDraftState({ status: 'expired', isSignYourself: true }).canSubmit, false, 'expired 禁自签绕回')
+    assert.equal(factory.routeDraftState({ status: 'draft', participants: [], fields: [] }).view, 'unknown-diagnostic')
+
+    // 不可变排序（原数组不被原地 sort 污染）
+    const origPos = [{ id: 'pa' }, { id: 'pb' }, { id: 'pc' }]
+    const origSigners = [{ id: 'pf', role: 'prefill' }, { id: 'pa', role: 'signer' }, { id: 'pb', role: 'signer' }, { id: 'pc', role: 'viewer' }]
+    const sortedOut = factory.reorderRecipientsImmutable(origSigners, origPos, 2, 0)
+    assert.deepEqual(origPos.map((x) => x.id), ['pa', 'pb', 'pc'], '原 signerPos 不得被原地修改')
+    assert.deepEqual([...sortedOut.order], ['pc', 'pa', 'pb'])
+    assert.equal(sortedOut.signers.find((x) => x.id === 'pf').sequence, 0)
+
+    // SSR 渲染验证 expired 无提交按钮、conflict 显示保留草稿合并按钮、已发列表锁排序
+    const expiredHtml = renderToStaticMarkup(factory.RecipientSignPage({ viewData: { request: { status: 'expired' }, fields: [] } }))
+    assert.ok(!expiredHtml.includes('data-p14-w11-submit'))
+    const conflictHtml = renderToStaticMarkup(factory.RecipientSignPage({
+      viewData: { request: { title: '合同', status: 'sent', row_revision: 2 }, fields: [{ id: 'fb', page: 2, type: 'signature' }], canSubmit: true },
+      draftValues: { fb: 'SIG_B' },
+      conflict: { currentRevision: 3 },
+    }))
+    assert.ok(conflictHtml.includes('data-p14-w11-cas-conflict') && conflictHtml.includes('SIG_B') && conflictHtml.includes('基于最新结果合并提交'))
+    const lockedListHtml = renderToStaticMarkup(factory.RecipientListPanel({ signers: origSigners, signerPos: origPos, status: 'sent' }))
+    assert.ok(lockedListHtml.includes('data-p14-w11-reorder-locked'))
+
+    db.close()
+    console.log('[P14-W11] 3) A0216 6-branch route + immutable sort + SSR + HTTP PASS')
+    console.log('P14-W11 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
+

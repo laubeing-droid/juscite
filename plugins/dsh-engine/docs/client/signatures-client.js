@@ -284,12 +284,161 @@ export function ReminderSettingsPanel(props = {}) {
     h('button', { type: 'button', onClick: () => onSave?.() }, '保存催签规则'))
 }
 
+/* ── P14-W11（A0216 / A0271 / A0275）：草稿六分支路由、签署人不可变排序列表与收件人在线签署页 ──
+ * 来源：esign（**AGPL-3.0**，全文见 ../upstream/esign/LICENSE.txt，不得改标为 MIT）
+ * 原路径：
+ *   - apps/esign/src/components/pdf/DraftDocument.jsx:50-86（handleDraftDoc）
+ *   - apps/esign/src/components/pdf/RecipientList.jsx:39-86 & SignerListComponent.jsx
+ *   - apps/esign/src/pages/PlaceHolderSign.jsx
+ */
+
+/** A0216：六分支草稿状态路由（明确终态优先于布尔组合，绝不无限 loading）。 */
+export function routeDraftState(state = {}) {
+  if (!state || typeof state !== 'object') {
+    return { view: 'unknown-diagnostic', status: 'unknown', canSubmit: false, canPlace: false, diagnostic: '缺少签署请求状态' }
+  }
+  const status = String(state.status || '').toLowerCase()
+  if (state.deleted || status === 'deleted') {
+    return { view: 'unknown-diagnostic', status: 'deleted', canSubmit: false, canPlace: false, diagnostic: '签署请求已删除，不可操作' }
+  }
+  if (state.revoked || status === 'revoked') {
+    return { view: 'unknown-diagnostic', status: 'revoked', canSubmit: false, canPlace: false, diagnostic: '签署链接已撤销，读写全部失效' }
+  }
+  if (state.expired || status === 'expired') {
+    return { view: 'unknown-diagnostic', status: 'expired', canSubmit: false, canPlace: false, diagnostic: '签署链接已过期，不可提交' }
+  }
+  if (state.isCompleted || state.IsCompleted || status === 'completed') {
+    // completed 的 self 也不得再落可编辑放置
+    return { view: 'recipient-completed', status: 'completed', canSubmit: false, canPlace: false, diagnostic: '' }
+  }
+  if (state.isDeclined || state.IsDeclined || status === 'declined') {
+    return { view: 'recipient-declined', status: 'declined', canSubmit: false, canPlace: false, diagnostic: '' }
+  }
+  const signers = Array.isArray(state.signers ?? state.Signers ?? state.participants)
+    ? (state.signers ?? state.Signers ?? state.participants)
+    : []
+  const placeholders = Array.isArray(state.placeholders ?? state.Placeholders ?? state.fields)
+    ? (state.placeholders ?? state.Placeholders ?? state.fields)
+    : []
+  const isSelf = Boolean(state.isSignYourself || state.IsSignyourself || state.selfSign)
+  if ((status === 'draft' || !status) && isSelf) {
+    return { view: 'self-edit', status: 'draft', canSubmit: true, canPlace: true, diagnostic: '' }
+  }
+  if (status === 'sent' || status === 'in_progress' || Boolean(state.signedUrl || state.SignedUrl)) {
+    return { view: 'recipient-sign', status: status || 'sent', canSubmit: true, canPlace: false, diagnostic: '' }
+  }
+  if (status === 'draft' && (signers.length > 0 || placeholders.length > 0)) {
+    return { view: 'assign', status: 'draft', canSubmit: false, canPlace: true, diagnostic: '' }
+  }
+  return { view: 'unknown-diagnostic', status: status || 'unknown', canSubmit: false, canPlace: false, diagnostic: '空签署人/占位或未知状态组合，请检查请求配置' }
+}
+
+/** A0275：修复 esign RecipientList.jsx:76 原地 sort 缺陷，返回新数组并保持 prefill 独立。 */
+export function reorderRecipientsImmutable(signers = [], signerPos = [], fromIndex, toIndex) {
+  const prefill = signers.filter((s) => String(s?.role || s?.Role || '').toLowerCase() === 'prefill')
+  const active = signers.filter((s) => String(s?.role || s?.Role || '').toLowerCase() !== 'prefill')
+  if (fromIndex < 0 || fromIndex >= active.length || toIndex < 0 || toIndex >= active.length || fromIndex === toIndex) {
+    return { signers: [...prefill, ...active], signerPos: [...signerPos], order: active.map((s) => s.id ?? s.Id) }
+  }
+  const nextActive = [...active]
+  const [moved] = nextActive.splice(fromIndex, 1)
+  nextActive.splice(toIndex, 0, moved)
+  const reindexed = nextActive.map((s, idx) => ({ ...s, sequence: idx + 1 }))
+  const orderMap = new Map(reindexed.map((s, idx) => [s.id ?? s.Id, idx]))
+  const nextPos = [...signerPos].sort((a, b) => {
+    const ia = orderMap.has(a?.id ?? a?.Id) ? orderMap.get(a?.id ?? a?.Id) : 9999
+    const ib = orderMap.has(b?.id ?? b?.Id) ? orderMap.get(b?.id ?? b?.Id) : 9999
+    return ia - ib
+  })
+  return {
+    signers: [...prefill.map((p) => ({ ...p, sequence: 0 })), ...reindexed],
+    signerPos: nextPos,
+    order: reindexed.map((s) => s.id ?? s.Id),
+  }
+}
+
+export function RecipientListPanel({
+  signers = [],
+  signerPos = [],
+  status = 'draft',
+  onReorder,
+  onRemove,
+  onRoleChange,
+} = {}) {
+  const frozen = Boolean(status && status !== 'draft')
+  const prefill = signers.filter((s) => String(s?.role || '').toLowerCase() === 'prefill')
+  const active = signers.filter((s) => String(s?.role || '').toLowerCase() !== 'prefill')
+  return h('section', { className: 'jd-p14-w11-recipients', 'data-p14-w11-recipients': '1', 'data-frozen': String(frozen) },
+    h('h3', null, '签署人 / 角色列表'),
+    frozen && h('p', { role: 'note', 'data-p14-w11-reorder-locked': '1' }, '已发送请求不可直接改顺序，请创建新版本草稿。'),
+    prefill.length > 0 && h('div', { 'data-prefill-independent': '1' },
+      prefill.map((p) => h('span', { key: p.id, style: { marginRight: 8 } }, `预填：${p.display_name || p.email}`))),
+    h('ul', null, active.map((s, idx) => h('li', { key: s.id, 'data-recipient-id': s.id, 'data-sequence': String(s.sequence ?? idx + 1) },
+      h('span', null, `${idx + 1}. ${s.display_name || s.email}（${s.email_normalized || s.email}）`),
+      h('select', { 'aria-label': '角色', value: s.role || 'signer', disabled: frozen, onChange: (e) => onRoleChange?.(s.id, e.target.value) },
+        ['signer', 'approver', 'viewer'].map((r) => h('option', { key: r, value: r }, r))),
+      h('button', { type: 'button', disabled: frozen || idx === 0, onClick: () => onReorder?.(reorderRecipientsImmutable(signers, signerPos, idx, idx - 1)) }, '上移'),
+      h('button', { type: 'button', disabled: frozen || idx === active.length - 1, onClick: () => onReorder?.(reorderRecipientsImmutable(signers, signerPos, idx, idx + 1)) }, '下移'),
+      h('button', { type: 'button', disabled: frozen, onClick: () => onRemove?.(s.id) }, '移除')))))
+}
+
+export function RecipientSignPage({
+  viewData = null,
+  draftValues = {},
+  conflict = null,
+  onChangeValue,
+  onSubmit,
+} = {}) {
+  const routed = routeDraftState(viewData?.request || {})
+  const fields = Array.isArray(viewData?.fields) ? viewData.fields : []
+  const canSubmit = Boolean(routed.canSubmit && viewData?.canSubmit !== false && !viewData?.readOnly)
+  if (routed.view === 'unknown-diagnostic') {
+    return h('section', { className: 'jd-p14-w11-recipient-sign', 'data-p14-w11-view': 'unknown-diagnostic' },
+      h('h2', null, '签署链接不可用'),
+      h('p', { role: 'alert' }, routed.diagnostic || '未知状态'))
+  }
+  if (routed.view === 'recipient-completed') {
+    return h('section', { className: 'jd-p14-w11-recipient-sign', 'data-p14-w11-view': 'recipient-completed' },
+      h('h2', null, '已完成签署（只读结果视图）'),
+      h('p', null, `结果哈希：${viewData?.request?.result_hash || '待生成'}`))
+  }
+  if (routed.view === 'recipient-declined') {
+    return h('section', { className: 'jd-p14-w11-recipient-sign', 'data-p14-w11-view': 'recipient-declined' },
+      h('h2', null, '该签署请求已被拒签终止'))
+  }
+  return h('section', { className: 'jd-p14-w11-recipient-sign', 'data-p14-w11-view': routed.view },
+    h('h2', null, `待签署：${viewData?.request?.title || ''}`),
+    h('p', { role: 'note' }, '仅显示本人可见字段；画布控件未挂接时以字段行表降级显示。'),
+    conflict && h('div', { role: 'alert', 'data-p14-w11-cas-conflict': '1' },
+      `并发冲突（已保留您填写的草稿内容，当前最新版本 r${conflict.currentRevision}），请确认后合并提交。`),
+    h('ul', null, fields.map((f) => h('li', { key: f.id, 'data-field-id': f.id, 'data-field-page': String(f.page) },
+      h('label', null, `第 ${f.page} 页 · ${f.type}（${f.id}）`),
+      h('input', {
+        value: draftValues[f.id] ?? f.value ?? '',
+        disabled: !canSubmit,
+        onChange: (e) => onChangeValue?.(f.id, e.target.value),
+      })))),
+    canSubmit && h('button', {
+      type: 'button',
+      'data-p14-w11-submit': '1',
+      onClick: () => onSubmit?.({
+        requestRevision: conflict?.currentRevision ?? viewData?.request?.row_revision,
+        baseArtifactId: viewData?.request?.source_artifact_id,
+        values: draftValues,
+      }),
+    }, conflict ? '基于最新结果合并提交' : '确认签署并提交'))
+}
+
 export default {
   name: 'juscite-docs-signatures-client',
   inject: ['slots'],
   BatchSendWizard,
   NotificationSettingsPanel,
   ReminderSettingsPanel,
+  routeDraftState,
+  reorderRecipientsImmutable,
+  RecipientListPanel,
+  RecipientSignPage,
   apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-signing', id: 'docs-signing', scope: 'application', category: 'documents', label: '对外签署', order: 25 }, props => h(SigningWorkflowPage, props))
   },

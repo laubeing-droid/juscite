@@ -918,6 +918,9 @@ export function mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs }) {
           ...(error.unknownWidgets ? { unknownWidgets: error.unknownWidgets } : {}),
           ...(error.errors ? { errors: error.errors } : {}),
           ...(error.currentRevision !== undefined ? { currentRevision: error.currentRevision } : {}),
+          ...(error.latestRequest !== undefined ? { latestRequest: error.latestRequest } : {}),
+          ...(error.fieldId !== undefined ? { fieldId: error.fieldId } : {}),
+          ...(error.page !== undefined ? { page: error.page } : {}),
           ...(error.ownerId !== undefined ? { ownerId: error.ownerId } : {}),
         }, error.docsStatus)
       }
@@ -1417,7 +1420,7 @@ export function createSignWorkflowService({ db, docs, mailer = null, keychain = 
     }
   }
 
-  const submitAction = (requestId, { participantId, token, sessionToken, action = 'Signed', actorPrincipal, ip, meta } = {}) => {
+  const submitAction = (requestId, { participantId, token, sessionToken, action = 'Signed', actorPrincipal, ip, meta, requestRevision, expectedRevision, baseArtifactId, values } = {}) => {
     return inImmediateTx(db, () => {
       const reqRow = getRequestRow(requestId)
       if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
@@ -1464,6 +1467,40 @@ export function createSignWorkflowService({ db, docs, mailer = null, keychain = 
       if (reqRow.status === 'completed') {
         return { ok: true, duplicate: true, state: pRow.state, request: getRequest(requestId) }
       }
+      // P14-W11 (A0271): 提交带 requestRevision/expectedRevision 做服务端 CAS，冲突返 409 + 最新请求供前端保留填写合并
+      const wantedRev = requestRevision ?? expectedRevision
+      if (wantedRev !== undefined && wantedRev !== null && Number(reqRow.row_revision) !== Number(wantedRev)) {
+        throw wfErr('revision_conflict', `签署请求版本冲突（提交 r${wantedRev}，当前 r${reqRow.row_revision}），请基于最新结果合并重试`, 409, {
+          currentRevision: Number(reqRow.row_revision),
+          latestRequest: getRequest(requestId),
+        })
+      }
+      // P14-W11 (A0271): 校验并写入本人字段值；越权写他人字段拒 403，必填缺项定位精确 page/fieldId
+      if (values !== undefined && values !== null && (nextState === 'signed' || nextState === 'approved')) {
+        const valueMap = Array.isArray(values)
+          ? Object.fromEntries(values.map((v) => [String(v.fieldId ?? v.id ?? ''), v.value]))
+          : (typeof values === 'object' ? values : {})
+        const allReqFields = db.prepare('SELECT * FROM sign_fields WHERE request_id = ?').all(requestId)
+        const ownFields = allReqFields.filter((f) => f.participant_id === pRow.id)
+        const ownIds = new Set(ownFields.map((f) => f.id))
+        for (const fid of Object.keys(valueMap)) {
+          if (!ownIds.has(fid)) {
+            throw wfErr('field_forbidden', `禁止修改他人或不存在的字段：${fid}`, 403, { fieldId: fid })
+          }
+        }
+        for (const f of ownFields) {
+          const v = valueMap[f.id]
+          const isReq = f.type === 'signature' || f.required !== 0
+          if (isReq && (v === undefined || v === null || String(v).trim() === '')) {
+            throw wfErr('required_field_missing', `第 ${f.page} 页必填字段 ${f.id} 尚未填写`, 400, { fieldId: f.id, page: Number(f.page) })
+          }
+        }
+        const nowField = nowIso()
+        for (const [fid, val] of Object.entries(valueMap)) {
+          db.prepare("UPDATE sign_fields SET value_json = ?, state = 'filled', updated_at = ? WHERE id = ? AND request_id = ? AND participant_id = ?")
+            .run(JSON.stringify(val), nowField, fid, requestId, pRow.id)
+        }
+      }
 
       if (Number(reqRow.strict_order) === 1 && (nextState === 'signed' || nextState === 'approved')) {
         const allParticipants = db.prepare('SELECT * FROM sign_participants WHERE request_id = ? ORDER BY sequence ASC, created_at ASC').all(requestId)
@@ -1509,6 +1546,9 @@ export function createSignWorkflowService({ db, docs, mailer = null, keychain = 
         db.prepare("UPDATE sign_requests SET status = 'declined', declined_by = ?, declined_at = ?, row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(pRow.id, now, now, requestId)
       } else if (requiredSigners.length > 0 && completedDistinct.size === requiredSigners.length) {
         db.prepare("UPDATE sign_requests SET status = 'completed', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      } else if (nextState === 'signed' || nextState === 'approved') {
+        // P14-W11: 推进 row_revision 以使基于同一快照的并发提交触发 409 CAS
+        db.prepare('UPDATE sign_requests SET row_revision = row_revision + 1, updated_at = ? WHERE id = ?').run(now, requestId)
       }
 
       return { ok: true, duplicate: false, state: nextState, completedCount: completedDistinct.size, requiredCount: requiredSigners.length, request: getRequest(requestId) }
@@ -1982,13 +2022,97 @@ export function createSignWorkflowService({ db, docs, mailer = null, keychain = 
     }
   }
 
+  // ── P14-W11 (A0271/A0275): 受限收件人字段投影（隐藏字段不进响应体）与顺序重排不可篡改 ──
+  const getParticipantView = (requestId, { participantId, token, sessionToken } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    if (reqRow.status === 'revoked') throw wfErr('request_revoked', '签署链接已撤销，读写全部失效', 409)
+    if (reqRow.status === 'declined') throw wfErr('request_declined', '签署请求已拒签终止', 409)
+    if (reqRow.status === 'expired' || (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= nowMs())) {
+      throw wfErr('request_expired', '签署链接已过期', 409)
+    }
+    let pRow = null
+    if (participantId) {
+      pRow = db.prepare('SELECT * FROM sign_participants WHERE id = ? AND request_id = ?').get(String(participantId), requestId)
+    } else if (token) {
+      const th = hashToken(token)
+      pRow = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId).find((r) => safeEqualHex(th, r.token_hash)) || null
+    }
+    if (!pRow || !token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
+      throw wfErr('participant_unauthorized', '参与人令牌无效或不属于本签署请求', 403)
+    }
+    assertSessionIfRequired(pRow, sessionToken)
+    // 严格只投影当前参与人本人的字段，他人字段绝不出现在响应体中（非 CSS 遮挡）
+    const ownFields = db.prepare('SELECT id, request_id, participant_id, page, x, y, w, h, type, value_json, state FROM sign_fields WHERE request_id = ? AND participant_id = ? ORDER BY page ASC, id ASC')
+      .all(requestId, pRow.id)
+      .map((f) => ({ ...f, value: (() => { try { return f.value_json ? JSON.parse(f.value_json) : null } catch { return null } })() }))
+    const isTerminal = reqRow.status === 'completed' || pRow.state === 'signed' || pRow.state === 'approved'
+    return {
+      ok: true,
+      request: {
+        id: reqRow.id,
+        document_id: reqRow.document_id,
+        revision: Number(reqRow.revision),
+        row_revision: Number(reqRow.row_revision),
+        source_artifact_id: reqRow.source_artifact_id,
+        title: reqRow.title,
+        status: reqRow.status,
+        expiry_at: reqRow.expiry_at,
+        result_artifact_path: reqRow.status === 'completed' ? (reqRow.result_artifact_path || null) : null,
+        result_hash: reqRow.status === 'completed' ? (reqRow.result_hash || null) : null,
+      },
+      participant: stripParticipant(pRow),
+      fields: ownFields,
+      canSubmit: reqRow.status === 'sent' && !isTerminal,
+      readOnly: isTerminal,
+      fieldRendererFallback: 'table',
+    }
+  }
+
+  const reorderParticipants = (requestId, orderedIds = [], { actorPrincipal = 'local', expectedRevision } = {}) => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (reqRow.status !== 'draft') {
+        throw wfErr('reorder_requires_new_revision', '已发送请求不可直接改签署顺序，请创建新版本草稿', 409)
+      }
+      if (expectedRevision !== undefined && Number(reqRow.row_revision) !== Number(expectedRevision)) {
+        throw wfErr('revision_conflict', '签署请求版本冲突', 409, { currentRevision: Number(reqRow.row_revision) })
+      }
+      const all = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId)
+      const byId = new Map(all.map((p) => [p.id, p]))
+      // prefill 独立，不进收件顺序
+      const cleanOrder = (Array.isArray(orderedIds) ? orderedIds : []).map(String).filter((id) => {
+        const row = byId.get(id)
+        return row && row.role !== 'prefill'
+      })
+      const now = nowIso()
+      let seq = 1
+      for (const id of cleanOrder) {
+        db.prepare('UPDATE sign_participants SET sequence = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND request_id = ?')
+          .run(seq, now, id, requestId)
+        seq += 1
+      }
+      for (const p of all) {
+        if (p.role === 'prefill') {
+          db.prepare('UPDATE sign_participants SET sequence = 0, updated_at = ? WHERE id = ? AND request_id = ?').run(now, p.id, requestId)
+        }
+      }
+      db.prepare('UPDATE sign_requests SET row_revision = row_revision + 1, updated_at = ? WHERE id = ?').run(now, requestId)
+      return { ok: true, request: getRequest(requestId) }
+    })
+  }
+
   return {
     createRequest,
     addParticipant,
     updateFields,
+    reorderParticipants,
     send,
     revoke,
     submitAction,
+    getParticipantView,
     viewRequest,
     issueOtp,
     verifyOtp,
@@ -2020,6 +2144,9 @@ export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer 
           ...(error.pendingPriorSigner ? { pendingPriorSigner: error.pendingPriorSigner } : {}),
           ...(error.requireExplicitChoice ? { requireExplicitChoice: true, email_normalized: error.email_normalized, existingParticipantId: error.existingParticipantId } : {}),
           ...(error.currentRevision !== undefined ? { currentRevision: error.currentRevision } : {}),
+          ...(error.latestRequest !== undefined ? { latestRequest: error.latestRequest } : {}),
+          ...(error.fieldId !== undefined ? { fieldId: error.fieldId } : {}),
+          ...(error.page !== undefined ? { page: error.page } : {}),
         }, error.docsStatus)
       }
       throw error
@@ -2056,10 +2183,31 @@ export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer 
     return json(wf.submitAction(b.request_id ?? b.requestId, {
       participantId: b.participant_id ?? b.participantId,
       token: b.token,
+      sessionToken: b.session_token ?? b.sessionToken,
       action: b.action,
       actorPrincipal: authActor,
       ip: req.headers.get('x-forwarded-for') || null,
       meta: b.meta,
+      requestRevision: b.requestRevision ?? b.request_revision,
+      expectedRevision: b.expectedRevision ?? b.expected_revision,
+      baseArtifactId: b.baseArtifactId ?? b.base_artifact_id,
+      values: b.values,
+    }))
+  }))
+  // P14-W11 (A0271/A0275): 受限收件人投影（隐藏字段不返体）与草稿顺序重排
+  apiRoute('/sign/view', ['GET', 'HEAD'], wrap(async (req) => {
+    const url = new URL(req.url)
+    return json(wf.getParticipantView(url.searchParams.get('id') || url.searchParams.get('request_id') || '', {
+      participantId: url.searchParams.get('participant_id') || url.searchParams.get('participantId') || undefined,
+      token: url.searchParams.get('token') || req.headers.get('x-sign-token') || undefined,
+      sessionToken: url.searchParams.get('session_token') || req.headers.get('x-sign-session') || undefined,
+    }))
+  }))
+  apiRoute('/sign/participants/reorder', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(wf.reorderParticipants(b.request_id ?? b.requestId, b.ordered_ids ?? b.orderedIds ?? [], {
+      actorPrincipal: actorOf(req, b),
+      expectedRevision: b.expected_revision ?? b.expectedRevision,
     }))
   }))
   apiRoute('/sign/revoke', ['POST'], wrap(async (req) => {

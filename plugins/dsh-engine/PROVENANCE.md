@@ -6433,3 +6433,11 @@ ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/ende
   - `plugins/legal-research/legal-research/references/research-log-template.md` → `packaging/assets-src/skills/legal_research/references/doc-bridge-research-log-template.md`（正文原样保留，仅将相对 SKILL 引用改为 `../SKILL.md`）。
 - **自有接线与胶水**：`docs/research-report.js`（结构/来源分列、至多 5 轮受控续写、取消/新要求即时中止、	oolPolicy:'none'）、`docs/shelf.js`（`research_report_states` 三类字段读写）、`docs/index.js`（`POST /research-report/continue` 与 `GET /research-report/status`）、`docs/package.json`、`workspace/research-log.js`（受控 `logs/` 目录、批注保护、外部修改 `log_changed` 冲突拒绝、30 天重核策略、非 ENOENT 读错具名保文件）、`workspace/index.js`（`logs` 元数据与既有两工具/两 API 的 `log` 分支）、`workspace/package.json`、`packaging/assets-src/skills/legal_research/SKILL.md`、`probes/absorb-P05.suite.mjs`（末尾追加 `section('P05-W81', ...)`）。
 - **未验证边界**：真实 Pi 模型受控续写正文质量、真实法规/案例库在线检索与引文核验、Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / 合成 TSX CSS 夹具、以及 upstream-doc-tools `PolyForm-Noncommercial-1.0.0` 对外商用前法务审查均如实记 `NOT_RUN`。
+
+## P14-W11 收件人在线签署页、签署人/角色列表管理与草稿状态路由（2026-12-23）
+- **esign（AGPL-3.0，全文见 docs/upstream/esign/LICENSE.txt，不得改标为 MIT）**：
+  - pps/esign/src/components/pdf/DraftDocument.jsx:50-86 → docs/client/signatures-client.js（outeDraftState 六分支映射，明确终态优先于布尔组合，绝不无限 loading）。
+  - pps/esign/src/components/pdf/RecipientList.jsx:39-86、SignerListComponent.jsx → docs/client/signatures-client.js（eorderRecipientsImmutable 修复原地 .sort() 缺陷为 [...signerPos].sort，保持 prefill 独立；RecipientListPanel）。
+  - pps/esign/src/pages/PlaceHolderSign.jsx、PdfRequestFiles.jsx:524,673-695 → docs/client/signatures-client.js（RecipientSignPage，画布控件未挂接时诚实降级字段行表）。
+- **自有接线与产物**：plugins/dsh-engine/docs/signatures.js（getParticipantView + GET /sign/view 严格过滤隐藏字段不入响应体；submitAction 支持 equestRevision CAS 409 返回 latestRequest、alues 越权 403 与必填精确定位 400、推进 ow_revision；eorderParticipants + POST /sign/participants/reorder 拒已发改顺序 409 eorder_requires_new_revision）、plugins/dsh-engine/docs/client/{docs-client.js,index.js}（按 #32 临时联接重建，React external）、probes/absorb-P14.suite.mjs（末尾追加 section('P14-W11', ...)）。
+- **未验证边界**：真实 Electron/EXE 双窗口页面交互与插件启停、cases /contacts 跨插件联调（当前保留手工输入降级）、P03-A0296 画布叠加交互（降级字段行表）、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 esign **AGPL-3.0** 对外发布前法务审核均如实记 NOT_RUN。
