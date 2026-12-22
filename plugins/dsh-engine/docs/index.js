@@ -121,6 +121,10 @@ import { mountAnnotations, createAnnotationsService, annotationRelations, create
 import { mountDocsTagging } from './tagging.js'
 import { createInterviewService } from './template-interview.js'
 import { createDraftsService } from './drafts.js'
+import { CONTRACT_DOC_TYPES, CONTRACT_DOC_TYPE_LABELS, CONTRACT_REVIEW_DOC_TYPE, CONTRACT_SUBCATEGORIES, isContractDocType, isContractReviewDocType, isContractModuleDocType } from './upstream/doc-heuristics/contract-doc-types.js'
+import { parseFolderPath, validateFolderMove } from './upstream/workflow-schema/folderTree.js'
+import { extractFields, saveFieldValues, readFieldValues, applyFields, catalogFromPlaceholders, findSlotPaths, resolveSlotDestination } from './template-fields.js'
+import { catalogFromTemplate, buildTemplateTree, PLACEHOLDER_ALIASES, resolvePlaceholderAlias } from './template-assets.js'
 import { createNamingService, renderDocumentName } from './naming.js'
 import { createTagRulesService } from './tag-rules.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
@@ -1773,6 +1777,18 @@ function migrateDocumentsSchema(db) {
   // P02-W58 K0487：报告模板导出区块字段（六区块 case_summary/catalog/evidence/qa/static/attachments）。
   const templateColumns = new Set(db.prepare('PRAGMA table_info(doc_templates)').all().map((column) => column.name))
   if (!templateColumns.has('export_blocks')) db.exec("ALTER TABLE doc_templates ADD COLUMN export_blocks TEXT NOT NULL DEFAULT '{}'")
+  // P02-W03（A0001/K0547/A1021）：合同子类、模板目录路径与默认槽位。
+  if (!templateColumns.has('folder_path')) db.exec("ALTER TABLE doc_templates ADD COLUMN folder_path TEXT NOT NULL DEFAULT ''")
+  if (!templateColumns.has('contract_subtype')) db.exec("ALTER TABLE doc_templates ADD COLUMN contract_subtype TEXT NOT NULL DEFAULT ''")
+  if (!templateColumns.has('folder_slot')) db.exec("ALTER TABLE doc_templates ADD COLUMN folder_slot TEXT NOT NULL DEFAULT ''")
+  db.exec(`CREATE TABLE IF NOT EXISTS doc_template_field_values (
+    template_id TEXT NOT NULL,
+    field_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (template_id, field_key)
+  )`)
 }
 
 /**
@@ -1950,7 +1966,8 @@ export function createDocsService(db, dbPath, options = {}) {
   const keychain = options.keychain ?? null
   const templateSelect = `
     SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-           title_template, default_values, engine, theme_ref, frame_ref, export_blocks, created_at, updated_at
+           title_template, default_values, engine, theme_ref, frame_ref, export_blocks,
+           folder_path, contract_subtype, folder_slot, created_at, updated_at
       FROM doc_templates
   `
   const renderSelect = `
@@ -1987,6 +2004,10 @@ export function createDocsService(db, dbPath, options = {}) {
     frame_ref: parseJsonObjectOrEmpty(row.frame_ref),
     // P02-W58 K0487：报告模板导出区块配置（旧模板默认空区块）；内置模板只读标记见常量资产。
     exportBlocks: normalizeExportBlocks(row.export_blocks),
+    // P02-W03：目录路径、33 类合同子类、槽位。
+    folder_path: row.folder_path ?? '',
+    contract_subtype: row.contract_subtype ?? '',
+    folder_slot: row.folder_slot ?? '',
     builtin: false,
     readonly: false,
     created_at: row.created_at,
@@ -2126,16 +2147,25 @@ export function createDocsService(db, dbPath, options = {}) {
       // P02-W58 K0487：导出区块字段（copyFrom 继承源模板区块，可显式覆盖）。
       const exportBlocksInput = input?.export_blocks ?? input?.exportBlocks ?? source?.exportBlocks
       const exportBlocks = normalizeExportBlocks(exportBlocksInput, { strict: exportBlocksInput !== undefined })
+      // P02-W03：folder_path / contract_subtype / folder_slot 归一与越界拒。
+      const rawFolderPath = str(input?.folder_path ?? input?.folderPath ?? source?.folder_path).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      if (rawFolderPath && (rawFolderPath.includes('..') || /^[A-Za-z]:/.test(rawFolderPath))) {
+        throw docsErrorNamed('模板目录路径非法或越界', 400, 'invalid_folder_path')
+      }
+      const contractSubtype = str(input?.contract_subtype ?? input?.contractSubtype ?? source?.contract_subtype)
+      const folderSlot = str(input?.folder_slot ?? input?.folderSlot ?? source?.folder_slot)
       const timestamp = nowIso()
       const id = newId('template')
       db.prepare(`INSERT INTO doc_templates
         (id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-         title_template, default_values, engine, theme_ref, frame_ref, export_blocks, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+         title_template, default_values, engine, theme_ref, frame_ref, export_blocks,
+         folder_path, contract_subtype, folder_slot, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, templateName, str(input?.kind ?? source?.kind), body, JSON.stringify(placeholders), docxDocumentId,
         JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate ?? source?.title_template),
         JSON.stringify(defaultValues ?? {}), engine, JSON.stringify(themeRef ?? {}),
-        JSON.stringify(frameRef ?? {}), JSON.stringify(exportBlocks), timestamp, timestamp,
+        JSON.stringify(frameRef ?? {}), JSON.stringify(exportBlocks),
+        rawFolderPath, contractSubtype, folderSlot, timestamp, timestamp,
       )
       return getTemplateRow(id)
     },
@@ -2153,6 +2183,11 @@ export function createDocsService(db, dbPath, options = {}) {
       const existing = getTemplateRow(templateId)
       if (existing === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
       const patch = patchIn ?? {}
+      // P02-W03：并发乐观锁 CAS（两窗口同时改 folder_path 一成一败）。
+      const expectedRev = patch.expected_revision ?? patch.expectedRevision
+      if (expectedRev !== undefined && expectedRev !== null && Number(expectedRev) !== existing.revision) {
+        throw docsErrorNamed(`模板版本冲突：当前 ${existing.revision}，请求 ${expectedRev}`, 409, 'template_revision_conflict')
+      }
       const fields = []
       const params = []
       if (patch.name !== undefined) {
@@ -2224,6 +2259,29 @@ export function createDocsService(db, dbPath, options = {}) {
         fields.push('export_blocks = ?')
         params.push(JSON.stringify(normalizeExportBlocks(patch.export_blocks ?? patch.exportBlocks, { strict: true })))
       }
+      // P02-W03：folder_path / contract_subtype / folder_slot 透传与同目录重名校验。
+      let nextFolderPath = existing.folder_path
+      if (patch.folder_path !== undefined || patch.folderPath !== undefined) {
+        nextFolderPath = str(patch.folder_path ?? patch.folderPath).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+        if (nextFolderPath && (nextFolderPath.includes('..') || /^[A-Za-z]:/.test(nextFolderPath))) {
+          throw docsErrorNamed('模板目录路径非法或越界', 400, 'invalid_folder_path')
+        }
+        fields.push('folder_path = ?')
+        params.push(nextFolderPath)
+      }
+      if (patch.contract_subtype !== undefined || patch.contractSubtype !== undefined) {
+        fields.push('contract_subtype = ?')
+        params.push(str(patch.contract_subtype ?? patch.contractSubtype))
+      }
+      if (patch.folder_slot !== undefined || patch.folderSlot !== undefined) {
+        fields.push('folder_slot = ?')
+        params.push(str(patch.folder_slot ?? patch.folderSlot))
+      }
+      const nextName = patch.name !== undefined ? str(patch.name) : existing.name
+      if (patch.name !== undefined || patch.folder_path !== undefined || patch.folderPath !== undefined) {
+        const dup = db.prepare('SELECT id FROM doc_templates WHERE name = ? AND folder_path = ? AND id != ?').get(nextName, nextFolderPath, templateId)
+        if (dup) throw docsErrorNamed(`目标目录下已存在同名模板：${nextName}`, 409, 'template_name_conflict')
+      }
       if (fields.length === 0) return existing
       // P02-W01：模板元数据每次实际修改 revision+1（老调用改 name/kind/body
       // 同样计数——"实际修改"以落到本函数的 patch 字段为准）。
@@ -2246,6 +2304,62 @@ export function createDocsService(db, dbPath, options = {}) {
       if (getTemplateRow(templateId) === undefined) throw docsError(`模板不存在: ${templateId}`, 404)
       db.prepare('DELETE FROM doc_templates WHERE id = ?').run(templateId)
       return { ok: true, id: templateId }
+    },
+
+    /**
+     * P02-W03（K0239）：克隆模板（新 ID、改克隆不改母本、保留原件引用；
+     * 缺原件具名拒绝不静默回退 HTML；expectedRevision CAS 检并发）。
+     */
+    cloneTemplate(id, opts = {}) {
+      const templateId = str(id)
+      if (!templateId) throw docsError('缺少模板 id', 400)
+      const source = builtinReportTemplate(templateId) ?? getTemplateRow(templateId)
+      if (!source) throw docsError(`模板不存在: ${templateId}`, 404)
+      const expectedRev = opts?.expected_revision ?? opts?.expectedRevision
+      if (expectedRev !== undefined && expectedRev !== null && Number(expectedRev) !== source.revision) {
+        throw docsErrorNamed(`母本模板版本已变化：当前 ${source.revision}，请求 ${expectedRev}`, 409, 'template_revision_conflict')
+      }
+      if (source.docx_document_id) {
+        let srcDoc
+        try { srcDoc = this.getDocument(source.docx_document_id) } catch { srcDoc = null }
+        if (!srcDoc || srcDoc.deleted_at) {
+          throw docsErrorNamed('母本原件已缺失，拒绝静默用 HTML 替代克隆', 409, 'template_source_missing')
+        }
+        if (srcDoc.attachment_path && !existsSync(srcDoc.attachment_path)) {
+          throw docsErrorNamed('母本原件文件不可读，拒绝静默用 HTML 替代克隆', 409, 'template_source_missing')
+        }
+      }
+      const nextName = str(opts?.name) || `${source.name}（副本）`
+      const targetFolder = opts?.folder_path ?? opts?.folderPath ?? source.folder_path ?? ''
+      return this.createTemplate({
+        copyFrom: templateId,
+        name: nextName,
+        folder_path: targetFolder,
+        contract_subtype: opts?.contract_subtype ?? source.contract_subtype ?? '',
+        folder_slot: opts?.folder_slot ?? source.folder_slot ?? '',
+      })
+    },
+
+    /** P02-W03（A0001 / C009）：33 类合同目录实时可选性（排除 contract_review 供起草）。 */
+    listContractCatalog() {
+      const templates = this.listTemplates()
+      const items = [...CONTRACT_DOC_TYPES].map((docType) => {
+        const matched = templates.filter((t) => t.contract_subtype === docType)
+        return {
+          docType,
+          label: CONTRACT_DOC_TYPE_LABELS[docType] || docType,
+          available: matched.length > 0,
+          templateCount: matched.length,
+          templates: matched.map((t) => ({ id: t.id, name: t.name, folder_path: t.folder_path, revision: t.revision })),
+        }
+      })
+      return {
+        ok: true,
+        count: items.length,
+        subcategories: CONTRACT_SUBCATEGORIES,
+        excludedTypes: [CONTRACT_REVIEW_DOC_TYPE],
+        items,
+      }
     },
 
     /**
@@ -6363,6 +6477,97 @@ export function apply(ctx, config) {
   apiRoute('/templates/delete', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json(docs.deleteTemplate(body.id))
+  })
+  // ── P02-W03：模板克隆/目录树/33 类合同目录/占位符提取保存应用/槽位解析/展示目录 ──
+  apiRoute('/templates/clone', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, template: docs.cloneTemplate(body.id ?? body.templateId, body) })
+  })
+  apiRoute('/template-tree', ['GET', 'HEAD'], async () => {
+    const templates = docs.listTemplates()
+    return json({ ok: true, tree: buildTemplateTree(templates), count: templates.length })
+  })
+  apiRoute('/template-folders/move', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const parsed = parseFolderPath({ segments: String(body.toFolder ?? body.folder_path ?? '').split('/').filter(Boolean) })
+    const nextFolder = parsed ? parsed.segments.join('/') : ''
+    const updated = docs.updateTemplate(body.id ?? body.templateId, {
+      folder_path: nextFolder,
+      ...(body.expectedRevision !== undefined ? { expectedRevision: body.expectedRevision } : {}),
+    })
+    return json({ ok: true, template: updated })
+  })
+  apiRoute('/contract-doc-types', ['GET', 'HEAD'], async () => json(docs.listContractCatalog()))
+  apiRoute('/contract-doc-types/draft', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const docType = str(body.docType ?? body.contract_subtype)
+    if (isContractReviewDocType(docType)) {
+      return json({ ok: false, code: 'contract_review_not_draftable', reason_code: 'contract_review_not_draftable', error: 'contract_review 仅用于审查历史，不可作为起草类型' }, 400)
+    }
+    if (!isContractDocType(docType)) {
+      return json({ ok: false, code: 'unknown_contract_doc_type', reason_code: 'unknown_contract_doc_type', error: `未知合同类型：${docType}` }, 400)
+    }
+    const matched = docs.listTemplates().filter((t) => t.contract_subtype === docType)
+    if (matched.length === 0) {
+      return json({ ok: false, code: 'no_local_template', error: `该类型（${docType}）尚无本机模板，不可提交生成` }, 409)
+    }
+    const chosen = body.templateId ? matched.find((t) => t.id === body.templateId) : matched[0]
+    if (!chosen) {
+      return json({ ok: false, code: 'template_not_found', error: '所选模板不属于该合同类型或不存在' }, 404)
+    }
+    const rendered = docs.renderTemplate(chosen.id, body.vars, { caseId: body.caseId ?? body.case_id })
+    return json({ ok: true, docType, templateId: chosen.id, ...rendered })
+  })
+  apiRoute('/template-assets/catalog', ['GET', 'POST'], async (request) => {
+    const params = request.method === 'POST' ? ((await request.json()) ?? {}) : Object.fromEntries(new URL(request.url).searchParams)
+    const tid = str(params.templateId ?? params.id)
+    const template = tid ? docs.getTemplate(tid) : { placeholders: params.placeholders || [], field_schema: params.fieldSchema || {} }
+    return json(catalogFromTemplate(template, {
+      context: str(params.context) || 'document',
+      includeAliases: params.includeAliases === true || params.includeAliases === '1',
+    }))
+  })
+  apiRoute('/template-fields/extract', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const tid = str(body.templateId ?? body.id)
+    const tpl = tid ? docs.getTemplate(tid) : null
+    const saved = tid ? readFieldValues(db, tid).values : {}
+    const scan = extractFields(body.parts ?? body.text ?? tpl?.body ?? '', saved, body.fieldSchema ?? tpl?.field_schema ?? {})
+    return json({ ok: true, templateId: tid || null, ...scan })
+  })
+  apiRoute('/template-fields/save', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const saved = saveFieldValues(db, body.templateId ?? body.id, body.values ?? {}, {
+      expectedRevision: body.expectedRevision ?? body.expected_revision,
+    })
+    return json({ ok: true, ...saved })
+  })
+  apiRoute('/template-fields/apply', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const tid = str(body.templateId ?? body.id)
+    const tpl = tid ? docs.getTemplate(tid) : null
+    const saved = tid ? readFieldValues(db, tid).values : {}
+    const mergedValues = { ...saved, ...(body.values || {}) }
+    const result = applyFields(body.text ?? tpl?.body ?? '', mergedValues, {
+      fieldSchema: body.fieldSchema ?? tpl?.field_schema ?? {},
+      aliases: { ...PLACEHOLDER_ALIASES, ...(body.aliases || {}) },
+      escapeXml: body.escapeXml !== false,
+      allowMissing: body.allowMissing === true,
+      mode: body.mode || 'clean_fill',
+    })
+    return json(result.ok ? result : { ...result, reason_code: result.code }, result.ok ? 200 : 400)
+  })
+  apiRoute('/template-fields/slot-resolve', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const res = resolveSlotDestination({
+      folderTemplate: body.folderTemplate,
+      slotKey: body.slotKey ?? body.folder_slot,
+      legacyPath: body.legacyPath ?? '',
+      workspaceRoot: body.workspaceRoot ?? '',
+      fileName: body.fileName ?? '',
+      existingFiles: body.existingFiles ?? null,
+    })
+    return json(res.ok ? res : { ...res, reason_code: res.code }, res.ok ? 200 : (res.code === 'slot_ambiguous' ? 409 : 400))
   })
   apiRoute('/render', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}

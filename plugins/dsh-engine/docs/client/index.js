@@ -45754,7 +45754,71 @@ function renderDraftsPanel(props = {}) {
     )
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, apply(ctx) {
+function renderTemplateTree(props = {}) {
+  const { tree = { folders: [], templates: [] }, selectedPath = "", onSelect, onMove, onClone, onDelete, onRestore } = props;
+  const renderNode = (node2, depth = 0) => h7(
+    "div",
+    { key: "f:" + node2.path, "data-template-folder": node2.path, style: { paddingLeft: depth * 12 } },
+    node2.path && h7("button", { type: "button", "aria-pressed": selectedPath === node2.path, onClick: () => onSelect?.(node2.path) }, node2.name),
+    (node2.templates || []).map((tpl) => h7(
+      "div",
+      { key: tpl.id, "data-template-id": tpl.id },
+      h7("span", null, tpl.name + (tpl.source_missing ? "\uFF08\u7F3A\u539F\u4EF6\uFF09" : "")),
+      onClone && h7("button", { type: "button", onClick: () => onClone(tpl) }, "\u514B\u9686"),
+      onMove && h7("button", { type: "button", onClick: () => onMove(tpl) }, "\u79FB\u52A8"),
+      onDelete && h7("button", { type: "button", onClick: () => onDelete(tpl) }, "\u5220\u9664"),
+      onRestore && tpl.deleted_at && h7("button", { type: "button", onClick: () => onRestore(tpl) }, "\u6062\u590D")
+    )),
+    (node2.folders || []).map((child) => renderNode(child, depth + 1))
+  );
+  return h7(
+    "section",
+    { className: "jd-w03-template-tree", "data-p02-w03-template-tree": "1" },
+    h7("h3", null, "\u6A21\u677F\u76EE\u5F55\u6811"),
+    renderNode(tree, 0)
+  );
+}
+function renderPlaceholderCatalog(props = {}) {
+  const { items = [], query = "", activeGroup = "", onQuery, onSelectGroup, onInsert } = props;
+  const q = String(query || "").trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    if (activeGroup && item.category !== activeGroup) return false;
+    if (!q) return true;
+    return String(item.label || item.key).toLowerCase().includes(q) || String(item.key).toLowerCase().includes(q);
+  });
+  const groups = [...new Set(items.map((item) => item.category).filter(Boolean))];
+  return h7(
+    "section",
+    { className: "jd-w03-placeholder-catalog", "data-p02-w03-placeholder-catalog": "1" },
+    h7("h3", null, "\u5360\u4F4D\u7B26\u76EE\u5F55"),
+    h7("input", { "aria-label": "\u641C\u7D22\u5360\u4F4D\u7B26", value: query, onChange: (e) => onQuery?.(e.target.value), placeholder: "\u6309\u4E2D\u6587\u6807\u7B7E\u6216 key \u641C\u7D22" }),
+    h7("div", null, groups.map((g) => h7("button", { key: g, type: "button", "aria-pressed": activeGroup === g, onClick: () => onSelectGroup?.(activeGroup === g ? "" : g) }, g))),
+    h7("ul", null, filtered.map((item) => h7(
+      "li",
+      { key: item.key, "data-placeholder-key": item.key },
+      h7("button", { type: "button", onClick: () => onInsert?.(`{{${item.key}}}`), onDoubleClick: () => onInsert?.(`{{${item.key}}}`) }, (item.label || item.key) + " \xB7 " + item.key)
+    )))
+  );
+}
+function renderSubtypePicker(props = {}) {
+  const { items = [], value = "", onChange } = props;
+  return h7(
+    "section",
+    { className: "jd-w03-subtype-picker", "data-p02-w03-subtype-picker": "1" },
+    h7("h3", null, "33 \u7C7B\u5178\u578B\u5408\u540C\u76EE\u5F55"),
+    h7(
+      "select",
+      { "aria-label": "\u5408\u540C\u5B50\u7C7B", value, onChange: (e) => onChange?.(e.target.value) },
+      h7("option", { value: "" }, "\u8BF7\u9009\u62E9\u5408\u540C\u7C7B\u578B"),
+      items.map((item) => h7(
+        "option",
+        { key: item.docType, value: item.docType, disabled: !item.available },
+        item.label + (item.available ? `\uFF08${item.templateCount} \u4EFD\u53EF\u7528\uFF09` : "\uFF08\u7F3A\u672C\u673A\u6A21\u677F\uFF09")
+      ))
+    )
+  );
+}
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

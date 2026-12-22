@@ -8703,7 +8703,48 @@ import {Conversion} from './conversion.js'
         h('button', { type: 'button', onClick: () => onReload?.() }, '刷新对照'),
         h('button', { type: 'button', disabled: draft?.status === 'published', onClick: () => onPublish?.() }, '发布为共享模板')))
   }
-  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, apply(ctx) {
+  /* ── P02-W03：模板树 / 占位符目录 / 33 类合同子类选择器（仅追加导出，不动前包函数）── */
+  function renderTemplateTree(props = {}) {
+    const { tree = { folders: [], templates: [] }, selectedPath = '', onSelect, onMove, onClone, onDelete, onRestore } = props
+    const renderNode = (node, depth = 0) => h('div', { key: 'f:' + node.path, 'data-template-folder': node.path, style: { paddingLeft: depth * 12 } },
+      node.path && h('button', { type: 'button', 'aria-pressed': selectedPath === node.path, onClick: () => onSelect?.(node.path) }, node.name),
+      (node.templates || []).map((tpl) => h('div', { key: tpl.id, 'data-template-id': tpl.id },
+        h('span', null, tpl.name + (tpl.source_missing ? '（缺原件）' : '')),
+        onClone && h('button', { type: 'button', onClick: () => onClone(tpl) }, '克隆'),
+        onMove && h('button', { type: 'button', onClick: () => onMove(tpl) }, '移动'),
+        onDelete && h('button', { type: 'button', onClick: () => onDelete(tpl) }, '删除'),
+        onRestore && tpl.deleted_at && h('button', { type: 'button', onClick: () => onRestore(tpl) }, '恢复'))),
+      (node.folders || []).map((child) => renderNode(child, depth + 1)))
+    return h('section', { className: 'jd-w03-template-tree', 'data-p02-w03-template-tree': '1' },
+      h('h3', null, '模板目录树'),
+      renderNode(tree, 0))
+  }
+  function renderPlaceholderCatalog(props = {}) {
+    const { items = [], query = '', activeGroup = '', onQuery, onSelectGroup, onInsert } = props
+    const q = String(query || '').trim().toLowerCase()
+    const filtered = items.filter((item) => {
+      if (activeGroup && item.category !== activeGroup) return false
+      if (!q) return true
+      return String(item.label || item.key).toLowerCase().includes(q) || String(item.key).toLowerCase().includes(q)
+    })
+    const groups = [...new Set(items.map((item) => item.category).filter(Boolean))]
+    return h('section', { className: 'jd-w03-placeholder-catalog', 'data-p02-w03-placeholder-catalog': '1' },
+      h('h3', null, '占位符目录'),
+      h('input', { 'aria-label': '搜索占位符', value: query, onChange: (e) => onQuery?.(e.target.value), placeholder: '按中文标签或 key 搜索' }),
+      h('div', null, groups.map((g) => h('button', { key: g, type: 'button', 'aria-pressed': activeGroup === g, onClick: () => onSelectGroup?.(activeGroup === g ? '' : g) }, g))),
+      h('ul', null, filtered.map((item) => h('li', { key: item.key, 'data-placeholder-key': item.key },
+        h('button', { type: 'button', onClick: () => onInsert?.(`{{${item.key}}}`), onDoubleClick: () => onInsert?.(`{{${item.key}}}`) }, (item.label || item.key) + ' · ' + item.key)))))
+  }
+  function renderSubtypePicker(props = {}) {
+    const { items = [], value = '', onChange } = props
+    return h('section', { className: 'jd-w03-subtype-picker', 'data-p02-w03-subtype-picker': '1' },
+      h('h3', null, '33 类典型合同目录'),
+      h('select', { 'aria-label': '合同子类', value, onChange: (e) => onChange?.(e.target.value) },
+        h('option', { value: '' }, '请选择合同类型'),
+        items.map((item) => h('option', { key: item.docType, value: item.docType, disabled: !item.available },
+          item.label + (item.available ? `（${item.templateCount} 份可用）` : '（缺本机模板）')))))
+  }
+  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

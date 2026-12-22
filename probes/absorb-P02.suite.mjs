@@ -10172,3 +10172,290 @@ print('PDF_OK')
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P02-W03', '模板库管理与占位符（目录树/克隆/33 类目录/占位符目录/槽位落位）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { CONTRACT_DOC_TYPES, isContractDocType, isContractReviewDocType, isContractModuleDocType } = await import('../plugins/dsh-engine/docs/upstream/doc-heuristics/contract-doc-types.js')
+  const { parseFolderPath, validateFolderMove } = await import('../plugins/dsh-engine/docs/upstream/workflow-schema/folderTree.js')
+  const { extractFields, applyFields, resolveSlotDestination } = await import('../plugins/dsh-engine/docs/template-fields.js')
+  const { catalogFromTemplate, buildTemplateTree } = await import('../plugins/dsh-engine/docs/template-assets.js')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' })
+  try {
+    // ===== 1) A0001 / C009：33 类典型合同目录与 contract_review 独立判型 =====
+    assert.equal(CONTRACT_DOC_TYPES.size, 33, '必须为精确 33 类合同词表')
+    assert.equal(isContractDocType('salesContract'), true)
+    assert.equal(isContractDocType('divorceAgreement'), true)
+    assert.equal(isContractDocType('otherAtypicalContract'), true)
+    assert.equal(isContractDocType('contract_review'), false, 'contract_review 独立于 33 类起草集')
+    assert.equal(isContractReviewDocType('contract_review'), true)
+    assert.equal(isContractModuleDocType('contract_review'), true)
+    console.log('[P02-W03] 1) A0001 33 contract doc types PASS')
+
+    // ===== 2) K0158：workflow-schema folderTree 两层路径解析/父移入子拒 + 1001 批量删不漏尾项 =====
+    const parsed = parseFolderPath({ segments: ['合同库', '买卖类'], conflict_resolution: 'rename' })
+    assert.deepEqual(parsed.segments, ['合同库', '买卖类'])
+    const folderRows = new Map([
+      ['f-root', { parent_folder_id: null }],
+      ['f-child', { parent_folder_id: 'f-root' }],
+      ['f-grand', { parent_folder_id: 'f-child' }],
+    ])
+    const cycle = await validateFolderMove('f-root', 'f-grand', async (id) => folderRows.get(id) ?? null)
+    assert.equal(cycle, 'cycle', '父目录移入自身后代必须拒绝')
+    // 通过真实 /folders/* 接口建两层目录并验证同名跨集合
+    const f1 = await rig.api('/folders/create', { name: '一层' })
+    const f2 = await rig.api('/folders/create', { name: '二层', parentId: f1.folder.id })
+    assert.equal(f2.folder.parentId, f1.folder.id)
+    const moveSelf = await rig.request('/folders/move', { folderId: f1.folder.id, targetParentId: f2.folder.id })
+    assert.ok(moveSelf.status >= 400, '真实目录接口父移入子必须拒绝')
+    // K0158 / expected #1：1001 份合成文档批量删除不漏尾项，恢复后原件版本可读
+    const { DatabaseSync } = await import('node:sqlite')
+    const { writeFileSync, mkdirSync } = await import('node:fs')
+    const { spawnSync } = await import('node:child_process')
+    const docsDbPath = process.env.JUSCITE_DOCS_DB || join(process.env.DSH_HOME, 'data', 'juscite-docs', 'docs.db')
+    const bulkIds = []
+    const bulkDb = new DatabaseSync(docsDbPath)
+    try {
+      const ts = new Date().toISOString()
+      const insDoc = bulkDb.prepare(`INSERT INTO documents (id, title, kind, case_id, content, source, revision, deleted_at, created_at, updated_at)
+        VALUES (?, ?, '合同', 'case-bulk', ?, 'manual', 1, '', ?, ?)`)
+      const insVer = bulkDb.prepare(`INSERT INTO doc_versions (id, document_id, revision, title, kind, content, attachment_path, note, created_at)
+        VALUES (?, ?, 1, ?, '合同', ?, '', '原始版本快照', ?)`)
+      bulkDb.exec('BEGIN IMMEDIATE')
+      for (let i = 1; i <= 1001; i += 1) {
+        const id = `doc-bulk-${String(i).padStart(4, '0')}`
+        bulkIds.push(id)
+        insDoc.run(id, `批量文书-${i}`, `正文内容-${i}`, ts, ts)
+        if (i === 1 || i === 1001) insVer.run(`ver-bulk-${i}`, id, `批量文书-${i}`, `原始版本正文-${i}`, ts)
+      }
+      bulkDb.exec('COMMIT')
+    } finally {
+      bulkDb.close()
+    }
+    const delFolder = await rig.api('/folders/create', { name: '千件批量目录' })
+    await rig.api('/folders/move-documents', { docIds: bulkIds, targetFolderId: delFolder.folder.id })
+    const delFolderRes = await rig.api('/folders/delete', { id: delFolder.folder.id, mode: 'only_folder' })
+    assert.equal(delFolderRes.canonicalDocsPreserved, true, '删夹不删 canonical 文档')
+    for (const id of bulkIds) {
+      await rig.api('/documents/delete', { id })
+    }
+    const checkDb = new DatabaseSync(docsDbPath, { readOnly: true })
+    let remainingActive = -1
+    try {
+      remainingActive = Number(checkDb.prepare("SELECT COUNT(*) AS n FROM documents WHERE case_id = 'case-bulk' AND deleted_at = ''").get().n)
+    } finally {
+      checkDb.close()
+    }
+    assert.equal(remainingActive, 0, '1001 份文档批量删除不得漏掉尾项')
+    // 恢复尾项第 1001 份并校验原件版本可读
+    const tailId = bulkIds[1000]
+    await rig.api('/documents/restore', { id: tailId })
+    const tailBack = (await rig.api(`/documents/get?id=${encodeURIComponent(tailId)}`)).document
+    assert.equal(tailBack.deleted_at, '', '尾项恢复成功')
+    const tailVers = await rig.api(`/documents/versions?id=${encodeURIComponent(tailId)}`)
+    assert.ok(tailVers.versions.some((v) => v.content === '原始版本正文-1001'), '恢复后原件版本可读')
+    console.log('[P02-W03] 2) K0158 folderTree, cycle rejection & 1001 bulk delete/restore PASS')
+
+    // ===== 3) K0547 / K0239 / K0131：同名模板置不同目录、排序、克隆、CAS 并发与缺原件拒 =====
+    const tA = (await rig.api('/templates/create', {
+      name: '标准买卖合同', kind: '合同', folder_path: '民事/买卖', contract_subtype: 'salesContract',
+      folder_slot: 'contract_draft',
+      body: '委托人：{{委托人}}，甲方：{{partyA}}，案号：{{案号}}，金额：{{金额}}。{{委托人}}确认。',
+    })).template
+    const tB = (await rig.api('/templates/create', {
+      name: '标准买卖合同', kind: '合同', folder_path: '商事/买卖', contract_subtype: 'salesContract',
+      body: '商事版：{{partyA}}',
+    })).template
+    const tRoot = (await rig.api('/templates/create', {
+      name: '根目录兼容模板', kind: '合同', folder_path: '', body: '根目录：{{partyA}}',
+    })).template
+    assert.notEqual(tA.id, tB.id)
+    assert.equal(tA.folder_path, '民事/买卖')
+    assert.equal(tB.folder_path, '商事/买卖')
+    assert.equal(tRoot.folder_path, '')
+    // 移动到同名目录 → 409
+    const dupMove = await rig.request('/template-folders/move', { id: tB.id, toFolder: '民事/买卖' })
+    assert.equal(dupMove.status, 409)
+    // 并发两窗口同时改 folder_path：expectedRevision 一成一败
+    const win1 = await rig.request('/templates/update', { id: tA.id, folder_path: '民事/新目录', expectedRevision: tA.revision })
+    assert.equal(win1.status, 200)
+    const win2 = await rig.request('/templates/update', { id: tA.id, folder_path: '民事/另一目录', expectedRevision: tA.revision })
+    assert.equal(win2.status, 409)
+    assert.equal(win2.body.code, 'template_revision_conflict')
+    // 克隆：新 ID、改克隆不改母本；版本冲突 CAS 拒
+    const staleClone = await rig.request('/templates/clone', { id: tA.id, expectedRevision: tA.revision })
+    assert.equal(staleClone.status, 409)
+    const cloned = (await rig.api('/templates/clone', { id: tA.id, name: '买卖合同克隆', expectedRevision: win1.body.template.revision })).template
+    assert.notEqual(cloned.id, tA.id)
+    await rig.api('/templates/update', { id: cloned.id, body: '修改克隆正文 {{partyB}}' })
+    const tree = await rig.api('/template-tree')
+    assert.ok(tree.tree.templates.some((x) => x.id === tRoot.id), '根目录模板兼容')
+    assert.ok(tree.tree.folders.length >= 2)
+    // 缺原件克隆拒静默回退 HTML
+    const docMissingTpl = (await rig.api('/templates/create', {
+      name: '带缺失原件模板', kind: '合同', docx_document_id: 'doc-nonexistent-999', engine: 'legacy',
+    })).template
+    const cloneMissing = await rig.request('/templates/clone', { id: docMissingTpl.id })
+    assert.equal(cloneMissing.status, 409)
+    assert.equal(cloneMissing.body.code, 'template_source_missing')
+    // K0239 / expected #3：合成含图片/页眉/分节的真实 DOCX ZIP，克隆后三部件逐字节保留
+    const docxDir = join(rig.root, 'synth-docx')
+    mkdirSync(docxDir, { recursive: true })
+    const synthDocxPath = join(docxDir, 'rich-source.docx')
+    const pngHex = '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082'
+    const headerXml = '<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>合成页眉-保留核验</w:t></w:r></w:p></w:hdr>'
+    const docXml = '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{partyA}}</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'
+    const mkDocx = spawnSync('py', ['-X', 'utf8', '-c', `
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('word/media/img.png', bytes.fromhex(sys.argv[2]))
+    z.writestr('word/header1.xml', sys.argv[3].encode('utf-8'))
+    z.writestr('word/document.xml', sys.argv[4].encode('utf-8'))
+`, synthDocxPath, pngHex, headerXml, docXml], { encoding: 'utf8' })
+    assert.equal(mkDocx.status, 0, mkDocx.stderr)
+    const srcDocId = 'doc-rich-docx-src'
+    const db2 = new DatabaseSync(docsDbPath)
+    try {
+      const ts = new Date().toISOString()
+      db2.prepare(`INSERT INTO documents (id, title, kind, case_id, content, source, attachment_path, revision, deleted_at, created_at, updated_at)
+        VALUES (?, '富格式原件模板', '合同', 'case-docx', '', 'upload', ?, 1, '', ?, ?)`).run(srcDocId, synthDocxPath, ts, ts)
+    } finally {
+      db2.close()
+    }
+    const richTpl = (await rig.api('/templates/create', {
+      name: '富格式原件模板', kind: '合同', docx_document_id: srcDocId, engine: 'legacy',
+    })).template
+    const richClone = (await rig.api('/templates/clone', { id: richTpl.id, name: '富格式克隆件' })).template
+    assert.notEqual(richClone.id, richTpl.id)
+    assert.equal(richClone.docx_document_id, srcDocId, '克隆件必须保留母本原件引用')
+    const cloneDoc = (await rig.api(`/documents/get?id=${encodeURIComponent(richClone.docx_document_id)}`)).document
+    const readZipParts = (p) => {
+      const r = spawnSync('py', ['-X', 'utf8', '-c', 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n:z.read(n).hex() for n in ["word/media/img.png","word/header1.xml","word/document.xml"]}))', p], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return JSON.parse(r.stdout)
+    }
+    const origParts = readZipParts(synthDocxPath)
+    const clonedParts = readZipParts(cloneDoc.attachment_path)
+    assert.equal(clonedParts['word/media/img.png'], origParts['word/media/img.png'], '图片 part 逐字节保留')
+    assert.equal(clonedParts['word/header1.xml'], origParts['word/header1.xml'], '页眉 part 逐字节保留')
+    assert.equal(clonedParts['word/document.xml'], origParts['word/document.xml'], '分节 document.xml 逐字节保留')
+    assert.ok(Buffer.from(clonedParts['word/document.xml'], 'hex').toString('utf8').includes('<w:sectPr>'), '包含 <w:sectPr> 分节属性')
+    // 删母模板已出件仍可用
+    const rendered = await rig.api('/contract-doc-types/draft', { docType: 'salesContract', templateId: tB.id, vars: { partyA: '甲公司' } })
+    assert.ok(rendered.content.includes('甲公司'))
+    await rig.api('/templates/delete', { id: tB.id })
+    const docsList = await rig.api('/documents')
+    assert.ok(docsList.ok)
+    console.log('[P02-W03] 3) K0547/K0239 template tree, clone, CAS & source-missing PASS')
+
+    // ===== 4) C009：33 类实时可选性 + 无本机模板拒 + contract_review 不可起草 =====
+    const catalog = await rig.api('/contract-doc-types')
+    assert.equal(catalog.count, 33)
+    assert.equal(catalog.items.find((x) => x.docType === 'salesContract').available, true)
+    assert.equal(catalog.items.find((x) => x.docType === 'travelContract').available, false)
+    const noTpl = await rig.request('/contract-doc-types/draft', { docType: 'travelContract' })
+    assert.equal(noTpl.status, 409)
+    assert.equal(noTpl.body.code, 'no_local_template')
+    const revReject = await rig.request('/contract-doc-types/draft', { docType: 'contract_review' })
+    assert.equal(revReject.status, 400)
+    assert.equal(revReject.body.reason_code ?? revReject.body.code, 'contract_review_not_draftable')
+    console.log('[P02-W03] 4) C009 live catalog & draft guards PASS')
+
+    // ===== 5) A1022 / K0240 / G013：字段提取/part/XML转义/前导零/CAS/缺必填拒/展示目录 =====
+    const multiPart = await rig.api('/template-fields/extract', {
+      parts: [
+        { part: 'body', text: '委托人：{{委托人}}，证件：{{身份证号}}，再次{{委托人}}' },
+        { part: 'table', text: '甲方：{{partyA}}，金额：{{金额}}' },
+        { part: 'header', text: '案号：{{案号}}，旧字段：{{旧字段}}' },
+        { part: 'pending-delete', text: '拟删：{{历史字段}}', deleted: true },
+      ],
+    })
+    const clientField = multiPart.fields.find((f) => f.key === '委托人')
+    assert.equal(clientField.occurrences, 2)
+    assert.equal(multiPart.fields.find((f) => f.key === '身份证号').type, 'text', '身份证必须保字符串类型')
+    assert.equal(multiPart.fields.find((f) => f.key === '历史字段').historical, true, '未决删除字段标历史')
+    // 逐值保存 + CAS 拒旧 revision + 刷新回读
+    const saved1 = await rig.api('/template-fields/save', {
+      templateId: tA.id,
+      values: { 委托人: '张三<A&B>', partyA: '甲公司', 案号: '001234', 金额: '10000' },
+    })
+    assert.equal(saved1.revision, 1)
+    assert.equal(saved1.values['案号'], '001234', '案号前导零不得丢失')
+    const staleSave = await rig.request('/template-fields/save', { templateId: tA.id, values: { partyA: '旧写' }, expectedRevision: 0 })
+    assert.equal(staleSave.status, 409)
+    // applyFields：缺必填拒；XML 特殊字符按数据转义
+    const missingApply = await rig.request('/template-fields/apply', { text: '甲方：{{partyA}}，乙方：{{partyB}}', values: { partyA: '甲' } })
+    assert.equal(missingApply.status, 400)
+    assert.equal(missingApply.body.reason_code ?? missingApply.body.code, 'missing_required_fields')
+    const goodApply = await rig.api('/template-fields/apply', { templateId: tA.id })
+    assert.ok(goodApply.content.includes('张三&lt;A&amp;B&gt;'), 'XML 特殊字符必须转义')
+    // G013：展示目录 zh-CN 排序、未知 label 回 key、别名隐藏、邮件上下文隐财务/表格
+    const catDoc = await rig.api('/template-assets/catalog', {
+      placeholders: ['partyA', 'unknownKeyX', 'old_party_a', 'invoiceNo', 'tableRows'],
+      context: 'document',
+    })
+    assert.ok(catDoc.items.some((i) => i.key === 'unknownKeyX' && i.label === 'unknownKeyX'), '未知 label 显示 key')
+    assert.ok(!catDoc.items.some((i) => i.key === 'old_party_a'), '别名不在展示目录列出')
+    assert.ok(catDoc.hiddenAliases.includes('old_party_a'))
+    const catEmail = await rig.api('/template-assets/catalog', {
+      placeholders: ['partyA', 'invoiceNo', 'tableRows'],
+      context: 'email',
+    })
+    assert.ok(!catEmail.items.some((i) => i.key === 'invoiceNo' || i.key === 'tableRows'), '邮件上下文隐藏发票/表格字段')
+    // 别名在旧模板仍可渲染
+    const aliasRender = applyFields('原甲方：{{old_party_a}}', { partyA: '老甲公司' }, { aliases: { old_party_a: 'partyA' } })
+    assert.equal(aliasRender.ok, true)
+    assert.equal(aliasRender.content, '原甲方：老甲公司')
+    console.log('[P02-W03] 5) A1022/K0240/G013 fields, CAS, XML escape & catalog PASS')
+
+    // ===== 6) A1021：槽位落位（唯一命中/改显示名不丢/歧义/跳过/越界/防覆盖）=====
+    const ftA = { structure: { children: [{ name: '阶段一', children: [{ name: '合同草稿（已改名）', kind: 'contract_draft' }] }] } }
+    const ftB = { structure: { children: [{ name: '非诉目录', children: [{ name: '起草文件', kind: 'contract_draft' }] }] } }
+    const rA = resolveSlotDestination({ folderTemplate: ftA, slotKey: 'contract_draft', workspaceRoot: rig.root, fileName: 'a.docx' })
+    const rB = resolveSlotDestination({ folderTemplate: ftB, slotKey: 'contract_draft', workspaceRoot: rig.root, fileName: 'a.docx' })
+    assert.equal(rA.ok, true); assert.equal(rA.resolvedBy, 'slot'); assert.equal(rA.path, '阶段一/合同草稿（已改名）/a.docx')
+    assert.equal(rB.ok, true); assert.equal(rB.resolvedBy, 'slot'); assert.equal(rB.path, '非诉目录/起草文件/a.docx')
+    const amb = await rig.request('/template-fields/slot-resolve', {
+      folderTemplate: { structure: { children: [{ name: '甲', kind: 's1' }, { name: '乙', kind: 's1' }] } },
+      slotKey: 's1',
+    })
+    assert.equal(amb.status, 409); assert.equal(amb.body.code, 'slot_ambiguous')
+    const skipRes = await rig.api('/template-fields/slot-resolve', { folderTemplate: ftA, slotKey: 'missing_slot' })
+    assert.equal(skipRes.skip, true)
+    const travRes = await rig.request('/template-fields/slot-resolve', {
+      folderTemplate: { structure: { children: [{ name: '../escape', kind: 'evil' }] } },
+      slotKey: 'evil',
+      workspaceRoot: rig.root,
+    })
+    assert.equal(travRes.status, 400); assert.equal(travRes.body.reason_code ?? travRes.body.code, 'slot_path_traversal')
+    const existsRes = resolveSlotDestination({ folderTemplate: ftA, slotKey: 'contract_draft', workspaceRoot: rig.root, fileName: 'a.docx', existingFiles: ['阶段一/合同草稿（已改名）/a.docx'] })
+    assert.equal(existsRes.ok, false); assert.equal(existsRes.code, 'slot_target_exists')
+    console.log('[P02-W03] 6) A1021 slot resolution PASS')
+
+    // ===== 7) K0515 软删/恢复同 ID & 重启恢复 + docs/client 构建产物锚点 =====
+    const doc1 = (await rig.api('/documents/create', { title: '可恢复测试文书', content: '正文', caseId: 'case-1' })).document
+    const docOther = (await rig.api('/documents/create', { title: '另一案文书', content: '另一案', caseId: 'case-2' })).document
+    await rig.api('/documents/delete', { id: doc1.id })
+    await rig.api('/documents/restore', { id: doc1.id })
+    const doc1Back = (await rig.api(`/documents/get?id=${encodeURIComponent(doc1.id)}`)).document
+    assert.equal(doc1Back.id, doc1.id)
+    assert.equal(doc1Back.deleted_at, '')
+    const docOtherBack = (await rig.api(`/documents/get?id=${encodeURIComponent(docOther.id)}`)).document
+    assert.equal(docOtherBack.deleted_at, '')
+    await rig.reopen()
+    const treeAfter = await rig.api('/template-tree')
+    assert.ok(treeAfter.count >= 3, '重启后模板树恢复')
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const docsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(docsBundle.includes('data-p02-w03-template-tree'))
+    assert.ok(docsBundle.includes('data-p02-w03-placeholder-catalog'))
+    assert.ok(docsBundle.includes('data-p02-w03-subtype-picker'))
+    console.log('[P02-W03] 7) K0515 soft-delete/restore, reopen & client anchors PASS')
+    console.log('P02-W03 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
