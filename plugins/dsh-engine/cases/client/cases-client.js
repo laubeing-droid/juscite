@@ -83842,6 +83842,7 @@ function ConsultationApplication({ navigationTarget, onNavigateApplication } = {
       current.topic && h22("p", null, current.topic),
       current.notes && h22("p", { style: { whiteSpace: "pre-wrap" } }, current.notes),
       h22("div", { className: "actions" }, current.case_id && button8("\u6253\u5F00\u54A8\u8BE2\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: current.case_id }), busy), current.lead_id && button8("\u6253\u5F00\u54A8\u8BE2\u5173\u8054\u7EBF\u7D22", () => navigate("case-leads", { sourceId: current.lead_id }), busy)),
+      h22(WorkpackPanel, { ownerType: "consultation", ownerId: current.id, key: "cwp-" + current.id, onNavigateApplication }),
       current.status === "open" ? h22("section", { style: { borderTop: "1px solid var(--ds-border)", paddingTop: 14, marginTop: 20 } }, h22("h2", null, "\u7ED3\u6848\u5165\u8D26"), h22("p", null, current.quoted_fee_cents === "" ? "\u54A8\u8BE2\u8D39\u5C1A\u672A\u786E\u8BA4" : `\u5F53\u524D\u62A5\u4EF7 ${money(current.quoted_fee_cents)}\u5143 \xB7 ${current.planned_payment_status === "received" ? "\u5DF2\u767B\u8BB0\u5230\u8D26 " + current.initial_received_on : "\u5F85\u6536"}`), !closing2 && button8("\u7ED3\u6848\u5E76\u767B\u8BB0\u8D39\u7528", () => setClosing({ date: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE") }), busy), closing2 && h22("form", { onSubmit: (e) => {
         e.preventDefault();
         close(closing2.date);
@@ -84037,6 +84038,117 @@ function StaleMarkChip({ mark, onRefresh, busy }) {
     mark.stale === true && button8("\u5237\u65B0\u6B64\u4EA7\u7269", () => onRefresh && onRefresh(), busy, { "data-refresh-run": true })
   );
 }
+function WorkpackPanel({ ownerType = "project", ownerId = "", onNavigateApplication } = {}) {
+  const [kinds3, setKinds] = useState22([]);
+  const [workpacks, setWorkpacks] = useState22([]);
+  const [activeId, setActiveId] = useState22("");
+  const [newKind, setNewKind] = useState22("scope_confirmation");
+  const [busy, setBusy] = useState22(false);
+  const [error, setError] = useState22("");
+  const [notice2, setNotice] = useState22("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => {
+    if (!ownerId) return;
+    const [kRes, wRes] = await Promise.all([
+      api("/nonlit/workpacks/kinds"),
+      api(`/nonlit/workpacks?owner_type=${encodeURIComponent(ownerType)}&owner_id=${encodeURIComponent(ownerId)}`)
+    ]);
+    setKinds(kRes.kinds || []);
+    const list = wRes.workpacks || [];
+    setWorkpacks(list);
+    if (list.length && !activeId) setActiveId(list[0].id);
+  };
+  useEffect19(() => {
+    run(load);
+  }, [ownerType, ownerId]);
+  const active = workpacks.find((w) => w.id === activeId) || null;
+  const createWp = () => run(async () => {
+    const res = await api("/nonlit/workpacks/create", { owner_type: ownerType, owner_id: ownerId, kind: newKind });
+    await load();
+    setActiveId(res.workpack.id);
+    setNotice(`\u5DF2\u5EFA\u7ACB\u5DE5\u4F5C\u5305\uFF1A${res.workpack.title}`);
+  });
+  const saveRows = (wp, nextRows) => run(async () => {
+    const res = await api("/nonlit/workpacks/rows", { id: wp.id, rows: nextRows, expectedRevision: wp.revision });
+    setWorkpacks((prev) => prev.map((it) => it.id === wp.id ? res.workpack : it));
+    setNotice("\u5DE5\u4F5C\u5305\u884C\u5DF2\u4FDD\u5B58");
+  });
+  const suggest = (wp) => run(async () => {
+    const res = await api("/nonlit/workpacks/suggest", { id: wp.id, prompt: "" });
+    setWorkpacks((prev) => prev.map((it) => it.id === wp.id ? res.workpack : it));
+    setNotice("\u5DF2\u751F\u6210 AI \u5019\u9009\u884C\uFF08\u9700\u4EBA\u5DE5\u91C7\u7EB3\u624D\u8F6C\u6B63\u5F0F\u884C\uFF09");
+  });
+  return h22(
+    "section",
+    { "data-p07-w08-workpacks": true, style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 12, margin: "12px 0" } },
+    h22("h3", { style: { margin: "0 0 8px", fontSize: 14 } }, "\u5DE5\u4F5C\u5305\uFF0812 \u7C7B\uFF09"),
+    h22(
+      "div",
+      { className: "nonlit-actions" },
+      h22(
+        "select",
+        { "aria-label": "\u9009\u62E9\u5DE5\u4F5C\u5305\u7C7B\u578B", value: newKind, onChange: (e) => setNewKind(e.target.value), style: control2 },
+        (kinds3.length ? kinds3 : [{ kind: "scope_confirmation", title: "\u987E\u95EE\u4E8B\u9879\u53D7\u7406\u4E0E\u670D\u52A1\u8303\u56F4\u786E\u8BA4" }]).map((k) => h22("option", { key: k.kind, value: k.kind }, `${k.title}\uFF08${k.recordId || k.kind}\uFF09`))
+      ),
+      button8("\u65B0\u5EFA\u5DE5\u4F5C\u5305", createWp, busy || !ownerId),
+      active && button8("AI \u5EFA\u8BAE\u5019\u9009", () => suggest(active), busy)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    workpacks.length > 0 && h22(
+      "div",
+      { className: "nonlit-actions", style: { marginTop: 8 } },
+      workpacks.map((w) => button8(`${w.title}\uFF08r${w.revision}\uFF09`, () => setActiveId(w.id), busy, { "data-workpack-tab": w.kind, style: activeId === w.id ? { fontWeight: 700 } : {} }))
+    ),
+    active && h22(
+      "div",
+      { style: { marginTop: 8, overflowX: "auto" } },
+      h22(
+        "div",
+        { className: "nonlit-actions" },
+        button8("\u65B0\u589E\u4E00\u884C", () => saveRows(active, [...active.rows || [], { status: "draft" }]), busy)
+      ),
+      h22(
+        "table",
+        { "aria-label": active.title, style: { width: "100%", borderCollapse: "collapse", marginTop: 6 } },
+        h22("thead", null, h22("tr", null, [...(active.columns || []).map((c) => h22("th", { key: c.key, style: leadCell }, c.label)), h22("th", { key: "_op", style: leadCell }, "\u64CD\u4F5C")])),
+        h22("tbody", null, (active.rows || []).map((row10, idx) => h22(
+          "tr",
+          { key: row10.id || idx, "data-row-status": row10.status || "" },
+          (active.columns || []).map((c) => h22(
+            "td",
+            { key: c.key, style: leadCell },
+            String(row10[c.key] ?? ""),
+            row10.sources && c.key === "courier_id" && row10.sources.courier && !row10.sources.courier.available && h22("span", { style: { color: color.danger, marginLeft: 4 } }, "\u6765\u6E90\u5DF2\u79FB\u9664")
+          )),
+          h22(
+            "td",
+            { style: leadCell },
+            row10.status === "candidate" && h22("span", { "data-candidate-badge": "true", style: { marginRight: 6, padding: "1px 4px", border: "1px solid #b8860b" } }, "candidate"),
+            row10.status === "candidate" && button8("\u91C7\u7EB3", () => {
+              const next = [...active.rows];
+              next[idx] = { ...row10, status: "confirmed" };
+              saveRows(active, next);
+            }, busy),
+            row10.status === "candidate" && button8("\u9A73\u56DE", () => saveRows(active, active.rows.filter((_, i) => i !== idx)), busy),
+            button8("\u5220\u9664\u884C", () => saveRows(active, active.rows.filter((_, i) => i !== idx)), busy)
+          )
+        )))
+      )
+    )
+  );
+}
 function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState22([]), [selected2, setSelected] = useState22(null), [form2, setForm] = useState22(null), [service, setService] = useState22(null);
   const [cases, setCases] = useState22([]), [clients, setClients] = useState22([]), [query2, setQuery] = useState22(""), [kind, setKind] = useState22(""), [status, setStatus] = useState22(""), [caseId, setCaseId] = useState22(navigationTarget?.caseId || "");
@@ -84044,6 +84156,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
   const [launchDraft, setLaunchDraft] = useState22(null);
   const [openedReview, setOpenedReview] = useState22(null);
   const [pbView, setPbView] = useState22(false);
+  const [activeSection, setActiveSection] = useState22("workpacks");
   const run = async (fn) => {
     setBusy(true);
     setError("");
@@ -84171,6 +84284,18 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       h22("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.scope),
       h22("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.notes),
       h22(NonlitCounts, { projectId: selected2.project.id, key: "counts-" + selected2.project.id }),
+      Array.isArray(selected2.nav?.sections) && h22(
+        "nav",
+        { "aria-label": "\u9879\u76EE\u8BE6\u60C5\u5206\u6D41", "data-nonlit-nav": true, style: { display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" } },
+        selected2.nav.sections.map((sec) => button8(sec.label, () => setActiveSection(sec.key), false, { "data-nav-section": sec.key, style: activeSection === sec.key ? primaryControl : {} }))
+      ),
+      h22(WorkpackPanel, { ownerType: "project", ownerId: selected2.project.id, key: "wp-" + selected2.project.id, onNavigateApplication }),
+      !selected2.project.case_id && h22(
+        "section",
+        { "data-pure-nonlit-links": true, style: { margin: "8px 0", padding: 8, border: "1px solid var(--ds-border)", borderRadius: 6 } },
+        h22("strong", null, "\u7EAF\u975E\u8BC9\u9879\u76EE\u5173\u8054\uFF08\u6848\u53F7\u53EF\u7A7A\uFF0C\u89E3\u9664\u4E0D\u5220\u6587\u4E66\uFF09"),
+        h22("div", null, `\u5DF2\u5173\u8054\u6587\u4E66 ${(selected2.links?.documents || []).length} \u4EFD \xB7 \u5DF2\u5173\u8054\u8BA8\u8BBA ${(selected2.links?.threads || []).length} \u6761`)
+      ),
       h22(ProjectThreadsPanel, { projectId: selected2.project.id, key: "threads-" + selected2.project.id }),
       selected2.project.case_id && h22(DiligencePanel, { project: selected2.project, key: selected2.project.id }),
       selected2.project.case_id && h22(ProjectHandoff, { key: "handoff-" + selected2.project.id + selected2.project.case_id, project: selected2.project, services: selected2.services }),

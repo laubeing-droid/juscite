@@ -117,6 +117,7 @@ import { mountEvidenceSuggestions } from './evidence-suggestions.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
+import { mountNonlitWorkpacks } from './nonlit-workpacks.js'
 // P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：playbook 立场规则集库（挂
 // /api/juscite-cases/playbooks*，在 W03 的 const nonlit 之后、mountContractReviews 之前调用）。
 import { mountPlaybooks } from './playbooks.js'
@@ -1107,6 +1108,7 @@ export function apply(ctx, config) {
   // 写 playbook_fits，同库同一 db 实例）。
   mountPlaybooks(ctx, nonlit, registry.cases)
   mountContractReviews(ctx, nonlit, registry.cases, config)
+  mountNonlitWorkpacks(ctx, nonlit, registry, { evidenceStore })
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountRelations(ctx, registry, { apiRoute, json, evidenceStore, comms })

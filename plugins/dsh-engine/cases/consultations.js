@@ -65,13 +65,19 @@ export function mountConsultations(ctx, { cases, clients }) {
   const feeKey = (row) => `consultation:${row.id}:closed`
   const fees = async (headers, signal) => (await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/fees',undefined,headers,signal)).records
   const decorate = (row, ledger) => ({...row,fee:ledger?.find((fee) => fee.source_key === feeKey(row)) || null})
+  const loadWorkpacks = (id) => {
+    try {
+      return db.prepare('SELECT * FROM nonlit_workpacks WHERE owner_type=? AND owner_id=? ORDER BY updated_at DESC, id').all('consultation', id)
+    } catch { return [] }
+  }
   const detail = async (id, headers, signal) => {
     const row = get(id)
-    if (row.status !== 'closed') return {consultation:row,fee:null}
+    const workpacks = loadWorkpacks(id)
+    if (row.status !== 'closed') return {consultation:row,fee:null,workpacks}
     try {
       const value = decorate(row,await fees(headers,signal))
-      return {consultation:row,fee:value.fee,...(!value.fee?{partial:{fee:row.fee_sync === 'deleted'?'来源费用已删除；重复结案不会复活费用，请在台账复核。':'费用尚未补记或已移出台账，请复核或重试入账。'}}:{})}
-    } catch (error) { return {consultation:row,fee:null,partial:{fee:`咨询已保存，费用读面暂不可用：${error.message}`}} }
+      return {consultation:row,fee:value.fee,workpacks,...(!value.fee?{partial:{fee:row.fee_sync === 'deleted'?'来源费用已删除；重复结案不会复活费用，请在台账复核。':'费用尚未补记或已移出台账，请复核或重试入账。'}}:{})}
+    } catch (error) { return {consultation:row,fee:null,workpacks,partial:{fee:`咨询已保存，费用读面暂不可用：${error.message}`}} }
   }
   const close = (input) => transaction(() => {
     const row = get(input.id)

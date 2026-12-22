@@ -7280,3 +7280,235 @@ section('P07-W04', '诉请固定/抗辩归类封闭表、反诉同图与要素/�
     await rig.close();
   }
 });
+
+
+section('P07-W08', '非诉项目与咨询工作包（顾问/合同台账/授权/送达/劳动/治理/纪要/和解）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { readdirSync } = await import('node:fs')
+
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' })
+  try {
+    // 1. 建两个合成非诉项目（其一无 case_id 纯非诉）+ 1 条案件 + 1 条咨询
+    const kase = (await rig.api('/workbench/save', {
+      title: 'P07-W08 合成诉讼案',
+      party: '合成甲公司',
+      opponent: '合成乙公司',
+      caseNo: '',
+      owner: '合成律师',
+      case_type: 'civil_first',
+      cause: '买卖合同纠纷',
+      court: '合成法院',
+      our_role: '原告代理人',
+      opened_on: '',
+      closed_on: '',
+      amount_cents: 0,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')).case
+    const pureProj = (await rig.api('/nonlit/save', {
+      title: 'P07-W08 纯非诉项目',
+      party_name: '甲科技有限公司',
+      kind: 'nonlit',
+      status: 'active',
+      case_id: '',
+    }, 'cases')).project
+    const linkedProj = (await rig.api('/nonlit/save', {
+      title: 'P07-W08 关联案件项目',
+      party_name: '乙实业有限公司',
+      kind: 'advisory',
+      status: 'active',
+      case_id: kase.id,
+    }, 'cases')).project
+    const consult = (await rig.api('/consultations/save', {
+      title: 'P07-W08 常年顾问咨询',
+      party_name: '甲科技有限公司',
+      client_id: '',
+      case_id: '',
+      lead_id: '',
+      topic: '范围确认与客户目标',
+      channel: '面谈',
+      notes: '客户说先研究，保持待决定',
+      consulted_on: '2026-12-01',
+      quoted_fee_cents: '',
+      planned_payment_status: 'pending',
+      initial_received_on: '',
+    }, 'cases')).consultation
+
+    // 2. K0187 / K0132：detail 返回 nav.sections、links、workpacks；纯非诉案号可空且解除不删文书
+    const pDetail = await rig.api(`/nonlit/item?id=${encodeURIComponent(pureProj.id)}`, undefined, 'cases')
+    assert.equal(pDetail.project.case_id, '', '纯非诉项目 case_id 可空')
+    assert.ok(Array.isArray(pDetail.nav?.sections) && pDetail.nav.sections.length === 5, 'nav.sections 须为 5 项左栏分流')
+    assert.ok(Array.isArray(pDetail.links?.documents) && Array.isArray(pDetail.links?.threads))
+
+    // 关联 2 稿 1 线程再解除
+    await rig.api('/nonlit/projects/documents/link', { project_id: pureProj.id, document_id: 'doc-w08-1', document_revision: 1 }, 'cases')
+    await rig.api('/nonlit/projects/documents/link', { project_id: pureProj.id, document_id: 'doc-w08-2', document_revision: 1 }, 'cases')
+    await rig.api('/nonlit/projects/threads/attach', { project_id: pureProj.id, thread_id: 'thr-w08-1' }, 'cases')
+    const pLinked = await rig.api(`/nonlit/item?id=${encodeURIComponent(pureProj.id)}`, undefined, 'cases')
+    assert.equal(pLinked.links.documents.length, 2)
+    assert.equal(pLinked.links.threads.length, 1)
+    await rig.api('/nonlit/projects/documents/unlink', { project_id: pureProj.id, document_id: 'doc-w08-1' }, 'cases')
+    const pUnlinked = await rig.api(`/nonlit/item?id=${encodeURIComponent(pureProj.id)}`, undefined, 'cases')
+    assert.equal(pUnlinked.links.documents.length, 1, '解除关系仅移除关联行')
+
+    // 3. 全部 12 类工作包均可在两项目建立；表外 kind 具名拒绝
+    const kindsRes = await rig.api('/nonlit/workpacks/kinds', undefined, 'cases')
+    assert.equal(kindsRes.total, 12, 'WORKPACK_KINDS 须为 12 类')
+    const createdByKind = new Map()
+    for (const k of kindsRes.kinds) {
+      const r1 = await rig.api('/nonlit/workpacks/create', { owner_type: 'project', owner_id: pureProj.id, kind: k.kind }, 'cases')
+      const r2 = await rig.api('/nonlit/workpacks/create', { owner_type: 'project', owner_id: linkedProj.id, kind: k.kind }, 'cases')
+      assert.equal(r1.workpack.kind, k.kind)
+      assert.equal(r2.workpack.kind, k.kind)
+      createdByKind.set(k.kind, r1.workpack)
+    }
+    const badKind = await rig.request('/nonlit/workpacks/create', { owner_type: 'project', owner_id: pureProj.id, kind: 'unknown_kind_xyz' }, 'cases')
+    assert.equal(badKind.status, 400)
+    assert.equal(badKind.body.reasonCode ?? badKind.body.code, 'invalid_workpack_kind')
+
+    // 4. N003 合同台账：整数分+币种；律师费独立字段不顶替交易价款；坏金额/未知与 0 区分
+    const ledger = createdByKind.get('contract_ledger')
+    const badAmt = await rig.request('/nonlit/workpacks/rows', {
+      id: ledger.id,
+      expectedRevision: ledger.revision,
+      rows: [{ title: '采购合同', amount_cents: '100.50', currency: 'CNY' }],
+    }, 'cases')
+    assert.equal(badAmt.status, 400)
+    assert.equal(badAmt.body.reasonCode ?? badAmt.body.code, 'invalid_amount_cents')
+
+    const feeAsPrice = await rig.request('/nonlit/workpacks/rows', {
+      id: ledger.id,
+      expectedRevision: ledger.revision,
+      rows: [{ title: '误填律师费', amount_cents: '500000', lawyer_fee_as_price: true }],
+    }, 'cases')
+    assert.equal(feeAsPrice.status, 400)
+    assert.equal(feeAsPrice.body.reasonCode ?? feeAsPrice.body.code, 'invalid_amount_cents')
+
+    const savedLedger = await rig.api('/nonlit/workpacks/rows', {
+      id: ledger.id,
+      expectedRevision: ledger.revision,
+      rows: [
+        { title: '采购合同', counterparty: '丙公司', amount_cents: '10000000', currency: 'CNY', lawyer_fee_cents: '500000', status: 'signed' },
+        { title: '未知金额合同', amount_cents: '', currency: 'USD', status: 'draft' },
+        { title: '免费框架协议', amount_cents: '0', currency: 'CNY', status: 'draft' },
+      ],
+    }, 'cases')
+    assert.equal(savedLedger.workpack.revision, ledger.revision + 1)
+    assert.equal(savedLedger.workpack.rows[0].amount_cents, '10000000')
+    assert.equal(savedLedger.workpack.rows[0].lawyer_fee_cents, '500000')
+    assert.equal(savedLedger.workpack.rows[1].amount_cents, '')
+    assert.equal(savedLedger.workpack.rows[2].amount_cents, '0')
+
+    // CAS 409：旧 expectedRevision 拒绝覆盖
+    const casFail = await rig.request('/nonlit/workpacks/rows', {
+      id: ledger.id,
+      expectedRevision: ledger.revision,
+      rows: [{ title: '旧窗口覆盖', amount_cents: '1' }],
+    }, 'cases')
+    assert.equal(casFail.status, 409)
+    assert.equal(casFail.body.code, 'revision_conflict')
+
+    // 5. N005 送达证据包：悬空引用具名拒；保存真实快递后删除该快递，读取标『来源已移除』
+    const sop = createdByKind.get('service_of_process')
+    const dangling = await rig.request('/nonlit/workpacks/rows', {
+      id: sop.id,
+      expectedRevision: sop.revision,
+      rows: [{ notice_title: '催告函', courier_id: 'courier-not-exist-w08' }],
+    }, 'cases')
+    assert.equal(dangling.status, 400)
+    assert.equal(dangling.body.reasonCode ?? dangling.body.code, 'dangling_reference')
+
+    // 插入真实快递记录到 registry cases DB
+    const dbFiles = []
+    const walk = (d) => {
+      for (const ent of readdirSync(d, { withFileTypes: true })) {
+        const fp = join(d, ent.name)
+        if (ent.isDirectory()) walk(fp)
+        else if (/\.(db|sqlite)$/i.test(ent.name)) dbFiles.push(fp)
+      }
+    }
+    walk(rig.root)
+    let casesDbPath = ''
+    for (const fp of dbFiles) {
+      const db = new DatabaseSync(fp)
+      const names = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name))
+      db.close()
+      if (names.has('nonlit_workpacks') && names.has('case_couriers')) { casesDbPath = fp; break }
+    }
+    assert.ok(casesDbPath, '须定位含 nonlit_workpacks 与 case_couriers 的 cases 库')
+    const cdb = new DatabaseSync(casesDbPath)
+    const now = Date.now()
+    const colInfo = cdb.prepare('PRAGMA table_info(case_couriers)').all()
+    const rowObj = { id: 'cour_w08_test', title: '律师函 EMS', case_id: kase.id, carrier: 'EMS', carrier_key: 'EMS', carrier_label: 'EMS', tracking_no: 'EMS123456', tracking_number: 'EMS123456', direction: 'outbound', status: 'sent', party_name: '乙公司', notes: '', sent_on: '2026-12-01', received_on: '', revision: 1, created_at: now, updated_at: now }
+    const insCols = colInfo.filter((c) => Object.prototype.hasOwnProperty.call(rowObj, c.name) || (c.notnull === 1 && c.dflt_value === null)).map((c) => c.name)
+    cdb.prepare(`INSERT INTO case_couriers(${insCols.join(',')}) VALUES(${insCols.map(() => '?').join(',')})`).run(...insCols.map((c) => (Object.prototype.hasOwnProperty.call(rowObj, c) ? rowObj[c] : '')))
+    const savedSop = await rig.api('/nonlit/workpacks/rows', {
+      id: sop.id,
+      expectedRevision: sop.revision,
+      rows: [{ notice_title: '律师函', channel: 'courier', courier_id: 'cour_w08_test', deemed_clause: '第12条邮寄满3日', actual_event: '待签收', status: 'sent' }],
+    }, 'cases')
+    assert.equal(savedSop.workpack.rows[0].sources.courier.available, true)
+    cdb.prepare('DELETE FROM case_couriers WHERE id=?').run('cour_w08_test')
+    cdb.close()
+    const afterDelSop = await rig.api(`/nonlit/workpacks/item?id=${encodeURIComponent(sop.id)}`, undefined, 'cases')
+    assert.equal(afterDelSop.workpack.rows[0].sources.courier.available, false)
+    assert.equal(afterDelSop.workpack.rows[0].sources.courier.label, '来源已移除')
+
+    // 6. N001 顾问范围确认（排除项明示 + 范围外提示转立项）
+    const scopeWp = (await rig.api('/nonlit/workpacks/create', {
+      owner_type: 'consultation',
+      owner_id: consult.id,
+      kind: 'scope_confirmation',
+    }, 'cases')).workpack
+    const savedScope = await rig.api('/nonlit/workpacks/rows', {
+      id: scopeWp.id,
+      expectedRevision: scopeWp.revision,
+      rows: [{ item: '劳动纠纷诉讼代理', entity: '未知（待核）', excluded: '不含刑事合规', out_of_scope_flag: true, received_on: '2026-12-01', service_on: '2026-12-02', due_on: '2026-12-10' }],
+    }, 'cases')
+    assert.equal(savedScope.workpack.rows[0].scope_notice, '范围外事项提示转立项，不自动扩范围')
+    assert.equal(savedScope.workpack.rows[0].excluded, '不含刑事合规')
+
+    // 7. N011 咨询详情读出 client_goals 工作包
+    const goalsWp = (await rig.api('/nonlit/workpacks/create', {
+      owner_type: 'consultation',
+      owner_id: consult.id,
+      kind: 'client_goals',
+      rows: [{ goal: '评估解约方案', audience: '管理层', goal_status: 'pending_decision', feedback: '先研究' }],
+    }, 'cases')).workpack
+    const cDetail = await rig.api(`/consultations/item?id=${encodeURIComponent(consult.id)}`, undefined, 'cases')
+    assert.ok(Array.isArray(cDetail.workpacks) && cDetail.workpacks.some((w) => w.id === scopeWp.id) && cDetail.workpacks.some((w) => w.id === goalsWp.id))
+
+    // 8. AI 建议降级（无模型/断网具名 503 且已有行不变）
+    const sugFail = await rig.request('/nonlit/workpacks/suggest', { id: ledger.id, prompt: '总结风险' }, 'cases')
+    assert.ok([502, 503].includes(sugFail.status), '断网/无模型时建议接口须具名失败')
+    assert.equal(sugFail.body.code, 'suggest_unavailable')
+    const afterSugFail = await rig.api(`/nonlit/workpacks/item?id=${encodeURIComponent(ledger.id)}`, undefined, 'cases')
+    assert.equal(afterSugFail.workpack.rows.length, 3, '建议失败不得改变已有行')
+
+    // 9. 关闭/状态更新与重启恢复一致
+    const closedWp = await rig.api('/nonlit/workpacks/status', { id: scopeWp.id, status: 'closed', expectedRevision: savedScope.workpack.revision }, 'cases')
+    assert.equal(closedWp.workpack.status, 'closed')
+    await rig.reopen()
+    const reopened = await rig.api(`/nonlit/workpacks/item?id=${encodeURIComponent(ledger.id)}`, undefined, 'cases')
+    assert.equal(reopened.workpack.rows.length, 3)
+    assert.equal(reopened.workpack.rows[0].amount_cents, '10000000')
+    const reopenedClosed = await rig.api(`/nonlit/workpacks/item?id=${encodeURIComponent(scopeWp.id)}`, undefined, 'cases')
+    assert.equal(reopenedClosed.workpack.status, 'closed')
+
+    // 10. 客户端构建锚点
+    const clientSrc = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const clientOut = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    for (const marker of ['data-p07-w08-workpacks', 'data-nonlit-nav', 'data-pure-nonlit-links']) {
+      assert.ok(clientSrc.includes(marker), `cases-client-source.js 缺 ${marker}`)
+      assert.ok(clientOut.includes(marker), `cases-client.js 缺 ${marker}`)
+    }
+  } finally {
+    await rig.close()
+  }
+})

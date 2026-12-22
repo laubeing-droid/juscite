@@ -37,6 +37,7 @@
     "leads.js",
     "consultations.js",
     "nonlit.js",
+    "nonlit-workpacks.js",
     "assessments.js",
     "compliance.js",
     "extraction.js",

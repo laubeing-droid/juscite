@@ -119,6 +119,23 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     const settlement_offers = parseArray(row.settlement_offers_json)
     const settlement_acceptances = parseArray(row.settlement_acceptances_json)
     const matter_history = parseArray(row.matter_history_json)
+    let workpacks = []
+    try {
+      workpacks = db.prepare('SELECT * FROM nonlit_workpacks WHERE owner_type=? AND owner_id=? ORDER BY updated_at DESC, id').all('project', id)
+    } catch { workpacks = [] }
+    const links = {
+      documents: db.prepare('SELECT * FROM project_documents WHERE project_id=? ORDER BY created_at ASC, id ASC').all(id),
+      threads: db.prepare('SELECT * FROM project_threads WHERE project_id=? ORDER BY id ASC').all(id),
+    }
+    const nav = {
+      sections: [
+        { key: 'workpacks', label: '工作包' },
+        { key: 'services', label: '服务事项' },
+        { key: 'reviews', label: '合同审查' },
+        { key: 'documents', label: '文档' },
+        { key: 'threads', label: '讨论' },
+      ],
+    }
     return {
       project: {
         ...row,
@@ -128,6 +145,9 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
         matter_history,
       },
       services: db.prepare('SELECT * FROM nonlit_services WHERE project_id=? ORDER BY created_at DESC,id').all(id),
+      workpacks,
+      links,
+      nav,
       counts: counts(id),
       settlement: { offers: settlement_offers, acceptances: settlement_acceptances },
       stale: { flag: Boolean(row.stale_flag), since: row.stale_since || '', lastUpdateReason: row.last_update_reason || '' },

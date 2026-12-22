@@ -3971,6 +3971,7 @@
         h('p',{className:'muted'},form.status==='closed'?'结案时报价与关联保留原记录，当前实际金额和收付以费用台账为准，可从详情打开台账修改。':'未结案记录不进入费用台账。咨询日期可如实留空；结案入账需明确金额、收付及实际结案日期。'),h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存咨询'),button('取消咨询编辑',()=>{setForm(null);setError('');setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'actions'},button('返回咨询列表',reset,busy),button('编辑咨询',()=>edit(current),busy)),h('h2',null,current.title),h('p',null,`${current.party_name} · ${current.status==='closed'?'已结案':'办理中'} · 咨询日期 ${current.consulted_on||'未登记'}`),h('p',{className:'muted'},`${current.channel||'渠道未登记'} · ${current.minutes===null?'时长未登记':current.minutes+'分钟'}`),current.topic&&h('p',null,current.topic),current.notes&&h('p',{style:{whiteSpace:'pre-wrap'}},current.notes),
         h('div',{className:'actions'},current.case_id&&button('打开咨询关联案件',()=>navigate('juscite-cases-workbench',{caseId:current.case_id}),busy),current.lead_id&&button('打开咨询关联线索',()=>navigate('case-leads',{sourceId:current.lead_id}),busy)),
+        h(WorkpackPanel,{ownerType:'consultation',ownerId:current.id,key:'cwp-'+current.id,onNavigateApplication}),
         current.status==='open'?h('section',{style:{borderTop:'1px solid var(--ds-border)',paddingTop:14,marginTop:20}},h('h2',null,'结案入账'),h('p',null,current.quoted_fee_cents===''?'咨询费尚未确认':`当前报价 ${money(current.quoted_fee_cents)}元 · ${current.planned_payment_status==='received'?'已登记到账 '+current.initial_received_on:'待收'}`),!closing&&button('结案并登记费用',()=>setClosing({date:new Date().toLocaleDateString('sv-SE')}),busy),closing&&h('form',{onSubmit:e=>{e.preventDefault();close(closing.date)},style:{maxWidth:500}},h('label',null,'实际咨询结案日',h('input',{'aria-label':'实际咨询结案日',type:'date',required:true,value:closing.date,onChange:e=>setClosing({date:e.target.value})})),h('p',{className:'muted'},'费用发生日按此实际结案入账日；实收仍按实际到账日。重复确认沿同一来源核对，不再新增费用。'),h('div',{className:'actions'},h('button',{type:'submit',disabled:busy,style:primaryControl},'确认结案入账'),button('取消咨询结案',()=>setClosing(null),busy)))):
         h('section',{style:{borderTop:'1px solid var(--ds-border)',paddingTop:14,marginTop:20}},h('h2',null,'实际咨询费用'),h('p',{className:'muted'},'实际结案日 '+current.closed_on+'；咨询日期缺失不按登记时间猜测。'),selected.partial?.fee&&h('p',{className:'danger'},selected.partial.fee),fee?h('div',null,h('p',{'aria-label':'咨询实际费用'},`${money(fee.amount_cents)}元 · ${fee.status==='received'?'已收，到账日 '+fee.received_on:'待收'}`),h('div',{className:'actions'},button('打开咨询费用台账',()=>navigate('juscite-revenue',{sourceId:fee.id,caseId:fee.case_id}),busy),fee.status==='received'?button('改为咨询费待收',()=>changePayment('pending'),busy):button('登记咨询费到账',()=>setReceiving({date:new Date().toLocaleDateString('sv-SE')}),busy))):current.fee_sync!=='deleted'&&button('重试咨询入账',()=>close(current.closed_on),busy),
           receiving&&h('form',{onSubmit:e=>{e.preventDefault();changePayment('received',receiving.date)},style:{maxWidth:500,marginTop:16}},h('label',null,'确认咨询费到账日',h('input',{'aria-label':'确认咨询费到账日',type:'date',required:true,value:receiving.date,onChange:e=>setReceiving({date:e.target.value})})),h('div',{className:'actions',style:{marginTop:12}},h('button',{type:'submit',disabled:busy,style:primaryControl},'确认咨询费到账'),button('取消咨询收付',()=>setReceiving(null),busy))))):
@@ -4075,6 +4076,74 @@
       mark.stale===true&&button('刷新此产物',()=>onRefresh&&onRefresh(),busy,{'data-refresh-run':true}))
   }
 
+  // P07-W08（N001–N014 / K0132 / K0187）：非诉项目/咨询通用 12 类工作包面板
+  function WorkpackPanel({ ownerType = 'project', ownerId = '', onNavigateApplication } = {}) {
+    const [kinds, setKinds] = useState([])
+    const [workpacks, setWorkpacks] = useState([])
+    const [activeId, setActiveId] = useState('')
+    const [newKind, setNewKind] = useState('scope_confirmation')
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => {
+      if (!ownerId) return
+      const [kRes, wRes] = await Promise.all([
+        api('/nonlit/workpacks/kinds'),
+        api(`/nonlit/workpacks?owner_type=${encodeURIComponent(ownerType)}&owner_id=${encodeURIComponent(ownerId)}`),
+      ])
+      setKinds(kRes.kinds || [])
+      const list = wRes.workpacks || []
+      setWorkpacks(list)
+      if (list.length && !activeId) setActiveId(list[0].id)
+    }
+    useEffect(() => { run(load) }, [ownerType, ownerId])
+    const active = workpacks.find((w) => w.id === activeId) || null
+    const createWp = () => run(async () => {
+      const res = await api('/nonlit/workpacks/create', { owner_type: ownerType, owner_id: ownerId, kind: newKind })
+      await load()
+      setActiveId(res.workpack.id)
+      setNotice(`已建立工作包：${res.workpack.title}`)
+    })
+    const saveRows = (wp, nextRows) => run(async () => {
+      const res = await api('/nonlit/workpacks/rows', { id: wp.id, rows: nextRows, expectedRevision: wp.revision })
+      setWorkpacks((prev) => prev.map((it) => (it.id === wp.id ? res.workpack : it)))
+      setNotice('工作包行已保存')
+    })
+    const suggest = (wp) => run(async () => {
+      const res = await api('/nonlit/workpacks/suggest', { id: wp.id, prompt: '' })
+      setWorkpacks((prev) => prev.map((it) => (it.id === wp.id ? res.workpack : it)))
+      setNotice('已生成 AI 候选行（需人工采纳才转正式行）')
+    })
+    return h('section', { 'data-p07-w08-workpacks': true, style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 12, margin: '12px 0' } },
+      h('h3', { style: { margin: '0 0 8px', fontSize: 14 } }, '工作包（12 类）'),
+      h('div', { className: 'nonlit-actions' },
+        h('select', { 'aria-label': '选择工作包类型', value: newKind, onChange: (e) => setNewKind(e.target.value), style: control },
+          (kinds.length ? kinds : [{ kind: 'scope_confirmation', title: '顾问事项受理与服务范围确认' }]).map((k) => h('option', { key: k.kind, value: k.kind }, `${k.title}（${k.recordId || k.kind}）`))),
+        button('新建工作包', createWp, busy || !ownerId),
+        active && button('AI 建议候选', () => suggest(active), busy)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      workpacks.length > 0 && h('div', { className: 'nonlit-actions', style: { marginTop: 8 } },
+        workpacks.map((w) => button(`${w.title}（r${w.revision}）`, () => setActiveId(w.id), busy, { 'data-workpack-tab': w.kind, style: activeId === w.id ? { fontWeight: 700 } : {} }))),
+      active && h('div', { style: { marginTop: 8, overflowX: 'auto' } },
+        h('div', { className: 'nonlit-actions' },
+          button('新增一行', () => saveRows(active, [...(active.rows || []), { status: 'draft' }]), busy)),
+        h('table', { 'aria-label': active.title, style: { width: '100%', borderCollapse: 'collapse', marginTop: 6 } },
+          h('thead', null, h('tr', null, [...(active.columns || []).map((c) => h('th', { key: c.key, style: leadCell }, c.label)), h('th', { key: '_op', style: leadCell }, '操作')])),
+          h('tbody', null, (active.rows || []).map((row, idx) => h('tr', { key: row.id || idx, 'data-row-status': row.status || '' },
+            (active.columns || []).map((c) => h('td', { key: c.key, style: leadCell },
+              String(row[c.key] ?? ''),
+              row.sources && c.key === 'courier_id' && row.sources.courier && !row.sources.courier.available && h('span', { style: { color: color.danger, marginLeft: 4 } }, '来源已移除'))),
+            h('td', { style: leadCell },
+              row.status === 'candidate' && h('span', { 'data-candidate-badge': 'true', style: { marginRight: 6, padding: '1px 4px', border: '1px solid #b8860b' } }, 'candidate'),
+              row.status === 'candidate' && button('采纳', () => {
+                const next = [...active.rows]; next[idx] = { ...row, status: 'confirmed' }; saveRows(active, next)
+              }, busy),
+              row.status === 'candidate' && button('驳回', () => saveRows(active, active.rows.filter((_, i) => i !== idx)), busy),
+              button('删除行', () => saveRows(active, active.rows.filter((_, i) => i !== idx)), busy))))))))
+  }
+
   function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent}={}) {
     const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[service,setService]=useState(null)
     const [cases,setCases]=useState([]),[clients,setClients]=useState([]),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[caseId,setCaseId]=useState(navigationTarget?.caseId||'')
@@ -4086,6 +4155,7 @@
     // P04-W04（A0104）：NonlitApplication 内新 tab——「立场规则库」子区（库列表/rung 编辑/
     // 提取/fit 报告/偏差与提案闭环面板）。
     const [pbView,setPbView]=useState(false)
+    const [activeSection,setActiveSection]=useState('workpacks')
     const run=async(fn)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
     const refresh=async()=>{const result=await api('/nonlit');setRows(result.records)}
     const open=async(id)=>{setSelected(null);setForm(null);setService(null);setSelected(await api('/nonlit/item?id='+encodeURIComponent(id)))}
@@ -4131,6 +4201,12 @@
         h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
         h(NonlitCounts,{projectId:selected.project.id,key:'counts-'+selected.project.id}),
+        Array.isArray(selected.nav?.sections)&&h('nav',{'aria-label':'项目详情分流','data-nonlit-nav':true,style:{display:'flex',gap:8,flexWrap:'wrap',margin:'8px 0'}},
+          selected.nav.sections.map(sec=>button(sec.label,()=>setActiveSection(sec.key),false,{'data-nav-section':sec.key,style:activeSection===sec.key?primaryControl:{}}))),
+        h(WorkpackPanel,{ownerType:'project',ownerId:selected.project.id,key:'wp-'+selected.project.id,onNavigateApplication}),
+        !selected.project.case_id&&h('section',{'data-pure-nonlit-links':true,style:{margin:'8px 0',padding:8,border:'1px solid var(--ds-border)',borderRadius:6}},
+          h('strong',null,'纯非诉项目关联（案号可空，解除不删文书）'),
+          h('div',null,`已关联文书 ${(selected.links?.documents||[]).length} 份 · 已关联讨论 ${(selected.links?.threads||[]).length} 条`)),
         h(ProjectThreadsPanel,{projectId:selected.project.id,key:'threads-'+selected.project.id}),
         selected.project.case_id&&h(DiligencePanel,{project:selected.project,key:selected.project.id}),
         selected.project.case_id&&h(ProjectHandoff,{key:'handoff-'+selected.project.id+selected.project.case_id,project:selected.project,services:selected.services}),
