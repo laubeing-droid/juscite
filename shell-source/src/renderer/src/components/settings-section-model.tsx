@@ -4,6 +4,7 @@ import {
   getModelProviderProfile, resolveActiveModelProviderProfile, jusciteSettingsPatch, normalizeModelPricing,
   type ModelProviderProfileV1
 } from '@shared/app-settings'
+import { validateBaseUrl, validateModelId } from '@shared/byok-validation'
 import { modelProviderProfilePatch } from './settings-utils'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { SecretInput } from './settings-controls'
@@ -188,9 +189,13 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   }
   async function save(value: ModelProviderProfileV1, activate = false, stopPrevious = false): Promise<void> {
     const patch = modelProviderProfilePatch(form, value)
+    const urlCheck = validateBaseUrl(value.baseUrl, value.id === 'ollama' ? 'ollama' : 'remote')
+    if (value.baseUrl.trim() && !urlCheck.valid) throw new Error(`接口地址无效：${urlCheck.why}`)
     if (activate) {
       if (!value.baseUrl.trim() || !value.apiKey.trim() || !defaultModel || !options.includes(defaultModel)) throw new Error('请先测试连接并从清单选择模型')
-      Object.assign(patch, { agents: jusciteSettingsPatch({ providerId: value.id, model: defaultModel, baseUrl: value.baseUrl, endpointFormat: value.endpointFormat || 'chat_completions' }) })
+      const modelCheck = validateModelId(defaultModel, { provider: value.id })
+      if (!modelCheck.valid) throw new Error(`模型 ID 无效：${modelCheck.why}`)
+      Object.assign(patch, { agents: jusciteSettingsPatch({ providerId: value.id, model: defaultModel, baseUrl: urlCheck.normalized ?? value.baseUrl, endpointFormat: value.endpointFormat || 'chat_completions' }) })
     }
     const next = await ctx.saveModelSettings(patch, activate || stopPrevious)
     setDraft(editable(selected, next))
@@ -213,6 +218,8 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   async function test(): Promise<void> {
     const name = preset?.name ?? selected
     if (!draft.baseUrl.trim() || !draft.apiKey.trim()) throw new Error(`${name}：请填写接口地址与密钥`)
+    const urlCheck = validateBaseUrl(draft.baseUrl, selected === 'ollama' ? 'ollama' : 'remote')
+    if (!urlCheck.valid) throw new Error(`${name}：接口地址无效（${urlCheck.why}）`)
     const result = await window.dsGui.fetchEndpointModels(draft.baseUrl, draft.apiKey, { providerId: selected, endpointFormat: draft.endpointFormat })
     if (!result.ok) throw new Error(`${name}：${result.message || '未取得模型清单'}`)
     const available = result.modelIds || []

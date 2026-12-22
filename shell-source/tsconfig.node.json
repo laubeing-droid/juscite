@@ -19,5 +19,5 @@
     "outDir": "./out",
     "types": ["node"]
   },
-  "include": ["src/shared/channels.ts", "src/shared/electron.d.ts", "src/shared/node-electron.d.ts", "src/main/**/*.ts", "src/preload/index.ts", "src/preload/quick-entry.ts", "src/preload/fallback.ts"]
+  "include": ["src/shared/channels.ts", "src/shared/byok-validation.ts", "src/shared/electron.d.ts", "src/shared/node-electron.d.ts", "src/main/**/*.ts", "src/preload/index.ts", "src/preload/quick-entry.ts", "src/preload/fallback.ts"]
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // P13-W25 current anchor: 122 R routes; core52, append70. Historical notes retain their dates.
 // P14-W61 current anchor: 138 R routes; core52, append86 (+3 POST /v1/runtime/mcp/oauth/{start,callback,cancel}).
+// P14-W63 current anchor: 140 R routes; core52, append88 (+2 GET /app, GET /app/*).
 /**
  * probe-host-route-table — C1 路由快照门（docs/module-contract-20261117.md §5 不变量
  * I-1；验收规格 = port-plan-modular-20261117.md §5.1.4 的 C1-a 适配版）。
@@ -422,7 +423,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', '138 R routes including personalisation, task preferences, thread marks and MCP OAuth start/callback/cancel', recorded.length === 138);
+check('core/count', '140 R routes including personalisation, task preferences, thread marks, MCP OAuth start/callback/cancel and static /app mount', recorded.length === 140);
 const coreLines = lines.slice(0, 52);
 check('core/sha', `前 52 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（技能域搬迁 D2 四条 core 行退役后重锚，2026-11-25；此前 T08 review 三桩退役重锚 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -646,6 +647,10 @@ const P14_W61_MCP_OAUTH_TAIL = [
   'POST /v1/runtime/mcp/oauth/callback',
   'POST /v1/runtime/mcp/oauth/cancel',
 ];
+const P14_W63_WEB_APP_TAIL = [
+  'GET /app',
+  'GET /app/*',
+];
 const expectedAppend = [
   'GET /v1/runtime/ready',
   'HEAD /v1/runtime/ready',
@@ -660,9 +665,10 @@ const expectedAppend = [
   'GET /v1/memory/task-preferences',
   ...B4_CLIENT_BUNDLES_APPEND_TAIL, ...B122_PLUGIN_API_APPEND_TAIL,
   'POST /v1/threads/:id/marks',
+  ...P14_W63_WEB_APP_TAIL,
 ];
-check('core/append-tail', '存续追加段86条逐项逐位逐动词一致；四个脱敏段精确归零',
-  expectedAppend.length === 86 && lines.slice(52).length === expectedAppend.length
+check('core/append-tail', '存续追加段88条逐项逐位逐动词一致；四个脱敏段精确归零',
+  expectedAppend.length === 88 && lines.slice(52).length === expectedAppend.length
     && expectedAppend.every((line, index) => lines[52 + index] === line)
     && [C3B_APPEND_TAIL, B5_M06_APPEND_TAIL, C3B2_APPEND_TAIL, B5_B4B_APPEND_TAIL].every(rows => rows.length === 0),
   JSON.stringify(lines.slice(52)));

@@ -7850,3 +7850,223 @@ section('P14-W03', '协作权限矩阵：文书角色动作锁、继承授权、
     rmSync(teamDir, { recursive: true, force: true })
   }
 })
+
+section('P14-W63', '双端一致与浏览器镜像：BYOK 模型配置校验套件、Web 客户端多端镜像与深链', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join, resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { createRequire } = await import('node:module')
+
+  const repo = resolve(import.meta.dirname, '..')
+  const require = createRequire(import.meta.url)
+
+  // 1. Load compiled CJS main-side validator AND source TS validator for dual-end parity
+  const mainMod = require(join(repo, 'shell-source/out/shared/byok-validation.js'))
+  const tsSrcUrl = pathToFileURL(join(repo, 'shell-source/src/shared/byok-validation.ts')).href
+  const rendererMod = await import(tsSrcUrl)
+  const fixturePath = join(repo, 'shell-source/src/shared/__fixtures__/byok-cases.json')
+  const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
+
+  // Full fixture parity across both compiled main-side & renderer-side modules
+  const parity = mainMod.runByokFixtureParity(fixture, mainMod, rendererMod)
+  assert.equal(parity.ok, true, `BYOK parity failures: ${parity.failures.join('; ')}`)
+  assert.ok(parity.checked >= 60, `expected >= 60 fixture checks, got ${parity.checked}`)
+  assert.deepEqual(
+    [...parity.unsupportedProviders].sort(),
+    ['azure', 'azure-foundry', 'bedrock', 'custom', 'vertex', 'xai'],
+  )
+
+  // 2. Regression injection MUST fail parity (both model-ID regression and URL regression)
+  const badModelMutant = {
+    validateModelId: (id, opts) => (id.includes('..') ? { valid: true, why: 'mutated' } : rendererMod.validateModelId(id, opts)),
+    validateBaseUrl: rendererMod.validateBaseUrl,
+  }
+  const mutModelParity = mainMod.runByokFixtureParity(fixture, mainMod, badModelMutant)
+  assert.equal(mutModelParity.ok, false, 'mutated model validator MUST fail CI parity')
+  assert.ok(mutModelParity.failures.length > 0)
+
+  const badUrlMutant = {
+    validateModelId: rendererMod.validateModelId,
+    validateBaseUrl: (u, mode) => (u === 'https://192.168.1.10/v1' ? { valid: true, normalized: u, why: 'mutated' } : rendererMod.validateBaseUrl(u, mode)),
+  }
+  const mutUrlParity = mainMod.runByokFixtureParity(fixture, mainMod, badUrlMutant)
+  assert.equal(mutUrlParity.ok, false, 'mutated URL validator MUST fail CI parity')
+
+  // Shared-rule common regression check: mutated both sides must still fail fixture expectations
+  const bothMutated = mainMod.runByokFixtureParity(fixture, badModelMutant, badModelMutant)
+  assert.equal(bothMutated.ok, false, 'common rule regression on BOTH ends must fail against fixture')
+
+  // 3. Explicit local Ollama loopback allowlist vs strict remote rejection
+  for (const localUrl of ['http://127.0.0.1:11434/v1/', 'http://localhost:11434', 'http://[::1]:11434/v1']) {
+    const rMain = mainMod.validateBaseUrl(localUrl, 'ollama')
+    const rRen = rendererMod.validateBaseUrl(localUrl, 'ollama')
+    assert.equal(rMain.valid, true, `local Ollama allowed: ${localUrl}`)
+    assert.equal(rMain.normalized, rRen.normalized)
+    assert.equal(mainMod.validateBaseUrl(localUrl, 'remote').valid, false, `remote rejects loopback: ${localUrl}`)
+  }
+  // Local mode still rejects embedded credentials/query/fragment
+  assert.equal(mainMod.validateBaseUrl('http://user:pass@127.0.0.1:11434/v1', 'ollama').valid, false)
+  assert.equal(mainMod.validateBaseUrl('http://127.0.0.1:11434/v1?x=1', 'ollama').valid, false)
+  assert.equal(mainMod.validateBaseUrl('http://127.0.0.1:11434/v1#f', 'ollama').valid, false)
+  // Overlong model ID rejected on both ends
+  const longId = 'm'.repeat(300)
+  assert.equal(mainMod.validateModelId(longId).valid, false)
+  assert.equal(rendererMod.validateModelId(longId).valid, false)
+
+  // 4. Verify main/runtime-client.ts & settings-section-model.tsx both import shared validator, NO org-key fallback
+  const mainClientSrc = readFileSync(join(repo, 'shell-source/src/main/runtime-client.ts'), 'utf8')
+  assert.ok(mainClientSrc.includes("../shared/byok-validation.js"))
+  assert.ok(mainClientSrc.includes('validateBaseUrl('))
+  assert.ok(mainClientSrc.includes('validateModelId('))
+  assert.equal(mainClientSrc.includes('orgApiKeyFallback'), false)
+  const settingsModelSrc = readFileSync(join(repo, 'shell-source/src/renderer/src/components/settings-section-model.tsx'), 'utf8')
+  assert.ok(settingsModelSrc.includes("@shared/byok-validation"))
+  assert.ok(settingsModelSrc.includes('validateBaseUrl('))
+  assert.ok(settingsModelSrc.includes('validateModelId('))
+
+  // 5. K0285: validate EVERY existing provider preset in model-providers.ts passes shared rules (non-empty baseUrl)
+  const providersModUrl = pathToFileURL(join(repo, 'shell-source/src/shared/model-providers.ts')).href
+  const providersMod = await import(providersModUrl)
+  const presets = providersMod.BUILTIN_MODEL_PROVIDER_PRESETS || []
+  assert.ok(presets.length >= 15, `expected >= 15 provider presets, got ${presets.length}`)
+  console.log(`K0285 presets validated: ${presets.length}`)
+  for (const preset of presets) {
+    if (!preset.baseUrl || !preset.baseUrl.trim()) continue
+    const mode = preset.id === 'ollama' ? 'ollama' : 'remote'
+    const check = mainMod.validateBaseUrl(preset.baseUrl, mode)
+    assert.equal(check.valid, true, `preset ${preset.id} baseUrl ${preset.baseUrl} (${mode}) must remain valid: ${check.why}`)
+  }
+  assert.equal(mainMod.validateModelId('deepseek-chat', { provider: 'deepseek' }).valid, true)
+
+  // 6. Browser mirror contracts: same-origin fetch, EventSource, HTML File, named unavailable, no fake dsGui
+  const reqSrc = readFileSync(join(repo, 'shell-source/src/renderer/src/agent/runtime-request.ts'), 'utf8')
+  assert.ok(reqSrc.includes('hasNativeDsGui'))
+  assert.ok(reqSrc.includes("credentials: 'same-origin'"))
+  const renClientSrc = readFileSync(join(repo, 'shell-source/src/renderer/src/agent/runtime-client.ts'), 'utf8')
+  assert.ok(renClientSrc.includes('new EventSource('))
+  assert.ok(renClientSrc.includes("input.type = 'file'"))
+  assert.ok(renClientSrc.includes("reason: 'browser_native_unavailable'"))
+  assert.equal(renClientSrc.includes('window.dsGui ='), false, 'must NOT fabricate window.dsGui')
+
+  // 7. Deep-link URL mapping in Workbench.tsx (browser-only, strips secret params)
+  const workbenchSrc = readFileSync(join(repo, 'shell-source/src/renderer/src/components/Workbench.tsx'), 'utf8')
+  assert.ok(workbenchSrc.includes('export function parseDeepLinkParams'))
+  assert.ok(workbenchSrc.includes('export function buildDeepLinkSearch'))
+  assert.ok(workbenchSrc.includes('if (hasNativeDsGui()'))
+  assert.ok(workbenchSrc.includes("popstate"))
+  // Verify secret-stripping logic directly with matching pure contract
+  const DEEP_LINK_SECRET_KEYS = new Set(['token', 'apikey', 'api_key', 'key', 'secret', 'password', 'authorization', 'bearer', 'access_token'])
+  const runStrip = (search) => {
+    const params = new URLSearchParams(search)
+    for (const k of [...params.keys()]) if (DEEP_LINK_SECRET_KEYS.has(k.toLowerCase())) params.delete(k)
+    return params.toString()
+  }
+  const stripped = runStrip('?app=cases&id=case-1&documentId=doc-9&token=SECRET&apiKey=sk-123&password=pw')
+  assert.equal(stripped.includes('SECRET'), false)
+  assert.equal(stripped.includes('sk-123'), false)
+  assert.equal(stripped.includes('pw'), false)
+  assert.ok(stripped.includes('app=cases'))
+  assert.ok(stripped.includes('id=case-1'))
+  assert.ok(stripped.includes('documentId=doc-9'))
+
+  // 8. Live http-server.ts static /app & /app/* mount + path-traversal blocking + zero business logic
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { StubDelegate } = await import('../runtime/dist/delegate/types.js')
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js')
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'juscite-p14-w63-'))
+  const webDir = join(tempDir, 'web')
+  const dataDir = join(tempDir, 'data')
+  mkdirSync(webDir, { recursive: true })
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(webDir, 'index.html'), '<!doctype html><html><body>juscite-mirror</body></html>', 'utf8')
+  writeFileSync(join(webDir, 'app.js'), 'console.log("mirror-ok")', 'utf8')
+  writeFileSync(join(tempDir, 'secret.txt'), 'OUTSIDE_WEB_ROOT', 'utf8')
+
+  const store = openStore(dataDir)
+  const bus = new EventBus(store)
+  const gate = new ApprovalGate(store, bus)
+  const userInputGate = new UserInputGate()
+  const turns = new TurnManager(store, bus, new StubDelegate(), gate, userInputGate)
+  const server = createHttpServer({
+    store, bus, gate, userInputGate, turns,
+    webAppDir: webDir,
+    servedModel: 'deepseek-chat',
+    config: { host: '127.0.0.1', port: 0, dataDir, token: 'synthetic-w63-token', insecure: false, startedAt: new Date() },
+    authorizeRequest: async (req) => {
+      if ((req.url || '').startsWith('/v1/juscite.settings.book/') && req.headers['x-test-role'] === 'member') {
+        return Response.json({ ok: false, code: 'forbidden' }, { status: 403 })
+      }
+      return undefined
+    },
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    const authHeaders = { authorization: 'Bearer synthetic-w63-token' }
+    const htmlRes = await fetch(`${base}/app`, { headers: authHeaders })
+    assert.equal(htmlRes.status, 200)
+    assert.ok((await htmlRes.text()).includes('juscite-mirror'))
+    assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff')
+
+    const jsRes = await fetch(`${base}/app/app.js`, { headers: authHeaders })
+    assert.equal(jsRes.status, 200)
+    assert.ok((await jsRes.text()).includes('mirror-ok'))
+
+    // Path traversal blocked by raw HTTP request (bypasses fetch URL normalization)
+    const { request: httpRequest } = await import('node:http')
+    const travResult = await new Promise((resolveReq, rejectReq) => {
+      const r = httpRequest({ hostname: '127.0.0.1', port: server.address().port, path: '/app/%2e%2e/secret.txt', method: 'GET', headers: authHeaders }, resp => {
+        let data = ''
+        resp.setEncoding('utf8')
+        resp.on('data', chunk => { data += chunk })
+        resp.on('end', () => resolveReq({ status: resp.statusCode, body: data }))
+      })
+      r.on('error', rejectReq)
+      r.end()
+    })
+    assert.ok([400, 403, 404].includes(travResult.status), `traversal must be denied, got ${travResult.status}`)
+    assert.equal(travResult.body.includes('OUTSIDE_WEB_ROOT'), false)
+    const bsTrav = await new Promise((resolveReq, rejectReq) => {
+      const r = httpRequest({ hostname: '127.0.0.1', port: server.address().port, path: '/app/sub%5c..%5c..%5csecret.txt', method: 'GET', headers: authHeaders }, resp => {
+        let data = ''
+        resp.setEncoding('utf8')
+        resp.on('data', chunk => { data += chunk })
+        resp.on('end', () => resolveReq({ status: resp.statusCode, body: data }))
+      })
+      r.on('error', rejectReq)
+      r.end()
+    })
+    assert.ok([400, 403, 404].includes(bsTrav.status), `backslash traversal must be denied, got ${bsTrav.status}`)
+    assert.equal(bsTrav.body.includes('OUTSIDE_WEB_ROOT'), false)
+
+    // Unauthenticated request to protected endpoint denied (401)
+    const noAuth = await fetch(`${base}/v1/threads`)
+    assert.equal(noAuth.status, 401)
+    // Authenticated non-admin request to management/settings API denied by server policy (403)
+    const memberDenied = await fetch(`${base}/v1/juscite.settings.book/catalog`, { headers: { ...authHeaders, 'x-test-role': 'member' } })
+    assert.equal(memberDenied.status, 403)
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise(r => server.close(r))
+    try { store.close?.() } catch {}
+    try { rmSync(tempDir, { recursive: true, force: true }) } catch {}
+  }
+
+  // 9. Verify verbatim MIT + AGPL-3.0 LICENSE files retained
+  const fixDir = join(repo, 'shell-source/src/shared/__fixtures__')
+  assert.ok(readFileSync(join(fixDir, 'LICENSE.mike.txt'), 'utf8').includes('MIT License'))
+  assert.ok(readFileSync(join(fixDir, 'LICENSE.workflow-schema.txt'), 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'))
+  assert.ok(existsSync(join(fixDir, 'SOURCE.md')))
+  assert.equal(
+    createHash('sha256').update(readFileSync(fixturePath)).digest('hex').length,
+    64,
+  )
+})

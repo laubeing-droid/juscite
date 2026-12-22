@@ -36,6 +36,7 @@ import type { Readable } from 'node:stream';
 import type { RuntimeCrashNotice } from '../shared/channels.js';
 import { detectSystemProxy } from './system-proxy.js';
 import { REDACTED_SECRET } from '../shared/secret-redaction.js';
+import { validateBaseUrl, validateModelId } from '../shared/byok-validation.js';
 
 /** Child with piped stdout/stderr and an ignored stdin (matches `spawn` opts). */
 type RuntimeChild = ChildProcessByStdio<null, Readable, Readable>;
@@ -477,6 +478,20 @@ export class RuntimeSupervisor {
       const providerEnv: Record<string, string> = {};
       if (this.options.officePython) providerEnv.JUSCITE_OFFICE_PYTHON = this.options.officePython;
       const prov = this.options.provider();
+      // P14-W63 (A1006 / K0285): Validate non-empty baseUrl/model via shared rules (no org-key fallback).
+      if (prov.baseUrl.trim()) {
+        const urlMode = prov.profileId === 'ollama' ? 'ollama' : 'remote';
+        const urlCheck = validateBaseUrl(prov.baseUrl, urlMode);
+        if (!urlCheck.valid) {
+          throw new Error(`byok_invalid_base_url: ${urlCheck.why}`);
+        }
+      }
+      if (prov.model.trim()) {
+        const modelCheck = validateModelId(prov.model, { provider: prov.profileId });
+        if (!modelCheck.valid) {
+          throw new Error(`byok_invalid_model_id: ${modelCheck.why}`);
+        }
+      }
       providerEnv.JUSCITE_IMAGE_INPUT = prov.imageInput === true ? '1' : '0';
       providerEnv.JUSCITE_API_KEY = prov.baseUrl.trim() ? prov.apiKey || '' : '';
       providerEnv.DEEPSEEK_API_KEY = '';

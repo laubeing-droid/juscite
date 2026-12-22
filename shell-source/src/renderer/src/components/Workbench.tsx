@@ -69,6 +69,41 @@ import { ActivityRail } from './ActivityRail'
 import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 import { retryFailedClientPlugins, type SlotsBootDebug } from '../slots/plugin-client-boot'
+import { hasNativeDsGui } from '../agent/runtime-request'
+
+/** P14-W63 (A0569): Secret parameter names stripped from browser deep-link URLs. */
+const DEEP_LINK_SECRET_KEYS = new Set(['token', 'apikey', 'api_key', 'key', 'secret', 'password', 'authorization', 'bearer', 'access_token'])
+export interface DeepLinkState {
+  app?: string
+  page?: string
+  id?: string
+  documentId?: string
+}
+export function parseDeepLinkParams(search: string): DeepLinkState {
+  const params = new URLSearchParams(search)
+  const clean = (k: string): string | undefined => {
+    const v = params.get(k)?.trim()
+    return v ? v : undefined
+  }
+  return {
+    app: clean('app'),
+    page: clean('page'),
+    id: clean('id'),
+    documentId: clean('documentId'),
+  }
+}
+export function buildDeepLinkSearch(state: DeepLinkState, currentSearch = ''): string {
+  const params = new URLSearchParams(currentSearch)
+  for (const key of [...params.keys()]) {
+    if (DEEP_LINK_SECRET_KEYS.has(key.toLowerCase())) params.delete(key)
+  }
+  for (const [k, v] of [['app', state.app], ['page', state.page], ['id', state.id], ['documentId', state.documentId]] as const) {
+    if (v && v.trim()) params.set(k, v.trim())
+    else params.delete(k)
+  }
+  const serialized = params.toString()
+  return serialized ? '?' + serialized : ''
+}
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
@@ -619,6 +654,40 @@ export function Workbench(): ReactElement {
   const pendingIntent = useChatStore(state => state.pendingIntent)
   const setApplicationPage = useChatStore(state => state.openApplicationPage)
   const applicationPages = useSlotEntries('sidebar.pages')
+  // P14-W63 (A0569): URL state sync runs ONLY in browser mirror mode (never in Electron).
+  useEffect(() => {
+    if (hasNativeDsGui() || typeof window === 'undefined') return
+    const applyFromUrl = () => {
+      const parsed = parseDeepLinkParams(window.location.search)
+      const targetPage = parsed.app || parsed.page
+      if (targetPage) {
+        const payload = {
+          ...(parsed.id ? { caseId: parsed.id, id: parsed.id } : {}),
+          ...(parsed.documentId ? { documentId: parsed.documentId } : {}),
+        }
+        setApplicationPage(targetPage, Object.keys(payload).length > 0 ? payload : undefined)
+      }
+      const sanitized = buildDeepLinkSearch(parsed, window.location.search)
+      if (sanitized !== window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname + sanitized)
+      }
+    }
+    applyFromUrl()
+    window.addEventListener('popstate', applyFromUrl)
+    return () => window.removeEventListener('popstate', applyFromUrl)
+  }, [setApplicationPage])
+  useEffect(() => {
+    if (hasNativeDsGui() || typeof window === 'undefined') return
+    const navObj = navigationTarget && typeof navigationTarget === 'object' ? (navigationTarget as Record<string, unknown>) : {}
+    const nextSearch = buildDeepLinkSearch({
+      app: applicationPage || undefined,
+      id: typeof navObj.caseId === 'string' ? navObj.caseId : (typeof navObj.id === 'string' ? navObj.id : undefined),
+      documentId: typeof navObj.documentId === 'string' ? navObj.documentId : undefined,
+    }, window.location.search)
+    if (nextSearch !== window.location.search) {
+      window.history.pushState(null, '', window.location.pathname + nextSearch)
+    }
+  }, [applicationPage, navigationTarget])
   // P13-W157：插件 boot 失败占位——读现 boot 的 debug 公开字段（__JUSCITE_SLOTS_DEBUG__.failed，
   // 由 plugin-client-boot 具名记账），失败插件在其页面容器位置显示具名占位块与「重载插件」
   // 按钮（retryFailedClientPlugins 沿现 boot 链单体重试，不阻其他插件）；不新增 readiness

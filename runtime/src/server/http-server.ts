@@ -6,7 +6,7 @@ import type { RuntimeEvent } from '../contract/types.js';
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, sep, extname } from 'node:path';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, readBodyWithPolicy, readJsonBody, readRawBody, parseJsonBytes, projectApiError, type BodyReadPolicy, type RouteMatch } from './router.js';
 import { initSseResponse, writeSseEvent } from './sse.js';
@@ -230,6 +230,8 @@ export interface RuntimeContext {
    * serve-entry 注入 DshPluginHost 的窄投影；缺省（in-process stub rig 未接
    * face/清单缺失）= 分派 404、目录无插件段（既有形状零漂移）。 */
   dshPluginApi?: DshPluginApiFace;
+  /** P14-W63 (A0569): 可选浏览器镜像渲染层静态产物目录（仅静态供给，不放业务/分权逻辑）。 */
+  webAppDir?: string;
 }
 
 /** #122 步3/步4：DSH 插件宿主分派面（结构同形定义；G1/G2 记录形状 =
@@ -1027,6 +1029,49 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     const result = effectiveCtx.store.markThread(m.params.id!,body);
     effectiveCtx.bus.emit(m.params.id!, 'thread_updated', {attentionChanged:true});
     return result;
+  });
+
+  // P14-W63 (A0569): Read-only static renderer mount for browser mirror mode (after marks route per SYS-01).
+  // Strictly serves static files from webAppDir with path-traversal protection; zero business/authz logic here.
+  const webAppRoot = (effectiveCtx.webAppDir || process.env.JUSCITE_WEB_APP_DIR || '').trim();
+  const WEB_MIME: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.woff2': 'font/woff2',
+    '.woff': 'font/woff',
+  };
+  const serveWebAsset = async (res: ServerResponse, rawRel: string) => {
+    if (!webAppRoot) { sendJson(res, 404, { code: 'web_app_not_configured', message: '浏览器镜像静态目录未配置' }); return; }
+    const root = resolve(webAppRoot);
+    let rel = rawRel.replace(/^\/+/, '');
+    if (!rel) rel = 'index.html';
+    if (rel.includes('\0') || rel.includes('\\')) { sendJson(res, 400, { code: 'web_path_invalid' }); return; }
+    let decoded: string;
+    try { decoded = decodeURIComponent(rel); } catch { sendJson(res, 400, { code: 'web_path_invalid' }); return; }
+    const target = resolve(root, decoded);
+    if (target !== root && !target.startsWith(root + sep)) { sendJson(res, 403, { code: 'web_path_forbidden' }); return; }
+    try {
+      const content = await readFile(target);
+      res.writeHead(200, {
+        'content-type': WEB_MIME[extname(target).toLowerCase()] || 'application/octet-stream',
+        'x-content-type-options': 'nosniff',
+        'cache-control': decoded === 'index.html' ? 'no-store' : 'public, max-age=300',
+      });
+      res.end(content);
+    } catch {
+      sendJson(res, 404, { code: 'web_asset_not_found' });
+    }
+  };
+  router.get('/app', async (_req, _m, _body, res) => { await serveWebAsset(res, 'index.html'); });
+  router.get('/app/*', async (req, _m, _body, res) => {
+    const pathname = new URL(req.url || '/app/', 'http://127.0.0.1').pathname;
+    await serveWebAsset(res, pathname.slice('/app/'.length));
   });
 
   return createServer((req, res) => {

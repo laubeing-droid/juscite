@@ -6041,3 +6041,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 修改：`plugins/dsh-engine/cases/registry.js`、`plugins/dsh-engine/cases/contacts.js`、`plugins/dsh-engine/cases/workbench.js`、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`、`probes/absorb-P12.suite.mjs`
   - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（经 `build-dsh-client.mjs` 重建，React external）
 - 未验证边界：真实 Electron/EXE 界面五面板走查、历史 9-slot concat / TSX CSS 夹具、真实团队多人 ACL 联调按实际条件如实保留 `NOT_RUN`。
+
+## P14-W63 双端一致与浏览器镜像：BYOK 模型配置校验套件、Web 客户端多端镜像与深链（A1006 / A0569 / K0285，2026-12-23）
+
+- **workflow-schema（AGPL-3.0；按 #60 业主令直接使用，未改标 MIT）**：
+  - 原仓 `LICENSE` 原样保留于 `shell-source/src/shared/__fixtures__/LICENSE.workflow-schema.txt`。
+  - `shell-source/src/shared/byok-validation.ts` ← 适配自 `workflow-schema/packages/client/src/modelCatalog.ts`（`ALLOWED_MODEL_IDS`、`DEFAULT_MODEL_ID`、协议前缀拆分与 ID 校验纯规则；`remote` 模式结构校验 + `local`/`ollama` 显式 loopback 白名单；显式不实现组织键回退）。
+- **mike（MIT）**：
+  - 原仓 `LICENSE` 原样保留于 `shell-source/src/shared/__fixtures__/LICENSE.mike.txt`。
+  - `shell-source/src/shared/__fixtures__/byok-cases.json` ← 原样复制自 `mike/packages/byok-validation/cases.json`（保留全件，6 家 `accountModelProviders` 显式标 `UNSUPPORTED_ACCOUNT_PROVIDERS`）。
+- **court-directory-org（AGPL-3.0，仅行为/路由设计参照，未复制源码）**：
+  - `app.routes.ts` / `modules.ts` 导航单真源与深链/`returnURL` 思路适配进 `shell-source/src/renderer/src/components/Workbench.tsx`（仅浏览器模式启用，过滤密钥参数）、`runtime-request.ts`、`runtime-client.ts`（同源 `fetch`/`EventSource`/HTML `File`/具名 `browser_native_unavailable`）与 `runtime/src/server/http-server.ts`（`marks` 路由后追加静态 `/app`、`/app/*` 供给，防越界，无业务/分权逻辑）。
+- **K0285（仅验收）**：现有 52 家模型服务配置保存/启动通道保持不变，校验只拦截非法输入。
+- 未验证边界：真实 Chrome + Electron 双端同 `caseID` 实机联调、完整 HTTPS 远程部署及逐页插件浏览器镜像挂载均为 `NOT_RUN`。
