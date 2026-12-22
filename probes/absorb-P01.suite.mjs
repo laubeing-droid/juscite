@@ -10386,3 +10386,206 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
     await rig.close();
   }
 })
+
+section('P01-W16', '签署准备：PDF 页面工具栏/重排与签署件批量下载 ZIP', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { computeReorderModalState, reorderWidgets, removeWidgetsForDeletedPage } = await import('../plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' })
+  try {
+    const work = join(rig.root, 'p01-w16')
+    mkdirSync(work, { recursive: true })
+    const pdf3 = join(work, 'three-pages.pdf')
+    const pdfSig = join(work, 'signed-acroform.pdf')
+    const signedA = join(work, 'signed-a.pdf')
+    const certA = join(work, 'cert-a.pdf')
+    const signedB = join(work, 'signed-b.pdf')
+    const certB = join(work, 'cert-b.pdf')
+    const signedNoCert = join(work, 'signed-nocert.pdf')
+
+    // 生成真实合成 3 页 PDF（含中文标识）与含 AcroForm /FT /Sig 的 PDF
+    const mkPdf = spawnSync('py', ['-X', 'utf8', '-c', `
+import sys
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, NameObject, ArrayObject, TextStringObject, NumberObject
+
+def make_3page(path):
+    w = PdfWriter()
+    for i in (1, 2, 3):
+        p = w.add_blank_page(width=595, height=842)
+        p[NameObject('/Note')] = TextStringObject(f'PAGE_{i}_ZH')
+    with open(path, 'wb') as f:
+        w.write(f)
+
+def make_sig_pdf(path):
+    w = PdfWriter()
+    p = w.add_blank_page(width=595, height=842)
+    sig = DictionaryObject({
+        NameObject('/Type'): NameObject('/Annot'),
+        NameObject('/Subtype'): NameObject('/Widget'),
+        NameObject('/FT'): NameObject('/Sig'),
+        NameObject('/T'): TextStringObject('OldDigitalSig1'),
+        NameObject('/Rect'): ArrayObject([NumberObject(10), NumberObject(10), NumberObject(100), NumberObject(40)]),
+    })
+    sig_ref = w._add_object(sig)
+    p[NameObject('/Annots')] = ArrayObject([sig_ref])
+    w._root_object[NameObject('/AcroForm')] = DictionaryObject({
+        NameObject('/Fields'): ArrayObject([sig_ref]),
+        NameObject('/SigFlags'): NumberObject(3),
+    })
+    with open(path, 'wb') as f:
+        w.write(f)
+
+def make_single(path, label):
+    w = PdfWriter()
+    p = w.add_blank_page(width=200, height=200)
+    p[NameObject('/Label')] = TextStringObject(label)
+    with open(path, 'wb') as f:
+        w.write(f)
+
+make_3page(sys.argv[1])
+make_sig_pdf(sys.argv[2])
+make_single(sys.argv[3], 'SIGNED_A')
+make_single(sys.argv[4], 'CERT_A')
+make_single(sys.argv[5], 'SIGNED_B')
+make_single(sys.argv[6], 'CERT_B')
+make_single(sys.argv[7], 'SIGNED_NO_CERT')
+print('PDF_FIXTURES_OK')
+`, pdf3, pdfSig, signedA, certA, signedB, certB, signedNoCert], { encoding: 'utf8' })
+    assert.equal(mkPdf.status, 0, mkPdf.stderr)
+
+    const readPageNotes = (path) => {
+      const r = spawnSync('py', ['-X', 'utf8', '-c', 'import json,sys; from pypdf import PdfReader; reader=PdfReader(sys.argv[1]); print(json.dumps([str(p.get("/Note") or "") for p in reader.pages]))', path], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return JSON.parse(r.stdout)
+    }
+
+    // ===== 1) A0276：3 页 PDF 重排 3-1-2、删原第 1 页、控件同步对应 & 弹层反复开合无错位 =====
+    const orig3Bytes = readFileSync(pdf3)
+    const docCanon = (await rig.api('/documents/create', { title: '签署主文书', kind: '合同', content: 'CANONICAL_DOCX_UNCHANGED' })).document
+    const created1 = await rig.api('/signatures/drafts/create', {
+      documentId: docCanon.id,
+      baseRevision: docCanon.revision,
+      pdfPath: pdf3,
+      widgets: [
+        { signerPtr: 'role-a', placeHolder: [{ id: 'w1', pageNumber: 1 }, { id: 'w2', pageNumber: 2 }] },
+        { signerPtr: 'role-b', placeHolder: [{ id: 'w3', pageNumber: 3 }] },
+      ],
+    })
+    const draftId1 = created1.draft.id
+    // 重排为 3-1-2
+    const reordered = await rig.api('/signatures/drafts/reorder', { id: draftId1, order: [3, 1, 2] })
+    assert.equal(reordered.draft.revision, 2)
+    assert.deepEqual(reordered.draft.page_map, [3, 1, 2])
+    assert.deepEqual(readPageNotes(reordered.draft.pdf_path), ['PAGE_3_ZH', 'PAGE_1_ZH', 'PAGE_2_ZH'], 'PDF 页序必须真实改为 3-1-2')
+    assert.equal(reordered.draft.widgets[0].placeHolder.find((w) => w.id === 'w1').pageNumber, 2, '原第 1 页控件现应在第 2 页')
+    assert.equal(reordered.draft.widgets[0].placeHolder.find((w) => w.id === 'w2').pageNumber, 3, '原第 2 页控件现应在第 3 页')
+    assert.equal(reordered.draft.widgets[1].placeHolder.find((w) => w.id === 'w3').pageNumber, 1, '原第 3 页控件现应在第 1 页')
+
+    // 删除当前第 2 页（即原第 1 页）
+    const deleted = await rig.api('/signatures/drafts/delete-page', { id: draftId1, pageNumber: 2 })
+    assert.equal(deleted.draft.revision, 3)
+    assert.deepEqual(readPageNotes(deleted.draft.pdf_path), ['PAGE_3_ZH', 'PAGE_2_ZH'])
+    assert.equal(deleted.draft.widgets[0].placeHolder.length, 1, '被删页上的控件 w1 应移除')
+    assert.equal(deleted.draft.widgets[0].placeHolder[0].pageNumber, 2, '后续页控件 w2 应由 3 前移到 2')
+    assert.equal(deleted.draft.widgets[1].placeHolder[0].pageNumber, 1, '第 1 页控件 w3 保持在第 1 页')
+    assert.deepEqual(readFileSync(pdf3), orig3Bytes, '原件 PDF 字节永不变')
+
+    // DOCX canonical 不变
+    const canonAfter = (await rig.api(`/documents/get?id=${encodeURIComponent(docCanon.id)}`)).document
+    assert.equal(canonAfter.content, 'CANONICAL_DOCX_UNCHANGED')
+    assert.equal(canonAfter.revision, docCanon.revision)
+
+    // 弹层反复开合取消两次不累积错位
+    const m1 = computeReorderModalState([3, 2])
+    m1.move(0, 1); m1.cancel()
+    assert.deepEqual(m1.workingOrder, [3, 2])
+    const m2 = computeReorderModalState([3, 2])
+    m2.move(0, 1); const committed = m2.commit()
+    assert.deepEqual(committed.nextPageMap, [2, 3])
+    assert.deepEqual(committed.permutation, [2, 1])
+    console.log('[P01-W16] 1) A0276 reorder 3-1-2, delete page, widget sync & modal re-entry PASS')
+
+    // ===== 2) A0276：带 AcroForm 数字签名 PDF 生成待签副本（确认移除旧签名、原件字节不变）=====
+    const origSigBytes = readFileSync(pdfSig)
+    const sigDraft = await rig.api('/signatures/drafts/create', { documentId: 'doc-sig-2', pdfPath: pdfSig })
+    assert.ok(sigDraft.detected.signatureFields.includes('OldDigitalSig1'), '须检出旧数字签名字段')
+    const needConfirm = await rig.request('/signatures/drafts/prepare-copy', { id: sigDraft.draft.id, confirm: false })
+    assert.equal(needConfirm.status, 409)
+    assert.ok(needConfirm.body.removed_fields.includes('OldDigitalSig1'))
+    const prepared = await rig.api('/signatures/drafts/prepare-copy', { id: sigDraft.draft.id, confirm: true })
+    assert.ok(prepared.removed_fields.includes('OldDigitalSig1'))
+    assert.equal(prepared.remainingSignatureFields.length, 0, '待签副本不再含旧数字签名')
+    assert.deepEqual(readFileSync(pdfSig), origSigBytes, '原签名 PDF 字节永存')
+    console.log('[P01-W16] 2) A0276 AcroForm prepare-copy & original preservation PASS')
+
+    // ===== 3) 禁用：已发/已签状态页面工具冻结 =====
+    await rig.api('/signatures/drafts/freeze', { id: draftId1, status: 'sent' })
+    const frozenReorder = await rig.request('/signatures/drafts/reorder', { id: draftId1, order: [2, 1] })
+    assert.equal(frozenReorder.status, 409)
+    assert.equal(frozenReorder.body.code, 'draft_frozen')
+    const frozenDel = await rig.request('/signatures/drafts/delete-page', { id: draftId1, pageNumber: 1 })
+    assert.equal(frozenDel.status, 409)
+    assert.equal(frozenDel.body.code, 'draft_frozen')
+    console.log('[P01-W16] 3) sent/signed draft frozen PASS')
+
+    // ===== 4) A0446：批量下载 ZIP（同名文书各自成目录、默认缺证书 409、PARTIAL、scope=signed 字节一致）=====
+    await rig.api('/signatures/requests/register', { id: 'req-a', documentId: 'd1', documentRevision: 1, title: '同名合同', signedPdfPath: signedA, certificatePdfPath: certA })
+    await rig.api('/signatures/requests/register', { id: 'req-b', documentId: 'd2', documentRevision: 2, title: '同名合同', signedPdfPath: signedB, certificatePdfPath: certB })
+    await rig.api('/signatures/requests/register', { id: 'req-miss', documentId: 'd3', documentRevision: 1, title: '缺证书合同', signedPdfPath: signedNoCert, certificatePdfPath: '' })
+
+    const bothFail = await rig.request('/signatures/download-zip', { requests: ['req-a', 'req-b', 'req-miss'], scope: 'both' })
+    assert.equal(bothFail.status, 409)
+    assert.equal(bothFail.body.code, 'certificates_missing')
+    assert.equal(bothFail.body.missing[0].requestId, 'req-miss')
+
+    const readZipRes = async (bodyObj) => {
+      const resp = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs/signatures/download-zip`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(bodyObj),
+      })
+      const buf = Buffer.from(await resp.arrayBuffer())
+      const zipPath = join(work, `dl-${Math.random().toString(16).slice(2)}.zip`)
+      writeFileSync(zipPath, buf)
+      const py = spawnSync('py', ['-X', 'utf8', '-c', 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n:z.read(n).decode("utf-8") if n=="manifest.json" else z.read(n).hex() for n in z.namelist()}))', zipPath], { encoding: 'utf8' })
+      assert.equal(py.status, 0, py.stderr)
+      return { status: resp.status, exportStatus: resp.headers.get('x-juscite-export-status'), files: JSON.parse(py.stdout) }
+    }
+
+    const bothOk = await readZipRes({ requests: ['req-a', 'req-b'], scope: 'both' })
+    assert.equal(bothOk.status, 200)
+    assert.equal(bothOk.exportStatus, 'complete')
+    const pdfKeys = Object.keys(bothOk.files).filter((k) => k.endsWith('.pdf'))
+    assert.equal(pdfKeys.length, 4, '2 份同名文书各自成目录共 4 个 PDF 不覆盖')
+    assert.equal(bothOk.files['req-a_同名合同/同名合同_signed.pdf'], readFileSync(signedA).toString('hex'))
+    assert.equal(bothOk.files['req-a_同名合同/同名合同_certificate.pdf'], readFileSync(certA).toString('hex'))
+    assert.equal(bothOk.files['req-b_同名合同/同名合同_signed.pdf'], readFileSync(signedB).toString('hex'))
+    assert.equal(bothOk.files['req-b_同名合同/同名合同_certificate.pdf'], readFileSync(certB).toString('hex'))
+
+    const partialOk = await readZipRes({ requests: ['req-a', 'req-miss'], scope: 'both', partial: true })
+    assert.equal(partialOk.status, 200)
+    assert.equal(partialOk.exportStatus, 'PARTIAL')
+    const partialMan = JSON.parse(partialOk.files['manifest.json'])
+    assert.equal(partialMan.status, 'PARTIAL')
+    assert.equal(partialMan.missing[0].requestId, 'req-miss')
+
+    const signedOnly = await readZipRes({ requests: ['req-a', 'req-miss'], scope: 'signed' })
+    assert.equal(signedOnly.status, 200)
+    assert.equal(signedOnly.exportStatus, 'complete')
+    assert.equal(Object.keys(signedOnly.files).filter((k) => k.endsWith('.pdf')).length, 2)
+    console.log('[P01-W16] 4) A0446 batch ZIP download, manifest & byte match PASS')
+
+    // ===== 5) docs/client 构建产物锚点 =====
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const docsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(docsBundle.includes('data-p01-w16-signatures'))
+    assert.ok(docsBundle.includes('data-p01-w16-batch-download'))
+    console.log('[P01-W16] 5) built client bundle anchors PASS')
+    console.log('P01-W16 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

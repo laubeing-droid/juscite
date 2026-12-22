@@ -216,6 +216,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 // 读磁盘——避免 docx.js 被 esbuild 到 probes/out 临时目录时因资产不在 work 目录而 ENOENT。
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
+import { mountSignatures } from './signatures.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -8492,5 +8493,7 @@ export function apply(ctx, config) {
       sourceRevision: body.sourceRevision ?? body.source_revision ?? null,
     })
   })
+  // ── P01-W16（A0276/A0446）：签署准备（PDF 页操作/草稿冻结）与批量下载 ZIP ──
+  mountSignatures(ctx, { db, apiRoute, json, docs, buildZip })
 
 }
