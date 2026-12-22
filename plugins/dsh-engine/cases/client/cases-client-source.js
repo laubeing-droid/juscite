@@ -7340,7 +7340,9 @@
         (report.failed || []).length > 0 && button('重试合并', () => doMerge(false), busy)))
   }
 
-  /* ── P12-W11：全所主数据与利冲五面板（CourtsAdminPanel / ConflictScanPanel / ClientProfileExtraFields / CrossCaseContactSearch / VendorsPanel） ── */
+  import { createContactImportWizard } from './contact-import.js'
+const ContactImportWizard = createContactImportWizard(React)
+/* ── P12-W11：全所主数据与利冲五面板（CourtsAdminPanel / ConflictScanPanel / ClientProfileExtraFields / CrossCaseContactSearch / VendorsPanel） ── */
 
   function CourtsAdminPanel({ api: requestApi } = {}) {
     const call = requestApi || api
@@ -7552,4 +7554,84 @@
       h('ul', null, vendors.map((v) => h('li', { key: v.id }, `${v.name} · ${v.isRetainedClient ? '兼具委托客户' : '仅供应商（非受委托客户）'}`))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel }
+  /* ── P12-W52：演示案件引导卡 / 案件恢复对话框 / 联系人批量导入入口 / OA 导入面板 ── */
+
+  function DemoSeedCard({ api: requestApi, onCreated } = {}) {
+    const call = requestApi || api
+    const [status, setStatus] = useState(null)
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const createDemo = async (confirmRebuild = false) => {
+      setBusy(true); setError('')
+      try {
+        const res = await call('/demo/create', { confirmRebuild })
+        setStatus(res)
+        if (res.caseId) onCreated?.(res)
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-demo-seed-card': true },
+      h('h3', null, '一键体验演示案件（数据为虚构）'),
+      h('p', null, '内置民间借贷纠纷 6 份虚构材料；当事人陈述、文书主张与材料摘录分列，删除后不自动补种。'),
+      button('一键体验演示案件', () => createDemo(false), busy),
+      status?.alreadySeeded && status.state === 'deleted' && button('确认手动重建演示案件', () => createDemo(true), busy),
+      status?.caseId && h('p', { 'data-demo-fictional-badge': true }, `演示案 ${status.caseId}（虚构 · 未核实）`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  function CaseRecoveryDialog({ api: requestApi, caseId, expectedRevision, pickState = null, onRecovered } = {}) {
+    const call = requestApi || api
+    const [dir, setDir] = useState(pickState?.selectedDir || '')
+    const [res, setRes] = useState(null)
+    const [error, setError] = useState(pickState?.error || '')
+    const submit = async (confirm = false) => {
+      setError('')
+      try {
+        const out = await call('/cases/reconnect-dir', { id: caseId, expectedRevision, candidateDir: dir, confirm })
+        setRes(out)
+        if (out.bound) onRecovered?.(out)
+      } catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-case-recovery-dialog': true },
+      h('h3', null, '案件目录恢复对话框'),
+      h('input', { placeholder: '目标目录路径', value: dir, onChange: (e) => setDir(e.target.value), style: control }),
+      button('核对并恢复', () => submit(false), !dir.trim() || Boolean(error && !dir)),
+      res?.unknownOwnership && h('div', { 'data-recovery-warning': true },
+        h('p', null, res.warning),
+        button('确认重建目录骨架（不虚构缺失材料）', () => submit(true))),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  function ContactImportEntry({ api: requestApi, onDone } = {}) {
+    const [open, setOpen] = useState(false)
+    return h('div', { 'data-contact-import-entry': true },
+      button('批量导入联系人', () => setOpen((v) => !v)),
+      open && h(ContactImportWizard, { api: requestApi || api, onDone }))
+  }
+
+  function OaImportPanel({ api: requestApi } = {}) {
+    const call = requestApi || api
+    const [session, setSession] = useState(null)
+    const [error, setError] = useState('')
+    const confirm = async () => {
+      if (!session?.sessionId) return
+      setError('')
+      try { setSession(await call('/oa/confirm', { sessionId: session.sessionId, expectedFileSha: session.fileSha256 })) }
+      catch (e) { setError(e.message) }
+    }
+    const retry = async () => {
+      if (!session?.sessionId) return
+      setError('')
+      try { setSession(await call('/oa/retry', { sessionId: session.sessionId })) }
+      catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-oa-import-panel': true },
+      h('h3', null, '律所 OA 案件/客户批量导入'),
+      h('p', null, '无远端凭据时显示 integration_not_configured，本地 Excel 预览与逐案事务不受阻。'),
+      session && h('div', null,
+        h('p', null, `状态：${session.status} · 成功 ${session.created || 0} / 更新 ${session.updated || 0} / 跳过 ${session.skipped || 0} / 失败 ${session.error || 0} / 取消 ${session.cancelled || 0}`),
+        button('确认导入', confirm),
+        button('重试失败项', retry)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel }

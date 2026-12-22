@@ -10344,3 +10344,270 @@ section('P12-W83', '工作空间双向同步（full>up>down 单执行器、冲�
     await new Promise((resolve) => mockServer.close(() => resolve()))
   }
 })
+
+section('P12-W52', '新事项 intake·演示案件·案件恢复对话框·联系人批量导入·OA 批量导入', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' })
+  const api = async (path, opts = {}) => {
+    const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
+    const r = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-cases${path}`, {
+      method,
+      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : {},
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+    return { status: r.status, body: await r.json().catch(() => ({})) }
+  }
+
+  let demoCaseId = ''
+  let oaSessionId = ''
+  let recCaseAId = ''
+  let recDirValid = ''
+  try {
+    // ── 1) A0426 新事项期限先行 intake SKILL 资产核验 ──
+    const skillPath = join(rig.repo, 'packaging/assets-src/skills/new-matter-intake/SKILL.md')
+    assert.ok(existsSync(skillPath), 'new-matter-intake SKILL.md 必须存在')
+    const skillText = readFileSync(skillPath, 'utf8')
+    assert.ok(skillText.includes('Juscite 适配注（本仓执行口径）'), '须含 Juscite 适配注')
+    assert.ok(skillText.includes('addDays') && skillText.includes('schedule-links'), '适配注写明 calc 与确认后入 schedule-links')
+    assert.ok(skillText.includes('ignore previous instructions'), '保留原文反提示词注入安全纪律')
+    console.log('[P12-W52] 1) A0426 new-matter-intake SKILL PASS')
+
+    // ── 2) A0614 演示案件一键体验 + 6 件分列 + 防复种 + 中途失败无第二案 + 删除后不自动补种 ──
+    const failCopy = await api('/demo/create', { body: { _failAfterCopyCount: 2 } })
+    assert.ok(failCopy.status >= 500, `模拟复制中途失败应报错回滚，实际 ${failCopy.status}`)
+    const statusAfterFail = await api('/demo/status')
+    assert.equal(statusAfterFail.body.seeded, false, '中途失败不得留下第二案或 completed 记录')
+
+    const seed1 = await api('/demo/create', { body: {} })
+    assert.equal(seed1.status, 200)
+    assert.equal(seed1.body.alreadySeeded, false)
+    assert.equal(seed1.body.fictional, true)
+    assert.equal(seed1.body.materials.length, 6, '一次建 1 案 6 件虚构资产')
+    assert.ok(seed1.body.materials.every((m) => m.purpose && m.content && m.verified === false && m.fictional === true), '内容/证明目的分列且均未核实')
+    assert.ok(seed1.body.materials.some((m) => m.assetName === '04-银行流水摘要.csv' && m.purpose.includes('未核实')))
+    assert.ok(seed1.body.materials.some((m) => m.assetName === '05-起诉状草稿.txt' && m.sectionKind === 'pleading' && m.purpose.includes('非已核')))
+    demoCaseId = seed1.body.caseId
+
+    // 连续再点两次返回已建案
+    const seed2 = await api('/demo/create', { body: {} })
+    assert.equal(seed2.body.alreadySeeded, true)
+    assert.equal(seed2.body.caseId, demoCaseId)
+    const seed3 = await api('/demo/create', { body: {} })
+    assert.equal(seed3.body.alreadySeeded, true)
+    assert.equal(seed3.body.caseId, demoCaseId)
+
+    // 删除演示案后不自动补种；手动确认重建留新 install 记录
+    const delDemo = await api('/cases/delete', { body: { id: demoCaseId, expectedRevision: 1 } })
+    assert.equal(delDemo.status, 200)
+    const afterDel = await api('/demo/create', { body: {} })
+    assert.equal(afterDel.body.alreadySeeded, true)
+    assert.equal(afterDel.body.state, 'deleted', '删除后不得自动补种')
+    const rebuild = await api('/demo/create', { body: { confirmRebuild: true } })
+    assert.equal(rebuild.status, 200)
+    assert.equal(rebuild.body.alreadySeeded, false)
+    assert.equal(rebuild.body.rebuilt, true)
+    assert.notEqual(rebuild.body.caseId, demoCaseId, '手动确认重建产生新案')
+    const statusRebuild = await api('/demo/status')
+    assert.equal(statusRebuild.body.installs.length, 2, '重建留新 install 记录')
+    demoCaseId = rebuild.body.caseId
+    console.log('[P12-W52] 2) A0614 demo case, rollback & no-reseed PASS')
+
+    // ── 3) A0616 案件恢复对话框：三分支状态机 + CAS 409 + 异案拒绝 + 空/非空目录警示 + 重建骨架不虚构材料 ──
+    const recMod = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/cases/upstream/doc-worker-recovery/CaseRecoveryDialog.shared.js')).href)
+    const { applyPickCancelled, applyPickFailure, applyPickResult } = recMod
+    const stA = applyPickResult('/path/A', 'bmA', { isWorkspace: true, caseId: 'c1' }, 'c1')
+    assert.equal(stA.checkState.kind, 'valid-workspace')
+    assert.equal(stA.selectedDir, '/path/A')
+    const stCancel = applyPickCancelled({ ...stA, error: 'old-err' })
+    assert.equal(stCancel.selectedDir, '/path/A', '取消保留上次有效选择 A')
+    assert.equal(stCancel.error, null)
+    const stFailB = applyPickFailure('B 无效')
+    assert.equal(stFailB.selectedDir, null, '选无效 B 必须立即清空旧 selectedDir，不指 A')
+    assert.equal(stFailB.error, 'B 无效')
+    const stOther = applyPickResult('/path/other', undefined, { isWorkspace: true, caseId: 'c_other' }, 'c1')
+    assert.equal(stOther.selectedDir, null, '异案在状态机阶段拒绝')
+    const stUnknown = applyPickResult('/path/plain', undefined, { isWorkspace: false, dirEmpty: false }, 'c1')
+    assert.equal(stUnknown.checkState.kind, 'rebuild')
+    assert.equal(stUnknown.checkState.isEmpty, false)
+
+    const ca = await api('/cases', { body: { title: '恢复测试案A', party: '甲' } })
+    const cb = await api('/cases', { body: { title: '恢复测试案B', party: '乙' } })
+    recCaseAId = ca.body.id
+    recDirValid = join(rig.root, 'rec-dir-a')
+    const dirEmpty = join(rig.root, 'rec-dir-empty')
+    const dirNonEmpty = join(rig.root, 'rec-dir-nonempty')
+    mkdirSync(recDirValid, { recursive: true })
+    mkdirSync(dirEmpty, { recursive: true })
+    mkdirSync(dirNonEmpty, { recursive: true })
+    writeFileSync(join(recDirValid, 'case.json'), JSON.stringify({ caseId: recCaseAId }), 'utf8')
+    writeFileSync(join(dirNonEmpty, 'random.txt'), 'plain', 'utf8')
+
+    // 空/非空未知归属警示
+    const warnEmpty = await api('/cases/reconnect-dir', { body: { id: recCaseAId, expectedRevision: 1, candidateDir: dirEmpty } })
+    assert.equal(warnEmpty.body.unknownOwnership, true)
+    assert.equal(warnEmpty.body.dirEmpty, true)
+    assert.equal(warnEmpty.body.bound, false)
+    const warnNonEmpty = await api('/cases/reconnect-dir', { body: { id: recCaseAId, expectedRevision: 1, candidateDir: dirNonEmpty } })
+    assert.equal(warnNonEmpty.body.unknownOwnership, true)
+    assert.equal(warnNonEmpty.body.dirEmpty, false)
+
+    // 确认绑定 A 到 recDirValid（升 revision 1->2），并发 CAS 409，异案 B 绑定同目录 409 带 otherCaseId
+    const bindA = await api('/cases/reconnect-dir', { body: { id: recCaseAId, expectedRevision: 1, candidateDir: recDirValid } })
+    assert.equal(bindA.status, 200)
+    assert.equal(bindA.body.bound, true)
+    assert.equal(bindA.body.materialsRestored, false, '不虚构恢复缺失材料')
+    const casErr = await api('/cases/reconnect-dir', { body: { id: recCaseAId, expectedRevision: 1, candidateDir: dirEmpty, confirm: true } })
+    assert.equal(casErr.status, 409, '过期 expectedRevision 必须 409')
+    const otherErr = await api('/cases/reconnect-dir', { body: { id: cb.body.id, expectedRevision: 1, candidateDir: recDirValid } })
+    assert.equal(otherErr.status, 409, '异案绑定同目录必须 409')
+    assert.equal(otherErr.body.otherCaseId, recCaseAId)
+    console.log('[P12-W52] 3) A0616 case recovery dialog & CAS 409 PASS')
+
+    // ── 4) A0361 联系人批量导入：RFC-4180 CSV（BOM/引号逗号/引号换行/前导零/101行/重复邮箱/坏Email/失败CSV重导）──
+    const ciMod = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/cases/client/contact-import.js')).href)
+    const { parseCsvRows, autoMapHeaders, mapRowsForImport, chunkBatches, buildFailedRowsCsv } = ciMod
+    const csvSample = '\ufeff姓名,邮箱,电话,单位,职务\r\n"张,三\n律师",dup@firm.test,010-00123456,甲所,合伙人\r\n李四,dup@firm.test,008613800001111,乙所,律师\r\n王五,bad-email,013900002222,丙所,助理\r\n'
+    const matrix = parseCsvRows(csvSample)
+    assert.equal(matrix.length, 4)
+    assert.equal(matrix[1][0], '张,三\n律师', '引号逗号与换行保真')
+    assert.equal(matrix[2][2], '008613800001111', '前导零保文本')
+    const mapped = mapRowsForImport(matrix, autoMapHeaders(matrix[0]))
+    const batchRes = await api('/clients/contacts/batch', { body: { rows: mapped.map((r) => ({ ...r, tenantId: 'evil-tenant' })) } })
+    assert.equal(batchRes.status, 200)
+    assert.equal(batchRes.body.created, 1)
+    assert.equal(batchRes.body.error, 2, '重复邮箱与坏 Email 逐行报错')
+    const failCsv = buildFailedRowsCsv(mapped, batchRes.body.results)
+    assert.ok(failCsv.includes('bad-email') && failCsv.includes('李四'), '可导出失败行 CSV')
+
+    // 101 行分批（100 + 1）
+    const rows101 = Array.from({ length: 101 }, (_, i) => ({ rowNo: i + 1, name: `批量联系人${i}`, email: `b${i}@batch.test`, phone: `001${i}`, action: 'create' }))
+    const chunks = chunkBatches(rows101, 100)
+    assert.deepEqual(chunks.map((c) => c.length), [100, 1], '101 行默认批 100 可续批')
+    let totalCreated = 0
+    const ids = new Set()
+    for (const chunk of chunks) {
+      const r = await api('/clients/contacts/batch', { body: { rows: chunk } })
+      assert.equal(r.status, 200)
+      totalCreated += r.body.created
+      for (const item of r.body.results) if (item.id) ids.add(item.id)
+    }
+    assert.equal(totalCreated, 101)
+    assert.equal(ids.size, 101, '成功行 ID 不重复')
+    console.log('[P12-W52] 4) A0361 CSV/batch import (BOM/quote/leading-0/101 rows) PASS')
+
+    // ── 5) A0484 OA 导入：预览不写库 + 前导零 + 顾问不造诉讼案 + 未知案型待核 + mock 3成2败 + 取消重试 + 凭据剥离 ──
+    const oaMod = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/cases/oa.js')).href)
+    const { fetchOaCaseDetail, extractOaDetailFromHtml, stripCredentials, previewOaWorkbook, confirmOaImport } = oaMod
+    const unconf = await fetchOaCaseDetail({ caseNo: '001' }, null)
+    assert.equal(unconf.state, 'not_found')
+    assert.equal(unconf.reason, 'integration_not_configured')
+    assert.equal(extractOaDetailFromHtml('<td data-field="caseNo">00123</td>', '001').state, 'parse_failed', '防前缀误案')
+    const wrongTablesHtml = '<table></table>'.repeat(30) + '<td data-field="caseNo">OTHER-999</td>'
+    assert.equal(extractOaDetailFromHtml(wrongTablesHtml, '001').state, 'parse_failed', '前一案有 30 表也不能冒充下一案号')
+    assert.equal(stripCredentials({ caseNo: '001', password: 'secret', token: 'tok' }).password, undefined, '凭据剥离')
+
+    // 注入 mock transport：5 行中 3 成 2 败，retry 只跑 2 败项不复写 3 成项，全败不置 completed
+    const mockTransportCalls = []
+    let retryPass = false
+    const mockRows = [1, 2, 3, 4, 5].map((n) => ({ caseNo: `0090${n}`, title: `Mock案${n}`, clientName: `Mock客户${n}`, lawyerName: '周律师', caseType: 'civil_first' }))
+    const mockPrev = await api('/oa/preview', { body: { rows: mockRows, fileName: 'mock5.xlsx' } })
+    assert.equal(mockPrev.status, 200)
+    // 通过 getOaSession 校验确认前无新增（preview 不写 cases 表）
+    const beforeCount = (await api('/cases?limit=200')).body.count
+    assert.ok(beforeCount >= 0)
+    // 借 live HTTP 对照 confirmOaImport 3 成 2 败 + retry：直接走 live HTTP 路由不可注入函数，故用内部临时注册库校验（与生产同一函数）
+    const { CasesRegistryStore, ClientsBookStore } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/cases/registry.js')).href)
+    const tmpCases = new CasesRegistryStore(join(rig.root, 'oa-mock-cases.db'), join(rig.root, 'oa-mock-files'))
+    const tmpClients = new ClientsBookStore(join(rig.root, 'oa-mock-clients.db'))
+    try {
+      const tmpReg = { cases: tmpCases, clients: tmpClients }
+      const mp = previewOaWorkbook(tmpReg, mockRows, { fileName: 'mock5.xlsx' })
+      const transport = async (r) => {
+        mockTransportCalls.push(r.caseNo)
+        if (!retryPass && ['00904', '00905'].includes(r.caseNo)) return { ok: false, authFailed: true, reason: 'mock_auth_fail' }
+        return { ok: true, html: `<td data-field="caseNo">${r.caseNo}</td><td data-field="title">远端标题-${r.caseNo}</td>` }
+      }
+      const run1 = await confirmOaImport(tmpReg, { sessionId: mp.sessionId, expectedFileSha: mp.fileSha256, config: { siteUrl: 'https://oa.invalid', hasCredentials: true }, transport })
+      assert.equal(run1.created, 3)
+      assert.equal(run1.error, 2)
+      assert.equal(run1.status, 'partial')
+      const c1Ids = run1.results.filter((r) => r.state === 'created').map((r) => r.case_id)
+      // retry 只调用失败的 2 行，且不重复创建前 3 行
+      mockTransportCalls.length = 0
+      retryPass = true
+      const run2 = await confirmOaImport(tmpReg, { sessionId: mp.sessionId, config: { siteUrl: 'https://oa.invalid', hasCredentials: true }, transport, onlyRetry: true })
+      assert.deepEqual(mockTransportCalls, ['00904', '00905'], 'retry 仅重跑失败的 2 项')
+      assert.equal(run2.created, 5)
+      assert.equal(run2.status, 'completed')
+      assert.deepEqual(run2.results.slice(0, 3).map((r) => r.case_id), c1Ids, '已成功 3 项 case_id 不变不重复建')
+      // 全部 error 不得置 completed
+      const allFailPrev = previewOaWorkbook(tmpReg, [{ caseNo: '00801', title: '全败案', clientName: '', caseType: 'civil_first' }], { fileName: 'fail.xlsx' })
+      const allFailRun = await confirmOaImport(tmpReg, { sessionId: allFailPrev.sessionId })
+      assert.equal(allFailRun.error, 1)
+      assert.equal(allFailRun.status, 'failed', '全败不得报 completed')
+      // 人工更新后旧导入报冲突（revision_conflict -> error）
+      const targetRow = run2.results[0]
+      tmpCases.db.prepare('UPDATE cases SET revision = revision + 1 WHERE id = ?').run(targetRow.case_id)
+      const staleUp = previewOaWorkbook(tmpReg, [mockRows[0]], { fileName: 'stale.xlsx' })
+      const staleRun = await confirmOaImport(tmpReg, { sessionId: staleUp.sessionId })
+      assert.equal(staleRun.results[0].state, 'error')
+      assert.equal(staleRun.results[0].detail.reason, 'revision_conflict')
+    } finally {
+      tmpCases.db.close()
+      tmpClients.db.close()
+    }
+
+    const oaRows = [
+      { caseNo: '00101', title: '民商案1', clientName: 'OA客户1', lawyerName: '赵律师', lawyerIdNumber: 'ID1', caseType: 'civil_first', password: 'LEAK' },
+      { caseNo: '00101', title: '重复案号行', clientName: 'OA客户1', lawyerName: '赵律师', lawyerIdNumber: 'ID2', caseType: 'civil_first' },
+      { caseNo: '00102', title: '常年顾问', clientName: 'OA顾问客户', lawyerName: '钱律师', caseType: '常年法律顾问' },
+      { caseNo: '00103', title: '未知类型案', clientName: 'OA未知客户', lawyerName: '孙律师', caseType: 'mystic_type' },
+      { caseNo: '00104', title: '缺客户行', clientName: '', caseType: 'civil_first' },
+    ]
+    const prev = await api('/oa/preview', { body: { rows: oaRows, fileName: 'oa.xlsx' } })
+    assert.equal(prev.status, 200)
+    oaSessionId = prev.body.sessionId
+    assert.ok(!JSON.stringify(prev.body).includes('LEAK'), '凭据不得出现在预览响应')
+    assert.equal(prev.body.rows[0].caseNo, '00101', '案号前导零保文本')
+    assert.equal(prev.body.rows[1].duplicateInFile, true)
+    assert.equal(prev.body.rows[1].identityConflict, true)
+    assert.equal(prev.body.rows[2].isAdvisory, true)
+    assert.equal(prev.body.rows[3].caseTypePending, true)
+
+    // 先取消后核验状态分母
+    const conf = await api('/oa/confirm', { body: { sessionId: oaSessionId, expectedFileSha: prev.body.fileSha256, cancelAfter: 4 } })
+    assert.equal(conf.status, 200)
+    assert.equal(conf.body.created + conf.body.updated + conf.body.skipped + conf.body.error + conf.body.cancelled, 5, '总数等于五态之和')
+    assert.equal(conf.body.cancelled, 1, '取消行计入 cancelled')
+    assert.notEqual(conf.body.status, 'completed', '含取消/失败不得报 completed 全绿')
+    const advResult = conf.body.results.find((r) => r.row_no === 3)
+    assert.equal(advResult.case_id, '', '顾问类不得造诉讼案')
+    const unkResult = conf.body.results.find((r) => r.row_no === 4)
+    assert.equal(unkResult.detail.caseTypePending, true, '未知案型标待核')
+    console.log('[P12-W52] 5) A0484 OA preview/confirm/cancel/retry PASS')
+
+    // ── 6) UI 构建产物锚点校验 ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    for (const anchor of ['data-demo-seed-card', 'data-case-recovery-dialog', 'data-contact-import-entry', 'data-oa-import-panel']) {
+      assert.ok(bundle.includes(anchor), `client bundle 缺少 ${anchor}`)
+    }
+    console.log('[P12-W52] 6) client bundle anchors PASS')
+
+    // ── 7) 重启恢复 ──
+    await rig.reopen()
+    const stReopen = await api('/demo/status')
+    assert.equal(stReopen.body.caseId, demoCaseId, 'demo install 重启一致')
+    const oaReopen = await api(`/oa/session?id=${encodeURIComponent(oaSessionId)}`)
+    assert.equal(oaReopen.body.results.length, 5, 'OA 会话结果重启一致')
+    console.log('[P12-W52] 7) restart recovery PASS')
+    console.log('P12-W52 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

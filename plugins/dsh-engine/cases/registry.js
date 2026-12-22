@@ -970,6 +970,8 @@ export class CasesRegistryStore {
       purge_after: 'INTEGER',
       previous_status: "TEXT NOT NULL DEFAULT ''",
     })) if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${ddl}`)
+    // P12-W52 A0616：可选恢复目录绑定列（reconnectCaseDirectory）。
+    if (!caseColumns.has('recovery_dir')) this.db.exec('ALTER TABLE cases ADD COLUMN recovery_dir TEXT')
     // P13-W17 K0173（主审改口 2026-12-10）：日志版本与材料账落本库两张新表
     //（不改 cases/notes.js、不动 notes 主档表结构；解绑只删本表行，不动证据面）。
     this.db.exec(`
@@ -2188,8 +2190,82 @@ export class CasesRegistryStore {
   // ---- 案件文件区 ----
 
   caseDir(id) {
+    try {
+      const row = this.db.prepare('SELECT recovery_dir FROM cases WHERE id = ?').get(id)
+      if (row?.recovery_dir) return String(row.recovery_dir)
+    } catch {}
     if (!this.caseRoot) return null
     return join(this.caseRoot, id)
+  }
+
+  /**
+   * P12-W52（A0616）：案件目录恢复重连（CAS expectedRevision + 异案 409 拒绝 + 未知归属显式确认重建骨架）。
+   */
+  reconnectCaseDirectory(id, expectedRevision, candidateDir, { confirm = false } = {}) {
+    const dir = String(candidateDir ?? '').trim()
+    if (!dir) throw new NamedApiError('validation_error', '请选择有效目录', 400)
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+      throw new NamedApiError('recovery_dir_invalid', `目录不存在或不可读取：${dir}`, 400)
+    }
+    return this.mutateCase(id, expectedRevision, () => {
+      const resolvedDir = resolve(dir)
+      const owner = this.db.prepare('SELECT id FROM cases WHERE recovery_dir = ? AND id <> ?').get(resolvedDir, id)
+      if (owner) {
+        throw new NamedApiError('recovery_dir_owned_by_other', `该目录已绑定至其他案件（${owner.id}），拒绝关联`, 409, { otherCaseId: owner.id })
+      }
+      const metaPath = join(resolvedDir, 'case.json')
+      let isKnownSame = false
+      let unknownOwnership = false
+      let dirEmpty = false
+      try {
+        dirEmpty = readdirSync(resolvedDir).length === 0
+      } catch {
+        dirEmpty = false
+      }
+      if (existsSync(metaPath)) {
+        try {
+          const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
+          if (meta?.caseId && meta.caseId !== id) {
+            throw new NamedApiError('recovery_dir_mismatch', `目录内 case.json 属于案件 ${meta.caseId}，与当前案件不符`, 409, { otherCaseId: meta.caseId })
+          }
+          if (meta?.caseId === id) isKnownSame = true
+          else unknownOwnership = true
+        } catch (err) {
+          if (err instanceof NamedApiError) throw err
+          unknownOwnership = true
+        }
+      } else {
+        unknownOwnership = true
+      }
+
+      if (unknownOwnership && confirm !== true) {
+        return {
+          bound: false,
+          unknownOwnership: true,
+          dirEmpty,
+          warning: dirEmpty
+            ? '所选目录为空目录，无法确认归属；确认后仅重建四子目录骨架，不虚构历史材料。'
+            : '所选目录为非空普通目录且归属未知，请显式确认后才绑定并补建四子目录骨架。',
+        }
+      }
+
+      for (const sub of CASE_DIR_SUBDIRS) {
+        mkdirSync(join(resolvedDir, sub), { recursive: true })
+      }
+      this.db.prepare('UPDATE cases SET recovery_dir = ?, updated_at = ?, revision = revision + 1 WHERE id = ?')
+        .run(resolvedDir, Date.now(), id)
+      this.appendAudit('case.recovery.bind', id, { candidateDir: resolvedDir, unknownOwnership, dirEmpty, isKnownSame })
+      const updated = this.get(id)
+      return {
+        bound: true,
+        caseId: id,
+        recoveryDir: resolvedDir,
+        revision: updated.revision,
+        unknownOwnership,
+        dirEmpty,
+        materialsRestored: false,
+      }
+    })
   }
 
   ensureCaseDir(id) {
@@ -3219,6 +3295,14 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const row = cases.resolveConflict(b.id,b.conclusion===undefined?undefined:{conclusion:b.conclusion,note:b.note,reviewer:access.team?access.state().actor.principalId:b.reviewer,expectedRevision:b.expectedRevision})
     if (!row) throw new NamedApiError('not_found', `conflict check not found: ${b.id}`, 404)
     return row
+  })
+
+  regRoute('/cases/reconnect-dir', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'reconnect-dir needs a string id')
+    }
+    return cases.reconnectCaseDirectory(assertSafeCaseId(b.id), b.expectedRevision, b.candidateDir, { confirm: b.confirm === true })
   })
 
   // P12-W11 (A0358): 全所跨案利冲扫描路由（覆盖在办/归档/隔离案，隔离命中默认 masked+计数）。

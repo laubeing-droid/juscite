@@ -202,6 +202,70 @@ export function mountContacts(ctx,{cases,clients}) {
     const normalized=normalizeEmailHint(input.contact)
     return{normalized,duplicate:usedByOtherEmail(normalized,input.excludeId,await scope(request))}
   })
+  // P12-W52（A0361）：联系人批量导入（单批事务、中文/英文表头映射后提交、忽略伪 tenantId、逐行 created/updated/skipped/error）。
+  route('contacts/batch',['POST'],async request=>{
+    let input;try{input=await request.json()}catch(error){if(error instanceof SyntaxError)throw invalid('JSON请求格式错误');throw error}
+    const rows=Array.isArray(input?.rows)?input.rows:null
+    if(!rows)throw invalid('批量导入须提供 rows 数组')
+    const emailRe=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+    const results=[]
+    let created=0,updated=0,skipped=0,errorCount=0
+    const seenEmailsInBatch=new Set()
+    const existingEmails=new Set()
+    for(const r of clients.db.prepare('SELECT id, contact, profile_json FROM client').all()){
+      const cMail=normalizeEmailHint(r.contact)
+      if(cMail)existingEmails.add(cMail)
+      try{
+        const pMail=normalizeEmailHint(JSON.parse(r.profile_json||'{}').email)
+        if(pMail)existingEmails.add(pMail)
+      }catch{}
+    }
+    const db=clients.db
+    const tx=!db.isTransaction
+    if(tx)db.exec('BEGIN IMMEDIATE')
+    try{
+      for(let i=0;i<rows.length;i++){
+        const raw=rows[i]||{}
+        const rowNo=Number.isSafeInteger(raw.rowNo)?raw.rowNo:i+1
+        // 严禁信任客户端传入的任何 tenantId / orgId 字段
+        const action=['create','update','skip'].includes(raw.action)?raw.action:'create'
+        if(action==='skip'){
+          skipped++;results.push({rowNo,status:'skipped'});continue
+        }
+        const name=String(raw.name??'').trim()
+        const email=String(raw.email??'').trim()
+        const phone=String(raw.phone??'').trim()
+        const org=String(raw.org??raw.organization??'').trim()
+        const title=String(raw.title??raw.position??'').trim()
+        if(!name){errorCount++;results.push({rowNo,status:'error',field:'name',error:'姓名必填'});continue}
+        if(email&&!emailRe.test(email)){errorCount++;results.push({rowNo,status:'error',field:'email',error:'邮箱格式无效'});continue}
+        const normEmail=email.toLowerCase()
+        if(action==='update'){
+          if(!raw.clientId||!Number.isSafeInteger(raw.expectedRevision)){
+            errorCount++;results.push({rowNo,status:'error',field:'clientId',error:'更新需提供 clientId 与 expectedRevision'});continue
+          }
+          try{
+            const up=clients.update(String(raw.clientId),{name,contact:email||phone||null,profile:{email,phone,organization:org,position:title}},raw.expectedRevision)
+            if(!up){errorCount++;results.push({rowNo,status:'error',field:'clientId',error:'主体不存在'});continue}
+            updated++;results.push({rowNo,status:'updated',id:up.id})
+          }catch(e){errorCount++;results.push({rowNo,status:'error',field:'revision',error:e.message})}
+          continue
+        }
+        if(normEmail&&(existingEmails.has(normEmail)||seenEmailsInBatch.has(normEmail))){
+          errorCount++;results.push({rowNo,status:'error',field:'email',error:`重复邮箱：${email}`});continue
+        }
+        const rec=clients.create({name,contact:email||phone||null,profile:{email,phone,organization:org,position:title}})
+        if(normEmail)seenEmailsInBatch.add(normEmail)
+        created++;results.push({rowNo,status:'created',id:rec.id})
+      }
+      if(tx)db.exec('COMMIT')
+    }catch(err){
+      if(tx&&db.isTransaction){try{db.exec('ROLLBACK')}catch{}}
+      return{results:rows.map((r,i)=>({rowNo:Number.isSafeInteger(r?.rowNo)?r.rowNo:i+1,status:'error',error:'batch_rolled_back'})),created:0,updated:0,skipped:0,error:rows.length,rolledBack:true}
+    }
+    cases.appendAudit?.('clients.batch-import',null,{counts:{created,updated,skipped,error:errorCount},total:rows.length})
+    return{results,created,updated,skipped,error:errorCount,total:rows.length}
+  })
   ensureContactMigrationColumns(clients.db)
 }
 

@@ -98,6 +98,8 @@ import { mountCaseFolders } from './folders.js'
 import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace, businessRequest } from './leads.js'
 import { mountCourts } from './courts.js'
+import { mountDemo } from './demo.js'
+import { mountOa } from './oa.js'
 // P10-W04（A1050 主项）：严格分析选料装配叶子（独占文件）与注入扫描/数据
 // 投影标记（analysis.js 本包追加的两个纯函数）。
 import { createSelectedMaterials } from './selected-materials.js'
@@ -363,6 +365,10 @@ export function apply(ctx, config) {
   mountTagging(ctx, registry)
   mountCaseBundle(ctx, registry, { evidenceStore, materials, evPaths })
   mountCourts(ctx, registry)
+  mountDemo(ctx, registry)
+  mountOa(ctx, registry, {
+    conflictScan: (q) => registry.cases.scanFirmConflicts({ queries: [q], scope: 'all', roster: registry.clients.list({ limit: 500 }) }),
+  })
   apiRoute('/workbench/workspace-root',['GET'],async request=>{
     const id=new URL(request.url).searchParams.get('id')
     return registry.access.asActor(request.signal,async()=>{

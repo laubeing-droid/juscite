@@ -6125,3 +6125,17 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 清理死声明（`D001`）：删除 `shell-source/src/shared/channels.ts`、`shell-source/src/preload/index.ts`、`shell-source/src/shared/ds-gui-api.ts` 中的 `data-compliance:install` / `installDataCompliance`。
   - 修改 `probes/absorb-P10.suite.mjs`（末尾追加 `section('P10-W05', ...)`）。
 - **未验证边界**：真实 Electron/EXE 界面打开与启停、`U0137` 安装/卸载/升级保留 Windows 实机包验证、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 AGPL-3.0 发布前法务核查均如实记 `NOT_RUN`。
+
+## P12-W52 新事项 intake·演示案件·案件恢复对话框·联系人批量导入·OA 批量导入（2026-12-23）
+
+- 角色与成员：A0426（主项）、A0361、A0484、A0614、A0616（并入差异）；共享组 P12，拥有者 cases。
+- 来源与许可（按业主口径 #60 如实保留，**不得重新标注为 MIT**）：
+  - **mike-workflows**（**MIT**）：`assistant-workflows/finnish-law-pack/new-matter-intake/SKILL.md` 原文复制到 `packaging/assets-src/skills/new-matter-intake/SKILL.md`（仅末尾追加 `## Juscite 适配注（本仓执行口径）` 三行），附 `LICENSE.txt`（如源根存在）与 `SOURCE.md`。
+  - **juscite-doc-worker-261205-v1.3.7**（**NONE / 无许可文件，未授予复制权**）：六份虚构演示材料复制到 `plugins/dsh-engine/cases/assets/demo-case/演示案件-民间借贷纠纷/`，`CaseRecoveryDialog.shared.js` 复制到 `plugins/dsh-engine/cases/upstream/doc-worker-recovery/`，两目录均附 `SOURCE.md` 如实注明 `NONE`；新建 `plugins/dsh-engine/cases/demo.js`（`demo_installs`/`demo_materials` 与只回滚本次目录算法）并在 `registry.js` 实现 `recovery_dir` 列与 `reconnectCaseDirectory`。
+  - **element-templatesHybridSystem**（**MIT**）：`case_import_service.py`/`client_import_service.py` 与仓库根 `LICENSE` 留存于 `plugins/dsh-engine/cases/upstream/element-templates-oa/`；在 `plugins/dsh-engine/cases/oa.js` 转为 Node.js ESM + SQLite 逐案事务（`oa_import_sessions`/`oa_import_results`/`oa_external_links`）。
+  - **esign**（**AGPL-3.0**，仅引用设计、未复制源码）：参考 `ImportContact.jsx` 的预览/映射/分批提交语义，在 `cases/client/contact-import.js` 实现零外部依赖 RFC-4180 CSV 解析器（BOM/引号逗号/引号换行/前导零文本）与 `ContactImportWizard`，在 `cases/contacts.js` 追加 `POST /clients/contacts/batch`。
+- 本包改动文件：
+  - 新增：`packaging/assets-src/skills/new-matter-intake/{SKILL.md,SOURCE.md}`、`plugins/dsh-engine/cases/demo.js`、`plugins/dsh-engine/cases/oa.js`、`plugins/dsh-engine/cases/client/contact-import.js`、`plugins/dsh-engine/cases/assets/demo-case/演示案件-民间借贷纠纷/**`、`plugins/dsh-engine/cases/upstream/{doc-worker-recovery,element-templates-oa}/**`
+  - 修改：`plugins/dsh-engine/cases/registry.js`、`plugins/dsh-engine/cases/contacts.js`、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`、`probes/absorb-P12.suite.mjs`
+  - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（经 `build-dsh-client.mjs` 重建，React external）
+- 未验证边界：真实 Electron/EXE 四组件界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实远端 OA 站点抓取与 Playwright 登录兜底（本地未配凭据时明确返回 `integration_not_configured`）、`doc-worker` 无许可文件对外分发前法务核查照实保留 `NOT_RUN`。

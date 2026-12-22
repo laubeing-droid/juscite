@@ -29590,12 +29590,15 @@ __export(cases_client_source_exports, {
   BundleMergeDialog: () => BundleMergeDialog,
   CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
+  CaseRecoveryDialog: () => CaseRecoveryDialog,
   ClientProfileExtraFields: () => ClientProfileExtraFields,
   ClosingPanel: () => ClosingPanel,
   ConflictScanPanel: () => ConflictScanPanel,
+  ContactImportEntry: () => ContactImportEntry,
   ContractsTab: () => ContractsTab,
   CourtsAdminPanel: () => CourtsAdminPanel,
   CrossCaseContactSearch: () => CrossCaseContactSearch,
+  DemoSeedCard: () => DemoSeedCard,
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
@@ -29603,6 +29606,7 @@ __export(cases_client_source_exports, {
   IntentSuggestBar: () => IntentSuggestBar,
   MaterialsTab: () => MaterialsTab,
   MatterGatePanel: () => MatterGatePanel,
+  OaImportPanel: () => OaImportPanel,
   PreparationChecklist: () => PreparationChecklist,
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
@@ -76947,6 +76951,149 @@ function LayoutEditor({ caseId, api: api2, apply }) {
   );
 }
 
+// plugins/dsh-engine/cases/client/contact-import.js
+init_define_import_meta_env();
+var HEADER_ALIASES = {
+  name: ["name", "\u59D3\u540D", "\u540D\u79F0", "\u8054\u7CFB\u4EBA"],
+  email: ["email", "\u90AE\u7BB1", "\u7535\u5B50\u90AE\u7BB1", "e-mail"],
+  phone: ["phone", "\u7535\u8BDD", "\u624B\u673A\u53F7", "\u8054\u7CFB\u7535\u8BDD", "mobile"],
+  org: ["org", "organization", "\u5355\u4F4D", "\u516C\u53F8", "\u5DE5\u4F5C\u5355\u4F4D"],
+  title: ["title", "position", "\u804C\u52A1", "\u804C\u4F4D"]
+};
+function parseCsvRows(rawText) {
+  const text = String(rawText ?? "").replace(/^\ufeff/, "");
+  const rows = [];
+  let row10 = [];
+  let field5 = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field5 += '"';
+          i += 1;
+        } else inQuotes = false;
+      } else {
+        field5 += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row10.push(field5);
+      field5 = "";
+    } else if (ch === "\r") {
+      if (text[i + 1] === "\n") i += 1;
+      row10.push(field5);
+      rows.push(row10);
+      row10 = [];
+      field5 = "";
+    } else if (ch === "\n") {
+      row10.push(field5);
+      rows.push(row10);
+      row10 = [];
+      field5 = "";
+    } else {
+      field5 += ch;
+    }
+  }
+  if (field5 !== "" || row10.length > 0) {
+    row10.push(field5);
+    rows.push(row10);
+  }
+  return rows.filter((r) => r.some((cell) => String(cell).trim() !== ""));
+}
+function autoMapHeaders(headerRow = []) {
+  const mapping = {};
+  headerRow.forEach((raw, idx) => {
+    const norm = String(raw ?? "").trim().toLowerCase();
+    for (const [target, aliases] of Object.entries(HEADER_ALIASES)) {
+      if (mapping[target] === void 0 && aliases.includes(norm)) mapping[target] = idx;
+    }
+  });
+  return mapping;
+}
+function mapRowsForImport(matrix = [], mapping = {}) {
+  const dataRows = matrix.slice(1);
+  return dataRows.map((cells, idx) => ({
+    rowNo: idx + 2,
+    // 真实源行号（含表头第 1 行）
+    name: mapping.name !== void 0 ? String(cells[mapping.name] ?? "") : "",
+    email: mapping.email !== void 0 ? String(cells[mapping.email] ?? "") : "",
+    phone: mapping.phone !== void 0 ? String(cells[mapping.phone] ?? "") : "",
+    org: mapping.org !== void 0 ? String(cells[mapping.org] ?? "") : "",
+    title: mapping.title !== void 0 ? String(cells[mapping.title] ?? "") : "",
+    action: "create"
+  }));
+}
+function chunkBatches(items = [], size2 = 100) {
+  const step = Math.max(1, Number(size2) || 100);
+  const out = [];
+  for (let i = 0; i < items.length; i += step) out.push(items.slice(i, i + step));
+  return out;
+}
+function createContactImportWizard(React22) {
+  const h23 = React22.createElement;
+  return function ContactImportWizard2({ api: api2, onDone } = {}) {
+    const [csvText, setCsvText] = React22.useState("");
+    const [preview, setPreview] = React22.useState([]);
+    const [progress, setProgress] = React22.useState("");
+    const [report, setReport] = React22.useState(null);
+    const [error, setError] = React22.useState("");
+    const doPreview = () => {
+      setError("");
+      setReport(null);
+      const matrix = parseCsvRows(csvText);
+      if (matrix.length < 2) {
+        setError("\u9700\u8981\u8868\u5934\u4E0E\u81F3\u5C11\u4E00\u884C\u6570\u636E");
+        return;
+      }
+      const map = autoMapHeaders(matrix[0]);
+      if (map.name === void 0) {
+        setError("\u7F3A\u5C11\u5FC5\u586B\u5217\uFF1A\u59D3\u540D / Name");
+        return;
+      }
+      setPreview(mapRowsForImport(matrix, map));
+    };
+    const doSubmit = async () => {
+      if (!api2) return;
+      setError("");
+      const batches = chunkBatches(preview, 100);
+      const allResults = [];
+      let created = 0, updated = 0, skipped = 0, errCnt = 0;
+      for (let i = 0; i < batches.length; i += 1) {
+        setProgress(`\u7B2C ${i + 1} \u6279 / \u5171 ${batches.length} \u6279`);
+        const res = await api2("/clients/contacts/batch", { rows: batches[i] });
+        allResults.push(...res.results || []);
+        created += Number(res.created || 0);
+        updated += Number(res.updated || 0);
+        skipped += Number(res.skipped || 0);
+        errCnt += Number(res.error || 0);
+      }
+      const finalReport = { results: allResults, created, updated, skipped, error: errCnt };
+      setReport(finalReport);
+      setProgress("");
+      onDone?.(finalReport);
+    };
+    return h23(
+      "section",
+      { "data-contact-import-wizard": true },
+      h23("h3", null, "\u8054\u7CFB\u4EBA\u6279\u91CF\u5BFC\u5165\uFF08CSV / XLSX\uFF09"),
+      h23("textarea", { placeholder: "\u7C98\u8D34 CSV \u5185\u5BB9\uFF08\u652F\u6301\u4E2D\u6587\u8868\u5934\u3001\u5F15\u53F7\u6362\u884C\u3001\u524D\u5BFC\u96F6\u6587\u672C\uFF09", value: csvText, onChange: (e) => setCsvText(e.target.value), style: { width: "100%", minHeight: 80 } }),
+      h23(
+        "div",
+        { style: { display: "flex", gap: 8, margin: "8px 0" } },
+        h23("button", { type: "button", onClick: doPreview }, "\u9884\u89C8\u6620\u5C04"),
+        h23("button", { type: "button", disabled: !preview.length, onClick: doSubmit }, "\u5206\u6279\u63D0\u4EA4\uFF08\u6BCF\u6279 100 \u884C\uFF09")
+      ),
+      progress && h23("p", null, progress),
+      error && h23("p", { role: "alert" }, error),
+      preview.length > 0 && h23("p", null, `\u5F85\u5BFC\u5165\u9884\u89C8 ${preview.length} \u884C`),
+      report && h23("p", { "data-contact-import-report": true }, `\u6210\u529F\u65B0\u5EFA ${report.created} \xB7 \u66F4\u65B0 ${report.updated} \xB7 \u8DF3\u8FC7 ${report.skipped} \xB7 \u5931\u8D25 ${report.error}`)
+    );
+  };
+}
+
 // plugins/dsh-engine/cases/client/cases-client-source.js
 var React21 = require("react");
 var h22 = React21.createElement;
@@ -90609,6 +90756,7 @@ function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
     )
   );
 }
+var ContactImportWizard = createContactImportWizard(React21);
 function CourtsAdminPanel({ api: requestApi } = {}) {
   const call = requestApi || api;
   const [courts, setCourts] = useState22([]);
@@ -90931,6 +91079,110 @@ function VendorsPanel({ api: requestApi } = {}) {
     ),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error),
     h22("ul", null, vendors.map((v) => h22("li", { key: v.id }, `${v.name} \xB7 ${v.isRetainedClient ? "\u517C\u5177\u59D4\u6258\u5BA2\u6237" : "\u4EC5\u4F9B\u5E94\u5546\uFF08\u975E\u53D7\u59D4\u6258\u5BA2\u6237\uFF09"}`)))
+  );
+}
+function DemoSeedCard({ api: requestApi, onCreated } = {}) {
+  const call = requestApi || api;
+  const [status, setStatus] = useState22(null);
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const createDemo = async (confirmRebuild = false) => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await call("/demo/create", { confirmRebuild });
+      setStatus(res);
+      if (res.caseId) onCreated?.(res);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-demo-seed-card": true },
+    h22("h3", null, "\u4E00\u952E\u4F53\u9A8C\u6F14\u793A\u6848\u4EF6\uFF08\u6570\u636E\u4E3A\u865A\u6784\uFF09"),
+    h22("p", null, "\u5185\u7F6E\u6C11\u95F4\u501F\u8D37\u7EA0\u7EB7 6 \u4EFD\u865A\u6784\u6750\u6599\uFF1B\u5F53\u4E8B\u4EBA\u9648\u8FF0\u3001\u6587\u4E66\u4E3B\u5F20\u4E0E\u6750\u6599\u6458\u5F55\u5206\u5217\uFF0C\u5220\u9664\u540E\u4E0D\u81EA\u52A8\u8865\u79CD\u3002"),
+    button8("\u4E00\u952E\u4F53\u9A8C\u6F14\u793A\u6848\u4EF6", () => createDemo(false), busy),
+    status?.alreadySeeded && status.state === "deleted" && button8("\u786E\u8BA4\u624B\u52A8\u91CD\u5EFA\u6F14\u793A\u6848\u4EF6", () => createDemo(true), busy),
+    status?.caseId && h22("p", { "data-demo-fictional-badge": true }, `\u6F14\u793A\u6848 ${status.caseId}\uFF08\u865A\u6784 \xB7 \u672A\u6838\u5B9E\uFF09`),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function CaseRecoveryDialog({ api: requestApi, caseId, expectedRevision, pickState = null, onRecovered } = {}) {
+  const call = requestApi || api;
+  const [dir, setDir] = useState22(pickState?.selectedDir || "");
+  const [res, setRes] = useState22(null);
+  const [error, setError] = useState22(pickState?.error || "");
+  const submit = async (confirm2 = false) => {
+    setError("");
+    try {
+      const out = await call("/cases/reconnect-dir", { id: caseId, expectedRevision, candidateDir: dir, confirm: confirm2 });
+      setRes(out);
+      if (out.bound) onRecovered?.(out);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-case-recovery-dialog": true },
+    h22("h3", null, "\u6848\u4EF6\u76EE\u5F55\u6062\u590D\u5BF9\u8BDD\u6846"),
+    h22("input", { placeholder: "\u76EE\u6807\u76EE\u5F55\u8DEF\u5F84", value: dir, onChange: (e) => setDir(e.target.value), style: control2 }),
+    button8("\u6838\u5BF9\u5E76\u6062\u590D", () => submit(false), !dir.trim() || Boolean(error && !dir)),
+    res?.unknownOwnership && h22(
+      "div",
+      { "data-recovery-warning": true },
+      h22("p", null, res.warning),
+      button8("\u786E\u8BA4\u91CD\u5EFA\u76EE\u5F55\u9AA8\u67B6\uFF08\u4E0D\u865A\u6784\u7F3A\u5931\u6750\u6599\uFF09", () => submit(true))
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
+  );
+}
+function ContactImportEntry({ api: requestApi, onDone } = {}) {
+  const [open, setOpen] = useState22(false);
+  return h22(
+    "div",
+    { "data-contact-import-entry": true },
+    button8("\u6279\u91CF\u5BFC\u5165\u8054\u7CFB\u4EBA", () => setOpen((v) => !v)),
+    open && h22(ContactImportWizard, { api: requestApi || api, onDone })
+  );
+}
+function OaImportPanel({ api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [session, setSession] = useState22(null);
+  const [error, setError] = useState22("");
+  const confirm2 = async () => {
+    if (!session?.sessionId) return;
+    setError("");
+    try {
+      setSession(await call("/oa/confirm", { sessionId: session.sessionId, expectedFileSha: session.fileSha256 }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const retry = async () => {
+    if (!session?.sessionId) return;
+    setError("");
+    try {
+      setSession(await call("/oa/retry", { sessionId: session.sessionId }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h22(
+    "section",
+    { "data-oa-import-panel": true },
+    h22("h3", null, "\u5F8B\u6240 OA \u6848\u4EF6/\u5BA2\u6237\u6279\u91CF\u5BFC\u5165"),
+    h22("p", null, "\u65E0\u8FDC\u7AEF\u51ED\u636E\u65F6\u663E\u793A integration_not_configured\uFF0C\u672C\u5730 Excel \u9884\u89C8\u4E0E\u9010\u6848\u4E8B\u52A1\u4E0D\u53D7\u963B\u3002"),
+    session && h22(
+      "div",
+      null,
+      h22("p", null, `\u72B6\u6001\uFF1A${session.status} \xB7 \u6210\u529F ${session.created || 0} / \u66F4\u65B0 ${session.updated || 0} / \u8DF3\u8FC7 ${session.skipped || 0} / \u5931\u8D25 ${session.error || 0} / \u53D6\u6D88 ${session.cancelled || 0}`),
+      button8("\u786E\u8BA4\u5BFC\u5165", confirm2),
+      button8("\u91CD\u8BD5\u5931\u8D25\u9879", retry)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error)
   );
 }
 
