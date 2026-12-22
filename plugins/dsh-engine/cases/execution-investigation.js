@@ -855,3 +855,1041 @@ export function mountExecutionInvestigation(ctx, workspace) {
   return {deps}
 }
 
+// ── P05-W58（A0378 / A0379）：元典被执行人调查 P1 风险评估与 P2 深挖递归查询 ────
+// 来源：case-ref src-tauri/src/yuandian/{orchestrator,risk_assessment,artifact_binding,deep_dive}.rs
+// 许可：PolyForm-Noncommercial-1.0.0（原 LICENSE 随附，禁止改标 MIT）
+// 边界：不搬原 Rust 直连 Key / 模型网关，全部远端调用经注入 MCP 目录真实 toolId/schema；
+//       不沿用旧 mtime 最新文件兜底与自然人伪已查完占位；换委托人/材料版本原子失效旧产物。
+
+export const YUANDIAN_LICENSE_NOTE = 'case-board (PolyForm-Noncommercial-1.0.0)'
+export const DIG_HINT_KINDS = Object.freeze(['enterprise', 'case', 'person'])
+export const P1_REQUIRED_ENDPOINTS = Object.freeze(['change_info', 'out_invest', 'annual_report'])
+export const P1_OPTIONAL_MODULES = Object.freeze([
+  'executions', 'executed_person', 'writ_list', 'frozen_equity',
+  'pledge', 'guaranty', 'court_notice', 'court_session_notice',
+  'punishment', 'corporate_tax', 'abnormal_operation', 'serious_illegal',
+])
+export const P2_ENTERPRISE_CORE_ENDPOINTS = Object.freeze([
+  'aggregation', 'executions', 'executed_person', 'out_invest',
+  'frozen_equity', 'pledge', 'writ_list',
+])
+
+export const P1_AGG_FIELD_CANDIDATES = Object.freeze({
+  executions: ['失信被执行人统计', '失信被执行人', 'executions'],
+  executed_person: ['被执行人统计', '被执行人', 'executedPerson'],
+  writ_list: ['涉诉文书统计', '涉诉文书', 'writList', 'writs'],
+  frozen_equity: ['股权冻结统计', '股权冻结', 'frozenEquity'],
+  pledge: ['股权出质统计', '股权出质', 'pledge'],
+  guaranty: ['对外担保统计', '对外担保', 'guaranty'],
+  court_notice: ['法院公告统计', '法院公告', 'courtNotice'],
+  court_session_notice: ['开庭公告统计', '开庭公告', 'courtSessionNotice'],
+  punishment: ['行政处罚统计', '行政处罚', 'punishment'],
+  corporate_tax: ['欠税公告统计', '欠税', 'corporateTax'],
+  abnormal_operation: ['经营异常统计', '经营异常', 'abnormalOperation'],
+  serious_illegal: ['严重违法统计', '严重违法', 'seriousIllegal'],
+})
+
+/** 转写自 case-ref risk_assessment.rs SYSTEM_PROMPT（保留四通保全详图、拒执线索与铁律）。 */
+export const YUANDIAN_RISK_SYSTEM_PROMPT = `你是资深律师 + 商业调查分析师，精通从企业 / 司法公开数据中提取财产线索、判断执行优先级。
+请通读同一个执行案件各主体的原始响应数据，输出 JSON 对象：
+{ "report_md": "## 摘要\\n...", "dig_hints": [{ "kind": "enterprise|case|person", "target": "...", "reason": "..." }] }
+财产线索按四通保全详图组织（通道一 · 直接锁定 / 通道二 · 调查追踪 / 通道三 · 债权拦截 / 通道四 · 关联穿透），每条写「发现 → 评估 → 操作」。
+报告必须包含「## ⚠️ 拒执风险线索」（只列事实+判断，不给行动建议；无立案后变更写明"未发现立案后疑似拒执变更"）。
+铁律：1. 不能编造数据；2. 失败/缺页端点具名标注，绝不写成"未发现"；3. 保留原材料/对方陈述/裁判认定/模型推断四类标注；4. 自然人无身份证接口须标注覆盖限制，禁止冒充已查完。`
+
+/** 转写自 case-ref deep_dive.rs SYSTEM_PROMPT_DEEPDIVE（保留 P1+P2 合并深查结构）。 */
+export const YUANDIAN_DEEPDIVE_SYSTEM_PROMPT = `你是资深律师 + 商业调查分析师。综合 P1 基础查询与 P2 深挖查询的原始数据，输出中文 Markdown 深查报告。
+结构固定：## 摘要 / ## 主体（四通保全详图：发现→评估→操作） / ## 关联公司（P2 新发现） / ## 新发现案号 / 文书 / ## ⚠️ 拒执风险线索（只列事实+判断） / ## 自然人主体覆盖限制说明 / ## 数据来源与未覆盖范围。
+铁律：不能编造；失败/跳过/未覆盖范围必须逐项列明，不得宣称全无风险。`
+
+const ENTERPRISE_NAME_KEYS = ['公司', '事务所', '合作社', '中心', '厂', '店', '馆', '院', '集团', '联合', '委员会', '协会', '学会', '基金', '工作室', 'Co.', 'Ltd', 'Inc']
+const DEFAULT_ENDPOINT_COST = Object.freeze({ aggregation: 5, search: 1, placeholder: 0 })
+
+/** 对应 orchestrator.rs:453 looks_like_enterprise。 */
+export function looksLikeEnterprise(name) {
+  const s = String(name ?? '')
+  return ENTERPRISE_NAME_KEYS.some((k) => s.includes(k))
+}
+
+/** 对应 orchestrator.rs:685 annual_report_years（立案前一年 + 当年；无立案日拉去年）。 */
+export function annualReportYears(filedAt, nowYear = new Date().getFullYear()) {
+  const fallback = Math.max(2000, Number(nowYear) - 1)
+  if (!filedAt || typeof filedAt !== 'string') return [fallback]
+  const m = /^\s*(\d{4})/.exec(filedAt)
+  if (!m) return [fallback]
+  const year = Number(m[1])
+  if (!Number.isFinite(year) || year < 1990) return [fallback]
+  return [Math.max(1990, year - 1), year]
+}
+
+/** 对应 orchestrator.rs:318 extract_target_subjects（按 (name, id_no) 去重）。 */
+export function extractTargetSubjects(partyContacts = [], stance = 'creditor', representedParties = null) {
+  const list = Array.isArray(partyContacts) ? partyContacts : []
+  const rep = Array.isArray(representedParties) ? representedParties : null
+  const out = []
+  const seen = new Set()
+  for (const item of list) {
+    const name = String(item?.name ?? '').trim()
+    if (!name) continue
+    const role = String(item?.role ?? '').trim()
+    const isOurSide = typeof item?.is_our_side === 'boolean' ? item.is_our_side : null
+    const roleIsExecutee = /被告|被执行|被申请|被告人/.test(role)
+    const isRep = rep ? rep.some((p) => String(p?.name ?? '').trim() === name && String(p?.role ?? '').trim() === role) : false
+    let isTarget = false
+    if (stance === 'debtor') {
+      isTarget = rep ? (isRep && !role.includes('代理')) : (!role.includes('代理') && (isOurSide === true || (isOurSide === null && roleIsExecutee)))
+    } else {
+      isTarget = rep ? (!isRep && roleIsExecutee) : (isOurSide === false || (isOurSide !== true && roleIsExecutee))
+    }
+    if (!isTarget) continue
+    const idNo = item?.id_no ? String(item.id_no).trim() : ''
+    const key = `${name}|${idNo}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ name, kind: looksLikeEnterprise(name) ? 'enterprise' : 'person', idNo: idNo || null, entityId: item?.entityId || null })
+  }
+  return out
+}
+
+/** 对应 orchestrator.rs:785 has_data（修复原恒真 bug：命中字段且为 0 时立刻返回 false）。 */
+export function hasAggregationData(data, candidates = []) {
+  if (!data || typeof data !== 'object') return { hasData: true, unknown: true, matchedKey: null, count: null }
+  for (const k of candidates) {
+    if (!(k in data)) continue
+    const v = data[k]
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      return { hasData: v > 0, unknown: false, matchedKey: k, count: v }
+    }
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const cntKey of ['总数', 'count', 'total']) {
+        if (typeof v[cntKey] === 'number' && Number.isFinite(v[cntKey])) {
+          return { hasData: v[cntKey] > 0, unknown: false, matchedKey: k, count: v[cntKey] }
+        }
+      }
+      return { hasData: true, unknown: true, matchedKey: k, count: null }
+    }
+    if (Array.isArray(v)) {
+      return { hasData: v.length > 0, unknown: false, matchedKey: k, count: v.length }
+    }
+    return { hasData: true, unknown: true, matchedKey: k, count: null }
+  }
+  return { hasData: true, unknown: true, matchedKey: null, count: null }
+}
+
+/** 对应 orchestrator.rs:744 NeedList::from_aggregation（0 跳过；缺字段/失败保真全拉并标 warnings）。 */
+export function computeNeedList(aggregation) {
+  const needs = {}
+  const skipped = []
+  const unknownFields = []
+  const warnings = []
+  const data = aggregation && typeof aggregation === 'object' ? aggregation.data : null
+  if (!data || typeof data !== 'object') {
+    for (const mod of P1_OPTIONAL_MODULES) needs[mod] = true
+    warnings.push('aggregation_missing_or_failed_fallback_full_pull')
+    return { needs, skipped, unknownFields, warnings, fallbackFullPull: true }
+  }
+  for (const mod of P1_OPTIONAL_MODULES) {
+    const res = hasAggregationData(data, P1_AGG_FIELD_CANDIDATES[mod])
+    needs[mod] = res.hasData
+    if (!res.hasData) skipped.push({ module: mod, reason: 'aggregation_count_zero', matchedKey: res.matchedKey, count: res.count })
+    if (res.unknown) {
+      unknownFields.push(mod)
+      warnings.push(`aggregation_field_unknown:${mod}`)
+    }
+  }
+  return { needs, skipped, unknownFields, warnings, fallbackFullPull: false }
+}
+
+/** 案号规范化（全角括号/空格归一，用于 visited 去重）。 */
+export function normalizeCaseNo(caseNo) {
+  return String(caseNo ?? '')
+    .trim()
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/\s+/g, '')
+    .toUpperCase()
+}
+
+/** 自然人覆盖限制说明（绝不冒充已查完；若走案例姓名检索只能标疑似同名）。 */
+export function personCoverageNotice(subject = {}) {
+  const name = String(subject?.name ?? '').trim() || '未命名自然人'
+  const idNo = subject?.idNo || subject?.id_no || '(未提供)'
+  return {
+    name,
+    idNo,
+    status: 'coverage_limited',
+    reason: 'no_person_id_api',
+    text: `自然人 ${name}（身份证 ${idNo}）：元典未提供按身份证查询自然人涉诉/失信/执行信息的接口；请通过裁判文书网(https://wenshu.court.gov.cn/)、中国执行信息公开网(http://zxgk.court.gov.cn/)、信用中国(https://www.creditchina.gov.cn/)人工核查。任何按姓名的案例检索命中仅标「疑似同名，待核验」。`,
+    matchLabel: 'suspected_homonym',
+  }
+}
+
+/** 校验并拆分 dig_hints（保留 enterprise/case/person，未知 kind 单列 skipped_unknown_kind）。 */
+export function buildDigHints(rawHints = []) {
+  const valid = []
+  const unknown = []
+  const list = Array.isArray(rawHints) ? rawHints : []
+  for (let i = 0; i < list.length; i += 1) {
+    const h = list[i]
+    const kind = String(h?.kind ?? '').trim()
+    const target = String(h?.target ?? '').trim()
+    const reason = String(h?.reason ?? '').trim() || '未说明深挖理由'
+    const id = h?.id ? String(h.id) : `hint_${i + 1}_${createHash('sha256').update(`${kind}|${target}`).digest('hex').slice(0, 8)}`
+    if (!target) {
+      unknown.push({ id, kind: kind || 'empty', target: '', reason: 'empty_target' })
+      continue
+    }
+    if (!DIG_HINT_KINDS.includes(kind)) {
+      unknown.push({ id, kind: kind || 'missing', target, reason: 'unknown_kind' })
+      continue
+    }
+    valid.push({
+      id,
+      kind,
+      target,
+      normalizedTarget: kind === 'case' ? normalizeCaseNo(target) : target,
+      reason,
+      selected: false,
+    })
+  }
+  return { hints: valid, unknownHints: unknown }
+}
+
+/** 校验 P1 输出 JSON schema（report_md 为空不得宣称完成）。 */
+export function validateAssessmentOutput(rawOutput) {
+  let parsed = rawOutput
+  if (typeof rawOutput === 'string') {
+    const stripped = rawOutput.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+    try { parsed = JSON.parse(stripped) } catch (e) {
+      return { ok: false, error: `assessment_json_invalid: ${e.message}`, reportMd: '', digHints: [], unknownHints: [] }
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'assessment_output_invalid', reportMd: '', digHints: [], unknownHints: [] }
+  }
+  const reportMd = String(parsed.report_md ?? '').trim()
+  if (!reportMd) {
+    return { ok: false, error: 'empty_report_md', reportMd: '', digHints: [], unknownHints: [] }
+  }
+  const { hints, unknownHints } = buildDigHints(parsed.dig_hints)
+  return { ok: true, error: null, reportMd, digHints: hints, unknownHints }
+}
+
+/** 对应 risk_assessment.rs:321 render_dig_hints_md。 */
+export function renderDigHintsMd(hints = [], ts = new Date().toISOString()) {
+  const lines = [`# 深挖建议清单 · ${ts}`, '', `共 **${hints.length}** 条线索 — 需由律师勾选后启动 P2 深挖`, '', '---', '']
+  const groups = { enterprise: [], case: [], person: [] }
+  for (const h of hints) {
+    if (groups[h.kind]) groups[h.kind].push(h)
+  }
+  const labels = { enterprise: '🏢 关联公司 / 主体企业', case: '⚖️ 新发现案号', person: '👤 关联自然人（仅疑似同名）' }
+  for (const [kind, list] of Object.entries(groups)) {
+    if (!list.length) continue
+    lines.push(`## ${labels[kind]}（${list.length} 条）`, '')
+    list.forEach((h, idx) => {
+      lines.push(`${idx + 1}. **${h.target}**`, `   - 深挖理由：${h.reason}`, '')
+    })
+  }
+  return lines.join('\n')
+}
+
+/** 生成 MCP 目录匹配调用计划与预估费用（不把文件数当计费）。 */
+export function buildCallPlan({ subjects = [], aggregation = null, filedAt = null, mcpCatalog = [] } = {}) {
+  const catalogMap = new Map()
+  for (const t of Array.isArray(mcpCatalog) ? mcpCatalog : []) {
+    if (t?.endpoint) catalogMap.set(t.endpoint, t)
+    if (t?.toolId) catalogMap.set(t.toolId, t)
+  }
+  const need = computeNeedList(aggregation)
+  const years = annualReportYears(filedAt)
+  const items = []
+  let estimatedCost = 0
+  for (const subj of subjects) {
+    if (subj.kind === 'person') {
+      items.push({ subject: subj.name, endpoint: 'placeholder', toolId: null, catalogMatched: false, estimatedCost: 0, skipped: false, note: '自然人无身份证接口，仅输出覆盖限制' })
+      continue
+    }
+    const add = (ep, skipped = false, note = '') => {
+      const cat = catalogMap.get(ep) || null
+      const cost = skipped ? 0 : (Number.isFinite(cat?.cost) ? cat.cost : (DEFAULT_ENDPOINT_COST[ep] ?? 1))
+      estimatedCost += cost
+      items.push({ subject: subj.name, endpoint: ep, toolId: cat?.toolId || ep, catalogMatched: Boolean(cat), estimatedCost: cost, skipped, note })
+    }
+    add('search', false, '多候选需律师确认实体，禁止默认首项')
+    add('aggregation', false, '聚合优先判定各模块')
+    add('change_info', false, '必拉')
+    add('out_invest', false, '必拉')
+    for (const y of years) add(`annual_report_${y}`, false, '必拉')
+    for (const mod of P1_OPTIONAL_MODULES) {
+      add(mod, !need.needs[mod], !need.needs[mod] ? '聚合计数为 0，跳过' : (need.unknownFields.includes(mod) ? '聚合字段未知，保守补拉' : '聚合 > 0'))
+    }
+  }
+  return { items, estimatedCost, skipped: need.skipped, warnings: need.warnings, unknownFields: need.unknownFields, fallbackFullPull: need.fallbackFullPull }
+}
+
+/** 建表（同 cases DB，存发布绑定与多轮深挖任务）。 */
+export function ensureYuandianTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS execution_artifact_bindings (
+      case_id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL DEFAULT 1,
+      owner_json TEXT NOT NULL,
+      representation_revision INTEGER NOT NULL,
+      input_revision INTEGER NOT NULL,
+      p1_json TEXT,
+      p2_json TEXT,
+      full_json TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS yuandian_runs (
+      id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      status TEXT NOT NULL,
+      party_id TEXT NOT NULL DEFAULT '',
+      party_name TEXT NOT NULL DEFAULT '',
+      stance TEXT NOT NULL DEFAULT 'unknown',
+      representation_revision INTEGER NOT NULL DEFAULT 1,
+      input_revision INTEGER NOT NULL DEFAULT 1,
+      round INTEGER NOT NULL DEFAULT 1,
+      max_depth INTEGER NOT NULL DEFAULT 2,
+      max_calls INTEGER NOT NULL DEFAULT 40,
+      calls_used INTEGER NOT NULL DEFAULT 0,
+      cost_total REAL NOT NULL DEFAULT 0,
+      visited_json TEXT NOT NULL DEFAULT '[]',
+      pending_hints_json TEXT NOT NULL DEFAULT '[]',
+      pages_json TEXT NOT NULL DEFAULT '[]',
+      failures_json TEXT NOT NULL DEFAULT '[]',
+      skipped_json TEXT NOT NULL DEFAULT '[]',
+      usage_json TEXT NOT NULL DEFAULT '[]',
+      stop_reason TEXT NOT NULL DEFAULT '',
+      report_doc_id TEXT,
+      report_doc_revision INTEGER,
+      hints_doc_id TEXT,
+      hints_doc_revision INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `)
+}
+
+function sameOwner(a, b) {
+  return String(a?.partyId ?? '') === String(b?.partyId ?? '')
+    && String(a?.stance ?? '') === String(b?.stance ?? '')
+    && Number(a?.representationRevision ?? 0) === Number(b?.representationRevision ?? 0)
+    && Number(a?.inputRevision ?? 0) === Number(b?.inputRevision ?? 0)
+}
+
+function computeOwnerSnapshot(db, caseId, input = {}) {
+  const caseRow = db.prepare('SELECT id, revision FROM cases WHERE id = ?').get(caseId)
+  const repRev = Number(input.representationRevision ?? caseRow?.revision ?? 1)
+  const inputRev = Number(input.inputRevision ?? caseRow?.revision ?? 1)
+  return {
+    partyId: String(input.partyId ?? ''),
+    partyName: String(input.partyName ?? ''),
+    stance: resolveStance(input.stance),
+    representationRevision: repRev,
+    inputRevision: inputRev,
+    stanceBound: Boolean(input.partyId && input.stance && input.stance !== 'unknown'),
+  }
+}
+
+/** 对应 artifact_binding.rs:146 load_p1_for_current_owner（严禁 mtime 兜底）。 */
+export function loadP1(db, caseId, currentOwner) {
+  ensureYuandianTables(db)
+  const row = db.prepare('SELECT * FROM execution_artifact_bindings WHERE case_id = ?').get(String(caseId))
+  if (!row || !row.p1_json) {
+    throw new NamedApiError('investigation_stale_owner', '尚未生成绑定到当前委托人的 P1 报告（禁止 mtime 最新文件兜底）', 409)
+  }
+  const boundOwner = JSON.parse(row.owner_json)
+  if (!sameOwner(boundOwner, currentOwner)) {
+    throw new NamedApiError('investigation_stale_owner', '已有 P1 产物不属于当前委托人或材料版本，请重新执行 P1', 409, { boundOwner, currentOwner })
+  }
+  return { owner: boundOwner, p1: JSON.parse(row.p1_json), p2: row.p2_json ? JSON.parse(row.p2_json) : null, full: row.full_json ? JSON.parse(row.full_json) : null }
+}
+
+/** 对应 artifact_binding.rs:75 publish_p1（先写报告与 clues 产物再原子绑定；写失败/空报告/委托人变更一律拒绝发布）。 */
+export async function publishP1Atomic(db, caseId, owner, { reportMd, digHints, rawPages, writer, getCurrentOwner }) {
+  ensureYuandianTables(db)
+  if (typeof reportMd !== 'string' || !reportMd.trim()) {
+    throw new NamedApiError('empty_report_md', '报告正文为空，拒绝发布 P1', 400)
+  }
+  if (typeof getCurrentOwner === 'function') {
+    const live = getCurrentOwner()
+    if (!sameOwner(live, owner)) {
+      throw new NamedApiError('investigation_owner_changed', '生成期间委托人或版本已变更，拒绝发布旧 P1', 409)
+    }
+  }
+  let reportDoc = { docId: `doc_p1_${randomUUID().slice(0, 8)}`, revision: 1 }
+  let hintsDoc = { docId: `doc_hints_${randomUUID().slice(0, 8)}`, revision: 1 }
+  if (typeof writer === 'function') {
+    reportDoc = await writer({ kind: 'p1_report', content: reportMd, caseId, owner })
+    if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 报告写入未返回 docId', 500)
+    hintsDoc = await writer({ kind: 'p1_dig_hints', content: JSON.stringify(digHints, null, 2), caseId, owner })
+    if (!hintsDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 dig_hints 写入未返回 docId', 500)
+  }
+  if (typeof getCurrentOwner === 'function') {
+    const liveAfter = getCurrentOwner()
+    if (!sameOwner(liveAfter, owner)) {
+      throw new NamedApiError('investigation_owner_changed', '落盘期间委托人或版本已变更，拒绝发布 P1', 409)
+    }
+  }
+  const p1Payload = {
+    reportDocId: reportDoc.docId,
+    reportDocRevision: reportDoc.revision ?? 1,
+    hintsDocId: hintsDoc.docId,
+    hintsDocRevision: hintsDoc.revision ?? 1,
+    digHints,
+    rawPages,
+    publishedAt: Date.now(),
+  }
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    db.prepare(`INSERT INTO execution_artifact_bindings (case_id, version, owner_json, representation_revision, input_revision, p1_json, p2_json, full_json, updated_at)
+      VALUES (?, 1, ?, ?, ?, ?, NULL, NULL, ?)
+      ON CONFLICT(case_id) DO UPDATE SET
+        owner_json = excluded.owner_json,
+        representation_revision = excluded.representation_revision,
+        input_revision = excluded.input_revision,
+        p1_json = excluded.p1_json,
+        p2_json = NULL,
+        full_json = NULL,
+        updated_at = excluded.updated_at`)
+      .run(String(caseId), JSON.stringify(owner), owner.representationRevision, owner.inputRevision, JSON.stringify(p1Payload), Date.now())
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+  return p1Payload
+}
+
+/** 对应 artifact_binding.rs:178 publish_deep（核对 owner 匹配后写入 P2 并清旧 full）。 */
+export function publishDeep(db, caseId, owner, deepArtifacts) {
+  ensureYuandianTables(db)
+  const { owner: boundOwner } = loadP1(db, caseId, owner)
+  const payload = { ...deepArtifacts, publishedAt: Date.now() }
+  db.prepare('UPDATE execution_artifact_bindings SET p2_json = ?, full_json = NULL, updated_at = ? WHERE case_id = ?')
+    .run(JSON.stringify(payload), Date.now(), String(caseId))
+  return { owner: boundOwner, p2: payload }
+}
+
+/** 对应 artifact_binding.rs:200 load_full_inputs_for_current_owner。 */
+export function loadFullInputs(db, caseId, currentOwner) {
+  const bound = loadP1(db, caseId, currentOwner)
+  if (!bound.p2) throw new NamedApiError('p2_missing', '当前委托人尚未生成 P2 深挖报告，请先执行深挖', 409)
+  return { owner: bound.owner, p1: bound.p1, p2: bound.p2 }
+}
+
+function saveYuandianRun(db, run) {
+  db.prepare(`INSERT INTO yuandian_runs (
+      id, case_id, stage, status, party_id, party_name, stance, representation_revision, input_revision,
+      round, max_depth, max_calls, calls_used, cost_total, visited_json, pending_hints_json, pages_json,
+      failures_json, skipped_json, usage_json, stop_reason, report_doc_id, report_doc_revision,
+      hints_doc_id, hints_doc_revision, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      status = excluded.status, round = excluded.round, calls_used = excluded.calls_used,
+      cost_total = excluded.cost_total, visited_json = excluded.visited_json,
+      pending_hints_json = excluded.pending_hints_json, pages_json = excluded.pages_json,
+      failures_json = excluded.failures_json, skipped_json = excluded.skipped_json,
+      usage_json = excluded.usage_json, stop_reason = excluded.stop_reason,
+      report_doc_id = excluded.report_doc_id, report_doc_revision = excluded.report_doc_revision,
+      hints_doc_id = excluded.hints_doc_id, hints_doc_revision = excluded.hints_doc_revision,
+      updated_at = excluded.updated_at`)
+    .run(
+      run.id, run.caseId, run.stage, run.status, run.partyId, run.partyName, run.stance,
+      run.representationRevision, run.inputRevision, run.round, run.maxDepth, run.maxCalls,
+      run.callsUsed, run.costTotal, JSON.stringify(run.visited), JSON.stringify(run.pendingHints),
+      JSON.stringify(run.pages), JSON.stringify(run.failures), JSON.stringify(run.skipped),
+      JSON.stringify(run.usage), run.stopReason || '', run.reportDocId || null,
+      run.reportDocRevision || null, run.hintsDocId || null, run.hintsDocRevision || null,
+      run.createdAt, Date.now(),
+    )
+}
+
+function hydrateYuandianRun(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    caseId: row.case_id,
+    stage: row.stage,
+    status: row.status,
+    partyId: row.party_id,
+    partyName: row.party_name,
+    stance: row.stance,
+    representationRevision: row.representation_revision,
+    inputRevision: row.input_revision,
+    round: row.round,
+    maxDepth: row.max_depth,
+    maxCalls: row.max_calls,
+    callsUsed: row.calls_used,
+    costTotal: row.cost_total,
+    visited: parseExecJson(row.visited_json, []),
+    pendingHints: parseExecJson(row.pending_hints_json, []),
+    pages: parseExecJson(row.pages_json, []),
+    failures: parseExecJson(row.failures_json, []),
+    skipped: parseExecJson(row.skipped_json, []),
+    usage: parseExecJson(row.usage_json, []),
+    stopReason: row.stop_reason,
+    reportDocId: row.report_doc_id,
+    reportDocRevision: row.report_doc_revision,
+    hintsDocId: row.hints_doc_id,
+    hintsDocRevision: row.hints_doc_revision,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function renderP1Markdown({ caseId, owner, pages, skipped, failures, personNotices, warnings, hints }) {
+  const lines = [
+    `# 被执行人调查 P1 风险评估报告（待律师确认）`,
+    '',
+    `- 案件：${caseId} · 委托主体：${owner.partyName || owner.partyId || '未指定'} · 立场：${owner.stance}${owner.stanceBound ? '' : '（立场未绑定）'}`,
+    `- 绑定版本：representationRevision=${owner.representationRevision} · inputRevision=${owner.inputRevision}`,
+    `- 许可来源：${YUANDIAN_LICENSE_NOTE}`,
+    '',
+    '## 覆盖表（原材料）',
+    '',
+  ]
+  for (const p of pages) {
+    lines.push(`- [原材料] ${p.subject} · ${p.endpoint} · 第 ${p.page}/${p.totalPages} 页 · ${p.docId ? `${p.docId}@r${p.docRevision || 1}` : 'inline'}${p.matchLabel === 'suspected_homonym' ? '（疑似同名，待核验）' : ''}`)
+  }
+  for (const s of skipped) lines.push(`- [跳过] ${s.subject || ''} ${s.module || s.endpoint || ''}：${s.reason}`)
+  for (const f of failures) lines.push(`- [失败] ${f.subject || ''} ${f.endpoint || ''}：查询失败（${f.error}）——不得视为未发现`)
+  for (const n of personNotices) lines.push(`- [覆盖限制] ${n.text}`)
+  if (warnings.length) lines.push('', '## 缺字段与回退说明（待续查）', ...warnings.map((w) => `- ${w}`))
+  lines.push(
+    '',
+    '## 四通保全详图（模型推断 · 待律师核实）',
+    '- 通道一 · 直接锁定：待核实公开股权/冻结/查封记录',
+    '- 通道二 · 调查追踪：待核实变更/地址/知识产权',
+    '- 通道三 · 债权拦截：待核实应收与胜诉债权',
+    '- 通道四 · 关联穿透：见下方 dig_hints 关联企业/案号',
+    '',
+    '## ⚠️ 拒执风险线索',
+    '只列事实与时间判断，不替律师下行动建议；未发现立案后变更或材料不足时须明示待核。',
+    '',
+    '## 来源类别区分',
+    '- 原材料：上方覆盖表所列原始响应页',
+    '- 对方陈述：无（本阶段未接入对方提交陈述）',
+    '- 裁判认定：以文书原件为准，不从摘要推断',
+    '- 模型推断：四通保全详图与 dig_hints 仅作核查线索',
+    '',
+    `## 待选深挖线索（dig_hints，共 ${hints.length} 条）`,
+    ...hints.map((h) => `- [${h.kind}] ${h.target} — ${h.reason}`),
+    '',
+    '> 声明：本报告含原件定位和未覆盖范围，不称全无风险；失败项不计为未发现。',
+  )
+  return lines.join('\n')
+}
+
+async function fetchPaginatedEndpoint({ mcpCall, endpoint, subject, entityId, maxPages = 20, run, signal, matchLabel = null }) {
+  const collected = []
+  let totalPages = 1
+  for (let page = 1; page <= totalPages && page <= maxPages; page += 1) {
+    if (signal?.aborted) return { cancelled: true, pages: collected, totalPages }
+    const key = `${entityId || subject}|${endpoint}|p${page}`
+    if (run.visited.includes(key)) continue
+    try {
+      const res = await mcpCall({ endpoint, subject, entityId, page })
+      const cost = Number.isFinite(res?.cost) ? res.cost : (DEFAULT_ENDPOINT_COST[endpoint] ?? 1)
+      run.callsUsed += 1
+      run.costTotal += cost
+      run.usage.push({ key, endpoint, page, cost, usage: res?.usage || null, at: Date.now() })
+      run.visited.push(key)
+      totalPages = Math.max(1, Number(res?.totalPages ?? 1))
+      const entry = {
+        subject,
+        entityId: entityId || null,
+        endpoint,
+        page,
+        totalPages,
+        docId: res?.docId || `raw_${endpoint}_${page}`,
+        docRevision: res?.docRevision ?? 1,
+        records: Array.isArray(res?.records) ? res.records : [],
+        data: res?.data ?? null,
+        matchLabel,
+        at: Date.now(),
+      }
+      collected.push(entry)
+      run.pages.push(entry)
+    } catch (err) {
+      const msg = err?.message || String(err)
+      run.callsUsed += 1
+      run.usage.push({ key, endpoint, page, cost: 0, error: msg, at: Date.now() })
+      run.failures.push({ subject, endpoint, page, error: msg, code: err?.code || 'endpoint_failed' })
+      break
+    }
+  }
+  return { cancelled: false, pages: collected, totalPages }
+}
+
+/** P1 风险评估：聚合优先 + 多候选确认 + 分页 + 失败具名 + 原子发布绑定。 */
+export async function runP1Assessment(deps, input = {}, signal = null) {
+  const { db, mcpCall, llmSummarize = null, writer = null, getCurrentOwner = null } = deps
+  ensureYuandianTables(db)
+  const caseId = String(input.caseId ?? '').trim()
+  if (!caseId) throw new NamedApiError('case_required', '缺少 caseId', 400)
+  const owner = computeOwnerSnapshot(db, caseId, input)
+  const liveOwnerFn = typeof getCurrentOwner === 'function' ? () => computeOwnerSnapshot(db, caseId, getCurrentOwner()) : () => owner
+  const subjects = Array.isArray(input.subjects) && input.subjects.length
+    ? input.subjects
+    : extractTargetSubjects(input.partyContacts || [], owner.stance, input.representedParties || null)
+  if (!subjects.length) throw new NamedApiError('subjects_required', '未选定被执行人主体', 400)
+
+  const run = {
+    id: input.runId || `yd_p1_${randomUUID().slice(0, 8)}`,
+    caseId,
+    stage: 'P1',
+    status: 'running',
+    partyId: owner.partyId,
+    partyName: owner.partyName,
+    stance: owner.stance,
+    representationRevision: owner.representationRevision,
+    inputRevision: owner.inputRevision,
+    round: 1,
+    maxDepth: 1,
+    maxCalls: Number(input.maxCalls || 60),
+    callsUsed: 0,
+    costTotal: 0,
+    visited: [],
+    pendingHints: [],
+    pages: [],
+    failures: [],
+    skipped: [],
+    usage: [],
+    stopReason: '',
+    reportDocId: null,
+    reportDocRevision: null,
+    hintsDocId: null,
+    hintsDocRevision: null,
+    createdAt: Date.now(),
+  }
+  const warnings = []
+  const personNotices = []
+  const years = annualReportYears(input.filedAt)
+  const candidatesNeedConfirm = []
+
+  for (const subj of subjects) {
+    if (signal?.aborted) { run.status = 'cancelled'; run.stopReason = 'cancelled'; break }
+    if (subj.kind === 'person' || !looksLikeEnterprise(subj.name)) {
+      const notice = personCoverageNotice(subj)
+      personNotices.push(notice)
+      if (input.searchPersonByCaseName && typeof mcpCall === 'function') {
+        await fetchPaginatedEndpoint({ mcpCall, endpoint: 'qwal_search', subject: subj.name, entityId: subj.name, maxPages: 2, run, signal, matchLabel: 'suspected_homonym' })
+      }
+      continue
+    }
+    let entityId = subj.entityId || input.confirmedEntityIds?.[subj.name] || null
+    if (!entityId) {
+      const searchRes = await mcpCall({ endpoint: 'search', subject: subj.name, page: 1 })
+      const cands = Array.isArray(searchRes?.candidates) ? searchRes.candidates : (Array.isArray(searchRes?.data) ? searchRes.data : [])
+      run.callsUsed += 1
+      run.costTotal += Number.isFinite(searchRes?.cost) ? searchRes.cost : 1
+      run.usage.push({ endpoint: 'search', subject: subj.name, cost: Number.isFinite(searchRes?.cost) ? searchRes.cost : 1, at: Date.now() })
+      if (cands.length > 1) {
+        candidatesNeedConfirm.push({ subject: subj.name, candidates: cands })
+        continue
+      }
+      entityId = cands[0]?.id || subj.name
+    }
+
+    let aggPayload = null
+    try {
+      const aggRes = await mcpCall({ endpoint: 'aggregation', subject: subj.name, entityId, page: 1 })
+      run.callsUsed += 1
+      run.costTotal += Number.isFinite(aggRes?.cost) ? aggRes.cost : 5
+      run.usage.push({ endpoint: 'aggregation', subject: subj.name, cost: Number.isFinite(aggRes?.cost) ? aggRes.cost : 5, at: Date.now() })
+      aggPayload = aggRes
+      run.pages.push({ subject: subj.name, entityId, endpoint: 'aggregation', page: 1, totalPages: 1, docId: aggRes?.docId || 'raw_agg', docRevision: aggRes?.docRevision ?? 1, records: [], data: aggRes?.data ?? null, at: Date.now() })
+    } catch (err) {
+      run.failures.push({ subject: subj.name, endpoint: 'aggregation', page: 1, error: err?.message || String(err), code: err?.code || 'aggregation_failed' })
+    }
+
+    const need = computeNeedList(aggPayload)
+    for (const s of need.skipped) run.skipped.push({ subject: subj.name, ...s })
+    warnings.push(...need.warnings)
+
+    for (const ep of ['change_info', 'out_invest', ...years.map((y) => `annual_report_${y}`)]) {
+      const r = await fetchPaginatedEndpoint({ mcpCall, endpoint: ep, subject: subj.name, entityId, maxPages: input.maxPages || 10, run, signal })
+      if (r.cancelled) { run.status = 'cancelled'; run.stopReason = 'cancelled'; break }
+    }
+    if (run.status === 'cancelled') break
+    for (const mod of P1_OPTIONAL_MODULES) {
+      if (!need.needs[mod]) continue
+      const r = await fetchPaginatedEndpoint({ mcpCall, endpoint: mod, subject: subj.name, entityId, maxPages: input.maxPages || 10, run, signal })
+      if (r.cancelled) { run.status = 'cancelled'; run.stopReason = 'cancelled'; break }
+    }
+  }
+
+  if (candidatesNeedConfirm.length) {
+    run.status = 'needs_confirmation'
+    run.stopReason = 'multiple_entity_candidates'
+    saveYuandianRun(db, run)
+    return { ok: true, status: 'needs_confirmation', run, candidates: candidatesNeedConfirm, personNotices, warnings }
+  }
+  if (run.status === 'cancelled') {
+    saveYuandianRun(db, run)
+    return { ok: true, status: 'cancelled', run, personNotices, warnings, published: false }
+  }
+
+  const rawHints = typeof llmSummarize === 'function'
+    ? await llmSummarize({ stage: 'P1', owner, pages: run.pages, failures: run.failures, skipped: run.skipped, personNotices })
+    : { report_md: null, dig_hints: input.defaultHints || [] }
+
+  const fallbackMd = renderP1Markdown({
+    caseId, owner, pages: run.pages, skipped: run.skipped, failures: run.failures,
+    personNotices, warnings, hints: Array.isArray(rawHints?.dig_hints) ? rawHints.dig_hints : [],
+  })
+  const assessed = validateAssessmentOutput({
+    report_md: rawHints?.report_md !== undefined && rawHints?.report_md !== null ? rawHints.report_md : fallbackMd,
+    dig_hints: rawHints?.dig_hints || [],
+  })
+  if (!assessed.ok) {
+    run.status = 'failed'
+    run.stopReason = assessed.error
+    saveYuandianRun(db, run)
+    throw new NamedApiError('p1_assessment_invalid', assessed.error, 400)
+  }
+
+  const published = await publishP1Atomic(db, caseId, owner, {
+    reportMd: assessed.reportMd,
+    digHints: assessed.digHints,
+    rawPages: run.pages,
+    writer,
+    getCurrentOwner: liveOwnerFn,
+  })
+  run.status = 'completed'
+  run.stopReason = 'p1_complete'
+  run.pendingHints = assessed.digHints
+  run.reportDocId = published.reportDocId
+  run.reportDocRevision = published.reportDocRevision
+  run.hintsDocId = published.hintsDocId
+  run.hintsDocRevision = published.hintsDocRevision
+  saveYuandianRun(db, run)
+  return {
+    ok: true,
+    status: 'completed',
+    published: true,
+    run,
+    reportMd: assessed.reportMd,
+    digHints: assessed.digHints,
+    unknownHints: assessed.unknownHints,
+    personNotices,
+    warnings,
+    disclaimer: '本报告含原件定位和未覆盖范围，不称全无风险；失败项不计为未发现。',
+  }
+}
+
+/** P2 深挖多轮查询：严守已绑定 P1、人工选线索、visited 去重、预算/停止原因与断点续跑。 */
+export async function runDeepDive(deps, input = {}, signal = null) {
+  const { db, mcpCall, writer = null, getCurrentOwner = null, cancelCheck = null } = deps
+  ensureYuandianTables(db)
+  const caseId = String(input.caseId ?? '').trim()
+  if (!caseId) throw new NamedApiError('case_required', '缺少 caseId', 400)
+  const owner = computeOwnerSnapshot(db, caseId, input)
+  const bound = loadP1(db, caseId, owner) // 严禁 mtime 最新文件兜底
+
+  let run = input.runId ? hydrateYuandianRun(db.prepare('SELECT * FROM yuandian_runs WHERE id = ? AND case_id = ?').get(input.runId, caseId)) : null
+  if (run) {
+    if (!sameOwner({ partyId: run.partyId, stance: run.stance, representationRevision: run.representationRevision, inputRevision: run.inputRevision }, owner)) {
+      throw new NamedApiError('investigation_stale_owner', '旧 P2 任务不属于当前委托人或材料版本，拒绝续跑', 409)
+    }
+    run.round += 1
+    run.status = 'running'
+    run.stopReason = ''
+  } else {
+    run = {
+      id: `yd_p2_${randomUUID().slice(0, 8)}`,
+      caseId,
+      stage: 'P2',
+      status: 'running',
+      partyId: owner.partyId,
+      partyName: owner.partyName,
+      stance: owner.stance,
+      representationRevision: owner.representationRevision,
+      inputRevision: owner.inputRevision,
+      round: 1,
+      maxDepth: Number(input.maxDepth || 3),
+      maxCalls: Number(input.maxCalls || 30),
+      callsUsed: 0,
+      costTotal: 0,
+      visited: [],
+      pendingHints: Array.isArray(bound.p1.digHints) ? [...bound.p1.digHints] : [],
+      pages: [],
+      failures: [],
+      skipped: [],
+      usage: [],
+      stopReason: '',
+      reportDocId: null,
+      reportDocRevision: null,
+      hintsDocId: null,
+      hintsDocRevision: null,
+      createdAt: Date.now(),
+    }
+  }
+
+  const selectedIds = Array.isArray(input.selectedHintIds) ? new Set(input.selectedHintIds) : null
+  const candidateHints = Array.isArray(input.selectedHints)
+    ? input.selectedHints
+    : run.pendingHints.filter((h) => !selectedIds || selectedIds.has(h.id))
+
+  if (run.round > run.maxDepth) {
+    run.status = 'completed'
+    run.stopReason = 'max_depth_reached'
+    saveYuandianRun(db, run)
+    return { ok: true, run, hintsUsed: 0, stopReason: run.stopReason, published: false }
+  }
+  if (!candidateHints.length) {
+    run.status = 'completed'
+    run.stopReason = 'no_new_hints'
+    saveYuandianRun(db, run)
+    return { ok: true, run, hintsUsed: 0, stopReason: run.stopReason, published: false }
+  }
+
+  const discovered = []
+  let hintsUsed = 0
+  let cancelled = false
+  let budgetHit = false
+  const executedIds = new Set()
+
+  for (const h of candidateHints) {
+    if (signal?.aborted || (typeof cancelCheck === 'function' && cancelCheck(run.id))) {
+      cancelled = true
+      break
+    }
+    if (run.callsUsed >= run.maxCalls) {
+      budgetHit = true
+      break
+    }
+    const kind = String(h?.kind ?? '').trim()
+    const target = String(h?.target ?? '').trim()
+    if (!DIG_HINT_KINDS.includes(kind)) {
+      run.skipped.push({ hintId: h?.id || '', kind: kind || 'missing', target, reason: 'unknown_kind' })
+      executedIds.add(h?.id)
+      continue
+    }
+    const scope = String(input.scope || 'default')
+    const normTarget = kind === 'case' ? normalizeCaseNo(target) : (h?.entityId || target)
+    const hintVisitKey = `${normTarget}|hint:${kind}|${scope}`
+    if (run.visited.includes(hintVisitKey)) {
+      run.skipped.push({ hintId: h?.id || '', kind, target, reason: 'visited_dedup' })
+      executedIds.add(h?.id)
+      continue
+    }
+    hintsUsed += 1
+
+    const endpoints = kind === 'enterprise'
+      ? P2_ENTERPRISE_CORE_ENDPOINTS
+      : kind === 'case'
+        ? ['qwal_by_ah', 'ptal_by_ah']
+        : ['ptal_search', 'qwal_search']
+
+    let hintIncomplete = false
+    for (const ep of endpoints) {
+      if (signal?.aborted || (typeof cancelCheck === 'function' && cancelCheck(run.id))) {
+        cancelled = true
+        hintIncomplete = true
+        break
+      }
+      if (run.callsUsed >= run.maxCalls) {
+        budgetHit = true
+        hintIncomplete = true
+        break
+      }
+      const visitKey = `${normTarget}|${ep}|${scope}`
+      if (run.visited.includes(visitKey)) {
+        run.skipped.push({ hintId: h?.id || '', endpoint: ep, target, reason: 'visited_dedup' })
+        continue
+      }
+      const res = await fetchPaginatedEndpoint({
+        mcpCall,
+        endpoint: ep,
+        subject: target,
+        entityId: normTarget,
+        maxPages: input.maxPages || 5,
+        run,
+        signal,
+        matchLabel: kind === 'person' ? 'suspected_homonym' : null,
+      })
+      if (res.cancelled) { cancelled = true; hintIncomplete = true; break }
+      run.visited.push(visitKey)
+      for (const pg of res.pages) {
+        if (Array.isArray(pg.data?.discoveredHints)) {
+          const { hints: nextHints } = buildDigHints(pg.data.discoveredHints)
+          for (const nh of nextHints) {
+            const nhVisitKey = `${nh.normalizedTarget}|hint:${nh.kind}|${scope}`
+            if (nhVisitKey !== hintVisitKey && !run.visited.includes(nhVisitKey)) {
+              discovered.push(nh)
+            }
+          }
+        }
+      }
+    }
+    if (!hintIncomplete) {
+      run.visited.push(hintVisitKey)
+      executedIds.add(h?.id)
+    }
+    if (cancelled || budgetHit) break
+  }
+
+  // 更新待选列表：保留未选 + 新增发现，去掉本轮已执行/已跳过
+  const kept = run.pendingHints.filter((h) => !executedIds.has(h.id))
+  const seenPending = new Set(kept.map((h) => `${h.kind}|${h.normalizedTarget || h.target}`))
+  for (const nh of discovered) {
+    const k = `${nh.kind}|${nh.normalizedTarget || nh.target}`
+    if (!seenPending.has(k)) { seenPending.add(k); kept.push(nh) }
+  }
+  run.pendingHints = kept
+
+  if (cancelled) {
+    run.status = 'cancelled'
+    run.stopReason = 'cancelled'
+    saveYuandianRun(db, run)
+    return { ok: true, status: 'cancelled', run, hintsUsed, stopReason: 'cancelled', published: false }
+  }
+  run.status = 'completed'
+  run.stopReason = budgetHit ? 'budget_exhausted' : 'round_complete'
+
+  const reportMd = [
+    `# 被执行人调查 P2 深挖报告（第 ${run.round} 轮 · 待律师确认）`,
+    '',
+    `- 案件：${caseId} · 绑定 P1：${bound.p1.reportDocId}@r${bound.p1.reportDocRevision}`,
+    `- 执行线索 hintsUsed=${hintsUsed} · 实际调用 callsUsed=${run.callsUsed}/${run.maxCalls} · 费用合计=${run.costTotal} · 停止原因=${run.stopReason}`,
+    `- 深度：${run.round}/${run.maxDepth} · 剩余待选线索：${run.pendingHints.length} 条`,
+    '',
+    '## 覆盖与原始响应定位',
+    ...run.pages.map((p) => `- [原材料] ${p.subject} · ${p.endpoint} · ${p.page}/${p.totalPages} · ${p.docId}@r${p.docRevision}${p.matchLabel === 'suspected_homonym' ? '（疑似同名，待核验）' : ''}`),
+    ...run.skipped.map((s) => `- [跳过] ${s.kind || ''} ${s.target || ''} ${s.endpoint || ''}：${s.reason}`),
+    ...run.failures.map((f) => `- [失败] ${f.subject || ''} ${f.endpoint || ''}：查询失败（${f.error}）`),
+    '',
+    '> 声明：本报告含原件定位和未覆盖范围，不称全无风险；未执行或失败项不计为未发现。',
+  ].join('\n')
+
+  if (typeof getCurrentOwner === 'function') {
+    const live = computeOwnerSnapshot(db, caseId, getCurrentOwner())
+    if (!sameOwner(live, owner)) {
+      run.status = 'stale'
+      run.stopReason = 'owner_changed_before_publish'
+      saveYuandianRun(db, run)
+      throw new NamedApiError('investigation_owner_changed', '深挖期间委托人或材料版本已变更，不将旧 P2 发布为当前', 409)
+    }
+  }
+
+  let reportDoc = { docId: `doc_p2_${randomUUID().slice(0, 8)}`, revision: run.round }
+  if (typeof writer === 'function') {
+    reportDoc = await writer({ kind: 'p2_report', content: reportMd, caseId, owner, round: run.round })
+    if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P2 报告写入未返回 docId', 500)
+  }
+  run.reportDocId = reportDoc.docId
+  run.reportDocRevision = reportDoc.revision ?? run.round
+  publishDeep(db, caseId, owner, {
+    runId: run.id,
+    round: run.round,
+    reportDocId: reportDoc.docId,
+    reportDocRevision: reportDoc.revision ?? run.round,
+    hintsUsed,
+    stopReason: run.stopReason,
+  })
+  saveYuandianRun(db, run)
+  return {
+    ok: true,
+    status: 'completed',
+    published: true,
+    run,
+    hintsUsed,
+    stopReason: run.stopReason,
+    reportMd,
+    disclaimer: '本报告含原件定位和未覆盖范围，不称全无风险。',
+  }
+}
+
+export function getYuandianStatus(db, params = {}) {
+  ensureYuandianTables(db)
+  const caseId = String(params.caseId ?? '').trim()
+  if (!caseId) throw new NamedApiError('case_required', '缺少 caseId', 400)
+  const runId = String(params.runId ?? '').trim()
+  const row = runId
+    ? db.prepare('SELECT * FROM yuandian_runs WHERE case_id = ? AND id = ?').get(caseId, runId)
+    : db.prepare('SELECT * FROM yuandian_runs WHERE case_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1').get(caseId)
+  const bindingRow = db.prepare('SELECT * FROM execution_artifact_bindings WHERE case_id = ?').get(caseId)
+  const run = hydrateYuandianRun(row)
+  const liveOwner = computeOwnerSnapshot(db, caseId, params)
+  const staleReasons = []
+  if (bindingRow) {
+    const boundOwner = JSON.parse(bindingRow.owner_json)
+    if (params.partyId !== undefined || params.stance !== undefined || params.inputRevision !== undefined || params.representationRevision !== undefined) {
+      if (!sameOwner(boundOwner, liveOwner)) staleReasons.push('委托人、立场或材料版本已变更，旧报告只读不冒当前')
+    }
+  }
+  return {
+    ok: true,
+    run,
+    binding: bindingRow ? {
+      owner: JSON.parse(bindingRow.owner_json),
+      p1: bindingRow.p1_json ? JSON.parse(bindingRow.p1_json) : null,
+      p2: bindingRow.p2_json ? JSON.parse(bindingRow.p2_json) : null,
+    } : null,
+    stale: staleReasons.length > 0,
+    current: Boolean(bindingRow?.p1_json) && staleReasons.length === 0,
+    staleReasons,
+    license: YUANDIAN_LICENSE_NOTE,
+  }
+}
+
+/** 挂载 P05-W58 路由：/api/juscite-cases/execution-investigation/yuandian/* */
+export function mountYuandianInvestigation(ctx, { db, mcpCall = null, writer = null, defineTool = null } = {}) {
+  if (!db) throw new Error('mountYuandianInvestigation requires cases db')
+  ensureYuandianTables(db)
+  const cancelledIds = new Set()
+  const route = (path, methods, fn) => ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-cases/execution-investigation/yuandian' + path,
+    methods,
+    requestBody: 'buffered',
+    async fetch(request) {
+      const headers = { 'cache-control': 'no-store' }
+      try {
+        const url = new URL(request.url)
+        const input = request.method === 'POST' ? await request.json() : Object.fromEntries(url.searchParams)
+        const val = await fn(input || {}, request.signal)
+        return Response.json(val, { status: 200, headers })
+      } catch (err) {
+        return Response.json({ ok: false, code: err?.code || 'yuandian_error', message: err?.message || String(err) }, { status: err?.status || 400, headers })
+      }
+    },
+  }))
+  const defaultMcpCall = mcpCall || (async ({ endpoint }) => {
+    throw new NamedApiError('mcp_tool_unavailable', `未接入真实 MCP 端点：${endpoint}`, 503)
+  })
+  route('/plan', ['POST'], async (input) => ({ ok: true, ...buildCallPlan(input) }))
+  route('/p1', ['POST'], async (input, signal) => runP1Assessment({ db, mcpCall: defaultMcpCall, writer }, input, signal))
+  route('/p2', ['POST'], async (input, signal) => runDeepDive({ db, mcpCall: defaultMcpCall, writer, cancelCheck: (id) => cancelledIds.has(id) }, input, signal))
+  route('/cancel', ['POST'], async (input) => {
+    const id = String(input?.runId ?? '').trim()
+    if (!id) throw new NamedApiError('run_required', '缺少 runId', 400)
+    cancelledIds.add(id)
+    db.prepare("UPDATE yuandian_runs SET status = 'cancelled', stop_reason = 'cancelled', updated_at = ? WHERE id = ? AND status = 'running'").run(Date.now(), id)
+    return { ok: true, runId: id, status: 'cancelled' }
+  })
+  route('/status', ['GET', 'HEAD'], async (input) => getYuandianStatus(db, input))
+  if (typeof defineTool === 'function' && ctx.tools?.register) {
+    ctx.tools.register(defineTool({
+      name: 'yuandian_p1_plan',
+      description: '预览被执行人调查 P1 调用计划与预估费用（聚合计数 0 跳过，不发起外部收费查询）。',
+      parameters: { caseId: { type: 'string' }, subjects: { type: 'array' } },
+      execute: async (args) => buildCallPlan(args || {}),
+      presentCall: () => ({ card: 'generic', title: '预览被执行人调查计划', kind: 'read' }),
+    }))
+    ctx.tools.register(defineTool({
+      name: 'yuandian_p1_status',
+      description: '只读查询被执行人调查 P1/P2 绑定状态、轮次、预算与待选线索。',
+      parameters: { caseId: { type: 'string', required: true }, runId: { type: 'string' } },
+      execute: async (args) => getYuandianStatus(db, args || {}),
+      presentCall: () => ({ card: 'generic', title: '查询被执行人调查状态', kind: 'read' }),
+    }))
+  }
+  return { cancelledIds }
+}
+
+

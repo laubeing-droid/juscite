@@ -1369,7 +1369,8 @@
         task.outputType!=='skill'&&button('整理报告',()=>run(),busy||!!reasons.length||!!task.remaining.length||['running','unknown'].includes(task.status)),
         (busy||['running','paused','unknown'].includes(task.status))&&button('停止调查',()=>act('cancel'),false)),
       notice&&h('p',{role:'alert'},notice),
-      h(OutputLifecyclePanel,{task,caseId,onRun:run,busy,openTask:refresh}))
+      h(OutputLifecyclePanel,{task,caseId,onRun:run,busy,openTask:refresh}),
+      h(YuandianInvestigationPanel,{caseId}))
   }
 
   function CaseAnalysis({caseId,onTab}) {
@@ -8305,4 +8306,46 @@ const ContactImportWizard = createContactImportWizard(React)
         '环境就绪仅代表本机运行面可用；法院登录与填单执行未启用（自动网上立案不在产品范围）'))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel, CourtFilingEnvTab }
+  /* ── P05-W58（A0378/A0379）：元典被执行人 P1/P2 调查区块 ── */
+  function YuandianInvestigationPanel({ caseId, api: requestApi = api } = {}) {
+    const call = requestApi || api
+    const [status, setStatus] = useState(null)
+    const [selectedIds, setSelectedIds] = useState([])
+    const [err, setErr] = useState('')
+    const load = async () => {
+      if (!caseId) return
+      try {
+        const res = await call('/execution-investigation/yuandian/status?caseId=' + encodeURIComponent(caseId))
+        setStatus(res)
+      } catch (e) { setErr(e?.message || '读取调查状态失败') }
+    }
+    useEffect(() => { void load() }, [caseId])
+    const hints = status?.run?.pendingHints || []
+    const toggle = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
+    const continueP2 = async () => {
+      setErr('')
+      try {
+        await call('/execution-investigation/yuandian/p2', { caseId, runId: status?.run?.stage === 'P2' ? status.run.id : undefined, selectedHintIds: selectedIds })
+        setSelectedIds([])
+        await load()
+      } catch (e) { setErr(e?.message || '继续深挖失败') }
+    }
+    return h('section', { 'data-p05-w58-yuandian': true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, marginTop: 10 } },
+      h('h4', null, '被执行人调查 · P1 风险评估与 P2 多轮深挖'),
+      err && h('p', { role: 'alert', style: { color: color.danger } }, err),
+      status?.stale && h('p', { role: 'alert', style: { color: color.danger } }, '委托人或材料版本已变更，旧报告只读不冒当前。'),
+      status?.run && h('div', { style: { fontSize: 12 } },
+        h('p', null, `阶段 ${status.run.stage} · 第 ${status.run.round} 轮 · 状态 ${status.run.status} · 调用 ${status.run.callsUsed}/${status.run.maxCalls} · 费用 ${status.run.costTotal} · 停止原因 ${status.run.stopReason || '—'}`),
+        status.run.reportDocId && h('p', null, `报告版本：${status.run.reportDocId}@r${status.run.reportDocRevision || 1}`),
+        status.run.failures?.length > 0 && h('p', { style: { color: color.danger } }, `失败端点：${status.run.failures.map((f) => `${f.endpoint}(${f.error})`).join('、')}（不得视为未发现）`),
+        hints.length > 0 && h('div', null,
+          h('strong', null, `待选深挖线索（dig_hints，${hints.length} 条）`),
+          hints.map((hint) => h('label', { key: hint.id, style: { display: 'block', fontSize: 12 } },
+            h('input', { type: 'checkbox', checked: selectedIds.includes(hint.id), onChange: () => toggle(hint.id) }),
+            `[${hint.kind}] ${hint.target} — ${hint.reason}`)),
+          button('按所选线索继续深挖（P2）', () => void continueP2(), !selectedIds.length))),
+      h('p', { role: 'note', style: { fontSize: 12, color: color.muted, marginTop: 6 } },
+        '本报告含原件定位和未覆盖范围，不称全无风险；自然人无身份证接口仅标覆盖限制与疑似同名。'))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel, CourtFilingEnvTab, YuandianInvestigationPanel }

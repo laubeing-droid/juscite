@@ -180,7 +180,7 @@ import { mountExtractionHealth } from './extraction-health.js'
 import { mountAssessments } from './assessments.js'
 // P04-W08（A1300/A0366）：模拟庭审四模式与执行立场编排（挂 /api/juscite-cases/trial* 与 exec-inv*）。
 import { mountTrialRehearsal } from './trial-rehearsal.js'
-import { mountExecutionInvestigation } from './execution-investigation.js'
+import { mountExecutionInvestigation, mountYuandianInvestigation } from './execution-investigation.js'
 // P13-W21（A0617/G026/K0475）：意图路由方法资产与案件页快捷搜索面板（挂 /intent/route 与 /intent/cancel）。
 import { mountIntentRoutes } from './assets/methods/intent-route/intent-service.js'
 
@@ -1174,6 +1174,7 @@ export function apply(ctx, config) {
   mountAssessments(ctx, { db: registry.cases.db, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountTrialRehearsal(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountExecutionInvestigation(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
+  mountYuandianInvestigation(ctx, { db: registry.cases.db, defineTool })
   // P14-W60（C091）：网盘文件入件窄适配（复用 comms/evPaths/evidenceStore 同库原子登记，仅 2 路）。
   mountCloudImport(ctx, {
     cases: registry,

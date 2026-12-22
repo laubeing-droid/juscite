@@ -6396,3 +6396,10 @@ eadPptxSlideDeck 与 POST /templates/render-from-case、POST /pptx/generate、GE
 - **本机扩展（A1181）**：plugins/dsh-engine/workspace/index.js（uildResearchProjection 挂载于既有 GET /research：pageId='research:'+caseId、esearch_case_mismatch 拒绝他案内容、零写入零 Markdown 生成）。
 - **自有接线与产物**：plugins/dsh-engine/workspace/index.js（/mentions、/documents/stats、mention_search、case_documents_stats）、plugins/dsh-engine/workspace/package.json、plugins/dsh-engine/workspace/client/{workspace-client.js,index.js}、shell-source/src/renderer/src/components/chat/FloatingComposer.tsx（可选 onAttachEntityMentions 透传槽位）、probes/absorb-P12.suite.mjs（末尾追加 section('P12-W17', ...)）。
 - **未验证边界**：真实 Electron/EXE 界面走查与启停、FloatingComposer 真机中文 IME 候选按键交互、历史 workspace/video 9-slot concat / TSX CSS 夹具均如实记 NOT_RUN。
+
+## P05-W58 被执行人调查 P1/P2：风险评估报告与深挖递归查询（2026-12-23）
+- **case-board（PolyForm-Noncommercial-1.0.0，原 `LICENSE` 随附 cases/upstream/*/LICENSE.txt，不得改标 MIT）**：
+  - `src-tauri/src/yuandian/{orchestrator,risk_assessment,artifact_binding,deep_dive}.rs` → `plugins/dsh-engine/cases/execution-investigation.js`（保留 P02-W50 与 P04-W08 既有导出与路由；追加 JS 移植：looksLikeEnterprise/nnualReportYears/extractTargetSubjects/hasAggregationData/computeNeedList/
+ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/enderDigHintsMd/uildCallPlan/ensureYuandianTables/loadP1/publishP1Atomic/publishDeep/loadFullInputs/unP1Assessment/unDeepDive/getYuandianStatus/mountYuandianInvestigation；不搬原 Rust 直连 Key/模型网关、不沿用 `mtime` 最新文件兜底与自然人伪已查完占位）。
+- **自有接线与产物**：`cases/index.js`（挂载 `mountYuandianInvestigation` 至 `/api/juscite-cases/execution-investigation/yuandian/{plan,p1,p2,cancel,status}` 并注册 `yuandian_p1_plan`/`yuandian_p1_status`）、`cases/client/{cases-client-source.js,cases-client.js}`（`YuandianInvestigationPanel` 挂入 `ExecutionInvestigationPanel`，按 #32 重建，React external）、`probes/absorb-P05.suite.mjs`（末尾追加 `section('P05-W58', ...)`）。
+- **未验证边界**：真实元典/外部 MCP 付费接口联调与计费核对、真实 Pi 模型生成风险评估正文质量、Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / 合成 TSX CSS 夹具、以及 PolyForm-Noncommercial-1.0.0 对外商用前法务审查均如实记 `NOT_RUN`。

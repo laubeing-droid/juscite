@@ -29640,6 +29640,7 @@ __export(cases_client_source_exports, {
   VendorsPanel: () => VendorsPanel,
   VolumePanel: () => VolumePanel,
   WorkflowStageBar: () => WorkflowStageBar,
+  YuandianInvestigationPanel: () => YuandianInvestigationPanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
@@ -79404,7 +79405,8 @@ function ExecutionInvestigationPanel({ caseId }) {
       (busy || ["running", "paused", "unknown"].includes(task2.status)) && button9("\u505C\u6B62\u8C03\u67E5", () => act("cancel"), false)
     ),
     notice2 && h22("p", { role: "alert" }, notice2),
-    h22(OutputLifecyclePanel, { task: task2, caseId, onRun: run, busy, openTask: refresh })
+    h22(OutputLifecyclePanel, { task: task2, caseId, onRun: run, busy, openTask: refresh }),
+    h22(YuandianInvestigationPanel, { caseId })
   );
 }
 function CaseAnalysis({ caseId, onTab }) {
@@ -92283,6 +92285,67 @@ function CourtFilingEnvTab({ api: requestApi = api } = {}) {
       "p",
       { role: "note", style: { fontSize: 12, color: color.muted, marginTop: 8 } },
       "\u73AF\u5883\u5C31\u7EEA\u4EC5\u4EE3\u8868\u672C\u673A\u8FD0\u884C\u9762\u53EF\u7528\uFF1B\u6CD5\u9662\u767B\u5F55\u4E0E\u586B\u5355\u6267\u884C\u672A\u542F\u7528\uFF08\u81EA\u52A8\u7F51\u4E0A\u7ACB\u6848\u4E0D\u5728\u4EA7\u54C1\u8303\u56F4\uFF09"
+    )
+  );
+}
+function YuandianInvestigationPanel({ caseId, api: requestApi = api } = {}) {
+  const call2 = requestApi || api;
+  const [status, setStatus] = useState22(null);
+  const [selectedIds, setSelectedIds] = useState22([]);
+  const [err, setErr] = useState22("");
+  const load = async () => {
+    if (!caseId) return;
+    try {
+      const res = await call2("/execution-investigation/yuandian/status?caseId=" + encodeURIComponent(caseId));
+      setStatus(res);
+    } catch (e) {
+      setErr(e?.message || "\u8BFB\u53D6\u8C03\u67E5\u72B6\u6001\u5931\u8D25");
+    }
+  };
+  useEffect19(() => {
+    void load();
+  }, [caseId]);
+  const hints = status?.run?.pendingHints || [];
+  const toggle3 = (id2) => setSelectedIds((prev) => prev.includes(id2) ? prev.filter((x) => x !== id2) : [...prev, id2]);
+  const continueP2 = async () => {
+    setErr("");
+    try {
+      await call2("/execution-investigation/yuandian/p2", { caseId, runId: status?.run?.stage === "P2" ? status.run.id : void 0, selectedHintIds: selectedIds });
+      setSelectedIds([]);
+      await load();
+    } catch (e) {
+      setErr(e?.message || "\u7EE7\u7EED\u6DF1\u6316\u5931\u8D25");
+    }
+  };
+  return h22(
+    "section",
+    { "data-p05-w58-yuandian": true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, marginTop: 10 } },
+    h22("h4", null, "\u88AB\u6267\u884C\u4EBA\u8C03\u67E5 \xB7 P1 \u98CE\u9669\u8BC4\u4F30\u4E0E P2 \u591A\u8F6E\u6DF1\u6316"),
+    err && h22("p", { role: "alert", style: { color: color.danger } }, err),
+    status?.stale && h22("p", { role: "alert", style: { color: color.danger } }, "\u59D4\u6258\u4EBA\u6216\u6750\u6599\u7248\u672C\u5DF2\u53D8\u66F4\uFF0C\u65E7\u62A5\u544A\u53EA\u8BFB\u4E0D\u5192\u5F53\u524D\u3002"),
+    status?.run && h22(
+      "div",
+      { style: { fontSize: 12 } },
+      h22("p", null, `\u9636\u6BB5 ${status.run.stage} \xB7 \u7B2C ${status.run.round} \u8F6E \xB7 \u72B6\u6001 ${status.run.status} \xB7 \u8C03\u7528 ${status.run.callsUsed}/${status.run.maxCalls} \xB7 \u8D39\u7528 ${status.run.costTotal} \xB7 \u505C\u6B62\u539F\u56E0 ${status.run.stopReason || "\u2014"}`),
+      status.run.reportDocId && h22("p", null, `\u62A5\u544A\u7248\u672C\uFF1A${status.run.reportDocId}@r${status.run.reportDocRevision || 1}`),
+      status.run.failures?.length > 0 && h22("p", { style: { color: color.danger } }, `\u5931\u8D25\u7AEF\u70B9\uFF1A${status.run.failures.map((f) => `${f.endpoint}(${f.error})`).join("\u3001")}\uFF08\u4E0D\u5F97\u89C6\u4E3A\u672A\u53D1\u73B0\uFF09`),
+      hints.length > 0 && h22(
+        "div",
+        null,
+        h22("strong", null, `\u5F85\u9009\u6DF1\u6316\u7EBF\u7D22\uFF08dig_hints\uFF0C${hints.length} \u6761\uFF09`),
+        hints.map((hint) => h22(
+          "label",
+          { key: hint.id, style: { display: "block", fontSize: 12 } },
+          h22("input", { type: "checkbox", checked: selectedIds.includes(hint.id), onChange: () => toggle3(hint.id) }),
+          `[${hint.kind}] ${hint.target} \u2014 ${hint.reason}`
+        )),
+        button8("\u6309\u6240\u9009\u7EBF\u7D22\u7EE7\u7EED\u6DF1\u6316\uFF08P2\uFF09", () => void continueP2(), !selectedIds.length)
+      )
+    ),
+    h22(
+      "p",
+      { role: "note", style: { fontSize: 12, color: color.muted, marginTop: 6 } },
+      "\u672C\u62A5\u544A\u542B\u539F\u4EF6\u5B9A\u4F4D\u548C\u672A\u8986\u76D6\u8303\u56F4\uFF0C\u4E0D\u79F0\u5168\u65E0\u98CE\u9669\uFF1B\u81EA\u7136\u4EBA\u65E0\u8EAB\u4EFD\u8BC1\u63A5\u53E3\u4EC5\u6807\u8986\u76D6\u9650\u5236\u4E0E\u7591\u4F3C\u540C\u540D\u3002"
     )
   );
 }

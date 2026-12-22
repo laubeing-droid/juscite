@@ -9850,3 +9850,242 @@ section('P05-W22', '案件证据检索溯源与项目落稿：卷宗页范围检
     await rig.close()
   }
 })
+
+
+section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归查询', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const {
+    computeNeedList,
+    buildCallPlan,
+    validateAssessmentOutput,
+    normalizeCaseNo,
+    ensureYuandianTables,
+    loadP1,
+    runP1Assessment,
+    runDeepDive,
+    getYuandianStatus,
+  } = await import('../plugins/dsh-engine/cases/execution-investigation.js')
+
+  const rig = await absorbRig({ plugins: ['cases'] })
+  try {
+    const db = new DatabaseSync(':memory:')
+    db.exec('CREATE TABLE cases (id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 1)')
+    db.prepare('INSERT INTO cases (id, revision) VALUES (?, ?)').run('case_w58', 1)
+    ensureYuandianTables(db)
+
+    // ── 1) 聚合计数 0 跳过、缺字段保守补拉可续查、费用计划 ──
+    const need = computeNeedList({
+      data: {
+        '失信被执行人统计': { 总数: 0 },
+        '被执行人统计': { 总数: 2 },
+        '股权冻结统计': { 总数: 0 },
+      },
+    })
+    assert.equal(need.needs.executions, false, '聚合计数 0 必须跳过失信模块')
+    assert.equal(need.needs.frozen_equity, false, '聚合计数 0 必须跳过股权冻结模块')
+    assert.equal(need.needs.executed_person, true, '聚合计数 >0 必须拉取被执行人模块')
+    assert.equal(need.needs.writ_list, true, '缺字段保守全拉')
+    assert.ok(need.unknownFields.includes('writ_list') && need.warnings.includes('aggregation_field_unknown:writ_list'))
+    const plan = buildCallPlan({
+      subjects: [{ name: '甲公司', kind: 'enterprise' }, { name: '张三', kind: 'person' }],
+      aggregation: { data: { '失信被执行人统计': { 总数: 0 }, '被执行人统计': { 总数: 2 } } },
+      filedAt: '2025-06-01',
+      mcpCatalog: [{ endpoint: 'executed_person', toolId: 'mcp.yuandian.executed_person', cost: 2 }],
+    })
+    assert.ok(plan.items.some((i) => i.endpoint === 'executions' && i.skipped === true && i.estimatedCost === 0))
+    assert.ok(plan.items.some((i) => i.endpoint === 'executed_person' && i.toolId === 'mcp.yuandian.executed_person' && i.catalogMatched === true && i.estimatedCost === 2))
+    assert.ok(plan.items.some((i) => i.subject === '张三' && i.endpoint === 'placeholder' && i.estimatedCost === 0))
+    console.log('[P05-W58] 1) NeedList 0-skip + missing-field fallback + callPlan PASS')
+
+    // ── 2) P1 企业重名候选确认（不默选首项） ──
+    const dupRes = await runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => {
+        if (endpoint === 'search') return { candidates: [{ id: 'e1', name: '同名公司' }, { id: 'e2', name: '同名公司' }], cost: 1 }
+        throw new Error('不应越过候选确认继续调用: ' + endpoint)
+      },
+    }, { caseId: 'case_w58', partyId: 'p1', partyName: '申请方', stance: 'creditor', subjects: [{ name: '同名公司', kind: 'enterprise' }] })
+    assert.equal(dupRes.status, 'needs_confirmation')
+    assert.equal(dupRes.candidates[0].candidates.length, 2)
+    console.log('[P05-W58] 2) enterprise duplicate candidate confirmation PASS')
+
+    // ── 3) P1 合成四类异常：0 跳过、2 页完整、单端点失败具名、自然人覆盖限制 ──
+    const p1Calls = []
+    const owner1 = { partyId: 'p1', partyName: '申请方', stance: 'creditor', representationRevision: 1, inputRevision: 1 }
+    const p1Res = await runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint, page }) => {
+        p1Calls.push(`${endpoint}#${page}`)
+        if (endpoint === 'search') return { candidates: [{ id: 'ent_a', name: '甲公司' }], cost: 1 }
+        if (endpoint === 'aggregation') {
+          return { data: { '失信被执行人统计': { 总数: 0 }, '被执行人统计': { 总数: 2 } }, cost: 5, docId: 'doc_agg', docRevision: 1 }
+        }
+        if (endpoint === 'executed_person') {
+          return { totalPages: 2, records: [{ text: `第 ${page} 页记录` }], cost: 1.5, docId: `doc_ep_${page}`, docRevision: 1 }
+        }
+        if (endpoint === 'writ_list') {
+          throw Object.assign(new Error('upstream_502'), { code: 'upstream_502' })
+        }
+        if (endpoint === 'qwal_search') {
+          return { totalPages: 1, records: [{ text: '李四同名文书' }], cost: 1, docId: 'doc_person_qwal', docRevision: 1 }
+        }
+        return { totalPages: 1, records: [], cost: 1, docId: `doc_${endpoint}`, docRevision: 1 }
+      },
+      llmSummarize: async () => ({
+        report_md: null,
+        dig_hints: [
+          { kind: 'enterprise', target: '乙公司', reason: '甲公司 100% 持股关联企业' },
+          { kind: 'case', target: '（2025）苏02执100号', reason: '新发现关联执行案号' },
+          { kind: 'unknown_kind', target: '未知对象', reason: '应被跳过不计入 hintsUsed' },
+        ],
+      }),
+      writer: async ({ kind }) => ({ docId: `saved_${kind}`, revision: 1 }),
+      getCurrentOwner: () => owner1,
+    }, {
+      caseId: 'case_w58',
+      ...owner1,
+      subjects: [{ name: '甲公司', kind: 'enterprise' }, { name: '李四', kind: 'person', idNo: '320200199001010000' }],
+      searchPersonByCaseName: true,
+      filedAt: '2025-05-01',
+    })
+    assert.equal(p1Res.published, true)
+    assert.ok(!p1Calls.includes('executions#1'), '聚合计数为 0 的 executions 不得发起调用')
+    assert.ok(p1Calls.includes('executed_person#1') && p1Calls.includes('executed_person#2'), '2 页响应必须完整覆盖')
+    assert.ok(p1Res.run.failures.some((f) => f.endpoint === 'writ_list' && f.error === 'upstream_502'), '单端点失败必须具名')
+    assert.ok(p1Res.reportMd.includes('不得视为未发现') && p1Res.reportMd.includes('upstream_502'), '失败项不得写成未发现')
+    assert.ok(p1Res.reportMd.includes('doc_ep_1@r1') && p1Res.reportMd.includes('doc_ep_2@r1'), '报告必须带原响应定位')
+    assert.ok(p1Res.reportMd.includes('疑似同名') && p1Res.reportMd.includes('未提供按身份证查询自然人'), '自然人限制真实呈现')
+    assert.ok(p1Res.reportMd.includes('原材料') && p1Res.reportMd.includes('对方陈述') && p1Res.reportMd.includes('裁判认定') && p1Res.reportMd.includes('模型推断'))
+    assert.ok(p1Res.reportMd.includes('不称全无风险'))
+    assert.equal(p1Res.digHints.length, 2)
+    assert.equal(p1Res.unknownHints.length, 1)
+    assert.equal(validateAssessmentOutput({ report_md: '   ', dig_hints: [] }).ok, false, '空 report_md 拒完成')
+    console.log('[P05-W58] 3) P1 0-skip/2-page/failure-named/person-limit/provenance/hints PASS')
+
+    // ── 4) 磁盘写失败 / 空报告 / 切换委托人拒绝发布可用 P1 ──
+    await assert.rejects(() => runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_x', name: '丙公司' }] } : { data: {}, totalPages: 1 },
+      writer: async () => { throw new Error('disk_full') },
+    }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '丙公司', kind: 'enterprise' }] }), /disk_full/)
+    await assert.rejects(() => runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_y', name: '丁公司' }] } : { data: {}, totalPages: 1 },
+      llmSummarize: async () => ({ report_md: '   ', dig_hints: [] }),
+    }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '丁公司', kind: 'enterprise' }] }), /empty_report_md/)
+    let liveOwner = owner1
+    await assert.rejects(() => runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => {
+        if (endpoint === 'out_invest') liveOwner = { ...owner1, partyId: 'p_other' }
+        return endpoint === 'search' ? { candidates: [{ id: 'ent_z', name: '戊公司' }] } : { data: {}, totalPages: 1 }
+      },
+      getCurrentOwner: () => liveOwner,
+    }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '戊公司', kind: 'enterprise' }] }), (e) => e.code === 'investigation_owner_changed')
+    assert.equal(loadP1(db, 'case_w58', owner1).p1.reportDocId, 'saved_p1_report', '失败发布不得覆盖先前已绑定 P1')
+    assert.throws(() => loadP1(db, 'case_w58', { ...owner1, partyId: 'p_other' }), (e) => e.code === 'investigation_stale_owner')
+    console.log('[P05-W58] 4) atomic publish rejects write-fail/empty/owner-switch PASS')
+
+    // ── 5) P2 多轮深挖：首轮仅选中项、A→B→A 去重不重复收费、2页/1失败/1未知kind、取消续跑、换版本失效 ──
+    assert.equal(normalizeCaseNo('（2025） 苏02 执100号'), '(2025)苏02执100号')
+    const p2Calls = []
+    const hintB = p1Res.digHints.find((h) => h.target === '乙公司')
+    const r1 = await runDeepDive({
+      db,
+      mcpCall: async ({ endpoint, subject, page }) => {
+        p2Calls.push(`${subject}|${endpoint}#${page}`)
+        if (subject === '乙公司' && endpoint === 'out_invest') {
+          return {
+            totalPages: 2,
+            records: [{ text: `乙公司对外投资第 ${page} 页` }],
+            cost: 2,
+            docId: `p2_b_oi_${page}`,
+            data: page === 1 ? { discoveredHints: [{ kind: 'enterprise', target: '丙关联公司', reason: 'B 指向新公司' }, { kind: 'enterprise', target: '乙公司', reason: '循环指回 B' }] } : {},
+          }
+        }
+        if (subject === '乙公司' && endpoint === 'pledge') throw new Error('pledge_timeout')
+        return { totalPages: 1, records: [{ text: `${subject}:${endpoint}` }], cost: 1, docId: `p2_${endpoint}` }
+      },
+      writer: async ({ kind, round }) => ({ docId: `saved_${kind}_r${round}`, revision: round }),
+    }, { caseId: 'case_w58', ...owner1, selectedHintIds: [hintB.id], maxDepth: 3, maxCalls: 40 })
+    assert.equal(r1.hintsUsed, 1, '首轮仅执行律师选中的 1 条线索')
+    assert.equal(r1.stopReason, 'round_complete')
+    assert.ok(p2Calls.includes('乙公司|out_invest#1') && p2Calls.includes('乙公司|out_invest#2'), 'P2 两页分页完整')
+    assert.ok(r1.run.failures.some((f) => f.endpoint === 'pledge' && f.error === 'pledge_timeout'), 'P2 单失败具名')
+    assert.ok(r1.run.pendingHints.some((h) => h.target === '丙关联公司'), 'B 发现的新线索入待选列表')
+    assert.ok(!r1.run.pendingHints.some((h) => h.target === '乙公司'), '循环指回已查 B 不再入待选')
+    const callsBeforeR2 = r1.run.callsUsed
+    // 第二轮人控继续：含未知 kind + 循环重传乙公司（visited 去重不重复收费）
+    const unknownHint = { id: 'h_unk', kind: 'magic', target: 'X', reason: '未知类型' }
+    const caseHint = p1Res.digHints.find((h) => h.kind === 'case')
+    const r2 = await runDeepDive({
+      db,
+      mcpCall: async ({ endpoint, subject }) => {
+        p2Calls.push(`r2:${subject}|${endpoint}`)
+        return { totalPages: 1, records: [], cost: 1 }
+      },
+      writer: async ({ kind, round }) => ({ docId: `saved_${kind}_r${round}`, revision: round }),
+    }, { caseId: 'case_w58', ...owner1, runId: r1.run.id, selectedHints: [hintB, unknownHint, caseHint] })
+    assert.equal(r2.hintsUsed, 1, '未知 kind 与 visited 去重项不计入 hintsUsed')
+    assert.ok(r2.run.skipped.some((s) => s.reason === 'unknown_kind'))
+    assert.ok(r2.run.skipped.some((s) => s.reason === 'visited_dedup' && s.target === '乙公司'))
+    assert.equal(r2.run.callsUsed, callsBeforeR2 + 2, '案号仅查 qwal_by_ah + ptal_by_ah，乙公司零重复收费')
+    assert.ok(r2.run.costTotal > 0 && r2.run.usage.length === r2.run.callsUsed, '真实费用按调用记录而非文件数')
+
+    // 中途取消保已完成 raw 与 visited，续跑只补未完成
+    const ac = new AbortController()
+    let cancelCalls = 0
+    const rCancel = await runDeepDive({
+      db,
+      mcpCall: async ({ endpoint, subject }) => {
+        cancelCalls += 1
+        if (cancelCalls === 2) ac.abort()
+        return { totalPages: 1, records: [{ text: `${subject}:${endpoint}` }], cost: 1 }
+      },
+    }, { caseId: 'case_w58', ...owner1, selectedHints: [{ id: 'h_c1', kind: 'enterprise', target: '丁取消公司', reason: '测取消' }] }, ac.signal)
+    assert.equal(rCancel.status, 'cancelled')
+    assert.ok(rCancel.run.pages.length >= 1, '取消前已完成原始响应必须保留')
+    const visitedAtCancel = rCancel.run.visited.length
+    const callsAtCancel = rCancel.run.callsUsed
+    const resumeEndpoints = []
+    const rResume = await runDeepDive({
+      db,
+      mcpCall: async ({ endpoint, subject }) => {
+        resumeEndpoints.push(endpoint)
+        return { totalPages: 1, records: [{ text: `${subject}:${endpoint}` }], cost: 1 }
+      },
+    }, { caseId: 'case_w58', ...owner1, runId: rCancel.run.id, selectedHints: [{ id: 'h_c1', kind: 'enterprise', target: '丁取消公司', reason: '续跑' }] })
+    assert.equal(rResume.status, 'completed')
+    assert.equal(rResume.run.pages.length, 7, '续跑必须补齐全部 7 个核心端点')
+    assert.equal(rResume.run.callsUsed, callsAtCancel + resumeEndpoints.length, '续跑只补未完成端点，零重复收费')
+    assert.ok(!resumeEndpoints.includes('aggregation') && !resumeEndpoints.includes('executions'), '取消前已完成端点续跑不重调')
+    assert.ok(rResume.run.visited.length > visitedAtCancel)
+
+    // 换委托人/材料版本：旧 P2 不再作为当前
+    const staleStatus = getYuandianStatus(db, { caseId: 'case_w58', partyId: 'p_new', stance: 'debtor', inputRevision: 2 })
+    assert.equal(staleStatus.stale, true)
+    assert.equal(staleStatus.current, false)
+    await assert.rejects(() => runDeepDive({ db, mcpCall: async () => ({}) }, { caseId: 'case_w58', runId: r2.run.id, partyId: 'p_new', stance: 'debtor', inputRevision: 2 }), (e) => e.code === 'investigation_stale_owner')
+    db.close()
+    console.log('[P05-W58] 5) P2 cycle-dedup/unknown-kind/cancel-resume/stale-owner PASS')
+
+    // ── 6) HTTP 路由 + 构建产物锚点 ──
+    const httpPlan = await rig.api('/execution-investigation/yuandian/plan', { subjects: [{ name: '测试公司', kind: 'enterprise' }], aggregation: { data: { '失信被执行人统计': { 总数: 0 } } } }, 'cases')
+    assert.equal(httpPlan.ok, true)
+    assert.ok(httpPlan.items.some((i) => i.endpoint === 'executions' && i.skipped === true))
+    const httpStatus = await rig.api('/execution-investigation/yuandian/status?caseId=case_http', undefined, 'cases')
+    assert.equal(httpStatus.ok, true)
+    assert.ok(String(httpStatus.license).includes('PolyForm-Noncommercial-1.0.0'))
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    assert.ok(bundle.includes('data-p05-w58-yuandian') && bundle.includes('YuandianInvestigationPanel') && bundle.includes('dig_hints'))
+    console.log('[P05-W58] 6) HTTP routes + cases-client.js anchor PASS')
+    console.log('P05-W58 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
