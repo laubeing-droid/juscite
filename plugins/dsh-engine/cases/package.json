@@ -18,6 +18,7 @@
     "index.js",
     "registry.js",
     "case-files.js",
+    "cloud-import.js",
     "folders.js",
     "access.js",
     "assignments.js",

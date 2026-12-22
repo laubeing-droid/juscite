@@ -4889,3 +4889,395 @@ section('P14-W61', '运行时执行身份与 MCP OAuth 连接：律师身份透�
     rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+// ---------------------------------------------------------------------------
+// P14-W60 网盘文件入件：已同步/远端授权对象的窄适配导入（C091 + 2026-12-14 主审改口）
+// ---------------------------------------------------------------------------
+section('P14-W60', '网盘文件入件：已同步/远端授权对象的窄适配导入', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { createCloudImportService } = await import('../plugins/dsh-engine/cases/cloud-import.js')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const {
+    mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync,
+  } = await import('node:fs')
+  const { join, dirname } = await import('node:path')
+  const { Readable } = await import('node:stream')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+  const rig = await absorbRig({ prefix: 'p14w60-', plugins: ['cases'] })
+  const box = mkdtempSync(join(rig.root, 'fixtures-'))
+  let caseId = ''
+  const origFetch = globalThis.fetch
+  const externalFetches = []
+  let mockUploads = 0
+  let evDb
+
+  // 抓包断言：本机读取与远端模拟全程零非回环外发、零上传请求。
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const u = new URL(rawUrl)
+    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+      externalFetches.push({ url: rawUrl, method: init?.method || 'GET' })
+      throw new Error(`unexpected_external_fetch:${rawUrl}`)
+    }
+    return origFetch(input, init)
+  }
+
+  try {
+    // 路由闭集检查：仅挂载既定 2 条 /cloud-import/* 路由，无签名服务路由。
+    const evDbPath = process.env.JUSCITE_EVIDENCE_DB
+    const evRoot = process.env.JUSCITE_EVIDENCE_ROOT
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-cases/cloud-import/entries'), 'entries route must exist')
+    assert.ok(rig.host.connectionFetchResolve('/api/juscite-cases/cloud-import/import'), 'import route must exist')
+    assert.equal(rig.host.connectionFetchResolve('/api/juscite-cases/cloud-import/presign'), undefined, 'no presign route')
+    assert.equal(rig.host.connectionFetchResolve('/api/juscite-cases/cloud-import/sign'), undefined, 'no sign route')
+    assert.equal(rig.host.connectionFetchResolve('/api/juscite-cases/cloud-import/upload'), undefined, 'no upload route')
+
+    // 创建真实合成案件（使 access.must 判权走真表）
+    const createdCase = await rig.api('/cases', { title: 'P14-W60 合成网盘入件案' }, 'cases')
+    caseId = createdCase.case?.id ?? createdCase.id
+    assert.ok(caseId, JSON.stringify(createdCase))
+
+    // 1. GET /cloud-import/entries（默认无连接器）
+    const entriesRes = await rig.api(`/cloud-import/entries?caseId=${caseId}`, undefined, 'cases')
+    assert.equal(entriesRes.ok, true)
+    assert.deepEqual(entriesRes.connectors, [])
+
+    // 2. 负向：禁止用户传入任意 URL（url / signedUrl / downloadUrl）
+    for (const badPayload of [
+      { caseId, url: 'https://example.invalid/a.pdf' },
+      { caseId, signedUrl: 'https://example.invalid/a.pdf?sig=1' },
+      { caseId, downloadUrl: 'https://example.invalid/a.pdf?tok=2' },
+    ]) {
+      const bad = await rig.request('/cloud-import/import', badPayload, 'cases')
+      assert.equal(bad.status, 400, JSON.stringify(bad))
+      assert.match(String(bad.body.message || ''), /禁止传入任意下载 URL/, JSON.stringify(bad))
+    }
+
+    // 3. 夹具一：已同步文件（local_sync）经真实 HTTP 路由导入，零网络签名请求，字节一致且可解析
+    const syncedText = '已同步合同原字节-P14-W60-合成材料'
+    const syncedBuf = Buffer.from(syncedText, 'utf8')
+    const syncedPath = join(box, 'synced-contract.txt')
+    writeFileSync(syncedPath, syncedBuf)
+    const imp1 = await rig.api('/cloud-import/import', {
+      caseId,
+      localPath: syncedPath,
+      objectId: 'sync-obj-001',
+      version: 'v1',
+    }, 'cases')
+    assert.equal(imp1.ok, true)
+    assert.equal(imp1.parsedTextAvailable, true)
+    assert.equal(imp1.cloudSource.sourceType, 'local_sync')
+    assert.equal(imp1.cloudSource.remoteObjectId, 'sync-obj-001')
+    assert.equal(imp1.cloudSource.sourceVersion, 'v1')
+    assert.ok(Number.isFinite(imp1.cloudSource.importedAt))
+    const evDir = join(evRoot, 'cases', caseId, 'evidence')
+    const disk1 = readFileSync(join(evDir, imp1.evidence.fileName))
+    assert.deepEqual(disk1, syncedBuf, 'synced local bytes must match exactly')
+    assert.equal(imp1.evidence.sha256, sha(syncedBuf))
+    assert.equal(imp1.evidence.sourcePath, null, 'must not leak local private absolute path')
+    const text1 = await rig.api(`/evidence/text?evidenceId=${imp1.evidence.id}`, undefined, 'cases')
+    assert.equal(text1.text, syncedText, 'synced text must be parseable via /evidence/text')
+    assert.equal(externalFetches.length, 0, 'local sync import must trigger zero network requests')
+
+    // 4. 夹具四：同名文件不覆盖（独占 stem (2)ext 分配）
+    const dupText = '第二份同名合同内容-P14-W60-不得覆盖第一份'
+    const dupBuf = Buffer.from(dupText, 'utf8')
+    const dupDir = join(box, 'dup')
+    mkdirSync(dupDir, { recursive: true })
+    const dupPath = join(dupDir, 'synced-contract.txt')
+    writeFileSync(dupPath, dupBuf)
+    const impDup = await rig.api('/cloud-import/import', {
+      caseId,
+      localPath: dupPath,
+      objectId: 'sync-obj-002',
+      version: 'v2',
+    }, 'cases')
+    assert.equal(impDup.ok, true)
+    assert.notEqual(impDup.evidence.id, imp1.evidence.id)
+    assert.equal(impDup.evidence.fileName, 'synced-contract (2).txt')
+    assert.deepEqual(readFileSync(join(evDir, imp1.evidence.fileName)), syncedBuf, 'first file must remain intact')
+    assert.deepEqual(readFileSync(join(evDir, impDup.evidence.fileName)), dupBuf, 'second file must preserve own bytes')
+    assert.equal((await rig.api(`/evidence/text?evidenceId=${imp1.evidence.id}`, undefined, 'cases')).text, syncedText)
+    assert.equal((await rig.api(`/evidence/text?evidenceId=${impDup.evidence.id}`, undefined, 'cases')).text, dupText)
+
+    // 5. 同库直连真实 evidence.db（验证远端连接器夹具 2/3/5、取消、撤权、版本复核、团队禁本机与零 URL 落库）
+    evDb = new DatabaseSync(evDbPath)
+    const evStoreAdapter = {
+      db: evDb,
+      insert(row) {
+        evDb.prepare(
+          'INSERT INTO evidence (id, case_id, name, file_name, source_path, tag, size, created_at, updated_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(row.id, row.caseId, row.name, row.fileName, row.sourcePath, row.tag, row.size, row.createdAt, row.updatedAt, row.sha256 ?? null)
+      },
+      putText(id, text) {
+        const now = Date.now()
+        evDb.prepare(
+          'INSERT INTO evidence_text (evidence_id, text, updated_at) VALUES (?, ?, ?) ON CONFLICT(evidence_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at',
+        ).run(id, text, now)
+      },
+      get(id) {
+        const r = evDb.prepare('SELECT * FROM evidence WHERE id = ?').get(id)
+        if (!r) return undefined
+        const cs = evStoreAdapter._cloudSourceLookup?.(id)
+        return {
+          id: r.id, caseId: r.case_id, name: r.name, fileName: r.file_name,
+          sourcePath: r.source_path, tag: r.tag, size: Number(r.size), sha256: r.sha256,
+          createdAt: r.created_at, updatedAt: r.updated_at, ...(cs ? { cloudSource: cs } : {}),
+        }
+      },
+      appendAudit(kind, subject, payload) {
+        evDb.prepare('INSERT INTO audit_events (id, kind, subject, payload_json, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(`aud_${randomUUID()}`, kind, subject, JSON.stringify(payload), Date.now())
+      },
+    }
+    const stageDir = join(evRoot, '.cloud-import-stage')
+    const assertStageEmpty = () => {
+      if (!existsSync(stageDir)) return
+      assert.deepEqual(readdirSync(stageDir), [], 'staging directory must be cleaned after every operation')
+    }
+    const evidenceCount = () => Number(evDb.prepare('SELECT COUNT(*) AS n FROM evidence WHERE case_id = ?').get(caseId).n)
+
+    const remoteText = '远端授权未水合文件原字节-P14-W60'
+    const remoteBuf = Buffer.from(remoteText, 'utf8')
+    const secretUrl = 'https://signed.invalid/download/obj-remote-1?signature=SECRET_SIG_TOKEN'
+    let remoteMode = 'ok'
+    let abortCtrl = null
+    let shouldRevoke = false
+
+    const mockConnector = {
+      id: 'mock-drive',
+      label: '合成网盘连接器',
+      mode: 'remote',
+      upload() { mockUploads += 1; throw new Error('upload_forbidden') },
+      async listEntries() {
+        return [{
+          objectId: 'obj-remote-1',
+          name: 'remote-memo.txt',
+          version: 'r3',
+          size: remoteBuf.length,
+          updatedAt: 1735000000000,
+          hydrated: false,
+          signedUrl: secretUrl,
+          token: 'SECRET_SIG_TOKEN',
+        }]
+      },
+      async openDownload({ objectId, expectedVersion }) {
+        if (remoteMode === 'auth_throw') {
+          const e = new Error('授权已过期')
+          e.code = 'auth_expired'; e.status = 401
+          throw e
+        }
+        if (remoteMode === 'auth_expired_ts') {
+          return {
+            stream: Readable.from([remoteBuf]),
+            fileName: 'remote-memo.txt',
+            version: 'r3',
+            size: remoteBuf.length,
+            expiresAt: Date.now() - 5000,
+            signedUrl: secretUrl,
+          }
+        }
+        if (remoteMode === 'version_bump') {
+          return {
+            stream: Readable.from([remoteBuf]),
+            fileName: 'remote-memo.txt',
+            version: 'r9',
+            size: remoteBuf.length,
+            expiresAt: Date.now() + 60_000,
+          }
+        }
+        if (remoteMode === 'stream_error') {
+          const broken = new Readable({
+            read() {
+              this.push(remoteBuf.subarray(0, 6))
+              process.nextTick(() => this.destroy(new Error('tcp reset')))
+            },
+          })
+          return { stream: broken, fileName: 'broken.txt', version: 'r1', size: remoteBuf.length }
+        }
+        if (remoteMode === 'stream_truncated') {
+          return {
+            stream: Readable.from([remoteBuf.subarray(0, 5)]),
+            fileName: 'truncated.txt',
+            version: 'r1',
+            size: remoteBuf.length,
+          }
+        }
+        if (remoteMode === 'empty') {
+          return { stream: Readable.from([]), fileName: 'empty.txt', version: 'r1', size: 0 }
+        }
+        if (remoteMode === 'cancel') {
+          const ctrl = abortCtrl
+          async function* slowGen() {
+            yield remoteBuf.subarray(0, 8)
+            ctrl.abort()
+            yield remoteBuf.subarray(8)
+          }
+          return { stream: Readable.from(slowGen()), fileName: 'cancelled.txt', version: 'r1', size: remoteBuf.length }
+        }
+        assert.equal(objectId, 'obj-remote-1')
+        return {
+          stream: Readable.from([remoteBuf.subarray(0, 10), remoteBuf.subarray(10)]),
+          fileName: 'remote-memo.txt',
+          version: expectedVersion || 'r3',
+          size: remoteBuf.length,
+          sha256: sha(remoteBuf),
+          updatedAt: 1735000000000,
+          expiresAt: Date.now() + 60_000,
+          signedUrl: secretUrl,
+        }
+      },
+    }
+
+    const svc = createCloudImportService({
+      evidenceStore: evStoreAdapter,
+      evPaths: { caseRoot: evRoot },
+      access: { team: false, must: async () => {} },
+      recheck: async () => {
+        if (shouldRevoke) {
+          const e = new Error('权限已撤回')
+          e.code = 'access_revoked'; e.status = 403
+          throw e
+        }
+      },
+      connectors: [mockConnector],
+    })
+
+    // entries 列表不透传 signedUrl / token
+    const listed = await svc.listEntries({ caseId })
+    assert.equal(listed.connectors.length, 1)
+    assert.equal(listed.connectors[0].entries[0].hydrated, false)
+    assert.ok(!JSON.stringify(listed).includes('SECRET_SIG_TOKEN'))
+    assert.ok(!JSON.stringify(listed).includes('signed.invalid'))
+
+    // 夹具二：远端授权对象成功导入并校验真实 HTTP /evidence 回显来源元数据 + 零 URL 落库
+    const impRemote = await svc.stageSelectedCloudItem({
+      caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1', expectedVersion: 'r3',
+    }, { actor: { local: true, principalId: 'local' } })
+    assert.deepEqual(readFileSync(join(evDir, impRemote.evidence.fileName)), remoteBuf)
+    assert.equal(impRemote.parsedTextAvailable, true)
+    assert.equal(impRemote.cloudSource.connectorId, 'mock-drive')
+    assert.equal(impRemote.cloudSource.remoteObjectId, 'obj-remote-1')
+    assert.equal(impRemote.cloudSource.sourceVersion, 'r3')
+    assert.equal(impRemote.cloudSource.sourceUpdatedAt, 1735000000000)
+    assertStageEmpty()
+
+    // 经真实宿主 HTTP GET /evidence 与 /evidence/text 回读验证同库可见与来源字段回显
+    const evList = await rig.api(`/evidence?caseId=${caseId}`, undefined, 'cases')
+    const remoteRow = evList.evidence.find((r) => r.id === impRemote.evidence.id)
+    assert.ok(remoteRow?.cloudSource, 'GET /evidence must echo cloudSource')
+    assert.equal(remoteRow.cloudSource.remoteObjectId, 'obj-remote-1')
+    assert.equal(remoteRow.cloudSource.sourceVersion, 'r3')
+    assert.equal((await rig.api(`/evidence/text?evidenceId=${impRemote.evidence.id}`, undefined, 'cases')).text, remoteText)
+
+    // 表结构与数据均不含签名 URL / token
+    const cols = evDb.prepare('PRAGMA table_info(evidence_cloud_sources)').all().map((c) => c.name)
+    assert.ok(!cols.some((c) => /url|token|sig/i.test(c)), `unexpected url/token column: ${cols}`)
+    const allAudits = JSON.stringify(evDb.prepare('SELECT payload_json FROM audit_events').all())
+    assert.ok(!JSON.stringify(impRemote).includes('SECRET_SIG_TOKEN'))
+    assert.ok(!JSON.stringify(evList).includes('SECRET_SIG_TOKEN'))
+    assert.ok(!allAudits.includes('SECRET_SIG_TOKEN') && !allAudits.includes('signed.invalid'))
+
+    // 夹具三：授权过期（抛错 + expiresAt 过期）不落空材料且清暂存
+    const beforeExpired = evidenceCount()
+    for (const m of ['auth_throw', 'auth_expired_ts']) {
+      remoteMode = m
+      await assert.rejects(
+        () => svc.stageSelectedCloudItem({ caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' }),
+        (err) => err.code === 'auth_expired' && err.status === 401,
+      )
+      assert.equal(evidenceCount(), beforeExpired)
+      assertStageEmpty()
+    }
+
+    // 夹具五：下载流中断（流错误 + 截断不完整）不落空材料且清暂存
+    remoteMode = 'stream_error'
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem({ caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' }),
+      (err) => err.code === 'download_interrupted' && err.status === 502,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    remoteMode = 'stream_truncated'
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem({ caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' }),
+      (err) => err.code === 'download_incomplete' && err.status === 502,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 空文件拒绝
+    remoteMode = 'empty'
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem({ caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' }),
+      (err) => err.code === 'empty_file' && err.status === 400,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 必补场景：中途取消清暂存且不落材料
+    remoteMode = 'cancel'
+    abortCtrl = new AbortController()
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem(
+        { caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' },
+        { signal: abortCtrl.signal },
+      ),
+      (err) => err.code === 'import_cancelled' && err.status === 499,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 版本复核：远端版本变化 409 拒绝且清暂存
+    remoteMode = 'version_bump'
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem({
+        caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1', expectedVersion: 'r3',
+      }),
+      (err) => err.code === 'source_version_changed' && err.status === 409,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 入案前权限复核：下载期间撤权 403 拒绝且清暂存
+    remoteMode = 'ok'
+    shouldRevoke = true
+    await assert.rejects(
+      () => svc.stageSelectedCloudItem(
+        { caseId, connectorId: 'mock-drive', remoteObjectId: 'obj-remote-1' },
+        { actor: { local: false, principalId: 'lawyer-1' } },
+      ),
+      (err) => err.code === 'access_revoked' && err.status === 403,
+    )
+    shouldRevoke = false
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 团队模式禁本机路径
+    const teamSvc = createCloudImportService({
+      evidenceStore: evStoreAdapter,
+      evPaths: { caseRoot: evRoot },
+      access: { team: true, must: async () => {} },
+      connectors: [mockConnector],
+    })
+    await assert.rejects(
+      () => teamSvc.stageSelectedCloudItem({ caseId, localPath: syncedPath }, { actor: { local: false, principalId: 'lawyer-1' } }),
+      (err) => err.code === 'local_sync_forbidden_in_team' && err.status === 403,
+    )
+    assert.equal(evidenceCount(), beforeExpired)
+    assertStageEmpty()
+
+    // 全程零上传、零外部网络请求
+    assert.equal(mockUploads, 0)
+    assert.equal(externalFetches.length, 0)
+  } finally {
+    globalThis.fetch = origFetch
+    try { evDb?.close() } catch {}
+    rmSync(box, { recursive: true, force: true })
+    await rig.close()
+  }
+})

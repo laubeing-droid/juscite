@@ -174,6 +174,7 @@ export const name = 'juscite-cases'
 import {createReviewMemoService,mountReviewMemo} from './review-memo.js'
 import {mountClosing} from './closing.js'
 import {mountWorkLogs} from './work-logs.js'
+import {mountCloudImport} from './cloud-import.js'
 import {scopedAudit} from './registry.js'
 import {mountCaseHistory} from './case-history.js'
 export const inject = ['tools', 'connection', 'keychain','modelText']
@@ -909,6 +910,15 @@ export function apply(ctx, config) {
   mountAssessments(ctx, { db: registry.cases.db, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountTrialRehearsal(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountExecutionInvestigation(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
+  // P14-W60（C091）：网盘文件入件窄适配（复用 comms/evPaths/evidenceStore 同库原子登记，仅 2 路）。
+  mountCloudImport(ctx, {
+    cases: registry,
+    comms,
+    evidenceStore,
+    evPaths,
+    config,
+    createError: (code, message, status = 400, extra = undefined) => new NamedApiError(code, message, status, extra),
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -1050,9 +1060,14 @@ export class EvidenceStore {
     return rows.map((r) => this.enrich(rowToEvidence(r)))
   }
 
-  /** 出口统一补 hasText（全文是否已登记）——对外形状单一真源。 */
+  /** 出口统一补 hasText（全文是否已登记）与网盘来源元数据（如有，不含签名 URL）——对外形状单一真源。 */
   enrich(row) {
-    return { ...row, hasText: this.hasText(row.id) }
+    const out = { ...row, hasText: this.hasText(row.id) }
+    if (typeof this._cloudSourceLookup === 'function') {
+      const cloudSource = this._cloudSourceLookup(row.id)
+      if (cloudSource) out.cloudSource = cloudSource
+    }
+    return out
   }
 
   setTag(id, tag) {
