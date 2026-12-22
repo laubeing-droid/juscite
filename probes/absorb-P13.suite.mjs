@@ -27563,3 +27563,276 @@ section('P13-W44', '知识派生面薄补：巡检候选与投影预览', async 
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P13-W156', '标注来源高亮（annotation-view）与 PDF 控件预填（pdf-widget-prefill）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const vm = await import('node:vm')
+
+  const rig = await absorbRig({ plugins: ['docs'] })
+  try {
+    // Load the REAL shipped docs/client/index.js bundle via a mock window.__ModuleLoader__ & React element stub
+    const bundleCode = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    let registeredFactory = null
+    const mockWindow = {
+      __ModuleLoader__: {
+        load(entry) { registeredFactory = entry.factory },
+      },
+      location: { href: 'http://127.0.0.1/' },
+      addEventListener() {},
+      removeEventListener() {},
+    }
+    const { createRequire } = await import('node:module')
+    const req = createRequire(join(rig.repo, 'shell-source/package.json'))
+    const realReact = req('react')
+    const realReactDom = req('react-dom')
+    const realJsxRuntime = req('react/jsx-runtime')
+    const createdNodes = []
+    const mockDoc = {
+      createElement: (tag) => {
+        const el = { tag, textContent: '', removed: false, remove() { this.removed = true } }
+        createdNodes.push(el)
+        return el
+      },
+      head: { append() {} },
+      querySelectorAll: () => [],
+    }
+    const sandbox = {
+      window: mockWindow,
+      globalThis: mockWindow,
+      document: mockDoc,
+      console,
+      URL,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      Uint8Array,
+      atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+      btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      fetch,
+      AbortController,
+      MessageChannel,
+      Map,
+      Set,
+      Promise,
+    }
+    vm.runInNewContext(bundleCode, sandbox)
+    assert.equal(typeof registeredFactory, 'function', 'docs/client/index.js 必须通过 __ModuleLoader__.load 注册单 factory')
+    const mod = registeredFactory((id) => {
+      if (id === 'react') return realReact
+      if (id === 'react/jsx-runtime') return realJsxRuntime
+      if (id === 'react-dom') return realReactDom
+      return {}
+    })
+
+    // Verify CSS registration & cleanup via ctx.effect
+    const disposers = []
+    const slots = []
+    mod.apply({
+      effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return d },
+      slots: { register: (decl, factory) => slots.push({ decl, factory }) },
+    })
+    assert.ok(createdNodes.some((n) => n.tag === 'style' && n.textContent.includes('jd-w156-annot-view')), 'CSS 必须通过 ctx.effect 注册')
+    for (const d of disposers) d()
+    assert.ok(createdNodes.some((n) => n.tag === 'style' && n.removed === true), 'CSS disposer 必须卸载 style 节点')
+
+    const {
+      AnnotationSourceView,
+      bindSourceHighlight,
+      convert,
+      chatSourceHighlightId,
+      parseHighlightId,
+      searchHighlight,
+      markStaleSources,
+      safeOpenSourceUrl,
+      WidgetPrefillPanel,
+      widgetDataValue,
+      syncDateWidgets,
+      validatePrefillWidgets,
+      removePrefillWidgetAndPruneRoles,
+      createPrefillSession,
+    } = mod
+
+    // ── 1) U0317 & U0324: messageId binding, single-source highlight, search isolation, stale revision, readOnly, coord spaces, unsafe URL ──
+    const oldHid = chatSourceHighlightId('msg-old-1', 0, 'doc-a', 1)
+    const newHid = chatSourceHighlightId('msg-new-2', 0, 'doc-a', 2)
+    assert.equal(parseHighlightId(oldHid).messageId, 'msg-old-1')
+    assert.equal(parseHighlightId(oldHid).sourceIndex, 0)
+
+    const sources = [
+      { sourceIndex: 0, messageId: 'msg-new-2', docId: 'doc-a', revision: 1, kind: 'docx', startOffset: 10, endOffset: 20, label: '来源1-旧版', origin: 'chat' },
+      { sourceIndex: 1, messageId: 'msg-new-2', docId: 'doc-a', revision: 2, kind: 'docx', startOffset: 30, endOffset: 45, label: '来源2-新版', origin: 'chat', url: 'javascript:alert(1)' },
+      { sourceIndex: 2, docId: 'doc-b', revision: 1, kind: 'pdf', pageNumber: 2, tokenStart: 5, tokenEnd: 9, bounds: { x: 10, y: 20, width: 80, height: 14 }, label: '检索命中条款', origin: 'search' },
+    ]
+    // Old message index 0 MUST NOT match new message index 0
+    const crossBind = bindSourceHighlight(oldHid, 'msg-new-2', sources)
+    assert.equal(crossBind.matched, false, '旧 message 同 index 0 绝不得选中新 message 来源')
+    assert.equal(crossBind.reason, 'message_id_mismatch')
+
+    // Valid current message bind matches only source 0
+    const okBind = bindSourceHighlight(newHid, 'msg-new-2', sources)
+    assert.equal(okBind.matched, true)
+    assert.equal(okBind.source.label, '来源1-旧版')
+
+    // Selecting 2nd source highlights ONLY that source
+    const flatNodes = (n) => {
+      if (!n || typeof n !== 'object') return []
+      if (Array.isArray(n)) return n.flatMap(flatNodes)
+      const ch = n.props?.children
+      const list = Array.isArray(ch) ? ch : (ch ? [ch] : [])
+      return [n, ...list.flatMap(flatNodes)]
+    }
+    const secondHid = chatSourceHighlightId('msg-new-2', 1, 'doc-a', 2)
+    const viewTree = AnnotationSourceView({ docId: 'doc-a', revision: 2, sources, activeHighlightId: secondHid, currentMessageId: 'msg-new-2', readOnly: true })
+    const items = flatNodes(viewTree).filter((c) => c && c.props && c.props['data-highlight-id'])
+    assert.equal(items.filter((it) => it.props['data-active'] === '1').length, 1, `选第 2 来源只能高亮 1 项; secondHid=${secondHid}; got=${JSON.stringify(items.map((it) => [it.props['data-highlight-id'], it.props['data-active'], it.props['data-stale']]))}`)
+    assert.equal(items.find((it) => it.props['data-active'] === '1').props['data-highlight-id'], secondHid)
+    assert.equal(items[0].props['data-stale'], '1', '旧版本来源必须标 stale')
+    assert.equal(items[1].props['data-stale'], '0', '当前版本来源不得标 stale')
+
+    // Read-only mode exposes NO creation button
+    assert.equal(flatNodes(viewTree).some((n) => n.props && n.props['data-create-annot'] === '1'), false, '只读模式不得暴露创建入口')
+    const editTree = AnnotationSourceView({ docId: 'doc-a', revision: 2, sources, readOnly: false, onAnnotationCreate: () => {} })
+    assert.equal(flatNodes(editTree).some((n) => n.props && n.props['data-create-annot'] === '1'), true)
+
+    // Search switch excludes chat sources
+    const searchHits = searchHighlight(sources, '条款')
+    assert.equal(searchHits.length, 1)
+    assert.equal(searchHits[0].origin, 'search')
+    assert.equal(searchHighlight(sources, '来源1').length, 0, '搜索切换不得混入聊天来源')
+
+    // Stale revision helper
+    const staleMarked = markStaleSources(sources, 'doc-a', 2)
+    assert.equal(staleMarked[0].stale, true)
+    assert.equal(staleMarked[1].stale, false)
+
+    // Coordinate space isolation: DOCX offset vs PDF token/bounds
+    const docxCoord = convert({ kind: 'docx', docId: 'doc-a', revision: 2, paragraphId: 'p1', startOffset: 5, endOffset: 12 })
+    const pdfCoord = convert({ kind: 'pdf', docId: 'doc-b', revision: 1, pageNumber: 2, tokenStart: 1, tokenEnd: 4, bounds: { x: 10, y: 20, width: 50, height: 12 } })
+    assert.equal(docxCoord.space, 'docx-offset')
+    assert.equal(pdfCoord.space, 'pdf-token-bounds')
+    assert.throws(() => convert({ kind: 'docx', bounds: { x: 1 } }), /coordinate_space_mismatch/)
+    assert.throws(() => convert({ kind: 'pdf', startOffset: 1 }), /coordinate_space_mismatch/)
+
+    // Unsafe javascript: URL blocked explicitly
+    const jsUrl = safeOpenSourceUrl('javascript:alert(1)')
+    assert.equal(jsUrl.ok, false)
+    assert.equal(jsUrl.blocked, true)
+    assert.equal(jsUrl.code, 'unsafe_source_url')
+    assert.equal(safeOpenSourceUrl('https://example.com/doc').ok, true)
+    console.log('[P13-W156] 1) U0317 & U0324 source highlight, messageId, stale, readOnly, coord & URL PASS')
+
+    // ── 2) U0307 & U0314: PDF widget prefill (2 roles same name, dup sync + conflict, y tol=5, prune empty prefill role, date format/tz, readonly, minSelect, cancel zero mutation) ──
+    assert.equal(widgetDataValue('name', { Name: '张三' }), '张三')
+    assert.equal(widgetDataValue('email', { email: 'a@example.com' }), 'a@example.com')
+
+    const roles = [
+      { id: 'prefill_1', role: 'prefill', name: '预填角色' },
+      { id: 'role_a', role: 'signer', name: '甲方' },
+      { id: 'role_b', role: 'signer', name: '乙方' },
+    ]
+    const widgets = [
+      { key: 'w_date', name: '签约日期', type: 'date', roleId: 'role_a', pageNumber: 1, yPosition: 102, xPosition: 200, options: { validation: { format: 'DD/MM/YYYY', timezone: 'Asia/Shanghai' } } },
+      { key: 'w_name_a1', name: '姓名', type: 'name', roleId: 'role_a', pageNumber: 1, yPosition: 100, xPosition: 50, options: { status: 'required' } },
+      { key: 'w_name_a2', name: '姓名', type: 'name', roleId: 'role_a', pageNumber: 2, yPosition: 80, xPosition: 40, options: { status: 'required' } },
+      { key: 'w_name_b', name: '姓名', type: 'name', roleId: 'role_b', pageNumber: 1, yPosition: 100, xPosition: 350, options: { status: 'required' } },
+      { key: 'w_cb', name: '承诺项', type: 'checkbox', roleId: 'role_a', pageNumber: 2, yPosition: 150, xPosition: 50, minSelect: 2, options: { status: 'required', values: ['A', 'B', 'C'] } },
+      { key: 'w_ro', name: '固定条款', type: 'text input', roleId: 'role_a', pageNumber: 2, yPosition: 200, xPosition: 50, readOnly: true, options: { readOnly: true, response: 'IMMUTABLE' } },
+      { key: 'w_pf', name: '经办备注', type: 'text input', role: 'prefill', roleId: 'prefill_1', pageNumber: 1, yPosition: 250, xPosition: 50 },
+    ]
+
+    // Sync: y tolerance 5 sorts w_name_a1(y=100,x=50) before w_date(y=102,x=200) before w_name_b(y=100,x=350)
+    const synced = syncDateWidgets(widgets, { roleId: 'role_a', roleProfile: { Name: '甲律师' }, values: { w_name_b: '乙公司', w_date: '2026-12-23' } })
+    assert.equal(synced.widgets[0].key, 'w_name_a1')
+    assert.equal(synced.widgets[1].key, 'w_date')
+    assert.equal(synced.widgets[2].key, 'w_name_b')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_name_a1').options.response, '甲律师')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_name_a2').options.response, '甲律师', '同角色重复姓名须同步')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_name_b').options.response, '乙公司', '不同角色同名字段不得串值')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_date').options.validation.format, 'DD/MM/YYYY', '日期须保选定格式')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_date').options.validation.timezone, 'Asia/Shanghai', '日期须保选定时区')
+    assert.equal(synced.widgets.find((w) => w.key === 'w_ro').options.response, 'IMMUTABLE', '只读字段不得改写')
+
+    // Conflict detection on same role + same name + same type
+    const conflicted = syncDateWidgets(widgets, { values: { w_name_a1: '张一', w_name_a2: '张二' } })
+    assert.equal(conflicted.conflicts.length, 1, '同角色重复名冲突值必须提示不静默覆盖')
+    assert.ok(conflicted.conflicts[0].message.includes('冲突'))
+
+    // Delete last prefill widget -> removes empty prefill role, preserves role_a/role_b
+    const pruned = removePrefillWidgetAndPruneRoles(widgets, roles, 'w_pf')
+    assert.deepEqual([...pruned.removedRoles], ['prefill_1'])
+    assert.equal(pruned.roles.length, 2)
+    assert.ok(pruned.roles.some((r) => r.id === 'role_a'))
+    assert.ok(pruned.roles.some((r) => r.id === 'role_b'))
+
+    // Validation: required empty & checkbox minSelect=2 with only 1 selected blocked!
+    const badCheck = validatePrefillWidgets(widgets, { w_name_a1: '', w_cb: ['A'] })
+    assert.equal(badCheck.ok, false)
+    assert.ok(badCheck.errors.some((e) => e.code === 'required_field_empty'))
+    assert.ok(badCheck.errors.some((e) => e.code === 'checkbox_min_select_failed'))
+    assert.equal(badCheck.writesSignature, false)
+    assert.equal(badCheck.marksSignedComplete, false)
+    assert.equal(badCheck.sendsEmail, false)
+
+    // Dual entries (template & document) share isSave=true editor; cancel zero mutation; commit copy-only
+    const origSha = 'abc123'
+    let savedPayload = null
+    const docSess = createPrefillSession({
+      entry: 'document',
+      pages: [1, 2],
+      widgets,
+      roles,
+      originalSha256: origSha,
+      onSaveCopy: (p) => { savedPayload = p; return { ok: true, path: 'copy.pdf' } },
+    })
+    assert.equal(docSess.isSave, true)
+    assert.equal(docSess.setValue('w_ro', 'HACK').ok, false, '只读字段不可修改')
+    const blocked = await docSess.commit()
+    assert.equal(blocked.blocked, true)
+    assert.equal(savedPayload, null)
+
+    const tplSess = createPrefillSession({
+      entry: 'template',
+      pages: [1, 2],
+      widgets,
+      roles,
+      originalSha256: origSha,
+      onSaveCopy: (p) => { savedPayload = p; return { ok: true, path: 'copy.pdf' } },
+    })
+    assert.equal(tplSess.isSave, true)
+    tplSess.setValue('w_name_a1', '甲一')
+    tplSess.setValue('w_name_a2', '甲一')
+    tplSess.setValue('w_name_b', '乙二')
+    tplSess.setValue('w_cb', ['A', 'B'])
+    const committed = await tplSess.commit()
+    assert.equal(committed.ok, true)
+    assert.equal(committed.copyOnly, true)
+    assert.equal(committed.overwriteOriginal, false)
+    assert.equal(committed.writesSignature, false)
+    assert.equal(committed.marksSignedComplete, false)
+    assert.equal(committed.sendsEmail, false)
+    assert.equal(savedPayload.entry, 'template')
+
+    const cancelSess = createPrefillSession({ entry: 'document', widgets, roles, originalSha256: origSha })
+    const cancelled = cancelSess.cancel()
+    assert.equal(cancelled.cancelled, true)
+    assert.equal(cancelled.originalUnchanged, true)
+    assert.equal(cancelled.savedCopy, false)
+
+    const panelTree = WidgetPrefillPanel({ entry: 'template', pages: [1, 2], widgets, roles, conflicts: conflicted.conflicts, errors: badCheck.errors })
+    assert.equal(panelTree.props['data-p13-w156-prefill'], '1')
+    assert.equal(panelTree.props['data-is-save'], '1')
+    assert.equal(panelTree.props['data-writes-signature'], '0')
+    console.log('[P13-W156] 2) U0307 & U0314 widget prefill, sync/conflict, y-tol, prune, minSelect & copy-only PASS')
+    console.log('P13-W156 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
+

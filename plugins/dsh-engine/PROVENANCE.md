@@ -6261,6 +6261,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 新增：`plugins/dsh-engine/legal/sources/lawlib.js`
   - 修改：`plugins/dsh-engine/legal/{index.js,package.json}`、`plugins/dsh-engine/workspace/privacy.js`（`strictInPlace`/`--rebuild-text`/`used_mode`/`outputMode`/`rebuiltLabel`）、`packaging/assets-src/anonymizer-runtime/python/lcc_bridge.py`、`packaging/assets-src/anonymizer-runtime/python/lcc/contract_app_ui.py`、`probes/absorb-P03.suite.mjs`
 - 未验证边界：私人仓 `legal-cn-anonymizer` 跨仓对接（待业主单独授权）、真实 Electron/EXE 下复核页浏览器渲染滚动走查、真实 131MB lawlib 全量库实测及历史 `workspace/video` 9-slot concat / TSX CSS 夹具照实保留 `NOT_RUN`。
+## P13-W156 标注来源高亮（annotation-view）与 PDF 控件预填（pdf-widget-prefill）（2026-12-23）
+- 角色与成员：U0317（主项）、U0307、U0314、U0324；共享组 P13，拥有者 docs。
+- 来源与许可（按业主口径 #60 如实保留，**不得重新标注为 MIT**）：
+  - **esign**（`Utils.js:1475-1488` `widgetDataValue`、`:4314-4383` `updateDateWidgetsRes`、`WidgetsValueModal.jsx:98-122` `isSave`）：**AGPL-3.0**（沿用 `plugins/dsh-engine/docs/client/upstream/esign/LICENSE.txt`，并更新 `SOURCE.md`）。
+  - **OpenContracts**（**MIT**，仅引用 `useViewerBindings.tsx` / `convert.ts` 受控来源高亮与坐标转换语义）。
+- 变动文件：
+  - 新增：`plugins/dsh-engine/docs/client/annotation-view.tsx`、`plugins/dsh-engine/docs/client/pdf-widget-prefill.jsx`。
+  - 修改：`plugins/dsh-engine/docs/client/docs-client.js`、`plugins/dsh-engine/docs/client/upstream/esign/SOURCE.md`、`probes/absorb-P13.suite.mjs`。
+  - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
+- 未验证边界：真实 Electron/EXE 文书页点击来源高亮与双入口预填弹出、PDF 实际像素级重绘回读通道（归属待主审指定）、历史 `workspace/video` 9-slot concat / TSX CSS 夹具以及 esign **AGPL-3.0** 对外发布法务审核均如实记 `NOT_RUN`。
 
 ## P12-W22 文书跨案转移/复制＋签署六分类视图＋内置工作流单源＋模板资产 ZIP/provenance＋方法技能（2026-12-23）
 - **review-anchor（AGPL-3.0，原 `LICENSE.txt` 随附，不得改标 MIT）**：
@@ -6292,4 +6302,6 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - 依赖锁定：`packaging/assets-src/office-runtime/requirements-court-filing.txt`（`playwright>=1.40,<2.0`、`httpx>=0.27,<1.0`；`ddddocr` 可选）。
 - 客户端与路由：`plugins/dsh-engine/workspace/client/workspace-client.js` 追加 `CourtAccountsPanel` 与槽位 `workspace-court-accounts`；`plugins/dsh-engine/cases/client/cases-client-source.js` 追加导出 `CourtDeliveryPanel`、`CourtFilingPanel`；`probes/absorb-P11.suite.mjs` 末尾追加 `section('P11-W55', ...)`。
 - 未验证边界：真实法院账号登录、现网 `zxfw.court.gov.cn` 在线立案/送达下载、随包 Chromium 真机驱动、Electron/EXE 真实界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、PolyForm-NC 与element-templates附加限制条款对外发布法务核查均照实标记 `NOT_RUN`。
+
+
 
