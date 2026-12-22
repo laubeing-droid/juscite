@@ -628,6 +628,30 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     return { project_id: pid, total: documents.length, documents }
   })
 
+  // P05-W22（K0438 / U0188）：复用现 project_documents 表（不建第二库/双写），校验选件归属；另项目稿件默认不可读（403）。
+  route('/projects/documents/read', ['GET', 'HEAD'], (request) => {
+    const sp = new URL(request.url).searchParams
+    const pid = sp.get('project_id') || sp.get('projectId') || ''
+    const docId = sp.get('document_id') || sp.get('documentId') || ''
+    if (!pid || !docId) throw invalid('project_id 与 document_id 必填')
+    project(pid)
+    const row = db.prepare('SELECT * FROM project_documents WHERE project_id=? AND document_id=?').get(pid, docId)
+    if (!row) {
+      const other = db.prepare('SELECT project_id FROM project_documents WHERE document_id=? LIMIT 1').get(docId)
+      if (other) {
+        throw new NamedApiError('doc_cross_project_denied', '另项目稿件默认不可读', 403)
+      }
+      throw new NamedApiError('not_found', `项目内未关联文书：${docId}`, 404)
+    }
+    return {
+      project_id: row.project_id,
+      document_id: row.document_id,
+      revision: Number(row.document_revision || 1),
+      link_kind: row.link_kind,
+      scope: 'project_selected',
+    }
+  })
+
   route('/projects/threads/attach', ['POST'], (_, input) => transaction(() => {
     const p = project(input.project_id ?? input.projectId)
     const threadId = String(input.thread_id ?? input.threadId ?? '').trim()

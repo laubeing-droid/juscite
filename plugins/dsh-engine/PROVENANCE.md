@@ -6317,3 +6317,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `backend/app/services/legal_reasoning/validator.py:50` → `plugins/dsh-engine/cases/case-reasoning.js`（`validateReasoningGraph`、`unknown_fid`、DFS `cycle`、禁未核法条正则引用、仅拦 `framework:'legal_reasoning'`）。
 - **自有接线与产物**：`cases/index.js`、`cases/package.json`、`cases/client/{cases-client-source.js,cases-client.js}`（按 #32 重建，React external）、`shell-source/src/renderer/src/components/chat/FloatingComposer.tsx`（可选路由确认 props + 候选卡/固定徽标）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W51', ...)`）。
 - **未验证边界**：真实 Electron/EXE 界面走查（`FloatingComposer` 路由确认卡两分支与六组件页面）、真实 Pi 无工具侧会话与记忆隔离面（`P10-W04` 就绪后置 `isolationReady:true`）、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、WP3.5 真实 LLM 产出、以及四家无许可上游仓对外发布法务审查均如实记 `NOT_RUN`。
+
+## P05-W22 案件证据检索溯源与项目落稿：卷宗页范围检索、grounded 块净化、非诉项目聊天关联、会话导出 Markdown 底稿（2026-12-23）
+- 角色与成员：A0231（主项）、A0608、K0111、K0438（并入差异）、U0188（裁定不做·负向验收）；共享组 P05，拥有者 cases,docs,workspace。
+- 来源与许可（如实登记，**均无许可文件 / NONE，禁止改标为 MIT**）：
+  - **R5-billing-ref-受控会话 & assets**（**NONE / 无许可文件**，只引用语义未复制原码）：`openapi.json` `#/paths//api/evidence/search` 与 `pdfNavigation` `f/s` 页号语义 → `plugins/dsh-engine/cases/index.js`（`GET /evidence/search` 增强 `{sourceId,revision,volumeId,physicalPageRange,quote,hitType,fullVolumeRead,staleRevisionNotice}` + `GET /evidence/resolve-hit`）。
+  - **juscite-doc-heuristics-261205-v0.3.24**（**NONE / 无许可文件**，未授予复制权；对外发布前须自有或另获授权）：`out/main/index.js`（31357–31369 / 32187–32217 / 32285–32299）→ `plugins/dsh-engine/cases/analysis.js` 追加 `SRC_ANCHOR_RE`/`normalizeGroundedBlocks`/`latestGroundedBlockIds`/`extractSrcAnchors`/`stripInvalidAnchors`/`sanitizeGroundedAnswer`（修复原 32297 异常返回原文缺陷：读块失败保留正文但剥锚并记 `block_read_failed`）。
+  - **juscite-doc-worker-261205-v1.3.7**（**NONE / 无许可文件**，未授予复制权；对外发布前须自有或另获授权）：
+    - `out-tests/main/services/ai-assistant/conversationExportMarkdown.shared.js` → `plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportMarkdown.shared.js`（原样复制 + `SOURCE.md`）。
+    - `out-tests/main/services/ai-assistant/conversationExportService.js` → `plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportService.js`（薄换注入接口 + `AbortSignal` 取消保护）。
+    - `out-tests/renderer/src/components/chat/export/ConversationExportDialog.js` → `plugins/dsh-engine/workspace/client/components/ConversationExportDialog.js`（改写 `h()` 接 `POST /api/juscite-docs/export/conversation`）。
+- 负向验收与主档复用（U0188/K0438）：未搬移 doc-bridge `service/src/storage` 172 件/80 repository，未建第二会话库；复用 `P12-W50` `nonlit.js` 既有 `project_documents`/`project_threads` 表，新增 `GET /nonlit/projects/documents/read` 拦截跨项目默认读取（`403 doc_cross_project_denied`）。
+- 其他接线：`plugins/dsh-engine/workspace/sessions.js` 追加 `recordCommittedMessage`/`getCommittedMessagesWithRefs`；`plugins/dsh-engine/docs/index.js` 追加 `POST /export/conversation`、`POST /documents/save-draft`；`cases-client-source.js` 追加导出 `EvidenceSearchHitRow`/`GroundedSanitizePanel`/`ProjectDocsChatPanel`；`workspace-client.js` 引入 `ConversationExportDialog`；`probes/absorb-P05.suite.mjs` 末尾追加 `section('P05-W22', ...)`。
+- 未验证边界：真实 Electron/EXE 界面走查（`ConversationExportDialog`/检索跳页/`GroundedSanitizePanel`）与插件热启停、真实 PdfJs 文字层 quote 高亮定位（依赖 `P05-W57` 未就位回第 1 页并如实标注）、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、`NONE` 无许可来源对外发布前法务核查均如实标记 `NOT_RUN`。

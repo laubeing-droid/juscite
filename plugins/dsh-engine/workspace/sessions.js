@@ -49,7 +49,10 @@ export function createSessionsService({ dataDir }) {
   // 中断现回合并 await 收尾，不误杀别案/别窗口任务（只在显式停止/取消时调用）。
   db.exec(`CREATE TABLE IF NOT EXISTS task_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT NOT NULL, case_id TEXT NOT NULL, kind TEXT NOT NULL,
-    turn_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ended_at TEXT, cancel_reason TEXT)`)
+    turn_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ended_at TEXT, cancel_reason TEXT);
+    CREATE TABLE IF NOT EXISTS committed_messages (
+      id TEXT PRIMARY KEY, threadId TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'committed', refs TEXT NOT NULL DEFAULT '[]', createdAt INTEGER NOT NULL)`)
   const taskRow = row => row && ({ id: Number(row.id), threadId: row.thread_id, caseId: row.case_id, kind: row.kind,
     turnId: row.turn_id, startedAt: row.started_at, endedAt: row.ended_at, cancelReason: row.cancel_reason })
   const readTask = db.prepare('SELECT * FROM task_links WHERE id=?')
@@ -286,6 +289,56 @@ export function createSessionsService({ dataDir }) {
       const [updated] = await load()
       if (updated?.status !== 'submitted') fail('question_delivery_pending',409)
       return updated
-    }
+    },
+    // P05-W22（K0111）：只取已提交消息与其引用（sourceId/revision/locator），不读来源 App 消息 DB。
+    recordCommittedMessage({ threadId, messageId, role = 'assistant', content = '', status = 'committed', refs = [], createdAt } = {}) {
+      const tid = id(threadId)
+      const mid = typeof messageId === 'string' && messageId.trim() ? messageId.trim() : `${tid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      const ts = Number.isFinite(Number(createdAt)) ? Math.floor(Number(createdAt)) : Math.floor(Date.now() / 1000)
+      const normRefs = (Array.isArray(refs) ? refs : []).map((r) => ({
+        marker: r?.marker ?? null,
+        sourceId: r?.sourceId ?? null,
+        sourceLabel: r?.sourceLabel ?? null,
+        sourceType: r?.sourceType ?? 'material',
+        revision: r?.revision ?? null,
+        locator: r?.locator ?? null,
+        snippet: r?.snippet ?? '',
+        bindingStatus: r?.bindingStatus ?? (r?.revision ? 'bound' : 'unverified'),
+      }))
+      db.prepare(`INSERT OR REPLACE INTO committed_messages(id,threadId,role,content,status,refs,createdAt) VALUES(?,?,?,?,?,?,?)`)
+        .run(mid, tid, String(role), String(content), String(status), JSON.stringify(normRefs), ts)
+      return { id: mid, threadId: tid, role, content, status, refs: normRefs, createdAt: ts }
+    },
+    getCommittedMessagesWithRefs(threadId) {
+      const tid = id(threadId)
+      const rows = db.prepare(`SELECT * FROM committed_messages WHERE threadId=? AND status='committed' ORDER BY createdAt ASC, rowid ASC`).all(tid)
+      if (rows.length) {
+        return rows.map((row) => ({
+          id: row.id,
+          threadId: row.threadId,
+          role: row.role,
+          content: row.content,
+          status: row.status,
+          createdAt: Number(row.createdAt),
+          refs: (() => { try { const v = JSON.parse(row.refs || '[]'); return Array.isArray(v) ? v : [] } catch { return [] } })(),
+        }))
+      }
+      // 兼容：若 committed_messages 为空，则只返回 pending_messages 中已 consumed 的提交消息
+      const consumed = db.prepare(`SELECT * FROM pending_messages WHERE threadId=? AND status='consumed' ORDER BY createdAt ASC, rowid ASC`).all(tid)
+      return consumed.map((row) => ({
+        id: row.clientRequestId,
+        threadId: row.threadId,
+        role: 'user',
+        content: row.text,
+        status: 'committed',
+        createdAt: Math.floor((Date.parse(row.createdAt) || Date.now()) / 1000),
+        refs: (() => {
+          try {
+            const rids = JSON.parse(row.resourceIds || '[]')
+            return Array.isArray(rids) ? rids.map((sourceId) => ({ sourceId: String(sourceId), revision: null, locator: null })) : []
+          } catch { return [] }
+        })(),
+      }))
+    },
   }
 }

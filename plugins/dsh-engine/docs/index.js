@@ -137,6 +137,7 @@ import { mountTranslation } from './translation.js'
 // 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
 // 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
 import { mountReviewDelivery } from './review-delivery.js'
+import { assembleConversationMarkdown } from './upstream/doc-worker/services/ai-assistant/conversationExportService.js'
 // P04-W10 A0083/A0146：红线归约与 review memo 纯函数（deal-redux 六类效应/守恒对账/
 // response 恒空 + ReviewMemo.tsx Substantive/Housekeeping/Flag 分组语义；纯函数体在
 // review-delivery.js 同文件尾部，登记见 PROVENANCE.md「docs 包 P04-W10」节）。
@@ -6648,6 +6649,137 @@ export function apply(ctx, config) {
   apiRoute('/documents/create', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json({ ok: true, document: docs.createDocument(body) })
+  })
+  // P05-W22（K0111）：会话导出 Markdown 底稿 → 保存为新文书（不覆盖律师已改稿，支持 empty draft、keep/discard/withdraw/regenerate 与正文变更失效核验）。
+  const exportDraftMeta = new Map()
+  db.exec(`CREATE TABLE IF NOT EXISTS conversation_export_meta (
+    doc_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    exported_content_hash TEXT NOT NULL,
+    verified INTEGER NOT NULL DEFAULT 0,
+    action TEXT NOT NULL DEFAULT 'export',
+    source_revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`)
+  const sha256Text = (s) => createHash('sha256').update(String(s ?? '')).digest('hex')
+  apiRoute('/export/conversation', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+    const threadId = str(body.threadId)
+    const docTitle = str(body.docTitle || body.title).trim() || '会话底稿'
+    const action = str(body.action || 'export').toLowerCase()
+    const targetDocId = str(body.targetDocId || body.existingDocId)
+    const messages = Array.isArray(body.messages) ? body.messages : []
+
+    if (action === 'discard') {
+      return json({ ok: true, action: 'discard', discarded: true, preservedEditedDraft: true })
+    }
+    if (action === 'keep' && targetDocId) {
+      const existing = docs.getDocument(targetDocId)
+      return json({ ok: true, action: 'keep', document: existing, preservedEditedDraft: true })
+    }
+    if (action === 'withdraw' && targetDocId) {
+      const existing = docs.getDocument(targetDocId)
+      db.prepare('UPDATE conversation_export_meta SET verified=0, action=?, updated_at=? WHERE doc_id=?')
+        .run('withdraw', Date.now(), targetDocId)
+      return json({ ok: true, action: 'withdraw', document: existing, preservedEditedDraft: true, verified: false })
+    }
+
+    let assembled
+    try {
+      assembled = assembleConversationMarkdown({
+        threadId,
+        title: docTitle,
+        scope: body.scope,
+        messageId: body.messageId,
+        caseName: body.caseName,
+        messages,
+        includeSources: body.includeSources,
+        includeThinkingTime: false,
+      }, { signal: request.signal })
+    } catch (err) {
+      return json({ ok: false, code: err?.code || 'export_invalid', error: err instanceof Error ? err.message : String(err) }, err?.aborted ? 499 : 400)
+    }
+
+    if (request.signal?.aborted) {
+      return json({ ok: false, code: 'export_cancelled', error: '导出已取消，未落半稿' }, 499)
+    }
+
+    let preservedEditedDraft = false
+    if (targetDocId && action === 'regenerate') {
+      const existing = docs.getDocument(targetDocId)
+      const meta = db.prepare('SELECT * FROM conversation_export_meta WHERE doc_id=?').get(targetDocId)
+      if (existing) {
+        const curHash = sha256Text(existing.content ?? '')
+        const editedByLawyer = !meta || curHash !== meta.exported_content_hash || Number(existing.revision || 1) > Number(meta.source_revision || 1)
+        if (editedByLawyer) {
+          // 律师已改稿：严禁覆盖，改为另存新底稿
+          preservedEditedDraft = true
+        }
+      }
+    }
+
+    const created = docs.createDocument({
+      title: preservedEditedDraft ? `${docTitle}（重生成底稿）` : docTitle,
+      content: assembled.markdown,
+      caseId: body.caseId || undefined,
+      source: 'conversation_export',
+    })
+    const hash = sha256Text(created.content ?? assembled.markdown)
+    const now = Date.now()
+    db.prepare(`INSERT OR REPLACE INTO conversation_export_meta(doc_id,thread_id,exported_content_hash,verified,action,source_revision,created_at,updated_at)
+      VALUES(?,?,?,0,?,?,?,?)`).run(created.id, threadId || 'manual', hash, action, Number(created.revision || 1), now, now)
+    exportDraftMeta.set(created.id, { threadId, hash, verified: false })
+    return json({
+      ok: true,
+      action,
+      document: created,
+      charCount: assembled.charCount,
+      sectionCount: assembled.sectionCount,
+      defaultFileName: assembled.defaultFileName,
+      preservedEditedDraft,
+      verified: false,
+      ref: { docId: created.id, revision: Number(created.revision || 1) },
+    }, 201)
+  })
+  // P05-W22（K0111）：空编辑稿可保存；正文变更时旧核验标记自动失效
+  apiRoute('/documents/save-draft', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    const id = str(body.id)
+    const content = body.content === undefined ? '' : String(body.content)
+    const title = str(body.title).trim() || '未命名底稿'
+    if (!id) {
+      const created = docs.createDocument({ title, content, caseId: body.caseId || undefined, source: 'draft' })
+      const now = Date.now()
+      db.prepare(`INSERT OR REPLACE INTO conversation_export_meta(doc_id,thread_id,exported_content_hash,verified,action,source_revision,created_at,updated_at)
+        VALUES(?,?,?,0,'draft',?,?,?)`).run(created.id, str(body.threadId || 'manual'), sha256Text(content), Number(created.revision || 1), now, now)
+      return json({ ok: true, document: created, emptyDraftAllowed: true, verified: false }, 201)
+    }
+    const existing = docs.getDocument(id)
+    if (!existing) return json({ ok: false, code: 'not_found', error: '文档不存在' }, 404)
+    const oldMeta = db.prepare('SELECT * FROM conversation_export_meta WHERE doc_id=?').get(id)
+    const changed = content !== String(existing.content ?? '')
+    const updated = await updateGoverned(id, { content, ...(body.title ? { title } : {}) }, request.signal)
+    let verificationInvalidated = false
+    if (changed && oldMeta && Number(oldMeta.verified) === 1) {
+      verificationInvalidated = true
+    }
+    if (changed || body.markVerified === false) {
+      db.prepare('UPDATE conversation_export_meta SET verified=0, updated_at=? WHERE doc_id=?').run(Date.now(), id)
+    } else if (body.markVerified === true) {
+      db.prepare('UPDATE conversation_export_meta SET verified=1, updated_at=? WHERE doc_id=?').run(Date.now(), id)
+    }
+    const curMeta = db.prepare('SELECT verified FROM conversation_export_meta WHERE doc_id=?').get(id)
+    return json({
+      ok: true,
+      document: updated,
+      changed,
+      verificationInvalidated,
+      verified: Boolean(curMeta && Number(curMeta.verified) === 1),
+    })
   })
   apiRoute('/documents/update', ['POST'], async (request) => {
     const { id, ...patch } = (await request.json()) ?? {}

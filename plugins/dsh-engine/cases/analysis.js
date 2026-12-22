@@ -2448,3 +2448,153 @@ export function createAnalysisService({ db, docs, now = () => Date.now() } = {})
 
   return { applyManualBriefEdit, revokeManualBriefCorrection, listBriefEdits, renderEditText, findSupersedable, docs, sourceKinds: BRIEF_EDIT_SOURCE_KINDS }
 }
+
+/* ── P05-W22（A0608）：grounded block + ⟦src:...⟧ 锚净化闭包 ──
+ * 来源仓库：juscite-doc-heuristics-261205-v0.3.24（无许可文件 / NONE — 未授予复制权，见 PROVENANCE.md，禁止改标为 MIT）
+ * 原路径：out/main/index.js 31357–31369（extractSrcAnchorIds / stripInvalidSrcAnchors）、
+ *         32187–32217（normalizeGroundedBlockIds / latestGroundedBlockIds）、
+ *         32285–32299（resolveValidSrcAnchorIds / sanitizeSrcAnchors）。
+ * 改了什么：
+ *   - 移除 drizzleOrm/getDb 依赖，改为注入 `readBlock(id)` 真实材料读工具返回与 `revision` 校验
+ *   - 修复原 32297「异常时按原文返回」缺陷：读块失败保留正文，但剥除未核 ⟦src:...⟧ 锚并记原因 `block_read_failed`
+ *   - 新增支持度核对：挂真锚但不被原文支持时标 `status:'needs_review'`，不冒已核
+ */
+export const SRC_ANCHOR_RE = /⟦src:([^⟧]+)⟧/g
+const MAX_GROUNDED_BLOCK_IDS = 128
+
+export function normalizeGroundedBlocks(ids) {
+  if (!Array.isArray(ids)) return []
+  const normalized = new Set()
+  for (const id of ids) {
+    if (typeof id !== 'string') continue
+    const value = id.trim()
+    if (!value || value.length > 512) continue
+    normalized.add(value)
+    if (normalized.size >= MAX_GROUNDED_BLOCK_IDS) break
+  }
+  return [...normalized]
+}
+
+export function latestGroundedBlockIds(messages, scope = {}) {
+  if (!scope?.caseId || !Array.isArray(messages)) return undefined
+  const targetDocId = scope.documentId ?? null
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const row = messages[i]
+    if (!row || row.role !== 'assistant' || row.toolCalls) continue
+    let meta = row.meta
+    if (typeof meta === 'string') {
+      try { meta = JSON.parse(meta) } catch { continue }
+    }
+    if (!meta || typeof meta !== 'object') continue
+    if (meta.groundingScope?.caseId !== scope.caseId) continue
+    if ((meta.groundingScope?.documentId ?? null) !== targetDocId) continue
+    const ids = normalizeGroundedBlocks(meta.groundedBlockIds)
+    return ids.length ? ids : undefined
+  }
+  return undefined
+}
+
+export function extractSrcAnchors(content) {
+  const ids = new Set()
+  for (const m of String(content ?? '').matchAll(SRC_ANCHOR_RE)) {
+    const id = String(m[1] ?? '').trim()
+    if (id) ids.add(id)
+  }
+  return [...ids]
+}
+
+export function stripInvalidAnchors(content, validIds) {
+  const allow = validIds instanceof Set ? validIds : new Set(validIds || [])
+  return String(content ?? '').replace(SRC_ANCHOR_RE, (whole, id) => (allow.has(String(id).trim()) ? whole : ''))
+}
+
+export function sanitizeGroundedAnswer(answer, {
+  caseId,
+  readBlock,
+  expectedRevisions = null,
+  previousGroundedIds = null,
+  statementSupportsQuote = null,
+} = {}) {
+  const text = String(answer ?? '')
+  const ids = extractSrcAnchors(text)
+  if (ids.length === 0) {
+    return {
+      text,
+      rawText: text,
+      verified: true,
+      status: 'no_anchors',
+      keptIds: [],
+      stripped: [],
+      needsReviewIds: [],
+      inheritedIds: normalizeGroundedBlocks(previousGroundedIds || []),
+    }
+  }
+  const keptIds = []
+  const stripped = []
+  const needsReviewIds = []
+  const validSet = new Set()
+  let readFailed = false
+
+  for (const id of ids) {
+    if (!caseId || typeof readBlock !== 'function') {
+      stripped.push({ id, reason: 'missing_case_or_reader' })
+      continue
+    }
+    let block
+    try {
+      block = readBlock(id)
+    } catch (err) {
+      readFailed = true
+      stripped.push({ id, reason: 'block_read_failed', error: err instanceof Error ? err.message : String(err) })
+      continue
+    }
+    if (!block) {
+      stripped.push({ id, reason: 'not_found' })
+      continue
+    }
+    if (String(block.caseId ?? '') !== String(caseId)) {
+      stripped.push({ id, reason: 'cross_case' })
+      continue
+    }
+    const expRev = expectedRevisions && block.documentId !== undefined
+      ? expectedRevisions[block.documentId]
+      : (expectedRevisions && block.sourceId !== undefined ? expectedRevisions[block.sourceId] : undefined)
+    const blockRev = block.revision ?? block.sourceRevision
+    const currentRev = expRev ?? block.currentRevision
+    if (currentRev !== undefined && blockRev !== undefined && Number(blockRev) < Number(currentRev)) {
+      stripped.push({ id, reason: 'stale_revision', blockRevision: blockRev, currentRevision: currentRev })
+      continue
+    }
+    if (block.stale === true) {
+      stripped.push({ id, reason: 'stale_revision' })
+      continue
+    }
+    validSet.add(id)
+    keptIds.push(id)
+    if (typeof statementSupportsQuote === 'function') {
+      const supported = Boolean(statementSupportsQuote(text, block))
+      if (!supported) needsReviewIds.push(id)
+    }
+  }
+
+  const sanitizedText = stripInvalidAnchors(text, validSet)
+  const verified = !readFailed && stripped.length === 0 && needsReviewIds.length === 0
+  const status = readFailed
+    ? 'read_failed_stripped'
+    : needsReviewIds.length > 0
+      ? 'needs_review'
+      : stripped.length > 0
+        ? 'partial_stripped'
+        : 'verified'
+
+  return {
+    text: sanitizedText,
+    rawText: text,
+    verified,
+    status,
+    keptIds,
+    stripped,
+    needsReviewIds,
+    inheritedIds: normalizeGroundedBlocks([...(previousGroundedIds || []), ...keptIds]),
+  }
+}

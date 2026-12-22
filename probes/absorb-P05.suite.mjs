@@ -9659,3 +9659,194 @@ section('P05-W80', '本地配方步骤执行器：DynamicWorkflow 七类步骤�
     }
   }
 })
+
+
+section('P05-W22', '案件证据检索溯源与项目落稿：卷宗页范围检索、grounded 块净化、非诉项目聊天关联、会话导出 Markdown 底稿', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const repo = join(import.meta.dirname, '..')
+  const rig = await absorbRig({ plugins: ['cases', 'docs', 'workspace'] })
+  try {
+    // 1) A0231: Create two same-title evidence materials in different volumes, target Chinese keyword only on last page
+    const cRes = await rig.request('/cases', { title: 'P05-W22 卷页检索测试案', caseNo: '(2026)苏01民初22号' }, 'cases')
+    assert.ok(cRes.status === 200 || cRes.status === 201)
+    const caseId = cRes.body.case?.id || cRes.body.id
+    assert.ok(caseId)
+
+    const f1 = join(rig.root, 'vol1.txt')
+    const f2 = join(rig.root, 'vol2.txt')
+    writeFileSync(f1, '第一卷封面\f第一卷正文\f第一卷末页独有违约金条款甲', 'utf8')
+    writeFileSync(f2, '第二卷封面\f第二卷末页独有违约金条款甲', 'utf8')
+    const e1 = await rig.request('/evidence', { caseId, name: '同名合同.pdf', fromPath: f1 }, 'cases')
+    const e2 = await rig.request('/evidence', { caseId, name: '同名合同.pdf', fromPath: f2 }, 'cases')
+    const id1 = e1.body.id || e1.body.evidence?.id
+    const id2 = e2.body.id || e2.body.evidence?.id
+    assert.ok(id1 && id2 && id1 !== id2, JSON.stringify({ e1: e1.body, e2: e2.body }))
+
+    await rig.request('/evidence/text', { evidenceId: id1, text: '第一卷封面\f第一卷正文\f第一卷末页独有违约金条款甲' }, 'cases')
+    await rig.request('/evidence/text', { evidenceId: id2, text: '第二卷封面\f第二卷末页独有违约金条款甲' }, 'cases')
+
+    const sRes = await rig.request('/evidence/search?q=' + encodeURIComponent('违约金条款甲'), undefined, 'cases')
+    assert.equal(sRes.status, 200)
+    assert.equal(sRes.body.fullVolumeRead, false, '搜索不得标全卷已读')
+    assert.equal(sRes.body.hits.length, 2, '同名两卷须分别命中')
+    const hitById = Object.fromEntries(sRes.body.hits.map((x) => [x.sourceId, x]))
+    assert.equal(hitById[id1]?.physicalPageRange?.firstPage, 3, '卷1 命中须回第 3 页（末页）')
+    assert.equal(hitById[id2]?.physicalPageRange?.firstPage, 2, '卷2 命中须回第 2 页（末页）')
+    for (const h of sRes.body.hits) {
+      assert.ok(h.sourceId && h.revision >= 1)
+      assert.equal(h.fullVolumeRead, false)
+      assert.ok(['title', 'fulltext', 'pageCard'].includes(h.hitType), 'hitType 三类分开')
+    }
+    // Stale revision click blocks silent jump to latest same page
+    const staleHit = await rig.request(`/evidence/resolve-hit?sourceId=${encodeURIComponent(id1)}&revision=0&firstPage=3&lastPage=3`, undefined, 'cases')
+    assert.equal(staleHit.status, 200)
+    assert.equal(staleHit.body.staleRevision, true)
+    assert.equal(staleHit.body.silentJumpBlocked, true)
+    assert.equal(staleHit.body.targetPage, 3)
+
+    // 2) A0608: Grounded block + ⟦src:...⟧ anchor sanitization (real / cross-case / fake / stale / read fail / unsupported)
+    const { normalizeGroundedBlocks, latestGroundedBlockIds, extractSrcAnchors, sanitizeGroundedAnswer } = await import('../plugins/dsh-engine/cases/analysis.js')
+    assert.deepEqual(normalizeGroundedBlocks([' b1 ', 'b1', 'b2', '']), ['b1', 'b2'])
+    assert.deepEqual(extractSrcAnchors('陈述A⟦src:b_ok⟧陈述B⟦src:b_cross⟧'), ['b_ok', 'b_cross'])
+    const blocks = {
+      b_ok: { caseId, documentId: 'd1', revision: 2, currentRevision: 2, quote: '借款十万元' },
+      b_cross: { caseId: 'other_case', documentId: 'd2', revision: 1, currentRevision: 1, quote: '他案内容' },
+      b_stale: { caseId, documentId: 'd3', revision: 1, currentRevision: 3, quote: '旧版内容' },
+    }
+    const san = sanitizeGroundedAnswer('真⟦src:b_ok⟧跨案⟦src:b_cross⟧伪⟦src:b_fake⟧旧版⟦src:b_stale⟧', {
+      caseId,
+      readBlock: (id) => blocks[id] ?? null,
+    })
+    assert.deepEqual(san.keptIds, ['b_ok'], '本案真块保留')
+    assert.deepEqual(san.stripped.map((x) => x.reason).sort(), ['cross_case', 'not_found', 'stale_revision'], '跨案/伪块/旧版须剥离并具名原因')
+    assert.equal(san.text.includes('⟦src:b_ok⟧'), true)
+    assert.equal(san.text.includes('⟦src:b_cross⟧'), false)
+    assert.equal(san.text.includes('⟦src:b_fake⟧'), false)
+    assert.equal(san.text.includes('⟦src:b_stale⟧'), false)
+    // Two consecutive turns same scope anchor inheritance
+    const msgs = [{ role: 'assistant', meta: { groundingScope: { caseId, documentId: 'd1' }, groundedBlockIds: ['b_ok'] } }]
+    assert.deepEqual(latestGroundedBlockIds(msgs, { caseId, documentId: 'd1' }), ['b_ok'])
+    assert.equal(latestGroundedBlockIds(msgs, { caseId: 'other_case', documentId: 'd1' }), undefined, '换案不得继承')
+    assert.equal(latestGroundedBlockIds(msgs, { caseId, documentId: 'd2' }), undefined, '换 doc 不得继承')
+    // Forced block read failure: keep text, strip anchor, never claim verified
+    const failSan = sanitizeGroundedAnswer('正文保留⟦src:b_ok⟧', {
+      caseId,
+      readBlock: () => { throw new Error('disk_io_error') },
+    })
+    assert.equal(failSan.verified, false, '块读失败不得保已核标记')
+    assert.equal(failSan.status, 'read_failed_stripped')
+    assert.equal(failSan.text, '正文保留')
+    assert.equal(failSan.stripped[0].reason, 'block_read_failed')
+    // Statement unsupported by quote -> marked needs_review
+    const unsup = sanitizeGroundedAnswer('无依据断言⟦src:b_ok⟧', {
+      caseId,
+      readBlock: (id) => blocks[id] ?? null,
+      statementSupportsQuote: () => false,
+    })
+    assert.equal(unsup.verified, false)
+    assert.equal(unsup.status, 'needs_review')
+    assert.deepEqual(unsup.needsReviewIds, ['b_ok'])
+
+    // 3) K0438 + U0188: Nonlit project links 2 docs + 1 thread, cross-project doc read denied (403), single cases DB (no duplicate tables/second DB)
+    const p1 = await rig.request('/nonlit/save', { title: '非诉项目一', party_name: '客户甲', kind: 'nonlit', status: 'active' }, 'cases')
+    const p2 = await rig.request('/nonlit/save', { title: '非诉项目二', party_name: '客户乙', kind: 'nonlit', status: 'active' }, 'cases')
+    const pid1 = p1.body.project?.id || p1.body.detail?.project?.id || p1.body.id
+    const pid2 = p2.body.project?.id || p2.body.detail?.project?.id || p2.body.id
+    assert.ok(pid1 && pid2, JSON.stringify({ p1: p1.body, p2: p2.body }))
+    await rig.request('/nonlit/projects/documents/link', { project_id: pid1, document_id: 'doc_p1_a', document_revision: 1 }, 'cases')
+    await rig.request('/nonlit/projects/documents/link', { project_id: pid1, document_id: 'doc_p1_b', document_revision: 2 }, 'cases')
+    await rig.request('/nonlit/projects/threads/attach', { project_id: pid1, thread_id: 'thr_pi_1', selected_refs: [{ documentId: 'doc_p1_a', revision: 1 }] }, 'cases')
+    const p1Docs = await rig.request(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(pid1)}`, undefined, 'cases')
+    assert.equal(p1Docs.body.documents.length, 2, '非诉项目须关联 2 稿')
+    const p1Threads = await rig.request(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(pid1)}`, undefined, 'cases')
+    assert.equal(p1Threads.body.threads.length, 1, '非诉项目须关联 1 现 Pi 线程')
+    const ownRead = await rig.request(`/nonlit/projects/documents/read?project_id=${encodeURIComponent(pid1)}&document_id=doc_p1_a`, undefined, 'cases')
+    assert.equal(ownRead.status, 200)
+    const crossRead = await rig.request(`/nonlit/projects/documents/read?project_id=${encodeURIComponent(pid2)}&document_id=doc_p1_a`, undefined, 'cases')
+    assert.equal(crossRead.status, 403, '另项目稿件默认不可读')
+    // U0188 negative assertion: no duplicate doc_refs/thread_refs tables; stored in existing cases registry DB
+    const { readdirSync } = await import('node:fs')
+    const allFiles = readdirSync(rig.root, { recursive: true })
+    const dbCandidates = allFiles.filter((f) => /\.(sqlite|db)$/i.test(String(f)))
+    let matchedTables = null
+    for (const rel of dbCandidates) {
+      const dbCheck = new DatabaseSync(join(rig.root, String(rel)), { readOnly: true })
+      try {
+        const tables = new Set(dbCheck.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name))
+        if (tables.has('nonlit_projects')) { matchedTables = tables; break }
+      } finally { dbCheck.close() }
+    }
+    assert.ok(matchedTables, `未找到含 nonlit_projects 的 cases 主库，候选: ${dbCandidates.join(',')}`)
+    assert.equal(matchedTables.has('project_documents'), true, '沿用现 project_documents 表')
+    assert.equal(matchedTables.has('project_threads'), true, '沿用现 project_threads 表')
+    assert.equal(matchedTables.has('doc_refs'), false, 'U0188：不得建重复 doc_refs 双写表')
+    assert.equal(matchedTables.has('thread_refs'), false, 'U0188：不得建重复 thread_refs 双写表')
+
+    // 4) K0111: Workspace sessions getCommittedMessagesWithRefs + docs export/regenerate/protect-edited/empty-draft/verification-invalidation/cancel
+    const { createSessionsService } = await import('../plugins/dsh-engine/workspace/sessions.js')
+    const sess = createSessionsService({ dataDir: rig.root })
+    sess.recordCommittedMessage({ threadId: 'thr_pi_1', messageId: 'm_u1', role: 'user', content: '请分析违约责任', createdAt: 1700000000 })
+    sess.recordCommittedMessage({
+      threadId: 'thr_pi_1',
+      messageId: 'm_a1',
+      role: 'assistant',
+      content: '根据合同第 5 条[1]应承担违约责任。',
+      createdAt: 1700000010,
+      refs: [{ marker: '[1]', sourceId: id1, sourceLabel: '同名合同.pdf', revision: 1, snippet: '违约金条款甲' }],
+    })
+    const committed = sess.getCommittedMessagesWithRefs('thr_pi_1')
+    assert.equal(committed.length, 2)
+    assert.equal(committed[1].refs[0].sourceId, id1)
+    // Export conversation to new Markdown draft
+    const exp1 = await rig.request('/export/conversation', { threadId: 'thr_pi_1', docTitle: '分析底稿', messages: committed, caseId }, 'docs')
+    assert.equal(exp1.status, 201)
+    const expDocId = exp1.body.document.id
+    assert.ok(exp1.body.document.content.includes('[1] 同名合同.pdf'))
+    // Empty draft can be saved; mark verified then edit content -> verification invalidated
+    const emptyDraft = await rig.request('/documents/save-draft', { title: '空编辑稿', content: '' }, 'docs')
+    assert.equal(emptyDraft.status, 201)
+    const verifiedDraft = await rig.request('/documents/save-draft', { id: expDocId, content: exp1.body.document.content, markVerified: true }, 'docs')
+    assert.equal(verifiedDraft.body.verified, true)
+    const lawyerEdited = await rig.request('/documents/save-draft', { id: expDocId, content: '律师已修改的正式成稿正文' }, 'docs')
+    assert.equal(lawyerEdited.body.verificationInvalidated, true, '正文变更必须使旧核验标记失效')
+    assert.equal(lawyerEdited.body.verified, false)
+    // Regenerate must NOT overwrite lawyer-edited draft
+    const regen = await rig.request('/export/conversation', { threadId: 'thr_pi_1', docTitle: '分析底稿', action: 'regenerate', targetDocId: expDocId, messages: committed }, 'docs')
+    assert.equal(regen.status, 201)
+    assert.equal(regen.body.preservedEditedDraft, true, '重生成不得覆盖律师已改稿')
+    assert.notEqual(regen.body.document.id, expDocId)
+    // Keep / withdraw actions keep lawyer draft intact
+    const kept = await rig.request('/export/conversation', { action: 'keep', targetDocId: expDocId }, 'docs')
+    assert.equal(kept.body.document.content, '律师已修改的正式成稿正文')
+    const wd = await rig.request('/export/conversation', { action: 'withdraw', targetDocId: expDocId }, 'docs')
+    assert.equal(wd.body.verified, false)
+    assert.equal(wd.body.document.content, '律师已修改的正式成稿正文')
+    // Cancelled export produces no half-draft
+    const { assembleConversationMarkdown } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportService.js')
+    const ac = new AbortController()
+    ac.abort()
+    assert.throws(() => assembleConversationMarkdown({ threadId: 'thr_pi_1', messages: committed }, { signal: ac.signal }), (e) => e?.code === 'export_cancelled')
+
+    // 5) Restart recovery check on nonlit association
+    await rig.reopen()
+    const p1DocsAfter = await rig.request(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(pid1)}`, undefined, 'cases')
+    assert.equal(p1DocsAfter.body.documents.length, 2, '重启后关联关系一致')
+
+    // 6) Client bundles check (single factory + new anchors)
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const casesBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    const wsBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(casesBundle.includes('data-p05-w22-hit'), 'cases-client 须含卷页命中行')
+    assert.ok(casesBundle.includes('data-p05-w22-grounded'), 'cases-client 须含 grounded 净化面板')
+    assert.ok(casesBundle.includes('data-p05-w22-project-chat'), 'cases-client 须含项目选稿与线程面板')
+    assert.ok(wsBundle.includes('data-p05-w22-export-dialog'), 'workspace-client 须含导出底稿对话框')
+    console.log('P05-W22 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

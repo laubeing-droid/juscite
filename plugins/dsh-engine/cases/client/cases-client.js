@@ -29609,7 +29609,9 @@ __export(cases_client_source_exports, {
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
+  EvidenceSearchHitRow: () => EvidenceSearchHitRow,
   FolderBindingPanel: () => FolderBindingPanel,
+  GroundedSanitizePanel: () => GroundedSanitizePanel,
   InsightsPanel: () => InsightsPanel,
   IntentSuggestBar: () => IntentSuggestBar,
   MaterialsTab: () => MaterialsTab,
@@ -29620,6 +29622,7 @@ __export(cases_client_source_exports, {
   OutputsChainPanel: () => OutputsChainPanel,
   P12W50ProjectThreadsPanel: () => P12W50ProjectThreadsPanel,
   PreparationChecklist: () => PreparationChecklist,
+  ProjectDocsChatPanel: () => ProjectDocsChatPanel,
   ProjectFoldersTree: () => ProjectFoldersTree,
   ProjectWorkbenchTab: () => ProjectWorkbenchTab,
   ProjectWorkspacePanel: () => ProjectWorkspacePanel,
@@ -92133,6 +92136,74 @@ function SimulationPanel({ assets = [], sessions = [], onInstall, onStart, onPau
       s.status === "paused" && button8("\u7EE7\u7EED", () => onResume?.(s.id)),
       s.status !== "ended" && button8("\u7ED3\u675F", () => onEnd?.(s.id))
     )))
+  );
+}
+function EvidenceSearchHitRow({ hit, onJump } = {}) {
+  if (!hit) return null;
+  const range = hit.physicalPageRange ? `\u7B2C ${hit.physicalPageRange.firstPage}${hit.physicalPageRange.lastPage !== hit.physicalPageRange.firstPage ? `\u2013${hit.physicalPageRange.lastPage}` : ""} \u9875` : "\u65E0\u9875\u8303\u56F4\uFF08\u672A\u5EFA\u7ACB\u9875\u5361\u7D22\u5F15\uFF09";
+  const typeLabel = { title: "\u6807\u9898\u547D\u4E2D", fulltext: "\u5168\u6587\u547D\u4E2D\uFF08\u4E0D\u4EE3\u8868\u5168\u5377\u5DF2\u8BFB\uFF09", pageCard: "\u9875\u5361\u7406\u89E3\u547D\u4E2D" }[hit.hitType] || hit.hitType;
+  return h22(
+    "div",
+    { "data-p05-w22-hit": hit.sourceId || "", style: { borderBottom: `1px solid ${color.border}`, padding: "6px 0" } },
+    h22("strong", null, `${hit.evidence?.name || hit.sourceId || ""} \xB7 r${hit.revision || 1}`),
+    h22("span", { style: { marginLeft: 8, color: color.muted } }, `${hit.volumeId ? `\u5377\u5B97 ${hit.volumeId} \xB7 ` : ""}${range} \xB7 ${typeLabel}`),
+    hit.staleRevisionNotice && h22("p", { role: "note", style: { color: color.danger, margin: "2px 0" } }, hit.staleRevisionNotice),
+    hit.quote && h22("p", { style: { margin: "2px 0", color: color.muted } }, hit.quote),
+    button8("\u56DE\u539F\u9875\u67E5\u770B", () => onJump?.({ sourceId: hit.sourceId, revision: hit.revision, volumeId: hit.volumeId, firstPage: hit.physicalPageRange?.firstPage || 1, lastPage: hit.physicalPageRange?.lastPage || 1 }))
+  );
+}
+function GroundedSanitizePanel({ result, enabled = true, onToggle } = {}) {
+  return h22(
+    "section",
+    { "data-p05-w22-grounded": true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 8, marginTop: 8 } },
+    h22(
+      "label",
+      null,
+      h22("input", { type: "checkbox", checked: enabled, onChange: (e) => onToggle?.(e.target.checked) }),
+      " \u542F\u7528 grounded \u5757\u51C0\u5316\uFF08\u8DE8\u6848/\u4F2A\u5757/\u65E7\u7248/\u8BFB\u5931\u8D25\u81EA\u52A8\u5265\u951A\uFF09"
+    ),
+    result && h22(
+      "div",
+      { style: { marginTop: 6, fontSize: 12 } },
+      h22("p", null, `\u72B6\u6001\uFF1A${result.status} \xB7 \u4FDD\u7559 ${result.keptIds?.length || 0} \xB7 \u5265\u79BB ${result.stripped?.length || 0} \xB7 \u5F85\u6838 ${result.needsReviewIds?.length || 0}`),
+      (result.stripped || []).length > 0 && h22("ul", null, result.stripped.map((s) => h22("li", { key: s.id }, `\u5DF2\u5265\u79BB ${s.id}\uFF1A${s.reason}`)))
+    )
+  );
+}
+function ProjectDocsChatPanel({ api: requestApi, projectId, onExportDraft } = {}) {
+  const call2 = requestApi || api;
+  const [docs, setDocs] = useState22([]);
+  const [threads, setThreads] = useState22([]);
+  const [error, setError] = useState22("");
+  const load = async () => {
+    if (!projectId) return;
+    setError("");
+    try {
+      const [dRes, tRes] = await Promise.all([
+        call2(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(projectId)}`),
+        call2(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(projectId)}`)
+      ]);
+      setDocs(dRes.documents || []);
+      setThreads(tRes.threads || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, [projectId]);
+  return h22(
+    "section",
+    { "data-p05-w22-project-chat": true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 8, marginTop: 8 } },
+    h22("h4", null, "\u9879\u76EE\u5DF2\u9009\u6587\u7A3F\u4E0E\u5173\u8054\u7EBF\u7A0B\uFF08\u4EC5\u5728\u672C\u9879\u76EE\u5185\u53EF\u8BFB\uFF09"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("p", null, `\u5DF2\u9009\u6587\u7A3F ${docs.length} \u4EFD \xB7 \u5173\u8054\u7EBF\u7A0B ${threads.length} \u6761`),
+    threads.map((t2) => h22(
+      "div",
+      { key: t2.thread_id, style: { display: "flex", gap: 8, alignItems: "center" } },
+      h22("span", null, t2.thread_id),
+      button8("\u5BFC\u51FA\u5E95\u7A3F", () => onExportDraft?.(t2.thread_id))
+    ))
   );
 }
 

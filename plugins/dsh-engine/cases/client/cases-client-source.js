@@ -8207,4 +8207,56 @@ const ContactImportWizard = createContactImportWizard(React)
         s.status !== 'ended' && button('结束', () => onEnd?.(s.id))))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel }
+  // P05-W22 追加（A0231/A0608/K0438）：卷页检索命中行、grounded 净化提示、非诉项目选稿/线程与导出底稿入口
+  function EvidenceSearchHitRow({ hit, onJump } = {}) {
+    if (!hit) return null
+    const range = hit.physicalPageRange
+      ? `第 ${hit.physicalPageRange.firstPage}${hit.physicalPageRange.lastPage !== hit.physicalPageRange.firstPage ? `–${hit.physicalPageRange.lastPage}` : ''} 页`
+      : '无页范围（未建立页卡索引）'
+    const typeLabel = { title: '标题命中', fulltext: '全文命中（不代表全卷已读）', pageCard: '页卡理解命中' }[hit.hitType] || hit.hitType
+    return h('div', { 'data-p05-w22-hit': hit.sourceId || '', style: { borderBottom: `1px solid ${color.border}`, padding: '6px 0' } },
+      h('strong', null, `${hit.evidence?.name || hit.sourceId || ''} · r${hit.revision || 1}`),
+      h('span', { style: { marginLeft: 8, color: color.muted } }, `${hit.volumeId ? `卷宗 ${hit.volumeId} · ` : ''}${range} · ${typeLabel}`),
+      hit.staleRevisionNotice && h('p', { role: 'note', style: { color: color.danger, margin: '2px 0' } }, hit.staleRevisionNotice),
+      hit.quote && h('p', { style: { margin: '2px 0', color: color.muted } }, hit.quote),
+      button('回原页查看', () => onJump?.({ sourceId: hit.sourceId, revision: hit.revision, volumeId: hit.volumeId, firstPage: hit.physicalPageRange?.firstPage || 1, lastPage: hit.physicalPageRange?.lastPage || 1 })))
+  }
+
+  function GroundedSanitizePanel({ result, enabled = true, onToggle } = {}) {
+    return h('section', { 'data-p05-w22-grounded': true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 8, marginTop: 8 } },
+      h('label', null,
+        h('input', { type: 'checkbox', checked: enabled, onChange: (e) => onToggle?.(e.target.checked) }),
+        ' 启用 grounded 块净化（跨案/伪块/旧版/读失败自动剥锚）'),
+      result && h('div', { style: { marginTop: 6, fontSize: 12 } },
+        h('p', null, `状态：${result.status} · 保留 ${result.keptIds?.length || 0} · 剥离 ${result.stripped?.length || 0} · 待核 ${result.needsReviewIds?.length || 0}`),
+        (result.stripped || []).length > 0 && h('ul', null, result.stripped.map((s) => h('li', { key: s.id }, `已剥离 ${s.id}：${s.reason}`)))))
+  }
+
+  function ProjectDocsChatPanel({ api: requestApi, projectId, onExportDraft } = {}) {
+    const call = requestApi || api
+    const [docs, setDocs] = useState([])
+    const [threads, setThreads] = useState([])
+    const [error, setError] = useState('')
+    const load = async () => {
+      if (!projectId) return
+      setError('')
+      try {
+        const [dRes, tRes] = await Promise.all([
+          call(`/nonlit/projects/documents/list?project_id=${encodeURIComponent(projectId)}`),
+          call(`/nonlit/projects/threads/list?project_id=${encodeURIComponent(projectId)}`),
+        ])
+        setDocs(dRes.documents || [])
+        setThreads(tRes.threads || [])
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [projectId])
+    return h('section', { 'data-p05-w22-project-chat': true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 8, marginTop: 8 } },
+      h('h4', null, '项目已选文稿与关联线程（仅在本项目内可读）'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('p', null, `已选文稿 ${docs.length} 份 · 关联线程 ${threads.length} 条`),
+      threads.map((t) => h('div', { key: t.thread_id, style: { display: 'flex', gap: 8, alignItems: 'center' } },
+        h('span', null, t.thread_id),
+        button('导出底稿', () => onExportDraft?.(t.thread_id)))))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel }

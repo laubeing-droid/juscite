@@ -81,6 +81,7 @@
     "upstream",
     "upstream/doc-worker/main/services/documentFormat",
     "upstream/doc-worker/main/services/complaintService.js",
+    "upstream/doc-worker/services/ai-assistant/**",
     "upstream/doc-worker/vendor",
     "upstream/doc-worker/vendor/pizzip/**",
     "upstream/doc-worker/vendor/docxtemplater/**",

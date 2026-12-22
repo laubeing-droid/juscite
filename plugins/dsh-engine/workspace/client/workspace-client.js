@@ -14,6 +14,7 @@ import { SessionLibrary } from './session-library.js'
 import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
 import { ConversationBranches } from './ConversationBranches.tsx'
+import { ConversationExportDialog } from './components/ConversationExportDialog.js'
 /* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
 import { registerResearchPage,registerResearchWorkPage,LawReviewPanel,ProvisionalStream,DurableResearch } from './research-client.js'
 import {IntakeUploads} from './intake-uploads.js'
@@ -4228,6 +4229,14 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           `${j.id} · ${j.status} · 接收 ${j.receivedAt || '未知'} · 送达认定 ${j.legalServiceConfirmed ? j.legalServiceDate : '待人工核定'} `,
           (j.status === 'failed' || j.status === 'partial') && h('button', { type: 'button', onClick: () => callWs('POST', '/court-sms/jobs/retry', { id: j.id }).then(load).catch((e) => setError(e.message)) }, '重试失败项')))))
     }
+    // P05-W22（K0111）：沿现有面板挂「导出底稿」按钮（不新增 slot），复用 ConversationExportDialog
+    function ConversationExportTrigger({ threadId = '', conversationTitle = '当前会话', answers = [] } = {}) {
+      const [open, setOpen] = useState(false)
+      return h('div', { 'data-p05-w22-export-trigger': true, style: { marginTop: 8 } },
+        h('button', { type: 'button', onClick: () => setOpen(true) }, '导出底稿'),
+        h(ConversationExportDialog, { open, threadId, conversationTitle, answers, onClose: () => setOpen(false) }))
+    }
+    void ConversationExportTrigger
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-ingestion-monitor', id: 'workspace-ingestion-monitor', scope: 'application', category: 'materials', label: '摄取监视', order: 12 }, () => h(IngestionMonitorTab))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-export-transfers', id: 'workspace-export-transfers', scope: 'application', category: 'materials', label: '导出任务', order: 14 }, () => h(ExportTransfersPanel))

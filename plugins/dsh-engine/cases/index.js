@@ -1988,10 +1988,83 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
   })
 
   // GET /evidence/search?q= —— 全文检索（files:searchText；LIKE 确定性子串）
+  // P05-W22（A0231）：每条命中补 {sourceId,revision,volumeId,physicalPageRange,quote,hitType,fullVolumeRead,staleRevisionNotice}
+  const parsePageRangeFromText = (queryText, snippet, fullText) => {
+    const src = String(fullText ?? '')
+    if (!src.includes('\f')) return null
+    const needle = String(queryText ?? '').trim()
+    let hit = needle ? needle : ''
+    let idx = hit ? src.toLowerCase().indexOf(hit.toLowerCase()) : -1
+    if (idx < 0 && snippet) {
+      hit = String(snippet)
+      idx = src.indexOf(hit)
+    }
+    if (idx < 0) return null
+    const firstPage = src.slice(0, idx).split('\f').length
+    const endIdx = idx + hit.length
+    const lastPage = src.slice(0, endIdx).split('\f').length
+    return { firstPage, lastPage }
+  }
   evRoute('/evidence/search', ['GET', 'HEAD'], async (request) => {
-    const q = new URL(request.url).searchParams.get('q') ?? ''
-    const hits = store.search(q).filter(row=>deps.access.visible(row.evidence.caseId))
-    return { query: q, hits, count: hits.length }
+    const params = new URL(request.url).searchParams
+    const q = params.get('q') ?? ''
+    const needle = q.trim().toLowerCase()
+    const rawHits = store.search(q).filter((row) => deps.access.visible(row.evidence.caseId))
+    const hits = rawHits.map((row) => {
+      const ev = row.evidence || {}
+      const titleMatch = Boolean(needle && String(ev.name ?? '').toLowerCase().includes(needle))
+      const hasPageCard = Boolean(row.pageCard || row.hitType === 'pageCard')
+      const hitType = hasPageCard ? 'pageCard' : (titleMatch && !row.snippet ? 'title' : (row.hitType || 'fulltext'))
+      const revision = Number(row.revision ?? ev.revision ?? 1)
+      const currentRevision = Number(ev.revision ?? revision)
+      const fullText = row.text ?? ev.text ?? (ev.id ? store.getText(ev.id) : '')
+      const pageRange = row.physicalPageRange
+        ?? (Number.isInteger(row.firstPage) ? { firstPage: row.firstPage, lastPage: row.lastPage ?? row.firstPage } : null)
+        ?? parsePageRangeFromText(q, row.snippet, fullText)
+      const volumeId = row.volumeId ?? ev.volumeId ?? ev.volume_id ?? null
+      return {
+        ...row,
+        sourceId: ev.id ?? row.sourceId ?? null,
+        revision,
+        currentRevision,
+        volumeId,
+        physicalPageRange: pageRange,
+        quote: row.snippet ?? row.quote ?? '',
+        hitType,
+        fullVolumeRead: false,
+        pageRangeStatus: pageRange ? 'mapped' : 'unmapped_no_page_index',
+        staleRevisionNotice: revision < currentRevision ? '旧版命中：可回原版查看，不静默跳转最新同页' : null,
+      }
+    })
+    return { query: q, hits, count: hits.length, fullVolumeRead: false }
+  })
+  // P05-W22（A0231）：点击检索命中解析目标页（兼容 pdfNavigation f/s 参数 semantics，未就位回第 1 页并如实标注）
+  evRoute('/evidence/resolve-hit', ['GET', 'HEAD'], async (request) => {
+    const sp = new URL(request.url).searchParams
+    const sourceId = String(sp.get('sourceId') ?? '').trim()
+    const reqRev = sp.get('revision') ? Number(sp.get('revision')) : null
+    const fRaw = sp.get('firstPage') ?? sp.get('f')
+    const sRaw = sp.get('lastPage') ?? sp.get('s')
+    const firstPage = fRaw && Number.isInteger(Number(fRaw)) && Number(fRaw) >= 1 ? Number(fRaw) : null
+    const lastPage = sRaw && Number.isInteger(Number(sRaw)) && Number(sRaw) >= 1 ? Number(sRaw) : firstPage
+    const ev = sourceId ? store.get(sourceId) : null
+    if (ev && !deps.access.visible(ev.caseId)) {
+      throw new NamedApiError('forbidden', '无权访问该案件材料', 403)
+    }
+    const currentRevision = ev ? Number(ev.revision ?? 1) : null
+    const stale = Boolean(ev && reqRev !== null && reqRev < currentRevision)
+    return {
+      sourceId: sourceId || null,
+      volumeId: sp.get('volumeId') || null,
+      requestedRevision: reqRev,
+      currentRevision,
+      staleRevision: stale,
+      silentJumpBlocked: stale,
+      staleRevisionNotice: stale ? `当前已是 r${currentRevision}，命中来自旧版 r${reqRev}；已提供回原版入口，不静默跳转最新同页` : null,
+      targetPage: firstPage ?? 1,
+      physicalPageRange: firstPage ? { firstPage, lastPage } : null,
+      fallbackToFirstPage: !firstPage,
+    }
   })
 
   // POST /evidence/tag —— 标记（evidence:tag）
