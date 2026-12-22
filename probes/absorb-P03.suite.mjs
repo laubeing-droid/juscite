@@ -5457,3 +5457,326 @@ section('P03-W14', '案件简报更正链、结构化法律分析报告与会话
     await rig.close();
   }
 });
+
+section('P03-W53', 'esign 签署控件族（16 类控件、盖章引擎、占位分配、签名采集板、撤销重做、批量复制、prefill）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { execFileSync } = await import('node:child_process')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  const api = async (path, opts = {}) => {
+    const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
+    const headers = { ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(opts.headers || {}) }
+    const r = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs${path}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+    return { status: r.status, body: await r.json().catch(() => ({})) }
+  }
+
+  try {
+    // ── 0) 合成 5 页 PDF（横竖、90/180/270 旋转、非零 CropBox、链接/评论/旧签名）+ PNG/JPEG 样本 ──
+    const pdfPath = join(rig.root, 'synthetic-5p.pdf')
+    const pyScript = `
+import base64, io, json, sys
+import pymupdf
+from PIL import Image, ImageDraw
+
+pdf_out = sys.argv[1]
+doc = pymupdf.open()
+# Page 1: portrait + link + text comment + prior /Sig widget
+p1 = doc.new_page(width=595, height=842)
+p1.insert_text((60, 60), 'Page 1 Portrait Header')
+p1.insert_link({'kind': pymupdf.LINK_URI, 'from': pymupdf.Rect(60, 80, 220, 100), 'uri': 'https://example.invalid/doc'})
+p1.add_text_annot((250, 80), 'Existing Review Comment')
+sig = pymupdf.Widget()
+sig.field_name = 'PriorLegacySig'
+sig.field_type = pymupdf.PDF_WIDGET_TYPE_SIGNATURE
+sig.rect = pymupdf.Rect(60, 740, 220, 790)
+p1.add_widget(sig)
+# Page 2: landscape
+p2 = doc.new_page(width=842, height=595)
+p2.insert_text((60, 60), 'Page 2 Landscape')
+# Page 3: 90 deg rotation
+p3 = doc.new_page(width=595, height=842)
+p3.set_rotation(90)
+p3.insert_text((60, 60), 'Page 3 Rot90')
+# Page 4: 180 deg rotation + non-zero CropBox (x0=36, y0=40)
+p4 = doc.new_page(width=595, height=842)
+p4.set_cropbox(pymupdf.Rect(36, 40, 560, 800))
+p4.set_rotation(180)
+p4.insert_text((80, 80), 'Page 4 Rot180 NonZeroCrop')
+# Page 5: 270 deg rotation
+p5 = doc.new_page(width=595, height=842)
+p5.set_rotation(270)
+p5.insert_text((60, 60), 'Page 5 Rot270')
+doc.save(pdf_out)
+doc.close()
+
+# Transparent PNG signature
+png_im = Image.new('RGBA', (160, 60), (0, 0, 0, 0))
+d = ImageDraw.Draw(png_im)
+d.line([(10, 45), (60, 15), (140, 40)], fill=(12, 64, 192, 255), width=4)
+buf_png = io.BytesIO()
+png_im.save(buf_png, format='PNG')
+png_b64 = 'data:image/png;base64,' + base64.b64encode(buf_png.getvalue()).decode()
+
+# JPEG stamp
+jpg_im = Image.new('RGB', (120, 120), (255, 255, 255))
+dj = ImageDraw.Draw(jpg_im)
+dj.ellipse([10, 10, 110, 110], outline=(200, 30, 30), width=6)
+buf_jpg = io.BytesIO()
+jpg_im.save(buf_jpg, format='JPEG')
+jpg_b64 = 'data:image/jpeg;base64,' + base64.b64encode(buf_jpg.getvalue()).decode()
+
+print(json.dumps({'png': png_b64, 'jpeg': jpg_b64}))
+`
+    const genOut = execFileSync('py', ['-X', 'utf8', '-c', pyScript, pdfPath], { encoding: 'utf8' })
+    const samples = JSON.parse(genOut.trim().split(/\r?\n/).at(-1))
+    const badImg = 'data:image/png;base64,' + Buffer.from('not-a-real-png-binary-payload').toString('base64')
+
+    const pw = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js')).href)
+    const {
+      OPEN_SIGN_WIDGETS, addWidgetOptions, validateWidgetValue,
+      createWidgetHistory, shouldHandleHistoryShortcut,
+      copyPlaceholder, handleCopyNextToWidget,
+      embedPrefilllWidgets, filterOutPrefillRecipients, participantCompletion,
+      computeStampRect,
+    } = pw
+
+    // ── 1) A0295 16 类控件枚举/默认工厂/校验（email/date/regex/readOnly/min-max/checkbox/0/false/[]/显式清空）──
+    assert.equal(OPEN_SIGN_WIDGETS.length, 16, '必须包含完整 16 类 esign 签署控件')
+    const widgets16 = OPEN_SIGN_WIDGETS.map((type, idx) => {
+      const pageNumber = (idx % 5) + 1
+      const base = {
+        key: `f_${idx}_${type.replace(/\s+/g, '_')}`,
+        pageNumber,
+        xPosition: 48 + (idx % 2) * 200,
+        yPosition: 80 + Math.floor(idx / 2) * 42,
+        role: idx === 0 ? 'signer' : (idx === 1 ? 'signer' : (type === 'date' ? 'prefill' : 'signer')),
+        recipientId: idx === 0 ? 'rec_a' : (type === 'date' ? '' : 'rec_b'),
+      }
+      if (type === 'text input') base.options = { status: 'required', validation: { minLength: 2, maxLength: 20, pattern: '^[\\u4e00-\\u9fa5A-Za-z0-9]+$' } }
+      if (type === 'text') base.options = { status: 'optional', defaultValue: '默认值' }
+      if (type === 'company') base.options = { status: 'required', readOnly: true, defaultValue: '锁定公司甲' }
+      if (type === 'checkbox') base.options = { status: 'optional', values: ['条款A', '条款B', '条款C'], maxSelections: 2, defaultValue: [] }
+      if (type === 'dropdown') base.options = { status: 'required', values: ['是', '否', '待定'] }
+      if (type === 'radio button') base.options = { status: 'required', values: ['甲', '乙'] }
+      if (type === 'cells') base.options = { status: 'optional', cellCount: 6 }
+      return addWidgetOptions(type, base)
+    })
+
+    // 校验负例按具体 fieldKey 拒绝
+    const byType = (t) => widgets16.find((w) => w.type === t)
+    assert.equal(validateWidgetValue(byType('email'), 'not-an-email').code, 'invalid_email')
+    assert.equal(validateWidgetValue(byType('email'), 'not-an-email').fieldKey, byType('email').key)
+    assert.equal(validateWidgetValue(byType('date'), '2026-02-30').code, 'invalid_date')
+    assert.equal(validateWidgetValue(byType('text input'), 'a').code, 'min_length_violation')
+    assert.equal(validateWidgetValue(byType('text input'), 'a'.repeat(30)).code, 'max_length_violation')
+    assert.equal(validateWidgetValue(byType('text input'), 'bad!!!').code, 'pattern_mismatch')
+    assert.equal(validateWidgetValue(byType('company'), '篡改公司名').code, 'readonly_field_tampered')
+    assert.equal(validateWidgetValue(byType('checkbox'), ['条款A', '条款B', '条款C']).code, 'checkbox_max_exceeded')
+    assert.equal(validateWidgetValue(byType('cells'), '12345678').code, 'cells_overflow')
+    assert.equal(validateWidgetValue(byType('signature'), badImg).code, 'invalid_image')
+
+    // 0 / false / 空数组 / 显式清空 default / 非必填可空
+    assert.equal(validateWidgetValue(byType('radio button'), false).ok, true, 'false 为合法非空值')
+    assert.equal(validateWidgetValue(addWidgetOptions('text input', { key: 'num0', options: { status: 'required' } }), 0).ok, true, '0 为合法非空值')
+    assert.equal(validateWidgetValue(byType('checkbox'), []).ok, true, '非必填 checkbox 空数组合法')
+    assert.equal(validateWidgetValue(byType('text'), '忽视', { explicitClear: true }).value, '', '显式清空 default 得到空串')
+    console.log('[P03-W53] 1) A0295 16 widget types & validation PASS')
+
+    // ── 2) A0272 占位分配 / CAS 409 / 未知 recipient 阻发送 / owner 鉴权 ──
+    const recipients = [
+      { id: 'rec_a', name: '甲签署人', role: 'signer', email: 'a@example.invalid' },
+      { id: 'rec_b', name: '乙审批人', role: 'approver', email: 'b@example.invalid' },
+      { id: 'rec_v', name: '丙阅览者', role: 'viewer', email: 'v@example.invalid' },
+      { id: 'rec_pf', name: '预填角色', role: 'prefill' },
+    ]
+    const created = await api('/signatures/create', { body: { documentId: 'doc_w53', pdfPath, title: 'W53合成签署', ownerId: 'owner_1', widgets: widgets16, recipients } })
+    assert.equal(created.status, 200)
+    const reqId = created.body.request.id
+    assert.equal(created.body.request.activeRecipients.length, 3, 'activeRecipients 剔除 prefill')
+    assert.equal(created.body.request.prefillCount, 1, 'prefill 与 signer 计数分离')
+
+    // 未知 recipient 阻止发送并定位
+    const badWidgets = [...widgets16, addWidgetOptions('text', { key: 'orphan_w', pageNumber: 3, recipientId: 'rec_unknown' })]
+    const blockSend = await api('/signatures/recipients', { body: { id: reqId, expectedRevision: 1, ownerId: 'owner_1', widgets: badWidgets, recipients, send: true } })
+    assert.equal(blockSend.status, 400, '未知 recipient 必须阻发送')
+    assert.equal(blockSend.body.unknownWidgets[0].fieldKey, 'orphan_w')
+    assert.equal(blockSend.body.unknownWidgets[0].page, 3)
+
+    // 正常保存草稿 + 并发 CAS 409 不覆盖
+    const draftOk = await api('/signatures/draft', { body: { id: reqId, expectedRevision: 1, ownerId: 'owner_1', widgets: widgets16 } })
+    assert.equal(draftOk.status, 200)
+    assert.equal(draftOk.body.request.revision, 2)
+    const draftConflict = await api('/signatures/draft', { body: { id: reqId, expectedRevision: 1, ownerId: 'owner_1', widgets: [] } })
+    assert.equal(draftConflict.status, 409, '过期 expectedRevision 必须 409 不覆盖')
+
+    // 非 owner 拒绝生命周期操作
+    for (const act of ['extend', 'revoke', 'recreate', 'archive']) {
+      const denied = await api(`/signatures/${act}`, { body: { id: reqId, actorId: 'intruder_2', expiresAt: '2027-01-01' } })
+      assert.equal(denied.status, 403, `非 owner 不得执行 ${act}`)
+    }
+    console.log('[P03-W53] 2) A0272 assignment, CAS 409 & owner auth PASS')
+
+    // ── 3) A0274 采集板取消不改动且不自发签署 / 坏图拒绝 ──
+    const cancelRes = await api('/signatures/respond', { body: { id: reqId, cancel: true, responses: { [byType('signature').key]: samples.png } } })
+    assert.equal(cancelRes.status, 200)
+    assert.equal(cancelRes.body.cancelled, true)
+    assert.equal(cancelRes.body.sent, false)
+    assert.equal(cancelRes.body.signed, false)
+    assert.equal(cancelRes.body.request.responses[byType('signature').key], undefined, '取消不得修改字段值')
+    const badImgResp = await api('/signatures/respond', { body: { id: reqId, responses: { [byType('signature').key]: badImg } } })
+    assert.equal(badImgResp.status, 400, '坏图必须拒绝')
+    console.log('[P03-W53] 3) A0274 capture cancel & bad image rejection PASS')
+
+    // ── 4) A0218 撤销/重做纯 reducer + 键盘守卫 + MacMeta ──
+    const hist = createWidgetHistory([addWidgetOptions('text', { key: 'h1', pageNumber: 1, xPosition: 10, yPosition: 20 })])
+    hist.update((arr) => [...arr, addWidgetOptions('signature', { key: 'h2', pageNumber: 2, xPosition: 50, yPosition: 60 })])
+    hist.update((arr) => arr.map((w) => w.key === 'h2' ? { ...w, xPosition: 180, yPosition: 220 } : w))
+    hist.update((arr) => arr.filter((w) => w.key !== 'h2'))
+    assert.equal(hist.state().value.length, 1)
+    hist.undo() // restore deleted h2 at (180, 220)
+    assert.equal(hist.state().value.find((w) => w.key === 'h2').xPosition, 180)
+    hist.undo() // restore h2 moved back to (50, 60)
+    assert.equal(hist.state().value.find((w) => w.key === 'h2').xPosition, 50)
+    hist.undo() // remove added h2
+    assert.equal(hist.state().value.length, 1)
+    hist.redo()
+    assert.equal(hist.state().value.length, 2)
+    // 新动作截断 future
+    hist.update((arr) => [...arr, addWidgetOptions('stamp', { key: 'h3', pageNumber: 3 })])
+    assert.equal(hist.state().canRedo, false, '新动作必须截断 future')
+    // 键盘守卫：Ctrl+Z / Meta+Z / Shift+Z / 弹窗与输入框内不截获
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', ctrlKey: true }), 'undo')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', metaKey: true }), 'undo', 'MacMeta 有效')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', ctrlKey: true, shiftKey: true }), 'redo')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'y', ctrlKey: true }), 'redo')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', ctrlKey: true }, { modalOpen: true }), null, '弹窗内不截获')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', ctrlKey: true, isComposing: true }), null, '中文输入法组合态不截获')
+    assert.equal(shouldHandleHistoryShortcut({ key: 'z', ctrlKey: true, target: { tagName: 'INPUT' } }), null)
+    hist.lock()
+    assert.throws(() => hist.update([]), /history_locked_after_submit/, '提交后不得撤回已签状态')
+    console.log('[P03-W53] 4) A0218 widget history & shortcut guard PASS')
+
+    // ── 5) A0219 5 模式批量复制（含三处修正 + 同 x 不误删 + 一次撤销恢复）──
+    const dims = [
+      { pageNumber: 1, width: 595, height: 842 },
+      { pageNumber: 2, width: 842, height: 595 },
+      { pageNumber: 3, width: 842, height: 595 },
+      { pageNumber: 4, width: 595, height: 842 },
+      { pageNumber: 5, width: 842, height: 595 },
+    ]
+    const copySeed = [
+      addWidgetOptions('image', { key: 'pf_img', pageNumber: 1, xPosition: 100, yPosition: 700, Width: 120, Height: 60, role: 'prefill', options: { response: samples.png } }),
+      addWidgetOptions('text', { key: 'same_x', pageNumber: 2, xPosition: 100, yPosition: 120, role: 'signer', recipientId: 'rec_a' }),
+    ]
+    const m1 = copyPlaceholder({ mode: 1, widgets: copySeed, sourceKey: 'pf_img', totalPages: 5, pdfOriginalWH: dims })
+    assert.deepEqual(m1.targetPages, [2, 3, 4, 5])
+    assert.ok(m1.widgets.some((w) => w.key === 'same_x'), '同 x 不同控件不得误删')
+    assert.equal(new Set(m1.widgets.map((w) => w.key)).size, m1.widgets.length, '复制每个新 key 唯一')
+    assert.ok(m1.copied.every((w) => w.options.response === samples.png), 'prefill image 复制保持值')
+    const m2 = copyPlaceholder({ mode: 2, widgets: copySeed, sourceKey: 'pf_img', totalPages: 5, pdfOriginalWH: dims })
+    assert.deepEqual(m2.targetPages, [2, 3, 4], '除末页')
+    const m3 = copyPlaceholder({ mode: 3, widgets: copySeed, sourceKey: 'same_x', totalPages: 5, pdfOriginalWH: dims })
+    assert.ok(!m3.targetPages.includes(1), '除首页')
+    const m4 = copyPlaceholder({ mode: 4, widgets: [{ ...copySeed[0], width: 120 }], sourceKey: 'pf_img', totalPages: 5, pdfOriginalWH: dims })
+    assert.equal(m4.copied.length, 1)
+    assert.ok(m4.copied[0].xPosition > 100, 'next 模式 width 大小写兼容并向右放置')
+    const m5 = copyPlaceholder({ mode: 5, widgets: copySeed, sourceKey: 'pf_img', totalPages: 5, fromPage: 2, toPage: 4, pdfOriginalWH: dims })
+    assert.deepEqual(m5.targetPages, [2, 3, 4], '页码区间 2-4')
+    // 撤销一次恢复复制前状态
+    const copyHist = createWidgetHistory(copySeed)
+    copyHist.update(m1.widgets)
+    copyHist.undo()
+    assert.equal(copyHist.state().value.length, copySeed.length, '撤销一次恢复全部复制前状态')
+    // CropBox x0+y0 与四旋转纯数学断言
+    assert.equal(computeStampRect({ xPosition: 10, yPosition: 20, Width: 100, Height: 40 }, { cropX: 36, cropY: 40, width: 595, height: 842, rotation: 0 }).x, 46, 'CropBox x0 必须计入')
+    assert.equal(computeStampRect({ xPosition: 10, yPosition: 20, Width: 100, Height: 40 }, { cropX: 36, cropY: 40, width: 595, height: 842, rotation: 90 }).rotation, 90)
+    assert.equal(computeStampRect({ xPosition: 10, yPosition: 20, Width: 100, Height: 40 }, { cropX: 36, cropY: 40, width: 595, height: 842, rotation: 180 }).rotation, 180)
+    assert.equal(computeStampRect({ xPosition: 10, yPosition: 20, Width: 100, Height: 40 }, { cropX: 36, cropY: 40, width: 595, height: 842, rotation: 270 }).rotation, 270)
+    console.log('[P03-W53] 5) A0219 5 copy modes, 3 fixes & CropBox/4-rotations PASS')
+
+    // ── 6) A0220 prefill 白名单与 viewer/approver 完成判定 ──
+    assert.equal(embedPrefilllWidgets([addWidgetOptions('signature', { key: 'bad_pf', role: 'prefill' })], { bad_pf: samples.png }).ok, false, 'prefill 不允许 signature')
+    assert.equal(embedPrefilllWidgets([byType('date')], { [byType('date').key]: '2026-12-23' }).ok, true)
+    assert.equal(filterOutPrefillRecipients(recipients).length, 3)
+    const compDefault = participantCompletion(recipients, { rec_a: { signed: true }, rec_b: { approved: true } })
+    assert.equal(compDefault.prefillCount, 1)
+    assert.equal(compDefault.requiredCount, 2, '2签署人+prefill 默认含 approver 不含 viewer，需 2 完成')
+    assert.equal(compDefault.allComplete, true)
+    const compWithViewer = participantCompletion(recipients, { rec_a: { signed: true }, rec_b: { approved: true } }, { includeViewer: true })
+    assert.equal(compWithViewer.allComplete, false, '显式 includeViewer=true 时 viewer 未阅览不算完成')
+    console.log('[P03-W53] 6) A0220 prefill & viewer/approver policies PASS')
+
+    // ── 7) A0296 16 类填写 + 缺字体失败 + 真实盖章 + 保留链接/评论/旧签名 + 原件永存 ──
+    const allResponses = {
+      [byType('signature').key]: samples.png,
+      [byType('stamp').key]: samples.jpeg,
+      [byType('initials').key]: samples.png,
+      [byType('text input').key]: '中文测试内容123',
+      [byType('name').key]: '张三律师',
+      [byType('job title').key]: '高级合伙人',
+      [byType('company').key]: '锁定公司甲',
+      [byType('email').key]: 'lawyer@firm.consulting',
+      [byType('date').key]: '2026-12-23',
+      [byType('text').key]: '附加备注中文',
+      [byType('cells').key]: 'AB1234',
+      [byType('checkbox').key]: ['条款A', '条款B'],
+      [byType('dropdown').key]: '是',
+      [byType('radio button').key]: '甲',
+      [byType('image').key]: samples.png,
+      [byType('draw').key]: samples.png,
+    }
+    const respRes = await api('/signatures/respond', { body: { id: reqId, recipientId: 'rec_a', responses: allResponses } })
+    assert.equal(respRes.status, 200, JSON.stringify(respRes.body))
+
+    // 缺字体必须 fail-closed 报错
+    const noFont = await api('/signatures/finalize', { body: { id: reqId, ownerId: 'owner_1', fontPath: join(rig.root, 'missing-font.ttf') } })
+    assert.equal(noFont.status, 400, '缺字体不得输出成功')
+
+    // 真实盖章输出 + 校验中文可见 + 非本次链接/评论/旧签名未静默消失 + 原件未改
+    const fin = await api('/signatures/finalize', { body: { id: reqId, ownerId: 'owner_1' } })
+    assert.equal(fin.status, 200, JSON.stringify(fin.body))
+    assert.equal(fin.body.originalIntact, true)
+    assert.equal(fin.body.verify.pageCount, 5)
+    assert.ok(fin.body.verify.fullText.includes('中文测试内容123'), '盖章 PDF 应可见中文文本值')
+    assert.ok(fin.body.verify.fullText.includes('张三律师'), '盖章 PDF 应可见姓名值')
+    assert.ok(fin.body.verify.linkCount >= 1, '原有链接不得静默消失')
+    assert.ok(fin.body.verify.annotCount >= 1, '原有评论/批注不得静默消失')
+    assert.ok(fin.body.verify.widgets.some((w) => w.name === 'PriorLegacySig'), '原有旧签名字段不得静默消失')
+    assert.equal(fin.body.stampReport.stamped.length, 16, '全部 16 类控件均应实际盖章嵌入')
+
+    // 签后布局锁定
+    const lockedEdit = await api('/signatures/draft', { body: { id: reqId, ownerId: 'owner_1', widgets: [] } })
+    assert.equal(lockedEdit.status, 409, '签后布局必须锁定')
+
+    // 原件下载校验
+    const orig = await api(`/signatures/original?id=${encodeURIComponent(reqId)}`)
+    assert.equal(orig.status, 200)
+    assert.equal(orig.body.intact, true)
+
+    // UI bundle anchors
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(bundle.includes('docs-signatures'), 'sidebar.pages 应注册 docs-signatures')
+    assert.ok(bundle.includes('data-p03-w53-signatures-page'), '应包含 SignaturesPage 锚点')
+    console.log('[P03-W53] 7) A0296 real stamp, CJK text, link/comment/sig preservation & bundle PASS')
+
+    // ── 8) 重启恢复 ──
+    await rig.reopen()
+    const afterReopen = await api(`/signatures/get?id=${encodeURIComponent(reqId)}`)
+    assert.equal(afterReopen.status, 200)
+    assert.equal(afterReopen.body.request.status, 'completed')
+    assert.equal(afterReopen.body.request.original_sha256, orig.body.sha256)
+    console.log('[P03-W53] 8) restart recovery PASS')
+    console.log('P03-W53 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

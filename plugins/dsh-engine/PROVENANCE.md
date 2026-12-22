@@ -6075,3 +6075,19 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
     - `probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W20', ...)`）。
 - **负向要求（N017）**：不重建订阅/发布平台，导出与分享沿用既有链。
 - **未验证边界**：Electron/EXE 真实 UI 交互启停、真实多人团队授权联调、`probe-b14-knowledge-client.mjs` 中 Electron S*/U* 段、历史 `workspace/video` 9-slot concat / TSX CSS 夹具与 `P09-W06` 标注 sidecar 对接（本包降级为普通材料 ID）。
+
+## P03-W53 esign 签署控件族（16 类控件、盖章引擎、占位分配、签名采集板、撤销重做、批量复制、prefill）（2026-12-23）
+
+- 角色与成员：A0295（主项）、A0218、A0219、A0220、A0272、A0274、A0296（并入差异）；共享组 P03，拥有者 docs。
+- 来源与许可（按业主口径 #60，**AGPL-3.0** 原文保留，**不得重新标注为 MIT**）：
+  - **esign**（**AGPL-3.0**，`2-观察/esign/20261206_克隆/esign`）：
+    - 复制原件：`signature-tabs/{DefaultSignature,Draw,PenColorComponent,TypeSignature,UploadImage}.jsx`、`useWidgetHistory.js`、`WidgetHistoryControls.jsx`、`WidgetsValueModal.jsx`、`PlaceholderCopy.jsx`（按 A0219 修正同 x 过滤、`Width`/`width` 大小写、异尺寸页缩放边界）。
+    - 扩展适配：`plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js`（16 类控件枚举与默认工厂、同源校验、`prefill` 与显式 `viewer`/`approver` 完成判定、5 模式批量复制、纯撤销/重做 reducer 与键盘焦点守卫、`computeStampRect` 修正 CropBox `x0` 与四旋转）。
+- 服务端与客户端接线：
+  - `plugins/dsh-engine/docs/signatures.js`（保留 `P01-W16` 既有 `mountSignatures` / `doc_drafts` / `doc_signature_requests` / 批量 ZIP，追加 `createSignaturesService`、`docx_signature_requests` & `docx_signature_fields`、12 条生命周期路由及本地 Python `pymupdf`+`pypdf`+`Pillow` 真实盖章引擎——支持中文字体子集嵌入、缺字体/坏图 fail-closed、非本次链接/评论/旧签名不静默消失、原件 `original_sha256` 永存、owner 校验与 CAS 409）。
+  - `plugins/dsh-engine/docs/index.js`（挂载 `createSignaturesService` 与生命周期路由）。
+  - `plugins/dsh-engine/docs/client/signatures-client.js`（保留 `P01-W16` 两面板，追加导出 `SignaturesPage`、`placeholderEditor`、`signatureDialog`、`widgetHistoryBinding`、`documentReportHandlers`）。
+  - `plugins/dsh-engine/docs/client/docs-client.js`（追加注册 `sidebar.pages` `docs-signatures`，按 #32 重建 `docs/client/index.js`，React external）。
+  - `probes/absorb-P03.suite.mjs`（末尾追加 `section('P03-W53', ...)`）。
+- 依赖说明：`pdf-lib@1.17.1` 已存在于仓内 `plugins/dsh-engine/viz/node_modules/pdf-lib`，但本机离线未向 `docs/node_modules` 安装 `pdf-lib`/`@pdf-lib/fontkit`/`react-signature-canvas`；真实 PDF 盖章与中文字体渲染由随包 Python `pymupdf 1.28.2` + `pypdf 6.16.1` + `Pillow 12.3.0` 执行（零联网）。
+- 未验证边界：真实 Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实 `react-signature-canvas` 浏览器手绘交互、AGPL-3.0 对外分发法务核查照实保留 `NOT_RUN`。

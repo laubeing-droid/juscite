@@ -8,3 +8,15 @@
   - `DownloadPdfZip.jsx`：来自 `apps/esign/src/primitives/DownloadPdfZip.jsx`（原样保留）
   - `pdf-widgets.js`：从 `apps/esign/src/constant/Utils.js`（`handleRemoveWidgets` / `reorderPdfPages` / `deletePdfPage`）摘取适配的纯函数与重入安全弹层状态机、批量下载组包规划器（错误显式上抛，不吞异常）。
 - 未随附 `Utils.js` 全量（168 KB 含无关 Parse/UI/i18n 依赖）。
+
+## P03-W53 esign 签署控件族原件随附
+
+- 来源仓库：`esign`（`2-观察/esign/20261206_克隆/esign`）
+- 许可：**AGPL-3.0**（根目录 `LICENSE` 已留存于同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
+- 新增原件与适配：
+  - `signature-tabs/{DefaultSignature,Draw,PenColorComponent,TypeSignature,UploadImage}.jsx`：来自 `apps/esign/src/components/pdf/tab/`（原样保留）。
+  - `useWidgetHistory.js`：来自 `apps/esign/src/hook/useWidgetHistory.js`（原样保留）。
+  - `WidgetHistoryControls.jsx`：来自 `apps/esign/src/components/pdf/WidgetHistoryControls.jsx`（原样保留）。
+  - `WidgetsValueModal.jsx`：来自 `apps/esign/src/components/pdf/WidgetsValueModal.jsx`（原样保留）。
+  - `PlaceholderCopy.jsx`：来自 `apps/esign/src/components/pdf/PlaceholderCopy.jsx`（应用 A0219 三处修正：按 `key` 过滤不误删同 x 控件、`Width`/`width` 与 `Height`/`height` 大小写兼容、异尺寸页缩放边界钳制）。
+  - `pdf-widgets.js`：在 `P01-W16` 既有导出基础上追加 16 类控件枚举、默认工厂、服务端/客户端同源校验规则、`prefill` 白名单与参与人剔除（保留 `viewer`/`approver` 显式策略）、5 模式批量复制纯函数、`useWidgetHistory` 纯 reducer 与键盘守卫、`computeStampRect`（修正 CropBox `x0` 并支持 0/90/180/270 四旋转）及 `embedWidgetsToDoc`/`flattenPdf` 适配器。

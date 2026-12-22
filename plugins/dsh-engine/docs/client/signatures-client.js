@@ -42,3 +42,76 @@ export function BatchDownloadPanel(props = {}) {
     missing.length > 0 && h('ul', { role: 'alert', 'data-batch-missing': '1' },
       missing.map((m, i) => h('li', { key: i }, `${m.title || m.requestId}：缺失 ${m.missing}`))))
 }
+
+/* ── P03-W53（A0218/A0219/A0220/A0272/A0274/A0295/A0296）：签署页面与五组导出 ── */
+
+export const placeholderEditor = {
+  getSignerPos(signerId, widgets = []) {
+    return widgets.filter((w) => w.recipientId === signerId || w.role === signerId)
+  },
+  handleStop(widgets = [], key, xPosition, yPosition, pageNumber) {
+    return widgets.map((w) => w.key === key ? { ...w, xPosition, yPosition, ...(pageNumber ? { pageNumber } : {}) } : w)
+  },
+  DeleteWidget(widgets = [], key) {
+    return widgets.filter((w) => w.key !== key)
+  },
+  AddUser(recipients = [], user) {
+    return [...recipients, user]
+  },
+  UnlinkSigner(widgets = [], signerId) {
+    return widgets.map((w) => w.recipientId === signerId ? { ...w, recipientId: '' } : w)
+  },
+}
+
+export function signatureDialog({ mode = 'draw', penColor = 'blue', onConfirm, onCancel } = {}) {
+  const validColor = ['blue', 'red', 'black'].includes(penColor) ? penColor : 'blue'
+  return {
+    mode,
+    penColor: validColor,
+    autoSend: false,
+    autoSign: false,
+    confirm: (dataUrl) => onConfirm?.({ mode, penColor: validColor, dataUrl }),
+    cancel: () => onCancel?.({ cancelled: true, autoSend: false }),
+  }
+}
+
+export function widgetHistoryBinding({ onUndo, onRedo, modalOpen = false } = {}) {
+  return (event) => {
+    if (!event || event.defaultPrevented || event.isComposing || event.altKey) return
+    if (!(event.ctrlKey || event.metaKey) || modalOpen) return
+    const tag = String(event.target?.tagName || '').toUpperCase()
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || event.target?.isContentEditable) return
+    const key = String(event.key || '').toLowerCase()
+    if ((key === 'z' && event.shiftKey) || key === 'y') { event.preventDefault?.(); onRedo?.() }
+    else if (key === 'z' && !event.shiftKey) { event.preventDefault?.(); onUndo?.() }
+  }
+}
+
+export const documentReportHandlers = {
+  onExtend: (api, id, expiresAt) => api?.('signatures/extend', { id, expiresAt }),
+  onRevoke: (api, id) => api?.('signatures/revoke', { id }),
+  onRecreate: (api, id) => api?.('signatures/recreate', { id }),
+  onArchive: (api, id) => api?.('signatures/archive', { id }),
+}
+
+export function SignaturesPage(props = {}) {
+  const { request = null, onCopy, onUndo, onRedo, onesignatureModal, busy = false } = props
+  const [penColor, setPenColor] = React.useState('blue')
+  const [captureTab, setCaptureTab] = React.useState('draw')
+  const frozen = Boolean(request && request.status && request.status !== 'draft')
+  return h('section', { className: 'jd-w53-signatures-page', 'data-p03-w53-signatures-page': '1' },
+    h('h2', null, '电子签署 · 16 类控件工作台'),
+    frozen && h('p', { role: 'note', 'data-p03-w53-frozen': '1' }, '已提交或已签署，布局与历史栈已锁定。'),
+    h('div', { 'data-p03-w53-toolbar': '1', style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onUndo?.() }, '撤销'),
+      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onRedo?.() }, '重做'),
+      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onCopy?.() }, '批量复制占位'),
+      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onesignatureModal?.({ mode: captureTab, penColor }) }, '打开签名采集板')),
+    h('div', { 'data-p03-w53-capture-tabs': '1', style: { display: 'flex', gap: 6, marginBottom: 8 } },
+      ['draw', 'type', 'upload'].map((tab) => h('button', { key: tab, type: 'button', 'aria-pressed': captureTab === tab, onClick: () => setCaptureTab(tab) },
+        tab === 'draw' ? '手绘' : tab === 'type' ? '打字' : '上传')),
+      ['blue', 'red', 'black'].map((c) => h('button', { key: c, type: 'button', 'aria-pressed': penColor === c, onClick: () => setPenColor(c) },
+        c === 'blue' ? '蓝笔' : c === 'red' ? '红笔' : '黑笔'))),
+    request && h('div', { 'data-p03-w53-counts': '1' },
+      `签署人 ${(request.activeRecipients || []).length} · 预填控件 ${request.prefillCount || 0} · 签署控件 ${request.signerWidgetCount || 0}`))
+}

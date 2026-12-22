@@ -32115,6 +32115,45 @@ function BatchDownloadPanel(props = {}) {
     )
   );
 }
+function SignaturesPage(props = {}) {
+  const { request = null, onCopy, onUndo, onRedo, onesignatureModal, busy = false } = props;
+  const [penColor, setPenColor] = import_react2.default.useState("blue");
+  const [captureTab, setCaptureTab] = import_react2.default.useState("draw");
+  const frozen = Boolean(request && request.status && request.status !== "draft");
+  return h3(
+    "section",
+    { className: "jd-w53-signatures-page", "data-p03-w53-signatures-page": "1" },
+    h3("h2", null, "\u7535\u5B50\u7B7E\u7F72 \xB7 16 \u7C7B\u63A7\u4EF6\u5DE5\u4F5C\u53F0"),
+    frozen && h3("p", { role: "note", "data-p03-w53-frozen": "1" }, "\u5DF2\u63D0\u4EA4\u6216\u5DF2\u7B7E\u7F72\uFF0C\u5E03\u5C40\u4E0E\u5386\u53F2\u6808\u5DF2\u9501\u5B9A\u3002"),
+    h3(
+      "div",
+      { "data-p03-w53-toolbar": "1", style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onUndo?.() }, "\u64A4\u9500"),
+      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onRedo?.() }, "\u91CD\u505A"),
+      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onCopy?.() }, "\u6279\u91CF\u590D\u5236\u5360\u4F4D"),
+      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onesignatureModal?.({ mode: captureTab, penColor }) }, "\u6253\u5F00\u7B7E\u540D\u91C7\u96C6\u677F")
+    ),
+    h3(
+      "div",
+      { "data-p03-w53-capture-tabs": "1", style: { display: "flex", gap: 6, marginBottom: 8 } },
+      ["draw", "type", "upload"].map((tab2) => h3(
+        "button",
+        { key: tab2, type: "button", "aria-pressed": captureTab === tab2, onClick: () => setCaptureTab(tab2) },
+        tab2 === "draw" ? "\u624B\u7ED8" : tab2 === "type" ? "\u6253\u5B57" : "\u4E0A\u4F20"
+      )),
+      ["blue", "red", "black"].map((c) => h3(
+        "button",
+        { key: c, type: "button", "aria-pressed": penColor === c, onClick: () => setPenColor(c) },
+        c === "blue" ? "\u84DD\u7B14" : c === "red" ? "\u7EA2\u7B14" : "\u9ED1\u7B14"
+      ))
+    ),
+    request && h3(
+      "div",
+      { "data-p03-w53-counts": "1" },
+      `\u7B7E\u7F72\u4EBA ${(request.activeRecipients || []).length} \xB7 \u9884\u586B\u63A7\u4EF6 ${request.prefillCount || 0} \xB7 \u7B7E\u7F72\u63A7\u4EF6 ${request.signerWidgetCount || 0}`
+    )
+  );
+}
 
 // plugins/dsh-engine/docs/client/pdf-assembly.js
 init_define_import_meta_env();
@@ -45884,7 +45923,7 @@ function renderSubtypePicker(props = {}) {
     )
   );
 }
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction: ExportHtmlAction2, buildReportHtml: buildReportHtml2, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml: escapeHtml2, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;
@@ -45893,6 +45932,7 @@ var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], rend
   }, void 0, "application");
   ctx.effect(() => renderReportExportActions(ctx), void 0, "application");
   ctx.slots.register({ name: "sidebar.pages", key: "docs-writing", id: "docs-writing", scope: "application", keepAlive: true, category: "documents", label: "\u6587\u4E66\u8D77\u8349", order: 20 }, (props) => h8(DocsPage, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "docs-signatures", id: "docs-signatures", scope: "application", keepAlive: true, category: "documents", label: "\u7535\u5B50\u7B7E\u7F72", order: 25 }, (props) => h8(SignaturesPage, props));
 } };
 /*! @license DOMPurify 3.5.1 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.1/LICENSE */
 /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
