@@ -233,6 +233,8 @@ export interface DsGuiApi {
   imaGetMcpConfig(): Promise<unknown>;
   imaRefresh(): Promise<unknown>;
   nativeWindowCommand(command: unknown): Promise<unknown>;
+  orgActivateRoot(params: { dataRoot: string }): Promise<{ relaunching: boolean }>;
+  orgActivationStatus(): Promise<{ dataRoot: string; pendingRoot: string | null }>;
 }
 
 async function channelRequest(channel:string,payload:object) {
@@ -441,6 +443,8 @@ const api: DsGuiApi = {
   imaGetMcpConfig: () => invoke('ima:get-mcp-config'),
   imaRefresh: () => invoke('ima:auth-refresh'),
   nativeWindowCommand: command => invoke('native-window:command', command),
+  orgActivateRoot: (params) => invoke('org-activate-root', params),
+  orgActivationStatus: () => invoke('org-activation-status'),
   setReminderTrayStatus: (count, enabled) => {
     ipcRenderer.send('schedule:tray-status', { count, enabled });
   },

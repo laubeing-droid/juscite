@@ -54,6 +54,7 @@ import { registerWorkspaceSync, mountWorkspaceSyncRoutes, createSyncAdapter, mou
 import { registerTransfers, mountTransfers } from './transfers.js'
 import { createCleanupService } from './data-cleanup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
+import { createOrganizationsService, mountOrganizationRoutes } from './organizations.js'
 import { mountProfilePreferences } from './profile-preferences.js'
 import {createSecurityEvents,mountSecurityEventRoutes} from './security-events.js'
 import { mountAccessRoutes } from './access.js'
@@ -5170,6 +5171,16 @@ export async function apply(ctx, config = {}) {
   const p13w05DataDir = process.env.JUSCITE_DATA_DIR || join(homedir(), '.juscite')
   const p13w05Backup = createBackupService({ dataDir: p13w05DataDir })
   mountBackupSchedule(ctx, { backup: p13w05Backup })
+  // ── P14-W54 (A0570/A0506): 组织多租户生命周期与品牌署名配置 ──
+  const organizationsService = createOrganizationsService({
+    dataDir: process.env.JUSCITE_DATA_DIR || p13w05DataDir,
+    dbPath: process.env.JUSCITE_ORGANIZATIONS_DB || undefined,
+    keychain: ctx.keychain,
+    teamDb: team.db ?? null,
+    accessService: access,
+    backupService: p13w05Backup,
+  })
+  mountOrganizationRoutes(ctx, { service: organizationsService, accessService: access })
   // ── P10-W05 (A0474/G002/G004): 本机注销与分域数据清理协调器 ──
   const accountDataService = createAccountDataService({ access, backup: p13w05Backup, dataDir: p13w05DataDir })
   mountAccountDataRoutes(ctx, accountDataService)

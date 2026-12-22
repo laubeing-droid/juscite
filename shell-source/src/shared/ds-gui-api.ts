@@ -610,6 +610,9 @@ export type DsGuiApi = {
   }>
   imaGetMcpConfig: () => Promise<Record<string, unknown> | { error: string }>
   imaRefresh: () => Promise<{ ok: boolean; changed?: boolean; message?: string; status: string }>
+  // P14-W54（A0570）：组织切换数据根激活与重启状态桥。
+  orgActivateRoot: (params: { dataRoot: string }) => Promise<{ relaunching: boolean }>
+  orgActivationStatus: () => Promise<{ dataRoot: string; pendingRoot: string | null }>
 }
 
 export type NativeWindowCommand =

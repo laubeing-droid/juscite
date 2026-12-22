@@ -307,7 +307,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel), h(ExternalIdentityPanel), h(ResourceOtpPanel), h(MultiProfileCard))
+      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel), h(ExternalIdentityPanel), h(ResourceOtpPanel), h(MultiProfileCard), h(OrganizationsPanel), h(OrgBrandCard))
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
@@ -643,6 +643,87 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         h('button', { type: 'button', style: control, disabled: busy || code.length !== 6, onClick: verifyCode }, '验证并进入资源')))
   }
   /* P12-W18（A0440/A0427/A1084/A1087）：多律师档案管理、律所惯例引用与首次配置向导 */
+  /* P14-W54 (A0570/A0506): 组织多租户生命周期与品牌署名配置卡片（与个人资料分开）。 */
+  function OrganizationsPanel() {
+    const [data, setData] = useState(null)
+    const [newName, setNewName] = useState('')
+    const [notice, setNotice] = useState('')
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const reload = async () => {
+      try { setData(await homeRequest('juscite-workspace/organizations')); setError('') }
+      catch (e) { setError(e.message) }
+    }
+    useEffect(() => { void reload() }, [])
+    const run = async (fn, okText) => {
+      setBusy(true); setError(''); setNotice('')
+      try { await fn(); await reload(); if (okText) setNotice(okText) }
+      catch (e) { setError(e.message) } finally { setBusy(false) }
+    }
+    const orgs = data?.organizations || []
+    return h('section', { 'data-organizations-panel': true, style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', { style: { fontSize: 18, fontWeight: 600 } }, '组织（多租户）'),
+      h('p', { style: { color: 'var(--ds-text-muted)', marginTop: 6 } }, '一次只激活一个组织数据根；切换将保存待激活根并提示重启应用重新装配。删除仅归档指定组织根，不影响其他组织与共用法规。'),
+      data?.pendingRoot && h('p', { className: 'juscite-backup-notice', 'data-org-pending-root': true }, `待激活根（重启后生效）：${data.pendingRoot}`),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'flex', gap: 8, margin: '10px 0', flexWrap: 'wrap' } },
+        h('input', { placeholder: '新组织名称', value: newName, onChange: e => setNewName(e.target.value), style: control }),
+        h('button', { type: 'button', style: control, disabled: busy || !newName.trim(), onClick: () => run(() => homeRequest('juscite-workspace/organizations/create', { name: newName.trim() }).then(() => setNewName('')), '已创建组织') }, '创建组织'),
+        h('button', { type: 'button', style: control, disabled: busy, onClick: () => { void reload() } }, '刷新')),
+      h('ul', { style: { listStyle: 'none', paddingLeft: 0 } }, orgs.map(org => h('li', { key: org.id, 'data-org-row': org.id, style: { padding: '8px 0', borderTop: '1px solid var(--ds-border)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+        h('strong', null, org.name),
+        h('span', null, org.active ? '（当前）' : ''),
+        h('span', null, `状态：${org.status}`),
+        org.status !== 'archived' && !org.active && h('button', { type: 'button', style: control, disabled: busy, onClick: () => run(() => homeRequest('juscite-workspace/organizations/switch', { organizationId: org.id }), '已保存待激活根，请重启应用生效') }, '切换组织（将重启）'),
+        org.status === 'active' && h('button', { type: 'button', style: control, disabled: busy, onClick: () => run(() => homeRequest('juscite-workspace/organizations/request-delete', { organizationId: org.id }), '已登记删除申请与备份清单') }, '申请删除'),
+        org.status === 'pending_deletion' && h('button', { type: 'button', style: control, disabled: busy, onClick: () => run(() => homeRequest('juscite-workspace/organizations/cancel-delete', { organizationId: org.id }), '已撤回删除申请') }, '撤回删除'),
+        org.status === 'archived' && h('button', { type: 'button', style: control, disabled: busy, onClick: () => run(() => homeRequest('juscite-workspace/organizations/restore', { organizationId: org.id }), '已恢复组织') }, '恢复组织')))))
+  }
+
+  function OrgBrandCard() {
+    const [letterhead, setLetterhead] = useState('')
+    const [logoAssetId, setLogoAssetId] = useState('')
+    const [accentColor, setAccentColor] = useState('#334155')
+    const [emailSignature, setEmailSignature] = useState('')
+    const [previewHtml, setPreviewHtml] = useState('')
+    const [notice, setNotice] = useState('')
+    const [error, setError] = useState('')
+    const load = async () => {
+      try {
+        const res = await homeRequest('juscite-workspace/organizations/brand')
+        setLetterhead(res.brand?.letterhead || '')
+        setLogoAssetId(res.brand?.logoAssetId || '')
+        setAccentColor(res.brand?.accentColor || '#334155')
+        setEmailSignature(res.brand?.emailSignature || '')
+        setPreviewHtml(res.previewHtml || '')
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { void load() }, [])
+    const save = async () => {
+      setError(''); setNotice('')
+      try {
+        const res = await homeRequest('juscite-workspace/organizations/brand', { letterhead, logoAssetId, accentColor, emailSignature })
+        setAccentColor(res.brand?.accentColor || '#334155')
+        setPreviewHtml(res.context?.emailSignatureHtml || '')
+        setNotice(res.warning || '组织品牌署名已保存（离线零 CDN）')
+      } catch (e) { setError(e.message) }
+    }
+    return h('section', { 'data-org-brand-card': true, style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', { style: { fontSize: 18, fontWeight: 600 } }, '组织品牌署名（白标）'),
+      error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      h('div', { style: { display: 'grid', gap: 8, maxWidth: 540 } },
+        h('input', { placeholder: '律所信头（letterhead）', value: letterhead, onChange: e => setLetterhead(e.target.value), style: control }),
+        h('input', { placeholder: '本地 Logo 资产 ID（禁远程 CDN URL）', value: logoAssetId, onChange: e => setLogoAssetId(e.target.value), style: control }),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          h('input', { placeholder: '强调色 #RRGGBB', value: accentColor, onChange: e => setAccentColor(e.target.value), style: control }),
+          h('span', { 'aria-label': '强调色预览', style: { width: 24, height: 24, borderRadius: 4, border: '1px solid var(--ds-border)', background: /^#[\da-f]{6}$/i.test(accentColor) ? accentColor : '#334155' } })),
+        h('textarea', { placeholder: '邮件署名（预览经 HTML 转义）', value: emailSignature, onChange: e => setEmailSignature(e.target.value), style: { ...control, minHeight: 60 } }),
+        h('button', { type: 'button', style: control, onClick: () => { void save() } }, '保存组织署名'),
+        previewHtml && h('div', { 'data-org-brand-preview': true, style: { padding: 8, border: '1px dashed var(--ds-border)', borderRadius: 4 } }, previewHtml)))
+  }
+
   function MultiProfileCard() {
     const [profiles, setProfiles] = useState([])
     const [defaultId, setDefaultId] = useState(null)

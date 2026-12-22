@@ -8449,3 +8449,143 @@ section('P14-W09', '签署安全细节：收件人 OTP、文档级审计轨迹�
     await rig.close()
   }
 })
+
+section('P14-W54', '组织多租户（生命周期+租户级配置）与律所白标署名', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, mkdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createOrganizationsService } = await import('../plugins/dsh-engine/workspace/organizations.js')
+  const { escapeHtml, colorToPdfRgb, resolveBrandContext, renderEmailLogo, renderEmailHeading } = await import('../plugins/dsh-engine/docs/upstream/esign/brand-context.js')
+
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] })
+  try {
+    // ── 1) docs 叶 brand-context.js 纯函数与离线零 CDN / XSS 转义 ──
+    assert.equal(escapeHtml('<script>alert("x\'&")</script>'), '&lt;script&gt;alert(&quot;x&#39;&amp;&quot;)&lt;/script&gt;')
+    const rgb = colorToPdfRgb('#ff8000')
+    assert.ok(Math.abs(rgb[0] - 1) < 1e-6 && Math.abs(rgb[1] - 128 / 255) < 1e-6 && rgb[2] === 0)
+    const badRgb = colorToPdfRgb('not-a-color', '#003366')
+    assert.deepEqual(badRgb, colorToPdfRgb('#003366'), '坏色回退默认')
+    const brandCtxA = resolveBrandContext({
+      organizationId: 'org-a',
+      orgProfile: { letterhead: '甲律所', logoAssetId: 'https://cdn.esignlabs.com/bad.png', accentColor: '#123456', emailSignature: '<b>恶意</b>\n签名' },
+    })
+    assert.equal(brandCtxA.logoFallbackUsed, true, '远程 CDN Logo 被拒')
+    assert.equal(brandCtxA.assets.emailLogoAssetId, '', '离线零 CDN URL')
+    assert.ok(brandCtxA.emailSignatureHtml.includes('&lt;b&gt;恶意&lt;/b&gt;<br/>签名'), '署名 HTML 转义生效')
+    assert.ok(!renderEmailLogo(brandCtxA).includes('http'), 'renderEmailLogo 不输出远程 URL')
+    const headingHtml = renderEmailHeading(brandCtxA, '签署<通知>')
+    assert.ok(headingHtml.includes('#123456') && headingHtml.includes('签署&lt;通知&gt;'))
+    console.log('[P14-W54] 1) A0506 brand-context pure funcs + offline zero-CDN + escapeHtml PASS')
+
+    // ── 2) 甲乙组织生命周期闭环（创建/改名/邀请接受撤销过期/最后 owner 保护/转移/退出）──
+    const orgDataDir = join(rig.root, 'p14w54-meta')
+    const rootA = join(rig.root, 'p14w54-root-a')
+    const rootB = join(rig.root, 'p14w54-root-b')
+    mkdirSync(rootA, { recursive: true })
+    mkdirSync(rootB, { recursive: true })
+    const svc = createOrganizationsService({ dataDir: orgDataDir })
+    const orgA = svc.create({ id: 'org-a', name: '甲律所', dataRoot: rootA, ownerPrincipalId: 'u-a1', ownerName: '张主办' }).organization
+    const orgB = svc.create({ id: 'org-b', name: '乙律所', dataRoot: rootB, ownerPrincipalId: 'u-b1', ownerName: '李主办' }).organization
+    assert.equal(svc.rename({ id: orgA.id, name: '甲律所（更名）' }).organization.name, '甲律所（更名）')
+
+    const invGood = svc.invite({ organizationId: orgA.id, email: 'member@a.test', role: 'member' }).invite
+    const invRev = svc.invite({ organizationId: orgA.id, email: 'rev@a.test', role: 'member' }).invite
+    const invExp = svc.invite({ organizationId: orgA.id, email: 'exp@a.test', role: 'member', expiresAt: '2020-01-01T00:00:00.000Z' }).invite
+    svc.revokeInvite({ inviteId: invRev.id })
+    assert.throws(() => svc.join({ token: invRev.token, principalId: 'u-rev' }), (e) => e.code === 'invite_revoked')
+    assert.throws(() => svc.join({ token: invExp.token, principalId: 'u-exp' }), (e) => e.code === 'invite_expired')
+    svc.join({ token: invGood.token, principalId: 'u-a2', displayName: '协办王' })
+    assert.throws(() => svc.join({ token: invGood.token, principalId: 'u-a3' }), (e) => e.code === 'invite_used', '邀请一次性消费')
+    assert.equal(svc.listMembers({ organizationId: orgA.id, role: 'member' }).members.length, 1)
+
+    // 最后 owner 保护：唯一 owner 降权/退出均被拒 409
+    assert.throws(() => svc.changeMemberRole({ organizationId: orgA.id, principalId: 'u-a1', role: 'member' }), (e) => e.code === 'last_owner_protected')
+    assert.throws(() => svc.removeMember({ organizationId: orgA.id, principalId: 'u-a1' }), (e) => e.code === 'last_owner_protected')
+    // 两 owner 同时降权最多一个成功（事务内重验 ownerCount）
+    svc.changeMemberRole({ organizationId: orgA.id, principalId: 'u-a2', role: 'owner' })
+    const demoteResults = await Promise.allSettled([
+      Promise.resolve().then(() => svc.changeMemberRole({ organizationId: orgA.id, principalId: 'u-a1', role: 'member' })),
+      Promise.resolve().then(() => svc.changeMemberRole({ organizationId: orgA.id, principalId: 'u-a2', role: 'member' })),
+    ])
+    assert.equal(demoteResults.filter((r) => r.status === 'fulfilled').length, 1, '两 owner 同时降权最多一个成功')
+    assert.equal(demoteResults.filter((r) => r.status === 'rejected' && r.reason?.code === 'last_owner_protected').length, 1)
+    // 恢复单 owner 状态（u-a1）供后续转移测试
+    const survivingOwner = svc.listMembers({ organizationId: orgA.id, role: 'owner' }).members[0].principalId
+    if (survivingOwner !== 'u-a1') {
+      svc.transferOwnership({ organizationId: orgA.id, fromPrincipalId: survivingOwner, toPrincipalId: 'u-a1' })
+    }
+    // 转移所有权给 u-a2 后，原 owner u-a1 才能退出
+    const tr = svc.transferOwnership({ organizationId: orgA.id, fromPrincipalId: 'u-a1', toPrincipalId: 'u-a2' })
+    assert.equal(tr.newOwner, 'u-a2')
+    assert.equal(svc.removeMember({ organizationId: orgA.id, principalId: 'u-a1' }).removed, true)
+    console.log('[P14-W54] 2) A0570 lifecycle + invite + last-owner + transfer PASS')
+
+    // ── 3) 切换组织（dirty 拒切 / 启动失败保旧根 / 成功返 needsRestart 不提前标激活）──
+    await assert.rejects(() => svc.switchOrg({ organizationId: orgB.id, dirty: true }), (e) => e.code === 'org_switch_blocked_dirty')
+    await assert.rejects(() => svc.switchOrg({ organizationId: orgB.id, hasActiveJob: true }), (e) => e.code === 'org_switch_blocked_dirty')
+    const failSw = await svc.switchOrg({ organizationId: orgB.id, simulateBootFailure: true })
+    assert.equal(failSw.ok, false)
+    assert.equal(failSw.code, 'org_boot_failed')
+    assert.equal(failSw.activated, false, '新根启动失败不得标已激活')
+    const okSw = await svc.switchOrg({ organizationId: orgB.id })
+    assert.equal(okSw.needsRestart, true)
+    assert.equal(okSw.activated, false, '重启就绪前不得显示已激活')
+    assert.equal(okSw.dataRoot, rootB)
+
+    // ── 4) 组织署名与签署引用（拒接证书明文口令 / 两组织隔离 / 坏色回退）──
+    assert.throws(() => svc.saveSigning({ organizationId: orgA.id, pfxPassword: 'secret' }), (e) => e.code === 'signing_secret_rejected')
+    svc.saveSigning({ organizationId: orgA.id, signingProfileId: 'docs-keychain:org-a-pfx', mailTemplate: { subject: '甲所通知' } })
+    svc.saveSigning({ organizationId: orgB.id, signingProfileId: 'docs-keychain:org-b-pfx', mailTemplate: { subject: '乙所通知' } })
+    assert.equal(svc.getSigning(orgA.id).signingProfileId, 'docs-keychain:org-a-pfx')
+    assert.equal(svc.getSigning(orgB.id).signingProfileId, 'docs-keychain:org-b-pfx')
+    const savedBrandA = svc.saveBrand({ organizationId: orgA.id, letterhead: '甲律所信头', logoAssetId: 'asset-logo-a', accentColor: 'bad-color', emailSignature: '甲<i>署名</i>' })
+    assert.equal(savedBrandA.accentFallbackUsed, true)
+    assert.equal(savedBrandA.brand.accentColor, '#334155')
+    assert.ok(savedBrandA.context.emailSignatureHtml.includes('&lt;i&gt;署名&lt;/i&gt;'))
+    svc.saveBrand({ organizationId: orgB.id, letterhead: '乙律所信头', logoAssetId: 'asset-logo-b', accentColor: '#224466', emailSignature: '乙署名' })
+    assert.equal(svc.getBrand(orgA.id).brand.logoAssetId, 'asset-logo-a')
+    assert.equal(svc.getBrand(orgB.id).brand.logoAssetId, 'asset-logo-b')
+
+    // ── 5) 删除申请/撤回/确认归档（仅甲归档，乙不受影响）──
+    const reqDel = await svc.requestDelete({ organizationId: orgA.id })
+    assert.equal(reqDel.organization.status, 'pending_deletion')
+    assert.ok(reqDel.backupManifest.retentionPolicy.includes('仅归档组织根'))
+    const cancelDel = svc.cancelDelete({ organizationId: orgA.id })
+    assert.equal(cancelDel.organization.status, 'active', '删除申请可撤回')
+    await svc.requestDelete({ organizationId: orgA.id })
+    const confDel = svc.confirmDelete({ organizationId: orgA.id, confirmed: true })
+    assert.equal(confDel.organization.status, 'archived')
+    assert.equal(svc.list().organizations.find((o) => o.id === orgB.id).status, 'active', '乙组织不受影响')
+    svc.close()
+
+    // ── 6) 重启持久化 + HTTP 路由 + 壳通道声明 + UI 锚点 ──
+    const reopened = createOrganizationsService({ dataDir: orgDataDir })
+    assert.equal(reopened.list().organizations.find((o) => o.id === orgA.id).status, 'archived', '重启后归档态持久')
+    assert.equal(reopened.getBrand(orgB.id).brand.accentColor, '#224466', '重启后品牌持久')
+    reopened.close()
+
+    const httpOrgs = await rig.api('/organizations', undefined, 'workspace')
+    assert.equal(httpOrgs.ok, true)
+    const httpProf = await rig.api('/profile', undefined, 'workspace')
+    assert.equal(httpProf.ok, true, '个人资料路由行为不变')
+    const createdHttp = await rig.api('/organizations/create', { id: 'org-http', name: 'HTTP 合成所' }, 'workspace')
+    assert.equal(createdHttp.organization.id, 'org-http')
+    const brandHttp = await rig.api('/profile?organizationId=org-http', { letterhead: 'HTTP信头', accentColor: '#112233' }, 'workspace')
+    assert.equal(brandHttp.profile.letterhead, 'HTTP信头')
+    const brandRead = await rig.api('/profile?organizationId=org-http', undefined, 'workspace')
+    assert.equal(brandRead.profile.accentColor, '#112233')
+
+    const channelsSrc = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8')
+    assert.ok(channelsSrc.includes("'org-activate-root'") && channelsSrc.includes("'org-activation-status'"))
+    const preloadSrc = readFileSync(join(rig.repo, 'shell-source/src/preload/index.ts'), 'utf8')
+    assert.ok(preloadSrc.includes('orgActivateRoot') && preloadSrc.includes('orgActivationStatus'))
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('data-organizations-panel') && wsBundle.includes('data-org-brand-card'))
+    console.log('[P14-W54] 3) switch/brand/signing/delete/reopen/routes/shell-channels/UI PASS')
+    console.log('P14-W54 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

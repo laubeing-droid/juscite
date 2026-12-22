@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto'
 
 export const PROFILE_ROLES = ['执业律师', '实习律师', '法律工作者', '法务', '其他']
 export const PROFILE_FIELDS = ['name', 'role', 'firm', 'license', 'phone', 'city', 'jurisdiction', 'timeEffectiveness', 'email', 'wechat']
+export const BRAND_FIELDS = ['letterhead', 'logoAssetId', 'accentColor', 'emailSignature']
 
 export class ProfileError extends Error {
   constructor(code, message = code, status = 400, extra = {}) {
@@ -602,9 +603,17 @@ export function mountProfileRoutes(ctx) {
     },
   }))
 
-  register('/api/juscite-workspace/profile', ['GET', 'HEAD', 'POST'], async request => (
-    request.method === 'POST' ? saveProfessionalProfile(await request.json()) : readProfessionalProfile()
-  ))
+  register('/api/juscite-workspace/profile', ['GET', 'HEAD', 'POST'], async request => {
+    const orgIdFromQuery = new URL(request.url).searchParams.get('organizationId') || ''
+    if (request.method === 'POST') {
+      const body = await request.json()
+      const orgId = orgIdFromQuery || (typeof body?.organizationId === 'string' ? body.organizationId.trim() : '')
+      if (orgId) return saveOrgProfile(body, orgId)
+      return saveProfessionalProfile(body)
+    }
+    if (orgIdFromQuery) return readOrgProfile(orgIdFromQuery)
+    return readProfessionalProfile()
+  })
 
   register('/api/juscite-workspace/profile/profiles', ['GET', 'HEAD', 'POST'], async request => (
     request.method === 'POST' ? createProfile(await request.json()) : listProfiles()
@@ -636,4 +645,73 @@ export function mountProfileRoutes(ctx) {
   register('/api/juscite-workspace/profile/role-routing', ['GET', 'HEAD', 'POST'], async request => (
     request.method === 'POST' ? setRoleRouting(await request.json()) : getRoleRouting()
   ))
+}
+
+/* ── P14-W54 (A0506): 组织级品牌署名资料读写（与个人职业资料分开，落 organizations.sqlite brandJson）── */
+import { DatabaseSync as _OrgProfileDb } from 'node:sqlite'
+import { colorToPdfRgb, parseColor as _parseBrandColor } from './organizations.js'
+
+function _orgDbFile(dataDir = process.env.JUSCITE_DATA_DIR) {
+  if (process.env.JUSCITE_ORGANIZATIONS_DB && isAbsolute(process.env.JUSCITE_ORGANIZATIONS_DB)) {
+    return process.env.JUSCITE_ORGANIZATIONS_DB
+  }
+  if (!dataDir || !isAbsolute(dataDir)) throw new ProfileError('profile_data_root_missing', '未取得工作台数据根', 503)
+  return join(dataDir, 'modules', 'organizations.sqlite')
+}
+
+export function readOrgProfile(organizationId, dataDir = process.env.JUSCITE_DATA_DIR) {
+  const oid = String(organizationId || '').trim()
+  if (!oid) throw new ProfileError('org_id_required', '缺少 organizationId', 400)
+  const dbFile = _orgDbFile(dataDir)
+  if (!existsSync(dbFile)) throw new ProfileError('org_not_found', '组织数据库尚未初始化', 404)
+  const db = new _OrgProfileDb(dbFile, { readOnly: true })
+  try {
+    const row = db.prepare('SELECT id, brandJson FROM organizations WHERE id = ?').get(oid)
+    if (!row) throw new ProfileError('org_not_found', `组织不存在: ${oid}`, 404)
+    let raw = {}
+    try { raw = JSON.parse(row.brandJson || '{}') } catch {}
+    const profile = Object.fromEntries(BRAND_FIELDS.map(k => [k, typeof raw[k] === 'string' ? raw[k] : '']))
+    return {
+      profile,
+      organizationId: oid,
+      accentRgb: colorToPdfRgb(profile.accentColor, '#334155'),
+      complete: Boolean(profile.letterhead && profile.accentColor),
+    }
+  } finally { db.close() }
+}
+
+export function saveOrgProfile(input, organizationId, dataDir = process.env.JUSCITE_DATA_DIR) {
+  const oid = String(organizationId || '').trim()
+  if (!oid) throw new ProfileError('org_id_required', '缺少 organizationId', 400)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ProfileError('profile_input_invalid', '组织品牌资料须为对象', 400)
+  }
+  const dbFile = _orgDbFile(dataDir)
+  if (!existsSync(dbFile)) throw new ProfileError('org_not_found', '组织数据库尚未初始化', 404)
+  const db = new _OrgProfileDb(dbFile)
+  try {
+    const row = db.prepare('SELECT id, brandJson FROM organizations WHERE id = ?').get(oid)
+    if (!row) throw new ProfileError('org_not_found', `组织不存在: ${oid}`, 404)
+    let existing = {}
+    try { existing = JSON.parse(row.brandJson || '{}') } catch {}
+    const out = {}
+    for (const k of BRAND_FIELDS) {
+      const val = input[k] === undefined ? (typeof existing[k] === 'string' ? existing[k] : '') : input[k]
+      if (typeof val !== 'string') throw new ProfileError('profile_field_invalid', `品牌字段 ${k} 须为文本`, 400)
+      out[k] = val.trim()
+    }
+    const rawAccent = out.accentColor
+    const accentFallbackUsed = Boolean(rawAccent && !/^#[\da-f]{6}$/i.test(rawAccent))
+    out.accentColor = _parseBrandColor(rawAccent, '#334155')
+    out.updatedAt = new Date().toISOString()
+    db.prepare('UPDATE organizations SET brandJson = ?, updatedAt = ? WHERE id = ?').run(JSON.stringify(out), out.updatedAt, oid)
+    return {
+      profile: Object.fromEntries(BRAND_FIELDS.map(k => [k, out[k]])),
+      organizationId: oid,
+      accentRgb: colorToPdfRgb(out.accentColor, '#334155'),
+      accentFallbackUsed,
+      ...(accentFallbackUsed ? { warning: '强调色无效，已回退默认色 #334155' } : {}),
+      complete: Boolean(out.letterhead && out.accentColor),
+    }
+  } finally { db.close() }
 }

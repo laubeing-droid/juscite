@@ -107,6 +107,7 @@
     "transfers.js",
     "vendor/desktop-helpers/**",
     "maintenance.js",
+    "organizations.js",
     "backup-worker.py",
     "material-export.py",
     "data-cleanup.js",

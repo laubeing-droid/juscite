@@ -6213,3 +6213,11 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（按 #32 临时联接重建，React external）
   - 修改：`probes/absorb-P11.suite.mjs`（末尾追加 `section('P11-W54', ...)`）
 - 未验证边界：真实律所 OA 登录/提交/盖章法律效力（UNKNOWN/NOT_RUN）、真实飞连客户端扫码、随包 Chromium 浏览器实际驱动（缺浏览器按 `browser_binary_missing` 具名提示）、Electron/EXE `OaWorkflowPanel` 真实界面走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、element-templates附加限制条款对外发布法务评估照实保留 `NOT_RUN`。
+
+## P14-W54 组织多租户（生命周期+租户级配置）与律所白标署名（A0570 主项 / A0506）（2026-12-23）
+- **response-schema（AGPL-3.0，不得标为 MIT；原文 `LICENSE.md` 逐字节复制于 `plugins/dsh-engine/workspace/upstream/response-schema-org/LICENSE.txt`）**：
+  - `lib/response-schema_doc/organisation/{enterprise,organisation}.ex`、`user/account.ex` → `plugins/dsh-engine/workspace/organizations.js`（`createOrganizationsService` / `mountOrganizationRoutes`：`organizations.sqlite` 共同元库、`create`/`rename`/`invite`/`revoke-invite`/`join`/`members`/`member-role`/`remove-member`/`transfer`/`request-delete`/`cancel-delete`/`confirm-delete`/`restore`/`switch`/`brand`/`signing`；最后 owner 保护、原子邀请消费、step-up、删除仅归档不 30 天销毁、切换返回 `needsRestart:true` 且拒在 dirty/作业时静默丢稿、证书仅存 `signingProfileId` 引用）。
+- **esign（AGPL-3.0，不得标为 MIT；复用 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`）**：
+  - `apps/esignServer/utils/brandContext.js` → `plugins/dsh-engine/docs/upstream/esign/brand-context.js`（六纯函数整取：移除 `process.env` 直读、远程 CDN/字体与营销默认，保留 `escapeHtml`/`colorToPdfRgb` 原算法）。
+- **自有接线修改**：`plugins/dsh-engine/workspace/profile.js`（追加 `BRAND_FIELDS`/`readOrgProfile`/`saveOrgProfile` 及 `?organizationId=` 分支）、`workspace/index.js`、`workspace/package.json`、`workspace/client/workspace-client.js`（`OrganizationsPanel`/`OrgBrandCard` + 重建 `client/index.js`）、`shell-source/src/main/index.ts`（`pendingOrgDataRoot` + `JUSCITE_ORGANIZATIONS_DB`）、`shell-source/src/main/ipc.ts`（`org-activate-root`/`org-activation-status`）、`shell-source/src/shared/channels.ts`、`shell-source/src/shared/ds-gui-api.ts`、`shell-source/src/preload/index.ts`、`probes/absorb-P14.suite.mjs`。
+- **未验证边界**：真实 Electron/EXE 整应用重启切换与 13 owner 实机隔离联调、真实 PFX 签署口令错/缺端到端联调、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、AGPL-3.0 对外发布法务核查均如实标 `NOT_RUN`。

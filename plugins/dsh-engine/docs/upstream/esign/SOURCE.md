@@ -16,3 +16,8 @@
 - 目标文件：`plugins/dsh-engine/docs/signatures.js`（增量追加 OTP/审计/有效期/拒签）、`plugins/dsh-engine/docs/client/signatures-client.js`（审计/延期/拒签通知重发 UI）
 - 改造说明：以 `node:crypto.randomInt` 替换原 `Math.random`，仅存 SHA-256 哈希；10 分钟过期、60 秒冷却、5 次错误锁定、一次消费；资源会话限本请求；审计 `actor`/`ip` 取服务端事实；拒签事务与独立通知失败状态分离。
 - 许可证：**AGPL-3.0**（沿用本目录 `LICENSE.txt`，不得改标为 MIT）。
+
+## P14-W54 增补（A0506 / AGPL-3.0）
+- 涉及原件：`apps/esignServer/utils/brandContext.js`（六纯函数：`escapeHtml`、`resolveDeploymentBrand`、`resolveBrandContext`、`renderEmailLogo`、`renderEmailHeading`、`colorToPdfRgb`）
+- 适配目标：`plugins/dsh-engine/docs/upstream/esign/brand-context.js`
+- 局部修正：删除直接读 `process.env` 分支、删除 esign 营销默认 logo/投诉地址/远程字体 CDN 常量、输入改 `{orgProfile:{letterhead,logoAssetId,accentColor,emailSignature}}`、保留 `escapeHtml`/`colorToPdfRgb` 原算法。

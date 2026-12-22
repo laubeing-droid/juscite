@@ -206,7 +206,10 @@ export const INVOKE_CHANNELS = [
   'maintenance:summary',
   'maintenance:uninstall',
   'maintenance:restart-runtime',
-  'diagnostics:save-text'
+  'diagnostics:save-text',
+  // P14-W54（A0570）：组织切换数据根激活与重启状态桥（无组织业务入壳）。CHANNEL_COUNTS +2。
+  'org-activate-root',
+  'org-activation-status'
 ] as const;
 
 export const FALLBACK_ONLY_CHANNELS = [

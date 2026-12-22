@@ -170,7 +170,17 @@ const files = new WorkspaceFiles(
 // NOT inside the asar - the 0.2.0 vendored main resolved this correctly; the rewritten
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
-const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
+// P14-W54（A0570）：组织切换待激活根优先读取（解析失败回退现值；共同组织库路径经 env 传给插件）。
+const initialSettings = settings.get() as { agents: { juscite: { dataDir: string; pendingOrgDataRoot?: string } } };
+const pendingOrgRoot = typeof initialSettings.agents.juscite.pendingOrgDataRoot === 'string'
+  && initialSettings.agents.juscite.pendingOrgDataRoot.trim()
+  && existsSync(initialSettings.agents.juscite.pendingOrgDataRoot.trim())
+  ? initialSettings.agents.juscite.pendingOrgDataRoot.trim()
+  : '';
+const runtimeDataDir = resolveRuntimeDataDir(pendingOrgRoot || initialSettings.agents.juscite.dataDir, dataRoot.runtimeDir);
+if (!process.env.JUSCITE_ORGANIZATIONS_DB) {
+  process.env.JUSCITE_ORGANIZATIONS_DB = join(dataRoot.runtimeDir, 'modules', 'organizations.sqlite');
+}
 const mcpConfiguration = new McpConfigurationOwner(resolve(appRoot, process.env.JUSCITE_MCP_CONFIG || join(runtimeDataDir, 'mcp.json')),
   join(appRoot, app.isPackaged ? 'juscite/plugins/dsh-engine/workspace' : '../plugins/dsh-engine/workspace'));
 const officePython = app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py';

@@ -2222,6 +2222,40 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return { ok: result.ready, ready: result.ready, port: result.port, generation: result.generation, restarted: result.restarted };
   });
 
+  // P14-W54（A0570）：组织切换数据根激活与重启状态桥（无组织业务入壳，仅校验目录/落盘/停服/重启）。
+  put('org-activation-status', () => {
+    const s = ctx.settings.get() as { agents?: { juscite?: { dataDir?: string; pendingOrgDataRoot?: string } } };
+    return {
+      dataRoot: s?.agents?.juscite?.dataDir || '',
+      pendingRoot: s?.agents?.juscite?.pendingOrgDataRoot || null
+    };
+  });
+  put('org-activate-root', async (payload) => {
+    const rawRoot = payload && typeof payload === 'object' ? String((payload as { dataRoot?: unknown }).dataRoot ?? '').trim() : '';
+    if (!rawRoot || !isAbsolute(rawRoot) || rawRoot.includes('\0') || rawRoot.split(/[\\/]+/).includes('..')) {
+      throw new Error('org_data_root_invalid: 必须为不包含上级引用的绝对目录路径');
+    }
+    const target = resolve(rawRoot);
+    if (!existsSync(target) || !statSync(target).isDirectory()) {
+      throw new Error('org_data_root_missing: 目标组织数据目录不存在');
+    }
+    const s = ctx.settings.get() as unknown as { agents?: { juscite?: Record<string, unknown> } };
+    ctx.settings.patch({
+      agents: {
+        ...(s?.agents || {}),
+        juscite: {
+          ...(s?.agents?.juscite || {}),
+          dataDir: target,
+          pendingOrgDataRoot: target
+        }
+      }
+    } as Record<string, unknown>);
+    try { await ctx.runtime.stop(); } catch { /* ignore stop error before relaunch */ }
+    app.relaunch();
+    app.exit(0);
+    return { relaunching: true };
+  });
+
   return handlers;
 }
 

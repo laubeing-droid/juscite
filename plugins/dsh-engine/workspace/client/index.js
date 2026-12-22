@@ -9183,7 +9183,9 @@ function Profile({ onSelectThread } = {}) {
     h24(TeamPanel),
     h24(ExternalIdentityPanel),
     h24(ResourceOtpPanel),
-    h24(MultiProfileCard)
+    h24(MultiProfileCard),
+    h24(OrganizationsPanel),
+    h24(OrgBrandCard)
   );
 }
 function TeamPanel() {
@@ -9751,6 +9753,128 @@ function ResourceOtpPanel() {
       { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
       h24("input", { style: control2, placeholder: "6 \u4F4D\u9A8C\u8BC1\u7801", value: code, maxLength: 6, onChange: (e) => setCode(e.target.value) }),
       h24("button", { type: "button", style: control2, disabled: busy || code.length !== 6, onClick: verifyCode }, "\u9A8C\u8BC1\u5E76\u8FDB\u5165\u8D44\u6E90")
+    )
+  );
+}
+function OrganizationsPanel() {
+  const [data, setData] = useState28(null);
+  const [newName, setNewName] = useState28("");
+  const [notice2, setNotice] = useState28("");
+  const [error, setError] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const reload = async () => {
+    try {
+      setData(await homeRequest("juscite-workspace/organizations"));
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect27(() => {
+    void reload();
+  }, []);
+  const run = async (fn, okText) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      await reload();
+      if (okText) setNotice(okText);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const orgs = data?.organizations || [];
+  return h24(
+    "section",
+    { "data-organizations-panel": true, style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h24("h3", { style: { fontSize: 18, fontWeight: 600 } }, "\u7EC4\u7EC7\uFF08\u591A\u79DF\u6237\uFF09"),
+    h24("p", { style: { color: "var(--ds-text-muted)", marginTop: 6 } }, "\u4E00\u6B21\u53EA\u6FC0\u6D3B\u4E00\u4E2A\u7EC4\u7EC7\u6570\u636E\u6839\uFF1B\u5207\u6362\u5C06\u4FDD\u5B58\u5F85\u6FC0\u6D3B\u6839\u5E76\u63D0\u793A\u91CD\u542F\u5E94\u7528\u91CD\u65B0\u88C5\u914D\u3002\u5220\u9664\u4EC5\u5F52\u6863\u6307\u5B9A\u7EC4\u7EC7\u6839\uFF0C\u4E0D\u5F71\u54CD\u5176\u4ED6\u7EC4\u7EC7\u4E0E\u5171\u7528\u6CD5\u89C4\u3002"),
+    data?.pendingRoot && h24("p", { className: "juscite-backup-notice", "data-org-pending-root": true }, `\u5F85\u6FC0\u6D3B\u6839\uFF08\u91CD\u542F\u540E\u751F\u6548\uFF09\uFF1A${data.pendingRoot}`),
+    error && h24("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    notice2 && h24("p", { role: "status" }, notice2),
+    h24(
+      "div",
+      { style: { display: "flex", gap: 8, margin: "10px 0", flexWrap: "wrap" } },
+      h24("input", { placeholder: "\u65B0\u7EC4\u7EC7\u540D\u79F0", value: newName, onChange: (e) => setNewName(e.target.value), style: control2 }),
+      h24("button", { type: "button", style: control2, disabled: busy || !newName.trim(), onClick: () => run(() => homeRequest("juscite-workspace/organizations/create", { name: newName.trim() }).then(() => setNewName("")), "\u5DF2\u521B\u5EFA\u7EC4\u7EC7") }, "\u521B\u5EFA\u7EC4\u7EC7"),
+      h24("button", { type: "button", style: control2, disabled: busy, onClick: () => {
+        void reload();
+      } }, "\u5237\u65B0")
+    ),
+    h24("ul", { style: { listStyle: "none", paddingLeft: 0 } }, orgs.map((org) => h24(
+      "li",
+      { key: org.id, "data-org-row": org.id, style: { padding: "8px 0", borderTop: "1px solid var(--ds-border)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+      h24("strong", null, org.name),
+      h24("span", null, org.active ? "\uFF08\u5F53\u524D\uFF09" : ""),
+      h24("span", null, `\u72B6\u6001\uFF1A${org.status}`),
+      org.status !== "archived" && !org.active && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => run(() => homeRequest("juscite-workspace/organizations/switch", { organizationId: org.id }), "\u5DF2\u4FDD\u5B58\u5F85\u6FC0\u6D3B\u6839\uFF0C\u8BF7\u91CD\u542F\u5E94\u7528\u751F\u6548") }, "\u5207\u6362\u7EC4\u7EC7\uFF08\u5C06\u91CD\u542F\uFF09"),
+      org.status === "active" && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => run(() => homeRequest("juscite-workspace/organizations/request-delete", { organizationId: org.id }), "\u5DF2\u767B\u8BB0\u5220\u9664\u7533\u8BF7\u4E0E\u5907\u4EFD\u6E05\u5355") }, "\u7533\u8BF7\u5220\u9664"),
+      org.status === "pending_deletion" && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => run(() => homeRequest("juscite-workspace/organizations/cancel-delete", { organizationId: org.id }), "\u5DF2\u64A4\u56DE\u5220\u9664\u7533\u8BF7") }, "\u64A4\u56DE\u5220\u9664"),
+      org.status === "archived" && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => run(() => homeRequest("juscite-workspace/organizations/restore", { organizationId: org.id }), "\u5DF2\u6062\u590D\u7EC4\u7EC7") }, "\u6062\u590D\u7EC4\u7EC7")
+    )))
+  );
+}
+function OrgBrandCard() {
+  const [letterhead, setLetterhead] = useState28("");
+  const [logoAssetId, setLogoAssetId] = useState28("");
+  const [accentColor, setAccentColor] = useState28("#334155");
+  const [emailSignature, setEmailSignature] = useState28("");
+  const [previewHtml, setPreviewHtml] = useState28("");
+  const [notice2, setNotice] = useState28("");
+  const [error, setError] = useState28("");
+  const load = async () => {
+    try {
+      const res = await homeRequest("juscite-workspace/organizations/brand");
+      setLetterhead(res.brand?.letterhead || "");
+      setLogoAssetId(res.brand?.logoAssetId || "");
+      setAccentColor(res.brand?.accentColor || "#334155");
+      setEmailSignature(res.brand?.emailSignature || "");
+      setPreviewHtml(res.previewHtml || "");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect27(() => {
+    void load();
+  }, []);
+  const save2 = async () => {
+    setError("");
+    setNotice("");
+    try {
+      const res = await homeRequest("juscite-workspace/organizations/brand", { letterhead, logoAssetId, accentColor, emailSignature });
+      setAccentColor(res.brand?.accentColor || "#334155");
+      setPreviewHtml(res.context?.emailSignatureHtml || "");
+      setNotice(res.warning || "\u7EC4\u7EC7\u54C1\u724C\u7F72\u540D\u5DF2\u4FDD\u5B58\uFF08\u79BB\u7EBF\u96F6 CDN\uFF09");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h24(
+    "section",
+    { "data-org-brand-card": true, style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h24("h3", { style: { fontSize: 18, fontWeight: 600 } }, "\u7EC4\u7EC7\u54C1\u724C\u7F72\u540D\uFF08\u767D\u6807\uFF09"),
+    error && h24("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+    notice2 && h24("p", { role: "status" }, notice2),
+    h24(
+      "div",
+      { style: { display: "grid", gap: 8, maxWidth: 540 } },
+      h24("input", { placeholder: "\u5F8B\u6240\u4FE1\u5934\uFF08letterhead\uFF09", value: letterhead, onChange: (e) => setLetterhead(e.target.value), style: control2 }),
+      h24("input", { placeholder: "\u672C\u5730 Logo \u8D44\u4EA7 ID\uFF08\u7981\u8FDC\u7A0B CDN URL\uFF09", value: logoAssetId, onChange: (e) => setLogoAssetId(e.target.value), style: control2 }),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center" } },
+        h24("input", { placeholder: "\u5F3A\u8C03\u8272 #RRGGBB", value: accentColor, onChange: (e) => setAccentColor(e.target.value), style: control2 }),
+        h24("span", { "aria-label": "\u5F3A\u8C03\u8272\u9884\u89C8", style: { width: 24, height: 24, borderRadius: 4, border: "1px solid var(--ds-border)", background: /^#[\da-f]{6}$/i.test(accentColor) ? accentColor : "#334155" } })
+      ),
+      h24("textarea", { placeholder: "\u90AE\u4EF6\u7F72\u540D\uFF08\u9884\u89C8\u7ECF HTML \u8F6C\u4E49\uFF09", value: emailSignature, onChange: (e) => setEmailSignature(e.target.value), style: { ...control2, minHeight: 60 } }),
+      h24("button", { type: "button", style: control2, onClick: () => {
+        void save2();
+      } }, "\u4FDD\u5B58\u7EC4\u7EC7\u7F72\u540D"),
+      previewHtml && h24("div", { "data-org-brand-preview": true, style: { padding: 8, border: "1px dashed var(--ds-border)", borderRadius: 4 } }, previewHtml)
     )
   );
 }
