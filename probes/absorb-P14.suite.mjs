@@ -8839,3 +8839,246 @@ print(json.dumps({'pages': pages, 'text': txt}))
     await rig.close()
   }
 })
+
+section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催签提醒', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const {
+    createBatchAndReminderService,
+  } = await import('../plugins/dsh-engine/docs/signatures.js')
+  const {
+    mapWithConcurrency,
+    buildOwnerSummary,
+  } = await import('../plugins/dsh-engine/docs/upstream/esign/batch-signing.js')
+  const {
+    NOTIFICATION_KINDS,
+    createNotificationService,
+  } = await import('../plugins/dsh-engine/butler/notifications.js')
+
+  const rig = await absorbRig({ plugins: ['butler', 'docs'], domain: 'docs' })
+  const box = mkdtempSync(join(tmpdir(), 'p14-w12-'))
+  const dbPath = join(box, 'sign-batch.db')
+  try {
+    // ── 1) Pure mapWithConcurrency (cap 5) & false-not-overridden buildOwnerSummary ──
+    const sumNoSend = buildOwnerSummary({ ownerEmail: 'owner@law.test', total: 60, created: 0, failed: 60, failedList: Array.from({ length: 60 }, (_, i) => ({ index: i, error: `err_${i}` })), sendSummary: false })
+    assert.equal(sumNoSend.shouldSend, false, 'false 绝不得被 || true 覆盖')
+    assert.equal(sumNoSend.previewFailureCount, 50, '汇总邮件最多预览前 50 条')
+    assert.equal(sumNoSend.totalFailureCount, 60)
+    assert.equal(sumNoSend.overflowCount, 10)
+    assert.ok(sumNoSend.text.includes('…and 10 more.'))
+
+    let active = 0, maxActive = 0
+    const order = await mapWithConcurrency([1, 2, 3, 4, 5, 6, 7], 99, async (n) => {
+      active++; maxActive = Math.max(maxActive, active)
+      await new Promise((r) => setTimeout(r, 5))
+      active--
+      return n * 10
+    })
+    assert.deepEqual(order, [10, 20, 30, 40, 50, 60, 70])
+    assert.ok(maxActive <= 5, '并发池上限必须固定 <= 5')
+
+    // ── 2) A0503: 3-doc batch (bad recipient row #2 isolated), preview-only zero write, 60-row failure summary/CSV & retry only failed ──
+    let db = new DatabaseSync(dbPath)
+    let fakeMs = Date.parse('2026-12-23T00:00:00Z')
+    let svc = createBatchAndReminderService({ db, now: () => fakeMs })
+
+    const prevRes = await svc.createBatch({
+      templateId: 'tpl_1',
+      sourceRevision: 2,
+      previewOnly: true,
+      rows: [{ email: 'a@test.com', name: '甲' }, { email: 'bad-email', name: '乙' }],
+    })
+    assert.equal(prevRes.previewOnly, true)
+    assert.equal(prevRes.externalSent, 0)
+    assert.equal(prevRes.createdRequests, 0)
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sign_batches').get().n, 0, '只预览必须零建档')
+
+    const b3 = await svc.createBatch({
+      batchId: 'batch_3',
+      templateId: 'tpl_1',
+      sourceRevision: 2,
+      ownerEmail: 'owner@test.com',
+      sendMail: true,
+      rows: [
+        { rowId: 'r1', email: 'u1@test.com', name: '一', title: '合同1' },
+        { rowId: 'r2', email: 'NOT_AN_EMAIL', name: '二', title: '合同2' },
+        { rowId: 'r3', email: 'u3@test.com', name: '三', title: '合同3' },
+      ],
+      mailTransport: async ({ row }) => ({ status: 'accepted', messageId: `m_${row.row_id}` }),
+    })
+    assert.equal(b3.batch.total, 3, '3 项必须全部执行（否定旧只发第一份）')
+    assert.equal(b3.batch.created_count, 2)
+    assert.equal(b3.batch.failed_count, 1)
+    assert.equal(b3.batch.rows[1].status, 'failed')
+    assert.ok(b3.batch.rows[0].request_id && b3.batch.rows[2].request_id)
+
+    // 60-row failure batch -> summary shows 50 + total 60, CSV has ALL 60 rows
+    const rows60 = Array.from({ length: 60 }, (_, i) => ({ rowId: `f_${i}`, email: `f${i}@test.com`, name: `F${i}`, title: `F_${i}` }))
+    const b60 = await svc.createBatch({
+      batchId: 'batch_60_fail',
+      rows: rows60,
+      sendMail: true,
+      mailTransport: async () => ({ status: 'failed', error: 'smtp_reject' }),
+    })
+    assert.equal(b60.batch.failed_count, 60)
+    assert.equal(b60.batch.summary.previewFailureCount, 50)
+    assert.equal(b60.batch.summary.totalFailureCount, 60)
+    const csvLines = svc.exportBatchCsv('batch_60_fail').split('\n')
+    assert.equal(csvLines.length, 61, 'header + 60 失败行完整导出')
+
+    // C032: 50-row batch w/ 2 deterministic failures -> retry sends ONLY those 2 rows!
+    const sentEmails = []
+    const b50 = await svc.createBatch({
+      batchId: 'batch_50_c032',
+      rows: Array.from({ length: 50 }, (_, i) => ({ rowId: `c_${i}`, email: `c${i}@test.com`, name: `C${i}` })),
+      sendMail: true,
+      mailTransport: async ({ row }) => {
+        sentEmails.push(row.recipient_email)
+        if (row.row_id === 'c_5' || row.row_id === 'c_42') return { status: 'failed', error: 'temp_4xx' }
+        return { status: 'accepted', messageId: `ok_${row.row_id}` }
+      },
+    })
+    assert.equal(b50.batch.created_count, 48)
+    assert.equal(b50.batch.failed_count, 2)
+    sentEmails.length = 0
+    const retried = await svc.retryBatch('batch_50_c032', {
+      mailTransport: async ({ row }) => { sentEmails.push(row.recipient_email); return { status: 'accepted', messageId: `retry_${row.row_id}` } },
+    })
+    assert.equal(retried.retriedCount, 2, '重试只允许发明确失败的 2 行')
+    assert.deepEqual(sentEmails.sort(), ['c42@test.com', 'c5@test.com'])
+    assert.equal(retried.batch.created_count, 50)
+
+    // Cancel mid-batch marks unexecuted rows 'cancelled'
+    const ac = new AbortController()
+    let seen = 0
+    const bCancel = await svc.createBatch({
+      batchId: 'batch_cancel',
+      rows: Array.from({ length: 12 }, (_, i) => ({ rowId: `k_${i}`, email: `k${i}@test.com` })),
+      signal: ac.signal,
+      createRowDoc: async (row) => {
+        seen++
+        if (seen >= 2) ac.abort()
+        return { requestId: `req_${row.row_id}` }
+      },
+    })
+    assert.ok(bCancel.batch.cancelled_count > 0, '批次取消后未执行行须标 cancelled')
+
+    // SMTP disconnect after DATA -> unknown (never treated as accepted, NOT retried by retryBatch!)
+    const bUnk = await svc.createBatch({
+      batchId: 'batch_unk',
+      rows: [{ rowId: 'u1', email: 'u@test.com' }],
+      sendMail: true,
+      mailTransport: async () => ({ status: 'unknown', error: 'disconnect_after_data' }),
+    })
+    assert.equal(bUnk.batch.unknown_count, 1)
+    const retryUnk = await svc.retryBatch('batch_unk', { mailTransport: async () => { throw new Error('must not resend unknown') } })
+    assert.equal(retryUnk.retriedCount, 0, 'SMTP unknown 绝不得自动重发')
+    console.log('[P14-W12] 1) A0503/C032 batch (3/60/50/cancel/unknown/retry) PASS')
+
+    // ── 3) A0277: 3-signer per-sig notifications + once-only completed w/ artifact refs + cc/bcc/replyTo isolation ──
+    const sentNotifs = []
+    for (const s of ['甲', '乙', '丙']) {
+      const n = await svc.notifySignEvent({
+        requestId: 'req_notif_1', eventType: 'signed', eventId: `sig_${s}`, requestTitle: '保密协议',
+        signerName: s, ownerEmail: 'owner@law.test', notifyOnSignatures: true,
+        cc: ['cc@law.test'], bcc: ['bcc@law.test'], replyTo: 'reply@law.test',
+        mailTransport: async ({ draft }) => { sentNotifs.push(draft); return { status: 'accepted', messageId: `n_${s}` } },
+      })
+      assert.equal(n.status, 'accepted')
+      assert.deepEqual(n.draft.to, ['owner@law.test'])
+      assert.deepEqual(n.draft.cc, ['cc@law.test'])
+      assert.deepEqual(n.draft.bcc, ['bcc@law.test'])
+      assert.equal(n.draft.replyTo, 'reply@law.test')
+    }
+    assert.equal(sentNotifs.length, 3, '3 位签署人应发 3 次逐签通知')
+
+    const c1 = await svc.notifySignEvent({
+      requestId: 'req_notif_1', eventType: 'completed', requestTitle: '保密协议',
+      ownerEmail: 'owner@law.test', attachmentRefs: [{ kind: 'signed_pdf', sha256: 'abc123' }, { kind: 'certificate', sha256: 'def456' }],
+      mailTransport: async ({ draft }) => { sentNotifs.push(draft); return { status: 'accepted', messageId: 'done_1' } },
+    })
+    assert.equal(c1.duplicateSkipped, false)
+    const c2 = await svc.notifySignEvent({
+      requestId: 'req_notif_1', eventType: 'completed', requestTitle: '保密协议',
+      ownerEmail: 'owner@law.test',
+      mailTransport: async () => { throw new Error('completed email must only send once') },
+    })
+    assert.equal(c2.duplicateSkipped, true, '完成信必须幂等只发一次')
+    console.log('[P14-W12] 2) A0277 per-sig & once-only completed notification PASS')
+
+    // ── 4) A0444: reminders (15 cap, 16th rejected, unknown doesn't advance next, interval update keeps history, no sender not running, skip completed/expired/revoked) ──
+    assert.throws(() => svc.configureReminder({ requestId: 'req_bad', intervalDays: 0, maxReminders: 5 }), /正整数/)
+    assert.throws(() => svc.configureReminder({ requestId: 'req_bad', intervalDays: 1, maxReminders: 16 }), /1–15/)
+
+    const noSender = svc.configureReminder({ requestId: 'req_nosender', enabled: true, intervalDays: 1, maxReminders: 15, senderConfigured: false })
+    assert.equal(noSender.runningState, 'unconfigured_no_sender', '无 sender 时绝不得显示运行中')
+
+    svc.configureReminder({ requestId: 'req_done', enabled: true, intervalDays: 1, senderConfigured: true, status: 'completed' })
+    svc.configureReminder({ requestId: 'req_rev', enabled: true, intervalDays: 1, senderConfigured: true, status: 'revoked' })
+    svc.configureReminder({ requestId: 'req_exp', enabled: true, intervalDays: 1, senderConfigured: true, status: 'expired' })
+
+    const rCfg = svc.configureReminder({ requestId: 'req_rem_1', enabled: true, intervalDays: 1, maxReminders: 15, senderConfigured: true, baseIso: new Date(fakeMs).toISOString() })
+    const rUpdated = svc.configureReminder({ requestId: 'req_rem_1', enabled: true, intervalDays: 1, maxReminders: 15, senderConfigured: true, baseIso: new Date(fakeMs).toISOString() })
+    assert.equal(rUpdated.history.length, 1, '修改间隔须保留历史')
+    assert.ok(rCfg.next_remind_at)
+
+    // Day 1: SMTP unknown -> does NOT increment sent_count or advance next!
+    fakeMs += 86400000
+    const unkTick = await svc.remindDue({ nowIso: new Date(fakeMs).toISOString(), mailTransport: async () => ({ status: 'unknown', error: 'net_drop' }) })
+    const unkItem = unkTick.results.find((x) => x.requestId === 'req_rem_1')
+    assert.equal(unkItem.status, 'unknown')
+    assert.equal(unkItem.sentCount, 0, 'unknown 不消耗成功次数且不推进 next')
+
+    // Simulate restart (reopen sqlite) and run 15 valid daily ticks + 16th rejected
+    db.close()
+    db = new DatabaseSync(dbPath)
+    svc = createBatchAndReminderService({ db, now: () => fakeMs })
+    for (let i = 1; i <= 15; i += 1) {
+      fakeMs += 86400000
+      const tk = await svc.remindDue({ nowIso: new Date(fakeMs).toISOString(), mailTransport: async () => ({ status: 'sent', messageId: `rm_${i}` }) })
+      const hit = tk.results.find((x) => x.requestId === 'req_rem_1')
+      assert.equal(hit.sentCount, i, `第 ${i} 次催签应成功`)
+      // Duplicate tick in same minute must NOT re-send (blocked by not_due / duplicate_tick / reminder_cap_reached)
+      const dupTk = await svc.remindDue({ nowIso: new Date(fakeMs).toISOString(), mailTransport: async () => { throw new Error('dup tick') } })
+      assert.ok(['duplicate_tick', 'not_due', 'reminder_cap_reached'].includes(dupTk.results.find((x) => x.requestId === 'req_rem_1').reason))
+      assert.equal(tk.results.find((x) => x.requestId === 'req_done').reason, 'status_completed')
+      assert.equal(tk.results.find((x) => x.requestId === 'req_rev').reason, 'status_revoked')
+      assert.equal(tk.results.find((x) => x.requestId === 'req_exp').reason, 'status_expired')
+    }
+    fakeMs += 86400000
+    const capTk = await svc.remindDue({ nowIso: new Date(fakeMs).toISOString(), mailTransport: async () => { throw new Error('16th must be rejected') } })
+    assert.equal(capTk.results.find((x) => x.requestId === 'req_rem_1').reason, 'reminder_cap_reached', '第 16 次催签必须被上限拒绝')
+
+    // ── 5) Butler unified notifications kind='docs-sign-reminder' & HTTP route & UI bundle anchors ──
+    assert.ok(NOTIFICATION_KINDS.includes('docs-sign-reminder'), 'butler 须支持 docs-sign-reminder 来源')
+    const bDb = new DatabaseSync(join(box, 'butler.db'))
+    try {
+      const bSvc = createNotificationService(bDb)
+      const proj = bSvc.projectSignReminders(svc.getRemindersSummary())
+      assert.ok(proj.written >= 1, 'butler 须将到期提醒投影入统一 notifications 表')
+      assert.ok(bDb.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind='docs-sign-reminder'").get().n >= 1)
+    } finally {
+      bDb.close()
+    }
+
+    const remHttp = await rig.api('/sign/reminders', undefined, 'docs')
+    assert.equal(remHttp.ok, true)
+
+    const bundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    assert.ok(bundle.includes('data-p14-w12-batch'), 'bundle 须含 BatchSendWizard 锚点')
+    assert.ok(bundle.includes('data-p14-w12-notify'), 'bundle 须含 NotificationSettingsPanel 锚点')
+    assert.ok(bundle.includes('data-p14-w12-reminder'), 'bundle 须含 ReminderSettingsPanel 锚点')
+
+    db.close()
+    console.log('[P14-W12] 3) A0444 reminders (15 cap/16th block/unknown/restart/dedupe/butler/bundle) PASS')
+    console.log('P14-W12 ALL PASS')
+  } finally {
+    try { rmSync(box, { recursive: true, force: true }) } catch { /* Windows sqlite handle timing */ }
+    await rig.close()
+  }
+})
+

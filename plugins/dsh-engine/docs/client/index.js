@@ -32151,7 +32151,10 @@ function SignaturesPage(props = {}) {
       "div",
       { "data-p03-w53-counts": "1" },
       `\u7B7E\u7F72\u4EBA ${(request.activeRecipients || []).length} \xB7 \u9884\u586B\u63A7\u4EF6 ${request.prefillCount || 0} \xB7 \u7B7E\u7F72\u63A7\u4EF6 ${request.signerWidgetCount || 0}`
-    )
+    ),
+    h3(BatchSendWizard, props.batchProps || {}),
+    h3(NotificationSettingsPanel, props.notifyProps || {}),
+    h3(ReminderSettingsPanel, props.reminderProps || {})
   );
 }
 function RequestList(props = {}) {
@@ -32330,6 +32333,51 @@ function SignaturesView(props = {}) {
       h3("button", { type: "button", disabled: busy || page <= 1, onClick: () => onPage?.(page - 1) }, "\u4E0A\u4E00\u9875"),
       h3("button", { type: "button", disabled: busy, onClick: () => onPage?.(page + 1) }, "\u4E0B\u4E00\u9875")
     )
+  );
+}
+function BatchSendWizard(props = {}) {
+  const { batch = null, previewOnly = true, onPreview, onConfirm, onRetryFailed, onExportCsv, busy = false } = props;
+  const rows = Array.isArray(batch?.rows) ? batch.rows : [];
+  return h3(
+    "section",
+    { className: "jd-p14-w12-batch", "data-p14-w12-batch": "1" },
+    h3("h3", null, "\u6279\u91CF\u7B7E\u7F72\u53D1\u8D77\u5411\u5BFC"),
+    h3(
+      "div",
+      null,
+      h3("button", { type: "button", disabled: busy, onClick: () => onPreview?.() }, "\u9884\u89C8\u6620\u5C04\uFF08\u96F6\u5916\u53D1\uFF09"),
+      h3("button", { type: "button", disabled: busy || previewOnly, onClick: () => onConfirm?.() }, "\u786E\u8BA4\u6574\u6279\u53D1\u8D77"),
+      rows.some((r) => r.status === "failed") && h3("button", { type: "button", disabled: busy, onClick: () => onRetryFailed?.(batch?.batch_id) }, "\u4EC5\u91CD\u8BD5\u660E\u786E\u5931\u8D25\u884C"),
+      rows.length > 0 && h3("button", { type: "button", onClick: () => onExportCsv?.(batch?.batch_id) }, "\u5BFC\u51FA\u5B8C\u6574\u5931\u8D25\u6E05\u5355 CSV")
+    ),
+    batch && h3("p", null, `\u603B\u8BA1 ${batch.total ?? rows.length} \xB7 \u6210\u529F ${batch.created_count ?? 0} \xB7 \u5931\u8D25 ${batch.failed_count ?? 0} \xB7 \u5F85\u6838(unknown) ${batch.unknown_count ?? 0}`)
+  );
+}
+function NotificationSettingsPanel(props = {}) {
+  const { notifyOnSignatures = true, cc = "", bcc = "", replyTo = "", onToggle, onSave } = props;
+  return h3(
+    "section",
+    { className: "jd-p14-w12-notify", "data-p14-w12-notify": "1" },
+    h3("h3", null, "\u7B7E\u7F72\u4E8B\u4EF6\u901A\u77E5\u8BBE\u7F6E\uFF08\u7ECF cases \u90AE\u4EF6\u901A\u9053\uFF09"),
+    h3(
+      "label",
+      null,
+      h3("input", { type: "checkbox", checked: notifyOnSignatures, onChange: (e) => onToggle?.(e.target.checked) }),
+      "\u9010\u7B7E\u901A\u77E5\u5F00\u5173\uFF08\u5B8C\u6210\u4FE1\u5E42\u7B49\u4EC5\u53D1\u4E00\u6B21\uFF09"
+    ),
+    h3("p", null, `CC: ${cc || "\u2014"} \xB7 BCC: ${bcc || "\u2014"} \xB7 Reply-To: ${replyTo || "\u2014"}`),
+    h3("button", { type: "button", onClick: () => onSave?.() }, "\u4FDD\u5B58\u901A\u77E5\u8303\u56F4\u9884\u89C8")
+  );
+}
+function ReminderSettingsPanel(props = {}) {
+  const { reminder = null, onSave } = props;
+  const stateLabel = !reminder?.senderConfigured ? "\u672A\u914D\u7F6E\u53D1\u4EF6\u4EBA\uFF08\u672A\u8FD0\u884C\uFF09" : reminder.lastResult === "unknown" ? "\u5F85\u6838\uFF08SMTP \u65AD\u5F00\u672A\u63A8\u8FDB\u4E0B\u6B21\u65F6\u95F4\uFF09" : reminder.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u6682\u505C";
+  return h3(
+    "section",
+    { className: "jd-p14-w12-reminder", "data-p14-w12-reminder": "1", "data-reminder-state": reminder?.runningState || "unconfigured_no_sender" },
+    h3("h3", null, "\u81EA\u52A8\u50AC\u7B7E\u63D0\u9192\uFF08\u4E0A\u9650 15 \u6B21\uFF09"),
+    h3("p", null, `\u72B6\u6001\uFF1A${stateLabel} \xB7 \u95F4\u9694 ${reminder?.intervalDays ?? 1} \u5929 \xB7 \u5DF2\u53D1 ${reminder?.sentCount ?? 0}/${reminder?.maxReminders ?? 15}`),
+    h3("button", { type: "button", onClick: () => onSave?.() }, "\u4FDD\u5B58\u50AC\u7B7E\u89C4\u5219")
   );
 }
 

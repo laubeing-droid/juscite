@@ -27,3 +27,9 @@
 - 适配目标：`plugins/dsh-engine/docs/upstream/esign/{Placeholder.js,pdf-process.js,GenerateCertificate.js}`
 - 许可证：**AGPL-3.0**（沿用本目录 `LICENSE.txt`，不得改标为 MIT）。
 - 离线依赖说明：`esignServer/package.json` 原声明 `@signpdf/* ^3.3.0`、`pdf-lib ^1.17.1`、`@pdf-lib/fontkit ^1.1.1`、`node-forge ^1.3.3`；当前离线环境未预装上述 npm 包，故 `pdf-process.js` 与 `GenerateCertificate.js` 沿 `P03-W12` 同路线由本机随包 Python `pymupdf` + `cryptography 50.0.0` + `reportlab` 实现真实表单压平、标准 `adbe.pkcs7.detached` 分离签名、多页 CJK 证书与数学验签。
+
+## P14-W12 批量签署、通知邮件模板与催签提醒（A0503 / C032 / A0277 / A0444）
+
+- 许可：**AGPL-3.0**（沿用同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
+- 新增 `batch-signing.js`：复制适配自 `apps/esignServer/cloud/parsefunction/createBatchDocs.js:14-32,45-88`（`mapWithConcurrency` + `sendOwnerSummaryEmail` 汇总组装）及 `pdf/PDF.js:155-309` 通知邮件变量模板；修复 `false` 被 `|| true` 覆盖缺陷，移除 Parse/axios/计费/请求头域名/Base64 链接，并发固定 5。
+

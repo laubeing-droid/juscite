@@ -6403,3 +6403,13 @@ eadPptxSlideDeck 与 POST /templates/render-from-case、POST /pptx/generate、GE
 ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/enderDigHintsMd/uildCallPlan/ensureYuandianTables/loadP1/publishP1Atomic/publishDeep/loadFullInputs/unP1Assessment/unDeepDive/getYuandianStatus/mountYuandianInvestigation；不搬原 Rust 直连 Key/模型网关、不沿用 `mtime` 最新文件兜底与自然人伪已查完占位）。
 - **自有接线与产物**：`cases/index.js`（挂载 `mountYuandianInvestigation` 至 `/api/juscite-cases/execution-investigation/yuandian/{plan,p1,p2,cancel,status}` 并注册 `yuandian_p1_plan`/`yuandian_p1_status`）、`cases/client/{cases-client-source.js,cases-client.js}`（`YuandianInvestigationPanel` 挂入 `ExecutionInvestigationPanel`，按 #32 重建，React external）、`probes/absorb-P05.suite.mjs`（末尾追加 `section('P05-W58', ...)`）。
 - **未验证边界**：真实元典/外部 MCP 付费接口联调与计费核对、真实 Pi 模型生成风险评估正文质量、Electron/EXE 界面走查与插件启停、历史 `workspace/video` 9-slot concat / 合成 TSX CSS 夹具、以及 PolyForm-Noncommercial-1.0.0 对外商用前法务审查均如实记 `NOT_RUN`。
+
+## P14-W12 批量签署发送、签署事件通知邮件链与自动催签提醒（2026-12-23）
+- 角色与成员：A0503（主项）、A0277、A0444、C032；共享组 P14，拥有者 docs / butler。
+- 来源与许可（按业主口径 #60 如实保留，**不得改标为 MIT**）：
+  - **esign**（`createBatchDocs.js:14-32,45-88`、`pdf/PDF.js:155-309`、`DocumentAftersave.js:64-70`、`DocumentBeforesave.js:25-27`）：**AGPL-3.0**（沿用 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`，新增 `batch-signing.js` 并更新 `SOURCE.md`）。
+- 变动文件：
+  - 新增：`plugins/dsh-engine/docs/upstream/esign/batch-signing.js`。
+  - 修改：`plugins/dsh-engine/docs/signatures.js`（`ensureBatchAndReminderSchema`/`createBatchAndReminderService`/`mountBatchAndReminderRoutes`）、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/signatures-client.js`、`plugins/dsh-engine/butler/notifications.js`（`docs-sign-reminder` 来源与 `projectSignReminders`）、`plugins/dsh-engine/docs/upstream/esign/SOURCE.md`、`probes/absorb-P14.suite.mjs`。
+  - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
+- 未验证边界：真实 SMTP 出站投递与 `cases/mail.js` 真实网络联调、真实 Electron/EXE 三个面板走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 esign **AGPL-3.0** 对外发布前法务审核均如实记 `NOT_RUN`。

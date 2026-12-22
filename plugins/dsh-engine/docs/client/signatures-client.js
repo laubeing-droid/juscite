@@ -113,7 +113,10 @@ export function SignaturesPage(props = {}) {
       ['blue', 'red', 'black'].map((c) => h('button', { key: c, type: 'button', 'aria-pressed': penColor === c, onClick: () => setPenColor(c) },
         c === 'blue' ? '蓝笔' : c === 'red' ? '红笔' : '黑笔'))),
     request && h('div', { 'data-p03-w53-counts': '1' },
-      `签署人 ${(request.activeRecipients || []).length} · 预填控件 ${request.prefillCount || 0} · 签署控件 ${request.signerWidgetCount || 0}`))
+      `签署人 ${(request.activeRecipients || []).length} · 预填控件 ${request.prefillCount || 0} · 签署控件 ${request.signerWidgetCount || 0}`),
+    h(BatchSendWizard, props.batchProps || {}),
+    h(NotificationSettingsPanel, props.notifyProps || {}),
+    h(ReminderSettingsPanel, props.reminderProps || {}))
 }
 
 /* ── P14-W08（A0280 / A0221 / A0362）：对外签署请求列表、参与人编辑与 docs-signing 入口 ── */
@@ -242,9 +245,51 @@ export function SignaturesView(props = {}) {
       h('button', { type: 'button', disabled: busy, onClick: () => onPage?.(page + 1) }, '下一页')))
 }
 
+/* ── P14-W12（A0503 / C032 / A0277 / A0444）：批量发起向导、通知设置区与催签设置面板 ── */
+
+export function BatchSendWizard(props = {}) {
+  const { batch = null, previewOnly = true, onPreview, onConfirm, onRetryFailed, onExportCsv, busy = false } = props
+  const rows = Array.isArray(batch?.rows) ? batch.rows : []
+  return h('section', { className: 'jd-p14-w12-batch', 'data-p14-w12-batch': '1' },
+    h('h3', null, '批量签署发起向导'),
+    h('div', null,
+      h('button', { type: 'button', disabled: busy, onClick: () => onPreview?.() }, '预览映射（零外发）'),
+      h('button', { type: 'button', disabled: busy || previewOnly, onClick: () => onConfirm?.() }, '确认整批发起'),
+      rows.some((r) => r.status === 'failed') && h('button', { type: 'button', disabled: busy, onClick: () => onRetryFailed?.(batch?.batch_id) }, '仅重试明确失败行'),
+      rows.length > 0 && h('button', { type: 'button', onClick: () => onExportCsv?.(batch?.batch_id) }, '导出完整失败清单 CSV')),
+    batch && h('p', null, `总计 ${batch.total ?? rows.length} · 成功 ${batch.created_count ?? 0} · 失败 ${batch.failed_count ?? 0} · 待核(unknown) ${batch.unknown_count ?? 0}`))
+}
+
+export function NotificationSettingsPanel(props = {}) {
+  const { notifyOnSignatures = true, cc = '', bcc = '', replyTo = '', onToggle, onSave } = props
+  return h('section', { className: 'jd-p14-w12-notify', 'data-p14-w12-notify': '1' },
+    h('h3', null, '签署事件通知设置（经 cases 邮件通道）'),
+    h('label', null,
+      h('input', { type: 'checkbox', checked: notifyOnSignatures, onChange: (e) => onToggle?.(e.target.checked) }),
+      '逐签通知开关（完成信幂等仅发一次）'),
+    h('p', null, `CC: ${cc || '—'} · BCC: ${bcc || '—'} · Reply-To: ${replyTo || '—'}`),
+    h('button', { type: 'button', onClick: () => onSave?.() }, '保存通知范围预览'))
+}
+
+export function ReminderSettingsPanel(props = {}) {
+  const { reminder = null, onSave } = props
+  const stateLabel = !reminder?.senderConfigured
+    ? '未配置发件人（未运行）'
+    : reminder.lastResult === 'unknown'
+      ? '待核（SMTP 断开未推进下次时间）'
+      : reminder.enabled ? '已启用' : '已暂停'
+  return h('section', { className: 'jd-p14-w12-reminder', 'data-p14-w12-reminder': '1', 'data-reminder-state': reminder?.runningState || 'unconfigured_no_sender' },
+    h('h3', null, '自动催签提醒（上限 15 次）'),
+    h('p', null, `状态：${stateLabel} · 间隔 ${reminder?.intervalDays ?? 1} 天 · 已发 ${reminder?.sentCount ?? 0}/${reminder?.maxReminders ?? 15}`),
+    h('button', { type: 'button', onClick: () => onSave?.() }, '保存催签规则'))
+}
+
 export default {
   name: 'juscite-docs-signatures-client',
   inject: ['slots'],
+  BatchSendWizard,
+  NotificationSettingsPanel,
+  ReminderSettingsPanel,
   apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-signing', id: 'docs-signing', scope: 'application', category: 'documents', label: '对外签署', order: 25 }, props => h(SigningWorkflowPage, props))
   },

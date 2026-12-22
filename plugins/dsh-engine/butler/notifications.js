@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 export const NOTIFICATION_KINDS = Object.freeze([
   'todo', 'deadline', 'hearing', 'intake', 'lead', 'advance', 'mail',
   'doc_share', 'comment', 'review_pending', 'status_change', 'batch_done', 'batch_failed',
-  'renewal_brief',
+  'renewal_brief', 'docs-sign-reminder',
 ])
 export const NOTIFICATION_EVENT_KINDS = Object.freeze([
   'doc_share', 'comment', 'review_pending', 'status_change', 'batch_done', 'batch_failed',
@@ -16,14 +16,14 @@ export const NOTIFICATION_CHANNELS = Object.freeze(['inApp', 'desktop'])
 export const NOTIFICATION_KIND_LABELS = Object.freeze({
   todo: '待办', deadline: '期限', hearing: '开庭', intake: '材料', lead: '案源', advance: '垫付款', mail: '邮件',
   doc_share: '文书分享', comment: '评论', review_pending: '待复核', status_change: '状态改变', batch_done: '批次完成', batch_failed: '批次失败',
-  renewal_brief: '续期简报',
+  renewal_brief: '续期简报', 'docs-sign-reminder': '签署催签提醒',
 })
 const DEFAULT_ROUTES = {
   todo: 'butler-tasks', deadline: 'butler-deadlines', hearing: 'hearing-calendar', intake: 'case-intake',
   lead: 'case-leads', advance: 'calculations', mail: 'case-mail',
   doc_share: 'butler-notifications', comment: 'butler-notifications', review_pending: 'butler-notifications',
   status_change: 'butler-notifications', batch_done: 'butler-notifications', batch_failed: 'butler-notifications',
-  renewal_brief: 'butler-notifications',
+  renewal_brief: 'butler-notifications', 'docs-sign-reminder': 'docs-signatures',
 }
 export class NotificationError extends Error {
   constructor(code, message, status = 400) { super(message); this.code = code; this.status = status }
@@ -300,6 +300,26 @@ export function createNotificationService(db, { now = Date.now, onChange, identi
       return true
     },
     patrolRows() { return db.prepare('SELECT legacy_json FROM notifications WHERE active=1 AND legacy_json IS NOT NULL ORDER BY created_at DESC,id').all().map(row => JSON.parse(row.legacy_json)) },
+    projectSignReminders(summary = {}) {
+      const items = Array.isArray(summary?.items) ? summary.items : []
+      let written = 0
+      transaction(() => {
+        for (const r of items) {
+          if (!r?.enabled || ['completed', 'declined', 'revoked', 'expired'].includes(r.status)) continue
+          const row = validate({
+            kind: 'docs-sign-reminder',
+            title: `待签提醒：${r.requestId}`,
+            detail: r.senderConfigured ? `已发 ${r.sentCount ?? 0}/${r.maxReminders ?? 15} · 最近 ${r.lastResult || '待触发'}` : '未配置发件人（未运行）',
+            route: 'docs-signatures',
+            target: { sourceId: String(r.requestId), caseId: null },
+          })
+          upsert(row, 'docs-sign-reminder', null)
+          written += 1
+        }
+      })
+      if (written > 0) emit('docs-sign-reminder')
+      return { ok: true, written }
+    },
   }
   return service
 }
