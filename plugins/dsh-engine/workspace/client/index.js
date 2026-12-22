@@ -15488,6 +15488,92 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
     );
   }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-change-runs", id: "workspace-change-runs", scope: "application", category: "materials", label: "\u6539\u52A8\u7559\u75D5", order: 11 }, () => h24(ChangeRunsCard));
+  function DevicesSettingsCard() {
+    const [lan, setLan] = useState28({ listening: false, port: null, devices: [] });
+    const [pair, setPair] = useState28(null);
+    const [sync, setSync] = useState28({ configured: false, enabled: false, conflicts: [], rounds: [] });
+    const [error, setError] = useState28("");
+    const callDev = async (path, body) => {
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        body === void 0 ? "GET" : "POST",
+        body === void 0 ? void 0 : JSON.stringify(body)
+      );
+      const v = JSON.parse(r.body || "{}");
+      if (!r.ok || v.ok === false) throw new Error(v.error || v.message || "\u8BBE\u5907\u64CD\u4F5C\u5931\u8D25");
+      return v;
+    };
+    const reload = async () => {
+      try {
+        setLan(await callDev("/devices"));
+        setSync(await callDev("/device-sync/status"));
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    useEffect27(() => {
+      void reload();
+    }, []);
+    return h24(
+      "section",
+      { "data-devices-settings": "", style: { padding: 12 } },
+      h24("h2", null, "\u8BBE\u5907\u4E0E\u591A\u7AEF\u540C\u6B65"),
+      error && h24("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+      h24(
+        "div",
+        { "data-lan-card": "", style: { marginBottom: 14 } },
+        h24("h3", null, "\u79FB\u52A8\u7AEF\u5C40\u57DF\u7F51\u914D\u5BF9\uFF08\u4EC5\u56DE\u73AF\u76D1\u542C\uFF09"),
+        h24("p", { style: { fontSize: 12, color: "var(--ds-text-muted)" } }, "\u663E\u5F0F\u542F\u7528\u540E\u4EC5\u76D1\u542C 127.0.0.1:0\uFF1B\u8DE8\u8BBE\u5907\u8BBF\u95EE\u9700\u53E6\u6709\u53EF\u4FE1\u8F6C\u53D1\u3002\u914D\u5BF9\u8BBE\u5907\u4E0D\u53D6\u5F97 runtime bearer\u3002"),
+        h24("p", null, lan.listening ? `\u76D1\u542C\u4E2D\uFF1A127.0.0.1:${lan.port}` : "\u672A\u76D1\u542C"),
+        h24(
+          "div",
+          { style: { display: "flex", gap: 8 } },
+          h24("button", { type: "button", style: control2, onClick: async () => {
+            try {
+              await callDev("/devices/lan/start", { port: 0 });
+              await reload();
+            } catch (e) {
+              setError(e.message);
+            }
+          } }, "\u5F00\u542F\u56DE\u73AF\u76D1\u542C"),
+          h24("button", { type: "button", style: control2, onClick: async () => {
+            try {
+              await callDev("/devices/lan/stop", {});
+              await reload();
+            } catch (e) {
+              setError(e.message);
+            }
+          } }, "\u5173\u95ED\u76D1\u542C"),
+          h24("button", { type: "button", style: control2, onClick: async () => {
+            try {
+              setPair(await callDev("/devices/begin-pairing", { scope: { caseIds: [] }, ttlMinutes: 5 }));
+            } catch (e) {
+              setError(e.message);
+            }
+          } }, "\u751F\u6210\u914D\u5BF9\u7801")
+        ),
+        pair && h24("p", { role: "status" }, `\u5355\u7528\u914D\u5BF9\u7801\uFF1A${pair.code}\uFF08\u5230\u671F ${pair.expiresAt}\uFF09`),
+        h24("ul", null, (lan.devices || []).map((d) => h24(
+          "li",
+          { key: d.id },
+          `${d.label} \xB7 ${d.revoked ? "\u5DF2\u64A4\u9500" : "\u6709\u6548"} \xB7 \u6700\u540E\u8BBF\u95EE ${d.lastSeenAt || "\u65E0"} `,
+          !d.revoked && h24("button", { type: "button", onClick: async () => {
+            await callDev("/devices/revoke", { id: d.id });
+            await reload();
+          } }, "\u64A4\u9500")
+        )))
+      ),
+      h24(
+        "div",
+        { "data-sync-card": "" },
+        h24("h3", null, "\u4E2A\u4EBA\u591A\u8BBE\u5907\u540C\u6B65"),
+        h24("p", { style: { fontSize: 12, color: "var(--ds-text-muted)" } }, "\u539F\u4EF6\u4EC5\u7531\u526F\u8BBE\u5907\u5355\u5411\u52A0\u5BC6\u5F52\u96C6\u81F3\u552F\u4E00\u4E3B\u529B\u8BBE\u5907\uFF1B\u4E0D\u53CD\u5411\u4E0B\u53D1\u3001\u4E0D\u526F\u526F\u4EA4\u6362\u3002\u7FA4\u5BC6\u94A5\u4EC5\u663E\u793A\u6307\u7EB9\uFF0C\u4E0D\u56DE\u663E\u660E\u6587\u3002"),
+        h24("p", null, sync.configured ? `\u4E3B\u529B\u8BBE\u5907\uFF1A${sync.primaryDeviceId} \xB7 ${sync.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u505C\u7528"}` : "\u672A\u914D\u7F6E\u4E2A\u4EBA\u8BBE\u5907\u7EC4"),
+        h24("p", null, `\u5F85\u5408\u5E76\u51B2\u7A81\uFF1A${(sync.conflicts || []).length} \u6761 \xB7 \u5386\u53F2\u8F6E\u6B21\uFF1A${(sync.rounds || []).length} \u6B21`)
+      )
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-devices", id: "workspace-devices", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u8BBE\u5907\u4E0E\u540C\u6B65", order: 4 }, () => h24(DevicesSettingsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };
 var workspace_client_default = plugin;

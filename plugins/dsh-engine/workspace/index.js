@@ -66,6 +66,8 @@ import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
 import { registerMediaGeneration } from './media-generation.js'
 import { createGroupDiscussionService } from './group-discussion.js'
+import { createDevicesService, mountDeviceRoutes } from './devices.js'
+import { createDeviceSyncService } from './device-sync.js'
 import { guardedFetch, guardedBackupFetch, resolvedAddressFetch } from './web-network.mjs'
 import { registerNetworkResearchTools } from './network-research.js'
 import { mountComposerRefineRoutes } from './composer-refine.js'
@@ -1352,7 +1354,8 @@ export async function apply(ctx, config = {}) {
   }})})
   const authorize = integrationAccess(team, access)
   const registry = createIntegrationsService({ ...connection, currentScope:() => team.config()?.organizationId || 'personal' })
-  const webhooks = createWebhooksService({ ...connection, registry })
+  let deviceSyncRef = null
+  const webhooks = createWebhooksService({ ...connection, registry, isAutomationOwner: () => (deviceSyncRef ? deviceSyncRef.isAutomationOwner() : true) })
   integrations = registry
   hooks = webhooks
   mountIntegrationsRoutes(ctx, { service:registry, authorize })
@@ -4594,4 +4597,28 @@ export async function apply(ctx, config = {}) {
     const body = (await request.json()) ?? {}
     return json(await groupDiscussion.adoptOpinion(body.id, body.opinionId, { docId: body.docId, author: body.author }))
   })
+  // ── P14-W53（A0555/A0495）：移动端回环配对监听与个人多设备同步（默认均关闭，零监听）──
+  const devices = createDevicesService({ dataDir: process.env.JUSCITE_DATA_DIR || dataDir, accessService: access })
+  const deviceSync = createDeviceSyncService({ dataDir: process.env.JUSCITE_DATA_DIR || dataDir, keychain: ctx.keychain, accessService: access })
+  deviceSyncRef = deviceSync
+  mountDeviceRoutes(ctx, { service: devices })
+  apiRoute('/device-sync/status', ['GET', 'HEAD'], async () => json({ ok: true, ...deviceSync.status() }))
+  apiRoute('/device-sync/configure', ['POST'], async (request) => {
+    const auth = await access.authorizeRequest(request)
+    if (!auth?.ok) return json({ ok: false, error: auth?.error || 'unauthorized' }, auth?.status || 401)
+    const body = (await request.json()) ?? {}
+    return json(await deviceSync.configureGroup(body))
+  })
+  apiRoute('/device-sync/change-primary', ['POST'], async (request) => {
+    const auth = await access.authorizeRequest(request)
+    if (!auth?.ok) return json({ ok: false, error: auth?.error || 'unauthorized' }, auth?.status || 401)
+    const body = (await request.json()) ?? {}
+    return json(deviceSync.changePrimary(body.nextPrimaryDeviceId, body))
+  })
+  apiRoute('/device-sync/stop', ['POST'], async (request) => {
+    const auth = await access.authorizeRequest(request)
+    if (!auth?.ok) return json({ ok: false, error: auth?.error || 'unauthorized' }, auth?.status || 401)
+    return json(await deviceSync.stop())
+  })
+  ctx.effect(() => () => { deviceSync.close(); devices.close() })
 }

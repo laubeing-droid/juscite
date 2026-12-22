@@ -5863,3 +5863,10 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **court-directory-org（AGPL-3.0）**：仅参考设计语义（未复制源码）——`FileNameGenerator`/`DocumentNameTemplate`（`docs/naming.js`，明确大小写日期 token、保扩展名、单事务唯一默认、穿越/保留名拒绝、重名 conflict）与 `ArchiveFileService.applyAutomatedDocumentTags`/`DocumentTagRule`（`docs/tag-rules.js`，四比较、AND/OR、`stopOnMatch`/`markFavorite`、结构化数组保逗号、未 OCR `not_evaluated`、人工标签不推翻）。
 - **自有接线与 UI**：`docs/actions.js`（追加 `createDocActionsService` 摘要/描述/目录候选批动作与取消保已成）、`docs/index.js`（挂五组路由与 `document_label_search_or_create` 工具，零新 DB 文件）、`docs/package.json`（`files` 增 `naming.js`/`tag-rules.js`）、`docs/client/docs-client.js`（追加五组渲染函数并重建 `docs/client/index.js`）、`workspace/client/workspace-client.js`（intake 命名环节调用 `docs/naming/render` 并在批量入口展示缺失/冲突预览）、`probes/absorb-P12.suite.mjs`。
 - 未验证边界：真实 LLM 摘要质量评估、真实 Electron/EXE 界面打开与启停核验、历史 9-slot concat / TSX CSS 挂载卸载夹具、完整 P12 整组回归均 NOT_RUN。
+
+
+## P14-W53 设备接入：局域网配对（移动端）与个人多设备同步（A0555 主项＋A0495 并入差异；2026-12-23）
+
+* A0495（设备同步，个人多设备）：取复制原件自 case-ref（20261206_克隆/case-board，**PolyForm-Noncommercial-1.0.0**，不得标为 MIT）：src-tauri/src/device_sync/{mod.rs,net.rs,source.rs,store.rs,workspace.rs} 与根 LICENSE 逐字节复制至 plugins/dsh-engine/workspace/upstream/case-ref-device-sync/（附 SOURCE.md）。按 2026-12-14 主审改口，同目录新增独立编写的 Node 26 隐藏子进程 worker.mjs（标准 HChaCha20 + Node 26 内置 chacha20-poly1305 实现真实 XChaCha20-Poly1305 AEAD，零外部依赖；JSON-lines 协议；完整实现四处主力/副约束、2MiB 分块续传与 .part 截断恢复、SHA-256 校验、同名异内容保留、冲突 packet 与墓碑遇编辑保编辑、DTO 路径/密钥剔除）及协调服务 plugins/dsh-engine/workspace/device-sync.js。
+* A0555（局域网设备配对，移动端）：**只引用文件**参照 R5-billing-ref-受控会话/openapi.json（无许可文件，零代码复制）。实现落在 plugins/dsh-engine/workspace/devices.js（原子单用配对码 CAS、SHA-256 哈希令牌、零 runtime bearer 泄露、显式启用仅监听 127.0.0.1:0 只读回环页、撤销立即失效）。
+* 接线：plugins/dsh-engine/workspace/webhooks.js 单处发前 isAutomationOwner() 复核；plugins/dsh-engine/workspace/index.js、package.json、client/workspace-client.js 与重建产物 client/index.js。

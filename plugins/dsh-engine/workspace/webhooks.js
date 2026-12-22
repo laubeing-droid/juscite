@@ -25,7 +25,7 @@ export function webhookBody(url, envelope) {
 }
 
 export function createWebhooksService({ dataDir, keychain, assertOutbound, registry,
-  fetchExternal,
+  fetchExternal, isAutomationOwner = () => true,
   retryDelays = delays, timeoutMs = 15000 }) {
   const transport = fetchExternal ?? createWebNetwork({ loopbackPorts:new Set(), maxResponseBytes:65536 }).fetch
   const db = openRegistry(dataDir,'webhooks')
@@ -142,6 +142,10 @@ export function createWebhooksService({ dataDir, keychain, assertOutbound, regis
     const {id,tenant,revision} = hook
     const key = id + ':' + envelope.eventId
     if (!hook.enabled || active.has(key) || editing.has(id)) fail('webhook_unavailable',409)
+    // P14-W53（A0495）：个人多设备同步启用后仅主力设备执行外部 webhook 推送；身份不可读按 false 暂停
+    let ownerAllowed = false
+    try { ownerAllowed = Boolean(isAutomationOwner()) } catch { ownerAllowed = false }
+    if (!ownerAllowed) fail('not_automation_owner', 409)
     const controller = new AbortController()
     active.set(key,{id,controller})
     try {

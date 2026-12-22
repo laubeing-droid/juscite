@@ -3358,6 +3358,51 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           r.occurrence.state === 'armed' && h('button', { type: 'button', style: { ...control, marginLeft: 8 }, onClick: async () => { await callRuns('/changes/run/cancel', { runId: r.runId }); await reload() } }, '停止')))))
     }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-change-runs', id: 'workspace-change-runs', scope: 'application', category: 'materials', label: '改动留痕', order: 11 }, () => h(ChangeRunsCard))
+    /* ── P14-W53（A0555/A0495）：设备接入（LAN 回环配对 + 个人多设备同步）── */
+    function DevicesSettingsCard() {
+      const [lan, setLan] = useState({ listening: false, port: null, devices: [] })
+      const [pair, setPair] = useState(null)
+      const [sync, setSync] = useState({ configured: false, enabled: false, conflicts: [], rounds: [] })
+      const [error, setError] = useState('')
+      const callDev = async (path, body) => {
+        const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path,
+          body === undefined ? 'GET' : 'POST',
+          body === undefined ? undefined : JSON.stringify(body),
+        )
+        const v = JSON.parse(r.body || '{}')
+        if (!r.ok || v.ok === false) throw new Error(v.error || v.message || '设备操作失败')
+        return v
+      }
+      const reload = async () => {
+        try {
+          setLan(await callDev('/devices'))
+          setSync(await callDev('/device-sync/status'))
+        } catch (e) { setError(e.message) }
+      }
+      useEffect(() => { void reload() }, [])
+      return h('section', { 'data-devices-settings': '', style: { padding: 12 } },
+        h('h2', null, '设备与多端同步'),
+        error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+        h('div', { 'data-lan-card': '', style: { marginBottom: 14 } },
+          h('h3', null, '移动端局域网配对（仅回环监听）'),
+          h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, '显式启用后仅监听 127.0.0.1:0；跨设备访问需另有可信转发。配对设备不取得 runtime bearer。'),
+          h('p', null, lan.listening ? `监听中：127.0.0.1:${lan.port}` : '未监听'),
+          h('div', { style: { display: 'flex', gap: 8 } },
+            h('button', { type: 'button', style: control, onClick: async () => { try { await callDev('/devices/lan/start', { port: 0 }); await reload() } catch (e) { setError(e.message) } } }, '开启回环监听'),
+            h('button', { type: 'button', style: control, onClick: async () => { try { await callDev('/devices/lan/stop', {}); await reload() } catch (e) { setError(e.message) } } }, '关闭监听'),
+            h('button', { type: 'button', style: control, onClick: async () => { try { setPair(await callDev('/devices/begin-pairing', { scope: { caseIds: [] }, ttlMinutes: 5 })) } catch (e) { setError(e.message) } } }, '生成配对码')),
+          pair && h('p', { role: 'status' }, `单用配对码：${pair.code}（到期 ${pair.expiresAt}）`),
+          h('ul', null, (lan.devices || []).map((d) => h('li', { key: d.id },
+            `${d.label} · ${d.revoked ? '已撤销' : '有效'} · 最后访问 ${d.lastSeenAt || '无'} `,
+            !d.revoked && h('button', { type: 'button', onClick: async () => { await callDev('/devices/revoke', { id: d.id }); await reload() } }, '撤销'))))),
+        h('div', { 'data-sync-card': '' },
+          h('h3', null, '个人多设备同步'),
+          h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, '原件仅由副设备单向加密归集至唯一主力设备；不反向下发、不副副交换。群密钥仅显示指纹，不回显明文。'),
+          h('p', null, sync.configured ? `主力设备：${sync.primaryDeviceId} · ${sync.enabled ? '已启用' : '已停用'}` : '未配置个人设备组'),
+          h('p', null, `待合并冲突：${(sync.conflicts || []).length} 条 · 历史轮次：${(sync.rounds || []).length} 次`)))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-devices', id: 'workspace-devices', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '设备与同步', order: 4 }, () => h(DevicesSettingsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }
 export default plugin

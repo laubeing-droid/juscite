@@ -6795,3 +6795,298 @@ section('P14-W70', '技能小口：工作流 email 分享 ACL、后果动作闸�
     await rig.close()
   }
 })
+
+section('P14-W53', '设备接入：局域网配对（移动端）与个人多设备同步', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, randomBytes } = await import('node:crypto')
+  const { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, appendFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { createDevicesService } = await import('../plugins/dsh-engine/workspace/devices.js')
+  const { createDeviceSyncService } = await import('../plugins/dsh-engine/workspace/device-sync.js')
+  const {
+    encryptEnvelope,
+    decryptEnvelope,
+    safeRelativePath,
+    stripSensitiveDto,
+    mergeRecordPacket,
+    sha256File,
+  } = await import('../plugins/dsh-engine/workspace/upstream/case-ref-device-sync/worker.mjs')
+
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  const sandbox = join(rig.root, 'p14w53')
+  mkdirSync(sandbox, { recursive: true })
+  let devices = null
+  let svcA = null
+  let svcB = null
+  let svcC = null
+
+  try {
+    // 1. 宿主实装默认关闭：无监听端口、未开启同步
+    const devStatus = await rig.api('/devices', undefined, 'workspace')
+    assert.equal(devStatus.ok, true)
+    assert.equal(devStatus.listening, false)
+    const syncStatus = await rig.api('/device-sync/status', undefined, 'workspace')
+    assert.equal(syncStatus.ok, true)
+    assert.equal(syncStatus.enabled, false)
+
+    // 2. LAN 配对（仅回环 127.0.0.1:0）：单用码/TTL/并发互斥/撤销/禁代理/禁 runtime bearer/重启恢复/关闭无端口
+    let clock = Date.parse('2026-06-01T00:00:00.000Z')
+    const devDir = join(sandbox, 'desktop')
+    devices = createDevicesService({
+      dataDir: devDir,
+      now: () => clock,
+      readResource: async ({ caseId }) => [{ caseId, title: '已授权材料（只读）' }],
+    })
+    assert.equal(devices.status().listening, false)
+
+    // TTL 过期拒绝
+    const expPair = await devices.beginPairing({ caseIds: ['case-ok'] }, 1)
+    clock += 2 * 60_000
+    assert.throws(() => devices.claim(expPair.code, '过期手机'), /已过期/)
+
+    // 单用原子消费 & 不返回 runtime bearer
+    const pair1 = await devices.beginPairing({ caseIds: ['case-ok'] }, 5)
+    const lan = await devices.startLanListener({ port: 0 })
+    assert.equal(lan.host, '127.0.0.1')
+    assert.ok(lan.port > 0)
+    const lanBase = `http://127.0.0.1:${lan.port}`
+
+    const [c1, c2] = await Promise.allSettled([
+      fetch(`${lanBase}/pair/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: pair1.code, label: '手机A' }) }).then(async (r) => ({ status: r.status, body: await r.json() })),
+      fetch(`${lanBase}/pair/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: pair1.code, label: '手机B' }) }).then(async (r) => ({ status: r.status, body: await r.json() })),
+    ])
+    const results = [c1.value, c2.value]
+    assert.equal(results.filter((r) => r.status === 200).length, 1, '并发 claim 最多一个成功')
+    assert.equal(results.filter((r) => r.status === 409).length, 1, '第二次 claim 必须 409 拒绝')
+    const claimed = results.find((r) => r.status === 200).body
+    assert.ok(claimed.deviceToken)
+    assert.equal(claimed.runtimeToken, undefined, '配对设备不得取得 runtime bearer')
+    assert.equal(claimed.bearer, undefined)
+
+    // 移动页只读与授权范围隔离 + 禁 /v1 / proxy
+    const appResp = await fetch(`${lanBase}/m/app`)
+    assert.equal(appResp.status, 200)
+    const okMat = await fetch(`${lanBase}/m/materials?caseId=case-ok`, { headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(okMat.status, 200)
+    const deniedMat = await fetch(`${lanBase}/m/materials?caseId=case-secret`, { headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(deniedMat.status, 403)
+    const deniedWrite = await fetch(`${lanBase}/m/materials?caseId=case-ok`, { method: 'POST', headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(deniedWrite.status, 403)
+    const deniedV1 = await fetch(`${lanBase}/v1/threads`, { headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(deniedV1.status, 403)
+    const deniedProxy = await fetch(`${lanBase}/m/status?url=https://example.com`, { headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(deniedProxy.status, 403)
+
+    // 撤销后立即失效 + 重启保留撤销态 + 关闭后无端口
+    await devices.revokeDevice(claimed.device.id)
+    const revokedCheck = await fetch(`${lanBase}/m/status`, { headers: { 'x-device-token': claimed.deviceToken } })
+    assert.equal(revokedCheck.status, 401)
+    await devices.stopLanListener()
+    await assert.rejects(() => fetch(`${lanBase}/pair`))
+    devices.close()
+
+    devices = createDevicesService({ dataDir: devDir, now: () => clock })
+    const persistedDev = devices.listDevices().find((d) => d.id === claimed.device.id)
+    assert.equal(persistedDev.revoked, true, '重启后撤销状态仍在')
+    devices.close()
+    devices = null
+
+    // 3. 真实 3 端 Node 26 子进程（主力 A / 副 B / 副 C）+ XChaCha20-Poly1305 + 四处约束 + 5MiB 断点续传
+    const groupSecret = randomBytes(32).toString('hex')
+    const groupId = 'grp-synth-1'
+    svcA = createDeviceSyncService({ dataDir: join(sandbox, 'nodeA') })
+    svcB = createDeviceSyncService({ dataDir: join(sandbox, 'nodeB') })
+    svcC = createDeviceSyncService({ dataDir: join(sandbox, 'nodeC') })
+
+    const cfgA = await svcA.configureGroup({ groupId, deviceId: 'devA', deviceName: '主力A', primaryDeviceId: 'devA', enabled: true, bindHost: '127.0.0.1', secret: groupSecret })
+    await svcB.configureGroup({ groupId, deviceId: 'devB', deviceName: '副B', primaryDeviceId: 'devA', enabled: true, bindHost: '127.0.0.1', secret: groupSecret })
+    await svcC.configureGroup({ groupId, deviceId: 'devC', deviceName: '副C', primaryDeviceId: 'devA', enabled: true, bindHost: '127.0.0.1', secret: groupSecret })
+
+    // 一次口令轮换：旧口令不可再用
+    const rot = svcA.consumeAndRotatePairingCode(cfgA.pairingCode)
+    assert.equal(rot.rotated, true)
+    assert.throws(() => svcA.consumeAndRotatePairingCode(cfgA.pairingCode), /无效或已轮换/)
+
+    // 禁止 0.0.0.0 默认广播
+    await assert.rejects(() => svcA.configureGroup({ groupId, deviceId: 'devA', primaryDeviceId: 'devA', enabled: true, bindHost: '0.0.0.0', secret: groupSecret }), /禁止默认监听全部网卡/)
+
+    const listenA = await svcA.sendWorker('start-listener', { host: '127.0.0.1', port: 0 })
+    const listenB = await svcB.sendWorker('start-listener', { host: '127.0.0.1', port: 0 })
+    const listenC = await svcC.sendWorker('start-listener', { host: '127.0.0.1', port: 0 })
+
+    // 准备 5MiB 合成原件（跨 3 个 2MiB 分块）
+    const bRoot = join(sandbox, 'nodeB-root')
+    mkdirSync(bRoot, { recursive: true })
+    const file5M = join(bRoot, 'evidence-5m.bin')
+    const raw5M = randomBytes(5 * 1024 * 1024)
+    writeFileSync(file5M, raw5M)
+    const expectedHash = createHash('sha256').update(raw5M).digest('hex')
+    const itemB = [{ documentId: 'doc-5m', caseSyncKey: 'case-1', filename: 'evidence-5m.bin', localPath: file5M, rootPath: bRoot, contentHash: expectedHash }]
+
+    // 四处主力/副约束逐项断言
+    const aCands = await svcA.sendWorker('build-candidates', { items: itemB })
+    assert.deepEqual(aCands.candidates, [], '约束1：主力 build_candidates 必须返回空')
+    const bNeeds = await svcB.sendWorker('plan-needs', { summaries: [{ document_id: 'doc-x', content_hash: expectedHash }] })
+    assert.deepEqual(bNeeds.needs, [], '约束2：副端 plan_needs 必须返回空')
+    await assert.rejects(
+      () => svcB.sendWorker('apply-chunks', { chunks: [{ summary: { document_id: 'doc-x', content_hash: expectedHash, origin_device_id: 'devA', size_bytes: 10, relative_path: 'a.bin', filename: 'a.bin' }, offset: 0, data_base64: Buffer.from('0123456789').toString('base64') }] }),
+      /只有主力设备可以接收源文件/,
+    )
+    await assert.rejects(
+      () => svcB.sendWorker('push-sources', { targetDeviceId: 'devC', targetUrl: `http://127.0.0.1:${listenC.port}/sync/envelope`, items: itemB }),
+      /副设备只能向所指主力推送/,
+    )
+    await assert.rejects(
+      () => svcA.sendWorker('push-sources', { targetDeviceId: 'devB', targetUrl: `http://127.0.0.1:${listenB.port}/sync/envelope`, items: itemB }),
+      /主力设备不向外分发源文件/,
+    )
+
+    // 5MiB 中断在第 1 块后，往 .part 注入脏尾，再续传至完整字节相等且无重复 FID
+    const firstLeg = await svcB.sendWorker('push-sources', {
+      targetDeviceId: 'devA',
+      targetUrl: `http://127.0.0.1:${listenA.port}/sync/envelope`,
+      items: itemB,
+      stopAfterChunks: 1,
+    })
+    assert.equal(firstLeg.reports.length, 1)
+    assert.equal(firstLeg.reports[0].completed.length, 0, '.part 未收完不得冒充完成')
+    const partPath = firstLeg.reports[0].inboxUpdates[0].temp_path
+    assert.ok(existsSync(partPath))
+    assert.equal(statSync(partPath).size, 2 * 1024 * 1024)
+    appendFileSync(partPath, Buffer.from('CORRUPT-TAIL')) // 模拟 DB 计数落后于文件
+
+    const resumed = await svcB.sendWorker('push-sources', {
+      targetDeviceId: 'devA',
+      targetUrl: `http://127.0.0.1:${listenA.port}/sync/envelope`,
+      items: itemB,
+    })
+    const completed = resumed.reports.flatMap((r) => r.completed)
+    assert.equal(completed.length, 1)
+    assert.equal(sha256File(completed[0].path), expectedHash, '续传后必须与原件字节完全相等')
+
+    // 同名异内容保留两份不覆盖
+    const diffBuf = Buffer.from('different-content-same-filename')
+    const diffFile = join(bRoot, 'same-name.txt')
+    writeFileSync(diffFile, 'version-1')
+    const h1 = sha256File(diffFile)
+    await svcB.sendWorker('push-sources', {
+      targetDeviceId: 'devA',
+      targetUrl: `http://127.0.0.1:${listenA.port}/sync/envelope`,
+      items: [{ documentId: 'same-1', caseSyncKey: 'c1', filename: 'same-name.txt', localPath: diffFile, rootPath: bRoot, contentHash: h1 }],
+    })
+    writeFileSync(diffFile, diffBuf)
+    const h2 = sha256File(diffFile)
+    const same2 = await svcB.sendWorker('push-sources', {
+      targetDeviceId: 'devA',
+      targetUrl: `http://127.0.0.1:${listenA.port}/sync/envelope`,
+      items: [{ documentId: 'same-2', caseSyncKey: 'c1', filename: 'same-name.txt', localPath: diffFile, rootPath: bRoot, contentHash: h2 }],
+    })
+    const path2 = same2.reports.flatMap((r) => r.completed)[0].path
+    assert.ok(existsSync(path2) && sha256File(path2) === h2)
+    assert.ok(path2.includes('来自'), '同名异内容应保留带来源后缀的第二份副本')
+
+    // 4. XChaCha20-Poly1305 篡改拒绝（错密钥/错组/错源设备/篡改 nonce/篡改密文）
+    const envOk = encryptEnvelope(groupSecret, groupId, 'devB', { hello: 'world' })
+    assert.deepEqual(decryptEnvelope(groupSecret, envOk, { expectedGroupId: groupId, expectedDeviceId: 'devB' }), { hello: 'world' })
+    assert.throws(() => decryptEnvelope('wrong-secret', envOk), /认证失败/)
+    assert.throws(() => decryptEnvelope(groupSecret, envOk, { expectedGroupId: 'wrong-grp' }), /设备组不一致/)
+    assert.throws(() => decryptEnvelope(groupSecret, envOk, { expectedDeviceId: 'wrong-dev' }), /源设备身份不一致/)
+    const badNonce = { ...envOk, nonce: Buffer.from(randomBytes(24)).toString('base64') }
+    assert.throws(() => decryptEnvelope(groupSecret, badNonce), /认证失败/)
+    const ctBytes = Buffer.from(envOk.ciphertext, 'base64'); ctBytes[0] ^= 0xff
+    assert.throws(() => decryptEnvelope(groupSecret, { ...envOk, ciphertext: ctBytes.toString('base64') }), /认证失败/)
+
+    // 5. 冲突 packet & 墓碑遇编辑保编辑
+    const concurrent = mergeRecordPacket(
+      { entity_id: 'case-1', content_hash: 'aaa', parent_hash: 'base', title: '本地修改' },
+      { entity_id: 'case-1', content_hash: 'bbb', parent_hash: 'base', title: '远端修改' },
+    )
+    assert.equal(concurrent.action, 'conflict_pending')
+    assert.ok(concurrent.conflict?.local_snapshot && concurrent.conflict?.remote_snapshot)
+    const tombVsEdit = mergeRecordPacket(
+      { entity_id: 'case-2', content_hash: 'edit1', parent_hash: 'base', deleted: false, title: '后继编辑' },
+      { entity_id: 'case-2', content_hash: 'del1', parent_hash: 'base', deleted: true },
+    )
+    assert.equal(tombVsEdit.action, 'conflict_keep_edit')
+    assert.equal(tombVsEdit.record.title, '后继编辑')
+
+    // 6. DTO 剔除绝对路径/密钥 & 越界路径拒绝 & 身份读失败暂停推送 & 主力变更 CAS
+    const cleanDto = stripSensitiveDto({
+      id: 'd1',
+      source_path: 'C:\\secret\\doc.pdf',
+      api_key: 'sk-123',
+      winPath: 'D:\\private\\a.docx',
+      unixPath: '/Users/alice/secret.pdf',
+      title: '可同步标题',
+    })
+    assert.deepEqual(cleanDto, { id: 'd1', title: '可同步标题' })
+    assert.throws(() => safeRelativePath('../escape.pdf'), /越界/)
+    assert.throws(() => safeRelativePath('C:\\Windows\\system32\\x'), /越界/)
+    assert.throws(() => safeRelativePath('/etc/passwd'), /越界/)
+
+    assert.equal(svcB.isAutomationOwner(), false, '副端不得执行外部推送')
+    assert.equal(svcA.isAutomationOwner(), true, '主力可执行外部推送')
+    svcA.simulateCorruptIdentity(true)
+    assert.equal(svcA.isAutomationOwner(), false, '身份读失败在已启同步时必须暂停推送')
+    svcA.simulateCorruptIdentity(false)
+
+    const curRev = svcA.status().revision
+    const chg1 = svcA.changePrimary('devB', { expectedRevision: curRev })
+    assert.equal(chg1.ok, true)
+    assert.throws(() => svcA.changePrimary('devC', { expectedRevision: curRev }), /CAS 冲突/)
+
+    // 关同步停进程并验证端口不可达
+    await svcA.stop(); await svcB.stop(); await svcC.stop()
+    await assert.rejects(() => fetch(`http://127.0.0.1:${listenA.port}/sync/envelope`, { method: 'POST' }))
+
+    // 7. 上游五文件 + LICENSE（PolyForm-Noncommercial-1.0.0）+ SOURCE.md + 构建产物校验
+    const upDir = join(rig.repo, 'plugins/dsh-engine/workspace/upstream/case-ref-device-sync')
+    for (const f of ['mod.rs', 'net.rs', 'source.rs', 'store.rs', 'workspace.rs', 'LICENSE', 'SOURCE.md', 'worker.mjs']) {
+      assert.ok(existsSync(join(upDir, f)), `缺少上游/工作器文件：${f}`)
+    }
+    assert.match(readFileSync(join(upDir, 'LICENSE'), 'utf8'), /PolyForm Noncommercial/i)
+    const builtClient = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(builtClient.includes('workspace-devices'), 'built client registers workspace-devices slot')
+    assert.ok(!builtClient.includes('__SECRET_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'), 'React stays external')
+
+    // 8. 非 ASCII 中文路径回归（#56）：把 worker.mjs 拷到含中文的目录再 spawn，确保 main 守卫命中不静默 exit 0
+    const { spawn } = await import('node:child_process')
+    const { copyFileSync } = await import('node:fs')
+    const cnDir = join(sandbox, '中文路径-同步回归')
+    mkdirSync(cnDir, { recursive: true })
+    const cnWorker = join(cnDir, 'worker.mjs')
+    copyFileSync(join(upDir, 'worker.mjs'), cnWorker)
+    const cnReply = await new Promise((resolvePromise, rejectPromise) => {
+      const proc = spawn(process.execPath, [cnWorker], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      let out = ''
+      let settled = false
+      const timer = setTimeout(() => { if (!settled) { settled = true; try { proc.kill() } catch {} rejectPromise(new Error('中文路径 worker 响应超时')) } }, 8000)
+      proc.stdout.on('data', (chunk) => {
+        out += chunk.toString('utf8')
+        const idx = out.indexOf('\n')
+        if (idx >= 0 && !settled) {
+          settled = true
+          clearTimeout(timer)
+          const line = out.slice(0, idx)
+          try { proc.stdin.write(JSON.stringify({ id: 2, op: 'shutdown' }) + '\n') } catch {}
+          resolvePromise(JSON.parse(line))
+        }
+      })
+      proc.on('exit', (code) => {
+        if (!settled) { settled = true; clearTimeout(timer); rejectPromise(new Error(`中文路径 worker 提前退出 code=${code}`)) }
+      })
+      proc.stdin.write(JSON.stringify({ id: 1, op: 'status' }) + '\n')
+    })
+    assert.equal(cnReply.id, 1)
+    assert.equal(cnReply.ok, true)
+    assert.equal(cnReply.listening, false)
+  } finally {
+    try { await devices?.close?.() } catch {}
+    try { await svcA?.close?.() } catch {}
+    try { await svcB?.close?.() } catch {}
+    try { await svcC?.close?.() } catch {}
+    rmSync(sandbox, { recursive: true, force: true })
+    await rig.close()
+  }
+})
