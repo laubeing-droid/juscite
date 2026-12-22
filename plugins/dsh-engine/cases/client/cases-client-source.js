@@ -7340,4 +7340,216 @@
         (report.failed || []).length > 0 && button('重试合并', () => doMerge(false), busy)))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog }
+  /* ── P12-W11：全所主数据与利冲五面板（CourtsAdminPanel / ConflictScanPanel / ClientProfileExtraFields / CrossCaseContactSearch / VendorsPanel） ── */
+
+  function CourtsAdminPanel({ api: requestApi } = {}) {
+    const call = requestApi || api
+    const [courts, setCourts] = useState([])
+    const [form, setForm] = useState({ name: '', level: '', courtKind: '', address: '', contact: '', externalCode: '', externalProvider: '', fnScope: '', territoryScope: '', sourceNote: '', validFrom: '', sourceUpdatedAt: '' })
+    const [csvText, setCsvText] = useState('')
+    const [csvResult, setCsvResult] = useState(null)
+    const [includeDeactivated, setIncludeDeactivated] = useState(false)
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const load = async (inc = includeDeactivated) => {
+      try {
+        const res = await call('/courts?includeDeactivated=' + (inc ? '1' : '0'))
+        setCourts(res.courts || [])
+      } catch (e) { setError(e.message) }
+    }
+    const create = async () => {
+      setBusy(true); setError('')
+      try {
+        const scopes = []
+        if (form.fnScope.trim()) scopes.push({ kind: 'function', value: form.fnScope.trim(), sourceNote: form.sourceNote.trim() })
+        if (form.territoryScope.trim()) scopes.push({ kind: 'territory', value: form.territoryScope.trim(), sourceNote: form.sourceNote.trim() })
+        await call('/courts', { ...form, scopes })
+        setForm({ name: '', level: '', courtKind: '', address: '', contact: '', externalCode: '', externalProvider: '', fnScope: '', territoryScope: '', sourceNote: '', validFrom: '', sourceUpdatedAt: '' })
+        await load()
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const deactivate = async (id) => {
+      setBusy(true); setError('')
+      try { await call('/courts/deactivate', { id }); await load() }
+      catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const importCsv = async () => {
+      setBusy(true); setError(''); setCsvResult(null)
+      try {
+        const rows = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line) => {
+          const [name = '', level = '', externalCode = '', externalProvider = ''] = line.split(',').map((s) => s.trim())
+          return { name, level, externalCode, externalProvider }
+        })
+        setCsvResult(await call('/courts/import-csv', { rows }))
+        await load()
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-courts-admin-panel': true },
+      h('h3', null, '全所法院名录'),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+        button('刷新名录', () => load(), busy),
+        h('label', null, h('input', { type: 'checkbox', checked: includeDeactivated, onChange: (e) => { setIncludeDeactivated(e.target.checked); load(e.target.checked) } }), ' 含已停用')),
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 6, marginBottom: 8 } },
+        h('input', { placeholder: '法院名称 *', value: form.name, onChange: (e) => setForm({ ...form, name: e.target.value }), style: control }),
+        h('input', { placeholder: '层级（人工配置）', value: form.level, onChange: (e) => setForm({ ...form, level: e.target.value }), style: control }),
+        h('input', { placeholder: '职能域（如 执行）', value: form.fnScope, onChange: (e) => setForm({ ...form, fnScope: e.target.value }), style: control }),
+        h('input', { placeholder: '地域域（如 甲市）', value: form.territoryScope, onChange: (e) => setForm({ ...form, territoryScope: e.target.value }), style: control }),
+        h('input', { placeholder: '管辖来源（空=UNKNOWN）', value: form.sourceNote, onChange: (e) => setForm({ ...form, sourceNote: e.target.value }), style: control }),
+        h('input', { placeholder: '外部编码', value: form.externalCode, onChange: (e) => setForm({ ...form, externalCode: e.target.value }), style: control }),
+        button('新建法院', create, busy || !form.name.trim())),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('textarea', { placeholder: '导入 CSV：名称,层级,外部编码,来源', value: csvText, onChange: (e) => setCsvText(e.target.value), style: { ...control, flex: 1, minHeight: 56 } }),
+        button('导入 CSV', importCsv, busy || !csvText.trim())),
+      csvResult && h('div', { 'data-courts-csv-result': true },
+        h('p', null, `已导入 ${csvResult.importedCount} · 失败 ${csvResult.failedCount}`),
+        (csvResult.failed || []).map((f) => h('div', { key: f.row, style: { color: color.danger } }, `第 ${f.row} 行：${f.error}`))),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, courts.map((c) => h('li', { key: c.id },
+        `${c.name}${c.deactivated ? '（已停用）' : ''} · 来源 ${c.jurisdictionSource || 'UNKNOWN'} `,
+        !c.deactivated && button('停用', () => deactivate(c.id), busy)))))
+  }
+
+  function ConflictScanPanel({ api: requestApi } = {}) {
+    const call = requestApi || api
+    const [text, setText] = useState('')
+    const [role, setRole] = useState('OPPOSING_PARTY')
+    const [scope, setScope] = useState('all')
+    const [result, setResult] = useState(null)
+    const [overrideNote, setOverrideNote] = useState('')
+    const [reviewer, setReviewer] = useState('')
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const runScan = async () => {
+      setBusy(true); setError('')
+      try {
+        const queries = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((name) => ({ name, role }))
+        setResult(await call('/conflicts/scan', { queries, scope }))
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const saveOverride = async (conclusion) => {
+      if (!result?.check?.id) return
+      setBusy(true); setError('')
+      try {
+        const rev = result.check.hitDetail?.revision || 1
+        const updated = await call('/conflicts/resolve', { id: result.check.id, conclusion, note: overrideNote, reviewer, expectedRevision: rev })
+        setResult({ ...result, check: updated })
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-conflict-scan-panel': true },
+      h('h3', null, '全所跨案利冲扫描'),
+      h('textarea', { placeholder: '每行一个查询主体名称', value: text, onChange: (e) => setText(e.target.value), style: { ...control, width: '100%', minHeight: 60 } }),
+      h('div', { style: { display: 'flex', gap: 8, margin: '8px 0' } },
+        h('select', { value: role, onChange: (e) => setRole(e.target.value), style: control },
+          h('option', { value: 'OPPOSING_PARTY' }, '对方当事人'),
+          h('option', { value: 'CLIENT' }, '委托人'),
+          h('option', { value: 'THIRD_PARTY' }, '第三人')),
+        h('select', { value: scope, onChange: (e) => setScope(e.target.value), style: control },
+          h('option', { value: 'all' }, '全部（含归档与隔离）'),
+          h('option', { value: 'active' }, '仅在办')),
+        button('发起全所扫描', runScan, busy || !text.trim())),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      result && h('div', { 'data-conflict-scan-result': true },
+        h('p', null, `命中 ${result.hitCount} · 隔离掩码 ${result.maskedHitCount} · authority_status=${result.authority_status || 'UNKNOWN'}`),
+        (result.maskedHits || []).map((m, i) => h('div', { key: 'mask-' + i, 'data-conflict-masked': true }, `受限/隔离案件命中（masked）：${m.hitCount} 处`)),
+        h('ul', null, (result.hits || []).map((hit, i) => h('li', { key: i }, `${hit.name} · ${hit.hitBasis} · ${hit.conflictKind} · ${hit.identity} · ${hit.severity}`))),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
+          h('input', { placeholder: '决定人署名', value: reviewer, onChange: (e) => setReviewer(e.target.value), style: control }),
+          h('input', { placeholder: '核对理由', value: overrideNote, onChange: (e) => setOverrideNote(e.target.value), style: { ...control, flex: 1 } }),
+          button('记录 override（DIFFERENT）', () => saveOverride('DIFFERENT'), busy || !reviewer.trim() || !overrideNote.trim()),
+          button('记录待补充（NEED_INFO）', () => saveOverride('NEED_INFO'), busy || !reviewer.trim() || !overrideNote.trim()))))
+  }
+
+  function ClientProfileExtraFields({ profile = {}, onChange } = {}) {
+    const keys = [
+      ['industry', '行业'], ['products', '服务或产品'], ['scale', '规模'],
+      ['regions', '经营地域'], ['regulation', '适用监管'], ['riskPosture', '风险偏好'],
+      ['keyIssues', '关键问题'], ['keyContact', '具名联系人'],
+    ]
+    const meta = profile.meta || {}
+    const updateField = (key, val) => onChange?.({ ...profile, [key]: val })
+    const updateMeta = (key, mk, val) => onChange?.({ ...profile, meta: { ...meta, [key]: { ...(meta[key] || {}), [mk]: val } } })
+    return h('fieldset', { 'data-client-profile-extra-fields': true },
+      h('legend', null, '公司维度共享档案（按 clientId/revision 引用）'),
+      keys.map(([key, label]) => h('div', { key, style: { display: 'grid', gridTemplateColumns: '120px 1fr 140px 130px', gap: 6, marginBottom: 6 } },
+        h('label', null, label),
+        h('input', { value: profile[key] || '', onChange: (e) => updateField(key, e.target.value), style: control }),
+        h('input', { placeholder: '来源', value: meta[key]?.source || '', onChange: (e) => updateMeta(key, 'source', e.target.value), style: control }),
+        h('input', { placeholder: '核验日', type: 'date', value: meta[key]?.verifiedOn || '', onChange: (e) => updateMeta(key, 'verifiedOn', e.target.value), style: control }))),
+      h('label', null, '供应商角色 ',
+        h('select', { value: profile.supplier || '', onChange: (e) => updateField('supplier', e.target.value), style: control },
+          h('option', { value: '' }, '未设置'),
+          h('option', { value: '否' }, '否'),
+          h('option', { value: 'supplier' }, 'supplier'))))
+  }
+
+  function CrossCaseContactSearch({ api: requestApi, onOpenCase } = {}) {
+    const call = requestApi || api
+    const [q, setQ] = useState('')
+    const [res, setRes] = useState(null)
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const search = async () => {
+      setBusy(true); setError('')
+      try { setRes(await call('/clients/cross-case-search?q=' + encodeURIComponent(q.trim()))) }
+      catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-cross-case-contact-search': true },
+      h('h3', null, '跨案联系人检索'),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('input', { placeholder: '按姓名检索法官/书记员/对方律师', value: q, onChange: (e) => setQ(e.target.value), style: { ...control, flex: 1 } }),
+        button('检索', search, busy || !q.trim())),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      res && h('div', null,
+        h('p', null, `共 ${res.total} 组（查询批次 ${res.queryCount}）`),
+        h('table', null,
+          h('thead', null, h('tr', null, ['机关', '角色', '姓名', '次数', '最新联系方式', '关联案件'].map((t) => h('th', { key: t }, t)))),
+          h('tbody', null, (res.groups || []).map((g, i) => h('tr', { key: i },
+            h('td', null, g.agency),
+            h('td', null, g.role),
+            h('td', null, g.name),
+            h('td', null, g.count),
+            h('td', null, g.latest?.contact || ''),
+            h('td', null, (g.caseIds || []).map((cid) => button(cid, () => onOpenCase?.(cid), false, { key: cid })))))))))
+  }
+
+  function VendorsPanel({ api: requestApi } = {}) {
+    const call = requestApi || api
+    const [vendors, setVendors] = useState([])
+    const [stats, setStats] = useState(null)
+    const [name, setName] = useState('')
+    const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => {
+      setBusy(true); setError('')
+      try {
+        const res = await call('/vendors')
+        setVendors(res.vendors || [])
+        setStats(await call('/vendors/stats', { amounts: [] }))
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const addVendor = async () => {
+      setBusy(true); setError('')
+      try {
+        await call('/clients', { name: name.trim(), profile: { category: 'supplier', supplier: 'supplier' } })
+        setName('')
+        await load()
+      } catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', { 'data-vendors-panel': true },
+      h('h3', null, '供应商台账（复用主体档案 supplier 角色）'),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        h('input', { placeholder: '供应商名称', value: name, onChange: (e) => setName(e.target.value), style: control }),
+        button('新增供应商', addVendor, busy || !name.trim()),
+        button('刷新', load, busy)),
+      stats && h('div', { 'data-vendor-stats': true },
+        h('p', null, `供应商 ${stats.vendorCount} · 本月新增 ${stats.createdThisMonth} · 文书 ${stats.documentCount} · 待审批 ${stats.pendingReviewCount}`),
+        h('p', null, '按币种金额：' + Object.entries(stats.amountsByCurrency || {}).map(([cur, v]) => `${cur} ${v}`).join(' / '))),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      h('ul', null, vendors.map((v) => h('li', { key: v.id }, `${v.name} · ${v.isRetainedClient ? '兼具委托客户' : '仅供应商（非受委托客户）'}`))))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel }

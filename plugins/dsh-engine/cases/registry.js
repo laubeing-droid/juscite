@@ -130,7 +130,7 @@ export const AUTO_NOTE_REVIEW = '系统复核检索未命中，仍需结合业�
 export const AUTO_NOTE_PREFIX = '系统自动标记：'
 
 // ── 名称归一化（C6 保守变换）──
-const ORG_SUFFIXES = ['股份有限公司', '有限责任公司', '有限公司', '合伙企业', '集团公司', '公司', '集团'] // 长前短后
+const ORG_SUFFIXES = ['股份有限公司', '有限责任公司', '集团有限公司', '有限公司', '合伙企业', '集团公司', '公司', '集团'] // 长前短后
 const BRACKET_PAIRS = [['（', '）'], ['(', ')']]
 
 export function fullToHalf(s) {
@@ -197,6 +197,22 @@ function stripRegionPrefix(norm) {
   return norm
 }
 
+/** P12-W11 (A0353): vendor-registry match_key —— NFKC 归一 + 去标点空白 + 小写（仅作候选级，不覆盖 rawName）。 */
+export function matchKey(s) {
+  return String(s ?? '').normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+}
+
+/** P12-W11 (A0353/A0358): 将原名与曾用名逐个转成 matchKey 候选集合（长度 ≥2）。 */
+export function nameMatchKeys(rawName, formerNames = []) {
+  const keys = new Set()
+  const list = [rawName, ...(Array.isArray(formerNames) ? formerNames.slice(0, 10) : [])]
+  for (const item of list) {
+    const k = matchKey(item)
+    if ([...k].length >= 2) keys.add(k)
+  }
+  return keys
+}
+
 /** 探针集（C5）：原名 / 归一核 / 去地域核，各 ≥3 字（按码点计）才收，去重保序。 */
 export function buildNameProbes(rawName) {
   const probes = []
@@ -209,6 +225,9 @@ export function buildNameProbes(rawName) {
   if (norm !== probes[0]) push(norm)
   const noRegion = stripRegionPrefix(norm)
   if (noRegion !== norm) push(noRegion)
+  for (const k of nameMatchKeys(rawName)) {
+    if (!probes.includes(k)) probes.push(k)
+  }
   return probes
 }
 
@@ -625,6 +644,10 @@ export function rowToCase(r) {
     trashedAt: r.trashed_at ?? null,
     purgeAfter: r.purge_after ?? null,
     previousStatus: r.previous_status || '',
+    // P12-W11 A0401：法院主数据引用与名称快照（不改写历史快照）。
+    court_id: r.court_id || '',
+    court_name_snapshot: r.court_name_snapshot || '',
+    court_legacy_text: r.court_legacy_text || '',
     closureFee:{id:r.closure_fee_id||'',sync:r.closure_fee_sync||'',error:r.closure_fee_error||''},
   }
 }
@@ -666,20 +689,45 @@ function rowToClient(r) {
 
 export const CLIENT_PROFILE_FIELDS = [
   {key:'entityType',label:'主体类型',options:{unknown:'未登记',person:'自然人',company:'公司',sole_trader:'个体工商户',organization:'其他组织'}},
-  {key:'category',label:'档案类别',options:{unknown:'未分类',litigation:'诉讼主体',nonlit:'非诉客户',institution:'机关与单位',other:'其他联系人'}},
+  {key:'category',label:'档案类别',options:{unknown:'未分类',litigation:'诉讼主体',nonlit:'非诉客户',institution:'机关与单位',supplier:'供应商',other:'其他联系人'}},
   {key:'nationality',label:'国籍类别',options:{unknown:'未登记',china:'中国',foreign:'其他国家或地区'}},
   ...[['nationalityName','国家或地区名称'],['idType','证件类型'],['idNumber','证件号码'],['creditCode','统一社会信用代码'],
     ['representativeName','代表人姓名'],['representativeIdNumber','代表人证件号码'],['phone','联系电话'],['email','电子邮箱'],['address','住所或联系地址'],['registeredAddress','注册地'],
-    ['contactPerson','联系人员'],['contactPhone','联系人员电话'],['organization','工作单位'],['department','部门'],['position','职务']].map(([key,label])=>({key,label})),
+    ['contactPerson','联系人员'],['contactPhone','联系人员电话'],['organization','工作单位'],['department','部门'],['position','职务'],
+    ['industry','行业'],['products','服务或产品'],['scale','规模'],['regions','经营地域'],['regulation','适用监管'],
+    ['riskPosture','风险偏好'],['keyIssues','关键问题'],['keyContact','具名联系人'],['city','城市'],['country','国家'],['regNo','注册号'],['website','网站'],['workspaceId','所属工作区']].map(([key,label])=>({key,label})),
   {key:'representativeRole',label:'代表人身份',options:{unknown:'未登记',legal_representative:'法定代表人',operator:'经营者',person_in_charge:'负责人'}},
+  {key:'supplier',label:'供应商角色',options:{'':'未设置','否':'否',supplier:'supplier'}},
 ]
 export function validateClientProfile(input) {
   if(!input||typeof input!=='object'||Array.isArray(input))throw new NamedApiError('validation_error','当事人档案须为资料对象')
   const result={}
   for(const [key,value]of Object.entries(input)){
+    if(key==='formerNames'){
+      if(!Array.isArray(value)||value.some(v=>typeof v!=='string'))throw new NamedApiError('validation_error','formerNames 须为文本数组')
+      result.formerNames=[...new Set(value.map(v=>v.trim()).filter(Boolean))].slice(0,10)
+      continue
+    }
+    if(key==='relatedNames'){
+      if(!Array.isArray(value)||value.some(v=>typeof v!=='string'))throw new NamedApiError('validation_error','relatedNames 须为文本数组')
+      result.relatedNames=[...new Set(value.map(v=>v.trim()).filter(Boolean))].slice(0,20)
+      continue
+    }
+    if(key==='meta'){
+      if(!value||typeof value!=='object'||Array.isArray(value))throw new NamedApiError('validation_error','profile.meta 须为对象')
+      const cleanedMeta={}
+      for(const [mk,mv]of Object.entries(value)){
+        if(!mv||typeof mv!=='object'||Array.isArray(mv))continue
+        cleanedMeta[mk]={source:String(mv.source??'').trim(),verifiedOn:String(mv.verifiedOn??'').trim()}
+      }
+      result.meta=cleanedMeta
+      continue
+    }
     const field=CLIENT_PROFILE_FIELDS.find(item=>item.key===key)
     if(!field||typeof value!=='string')throw new NamedApiError('validation_error',`档案字段${key}无效`)
     if(field.options&&!Object.hasOwn(field.options,value))throw new NamedApiError('validation_error',`${field.label}无效`)
+    // 允许长 TLD 邮箱（如 @firm.consulting / @firm.lawyer），不做 2-4 位 TLD 上限限制
+    if(key==='email'&&value.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim()))throw new NamedApiError('validation_error','电子邮箱格式无效')
     result[key]=value.trim()
   }
   return result
@@ -1749,12 +1797,198 @@ export class CasesRegistryStore {
       const result=this.db.prepare('UPDATE conflict_checks SET status=?,resolved_at=?,hit_detail=? WHERE id=? AND hit_detail IS ?').run(decision.conclusion==='NEED_INFO'?'open':'resolved',decision.conclusion==='NEED_INFO'?null:now,JSON.stringify({...detail,revision:expected+1,review:{conclusion:decision.conclusion,note:decision.note.trim(),reviewer:decision.reviewer.trim(),reviewedAt:now},authority_status:'UNKNOWN'}),id,raw)
       if(!result.changes)throw new NamedApiError('revision_conflict','冲突处置已被另一窗口修改，请刷新核对',409)
       this.appendAudit('conflict.professional-review',id,{conclusion:decision.conclusion,note:decision.note.trim(),reviewer:decision.reviewer.trim()})
+      this.appendAudit('conflict.override-record',id,{
+        basis:'resolve',
+        conclusion:decision.conclusion,
+        note:decision.note.trim(),
+        reviewer:decision.reviewer.trim(),
+        reviewedAt:now,
+        authorityStatus:'UNKNOWN',
+        priorHitCount:(detail.hits||[]).length,
+        priorHits:detail.hits||[],
+        scope:detail.scope||'default',
+      })
       return this.getConflict(id)
     }
     // status 只承载 open|resolved 两态（harness 单向推进口径）；dismissed/confirmed
     // 落 resolved_at 语义由审计/调用方记录。
     this.db.prepare("UPDATE conflict_checks SET status = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), id)
     return this.getConflict(id)
+  }
+
+  /**
+   * P12-W11 (A0358/A0353/A0435): 全所跨案利冲扫描。
+   * - 扫描范围含在办、归档、隔离案件（scope='all'|'active'），仅在受信插件内执行；
+   * - 对外输出按调用者权限裁剪：无权/隔离案件仅返回 { masked: true, hitCount } 不泄露明细；
+   * - 命中依据：credit_code / id_number / name / former_name，新增 matchKey 键级（KEY_EQUAL）；
+   * - conflictKind: direct（client×opposing）/ related（关联方）/ none（同角色仅历史提示）。
+   */
+  scanFirmConflicts({ queries = [], scope = 'all', roster = [], isolatedCaseIds = [], allowIsolatedDetail = false } = {}) {
+    if (!Array.isArray(queries) || queries.length === 0) {
+      throw new NamedApiError('validation_error', 'scanFirmConflicts 需要非空 queries 数组', 400)
+    }
+    const scanScope = scope === 'active' ? 'active' : 'all'
+    const isolatedSet = new Set(Array.isArray(isolatedCaseIds) ? isolatedCaseIds.map(String) : [])
+    const allCases = this.db.prepare('SELECT id, title, case_status, lifecycle, revision FROM cases').all()
+    const caseById = new Map(allCases.map((c) => [c.id, c]))
+    const partyRows = this.db.prepare('SELECT id, case_id, name, role, client_id FROM case_parties ORDER BY created_at ASC, id').all()
+    const rosterById = new Map((Array.isArray(roster) ? roster : []).filter((c) => c?.id).map((c) => [c.id, c]))
+
+    const rawHits = []
+    const maskedCounts = new Map()
+    const partyRevisions = {}
+    const subjectRevisions = {}
+
+    for (const q of queries) {
+      const qName = String(q?.name ?? q?.queryName ?? '').trim()
+      const qRole = ROLES.includes(q?.role) ? q.role : 'OPPOSING_PARTY'
+      const qId = normalizeIdNumber(q?.idNumber || q?.creditCode || '')
+      const qType = String(q?.idType || (q?.creditCode ? 'credit_code' : '')).trim()
+      const qFormer = Array.isArray(q?.formerNames) ? q.formerNames : []
+      const qKeys = nameMatchKeys(qName, qFormer)
+
+      const evaluateCandidate = ({ source, caseId, sourceId, name, storedRole, clientId, profile = {} }) => {
+        const cRow = caseId ? caseById.get(caseId) : null
+        if (scanScope === 'active' && cRow && (['closed', 'archived'].includes(cRow.case_status) || ['archived', 'trash'].includes(cRow.lifecycle))) return
+        const isIsolated = Boolean(caseId && (isolatedSet.has(caseId) || (this.access?.team && !this.access.visible(caseId))))
+        const creditVal = normalizeIdNumber(profile.creditCode || '')
+        const idVal = normalizeIdNumber(profile.idNumber || '')
+        const knownVal = creditVal || idVal
+        const knownType = creditVal ? 'credit_code' : String(profile.idType || '')
+        const diffTypes = Boolean(qType && knownType && qType !== knownType)
+        const idMatch = Boolean(qId && knownVal && qId === knownVal && !diffTypes)
+
+        let hitBasis = null
+        let level = null
+        let matchedRatio = 0
+        if (idMatch) {
+          hitBasis = knownType === 'credit_code' ? 'credit_code' : 'id_number'
+          level = 'EXACT'
+          matchedRatio = 1
+        } else {
+          const nm = nameMatchLevel(qName, name)
+          if (nm) {
+            hitBasis = 'name'
+            level = nm.level
+            matchedRatio = nm.ratio
+          } else {
+            const cKeys = nameMatchKeys(name, profile.formerNames || [])
+            const keyHit = [...qKeys].some((k) => cKeys.has(k))
+            if (keyHit) {
+              const targetKey = matchKey(name)
+              hitBasis = matchKey(qName) === targetKey ? 'name' : 'former_name'
+              level = 'KEY_EQUAL'
+              matchedRatio = 1
+            } else {
+              const relatedList = Array.isArray(profile.relatedNames) ? profile.relatedNames : []
+              const relHit = relatedList.some((rn) => nameMatchLevel(qName, rn) || [...qKeys].some((k) => nameMatchKeys(rn).has(k)))
+              if (relHit) {
+                hitBasis = 'name'
+                level = 'RELATED'
+                matchedRatio = 0.8
+              }
+            }
+          }
+        }
+        if (!hitBasis) return
+
+        const isSameRole = qRole === storedRole
+        const isClientOpposingPair = (qRole === 'CLIENT' && storedRole === 'OPPOSING_PARTY') || (qRole === 'OPPOSING_PARTY' && storedRole === 'CLIENT')
+        const conflictKind = level === 'RELATED'
+          ? 'related'
+          : isClientOpposingPair
+            ? 'direct'
+            : 'none'
+        const identity = idMatch
+          ? 'same'
+          : (qId && knownVal && !diffTypes && qId !== knownVal)
+            ? 'different'
+            : 'unknown'
+        const severity = idMatch
+          ? bumpForIdMatch(pickSeverity(qRole, storedRole))
+          : (isSameRole ? 'LOW' : (level === 'KEY_EQUAL' || level === 'RELATED' ? 'MEDIUM' : severityOfNameHit(level, qRole, storedRole)))
+
+        if (isIsolated && !allowIsolatedDetail) {
+          maskedCounts.set(caseId, (maskedCounts.get(caseId) ?? 0) + 1)
+          return
+        }
+        if (caseId && cRow) partyRevisions[caseId] = Number(cRow.revision ?? 1)
+        if (clientId && rosterById.has(clientId)) subjectRevisions[clientId] = Number(rosterById.get(clientId).revision ?? 1)
+        rawHits.push({
+          source,
+          sourceId,
+          caseId: caseId || null,
+          caseStatus: cRow?.case_status || '',
+          name,
+          storedRole,
+          queryRole: qRole,
+          hitBasis,
+          matchLevel: level,
+          matchedRatio,
+          conflictKind,
+          identity,
+          severity,
+          isolated: isIsolated,
+          authority_status: 'UNKNOWN',
+        })
+      }
+
+      for (const row of partyRows) {
+        const { storedRole } = CasesRegistryStore.toStoredPartyRole(row.role)
+        const client = row.client_id ? rosterById.get(row.client_id) : null
+        evaluateCandidate({
+          source: 'case_party',
+          caseId: row.case_id,
+          sourceId: row.id,
+          name: row.name,
+          storedRole,
+          clientId: row.client_id || '',
+          profile: client?.profile || {},
+        })
+      }
+      for (const client of rosterById.values()) {
+        evaluateCandidate({
+          source: 'client_roster',
+          caseId: null,
+          sourceId: client.id,
+          name: client.name,
+          storedRole: client.profile?.category === 'supplier' ? 'OTHER' : 'CLIENT',
+          clientId: client.id,
+          profile: client.profile || {},
+        })
+      }
+    }
+
+    const maskedHits = [...maskedCounts.entries()].map(([, hitCount]) => ({ masked: true, hitCount }))
+    const scannedAt = Date.now()
+    const id = `conflict_${randomUUID()}`
+    const hitDetail = {
+      detailed: true,
+      revision: 1,
+      scope: scanScope,
+      scannedAt,
+      subjectRevisions,
+      partyRevisions,
+      hits: rawHits,
+      maskedHits,
+      authority_status: 'UNKNOWN',
+      staleOnNewSubject: true,
+    }
+    const firstHit = rawHits[0] ?? null
+    this.db.prepare(
+      'INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at, hit_detail) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)',
+    ).run(id, String(queries[0]?.name ?? queries[0]?.queryName ?? ''), firstHit?.name ?? null, firstHit?.caseId ?? null, firstHit?.source ?? (maskedHits.length ? 'isolated_case' : null), 'open', scannedAt, JSON.stringify(hitDetail))
+    this.appendAudit('conflict.scan-or-resolve', id, { basis: 'scan', scope: scanScope, hitCount: rawHits.length, maskedCount: maskedHits.reduce((s, m) => s + m.hitCount, 0) })
+    return {
+      check: this.getConflict(id),
+      scope: scanScope,
+      hits: rawHits,
+      maskedHits,
+      hitCount: rawHits.length,
+      maskedHitCount: maskedHits.reduce((s, m) => s + m.hitCount, 0),
+      authority_status: 'UNKNOWN',
+      scannedAt,
+    }
   }
 
   listConflictRowsRaw(caseId) {
@@ -2074,6 +2308,21 @@ export class ClientsBookStore {
     const columns=new Set(this.db.prepare('PRAGMA table_info(client)').all().map(row=>row.name))
     if(!columns.has('profile_json'))this.db.exec("ALTER TABLE client ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
     if(!columns.has('revision'))this.db.exec('ALTER TABLE client ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS vendor_contacts (
+        id TEXT PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        position TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_vendor_contacts_client ON vendor_contacts(client_id);
+    `)
   }
 
   create(input) {
@@ -2105,10 +2354,101 @@ export class ClientsBookStore {
     if (!cur) return undefined
     if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||expectedRevision<1))throw new NamedApiError('validation_error','修改档案版本号无效')
     if(expectedRevision!==undefined&&cur.revision!==expectedRevision)throw new NamedApiError('revision_conflict','当事人档案已被另一窗口修改，请刷新核对',409)
+    const mergedProfile = { ...(cur.profile || {}), ...(patch.profile || {}) }
+    if (patch.profile?.meta && typeof patch.profile.meta === 'object') {
+      mergedProfile.meta = { ...(cur.profile?.meta || {}), ...patch.profile.meta }
+    }
     this.db
       .prepare('UPDATE client SET name = ?, contact = ?, note = ?, profile_json = ?, revision=revision+1, updated_at = ? WHERE id = ?')
-      .run(patch.name ?? cur.name, patch.contact !== undefined ? patch.contact : cur.contact, patch.note !== undefined ? patch.note : cur.note, JSON.stringify({...cur.profile,...patch.profile}), Date.now(), id)
+      .run(patch.name ?? cur.name, patch.contact !== undefined ? patch.contact : cur.contact, patch.note !== undefined ? patch.note : cur.note, JSON.stringify(mergedProfile), Date.now(), id)
     return this.get(id)
+  }
+
+  /** P12-W11 (A0352): 按单一 clientId 读取已填公司档案事实（不按同名跨主体复用）。 */
+  getFacts(id) {
+    const row = this.get(id)
+    if (!row) return undefined
+    const profile = row.profile || {}
+    const filledKeys = []
+    const missingKeys = []
+    for (const field of CLIENT_PROFILE_FIELDS) {
+      const val = profile[field.key]
+      if (typeof val === 'string' && val.trim() !== '') filledKeys.push(field.key)
+      else missingKeys.push(field.key)
+    }
+    return {
+      clientId: row.id,
+      name: row.name,
+      revision: row.revision,
+      profile,
+      meta: profile.meta || {},
+      filledKeys,
+      missingKeys,
+      authority_status: 'UNKNOWN',
+    }
+  }
+
+  /** P12-W11 (A0468): 供应商列表（复用 client 档案，profile.category==='supplier' 或 supplier==='supplier'）。 */
+  listVendors(opts = {}) {
+    const rows = this.list({ limit: opts.limit ?? 500 })
+    return rows.filter((c) => c.profile?.category === 'supplier' || c.profile?.supplier === 'supplier')
+  }
+
+  addVendorContact(clientId, input = {}) {
+    const owner = this.get(clientId)
+    if (!owner) throw new NamedApiError('not_found', `供应商主体不存在: ${clientId}`, 404)
+    const name = String(input.name ?? '').trim()
+    if (!name) throw new NamedApiError('validation_error', '联系人姓名必填', 400)
+    const email = String(input.email ?? '').trim()
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      throw new NamedApiError('validation_error', '电子邮箱格式无效', 400)
+    }
+    const workspaceId = String(input.workspaceId ?? '').trim()
+    const ownerWs = String(owner.profile?.workspaceId ?? '').trim()
+    if (ownerWs && workspaceId && ownerWs !== workspaceId) {
+      throw new NamedApiError('cross_workspace_forbidden', '禁止跨 workspace 挂接供应商联系人', 403)
+    }
+    const id = `vc_${randomUUID()}`
+    const now = Date.now()
+    this.db.prepare(
+      'INSERT INTO vendor_contacts (id, client_id, workspace_id, name, position, email, phone, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+    ).run(id, owner.id, workspaceId || ownerWs, name, String(input.position ?? '').trim(), email, String(input.phone ?? '').trim(), now, now)
+    return this.db.prepare('SELECT * FROM vendor_contacts WHERE id = ?').get(id)
+  }
+
+  listVendorContacts(clientId) {
+    return this.db.prepare('SELECT * FROM vendor_contacts WHERE client_id = ? ORDER BY created_at ASC, id ASC').all(String(clientId ?? ''))
+  }
+
+  updateVendorContact(contactId, patch = {}, expectedRevision) {
+    const cur = this.db.prepare('SELECT * FROM vendor_contacts WHERE id = ?').get(String(contactId ?? ''))
+    if (!cur) throw new NamedApiError('not_found', `供应商联系人不存在: ${contactId}`, 404)
+    if (patch.clientId && patch.clientId !== cur.client_id) {
+      throw new NamedApiError('cross_subject_forbidden', '禁止跨主体修改联系人', 403)
+    }
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || Number(cur.revision) !== expectedRevision) {
+      throw new NamedApiError('revision_conflict', '联系人版本冲突', 409)
+    }
+    const email = patch.email !== undefined ? String(patch.email).trim() : cur.email
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      throw new NamedApiError('validation_error', '电子邮箱格式无效', 400)
+    }
+    this.db.prepare(
+      'UPDATE vendor_contacts SET name = ?, position = ?, email = ?, phone = ?, revision = revision + 1, updated_at = ? WHERE id = ?',
+    ).run(
+      patch.name !== undefined ? String(patch.name).trim() : cur.name,
+      patch.position !== undefined ? String(patch.position).trim() : cur.position,
+      email,
+      patch.phone !== undefined ? String(patch.phone).trim() : cur.phone,
+      Date.now(),
+      cur.id,
+    )
+    return this.db.prepare('SELECT * FROM vendor_contacts WHERE id = ?').get(cur.id)
+  }
+
+  deleteVendorContact(contactId) {
+    const info = this.db.prepare('DELETE FROM vendor_contacts WHERE id = ?').run(String(contactId ?? ''))
+    return { deleted: info.changes > 0, id: String(contactId ?? '') }
   }
 
   delete(id) {
@@ -2625,11 +2965,15 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const role = typeof b.role === 'string' && b.role.trim() ? b.role : 'party'
     // M02 验收草案「加当事人自动触发冲突记录」：同名当事人已存在即落 conflict_checks。
     const dup = cases.listParties(caseId).find((p) => p.name === b.name)
+    if (b.clientId !== undefined && b.clientId !== null && typeof b.clientId !== 'string') {
+      throw new NamedApiError('validation_error', 'party clientId must be a string')
+    }
     const added = cases.addParty({
       caseId,
       name: b.name,
       role,
       ...(typeof b.clientName === 'string' ? { clientName: b.clientName } : {}),
+      ...(typeof b.clientId === 'string' && b.clientId.trim() ? { clientId: b.clientId.trim() } : {}),
     })
     if (dup) cases.checkConflict(b.name, clients.list({ limit: 500 }).map((c) => c.name))
     return { party: added, duplicateConflictRecorded: Boolean(dup) }
@@ -2875,6 +3219,78 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const row = cases.resolveConflict(b.id,b.conclusion===undefined?undefined:{conclusion:b.conclusion,note:b.note,reviewer:access.team?access.state().actor.principalId:b.reviewer,expectedRevision:b.expectedRevision})
     if (!row) throw new NamedApiError('not_found', `conflict check not found: ${b.id}`, 404)
     return row
+  })
+
+  // P12-W11 (A0358): 全所跨案利冲扫描路由（覆盖在办/归档/隔离案，隔离命中默认 masked+计数）。
+  regRoute('/conflicts/scan', ['POST'], async (request) => {
+    const b = await readBody(request)
+    const roster = clients.list({ limit: 500 })
+    return cases.scanFirmConflicts({
+      queries: b?.queries,
+      scope: b?.scope === 'active' ? 'active' : 'all',
+      roster,
+      isolatedCaseIds: Array.isArray(b?.isolatedCaseIds) ? b.isolatedCaseIds : [],
+      allowIsolatedDetail: b?.allowIsolatedDetail === true,
+    })
+  })
+
+  regRoute('/clients/facts', ['GET', 'HEAD'], async (request) => {
+    const id = q(request, 'id') || ''
+    const facts = clients.getFacts(id)
+    if (!facts) throw new NamedApiError('not_found', `当事人档案不存在: ${id}`, 404)
+    return { facts }
+  })
+
+  // P12-W11 (A0468): 供应商台账路由（复用 client 档案 supplier 角色 + 嵌套联系人 CRUD + 按币种分组统计）。
+  regRoute('/vendors', ['GET', 'HEAD'], async (request) => {
+    const limit = q(request, 'limit')
+    const linkedClientIds = new Set(
+      cases.db.prepare("SELECT DISTINCT client_id FROM case_parties WHERE role='CLIENT' AND client_id<>''").all().map((r) => String(r.client_id)),
+    )
+    const vendors = clients.listVendors({ ...(limit !== null ? { limit: Number(limit) } : {}) })
+      .map((v) => ({ ...v, isRetainedClient: linkedClientIds.has(v.id) }))
+    return { vendors, count: vendors.length }
+  })
+  regRoute('/vendors/contacts', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const b = await readBody(request)
+      return { contact: clients.addVendorContact(b?.clientId, b) }
+    }
+    const clientId = q(request, 'clientId') || ''
+    const contacts = clients.listVendorContacts(clientId)
+    return { contacts, count: contacts.length }
+  })
+  regRoute('/vendors/contacts/update', ['POST'], async (request) => {
+    const b = await readBody(request)
+    return { contact: clients.updateVendorContact(b?.id, b, b?.expectedRevision) }
+  })
+  regRoute('/vendors/contacts/delete', ['POST'], async (request) => {
+    const b = await readBody(request)
+    return clients.deleteVendorContact(b?.id)
+  })
+  regRoute('/vendors/stats', ['POST'], async (request) => {
+    const b = await readBody(request)
+    const entries = Array.isArray(b?.amounts) ? b.amounts : []
+    const byCurrency = {}
+    for (const item of entries) {
+      const cur = (typeof item?.currency === 'string' && item.currency.trim()) ? item.currency.trim().toUpperCase() : 'UNKNOWN'
+      const amt = Number(item?.amount ?? 0)
+      if (!Number.isFinite(amt)) continue
+      byCurrency[cur] = (byCurrency[cur] ?? 0) + amt
+    }
+    const docCount = Number(b?.documentCount ?? 0)
+    const pendingReviewCount = Array.isArray(b?.reviews)
+      ? b.reviews.filter((r) => r && r.status === 'pending' && r.kind !== 'suggestion').length
+      : Number(b?.pendingReviewCount ?? 0)
+    const monthPrefix = new Date().toISOString().slice(0, 7)
+    const createdThisMonth = clients.listVendors().filter((v) => new Date(Number(v.createdAt || 0)).toISOString().slice(0, 7) === monthPrefix).length
+    return {
+      vendorCount: clients.listVendors().length,
+      createdThisMonth,
+      documentCount: docCount,
+      pendingReviewCount,
+      amountsByCurrency: byCurrency,
+    }
   })
 
   // ---- B4 后续 8 通道 ----

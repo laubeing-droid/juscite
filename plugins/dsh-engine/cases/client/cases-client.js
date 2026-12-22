@@ -29590,8 +29590,12 @@ __export(cases_client_source_exports, {
   BundleMergeDialog: () => BundleMergeDialog,
   CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
+  ClientProfileExtraFields: () => ClientProfileExtraFields,
   ClosingPanel: () => ClosingPanel,
+  ConflictScanPanel: () => ConflictScanPanel,
   ContractsTab: () => ContractsTab,
+  CourtsAdminPanel: () => CourtsAdminPanel,
+  CrossCaseContactSearch: () => CrossCaseContactSearch,
   EventStreamList: () => EventStreamList,
   EvidenceConfirmAction: () => EvidenceConfirmAction,
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
@@ -29607,6 +29611,7 @@ __export(cases_client_source_exports, {
   SupplementaryPanel: () => SupplementaryPanel,
   TagFilterBar: () => TagFilterBar,
   TeamPanel: () => TeamPanel,
+  VendorsPanel: () => VendorsPanel,
   VolumePanel: () => VolumePanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
@@ -90602,6 +90607,330 @@ function BundleMergeDialog({ api: requestApi, onMerged } = {}) {
       h22("p", null, `\u65B0\u589E ${report.added} \xB7 \u8DF3\u8FC7 ${report.skipped} \xB7 \u5931\u8D25 ${(report.failed || []).length} \xB7 \u4FDD\u7559\u51B2\u7A81\u5B57\u6BB5 ${(report.fieldConflicts || []).length}`),
       (report.failed || []).length > 0 && button8("\u91CD\u8BD5\u5408\u5E76", () => doMerge(false), busy)
     )
+  );
+}
+function CourtsAdminPanel({ api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [courts, setCourts] = useState22([]);
+  const [form2, setForm] = useState22({ name: "", level: "", courtKind: "", address: "", contact: "", externalCode: "", externalProvider: "", fnScope: "", territoryScope: "", sourceNote: "", validFrom: "", sourceUpdatedAt: "" });
+  const [csvText, setCsvText] = useState22("");
+  const [csvResult, setCsvResult] = useState22(null);
+  const [includeDeactivated, setIncludeDeactivated] = useState22(false);
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const load = async (inc = includeDeactivated) => {
+    try {
+      const res = await call("/courts?includeDeactivated=" + (inc ? "1" : "0"));
+      setCourts(res.courts || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const create = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const scopes = [];
+      if (form2.fnScope.trim()) scopes.push({ kind: "function", value: form2.fnScope.trim(), sourceNote: form2.sourceNote.trim() });
+      if (form2.territoryScope.trim()) scopes.push({ kind: "territory", value: form2.territoryScope.trim(), sourceNote: form2.sourceNote.trim() });
+      await call("/courts", { ...form2, scopes });
+      setForm({ name: "", level: "", courtKind: "", address: "", contact: "", externalCode: "", externalProvider: "", fnScope: "", territoryScope: "", sourceNote: "", validFrom: "", sourceUpdatedAt: "" });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const deactivate = async (id2) => {
+    setBusy(true);
+    setError("");
+    try {
+      await call("/courts/deactivate", { id: id2 });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const importCsv = async () => {
+    setBusy(true);
+    setError("");
+    setCsvResult(null);
+    try {
+      const rows = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line4) => {
+        const [name2 = "", level = "", externalCode = "", externalProvider = ""] = line4.split(",").map((s) => s.trim());
+        return { name: name2, level, externalCode, externalProvider };
+      });
+      setCsvResult(await call("/courts/import-csv", { rows }));
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-courts-admin-panel": true },
+    h22("h3", null, "\u5168\u6240\u6CD5\u9662\u540D\u5F55"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 } },
+      button8("\u5237\u65B0\u540D\u5F55", () => load(), busy),
+      h22("label", null, h22("input", { type: "checkbox", checked: includeDeactivated, onChange: (e) => {
+        setIncludeDeactivated(e.target.checked);
+        load(e.target.checked);
+      } }), " \u542B\u5DF2\u505C\u7528")
+    ),
+    h22(
+      "div",
+      { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 6, marginBottom: 8 } },
+      h22("input", { placeholder: "\u6CD5\u9662\u540D\u79F0 *", value: form2.name, onChange: (e) => setForm({ ...form2, name: e.target.value }), style: control2 }),
+      h22("input", { placeholder: "\u5C42\u7EA7\uFF08\u4EBA\u5DE5\u914D\u7F6E\uFF09", value: form2.level, onChange: (e) => setForm({ ...form2, level: e.target.value }), style: control2 }),
+      h22("input", { placeholder: "\u804C\u80FD\u57DF\uFF08\u5982 \u6267\u884C\uFF09", value: form2.fnScope, onChange: (e) => setForm({ ...form2, fnScope: e.target.value }), style: control2 }),
+      h22("input", { placeholder: "\u5730\u57DF\u57DF\uFF08\u5982 \u7532\u5E02\uFF09", value: form2.territoryScope, onChange: (e) => setForm({ ...form2, territoryScope: e.target.value }), style: control2 }),
+      h22("input", { placeholder: "\u7BA1\u8F96\u6765\u6E90\uFF08\u7A7A=UNKNOWN\uFF09", value: form2.sourceNote, onChange: (e) => setForm({ ...form2, sourceNote: e.target.value }), style: control2 }),
+      h22("input", { placeholder: "\u5916\u90E8\u7F16\u7801", value: form2.externalCode, onChange: (e) => setForm({ ...form2, externalCode: e.target.value }), style: control2 }),
+      button8("\u65B0\u5EFA\u6CD5\u9662", create, busy || !form2.name.trim())
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22("textarea", { placeholder: "\u5BFC\u5165 CSV\uFF1A\u540D\u79F0,\u5C42\u7EA7,\u5916\u90E8\u7F16\u7801,\u6765\u6E90", value: csvText, onChange: (e) => setCsvText(e.target.value), style: { ...control2, flex: 1, minHeight: 56 } }),
+      button8("\u5BFC\u5165 CSV", importCsv, busy || !csvText.trim())
+    ),
+    csvResult && h22(
+      "div",
+      { "data-courts-csv-result": true },
+      h22("p", null, `\u5DF2\u5BFC\u5165 ${csvResult.importedCount} \xB7 \u5931\u8D25 ${csvResult.failedCount}`),
+      (csvResult.failed || []).map((f) => h22("div", { key: f.row, style: { color: color.danger } }, `\u7B2C ${f.row} \u884C\uFF1A${f.error}`))
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, courts.map((c) => h22(
+      "li",
+      { key: c.id },
+      `${c.name}${c.deactivated ? "\uFF08\u5DF2\u505C\u7528\uFF09" : ""} \xB7 \u6765\u6E90 ${c.jurisdictionSource || "UNKNOWN"} `,
+      !c.deactivated && button8("\u505C\u7528", () => deactivate(c.id), busy)
+    )))
+  );
+}
+function ConflictScanPanel({ api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [text, setText] = useState22("");
+  const [role, setRole] = useState22("OPPOSING_PARTY");
+  const [scope, setScope] = useState22("all");
+  const [result, setResult] = useState22(null);
+  const [overrideNote, setOverrideNote] = useState22("");
+  const [reviewer, setReviewer] = useState22("");
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const runScan = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const queries = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((name2) => ({ name: name2, role }));
+      setResult(await call("/conflicts/scan", { queries, scope }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveOverride = async (conclusion) => {
+    if (!result?.check?.id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const rev = result.check.hitDetail?.revision || 1;
+      const updated = await call("/conflicts/resolve", { id: result.check.id, conclusion, note: overrideNote, reviewer, expectedRevision: rev });
+      setResult({ ...result, check: updated });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-conflict-scan-panel": true },
+    h22("h3", null, "\u5168\u6240\u8DE8\u6848\u5229\u51B2\u626B\u63CF"),
+    h22("textarea", { placeholder: "\u6BCF\u884C\u4E00\u4E2A\u67E5\u8BE2\u4E3B\u4F53\u540D\u79F0", value: text, onChange: (e) => setText(e.target.value), style: { ...control2, width: "100%", minHeight: 60 } }),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, margin: "8px 0" } },
+      h22(
+        "select",
+        { value: role, onChange: (e) => setRole(e.target.value), style: control2 },
+        h22("option", { value: "OPPOSING_PARTY" }, "\u5BF9\u65B9\u5F53\u4E8B\u4EBA"),
+        h22("option", { value: "CLIENT" }, "\u59D4\u6258\u4EBA"),
+        h22("option", { value: "THIRD_PARTY" }, "\u7B2C\u4E09\u4EBA")
+      ),
+      h22(
+        "select",
+        { value: scope, onChange: (e) => setScope(e.target.value), style: control2 },
+        h22("option", { value: "all" }, "\u5168\u90E8\uFF08\u542B\u5F52\u6863\u4E0E\u9694\u79BB\uFF09"),
+        h22("option", { value: "active" }, "\u4EC5\u5728\u529E")
+      ),
+      button8("\u53D1\u8D77\u5168\u6240\u626B\u63CF", runScan, busy || !text.trim())
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    result && h22(
+      "div",
+      { "data-conflict-scan-result": true },
+      h22("p", null, `\u547D\u4E2D ${result.hitCount} \xB7 \u9694\u79BB\u63A9\u7801 ${result.maskedHitCount} \xB7 authority_status=${result.authority_status || "UNKNOWN"}`),
+      (result.maskedHits || []).map((m, i) => h22("div", { key: "mask-" + i, "data-conflict-masked": true }, `\u53D7\u9650/\u9694\u79BB\u6848\u4EF6\u547D\u4E2D\uFF08masked\uFF09\uFF1A${m.hitCount} \u5904`)),
+      h22("ul", null, (result.hits || []).map((hit, i) => h22("li", { key: i }, `${hit.name} \xB7 ${hit.hitBasis} \xB7 ${hit.conflictKind} \xB7 ${hit.identity} \xB7 ${hit.severity}`))),
+      h22(
+        "div",
+        { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" } },
+        h22("input", { placeholder: "\u51B3\u5B9A\u4EBA\u7F72\u540D", value: reviewer, onChange: (e) => setReviewer(e.target.value), style: control2 }),
+        h22("input", { placeholder: "\u6838\u5BF9\u7406\u7531", value: overrideNote, onChange: (e) => setOverrideNote(e.target.value), style: { ...control2, flex: 1 } }),
+        button8("\u8BB0\u5F55 override\uFF08DIFFERENT\uFF09", () => saveOverride("DIFFERENT"), busy || !reviewer.trim() || !overrideNote.trim()),
+        button8("\u8BB0\u5F55\u5F85\u8865\u5145\uFF08NEED_INFO\uFF09", () => saveOverride("NEED_INFO"), busy || !reviewer.trim() || !overrideNote.trim())
+      )
+    )
+  );
+}
+function ClientProfileExtraFields({ profile = {}, onChange } = {}) {
+  const keys2 = [
+    ["industry", "\u884C\u4E1A"],
+    ["products", "\u670D\u52A1\u6216\u4EA7\u54C1"],
+    ["scale", "\u89C4\u6A21"],
+    ["regions", "\u7ECF\u8425\u5730\u57DF"],
+    ["regulation", "\u9002\u7528\u76D1\u7BA1"],
+    ["riskPosture", "\u98CE\u9669\u504F\u597D"],
+    ["keyIssues", "\u5173\u952E\u95EE\u9898"],
+    ["keyContact", "\u5177\u540D\u8054\u7CFB\u4EBA"]
+  ];
+  const meta2 = profile.meta || {};
+  const updateField = (key2, val) => onChange?.({ ...profile, [key2]: val });
+  const updateMeta = (key2, mk, val) => onChange?.({ ...profile, meta: { ...meta2, [key2]: { ...meta2[key2] || {}, [mk]: val } } });
+  return h22(
+    "fieldset",
+    { "data-client-profile-extra-fields": true },
+    h22("legend", null, "\u516C\u53F8\u7EF4\u5EA6\u5171\u4EAB\u6863\u6848\uFF08\u6309 clientId/revision \u5F15\u7528\uFF09"),
+    keys2.map(([key2, label]) => h22(
+      "div",
+      { key: key2, style: { display: "grid", gridTemplateColumns: "120px 1fr 140px 130px", gap: 6, marginBottom: 6 } },
+      h22("label", null, label),
+      h22("input", { value: profile[key2] || "", onChange: (e) => updateField(key2, e.target.value), style: control2 }),
+      h22("input", { placeholder: "\u6765\u6E90", value: meta2[key2]?.source || "", onChange: (e) => updateMeta(key2, "source", e.target.value), style: control2 }),
+      h22("input", { placeholder: "\u6838\u9A8C\u65E5", type: "date", value: meta2[key2]?.verifiedOn || "", onChange: (e) => updateMeta(key2, "verifiedOn", e.target.value), style: control2 })
+    )),
+    h22(
+      "label",
+      null,
+      "\u4F9B\u5E94\u5546\u89D2\u8272 ",
+      h22(
+        "select",
+        { value: profile.supplier || "", onChange: (e) => updateField("supplier", e.target.value), style: control2 },
+        h22("option", { value: "" }, "\u672A\u8BBE\u7F6E"),
+        h22("option", { value: "\u5426" }, "\u5426"),
+        h22("option", { value: "supplier" }, "supplier")
+      )
+    )
+  );
+}
+function CrossCaseContactSearch({ api: requestApi, onOpenCase } = {}) {
+  const call = requestApi || api;
+  const [q, setQ] = useState22("");
+  const [res, setRes] = useState22(null);
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const search2 = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setRes(await call("/clients/cross-case-search?q=" + encodeURIComponent(q.trim())));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-cross-case-contact-search": true },
+    h22("h3", null, "\u8DE8\u6848\u8054\u7CFB\u4EBA\u68C0\u7D22"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22("input", { placeholder: "\u6309\u59D3\u540D\u68C0\u7D22\u6CD5\u5B98/\u4E66\u8BB0\u5458/\u5BF9\u65B9\u5F8B\u5E08", value: q, onChange: (e) => setQ(e.target.value), style: { ...control2, flex: 1 } }),
+      button8("\u68C0\u7D22", search2, busy || !q.trim())
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    res && h22(
+      "div",
+      null,
+      h22("p", null, `\u5171 ${res.total} \u7EC4\uFF08\u67E5\u8BE2\u6279\u6B21 ${res.queryCount}\uFF09`),
+      h22(
+        "table",
+        null,
+        h22("thead", null, h22("tr", null, ["\u673A\u5173", "\u89D2\u8272", "\u59D3\u540D", "\u6B21\u6570", "\u6700\u65B0\u8054\u7CFB\u65B9\u5F0F", "\u5173\u8054\u6848\u4EF6"].map((t2) => h22("th", { key: t2 }, t2)))),
+        h22("tbody", null, (res.groups || []).map((g, i) => h22(
+          "tr",
+          { key: i },
+          h22("td", null, g.agency),
+          h22("td", null, g.role),
+          h22("td", null, g.name),
+          h22("td", null, g.count),
+          h22("td", null, g.latest?.contact || ""),
+          h22("td", null, (g.caseIds || []).map((cid) => button8(cid, () => onOpenCase?.(cid), false, { key: cid })))
+        )))
+      )
+    )
+  );
+}
+function VendorsPanel({ api: requestApi } = {}) {
+  const call = requestApi || api;
+  const [vendors, setVendors] = useState22([]);
+  const [stats, setStats] = useState22(null);
+  const [name2, setName] = useState22("");
+  const [error, setError] = useState22(""), [busy, setBusy] = useState22(false);
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await call("/vendors");
+      setVendors(res.vendors || []);
+      setStats(await call("/vendors/stats", { amounts: [] }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addVendor = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await call("/clients", { name: name2.trim(), profile: { category: "supplier", supplier: "supplier" } });
+      setName("");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-vendors-panel": true },
+    h22("h3", null, "\u4F9B\u5E94\u5546\u53F0\u8D26\uFF08\u590D\u7528\u4E3B\u4F53\u6863\u6848 supplier \u89D2\u8272\uFF09"),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      h22("input", { placeholder: "\u4F9B\u5E94\u5546\u540D\u79F0", value: name2, onChange: (e) => setName(e.target.value), style: control2 }),
+      button8("\u65B0\u589E\u4F9B\u5E94\u5546", addVendor, busy || !name2.trim()),
+      button8("\u5237\u65B0", load, busy)
+    ),
+    stats && h22(
+      "div",
+      { "data-vendor-stats": true },
+      h22("p", null, `\u4F9B\u5E94\u5546 ${stats.vendorCount} \xB7 \u672C\u6708\u65B0\u589E ${stats.createdThisMonth} \xB7 \u6587\u4E66 ${stats.documentCount} \xB7 \u5F85\u5BA1\u6279 ${stats.pendingReviewCount}`),
+      h22("p", null, "\u6309\u5E01\u79CD\u91D1\u989D\uFF1A" + Object.entries(stats.amountsByCurrency || {}).map(([cur2, v]) => `${cur2} ${v}`).join(" / "))
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    h22("ul", null, vendors.map((v) => h22("li", { key: v.id }, `${v.name} \xB7 ${v.isRetainedClient ? "\u517C\u5177\u59D4\u6258\u5BA2\u6237" : "\u4EC5\u4F9B\u5E94\u5546\uFF08\u975E\u53D7\u59D4\u6258\u5BA2\u6237\uFF09"}`)))
   );
 }
 

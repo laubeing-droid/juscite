@@ -9382,3 +9382,287 @@ with zipfile.ZipFile(sys.argv[3], 'w') as z:
     await rig.close()
   }
 })
+
+section('P12-W11', '全所主数据与利冲：法院名录·跨案扫描·留痕 override·名称归一·公司档案·联系人检索·供应商台账', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['cases'], domain: 'cases' })
+  const api = async (path, opts = {}) => {
+    const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
+    const r = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-cases${path}`, {
+      method,
+      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : {},
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+    return { status: r.status, body: await r.json().catch(() => ({})) }
+  }
+  const regMod = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/cases/registry.js')).href)
+  const { matchKey, nameMatchKeys, normalizeOrgName, buildNameProbes, CLIENT_PROFILE_FIELDS } = regMod
+
+  let caseAId = ''
+  let court1Id = ''
+  let court3Id = ''
+  let scanCheckId = ''
+  let vendor1Id = ''
+  try {
+    // ── 1) A0401 法院主数据：3 法院（2 同名不同地区，1 改名停用）、快照不变、重复 external_code 冲突、CSV 错行逐条反馈 ──
+    const c1 = await api('/courts', { body: { name: '城中区人民法院', level: '基层', courtKind: '普通', externalProvider: 'cn-court', externalCode: 'C-001', scopes: [{ kind: 'function', value: '执行', sourceNote: '人工登记来源' }, { kind: 'territory', value: '甲市' }] } })
+    assert.equal(c1.status, 200)
+    court1Id = c1.body.id
+    assert.equal(c1.body.functions[0].value, '执行', '职能域独立字段')
+    assert.equal(c1.body.territories[0].value, '甲市', '地域域独立字段')
+    assert.equal(c1.body.territories[0].sourceNote, 'UNKNOWN', '缺管辖来源默认 UNKNOWN')
+    assert.equal(c1.body.jurisdictionSource, 'UNKNOWN')
+
+    const c2 = await api('/courts', { body: { name: '城中区人民法院', level: '基层', courtKind: '普通', externalProvider: 'cn-court', externalCode: 'C-002', scopes: [{ kind: 'territory', value: '乙市', sourceNote: '乙市公告' }] } })
+    assert.equal(c2.status, 200)
+    assert.notEqual(c2.body.id, court1Id, '同名不同地区保持独立 court_id')
+
+    const c3 = await api('/courts', { body: { name: '原新城法院', level: '基层', courtKind: '专门', externalProvider: 'cn-court', externalCode: 'C-003' } })
+    assert.equal(c3.status, 200)
+    court3Id = c3.body.id
+
+    // 重复有效 external_code 具名 409 冲突
+    const dupCode = await api('/courts', { body: { name: '重复编码测试法院', externalProvider: 'cn-court', externalCode: 'C-001' } })
+    assert.equal(dupCode.status, 409, '重复有效 external_code 应返回 409')
+    assert.match(String(dupCode.body.message || ''), /C-001|占用|冲突/)
+
+    // CSV 错行逐条反馈不伪全导入
+    const csvRes = await api('/courts/import-csv', { body: { rows: [
+      { name: 'CSV正常法院A', level: '中级', externalProvider: 'csv', externalCode: 'CSV-1' },
+      { name: '', level: '基层' },
+      { name: 'CSV重复编码行', externalProvider: 'cn-court', externalCode: 'C-001' },
+    ] } })
+    assert.equal(csvRes.status, 200)
+    assert.equal(csvRes.body.importedCount, 1)
+    assert.equal(csvRes.body.failedCount, 2)
+    assert.deepEqual(csvRes.body.failed.map((f) => f.row), [2, 3], 'CSV 错行应逐条返回行号与原因')
+
+    // 绑定案件并保存 court_name_snapshot；改名+停用后历史快照不重写，新建下拉不含停用法院
+    const savedCase = await api('/workbench/save', { body: { title: '法院快照测试案', party: '甲客户', case_type: 'civil_first', case_status: 'draft', our_role: '原告', amount_cents: 6000000, court: '历史自由文本法院', court_id: court3Id } })
+    assert.equal(savedCase.status, 200)
+    caseAId = savedCase.body.case.id
+    assert.equal(savedCase.body.case.court_id, court3Id)
+    assert.equal(savedCase.body.case.court_name_snapshot, '原新城法院')
+    assert.equal(savedCase.body.case.court_legacy_text, '历史自由文本法院')
+
+    const renamed = await api('/courts/update', { body: { id: court3Id, name: '更名后新城法院' } })
+    assert.equal(renamed.status, 200)
+    assert.equal(renamed.body.name, '更名后新城法院')
+    const afterRename = await api(`/workbench/case?id=${encodeURIComponent(caseAId)}`)
+    assert.equal(afterRename.status, 200)
+    assert.equal(afterRename.body.case.court_name_snapshot, '原新城法院', '改名录名不得重写历史案件名称快照')
+
+    const deact = await api('/courts/deactivate', { body: { id: court3Id, validTo: '2026-12-23' } })
+    assert.equal(deact.status, 200)
+    assert.equal(deact.body.deactivated, true)
+    const selectList = await api('/workbench/courts-select')
+    assert.equal(selectList.status, 200)
+    assert.ok(!selectList.body.courts.some((c) => c.id === court3Id), '停用法院不得出现在新建下拉')
+    const oldStillReadable = await api(`/workbench/case?id=${encodeURIComponent(caseAId)}`)
+    assert.equal(oldStillReadable.status, 200)
+    assert.equal(oldStillReadable.body.case.court_id, court3Id, '旧案仍可读且引用稳定 court_id')
+    console.log('[P12-W11] 1) A0401 courts master data PASS')
+
+    // ── 2) A0353 名称归一与匹配键：集团有限公司 / 集团公司 / 某某（集团）有限公司 / 某某分公司 ──
+    assert.equal(normalizeOrgName('星辰集团有限公司'), '星辰')
+    assert.equal(normalizeOrgName('星辰集团公司'), '星辰')
+    assert.equal(normalizeOrgName('某某（集团）有限公司'), '某某')
+    assert.equal(normalizeOrgName('某某分公司'), '某某分公司', '分公司停剥守卫保留')
+    assert.equal(matchKey('ＡＢＣ（集团）－有限公司！'), 'abc集团有限公司')
+    const keysWithFormer = nameMatchKeys('星辰科技新名', ['星辰旧称'])
+    assert.ok(keysWithFormer.has(matchKey('星辰科技新名')))
+    assert.ok(keysWithFormer.has(matchKey('星辰旧称')))
+    const probes = buildNameProbes('ＡＢＣ（集团）有限公司')
+    assert.ok(probes.includes(matchKey('ＡＢＣ（集团）有限公司')), 'buildNameProbes 末尾追加 matchKey')
+    console.log('[P12-W11] 2) A0353 name normalization & matchKey PASS')
+
+    // ── 3) A0358 + A0435 全所跨案利冲扫描 + 隔离掩码 + 永久 override 留痕 + NEED_INFO→DIFFERENT 双历史 ──
+    const cliFormer = await api('/clients', { body: { name: '华远新科技有限公司', profile: { entityType: 'company', creditCode: '91310000MA1234567X', formerNames: ['华远老字号'], relatedNames: ['华远关联企业'] } } })
+    assert.equal(cliFormer.status, 200)
+    const cliSameNameDiffId = await api('/clients', { body: { name: '同名测试主体有限公司', profile: { entityType: 'company', creditCode: '91110000DIFF000001' } } })
+    assert.equal(cliSameNameDiffId.status, 200)
+
+    const activeCase = await api('/cases', { body: { title: '在办扫描案', party: '华远新科技有限公司', owner: '张三' } })
+    const archCase = await api('/cases', { body: { title: '归档扫描案', party: '归档委托人', owner: '李四' } })
+    const isoCase = await api('/cases', { body: { title: '隔离机密案', party: '隔离秘密主体', owner: '王五' } })
+    const activeCaseId = activeCase.body.id
+    const archCaseId = archCase.body.id
+    const isoCaseId = isoCase.body.id
+
+    await api('/parties/add', { body: { caseId: activeCaseId, name: '华远新科技有限公司', role: 'CLIENT', clientId: cliFormer.body.id } })
+    await api('/parties/add', { body: { caseId: archCaseId, name: '华远新科技有限公司', role: 'CLIENT', clientId: cliFormer.body.id } })
+    await api('/parties/add', { body: { caseId: isoCaseId, name: '华远新科技有限公司', role: 'CLIENT', clientId: cliFormer.body.id } })
+    await api('/parties/add', { body: { caseId: activeCaseId, name: '同名测试主体有限公司', role: 'CLIENT', clientId: cliSameNameDiffId.body.id } })
+    await api('/workbench/save', { body: { id: archCaseId, expectedRevision: (await api(`/workbench/case?id=${archCaseId}`)).body.case.revision, title: '归档扫描案', party: '归档委托人', case_type: 'civil_first', case_status: 'archived', our_role: '原告', amount_cents: 0 } })
+
+    const scanAll = await api('/conflicts/scan', { body: {
+      scope: 'all',
+      isolatedCaseIds: [isoCaseId],
+      queries: [
+        { name: '华远老字号', role: 'OPPOSING_PARTY', creditCode: '91310000MA1234567X' },
+        { name: '华远老字号', role: 'CLIENT' },
+        { name: '华远关联企业', role: 'OPPOSING_PARTY' },
+        { name: '同名测试主体有限公司', role: 'OPPOSING_PARTY', creditCode: '91110000DIFF999999' },
+      ],
+    } })
+    assert.equal(scanAll.status, 200)
+    assert.equal(scanAll.body.authority_status, 'UNKNOWN', 'authority_status 恒 UNKNOWN')
+    assert.ok(scanAll.body.maskedHitCount >= 1, '隔离案命中应对外 masked+计数')
+    assert.ok(scanAll.body.maskedHits.every((m) => m.masked === true && !m.caseId && !m.name), '隔离命中不得泄露 caseId/name 明细')
+    assert.ok(!scanAll.body.hits.some((h) => h.caseId === isoCaseId), '未授权结果不得含隔离案明细')
+    assert.ok(scanAll.body.hits.some((h) => h.caseId === archCaseId), 'scope=all 必须扫描归档案')
+    assert.ok(scanAll.body.hits.some((h) => h.hitBasis === 'credit_code' && h.identity === 'same' && h.conflictKind === 'direct'), '信用代码直接冲突准确')
+    assert.ok(scanAll.body.hits.some((h) => h.conflictKind === 'related'), '关联方命中标 related')
+    assert.ok(scanAll.body.hits.some((h) => h.conflictKind === 'none' && h.severity === 'LOW'), '同角色仅历史提示')
+    assert.ok(scanAll.body.hits.some((h) => h.name === '同名测试主体有限公司' && h.identity === 'different'), '同名异证件不得误判为同一主体')
+    scanCheckId = scanAll.body.check.id
+
+    const scanActive = await api('/conflicts/scan', { body: { scope: 'active', isolatedCaseIds: [isoCaseId], queries: [{ name: '华远老字号', role: 'OPPOSING_PARTY' }] } })
+    assert.equal(scanActive.status, 200)
+    assert.ok(!scanActive.body.hits.some((h) => h.caseId === archCaseId), 'scope=active 排除归档案')
+
+    // override 缺署名/理由 400
+    const badOverride = await api('/conflicts/resolve', { body: { id: scanCheckId, conclusion: 'DIFFERENT', note: '', reviewer: '', expectedRevision: 1 } })
+    assert.equal(badOverride.status, 400, 'override 缺署名/理由必须拒绝')
+
+    // 一轮 NEED_INFO → 二轮 DIFFERENT，两次原记录永久可读
+    const r1 = await api('/conflicts/resolve', { body: { id: scanCheckId, conclusion: 'NEED_INFO', note: '待补充工商档案', reviewer: '复核律师A', expectedRevision: 1 } })
+    assert.equal(r1.status, 200)
+    assert.equal(r1.body.status, 'open')
+    const r2 = await api('/conflicts/resolve', { body: { id: scanCheckId, conclusion: 'DIFFERENT', note: '核实为不同主体', reviewer: '合伙人B', expectedRevision: 2 } })
+    assert.equal(r2.status, 200)
+    assert.equal(r2.body.status, 'resolved')
+    assert.equal(r2.body.hitDetail.review.conclusion, 'DIFFERENT')
+    assert.equal(r2.body.hitDetail.authority_status, 'UNKNOWN')
+
+    const auditRows = await api(`/audit-events?subject=${encodeURIComponent(scanCheckId)}&limit=50`)
+    const overrides = (auditRows.body.events || auditRows.body.items || []).filter((e) => e.kind === 'conflict.override-record')
+    assert.ok(overrides.length >= 2, 'NEED_INFO 与 DIFFERENT 两次 override 永久留痕可查')
+    const conclusions = overrides.map((e) => (e.payload || JSON.parse(e.payload_json || '{}')).conclusion)
+    assert.ok(conclusions.includes('NEED_INFO') && conclusions.includes('DIFFERENT'))
+    console.log('[P12-W11] 3) A0358/A0435 firm conflict scan, masking & override trail PASS')
+
+    // ── 4) A0352 公司共享档案：同名不同注册号隔离复用、CAS 409、profile.meta 逐键合并保留联系方式 ──
+    assert.ok(['industry', 'products', 'scale', 'regions', 'regulation', 'riskPosture', 'keyIssues', 'keyContact', 'supplier'].every((k) => CLIENT_PROFILE_FIELDS.some((f) => f.key === k)))
+    const comp1 = await api('/clients', { body: { name: '同名公司', contact: '010-88888888', profile: { regNo: 'REG-1', industry: '科技', regions: '华东', riskPosture: '稳健', meta: { industry: { source: '工商年报', verifiedOn: '2026-12-01' } } } } })
+    const comp2 = await api('/clients', { body: { name: '同名公司', contact: '021-99999999', profile: { regNo: 'REG-2' } } })
+    const f1 = await api(`/clients/facts?id=${comp1.body.id}`)
+    const f2 = await api(`/clients/facts?id=${comp2.body.id}`)
+    assert.equal(f1.body.facts.profile.industry, '科技')
+    assert.equal(f2.body.facts.profile.industry, undefined, '第二客户不得复用同名第一客户已填事实')
+    assert.ok(f2.body.facts.missingKeys.includes('industry'))
+
+    // 并发 CAS：一个成功，一个 409，meta 浅合并且不丢联系方式
+    const rev1 = comp1.body.revision
+    const winUpdate = await api('/clients/update', { body: { id: comp1.body.id, expectedRevision: rev1, profile: { regions: '全国', meta: { regions: { source: '客户确认', verifiedOn: '2026-12-23' } } } } })
+    assert.equal(winUpdate.status, 200)
+    assert.equal(winUpdate.body.contact, '010-88888888', '联系方式不得丢失')
+    assert.equal(winUpdate.body.profile.meta.industry.source, '工商年报', 'meta 逐键合并不得覆盖旧键')
+    assert.equal(winUpdate.body.profile.meta.regions.source, '客户确认')
+    const loseUpdate = await api('/clients/update', { body: { id: comp1.body.id, expectedRevision: rev1, profile: { riskPosture: '激进' } } })
+    assert.equal(loseUpdate.status, 409, '过期 expectedRevision 应触 CAS 409')
+    console.log('[P12-W11] 4) A0352 shared company profile & CAS 409 PASS')
+
+    // ── 5) A0351 跨案联系人检索：30 案 60 条联系人、同名两法院分行、queryCount<=3、排除 trash/archived/隔离 ──
+    const judgeClient = await api('/clients', { body: { name: '张法官测试', contact: '13800001111' } })
+    const trashCaseRes = await api('/cases', { body: { title: '回收站排除案', party: '甲' } })
+    const trashId = trashCaseRes.body.id
+    await api('/parties/add', { body: { caseId: trashId, name: '张法官测试', role: 'THIRD_PARTY', clientId: judgeClient.body.id } })
+    const trashed = await api('/cases/delete', { body: { id: trashId, expectedRevision: 1 } })
+    assert.equal(trashed.status, 200, '回收站删除应成功')
+
+    const courtAIds = []
+    for (let i = 0; i < 30; i++) {
+      const cc = await api('/workbench/save', { body: { title: `检索案${i}`, party: `客户${i}`, case_type: 'civil_first', case_status: 'draft', our_role: '原告', amount_cents: 0, court: i < 20 ? '甲市中院' : '乙市中院' } })
+      const cid = cc.body.case.id
+      if (i < 20) courtAIds.push(cid)
+      await api('/parties/add', { body: { caseId: cid, name: '张法官测试', role: i % 2 === 0 ? 'THIRD_PARTY' : 'OPPOSING_PARTY', clientId: judgeClient.body.id } })
+      await api('/parties/add', { body: { caseId: cid, name: `其他主体${i}`, role: 'CLIENT' } })
+    }
+    const isoSearchId = courtAIds[0]
+    const searchRes = await api(`/clients/cross-case-search?q=${encodeURIComponent('张法官测试')}&isolatedCaseId=${encodeURIComponent(isoSearchId)}`)
+    assert.equal(searchRes.status, 200)
+    assert.ok(searchRes.body.queryCount <= 3, `跨案查询批次数必须 ≤3，实际 ${searchRes.body.queryCount}`)
+    assert.ok(searchRes.body.groups.length >= 2, '同名不同机关/角色应分行')
+    const allReturnedIds = searchRes.body.groups.flatMap((g) => g.caseIds)
+    assert.ok(!allReturnedIds.includes(trashId), 'trash 案不得计入')
+    assert.ok(!allReturnedIds.includes(isoSearchId), '隔离案不得计入')
+    assert.ok(!allReturnedIds.includes(archCaseId), '归档案不得计入')
+    const sampleGroup = searchRes.body.groups[0]
+    assert.equal(sampleGroup.count, new Set(sampleGroup.caseIds).size)
+    assert.equal(sampleGroup.latest.contact, '13800001111')
+    assert.ok(sampleGroup.latest.sourceCaseId && sampleGroup.latest.sourcePartyId)
+    console.log('[P12-W11] 5) A0351 cross-case contact search (30 cases, batch<=3) PASS')
+
+    // ── 6) A0468 供应商台账：并存角色、非客户供应商不自动算委托客户、联系人 CRUD/CAS、跨 workspace 拒绝、长 TLD、多币种统计 ──
+    const v1 = await api('/clients', { body: { name: '律所翻译供应商', profile: { category: 'supplier', supplier: 'supplier', workspaceId: 'ws-a', email: 'ops@translation.consulting' } } })
+    assert.equal(v1.status, 200, '长 TLD 邮箱 .consulting 不得被误拒')
+    vendor1Id = v1.body.id
+    const v2 = await api('/clients', { body: { name: '既是客户又是供应商', profile: { category: 'supplier', supplier: 'supplier', email: 'billing@partner.lawyer' } } })
+    assert.equal(v2.status, 200, '长 TLD 邮箱 .lawyer 不得被误拒')
+    await api('/parties/add', { body: { caseId: activeCaseId, name: '既是客户又是供应商', role: 'CLIENT', clientId: v2.body.id } })
+
+    const vendorsList = await api('/vendors')
+    assert.equal(vendorsList.status, 200)
+    const lv1 = vendorsList.body.vendors.find((v) => v.id === vendor1Id)
+    const lv2 = vendorsList.body.vendors.find((v) => v.id === v2.body.id)
+    assert.equal(lv1.isRetainedClient, false, '非客户供应商不得自动算受委托客户')
+    assert.equal(lv2.isRetainedClient, true, 'supplier 与 CLIENT 角色可并存')
+
+    // 联系人 CRUD + 跨 workspace 拒绝 + CAS 409
+    const badWs = await api('/vendors/contacts', { body: { clientId: vendor1Id, workspaceId: 'ws-b', name: '越权联系人' } })
+    assert.equal(badWs.status, 403, '跨 workspace 挂接必须拒绝')
+    const vc1 = await api('/vendors/contacts', { body: { clientId: vendor1Id, workspaceId: 'ws-a', name: '对接人甲', position: '总监', email: 'a@firm.consulting', phone: '13900001111' } })
+    assert.equal(vc1.status, 200)
+    const vcUp = await api('/vendors/contacts/update', { body: { id: vc1.body.contact.id, expectedRevision: 1, position: '副总裁' } })
+    assert.equal(vcUp.status, 200)
+    assert.equal(vcUp.body.contact.revision, 2)
+    const vcCas = await api('/vendors/contacts/update', { body: { id: vc1.body.contact.id, expectedRevision: 1, position: '过期修改' } })
+    assert.equal(vcCas.status, 409)
+    const vcDel = await api('/vendors/contacts/delete', { body: { id: vc1.body.contact.id } })
+    assert.equal(vcDel.body.deleted, true)
+
+    // 多币种统计：CNY100 + USD200 分开显示，不得出现 300 无币种总额；修订建议不当待审批
+    const stats = await api('/vendors/stats', { body: {
+      amounts: [{ currency: 'CNY', amount: 100 }, { currency: 'USD', amount: 200 }, { currency: '', amount: 50 }],
+      reviews: [{ status: 'pending', kind: 'approval' }, { status: 'pending', kind: 'suggestion' }, { status: 'done', kind: 'approval' }],
+      documentCount: 2,
+    } })
+    assert.equal(stats.status, 200)
+    assert.equal(stats.body.amountsByCurrency.CNY, 100)
+    assert.equal(stats.body.amountsByCurrency.USD, 200)
+    assert.equal(stats.body.amountsByCurrency.UNKNOWN, 50)
+    assert.equal(stats.body.pendingReviewCount, 1, '修订建议不得计入待审批数')
+    assert.equal(stats.body.totalAmount, undefined, '禁止产出无币种混加总额 300')
+    console.log('[P12-W11] 6) A0468 vendors, contacts, long TLD & multi-currency stats PASS')
+
+    // ── 7) UI 构建产物锚点校验 ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    for (const anchor of ['data-courts-admin-panel', 'data-conflict-scan-panel', 'data-client-profile-extra-fields', 'data-cross-case-contact-search', 'data-vendors-panel']) {
+      assert.ok(bundle.includes(anchor), `client bundle 缺少 ${anchor}`)
+    }
+    console.log('[P12-W11] 7) client bundle anchors PASS')
+    // ── 8) 重启恢复：重开隔离库验证法院名录/核查记录/供应商统计持久化一致 ──
+    await rig.reopen()
+    const reopenCourts = await api('/courts?includeDeactivated=1')
+    assert.equal(reopenCourts.status, 200)
+    assert.ok(reopenCourts.body.courts.some((c) => c.id === court1Id), '法院名录重启恢复一致')
+    assert.ok(reopenCourts.body.courts.some((c) => c.id === court3Id && c.deactivated === true), '停用状态重启恢复一致')
+    const reopenCheck = await api(`/conflicts/item?id=${encodeURIComponent(scanCheckId)}`)
+    assert.equal(reopenCheck.status, 200)
+    assert.equal(reopenCheck.body.check.status, 'resolved', '核查处置记录重启恢复一致')
+    const reopenVendors = await api('/vendors')
+    assert.equal(reopenVendors.status, 200)
+    assert.ok(reopenVendors.body.vendors.some((v) => v.id === vendor1Id), '供应商台账重启恢复一致')
+    console.log('[P12-W11] 8) restart recovery PASS')
+    console.log('P12-W11 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

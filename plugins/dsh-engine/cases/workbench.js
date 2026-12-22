@@ -120,6 +120,9 @@ function validate(input) {
     if (!kinds.length || kinds.some((kind) => !['review', 'hearing', 'deadline'].includes(kind))) throw invalid('声明应有节点只允许 review/hearing/deadline，逗号分隔；不适用请改填不适用理由')
   }
   if (input.case_status === 'closed' && !input.closed_on) throw invalid('结案请填写结案日期')
+  for (const key of ['court_id', 'court_name_snapshot', 'court_legacy_text']) {
+    if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string') throw invalid(`案件字段 ${key} 必须是文本`)
+  }
 }
 
 export function createCaseWorkbench(cases, clients) {
@@ -229,6 +232,12 @@ export function createCaseWorkbench(cases, clients) {
     save(input) {
       validate(input)
       if (input.id && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)) throw invalid('编辑案件必须携带读取时的版本号')
+      if (typeof input.court_id === 'string' && input.court_id.trim()) {
+        const hasCourts = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courts'").get()
+        if (!hasCourts || !db.prepare('SELECT 1 FROM courts WHERE id=?').get(input.court_id.trim())) {
+          throw invalid(`指定法院主数据不存在：${input.court_id.trim()}`)
+        }
+      }
       const isNew = !input.id
       const write = () => {
         const current = isNew ? undefined : cases.get(input.id)
@@ -241,9 +250,20 @@ export function createCaseWorkbench(cases, clients) {
         const check = sameIntake ? null : gate(input)
         const row = isNew ? cases.create({ title: input.title.trim(), party: input.party.trim(), caseNo: input.caseNo || null, owner: input.owner || null }) : current
         if (!row) throw new NamedApiError('not_found', '案件不存在', 404)
-        db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')},updated_at=?,revision=revision+? WHERE id=?`)
+        const courtCols = new Set(db.prepare('PRAGMA table_info(cases)').all().map((col) => col.name))
+        const hasCourtMasterCols = courtCols.has('court_id') && courtCols.has('court_name_snapshot') && courtCols.has('court_legacy_text')
+        const courtIdVal = typeof input.court_id === 'string' ? input.court_id.trim() : (current?.court_id ?? '')
+        let courtSnapshotVal = typeof input.court_name_snapshot === 'string' ? input.court_name_snapshot.trim() : (current?.court_name_snapshot ?? '')
+        if (courtIdVal && !courtSnapshotVal) {
+          const courtRow = db.prepare('SELECT name FROM courts WHERE id=?').get(courtIdVal)
+          if (courtRow) courtSnapshotVal = courtRow.name
+        }
+        const courtLegacyVal = typeof input.court_legacy_text === 'string' ? input.court_legacy_text : (current?.court_legacy_text ?? (input.court || current?.court || ''))
+        db.prepare(`UPDATE cases SET title=?,party=?,case_no=?,owner=?,${Object.keys(CASE_COLUMNS).map((k) => `${k}=?`).join(',')}${hasCourtMasterCols ? ',court_id=?,court_name_snapshot=?,court_legacy_text=?' : ''},updated_at=?,revision=revision+? WHERE id=?`)
           .run(input.title.trim(), input.party.trim(), input.caseNo || null, input.owner || null,
-            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'agency_fee_cents' ? current?.agency_fee_cents ?? '' : k === 'amount_cents' ? 0 : '')), Date.now(), isNew ? 0 : 1, row.id)
+            ...Object.keys(CASE_COLUMNS).map((k) => input[k] ?? (k === 'agency_fee_cents' ? current?.agency_fee_cents ?? '' : k === 'amount_cents' ? 0 : '')),
+            ...(hasCourtMasterCols ? [courtIdVal, courtSnapshotVal, courtLegacyVal] : []),
+            Date.now(), isNew ? 0 : 1, row.id)
         const applied=!isNew&&(db.prepare("SELECT id FROM case_stage_events WHERE case_id=? AND template_key LIKE ? LIMIT 1").get(row.id,input.case_type+':%')||db.prepare("SELECT id FROM audit_events WHERE subject=? AND kind IN ('case.workbench.create','case.workbench.update') AND json_extract(payload_json,'$.procedure')=? LIMIT 1").get(row.id,input.case_type))
         if ((isNew || current.case_type !== input.case_type)&&!applied) {
           const insert = db.prepare("INSERT INTO case_stage_events(id,case_id,name,status,due_date,completed_at,created_at,position,template_key) VALUES(?,?,?,'open',NULL,NULL,?,?,?) ON CONFLICT(case_id,template_key) WHERE template_key<>'' DO NOTHING")
@@ -258,7 +278,9 @@ export function createCaseWorkbench(cases, clients) {
         else db.prepare('DELETE FROM case_parties WHERE id=? AND case_id=?').run(`party_opponent_${row.id}`, row.id)
         cases.appendAudit(isNew ? 'case.workbench.create' : 'case.workbench.update', row.id, {
           procedure: input.case_type, conflictCheck: check?.id ?? null, professionalReview: input.conflictReviewed === true,
-          reviewReason: input.conflictReason || '', deadlineRulesApplied: false,
+          reviewReason: input.conflictReason || '',
+          ...(input.conflictReviewed === true ? { reviewSource: 'detailed-record', conflictCheckId: check?.id ?? null } : {}),
+          deadlineRulesApplied: false,
           caseStatus:input.case_status,openedOn:input.opened_on||'',closedOn:input.closed_on||'',
           ...(current?{previousCaseStatus:current.case_status,previousClosedOn:current.closed_on}:{}),
           ...(current && (current.party !== input.party.trim() || current.opponent !== (input.opponent || ''))
@@ -354,6 +376,13 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles }) {
     },
   }))
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
+  // P12-W11（A0401）：新建案件默认法院下拉只列 deactivated=0 的名录记录。
+  route('/courts-select', ['GET', 'HEAD'], () => {
+    const hasCourts = cases.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courts'").get()
+    if (!hasCourts) return { courts: [] }
+    const rows = cases.db.prepare('SELECT id, name, level, court_kind FROM courts WHERE deactivated = 0 ORDER BY name ASC, id ASC').all()
+    return { courts: rows.map((r) => ({ id: r.id, name: r.name, level: r.level, kind: r.court_kind })) }
+  })
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
     const lifecycleRaw = q.get('lifecycle') || ''

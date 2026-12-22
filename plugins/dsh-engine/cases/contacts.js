@@ -87,6 +87,80 @@ export function mountContacts(ctx,{cases,clients}) {
     const body=format==='json'?JSON.stringify(records,null,2):'\ufeff'+[header,...records.map(row=>[row.id,row.name,row.contact,row.note,...CLIENT_PROFILE_FIELDS.map(field=>row.profile[field.key]??''),row.revision,new Date(row.createdAt).toISOString(),new Date(row.updatedAt).toISOString()])].map(row=>row.map(cell).join(',')).join('\r\n')
     return{filename:'当事人档案.'+format,contentType:format==='csv'?'text/csv;charset=utf-8':'application/json;charset=utf-8',base64:Buffer.from(body,'utf8').toString('base64'),count:records.length,format}
   })
+  // P12-W11（A0351）：案件工作人员联系方式跨案聚合检索（两批 SQL + 可选隔离过滤；查询批次数恒 ≤3，不随行数增长）。
+  // 来源语义：element-templatesHybridSystem contact_service.py:136 search_contacts_public 两批查询（只引用设计，未复制源码）。
+  const crossCaseSearch=(rawQuery,allowed,isolatedCaseIds=[])=>{
+    const q=String(rawQuery??'').trim()
+    if(!q)return{groups:[],total:0,queryCount:0,scope:'visible_non_trash_non_archived'}
+    const escaped=q.replace(/\\/g,'\\\\').replace(/%/g,'\\%').replace(/_/g,'\\_')
+    const like='%'+escaped+'%'
+    const isolated=new Set(Array.isArray(isolatedCaseIds)?isolatedCaseIds.map(String).filter(Boolean):[])
+    const filters=["c.deleted_at=''", "c.lifecycle<>'trash'", "c.case_status<>'archived'", "p.name LIKE ? ESCAPE '\\'"]
+    const params=[like]
+    if(allowed){
+      const allowIds=[...allowed.ids].filter(id=>!isolated.has(id))
+      if(!allowIds.length)return{groups:[],total:0,queryCount:0,scope:'acl_and_non_isolated'}
+      filters.push(`c.id IN (${allowIds.map(()=>'?').join(',')})`)
+      params.push(...allowIds)
+    }else if(isolated.size){
+      const isoIds=[...isolated]
+      filters.push(`c.id NOT IN (${isoIds.map(()=>'?').join(',')})`)
+      params.push(...isoIds)
+    }
+    const whereSql=filters.join(' AND ')
+    const agencyExpr="COALESCE(NULLIF(c.court,''),p.role)"
+    let queryCount=0
+    // 批 1：按 (机关, 角色, 姓名) 聚合出现次数、去重 caseIds、每组最新登记 rowid。
+    const aggRows=cases.db.prepare(
+      `SELECT ${agencyExpr} AS agency, p.role AS role, p.name AS name, COUNT(*) AS n, GROUP_CONCAT(DISTINCT p.case_id) AS caseIds, MAX(p.rowid) AS latestRowId FROM case_parties p JOIN cases c ON c.id=p.case_id WHERE ${whereSql} GROUP BY ${agencyExpr}, p.role, p.name ORDER BY n DESC, p.name ASC, agency ASC`
+    ).all(...params)
+    queryCount++
+    if(!aggRows.length)return{groups:[],total:0,queryCount,scope:isolated.size?'non_trash_non_archived_non_isolated':'non_trash_non_archived'}
+    // 批 2：按组取最新当事人记录详情（含 sourceCaseId / sourcePartyId / client_id）。
+    const latestIds=aggRows.map(r=>Number(r.latestRowId)).filter(Number.isSafeInteger)
+    const latestRows=cases.db.prepare(
+      `SELECT p.rowid AS rid, p.id AS partyId, p.case_id AS caseId, p.client_id AS clientId, p.client_name AS clientName FROM case_parties p WHERE p.rowid IN (${latestIds.map(()=>'?').join(',')})`
+    ).all(...latestIds)
+    queryCount++
+    const latestByRid=new Map(latestRows.map(r=>[Number(r.rid),r]))
+    // 批 3（按需）：批量读取已关联 client 的 contact 字段，避免 N+1。
+    const clientIds=[...new Set(latestRows.map(r=>String(r.clientId||'')).filter(Boolean))]
+    const contactByClient=new Map()
+    if(clientIds.length){
+      const cRows=clients.db.prepare(
+        `SELECT id, contact, profile_json FROM client WHERE id IN (${clientIds.map(()=>'?').join(',')})`
+      ).all(...clientIds)
+      queryCount++
+      for(const cr of cRows){
+        let phone=''
+        try{phone=String(JSON.parse(cr.profile_json||'{}').phone||'')}catch{phone=''}
+        contactByClient.set(cr.id,String(cr.contact||phone||''))
+      }
+    }
+    const groups=aggRows.map(row=>{
+      const latest=latestByRid.get(Number(row.latestRowId))||{}
+      const caseIds=String(row.caseIds||'').split(',').filter(Boolean)
+      return{
+        agency:row.agency,
+        role:row.role,
+        name:row.name,
+        count:Number(row.n),
+        caseIds,
+        latest:{
+          contact:latest.clientId?(contactByClient.get(latest.clientId)||''):'',
+          sourceCaseId:latest.caseId||caseIds[0]||'',
+          sourcePartyId:latest.partyId||'',
+        },
+      }
+    })
+    return{groups,total:groups.length,queryCount,scope:isolated.size?'non_trash_non_archived_non_isolated':'non_trash_non_archived'}
+  }
+  route('cross-case-search',['GET','HEAD'],async request=>{
+    const params=new URL(request.url).searchParams
+    const q=params.get('q')||''
+    const isolated=params.getAll('isolatedCaseId').flatMap(v=>v.split(',')).map(v=>v.trim()).filter(Boolean)
+    return crossCaseSearch(q,await scope(request),isolated)
+  })
   // P13-W18（K0177）文本解析预览：纯函数、不落库、不调模型；残缺字段不补造不猜测。
   const parsePartyBlocks=text=>String(text).split(/\n\s*\n/).map(block=>block.trim()).filter(Boolean).map(block=>{
     const fields={}

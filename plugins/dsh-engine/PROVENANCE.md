@@ -6027,3 +6027,17 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **response-schema（AGPL-3.0）**：仅参考行为规格（未复制源码），防自嵌套/保留策略/interrupted 恢复落入 `backup.js` 与 `backup-worker.py`。
 - **自有接线**：`backup.js`、`backup-worker.py`、`backup-sync.js`、`backup-schedule.js`、`sync.js`、`transfers.js`、`workspace/index.js`（含 `POST /intake/batch-paths` 仅路径控制面，`A0997`）、`workspace/package.json`、`workspace/client/workspace-client.js` 与重建产物 `workspace/client/index.js`。
 - **未验证边界**：`A0997` 远程对象存储直传会话（不在本轮施工）、真实 WebDAV/OSS/远端服务联调、真机 Electron `safeStorage` 与端到端 UI 启停打开、历史 `workspace/video` 9-slot concat 夹具及 AGPL-3.0 / UNLICENSED 发布授权复核均如实标 `NOT_RUN`。
+## P12-W11 全所主数据与利冲：法院名录·跨案扫描·留痕 override·名称归一·公司档案·联系人检索·供应商台账（2026-12-23）
+
+- 角色与成员：A0401（主项）、A0351、A0352、A0353、A0358、A0435、A0468（并入差异）；共享组 P12，拥有者 cases。
+- 来源与许可（按业主口径 #60，原件/全文 LICENSE 如实保留，**不得重新标注为 MIT**）：
+  - **court-directory-org**（**AGPL-3.0**）：`CourtService.java` 原件副本及仓库根 `LICENSE.txt`、`SOURCE.md` 留存于 `plugins/dsh-engine/cases/upstream/court-directory-courts/`；转写适配为 `plugins/dsh-engine/cases/courts.js`（`courts` / `court_scopes` 两表、职能 `function` 与地域 `territory` 分字段、`source_note` 缺省 `UNKNOWN`、停用不删行、改名不重写历史 `court_name_snapshot`、CSV 错行逐条反馈、无 `byClaimValue` 金额自动分界）。
+  - **response-schema**（**AGPL-3.0**）：`vendor.ex` 原件副本及仓库根 `LICENSE.md`（逐字节复制为 `LICENSE.txt`）、`SOURCE.md` 留存于 `plugins/dsh-engine/cases/upstream/response-schema-vendors/`；字段面与供应商联系人 CRUD 语义并入 `plugins/dsh-engine/cases/registry.js` `ClientsBookStore`（`profile.category='supplier'` 与 `vendor_contacts` 表，按币种分组统计、长 TLD 邮箱不误拒、不另建独立供应商主体库）。
+  - **diligence**（**Apache-2.0**）：`_log.yaml`、`company-profile-template.md` 原件副本及 `LICENSE.txt`、`SOURCE.md` 留存于 `plugins/dsh-engine/cases/upstream/cfl-conflicts/`；override 永久留痕语义（`conflict.override-record` 审计事件、`authorityStatus:'UNKNOWN'`）与公司档案扩展字段（含 `profile.meta` 逐键浅合并与 `getFacts(clientId)`）接入 `plugins/dsh-engine/cases/registry.js` 与 `workbench.js`。
+  - **vendor-registry / law-review-local**（**MIT**，仅引用设计、未复制源码）：参考 `app/cases/conflicts.py` 的 `match_key`（NFKC + 去标点空白小写）与 `_keys(name, former_names)` 语义，在 `registry.js` 新增 `matchKey`、`nameMatchKeys` 与 `scanFirmConflicts`。
+  - **element-templatesHybridSystem**（**MIT**，仅引用设计、未复制源码）：参考 `backend/apps/contacts/services/contact_service.py:136` `search_contacts_public` 两批查询语义，在 `contacts.js` 新增 `crossCaseSearch` 与 `GET /clients/cross-case-search`（查询批次数恒 ≤3，排除 `trash`/`archived`/隔离案件）。
+- 本包改动文件：
+  - 新增：`plugins/dsh-engine/cases/courts.js`、`plugins/dsh-engine/cases/upstream/{court-directory-courts,response-schema-vendors,cfl-conflicts}/**`
+  - 修改：`plugins/dsh-engine/cases/registry.js`、`plugins/dsh-engine/cases/contacts.js`、`plugins/dsh-engine/cases/workbench.js`、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`、`probes/absorb-P12.suite.mjs`
+  - 生成物：`plugins/dsh-engine/cases/client/cases-client.js`（经 `build-dsh-client.mjs` 重建，React external）
+- 未验证边界：真实 Electron/EXE 界面五面板走查、历史 9-slot concat / TSX CSS 夹具、真实团队多人 ACL 联调按实际条件如实保留 `NOT_RUN`。
