@@ -5764,3 +5764,21 @@ modify_existing（无新增第三方复制）：`docs/export-manifest.js`（新�
 - 许可义务：`packaging/assets-src/skills/due_diligence/references/LICENSE.txt`（Apache-2.0）与 `SOURCE.md` 已同步登记；未改动 `THIRD-PARTY-NOTICES.md`。
 - 其他修改：`plugins/dsh-engine/docs/evidence-export.js`（追加只读 `mountEvidenceExport`）、`plugins/dsh-engine/cases/index.js`（挂载 `mountClosingChecklist`/`mountArchive` 与 `pdfRun`）、`plugins/dsh-engine/cases/package.json`（`files` 加 `archive.js`）、`plugins/dsh-engine/cases/client/cases-client-source.js`（追加 `ArchivePanel`/`ClosingPanel`）及构建产物 `plugins/dsh-engine/cases/client/cases-client.js`、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W09', ...)`）。
 - 边界与未验项：律师委托（retainer）归档与企业交易义务（A0022）分离；监督卡/A4/合订不删改原件；规则仅存 JSON 不 eval 不自动外发；余量提示非 CPM 关键路径算法；跨组 `docs/index.js` 未修改（沿施工单跨组建议留 P03 组合并时挂载一行）。真实 Electron/EXE 端到端与 `build:renderer` 整包构建 NOT_RUN。
+
+## P14-W58 合同审查签核与和解闸：升级审批路由、双路径签核记录、和解接受闸与组合陈旧异常（A0095 主项＋A0270/A0703 并入差异；2026-12-23）
+
+* A0095（升级审批路由）：取复制原件自 diligence（commit 4a6c651889c97cc9140580363c73e0eb17379c2b / 20261206_克隆，Apache-2.0，不得标为 MIT）：commercial-legal/skills/escalation-flagger/SKILL.md → packaging/assets-src/skills/cfl-work-methods/references/escalation-flagger-source.md（原文逐字节复制）。产品代码落在 plugins/dsh-engine/cases/contract-reviews.js（
+onlit_reviews 增列 escalations_json/signoffs_json/policy_revision；五步矩阵路由 
+outeEscalationIssue、createEscalation、updateEscalationStatus、POST /reviews/escalations；缺失矩阵或阈值返回 escalation_matrix_incomplete/
+eedsConfig:true 不编 GC 姓名；草稿不发送，缺凭据或断网保持 drafted）。
+* A0270（signoff gate + 双路径签核）：**只引用文件**参照 ms-word-addin（Apache-2.0，零代码复制）：src/features/review/SignoffGate.tsx、src/api/approvals.ts、src/lib/governance.ts。产品代码落在 plugins/dsh-engine/cases/contract-reviews.js（createSignoff、erifySignoff、POST /reviews/signoffs、POST /reviews/signoffs/verify；自述恒标 ttested_unverified，403 保持拒绝不洗白，接通组织权限返回 verified role 才标 uthority_verified，原件升版标 stale:true/旧版本，无机构审批配置不阻断本地编辑与导出）及 plugins/dsh-engine/docs/docx-metadata.js（新增导出 SIGNOFF_NS/SIGNOFF_PART/SIGNOFF_AUTHORITY_STATUSES/signoffToXml/signoffFromXml/embedSignoffMeta/
+eadSignoffMeta，按主审集中令不设文件头来源声明；复用既有 flate 字节流面，明文标 ttested_unverified 且 isIdentityRoot:false）。
+* A0703（和解接受闸与组合陈旧异常）及 A1086 资产面：取复制原件自 diligence（Apache-2.0，同目录保留 LICENSE.txt）：litigation-legal/skills/matter-update/SKILL.md → 
+eferences/matter-update-source.md、litigation-legal/skills/portfolio-status/SKILL.md → 
+eferences/portfolio-status-source.md、litigation-legal/matters/_log.yaml → 
+eferences/portfolio-log-source.yaml（静态模板不执行）、employment-legal/skills/termination-review/SKILL.md → 
+eferences/termination-review-source.md、employment-legal/CLAUDE.md → 
+eferences/employment-practice-CLAUDE.md。产品代码落在 plugins/dsh-engine/cases/nonlit.js（
+onlit_projects 增列 settlement_offers_json/settlement_acceptances_json/stale_flag/stale_since/last_update_reason/matter_history_json；mountNonlit 暴露 ccess；新增 POST /matters/offer、/matters/acceptance、/matters/stale；记 offer 不自动结案，非律师接受触发一页摘要授权闸，30 天未更新标 stale 清除后历史保留 stale_since）。
+* 客户端面：plugins/dsh-engine/cases/client/cases-client-source.js 追加导出 ReviewSignoffPanel、MatterGatePanel，经 packaging/scripts/build-dsh-client.mjs 重建 cases-client.js（React 保持宿主 external，单 factory）。
+* 技能入口：packaging/assets-src/skills/cfl-work-methods/SKILL.md 与 SOURCE.md 同步追加来源、组合章节与法域边界声明（不默认执行 DSAR 或美国特权流程）。

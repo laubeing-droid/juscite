@@ -29595,9 +29595,11 @@ __export(cases_client_source_exports, {
   EvidenceConfirmDialog: () => EvidenceConfirmDialog,
   FolderBindingPanel: () => FolderBindingPanel,
   IntentSuggestBar: () => IntentSuggestBar,
+  MatterGatePanel: () => MatterGatePanel,
   PreparationChecklist: () => PreparationChecklist,
   QuickSearchPanel: () => QuickSearchPanel,
   ReferenceFreshnessBar: () => ReferenceFreshnessBar,
+  ReviewSignoffPanel: () => ReviewSignoffPanel,
   ScanSessionPanel: () => ScanSessionPanel,
   SupplementaryPanel: () => SupplementaryPanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
@@ -89692,6 +89694,182 @@ function ClosingPanel({ contractId, api: requestApi }) {
       )))
     ),
     h22("p", { style: { color: color.muted, fontSize: 12 } }, "\u6CE8\uFF1A\u4F59\u91CF\u63D0\u793A\u4EC5\u505A\u786E\u5B9A\u6027\u5230\u671F\u65E5\u51CF\u4F30\u65F6\uFF0C\u4F30\u7B97\u4F59\u91CF\u975E\u5173\u952E\u8DEF\u5F84\u7B97\u6CD5\u3002")
+  );
+}
+function ReviewSignoffPanel({ review, escalations = [], signoffs = [], signoffSummary = {}, onRefresh, disabled = false }) {
+  const [evidenceById, setEvidenceById] = useState22({});
+  const [decidedBy, setDecidedBy] = useState22("");
+  const [decision, setDecision] = useState22("approved");
+  const [reason, setReason] = useState22("");
+  const [error, setError] = useState22("");
+  const [notice2, setNotice] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      if (onRefresh) await onRefresh();
+    } catch (e) {
+      setError(e.message || "\u64CD\u4F5C\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const markSent = (esc2) => run(async () => {
+    const sentEvidence = (evidenceById[esc2.id] || "").trim();
+    const res = await api("/nonlit/reviews/escalations", { id: review.id, escalationId: esc2.id, status: "sent", sentEvidence });
+    if (!res.ok) throw new Error(res.message || "\u672A\u8BB0\u5F55\u4E3A sent");
+    setNotice("\u5DF2\u767B\u8BB0\u4EBA\u5DE5\u53D1\u9001\u51ED\u636E");
+  });
+  const addSignoff = () => run(async () => {
+    await api("/nonlit/reviews/signoffs", { id: review.id, decided_by: decidedBy, decision, reason, basis_revision: review.revision });
+    setDecidedBy("");
+    setReason("");
+    setNotice("\u5DF2\u8BB0\u5F55\u5185\u6863\u81EA\u8FF0\u7B7E\u6838\uFF08attested_unverified\uFF09");
+  });
+  const verify = (s) => run(async () => {
+    await api("/nonlit/reviews/signoffs/verify", { id: review.id, signoffId: s.id });
+    setNotice("\u5DF2\u5B8C\u6210\u771F\u5B9E\u6743\u9650\u6821\u9A8C\uFF08authority_verified\uFF09");
+  });
+  return h22(
+    "section",
+    { "data-review-signoff-panel": review?.id || "", style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h22("h4", { style: { margin: "0 0 6px" } }, "\u5347\u7EA7\u8DEF\u7531\u4E0E\u53CC\u8DEF\u5F84\u7B7E\u6838"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    signoffSummary.clearToSend ? h22("p", { "data-clear-to-send": "true" }, "Clear to send\uFF08\u5DF2\u914D\u7F6E\u89D2\u8272\u5236\u5EA6\u4E14 authority_verified\uFF1B\u4E0D\u662F\u6CD5\u5F8B\u627F\u8BFA\uFF09") : h22("p", { "data-clear-to-send": "false", style: { color: color.muted } }, "\u672A\u8FBE\u5230 Clear to send\uFF08\u4E0D\u662F\u6CD5\u5F8B\u627F\u8BFA\uFF1B\u4E0D\u963B\u65AD\u672C\u5730\u7F16\u8F91\u4E0E\u5BFC\u51FA\uFF09"),
+    h22(
+      "div",
+      { "data-escalations": true },
+      escalations.map((esc2) => h22(
+        "div",
+        { key: esc2.id, style: { borderTop: `1px solid ${color.border}`, padding: "6px 0" } },
+        h22("strong", null, `${esc2.approver} \xB7 ${esc2.status}`),
+        esc2.draft_ask && h22("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12, margin: "4px 0" } }, esc2.draft_ask),
+        esc2.status === "drafted" && h22(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+          h22("input", { "aria-label": "\u53D1\u9001\u51ED\u636E", placeholder: "\u5B9E\u9645\u53D1\u9001\u51ED\u636E\uFF08\u672A\u53D1\u9001\u52FF\u586B\uFF09", value: evidenceById[esc2.id] || "", onChange: (e) => setEvidenceById({ ...evidenceById, [esc2.id]: e.target.value }), style: control2 }),
+          button8("\u767B\u8BB0\u5DF2\u53D1\u9001", () => markSent(esc2), disabled || busy)
+        )
+      ))
+    ),
+    h22(
+      "div",
+      { "data-signoffs": true, style: { marginTop: 8 } },
+      signoffs.map((s) => h22(
+        "div",
+        { key: s.id, style: { borderTop: `1px solid ${color.border}`, padding: "6px 0" } },
+        h22(
+          "span",
+          { "data-authority-status": s.authority_status },
+          s.authority_status === "authority_verified" ? "authority_verified" : "attested_unverified\uFF08\u672A\u9A8C\u8BC1\u8EAB\u4EFD\uFF09"
+        ),
+        s.stale && h22("span", { "data-signoff-stale": "true", style: { color: color.danger, marginLeft: 6 } }, "\u65E7\u7248\u672C"),
+        ` \xB7 ${s.decided_by} \xB7 ${s.decision} \xB7 rev ${s.basis_revision}`,
+        s.authority_status !== "authority_verified" && button8("\u6743\u9650\u6821\u9A8C", () => verify(s), disabled || busy, { style: { ...control2, marginLeft: 8 } })
+      ))
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 } },
+      h22("input", { "aria-label": "\u7B7E\u6838\u4EBA\uFF08\u81EA\u8FF0\uFF09", placeholder: "\u7B7E\u6838\u4EBA\u59D3\u540D", value: decidedBy, onChange: (e) => setDecidedBy(e.target.value), style: control2 }),
+      h22(
+        "select",
+        { "aria-label": "\u7B7E\u6838\u51B3\u5B9A", value: decision, onChange: (e) => setDecision(e.target.value), style: control2 },
+        h22("option", { value: "approved" }, "approved"),
+        h22("option", { value: "rejected" }, "rejected"),
+        h22("option", { value: "conditional" }, "conditional"),
+        h22("option", { value: "pending" }, "pending")
+      ),
+      h22("input", { "aria-label": "\u7B7E\u6838\u7406\u7531", placeholder: "\u7406\u7531", value: reason, onChange: (e) => setReason(e.target.value), style: control2 }),
+      button8("\u8BB0\u5F55\u81EA\u8FF0\u7B7E\u6838", addSignoff, disabled || busy || !decidedBy.trim())
+    )
+  );
+}
+function MatterGatePanel({ matter, settlement = { offers: [], acceptances: [] }, stale = {}, onRefresh, disabled = false }) {
+  const [terms, setTerms] = useState22("");
+  const [authorizedBy, setAuthorizedBy] = useState22("");
+  const [authorityBasis, setAuthorityBasis] = useState22("");
+  const [clearReason, setClearReason] = useState22("");
+  const [gatePrompt, setGatePrompt] = useState22(null);
+  const [error, setError] = useState22("");
+  const [notice2, setNotice] = useState22("");
+  const [busy, setBusy] = useState22(false);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      if (onRefresh) await onRefresh();
+    } catch (e) {
+      setError(e.message || "\u64CD\u4F5C\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const logOffer = () => run(async () => {
+    await api("/nonlit/matters/offer", { id: matter.id, terms });
+    setTerms("");
+    setNotice("\u5DF2\u767B\u8BB0\u8981\u7EA6\uFF08\u4E0D\u4F1A\u81EA\u52A8\u7ED3\u6848\uFF09");
+  });
+  const logAcceptance = (confirmed = true) => run(async () => {
+    const res = await api("/nonlit/matters/acceptance", { id: matter.id, terms, authorized_by: authorizedBy, authority_basis: authorityBasis, confirmed });
+    if (res.gated) {
+      setGatePrompt(res);
+      return;
+    }
+    setGatePrompt(null);
+    setTerms("");
+    setAuthorizedBy("");
+    setAuthorityBasis("");
+    setNotice("\u5DF2\u767B\u8BB0\u548C\u89E3\u63A5\u53D7\u6388\u6743\u75D5\u8FF9");
+  });
+  const clearStale = () => run(async () => {
+    await api("/nonlit/matters/stale", { id: matter.id, action: "clear", reason: clearReason });
+    setClearReason("");
+    setNotice("\u5DF2\u6E05\u9664\u9648\u65E7\u65D7\u5E76\u4FDD\u7559\u5386\u53F2");
+  });
+  return h22(
+    "section",
+    { "data-matter-gate-panel": matter?.id || "", style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: "10px 0" } },
+    h22("h4", { style: { margin: "0 0 6px" } }, "\u548C\u89E3\u8981\u7EA6 / \u63A5\u53D7\u95F8 / \u9648\u65E7\u5F02\u5E38"),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    stale.flag && h22(
+      "div",
+      { "data-matter-stale": "true", role: "alert", style: { color: color.danger, marginBottom: 6 } },
+      `\u8BE5\u672A\u7ED3\u6848\u4E8B\u9879\u5DF2\u8D85\u8FC7 30 \u5929\u672A\u66F4\u65B0\uFF08stale_since: ${stale.since || "\u672A\u77E5"}\uFF09`,
+      h22(
+        "div",
+        { style: { display: "flex", gap: 6, marginTop: 4 } },
+        h22("input", { "aria-label": "\u66F4\u65B0\u7406\u7531", placeholder: "\u586B\u5199\u66F4\u65B0\u7406\u7531\u4EE5\u6E05\u9664\u9648\u65E7\u65D7", value: clearReason, onChange: (e) => setClearReason(e.target.value), style: control2 }),
+        button8("\u6E05\u9664\u9648\u65E7\u65D7", clearStale, disabled || busy || !clearReason.trim())
+      )
+    ),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 } },
+      h22("input", { "aria-label": "\u548C\u89E3\u6761\u6B3E", placeholder: "\u8981\u7EA6/\u63A5\u53D7\u6761\u6B3E\u6458\u8981", value: terms, onChange: (e) => setTerms(e.target.value), style: control2 }),
+      h22("input", { "aria-label": "\u6388\u6743\u4EBA", placeholder: "authorized_by", value: authorizedBy, onChange: (e) => setAuthorizedBy(e.target.value), style: control2 }),
+      h22("input", { "aria-label": "\u6388\u6743\u4F9D\u636E", placeholder: "authority_basis", value: authorityBasis, onChange: (e) => setAuthorityBasis(e.target.value), style: control2 }),
+      button8("\u767B\u8BB0\u8981\u7EA6\uFF08\u4E0D\u7ED3\u6848\uFF09", logOffer, disabled || busy || !terms.trim()),
+      button8("\u786E\u8BA4\u63A5\u53D7\u548C\u89E3", () => logAcceptance(true), disabled || busy || !terms.trim())
+    ),
+    gatePrompt && h22(
+      "div",
+      { "data-acceptance-gate": "true", style: { border: `1px solid ${color.danger}`, padding: 8, margin: "6px 0" } },
+      h22("p", null, gatePrompt.message),
+      h22("pre", { style: { whiteSpace: "pre-wrap", fontSize: 12 } }, JSON.stringify(gatePrompt.onePageSummary, null, 2))
+    ),
+    h22(
+      "p",
+      { style: { color: color.muted, fontSize: 12 } },
+      `\u8981\u7EA6\u8BB0\u5F55\uFF1A${(settlement.offers || []).length} \u6761 \xB7 \u5B9E\u9645\u63A5\u53D7\uFF1A${(settlement.acceptances || []).length} \u6761`
+    )
   );
 }
 

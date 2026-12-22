@@ -261,7 +261,7 @@ export function mountContractReviews(ctx,workspace,cases,config={}) {
   // triage）与 client_rules_json（客户 standing rules {clientId,revision,text} 单列，全文
   // 只进 prompt 不回显）。
   // P04-W52（C004）：nonlit_reviews 再补 reviewer_name（审查人名任务快照，展示标签）。
-  for(const [table,column,ddl] of [['nonlit_review_steps','draft_text',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','usage_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','run_key',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','reviewer_name',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','decisions_json',"TEXT NOT NULL DEFAULT '{}'"]])
+  for(const [table,column,ddl] of [['nonlit_review_steps','draft_text',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','usage_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','run_key',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','reviewer_name',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','decisions_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','escalations_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','signoffs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','policy_revision',"TEXT NOT NULL DEFAULT ''"]])
     if(!db.prepare(`PRAGMA table_info(${table})`).all().some(entry=>entry.name===column))db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
   const policyFor=row=>createUsagePolicy(config.usagePolicy,parse(row.usage_json))
   const plan=createUsagePolicy(config.usagePolicy).plan
@@ -322,10 +322,100 @@ export function mountContractReviews(ctx,workspace,cases,config={}) {
   // 传入）并对 issues 套用 sortFindings（段序→严重度→引文长度稳定排序）。
   // P04-W03（A0066）：detail 追加 routing 与 clientRules 摘要——clientRules 只回 clientId/
   // revision（规则全文单列 client_rules_json，只进 prompt，不在列表/详情重复回显）。
+  // P14-W58（A0095/A0270）：升级矩阵路由（五步模板、草稿不发送）与双路径签核投影辅助。
+  const parseList=raw=>{try{const v=JSON.parse(raw||'[]');return Array.isArray(v)?v:[]}catch{return []}}
+  const resolveEscalationMatrix=(row,input={})=>{
+    if(input.matrix&&typeof input.matrix==='object'&&!Array.isArray(input.matrix))return {matrix:input.matrix,policyRevision:String(input.policy_revision??row.policy_revision??'custom')}
+    const routing=parse(row.routing_json||'{}')
+    if(routing.playbookId){
+      try{
+        const pb=db.prepare('SELECT * FROM playbooks WHERE id=?').get(String(routing.playbookId))
+        if(pb){
+          const rules=parseList(pb.rules_json)
+          const holder=rules.find(r=>r&&typeof r==='object'&&r.escalationMatrix&&typeof r.escalationMatrix==='object')
+          if(holder)return {matrix:holder.escalationMatrix,policyRevision:String(pb.revision)}
+        }
+      }catch{}
+    }
+    if(config.escalationMatrix&&typeof config.escalationMatrix==='object')return {matrix:config.escalationMatrix,policyRevision:String(config.policyRevision??row.policy_revision??'config')}
+    return {matrix:null,policyRevision:String(row.policy_revision||'')}
+  }
+  const routeEscalationIssue=(issue,matrix,side)=>{
+    if(!matrix||typeof matrix!=='object')return {ok:false,code:'escalation_matrix_incomplete',needsConfig:true,message:'升级矩阵缺失，请先补齐策略库或事项配置；不编造审批人姓名。'}
+    const sideKey=side==='sales'||side==='purchasing'?side:''
+    const scoped=sideKey&&matrix[sideKey]&&typeof matrix[sideKey]==='object'?matrix[sideKey]:matrix
+    const issueType=['automatic_trigger','dollar_threshold','term_deviation','business_decision'].includes(issue?.type)?issue.type:''
+    const clause=String(issue?.clause||issue?.category||'').trim()
+    const amount=typeof issue?.amount==='number'&&Number.isFinite(issue.amount)?issue.amount:null
+    const autoTriggers=Array.isArray(scoped.autoTriggers)?scoped.autoTriggers:[]
+    const dollarThresholds=Array.isArray(scoped.dollarThresholds)?scoped.dollarThresholds:[]
+    const termDeviations=Array.isArray(scoped.termDeviations)?scoped.termDeviations:[]
+    let matched=null,reason=''
+    if(issueType==='automatic_trigger'||(!issueType&&clause)){
+      matched=autoTriggers.find(r=>r&&r.approver&&(r.clause===clause||r.key===clause))||null
+      if(matched)reason=matched.reason||`命中自动触发条款：${clause}`
+    }
+    if(!matched&&(issueType==='dollar_threshold'||amount!==null)){
+      if(!dollarThresholds.length)return {ok:false,code:'escalation_matrix_incomplete',needsConfig:true,message:'金额阈值配置缺失，请先补齐升级阈值；不编造审批人姓名。'}
+      const sorted=[...dollarThresholds].filter(r=>r&&Number.isFinite(Number(r.minAmount))&&r.approver).sort((a,b)=>Number(b.minAmount)-Number(a.minAmount))
+      matched=amount!==null?sorted.find(r=>amount>=Number(r.minAmount)):null
+      if(!matched)return {ok:false,code:'escalation_matrix_incomplete',needsConfig:true,message:'未匹配到金额阈值规则，请补齐阈值或明确金额；不编造审批人姓名。'}
+      reason=matched.reason||`金额 ${amount} 达到阈值 ${matched.minAmount}`
+    }
+    if(!matched&&(issueType==='term_deviation'||clause)){
+      matched=termDeviations.find(r=>r&&r.approver&&(r.clause===clause||r.key===clause))||null
+      if(matched)reason=matched.reason||`条款偏离：${clause}`
+    }
+    if(!matched&&typeof scoped.defaultApprover==='string'&&scoped.defaultApprover.trim()){
+      matched={approver:scoped.defaultApprover.trim(),level:scoped.defaultLevel||'default'}
+      reason='未命中专项规则，按默认升级审批人处理（存疑附注）'
+    }
+    if(!matched||!String(matched.approver||'').trim())return {ok:false,code:'escalation_matrix_incomplete',needsConfig:true,message:'升级矩阵缺少对应审批规则或阈值，请先补齐配置；不编造审批人姓名。'}
+    const uncertain=issue?.uncertain===true||!issueType
+    const draftAsk=[
+      `【待审批升级请求 · 草稿未发送】`,
+      `代表方：${sideKey||'未指定'}`,
+      `合同表述：${String(issue?.contractText||issue?.summary||clause||'待补充')}`,
+      `策略/Playbook 立场：${String(issue?.playbookPosition||'待核对策略库基准')}`,
+      `备选方案与建议：${String(issue?.recommendation||'请补充备选方案与推荐意见')}`,
+      `建议审批人：${String(matched.approver).trim()}`,
+      `需决定截止日：${String(issue?.due_date||'待指定')}`,
+      ...(uncertain?['附注：当前议题定性或依据存疑，已附注升级，请人工核实。']:[]),
+    ].join('\n')
+    return {
+      ok:true,
+      approver:String(matched.approver).trim(),
+      level:String(matched.level||issueType||'escalation'),
+      side:sideKey,
+      reason:String(issue?.reason||reason),
+      uncertain,
+      uncertainNote:uncertain?'存疑即附注升级':'',
+      draftAsk,
+      status:'drafted',
+      sent:false,
+      networkSent:false,
+    }
+  }
+  const hasOrgApprovalPolicy=Boolean(config.orgApprovalPolicy===true||typeof config.authorityVerifier==='function'||process.env.JUSCITE_TEAM_MODE==='1')
   const detail=async(id,headers,signal)=>{if(get(id).status==='running')recover();const {run_key, ...row}=get(id),items=steps(id).map(step=>({...step,issues:parse(step.result_json),stream:{threadId:step.thread_id,turnId:step.turn_id,status:step.status==='completed'?'validated':step.status==='running'?'provisional':'gaps',text:step.draft_text,reason:step.error}}));
     const routing=parse(row.routing_json||'{}'),clientRules=parse(row.client_rules_json||'{}')
-    return{queue:lease.counts(),usage:{...policyFor(row).snapshot(),plan},review:{...row,reviewType:parse(row.strategy_json||'{}').reviewType,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json),reviewerName:row.reviewer_name||''},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)).map(issue=>({...issue,decision:parse(row.decisions_json)[issue.id]??'open'})),stale:await staleReasons(row,headers,signal),
-      routing:{...routing,...(clientRules.clientId?{clientRules:{clientId:clientRules.clientId,revision:clientRules.revision}}:{})},authority_status:'UNKNOWN'}}
+    const escalations=parseList(row.escalations_json)
+    const signoffs=parseList(row.signoffs_json).map(entry=>{
+      const isStale=Number(entry.basis_revision)!==Number(row.revision)
+      return {...entry,stale:isStale,...(isStale?{staleLabel:'旧版本'}:{})}
+    })
+    const verifiedActiveApproved=signoffs.some(s=>s.authority_status==='authority_verified'&&s.verified===true&&s.decision==='approved'&&!s.stale)
+    const signoffSummary={
+      hasOrgPolicy:hasOrgApprovalPolicy,
+      clearToSend:hasOrgApprovalPolicy&&verifiedActiveApproved,
+      disclaimer:'不是法律承诺；不阻断本地编辑与导出',
+      modelToolAuthGranted:false,
+      attestedCount:signoffs.filter(s=>s.authority_status==='attested_unverified').length,
+      verifiedCount:signoffs.filter(s=>s.authority_status==='authority_verified').length,
+      staleCount:signoffs.filter(s=>s.stale).length,
+    }
+    return{queue:lease.counts(),usage:{...policyFor(row).snapshot(),plan},review:{...row,reviewType:parse(row.strategy_json||'{}').reviewType,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json),reviewerName:row.reviewer_name||'',policy_revision:row.policy_revision||''},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)).map(issue=>({...issue,decision:parse(row.decisions_json)[issue.id]??'open'})),stale:await staleReasons(row,headers,signal),
+      routing:{...routing,...(clientRules.clientId?{clientRules:{clientId:clientRules.clientId,revision:clientRules.revision}}:{})},escalations,signoffs,signoffSummary,authority_status:'UNKNOWN'}}
   const updateStep=(id,status,error='')=>db.prepare('UPDATE nonlit_review_steps SET status=?,error=?,updated_at=? WHERE id=?').run(status,error,Date.now(),id)
   const issueContract=(value,row,step)=>{
     if(value.refused===true)throw new Error('模型拒绝本次审查，未生成意见')
@@ -981,6 +1071,161 @@ export function mountContractReviews(ctx,workspace,cases,config={}) {
     if(typeof result.base64!=='string'||!result.base64||typeof result.path!=='string')throw new NamedApiError('dependency_invalid','清单文档未生成',502)
     return {issues_docx:result,...await detail(value.review.id,headers,request.signal)}
   })
+  // ── P14-W58（A0095/A0270）：升级路由（草稿→人工发送→决定）与双路径签核（自述/真实验证分态）──
+  const createEscalation=input=>{
+    const row=get(input.id||input.reviewId)
+    if(input.autoSend===true&&!input.sentEvidence)return {ok:false,code:'no_auto_send',status:'drafted',networkSent:false,message:'禁止无指令或无凭据自动发送；请先生成草稿并由律师人工发送。'}
+    const resolved=resolveEscalationMatrix(row,input)
+    const routed=routeEscalationIssue(input.issue||{type:input.issueType,clause:input.clause,amount:input.amount,contractText:input.contractText,playbookPosition:input.playbookPosition,recommendation:input.recommendation,due_date:input.due_date,reason:input.reason,uncertain:input.uncertain},resolved.matrix,input.side)
+    if(!routed.ok)return {...routed,written:false}
+    const list=parseList(row.escalations_json)
+    const record={
+      id:`esc_${randomUUID()}`,
+      issue_id:String(input.issue_id||input.issue?.id||''),
+      source_revision:row.revision,
+      policy_revision:resolved.policyRevision,
+      side:routed.side,
+      level:routed.level,
+      approver:routed.approver,
+      reason:routed.reason,
+      due_date:String(input.due_date||input.issue?.due_date||''),
+      draft_ask:routed.draftAsk,
+      uncertain:routed.uncertain,
+      uncertain_note:routed.uncertainNote,
+      status:'drafted',
+      sent_evidence:'',
+      network_sent:false,
+      decision:'',
+      decided_by:'',
+      decided_at:'',
+      native_revisions_mutated:false,
+      created_at:new Date().toISOString(),
+    }
+    list.push(record)
+    db.prepare('UPDATE nonlit_reviews SET escalations_json=?,policy_revision=?,updated_at=? WHERE id=?').run(JSON.stringify(list),resolved.policyRevision,Date.now(),row.id)
+    cases.appendAudit('nonlit.review.escalation.create',row.id,{escalationId:record.id,approver:record.approver,status:'drafted'})
+    return {ok:true,escalation:record,written:true}
+  }
+  const updateEscalationStatus=input=>{
+    const row=get(input.id||input.reviewId)
+    const list=parseList(row.escalations_json)
+    const idx=list.findIndex(item=>item&&item.id===input.escalationId)
+    if(idx<0)throw new NamedApiError('not_found','升级请求不存在',404)
+    const item={...list[idx]}
+    const target=input.status
+    if(target==='sent'){
+      const evidence=typeof input.sentEvidence==='string'?input.sentEvidence.trim():''
+      if(input.offline===true||input.networkSent===false||!evidence){
+        return {ok:false,code:input.offline===true||input.networkSent===false?'offline_draft_only':'sent_evidence_required',status:item.status,escalation:item,written:false,message:'断网或缺少实际发送凭据时不得标记 sent；保持 drafted 状态。'}
+      }
+      item.status='sent'
+      item.sent_evidence=evidence
+      item.sent_at=new Date().toISOString()
+      item.network_sent=true
+    }else if(target==='decided'){
+      const decision=typeof input.decision==='string'?input.decision.trim():''
+      if(!decision)throw invalid('记录决定须填写 decision')
+      item.status='decided'
+      item.decision=decision
+      item.decided_by=typeof input.decided_by==='string'?input.decided_by.trim():''
+      item.decision_note=typeof input.decision_note==='string'?input.decision_note.trim():''
+      item.decided_at=new Date().toISOString()
+      item.native_revisions_mutated=false
+    }else{
+      throw invalid('升级状态只允许流转至 sent 或 decided')
+    }
+    list[idx]=item
+    db.prepare('UPDATE nonlit_reviews SET escalations_json=?,updated_at=? WHERE id=?').run(JSON.stringify(list),Date.now(),row.id)
+    cases.appendAudit('nonlit.review.escalation.'+target,row.id,{escalationId:item.id,status:item.status})
+    return {ok:true,escalation:item,nativeRevisionsMutated:false,written:true}
+  }
+  const createSignoff=input=>{
+    const row=get(input.id||input.reviewId)
+    const decidedBy=typeof input.decided_by==='string'?input.decided_by.trim():''
+    const decision=typeof input.decision==='string'?input.decision.trim():''
+    if(!decidedBy||!decision)throw invalid('签核记录须填写 decided_by 与 decision')
+    if(!['approved','rejected','pending','conditional'].includes(decision))throw invalid('签核决定只允许 approved/rejected/pending/conditional')
+    const basisRev=Number.isSafeInteger(Number(input.basis_revision))&&Number(input.basis_revision)>=1?Number(input.basis_revision):row.revision
+    const role=typeof input.role==='string'?input.role.trim():''
+    const unverifiedLaw=input.lawStatus==='unverified'||input.hasUnverifiedLaw===true
+    const record={
+      id:`signoff_${randomUUID()}`,
+      level:typeof input.level==='string'?input.level.trim():'internal_attestation',
+      reason:typeof input.reason==='string'?input.reason.trim():'',
+      decided_by:decidedBy,
+      role,
+      decision,
+      basis_revision:basisRev,
+      policy_revision:String(input.policy_revision??row.policy_revision??''),
+      clause_id:typeof input.clause_id==='string'?input.clause_id.trim():'',
+      comment:typeof input.comment==='string'?input.comment.trim():'',
+      // 自述签核恒为 attested_unverified，不得自标 verified，不作身份根，不冒充模型工具授权
+      authority_status:'attested_unverified',
+      verified:false,
+      verified_by_principal:'',
+      verified_role:'',
+      clear_to_send:false,
+      is_identity_root:false,
+      model_tool_auth_granted:false,
+      ...(unverifiedLaw?{law_status:'unverified',law_clear_note:'role=律师 不能将未核法条变为 clear'}:{}),
+      created_at:new Date().toISOString(),
+    }
+    const list=parseList(row.signoffs_json)
+    list.push(record)
+    db.prepare('UPDATE nonlit_reviews SET signoffs_json=?,updated_at=? WHERE id=?').run(JSON.stringify(list),Date.now(),row.id)
+    cases.appendAudit('nonlit.review.signoff.create',row.id,{signoffId:record.id,decision,authority_status:'attested_unverified'})
+    return {ok:true,signoff:record,written:true}
+  }
+  const verifySignoff=async(input,headers,signal)=>{
+    const row=get(input.id||input.reviewId)
+    const list=parseList(row.signoffs_json)
+    const idx=list.findIndex(item=>item&&item.id===input.signoffId)
+    if(idx<0)throw new NamedApiError('not_found','签核记录不存在',404)
+    const principal=input.principal&&typeof input.principal==='object'?input.principal:null
+    const verifier=typeof config.authorityVerifier==='function'?config.authorityVerifier:null
+    let check={allowed:false,principalId:'',verifiedRole:'',status:403,reason:'未接通真实组织权限校验，保持 attested_unverified'}
+    if(verifier){
+      try{
+        const res=await verifier({reviewId:row.id,projectId:row.project_id,signoff:list[idx],principal,headers,signal})
+        if(res&&res.allowed===true&&typeof res.verifiedRole==='string'&&res.verifiedRole.trim()&&typeof res.principalId==='string'&&res.principalId.trim()){
+          check={allowed:true,principalId:res.principalId.trim(),verifiedRole:res.verifiedRole.trim(),status:200}
+        }else{
+          check={allowed:false,principalId:'',verifiedRole:'',status:res?.status||403,reason:res?.reason||'权限校验未通过（403）'}
+        }
+      }catch(error){
+        check={allowed:false,principalId:'',verifiedRole:'',status:error?.status||403,reason:error?.message||'权限校验拒绝（403）'}
+      }
+    }else if(workspace.access&&process.env.JUSCITE_TEAM_MODE==='1'){
+      try{
+        await workspace.access.asActor(signal,async actor=>{
+          const allowed=await workspace.access.canAccessCase(actor,row.project_id,'review')
+          if(!allowed||!actor.role)throw new NamedApiError('forbidden','组织权限校验拒绝',403)
+          check={allowed:true,principalId:actor.principalId,verifiedRole:actor.role,status:200}
+        })
+      }catch(error){
+        check={allowed:false,principalId:'',verifiedRole:'',status:error?.status||403,reason:error?.message||'组织权限校验拒绝（403）'}
+      }
+    }
+    if(!check.allowed){
+      cases.appendAudit('nonlit.review.signoff.verify_denied',row.id,{signoffId:list[idx].id,status:403,reason:check.reason})
+      throw new NamedApiError('forbidden',check.reason||'权限校验拒绝（403），未写入 approved attestation',403)
+    }
+    const updated={
+      ...list[idx],
+      authority_status:'authority_verified',
+      verified:true,
+      verified_by_principal:check.principalId,
+      verified_role:check.verifiedRole,
+      verified_at:new Date().toISOString(),
+    }
+    list[idx]=updated
+    db.prepare('UPDATE nonlit_reviews SET signoffs_json=?,updated_at=? WHERE id=?').run(JSON.stringify(list),Date.now(),row.id)
+    cases.appendAudit('nonlit.review.signoff.verified',row.id,{signoffId:updated.id,principalId:check.principalId,verifiedRole:check.verifiedRole})
+    return {ok:true,signoff:updated,written:true}
+  }
+  route('/reviews/escalations',['POST'],(request,input)=>input.escalationId?updateEscalationStatus(input):createEscalation(input))
+  route('/reviews/signoffs',['POST'],(request,input)=>createSignoff(input))
+  route('/reviews/signoffs/verify',['POST'],(request,input,headers)=>verifySignoff(input,headers,request.signal))
   ctx.effect(()=>async()=>{
     stopping=true
     const pending=[...live.values()]

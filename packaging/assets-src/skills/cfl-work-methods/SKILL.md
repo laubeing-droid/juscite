@@ -34,3 +34,26 @@ description: 档案定制、快问分诊、安装信任和停用管理
 
 按 diligence 的 managed-agent-cookbooks/renewal-watcher 思路，先由经办人确认法域、合同范围和通知基准日。阅读人员只提取获准合同的原文和位置，期限核对人员逐项列出原约定、计算假设及不明之处，经办人复核后再拟内部提醒。出现缺页、冲突、日期不可算或交接字段不符合约定时，停止流转，标待核并交还经办人。
 仅按需阅读 references/agent.yaml 及 subagents-repo-reader.yaml、subagents-deadline-calculator.yaml、subagents-alert-writer.yaml。父任务不能据此取得写入、MCP 或外发权限。references/lint-tool-scope.py、references/validate.py 为上游检查方法参考，禁止据此自动执行脚本或启用托管代理。此处不启动美国特权、DSAR、发送或自动续约流程，不推断任何法域的法定期限。
+
+## 升级审批路由（P14-W58，美国法参考）
+
+按 `references/escalation-flagger-source.md`（来源：`diligence/commercial-legal/skills/escalation-flagger/SKILL.md`，Apache-2.0）五步法：
+1. **读取升级矩阵**：从策略库/事项配置读取对应代表方（采购侧 / 销售侧）矩阵；矩阵或阈值缺失时明确提示补齐配置，不编造 GC 或审批人姓名。
+2. **议题定性**：按 `dollar_threshold`（金额阈值）/ `term_deviation`（条款偏离）/ `automatic_trigger`（自动触发）/ `business_decision`（业务决策）定性；存疑即附注升级，不作静默放行。
+3. **匹配具名审批人**：给出具体角色或岗位而非笼统“法务领导”。
+4. **按四段模板起草请求**：合同表述、策略立场、备选方案与建议、需决定截止日（标注代表方与策略版本）。
+5. **只起草不发送**：生成结果恒为 `drafted` 草稿，由律师人工发送并补登发送凭据后才标 `sent`；批准仅记录决定，不自动接受 Word 修订或代签合同。
+
+## 和解接受闸与组合陈旧异常（P14-W58，美国法参考）
+
+按 `references/matter-update-source.md`（第 79–109 行和解接受闸与重大性触发）与 `references/portfolio-status-source.md`（来源：`diligence/litigation-legal/skills/`，Apache-2.0）及静态模板 `references/portfolio-log-source.yaml`（仅字段参考，禁止执行）：
+- **要约与接受分离**：登记要约（offer）不自动结案，也不触发接受闸；只有实际接受和解（settlement acceptance）才进入授权确认闸。
+- **非律师接受闸**：角色为非律师且未完成执业律师复核时，先出具一页摘要（事项、拟和解条款、敞口范围、授权阶梯状态、风险与待问律师清单），未明确确认前不登记接受记录、不改变重大性/披露状态。
+- **授权留痕**：确认接受须记录 `authorized_by`、`authority_basis` 与确认时间，保留完整历史版本。
+- **组合陈旧旗**：未结案事项连续 30 天无更新标 `stale`；凭更新理由清除陈旧旗后，历史记录中须保留原 `stale_since` 时间。期限提醒不自动判定法律或披露事实。
+
+## 后果动作闸参考（P14-W58，美国法参考）
+
+`references/termination-review-source.md` 与 `references/employment-practice-CLAUDE.md`（来源：`diligence/employment-legal/`，Apache-2.0）仅作解除/解雇等高后果动作的清单、角色与复核说明参考，不自动执行解除、立案、OA 或发函；涉及真实动作来源接线由 flow 拥有者独立处理（P14-W65）。
+
+> 法域与边界声明：以上三节均源于美国法语境参考资产（Apache-2.0），默认**不执行**完整 DSAR、美国律师-客户特权或披露流程；`role=律师` 不把未核法条变为 `clear`；审批记录仅作内部审计，不冒充模型工具授权。

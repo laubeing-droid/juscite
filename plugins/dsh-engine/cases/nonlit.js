@@ -23,6 +23,19 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
   if (!db.prepare('PRAGMA table_info(nonlit_services)').all().some((c) => c.name === 'deliverables_json')) {
     db.exec("ALTER TABLE nonlit_services ADD COLUMN deliverables_json TEXT NOT NULL DEFAULT '[]'")
   }
+  // P14-W58（A0703）：非诉事项追加和解要约/实际接受/陈旧旗/更新理由/历史留痕列，互不混淆。
+  for (const [column, ddl] of [
+    ['settlement_offers_json', "TEXT NOT NULL DEFAULT '[]'"],
+    ['settlement_acceptances_json', "TEXT NOT NULL DEFAULT '[]'"],
+    ['stale_flag', 'INTEGER NOT NULL DEFAULT 0'],
+    ['stale_since', "TEXT NOT NULL DEFAULT ''"],
+    ['last_update_reason', "TEXT NOT NULL DEFAULT ''"],
+    ['matter_history_json', "TEXT NOT NULL DEFAULT '[]'"],
+  ]) {
+    if (!db.prepare('PRAGMA table_info(nonlit_projects)').all().some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE nonlit_projects ADD COLUMN ${column} ${ddl}`)
+    }
+  }
   const project = id => {
     const row=db.prepare('SELECT * FROM nonlit_projects WHERE id=?').get(String(id ?? ''))
     if (!row) throw new NamedApiError('not_found','非诉项目不存在',404)
@@ -45,7 +58,27 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     catch (error) { mailThreads={available:false,reason:'邮件面未挂载'} }
     return {mailThreads,documents:{available:false,reason:'文书目录计数由 A1011 文书目录读面接入'},matrices:{available:false,reason:'矩阵计数由矩阵拥有者读面接入'}}
   }
-  const detail = id => ({project:project(id),services:db.prepare('SELECT * FROM nonlit_services WHERE project_id=? ORDER BY created_at DESC,id').all(id),counts:counts(id)})
+  const parseArray = raw => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+  const detail = id => {
+    const row = project(id)
+    const settlement_offers = parseArray(row.settlement_offers_json)
+    const settlement_acceptances = parseArray(row.settlement_acceptances_json)
+    const matter_history = parseArray(row.matter_history_json)
+    return {
+      project: {
+        ...row,
+        stale_flag: Boolean(row.stale_flag),
+        settlement_offers,
+        settlement_acceptances,
+        matter_history,
+      },
+      services: db.prepare('SELECT * FROM nonlit_services WHERE project_id=? ORDER BY created_at DESC,id').all(id),
+      counts: counts(id),
+      settlement: { offers: settlement_offers, acceptances: settlement_acceptances },
+      stale: { flag: Boolean(row.stale_flag), since: row.stale_since || '', lastUpdateReason: row.last_update_reason || '' },
+      history: matter_history,
+    }
+  }
   const route=(path,methods,handler)=>ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-cases/nonlit'+path,methods,requestBody:'buffered',async fetch(request){
     try {
       if(request.signal.aborted)throw invalid('操作已取消，未保存')
@@ -206,8 +239,162 @@ export function mountNonlit(ctx, {cases,clients,access}, evidence={}) {
     cases.appendAudit('nonlit.expansion.item.reply',row.id,{expansionId:row.expansion_id,markDone:done})
     return expansionDetail(row.expansion_id)
   }))
+  // ── P14-W58（A0703）：和解要约/接受闸与 30 天组合陈旧异常 ──
+  const STALE_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000
+  const parseClock = raw => {
+    if (raw === undefined || raw === null || raw === '') return Date.now()
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+    const parsed = Date.parse(String(raw))
+    if (!Number.isFinite(parsed)) throw invalid('now 时间参数无效')
+    return parsed
+  }
+  const pushHistory = (row, entry) => {
+    const history = parseArray(row.matter_history_json)
+    history.push(entry)
+    return JSON.stringify(history)
+  }
+  const recordOffer = input => transaction(() => {
+    const row = project(input.id || input.project_id)
+    if (input.expectedRevision !== undefined) revision(row, input.expectedRevision)
+    const terms = typeof input.terms === 'string' ? input.terms.trim() : ''
+    if (!terms) throw invalid('请填写要约内容（terms）')
+    const nowMs = parseClock(input.now)
+    const nowIso = new Date(nowMs).toISOString()
+    const offer = {
+      id: `offer_${randomUUID()}`,
+      direction: ['received', 'made', 'counter'].includes(input.direction) ? input.direction : 'received',
+      terms,
+      amount: input.amount ?? null,
+      recorded_by: typeof input.recorded_by === 'string' ? input.recorded_by.trim() : '',
+      recorded_at: nowIso,
+      auto_closed: false,
+    }
+    const offers = parseArray(row.settlement_offers_json)
+    offers.push(offer)
+    const historyJson = pushHistory(row, { type: 'settlement_offer', offerId: offer.id, direction: offer.direction, at: nowIso, note: '登记要约（不自动结案）' })
+    db.prepare('UPDATE nonlit_projects SET settlement_offers_json=?,matter_history_json=?,revision=revision+1,updated_at=? WHERE id=?')
+      .run(JSON.stringify(offers), historyJson, nowMs, row.id)
+    cases.appendAudit('nonlit.settlement.offer', row.id, { offerId: offer.id, direction: offer.direction, autoClosed: false })
+    return { offer, autoClosed: false, ...detail(row.id) }
+  })
+  const recordAcceptance = input => transaction(() => {
+    const row = project(input.id || input.project_id)
+    if (input.expectedRevision !== undefined) revision(row, input.expectedRevision)
+    const terms = typeof input.terms === 'string' ? input.terms.trim() : ''
+    const isNonLawyer = input.role === 'non-lawyer' || input.role === 'non_lawyer' || input.isLawyer === false
+    if (isNonLawyer && input.attorney_reviewed !== true) {
+      const onePageSummary = {
+        matter: { id: row.id, title: row.title, party: row.party_name, status: row.status },
+        proposedSettlementTerms: terms || '待补充具体金额、免责范围与保密条款',
+        exposure: typeof input.exposure === 'string' ? input.exposure.trim() : 'UNKNOWN（须与律师核对）',
+        authorityLadderStatus: typeof input.authority_basis === 'string' && input.authority_basis.trim() ? input.authority_basis.trim() : '未确认授权层级',
+        risks: ['解决争议并通常伴随免责/放弃诉权', '可能影响保险理赔、税务及关联案件', '重大性/披露状态需另行显式确认'],
+        questionsForAttorney: ['拟议弃权/免责范围是否超出本案争议？', '谁具备本次和解的正式授权？', '是否触发财务拨备或披露评估？'],
+      }
+      return {
+        ok: false,
+        gated: true,
+        code: 'settlement_acceptance_gate',
+        message: '接受和解具有法律后果（解决争议、通常含免责条款，并可能影响保险、税务及关联事项）。是否已与执业律师复核？',
+        onePageSummary,
+        written: false,
+      }
+    }
+    if (input.confirmed !== true) throw invalid('和解接受须显式确认（confirmed=true），未写入接受记录')
+    const authorizedBy = typeof input.authorized_by === 'string' ? input.authorized_by.trim() : ''
+    const authorityBasis = typeof input.authority_basis === 'string' ? input.authority_basis.trim() : ''
+    if (!authorizedBy || !authorityBasis) throw invalid('和解接受须留存授权痕迹（authorized_by 与 authority_basis 均必填）')
+    const nowMs = parseClock(input.now)
+    const nowIso = new Date(nowMs).toISOString()
+    const acceptance = {
+      id: `accept_${randomUUID()}`,
+      offer_id: typeof input.offer_id === 'string' ? input.offer_id.trim() : '',
+      terms,
+      authorized_by: authorizedBy,
+      authority_basis: authorityBasis,
+      role: typeof input.role === 'string' ? input.role.trim() : '',
+      attorney_reviewed: input.attorney_reviewed === true,
+      confirmed: true,
+      confirmed_at: nowIso,
+      legal_disclosure_auto_decided: false,
+    }
+    const acceptances = parseArray(row.settlement_acceptances_json)
+    acceptances.push(acceptance)
+    const historyJson = pushHistory(row, {
+      type: 'settlement_acceptance',
+      acceptanceId: acceptance.id,
+      authorizedBy,
+      authorityBasis,
+      at: nowIso,
+      note: '登记和解接受（含授权痕迹与确认时间；不自动判定重大性/披露事实）',
+    })
+    db.prepare('UPDATE nonlit_projects SET settlement_acceptances_json=?,matter_history_json=?,revision=revision+1,updated_at=? WHERE id=?')
+      .run(JSON.stringify(acceptances), historyJson, nowMs, row.id)
+    cases.appendAudit('nonlit.settlement.acceptance', row.id, { acceptanceId: acceptance.id, authorizedBy, authorityBasis })
+    return { acceptance, written: true, legalDisclosureAutoDecided: false, ...detail(row.id) }
+  })
+  const markStale = input => transaction(() => {
+    const row = project(input.id || input.project_id)
+    const nowMs = parseClock(input.now)
+    const nowIso = new Date(nowMs).toISOString()
+    if (input.action === 'clear') {
+      if (input.expectedRevision !== undefined) revision(row, input.expectedRevision)
+      const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
+      if (!reason) throw invalid('清除陈旧旗须填写更新理由（reason）')
+      const preservedStaleSince = row.stale_since || ''
+      const historyJson = pushHistory(row, {
+        type: 'stale_cleared',
+        reason,
+        previousStaleSince: preservedStaleSince,
+        at: nowIso,
+      })
+      db.prepare('UPDATE nonlit_projects SET stale_flag=0,last_update_reason=?,matter_history_json=?,revision=revision+1,updated_at=? WHERE id=?')
+        .run(reason, historyJson, nowMs, row.id)
+      cases.appendAudit('nonlit.stale.clear', row.id, { reason, previousStaleSince: preservedStaleSince })
+      return { cleared: true, stale_flag: false, preservedStaleSince, reason, autoLegalFactDecided: false, ...detail(row.id) }
+    }
+    const elapsedMs = nowMs - Number(row.updated_at || 0)
+    const shouldFlag = row.status !== 'closed' && elapsedMs >= STALE_THRESHOLD_MS
+    let reminderSent = false
+    let reminderMode = 'flag_only'
+    if (shouldFlag) {
+      const staleSince = row.stale_since || nowIso
+      if (typeof evidence.deadlineNotifier === 'function') {
+        try {
+          evidence.deadlineNotifier({ projectId: row.id, staleSince, elapsedDays: Math.floor(elapsedMs / 86400000) })
+          reminderSent = true
+          reminderMode = 'deadline_owner'
+        } catch {
+          reminderSent = false
+          reminderMode = 'flag_only_fallback'
+        }
+      }
+      const historyJson = pushHistory(row, {
+        type: 'stale_flagged',
+        staleSince,
+        elapsedDays: Math.floor(elapsedMs / 86400000),
+        reminderMode,
+        at: nowIso,
+        note: '未结案超过 30 天未更新；不自动定法律/披露事实',
+      })
+      db.prepare('UPDATE nonlit_projects SET stale_flag=1,stale_since=?,matter_history_json=?,revision=revision+1 WHERE id=?')
+        .run(staleSince, historyJson, row.id)
+      cases.appendAudit('nonlit.stale.flag', row.id, { staleSince, elapsedDays: Math.floor(elapsedMs / 86400000), reminderMode })
+    }
+    return {
+      stale_flag: shouldFlag || Boolean(row.stale_flag),
+      elapsedDays: Math.floor(elapsedMs / 86400000),
+      reminderSent,
+      reminderMode,
+      autoLegalFactDecided: false,
+      ...detail(row.id),
+    }
+  })
+  route('/matters/offer', ['POST'], (_, input) => recordOffer(input))
+  route('/matters/acceptance', ['POST'], (_, input) => recordAcceptance(input))
+  route('/matters/stale', ['POST'], (_, input) => markStale(input))
   mountDiligence({db,project,route,transaction,cases,access,...evidence})
-  return {db,project,detail,route,revision,transaction,expansionDetail}
+  return {db,project,detail,route,revision,transaction,expansionDetail,access}
 }
 
 const closingActions = ['consent','shareholder_resolution','board_resolution','regulatory','release','payoff','escrow']

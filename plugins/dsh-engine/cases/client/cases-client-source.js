@@ -6738,4 +6738,111 @@
               button(st, () => setStatus(item, st), busy || item.status === st, { key: st, style: { ...control, marginRight: 3, fontSize: 12 } }))))))),
       h('p', { style: { color: color.muted, fontSize: 12 } }, '注：余量提示仅做确定性到期日减估时，估算余量非关键路径算法。'))
   }
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel }
+  // ── P14-W58（A0095/A0270）：审查详情升级路由与双路径签核面板 ──
+  function ReviewSignoffPanel({ review, escalations = [], signoffs = [], signoffSummary = {}, onRefresh, disabled = false }) {
+    const [evidenceById, setEvidenceById] = useState({})
+    const [decidedBy, setDecidedBy] = useState('')
+    const [decision, setDecision] = useState('approved')
+    const [reason, setReason] = useState('')
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const run = async (fn) => {
+      setBusy(true); setError(''); setNotice('')
+      try { await fn(); if (onRefresh) await onRefresh() } catch (e) { setError(e.message || '操作失败') } finally { setBusy(false) }
+    }
+    const markSent = (esc) => run(async () => {
+      const sentEvidence = (evidenceById[esc.id] || '').trim()
+      const res = await api('/nonlit/reviews/escalations', { id: review.id, escalationId: esc.id, status: 'sent', sentEvidence })
+      if (!res.ok) throw new Error(res.message || '未记录为 sent')
+      setNotice('已登记人工发送凭据')
+    })
+    const addSignoff = () => run(async () => {
+      await api('/nonlit/reviews/signoffs', { id: review.id, decided_by: decidedBy, decision, reason, basis_revision: review.revision })
+      setDecidedBy(''); setReason(''); setNotice('已记录内档自述签核（attested_unverified）')
+    })
+    const verify = (s) => run(async () => {
+      await api('/nonlit/reviews/signoffs/verify', { id: review.id, signoffId: s.id })
+      setNotice('已完成真实权限校验（authority_verified）')
+    })
+    return h('section', { 'data-review-signoff-panel': review?.id || '', style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '升级路由与双路径签核'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      signoffSummary.clearToSend
+        ? h('p', { 'data-clear-to-send': 'true' }, 'Clear to send（已配置角色制度且 authority_verified；不是法律承诺）')
+        : h('p', { 'data-clear-to-send': 'false', style: { color: color.muted } }, '未达到 Clear to send（不是法律承诺；不阻断本地编辑与导出）'),
+      h('div', { 'data-escalations': true },
+        escalations.map((esc) => h('div', { key: esc.id, style: { borderTop: `1px solid ${color.border}`, padding: '6px 0' } },
+          h('strong', null, `${esc.approver} · ${esc.status}`),
+          esc.draft_ask && h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12, margin: '4px 0' } }, esc.draft_ask),
+          esc.status === 'drafted' && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('input', { 'aria-label': '发送凭据', placeholder: '实际发送凭据（未发送勿填）', value: evidenceById[esc.id] || '', onChange: (e) => setEvidenceById({ ...evidenceById, [esc.id]: e.target.value }), style: control }),
+            button('登记已发送', () => markSent(esc), disabled || busy))))),
+      h('div', { 'data-signoffs': true, style: { marginTop: 8 } },
+        signoffs.map((s) => h('div', { key: s.id, style: { borderTop: `1px solid ${color.border}`, padding: '6px 0' } },
+          h('span', { 'data-authority-status': s.authority_status },
+            s.authority_status === 'authority_verified' ? 'authority_verified' : 'attested_unverified（未验证身份）'),
+          s.stale && h('span', { 'data-signoff-stale': 'true', style: { color: color.danger, marginLeft: 6 } }, '旧版本'),
+          ` · ${s.decided_by} · ${s.decision} · rev ${s.basis_revision}`,
+          s.authority_status !== 'authority_verified' && button('权限校验', () => verify(s), disabled || busy, { style: { ...control, marginLeft: 8 } })))),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 } },
+        h('input', { 'aria-label': '签核人（自述）', placeholder: '签核人姓名', value: decidedBy, onChange: (e) => setDecidedBy(e.target.value), style: control }),
+        h('select', { 'aria-label': '签核决定', value: decision, onChange: (e) => setDecision(e.target.value), style: control },
+          h('option', { value: 'approved' }, 'approved'),
+          h('option', { value: 'rejected' }, 'rejected'),
+          h('option', { value: 'conditional' }, 'conditional'),
+          h('option', { value: 'pending' }, 'pending')),
+        h('input', { 'aria-label': '签核理由', placeholder: '理由', value: reason, onChange: (e) => setReason(e.target.value), style: control }),
+        button('记录自述签核', addSignoff, disabled || busy || !decidedBy.trim())))
+  }
+
+  // ── P14-W58（A0703）：非诉事项和解要约/接受闸与 30 天陈旧旗面板 ──
+  function MatterGatePanel({ matter, settlement = { offers: [], acceptances: [] }, stale = {}, onRefresh, disabled = false }) {
+    const [terms, setTerms] = useState('')
+    const [authorizedBy, setAuthorizedBy] = useState('')
+    const [authorityBasis, setAuthorityBasis] = useState('')
+    const [clearReason, setClearReason] = useState('')
+    const [gatePrompt, setGatePrompt] = useState(null)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const run = async (fn) => {
+      setBusy(true); setError(''); setNotice('')
+      try { await fn(); if (onRefresh) await onRefresh() } catch (e) { setError(e.message || '操作失败') } finally { setBusy(false) }
+    }
+    const logOffer = () => run(async () => {
+      await api('/nonlit/matters/offer', { id: matter.id, terms })
+      setTerms(''); setNotice('已登记要约（不会自动结案）')
+    })
+    const logAcceptance = (confirmed = true) => run(async () => {
+      const res = await api('/nonlit/matters/acceptance', { id: matter.id, terms, authorized_by: authorizedBy, authority_basis: authorityBasis, confirmed })
+      if (res.gated) { setGatePrompt(res); return }
+      setGatePrompt(null); setTerms(''); setAuthorizedBy(''); setAuthorityBasis(''); setNotice('已登记和解接受授权痕迹')
+    })
+    const clearStale = () => run(async () => {
+      await api('/nonlit/matters/stale', { id: matter.id, action: 'clear', reason: clearReason })
+      setClearReason(''); setNotice('已清除陈旧旗并保留历史')
+    })
+    return h('section', { 'data-matter-gate-panel': matter?.id || '', style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 10, margin: '10px 0' } },
+      h('h4', { style: { margin: '0 0 6px' } }, '和解要约 / 接受闸 / 陈旧异常'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      stale.flag && h('div', { 'data-matter-stale': 'true', role: 'alert', style: { color: color.danger, marginBottom: 6 } },
+        `该未结案事项已超过 30 天未更新（stale_since: ${stale.since || '未知'}）`,
+        h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+          h('input', { 'aria-label': '更新理由', placeholder: '填写更新理由以清除陈旧旗', value: clearReason, onChange: (e) => setClearReason(e.target.value), style: control }),
+          button('清除陈旧旗', clearStale, disabled || busy || !clearReason.trim()))),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 } },
+        h('input', { 'aria-label': '和解条款', placeholder: '要约/接受条款摘要', value: terms, onChange: (e) => setTerms(e.target.value), style: control }),
+        h('input', { 'aria-label': '授权人', placeholder: 'authorized_by', value: authorizedBy, onChange: (e) => setAuthorizedBy(e.target.value), style: control }),
+        h('input', { 'aria-label': '授权依据', placeholder: 'authority_basis', value: authorityBasis, onChange: (e) => setAuthorityBasis(e.target.value), style: control }),
+        button('登记要约（不结案）', logOffer, disabled || busy || !terms.trim()),
+        button('确认接受和解', () => logAcceptance(true), disabled || busy || !terms.trim())),
+      gatePrompt && h('div', { 'data-acceptance-gate': 'true', style: { border: `1px solid ${color.danger}`, padding: 8, margin: '6px 0' } },
+        h('p', null, gatePrompt.message),
+        h('pre', { style: { whiteSpace: 'pre-wrap', fontSize: 12 } }, JSON.stringify(gatePrompt.onePageSummary, null, 2))),
+      h('p', { style: { color: color.muted, fontSize: 12 } },
+        `要约记录：${(settlement.offers || []).length} 条 · 实际接受：${(settlement.acceptances || []).length} 条`))
+  }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel }

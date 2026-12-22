@@ -47,3 +47,15 @@ diligence（20261206_克隆，本目录 LICENSE.txt 与仓库 LICENSE 原文一�
 - 同目录 subagents/{alert-writer,deadline-calculator,repo-reader}.yaml → references/subagents-同名.yaml
 - scripts/{lint-tool-scope,validate}.py → references/对应原文件名
 六个原件逐字节相同，原版权信息保留。SKILL.md 仅追加本项目独立编写的使用与法域限制。
+
+## P14-W58 · A0095/A0703/A1086 升级路由、和解闸/组合状态与后果动作闸参考
+
+diligence（commit `4a6c651889c97cc9140580363c73e0eb17379c2b` / `20261206_克隆`，本目录 LICENSE.txt 与仓库 LICENSE 原文一致，Apache-2.0；不得标为 MIT 或其他宽许可）。以下六份均为原文逐字节复制，仅作静态参考资产，不执行脚本/YAML 模板，默认不执行完整 DSAR 或美国特权流程：
+- `commercial-legal/skills/escalation-flagger/SKILL.md` → `references/escalation-flagger-source.md`（8879 B，A0095 五步升级审批路由与消息模板）
+- `litigation-legal/skills/matter-update/SKILL.md` → `references/matter-update-source.md`（8266 B，A0703 事件更新与第 79–89 行和解接受闸）
+- `litigation-legal/skills/portfolio-status/SKILL.md` → `references/portfolio-status-source.md`（5554 B，A0703 组合状态与 30 天陈旧语义）
+- `litigation-legal/matters/_log.yaml` → `references/portfolio-log-source.yaml`（3943 B，A0703 组合日志 schema 模板，静态保留不执行）
+- `employment-legal/skills/termination-review/SKILL.md` → `references/termination-review-source.md`（17000 B，A1086 后果动作闸清单参考）
+- `employment-legal/CLAUDE.md` → `references/employment-practice-CLAUDE.md`（40270 B，A1086 角色与复核说明参考）
+
+`SKILL.md` 仅追加本项目独立编写的中文说明、组合指引与法域边界声明；不把 `escalation-flagger` 等美法参考当作中国法结论或自动发送依据。

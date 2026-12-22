@@ -1451,3 +1451,92 @@ export function cleanForExport(bytes) {
   // ---- ④ 原子出件：一次 zipSync（此前任何失败已抛/已返回，无中间稿） ----------
   return { ok: true, bytes: redactZip(parts), removed }
 }
+
+// ---- P14-W58（A0270）：签核决定便携副本投影（内部 metadata，非身份根） --------------
+
+export const SIGNOFF_NS = 'https://juscite.app/signoff/1'
+export const SIGNOFF_PART = 'customXml/juscite-signoff.xml'
+export const SIGNOFF_AUTHORITY_STATUSES = ['attested_unverified', 'authority_verified']
+
+function normalizeSignoffRecord(input) {
+  const src = input && typeof input === 'object' ? input : {}
+  const hasRealVerification =
+    src.authority_status === 'authority_verified' &&
+    src.verified === true &&
+    typeof src.verified_role === 'string' && src.verified_role.trim() !== '' &&
+    typeof src.verified_by_principal === 'string' && src.verified_by_principal.trim() !== ''
+  const authority_status = hasRealVerification ? 'authority_verified' : 'attested_unverified'
+  return {
+    id: typeof src.id === 'string' ? src.id : '',
+    level: typeof src.level === 'string' ? src.level : '',
+    reason: typeof src.reason === 'string' ? src.reason : '',
+    decided_by: cap255(typeof src.decided_by === 'string' ? src.decided_by : ''),
+    role: cap255(typeof src.role === 'string' ? src.role : ''),
+    decision: typeof src.decision === 'string' ? src.decision : '',
+    basis_revision: Number.isSafeInteger(Number(src.basis_revision)) ? Number(src.basis_revision) : 0,
+    policy_revision: typeof src.policy_revision === 'string' ? src.policy_revision : String(src.policy_revision ?? ''),
+    authority_status,
+    verified: hasRealVerification,
+    verified_role: hasRealVerification ? cap255(src.verified_role.trim()) : '',
+    verified_by_principal: hasRealVerification ? cap255(src.verified_by_principal.trim()) : '',
+    decided_at: typeof src.decided_at === 'string' && src.decided_at ? src.decided_at : nowIso(),
+    isIdentityRoot: false,
+    note: hasRealVerification
+      ? '已返回组织权限验证角色；本 XML 仍仅为便携副本投影，不作为身份根。'
+      : '未验证身份（attested_unverified）；本 XML 仅为内档自述投影，不显示 verified，不作为身份根。',
+  }
+}
+
+function escapeXmlAttr(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
+/** 序列化签核投影为 XML：明文属性暴露 authority_status / verified / isIdentityRoot，便于审计直读。 */
+export function signoffToXml(signoff) {
+  const rec = normalizeSignoffRecord(signoff)
+  const payload = toBase64(JSON.stringify(rec))
+  return `<signoff xmlns="${SIGNOFF_NS}" v="1" authority_status="${escapeXmlAttr(rec.authority_status)}" verified="${rec.verified ? 'true' : 'false'}" isIdentityRoot="false" decided_by="${escapeXmlAttr(rec.decided_by)}" decision="${escapeXmlAttr(rec.decision)}" basis_revision="${escapeXmlAttr(rec.basis_revision)}" decided_at="${escapeXmlAttr(rec.decided_at)}">${payload}</signoff>`
+}
+
+/** 解析签核 XML（容忍 Word 重存加命名空间前缀），缺真实验证字段时强制回退 attested_unverified。 */
+export function signoffFromXml(xml) {
+  try {
+    const raw = String(xml ?? '')
+    const m = />([A-Za-z0-9+/=\s]*)<\/(?:[A-Za-z0-9_.-]+:)?signoff>/.exec(raw)
+    const payload = m?.[1]?.trim()
+    if (!payload) return null
+    const parsed = JSON.parse(fromBase64(payload))
+    return normalizeSignoffRecord(parsed)
+  } catch {
+    return null
+  }
+}
+
+/** 将签核决定写入 DOCX 字节流的内部 customXml 部件（纯 bytes 进出，不动正文与既有部件，不作身份根）。 */
+export function embedSignoffMeta(bytes, signoff) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const parts = unzipSync(input)
+  const normalized = normalizeSignoffRecord(signoff)
+  parts[SIGNOFF_PART] = strToU8(signoffToXml(normalized))
+  const out = zipSync(parts, { level: 6 })
+  return {
+    ok: true,
+    bytes: Buffer.from(out),
+    part: SIGNOFF_PART,
+    signoff: normalized,
+    isIdentityRoot: false,
+  }
+}
+
+/** 从 DOCX 字节流读取内部签核投影（未包含或损坏返回 null）。 */
+export function readSignoffMeta(bytes) {
+  const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const parts = unzipSync(input)
+  const raw = parts[SIGNOFF_PART]
+  if (!raw) return null
+  return signoffFromXml(strFromU8(raw))
+}

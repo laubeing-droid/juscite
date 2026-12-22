@@ -5281,3 +5281,414 @@ section('P14-W60', '网盘文件入件：已同步/远端授权对象的窄适�
     await rig.close()
   }
 })
+
+section('P14-W58', '合同审查签核与和解闸：升级审批路由、双路径签核记录、和解接受闸与组合陈旧异常', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { embedSignoffMeta, readSignoffMeta, signoffToXml, signoffFromXml, SIGNOFF_PART } = await import('../plugins/dsh-engine/docs/docx-metadata.js')
+  const { mountContractReviews } = await import('../plugins/dsh-engine/cases/contract-reviews.js')
+
+  const rig = await absorbRig({
+    plugins: ['cases', 'docs'],
+    domain: 'cases',
+    extra: async (req, res, url) => {
+      // 仅拦模拟的 csv-export-guard 与 profile-preferences，零外网零模型
+      if (url.pathname.endsWith('/api/juscite-workspace/profile-preferences')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, contractReviewerName: '合成律师' }))
+        return true
+      }
+      if (url.pathname.endsWith('/api/juscite-legal/csv-export-guard')) {
+        const chunks = []
+        for await (const c of req) chunks.push(c)
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const results = (body.entries || []).map((e) => ({ ref: e.ref, value: e.value, lead: false, action: 'passthrough', guarded: e.value }))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, mode: 'deterministic', total: results.length, results }))
+        return true
+      }
+      return false
+    },
+  })
+
+  try {
+    // 1. 准备非诉事项与合同审查（真实 cases + docs 插件挂载）
+    const matterRes = await rig.api('/nonlit/save', {
+      title: '合成商业合作专项',
+      kind: 'nonlit',
+      party_name: '甲公司',
+      client_id: '',
+      case_id: '',
+      owner: '律师甲',
+      scope: '合同审查与和解跟进',
+      notes: '',
+      started_on: '2026-01-01',
+      ended_on: '',
+      status: 'active',
+    })
+    const projectId = matterRes.project.id
+    assert.ok(projectId)
+
+    const reviewRes = await rig.api('/nonlit/reviews/create', {
+      project_id: projectId,
+      title: '责任上限条款审查',
+      stance: '我方风险可控',
+      text: '第 8 条 责任上限：任何一方的累计赔偿责任不得超过本合同总价款的百分之百。',
+    })
+    const reviewId = reviewRes.review.id
+    assert.ok(reviewId)
+
+    // 2. 两份 matrix（采购 vs 销售）路由同一责任上限议题到不同审批人；缺阈值 matrix 返回 needsConfig 且不编 GC 姓名
+    const purchasingMatrix = {
+      purchasing: {
+        autoTriggers: [{ clause: 'liability_cap', approver: '采购合规总监-王五', level: 'L2' }],
+        dollarThresholds: [{ minAmount: 100000, approver: 'CFO-赵六', level: 'L3' }],
+      },
+      sales: {
+        autoTriggers: [{ clause: 'liability_cap', approver: '销售法务负责人-李四', level: 'L2' }],
+        dollarThresholds: [{ minAmount: 100000, approver: 'VP Sales-钱七', level: 'L3' }],
+      },
+    }
+    const escPurch = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      side: 'purchasing',
+      matrix: purchasingMatrix,
+      policy_revision: 'pol-1',
+      issue: { id: 'iss-cap', type: 'automatic_trigger', clause: 'liability_cap', contractText: '责任上限为 100%', playbookPosition: '需至少 200%', due_date: '2026-02-01' },
+    })
+    const escSales = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      side: 'sales',
+      matrix: purchasingMatrix,
+      policy_revision: 'pol-1',
+      issue: { id: 'iss-cap', type: 'automatic_trigger', clause: 'liability_cap', contractText: '责任上限为 100%', playbookPosition: '最多 100%', due_date: '2026-02-01' },
+    })
+    assert.equal(escPurch.ok, true)
+    assert.equal(escSales.ok, true)
+    assert.notEqual(escPurch.escalation.approver, escSales.escalation.approver, '采购/销售两 matrix 应路由不同审批人')
+    assert.equal(escPurch.escalation.approver, '采购合规总监-王五')
+    assert.equal(escSales.escalation.approver, '销售法务负责人-李四')
+    assert.equal(escPurch.escalation.status, 'drafted')
+    assert.equal(escPurch.escalation.network_sent, false)
+    assert.ok(escPurch.escalation.draft_ask.includes('草稿未发送'))
+
+    const escMissing = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      side: 'purchasing',
+      matrix: { purchasing: { autoTriggers: [], dollarThresholds: [] } },
+      issue: { id: 'iss-dollar', type: 'dollar_threshold', amount: 500000, clause: 'fee' },
+    })
+    assert.equal(escMissing.ok, false)
+    assert.equal(escMissing.code, 'escalation_matrix_incomplete')
+    assert.equal(escMissing.needsConfig, true)
+    assert.equal(escMissing.written, false)
+    assert.ok(!/GC|张总|王总/.test(String(escMissing.approver || '')), '缺阈值不得编造 GC 姓名')
+
+    // 无指令尝试自动发送 → 拒绝且保持草稿
+    const autoAttempt = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      side: 'purchasing',
+      matrix: purchasingMatrix,
+      autoSend: true,
+      issue: { id: 'iss-auto', type: 'automatic_trigger', clause: 'liability_cap' },
+    })
+    assert.equal(autoAttempt.ok, false)
+    assert.equal(autoAttempt.code, 'no_auto_send')
+    assert.equal(autoAttempt.status, 'drafted')
+    assert.equal(autoAttempt.networkSent, false)
+
+    // 3. 断网 / 缺发送凭据保持 drafted；补实际发送凭据才 sent；记录决定不冒充 native 修订状态
+    const offlineTry = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      escalationId: escPurch.escalation.id,
+      status: 'sent',
+      offline: true,
+      sentEvidence: 'mail-123',
+    })
+    assert.equal(offlineTry.ok, false)
+    assert.equal(offlineTry.code, 'offline_draft_only')
+    assert.equal(offlineTry.escalation.status, 'drafted')
+
+    const noEvTry = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      escalationId: escPurch.escalation.id,
+      status: 'sent',
+      sentEvidence: '   ',
+    })
+    assert.equal(noEvTry.ok, false)
+    assert.equal(noEvTry.code, 'sent_evidence_required')
+    assert.equal(noEvTry.escalation.status, 'drafted')
+
+    const sentOk = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      escalationId: escPurch.escalation.id,
+      status: 'sent',
+      sentEvidence: 'msg-id:2026-01-15-001',
+    })
+    assert.equal(sentOk.ok, true)
+    assert.equal(sentOk.escalation.status, 'sent')
+    assert.equal(sentOk.escalation.sent_evidence, 'msg-id:2026-01-15-001')
+
+    const decidedOk = await rig.api('/nonlit/reviews/escalations', {
+      id: reviewId,
+      escalationId: escPurch.escalation.id,
+      status: 'decided',
+      decision: 'approve_with_cap_200pct',
+      decided_by: '采购合规总监-王五',
+    })
+    assert.equal(decidedOk.ok, true)
+    assert.equal(decidedOk.escalation.status, 'decided')
+    assert.equal(decidedOk.nativeRevisionsMutated, false)
+
+    // 4. 自述签核：role='律师' 且尝试伪造 authority_verified 仍强制 attested_unverified；未核法条不变 clear
+    const selfSign = await rig.api('/nonlit/reviews/signoffs', {
+      id: reviewId,
+      decided_by: '张三',
+      role: '律师',
+      decision: 'approved',
+      reason: '内档自述同意',
+      authority_status: 'authority_verified',
+      hasUnverifiedLaw: true,
+    })
+    assert.equal(selfSign.ok, true)
+    assert.equal(selfSign.signoff.authority_status, 'attested_unverified')
+    assert.equal(selfSign.signoff.verified, false)
+    assert.equal(selfSign.signoff.clear_to_send, false)
+    assert.equal(selfSign.signoff.is_identity_root, false)
+    assert.equal(selfSign.signoff.model_tool_auth_granted, false)
+    assert.equal(selfSign.signoff.law_status, 'unverified')
+
+    const itemAfterSelf = await rig.api(`/nonlit/reviews/item?id=${encodeURIComponent(reviewId)}`)
+    assert.equal(itemAfterSelf.signoffSummary.clearToSend, false)
+    assert.equal(itemAfterSelf.signoffSummary.hasOrgPolicy, false)
+    assert.equal(itemAfterSelf.signoffSummary.modelToolAuthGranted, false)
+    assert.match(itemAfterSelf.signoffSummary.disclaimer, /不是法律承诺/)
+
+    // 未接通真实组织权限时 verify 必须 403 且不写 approved attestation
+    const unconfiguredVerify = await rig.request('/nonlit/reviews/signoffs/verify', {
+      id: reviewId,
+      signoffId: selfSign.signoff.id,
+    })
+    assert.equal(unconfiguredVerify.status, 403)
+    const after403 = await rig.api(`/nonlit/reviews/item?id=${encodeURIComponent(reviewId)}`)
+    assert.equal(after403.signoffs[0].authority_status, 'attested_unverified')
+    assert.equal(after403.signoffs[0].verified, false)
+
+    // 5. 无机构审批配置的本地律师仍能编辑/选择/导出（插入一条合成审查意见后真实导出 DOCX，不因缺签核配置阻断）
+    const regDb = new DatabaseSync(join(rig.root, 'registry.db'))
+    const synthQuote = '百分之百'
+    const synthText = '第 8 条 责任上限：任何一方的累计赔偿责任不得超过本合同总价款的百分之百。'
+    const synthStart = synthText.indexOf(synthQuote)
+    const synthIssue = {
+      id: `${reviewId}:segment:0:issue:0`,
+      start: synthStart,
+      end: synthStart + synthQuote.length,
+      quote: synthQuote,
+      replacement: '百分之二百',
+      reason: '责任上限偏低（合成测试意见）',
+      severity: 'high',
+      sources: [],
+      links: [],
+      source: { stepId: `${reviewId}:segment:0`, phase: 'segment', part: 0, threadId: 't1', turnId: 'u1' },
+      authority_status: 'UNKNOWN',
+    }
+    regDb.prepare("UPDATE nonlit_review_steps SET status='completed',result_json=? WHERE review_id=? AND phase='segment' AND part_no=0")
+      .run(JSON.stringify([synthIssue]), reviewId)
+    regDb.close()
+    const afterSeed = await rig.api(`/nonlit/reviews/item?id=${encodeURIComponent(reviewId)}`)
+    const selectedRes = await rig.api('/nonlit/reviews/select', {
+      id: reviewId,
+      expectedRevision: afterSeed.review.revision,
+      ids: [synthIssue.id],
+    })
+    const exportRes = await rig.api('/nonlit/reviews/export', {
+      id: reviewId,
+      expectedRevision: selectedRes.review.revision,
+      author: '合成律师',
+    })
+    assert.ok(exportRes.export?.base64, '无机构审批配置仍须允许本地导出')
+
+    // 6. Portable DOCX XML 投影：用第 5 步真实导出的 DOCX 字节验证自述恒显 attested_unverified / verified="false" / isIdentityRoot="false"
+    const baseDocx = Buffer.from(exportRes.export.base64, 'base64')
+    const embeddedSelf = embedSignoffMeta(baseDocx, { ...selfSign.signoff, authority_status: 'authority_verified', verified: true })
+    assert.equal(embeddedSelf.ok, true)
+    assert.equal(embeddedSelf.isIdentityRoot, false)
+    assert.equal(embeddedSelf.signoff.authority_status, 'attested_unverified')
+    const rawXml = signoffToXml({ ...selfSign.signoff, authority_status: 'authority_verified', verified: true })
+    assert.match(rawXml, /authority_status="attested_unverified"/)
+    assert.match(rawXml, /verified="false"/)
+    assert.match(rawXml, /isIdentityRoot="false"/)
+    const readSelf = readSignoffMeta(embeddedSelf.bytes)
+    assert.equal(readSelf.authority_status, 'attested_unverified')
+    assert.equal(readSelf.verified, false)
+    assert.equal(readSelf.isIdentityRoot, false)
+    const parsedFromPrefixed = signoffFromXml(rawXml.replace('<signoff ', '<ns0:signoff ').replace('</signoff>', '</ns0:signoff>'))
+    assert.equal(parsedFromPrefixed.authority_status, 'attested_unverified')
+    assert.ok(embeddedSelf.part === SIGNOFF_PART)
+
+    // 7. 注入真实权限校验的双 principal 隔离测试（无权限 403 不洗白；有权限置 authority_verified；升版标 stale/旧版本）
+    const tmpDb = new DatabaseSync(join(rig.root, 'signoff-auth.db'))
+    tmpDb.exec(`CREATE TABLE nonlit_projects(id TEXT PRIMARY KEY); INSERT INTO nonlit_projects VALUES('p1');`)
+    const routes = new Map()
+    const fakeCtx = { effect: (fn) => fn(), connection: { fetch: { register: () => () => {} } } }
+    const fakeWorkspace = {
+      db: tmpDb,
+      project: (id) => ({ id }),
+      route: (path, _methods, handler) => routes.set(path, handler),
+      transaction: (fn) => fn(),
+      revision: () => {},
+    }
+    const fakeCases = { appendAudit: () => {} }
+    mountContractReviews(fakeCtx, fakeWorkspace, fakeCases, {
+      orgApprovalPolicy: true,
+      authorityVerifier: async ({ principal }) => {
+        if (principal?.id === 'p_gc') return { allowed: true, principalId: 'p_gc', verifiedRole: 'GC', status: 200 }
+        return { allowed: false, status: 403, reason: '模拟 403：无审批权限' }
+      },
+    })
+    const created2 = await routes.get('/reviews/create')(new Request('http://local/c'), {
+      project_id: 'p1',
+      title: '双 principal 测试',
+      stance: '严格',
+      text: '合同条款正文示例',
+    }, {})
+    const revId2 = created2.review.id
+    const s2 = await routes.get('/reviews/signoffs')(new Request('http://local/s'), {
+      id: revId2,
+      decided_by: '审批人甲',
+      decision: 'approved',
+      reason: '需核验权限',
+    }, {})
+    await assert.rejects(
+      () => routes.get('/reviews/signoffs/verify')(new Request('http://local/v'), { id: revId2, signoffId: s2.signoff.id, principal: { id: 'p_denied' } }, {}),
+      (err) => err && err.status === 403,
+    )
+    const afterDenied = await routes.get('/reviews/item')(new Request(`http://local/i?id=${encodeURIComponent(revId2)}`), undefined, {})
+    assert.equal(afterDenied.signoffs[0].authority_status, 'attested_unverified')
+    assert.equal(afterDenied.signoffSummary.clearToSend, false)
+
+    const verified2 = await routes.get('/reviews/signoffs/verify')(new Request('http://local/v'), { id: revId2, signoffId: s2.signoff.id, principal: { id: 'p_gc' } }, {})
+    assert.equal(verified2.signoff.authority_status, 'authority_verified')
+    assert.equal(verified2.signoff.verified, true)
+    assert.equal(verified2.signoff.verified_role, 'GC')
+    const afterVerified = await routes.get('/reviews/item')(new Request(`http://local/i?id=${encodeURIComponent(revId2)}`), undefined, {})
+    assert.equal(afterVerified.signoffSummary.clearToSend, true)
+    assert.equal(afterVerified.signoffs[0].stale, false)
+
+    // 原件升版后旧批准标 stale=true / 旧版本
+    tmpDb.prepare('UPDATE nonlit_reviews SET revision=revision+1 WHERE id=?').run(revId2)
+    const afterBump = await routes.get('/reviews/item')(new Request(`http://local/i?id=${encodeURIComponent(revId2)}`), undefined, {})
+    assert.equal(afterBump.signoffs[0].stale, true)
+    assert.equal(afterBump.signoffs[0].staleLabel, '旧版本')
+    assert.equal(afterBump.signoffSummary.clearToSend, false)
+    const embeddedVerified = embedSignoffMeta(baseDocx, verified2.signoff)
+    assert.equal(embeddedVerified.signoff.authority_status, 'authority_verified')
+    assert.equal(embeddedVerified.signoff.isIdentityRoot, false)
+    tmpDb.close()
+    rmSync(join(rig.root, 'signoff-auth.db'), { force: true })
+
+    // 8. 非诉和解要约 / 非律师接受闸 / 授权痕迹 / 30 天陈旧旗与清除保留历史
+    const t0 = Date.parse('2026-01-01T00:00:00.000Z')
+    const offerRes = await rig.api('/nonlit/matters/offer', {
+      id: projectId,
+      direction: 'received',
+      terms: '对方提议赔付 50 万元并互不追究',
+      amount: 500000,
+      recorded_by: '律师甲',
+      now: t0,
+    })
+    assert.equal(offerRes.autoClosed, false)
+    assert.equal(offerRes.project.status, 'active', '记 offer 不得自动结案')
+    assert.equal(offerRes.settlement.offers.length, 1)
+    assert.equal(offerRes.settlement.acceptances.length, 0)
+
+    const gatedRes = await rig.api('/nonlit/matters/acceptance', {
+      id: projectId,
+      offer_id: offerRes.offer.id,
+      role: 'non-lawyer',
+      attorney_reviewed: false,
+      terms: '接受 50 万元和解并放弃诉权',
+      confirmed: true,
+      authorized_by: '法务经理',
+      authority_basis: 'PO-01',
+    })
+    assert.equal(gatedRes.ok, false)
+    assert.equal(gatedRes.gated, true)
+    assert.equal(gatedRes.code, 'settlement_acceptance_gate')
+    assert.equal(gatedRes.written, false)
+    assert.ok(gatedRes.onePageSummary?.matter && Array.isArray(gatedRes.onePageSummary?.questionsForAttorney))
+
+    const missingAuth = await rig.request('/nonlit/matters/acceptance', {
+      id: projectId,
+      offer_id: offerRes.offer.id,
+      role: 'lawyer',
+      confirmed: true,
+      authorized_by: '',
+      authority_basis: '',
+    })
+    assert.equal(missingAuth.status, 400)
+
+    const acceptRes = await rig.api('/nonlit/matters/acceptance', {
+      id: projectId,
+      offer_id: offerRes.offer.id,
+      role: 'lawyer',
+      attorney_reviewed: true,
+      terms: '接受 50 万元和解并放弃诉权',
+      confirmed: true,
+      authorized_by: '总经理-陈某',
+      authority_basis: '董事会决议-2026-03',
+      now: t0 + 1000,
+    })
+    assert.equal(acceptRes.written, true)
+    assert.equal(acceptRes.legalDisclosureAutoDecided, false)
+    assert.equal(acceptRes.acceptance.authorized_by, '总经理-陈某')
+    assert.equal(acceptRes.acceptance.authority_basis, '董事会决议-2026-03')
+    assert.ok(acceptRes.acceptance.confirmed_at)
+
+    const t31 = t0 + 31 * 24 * 60 * 60 * 1000
+    const staleRes = await rig.api('/nonlit/matters/stale', { id: projectId, now: t31 })
+    assert.equal(staleRes.stale_flag, true)
+    assert.equal(staleRes.reminderMode, 'flag_only')
+    assert.equal(staleRes.autoLegalFactDecided, false)
+    const staleSince = staleRes.stale.since
+    assert.ok(staleSince)
+
+    const clearedRes = await rig.api('/nonlit/matters/stale', {
+      id: projectId,
+      action: 'clear',
+      reason: '已电话跟进对方付款排期',
+      now: t31 + 3600 * 1000,
+    })
+    assert.equal(clearedRes.cleared, true)
+    assert.equal(clearedRes.stale_flag, false)
+    assert.equal(clearedRes.preservedStaleSince, staleSince)
+    assert.ok(clearedRes.history.some((e) => e.type === 'stale_cleared' && e.previousStaleSince === staleSince))
+
+    // 9. 资产与客户端构建校验：6 份原件齐全 + SKILL/SOURCE/PROVENANCE 更新 + cases-client.js 含两新面板且 React external
+    const refDir = join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references')
+    for (const f of [
+      'escalation-flagger-source.md',
+      'matter-update-source.md',
+      'portfolio-status-source.md',
+      'portfolio-log-source.yaml',
+      'termination-review-source.md',
+      'employment-practice-CLAUDE.md',
+    ]) assert.ok(existsSync(join(refDir, f)), `缺少参考原件：${f}`)
+    const skillText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SKILL.md'), 'utf8')
+    assert.match(skillText, /升级审批路由/)
+    assert.match(skillText, /和解接受闸/)
+    assert.match(skillText, /不执行.*DSAR/)
+    const sourceText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SOURCE.md'), 'utf8')
+    assert.match(sourceText, /P14-W58/)
+    assert.match(sourceText, /Apache-2\.0/)
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.match(clientBundle, /ReviewSignoffPanel/)
+    assert.match(clientBundle, /MatterGatePanel/)
+    assert.match(clientBundle, /require\(["']react["']\)/)
+  } finally {
+    await rig.close()
+  }
+})
