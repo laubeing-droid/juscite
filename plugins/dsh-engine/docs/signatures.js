@@ -12,7 +12,7 @@
  * 备注：按主审改口，P14-W10 证书文件面尚未合并时，本模块预留 certificate_pdf_path 字段与缺失检测，
  * 不阻塞主体交付。
  */
-import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto'
 import { findPlaceholderIndex, findPendingPriorSigner } from './upstream/esign/workflow-utils.js'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -1084,6 +1084,37 @@ function ensureSignWorkflowSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_sign_events_req ON sign_events(request_id, id);
   `)
+  // P14-W09 (A0222/A0223/A0224/A0225): 幂等补齐 OTP / 资源会话 / 有效期 / 来源 IP / 拒签列
+  const addCol = (table, colDef) => {
+    try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef}`) } catch { /* column exists */ }
+  }
+  addCol('sign_requests', 'origin_ip TEXT')
+  addCol('sign_requests', 'time_to_complete_days INTEGER')
+  addCol('sign_requests', 'sent_at TEXT')
+  addCol('sign_requests', 'declined_by TEXT')
+  addCol('sign_requests', 'declined_reason TEXT')
+  addCol('sign_requests', 'declined_at TEXT')
+  addCol('sign_requests', 'decline_notify_status TEXT')
+  addCol('sign_requests', 'decline_notify_error TEXT')
+  addCol('sign_participants', 'otp_hash TEXT')
+  addCol('sign_participants', 'otp_expires_at TEXT')
+  addCol('sign_participants', 'otp_attempts INTEGER NOT NULL DEFAULT 0')
+  addCol('sign_participants', 'otp_last_sent_at TEXT')
+  addCol('sign_participants', 'otp_consumed_at TEXT')
+  addCol('sign_participants', 'session_hash TEXT')
+  addCol('sign_participants', 'session_expires_at TEXT')
+}
+
+const OTP_EXPIRY_MS = 10 * 60 * 1000
+const OTP_COOLDOWN_MS = 60 * 1000
+const OTP_MAX_ATTEMPTS = 5
+const SESSION_TTL_MS = 30 * 60 * 1000
+const hashOtp = (requestId, participantId, code) =>
+  createHash('sha256').update(`${requestId}:${participantId}:${String(code)}`).digest('hex')
+const parseOtpConfig = (raw) => {
+  if (!raw) return {}
+  if (typeof raw === 'object') return raw
+  try { return JSON.parse(raw) || {} } catch { return {} }
 }
 
 function inImmediateTx(db, fn) {
@@ -1098,14 +1129,23 @@ function inImmediateTx(db, fn) {
   }
 }
 
-export function createSignWorkflowService({ db, docs }) {
+export function createSignWorkflowService({ db, docs, mailer = null, nowFn = () => Date.now(), trustedProxy = false } = {}) {
   ensureSignWorkflowSchema(db)
 
   const stripParticipant = (p) => {
     if (!p) return null
-    const { token_hash, ...pub } = p
-    return { ...pub, required: Boolean(pub.required) }
+    const { token_hash, otp_hash, session_hash, ...pub } = p
+    return {
+      ...pub,
+      required: Boolean(pub.required),
+      otp_enabled: Boolean(parseOtpConfig(pub.otp_config).enabled),
+      otp_consumed: Boolean(pub.otp_consumed_at),
+      otp_locked: Number(pub.otp_attempts || 0) >= OTP_MAX_ATTEMPTS,
+    }
   }
+  const nowMs = () => Number(nowFn())
+  const nowIso = () => new Date(nowMs()).toISOString()
+  const serverIpOf = (ip) => (trustedProxy && typeof ip === 'string' && ip.trim() ? ip.split(',')[0].trim() : 'unknown')
 
   const getRequestRow = (id) => db.prepare('SELECT * FROM sign_requests WHERE id = ?').get(String(id ?? ''))
 
@@ -1285,7 +1325,7 @@ export function createSignWorkflowService({ db, docs }) {
     })
   }
 
-  const send = (requestId, actorPrincipal = 'local', expectedRevision) => {
+  const send = (requestId, actorPrincipal = 'local', expectedRevision, opts = {}) => {
     return inImmediateTx(db, () => {
       const reqRow = getRequestRow(requestId)
       if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
@@ -1296,10 +1336,16 @@ export function createSignWorkflowService({ db, docs }) {
       }
       const pCount = db.prepare('SELECT COUNT(*) AS n FROM sign_participants WHERE request_id = ?').get(requestId).n
       if (Number(pCount) === 0) throw wfErr('participants_required', '发送前至少需要一名参与人', 400)
-      const now = new Date().toISOString()
-      db.prepare("UPDATE sign_requests SET status = 'sent', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
-      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
-        .run(requestId, 'sent', JSON.stringify({ strict_order: Boolean(reqRow.strict_order), send_in_order: Boolean(reqRow.send_in_order) }), now)
+      const nowMsVal = nowMs()
+      const now = new Date(nowMsVal).toISOString()
+      const daysRaw = opts?.timeToCompleteDays ?? opts?.time_to_complete_days ?? reqRow.time_to_complete_days
+      const days = daysRaw !== undefined && daysRaw !== null && Number(daysRaw) > 0 ? Math.floor(Number(daysRaw)) : null
+      const expiryAt = opts?.expiryAt ?? opts?.expiry_at ?? reqRow.expiry_at ?? (days ? new Date(nowMsVal + days * 86_400_000).toISOString() : null)
+      const originIp = reqRow.origin_ip || (opts?.ip ? serverIpOf(opts.ip) : null)
+      db.prepare("UPDATE sign_requests SET status = 'sent', sent_at = ?, expiry_at = ?, time_to_complete_days = ?, origin_ip = ?, row_revision = row_revision + 1, updated_at = ? WHERE id = ?")
+        .run(now, expiryAt, days, originIp, now, requestId)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+        .run(requestId, 'sent', originIp || 'unknown', JSON.stringify({ strict_order: Boolean(reqRow.strict_order), send_in_order: Boolean(reqRow.send_in_order), expiry_at: expiryAt, time_to_complete_days: days }), now)
       return { request: getRequest(requestId) }
     })
   }
@@ -1311,20 +1357,38 @@ export function createSignWorkflowService({ db, docs }) {
       assertOwner(reqRow, actorPrincipal)
       if (reqRow.status === 'completed') throw wfErr('request_already_completed', '已完成的签署请求不可撤销', 409)
       if (reqRow.status === 'revoked') return { request: getRequest(requestId), alreadyRevoked: true }
-      const now = new Date().toISOString()
+      const now = nowIso()
       db.prepare("UPDATE sign_requests SET status = 'revoked', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+      // P14-W09: revoke 立即作废所有参与人 OTP 与受限资源会话
+      db.prepare('UPDATE sign_participants SET otp_hash = NULL, otp_expires_at = NULL, otp_consumed_at = ?, session_hash = NULL, session_expires_at = NULL, updated_at = ? WHERE request_id = ?')
+        .run(now, now, requestId)
       db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
         .run(requestId, 'revoked', JSON.stringify({ reason: String(reason || '') }), now)
       return { request: getRequest(requestId) }
     })
   }
 
-  const submitAction = (requestId, { participantId, token, action = 'Signed', actorPrincipal, ip, meta } = {}) => {
+  const assertSessionIfRequired = (pRow, sessionToken) => {
+    const otpCfg = parseOtpConfig(pRow.otp_config)
+    if (!otpCfg.enabled) return
+    if (!sessionToken || !pRow.session_hash || !pRow.session_expires_at) {
+      throw wfErr('otp_session_required', '此参与人启用了 OTP，请先完成 OTP 验证', 403)
+    }
+    if (Date.parse(pRow.session_expires_at) <= nowMs()) {
+      throw wfErr('otp_session_expired', 'OTP 资源会话已过期，请重新验证', 403)
+    }
+    if (!safeEqualHex(hashToken(sessionToken), pRow.session_hash)) {
+      throw wfErr('otp_session_invalid', 'OTP 资源会话无效或与本请求不匹配', 403)
+    }
+  }
+
+  const submitAction = (requestId, { participantId, token, sessionToken, action = 'Signed', actorPrincipal, ip, meta } = {}) => {
     return inImmediateTx(db, () => {
       const reqRow = getRequestRow(requestId)
       if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
       if (reqRow.status === 'revoked') throw wfErr('request_revoked', '签署请求已撤销，拒绝任何签署动作', 409)
-      if (reqRow.status === 'expired' || (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= Date.now())) {
+      if (reqRow.status === 'declined') throw wfErr('request_declined', '签署请求已被拒签终止，不可继续签署', 409)
+      if (reqRow.status === 'expired' || (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= nowMs())) {
         throw wfErr('request_expired', '签署请求已过期', 409)
       }
       if (reqRow.status === 'draft') throw wfErr('request_not_sent', '签署请求尚未发送', 409)
@@ -1336,6 +1400,7 @@ export function createSignWorkflowService({ db, docs }) {
       if (!token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
         throw wfErr('participant_unauthorized', '参与人令牌无效', 403)
       }
+      assertSessionIfRequired(pRow, sessionToken)
 
       const normAction = String(action ?? 'Signed').trim()
       let allowedActions = ['Signed']
@@ -1345,6 +1410,18 @@ export function createSignWorkflowService({ db, docs }) {
         : normAction.toLowerCase() === 'declined' ? 'declined'
           : normAction.toLowerCase() === 'viewed' ? 'viewed'
             : 'signed'
+
+      const safeIp = serverIpOf(ip)
+      const now = nowIso()
+      // Viewed 永不回退 signed/approved 状态，且不覆盖已有 origin_ip
+      if (nextState === 'viewed' && (pRow.state === 'signed' || pRow.state === 'approved')) {
+        db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(requestId, pRow.id, 'Viewed', safeIp, JSON.stringify({ actor_participant_id: pRow.id, preserved_state: pRow.state }), now)
+        if (!reqRow.origin_ip) {
+          db.prepare('UPDATE sign_requests SET origin_ip = ?, updated_at = ? WHERE id = ?').run(safeIp, now, requestId)
+        }
+        return { ok: true, duplicate: false, state: pRow.state, request: getRequest(requestId) }
+      }
 
       if (pRow.state === nextState && (nextState === 'signed' || nextState === 'approved')) {
         return { ok: true, duplicate: true, state: pRow.state, request: getRequest(requestId) }
@@ -1375,22 +1452,228 @@ export function createSignWorkflowService({ db, docs }) {
         }
       }
 
-      const now = new Date().toISOString()
-      db.prepare('UPDATE sign_participants SET state = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(nextState, now, pRow.id)
+      // 审计 actor/IP 一律取服务端事实，忽略客户端传入的伪 contactId / IP
+      const safeMeta = {
+        ...(meta && typeof meta === 'object' ? { note: meta.note ? String(meta.note) : undefined } : {}),
+        actor_participant_id: pRow.id,
+        actor_email: pRow.email_normalized,
+        source_artifact_id: reqRow.source_artifact_id,
+        source_revision: reqRow.revision,
+      }
       db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(requestId, pRow.id, normAction, ip ?? null, meta ? JSON.stringify(meta) : null, now)
+        .run(requestId, pRow.id, normAction, safeIp, JSON.stringify(safeMeta), now)
+      if (!reqRow.origin_ip) {
+        db.prepare('UPDATE sign_requests SET origin_ip = ?, updated_at = ? WHERE id = ?').run(safeIp, now, requestId)
+      }
+      db.prepare('UPDATE sign_participants SET state = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(nextState, now, pRow.id)
 
       const allNow = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId)
       const requiredSigners = allNow.filter((p) => Number(p.required) === 1 && p.role !== 'viewer' && p.role !== 'prefill')
       const completedDistinct = new Set(requiredSigners.filter((p) => lowerAllowed.includes(p.state.toLowerCase())).map((p) => p.id))
       if (nextState === 'declined') {
-        db.prepare("UPDATE sign_requests SET status = 'declined', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
+        db.prepare("UPDATE sign_requests SET status = 'declined', declined_by = ?, declined_at = ?, row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(pRow.id, now, now, requestId)
       } else if (requiredSigners.length > 0 && completedDistinct.size === requiredSigners.length) {
         db.prepare("UPDATE sign_requests SET status = 'completed', row_revision = row_revision + 1, updated_at = ? WHERE id = ?").run(now, requestId)
       }
 
       return { ok: true, duplicate: false, state: nextState, completedCount: completedDistinct.size, requiredCount: requiredSigners.length, request: getRequest(requestId) }
     })
+  }
+
+  // ── P14-W09 (A0222): OTP 发放与一次性验证（esign AGPL-3.0 语义，node:crypto.randomInt 替换 Math.random） ──
+  const issueOtp = async (requestId, participantId, { token, sendMail } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    if (['revoked', 'declined', 'completed', 'expired'].includes(reqRow.status)) {
+      throw wfErr(`request_${reqRow.status}`, `当前请求状态 ${reqRow.status} 不可发放 OTP`, 409)
+    }
+    if (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= nowMs()) {
+      throw wfErr('request_expired', '签署请求已过期，不可发放 OTP', 409)
+    }
+    const pRow = db.prepare('SELECT * FROM sign_participants WHERE id = ? AND request_id = ?').get(String(participantId ?? ''), requestId)
+    if (!pRow || !token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
+      throw wfErr('participant_unauthorized', '参与人令牌无效或不属于本签署请求', 403)
+    }
+    const curMs = nowMs()
+    if (pRow.otp_last_sent_at && curMs - Date.parse(pRow.otp_last_sent_at) < OTP_COOLDOWN_MS) {
+      throw wfErr('otp_cooldown', 'OTP 发送过于频繁，请 60 秒后重试', 429)
+    }
+    const sender = typeof sendMail === 'function' ? sendMail : (typeof mailer?.sendOtp === 'function' ? mailer.sendOtp : null)
+    if (!sender) {
+      throw wfErr('smtp_not_configured', '邮件发送通道未配置，未发放可用 OTP', 503)
+    }
+    const code = String(randomInt(100000, 1000000))
+    const expiresAt = new Date(curMs + OTP_EXPIRY_MS).toISOString()
+    try {
+      await sender({ to: pRow.email, requestId, participantId: pRow.id, code, expiresAt })
+    } catch (err) {
+      // 发送失败不落可用 challenge，不消耗冷却额度，不打印验证码
+      throw wfErr('otp_send_failed', `OTP 邮件发送失败：${err instanceof Error ? err.message : String(err)}`, 502)
+    }
+    const now = new Date(curMs).toISOString()
+    const otpHash = hashOtp(requestId, pRow.id, code)
+    db.prepare('UPDATE sign_participants SET otp_hash = ?, otp_expires_at = ?, otp_attempts = 0, otp_last_sent_at = ?, otp_consumed_at = NULL, updated_at = ? WHERE id = ?')
+      .run(otpHash, expiresAt, now, now, pRow.id)
+    db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(requestId, pRow.id, 'otp_issued', 'unknown', JSON.stringify({ expires_at: expiresAt, channel: 'email' }), now)
+    return { ok: true, request_id: requestId, participant_id: pRow.id, expires_at: expiresAt, cooldown_seconds: 60 }
+  }
+
+  const verifyOtp = (requestId, participantId, { token, code, ip } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    if (reqRow.status === 'revoked') throw wfErr('request_revoked', '签署请求已撤销，OTP 已失效', 409)
+    if (reqRow.status === 'declined') throw wfErr('request_declined', '签署请求已拒签终止', 409)
+    if (reqRow.expiry_at && Date.parse(reqRow.expiry_at) <= nowMs()) throw wfErr('request_expired', '签署请求已过期', 409)
+    const pRow = db.prepare('SELECT * FROM sign_participants WHERE id = ? AND request_id = ?').get(String(participantId ?? ''), requestId)
+    if (!pRow || !token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
+      throw wfErr('participant_unauthorized', '参与人令牌无效或不属于本签署请求', 403)
+    }
+    if (pRow.otp_consumed_at) throw wfErr('otp_already_consumed', '该 OTP 已消费，禁止重放', 409)
+    if (!pRow.otp_hash) throw wfErr('otp_not_issued', '尚未发放有效 OTP', 400)
+    const attempts = Number(pRow.otp_attempts || 0)
+    if (attempts >= OTP_MAX_ATTEMPTS) throw wfErr('otp_max_attempts_exceeded', 'OTP 错误次数已达上限，已锁定', 429)
+    const curMs = nowMs()
+    const validTime = pRow.otp_expires_at && Date.parse(pRow.otp_expires_at) > curMs
+    const expected = hashOtp(requestId, pRow.id, String(code ?? '').trim())
+    const matches = validTime && safeEqualHex(expected, pRow.otp_hash)
+    if (!matches) {
+      const nextAttempts = attempts + 1
+      db.prepare('UPDATE sign_participants SET otp_attempts = ?, updated_at = ? WHERE id = ?').run(nextAttempts, new Date(curMs).toISOString(), pRow.id)
+      if (!validTime) throw wfErr('otp_expired', 'OTP 已过期，请重新获取', 400)
+      if (nextAttempts >= OTP_MAX_ATTEMPTS) throw wfErr('otp_max_attempts_exceeded', 'OTP 连续错误 5 次，已锁定', 429)
+      throw wfErr('otp_invalid', `验证码错误（剩余 ${OTP_MAX_ATTEMPTS - nextAttempts} 次机会）`, 400, { attempts: nextAttempts, remaining: OTP_MAX_ATTEMPTS - nextAttempts })
+    }
+    const now = new Date(curMs).toISOString()
+    const sessionToken = randomBytes(24).toString('base64url')
+    const sessionExpiresAt = new Date(curMs + SESSION_TTL_MS).toISOString()
+    db.prepare('UPDATE sign_participants SET otp_hash = NULL, otp_expires_at = NULL, otp_consumed_at = ?, session_hash = ?, session_expires_at = ?, updated_at = ? WHERE id = ?')
+      .run(now, hashToken(sessionToken), sessionExpiresAt, now, pRow.id)
+    db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(requestId, pRow.id, 'otp_verified', serverIpOf(ip), JSON.stringify({ session_expires_at: sessionExpiresAt }), now)
+    return { ok: true, request_id: requestId, participant_id: pRow.id, sessionToken, expires_at: sessionExpiresAt }
+  }
+
+  // ── P14-W09 (A0223/A0224): 查看事件（永不覆盖已有 origin_ip，永不回退已签状态）与延期 ──
+  const viewRequest = (requestId, { participantId, token, sessionToken, ip } = {}) => {
+    return submitAction(requestId, { participantId, token, sessionToken, action: 'Viewed', ip })
+  }
+
+  const extendExpiry = (requestId, { actorPrincipal = 'local', days, newExpiryAt, reason = '', ip } = {}) => {
+    return inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (['completed', 'revoked', 'declined'].includes(reqRow.status)) {
+        throw wfErr(`request_${reqRow.status}`, `当前状态 ${reqRow.status} 不可延期`, 409)
+      }
+      const prevExpiry = reqRow.expiry_at || null
+      let nextExpiry = null
+      if (newExpiryAt && !Number.isNaN(Date.parse(newExpiryAt))) {
+        nextExpiry = new Date(Date.parse(newExpiryAt)).toISOString()
+      } else {
+        const d = Number(days)
+        if (!Number.isFinite(d) || d <= 0) throw wfErr('expiry_extension_invalid', '请提供正数延期天数或有效新截止时间', 400)
+        const base = prevExpiry && Date.parse(prevExpiry) > nowMs() ? Date.parse(prevExpiry) : nowMs()
+        nextExpiry = new Date(base + Math.floor(d * 86_400_000)).toISOString()
+      }
+      const now = nowIso()
+      db.prepare("UPDATE sign_requests SET expiry_at = ?, status = CASE WHEN status = 'expired' THEN 'sent' ELSE status END, row_revision = row_revision + 1, updated_at = ? WHERE id = ?")
+        .run(nextExpiry, now, requestId)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+        .run(requestId, 'expiry_extended', serverIpOf(ip), JSON.stringify({ previous_expiry_at: prevExpiry, new_expiry_at: nextExpiry, reason: String(reason || '') }), now)
+      return { ok: true, previous_expiry_at: prevExpiry, expiry_at: nextExpiry, request: getRequest(requestId) }
+    })
+  }
+
+  // ── P14-W09 (A0225): 拒签流（事务内写理由+Declined事件+终止状态；通知失败不撤销拒签事实，可手工重发） ──
+  const declineRequest = async (requestId, { participantId, token, sessionToken, reason = '', ip, sendMail } = {}) => {
+    const cleanReason = String(reason ?? '').trim()
+    const declinedInfo = inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      if (reqRow.status === 'completed') throw wfErr('request_already_completed', '已完成请求不可拒签', 409)
+      if (reqRow.status === 'revoked') throw wfErr('request_revoked', '请求已撤销', 409)
+      if (reqRow.status === 'declined') throw wfErr('request_already_declined', '请求已拒签终止', 409)
+      const pRow = db.prepare('SELECT * FROM sign_participants WHERE id = ? AND request_id = ?').get(String(participantId ?? ''), requestId)
+      if (!pRow || !token || !safeEqualHex(hashToken(token), pRow.token_hash)) {
+        throw wfErr('participant_unauthorized', '参与人令牌无效或不属于本签署请求', 403)
+      }
+      assertSessionIfRequired(pRow, sessionToken)
+      const now = nowIso()
+      const safeIp = serverIpOf(ip)
+      db.prepare("UPDATE sign_participants SET state = 'declined', revision = revision + 1, updated_at = ? WHERE id = ?").run(now, pRow.id)
+      db.prepare("UPDATE sign_requests SET status = 'declined', declined_by = ?, declined_reason = ?, declined_at = ?, decline_notify_status = 'pending', decline_notify_error = NULL, row_revision = row_revision + 1, updated_at = ? WHERE id = ?")
+        .run(pRow.id, cleanReason, now, now, requestId)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(requestId, pRow.id, 'Declined', safeIp, JSON.stringify({ actor_participant_id: pRow.id, email: pRow.email_normalized, reason: cleanReason }), now)
+      return { pRow, owner: reqRow.owner_principal, declinedAt: now }
+    })
+
+    const notifier = typeof sendMail === 'function' ? sendMail : (typeof mailer?.sendDecline === 'function' ? mailer.sendDecline : null)
+    let notifyStatus = 'failed'
+    let notifyError = 'smtp_not_configured'
+    if (notifier) {
+      try {
+        await notifier({ requestId, owner: declinedInfo.owner, declinedBy: declinedInfo.pRow.email, reason: cleanReason, declinedAt: declinedInfo.declinedAt })
+        notifyStatus = 'sent'
+        notifyError = null
+      } catch (err) {
+        notifyStatus = 'failed'
+        notifyError = err instanceof Error ? err.message : String(err)
+      }
+    }
+    db.prepare('UPDATE sign_requests SET decline_notify_status = ?, decline_notify_error = ?, updated_at = ? WHERE id = ?')
+      .run(notifyStatus, notifyError, nowIso(), requestId)
+    return {
+      ok: true,
+      status: 'declined',
+      declined_by: declinedInfo.pRow.id,
+      declined_reason: cleanReason,
+      declined_at: declinedInfo.declinedAt,
+      decline_notify_status: notifyStatus,
+      decline_notify_error: notifyError,
+      request: getRequest(requestId),
+    }
+  }
+
+  const resendDeclineNotification = async (requestId, { actorPrincipal = 'local', sendMail } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    assertOwner(reqRow, actorPrincipal)
+    if (reqRow.status !== 'declined') throw wfErr('request_not_declined', '仅已拒签请求可重发拒签通知', 409)
+    const notifier = typeof sendMail === 'function' ? sendMail : (typeof mailer?.sendDecline === 'function' ? mailer.sendDecline : null)
+    if (!notifier) throw wfErr('smtp_not_configured', '邮件发送通道未配置', 503)
+    try {
+      await notifier({ requestId, owner: reqRow.owner_principal, declinedBy: reqRow.declined_by, reason: reqRow.declined_reason || '', declinedAt: reqRow.declined_at })
+      db.prepare("UPDATE sign_requests SET decline_notify_status = 'sent', decline_notify_error = NULL, updated_at = ? WHERE id = ?").run(nowIso(), requestId)
+      return { ok: true, decline_notify_status: 'sent' }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      db.prepare("UPDATE sign_requests SET decline_notify_status = 'failed', decline_notify_error = ?, updated_at = ? WHERE id = ?").run(msg, nowIso(), requestId)
+      throw wfErr('decline_notify_failed', `拒签通知重发失败：${msg}`, 502)
+    }
+  }
+
+  const getAudit = (requestId, { actorPrincipal = 'local' } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    assertOwner(reqRow, actorPrincipal)
+    const events = db.prepare('SELECT * FROM sign_events WHERE request_id = ? ORDER BY id ASC').all(requestId)
+    return {
+      ok: true,
+      request_id: requestId,
+      status: reqRow.status,
+      expiry_at: reqRow.expiry_at,
+      origin_ip: reqRow.origin_ip || 'unknown',
+      declined_by: reqRow.declined_by,
+      declined_reason: reqRow.declined_reason,
+      declined_at: reqRow.declined_at,
+      decline_notify_status: reqRow.decline_notify_status,
+      decline_notify_error: reqRow.decline_notify_error,
+      events: events.map((ev) => ({ ...ev, ip: ev.ip || 'unknown', meta: (() => { try { return ev.meta_json ? JSON.parse(ev.meta_json) : null } catch { return null } })() })),
+      disclaimer: '本轨迹为本机服务追加事件投影，不声称法定可信时间戳或电子签名法律效力',
+    }
   }
 
   return {
@@ -1400,6 +1683,13 @@ export function createSignWorkflowService({ db, docs }) {
     send,
     revoke,
     submitAction,
+    viewRequest,
+    issueOtp,
+    verifyOtp,
+    extendExpiry,
+    declineRequest,
+    resendDeclineNotification,
+    getAudit,
     getRequest,
     listRequests,
     normalizeSignerEmail,
@@ -1407,8 +1697,8 @@ export function createSignWorkflowService({ db, docs }) {
   }
 }
 
-export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json }) {
-  const wf = createSignWorkflowService({ db, docs })
+export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer = null, nowFn = undefined, trustedProxy = false }) {
+  const wf = createSignWorkflowService({ db, docs, mailer, ...(nowFn ? { nowFn } : {}), trustedProxy })
   const actorOf = (req, body = {}) => req.headers.get('x-juscite-actor') || body.actor_principal || body.owner_principal || 'local'
   const wrap = (fn) => async (req) => {
     try {
@@ -1467,6 +1757,48 @@ export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json }) {
   apiRoute('/sign/revoke', ['POST'], wrap(async (req) => {
     const b = (await req.json()) ?? {}
     return json({ ok: true, ...wf.revoke(b.request_id ?? b.requestId, actorOf(req, b), b.reason) })
+  }))
+  // P14-W09 (A0222/A0223/A0224/A0225): OTP / 验证 / 审计 / 延期 / 拒签 / 重发通知
+  apiRoute('/sign/otp', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(await wf.issueOtp(b.request_id ?? b.requestId, b.participant_id ?? b.participantId, { token: b.token }))
+  }))
+  apiRoute('/sign/verify', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(wf.verifyOtp(b.request_id ?? b.requestId, b.participant_id ?? b.participantId, {
+      token: b.token,
+      code: b.code ?? b.otp,
+      ip: req.headers.get('x-forwarded-for') || null,
+    }))
+  }))
+  apiRoute('/sign/audit', ['GET', 'HEAD'], wrap(async (req) => {
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id') || url.searchParams.get('request_id') || ''
+    return json(wf.getAudit(id, { actorPrincipal: req.headers.get('x-juscite-actor') || 'local' }))
+  }))
+  apiRoute('/sign/extend', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(wf.extendExpiry(b.request_id ?? b.requestId, {
+      actorPrincipal: actorOf(req, b),
+      days: b.days,
+      newExpiryAt: b.new_expiry_at ?? b.newExpiryAt ?? b.expiry_at,
+      reason: b.reason,
+      ip: req.headers.get('x-forwarded-for') || null,
+    }))
+  }))
+  apiRoute('/sign/decline', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(await wf.declineRequest(b.request_id ?? b.requestId, {
+      participantId: b.participant_id ?? b.participantId,
+      token: b.token,
+      sessionToken: b.session_token ?? b.sessionToken,
+      reason: b.reason,
+      ip: req.headers.get('x-forwarded-for') || null,
+    }))
+  }))
+  apiRoute('/sign/decline/resend', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(await wf.resendDeclineNotification(b.request_id ?? b.requestId, { actorPrincipal: actorOf(req, b) }))
   }))
   return wf
 }

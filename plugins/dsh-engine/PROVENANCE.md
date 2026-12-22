@@ -6163,6 +6163,13 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **自有接线与 UI**：`plugins/dsh-engine/knowledge/client-api.mjs`（追加 `/patrol/candidates`、`/projections/preview`、`/projections/activate` 三条 POST 路由）、`package.json`（`files` 增 `projections.mjs`）、`client/knowledge-client-source.js` + 重建产物 `client/knowledge-client.js`。
 - **未验证边界**：真实 Electron/EXE 知识库 UI 打开/启停与人工审核按钮联动、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、语义矛盾准确率评估及外部真实向量检索联调均如实记 `NOT_RUN`。
 
+## P14-W09 签署安全细节：收件人 OTP、文档级审计轨迹、有效期与来源 IP、拒签流（A0222 主项 / A0223、A0224、A0225）（2026-12-23）
+
+- **esign（AGPL-3.0，沿用 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`，不得改标 MIT）**：
+  - 对照 `ContactBookSignupOtp.js`（10m 过期、60s 冷却、5 次尝试锁定、一次消费，随机源改 `node:crypto.randomInt` 只存 SHA-256 哈希）、`pdf/PDF.js` / `triggerEvent.js`（`Created`/`Viewed`/`Signed`/`Declined` 审计事件）、`DocumentAftersave.js`（`expiry_at` 与首 `origin_ip` 保护）、`declinedocument.js` / `PdfRequestFiles.jsx`（拒签事务与独立通知失败重试）。
+  - 落点：`plugins/dsh-engine/docs/signatures.js`（保留 `P01-W16`/`P03-W53`/`P14-W08` 全部导出与路由；幂等扩表列；新增 `issueOtp`/`verifyOtp`/`viewRequest`/`extendExpiry`/`declineRequest`/`resendDeclineNotification`/`getAudit` 与 `/sign/{otp,verify,audit,extend,decline,decline/resend}` 路由）、`plugins/dsh-engine/docs/client/signatures-client.js` + 重建产物 `docs/client/index.js`（`data-p14-w09-security` 面板）。
+- **未验证边界**：真实 SMTP 邮件投递（`P14-W12` 未就绪，本包走未配置具名 `503 smtp_not_configured` / 测试假 transport）、`P14-W05` 多人主账号会话（用本包资源会话列兜底）、Electron/EXE `docs-signing` 页打开/启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、AGPL-3.0 法务复核均如实记 `NOT_RUN`。
+
 ## P14-W08 对外签署请求服务：请求/参与人/字段/事件主链与按序签署门（A0280 主项＋A0221/A0362，2026-12-23）
 
 - **esign（AGPL-3.0，不得标为 MIT；原文 `LICENSE.txt` 保留于 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`）**：

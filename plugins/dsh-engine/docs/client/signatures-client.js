@@ -194,7 +194,15 @@ export function SigningWorkflowPage() {
           )
         },
       }),
-      h('p', { style: { fontSize: 12 } }, `已存字段行：${(selected.fields || []).length} 条`)),
+      h('p', { style: { fontSize: 12 } }, `已存字段行：${(selected.fields || []).length} 条`),
+      h('div', { 'data-p14-w09-security': selected.id, style: { marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--ds-border)', display: 'flex', flexDirection: 'column', gap: 6 } },
+        h('div', { style: { fontSize: 12 } }, `有效期：${selected.expiry_at || '未设置'} · 来源 IP：${selected.origin_ip || 'unknown'}`),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          h('button', { type: 'button', disabled: busy, onClick: () => call(`/sign/audit?id=${encodeURIComponent(selected.id)}`).then((r) => setMsg(`审计轨迹共 ${(r.events || []).length} 条；通知：${r.decline_notify_status || '无'}`), (e) => setMsg(e.message)) }, '查看审计轨迹'),
+          h('button', { type: 'button', disabled: busy, onClick: () => call('/sign/extend', { request_id: selected.id, days: 7, reason: 'manual_extend' }).then(() => load(), (e) => setMsg(e.message)) }, '延期 7 天'),
+          selected.status === 'declined' && selected.decline_notify_status === 'failed' && h('button', { type: 'button', disabled: busy, onClick: () => call('/sign/decline/resend', { request_id: selected.id }).then(() => load(), (e) => setMsg(e.message)) }, '重发拒签通知')),
+        (selected.events || []).slice(-6).map((ev, i) => h('div', { key: ev.id || i, style: { fontSize: 11.5 } }, `${ev.created_at} · ${ev.action} · IP: ${ev.ip || 'unknown'}`)),
+        selected.status === 'declined' && h('div', { role: 'note', 'data-p14-w09-declined': '1', style: { fontSize: 12 } }, `已拒签：${selected.declined_by || 'unknown'} · 理由：${selected.declined_reason || '无'} · 通知状态：${selected.decline_notify_status || 'failed'}`))),
     msg && h('p', { role: 'status' }, msg))
 }
 

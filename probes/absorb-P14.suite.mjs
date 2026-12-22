@@ -8246,3 +8246,206 @@ section('P14-W08', '对外签署请求服务：请求/参与人/字段/事件主
     await rig.close()
   }
 })
+
+section('P14-W09', '签署安全细节：收件人 OTP、文档级审计轨迹、有效期与来源 IP、拒签流', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join, resolve } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { createSignWorkflowService } = await import('../plugins/dsh-engine/docs/signatures.js')
+
+  const repo = resolve(import.meta.dirname, '..')
+  let clock = Date.parse('2026-12-23T16:00:00.000Z') // 2026-12-24 00:00:00 UTC+8
+  const sentOtpEmails = []
+  const sentDeclines = []
+  let failOtpMail = false
+  let failDeclineMail = false
+
+  const db = new DatabaseSync(':memory:')
+  db.exec(`
+    CREATE TABLE documents (id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE doc_versions (document_id TEXT NOT NULL, revision INTEGER NOT NULL);
+    INSERT INTO documents VALUES ('doc-w09', 1);
+    INSERT INTO documents VALUES ('doc-w09-b', 1);
+  `)
+  const wf = createSignWorkflowService({
+    db,
+    nowFn: () => clock,
+    trustedProxy: true,
+    mailer: {
+      sendOtp: async (msg) => {
+        if (failOtpMail) throw new Error('smtp_down')
+        sentOtpEmails.push(msg)
+      },
+      sendDecline: async (msg) => {
+        if (failDeclineMail) throw new Error('decline_mail_down')
+        sentDeclines.push(msg)
+      },
+    },
+  })
+
+  // 1. A0222: OTP cooldown, failure no-challenge, 5 wrong lock, expiry, cross-doc, replay, OTP-off still needs token, revoke invalidates
+  const created = wf.createRequest({
+    document_id: 'doc-w09',
+    revision: 1,
+    source_artifact_id: 'art-w09-1',
+    title: 'W09 OTP 测试函',
+    participants: [
+      { email: 'a@synth.invalid', role: 'signer', sequence: 1, required: true, otp_config: { enabled: true } },
+      { email: 'b@synth.invalid', role: 'signer', sequence: 2, required: true, otp_config: { enabled: true } },
+      { email: 'c@synth.invalid', role: 'signer', sequence: 3, required: false, otp_config: { enabled: false } },
+    ],
+  }, 'owner-1')
+  const rId = created.request.id
+  const [pA, pB, pC] = created.request.participants
+  const tokA = created.tokens[pA.id]
+  const tokB = created.tokens[pB.id]
+  const tokC = created.tokens[pC.id]
+  wf.send(rId, 'owner-1', undefined, { timeToCompleteDays: 1, ip: '203.0.113.10' })
+
+  // SMTP fail -> no usable challenge, cooldown NOT consumed
+  failOtpMail = true
+  await assert.rejects(() => wf.issueOtp(rId, pB.id, { token: tokB }), (e) => e.code === 'otp_send_failed')
+  assert.throws(() => wf.verifyOtp(rId, pB.id, { token: tokB, code: '000000' }), (e) => e.code === 'otp_not_issued')
+  failOtpMail = false
+
+  // Issue OTP succeeds (no plaintext code in response), cooldown rejects immediate resend
+  const otpRes = await wf.issueOtp(rId, pB.id, { token: tokB })
+  assert.equal(otpRes.ok, true)
+  const bCode = sentOtpEmails.at(-1).code
+  assert.match(bCode, /^\d{6}$/)
+  assert.equal(JSON.stringify(otpRes).includes(bCode), false)
+  await assert.rejects(() => wf.issueOtp(rId, pB.id, { token: tokB }), (e) => e.code === 'otp_cooldown')
+
+  // Wrong token / wrong participant rejected
+  assert.throws(() => wf.verifyOtp(rId, pA.id, { token: tokB, code: bCode }), (e) => e.code === 'participant_unauthorized')
+  assert.throws(() => wf.verifyOtp(rId, pB.id, { token: 'bad-tok', code: bCode }), (e) => e.code === 'participant_unauthorized')
+
+  // 5 consecutive wrong codes lock out OTP even for the right code
+  for (let i = 0; i < 4; i++) {
+    assert.throws(() => wf.verifyOtp(rId, pB.id, { token: tokB, code: '000000' }), (e) => e.code === 'otp_invalid')
+  }
+  assert.throws(() => wf.verifyOtp(rId, pB.id, { token: tokB, code: '000000' }), (e) => e.code === 'otp_max_attempts_exceeded')
+  assert.throws(() => wf.verifyOtp(rId, pB.id, { token: tokB, code: bCode }), (e) => e.code === 'otp_max_attempts_exceeded')
+
+  // Advance past cooldown -> re-issue -> advance past 10m expiry -> rejected
+  clock += 61_000
+  await wf.issueOtp(rId, pB.id, { token: tokB })
+  const bCodeExp = sentOtpEmails.at(-1).code
+  clock += 11 * 60_000
+  assert.throws(() => wf.verifyOtp(rId, pB.id, { token: tokB, code: bCodeExp }), (e) => e.code === 'otp_expired')
+
+  // OTP disabled (pC) still requires valid invite token
+  assert.throws(() => wf.submitAction(rId, { participantId: pC.id, token: '', action: 'Signed' }), (e) => e.code === 'participant_unauthorized')
+
+  // Issue OTP for A, verify once -> scoped session token works; replay rejected
+  await wf.issueOtp(rId, pA.id, { token: tokA })
+  const aCode = sentOtpEmails.at(-1).code
+  const vA = wf.verifyOtp(rId, pA.id, { token: tokA, code: aCode, ip: '198.51.100.7' })
+  assert.ok(vA.sessionToken)
+  assert.throws(() => wf.verifyOtp(rId, pA.id, { token: tokA, code: aCode }), (e) => e.code === 'otp_already_consumed')
+
+  // 2. A0223: Viewed -> Signed -> Viewed does NOT revert state; B unsigned keeps status != completed; origin_ip preserved
+  wf.viewRequest(rId, { participantId: pA.id, token: tokA, sessionToken: vA.sessionToken, ip: '198.51.100.7' })
+  const sigA = wf.submitAction(rId, { participantId: pA.id, token: tokA, sessionToken: vA.sessionToken, action: 'Signed', ip: '198.51.100.8', meta: { contactId: 'spoof-contact', ip: '1.2.3.4' } })
+  assert.equal(sigA.state, 'signed')
+  assert.equal(sigA.request.status, 'sent')
+  const viewAfter = wf.viewRequest(rId, { participantId: pA.id, token: tokA, sessionToken: vA.sessionToken, ip: '192.0.2.99' })
+  assert.equal(viewAfter.state, 'signed', '再次 Viewed 不得回退已签状态')
+  const auditA = wf.getAudit(rId, { actorPrincipal: 'owner-1' })
+  assert.equal(auditA.origin_ip, '203.0.113.10', '首次 origin_ip 不得被后续 view 覆盖')
+  assert.equal(auditA.events.some((e) => e.meta?.contactId === 'spoof-contact'), false)
+  assert.equal(auditA.events.some((e) => e.ip === '1.2.3.4'), false)
+  assert.throws(() => wf.getAudit(rId, { actorPrincipal: 'stranger' }), (e) => e.code === 'owner_forbidden')
+
+  // 3. A0224: UTC+8 cross-day expiry boundary (1ms before succeeds, at expiry fails, extend records before/after)
+  clock = Date.parse('2026-12-23T16:00:00.000Z')
+  const expReq = wf.createRequest({
+    document_id: 'doc-w09-b',
+    revision: 1,
+    source_artifact_id: 'art-w09-2',
+    participants: [{ email: 'x@synth.invalid', role: 'signer', required: true, otp_config: { enabled: false } }],
+  }, 'owner-1')
+  const eId = expReq.request.id
+  const pX = expReq.request.participants[0]
+  const tokX = expReq.tokens[pX.id]
+  wf.send(eId, 'owner-1', undefined, { timeToCompleteDays: 1 })
+  const targetExp = Date.parse('2026-12-24T16:00:00.000Z')
+  clock = targetExp - 1
+  assert.equal(wf.viewRequest(eId, { participantId: pX.id, token: tokX }).ok, true)
+  clock = targetExp
+  assert.throws(() => wf.submitAction(eId, { participantId: pX.id, token: tokX, action: 'Signed' }), (e) => e.code === 'request_expired')
+  const extRes = wf.extendExpiry(eId, { actorPrincipal: 'owner-1', days: 2, reason: '补充审阅' })
+  assert.equal(extRes.previous_expiry_at, '2026-12-24T16:00:00.000Z')
+  assert.ok(Date.parse(extRes.expiry_at) > targetExp)
+  assert.equal(wf.submitAction(eId, { participantId: pX.id, token: tokX, action: 'Signed' }).request.status, 'completed')
+
+  // 4. A0225: Decline flow + notification failure does not rollback declined + manual resend + revoke invalidates OTP/session
+  clock = Date.parse('2026-12-23T16:05:00.000Z')
+  await wf.issueOtp(rId, pB.id, { token: tokB })
+  const bCodeOk = sentOtpEmails.at(-1).code
+  const vB = wf.verifyOtp(rId, pB.id, { token: tokB, code: bCodeOk })
+  failDeclineMail = true
+  const dec = await wf.declineRequest(rId, { participantId: pB.id, token: tokB, sessionToken: vB.sessionToken, reason: '条款违约金过高' })
+  assert.equal(dec.status, 'declined')
+  assert.equal(dec.decline_notify_status, 'failed')
+  assert.equal(wf.getAudit(rId, { actorPrincipal: 'owner-1' }).declined_reason, '条款违约金过高')
+  assert.throws(() => wf.submitAction(rId, { participantId: pC.id, token: tokC, action: 'Signed' }), (e) => e.code === 'request_declined')
+  failDeclineMail = false
+  const resendOk = await wf.resendDeclineNotification(rId, { actorPrincipal: 'owner-1' })
+  assert.equal(resendOk.decline_notify_status, 'sent')
+
+  // Revoke invalidates active OTP & session
+  const revReq = wf.createRequest({
+    document_id: 'doc-w09', revision: 1, source_artifact_id: 'art-w09-3',
+    participants: [{ email: 'r@synth.invalid', role: 'signer', required: true, otp_config: { enabled: true } }],
+  }, 'owner-1')
+  const revId = revReq.request.id
+  const pR = revReq.request.participants[0]
+  const tokR = revReq.tokens[pR.id]
+  wf.send(revId, 'owner-1')
+  await wf.issueOtp(revId, pR.id, { token: tokR })
+  const rCode = sentOtpEmails.at(-1).code
+  wf.revoke(revId, 'owner-1', '撤回')
+  assert.throws(() => wf.verifyOtp(revId, pR.id, { token: tokR, code: rCode }), (e) => e.code === 'request_revoked')
+  db.close()
+
+  // 5. Real DSH routes + restart recovery (rig.reopen) + built client markers
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  try {
+    const doc = await rig.api('/documents/create', { title: 'W09线上验证', content: '合同正文' }, 'docs')
+    const rCreate = await rig.request('/sign/requests/create', {
+      document_id: doc.document.id, revision: 1, source_artifact_id: 'art-live-1',
+      participants: [{ email: 'live@synth.invalid', role: 'signer', required: true }],
+    }, 'docs')
+    assert.equal(rCreate.status, 201)
+    const liveId = rCreate.body.request.id
+    const liveP = rCreate.body.request.participants[0]
+    const liveTok = rCreate.body.tokens[liveP.id]
+    await rig.api('/sign/send', { request_id: liveId, time_to_complete_days: 3 }, 'docs')
+    const otpUnconf = await rig.request('/sign/otp', { request_id: liveId, participant_id: liveP.id, token: liveTok }, 'docs')
+    assert.equal(otpUnconf.status, 503)
+    assert.equal(otpUnconf.body.code, 'smtp_not_configured')
+    await rig.api('/sign/extend', { request_id: liveId, days: 5, reason: '延期' }, 'docs')
+    const decLive = await rig.api('/sign/decline', { request_id: liveId, participant_id: liveP.id, token: liveTok, reason: '拒绝' }, 'docs')
+    assert.equal(decLive.status, 'declined')
+    assert.equal(decLive.decline_notify_status, 'failed')
+
+    await rig.reopen()
+    const auditAfter = await rig.api(`/sign/audit?id=${encodeURIComponent(liveId)}`, undefined, 'docs')
+    assert.equal(auditAfter.status, 'declined')
+    assert.equal(auditAfter.declined_reason, '拒绝')
+    assert.ok(auditAfter.events.some((e) => e.action === 'expiry_extended'))
+    assert.ok(auditAfter.events.some((e) => e.action === 'Declined'))
+
+    const docsBundle = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    assert.ok(docsBundle.includes('data-p14-w09-security'))
+    assert.ok(docsBundle.includes('/sign/audit'))
+    assert.ok(docsBundle.includes('/sign/extend'))
+    assert.ok(docsBundle.includes('/sign/decline/resend'))
+    console.log('P14-W09 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

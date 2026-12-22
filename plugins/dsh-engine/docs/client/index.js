@@ -32258,7 +32258,21 @@ function SigningWorkflowPage() {
           );
         }
       }),
-      h3("p", { style: { fontSize: 12 } }, `\u5DF2\u5B58\u5B57\u6BB5\u884C\uFF1A${(selected.fields || []).length} \u6761`)
+      h3("p", { style: { fontSize: 12 } }, `\u5DF2\u5B58\u5B57\u6BB5\u884C\uFF1A${(selected.fields || []).length} \u6761`),
+      h3(
+        "div",
+        { "data-p14-w09-security": selected.id, style: { marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--ds-border)", display: "flex", flexDirection: "column", gap: 6 } },
+        h3("div", { style: { fontSize: 12 } }, `\u6709\u6548\u671F\uFF1A${selected.expiry_at || "\u672A\u8BBE\u7F6E"} \xB7 \u6765\u6E90 IP\uFF1A${selected.origin_ip || "unknown"}`),
+        h3(
+          "div",
+          { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+          h3("button", { type: "button", disabled: busy, onClick: () => call(`/sign/audit?id=${encodeURIComponent(selected.id)}`).then((r) => setMsg(`\u5BA1\u8BA1\u8F68\u8FF9\u5171 ${(r.events || []).length} \u6761\uFF1B\u901A\u77E5\uFF1A${r.decline_notify_status || "\u65E0"}`), (e) => setMsg(e.message)) }, "\u67E5\u770B\u5BA1\u8BA1\u8F68\u8FF9"),
+          h3("button", { type: "button", disabled: busy, onClick: () => call("/sign/extend", { request_id: selected.id, days: 7, reason: "manual_extend" }).then(() => load(), (e) => setMsg(e.message)) }, "\u5EF6\u671F 7 \u5929"),
+          selected.status === "declined" && selected.decline_notify_status === "failed" && h3("button", { type: "button", disabled: busy, onClick: () => call("/sign/decline/resend", { request_id: selected.id }).then(() => load(), (e) => setMsg(e.message)) }, "\u91CD\u53D1\u62D2\u7B7E\u901A\u77E5")
+        ),
+        (selected.events || []).slice(-6).map((ev, i) => h3("div", { key: ev.id || i, style: { fontSize: 11.5 } }, `${ev.created_at} \xB7 ${ev.action} \xB7 IP: ${ev.ip || "unknown"}`)),
+        selected.status === "declined" && h3("div", { role: "note", "data-p14-w09-declined": "1", style: { fontSize: 12 } }, `\u5DF2\u62D2\u7B7E\uFF1A${selected.declined_by || "unknown"} \xB7 \u7406\u7531\uFF1A${selected.declined_reason || "\u65E0"} \xB7 \u901A\u77E5\u72B6\u6001\uFF1A${selected.decline_notify_status || "failed"}`)
+      )
     ),
     msg && h3("p", { role: "status" }, msg)
   );
