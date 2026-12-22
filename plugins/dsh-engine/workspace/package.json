@@ -80,6 +80,8 @@
     "video",
     "media-generation.js",
     "media-generation",
+    "group-discussion.js",
+    "group-discussion",
     "client",
     "backup.js",
     "backup-sync.js",

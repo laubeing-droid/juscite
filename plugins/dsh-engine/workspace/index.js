@@ -64,6 +64,7 @@ import { officeRuntime } from './intake-document.js'
 import {createMaterialOcrService, createOcrProbes} from './material-ocr.js'
 import { registerVideo } from './video.js'
 import { registerMediaGeneration } from './media-generation.js'
+import { createGroupDiscussionService } from './group-discussion.js'
 import { guardedFetch, guardedBackupFetch, resolvedAddressFetch } from './web-network.mjs'
 import { registerNetworkResearchTools } from './network-research.js'
 import { mountComposerRefineRoutes } from './composer-refine.js'
@@ -4473,4 +4474,52 @@ export async function apply(ctx, config = {}) {
   // 透传，错误具名 community_fetch_failed/community_content_invalid。guardedFetch
   // 与 P13-W10 同一 import。不新增其他路由。──
   mountCommunityRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, guardedFetch, community })
+  // ── P12-W85（A1041）：托管房间审校讨论（默认 disabled；零定时器/零后台负载）──
+  const groupDiscussion = createGroupDiscussionService({
+    dataDir: process.env.JUSCITE_DATA_DIR || dataDir,
+    loopback,
+    docsWrite,
+    enabled: config?.groupDiscussion === true,
+    tickIntervalMs: Number.isFinite(config?.groupDiscussionTickMs) ? config.groupDiscussionTickMs : 30_000,
+  })
+  if (groupDiscussion.enabled) groupDiscussion.startTimer()
+  ctx.effect(() => () => groupDiscussion.dispose())
+  apiRoute('/discussions', ['GET', 'HEAD'], async () => json({
+    ok: true,
+    enabled: groupDiscussion.enabled,
+    hasActiveTimer: groupDiscussion.hasActiveTimer(),
+    discussions: groupDiscussion.listDiscussions(),
+  }))
+  apiRoute('/discussions/start', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(groupDiscussion.startDiscussion(body))
+  })
+  apiRoute('/discussions/item', ['GET', 'HEAD'], async (request) => {
+    const id = new URL(request.url).searchParams.get('id') || ''
+    return json(groupDiscussion.getDiscussion(id))
+  })
+  apiRoute('/discussions/cancel', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await groupDiscussion.cancel(body.id))
+  })
+  apiRoute('/discussions/tick', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await groupDiscussion.tick(body.id || null))
+  })
+  apiRoute('/discussions/continue', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(groupDiscussion.continueDiscussion(body.id))
+  })
+  apiRoute('/discussions/snapshot', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(groupDiscussion.updateDocumentSnapshot(body.id, body))
+  })
+  apiRoute('/discussions/retry', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(groupDiscussion.retryTask(body.id, body.taskId))
+  })
+  apiRoute('/discussions/adopt', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    return json(await groupDiscussion.adoptOpinion(body.id, body.opinionId, { docId: body.docId, author: body.author }))
+  })
 }

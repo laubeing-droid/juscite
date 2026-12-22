@@ -5782,3 +5782,12 @@ eferences/employment-practice-CLAUDE.md。产品代码落在 plugins/dsh-engine/
 onlit_projects 增列 settlement_offers_json/settlement_acceptances_json/stale_flag/stale_since/last_update_reason/matter_history_json；mountNonlit 暴露 ccess；新增 POST /matters/offer、/matters/acceptance、/matters/stale；记 offer 不自动结案，非律师接受触发一页摘要授权闸，30 天未更新标 stale 清除后历史保留 stale_since）。
 * 客户端面：plugins/dsh-engine/cases/client/cases-client-source.js 追加导出 ReviewSignoffPanel、MatterGatePanel，经 packaging/scripts/build-dsh-client.mjs 重建 cases-client.js（React 保持宿主 external，单 factory）。
 * 技能入口：packaging/assets-src/skills/cfl-work-methods/SKILL.md 与 SOURCE.md 同步追加来源、组合章节与法域边界声明（不默认执行 DSAR 或美国特权流程）。
+
+
+## P12-W85 托管房间审校讨论（多角度/点名/轮数/收束，真实 thread 承载）（A1041；2026-12-23）
+
+* A1041（托管房间 hosted_rooms）：取复制原件自 hermes-selected（agentor-ref 20261206_补源码/hermes-selected/，MIT）：gateway/hosted_room*.py 共 20 个模块与根 LICENSE 原样复制至 plugins/dsh-engine/workspace/group-discussion/upstream/（附 SOURCE.md）。hosted_room_peer.py（跨安装 HMAC grants）与 hosted_room_replicas.py（跨网关 takeover / uthority_epoch）仅原样保留，单机不启用、不执行。
+* 产品适配：plugins/dsh-engine/workspace/group-discussion.js 1:1 移植 hosted_room_discussion.py 纯规划/校验/收束/水位/发布语义（alidateRoster/isPassText/
+esolveMentions/deriveMemberWatermarks/
+elabelControlFrames/uildPrompt/planNextTask/
+econstructTaskPlan/planPublication）与 gent/prompt_builder.py 的 11 条 CONTROL_FRAME_OPENERS；持久化落 workspace 自有 SQLite（discussions/discussion_tasks/discussion_events/discussion_checkpoints/discussion_opinions）；接线 workspace/index.js（默认 config.groupDiscussion !== true 零定时器/零后台负载）与 workspace/client/workspace-client.js（GroupDiscussionPanel）。

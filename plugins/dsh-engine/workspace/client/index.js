@@ -14965,6 +14965,112 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-connectors", id: "workspace-connectors", scope: "application", category: "desktop", settingsTab: true, label: "\u8FDE\u63A5\u5668\u4E0E\u6A21\u578B\u51ED\u636E", order: 3 }, (props) => h23(ConnectorSettings, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-integrations", id: "workspace-integrations", scope: "application", category: "desktop", settingsTab: true, label: "\u96C6\u6210", order: 2 }, (props) => h23(IntegrationsPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "juscite-workspace-profile", id: "juscite-workspace-profile", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u6211\u7684\u8D44\u6599", order: 0 }, (props) => props.mode === "stepup" ? h23(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === "access" ? h23(AccessPanel) : h23(Profile, props));
+  function GroupDiscussionPanel({ onSelectThread } = {}) {
+    const [docId, setDocId] = useState27(""), [docText, setDocText] = useState27(""), [question, setQuestion] = useState27("");
+    const [maxRounds, setMaxRounds] = useState27(3), [maxMessages, setMaxMessages] = useState27(10);
+    const [roles2, setRoles] = useState27("risk,compliance");
+    const [state, setState] = useState27(null), [busy, setBusy] = useState27(false), [error, setError] = useState27(""), [notice, setNotice] = useState27("");
+    const callDisc = async (path, body) => {
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        body === void 0 ? "GET" : "POST",
+        body === void 0 ? void 0 : JSON.stringify(body)
+      );
+      const v = JSON.parse(r.body || "{}");
+      if (!r.ok || v.ok === false) throw new Error(v.error || v.message || "\u5BA1\u6821\u8BA8\u8BBA\u64CD\u4F5C\u5931\u8D25");
+      return v;
+    };
+    const run = async (fn) => {
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        await fn();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const start = () => run(async () => {
+      const members = roles2.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6).map((handle, i) => ({ member_id: "m" + (i + 1), handle, profile: handle, angle: handle }));
+      const v = await callDisc("/discussions/start", { docSnapshotId: docId || void 0, docText, question, members, maxRounds: Number(maxRounds) || 3, maxMessages: Number(maxMessages) || 10 });
+      setState(v);
+      setNotice("\u5DF2\u521B\u5EFA\u5BA1\u6821\u8BA8\u8BBA\uFF08\u9700\u663E\u5F0F\u63A8\u8FDB\u6216\u5F00\u542F\u5B9A\u65F6\u5668\uFF09");
+    });
+    const refresh = (id) => run(async () => setState(await callDisc("/discussions/item?id=" + encodeURIComponent(id))));
+    const stop = () => state?.discussion?.id && run(async () => {
+      setState(await callDisc("/discussions/cancel", { id: state.discussion.id }));
+      setNotice("\u5DF2\u505C\u6B62\u672C\u8BA8\u8BBA\u5E76\u4EC5\u4E2D\u65AD\u5176\u672A\u5B8C\u6210\u56DE\u5408");
+    });
+    const step = () => state?.discussion?.id && run(async () => {
+      await callDisc("/discussions/tick", { id: state.discussion.id });
+      await refresh(state.discussion.id);
+    });
+    const cont = () => state?.discussion?.id && run(async () => {
+      setState(await callDisc("/discussions/continue", { id: state.discussion.id }));
+      setNotice("\u5DF2\u8FFD\u52A0\u4E00\u8F6E\u9884\u7B97");
+    });
+    const adopt = (opinionId) => state?.discussion?.id && run(async () => {
+      const res = await callDisc("/discussions/adopt", { id: state.discussion.id, opinionId });
+      setNotice("\u5DF2\u5199\u5165\u6587\u4E66 " + res.adoptedDocId);
+      setState(await callDisc("/discussions/item?id=" + encodeURIComponent(state.discussion.id)));
+    });
+    const cancelledCount = (state?.opinions || []).filter((o) => o.status === "cancelled").length;
+    return h23(
+      "section",
+      { "data-group-discussion": "", style: { padding: 12 } },
+      h23("h2", null, "\u5BA1\u6821\u8BA8\u8BBA\uFF08\u6258\u7BA1\u623F\u95F4\uFF09"),
+      h23("p", { style: { fontSize: 12, color: "var(--ds-text-muted)" } }, "\u9ED8\u8BA4\u4E0D\u540E\u53F0\u81EA\u5F00\uFF1B\u6210\u5458\u8F93\u51FA\u4EC5\u4F5C\u4E0D\u53EF\u4FE1\u610F\u89C1\uFF08\u591A\u6570\u4E00\u81F4\u4E0D\u5F53\u6CD5\u5F8B\u6B63\u786E\uFF09\uFF0C\u4EC5\u70B9\u51FB\u300C\u91C7\u7EB3\u300D\u624D\u5199\u5165\u6587\u4E66\u3002"),
+      error && h23("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+      notice && h23("p", { role: "status" }, notice),
+      h23(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 } },
+        h23("input", { "aria-label": "\u7A3F\u4EF6\u5FEB\u7167 ID", placeholder: "\u9009\u5B9A\u7A3F\u4EF6 ID", value: docId, onChange: (e) => setDocId(e.target.value), style: control2 }),
+        h23("input", { "aria-label": "\u6210\u5458\u89D2\u5EA6\uFF082-6\uFF09", placeholder: "\u9017\u53F7\u5206\u9694 handle\uFF082-6\uFF09", value: roles2, onChange: (e) => setRoles(e.target.value), style: control2 }),
+        h23("input", { "aria-label": "\u8F6E\u6570\u4E0A\u9650", type: "number", min: 1, value: maxRounds, onChange: (e) => setMaxRounds(e.target.value), style: { ...control2, width: 80 } }),
+        h23("input", { "aria-label": "\u6D88\u606F\u4E0A\u9650", type: "number", min: 1, value: maxMessages, onChange: (e) => setMaxMessages(e.target.value), style: { ...control2, width: 80 } })
+      ),
+      h23("textarea", { "aria-label": "\u51BB\u7ED3\u7A3F\u4EF6\u6B63\u6587", placeholder: "\u9009\u5B9A\u7A3F\u4EF6\u5FEB\u7167\u5185\u5BB9", rows: 2, value: docText, onChange: (e) => setDocText(e.target.value), style: { ...control2, width: "100%", marginBottom: 8 } }),
+      h23("input", { "aria-label": "\u5BA1\u6821\u95EE\u9898", placeholder: "\u8F93\u5165\u5BA1\u6821\u95EE\u9898\uFF08\u53EF\u7528 @handle \u70B9\u540D\uFF09", value: question, onChange: (e) => setQuestion(e.target.value), style: { ...control2, width: "100%", marginBottom: 8 } }),
+      h23(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
+        h23("button", { type: "button", disabled: busy || !question.trim(), onClick: start, style: control2 }, "\u5F00\u59CB\u8BA8\u8BBA"),
+        state?.discussion && h23("button", { type: "button", disabled: busy, onClick: step, style: control2 }, "\u63A8\u8FDB\u4E00\u4EFB\u52A1"),
+        state?.discussion?.status === "bounded" && h23("button", { type: "button", disabled: busy, onClick: cont, style: control2 }, "\u7EE7\u7EED\uFF08\u589E\u52A0\u9884\u7B97\uFF09"),
+        state?.discussion && h23("button", { type: "button", disabled: busy, onClick: stop, style: control2 }, "\u505C\u6B62\u8BA8\u8BBA")
+      ),
+      cancelledCount > 0 && h23("p", { role: "status", "data-stale-cancelled": cancelledCount }, `\u63D0\u793A\uFF1A\u68C0\u6D4B\u5230 ${cancelledCount} \u6761\u65E7\u7A3F/\u8FC7\u671F\u610F\u89C1\u5DF2\u6807 cancelled\u3002`),
+      (state?.tasks || []).length > 0 && h23(
+        "div",
+        { "data-discussion-tasks": "" },
+        h23("h3", null, "\u4EFB\u52A1\u5217\u8868"),
+        h23("ul", null, state.tasks.map((t) => h23(
+          "li",
+          { key: t.task_id },
+          `${t.task_id.slice(0, 14)} \xB7 @${t.member_handle} \xB7 R${t.round_index + 1} \xB7 ${t.status} `,
+          t.member_thread_id && onSelectThread && h23("button", { type: "button", onClick: () => onSelectThread(t.member_thread_id) }, "\u8DF3\u8F6C\u539F\u7EBF\u7A0B")
+        )))
+      ),
+      (state?.opinions || []).length > 0 && h23(
+        "table",
+        { "data-discussion-opinions": "", style: { width: "100%", borderCollapse: "collapse" } },
+        h23("thead", null, h23("tr", null, ["\u6210\u5458", "\u610F\u89C1\uFF08\u4E0D\u53EF\u4FE1\uFF09", "\u5DEE\u5F02", "\u51FA\u5904", "\u72B6\u6001/\u64CD\u4F5C"].map((c) => h23("th", { key: c, style: { textAlign: "left", borderBottom: "1px solid var(--ds-border)" } }, c)))),
+        h23("tbody", null, state.opinions.map((o) => h23(
+          "tr",
+          { key: o.id },
+          h23("td", null, "@" + o.member_handle),
+          h23("td", null, o.opinion),
+          h23("td", null, o.diff),
+          h23("td", null, o.citations),
+          h23("td", null, o.status === "active" ? h23("button", { type: "button", disabled: busy, onClick: () => adopt(o.id) }, "\u91C7\u7EB3\u5199\u6587\u4E66") : o.status)
+        )))
+      )
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-group-discussion", id: "workspace-group-discussion", scope: "application", category: "desktop", label: "\u5BA1\u6821\u8BA8\u8BBA", order: 12 }, (props) => h23(GroupDiscussionPanel, props));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h23(Identity));
 } };
 var workspace_client_default = plugin;

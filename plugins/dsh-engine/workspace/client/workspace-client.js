@@ -3175,6 +3175,72 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-connectors', id: 'workspace-connectors', scope:'application', category:'desktop', settingsTab:true, label:'连接器与模型凭据', order:3 }, props=>h(ConnectorSettings,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-integrations', id: 'workspace-integrations', scope: 'application', category: 'desktop', settingsTab: true, label: '集成', order: 2 }, props => h(IntegrationsPage, props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile, props))
+    /* ── P12-W85（A1041）：审校讨论分区（选稿/2-6角度/轮次与消息上限/开始停止/采纳回链，不建平行聊天 UI）── */
+    function GroupDiscussionPanel({ onSelectThread } = {}) {
+      const [docId, setDocId] = useState(''), [docText, setDocText] = useState(''), [question, setQuestion] = useState('')
+      const [maxRounds, setMaxRounds] = useState(3), [maxMessages, setMaxMessages] = useState(10)
+      const [roles, setRoles] = useState('risk,compliance')
+      const [state, setState] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
+      const callDisc = async (path, body) => {
+        const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path,
+          body === undefined ? 'GET' : 'POST',
+          body === undefined ? undefined : JSON.stringify(body),
+        )
+        const v = JSON.parse(r.body || '{}')
+        if (!r.ok || v.ok === false) throw new Error(v.error || v.message || '审校讨论操作失败')
+        return v
+      }
+      const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+      const start = () => run(async () => {
+        const members = roles.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6).map((handle, i) => ({ member_id: 'm' + (i + 1), handle, profile: handle, angle: handle }))
+        const v = await callDisc('/discussions/start', { docSnapshotId: docId || undefined, docText, question, members, maxRounds: Number(maxRounds) || 3, maxMessages: Number(maxMessages) || 10 })
+        setState(v); setNotice('已创建审校讨论（需显式推进或开启定时器）')
+      })
+      const refresh = (id) => run(async () => setState(await callDisc('/discussions/item?id=' + encodeURIComponent(id))))
+      const stop = () => state?.discussion?.id && run(async () => { setState(await callDisc('/discussions/cancel', { id: state.discussion.id })); setNotice('已停止本讨论并仅中断其未完成回合') })
+      const step = () => state?.discussion?.id && run(async () => { await callDisc('/discussions/tick', { id: state.discussion.id }); await refresh(state.discussion.id) })
+      const cont = () => state?.discussion?.id && run(async () => { setState(await callDisc('/discussions/continue', { id: state.discussion.id })); setNotice('已追加一轮预算') })
+      const adopt = (opinionId) => state?.discussion?.id && run(async () => {
+        const res = await callDisc('/discussions/adopt', { id: state.discussion.id, opinionId })
+        setNotice('已写入文书 ' + res.adoptedDocId); setState(await callDisc('/discussions/item?id=' + encodeURIComponent(state.discussion.id)))
+      })
+      const cancelledCount = (state?.opinions || []).filter((o) => o.status === 'cancelled').length
+      return h('section', { 'data-group-discussion': '', style: { padding: 12 } },
+        h('h2', null, '审校讨论（托管房间）'),
+        h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, '默认不后台自开；成员输出仅作不可信意见（多数一致不当法律正确），仅点击「采纳」才写入文书。'),
+        error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+        notice && h('p', { role: 'status' }, notice),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 } },
+          h('input', { 'aria-label': '稿件快照 ID', placeholder: '选定稿件 ID', value: docId, onChange: (e) => setDocId(e.target.value), style: control }),
+          h('input', { 'aria-label': '成员角度（2-6）', placeholder: '逗号分隔 handle（2-6）', value: roles, onChange: (e) => setRoles(e.target.value), style: control }),
+          h('input', { 'aria-label': '轮数上限', type: 'number', min: 1, value: maxRounds, onChange: (e) => setMaxRounds(e.target.value), style: { ...control, width: 80 } }),
+          h('input', { 'aria-label': '消息上限', type: 'number', min: 1, value: maxMessages, onChange: (e) => setMaxMessages(e.target.value), style: { ...control, width: 80 } })),
+        h('textarea', { 'aria-label': '冻结稿件正文', placeholder: '选定稿件快照内容', rows: 2, value: docText, onChange: (e) => setDocText(e.target.value), style: { ...control, width: '100%', marginBottom: 8 } }),
+        h('input', { 'aria-label': '审校问题', placeholder: '输入审校问题（可用 @handle 点名）', value: question, onChange: (e) => setQuestion(e.target.value), style: { ...control, width: '100%', marginBottom: 8 } }),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 } },
+          h('button', { type: 'button', disabled: busy || !question.trim(), onClick: start, style: control }, '开始讨论'),
+          state?.discussion && h('button', { type: 'button', disabled: busy, onClick: step, style: control }, '推进一任务'),
+          state?.discussion?.status === 'bounded' && h('button', { type: 'button', disabled: busy, onClick: cont, style: control }, '继续（增加预算）'),
+          state?.discussion && h('button', { type: 'button', disabled: busy, onClick: stop, style: control }, '停止讨论')),
+        cancelledCount > 0 && h('p', { role: 'status', 'data-stale-cancelled': cancelledCount }, `提示：检测到 ${cancelledCount} 条旧稿/过期意见已标 cancelled。`),
+        (state?.tasks || []).length > 0 && h('div', { 'data-discussion-tasks': '' },
+          h('h3', null, '任务列表'),
+          h('ul', null, state.tasks.map((t) => h('li', { key: t.task_id },
+            `${t.task_id.slice(0, 14)} · @${t.member_handle} · R${t.round_index + 1} · ${t.status} `,
+            t.member_thread_id && onSelectThread && h('button', { type: 'button', onClick: () => onSelectThread(t.member_thread_id) }, '跳转原线程'))))),
+        (state?.opinions || []).length > 0 && h('table', { 'data-discussion-opinions': '', style: { width: '100%', borderCollapse: 'collapse' } },
+          h('thead', null, h('tr', null, ['成员', '意见（不可信）', '差异', '出处', '状态/操作'].map((c) => h('th', { key: c, style: { textAlign: 'left', borderBottom: '1px solid var(--ds-border)' } }, c)))),
+          h('tbody', null, state.opinions.map((o) => h('tr', { key: o.id },
+            h('td', null, '@' + o.member_handle),
+            h('td', null, o.opinion),
+            h('td', null, o.diff),
+            h('td', null, o.citations),
+            h('td', null, o.status === 'active'
+              ? h('button', { type: 'button', disabled: busy, onClick: () => adopt(o.id) }, '采纳写文书')
+              : o.status))))))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-group-discussion', id: 'workspace-group-discussion', scope: 'application', category: 'desktop', label: '审校讨论', order: 12 }, props => h(GroupDiscussionPanel, props))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }
 export default plugin
