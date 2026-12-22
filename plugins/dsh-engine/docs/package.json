@@ -35,6 +35,8 @@
     "ocr-pipeline.js",
     "ocr-pipeline-worker.py",
     "annotations.js",
+    "naming.js",
+    "tag-rules.js",
     "actions.js",
     "annotations-worker.py",
     "upstream/contextgem/docling.py",

@@ -3178,8 +3178,10 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       const [folder, setFolder] = useState('')
       const [template, setTemplate] = useState('{origName}')
       const [metadata, setMetadata] = useState({ date: '', party: '', direction: '', keywords: '' })
+      const [namingPreview, setNamingPreview] = useState(null)
       const [batch, setBatch] = useState(null)
       const [msg, setMsg] = useState('')
+      const previewNaming = (targetItem) => homeRequest('juscite-docs/naming/render', 'POST', { pattern: template, originalName: targetItem?.origName || '', fields: { caseId, ...metadata } }).then(v => setNamingPreview(v)).catch(e => setMsg(e.message || String(e)))
       const refresh = () => homeRequest('juscite-workspace/inbox').then(v => {
         setItems(Array.isArray(v?.items) ? v.items : [])
         setSources(Array.isArray(v?.sources) ? v.sources : [])
@@ -3229,8 +3231,9 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('input', { style: control, placeholder: '命名模板如 {date}_{origName}', value: template, onChange: e => setTemplate(e.target.value) }),
           h('input', { style: control, placeholder: '日期', value: metadata.date, onChange: e => setMetadata(m => ({ ...m, date: e.target.value })) }),
           h('input', { style: control, placeholder: '来往主体', value: metadata.party, onChange: e => setMetadata(m => ({ ...m, party: e.target.value })) }),
-          h('button', { type: 'button', className: 'juscite-backup-button', disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `批量入卷 (${selectedIds.length})`)),
-        selected && h('p', { style: { fontSize: 12 } }, `命名预览：${renderDocumentName(template, { caseId, origName: selected.origName, ...metadata })}`),
+          h('button', { type: 'button', className: 'juscite-backup-button', disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `批量入卷 (${selectedIds.length})`),
+          h('button', { type: 'button', className: 'juscite-backup-button', onClick: () => previewNaming(selected) }, '命名预览（docs）')),
+        (selected || namingPreview) && h('p', { style: { fontSize: 12 } }, `命名预览：${namingPreview?.newName || renderDocumentName(template, { caseId, origName: selected?.origName, ...metadata })}${namingPreview?.missing?.length ? `（缺失：${namingPreview.missing.join(', ')}）` : ''}`),
         batch && h('div', { 'data-inbox-batch': '', style: { marginTop: 8 } },
           h('p', null, `批次 ${batch.batchId}：成功 ${batch.succeeded} / partial ${batch.partial} / 失败 ${batch.failed} / 待处理 ${batch.pending}（总计 ${batch.total}）`),
           batch.items?.filter(x => x.status !== 'succeeded').map(x => h('div', { key: x.itemID },

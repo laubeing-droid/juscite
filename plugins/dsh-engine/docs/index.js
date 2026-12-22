@@ -115,9 +115,11 @@ import { mountTemplateStaging } from './template-staging.js'
 import { mountOcrPipeline } from './ocr-pipeline.js'
 // 材料标注面（P01-W13）：doc_annotations 用户注/结构注分储 + /annotations/
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
-import { createActionsService } from './actions.js'
+import { createActionsService, createDocActionsService } from './actions.js'
 import { completeTurn } from './upstream/juscite/pi-adapter.js'
-import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans } from './annotations.js'
+import { mountAnnotations, createAnnotationsService, annotationRelations, createOutlineIngest, createAnnotationSpans, createLabelVocabularyService } from './annotations.js'
+import { createNamingService, renderDocumentName } from './naming.js'
+import { createTagRulesService } from './tag-rules.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
 import { createExternalEditService, registerExternalEditRoutes } from './external-edit.js'
 import { createWopiService } from './wopi.js'
@@ -5875,6 +5877,260 @@ export function apply(ctx, config) {
   apiRoute('/annotations/spans/create', ['POST'], async request => json(annotationSpans.createAnnotation((await request.json()) ?? {})))
   apiRoute('/annotations/spans/review', ['POST'], async request => json(annotationSpans.reviewDecision((await request.json()) ?? {})))
   apiRoute('/annotations/spans/reviews', ['GET', 'HEAD'], async request => json(annotationSpans.reviewLog(Object.fromEntries(new URL(request.url).searchParams))))
+  // ── P12-W21（A0386/A0373/A0459/A0509/A0534/A0913）：标签词表/smart search-or-create/
+  //    文件夹树/命名模板/自动打标规则/摘要描述目录维护（全部附属表落在现 docs.db，零新 DB 文件）。──
+  const labelVocab = createLabelVocabularyService({ db })
+  const naming = createNamingService({ db })
+  const tagRules = createTagRulesService({ db })
+  const docActions = createDocActionsService({ db, docs, llmTurn: config?.summaryLlmTurn })
+  docs.labelVocab = labelVocab; docs.naming = naming; docs.tagRules = tagRules; docs.docActions = docActions
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS doc_folders (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT,
+      name TEXT NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS doc_folder_items (
+      folder_id TEXT NOT NULL,
+      doc_id TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      added_at INTEGER NOT NULL,
+      PRIMARY KEY (folder_id, doc_id)
+    );
+    CREATE TABLE IF NOT EXISTS doc_folder_events (
+      id TEXT PRIMARY KEY,
+      folder_id TEXT NOT NULL,
+      doc_id TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL,
+      from_parent_id TEXT,
+      to_parent_id TEXT,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at INTEGER NOT NULL
+    );
+  `)
+  const folderRow = (r) => r ? ({ id: r.id, parentId: r.parent_id ?? null, name: r.name, deletedAt: r.deleted_at || '', createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) }) : null
+  const isFolderDescendant = (candidateParentId, folderId) => {
+    let cur = candidateParentId
+    const seen = new Set()
+    while (cur) {
+      if (cur === folderId) return true
+      if (seen.has(cur)) return true
+      seen.add(cur)
+      const row = db.prepare('SELECT parent_id FROM doc_folders WHERE id = ?').get(cur)
+      cur = row ? row.parent_id : null
+    }
+    return false
+  }
+  const foldersService = {
+    listFolders({ includeDeleted = false } = {}) {
+      const rows = includeDeleted
+        ? db.prepare('SELECT * FROM doc_folders ORDER BY name').all()
+        : db.prepare("SELECT * FROM doc_folders WHERE deleted_at = '' ORDER BY name").all()
+      return {
+        folders: rows.map((r) => ({
+          ...folderRow(r),
+          docCount: Number(db.prepare("SELECT COUNT(*) AS n FROM doc_folder_items fi JOIN documents d ON d.id = fi.doc_id WHERE fi.folder_id = ? AND d.deleted_at = ''").get(r.id).n),
+        })),
+      }
+    },
+    createFolder({ name, parentId = null }) {
+      const clean = str(name)
+      if (!clean) throw docsError('文件夹名称不能为空', 400)
+      if (parentId !== null && parentId !== '') {
+        const parent = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(String(parentId))
+        if (!parent) throw docsError(`父文件夹不存在或跨库伪父: ${parentId}`, 404)
+      }
+      const dup = parentId
+        ? db.prepare("SELECT 1 FROM doc_folders WHERE parent_id = ? AND name = ? AND deleted_at = ''").get(String(parentId), clean)
+        : db.prepare("SELECT 1 FROM doc_folders WHERE parent_id IS NULL AND name = ? AND deleted_at = ''").get(clean)
+      if (dup) throw docsError(`同父文件夹下已存在同名目录: ${clean}`, 409)
+      const id = `fld_${randomUUID().slice(0, 12)}`, now = Date.now()
+      db.prepare("INSERT INTO doc_folders (id, parent_id, name, deleted_at, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)").run(id, parentId || null, clean, now, now)
+      db.prepare('INSERT INTO doc_folder_events (id, folder_id, kind, to_parent_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(`fe_${randomUUID().slice(0, 12)}`, id, 'create', parentId || null, JSON.stringify({ name: clean }), now)
+      return { folder: folderRow(db.prepare('SELECT * FROM doc_folders WHERE id = ?').get(id)) }
+    },
+    updateFolder({ id, name }) {
+      const cur = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(String(id))
+      if (!cur) throw docsError(`文件夹不存在: ${id}`, 404)
+      const clean = str(name)
+      if (!clean) throw docsError('文件夹名称不能为空', 400)
+      const dup = cur.parent_id
+        ? db.prepare("SELECT 1 FROM doc_folders WHERE parent_id = ? AND name = ? AND id != ? AND deleted_at = ''").get(cur.parent_id, clean, cur.id)
+        : db.prepare("SELECT 1 FROM doc_folders WHERE parent_id IS NULL AND name = ? AND id != ? AND deleted_at = ''").get(clean, cur.id)
+      if (dup) throw docsError(`同父文件夹下已存在同名目录: ${clean}`, 409)
+      db.prepare('UPDATE doc_folders SET name = ?, updated_at = ? WHERE id = ?').run(clean, Date.now(), cur.id)
+      return { folder: folderRow(db.prepare('SELECT * FROM doc_folders WHERE id = ?').get(cur.id)) }
+    },
+    moveFolder({ id, targetParentId = null }) {
+      const cur = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(String(id))
+      if (!cur) throw docsError(`文件夹不存在: ${id}`, 404)
+      const target = targetParentId ? String(targetParentId) : null
+      if (target) {
+        if (target === cur.id) throw docsError('禁止将文件夹移动到自身', 400)
+        const parent = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(target)
+        if (!parent) throw docsError(`目标父文件夹不存在或跨库伪父: ${target}`, 404)
+        if (isFolderDescendant(target, cur.id)) throw docsError('禁止将文件夹移动到自身后代', 400)
+      }
+      const dup = target
+        ? db.prepare("SELECT 1 FROM doc_folders WHERE parent_id = ? AND name = ? AND id != ? AND deleted_at = ''").get(target, cur.name, cur.id)
+        : db.prepare("SELECT 1 FROM doc_folders WHERE parent_id IS NULL AND name = ? AND id != ? AND deleted_at = ''").get(cur.name, cur.id)
+      if (dup) throw docsError(`目标目录已存在同名文件夹: ${cur.name}`, 409)
+      const now = Date.now()
+      db.prepare('UPDATE doc_folders SET parent_id = ?, updated_at = ? WHERE id = ?').run(target, now, cur.id)
+      db.prepare('INSERT INTO doc_folder_events (id, folder_id, kind, from_parent_id, to_parent_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(`fe_${randomUUID().slice(0, 12)}`, cur.id, 'move', cur.parent_id, target, '{}', now)
+      return { folder: folderRow(db.prepare('SELECT * FROM doc_folders WHERE id = ?').get(cur.id)) }
+    },
+    deleteFolder({ id, mode = 'only_folder' }) {
+      const cur = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(String(id))
+      if (!cur) throw docsError(`文件夹不存在: ${id}`, 404)
+      if (!['only_folder', 'subtree_trash'].includes(mode)) throw docsError('删夹模式仅支持 only_folder 或 subtree_trash', 400)
+      const now = Date.now(), stamp = new Date(now).toISOString()
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (mode === 'only_folder') {
+          db.prepare('UPDATE doc_folders SET parent_id = ?, updated_at = ? WHERE parent_id = ?').run(cur.parent_id, now, cur.id)
+          if (cur.parent_id) {
+            db.prepare('UPDATE OR IGNORE doc_folder_items SET folder_id = ? WHERE folder_id = ?').run(cur.parent_id, cur.id)
+          }
+          db.prepare('DELETE FROM doc_folder_items WHERE folder_id = ?').run(cur.id)
+          db.prepare('UPDATE doc_folders SET deleted_at = ?, updated_at = ? WHERE id = ?').run(stamp, now, cur.id)
+        } else {
+          const queue = [cur.id]
+          const all = []
+          while (queue.length) {
+            const fid = queue.shift()
+            all.push(fid)
+            for (const child of db.prepare("SELECT id FROM doc_folders WHERE parent_id = ? AND deleted_at = ''").all(fid)) queue.push(child.id)
+          }
+          for (const fid of all) db.prepare('UPDATE doc_folders SET deleted_at = ?, updated_at = ? WHERE id = ?').run(stamp, now, fid)
+        }
+        db.prepare('INSERT INTO doc_folder_events (id, folder_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?)').run(`fe_${randomUUID().slice(0, 12)}`, cur.id, `delete:${mode}`, JSON.stringify({ mode }), now)
+        db.exec('COMMIT')
+      } catch (err) {
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw err
+      }
+      return { ok: true, id: cur.id, mode, canonicalDocsPreserved: true }
+    },
+    restoreFolder({ id }) {
+      const cur = db.prepare('SELECT * FROM doc_folders WHERE id = ?').get(String(id))
+      if (!cur) throw docsError(`文件夹不存在: ${id}`, 404)
+      const batchStamp = cur.deleted_at
+      const now = Date.now()
+      db.prepare("UPDATE doc_folders SET deleted_at = '', updated_at = ? WHERE id = ?").run(now, cur.id)
+      if (batchStamp) {
+        const queue = [cur.id]
+        while (queue.length) {
+          const fid = queue.shift()
+          for (const child of db.prepare('SELECT id FROM doc_folders WHERE parent_id = ? AND deleted_at = ?').all(fid, batchStamp)) {
+            db.prepare("UPDATE doc_folders SET deleted_at = '', updated_at = ? WHERE id = ?").run(now, child.id)
+            queue.push(child.id)
+          }
+        }
+      }
+      return { folder: folderRow(db.prepare('SELECT * FROM doc_folders WHERE id = ?').get(cur.id)) }
+    },
+    moveDocuments({ docIds = [], targetFolderId, names = {}, allowConflictError = true }) {
+      const target = db.prepare("SELECT * FROM doc_folders WHERE id = ? AND deleted_at = ''").get(String(targetFolderId))
+      if (!target) throw docsError(`目标文件夹不存在或跨库伪父: ${targetFolderId}`, 404)
+      const now = Date.now(), moved = []
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        for (const rawId of docIds) {
+          const docId = String(rawId)
+          const doc = docs.getDocument(docId)
+          if (!doc) throw docsError(`文书不存在: ${docId}`, 404)
+          const itemName = str(names[docId]) || doc.title || docId
+          const already = db.prepare('SELECT 1 FROM doc_folder_items WHERE folder_id = ? AND doc_id = ?').get(target.id, docId)
+          if (already) { moved.push({ docId, name: itemName, skippedDuplicate: true }); continue }
+          if (allowConflictError) {
+            const clash = db.prepare('SELECT doc_id FROM doc_folder_items WHERE folder_id = ? AND name = ?').get(target.id, itemName)
+            if (clash) throw docsError(`目标夹已存在同名文书，整批已回滚: ${itemName}`, 409)
+          }
+          db.prepare('DELETE FROM doc_folder_items WHERE doc_id = ?').run(docId)
+          db.prepare('INSERT INTO doc_folder_items (folder_id, doc_id, name, added_at) VALUES (?, ?, ?, ?)').run(target.id, docId, itemName, now)
+          db.prepare('INSERT INTO doc_folder_events (id, folder_id, doc_id, kind, to_parent_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(`fe_${randomUUID().slice(0, 12)}`, target.id, docId, 'move_doc', target.id, JSON.stringify({ name: itemName }), now)
+          moved.push({ docId, name: itemName, revision: doc.revision })
+        }
+        db.exec('COMMIT')
+      } catch (err) {
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw err
+      }
+      return { ok: true, targetFolderId: target.id, moved }
+    },
+  }
+  docs.folders = foldersService
+  const wrapW21 = (fn) => async (request) => {
+    try {
+      const input = ['GET', 'HEAD'].includes(request.method)
+        ? Object.fromEntries(new URL(request.url).searchParams)
+        : (await request.json()) ?? {}
+      return json(await fn(input, request))
+    } catch (error) {
+      return json({ ok: false, code: error?.code || 'invalid_request', error: error?.message || String(error) }, error?.status || error?.docsStatus || 400)
+    }
+  }
+  apiRoute('/annotations/labels', ['GET', 'POST'], async (req) => {
+    try {
+      if (req.method === 'GET') return json({ ok: true, ...labelVocab.listLabels(Object.fromEntries(new URL(req.url).searchParams)) })
+      const b = (await req.json()) ?? {}
+      if (b.action === 'delete') return json({ ok: true, ...labelVocab.deleteOrDisableLabel(b.id) })
+      if (b.action === 'update') return json({ ok: true, ...labelVocab.updateLabel(b.id, b) })
+      if (b.action === 'bind') return json({ ok: true, ...labelVocab.bindDocumentLabel(b) })
+      return json({ ok: true, ...labelVocab.createLabel(b) })
+    } catch (err) { return json({ ok: false, code: err?.code || 'label_error', error: err?.message || String(err) }, err?.status || 400) }
+  })
+  apiRoute('/annotations/labelsets', ['GET', 'POST'], async (req) => {
+    try {
+      if (req.method === 'GET') return json({ ok: true, ...labelVocab.listLabelsets() })
+      const b = (await req.json()) ?? {}
+      if (b.action === 'set-default') return json({ ok: true, ...labelVocab.setDefaultLabelset(b.id) })
+      return json({ ok: true, ...labelVocab.createLabelset(b) })
+    } catch (err) { return json({ ok: false, code: err?.code || 'labelset_error', error: err?.message || String(err) }, err?.status || 400) }
+  })
+  apiRoute('/annotations/search-or-create', ['POST'], wrapW21((b) => labelVocab.searchOrCreateLabel(b)))
+  apiRoute('/annotations/index', ['POST'], wrapW21((b) => labelVocab.createDocumentIndex(b.docId, b.entries, { revision: b.revision, text: b.text })))
+  apiRoute('/naming/templates', ['GET', 'POST'], async (req) => {
+    try {
+      if (req.method === 'GET') return json({ ok: true, ...naming.listTemplates() })
+      const b = (await req.json()) ?? {}
+      if (b.action === 'set-default') return json({ ok: true, ...naming.setDefault(b.id) })
+      return json({ ok: true, ...naming.createTemplate(b) })
+    } catch (err) { return json({ ok: false, code: err?.code || 'naming_error', error: err?.message || String(err) }, err?.status || 400) }
+  })
+  apiRoute('/naming/preview', ['POST'], wrapW21((b) => ({ ok: true, ...naming.preview(b.templateId, b.items, { unverifiedPrefix: b.unverifiedPrefix || '' }) })))
+  apiRoute('/naming/render', ['POST'], wrapW21((b) => ({ ok: true, ...renderDocumentName(b.pattern, b.fields, { originalName: b.originalName, unverifiedPrefix: b.unverifiedPrefix || '' }) })))
+  apiRoute('/tag-rules/list', ['GET', 'HEAD'], wrapW21(() => ({ ok: true, ...tagRules.listRules() })))
+  apiRoute('/tag-rules/upsert', ['POST'], wrapW21((b) => ({ ok: true, ...tagRules.upsertRule(b) })))
+  apiRoute('/tag-rules/preview', ['POST'], wrapW21((b) => ({ ok: true, ...tagRules.preview(b.docs || []) })))
+  apiRoute('/tag-rules/apply', ['POST'], wrapW21((b) => ({ ok: true, ...tagRules.applyToDoc(b.doc || b, { revision: b.revision, contentReady: b.contentReady }) })))
+  apiRoute('/folders/list', ['GET', 'HEAD'], wrapW21((q) => ({ ok: true, ...foldersService.listFolders({ includeDeleted: q.includeDeleted === '1' }) })))
+  apiRoute('/folders/create', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.createFolder(b) })))
+  apiRoute('/folders/update', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.updateFolder(b) })))
+  apiRoute('/folders/move', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.moveFolder(b) })))
+  apiRoute('/folders/delete', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.deleteFolder(b) })))
+  apiRoute('/folders/restore', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.restoreFolder(b) })))
+  apiRoute('/folders/move-documents', ['POST'], wrapW21((b) => ({ ok: true, ...foldersService.moveDocuments(b) })))
+  apiRoute('/actions/summary', ['POST'], wrapW21((b, req) => docActions.runSummaryAction({ docIds: b.docIds, kind: b.kind, signal: req.signal })))
+  apiRoute('/actions/apply', ['POST'], wrapW21((b) => docActions.applyCandidate(b.candidateId)))
+  apiRoute('/actions/candidates', ['GET', 'HEAD'], wrapW21((q) => ({ ok: true, ...docActions.listCandidates(q.docId) })))
+  ctx.tools.register(defineTool({
+    name: 'document_label_search_or_create',
+    description: '在文书标注词表内按大小写不敏感子串检索候选标签；仅当用户显式设置 createIfNotFound=true 时才创建新标签（零模型调用）。',
+    parameters: {
+      text: { type: 'string', required: true },
+      type: { type: 'string', required: false },
+      setId: { type: 'string', required: false },
+      createIfNotFound: { type: 'boolean', required: false },
+    },
+    policy: 'on-request',
+    execute: (args) => Promise.resolve(labelVocab.searchOrCreateLabel(args ?? {})),
+    presentCall: () => ({ card: 'generic', title: '检索或创建标签', kind: 'other' }),
+  }))
   apiRoute('/lock', ['POST'], async request => json(docxService.lockDocument(await request.json())))
   apiRoute('/unlock', ['POST'], async request => json(docxService.unlockDocument(await request.json())))
   // P03-W13（A0567）：WOPI 可选适配——config.wopiEnabled 显式为真才创建并挂载

@@ -15222,8 +15222,10 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
     const [folder, setFolder] = useState28("");
     const [template, setTemplate] = useState28("{origName}");
     const [metadata, setMetadata] = useState28({ date: "", party: "", direction: "", keywords: "" });
+    const [namingPreview, setNamingPreview] = useState28(null);
     const [batch, setBatch] = useState28(null);
     const [msg, setMsg] = useState28("");
+    const previewNaming = (targetItem) => homeRequest("juscite-docs/naming/render", "POST", { pattern: template, originalName: targetItem?.origName || "", fields: { caseId, ...metadata } }).then((v) => setNamingPreview(v)).catch((e) => setMsg(e.message || String(e)));
     const refresh = () => homeRequest("juscite-workspace/inbox").then((v) => {
       setItems(Array.isArray(v?.items) ? v.items : []);
       setSources(Array.isArray(v?.sources) ? v.sources : []);
@@ -15291,8 +15293,9 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       h24("input", { style: control2, placeholder: "\u547D\u540D\u6A21\u677F\u5982 {date}_{origName}", value: template, onChange: (e) => setTemplate(e.target.value) }),
       h24("input", { style: control2, placeholder: "\u65E5\u671F", value: metadata.date, onChange: (e) => setMetadata((m) => ({ ...m, date: e.target.value })) }),
       h24("input", { style: control2, placeholder: "\u6765\u5F80\u4E3B\u4F53", value: metadata.party, onChange: (e) => setMetadata((m) => ({ ...m, party: e.target.value })) }),
-      h24("button", { type: "button", className: "juscite-backup-button", disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `\u6279\u91CF\u5165\u5377 (${selectedIds.length})`)
-    ), selected && h24("p", { style: { fontSize: 12 } }, `\u547D\u540D\u9884\u89C8\uFF1A${renderDocumentName(template, { caseId, origName: selected.origName, ...metadata })}`), batch && h24(
+      h24("button", { type: "button", className: "juscite-backup-button", disabled: !selectedIds.length, onClick: () => doBatch(selectedIds) }, `\u6279\u91CF\u5165\u5377 (${selectedIds.length})`),
+      h24("button", { type: "button", className: "juscite-backup-button", onClick: () => previewNaming(selected) }, "\u547D\u540D\u9884\u89C8\uFF08docs\uFF09")
+    ), (selected || namingPreview) && h24("p", { style: { fontSize: 12 } }, `\u547D\u540D\u9884\u89C8\uFF1A${namingPreview?.newName || renderDocumentName(template, { caseId, origName: selected?.origName, ...metadata })}${namingPreview?.missing?.length ? `\uFF08\u7F3A\u5931\uFF1A${namingPreview.missing.join(", ")}\uFF09` : ""}`), batch && h24(
       "div",
       { "data-inbox-batch": "", style: { marginTop: 8 } },
       h24("p", null, `\u6279\u6B21 ${batch.batchId}\uFF1A\u6210\u529F ${batch.succeeded} / partial ${batch.partial} / \u5931\u8D25 ${batch.failed} / \u5F85\u5904\u7406 ${batch.pending}\uFF08\u603B\u8BA1 ${batch.total}\uFF09`),

@@ -5856,3 +5856,10 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 新增：`plugins/dsh-engine/skills/sharing.js`、`packaging/assets-src/skills/packs/{assistant-workflows,tabular-review-workflows}/**`（10 份 pack + `LICENSE.txt` + `SOURCE.md`）
   - 修改：`plugins/dsh-engine/skills/index.js`、`plugins/dsh-engine/skills/package.json`、`plugins/dsh-engine/skills/client-source.js`、`plugins/dsh-engine/flow/index.js`、`probes/absorb-P14.suite.mjs`
   - 生成物：`plugins/dsh-engine/skills/client.js`（经 `build-dsh-client.mjs` 构建，React external）
+
+## P12-W21 文书标注标签体系、智能标签、文件夹树、命名模板、自动打标与语料维护（2026-12-23）
+
+- **OpenContracts（MIT）**：语义移植并适配至 `docs/annotations.js`（四类型 `AnnotationLabel`/`LabelSet` 默认唯一/停用保历史、`searchOrCreateLabel` 先候选后显式点击创建、`createDocumentIndex` 父下标/自环/循环检查与 `exact_string` 多命中 `index_anchor_ambiguous`）与 `docs/index.js`（文件夹树 CRUD、环/跨库伪父拒绝、批移单事务全回滚、删夹两模式不删原件）。许可全文见 `plugins/dsh-engine/docs/upstream/opencontracts/LICENSE.txt`。
+- **court-directory-org（AGPL-3.0）**：仅参考设计语义（未复制源码）——`FileNameGenerator`/`DocumentNameTemplate`（`docs/naming.js`，明确大小写日期 token、保扩展名、单事务唯一默认、穿越/保留名拒绝、重名 conflict）与 `ArchiveFileService.applyAutomatedDocumentTags`/`DocumentTagRule`（`docs/tag-rules.js`，四比较、AND/OR、`stopOnMatch`/`markFavorite`、结构化数组保逗号、未 OCR `not_evaluated`、人工标签不推翻）。
+- **自有接线与 UI**：`docs/actions.js`（追加 `createDocActionsService` 摘要/描述/目录候选批动作与取消保已成）、`docs/index.js`（挂五组路由与 `document_label_search_or_create` 工具，零新 DB 文件）、`docs/package.json`（`files` 增 `naming.js`/`tag-rules.js`）、`docs/client/docs-client.js`（追加五组渲染函数并重建 `docs/client/index.js`）、`workspace/client/workspace-client.js`（intake 命名环节调用 `docs/naming/render` 并在批量入口展示缺失/冲突预览）、`probes/absorb-P12.suite.mjs`。
+- 未验证边界：真实 LLM 摘要质量评估、真实 Electron/EXE 界面打开与启停核验、历史 9-slot concat / TSX CSS 挂载卸载夹具、完整 P12 整组回归均 NOT_RUN。

@@ -7656,3 +7656,281 @@ section('P12-W82', 'ACP 对外协议服务器（stdio 薄桥到现 thread/turn�
     await rig.close()
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W21 文书标注标签体系＋智能标签 search-or-create＋文件夹树＋命名模板＋自动打标规则＋语料维护工具
+// 覆盖 A0373、A0386、A0459、A0509、A0534、A0913
+// ---------------------------------------------------------------------------
+section('P12-W21', '文书标注标签体系＋智能标签 search-or-create＋文件夹树＋命名模板＋自动打标规则＋语料维护工具', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { createNamingService, renderDocumentName } = await import('../plugins/dsh-engine/docs/naming.js')
+  const { createTagRulesService, evaluateTagRules } = await import('../plugins/dsh-engine/docs/tag-rules.js')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs')
+  const { join, resolve, dirname } = await import('node:path')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const ANNOTATION_LABEL_TYPES = ['document-label', 'token-label', 'annotation-relation', 'document-relation']
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const rig = await absorbRig({ prefix: 'p12w21-', plugins: ['docs', 'workspace'] })
+  const docsDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+  const findStagedDocs = () => {
+    const base = join(process.env.JUSCITE_DATA_DIR, 'dsh-plugins', 'staged')
+    if (!existsSync(base)) return null
+    for (const d of readdirSync(base)) {
+      const p = join(base, d)
+      const pkg = join(p, 'package.json')
+      if (existsSync(pkg)) {
+        try { if (JSON.parse(readFileSync(pkg, 'utf8')).name === '@juscite/dsh-docs') return p } catch {}
+      }
+      const sub = join(p, 'node_modules', '@juscite', 'dsh-docs')
+      if (existsSync(sub)) return sub
+    }
+    return null
+  }
+
+  try {
+    // 0. 所有新增表均落在现 docs.db，无新 DB 文件；全部新增路由与工具已挂载
+    for (const route of [
+      '/api/juscite-docs/annotations/labels',
+      '/api/juscite-docs/annotations/labelsets',
+      '/api/juscite-docs/annotations/search-or-create',
+      '/api/juscite-docs/annotations/index',
+      '/api/juscite-docs/naming/templates',
+      '/api/juscite-docs/naming/preview',
+      '/api/juscite-docs/naming/render',
+      '/api/juscite-docs/tag-rules/list',
+      '/api/juscite-docs/tag-rules/upsert',
+      '/api/juscite-docs/tag-rules/preview',
+      '/api/juscite-docs/tag-rules/apply',
+      '/api/juscite-docs/folders/list',
+      '/api/juscite-docs/folders/create',
+      '/api/juscite-docs/folders/move',
+      '/api/juscite-docs/folders/delete',
+      '/api/juscite-docs/folders/restore',
+      '/api/juscite-docs/folders/move-documents',
+      '/api/juscite-docs/actions/summary',
+      '/api/juscite-docs/actions/apply',
+    ]) {
+      assert.ok(rig.host.connectionFetchResolve(route), `missing route: ${route}`)
+    }
+    const tables = new Set(docsDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name))
+    for (const tbl of ['annotation_label', 'annotation_labelset', 'document_label', 'index_item', 'naming_template', 'tag_rule', 'tag_rule_condition', 'document_tag_binding', 'doc_folders', 'doc_folder_items', 'action_candidate']) {
+      assert.ok(tables.has(tbl), `expected table ${tbl} inside docs.db`)
+    }
+
+    // 创建合成文书（含重复标题 3 处、扫描件、同名 2 件）
+    const d1 = (await rig.api('/documents/create', { title: '违约合同甲.docx', content: '总则 第一节\n核心条款\n核心条款\n核心条款\n结束' }, 'docs')).document
+    const d2 = (await rig.api('/documents/create', { title: '扫描件乙.pdf', content: '' }, 'docs')).document
+    const d3 = (await rig.api('/documents/create', { title: '补充协议丙.md', content: '补充说明正文内容用于生成摘要候选。' }, 'docs')).document
+
+    // 1. A0386 + A0373：四类型同名标签、关系标签禁绑 span、停用保历史、默认集唯一、并发同名只一 ID、违约候选零模型调用、权限拒
+    const ls1 = (await rig.api('/annotations/labelsets', { name: '默认词表', isDefault: true }, 'docs')).labelset
+    const ls2 = (await rig.api('/annotations/labelsets', { name: '备用词表', isDefault: false }, 'docs')).labelset
+    const lsRo = (await rig.api('/annotations/labelsets', { name: '只读词表', isDefault: false, readonly: true }, 'docs')).labelset
+    assert.equal(ls1.isDefault, true)
+    assert.equal(ANNOTATION_LABEL_TYPES.length, 4)
+
+    const createdByType = {}
+    for (const t of ANNOTATION_LABEL_TYPES) {
+      const r = await rig.api('/annotations/labels', { text: '违约责任', type: t, setId: ls1.id }, 'docs')
+      assert.equal(r.created, true)
+      createdByType[t] = r.label
+    }
+    assert.equal(new Set(Object.values(createdByType).map((l) => l.id)).size, 4, 'same name across 4 types must have 4 distinct IDs')
+
+    // 关系标签不能当 span 标签用
+    const badBind = await rig.request('/annotations/labels', { action: 'bind', docId: d1.id, labelId: createdByType['annotation-relation'].id, targetKind: 'span' }, 'docs')
+    assert.equal(badBind.status, 400)
+    // 正确绑定 document-label 后停用不丢旧标注
+    await rig.api('/annotations/labels', { action: 'bind', docId: d1.id, labelId: createdByType['document-label'].id, setId: ls1.id, targetKind: 'document' }, 'docs')
+    const dis = await rig.api('/annotations/labels', { action: 'delete', id: createdByType['document-label'].id }, 'docs')
+    assert.equal(dis.disabled, true)
+    assert.equal(dis.deleted, false)
+    const boundRows = docsDb.prepare('SELECT * FROM document_label WHERE doc_id = ?').all(d1.id)
+    assert.equal(boundRows.length, 1, 'disabling used label must preserve historical binding')
+
+    // 并发切换默认集仍恰一个默认
+    await Promise.all([
+      rig.api('/annotations/labelsets', { action: 'set-default', id: ls1.id }, 'docs'),
+      rig.api('/annotations/labelsets', { action: 'set-default', id: ls2.id }, 'docs'),
+    ])
+    const allLs = (await rig.api('/annotations/labelsets', undefined, 'docs')).labelsets
+    assert.equal(allLs.filter((x) => x.isDefault).length, 1, 'exactly one default labelset')
+
+    // A0373：search-or-create 违约返回违约责任候选、不自动新建、零模型调用；并发新建同名只一 ID；空串 400；只读词表 403
+    const activeDocLbl = (await rig.api('/annotations/labels', { text: '违约责任二期', type: 'document-label', setId: ls1.id }, 'docs')).label
+    const searchRes = await rig.api('/annotations/search-or-create', { text: '违约', type: 'document-label', createIfNotFound: false }, 'docs')
+    assert.equal(searchRes.created, false)
+    assert.equal(searchRes.modelCalled, false)
+    assert.ok(searchRes.candidates.some((c) => c.id === activeDocLbl.id))
+    assert.equal((await rig.request('/annotations/search-or-create', { text: '   ', type: 'document-label' }, 'docs')).status, 400)
+    const roTry = await rig.request('/annotations/search-or-create', { text: '只读测试', type: 'document-label', setId: lsRo.id, createIfNotFound: true }, 'docs')
+    assert.equal(roTry.status, 403)
+    const [c1, c2] = await Promise.all([
+      rig.api('/annotations/search-or-create', { text: '全新标签X', type: 'document-label', setId: ls1.id, createIfNotFound: true }, 'docs'),
+      rig.api('/annotations/search-or-create', { text: '全新标签X', type: 'document-label', setId: ls1.id, createIfNotFound: true }, 'docs'),
+    ])
+    assert.equal(c1.selected.id, c2.selected.id, 'concurrent create same name/type must yield single ID')
+    assert.equal([c1.created, c2.created].filter(Boolean).length, 1)
+
+    // 权限拒绝断言（经 staged docs 真实模块调用 authorize=()=>false，零裸依赖缺失）
+    const stagedDocsDir = findStagedDocs()
+    if (stagedDocsDir && existsSync(join(stagedDocsDir, 'annotations.js'))) {
+      const { createLabelVocabularyService } = await import(pathToFileURL(join(stagedDocsDir, 'annotations.js')).href)
+      const deniedVocab = createLabelVocabularyService({ db: docsDb, authorize: () => false })
+      assert.throws(() => deniedVocab.createLabel({ text: '无权', type: 'document-label' }), (e) => e.code === 'no_permission' && e.status === 403)
+    }
+    const deniedNaming = createNamingService({ db: docsDb, authorize: () => false })
+    assert.throws(() => deniedNaming.createTemplate({ name: '无权', pattern: '{案号}' }), (e) => e.code === 'no_permission' && e.status === 403)
+    const deniedRules = createTagRulesService({ db: docsDb, authorize: () => false })
+    assert.throws(() => deniedRules.upsertRule({ name: '无权', conditions: [] }), (e) => e.code === 'no_permission' && e.status === 403)
+
+    // 2. A0509：三层文件夹树、自身/后代/跨库伪父拒绝、批移一冲突全回滚、docID/revision 不变、两种删夹可恢复且不删 canonical 原件
+    const f1 = (await rig.api('/folders/create', { name: '一层' }, 'docs')).folder
+    const f2 = (await rig.api('/folders/create', { name: '二层', parentId: f1.id }, 'docs')).folder
+    const f3 = (await rig.api('/folders/create', { name: '三层', parentId: f2.id }, 'docs')).folder
+    assert.equal((await rig.request('/folders/create', { name: '非法', parentId: 'other-db-fake-parent' }, 'docs')).status, 404)
+    assert.equal((await rig.request('/folders/move', { id: f1.id, targetParentId: f1.id }, 'docs')).status, 400)
+    assert.equal((await rig.request('/folders/move', { id: f1.id, targetParentId: f3.id }, 'docs')).status, 400)
+
+    const revBefore = d1.revision
+    await rig.api('/folders/move-documents', { docIds: [d1.id], targetFolderId: f3.id, names: { [d1.id]: '同名.docx' } }, 'docs')
+    assert.equal((await rig.api(`/documents/get?id=${d1.id}`, undefined, 'docs')).document.revision, revBefore, 'move must not bump revision')
+    // 批移制造冲突：整批回滚（d3 也不应入 f3）
+    const clashRes = await rig.request('/folders/move-documents', { docIds: [d3.id, d2.id], targetFolderId: f3.id, names: { [d3.id]: '不冲突.md', [d2.id]: '同名.docx' } }, 'docs')
+    assert.equal(clashRes.status, 409)
+    const inF3 = docsDb.prepare('SELECT doc_id FROM doc_folder_items WHERE folder_id = ?').all(f3.id)
+    assert.deepEqual(inF3.map((r) => r.doc_id), [d1.id], 'conflict must roll back entire batch')
+    // 幂等重移不双移
+    const retryMove = await rig.api('/folders/move-documents', { docIds: [d1.id], targetFolderId: f3.id, names: { [d1.id]: '同名.docx' } }, 'docs')
+    assert.equal(retryMove.moved[0].skippedDuplicate, true)
+
+    // 删夹模式一：only_folder（保留子项并移上级）；模式二：subtree_trash（可恢复，不删 canonical 原件）
+    await rig.api('/folders/delete', { id: f2.id, mode: 'only_folder' }, 'docs')
+    const f3AfterOnly = (await rig.api('/folders/list', undefined, 'docs')).folders.find((x) => x.id === f3.id)
+    assert.equal(f3AfterOnly.parentId, f1.id)
+    await rig.api('/folders/delete', { id: f1.id, mode: 'subtree_trash' }, 'docs')
+    assert.equal((await rig.api('/folders/list', undefined, 'docs')).folders.length, 0)
+    await rig.api('/folders/restore', { id: f1.id }, 'docs')
+    assert.equal((await rig.api('/folders/list', undefined, 'docs')).folders.length, 2)
+    assert.ok((await rig.api(`/documents/get?id=${d1.id}`, undefined, 'docs')).document.id === d1.id, 'canonical doc preserved')
+
+    // 3. A0459：命名模板、跨年日期、保多点扩展名、缺字段 missing、唯一默认切换重启、穿越/保留名拒、同批重名 conflict
+    const t1 = (await rig.api('/naming/templates', { name: '默认模板', pattern: '{案号}_{日期YYYY-MM-DD}_{文种}', isDefault: true }, 'docs')).template
+    const t2 = (await rig.api('/naming/templates', { name: '备用模板', pattern: '{当事人}_{日期YYYY-MM-DD}' }, 'docs')).template
+    const rSingle = await rig.api('/naming/render', { pattern: t1.pattern, originalName: 'draft.v2.docx', fields: { 案号: '(2026)沪民1号', 日期: '2026-12-31', 文种: '起诉状' } }, 'docs')
+    const rWatch = renderDocumentName(t1.pattern, { 案号: '(2026)沪民1号', 日期: '2026-12-31', 文种: '起诉状' }, { originalName: 'draft.v2.docx' })
+    const rBatch = (await rig.api('/naming/preview', { templateId: t1.id, items: [{ id: 'a', originalName: 'draft.v2.docx', fields: { 案号: '(2026)沪民1号', 日期: '2026-12-31', 文种: '起诉状' } }] }, 'docs')).items[0]
+    assert.equal(rSingle.newName, '(2026)沪民1号_2026-12-31_起诉状.docx')
+    assert.equal(rWatch.newName, rSingle.newName)
+    assert.equal(rBatch.newName, rSingle.newName)
+    const rMissing = renderDocumentName(t1.pattern, { 日期: '2027-01-01' }, { originalName: 'a.pdf', unverifiedPrefix: '未核_' })
+    assert.deepEqual(rMissing.missing, ['案号', '文种'])
+    assert.equal(rMissing.complete, false)
+    assert.ok(rMissing.newName.startsWith('未核_'))
+    assert.throws(() => renderDocumentName('../{案号}', { 案号: '1' }, { originalName: 'a.pdf' }), (e) => e.code === 'path_traversal_forbidden')
+    assert.throws(() => renderDocumentName('CON', {}, { originalName: 'a.pdf' }), (e) => e.code === 'reserved_file_name')
+    const clashPrev = await rig.api('/naming/preview', {
+      templateId: t1.id,
+      items: [
+        { id: '1', originalName: 'a.pdf', fields: { 案号: 'A1', 日期: '2026-01-01', 文种: '合同' } },
+        { id: '2', originalName: 'b.pdf', fields: { 案号: 'A1', 日期: '2026-01-01', 文种: '合同' } },
+      ],
+    }, 'docs')
+    assert.equal(clashPrev.hasConflicts, true)
+    assert.ok(clashPrev.items.every((x) => x.conflict === true))
+    await rig.api('/naming/templates', { action: 'set-default', id: t2.id }, 'docs')
+    const tmplList = (await rig.api('/naming/templates', undefined, 'docs')).templates
+    assert.equal(tmplList.filter((x) => x.isDefault).length, 1)
+    assert.equal(tmplList.find((x) => x.isDefault).id, t2.id)
+
+    // 4. A0534：8 条件预览与应用一致、「甲,乙」单值、未 OCR not_evaluated、enabled=false 跳过、人工标签不被推翻、幂等
+    const ruleSvc = createTagRulesService({ db: docsDb })
+    ruleSvc.addManualTag(d1.id, '甲,乙')
+    ruleSvc.addManualTag(d1.id, '人工标签')
+    const rule1 = (await rig.api('/tag-rules/upsert', { name: '合同规则', enabled: true, sort: 1, matchAll: true, stopOnMatch: false, actions: { tags: ['自动合同', '人工标签'], markFavorite: true }, conditions: [{ field: 'filename', comparison: 'contains', value: '合同' }, { field: 'content', comparison: 'not_contains', value: '保密' }] }, 'docs')).rule
+    await rig.api('/tag-rules/upsert', { name: '禁用规则', enabled: false, sort: 2, matchAll: false, actions: { tags: ['不应命中'] }, conditions: [{ field: 'filename', comparison: 'contains', value: '合同' }] }, 'docs')
+    const scanPrev = evaluateTagRules(ruleSvc.listRules().rules, { id: d2.id, filename: '合同扫描件乙.pdf', content: '' }, { revision: 1, contentReady: false })
+    assert.equal(scanPrev.decisions.find((d) => d.ruleId === rule1.id).status, 'not_evaluated', 'un-OCRed scan must NOT match not_contains')
+    assert.equal(scanPrev.decisions.find((d) => d.ruleId === rule1.id).matched, false)
+    const applied1 = ruleSvc.applyToDoc({ id: d1.id, filename: d1.title, content: d1.content }, { revision: d1.revision, contentReady: true })
+    const applied2 = ruleSvc.applyToDoc({ id: d1.id, filename: d1.title, content: d1.content }, { revision: d1.revision, contentReady: true })
+    assert.equal(applied2.newlyAdded.length, 0, 're-run must be idempotent')
+    const d1Tags = ruleSvc.getDocTags(d1.id)
+    assert.ok(d1Tags.some((t) => t.tag === '甲,乙' && t.source === 'manual'), 'comma tag must stay single value')
+    assert.ok(d1Tags.some((t) => t.tag === '人工标签' && t.source === 'manual'), 'manual tag must not be overwritten')
+    const autoRec = d1Tags.find((t) => t.tag === '自动合同')
+    assert.ok(autoRec && autoRec.ruleId === rule1.id && autoRec.ruleRevision === 1 && autoRec.sourceRevision === d1.revision)
+    assert.ok(!d1Tags.some((t) => t.tag === '不应命中'), 'disabled rule must not run')
+    // 校验 4 比较 × AND/OR 纯函数行为一致性
+    const matrixRules = [
+      { id: 'c1', enabled: true, matchAll: true, actions: { tags: ['t1'] }, conditions: [{ field: 'filename', comparison: 'equals', value: 'a.pdf' }, { field: 'filename', comparison: 'not_equals', value: 'b.pdf' }] },
+      { id: 'c2', enabled: true, matchAll: false, actions: { tags: ['t2'] }, conditions: [{ field: 'metadata', comparison: 'contains', value: '急', metaKey: 'note' }, { field: 'content', comparison: 'not_contains', value: '密' }] },
+    ]
+    const evM = evaluateTagRules(matrixRules, { id: 'm1', filename: 'a.pdf', metadata: { note: '加急' }, content: '普通' }, { revision: 2, contentReady: true })
+    assert.deepEqual(evM.addedTags, ['t1', 't2'])
+
+    // 5. A0913：重复标题目录返回 ambiguous、给 occurrence 锚定成功、parent 自环/循环拒绝且零部分落库
+    const amb = await rig.api('/annotations/index', { docId: d1.id, revision: d1.revision, text: d1.content, entries: [{ title: '核心条款', exactString: '核心条款' }] }, 'docs')
+    assert.equal(amb.ok, false)
+    assert.equal(amb.code, 'index_anchor_ambiguous')
+    assert.equal(amb.candidates.length, 3)
+    const cyc = await rig.api('/annotations/index', { docId: d1.id, revision: d1.revision, text: d1.content, entries: [{ title: 'A', exactString: '总则', parentIndex: 1 }, { title: 'B', exactString: '结束', parentIndex: 0 }] }, 'docs')
+    assert.equal(cyc.ok, false)
+    assert.equal(cyc.code, 'index_parent_cycle')
+    const selfLoop = await rig.api('/annotations/index', { docId: d1.id, revision: d1.revision, text: d1.content, entries: [{ title: 'A', exactString: '总则', parentIndex: 0 }] }, 'docs')
+    assert.equal(selfLoop.code, 'index_parent_self_loop')
+    assert.equal(Number(docsDb.prepare('SELECT COUNT(*) AS n FROM index_item WHERE doc_id = ?').get(d1.id).n), 0, 'rejected index must write zero partial rows')
+    const idxOk = await rig.api('/annotations/index', { docId: d1.id, revision: d1.revision, text: d1.content, entries: [{ title: '总则', exactString: '总则' }, { title: '核心条款2', exactString: '核心条款', occurrence: 2, parentIndex: 0, pageToken: 'p.2' }] }, 'docs')
+    assert.equal(idxOk.ok, true)
+    assert.equal(idxOk.items[1].level, 1)
+    assert.equal(idxOk.items[1].occurrence, 2)
+    assert.equal(idxOk.items[1].pageToken, 'p.2')
+
+    // 6. A0913：批动作生成三文档摘要候选，第 2 件中途取消保第 1 件；Apply 生成新 revision 且原文不变
+    const actAbort = new AbortController()
+    let turnCount = 0
+    const { createDocActionsService } = await import(pathToFileURL(join(stagedDocsDir, 'actions.js')).href)
+    const actSvc = createDocActionsService({
+      db: docsDb,
+      docs: {
+        getDocument: (id) => docsDb.prepare('SELECT * FROM documents WHERE id = ?').get(id),
+        updateDocument: (id, patch) => {
+          const cur = docsDb.prepare('SELECT * FROM documents WHERE id = ?').get(id)
+          const nextRev = Number(cur.revision) + 1
+          docsDb.prepare('UPDATE documents SET content = ?, revision = ? WHERE id = ?').run(patch.content, nextRev, id)
+          return { ...cur, content: patch.content, revision: nextRev }
+        },
+      },
+      llmTurn: async ({ docId, text }) => {
+        turnCount += 1
+        if (turnCount === 2) actAbort.abort()
+        return `摘要:${docId}:${text.slice(0, 10)}`
+      },
+    })
+    const actRes = await actSvc.runSummaryAction({ docIds: [d1.id, d2.id, d3.id], kind: 'summary', signal: actAbort.signal })
+    assert.equal(actRes.cancelled, true)
+    assert.equal(actRes.results[0].ok, true)
+    assert.equal(actRes.results[1].skipped, true)
+    assert.equal(actRes.results[2].skipped, true)
+    const origD1Content = d1.content
+    const appliedCand = actSvc.applyCandidate(actRes.results[0].candidateId)
+    assert.equal(appliedCand.appliedRevision, d1.revision + 1)
+    const d1After = docsDb.prepare('SELECT content, revision FROM documents WHERE id = ?').get(d1.id)
+    assert.ok(d1After.content.startsWith(origD1Content), 'original text preserved')
+
+    // 7. 构建产物检查（docs-client.js 五个新导出函数 + workspace-client.js 命名预览）
+    const docsDist = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    for (const sym of ['renderLabelManager', 'renderFolderTree', 'renderNamingPreview', 'renderTagRuleEditor', 'renderMaintenancePanel']) {
+      assert.ok(docsDist.includes(sym), `docs/client/index.js must export ${sym}`)
+    }
+    assert.equal(docsDist.split('window.__ModuleLoader__.load(').length, 2, 'docs client single factory')
+    const wsDist = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(wsDist.includes('juscite-docs/naming/render'), 'workspace client must invoke docs naming/render')
+  } finally {
+    try { docsDb.close() } catch {}
+    await rig.close()
+  }
+})
