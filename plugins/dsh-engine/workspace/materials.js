@@ -10,7 +10,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { lstat, open, mkdir, rename, copyFile, unlink } from 'node:fs/promises'
+import { lstat, open, mkdir, rename, copyFile, unlink, readdir, rmdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { dirname, join, extname, basename } from 'node:path'
 import { resolveInRoot, realpathGuard } from './files.js'
 
@@ -425,4 +425,247 @@ export async function moveMaterialFile(root, fromRel, toRel, ops = {}) {
       }
     }
   }
+}
+
+/* ── P12-W16 (A1089/K0287/K0579): 受管资料树 CRUD 服务（不开放递归删除，不覆盖重名） ── */
+
+const DEFAULT_TREE_SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
+const DEFAULT_MAX_TREE_DEPTH = 5
+const DEFAULT_MAX_TREE_ENTRIES = 500
+
+function revisionOfStat(st) {
+  return `${st.size}:${Math.round(st.mtimeMs)}`
+}
+
+async function assertNoSymlinkChain(root, absPath) {
+  const rootNorm = resolveRelPath(root)
+  const rel = absPath.slice(rootNorm.length).replace(/^[\\/]+/, '')
+  let cur = rootNorm
+  for (const part of rel.split(/[\\/]+/).filter(Boolean)) {
+    cur = join(cur, part)
+    if (!existsSync(cur)) break
+    const st = await lstat(cur)
+    if (st.isSymbolicLink()) {
+      throw matError('symlink_rejected', `拒绝访问符号链接: ${part}`, 400)
+    }
+  }
+}
+
+function resolveRelPath(p) {
+  return String(p ?? '').replace(/[\\/]+$/, '')
+}
+
+export function createMaterialsService({
+  root: defaultRoot = null,
+  extractFile = null,
+  isReferenced = null,
+  cleanupEligible = null,
+  materialsStore = null,
+  caseId = null,
+  skipDirs = DEFAULT_TREE_SKIP_DIRS,
+  maxDepth = DEFAULT_MAX_TREE_DEPTH,
+  maxEntries = DEFAULT_MAX_TREE_ENTRIES,
+} = {}) {
+  const pickRoot = (overrideRoot) => {
+    const r = overrideRoot || defaultRoot
+    if (!r) throw matError('materials_root_missing', '未指定受管资料根目录', 400)
+    return r
+  }
+
+  const guardPath = async (root, relRaw) => {
+    const rel = normRel(relRaw)
+    if (!rel) throw matError('material_path_required', '缺少受管相对路径', 400)
+    const abs = resolveInRoot(root, rel)
+    if (!abs || !realpathGuard(root, abs)) {
+      throw matError('path_escaped', `路径越界: ${rel}`, 400)
+    }
+    await assertNoSymlinkChain(root, abs)
+    return { rel, abs }
+  }
+
+  async function tree(subpath = '', opts = {}) {
+    const root = pickRoot(opts.root)
+    if (!existsSync(root)) return { ok: true, subpath: normRel(subpath), items: [], count: 0, truncated: false }
+    const relSub = normRel(subpath)
+    const startAbs = relSub ? (await guardPath(root, relSub)).abs : root
+    const items = []
+    let truncated = false
+    const walkDir = async (dir, relBase, depth) => {
+      if (depth > maxDepth || truncated) return
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      entries.sort((a, b) => {
+        if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
+      for (const entry of entries) {
+        if (items.length >= maxEntries) { truncated = true; return }
+        if (entry.isDirectory() && skipDirs.has(entry.name)) continue
+        const full = join(dir, entry.name)
+        const st = await lstat(full).catch(() => null)
+        if (!st || st.isSymbolicLink()) continue
+        const rel = relBase ? `${relBase}/${entry.name}` : entry.name
+        if (st.isDirectory()) {
+          items.push({ name: entry.name, path: rel, kind: 'folder', depth })
+          await walkDir(full, rel, depth + 1)
+        } else if (st.isFile()) {
+          items.push({
+            name: entry.name,
+            path: rel,
+            kind: 'file',
+            extension: extname(entry.name).toLowerCase(),
+            size: st.size,
+            revision: revisionOfStat(st),
+            depth,
+          })
+        }
+      }
+    }
+    await walkDir(startAbs, relSub, 1)
+    return { ok: true, subpath: relSub, items, count: items.length, truncated }
+  }
+
+  async function mkdirRel(relPath, opts = {}) {
+    const root = pickRoot(opts.root)
+    if (!existsSync(root)) await mkdir(root, { recursive: true })
+    const { rel, abs } = await guardPath(root, relPath)
+    await mkdir(abs, { recursive: true })
+    return { path: rel, ok: true, error: null }
+  }
+
+  async function read(relPath, { encoding = 'utf8', offset = 0, maxBytes, root: overrideRoot } = {}) {
+    const root = pickRoot(overrideRoot)
+    const { rel, abs } = await guardPath(root, relPath)
+    if (encoding === 'base64') {
+      const st = await lstat(abs).catch((err) => {
+        if (err?.code === 'ENOENT') throw matError('file_not_found', `文件不存在: ${rel}`, 404)
+        throw err
+      })
+      if (!st.isFile()) throw matError('not_a_file', '目标不是普通文件', 400)
+      const buf = await readFile(abs)
+      return { path: rel, ok: true, encoding: 'base64', content: buf.toString('base64'), size: buf.length, revision: revisionOfStat(st), error: null }
+    }
+    const seg = await readMaterialSegment(root, rel, offset, maxBytes)
+    const st = await stat(abs)
+    return { ...seg, ok: true, encoding: 'utf8', content: seg.text, revision: revisionOfStat(st), error: null }
+  }
+
+  async function write(relPath, content, { encoding = 'utf8', expectedRevision, root: overrideRoot } = {}) {
+    const root = pickRoot(overrideRoot)
+    if (!existsSync(root)) await mkdir(root, { recursive: true })
+    const { rel, abs } = await guardPath(root, relPath)
+    let buf
+    if (encoding === 'base64') {
+      if (typeof content !== 'string') throw matError('invalid_content', 'base64 内容须为字符串', 400)
+      buf = Buffer.from(content, 'base64')
+    } else {
+      const text = typeof content === 'string' ? content : String(content ?? '')
+      if (text.includes('\0')) {
+        throw matError('binary_content_rejected', '文本写入拒绝包含 NUL 字节，请使用 encoding=base64', 400)
+      }
+      buf = Buffer.from(text, 'utf8')
+    }
+    if (existsSync(abs)) {
+      const cur = await lstat(abs)
+      if (!cur.isFile()) throw matError('not_a_file', '目标不是普通文件', 400)
+      const curRev = revisionOfStat(cur)
+      if (expectedRevision !== undefined && expectedRevision !== null && String(expectedRevision) !== curRev) {
+        throw matError('revision_conflict', `文件版本已变（当前 ${curRev}，期望 ${expectedRevision}）`, 409)
+      }
+    }
+    await mkdir(dirname(abs), { recursive: true })
+    const tmp = `${abs}.${randomUUID()}.tmp`
+    await writeFile(tmp, buf)
+    await rename(tmp, abs)
+    const nextStat = await stat(abs)
+    return { path: rel, ok: true, sizeBytes: nextStat.size, revision: revisionOfStat(nextStat), error: null }
+  }
+
+  async function extract(relPath, opts = {}) {
+    const root = pickRoot(opts.root)
+    const { rel, abs } = await guardPath(root, relPath)
+    const st = await lstat(abs).catch((err) => {
+      if (err?.code === 'ENOENT') throw matError('file_not_found', `文件不存在: ${rel}`, 404)
+      throw err
+    })
+    if (!st.isFile()) throw matError('not_a_file', '目标不是普通文件', 400)
+    const ext = extname(abs).toLowerCase()
+    if (typeof extractFile === 'function') {
+      const res = await extractFile(await readFile(abs), abs)
+      const text = typeof res === 'string' ? res : String(res?.text ?? '')
+      return { path: rel, ok: true, extension: ext, text, error: null }
+    }
+    const text = await readFile(abs, 'utf8')
+    if (text.includes('\0')) throw matError('extractor_unavailable', '未注入二进制解析器', 501)
+    return { path: rel, ok: true, extension: ext, text, error: null }
+  }
+
+  async function move(srcRel, dstRel, opts = {}) {
+    const root = pickRoot(opts.root)
+    const src = await guardPath(root, srcRel)
+    const dst = await guardPath(root, dstRel)
+    const srcStat = await lstat(src.abs).catch((err) => {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    })
+    if (!srcStat) return { path: src.rel, from: src.rel, to: dst.rel, ok: false, error: 'file_not_found', message: '源文件不存在' }
+    if (src.rel === dst.rel) return { path: src.rel, from: src.rel, to: dst.rel, ok: true, idempotent: true, error: null }
+    if (existsSync(dst.abs)) {
+      return { path: src.rel, from: src.rel, to: dst.rel, ok: false, error: 'conflict', message: '目标路径已存在，禁止覆盖' }
+    }
+    await mkdir(dirname(dst.abs), { recursive: true })
+    const renameFn = typeof opts.renameFn === 'function' ? opts.renameFn : rename
+    try {
+      await renameFn(src.abs, dst.abs)
+      if (materialsStore && (opts.caseId !== undefined ? opts.caseId : caseId)) {
+        materialsStore.updateMaterialPath(opts.caseId ?? caseId, src.rel, dst.rel)
+      }
+      return { path: dst.rel, from: src.rel, to: dst.rel, ok: true, error: null }
+    } catch (err) {
+      if (err?.code === 'EXDEV') {
+        return { path: src.rel, from: src.rel, to: dst.rel, ok: false, error: 'cross_volume', message: '不支持跨卷直接移动' }
+      }
+      return { path: src.rel, from: src.rel, to: dst.rel, ok: false, error: err?.code || 'move_failed', message: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  async function remove(relPath, { confirmed = false, root: overrideRoot } = {}) {
+    const root = pickRoot(overrideRoot)
+    if (confirmed !== true) {
+      return { path: normRel(relPath), ok: false, error: 'confirm_required', message: '删除操作必须经用户明确选中确认' }
+    }
+    const { rel, abs } = await guardPath(root, relPath)
+    const st = await lstat(abs).catch((err) => {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    })
+    if (!st) return { path: rel, ok: false, error: 'file_not_found', message: '目标不存在' }
+    if (typeof isReferenced === 'function') {
+      const ref = await isReferenced(rel, abs)
+      if (ref && ref.referenced) {
+        return {
+          path: rel,
+          ok: false,
+          error: 'resource_referenced',
+          usages: Array.isArray(ref.usages) ? ref.usages : [],
+          message: '文件仍被引用（如证据原件/电子源/知识引用），禁止删除',
+        }
+      }
+    }
+    if (st.isDirectory()) {
+      const entries = await readdir(abs)
+      if (entries.length > 0) {
+        return { path: rel, ok: false, error: 'folder_not_empty', count: entries.length, message: '目录非空，禁止递归删除' }
+      }
+      await rmdir(abs)
+      return { path: rel, ok: true, kind: 'folder', error: null }
+    }
+    if (typeof cleanupEligible === 'function') {
+      const ok = await cleanupEligible(rel, abs)
+      if (!ok) return { path: rel, ok: false, error: 'cleanup_ineligible', message: '未通过清理资格校验，禁止删除' }
+    }
+    await unlink(abs)
+    return { path: rel, ok: true, kind: 'file', error: null }
+  }
+
+  return { tree, mkdir: mkdirRel, read, write, extract, move, remove }
 }

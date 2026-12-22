@@ -79,7 +79,8 @@ import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
 import { registerFiles, resolveInRoot, realpathGuard, folderMoveIsAcyclic } from './files.js'
-import { createMaterialsStore, readMaterialSegment, moveMaterialFile } from './materials.js'
+import { createMaterialsStore, readMaterialSegment, moveMaterialFile, createMaterialsService } from './materials.js'
+import { createClassifierService } from './material-classifier.js'
 import { registerFilesBatch } from './files-batch.js'
 import { createRenameBatchesService, mountRenameBatches } from './rename-batches.js'
 import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, createCourtDocumentService, mountMaterialJobExtensions, mountParseSettingsRoutes, probeEncryption, createMaterialPageRenderer, createVisionTranscriptionService, markStaleByFid } from './material-jobs.js'
@@ -4857,9 +4858,23 @@ export async function apply(ctx, config = {}) {
     return json({ ok: true, caseId, targetDir: targetDirRaw, count: results.length, items: results })
   })
   apiRoute('/materials/move', ['POST'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
     const body = (await request.json().catch(() => null)) ?? {}
     const caseId = String(body.caseId ?? body.case_id ?? '').trim()
-    if (!caseId) throw workspaceError('缺少案件 id', 400)
+    const useStrict = body.strict === true || body.overwrite === false || !caseId
+    if (useStrict) {
+      const root = resolveManagedMaterialsRoot(caseId)
+      if (Array.isArray(body.items)) {
+        const items = []
+        for (const entry of body.items) {
+          items.push(await materialsService.move(entry?.from ?? entry?.sourcePath, entry?.to ?? entry?.destPath, { root, caseId: caseId || undefined }))
+        }
+        return json({ ok: items.every((i) => i.ok), items })
+      }
+      const moved = await materialsService.move(body.from ?? body.sourcePath, body.to ?? body.destPath, { root, caseId: caseId || undefined })
+      return json(moved, moved.ok ? 200 : (moved.error === 'conflict' || moved.error === 'cross_volume' ? 409 : 400))
+    }
     const found = readWorkspacePath(caseId)
     const moveOne = async (fromRaw, toRaw) => {
       const moved = await moveMaterialFile(found.root, fromRaw, toRaw)
@@ -4971,5 +4986,181 @@ export async function apply(ctx, config = {}) {
     await rmdir(abs)
     return json({ ok: true, deleted: rel })
   })
+  // ── P12-W16 (A1089/A0713/K0287/K0579): 受管资料树 CRUD、13 类归类规划/应用与 3 个相对路径模型工具 ──
+  const defaultManagedMaterialsRoot = config?.materialsRoot
+    ? resolve(String(config.materialsRoot))
+    : join(dataDir || join(homedir(), '.juscite'), 'workspace-data', 'materials', 'managed')
+  const resolveManagedMaterialsRoot = (caseId) => {
+    const cid = str(caseId)
+    if (cid) return readWorkspacePath(cid).root
+    const active = activeWorkspaceEntry()
+    if (active?.root && existsSync(active.root)) return active.root
+    return defaultManagedMaterialsRoot
+  }
+  const materialsRefCheck = (relPath) => {
+    const norm = String(relPath ?? '').replace(/\\/g, '/').replace(/^\/+/, '')
+    const refs = materialsStore.listMaterials ? [] : []
+    for (const [k, row] of materialStates) {
+      if (k.replace(/\\/g, '/').endsWith(`/${norm}`) || k.replace(/\\/g, '/') === norm) {
+        if (row?.current?.referenced) refs.push(`material:${k}`)
+      }
+    }
+    const refFile = join(dataDir || '', 'workspace-data', 'materials', 'references.json')
+    if (dataDir && existsSync(refFile)) {
+      try {
+        const map = JSON.parse(readFileSync(refFile, 'utf8'))
+        const hit = map?.[norm]
+        if (Array.isArray(hit) && hit.length > 0) refs.push(...hit.map(String))
+      } catch { /* ignore malformed ref ledger */ }
+    }
+    return { referenced: refs.length > 0, usages: refs }
+  }
+  const ensureMaterialsAuthorized = async (request) => {
+    if (process.env.JUSCITE_TEAM_MODE !== '1') return null
+    try {
+      const headers = new Headers(request?.headers ?? {})
+      const cookie = headers.get('cookie') || ''
+      if (!cookie) return json({ ok: false, code: 'unauthorized', error: '未登录，拒绝访问受管资料' }, 401)
+      const status = typeof access?.authorizeRequest === 'function' ? await access.authorizeRequest(request) : null
+      if (!status || status.authenticated !== true) {
+        return json({ ok: false, code: 'unauthorized', error: '会话无效，拒绝访问受管资料' }, 401)
+      }
+      return null
+    } catch {
+      return json({ ok: false, code: 'forbidden', error: '权限校验失败，拒绝访问受管资料' }, 403)
+    }
+  }
+  const materialsService = createMaterialsService({
+    root: defaultManagedMaterialsRoot,
+    extractFile,
+    isReferenced: materialsRefCheck,
+    materialsStore,
+    skipDirs: SKIP_DIRS,
+  })
+  const classifierService = createClassifierService({
+    dataDir: dataDir || undefined,
+    extractText: extractFile,
+    isStrictIsolated: false,
+  })
+  apiRoute('/materials/tree', ['GET', 'HEAD'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const url = new URL(request.url)
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const subpath = url.searchParams.get('subpath') ?? url.searchParams.get('path') ?? ''
+    const root = resolveManagedMaterialsRoot(caseId)
+    return json(await materialsService.tree(subpath, { root }))
+  })
+  apiRoute('/materials/write', ['POST'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = str(body.caseId ?? body.case_id)
+    const root = resolveManagedMaterialsRoot(caseId)
+    if (body.kind === 'folder') {
+      return json(await materialsService.mkdir(body.path, { root }))
+    }
+    const res = await materialsService.write(body.path, body.content, {
+      root,
+      encoding: body.encoding === 'base64' ? 'base64' : 'utf8',
+      expectedRevision: body.expectedRevision ?? body.expected_revision,
+    })
+    return json(res)
+  })
+  apiRoute('/materials/delete', ['POST'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const body = (await request.json().catch(() => null)) ?? {}
+    const caseId = str(body.caseId ?? body.case_id)
+    const root = resolveManagedMaterialsRoot(caseId)
+    const res = await materialsService.remove(body.path, { root, confirmed: body.confirmed === true })
+    return json(res, res.ok ? 200 : (res.error === 'confirm_required' ? 400 : 409))
+  })
+  apiRoute('/materials/extract', ['GET', 'HEAD'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const url = new URL(request.url)
+    const caseId = url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? ''
+    const relPath = url.searchParams.get('path') ?? ''
+    const root = resolveManagedMaterialsRoot(caseId)
+    return json(await materialsService.extract(relPath, { root }))
+  })
+  apiRoute('/materials/classify-plan', ['POST'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const body = (await request.json().catch(() => null)) ?? {}
+    if (body.action === 'update' && body.planId) {
+      return json({ ok: true, plan: classifierService.updatePlanItem(body.planId, { path: body.path, category: body.category }) })
+    }
+    if (body.action === 'get' && body.planId) {
+      return json({ ok: true, plan: classifierService.getPlan(body.planId) })
+    }
+    if (body.action === 'list') {
+      return json({ ok: true, plans: classifierService.listPlans() })
+    }
+    const caseId = str(body.caseId ?? body.case_id)
+    const root = resolveManagedMaterialsRoot(caseId)
+    const planned = await classifierService.plan(root, {
+      targetRoot: body.targetRoot ?? '',
+      paths: Array.isArray(body.paths) ? body.paths : undefined,
+      useModel: body.useModel === true,
+    })
+    return json({ ok: true, plan: planned })
+  })
+  apiRoute('/materials/classify-apply', ['POST'], async (request) => {
+    const authErr = await ensureMaterialsAuthorized(request)
+    if (authErr) return authErr
+    const body = (await request.json().catch(() => null)) ?? {}
+    const planId = str(body.planId ?? body.id)
+    if (!planId) return json({ ok: false, error: 'missing_plan_id' }, 400)
+    const applied = await classifierService.applyPlan(planId, {
+      only: Array.isArray(body.only) ? body.only : undefined,
+      onlyFailed: body.onlyFailed === true,
+      signal: request.signal,
+    })
+    return json(applied, applied.ok ? 200 : 409)
+  })
+  ctx.tools.register(defineTool({
+    name: 'materials_tree',
+    description: '列出受管资料树（仅返回相对路径，不含本机绝对路径）。',
+    parameters: {
+      case_id: { type: 'string', description: '可选案件 ID' },
+      subpath: { type: 'string', description: '可选相对子目录' },
+    },
+    execute: async (args) => {
+      const root = resolveManagedMaterialsRoot(args?.case_id)
+      return materialsService.tree(args?.subpath ?? '', { root })
+    },
+    presentCall: () => ({ card: 'generic', title: '受管资料树', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'materials_read',
+    description: '按相对路径读取受管资料文本（拒绝二进制/符号链接越界，不返回绝对路径）。',
+    parameters: {
+      case_id: { type: 'string', description: '可选案件 ID' },
+      path: { type: 'string', required: true, description: '相对路径' },
+      offset: { type: 'integer', description: '字节偏移' },
+      max_bytes: { type: 'integer', description: '最大读取字节' },
+    },
+    execute: async (args) => {
+      const root = resolveManagedMaterialsRoot(args?.case_id)
+      return materialsService.read(args?.path, { root, offset: args?.offset ?? 0, maxBytes: args?.max_bytes })
+    },
+    presentCall: () => ({ card: 'generic', title: '读取受管资料', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'materials_move',
+    description: '在受管资料树内按相对路径移动文件（禁止覆盖重名、拒绝符号链接与跨卷）。',
+    parameters: {
+      case_id: { type: 'string', description: '可选案件 ID' },
+      from: { type: 'string', required: true, description: '源相对路径' },
+      to: { type: 'string', required: true, description: '目标相对路径' },
+    },
+    execute: async (args) => {
+      const root = resolveManagedMaterialsRoot(args?.case_id)
+      return materialsService.move(args?.from, args?.to, { root, caseId: args?.case_id || undefined })
+    },
+    presentCall: () => ({ card: 'generic', title: '移动受管资料', kind: 'write' }),
+  }))
   ctx.effect(() => () => { deviceSync.close(); devices.close() })
 }

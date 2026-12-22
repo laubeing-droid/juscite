@@ -16038,6 +16038,232 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
       )
     );
   }
+  function ManagedMaterialsPanel() {
+    const [caseId, setCaseId] = useState28("");
+    const [items, setItems] = useState28([]);
+    const [selected, setSelected] = useState28("");
+    const [content, setContent] = useState28("");
+    const [targetPath, setTargetPath] = useState28("");
+    const [receipts, setReceipts] = useState28([]);
+    const [plan, setPlan] = useState28(null);
+    const [checked, setChecked] = useState28({});
+    const [busy, setBusy] = useState28(false);
+    const [error, setError] = useState28("");
+    const [notice2, setNotice] = useState28("");
+    const api2 = async (path, method = "GET", body) => {
+      const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        method,
+        body !== void 0 ? JSON.stringify(body) : void 0
+      );
+      const data = res.body ? JSON.parse(res.body) : {};
+      if (!res.ok || data.ok === false) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      return data;
+    };
+    const addReceipt = (r) => setReceipts((prev) => [{ at: (/* @__PURE__ */ new Date()).toLocaleTimeString(), ...r }, ...prev].slice(0, 20));
+    const loadTree = async () => {
+      setBusy(true);
+      setError("");
+      try {
+        const qs2 = caseId.trim() ? `?caseId=${encodeURIComponent(caseId.trim())}` : "";
+        const data = await api2("/materials/tree" + qs2);
+        setItems(data.items || []);
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doWrite = async () => {
+      if (!targetPath.trim()) return;
+      setBusy(true);
+      setError("");
+      try {
+        const r = await api2("/materials/write", "POST", { caseId: caseId.trim() || void 0, path: targetPath.trim(), content });
+        addReceipt(r);
+        setNotice("\u5DF2\u5199\u5165 " + r.path);
+        await loadTree();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doMove = async () => {
+      if (!selected || !targetPath.trim()) return;
+      setBusy(true);
+      setError("");
+      try {
+        const r = await api2("/materials/move", "POST", { caseId: caseId.trim() || void 0, from: selected, to: targetPath.trim(), strict: true });
+        addReceipt(r);
+        setNotice("\u5DF2\u79FB\u52A8 " + r.from + " \u2192 " + r.to);
+        await loadTree();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doDelete = async () => {
+      if (!selected || !window.confirm(`\u786E\u8BA4\u5220\u9664\u53D7\u7BA1\u5BF9\u8C61 ${selected}\uFF1F\uFF08\u4EC5\u5141\u8BB8\u7A7A\u76EE\u5F55\u6216\u65E0\u5F15\u7528\u6587\u4EF6\uFF09`)) return;
+      setBusy(true);
+      setError("");
+      try {
+        const r = await api2("/materials/delete", "POST", { caseId: caseId.trim() || void 0, path: selected, confirmed: true });
+        addReceipt(r);
+        setSelected("");
+        setNotice("\u5DF2\u5220\u9664 " + r.path);
+        await loadTree();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doPlan = async () => {
+      setBusy(true);
+      setError("");
+      try {
+        const data = await api2("/materials/classify-plan", "POST", { caseId: caseId.trim() || void 0, useModel: false });
+        setPlan(data.plan);
+        setChecked({});
+        setNotice("\u5DF2\u751F\u6210\u89C4\u5212\uFF08\u9ED8\u8BA4\u96F6\u79FB\u52A8\uFF09");
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doApply = async (onlyFailed = false) => {
+      if (!plan) return;
+      const only = onlyFailed ? void 0 : Object.keys(checked).filter((k) => checked[k]);
+      if (!onlyFailed && (!only || only.length === 0)) {
+        setError("\u8BF7\u5148\u52FE\u9009\u8981\u5E94\u7528\u7684\u6761\u76EE");
+        return;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        const data = await api2("/materials/classify-apply", "POST", { planId: plan.id, only, onlyFailed });
+        setPlan(data.plan);
+        for (const r of data.results || []) addReceipt(r);
+        setNotice(`\u5F52\u6863\u5B8C\u6210\uFF1A\u6210\u529F ${data.summary?.moved ?? 0}\uFF0C\u5931\u8D25 ${data.summary?.failed ?? 0}`);
+        await loadTree();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const doOverrideCategory = async (path, category) => {
+      if (!plan) return;
+      try {
+        const data = await api2("/materials/classify-plan", "POST", { action: "update", planId: plan.id, path, category });
+        setPlan(data.plan);
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    useEffect27(() => {
+      void loadTree();
+    }, []);
+    return h24(
+      "section",
+      { "data-managed-materials": "", style: { padding: 12 } },
+      h24("h2", null, "\u53D7\u7BA1\u8D44\u6599\u6811\u4E0E\u81EA\u52A8\u5206\u7C7B\u5F52\u6863"),
+      error && h24("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+      notice2 && h24("p", { role: "status", style: { color: "var(--ds-text-muted)" } }, notice2),
+      h24(
+        "div",
+        { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
+        h24("input", { "aria-label": "\u6848\u4EF6 ID\uFF08\u53EF\u7A7A\u4F7F\u7528\u9ED8\u8BA4\u53D7\u7BA1\u6839\uFF09", placeholder: "\u6848\u4EF6 ID\uFF08\u7559\u7A7A\u7528\u9ED8\u8BA4\u53D7\u7BA1\u6839\uFF09", value: caseId, onChange: (e) => setCaseId(e.target.value), style: control2 }),
+        h24("button", { type: "button", style: control2, disabled: busy, onClick: loadTree }, "\u5237\u65B0\u8D44\u6599\u6811"),
+        h24("button", { type: "button", style: control2, disabled: busy, onClick: doPlan }, "\u751F\u6210\u5F52\u7C7B\u65B9\u6848")
+      ),
+      h24(
+        "div",
+        { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 } },
+        h24(
+          "div",
+          { "data-materials-tree": "" },
+          h24("strong", null, `\u53D7\u7BA1\u6761\u76EE\uFF08${items.length}\uFF09`),
+          h24(
+            "ul",
+            { style: { listStyle: "none", paddingLeft: 0, maxHeight: 260, overflow: "auto" } },
+            items.map((it) => h24(
+              "li",
+              { key: it.path },
+              h24(
+                "button",
+                { type: "button", style: { ...control2, width: "100%", textAlign: "left", marginTop: 4, fontWeight: selected === it.path ? 600 : 400 }, onClick: () => setSelected(it.path) },
+                `${it.kind === "folder" ? "\u{1F4C1} " : "\u{1F4C4} "}${it.path}`
+              )
+            ))
+          )
+        ),
+        h24(
+          "div",
+          null,
+          h24("strong", null, `\u5F53\u524D\u9009\u4E2D\uFF1A${selected || "\uFF08\u672A\u9009\uFF09"}`),
+          h24(
+            "div",
+            { style: { display: "grid", gap: 6, marginTop: 6 } },
+            h24("input", { "aria-label": "\u76EE\u6807\u76F8\u5BF9\u8DEF\u5F84", placeholder: "\u76EE\u6807\u76F8\u5BF9\u8DEF\u5F84\uFF08\u5199\u6216\u79FB\u52A8\uFF09", value: targetPath, onChange: (e) => setTargetPath(e.target.value), style: control2 }),
+            h24("textarea", { "aria-label": "\u6587\u672C\u5185\u5BB9", placeholder: "\u5199\u5165 UTF-8 \u6587\u672C\uFF08\u4E0D\u542B NUL\uFF09", value: content, onChange: (e) => setContent(e.target.value), style: { ...control2, minHeight: 60 } }),
+            h24(
+              "div",
+              { style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+              h24("button", { type: "button", style: control2, disabled: busy, onClick: doWrite }, "\u5199\u5165"),
+              h24("button", { type: "button", style: control2, disabled: busy || !selected, onClick: doMove }, "\u79FB\u52A8\u9009\u4E2D"),
+              h24("button", { type: "button", style: control2, disabled: busy || !selected, onClick: doDelete }, "\u5220\u9664\u9009\u4E2D")
+            )
+          )
+        )
+      ),
+      plan && h24(
+        "div",
+        { "data-classify-plan": "", style: { marginTop: 14, borderTop: "1px solid var(--ds-border)", paddingTop: 10 } },
+        h24(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 } },
+          h24("strong", null, `13 \u7C7B\u5F52\u7C7B\u65B9\u6848\uFF08${plan.id}\uFF09 \xB7 ${plan.modelNotice || ""}`),
+          h24("button", { type: "button", style: control2, disabled: busy, onClick: () => doApply(false) }, "\u5E94\u7528\u9009\u4E2D"),
+          plan.summary?.failed > 0 && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => doApply(true) }, "\u91CD\u8BD5\u5931\u8D25\u9879")
+        ),
+        h24(
+          "table",
+          { style: { width: "100%", borderCollapse: "collapse", fontSize: 12 } },
+          h24("thead", null, h24("tr", null, ["\u9009", "\u6E90", "\u76EE\u6807", "\u7C7B\u522B", "\u7406\u7531", "\u65B9\u6CD5", "\u7ED3\u679C"].map((t) => h24("th", { key: t, style: { textAlign: "left", borderBottom: "1px solid var(--ds-border)", padding: 4 } }, t)))),
+          h24("tbody", null, (plan.items || []).map((row10) => h24(
+            "tr",
+            { key: row10.path },
+            h24("td", { style: { padding: 4 } }, h24("input", { type: "checkbox", disabled: row10.status === "moved" || row10.status === "skipped", checked: !!checked[row10.path], onChange: (e) => setChecked((prev) => ({ ...prev, [row10.path]: e.target.checked })) })),
+            h24("td", { style: { padding: 4 } }, row10.from),
+            h24("td", { style: { padding: 4 } }, row10.to),
+            h24("td", { style: { padding: 4 } }, row10.status === "moved" ? row10.category : h24(
+              "select",
+              { value: row10.category, onChange: (e) => doOverrideCategory(row10.path, e.target.value), style: control2 },
+              (plan.candidateCategories || []).map((c) => h24("option", { key: c, value: c }, c))
+            )),
+            h24("td", { style: { padding: 4 } }, row10.reason),
+            h24("td", { style: { padding: 4 } }, row10.method),
+            h24("td", { style: { padding: 4 } }, row10.status + (row10.error ? ` (${row10.error})` : ""))
+          )))
+        )
+      ),
+      receipts.length > 0 && h24(
+        "div",
+        { "data-materials-receipts": "", style: { marginTop: 10 } },
+        h24("strong", { style: { fontSize: 12 } }, "\u9010\u4EF6\u56DE\u6267"),
+        h24(
+          "ul",
+          { style: { paddingLeft: 18, fontSize: 12 } },
+          receipts.map((r, i) => h24("li", { key: i }, `${r.at} \xB7 ${r.path || r.from || ""} \xB7 ${r.ok ? "\u6210\u529F" : "\u5931\u8D25\uFF1A" + (r.error || "")}`))
+        )
+      )
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-managed-materials", id: "workspace-managed-materials", scope: "application", category: "materials", label: "\u53D7\u7BA1\u8D44\u6599", order: 6 }, () => h24(ManagedMaterialsPanel));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-devices", id: "workspace-devices", scope: "application", category: "desktop", settingsTab: true, accessGate: true, label: "\u8BBE\u5907\u4E0E\u540C\u6B65", order: 4 }, () => h24(DevicesSettingsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };

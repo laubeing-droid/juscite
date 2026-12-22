@@ -8177,6 +8177,203 @@ print('P12_W81_PY_OK')
   }
 })
 
+section('P12-W16', '资料树受管文件管理面与知识自动分类归档', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createMaterialsService } = await import('../plugins/dsh-engine/workspace/materials.js')
+  const { createClassifierService, DEFAULT_CLASSIFICATION_CATEGORIES, uniqueManagedPath } = await import('../plugins/dsh-engine/workspace/material-classifier.js')
+
+  // 1. Verify upstream-doc-tools PolyForm-NC license & SOURCE.md verbatim (never relabeled MIT)
+  const lwDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/upstream-doc-tools')
+  assert.ok(existsSync(join(lwDir, 'LICENSE.txt')))
+  assert.ok(existsSync(join(lwDir, 'SOURCE.md')))
+  assert.match(readFileSync(join(lwDir, 'LICENSE.txt'), 'utf8'), /PolyForm Noncommercial License 1\.0\.0/)
+  assert.match(readFileSync(join(lwDir, 'LICENSE.txt'), 'utf8'), /Copyright \(c\) 2026 upstream-doc-tools Contributors/)
+  assert.equal(DEFAULT_CLASSIFICATION_CATEGORIES.length, 13)
+
+  const box = mkdtempSync(join(tmpdir(), 'p12w16-'))
+  const managedRoot = join(box, 'managed')
+  const outsideRoot = join(box, 'outside')
+  const jobsDataDir = join(box, 'jobs-data')
+  mkdirSync(join(managedRoot, 'sub/deep'), { recursive: true })
+  mkdirSync(outsideRoot, { recursive: true })
+  const secretPath = join(outsideRoot, 'secret.txt')
+  writeFileSync(secretPath, 'OUTSIDE_SECRET', 'utf8')
+  const linkPath = join(managedRoot, 'escape-link.txt')
+  let symlinkCreated = false
+  try { symlinkSync(secretPath, linkPath); symlinkCreated = true } catch { /* windows unprivileged fallback */ }
+
+  let rig
+  const priorTeam = process.env.JUSCITE_TEAM_MODE
+  try {
+    // 2. Direct materials service CRUD + guards
+    const refs = new Map([['pinned.txt', ['evidence:ev-1', 'ks:wiki-page-1']]])
+    const svc = createMaterialsService({
+      root: managedRoot,
+      extractFile: async (buf) => ({ text: buf.toString('utf8') }),
+      isReferenced: (rel) => ({ referenced: refs.has(rel), usages: refs.get(rel) ?? [] }),
+    })
+    assert.equal((await svc.mkdir('empty-dir')).ok, true)
+    assert.equal((await svc.mkdir('sub/nonempty')).ok, true)
+    const wText = await svc.write('sub/hello.txt', '你好受管资料')
+    assert.equal(wText.ok, true)
+    const rText = await svc.read('sub/hello.txt')
+    assert.equal(rText.content, '你好受管资料')
+    // Concurrent CAS write: stale expectedRevision -> 409 revision_conflict
+    await assert.rejects(
+      () => svc.write('sub/hello.txt', 'stale', { expectedRevision: '0:0' }),
+      (e) => e.code === 'revision_conflict' && e.workspaceStatus === 409,
+    )
+    // Binary safety: NUL rejected on text write; base64 round-trip preserves raw bytes verbatim
+    await assert.rejects(
+      () => svc.write('bad.txt', 'abc\0def'),
+      (e) => e.code === 'binary_content_rejected',
+    )
+    const rawBytes = Buffer.from([0x00, 0xff, 0x10, 0x89, 0x50, 0x4e, 0x47])
+    assert.equal((await svc.write('raw.bin', rawBytes.toString('base64'), { encoding: 'base64' })).ok, true)
+    const rBin = await svc.read('raw.bin', { encoding: 'base64' })
+    assert.deepEqual(Buffer.from(rBin.content, 'base64'), rawBytes)
+    // Extract reuses injected extractFile
+    assert.equal((await svc.extract('sub/hello.txt')).text, '你好受管资料')
+    // Move: conflict (no overwrite), cross_volume (EXDEV), success
+    await svc.write('sub/existing.txt', 'keep-me')
+    const conflictRes = await svc.move('sub/hello.txt', 'sub/existing.txt')
+    assert.equal(conflictRes.ok, false)
+    assert.equal(conflictRes.error, 'conflict')
+    assert.equal((await svc.read('sub/existing.txt')).content, 'keep-me')
+    const exdevRes = await svc.move('sub/hello.txt', 'sub/moved.txt', {
+      renameFn: async () => { throw Object.assign(new Error('cross device'), { code: 'EXDEV' }) },
+    })
+    assert.equal(exdevRes.ok, false)
+    assert.equal(exdevRes.error, 'cross_volume')
+    assert.equal((await svc.move('sub/hello.txt', 'sub/moved.txt')).ok, true)
+    // Traversal & symlink escape rejected
+    await assert.rejects(() => svc.read('../outside/secret.txt'), (e) => e.code === 'path_escaped')
+    if (symlinkCreated) {
+      await assert.rejects(() => svc.read('escape-link.txt'), (e) => /symlink_rejected|path_escaped/.test(e.code))
+    }
+    // Delete: unconfirmed rejected, referenced rejected with usages, non-empty rejected, empty dir succeeds
+    assert.equal((await svc.remove('empty-dir', { confirmed: false })).error, 'confirm_required')
+    await svc.write('pinned.txt', 'do-not-delete')
+    const refDel = await svc.remove('pinned.txt', { confirmed: true })
+    assert.equal(refDel.ok, false)
+    assert.equal(refDel.error, 'resource_referenced')
+    assert.deepEqual(refDel.usages, ['evidence:ev-1', 'ks:wiki-page-1'])
+    assert.equal(existsSync(join(managedRoot, 'pinned.txt')), true)
+    await svc.write('sub/nonempty/a.txt', 'x')
+    assert.equal((await svc.remove('sub/nonempty', { confirmed: true })).error, 'folder_not_empty')
+    assert.equal((await svc.remove('empty-dir', { confirmed: true })).ok, true)
+    // Tree check
+    const treeRes = await svc.tree('')
+    assert.ok(treeRes.items.some((i) => i.path === 'sub/moved.txt'))
+    assert.equal(treeRes.items.some((i) => i.path === 'escape-link.txt'), false)
+
+    // 3. Classifier: 13 categories, 3 same-named files, plan=0 moves, edit category, selective apply, collision -2, fail+retry, cache key change, cancel, restart recovery
+    const clsRoot = join(box, 'cls-root')
+    mkdirSync(join(clsRoot, 'd1'), { recursive: true })
+    mkdirSync(join(clsRoot, 'd2'), { recursive: true })
+    mkdirSync(join(clsRoot, 'd3'), { recursive: true })
+    writeFileSync(join(clsRoot, 'd1/doc.txt'), '本合同协议约定付款条款与违约责任，履行期限一年。', 'utf8')
+    writeFileSync(join(clsRoot, 'd2/doc.txt'), '本次会议纪要记录参会人员与会议时间及决议事项。', 'utf8')
+    writeFileSync(join(clsRoot, 'd3/doc.txt'), '摘要：本文通过文献综述与参考文献讨论法律适用。', 'utf8')
+    // Pre-existing collision target to verify -2 suffix never overwrites
+    mkdirSync(join(clsRoot, '合同协议'), { recursive: true })
+    writeFileSync(join(clsRoot, '合同协议/doc.txt'), 'EXISTING_ORIGINAL', 'utf8')
+    assert.equal(uniqueManagedPath(clsRoot, '合同协议/doc.txt'), '合同协议/doc-2.txt')
+
+    let classifier = createClassifierService({ dataDir: jobsDataDir, isStrictIsolated: false })
+    // useModel without strict isolation must block model and fall back to rules
+    const planObj = await classifier.plan(clsRoot, { useModel: true })
+    assert.equal(planObj.modelBlocked, true)
+    assert.equal(planObj.items.find((i) => i.from === 'd1/doc.txt').category, '合同协议')
+    assert.equal(planObj.items.find((i) => i.from === 'd2/doc.txt').category, '会议记录')
+    assert.equal(planObj.items.find((i) => i.from === 'd3/doc.txt').category, '论文')
+    assert.equal(planObj.items.find((i) => i.from === 'd1/doc.txt').to, '合同协议/doc-2.txt')
+    // Plan-only = ZERO moves
+    assert.equal(existsSync(join(clsRoot, 'd1/doc.txt')), true)
+    assert.equal(existsSync(join(clsRoot, 'd2/doc.txt')), true)
+    assert.equal(existsSync(join(clsRoot, 'd3/doc.txt')), true)
+    // Changing targetRoot produces fresh destinations (no stale cache reuse)
+    const planAlt = await classifier.plan(clsRoot, { targetRoot: '归档' })
+    assert.ok(planAlt.items.find((i) => i.from === 'd1/doc.txt').to.startsWith('归档/合同协议/'))
+    // Edit candidate category
+    const updated = classifier.updatePlanItem(planObj.id, { path: 'd3/doc.txt', category: '调研报告' })
+    assert.equal(updated.items.find((i) => i.from === 'd3/doc.txt').category, '调研报告')
+    // Apply selective 2 items with 2nd failing -> 1st stays moved, 2nd fails
+    let failSecond = true
+    const partialRes = await classifier.applyPlan(planObj.id, {
+      only: ['d1/doc.txt', 'd2/doc.txt'],
+      moveFn: async (fromAbs, toAbs, item) => {
+        if (failSecond && item.from === 'd2/doc.txt') throw Object.assign(new Error('injected'), { code: 'EIO' })
+        const { rename } = await import('node:fs/promises')
+        await rename(fromAbs, toAbs)
+      },
+    })
+    assert.equal(partialRes.ok, false)
+    assert.equal(partialRes.summary.moved, 1)
+    assert.equal(partialRes.summary.failed, 1)
+    assert.equal(existsSync(join(clsRoot, '合同协议/doc-2.txt')), true)
+    assert.equal(readFileSync(join(clsRoot, '合同协议/doc.txt'), 'utf8'), 'EXISTING_ORIGINAL')
+    assert.equal(existsSync(join(clsRoot, 'd2/doc.txt')), true)
+    assert.equal(existsSync(join(clsRoot, 'd3/doc.txt')), true)
+    // Restart recovery: recreate service from disk JSON, retry only failed item
+    classifier = createClassifierService({ dataDir: jobsDataDir, isStrictIsolated: false })
+    const reloaded = classifier.getPlan(planObj.id)
+    assert.equal(reloaded.summary.moved, 1)
+    assert.equal(reloaded.summary.failed, 1)
+    failSecond = false
+    const retryRes = await classifier.applyPlan(planObj.id, { onlyFailed: true })
+    assert.equal(retryRes.summary.moved, 2)
+    assert.equal(retryRes.summary.failed, 0)
+    assert.equal(existsSync(join(clsRoot, '会议记录/doc.txt')), true)
+    // Cancel via AbortSignal leaves remaining items unmoved
+    const ac = new AbortController()
+    ac.abort()
+    const cancelRes = await classifier.applyPlan(planObj.id, { only: ['d3/doc.txt'], signal: ac.signal })
+    assert.equal(cancelRes.ok, false)
+    assert.equal(existsSync(join(clsRoot, 'd3/doc.txt')), true)
+
+    // 4. Real absorbRig: 7 HTTP routes (no DELETE verb), 3 relative-only model tools, team-mode 401 unauthorized, built client markers
+    delete process.env.JUSCITE_TEAM_MODE
+    rig = await absorbRig({ plugins: ['workspace'] })
+    const wRes = await rig.api('/materials/write', { path: 'rig/a.txt', content: '合成案卷正文' }, 'workspace')
+    assert.equal(wRes.ok, true)
+    const tRes = await rig.api('/materials/tree', undefined, 'workspace')
+    assert.ok(tRes.items.some((i) => i.path === 'rig/a.txt'))
+    const eRes = await rig.api('/materials/extract?path=' + encodeURIComponent('rig/a.txt'), undefined, 'workspace')
+    assert.equal(eRes.text, '合成案卷正文')
+    const pRes = await rig.api('/materials/classify-plan', { useModel: false }, 'workspace')
+    assert.equal(pRes.ok, true)
+    assert.equal(pRes.plan.dryRun, true)
+    // Model tools return relative paths only (never expose local absolute root)
+    const toolTree = await rig.tool('materials_tree', {}, 'juscite.bridge.juscite-workspace')
+    assert.equal(JSON.stringify(toolTree).includes(process.env.JUSCITE_DATA_DIR), false)
+    const toolRead = await rig.tool('materials_read', { path: 'rig/a.txt' }, 'juscite.bridge.juscite-workspace')
+    assert.equal(toolRead.content, '合成案卷正文')
+    assert.equal(JSON.stringify(toolRead).includes(process.env.JUSCITE_DATA_DIR), false)
+    const toolMove = await rig.tool('materials_move', { from: 'rig/a.txt', to: 'rig/b.txt' }, 'juscite.bridge.juscite-workspace')
+    assert.equal(toolMove.ok, true)
+    assert.equal(JSON.stringify(toolMove).includes(process.env.JUSCITE_DATA_DIR), false)
+    // Unauthorized check in team mode returns 401
+    process.env.JUSCITE_TEAM_MODE = '1'
+    const unauth = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-workspace/materials/tree`)
+    assert.ok([401, 403].includes(unauth.status))
+    // Built workspace client bundle checks (React external + P12-W16 UI markers)
+    const wsClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(wsClient.includes('data-managed-materials'))
+    assert.ok(wsClient.includes('workspace-managed-materials'))
+    assert.ok(wsClient.includes('/materials/classify-plan'))
+    assert.ok(wsClient.includes('/materials/delete'))
+  } finally {
+    if (priorTeam === undefined) delete process.env.JUSCITE_TEAM_MODE; else process.env.JUSCITE_TEAM_MODE = priorTeam
+    if (rig) await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})
+
 section('P12-W18', '律师与律所档案：多档案/默认我方、访谈式惯例与首次配置、非律师角色路由、AI 协作防泄密指导', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')

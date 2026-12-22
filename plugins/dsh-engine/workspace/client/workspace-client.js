@@ -3690,6 +3690,136 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('p', null, sync.configured ? `主力设备：${sync.primaryDeviceId} · ${sync.enabled ? '已启用' : '已停用'}` : '未配置个人设备组'),
           h('p', null, `待合并冲突：${(sync.conflicts || []).length} 条 · 历史轮次：${(sync.rounds || []).length} 次`)))
     }
+    /* P12-W16 (A1089/A0713): 受管资料树 CRUD + 13 类自动分类归档规划/应用面板。 */
+    function ManagedMaterialsPanel() {
+      const [caseId, setCaseId] = useState('')
+      const [items, setItems] = useState([])
+      const [selected, setSelected] = useState('')
+      const [content, setContent] = useState('')
+      const [targetPath, setTargetPath] = useState('')
+      const [receipts, setReceipts] = useState([])
+      const [plan, setPlan] = useState(null)
+      const [checked, setChecked] = useState({})
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const api = async (path, method = 'GET', body) => {
+        const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path,
+          method,
+          body !== undefined ? JSON.stringify(body) : undefined,
+        )
+        const data = res.body ? JSON.parse(res.body) : {}
+        if (!res.ok || data.ok === false) throw new Error(data.message || data.error || `HTTP ${res.status}`)
+        return data
+      }
+      const addReceipt = (r) => setReceipts((prev) => [{ at: new Date().toLocaleTimeString(), ...r }, ...prev].slice(0, 20))
+      const loadTree = async () => {
+        setBusy(true); setError('')
+        try {
+          const qs = caseId.trim() ? `?caseId=${encodeURIComponent(caseId.trim())}` : ''
+          const data = await api('/materials/tree' + qs)
+          setItems(data.items || [])
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doWrite = async () => {
+        if (!targetPath.trim()) return
+        setBusy(true); setError('')
+        try {
+          const r = await api('/materials/write', 'POST', { caseId: caseId.trim() || undefined, path: targetPath.trim(), content })
+          addReceipt(r); setNotice('已写入 ' + r.path); await loadTree()
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doMove = async () => {
+        if (!selected || !targetPath.trim()) return
+        setBusy(true); setError('')
+        try {
+          const r = await api('/materials/move', 'POST', { caseId: caseId.trim() || undefined, from: selected, to: targetPath.trim(), strict: true })
+          addReceipt(r); setNotice('已移动 ' + r.from + ' → ' + r.to); await loadTree()
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doDelete = async () => {
+        if (!selected || !window.confirm(`确认删除受管对象 ${selected}？（仅允许空目录或无引用文件）`)) return
+        setBusy(true); setError('')
+        try {
+          const r = await api('/materials/delete', 'POST', { caseId: caseId.trim() || undefined, path: selected, confirmed: true })
+          addReceipt(r); setSelected(''); setNotice('已删除 ' + r.path); await loadTree()
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doPlan = async () => {
+        setBusy(true); setError('')
+        try {
+          const data = await api('/materials/classify-plan', 'POST', { caseId: caseId.trim() || undefined, useModel: false })
+          setPlan(data.plan); setChecked({}); setNotice('已生成规划（默认零移动）')
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doApply = async (onlyFailed = false) => {
+        if (!plan) return
+        const only = onlyFailed ? undefined : Object.keys(checked).filter((k) => checked[k])
+        if (!onlyFailed && (!only || only.length === 0)) { setError('请先勾选要应用的条目'); return }
+        setBusy(true); setError('')
+        try {
+          const data = await api('/materials/classify-apply', 'POST', { planId: plan.id, only, onlyFailed })
+          setPlan(data.plan)
+          for (const r of data.results || []) addReceipt(r)
+          setNotice(`归档完成：成功 ${data.summary?.moved ?? 0}，失败 ${data.summary?.failed ?? 0}`)
+          await loadTree()
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
+      const doOverrideCategory = async (path, category) => {
+        if (!plan) return
+        try {
+          const data = await api('/materials/classify-plan', 'POST', { action: 'update', planId: plan.id, path, category })
+          setPlan(data.plan)
+        } catch (e) { setError(e.message) }
+      }
+      useEffect(() => { void loadTree() }, [])
+      return h('section', { 'data-managed-materials': '', style: { padding: 12 } },
+        h('h2', null, '受管资料树与自动分类归档'),
+        error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+        notice && h('p', { role: 'status', style: { color: 'var(--ds-text-muted)' } }, notice),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 } },
+          h('input', { 'aria-label': '案件 ID（可空使用默认受管根）', placeholder: '案件 ID（留空用默认受管根）', value: caseId, onChange: (e) => setCaseId(e.target.value), style: control }),
+          h('button', { type: 'button', style: control, disabled: busy, onClick: loadTree }, '刷新资料树'),
+          h('button', { type: 'button', style: control, disabled: busy, onClick: doPlan }, '生成归类方案')),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 12 } },
+          h('div', { 'data-materials-tree': '' },
+            h('strong', null, `受管条目（${items.length}）`),
+            h('ul', { style: { listStyle: 'none', paddingLeft: 0, maxHeight: 260, overflow: 'auto' } },
+              items.map((it) => h('li', { key: it.path },
+                h('button', { type: 'button', style: { ...control, width: '100%', textAlign: 'left', marginTop: 4, fontWeight: selected === it.path ? 600 : 400 }, onClick: () => setSelected(it.path) },
+                  `${it.kind === 'folder' ? '📁 ' : '📄 '}${it.path}`))))),
+          h('div', null,
+            h('strong', null, `当前选中：${selected || '（未选）'}`),
+            h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
+              h('input', { 'aria-label': '目标相对路径', placeholder: '目标相对路径（写或移动）', value: targetPath, onChange: (e) => setTargetPath(e.target.value), style: control }),
+              h('textarea', { 'aria-label': '文本内容', placeholder: '写入 UTF-8 文本（不含 NUL）', value: content, onChange: (e) => setContent(e.target.value), style: { ...control, minHeight: 60 } }),
+              h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                h('button', { type: 'button', style: control, disabled: busy, onClick: doWrite }, '写入'),
+                h('button', { type: 'button', style: control, disabled: busy || !selected, onClick: doMove }, '移动选中'),
+                h('button', { type: 'button', style: control, disabled: busy || !selected, onClick: doDelete }, '删除选中'))))),
+        plan && h('div', { 'data-classify-plan': '', style: { marginTop: 14, borderTop: '1px solid var(--ds-border)', paddingTop: 10 } },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 } },
+            h('strong', null, `13 类归类方案（${plan.id}） · ${plan.modelNotice || ''}`),
+            h('button', { type: 'button', style: control, disabled: busy, onClick: () => doApply(false) }, '应用选中'),
+            plan.summary?.failed > 0 && h('button', { type: 'button', style: control, disabled: busy, onClick: () => doApply(true) }, '重试失败项')),
+          h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 } },
+            h('thead', null, h('tr', null, ['选', '源', '目标', '类别', '理由', '方法', '结果'].map((t) => h('th', { key: t, style: { textAlign: 'left', borderBottom: '1px solid var(--ds-border)', padding: 4 } }, t)))),
+            h('tbody', null, (plan.items || []).map((row) => h('tr', { key: row.path },
+              h('td', { style: { padding: 4 } }, h('input', { type: 'checkbox', disabled: row.status === 'moved' || row.status === 'skipped', checked: !!checked[row.path], onChange: (e) => setChecked((prev) => ({ ...prev, [row.path]: e.target.checked })) })),
+              h('td', { style: { padding: 4 } }, row.from),
+              h('td', { style: { padding: 4 } }, row.to),
+              h('td', { style: { padding: 4 } }, row.status === 'moved' ? row.category : h('select', { value: row.category, onChange: (e) => doOverrideCategory(row.path, e.target.value), style: control },
+                (plan.candidateCategories || []).map((c) => h('option', { key: c, value: c }, c)))),
+              h('td', { style: { padding: 4 } }, row.reason),
+              h('td', { style: { padding: 4 } }, row.method),
+              h('td', { style: { padding: 4 } }, row.status + (row.error ? ` (${row.error})` : ''))))))),
+        receipts.length > 0 && h('div', { 'data-materials-receipts': '', style: { marginTop: 10 } },
+          h('strong', { style: { fontSize: 12 } }, '逐件回执'),
+          h('ul', { style: { paddingLeft: 18, fontSize: 12 } },
+            receipts.map((r, i) => h('li', { key: i }, `${r.at} · ${r.path || r.from || ''} · ${r.ok ? '成功' : '失败：' + (r.error || '')}`)))))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-managed-materials', id: 'workspace-managed-materials', scope: 'application', category: 'materials', label: '受管资料', order: 6 }, () => h(ManagedMaterialsPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-devices', id: 'workspace-devices', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '设备与同步', order: 4 }, () => h(DevicesSettingsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }

@@ -5971,3 +5971,18 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
 - **response-schema**（**AGPL-3.0**，仅引用行为、未复制源码）：目录保留与单件缺漏可见语义。
 - **自有接线与 UI**：`plugins/dsh-engine/workspace/backup.js`（增 `exportMaterials`/`portableExport`/`portableImportPreview`/`portableImportApply`/`cleanupPreview`/`cleanupExecute`/`listJobs` 与 7 条路由）、`plugins/dsh-engine/workspace/access.js`（增 `revokeAllSessions` 与受护 `POST /access/revoke-sessions`）、`plugins/dsh-engine/workspace/index.js`、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（`DataPortabilityCard`，无「全盘清理」/「删除云账户」按钮）与重建产物 `client/index.js`、`probes/absorb-P12.suite.mjs`（末尾追加 `P12-W15` 段）。
 - 未验证边界：真实 Electron/EXE 界面开关与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实多机迁移大文件压测均照实记 `NOT_RUN`。
+
+## P12-W16 资料树受管文件管理面与知识自动分类归档（A1089 主项 / A0713 并入 / K0287 验收 / K0579 负向）（2026-12-23）
+
+- **upstream-doc-tools（PolyForm-Noncommercial-1.0.0，非商业许可，不得改标为 MIT）**：
+  - Required Notice: `Copyright (c) 2026 upstream-doc-tools Contributors`
+  - Required Notice: `Portions derived from Kun (https://github.com/KunAgent/Kun), Copyright (c) 2026 xingyu`
+  - 原路径：`apps/desktop-upstream-doc-tools/upstream-doc-tools/src/knowledge/knowledge-store.ts`（`classify`@385、`uniqueManagedPath`@815、`parseModelClassification`@941、`normalizeModelCategory`@960、`classifyKnowledgeFile`@1341、`DEFAULT_CLASSIFICATION_CATEGORIES`@151）。
+  - 随包许可与声明：`plugins/dsh-engine/workspace/upstream/upstream-doc-tools/LICENSE.txt`（5498 B 原文）与 `SOURCE.md`。
+  - 目标文件：`plugins/dsh-engine/workspace/material-classifier.js`（持久化 `jobs/material-classify/<id>.json`、`targetRoot`+元数据+正文预览 `cache` 键、`-2` 重名后缀不覆盖、`only`/`onlyFailed`/`AbortSignal` 取消保已完成件；未达 `P10-W04`/`A1050` 严格材料隔离前 `useModel` 明确不启动并回落规则分类）。
+- **自有接线**：
+  - `plugins/dsh-engine/workspace/materials.js`：在 `P13-W11` 既有导出上追加 `createMaterialsService`（`tree` depth≤5/≤500/`SKIP_DIRS`、文本写拒 NUL、`extract` 复用 `extractFile`、`move` 禁覆盖 `conflict` 与 `EXDEV` `cross_volume`、`remove` 需 `confirmed:true`/拒引用/仅空目录无递归删、`expectedRevision` 并发 409）。
+  - `plugins/dsh-engine/workspace/index.js`：挂 7 条受管路由（`GET /materials/tree`、`GET /materials/extract`、`POST /materials/write`、扩展 `POST /materials/move`、`POST /materials/delete`、`POST /materials/classify-plan`、`POST /materials/classify-apply`，无 HTTP DELETE 动词）与 3 个相对路径模型工具（`materials_tree`/`materials_read`/`materials_move`）。
+  - `plugins/dsh-engine/workspace/package.json`：`files` 增 `material-classifier.js` 与 `upstream/upstream-doc-tools/**`。
+  - `plugins/dsh-engine/workspace/client/workspace-client.js` 与重建产物 `workspace/client/index.js`：追加 `ManagedMaterialsPanel` 与 `workspace-managed-materials` 页签。
+- **未验证边界**：`useModel` 严格隔离上下文（依赖 `A1050` 隔离子修复）、真实 Electron/EXE UI 打开与启停、`A0713` 文献 `WP6.1`/`WP7.1` 整套 OCR/ASR 流水线、历史 `workspace/video` 9-slot concat 夹具与 PolyForm-NC 商业授权复核均如实记 `NOT_RUN` / `BLOCKED`。
