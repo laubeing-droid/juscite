@@ -1544,6 +1544,53 @@ export function apply(ctx, config) {
     presentCall: () => ({ card: 'generic', title: '取消定时任务运行', kind: 'other' }),
   }))
 
+  // ── P10-W05 (A0735): 七操作自动化管理工具（全部复用同一 scheduler，无第二任务表）──
+  const AUTOMATION_NOTICE = '法律上报/签字/外发不因自动化自动获授权；未明确建立的计划不会由文书分析自动生成。'
+  const autoTools = [
+    ['automation_list', 'auto', '列出用户级定时任务。' + AUTOMATION_NOTICE, { active: { type: 'boolean' }, limit: { type: 'integer' } },
+      (args) => ({ items: scheduler.list({ active: args?.active, limit: args?.limit }).items.map(toSnakeJob) })],
+    ['automation_get', 'auto', '按 ID 读取定时任务与运行记录。' + AUTOMATION_NOTICE, { id: { type: 'string', required: true } },
+      (args) => { const r = scheduler.get({ id: args?.id }); return { job: toSnakeJob(r.job), runs: r.runs.map(toSnakeRun) } }],
+    ['automation_upsert', 'on-request', '创建或按 expected_revision 更新定时任务（仅在用户明确要求时调用）。' + AUTOMATION_NOTICE, {
+      id: { type: 'string' }, expected_revision: { type: 'integer' },
+      title: { type: 'string' }, prompt: { type: 'string' }, workspace_root: { type: 'string' }, model_id: { type: 'string' },
+      mode: { type: 'string' }, schedule: { type: 'object', additionalProperties: true }, enabled: { type: 'boolean' },
+    }, (args) => args?.id
+      ? { job: toSnakeJob(scheduler.update({
+        id: args.id, expectedRevision: args.expected_revision ?? args.expectedRevision,
+        title: args.title, prompt: args.prompt, workspaceRoot: args.workspace_root ?? args.workspaceRoot,
+        modelId: args.model_id ?? args.modelId, mode: args.mode, schedule: args.schedule, enabled: args.enabled,
+      }).job) }
+      : { job: toSnakeJob(scheduler.create({
+        title: args?.title, prompt: args?.prompt, workspaceRoot: args?.workspace_root ?? args?.workspaceRoot,
+        modelId: args?.model_id ?? args?.modelId, mode: args?.mode, schedule: args?.schedule, enabled: args?.enabled,
+      }).job) }],
+    ['automation_pause', 'on-request', '暂停定时任务（不取消正在运行的回合）。' + AUTOMATION_NOTICE,
+      { id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true } },
+      (args) => ({ job: toSnakeJob(scheduler.pause({ id: args?.id, expectedRevision: args?.expected_revision ?? args?.expectedRevision }).job) })],
+    ['automation_resume', 'on-request', '恢复已暂停的定时任务。' + AUTOMATION_NOTICE,
+      { id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true } },
+      (args) => ({ job: toSnakeJob(scheduler.update({ id: args?.id, expectedRevision: args?.expected_revision ?? args?.expectedRevision, enabled: true }).job) })],
+    ['automation_delete', 'on-request', '软删除定时任务（与取消当前在途运行分开）。' + AUTOMATION_NOTICE,
+      { id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true } },
+      (args) => ({ job: toSnakeJob(scheduler.delete({ id: args?.id, expectedRevision: args?.expected_revision ?? args?.expectedRevision }).job) })],
+    ['automation_run_now', 'on-request', '立即手动运行定时任务（幂等 client_run_id）。' + AUTOMATION_NOTICE,
+      { id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true }, client_run_id: { type: 'string', required: true } },
+      async (args) => ({ run: toSnakeRun((await scheduler.run({
+        id: args?.id, expectedRevision: args?.expected_revision ?? args?.expectedRevision, clientRunId: args?.client_run_id ?? args?.clientRunId,
+      })).run) })],
+  ]
+  for (const [toolName, policy, description, parameters, fn] of autoTools) {
+    ctx.tools.register(defineTool({
+      name: toolName,
+      description,
+      parameters,
+      policy,
+      execute: (args) => Promise.resolve(fn(args)),
+      presentCall: () => ({ card: 'generic', title: toolName, kind: policy === 'auto' ? 'read' : 'other' }),
+    }))
+  }
+
   /* ------------------------------------------------------------------ HTTP ---- */
   //
   // Exact Fetch routes under `/api`: the shared Connection channel authenticates

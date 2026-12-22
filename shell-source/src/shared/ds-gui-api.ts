@@ -414,7 +414,6 @@ export type DsGuiApi = {
   getAirplaneState: () => Promise<AirplaneStateResult>
   setAirplaneState: (payload: { enabled: boolean; reason?: string }) => Promise<AirplaneStateResult>
   getDataComplianceStatus: () => Promise<DataComplianceStatus>
-  installDataCompliance: () => Promise<boolean>
   dataComplianceRequest: (
     path: string,
     method?: 'GET' | 'POST' | 'DELETE',

@@ -1471,6 +1471,70 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       h('p',{role:'status'},message))
   }
 
+  function AccountLifecycleCard({ button }) {
+    // P10-W05 (A0474/G002/G004): 选择性导出范围选择器 + manifest 表 + 注销本机账户入口
+    const [scope, setScope] = useState({ persons: true, cases: true, chats: true, docs: true, matrices: true, memory: true })
+    const [manifest, setManifest] = useState(null)
+    const [preview, setPreview] = useState(null)
+    const [cleanupResult, setCleanupResult] = useState(null)
+    const [confirmText, setConfirmText] = useState('')
+    const [statusMsg, setStatusMsg] = useState('')
+    const [busy, setBusy] = useState(false)
+    const runScopedExport = async () => {
+      setBusy(true); setStatusMsg('')
+      try {
+        const res = await homeRequest('juscite-workspace/backup/scoped-export', { scope, items: [] })
+        setManifest(res.manifest || null)
+        setStatusMsg('交付包状态：' + (res.status === 'partial' ? '部分完成（partial）' : res.status === 'queued' ? '已排队（未完成）' : res.status))
+      } catch (e) { setStatusMsg('导出失败：' + e.message) } finally { setBusy(false) }
+    }
+    const runPreview = async () => {
+      setBusy(true); setStatusMsg('')
+      try {
+        const res = await homeRequest('juscite-workspace/account-data/preview', {})
+        setPreview(res)
+        setStatusMsg('已生成清理预览（未删除任何数据）')
+      } catch (e) { setStatusMsg('预览失败：' + e.message) } finally { setBusy(false) }
+    }
+    const runSelfDestruct = async () => {
+      if (confirmText.trim() !== '注销本机账户') { setStatusMsg('请输入「注销本机账户」完成二次确认'); return }
+      setBusy(true); setStatusMsg('')
+      try {
+        const res = await homeRequest('juscite-workspace/account-data/self-destruct', {
+          confirmSelfDestruct: true,
+          confirmScope: ['business', 'materials', 'connections', 'auth'],
+        })
+        setCleanupResult(res)
+        setStatusMsg('注销结果：' + res.status)
+      } catch (e) { setStatusMsg('注销未完成：' + e.message) } finally { setBusy(false) }
+    }
+    return h('section', { className: 'juscite-backup-card', 'data-p10-w05-lifecycle': '' },
+      h('h2', null, '选择性法律交付包与本机注销'),
+      h('div', { className: 'juscite-backup-row' },
+        [['persons', '人员'], ['cases', '事项'], ['chats', '聊天'], ['docs', '文书'], ['matrices', '矩阵'], ['memory', '记忆']].map(([k, label]) =>
+          h('label', { key: k, className: 'juscite-backup-consent' },
+            h('input', { type: 'checkbox', checked: !!scope[k], onChange: e => setScope(s => ({ ...s, [k]: e.target.checked })) }), label))),
+      button('生成选择性交付包（legal_delivery）', runScopedExport, { disabled: busy }),
+      manifest && h('div', { 'data-p10-w05-manifest': manifest.status },
+        h('p', null, `manifest：${manifest.summary} · 状态：${manifest.status}（含缺件/无权必标 partial，绝不冒充系统全备份）`),
+        Array.isArray(manifest.items) && manifest.items.length > 0 && h('table', { style: { width: '100%', fontSize: 12 } },
+          h('thead', null, h('tr', null, ['ID', '类型', '状态', '原因'].map(t => h('th', { key: t, style: { textAlign: 'left' } }, t)))),
+          h('tbody', null, manifest.items.map(it => h('tr', { key: it.id },
+            h('td', null, it.id), h('td', null, it.kind), h('td', null, it.status), h('td', null, it.reason || '—')))))),
+      h('h2', { style: { marginTop: 14 } }, '注销本机账户（本人操作·可断点续跑）'),
+      h('p', null, '先预览域计数，经 step-up 二次验证与明确确认后才按域清理；共享资料、备份归档与外部原文件保留不动；auth 最后退役。'),
+      h('div', { className: 'juscite-backup-actions' },
+        button('预览清理范围', runPreview, { disabled: busy })),
+      preview && h('div', { 'data-p10-w05-preview': '' },
+        h('ul', null, (preview.domains || []).map(d => h('li', { key: d.domain }, `${d.domain}：${d.count} 项`))),
+        h('label', null, '二次确认（输入「注销本机账户」）',
+          h('input', { value: confirmText, onChange: e => setConfirmText(e.target.value), placeholder: '注销本机账户' })),
+        button('确认注销本机账户', runSelfDestruct, { disabled: busy })),
+      cleanupResult && h('div', { 'data-p10-w05-result': cleanupResult.status },
+        h('ul', null, (cleanupResult.domains || []).map(d => h('li', { key: d.domain }, `${d.domain}：${d.status}${d.error ? '（' + d.error + '）' : ''}`)))),
+      statusMsg && h('p', { role: 'status' }, statusMsg))
+  }
+
   function DataPortabilityCard({button}) {
     const [allowPartial,setAllowPartial]=useState(false),[scope,setScope]=useState({cases:true,documents:true,knowledge:true,conversations:true})
     const [zipPath,setZipPath]=useState(''),[preview,setPreview]=useState(null),[cleanupDomains,setCleanupDomains]=useState(['conversations']),[cleanupInfo,setCleanupInfo]=useState(null),[msg,setMsg]=useState('')
@@ -1623,6 +1687,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         available&&h(BackupSettings,{button,directory,chooseDirectory,job,restore:path=>{setArchive(path);setPrepared(null);setConfirmation(null)}}),
         h(DataPortabilityCard,{button}),
         h(WorkspaceSyncCard,{button}),
+        h(AccountLifecycleCard,{button}),
         h('section',{className:'juscite-backup-card','data-backup-automation':true,'aria-label':'自动备份、WebDAV、文件夹同步与传输'},
           h('h2',null,'自动备份与传输'),
           h('p',null,'日/周自动备份与保留份数（不要求 WebDAV 启用；输出目录禁入受备份源内）、WebDAV 快照同步（凭据入 keychain，未启用零外网）、案件文件夹游标同步（/workspace-sync/*）与断点下载/受控 OSS 直传（/transfers/*，302 与未授权域拒发）。'),

@@ -4225,3 +4225,265 @@ section('P10-W59', '材料下载与 OCR 入口加固：逐跳 HTTPS 下载管理
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P10-W05', '受控生命周期：选择性导出与个人数据清理、本机注销、会话三限、死通道清理、自动化调度差异', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { pathToFileURL } = await import('node:url')
+
+  const rig = await absorbRig({ plugins: ['schedule-links', 'workspace'], domain: 'workspace' })
+  try {
+    const repo = rig.repo
+    const dataDir = join(rig.root, 'p10-w05-data')
+    const filesDir = join(dataDir, 'src-files')
+    mkdirSync(filesDir, { recursive: true })
+    const wsUrl = (rel) => pathToFileURL(join(repo, 'plugins/dsh-engine/workspace', rel)).href
+    const slUrl = (rel) => pathToFileURL(join(repo, 'plugins/dsh-engine/schedule-links', rel)).href
+    const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+
+    // ===== 1) A0474 scopedExport: 10 items (1 missing, 1 denied) -> 8/10 + partial + ZIP manifest + external bytes unchanged =====
+    const items = []
+    const extHashes = new Map()
+    for (let i = 1; i <= 8; i++) {
+      const p = join(filesDir, `doc-${i}.txt`)
+      const content = Buffer.from(`synthetic-legal-doc-${i}`)
+      writeFileSync(p, content)
+      extHashes.set(p, sha(content))
+      items.push({ id: `d${i}`, kind: 'doc', path: p, revision: 1, authorized: true, isShared: i === 1, isExternal: i === 2 })
+    }
+    items.push({ id: 'd9-missing', kind: 'doc', path: join(filesDir, 'does-not-exist.txt'), revision: 1, authorized: true })
+    items.push({ id: 'd10-denied', kind: 'doc', path: join(filesDir, 'doc-1.txt'), revision: 1, authorized: false, reason: 'no_permission' })
+
+    const { createBackupService } = await import(wsUrl('backup.js'))
+    const backup = createBackupService({ dataDir })
+    const expRes = await backup.scopedExport({ scope: { docs: ['d1'], cases: ['c1'] }, items }, 'owner-a')
+    assert.equal(expRes.ok, true)
+    assert.equal(expRes.type, 'legal_delivery', '选择性交付包不得冒充系统全备份')
+    assert.equal(expRes.status, 'partial', '含缺件/无权必标 partial')
+    assert.equal(expRes.manifest.requested, 10)
+    assert.equal(expRes.manifest.included, 8)
+    assert.equal(expRes.manifest.missing, 1)
+    assert.equal(expRes.manifest.denied, 1)
+    assert.equal(expRes.manifest.summary, '8/10')
+    assert.ok(existsSync(expRes.archive), 'ZIP 产物必须真实存在')
+    for (const [p, h] of extHashes) {
+      assert.equal(sha(readFileSync(p)), h, '外部原文件字节不得被修改')
+    }
+    assert.throws(() => backup.verifyDeliveryReadable(expRes.id, 'owner-b'), (e) => e.status === 403, '下载时须重验权限')
+    assert.equal(backup.verifyDeliveryReadable(expRes.id, 'owner-a').manifest.summary, '8/10')
+    console.log('[P10-W05] 1) A0474 scopedExport 8/10 partial ZIP PASS')
+
+    // ===== 2) A0474 / G002 / G004 account-data: preview, auth guards, resumable partial failure, auth retired LAST =====
+    const { createAccessService } = await import(wsUrl('access.js'))
+    const { createAccountDataService } = await import(wsUrl('account-data.js'))
+    let fakeNow = Date.parse('2026-12-23T00:00:00.000Z')
+    const memStore = new Map()
+    const access = createAccessService({
+      dataDir: join(dataDir, 'access'),
+      keychain: {
+        get: async (k) => memStore.get(k),
+        set: async (k, v) => { memStore.set(k, v) },
+        delete: async (k) => { memStore.delete(k) },
+      },
+      now: () => fakeNow,
+    })
+
+    const mkReq = (path, body, cookie, headers = {}) => new Request(`http://127.0.0.1${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(cookie ? { cookie } : {}),
+        ...headers,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+
+    // Setup owner account
+    const setupRes = await access.handle(mkReq('/api/juscite-workspace/access/setup', {
+      username: 'lawyer1', password: 'StrongPassword!1', confirmPassword: 'StrongPassword!1',
+    }))
+    assert.equal(setupRes.status, 200)
+    const ownerCookie = setupRes.headers.get('set-cookie').split(';')[0]
+    const setupBody = await setupRes.json()
+    assert.equal(setupBody.authenticated, true)
+
+    let businessCalls = 0
+    let materialsCalls = 0
+    let connCalls = 0
+    const sharedFiles = new Set(['shared-case-doc-1'])
+    const auditLog = []
+    const acctSvc = createAccountDataService({
+      access,
+      backup,
+      dataDir: join(dataDir, 'acct'),
+      owners: {
+        counts: () => ({ business: 3, materials: 2, connections: 1, auth: 1 }),
+        cleanBusiness: async () => { businessCalls += 1; return { removed: 3, sharedPreserved: sharedFiles.size } },
+        cleanMaterials: async () => { materialsCalls += 1; return { removedBytes: 2048, externalPreserved: extHashes.size } },
+        revokeConnections: async () => { connCalls += 1; return { revoked: ['conn-1'], untouched: ['conn-2'] } },
+        appendAnonymizedAudit: (ev) => { auditLog.push({ ...ev, actor: 'anonymized' }) },
+      },
+    })
+
+    // Preview must not delete anything
+    const prev = await acctSvc.preview(mkReq('/x', undefined, ownerCookie))
+    assert.equal(prev.previewOnly, true)
+    assert.equal(businessCalls, 0)
+
+    // Unauthenticated / missing step-up / target other account / missing secondary confirm MUST fail with zero side effects
+    await assert.rejects(() => acctSvc.selfDestruct({ confirmSelfDestruct: true }, mkReq('/x')), (e) => e.status === 401)
+    await assert.rejects(() => acctSvc.selfDestruct({ confirmSelfDestruct: true }, mkReq('/x', undefined, ownerCookie)), (e) => e.status === 403)
+    assert.equal(businessCalls, 0)
+
+    // Step-up elevate
+    const stepRes = await access.handle(mkReq('/api/juscite-workspace/access/step-up', { currentPassword: 'StrongPassword!1' }, ownerCookie))
+    assert.equal(stepRes.status, 200)
+    await assert.rejects(() => acctSvc.selfDestruct({ confirmSelfDestruct: true, targetPrincipalId: 'other-user' }, mkReq('/x', undefined, ownerCookie)), (e) => e.status === 403)
+    await assert.rejects(() => acctSvc.selfDestruct({ confirmSelfDestruct: false }, mkReq('/x', undefined, ownerCookie)), (e) => e.status === 400)
+
+    // Partial failure on 'materials': business completed, materials failed, connections/auth not_run, auth NOT retired
+    const partialDel = await acctSvc.deleteUserAccountData({
+      confirmScope: ['business', 'materials', 'connections', 'auth'],
+      failDomain: 'materials',
+    }, mkReq('/x', undefined, ownerCookie))
+    assert.equal(partialDel.ok, false)
+    assert.equal(partialDel.status, 'partial')
+    assert.equal(partialDel.authRetired, false, '中途失败不得先抹 auth')
+    assert.equal(partialDel.domains.find((d) => d.domain === 'business').status, 'completed')
+    assert.equal(partialDel.domains.find((d) => d.domain === 'materials').status, 'failed')
+    assert.equal(partialDel.domains.find((d) => d.domain === 'connections').status, 'not_run')
+    assert.equal(partialDel.domains.find((d) => d.domain === 'auth').status, 'not_run')
+
+    // Resume from checkpoint: business MUST NOT re-run; remaining domains complete; auth retired LAST
+    const resumed = await acctSvc.selfDestruct({
+      resumeId: partialDel.resumeId,
+      confirmSelfDestruct: true,
+    }, mkReq('/x', undefined, ownerCookie))
+    assert.equal(resumed.ok, true)
+    assert.equal(resumed.status, 'completed')
+    assert.equal(resumed.authRetired, true)
+    assert.equal(businessCalls, 1, '续跑不得重复销毁已完成域')
+    assert.equal(materialsCalls, 1)
+    assert.equal(connCalls, 1)
+    assert.ok(sharedFiles.has('shared-case-doc-1'), '共享资产仍在')
+    assert.equal(auditLog.length, 1)
+    assert.equal(auditLog[0].actor, 'anonymized')
+    const afterAuth = await access.authorizeRequest(mkReq('/x', undefined, ownerCookie))
+    assert.equal(afterAuth.ok, false, '正式注销后旧会话必须失效')
+    assert.equal(afterAuth.status, 401)
+    console.log('[P10-W05] 2) A0474/G002/G004 preview, guards, resumable cleanup & selfDestruct PASS')
+
+    // ===== 3) A0498 session 3 limits + A0466 login rate limit =====
+    // Login 64 sessions -> 65th rejected with 429 access_session_capacity (64 old remain valid)
+    const cookies = []
+    for (let i = 0; i < 64; i++) {
+      const r = await access.handle(mkReq('/api/juscite-workspace/access/login', { username: 'lawyer1', password: 'StrongPassword!1' }))
+      assert.equal(r.status, 200, `session ${i + 1} login failed`)
+      cookies.push(r.headers.get('set-cookie').split(';')[0])
+    }
+    const r65 = await access.handle(mkReq('/api/juscite-workspace/access/login', { username: 'lawyer1', password: 'StrongPassword!1' }))
+    assert.equal(r65.status, 429, '第 65 次登录须 429')
+    const b65 = await r65.json()
+    assert.equal(b65.error, 'access_session_capacity', '第 65 次登录须具名 access_session_capacity')
+    assert.equal((await access.authorizeRequest(mkReq('/x', undefined, cookies[0]))).ok, true, '第 1 个旧会话未被静默淘汰')
+
+    // Poll (/status) does NOT renew idle TTL; business request DOES renew; 30min idle expires; 12h absolute expires
+    fakeNow += 20 * 60 * 1000
+    const pollRes = await access.handle(mkReq('/api/juscite-workspace/access/status', undefined, cookies[0]))
+    assert.equal((await pollRes.json()).authenticated, true)
+    assert.equal((await access.authorizeRequest(mkReq('/x', undefined, cookies[1]))).ok, true, '业务请求续期')
+    fakeNow += 11 * 60 * 1000 // cookies[0] idle 31min -> expired; cookies[1] idle 11min -> alive
+    assert.equal((await access.authorizeRequest(mkReq('/x', undefined, cookies[0]))).ok, false, '状态轮询不续期，30min 闲置失效')
+    assert.equal((await access.authorizeRequest(mkReq('/x', undefined, cookies[1]))).ok, true, '业务请求已续期')
+    // After expired cleanup, new login succeeds
+    const afterExpire = await access.handle(mkReq('/api/juscite-workspace/access/login', { username: 'lawyer1', password: 'StrongPassword!1' }))
+    assert.equal(afterExpire.status, 200, '过期清理后可重新登录')
+    const absCookie = afterExpire.headers.get('set-cookie').split(';')[0]
+    // Keep touching every 20min past 12h absolute TTL -> still rejected at 12h
+    for (let h = 0; h < 36; h++) {
+      fakeNow += 20 * 60 * 1000
+      if (h < 35) assert.equal((await access.authorizeRequest(mkReq('/x', undefined, absCookie))).ok, true)
+    }
+    assert.equal((await access.authorizeRequest(mkReq('/x', undefined, absCookie))).ok, false, '绝对 12h TTL 到点拒绝')
+
+    // A0466 verify: 5 wrong passwords -> 6th returns 429 with retryAfter
+    for (let i = 0; i < 5; i++) {
+      const bad = await access.handle(mkReq('/api/juscite-workspace/access/login', { username: 'lawyer1', password: 'WrongPassword!' }))
+      assert.equal(bad.status, 401)
+    }
+    const rLimit = await access.handle(mkReq('/api/juscite-workspace/access/login', { username: 'lawyer1', password: 'WrongPassword!' }))
+    assert.equal(rLimit.status, 429)
+    const bLimit = await rLimit.json()
+    assert.equal(bLimit.error, 'access_rate_limited')
+    assert.ok(Number(bLimit.retryAfter) > 0, '429 须带 retryAfter')
+    await access.close()
+    console.log('[P10-W05] 3) A0498 3-limit sessions + A0466 rate limit PASS')
+
+    // ===== 4) A1114 scheduled-jobs 24h window / coalesce / concurrent claim guard + A0735 7 tools =====
+    const { createScheduledJobsService } = await import(slUrl('scheduled-jobs.js'))
+    const linksDb = new DatabaseSync(':memory:')
+    linksDb.exec(`
+      CREATE TABLE scheduled_jobs(id TEXT PRIMARY KEY,title TEXT NOT NULL,prompt TEXT NOT NULL,workspace_root TEXT NOT NULL,model_id TEXT NOT NULL,mode TEXT NOT NULL DEFAULT 'chat',schedule_json TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,next_run_at TEXT,last_status TEXT NOT NULL DEFAULT 'idle',last_message TEXT NOT NULL DEFAULT '',last_thread_id TEXT,last_turn_id TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT);
+      CREATE TABLE scheduled_job_runs(id TEXT PRIMARY KEY,job_id TEXT NOT NULL,occurrence_key TEXT NOT NULL,trigger_kind TEXT NOT NULL,scheduled_at TEXT,job_revision INTEGER NOT NULL,config_json TEXT NOT NULL,status TEXT NOT NULL,thread_id TEXT,turn_id TEXT,client_request_id TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT,result_summary TEXT NOT NULL DEFAULT '',error_code TEXT,error_message TEXT,UNIQUE(job_id,occurrence_key));
+    `)
+    let schedNow = Date.parse('2026-12-23T00:00:00.000Z')
+    const sched = createScheduledJobsService({
+      db: linksDb,
+      clock: () => schedNow,
+      transport: async () => ({ ok: true, status: 200, json: { id: 't1', turnId: 'u1', status: 'completed' } }),
+    })
+    const onceOld = sched.create({ title: 'once-25h', prompt: 'p', workspaceRoot: 'w', modelId: 'm', schedule: { kind: 'at', at: new Date(schedNow - 25 * 3600_000).toISOString() } }).job
+    const perOld = sched.create({ title: 'per-25h', prompt: 'p', workspaceRoot: 'w', modelId: 'm', schedule: { kind: 'interval', everyMinutes: 60, anchorAt: new Date(schedNow - 25 * 3600_000).toISOString() } }).job
+    const perCoalesce = sched.create({ title: 'miss-3', prompt: 'p', workspaceRoot: 'w', modelId: 'm', schedule: { kind: 'interval', everyMinutes: 60, anchorAt: new Date(schedNow - 2 * 3600_000).toISOString() } }).job
+    const procRes = sched.processDueAutomations(schedNow, { dispatch: false })
+    assert.equal(procRes.find((r) => r.jobId === onceOld.id).action, 'expired', '超过24h once 须 expired')
+    assert.equal(procRes.find((r) => r.jobId === perOld.id).action, 'skipped', '超过24h 周期须 skipped')
+    const cItem = procRes.find((r) => r.jobId === perCoalesce.id)
+    assert.equal(cItem.action, 'claimed')
+    assert.equal(cItem.coalescedMissedCount, 2, '漏 3 次合并为 1 次并记 2 次合并')
+
+    // Concurrent tick race: second claim with stale expectedRevision returns null
+    const freshRow = linksDb.prepare('SELECT * FROM scheduled_jobs WHERE id = ?').get(perCoalesce.id)
+    const staleClaim = sched.claimOccurrence(freshRow, new Date(schedNow).toISOString(), new Date(schedNow + 3600_000).toISOString(), 'scheduled', undefined, {
+      expectedRevision: perCoalesce.revision, // stale
+      expectedNextRunAt: perCoalesce.nextRunAt,
+    })
+    assert.equal(staleClaim, null, '两并发 tick 只领一次')
+
+    // Pause / resume / delete map to same ID
+    const j2 = sched.create({ title: 'life', prompt: 'p', workspaceRoot: 'w', modelId: 'm', schedule: { kind: 'manual' } }).job
+    const paused = sched.pause({ id: j2.id, expectedRevision: j2.revision }).job
+    assert.equal(paused.id, j2.id)
+    assert.equal(paused.enabled, false)
+    const resumedJ = sched.update({ id: j2.id, expectedRevision: paused.revision, enabled: true }).job
+    assert.equal(resumedJ.id, j2.id)
+    assert.equal(resumedJ.enabled, true)
+    const deletedJ = sched.delete({ id: j2.id, expectedRevision: resumedJ.revision }).job
+    assert.equal(deletedJ.id, j2.id)
+    sched.close()
+    linksDb.close()
+
+    const slTools = rig.names.filter((n) => n.startsWith('automation_'))
+    assert.equal(slTools.length, 7, `须注册 7 个 automation_* 工具（实得 ${slTools.join(',')}）`)
+    console.log('[P10-W05] 4) A1114 24h window/coalesce/claim + A0735 7 tools PASS')
+
+    // ===== 5) D001 dead channel removed + workspace client bundle anchor =====
+    for (const rel of ['shell-source/src/shared/channels.ts', 'shell-source/src/preload/index.ts', 'shell-source/src/shared/ds-gui-api.ts']) {
+      const txt = readFileSync(join(repo, rel), 'utf8')
+      assert.ok(!txt.includes("'data-compliance:install'") && !txt.includes('installDataCompliance'), `${rel} 不得残留 data-compliance:install`)
+    }
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsBundle = unesc(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('data-p10-w05-lifecycle'))
+    assert.ok(wsBundle.includes('legal_delivery'))
+    assert.ok(wsBundle.includes('注销本机账户'))
+    console.log('[P10-W05] 5) D001 dead channel cleanup & UI bundle anchor PASS')
+    console.log('P10-W05 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

@@ -11793,6 +11793,120 @@ function BackupSettings({ button: button13, directory, chooseDirectory, job, res
     h24("p", { role: "status" }, message)
   );
 }
+function AccountLifecycleCard({ button: button13 }) {
+  const [scope, setScope] = useState28({ persons: true, cases: true, chats: true, docs: true, matrices: true, memory: true });
+  const [manifest, setManifest] = useState28(null);
+  const [preview, setPreview] = useState28(null);
+  const [cleanupResult, setCleanupResult] = useState28(null);
+  const [confirmText, setConfirmText] = useState28("");
+  const [statusMsg, setStatusMsg] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const runScopedExport = async () => {
+    setBusy(true);
+    setStatusMsg("");
+    try {
+      const res = await homeRequest("juscite-workspace/backup/scoped-export", { scope, items: [] });
+      setManifest(res.manifest || null);
+      setStatusMsg("\u4EA4\u4ED8\u5305\u72B6\u6001\uFF1A" + (res.status === "partial" ? "\u90E8\u5206\u5B8C\u6210\uFF08partial\uFF09" : res.status === "queued" ? "\u5DF2\u6392\u961F\uFF08\u672A\u5B8C\u6210\uFF09" : res.status));
+    } catch (e) {
+      setStatusMsg("\u5BFC\u51FA\u5931\u8D25\uFF1A" + e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runPreview = async () => {
+    setBusy(true);
+    setStatusMsg("");
+    try {
+      const res = await homeRequest("juscite-workspace/account-data/preview", {});
+      setPreview(res);
+      setStatusMsg("\u5DF2\u751F\u6210\u6E05\u7406\u9884\u89C8\uFF08\u672A\u5220\u9664\u4EFB\u4F55\u6570\u636E\uFF09");
+    } catch (e) {
+      setStatusMsg("\u9884\u89C8\u5931\u8D25\uFF1A" + e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runSelfDestruct = async () => {
+    if (confirmText.trim() !== "\u6CE8\u9500\u672C\u673A\u8D26\u6237") {
+      setStatusMsg("\u8BF7\u8F93\u5165\u300C\u6CE8\u9500\u672C\u673A\u8D26\u6237\u300D\u5B8C\u6210\u4E8C\u6B21\u786E\u8BA4");
+      return;
+    }
+    setBusy(true);
+    setStatusMsg("");
+    try {
+      const res = await homeRequest("juscite-workspace/account-data/self-destruct", {
+        confirmSelfDestruct: true,
+        confirmScope: ["business", "materials", "connections", "auth"]
+      });
+      setCleanupResult(res);
+      setStatusMsg("\u6CE8\u9500\u7ED3\u679C\uFF1A" + res.status);
+    } catch (e) {
+      setStatusMsg("\u6CE8\u9500\u672A\u5B8C\u6210\uFF1A" + e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h24(
+    "section",
+    { className: "juscite-backup-card", "data-p10-w05-lifecycle": "" },
+    h24("h2", null, "\u9009\u62E9\u6027\u6CD5\u5F8B\u4EA4\u4ED8\u5305\u4E0E\u672C\u673A\u6CE8\u9500"),
+    h24(
+      "div",
+      { className: "juscite-backup-row" },
+      [["persons", "\u4EBA\u5458"], ["cases", "\u4E8B\u9879"], ["chats", "\u804A\u5929"], ["docs", "\u6587\u4E66"], ["matrices", "\u77E9\u9635"], ["memory", "\u8BB0\u5FC6"]].map(([k, label2]) => h24(
+        "label",
+        { key: k, className: "juscite-backup-consent" },
+        h24("input", { type: "checkbox", checked: !!scope[k], onChange: (e) => setScope((s) => ({ ...s, [k]: e.target.checked })) }),
+        label2
+      ))
+    ),
+    button13("\u751F\u6210\u9009\u62E9\u6027\u4EA4\u4ED8\u5305\uFF08legal_delivery\uFF09", runScopedExport, { disabled: busy }),
+    manifest && h24(
+      "div",
+      { "data-p10-w05-manifest": manifest.status },
+      h24("p", null, `manifest\uFF1A${manifest.summary} \xB7 \u72B6\u6001\uFF1A${manifest.status}\uFF08\u542B\u7F3A\u4EF6/\u65E0\u6743\u5FC5\u6807 partial\uFF0C\u7EDD\u4E0D\u5192\u5145\u7CFB\u7EDF\u5168\u5907\u4EFD\uFF09`),
+      Array.isArray(manifest.items) && manifest.items.length > 0 && h24(
+        "table",
+        { style: { width: "100%", fontSize: 12 } },
+        h24("thead", null, h24("tr", null, ["ID", "\u7C7B\u578B", "\u72B6\u6001", "\u539F\u56E0"].map((t) => h24("th", { key: t, style: { textAlign: "left" } }, t)))),
+        h24("tbody", null, manifest.items.map((it) => h24(
+          "tr",
+          { key: it.id },
+          h24("td", null, it.id),
+          h24("td", null, it.kind),
+          h24("td", null, it.status),
+          h24("td", null, it.reason || "\u2014")
+        )))
+      )
+    ),
+    h24("h2", { style: { marginTop: 14 } }, "\u6CE8\u9500\u672C\u673A\u8D26\u6237\uFF08\u672C\u4EBA\u64CD\u4F5C\xB7\u53EF\u65AD\u70B9\u7EED\u8DD1\uFF09"),
+    h24("p", null, "\u5148\u9884\u89C8\u57DF\u8BA1\u6570\uFF0C\u7ECF step-up \u4E8C\u6B21\u9A8C\u8BC1\u4E0E\u660E\u786E\u786E\u8BA4\u540E\u624D\u6309\u57DF\u6E05\u7406\uFF1B\u5171\u4EAB\u8D44\u6599\u3001\u5907\u4EFD\u5F52\u6863\u4E0E\u5916\u90E8\u539F\u6587\u4EF6\u4FDD\u7559\u4E0D\u52A8\uFF1Bauth \u6700\u540E\u9000\u5F79\u3002"),
+    h24(
+      "div",
+      { className: "juscite-backup-actions" },
+      button13("\u9884\u89C8\u6E05\u7406\u8303\u56F4", runPreview, { disabled: busy })
+    ),
+    preview && h24(
+      "div",
+      { "data-p10-w05-preview": "" },
+      h24("ul", null, (preview.domains || []).map((d) => h24("li", { key: d.domain }, `${d.domain}\uFF1A${d.count} \u9879`))),
+      h24(
+        "label",
+        null,
+        "\u4E8C\u6B21\u786E\u8BA4\uFF08\u8F93\u5165\u300C\u6CE8\u9500\u672C\u673A\u8D26\u6237\u300D\uFF09",
+        h24("input", { value: confirmText, onChange: (e) => setConfirmText(e.target.value), placeholder: "\u6CE8\u9500\u672C\u673A\u8D26\u6237" })
+      ),
+      button13("\u786E\u8BA4\u6CE8\u9500\u672C\u673A\u8D26\u6237", runSelfDestruct, { disabled: busy })
+    ),
+    cleanupResult && h24(
+      "div",
+      { "data-p10-w05-result": cleanupResult.status },
+      h24("ul", null, (cleanupResult.domains || []).map((d) => h24("li", { key: d.domain }, `${d.domain}\uFF1A${d.status}${d.error ? "\uFF08" + d.error + "\uFF09" : ""}`)))
+    ),
+    statusMsg && h24("p", { role: "status" }, statusMsg)
+  );
+}
 function DataPortabilityCard({ button: button13 }) {
   const [allowPartial, setAllowPartial] = useState28(false), [scope, setScope] = useState28({ cases: true, documents: true, knowledge: true, conversations: true });
   const [zipPath, setZipPath] = useState28(""), [preview, setPreview] = useState28(null), [cleanupDomains, setCleanupDomains] = useState28(["conversations"]), [cleanupInfo, setCleanupInfo] = useState28(null), [msg, setMsg] = useState28("");
@@ -12203,6 +12317,7 @@ function BackupPage({ mode } = {}) {
       } }),
       h24(DataPortabilityCard, { button: button13 }),
       h24(WorkspaceSyncCard, { button: button13 }),
+      h24(AccountLifecycleCard, { button: button13 }),
       h24(
         "section",
         { className: "juscite-backup-card", "data-backup-automation": true, "aria-label": "\u81EA\u52A8\u5907\u4EFD\u3001WebDAV\u3001\u6587\u4EF6\u5939\u540C\u6B65\u4E0E\u4F20\u8F93" },

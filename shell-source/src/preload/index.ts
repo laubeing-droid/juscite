@@ -73,7 +73,6 @@ export interface DsGuiApi {
 
   // ---- data compliance ----------------------------------------------------
   getDataComplianceStatus(): Promise<unknown>;
-  installDataCompliance(): Promise<unknown>;
   dataComplianceRequest(path: string, method: string, body?: string): Promise<unknown>;
   submitDataComplianceTask(payload: unknown): Promise<unknown>;
   downloadDataComplianceFile(taskId: string, fileKey: string): Promise<unknown>;
@@ -268,7 +267,6 @@ const api: DsGuiApi = {
   setAirplaneState: (payload) => invoke('airplane:set', payload),
 
   getDataComplianceStatus: () => invoke('data-compliance:status'),
-  installDataCompliance: () => invoke('data-compliance:install'),
   dataComplianceRequest: (path, method, body) => invoke('data-compliance:request', { path, method, body }),
   submitDataComplianceTask: (payload) => invoke('data-compliance:submit', payload),
   downloadDataComplianceFile: (taskId, fileKey) => invoke('data-compliance:download-file', { taskId, fileKey }),

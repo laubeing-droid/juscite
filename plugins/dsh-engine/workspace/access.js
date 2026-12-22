@@ -11,6 +11,8 @@ export const ACCESS_ROUTES = ['status', 'authorize', 'setup', 'login', 'logout',
 export const RECOVERY_POLICIES = ['offline', 'questions', 'questions-recovery-code', 'questions-totp', 'questions-totp-recovery-code']
 const PREFIX = '/api/juscite-workspace/access/'
 const SESSION_TTL = 12 * 60 * 60 * 1000
+const SESSION_IDLE_TTL = 30 * 60 * 1000
+const SESSION_MAX = 64
 const STEP_UP_TTL = 15 * 60 * 1000
 const OTP_TTL = 10 * 60_000
 const OTP_RESEND = 60_000
@@ -177,26 +179,32 @@ export function createAccessService({ dataDir, keychain, sendSms, team, security
     return team?.account('id',id) ?? primary
   }
   const identity = account => ({principalId:account.id,localOwner:!account.member,teamRole:team?.role(account.id)})
-  const session = (request, account) => {
+  const isSessionExpired = entry => !entry || entry.expiresAt <= now() || ((entry.lastSeen ?? entry.createdAt ?? 0) + SESSION_IDLE_TTL <= now())
+  const session = (request, account, { touch = false } = {}) => {
     const value = cookieToken(request)
     const id = value && hash(value)
     const found = id && sessions.get(id)
-    if (!found || found.accountId !== account?.id || found.expiresAt <= now()) {
+    if (!found || found.accountId !== account?.id || isSessionExpired(found)) {
       if (id) sessions.delete(id)
       return null
     }
+    if (touch) found.lastSeen = now()
     return { ...found, id }
   }
-  const authorize = (request, { stepUp = false, enrolledMfa = false } = {}) => {
+  const authorize = (request, { stepUp = false, enrolledMfa = false, touch } = {}) => {
     const account = sessionAccount(request)
     if (!account) return { ok: true, enabled: false, authenticated: false, stepUp: false }
-    const current = session(request, account)
+    const shouldTouch = touch !== undefined ? Boolean(touch) : (
+      request.headers.get('x-juscite-background') !== '1'
+      && request.headers.get('x-juscite-poll') !== '1'
+    )
+    const current = session(request, account, { touch: shouldTouch })
     if (!current) return { ok: false, status: 401, error: 'access_login_required' }
     // A1008：调用方要求 MFA 保证且账户已登记任一第二步因子而未升阶时拦截；未登记账户不受影响。
     if ((account.totpEnabled || account.smsMfaEnabled) && enrolledMfa && current.stepUpUntil <= now())
       return { ok: false, status: 403, error: 'access_step_up_required' }
     if (stepUp && current.stepUpUntil <= now()) return { ok: false, status: 403, error: 'access_step_up_required' }
-    return { ok: true, enabled: true, authenticated: true, ...identity(account), username: account.username, stepUp: current.stepUpUntil > now() }
+    return { ok: true, enabled: true, authenticated: true, ...identity(account), username: account.username, stepUp: current.stepUpUntil > now(), sessionLastSeen: current.lastSeen, sessionExpiresAt: current.expiresAt }
   }
   const requireSession = (request, account, stepUp = false) => {
     const current = account && session(request, account)
@@ -208,11 +216,13 @@ export function createAccessService({ dataDir, keychain, sendSms, team, security
   const revokeOthers = current => { for (const [id,s] of sessions) if (s.accountId === current.accountId && id !== current.id) sessions.delete(id) }
   const cookie = (request, value, maxAge) => ACCESS_COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (new URL(request.url).protocol === 'https:' ? '; Secure' : '')
   const login = (request, account, elevated = false) => {
-    for (const [id, value] of sessions) if (value.expiresAt <= now()) sessions.delete(id)
-    while (sessions.size >= 64) sessions.delete(sessions.keys().next().value)
-    const value = token(), id = hash(value)
-    sessions.set(id, { accountId: account.id, principalId: account.id, expiresAt: now() + SESSION_TTL, stepUpUntil: elevated ? now() + STEP_UP_TTL : 0 })
-    return { setCookie: cookie(request, value, SESSION_TTL / 1000), expiresAt: now() + SESSION_TTL }
+    // P10-W05 (A0498): sweep both absolute-expired and idle-expired sessions first;
+    // reject capacity overflow with named 429 instead of silently evicting oldest session.
+    for (const [id, value] of sessions) if (isSessionExpired(value)) sessions.delete(id)
+    if (sessions.size >= SESSION_MAX) fail('access_session_capacity', 429)
+    const value = token(), id = hash(value), ts = now()
+    sessions.set(id, { accountId: account.id, principalId: account.id, createdAt: ts, lastSeen: ts, expiresAt: ts + SESSION_TTL, stepUpUntil: elevated ? ts + STEP_UP_TTL : 0 })
+    return { setCookie: cookie(request, value, SESSION_TTL / 1000), expiresAt: ts + SESSION_TTL }
   }
   const credential = async (account, supplied, current, requireTotp = true) => {
     throttle()

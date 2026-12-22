@@ -736,6 +736,93 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
       if (!cleanup || typeof cleanup.execute !== 'function') throw errorOf('cleanup_unavailable', '数据清理服务未接线。', 503)
       return cleanup.execute(params)
     },
+    async scopedExport(params = {}, owner) {
+      // P10-W05 (A0474): selective legal delivery pack (type='legal_delivery'),
+      // distinct from recoverable 'system_backup'. Missing or denied items force status='partial'.
+      const id = `backup_${randomUUID()}`
+      const outDir = params.outDir && isAbsolute(params.outDir) ? params.outDir : join(exportsDir, id)
+      mkdirSync(outDir, { recursive: true })
+      const scope = params.scope && typeof params.scope === 'object' ? params.scope : {}
+      const rawItems = Array.isArray(params.items) ? params.items : []
+      const actor = owner ?? params.actor ?? null
+      const included = []
+      const denied = []
+      const missing = []
+      const manifestItems = []
+      for (const item of rawItems) {
+        const itemId = String(item?.id ?? item?.path ?? randomUUID())
+        const filePath = item?.path ? String(item.path) : ''
+        const base = {
+          id: itemId,
+          kind: String(item?.kind ?? 'doc'),
+          path: filePath,
+          revision: item?.revision ?? 1,
+          isShared: Boolean(item?.isShared),
+          isExternal: Boolean(item?.isExternal),
+        }
+        if (item?.authorized === false) {
+          const entry = { ...base, status: 'denied', reason: String(item?.reason ?? 'permission_denied') }
+          denied.push(entry)
+          manifestItems.push(entry)
+          continue
+        }
+        if (!filePath || !existsSync(filePath)) {
+          const entry = { ...base, status: 'missing', reason: String(item?.reason ?? 'missing_bytes') }
+          missing.push(entry)
+          manifestItems.push(entry)
+          continue
+        }
+        const entry = { ...base, status: 'included', reason: null }
+        included.push(entry)
+        manifestItems.push(entry)
+      }
+      const status = (denied.length > 0 || missing.length > 0) ? 'partial' : 'completed'
+      const manifest = {
+        id,
+        type: 'legal_delivery',
+        status,
+        scope,
+        actor,
+        requested: rawItems.length,
+        included: included.length,
+        denied: denied.length,
+        missing: missing.length,
+        summary: `${included.length}/${rawItems.length}`,
+        items: manifestItems,
+        createdAt: new Date().toISOString(),
+      }
+      const archivePath = join(outDir, `${id}.zip`)
+      const workerRes = await runBackupWorker({
+        operation: 'scoped-export',
+        archive: archivePath,
+        manifest,
+        items: included,
+      }, { python })
+      const job = {
+        id,
+        type: 'legal_delivery',
+        operation: 'scoped-export',
+        status,
+        actor,
+        target: outDir,
+        archive: workerRes.archive || archivePath,
+        manifest,
+        startedAt: manifest.createdAt,
+        finishedAt: new Date().toISOString(),
+      }
+      persist(job)
+      return { ok: true, id, type: 'legal_delivery', status, archive: job.archive, manifest }
+    },
+    verifyDeliveryReadable(id, actor) {
+      const path = join(stateDir, `${String(id).replace(/[^a-zA-Z0-9_-]/g, '')}.json`)
+      if (!existsSync(path)) throw errorOf('delivery_not_found', '未找到交付包记录。', 404)
+      const job = JSON.parse(readFileSync(path, 'utf8'))
+      if (job.type !== 'legal_delivery') throw errorOf('delivery_type_mismatch', '该作业不是法律交付包。', 400)
+      if (job.actor && actor && String(job.actor) !== String(actor)) {
+        throw errorOf('delivery_forbidden', '无权下载该交付包。', 403)
+      }
+      return { ok: true, id: job.id, type: job.type, status: job.status, archive: job.archive, manifest: job.manifest }
+    },
     listJobs() {
       if (!existsSync(stateDir)) return { ok: true, jobs: [] }
       const jobs = []
@@ -850,6 +937,7 @@ export function mountBackupRoutes(ctx, options = {}) {
     },
   }), `juscite-workspace: backup/${suffix}`)
   route('export', ['POST'], async (s, r) => s.export(await r.json(), backupRequestOwner(r)))
+  route('scoped-export', ['POST'], async (s, r) => s.scopedExport(await r.json(), backupRequestOwner(r)))
   route('prepare', ['POST'], async (s, r) => s.prepare(await r.json(), backupRequestOwner(r)))
   route('status', ['GET', 'HEAD'], (s, r) => s.status(new URL(r.url).searchParams.get('job') || ''))
   route('cancel', ['POST'], async (s, r) => s.cancel((await r.json()).job))

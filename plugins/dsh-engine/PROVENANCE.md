@@ -6109,3 +6109,19 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - **juscite-workspace-syncAI-261206-v1.2.3**（`UNLICENSED`，无 LICENSE/NOTICE 文件）：在 `P11-W05`/`P13-W05` 已落盘的 `plugins/dsh-engine/workspace/upstream/workspace-sync/` 六件基础上增量改造 `syncstore.js`（追加 `conflicts` 决策表）与 `sync.js`（双版本冲突 + 用户裁决/回滚、备份失败具名 `backup_failed`、每 PUT 前出站授权、跨实例同根单执行器互斥、`allowedPaths` 范围限定、URL 失败即时原子落盘 `cursor+pending`）；`wsfetch.js`、`reconcile.js`、`localfs.js`、`pathnorm.js` 保持未改。
 - 接线修改：`plugins/dsh-engine/workspace/sync.js`（新增 `createSyncAdapter`、`mountSyncRoutes`）、`plugins/dsh-engine/workspace/index.js`（装配并挂载 `POST /sync/start`、`POST /sync/stop`、`GET /sync/status`、`POST /sync/conflict/resolve` 及 `ctx.effect` dispose）、`plugins/dsh-engine/workspace/client/workspace-client.js`（`BackupPage` 内嵌 `WorkspaceSyncCard`，不开新后台控制台；经 `build-dsh-client.mjs` 重建 `client/index.js`）、`probes/absorb-P12.suite.mjs`。
 - 未验证边界：真实云端 compatible-workspace 账号联调、真实 Electron/EXE 端到端 UI 打开/启停禁用、历史 `workspace/video` 9-slot concat 与合成 TSX/CSS 夹具均如实保留 `NOT_RUN`。
+
+## P10-W05 受控生命周期：选择性导出/个人数据清理、本机注销、会话三限、死通道清理、自动化调度差异（A0474 主项＋A0466/A0498/A0735/A1114/D001/G002/G004/M023/U0137，2026-12-23）
+
+- **doc-bridge（AGPL-3.0，不得标为 MIT；原文 `LICENSE.txt` 已由 `P13-W05` 保留于 `plugins/dsh-engine/workspace/upstream/doc-bridge/LICENSE.txt`）**：
+  - 涉及原文件：`apps/buddy/service/src/automations/AutomationScheduler.ts`（`processDueAutomation` 24 小时补跑窗与 `coalescedMissedCount`、`claimScheduled` 的 `expectedRevision`+`expectedNextRunAt` 事务抢占语义）。
+  - 适配目标：`plugins/dsh-engine/schedule-links/scheduled-jobs.js`（并入 `AUTOMATION_CATCH_UP_WINDOW_MS`、`processDueAutomations` 与 `claimOccurrence` CAS 保护，复用既有 30 秒 ticker，不开第二 timer）。
+- **参考线索（零代码复制）**：`mike`（MIT，`accountDelete.ts`/`dataCleanup.ts`/`deleteAccount.ts`）、`response-schema`（AGPL-3.0，A0466 限速参考）、`law-review-local`/vendor-registry（MIT，A0498 会话三限参考）。
+- **自有新增/修改**：
+  - 新增 `plugins/dsh-engine/workspace/account-data.js`（`createAccountDataService` / `mountAccountDataRoutes`：`preview` / `deleteUserAccountData` / `selfDestruct`，分域断点续跑、`auth` 最后退役、拒绝指定他人、保护共享资产与外部原文件）。
+  - 修改 `plugins/dsh-engine/workspace/backup.js`（新增 `scopedExport` / `verifyDeliveryReadable` 与 `/backup/scoped-export`，`type:'legal_delivery'`，缺件/无权必标 `partial`）与 `backup-worker.py`（新增 `scoped-export` 子操作写入真实 ZIP + `manifest.json`）。
+  - 修改 `plugins/dsh-engine/workspace/access.js`（`SESSION_IDLE_TTL=30min`、`lastSeen` 仅业务请求续期、`/status` 与心跳不续期、容量 64 满第 65 次抛 `access_session_capacity(429)` 而不静默删最早；`A0466` `throttle`/失败计数零改动）。
+  - 修改 `plugins/dsh-engine/workspace/index.js`、`package.json`、`client/workspace-client.js` + 重建 `client/index.js`（挂载 `account-data/*` 与 `AccountLifecycleCard`）。
+  - 修改 `plugins/dsh-engine/schedule-links/index.js`（复用同一 `scheduler` 注册 7 个 `automation_*` 工具：`list`/`get`/`upsert`/`pause`/`resume`/`delete`/`run_now`，描述明示法律上报/签字/外发不自动获授权）。
+  - 清理死声明（`D001`）：删除 `shell-source/src/shared/channels.ts`、`shell-source/src/preload/index.ts`、`shell-source/src/shared/ds-gui-api.ts` 中的 `data-compliance:install` / `installDataCompliance`。
+  - 修改 `probes/absorb-P10.suite.mjs`（末尾追加 `section('P10-W05', ...)`）。
+- **未验证边界**：真实 Electron/EXE 界面打开与启停、`U0137` 安装/卸载/升级保留 Windows 实机包验证、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 AGPL-3.0 发布前法务核查均如实记 `NOT_RUN`。

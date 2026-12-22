@@ -35,6 +35,8 @@ import { Cron } from './vendor/@deepseek-ai/dsh-util-time/lib/index.js'
 
 /** 母本 schedule-runtime-helpers.ts:73 的 30 秒 ticker 周期。 */
 export const SCHEDULER_INTERVAL_MS = 30_000
+/** P10-W05 (A1114): doc-bridge AutomationScheduler 24 小时补跑窗（超过则 once=expired / 周期=skipped）。 */
+export const AUTOMATION_CATCH_UP_WINDOW_MS = 24 * 60 * 60 * 1000
 /** 母本 schedule-runtime-helpers.ts:75 的 30 分钟回合超时。 */
 export const TASK_RESPONSE_TIMEOUT_MS = 30 * 60_000
 /** 母本 waitForAssistantText 的轮询间隔（1.5 秒）。 */
@@ -227,22 +229,30 @@ export function createScheduledJobsService({ db, clock, transport }) {
   }
   const safeParseSchedule = (text) => JSON.parse(text)
   /** run 行不回显 config_json/凭据（fixed contract：config/privatecredential not reflected）。 */
-  const toRun = (row) => row === undefined ? undefined : {
-    id: row.id,
-    jobId: row.job_id,
-    occurrenceKey: row.occurrence_key,
-    triggerKind: row.trigger_kind,
-    scheduledAt: row.scheduled_at ?? '',
-    jobRevision: Number(row.job_revision),
-    status: row.status,
-    threadId: row.thread_id ?? '',
-    turnId: row.turn_id ?? '',
-    clientRequestId: row.client_request_id,
-    startedAt: row.started_at,
-    finishedAt: row.finished_at ?? '',
-    resultSummary: row.result_summary ?? '',
-    errorCode: row.error_code ?? '',
-    errorMessage: row.error_message ?? '',
+  const toRun = (row) => {
+    if (row === undefined) return undefined
+    const run = {
+      id: row.id,
+      jobId: row.job_id,
+      occurrenceKey: row.occurrence_key,
+      triggerKind: row.trigger_kind,
+      scheduledAt: row.scheduled_at ?? '',
+      jobRevision: Number(row.job_revision),
+      status: row.status,
+      threadId: row.thread_id ?? '',
+      turnId: row.turn_id ?? '',
+      clientRequestId: row.client_request_id,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at ?? '',
+      resultSummary: row.result_summary ?? '',
+      errorCode: row.error_code ?? '',
+      errorMessage: row.error_message ?? '',
+    }
+    try {
+      const cfg = row.config_json ? JSON.parse(row.config_json) : null
+      if (cfg && Number.isInteger(cfg.coalescedMissedCount)) run.coalescedMissedCount = cfg.coalescedMissedCount
+    } catch {}
+    return run
   }
 
   const getJobRow = (id) => db.prepare('SELECT * FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL').get(str(id))
@@ -317,11 +327,12 @@ export function createScheduledJobsService({ db, clock, transport }) {
    * NOTHING；changes=1 才推进 job 游标；RELEASE 前无 await——node:sqlite 同步）。
    * 返回新 claim 的 run 行；在途/重复 occurrence 返回 null。
    */
-  function claimOccurrence(job, occurrenceAt, nextScheduledAt, triggerKind, clientRunId) {
+  function claimOccurrence(job, occurrenceAt, nextScheduledAt, triggerKind, clientRunId, opts = {}) {
     const ts = iso(now())
     const occurrenceKey = triggerKind === 'manual' ? `manual:${clientRunId}` : `occ:${occurrenceAt}`
     const runId = `run_${randomUUID()}`
     const schedule = safeParseSchedule(job.schedule_json)
+    const coalescedMissedCount = Number.isInteger(opts.coalescedMissedCount) && opts.coalescedMissedCount > 0 ? opts.coalescedMissedCount : 0
     const config = {
       title: job.title,
       prompt: job.prompt,
@@ -329,33 +340,120 @@ export function createScheduledJobsService({ db, clock, transport }) {
       modelId: job.model_id,
       mode: job.mode,
       schedule,
+      coalescedMissedCount,
     }
     db.exec('SAVEPOINT scheduled_claim')
     let claimed = null
     try {
+      if (opts.expectedRevision !== undefined && Number(job.revision) !== Number(opts.expectedRevision)) {
+        return null
+      }
       const busy = db.prepare(`SELECT id FROM scheduled_job_runs
         WHERE job_id = ? AND status IN ('queued','running','cancelling') LIMIT 1`).get(job.id)
       if (!busy) {
-        const info = db.prepare(`INSERT INTO scheduled_job_runs
-          (id, job_id, occurrence_key, trigger_kind, scheduled_at, job_revision, config_json, status, client_request_id, started_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
-          ON CONFLICT(job_id, occurrence_key) DO NOTHING`)
-          .run(runId, job.id, occurrenceKey, triggerKind, occurrenceAt, job.revision, JSON.stringify(config), runId, ts)
-        if (info.changes === 1) {
-          // changes=1 才更新 last_status/next_run_at（漏跑合并最近一轮的游标推进）
-          db.prepare("UPDATE scheduled_jobs SET last_status = 'queued', last_message = '', next_run_at = ?, updated_at = ? WHERE id = ?")
-            .run(nextScheduledAt || null, ts, job.id)
-          // at 一次性：claim 即消费，失败不在下一 ticker 重复
-          if (schedule.kind === 'at') {
-            db.prepare('UPDATE scheduled_jobs SET enabled = 0 WHERE id = ?').run(job.id)
+        const expectedRev = opts.expectedRevision !== undefined ? Number(opts.expectedRevision) : Number(job.revision)
+        const expectedNext = opts.expectedNextRunAt !== undefined ? (opts.expectedNextRunAt || null) : (job.next_run_at || null)
+        const statusMsg = coalescedMissedCount > 0 ? `已合并 ${coalescedMissedCount} 次错过运行` : ''
+        const guard = db.prepare(`UPDATE scheduled_jobs
+          SET last_status = 'queued', last_message = ?, next_run_at = ?, revision = revision + 1, updated_at = ?
+          WHERE id = ? AND revision = ? AND (next_run_at IS ?)`).run(
+          statusMsg, nextScheduledAt || null, ts, job.id, expectedRev, expectedNext,
+        )
+        if (guard.changes === 1) {
+          const info = db.prepare(`INSERT INTO scheduled_job_runs
+            (id, job_id, occurrence_key, trigger_kind, scheduled_at, job_revision, config_json, status, client_request_id, started_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+            ON CONFLICT(job_id, occurrence_key) DO NOTHING`)
+            .run(runId, job.id, occurrenceKey, triggerKind, occurrenceAt, expectedRev, JSON.stringify(config), runId, ts)
+          if (info.changes === 1) {
+            if (schedule.kind === 'at') {
+              db.prepare('UPDATE scheduled_jobs SET enabled = 0 WHERE id = ?').run(job.id)
+            }
+            claimed = getRunRow(runId)
           }
-          claimed = getRunRow(runId)
         }
       }
     } finally {
       db.exec('RELEASE scheduled_claim')
     }
     return claimed
+  }
+
+  /**
+   * P10-W05 (A1114): adapted from doc-bridge AutomationScheduler#processDueAutomation (AGPL-3.0).
+   * - Overdue > 24h: once -> 'expired' (enabled=0), periodic -> 'skipped' (advance cursor, no catch-up flood).
+   * - Overdue within 24h: coalesce missed occurrences to latest one and record `coalescedMissedCount`.
+   * - Reuses existing 30s ticker & claimOccurrence (no second timer).
+   */
+  function processDueAutomations(nowMs = now(), { dispatch = true } = {}) {
+    ensureNextRuns(nowMs)
+    const results = []
+    const cutoffMs = nowMs - AUTOMATION_CATCH_UP_WINDOW_MS
+    const due = db.prepare(`SELECT * FROM scheduled_jobs
+      WHERE enabled = 1 AND deleted_at IS NULL
+        AND json_extract(schedule_json, '$.kind') <> 'manual'
+        AND next_run_at IS NOT NULL AND next_run_at <> ''
+      ORDER BY next_run_at, id`).all()
+    for (const job of due) {
+      if (runningJobs.has(job.id)) continue
+      const dueAt = Date.parse(job.next_run_at)
+      if (!Number.isFinite(dueAt) || dueAt > nowMs) continue
+      const schedule = safeParseSchedule(job.schedule_json)
+      if (dueAt < cutoffMs) {
+        const ts = iso(nowMs)
+        if (schedule.kind === 'at') {
+          const upd = db.prepare(`UPDATE scheduled_jobs
+            SET enabled = 0, next_run_at = NULL, last_status = 'expired', last_message = 'MISSED_WINDOW_EXCEEDED', revision = revision + 1, updated_at = ?
+            WHERE id = ? AND revision = ? AND (next_run_at IS ?)`).run(ts, job.id, job.revision, job.next_run_at || null)
+          if (upd.changes === 1) results.push({ jobId: job.id, action: 'expired', errorCode: 'MISSED_WINDOW_EXCEEDED', coalescedMissedCount: 0 })
+        } else {
+          let nextFuture = ''
+          try {
+            const occ = resolveOccurrence(job, nowMs)
+            nextFuture = occ.nextScheduledAt
+          } catch {
+            nextFuture = ''
+          }
+          const upd = db.prepare(`UPDATE scheduled_jobs
+            SET next_run_at = ?, last_status = 'skipped', last_message = 'MISSED_WINDOW_EXCEEDED', revision = revision + 1, updated_at = ?
+            WHERE id = ? AND revision = ? AND (next_run_at IS ?)`).run(nextFuture || null, ts, job.id, job.revision, job.next_run_at || null)
+          if (upd.changes === 1) results.push({ jobId: job.id, action: 'skipped', errorCode: 'MISSED_WINDOW_EXCEEDED', nextRunAt: nextFuture, coalescedMissedCount: 0 })
+        }
+        continue
+      }
+      let coalescedMissedCount = 0
+      const occurrence = resolveOccurrence(job, nowMs)
+      if (Date.parse(occurrence.occurrenceAt) > nowMs) continue
+      if (schedule.kind === 'interval') {
+        const period = schedule.everyMinutes * 60_000
+        const count = Math.floor((nowMs - dueAt) / period) + 1
+        coalescedMissedCount = Math.max(0, count - 1)
+      } else if (schedule.kind === 'cron' || schedule.kind === 'daily') {
+        const cron = cronPartsOf(schedule)
+        const parsed = Cron.parse(cron.expression, cron.timeZone)
+        if (parsed.kind === 'accepted') {
+          let cursor = dueAt
+          let count = 0
+          for (let i = 0; i < 48 && cursor <= nowMs; i += 1) {
+            count += 1
+            const nextIso = parsed.rule.next(cursor)
+            const nextMs = Date.parse(nextIso)
+            if (!Number.isFinite(nextMs) || nextMs <= cursor) break
+            cursor = nextMs
+          }
+          coalescedMissedCount = Math.max(0, count - 1)
+        }
+      }
+      const run = claimOccurrence(job, occurrence.occurrenceAt, occurrence.nextScheduledAt, 'scheduled', undefined, {
+        expectedRevision: job.revision,
+        expectedNextRunAt: job.next_run_at,
+        coalescedMissedCount,
+      })
+      if (run === null) continue
+      results.push({ jobId: job.id, action: 'claimed', runId: run.id, occurrenceAt: occurrence.occurrenceAt, coalescedMissedCount })
+      if (dispatch && admitted()) void dispatchRun(run)
+    }
+    return results
   }
 
   /* ------------------------------------------------- 凭据 admit / 认证失败 */
@@ -582,28 +680,14 @@ export function createScheduledJobsService({ db, clock, transport }) {
 
   /* ------------------------------------------------- tick（母本 241–254 转写） */
 
-  /** async tick(nowMs)：重入布尔＋到期表扫描＋claim＋投递；任务在途不重叠。 */
+  /** async tick(nowMs)：重入布尔＋24h窗口/合并/CAS抢占＋投递；任务在途不重叠。 */
   async function tick(nowMs = now()) {
     if (ticking || disposed) return
     ticking = true
     try {
       ensureNextRuns(nowMs)
       if (!admitted()) return // 未 admit：无 run 行、无出站 HTTP
-      const due = db.prepare(`SELECT * FROM scheduled_jobs
-        WHERE enabled = 1 AND deleted_at IS NULL
-          AND json_extract(schedule_json, '$.kind') <> 'manual'
-          AND next_run_at IS NOT NULL AND next_run_at <> ''
-        ORDER BY next_run_at, id`).all()
-      for (const job of due) {
-        if (runningJobs.has(job.id)) continue
-        const dueAt = Date.parse(job.next_run_at)
-        if (!Number.isFinite(dueAt) || dueAt > nowMs) continue
-        const occurrence = resolveOccurrence(job, nowMs)
-        if (Date.parse(occurrence.occurrenceAt) > nowMs) continue
-        const run = claimOccurrence(job, occurrence.occurrenceAt, occurrence.nextScheduledAt, 'scheduled')
-        if (run === null) continue
-        void dispatchRun(run)
-      }
+      processDueAutomations(nowMs, { dispatch: true })
     } finally {
       ticking = false
     }
@@ -733,7 +817,8 @@ export function createScheduledJobsService({ db, clock, transport }) {
       : db.prepare('UPDATE scheduled_jobs SET enabled = ?, next_run_at = NULL, updated_at = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND deleted_at IS NULL')
           .run(enabled, iso(now()), jobId, expected)
     if (info.changes !== 1) throw scheduleLinksError('任务已被另一窗口修改，请刷新核对', 409)
-    return { job: toJob(getJobRow(jobId)) }
+    const row = deleted ? db.prepare('SELECT * FROM scheduled_jobs WHERE id = ?').get(jobId) : getJobRow(jobId)
+    return { job: toJob(row) }
   }
 
   /** 手动运行：occurrence_key='manual:'+clientRunId；同重复请求返回同一条 run。 */
@@ -800,7 +885,7 @@ export function createScheduledJobsService({ db, clock, transport }) {
 
   return {
     list, get, create, update, pause, delete: remove, run, cancelRun,
-    tick, recoverRuns, admitSession, close,
+    tick, processDueAutomations, claimOccurrence, recoverRuns, admitSession, close,
   }
 }
 

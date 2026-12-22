@@ -45,7 +45,7 @@
     "documents.js",
     "derived-documents.js",
     "profile-preferences.js",
-    "access.js", "security-events.js",
+    "access.js", "security-events.js", "account-data.js",
     "commands.js",
     "code-execution.js",
     "code/**",

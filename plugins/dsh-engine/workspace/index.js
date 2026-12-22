@@ -57,6 +57,7 @@ import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveP
 import { mountProfilePreferences } from './profile-preferences.js'
 import {createSecurityEvents,mountSecurityEventRoutes} from './security-events.js'
 import { mountAccessRoutes } from './access.js'
+import { createAccountDataService, mountAccountDataRoutes } from './account-data.js'
 import { mountSharingRoutes, mountExchange } from './sharing.js'
 import { createSsoService, mountSsoRoutes } from './sso.js'
 import { createResourceOtpService, mountResourceOtpRoutes } from './resource-otp.js'
@@ -5169,6 +5170,9 @@ export async function apply(ctx, config = {}) {
   const p13w05DataDir = process.env.JUSCITE_DATA_DIR || join(homedir(), '.juscite')
   const p13w05Backup = createBackupService({ dataDir: p13w05DataDir })
   mountBackupSchedule(ctx, { backup: p13w05Backup })
+  // ── P10-W05 (A0474/G002/G004): 本机注销与分域数据清理协调器 ──
+  const accountDataService = createAccountDataService({ access, backup: p13w05Backup, dataDir: p13w05DataDir })
+  mountAccountDataRoutes(ctx, accountDataService)
   const p13w05Sync = registerWorkspaceSync(ctx, {
     dataDir: p13w05DataDir,
     keychain: ctx.keychain,

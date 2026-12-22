@@ -48,7 +48,6 @@ export const INVOKE_CHANNELS = [
   'airplane:get',
   'airplane:set',
   'data-compliance:status',
-  'data-compliance:install',
   'data-compliance:request',
   'data-compliance:submit',
   'data-compliance:download-file',

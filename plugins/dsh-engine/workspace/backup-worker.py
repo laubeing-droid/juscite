@@ -925,10 +925,38 @@ def portable_prepare(request):
         }
 
 
+def scoped_export(request):
+    """P10-W05 (A0474): write a selective legal_delivery ZIP with manifest.json.
+    Never modifies or deletes external original files; records partial status verbatim."""
+    archive = Path(request["archive"])
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    manifest = request.get("manifest") or {}
+    items = request.get("items") or []
+    included_count = 0
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+        zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        for idx, item in enumerate(items):
+            src = Path(item["path"])
+            if not src.is_file():
+                continue
+            arc_name = f"items/{idx + 1}_{src.name}"
+            zf.write(src, arc_name)
+            included_count += 1
+    return {
+        "ok": True,
+        "type": "legal_delivery",
+        "status": manifest.get("status", "completed"),
+        "archive": str(archive),
+        "includedFiles": included_count,
+    }
+
+
 def main():
     request = json.load(sys.stdin)
     operation = request["operation"]
     stores = request.get("stores") or {}
+    if operation == "scoped-export":
+        return scoped_export(request)
     if operation == "portable-export":
         return portable_export(request)
     if operation == "portable-prepare":
