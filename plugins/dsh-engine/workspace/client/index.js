@@ -9215,17 +9215,18 @@ function TeamPanel() {
       setHistory([]);
     }
     const admin2 = ["owner", "admin"].includes(prefs2.role);
-    const [{ members: members2 }, { requests: requests2 }, { keys: keys2 }, { invites: invites2 }, { events }, { resources: resources2 }, { groups: groups2 }] = await Promise.all([
+    const [{ members: members2 }, { requests: requests2 }, { keys: keys2 }, { invites: invites2 }, { events }, { resources: resources2 }, { groups: groups2 }, roster2] = await Promise.all([
       call5("members"),
       call5("access-requests"),
       call5("api-keys"),
       admin2 ? call5("sharing/invites") : { invites: [] },
       admin2 ? call5("audit") : { events: [] },
       call5("grants"),
-      admin2 ? call5("groups") : { groups: [] }
+      admin2 ? call5("groups") : { groups: [] },
+      call5("roster").catch(() => null)
     ]);
     const applications2 = admin2 ? (await call5("sharing/requests")).requests : [];
-    setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2, applications: applications2 });
+    setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2, applications: applications2, roster: roster2 });
     setAudit(events);
     if (admin2) {
       const res = await window.dsGui.runtimeRequest("/v1/runtime/models", "GET");
@@ -9296,7 +9297,7 @@ function TeamPanel() {
   );
   const roles2 = [["member", "\u6210\u5458"], ["admin", "\u7BA1\u7406\u5458"], ["owner", "\u6240\u6709\u8005"]];
   const rights = [["viewer", "\u53EA\u8BFB"], ["editor", "\u7F16\u8F91"], ["owner", "\u7BA1\u7406\u6388\u6743"], ["deny", "\u62D2\u7EDD"]];
-  const { admin, prefs, members, requests, invites, resources, groups, keys, applications } = data ?? {};
+  const { admin, prefs, members, requests, invites, resources, groups, keys, applications, roster } = data ?? {};
   const archives = async () => setHistory((await call5("departures/preview", { history: true })).plans);
   const depart = (action, input2) => perform(async () => {
     if (action === "execute" && !window.confirm("\u786E\u8BA4\u505C\u7528\u79BB\u5C97\u8D26\u6237\u5E76\u6309\u6E05\u5355\u79FB\u4EA4\uFF1F\u8DE8\u6A21\u5757\u9879\u76EE\u9700\u5355\u72EC\u786E\u8BA4\u3002")) return;
@@ -9373,13 +9374,34 @@ function TeamPanel() {
       "fieldset",
       { disabled: busy },
       h24("legend", null, roles2.find(([id]) => id === prefs.role)?.[1] + " \xB7 \u56E2\u961F\u6210\u5458"),
-      members.map((m) => h24(
+      h24(
         "div",
-        { key: m.id },
-        m.displayName + " \xB7 " + m.emailNorm + (m.emailVerified === false ? " \uFF08\u90AE\u7BB1\u672A\u6838\u5B9E\uFF09 " : " "),
-        m.disabledAt ? "\u5DF2\u505C\u7528" : admin ? select2("role", roles2, m.role, (e) => submit("members", { action: "role", principalId: m.id, role: e.target.value })) : m.role,
-        admin && m.id !== prefs.principalId && button13(m.disabledAt ? "\u91CD\u65B0\u542F\u7528" : "\u505C\u7528", () => submit("members", { action: m.disabledAt ? "enable" : "disable", principalId: m.id }))
-      )),
+        { "data-roster-members": true },
+        (roster?.members ?? members).map((m) => {
+          const id = m.principalId ?? m.id;
+          const label2 = m.displayName && String(m.displayName).trim() ? m.displayName.trim() : m.emailNorm;
+          const badge = m.role === "owner" ? "owner" : "\u6210\u5458";
+          return h24(
+            "div",
+            { key: id, "data-roster-state": m.role === "owner" ? "owner" : "member" },
+            h24("span", { "data-roster-badge": true, style: { marginRight: 6, fontSize: 11, padding: "1px 6px", borderRadius: 4, border: "1px solid var(--ds-border)" } }, badge),
+            label2 + " \xB7 " + m.emailNorm + (m.emailVerified === false ? " \uFF08\u90AE\u7BB1\u672A\u6838\u5B9E\uFF09 " : " "),
+            m.disabledAt ? "\u5DF2\u505C\u7528" : admin ? select2("role", roles2, m.role, (e) => submit("members", { action: "role", principalId: id, role: e.target.value })) : m.role,
+            admin && id !== prefs.principalId && button13(m.disabledAt ? "\u91CD\u65B0\u542F\u7528" : "\u505C\u7528", () => submit("members", { action: m.disabledAt ? "enable" : "disable", principalId: id }))
+          );
+        })
+      ),
+      (roster?.pendingInvites ?? []).length > 0 && h24(
+        "div",
+        { "data-roster-pending": true, style: { marginTop: 8, borderTop: "1px dashed var(--ds-border)", paddingTop: 6 } },
+        h24("strong", { style: { fontSize: 12 } }, "\u5F85\u63A5\u53D7\u9080\u8BF7\uFF08\u672A\u6CE8\u518C\u90AE\u7BB1\uFF0C\u975E\u5DF2\u767B\u5F55\u6210\u5458\uFF09"),
+        roster.pendingInvites.map((i) => h24(
+          "div",
+          { key: "pending-" + i.id, "data-roster-state": "pending_invite", style: { color: "var(--ds-text-muted)", fontStyle: "italic" } },
+          h24("span", { "data-roster-badge": true, style: { marginRight: 6, fontSize: 11, padding: "1px 6px", borderRadius: 4, border: "1px dashed var(--ds-border)" } }, "\u5F85\u63A5\u53D7\u9080\u8BF7"),
+          i.emailNorm + " \xB7 \u8FC7\u671F " + new Date(i.expiresAt).toLocaleString()
+        ))
+      ),
       owner2 && form2("\u767B\u8BB0\u8D26\u6237", (v) => submit("members", { ...v, action: "register" }), ...enrollment, select2("role", roles2)),
       admin && form2("\u751F\u6210\u9080\u8BF7", (v) => submit("sharing/invites", v), field6("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select2("role", roles2.slice(0, owner2 ? 2 : 1))),
       invites.map((i) => h24(

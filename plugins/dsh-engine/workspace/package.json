@@ -67,6 +67,7 @@
     "upstream/case-ref-device-sync/**",
     "upstream/element-templates/**",
     "upstream/prism-sharing/**",
+    "upstream/prism/**",
     "upstream/mike/**",
     "upstream/workflow-schema/**",
     "privacy.js",

@@ -249,10 +249,10 @@ export function apply(ctx, config) {
     async execute(args,exec) {
       const caseId = str(args?.case_id)
       if (caseId === '') throw new Error('缺少案件 id')
-      if(registry.access.team) return registry.access.asActor(exec.signal,async()=>{
-        await registry.access.must(caseId)
-        return {risk:cases.caseRisk(caseId)}
-      })
+      if (registry.access.team) {
+        // 主审改口 2026-12-14：旧 cases 库与 registry 暂无可信映射，团队模式拒绝凭 ID 相等跨库查询。
+        throw new NamedApiError('case_risk_team_unavailable', '团队模式禁用旧库 case_risk（无与 registry 可信映射）', 403)
+      }
       return Promise.resolve({ risk: cases.caseRisk(caseId) })
     },
     presentCall: () => ({ card: 'generic', title: '案件风险', kind: 'read' }),
@@ -281,9 +281,9 @@ export function apply(ctx, config) {
   apiRoute('/cases/risk', ['GET', 'HEAD'], async (request) => {
     const caseId = new URL(request.url).searchParams.get('id') ?? ''
     if (caseId === '') return json({ ok: false, error: '缺少案件 id' }, 400)
-    if(registry.access.team) {
-      try {await registry.access.asActor(request.signal,()=>registry.access.must(caseId))}
-      catch(error){return json({code:error.code,message:error.message},error.status||403)}
+    if (registry.access.team) {
+      // 主审改口 2026-12-14：旧 cases 库与 registry 暂无可信映射，团队模式拒绝凭 ID 相等跨库查询。
+      return json({ ok: false, code: 'case_risk_team_unavailable', message: '团队模式禁用旧库 /cases/risk（无与 registry 可信映射）' }, 403)
     }
     if (cases.getCase(caseId) === undefined) return json({ ok: false, error: `案件不存在: ${caseId}` }, 404)
     return json({ ok: true, risk: cases.caseRisk(caseId) })
@@ -367,6 +367,132 @@ export function apply(ctx, config) {
     })
   })
   registry.access.mount()
+  // P14-W03 (A0563): loopback batch authorization filter + per-case transactional batch permission edits.
+  async function teamFilter(kind, headers, signal) {
+    const teamActive = registry.access.team
+    const base = str(process.env.JUSCITE_RUNTIME_URL)
+    if (!base) {
+      if (teamActive) throw new NamedApiError('team_authorize_unavailable', '团队授权服务地址不可用', 403)
+      return undefined
+    }
+    const reqHeaders = new Headers(headers ?? {})
+    const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
+    if (token) reqHeaders.set('authorization', `Bearer ${token}`)
+    const combinedSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000)
+    const response = await fetch(`${base}/v1/dsh/plugin-api/api/juscite-workspace/team/authorize`, {
+      method: 'POST',
+      headers: { ...Object.fromEntries(reqHeaders.entries()), 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, action: 'list' }),
+      signal: combinedSignal,
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (response.status === 404 && payload?.code === 'team_not_configured' && !teamActive) return undefined
+    if (!response.ok || !Array.isArray(payload?.authorizedResourceIds)) {
+      throw new NamedApiError('team_authorize_unavailable', String(payload?.code ?? '无法确认团队授权'), 403)
+    }
+    return new Set(payload.authorizedResourceIds.map(String))
+  }
+  apiRoute('/permissions/list', ['GET', 'HEAD'], async (request) => {
+    const caseId = new URL(request.url).searchParams.get('caseId') ?? ''
+    if (!caseId) return json({ ok: false, error: '缺少 caseId' }, 400)
+    try {
+      return await registry.access.asActor(request.signal, async () => {
+        await registry.access.must(caseId, 'view')
+        const rows = registry.cases.db.prepare('SELECT principal,role,granted_by,revoked_at,revision FROM case_grants WHERE case_id=? ORDER BY CASE role WHEN \'owner\' THEN 0 WHEN \'assistant\' THEN 1 WHEN \'reviewer\' THEN 2 ELSE 3 END, principal').all(caseId)
+        const active = rows.filter(r => r.revoked_at === null)
+        const owner = active.find(r => r.role === 'owner') ?? null
+        return json({ ok: true, caseId, owner, grants: active })
+      })
+    } catch (error) {
+      return json({ ok: false, code: error.code || 'forbidden', error: error.message }, error.status || 403)
+    }
+  })
+  apiRoute('/permissions/batch', ['POST'], async (request) => {
+    let body
+    try { body = await request.json() } catch { return json({ ok: false, error: '请求体必须是 JSON' }, 400) }
+    const items = Array.isArray(body?.items) ? body.items : null
+    if (!items || items.length === 0) return json({ ok: false, error: 'items 须为非空数组' }, 400)
+    const allowedRoles = new Set(['owner', 'reviewer', 'assistant', 'viewer'])
+    try {
+      return await registry.access.asActor(request.signal, async (actor) => {
+        const results = []
+        const regDb = registry.cases.db
+        regDb.exec('PRAGMA busy_timeout=4000')
+        for (const item of items) {
+          const caseId = str(item?.caseId)
+          const principalId = str(item?.principalId)
+          const remove = item?.remove === true
+          const role = str(item?.role)
+          if (!caseId || !principalId || (!remove && !allowedRoles.has(role))) {
+            results.push({ caseId, principalId, ok: false, code: 'validation_error', error: '参数无效', before: null })
+            continue
+          }
+          const canManage = await registry.access.canAccessCase(actor, caseId, 'manage')
+          if (!canManage) {
+            results.push({ caseId, principalId, ok: false, code: 'forbidden', error: '无权管理此案授权', before: null })
+            continue
+          }
+          let before = null
+          const curBefore = regDb.prepare('SELECT principal,role,granted_by,revoked_at,revision FROM case_grants WHERE case_id=? AND principal=?').get(caseId, principalId)
+          before = curBefore ? { role: curBefore.role, revokedAt: curBefore.revoked_at, revision: curBefore.revision } : null
+          const mapToTeamRole = r => r === 'owner' ? 'owner' : r === 'viewer' ? 'viewer' : 'editor'
+          const teamSyncHeaders = ctx.connection?.requestHeaders?.() ?? request.headers
+          const syncTeamGrant = async (opRole, isRevoke) => {
+            if (!registry.access.team || !str(process.env.JUSCITE_RUNTIME_URL)) return
+            const res = await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/team/grants', {
+              kind: 'case', resourceId: caseId, principalId,
+              action: isRevoke ? 'revoke' : 'grant',
+              ...(isRevoke ? {} : { role: mapToTeamRole(opRole) }),
+            }, teamSyncHeaders, request.signal)
+            if (res?.ok !== true) throw new NamedApiError('team_sync_failed', String(res?.code ?? '团队授权同步失败'), 403)
+          }
+          let teamSynced = false
+          try {
+            if (remove && before?.role === 'owner') {
+              const otherOwner = regDb.prepare("SELECT 1 FROM case_grants WHERE case_id=? AND role='owner' AND revoked_at IS NULL AND principal<>? LIMIT 1").get(caseId, principalId)
+              if (!otherOwner) throw new NamedApiError('last_case_owner', '每案至少保留一名 owner', 409)
+            }
+            await syncTeamGrant(role, remove)
+            teamSynced = registry.access.team && !!str(process.env.JUSCITE_RUNTIME_URL)
+            regDb.exec('BEGIN IMMEDIATE')
+            try {
+              if (remove) {
+                regDb.prepare('UPDATE case_grants SET revoked_at=?,revision=revision+1 WHERE case_id=? AND principal=?').run(Date.now(), caseId, principalId)
+                const remainingOwner = regDb.prepare("SELECT 1 FROM case_grants WHERE case_id=? AND role='owner' AND revoked_at IS NULL LIMIT 1").get(caseId)
+                if (!remainingOwner) throw new NamedApiError('last_case_owner', '每案至少保留一名 owner', 409)
+              } else {
+                regDb.prepare(`INSERT INTO case_grants(case_id,principal,role,granted_by,revoked_at,revision) VALUES(?,?,?,?,NULL,1)
+                  ON CONFLICT(case_id,principal) DO UPDATE SET role=excluded.role,granted_by=excluded.granted_by,revoked_at=NULL,revision=revision+1`)
+                  .run(caseId, principalId, role, actor.principalId)
+              }
+              const afterRow = regDb.prepare('SELECT principal,role,granted_by,revoked_at,revision FROM case_grants WHERE case_id=? AND principal=?').get(caseId, principalId)
+              regDb.exec('COMMIT')
+              results.push({
+                caseId, principalId, ok: true, action: remove ? 'revoke' : 'grant',
+                before, after: afterRow ? { role: afterRow.role, revokedAt: afterRow.revoked_at, revision: afterRow.revision } : null,
+              })
+            } catch (localErr) {
+              try { regDb.exec('ROLLBACK') } catch {}
+              if (teamSynced) {
+                try {
+                  if (before && before.revokedAt === null) await syncTeamGrant(before.role, false)
+                  else await syncTeamGrant('viewer', true)
+                } catch {}
+              }
+              throw localErr
+            }
+          } catch (error) {
+            results.push({ caseId, principalId, ok: false, code: error.code || 'write_failed', error: error instanceof Error ? error.message : String(error), before })
+          }
+        }
+        const succeeded = results.filter(r => r.ok).length
+        const failed = results.length - succeeded
+        return json({ ok: failed === 0, total: results.length, succeeded, failed, results })
+      })
+    } catch (error) {
+      return json({ ok: false, code: error.code || 'forbidden', error: error.message }, error.status || 403)
+    }
+  })
   const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
   mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access, comms })
   // ── P10-W04（A1050 主项/A0601/A1231/K0056 前置）：案件隔离严格分析链。装配叶子

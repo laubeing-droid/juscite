@@ -3,6 +3,10 @@ import { randomUUID, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createApiKeyService, fail, keyDigest } from './api-keys.js'
+import { documentAccessAllows, documentRequiredRole, accessAllows, accessDenialReason } from './upstream/prism/access.matrix.js'
+
+/** A0124: canonical email normalization (trim + lowercase). */
+export const normalizeEmail = value => String(value ?? '').trim().toLowerCase()
 
 const prefix = '/api/juscite-workspace/team/'
 const actions = {viewer:['read','export'], editor:['read','write','export'], owner:['read','write','export','manage','delete'], deny:[]}
@@ -103,14 +107,125 @@ export function createTeamAccessService({dataDir}) {
     if (!row) fail('team_not_found',404)
     return row
   }
-  function roleFor(actor,row) {
-    const kind = row.caseId ? 'case' : row.kind
-    const id = row.caseId || row.resourceId
-    const roles = all(`SELECT role FROM resource_acls WHERE kind=? AND resourceId=? AND
-      (principalId=? OR principalId IN (SELECT groupId FROM group_members WHERE principalId=?))`,kind,id,actor.id,actor.id)
+  function resolveOrgContentRole(actor,row,options={}) {
+    if (!row) return { role:'deny', source:'none', via:null, documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+    const directRoles = all(`SELECT role FROM resource_acls WHERE kind=? AND resourceId=? AND
+      (principalId=? OR principalId IN (SELECT groupId FROM group_members WHERE principalId=?))`,row.kind,row.resourceId,actor.id,actor.id)
       .map(item=>item.role)
-    if (roles.includes('deny')) return 'deny'
-    return ['owner','editor','viewer'].find(r=>roles.includes(r)) || 'deny'
+    if (!row.caseId) {
+      if (directRoles.includes('deny')) return { role:'deny', source:'direct', via:'deny', documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+      const direct = ['owner','editor','viewer'].find(r=>directRoles.includes(r))
+      if (direct) return { role:direct, source:direct==='owner'?'personal':'direct', via:direct==='owner'?'owner':'direct_grant', documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+      return { role:'deny', source:'none', via:null, documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+    }
+    const parentRoles = all(`SELECT role FROM resource_acls WHERE kind='case' AND resourceId=? AND
+      (principalId=? OR principalId IN (SELECT groupId FROM group_members WHERE principalId=?))`,row.caseId,actor.id,actor.id)
+      .map(item=>item.role)
+    if (parentRoles.includes('deny')) return { role:'deny', source:'inherited', caseId:row.caseId, via:'deny', documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+    const inherited = ['owner','editor','viewer'].find(r=>parentRoles.includes(r))
+    if (inherited) return { role:inherited, source:'inherited', caseId:row.caseId, via:'project_grant', documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+    return { role:'deny', source:'none', caseId:row.caseId, via:null, documentRole:options.documentRole??null, documentLifecycle:options.documentLifecycle??null }
+  }
+  function roleFor(actor,row) {
+    return resolveOrgContentRole(actor,row).role
+  }
+  const DOC_ACTION_MAP = { read:'read_document', view:'read_document', write:'edit_document', edit:'edit_document', export:'export_document', manage:'assign_document_role', delete:'delete_document' }
+  function authorizeResource(actor,input,row) {
+    const rawAction = required(input.action,64)
+    const kind = input.kind ?? row?.kind
+    if (!row) {
+      return { allowed:false, denied:true, reason:'not-found', requiredRole:kind==='document'?documentRequiredRole(DOC_ACTION_MAP[rawAction]??rawAction):'Authorized' }
+    }
+    const resolved = resolveOrgContentRole(actor,row,{
+      documentRole:input.documentRole??null,
+      documentLifecycle:input.documentLifecycle??null,
+    })
+    if (resolved.role==='deny') {
+      return { allowed:false, denied:true, reason:'not-found', requiredRole:kind==='document'?documentRequiredRole(DOC_ACTION_MAP[rawAction]??rawAction):'Authorized' }
+    }
+    if (actor.scope && (actor.scope.kind!==row.kind || actor.scope.resourceId!==row.resourceId || !actor.scope.actions.includes(rawAction))) {
+      return { allowed:false, denied:true, reason:'forbidden', requiredRole:'Authorized' }
+    }
+    const grantObj = {
+      role: resolved.role,
+      source: input.source ?? (row.caseId ? 'member' : 'direct'),
+      documentRole: input.documentRole ?? null,
+      documentLifecycle: input.documentLifecycle ?? null,
+    }
+    if (kind==='document') {
+      const docAction = DOC_ACTION_MAP[rawAction] ?? rawAction
+      let ok = documentAccessAllows(grantObj, docAction)
+      if (ok && actor.role!=='owner' && ['delete','export','delete_document','export_document'].includes(rawAction)) {
+        const policy = get('SELECT * FROM data_policy WHERE id=1')
+        const isDelete = rawAction==='delete' || rawAction==='delete_document'
+        ok = Boolean(isDelete ? policy?.allowMemberDeletes : policy?.allowMemberExports)
+      }
+      if (!ok) {
+        const reason = accessDenialReason(grantObj, { resource:{ kind:'document' }, action:docAction })
+        return { allowed:false, denied:true, reason, requiredRole:documentRequiredRole(docAction), role:resolved.role, source:resolved.source }
+      }
+      return { allowed:true, principalId:actor.id, role:resolved.role, source:resolved.source, via:resolved.via }
+    }
+    if (['skill','template','workflow'].includes(kind)) {
+      const prismKind = kind==='workflow' ? 'workflow' : 'template'
+      if (grantObj.source==='system' && !['read','clone'].includes(rawAction)) {
+        return { allowed:false, denied:true, reason:'forbidden', requiredRole:'Owner', role:resolved.role, code:'system_asset_readonly' }
+      }
+      if (['read','clone'].includes(rawAction) && accessAllows(grantObj,{ resource:{ kind:prismKind }, action:rawAction })) {
+        return { allowed:true, principalId:actor.id, role:resolved.role, source:resolved.source, via:resolved.via }
+      }
+    }
+    const ok = allowed(actor,rawAction,row)
+    return ok ? { allowed:true, principalId:actor.id, role:resolved.role, source:resolved.source, via:resolved.via }
+      : { allowed:false, denied:true, reason:'forbidden', requiredRole:'Authorized', role:resolved.role, source:resolved.source }
+  }
+  function listAccessibleResourceIds(actor,kind,options={}) {
+    if (!kinds.includes(kind)) fail('team_kind_invalid')
+    let rows = all('SELECT * FROM resources WHERE kind=?',kind)
+    if (Array.isArray(options.documentIds)) {
+      const filterSet = new Set(options.documentIds.map(String))
+      if (filterSet.size===0) return []
+      rows = rows.filter(r=>filterSet.has(r.resourceId))
+    }
+    return rows.filter(r=>allowed(actor,'read',r)).map(r=>r.resourceId)
+  }
+  function roster(actor,input={}) {
+    const hasResource = input.kind!==undefined && input.kind!=='' && input.resourceId!==undefined && input.resourceId!==''
+    const now = Date.now()
+    const registeredEmails = new Set(all('SELECT emailNorm FROM principals WHERE emailNorm IS NOT NULL').map(r=>normalizeEmail(r.emailNorm)))
+    const mapMember = (m,roleOverride) => ({
+      principalId: m.id,
+      emailNorm: normalizeEmail(m.emailNorm),
+      displayName: m.displayName ?? '',
+      displayLabel: (typeof m.displayName==='string' && m.displayName.trim()) ? m.displayName.trim() : normalizeEmail(m.emailNorm),
+      role: roleOverride ?? m.role,
+      status: 'member',
+      emailVerified: m.emailVerified !== false,
+    })
+    const unverified = new Set(get("SELECT 1 FROM sqlite_master WHERE name='team_applications'")
+      ? all('SELECT principalId FROM team_applications WHERE principalId IS NOT NULL').map(d=>d.principalId)
+      : [])
+    const pendingInvites = all("SELECT id,emailNorm,role,status,expiresAt,createdAt FROM invites WHERE status='pending' AND expiresAt>? ORDER BY createdAt DESC",now)
+      .filter(i=>!registeredEmails.has(normalizeEmail(i.emailNorm)))
+      .map(i=>({ id:i.id, emailNorm:normalizeEmail(i.emailNorm), role:i.role, status:'pending_invite', expiresAt:i.expiresAt, createdAt:i.createdAt }))
+    if (hasResource) {
+      const obj = objectOf(input)
+      const row = get('SELECT * FROM resources WHERE kind=? AND resourceId=?',obj.kind,obj.resourceId)
+      if (!row || !allowed(actor,'read',row)) fail('team_not_found',404)
+      const aclKind = row.caseId ? 'case' : row.kind
+      const aclId = row.caseId || row.resourceId
+      const aclRows = all(`SELECT p.id,p.displayName,p.emailNorm,a.role FROM resource_acls a
+        JOIN principals p ON p.id=a.principalId
+        WHERE a.kind=? AND a.resourceId=? AND p.disabledAt IS NULL AND a.role<>'deny'
+        ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, p.createdAt`,aclKind,aclId)
+      const members = aclRows.map(r=>mapMember({...r,emailVerified:!unverified.has(r.id)},r.role))
+      const ownerRow = members.find(m=>m.role==='owner') ?? null
+      return { kind:obj.kind, resourceId:obj.resourceId, inherited:!!row.caseId, owner:ownerRow, members, pendingInvites }
+    }
+    const members = all(memberQuery+' WHERE p.disabledAt IS NULL ORDER BY CASE m.role WHEN \'owner\' THEN 0 WHEN \'admin\' THEN 1 ELSE 2 END, p.createdAt')
+      .map(m=>mapMember({...m,emailVerified:!unverified.has(m.id)},m.role))
+    const ownerRow = members.find(m=>m.role==='owner') ?? null
+    return { owner:ownerRow, members, pendingInvites }
   }
   function allowed(actor,action,row) {
     if (!actions[roleFor(actor,row)].includes(action)) return false
@@ -202,12 +317,23 @@ export function createTeamAccessService({dataDir}) {
         return {type:'team',organizationId:prefs.organizationId}
       }
       if (route==='authorize') {
+        if (input.action==='list') {
+          if (!kinds.includes(input.kind)) fail('team_kind_invalid')
+          const docIdsRaw = input.documentIds
+          const documentIds = Array.isArray(docIdsRaw) ? docIdsRaw
+            : (typeof docIdsRaw==='string' && docIdsRaw.trim() ? docIdsRaw.split(',').map(s=>s.trim()).filter(Boolean) : undefined)
+          const authorizedResourceIds = listAccessibleResourceIds(actor,input.kind,{documentIds})
+          return { authorizedResourceIds, principalId:actor.id, kind:input.kind }
+        }
         const obj = objectOf(input)
         const row = get('SELECT * FROM resources WHERE kind=? AND resourceId=?',obj.kind,obj.resourceId)
-        const ok = !!row && allowed(actor,input.action,row)
+        const decision = authorizeResource(actor,input,row)
         audit(actor,'authorize',{...obj,declaredAuthor:input.declaredAuthor},null,
-          {action:required(input.action,32),via:actor.scope?'key':'session'},ok?'allowed':'denied')
-        return ok ? {allowed:true,principalId:actor.id,role:roleFor(actor,row)} : {denied:true}
+          {action:required(input.action,64),via:actor.scope?'key':'session',reason:decision.reason??null,requiredRole:decision.requiredRole??null},decision.allowed?'allowed':'denied')
+        return decision
+      }
+      if (route==='roster') {
+        return roster(actor,input)
       }
       if (route==='prefs' || route==='policy') {
         if (write && route==='policy') {
@@ -412,6 +538,7 @@ export function createTeamAccessService({dataDir}) {
 
   return {
     dispatch, config,
+    authorizeResource, resolveOrgContentRole, listAccessibleResourceIds, roster,
     securityConnection() { open(true);return db },
     securityRecorder(record) { securityRecorder=record },
     extend(factory) {
@@ -453,7 +580,7 @@ export function mountTeamRoutes(ctx,service,access) {
   const routes = {
     enable:['POST'], principals:['GET','POST'], members:['GET','POST'], groups:['GET','POST'],
     invites:['GET','POST'], 'invites/accept':['POST'], 'access-requests':['GET','POST'],
-    grants:['GET','POST'], authorize:['POST'], audit:['GET'], prefs:['GET','POST'],
+    grants:['GET','POST'], authorize:['GET','POST'], roster:['GET'], audit:['GET'], prefs:['GET','POST'],
     policy:['GET','POST'], scope:['POST'], 'api-keys':['GET','POST'], login:['POST'], logout:['POST'], 'step-up':['POST'],
   }
   mountTeamEndpoints(ctx,service,access,routes)

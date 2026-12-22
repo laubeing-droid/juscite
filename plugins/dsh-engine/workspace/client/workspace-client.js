@@ -325,12 +325,13 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       if(!prefs){setData({disabled:true});return}
       if(data?.prefs?.principalId!==prefs.principalId){setPlan(null);setHistory([])}
       const admin=['owner','admin'].includes(prefs.role)
-      const [{members},{requests},{keys},{invites},{events},{resources},{groups}]=await Promise.all([
+      const [{members},{requests},{keys},{invites},{events},{resources},{groups},roster]=await Promise.all([
         call('members'),call('access-requests'),call('api-keys'),admin?call('sharing/invites'):{invites:[]},
         admin?call('audit'):{events:[]},call('grants'),admin?call('groups'):{groups:[]},
+        call('roster').catch(()=>null),
       ])
       const applications=admin?(await call('sharing/requests')).requests:[]
-      setData({prefs,admin,members,requests,keys,invites,resources,groups,applications})
+      setData({prefs,admin,members,requests,keys,invites,resources,groups,applications,roster})
       setAudit(events)
       if(admin){
         const res=await window.dsGui.runtimeRequest('/v1/runtime/models','GET')
@@ -368,7 +369,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       ...children,h('button',{type:'submit',style:control,disabled:busy},title))
     const roles=[['member','成员'],['admin','管理员'],['owner','所有者']]
     const rights=[['viewer','只读'],['editor','编辑'],['owner','管理授权'],['deny','拒绝']]
-    const {admin,prefs,members,requests,invites,resources,groups,keys,applications}=data??{}
+    const {admin,prefs,members,requests,invites,resources,groups,keys,applications,roster}=data??{}
     const archives=async()=>setHistory((await call('departures/preview',{history:true})).plans)
     const depart=(action,input)=>perform(async()=>{
       if(action==='execute'&&!window.confirm('确认停用离岗账户并按清单移交？跨模块项目需单独确认。'))return
@@ -410,9 +411,22 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         form('启用本机团队',values=>submit('enable',values),field('email','所有者邮箱','email'))),
       prefs&&h('fieldset',{disabled:busy},
         h('legend',null,roles.find(([id])=>id===prefs.role)?.[1]+' · 团队成员'),
-        members.map(m=>h('div',{key:m.id},m.displayName+' · '+m.emailNorm+(m.emailVerified===false?' （邮箱未核实） ':' '),
-          m.disabledAt?'已停用':admin?select('role',roles,m.role,e=>submit('members',{action:'role',principalId:m.id,role:e.target.value})):m.role,
-          admin&&m.id!==prefs.principalId&&button(m.disabledAt?'重新启用':'停用',()=>submit('members',{action:m.disabledAt?'enable':'disable',principalId:m.id})))),
+        h('div',{'data-roster-members':true},
+          (roster?.members??members).map(m=>{
+            const id=m.principalId??m.id
+            const label=(m.displayName&&String(m.displayName).trim())?m.displayName.trim():m.emailNorm
+            const badge=m.role==='owner'?'owner':'成员'
+            return h('div',{key:id,'data-roster-state':m.role==='owner'?'owner':'member'},
+              h('span',{'data-roster-badge':true,style:{marginRight:6,fontSize:11,padding:'1px 6px',borderRadius:4,border:'1px solid var(--ds-border)'}},badge),
+              label+' · '+m.emailNorm+(m.emailVerified===false?' （邮箱未核实） ':' '),
+              m.disabledAt?'已停用':admin?select('role',roles,m.role,e=>submit('members',{action:'role',principalId:id,role:e.target.value})):m.role,
+              admin&&id!==prefs.principalId&&button(m.disabledAt?'重新启用':'停用',()=>submit('members',{action:m.disabledAt?'enable':'disable',principalId:id})))
+          })),
+        (roster?.pendingInvites??[]).length>0&&h('div',{'data-roster-pending':true,style:{marginTop:8,borderTop:'1px dashed var(--ds-border)',paddingTop:6}},
+          h('strong',{style:{fontSize:12}},'待接受邀请（未注册邮箱，非已登录成员）'),
+          roster.pendingInvites.map(i=>h('div',{key:'pending-'+i.id,'data-roster-state':'pending_invite',style:{color:'var(--ds-text-muted)',fontStyle:'italic'}},
+            h('span',{'data-roster-badge':true,style:{marginRight:6,fontSize:11,padding:'1px 6px',borderRadius:4,border:'1px dashed var(--ds-border)'}},'待接受邀请'),
+            i.emailNorm+' · 过期 '+new Date(i.expiresAt).toLocaleString()))),
         owner&&form('登记账户',v=>submit('members',{...v,action:'register'}),...enrollment,select('role',roles)),
         admin&&form('生成邀请',v=>submit('sharing/invites',v),field('email','收件邮箱','email'),select('role',roles.slice(0,owner?2:1))),
         invites.map(i=>h('div',{key:i.id},i.emailNorm+' · '+({pending:'待投递或待确认',accepted:'已接受',revoked:'已撤销',expired:'已过期',declined:'已拒绝'}[i.status]||i.status)+' · 到期 '+new Date(i.expiresAt).toLocaleString(),

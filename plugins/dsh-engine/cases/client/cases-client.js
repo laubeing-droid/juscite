@@ -29587,6 +29587,7 @@ var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
   ArchivePanel: () => ArchivePanel,
+  CaseAccessPanel: () => CaseAccessPanel,
   CaseApplication: () => CaseApplication,
   ClosingPanel: () => ClosingPanel,
   ContractsTab: () => ContractsTab,
@@ -82799,7 +82800,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           "table",
           { style: { width: "100%", borderCollapse: "collapse" } },
           h22("thead", null, h22("tr", null, ["\u6848\u540D / \u6848\u53F7", "\u59D4\u6258\u4EBA", "\u7A0B\u5E8F / \u673A\u5173", "\u6807\u7684\u989D\uFF08\u5143\uFF09", "\u547D\u4E2D\u8282\u70B9", "\u72B6\u6001", "\u64CD\u4F5C"].map(th))),
-          h22("tbody", null, visible.map((r) => h22("tr", { key: r.id }, td(h22("div", null, h22("strong", { style: { fontWeight: 500 } }, r.title), h22("div", { style: { color: color.muted, marginTop: 4 } }, r.caseNo || "\u5C1A\u65E0\u6848\u53F7"))), td(r.party || "\u5F85\u8865\u5145"), td(h22("div", null, procedures[r.case_type] || "\u5F85\u786E\u8BA4\u7A0B\u5E8F", h22("div", { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames2[r.case_status] || "\u5F85\u786E\u8BA4"), td(button8("\u6253\u5F00", () => run(() => open(r.id)), busy)))))
+          h22("tbody", null, visible.map((r) => h22("tr", { key: r.id }, td(h22("div", null, h22("strong", { style: { fontWeight: 500 } }, r.title), r.accessRole && h22("span", { "data-case-access-badge": r.accessRole, style: { marginLeft: 6, fontSize: 11, padding: "1px 6px", borderRadius: 4, border: "1px solid var(--ds-border)", color: color.muted } }, r.accessInherited ? "\u7EE7\u627F" : r.accessRole), h22("div", { style: { color: color.muted, marginTop: 4 } }, r.caseNo || "\u5C1A\u65E0\u6848\u53F7"))), td(r.party || "\u5F85\u8865\u5145"), td(h22("div", null, procedures[r.case_type] || "\u5F85\u786E\u8BA4\u7A0B\u5E8F", h22("div", { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames2[r.case_status] || "\u5F85\u786E\u8BA4"), td(button8("\u6253\u5F00", () => run(() => open(r.id)), busy)))))
         )),
         h22(
           "div",
@@ -83050,7 +83051,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h22(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h22(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
         h22(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
-        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"], ["team", "\u56E2\u961F\u63A5\u529B"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"], ["access", "\u8BBF\u95EE\u6743\u9650"], ["team", "\u56E2\u961F\u63A5\u529B"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
         tab2 === "factsheet" && h22(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "factsheet" && h22(TrialAnalysisPanel, { key: "trial-analysis-" + selected2.case.id, caseId: selected2.case.id, parties: parties2 }),
         tab2 === "chronology" && h22(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
@@ -83253,6 +83254,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     tab2 === "archive" && h22(CaseArchiveTab, { key: "archive-" + selected2.case.id, caseRow: selected2.case, api: caseRequest, onChanged: () => open(selected2.case.id), busy }),
     /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
     tab2 === "contracts" && h22(ContractsTab, { key: "contracts", api: caseRequest, defaultCaseId: selected2.case.id, busy }),
+    /* P14-W03：访问权限两列面板（左=成员/组，右=当前授权与逐案批量结果）。 */
+    tab2 === "access" && h22(CaseAccessPanel, { key: "access-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
     /* P14-W59：团队 LAN 接力与备注接力子视图。 */
     tab2 === "team" && h22(TeamPanel, { key: "team-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest })
   );
@@ -90056,6 +90059,114 @@ function TeamPanel({ caseId, api: requestApi }) {
           e.targetMemberId === status.memberId && (e.state === "pending" || e.state === "applied") && button8("\u64A4\u9500", () => run(() => call("/team/edits/apply", { action: "revert", editId: e.id }), "\u5907\u6CE8\u5DF2\u64A4\u9500"), busy),
           e.targetMemberId === status.memberId && e.state === "applied" && button8("\u8F6C\u4E3A\u672C\u6848\u7B14\u8BB0", () => run(() => call("/team/edits/apply", { action: "convert_to_note", editId: e.id }), "\u5DF2\u663E\u5F0F\u8F6C\u4E3A\u672C\u6848\u5DE5\u4F5C\u7B14\u8BB0\uFF08\u4FDD\u4F5C\u8005\u6765\u6E90\uFF09"), busy)
         )))
+      )
+    )
+  );
+}
+function CaseAccessPanel({ caseId, api: requestApi }) {
+  const [perm, setPerm] = useState22(null);
+  const [principalId, setPrincipalId] = useState22("");
+  const [role, setRole] = useState22("viewer");
+  const [batchIds, setBatchIds] = useState22(caseId || "");
+  const [batchResults, setBatchResults] = useState22([]);
+  const [busy, setBusy] = useState22(false);
+  const [error, setError] = useState22("");
+  const [notice2, setNotice] = useState22("");
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await requestApi("/permissions/list?caseId=" + encodeURIComponent(caseId));
+      setPerm(res);
+    } catch (e) {
+      setError(e.message || "\u52A0\u8F7D\u6743\u9650\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect19(() => {
+    if (caseId) load();
+  }, [caseId]);
+  const submitBatch = async (remove2) => {
+    const ids = batchIds.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+    if (!ids.length || !principalId.trim()) {
+      setError("\u8BF7\u8F93\u5165\u4E3B\u4F53 ID \u4E0E\u76EE\u6807\u6848\u4EF6 ID");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const items = ids.map((id2) => ({ caseId: id2, principalId: principalId.trim(), ...remove2 ? { remove: true } : { role } }));
+      const res = await requestApi("/permissions/batch", { items });
+      setBatchResults(res.results || []);
+      setNotice(`\u6279\u91CF\u5B8C\u6210\uFF1A\u6210\u529F ${res.succeeded ?? 0}\uFF0C\u5931\u8D25 ${res.failed ?? 0}`);
+      await load();
+    } catch (e) {
+      setError(e.message || "\u6279\u91CF\u6388\u6743\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h22(
+    "section",
+    { "data-case-access-panel": true, "aria-label": "\u8BBF\u95EE\u6743\u9650", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "12px 0" } },
+    h22(
+      "div",
+      { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 } },
+      h22("h3", { style: { margin: 0, fontSize: 14 } }, "\u8BBF\u95EE\u6743\u9650\uFF08\u6240\u6709\u8005 / \u6388\u6743\u4EBA / \u6279\u91CF\u9010\u6848\uFF09"),
+      button8("\u5237\u65B0", load, busy)
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status", style: { color: color.muted } }, notice2),
+    h22(
+      "div",
+      { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 } },
+      h22(
+        "div",
+        { "data-access-col-subjects": true },
+        h22("strong", null, "\u6210\u5458 / \u7EC4\u6388\u6743\u8F93\u5165"),
+        h22(
+          "div",
+          { style: { display: "grid", gap: 8, marginTop: 8 } },
+          h22("input", { "aria-label": "\u6388\u6743\u4E3B\u4F53 ID", placeholder: "principalId \u6216 groupId", value: principalId, onChange: (e) => setPrincipalId(e.target.value), style: control2 }),
+          h22(
+            "select",
+            { "aria-label": "\u6848\u4EF6\u6743\u9650\u89D2\u8272", value: role, onChange: (e) => setRole(e.target.value), style: control2 },
+            [["viewer", "viewer\uFF08\u53EA\u8BFB\uFF09"], ["assistant", "assistant\uFF08\u534F\u529E\uFF09"], ["reviewer", "reviewer\uFF08\u5BA1\u6821\uFF09"], ["owner", "owner\uFF08\u6240\u6709\u8005\uFF09"]].map(([k, l]) => h22("option", { key: k, value: k }, l))
+          ),
+          h22("textarea", { "aria-label": "\u6279\u91CF\u6848\u4EF6 ID", placeholder: "\u591A\u4E2A caseId \u7528\u9017\u53F7\u6216\u6362\u884C\u5206\u9694", value: batchIds, onChange: (e) => setBatchIds(e.target.value), style: { ...control2, minHeight: 54 } }),
+          h22(
+            "div",
+            { style: { display: "flex", gap: 8 } },
+            button8("\u6388\u6743/\u66F4\u65B0", () => submitBatch(false), busy),
+            button8("\u64A4\u9500", () => submitBatch(true), busy)
+          )
+        )
+      ),
+      h22(
+        "div",
+        { "data-access-col-grants": true },
+        h22("strong", null, `\u5F53\u524D\u6388\u6743\uFF08\u6240\u6709\u8005\uFF1A${perm?.owner?.principal ?? "\u672A\u767B\u8BB0"}\uFF09`),
+        perm?.grants?.length ? h22(
+          "ul",
+          { style: { paddingLeft: 18, margin: "8px 0" } },
+          perm.grants.map((g) => h22("li", { key: g.principal, "data-grant-role": g.role }, `${g.principal} \xB7 ${g.role}${g.inherited ? "\uFF08\u7EE7\u627F\u53EA\u8BFB\uFF09" : ""}`))
+        ) : h22("p", { style: { color: color.muted } }, "\u6682\u65E0\u767B\u8BB0\u6388\u6743\uFF08\u5355\u673A\u6A21\u5F0F\u6216\u672A\u914D\u7F6E\u56E2\u961F\uFF09\u3002"),
+        batchResults.length > 0 && h22(
+          "div",
+          { "data-batch-results": true, style: { marginTop: 8, borderTop: "1px dashed var(--ds-border)", paddingTop: 8 } },
+          h22("strong", { style: { fontSize: 12 } }, "\u9010\u6848\u6279\u91CF\u7ED3\u679C"),
+          h22(
+            "ul",
+            { style: { paddingLeft: 18, margin: "4px 0" } },
+            batchResults.map((r, i) => h22(
+              "li",
+              { key: `${r.caseId}-${i}`, "data-batch-ok": r.ok ? "true" : "false" },
+              `${r.caseId} \xB7 ${r.ok ? "\u6210\u529F (" + r.action + ")" : "\u5931\u8D25\uFF1A" + (r.code || "") + " " + (r.error || "")}`
+            ))
+          )
+        )
       )
     )
   );

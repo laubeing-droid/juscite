@@ -4461,9 +4461,47 @@ export function apply(ctx, config) {
     }
     return found
   }
+  // P14-W03: loopback team authorization check (fail-closed when team mode is active or status unconfirmed).
+  async function teamAuthorize(action, documentId, { timeoutMs = 5000 } = {}) {
+    const teamActive = process.env.JUSCITE_TEAM_MODE === '1'
+    const base = str(process.env.JUSCITE_RUNTIME_URL)
+    if (base === '') {
+      if (teamActive) throw docsErrorNamed('团队授权地址不可用，拒绝越权', 403, 'team_authorize_unavailable')
+      return { configured: false, allowed: true }
+    }
+    const headers = new Headers(ctx.connection?.requestHeaders?.() ?? {})
+    if (!headers.get('cookie') && teamActive) {
+      throw docsErrorNamed('缺少团队身份凭据', 403, 'no_permission')
+    }
+    const token = str(process.env.JUSCITE_RUNTIME_TOKEN)
+    if (token !== '') headers.set('authorization', `Bearer ${token}`)
+    const query = new URLSearchParams({ action, kind: 'document', resourceId: String(documentId ?? '') })
+    let response
+    try {
+      response = await fetch(`${base}/v1/dsh/plugin-api/api/juscite-workspace/team/authorize`, {
+        method: 'POST',
+        headers: { ...Object.fromEntries(headers.entries()), 'content-type': 'application/json' },
+        body: JSON.stringify({ action, kind: 'document', resourceId: String(documentId ?? '') }),
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+    } catch {
+      if (teamActive) throw docsErrorNamed('团队授权服务不可达或超时，拒绝写入', 403, 'team_authorize_unavailable')
+      throw docsErrorNamed('无法确认团队授权状态，拒绝操作', 403, 'team_authorize_unavailable')
+    }
+    const payload = await response.json().catch(() => ({}))
+    if (response.status === 404 && payload?.code === 'team_not_configured' && !teamActive) {
+      return { configured: false, allowed: true }
+    }
+    if (!response.ok || payload?.allowed !== true) {
+      const status = response.status === 404 && payload?.reason === 'not-found' ? 404 : 403
+      throw docsErrorNamed(String(payload?.code ?? payload?.reason ?? '无权执行此操作'), status, String(payload?.code ?? 'no_permission'))
+    }
+    return { configured: true, allowed: true, role: payload.role }
+  }
   async function updateGoverned(id,patch,signal){
     if(governance.team()||governance.managed(id)){
       const a=await governance.authorize(id,'edit',signal)
+      if(governance.team()&&!governance.managed(id)) await teamAuthorize('write',id)
       if(governance.role(id,a)!=='owner'){
         if(!Number.isSafeInteger(patch.expected_revision)||Object.keys(patch).some(k=>!['content','title','expected_revision','note'].includes(k)))throw docsError('成员须指定版本且仅可修改正文或标题',403)
       }
@@ -6332,6 +6370,10 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents/delete', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
+    if (process.env.JUSCITE_TEAM_MODE === '1') {
+      await governance.authorize(body.id, 'manage', request.signal)
+      governance.unlocked(body.id)
+    }
     return json(docs.deleteDocument(body.id))
   })
   governance.route('/versions/rename',['POST'],'edit',(id,a,q)=>{
@@ -6391,6 +6433,10 @@ export function apply(ctx, config) {
     if(body.expected_revision!==undefined&&body.expectedRevision!==undefined&&body.expectedRevision!==body.expected_revision)
       throw docsError('恢复版本条件不一致',409)
     const expected=body.expected_revision!==undefined?body.expected_revision:body.expectedRevision
+    if (process.env.JUSCITE_TEAM_MODE === '1') {
+      await governance.authorize(body.id, 'edit', request.signal)
+      governance.unlocked(body.id)
+    }
     return json({ ok: true, document: docs.restoreVersion(body.id, body.version_id ?? body.versionId,expected) })
   })
   apiRoute('/documents/trash', ['GET', 'HEAD'], async (request) => {
@@ -6404,10 +6450,12 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents/restore', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
+    if (process.env.JUSCITE_TEAM_MODE === '1') await governance.authorize(body.id, 'manage', request.signal)
     return json({ ok: true, document: docs.restoreDocument(body.id) })
   })
   apiRoute('/documents/purge', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
+    if (process.env.JUSCITE_TEAM_MODE === '1') await governance.authorize(body.id, 'manage', request.signal)
     const existing = docs.getDocument(body.id, { includeDeleted: true })
     if (existing.deleted_at === '') return json({ ok: false, error: '文书还在文书库，先移入回收站' }, 400)
     return json(docs.purgeDocument(body.id))

@@ -3627,7 +3627,7 @@
         trashRows === null ? h(React.Fragment, null,
         h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
           h('thead', null, h('tr', null, ['案名 / 案号', '委托人', '程序 / 机关', '标的额（元）', '命中节点', '状态', '操作'].map(th))),
-          h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
+          h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), r.accessRole && h('span', { 'data-case-access-badge': r.accessRole, style: { marginLeft: 6, fontSize: 11, padding: '1px 6px', borderRadius: 4, border: '1px solid var(--ds-border)', color: color.muted } }, r.accessInherited ? '继承' : r.accessRole), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
         h('div', { 'data-cases-pagination': true, style: { display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0' } },
           button('上一页', () => setPage((p) => Math.max(1, p - 1)), busy || page <= 1, { 'data-page-prev': true }),
           h('span', { 'data-page-info': true }, `页 ${page}／共 ${totalPages} 页（${listTotal} 件）`),
@@ -3755,7 +3755,7 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账'],['team','团队接力']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账'],['access','访问权限'],['team','团队接力']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'factsheet' && h(TrialAnalysisPanel, { key: 'trial-analysis-' + selected.case.id, caseId: selected.case.id, parties }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
@@ -3827,6 +3827,8 @@
           tab === 'archive' && h(CaseArchiveTab, { key: 'archive-' + selected.case.id, caseRow: selected.case, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
           /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
           tab === 'contracts' && h(ContractsTab, { key: 'contracts', api: caseRequest, defaultCaseId: selected.case.id, busy }),
+          /* P14-W03：访问权限两列面板（左=成员/组，右=当前授权与逐案批量结果）。 */
+          tab === 'access' && h(CaseAccessPanel, { key: 'access-' + selected.case.id, caseId: selected.case.id, api: caseRequest }),
           /* P14-W59：团队 LAN 接力与备注接力子视图。 */
           tab === 'team' && h(TeamPanel, { key: 'team-' + selected.case.id, caseId: selected.case.id, api: caseRequest }))
   }
@@ -6964,4 +6966,62 @@
                 e.targetMemberId === status.memberId && e.state === 'applied' &&
                   button('转为本案笔记', () => run(() => call('/team/edits/apply', { action: 'convert_to_note', editId: e.id }), '已显式转为本案工作笔记（保作者来源）'), busy)))))))
   }
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel }
+  /* P14-W03 (A0563): 案件访问权限两列面板与批量授权结果。 */
+  function CaseAccessPanel({ caseId, api: requestApi }) {
+    const [perm, setPerm] = useState(null)
+    const [principalId, setPrincipalId] = useState('')
+    const [role, setRole] = useState('viewer')
+    const [batchIds, setBatchIds] = useState(caseId || '')
+    const [batchResults, setBatchResults] = useState([])
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const load = async () => {
+      setBusy(true); setError('')
+      try {
+        const res = await requestApi('/permissions/list?caseId=' + encodeURIComponent(caseId))
+        setPerm(res)
+      } catch (e) { setError(e.message || '加载权限失败') } finally { setBusy(false) }
+    }
+    useEffect(() => { if (caseId) load() }, [caseId])
+    const submitBatch = async (remove) => {
+      const ids = batchIds.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
+      if (!ids.length || !principalId.trim()) { setError('请输入主体 ID 与目标案件 ID'); return }
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const items = ids.map((id) => ({ caseId: id, principalId: principalId.trim(), ...(remove ? { remove: true } : { role }) }))
+        const res = await requestApi('/permissions/batch', { items })
+        setBatchResults(res.results || [])
+        setNotice(`批量完成：成功 ${res.succeeded ?? 0}，失败 ${res.failed ?? 0}`)
+        await load()
+      } catch (e) { setError(e.message || '批量授权失败') } finally { setBusy(false) }
+    }
+    return h('section', { 'data-case-access-panel': true, 'aria-label': '访问权限', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '12px 0' } },
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
+        h('h3', { style: { margin: 0, fontSize: 14 } }, '访问权限（所有者 / 授权人 / 批量逐案）'),
+        button('刷新', load, busy)),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status', style: { color: color.muted } }, notice),
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 14 } },
+        h('div', { 'data-access-col-subjects': true },
+          h('strong', null, '成员 / 组授权输入'),
+          h('div', { style: { display: 'grid', gap: 8, marginTop: 8 } },
+            h('input', { 'aria-label': '授权主体 ID', placeholder: 'principalId 或 groupId', value: principalId, onChange: (e) => setPrincipalId(e.target.value), style: control }),
+            h('select', { 'aria-label': '案件权限角色', value: role, onChange: (e) => setRole(e.target.value), style: control },
+              [['viewer', 'viewer（只读）'], ['assistant', 'assistant（协办）'], ['reviewer', 'reviewer（审校）'], ['owner', 'owner（所有者）']].map(([k, l]) => h('option', { key: k, value: k }, l))),
+            h('textarea', { 'aria-label': '批量案件 ID', placeholder: '多个 caseId 用逗号或换行分隔', value: batchIds, onChange: (e) => setBatchIds(e.target.value), style: { ...control, minHeight: 54 } }),
+            h('div', { style: { display: 'flex', gap: 8 } },
+              button('授权/更新', () => submitBatch(false), busy),
+              button('撤销', () => submitBatch(true), busy)))),
+        h('div', { 'data-access-col-grants': true },
+          h('strong', null, `当前授权（所有者：${perm?.owner?.principal ?? '未登记'}）`),
+          perm?.grants?.length ? h('ul', { style: { paddingLeft: 18, margin: '8px 0' } },
+            perm.grants.map((g) => h('li', { key: g.principal, 'data-grant-role': g.role }, `${g.principal} · ${g.role}${g.inherited ? '（继承只读）' : ''}`)))
+            : h('p', { style: { color: color.muted } }, '暂无登记授权（单机模式或未配置团队）。'),
+          batchResults.length > 0 && h('div', { 'data-batch-results': true, style: { marginTop: 8, borderTop: '1px dashed var(--ds-border)', paddingTop: 8 } },
+            h('strong', { style: { fontSize: 12 } }, '逐案批量结果'),
+            h('ul', { style: { paddingLeft: 18, margin: '4px 0' } },
+              batchResults.map((r, i) => h('li', { key: `${r.caseId}-${i}`, 'data-batch-ok': r.ok ? 'true' : 'false' },
+                `${r.caseId} · ${r.ok ? '成功 (' + r.action + ')' : '失败：' + (r.code || '') + ' ' + (r.error || '')}`)))))))
+  }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel }

@@ -3644,13 +3644,22 @@ section('P14-W14','文书复核、节点审批和文书成员治理',async()=>{
     assert.equal(history.status,'approved')
     assert.ok(history.logs.filter(l=>l.instance_id===instanceId).every(l=>l.document_revision===1&&l.identity_basis==='team'))
     user='lawyer'
-    const stale=await start()
+    const pendingId=await start()
     user='writer'
     const update=()=>request('/documents/update',{id,expected_revision:revision,content:'liability 新版'+revision})
     db.prepare('INSERT INTO docx_locks VALUES(?,?,?)').run(id,'律师','2026')
     assert.equal((await update()).status,423)
     db.prepare('DELETE FROM docx_locks WHERE document_id=?').run(id)
+    // 主审改口 2026-12-14：解锁 DOCX 但审批仍 pending 时继续 423，版本不变；取消审批后原作者更新 200。
+    assert.equal((await update()).status,423)
+    assert.equal((await read('approvals/instances')).revision,revision)
+    user='lawyer'
+    await post(decide,{instanceId:pendingId,instanceRevision:1,decision:'cancel'})
+    user='writer'
     assert.equal((await update()).status,200);revision++
+    // 另起实例直接合成库注入旧版并发冲突，保留 approval_conflict 与 needs_review。
+    const stale='stale-'+revision
+    db.prepare("INSERT INTO approval_instances VALUES(?,?,?,?,0,'pending',?,?,1,?,?)").run(stale,flowId,id,revision-1,1,'lawyer',JSON.stringify([{name:'Draft',approvers:['a','b']}]),'req-'+stale)
     user='a'
     await error(decide,{...step(1),instanceId:stale},'approval_conflict')
     assert.equal((await read('approvals/instances')).status,'needs_review')
@@ -7566,5 +7575,278 @@ section('P14-W06', '外部身份接入：多提供方 SSO、社交登录与资�
     await new Promise(resolve => server.close(resolve))
     rmSync(tempRoot, { recursive: true, force: true })
     await rig.close()
+  }
+})
+
+section('P14-W03', '协作权限矩阵：文书角色动作锁、继承授权、行级过滤与成员名册', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { requestCredentials } = await import('../runtime/dist/server/request-context.js')
+  const http = await import('node:http')
+
+  const priorTeam = process.env.JUSCITE_TEAM_MODE
+  const priorRuntimeUrl = process.env.JUSCITE_RUNTIME_URL
+  const priorRuntimeToken = process.env.JUSCITE_RUNTIME_TOKEN
+  const teamDir = mkdtempSync(join(tmpdir(), 'p14w03-team-'))
+
+  // 1. Verify Prism upstream files + AGPL-3.0 LICENSE verbatim (never relabeled MIT)
+  const prismDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/prism')
+  assert.ok(existsSync(join(prismDir, 'access.matrix.js')), 'missing prism access.matrix.js')
+  assert.ok(existsSync(join(prismDir, 'LICENSE.txt')), 'missing prism LICENSE.txt')
+  assert.ok(existsSync(join(prismDir, 'SOURCE.md')), 'missing prism SOURCE.md')
+  assert.match(readFileSync(join(prismDir, 'LICENSE.txt'), 'utf8'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
+  assert.match(readFileSync(join(prismDir, 'SOURCE.md'), 'utf8'), /AGPL-3\.0/)
+
+  // 2. Direct Prism matrix verification (owner/drafter/reviewer/approver/viewer + locks + system asset + 404 same-shape)
+  const matrix = await import('../plugins/dsh-engine/workspace/upstream/prism/access.matrix.js')
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'DRAFT' }, 'update_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'admin', source: 'direct', documentLifecycle: 'DRAFT' }, 'update_document'), false)
+  assert.equal(matrix.accessDenialReason({ role: 'editor' }, { resource: { kind: 'document' }, action: 'update_document' }), 'not-found')
+  assert.equal(matrix.accessDenialReason({ role: 'viewer' }, { resource: { kind: 'document' }, action: 'edit_document' }), 'forbidden')
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'DRAFTER', documentLifecycle: 'DRAFT' }, 'edit_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'DRAFTER', documentLifecycle: 'DRAFT' }, 'approve_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'REVIEWER', documentLifecycle: 'DRAFT' }, 'prism_risk_scan'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'REVIEWER', documentLifecycle: 'DRAFT' }, 'edit_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'APPROVER', documentLifecycle: 'DRAFT' }, 'approve_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'APPROVER', documentLifecycle: 'DRAFT' }, 'edit_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'viewer', source: 'direct', documentLifecycle: 'DRAFT' }, 'read_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'viewer', source: 'direct', documentLifecycle: 'DRAFT' }, 'export_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'viewer', source: 'direct', documentLifecycle: 'DRAFT' }, 'edit_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'FINALIZED' }, 'edit_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'FINALIZED' }, 'read_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'FINALIZED' }, 'export_document'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'PENDING_APPROVAL' }, 'edit_document'), false)
+  assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'PENDING_APPROVAL' }, 'read_document'), true)
+  assert.equal(matrix.accessAllows({ role: 'owner', source: 'system' }, { resource: { kind: 'template' }, action: 'read' }), true)
+  assert.equal(matrix.accessAllows({ role: 'owner', source: 'system' }, { resource: { kind: 'template' }, action: 'clone' }), true)
+  assert.equal(matrix.accessAllows({ role: 'owner', source: 'system' }, { resource: { kind: 'template' }, action: 'delete' }), false)
+  assert.equal(matrix.accessAllows({ role: 'owner', source: 'system' }, { resource: { kind: 'workflow' }, action: 'edit' }), false)
+
+  // 3. Direct team-access service tests (A0124 3-way, email norm, parent revocation, A0040 3-state roster, audit persistence)
+  const { createTeamAccessService, normalizeEmail } = await import('../plugins/dsh-engine/workspace/team-access.js')
+  assert.equal(normalizeEmail('  Alice@Example.INVALID  '), 'alice@example.invalid')
+  let teamSvc = createTeamAccessService({ dataDir: teamDir })
+  const ownerSess = { principalId: 'u_owner', username: 'owner', localOwner: true, stepUp: true }
+  const { organizationId } = teamSvc.dispatch('enable', 'POST', { email: '  Owner@Synth.Invalid ' }, ownerSess)
+  assert.ok(organizationId)
+  // Register Alice (with display name) and Bob (empty displayName -> should fallback to email!)
+  teamSvc.dispatch('members', 'POST', { action: 'register', displayName: 'Alice Zhang', email: 'Alice@Synth.Invalid', role: 'member' }, ownerSess, { id: 'u_alice', username: 'alice', email: 'alice@synth.invalid' })
+  const dbTeam = teamSvc.securityConnection()
+  dbTeam.prepare('INSERT INTO principals VALUES(?,?,?,NULL,?)').run('u_bob', '', 'bob@synth.invalid', Date.now())
+  dbTeam.prepare("INSERT INTO memberships VALUES('u_bob','member')").run()
+  // Create pending invite for unregistered email (must appear ONLY in pendingInvites, never in members)
+  teamSvc.dispatch('invites', 'POST', { action: 'create', email: '  Pending@Synth.Invalid ', role: 'member' }, ownerSess)
+  // Create group and add Alice
+  const { id: grpId } = teamSvc.dispatch('groups', 'POST', { action: 'create', name: '合议组' }, ownerSess)
+  teamSvc.dispatch('groups', 'POST', { action: 'add', groupId: grpId, principalId: 'u_alice' }, ownerSess)
+  // Register 3 resources: case_p (project), doc_owned (personal), doc_direct (direct share), doc_child (inherited from case_p)
+  teamSvc.dispatch('grants', 'POST', { action: 'register', kind: 'case', resourceId: 'case_p' }, ownerSess)
+  teamSvc.dispatch('grants', 'POST', { action: 'register', kind: 'document', resourceId: 'doc_owned' }, ownerSess)
+  teamSvc.dispatch('grants', 'POST', { action: 'register', kind: 'document', resourceId: 'doc_direct' }, ownerSess)
+  teamSvc.dispatch('grants', 'POST', { action: 'register', kind: 'document', resourceId: 'doc_child', caseId: 'case_p' }, ownerSess)
+  teamSvc.dispatch('grants', 'POST', { action: 'grant', kind: 'document', resourceId: 'doc_direct', email: '  ALICE@synth.invalid ', role: 'editor' }, ownerSess)
+  teamSvc.dispatch('grants', 'POST', { action: 'grant', kind: 'case', resourceId: 'case_p', principalId: grpId, role: 'viewer' }, ownerSess)
+
+  const aliceSess = { principalId: 'u_alice', username: 'alice' }
+  const bobSess = { principalId: 'u_bob', username: 'bob' }
+  // 3-way read check for Alice: direct + inherited (via group on case_p), NOT doc_owned
+  const aliceDocs = teamSvc.dispatch('authorize', 'POST', { kind: 'document', action: 'list' }, aliceSess)
+  assert.deepEqual(aliceDocs.authorizedResourceIds.sort(), ['doc_child', 'doc_direct'])
+  // Owner sees all 3 documents
+  const ownerDocs = teamSvc.dispatch('authorize', 'POST', { kind: 'document', action: 'list' }, ownerSess)
+  assert.deepEqual(ownerDocs.authorizedResourceIds.sort(), ['doc_child', 'doc_direct', 'doc_owned'])
+  // Document filter intersection
+  const filteredDocs = teamSvc.dispatch('authorize', 'POST', { kind: 'document', action: 'list', documentIds: ['doc_direct', 'doc_owned'] }, aliceSess)
+  assert.deepEqual(filteredDocs.authorizedResourceIds, ['doc_direct'])
+  // Pending & finalized lock enforcement through authorize route
+  assert.equal(teamSvc.dispatch('authorize', 'POST', { kind: 'document', resourceId: 'doc_direct', action: 'edit_document', documentLifecycle: 'PENDING_APPROVAL' }, aliceSess).allowed, false)
+  assert.equal(teamSvc.dispatch('authorize', 'POST', { kind: 'document', resourceId: 'doc_direct', action: 'edit_document', documentLifecycle: 'FINALIZED' }, aliceSess).allowed, false)
+  assert.equal(teamSvc.dispatch('authorize', 'POST', { kind: 'document', resourceId: 'doc_direct', action: 'read_document', documentLifecycle: 'FINALIZED' }, aliceSess).allowed, true)
+  // System asset readonly
+  teamSvc.dispatch('grants', 'POST', { action: 'register', kind: 'skill', resourceId: 'sys_skill' }, ownerSess)
+  assert.equal(teamSvc.dispatch('authorize', 'POST', { kind: 'skill', resourceId: 'sys_skill', action: 'edit', source: 'system' }, ownerSess).allowed, false)
+  assert.equal(teamSvc.dispatch('authorize', 'POST', { kind: 'skill', resourceId: 'sys_skill', action: 'read', source: 'system' }, ownerSess).allowed, true)
+  // Strict owner 404 same-shape
+  const updDeny = teamSvc.dispatch('authorize', 'POST', { kind: 'document', resourceId: 'doc_direct', action: 'update_document' }, aliceSess)
+  assert.equal(updDeny.allowed, false)
+  assert.equal(updDeny.reason, 'not-found')
+  // Revoke parent case_p grant -> doc_child immediately denied!
+  teamSvc.dispatch('grants', 'POST', { action: 'revoke', kind: 'case', resourceId: 'case_p', principalId: grpId }, ownerSess)
+  assert.deepEqual(teamSvc.dispatch('authorize', 'POST', { kind: 'document', action: 'list' }, aliceSess).authorizedResourceIds, ['doc_direct'])
+  // Roster 3-state check: owner, member (with Bob email fallback), pendingInvites (unregistered email ONLY in pendingInvites)
+  const orgRoster = teamSvc.dispatch('roster', 'GET', {}, ownerSess)
+  assert.equal(orgRoster.owner.emailNorm, 'owner@synth.invalid')
+  assert.ok(orgRoster.members.some(m => m.principalId === 'u_alice' && m.status === 'member' && m.displayLabel === 'Alice Zhang'))
+  assert.ok(orgRoster.members.some(m => m.principalId === 'u_bob' && m.status === 'member' && m.displayLabel === 'bob@synth.invalid'))
+  assert.equal(orgRoster.members.some(m => m.emailNorm === 'pending@synth.invalid'), false)
+  assert.ok(orgRoster.pendingInvites.some(i => i.emailNorm === 'pending@synth.invalid' && i.status === 'pending_invite'))
+  // Non-member roster request on private resource -> 404 same-shape
+  assert.throws(() => teamSvc.dispatch('roster', 'GET', { kind: 'document', resourceId: 'doc_owned' }, bobSess), e => e.status === 404)
+  // Rename & demote reflected immediately
+  dbTeam.prepare('UPDATE principals SET displayName=? WHERE id=?').run('Alice Renamed', 'u_alice')
+  const rosterAfter = teamSvc.dispatch('roster', 'GET', {}, ownerSess)
+  assert.equal(rosterAfter.members.find(m => m.principalId === 'u_alice').displayLabel, 'Alice Renamed')
+  // Restart recovery: audit denial reason persists across close & reopen
+  teamSvc.close()
+  teamSvc = createTeamAccessService({ dataDir: teamDir })
+  const auditEvents = teamSvc.dispatch('audit', 'GET', {}, ownerSess).events
+  assert.ok(auditEvents.some(e => e.action === 'authorize' && e.result === 'denied' && String(e.after).includes('not-found')))
+  teamSvc.close()
+
+  // 4. Full multi-plugin rig: unconfigured single-machine + team mode cross-DB case_risk rejection + batch 10 cases + knowledge fail-closed + client bundles
+  const { sendDshPluginResponse, sendJson } = await import('../runtime/dist/server/http-server.js')
+  let teamMockMode = 'unconfigured'
+  let mockActor = 'owner1'
+  const teamExtra = async (req, res, url, host) => {
+    const path = url.pathname.replace('/v1/dsh/plugin-api', '')
+    const isTeam = path.startsWith('/api/juscite-workspace/team/')
+    const isCasesTeam = process.env.JUSCITE_TEAM_MODE === '1' && path.startsWith('/api/juscite-cases/')
+    const isKnowledgeTeam = process.env.JUSCITE_TEAM_MODE === '1' && path.startsWith('/api/juscite-knowledge/')
+    if (!isTeam && !isCasesTeam && !isKnowledgeTeam) return false
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const bodyBuf = Buffer.concat(chunks)
+    if (isTeam) {
+      const body = bodyBuf.length ? JSON.parse(bodyBuf.toString('utf8')) : {}
+      if (teamMockMode === 'timeout') { res.destroy(); return true }
+      if (teamMockMode === 'unconfigured') {
+        sendJson(res, 404, { ok: false, code: 'team_not_configured' })
+        return true
+      }
+      if (path.endsWith('/team/prefs')) {
+        sendJson(res, 200, { ok: true, principalId: mockActor, organizationId: 'org1', role: mockActor === 'owner1' ? 'owner' : 'member', stepUp: true })
+        return true
+      }
+      if (path.endsWith('/team/grants')) {
+        if (body.resourceId === 'case_sync_fail') {
+          sendJson(res, 403, { ok: false, code: 'team_forbidden' })
+          return true
+        }
+        sendJson(res, 200, { ok: true })
+        return true
+      }
+      if (path.endsWith('/team/authorize')) {
+        if (body.action === 'list') {
+          sendJson(res, 200, { ok: true, authorizedResourceIds: mockActor === 'owner1' ? ['doc_ok'] : [] })
+        } else {
+          sendJson(res, 200, { ok: true, allowed: true, principalId: mockActor, role: 'owner' })
+        }
+        return true
+      }
+      sendJson(res, 404, { ok: false, code: 'not_found' })
+      return true
+    }
+    if (isCasesTeam || isKnowledgeTeam) {
+      const route = host().connectionFetchResolve(path)
+      if (!route) return false
+      const cookie = req.headers.cookie || ('actor=' + mockActor)
+      const response = await requestCredentials.run({ cookie }, () => route.fetch(new Request(url.href, {
+        method: req.method,
+        ...(bodyBuf.length ? { body: bodyBuf, headers: { 'content-type': 'application/json', cookie } } : { headers: { cookie } }),
+      })))
+      await sendDshPluginResponse(res, response)
+      return true
+    }
+    return false
+  }
+  let rig
+  try {
+    // 4a. Unconfigured single-machine mode
+    delete process.env.JUSCITE_TEAM_MODE
+    rig = await absorbRig({ plugins: ['cases', 'docs', 'knowledge', 'workspace'], extra: teamExtra })
+    const docCreate = await rig.api('/documents/create', { title: '单机文书', content: 'body' }, 'docs')
+    assert.ok(docCreate.document.id)
+    const oldRisk = await rig.request('/cases/risk?id=nonexistent', undefined, 'cases')
+    assert.equal(oldRisk.status, 404)
+    await rig.close()
+
+    // 4b. Team mode enabled
+    process.env.JUSCITE_TEAM_MODE = '1'
+    teamMockMode = 'enabled'
+    rig = await absorbRig({ plugins: ['cases', 'docs', 'knowledge', 'workspace'], extra: teamExtra })
+    const regDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    for (let i = 1; i <= 10; i++) {
+      const cid = `case_b_${i}`
+      regDb.prepare("INSERT OR IGNORE INTO cases (id,title,party,case_no,owner,case_type,case_status,amount_cents,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,'civil_first','active',0,'2026-01-01','2026-01-01','')").run(cid, `Case ${i}`, 'Synth', '', 'owner1')
+      regDb.prepare('INSERT OR REPLACE INTO case_organizations VALUES(?,?)').run(cid, 'org1')
+      regDb.prepare('INSERT OR REPLACE INTO case_grants VALUES(?,?,?,?,NULL,1)').run(cid, 'owner1', i === 9 ? 'viewer' : 'owner', 'owner1')
+    }
+    // Inject real SQLite write failure on case_b_10 via trigger (must leave zero half-writes)
+    regDb.exec("CREATE TRIGGER fail_case_b_10 BEFORE INSERT ON case_grants WHEN NEW.case_id='case_b_10' BEGIN SELECT RAISE(ABORT, 'injected_write_fail'); END;")
+
+    // Cross-DB case_risk rejection (both same-ID & different-ID)
+    const riskSame = await requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/cases/risk?id=case_b_1', undefined, 'cases'))
+    assert.equal(riskSame.status, 403)
+    assert.equal(riskSame.body.code, 'case_risk_team_unavailable')
+    const riskDiff = await requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/cases/risk?id=other_id', undefined, 'cases'))
+    assert.equal(riskDiff.status, 403)
+    assert.equal(riskDiff.body.code, 'case_risk_team_unavailable')
+    await assert.rejects(
+      () => requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.tool('case_risk', { case_id: 'case_b_1' }, 'juscite.bridge.juscite-cases')),
+      err => /case_risk|团队模式/.test(String(err.message)),
+    )
+
+    // Positive authorized registry list (excludes viewer-only? owner1 has all 10; switch to other user with 0 grants -> 0 count, no private leak)
+    const listOwner = await requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/cases', undefined, 'cases'))
+    assert.equal(listOwner.status, 200)
+    assert.equal(listOwner.body.cases.length, 10)
+    mockActor = 'outsider'
+    const listOutsider = await requestCredentials.run({ cookie: 'actor=outsider' }, () => rig.request('/cases', undefined, 'cases'))
+    assert.equal(listOutsider.status, 200)
+    assert.equal(listOutsider.body.cases.length, 0)
+    mockActor = 'owner1'
+
+    // Batch 10 cases: case_b_9 (no manage -> forbidden), case_b_10 (trigger fail -> write_failed), 8 succeed
+    const batchItems = Array.from({ length: 10 }, (_, idx) => ({ caseId: `case_b_${idx + 1}`, principalId: 'u_alice', role: 'viewer' }))
+    const batchRes = await requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/permissions/batch', { items: batchItems }, 'cases'))
+    assert.equal(batchRes.status, 200)
+    assert.equal(batchRes.body.ok, false)
+    assert.equal(batchRes.body.succeeded, 8)
+    assert.equal(batchRes.body.failed, 2)
+    assert.equal(batchRes.body.results.find(r => r.caseId === 'case_b_9').ok, false)
+    assert.equal(batchRes.body.results.find(r => r.caseId === 'case_b_9').code, 'forbidden')
+    assert.equal(batchRes.body.results.find(r => r.caseId === 'case_b_10').ok, false)
+    // Verify case_b_10 has zero half-written row for u_alice
+    assert.equal(regDb.prepare("SELECT count(*) n FROM case_grants WHERE case_id='case_b_10' AND principal='u_alice'").get().n, 0)
+    // Concurrent batch + single grant (BEGIN IMMEDIATE)
+    const [r1, r2] = await Promise.all([
+      requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/permissions/batch', { items: [{ caseId: 'case_b_1', principalId: 'u_bob', role: 'viewer' }] }, 'cases')),
+      requestCredentials.run({ cookie: 'actor=owner1' }, () => rig.request('/permissions/batch', { items: [{ caseId: 'case_b_2', principalId: 'u_bob', role: 'assistant' }] }, 'cases')),
+    ])
+    assert.equal(r1.body.ok, true)
+    assert.equal(r2.body.ok, true)
+    regDb.close()
+
+    // Knowledge search: team timeout -> fail-closed 403; outsider empty list -> ready_no_hits
+    mockActor = 'outsider'
+    const ksEmptyRes = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-knowledge/search`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'actor=outsider' }, body: JSON.stringify({ query: '合同' }),
+    })
+    assert.equal(ksEmptyRes.status, 200)
+    assert.equal((await ksEmptyRes.json()).state, 'ready_no_hits')
+    teamMockMode = 'timeout'
+    const ksFailClosedRes = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-knowledge/search`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: 'actor=owner1' }, body: JSON.stringify({ query: '合同' }),
+    })
+    assert.equal(ksFailClosedRes.status, 403)
+
+    // Built client bundle verification (React external + P14-W03 UI markers)
+    const wsClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(wsClient.includes('data-roster-state'))
+    assert.ok(wsClient.includes('pending_invite'))
+    const casesClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.ok(casesClient.includes('CaseAccessPanel'))
+    assert.ok(casesClient.includes('data-case-access-panel'))
+    assert.ok(casesClient.includes('/permissions/batch'))
+  } finally {
+    if (priorTeam === undefined) delete process.env.JUSCITE_TEAM_MODE; else process.env.JUSCITE_TEAM_MODE = priorTeam
+    if (priorRuntimeUrl === undefined) delete process.env.JUSCITE_RUNTIME_URL; else process.env.JUSCITE_RUNTIME_URL = priorRuntimeUrl
+    if (priorRuntimeToken === undefined) delete process.env.JUSCITE_RUNTIME_TOKEN; else process.env.JUSCITE_RUNTIME_TOKEN = priorRuntimeToken
+    if (rig) await rig.close()
+    rmSync(teamDir, { recursive: true, force: true })
   }
 })

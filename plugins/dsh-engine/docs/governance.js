@@ -121,6 +121,12 @@ export function createGovernanceService(db,docs,{lockState}={}){
   }
   function unlocked(id){
     if(lockState?.(id).locked)fail('document_locked','文书已锁稿，请先按原流程解锁',423)
+    const hasApprovals=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='approval_instances'").get()
+    if(hasApprovals){
+      const doc=db.prepare('SELECT revision FROM documents WHERE id=?').get(id)
+      const pending=doc&&db.prepare("SELECT 1 FROM approval_instances WHERE document_id=? AND document_revision=? AND state='pending' LIMIT 1").get(id,doc.revision)
+      if(pending)fail('approval_pending_locked','文书审批中（pending 期禁写），请先取消或完成审批',423,'pending')
+    }
   }
   function comment(id,a,q){
     requireRole(id,a,'review')

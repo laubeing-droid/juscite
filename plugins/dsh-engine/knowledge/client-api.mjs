@@ -104,9 +104,56 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
   /** BM25 + 图多跳检索（语义同 knowledge_search 工具）。P05-W50 追加：就绪
    * 结果附 receipt 三件分区（不重算 tools 侧已附面）；body.receipt 在场=旧回
    * 执按当前计划/来源现状复验（receipt_verification，stale=查询或来源已变）。 */
-  const search = guard(async request => {
+  const search = guard(async (request) => {
     const body=await readBody(request);
+    // P14-W03: team document ACL filter (fail-closed when team mode active or cookie sent and auth unreachable).
+    let authorizedSet=null;
+    const teamMode=process.env.JUSCITE_TEAM_MODE==='1';
+    const cookie=request.headers.get('cookie')??'';
+    if(teamMode||cookie){
+      const base=String(process.env.JUSCITE_RUNTIME_URL??'').trim();
+      if(teamMode&&(!cookie||!base)){
+        return json({ok:false,code:'no_permission',error:'团队模式下需要有效登录凭据与授权服务'},403);
+      }
+      if(base){
+        try{
+          const headers={'content-type':'application/json'};
+          if(cookie)headers.cookie=cookie;
+          const token=String(process.env.JUSCITE_RUNTIME_TOKEN??'').trim();
+          if(token)headers.authorization=`Bearer ${token}`;
+          const res=await fetch(`${base}/v1/dsh/plugin-api/api/juscite-workspace/team/authorize`,{
+            method:'POST',
+            headers,
+            body:JSON.stringify({kind:'document',action:'list',documentIds:Array.isArray(body?.filter?.documentIds)?body.filter.documentIds:undefined}),
+            signal:AbortSignal.timeout(5000),
+          });
+          const data=await res.json().catch(()=>({}));
+          if(res.status===404&&data?.code==='team_not_configured'&&!teamMode){
+            authorizedSet=null;
+          }else if(!res.ok||!Array.isArray(data?.authorizedResourceIds)){
+            return json({ok:false,code:String(data?.code??'team_authorize_unavailable'),error:'无法确认团队授权，拒绝检索'},403);
+          }else{
+            const ids=data.authorizedResourceIds.map(String);
+            authorizedSet=new Set(ids);
+            body.filter={...(body.filter&&typeof body.filter==='object'?body.filter:{}),documentIds:ids};
+            if(ids.length===0){
+              return json({ok:true,state:'ready_no_hits',query:typeof body.query==='string'?body.query.trim():'',wiki_id:body.wiki_id??null,count:0,results:[],links:[],source_kind:'wiki_summary',meta:{state:'ready_no_hits'}},200);
+            }
+          }
+        }catch{
+          return json({ok:false,code:'team_authorize_unavailable',error:'团队授权超时或不可达，拒绝检索'},403);
+        }
+      }
+    }
     const result=await retrieve(ks,body);
+    if(authorizedSet&&Array.isArray(result.results)){
+      result.results=result.results.filter(hit=>{
+        const id=hit?.documentId??hit?.document_id??hit?.resourceId??hit?.case_id;
+        return id===undefined?false:authorizedSet.has(String(id));
+      });
+      result.count=result.results.length;
+      if(result.state==='ready'&&result.results.length===0)result.state='ready_no_hits';
+    }
     const code=result.state==='ks_unavailable'?503:result.error?400:200;
     const payload={ok:code===200,...result,source_kind:'wiki_summary',meta:{state:result.state}};
     if(result.state==='ready'||result.state==='ready_no_hits'){

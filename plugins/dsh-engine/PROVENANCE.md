@@ -5923,3 +5923,19 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `plugins/dsh-engine/workspace/privacy-rules.js`（新增 `getRulesCollaborationHelp` 与 `createPrivacyRulesOwner().getCollaborationHelp()`）。
 - **红线说明**：零读写、零执行私人仓 `legal-cn-anonymizer`。
 - 未验证边界：真实 Electron/EXE 桌面端 UI 实机操作、真实 `onAskAgent` 模型访谈回合、`rules apply` 外部引擎 CLI 端到端与历史 `workspace/video` 9-slot 隔离副本均标记为 `NOT_RUN`。
+
+## P14-W03 协作权限矩阵：文书角色动作锁、继承授权、行级过滤与成员名册（A0433 主项 / A0040 / A0124 / A0563 并入）（2026-12-23）
+
+- **case-access-ref（AGPL-3.0）**：提交 `fdb81bc0e66b3a8cfbe4437eab07287b769def8a`。将 `backend/src/modules/access/access.matrix.ts` 机械 TS→JS 适配复制到 `plugins/dsh-engine/workspace/upstream/prism/access.matrix.js`，原仓库根 `LICENSE`（AGPL-3.0，35184 B）原样复制为 `plugins/dsh-engine/workspace/upstream/prism/LICENSE.txt`（附 `SOURCE.md`；不得改标为 MIT）。`workspace/package.json` 的 `files` 新增 `upstream/prism/**`。
+- **行为参照（未复制源码）**：
+  - `review-anchor` `backend/src/lib/access.ts:8`、`backend/src/routes/projects.ts:97`（AGPL-3.0）：A0124 三路继承授权（个人 owner → 项目继承 → 直授）与 email 归一（trim+小写）、A0040 名册三态（owner/成员/待接受邀请，邮箱回退）语义归入 `workspace/team-access.js` 与 `workspace/client/workspace-client.js`。
+  - `OpenContracts` `opencontractserver/annotations/models.py:1523`、`shared/Managers.py:373`（MIT）：A0563 对象级权限投影语义归入 `cases/index.js`。
+  - `court-directory-org` `BulkEditCasePermissions.java:695`（AGPL-3.0）：批量授权逐案事务面板语义归入 `cases/index.js` 与 `cases/client/cases-client-source.js`。
+- **自有接线与主审改口落实**：
+  - `workspace/team-access.js`：接入 Prism 矩阵，新增 `normalizeEmail`/`resolveOrgContentRole`/`authorizeResource`/`listAccessibleResourceIds`/`roster`，挂载 `GET /team/roster` 并让 `authorize` 支持 `GET/POST` 与 `action='list'` 批量过滤。
+  - `docs/governance.js`（主审改口 2026-12-14）：`unlocked(id)` 新增审批 `pending` 锁（即使解锁 DOCX 锁，pending 期仍返 423，取消审批后才允许更新）。
+  - `docs/index.js`：新增 `teamAuthorize` 回环闸（团队启用或不可确认时 fail-closed，仅可信 `404 team_not_configured` 放行单机），并在写路由（delete/restore/restore-version/purge）加团队鉴权与锁校验。
+  - `knowledge/client-api.mjs`：`search` 在 `retrieve` 前执行团队文档 ACL 过滤（不改 `server.mjs`）；零命中返健康 `ready_no_hits`，团队启用/超时 fail-closed 403。
+  - `cases/index.js`（主审改口 2026-12-14）：团队模式禁用旧库 `case_risk` 与 `/cases/risk`（`case_risk_team_unavailable` 403）；新增 `teamFilter`、`GET /permissions/list` 与 `POST /permissions/batch`（逐案本地 `BEGIN IMMEDIATE` 事务，团队同步失败回滚/补偿）。
+  - 客户端：`workspace/client/workspace-client.js` 补三态名册并重建 `workspace/client/index.js`；`cases/client/cases-client-source.js` 补列表徽标与 `CaseAccessPanel` 两列面板并重建 `cases/client/cases-client.js`。
+- **未验证边界**：真实 Electron/EXE 端到端 UI 打开/启停、联网环境真实多机服务与 AGPL-3.0 发布法务复核均为 NOT_RUN。
