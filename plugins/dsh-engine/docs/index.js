@@ -186,7 +186,7 @@ import { mountInlineCompletion } from './inline-completion.js'
 // P06-W02（A0084/A0174/A0650/G008/G009）：审查矩阵基座路由/工具（matrix.js：mountMatrixReviews/registerMatrixReviewTools）。
 // P06-W51（A0047-A0057/A0082）：矩阵列内容层路由/工具（matrix.js：mountMatrixContent/registerMatrixContentTools：draft-prompt/export + cite_table_cells）。
 // P06-W03（A0046/A0049/A0125/A0126）：矩阵生成生命周期/表上聊天路由与 read_table_cells 工具（matrix.js：mountMatrixLifecycle/registerMatrixLifecycleTools）。
-import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, mountMatrixContent, registerMatrixContentTools, mountMatrixLifecycle, registerMatrixLifecycleTools, resolveModelCatalog } from './matrix.js'
+import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutputLanguage, mountMatrixRuns, registerMatrixTools, mountMatrixReviews, registerMatrixReviewTools, mountMatrixContent, registerMatrixContentTools, mountMatrixLifecycle, registerMatrixLifecycleTools, mountBuiltinWorkflows, resolveModelCatalog } from './matrix.js'
 // P06-W06（A0368/A0369/A0370/A0387/A0388）：抽取字段集/数据格/编排/复核（extracts.js；人工验证纯函数 extracts-manual.mjs）。
 import { createExtractsService, mountExtracts, registerExtractTools } from './extracts.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
@@ -216,8 +216,9 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 // 读磁盘——避免 docx.js 被 esbuild 到 probes/out 临时目录时因资产不在 work 目录而 ENOENT。
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
-import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes } from './signatures.js'
+import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, ensureSignatureViewsSchema } from './signatures.js'
 import { mountSigningRoutes } from './signing.js'
+import { createTemplateAssetService, mountTemplateAssetRoutes } from './template-assets.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -1739,6 +1740,7 @@ export function openDocsDatabase(dbPath) {
   `)
   seedDefaultTemplates(db)
   migrateDocumentsSchema(db)
+  ensureSignatureViewsSchema(db)
   return db
 }
 
@@ -8503,5 +8505,9 @@ export function apply(ctx, config) {
   mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, defineTool })
   // ── P03-W12（A0070/A0099/A0215/A0273/A0393/A0507）：PDF 批注/表单 CAS、签名域、自签、PKCS#7 验签与生命周期 ──
   mountSigningRoutes(ctx, { db, apiRoute, json, docs })
+  // ── P12-W22（A0443/K0568/A0045）：签署六视图、模板资产 ZIP 导入导出、内置 14 项工作流单源 ──
+  mountSignatureViews(ctx, { db, apiRoute, json })
+  mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
+  mountBuiltinWorkflows({ apiRoute, json })
 
 }

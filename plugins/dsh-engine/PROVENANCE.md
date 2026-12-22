@@ -6252,3 +6252,21 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 生成物：`plugins/dsh-engine/docs/client/index.js`、`plugins/dsh-engine/knowledge/client/knowledge-client.js`（均经 `build-dsh-client.mjs` 重建，React 保持宿主 external）。
 - 未验证边界：真实 Electron/EXE 窗口 CSP/file worker/wasm/Noto CJK 字体加载与选字引用跳转实测、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、离线缺失 `pkijs@3.4.3` 的浏览器端直验以及 AGPL-3.0 对外发布法务审核均如实记 `NOT_RUN`。
 
+
+## P12-W22 文书跨案转移/复制＋签署六分类视图＋内置工作流单源＋模板资产 ZIP/provenance＋方法技能（2026-12-23）
+- **review-anchor（AGPL-3.0，原 `LICENSE.txt` 随附，不得改标 MIT）**：
+  - `backend/src/lib/builtinWorkflowsData.json` → `plugins/dsh-engine/docs/upstream/review-anchor/builtinWorkflowsData.json`（14 项 canonical JSON 原样复制：3 assistant + 11 tabular）。
+  - `backend/src/lib/builtinWorkflows.ts`、`frontend/src/app/components/workflows/practices.ts` → `plugins/dsh-engine/docs/matrix.js`（`CHAT_BUILTIN_IDS` / `BUILTIN_PRACTICE_OPTIONS` / `listBuiltinWorkflows` / `getBuiltinWorkflow` / `mountBuiltinWorkflows`）。
+  - `backend/src/routes/projects.ts:222-299`（`assign-or-copy`）+ **mike（MIT）** `documents.copyFiles.ts` → `plugins/dsh-engine/docs/docx.js`（`transferDocument` / `POST /docx/transfer`）。
+- **esign（AGPL-3.0，复用 `docs/upstream/esign/LICENSE.txt`，不得改标 MIT）**：
+  - `apps/esign/src/json/menuJson.js:82-139` → `plugins/dsh-engine/docs/signatures.js`（`SIX_VIEWS` / `listByView` / `mountSignatureViews`）与 `docs/client/signatures-client.js`（`VIEW_META` / `SignaturesView`）。
+- **response-schema（AGPL-3.0，仅转写纯分派/必需项检查语义）**：
+  - `lib/response-schema_doc/template_assets/template_assets.ex:178-272`、`global_file.ex:64` → `plugins/dsh-engine/docs/template-assets.js`（`previewTemplateAsset` / `importTemplateAsset` / `exportTemplateAsset` / `mountTemplateAssetRoutes`）。
+- **case-access-ref（AGPL-3.0，原 `LICENSE.txt` 随附，不得改标 MIT）**：
+  - `docs/template-provenance.json`、`docs/template-license.md` → `plugins/dsh-engine/docs/upstream/prism/`；登记口 `docs/shelf.js`（`registerProvenance` / `getProvenance` / `/shelf/provenance`）。
+- **diligence（Apache-2.0）**：
+  - `corporate-legal/skills/tabular-review/SKILL.md` → `packaging/assets-src/skills/cfl-work-methods/references/tabular-review-source.md`；保密标签三行声明（去自动特权断言）并入 `cfl-work-methods/SKILL.md` 与 `docs/shelf.js`（`applyWorkProductHeader`）。
+- **workflow-schema-workflows（MIT / Apache-2.0 说明见该目录 SOURCE.md）**：
+  - `packaging/assets-src/skills/compare-documents/SKILL.md` 增补来源/工具映射与 `finnish-law-pack` 通用方法（多表不压一张、判决四列分列、`0.7` 自评不当校准正确率）。
+- **自有接线与产物**：`docs/index.js`、`docs/client/{docs-client.js,index.js}`（按 #32 重建，React external）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W22', ...)`）。
+- **未验证边界**：真实 Electron/EXE 界面走查与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、AGPL-3.0 对外发布法务审查均如实记 `NOT_RUN`。

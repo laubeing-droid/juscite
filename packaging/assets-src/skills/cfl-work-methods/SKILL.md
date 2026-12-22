@@ -64,3 +64,25 @@ description: 档案定制、快问分诊、安装信任和停用管理
 |---|---|---|---|
 | 首次配置与档案学习（cold-start / seed-delta / 占位符 fail-closed） | `references/upstream/commercial-legal/skills/cold-start-interview/SKILL.source.md`（默认只读选定段） | 美国法参考（Apache-2.0） | 专业/技术权限依现 owner；不造新 agent 框架，不默认执行 DSAR/美国特权流程；seed-delta 写入现 `workspace/profile.js`，未测 connector 不打勾。 |
 | 非律师角色路由（风险摘要 / 联系人 / 技术安装决定） | `references/skill-installer-source.md`、`references/builder-practice-CLAUDE.md` | 美国法参考（Apache-2.0） | 专业/技术权限依现 owner；非律师可看风险摘要，不因默认律师跳过审批；缺联系人明示未配；不剥夺非律师已授权技术安装决定。 |
+
+## 保密标签与法域限制声明（P12-W22，A0709）
+
+来源线索：`diligence`（Apache-2.0）`ai-governance-legal/CLAUDE.md:220–232` 与 `litigation-legal/CLAUDE.md:101` 起 Work-product header 段。
+
+- **本仓执行口径（三行分列声明）**：
+  1. `来源：<原件/模板来源说明>`
+  2. `保密标记：PRIVILEGED & CONFIDENTIAL`（仅作保密提示，非特权结论）
+  3. `法律地位：该标记不自动成立特权，依所属法域另行判断`
+- **法域限制要点（原文本要点，不自动执行美国特权或 DSAR 流程）**：
+  - **US**："attorney work product" 属美国程序法学说（FRCP 26(b)(3)）。
+  - **EU**：无普遍 work-product 保护；LPP 仅覆盖特定外部律师法律意见沟通，内部合规/DPIA 通常不受豁免。
+  - **UK**：litigation privilege 须以合理预期诉讼为前提。
+  - **德国/法国及其他法域**：无与美国 work product 等价之普遍规则；公开原件不因加注头部而自动成为律师特权材料。
+- 已移除上游 `inherits`/`waive` 自动特权断言与自动 prepend 指令，由经办律师结合具体法域核定。
+
+## 方法目录（references/ 只读来源资产，P12-W22）
+
+| 场景 | 只读参考文件 | 来源法域 | 说明 |
+|---|---|---|---|
+| 文书审阅 / 尽调表格列集 | `references/tabular-review-source.md` | 美国法参考（Apache-2.0，`corporate-legal/skills/tabular-review/SKILL.md`） | 默认只读选定段，不执行上游 DSAR/特权流程，不新建 agent 框架 |
+| 根配置模板与律师复核锚点 | `references/root-CLAUDE.md` | 美国法参考（Apache-2.0，`diligence/CLAUDE.md`） | 第 17 行律师复核声明与 Work-product 说明引用锚点 |

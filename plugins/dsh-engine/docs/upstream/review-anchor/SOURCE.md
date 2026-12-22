@@ -9,3 +9,9 @@
 ## P13-W158 补登（2026-12-22）
 
 - `backend/src/lib/storage.ts:149-172`（normalizeDownloadFilename/sanitizeDispositionFilename/encodeRFC5987/buildContentDisposition 四个纯函数）→ 就近并入 `plugins/dsh-engine/docs/index.js`（export 函数；清洗名沿用现 safeExportName、ASCII 备用名折非 ASCII、RFC5987 补转义 '()*）。登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P13-W158」节。
+
+## P12-W22 补登（2026-12-23，A0041 / A0045）
+
+- `backend/src/lib/builtinWorkflowsData.json`（14 项 canonical JSON：3 assistant + 11 tabular，首项 `builtin-cp-checklist`）→ 原样复制至本目录 `builtinWorkflowsData.json`（AGPL-3.0，不改标 MIT）。
+- `backend/src/lib/builtinWorkflows.ts`（3-ID `CHAT_BUILTIN_IDS` 筛选语义）与 `frontend/src/app/components/workflows/practices.ts`（19 分类 `PRACTICE_OPTIONS`）→ 并入 `plugins/dsh-engine/docs/matrix.js`（`listBuiltinWorkflows` / `getBuiltinWorkflow` / `mountBuiltinWorkflows`）。
+- `backend/src/routes/projects.ts:222-299`（`assign-or-copy` 决策语义）→ 适配并入 `plugins/dsh-engine/docs/docx.js`（`transferDocument` / `POST /docx/transfer`）。

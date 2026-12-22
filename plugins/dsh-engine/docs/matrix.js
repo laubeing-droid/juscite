@@ -18,6 +18,8 @@ import { adaptOutputLanguage, languageInstruction } from './upstream/contextgem/
 // 不再顶层 readFileSync(new URL(..., import.meta.url))——避免 docx.js 被 W54 纯函数探针
 // bundle 到 probes/out 临时目录时落到临时路径 ENOENT（P02-W54 既有基线红根因）。
 import RESPONSE_MODELS from './upstream/response-schema/response-models.json' with { type: 'json' }
+// P12-W22（A0045）：review-anchor 内置 14 项工作流单源清单（AGPL-3.0，一字不改原 JSON）。
+import BUILTIN_WORKFLOWS_DATA from './upstream/review-anchor/builtinWorkflowsData.json' with { type: 'json' }
 // P06-W01（A0836/A0839/A0843）：ContextGem 抽取编排 + 严格输出解析校验 + 模型回退链。
 // 依赖方向：matrix.js → extraction.js（无外部依赖）/ extraction-output.js（pi-schema 校验）。
 import {
@@ -8083,4 +8085,99 @@ function handledResults(answered, questions) {
     status: Object.prototype.hasOwnProperty.call(answered, question.name) ? 'answered' : 'refused',
     refused: !Object.prototype.hasOwnProperty.call(answered, question.name),
   }))
+}
+
+/* ── P12-W22（A0045）：内置 14 项工作流单源（review-anchor builtinWorkflowsData.json / AGPL-3.0） ── */
+export const CHAT_BUILTIN_IDS = Object.freeze([
+  'builtin-cp-checklist',
+  'builtin-credit-summary',
+  'builtin-sha-summary',
+])
+export const BUILTIN_PRACTICE_OPTIONS = Object.freeze([
+  'General Transactions', 'Corporate', 'Finance', 'Litigation', 'Real Estate', 'Tax',
+  'Employment', 'IP', 'Competition', 'Tech Transactions', 'Project Finance', 'EC/VC',
+  'Private Equity', 'Private Credit', 'ECM', 'DCM', 'Lev Fin', 'Arbitration', 'Others',
+])
+const BUILTIN_WORKFLOW_ZH_TITLES = Object.freeze({
+  'builtin-cp-checklist': '先决条件（CP）清单',
+  'builtin-credit-summary': '信贷协议摘要',
+  'builtin-sha-summary': '股东协议（SHA）摘要',
+})
+const CHAT_ID_SET = new Set(CHAT_BUILTIN_IDS)
+
+function normalizeBuiltinItem(wf) {
+  return {
+    id: wf.id,
+    title: wf.title,
+    titleZh: BUILTIN_WORKFLOW_ZH_TITLES[wf.id] || wf.title,
+    type: wf.type,
+    practice: wf.practice || 'Others',
+    version: wf.version || '1.0.0',
+    tags: Array.isArray(wf.tags) ? wf.tags : [],
+    ...(wf.columns ? { columns: wf.columns } : {}),
+    ...(wf.format ? { format: wf.format } : {}),
+    ...(wf.prompt_md ? { prompt_md: wf.prompt_md } : {}),
+    ...(wf.description ? { description: wf.description } : {}),
+    chatExposed: CHAT_ID_SET.has(wf.id),
+    jurisdictionNote: '源示例仅限原法域参考，未核转为中国法结论',
+  }
+}
+
+export function listBuiltinWorkflows({ type, practice, scope } = {}) {
+  let rows = BUILTIN_WORKFLOWS_DATA.map(normalizeBuiltinItem)
+  if (scope === 'chat') {
+    rows = rows.filter(r => CHAT_ID_SET.has(r.id))
+  }
+  if (type) {
+    const t = String(type).trim().toLowerCase()
+    rows = rows.filter(r => r.type === t)
+  }
+  if (practice) {
+    const p = String(practice).trim()
+    rows = rows.filter(r => r.practice === p)
+  }
+  const byPractice = Object.fromEntries(BUILTIN_PRACTICE_OPTIONS.map(p => [p, BUILTIN_WORKFLOWS_DATA.filter(w => (w.practice || 'Others') === p).length]))
+  return {
+    ok: true,
+    total: BUILTIN_WORKFLOWS_DATA.length,
+    filteredCount: rows.length,
+    counts: {
+      all: BUILTIN_WORKFLOWS_DATA.length,
+      assistant: BUILTIN_WORKFLOWS_DATA.filter(w => w.type === 'assistant').length,
+      tabular: BUILTIN_WORKFLOWS_DATA.filter(w => w.type === 'tabular').length,
+      chat: CHAT_BUILTIN_IDS.length,
+    },
+    practices: BUILTIN_PRACTICE_OPTIONS,
+    practiceCounts: byPractice,
+    items: rows,
+  }
+}
+
+export function getBuiltinWorkflow(id) {
+  const wanted = String(id || '').trim()
+  const raw = BUILTIN_WORKFLOWS_DATA.find(w => w.id === wanted)
+  if (!raw) {
+    const err = new Error(`内置工作流不存在: ${wanted}`)
+    err.code = 'builtin_workflow_not_found'
+    err.status = 404
+    throw err
+  }
+  return { ok: true, workflow: normalizeBuiltinItem(raw), raw }
+}
+
+export function mountBuiltinWorkflows({ apiRoute, json }) {
+  apiRoute('/matrix/builtin-workflows', ['GET', 'HEAD'], async (request) => {
+    try {
+      const q = new URL(request.url).searchParams
+      const id = q.get('id')
+      if (id) return json(getBuiltinWorkflow(id))
+      return json(listBuiltinWorkflows({
+        type: q.get('type') || undefined,
+        practice: q.get('practice') || undefined,
+        scope: q.get('scope') || undefined,
+      }))
+    } catch (error) {
+      return json({ ok: false, code: error?.code || 'builtin_workflow_error', error: error?.message || String(error) }, Number(error?.status) || 400)
+    }
+  })
 }

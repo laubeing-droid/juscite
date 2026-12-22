@@ -378,6 +378,10 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     CREATE INDEX IF NOT EXISTS idx_docx_lock_events_document ON docx_lock_events(document_id, seq);
     CREATE TABLE IF NOT EXISTS docx_source_bindings (
     fid TEXT PRIMARY KEY, document_id TEXT NOT NULL, last_published_revision INTEGER)`)
+  // P12-W22（A0041）：跨案复制溯源列（幂等补齐，不影响既有记录）。
+  const docColsW22 = new Set(db.prepare('PRAGMA table_info(documents)').all().map(column => column.name))
+  if (!docColsW22.has('source_document')) db.exec("ALTER TABLE documents ADD COLUMN source_document TEXT NOT NULL DEFAULT ''")
+  if (!docColsW22.has('source_revision')) db.exec('ALTER TABLE documents ADD COLUMN source_revision INTEGER')
   const lockRowOf = documentId => db.prepare('SELECT * FROM docx_locks WHERE document_id=?').get(documentId) ?? null
   const assertNotLocked = documentId => {
     const row = lockRowOf(documentId)
@@ -1086,7 +1090,107 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       throw error
     }
   }
+  // P12-W22（A0041）：文档跨案转移（move）与复制（copy，review-anchor assign-or-copy + mike copyFiles 控制流）。
+  const transferDocument = input => {
+    const documentId = String(input?.documentId ?? input?.document_id ?? '').trim()
+    const targetCaseId = String(input?.targetCaseId ?? input?.target_case_id ?? '').trim()
+    const mode = String(input?.mode || 'move').trim().toLowerCase()
+    const reason = String(input?.reason || '').trim()
+    if (!documentId) fail('缺少文书 ID（documentId）', 400)
+    if (!targetCaseId) fail('缺少目标事项 ID（targetCaseId）', 400)
+    if (!['move', 'copy'].includes(mode)) fail(`不支持的转移模式: ${mode}（仅支持 move / copy）`, 400)
+    const source = documentOf(documentId)
+    if (mode === 'move') {
+      if (input?.expectedRevision !== undefined && input?.expectedRevision !== null && Number(input.expectedRevision) !== Number(source.revision)) {
+        const err = new Error(`文书已有新版本（预期 r${input.expectedRevision}，当前 r${source.revision}），请重新读取后再移入事项`)
+        err.docsStatus = 409; err.code = 'revision_conflict'; throw err
+      }
+      if (source.case_id && source.case_id !== targetCaseId) {
+        const err = new Error(`文书 ${source.id} 已绑定另一事项（${source.case_id}），请使用 copy 模式复制到新事项`)
+        err.docsStatus = 409; err.code = 'doc_bound_to_other_case'; throw err
+      }
+      if (source.case_id === targetCaseId) {
+        return { ok: true, mode: 'move', moved: false, documentId: source.id, document: source, targetCaseId }
+      }
+      return transaction(() => {
+        const fresh = documentOf(documentId)
+        if (input?.expectedRevision !== undefined && input?.expectedRevision !== null && Number(input.expectedRevision) !== Number(fresh.revision)) {
+          const err = new Error('文书版本冲突'); err.docsStatus = 409; err.code = 'revision_conflict'; throw err
+        }
+        if (fresh.case_id && fresh.case_id !== targetCaseId) {
+          const err = new Error(`文书 ${fresh.id} 已绑定另一事项（${fresh.case_id}）`); err.docsStatus = 409; err.code = 'doc_bound_to_other_case'; throw err
+        }
+        db.prepare('UPDATE documents SET case_id=?, updated_at=? WHERE id=?').run(targetCaseId, new Date().toISOString(), fresh.id)
+        event(fresh, fresh.revision, { status: 'moved', reason: reason || `移入事项 ${targetCaseId}`, author: String(input?.author || '用户') })
+        const updated = documentOf(fresh.id)
+        return { ok: true, mode: 'move', moved: true, documentId: updated.id, revision: updated.revision, targetCaseId, document: updated }
+      })
+    }
+    const revision = input?.revision === undefined || input?.revision === null || input?.revision === ''
+      ? source.revision : Number(input.revision)
+    if (!Number.isSafeInteger(revision) || revision < 1) fail('复制来源版本无效', 400)
+    const srcPath = attachmentForRevision(source, revision, false)
+    const srcBytes = readFileSync(srcPath)
+    if (srcBytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
+    const srcExt = (srcPath.match(/\.(docx|doc|pdf|xlsx|pptx)$/i) || ['.docx'])[0].toLowerCase()
+    const content = srcExt === '.docx' ? plainText(srcBytes) : ''
+    const tempBlobs = []
+    let newPdfPath = null
+    let pdfRenditions = []
+    try {
+      const mainBlob = writeBlob(srcBytes, srcExt)
+      tempBlobs.push(mainBlob)
+      if (input?.simulateFailureAfterBlob === true) {
+        const err = new Error('模拟复制中途失败（断电/写盘异常）')
+        err.docsStatus = 500; err.code = 'transfer_copy_simulated_failure'; throw err
+      }
+      pdfRenditions = listRenditions({ documentId: source.id }).items
+        .filter(row => row.revision === revision && row.status === 'ok' && row.pdf_path && existsSync(row.pdf_path))
+      if (pdfRenditions.length > 0) {
+        const r = pdfRenditions[0]
+        const pBytes = readFileSync(r.pdf_path)
+        newPdfPath = writeBlob(pBytes, '.pdf')
+        tempBlobs.push(newPdfPath)
+      }
+      return transaction(() => {
+        const provenance = `复制自 ${source.id}@${revision}`
+        const copyTitle = String(input?.title || '').trim() || source.title
+        const copied = docs.createDocument({
+          title: copyTitle,
+          content,
+          attachment_path: mainBlob,
+          case_id: targetCaseId,
+          kind: input?.kind || source.kind || '其他',
+          artifact_role: source.artifact_role,
+          source_of: provenance,
+        })
+        db.prepare('UPDATE documents SET source_document=?, source_revision=? WHERE id=?').run(source.id, revision, copied.id)
+        if (newPdfPath) {
+          recordRendition({ documentId: copied.id, revision: copied.revision, kind: 'pdf', pdfPath: newPdfPath, status: 'ok', engine: pdfRenditions[0].engine || 'copied' })
+        }
+        event(copied, 0, { status: 'copied', reason: reason || provenance, author: String(input?.author || '用户') })
+        const hydrated = documentOf(copied.id)
+        return {
+          ok: true,
+          mode: 'copy',
+          documentId: hydrated.id,
+          revision: hydrated.revision,
+          source_document: source.id,
+          source_revision: revision,
+          sourceDocumentId: source.id,
+          sourceRevision: revision,
+          targetCaseId,
+          pdfRenditionCopied: Boolean(newPdfPath),
+          document: hydrated,
+        }
+      })
+    } catch (error) {
+      for (const p of tempBlobs) { try { if (existsSync(p)) unlinkSync(p) } catch { /* ignore cleanup error */ } }
+      throw error
+    }
+  }
   return {
+    transferDocument,
     redactPreview(input = {}) {
       return cleanCopy({ ...(input ?? {}), preview: true }, redactDeps)
     },
@@ -1528,6 +1632,18 @@ export function mountDocx(ctx, options) {
   apiRoute('/elements/list', ['GET'], async request => json(service.listElements(input(request))))
   apiRoute('/elements/upsert', ['POST'], async request => json(service.upsertElement(await request.json())))
   apiRoute('/elements/delete', ['POST'], async request => json(service.deleteElement(await request.json())))
+  // P12-W22（A0041）：文书跨案转移（move）与复制（copy，201）。
+  apiRoute('/docx/transfer', ['POST'], async request => {
+    try {
+      const res = service.transferDocument((await request.json()) ?? {})
+      return json(res, res.mode === 'copy' ? 201 : 200)
+    } catch (error) {
+      if (error?.code) {
+        return json({ ok: false, code: error.code, error: error.message }, Number(error.docsStatus) || 400)
+      }
+      throw error
+    }
+  })
   for (const [name, description, parameters, run] of [
     ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。可带封闭封套 envelope 以只读返回其选区限定范围。', { document_id: { type: 'string', required: true }, envelope: { type: 'object', additionalProperties: true, required: false } }, (args, exec) => service.read(args, exec)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {

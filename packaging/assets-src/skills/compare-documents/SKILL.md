@@ -55,3 +55,19 @@ In the **Difference** column, explain what changed or diverges, including any ne
 After the table, include a short **Key Takeaways** section with no more than five bullets summarising the most important differences and follow-up actions.
 
 Do not invent facts, clauses, parties, dates, amounts, or obligations. If a topic is not addressed in a document, write "Not stated" for that document. If the uploaded documents are not comparable, explain why and provide the closest useful comparison.
+
+## 来源、版本义务与本仓工具映射（P12-W22 / U0105）
+
+- 原仓路径：`Open-Legal-Products/mike-workflows` @ `20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1`（`assistant-workflows/compare-documents/SKILL.md`，MIT；详见同目录 `LICENSE.txt`/`NOTICE.txt`/`SOURCE.md`）。
+- 本仓工具名：合同比对调用现有 `contract_compare`；表格抽取输出列沿用原列集。
+
+## 通用对比与判决摘要方法（finnish-law-pack 通用方法并入）
+
+1. **多表不压一张（document-table-comparison 方法）**：面对含多个议题表/附件表的文本，分别建表输出，**禁止**把两张独立表格强行压成一张；每格保留提取值与原文出处定位（条/款/页/段），缺项显式写「未记载 / 缺项」，不得留空表或虚构填值。
+2. **执业惯例配置边界（practice-profile-setup 方法）**：仅记录用户显式提供的执业惯例与输出偏好，不将个案案情秘密或未确认假设写入全局惯例。
+3. **判决摘要分列（case-law-summary 方法）**：解析判决原文时必须分列以下四项，不得混写——
+   - **裁判结果（主文/判项）**
+   - **裁判理由（本院认为）**
+   - **异议/多数与少数意见**（无则显式标「无公开异议意见」）
+   - **本方解释/实务评注**（显式标为「本方解释」，不得冒充法院原文）
+4. **法域与置信度声明**：芬兰法或任何境外实体/程序规则仅作为原法域可选注记，不直接翻译或转换为中国法结论；来源材料中的 `0.7` 自评阈值不得当作已校准正确率使用。

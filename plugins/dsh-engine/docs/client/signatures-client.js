@@ -206,6 +206,42 @@ export function SigningWorkflowPage() {
     msg && h('p', { role: 'status' }, msg))
 }
 
+/* ── P12-W22（A0443）：签署六分类视图组件（esign menuJson 语义，AGPL-3.0） ── */
+export const VIEW_META = Object.freeze([
+  { key: 'awaiting_me', label: '待我签', order: 1 },
+  { key: 'in_progress', label: '进行中', order: 2 },
+  { key: 'completed', label: '已完成', order: 3 },
+  { key: 'draft', label: '草稿', order: 4 },
+  { key: 'rejected', label: '已拒', order: 5 },
+  { key: 'expired', label: '已过期', order: 6 },
+])
+
+export function SignaturesView(props = {}) {
+  const { items = [], counts = {}, view = 'awaiting_me', search = '', onView, onSearch, onPage, page = 1, total = 0, busy = false } = props
+  return h('section', { className: 'jd-w22-signatures-view', 'data-p12-w22-signatures-view': '1' },
+    h('div', { role: 'tablist', style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 } },
+      VIEW_META.map((m) => h('button', { key: m.key, type: 'button', role: 'tab', 'aria-selected': view === m.key, disabled: busy, onClick: () => onView?.(m.key) },
+        `${m.label}（${counts[m.key] ?? 0}）`))),
+    h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+      h('input', { 'aria-label': '搜索签署文书', value: search, placeholder: '按标题/文书 ID 搜索', onChange: (e) => onSearch?.(e.target.value) }),
+      h('span', { style: { fontSize: 12 } }, `第 ${page} 页 · 共 ${total} 条`)),
+    h('table', { className: 'jd-w22-signatures-table' },
+      h('thead', null, h('tr', null,
+        ['标题', '状态', '参与人', '期限', '拒签原因', '撤回原因'].map((col) => h('th', { key: col }, col)))),
+      h('tbody', null, items.length === 0
+        ? h('tr', null, h('td', { colSpan: 6 }, '当前视图暂无记录。'))
+        : items.map((row) => h('tr', { key: row.id, 'data-sign-view-row': row.id },
+          h('td', null, row.title || row.doc_id || row.id),
+          h('td', null, row.status),
+          h('td', null, (row.participants || []).map((p) => `${p.participant}(${p.state})`).join('、') || '—'),
+          h('td', null, row.deadline || '—'),
+          h('td', null, row.reject_reason || '—'),
+          h('td', null, row.withdraw_reason || '—'))))),
+    h('div', { style: { display: 'flex', gap: 6, marginTop: 6 } },
+      h('button', { type: 'button', disabled: busy || page <= 1, onClick: () => onPage?.(page - 1) }, '上一页'),
+      h('button', { type: 'button', disabled: busy, onClick: () => onPage?.(page + 1) }, '下一页')))
+}
+
 export default {
   name: 'juscite-docs-signatures-client',
   inject: ['slots'],

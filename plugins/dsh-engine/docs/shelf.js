@@ -385,6 +385,24 @@ export function createShelfService(config = {}) {
       payload_json TEXT,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS template_provenance (
+      template_id TEXT PRIMARY KEY,
+      commit_pin TEXT NOT NULL DEFAULT '',
+      author TEXT NOT NULL DEFAULT '',
+      license TEXT NOT NULL DEFAULT '',
+      acquired_version TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT '',
+      attribution TEXT NOT NULL DEFAULT '',
+      redistribution_grant TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS work_product_headers (
+      doc_id TEXT PRIMARY KEY,
+      source_note TEXT NOT NULL DEFAULT '',
+      confidentiality TEXT NOT NULL DEFAULT '',
+      legal_status TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
   `)
   mkdirSync(mirrorRoot, { recursive: true })
 
@@ -911,6 +929,99 @@ export function createShelfService(config = {}) {
       }
     },
 
+    // ---- P12-W22（A0699）：模板 provenance 登记（不加运行时 hash 校验） ----
+    registerProvenance(templateId, provenance = {}) {
+      const id = String(templateId || '').trim()
+      if (!id) throw new NamedApiError('validation_error', 'templateId is required', 400)
+      const p = isObj(provenance) ? provenance : {}
+      const commitPin = String(p.commit ?? p.commit_pin ?? p.commitPin ?? '').trim()
+      const author = String(p.author ?? '').trim()
+      const license = String(p.license ?? '').trim()
+      const acquiredVersion = String(p.acquiredVersion ?? p.acquired_version ?? p.version ?? '').trim()
+      const source = String(p.source ?? '').trim()
+      const attribution = String(p.attribution ?? '').trim()
+      const redistributionGrant = String(p.redistributionGrant ?? p.redistribution_grant ?? '').trim()
+      const updatedAt = new Date().toISOString()
+      db.prepare(`INSERT INTO template_provenance (template_id, commit_pin, author, license, acquired_version, source, attribution, redistribution_grant, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(template_id) DO UPDATE SET commit_pin=excluded.commit_pin, author=excluded.author, license=excluded.license,
+        acquired_version=excluded.acquired_version, source=excluded.source, attribution=excluded.attribution,
+        redistribution_grant=excluded.redistribution_grant, updated_at=excluded.updated_at`)
+        .run(id, commitPin, author, license, acquiredVersion, source, attribution, redistributionGrant, updatedAt)
+      return {
+        ok: true,
+        templateId: id,
+        provenance: { templateId: id, commit: commitPin, author, license, acquiredVersion, source, attribution, redistributionGrant, updatedAt },
+      }
+    },
+
+    getProvenance(templateId) {
+      const id = String(templateId || '').trim()
+      const r = db.prepare('SELECT * FROM template_provenance WHERE template_id = ?').get(id)
+      if (!r) return null
+      return {
+        templateId: r.template_id,
+        commit: r.commit_pin,
+        author: r.author,
+        license: r.license,
+        acquiredVersion: r.acquired_version,
+        source: r.source,
+        attribution: r.attribution,
+        redistributionGrant: r.redistribution_grant,
+        updatedAt: r.updated_at,
+      }
+    },
+
+    // ---- P12-W22（A0709）：声明式保密标签（三行分列，无自动特权/继承断言） ----
+    applyWorkProductHeader(docId, input = {}) {
+      const id = String(docId || '').trim()
+      if (!id) throw new NamedApiError('validation_error', 'docId is required', 400)
+      const defaultLegal = '该标记不自动成立特权，依所属法域另行判断'
+      const sourceNote = String(input?.sourceNote ?? input?.source_note ?? '').trim()
+      const confidentiality = String(input?.confidentiality ?? 'PRIVILEGED & CONFIDENTIAL').trim()
+      const rawLegal = String(input?.legalStatus ?? input?.legal_status ?? '').trim()
+      const legalStatus = rawLegal ? `${rawLegal}（${defaultLegal}）` : defaultLegal
+      const updatedAt = new Date().toISOString()
+      db.prepare(`INSERT INTO work_product_headers (doc_id, source_note, confidentiality, legal_status, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(doc_id) DO UPDATE SET source_note=excluded.source_note, confidentiality=excluded.confidentiality,
+        legal_status=excluded.legal_status, updated_at=excluded.updated_at`)
+        .run(id, sourceNote, confidentiality, legalStatus, updatedAt)
+      return {
+        ok: true,
+        docId: id,
+        header: {
+          sourceNote,
+          confidentiality,
+          legalStatus,
+          lines: [
+            `来源：${sourceNote || '未登记'}`,
+            `保密标记：${confidentiality}`,
+            `法律地位：${legalStatus}`,
+          ],
+          autoPrivilegeAssertion: false,
+          updatedAt,
+        },
+      }
+    },
+
+    getWorkProductHeader(docId) {
+      const r = db.prepare('SELECT * FROM work_product_headers WHERE doc_id = ?').get(String(docId || '').trim())
+      if (!r) return null
+      return {
+        sourceNote: r.source_note,
+        confidentiality: r.confidentiality,
+        legalStatus: r.legal_status,
+        lines: [
+          `来源：${r.source_note || '未登记'}`,
+          `保密标记：${r.confidentiality}`,
+          `法律地位：${r.legal_status}`,
+        ],
+        autoPrivilegeAssertion: false,
+        updatedAt: r.updated_at,
+      }
+    },
+
     close() {
       try { db.close() } catch {}
     },
@@ -1052,4 +1163,21 @@ export function mountShelfFace(ctx, service, json) {
 
   // ---- 批5-02 W7 交付深检 ----
   shelfRoute('/delivery-check', ['POST'], async (request) => service.deliveryCheck(await readBody(request)))
+  // ---- P12-W22（A0699/A0709）：模板来源 provenance 与声明式保密标签 ----
+  shelfRoute('/provenance', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      return service.registerProvenance(body?.templateId ?? body?.template_id ?? '', body?.provenance ?? body ?? {})
+    }
+    const id = queryOf(request).get('templateId') ?? queryOf(request).get('template_id') ?? ''
+    return { ok: true, templateId: id, provenance: service.getProvenance(id) }
+  })
+  shelfRoute('/work-product-header', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      return service.applyWorkProductHeader(body?.docId ?? body?.doc_id ?? '', body ?? {})
+    }
+    const id = queryOf(request).get('docId') ?? queryOf(request).get('doc_id') ?? ''
+    return { ok: true, docId: id, header: service.getWorkProductHeader(id) }
+  })
 }

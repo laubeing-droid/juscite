@@ -11089,3 +11089,192 @@ section('P12-W50', '项目/matter 工作区：matter 上下文·项目文档空�
     await rig.close()
   }
 })
+
+section('P12-W22', '文书跨案转移/复制＋签署六分类视图＋内置工作流模板单源＋模板资产导入导出与 provenance 治理＋方法技能资产', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { SIX_VIEWS, listByView, ensureSignatureViewsSchema } = await import('../plugins/dsh-engine/docs/signatures.js')
+
+  const rig = await absorbRig({ plugins: ['docs'] })
+  try {
+    const root = process.env.JUSCITE_BUILD_REPO || rig.repo
+    const JSZip = createRequire(join(root, 'shell-source/package.json'))('jszip')
+    const makeDocx = async (label) => {
+      const zip = new JSZip()
+      zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${label}</w:t></w:r></w:p></w:body></w:document>`)
+      return zip.generateAsync({ type: 'base64' })
+    }
+
+    // ── 1) A0041 跨案转移/复制（move / 他案拒 / copy 含溯源 / 断电模拟清理）──
+    const unbound = await rig.api('/docx/import', { filename: '未绑定原件.docx', contentBase64: await makeDocx('未绑定正文') }, 'docs')
+    const unboundId = unbound.document.id
+    const unboundRev = unbound.revision
+    const moved = await rig.request('/docx/transfer', { documentId: unboundId, targetCaseId: 'case-b', mode: 'move', expectedRevision: unboundRev }, 'docs')
+    assert.equal(moved.status, 200, JSON.stringify(moved.body))
+    assert.equal(moved.body.documentId, unboundId, 'move 后 documentId 不变')
+    assert.equal(moved.body.revision, unboundRev, 'move 后版本不变')
+    assert.equal(moved.body.document.case_id, 'case-b')
+
+    const caseADoc = await rig.api('/docx/import', { filename: '甲案合同.docx', caseId: 'case-a', contentBase64: await makeDocx('甲案正文V1') }, 'docs')
+    const caseAId = caseADoc.document.id
+    const badMove = await rig.request('/docx/transfer', { documentId: caseAId, targetCaseId: 'case-b', mode: 'move' }, 'docs')
+    assert.equal(badMove.status, 409)
+    assert.equal(badMove.body.code, 'doc_bound_to_other_case', '他案原件 move 须具名拒绝')
+
+    const docsBlobDir = join(rig.root, 'modules', 'docx')
+    const blobsBeforeFail = existsSync(docsBlobDir) ? readdirSync(docsBlobDir).length : 0
+    const failCopy = await rig.request('/docx/transfer', { documentId: caseAId, targetCaseId: 'case-c', mode: 'copy', simulateFailureAfterBlob: true }, 'docs')
+    assert.ok(failCopy.status >= 500, `期望 >=500，实得 ${failCopy.status}`)
+    assert.equal(failCopy.body?.code, 'transfer_copy_simulated_failure', JSON.stringify(failCopy.body))
+    const blobsAfterFail = existsSync(docsBlobDir) ? readdirSync(docsBlobDir).length : 0
+    assert.equal(blobsAfterFail, blobsBeforeFail, '复制中途失败须清理临时 blob 无孤儿')
+
+    const copied = await rig.request('/docx/transfer', { documentId: caseAId, targetCaseId: 'case-c', mode: 'copy' }, 'docs')
+    assert.equal(copied.status, 201, JSON.stringify(copied.body))
+    assert.notEqual(copied.body.documentId, caseAId, 'copy 生成新 ID')
+    assert.equal(copied.body.source_document, caseAId)
+    assert.equal(copied.body.source_revision, caseADoc.revision)
+    assert.equal(copied.body.document.case_id, 'case-c')
+    const origCheck = await rig.api(`/docx/open?documentId=${encodeURIComponent(caseAId)}`, undefined, 'docs')
+    assert.equal(origCheck.document.case_id, 'case-a', '源记录原地不动')
+    console.log('[P12-W22] 1) A0041 docx transfer move/reject/copy/cleanup PASS')
+
+    // ── 2) A0443 签署六分类视图（251 条 SQL 分页、完成优先于过期、deadline <=、原因分列、普通 DOCX 不入视图）──
+    const sigDb = new DatabaseSync(':memory:')
+    ensureSignatureViewsSchema(sigDb)
+    const nowIso = '2026-12-23T00:00:00.000Z'
+    const insReq = sigDb.prepare('INSERT INTO signature_request (id, doc_id, revision, title, status, deadline, reject_reason, withdraw_reason, org_id, owner_principal, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    const insPart = sigDb.prepare('INSERT INTO signature_participant (request_id, participant, role, state, acted_at) VALUES (?,?,?,?,?)')
+    for (let i = 1; i <= 250; i++) {
+      const id = `sr_done_${i}`
+      insReq.run(id, `doc_${i}`, 1, `已签${i}`, 'completed', i === 1 ? '2020-01-01T00:00:00.000Z' : '2030-01-01T00:00:00.000Z', '', '', 'org-a', 'alice', `2026-01-01T00:${String(i % 60).padStart(2, '0')}:00.000Z`)
+      insPart.run(id, 'alice', 'signer', 'signed', nowIso)
+    }
+    insReq.run('sr_await_1', 'doc_await', 1, '第251条待我签', 'active', '2026-12-30T00:00:00.000Z', '', '', 'org-a', 'alice', '2026-12-22T00:00:00.000Z')
+    insPart.run('sr_await_1', 'alice', 'signer', 'pending', null)
+    for (let i = 1; i <= 3; i++) {
+      insReq.run(`sr_exp_${i}`, `doc_exp_${i}`, 1, `过期${i}`, 'active', i === 1 ? nowIso : '2026-01-01T00:00:00.000Z', '', '', 'org-a', 'alice', '2026-12-01T00:00:00.000Z')
+      insPart.run(`sr_exp_${i}`, 'alice', 'signer', 'pending', null)
+    }
+    for (let i = 1; i <= 2; i++) {
+      insReq.run(`sr_rej_${i}`, `doc_rej_${i}`, 1, `拒签${i}`, 'rejected', '2026-12-30T00:00:00.000Z', `条款不符${i}`, '', 'org-a', 'alice', '2026-12-02T00:00:00.000Z')
+      insPart.run(`sr_rej_${i}`, 'bob', 'signer', 'rejected', nowIso)
+    }
+    insReq.run('sr_wd_1', 'doc_wd_1', 1, '撤回1', 'withdrawn', '2026-12-30T00:00:00.000Z', '', '发错收件人', 'org-a', 'alice', '2026-12-03T00:00:00.000Z')
+    for (let i = 1; i <= 2; i++) insReq.run(`sr_dr_${i}`, `doc_dr_${i}`, 1, `草稿${i}`, 'draft', null, '', '', 'org-a', 'alice', '2026-12-04T00:00:00.000Z')
+    for (let i = 1; i <= 5; i++) {
+      insReq.run(`sr_ip_${i}`, `doc_ip_${i}`, 1, `进行中${i}`, 'active', '2026-12-31T00:00:00.000Z', '', '', 'org-a', 'alice', '2026-12-05T00:00:00.000Z')
+      insPart.run(`sr_ip_${i}`, 'bob', 'signer', 'pending', null)
+    }
+    assert.deepEqual([...SIX_VIEWS], ['awaiting_me', 'in_progress', 'completed', 'draft', 'rejected', 'expired'])
+    const awaiting = listByView(sigDb, 'awaiting_me', { participant: 'alice', now: nowIso, orgId: 'org-a', pageSize: 10 })
+    assert.equal(awaiting.total, 1, '251 条下待我签精确返回 1 条')
+    assert.equal(awaiting.items[0].id, 'sr_await_1')
+    assert.equal(awaiting.counts.completed, 250, '完成优先于过期')
+    assert.equal(awaiting.counts.expired, 3, 'deadline <= now 含边界 1 条')
+    assert.equal(awaiting.counts.rejected, 2)
+    assert.equal(awaiting.counts.draft, 2)
+    assert.equal(awaiting.counts.in_progress, 6)
+    const rejView = listByView(sigDb, 'rejected', { now: nowIso, orgId: 'org-a' })
+    assert.ok(rejView.items.every(x => x.reject_reason.startsWith('条款不符') && x.withdraw_reason === ''))
+    const orgMiss = listByView(sigDb, 'awaiting_me', { now: nowIso, orgId: 'org-other' })
+    assert.equal(orgMiss.total, 0, '组织隔离生效')
+    sigDb.close()
+    const httpSig = await rig.api('/signatures/list?view=awaiting_me', undefined, 'docs')
+    assert.equal(httpSig.ok, true)
+    assert.equal(httpSig.total, 0, '普通 DOCX 不出现在任何签署视图')
+    console.log('[P12-W22] 2) A0443 six signature views + SQL pagination PASS')
+
+    // ── 3) A0045 内置 14 项工作流单源清单（走真实 HTTP 路由，覆盖 14/3/11/19/7/chat/空分类/404）──
+    const wfAll = await rig.api('/matrix/builtin-workflows', undefined, 'docs')
+    assert.equal(wfAll.total, 14)
+    assert.equal(wfAll.counts.assistant, 3)
+    assert.equal(wfAll.counts.tabular, 11)
+    assert.equal(wfAll.practices.length, 19)
+    const nonEmptyPractices = Object.values(wfAll.practiceCounts).filter(n => n > 0).length
+    assert.equal(nonEmptyPractices, 7, '19 分类仅 7 类有内置结果')
+    assert.equal((await rig.api('/matrix/builtin-workflows?scope=chat', undefined, 'docs')).filteredCount, 3)
+    assert.equal((await rig.api('/matrix/builtin-workflows?practice=Arbitration', undefined, 'docs')).filteredCount, 0, '空分类不补假资产')
+    const cp = await rig.api('/matrix/builtin-workflows?id=builtin-cp-checklist', undefined, 'docs')
+    assert.equal(cp.workflow.id, 'builtin-cp-checklist')
+    const missWf = await rig.request('/matrix/builtin-workflows?id=does-not-exist', undefined, 'docs')
+    assert.equal(missWf.status, 404)
+    assert.equal(missWf.body.code, 'builtin_workflow_not_found')
+    console.log('[P12-W22] 3) A0045 builtin 14 workflows single source PASS')
+
+    // ── 4) K0568 模板资产 ZIP 预览/穿越拒/缺失拒/导入/导出重导入 ──
+    const buildAssetZip = async (meta, extraFiles = {}) => {
+      const zip = new JSZip()
+      zip.file('metadata.json', JSON.stringify(meta))
+      for (const [k, v] of Object.entries(extraFiles)) zip.file(k, v)
+      return (await zip.generateAsync({ type: 'nodebuffer' })).toString('base64')
+    }
+    const goodZip = await buildAssetZip({
+      id: 'tpl-src-1',
+      name: '合成日期模板',
+      kind: '合同',
+      body: '签订日期：{{date}}，甲方：{{partyA}}',
+      fields: [{ key: 'date', type: 'date' }, { key: 'partyA', type: 'text' }],
+      assets: [],
+      flow: { steps: ['unsupported_step'] },
+      provenance: { commit: 'abc1234', author: 'SyntheticAuthor', license: 'AGPL-3.0-only' },
+    }, { 'items/template.txt': '签订日期：{{date}}，甲方：{{partyA}}' })
+    const previewRes = await rig.api('/template-assets/preview', { zipBase64: goodZip }, 'docs')
+    assert.equal(previewRes.valid, true)
+    assert.equal(previewRes.new.length, 1)
+    assert.equal(previewRes.unresolved.length, 1, '未支持 flow 标 unresolved')
+
+    const evilZip = await buildAssetZip({ name: '邪恶', fields: [], assets: [], body: 'x' }, { '../../evil.txt': 'boom' })
+    const evilRes = await rig.request('/template-assets/import', { zipBase64: evilZip }, 'docs')
+    assert.equal(evilRes.status, 400)
+    assert.ok(evilRes.body.reason_code === 'zip_path_traversal' || /路径穿越|路径非法/.test(String(evilRes.body.error || '')), JSON.stringify(evilRes.body))
+
+    const missZip = await buildAssetZip({ name: '缺字段模板' })
+    const missRes = await rig.request('/template-assets/import', { zipBase64: missZip }, 'docs')
+    assert.equal(missRes.status, 400)
+    assert.ok(missRes.body.reason_code === 'template_asset_missing_required' || /缺少必需项/.test(String(missRes.body.error || '')), JSON.stringify(missRes.body))
+
+    const impRes = await rig.request('/template-assets/import', { zipBase64: goodZip }, 'docs')
+    assert.equal(impRes.status, 201, JSON.stringify(impRes.body))
+    const newTplId = impRes.body.template.id
+    assert.ok(impRes.body.idMap['tpl-src-1'] === newTplId)
+
+    const expRes = await rig.api('/template-assets/export', { templateId: newTplId }, 'docs')
+    assert.equal(expRes.ok, true)
+    assert.equal(expRes.metadata.provenance.commit, 'abc1234')
+    const reImp = await rig.request('/template-assets/import', { zipBase64: expRes.zipBase64, conflictPolicy: 'rename' }, 'docs')
+    assert.equal(reImp.status, 201)
+    console.log('[P12-W22] 4) K0568 template-assets ZIP preview/traversal/import/export PASS')
+
+    // ── 5) A0699 provenance + A0709 保密标签三行声明 ──
+    const provSave = await rig.api('/shelf/provenance', { templateId: 'tpl-prism-1', commit: 'deadbeef', author: 'FuturixAI', license: 'AGPL-3.0-only', acquiredVersion: 'v1' }, 'docs')
+    assert.equal(provSave.provenance.commit, 'deadbeef')
+    const provGet = await rig.api('/shelf/provenance?templateId=tpl-prism-1', undefined, 'docs')
+    assert.equal(provGet.provenance.author, 'FuturixAI')
+    const hdr = await rig.api('/shelf/work-product-header', { docId: caseAId, sourceNote: '客户公开原件', confidentiality: 'PRIVILEGED & CONFIDENTIAL' }, 'docs')
+    assert.equal(hdr.header.autoPrivilegeAssertion, false)
+    assert.equal(hdr.header.lines.length, 3)
+    assert.ok(hdr.header.lines[2].includes('不自动成立特权'))
+    console.log('[P12-W22] 5) A0699 provenance + A0709 work-product header PASS')
+
+    // ── 6) U0105 技能资产 + 客户端构建导出检查 ──
+    const cmpSkill = readFileSync(join(rig.repo, 'packaging/assets-src/skills/compare-documents/SKILL.md'), 'utf8')
+    assert.ok(cmpSkill.includes('多表不压一张') && cmpSkill.includes('异议') && cmpSkill.includes('contract_compare') && cmpSkill.includes('0.7'))
+    const cflSkill = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SKILL.md'), 'utf8')
+    assert.ok(cflSkill.includes('不自动成立特权') && cflSkill.includes('tabular-review-source.md'))
+    const docsBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    for (const sym of ['SignaturesView', 'VIEW_META', 'renderTransferAction', 'renderTemplateAssetPanel', 'renderBuiltinWorkflowPicker', 'renderWorkProductHeader']) {
+      assert.ok(docsBundle.includes(sym), `docs/client/index.js 缺少 ${sym}`)
+    }
+    console.log('[P12-W22] 6) U0105 skills + docs/client/index.js exports PASS')
+    console.log('P12-W22 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
