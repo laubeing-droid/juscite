@@ -149,7 +149,8 @@ async function runDocumentWorker(c) {
   writeFileSync(join(work, 'original' + c.extension), bytes, { flag: 'wx', mode: 0o600 })
   console.log('PRIVACY_DOCUMENT_PHASE=opening-review')
   process.argv = [process.execPath, entry, 'review', '--matter', c.id,
-    '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias', '--rules', rulesFile]
+    '--in', join(work, 'original' + c.extension), '--out', join(work, 'sanitized' + c.outputExtension), '--mode', 'alias', '--rules', rulesFile,
+    ...(c.strictInPlace === false ? ['--rebuild-text'] : [])]
   await import(pathToFileURL(process.argv[1]).href)
 }
 
@@ -216,7 +217,10 @@ export function createDocumentReviews(configuration) {
       ...(visualPending ? { visualPreview: task.visualPreview, confirmRequired: true } : {}),
       ...(task.cleanupFailed || (task.exited && !ready && !task.cancelled) ? { error: task.reason || 'privacy_document_not_signed' } : {}),
       ...(task.visual && task.reason ? { error: task.reason } : {}),
-      outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
+      outputExtension: task.outputExtension,
+      used_mode: task.strictInPlace === false ? 'rebuilt-text' : 'native-document-writeback',
+      outputMode: task.strictInPlace === false ? 'rebuilt-text' : (task.visual ? 'irreversible-visual-burn' : 'native-document-writeback'),
+      ...(task.strictInPlace === false ? { rebuiltLabel: '重建产物' } : {}),
       restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
       ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
       ...(ready && task.redactedHint ? { redactedHint: task.redactedHint } : {}),
@@ -355,9 +359,10 @@ export function createDocumentReviews(configuration) {
       }
       const c = runtime()
       const visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
-      const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
+      const strictInPlace = input.strictInPlace !== false
+      const outputExtension = !strictInPlace ? '.txt' : (['.jpg', '.jpeg'].includes(extension) ? '.png' : extension)
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
-      const task = { id, submittedBy, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
+      const task = { id, submittedBy, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, strictInPlace, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
         ruleLineage:rulesSnapshot?.lineage,
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
       const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'JUSCITE_PYTHON', 'PYTHONUTF8', 'PYTHONIOENCODING', 'PYTHONDONTWRITEBYTECODE'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
@@ -368,7 +373,7 @@ export function createDocumentReviews(configuration) {
       if (c.releaseChannel) env.LCA_RELEASE_CHANNEL = c.releaseChannel
       task.environment = env
       const child = spawn(c.executable, [fileURLToPath(import.meta.url), '--privacy-document-worker',
-        JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, scopedRules:!!rulesSnapshot, id, extension, outputExtension })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+        JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, scopedRules:!!rulesSnapshot, id, extension, outputExtension, strictInPlace })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
       task.child = child
       task.closed = new Promise(resolve => {
         child.once('error', () => { task.reason = 'privacy_document_process_unavailable' })

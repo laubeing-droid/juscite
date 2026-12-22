@@ -90,6 +90,7 @@ import { assembleLegalContext } from './federated-context.mjs'
 export const name = 'juscite-legal'
 
 import { mountAuthorities } from './authorities.js'
+import { createLawlibSource } from './sources/lawlib.js'
 export const inject = ['tools', 'connection', 'modelText', 'keychain']
 
 const lawError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
@@ -1636,7 +1637,24 @@ export function mountSearchPrivacyReviewer(ctx) {
   })
 }
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  // P03-W51（K0209）：用户显式配置 lawlibDbPath 才注册只读 lawlib 来源路由；缺省未配置正常降级。
+  const lawlibDbPath = String(config?.lawlibDbPath || process.env.JUSCITE_LAWLIB_DB || '').trim()
+  if (lawlibDbPath) {
+    const lawlib = createLawlibSource({ dbPath: lawlibDbPath })
+    ctx.effect(() => () => { lawlib.close() }, 'juscite-legal: lawlib dispose')
+    ctx.effect(() => ctx.connection.fetch.register({
+      path: '/api/juscite-legal/lawlib/search',
+      methods: ['GET', 'HEAD', 'POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const input = request.method === 'POST'
+          ? (await request.json().catch(() => ({})))
+          : Object.fromEntries(new URL(request.url).searchParams)
+        return Response.json({ ok: true, ...lawlib.searchLawlib(input) }, { headers: { 'cache-control': 'no-store' } })
+      },
+    }), 'juscite-legal: /lawlib/search')
+  }
   mountReferenceMaterials(ctx)
   mountForeignLaw(ctx, { defineTool, mirrorRequest, reviewOutboundPayload })
   let checkStatutes

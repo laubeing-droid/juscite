@@ -238,7 +238,14 @@ def cmd_serve(a):
     result = applied.get('result')
     if not result or not result.get('output'):
         sys.exit(3)
-    shutil.copyfile(result['output'], a.out)
+    if getattr(a, 'rebuild_text', False):
+        rebuilt = D.load_document(result['output'], include_headers=True)
+        with open(a.out, 'w', encoding='utf-8') as handle:
+            handle.write('\n'.join(block.text.rstrip('\n') for block in rebuilt.blocks))
+        sys.stderr.write('rebuild-text-receipt: ' + json.dumps({'mode': 'rebuilt-text', 'label': '重建产物', 'blocks': len(rebuilt.blocks)}, ensure_ascii=False) + '\n')
+        sys.stderr.flush()
+    else:
+        shutil.copyfile(result['output'], a.out)
     if result.get('mapping'):
         shutil.copyfile(result['mapping'], a.out + '.mapping.json')
     sys.exit(0)
@@ -459,7 +466,7 @@ def main():
     p = sub.add_parser('serve'); p.set_defaults(fn=cmd_serve)
     for flag in ('--matter', '--in', '--out', '--work'):
         p.add_argument(flag, dest=flag[2:] if flag != '--in' else 'in_', required=True)
-    p.add_argument('--rules'); p.add_argument('--whitelist', nargs='*', default=[]); p.add_argument('--timeout', type=int, default=86400); p.add_argument('--auto-when-empty', action='store_true')
+    p.add_argument('--rules'); p.add_argument('--whitelist', nargs='*', default=[]); p.add_argument('--timeout', type=int, default=86400); p.add_argument('--auto-when-empty', action='store_true'); p.add_argument('--rebuild-text', action='store_true')
     p = sub.add_parser('text-restore'); p.set_defaults(fn=cmd_text_restore)
     p.add_argument('--in', dest='in_', required=True); p.add_argument('--out', required=True); p.add_argument('--work', required=True); p.add_argument('--mapping')
     p = sub.add_parser('doc-restore'); p.set_defaults(fn=cmd_doc_restore)

@@ -1031,33 +1031,58 @@ function render(){
 
 /* Pair anchors, not equal pixel offsets: replacement lengths change wrapping. */
 var pairedScrollLock=false;
+var pairedScrollTimer=null;
+function showLocateNotice(msg){
+  var st=document.getElementById('stat');
+  if(!st) return;
+  st.setAttribute('data-anchor-notice', msg);
+  st.textContent=msg;
+}
 function focusPair(block,mark){
   pairedScrollLock=true;
+  if(pairedScrollTimer) clearTimeout(pairedScrollTimer);
   document.querySelectorAll('.pair-focus').forEach(function(el){el.classList.remove('pair-focus');});
+  var missing=false;
   ['left','right'].forEach(function(id){
     var pane=document.getElementById(id);
     var selector=mark==null?'[data-block="'+block+'"]':'[data-bk="'+block+'"][data-mi="'+mark+'"]';
-    var target=pane.querySelector(selector);if(!target)return;
+    var target=pane && pane.querySelector(selector);
+    if(!target){ missing=true; return; }
     target.classList.add('pair-focus');
     pane.scrollTo({top:pane.scrollTop+target.getBoundingClientRect().top-pane.getBoundingClientRect().top-60,behavior:'auto'});
   });
-  requestAnimationFrame(function(){pairedScrollLock=false;});
+  if(missing) showLocateNotice('不可定位该锚点（未跳转）');
+  pairedScrollTimer=setTimeout(function(){pairedScrollLock=false;},60);
+}
+function syncScroll(from,to){
+  if(pairedScrollLock || !from || !to) return;
+  var blocks=Array.from(from.querySelectorAll('[data-block]'));
+  if(!blocks.length) return;
+  var fromRect=from.getBoundingClientRect();
+  var curTop=from.scrollTop;
+  var anchor=null;
+  for(var i=0;i<blocks.length;i++){
+    var bTop=blocks[i].getBoundingClientRect().top-fromRect.top+curTop;
+    if(bTop<=curTop+1) anchor={el:blocks[i],top:bTop,height:Math.max(1,blocks[i].offsetHeight)};
+    else break;
+  }
+  if(!anchor) return;
+  var peer=to.querySelector('[data-block="'+anchor.el.getAttribute('data-block')+'"]');
+  if(!peer){ showLocateNotice('不可定位对侧锚点'); return; }
+  var r=Math.max(0,Math.min(1,(curTop-anchor.top)/anchor.height));
+  var toRect=to.getBoundingClientRect();
+  var peerTop=peer.getBoundingClientRect().top-toRect.top+to.scrollTop;
+  pairedScrollLock=true;
+  if(pairedScrollTimer) clearTimeout(pairedScrollTimer);
+  to.scrollTop=peerTop+r*Math.max(1,peer.offsetHeight);
+  pairedScrollTimer=setTimeout(function(){pairedScrollLock=false;},60);
 }
 (function(){
-  function link(a,b){a.addEventListener('scroll',function(){
-    if(pairedScrollLock)return;
-    var blocks=Array.from(a.querySelectorAll('[data-block]'));
-    var top=a.getBoundingClientRect().top;
-    var anchor=blocks.find(function(x){return x.getBoundingClientRect().bottom>top+1;});
-    if(!anchor)return;
-    var peer=b.querySelector('[data-block="'+anchor.getAttribute('data-block')+'"]');if(!peer)return;
-    var fraction=(top-anchor.getBoundingClientRect().top)/Math.max(1,anchor.offsetHeight);
-    pairedScrollLock=true;
-    b.scrollTop=b.scrollTop+peer.getBoundingClientRect().top-b.getBoundingClientRect().top+fraction*peer.offsetHeight;
-    requestAnimationFrame(function(){pairedScrollLock=false;});
-  });}
-  link(document.getElementById('left'),document.getElementById('right'));
-  link(document.getElementById('right'),document.getElementById('left'));
+  var l=document.getElementById('left'), r=document.getElementById('right');
+  if(l && r){
+    l.addEventListener('scroll',function(){ syncScroll(l,r); });
+    r.addEventListener('scroll',function(){ syncScroll(r,l); });
+  }
 })();
 
 Array.prototype.forEach.call(document.querySelectorAll('.seg-btn'),function(b){

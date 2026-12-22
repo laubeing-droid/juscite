@@ -6299,3 +6299,207 @@ print(json.dumps(paths))
   }
 })
 
+section('P03-W51', '外部数据源与复核体验：DOCX 替换失败即整体失败、复核页双栏同步滚动、lawlib 只读适配', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { spawnSync } = await import('node:child_process')
+  const { readFileSync, existsSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { DatabaseSync } = await import('node:sqlite')
+  const vm = await import('node:vm')
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'p03-w51-'))
+  const lawlibPath = join(tempDir, 'sample-lawlib.db')
+  const savedEnv = process.env.JUSCITE_LAWLIB_DB
+  try {
+    // Prepare synthetic lawlib SQLite DB (two same-name versions + article 15 + repealed)
+    const ldb = new DatabaseSync(lawlibPath)
+    ldb.exec(`
+      CREATE TABLE laws (id TEXT PRIMARY KEY, name TEXT, status TEXT, pub_date TEXT, effect TEXT, source TEXT);
+      CREATE TABLE articles (law_id TEXT, article_no INTEGER, content TEXT);
+      INSERT INTO laws VALUES ('L1', '合成合同法', '现行有效', '2021-01-01', '有效', 'user_sample');
+      INSERT INTO laws VALUES ('L2', '合成合同法', '已废止', '1999-10-01', '废止', 'user_sample');
+      INSERT INTO articles VALUES ('L1', 15, '第十五条 当事人订立合同。');
+      INSERT INTO articles VALUES ('L2', 15, '第十五条 旧版合同条款。');
+    `)
+    ldb.close()
+
+    process.env.JUSCITE_LAWLIB_DB = lawlibPath
+    const rig = await absorbRig({ plugins: ['legal', 'workspace'], domain: 'legal' })
+    try {
+      const repo = rig.repo
+
+      // ── 1) K0209: lawlib read-only adapter (unconfigured + cn2num + parse + ambiguous + repealed + HTTP route) ──
+      const lawlibMod = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/legal/sources/lawlib.js')).href)
+      assert.equal(lawlibMod.cn2num('第十五条'), 15)
+      assert.equal(lawlibMod.cn2num('一百零二'), 102)
+      assert.equal(lawlibMod.cn2num('invalid'), null)
+      assert.deepEqual(lawlibMod.parseArticleQuery('合成合同法第十五条')?.article, 15)
+      assert.equal(lawlibMod.parseArticleQuery('无条号乱码'), null, '无法解析不猜')
+
+      const uncfg = lawlibMod.createLawlibSource({})
+      assert.equal(uncfg.available, false)
+      assert.equal(uncfg.reason, 'lawlib_unconfigured')
+      assert.equal(uncfg.verifiedLatest, false)
+
+      const src = lawlibMod.createLawlibSource({ dbPath: lawlibPath })
+      try {
+        const res = src.searchLawlib({ query: '合成合同法第十五条', asOf: '2015-01-01' })
+        assert.equal(res.available, true)
+        assert.equal(res.count, 2, '同名两版本均返回')
+        assert.equal(res.ambiguous, true)
+        assert.equal(res.autoSelected, null, '历史案 as-of 不自动用排序首项')
+        assert.equal(res.verifiedLatest, false, '不声称库内法条已核最新')
+        assert.ok(res.candidates.some((c) => c.repealed && c.status === '已废止'), '已废止标签不丢')
+        assert.ok(res.candidates.every((c) => c.pub_date && c.effect && c.source))
+      } finally { src.close() }
+
+      const httpLaw = await rig.request('/lawlib/search?query=' + encodeURIComponent('合成合同法第十五条'))
+      assert.equal(httpLaw.status, 200)
+      assert.equal(httpLaw.body.count, 2)
+      assert.equal(httpLaw.body.verifiedLatest, false)
+      console.log('[P03-W51] 1) K0209 lawlib read-only adapter PASS')
+
+      // ── 2) A0661: strictInPlace / --rebuild-text wiring + real DocxRedactor fail-closed Python test ──
+      const privacySrc = readFileSync(join(repo, 'plugins/dsh-engine/workspace/privacy.js'), 'utf8')
+      assert.ok(privacySrc.includes("'--rebuild-text'"), 'privacy.js 须向 worker 追加 --rebuild-text')
+      assert.ok(privacySrc.includes("used_mode: task.strictInPlace === false ? 'rebuilt-text' : 'native-document-writeback'"))
+      assert.ok(privacySrc.includes("rebuiltLabel: '重建产物'"))
+
+      const bridgePath = join(repo, 'packaging/assets-src/anonymizer-runtime/python/lcc_bridge.py')
+      const helpRes = spawnSync('py', ['-X', 'utf8', bridgePath, 'serve', '--help'], { encoding: 'utf8' })
+      assert.equal(helpRes.status, 0, helpRes.stderr)
+      assert.ok(helpRes.stdout.includes('--rebuild-text'), 'lcc_bridge.py serve 须支持 --rebuild-text')
+
+      const lccDir = join(repo, 'packaging/assets-src/anonymizer-runtime/python/lcc')
+      const pyTest = spawnSync('py', ['-X', 'utf8', '-c', `
+import hashlib, json, os, sys
+sys.path.insert(0, sys.argv[1])
+tmp = sys.argv[2]
+from docx import Document
+from docx_text import DocxText, paragraph_map
+from contract_redactor import DocxRedactor, RedactOp
+src_docx = os.path.join(tmp, 'src.docx')
+doc = Document()
+p1 = doc.add_paragraph()
+p1.add_run('电话：138')
+p1.add_run('00138000')
+doc.add_paragraph('保留段落：不可改动')
+t = doc.add_table(rows=1, cols=1)
+nt = t.cell(0, 0).add_table(rows=1, cols=1)
+nt.cell(0, 0).text = '嵌套联系13900139000'
+doc.sections[0].header.paragraphs[0].text = '页眉电话13700137000'
+doc.save(src_docx)
+sha_before = hashlib.sha256(open(src_docx, 'rb').read()).hexdigest()
+
+pkg = DocxText(src_docx)
+full_text = '\\n'.join(paragraph_map(p)[0].rstrip('\\n') for _, p in pkg.entries)
+phone_start = full_text.index('13800138000')
+phone_end = phone_start + len('13800138000')
+
+# 1) Valid cross-run replacement -> source unchanged, untouched paragraph preserved
+out_ok = os.path.join(tmp, 'ok.docx')
+op_ok = RedactOp(phone_start, phone_end, 'phone', '手机号', 'high', 1.0, '13800138000', '[PHONE_1]')
+res = DocxRedactor(src_docx, full_text, [op_ok]).rewrite(out_ok)
+assert res['applied'] == 1 and res['skipped'] == 0
+assert hashlib.sha256(open(src_docx, 'rb').read()).hexdigest() == sha_before
+out_doc = Document(out_ok)
+full_out = '\\n'.join(p.text for p in out_doc.paragraphs)
+assert '[PHONE_1]' in full_out and '保留段落：不可改动' in full_out
+
+# 2) Wrong expected (value mismatch) -> fail-closed, NO output file written
+out_bad = os.path.join(tmp, 'bad.docx')
+failed_expected = False
+try:
+    op_bad = RedactOp(phone_start, phone_end, 'phone', '手机号', 'high', 1.0, 'WRONG_VALUE', '[X]')
+    DocxRedactor(src_docx, full_text, [op_bad]).rewrite(out_bad)
+except Exception:
+    failed_expected = True
+assert failed_expected and not os.path.exists(out_bad)
+
+# 3) Full text drift mismatch -> fail-closed, NO output file written
+out_drift = os.path.join(tmp, 'drift.docx')
+failed_drift = False
+try:
+    DocxRedactor(src_docx, full_text + 'DRIFT', [op_ok]).rewrite(out_drift)
+except RuntimeError as exc:
+    failed_drift = '不一致' in str(exc)
+assert failed_drift and not os.path.exists(out_drift)
+
+# 4) Cross-paragraph replacement -> fail-closed, NO output file written
+out_cross = os.path.join(tmp, 'cross.docx')
+failed_cross = False
+try:
+    op_cross = RedactOp(phone_start, phone_end + 8, 'phone', '手机号', 'high', 1.0, full_text[phone_start:phone_end + 8], '[X]')
+    DocxRedactor(src_docx, full_text, [op_cross]).rewrite(out_cross)
+except RuntimeError as exc:
+    failed_cross = '跨段' in str(exc)
+assert failed_cross and not os.path.exists(out_cross)
+print(json.dumps({'ok': True, 'shaUnchanged': True, 'failedExpected': failed_expected, 'failedDrift': failed_drift, 'failedCross': failed_cross}))
+`, lccDir, tempDir], { encoding: 'utf8' })
+      assert.equal(pyTest.status, 0, `DocxRedactor test failed: ${pyTest.stderr || pyTest.stdout}`)
+      const pyOut = JSON.parse(pyTest.stdout.trim().split(/\r?\n/).at(-1))
+      assert.equal(pyOut.shaUnchanged, true)
+      assert.equal(pyOut.failedExpected, true)
+      assert.equal(pyOut.failedCross, true)
+      console.log('[P03-W51] 2) A0661 strictInPlace/--rebuild-text/DocxRedactor fail-closed PASS')
+
+      // ── 3) A1061: dual-pane block-anchor proportional scroll sync + 60ms lock + missing anchor notice ──
+      const uiSrc = readFileSync(join(repo, 'packaging/assets-src/anonymizer-runtime/python/lcc/contract_app_ui.py'), 'utf8')
+      assert.ok(uiSrc.includes('function syncScroll(from,to)'), 'contract_app_ui.py 须定义 syncScroll')
+      assert.ok(uiSrc.includes('},60);'), '须带 60ms 防重入锁')
+      assert.ok(uiSrc.includes('不可定位该锚点'), '缺失锚点须显示不可定位')
+
+      const mStart = uiSrc.indexOf('var pairedScrollLock=false;')
+      const mEnd = uiSrc.indexOf('(function(){\n  var l=document.getElementById', mStart)
+      assert.ok(mStart > 0 && mEnd > mStart, '应能提取双栏滚动脚本段')
+      const scrollSnippet = uiSrc.slice(mStart, mEnd)
+      // Simulate left block 0 (top=0, h=100) vs right block 0 (top=0, h=200)
+      const statNode = { textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v } }
+      const makePane = (blocks) => ({
+        scrollTop: 0,
+        _blocks: blocks,
+        getBoundingClientRect: () => ({ top: 0 }),
+        querySelectorAll: () => blocks,
+        querySelector: (sel) => blocks.find((b) => sel === `[data-block="${b.id}"]`) || null,
+        scrollTo({ top }) { this.scrollTop = top },
+      })
+      const leftPane = makePane([{ id: '0', offsetHeight: 100, getAttribute: (k) => (k === 'data-block' ? '0' : null), getBoundingClientRect: () => ({ top: -leftPane.scrollTop }), classList: { add() {}, remove() {} } }])
+      const rightPane = makePane([{ id: '0', offsetHeight: 200, getAttribute: (k) => (k === 'data-block' ? '0' : null), getBoundingClientRect: () => ({ top: -rightPane.scrollTop }), classList: { add() {}, remove() {} } }])
+      const sandbox = {
+        document: {
+          getElementById: (id) => (id === 'left' ? leftPane : id === 'right' ? rightPane : id === 'stat' ? statNode : null),
+          querySelectorAll: () => [],
+        },
+        setTimeout: (fn) => { sandbox._lastTimer = fn; return 1 },
+        clearTimeout: () => {},
+      }
+      vm.runInNewContext(scrollSnippet, sandbox)
+      leftPane.scrollTop = 50 // r = 0.5 in left block (h=100)
+      sandbox.syncScroll(leftPane, rightPane)
+      assert.equal(rightPane.scrollTop, 100, '按块比例换算 0.5 * 200 = 100（非等像素 50）')
+      // Re-entrancy blocked during lock
+      rightPane.scrollTop = 999
+      leftPane.scrollTop = 10
+      sandbox.syncScroll(rightPane, leftPane)
+      assert.equal(leftPane.scrollTop, 10, '60ms 防重入锁期间不得回写触发循环')
+      // Release lock and test missing anchor
+      sandbox._lastTimer()
+      sandbox.focusPair('999', null)
+      assert.ok(statNode.textContent.includes('不可定位'), '无锚点显示不可定位不跳错页')
+      assert.equal(leftPane.scrollTop, 10, '无锚点不跳转滚动位置')
+      console.log('[P03-W51] 3) A1061 dual-pane syncScroll proportional + 60ms lock + missing anchor PASS')
+      console.log('P03-W51 ALL PASS')
+    } finally {
+      await rig.close()
+    }
+  } finally {
+    if (savedEnv === undefined) delete process.env.JUSCITE_LAWLIB_DB
+    else process.env.JUSCITE_LAWLIB_DB = savedEnv
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
