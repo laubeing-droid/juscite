@@ -217,6 +217,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
 import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes } from './signatures.js'
+import { mountSigningRoutes } from './signing.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -8500,5 +8501,7 @@ export function apply(ctx, config) {
   mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs })
   // ── P14-W08（A0280/A0221/A0362）：对外签署请求主链、严格按序签署门与邮箱规范化 ──
   mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, defineTool })
+  // ── P03-W12（A0070/A0099/A0215/A0273/A0393/A0507）：PDF 批注/表单 CAS、签名域、自签、PKCS#7 验签与生命周期 ──
+  mountSigningRoutes(ctx, { db, apiRoute, json, docs })
 
 }

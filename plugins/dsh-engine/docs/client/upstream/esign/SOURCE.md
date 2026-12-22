@@ -20,3 +20,12 @@
   - `WidgetsValueModal.jsx`：来自 `apps/esign/src/components/pdf/WidgetsValueModal.jsx`（原样保留）。
   - `PlaceholderCopy.jsx`：来自 `apps/esign/src/components/pdf/PlaceholderCopy.jsx`（应用 A0219 三处修正：按 `key` 过滤不误删同 x 控件、`Width`/`width` 与 `Height`/`height` 大小写兼容、异尺寸页缩放边界钳制）。
   - `pdf-widgets.js`：在 `P01-W16` 既有导出基础上追加 16 类控件枚举、默认工厂、服务端/客户端同源校验规则、`prefill` 白名单与参与人剔除（保留 `viewer`/`approver` 显式策略）、5 模式批量复制纯函数、`useWidgetHistory` 纯 reducer 与键盘守卫、`computeStampRect`（修正 CropBox `x0` 并支持 0/90/180/270 四旋转）及 `embedWidgetsToDoc`/`flattenPdf` 适配器。
+
+## P03-W12 esign 核验页与生命周期参考原件随附
+
+- 来源仓库：`esign`（`2-观察/esign/20261206_克隆/esign`）
+- 许可：**AGPL-3.0**（根目录 `LICENSE` 已留存于同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
+- 新增原件：`VerifyDocument.jsx`（来自 `apps/esign/src/pages/VerifyDocument.jsx`，原样保留用于 OID 映射表与结构展示参照）。
+- 适配与补强：`docs/signing.js` 提供真实 PKCS#7/CMS 密码学验签（基于随包 Python `cryptography` 的 X.509/ASN.1 DER 解析、`ByteRange`/`Contents` 范围检查、摘要比对与 RSA/ECDSA 公钥验签，修复原 `VerifyDocument.jsx:502-512` 仅按日期落 `isValid` 的缺陷）、自签（无其他收件人即 `completed`）、AcroForm `/Sig` 域嵌入及文档生命周期动作（owner 强校验、撤回与拒签分账、重建保历史 artifact 且新 ID）。
+- 离线依赖说明：`pkijs@3.4.3` 在当前离线环境中未安装于 `docs/node_modules`，因此服务端验签采用本机随包 Python `cryptography` 实现真实密码学验签，未伪造任何校验结果。
+

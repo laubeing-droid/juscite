@@ -6221,3 +6221,18 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - `apps/esignServer/utils/brandContext.js` → `plugins/dsh-engine/docs/upstream/esign/brand-context.js`（六纯函数整取：移除 `process.env` 直读、远程 CDN/字体与营销默认，保留 `escapeHtml`/`colorToPdfRgb` 原算法）。
 - **自有接线修改**：`plugins/dsh-engine/workspace/profile.js`（追加 `BRAND_FIELDS`/`readOrgProfile`/`saveOrgProfile` 及 `?organizationId=` 分支）、`workspace/index.js`、`workspace/package.json`、`workspace/client/workspace-client.js`（`OrganizationsPanel`/`OrgBrandCard` + 重建 `client/index.js`）、`shell-source/src/main/index.ts`（`pendingOrgDataRoot` + `JUSCITE_ORGANIZATIONS_DB`）、`shell-source/src/main/ipc.ts`（`org-activate-root`/`org-activation-status`）、`shell-source/src/shared/channels.ts`、`shell-source/src/shared/ds-gui-api.ts`、`shell-source/src/preload/index.ts`、`probes/absorb-P14.suite.mjs`。
 - **未验证边界**：真实 Electron/EXE 整应用重启切换与 13 owner 实机隔离联调、真实 PFX 签署口令错/缺端到端联调、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、AGPL-3.0 对外发布法务核查均如实标 `NOT_RUN`。
+
+## P03-W12 PDF 标注查看器与签署核验面（2026-12-23）
+- 角色与成员：A0099（主项）、A0070、A0215、A0273、A0393、A0507、U0061；共享组 P03，拥有者 docs / knowledge。
+- 来源与许可（按业主口径 #60 如实保留，**不得重新标注为 MIT**）：
+  - **doc-bridge**（`plugins/office-pdf`）：仓库根目录 **AGPL-3.0**（已逐字节复制为 `plugins/dsh-engine/docs/client/vendor/doc-bridge-pdf/LICENSE.txt`）+ 插件目录 **Apache-2.0**（`LICENSE` 与 `NOTICE`、`LICENSE-OFL.txt` 等第三方许可全部原样保留），完整 255 件自含资产（19.98 MB）已复制并写明 `SOURCE.md`。
+  - **esign**（`VerifyDocument.jsx`）：**AGPL-3.0**（沿用 `plugins/dsh-engine/docs/client/upstream/esign/LICENSE.txt`，原件已复制，并更新 `SOURCE.md`）；服务端 `docs/signing.js` 复用 `P03-W53` 的 `signatures.js` 与 `pdf-widgets.js`。
+  - **docassemble**（**MIT**，仅引用 `parse.py:3297` / `pdftk.py:132` 字段递归遍历语义）。
+  - **OpenContracts**（**MIT**，仅引用 `PdfAnnotatorWrapper.tsx` / `convert.ts` / `useViewerBindings.tsx` 受控坐标转换与 callbacks 语义）。
+- 离线依赖说明：`pkijs@3.4.3` 与 `@os-legal/react-contract-annotate` 未安装于当前离线 `node_modules`，因此服务端真实 PKCS#7/CMS 验签通过本机随包 Python `cryptography 50.0.0` 实现（含 DER/ASN.1 `ByteRange` 重叠与越界检查、OID 白名单、`messageDigest` 比对、RSA/ECDSA 公钥验签、未签尾字节检测、过期自签链 `UNKNOWN` 及未比对 hash 时 `allGreen=false`），未伪造任何验证结论。
+- 变动文件：
+  - 新增：`plugins/dsh-engine/docs/signing.js`、`plugins/dsh-engine/docs/client/pdf-client.js`、`plugins/dsh-engine/docs/client/vendor/doc-bridge-pdf/**`、`plugins/dsh-engine/docs/client/upstream/esign/VerifyDocument.jsx`、`plugins/dsh-engine/knowledge/client/components/PdfJsPreview.tsx`。
+  - 修改：`plugins/dsh-engine/docs/index.js`、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/docs-client.js`、`plugins/dsh-engine/knowledge/client/knowledge-client-source.js`、`shell-source/src/renderer/src/components/knowledge-base/PdfJsPreview.tsx`、`shell-source/src/renderer/src/slots/plugin-client-boot.ts`、`probes/absorb-P03.suite.mjs`。
+  - 生成物：`plugins/dsh-engine/docs/client/index.js`、`plugins/dsh-engine/knowledge/client/knowledge-client.js`（均经 `build-dsh-client.mjs` 重建，React 保持宿主 external）。
+- 未验证边界：真实 Electron/EXE 窗口 CSP/file worker/wasm/Noto CJK 字体加载与选字引用跳转实测、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、离线缺失 `pkijs@3.4.3` 的浏览器端直验以及 AGPL-3.0 对外发布法务审核均如实记 `NOT_RUN`。
+

@@ -3827,6 +3827,22 @@ var knowledge_client_source_default = {
         renderLibraryManager,
         renderLineagePanel,
         renderArticleEditor,
+        jumpToPdfSource: function(target, totalPages) {
+          var src = target && target.sourceId ? String(target.sourceId) : "";
+          var pg = Number(target && target.pageNumber);
+          var validPage = Number.isInteger(pg) && pg >= 1 && (!totalPages || pg <= totalPages);
+          var r = target && target.rect;
+          var validRect = r && typeof r.x === "number" && typeof r.y === "number" && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+          var res = {
+            ok: Boolean(src && validPage),
+            sourceId: src,
+            pageNumber: validPage ? pg : 0,
+            rect: validRect,
+            quote: String(target && target.quote || "")
+          };
+          debugLog.push({ event: "pdf_source_jump", target: res });
+          return res;
+        },
         sources: function() {
           return JSON.parse(JSON.stringify(recentSourceMap));
         },

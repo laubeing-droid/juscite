@@ -64,7 +64,9 @@ const chartRenderer = {
 const injectedPlugins = new Set<string>()
 export function installPdfPreview(load: () => Promise<typeof import('../components/knowledge-base/PdfJsPreview')>): void {
   installModuleLoader({
-    'juscite/pdf-preview': React.lazy(async () => ({ default: (await load()).PdfJsPreview }))
+    'juscite/pdf-preview': React.lazy(async () => ({ default: (await load()).PdfJsPreview })),
+    'juscite/knowledge-pdf-preview': React.lazy(async () => ({ default: (await load()).PdfJsPreview })),
+    'juscite/docs-pdf-page': { slotKey: 'docs-pdf', category: 'documents' }
   })
 }
 

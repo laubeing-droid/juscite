@@ -5780,3 +5780,522 @@ print(json.dumps({'png': png_b64, 'jpeg': jpg_b64}))
     await rig.close()
   }
 })
+
+section('P03-W12', 'PDF 标注查看器与签署核验面（批注表单编辑、自签、签名域、验签页、文档操作、知识页回跳）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, readFileSync, existsSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const rig = await absorbRig({ plugins: ['docs', 'knowledge'], domain: 'docs' })
+  const tmp = mkdtempSync(join(tmpdir(), 'p03-w12-'))
+  const pyCmd = process.platform === 'win32' ? 'py' : 'python3'
+  const pyArgs = process.platform === 'win32' ? ['-X', 'utf8'] : []
+
+  const sha256 = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
+  const api = async (path, body, actorId = '') => {
+    const headers = { 'content-type': 'application/json' }
+    if (actorId) headers['x-juscite-actor'] = actorId
+    const res = await fetch(`${rig.base}/api/juscite-docs${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  try {
+    // ── Generate all real synthetic PDF & CMS/PKCS#7 fixtures via Python ──
+    const genScript = `
+import base64, datetime, hashlib, io, json, os, sys
+import pymupdf
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject, DictionaryObject, NameObject, NumberObject, TextStringObject, IndirectObject, RectangleObject
+)
+from PIL import Image, ImageDraw
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs7
+
+out_dir = sys.argv[1]
+
+# 1) Chinese 2-page PDF (page 2 rotated 90 deg with non-zero CropBox)
+cn_pdf = os.path.join(out_dir, 'chinese_2p.pdf')
+doc = pymupdf.open()
+p1 = doc.new_page(width=595, height=842)
+p1.insert_text((60, 100), 'Synthetic Contract Page 1 - Chinese Annot Test', fontsize=14)
+p2 = doc.new_page(width=595, height=842)
+p2.set_cropbox(pymupdf.Rect(20, 30, 575, 812))
+p2.set_rotation(90)
+p2.insert_text((60, 100), 'Page 2 Rotated 90 CropBox', fontsize=14)
+doc.save(cn_pdf)
+doc.close()
+
+# 2) Encrypted PDF
+enc_pdf = os.path.join(out_dir, 'encrypted.pdf')
+edoc = pymupdf.open()
+edoc.new_page(width=595, height=842).insert_text((60, 100), 'Secret')
+edoc.save(enc_pdf, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw='owner123', user_pw='user123')
+edoc.close()
+
+# 3) 2-page PDF with 2 /Sig AcroForm fields (1 required, 1 optional; page 2 rotated 90 + non-zero CropBox) + 1 /Tx field
+sig_tpl = os.path.join(out_dir, 'sig_template.pdf')
+w = PdfWriter()
+p1_s = w.add_blank_page(width=595, height=842)
+p2_s = w.add_blank_page(width=595, height=842)
+p2_s[NameObject('/CropBox')] = RectangleObject([15, 25, 580, 817])
+p2_s[NameObject('/Rotate')] = NumberObject(90)
+
+f_sig1 = DictionaryObject({
+    NameObject('/Type'): NameObject('/Annot'),
+    NameObject('/Subtype'): NameObject('/Widget'),
+    NameObject('/FT'): NameObject('/Sig'),
+    NameObject('/T'): TextStringObject('PartyASig'),
+    NameObject('/Ff'): NumberObject(2),  # required
+    NameObject('/Rect'): RectangleObject([60, 120, 240, 190]),
+    NameObject('/P'): p1_s.indirect_reference,
+})
+f_sig2 = DictionaryObject({
+    NameObject('/Type'): NameObject('/Annot'),
+    NameObject('/Subtype'): NameObject('/Widget'),
+    NameObject('/FT'): NameObject('/Sig'),
+    NameObject('/T'): TextStringObject('PartyBSig'),
+    NameObject('/Ff'): NumberObject(0),  # optional
+    NameObject('/Rect'): RectangleObject([80, 140, 260, 210]),
+    NameObject('/P'): p2_s.indirect_reference,
+})
+f_txt = DictionaryObject({
+    NameObject('/Type'): NameObject('/Annot'),
+    NameObject('/Subtype'): NameObject('/Widget'),
+    NameObject('/FT'): NameObject('/Tx'),
+    NameObject('/T'): TextStringObject('ContractTitle'),
+    NameObject('/V'): TextStringObject('KEEP_ME_UNTOUCHED'),
+    NameObject('/Rect'): RectangleObject([60, 700, 320, 730]),
+    NameObject('/P'): p1_s.indirect_reference,
+})
+r1 = w._add_object(f_sig1)
+r2 = w._add_object(f_sig2)
+r3 = w._add_object(f_txt)
+p1_s[NameObject('/Annots')] = ArrayObject([r1, r3])
+p2_s[NameObject('/Annots')] = ArrayObject([r2])
+w._root_object[NameObject('/AcroForm')] = DictionaryObject({
+    NameObject('/Fields'): ArrayObject([r1, r2, r3]),
+    NameObject('/SigFlags'): NumberObject(3),
+})
+with open(sig_tpl, 'wb') as f:
+    w.write(f)
+
+# 4) Two distinct valid PNG signatures
+def make_sig_png(color, label):
+    im = Image.new('RGBA', (220, 70), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    d.line([(10, 50), (80, 20), (140, 45), (200, 18)], fill=color, width=4)
+    d.text((12, 8), label, fill=color)
+    buf = io.BytesIO()
+    im.save(buf, format='PNG')
+    return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+
+sig_img_a = make_sig_png((20, 60, 180, 255), 'SignA')
+sig_img_b = make_sig_png((180, 40, 40, 255), 'SignB')
+
+# 5) Real PKCS#7/CMS-signed PDF generator
+def make_cert(cn, days_before, days_after):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    subj = x509.Name([
+        x509.NameAttribute(NameOID.COUNTRY_NAME, 'CN'),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'Juscite Synthetic Test'),
+        x509.NameAttribute(NameOID.COMMON_NAME, cn),
+    ])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subj)
+        .issuer_name(subj)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now + datetime.timedelta(days=days_before))
+        .not_valid_after(now + datetime.timedelta(days=days_after))
+        .sign(key, hashes.SHA256())
+    )
+    return key, cert
+
+def build_signed_pdf(filename, cn, days_before=-1, days_after=365, append_trailing=False, tamper_byte=False, bad_contents=False, overlap_br=False, unknown_oid=False, dual=False):
+    key, cert = make_cert(cn, days_before, days_after)
+    placeholder_len = 8192
+    zeros = b'0' * (placeholder_len * 2)
+    def make_sig_block(name, br_placeholder, c_placeholder):
+        return (
+            b'<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached '
+            + f'/T ({name}) '.encode('ascii')
+            + b'/ByteRange ' + br_placeholder
+            + b' /Contents <' + c_placeholder + b'> >>\\n'
+        )
+    prefix = b'%PDF-1.4\\n1 0 obj << /Type /Catalog >> endobj\\n'
+    sig1_head = b'2 0 obj << /Type /Sig /T (SigOne) /ByteRange ['
+    br_slot = b'0000000000 0000000000 0000000000 0000000000'
+    mid = b'] /Contents <'
+    tail = b'> >> endobj\\n%%EOF\\n'
+    buf = bytearray(prefix + sig1_head + br_slot + mid + zeros + tail)
+    # Locate exact /Contents <...> content hex range
+    c_start = buf.index(b'/Contents <') + len(b'/Contents <')
+    c_end = buf.index(b'>', c_start)
+    a = 0
+    b = c_start - 1  # excludes '<'
+    c = c_end + 1    # starts right after '>'
+    d = len(buf) - c
+    if overlap_br:
+        br_str = f'{a:010d} {b+20:010d} {a+10:010d} {d:010d}'.encode('ascii')
+    else:
+        br_str = f'{a:010d} {b:010d} {c:010d} {d:010d}'.encode('ascii')
+    br_pos = buf.index(br_slot)
+    buf[br_pos:br_pos + len(br_slot)] = br_str
+    signed_data = bytes(buf[a:a + b] + buf[c:c + d])
+    if bad_contents:
+        der_hex = b'deadbeef'
+    else:
+        cms = (
+            pkcs7.PKCS7SignatureBuilder()
+            .set_data(signed_data)
+            .add_signer(cert, key, hashes.SHA256())
+            .sign(serialization.Encoding.DER, [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary])
+        )
+        if unknown_oid:
+            # Corrupt SHA-256 OID in SignerInfo.digestAlgorithm as well
+            cms = cms.replace(bytes.fromhex('608648016503040201'), bytes.fromhex('60864801650304027f'))
+        der_hex = cms.hex().encode('ascii')
+    if len(der_hex) > (c_end - c_start):
+        raise RuntimeError('CMS larger than placeholder')
+    padded = der_hex + b'0' * ((c_end - c_start) - len(der_hex))
+    buf[c_start:c_end] = padded
+    if tamper_byte:
+        buf[10] = buf[10] ^ 0x01
+    if append_trailing:
+        buf.extend(b'\\n%UNSIGNED_TRAILING_MODIFICATION\\n')
+    if dual:
+        # Append a second independent CMS signature block covering the extended document
+        p2_head = b'\\n3 0 obj << /Type /Sig /T (SigTwo) /ByteRange ['
+        buf2 = bytearray(bytes(buf) + p2_head + br_slot + mid + zeros + tail)
+        c2_start = buf2.rfind(b'/Contents <') + len(b'/Contents <')
+        c2_end = buf2.index(b'>', c2_start)
+        a2, b2, c2 = 0, c2_start - 1, c2_end + 1
+        d2 = len(buf2) - c2
+        br2 = f'{a2:010d} {b2:010d} {c2:010d} {d2:010d}'.encode('ascii')
+        br2_pos = buf2.rfind(br_slot)
+        buf2[br2_pos:br2_pos + len(br_slot)] = br2
+        sd2 = bytes(buf2[a2:a2+b2] + buf2[c2:c2+d2])
+        key2, cert2 = make_cert('DualSigner2', -1, 365)
+        cms2 = pkcs7.PKCS7SignatureBuilder().set_data(sd2).add_signer(cert2, key2, hashes.SHA256()).sign(serialization.Encoding.DER, [pkcs7.PKCS7Options.DetachedSignature, pkcs7.PKCS7Options.Binary])
+        dh2 = cms2.hex().encode('ascii')
+        buf2[c2_start:c2_end] = dh2 + b'0' * ((c2_end - c2_start) - len(dh2))
+        buf = buf2
+    path = os.path.join(out_dir, filename)
+    with open(path, 'wb') as f:
+        f.write(buf)
+    return path
+
+paths = {
+    'cnPdf': cn_pdf,
+    'encPdf': enc_pdf,
+    'sigTpl': sig_tpl,
+    'sigImgA': sig_img_a,
+    'sigImgB': sig_img_b,
+    'signedOk': build_signed_pdf('signed_ok.pdf', 'ValidSelfSigner', -1, 365),
+    'signedTampered': build_signed_pdf('signed_tampered.pdf', 'ValidSelfSigner', -1, 365, tamper_byte=True),
+    'signedTrailing': build_signed_pdf('signed_trailing.pdf', 'ValidSelfSigner', -1, 365, append_trailing=True),
+    'signedExpired': build_signed_pdf('signed_expired.pdf', 'ExpiredSelfSigner', -400, -10),
+    'signedBadContents': build_signed_pdf('signed_bad_contents.pdf', 'BadSigner', bad_contents=True),
+    'signedOverlapBr': build_signed_pdf('signed_overlap.pdf', 'OverlapSigner', overlap_br=True),
+    'signedUnknownOid': build_signed_pdf('signed_unknown_oid.pdf', 'UnknownAlgSigner', unknown_oid=True),
+    'signedDual': build_signed_pdf('signed_dual.pdf', 'DualSigner1', dual=True),
+}
+print(json.dumps(paths))
+`
+    const genRes = spawnSync(pyCmd, [...pyArgs, '-c', genScript, tmp], { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 })
+    assert.equal(genRes.status, 0, `fixture generator failed: ${genRes.stderr}`)
+    const fx = JSON.parse(genRes.stdout.trim().split(/\r?\n/).at(-1))
+
+    // ── 1) A0099: Chinese 2-page PDF annotations/form (0 & false)/rotation/CropBox/CAS/idempotency/skipped/encrypted/DOCX hint ──
+    const origCnSha = sha256(fx.cnPdf)
+    const save1 = await api('/signing/annotations/save', {
+      documentId: 'doc_cn_1',
+      srcPath: fx.cnPdf,
+      expectedRevision: 0,
+      opId: 'op_insert_p1',
+      insertBlankPage: true,
+      annotations: [
+        { id: 'a1', type: 'highlight', pageNumber: 1, x: 50, y: 80, width: 140, height: 24, text: '中文高亮批注' },
+        { id: 'a2', type: 'note', pageNumber: 2, x: 40, y: 60, width: 100, height: 24, text: '旋转页备注' },
+      ],
+      formValues: {
+        amountZero: 0,
+        agreedFalse: false,
+        checkedTrue: true,
+        category: { kind: 'dropdown', value: '合同', options: ['合同', '起诉状'] },
+      },
+      skipped: ['不可改字体文本域A'],
+    })
+    assert.equal(save1.status, 200, JSON.stringify(save1.body))
+    assert.equal(save1.body.sourceUnchanged, true)
+    assert.equal(sha256(fx.cnPdf), origCnSha, '原 PDF 字节绝不得改动')
+    assert.equal(save1.body.pageCount, 3, '插入空白页后页数应为 3')
+    assert.ok(save1.body.annotCount >= 2, '真实 PDF 批注对象必须存在')
+    assert.equal(save1.body.readBackForms.amountZero, 0, '表单值 0 必须保留')
+    assert.equal(save1.body.readBackForms.agreedFalse, false, '表单值 false 必须保留')
+    assert.equal(save1.body.readBackForms.checkedTrue, true, '复选框 true 必须保留')
+    assert.equal(save1.body.readBackForms.category, '合同', '下拉选项必须保留')
+    assert.equal(save1.body.annotations[1].rotation, 90, '旋转页批注必须按 90° 换算')
+    assert.deepEqual(save1.body.skipped[0].field, '不可改字体文本域A')
+
+    // Idempotent retry of page insert must NOT double-commit
+    const replay = await api('/signing/annotations/save', {
+      documentId: 'doc_cn_1',
+      srcPath: fx.cnPdf,
+      expectedRevision: 0,
+      opId: 'op_insert_p1',
+      insertBlankPage: true,
+    })
+    assert.equal(replay.status, 200)
+    assert.equal(replay.body.idempotentReplay, true)
+    assert.equal(replay.body.revision, save1.body.revision)
+
+    // Simulated page insert failure must NOT commit
+    const failIns = await api('/signing/annotations/save', {
+      documentId: 'doc_cn_1',
+      srcPath: fx.cnPdf,
+      expectedRevision: save1.body.revision,
+      insertBlankPage: true,
+      simulateInsertFailure: true,
+    })
+    assert.equal(failIns.status, 400)
+    assert.equal(failIns.body.reason_code, 'page_insert_failed')
+
+    // External modification CAS conflict rejection (409)
+    const casErr = await api('/signing/annotations/save', {
+      documentId: 'doc_cn_1',
+      srcPath: fx.cnPdf,
+      expectedRevision: 0,
+      annotations: [],
+    })
+    assert.equal(casErr.status, 409)
+    assert.equal(casErr.body.reason_code || casErr.body.code, 'revision_conflict')
+
+    // Encrypted PDF fail-closed (never fake success)
+    const encRes = await api('/signing/annotations/save', {
+      documentId: 'doc_enc_1',
+      srcPath: fx.encPdf,
+      expectedRevision: 0,
+    })
+    assert.equal(encRes.status, 422)
+    assert.equal(encRes.body.reason_code || encRes.body.code, 'pdf_encrypted')
+
+    // DOCX opened in PDF viewer mode -> exact readonly hint
+    const docxHint = await api('/signing/annotations/save', {
+      documentId: 'doc_word_1',
+      fileName: 'contract.docx',
+      srcPath: fx.cnPdf,
+    })
+    assert.equal(docxHint.status, 400)
+    assert.equal(docxHint.body.reason_code, 'viewer_readonly_docx')
+    assert.equal(docxHint.body.hint, '完整编辑请用文书页')
+    console.log('[P03-W12] 1) A0099 annotations/form(0,false)/rotate/CAS/idempotency/encrypted/DOCX hint PASS')
+
+    // ── 2) A0070: Recursive AcroForm /Sig fill, 2 distinct sigs, rotated/CropBox, required unsigned blocked, bad image/missing font rejected ──
+    const origTplSha = sha256(fx.sigTpl)
+    const reqMiss = await api('/signing/fill', {
+      documentId: 'doc_fill_miss',
+      pdfPath: fx.sigTpl,
+      sigImages: { PartyBSig: fx.sigImgB }, // PartyASig is required!
+    })
+    assert.equal(reqMiss.status, 400)
+    assert.equal(reqMiss.body.reason_code, 'required_field_unsigned')
+
+    const badImg = await api('/signing/fill', {
+      documentId: 'doc_fill_bad',
+      pdfPath: fx.sigTpl,
+      sigImages: { PartyASig: 'data:image/png;base64,NOT_A_VALID_PNG' },
+    })
+    assert.equal(badImg.status, 400)
+    assert.equal(badImg.body.reason_code, 'invalid_signature_image')
+
+    const missFont = await api('/signing/fill', {
+      documentId: 'doc_fill_font',
+      pdfPath: fx.sigTpl,
+      sigImages: { PartyASig: fx.sigImgA },
+      fontPath: join(tmp, 'does_not_exist.ttf'),
+    })
+    assert.equal(missFont.status, 400)
+    assert.equal(missFont.body.reason_code, 'font_missing')
+
+    const filled = await api('/signing/fill', {
+      documentId: 'doc_fill_ok',
+      pdfPath: fx.sigTpl,
+      sigImages: { PartyASig: fx.sigImgA, PartyBSig: fx.sigImgB },
+    })
+    assert.equal(filled.status, 200, JSON.stringify(filled.body))
+    assert.equal(filled.body.placements.length, 2, '两个不同签名均应准确落位')
+    assert.equal(filled.body.placements[1].rotation, 90)
+    assert.equal(filled.body.textFieldsAfter.ContractTitle, 'KEEP_ME_UNTOUCHED', '普通文本域不得受影响')
+    assert.equal(sha256(fx.sigTpl), origTplSha, '原 PDF 字节必须可读且未变')
+    assert.equal(existsSync(filled.body.derivedPath), true)
+    assert.equal(filled.body.p12Verified, false, '不得声称 P12 验证成功')
+    assert.equal(filled.body.identityVerified, false, '不得声称身份验证成功')
+    console.log('[P03-W12] 2) A0070 /Sig fill (2 sigs, rotate/CropBox, required/badImg/font, no P12 claim) PASS')
+
+    // ── 3) A0215: Self-sign (no other recipients -> completed), required empty blocked, failure never completed, delete last widget persists empty ──
+    const selfFail = await api('/signing/self-sign', {
+      documentId: 'doc_self_fail',
+      pdfPath: fx.cnPdf,
+      ownerId: 'lawyer_a',
+      widgets: [{ key: 'w_sig', type: 'signature', pageNumber: 1, xPosition: 60, yPosition: 100, Width: 120, Height: 48, options: { status: 'required' } }],
+      responses: {},
+    })
+    assert.equal(selfFail.status, 400)
+    assert.equal(selfFail.body.status, 'failed', '必填空或失败绝不得显示 completed')
+
+    const selfOk = await api('/signing/self-sign', {
+      documentId: 'doc_self_ok',
+      pdfPath: fx.cnPdf,
+      ownerId: 'lawyer_a',
+      widgets: [
+        { key: 'w_sig', type: 'signature', pageNumber: 1, xPosition: 60, yPosition: 100, Width: 120, Height: 48, options: { status: 'required' } },
+        { key: 'w_date', type: 'date', pageNumber: 1, xPosition: 200, yPosition: 100, Width: 100, Height: 24, options: { status: 'optional' } },
+      ],
+      responses: { w_sig: fx.sigImgA },
+    })
+    assert.equal(selfOk.status, 200, JSON.stringify(selfOk.body))
+    assert.equal(selfOk.body.status, 'completed')
+    assert.equal(selfOk.body.otherRecipientsRequired, false)
+    assert.equal(existsSync(selfOk.body.signedPath), true)
+
+    // Delete last widget & persist empty
+    const draftReq = await api('/signatures/create', { documentId: 'doc_del_last', pdfPath: fx.cnPdf, ownerId: 'lawyer_a', widgets: [{ key: 'only_w', type: 'text input', pageNumber: 1 }] })
+    assert.equal(draftReq.status, 200, JSON.stringify(draftReq.body))
+    const emptySave = await api('/signatures/draft', { id: draftReq.body.request.id, widgets: [], ownerId: 'lawyer_a' })
+    assert.equal(emptySave.status, 200, JSON.stringify(emptySave.body))
+    assert.equal(emptySave.body.request.widgets.length, 0)
+    console.log('[P03-W12] 3) A0215 self-sign, required block, failure non-completed, delete-last-widget PASS')
+
+    // ── 4) A0273: Real PKCS#7/CMS verification (all 8 cases!) ──
+    const okSha = sha256(fx.signedOk)
+    const vOkNoHash = await api('/signing/verify', { pdfPath: fx.signedOk })
+    assert.equal(vOkNoHash.status, 200)
+    assert.equal(vOkNoHash.body.allMathValid, true, '原样本必须通过真实数学验签')
+    assert.equal(vOkNoHash.body.hashComparison, 'not_compared')
+    assert.equal(vOkNoHash.body.allGreen, false, '未比对 hash 时绝不得给全绿章')
+
+    const vOkMatch = await api('/signing/verify', { pdfPath: fx.signedOk, expectedHash: okSha })
+    assert.equal(vOkMatch.body.hashComparison, 'match')
+    const vOkMismatch = await api('/signing/verify', { pdfPath: fx.signedOk, expectedHash: '0'.repeat(64) })
+    assert.equal(vOkMismatch.body.hashComparison, 'mismatch')
+    assert.equal(vOkMismatch.body.allGreen, false)
+
+    const vTamper = await api('/signing/verify', { pdfPath: fx.signedTampered })
+    assert.equal(vTamper.body.allMathValid, false, '改 1 字节必须失败')
+    assert.equal(vTamper.body.signatures[0].byteRange.length, 4, '须指出 ByteRange 范围')
+
+    const vTrailing = await api('/signing/verify', { pdfPath: fx.signedTrailing })
+    assert.equal(vTrailing.body.modifiedAfterSign, true, '外加未签尾字节须明确修改状态')
+    assert.ok(vTrailing.body.signatures[0].unsignedTrailingBytes > 0)
+
+    const vExpired = await api('/signing/verify', { pdfPath: fx.signedExpired })
+    assert.equal(vExpired.body.signatures[0].mathValid, true, '过期自签证书须数学有效')
+    assert.equal(vExpired.body.signatures[0].timeValid, false, '过期证书 timeValid 必须为 false')
+    assert.equal(vExpired.body.signatures[0].chainStatus, 'UNKNOWN', '自签证书链必须为 UNKNOWN')
+
+    const vDual = await api('/signing/verify', { pdfPath: fx.signedDual })
+    assert.equal(vDual.body.signatureCount, 2, '双签须逐个检出并验证')
+    assert.equal(vDual.body.signatures[1].mathValid, true)
+
+    const vBadC = await api('/signing/verify', { pdfPath: fx.signedBadContents })
+    assert.equal(vBadC.body.signatures[0].code, 'malformed_contents')
+
+    const vOverlap = await api('/signing/verify', { pdfPath: fx.signedOverlapBr })
+    assert.equal(vOverlap.body.signatures[0].code, 'overlapping_byterange')
+
+    const vUnknown = await api('/signing/verify', { pdfPath: fx.signedUnknownOid })
+    assert.equal(vUnknown.body.signatures[0].code, 'unsupported_algorithm')
+    console.log('[P03-W12] 4) A0273 real PKCS#7/CMS verification (8 cases + hash comparison) PASS')
+
+    // ── 5) A0507: Lifecycle (extend/revoke/decline/recreate/rename/archive) + strict owner 403 + separate audit ──
+    const reqId = selfOk.body.request.id
+    const lnk = await api('/signing/link/create', { requestId: reqId, ownerId: 'lawyer_a', expiresAt: '2020-01-01T00:00:00Z' })
+    assert.equal(lnk.status, 200)
+    const expCheck = await api(`/signing/link/check?token=${encodeURIComponent(lnk.body.token)}`)
+    assert.equal(expCheck.body.reason, 'expired')
+
+    // Non-owner rejected (403)
+    const nonOwnerExtend = await api('/signing/extend', { id: reqId, ownerId: 'intruder_b', expiresAt: '2099-01-01T00:00:00Z' }, 'intruder_b')
+    assert.equal(nonOwnerExtend.status, 403)
+    const nonOwnerRevoke = await api('/signing/revoke', { id: reqId, ownerId: 'intruder_b' }, 'intruder_b')
+    assert.equal(nonOwnerRevoke.status, 403)
+    const nonOwnerRecreate = await api('/signing/recreate', { id: reqId, ownerId: 'intruder_b' }, 'intruder_b')
+    assert.equal(nonOwnerRecreate.status, 403)
+
+    // Owner extend -> signable link active again
+    const extRes = await api('/signing/extend', { id: reqId, ownerId: 'lawyer_a', expiresAt: '2099-01-01T00:00:00Z' }, 'lawyer_a')
+    assert.equal(extRes.status, 200, JSON.stringify(extRes.body))
+    const activeCheck = await api(`/signing/link/check?token=${encodeURIComponent(lnk.body.token)}`)
+    assert.equal(activeCheck.body.valid, true)
+
+    // Rename does NOT forge a new signed fact
+    const renRes = await api('/signing/rename', { id: reqId, ownerId: 'lawyer_a', title: '改名后合同' }, 'lawyer_a')
+    assert.equal(renRes.status, 200, JSON.stringify(renRes.body))
+    assert.equal(renRes.body.forgedSignature, false)
+    assert.equal(renRes.body.signedFactUnchanged, true)
+    assert.equal(renRes.body.lockedSignedSha256, selfOk.body.signedSha256)
+
+    // Recreate clears old signatures, preserves historical artifact, creates new ID
+    const recRes = await api('/signing/recreate', { id: reqId, ownerId: 'lawyer_a' }, 'lawyer_a')
+    assert.equal(recRes.status, 200, JSON.stringify(recRes.body))
+    assert.notEqual(recRes.body.newRequest.id, reqId)
+    assert.equal(recRes.body.signaturesCleared, true)
+    assert.ok(recRes.body.preservedArtifacts.length >= 1)
+
+    // Owner revoke vs recipient decline recorded distinctly in audit log
+    const revRes = await api('/signing/revoke', { id: reqId, ownerId: 'lawyer_a', reason: 'owner cancel' }, 'lawyer_a')
+    assert.equal(revRes.status, 200, JSON.stringify(revRes.body))
+    const revLink = await api(`/signing/link/check?token=${encodeURIComponent(lnk.body.token)}`)
+    assert.equal(revLink.body.reason, 'revoked')
+
+    const decReqId = recRes.body.newRequest.id
+    const decRes = await api('/signing/decline', { id: decReqId, recipientId: 'party_b', reason: 'disagree' })
+    assert.equal(decRes.status, 200)
+
+    const aud1 = await api(`/signing/audit?requestId=${encodeURIComponent(reqId)}`)
+    const aud2 = await api(`/signing/audit?requestId=${encodeURIComponent(decReqId)}`)
+    assert.ok(aud1.body.items.some((a) => a.action === 'owner_revoked'))
+    assert.ok(aud2.body.items.some((a) => a.action === 'recipient_declined'))
+    console.log('[P03-W12] 5) A0507 lifecycle (extend/revoke/decline/recreate/rename/403/audit) PASS')
+
+    // ── 6) U0061 & UI bundle anchors + restart recovery ──
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const docsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
+    assert.ok(docsBundle.includes('docs-pdf'), 'docs client bundle 应注册 docs-pdf')
+    assert.ok(docsBundle.includes('完整编辑请用文书页'), 'docs client bundle 应包含 DOCX 只读提示')
+    assert.ok(docsBundle.includes('data-p03-w12-verify'), 'docs client bundle 应包含 verifyPanel 锚点')
+    assert.ok(docsBundle.includes('data-p03-w12-self-sign'), 'docs client bundle 应包含 selfSignPanel 锚点')
+
+    const kbBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8'))
+    assert.ok(kbBundle.includes('jumpToPdfSource'), 'knowledge client bundle 应包含 PDF 页/框回跳入口')
+
+    await rig.reopen()
+    const annotAfter = await api('/signing/annotations/get?documentId=doc_cn_1')
+    assert.equal(annotAfter.status, 200)
+    assert.equal(annotAfter.body.state.formValues.amountZero, 0)
+    assert.equal(annotAfter.body.state.formValues.agreedFalse, false)
+    assert.equal(annotAfter.body.state.annotations.length, 2)
+    const emptyAfter = await api(`/signatures/get?id=${encodeURIComponent(draftReq.body.request.id)}`)
+    assert.equal(emptyAfter.body.request.widgets.length, 0, '删最后控件重开仍空')
+    console.log('[P03-W12] 6) U0061 UI bundle anchors & restart recovery PASS')
+    console.log('P03-W12 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
+

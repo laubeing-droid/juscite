@@ -389,6 +389,41 @@ export async function extractPdfTextFromBase64(base64Content: string, maxChars =
   }
 }
 
+export type ControlledPdfAnnotation = {
+  id: string
+  pageNumber: number
+  text?: string
+  rect: { x: number; y: number; width: number; height: number }
+  label?: string
+}
+
+/** OpenContracts 0.1.4 convert.ts coordinate semantics: viewport pixels -> normalized [0,1] box. */
+export function viewportToNormalizedRect(
+  rect: { left: number; top: number; width: number; height: number },
+  viewport: { width: number; height: number }
+): { x: number; y: number; width: number; height: number } {
+  const vw = Math.max(1, viewport.width)
+  const vh = Math.max(1, viewport.height)
+  return {
+    x: Math.max(0, Math.min(1, rect.left / vw)),
+    y: Math.max(0, Math.min(1, rect.top / vh)),
+    width: Math.max(0, Math.min(1, rect.width / vw)),
+    height: Math.max(0, Math.min(1, rect.height / vh))
+  }
+}
+
+export function normalizedRectToViewport(
+  rect: { x: number; y: number; width: number; height: number },
+  viewport: { width: number; height: number }
+): { left: number; top: number; width: number; height: number } {
+  return {
+    left: rect.x * viewport.width,
+    top: rect.y * viewport.height,
+    width: rect.width * viewport.width,
+    height: rect.height * viewport.height
+  }
+}
+
 type Props = {
   sourceId?: string
   revision?: string | number
@@ -401,10 +436,15 @@ type Props = {
   onAskAI?: (selection: PdfTextSelection) => void
   pageNumber?: number
   citation?: PdfCitation
+  annotations?: ControlledPdfAnnotation[]
+  onAnnotate?: (annotation: ControlledPdfAnnotation) => void
+  annotationMode?: boolean
+  onDocumentProxy?: (proxy: pdfjsLib.PDFDocumentProxy | null) => void
+  jumpTarget?: { pageNumber: number; rect?: { x: number; y: number; width: number; height: number } }
 }
 
-export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation,initialPage,initialQuote,endPage,sourceId,revision,rects}: Props): ReactElement {
-  const selectedPage = initialPage ?? pageNumber
+export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation,initialPage,initialQuote,endPage,sourceId,revision,rects,annotations,onAnnotate,annotationMode,onDocumentProxy,jumpTarget}: Props): ReactElement {
+  const selectedPage = jumpTarget?.pageNumber ?? initialPage ?? pageNumber
   const targets=useMemo(()=>initialQuote?.split('[[PAGE_BREAK]]').map(quote=>({quote,verify:locatePageQuote})),[initialQuote])
   const containerRef = useRef<HTMLDivElement>(null)
   const renderWidthRef = useRef(480)
@@ -460,6 +500,7 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
           PDF_RENDER_TIMEOUT_MS,
           'PDF 加载超时'
         )
+        if (annotationMode && onDocumentProxy) onDocumentProxy(pdf)
         if (selectedPage !== undefined && (selectedPage < 1 || selectedPage > pdf.numPages || !Number.isInteger(selectedPage))) {
           throw new Error('原 PDF 没有此页')
         }
@@ -527,7 +568,7 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
       } finally {
         await Promise.allSettled(textLayerPromises)
         if(surface)surface.width=surface.height=0
-        if (!cancelled) void task?.destroy()
+        if (!cancelled && !(annotationMode && onDocumentProxy)) void task?.destroy()
         task=undefined
         if (!cancelled) setLoading(false)
         if (!cancelled) setRenderingMore(false)
@@ -537,9 +578,10 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
     return () => {
       cancelled = true
       painting?.cancel()
+      if (annotationMode && onDocumentProxy) onDocumentProxy(null)
       void task?.destroy()
     }
-  }, [base64Content, selectedPage, selectedWidth, sourceId, revision, targets, endPage])
+  }, [base64Content, selectedPage, selectedWidth, sourceId, revision, targets, endPage, annotationMode, onDocumentProxy, annotations, onAnnotate])
 
   return (
     <div ref={containerRef} className="min-h-full bg-[var(--ds-main)]">
