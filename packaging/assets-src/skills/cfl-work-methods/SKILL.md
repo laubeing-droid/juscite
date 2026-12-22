@@ -57,3 +57,10 @@ description: 档案定制、快问分诊、安装信任和停用管理
 `references/termination-review-source.md` 与 `references/employment-practice-CLAUDE.md`（来源：`diligence/employment-legal/`，Apache-2.0）仅作解除/解雇等高后果动作的清单、角色与复核说明参考，不自动执行解除、立案、OA 或发函；涉及真实动作来源接线由 flow 拥有者独立处理（P14-W65）。
 
 > 法域与边界声明：以上三节均源于美国法语境参考资产（Apache-2.0），默认**不执行**完整 DSAR、美国律师-客户特权或披露流程；`role=律师` 不把未核法条变为 `clear`；审批记录仅作内部审计，不冒充模型工具授权。
+
+## 首次配置与档案学习（P12-W18，美国法参考）
+
+| 场景 | 参考原件 | 来源法域 | 权限边界 |
+|---|---|---|---|
+| 首次配置与档案学习（cold-start / seed-delta / 占位符 fail-closed） | `references/upstream/commercial-legal/skills/cold-start-interview/SKILL.source.md`（默认只读选定段） | 美国法参考（Apache-2.0） | 专业/技术权限依现 owner；不造新 agent 框架，不默认执行 DSAR/美国特权流程；seed-delta 写入现 `workspace/profile.js`，未测 connector 不打勾。 |
+| 非律师角色路由（风险摘要 / 联系人 / 技术安装决定） | `references/skill-installer-source.md`、`references/builder-practice-CLAUDE.md` | 美国法参考（Apache-2.0） | 专业/技术权限依现 owner；非律师可看风险摘要，不因默认律师跳过审批；缺联系人明示未配；不剥夺非律师已授权技术安装决定。 |

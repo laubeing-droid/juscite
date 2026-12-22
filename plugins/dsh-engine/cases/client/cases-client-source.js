@@ -3483,6 +3483,23 @@
       setEvidence(old=>[...results.filter(x=>x.row).map(x=>x.row),...old])
       setReceipts(old=>[...results,...old.filter(r=>!paths.includes(r.fromPath))]);setSource('')
     })
+    // P12-W18 (A0440): 署名律师档案选择器（只读取 GET /profile/profiles；选中后冻结 profileId + 署名快照，不改 party/opponent/our_role 或账号 principal）
+    const [lawyerProfiles, setLawyerProfiles] = useState([])
+    useEffect(() => {
+      if (!form) return
+      const req = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest
+      if (!req) return
+      req('/v1/dsh/plugin-api/api/juscite-workspace/profile/profiles', 'GET').then(res => {
+        if (!res?.ok) return
+        const data = JSON.parse(res.body)
+        const active = (data.profiles || []).filter(p => p.active !== false)
+        setLawyerProfiles(active)
+        if (!form.id && !form.profileId && data.defaultProfileId) {
+          const def = active.find(p => p.id === data.defaultProfileId)
+          if (def) setForm(prev => prev && !prev.profileId ? { ...prev, profileId: def.id, profileSnapshot: { profileId: def.id, revision: def.revision, name: def.name, role: def.role, firm: def.firm, license: def.license } } : prev)
+        }
+      }).catch(() => {})
+    }, [Boolean(form)])
     const save = () => run(async () => {
       if(form.id&&['closed','archived'].includes(form.case_status)){
         const seq=viewRequest.current,report=await caseRequest('/workbench/closure-preflight?id='+encodeURIComponent(form.id))
@@ -3571,7 +3588,23 @@
           field('案名', 'title', 'text', true), field('委托人', 'party', 'text', true), field('案号', 'caseNo'), field('承办人', 'owner'),
           selectField('程序', 'case_type', procedures), field('程序代字', 'procedure_code'), field('案由', 'cause'), field('受理机关', 'court'), field('我方角色', 'our_role', 'text', true),
           field('对方主体', 'opponent'), field('标的额（元）', 'amount', 'text', true), field('约定案件代理费（元，可留空）', 'agency_fee'), field('收案日期', 'opened_on', 'date'),
-          selectField('状态', 'case_status', statusNames), field('结案日期', 'closed_on', 'date')),
+          selectField('状态', 'case_status', statusNames), field('结案日期', 'closed_on', 'date'),
+          h('label', { style: { display: 'grid', gap: 5 } }, '署名律师档案（不改委托人/对方主体）',
+            h('select', {
+              'aria-label': '署名律师档案',
+              style: control,
+              value: form.profileId || '',
+              onChange: e => {
+                const picked = lawyerProfiles.find(p => p.id === e.target.value)
+                setForm({
+                  ...form,
+                  profileId: picked ? picked.id : '',
+                  profileSnapshot: picked ? { profileId: picked.id, revision: picked.revision, name: picked.name, role: picked.role, firm: picked.firm, license: picked.license } : null,
+                })
+              },
+            },
+            h('option', { value: '' }, '未指定（保持手工填写）'),
+            lawyerProfiles.map(p => h('option', { key: p.id, value: p.id }, `${p.name}（${p.role}${p.license ? ' · ' + p.license : ''}）`))))),
         h('p', { style: { color: color.muted, lineHeight: 1.7 } }, '标的额需人工确认，非财产标的请明确填0。草稿可保留其余未齐信息。标记在办前进行冲突检查；23个工作节点用于安排工作，期限须结合具体材料和适用规则另行确认。'),
         h('label', { style: { display: 'block', margin: '12px 0' } }, h('input', { type: 'checkbox', checked: form.conflictReviewed, onChange: (e) => setForm({ ...form, conflictReviewed: e.target.checked }) }), ' 我已对命中线索完成专业复核，允许收案'),
         form.conflictReviewed && h('label', { style: { display: 'grid', gap: 5, marginBottom: 14 } }, '专业复核理由', h('textarea', { value: form.conflictReason, style: control, required: true, onChange: (e) => setForm({ ...form, conflictReason: e.target.value }) })),

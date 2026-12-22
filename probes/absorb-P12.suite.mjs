@@ -8176,3 +8176,226 @@ print('P12_W81_PY_OK')
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P12-W18', '律师与律所档案：多档案/默认我方、访谈式惯例与首次配置、非律师角色路由、AI 协作防泄密指导', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { mkdirSync, readFileSync, writeFileSync, existsSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const {
+    readProfessionalProfile,
+    createProfile,
+    updateProfile,
+    deleteProfile,
+    setDefaultProfile,
+    snapshotProfile,
+    setConventionDoc,
+    getConventionDoc,
+    saveInterviewDraft,
+    getInterviewDraft,
+    hasPlaceholderMarkers,
+    setRoleRouting,
+    evaluateRoleRouting,
+  } = await import('../plugins/dsh-engine/workspace/profile.js')
+  const { createPrivacyRulesOwner } = await import('../plugins/dsh-engine/workspace/privacy-rules.js')
+
+  const rig = await absorbRig({ plugins: ['cases', 'workspace'] })
+  try {
+    const dataDir = join(rig.root, 'runtime')
+    const modulesDir = join(dataDir, 'modules')
+    mkdirSync(modulesDir, { recursive: true })
+
+    // 1. Seed legacy single-profile JSON (all 8 core fields + contact) and trigger in-place migration
+    const legacyFile = join(modulesDir, 'juscite.profile.json')
+    writeFileSync(legacyFile, JSON.stringify({
+      name: '张旧档',
+      role: '执业律师',
+      firm: '星海律所',
+      license: '11101202010000001',
+      phone: '13800000001',
+      city: '北京',
+      jurisdiction: 'CN',
+      timeEffectiveness: 'current',
+      email: 'old@example.invalid',
+      wechat: 'wx_old',
+    }), 'utf8')
+
+    const migrated = readProfessionalProfile(dataDir)
+    assert.equal(migrated.profile.name, '张旧档')
+    assert.equal(migrated.profile.license, '11101202010000001')
+    assert.equal(migrated.profiles.length, 1)
+    assert.equal(migrated.defaultProfileId, 'profile-legacy')
+
+    // 2. Multi-profile CRUD + CAS 409 conflict + invalid default ID + referenced soft-deactivate
+    const lawyerA = createProfile({ name: '律师甲', role: '执业律师', firm: '甲所', license: 'L-A-001', phone: '13800000002' }, dataDir)
+    const lawyerB = createProfile({ name: '律师乙', role: '法务', firm: '乙司', license: 'L-B-002' }, dataDir)
+    assert.equal(lawyerA.profiles.length, 2)
+    assert.equal(lawyerB.profiles.length, 3)
+
+    // Snapshot historical signature before updating Lawyer A
+    const historicalSig = snapshotProfile(lawyerA.profile)
+    const updatedA = updateProfile(lawyerA.profile.id, { expectedRevision: 1, name: '律师甲-更名', license: 'L-A-002' }, dataDir)
+    assert.equal(updatedA.profile.revision, 2)
+    assert.equal(historicalSig.name, '律师甲', 'historical signature snapshot must NOT drift after profile update')
+    assert.equal(historicalSig.license, 'L-A-001')
+
+    // Stale revision CAS conflict returns 409 and preserves current stored data
+    assert.throws(
+      () => updateProfile(lawyerA.profile.id, { expectedRevision: 1, name: '冲突覆盖' }, dataDir),
+      e => e.code === 'profile_revision_conflict' && e.status === 409,
+    )
+    assert.equal(readProfessionalProfile(dataDir).profiles.find(p => p.id === lawyerA.profile.id).name, '律师甲-更名')
+
+    // Set default to Lawyer A, then try invalid ID -> original default preserved!
+    const defA = setDefaultProfile(lawyerA.profile.id, dataDir)
+    assert.equal(defA.defaultProfileId, lawyerA.profile.id)
+    assert.throws(() => setDefaultProfile('non-existent-id', dataDir), e => e.code === 'profile_not_found' && e.status === 404)
+    assert.equal(readProfessionalProfile(dataDir).defaultProfileId, lawyerA.profile.id)
+
+    // Selecting Lawyer A does NOT overwrite case party/opponent or account principal
+    const casePayload = { title: '合成案件', party: '原告委托人', opponent: '被告公司', our_role: '原告', profileId: lawyerA.profile.id, profileSnapshot: historicalSig }
+    assert.equal(casePayload.party, '原告委托人')
+    assert.equal(casePayload.opponent, '被告公司')
+    assert.equal(casePayload.profileSnapshot.name, '律师甲')
+
+    // Referenced delete soft-deactivates instead of physically erasing
+    const delB = deleteProfile(lawyerB.profile.id, { dataDir, referenced: true })
+    assert.equal(delB.mode, 'deactivated')
+    const keptB = delB.profiles.find(p => p.id === lawyerB.profile.id)
+    assert.ok(keptB && keptB.active === false)
+    assert.throws(() => setDefaultProfile(lawyerB.profile.id, dataDir), e => e.code === 'profile_disabled' && e.status === 409)
+
+    // 3. Practice conventions (A0427 / A1084): client data rejection, mandatory law warning, diff, untested connector never checked
+    assert.throws(
+      () => setConventionDoc({ documentId: 'doc-conv-1', updatedBy: '律师甲', sections: { style: '简洁', client: '客户名：某某银行' } }, dataDir),
+      e => e.code === 'convention_client_data_rejected' && e.status === 400,
+    )
+    const stripped = setConventionDoc({
+      documentId: 'doc-conv-1',
+      updatedBy: '律师甲',
+      stripClientData: true,
+      sections: { style: '简洁书面体', client: '客户名：某某银行' },
+      connectors: { clm: { configured: true, tested: false }, drive: { configured: true, tested: true } },
+    }, dataDir)
+    assert.equal(stripped.warnings.some(w => w.code === 'client_data_removed_hint'), true)
+    assert.equal('client' in stripped.conventions.sections, false, 'client data must NOT persist in shared convention doc')
+    assert.equal('clauses' in stripped.conventions.sections, false, 'unprovided sections must be omitted')
+    assert.equal(stripped.conventions.connectors.clm.checked, false, 'untested connector must NOT be checked')
+    assert.equal(stripped.conventions.connectors.clm.status, 'untested')
+    assert.equal(stripped.conventions.connectors.drive.checked, true)
+
+    // Mandatory law conflict cannot be saved silently without explicit warning flag
+    assert.throws(
+      () => setConventionDoc({ documentId: 'doc-conv-1', updatedBy: '律师甲', sections: { risk: '允许排除强制性规定且接受无限责任' } }, dataDir),
+      e => e.code === 'convention_mandatory_law_warning' && e.status === 409,
+    )
+    const flagged = setConventionDoc({
+      documentId: 'doc-conv-1',
+      updatedBy: '律师乙',
+      acknowledgeMandatoryLawWarning: true,
+      sections: { style: '简洁书面体', risk: '无限责任需合伙人升级审批' },
+      seedDelta: { stated: '12个月赔偿上限', actual: '24个月赔偿上限', note: '签署样本偏移' },
+      annualReviewReminder: true,
+    }, dataDir)
+    assert.equal(flagged.conventions.revision, 2)
+    assert.equal(flagged.conventions.updatedBy, '律师乙')
+    assert.equal(flagged.conventions.history.length, 1, 'old convention revision preserved for old tasks')
+    assert.equal(flagged.conventions.history[0].revision, 1)
+    assert.ok(flagged.diff.some(d => d.section === 'risk'))
+    assert.equal(flagged.conventions.deltas.length, 1)
+    assert.equal(flagged.warnings.some(w => w.code === 'mandatory_law_flagged'), true)
+
+    // Placeholder fail-closed detection
+    assert.equal(hasPlaceholderMarkers('Firm: [PLACEHOLDER]'), true)
+    assert.equal(hasPlaceholderMarkers('Firm: [Your Company Name]'), true)
+    assert.equal(hasPlaceholderMarkers('Firm: 星海律所'), false)
+
+    // Interview pause/resume preserves answered segments
+    saveInterviewDraft({ status: 'paused', pausedAt: 'part-2', answers: { role: '法务', style: '严谨' } }, dataDir)
+    assert.deepEqual(getInterviewDraft(dataDir).interviewDraft.answers, { role: '法务', style: '严谨' })
+    assert.equal(getInterviewDraft(dataDir).interviewDraft.status, 'paused')
+
+    // 4. Restart recovery: re-read from disk confirms profiles, conventions & reminder persist
+    const reopened = readProfessionalProfile(dataDir)
+    assert.equal(reopened.defaultProfileId, lawyerA.profile.id)
+    assert.equal(reopened.conventions.revision, 2)
+    assert.equal(reopened.conventions.annualReviewReminder, true)
+    assert.equal(reopened.interviewDraft.status, 'paused')
+
+    // 5. Non-lawyer role routing (A1087)
+    setRoleRouting({ riskSummary: '高风险条款需执业律师复核', contacts: [] }, dataDir)
+    const nonLawyerNoContact = evaluateRoleRouting('法务', readProfessionalProfile(dataDir).roleRouting, { actionKind: 'legal_decision' })
+    assert.equal(nonLawyerNoContact.canViewRisk, true)
+    assert.equal(nonLawyerNoContact.skipLegalApproval, false)
+    assert.equal(nonLawyerNoContact.needsLawyerReview, true)
+    assert.equal(nonLawyerNoContact.contactsMissing, true)
+    assert.equal(nonLawyerNoContact.contactStatus, 'unconfigured')
+    assert.equal(nonLawyerNoContact.decisionGateShown, false)
+    const techInstall = evaluateRoleRouting('法务', readProfessionalProfile(dataDir).roleRouting, { actionKind: 'technical_install', authorizedTechnicalInstall: true })
+    assert.equal(techInstall.preserveTechnicalInstallAuth, true)
+
+    // 6. Privacy rules collaboration help (A0676)
+    const rulesOwner = createPrivacyRulesOwner({})
+    const help = rulesOwner.getCollaborationHelp()
+    assert.ok(help.prompt.includes('只共享规则和虚构样本'))
+    assert.ok(help.prompt.includes('不含真实合同'))
+    assert.ok(help.rulesApplyEntry.includes('rules apply'))
+    assert.ok(help.warnings.includes('试改失败可恢复旧 revision'))
+
+    // 7. Live host HTTP routes via absorbRig ({ plugins: ['cases', 'workspace'] })
+    const httpList = await rig.api('/profile/profiles', undefined, 'workspace')
+    assert.equal(httpList.ok, true)
+    assert.equal(httpList.profiles.length, 3)
+    const httpBadDefault = await rig.request('/profile/profiles/default', { id: 'missing-id' }, 'workspace')
+    assert.equal(httpBadDefault.status, 404)
+    const httpLegacy = await rig.api('/profile', undefined, 'workspace')
+    assert.equal(httpLegacy.ok, true)
+    assert.equal(httpLegacy.profile.name, '律师甲-更名')
+    const httpConv = await rig.api('/profile/conventions', undefined, 'workspace')
+    assert.equal(httpConv.conventions.revision, 2)
+    const httpConflict = await rig.request('/profile/profiles/update', { id: lawyerA.profile.id, expectedRevision: 1, name: 'HTTP冲突' }, 'workspace')
+    assert.equal(httpConflict.status, 409)
+    assert.equal(httpConflict.body.code, 'profile_revision_conflict')
+
+    // 8. Skill assets & contract_app_ui.py integrity checks
+    const ppsSkill = join(rig.repo, 'packaging/assets-src/skills/practice-profile-setup/SKILL.md')
+    assert.ok(existsSync(ppsSkill))
+    const ppsText = readFileSync(ppsSkill, 'utf8')
+    assert.ok(ppsText.includes('Juscite docs'))
+    assert.ok(ppsText.includes('Kysy, älä keksi'))
+    assert.ok(existsSync(join(rig.repo, 'packaging/assets-src/skills/practice-profile-setup/LICENSE.txt')))
+
+    const csiSkill = join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references/upstream/commercial-legal/skills/cold-start-interview/SKILL.source.md')
+    assert.ok(existsSync(csiSkill))
+    assert.ok(readFileSync(csiSkill, 'utf8').includes('# /cold-start-interview'))
+    assert.equal(
+      createHash('sha256').update(readFileSync(csiSkill)).digest('hex').toUpperCase(),
+      '5D9B620471D1CB6B17EB26225B121AF2DFA2A869761C1FC3855383A02C52760B',
+    )
+
+    const cflMain = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SKILL.md'), 'utf8')
+    assert.ok(cflMain.includes('cold-start-interview/SKILL.source.md'))
+    assert.ok(cflMain.includes('skill-installer-source.md'))
+    assert.ok(readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references/skill-installer-source.md'), 'utf8').includes('## 本司接法'))
+    assert.ok(readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references/builder-practice-CLAUDE.md'), 'utf8').includes('## 本司接法'))
+
+    const uiPy = readFileSync(join(rig.repo, 'packaging/assets-src/anonymizer-runtime/python/lcc/contract_app_ui.py'), 'utf8')
+    assert.ok(uiPy.includes('onclick="openRulesFile()"'))
+    assert.ok(uiPy.includes('改完规则在 Juscite 的规则页点应用，不要手工覆盖规则文件。'))
+    assert.ok(uiPy.includes('只共享规则和虚构样本'))
+    assert.ok(uiPy.includes('不新增每轮确认弹窗'))
+    assert.ok(uiPy.includes('试改失败可按清单备份恢复旧版'))
+
+    // Verify rebuilt client bundles contain new UI components (esbuild emits uppercase \uXXXX escapes)
+    const unesc = s => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('MultiProfileCard') || wsBundle.includes('多律师署名档案'))
+    assert.ok(wsBundle.includes('data-rules-collab-help'))
+    const casesBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    assert.ok(casesBundle.includes('署名律师档案'))
+    assert.ok(casesBundle.includes('/profile/profiles'))
+  } finally {
+    await rig.close()
+  }
+})

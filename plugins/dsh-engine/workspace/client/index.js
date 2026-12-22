@@ -9182,7 +9182,8 @@ function Profile({ onSelectThread } = {}) {
     h24(AccessPanel),
     h24(TeamPanel),
     h24(ExternalIdentityPanel),
-    h24(ResourceOtpPanel)
+    h24(ResourceOtpPanel),
+    h24(MultiProfileCard)
   );
 }
 function TeamPanel() {
@@ -9728,6 +9729,147 @@ function ResourceOtpPanel() {
       { style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 } },
       h24("input", { style: control2, placeholder: "6 \u4F4D\u9A8C\u8BC1\u7801", value: code, maxLength: 6, onChange: (e) => setCode(e.target.value) }),
       h24("button", { type: "button", style: control2, disabled: busy || code.length !== 6, onClick: verifyCode }, "\u9A8C\u8BC1\u5E76\u8FDB\u5165\u8D44\u6E90")
+    )
+  );
+}
+function MultiProfileCard() {
+  const [profiles, setProfiles] = useState28([]);
+  const [defaultId, setDefaultId] = useState28(null);
+  const [conventions, setConventions] = useState28(null);
+  const [draft, setDraft] = useState28({ name: "", role: "\u6267\u4E1A\u5F8B\u5E08", firm: "", license: "", phone: "" });
+  const [editingId, setEditingId] = useState28(null);
+  const [editingRev, setEditingRev] = useState28(null);
+  const [roleRouting, setRoleRouting] = useState28({ riskSummary: "", contacts: [] });
+  const [notice2, setNotice] = useState28("");
+  const [busy, setBusy] = useState28(false);
+  const profileApi = (sub, body) => homeRequest("juscite-workspace/profile/" + sub, body);
+  async function load() {
+    setBusy(true);
+    setNotice("");
+    try {
+      const res = await profileApi("profiles");
+      setProfiles(res.profiles || []);
+      setDefaultId(res.defaultProfileId || null);
+      setConventions(res.conventions || null);
+      setRoleRouting(res.roleRouting || { riskSummary: "", contacts: [] });
+    } catch (e) {
+      setNotice(e.message || "\u8BFB\u53D6\u591A\u6863\u6848\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveProfile(e) {
+    e.preventDefault();
+    setBusy(true);
+    setNotice("");
+    try {
+      if (editingId) {
+        await profileApi("profiles/update", { id: editingId, expectedRevision: editingRev, ...draft });
+        setNotice("\u5DF2\u4FDD\u5B58\u6863\u6848\u4FEE\u8BA2\uFF08\u65E7\u7B7E\u540D\u5FEB\u7167\u4E0D\u968F\u6539\u6863\u6F02\u79FB\uFF09");
+      } else {
+        await profileApi("profiles", draft);
+        setNotice("\u5DF2\u65B0\u589E\u7F72\u540D\u6863\u6848");
+      }
+      setEditingId(null);
+      setEditingRev(null);
+      setDraft({ name: "", role: "\u6267\u4E1A\u5F8B\u5E08", firm: "", license: "", phone: "" });
+      await load();
+    } catch (err) {
+      if (err.code === "profile_revision_conflict") setNotice("\u7248\u672C\u51B2\u7A81\uFF08409\uFF09\uFF1A\u6863\u6848\u5DF2\u88AB\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u5F53\u524D\u8349\u7A3F\uFF0C\u8BF7\u5237\u65B0\u6838\u5BF9\u540E\u518D\u4FDD\u5B58");
+      else setNotice(err.message || "\u4FDD\u5B58\u6863\u6848\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function setAsDefault(id) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await profileApi("profiles/default", { id });
+      setNotice("\u5DF2\u5207\u6362\u9ED8\u8BA4\u7F72\u540D\u6863\u6848");
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u8BBE\u7F6E\u9ED8\u8BA4\u5931\u8D25\uFF08\u539F\u9ED8\u8BA4\u672A\u66F4\u6539\uFF09");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeProfile(id) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await profileApi("profiles/delete", { id, referenced: true });
+      setNotice("\u5DF2\u505C\u7528\u88AB\u5F15\u7528\u6863\u6848\uFF08\u5386\u53F2\u7F72\u540D\u4ECD\u53EF\u56DE\u770B\uFF09");
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u5220\u9664/\u505C\u7528\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function toggleAnnualReminder() {
+    setBusy(true);
+    setNotice("");
+    try {
+      await profileApi("conventions", { annualReviewReminder: !conventions?.annualReviewReminder, updatedBy: draft.name || "user" });
+      await load();
+    } catch (err) {
+      setNotice(err.message || "\u66F4\u65B0\u63D0\u9192\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const collabPrompt = "\u6211\u60F3\u4FEE\u6539 Juscite \u7684\u5408\u540C\u8131\u654F\u89C4\u5219\u3002\u8BF7\u53EA\u6309\u6211\u7684\u8981\u6C42\u4FEE\u6539\u4E0B\u9762\u7684\u89C4\u5219\u6E05\u5355\uFF0C\u4FDD\u7559\u5176\u4ED6\u89C4\u5219\u3001\u8868\u683C\u7ED3\u6784\u548C\u7A0B\u5E8F\u9700\u8981\u7684\u5B57\u6BB5\uFF0C\u4E0D\u4FEE\u6539\u7A0B\u5E8F\u4EE3\u7801\u3002\u8BF7\u8FD4\u56DE\u53EF\u4EE5\u76F4\u63A5\u56DE\u586B\u5E76\u7ECF\u89C4\u5219\u9875\u5E94\u7528\u7684\u5B8C\u6574 Markdown \u5185\u5BB9\uFF0C\u4E0D\u8981\u7701\u7565\u672A\u4FEE\u6539\u7684\u90E8\u5206\uFF0C\u4E0D\u8981\u7528\u4EE3\u7801\u56F4\u680F\u5305\u88F9\u5168\u6587\uFF1B\u6700\u540E\u5355\u72EC\u8BF4\u660E\u6539\u52A8\u548C\u7528\u865A\u6784\u4FE1\u606F\u6D4B\u8BD5\u7684\u65B9\u6CD5\u3002\u53EA\u5171\u4EAB\u89C4\u5219\u548C\u865A\u6784\u6837\u672C\uFF0C\u4E0D\u542B\u771F\u5B9E\u5408\u540C\u3002\u6211\u7684\u4FEE\u6539\u8981\u6C42\u662F\uFF1A\u3010\u5728\u8FD9\u91CC\u586B\u5199\u3011\u3002\u4EE5\u4E0B\u662F\u5F53\u524D\u89C4\u5219\u6587\u4EF6\u7684\u5168\u90E8\u5185\u5BB9\uFF1A\u3010\u5728\u8FD9\u91CC\u7C98\u8D34\u3011\u3002";
+  return h24(
+    "section",
+    { "aria-label": "\u591A\u5F8B\u5E08\u6863\u6848\u4E0E\u5F8B\u6240\u60EF\u4F8B", style: { marginTop: 24, padding: 16, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h24("h3", null, "\u591A\u5F8B\u5E08\u7F72\u540D\u6863\u6848\u4E0E\u5F8B\u6240\u60EF\u4F8B"),
+    h24("p", { style: { color: "var(--ds-text-muted)" } }, "\u7EF4\u62A4\u591A\u4E2A\u7F72\u540D\u6863\u6848\u5E76\u8BBE\u9ED8\u8BA4\u6211\u65B9\uFF1B\u5386\u53F2\u7B7E\u540D\u5FEB\u7167\u4E0D\u968F\u6539\u6863\u6F02\u79FB\uFF1B\u975E\u5F8B\u5E08\u89D2\u8272\u4E0D\u88AB\u9ED8\u8BA4\u5F8B\u5E08\u8DF3\u8FC7\u5BA1\u6279\u3002"),
+    h24("button", { type: "button", style: control2, disabled: busy, onClick: load }, "\u52A0\u8F7D\u6863\u6848\u5217\u8868"),
+    notice2 && h24("p", { role: "status" }, notice2),
+    profiles.map((p) => h24(
+      "div",
+      { key: p.id, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBlock: 6 } },
+      h24("span", null, `${p.name}\uFF08${p.role} \xB7 ${p.firm || "\u2014"} \xB7 ${p.license || "\u2014"} \xB7 v${p.revision}\uFF09${p.id === defaultId ? " \u2B50\u9ED8\u8BA4" : ""}${p.active === false ? " [\u5DF2\u505C\u7528]" : ""}`),
+      p.active !== false && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => {
+        setEditingId(p.id);
+        setEditingRev(p.revision);
+        setDraft({ name: p.name, role: p.role, firm: p.firm, license: p.license, phone: p.phone });
+      } }, "\u7F16\u8F91"),
+      p.active !== false && p.id !== defaultId && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => setAsDefault(p.id) }, "\u8BBE\u4E3A\u9ED8\u8BA4"),
+      p.active !== false && h24("button", { type: "button", style: control2, disabled: busy, onClick: () => removeProfile(p.id) }, "\u505C\u7528/\u5220\u9664")
+    )),
+    h24(
+      "form",
+      { onSubmit: saveProfile, style: { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 } },
+      h24("input", { style: control2, placeholder: "\u59D3\u540D", value: draft.name, required: true, onChange: (e) => setDraft({ ...draft, name: e.target.value }) }),
+      h24(
+        "select",
+        { style: control2, value: draft.role, onChange: (e) => setDraft({ ...draft, role: e.target.value }), "aria-label": "\u89D2\u8272" },
+        ["\u6267\u4E1A\u5F8B\u5E08", "\u5B9E\u4E60\u5F8B\u5E08", "\u6CD5\u5F8B\u5DE5\u4F5C\u8005", "\u6CD5\u52A1", "\u5176\u4ED6"].map((r) => h24("option", { key: r, value: r }, r))
+      ),
+      h24("input", { style: control2, placeholder: "\u5F8B\u6240/\u5355\u4F4D", value: draft.firm, onChange: (e) => setDraft({ ...draft, firm: e.target.value }) }),
+      h24("input", { style: control2, placeholder: "\u6267\u4E1A\u8BC1\u53F7", value: draft.license, onChange: (e) => setDraft({ ...draft, license: e.target.value }) }),
+      h24("button", { type: "submit", style: control2, disabled: busy }, editingId ? "\u4FDD\u5B58\u4FEE\u8BA2" : "\u65B0\u589E\u6863\u6848"),
+      editingId && h24("button", { type: "button", style: control2, onClick: () => {
+        setEditingId(null);
+        setEditingRev(null);
+      } }, "\u53D6\u6D88\u7F16\u8F91")
+    ),
+    conventions && h24(
+      "div",
+      { style: { marginTop: 12 } },
+      h24("h4", null, "\u5F8B\u6240\u60EF\u4F8B\u4E0E\u9996\u6B21\u914D\u7F6E"),
+      h24("p", null, `\u60EF\u4F8B\u6587\u6863\uFF1A${conventions.documentId || "\u672A\u767B\u8BB0"} \xB7 rev ${conventions.revision || 0} \xB7 \u66F4\u65B0\u8005\uFF1A${conventions.updatedBy || "\u2014"}`),
+      h24("label", null, h24("input", { type: "checkbox", checked: !!conventions.annualReviewReminder, onChange: toggleAnnualReminder }), " \u5F00\u542F\u5E74\u5EA6\u590D\u6838\u63D0\u9192\uFF08\u4E0D\u81EA\u52A8\u6539\u5199\u60EF\u4F8B\uFF09"),
+      h24("p", null, `\u5F8B\u5E08\u8054\u7CFB\u4EBA\uFF1A${roleRouting.contacts?.length ? roleRouting.contacts.map((c) => c.name || c.contact).join("\u3001") : "\u672A\u914D\u7F6E\uFF08\u975E\u5F8B\u5E08\u4E0D\u56E0\u9ED8\u8BA4\u5F8B\u5E08\u8DF3\u8FC7\u5BA1\u6279\uFF09"}`)
+    ),
+    h24(
+      "details",
+      { style: { marginTop: 12 } },
+      h24("summary", null, "AI \u534F\u4F5C\u6539\u89C4\u5219\uFF08\u9632\u6CC4\u5BC6\u6307\u5BFC\uFF09"),
+      h24("p", null, "\u53EA\u5171\u4EAB\u89C4\u5219\u548C\u865A\u6784\u6837\u672C\uFF0C\u4E0D\u53D1\u9001\u771F\u5B9E\u5408\u540C\u3001\u5BA2\u6237\u4FE1\u606F\u6216\u539F\u6587\u6620\u5C04\u3002\u6539\u5B8C\u89C4\u5219\u5728 Juscite \u7684\u89C4\u5219\u9875\u70B9\u5E94\u7528\uFF08rules apply\uFF09\uFF0C\u4E0D\u8981\u624B\u5DE5\u8986\u76D6\u89C4\u5219\u6587\u4EF6\u3002\u8BD5\u6539\u5931\u8D25\u53EF\u6062\u590D\u65E7 revision\u3002"),
+      h24("blockquote", { style: { padding: 10, borderLeft: "3px solid var(--ds-border)" } }, collabPrompt)
     )
   );
 }
@@ -10551,7 +10693,8 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
         else setSourceId(target2.sourceId);
       }
       setNotice(result.created ? "\u5DF2\u663E\u5F0F\u8FC1\u5165\u539F\u4F5C\u7528\u57DF\uFF0C\u8BF7\u4EBA\u5DE5\u6838\u5BF9\u65B0\u89C4\u5219\u3002" : "\u6B64\u65E7\u89C4\u5219\u5DF2\u8FC1\u5165\uFF0C\u672A\u8986\u76D6\u540E\u7EED\u4EBA\u5DE5\u4FEE\u6539\u3002");
-    }, { disabled: busy || !legacyId })
+    }, { disabled: busy || !legacyId }),
+    h24("details", { "data-rules-collab-help": "", style: { marginTop: 12 } }, h24("summary", null, "AI \u534F\u4F5C\u6539\u89C4\u5219\uFF08\u9632\u6CC4\u5BC6\u6307\u5BFC\uFF09"), h24("p", null, "\u53EA\u5171\u4EAB\u89C4\u5219\u548C\u865A\u6784\u6837\u672C\uFF0C\u4E0D\u53D1\u9001\u771F\u5B9E\u5408\u540C\u3002\u6539\u5B8C\u89C4\u5219\u5728 Juscite \u7684\u89C4\u5219\u9875\u70B9\u5E94\u7528\uFF08rules apply\uFF09\uFF0C\u4E0D\u8981\u624B\u5DE5\u8986\u76D6\u89C4\u5219\u6587\u4EF6\uFF1B\u4E0D\u65B0\u589E\u6BCF\u8F6E\u786E\u8BA4\u5F39\u7A97\uFF1B\u8BD5\u6539\u5931\u8D25\u53EF\u6062\u590D\u65E7 revision\u3002"), h24("blockquote", { style: { padding: 10, borderLeft: "3px solid var(--ds-border)" } }, "\u6211\u60F3\u4FEE\u6539 Juscite \u7684\u5408\u540C\u8131\u654F\u89C4\u5219\u3002\u8BF7\u53EA\u6309\u6211\u7684\u8981\u6C42\u4FEE\u6539\u4E0B\u9762\u7684\u89C4\u5219\u6E05\u5355\uFF0C\u4FDD\u7559\u5176\u4ED6\u89C4\u5219\u3001\u8868\u683C\u7ED3\u6784\u548C\u7A0B\u5E8F\u9700\u8981\u7684\u5B57\u6BB5\uFF0C\u4E0D\u4FEE\u6539\u7A0B\u5E8F\u4EE3\u7801\u3002\u8BF7\u8FD4\u56DE\u53EF\u4EE5\u76F4\u63A5\u56DE\u586B\u5E76\u7ECF\u89C4\u5219\u9875\u5E94\u7528\u7684\u5B8C\u6574 Markdown \u5185\u5BB9\uFF0C\u4E0D\u8981\u7701\u7565\u672A\u4FEE\u6539\u7684\u90E8\u5206\uFF0C\u4E0D\u8981\u7528\u4EE3\u7801\u56F4\u680F\u5305\u88F9\u5168\u6587\uFF1B\u6700\u540E\u5355\u72EC\u8BF4\u660E\u6539\u52A8\u548C\u7528\u865A\u6784\u4FE1\u606F\u6D4B\u8BD5\u7684\u65B9\u6CD5\u3002\u53EA\u5171\u4EAB\u89C4\u5219\u548C\u865A\u6784\u6837\u672C\uFF0C\u4E0D\u542B\u771F\u5B9E\u5408\u540C\u3002\u6211\u7684\u4FEE\u6539\u8981\u6C42\u662F\uFF1A\u3010\u5728\u8FD9\u91CC\u586B\u5199\u3011\u3002\u4EE5\u4E0B\u662F\u5F53\u524D\u89C4\u5219\u6587\u4EF6\u7684\u5168\u90E8\u5185\u5BB9\uFF1A\u3010\u5728\u8FD9\u91CC\u7C98\u8D34\u3011\u3002"))
   );
 }
 function PrivacyReviewDecisions({ source, enabled, onPaused, imported = [] }) {

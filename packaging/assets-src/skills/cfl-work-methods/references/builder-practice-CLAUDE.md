@@ -281,3 +281,9 @@ When a user asks to "run all the workflows," "review every document," "process e
 - "I read the following files...": CUT
 
 The deliverable should read like a partner wrote it. The meta-commentary goes in a reviewer note above the header or a separate message, not in the document.
+
+## 本司接法（P12-W18 / A1087）
+
+- 风险摘要与联系人字段映射至 `plugins/dsh-engine/workspace/profile.js` 的 `roleRouting` 对象（`riskSummary`、`contacts`、`lawyerContactConfigured`）。
+- 缺律师联系人时明示「未配置」（`contactsMissing: true` / `contactStatus: 'unconfigured'`），不编造联系人或法务审批人。
+- 非律师账号可正常阅读易读风险摘要，不得以默认律师档案跳过审批或自动替代执业律师判断。

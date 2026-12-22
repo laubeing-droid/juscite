@@ -51,12 +51,28 @@ export async function runPrivacyRulesCli(configuration,rulesFile,command,input,{
  return result
 }
 
+export function getRulesCollaborationHelp() {
+ return {
+  title: 'AI 协作改规则（防泄密指导）',
+  rulesApplyEntry: 'Juscite 规则页（rules apply）',
+  warnings: ['只共享规则和虚构样本', '不新增每轮确认弹窗', '试改失败可恢复旧 revision'],
+  steps: [
+   '先在 Juscite 规则页备份当前规则版本，再复制规则内容发给 AI Agent，说明想修改的地方。',
+   '只共享规则和虚构样本，不发送真实合同、客户信息或原文映射。',
+   '请 AI Agent 返回修改后的完整规则文件；改完规则在 Juscite 的规则页点应用（调用 rules apply），不要手工覆盖规则文件，也不要混入解释文字。',
+   '回到 Juscite 重新上传虚构样例，核对识别与导出结果；试改失败可恢复旧 revision。旧识别结果不会自动更新。',
+  ],
+  prompt: '我想修改 Juscite 的合同脱敏规则。请只按我的要求修改下面的规则清单，保留其他规则、表格结构和程序需要的字段，不修改程序代码。请返回可以直接回填并经规则页应用的完整 Markdown 内容，不要省略未修改的部分，不要用代码围栏包裹全文；最后单独说明改动和用虚构信息测试的方法。只共享规则和虚构样本，不含真实合同。我的修改要求是：【在这里填写】。以下是当前规则文件的全部内容：【在这里粘贴】。',
+ }
+}
+
 export function createPrivacyRulesOwner(configuration,{runCli=runPrivacyRulesCli}={}) {
  const file=configuration?.rulesFile
  let tail=Promise.resolve(),closed=false,lastErrorCode=null
  const serial=operation=>{if(closed)throw new PrivacyRulesError('privacy_rules_closed',503);const current=tail.then(operation);tail=current.then(()=>{lastErrorCode=null},error=>{lastErrorCode=error.code||'privacy_rules_operation_failed'});return current}
  return{
   state(){return{configured:isAbsolute(file||''),closed,storage:'independent-public-cli',scope:'explicit-rules-file',rulesFile:isAbsolute(file||'')?file:null,cliReview:true,dshTextRules:false,lastErrorCode}},
+  getCollaborationHelp:getRulesCollaborationHelp,
   list:options=>serial(()=>runCli(configuration,file,'list',undefined,options)),
   apply(change,options){if(!change||typeof change!=='object'||Array.isArray(change)||!Number.isSafeInteger(change.revision)||change.revision<0)throw new PrivacyRulesError('rules_revision_required');return serial(()=>runCli(configuration,file,'apply',change,options))},
   async close(){closed=true;await tail},

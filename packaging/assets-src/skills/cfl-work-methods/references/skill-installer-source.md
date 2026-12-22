@@ -518,3 +518,9 @@ the full update-time gate.
   depth: allowlist + raw-source display + heuristic scan + human approval.
   Any one of these can fail; the combination is the mitigation. Read the raw
   SKILL.md.
+
+## 本司接法（P12-W18 / A1087）
+
+- 默认只读本参考文件选定段，不将美国法或外部插件框架当作默认执行流。
+- 技术安装权沿当前权限与用户明确指令判定；**不**拿律师默认值做资格认证，也**不**剥夺非律师已授权的技术安装决定。
+- 风险摘要与升级联系人字段统一引用 `plugins/dsh-engine/workspace/profile.js` 的 `roleRouting`（`riskSummary` / `contacts`）；非律师不因存在默认律师档案而跳过人工审批。

@@ -5907,3 +5907,19 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 新增：`plugins/dsh-engine/schedule-links/feishu.js`、`shell-source/src/main/local-calendar.ts`
   - 修改：`plugins/dsh-engine/schedule-links/{board.js,calendar.js,package.json,client/schedule-client-source.js}`、`runtime/src/server/http-server.ts`、`shell-source/src/{shared/channels.ts,preload/index.ts,main/ipc.ts}`、`probes/absorb-P08.suite.mjs`
   - 生成物：`plugins/dsh-engine/schedule-links/client/schedule-client.js`（经 `build-dsh-client.mjs` 构建，React external）
+
+## P12-W18 律师与律所档案：多档案/默认我方、访谈式惯例与首次配置、非律师角色路由、AI 协作防泄密指导（A0440 / A0427 / A1084 / A1087 / A0676，2026-12-23）
+
+- **case-ref（PolyForm-Noncommercial-1.0.0；按 #60 业主令直接使用，未改标 MIT）**：
+  - 参照 `src/components/LawyerProfilesCard.tsx` 与 `migrations/0030_lawyer_profiles.sql` 多档案列表/增改删/设默认语义，扩展 `plugins/dsh-engine/workspace/profile.js`（原地迁移旧单档 JSON、CAS `expectedRevision` 冲突 409、引用档案软停用、无效 ID 设默认不清原默认、`conventions`/`interviewDraft`/`roleRouting`）与 `plugins/dsh-engine/workspace/client/workspace-client.js`（`MultiProfileCard`）、`plugins/dsh-engine/cases/client/cases-client-source.js`（立案/编辑署名选择器，不改 `party`/`opponent`/`our_role` 或账号 `principal`）。
+- **mike-workflows（MIT，`Copyright (c) 2026 Mike`）**：
+  - `packaging/assets-src/skills/practice-profile-setup/LICENSE.txt`（原样保留 MIT 全文）与 `SOURCE.md`。
+  - `packaging/assets-src/skills/practice-profile-setup/SKILL.md` ← `assistant-workflows/finnish-law-pack/practice-profile-setup/SKILL.md`（保留访谈结构与四项原则原文，仅将保存入口适配为 Juscite docs 版本文档 + `workspace/profile.js` 的 `documentId`/`revision`）。
+- **diligence（Apache-2.0）**：
+  - `packaging/assets-src/skills/cfl-work-methods/references/upstream/commercial-legal/skills/cold-start-interview/SKILL.source.md` ← 逐字节复制 `commercial-legal/skills/cold-start-interview/SKILL.md`，同目录原样保留 Apache-2.0 `LICENSE.txt` 与 `SOURCE.md`。
+  - `packaging/assets-src/skills/cfl-work-methods/SKILL.md`（追加首次配置与非律师角色路由两行）、`references/skill-installer-source.md` 与 `references/builder-practice-CLAUDE.md`（末尾各追加 `## 本司接法`）。
+- **LegalTech CC v1.4.1（内部已吸收资产）**：
+  - `packaging/assets-src/anonymizer-runtime/python/lcc/contract_app_ui.py`（仅改规则按钮后 `<details>` 帮助块，保留四步指导与可复制提示词，工具名改为 Juscite，明示「改完规则在 Juscite 的规则页点应用，不要手工覆盖规则文件」「只共享规则和虚构样本」「不新增每轮确认弹窗」「试改失败可按清单备份恢复旧版」）。
+  - `plugins/dsh-engine/workspace/privacy-rules.js`（新增 `getRulesCollaborationHelp` 与 `createPrivacyRulesOwner().getCollaborationHelp()`）。
+- **红线说明**：零读写、零执行私人仓 `legal-cn-anonymizer`。
+- 未验证边界：真实 Electron/EXE 桌面端 UI 实机操作、真实 `onAskAgent` 模型访谈回合、`rules apply` 外部引擎 CLI 端到端与历史 `workspace/video` 9-slot 隔离副本均标记为 `NOT_RUN`。

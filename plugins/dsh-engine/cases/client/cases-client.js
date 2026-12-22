@@ -82534,6 +82534,23 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     setReceipts((old) => [...results, ...old.filter((r) => !paths.includes(r.fromPath))]);
     setSource("");
   });
+  const [lawyerProfiles, setLawyerProfiles] = useState22([]);
+  useEffect19(() => {
+    if (!form2) return;
+    const req = window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest;
+    if (!req) return;
+    req("/v1/dsh/plugin-api/api/juscite-workspace/profile/profiles", "GET").then((res) => {
+      if (!res?.ok) return;
+      const data2 = JSON.parse(res.body);
+      const active = (data2.profiles || []).filter((p) => p.active !== false);
+      setLawyerProfiles(active);
+      if (!form2.id && !form2.profileId && data2.defaultProfileId) {
+        const def = active.find((p) => p.id === data2.defaultProfileId);
+        if (def) setForm((prev) => prev && !prev.profileId ? { ...prev, profileId: def.id, profileSnapshot: { profileId: def.id, revision: def.revision, name: def.name, role: def.role, firm: def.firm, license: def.license } } : prev);
+      }
+    }).catch(() => {
+    });
+  }, [Boolean(form2)]);
   const save = () => run(async () => {
     if (form2.id && ["closed", "archived"].includes(form2.case_status)) {
       const seq = viewRequest.current, report = await caseRequest("/workbench/closure-preflight?id=" + encodeURIComponent(form2.id));
@@ -82707,7 +82724,30 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         field5("\u7EA6\u5B9A\u6848\u4EF6\u4EE3\u7406\u8D39\uFF08\u5143\uFF0C\u53EF\u7559\u7A7A\uFF09", "agency_fee"),
         field5("\u6536\u6848\u65E5\u671F", "opened_on", "date"),
         selectField("\u72B6\u6001", "case_status", statusNames2),
-        field5("\u7ED3\u6848\u65E5\u671F", "closed_on", "date")
+        field5("\u7ED3\u6848\u65E5\u671F", "closed_on", "date"),
+        h22(
+          "label",
+          { style: { display: "grid", gap: 5 } },
+          "\u7F72\u540D\u5F8B\u5E08\u6863\u6848\uFF08\u4E0D\u6539\u59D4\u6258\u4EBA/\u5BF9\u65B9\u4E3B\u4F53\uFF09",
+          h22(
+            "select",
+            {
+              "aria-label": "\u7F72\u540D\u5F8B\u5E08\u6863\u6848",
+              style: control2,
+              value: form2.profileId || "",
+              onChange: (e) => {
+                const picked = lawyerProfiles.find((p) => p.id === e.target.value);
+                setForm({
+                  ...form2,
+                  profileId: picked ? picked.id : "",
+                  profileSnapshot: picked ? { profileId: picked.id, revision: picked.revision, name: picked.name, role: picked.role, firm: picked.firm, license: picked.license } : null
+                });
+              }
+            },
+            h22("option", { value: "" }, "\u672A\u6307\u5B9A\uFF08\u4FDD\u6301\u624B\u5DE5\u586B\u5199\uFF09"),
+            lawyerProfiles.map((p) => h22("option", { key: p.id, value: p.id }, `${p.name}\uFF08${p.role}${p.license ? " \xB7 " + p.license : ""}\uFF09`))
+          )
+        )
       ),
       h22("p", { style: { color: color.muted, lineHeight: 1.7 } }, "\u6807\u7684\u989D\u9700\u4EBA\u5DE5\u786E\u8BA4\uFF0C\u975E\u8D22\u4EA7\u6807\u7684\u8BF7\u660E\u786E\u586B0\u3002\u8349\u7A3F\u53EF\u4FDD\u7559\u5176\u4F59\u672A\u9F50\u4FE1\u606F\u3002\u6807\u8BB0\u5728\u529E\u524D\u8FDB\u884C\u51B2\u7A81\u68C0\u67E5\uFF1B23\u4E2A\u5DE5\u4F5C\u8282\u70B9\u7528\u4E8E\u5B89\u6392\u5DE5\u4F5C\uFF0C\u671F\u9650\u987B\u7ED3\u5408\u5177\u4F53\u6750\u6599\u548C\u9002\u7528\u89C4\u5219\u53E6\u884C\u786E\u8BA4\u3002"),
       h22("label", { style: { display: "block", margin: "12px 0" } }, h22("input", { type: "checkbox", checked: form2.conflictReviewed, onChange: (e) => setForm({ ...form2, conflictReviewed: e.target.checked }) }), " \u6211\u5DF2\u5BF9\u547D\u4E2D\u7EBF\u7D22\u5B8C\u6210\u4E13\u4E1A\u590D\u6838\uFF0C\u5141\u8BB8\u6536\u6848"),

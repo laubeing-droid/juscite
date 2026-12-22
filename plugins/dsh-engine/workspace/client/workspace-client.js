@@ -307,7 +307,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel), h(ExternalIdentityPanel), h(ResourceOtpPanel))
+      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(UsageAnalyticsPanel, { onSelectThread }), h(ModelRolesPanel), h(ProviderManagementPanel), h(ServiceStatusPanel), h(UsageQuotaPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel), h(ExternalIdentityPanel), h(ResourceOtpPanel), h(MultiProfileCard))
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
@@ -627,6 +627,96 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
         h('input', { style: control, placeholder: '6 位验证码', value: code, maxLength: 6, onChange: e => setCode(e.target.value) }),
         h('button', { type: 'button', style: control, disabled: busy || code.length !== 6, onClick: verifyCode }, '验证并进入资源')))
+  }
+  /* P12-W18（A0440/A0427/A1084/A1087）：多律师档案管理、律所惯例引用与首次配置向导 */
+  function MultiProfileCard() {
+    const [profiles, setProfiles] = useState([])
+    const [defaultId, setDefaultId] = useState(null)
+    const [conventions, setConventions] = useState(null)
+    const [draft, setDraft] = useState({ name: '', role: '执业律师', firm: '', license: '', phone: '' })
+    const [editingId, setEditingId] = useState(null)
+    const [editingRev, setEditingRev] = useState(null)
+    const [roleRouting, setRoleRouting] = useState({ riskSummary: '', contacts: [] })
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const profileApi = (sub, body) => homeRequest('juscite-workspace/profile/' + sub, body)
+    async function load() {
+      setBusy(true); setNotice('')
+      try {
+        const res = await profileApi('profiles')
+        setProfiles(res.profiles || [])
+        setDefaultId(res.defaultProfileId || null)
+        setConventions(res.conventions || null)
+        setRoleRouting(res.roleRouting || { riskSummary: '', contacts: [] })
+      } catch (e) { setNotice(e.message || '读取多档案失败') }
+      finally { setBusy(false) }
+    }
+    async function saveProfile(e) {
+      e.preventDefault(); setBusy(true); setNotice('')
+      try {
+        if (editingId) {
+          await profileApi('profiles/update', { id: editingId, expectedRevision: editingRev, ...draft })
+          setNotice('已保存档案修订（旧签名快照不随改档漂移）')
+        } else {
+          await profileApi('profiles', draft)
+          setNotice('已新增署名档案')
+        }
+        setEditingId(null); setEditingRev(null)
+        setDraft({ name: '', role: '执业律师', firm: '', license: '', phone: '' })
+        await load()
+      } catch (err) {
+        if (err.code === 'profile_revision_conflict') setNotice('版本冲突（409）：档案已被更新，已保留当前草稿，请刷新核对后再保存')
+        else setNotice(err.message || '保存档案失败')
+      } finally { setBusy(false) }
+    }
+    async function setAsDefault(id) {
+      setBusy(true); setNotice('')
+      try { await profileApi('profiles/default', { id }); setNotice('已切换默认署名档案'); await load() }
+      catch (err) { setNotice(err.message || '设置默认失败（原默认未更改）') }
+      finally { setBusy(false) }
+    }
+    async function removeProfile(id) {
+      setBusy(true); setNotice('')
+      try { await profileApi('profiles/delete', { id, referenced: true }); setNotice('已停用被引用档案（历史署名仍可回看）'); await load() }
+      catch (err) { setNotice(err.message || '删除/停用失败') }
+      finally { setBusy(false) }
+    }
+    async function toggleAnnualReminder() {
+      setBusy(true); setNotice('')
+      try {
+        await profileApi('conventions', { annualReviewReminder: !conventions?.annualReviewReminder, updatedBy: draft.name || 'user' })
+        await load()
+      } catch (err) { setNotice(err.message || '更新提醒失败') }
+      finally { setBusy(false) }
+    }
+    const collabPrompt = '我想修改 Juscite 的合同脱敏规则。请只按我的要求修改下面的规则清单，保留其他规则、表格结构和程序需要的字段，不修改程序代码。请返回可以直接回填并经规则页应用的完整 Markdown 内容，不要省略未修改的部分，不要用代码围栏包裹全文；最后单独说明改动和用虚构信息测试的方法。只共享规则和虚构样本，不含真实合同。我的修改要求是：【在这里填写】。以下是当前规则文件的全部内容：【在这里粘贴】。'
+    return h('section', { 'aria-label': '多律师档案与律所惯例', style: { marginTop: 24, padding: 16, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', null, '多律师署名档案与律所惯例'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '维护多个署名档案并设默认我方；历史签名快照不随改档漂移；非律师角色不被默认律师跳过审批。'),
+      h('button', { type: 'button', style: control, disabled: busy, onClick: load }, '加载档案列表'),
+      notice && h('p', { role: 'status' }, notice),
+      profiles.map(p => h('div', { key: p.id, style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBlock: 6 } },
+        h('span', null, `${p.name}（${p.role} · ${p.firm || '—'} · ${p.license || '—'} · v${p.revision}）${p.id === defaultId ? ' ⭐默认' : ''}${p.active === false ? ' [已停用]' : ''}`),
+        p.active !== false && h('button', { type: 'button', style: control, disabled: busy, onClick: () => { setEditingId(p.id); setEditingRev(p.revision); setDraft({ name: p.name, role: p.role, firm: p.firm, license: p.license, phone: p.phone }) } }, '编辑'),
+        p.active !== false && p.id !== defaultId && h('button', { type: 'button', style: control, disabled: busy, onClick: () => setAsDefault(p.id) }, '设为默认'),
+        p.active !== false && h('button', { type: 'button', style: control, disabled: busy, onClick: () => removeProfile(p.id) }, '停用/删除'))),
+      h('form', { onSubmit: saveProfile, style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
+        h('input', { style: control, placeholder: '姓名', value: draft.name, required: true, onChange: e => setDraft({ ...draft, name: e.target.value }) }),
+        h('select', { style: control, value: draft.role, onChange: e => setDraft({ ...draft, role: e.target.value }), 'aria-label': '角色' },
+          ['执业律师', '实习律师', '法律工作者', '法务', '其他'].map(r => h('option', { key: r, value: r }, r))),
+        h('input', { style: control, placeholder: '律所/单位', value: draft.firm, onChange: e => setDraft({ ...draft, firm: e.target.value }) }),
+        h('input', { style: control, placeholder: '执业证号', value: draft.license, onChange: e => setDraft({ ...draft, license: e.target.value }) }),
+        h('button', { type: 'submit', style: control, disabled: busy }, editingId ? '保存修订' : '新增档案'),
+        editingId && h('button', { type: 'button', style: control, onClick: () => { setEditingId(null); setEditingRev(null) } }, '取消编辑')),
+      conventions && h('div', { style: { marginTop: 12 } },
+        h('h4', null, '律所惯例与首次配置'),
+        h('p', null, `惯例文档：${conventions.documentId || '未登记'} · rev ${conventions.revision || 0} · 更新者：${conventions.updatedBy || '—'}`),
+        h('label', null, h('input', { type: 'checkbox', checked: !!conventions.annualReviewReminder, onChange: toggleAnnualReminder }), ' 开启年度复核提醒（不自动改写惯例）'),
+        h('p', null, `律师联系人：${roleRouting.contacts?.length ? roleRouting.contacts.map(c => c.name || c.contact).join('、') : '未配置（非律师不因默认律师跳过审批）'}`)),
+      h('details', { style: { marginTop: 12 } },
+        h('summary', null, 'AI 协作改规则（防泄密指导）'),
+        h('p', null, '只共享规则和虚构样本，不发送真实合同、客户信息或原文映射。改完规则在 Juscite 的规则页点应用（rules apply），不要手工覆盖规则文件。试改失败可恢复旧 revision。'),
+        h('blockquote', { style: { padding: 10, borderLeft: '3px solid var(--ds-border)' } }, collabPrompt)))
   }
   /* P13-W16（K0245）导入旧画像：粘贴/选择旧画像 JSON → 服务端预览（不落盘）→
      merged/skipped/unrecognized 三列如实展示 → 用户点「确认导入」才落盘；
@@ -973,7 +1063,8 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
         h('details',null,h('summary',null,'专用规则加密包'),h('label',null,'专用规则包密码',h('input',{style:control,type:'password',autoComplete:'new-password',value:password,onChange:event=>setPassword(event.target.value),'aria-label':'专用规则包密码'})),button('导出当前专用规则',async()=>{const result=await privacyRequest('scope-rules-export',{...target,password});downloadPrivateBytes(Uint8Array.from(atob(result.contentBase64),character=>character.charCodeAt(0)),'privacy-scope.lvrules');setPassword('')}),h('input',{type:'file',accept:'.lvrules','aria-label':'选择专用规则包',onChange:event=>setFile(event.target.files[0]||null)}),h('label',null,'专用规则导入方式',h('select',{style:control,value:mode,onChange:event=>setMode(event.target.value)},h('option',{value:'merge'},'只补充，保留现有规则'),h('option',{value:'replace'},'替换当前作用域规则'))),h('label',null,h('input',{type:'checkbox',checked:confirmTarget,onChange:event=>setConfirmTarget(event.target.checked),'aria-label':'确认专用规则导入落点'}),'确认导入到当前明确选中的作用域，包内 ID 不决定落点'),button('导入到当前专用作用域',async()=>{if(file.size>6*1024*1024)throw Error('规则包超过6 MB上限。');await privacyRequest('scope-rules-import',{...target,password,mode,expectedRevision:data.revision,confirmTarget,whitelistEntityType:entityType,contentBase64:encodePrivateBytes(new Uint8Array(await file.arrayBuffer()))});setPassword('');setFile(null);setConfirmTarget(false);await load();setNotice('专用规则包已校验并写入当前作用域。')},{disabled:busy||!file||!confirmTarget}))),
       h('h3',null,'显式迁入旧规则'),h('p',{className:'juscite-privacy-help'},'旧匹配值在本机解密后原样作为新字面值，原记录保留，不改变原作用域。请明确确认新的遮盖或代号方式；已迁入规则不会因重试覆盖人工修改。'),
       h('label',null,'待迁入旧规则',h('select',{style:control,value:legacyId,onChange:event=>setLegacyId(event.target.value),'aria-label':'待迁入旧规则'},h('option',{value:''},'请选择旧规则'),legacyRules.map(row=>h('option',{key:row.id,value:row.id,disabled:!!row.migratedTo},(row.contextName||row.scope)+' · '+row.entityType+' · '+row.valuePreview+(row.migratedTo?'（已迁入）':''))))),h('label',null,'迁入后的类型',h('select',{style:control,value:migrationType,onChange:event=>setMigrationType(event.target.value)},h('option',{value:'regex'},'精确字面值正则'),h('option',{value:'blacklist'},'精确黑名单'),h('option',{value:'whitelist'},'精确白名单'))),migrationType==='regex'&&h('label',null,'迁入处理轨道',h('select',{style:control,value:migrationTrack,onChange:event=>setMigrationTrack(event.target.value)},h('option',{value:'replace'},'代号替换'),h('option',{value:'mask'},'遮盖'))),h('label',null,h('input',{type:'checkbox',checked:enableLegacy,onChange:event=>setEnableLegacy(event.target.checked)}),'若原全局名单规则已停用，明确允许此次启用'),
-      button('确认并迁入旧规则',async()=>{const old=legacyRules.find(row=>row.id===legacyId);if(!old||!confirm('确认按所选新处理方式迁入该旧规则，并保持其原作用域？'))return;const target=old.scope==='source'?{scope:'source',sourceId:old.sourceId}:old.scope==='context'?{scope:'context',contextId:old.contextId}:null,revision=target?(await privacyRequest('scope-rules?'+new URLSearchParams(target))).revision:globalRevision;const result=await privacyRequest('scope-rule-migrate',{id:old.id,targetType:migrationType,track:migrationTrack,expectedRevision:revision,confirmMigration:true,enable:enableLegacy});await onMetadataChanged();if(target){setScope(target.scope);if(target.scope==='context')setContextId(target.contextId);else setSourceId(target.sourceId)}setNotice(result.created?'已显式迁入原作用域，请人工核对新规则。':'此旧规则已迁入，未覆盖后续人工修改。')},{disabled:busy||!legacyId}))
+      button('确认并迁入旧规则',async()=>{const old=legacyRules.find(row=>row.id===legacyId);if(!old||!confirm('确认按所选新处理方式迁入该旧规则，并保持其原作用域？'))return;const target=old.scope==='source'?{scope:'source',sourceId:old.sourceId}:old.scope==='context'?{scope:'context',contextId:old.contextId}:null,revision=target?(await privacyRequest('scope-rules?'+new URLSearchParams(target))).revision:globalRevision;const result=await privacyRequest('scope-rule-migrate',{id:old.id,targetType:migrationType,track:migrationTrack,expectedRevision:revision,confirmMigration:true,enable:enableLegacy});await onMetadataChanged();if(target){setScope(target.scope);if(target.scope==='context')setContextId(target.contextId);else setSourceId(target.sourceId)}setNotice(result.created?'已显式迁入原作用域，请人工核对新规则。':'此旧规则已迁入，未覆盖后续人工修改。')},{disabled:busy||!legacyId}),
+      h('details',{'data-rules-collab-help':'',style:{marginTop:12}},h('summary',null,'AI 协作改规则（防泄密指导）'),h('p',null,'只共享规则和虚构样本，不发送真实合同。改完规则在 Juscite 的规则页点应用（rules apply），不要手工覆盖规则文件；不新增每轮确认弹窗；试改失败可恢复旧 revision。'),h('blockquote',{style:{padding:10,borderLeft:'3px solid var(--ds-border)'}},'我想修改 Juscite 的合同脱敏规则。请只按我的要求修改下面的规则清单，保留其他规则、表格结构和程序需要的字段，不修改程序代码。请返回可以直接回填并经规则页应用的完整 Markdown 内容，不要省略未修改的部分，不要用代码围栏包裹全文；最后单独说明改动和用虚构信息测试的方法。只共享规则和虚构样本，不含真实合同。我的修改要求是：【在这里填写】。以下是当前规则文件的全部内容：【在这里粘贴】。')))
   }
   function PrivacyReviewDecisions({source,enabled,onPaused,imported=[]}){
     const [review,setReview]=useState(null),[index,setIndex]=useState(''),[scope,setScope]=useState('source'),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
