@@ -6203,7 +6203,7 @@
           h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' } }, report.markdown || ''))))
   }
 
-  export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
+  export default { name: 'juscite-cases-client', inject: ['slots'], renderMailTemplatePicker, renderTextBlockInsert, apply(ctx) {
     // P13-W21：只读页面注册查询（按真实 sidebar.pages 注册表判断入口是否启用，不伪造未注册页面）。
     const hasPage = (key) => typeof ctx.slots?.hasPage === 'function' ? ctx.slots.hasPage(key) === true : false
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { ...ownerProps, hasPage })))
@@ -8424,4 +8424,22 @@ const ContactImportWizard = createContactImportWizard(React)
         '本报告含原件定位和未覆盖范围，不称全无风险；自然人无身份证接口仅标覆盖限制与疑似同名。'))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel, CourtFilingEnvTab, YuandianInvestigationPanel }
+  /* ── P02-W53（A0461/A0462）：邮件模板选择器与文本块插入器 ── */
+  function renderMailTemplatePicker({ templates = [], onSelect } = {}) {
+    return h('div', { 'data-p02-w53-mail-template-picker': true, style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+      (Array.isArray(templates) ? templates : []).map((tpl) => h('button', {
+        key: tpl.id,
+        type: 'button',
+        onClick: () => onSelect?.(tpl),
+      }, tpl.name || tpl.id)))
+  }
+  function renderTextBlockInsert({ blocks = [], onInsert } = {}) {
+    return h('div', { 'data-p02-w53-case-text-block-insert': true, style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+      (Array.isArray(blocks) ? blocks : []).map((b) => h('button', {
+        key: b.id,
+        type: 'button',
+        onClick: () => onInsert?.(b),
+      }, `${b.folder ? b.folder + '/' : ''}${b.name}`)))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel, CourtFilingEnvTab, YuandianInvestigationPanel, renderMailTemplatePicker, renderTextBlockInsert }

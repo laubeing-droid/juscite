@@ -39,3 +39,11 @@
 - 许可：**AGPL-3.0**（沿用同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
 - 适配自 `apps/esignServer/cloud/parsefunction/createDocumentFromApp.js:4-51`（`getOwnedDocumentFolder`/`getDocumentSenderIdentity`/`createDocumentFromApp`），落于 `docs/signatures.js`（`ensureApiCreateSchema`/`registerApiFolder`/`getOwnedDocumentFolder`/`createDocumentFromAppApi` 与 `/sign/api/{folders,create,get}`）。
 - 外部参考：`response-schema` `docusign.ex:189-211`（**AGPL-3.0**，仅引用回执归档语义，未直连 demo 地址）、`mike` `downloadTokens.ts`（**MIT**，仅作负向验收对照）。
+
+## P02-W53 增补（A0278 / A0502 / A0505 / AGPL-3.0）
+
+- 许可：**AGPL-3.0**（沿用同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
+- 涉及原件：`apps/esignServer/cloud/parsefunction/saveAsTemplate.js`（角色重置与过滤 `prefill`）、`apps/esignServer/cloud/parsefunction/TemplateAfterSave.js`（`NextReminderDate` 与 ACL 映射）、`apps/esign/src/reports/template/TemplatesReport.jsx:345-387`（管理 9 操作）、`apps/esign/src/components/pdf/CustomizeMail.jsx` & `SendEmailVerification.jsx`（服务端强制验证发件邮箱）。
+- 适配目标：`plugins/dsh-engine/docs/signatures.js`（`SIGN_TEMPLATE_ADMIN_ACTIONS` / `ensureSigningTemplatesSchema` / `saveAsSigningTemplate` / `instantiateSigningTemplate` / `duplicateTemplate` / `renameTemplate` / `updateSigningTemplate` / `archiveTemplate` / `shareWithTeam` / `createSenderEmailVerifier` / `renderInviteForRecipient` / `mountSigningTemplateRoutes`）、`plugins/dsh-engine/docs/client/signatures-client.js`（`renderSigningPanel` / `renderTemplateAdminActions` / `renderInviteMailDialog`）、`plugins/dsh-engine/cases/mail.js`（`requireSenderVerified` 守卫）。
+- 改造说明：去掉 Parse/axios/计费依赖；发件邮箱 OTP 改用 `node:crypto.randomInt` 且仅存 SHA-256 哈希、10 分钟过期、5 次锁定、一次消费防重放；绕过前端弹窗直调 `/signatures-templates/invite/send` 仍强制返回 `403 email-not-verified`；`/signatures-templates/resend` 必须指定单个 `recipientId` 禁止全体误发；逐收件人 HTML 转义防止跨收件人泄漏与 XSS。
+- 关联同包来源：`court-directory-org`（**AGPL-3.0**）`TextBlock.java:693-780` & `IntegrationServiceRemote.java:740-779` → `plugins/dsh-engine/docs/text-blocks.js`（详见 `plugins/dsh-engine/PROVENANCE.md`）。

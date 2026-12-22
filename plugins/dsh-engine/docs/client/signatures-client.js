@@ -439,7 +439,54 @@ export default {
   reorderRecipientsImmutable,
   RecipientListPanel,
   RecipientSignPage,
+  renderSigningPanel,
+  renderTemplateAdminActions,
+  renderInviteMailDialog,
   apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-signing', id: 'docs-signing', scope: 'application', category: 'documents', label: '对外签署', order: 25 }, props => h(SigningWorkflowPage, props))
   },
+}
+
+/* ── P02-W53（A0278 / A0502 / A0505）：签署模板面板、9 操作管理菜单与邀请邮件对话框（esign AGPL-3.0） ── */
+
+export function renderSigningPanel({ template = null, onInstantiate, onSave } = {}) {
+  const roles = Array.isArray(template?.roles) ? template.roles : []
+  return h('section', { className: 'jd-p02-w53-signing-panel', 'data-p02-w53-signing-panel': '1' },
+    h('h3', null, `签署模板配置：${template?.name || '新建模板'}`),
+    h('p', null, `版本 v${template?.version ?? 1} · 角色数 ${roles.length} · 顺序签 ${template?.send_in_order ? '是' : '否'} · OTP ${template?.otp_enabled ? '开' : '关'}`),
+    h('button', { type: 'button', onClick: () => onSave?.(template) }, '保存为签署模板'),
+    h('button', { type: 'button', onClick: () => onInstantiate?.(template) }, '实例化新签署请求'))
+}
+
+export function renderTemplateAdminActions({ template = null, isOwner = false, onAction } = {}) {
+  const actions = isOwner
+    ? [
+      ['use', '使用发起'], ['duplicate', '复制'], ['rename', '改名'], ['edit', '编辑'],
+      ['archive', '归档'], ['share', '分享'], ['revoke_share', '撤销分享'],
+      ['resend', '重发指定人'], ['bulksend', '批量发送'],
+    ]
+    : [['use', '使用发起'], ['duplicate', '复制为私有']]
+  return h('div', { className: 'jd-p02-w53-admin-actions', 'data-p02-w53-admin-actions': isOwner ? 'owner' : 'member', role: 'group' },
+    actions.map(([code, label]) => h('button', { key: code, type: 'button', 'data-action': code, onClick: () => onAction?.(code, template) }, label)))
+}
+
+export function renderInviteMailDialog({
+  senderAddress = '',
+  verified = false,
+  mode = 'default',
+  subject = '',
+  body = '',
+  onRequestOtp,
+  onVerifyOtp,
+  onSend,
+} = {}) {
+  return h('div', { className: 'jd-p02-w53-invite-dialog', 'data-p02-w53-invite-dialog': '1', 'data-verified': String(Boolean(verified)), role: 'dialog', 'aria-label': '发送邀请邮件' },
+    h('h4', null, `邀请邮件（${mode === 'custom' ? '自定义' : '默认预览'}）`),
+    h('p', null, `发件地址：${senderAddress || '未填写'} · 状态：${verified ? '已预验证' : '未验证（服务端拦截发送）'}`),
+    !verified && h('div', { 'data-p02-w53-verify-prompt': '1' },
+      h('button', { type: 'button', onClick: () => onRequestOtp?.(senderAddress) }, '发送验证码'),
+      h('button', { type: 'button', onClick: () => onVerifyOtp?.(senderAddress) }, '确认验证')),
+    h('div', null, h('strong', null, subject || '默认签署邀请主题')),
+    h('div', null, body || '默认签署邀请正文'),
+    h('button', { type: 'button', disabled: !verified, onClick: () => onSend?.() }, '发送邀请'))
 }

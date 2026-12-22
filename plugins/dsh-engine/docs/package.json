@@ -52,6 +52,7 @@
     "client/conversion.js",
     "pdf-tools.js",
     "signatures.js",
+    "text-blocks.js",
     "share-provider.js",
     "upstream/esign/workflow-utils.js",
     "upstream/esign/pdf-process.js",

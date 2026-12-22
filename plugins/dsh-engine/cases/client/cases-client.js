@@ -39,7 +39,7 @@ var init_define_import_meta_env = __esm({
   }
 });
 
-// plugins/dsh-engine/workspace/client/improve-shared.js
+// absorb/plugins/dsh-engine/workspace/client/improve-shared.js
 var improve_shared_exports = {};
 __export(improve_shared_exports, {
   improveApplyDecision: () => improveApplyDecision
@@ -53,14 +53,14 @@ function improveApplyDecision(value, currentText) {
   return { mode: "apply", reason: "ok" };
 }
 var init_improve_shared = __esm({
-  "plugins/dsh-engine/workspace/client/improve-shared.js"() {
+  "absorb/plugins/dsh-engine/workspace/client/improve-shared.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs
 var require_dist = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function OrderedMap(content2) {
@@ -183,9 +183,9 @@ var require_dist = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs
 var require_dist2 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-model/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _createForOfIteratorHelper(r, e) {
@@ -3161,9 +3161,9 @@ var require_dist2 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs
 var require_dist3 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _wrapNativeSuper(t2) {
@@ -5210,9 +5210,9 @@ var require_dist3 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs
 var require_transform = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -5229,9 +5229,9 @@ var require_transform = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs
 var require_dist4 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-state/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _get() {
@@ -6208,9 +6208,9 @@ var require_dist4 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs
 var require_dist5 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -6833,9 +6833,9 @@ var require_dist5 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs
 var require_commands = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6852,9 +6852,9 @@ var require_commands = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs
 var require_state = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6871,9 +6871,9 @@ var require_state = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs
 var require_model = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -6890,9 +6890,9 @@ var require_model = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs
 var require_dist6 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7133,9 +7133,9 @@ var require_dist6 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs
 var require_schema_list = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7152,9 +7152,9 @@ var require_schema_list = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs
 var require_dist7 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-view/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -12806,9 +12806,9 @@ var require_dist7 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs
 var require_view = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12825,9 +12825,9 @@ var require_view = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs
 var require_w3c_keyname = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/w3c-keyname/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -12941,9 +12941,9 @@ var require_w3c_keyname = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs
 var require_dist8 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var w3cKeyname = require_w3c_keyname();
@@ -13014,9 +13014,9 @@ var require_dist8 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs
 var require_keymap = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13033,9 +13033,9 @@ var require_keymap = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs
 var require_dist9 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20102,9 +20102,9 @@ img.ProseMirror-separator {
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs
 var require_dist10 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-document/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20146,9 +20146,9 @@ var require_dist10 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs
 var require_dist11 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20235,9 +20235,9 @@ var require_dist11 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs
 var require_dist12 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-text/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20279,9 +20279,9 @@ var require_dist12 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs
 var require_dist13 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20375,9 +20375,9 @@ var require_dist13 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
 var require_jsx_runtime = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20428,17 +20428,17 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs
 var require_jsx_runtime2 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
     init_define_import_meta_env();
     module2.exports = require_jsx_runtime();
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs
 var require_dist14 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20564,9 +20564,9 @@ var require_dist14 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs
 var require_dist15 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20690,9 +20690,9 @@ var require_dist15 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs
 var require_dist16 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20797,9 +20797,9 @@ var require_dist16 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs
 var require_dist17 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -20933,9 +20933,9 @@ ${prefix}
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs
 var require_dist18 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21301,9 +21301,9 @@ var require_dist18 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
 var require_dist19 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -21409,9 +21409,9 @@ var require_dist19 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs
 var require_dist20 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-list/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -23011,9 +23011,9 @@ var require_dist20 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs
 var require_linkify = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var encodedTlds = "aaa1rp3bb0ott3vie4c1le2ogado5udhabi7c0ademy5centure6ountant0s9o1tor4d0s1ult4e0g1ro2tna4f0l1rica5g0akhan5ency5i0g1rbus3force5tel5kdn3l0ibaba4pay4lfinanz6state5y2sace3tom5m0azon4ericanexpress7family11x2fam3ica3sterdam8nalytics7droid5quan4z2o0l2partments8p0le4q0uarelle8r0ab1mco4chi3my2pa2t0e3s0da2ia2sociates9t0hleta5torney7u0ction5di0ble3o3spost5thor3o0s4w0s2x0a2z0ure5ba0by2idu3namex4d1k2r0celona5laycard4s5efoot5gains6seball5ketball8uhaus5yern5b0c1t1va3cg1n2d1e0ats2uty4er2rlin4st0buy5t2f1g1h0arti5i0ble3d1ke2ng0o3o1z2j1lack0friday9ockbuster8g1omberg7ue3m0s1w2n0pparibas9o0ats3ehringer8fa2m1nd2o0k0ing5sch2tik2on4t1utique6x2r0adesco6idgestone9oadway5ker3ther5ussels7s1t1uild0ers6siness6y1zz3v1w1y1z0h3ca0b1fe2l0l1vinklein9m0era3p2non3petown5ital0one8r0avan4ds2e0er0s4s2sa1e1h1ino4t0ering5holic7ba1n1re3c1d1enter4o1rn3f0a1d2g1h0anel2nel4rity4se2t2eap3intai5ristmas6ome4urch5i0priani6rcle4sco3tadel4i0c2y3k1l0aims4eaning6ick2nic1que6othing5ud3ub0med6m1n1o0ach3des3ffee4llege4ogne5m0mbank4unity6pany2re3uter5sec4ndos3struction8ulting7tact3ractors9oking4l1p2rsica5untry4pon0s4rses6pa2r0edit0card4union9icket5own3s1uise0s6u0isinella9v1w1x1y0mru3ou3z2dad1nce3ta1e1ing3sun4y2clk3ds2e0al0er2s3gree4livery5l1oitte5ta3mocrat6ntal2ist5si0gn4v2hl2iamonds6et2gital5rect0ory7scount3ver5h2y2j1k1m1np2o0cs1tor4g1mains5t1wnload7rive4tv2ubai3pont4rban5vag2r2z2earth3t2c0o2deka3u0cation8e1g1mail3erck5nergy4gineer0ing9terprises10pson4quipment8r0icsson6ni3s0q1tate5t1u0rovision8s2vents5xchange6pert3osed4ress5traspace10fage2il1rwinds6th3mily4n0s2rm0ers5shion4t3edex3edback6rrari3ero6i0delity5o2lm2nal1nce1ial7re0stone6mdale6sh0ing5t0ness6j1k1lickr3ghts4r2orist4wers5y2m1o0o0d1tball6rd1ex2sale4um3undation8x2r0ee1senius7l1ogans4ntier7tr2ujitsu5n0d2rniture7tbol5yi3ga0l0lery3o1up4me0s3p1rden4y2b0iz3d0n2e0a1nt0ing5orge5f1g0ee3h1i0ft0s3ves2ing5l0ass3e1obal2o4m0ail3bh2o1x2n1odaddy5ld0point6f2odyear5g0le4p1t1v2p1q1r0ainger5phics5tis4een3ipe3ocery4up4s1t1u0cci3ge2ide2tars5ru3w1y2hair2mburg5ngout5us3bo2dfc0bank7ealth0care8lp1sinki6re1mes5iphop4samitsu7tachi5v2k0t2m1n1ockey4ldings5iday5medepot5goods5s0ense7nda3rse3spital5t0ing5t0els3mail5use3w2r1sbc3t1u0ghes5yatt3undai7ibm2cbc2e1u2d1e0ee3fm2kano4l1m0amat4db2mo0bilien9n0c1dustries8finiti5o2g1k1stitute6urance4e4t0ernational10uit4vestments10o1piranga7q1r0ish4s0maili5t0anbul7t0au2v3jaguar4va3cb2e0ep2tzt3welry6io2ll2m0p2nj2o0bs1urg4t1y2p0morgan6rs3uegos6kaufen5ddi3e0rryhotels6properties14fh2g1h1i0a1ds2m1ndle4tchen5wi3m1n1oeln3matsu5sher5p0mg2n2r0d1ed3uokgroup8w1y0oto4z2la0caixa5mborghini8er3nd0rover6xess5salle5t0ino3robe5w0yer5b1c1ds2ease3clerc5frak4gal2o2xus4gbt3i0dl2fe0insurance9style7ghting6ke2lly3mited4o2ncoln4k2ve1ing5k1lc1p2oan0s3cker3us3l1ndon4tte1o3ve3pl0financial11r1s1t0d0a3u0ndbeck6xe1ury5v1y2ma0drid4if1son4keup4n0agement7go3p1rket0ing3s4riott5shalls7ttel5ba2c0kinsey7d1e0d0ia3et2lbourne7me1orial6n0u2rck0msd7g1h1iami3crosoft7l1ni1t2t0subishi9k1l0b1s2m0a2n1o0bi0le4da2e1i1m1nash3ey2ster5rmon3tgage6scow4to0rcycles9v0ie4p1q1r1s0d2t0n1r2u0seum3ic4v1w1x1y1z2na0b1goya4me2vy3ba2c1e0c1t0bank4flix4work5ustar5w0s2xt0direct7us4f0l2g0o2hk2i0co2ke1on3nja3ssan1y5l1o0kia3rton4w0ruz3tv4p1r0a1w2tt2u1yc2z2obi1server7ffice5kinawa6layan0group9lo3m0ega4ne1g1l0ine5oo2pen3racle3nge4g0anic5igins6saka4tsuka4t2vh3pa0ge2nasonic7ris2s1tners4s1y3y2ccw3e0t2f0izer5g1h0armacy6d1ilips5one2to0graphy6s4ysio5ics1tet2ures6d1n0g1k2oneer5zza4k1l0ace2y0station9umbing5s3m1n0c2ohl2ker3litie5rn2st3r0axi3ess3ime3o0d0uctions8f1gressive8mo2perties3y5tection8u0dential9s1t1ub2w0c2y2qa1pon3uebec3st5racing4dio4e0ad1lestate6tor2y4cipes5d0umbrella9hab3ise0n3t2liance6n0t0als5pair3ort3ublican8st0aurant8view0s5xroth6ich0ardli6oh3l1o1p2o0cks3deo3gers4om3s0vp3u0gby3hr2n2w0e2yukyu6sa0arland6fe0ty4kura4le1on3msclub4ung5ndvik0coromant12ofi4p1rl2s1ve2xo3b0i1s2c0b1haeffler7midt4olarships8ol3ule3warz5ience5ot3d1e0arch3t2cure1ity6ek2lect4ner3rvices6ven3w1x0y3fr2g1h0angrila6rp3ell3ia1ksha5oes2p0ping5uji3w3i0lk2na1gles5te3j1k0i0n2y0pe4l0ing4m0art3ile4n0cf3o0ccer3ial4ftbank4ware6hu2lar2utions7ng1y2y2pa0ce3ort2t3r0l2s1t0ada2ples4r1tebank4farm7c0group6ockholm6rage3e3ream4udio2y3yle4u0cks3pplies3y2ort5rf1gery5zuki5v1watch4iss4x1y0dney4stems6z2tab1ipei4lk2obao4rget4tamotors6r2too4x0i3c0i2d0k2eam2ch0nology8l1masek5nnis4va3f1g1h0d1eater2re6iaa2ckets5enda4ps2res2ol4j0maxx4x2k0maxx5l1m0all4n1o0day3kyo3ols3p1ray3shiba5tal3urs3wn2yota3s3r0ade1ing4ining5vel0ers0insurance16ust3v2t1ube2i1nes3shu4v0s2w1z2ua1bank3s2g1k1nicom3versity8o2ol2ps2s1y1z2va0cations7na1guard7c1e0gas3ntures6risign5m\xF6gensberater2ung14sicherung10t2g1i0ajes4deo3g1king4llas4n1p1rgin4sa1ion4va1o3laanderen9n1odka3lvo3te1ing3o2yage5u2wales2mart4ter4ng0gou5tch0es6eather0channel12b0cam3er2site5d0ding5ibo2r3f1hoswho6ien2ki2lliamhill9n0dows4e1ners6me2oodside6rk0s2ld3w2s1tc1f3xbox3erox4ihuan4n2xx2yz3yachts4hoo3maxun5ndex5e1odobashi7ga2kohama6u0tube6t1un3za0ppos4ra3ero3ip2m1one3uerich6w2";
@@ -24291,9 +24291,9 @@ var require_linkify = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs
 var require_dist21 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extension-link/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -24934,9 +24934,9 @@ var require_dist21 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs
 var require_dist22 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25171,9 +25171,9 @@ var require_dist22 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
 var require_dropcursor = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25190,9 +25190,9 @@ var require_dropcursor = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs
 var require_dist23 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25520,9 +25520,9 @@ var require_dist23 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
 var require_gapcursor = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -25539,9 +25539,9 @@ var require_gapcursor = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs
 var require_dist24 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var GOOD_LEAF_SIZE = 200;
@@ -25728,9 +25728,9 @@ var require_dist24 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs
 var require_dist25 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/prosemirror-history/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -26155,9 +26155,9 @@ var require_dist25 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs
 var require_history = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -26174,9 +26174,9 @@ var require_history = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
+// absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs
 var require_dist26 = __commonJS({
-  "plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
+  "absorb/plugins/dsh-engine/cases/node_modules/@tiptap/extensions/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var __defProp2 = Object.defineProperty;
@@ -26911,7 +26911,7 @@ var require_dist26 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/cases/client/notes/doc-worker-entry.js
+// absorb/plugins/dsh-engine/cases/client/notes/doc-worker-entry.js
 var doc-worker_entry_exports = {};
 __export(doc-worker_entry_exports, {
   NoteRichEditor: () => NoteRichEditor,
@@ -27969,7 +27969,7 @@ function NotesRoot({ initialNotebookId }) {
 }
 var React20, h21, useState21, useEffect18, useMemo, useRef18, useCallback2, Editor, Document, Paragraph, Text3, HardBreak, Bold, Italic, Strike, Blockquote, CodeBlock, HorizontalRule, BulletList, ListItem, ListKeymap, OrderedList, Link, Placeholder, UndoRedo, API, NOTE_TITLE_MAX, NOTE_CONTENT_JSON_MAX_CHARS, NOTE_AUTO_SAVE_DELAY_MS, NOTE_CONFLICT_TITLE, NOTE_CONFLICT_BODY, NOTE_CONFLICT_OVERWRITE, NOTE_CONFLICT_LOAD, NOTE_CONFLICT_LOAD_CONFIRM, NOTE_EDITOR_BODY_PLACEHOLDER, NOTE_EDITOR_READING_EMPTY, NOTE_EDITOR_LINK_ERROR, NOTE_GUARD_TITLE, NOTE_GUARD_SAVE, NOTE_GUARD_DISCARD, NOTE_GUARD_CANCEL, RICH_DOC_ALLOWED_NODES, RICH_DOC_ALLOWED_MARKS, RICH_DOC_MAX_DEPTH, ALLOWED_NODE_SET, ALLOWED_MARK_SET, DOC_CHILD_ALLOWED_TYPES, RICH_EXTENSIONS, NOTES_CSS, doc-worker_entry_default;
 var init_doc-worker_entry = __esm({
-  "plugins/dsh-engine/cases/client/notes/doc-worker-entry.js"() {
+  "absorb/plugins/dsh-engine/cases/client/notes/doc-worker-entry.js"() {
     init_define_import_meta_env();
     React20 = require("react");
     h21 = React20.createElement;
@@ -29517,7 +29517,7 @@ var init_doc-worker_entry = __esm({
   }
 });
 
-// plugins/dsh-engine/cases/client/own-words-shared.js
+// absorb/plugins/dsh-engine/cases/client/own-words-shared.js
 var own_words_shared_exports = {};
 __export(own_words_shared_exports, {
   buildOwnWordsAppendix: () => buildOwnWordsAppendix,
@@ -29577,12 +29577,12 @@ function buildOwnWordsAppendix({ caseTitle = "", caseId = "", court = "", propos
   };
 }
 var init_own_words_shared = __esm({
-  "plugins/dsh-engine/cases/client/own-words-shared.js"() {
+  "absorb/plugins/dsh-engine/cases/client/own-words-shared.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/cases/client/cases-client-source.js
+// absorb/plugins/dsh-engine/cases/client/cases-client-source.js
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
   AnalysisOverviewPanel: () => AnalysisOverviewPanel,
@@ -29646,14 +29646,16 @@ __export(cases_client_source_exports, {
   default: () => cases_client_source_default,
   locateOpinionSourceTarget: () => locateOpinionSourceTarget,
   renderAiReviewList: () => renderAiReviewList,
+  renderMailTemplatePicker: () => renderMailTemplatePicker,
   renderTelemetrySection: () => renderTelemetrySection,
+  renderTextBlockInsert: () => renderTextBlockInsert,
   resolveOpinionSource: () => resolveOpinionSource,
   verifyReferenceFreshness: () => verifyReferenceFreshness
 });
 module.exports = __toCommonJS(cases_client_source_exports);
 init_define_import_meta_env();
 
-// plugins/dsh-engine/cases/client/intake-board.js
+// absorb/plugins/dsh-engine/cases/client/intake-board.js
 init_define_import_meta_env();
 var import_react = require("react");
 var box = { padding: 14, marginBlock: 10, border: "1px solid var(--ds-border)", borderRadius: 10, overflowWrap: "anywhere" };
@@ -29865,11 +29867,11 @@ function IntakeBoard({ api: api2, navigationTarget, onNavigateApplication }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-records.js
+// absorb/plugins/dsh-engine/cases/client/evidence-records.js
 init_define_import_meta_env();
 var import_react7 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/cases/client/evidence-segments.js
+// absorb/plugins/dsh-engine/cases/client/evidence-segments.js
 init_define_import_meta_env();
 var import_react2 = __toESM(require("react"), 1);
 var h2 = import_react2.default.createElement;
@@ -30064,7 +30066,7 @@ function Panel({ state, run }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-exam.js
+// absorb/plugins/dsh-engine/cases/client/evidence-exam.js
 init_define_import_meta_env();
 var import_react3 = __toESM(require("react"), 1);
 var { createElement: h3, useState: useState3, useRef: useRef2, useEffect: useEffect2 } = import_react3.default;
@@ -30490,7 +30492,7 @@ function ExamPanel({ state, run, caseId, locate }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-gaps.js
+// absorb/plugins/dsh-engine/cases/client/evidence-gaps.js
 init_define_import_meta_env();
 var import_react4 = __toESM(require("react"), 1);
 var { createElement: h4, useState: useState4, useEffect: useEffect3, useRef: useRef3 } = import_react4.default;
@@ -30685,11 +30687,11 @@ function Disposition({ c, busy, send: send2 }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-integrity.js
+// absorb/plugins/dsh-engine/cases/client/evidence-integrity.js
 init_define_import_meta_env();
 var import_react6 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/cases/client/page-vision.js
+// absorb/plugins/dsh-engine/cases/client/page-vision.js
 init_define_import_meta_env();
 var import_react5 = __toESM(require("react"), 1);
 var { createElement: h5, useState: useState5, useEffect: useEffect4, useRef: useRef4 } = import_react5.default;
@@ -30808,7 +30810,7 @@ function Pages({ caseId, evidenceId, api: api2, onPage }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-integrity.js
+// absorb/plugins/dsh-engine/cases/client/evidence-integrity.js
 var { useState: useState6, useEffect: useEffect5, useRef: useRef5, createElement: h6 } = import_react6.default;
 var button4 = (label, onClick, disabled = false) => h6("button", { type: "button", onClick, disabled }, label);
 var field3 = (label, value, set, props = {}) => h6("label", null, label, h6("input", { value, onChange: (e) => set(e.target.value), ...props }));
@@ -31084,7 +31086,7 @@ function IntegrityPanel({ caseId, evidenceId, page: page3, api: api2, image, onP
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-records.js
+// absorb/plugins/dsh-engine/cases/client/evidence-records.js
 var { createElement: h7, useState: useState7, useRef: useRef6, useEffect: useEffect6 } = import_react7.default;
 var statuses = { pending: "\u5F85\u7B5B\u9009", adopted: "\u5DF2\u91C7\u7EB3", alternative: "\u5907\u9009", excluded: "\u5DF2\u6392\u9664" };
 var parties = { ours: "\u6211\u65B9", opposing: "\u5BF9\u65B9" };
@@ -31452,7 +31454,7 @@ function EvidenceWorkbenchPanel({ caseId, api: api2, navigate }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/case-ai-panel.js
+// absorb/plugins/dsh-engine/cases/client/case-ai-panel.js
 init_define_import_meta_env();
 var import_react8 = __toESM(require("react"), 1);
 var { createElement: h8, useState: useState8, useEffect: useEffect7, useRef: useRef7 } = import_react8.default;
@@ -31839,7 +31841,7 @@ function CaseAiAnalysisPanels(props) {
   );
 }
 
-// plugins/dsh-engine/cases/client/material-volume.js
+// absorb/plugins/dsh-engine/cases/client/material-volume.js
 init_define_import_meta_env();
 var import_react9 = __toESM(require("react"), 1);
 var { createElement: h9, useState: useState9, useEffect: useEffect8, useRef: useRef8 } = import_react9.default;
@@ -31947,7 +31949,7 @@ function MaterialVolume({ api: api2, caseId }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/evidence-panel.js
+// absorb/plugins/dsh-engine/cases/client/evidence-panel.js
 init_define_import_meta_env();
 var import_react10 = __toESM(require("react"), 1);
 var h10 = import_react10.default.createElement;
@@ -32134,7 +32136,7 @@ function EvidencePanel({ caseId, api: api2, button: button9, control: control3 }
   );
 }
 
-// plugins/dsh-engine/cases/client/work-products.js
+// absorb/plugins/dsh-engine/cases/client/work-products.js
 init_define_import_meta_env();
 var import_react11 = __toESM(require("react"), 1);
 var h11 = import_react11.default.createElement;
@@ -32471,11 +32473,11 @@ function WorkProducts({ caseId, api: api2, evidence }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/material-pages.js
+// absorb/plugins/dsh-engine/cases/client/material-pages.js
 init_define_import_meta_env();
 var import_react13 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/cases/client/material-excerpts.js
+// absorb/plugins/dsh-engine/cases/client/material-excerpts.js
 init_define_import_meta_env();
 var import_react12 = __toESM(require("react"), 1);
 var { createElement: h12, useState: useState12, useRef: useRef11, useLayoutEffect } = import_react12.default;
@@ -32627,7 +32629,7 @@ function Panel3({ caseId, api: api2, files, onPage }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/material-pages.js
+// absorb/plugins/dsh-engine/cases/client/material-pages.js
 var h13 = import_react13.default.createElement;
 var row7 = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" };
 var panel = { padding: 12, border: "1px solid var(--ds-border)", borderRadius: 8, marginBlock: 10, overflowWrap: "anywhere" };
@@ -32931,7 +32933,7 @@ function MaterialPages({ caseId, evidence, api: api2, onAskAgent }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/party-certificates.js
+// absorb/plugins/dsh-engine/cases/client/party-certificates.js
 init_define_import_meta_env();
 var import_react14 = __toESM(require("react"), 1);
 var { createElement: h14, useState: useState14, useEffect: useEffect12, useRef: useRef13 } = import_react14.default;
@@ -33179,10 +33181,10 @@ function PartyCertificates({ caseId }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/questionnaire-panel.js
+// absorb/plugins/dsh-engine/cases/client/questionnaire-panel.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/cases/question-types.js
+// absorb/plugins/dsh-engine/cases/question-types.js
 init_define_import_meta_env();
 var types2 = "text password email integer number currency range date time datetime boolean threestate radio dropdown combobox multiselect checkboxes object object_radio object_multiselect object_checkboxes file files camera user environment area settrue".split(" ");
 var media = (t2) => ["file", "files", "camera", "user", "environment"].includes(t2);
@@ -33238,7 +33240,7 @@ function validate(f, value) {
   return value;
 }
 
-// plugins/dsh-engine/cases/client/vendor/docassemble/cm6.js
+// absorb/plugins/dsh-engine/cases/client/vendor/docassemble/cm6.js
 init_define_import_meta_env();
 var rangeFrom = [];
 var rangeTo = [];
@@ -74323,7 +74325,7 @@ function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, c
   return eb;
 }
 
-// plugins/dsh-engine/cases/client/questionnaire-tools.js
+// absorb/plugins/dsh-engine/cases/client/questionnaire-tools.js
 init_define_import_meta_env();
 var React14 = require("react");
 var h15 = React14.createElement;
@@ -74507,7 +74509,7 @@ function MlTrainingPanel({ current, btn: btn4, busy, post, run, update, download
   );
 }
 
-// plugins/dsh-engine/cases/client/interview-authoring.js
+// absorb/plugins/dsh-engine/cases/client/interview-authoring.js
 init_define_import_meta_env();
 var React15 = require("react");
 var { useState: useState16, useRef: useRef14, useEffect: useEffect13 } = React15;
@@ -74823,7 +74825,7 @@ function InterviewAuthoringPanel({ caseId, api: api2, button: button9, download:
   );
 }
 
-// plugins/dsh-engine/cases/client/questionnaire-panel.js
+// absorb/plugins/dsh-engine/cases/client/questionnaire-panel.js
 var React16 = require("react");
 var { useState: useState17, useEffect: useEffect14 } = React16;
 var h17 = React16.createElement;
@@ -75460,11 +75462,11 @@ function SpeakButton({ api: api2, sessionId, questionRevision, phrase: phrase2, 
   );
 }
 
-// plugins/dsh-engine/cases/client/interview-runner.js
+// absorb/plugins/dsh-engine/cases/client/interview-runner.js
 init_define_import_meta_env();
 var import_react15 = require("react");
 
-// plugins/dsh-engine/cases/client/interview-lease.js
+// absorb/plugins/dsh-engine/cases/client/interview-lease.js
 init_define_import_meta_env();
 function createInterviewLeaseBar(React22) {
   const { createElement: h23, useState: useState23, useEffect: useEffect20 } = React22;
@@ -75550,7 +75552,7 @@ function createInterviewLeaseBar(React22) {
   return InterviewLeaseBar2;
 }
 
-// plugins/dsh-engine/cases/client/interview-runner.js
+// absorb/plugins/dsh-engine/cases/client/interview-runner.js
 var InterviewLeaseBar = createInterviewLeaseBar({ createElement: import_react15.createElement, useState: import_react15.useState, useEffect: import_react15.useEffect });
 var example2 = JSON.stringify([{ id: "name", type: "text", label: "\u5982\u4F55\u79F0\u547C\u60A8\uFF1F" }, { id: "facts", type: "list", label: "\u5E0C\u671B\u6838\u5BF9\u54EA\u4E9B\u4E8B\u9879\uFF1F" }], null, 2);
 function SpeakControl({ api: api2, sessionId, questionId, revision }) {
@@ -75799,7 +75801,7 @@ function InterviewRunner({ api: api2, navigationTarget }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/brief-tools.js
+// absorb/plugins/dsh-engine/cases/client/brief-tools.js
 init_define_import_meta_env();
 function createBriefTools(React22) {
   const { createElement: h23, useState: useState23, useEffect: useEffect20, useCallback: useCallback3 } = React22;
@@ -76013,7 +76015,7 @@ function createBriefTools(React22) {
   return { BriefCorrection: BriefCorrection2, OpinionButton: OpinionButton2 };
 }
 
-// plugins/dsh-engine/workspace/client/research-client.js
+// absorb/plugins/dsh-engine/workspace/client/research-client.js
 init_define_import_meta_env();
 var React17 = require("react");
 var h19 = React17.createElement;
@@ -76073,7 +76075,7 @@ function ProvisionalStream({ stream }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/ai-actions.js
+// absorb/plugins/dsh-engine/cases/client/ai-actions.js
 init_define_import_meta_env();
 var ASSISTANT_ACTION_GROUPS = [
   {
@@ -76183,7 +76185,7 @@ function canApplyAssistantPreview(preview, { userConfirmed = false, currentSourc
   return { ok: true };
 }
 
-// plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx
+// absorb/plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx
 init_define_import_meta_env();
 var import_jsx_runtime = require("react/jsx-runtime");
 var REASONING_STATUS_META = {
@@ -76229,7 +76231,7 @@ function ReasoningStatusBadge({ status, label }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/intent-search.js
+// absorb/plugins/dsh-engine/cases/client/intent-search.js
 init_define_import_meta_env();
 var import_react16 = __toESM(require("react"), 1);
 var intentH = import_react16.default.createElement;
@@ -76642,11 +76644,11 @@ function IntentSuggestBar({ api: api2, caseId = "", hasActiveInterview = false, 
   );
 }
 
-// plugins/dsh-engine/cases/client/layout-editor.js
+// absorb/plugins/dsh-engine/cases/client/layout-editor.js
 init_define_import_meta_env();
 var import_react17 = __toESM(require("react"), 1);
 
-// plugins/dsh-engine/cases/mail-layout.js
+// absorb/plugins/dsh-engine/cases/mail-layout.js
 init_define_import_meta_env();
 var blocks = { Heading: "\u6807\u9898", Text: "\u6B63\u6587", Button: "\u6309\u94AE", Image: "\u56FE\u7247", Avatar: "\u5934\u50CF", Container: "\u5BB9\u5668", ColumnsContainer: "\u53CC\u5217", Divider: "\u5206\u9694\u7EBF", Spacer: "\u7A7A\u884C", Html: "\u683C\u5F0F\u6587\u672C" };
 var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -76698,7 +76700,7 @@ function renderLayout(document2) {
   return { html: html2, text: texts.join("\n") };
 }
 
-// plugins/dsh-engine/cases/client/layout-editor.js
+// absorb/plugins/dsh-engine/cases/client/layout-editor.js
 var h20 = import_react17.default.createElement;
 var uid = () => crypto.randomUUID();
 var logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAIAAAABc2X6AAABLklEQVR4nO3bS04DQQwA0ZpSjkBORzbkYKy4HZdggcSC8FESN0QUb2/LnvZoRuru7e7+gRKJkRiJkRiJkRiJkRiJkRiJkRiJkRiJ2Q3men56ZNr+cJxNKDESs+O2vb0mU7MtMRIjMbvBXFOv2YrPW3eFJUZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiXJH0mu2/09j94Th4tEWmvVZ8Wc8fRs3unjqY611xU4XOnlxyMNdph2f1vHQf/M02dVHr63K/XaXPwscPpm2DN9PGl2i8W2ZHekV947YVdw9HlnrR43NF0utrXTcsLsp7s+PtutSvPZ/V+QUht/UvvT+/9NWjsf1fmP7jJEZiJEZiJEZiJEZiJEZiJEZi/O0CftoLRdw8WOumaJ8AAAAASUVORK5CYII=";
@@ -76975,7 +76977,7 @@ function LayoutEditor({ caseId, api: api2, apply }) {
   );
 }
 
-// plugins/dsh-engine/cases/client/contact-import.js
+// absorb/plugins/dsh-engine/cases/client/contact-import.js
 init_define_import_meta_env();
 var HEADER_ALIASES = {
   name: ["name", "\u59D3\u540D", "\u540D\u79F0", "\u8054\u7CFB\u4EBA"],
@@ -77118,7 +77120,7 @@ function createContactImportWizard(React22) {
   };
 }
 
-// plugins/dsh-engine/cases/client/cases-client-source.js
+// absorb/plugins/dsh-engine/cases/client/cases-client-source.js
 var React21 = require("react");
 var h22 = React21.createElement;
 var { BriefCorrection, OpinionButton } = createBriefTools(React21);
@@ -88826,7 +88828,7 @@ function ExecutionStancePanel({ caseId, evidence = [], parties: parties2 = [], c
     )
   );
 }
-var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {
+var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], renderMailTemplatePicker, renderTextBlockInsert, apply(ctx) {
   const hasPage = (key2) => typeof ctx.slots?.hasPage === "function" ? ctx.slots.hasPage(key2) === true : false;
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h22(CaseApplication, { ...ownerProps, hasPage })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-notes", id: "case-notes", scope: "application", category: "cases", order: 45, label: "\u7B14\u8BB0" }, (ownerProps) => h22(NotesRoot2, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === "string" ? ownerProps.navigationTarget.notebookId : void 0 })));
@@ -92472,6 +92474,28 @@ function YuandianInvestigationPanel({ caseId, api: requestApi = api } = {}) {
       { role: "note", style: { fontSize: 12, color: color.muted, marginTop: 6 } },
       "\u672C\u62A5\u544A\u542B\u539F\u4EF6\u5B9A\u4F4D\u548C\u672A\u8986\u76D6\u8303\u56F4\uFF0C\u4E0D\u79F0\u5168\u65E0\u98CE\u9669\uFF1B\u81EA\u7136\u4EBA\u65E0\u8EAB\u4EFD\u8BC1\u63A5\u53E3\u4EC5\u6807\u8986\u76D6\u9650\u5236\u4E0E\u7591\u4F3C\u540C\u540D\u3002"
     )
+  );
+}
+function renderMailTemplatePicker({ templates: templates2 = [], onSelect } = {}) {
+  return h22(
+    "div",
+    { "data-p02-w53-mail-template-picker": true, style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+    (Array.isArray(templates2) ? templates2 : []).map((tpl) => h22("button", {
+      key: tpl.id,
+      type: "button",
+      onClick: () => onSelect?.(tpl)
+    }, tpl.name || tpl.id))
+  );
+}
+function renderTextBlockInsert({ blocks: blocks2 = [], onInsert } = {}) {
+  return h22(
+    "div",
+    { "data-p02-w53-case-text-block-insert": true, style: { display: "flex", gap: 6, flexWrap: "wrap" } },
+    (Array.isArray(blocks2) ? blocks2 : []).map((b) => h22("button", {
+      key: b.id,
+      type: "button",
+      onClick: () => onInsert?.(b)
+    }, `${b.folder ? b.folder + "/" : ""}${b.name}`))
   );
 }
 

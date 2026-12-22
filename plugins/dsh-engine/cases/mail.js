@@ -452,7 +452,7 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     }
     const layout=ref&&layouts.read(caseId,ref.id,ref.revision)
     if(layout&&layout.text!==input.text)throw invalid('模板文本已变化，请重新选用模板或改为纯文本')
-    const generated=layout?{text:layout.text,html:layout.html,layout:{caseId,id:layout.id,revision:layout.revision},template_revision:layout.revision}:input.template_id?renderMailTemplate(input.template_id,input.context_snapshot):null
+    const generated=layout?{text:layout.text,html:layout.html,layout:{caseId,id:layout.id,revision:layout.revision},template_revision:layout.revision}:(input.template_id&&input.renderedSnapshot===true)?{template_revision:String(input.template_revision||'')}:input.template_id?renderMailTemplate(input.template_id,input.context_snapshot):null
     if(input.html&&!generated&&!input.text?.trim())throw invalid('HTML 邮件需要纯文本备用正文')
     const attachments=[]
     for(const ref of input.attachments||[]){
@@ -580,7 +580,7 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     }
     return campaign(q.id)
   })
-  route('/send',['POST'],(_,input)=>{if(input.confirm_send!==true)throw invalid('请先明确确认发送这封邮件；保存草稿不会发信');const row=message(input.id);if(db.prepare('SELECT 1 FROM campaign_recipients WHERE draft_id=?').get(row.id))throw invalid('群发件须从群发预览逐件确认');revision(row,input.expectedRevision);return start('send',row.account_id,row.id)})
+  route('/send',['POST'],(_,input)=>{if(input.confirm_send!==true)throw invalid('请先明确确认发送这封邮件；保存草稿不会发信');const row=message(input.id);if(db.prepare('SELECT 1 FROM campaign_recipients WHERE draft_id=?').get(row.id))throw invalid('群发件须从群发预览逐件确认');revision(row,input.expectedRevision);const draftObj=JSON.parse(row.draft_json||'{}');if(input.requireSenderVerified===true||draftObj.requireSenderVerified===true){const acct=account(row.account_id);if(!acct.smtp_verified_at)throw new NamedApiError('email-not-verified','发件邮箱尚未完成预验证，拒绝发送',403)}return start('send',row.account_id,row.id)})
   route('/jobs',['GET','HEAD'],request=>{const q=new URL(request.url).searchParams;if(q.get('id'))return{job:job(q.get('id'))};const accountId=q.get('account_id');return{jobs:db.prepare('SELECT * FROM case_mail_jobs ORDER BY created_at DESC,id').all().filter(row=>canSeeJob(row)&&(!accountId||row.account_id===accountId))}})
   route('/jobs/cancel',['POST'],async(_,input)=>{const row=job(input.id),control=jobs.get(row.id);if(control){control.cancelled=true;control.controller.abort();control.worker?.cancel();await control.promise}return{job:job(row.id)}})
   ctx.effect(()=>async()=>{

@@ -220,6 +220,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
 import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
 import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, ensureSignatureViewsSchema } from './signatures.js'
+import { mountTextBlockRoutes } from './text-blocks.js'
 import { mountSigningRoutes } from './signing.js'
 import { createTemplateAssetService, mountTemplateAssetRoutes } from './template-assets.js'
 import { createShareProvider, presignShare, createExtSignService } from './share-provider.js'
@@ -1792,6 +1793,9 @@ function migrateDocumentsSchema(db) {
   if (!templateColumns.has('folder_path')) db.exec("ALTER TABLE doc_templates ADD COLUMN folder_path TEXT NOT NULL DEFAULT ''")
   if (!templateColumns.has('contract_subtype')) db.exec("ALTER TABLE doc_templates ADD COLUMN contract_subtype TEXT NOT NULL DEFAULT ''")
   if (!templateColumns.has('folder_slot')) db.exec("ALTER TABLE doc_templates ADD COLUMN folder_slot TEXT NOT NULL DEFAULT ''")
+  // P02-W53（A0278/A0461）：正文模板附加签署维度与邮件模板元数据列（保一库）
+  if (!templateColumns.has('signing_config')) db.exec("ALTER TABLE doc_templates ADD COLUMN signing_config TEXT NOT NULL DEFAULT '{}'")
+  if (!templateColumns.has('email_metadata')) db.exec("ALTER TABLE doc_templates ADD COLUMN email_metadata TEXT NOT NULL DEFAULT '{}'")
   db.exec(`CREATE TABLE IF NOT EXISTS doc_template_field_values (
     template_id TEXT NOT NULL,
     field_key TEXT NOT NULL,
@@ -1978,7 +1982,8 @@ export function createDocsService(db, dbPath, options = {}) {
   const templateSelect = `
     SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
            title_template, default_values, engine, theme_ref, frame_ref, export_blocks,
-           folder_path, contract_subtype, folder_slot, created_at, updated_at
+           folder_path, contract_subtype, folder_slot, signing_config, email_metadata,
+           created_at, updated_at
       FROM doc_templates
   `
   const renderSelect = `
@@ -2019,6 +2024,9 @@ export function createDocsService(db, dbPath, options = {}) {
     folder_path: row.folder_path ?? '',
     contract_subtype: row.contract_subtype ?? '',
     folder_slot: row.folder_slot ?? '',
+    // P02-W53（A0278/A0461）：正文模板附加签署配置与邮件模板元数据（普通模板保持 {}，不造假字段）。
+    signing_config: parseJsonObjectOrEmpty(row.signing_config),
+    email_metadata: parseJsonObjectOrEmpty(row.email_metadata),
     builtin: false,
     readonly: false,
     created_at: row.created_at,
@@ -2165,18 +2173,26 @@ export function createDocsService(db, dbPath, options = {}) {
       }
       const contractSubtype = str(input?.contract_subtype ?? input?.contractSubtype ?? source?.contract_subtype)
       const folderSlot = str(input?.folder_slot ?? input?.folderSlot ?? source?.folder_slot)
+      // P02-W53（A0278/A0461）：signing_config / email_metadata 透传（非对象 400 拒绝）。
+      const signingConfig = input?.signing_config ?? input?.signingConfig ?? source?.signing_config
+      const emailMetadata = input?.email_metadata ?? input?.emailMetadata ?? source?.email_metadata
+      if (signingConfig !== undefined && signingConfig !== null && (typeof signingConfig !== 'object' || Array.isArray(signingConfig))) throw docsError('signing_config 必须是对象', 400)
+      if (emailMetadata !== undefined && emailMetadata !== null && (typeof emailMetadata !== 'object' || Array.isArray(emailMetadata))) throw docsError('email_metadata 必须是对象', 400)
       const timestamp = nowIso()
       const id = newId('template')
       db.prepare(`INSERT INTO doc_templates
         (id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
          title_template, default_values, engine, theme_ref, frame_ref, export_blocks,
-         folder_path, contract_subtype, folder_slot, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+         folder_path, contract_subtype, folder_slot, signing_config, email_metadata,
+         created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, templateName, str(input?.kind ?? source?.kind), body, JSON.stringify(placeholders), docxDocumentId,
         JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate ?? source?.title_template),
         JSON.stringify(defaultValues ?? {}), engine, JSON.stringify(themeRef ?? {}),
         JSON.stringify(frameRef ?? {}), JSON.stringify(exportBlocks),
-        rawFolderPath, contractSubtype, folderSlot, timestamp, timestamp,
+        rawFolderPath, contractSubtype, folderSlot,
+        JSON.stringify(signingConfig ?? {}), JSON.stringify(emailMetadata ?? {}),
+        timestamp, timestamp,
       )
       return getTemplateRow(id)
     },
@@ -2287,6 +2303,19 @@ export function createDocsService(db, dbPath, options = {}) {
       if (patch.folder_slot !== undefined || patch.folderSlot !== undefined) {
         fields.push('folder_slot = ?')
         params.push(str(patch.folder_slot ?? patch.folderSlot))
+      }
+      // P02-W53（A0278/A0461）：signing_config / email_metadata 透传更新。
+      if (patch.signing_config !== undefined || patch.signingConfig !== undefined) {
+        const signingConfig = patch.signing_config ?? patch.signingConfig
+        if (signingConfig !== null && (typeof signingConfig !== 'object' || Array.isArray(signingConfig))) throw docsError('signing_config 必须是对象', 400)
+        fields.push('signing_config = ?')
+        params.push(JSON.stringify(signingConfig ?? {}))
+      }
+      if (patch.email_metadata !== undefined || patch.emailMetadata !== undefined) {
+        const emailMetadata = patch.email_metadata ?? patch.emailMetadata
+        if (emailMetadata !== null && (typeof emailMetadata !== 'object' || Array.isArray(emailMetadata))) throw docsError('email_metadata 必须是对象', 400)
+        fields.push('email_metadata = ?')
+        params.push(JSON.stringify(emailMetadata ?? {}))
       }
       const nextName = patch.name !== undefined ? str(patch.name) : existing.name
       if (patch.name !== undefined || patch.folder_path !== undefined || patch.folderPath !== undefined) {
@@ -8840,6 +8869,7 @@ export function apply(ctx, config) {
   mountSigningRoutes(ctx, { db, apiRoute, json, docs })
   // ── P12-W22（A0443/K0568/A0045）：签署六视图、模板资产 ZIP 导入导出、内置 14 项工作流单源 ──
   mountSignatureViews(ctx, { db, apiRoute, json })
+  mountTextBlockRoutes(ctx, { db, apiRoute, json })
   mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
   mountBuiltinWorkflows({ apiRoute, json })
 

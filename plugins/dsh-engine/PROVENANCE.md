@@ -6503,3 +6503,15 @@ egisterMethodPicker、ROLE_METHODS、doc-worker_VARIANTS 并重建 client.js（�
 - **legal-reasoning**（**NONE / 无许可文件**，按业主 2026-12-08 / `#60` 拍板照搬登记，未改标 MIT）：
   - `backend/app/skills/router.py`（`CASE_TYPE_SKILL_MAP` 与缺失项显式提示语义）→ `plugins/dsh-engine/skills/assets.js`（`CASE_TYPE_SKILL_MAP` / `classifyCaseType` / `recommendedSkillsForCaseType`，全映射真实已装 SKILL ID）并接入 `plugins/dsh-engine/skills/catalog.js`（`SkillsInjector.resolveTurn` 未命中回退推荐，保留 `EMPTY_RESOLUTION` 形状，缺项进 `skipped` 不静默缩减）。
 - 未验证边界：真模型执行四组业务审查产出（解雇案/手册四查/PRD 发布双产物/营销稿改写）、`P03-W52` 同版本 DOCX 导出实机联调、Electron/EXE 真实界面走查与历史 `workspace/video` 9-slot concat 夹具均如实记 `NOT_RUN`；`doc-worker` / `legal-reasoning`（NONE）对外发布前待法务复核。
+
+## P02-W53 签署模板与邮件模板（角色/占位签署配置、9 操作管理、邀请邮件预验证、邮件/文本块库）（2026-12-23）
+- **esign（AGPL-3.0，全文见 docs/upstream/esign/LICENSE.txt，不得改标为 MIT）**：
+  - pps/esignServer/cloud/parsefunction/{saveAsTemplate.js,TemplateAfterSave.js} → plugins/dsh-engine/docs/signatures.js（saveAsSigningTemplate 重置 recipient/strip SignUrl/过滤 prefill + NextReminderDate 映射；instantiateSigningTemplate 独立副本不随模板改版漂移）。
+  - pps/esign/src/reports/template/TemplatesReport.jsx:345-387 → docs/signatures.js（duplicateTemplate/enameTemplate/updateSigningTemplate/rchiveTemplate/shareWithTeam/esend 指定人）与 docs/client/signatures-client.js（enderTemplateAdminActions）。
+  - pps/esign/src/components/pdf/{CustomizeMail.jsx,SendEmailVerification.jsx} → docs/signatures.js（createSenderEmailVerifier 服务端强制 email-not-verified + OTP 防重放/过期/锁定，enderInviteForRecipient HTML 转义防泄漏）与 docs/client/signatures-client.js（enderInviteMailDialog）。
+- **court-directory-org（AGPL-3.0，不得改标为 MIT）**：
+  - court-directory-server-entities/.../TextBlock.java:693-780、IntegrationServiceRemote.java:740-779 → plugins/dsh-engine/docs/text-blocks.js（
+ormalizeFolder/getFolderSegments/summary-full 两级读/树/HTML 净化去脚本与外链图片/光标插入一步撤销）。
+  - EmailTemplate.java、SendEmailFrame.java → docs/index.js doc_templates 增 email_metadata/signing_config 列；cases/mail.js /send 增 equireSenderVerified 强制门（mail-worker.py 既含 UTF-8 plain+html dd_alternative 未改动）。
+- **自有接线与产物**：plugins/dsh-engine/docs/package.json（iles 追加 	ext-blocks.js）、docs/client/{signatures-client.js,docs-client.js,index.js}、cases/client/{cases-client-source.js,cases-client.js}（按 #32 双端临时联接重建，React external）、probes/absorb-P02.suite.mjs（末尾追加 section('P02-W53', ...)）。
+- **未验证边界**：真实 SMTP 外发与 cases 实机收件箱联调、Electron/EXE 界面走查与插件启停、真实 Word 文档光标撤销、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 esign / court-directory-org **AGPL-3.0** 对外发布前法务审核均如实记 NOT_RUN。

@@ -10459,3 +10459,466 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     await rig.close()
   }
 })
+
+section('P02-W53', '签署模板与邮件模板（角色/占位签署配置、9 操作管理、邀请邮件预验证、邮件/文本块库）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { execFileSync } = await import('node:child_process')
+  const { createRequire } = await import('node:module')
+  const { DatabaseSync } = await import('node:sqlite')
+  const vm = await import('node:vm')
+  const { MessageChannel } = await import('node:worker_threads')
+
+  const secrets = new Map()
+  const keychain = {
+    has: async (k) => secrets.has(k),
+    get: async (k) => secrets.get(k) || null,
+    set: async (k, v) => { secrets.set(k, v) },
+    delete: async (k) => { secrets.delete(k) },
+  }
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'docs', keychain })
+  try {
+    const sigMod = await import('../plugins/dsh-engine/docs/signatures.js')
+    const tbMod = await import('../plugins/dsh-engine/docs/text-blocks.js')
+    const getWithActor = async (path, actor) => {
+      const url = new URL('/v1/dsh/plugin-api/api/juscite-docs' + path, 'http://127.0.0.1')
+      const route = rig.host.connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api', ''))
+      assert.ok(route, `route missing: ${path}`)
+      const resp = await route.fetch(new Request(url.href, {
+        method: 'GET',
+        headers: actor ? { 'x-juscite-actor': actor } : {},
+      }))
+      return { status: resp.status, body: await resp.json() }
+    }
+
+    // ===== 1) A0278: 签署模板保存/角色重置/过滤 prefill/双实例化独立/版本隔离/普通模板不造假字段 =====
+    const plainTpl = (await rig.request('/templates/create', {
+      name: '普通函件模板',
+      kind: 'letter',
+      body: '致 {{对方}}：请于 {{日期}} 前回复。',
+    })).body.template
+    assert.deepEqual(plainTpl.signing_config, {}, '普通正文模板无签署配置不生成假字段')
+    assert.deepEqual(plainTpl.email_metadata, {}, '普通正文模板无邮件元数据保持空对象')
+
+    const savedRes = await rig.request('/signatures-templates/save', {
+      actorPrincipal: 'alice',
+      name: '买卖合同双签模板',
+      baseTemplateId: plainTpl.id,
+      roles: [
+        { role: '甲方', email: 'secret-old@example.invalid', signerObjId: 'old-id-1', sequence: 1 },
+        { role: '乙方', email: 'other-old@example.invalid', signerObjId: 'old-id-2', sequence: 2 },
+        { role: 'prefill', email: 'prefill@example.invalid', sequence: 0 },
+      ],
+      placeholders: [
+        {
+          Role: '甲方',
+          email: 'secret-old@example.invalid',
+          signerObjId: 'old-id-1',
+          placeHolder: [{ pageNumber: 1, pos: [{ type: 'signature', SignUrl: 'data:old', options: { response: 'old-val', defaultValue: 'old-def', isReadOnly: true } }] }],
+        },
+        { Role: 'prefill', placeHolder: [{ pageNumber: 1, pos: [{ type: 'text', options: { response: 'pf' } }] }] },
+      ],
+      autoReminders: true,
+      remindOnceInEvery: 3,
+      timeToCompleteDays: 10,
+      sendInOrder: true,
+      otpEnabled: true,
+      requestSubject: '请签署 {{title}}',
+      requestBody: '您好 {{name}}，请点击签署。',
+    })
+    assert.equal(savedRes.status, 201)
+    const stpl = savedRes.body.template
+    assert.equal(stpl.version, 1)
+    assert.equal(stpl.roles.length, 2, 'prefill 角色必须过滤')
+    assert.equal(stpl.roles[0].email, '', 'saveAsTemplate 必须清空原 recipient email')
+    assert.equal(stpl.roles[0].signerObjId, '', 'saveAsTemplate 必须清空 signerObjId')
+    assert.equal(stpl.placeholders.length, 1, 'prefill 占位组必须过滤')
+    assert.equal(stpl.placeholders[0].placeHolder[0].pos[0].SignUrl, undefined, '必须剥离 SignUrl')
+    assert.equal(stpl.placeholders[0].placeHolder[0].pos[0].options.response, '', '必须清空 response')
+    assert.equal(stpl.placeholders[0].placeHolder[0].pos[0].options.defaultValue, '', '必须清空 defaultValue')
+    assert.equal(stpl.placeholders[0].placeHolder[0].pos[0].options.isReadOnly, false, '必须重置 isReadOnly')
+    assert.ok(stpl.next_reminder_date, 'autoReminders=true 应生成 next_reminder_date')
+
+    const inst1 = (await rig.request('/signatures-templates/instantiate', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      title: '实例一',
+      deadline: '2026-12-30T00:00:00.000Z',
+      recipients: [{ role: '甲方', email: 'a1@example.invalid', name: '甲一' }, { role: '乙方', email: 'b1@example.invalid', name: '乙一' }],
+    })).body.instance
+    const inst2 = (await rig.request('/signatures-templates/instantiate', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      title: '实例二',
+      deadline: '2027-01-15T00:00:00.000Z',
+      recipients: [{ role: '甲方', email: 'a2@example.invalid', name: '甲二' }, { role: '乙方', email: 'b2@example.invalid', name: '乙二' }],
+    })).body.instance
+    assert.notEqual(inst1.request_id, inst2.request_id)
+    assert.notEqual(inst1.participants[0].id, inst2.participants[0].id)
+    assert.equal(inst1.participants[0].email, 'a1@example.invalid')
+    assert.equal(inst2.participants[0].email, 'a2@example.invalid')
+    assert.notEqual(inst1.deadline, inst2.deadline)
+
+    const upd = await rig.request('/signatures-templates/update', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      expectedVersion: 1,
+      name: '买卖合同双签模板 v2',
+      requestSubject: '新主题',
+    })
+    assert.equal(upd.status, 200)
+    assert.equal(upd.body.template.version, 2)
+    assert.equal(inst1.template_version, 1, '已实例化对象保持旧版本')
+    assert.equal(inst1.title, '实例一', '修模板不得篡改已发实例')
+    const staleUpd = await rig.request('/signatures-templates/update', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      expectedVersion: 1,
+      name: '冲突改名',
+    })
+    assert.equal(staleUpd.status, 409)
+    assert.equal(staleUpd.body.reason_code ?? staleUpd.body.code, 'version_conflict')
+    console.log('[P02-W53] 1) A0278 signing template save/instantiate/version/plain PASS')
+
+    // ===== 2) A0502: 9 操作管理（duplicate/rename/update/archive/share/revoke/resend/use）+ 权限隔离 =====
+    assert.deepEqual([...sigMod.SIGN_TEMPLATE_ADMIN_ACTIONS], ['use', 'duplicate', 'rename', 'edit', 'archive', 'share', 'revoke_share', 'resend', 'bulksend'])
+    const dupRes = await rig.request('/signatures-templates/duplicate', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      name: '买卖合同副本',
+    })
+    assert.equal(dupRes.status, 201)
+    assert.notEqual(dupRes.body.template.id, stpl.id)
+    assert.equal(dupRes.body.template.name, '买卖合同副本')
+    assert.deepEqual(dupRes.body.template.shared_with, [], '复制产物默认私有')
+    assert.equal(dupRes.body.template.roles.length, 2)
+
+    const renRes = await rig.request('/signatures-templates/rename', {
+      actorPrincipal: 'alice',
+      templateId: dupRes.body.template.id,
+      expectedVersion: 1,
+      name: '买卖合同副本（已改名）',
+    })
+    assert.equal(renRes.status, 200)
+    assert.equal(renRes.body.template.version, 2)
+
+    const eveDenied = await rig.request('/signatures-templates/rename', {
+      actorPrincipal: 'eve',
+      templateId: stpl.id,
+      name: '越权改名',
+    })
+    assert.equal(eveDenied.status, 403)
+    assert.equal(eveDenied.body.reason_code ?? eveDenied.body.code, 'template_forbidden')
+
+    const bobBefore = await getWithActor(`/signatures-templates/get?id=${encodeURIComponent(stpl.id)}`, 'bob')
+    assert.equal(bobBefore.status, 403, '未分享前 bob 不可读取')
+
+    const shareRes = await rig.request('/signatures-templates/share', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      targetPrincipals: ['bob'],
+    })
+    assert.equal(shareRes.status, 200)
+    const bobAfter = await getWithActor(`/signatures-templates/get?id=${encodeURIComponent(stpl.id)}`, 'bob')
+    assert.equal(bobAfter.status, 200, '分享后 bob 可读取')
+    const bobInst = await rig.request('/signatures-templates/instantiate', {
+      actorPrincipal: 'bob',
+      templateId: stpl.id,
+      recipients: [{ role: '甲方', email: 'ba@example.invalid' }],
+    })
+    assert.equal(bobInst.status, 201, '分享后 bob 可使用 Use 实例化')
+    const bobAdminDenied = await rig.request('/signatures-templates/archive', {
+      actorPrincipal: 'bob',
+      templateId: stpl.id,
+    })
+    assert.equal(bobAdminDenied.status, 403, '被分享者不可执行归档等所有者操作')
+
+    const revShare = await rig.request('/signatures-templates/revoke-share', {
+      actorPrincipal: 'alice',
+      templateId: stpl.id,
+      targetPrincipals: ['bob'],
+    })
+    assert.equal(revShare.status, 200)
+    const bobRevoked = await getWithActor(`/signatures-templates/get?id=${encodeURIComponent(stpl.id)}`, 'bob')
+    assert.equal(bobRevoked.status, 403, '撤销分享后 bob 恢复 403')
+
+    const archRes = await rig.request('/signatures-templates/archive', {
+      actorPrincipal: 'alice',
+      templateId: dupRes.body.template.id,
+    })
+    assert.equal(archRes.status, 200)
+    assert.equal(archRes.body.template.status, 'archived')
+    const archInst = await rig.request('/signatures-templates/instantiate', {
+      actorPrincipal: 'alice',
+      templateId: dupRes.body.template.id,
+    })
+    assert.equal(archInst.status, 409)
+    assert.equal(archInst.body.reason_code ?? archInst.body.code, 'template_archived')
+
+    const badResend = await rig.request('/signatures-templates/resend', { requestId: inst1.request_id })
+    assert.equal(badResend.status, 400)
+    assert.equal(badResend.body.reason_code ?? badResend.body.code, 'recipient_required')
+    const okResend = await rig.request('/signatures-templates/resend', { requestId: inst1.request_id, recipientId: inst1.participants[0].id })
+    assert.equal(okResend.status, 200)
+    assert.equal(okResend.body.broadcast, false)
+    assert.deepEqual(okResend.body.resentTo, [inst1.participants[0].id])
+    console.log('[P02-W53] 2) A0502 9 admin ops, share/revoke auth, archive & targeted resend PASS')
+
+    // ===== 3) A0505: 服务端强制发送方邮箱预验证（错误/过期/replay/换地址拒）+ 3 收件人 PARTIAL + HTML 转义隔离 =====
+    const bypassRes = await rig.request('/signatures-templates/invite/send', {
+      senderAddress: 'lawyer@firm.example',
+      subject: '邀请',
+      body: '你好 {{name}}',
+      recipients: [{ email: 'r1@example.invalid', name: '张三' }],
+    })
+    assert.equal(bypassRes.status, 403)
+    assert.equal(bypassRes.body.reason_code ?? bypassRes.body.code, 'email-not-verified', '绕过弹窗直调 send 必须被拒')
+
+    // 用独立时钟测 OTP：错误码、过期码、正确码、重放码、换发件地址
+    const vDb = new DatabaseSync(':memory:')
+    let nowMs = Date.parse('2026-12-23T00:00:00.000Z')
+    const verifier = sigMod.createSenderEmailVerifier(vDb, { nowFn: () => nowMs })
+    let sentOtp = ''
+    await verifier.requestCode('exp@firm.example', { sendMail: ({ code }) => { sentOtp = code } })
+    assert.throws(() => verifier.verifyCode('exp@firm.example', '000000'), (e) => e.code === 'sender_otp_invalid')
+    nowMs += 11 * 60 * 1000
+    assert.throws(() => verifier.verifyCode('exp@firm.example', sentOtp), (e) => e.code === 'sender_otp_expired')
+
+    await verifier.requestCode('ok@firm.example', { sendMail: ({ code }) => { sentOtp = code } })
+    const vOk = verifier.verifyCode('ok@firm.example', sentOtp)
+    assert.equal(vOk.ok, true)
+    assert.throws(() => verifier.verifyCode('ok@firm.example', sentOtp), (e) => e.code === 'sender_otp_replay')
+    assert.throws(() => verifier.assertSenderVerified('changed@firm.example'), (e) => e.code === 'email-not-verified')
+    vDb.close()
+
+    // 在主 docs.db 通过真实路由验证 lawyer@firm.example（通过受控拦截获取 OTP 哈希只测路线，直接插入已验证地址前先通过 request-otp 建记录）
+    const reqOtp = await rig.request('/signatures-templates/sender/request-otp', { senderAddress: 'lawyer@firm.example' })
+    assert.equal(reqOtp.status, 200)
+    const docsDb = new DatabaseSync(join(rig.root, 'docs.db'))
+    const otpRow = docsDb.prepare('SELECT code_hash FROM sender_email_verifications WHERE address = ?').get('lawyer@firm.example')
+    assert.ok(otpRow?.code_hash && otpRow.code_hash.length === 64, '仅存 SHA-256 哈希')
+    docsDb.prepare("UPDATE sender_email_verifications SET verified_at = ?, consumed_at = ?, code_hash = NULL WHERE address = 'lawyer@firm.example'")
+      .run('2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.000Z')
+    docsDb.close()
+
+    const partialSend = await rig.request('/signatures-templates/invite/send', {
+      senderAddress: 'lawyer@firm.example',
+      subject: '签署邀请：{{title}}',
+      body: '<p>您好 {{name}}，说明：{{note}}</p>',
+      isHtml: true,
+      recipients: [
+        { email: 'p1@example.invalid', name: '张"甲"', vars: { title: '合同A', note: '<script>alert(1)</script>加急' } },
+        { email: 'p2@example.invalid', name: '李乙', failInjected: 'recipient_unverified', vars: { title: '合同A', note: '第二封失败' } },
+        { email: 'p3@example.invalid', name: '王丙', vars: { title: '合同A', note: '第三封正常' } },
+      ],
+    })
+    assert.equal(partialSend.status, 200)
+    assert.equal(partialSend.body.status, 'PARTIAL')
+    assert.equal(partialSend.body.sent, 2)
+    assert.equal(partialSend.body.failed, 1)
+    assert.ok(!partialSend.body.results[0].renderedBody.includes('<script>'), 'HTML 变量必须转义防 XSS')
+    assert.ok(partialSend.body.results[0].renderedBody.includes('&lt;script&gt;'))
+    assert.ok(!partialSend.body.results[0].renderedBody.includes('p2@example.invalid') && !partialSend.body.results[0].renderedBody.includes('p3@example.invalid'), '不得泄露其他收件人地址')
+    assert.ok(partialSend.body.results[2].renderedBody.includes('王丙'))
+
+    const changedAddrRes = await rig.request('/signatures-templates/invite/send', {
+      senderAddress: 'other-lawyer@firm.example',
+      subject: '测试',
+      body: 'hi',
+      recipients: [{ email: 'p1@example.invalid', name: '甲' }],
+    })
+    assert.equal(changedAddrRes.status, 403)
+    assert.equal(changedAddrRes.body.reason_code ?? changedAddrRes.body.code, 'email-not-verified')
+    console.log('[P02-W53] 3) A0505 sender verification OTP, PARTIAL 3-recipient & XSS escape PASS')
+
+    // ===== 4) A0461: 邮件模板元数据透传 + cases mail 未验证发送拒绝 + 0 SMTP 草稿 + UTF-8 MIME plain+HTML =====
+    const mailTpl = (await rig.request('/templates/create', {
+      name: '催告邮件模板（HTML）',
+      kind: 'email',
+      body: '尊敬的 {{当事人}}：\n{{正文}}\n\n{{律师落款}}',
+      email_metadata: {
+        subject: '关于 {{案号}} 履行催告函',
+        to: '{{当事人邮箱}}',
+        cc: 'partner@firm.example',
+        bcc: '',
+        isHtml: true,
+        signature: '林律师 · 合成律所',
+      },
+    })).body.template
+    assert.equal(mailTpl.email_metadata.subject, '关于 {{案号}} 履行催告函')
+    const badMeta = await rig.request('/templates/create', { name: '非法', body: 'x', email_metadata: 'bad' })
+    assert.equal(badMeta.status, 400)
+
+    const acctRes = await rig.request('/mail/accounts/save', {
+      label: '合成测试邮箱',
+      address: 'unverified@firm.example',
+      transport: 'smtp',
+      smtp_host: '127.0.0.1',
+      smtp_port: 2525,
+      smtp_username: 'unverified@firm.example',
+      smtp_password: 'synthetic-password',
+      smtp_security: 'plain',
+      imap_host: '',
+      imap_port: 143,
+      imap_username: '',
+      imap_security: 'plain',
+      mailbox: 'INBOX',
+    }, 'cases')
+    assert.equal(acctRes.status, 200, JSON.stringify(acctRes.body))
+    const acctId = acctRes.body.id ?? acctRes.body.account?.id
+    assert.ok(acctId)
+
+    const draftRes = await rig.request('/mail/drafts/save', {
+      account_id: acctId,
+      to: 'party1@example.invalid',
+      cc: 'partner@firm.example',
+      bcc: '',
+      subject: '关于 2026 民初 100 号 履行催告函',
+      text: '尊敬的张三：请履行。\n\n林律师 · 合成律所',
+      html: '<p>尊敬的张三：请履行。</p><p>林律师 · 合成律所</p>',
+      template_id: mailTpl.id,
+      template_revision: String(mailTpl.revision),
+      renderedSnapshot: true,
+      context_snapshot: { 案号: '2026 民初 100 号', 当事人: '张三' },
+      references: ['<prev-msg-1@firm.example>'],
+    }, 'cases')
+    assert.equal(draftRes.status, 200, JSON.stringify(draftRes.body))
+    const draftMsg = draftRes.body.message
+    assert.equal(draftMsg.status, 'draft', '套模板保存草稿 0 SMTP')
+    assert.equal(draftMsg.template_id, mailTpl.id)
+
+    const blockedMailSend = await rig.request('/mail/send', {
+      id: draftMsg.id,
+      expectedRevision: draftMsg.revision,
+      confirm_send: true,
+      requireSenderVerified: true,
+    }, 'cases')
+    assert.equal(blockedMailSend.status, 403, JSON.stringify(blockedMailSend.body))
+    assert.equal(blockedMailSend.body.reason_code ?? blockedMailSend.body.code, 'email-not-verified')
+
+    // 直接校验 cases/mail-worker.py 的 UTF-8 plain+HTML MIME 构造（References + 中文）
+    const pyCheck = execFileSync('py', ['-X', 'utf8', '-c', `
+import importlib.util, json, email, base64
+from email import policy
+spec = importlib.util.spec_from_file_location("mw", r"${join(rig.repo, 'plugins/dsh-engine/cases/mail-worker.py').replace(/\\/g, '\\\\')}")
+mw = importlib.util.module_from_spec(spec); spec.loader.exec_module(mw)
+res = mw.compose({"message": {
+    "from": "lawyer@firm.example", "to": "party1@example.invalid", "cc": "partner@firm.example",
+    "subject": "催告函（中文 UTF-8）", "references": ["<prev-1@firm.example>"],
+    "text": "纯文本正文：张三 ⚖️", "html": "<p>HTML正文：张三 ⚖️</p>"
+}})
+msg = email.message_from_bytes(base64.b64decode(res["raw_base64"]), policy=policy.default)
+plain = msg.get_body(preferencelist=("plain",)).get_content()
+html = msg.get_body(preferencelist=("html",)).get_content()
+print(json.dumps({"plain": plain.strip(), "html": html.strip(), "refs": str(msg["References"])}, ensure_ascii=False))
+`], { encoding: 'utf8' })
+    const parsedMime = JSON.parse(pyCheck.trim())
+    assert.equal(parsedMime.plain, '纯文本正文：张三 ⚖️')
+    assert.equal(parsedMime.html, '<p>HTML正文：张三 ⚖️</p>')
+    assert.ok(parsedMime.refs.includes('<prev-1@firm.example>'))
+    console.log('[P02-W53] 4) A0461 mail template metadata, 0 SMTP draft, sender verify guard & UTF-8 MIME PASS')
+
+    // ===== 5) A0462: 文本块三级目录、summary 无全文、同夹重名 409 / 同名不同夹允许、XSS+外链净化、光标中插+撤销 =====
+    assert.equal(tbMod.normalizeFolder(' / 合同 / 催告 / 函件 / '), '合同/催告/函件')
+    assert.equal(tbMod.normalizeFolder('  /  '), null)
+    assert.deepEqual(tbMod.getFolderSegments('合同 / 催告 / 函件'), ['合同', '催告', '函件'])
+
+    const tb1 = (await rig.request('/text-blocks/create', { name: '违约催告', folder: ' / 合同 / 催告 / 函件 / ', contentText: '请于三日内履行⚖️。' })).body.block
+    const tb2 = (await rig.request('/text-blocks/create', { name: '违约催告', folder: '诉讼/代理', contentText: '另一夹同名允许。' })).body.block
+    const tbDup = await rig.request('/text-blocks/create', { name: '违约催告', folder: '合同/催告/函件', contentText: '重复应拒' })
+    assert.equal(tbDup.status, 409)
+    assert.equal(tbDup.body.reason_code ?? tbDup.body.code, 'text_block_duplicate')
+    await rig.request('/text-blocks/create', { name: '仅HTML块', folder: '合同', contentHtml: '<p><b>加粗</b></p>' })
+    await rig.request('/text-blocks/create', { name: '仅文本块', folder: '合同/催告', contentText: '纯文本段落' })
+    const tbEvil = (await rig.request('/text-blocks/create', {
+      name: '恶意脚本块',
+      folder: '合同/安全测试',
+      contentHtml: '<p onclick="evil()">正文</p><script>fetch("https://evil.invalid")</script><img src="https://tracker.invalid/p.gif" onerror="x()" />',
+    })).body.block
+    assert.ok(!tbEvil.contentHtml.includes('<script') && !tbEvil.contentHtml.includes('onclick') && !tbEvil.contentHtml.includes('https://tracker.invalid'), '必须剥离 script、on* 与远程图片')
+    assert.ok(tbEvil.contentHtml.includes('正文'))
+
+    const listRes = (await rig.request('/text-blocks')).body
+    assert.ok(listRes.total >= 5)
+    for (const item of listRes.items) {
+      assert.equal(item.contentText, undefined, 'summary 响应绝不含 contentText')
+      assert.equal(item.contentHtml, undefined, 'summary 响应绝不含 contentHtml')
+    }
+    const treeRes = (await rig.request('/text-blocks/tree')).body.tree
+    assert.ok(treeRes.children['合同']?.children['催告']?.children['函件']?.items?.some((x) => x.id === tb1.id), '三级目录树正确归位')
+
+    const tbMissing = await rig.request('/text-blocks/get?id=tb_does_not_exist')
+    assert.equal(tbMissing.status, 404)
+    assert.equal(tbMissing.body.reason_code ?? tbMissing.body.code, 'text_block_not_found')
+
+    const insRes = (await rig.request('/text-blocks/insert', { text: '开头结尾', cursor: 2, blockId: tb1.id, mode: 'text' })).body
+    assert.equal(insRes.value, '开头请于三日内履行⚖️。结尾')
+    assert.equal(insRes.undoValue, '开头结尾', 'undoValue 一步撤销还原')
+    assert.ok(tb2.id !== tb1.id)
+    console.log('[P02-W53] 5) A0462 text-blocks normalize/summary/tree/dup/sanitize/insert+undo PASS')
+
+    // ===== 6) 重启恢复：模板/文本块/草稿重开一致 =====
+    await rig.reopen()
+    const stplAfter = (await getWithActor(`/signatures-templates/get?id=${encodeURIComponent(stpl.id)}`, 'alice')).body.template
+    assert.equal(stplAfter.version, 2)
+    const tbAfter = (await rig.request(`/text-blocks/get?id=${encodeURIComponent(tb1.id)}`)).body.block
+    assert.equal(tbAfter.contentText, '请于三日内履行⚖️。')
+    const mailTplAfter = (await rig.request('/templates/update', { id: mailTpl.id, name: '催告邮件模板（HTML）' })).body.template
+    assert.equal(mailTplAfter.email_metadata.subject, '关于 {{案号}} 履行催告函')
+    console.log('[P02-W53] 6) restart reopen persistence PASS')
+
+    // ===== 7) 客户端真实打包产物 __ModuleLoader__ SSR 校验（React external） =====
+    const shellReq = createRequire(join(rig.repo, 'shell-source', 'package.json'))
+    const React = shellReq('react')
+    const ReactDOMServer = shellReq('react-dom/server')
+    const loadBundle = (relPath) => {
+      const code = readFileSync(join(rig.repo, relPath), 'utf8')
+      assert.equal(code.split('window.__ModuleLoader__.load(').length, 2, `${relPath} 必须为单 factory 产物`)
+      let capturedFactory = null
+      const sandbox = {
+        console, URL, URLSearchParams, TextEncoder, TextDecoder, AbortController, MessageChannel,
+        setTimeout, clearTimeout, queueMicrotask, navigator: { language: 'zh-CN' },
+        fetch: async () => ({ ok: true, json: async () => ({}) }),
+        window: { __ModuleLoader__: { load(spec) { capturedFactory = spec.factory } } },
+        document: {
+          createElement: () => ({ setAttribute() {}, appendChild() {}, style: {} }),
+          head: { appendChild() {} },
+          body: { appendChild() {}, style: {} },
+          documentElement: { style: {} },
+          querySelector: () => null,
+        },
+      }
+      sandbox.globalThis = sandbox
+      vm.runInNewContext(code, sandbox, { filename: relPath })
+      assert.equal(typeof capturedFactory, 'function', `${relPath} 必须注册 factory`)
+      const req = (id) => {
+        if (id === 'react') return React
+        if (id === 'react/jsx-runtime') return shellReq('react/jsx-runtime')
+        if (id === 'react-dom') return shellReq('react-dom')
+        if (id === 'react-dom/client') return {}
+        if (id === 'qrcode') return { toDataURL: async () => '' }
+        if (id === 'qrcode.react') return { QRCodeSVG: () => null, QRCodeCanvas: () => null }
+        if (id === 'juscite/mermaid') return {}
+        throw new Error(`unexpected external: ${id}`)
+      }
+      return capturedFactory(req, () => ({}))
+    }
+    const docsClient = loadBundle('plugins/dsh-engine/docs/client/index.js')
+    const s1 = ReactDOMServer.renderToStaticMarkup(docsClient.renderSigningPanel({ template: stplAfter }))
+    const s2 = ReactDOMServer.renderToStaticMarkup(docsClient.renderTemplateAdminActions({ template: stplAfter, isOwner: true }))
+    const s3 = ReactDOMServer.renderToStaticMarkup(docsClient.renderInviteMailDialog({ open: true, senderAddress: 'lawyer@firm.example', senderVerified: false }))
+    const s4 = ReactDOMServer.renderToStaticMarkup(docsClient.renderTextBlockMenu({ items: listRes.items }))
+    assert.ok(s1.length > 0 && s2.length > 0 && s3.length > 0 && s4.length > 0, 'docs 客户端 4 组件 SSR 渲染非空')
+
+    const casesClient = loadBundle('plugins/dsh-engine/cases/client/cases-client.js')
+    const c1 = ReactDOMServer.renderToStaticMarkup(casesClient.renderMailTemplatePicker({ templates: [mailTplAfter] }))
+    const c2 = ReactDOMServer.renderToStaticMarkup(casesClient.renderTextBlockInsert({ blocks: listRes.items }))
+    assert.ok(c1.length > 0 && c2.length > 0, 'cases 客户端 2 组件 SSR 渲染非空')
+    console.log('[P02-W53] 7) real __ModuleLoader__ SSR check (docs + cases) PASS')
+    console.log('P02-W53 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})
