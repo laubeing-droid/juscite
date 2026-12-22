@@ -5811,3 +5811,16 @@ econstructTaskPlan/planPublication）与 gent/prompt_builder.py 的 11 条 CONT
   - 新增 `Cargo.toml`、`src/lib.rs`、`src/main.rs`、`SOURCE.md`
 - 宿主适配器（自写，非复制原件）：`plugins/dsh-engine/cases/team.js`（管理可选 Rust helper 子进程及无二进制时的本地回环 HTTP HMAC 中继、`cases.db` 六张附属表、事务级 `own_seq`/冲突保留、6 条 `/team/*` 路由）、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`（`TeamPanel`，重建 `cases-client.js`）、`probes/absorb-P14.suite.mjs`。
 - 未验证边界：本环境无 `cargo`/`rustc`，Rust helper 二进制构建、真实 mDNS 多机网络、Windows 防火墙、真实 Electron/EXE 端到端 UI 打开/启停均为 `NOT_RUN`。
+
+## P14-W50 三云盘导入与 Google Drive/Workspace 协作
+
+- 角色与成员：A0571（主项）、A0558（并入差异）、C111（并入差异）；共享组 P14，拥有者 workspace。
+- 来源与许可（按各自实际许可登记，不得把 AGPL-3.0 改成 MIT）：
+  - **response-schema**（**AGPL-3.0**；`2-观察/response-schema/20261206_克隆`）：`lib/response-schema_doc/cloud_import/{providers.ex,clouds_auth.ex,providers/google_drive.ex,providers/dropbox.ex,providers/onedrive.ex}` 及 `lib/response-schema_doc_web/router.ex:588-637` → 转写改造为 `plugins/dsh-engine/workspace/cloud-drives.js`（修 Google 空查询前导 `and`/单引号转义/不硬排除表格演示；保 Dropbox `has_more`/`cursor`；改 OneDrive 为 Graph `value`/`@odata.nextLink`；实现三家 OAuth 一次性 state/PKCE/保旧 refresh_token/容忍缺 `refresh_token_expires_in`；Dropbox 无上传实现，如实标注仅导入）。
+  - **docassemble**（**MIT**；`2-观察/docassemble/20261206_克隆`）：`docassemble/docassemble_webapp/docassemble/webapp/tasks/tasks.py`（`sync_with_google_drive`、`sync_with_onedrive`、`onedrive_upload`）→ 改造为 `plugins/dsh-engine/workspace/cloud-drive-worker.py`（去 Flask/Redis/Celery/SavedFile；stdin JSON 输入、凭据仅内存不落盘、JSON-lines 逐文件 summary；保 OneDrive 分块 `Content-Range`/202/200-201 与断点续传；双改按 `conflict_policy` 处理不静默覆盖，删除走 `.recycle/`）。
+  - **mike**（**MIT**；`1-关注/mike/20261206_克隆`）：`backend/src/lib/integrations/{googleWorkspaceAuth.ts,googleWorkspace.ts,googleWorkspaceApi.ts,googleDrive.ts,googleDriveWrites.ts}`（参考 `backend/src/modules/user/user.routes.ts:848-1115`）→ 改造为 `plugins/dsh-engine/workspace/google-workspace.js`（存 `cloud-drives.sqlite`，AES-256-GCM 密钥经 `ctx.keychain`；`GET /oauth2/callback` 仅收一次性回调码，换令牌需已鉴权 `finishOAuth`；模型面收敛为单工具多动作 `google_workspace`；8 项 Drive 写带 `If-Match`/version 校验，PDF/Word/Sheets/Slides 回写报 `unsupported`；Gmail 20+1/Drive 60k 报实际覆盖；写超时仅 `uncertain` 不自动重发）。
+- 本包改动文件：
+  - 新增：`plugins/dsh-engine/workspace/cloud-drive-worker.py`、`plugins/dsh-engine/workspace/cloud-drives.js`、`plugins/dsh-engine/workspace/google-workspace.js`、`plugins/dsh-engine/workspace/client/cloud-drives.js`
+  - 修改：`runtime/src/server/http-server.ts`（`shareDelegateFor` 与调用增精确 `GET /oauth2/callback`）、`plugins/dsh-engine/workspace/assets/integrations.json`（增量加 `dropbox`/`onedrive`，9→11）、`plugins/dsh-engine/workspace/team-access.js`（`disableAccount` 与 owner 降权触发 `withdraw-cloud`）、`plugins/dsh-engine/workspace/sharing.js`（精确 `/oauth2/callback` 分派）、`plugins/dsh-engine/workspace/index.js`、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/integrations-client.js`、`packaging/assets-src/skills/legal_document_formatting/requirements.txt`（追加 3 行精确 pin）
+  - 生成物：`plugins/dsh-engine/workspace/client/index.js`（经 `build-dsh-client.mjs` 构建，React external）
+  - 探针：`probes/absorb-P14.suite.mjs`（更新 P14-W07 目录 9→11 增量断言 + 追加 P14-W50 段）

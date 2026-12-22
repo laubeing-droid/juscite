@@ -139,6 +139,7 @@ export function createTeamAccessService({dataDir}) {
   }
   function disableAccount(id){
     extensions.get('withdraw-downloads')?.(id)
+    extensions.get('withdraw-cloud')?.(id)
     run('UPDATE principals SET disabledAt=? WHERE id=?',Date.now(),id)
     run('DELETE FROM group_members WHERE principalId=?',id)
     run('DELETE FROM resource_acls WHERE principalId=?',id)
@@ -263,7 +264,10 @@ export function createTeamAccessService({dataDir}) {
             extensions.get('before-disable')?.({actor,user})
             disableAccount(user.id)
           } else {
-            if(user.role==='owner'&&input.role!=='owner')extensions.get('withdraw-downloads')?.(user.id)
+            if(user.role==='owner'&&input.role!=='owner'){
+              extensions.get('withdraw-downloads')?.(user.id)
+              extensions.get('withdraw-cloud')?.(user.id)
+            }
             run('UPDATE memberships SET role=? WHERE principalId=?',input.role,user.id)
           }
           run("UPDATE invites SET status='revoked' WHERE issuedBy=? AND status='pending'",user.id)

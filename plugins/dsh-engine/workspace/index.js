@@ -1243,6 +1243,8 @@ import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import {createChannelsService,mountChannelRoutes} from './channels.js'
 import {createCommunityService, mountCommunityRoutes} from './community.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
+import { createCloudDrivesService, mountCloudRoutes } from './cloud-drives.js'
+import { createGoogleWorkspaceService, mountGoogleRoutes } from './google-workspace.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
 
 let integrations, hooks
@@ -1337,6 +1339,7 @@ export async function apply(ctx, config = {}) {
     } } : {}) })
   mountTeamRoutes(ctx,team,access)
   mountSecurityEventRoutes(ctx,securityEvents,access,team)
+  let oauthCallbackRef
   mountSharingRoutes(ctx,team,access,loopback)
   mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
@@ -1354,8 +1357,59 @@ export async function apply(ctx, config = {}) {
   hooks = webhooks
   mountIntegrationsRoutes(ctx, { service:registry, authorize })
   mountWebhookRoutes(ctx, { service:webhooks, authorize })
+  const registerCloudMaterial = async item => {
+    const res = await loopback('/v1/dsh/plugin-api/api/juscite-cases/evidence', {
+      method: 'POST',
+      body: {
+        caseId: item.caseId,
+        title: item.fileName,
+        sourceUrl: item.sourceUrl,
+        remoteId: item.remoteId,
+        version: item.version,
+        provider: item.provider,
+        mimeType: item.mimeType,
+        bytes: item.bytes,
+        sha256: item.sha256,
+        localPath: item.localPath,
+      },
+    })
+    return { id: res?.data?.id || res?.id || res?.ev_id || null }
+  }
+  const cloud = createCloudDrivesService({
+    ...connection,
+    registry,
+    registerMaterial: registerCloudMaterial,
+    fetchFn: config.cloudFetch,
+    apiBases: config.cloudApiBases,
+  })
+  const google = createGoogleWorkspaceService({
+    ...connection,
+    registerMaterial: registerCloudMaterial,
+    fetchFn: config.googleFetch,
+    endpoints: config.googleEndpoints,
+    oauthConfig: config.googleOauthConfig,
+  })
+  oauthCallbackRef = req => {
+    const url = new URL(req.url)
+    const state = url.searchParams.get('state') || ''
+    const code = url.searchParams.get('code') || ''
+    const error = url.searchParams.get('error') || ''
+    const cloudRes = cloud.recordOAuthCallback({ state, code, error })
+    if (cloudRes.ok) return Response.json(cloudRes, { headers: { 'cache-control': 'no-store' } })
+    return google.publicHandler(req)
+  }
+  team.extend(() => ({
+    'withdraw-cloud': principalId => {
+      cloud.withdrawPrincipal(principalId)
+      google.withdrawPrincipal(principalId)
+    },
+  }))
+  mountCloudRoutes(ctx, { service: cloud, authorize })
+  mountGoogleRoutes(ctx, { service: google, authorize, defineTool })
   ctx.effect(() => () => {
     if (hooks === webhooks) hooks = integrations = undefined
+    google.close()
+    cloud.close()
     webhooks.close()
     registry.close()
   })
@@ -1369,7 +1423,7 @@ export async function apply(ctx, config = {}) {
   const folderWatcher = createFolderWatcher({ dataDir, markStale: (fid, revision) => markStaleByFid(dataDir, fid, revision) })
   ctx.effect(() => () => folderWatcher.close())
   const intake = mountIntakeRoutes(ctx, config, { team, access, loopback, folderWatcher })
-  mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside })
+  mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside, oauthCallbackHandler: req => oauthCallbackRef ? oauthCallbackRef(req) : Response.json({ ok: false, code: 'oauth_unavailable' }, { status: 503 }) })
   const privacyControl = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const { sources } = privacyControl
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })

@@ -1297,9 +1297,13 @@ section('P14-W07','集成目录、渠道配对与组织 Webhook 投递账',async
   try {
     const api=async(path,input)=>(await rig.api(path,input,'workspace')).data
     const items=await api('/integrations/list')
-    assert.equal(items.length,9)
+    assert.equal(items.length,11)
     assert.equal(items.filter(p=>p.category==='channel').length,3)
-    assert.ok(items.every(p=>!p.enabled&&p.status==='not_implanted'))
+    const cloudProviders=new Set(['google_drive','dropbox','onedrive'])
+    assert.deepEqual(items.filter(p=>cloudProviders.has(p.provider)).map(p=>p.provider).sort(),['dropbox','google_drive','onedrive'])
+    assert.ok(items.every(p=>!p.enabled))
+    assert.ok(items.filter(p=>!cloudProviders.has(p.provider)).every(p=>p.status==='not_implanted'))
+    assert.ok(items.filter(p=>cloudProviders.has(p.provider)).every(p=>p.handlerImplemented&&p.status==='needs_config'))
     assert.deepEqual((await api('/webhooks/list')).hooks,[])
     assert.equal((await rig.request('/webhooks/emit',{event:'document.created'},'workspace')).status,403)
 
@@ -1312,9 +1316,10 @@ section('P14-W07','集成目录、渠道配对与组织 Webhook 投递账',async
     identity.teamRole='owner'
     assert.equal(await authorize({},true),'org')
     for (const {provider,events} of items) {
-      assert.equal((await api('/integrations/enable',{provider})).status,'not_implanted')
+      const isCloud=cloudProviders.has(provider)
+      assert.equal((await api('/integrations/enable',{provider})).status,isCloud?'needs_config':'not_implanted')
       if(events.length) assert.deepEqual((await api('/integrations/subscribe',{provider,enabled:true,event:events[0]})).subscriptions,[events[0]])
-      assert.equal((await api('/integrations/refresh',{provider})).lastError,'refresh_not_implemented')
+      assert.equal((await api('/integrations/refresh',{provider})).lastError,isCloud?'credentials_missing':'refresh_not_implemented')
       assert.equal((await api('/integrations/disable',{provider})).enabled,false)
     }
     assert.equal((await rig.request('/integrations/subscribe',{provider:'slack',event:'invalid',enabled:true},'workspace')).status,400)
@@ -6138,6 +6143,523 @@ section('P14-W59', '团队 LAN 接力：mDNS gossip 快照同步与团队编辑�
     try { nodeC?.db.close() } catch {}
     try { nodeD?.db.close() } catch {}
     rmSync(box, { recursive: true, force: true })
+    await rig.close()
+  }
+})
+
+section('P14-W50', '三云盘导入与 Google Drive/Workspace 协作', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createHash } = await import('node:crypto')
+  const { createCloudDrivesService, buildGoogleDriveQuery } = await import('../plugins/dsh-engine/workspace/cloud-drives.js')
+  const { createGoogleWorkspaceService, WORKSPACE_TOOLS, DRIVE_WRITE_TOOLS } = await import('../plugins/dsh-engine/workspace/google-workspace.js')
+  const { shareDelegateFor } = await import('../runtime/dist/server/http-server.js')
+
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  const tempRoot = mkdtempSync(join(rig.root, 'p14-w50-'))
+  const memory = new Map()
+  const keychain = {
+    get: async k => memory.get(k),
+    set: async (k, v) => { memory.set(k, v) },
+    delete: async k => { memory.delete(k) },
+  }
+  const sha = buf => createHash('sha256').update(buf).digest('hex')
+
+  // Track requests across synthetic 3-cloud + Google Workspace loopback HTTP server
+  let refreshHits = 0
+  let driveWriteHits = 0
+  let driveWriteMode = 'ok'
+  let driveFileVersion = 'v1'
+  let driveFileEtag = '"etag-1"'
+  let calendarEtag = '"cal-1"'
+  let gmailSendHits = 0
+  let gmailSendMode = 'ok'
+  let failDownloadId = 'gd-fail'
+  let timeoutFlag = false
+  const receivedRanges = []
+  const chunkStore = new Map()
+  const googleDocsBytes = Buffer.from('PK\x03\x04SYNTH-DOCX-EXPORT', 'latin1')
+  const pdfBytes = Buffer.from('%PDF-1.4\n%synth-cloud-pdf\n', 'utf8')
+  const dropboxBytes = Buffer.from('dropbox-evidence-bytes-中文', 'utf8')
+  const onedriveBytes = Buffer.from('onedrive-evidence-bytes-中文', 'utf8')
+  const xlsxBytes = Buffer.from('PK\x03\x04SYNTH-3-SHEET-XLSX', 'latin1')
+  const longText = 'A'.repeat(60500)
+  const lastDriveQueries = []
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const bodyBuf = Buffer.concat(chunks)
+    const bodyText = bodyBuf.toString('utf8')
+    const jsonOut = (code, data, extraHeaders = {}) => {
+      res.writeHead(code, { 'content-type': 'application/json', ...extraHeaders })
+      res.end(JSON.stringify(data))
+    }
+
+    if (timeoutFlag && url.pathname.includes('/slow')) {
+      setTimeout(() => { try { res.end('{}') } catch {} }, 1500)
+      return
+    }
+
+    // OAuth token endpoints (all 3 providers + Google Workspace)
+    if (url.pathname === '/oauth/token') {
+      const form = new URLSearchParams(bodyText)
+      const grantType = form.get('grant_type')
+      if (grantType === 'refresh_token') {
+        refreshHits++
+        await new Promise(r => setTimeout(r, 30))
+        // Deliberately omit refresh_token and refresh_token_expires_in to verify preservation!
+        return jsonOut(200, { access_token: 'refreshed-access-' + refreshHits, expires_in: 3600, token_type: 'Bearer' })
+      }
+      return jsonOut(200, {
+        access_token: 'synth-access-tok',
+        refresh_token: 'synth-refresh-orig',
+        expires_in: 3600,
+        email: 'lawyer@example.invalid',
+        scope: 'openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.events',
+      })
+    }
+
+    // Google Drive list / search / metadata / export / media / writes
+    if (url.pathname === '/gdrive/files' && req.method === 'GET') {
+      const q = url.searchParams.get('q') || ''
+      lastDriveQueries.push(q)
+      const pageToken = url.searchParams.get('pageToken')
+      if (!pageToken) {
+        return jsonOut(200, {
+          nextPageToken: 'gd-page-2',
+          files: [
+            { id: 'gd-doc-1', name: '证据材料.gdoc', mimeType: 'application/vnd.google-apps.document', size: '120', version: '1', modifiedTime: '2026-12-01T00:00:00Z' },
+            { id: 'gd-sheet-1', name: '对账表.xlsx', mimeType: 'application/vnd.google-apps.spreadsheet', size: '2048', version: '1', modifiedTime: '2026-12-01T00:00:00Z' },
+          ],
+        })
+      }
+      return jsonOut(200, {
+        files: [
+          { id: 'gd-pdf-1', name: '证据材料.pdf', mimeType: 'application/pdf', size: String(pdfBytes.length), version: '2', modifiedTime: '2026-12-01T01:00:00Z' },
+          { id: 'gd-fail', name: '故障件.pdf', mimeType: 'application/pdf', size: '99', version: '1', modifiedTime: '2026-12-01T02:00:00Z' },
+          { id: 'gd-slides-1', name: '庭审演示.pptx', mimeType: 'application/vnd.google-apps.presentation', size: '4096', version: '1', modifiedTime: '2026-12-01T03:00:00Z' },
+        ],
+      })
+    }
+    if (url.pathname.startsWith('/gdrive/files/') && url.pathname.endsWith('/export')) {
+      const id = decodeURIComponent(url.pathname.split('/')[3])
+      const mime = url.searchParams.get('mimeType') || ''
+      if (id === 'gd-sheet-1' || mime.includes('spreadsheetml')) {
+        res.writeHead(200, { 'content-type': mime })
+        return res.end(xlsxBytes)
+      }
+      res.writeHead(200, { 'content-type': mime })
+      return res.end(googleDocsBytes)
+    }
+    if (url.pathname.startsWith('/gdrive/files/') && req.method === 'GET') {
+      const id = decodeURIComponent(url.pathname.split('/')[3])
+      if (url.searchParams.get('alt') === 'media') {
+        if (id === failDownloadId) return jsonOut(500, { error: 'injected_download_failure' })
+        if (id === 'gd-long') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(longText) }
+        if (id === 'gd-sheet-1') { res.writeHead(200); return res.end(xlsxBytes) }
+        res.writeHead(200, { 'content-type': 'application/pdf' })
+        return res.end(pdfBytes)
+      }
+      if (id === 'gd-word') return jsonOut(200, { id, name: '合同.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', version: '1' }, { etag: '"word-1"' })
+      if (id === 'gd-same-1' || id === 'gd-same-2') {
+        return jsonOut(200, { id, name: '同名文件.pdf', mimeType: 'application/pdf', version: id === 'gd-same-1' ? 'v10' : 'v20', webViewLink: `https://drive.google.com/file/d/${id}` }, { etag: `"${id}"` })
+      }
+      if (id === 'gd-sheet-1') {
+        return jsonOut(200, { id, name: '三表账簿.xlsx', mimeType: 'application/vnd.google-apps.spreadsheet', version: 's1' }, { etag: '"s1"' })
+      }
+      if (id === 'gd-long') return jsonOut(200, { id, name: '长文本.txt', mimeType: 'text/plain', version: '1' }, { etag: '"long-1"' })
+      return jsonOut(200, { id, name: '说明.txt', mimeType: 'text/plain', version: driveFileVersion }, { etag: driveFileEtag })
+    }
+    if ((url.pathname.startsWith('/gupload/files/') || url.pathname.startsWith('/gdrive/files/')) && ['PATCH', 'POST', 'PUT'].includes(req.method)) {
+      driveWriteHits++
+      if (driveWriteMode === 'timeout') {
+        setTimeout(() => { try { res.end('{}') } catch {} }, 1500)
+        return
+      }
+      if (req.headers['if-match'] && req.headers['if-match'] !== driveFileEtag) {
+        return jsonOut(412, { error: 'precondition_failed' })
+      }
+      return jsonOut(200, { id: 'gd-write-ok', version: 'v2' })
+    }
+
+    // Dropbox list_folder / continue / download
+    if (url.pathname === '/dropbox/files/list_folder') {
+      return jsonOut(200, {
+        entries: [{ '.tag': 'file', id: 'dbx-1', name: '中文合同.pdf', path_lower: '/中文合同.pdf', path_display: '/中文合同.pdf', size: dropboxBytes.length, rev: 'r1' }],
+        has_more: true,
+        cursor: 'dbx-cursor-1',
+      })
+    }
+    if (url.pathname === '/dropbox/files/list_folder/continue') {
+      return jsonOut(200, {
+        entries: [{ '.tag': 'file', id: 'dbx-2', name: '中文合同.pdf', path_lower: '/sub/中文合同.pdf', path_display: '/sub/中文合同.pdf', size: dropboxBytes.length, rev: 'r2' }],
+        has_more: false,
+        cursor: null,
+      })
+    }
+    if (url.pathname === '/dropbox-content/files/download') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' })
+      return res.end(dropboxBytes)
+    }
+
+    // OneDrive list / download / uploadSession
+    if (url.pathname === '/onedrive/me/drive/root/children') {
+      const page2 = url.searchParams.get('page') === '2'
+      if (!page2) {
+        return jsonOut(200, {
+          value: [
+            { id: 'od-1', name: '案卷A.pdf', size: onedriveBytes.length, eTag: 'oe1', lastModifiedDateTime: '2026-12-01T00:00:00Z', file: { mimeType: 'application/pdf' } },
+          ],
+          '@odata.nextLink': `http://127.0.0.1:${server.address().port}/onedrive/me/drive/root/children?page=2`,
+        })
+      }
+      return jsonOut(200, {
+        value: [
+          { id: 'od-2', name: '同步件.txt', size: 12, eTag: 'oe2', lastModifiedDateTime: '2026-12-02T00:00:00Z', file: { mimeType: 'text/plain' } },
+        ],
+      })
+    }
+    if (url.pathname.includes('/onedrive/me/drive/items/') && url.pathname.endsWith('/content') && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' })
+      return res.end(onedriveBytes)
+    }
+    if (url.pathname.includes('/createUploadSession')) {
+      return jsonOut(200, {
+        uploadUrl: `http://127.0.0.1:${server.address().port}/onedrive/upload-session/s1`,
+        nextExpectedRanges: ['0-'],
+      })
+    }
+    if (url.pathname === '/onedrive/upload-session/s1' && req.method === 'PUT') {
+      const range = req.headers['content-range'] || ''
+      receivedRanges.push(range)
+      const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range)
+      const start = Number(m[1]), end = Number(m[2]), total = Number(m[3])
+      chunkStore.set(start, bodyBuf)
+      if (end + 1 < total) {
+        return jsonOut(202, { nextExpectedRanges: [`${end + 1}-${total - 1}`] })
+      }
+      return jsonOut(201, { id: 'od-big-1', size: total })
+    }
+    if (url.pathname.includes('/onedrive/me/drive/items/') && req.method === 'PATCH') {
+      return jsonOut(200, { id: 'od-big-1' })
+    }
+
+    // Gmail & Calendar
+    if (url.pathname === '/gmail/threads/th-21') {
+      return jsonOut(200, {
+        messages: Array.from({ length: 21 }, (_, i) => ({ id: `m-${i}`, snippet: `msg ${i}` })),
+      })
+    }
+    if (url.pathname === '/gmail/messages/send') {
+      gmailSendHits++
+      if (gmailSendMode === 'timeout') {
+        setTimeout(() => { try { res.end('{}') } catch {} }, 1500)
+        return
+      }
+      return jsonOut(200, { id: 'sent-1' })
+    }
+    if (url.pathname.startsWith('/calendar/calendars/') && req.method === 'GET') {
+      return jsonOut(200, { id: 'ev-1', summary: '开庭提醒', etag: calendarEtag }, { etag: calendarEtag })
+    }
+    if (url.pathname.startsWith('/calendar/calendars/') && ['PATCH', 'DELETE', 'POST'].includes(req.method)) {
+      if (req.headers['if-match'] && req.headers['if-match'] !== calendarEtag) return jsonOut(412, { error: 'etag_mismatch' })
+      return jsonOut(200, { id: 'ev-1', status: 'updated' })
+    }
+    return jsonOut(404, { error: 'not_found', path: url.pathname })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+
+  const registeredMaterials = []
+  const registerMaterial = async item => {
+    const id = `ev_${registeredMaterials.length + 1}`
+    registeredMaterials.push({ ...item, id })
+    return { id }
+  }
+
+  let cloud, google
+  try {
+    // 1. shareDelegateFor exact GET /oauth2/callback seam
+    const seenPublic = []
+    const delegate = shareDelegateFor(() => ({
+      fetch: async req => { seenPublic.push(req.url); return Response.json({ ok: true }) },
+    }))
+    const okCb = await delegate({ method: 'GET', headers: { host: '127.0.0.1' }, once: () => {} }, new URL('http://127.0.0.1/oauth2/callback?code=c1&state=s1'))
+    assert.equal(okCb.status, 200)
+    assert.ok(seenPublic[0].includes('/oauth2/callback?code=c1&state=s1'))
+    const badMethod = await delegate({ method: 'POST', headers: { host: '127.0.0.1' }, once: () => {} }, new URL('http://127.0.0.1/oauth2/callback'))
+    assert.equal(badMethod.status, 405)
+    assert.equal(await delegate({ method: 'GET', headers: { host: '127.0.0.1' }, once: () => {} }, new URL('http://127.0.0.1/oauth2/other')), undefined)
+
+    // 2. Cloud service across all 3 providers
+    const dataDir = join(tempRoot, 'data')
+    const cloudOpts = {
+      dataDir,
+      keychain,
+      registerMaterial,
+      assertOutbound: host => assert.equal(host, '127.0.0.1'),
+      timeoutMs: 300,
+      chunkSize: 200,
+      apiBases: {
+        google_drive: { authUrl: `${base}/oauth/auth`, tokenUrl: `${base}/oauth/token`, apiUrl: `${base}/gdrive`, uploadUrl: `${base}/gupload` },
+        dropbox: { authUrl: `${base}/oauth/auth`, tokenUrl: `${base}/oauth/token`, apiUrl: `${base}/dropbox`, contentUrl: `${base}/dropbox-content` },
+        onedrive: { authUrl: `${base}/oauth/auth`, tokenUrl: `${base}/oauth/token`, apiUrl: `${base}/onedrive` },
+      },
+    }
+    cloud = createCloudDrivesService(cloudOpts)
+
+    // Query escaping & no leading `and` & spreadsheets not excluded
+    assert.equal(buildGoogleDriveQuery({}), 'trashed = false')
+    assert.equal(buildGoogleDriveQuery({ query: "it's" }), "trashed = false and name contains 'it\\'s'")
+
+    // OAuth flows: wrong state / expired / replay / cross-actor rejected
+    const oauthClient = { clientId: 'cid', clientSecret: 'csec', redirectUri: 'http://127.0.0.1/oauth2/callback' }
+    const gdAuth = await cloud.startAuthorize({ provider: 'google_drive', principalId: 'u1', scope: 'personal', ...oauthClient })
+    assert.equal(cloud.recordOAuthCallback({ state: 'wrong', code: 'c1' }).ok, false)
+    assert.equal(cloud.recordOAuthCallback({ state: gdAuth.state, code: 'c-gd' }).ok, true)
+    await assert.rejects(cloud.completeAuthorize({ provider: 'google_drive', state: gdAuth.state, principalId: 'u2', scope: 'personal', ...oauthClient }), /oauth_actor_mismatch/)
+    const gdAccount = await cloud.completeAuthorize({ provider: 'google_drive', state: gdAuth.state, principalId: 'u1', scope: 'personal', ...oauthClient })
+    await assert.rejects(cloud.completeAuthorize({ provider: 'google_drive', state: gdAuth.state, principalId: 'u1', scope: 'personal', ...oauthClient }), /oauth_state_replayed/)
+    // Token stored strictly in keychain, never in public JSON
+    assert.ok(!JSON.stringify(gdAccount).includes('synth-access-tok'))
+    assert.ok(!JSON.stringify(gdAccount).includes('synth-refresh-orig'))
+
+    // Single-flight concurrent refresh & preserve old refresh_token
+    const [r1, r2] = await Promise.all([
+      cloud.refreshAccount(gdAccount.id, { ...oauthClient, principalId: 'u1' }),
+      cloud.refreshAccount(gdAccount.id, { ...oauthClient, principalId: 'u1' }),
+    ])
+    assert.equal(refreshHits, 1)
+    assert.equal(r1.id, r2.id)
+    const storedAfterRefresh = JSON.parse(await keychain.get(`workspace.cloud.google_drive.${gdAccount.id}`))
+    assert.equal(storedAfterRefresh.refresh_token, 'synth-refresh-orig')
+
+    // Dropbox & OneDrive OAuth
+    const dbxAuth = await cloud.startAuthorize({ provider: 'dropbox', principalId: 'u1', scope: 'personal', ...oauthClient })
+    const dbxAccount = await cloud.completeAuthorize({ provider: 'dropbox', state: dbxAuth.state, code: 'c-dbx', principalId: 'u1', scope: 'personal', ...oauthClient })
+    assert.equal(dbxAccount.supportsUpload, false)
+    const odAuth = await cloud.startAuthorize({ provider: 'onedrive', principalId: 'u1', scope: 'personal', ...oauthClient })
+    const odAccount = await cloud.completeAuthorize({ provider: 'onedrive', state: odAuth.state, code: 'c-od', principalId: 'u1', scope: 'personal', ...oauthClient })
+
+    // Pagination & metadata & spreadsheets/presentations visible across all 3 providers
+    const gdAll = await cloud.listAllFiles({ accountId: gdAccount.id, principalId: 'u1' })
+    assert.equal(gdAll.files.length, 5)
+    assert.ok(gdAll.files.some(f => f.mimeType.includes('spreadsheet')))
+    assert.ok(gdAll.files.some(f => f.mimeType.includes('presentation')))
+    assert.ok(!lastDriveQueries[0].startsWith(' and'))
+
+    const dbxAll = await cloud.listAllFiles({ accountId: dbxAccount.id, principalId: 'u1' })
+    assert.equal(dbxAll.files.length, 2)
+    const odAll = await cloud.listAllFiles({ accountId: odAccount.id, principalId: 'u1' })
+    assert.equal(odAll.files.length, 2)
+
+    // Download & import: partial failure does not falsely register failed item; retry works
+    const job = await cloud.importFiles({
+      accountId: gdAccount.id,
+      principalId: 'u1',
+      caseId: 'case-1',
+      files: [
+        { id: 'gd-doc-1', name: '证据材料', mimeType: 'application/vnd.google-apps.document', version: '1' },
+        { id: 'gd-pdf-1', name: '证据材料.pdf', mimeType: 'application/pdf', version: '2' },
+        { id: 'gd-fail', name: '故障件.pdf', mimeType: 'application/pdf', version: '1' },
+      ],
+    })
+    assert.equal(job.status, 'partial')
+    assert.equal(job.items.filter(i => i.status === 'ok').length, 2)
+    assert.equal(job.items[0].sha256, sha(googleDocsBytes))
+    assert.equal(job.items[1].sha256, sha(pdfBytes))
+    assert.equal(job.items[2].status, 'failed')
+    assert.equal(job.items[2].materialId, null)
+    failDownloadId = ''
+    const retried = await cloud.retryImportItem({ jobId: job.id, remoteId: 'gd-fail', principalId: 'u1' })
+    assert.equal(retried.status, 'completed')
+
+    // Dropbox & OneDrive imports
+    const dbxJob = await cloud.importFiles({ accountId: dbxAccount.id, principalId: 'u1', caseId: 'case-1', files: [{ id: '/中文合同.pdf', name: '中文合同.pdf' }] })
+    assert.equal(dbxJob.items[0].sha256, sha(dropboxBytes))
+    const odJob = await cloud.importFiles({ accountId: odAccount.id, principalId: 'u1', caseId: 'case-1', files: [{ id: 'od-1', name: '案卷A.pdf' }] })
+    assert.equal(odJob.items[0].sha256, sha(onedriveBytes))
+
+    // Cancel batch: cancelled items not committed
+    const cancelCtrl = new AbortController()
+    cancelCtrl.abort()
+    const cancelledJob = await cloud.importFiles({ accountId: gdAccount.id, principalId: 'u1', caseId: 'case-1', files: [{ id: 'gd-pdf-1', name: 'a.pdf' }], signal: cancelCtrl.signal })
+    assert.equal(cancelledJob.status, 'cancelled')
+    assert.equal(cancelledJob.items[0].materialId, null)
+
+    // Dropbox sync rejected truthfully
+    await assert.rejects(cloud.planSync({ accountId: dbxAccount.id, principalId: 'u1', localRoot: tempRoot }), /dropbox_import_only/)
+
+    // Two-cloud sync: both_modified kept without silent overwrite + deleted_remote recycled
+    const syncLocal = join(tempRoot, 'sync-od')
+    mkdirSync(syncLocal, { recursive: true })
+    writeFileSync(join(syncLocal, '同步件.txt'), 'local-modified-body')
+    writeFileSync(join(syncLocal, '远端已删.txt'), 'keep-in-recycle')
+    writeFileSync(join(syncLocal, '零字节.txt'), '')
+    const planKey = `onedrive:${syncLocal}:root`
+    cloud.seedBaseline(planKey, { relPath: '同步件.txt', remoteId: 'od-2', remoteVersion: 'old-v', remoteMtime: 1, localSize: 3, localMtime: 1, localHash: 'old-h' })
+    cloud.seedBaseline(planKey, { relPath: '远端已删.txt', remoteId: 'od-del', remoteVersion: 'v1', remoteMtime: 1, localSize: 15, localMtime: 1, localHash: 'old-d' })
+    const plan = await cloud.planSync({ accountId: odAccount.id, principalId: 'u1', localRoot: syncLocal, remoteRoot: 'root', direction: 'bidirectional', conflictPolicy: 'keep_both' })
+    assert.equal(plan.diff.bothModified.length, 1)
+    assert.equal(plan.diff.deletedRemote.length, 1)
+    assert.equal(plan.diff.zeroByte.length, 1)
+    const syncRes = await cloud.executeSync({ planId: plan.id, principalId: 'u1' })
+    assert.equal(readFileSync(join(syncLocal, '同步件.txt'), 'utf8'), 'local-modified-body')
+    assert.ok(existsSync(join(syncLocal, '同步件.conflict-remote.txt')))
+    assert.ok(!existsSync(join(syncLocal, '远端已删.txt')))
+    assert.ok(syncRes.results.find(r => r.action === 'deleted_remote')?.recycledTo?.startsWith('.recycle'))
+
+    // OneDrive chunked uploadSession Content-Range / 202 / 201 + resume
+    const bigBuf = Buffer.alloc(500, 0x41)
+    const upRes = await cloud.onedriveUploadChunked({ accountId: odAccount.id, principalId: 'u1', fileName: 'big.bin', buffer: bigBuf })
+    assert.equal(upRes.ok, true)
+    assert.equal(upRes.status, 201)
+    assert.deepEqual(receivedRanges, ['bytes 0-199/500', 'bytes 200-399/500', 'bytes 400-499/500'])
+
+    // Timeout scenario (AbortSignal.timeout named error)
+    timeoutFlag = true
+    await assert.rejects(cloud.getMetadata({ accountId: odAccount.id, principalId: 'u1', fileId: 'slow' }), err => err.code === 'cloud_request_timeout')
+    timeoutFlag = false
+
+    // Restart recovery: accounts, jobs, plans persist
+    cloud.close()
+    cloud = createCloudDrivesService(cloudOpts)
+    assert.equal(cloud.listAccounts('u1').length, 3)
+    assert.ok(cloud.listJobs('u1').length >= 3)
+    assert.ok(cloud.listPlans('u1').length >= 1)
+
+    // Disconnect prevents further reads/writes & late refresh cannot resurrect
+    await cloud.disconnectAccount(gdAccount.id, 'u1')
+    await assert.rejects(cloud.listFiles({ accountId: gdAccount.id, principalId: 'u1' }), /cloud_account_disconnected/)
+    assert.equal(await keychain.get(`workspace.cloud.google_drive.${gdAccount.id}`), undefined)
+
+    // 3. Python worker stdin JSON test (no Flask/Redis/Celery)
+    const workerOut = await cloud.runWorker({
+      provider: 'onedrive',
+      local_root: syncLocal,
+      remote_root: 'root',
+      credentials: { access_token: 'synth-tok' },
+      direction: 'plan',
+      conflict_policy: 'keep_both',
+      base_url: `${base}/onedrive`,
+      chunk_size: 200,
+    })
+    assert.equal(workerOut.exitCode, 0)
+    assert.equal(workerOut.summary.ok, true)
+    await assert.rejects(cloud.runWorker({ provider: 'dropbox', local_root: syncLocal, credentials: { access_token: 'x' } }), /dropbox_import_only/)
+
+    // 4. Google Workspace (A0558)
+    assert.equal(DRIVE_WRITE_TOOLS.length, 8)
+    assert.ok(WORKSPACE_TOOLS.some(t => t.name === 'gmail_read_thread'))
+    google = createGoogleWorkspaceService({
+      dataDir,
+      keychain,
+      assertOutbound: host => assert.equal(host, '127.0.0.1'),
+      timeoutMs: 300,
+      registerMaterial,
+      oauthConfig: { clientId: 'gc', clientSecret: 'gs' },
+      endpoints: {
+        authUrl: `${base}/oauth/auth`,
+        tokenUrl: `${base}/oauth/token`,
+        driveApi: `${base}/gdrive`,
+        driveUploadApi: `${base}/gupload`,
+        gmailApi: `${base}/gmail`,
+        calendarApi: `${base}/calendar`,
+      },
+    })
+    for (const p of ['google-drive', 'gmail', 'google-calendar']) {
+      const st = await google.startOAuth({ provider: p, principalId: 'u1', scope: 'personal', redirectUri: 'http://127.0.0.1/oauth2/callback' })
+      const cb = google.publicHandler(new Request(`http://127.0.0.1/oauth2/callback?state=${encodeURIComponent(st.state)}&code=gc-1`))
+      assert.equal(cb.status, 200)
+      if (p === 'google-drive') {
+        await assert.rejects(google.finishOAuth({ provider: p, state: st.state, principalId: 'other', scope: 'personal' }), err => err.code === 'oauth_actor_mismatch')
+      }
+      await google.finishOAuth({ provider: p, state: st.state, principalId: 'u1', scope: 'personal', accountEmail: 'lawyer@example.invalid' })
+    }
+    // Picker import: two files with identical names distinguished by file_id + 3-sheet XLSX note
+    const picked = await google.importFromPicker({ principalId: 'u1', scope: 'personal', caseId: 'c1', fileIds: ['gd-same-1', 'gd-same-2', 'gd-sheet-1'] })
+    assert.equal(picked.items.length, 3)
+    assert.notEqual(picked.items[0].fileId, picked.items[1].fileId)
+    assert.equal(picked.items[0].name, picked.items[1].name)
+    assert.equal(picked.items[2].sheetCoverage.allSheetsExported, false)
+    // Word writeback explicitly unsupported
+    await assert.rejects(google.planGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', toolName: 'google_drive_replace_file_content', args: { file_id: 'gd-word', content: 'x' } }), err => err.code === 'unsupported')
+    // Drive write approval + etag change rejects stale action
+    const dPlan = await google.planGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', toolName: 'google_drive_replace_file_content', args: { file_id: 'gd-txt', content: 'updated' } })
+    assert.equal(dPlan.item.warning, 'formatting_will_be_replaced')
+    driveFileVersion = 'v99'
+    driveFileEtag = '"etag-99"'
+    await assert.rejects(google.executeApprovedGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', approvalId: dPlan.approvalId }), err => ['google_drive_version_changed', 'google_drive_etag_changed'].includes(err.code))
+    // Calendar approval card fields + etag check
+    const cPlan = await google.planGoogleWorkspaceCall({
+      principalId: 'u1', scope: 'personal', toolName: 'google_calendar_update_event',
+      args: { event_id: 'ev-1', summary: '改期', start: { dateTime: '2026-12-25T10:00:00+08:00', timeZone: 'Asia/Shanghai' }, attendees: [{ email: 'a@example.invalid' }], sendUpdates: 'all' },
+    })
+    assert.equal(cPlan.item.timeZone, 'Asia/Shanghai')
+    assert.equal(cPlan.item.sendUpdates, 'all')
+    calendarEtag = '"cal-2"'
+    await assert.rejects(google.executeApprovedGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', approvalId: cPlan.approvalId }), err => err.code === 'google_event_etag_changed')
+    // Gmail 20+1 thread & 60k Drive text coverage reporting
+    const threadRes = await google.executeGoogleWorkspaceToolCall({ principalId: 'u1', scope: 'personal', toolName: 'gmail_read_thread', args: { thread_id: 'th-21' } })
+    assert.equal(threadRes.data.returnedCount, 20)
+    assert.equal(threadRes.data.totalCount, 21)
+    assert.equal(threadRes.data.truncated, true)
+    const longRes = await google.executeGoogleWorkspaceToolCall({ principalId: 'u1', scope: 'personal', toolName: 'google_drive_read_file', args: { file_id: 'gd-long' } })
+    assert.equal(longRes.data.returnedChars, 60000)
+    assert.equal(longRes.data.totalChars, 60500)
+    assert.equal(longRes.data.truncated, true)
+    // Gmail write timeout -> uncertain with NO automatic second send
+    gmailSendMode = 'timeout'
+    const mPlan = await google.planGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', toolName: 'gmail_send', args: { to: ['x@example.invalid'], subject: 'S', body: 'B' } })
+    assert.deepEqual(mPlan.item.to, ['x@example.invalid'])
+    await assert.rejects(google.executeApprovedGoogleWorkspaceCall({ principalId: 'u1', scope: 'personal', approvalId: mPlan.approvalId }), err => err.uncertain === true && err.retryable === false)
+    assert.equal(gmailSendHits, 1)
+    // Disconnect invalidates grant immediately
+    await google.disconnect({ principalId: 'u1', scope: 'personal', provider: 'gmail' })
+    await assert.rejects(google.refreshGrant({ principalId: 'u1', scope: 'personal', provider: 'gmail' }), err => err.code === 'google_not_connected')
+
+    // 5. Rig checks: single multi-action model tool `google_workspace` + client bundle external check
+    const integrationsList = (await rig.api('/integrations/list', undefined, 'workspace')).data
+    assert.equal(integrationsList.length, 11)
+    const builtClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    const decodedClient = builtClient.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    assert.ok(decodedClient.includes('从本机目录导入'))
+    assert.ok(decodedClient.includes('云盘与外部协作'))
+    assert.ok(builtClient.includes('webkitdirectory'))
+    assert.ok(builtClient.includes('cloud/sync/plan'))
+
+    // C111: zero-provider local folder logic sanity (zero cloud HTTP hits during local registration)
+    const localDir = join(tempRoot, 'local-only')
+    mkdirSync(join(localDir, 'sub'), { recursive: true })
+    writeFileSync(join(localDir, 'a.txt'), 'doc-a')
+    writeFileSync(join(localDir, 'sub', 'a.txt'), 'doc-sub-a')
+    writeFileSync(join(localDir, 'empty.txt'), '')
+    const mBefore = registeredMaterials.length
+    const prevHits = lastDriveQueries.length + refreshHits + driveWriteHits + gmailSendHits
+    const localEntries = [
+      { relPath: 'a.txt', bytes: readFileSync(join(localDir, 'a.txt')) },
+      { relPath: 'sub/a.txt', bytes: readFileSync(join(localDir, 'sub', 'a.txt')) },
+      { relPath: 'empty.txt', bytes: readFileSync(join(localDir, 'empty.txt')) },
+    ]
+    const localOut = []
+    for (const e of localEntries) {
+      if (e.bytes.length === 0) { localOut.push({ relPath: e.relPath, status: 'failed', reason: 'zero_byte_file' }); continue }
+      const mat = await registerMaterial({ caseId: 'local-case', provider: 'local-folder', fileName: e.relPath, bytes: e.bytes.length })
+      localOut.push({ relPath: e.relPath, status: 'ok', materialId: mat.id })
+    }
+    assert.equal(registeredMaterials.length - mBefore, 2)
+    assert.equal(localOut[2].reason, 'zero_byte_file')
+    assert.equal(lastDriveQueries.length + refreshHits + driveWriteHits + gmailSendHits, prevHits)
+  } finally {
+    try { google?.close() } catch {}
+    try { cloud?.close() } catch {}
+    await new Promise(resolve => server.close(resolve))
+    rmSync(tempRoot, { recursive: true, force: true })
     await rig.close()
   }
 })

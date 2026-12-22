@@ -373,7 +373,7 @@ export function createPrivateContentService({schema,get,all,run,member,resource,
 import {guestPage} from './client/guest-page.js'
 import {createShareDownloadService} from './share-download.js'
 
-export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,resolveInside}) {
+export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,resolveInside,oauthCallbackHandler}) {
   const enabled=()=>process.env.JUSCITE_SHARING_ENABLED==='1'&&Boolean(team.config())
   let download,guest
   function downloads(){
@@ -406,7 +406,7 @@ export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,res
     }
   })
   mountTeamEndpoints(ctx,team,access,{guest:['GET','POST'],private:['GET','POST'],snapshot:['POST'],'share-download':['GET','POST']})
-  if(process.env.JUSCITE_SHARING_ENABLED!=='1')return
+  if(process.env.JUSCITE_SHARING_ENABLED!=='1'&&!oauthCallbackHandler)return
   ctx.effect(()=>ctx.connection.fetch.register({
     path:'/api/juscite-workspace/share-public',methods:['GET','POST'],requestBody:'buffered',
     async fetch(request){
@@ -416,6 +416,8 @@ export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,res
       const json=value=>Response.json(value,{headers})
       const unavailable=status=>Response.json({ok:false,code:'share_unavailable'},{status,headers})
       try{
+        if(path==='/oauth2/callback'&&request.method==='GET'&&oauthCallbackHandler)
+          return await oauthCallbackHandler(request)
         if(!enabled())return unavailable(404)
         if(['/share/material-link','/share/material-link/files','/share/material-link/info','/share/material-link/result-file'].includes(path))
           return await intake.publicHandler(request)

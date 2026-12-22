@@ -97,6 +97,40 @@
       "handlerImplemented": false
     },
     {
+      "provider": "dropbox",
+      "label": "Dropbox",
+      "category": "file_sharing",
+      "configSchema": {
+        "client_id": "public",
+        "client_secret": "secret",
+        "redirect_uri": "secret"
+      },
+      "events": [],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "onedrive",
+      "label": "OneDrive",
+      "category": "file_sharing",
+      "configSchema": {
+        "client_id": "public",
+        "client_secret": "secret",
+        "redirect_uri": "secret"
+      },
+      "events": [],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
       "provider": "zapier",
       "label": "Zapier",
       "category": "automation",

@@ -1,5 +1,6 @@
 import { createElement as h, useState, useEffect, useRef } from 'react'
 import {ChannelInstall} from './channel-install.js'
+import {CloudDrivesPanel} from './cloud-drives.js'
 import { QRCodeSVG } from 'qrcode.react'
 
 const row = { display:'flex', gap:8, alignItems:'center', flexWrap:'wrap', marginBlock:8 }
@@ -173,5 +174,6 @@ export function IntegrationsPage({profileId='default',activeThreadId,onSelectThr
     channels && h(ChannelInstall,{key:activeThreadId||'none',activeThreadId,onSelectThread}),
     channels && line(field('资料 ID',profile,switchProfile)),
     channels && profile && h(ChannelPanel,{key:profile,profileId:profile,openThread:activeThreadId && onSelectThread ? ()=>onSelectThread(activeThreadId) : undefined}),
+    channels && h(CloudDrivesPanel,{}),
     h(WebhookPanel,{key:String(channels),compact:channels}))
 }

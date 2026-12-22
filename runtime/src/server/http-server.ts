@@ -523,6 +523,7 @@ export function shareDelegateFor(
     ['/share/material-link/files', 'POST'], ['/share/material-link/result-file', 'GET'],
     ['/share/guest', 'GET'], ['/share/guest/exchange', 'POST'], ['/share/guest/read', 'POST'],
     ['/share/guest/write', 'POST'], ['/share/guest/events', 'GET'],
+    ['/oauth2/callback', 'GET'],
   ]);
   return async (request, url) => {
     const path = url.pathname;
@@ -1080,7 +1081,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     return;
   }
 
-  if (ctx.shareDelegate && url.pathname.startsWith('/share/')) {
+  if (ctx.shareDelegate && (url.pathname.startsWith('/share/') || url.pathname === '/oauth2/callback')) {
     const shared = await ctx.shareDelegate(req, url);
     if (shared) { await sendDshPluginResponse(res, shared); return; }
   }
