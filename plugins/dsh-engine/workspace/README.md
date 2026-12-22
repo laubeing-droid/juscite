@@ -82,3 +82,16 @@
 - [隐私控制探针](../../../probes/probe-175-privacy-control.mjs)：只读状态、显式检查与并发行为。
 
 探针只证明其实际检查的实现；不认证真实材料识别质量、真人签署、Office 全格式互操作、法律结论或外部服务身份。第三方材料的来源与许可见[第三方说明](../../../packaging/THIRD-PARTY-NOTICES.md)。
+
+## ACP 对外协议（默认关闭）
+
+本插件提供可选的 stdio 薄桥脚本 [`acp/stdio.mjs`](acp/stdio.mjs)，默认关闭、不注册常驻服务、不新增任何监听端口。外部 ACP 客户端须显式启动进程并只连接本机回环 runtime：
+
+```bash
+node plugins/dsh-engine/workspace/acp/stdio.mjs --runtime-url http://127.0.0.1:<port> --threads <threadId1,threadId2> --config <私有配置JSON路径>
+```
+
+- **本机 runtime 凭据来源**：优先读取私有配置文件 `--config` 中的 `token`、`--token-file` 或环境变量 `JUSCITE_RUNTIME_TOKEN`（来自本机私有配置/keychain），**绝不**写入 `stdout`、对话正文或 ACP 远端响应；诊断日志仅输出到 `stderr`。
+- **已桥接 capabilities**：`initialize`、`authenticate`、`session/new`（映射到 `POST /v1/threads`）、`session/list`（仅 `--threads` 白名单及本进程新建会话）、`session/load`（响应前完整回放历史 `session/update`，未知会话返回 `unknown session` 且不新建）、`session/resume`、`session/prompt`（图片先经 `POST /v1/attachments` 登记为引用，再 `POST /v1/threads/:id/turns` 并订阅 SSE `/v1/threads/:id/events`）、`session/cancel`（`POST .../interrupt` `reason:'user-stop'`）、`session/close`、单次权限批准（`session/request_permission` ↔ `POST /v1/approvals/:id`，未知 option/超时/断线一律拒权且区分 `timeout` 与 `user_denied`）。
+- **未桥接（不 advertise）**：`fork`、`audio`、`embeddedContext`、MCP 挂载（`mcpCapabilities`）、永久会话授权（`allow_session`）。
+- **离线 SDK 说明**：`package.json` 已在 `optionalDependencies` 声明 `@agentclientprotocol/sdk@1.4.0`（因离线宿主闭包对未预装的 `dependencies` 硬拒）；在未安装外部 SDK 的环境中，`stdio.mjs` 自动使用内置等价 JSON-RPC 2.0 NDJSON stdio 适配。

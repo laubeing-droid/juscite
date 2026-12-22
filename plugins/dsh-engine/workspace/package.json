@@ -86,6 +86,7 @@
     "media-generation",
     "group-discussion.js",
     "group-discussion",
+    "acp",
     "client",
     "backup.js",
     "backup-sync.js",
@@ -120,6 +121,9 @@
   "license": "MIT",
   "dependencies": {
     "@napi-rs/canvas": "0.1.80"
+  },
+  "optionalDependencies": {
+    "@agentclientprotocol/sdk": "1.4.0"
   },
   "dsh": {
     "client": {

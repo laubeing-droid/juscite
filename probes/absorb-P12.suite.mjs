@@ -7274,3 +7274,385 @@ section('P12-W88', 'Agent 文件改动留痕与工具卡呈现（change_runs＋�
     await rig.close()
   }
 })
+
+section('P12-W82', 'ACP 对外协议服务器（stdio 薄桥到现 thread/turn）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { spawn } = await import('node:child_process')
+  const { createInterface } = await import('node:readline')
+  const { join } = await import('node:path')
+  const { existsSync, readFileSync } = await import('node:fs')
+  const { fromAcpContent, AcpContentError } = await import('../plugins/dsh-engine/workspace/acp/content.mjs')
+
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  let mockServer = null
+  const children = []
+  try {
+    // 0) 资产/许可/README/默认关闭零路由检查
+    const acpDir = join(process.cwd(), 'plugins/dsh-engine/workspace/acp')
+    for (const rel of ['stdio.mjs', 'content.mjs', 'LICENSE.txt', 'SOURCE.md']) {
+      assert.equal(existsSync(join(acpDir, rel)), true, `missing acp/${rel}`)
+    }
+    assert.match(readFileSync(join(acpDir, 'LICENSE.txt'), 'utf8'), /MIT License/)
+    const wsPkg = JSON.parse(readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/package.json'), 'utf8'))
+    assert.equal(wsPkg.optionalDependencies?.['@agentclientprotocol/sdk'], '1.4.0')
+    assert.ok(wsPkg.files.includes('acp'))
+    const wsReadme = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/README.md'), 'utf8')
+    assert.match(wsReadme, /ACP 对外协议（默认关闭）/)
+    assert.match(wsReadme, /acp\/stdio\.mjs/)
+    // 默认不注册常驻 ACP HTTP 路由
+    assert.equal(rig.host.connectionFetchResolve('/api/juscite-workspace/acp'), undefined)
+
+    // 1) 内容转换单测：audio/resource/mcp_mount 具名 unsupported
+    await assert.rejects(
+      () => fromAcpContent([{ type: 'audio', data: 'AA==', mimeType: 'audio/wav' }], { threadId: 't' }),
+      (e) => e instanceof AcpContentError && e.kind === 'unsupported',
+    )
+    await assert.rejects(
+      () => fromAcpContent([{ type: 'resource', resource: { uri: 'file:///a' } }], { threadId: 't' }),
+      (e) => e instanceof AcpContentError && e.kind === 'unsupported',
+    )
+    await assert.rejects(
+      () => fromAcpContent([{ type: 'mcp_mount', server: 'x' }], { threadId: 't' }),
+      (e) => e instanceof AcpContentError && e.kind === 'unsupported',
+    )
+
+    // 2) 合成回环 runtime（真实 HTTP + SSE）承载同一 thread/turn/attachments/approvals
+    const SECRET_TOKEN = 'synthetic-acp-bearer-secret-xyz'
+    const threads = new Map()
+    const attachments = new Map()
+    const approvals = []
+    const interrupts = []
+    const turnBodies = []
+    const sseClients = new Map()
+    let seqCounter = 0
+
+    // Pre-seeded thread for allowlist + load replay test + independent workbench thread
+    threads.set('th_pre', {
+      id: 'th_pre',
+      title: '历史工作台会话',
+      latestSeq: 2,
+      turns: [{
+        id: 'turn_hist_1',
+        status: 'completed',
+        items: [
+          { id: 'i1', kind: 'user_message', text: '历史提问' },
+          { id: 'i2', kind: 'assistant_text', text: '历史答复' },
+        ],
+      }],
+    })
+    threads.set('th_private', {
+      id: 'th_private',
+      title: '未开放私有会话',
+      latestSeq: 0,
+      turns: [],
+    })
+
+    const emitSse = (threadId, kind, data, turnId = undefined) => {
+      const ev = { seq: ++seqCounter, timestamp: Date.now(), threadId, turnId, kind, data }
+      const th = threads.get(threadId)
+      if (th) th.latestSeq = ev.seq
+      const set = sseClients.get(threadId)
+      if (set) {
+        const frame = `id: ${ev.seq}\nevent: ${kind}\ndata: ${JSON.stringify(ev)}\n\n`
+        for (const res of set) { try { res.write(frame) } catch {} }
+      }
+    }
+
+    const readJson = async (req) => {
+      const chunks = []
+      for await (const c of req) chunks.push(c)
+      return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+    }
+
+    mockServer = createServer(async (req, res) => {
+      if (req.headers.authorization !== `Bearer ${SECRET_TOKEN}`) {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ code: 'unauthorized', message: 'bearer token required' }))
+        return
+      }
+      const url = new URL(req.url, 'http://127.0.0.1')
+      const send = (status, obj) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(obj))
+      }
+
+      const sseM = /^\/v1\/threads\/([^/]+)\/events$/.exec(url.pathname)
+      if (sseM && req.method === 'GET') {
+        const tid = decodeURIComponent(sseM[1])
+        if (!threads.has(tid)) return send(404, { code: 'not_found', message: 'missing thread' })
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+        res.flushHeaders()
+        if (!sseClients.has(tid)) sseClients.set(tid, new Set())
+        sseClients.get(tid).add(res)
+        req.on('close', () => sseClients.get(tid)?.delete(res))
+        return
+      }
+
+      if (url.pathname === '/v1/threads' && req.method === 'GET') {
+        return send(200, { threads: [...threads.values()] })
+      }
+      if (url.pathname === '/v1/threads' && req.method === 'POST') {
+        const body = await readJson(req)
+        const id = `th_${threads.size + 1}`
+        const th = { id, title: body.title || id, latestSeq: 0, turns: [] }
+        threads.set(id, th)
+        return send(200, th)
+      }
+      const thM = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname)
+      if (thM && req.method === 'GET') {
+        const th = threads.get(decodeURIComponent(thM[1]))
+        return th ? send(200, th) : send(404, { code: 'not_found', message: 'thread not found' })
+      }
+      if (url.pathname === '/v1/attachments' && req.method === 'POST') {
+        const body = await readJson(req)
+        const id = `att_${attachments.size + 1}`
+        attachments.set(id, body)
+        return send(201, { attachment: { id, name: body.name, mimeType: body.mimeType, threadId: body.threadId } })
+      }
+      const turnM = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname)
+      if (turnM && req.method === 'POST') {
+        const tid = decodeURIComponent(turnM[1])
+        const body = await readJson(req)
+        const turnId = `turn_${turnBodies.length + 1}`
+        turnBodies.push({ tid, turnId, body })
+        threads.get(tid)?.turns.push({ id: turnId, status: 'running', items: [] })
+        send(200, { turnId })
+        // Drive synthetic events asynchronously on the same SSE stream
+        setTimeout(() => {
+          if (body.prompt.includes('CASE_DOCX')) {
+            emitSse(tid, 'assistant_text_delta', { delta: '已修改文档' }, turnId)
+            emitSse(tid, 'tool_call_started', { callId: 'c_docx', toolName: 'docs_edit', args: { documentId: 'doc_1' } }, turnId)
+            emitSse(tid, 'tool_call_finished', { callId: 'c_docx', output: 'ok', documentId: 'doc_1', revision: 3, filePath: '起诉状.docx' }, turnId)
+            emitSse(tid, 'turn_completed', { status: 'completed' }, turnId)
+          } else if (body.prompt.includes('CASE_DENY')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_deny', callId: 'c1', toolName: 'tool_a' }, turnId)
+          } else if (body.prompt.includes('CASE_UNKNOWN_OPT')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_unk', callId: 'c2', toolName: 'tool_b' }, turnId)
+          } else if (body.prompt.includes('CASE_TIMEOUT')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_to', callId: 'c3', toolName: 'tool_c' }, turnId)
+          } else if (body.prompt.includes('CASE_CROSS_THREAD')) {
+            // Approval owned by ANOTHER thread must be ignored!
+            emitSse('th_private', 'approval_requested', { approvalId: 'ap_other', callId: 'c_other', toolName: 'other_tool' }, turnId)
+            // Also inject a foreign-thread frame onto sid1's SSE stream directly
+            const foreignEv = { seq: ++seqCounter, timestamp: Date.now(), threadId: 'th_private', turnId, kind: 'approval_requested', data: { approvalId: 'ap_other', callId: 'c_other', toolName: 'other_tool' } }
+            const frame = `id: ${foreignEv.seq}\nevent: approval_requested\ndata: ${JSON.stringify(foreignEv)}\n\n`
+            for (const res of (sseClients.get(tid) || [])) { try { res.write(frame) } catch {} }
+            setTimeout(() => emitSse(tid, 'turn_completed', { status: 'completed' }, turnId), 40)
+          } else if (body.prompt.includes('CASE_CANCEL')) {
+            // Keep turn running until client sends session/cancel
+          } else if (body.prompt.includes('CASE_PARALLEL_A')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_par_a', callId: 'c_pa', toolName: 'pa' }, turnId)
+          } else if (body.prompt.includes('CASE_PARALLEL_B')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_par_b', callId: 'c_pb', toolName: 'pb' }, turnId)
+          } else if (body.prompt.includes('CASE_EXIT')) {
+            emitSse(tid, 'approval_requested', { approvalId: 'ap_exit', callId: 'c_exit', toolName: 'pe' }, turnId)
+          } else {
+            emitSse(tid, 'turn_completed', { status: 'completed' }, turnId)
+          }
+        }, 20)
+        return
+      }
+      const intM = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname)
+      if (intM && req.method === 'POST') {
+        const body = await readJson(req)
+        interrupts.push({ tid: decodeURIComponent(intM[1]), turnId: decodeURIComponent(intM[2]), body })
+        emitSse(decodeURIComponent(intM[1]), 'turn_aborted', { status: 'aborted' }, decodeURIComponent(intM[2]))
+        return send(200, { ok: true, discard: body.discard === true })
+      }
+      const apM = /^\/v1\/approvals\/([^/]+)$/.exec(url.pathname)
+      if (apM && req.method === 'POST') {
+        const id = decodeURIComponent(apM[1])
+        const body = await readJson(req)
+        approvals.push({ id, body })
+        // Finish the turn tied to this approval
+        for (const tb of turnBodies) {
+          if (id === 'ap_deny' && tb.body.prompt.includes('CASE_DENY')) emitSse(tb.tid, 'turn_completed', {}, tb.turnId)
+          if (id === 'ap_unk' && tb.body.prompt.includes('CASE_UNKNOWN_OPT')) emitSse(tb.tid, 'turn_completed', {}, tb.turnId)
+          if (id === 'ap_to' && tb.body.prompt.includes('CASE_TIMEOUT')) emitSse(tb.tid, 'turn_completed', {}, tb.turnId)
+          if (id === 'ap_par_a' && tb.body.prompt.includes('CASE_PARALLEL_A')) emitSse(tb.tid, 'turn_completed', {}, tb.turnId)
+          if (id === 'ap_par_b' && tb.body.prompt.includes('CASE_PARALLEL_B')) emitSse(tb.tid, 'turn_completed', {}, tb.turnId)
+        }
+        return send(200, { approvalId: id, decision: body.decision, status: body.decision === 'allow' ? 'allowed' : 'denied' })
+      }
+      return send(404, { code: 'not_found', message: url.pathname })
+    })
+    await new Promise((r) => mockServer.listen(0, '127.0.0.1', r))
+    const runtimeUrl = `http://127.0.0.1:${mockServer.address().port}`
+
+    // Helper: spawn real stdio.mjs child process and validate EVERY stdout line is legal JSON-RPC
+    const spawnClient = (extraArgs = []) => {
+      const child = spawn(
+        process.execPath,
+        [
+          join(acpDir, 'stdio.mjs'),
+          '--runtime-url', runtimeUrl,
+          '--threads', 'th_pre',
+          '--enable-images',
+          '--approval-timeout-ms', '150',
+          ...extraArgs,
+        ],
+        {
+          env: { ...process.env, JUSCITE_RUNTIME_TOKEN: SECRET_TOKEN },
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
+      )
+      children.push(child)
+      const events = [] // ordered log of BOTH notifications and responses
+      const responses = new Map()
+      const waiters = new Map()
+      let permHandler = () => null
+      let stderrText = ''
+      let nextId = 1
+
+      child.stderr.on('data', (chunk) => { stderrText += chunk.toString('utf8') })
+      const rl = createInterface({ input: child.stdout, crlfDelay: Infinity })
+      rl.on('line', (line) => {
+        // Strict stdout purity: EVERY line must parse as valid JSON-RPC 2.0 and never leak token!
+        assert.equal(line.includes(SECRET_TOKEN), false, 'bearer token leaked into stdout!')
+        const msg = JSON.parse(line)
+        assert.equal(msg.jsonrpc, '2.0', `invalid jsonrpc line: ${line}`)
+        if (msg.method === 'session/update') {
+          events.push({ kind: 'update', params: msg.params })
+        } else if (msg.method === 'session/request_permission') {
+          events.push({ kind: 'permission', id: msg.id, params: msg.params })
+          const answer = permHandler(msg)
+          if (answer !== null && answer !== undefined) {
+            child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: answer }) + '\n')
+          }
+        } else if (msg.id !== undefined) {
+          events.push({ kind: 'response', id: msg.id, result: msg.result, error: msg.error })
+          responses.set(msg.id, msg)
+          const w = waiters.get(msg.id)
+          if (w) { waiters.delete(msg.id); w(msg) }
+        }
+      })
+
+      const call = (method, params = {}) => {
+        const id = nextId++
+        const p = new Promise((resolve) => waiters.set(id, resolve))
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+        return p
+      }
+      const notifyOnly = (method, params = {}) => {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
+      }
+      return { child, events, call, notifyOnly, setPermHandler: (fn) => { permHandler = fn }, getStderr: () => stderrText }
+    }
+
+    const c = spawnClient()
+
+    // 3) initialize：仅声明已桥接能力（无 fork、无 mcpCapabilities、无 audio/embeddedContext）
+    const initResp = await c.call('initialize', {})
+    assert.equal(initResp.result.agentCapabilities.loadSession, true)
+    assert.equal(initResp.result.agentCapabilities.promptCapabilities.image, true)
+    assert.equal(initResp.result.agentCapabilities.promptCapabilities.audio, false)
+    assert.equal(initResp.result.agentCapabilities.promptCapabilities.embeddedContext, false)
+    assert.equal('fork' in initResp.result.agentCapabilities.sessionCapabilities, false)
+    assert.equal('mcpCapabilities' in initResp.result.agentCapabilities, false)
+
+    // 4) session/list 白名单隔离（仅 th_pre，看不到 th_private）
+    const listResp = await c.call('session/list', {})
+    assert.deepEqual(listResp.result.sessions.map((s) => s.sessionId), ['th_pre'])
+
+    // 5) session/load：历史 update 必须在 load 响应之前到达；未知 session 具名 unknown 不新建
+    const loadResp = await c.call('session/load', { sessionId: 'th_pre' })
+    assert.equal(loadResp.result.replayed, true)
+    const loadIdx = c.events.findIndex((e) => e.kind === 'response' && e.id === loadResp.id)
+    const histUpdatesBeforeLoad = c.events.slice(0, loadIdx).filter((e) => e.kind === 'update' && e.params.sessionId === 'th_pre')
+    assert.equal(histUpdatesBeforeLoad.length, 2, 'historical updates must arrive before load response')
+    const threadsBeforeUnknown = threads.size
+    const unkLoad = await c.call('session/load', { sessionId: 'th_missing' })
+    assert.match(unkLoad.error.message, /unknown session/)
+    const unkResume = await c.call('session/resume', { sessionId: 'th_missing' })
+    assert.match(unkResume.error.message, /unknown session/)
+    assert.equal(threads.size, threadsBeforeUnknown, 'unknown load/resume must NOT create a new thread')
+
+    // 6) session/new + prompt（含 1 PNG 图片走 /v1/attachments + DOCX 修改回执带 documentId/revision）
+    const newResp = await c.call('session/new', { title: 'ACP 合成会话' })
+    const sid1 = newResp.result.sessionId
+    assert.ok(threads.has(sid1), 'workbench must see same real threadId')
+    const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const docxPrompt = await c.call('session/prompt', {
+      sessionId: sid1,
+      prompt: [
+        { type: 'text', text: 'CASE_DOCX 修改起诉状' },
+        { type: 'image', mimeType: 'image/png', data: tinyPngB64, name: '证据.png' },
+      ],
+    })
+    assert.equal(docxPrompt.result.stopReason, 'end_turn')
+    assert.equal(attachments.size, 1)
+    assert.equal(turnBodies[0].body.prompt.includes(tinyPngB64), false, 'raw base64 must NOT be stuffed in prompt')
+    assert.equal(turnBodies[0].body.attachmentIds.length, 1)
+    assert.ok(c.events.some((e) => {
+      if (e.kind !== 'update' || e.params.update.sessionUpdate !== 'tool_call_update') return false
+      const joined = (e.params.update.content || []).map((x) => x.content?.text || '').join('\n')
+      return joined.includes('"documentId":"doc_1"') && joined.includes('"revision":3') && joined.includes('起诉状.docx')
+    }))
+
+    // 7) 权限桥：deny / unknown option / timeout（区分 timeout 与 deny）/ 选项无 allow_session
+    c.setPermHandler((msg) => {
+      assert.deepEqual(msg.params.options.map((o) => o.optionId), ['allow-once', 'reject-once'])
+      if (msg.params.toolCall.title === 'tool_a') return { outcome: { outcome: 'selected', optionId: 'reject-once' } }
+      if (msg.params.toolCall.title === 'tool_b') return { outcome: { outcome: 'selected', optionId: 'allow_session' } }
+      if (msg.params.toolCall.title === 'tool_c') return null // no reply -> timeout!
+      return { outcome: { outcome: 'cancelled' } }
+    })
+    await c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_DENY' }] })
+    await c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_UNKNOWN_OPT' }] })
+    await c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_TIMEOUT' }] })
+    const apDeny = approvals.find((a) => a.id === 'ap_deny')
+    const apUnk = approvals.find((a) => a.id === 'ap_unk')
+    const apTo = approvals.find((a) => a.id === 'ap_to')
+    assert.equal(apDeny.body.decision, 'deny')
+    assert.equal(apDeny.body.reason, 'user_denied')
+    assert.equal(apUnk.body.decision, 'deny')
+    assert.match(apUnk.body.reason, /unknown_option:allow_session/)
+    assert.equal(apTo.body.decision, 'deny')
+    assert.equal(apTo.body.reason, 'timeout')
+    assert.notEqual(apTo.body.reason, apDeny.body.reason, 'timeout must be distinguishable from deny')
+
+    // 7b) 跨线程 approval_requested 必须忽略（不代别的 thread 批准工具）
+    await c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_CROSS_THREAD' }] })
+    assert.equal(approvals.some((a) => a.id === 'ap_other'), false, 'must NOT approve tool belonging to another thread')
+    assert.equal(c.events.some((e) => e.kind === 'permission' && e.params.toolCall.title === 'other_tool'), false)
+
+    // 8) session/cancel 中断实际 turn（reason: 'user-stop'）
+    const cancelPromptP = c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_CANCEL' }] })
+    await new Promise((r) => setTimeout(r, 40))
+    c.notifyOnly('session/cancel', { sessionId: sid1 })
+    const cancelPromptRes = await cancelPromptP
+    assert.equal(cancelPromptRes.result.stopReason, 'cancelled')
+    assert.ok(interrupts.some((i) => i.tid === sid1 && i.body.reason === 'user-stop'))
+
+    // 9) 并行两 session 隔离批准互不串（A allow-once, B reject-once）
+    const sid2 = (await c.call('session/new', { title: 'ACP 并行会话2' })).result.sessionId
+    c.setPermHandler((msg) => {
+      if (msg.params.sessionId === sid1 && msg.params.toolCall.title === 'pa') return { outcome: { outcome: 'selected', optionId: 'allow-once' } }
+      if (msg.params.sessionId === sid2 && msg.params.toolCall.title === 'pb') return { outcome: { outcome: 'selected', optionId: 'reject-once' } }
+      return { outcome: { outcome: 'cancelled' } }
+    })
+    await Promise.all([
+      c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_PARALLEL_A' }] }),
+      c.call('session/prompt', { sessionId: sid2, prompt: [{ type: 'text', text: 'CASE_PARALLEL_B' }] }),
+    ])
+    assert.equal(approvals.find((a) => a.id === 'ap_par_a').body.decision, 'allow')
+    assert.equal(approvals.find((a) => a.id === 'ap_par_b').body.decision, 'deny')
+
+    // 10) 客户端退出撤销未决批准，但不中断无关工作台线程 th_pre
+    const interruptsBeforeExit = interrupts.length
+    c.setPermHandler(() => null)
+    void c.call('session/prompt', { sessionId: sid1, prompt: [{ type: 'text', text: 'CASE_EXIT' }] })
+    await new Promise((r) => setTimeout(r, 50))
+    c.child.stdin.end()
+    await new Promise((r) => setTimeout(r, 150))
+    assert.equal(approvals.find((a) => a.id === 'ap_exit')?.body.decision, 'deny')
+    assert.equal(interrupts.slice(interruptsBeforeExit).some((i) => i.tid === 'th_pre'), false, 'unrelated thread must not be cancelled on client exit')
+    assert.match(c.getStderr(), /\[acp\] starting stdio bridge/)
+  } finally {
+    for (const ch of children) { try { ch.kill() } catch {} }
+    if (mockServer) await new Promise((r) => mockServer.close(r))
+    await rig.close()
+  }
+})

@@ -5834,3 +5834,13 @@ eadFileBytes（K0316 双窗 revision CAS 冲突拒覆盖 + 二进制字节直存
 untime/src/tools/pi-tool-catalog.ts 新增 extractToolPresentation 透传 details/presentation；
 untime/src/delegate/pi-delegate.ts 	ool_execution_end 透传 	oolKind/ilePath（不改消息槽位分支）；shell-source/src/renderer/src/agent/juscite-mapper.ts 修正 
 ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/workspace/client/workspace-client.js 追加 ChangeRunsCard 与 workspace-change-runs 槽位。
+
+## P12-W82 ACP 对外协议服务器（stdio 薄桥到现 thread/turn）（A1046，2026-12-23）
+
+- **@deepseek-ai/dsh-acp `0.2.2-rc.5`（MIT，`Copyright (c) 2026 DeepSeek`）**：
+  - `plugins/dsh-engine/workspace/acp/LICENSE.txt`（原样保留 MIT `LICENSE`）与 `SOURCE.md`。
+  - `plugins/dsh-engine/workspace/acp/content.mjs` ← `src/content.ts`：保留 canonical RFC 4648 base64 图片校验与 MIME 白名单，图片先经 `POST /v1/attachments` 登记得引用再随 turn 传递（不 base64 直塞 prompt）；`audio`/`resource`/`mcp_mount` 具名拒绝。
+  - `plugins/dsh-engine/workspace/acp/stdio.mjs` ← `src/index.ts`、`src/session.ts`、`src/codec.ts`、`src/updates.ts`：剥离 Cordis/AgentLoop 宿主注入，改薄 HTTP/SSE 桥接到现 runtime `/v1/threads`、`/v1/attachments`、`/v1/threads/:id/turns`、`/v1/threads/:id/events`、`interrupt`（`user-stop`）、`/v1/approvals/:id`；`stdout` 仅 JSON-RPC 2.0 NDJSON，诊断仅 `stderr`；默认关闭零监听端口。
+- **hermes-acp-a58c96e（无许可文件）**：仅作行为差异参照（拒绝将 `allow_session` 伪装为永久授权、未知 session 具名 `unknown` 不新建），**未复制任何文件**。
+- **接线修改**：`plugins/dsh-engine/workspace/package.json`（`optionalDependencies` 声明 `@agentclientprotocol/sdk@1.4.0`，因离线宿主闭包拒未安装 `dependencies`；`files` 加 `acp`）、`plugins/dsh-engine/workspace/README.md`（加「ACP 对外协议（默认关闭）」节）、`probes/absorb-P12.suite.mjs`（末尾追加 `section('P12-W82', ...)`）。
+- 未验证边界：离线环境未联网安装外部 `@agentclientprotocol/sdk@1.4.0`（`stdio.mjs` 运行时自动探测，离线走内置等价 JSON-RPC 2.0 NDJSON stdio 适配并向 `stderr` 报 `sdkLoaded=false`）；真实外部 IDE ACP 客户端与真实大模型端到端回合 NOT_RUN。
