@@ -5365,3 +5365,467 @@ print(base64.b64encode(image).decode())`,JSON.stringify([docx,pdf,done.images[0]
     }
   }
 })
+
+// ---------------------------------------------------------------------------
+// P12-W60 专业内容创作（选题/文章/口播/多受众）与静态网站产物显式发布
+// 覆盖 N016（WP9.1/WP9.2/WP9.3）+ N018（WP9.5/WP9.6）+ 2026-12-14 主审改口
+// ---------------------------------------------------------------------------
+section('P12-W60', '专业内容创作（选题/文章/口播/多受众）与静态网站产物显式发布', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync, execFile } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { createRequire } = await import('node:module')
+  const {
+    mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, cpSync, readdirSync, rmSync,
+  } = await import('node:fs')
+  const { join, resolve, dirname, delimiter } = await import('node:path')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const skillsSrc = join(repo, 'packaging/assets-src/skills')
+  const composePy = join(skillsSrc, 'legal-content-studio/scripts/compose.py')
+  const buildSitePy = join(skillsSrc, 'site-publishing/scripts/build_site.py')
+
+  const envKeys = ['JUSCITE_SKILL_ROOTS', 'JUSCITE_NATIVE_SKILL_ROOTS', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_ASSETS_SKILL_ROOT']
+  const savedEnv = new Map(envKeys.map(k => [k, process.env[k]]))
+  const box = mkdtempSync(join(process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes/out'), 'p12w60-'))
+  const userRoot = join(box, 'user-skills')
+  mkdirSync(userRoot, { recursive: true })
+  Object.assign(process.env, {
+    JUSCITE_SKILL_ROOTS: skillsSrc,
+    JUSCITE_NATIVE_SKILL_ROOTS: skillsSrc,
+    JUSCITE_USER_SKILL_ROOT: userRoot,
+    JUSCITE_ASSETS_SKILL_ROOT: skillsSrc,
+  })
+
+  const runPy = (script, args) => spawnSync('py', ['-X', 'utf8', script, ...args], { encoding: 'utf8', windowsHide: true })
+  const runPyAsync = (script, args) => new Promise(resolvePromise => {
+    execFile('py', ['-X', 'utf8', script, ...args], { encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
+      resolvePromise({ status: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout: stdout || '', stderr: stderr || '' })
+    })
+  })
+  const shaFile = p => createHash('sha256').update(readFileSync(p)).digest('hex')
+  const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2mQAAAAASUVORK5CYII=', 'base64')
+
+  let rig
+  let mockServer
+  try {
+    // 1. 两个新技能资产目录与 SOURCE.md 就位，并经现 skills catalog 真实发现
+    for (const name of ['legal-content-studio', 'site-publishing']) {
+      assert.ok(existsSync(join(skillsSrc, name, 'SKILL.md')), `missing SKILL.md for ${name}`)
+      assert.ok(existsSync(join(skillsSrc, name, 'SOURCE.md')), `missing SOURCE.md for ${name}`)
+    }
+    rig = await absorbRig({ prefix: 'p12w60-', plugins: ['skills', 'docs'] })
+    const foundContent = await rig.tool('search_skills', { query: 'legal-content-studio' }, 'juscite.bridge.juscite-skills')
+    const foundSite = await rig.tool('search_skills', { query: 'site-publishing' }, 'juscite.bridge.juscite-skills')
+    assert.ok(JSON.stringify(foundContent).includes('legal-content-studio'), 'catalog must discover legal-content-studio')
+    assert.ok(JSON.stringify(foundSite).includes('site-publishing'), 'catalog must discover site-publishing')
+    const loadedContent = await rig.tool('load_skill', { skill_id: 'legal-content-studio' }, 'juscite.bridge.juscite-skills')
+    const loadedSite = await rig.tool('load_skill', { skill_id: 'site-publishing' }, 'juscite.bridge.juscite-skills')
+    assert.ok(!loadedContent.isError, JSON.stringify(loadedContent))
+    assert.ok(!loadedSite.isError, JSON.stringify(loadedSite))
+    assert.ok(JSON.stringify(loadedContent).includes('isolated_details'), 'loaded legal-content-studio must carry topic template')
+    assert.ok(JSON.stringify(loadedSite).includes('confirm-export'), 'loaded site-publishing must carry explicit export rule')
+
+    // 2. N016 选题两分类（孤立细节 vs 通用问题，各标适用范围不混写）
+    const consultation = {
+      audience: '普通当事人',
+      materials: [{
+        id: 'MAT-CONSULT-01',
+        hasCaseRecord: false,
+        items: [
+          { kind: 'isolated_detail', locator: 'p.1', text: '客户当天微信昵称为小李且口头顺便提到门禁卡消磁' },
+          { kind: 'general_question', locator: 'p.2', text: '试用期解除劳动合同通常应当如何保留通知证据' },
+        ],
+      }],
+    }
+    const consultPath = join(box, 'consultation.json')
+    writeFileSync(consultPath, JSON.stringify(consultation, null, 2), 'utf8')
+    const topicsRes = runPy(composePy, ['topics', '--input', consultPath])
+    assert.equal(topicsRes.status, 0, topicsRes.stderr)
+    const topics = JSON.parse(topicsRes.stdout)
+    assert.equal(topics.isolated_details.length, 1)
+    assert.equal(topics.general_questions.length, 1)
+    assert.notEqual(topics.isolated_details[0].topicId, topics.general_questions[0].topicId)
+    assert.ok(topics.isolated_details[0].scope.includes('个案细节'))
+    assert.ok(topics.general_questions[0].scope.includes('通用问题'))
+    assert.ok(topics.isolated_details[0].audience && topics.general_questions[0].audience)
+
+    // 3. N016 负向：无承办记录尝试写胜诉经历必须被拦
+    const winGuardPath = join(box, 'win-guard.json')
+    writeFileSync(winGuardPath, JSON.stringify({
+      text: '我们团队亲办胜诉过同类案件，帮客户赢下赔款。',
+      materials: [{ id: 'MAT-NO-RECORD', hasCaseRecord: false }],
+    }), 'utf8')
+    const winGuardRes = runPy(composePy, ['guard', '--input', winGuardPath])
+    assert.equal(winGuardRes.status, 1, 'unfounded win claim must be rejected')
+    assert.match(winGuardRes.stderr, /forbidden_win_claim/)
+
+    // 4. N016 文章/口播成稿：引用三元组 + 当事人自述与时间点 + 扩写法条与原逐字稿分列
+    const transcriptFile = join(box, 'synthetic-transcript.json')
+    const transcriptPayload = {
+      id: 'MAT-VIDEO-01',
+      kind: 'video_transcript',
+      hasCaseRecord: false,
+      segments: [
+        { timestamp: '00:00:15', speaker: '当事人自述', text: '我入职时口头约定三个月试用期，没有签书面合同。', mode: '逐字' },
+        { timestamp: '00:01:22', speaker: '当事人自述', text: '第三个月口头通知我不用来了，没有给我书面说明。', mode: '逐字' },
+        { timestamp: '00:02:40', speaker: '律师追问', text: '请核对当时的考勤记录和聊天截屏时间。', mode: '逐字' },
+      ],
+    }
+    writeFileSync(transcriptFile, JSON.stringify(transcriptPayload, null, 2), 'utf8')
+    const transcriptShaBefore = shaFile(transcriptFile)
+
+    const composeInput = {
+      title: '试用期解除证据留痕合成示例',
+      audience: '普通当事人',
+      targetWordCount: 300,
+      materials: [
+        { id: 'MAT-CONSULT-01', hasCaseRecord: false },
+        transcriptPayload,
+        { id: 'MAT-LAW-01', hasCaseRecord: false },
+      ],
+      citations: [
+        { materialId: 'MAT-CONSULT-01', locator: 'p.2', mode: '概括', text: '咨询聚焦试用期解除通知证据留存问题。' },
+      ],
+      expandedCitations: [
+        { materialId: 'MAT-LAW-01', locator: '第21条(合成示例)', mode: '概括', text: '扩写核查：试用期解除须说明理由（待律师核验现行条文）。' },
+      ],
+    }
+    const composeInPath = join(box, 'compose-in.json')
+    const bundlePath = join(box, 'bundle-v1.json')
+    writeFileSync(composeInPath, JSON.stringify(composeInput, null, 2), 'utf8')
+    const composeRes = runPy(composePy, ['compose', '--input', composeInPath, '--output', bundlePath])
+    assert.equal(composeRes.status, 0, composeRes.stderr)
+    const bundleShaBefore = shaFile(bundlePath)
+    const bundle = JSON.parse(readFileSync(bundlePath, 'utf8'))
+
+    assert.equal(bundle.hasCaseRecord, false)
+    assert.ok(!bundle.article.includes('胜诉') && !bundle.oral_script.includes('胜诉'), 'no win claim allowed')
+    for (const draft of [bundle.article, bundle.oral_script]) {
+      assert.ok(draft.includes('当事人自述'), 'self-report label must remain in both drafts')
+      for (const ts of ['00:00:15', '00:01:22', '00:02:40']) {
+        assert.ok(draft.includes(ts), `timestamp ${ts} must remain in both drafts`)
+      }
+      assert.ok(draft.includes('原逐字稿'), 'transcript section must be labeled')
+      assert.ok(draft.includes('扩写法条'), 'expanded citation section must be separated')
+    }
+    assert.ok(bundle.research_notes.includes('研究笔记（正文之外保存）'))
+    assert.equal(bundle.transcript_refs.length, 3)
+    assert.equal(bundle.expanded_refs.length, 1)
+    for (const c of bundle.all_citations) {
+      assert.ok(c.materialId && c.locator && (c.mode === '逐字' || c.mode === '概括'), JSON.stringify(c))
+    }
+
+    // 5. N016 改受众不改引用、不改原视频逐字稿与原稿
+    const rewriteOutPath = join(box, 'bundle-enterprise.json')
+    const rewriteRes = runPy(composePy, ['rewrite', '--input', bundlePath, '--audience', '企业法务', '--output', rewriteOutPath])
+    assert.equal(rewriteRes.status, 0, rewriteRes.stderr)
+    const rewritten = JSON.parse(readFileSync(rewriteOutPath, 'utf8'))
+    assert.equal(rewritten.audience, '企业法务')
+    assert.ok(rewritten.article.includes('企业法务') && rewritten.article.includes('合规控制点') || rewritten.article.includes('合同风控'))
+    assert.deepEqual(rewritten.citations, bundle.citations)
+    assert.deepEqual(rewritten.transcript_refs, bundle.transcript_refs)
+    assert.deepEqual(rewritten.expanded_refs, bundle.expanded_refs)
+    assert.equal(rewritten.rewrite_diff.originalDraftModified, false)
+    assert.equal(rewritten.rewrite_diff.originalTranscriptModified, false)
+    assert.equal(shaFile(bundlePath), bundleShaBefore, 'original draft must not change')
+    assert.equal(shaFile(transcriptFile), transcriptShaBefore, 'original transcript must not change')
+
+    // 6. N016 增节后仅新增/改变引用重列，原引用不重核
+    const beforeDocPath = join(box, 'sections-before.json')
+    const afterDocPath = join(box, 'sections-after.json')
+    writeFileSync(beforeDocPath, JSON.stringify({
+      sections: [{
+        id: 'sec-1',
+        citations: [
+          { materialId: 'MAT-CONSULT-01', locator: 'p.2', mode: '概括', text: '旧引用一', status: 'verified' },
+          { materialId: 'MAT-VIDEO-01', locator: '00:00:15', mode: '逐字', text: '旧引用二', status: 'verified' },
+        ],
+      }],
+    }), 'utf8')
+    writeFileSync(afterDocPath, JSON.stringify({
+      sections: [
+        {
+          id: 'sec-1',
+          citations: [
+            { materialId: 'MAT-CONSULT-01', locator: 'p.2', mode: '概括', text: '旧引用一', status: 'verified' },
+            { materialId: 'MAT-VIDEO-01', locator: '00:00:15', mode: '逐字', text: '旧引用二', status: 'verified' },
+            { materialId: 'MAT-LAW-01', locator: '第21条', mode: '概括', text: '修改新增引用', status: 'verified' },
+          ],
+        },
+        {
+          id: 'sec-2',
+          citations: [
+            { materialId: 'MAT-VIDEO-01', locator: '00:01:22', mode: '逐字', text: '新增章节引用', status: 'verified' },
+          ],
+        },
+      ],
+    }), 'utf8')
+    const diffRes = runPy(composePy, ['diff-citations', '--before', beforeDocPath, '--after', afterDocPath])
+    assert.equal(diffRes.status, 0, diffRes.stderr)
+    const diff = JSON.parse(diffRes.stdout)
+    assert.equal(diff.unchanged_count, 2)
+    assert.equal(diff.relist_count, 2)
+    assert.ok(diff.unchanged_citations.every(c => c.status === 'verified'))
+    assert.ok(diff.relist_citations.every(c => c.status === 'pending'), 'new/changed citations must reset to pending')
+
+    // 7. N016 局部修改后字数/受众约定仍可复查
+    const draftFile = join(box, 'article-local.md')
+    writeFileSync(draftFile, bundle.article, 'utf8')
+    const chk1 = JSON.parse(runPy(composePy, ['check', '--draft', draftFile]).stdout)
+    assert.equal(chk1.audience, '普通当事人')
+    assert.equal(chk1.targetWordCount, 300)
+    writeFileSync(draftFile, bundle.article + '\n补充一段本地人工修改说明用于核对字数变化。\n', 'utf8')
+    const chk2Res = runPy(composePy, ['check', '--draft', draftFile])
+    assert.equal(chk2Res.status, 0, chk2Res.stderr)
+    const chk2 = JSON.parse(chk2Res.stdout)
+    assert.equal(chk2.audience, '普通当事人')
+    assert.equal(chk2.targetWordCount, 300)
+    assert.ok(chk2.actualWordCount > chk1.actualWordCount)
+
+    // 8. N016 复用现 docs DOCX 主链：Agent 修改显示在原件修订侧栏
+    const docxPath = join(box, 'content-draft.docx')
+    const mkDocx = spawnSync('py', ['-X', 'utf8', '-c', `
+import sys
+from zipfile import ZipFile, ZIP_DEFLATED
+ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+with ZipFile(sys.argv[1], 'w', ZIP_DEFLATED) as z:
+  z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  z.writestr('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  z.writestr('word/document.xml', '<w:document xmlns:w="'+ns+'"><w:body><w:p><w:r><w:t>合成初稿待修订表述。</w:t></w:r></w:p><w:sectPr/></w:body></w:document>')
+`, docxPath], { encoding: 'utf8', windowsHide: true })
+    assert.equal(mkDocx.status, 0, mkDocx.stderr)
+    const imported = await rig.api('/docx/import', {
+      filename: 'content-draft.docx',
+      contentBase64: readFileSync(docxPath).toString('base64'),
+    }, 'docs')
+    const docId = imported.document.id
+    const read1 = await rig.tool('docx_read', { document_id: docId }, 'juscite.bridge.juscite-docs')
+    assert.ok(read1.text.includes('待修订表述'))
+    const edited = await rig.tool('docx_edit', {
+      document_id: docId,
+      expected_revision: 1,
+      edits: [{ find: '待修订表述', replace: '已按受众润色表述', reason: 'P12-W60 合成定向修改' }],
+    }, 'juscite.bridge.juscite-docs')
+    assert.equal(edited.status, 'applied')
+    assert.equal(edited.revision, 2)
+    const changes = await rig.api(`/docx/changes?documentId=${docId}`, undefined, 'docs')
+    assert.ok(changes.items.some(it => it.base_revision === 1 && it.revision === 2 && it.before === '待修订' && it.after === '已按受众润色' && it.changeIds.length === 2 && it.callId), JSON.stringify(changes))
+
+    // 9. N018 生成静态站：首页 + 2 栏目 + 2 图片 + 缺执业号待填占位 + 无绝对路径
+    const imgDir = join(box, 'src-images')
+    mkdirSync(imgDir, { recursive: true })
+    const img1 = join(imgDir, 'cover-a.png')
+    const img2 = join(imgDir, 'cover-b.png')
+    writeFileSync(img1, png1x1)
+    writeFileSync(img2, png1x1)
+
+    const siteAlphaDir = join(box, 'site-alpha')
+    const siteBetaDir = join(box, 'site-beta')
+    const siteAlphaCfg = {
+      siteId: 'site-alpha',
+      siteName: '合成律所专栏甲',
+      sections: ['劳动合规', '合同风控'],
+      outputDir: siteAlphaDir,
+      ownerProfile: { lawyerName: '合成律师甲' },
+      articles: [
+        {
+          docId: 'DOC-A1',
+          title: '试用期留痕指引',
+          section: '劳动合规',
+          bodyMd: '## 要点\n\n- 保留书面通知\n- 记录沟通时间\n\n![示意图一](cover-a.png)',
+          images: [{ src: img1, alt: '示意图一', destName: 'cover-a.png' }],
+        },
+        {
+          docId: 'DOC-A2',
+          title: '合同解除清单',
+          section: '合同风控',
+          bodyMd: '正文段落含**加粗重点**。\n\n![示意图二](cover-b.png)',
+          images: [{ src: img2, alt: '示意图二', destName: 'cover-b.png' }],
+        },
+      ],
+    }
+    const cfgAlphaPath = join(box, 'site-alpha.json')
+    writeFileSync(cfgAlphaPath, JSON.stringify(siteAlphaCfg, null, 2), 'utf8')
+    const build1 = runPy(buildSitePy, ['--config', cfgAlphaPath, '--output', siteAlphaDir])
+    assert.equal(build1.status, 0, build1.stderr)
+    const out1 = JSON.parse(build1.stdout)
+    assert.equal(out1.manifest.confirmExport, false)
+    assert.deepEqual(out1.manifest.articles, ['DOC-A1', 'DOC-A2'])
+    const indexHtml = readFileSync(join(siteAlphaDir, 'index.html'), 'utf8')
+    assert.ok(indexHtml.includes('<!-- 待填：执业号 -->'), 'must emit licenseNo placeholder comment')
+    assert.ok(indexHtml.includes('<!-- 待填：业绩 -->'))
+    assert.ok(indexHtml.includes('<!-- 待填：阅读量 -->'))
+    for (const f of ['index.html', 'section-1.html', 'section-2.html']) {
+      const content = readFileSync(join(siteAlphaDir, f), 'utf8')
+      assert.ok(!/(?:src|href)=["'](?:[a-zA-Z]:[\\/]|file:\/\/\/)/.test(content), `${f} must not contain local absolute path`)
+    }
+
+    // 重建带 --confirm-export：产生 .bak 备份 + 显式确认日志
+    const build2 = runPy(buildSitePy, ['--config', cfgAlphaPath, '--output', siteAlphaDir, '--confirm-export'])
+    assert.equal(build2.status, 0, build2.stderr)
+    const out2 = JSON.parse(build2.stdout)
+    assert.equal(out2.manifest.confirmExport, true)
+    assert.ok(existsSync(join(siteAlphaDir, 'index.html.bak')), 'overwrite must create .bak backup')
+    const logLines = readFileSync(join(siteAlphaDir, 'publish-log.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    assert.ok(logLines.some(e => e.action === 'explicit_export_confirmed' && e.confirmedByUser === true))
+
+    // 重启恢复：manifest.json 与产物重开一致
+    const verifyRes = runPy(buildSitePy, ['--verify', '--output', siteAlphaDir])
+    assert.equal(verifyRes.status, 0, verifyRes.stderr)
+    assert.equal(JSON.parse(verifyRes.stdout).ok, true)
+
+    // 10. N018 离线浏览器打开首页/2栏目/图片/手机宽度 + 换目录仍可预览
+    const { chromium } = createRequire(join(repo, '../.tools/package.json'))('playwright-core')
+    const cache = join(process.env.LOCALAPPDATA, 'ms-playwright')
+    const executablePath = existsSync(chromium.executablePath())
+      ? undefined
+      : readdirSync(cache).filter(s => s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s => join(cache, s, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const movedDir = join(box, 'site-alpha-moved')
+    cpSync(siteAlphaDir, movedDir, { recursive: true })
+
+    const browser = await chromium.launch({ headless: true, executablePath })
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+      await page.route('**/*', r => (r.request().url().startsWith('file://') ? r.continue() : r.abort()))
+      const checkSiteDir = async dir => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(pathToFileURL(join(dir, 'index.html')).href)
+        assert.ok((await page.textContent('body')).includes('合成律所专栏甲'))
+        await page.locator('nav a[href="section-1.html"]').click()
+        await page.waitForLoadState('domcontentloaded')
+        assert.ok((await page.textContent('body')).includes('试用期留痕指引'))
+        const imgCheck1 = await page.evaluate(async () => {
+          const imgs = [...document.querySelectorAll('img')]
+          await Promise.all(imgs.map(i => i.decode().catch(() => {})))
+          return imgs.map(i => ({ src: i.getAttribute('src'), w: i.naturalWidth }))
+        })
+        assert.ok(imgCheck1.length >= 1 && imgCheck1.every(i => i.src.startsWith('assets/') && i.w > 0), JSON.stringify(imgCheck1))
+
+        await page.locator('nav a[href="section-2.html"]').click()
+        await page.waitForLoadState('domcontentloaded')
+        assert.ok((await page.textContent('body')).includes('合同解除清单'))
+        const imgCheck2 = await page.evaluate(async () => {
+          const imgs = [...document.querySelectorAll('img')]
+          await Promise.all(imgs.map(i => i.decode().catch(() => {})))
+          return imgs.map(i => ({ src: i.getAttribute('src'), w: i.naturalWidth }))
+        })
+        assert.ok(imgCheck2.length >= 1 && imgCheck2.every(i => i.src.startsWith('assets/') && i.w > 0), JSON.stringify(imgCheck2))
+
+        // 手机宽度检查：无横向溢出
+        await page.setViewportSize({ width: 375, height: 812 })
+        for (const f of ['index.html', 'section-1.html', 'section-2.html']) {
+          await page.goto(pathToFileURL(join(dir, f)).href)
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+          assert.equal(overflow, false, `${f} must not overflow horizontally at 375px`)
+        }
+      }
+      await checkSiteDir(siteAlphaDir)
+      await checkSiteDir(movedDir)
+    } finally {
+      await browser.close()
+    }
+
+    // 11. N018 多站点隔离：只更新指定站点，错站点目录拒绝覆盖
+    const alphaIndexSha = shaFile(join(siteAlphaDir, 'index.html'))
+    const cfgBetaPath = join(box, 'site-beta.json')
+    writeFileSync(cfgBetaPath, JSON.stringify({
+      siteId: 'site-beta',
+      siteName: '合成站点乙',
+      sections: ['栏目乙一'],
+      outputDir: siteBetaDir,
+      articles: [{ docId: 'DOC-B1', title: '乙站文章', section: '栏目乙一', bodyMd: '内容' }],
+    }), 'utf8')
+    assert.equal(runPy(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir]).status, 0)
+    assert.equal(shaFile(join(siteAlphaDir, 'index.html')), alphaIndexSha, 'updating site-beta must not touch site-alpha')
+    const mismatchRes = runPy(buildSitePy, ['--config', cfgBetaPath, '--output', siteAlphaDir])
+    assert.equal(mismatchRes.status, 1)
+    assert.match(mismatchRes.stderr, /site_id_mismatch/)
+    assert.equal(shaFile(join(siteAlphaDir, 'index.html')), alphaIndexSha)
+
+    // 12. N018 失败场景：输出目录不可写 / 缺显式确认 / 离线 / 认证失败 / 非回环阻断 / 合成回环成功回执
+    const notDirFile = join(box, 'not-a-dir')
+    writeFileSync(notDirFile, 'locked', 'utf8')
+    const unwritableRes = runPy(buildSitePy, ['--config', cfgBetaPath, '--output', notDirFile])
+    assert.equal(unwritableRes.status, 1)
+    assert.match(unwritableRes.stderr, /output_not_writable/)
+
+    let hits = 0
+    let mode = 'ok'
+    mockServer = createServer((req, res) => {
+      hits += 1
+      if (mode === 'auth') {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unauthorized' }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ receiptId: 'syn-receipt-1', accepted: true }))
+    })
+    await new Promise(r => mockServer.listen(0, '127.0.0.1', r))
+    const port = mockServer.address().port
+    const pubUrl = `http://127.0.0.1:${port}/publish`
+
+    // 无 --confirm-publish 必须拒绝且零请求
+    const noConfirm = runPy(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir, '--publish-url', pubUrl])
+    assert.equal(noConfirm.status, 1)
+    assert.match(noConfirm.stderr, /explicit_confirm_required/)
+    assert.equal(hits, 0)
+
+    // 非回环外发默认阻断
+    const extBlocked = runPy(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir, '--publish-url', 'https://example.invalid/deploy', '--confirm-publish'])
+    assert.equal(extBlocked.status, 1)
+    assert.match(extBlocked.stderr, /non_loopback_blocked/)
+    assert.equal(hits, 0)
+
+    // 离线端口失败且保留本地文件
+    const deadServer = createServer()
+    await new Promise(r => deadServer.listen(0, '127.0.0.1', r))
+    const deadPort = deadServer.address().port
+    await new Promise(r => deadServer.close(r))
+    const offlineRes = runPy(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir, '--publish-url', `http://127.0.0.1:${deadPort}/publish`, '--confirm-publish'])
+    assert.equal(offlineRes.status, 1)
+    assert.match(offlineRes.stderr, /publish_offline/)
+    assert.ok(existsSync(join(siteBetaDir, 'index.html')) && existsSync(join(siteBetaDir, 'manifest.json')))
+
+    // 认证失败 401 且保留本地文件（异步启动子进程，避免阻塞同进程 mockServer 事件循环）
+    mode = 'auth'
+    const authRes = await runPyAsync(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir, '--publish-url', pubUrl, '--confirm-publish'])
+    assert.equal(authRes.status, 1)
+    assert.match(authRes.stderr, /publish_auth_failed/)
+    assert.ok(existsSync(join(siteBetaDir, 'index.html')) && existsSync(join(siteBetaDir, 'manifest.json')))
+
+    // 合成回环成功回执
+    mode = 'ok'
+    const okPub = await runPyAsync(buildSitePy, ['--config', cfgBetaPath, '--output', siteBetaDir, '--publish-url', pubUrl, '--confirm-publish'])
+    assert.equal(okPub.status, 0, okPub.stderr)
+    const receipt = JSON.parse(readFileSync(join(siteBetaDir, 'publish-receipt.json'), 'utf8'))
+    assert.equal(receipt.ok, true)
+    assert.equal(receipt.confirmedByUser, true)
+    assert.equal(receipt.manifestSha256, shaFile(join(siteBetaDir, 'manifest.json')))
+
+    // 13. 负向静态断言：两新技能资产无供应商部署 SDK / 自动上传 / 定时外发
+    const forbidden = /\b(edgeone|tencentcloud|oss2|boto3|netlify|vercel|cloudflare|cos-js-sdk|qcloud|setInterval)\b/i
+    for (const rel of [
+      'legal-content-studio/SKILL.md',
+      'legal-content-studio/SOURCE.md',
+      'legal-content-studio/scripts/compose.py',
+      'site-publishing/SKILL.md',
+      'site-publishing/SOURCE.md',
+      'site-publishing/scripts/build_site.py',
+    ]) {
+      const content = readFileSync(join(skillsSrc, rel), 'utf8')
+      assert.equal(forbidden.test(content), false, `forbidden SDK/auto-upload token found in ${rel}`)
+    }
+  } finally {
+    if (mockServer) await new Promise(r => mockServer.close(r))
+    try { await rig?.close() } finally {
+      for (const [k, v] of savedEnv) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+      rmSync(box, { recursive: true, force: true })
+    }
+  }
+})
