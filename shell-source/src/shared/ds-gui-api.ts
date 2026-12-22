@@ -345,8 +345,8 @@ export type DsGuiApi = {
   getBundledNotices: () => Promise<{ text: string; source: string }>
   recordSensitiveAction: (action: 'credential-reveal') => Promise<NativeAuditResult>
   getLocalFilePath: (file: File) => string
-  mcpOauthStart(connectorId: string): Promise<unknown>;
-  mcpOauthCancel(connectorId: string): Promise<unknown>;
+  mcpOauthStart(target: string | { serverId: string }): Promise<unknown>;
+  mcpOauthCancel(target: string | { serverId: string }): Promise<unknown>;
   runtimeRequest: (path: string, method?: string, body?: string) => Promise<RuntimeRequestResult>
   /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
    * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */

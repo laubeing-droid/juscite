@@ -30,6 +30,15 @@ export type McpTrustScope = 'user' | 'workspace';
 export type McpToolDiscoveryMode = 'direct' | 'search' | 'auto';
 export type LegalResearchPrimarySource = 'pkulaw' | 'yuandian' | 'wk';
 
+/** P14-W61 (K0204): non-secret OAuth metadata for an MCP server.
+ * Secrets (client_secret, access/refresh tokens, PKCE verifier) NEVER belong
+ * in mcp.json and are stripped by normalizeMcpServer. */
+export interface McpOauthConfig {
+  issuer?: string;
+  clientId?: string;
+  scopes?: string[];
+}
+
 export interface McpServerConfig {
   enabled: boolean;
   transport: McpTransportKind;
@@ -48,6 +57,8 @@ export interface McpServerConfig {
   prewarm?: boolean;
   /** HTTP/SSE 响应体积上限（字节）；未配置或非法值回退默认 2MiB。 */
   maxResponseBytes?: number;
+  /** Optional non-secret OAuth client metadata (whitelist-sanitized). */
+  oauth?: McpOauthConfig;
 }
 
 export interface McpSearchConfig {
@@ -125,6 +136,32 @@ export function normalizeMcpSearch(raw: unknown): McpSearchConfig {
   };
 }
 
+function normalizeMcpOauth(serverId: string, raw: unknown): McpOauthConfig | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: McpOauthConfig = {};
+  if (typeof raw.issuer === 'string' && raw.issuer.trim()) {
+    const trimmed = raw.issuer.trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error(`MCP server ${serverId}: oauth.issuer must be a valid http or https URL`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`MCP server ${serverId}: oauth.issuer must use http or https`);
+    }
+    out.issuer = parsed.href.endsWith('/') ? parsed.href.slice(0, -1) : parsed.href;
+  }
+  if (typeof raw.clientId === 'string' && raw.clientId.trim()) {
+    out.clientId = raw.clientId.trim();
+  }
+  if (Array.isArray(raw.scopes)) {
+    const scopes = [...new Set(raw.scopes.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim()))];
+    if (scopes.length > 0) out.scopes = scopes;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function normalizeMcpServer(serverId: string, raw: unknown): McpServerConfig {
   if (!isRecord(raw)) throw new Error(`MCP server ${serverId}: config must be an object`);
   const transport = raw.transport;
@@ -149,6 +186,7 @@ export function normalizeMcpServer(serverId: string, raw: unknown): McpServerCon
       && !(typeof raw.maxResponseBytes === 'number' && Number.isInteger(raw.maxResponseBytes) && raw.maxResponseBytes > 0)) {
     process.stderr.write(`[mcp] MCP server ${serverId}: invalid maxResponseBytes ${JSON.stringify(raw.maxResponseBytes)} - falling back to the default 2097152 bytes\n`);
   }
+  const oauth = raw.oauth !== undefined ? normalizeMcpOauth(serverId, raw.oauth) : undefined;
   return {
     enabled: raw.enabled !== false,
     transport,
@@ -167,6 +205,7 @@ export function normalizeMcpServer(serverId: string, raw: unknown): McpServerCon
     ...(typeof raw.maxResponseBytes === 'number' && Number.isInteger(raw.maxResponseBytes) && raw.maxResponseBytes > 0
       ? { maxResponseBytes: raw.maxResponseBytes }
       : {}),
+    ...(oauth ? { oauth } : {}),
   };
 }
 

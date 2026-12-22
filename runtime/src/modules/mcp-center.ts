@@ -67,10 +67,19 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
+import { auth as mcpSdkAuth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHost, ModuleHostError, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
+import type { McpServerConfig } from '../mcp/config.js';
+import {
+  McpOauthFlowError,
+  PendingOAuthStateStore,
+  createKeychainOAuthProvider,
+  type KeychainOAuthProviderHandle,
+} from '../mcp/oauth-provider.js';
+import type { McpOauthTransport, McpToolProvider } from '../mcp/provider.js';
 
 export const MCP_CENTER_MODULE_NAME = 'juscite.mcp.center';
 
@@ -769,12 +778,56 @@ async function getCaseSearchReadiness(
 // 模块四件套（Cordis 形状：name / Config / inject / apply）
 // ---------------------------------------------------------------------------
 
+export interface McpOauthActionResult {
+  status: 'connected' | 'needs_auth' | 'pending' | 'cancelled' | 'error';
+  serverId: string;
+  issuer?: string;
+  state?: string;
+  authorizationUrl?: string;
+  redirectUri?: string;
+  error?: string;
+}
+
+export interface McpCenterOauthActions {
+  start(input: { serverId: string; redirectUri?: string; principalId?: string }): Promise<McpOauthActionResult>;
+  callback(input: {
+    serverId: string;
+    state: string;
+    code?: string;
+    issuer?: string;
+    clientId?: string;
+    error?: string;
+    principalId?: string;
+  }): Promise<McpOauthActionResult>;
+  cancel(input: { serverId: string; principalId?: string }): Promise<McpOauthActionResult>;
+  providerFor(serverId: string, server: McpServerConfig, principalId?: string): KeychainOAuthProviderHandle | undefined;
+}
+
 export interface McpCenterModuleHandle {
   module: RuntimeModule;
   store: McpCenterStore;
   setKeychain(fn: McpKeychain | null): void;
   setHealth(fn: McpHealthLookup | null): void;
   setAuditAppend(fn: McpCenterAuditAppend): void;
+  setOauthProvider(fn: McpToolProvider | null): void;
+  oauth: McpCenterOauthActions;
+}
+
+function oauthErrorStatus(code: McpOauthFlowError['code']): number {
+  switch (code) {
+    case 'oauth_timeout':
+      return 408;
+    case 'oauth_state_invalid_or_replayed':
+    case 'oauth_state_mismatch':
+    case 'oauth_issuer_mismatch':
+    case 'oauth_client_mismatch':
+    case 'oauth_denied':
+      return 401;
+    case 'oauth_keychain_unavailable':
+      return 503;
+    default:
+      return 400;
+  }
 }
 
 export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModuleHandle {
@@ -782,6 +835,9 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
   let keychain: McpKeychain | null = null;
   let getHealth: McpHealthLookup | null = null;
   let auditAppend: McpCenterAuditAppend = () => undefined;
+  let mcpProvider: McpToolProvider | null = null;
+  const pendingStates = new PendingOAuthStateStore();
+  const oauthProviders = new Map<string, KeychainOAuthProviderHandle>();
 
   const requireKeychain = (): McpKeychain => {
     if (!keychain) {
@@ -792,6 +848,159 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       );
     }
     return keychain;
+  };
+
+  const oauthScopeKey = (serverId: string, principalId?: string): string =>
+    `${principalId?.trim() || ''}\0${serverId}`;
+
+  const requireOauthServer = (serverId: string): McpServerConfig => {
+    if (!mcpProvider) throw new RuntimeApiError('capability_unavailable', 'MCP provider is not configured', 503);
+    const server = mcpProvider.getConfig().servers[serverId];
+    if (!server) throw new RuntimeApiError('not_found', `未知 MCP 服务：${serverId}`, 404);
+    if (server.transport === 'stdio' || !server.url || !server.oauth?.issuer) {
+      throw new RuntimeApiError('validation_error', `MCP 服务 ${serverId} 未配置 OAuth issuer 或非网络传输`, 400);
+    }
+    return server;
+  };
+
+  const providerFor = (
+    serverId: string,
+    server: McpServerConfig,
+    principalId?: string,
+  ): KeychainOAuthProviderHandle | undefined => {
+    if (!keychain || !server.oauth?.issuer) return undefined;
+    const key = oauthScopeKey(serverId, principalId);
+    const existing = oauthProviders.get(key);
+    if (existing && existing.issuer === server.oauth.issuer.replace(/\/$/, '')) {
+      return existing;
+    }
+    const created = createKeychainOAuthProvider({
+      serverId,
+      issuer: server.oauth.issuer,
+      clientId: server.oauth.clientId,
+      scopes: server.oauth.scopes,
+      keychain,
+      principalId,
+      pendingStates,
+    });
+    oauthProviders.set(key, created);
+    return created;
+  };
+
+  const oauth: McpCenterOauthActions = {
+    providerFor,
+
+    async start({ serverId, redirectUri, principalId }): Promise<McpOauthActionResult> {
+      const secrets = requireKeychain();
+      const server = requireOauthServer(serverId);
+      const issuer = server.oauth!.issuer!;
+      const key = oauthScopeKey(serverId, principalId);
+      const provider = createKeychainOAuthProvider({
+        serverId,
+        issuer,
+        clientId: server.oauth!.clientId,
+        scopes: server.oauth!.scopes,
+        redirectUrl: redirectUri,
+        keychain: secrets,
+        principalId,
+        pendingStates,
+      });
+      oauthProviders.set(key, provider);
+      const flow = await provider.beginFlow(redirectUri);
+      const authResult = await mcpSdkAuth(provider, { serverUrl: server.url! });
+      if (authResult === 'AUTHORIZED') {
+        await provider.cancelFlow();
+        auditAppend({
+          kind: 'mcp.oauth.start',
+          subject: serverId,
+          payload: { status: 'connected', issuer: provider.issuer, ...(principalId ? { actor: principalId } : {}) },
+        });
+        return { status: 'connected', serverId, issuer: provider.issuer };
+      }
+      const authorizationUrl = provider.lastAuthorizationUrl();
+      const active = provider.pendingFlow() ?? flow;
+      auditAppend({
+        kind: 'mcp.oauth.start',
+        subject: serverId,
+        payload: { status: 'pending', issuer: provider.issuer, ...(principalId ? { actor: principalId } : {}) },
+      });
+      return {
+        status: 'pending',
+        serverId,
+        issuer: provider.issuer,
+        state: active.state,
+        ...(authorizationUrl ? { authorizationUrl } : {}),
+        ...(active.redirectUri ? { redirectUri: active.redirectUri } : {}),
+      };
+    },
+
+    async callback({ serverId, state, code, issuer, clientId, error, principalId }): Promise<McpOauthActionResult> {
+      requireKeychain();
+      const server = requireOauthServer(serverId);
+      const key = oauthScopeKey(serverId, principalId);
+      const provider = oauthProviders.get(key) ?? providerFor(serverId, server, principalId);
+      if (!provider) throw new RuntimeApiError('capability_unavailable', 'host.keychain unavailable', 503);
+      try {
+        await provider.consumeCallback({ state, issuer, clientId, error });
+      } catch (err) {
+        await mcpProvider?.clearPendingTransport(serverId, principalId)?.close().catch(() => {});
+        if (err instanceof McpOauthFlowError) {
+          auditAppend({
+            kind: 'mcp.oauth.callback',
+            subject: serverId,
+            payload: { status: 'error', error: err.code, ...(principalId ? { actor: principalId } : {}) },
+          });
+          throw new RuntimeApiError('unauthorized', err.code, oauthErrorStatus(err.code));
+        }
+        throw err;
+      }
+      if (!code || !code.trim()) {
+        await provider.cancelFlow();
+        await mcpProvider?.clearPendingTransport(serverId, principalId)?.close().catch(() => {});
+        throw new RuntimeApiError('validation_error', 'oauth_code_required', 400);
+      }
+      try {
+        const pendingTransport: McpOauthTransport | undefined = mcpProvider?.getPendingTransport(serverId, principalId);
+        if (pendingTransport) {
+          await mcpProvider!.completeOAuth(serverId, code.trim(), principalId);
+        } else {
+          await mcpSdkAuth(provider, { serverUrl: server.url!, authorizationCode: code.trim() });
+        }
+        await provider.invalidateCredentials?.('verifier');
+      } catch (err) {
+        await provider.cancelFlow();
+        auditAppend({
+          kind: 'mcp.oauth.callback',
+          subject: serverId,
+          payload: { status: 'error', error: 'oauth_exchange_failed', ...(principalId ? { actor: principalId } : {}) },
+        });
+        throw new RuntimeApiError('unauthorized', 'oauth_exchange_failed', 401);
+      }
+      auditAppend({
+        kind: 'mcp.oauth.callback',
+        subject: serverId,
+        payload: { status: 'connected', issuer: provider.issuer, ...(principalId ? { actor: principalId } : {}) },
+      });
+      return { status: 'connected', serverId, issuer: provider.issuer };
+    },
+
+    async cancel({ serverId, principalId }): Promise<McpOauthActionResult> {
+      const key = oauthScopeKey(serverId, principalId);
+      const provider = oauthProviders.get(key);
+      if (provider) {
+        await provider.cancelFlow();
+      } else {
+        pendingStates.delete(serverId, principalId);
+      }
+      const pendingTransport = mcpProvider?.clearPendingTransport(serverId, principalId);
+      if (pendingTransport) await pendingTransport.close().catch(() => {});
+      auditAppend({
+        kind: 'mcp.oauth.cancel',
+        subject: serverId,
+        payload: { status: 'cancelled', ...(principalId ? { actor: principalId } : {}) },
+      });
+      return { status: 'cancelled', serverId };
+    },
   };
 
   const module: RuntimeModule = {
@@ -1203,6 +1412,11 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
     setAuditAppend(fn: McpCenterAuditAppend): void {
       auditAppend = fn;
     },
+    setOauthProvider(fn: McpToolProvider | null): void {
+      mcpProvider = fn;
+      fn?.setOauthProviderFactory((serverId, server, principalId) => providerFor(serverId, server, principalId));
+    },
+    oauth,
   };
 }
 
@@ -1220,6 +1434,8 @@ export function mountMcpCenterModule(
   setKeychain(fn: McpKeychain | null): void;
   setHealth(fn: McpHealthLookup | null): void;
   setAuditAppend(fn: McpCenterAuditAppend): void;
+  setOauthProvider(fn: McpToolProvider | null): void;
+  oauth: McpCenterOauthActions;
 } {
   const services = new ServiceRegistry();
   const handle = createMcpCenterModule(deps);
@@ -1235,5 +1451,7 @@ export function mountMcpCenterModule(
     setKeychain: handle.setKeychain,
     setHealth: handle.setHealth,
     setAuditAppend: handle.setAuditAppend,
+    setOauthProvider: handle.setOauthProvider,
+    oauth: handle.oauth,
   };
 }

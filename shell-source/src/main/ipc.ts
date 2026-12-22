@@ -1486,35 +1486,59 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!response.ok) throw Error('oauth_request_failed');
     return JSON.parse(response.body).data;
   };
-  put('mcp-oauth:start',async payload=>{
+  const runtimeOauthPost=async(action:string,body:unknown)=>{
+    const response=await proxy('POST','/v1/runtime/mcp/oauth/'+action)(body) as {ok:boolean;body:string};
+    if (!response.ok) throw Error('oauth_request_failed');
+    const parsed=JSON.parse(response.body);
+    return parsed && typeof parsed==='object' && 'data' in parsed ? parsed.data : parsed;
+  };
+  const parseOauthTarget=(payload:unknown):{kind:'connector';id:string;key:string}|{kind:'server';id:string;key:string}=>{
+    if (payload && typeof payload==='object' && !Array.isArray(payload) && 'serverId' in payload) {
+      const serverId=requireString((payload as Record<string,unknown>).serverId,'serverId');
+      if (!serverId || !serverId.trim()) throw Error('oauth_invalid');
+      return {kind:'server',id:serverId.trim(),key:'server:'+serverId.trim()};
+    }
     const connectorId=requireString(payload,'connectorId');
-    if (oauthWaits.has(connectorId)) throw Error('oauth_busy');
+    return {kind:'connector',id:connectorId,key:connectorId};
+  };
+  put('mcp-oauth:start',async payload=>{
+    const target=parseOauthTarget(payload);
+    if (oauthWaits.has(target.key)) throw Error('oauth_busy');
     const wait=startMcpOauthLoopback();
-    oauthWaits.set(connectorId,wait);
+    oauthWaits.set(target.key,wait);
     let started=false;
     try {
       const handle=await wait;
-      const auth=await connectorPost('authorize',{connectorId,redirectUri:handle.redirectUri});
+      const auth=target.kind==='server'
+        ? await runtimeOauthPost('start',{serverId:target.id,redirectUri:handle.redirectUri})
+        : await connectorPost('authorize',{connectorId:target.id,redirectUri:handle.redirectUri});
       started=true;
       handle.bind(auth.state);
       const url=new URL(auth.authorizationUrl);
-      if (url.protocol!=='https:' || url.searchParams.get('state')!==auth.state) throw Error('oauth_invalid');
+      const isLoopback=url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname);
+      if ((url.protocol!=='https:' && !(target.kind==='server' && isLoopback)) || url.searchParams.get('state')!==auth.state) throw Error('oauth_invalid');
       await shell.openExternal(url.href);
       const {state,code}=await handle.result;
-      await connectorPost('callback',{connectorId,state,code});
+      if (target.kind==='server') await runtimeOauthPost('callback',{serverId:target.id,state,code});
+      else await connectorPost('callback',{connectorId:target.id,state,code});
       return {ok:true};
     } catch(error) {
-      if (started) await connectorPost('cancel',{connectorId});
+      if (started) {
+        if (target.kind==='server') await runtimeOauthPost('cancel',{serverId:target.id});
+        else await connectorPost('cancel',{connectorId:target.id});
+      }
       throw Error(error instanceof Error && ['oauth_timeout','oauth_cancelled'].includes(error.message)?error.message:'oauth_failed');
     } finally {
-      oauthWaits.delete(connectorId);
+      oauthWaits.delete(target.key);
       (await wait).cancel();
     }
   });
   put('mcp-oauth:cancel',async payload=>{
-    const connectorId=requireString(payload,'connectorId'),wait=oauthWaits.get(connectorId);
+    const target=parseOauthTarget(payload);
+    const wait=oauthWaits.get(target.key);
     if (wait) cancelMcpOauthLoopback(await wait);
-    await connectorPost('cancel',{connectorId});
+    if (target.kind==='server') await runtimeOauthPost('cancel',{serverId:target.id});
+    else await connectorPost('cancel',{connectorId:target.id});
     return {ok:true};
   });
 

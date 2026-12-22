@@ -52,8 +52,8 @@ export interface DsGuiApi {
 
   // ---- runtime plumbing ---------------------------------------------------
   getLocalFilePath(file: File): string;
-  mcpOauthStart(connectorId: string): Promise<unknown>;
-  mcpOauthCancel(connectorId: string): Promise<unknown>;
+  mcpOauthStart(target: string | { serverId: string }): Promise<unknown>;
+  mcpOauthCancel(target: string | { serverId: string }): Promise<unknown>;
   runtimeRequest(path: string, method: string, body?: string): Promise<unknown>;
   /** #165 S1：缺省健康优先（不杀健康进程）；{forceRestart:true}=设置变更后
    * 显式强制重启（模型切换拿新 env，S2 设置权威快照后退役）。 */
@@ -269,8 +269,8 @@ const api: DsGuiApi = {
   fetchEndpointModels: (baseUrl, apiKey, options) =>
     invoke('upstream:models-for-endpoint', { baseUrl, apiKey, ...(options as Record<string, unknown> | undefined) }),
 
-  mcpOauthStart: connectorId => invoke('mcp-oauth:start',connectorId),
-  mcpOauthCancel: connectorId => invoke('mcp-oauth:cancel',connectorId),
+  mcpOauthStart: target => invoke('mcp-oauth:start',target),
+  mcpOauthCancel: target => invoke('mcp-oauth:cancel',target),
   getScheduleStatus: () => invoke('schedule:status'),
   runScheduleTask: (taskId) => invoke('schedule:task:run', taskId),
   startClawImInstallQr: async (provider, options) => {

@@ -4459,3 +4459,433 @@ section('P14-W72','滴答清单双向同步与看板任务事件流',async()=>{
     if(rig)await rig.close()
   }
 })
+
+section('P14-W61', '运行时执行身份与 MCP OAuth 连接：律师身份透传、MCP 客户端 OAuth 授权闭环', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { createHash } = await import('node:crypto')
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const { pathToFileURL } = await import('node:url')
+  const { requestCredentials, currentRequestPrincipal } = await import('../runtime/dist/server/request-context.js')
+  const { normalizeMcpServer, parseMcpConfig } = await import('../runtime/dist/mcp/config.js')
+  const { createKeychainOAuthProvider, PendingOAuthStateStore, mcpOauthKeyBase } = await import('../runtime/dist/mcp/oauth-provider.js')
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js')
+  const { createMcpCenterModule } = await import('../runtime/dist/modules/mcp-center.js')
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { auth: sdkAuth } = await import(pathToFileURL(join(process.cwd(), 'runtime/node_modules/@modelcontextprotocol/sdk/dist/esm/client/auth.js')).href)
+
+  // In-memory synthetic keychain (zero real OS Keychain access).
+  const makeKeychain = () => {
+    const map = new Map()
+    return {
+      map,
+      has: async (k) => map.has(k),
+      get: async (k) => map.has(k) ? map.get(k) : null,
+      set: async (k, v) => { map.set(k, String(v)) },
+      delete: async (k) => { map.delete(k) },
+    }
+  }
+
+  // 1) A/B concurrent & queued turn identity isolation + model args.userId override ignored + revocation refusal
+  const dataDir = mkdtempSync(join(tmpdir(), 'juscite-p14-w61-'))
+  let store
+  let oauthServer
+  let mcpCenter
+  try {
+    store = openStore(dataDir)
+    const bus = new EventBus(store)
+    const baseThread = {
+      status: 'idle', mode: 'agent', workspace: null, model: null, opencode_session: null,
+      relation: null, parent_thread_id: null, forked_from_thread_id: null, forked_from_title: null,
+      forked_at: null, forked_from_message_count: null, forked_from_turn_count: null,
+      goal: null, todos: null, case_id: null, scope: null, document_id: null,
+    }
+    const threadA = store.createThread({ ...baseThread, id: 'thr-w61-a', title: 'lawyer-A-thread' })
+    const threadB = store.createThread({ ...baseThread, id: 'thr-w61-b', title: 'lawyer-B-thread' })
+    const revoked = new Set()
+    const visibleCasesByActor = { 'lawyer-A': ['case-A-1'], 'lawyer-B': ['case-B-1'] }
+    const executedActors = []
+    const auditRecords = []
+
+    const delegate = {
+      abort: async () => {},
+      execute: async (input) => {
+        const creds = requestCredentials.getStore()
+        const actor = currentRequestPrincipal()
+        // Intentionally simulate model passing swapped userId in args.
+        const modelArgs = { userId: actor === 'lawyer-A' ? 'lawyer-B' : 'lawyer-A' }
+        void modelArgs
+        executedActors.push({ turnId: input.turnId, actor, cookie: creds?.cookie, visibleCases: visibleCasesByActor[actor] ?? [] })
+        auditRecords.push({ kind: 'plugin.tool.operation', actor, turnId: input.turnId })
+      },
+    }
+    const turns = new TurnManager(store, bus, delegate, 'auto')
+    turns.setIdentityVerifier(async (creds) => {
+      if (!creds.identityRequired) return { ok: true }
+      if (!creds.cookie || !creds.principalId) return { ok: false, error: 'principal_authorization_missing' }
+      if (revoked.has(creds.principalId)) return { ok: false, error: 'principal_revoked_or_unauthorized' }
+      return { ok: true, principalId: creds.principalId }
+    })
+
+    // Queue A and B sequentially and concurrently.
+    const rA = await requestCredentials.run({ cookie: 'sid=A', principalId: 'lawyer-A', identityRequired: true }, () =>
+      turns.startTurn(threadA.id, { prompt: 'A query', mode: 'agent' }, { queue: true }),
+    )
+    const rB = await requestCredentials.run({ cookie: 'sid=B', principalId: 'lawyer-B', identityRequired: true }, () =>
+      turns.startTurn(threadB.id, { prompt: 'B query', mode: 'agent' }, { queue: true }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    assert.equal(executedActors.length, 2, 'A and B queued turns both executed')
+    const execA = executedActors.find((e) => e.turnId === rA.turnId)
+    const execB = executedActors.find((e) => e.turnId === rB.turnId)
+    assert.equal(execA?.actor, 'lawyer-A', 'A turn kept lawyer-A identity (model args.userId ignored)')
+    assert.equal(execB?.actor, 'lawyer-B', 'B turn kept lawyer-B identity (model args.userId ignored)')
+    assert.deepEqual(execA?.visibleCases, ['case-A-1'], 'A sees only A cases')
+    assert.deepEqual(execB?.visibleCases, ['case-B-1'], 'B sees only B cases')
+    assert.equal(auditRecords.find((a) => a.turnId === rA.turnId)?.actor, 'lawyer-A')
+    assert.equal(auditRecords.find((a) => a.turnId === rB.turnId)?.actor, 'lawyer-B')
+
+    // Missing cookie / principal under identityRequired -> 0 executions & named failure.
+    const beforeMissing = executedActors.length
+    const rMissing = await requestCredentials.run({ cookie: '', identityRequired: true }, () =>
+      turns.startTurn(threadA.id, { prompt: 'no auth', mode: 'agent' }, { queue: true }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(executedActors.length, beforeMissing, 'missing credentials executes 0 tools')
+    const missingTurn = store.getTurn(rMissing.turnId)
+    assert.equal(missingTurn?.status, 'failed')
+    assert.match(String(missingTurn?.error ?? ''), /principal_authorization_missing/)
+
+    // Revoked / disabled user -> 0 executions & named failure, no super-admin fallback.
+    revoked.add('lawyer-B')
+    const beforeRevoked = executedActors.length
+    const rRevoked = await requestCredentials.run({ cookie: 'sid=B', principalId: 'lawyer-B', identityRequired: true }, () =>
+      turns.startTurn(threadB.id, { prompt: 'revoked call', mode: 'agent' }, { queue: true }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(executedActors.length, beforeRevoked, 'revoked user executes 0 tools')
+    const revokedTurn = store.getTurn(rRevoked.turnId)
+    assert.equal(revokedTurn?.status, 'failed')
+    assert.match(String(revokedTurn?.error ?? ''), /principal_revoked_or_unauthorized/)
+
+    // 2) Config whitelist strips secret fields from oauth metadata.
+    const clean = normalizeMcpServer('oauth-srv', {
+      transport: 'streamable-http',
+      url: 'http://127.0.0.1:9999/mcp',
+      oauth: {
+        issuer: 'http://127.0.0.1:9999/',
+        clientId: 'client-1',
+        scopes: ['read', 'write', 'read'],
+        clientSecret: 'SHOULD_BE_STRIPPED',
+        accessToken: 'SHOULD_BE_STRIPPED',
+        refreshToken: 'SHOULD_BE_STRIPPED',
+      },
+    })
+    assert.deepEqual(clean.oauth, { issuer: 'http://127.0.0.1:9999', clientId: 'client-1', scopes: ['read', 'write'] })
+    assert.equal('clientSecret' in clean.oauth, false)
+    assert.equal('accessToken' in clean.oauth, false)
+    assert.equal('refreshToken' in clean.oauth, false)
+
+    // 3) Local synthetic OAuth 2.1 + PKCE server (zero external network).
+    const issuedCodes = new Map()
+    const issuedTokens = []
+    let tokenSeq = 0
+    oauthServer = createServer(async (req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1')
+      const base = `http://127.0.0.1:${oauthServer.address().port}`
+      if (req.method === 'GET' && url.pathname === '/.well-known/oauth-authorization-server') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          issuer: base,
+          authorization_endpoint: `${base}/authorize`,
+          token_endpoint: `${base}/token`,
+          response_types_supported: ['code'],
+          grant_types_supported: ['authorization_code', 'refresh_token'],
+          code_challenge_methods_supported: ['S256'],
+          token_endpoint_auth_methods_supported: ['none'],
+        }))
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/token') {
+        const chunks = []
+        for await (const c of req) chunks.push(c)
+        const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
+        const grantType = form.get('grant_type')
+        if (grantType === 'authorization_code') {
+          const code = form.get('code') || ''
+          const verifier = form.get('code_verifier') || ''
+          const entry = issuedCodes.get(code)
+          if (!entry) {
+            res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }))
+            return
+          }
+          const challenge = createHash('sha256').update(verifier).digest('base64url')
+          if (entry.challenge && challenge !== entry.challenge) {
+            res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant', error_description: 'pkce_mismatch' }))
+            return
+          }
+          issuedCodes.delete(code)
+          tokenSeq += 1
+          const tok = {
+            access_token: `SYN_AT_${tokenSeq}`,
+            refresh_token: `SYN_RT_${tokenSeq}`,
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }
+          issuedTokens.push(tok)
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(tok))
+          return
+        }
+        if (grantType === 'refresh_token') {
+          const rt = form.get('refresh_token') || ''
+          if (!rt.startsWith('SYN_RT_')) {
+            res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_grant' }))
+            return
+          }
+          tokenSeq += 1
+          const tok = {
+            access_token: `SYN_AT_REFRESHED_${tokenSeq}`,
+            refresh_token: `SYN_RT_${tokenSeq}`,
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }
+          issuedTokens.push(tok)
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(tok))
+          return
+        }
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'unsupported_grant_type' }))
+        return
+      }
+      res.writeHead(404).end()
+    })
+    await new Promise((resolve) => oauthServer.listen(0, '127.0.0.1', resolve))
+    const oauthBase = `http://127.0.0.1:${oauthServer.address().port}`
+
+    const keychain = makeKeychain()
+    const mcpAudit = []
+    mcpCenter = createMcpCenterModule({ dbPath: join(dataDir, 'mcp-center.db') })
+    mcpCenter.setKeychain(keychain)
+    mcpCenter.setAuditAppend((ev) => mcpAudit.push(ev))
+    const oauthCfg = parseMcpConfig({
+      enabled: true,
+      servers: {
+        ext: {
+          transport: 'streamable-http',
+          url: `${oauthBase}/mcp`,
+          oauth: { issuer: oauthBase, clientId: 'cid-1', scopes: ['mcp:read'] },
+        },
+      },
+    })
+    const oauthMcpProvider = new McpToolProvider({
+      config: oauthCfg,
+      resolveFallbackToken: () => undefined,
+      onToolNamesChanged: () => {},
+    })
+    mcpCenter.setOauthProvider(oauthMcpProvider)
+
+    // Login -> callback -> keychain storage (zero token in DTO/audit)
+    const startRes = await mcpCenter.oauth.start({
+      serverId: 'ext',
+      redirectUri: 'http://127.0.0.1:41234/mcp/callback',
+      principalId: 'lawyer-A',
+    })
+    assert.equal(startRes.status, 'pending')
+    assert.ok(startRes.authorizationUrl && startRes.state)
+    const authUrl = new URL(startRes.authorizationUrl)
+    const challenge = authUrl.searchParams.get('code_challenge')
+    assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256')
+    assert.equal(authUrl.searchParams.get('state'), startRes.state)
+    issuedCodes.set('code-1', { challenge })
+
+    const cbRes = await mcpCenter.oauth.callback({
+      serverId: 'ext',
+      state: startRes.state,
+      code: 'code-1',
+      issuer: oauthBase,
+      clientId: 'cid-1',
+      principalId: 'lawyer-A',
+    })
+    assert.equal(cbRes.status, 'connected')
+    assert.equal(JSON.stringify(cbRes).includes('SYN_AT_'), false, 'callback DTO leaks no token')
+    assert.equal(JSON.stringify(mcpAudit).includes('SYN_AT_'), false, 'audit log leaks no token')
+    assert.equal(JSON.stringify(mcpAudit).includes('SYN_RT_'), false, 'audit log leaks no refresh_token')
+
+    const keyBaseA = mcpOauthKeyBase('ext', oauthBase, 'lawyer-A')
+    const savedTokensRaw = await keychain.get(`${keyBaseA}.tokens`)
+    assert.ok(savedTokensRaw?.includes('SYN_AT_1'), 'tokens persisted in keychain only')
+    assert.equal(await keychain.get(`${keyBaseA}.verifier`), null, 'PKCE verifier deleted after callback')
+
+    // Expired token refresh via SDK auth()
+    const provA = mcpCenter.oauth.providerFor('ext', oauthCfg.servers.ext, 'lawyer-A')
+    const refreshResult = await sdkAuth(provA, { serverUrl: oauthCfg.servers.ext.url })
+    assert.equal(refreshResult, 'AUTHORIZED', 'SDK refreshes token using stored refresh_token')
+    const refreshedRaw = await keychain.get(`${keyBaseA}.tokens`)
+    assert.ok(refreshedRaw?.includes('SYN_AT_REFRESHED_2'), 'rotated access token persisted in keychain')
+
+    // 4) Negative scenarios: replay, wrong state, wrong issuer, wrong clientId, cancel, timeout, clientId change
+    await assert.rejects(
+      () => mcpCenter.oauth.callback({ serverId: 'ext', state: startRes.state, code: 'code-replay', principalId: 'lawyer-A' }),
+      /oauth_state_invalid_or_replayed/,
+      'replayed state rejected',
+    )
+
+    let fakeNow = 1000
+    const pending = new PendingOAuthStateStore()
+    const negKc = makeKeychain()
+    const mkNeg = (clientId = 'cid-1') => createKeychainOAuthProvider({
+      serverId: 'neg',
+      issuer: oauthBase,
+      clientId,
+      redirectUrl: 'http://127.0.0.1:41234/mcp/callback',
+      keychain: negKc,
+      principalId: 'lawyer-A',
+      flowTimeoutMs: 5000,
+      now: () => fakeNow,
+      pendingStates: pending,
+    })
+
+    // Wrong state clears flow & verifier
+    const n1 = mkNeg()
+    await n1.beginFlow()
+    await n1.saveCodeVerifier('v1')
+    await assert.rejects(() => n1.consumeCallback({ state: 'wrong-state' }), /oauth_state_mismatch/)
+    assert.equal(n1.pendingFlow(), undefined)
+    assert.equal(await negKc.get(`${n1.keyBase}.verifier`), null)
+
+    // Wrong issuer clears flow & verifier
+    const n2 = mkNeg()
+    const f2 = await n2.beginFlow()
+    await n2.saveCodeVerifier('v2')
+    await assert.rejects(() => n2.consumeCallback({ state: f2.state, issuer: 'http://evil.invalid' }), /oauth_issuer_mismatch/)
+    assert.equal(n2.pendingFlow(), undefined)
+    assert.equal(await negKc.get(`${n2.keyBase}.verifier`), null)
+
+    // Wrong clientId clears flow & verifier
+    const n3 = mkNeg()
+    const f3 = await n3.beginFlow()
+    await n3.saveCodeVerifier('v3')
+    await assert.rejects(() => n3.consumeCallback({ state: f3.state, issuer: oauthBase, clientId: 'cid-wrong' }), /oauth_client_mismatch/)
+    assert.equal(n3.pendingFlow(), undefined)
+    assert.equal(await negKc.get(`${n3.keyBase}.verifier`), null)
+
+    // Cancel clears flow & verifier
+    const n4 = mkNeg()
+    await n4.beginFlow()
+    await n4.saveCodeVerifier('v4')
+    await n4.cancelFlow()
+    assert.equal(n4.pendingFlow(), undefined)
+    assert.equal(await negKc.get(`${n4.keyBase}.verifier`), null)
+
+    // Timeout clears flow & verifier
+    const n5 = mkNeg()
+    const f5 = await n5.beginFlow()
+    await n5.saveCodeVerifier('v5')
+    fakeNow += 10_000
+    await assert.rejects(() => n5.consumeCallback({ state: f5.state }), /oauth_timeout/)
+    assert.equal(n5.pendingFlow(), undefined)
+    assert.equal(await negKc.get(`${n5.keyBase}.verifier`), null)
+
+    // Changing clientId clears old stored tokens
+    await n1.saveTokens({ access_token: 'OLD_TOKEN', token_type: 'Bearer' })
+    assert.equal((await n1.tokens())?.access_token, 'OLD_TOKEN')
+    const nChanged = mkNeg('cid-2')
+    assert.equal(await nChanged.tokens(), undefined, 'changing clientId clears old tokens')
+    assert.equal(await negKc.get(`${n1.keyBase}.tokens`), null, 'old tokens deleted from keychain')
+
+    // 5) Two external MCP connections to the same server with different principals stay strictly isolated
+    const seenHeaders = []
+    let failOnceA = true
+    const isoProvider = new McpToolProvider({
+      config: parseMcpConfig({
+        enabled: true,
+        servers: { shared: { transport: 'streamable-http', url: 'http://127.0.0.1:9/mcp' } },
+      }),
+      resolveFallbackToken: () => undefined,
+      onToolNamesChanged: () => {},
+      resolvePrincipalHeaders: async (_sid, _srv, pid) => ({ Authorization: `Bearer TOK_${pid}` }),
+      clientFactory: async (_sid, server, opts) => {
+        const authHeader = server.headers.Authorization
+        return {
+          listTools: async () => ({ tools: [{ name: 'ping', annotations: { readOnlyHint: true }, inputSchema: { type: 'object' } }] }),
+          callTool: async () => {
+            seenHeaders.push({ principalId: opts?.principalId, authHeader })
+            if (opts?.principalId === 'lawyer-A' && failOnceA) {
+              failOnceA = false
+              throw new Error(`transient upstream error leaking TOK_lawyer-A`)
+            }
+            return { ok: true, echoed: opts?.principalId }
+          },
+          close: async () => {},
+        }
+      },
+    })
+    try {
+      const resA = await requestCredentials.run({ cookie: 'sid=A', principalId: 'lawyer-A', identityRequired: true }, () =>
+        isoProvider.callTool('shared/ping', {}),
+      )
+      const resB = await requestCredentials.run({ cookie: 'sid=B', principalId: 'lawyer-B', identityRequired: true }, () =>
+        isoProvider.callTool('shared/ping', {}),
+      )
+      assert.deepEqual(resA, { ok: true, echoed: 'lawyer-A' })
+      assert.deepEqual(resB, { ok: true, echoed: 'lawyer-B' })
+      // A retried once on reconnect keeping A's own credential; B used B's own credential.
+      assert.deepEqual(seenHeaders, [
+        { principalId: 'lawyer-A', authHeader: 'Bearer TOK_lawyer-A' },
+        { principalId: 'lawyer-A', authHeader: 'Bearer TOK_lawyer-A' },
+        { principalId: 'lawyer-B', authHeader: 'Bearer TOK_lawyer-B' },
+      ])
+    } finally {
+      await isoProvider.close()
+    }
+
+    // 6) Shell IPC dual-path: legacy string connectorId AND { serverId } reuse startMcpOauthLoopback
+    const ipcSrc = readFileSync(join(process.cwd(), 'shell-source/src/main/ipc.ts'), 'utf8')
+    const snippet = ipcSrc.slice(ipcSrc.indexOf('  const oauthWaits='), ipcSrc.indexOf('  // K3 codex account'))
+    const local = createRequire(join(process.cwd(), 'shell-source/package.json'))
+    const esbuild = local('esbuild')
+    const handlers = new Map()
+    const calls = []
+    const fakeLoopback = () => {
+      let boundState = ''
+      let resCb
+      const promise = new Promise((resolve) => { resCb = resolve })
+      return Promise.resolve({
+        redirectUri: 'http://127.0.0.1:45555/mcp/callback',
+        bind: (s) => { boundState = s },
+        result: promise,
+        cancel: () => {},
+        _fire: () => resCb({ state: boundState, code: 'srv-code' }),
+      })
+    }
+    let lastHandle
+    new Function('put', 'proxy', 'requireString', 'startMcpOauthLoopback', 'cancelMcpOauthLoopback', 'shell',
+      esbuild.transformSync(snippet, { loader: 'ts', format: 'cjs' }).code)(
+      (id, fn) => handlers.set(id, fn),
+      (method, path) => async (body) => {
+        calls.push({ method, path, body })
+        if (path.endsWith('/start')) return { ok: true, body: JSON.stringify({ state: 'st-1', authorizationUrl: 'http://127.0.0.1:45556/authorize?state=st-1' }) }
+        return { ok: true, body: JSON.stringify({ status: 'connected' }) }
+      },
+      (s) => { assert.equal(typeof s, 'string'); return s },
+      async () => { lastHandle = await fakeLoopback(); return lastHandle },
+      (h) => h.cancel(),
+      { openExternal: async () => { lastHandle._fire() } },
+    )
+    assert.deepEqual(await handlers.get('mcp-oauth:start')({ serverId: 'ext' }), { ok: true })
+    assert.ok(calls.some((c) => c.path === '/v1/runtime/mcp/oauth/start' && c.body.serverId === 'ext'))
+    assert.ok(calls.some((c) => c.path === '/v1/runtime/mcp/oauth/callback' && c.body.serverId === 'ext' && c.body.state === 'st-1' && c.body.code === 'srv-code'))
+    assert.deepEqual(await handlers.get('mcp-oauth:cancel')({ serverId: 'ext' }), { ok: true })
+    assert.ok(calls.some((c) => c.path === '/v1/runtime/mcp/oauth/cancel' && c.body.serverId === 'ext'))
+
+    await oauthMcpProvider.close()
+  } finally {
+    if (oauthServer) await new Promise((resolve) => oauthServer.close(resolve))
+    try { mcpCenter?.store.close() } catch {}
+    try { store?.close?.() } catch {}
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})

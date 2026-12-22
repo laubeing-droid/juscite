@@ -381,6 +381,8 @@ export interface DshPluginHostOptions {
     timeoutMs?: number;
     signal?: AbortSignal;
   }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }>;
+  /** P14-W61 (A1035): optional live principal revocation check executed immediately before plugin tool dispatch. */
+  assertIdentity?: () => Promise<string | undefined>;
   logger?: { info(msg: string): void; warn(msg: string): void; error(msg: string, err?: unknown): void };
 }
 
@@ -391,7 +393,7 @@ const TIMED_PENDING_NOTICE =
   'No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will arrive as a normal user-input resolution on this thread (Juscite A7 face, no answer_to_pending_question channel). Do not treat this as permission.';
 
 export class DshPluginHost {
-  private toolAudit?: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw' } }) => void;
+  private toolAudit?: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw'; actor?: string } }) => void;
   private readonly opts: DshPluginHostOptions;
   private readonly services: ServiceRegistry;
   private sharedDocuments?: object;
@@ -575,6 +577,13 @@ export class DshPluginHost {
     for (const [pluginId] of this.activeCtx) {
       const decl = this.host.toolsOf(pluginId).find((t) => t.name === toolName);
       if (decl) {
+        // P14-W61 (A1035): audit actor comes strictly from verified ALS principalId, never from model args (e.g. args.userId).
+        const creds = requestCredentials.getStore();
+        const actor = creds?.principalId;
+        if (creds?.identityRequired && !actor) {
+          this.toolAudit?.({ kind: 'plugin.tool.operation', threadId: jctx.threadId, subject: pluginId, payload: { tool: decl.name, phase: 'threw' } });
+          throw new RuntimeApiError('unauthorized', 'principal_identity_required: 缺少有效律师身份，拒绝执行工具', 401);
+        }
         let result: unknown;
         try {
           result = await decl.run(args, jctx);
@@ -582,10 +591,20 @@ export class DshPluginHost {
             throw new DshBridgeError('bridge_plugin_failed', `tool ${toolName} (${pluginId}) returned a non-object result`);
           }
         } catch (error) {
-          this.toolAudit?.({ kind: 'plugin.tool.operation', threadId: jctx.threadId, subject: pluginId, payload: { tool: decl.name, phase: 'threw' } });
+          this.toolAudit?.({
+            kind: 'plugin.tool.operation',
+            threadId: jctx.threadId,
+            subject: pluginId,
+            payload: { tool: decl.name, phase: 'threw', ...(actor ? { actor } : {}) },
+          });
           throw error;
         }
-        this.toolAudit?.({ kind: 'plugin.tool.operation', threadId: jctx.threadId, subject: pluginId, payload: { tool: decl.name, phase: 'returned' } });
+        this.toolAudit?.({
+          kind: 'plugin.tool.operation',
+          threadId: jctx.threadId,
+          subject: pluginId,
+          payload: { tool: decl.name, phase: 'returned', ...(actor ? { actor } : {}) },
+        });
         return { module: pluginId, result: result as Record<string, unknown> };
       }
     }
@@ -1095,6 +1114,11 @@ export class DshPluginHost {
       }
       assertCallAlive('dispatch');
       assertToolApprovalOwner(this.opts.store, this.opts.approvalPolicy, { ...approvalInput, turnId: turn.id });
+      const activeCreds = requestCredentials.getStore();
+      if (activeCreds?.identityRequired && !activeCreds.principalId) {
+        throw new RuntimeApiError('unauthorized', 'principal_identity_required: 缺少有效律师身份，拒绝执行工具', 401);
+      }
+      if (this.opts.assertIdentity) await this.opts.assertIdentity();
       jctx.assertAdmission?.();
       const result = await definition.execute(args, exec);
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {

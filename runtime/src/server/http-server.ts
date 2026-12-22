@@ -13,7 +13,7 @@ import { initSseResponse, writeSseEvent } from './sse.js';
 import { EventBus } from './events.js';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { requestCredentials } from './request-context.js';
+import { requestCredentials, currentRequestPrincipal, type RequestCredentials } from './request-context.js';
 import { toContractThread, toContractTurn, type Store } from '../store/db.js';
 import { RuntimeApiError, type RuntimeInfoResponse } from '../contract/types.js';
 import { STATUS_OF_CODE } from '../contract/types.js';
@@ -129,7 +129,10 @@ export interface RuntimeContext {
   bindPersonalisation?: (read: () => import('../modules/mike-personalisation/preferences.js').Personalisation) => void;
   modelConcurrencyProbe?: (count: number, signal: AbortSignal) => Promise<import('../delegate/model-probe.js').ModelProbeResult>;
   /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
-  authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
+  authorizeRequest?: (
+    request: IncomingMessage,
+    bindIdentity?: (identity: { principalId?: string; identityRequired?: boolean }) => void,
+  ) => Promise<Response | undefined>;
   shareDelegate?: (request: IncomingMessage, url: URL) => Promise<Response | undefined>;
   teamDelegate?: (request: IncomingMessage, url: URL) => Promise<Response>;
   config: ServerConfig;
@@ -234,7 +237,7 @@ export interface RuntimeContext {
  * 类型上不 import 宿主内部——server↔host 互相只认结构，同 DshClientBundleEntry
  * 既有姿态）。 */
 export interface DshPluginApiFace {
-  setToolAudit?(append: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw' } }) => void): void;
+  setToolAudit?(append: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw'; actor?: string } }) => void): void;
   auditResponse?(pluginId: string, outcome: 'ok' | 'error'): void;
   /** G2 connection 柜台 exact Fetch 路由分派查询。 */
   connectionResolve(pathname: string):
@@ -838,6 +841,45 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     settingsMounted.setKeychain(effectiveCtx.hostKeychain);
     mcpCenterMounted.setKeychain(effectiveCtx.hostKeychain);
   }
+  // P14-W61 (K0204): attach mcpProvider to mcp-center OAuth orchestrator and register
+  // the three named runtime OAuth routes on the SAME HTTP listener (no second server).
+  mcpCenterMounted.setOauthProvider(effectiveCtx.mcpProvider ?? null);
+  router.post('/v1/runtime/mcp/oauth/start', async (_req, _m, body: any) => {
+    const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+    if (!serverId) throw new RuntimeApiError('validation_error', 'oauth/start requires serverId', 400);
+    const redirectUri = typeof body?.redirectUri === 'string' && body.redirectUri.trim() ? body.redirectUri.trim() : undefined;
+    return mcpCenterMounted.oauth.start({
+      serverId,
+      redirectUri,
+      principalId: currentRequestPrincipal(),
+    });
+  });
+  router.post('/v1/runtime/mcp/oauth/callback', async (_req, _m, body: any) => {
+    const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+    const state = typeof body?.state === 'string' ? body.state : '';
+    if (!serverId) throw new RuntimeApiError('validation_error', 'oauth/callback requires serverId', 400);
+    const code = typeof body?.code === 'string' ? body.code : undefined;
+    const issuer = typeof body?.issuer === 'string' && body.issuer.trim() ? body.issuer.trim() : undefined;
+    const clientId = typeof body?.clientId === 'string' && body.clientId.trim() ? body.clientId.trim() : undefined;
+    const error = typeof body?.error === 'string' && body.error.trim() ? body.error.trim() : undefined;
+    return mcpCenterMounted.oauth.callback({
+      serverId,
+      state,
+      code,
+      issuer,
+      clientId,
+      error,
+      principalId: currentRequestPrincipal(),
+    });
+  });
+  router.post('/v1/runtime/mcp/oauth/cancel', async (_req, _m, body: any) => {
+    const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
+    if (!serverId) throw new RuntimeApiError('validation_error', 'oauth/cancel requires serverId', 400);
+    return mcpCenterMounted.oauth.cancel({
+      serverId,
+      principalId: currentRequestPrincipal(),
+    });
+  });
 
   // 批5-01（issue #8，2026-11-21）：zcode 三件吸收的两个新模块——期限规则引擎
   // （M09 具名缺口补位：14 JC 槽位+S 前缀补位预设，RULE_MAPPED 才算、冻结态具名
@@ -1043,11 +1085,24 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     if (shared) { await sendDshPluginResponse(res, shared); return; }
   }
 
+  let verifiedIdentity: { principalId?: string; identityRequired?: boolean } | undefined;
   if (ctx.authorizeRequest && isAuthorized(ctx, req.headers)) {
-    const denial = await ctx.authorizeRequest(req);
+    const denial = await ctx.authorizeRequest(req, (identity) => { verifiedIdentity = identity; });
     if (denial) { await sendDshPluginResponse(res, denial); return; }
   }
 
+  const baseCreds = requestCredentials.getStore() ?? { cookie: req.headers.cookie || '' };
+  const effectiveCreds: RequestCredentials = verifiedIdentity
+    ? {
+        cookie: baseCreds.cookie,
+        ...(verifiedIdentity.principalId ? { principalId: verifiedIdentity.principalId } : {}),
+        identityRequired: Boolean(verifiedIdentity.identityRequired ?? verifiedIdentity.principalId),
+      }
+    : baseCreds;
+
+  // Run the authorized remainder of the request inside an immutable ALS store carrying
+  // the verified principalId (never mutating the parent frame or accepting model args).
+  await requestCredentials.run(effectiveCreds, async () => {
   // SSE endpoint (takes over the response; must run before generic auth flow
   // uses its own auth semantics identical to the generic one)
   const sseMatch = SSE_RE.exec(url.pathname);
@@ -1156,6 +1211,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     }
     sendJson(res, 500, { code: 'internal_error', message: String(err?.message ?? err) });
   }
+  });
 }
 
 function handleSse(

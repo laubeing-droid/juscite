@@ -18,7 +18,7 @@ import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
 import type { DocumentTurnContext, GuiPlanTurnContext, StartTurnResponse, TurnClassification, TurnItem, TurnRecord, TurnRequestMetadata, TurnThinkingLevel } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
-import { requestCredentials } from '../server/request-context.js';
+import { requestCredentials, type RequestCredentials } from '../server/request-context.js';
 import type { DelegateTurnInput, TurnBudget, TurnDelegate } from './types.js';
 import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
 import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
@@ -104,7 +104,13 @@ export class TurnManager {
   private readonly dispatching = new Set<string>();
   /** steer 幂等：每回合最近一次追加载荷摘要（重复追加返回幂等回执不再入队）。 */
   private readonly steerDigests = new Map<string, string>();
-  private readonly queuedCookies = new Map<string, string>();
+  private readonly queuedCookies = new Map<string, RequestCredentials>();
+  /** P14-W61 (A1035): optional live authorization verifier (checks revocation/disabled user before queued/running turn execution). */
+  private identityVerifier?: (creds: RequestCredentials) => Promise<{ ok: true; principalId?: string } | { ok: false; error: string }>;
+
+  setIdentityVerifier(fn: TurnManager['identityVerifier']): void {
+    this.identityVerifier = fn;
+  }
 
   constructor(
     private store: Store,
@@ -348,13 +354,22 @@ export class TurnManager {
       // （多窗口/tab/SSE 侧排队输入即时可见），turn_started 留给 FIFO 领取时刻。
       this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
       if (turn.status === 'queued') {
-        const cookie = requestCredentials.getStore()?.cookie || '';
-        this.queuedCookies.set(turn.id, cookie);
+        const current = requestCredentials.getStore();
+        const creds: RequestCredentials = current
+          ? {
+              cookie: current.cookie || '',
+              ...(current.principalId ? { principalId: current.principalId } : {}),
+              ...(current.identityRequired !== undefined ? { identityRequired: current.identityRequired } : {}),
+            }
+          : { cookie: '' };
+        this.queuedCookies.set(turn.id, creds);
         // Explicit continuation may also authorize the restored FIFO prefix;
         // unrelated recovered queues remain dormant until their owner acts.
-        if (!this.store.runningTurnOfThread(threadId)) {
+        // P14-W61 (A1035): under identity mode, a new request must NEVER inherit
+        // or overwrite another request's queued turn credentials.
+        if (!creds.identityRequired && !this.store.runningTurnOfThread(threadId)) {
           for (const queued of this.store.pendingTurnsOfThread(threadId)) {
-            if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, cookie);
+            if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, creds);
           }
         }
         queueMicrotask(() => this.dispatchNextQueued());
@@ -485,9 +500,14 @@ export class TurnManager {
         };
         const ac = new AbortController();
         this.aborts.set(next.id, ac);
-        const cookie = this.queuedCookies.get(next.id) || '';
+        const creds = this.queuedCookies.get(next.id);
         this.queuedCookies.delete(next.id);
-        void requestCredentials.run({ cookie }, () => this.runTurn(next, params, ac, userItem.quoted)).finally(() => this.aborts.delete(next.id));
+        if (!creds || (creds.identityRequired && (!creds.cookie || !creds.principalId))) {
+          this.aborts.delete(next.id);
+          this.finishTurn(next.id, 'failed', 'principal_authorization_missing: 身份模式下排队回合缺少原发起授权');
+          continue;
+        }
+        void requestCredentials.run(creds, () => this.runTurn(next, params, ac, userItem.quoted)).finally(() => this.aborts.delete(next.id));
         // runTurn reserves the slot synchronously; continue across threads.
       } finally {
         this.dispatching.delete(threadId);
@@ -704,6 +724,21 @@ export class TurnManager {
         createItem,
         signal,
       } as DelegateTurnInput & { thinkingLevel?: TurnThinkingLevel };
+      // P14-W61 (A1035): verify live principal authorization/revocation BEFORE
+      // invoking the delegate (0 tool executions and named failure if revoked/disabled/missing).
+      const activeCreds = requestCredentials.getStore();
+      if (activeCreds?.identityRequired && (!activeCreds.cookie || !activeCreds.principalId)) {
+        throw new RuntimeApiError('unauthorized', 'principal_authorization_missing: 缺少有效律师身份，拒绝执行回合', 401);
+      }
+      if (this.identityVerifier) {
+        const verdict = await this.identityVerifier(activeCreds ?? { cookie: '' });
+        if (!verdict.ok) {
+          throw new RuntimeApiError('unauthorized', verdict.error || 'principal_revoked_or_unauthorized', 401);
+        }
+        if (activeCreds?.principalId && verdict.principalId && activeCreds.principalId !== verdict.principalId) {
+          throw new RuntimeApiError('unauthorized', 'principal_identity_mismatch', 401);
+        }
+      }
       const run = this.delegate.execute(delegateInput);
       run.catch(() => {}); // the race may already be lost to a guardrail - keep the loser handled
       await Promise.race([run, tripGuard.guardFailure]);

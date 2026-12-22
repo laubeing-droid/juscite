@@ -47,10 +47,12 @@
 import { createHash } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { McpCapabilityConfig, McpServerConfig } from './config.js';
+import { currentRequestPrincipal } from '../server/request-context.js';
 import {
   createPkulawConnectionCandidates,
   mcpServerSecretValues,
@@ -113,7 +115,20 @@ export interface McpClientLike {
   close(): Promise<void>;
 }
 
-export type McpClientFactory = (serverId: string, server: McpServerConfig) => Promise<McpClientLike>;
+export interface McpOauthTransport {
+  finishAuth(authorizationCode: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export type McpClientFactory = (
+  serverId: string,
+  server: McpServerConfig,
+  options?: {
+    principalId?: string;
+    authProvider?: OAuthClientProvider;
+    onTransport?: (transport: McpOauthTransport) => void;
+  },
+) => Promise<McpClientLike>;
 
 export type McpServerStatus = 'connecting' | 'connected' | 'error' | 'disabled' | 'deferred';
 
@@ -169,6 +184,8 @@ export interface McpCatalogSnapshot {
 interface ConnectedState {
   lastCalls?: Map<string, { outcome?: 'success' | 'error' | 'cancelled' }>;
   serverId: string;
+  /** P14-W61 (A1035): present only for per-principal isolated external MCP connections. */
+  principalId?: string;
   candidates: McpServerConfig[];
   activeCandidateIndex: number;
   server: McpServerConfig;
@@ -219,6 +236,14 @@ export interface McpProviderOptions {
    * point; the receiver (server/tool-catalog.ts ToolCatalogMonitor) recomputes
    * the whole-catalog fingerprint and emits tool_catalog_changed. */
   onCatalogChanged?: (info: McpCatalogChangeInfo) => void;
+  /** P14-W61 (K0204): optional SDK OAuthClientProvider factory bound to (serverId, server, principalId?). */
+  oauthProviderFactory?: (serverId: string, server: McpServerConfig, principalId?: string) => OAuthClientProvider | undefined;
+  /** P14-W61 (A1035): optional per-principal credential headers lookup for shared external MCP servers. */
+  resolvePrincipalHeaders?: (
+    serverId: string,
+    server: McpServerConfig,
+    principalId: string,
+  ) => Promise<Record<string, string> | undefined> | Record<string, string> | undefined;
 }
 
 /** Network transports share the 30s boot budget; stdio gets 60s (npx-style
@@ -413,17 +438,29 @@ export function boundedMcpFetch(limitBytes: number, baseFetch: typeof fetch = fe
   }) as typeof fetch;
 }
 
-function fetchWithHeaders(headers: Record<string, string>, maxResponseBytes?: number): typeof fetch {
+function fetchWithHeaders(
+  headers: Record<string, string>,
+  maxResponseBytes?: number,
+  preserveCallerAuth: boolean = false,
+): typeof fetch {
   const limit = maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
   const headerFetch = ((input: any, init?: RequestInit) => {
     const merged = new Headers(init?.headers);
-    for (const [key, value] of Object.entries(headers)) merged.set(key, value);
+    const hasCallerAuth = preserveCallerAuth && merged.has('authorization');
+    for (const [key, value] of Object.entries(headers)) {
+      if (hasCallerAuth && key.toLowerCase() === 'authorization') continue;
+      merged.set(key, value);
+    }
     return fetch(input, { ...init, headers: merged });
   }) as typeof fetch;
   return boundedMcpFetch(limit, headerFetch);
 }
 
-async function createTransport(serverId:string, server: McpServerConfig): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
+async function createTransport(
+  serverId: string,
+  server: McpServerConfig,
+  authProvider?: OAuthClientProvider,
+): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
   const limit = server.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
   switch (server.transport) {
     case 'stdio': {
@@ -454,17 +491,21 @@ async function createTransport(serverId:string, server: McpServerConfig): Promis
     }
     case 'sse': {
       const { SSEClientTransport } = await import('@modelcontextprotocol/sdk/client/sse.js');
-      const boundedFetch = fetchWithHeaders(server.headers, limit);
+      const boundedFetch = fetchWithHeaders(server.headers, limit, Boolean(authProvider));
       return new SSEClientTransport(new URL(server.url ?? ''), {
+        ...(authProvider ? { authProvider } : {}),
         requestInit: { headers: server.headers },
-        eventSourceInit: { fetch: boundedFetch },
+        // SDK sse.d.ts: setting eventSourceInit prevents automatic Authorization
+        // attachment when authProvider is supplied; omit it under OAuth mode.
+        ...(authProvider ? {} : { eventSourceInit: { fetch: boundedFetch } }),
         fetch: boundedFetch,
       });
     }
     case 'streamable-http': {
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-      const boundedFetch = fetchWithHeaders(server.headers, limit);
+      const boundedFetch = fetchWithHeaders(server.headers, limit, Boolean(authProvider));
       return new StreamableHTTPClientTransport(new URL(server.url ?? ''), {
+        ...(authProvider ? { authProvider } : {}),
         requestInit: { headers: server.headers },
         fetch: boundedFetch,
       });
@@ -473,7 +514,16 @@ async function createTransport(serverId:string, server: McpServerConfig): Promis
 }
 
 /** Default factory: official SDK Client over the configured transport. */
-export async function createSdkMcpClient(serverId: string, server: McpServerConfig, beforeConnect?: (client: McpClientLike) => void, signal?: AbortSignal): Promise<McpClientLike> {
+export async function createSdkMcpClient(
+  serverId: string,
+  server: McpServerConfig,
+  beforeConnect?: (client: McpClientLike) => void,
+  signal?: AbortSignal,
+  options?: {
+    authProvider?: OAuthClientProvider;
+    onTransport?: (transport: McpOauthTransport) => void;
+  },
+): Promise<McpClientLike> {
   signal?.throwIfAborted();
   const deadline = Date.now() + server.timeoutMs;
   const timeoutError = () => new Error(`MCP server ${serverId}: startup timed out after ${server.timeoutMs}ms`);
@@ -490,8 +540,11 @@ export async function createSdkMcpClient(serverId: string, server: McpServerConf
   try {
     const { Client } = await wait(import('@modelcontextprotocol/sdk/client/index.js'));
     checkDeadline();
-    const transport = await wait(createTransport(serverId, server));
+    const transport = await wait(createTransport(serverId, server, options?.authProvider));
     checkDeadline();
+    if (options?.authProvider && 'finishAuth' in transport && typeof transport.finishAuth === 'function') {
+      options.onTransport?.(transport as McpOauthTransport);
+    }
     const client = new Client({ name: `juscite-${serverId}`, version: '0.1.0' });
     // SDK initialization failure calls close without awaiting it. Both that
     // path and provider shutdown must await the same actual transport cleanup.
@@ -574,7 +627,7 @@ function redactMcpPayload(value: unknown, servers: readonly McpServerConfig[]): 
   return visit(value);
 }
 
-export async function closeMcpClient(client: McpClientLike | undefined): Promise<void> {
+export async function closeMcpClient(client: { close(): Promise<void> } | undefined): Promise<void> {
   try {
     await client?.close();
   } catch {
@@ -621,6 +674,13 @@ export class McpToolProvider {
   private assertOutbound?: McpOutboundGate;
 
   private readonly states = new Map<string, ConnectedState>();
+  /** P14-W61 (A1035): isolated per-principal client states keyed by `<principalId>\0<serverId>`.
+   * Never populated in single-user mode (zero behavior change). */
+  private readonly principalStates = new Map<string, ConnectedState>();
+  private readonly pendingTransports = new Map<string, McpOauthTransport>();
+  private readonly principalConnects = new Map<string, Promise<ConnectedState>>();
+  private oauthProviderFactory?: McpProviderOptions['oauthProviderFactory'];
+  private resolvePrincipalHeaders?: McpProviderOptions['resolvePrincipalHeaders'];
   private readonly diagnostics = new Map<string, McpServerDiagnostic>();
   private records: McpCatalogRecord[] = [];
   private initPromise?: Promise<void>;
@@ -646,7 +706,9 @@ export class McpToolProvider {
 
   constructor(options: McpProviderOptions) {
     this.config = options.config;
-    this.clientFactory = options.clientFactory ?? (async (serverId, server) => {
+    this.oauthProviderFactory = options.oauthProviderFactory;
+    this.resolvePrincipalHeaders = options.resolvePrincipalHeaders;
+    this.clientFactory = options.clientFactory ?? (async (serverId, server, factoryOpts) => {
       let connecting: McpClientLike | undefined;
       try {
         return await createSdkMcpClient(serverId, server, (client) => {
@@ -654,7 +716,7 @@ export class McpToolProvider {
           this.gateOutbound(serverId, server.transport);
           connecting = client;
           this.connectingClients.add(client);
-        }, this.lifecycle.signal);
+        }, this.lifecycle.signal, factoryOpts);
       } catch (error) {
         if (connecting) this.connectingClients.delete(connecting);
         throw error;
@@ -695,6 +757,66 @@ export class McpToolProvider {
 
   getConfig(): McpCapabilityConfig {
     return this.config;
+  }
+
+  /** P14-W61 (K0204): two-stage wiring for OAuth provider factory (e.g. bound to host.keychain). */
+  setOauthProviderFactory(fn: McpProviderOptions['oauthProviderFactory']): void {
+    this.oauthProviderFactory = fn;
+  }
+
+  /** P14-W61 (A1035): two-stage wiring for per-principal credential headers. */
+  setResolvePrincipalHeaders(fn: McpProviderOptions['resolvePrincipalHeaders']): void {
+    this.resolvePrincipalHeaders = fn;
+  }
+
+  private identityScopeKey(serverId: string, principalId?: string): string {
+    return `${principalId?.trim() || ''}\0${serverId}`;
+  }
+
+  /** Expose the pending network transport (SSE/streamable-http) so the OAuth callback can call `finishAuth(code)`. */
+  getPendingTransport(serverId: string, principalId?: string): McpOauthTransport | undefined {
+    return this.pendingTransports.get(this.identityScopeKey(serverId, principalId));
+  }
+
+  registerPendingTransport(serverId: string, transport: McpOauthTransport, principalId?: string): void {
+    this.pendingTransports.set(this.identityScopeKey(serverId, principalId), transport);
+  }
+
+  clearPendingTransport(serverId: string, principalId?: string): McpOauthTransport | undefined {
+    const key = this.identityScopeKey(serverId, principalId);
+    const existing = this.pendingTransports.get(key);
+    this.pendingTransports.delete(key);
+    return existing;
+  }
+
+  /** Finish OAuth on the pending transport and reconnect for the exact same (principalId, serverId). */
+  async completeOAuth(serverId: string, authorizationCode: string, principalId?: string): Promise<void> {
+    const key = this.identityScopeKey(serverId, principalId);
+    const transport = this.pendingTransports.get(key);
+    this.pendingTransports.delete(key);
+    if (!transport) throw new Error(`MCP server ${serverId}: no pending OAuth transport`);
+    try {
+      await transport.finishAuth(authorizationCode);
+    } finally {
+      await closeMcpClient(transport);
+    }
+    const server = this.config.servers[serverId];
+    if (!server || !server.enabled) return;
+    if (principalId && principalId.trim()) {
+      const old = this.principalStates.get(key);
+      if (old) {
+        this.principalStates.delete(key);
+        await closeMcpClient(old.client);
+      }
+      await this.ensurePrincipalConnected(serverId, principalId.trim());
+    } else {
+      const old = this.states.get(serverId);
+      if (old) {
+        this.states.delete(serverId);
+        await closeMcpClient(old.client);
+      }
+      await this.ensureServerConnected(serverId);
+    }
   }
 
   /** M21 离线闸两段式回接（law-library setIsOffline 同款：装配段在 airplane
@@ -763,7 +885,79 @@ export class McpToolProvider {
     const all: McpServerConfig[] = [];
     for (const server of Object.values(this.config.servers)) all.push(server);
     for (const state of this.states.values()) all.push(...state.candidates);
+    for (const state of this.principalStates.values()) all.push(...state.candidates);
     return all;
+  }
+
+  private usesPrincipalIsolation(serverId: string, server: McpServerConfig, principalId?: string): boolean {
+    if (!principalId || !principalId.trim()) return false;
+    const key = this.identityScopeKey(serverId, principalId);
+    if (this.principalStates.has(key)) return true;
+    if (this.resolvePrincipalHeaders) return true;
+    if (server.oauth && this.oauthProviderFactory) return true;
+    return false;
+  }
+
+  private async ensurePrincipalConnected(serverId: string, principalId: string): Promise<ConnectedState> {
+    if (this.closing) throw new Error('MCP provider is closing');
+    const server = this.config.servers[serverId];
+    if (!server || !server.enabled) throw new Error(`MCP server ${serverId} is disabled`);
+    const key = this.identityScopeKey(serverId, principalId);
+    const existing = this.principalStates.get(key);
+    if (existing) return existing;
+    const inFlight = this.principalConnects.get(key);
+    if (inFlight) return inFlight;
+    const connect = (async () => {
+      const extraHeaders = this.resolvePrincipalHeaders
+        ? await this.resolvePrincipalHeaders(serverId, server, principalId)
+        : undefined;
+      const mergedServer: McpServerConfig = extraHeaders
+        ? { ...server, headers: { ...server.headers, ...extraHeaders } }
+        : server;
+      const candidate = serverWithStartupTimeout(mergedServer, MCP_STARTUP_TIMEOUT_MS);
+      const authProvider = mergedServer.oauth && this.oauthProviderFactory
+        ? this.oauthProviderFactory(serverId, mergedServer, principalId)
+        : undefined;
+      this.gateOutbound(serverId, candidate.transport);
+      let client: McpClientLike | undefined;
+      try {
+        client = await this.clientFactory(serverId, candidate, {
+          principalId,
+          ...(authProvider ? { authProvider } : {}),
+          onTransport: (transport) => {
+            this.pendingTransports.set(key, transport);
+          },
+        });
+        this.pendingTransports.delete(key);
+        if (this.closing || !server.enabled) {
+          await closeMcpClient(client);
+          throw new Error('MCP provider is closing');
+        }
+        const listed = await listAllTools(client, candidate.timeoutMs);
+        const state: ConnectedState = {
+          serverId,
+          principalId,
+          candidates: [candidate],
+          activeCandidateIndex: 0,
+          server: candidate,
+          client,
+          listed,
+          catalogFingerprint: catalogFingerprint(listed.map((tool) => tool.name)),
+          lastConnectedAt: this.nowIso(),
+          generation: 1,
+          inFlight: new Set(),
+        };
+        this.principalStates.set(key, state);
+        return state;
+      } catch (error) {
+        await closeMcpClient(client);
+        throw redactedMcpError(error, [candidate, ...this.candidateSecrets()]);
+      }
+    })().finally(() => {
+      this.principalConnects.delete(key);
+    });
+    this.principalConnects.set(key, connect);
+    return connect;
   }
 
   /** 批7-10 懒连接：该 server 是否退出预热白名单（显式 prewarm:false）。 */
@@ -824,9 +1018,19 @@ export class McpToolProvider {
       const candidate = serverWithStartupTimeout(candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
       let client: McpClientLike | undefined;
       try {
+        const authProvider = candidate.oauth && this.oauthProviderFactory
+          ? this.oauthProviderFactory(serverId, candidate)
+          : undefined;
+        const transportKey = this.identityScopeKey(serverId);
         // M21 O4：建连出站过闸（离线 → 闭链 policy_blocked → 诊断具名收敛）
         this.gateOutbound(serverId, candidate.transport);
-        client = await this.clientFactory(serverId, candidate);
+        client = await this.clientFactory(serverId, candidate, {
+          ...(authProvider ? { authProvider } : {}),
+          onTransport: (transport) => {
+            this.pendingTransports.set(transportKey, transport);
+          },
+        });
+        this.pendingTransports.delete(transportKey);
         if (this.closing || !server.enabled) { await closeMcpClient(client); return; }
         this.connectingClients.add(client);
         const listed = await listAllTools(client, candidate.timeoutMs);
@@ -1172,9 +1376,26 @@ export class McpToolProvider {
   async callTool(
     toolId: string,
     args: Record<string, unknown>,
-    options: { signal?: AbortSignal; timeoutMs?: number; imaGeneration?:string } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number; imaGeneration?: string; principalId?: string } = {},
   ): Promise<unknown> {
     if (this.closing) throw new Error('MCP provider is closing');
+    const principalId = options.principalId?.trim() || currentRequestPrincipal();
+    // P14-W61 (A1035): when a verified principalId is present and the server
+    // requires per-user isolation, use a dedicated client bound to that principal
+    // (never mutating headers on a shared client across identities).
+    const slash = toolId.indexOf('/');
+    const targetServerId = slash > 0 ? toolId.slice(0, slash) : undefined;
+    const targetServer = targetServerId ? this.config.servers[targetServerId] : undefined;
+    if (principalId && targetServerId && targetServer && this.usesPrincipalIsolation(targetServerId, targetServer, principalId)) {
+      if (!targetServer.enabled) throw new Error(`MCP server ${targetServerId} is disabled`);
+      const pState = await this.ensurePrincipalConnected(targetServerId, principalId);
+      const toolName = toolId.slice(slash + 1);
+      const pRecord = this.recordsFor(pState).find((r) => r.toolId === toolId || r.toolName === toolName);
+      if (!pRecord) throw new Error(`unknown MCP tool: ${toolId}`);
+      const servers = [...pState.candidates, ...this.candidateSecrets()];
+      const timeout = options.timeoutMs ?? pState.server.timeoutMs;
+      return this.callToolOnce(pState, pRecord, args, options, servers, timeout);
+    }
     // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server 时按需建连后复解析
     // （具名 toolId，零猜测）；非懒 server 的未知记录沿既有具名错误原样。
     const record = await this.ensureToolRecord(toolId);
@@ -1270,16 +1491,19 @@ export class McpToolProvider {
    * （真实或未知终态二选一，绝无记录地悬挂/掐断）。
    */
   private async reconnect(state: ConnectedState): Promise<McpClientLike> {
-    const inFlightReconnect = this.reconnectsInFlight.get(state.serverId);
+    const flightKey = this.identityScopeKey(state.serverId, state.principalId);
+    const inFlightReconnect = this.reconnectsInFlight.get(flightKey);
     if (inFlightReconnect) return inFlightReconnect;
     const attempt = this.reconnectOnce(state).finally(() => {
-      this.reconnectsInFlight.delete(state.serverId);
+      this.reconnectsInFlight.delete(flightKey);
     });
-    this.reconnectsInFlight.set(state.serverId, attempt);
+    this.reconnectsInFlight.set(flightKey, attempt);
     return attempt;
   }
 
   private async reconnectOnce(state: ConnectedState): Promise<McpClientLike> {
+    const stateMap = state.principalId ? this.principalStates : this.states;
+    const stateKey = state.principalId ? this.identityScopeKey(state.serverId, state.principalId) : state.serverId;
     // 有界排水：旧代在途（写/读）等待其真实终态，最多一个 timeout 周期。
     if (state.inFlight.size > 0) {
       await Promise.race([
@@ -1304,11 +1528,22 @@ export class McpToolProvider {
       const candidate = serverWithStartupTimeout(state.candidates[index]!, MCP_STARTUP_TIMEOUT_MS);
       let client: McpClientLike | undefined;
       try {
+        const authProvider = candidate.oauth && this.oauthProviderFactory
+          ? this.oauthProviderFactory(state.serverId, candidate, state.principalId)
+          : undefined;
+        const transportKey = this.identityScopeKey(state.serverId, state.principalId);
         // M21 O4：重连建连出站过闸（离线 → 全候选具名拒绝，零重连放行）
         this.gateOutbound(state.serverId, candidate.transport);
-        client = await this.clientFactory(state.serverId, candidate);
+        client = await this.clientFactory(state.serverId, candidate, {
+          ...(state.principalId ? { principalId: state.principalId } : {}),
+          ...(authProvider ? { authProvider } : {}),
+          onTransport: (transport) => {
+            this.pendingTransports.set(transportKey, transport);
+          },
+        });
+        this.pendingTransports.delete(transportKey);
         this.connectingClients.add(client);
-        if (this.closing || !this.states.has(state.serverId)) throw new Error('MCP server stopped');
+        if (this.closing || !stateMap.has(stateKey)) throw new Error('MCP server stopped');
         state.server = candidate;
         state.activeCandidateIndex = index;
         state.client = client;
@@ -1317,24 +1552,26 @@ export class McpToolProvider {
         state.lastConnectedAt = this.nowIso();
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);
-        if (this.closing || !this.states.has(state.serverId)) throw new Error('MCP server stopped');
+        if (this.closing || !stateMap.has(stateKey)) throw new Error('MCP server stopped');
         state.listed = listed;
-        const previousRecordFingerprint = catalogFingerprint(this.records.map((record) => record.toolId));
-        this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
-        this.publishCatalogNames();
-        // B7 工具目录变更: only a re-list that actually reshaped the records
-        // fires (unchanged re-lists stay silent - the monitor dedupes anyway)
-        if (previousRecordFingerprint !== catalogFingerprint(this.records.map((record) => record.toolId))) {
-          this.onCatalogChanged?.({ reason: 'reconnect', serverId: state.serverId });
+        if (!state.principalId) {
+          const previousRecordFingerprint = catalogFingerprint(this.records.map((record) => record.toolId));
+          this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
+          this.publishCatalogNames();
+          // B7 工具目录变更: only a re-list that actually reshaped the records
+          // fires (unchanged re-lists stay silent - the monitor dedupes anyway)
+          if (previousRecordFingerprint !== catalogFingerprint(this.records.map((record) => record.toolId))) {
+            this.onCatalogChanged?.({ reason: 'reconnect', serverId: state.serverId });
+          }
+          this.diagnostics.set(state.serverId, {
+            ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+            available: true,
+            status: 'connected',
+            toolCount: listed.length,
+            catalogFingerprint: catalogFingerprint(listed.map((tool) => tool.name)),
+            lastConnectedAt: state.lastConnectedAt,
+          });
         }
-        this.diagnostics.set(state.serverId, {
-          ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
-          available: true,
-          status: 'connected',
-          toolCount: listed.length,
-          catalogFingerprint: catalogFingerprint(listed.map((tool) => tool.name)),
-          lastConnectedAt: state.lastConnectedAt,
-        });
         return client;
       } catch (error) {
         await closeMcpClient(client);
@@ -1343,18 +1580,20 @@ export class McpToolProvider {
         if (client) this.connectingClients.delete(client);
       }
     }
-    if (!this.states.has(state.serverId)) throw new Error('MCP server stopped');
+    if (!stateMap.has(stateKey)) throw new Error('MCP server stopped');
     const safeError = redactMcpErrorMessage(
       lastError ?? new Error(`MCP server ${state.serverId}: all connection candidates failed`),
       [...state.candidates, ...this.candidateSecrets()],
     );
-    this.lastProviderError = safeError;
-    this.diagnostics.set(state.serverId, {
-      ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
-      available: false,
-      status: 'error',
-      lastError: safeError,
-    });
+    if (!state.principalId) {
+      this.lastProviderError = safeError;
+      this.diagnostics.set(state.serverId, {
+        ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+        available: false,
+        status: 'error',
+        lastError: safeError,
+      });
+    }
     throw redactedMcpError(lastError ?? new Error(safeError), [...state.candidates, ...this.candidateSecrets()]);
   }
 
@@ -1364,27 +1603,44 @@ export class McpToolProvider {
     server.enabled = false;
     const state = this.states.get(serverId);
     this.states.delete(serverId);
+    const matchingPrincipalKeys = [...this.principalStates.keys()].filter((k) => k.endsWith(`\0${serverId}`));
+    const matchingPrincipalClients = matchingPrincipalKeys.map((k) => this.principalStates.get(k)!.client);
+    for (const k of matchingPrincipalKeys) this.principalStates.delete(k);
+    for (const k of [...this.pendingTransports.keys()]) {
+      if (k.endsWith(`\0${serverId}`)) {
+        await closeMcpClient(this.pendingTransports.get(k));
+        this.pendingTransports.delete(k);
+      }
+    }
     this.records = this.records.filter(record => record.serverId !== serverId);
     this.diagnostics.set(serverId, { id: serverId, transport: server.transport, trustScope: server.trustScope,
       enabled: false, status: 'disabled', available: false, toolCount: 0 });
     this.publishCatalogNames();
     this.onCatalogChanged?.({ reason: 'refresh', serverId });
-    const reconnect = this.reconnectsInFlight.get(serverId);
+    const reconnect = this.reconnectsInFlight.get(this.identityScopeKey(serverId));
     if (reconnect) {
       // Reconnect owns the old client and closes a replacement if the state
       // has already been detached. Wait for that cleanup before confirming.
       const [attempt] = await Promise.allSettled([reconnect]);
       if (attempt.status === 'fulfilled') await attempt.value.close();
     } else if (state) await state.client.close();
+    await Promise.all(matchingPrincipalClients.map(closeMcpClient));
     await this.lazyConnects.get(serverId);
   }
 
   async close(): Promise<void> {
     this.closing = true;
     this.lifecycle.abort(new Error('MCP provider is closing'));
-    const clients = new Set([...this.connectingClients, ...[...this.states.values()].map(state => state.client)]);
+    const clients = new Set([
+      ...this.connectingClients,
+      ...[...this.states.values()].map(state => state.client),
+      ...[...this.principalStates.values()].map(state => state.client),
+      ...this.pendingTransports.values(),
+    ]);
     await Promise.all([...clients].map(closeMcpClient));
     this.states.clear();
+    this.principalStates.clear();
+    this.pendingTransports.clear();
   }
 }
 

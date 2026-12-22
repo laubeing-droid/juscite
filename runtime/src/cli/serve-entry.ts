@@ -18,6 +18,7 @@ import { createHttpServer, shareDelegateFor, teamDelegateFor, teamMemberCaseRout
 import { HostCredentialStore } from '../credentials/host-credential-store.js';
 import { createAuthInteractionService } from '../credentials/auth-interaction-service.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
+import { requestCredentials, type RequestCredentials } from '../server/request-context.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
 import { ALLOWED_TOOL_NAMES, LEGAL_TOOL_NAMES, externalToolNames, registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
@@ -329,6 +330,7 @@ function main(): void {
   let piBundle: ReturnType<typeof createPiModels> | undefined;
   let readPersonalisation: (() => import('../modules/mike-personalisation/preferences.js').Personalisation) | undefined;
   let piDelegate: PiDelegate | undefined;
+  const assertIdentityRef: { current?: () => Promise<string | undefined> } = {};
   let mcpFace: McpFaceMonitor | undefined;
   let mcpProvider: McpToolProvider | undefined;
   // A8 子代理委派 (ROADMAP B7): constructed below (after TurnManager) and
@@ -507,6 +509,7 @@ function main(): void {
         personalisation: () => readPersonalisation?.(),
         ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
         ...(decisionProfile ? { decisionProfile } : {}),
+        assertIdentity: () => assertIdentityRef.current ? assertIdentityRef.current() : Promise.resolve(undefined),
       },
       store,
     );
@@ -663,8 +666,54 @@ function main(): void {
   // P01-W05（A0591）：出站运输层 gate 的卸载柄（重装先卸旧；进程退出还原
   // globalThis.fetch，订阅/controller 不跨装配泄漏）。
   let uninstallFetchGate: (() => void) | undefined;
+  // P14-W61 (A1035): shared live authorization verifier for turn-manager, pi-delegate,
+  // and dsh-host. Single-account mode (no account.json) returns ok:true with no principalId.
+  // Identity-enforced mode requires an active authenticated session and matching principalId.
+  const verifyLiveCredentials = async (
+    creds: RequestCredentials,
+  ): Promise<{ ok: true; principalId?: string } | { ok: false; error: string }> => {
+    const route = dshHostRef.current?.connectionFetchResolve('/api/juscite-workspace/access/authorize');
+    if (!route) {
+      try {
+        lstatSync(join(dataDir, 'access-protection', 'account.json'));
+        return { ok: false, error: 'access_protection_unavailable' };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ok: true };
+        return { ok: false, error: 'access_protection_unavailable' };
+      }
+    }
+    const response = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/authorize', {
+      headers: { cookie: creds.cookie || '' },
+    }));
+    if (!(response instanceof Response)) return { ok: false, error: 'access_protection_unavailable' };
+    if (!response.ok) return { ok: false, error: 'principal_revoked_or_unauthorized' };
+    const state = await response.json() as { ok?: boolean; enabled?: boolean; authenticated?: boolean; principalId?: string };
+    if (state.ok !== true) return { ok: false, error: 'principal_revoked_or_unauthorized' };
+    if (state.enabled !== true) return { ok: true };
+    const principalId = typeof state.principalId === 'string' && state.principalId.trim() ? state.principalId.trim() : undefined;
+    if (state.authenticated !== true || !principalId) {
+      return { ok: false, error: 'principal_revoked_or_unauthorized' };
+    }
+    if (creds.principalId && creds.principalId !== principalId) {
+      return { ok: false, error: 'principal_identity_mismatch' };
+    }
+    return { ok: true, principalId };
+  };
+  const assertLiveIdentity = async (): Promise<string | undefined> => {
+    const creds = requestCredentials.getStore();
+    if (!creds) return undefined;
+    if (!creds.identityRequired && !creds.principalId) return undefined;
+    const verdict = await verifyLiveCredentials(creds);
+    if (!verdict.ok) {
+      throw new Error(`principal_unauthorized: ${verdict.error}`);
+    }
+    return verdict.principalId;
+  };
+  assertIdentityRef.current = assertLiveIdentity;
+  turns.setIdentityVerifier(verifyLiveCredentials);
   const dshHost = new DshPluginHost({
     assertOutbound: (domain) => assertPluginOutbound(domain),
+    assertIdentity: assertLiveIdentity,
     ...(hostKeychain ? { keychain: hostKeychain } : {}),
     // P03-W06：复用现有 TurnManager 注入 docs 独占文书会话宿主入口。
     documentTurns: turns,
@@ -714,7 +763,7 @@ function main(): void {
     shareDelegate: process.env.JUSCITE_SHARING_ENABLED === '1'
       ? shareDelegateFor(path => dshHostRef.current?.connectionFetchResolve(path)) : undefined,
     teamDelegate: teamDelegateFor(path => dshHostRef.current?.connectionFetchResolve(path)),
-    authorizeRequest: async request => {
+    authorizeRequest: async (request, bindIdentity) => {
       const path = new URL(request.url || '/', 'http://127.0.0.1').pathname;
       if (path.startsWith('/v1/') && request.headers['x-api-key'] !== undefined)
         return Response.json({ ok: false, code: 'team_key_scope' }, { status: 403 });
@@ -741,13 +790,27 @@ function main(): void {
       }));
       if (!(response instanceof Response)) return unavailable();
       if (!response.ok) return response;
-      const state = await response.json() as { ok?: boolean; localOwner?: boolean; teamRole?: string };
+      const state = await response.json() as {
+        ok?: boolean;
+        enabled?: boolean;
+        authenticated?: boolean;
+        principalId?: string;
+        localOwner?: boolean;
+        teamRole?: string;
+      };
       const readCatalog = state.teamRole === 'admin' && request.method === 'GET' && path === '/v1/runtime/models';
-      if (state.localOwner === false && !readCatalog && !teamMemberCaseRoute(request.method, path)
+      const isMcpOauthRoute = request.method === 'POST' && /^\/v1\/runtime\/mcp\/oauth\/(start|callback|cancel)$/.test(path);
+      if (state.localOwner === false && !readCatalog && !isMcpOauthRoute && !teamMemberCaseRoute(request.method, path)
           && !/^\/v1\/dsh\/plugin-api\/api\/juscite-workspace\/connectors\/(list|detail|audit|register|authorize|cancel|callback|remove|call|approve|reject)$/.test(path)
           && !path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/team/'))
         return Response.json({ ok: false, code: 'team_resource_not_available' }, { status: 403 });
-      return state.ok === true ? undefined : unavailable();
+      if (state.ok !== true) return unavailable();
+      const principalId = typeof state.principalId === 'string' && state.principalId.trim() ? state.principalId.trim() : undefined;
+      bindIdentity?.({
+        ...(principalId ? { principalId } : {}),
+        identityRequired: state.enabled === true,
+      });
+      return undefined;
     },
     config,
     store,

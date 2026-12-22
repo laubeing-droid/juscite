@@ -61,6 +61,7 @@ import { RuntimeApiError } from '../contract/types.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
+import { requestCredentials } from '../server/request-context.js';
 
 // ---------------------------------------------------------------------------
 // A0921 tool-argument redaction (persisted/SSE projection face only).
@@ -891,6 +892,8 @@ export class PiDelegate implements TurnDelegate {
       decisionProfile?: DecisionProfile;
       /** 探针注入缝：原生分类请求的 fetch 实现（缺省 globalThis.fetch 并经出站闸）。 */
       decisionFetch?: typeof fetch;
+      /** P14-W61 (A1035): optional live principal revocation check executed right before any tool call. */
+      assertIdentity?: () => Promise<string | undefined>;
     } = {},
     /** #165 S4.2 ⑧：持久正本读取面（Juscite store）——投影恢复/压缩边界重写
      * 的数据源。旧 ThreadSessions（旧 kernel session 读写）随旧核清退。 */
@@ -1937,7 +1940,25 @@ export class PiDelegate implements TurnDelegate {
       execute: async (toolCallId, params, signal) => {
         const reused = storm.reuse(toolCallId);
         if (reused) return reused;
-        const result = await decl.execute(toolCallId, params as Record<string, unknown>, signal ? AbortSignal.any([turnSignal, signal]) : turnSignal);
+        // P14-W61 (A1035): check live principal identity/revocation before executing any tool.
+        const creds = requestCredentials.getStore();
+        if (creds?.identityRequired && !creds.principalId) {
+          throw new RuntimeApiError('unauthorized', 'principal_identity_required: 缺少有效律师身份，拒绝执行工具', 401);
+        }
+        const assertIdentity = this.opts.assertIdentity;
+        if (assertIdentity) await assertIdentity();
+        const combinedSignal = signal ? AbortSignal.any([turnSignal, signal]) : turnSignal;
+        const result = await decl.execute(
+          toolCallId,
+          params as Record<string, unknown>,
+          combinedSignal,
+          () => {
+            const current = requestCredentials.getStore();
+            if (current?.identityRequired && !current.principalId) {
+              throw new RuntimeApiError('unauthorized', 'principal_identity_required: 缺少有效律师身份，拒绝执行工具', 401);
+            }
+          },
+        );
         if (Array.isArray(result.content)) {
           const store = this.opts.attachmentStore?.();
           const content: ToolResultMessage['content'] = [];
