@@ -6475,3 +6475,16 @@ emoveMethodEntry（复用既有 upstream/billing-ref/methodology.json 与 method
   - plugins/dsh-engine/skills/client-source.js 追加导出 
 egisterMethodPicker、ROLE_METHODS、doc-worker_VARIANTS 并重建 client.js（只填草稿 $ 语法，不自动发送、不启模型）。
   - probes/absorb-P05.suite.mjs 末尾追加 section('P05-W20', ...)。
+
+
+## P13-W170（legal-research 技能补齐＋六方法并入多子代理配置）
+
+- **doc-bridge**（**AGPL-3.0**，原仓根 LICENSE 原样保存为 LICENSE.txt，未改标 MIT）：
+  - docs/（192 个文件）→ plugins/dsh-engine/skills/legal-research/upstream/doc-bridge-docs/（逐字节保留未改，登记见同目录 SOURCE.md）。
+- **juscite-channel-261205-v0.4.2**（**NONE / 无许可文件**，未改标 MIT）：
+  - 六份 cn-ref*.md 可用规则映射现工具名后，增量追加「多子代理配置（并入）」节至 packaging/assets-src/skills/{legal-case-analysis,document_drafting,evidence_evaluation,case_retrieval,legal_research,legal_time_management}/SKILL.md。
+- 自建补齐与接线：
+  - plugins/dsh-engine/skills/legal-research/SKILL.md（追加方法索引、渠道状态、停止条件、报告引用、子任务声明、文档纪律六节）。
+  - plugins/dsh-engine/skills/legal-research/references/researcher.md（追加角色边界、工具面交集、结构化 JSON 回传、幂等、取消、面板字段）。
+  - plugins/dsh-engine/skills/client-source.js（SkillsPanel 追加「插入引用」按钮插入 $<skill.id> 不自动发送）与重建 plugins/dsh-engine/skills/client.js。
+  - probes/absorb-P13.suite.mjs（末尾追加 section('P13-W170', ...)）。

@@ -474,3 +474,11 @@ description: 法律研究：进行系统性法律检索、法规分析、类案�
 1. 法规核验优先调用现 `search_laws` / `get_law_articles` 等法规检索工具；按用户事实动态拆解概念，结合 `coverage` 判断层级覆盖缺口，不得以单次零命中断言未收录。
 2. 逐项读取效力状态 `status`：`unknown` 仅作待核线索并明示，不得表述为已确认现行有效；复杂问题按十二类规范角色做完整性审计，区分「明文禁止」与「本次已核验资料中未找到」。
 3. 输出先给检索结论，再按法律位阶列出法规全称、条号、效力状态、适用前提、与问题的关联与官方来源；参考 `references/cn-doc/fact_search.md` 与 `references/cn-doc/case-retriever.md`（工具名以现 `tools/list` 为准）。
+
+
+## 多子代理配置（并入）
+
+子代理仅现 delegation 单通道，标签数量不是并行实现数。
+- 法规研究可用规则：优先调用 search_laws / get_law_articles 与 legal.statute.search，核验 coverage 与 status；未配置渠道标未启用。
+
+> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

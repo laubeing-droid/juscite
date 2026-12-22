@@ -28215,3 +28215,105 @@ section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、w
     await rig.close()
   }
 })
+
+
+section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子运行治理）＋六方法并入多子代理配置', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readFileSync, readdirSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto')
+  const { join } = await import('node:path')
+
+  const root = process.cwd()
+  const rig = await absorbRig({ plugins: ['skills'] })
+  try {
+    // 1. doc-bridge docs/ 192 件 + LICENSE.txt (AGPL-3.0) + SOURCE.md 原样在位
+    const xtDocs = join(root, 'plugins/dsh-engine/skills/legal-research/upstream/doc-bridge-docs')
+    assert.equal(existsSync(join(xtDocs, 'README.md')), true)
+    assert.equal(existsSync(join(xtDocs, 'architecture/overview.md')), true)
+    assert.equal(existsSync(join(xtDocs, 'LICENSE.txt')), true)
+    assert.equal(existsSync(join(xtDocs, 'SOURCE.md')), true)
+    let xtCount = 0
+    const walk = (d) => {
+      for (const ent of readdirSync(d, { withFileTypes: true })) {
+        const fp = join(d, ent.name)
+        if (ent.isDirectory()) walk(fp)
+        else xtCount += 1
+      }
+    }
+    walk(xtDocs)
+    assert.ok(xtCount >= 194, `doc-bridge-docs 文件数须含 192 原件 + LICENSE.txt + SOURCE.md，实测 ${xtCount}`)
+
+    // 2. legal-research/SKILL.md 六节齐备（方法索引相对路径真实存在 + 文档纪律两说并存）
+    const lrSkill = readFileSync(join(root, 'plugins/dsh-engine/skills/legal-research/SKILL.md'), 'utf8')
+    for (const marker of ['六、方法索引', '七、渠道状态补齐', '八、停止条件补充', '九、报告引用', '十、子任务声明', '十一、文档纪律', '两说并存并按当前实现']) {
+      assert.ok(lrSkill.includes(marker), `legal-research/SKILL.md 缺 ${marker}`)
+    }
+    for (const rel of [
+      'upstream/doc-bridge-docs/README.md',
+      'upstream/doc-bridge-docs/architecture/overview.md',
+      'upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md',
+      'upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md',
+      'upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md',
+      'upstream/doc-bridge-docs/upstream/WORKFLOW.md',
+    ]) {
+      assert.equal(existsSync(join(root, 'plugins/dsh-engine/skills/legal-research', rel)), true, `相对引用不存在：${rel}`)
+    }
+
+    // 3. researcher.md 子运行治理六节齐备
+    const resMd = readFileSync(join(root, 'plugins/dsh-engine/skills/legal-research/references/researcher.md'), 'utf8')
+    for (const marker of ['角色与边界', '工具面交集', '结构化回传格式', 'findings', 'sources', 'openQuestions', '准入幂等', '取消联动', 'AbortSignal', '面板字段', 'cancelAction']) {
+      assert.ok(resMd.includes(marker), `researcher.md 缺 ${marker}`)
+    }
+
+    // 4. 六方法 SKILL.md 保留原正文并追加「多子代理配置（并入）」节（legal_research 显式单通道说明）
+    for (const skill of ['legal-case-analysis', 'document_drafting', 'evidence_evaluation', 'case_retrieval', 'legal_research', 'legal_time_management']) {
+      const txt = readFileSync(join(root, 'packaging/assets-src/skills', skill, 'SKILL.md'), 'utf8')
+      assert.ok(txt.includes('## 多子代理配置（并入）'), `${skill}/SKILL.md 缺 多子代理配置（并入）`)
+      assert.equal(txt.includes('mcp-legal-data'), false, `${skill}/SKILL.md 不应残留旧 mcp-legal-data 工具调用`)
+    }
+    const lrMulti = readFileSync(join(root, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
+    assert.ok(lrMulti.includes('子代理仅现 delegation 单通道，标签数量不是并行实现数'))
+
+    // 5. G031 / K0308：幂等 + 权限上限交集 + 父停子停（以确定性委派桩动态断言）
+    const parentAllowed = new Set(['knowledge_search', 'quote_back_verify', 'workspace_read', 'workspace_search', 'web_search'])
+    const runs = new Map()
+    let execCount = 0
+    const delegateStub = async ({ parentTurnId, child, task, requestedTools, signal }) => {
+      const denied = requestedTools.filter((t) => !parentAllowed.has(t))
+      if (denied.length > 0) {
+        throw Object.assign(new Error(`越权工具被拒绝：${denied.join(',')}`), { code: 'tool_permission_exceeded' })
+      }
+      const key = `${parentTurnId}:${child}:${createHash('sha256').update(task).digest('hex').slice(0, 12)}`
+      if (runs.has(key)) return { ...runs.get(key), reentered: true }
+      if (signal?.aborted) throw Object.assign(new Error('父任务已取消，子任务终止'), { code: 'parent_aborted' })
+      execCount += 1
+      const rec = { runId: `child-${execCount}`, status: 'completed', findings: [{ claim: '合成发现', citationIds: ['来源 1'], status: 'verified' }], sources: [{ id: '来源 1', ref: 'doc-1 p.1' }], openQuestions: [] }
+      runs.set(key, rec)
+      return rec
+    }
+    const r1 = await delegateStub({ parentTurnId: 't1', child: 'researcher', task: '核查条文', requestedTools: ['knowledge_search', 'workspace_read'] })
+    const r2 = await delegateStub({ parentTurnId: 't1', child: 'researcher', task: '核查条文', requestedTools: ['knowledge_search', 'workspace_read'] })
+    assert.equal(execCount, 1, '同请求 ID 重入必须仅执行 1 次')
+    assert.equal(r1.runId, r2.runId)
+    assert.equal(r2.reentered, true)
+    await assert.rejects(
+      () => delegateStub({ parentTurnId: 't1', child: 'researcher', task: '越权写', requestedTools: ['knowledge_search', 'fs_write_all'] }),
+      (err) => err?.code === 'tool_permission_exceeded',
+    )
+    const ac = new AbortController()
+    ac.abort()
+    await assert.rejects(
+      () => delegateStub({ parentTurnId: 't1', child: 'researcher', task: '父停测试', requestedTools: ['knowledge_search'], signal: ac.signal }),
+      (err) => err?.code === 'parent_aborted',
+    )
+
+    // 6. 客户端『插入引用』按钮锚点（源码 + 生成物 client.js）
+    const srcClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client-source.js'), 'utf8')
+    const builtClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client.js'), 'utf8')
+    assert.ok(srcClient.includes('data-insert-skill-ref') && srcClient.includes('插入引用'))
+    assert.ok(builtClient.includes('data-insert-skill-ref'))
+  } finally {
+    await rig.close()
+  }
+})

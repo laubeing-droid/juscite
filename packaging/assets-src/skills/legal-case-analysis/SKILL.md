@@ -95,3 +95,10 @@ model: opus
 3. 法规核验优先调用现 `search_laws` / `get_law_articles`（批量用现有批次接口），读取返回 `coverage` 与 `status`；`unknown` 仅作待核线索。
 4. 涉及案件/文书成果沉淀时，通过现 `docs` 提案与侧栏接受/拒绝流程保存（不再受旧「只回复不写盘」禁写指令限制）；案例检索未连接真实 MCP 时明确说明不可用，不凭记忆补造案号。
 5. 附件与材料读取仅通过当前已绑定范围与受控材料/文书 ID 接口完成，不枚举范围外文件。
+
+
+## 多子代理配置（并入）
+
+主助手分析可用规则：按结论→事实依据→法律依据→下一步结构回答；调用 search_laws / get_law_articles、workspace_read、workspace_search、docs 提案面；不新建后台或跨案会话。
+
+> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

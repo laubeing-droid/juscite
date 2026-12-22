@@ -27,7 +27,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// absorb/plugins/dsh-engine/skills/client-source.js
+// plugins/dsh-engine/skills/client-source.js
 var client_source_exports = {};
 __export(client_source_exports, {
   default: () => client_source_default
@@ -680,6 +680,9 @@ function SkillsPanel({ insertApplicationDraft, activeThreadId } = {}) {
             own && h(
               "div",
               { style: { display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" } },
+              h("button", { type: "button", "data-insert-skill-ref": skill.id, disabled: busy || typeof insertApplicationDraft !== "function", style: control, onClick: () => {
+                insertApplicationDraft("$" + skill.id);
+              } }, "\u63D2\u5165\u5F15\u7528"),
               h("button", { type: "button", disabled: busy, style: control, onClick: () => {
                 const title = window.prompt("\u65B0\u6807\u9898", own.title || skill.name);
                 if (title && title.trim()) act(() => skillsApi("rename", { name: own.name, title: title.trim() }));

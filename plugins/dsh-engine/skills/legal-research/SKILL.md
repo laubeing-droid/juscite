@@ -50,3 +50,39 @@ description: 中国大陆法律检索。用户需要查找或核对法条、案�
 - 不编造法条、案例或来源；未检得不等于不存在。
 - 区分来源原文、分析推断与不确定事项，不隐瞒重要的相反依据。
 - 引用提供可追溯出处；工具不可用或核验未完成时如实说明。
+
+
+---
+
+## 六、方法索引（P13-W170 / U0197）
+
+> 以下指向随包原件 `upstream/doc-bridge-docs/`（doc-bridge `docs/` 192 件，**AGPL-3.0**，原件未改写；工具名以上方渠道映射表为准）：
+
+- 总索引：[upstream/doc-bridge-docs/README.md](upstream/doc-bridge-docs/README.md)
+- 架构总览：[upstream/doc-bridge-docs/architecture/overview.md](upstream/doc-bridge-docs/architecture/overview.md)
+- 文档插件契约：[upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md](upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md)
+- 聊天动作契约：[upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md](upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md)
+- 输入框提交契约：[upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md](upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md)
+- 集成工作流：[upstream/doc-bridge-docs/upstream/WORKFLOW.md](upstream/doc-bridge-docs/upstream/WORKFLOW.md)
+
+## 七、渠道状态补齐
+
+每类来源按当前真实配置显示四态之一：**已就绪（本地法规库）** / **已就绪（用户镜像）** / **已就绪（已配置检索 provider）** / **未配置（缺项说明，不计入已检索）**。未配置渠道须明示缺项名称，禁止伪称已检索。
+
+## 八、停止条件补充（命中即停）
+
+除连续两轮无新增实质材料外，同时满足以下任一判据即停止检索并出报告：
+1. **命中即停**：目标法源范围穷尽、现行时效核验完成、且全部引用均已可回读核验；
+2. **超限停**：达到当前任务预算上限（轮次/耗时/并行数），须披露未检索范围与缺口，不得以部分命中冒充全部覆盖。
+
+## 九、报告引用
+
+每条结论须标注 `[来源 N]`，且对应引用必须能经现 `knowledge` / 法源读面或原文档 ID 回读到原文页码/条款；无法回读的引用标「待核」，不混入已证实依据。
+
+## 十、子任务声明
+
+子任务一律为**只读**运行（见 [references/researcher.md](references/researcher.md)）：与主任务共用同一材料 ID 快照，只回传结构化结果，**禁止任何写入、外发或提权动作**。
+
+## 十一、文档纪律
+
+当历史文档/报告宣称（X）与当前真实源码实现（Y）矛盾时，**必须两说并存并按当前实现（Y）下结论**；不得拿历史 `PASS` 章替代本轮验证，原案例、模型与数据版本均须可回查。

@@ -377,6 +377,9 @@ import React from 'react'
             h('p', { style: { fontSize: 13, lineHeight: 1.7, color: 'var(--ds-text-muted)', margin: '6px 0', overflowWrap: 'anywhere' } }, skill.description || '此技能未提供说明。'),
             h('span', { style: { fontSize: 11, color: 'var(--ds-text-muted)' } }, skill.id),
             own && h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' } },
+              h('button', { type: 'button', 'data-insert-skill-ref': skill.id, disabled: busy || typeof insertApplicationDraft !== 'function', style: control, onClick: () => {
+                insertApplicationDraft('$' + skill.id)
+              } }, '插入引用'),
               h('button', { type: 'button', disabled: busy, style: control, onClick: () => { const title = window.prompt('新标题', own.title || skill.name); if (title && title.trim()) act(() => skillsApi('rename', { name: own.name, title: title.trim() })) } }, '重命名'),
               h('button', { type: 'button', disabled: busy, style: control, onClick: () => act(async () => { const value = await skillsApi('export', { name: own.name }); downloadZip(own.name, value.zip) }) }, '导出 ZIP'),
               h('button', { type: 'button', 'aria-label': '材料' + skill.name, style: control, onClick: () => setMaterialsOpen(materialsOpen === skill.id ? null : skill.id) }, materialsOpen === skill.id ? '收起材料' : '材料'),

@@ -458,3 +458,10 @@ XXXX人民法院
 2. 案件信息、当前文书与附件仅按消息指定的内部 ID 经受控文书/材料接口读取，不遍历文件系统。
 3. **DOCX 修订通道**：文书修改可提出结构化 DOCX 更改提案并经工作台侧栏逐项接受/拒绝保存（替代旧版「禁止写入任何文件只能回纯文本」限制）。
 4. 对应 doc-worker 变体参考见 `references/doc-worker/`（`complaint-draft.md`、`defense-draft.md`、`lawyer-letter.md`、`representation-outline.md`、`legal-document-formatting.md`）。
+
+
+## 多子代理配置（并入）
+
+文书起草可用规则：使用 docs 提案与侧栏接受/拒绝流程；不确定事实保留 【待补充：…】；仅按当前绑定 ID 调用 workspace_read / docs 读取工具。
+
+> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
