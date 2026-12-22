@@ -27,7 +27,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// plugins/dsh-engine/skills/client-source.js
+// absorb/plugins/dsh-engine/skills/client-source.js
 var client_source_exports = {};
 __export(client_source_exports, {
   default: () => client_source_default
@@ -953,7 +953,75 @@ function QuickActionsPanel({ onAskAgent } = {}) {
     )
   );
 }
-var client_source_default = { name: "juscite-skills-client", inject: ["slots"], apply(ctx) {
+var ROLE_METHODS = [
+  { catalogId: "legal-case-analysis", label: "\u4E3B\u52A9\u624B\u5206\u6790", role: "primary" },
+  { catalogId: "document_drafting", label: "\u6587\u4E66\u8D77\u8349", role: "draft" },
+  { catalogId: "evidence_evaluation", label: "\u8BC1\u636E\u68B3\u7406", role: "evidence" },
+  { catalogId: "case_retrieval", label: "\u5224\u4F8B\u68C0\u7D22", role: "precedent" },
+  { catalogId: "legal_research", label: "\u6CD5\u89C4\u7814\u7A76", role: "statute" },
+  { catalogId: "legal_time_management", label: "\u65E5\u7A0B\u671F\u9650", role: "schedule" }
+];
+var doc-worker_VARIANTS = [
+  { id: "case-context-overview", catalogId: "legal-case-analysis", label: "\u6848\u4EF6\u5168\u8C8C\u6982\u89C8" },
+  { id: "case-summary", catalogId: "legal-case-analysis", label: "\u6848\u60C5\u6458\u8981" },
+  { id: "complaint-draft", catalogId: "document_drafting", label: "\u8D77\u8BC9\u72B6\u8349\u7A3F\uFF08\u542B\u501F\u8D37\uFF09" },
+  { id: "contract-review-opinion", catalogId: "contract_risk_review", label: "\u5408\u540C\u5BA1\u67E5\u610F\u89C1\u4E66" },
+  { id: "defense-draft", catalogId: "document_drafting", label: "\u7B54\u8FA9\u72B6\u8349\u7A3F" },
+  { id: "due-diligence-report", catalogId: "due_diligence", label: "\u5C3D\u804C\u8C03\u67E5\u62A5\u544A" },
+  { id: "lawyer-letter", catalogId: "document_drafting", label: "\u5F8B\u5E08\u51FD" },
+  { id: "legal-document-formatting", catalogId: "document_drafting", label: "\u6587\u4E66\u6392\u7248\u89C4\u8303" },
+  { id: "legal-risk-alert", catalogId: "legal_risk_assessment", label: "\u6CD5\u5F8B\u98CE\u9669\u63D0\u793A\u51FD" },
+  { id: "missing-materials", catalogId: "evidence_evaluation", label: "\u7F3A\u5931\u6750\u6599\u6E05\u5355" },
+  { id: "representation-outline", catalogId: "document_drafting", label: "\u4EE3\u7406\u610F\u89C1\u63D0\u7EB2" },
+  { id: "timeline", catalogId: "fact_extraction", label: "\u6848\u4EF6\u65F6\u95F4\u7EBF" },
+  { id: "trial-outline", catalogId: "litigation-prep", label: "\u5EAD\u5BA1\u63D0\u7EB2" },
+  { id: "trial-wakeup", catalogId: "litigation-prep", label: "\u5EAD\u524D\u5524\u9192\u5E95\u7A3F" }
+];
+function registerMethodPicker({ input = "", setInput, onActiveMethodChange } = {}) {
+  const [activeMethod, setActiveMethod] = useState(null);
+  const select = (item) => {
+    const token = "$" + item.catalogId + " " + item.label;
+    if (typeof setInput === "function") {
+      setInput((prev) => {
+        const base = typeof prev === "string" ? prev : String(input || "");
+        return base.trim() ? token + "\n" + base : token;
+      });
+    }
+    setActiveMethod(item);
+    onActiveMethodChange?.(item);
+  };
+  const resetNormal = () => {
+    setActiveMethod(null);
+    onActiveMethodChange?.(null);
+  };
+  return h(
+    "section",
+    { "data-p05-w20-method-picker": "1", style: { padding: 12, border: "1px solid var(--ds-border)", borderRadius: 6, marginBlock: 8 } },
+    h(
+      "div",
+      { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+      h("strong", null, "\u65B9\u6CD5\u4E0E\u6280\u80FD\u53D8\u4F53\u9009\u62E9\uFF08\u53EA\u586B\u8349\u7A3F\uFF0C\u4E0D\u81EA\u52A8\u53D1\u9001\uFF09"),
+      activeMethod ? h("span", { "data-active-method": activeMethod.catalogId, role: "status" }, "\u5F53\u524D\u65B9\u6CD5\uFF1A" + activeMethod.label) : h("span", { "data-active-method": "normal", role: "status" }, "\u5F53\u524D\u65B9\u6CD5\uFF1A\u666E\u901A\u95EE\u7B54"),
+      activeMethod && h("button", { type: "button", style: control, onClick: resetNormal }, "\u5207\u56DE\u666E\u901A\u95EE\u7B54")
+    ),
+    h(
+      "div",
+      { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 } },
+      ROLE_METHODS.map((m) => h("button", { key: m.catalogId, type: "button", style: control, "data-role-method": m.catalogId, onClick: () => select(m) }, m.label))
+    ),
+    h(
+      "details",
+      { style: { marginTop: 8 } },
+      h("summary", null, "14 \u4E2A\u5DE5\u4F5C\u7A3F\u4E0E\u6A21\u677F\u53D8\u4F53\uFF08\u03C0Lex references/doc-worker\uFF09"),
+      h(
+        "div",
+        { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 } },
+        doc-worker_VARIANTS.map((v) => h("button", { key: v.id, type: "button", style: control, "data-doc-worker-variant": v.id, onClick: () => select(v) }, v.label))
+      )
+    )
+  );
+}
+var client_source_default = { name: "juscite-skills-client", inject: ["slots"], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, apply(ctx) {
   ctx.slots.register({ name: "sidebar.pages", key: "skills-catalog", id: "skills-catalog", scope: "application", category: "knowledge", label: "\u672C\u673A\u6280\u80FD", order: 40 }, (props) => h(SkillsPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "skills-quick-actions", id: "skills-quick-actions", scope: "application", category: "knowledge", label: "\u5FEB\u6377\u52A8\u4F5C", order: 41 }, (props) => h(QuickActionsPanel, props));
 } };

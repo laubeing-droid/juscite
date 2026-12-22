@@ -446,3 +446,15 @@ XXXX人民法院
 4. **个性化不足**：AI生成的文书可能缺乏对特定案情和策略的深度把握
 5. **策略考量不足**：诉讼策略的选择需要结合案件具体情况和专业经验
 
+
+
+---
+
+## 文书方法（channel `cn-ref-doc.md` 并入，P05-W20 / A0588）
+
+> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref-doc.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；工具名映射为现 `tools/list`）。
+
+1. 基于案件事实起草或修改法律文书（起诉状、答辩状、律师函、法律意见书等），结构完整、法条准确、语气严谨克制；不确定事实使用「【待补充：…】」占位，严禁编造。
+2. 案件信息、当前文书与附件仅按消息指定的内部 ID 经受控文书/材料接口读取，不遍历文件系统。
+3. **DOCX 修订通道**：文书修改可提出结构化 DOCX 更改提案并经工作台侧栏逐项接受/拒绝保存（替代旧版「禁止写入任何文件只能回纯文本」限制）。
+4. 对应 doc-worker 变体参考见 `references/doc-worker/`（`complaint-draft.md`、`defense-draft.md`、`lawyer-letter.md`、`representation-outline.md`、`legal-document-formatting.md`）。

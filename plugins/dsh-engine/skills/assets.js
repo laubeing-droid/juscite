@@ -1246,3 +1246,169 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
   }
   return {read,execute,setEnabled,methodCounts,importPack,packagePath,importAsset,copyAsset,listImported}
 }
+
+
+/* ------------------------------------------- 方法条目库（P05-W20 / K0583） --
+ * 与 A1132 同 assets 面复用 `upstream/billing-ref/methodology.json` 13 条公开 metadata
+ * 及本机 `method-entries/` 子目录；不起独立库/页面；空库返回空数组而非不可用；
+ * 未审内容标 `plaintextReviewed:false` / `legalVerified:false`；移除不影响记忆与案件材料。 */
+
+const METHOD_ID_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/i
+
+function normalizeMethodDir(options = {}) {
+  const base = typeof options.rootDir === 'string' && options.rootDir.trim()
+    ? resolve(options.rootDir.trim())
+    : resolve(import.meta.dirname, '.method-entries-empty')
+  return join(base, 'method-entries')
+}
+
+function readImportedMethodEntries(dir) {
+  if (!existsSync(dir)) return []
+  const items = []
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue
+    try {
+      const meta = JSON.parse(readFileSync(join(dir, name), 'utf8'))
+      if (meta && typeof meta.id === 'string') {
+        const mdPath = join(dir, `${meta.id}.md`)
+        const content = existsSync(mdPath) ? readFileSync(mdPath, 'utf8') : ''
+        items.push({
+          ...meta,
+          content,
+          imported: true,
+          plaintextReviewed: Boolean(meta.plaintextReviewed),
+          legalVerified: false,
+        })
+      }
+    } catch { /* 跳过损坏元数据，不阻断检索 */ }
+  }
+  return items
+}
+
+function builtinMethodEntries() {
+  return (Array.isArray(methodology) ? methodology : []).map((m) => ({
+    id: String(m.id || m.skill_id),
+    skillId: String(m.skill_id || m.id),
+    name: String(m.name || m.id),
+    description: String(m.description || ''),
+    tags: [String(m.法域 || ''), String(m.适用对象 || '')].filter(Boolean),
+    source: m.source ? `${m.source.archive}/${m.source.file}` : 'billing-ref/methodology.json',
+    imported: false,
+    plaintextReviewed: false,
+    legalVerified: false,
+    content: [m.法域, m.适用对象 ? `适用：${m.适用对象}` : '', ...(Array.isArray(m.steps) ? m.steps : [])].filter(Boolean).join('\n'),
+  }))
+}
+
+export function searchMethodEntries(query = '', options = {}) {
+  const q = String(query ?? '').trim().toLocaleLowerCase()
+  const includeBuiltins = options.includeBuiltins !== false
+  const dir = normalizeMethodDir(options)
+  const imported = readImportedMethodEntries(dir)
+  const pool = includeBuiltins ? [...imported, ...builtinMethodEntries()] : imported
+  const items = q
+    ? pool.filter((it) => [it.id, it.name, it.description, ...(it.tags || []), it.source, it.content || ''].join(' ').toLocaleLowerCase().includes(q))
+    : pool
+  return {
+    ok: true,
+    items,
+    total: items.length,
+    empty: items.length === 0,
+    legalVerified: false,
+  }
+}
+
+export function readMethodEntry(id, options = {}) {
+  const entryId = String(id ?? '').trim()
+  if (!METHOD_ID_RE.test(entryId)) {
+    const err = new Error(`方法条目 ID 非法或越界：${entryId}`)
+    err.code = 'invalid_method_id'
+    err.status = 400
+    throw err
+  }
+  const dir = normalizeMethodDir(options)
+  const metaPath = resolve(dir, `${entryId}.json`)
+  const mdPath = resolve(dir, `${entryId}.md`)
+  if (metaPath.startsWith(resolve(dir) + sep) && existsSync(metaPath)) {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
+    const content = mdPath.startsWith(resolve(dir) + sep) && existsSync(mdPath) ? readFileSync(mdPath, 'utf8') : ''
+    return {
+      ok: true,
+      entry: { ...meta, content, imported: true, legalVerified: false },
+    }
+  }
+  const builtin = builtinMethodEntries().find((m) => m.id === entryId || m.skillId === entryId)
+  if (builtin) return { ok: true, entry: builtin }
+  const err = new Error(`方法条目不存在：${entryId}`)
+  err.code = 'method_entry_not_found'
+  err.status = 404
+  throw err
+}
+
+export function importMethodEntry(input = {}, options = {}) {
+  const entryId = String(input.id ?? '').trim()
+  const name = String(input.name ?? '').trim()
+  const content = String(input.content ?? '')
+  if (!METHOD_ID_RE.test(entryId)) {
+    const err = new Error(`方法条目 ID 非法：${entryId}`)
+    err.code = 'invalid_method_id'
+    err.status = 400
+    throw err
+  }
+  if (!name) {
+    const err = new Error('方法条目名称不能为空')
+    err.code = 'invalid_method_name'
+    err.status = 400
+    throw err
+  }
+  const dir = normalizeMethodDir(options)
+  mkdirSync(dir, { recursive: true })
+  const metaPath = resolve(dir, `${entryId}.json`)
+  const mdPath = resolve(dir, `${entryId}.md`)
+  if (!metaPath.startsWith(resolve(dir) + sep) || !mdPath.startsWith(resolve(dir) + sep)) {
+    const err = new Error('方法条目路径越界')
+    err.code = 'invalid_method_id'
+    err.status = 400
+    throw err
+  }
+  const existing = readImportedMethodEntries(dir)
+  const sameId = existsSync(metaPath)
+  const sameName = existing.find((it) => it.name === name && it.id !== entryId)
+  if ((sameId || sameName) && input.confirmOverwrite !== true) {
+    const err = new Error(`存在同名或同 ID 方法条目（${name}），须显式确认覆盖（confirmOverwrite: true）`)
+    err.code = 'duplicate_method_entry'
+    err.status = 409
+    throw err
+  }
+  const tags = Array.isArray(input.tags) ? input.tags.map((t) => String(t).trim()).filter(Boolean) : []
+  const meta = {
+    id: entryId,
+    name,
+    description: String(input.description ?? '').trim(),
+    tags,
+    source: String(input.source ?? 'user-import').trim() || 'user-import',
+    plaintextReviewed: Boolean(input.plaintextReviewed),
+    legalVerified: false,
+    updatedAt: new Date().toISOString(),
+  }
+  writeFileSync(mdPath, content, 'utf8')
+  writeFileSync(metaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8')
+  return { ok: true, entry: { ...meta, content, imported: true } }
+}
+
+export function removeMethodEntry(id, options = {}) {
+  const entryId = String(id ?? '').trim()
+  if (!METHOD_ID_RE.test(entryId)) {
+    const err = new Error(`方法条目 ID 非法：${entryId}`)
+    err.code = 'invalid_method_id'
+    err.status = 400
+    throw err
+  }
+  const dir = normalizeMethodDir(options)
+  const metaPath = resolve(dir, `${entryId}.json`)
+  const mdPath = resolve(dir, `${entryId}.md`)
+  let removed = false
+  if (metaPath.startsWith(resolve(dir) + sep) && existsSync(metaPath)) { rmSync(metaPath); removed = true }
+  if (mdPath.startsWith(resolve(dir) + sep) && existsSync(mdPath)) { rmSync(mdPath); removed = true }
+  return { ok: true, id: entryId, removed, memoryTouched: false, caseDataTouched: false }
+}

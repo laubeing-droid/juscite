@@ -10316,3 +10316,139 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     await rig.close()
   }
 })
+
+section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法务技能目录、中文法学引注 Skill、方法条目库', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { searchMethodEntries, readMethodEntry, importMethodEntry, removeMethodEntry } = await import('../plugins/dsh-engine/skills/assets.js')
+
+  const root = process.cwd()
+  const rig = await absorbRig({ plugins: ['skills'] })
+  const tempDir = mkdtempSync(join(tmpdir(), 'p05-w20-meth-'))
+  try {
+    // 1. 14 个 doc-worker 变体全部落盘 references/doc-worker/，且无旧 law_search 或虚假保证
+    const expectedVariants = [
+      'legal-case-analysis/references/doc-worker/case-context-overview.md',
+      'legal-case-analysis/references/doc-worker/case-summary.md',
+      'document_drafting/references/doc-worker/complaint-draft.md',
+      'contract_risk_review/references/doc-worker/contract-review-opinion.md',
+      'document_drafting/references/doc-worker/defense-draft.md',
+      'due_diligence/references/doc-worker/due-diligence-report.md',
+      'document_drafting/references/doc-worker/lawyer-letter.md',
+      'document_drafting/references/doc-worker/legal-document-formatting.md',
+      'legal_risk_assessment/references/doc-worker/legal-risk-alert.md',
+      'evidence_evaluation/references/doc-worker/missing-materials.md',
+      'document_drafting/references/doc-worker/representation-outline.md',
+      'fact_extraction/references/doc-worker/timeline.md',
+      'litigation-prep/references/doc-worker/trial-outline.md',
+      'litigation-prep/references/doc-worker/trial-wakeup.md',
+    ]
+    for (const rel of expectedVariants) {
+      const full = join(root, 'packaging/assets-src/skills', rel)
+      assert.equal(existsSync(full), true, `缺变体文件 ${rel}`)
+      const txt = readFileSync(full, 'utf8')
+      assert.ok(txt.includes('juscite-doc-worker-261205-v1.3.7'), `${rel} 缺来源登记头`)
+      assert.equal(txt.includes('单次检索即覆盖全部匹配材料'), false, `${rel} 不得保留虚假保证`)
+    }
+
+    // 2. 六份角色 SKILL.md 均已并入 channel 方法段（保留既有正文）
+    const roleChecks = [
+      ['legal-case-analysis', '主助手方法'],
+      ['document_drafting', '文书方法'],
+      ['evidence_evaluation', '证据方法'],
+      ['case_retrieval', '判例方法'],
+      ['legal_research', '法规方法'],
+      ['legal_time_management', '日程方法'],
+    ]
+    for (const [skill, marker] of roleChecks) {
+      const txt = readFileSync(join(root, 'packaging/assets-src/skills', skill, 'SKILL.md'), 'utf8')
+      assert.ok(txt.includes(marker), `${skill}/SKILL.md 缺 ${marker}`)
+      assert.ok(txt.includes('juscite-channel-261205-v0.4.2'), `${skill}/SKILL.md 缺 channel 来源标注`)
+    }
+    const lrTxt = readFileSync(join(root, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
+    assert.ok(lrTxt.includes('references/cn-doc/fact_search.md'), 'legal_research 必须保留既有 cn-doc 引用')
+
+    // 3. chinese-legal-citation：MIT LICENSE + 10 refs + 宿主接线约束
+    const citDir = join(root, 'packaging/assets-src/skills/chinese-legal-citation')
+    assert.equal(existsSync(join(citDir, 'LICENSE')), true)
+    assert.ok(readFileSync(join(citDir, 'LICENSE'), 'utf8').includes('MIT'))
+    const citRefs = readdirSync(join(citDir, 'references')).filter((f) => f.endsWith('.md'))
+    assert.equal(citRefs.length, 10, 'chinese-legal-citation 须有 10 份 references')
+    const citSkill = readFileSync(join(citDir, 'SKILL.md'), 'utf8')
+    for (const tok of ['comment_only', 'footnote_id', 'old_text', '不得误改', '可定位的结构化修正清单']) {
+      assert.ok(citSkill.includes(tok), `chinese-legal-citation/SKILL.md 缺 ${tok}`)
+    }
+
+    // 4. cfl-work-methods/references/upstream 全量资产与 Apache-2.0 LICENSE
+    const cflDir = join(root, 'packaging/assets-src/skills/cfl-work-methods/references/upstream')
+    assert.equal(existsSync(join(cflDir, 'LICENSE')), true, 'CFL upstream 缺 LICENSE')
+    let cflCount = 0
+    const walk = (d) => {
+      for (const ent of readdirSync(d, { withFileTypes: true })) {
+        const fp = join(d, ent.name)
+        if (ent.isDirectory()) walk(fp)
+        else cflCount += 1
+      }
+    }
+    walk(cflDir)
+    assert.ok(cflCount >= 315, `CFL upstream 文件数不足：${cflCount}`)
+
+    // 5. K0583 方法条目库：空库返空 / 内置 13 项 / 导入 2 项 / 同名 409 / 越界 400 / 移除不碰记忆与案件
+    const emptyRes = searchMethodEntries('', { rootDir: tempDir, includeBuiltins: false })
+    assert.equal(emptyRes.ok, true)
+    assert.equal(emptyRes.total, 0)
+    assert.equal(emptyRes.empty, true)
+
+    const builtinRes = searchMethodEntries('', { rootDir: tempDir })
+    assert.ok(builtinRes.total >= 13, '须读取内置 13 条 billing-ref methodology')
+    assert.ok(builtinRes.items.every((it) => it.legalVerified === false))
+
+    const imp1 = importMethodEntry({
+      id: 'synth-method-1',
+      name: '合成证据核对法',
+      content: '# 合成证据核对\n\n逐项核验原件与来源页码。',
+      tags: ['证据', '合成'],
+      source: 'manual-test',
+    }, { rootDir: tempDir })
+    assert.equal(imp1.ok, true)
+    assert.throws(
+      () => importMethodEntry({ id: 'synth-method-dup', name: '合成证据核对法', content: '覆盖测试' }, { rootDir: tempDir }),
+      (err) => err?.code === 'duplicate_method_entry' && err?.status === 409,
+    )
+    const imp2 = importMethodEntry({
+      id: 'synth-method-dup',
+      name: '合成证据核对法',
+      content: '# 确认覆盖版\n\n保留出处。',
+      tags: ['覆盖', '核验'],
+      confirmOverwrite: true,
+    }, { rootDir: tempDir })
+    assert.equal(imp2.ok, true)
+    assert.throws(() => readMethodEntry('../secret', { rootDir: tempDir }), (err) => err?.code === 'invalid_method_id')
+
+    const found = searchMethodEntries('确认', { rootDir: tempDir })
+    assert.ok(found.items.some((it) => it.id === 'synth-method-dup' && it.tags.includes('覆盖')))
+    const readBack = readMethodEntry('synth-method-dup', { rootDir: tempDir })
+    assert.ok(readBack.entry.content.includes('确认覆盖版'))
+    assert.equal(readBack.entry.legalVerified, false)
+
+    const rmRes = removeMethodEntry('synth-method-dup', { rootDir: tempDir })
+    assert.equal(rmRes.removed, true)
+    assert.equal(rmRes.memoryTouched, false)
+    assert.equal(rmRes.caseDataTouched, false)
+
+    // 6. 客户端方法选择器锚点（源码 + 生成物 client.js）
+    const srcClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client-source.js'), 'utf8')
+    const builtClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client.js'), 'utf8')
+    for (const tok of ['registerMethodPicker', 'ROLE_METHODS', 'doc-worker_VARIANTS', 'data-p05-w20-method-picker', 'data-active-method', 'legal-case-analysis', 'trial-wakeup', 'missing-materials', 'complaint-draft']) {
+      assert.ok(srcClient.includes(tok), `skills/client-source.js 缺 ${tok}`)
+      assert.ok(builtClient.includes(tok), `skills/client.js 缺 ${tok}`)
+    }
+    assert.ok(srcClient.includes('切回普通问答'), 'skills/client-source.js 缺 切回普通问答')
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+    await rig.close()
+  }
+})

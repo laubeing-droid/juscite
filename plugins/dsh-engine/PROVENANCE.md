@@ -6452,3 +6452,26 @@ ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/ende
   - 修改：`plugins/dsh-engine/docs/signatures.js`、`plugins/dsh-engine/docs/index.js`、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/docs-client.js`、`plugins/dsh-engine/docs/upstream/esign/SOURCE.md`、`probes/absorb-P14.suite.mjs`。
   - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
 - 未验证边界：真实 S3/对象存储服务联调、真实 DocuSign/Documenso 云端协议（由 workspace `A0552` 承载）、真实 Electron/EXE 三个面板走查与插件启停、历史 `workspace/video` 9-slot concat 夹具、以及 esign/response-schema **AGPL-3.0** 对外发布前法务核查均如实记 `NOT_RUN`。
+
+
+## P05-W20（技能方法资产并入与选用：六助手方法、52 法务技能目录、中文法学引注 Skill、方法条目库）
+
+- **juscite-doc-worker-261205-v1.3.7**：
+  - 
+esources/skills/legal/chinese-legal-citation/（**MIT License**，法学引注手册 Skill Contributors，原样保留 LICENSE 及全部 10 份 
+eferences/）→ packaging/assets-src/skills/chinese-legal-citation/SKILL.md（仅末尾追加宿主接线/修订约束：工具名映射、docs 原件编辑/清单交付、纯解释与法源分流、comment_only、唯一定位不误改、格式通过不冒法律已核）。
+  - 14 份具体工作稿/格式规范变体（doc-worker52方法-逐份合并.json，**NONE / 无许可文件**，按业主 2026-12-08 拍板照搬登记，未改标 MIT）→ 各现 Skill 的 
+eferences/doc-worker/*.md（适配：law_search→search_laws、删「单次检索即覆盖全部」虚假保证与无条件禁补查、gent_current_case_retrieval/gent_validate_answer 按同名调用未注册则如实不可用）。
+- **juscite-channel-261205-v0.4.2**（**NONE / 无许可文件**，按业主 2026-12-08 拍板照搬登记，未改标 MIT）：
+  - 
+esources-extras/app/.opencode/agent/{cn-ref,cn-ref-doc,cn-ref-evidence,cn-ref-precedent,cn-ref-statute,cn-ref-schedule}.md → 仅增量追加至 packaging/assets-src/skills/{legal-case-analysis,document_drafting,evidence_evaluation,case_retrieval,legal_research,legal_time_management}/SKILL.md 末尾（工具名映射、替换旧禁写指令为 docs 提案/接受拒绝，legal_research/SKILL.md 不重写既有正文）。
+- **diligence**（**Apache-2.0**，保留根 LICENSE 原样）：
+  - 按 CFL151-方法原件逐份接法.json source_files_to_copy（315 文件）补齐 packaging/assets-src/skills/cfl-work-methods/references/upstream/。
+- **billing-ref / Memory Palace 方法条目**：
+  - plugins/dsh-engine/skills/assets.js 追加 searchMethodEntries、
+eadMethodEntry、importMethodEntry、
+emoveMethodEntry（复用既有 upstream/billing-ref/methodology.json 与 method-entries/，空库返空、未审内容标 legalVerified:false、移除不影响记忆与案件材料）。
+- **客户端方法选择器与探针**：
+  - plugins/dsh-engine/skills/client-source.js 追加导出 
+egisterMethodPicker、ROLE_METHODS、doc-worker_VARIANTS 并重建 client.js（只填草稿 $ 语法，不自动发送、不启模型）。
+  - probes/absorb-P05.suite.mjs 末尾追加 section('P05-W20', ...)。

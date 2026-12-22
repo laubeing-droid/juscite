@@ -533,7 +533,64 @@ import React from 'react'
             h('button', { type: 'button', style: control, onClick: () => launchWith(doc) }, '选择并启动'))),
           h('div', { style: { marginTop: 12 } }, h('button', { type: 'button', style: control, onClick: () => setPicking(null) }, '取消')))))
   }
-  export default { name: 'juscite-skills-client', inject: ['slots'], apply(ctx) {
+  // P05-W20（A0588/A1296）：六助手方法与 14 个 doc-worker 变体选择器——点选只向受控输入框写入 `$<catalogId> 方法名`，
+  // 不自动发送、不启动模型、不另起多代理；切回「普通问答」清空当前方法，不串角色规则。
+  const ROLE_METHODS = [
+    { catalogId: 'legal-case-analysis', label: '主助手分析', role: 'primary' },
+    { catalogId: 'document_drafting', label: '文书起草', role: 'draft' },
+    { catalogId: 'evidence_evaluation', label: '证据梳理', role: 'evidence' },
+    { catalogId: 'case_retrieval', label: '判例检索', role: 'precedent' },
+    { catalogId: 'legal_research', label: '法规研究', role: 'statute' },
+    { catalogId: 'legal_time_management', label: '日程期限', role: 'schedule' },
+  ]
+  const doc-worker_VARIANTS = [
+    { id: 'case-context-overview', catalogId: 'legal-case-analysis', label: '案件全貌概览' },
+    { id: 'case-summary', catalogId: 'legal-case-analysis', label: '案情摘要' },
+    { id: 'complaint-draft', catalogId: 'document_drafting', label: '起诉状草稿（含借贷）' },
+    { id: 'contract-review-opinion', catalogId: 'contract_risk_review', label: '合同审查意见书' },
+    { id: 'defense-draft', catalogId: 'document_drafting', label: '答辩状草稿' },
+    { id: 'due-diligence-report', catalogId: 'due_diligence', label: '尽职调查报告' },
+    { id: 'lawyer-letter', catalogId: 'document_drafting', label: '律师函' },
+    { id: 'legal-document-formatting', catalogId: 'document_drafting', label: '文书排版规范' },
+    { id: 'legal-risk-alert', catalogId: 'legal_risk_assessment', label: '法律风险提示函' },
+    { id: 'missing-materials', catalogId: 'evidence_evaluation', label: '缺失材料清单' },
+    { id: 'representation-outline', catalogId: 'document_drafting', label: '代理意见提纲' },
+    { id: 'timeline', catalogId: 'fact_extraction', label: '案件时间线' },
+    { id: 'trial-outline', catalogId: 'litigation-prep', label: '庭审提纲' },
+    { id: 'trial-wakeup', catalogId: 'litigation-prep', label: '庭前唤醒底稿' },
+  ]
+  function registerMethodPicker({ input = '', setInput, onActiveMethodChange } = {}) {
+    const [activeMethod, setActiveMethod] = useState(null)
+    const select = (item) => {
+      const token = '$' + item.catalogId + ' ' + item.label
+      if (typeof setInput === 'function') {
+        setInput((prev) => {
+          const base = typeof prev === 'string' ? prev : String(input || '')
+          return base.trim() ? token + '\n' + base : token
+        })
+      }
+      setActiveMethod(item)
+      onActiveMethodChange?.(item)
+    }
+    const resetNormal = () => {
+      setActiveMethod(null)
+      onActiveMethodChange?.(null)
+    }
+    return h('section', { 'data-p05-w20-method-picker': '1', style: { padding: 12, border: '1px solid var(--ds-border)', borderRadius: 6, marginBlock: 8 } },
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+        h('strong', null, '方法与技能变体选择（只填草稿，不自动发送）'),
+        activeMethod
+          ? h('span', { 'data-active-method': activeMethod.catalogId, role: 'status' }, '当前方法：' + activeMethod.label)
+          : h('span', { 'data-active-method': 'normal', role: 'status' }, '当前方法：普通问答'),
+        activeMethod && h('button', { type: 'button', style: control, onClick: resetNormal }, '切回普通问答')),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 } },
+        ROLE_METHODS.map((m) => h('button', { key: m.catalogId, type: 'button', style: control, 'data-role-method': m.catalogId, onClick: () => select(m) }, m.label))),
+      h('details', { style: { marginTop: 8 } },
+        h('summary', null, '14 个工作稿与模板变体（doc-worker references/doc-worker）'),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 } },
+          doc-worker_VARIANTS.map((v) => h('button', { key: v.id, type: 'button', style: control, 'data-doc-worker-variant': v.id, onClick: () => select(v) }, v.label)))))
+  }
+  export default { name: 'juscite-skills-client', inject: ['slots'], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, props => h(SkillsPanel,props))
     // P02-W56（A0630）：快捷动作面板新挂载点（独立 sidebar 页；owner props 含
     // 宿主 onAskAgent——同一 factory 打回原 client.js，不加第二 React/新加载器）。
