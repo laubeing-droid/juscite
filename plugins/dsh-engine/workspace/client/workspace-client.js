@@ -3330,6 +3330,31 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
               : o.status))))))
     }
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-group-discussion', id: 'workspace-group-discussion', scope: 'application', category: 'desktop', label: '审校讨论', order: 12 }, props => h(GroupDiscussionPanel, props))
+    /* ── P12-W88（U0198/K0316）：改动留痕卡（change_runs / unknown 显式标「未知写入」/ 已取消不续跑）── */
+    function ChangeRunsCard() {
+      const [runs, setRuns] = useState([]), [error, setError] = useState('')
+      const callRuns = async (path, body) => {
+        const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace' + path,
+          body === undefined ? 'GET' : 'POST',
+          body === undefined ? undefined : JSON.stringify(body),
+        )
+        const v = JSON.parse(r.body || '{}')
+        if (!r.ok || v.ok === false) throw new Error(v.error || v.message || '改动留痕加载失败')
+        return v
+      }
+      const reload = async () => { try { setRuns((await callRuns('/changes/runs')).runs || []) } catch (e) { setError(e.message) } }
+      useEffect(() => { void reload() }, [])
+      return h('section', { 'data-change-runs-card': '', style: { padding: 12 } },
+        h('h2', null, '改动留痕'),
+        error && h('p', { role: 'alert', style: { color: 'var(--ds-danger)' } }, error),
+        runs.length === 0 ? h('p', null, '暂无改动留痕记录。') : h('ul', null, runs.map((r) => h('li', { key: r.runId },
+          `${r.runId} · ${r.occurrence.action} · ${r.occurrence.state}`,
+          r.unknownWrite && h('span', { 'data-unknown-write': 'true', style: { marginLeft: 6 } }, '未知写入'),
+          r.occurrence.state === 'cancelled' && h('span', { style: { marginLeft: 6 } }, '已取消'),
+          r.occurrence.state === 'armed' && h('button', { type: 'button', style: { ...control, marginLeft: 8 }, onClick: async () => { await callRuns('/changes/run/cancel', { runId: r.runId }); await reload() } }, '停止')))))
+    }
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-change-runs', id: 'workspace-change-runs', scope: 'application', category: 'materials', label: '改动留痕', order: 11 }, () => h(ChangeRunsCard))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))
   } }
 export default plugin

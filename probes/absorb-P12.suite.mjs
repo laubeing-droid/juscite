@@ -7149,3 +7149,128 @@ section('P12-W13', '收件箱与批量入卷（邮件四源＋观察目录＋多
     try { rmSync(box, { recursive: true, force: true }) } catch {}
   }
 })
+
+section('P12-W88', 'Agent 文件改动留痕与工具卡呈现（change_runs＋真实 presentation 映射）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { createChangeCapture } = await import('../plugins/dsh-engine/workspace/changes.js')
+  const { extractToolPresentation } = await import('../runtime/dist/tools/pi-tool-catalog.js')
+
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  const dataDir = join(rig.root, 'changes-data')
+  const workRoot = join(rig.root, 'work-root')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(workRoot, { recursive: true })
+  let cap = null
+
+  try {
+    cap = createChangeCapture({ dataDir })
+
+    // 1. 受信文本/二进制文件准备 & K0316 双窗 revision 冲突 + 二进制字节直存直读（不经 UTF-8 重编码）
+    const txtV1 = cap.writeFileVersioned({ root: workRoot, path: 'contract.txt', fileId: 'f-txt', expectedRevision: 0, content: '第一版条款\n金额：100' })
+    assert.equal(txtV1.revision, 1)
+    assert.throws(
+      () => cap.writeFileVersioned({ root: workRoot, path: 'contract.txt', fileId: 'f-txt', expectedRevision: 99, content: '旧窗口覆盖' }),
+      (err) => err.code === 'file_revision_conflict',
+      '双窗旧 revision 必须具名拒绝不覆盖',
+    )
+    assert.equal(readFileSync(join(workRoot, 'contract.txt'), 'utf8'), '第一版条款\n金额：100')
+
+    const rawBin = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x91, 0xab, 0xcd, 0x00, 0x01])
+    const binV1 = cap.writeFileVersioned({ root: workRoot, path: 'seal.bin', fileId: 'f-bin', expectedRevision: 0, content: rawBin, isBinary: true })
+    assert.equal(binV1.isBinary, true)
+    const binBack = cap.readFileBytes({ root: workRoot, path: 'seal.bin' })
+    assert.ok(binBack.bytes.equals(rawBin), '二进制保存回读必须逐字节一致（不经 UTF-8 重编码）')
+
+    // 2. knownPaths 白名单拒绝越界/未授权文件
+    writeFileSync(join(workRoot, 'outside.txt'), 'secret')
+    assert.throws(
+      () => cap.beginInvocation({
+        exec: { threadId: 't1', turnId: 'u1', callId: 'c-out' },
+        caseId: 'case-1',
+        root: workRoot,
+        cwd: workRoot,
+        paths: ['outside.txt'],
+        knownPaths: ['contract.txt'],
+      }),
+      (err) => err.code === 'change_path_outside_whitelist',
+      '白名单外文件必须具名拒绝且不进 change_runs',
+    )
+
+    // 3. 受信写捕获 + automation occurrence 生命周期（禁网上立案/外发；冻结 inputReference；取消后不续跑；未知写入显式标未知）
+    assert.throws(
+      () => cap.createRun({ runId: 'bad-auto', caseId: 'case-1', threadId: 't1', action: 'online_filing' }),
+      (err) => err.code === 'automation_action_forbidden',
+      'automation 禁止外包网上立案/发送',
+    )
+    const run1 = cap.createRun({
+      runId: 'u1',
+      caseId: 'case-1',
+      threadId: 't1',
+      knownPaths: ['contract.txt'],
+      action: 'local_prepare',
+      inputReference: { fileId: 'f-txt', revision: txtV1.revision },
+    })
+    assert.equal(run1.occurrence.state, 'armed')
+    assert.deepEqual(run1.inputReference, { fileId: 'f-txt', revision: 1 })
+
+    const runUnk = cap.createRun({
+      runId: 'u-unknown',
+      caseId: 'case-1',
+      threadId: 't1',
+      knownPaths: [],
+      action: 'local_remind',
+      unknownWrite: true,
+    })
+    assert.equal(runUnk.unknownWrite, true)
+    assert.equal(runUnk.unknownLabel, '未知写入')
+
+    // 停止后 occurrence=cancelled 且队列不续跑
+    const ac = new AbortController()
+    ac.abort()
+    const cancelled = cap.transitionRun('u1', 'fired', { signal: ac.signal })
+    assert.equal(cancelled.occurrence.state, 'cancelled')
+    assert.throws(
+      () => cap.transitionRun('u1', 'completed'),
+      (err) => err.code === 'change_run_cancelled',
+      '已取消的运行不得续跑',
+    )
+
+    // 4. 重启恢复：run 列表/状态/冻结引用重开一致
+    cap.close()
+    cap = createChangeCapture({ dataDir })
+    const reloaded = cap.getRun('u1')
+    assert.equal(reloaded.occurrence.state, 'cancelled')
+    assert.deepEqual(reloaded.inputReference, { fileId: 'f-txt', revision: 1 })
+    assert.equal(cap.getRun('u-unknown').unknownLabel, '未知写入')
+
+    // 5. runtime pi-tool-catalog presentation 提取 & pi-delegate 透传验证
+    const pres = extractToolPresentation({
+      presentation: { toolKind: 'file_change', filePath: 'contract.txt', bytesChanged: 24, diffRef: 'u1' },
+    })
+    assert.deepEqual(pres, { toolKind: 'file_change', filePath: 'contract.txt', bytesChanged: 24, diffRef: 'u1' })
+    assert.equal(extractToolPresentation({ plain: 'ok' }), undefined)
+    const delegateSrc = readFileSync(join(rig.repo, 'runtime/src/delegate/pi-delegate.ts'), 'utf8')
+    assert.match(delegateSrc, /toolKind:\s*mappedKind/)
+
+    // 6. shell juscite-mapper 判定修正：read_file 不标 file_change；路径本身不证明修改
+    const mapperSrc = readFileSync(join(rig.repo, 'shell-source/src/renderer/src/agent/juscite-mapper.ts'), 'utf8')
+    assert.ok(mapperSrc.includes("['read_file', 'tool_call']"), 'read_file 必须映射为 tool_call')
+    assert.ok(!mapperSrc.includes("['read_file', 'file_change']"), '不得把 read_file 标为 file_change')
+    assert.match(mapperSrc, /hasExplicitDiff\s*\?\s*'file_change'\s*:\s*'tool_call'/)
+
+    // 7. 上游 doc-bridge 原件 + LICENSE（AGPL-3.0）+ workspace 客户端构建产物核对
+    const xtDir = join(rig.repo, 'plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/changes')
+    for (const f of ['captureChangeFile.ts', 'changeFileContent.ts', 'LICENSE.txt']) {
+      assert.ok(existsSync(join(xtDir, f)), `缺少 doc-bridge 文件：${f}`)
+    }
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(clientBundle.includes('workspace-change-runs'), 'built client registers workspace-change-runs slot')
+    assert.ok(!clientBundle.includes('__SECRET_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'), 'React stays external')
+  } finally {
+    try { cap?.close() } catch {}
+    await rig.close()
+  }
+})

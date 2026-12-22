@@ -15444,6 +15444,47 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(host) 
     );
   }
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-group-discussion", id: "workspace-group-discussion", scope: "application", category: "desktop", label: "\u5BA1\u6821\u8BA8\u8BBA", order: 12 }, (props) => h24(GroupDiscussionPanel, props));
+  function ChangeRunsCard() {
+    const [runs, setRuns] = useState28([]), [error, setError] = useState28("");
+    const callRuns = async (path, body) => {
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        "/v1/dsh/plugin-api/api/juscite-workspace" + path,
+        body === void 0 ? "GET" : "POST",
+        body === void 0 ? void 0 : JSON.stringify(body)
+      );
+      const v = JSON.parse(r.body || "{}");
+      if (!r.ok || v.ok === false) throw new Error(v.error || v.message || "\u6539\u52A8\u7559\u75D5\u52A0\u8F7D\u5931\u8D25");
+      return v;
+    };
+    const reload = async () => {
+      try {
+        setRuns((await callRuns("/changes/runs")).runs || []);
+      } catch (e) {
+        setError(e.message);
+      }
+    };
+    useEffect27(() => {
+      void reload();
+    }, []);
+    return h24(
+      "section",
+      { "data-change-runs-card": "", style: { padding: 12 } },
+      h24("h2", null, "\u6539\u52A8\u7559\u75D5"),
+      error && h24("p", { role: "alert", style: { color: "var(--ds-danger)" } }, error),
+      runs.length === 0 ? h24("p", null, "\u6682\u65E0\u6539\u52A8\u7559\u75D5\u8BB0\u5F55\u3002") : h24("ul", null, runs.map((r) => h24(
+        "li",
+        { key: r.runId },
+        `${r.runId} \xB7 ${r.occurrence.action} \xB7 ${r.occurrence.state}`,
+        r.unknownWrite && h24("span", { "data-unknown-write": "true", style: { marginLeft: 6 } }, "\u672A\u77E5\u5199\u5165"),
+        r.occurrence.state === "cancelled" && h24("span", { style: { marginLeft: 6 } }, "\u5DF2\u53D6\u6D88"),
+        r.occurrence.state === "armed" && h24("button", { type: "button", style: { ...control2, marginLeft: 8 }, onClick: async () => {
+          await callRuns("/changes/run/cancel", { runId: r.runId });
+          await reload();
+        } }, "\u505C\u6B62")
+      )))
+    );
+  }
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-change-runs", id: "workspace-change-runs", scope: "application", category: "materials", label: "\u6539\u52A8\u7559\u75D5", order: 11 }, () => h24(ChangeRunsCard));
   ctx.slots.register({ name: "sidebar.identity", id: "juscite-workspace-identity", scope: "application", order: 0 }, () => h24(Identity));
 } };
 var workspace_client_default = plugin;

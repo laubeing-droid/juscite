@@ -80,6 +80,31 @@ function toolContent(value: unknown): Awaited<ReturnType<PiToolDeclaration['exec
   return result;
 }
 
+// P12-W88（U0198）：提取工具结果通用 presentation 元数据（有则透传，无则不包裹普通工具）。
+export interface ToolPresentationMeta {
+  toolKind?: 'tool_call' | 'command_execution' | 'file_change';
+  filePath?: string;
+  bytesChanged?: number;
+  diffRef?: string;
+  unknownWrite?: boolean;
+}
+
+export function extractToolPresentation(value: unknown): ToolPresentationMeta | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const src = (value as Record<string, unknown>).presentation;
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return undefined;
+  const rec = src as Record<string, unknown>;
+  const out: ToolPresentationMeta = {};
+  if (rec.toolKind === 'tool_call' || rec.toolKind === 'command_execution' || rec.toolKind === 'file_change') {
+    out.toolKind = rec.toolKind;
+  }
+  if (typeof rec.filePath === 'string' && rec.filePath.trim()) out.filePath = rec.filePath.trim();
+  if (typeof rec.bytesChanged === 'number' && Number.isFinite(rec.bytesChanged)) out.bytesChanged = rec.bytesChanged;
+  if (typeof rec.diffRef === 'string' && rec.diffRef.trim()) out.diffRef = rec.diffRef.trim();
+  if (rec.unknownWrite === true) out.unknownWrite = true;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export interface PiTurnToolContext {
   threadId: string;
   turnId: string;
@@ -301,9 +326,14 @@ export class PiToolCatalog {
           }
           // 已提交写操作以业务回执记账：执行已完成时结果照常返回（取消不虚构
           // 回滚；Pi 侧按 aborted 终态收敛，账面保留真实业务回执）。
+          const unwrapped = output instanceof ToolResultIsError ? output.output : output;
+          const presentation = extractToolPresentation(unwrapped);
+          const details = unwrapped && typeof unwrapped === 'object' && 'details' in (unwrapped as Record<string, unknown>)
+            ? (unwrapped as Record<string, unknown>).details
+            : undefined;
           return output instanceof ToolResultIsError
-            ? { content: boundToolPayloadText(output.output), isError: true }
-            : { content: boundToolPayloadText(output) };
+            ? { content: boundToolPayloadText(output.output), isError: true, ...(details !== undefined ? { details } : {}), ...(presentation ? { presentation } : {}) }
+            : { content: boundToolPayloadText(output), ...(details !== undefined ? { details } : {}), ...(presentation ? { presentation } : {}) };
         } catch (err) {
           // 工具级失败=具名 isError 结构化回流（模型与卡片同读；回合级失败
           // 由 pi-delegate 结算面处理）。
@@ -338,8 +368,14 @@ export class PiToolCatalog {
           });
           void module;
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);
+          const presentation = extractToolPresentation(result);
+          const details = result && typeof result === 'object' && 'details' in (result as Record<string, unknown>)
+            ? (result as Record<string, unknown>).details
+            : undefined;
           return {
             content: toolContent(result),
+            ...(details !== undefined ? { details } : {}),
+            ...(presentation ? { presentation } : {}),
             ...(isError ? { isError: true } : {}),
           };
         } catch (err) {
@@ -392,8 +428,14 @@ export class PiToolCatalog {
             readOnly: record.annotations?.readOnlyHint === true,
           }, () => this.deps.mcp!.callTool(record.toolId, args, { signal: callSignal }), { signal: callSignal });
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);
+          const presentation = extractToolPresentation(result);
+          const details = result && typeof result === 'object' && 'details' in (result as Record<string, unknown>)
+            ? (result as Record<string, unknown>).details
+            : undefined;
           return {
             content: toolContent(result),
+            ...(details !== undefined ? { details } : {}),
+            ...(presentation ? { presentation } : {}),
             ...(isError ? { isError: true } : {}),
           };
         } catch (err) {

@@ -5824,3 +5824,13 @@ econstructTaskPlan/planPublication）与 gent/prompt_builder.py 的 11 条 CONT
   - 修改：`runtime/src/server/http-server.ts`（`shareDelegateFor` 与调用增精确 `GET /oauth2/callback`）、`plugins/dsh-engine/workspace/assets/integrations.json`（增量加 `dropbox`/`onedrive`，9→11）、`plugins/dsh-engine/workspace/team-access.js`（`disableAccount` 与 owner 降权触发 `withdraw-cloud`）、`plugins/dsh-engine/workspace/sharing.js`（精确 `/oauth2/callback` 分派）、`plugins/dsh-engine/workspace/index.js`、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/integrations-client.js`、`packaging/assets-src/skills/legal_document_formatting/requirements.txt`（追加 3 行精确 pin）
   - 生成物：`plugins/dsh-engine/workspace/client/index.js`（经 `build-dsh-client.mjs` 构建，React external）
   - 探针：`probes/absorb-P14.suite.mjs`（更新 P14-W07 目录 9→11 增量断言 + 追加 P14-W50 段）
+
+
+## P12-W88 Agent 文件改动留痕与工具卡呈现（change_runs＋真实 presentation 映射）（U0198 主项＋K0316 并入差异；2026-12-23）
+
+* U0198（automation occurrence 生命周期与真实 presentation 映射）：原样复制自 doc-bridge（20261206_克隆/doc-bridge，**AGPL-3.0**，不得标为 MIT）：pps/buddy/service/src/changes/{captureChangeFile.ts,changeFileContent.ts}（附根 LICENSE.txt）至 plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/changes/。
+* 产品改动：plugins/dsh-engine/workspace/changes.js 增 change_runs/change_file_versions 表、createRun/getRun/listRuns/	ransitionRun（仅本机准备/提醒动作，取消后禁止续跑，冻结 inputReference）、knownPaths 白名单拒外、writeFileVersioned/
+eadFileBytes（K0316 双窗 revision CAS 冲突拒覆盖 + 二进制字节直存直读）及 /changes/runs、/changes/run/cancel；
+untime/src/tools/pi-tool-catalog.ts 新增 extractToolPresentation 透传 details/presentation；
+untime/src/delegate/pi-delegate.ts 	ool_execution_end 透传 	oolKind/ilePath（不改消息槽位分支）；shell-source/src/renderer/src/agent/juscite-mapper.ts 修正 
+ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/workspace/client/workspace-client.js 追加 ChangeRunsCard 与 workspace-change-runs 槽位。

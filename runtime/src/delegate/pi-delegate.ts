@@ -721,6 +721,13 @@ export interface PiToolDeclaration {
   execute: (toolCallId: string, args: Record<string, unknown>, signal: AbortSignal | undefined, assertAdmission?: () => void) => Promise<{
     content: string | ToolResultMessage['content'];
     details?: unknown;
+    presentation?: {
+      toolKind?: 'tool_call' | 'command_execution' | 'file_change';
+      filePath?: string;
+      bytesChanged?: number;
+      diffRef?: string;
+      unknownWrite?: boolean;
+    };
     isError?: boolean;
   }>;
 }
@@ -2197,6 +2204,11 @@ export class PiDelegate implements TurnDelegate {
           : text;
         captureResearchToolResult({threadId:input.threadId,turnId:input.turnId,callId:ev.toolCallId,
           tool:ev.toolName,input:tracked.callItem.arguments,recordedText,isError});
+        // P12-W88（U0198）：透传受信工具实际 presentation（不改消息槽位分支、无 presentation 则维持现状）
+        const presRaw = (raw?.presentation ?? raw?.details?.presentation) as Record<string, unknown> | undefined;
+        const mappedKind = presRaw && (presRaw.toolKind === 'tool_call' || presRaw.toolKind === 'command_execution' || presRaw.toolKind === 'file_change')
+          ? presRaw.toolKind
+          : 'tool_call';
         const resultItem: TurnItem = {
           id: `item_${randomUUID()}`,
           turnId: input.turnId,
@@ -2207,7 +2219,8 @@ export class PiDelegate implements TurnDelegate {
           kind: 'tool_result',
           toolName: ev.toolName,
           callId: ev.toolCallId,
-          toolKind: 'tool_call',
+          toolKind: mappedKind,
+          ...(typeof presRaw?.filePath === 'string' && presRaw.filePath ? { filePath: presRaw.filePath } : {}),
           output: Array.isArray(raw?.details?.imageAttachmentIds) && raw.details.imageAttachmentIds.length
             ? { text: truncateToolText(raw.details.text), imageAttachmentIds: raw.details.imageAttachmentIds }
             : isError ? truncateToolText(recordedText || 'tool error') : boundToolOutput(recordedText),

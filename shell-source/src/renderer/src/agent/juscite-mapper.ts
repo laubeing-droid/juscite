@@ -208,7 +208,7 @@ const TOOL_KIND_BY_NAME: ReadonlyMap<string, ToolBlock['toolKind']> = new Map([
   ['find', 'tool_call'],
   ['ls', 'tool_call'],
   ['write_file', 'file_change'],
-  ['read_file', 'file_change'],
+  ['read_file', 'tool_call'],
   ['edit_file', 'file_change'],
   ['apply_patch', 'file_change'],
   ['create_file', 'file_change'],
@@ -352,8 +352,13 @@ function inferToolPresentation(item: CoreTurnItemJson): {
   if (command) {
     return { toolKind: 'command_execution', command }
   }
+  // P12-W88（U0198）：路径本身不证明修改；只有显式真实 diff 凭据才标 file_change
+  const hasExplicitDiff =
+    (typeof payload.diffRef === 'string' && payload.diffRef.trim().length > 0) ||
+    (typeof payload.diff === 'string' && payload.diff.trim().length > 0) ||
+    (typeof payload.bytesChanged === 'number' && payload.bytesChanged > 0)
   if (filePath) {
-    return { toolKind: 'file_change', filePath }
+    return { toolKind: hasExplicitDiff ? 'file_change' : 'tool_call', filePath }
   }
   return { toolKind: 'tool_call' }
 }
