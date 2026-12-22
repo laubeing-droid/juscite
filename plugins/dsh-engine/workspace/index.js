@@ -48,7 +48,10 @@ import { createSelectedMaterials, registerPresentTool, assertObjectOwnership, re
 import { createCitationsService } from './citations.js'
 import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
-import { mountBackupRoutes } from './backup.js'
+import { mountBackupRoutes, createBackupService } from './backup.js'
+import { mountBackupSchedule } from './backup-schedule.js'
+import { registerWorkspaceSync, mountWorkspaceSyncRoutes } from './sync.js'
+import { registerTransfers } from './transfers.js'
 import { createCleanupService } from './data-cleanup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
@@ -5162,5 +5165,46 @@ export async function apply(ctx, config = {}) {
     },
     presentCall: () => ({ card: 'generic', title: '移动受管资料', kind: 'write' }),
   }))
+  // ── P13-W05 (A0573/A0747/A1112/A0927/A0577/A0997/A1068/A1071/A1074): 定时备份/文件夹同步/传输/批量路径登记 ──
+  const p13w05DataDir = process.env.JUSCITE_DATA_DIR || join(homedir(), '.juscite')
+  const p13w05Backup = createBackupService({ dataDir: p13w05DataDir })
+  mountBackupSchedule(ctx, { backup: p13w05Backup })
+  const p13w05Sync = registerWorkspaceSync(ctx, {
+    dataDir: p13w05DataDir,
+    keychain: ctx.keychain,
+    authorize: (target) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(target) : true,
+  })
+  mountWorkspaceSyncRoutes(ctx, p13w05Sync)
+  registerTransfers(ctx, {
+    dataDir: p13w05DataDir,
+    secureStore: config?.secureStore ?? null,
+    authorize: (target) => ctx.connection?.assertOutbound ? ctx.connection.assertOutbound(target) : true,
+  })
+  const intakeBatches = new Map()
+  apiRoute('/intake/batch-paths', ['POST'], async (request) => {
+    const body = (await request.json().catch(() => null)) ?? {}
+    if (body.action === 'cancel' && body.batchId) {
+      const batch = intakeBatches.get(body.batchId)
+      if (!batch) return json({ ok: false, error: 'batch_not_found' }, 404)
+      const targetPath = typeof body.path === 'string' ? body.path : null
+      for (const item of batch.items) {
+        if (item.status === 'pending' && (!targetPath || item.path === targetPath)) {
+          item.status = 'cancelled'
+        }
+      }
+      return json({ ok: true, batch })
+    }
+    if (body.contentBase64 !== undefined || (Array.isArray(body.files) && body.files.some((f) => typeof f === 'object' && f?.contentBase64))) {
+      return json({ ok: false, code: 'inline_bytes_rejected', error: '控制面仅传递本机路径引用，禁止塞入文件 base64 字节' }, 400)
+    }
+    const rawPaths = Array.isArray(body.paths) ? body.paths : []
+    const caseId = str(body.caseId ?? body.case_id)
+    if (!rawPaths.length) return json({ ok: false, error: 'paths 需为非空数组' }, 400)
+    const batchId = 'ib_' + randomUUID().slice(0, 12)
+    const items = rawPaths.map((p) => ({ path: String(p), status: existsSync(String(p)) ? 'pending' : 'missing_source', error: existsSync(String(p)) ? null : 'file_not_found' }))
+    const batch = { id: batchId, caseId, createdAt: new Date().toISOString(), items }
+    intakeBatches.set(batchId, batch)
+    return json({ ok: true, batch })
+  })
   ctx.effect(() => () => { deviceSync.close(); devices.close() })
 }

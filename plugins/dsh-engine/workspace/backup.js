@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WORKER = fileURLToPath(new URL('./backup-worker.py', import.meta.url))
@@ -361,6 +361,93 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
     return state
   }
   const exitFile = join(stateDir,'exit.json')
+  const scheduleFile = join(stateDir, 'backup-schedules.json')
+  const defaultSchedule = () => ({
+    enabled: false,
+    cadence: 'daily',
+    hour: 2,
+    minute: 0,
+    dayOfWeek: 0,
+    retentionCount: 2,
+    lastEnqueuedPeriod: null,
+    lastSuccessAt: null,
+    nextRunAt: null,
+    retryAt: null,
+    pendingId: null,
+    error: null,
+    cleanupError: false,
+    lastStatus: 'idle',
+    timeZoneNote: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local',
+    outputDirectory: null,
+  })
+  const getSchedule = () => {
+    if (!existsSync(scheduleFile)) return defaultSchedule()
+    try { return { ...defaultSchedule(), ...JSON.parse(readFileSync(scheduleFile, 'utf8')) } }
+    catch { return { ...defaultSchedule(), error: 'schedule_corrupt' } }
+  }
+  const saveSchedule = (patch = {}) => {
+    mkdirSync(stateDir, { recursive: true })
+    const next = { ...getSchedule(), ...patch }
+    savePreferences(scheduleFile, next)
+    return next
+  }
+  const isTargetInsideSource = (targetDir) => {
+    const resolvedTarget = resolve(targetDir)
+    const lowerTarget = resolvedTarget.toLowerCase()
+    for (const spec of Object.values(stores || {})) {
+      if (!spec || spec.kind !== 'directory' || !spec.path) continue
+      const srcBase = resolve(spec.path).toLowerCase()
+      if (lowerTarget === srcBase || lowerTarget.startsWith(srcBase + sep)) {
+        return { inside: true, source: spec.path }
+      }
+    }
+    return { inside: false, source: null }
+  }
+  const history = () => {
+    if (!existsSync(stateDir)) return { ok: true, jobs: [] }
+    const jobs = []
+    for (const name of readdirSync(stateDir)) {
+      if (!/^backup_[a-f0-9-]{36}\.json$/.test(name)) continue
+      try {
+        const job = JSON.parse(readFileSync(join(stateDir, name), 'utf8'))
+        if (job.status === 'running' && !live.has(job.id)) {
+          job.status = 'interrupted'
+          job.interruptedAt = job.interruptedAt || new Date().toISOString()
+          persist(job)
+        }
+        jobs.push(job)
+      } catch { /* skip corrupt job json */ }
+    }
+    jobs.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
+    return { ok: true, jobs }
+  }
+  const pruneCompleted = (keepCount = 2) => {
+    const keep = Math.max(1, Math.floor(Number(keepCount) || 2))
+    const completed = history().jobs.filter((j) => j.operation === 'export' && j.status === 'completed' && j.target && existsSync(j.target))
+    const valid = []
+    const skipped = []
+    const removed = []
+    const errors = []
+    for (const job of completed) {
+      const zipPath = join(job.target, 'Juscite-backup.zip')
+      let okArchive = false
+      try {
+        okArchive = existsSync(zipPath) && statSync(zipPath).size > 22
+      } catch { okArchive = false }
+      if (!okArchive) { skipped.push({ id: job.id, reason: 'corrupt_or_missing_archive' }); continue }
+      valid.push(job)
+    }
+    // Always preserve at least the latest `keep` valid backups
+    for (const old of valid.slice(keep)) {
+      try {
+        rmSync(old.target, { recursive: true, force: true })
+        removed.push(old.id)
+      } catch (err) {
+        errors.push({ id: old.id, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return { ok: errors.length === 0, keep, preserved: valid.slice(0, keep).map((j) => j.id), skipped, removed, errors }
+  }
   const settings = () => existsSync(exitFile) ? JSON.parse(readFileSync(exitFile,'utf8')) : {enabled:false}
   const save = value => {
     mkdirSync(stateDir,{recursive:true})
@@ -380,6 +467,13 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   }
   const start = (operation, params, owner) => {
     if (live.size) throw errorOf('backup_busy', '已有备份或校验作业正在运行，请等待完成。', 409)
+    if (operation === 'export') {
+      const outBase = resolve(params.outputDirectory || documentsDir || process.env.JUSCITE_DOCUMENTS_DIR || join(homedir(), 'Documents'))
+      const nested = isTargetInsideSource(outBase)
+      if (nested.inside) {
+        throw errorOf('backup_target_inside_source', `备份输出目录不能位于受备份源目录（${nested.source}）之内，防止递归自嵌套。`, 400)
+      }
+    }
     const id = `backup_${randomUUID()}`
     const target = operation === 'export'
       ? join(resolve(params.outputDirectory || documentsDir || process.env.JUSCITE_DOCUMENTS_DIR || join(homedir(), 'Documents')), `Juscite-backup-${new Date().toISOString().replace(/[:.]/g, '-')}-${id.slice(-8)}`)
@@ -419,6 +513,11 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   }
   return {
     stores,
+    getSchedule,
+    saveSchedule,
+    isTargetInsideSource,
+    history,
+    pruneCompleted,
     captureStores,
     rollbackDirectory,
     stateDir,
@@ -755,6 +854,12 @@ export function mountBackupRoutes(ctx, options = {}) {
   route('status', ['GET', 'HEAD'], (s, r) => s.status(new URL(r.url).searchParams.get('job') || ''))
   route('cancel', ['POST'], async (s, r) => s.cancel((await r.json()).job))
   route('rollback', ['GET', 'HEAD'], s => s.rollbacks())
+  route('schedule', ['GET', 'HEAD', 'POST'], async (s, r) => {
+    if (r.method === 'GET' || r.method === 'HEAD') return { ok: true, schedule: s.getSchedule() }
+    const patch = await r.json()
+    return { ok: true, schedule: s.saveSchedule(patch) }
+  })
+  route('history', ['GET', 'HEAD'], (s) => s.history())
   route('exit-config',['GET','POST'],async (s,r) => {
     if (r.method === 'POST') {
       const {enabled,dir} = await r.json()

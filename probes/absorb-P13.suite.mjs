@@ -27078,3 +27078,335 @@ section('P13-W11', '案卷文件面：扫描导入/拖拽导入/整理移动/文
     await rig.close();
   }
 })
+
+section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同步与下载/直传传输底座', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { createRequire } = await import('node:module')
+  const reqCjs = createRequire(import.meta.url)
+
+  const { createBackupService } = await import('../plugins/dsh-engine/workspace/backup.js')
+  const { createBackupScheduler, nextBackupTime } = await import('../plugins/dsh-engine/workspace/backup-schedule.js')
+  const { createSyncHub, createWebDavAdapter } = await import('../plugins/dsh-engine/workspace/backup-sync.js')
+  const { registerWorkspaceSync } = await import('../plugins/dsh-engine/workspace/sync.js')
+  const { createTransfersService } = await import('../plugins/dsh-engine/workspace/transfers.js')
+  const { SyncStore } = reqCjs('../plugins/dsh-engine/workspace/upstream/workspace-sync/syncstore.js')
+  const { writeDownloadStream } = reqCjs('../plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/download-stream.cjs')
+  const cpTools = reqCjs('../plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/download-checkpoint.cjs')
+
+  // 1. Verify upstream license artifacts (AGPL-3.0 & UNLICENSED/NONE preserved verbatim)
+  const xtDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/doc-bridge')
+  assert.match(readFileSync(join(xtDir, 'LICENSE.txt'), 'utf8'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
+  for (const f of ['apps/buddy/electron/main/sync/BackupScheduler.ts', 'apps/buddy/shared/sync/backupSchedule.ts', 'apps/buddy/electron/main/sync/SyncHub.ts', 'apps/buddy/platform/sync/WebDavAdapter.ts']) {
+    assert.ok(existsSync(join(xtDir, f)), `missing doc-bridge ${f}`)
+  }
+  const tgDir = join(process.cwd(), 'plugins/dsh-engine/workspace/vendor/desktop-helpers')
+  assert.match(readFileSync(join(tgDir, 'SOURCE.md'), 'utf8'), /UNLICENSED/)
+  for (const f of ['constants.cjs', 'download-checkpoint.cjs', 'download-failure.cjs', 'download-manager.cjs', 'download-relocation.cjs', 'download-resolver.cjs', 'download-stream.cjs', 'download-target.cjs', 'net.cjs', 'state.cjs', 'upload.cjs']) {
+    assert.ok(existsSync(join(tgDir, 'electron/bridge', f)), `missing desktop-helpers ${f}`)
+  }
+
+  const box = mkdtempSync(join(tmpdir(), 'p13w05-'))
+  const dataDir = join(box, 'data')
+  const docsSrc = join(box, 'docs-src')
+  const docsOut = join(box, 'docs-out')
+  mkdirSync(dataDir, { recursive: true })
+  mkdirSync(docsSrc, { recursive: true })
+  mkdirSync(docsOut, { recursive: true })
+  writeFileSync(join(docsSrc, 'sample.txt'), 'synthetic evidence', 'utf8')
+
+  let rig
+  try {
+    // 2. Backup automation: anti-self-nesting (JS + Python), schedule persistence, interrupted recovery, busy non-consumption, keep=2 retention
+    const bSvc = createBackupService({
+      dataDir,
+      documentsDir: docsOut,
+      stores: { 'docs-src': { kind: 'directory', path: docsSrc } },
+    })
+    assert.throws(
+      () => bSvc.export({ outputDirectory: join(docsSrc, 'backups') }),
+      (e) => e.code === 'backup_target_inside_source',
+    )
+    // Python backup-worker.py anti-self-nesting check
+    const pyBin = process.env.JUSCITE_OFFICE_PYTHON || 'py'
+    const pyRes = spawnSync(pyBin, ['-X', 'utf8', join(process.cwd(), 'plugins/dsh-engine/workspace/backup-worker.py')], {
+      input: JSON.stringify({ operation: 'export', stores: { 'docs-src': { kind: 'directory', path: docsSrc } }, target: join(docsSrc, 'nested-out') }),
+      encoding: 'utf8',
+    })
+    const pyOut = JSON.parse((pyRes.stdout || '').trim().split(/\r?\n/).at(-1) || '{}')
+    assert.equal(pyOut.ok, false)
+    assert.equal(pyOut.code, 'backup_target_inside_source')
+
+    // Schedule persistence & nextBackupTime
+    const nextIso = nextBackupTime({ enabled: true, cadence: 'daily', hour: 3, minute: 30 }, new Date('2026-12-23T02:00:00Z'))
+    assert.ok(nextIso && Date.parse(nextIso) > Date.parse('2026-12-23T02:00:00Z'))
+    bSvc.saveSchedule({ enabled: true, cadence: 'daily', hour: 2, minute: 0, retentionCount: 2, nextRunAt: '2026-12-20T00:00:00Z' })
+    const bSvc2 = createBackupService({ dataDir, documentsDir: docsOut, stores: {} })
+    assert.equal(bSvc2.getSchedule().enabled, true)
+    assert.equal(bSvc2.getSchedule().retentionCount, 2)
+
+    // Interrupted job recovery
+    const staleId = `backup_${randomUUID()}`
+    writeFileSync(join(bSvc.stateDir, `${staleId}.json`), JSON.stringify({ id: staleId, operation: 'export', status: 'running', startedAt: '2026-12-22T00:00:00Z', target: join(docsOut, 'stale') }))
+    const hist = bSvc.history()
+    assert.equal(hist.jobs.find((j) => j.id === staleId).status, 'interrupted')
+
+    // Busy period non-consumption
+    const fakeBusyBackup = {
+      ...bSvc,
+      current: () => ({ id: 'busy-1', status: 'running' }),
+    }
+    const busySched = createBackupScheduler({ backup: fakeBusyBackup })
+    const busyTick = await busySched.tick(new Date('2026-12-23T04:00:00Z'))
+    assert.equal(busyTick.status, 'waiting')
+    assert.equal(busyTick.periodConsumed, false)
+    assert.equal(bSvc.getSchedule().lastEnqueuedPeriod, null)
+    busySched.dispose()
+
+    // Retention keep=2: 3 valid completed archives + 1 corrupt archive -> corrupt skipped, oldest valid removed, latest 2 valid preserved
+    for (let i = 1; i <= 3; i++) {
+      const id = `backup_${randomUUID()}`
+      const t = join(docsOut, `valid-${i}`)
+      mkdirSync(t, { recursive: true })
+      writeFileSync(join(t, 'Juscite-backup.zip'), Buffer.alloc(64, i))
+      writeFileSync(join(bSvc.stateDir, `${id}.json`), JSON.stringify({ id, operation: 'export', status: 'completed', startedAt: `2026-12-2${i}T00:00:00Z`, target: t }))
+    }
+    const corruptId = `backup_${randomUUID()}`
+    const corruptDir = join(docsOut, 'corrupt-1')
+    mkdirSync(corruptDir, { recursive: true })
+    writeFileSync(join(corruptDir, 'Juscite-backup.zip'), 'bad')
+    writeFileSync(join(bSvc.stateDir, `${corruptId}.json`), JSON.stringify({ id: corruptId, operation: 'export', status: 'completed', startedAt: '2026-12-29T00:00:00Z', target: corruptDir }))
+    const pruned = bSvc.pruneCompleted(2)
+    assert.equal(pruned.preserved.length, 2)
+    assert.equal(pruned.removed.length, 1)
+    assert.ok(pruned.skipped.some((s) => s.id === corruptId))
+    assert.equal(existsSync(join(docsOut, 'valid-2')), true)
+    assert.equal(existsSync(join(docsOut, 'valid-3')), true)
+    assert.equal(existsSync(join(docsOut, 'valid-1')), false)
+
+    // 3. WebDAV SyncHub: disabled -> 0 network calls; credentials never echoed; interrupted PUT cleans .part
+    const webdavCalls = []
+    const kv = new Map()
+    const memKeychain = {
+      get: async (k) => kv.get(k),
+      set: async (k, v) => { kv.set(k, v) },
+      delete: async (k) => { kv.delete(k) },
+    }
+    const davDir = join(box, 'webdav')
+    mkdirSync(davDir, { recursive: true })
+    const fakeArchiveDir = join(box, 'arch1')
+    mkdirSync(fakeArchiveDir, { recursive: true })
+    writeFileSync(join(fakeArchiveDir, 'Juscite-backup.zip'), Buffer.from('PK\x03\x04' + 'z'.repeat(120)))
+    let failPut = true
+    const davFetch = async (url, init) => {
+      webdavCalls.push({ url, method: init.method })
+      if (init.method === 'MKCOL') return new Response(null, { status: 201 })
+      if (init.method === 'PUT') {
+        if (failPut) return new Response(null, { status: 500 })
+        if (init.body?.getReader) {
+          const r = init.body.getReader()
+          while (!(await r.read()).done) {}
+        }
+        return new Response(null, { status: 201 })
+      }
+      if (init.method === 'MOVE') return new Response(null, { status: 201 })
+      if (init.method === 'DELETE') return new Response(null, { status: 204 })
+      if (init.method === 'PROPFIND') return new Response('<D:multistatus xmlns:D="DAV:"></D:multistatus>', { status: 207 })
+      return new Response(null, { status: 404 })
+    }
+    const hub = createSyncHub({
+      dir: davDir,
+      keychain: memKeychain,
+      getArchive: () => ({ operation: 'export', status: 'completed', target: fakeArchiveDir }),
+      adapter: createWebDavAdapter({ fetch: davFetch }),
+    })
+    await assert.rejects(() => hub.run('list'), (e) => e.code === 'SYNC_CONNECTION_MISSING')
+    assert.equal(webdavCalls.length, 0)
+    await hub.run('config', { enabled: true, endpoint: 'https://dav.example.invalid', username: 'u', directory: 'Juscite', password: 'SUPER_SECRET_PW' })
+    const hubStatus = await hub.status()
+    assert.equal(JSON.stringify(hubStatus).includes('SUPER_SECRET_PW'), false)
+    await assert.rejects(() => hub.run('upload', { job: 'j1' }), (e) => e.code === 'SYNC_REMOTE_WRITE_FAILED')
+    assert.ok(webdavCalls.some((c) => c.method === 'DELETE' && c.url.endsWith('.part')))
+    failPut = false
+    const upOk = await hub.run('upload', { job: 'j1' })
+    assert.equal(upOk.ok, true)
+    assert.match(upOk.key, /\.zip$/)
+
+    // 4. SyncStore account×folder isolation + corrupt JSON preserved + registerWorkspaceSync auth guard
+    const syncDir = join(box, 'sync-store')
+    const store = new SyncStore(syncDir)
+    store.setCursor('acct1/fA', 'cur-1A')
+    store.setCursor('acct2/fB', 'cur-2B')
+    assert.equal(store.flush(), true)
+    const store2 = new SyncStore(syncDir)
+    assert.equal(store2.cursor('acct1/fA'), 'cur-1A')
+    assert.equal(store2.cursor('acct2/fB'), 'cur-2B')
+    mkdirSync(join(syncDir, 'bad'), { recursive: true })
+    const badFile = join(syncDir, 'bad', 'f.json')
+    writeFileSync(badFile, '{broken-json', 'utf8')
+    assert.throws(() => store2.cursor('bad/f'), (e) => e.code === 'sync_store_corrupt')
+    assert.equal(readFileSync(badFile, 'utf8'), '{broken-json')
+
+    const wsSync = registerWorkspaceSync(null, { dataDir, authorize: () => false })
+    assert.throws(() => wsSync.configure({ root: docsSrc }), (e) => e.code === 'sync_scope_invalid')
+    await assert.rejects(() => wsSync.transport.request('https://remote.example.invalid/changes'), (e) => e.code === 'OUTBOUND_DENIED')
+
+    // 5. Transfers: safeStorage unavailable (no plaintext), corrupt history preserved, 206 mismatch, tampered checkpoint, OSS 302/5xx/4xx/unauth
+    const trDir = join(box, 'transfers')
+    const trNoEnc = createTransfersService({ dataDir: trDir })
+    await trNoEnc.setScope('user-1')
+    trNoEnc.manager.create('a.pdf')
+    assert.match(trNoEnc.list().warning, /未写入明文|仅在内存/)
+    const histFiles = readdirSync(join(trDir, 'transfers/download-history'))
+    assert.equal(histFiles.length, 0)
+    trNoEnc.dispose()
+
+    // Corrupt encrypted history preserved untouched
+    const mockEnc = {
+      isEncryptionAvailable: () => true,
+      encryptString: (s) => Buffer.from('ENC:' + s, 'utf8'),
+      decryptString: (b) => {
+        const str = Buffer.from(b).toString('utf8')
+        if (!str.startsWith('ENC:')) throw new Error('bad cipher')
+        return str.slice(4)
+      },
+    }
+    const trEncDir = join(box, 'transfers-enc')
+    const trEnc = createTransfersService({ dataDir: trEncDir, secureStore: mockEnc })
+    const badScope = 'bad-user'
+    const badHistPath = join(trEncDir, 'transfers/download-history', createHash('sha256').update(badScope).digest('hex') + '.enc')
+    mkdirSync(join(trEncDir, 'transfers/download-history'), { recursive: true })
+    writeFileSync(badHistPath, 'CORRUPT_CIPHER_BYTES')
+    await trEnc.setScope(badScope)
+    assert.match(trEnc.list().warning, /无法读取|保留原文件/)
+    assert.equal(readFileSync(badHistPath, 'utf8'), 'CORRUPT_CIPHER_BYTES')
+    trEnc.dispose()
+
+    // Checkpoint tamper rolls back offset to last verified segment
+    const dlFile = join(box, 'dl-part.tmp')
+    const seg1 = Buffer.from('AAAA')
+    const seg2 = Buffer.from('BBBB')
+    const h1 = createHash('sha256').update(seg1).digest('hex')
+    const h2 = createHash('sha256').update(seg2).digest('hex')
+    writeFileSync(dlFile, Buffer.concat([seg1, Buffer.from('XXXX')]))
+    const st = statSync(dlFile)
+    const verifiedOff = await cpTools.verifyCheckpoint({
+      version: 1,
+      path: dlFile,
+      offset: 8,
+      identity: cpTools.identity(st),
+      sha256: createHash('sha256').update(Buffer.concat([seg1, seg2])).digest('hex'),
+      segments: [{ start: 0, end: 4, sha256: h1 }, { start: 4, end: 8, sha256: h2 }],
+    }, createHash('sha256').update(Buffer.concat([seg1, seg2])).digest('hex'))
+    assert.equal(verifiedOff, 4)
+
+    // HTTP 206 mismatch rejected with zero appended bytes
+    const dlTarget = join(box, 'dl-target.bin')
+    const dlTemp = join(box, 'dl-206.tmp')
+    writeFileSync(dlTemp, seg1)
+    const dlTempStat = statSync(dlTemp)
+    const origFetch = globalThis.fetch
+    let cpState = {
+      version: 1, path: dlTemp, offset: 4, total: 8, etag: '"v1"',
+      identity: cpTools.identity(dlTempStat),
+      sha256: createHash('sha256').update(Buffer.concat([seg1, seg2])).digest('hex'),
+      segments: [{ start: 0, end: 4, sha256: h1 }],
+    }
+    globalThis.fetch = async () => new Response(seg2, {
+      status: 206,
+      headers: { 'content-range': 'bytes 4-7/8', etag: '"CHANGED_ETAG"', 'content-length': '4' },
+    })
+    try {
+      await assert.rejects(
+        () => writeDownloadStream('https://oss.example.invalid/f.bin', dlTarget, {
+          getCheckpoint: () => cpState,
+          checkpoint: (v) => { cpState = v },
+          check: () => {},
+          update: () => {},
+          target: () => {},
+          markPublished: () => {},
+          retainPartial: () => {},
+        }, false, cpState.sha256),
+        (e) => e.code === 'DOWNLOAD_SOURCE_CHANGED',
+      )
+      assert.equal(statSync(dlTemp).size, 4)
+    } finally {
+      globalThis.fetch = origFetch
+    }
+
+    // OSS upload: unauthorized=0 calls, 302=rejected, 5xx=3 retries, 4xx=1 call
+    let upCalls = 0
+    const trUpUnauth = createTransfersService({
+      dataDir: join(box, 'tr-up1'),
+      authorize: () => false,
+      fetchExternal: async () => { upCalls++; return new Response(null, { status: 200 }) },
+    })
+    await assert.rejects(() => trUpUnauth.uploadFile({ uploadUrl: 'https://oss.example.invalid/x', fileName: 'x.txt', bytes: Buffer.from('hi') }), (e) => e.code === 'OUTBOUND_DENIED')
+    assert.equal(upCalls, 0)
+    trUpUnauth.dispose()
+
+    let redirCalls = 0
+    const trUp302 = createTransfersService({
+      dataDir: join(box, 'tr-up2'),
+      fetchExternal: async (_u, init) => {
+        redirCalls++
+        assert.equal(init.redirect, 'error')
+        return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:9999/secret' } })
+      },
+    })
+    await assert.rejects(() => trUp302.uploadFile({ uploadUrl: 'https://oss.example.invalid/x', fileName: 'x.txt', bytes: Buffer.from('hi') }), (e) => /重定向|UPLOAD_FAILED/.test(e.message))
+    assert.equal(redirCalls, 1)
+    trUp302.dispose()
+
+    let calls500 = 0
+    const trUp500 = createTransfersService({
+      dataDir: join(box, 'tr-up3'),
+      fetchExternal: async () => { calls500++; return new Response(null, { status: 500 }) },
+    })
+    await assert.rejects(() => trUp500.uploadFile({ uploadUrl: 'https://oss.example.invalid/x', fileName: 'x.txt', bytes: Buffer.from('hi') }), (e) => e.code === 'UPLOAD_FAILED')
+    assert.equal(calls500, 3)
+    trUp500.dispose()
+
+    let calls400 = 0
+    const trUp400 = createTransfersService({
+      dataDir: join(box, 'tr-up4'),
+      fetchExternal: async () => { calls400++; return new Response(null, { status: 400 }) },
+    })
+    await assert.rejects(() => trUp400.uploadFile({ uploadUrl: 'https://oss.example.invalid/x', fileName: 'x.txt', bytes: Buffer.from('hi') }), (e) => e.code === 'UPLOAD_FAILED')
+    assert.equal(calls400, 1)
+    trUp400.dispose()
+
+    // 6. Rig routes: /backup/schedule, /backup/history, /workspace-sync/status, /transfers/list, /intake/batch-paths (A0997) + built client markers
+    rig = await absorbRig({ plugins: ['workspace'] })
+    const schedGet = await rig.api('/backup/schedule', undefined, 'workspace')
+    assert.equal(schedGet.ok, true)
+    const schedPut = await rig.api('/backup/schedule', { enabled: true, cadence: 'weekly', retentionCount: 3 }, 'workspace')
+    assert.equal(schedPut.schedule.cadence, 'weekly')
+    assert.equal((await rig.api('/backup/history', undefined, 'workspace')).ok, true)
+    assert.equal((await rig.api('/workspace-sync/status', undefined, 'workspace')).ok, true)
+    assert.equal((await rig.api('/transfers/list', undefined, 'workspace')).ok, true)
+    // A0997 inline base64 rejected; paths-only accepted; cancel one uncommitted item leaves others & originals intact
+    const f1 = join(docsSrc, 'b1.txt'), f2 = join(docsSrc, 'b2.txt'), f3 = join(docsSrc, 'b3.txt')
+    writeFileSync(f1, '1'); writeFileSync(f2, '2'); writeFileSync(f3, '3')
+    const badBatch = await rig.request('/intake/batch-paths', { paths: [f1], contentBase64: 'AAA=' }, 'workspace')
+    assert.equal(badBatch.status, 400)
+    const goodBatch = await rig.api('/intake/batch-paths', { caseId: 'c1', paths: [f1, f2, f3] }, 'workspace')
+    assert.equal(goodBatch.batch.items.length, 3)
+    const cancelled = await rig.api('/intake/batch-paths', { action: 'cancel', batchId: goodBatch.batch.id, path: f2 }, 'workspace')
+    assert.equal(cancelled.batch.items.find((i) => i.path === f2).status, 'cancelled')
+    assert.equal(cancelled.batch.items.find((i) => i.path === f1).status, 'pending')
+    assert.equal(existsSync(f2), true)
+    const wsClient = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    assert.ok(wsClient.includes('data-backup-automation'))
+    assert.ok(wsClient.includes('workspace-sync/status'))
+    assert.ok(wsClient.includes('transfers/list'))
+  } finally {
+    if (rig) await rig.close()
+    rmSync(box, { recursive: true, force: true })
+  }
+})

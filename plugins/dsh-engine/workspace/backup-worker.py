@@ -177,6 +177,16 @@ def pin_original(path):
 
 def export_backup(stores, target):
     target = Path(target)
+    resolved_target = target.resolve()
+    for _key, spec in stores.items():
+        if spec.get("kind") != "directory":
+            continue
+        src_path = spec.get("path")
+        if not src_path:
+            continue
+        src_base = Path(src_path).resolve()
+        if resolved_target == src_base or resolved_target.is_relative_to(src_base):
+            fail("backup_target_inside_source", "备份输出目录不能位于受备份源目录之内，防止递归自嵌套")
     target.mkdir(parents=True, exist_ok=False)
     temporary = target / "Juscite-backup.zip.part"
     output = target / "Juscite-backup.zip"

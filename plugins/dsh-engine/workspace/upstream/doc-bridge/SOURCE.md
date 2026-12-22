@@ -35,3 +35,14 @@ doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0-only，沿用本�
 - apps/buddy/shared/files/wslPath.ts 与 service/src/wsl/{WslHostPool,wslProcess,wslHelperScript}.ts 取原模块。相对导入补 .ts，helper 环境只留必要 Windows 路径，不复制原 Pi 注册工厂。
 - native/src 来自 apps/buddy/native/host/src 的 Windows shell_sandbox、process_control、supervised_shell、private_directories、installation_gate、windows_fs、windows_path、windows_security 与两个 bin。保留原 job、管道、WFP、取消、ACL 和句柄检查。删去未引入的 Linux、终端、图像和文件操作模块，服务、账户、管道、作业对象、安装路径、卸载键、互斥量、SID 盐及 WFP GUID 全部独立命名。PowerShell 不覆盖本机执行策略。Cargo.toml 收拢成单 crate，Cargo.lock 从原工作区裁剪，使用标准 cap-primitives 不带原 UNC 补丁，Windows 原生沙箱拒绝 UNC 路径。
 - 仅显式设置 JUSCITE_BUILD_SANDBOX=1 的组包阶段调用 native/build.mjs。要求已有 Windows x64 Cargo、工具链和锁定依赖缓存。脚本用 --locked --offline 构建，在镜像后装配 workspace/vendor/native，逐字节比对。不会安装服务或进行提权。单独核验可用 node plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs <隔离输出目录>。
+
+## P13-W05 自动备份调度与 WebDAV 同步（doc-bridge 原件随附）
+
+- 来源仓库：`doc-bridge`（`af35c33d57f2d559584040d1ab7b68596a7ed8c4`）
+- 原路径：
+  - `apps/buddy/electron/main/sync/BackupScheduler.ts`
+  - `apps/buddy/shared/sync/backupSchedule.ts`
+  - `apps/buddy/electron/main/sync/SyncHub.ts`
+  - `apps/buddy/platform/sync/WebDavAdapter.ts`
+- 许可证：**AGPL-3.0**（强著佐权，全文见本目录 `LICENSE.txt`；不得改标为 MIT）
+- 说明：四份 TS 原件原样随附，供 `workspace/backup-schedule.js` 与 `workspace/backup-sync.js` 对照复用（不直接编译 TS）。对外分发或联网提供服务前须核对 AGPL-3.0 相应源码提供与同许可义务，或另获作者授权。

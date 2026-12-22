@@ -230,3 +230,9 @@ export function createSyncHub({adapter, getArchive, keychain, dir}) {
     },
   }
 }
+
+export function mountBackupSyncRoutes(ctx, hub) {
+  if (!hub) return null
+  ctx.effect(() => async () => { await hub.run('cancel').catch(() => {}) })
+  return hub
+}

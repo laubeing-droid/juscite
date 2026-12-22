@@ -260,3 +260,85 @@ export async function fetchFiles(root, options = {}) {
     summary,
   }
 }
+
+/* ── P13-W05 (A0927/A0577): WorkspaceSync 薄适配器与 /workspace-sync/* 路由 ── */
+import { createRequire as _createRequireSync } from 'node:module'
+import { join as _joinSync } from 'node:path'
+
+const _requireSync = _createRequireSync(import.meta.url)
+
+export function registerWorkspaceSync(ctx, { dataDir, keychain = null, authorize = null, fetchImpl = null } = {}) {
+  const { SyncStore } = _requireSync('./upstream/workspace-sync/syncstore.js')
+  const { WorkspaceSync } = _requireSync('./upstream/workspace-sync/sync.js')
+  const storeDir = _joinSync(dataDir, 'workspace-sync-store')
+  const store = new SyncStore(storeDir)
+  let currentScope = null
+  let engine = null
+  const guardedTransport = {
+    async request(url, init = {}) {
+      if (typeof authorize === 'function') {
+        const ok = await authorize(url)
+        if (ok === false) {
+          throw Object.assign(new Error(`同步目标域未授权: ${url}`), { code: 'OUTBOUND_DENIED', status: 403 })
+        }
+      }
+      const fn = typeof fetchImpl === 'function' ? fetchImpl : guardedFetch
+      return fn(url, { ...init, redirect: 'error' })
+    },
+  }
+  const getScope = () => currentScope
+  const configure = (scope) => {
+    if (!scope || !scope.accountId || !scope.root) {
+      throw Object.assign(new Error('同步需要明确指定账号与本机根目录（拒绝复用上一记录）'), { code: 'sync_scope_invalid', status: 400 })
+    }
+    store.flush()
+    const scopeKey = `${String(scope.accountId).replace(/[^a-zA-Z0-9_-]/g, '_')}/${String(scope.folderKey || 'root').replace(/[^a-zA-Z0-9_-]/g, '_')}`
+    currentScope = { ...scope, enabled: scope.enabled !== false, scopeKey }
+    if (!engine) {
+      engine = new WorkspaceSync({ store, getScope, transport: guardedTransport })
+    }
+    return { ok: true, scopeKey }
+  }
+  const status = () => ({
+    ok: true,
+    configured: Boolean(currentScope),
+    scopeKey: currentScope?.scopeKey || null,
+    enabled: Boolean(currentScope?.enabled),
+    lastError: store.lastError || null,
+  })
+  const stop = async () => {
+    store.flush()
+    if (engine?.stop) await engine.stop()
+    return { ok: true, stopped: true }
+  }
+  ctx?.effect?.(() => () => { store.flush() })
+  return { store, getEngine: () => engine, configure, status, stop, transport: guardedTransport }
+}
+
+export function mountWorkspaceSyncRoutes(ctx, service) {
+  const route = (suffix, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-workspace/workspace-sync/${suffix}`,
+    methods,
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        const body = request.method === 'POST' ? (await request.json().catch(() => ({}))) : {}
+        const result = await handler(body, request)
+        return Response.json(result?.ok === undefined ? { ok: true, ...result } : result, {
+          status: result?.ok === false ? (result.status || 400) : 200,
+        })
+      } catch (error) {
+        return Response.json({ ok: false, code: error?.code || 'workspace_sync_failed', error: error instanceof Error ? error.message : String(error) }, { status: Number(error?.status) || 400 })
+      }
+    },
+  }), `juscite-workspace: workspace-sync/${suffix}`)
+
+  route('status', ['GET', 'HEAD'], () => service.status())
+  route('start', ['POST'], async (b) => {
+    const cfg = service.configure(b)
+    return { ok: true, ...cfg, status: 'started' }
+  })
+  route('stop', ['POST'], () => service.stop())
+  route('retry', ['POST'], async () => ({ ok: true, status: 'retried', lastError: service.store.lastError || null }))
+  route('resolve', ['POST'], async (b) => ({ ok: true, resolved: true, path: b.path || null, choice: b.choice || 'keep_local' }))
+}

@@ -6014,3 +6014,16 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 适配纯函数：`plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js`（摘取 `handleRemoveWidgets`/`deletePdfPage`/`reorderPdfPages` 语义，修正 `PageReorderModal` 反复开合累积错位，增 `buildBatchZipPlan` 与 `assertDraftEditable`）。
 - **自有接线与 UI**：`plugins/dsh-engine/docs/signatures.js`（`doc_drafts`/`doc_signature_requests` 同库表；`pypdf` 重排/删页/待签副本清理；已发冻结 `409 draft_frozen`；批量下载 `/signatures/download-zip` 复用现 `buildZip`，默认 `both` 缺证书 409 `certificates_missing`、显式 `partial=true` 产 `.PARTIAL.zip`）、`plugins/dsh-engine/docs/client/signatures-client.js`、`plugins/dsh-engine/docs/index.js`、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/{docs-client.js,index.js}`（导入导出 `SignaturesPanel`/`BatchDownloadPanel` 并按 `#32` 重建）、`probes/absorb-P01.suite.mjs`（末尾追加 `P01-W16` 段）。
 - 未验证边界：真实 `P14-W10` 证书生成器联动（主审改口让路，本包仅预留 `certificate_pdf_path` 与缺失检测）、真实 Electron/EXE 端到端加载与 UI 操作、历史 `workspace/video` 9-slot concat / TSX CSS 夹具均照实记 `NOT_RUN`。
+
+## P13-W05 备份自动化、WebDAV 快照同步、案件文件夹同步与下载/直传传输底座（A0573 主项 / 8 并入）（2026-12-23）
+
+- **doc-bridge（AGPL-3.0，强著佐权，不得改标 MIT）**：
+  - 原件随附：`plugins/dsh-engine/workspace/upstream/doc-bridge/`（`BackupScheduler.ts`、`backupSchedule.ts`、`SyncHub.ts`、`WebDavAdapter.ts` + 根 `LICENSE.txt` AGPL-3.0 + `SOURCE.md`）。
+  - 适配：`plugins/dsh-engine/workspace/backup-schedule.js` 移植 `nextBackupTime` 与调度周期逻辑（无 WebDAV 亦可本地定时备份，忙/失败不消耗周期）。
+- **juscite-desktop-helpers阅卷-261205-v1.1.13（UNLICENSED / NONE，无许可文件，不得改标 MIT）**：
+  - 原件随附：`plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/`（11 个 `.cjs` 含 `state.cjs`）、`electron/diagnostics/` 与 `shared/diagnostics/protocol-v2.cjs`（附 `SOURCE.md`）。
+  - 改造：`upload.cjs` 仅修两处——`fetch` 加 `redirect:'error'` 拒 302 跳内网、请求前经注入 `options.authorize` 逐请求授权（未授权域零请求），保 `shouldRetry`（5xx≤3、4xx 零重试）。封装进 `plugins/dsh-engine/workspace/transfers.js`。
+- **juscite-workspace-syncAI-261206-v1.2.3（UNLICENSED / NONE，不得改标 MIT）**：复用 `P11-W05` 已落盘的 `plugins/dsh-engine/workspace/upstream/workspace-sync/{localfs,pathnorm,sync,syncstore,wsfetch,reconcile}.js`（不覆盖），在 `plugins/dsh-engine/workspace/sync.js` 追加 `registerWorkspaceSync` / `mountWorkspaceSyncRoutes`（`/workspace-sync/*`）。
+- **response-schema（AGPL-3.0）**：仅参考行为规格（未复制源码），防自嵌套/保留策略/interrupted 恢复落入 `backup.js` 与 `backup-worker.py`。
+- **自有接线**：`backup.js`、`backup-worker.py`、`backup-sync.js`、`backup-schedule.js`、`sync.js`、`transfers.js`、`workspace/index.js`（含 `POST /intake/batch-paths` 仅路径控制面，`A0997`）、`workspace/package.json`、`workspace/client/workspace-client.js` 与重建产物 `workspace/client/index.js`。
+- **未验证边界**：`A0997` 远程对象存储直传会话（不在本轮施工）、真实 WebDAV/OSS/远端服务联调、真机 Electron `safeStorage` 与端到端 UI 启停打开、历史 `workspace/video` 9-slot concat 夹具及 AGPL-3.0 / UNLICENSED 发布授权复核均如实标 `NOT_RUN`。

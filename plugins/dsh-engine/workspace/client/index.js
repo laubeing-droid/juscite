@@ -12089,6 +12089,25 @@ function BackupPage({ mode } = {}) {
         setConfirmation(null);
       } }),
       h24(DataPortabilityCard, { button: button13 }),
+      h24(
+        "section",
+        { className: "juscite-backup-card", "data-backup-automation": true, "aria-label": "\u81EA\u52A8\u5907\u4EFD\u3001WebDAV\u3001\u6587\u4EF6\u5939\u540C\u6B65\u4E0E\u4F20\u8F93" },
+        h24("h2", null, "\u81EA\u52A8\u5907\u4EFD\u4E0E\u4F20\u8F93"),
+        h24("p", null, "\u65E5/\u5468\u81EA\u52A8\u5907\u4EFD\u4E0E\u4FDD\u7559\u4EFD\u6570\uFF08\u4E0D\u8981\u6C42 WebDAV \u542F\u7528\uFF1B\u8F93\u51FA\u76EE\u5F55\u7981\u5165\u53D7\u5907\u4EFD\u6E90\u5185\uFF09\u3001WebDAV \u5FEB\u7167\u540C\u6B65\uFF08\u51ED\u636E\u5165 keychain\uFF0C\u672A\u542F\u7528\u96F6\u5916\u7F51\uFF09\u3001\u6848\u4EF6\u6587\u4EF6\u5939\u6E38\u6807\u540C\u6B65\uFF08/workspace-sync/*\uFF09\u4E0E\u65AD\u70B9\u4E0B\u8F7D/\u53D7\u63A7 OSS \u76F4\u4F20\uFF08/transfers/*\uFF0C302 \u4E0E\u672A\u6388\u6743\u57DF\u62D2\u53D1\uFF09\u3002"),
+        h24(
+          "div",
+          { className: "juscite-backup-actions" },
+          button13("\u5237\u65B0\u5907\u4EFD\u8BA1\u5212", () => {
+            void homeRequest("juscite-workspace/backup/schedule").then((v) => setNotice("\u8BA1\u5212\u9891\u7387\uFF1A" + (v.schedule?.cadence || "daily") + "\uFF0C\u4FDD\u7559 " + (v.schedule?.retentionCount ?? 2) + " \u4EFD")).catch((e) => setError(e.message));
+          }),
+          button13("\u5237\u65B0\u540C\u6B65\u72B6\u6001", () => {
+            void homeRequest("juscite-workspace/workspace-sync/status").then((v) => setNotice("\u6587\u4EF6\u5939\u540C\u6B65\uFF1A" + (v.configured ? v.scopeKey : "\u672A\u914D\u7F6E"))).catch((e) => setError(e.message));
+          }),
+          button13("\u5237\u65B0\u4F20\u8F93\u5217\u8868", () => {
+            void homeRequest("juscite-workspace/transfers/list").then((v) => setNotice("\u4F20\u8F93\u6761\u76EE\uFF1A" + (v.items?.length ?? 0) + " \u9879")).catch((e) => setError(e.message));
+          })
+        )
+      ),
       job && h24("section", { className: "juscite-backup-card", "aria-label": "\u5907\u4EFD\u4F5C\u4E1A" }, h24("header", { className: "juscite-backup-row" }, h24("h2", null, (job.operation === "prepare" ? "\u5F52\u6863\u6821\u9A8C" : "\u5907\u4EFD\u5BFC\u51FA") + " \xB7 " + (jobLabels[job.status] || "\u72B6\u6001\u672A\u786E\u8BA4")), job.status === "running" && button13("\u53D6\u6D88\u4F5C\u4E1A", cancel, { disabled: busy || maintenance?.busy })), failed && h24("p", { role: "alert", className: "juscite-backup-error" }, job.status === "interrupted" ? "\u4E0A\u6B21\u4F5C\u4E1A\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u51FA\u6216\u91CD\u65B0\u6821\u9A8C\uFF1B\u672A\u6267\u884C\u6062\u590D\u3002" : backupMessages[job.code] || "\u4F5C\u4E1A\u672A\u5B8C\u6210\uFF0C\u9519\u8BEF\u4EE3\u7801\uFF1A" + (job.code || "backup_operation_failed")), completed && job.operation === "export" && h24(React16.Fragment, null, h24("p", null, "\u5F52\u6863\u5DF2\u5B8C\u6210\u3002" + (Number.isInteger(job.result?.files) ? " \u5171 " + job.result.files + " \u4E2A\u5F52\u6863\u6761\u76EE\u3002" : "")), h24("label", null, "\u5F52\u6863\u4F4D\u7F6E", h24("input", { readOnly: true, value: job.result?.archive || "" }))), completed && job.operation === "prepare" && h24("p", null, ready ? "\u6821\u9A8C\u901A\u8FC7\uFF0C\u53EF\u4EE5\u6838\u5BF9\u4EE5\u4E0B\u9884\u89C8\u3002" : "\u6821\u9A8C\u4F5C\u4E1A\u5DF2\u5B8C\u6210\uFF1B\u8BF7\u91CD\u65B0\u9009\u62E9\u5E76\u6821\u9A8C\u5F52\u6863\uFF0C\u4EE5\u786E\u8BA4\u5F53\u524D\u6062\u590D\u6765\u6E90\u3002")),
       ready && h24("section", { className: "juscite-backup-card", "aria-label": "\u6062\u590D\u9884\u89C8" }, h24("h2", null, "\u6062\u590D\u9884\u89C8"), h24("p", null, "\u5DF2\u6821\u9A8C\u7684\u5F52\u6863\uFF1A" + prepared.archivePath), h24("p", null, "\u6267\u884C\u65B9\u5F0F\uFF1A" + (prepared.mode === "merge" ? "\u5408\u5E76\uFF0C\u53EA\u8865\u7F3A\u9879" : "\u66FF\u6362\uFF0C\u6267\u884C\u524D\u5148\u7559\u56DE\u6EDA\u70B9")), h24("p", null, "\u786E\u8BA4\u540E\u5C06\u6682\u505C\u672C\u673A\u4E1A\u52A1\u670D\u52A1\uFF0C\u4FDD\u7559\u6267\u884C\u524D\u56DE\u6EDA\u70B9\uFF0C\u6062\u590D\u8D44\u6599\u5E76\u5E94\u7528\u53EF\u6062\u590D\u7684\u516C\u5171\u914D\u7F6E\uFF0C\u518D\u91CD\u65B0\u542F\u52A8\u3002\u5F53\u524D\u51ED\u636E\u3001\u6570\u636E\u6839\u4E0E\u5B89\u88C5\u6765\u6E90\u4E0D\u4F1A\u4ECE\u5F52\u6863\u66FF\u6362\u3002"), button13("\u6838\u5BF9\u5E76\u51C6\u5907\u6062\u590D", () => ask({ action: "apply", archivePath: prepared.archivePath, mode: prepared.mode }), { disabled: working || !available, className: "juscite-backup-button primary" })),
       h24("section", { className: "juscite-backup-card", "aria-label": "\u6700\u8FD1\u56DE\u6EDA\u70B9" }, h24("header", { className: "juscite-backup-row" }, h24("h2", null, "\u6700\u8FD13\u4E2A\u56DE\u6EDA\u70B9"), button13("\u5237\u65B0\u56DE\u6EDA\u70B9", () => {
