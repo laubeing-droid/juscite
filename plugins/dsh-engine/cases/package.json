@@ -19,6 +19,8 @@
     "registry.js",
     "case-files.js",
     "cloud-import.js",
+    "team.js",
+    "upstream/case-ref-team/",
     "folders.js",
     "access.js",
     "assignments.js",

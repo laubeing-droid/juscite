@@ -29602,6 +29602,7 @@ __export(cases_client_source_exports, {
   ReviewSignoffPanel: () => ReviewSignoffPanel,
   ScanSessionPanel: () => ScanSessionPanel,
   SupplementaryPanel: () => SupplementaryPanel,
+  TeamPanel: () => TeamPanel,
   applyCaseUpdateList: () => applyCaseUpdateList,
   buildReferenceFreshness: () => buildReferenceFreshness,
   default: () => cases_client_source_default,
@@ -83009,7 +83010,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h22(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h22(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
         h22(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
-        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"], ["team", "\u56E2\u961F\u63A5\u529B"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
         tab2 === "factsheet" && h22(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "factsheet" && h22(TrialAnalysisPanel, { key: "trial-analysis-" + selected2.case.id, caseId: selected2.case.id, parties: parties2 }),
         tab2 === "chronology" && h22(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
@@ -83211,7 +83212,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     tab2 === "folders" && h22(CaseFoldersTree, { key: "folders-" + selected2.case.id, caseId: selected2.case.id, expectedRevision: selected2.case.revision, api: caseRequest, onChanged: () => open(selected2.case.id), busy }),
     tab2 === "archive" && h22(CaseArchiveTab, { key: "archive-" + selected2.case.id, caseRow: selected2.case, api: caseRequest, onChanged: () => open(selected2.case.id), busy }),
     /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
-    tab2 === "contracts" && h22(ContractsTab, { key: "contracts", api: caseRequest, defaultCaseId: selected2.case.id, busy })
+    tab2 === "contracts" && h22(ContractsTab, { key: "contracts", api: caseRequest, defaultCaseId: selected2.case.id, busy }),
+    /* P14-W59：团队 LAN 接力与备注接力子视图。 */
+    tab2 === "team" && h22(TeamPanel, { key: "team-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest })
   );
 }
 var leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`;
@@ -89869,6 +89872,151 @@ function MatterGatePanel({ matter, settlement = { offers: [], acceptances: [] },
       "p",
       { style: { color: color.muted, fontSize: 12 } },
       `\u8981\u7EA6\u8BB0\u5F55\uFF1A${(settlement.offers || []).length} \u6761 \xB7 \u5B9E\u9645\u63A5\u53D7\uFF1A${(settlement.acceptances || []).length} \u6761`
+    )
+  );
+}
+function TeamPanel({ caseId, api: requestApi }) {
+  const call = requestApi || api;
+  const [status, setStatus] = useState22(null);
+  const [teamName, setTeamName] = useState22(""), [myName, setMyName] = useState22("");
+  const [joinTeamId, setJoinTeamId] = useState22(""), [joinCode, setJoinCode] = useState22(""), [peerUrl, setPeerUrl] = useState22("");
+  const [targetMemberId, setTargetMemberId] = useState22(""), [noteText, setNoteText] = useState22("");
+  const [error, setError] = useState22(""), [notice2, setNotice] = useState22(""), [busy, setBusy] = useState22(false);
+  const load = async () => {
+    try {
+      const s = await call("/team/status");
+      setStatus(s);
+      if (!targetMemberId && s?.memberId) setTargetMemberId(s.memberId);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect19(() => {
+    load();
+  }, [caseId]);
+  const run = async (fn, okMsg) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      if (okMsg) setNotice(okMsg);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const members = status?.roster?.members || [];
+  const edits = (status?.edits || []).filter((e) => !caseId || e.caseId === caseId);
+  const selectedFields = new Set(status?.selectedFields || []);
+  const availableFields = status?.availableFields || [];
+  const toggleField = (field5) => {
+    const next = new Set(selectedFields);
+    if (next.has(field5)) next.delete(field5);
+    else next.add(field5);
+    run(() => call("/team/join", { action: "fields", fields: [...next] }), "\u53EF\u516C\u5F00\u5B57\u6BB5\u5DF2\u66F4\u65B0");
+  };
+  return h22(
+    "section",
+    { "data-team-panel": caseId || "global", style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 12, marginTop: 12 } },
+    h22("h3", { style: { margin: "0 0 8px" } }, "\u56E2\u961F LAN \u63A5\u529B\u4E0E\u5907\u6CE8"),
+    h22(
+      "p",
+      { style: { color: color.muted, fontSize: 12, margin: "0 0 8px" } },
+      status?.trustModel || "\u5168\u5305\u63A5\u529B\uFF08\u5171\u4EAB\u5BC6\u94A5\u4EC5\u6321\u961F\u5916\u8BF7\u6C42\uFF0C\u975E\u9010\u4EBA\u4FDD\u5BC6\u9694\u79BB\uFF0C\u975E\u7AEF\u5230\u7AEF\u52A0\u5BC6\uFF0C\u975E\u72EC\u7ACB\u4F5C\u8005\u8BA4\u8BC1\uFF09"
+    ),
+    status && h22(
+      "p",
+      { "data-team-transport": status.transport, style: { fontSize: 12, margin: "0 0 8px" } },
+      `\u72B6\u6001\uFF1A${status.joined ? `\u5DF2\u52A0\u5165 ${status.teamName}\uFF08${status.role}\uFF09` : "\u672A\u52A0\u5165"} \xB7 \u76D1\u542C\uFF1A${status.listening ? `\u5F00\u542F\uFF08${status.port}\uFF09` : "\u5DF2\u505C"} \xB7 mDNS\uFF1A${status.mdnsAvailable ? "\u53EF\u7528" : "\u4E0D\u53EF\u7528\uFF08\u672C\u5730\u56DE\u73AF\u4E2D\u7EE7\uFF09"}`
+    ),
+    status?.kickedNotice && h22("p", { role: "alert", style: { color: color.danger } }, `\u5DF2\u88AB\u79FB\u51FA\u56E2\u961F\uFF1A${status.kickedNotice}`),
+    status?.duplicateNotice && h22("p", { role: "alert", style: { color: color.danger } }, status.duplicateNotice),
+    (status?.conflicts || []).length > 0 && h22(
+      "div",
+      { "data-team-conflicts": true, role: "alert", style: { color: color.danger, marginBottom: 8 } },
+      `\u68C0\u6D4B\u5230 ${status.conflicts.length} \u6761\u540C seq \u5F02\u5185\u5BB9\u51B2\u7A81\uFF0C\u5DF2\u4FDD\u7559\u672C\u5730\u8BB0\u5F55\u5F85\u4EBA\u5DE5\u6838\u5BF9\u3002`
+    ),
+    error && h22("p", { role: "alert", style: { color: color.danger } }, error),
+    notice2 && h22("p", { role: "status" }, notice2),
+    !status?.joined ? h22(
+      "div",
+      { style: { display: "grid", gap: 8 } },
+      h22(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        h22("input", { "aria-label": "\u56E2\u961F\u540D\u79F0", placeholder: "\u65B0\u56E2\u961F\u540D\u79F0", value: teamName, onChange: (e) => setTeamName(e.target.value), style: control2 }),
+        h22("input", { "aria-label": "\u672C\u4EBA\u540D\u79F0", placeholder: "\u672C\u4EBA\u663E\u793A\u540D", value: myName, onChange: (e) => setMyName(e.target.value), style: control2 }),
+        button8("\u521B\u5EFA\u56E2\u961F", () => run(() => call("/team/join", { action: "create", teamName, myName }), "\u56E2\u961F\u5DF2\u521B\u5EFA"), busy || !teamName.trim() || !myName.trim())
+      ),
+      h22(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        h22("input", { "aria-label": "\u56E2\u961F ID", placeholder: "\u56E2\u961F ID", value: joinTeamId, onChange: (e) => setJoinTeamId(e.target.value), style: control2 }),
+        h22("input", { "aria-label": "\u914D\u5BF9\u7801", placeholder: "6 \u4F4D\u4E00\u6B21\u914D\u5BF9\u7801", value: joinCode, onChange: (e) => setJoinCode(e.target.value), style: control2 }),
+        h22("input", { "aria-label": "\u56E2\u961F\u957F\u5730\u5740", placeholder: "http://127.0.0.1:PORT", value: peerUrl, onChange: (e) => setPeerUrl(e.target.value), style: control2 }),
+        h22("input", { "aria-label": "\u52A0\u5165\u663E\u793A\u540D", placeholder: "\u672C\u4EBA\u663E\u793A\u540D", value: myName, onChange: (e) => setMyName(e.target.value), style: control2 }),
+        button8("\u52A0\u5165\u56E2\u961F", () => run(() => call("/team/join", { teamId: joinTeamId, code: joinCode, peerUrl, myName }), "\u5DF2\u52A0\u5165\u56E2\u961F"), busy || !joinTeamId.trim() || !joinCode.trim() || !peerUrl.trim() || !myName.trim())
+      )
+    ) : h22(
+      "div",
+      { style: { display: "grid", gap: 10 } },
+      h22(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        status.isLeader && status.pairingCode && h22("span", { "data-team-pairing": true }, `\u4E00\u6B21\u914D\u5BF9\u7801\uFF1A${status.pairingCode}`),
+        button8(status.lanEnabled ? "\u505C\u7528\u5C40\u57DF\u7F51\u76D1\u542C" : "\u542F\u7528\u5C40\u57DF\u7F51\u76D1\u542C", () => run(() => call("/team/join", { action: "enable", enabled: !status.lanEnabled }), "\u76D1\u542C\u72B6\u6001\u5DF2\u5207\u6362"), busy),
+        button8("\u7ACB\u5373\u63A5\u529B\u540C\u6B65", () => run(() => call("/team/join", { action: "sync" }), "\u540C\u6B65\u5B8C\u6210"), busy),
+        button8("\u6E05\u7A7A\u56E2\u961F\u7F13\u5B58", () => run(() => call("/team/clear", { clearSecret: false }), "\u56E2\u961F\u7F13\u5B58\u5DF2\u6E05\u7A7A\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy),
+        button8("\u9000\u51FA\u56E2\u961F", () => run(() => call("/team/leave", { action: "leave" }), "\u5DF2\u9000\u51FA\u56E2\u961F\uFF08\u672C\u5730\u6848\u4EF6\u4FDD\u7559\uFF09"), busy)
+      ),
+      h22(
+        "div",
+        null,
+        h22("strong", null, "\u53EF\u516C\u5F00\u767B\u8BB0\u5B57\u6BB5\uFF08\u4E0D\u542B\u6B63\u6587/\u62A5\u544A/\u8DEF\u5F84/\u5BC6\u94A5\uFF09\uFF1A"),
+        h22(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 4 } },
+          availableFields.map((f) => h22(
+            "label",
+            { key: f, style: { display: "inline-flex", alignItems: "center", gap: 4 } },
+            h22("input", { type: "checkbox", checked: selectedFields.has(f), disabled: busy || f === "id" || f === "name", onChange: () => toggleField(f) }),
+            f
+          ))
+        )
+      ),
+      h22(
+        "div",
+        null,
+        h22("strong", null, `\u56E2\u961F\u6210\u5458\uFF08${members.length}\uFF09\uFF1A`),
+        h22("span", null, members.map((m) => `${m.name}(${m.role})`).join("\u3001") || "\u65E0")
+      ),
+      h22(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        h22(
+          "select",
+          { "aria-label": "\u76EE\u6807\u6210\u5458", value: targetMemberId, onChange: (e) => setTargetMemberId(e.target.value), style: control2 },
+          members.map((m) => h22("option", { key: m.memberId, value: m.memberId }, m.name))
+        ),
+        h22("input", { "aria-label": "\u56E2\u961F\u5907\u6CE8\u5185\u5BB9", placeholder: "\u8F93\u5165\u56E2\u961F\u5907\u6CE8\uFF08\u4EC5\u5907\u6CE8\uFF0C\u4E0D\u6539\u672C\u5730\u6848\u4EF6\u72B6\u6001\uFF09", value: noteText, onChange: (e) => setNoteText(e.target.value), style: { ...control2, flex: "1 1 240px" } }),
+        button8("\u63D0\u4EA4\u5907\u6CE8", () => run(() => call("/team/edits", { targetMemberId, caseId, field: "note", value: noteText }).then(() => setNoteText("")), "\u5907\u6CE8\u5DF2\u6392\u961F"), busy || !noteText.trim() || !targetMemberId),
+        button8("\u5E94\u7528\u5F85\u5904\u7406\u5907\u6CE8", () => run(() => call("/team/edits/apply", { action: "apply" }), "\u5DF2\u5E94\u7528\u672C\u4EBA\u6848\u4EF6\u5F85\u5904\u7406\u5907\u6CE8"), busy)
+      ),
+      h22(
+        "div",
+        { "data-team-edits": true },
+        h22("strong", null, `\u672C\u6848\u56E2\u961F\u5907\u6CE8\u63A5\u529B\uFF08${edits.length} \u6761${status.editsHasMore ? " \xB7 \u6709\u66F4\u591A\u5206\u9875" : ""}\uFF09\uFF1A`),
+        edits.length === 0 ? h22("p", { style: { color: color.muted } }, "\u6682\u65E0\u5907\u6CE8\u3002") : h22("ul", null, edits.map((e) => h22(
+          "li",
+          { key: e.id, "data-team-edit-state": e.state, style: { marginBottom: 4 } },
+          `[${e.state}] ${e.editorName}\uFF1A${e.value} `,
+          e.targetMemberId === status.memberId && (e.state === "pending" || e.state === "applied") && button8("\u64A4\u9500", () => run(() => call("/team/edits/apply", { action: "revert", editId: e.id }), "\u5907\u6CE8\u5DF2\u64A4\u9500"), busy),
+          e.targetMemberId === status.memberId && e.state === "applied" && button8("\u8F6C\u4E3A\u672C\u6848\u7B14\u8BB0", () => run(() => call("/team/edits/apply", { action: "convert_to_note", editId: e.id }), "\u5DF2\u663E\u5F0F\u8F6C\u4E3A\u672C\u6848\u5DE5\u4F5C\u7B14\u8BB0\uFF08\u4FDD\u4F5C\u8005\u6765\u6E90\uFF09"), busy)
+        )))
+      )
     )
   );
 }

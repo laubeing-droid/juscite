@@ -179,6 +179,8 @@ import {mountWorkLogs} from './work-logs.js'
 import {mountCloudImport} from './cloud-import.js'
 import {scopedAudit} from './registry.js'
 import {mountCaseHistory} from './case-history.js'
+// P14-W59（A0561/A0494）：团队 LAN 接力与备注接力（共享 6 路由 /team/*）。
+import { mountTeamSync } from './team.js'
 export const inject = ['tools', 'connection', 'keychain','modelText']
 
 /** Risk picture of one case (G-⑧)。上游 index.js:270 `CASE_RISK_SCHEMA`
@@ -1005,6 +1007,9 @@ export function apply(ctx, config) {
     registry.cases.ensureCaseDir?.(id)
     return { ...registry.cases.get(id), sourceIds: Array.isArray(sourceIds) ? sourceIds : [] }
   }
+  // P14-W59（A0561/A0494）：团队 LAN 接力（mDNS helper / 本地 HTTP 回环中继）与备注接力。
+  const teamSync = mountTeamSync(ctx, { cases: registry, apiRoute, json, keychain: ctx.keychain, config })
+  registry.exportSnapshotFields = (caseId) => teamSync.exportSnapshotFields(caseId)
 }
 
 // ---------------------------------------------------------------------------

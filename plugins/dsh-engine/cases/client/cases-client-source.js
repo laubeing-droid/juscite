@@ -3722,7 +3722,7 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账'],['team','团队接力']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'factsheet' && h(TrialAnalysisPanel, { key: 'trial-analysis-' + selected.case.id, caseId: selected.case.id, parties }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
@@ -3793,7 +3793,9 @@
           tab === 'folders' && h(CaseFoldersTree, { key: 'folders-' + selected.case.id, caseId: selected.case.id, expectedRevision: selected.case.revision, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
           tab === 'archive' && h(CaseArchiveTab, { key: 'archive-' + selected.case.id, caseRow: selected.case, api: caseRequest, onChanged: () => open(selected.case.id), busy }),
           /* P12-W08：合同台账页签（四面板：合同列表/补充协议/文件夹绑定/扫描会话）。 */
-          tab === 'contracts' && h(ContractsTab, { key: 'contracts', api: caseRequest, defaultCaseId: selected.case.id, busy }))
+          tab === 'contracts' && h(ContractsTab, { key: 'contracts', api: caseRequest, defaultCaseId: selected.case.id, busy }),
+          /* P14-W59：团队 LAN 接力与备注接力子视图。 */
+          tab === 'team' && h(TeamPanel, { key: 'team-' + selected.case.id, caseId: selected.case.id, api: caseRequest }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
@@ -6845,4 +6847,88 @@
       h('p', { style: { color: color.muted, fontSize: 12 } },
         `要约记录：${(settlement.offers || []).length} 条 · 实际接受：${(settlement.acceptances || []).length} 条`))
   }
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel }
+  function TeamPanel({ caseId, api: requestApi }) {
+    const call = requestApi || api
+    const [status, setStatus] = useState(null)
+    const [teamName, setTeamName] = useState(''), [myName, setMyName] = useState('')
+    const [joinTeamId, setJoinTeamId] = useState(''), [joinCode, setJoinCode] = useState(''), [peerUrl, setPeerUrl] = useState('')
+    const [targetMemberId, setTargetMemberId] = useState(''), [noteText, setNoteText] = useState('')
+    const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const load = async () => {
+      try {
+        const s = await call('/team/status')
+        setStatus(s)
+        if (!targetMemberId && s?.memberId) setTargetMemberId(s.memberId)
+      } catch (e) { setError(e.message) }
+    }
+    useEffect(() => { load() }, [caseId])
+    const run = async (fn, okMsg) => {
+      setBusy(true); setError(''); setNotice('')
+      try { await fn(); if (okMsg) setNotice(okMsg); await load() }
+      catch (e) { setError(e.message) }
+      finally { setBusy(false) }
+    }
+    const members = status?.roster?.members || []
+    const edits = (status?.edits || []).filter((e) => !caseId || e.caseId === caseId)
+    const selectedFields = new Set(status?.selectedFields || [])
+    const availableFields = status?.availableFields || []
+    const toggleField = (field) => {
+      const next = new Set(selectedFields)
+      if (next.has(field)) next.delete(field); else next.add(field)
+      run(() => call('/team/join', { action: 'fields', fields: [...next] }), '可公开字段已更新')
+    }
+    return h('section', { 'data-team-panel': caseId || 'global', style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 12, marginTop: 12 } },
+      h('h3', { style: { margin: '0 0 8px' } }, '团队 LAN 接力与备注'),
+      h('p', { style: { color: color.muted, fontSize: 12, margin: '0 0 8px' } },
+        status?.trustModel || '全包接力（共享密钥仅挡队外请求，非逐人保密隔离，非端到端加密，非独立作者认证）'),
+      status && h('p', { 'data-team-transport': status.transport, style: { fontSize: 12, margin: '0 0 8px' } },
+        `状态：${status.joined ? `已加入 ${status.teamName}（${status.role}）` : '未加入'} · 监听：${status.listening ? `开启（${status.port}）` : '已停'} · mDNS：${status.mdnsAvailable ? '可用' : '不可用（本地回环中继）'}`),
+      status?.kickedNotice && h('p', { role: 'alert', style: { color: color.danger } }, `已被移出团队：${status.kickedNotice}`),
+      status?.duplicateNotice && h('p', { role: 'alert', style: { color: color.danger } }, status.duplicateNotice),
+      (status?.conflicts || []).length > 0 && h('div', { 'data-team-conflicts': true, role: 'alert', style: { color: color.danger, marginBottom: 8 } },
+        `检测到 ${status.conflicts.length} 条同 seq 异内容冲突，已保留本地记录待人工核对。`),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      !status?.joined ? h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          h('input', { 'aria-label': '团队名称', placeholder: '新团队名称', value: teamName, onChange: (e) => setTeamName(e.target.value), style: control }),
+          h('input', { 'aria-label': '本人名称', placeholder: '本人显示名', value: myName, onChange: (e) => setMyName(e.target.value), style: control }),
+          button('创建团队', () => run(() => call('/team/join', { action: 'create', teamName, myName }), '团队已创建'), busy || !teamName.trim() || !myName.trim())),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          h('input', { 'aria-label': '团队 ID', placeholder: '团队 ID', value: joinTeamId, onChange: (e) => setJoinTeamId(e.target.value), style: control }),
+          h('input', { 'aria-label': '配对码', placeholder: '6 位一次配对码', value: joinCode, onChange: (e) => setJoinCode(e.target.value), style: control }),
+          h('input', { 'aria-label': '团队长地址', placeholder: 'http://127.0.0.1:PORT', value: peerUrl, onChange: (e) => setPeerUrl(e.target.value), style: control }),
+          h('input', { 'aria-label': '加入显示名', placeholder: '本人显示名', value: myName, onChange: (e) => setMyName(e.target.value), style: control }),
+          button('加入团队', () => run(() => call('/team/join', { teamId: joinTeamId, code: joinCode, peerUrl, myName }), '已加入团队'), busy || !joinTeamId.trim() || !joinCode.trim() || !peerUrl.trim() || !myName.trim())))
+        : h('div', { style: { display: 'grid', gap: 10 } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            status.isLeader && status.pairingCode && h('span', { 'data-team-pairing': true }, `一次配对码：${status.pairingCode}`),
+            button(status.lanEnabled ? '停用局域网监听' : '启用局域网监听', () => run(() => call('/team/join', { action: 'enable', enabled: !status.lanEnabled }), '监听状态已切换'), busy),
+            button('立即接力同步', () => run(() => call('/team/join', { action: 'sync' }), '同步完成'), busy),
+            button('清空团队缓存', () => run(() => call('/team/clear', { clearSecret: false }), '团队缓存已清空（本地案件保留）'), busy),
+            button('退出团队', () => run(() => call('/team/leave', { action: 'leave' }), '已退出团队（本地案件保留）'), busy)),
+          h('div', null,
+            h('strong', null, '可公开登记字段（不含正文/报告/路径/密钥）：'),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 } },
+              availableFields.map((f) => h('label', { key: f, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                h('input', { type: 'checkbox', checked: selectedFields.has(f), disabled: busy || f === 'id' || f === 'name', onChange: () => toggleField(f) }), f)))),
+          h('div', null,
+            h('strong', null, `团队成员（${members.length}）：`),
+            h('span', null, members.map((m) => `${m.name}(${m.role})`).join('、') || '无')),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+            h('select', { 'aria-label': '目标成员', value: targetMemberId, onChange: (e) => setTargetMemberId(e.target.value), style: control },
+              members.map((m) => h('option', { key: m.memberId, value: m.memberId }, m.name))),
+            h('input', { 'aria-label': '团队备注内容', placeholder: '输入团队备注（仅备注，不改本地案件状态）', value: noteText, onChange: (e) => setNoteText(e.target.value), style: { ...control, flex: '1 1 240px' } }),
+            button('提交备注', () => run(() => call('/team/edits', { targetMemberId, caseId, field: 'note', value: noteText }).then(() => setNoteText('')), '备注已排队'), busy || !noteText.trim() || !targetMemberId),
+            button('应用待处理备注', () => run(() => call('/team/edits/apply', { action: 'apply' }), '已应用本人案件待处理备注'), busy)),
+          h('div', { 'data-team-edits': true },
+            h('strong', null, `本案团队备注接力（${edits.length} 条${status.editsHasMore ? ' · 有更多分页' : ''}）：`),
+            edits.length === 0 ? h('p', { style: { color: color.muted } }, '暂无备注。') :
+              h('ul', null, edits.map((e) => h('li', { key: e.id, 'data-team-edit-state': e.state, style: { marginBottom: 4 } },
+                `[${e.state}] ${e.editorName}：${e.value} `,
+                e.targetMemberId === status.memberId && (e.state === 'pending' || e.state === 'applied') &&
+                  button('撤销', () => run(() => call('/team/edits/apply', { action: 'revert', editId: e.id }), '备注已撤销'), busy),
+                e.targetMemberId === status.memberId && e.state === 'applied' &&
+                  button('转为本案笔记', () => run(() => call('/team/edits/apply', { action: 'convert_to_note', editId: e.id }), '已显式转为本案工作笔记（保作者来源）'), busy)))))))
+  }
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel }

@@ -5799,3 +5799,15 @@ econstructTaskPlan/planPublication）与 gent/prompt_builder.py 的 11 条 CONT
 - **court-directory-org（AGPL-3.0）**：仅参考设计语义（未复制源码）——`DocumentObserver.observe` 双 `stat` 稳定判据与 `BulkSaveEntryProcessor` pre/save/post 三段顺序。
 - **自有接线修改**：`workspace/intake-inbox.js`（含 U0168 入函/出函/反函/交接摘要本机扩展）、`workspace/intake.js`（追加 6 条 `/inbox*` 路由与 `intake_source` 附表）、`workspace/material-jobs.js`（追加 `recordExternalJob` 支持 `inbox-scan`/`inbox-batch`）、`workspace/index.js`、`workspace/package.json`、`workspace/client/workspace-client.js`（追加 `InboxPage` 与 `workspace-inbox` 页签并重建 `client/index.js`）、`docs/index.js`（`external_key` 幂等建文书）、`cases/index.js`（`createDraftCaseWithLinks` 单事务建草稿案关联，零 `delete_case`）、`probes/absorb-P12.suite.mjs`。
 - 未验证边界：真实远程 IMAP/TLS 邮箱连接、法院在线庭审适配器（未接入，明确报 `provider_unavailable`）、真实 Electron/EXE 端到端 UI 打开与启停核验、完整 P12 整组回归均 NOT_RUN。
+
+## P14-W59 团队 LAN 接力：mDNS gossip 快照同步与团队编辑备注接力（A0561 主项 / A0494 并入，2026-12-23）
+
+- 来源仓库：`leo123-tto/case-board` @ `231b281ae50d01828acc7bc07cee4f50664584f9`（本地克隆 `竞品情报工作区/产品/juscite线/2-观察/case-ref/20261206_克隆/case-board`）。
+- 许可：**PolyForm-Noncommercial-1.0.0**（非商业许可；用于经营性产品须另获书面商业授权）。Required Notice：`Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)`。原 `LICENSE.txt`、`NOTICE`、`Cargo.lock` 随 `plugins/dsh-engine/cases/upstream/case-ref-team/` 原样保留，**不得标为 MIT**。
+- 复制并适配（Tauri 入口已剥离，改薄 trait 与 stdio/JSONL 入口）：
+  - `plugins/dsh-engine/cases/upstream/case-ref-team/src/mod.rs` ← `src-tauri/src/team/mod.rs`
+  - `plugins/dsh-engine/cases/upstream/case-ref-team/src/store.rs` ← `src-tauri/src/team/store.rs`（新增 `load_exchange_edits`，移除 `crate::db::cases` 耦合）
+  - `plugins/dsh-engine/cases/upstream/case-ref-team/src/net.rs` ← `src-tauri/src/team/net.rs`（移除 `crate::settings`/`crate::dlog!`，合并失败改回 HTTP 500 `partial:true`，非 roster 快照拒绝，配对码先轮换再回 200）
+  - 新增 `Cargo.toml`、`src/lib.rs`、`src/main.rs`、`SOURCE.md`
+- 宿主适配器（自写，非复制原件）：`plugins/dsh-engine/cases/team.js`（管理可选 Rust helper 子进程及无二进制时的本地回环 HTTP HMAC 中继、`cases.db` 六张附属表、事务级 `own_seq`/冲突保留、6 条 `/team/*` 路由）、`plugins/dsh-engine/cases/index.js`、`plugins/dsh-engine/cases/package.json`、`plugins/dsh-engine/cases/client/cases-client-source.js`（`TeamPanel`，重建 `cases-client.js`）、`probes/absorb-P14.suite.mjs`。
+- 未验证边界：本环境无 `cargo`/`rustc`，Rust helper 二进制构建、真实 mDNS 多机网络、Windows 防火墙、真实 Electron/EXE 端到端 UI 打开/启停均为 `NOT_RUN`。

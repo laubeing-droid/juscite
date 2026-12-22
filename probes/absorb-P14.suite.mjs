@@ -5692,3 +5692,452 @@ section('P14-W58', '合同审查签核与和解闸：升级审批路由、双路
     await rig.close()
   }
 })
+
+section('P14-W59', '团队 LAN 接力：mDNS gossip 快照同步与团队编辑备注接力', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createHash } = await import('node:crypto')
+  const { DatabaseSync } = await import('node:sqlite')
+  const {
+    createTeamSyncService,
+    hmacHex,
+    filterSnapshotCase,
+    SNAPSHOT_ALLOWED_FIELDS,
+  } = await import('../plugins/dsh-engine/cases/team.js')
+
+  const makeNode = (label, tempDir) => {
+    const db = new DatabaseSync(join(tempDir, `${label}.db`))
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS cases (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        case_no TEXT,
+        party TEXT,
+        owner TEXT,
+        stage TEXT NOT NULL DEFAULT 'intake',
+        case_type TEXT NOT NULL DEFAULT 'civil_first',
+        cause TEXT NOT NULL DEFAULT '',
+        court TEXT NOT NULL DEFAULT '',
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        opened_on TEXT NOT NULL DEFAULT '',
+        case_status TEXT NOT NULL DEFAULT 'draft',
+        summary TEXT,
+        updated_at INTEGER NOT NULL,
+        deleted_at TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS case_parties (
+        id TEXT PRIMARY KEY, case_id TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_stage_events (
+        id TEXT PRIMARY KEY, case_id TEXT NOT NULL, name TEXT NOT NULL, due_date TEXT
+      );
+      CREATE TABLE IF NOT EXISTS case_notes (
+        id TEXT PRIMARY KEY, case_id TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL
+      );
+    `)
+    const secrets = new Map()
+    const keychain = {
+      async get(k) { return secrets.get(k) ?? null },
+      async set(k, v) { secrets.set(k, v) },
+      async delete(k) { secrets.delete(k) },
+      _raw() { return secrets.get('juscite.cases.team_secret') ?? null },
+    }
+    const cases = {
+      db,
+      addCase(c) {
+        db.prepare(`
+          INSERT INTO cases (id, title, case_no, party, stage, case_type, cause, court, amount_cents, opened_on, case_status, summary, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          c.id, c.title, c.caseNo ?? '', c.party ?? '', c.stage ?? 'intake',
+          c.case_type ?? 'civil_first', c.cause ?? '', c.court ?? '',
+          c.amount_cents ?? 0, c.opened_on ?? '', c.case_status ?? 'draft',
+          c.summary ?? '', c.updated_at ?? Date.now(),
+        )
+        for (let i = 0; i < (c.parties || []).length; i++) {
+          db.prepare('INSERT INTO case_parties (id, case_id, name, role) VALUES (?, ?, ?, ?)')
+            .run(`${c.id}-p-${i}`, c.id, c.parties[i], 'CLIENT')
+        }
+        for (let i = 0; i < (c.keyDates || []).length; i++) {
+          db.prepare('INSERT INTO case_stage_events (id, case_id, name, due_date) VALUES (?, ?, ?, ?)')
+            .run(`${c.id}-s-${i}`, c.id, c.keyDates[i].event, c.keyDates[i].date)
+        }
+      },
+      get(id) {
+        const r = db.prepare("SELECT * FROM cases WHERE id = ? AND deleted_at = ''").get(id)
+        if (!r) return undefined
+        return {
+          id: r.id, title: r.title, caseNo: r.case_no, party: r.party,
+          stage: r.stage, case_type: r.case_type, cause: r.cause, court: r.court,
+          amount_cents: r.amount_cents, opened_on: r.opened_on, case_status: r.case_status,
+          summary: r.summary, updatedAt: r.updated_at,
+          // Synthetic sensitive fields that MUST NEVER leak into team exchange snapshots
+          sourcePath: 'D:\\秘密\\卷宗\\原件.pdf',
+          workspaceRoot: 'C:\\Users\\lawyer\\cases',
+          content: '机密正文内容_DO_NOT_LEAK',
+          apiKey: 'sk-secret-do-not-leak',
+        }
+      },
+      list() {
+        return db.prepare("SELECT id FROM cases WHERE deleted_at = '' ORDER BY id").all().map((r) => cases.get(r.id))
+      },
+      listParties(caseId) {
+        return db.prepare('SELECT id, case_id AS caseId, name, role FROM case_parties WHERE case_id = ?').all(caseId)
+      },
+      listStages(caseId) {
+        return db.prepare('SELECT id, case_id AS caseId, name, due_date AS dueDate FROM case_stage_events WHERE case_id = ?').all(caseId)
+      },
+      addNote({ caseId, body }) {
+        const id = `note_${Math.random().toString(36).slice(2, 10)}`
+        const createdAt = Date.now()
+        db.prepare('INSERT INTO case_notes (id, case_id, body, created_at) VALUES (?, ?, ?, ?)').run(id, caseId, body, createdAt)
+        return { id, caseId, body, createdAt }
+      },
+      listNotes(caseId) {
+        return db.prepare('SELECT id, case_id AS caseId, body, created_at AS createdAt FROM case_notes WHERE case_id = ? ORDER BY created_at').all(caseId)
+      },
+    }
+    const service = createTeamSyncService({ cases, keychain })
+    return { db, cases, keychain, service }
+  }
+
+  const box = mkdtempSync(join(tmpdir(), 'p14-w59-'))
+  const rig = await absorbRig({ plugins: ['cases'] })
+  let nodeA, nodeB, nodeC, nodeD
+  try {
+    // 0) 真实 rig 挂载 6 条路由 + 真实 HTTP 调用核验
+    for (const p of [
+      '/api/juscite-cases/team/status',
+      '/api/juscite-cases/team/join',
+      '/api/juscite-cases/team/leave',
+      '/api/juscite-cases/team/edits',
+      '/api/juscite-cases/team/edits/apply',
+      '/api/juscite-cases/team/clear',
+    ]) {
+      const found = rig.host.connectionFetchResolve(p)
+      assert.ok(found, `rig missing route ${p}`)
+    }
+    const statusRes = await rig.request('/team/status', undefined, 'cases')
+    assert.equal(statusRes.status, 200)
+    const statusBody = statusRes.body
+    assert.equal(statusBody.ok, true)
+    assert.equal(statusBody.joined, false)
+    assert.equal(statusBody.mdnsAvailable, false)
+    assert.equal(statusBody.binaryBuilt, false)
+    assert.ok(!('teamSecret' in statusBody) && !('team_secret' in statusBody))
+    const rigBadEdit = await rig.request('/team/edits', { targetMemberId: 'x', caseId: 'y', field: 'workflow_status', value: 'z' }, 'cases')
+    assert.equal(rigBadEdit.status, 400)
+    const rigClear = await rig.api('/team/clear', { clearSecret: true }, 'cases')
+    assert.equal(rigClear.cleared, true)
+    const rigLeave = await rig.api('/team/leave', { action: 'leave' }, 'cases')
+    assert.equal(rigLeave.cleared, true)
+
+    // 上游 PolyForm-Noncommercial-1.0.0 资产完整性与无 Tauri 依赖核验
+    const upDir = join(process.cwd(), 'plugins/dsh-engine/cases/upstream/case-ref-team')
+    for (const rel of ['LICENSE.txt', 'NOTICE', 'Cargo.lock', 'SOURCE.md', 'Cargo.toml', 'src/mod.rs', 'src/store.rs', 'src/net.rs', 'src/lib.rs', 'src/main.rs']) {
+      assert.equal(existsSync(join(upDir, rel)), true, `missing upstream file ${rel}`)
+    }
+    assert.match(readFileSync(join(upDir, 'LICENSE.txt'), 'utf8'), /PolyForm Noncommercial License 1\.0\.0/)
+    const cargoToml = readFileSync(join(upDir, 'Cargo.toml'), 'utf8')
+    assert.match(cargoToml, /mdns-sd\s*=\s*"0\.13"/)
+    assert.match(cargoToml, /PolyForm-Noncommercial-1\.0\.0/)
+    assert.doesNotMatch(cargoToml.split('[dependencies]')[1] || '', /tauri|electron/i)
+
+    // 客户端构建产物核验（esbuild ASCII 转义大小写不敏感）
+    const clientBundle = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    assert.match(clientBundle, /TeamPanel|团队接力|\u56e2\u961f\u63a5\u529b/i)
+    assert.match(clientBundle, /from\s*["']react["']|require\(["']react["']\)/)
+
+    // 1) 构建三独立合成本地节点 A / B / C（各自隔离 SQLite DB 与监听端口）+ 合成 Word 字节基线
+    const wordFile = join(box, 'synthetic-contract.docx')
+    writeFileSync(wordFile, Buffer.from('PK\x03\x04SYNTHETIC_WORD_BYTES_V1'))
+    const wordHashBefore = createHash('sha256').update(readFileSync(wordFile)).digest('hex')
+
+    nodeA = makeNode('A', box)
+    nodeB = makeNode('B', box)
+    nodeC = makeNode('C', box)
+    nodeD = makeNode('D', box)
+
+    // A 建两案：同名不同 caseId + 超过 20 个关键日期与 4 名当事人验证 hasMore 标记
+    const manyParties = ['甲方1', '甲方2', '甲方3', '甲方4', '甲方5']
+    const manyDates = Array.from({ length: 22 }, (_, i) => ({
+      date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+      event: `节点-${i + 1}`,
+    }))
+    nodeA.cases.addCase({
+      id: 'case-a-1', title: '同名合同纠纷', caseNo: '(2026)沪01民初1号',
+      case_status: 'litigating', summary: '买卖合同摘要', parties: manyParties, keyDates: manyDates,
+    })
+    nodeA.cases.addCase({
+      id: 'case-a-2', title: '同名合同纠纷', caseNo: '(2026)沪01民初2号',
+      case_status: 'draft', summary: '另一件同名案',
+    })
+    nodeB.cases.addCase({ id: 'case-b-1', title: '乙方案件', case_status: 'draft' })
+    nodeC.cases.addCase({ id: 'case-c-1', title: '丙方案件', case_status: 'draft' })
+
+    const stA0 = await nodeA.service.createTeam({ teamName: '所内一队', myName: '律师A', memberId: 'mem-a' })
+    assert.equal(stA0.joined, true)
+    assert.equal(stA0.listening, true)
+    assert.ok(stA0.pairingCode && /^\d{6}$/.test(stA0.pairingCode))
+    assert.equal(JSON.stringify(stA0).includes(nodeA.keychain._raw()), false, 'secret must not appear in status')
+    const teamId = stA0.teamId
+    const firstCode = stA0.pairingCode
+    const urlA = stA0.peerUrl
+
+    // 白名单字段与截断标记校验
+    const exportedCase = nodeA.service.exportSnapshotFields('case-a-1')
+    assert.equal(exportedCase.parties.length, 4)
+    assert.equal(exportedCase.partiesHasMore, true)
+    assert.equal(exportedCase.keyDates.length, 20)
+    assert.equal(exportedCase.keyDatesHasMore, true)
+    assert.equal('sourcePath' in exportedCase, false)
+    assert.equal('workspaceRoot' in exportedCase, false)
+    assert.equal('content' in exportedCase, false)
+    assert.equal('apiKey' in exportedCase, false)
+
+    // 2) 失败场景：错误配对码 / 异 team 拒绝；正确一次码成功后旧码立即作废
+    await assert.rejects(
+      () => nodeB.service.joinTeam({ teamId, code: '000000', myName: '律师B', peerUrl: urlA, memberId: 'mem-b' }),
+      (e) => e.status === 403,
+    )
+    await assert.rejects(
+      () => nodeB.service.joinTeam({ teamId: 'wrong-team', code: firstCode, myName: '律师B', peerUrl: urlA, memberId: 'mem-b' }),
+      (e) => e.status === 403,
+    )
+    const stB0 = await nodeB.service.joinTeam({ teamId, code: firstCode, myName: '律师B', peerUrl: urlA, memberId: 'mem-b' })
+    assert.equal(stB0.joined, true)
+    // 旧码复用必拒 403
+    await assert.rejects(
+      () => nodeC.service.joinTeam({ teamId, code: firstCode, myName: '律师C', peerUrl: urlA, memberId: 'mem-c' }),
+      (e) => e.status === 403,
+    )
+    // 取轮换后的新一次码，C 成功入队
+    const secondCode = nodeA.service.getPairingCode()
+    assert.notEqual(secondCode, firstCode)
+    const stC0 = await nodeC.service.joinTeam({ teamId, code: secondCode, myName: '律师C', peerUrl: urlA, memberId: 'mem-c' })
+    assert.equal(stC0.joined, true)
+
+    // 错 HMAC / 异 team 请求 /exchange 必拒 403
+    const badHmacResp = await fetch(`${urlA}/exchange`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-team-auth': 'deadbeef' },
+      body: JSON.stringify({ teamId, fromMember: 'mem-b', snapshots: [], edits: [] }),
+    })
+    assert.equal(badHmacResp.status, 403)
+    const mismatchBody = JSON.stringify({ teamId: 'other-team', fromMember: 'mem-b', snapshots: [], edits: [] })
+    const mismatchResp = await fetch(`${urlA}/exchange`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-team-auth': hmacHex(nodeA.keychain._raw(), mismatchBody) },
+      body: mismatchBody,
+    })
+    assert.equal(mismatchResp.status, 403)
+
+    // 不在 roster 者不得新写有效快照
+    const stAForRoster = await nodeA.service.getStatus()
+    const outsiderMerge = nodeA.service.mergeSnapshots([
+      { memberId: 'mem-outsider', teamId, name: '外人', seq: 99, updatedAt: new Date().toISOString(), payload: JSON.stringify({ cases: [{ id: 'x', name: '伪造' }] }) },
+    ], { identity: nodeA.service.getIdentity(), roster: stAForRoster.roster })
+    assert.equal(outsiderMerge.rejectedNonRoster, 1)
+    assert.equal(nodeA.db.prepare("SELECT 1 FROM team_snapshots WHERE member_id = 'mem-outsider'").get(), undefined)
+
+    // 3) 先让 B/C 同步到 A 的初始快照（含 case-a-1 / case-a-2）
+    await nodeB.service.syncWithPeers([urlA])
+    await nodeC.service.syncWithPeers([urlA, stB0.peerUrl])
+
+    // 抓包核验交换内容：只含白名单选定字段，无正文/绝对路径/Key/secret
+    const rawWire = JSON.stringify(nodeA.service.buildExchangeBody())
+    assert.equal(rawWire.includes('机密正文内容_DO_NOT_LEAK'), false)
+    assert.equal(rawWire.includes('sk-secret-do-not-leak'), false)
+    assert.equal(rawWire.includes('D:\\\\秘密'), false)
+    assert.equal(rawWire.includes('C:\\\\Users'), false)
+    assert.equal(rawWire.includes(nodeA.keychain._raw()), false)
+
+    // 乱序/重复/低 seq 不覆盖；高 seq 收敛；同 seq 异内容冲突提示不盲覆盖
+    const snapA1 = nodeA.db.prepare("SELECT seq, payload FROM team_snapshots WHERE member_id = 'mem-a'").get()
+    const rosterA = (await nodeA.service.getStatus()).roster
+    // 低 seq
+    const lowRes = nodeB.service.mergeSnapshots([
+      { memberId: 'mem-a', teamId, name: '律师A', seq: snapA1.seq - 1, updatedAt: new Date().toISOString(), payload: JSON.stringify({ cases: [{ id: 'case-a-1', name: '旧名称' }] }) },
+    ], { identity: nodeB.service.getIdentity(), roster: rosterA })
+    assert.equal(lowRes.merged, 0)
+    // 重复同 seq 同内容（无冲突）
+    const dupRes = nodeB.service.mergeSnapshots([
+      { memberId: 'mem-a', teamId, name: '律师A', seq: snapA1.seq, updatedAt: new Date().toISOString(), payload: snapA1.payload },
+    ], { identity: nodeB.service.getIdentity(), roster: rosterA })
+    assert.equal(dupRes.merged, 0)
+    assert.equal(dupRes.conflicts.length, 0)
+    // 并发同 seq 异内容 → 保留原快照并记录冲突
+    const conflictRes = nodeB.service.mergeSnapshots([
+      { memberId: 'mem-a', teamId, name: '律师A', seq: snapA1.seq, updatedAt: new Date().toISOString(), payload: JSON.stringify({ cases: [{ id: 'case-a-1', name: '篡改名称' }] }) },
+    ], { identity: nodeB.service.getIdentity(), roster: rosterA })
+    assert.equal(conflictRes.merged, 0)
+    assert.equal(conflictRes.conflicts.length, 1)
+    assert.ok((await nodeB.service.getStatus()).conflicts.length >= 1)
+    // 高 seq 正常收敛
+    const hiPayload = JSON.stringify({ cases: [{ id: 'case-a-1', name: '同名合同纠纷' }, { id: 'case-a-2', name: '同名合同纠纷' }] })
+    const hiRes = nodeB.service.mergeSnapshots([
+      { memberId: 'mem-a', teamId, name: '律师A', seq: snapA1.seq + 5, updatedAt: new Date().toISOString(), payload: hiPayload },
+    ], { identity: nodeB.service.getIdentity(), roster: rosterA })
+    assert.equal(hiRes.merged, 1)
+
+    // 并发 rebuildOwnSnapshot：事务保证 seq 严格单调无同 seq 异内容
+    const [rb1, rb2] = await Promise.all([
+      Promise.resolve().then(() => nodeA.service.rebuildOwnSnapshot()),
+      Promise.resolve().then(() => nodeA.service.rebuildOwnSnapshot()),
+    ])
+    assert.notEqual(rb1.envelope.seq, rb2.envelope.seq)
+    const forced = nodeA.service.rebuildOwnSnapshot({ forcedSeq: rb2.envelope.seq })
+    // Same content -> no conflict; mutate summary and force same seq -> conflict detected
+    nodeA.db.prepare("UPDATE cases SET summary = '另一版本' WHERE id = 'case-a-1'").run()
+    const forcedDiv = nodeA.service.rebuildOwnSnapshot({ forcedSeq: rb2.envelope.seq })
+    assert.equal(forced.conflict, false)
+    assert.equal(forcedDiv.conflict, true)
+
+    // 4) 同名不同 caseID 不串；未知 case/member 拒；历史 workflow_status 拒
+    await assert.rejects(
+      () => nodeB.service.submitEdit({ targetMemberId: 'mem-a', caseId: 'case-a-1', field: 'workflow_status', value: 'closed' }),
+      (e) => e.code === 'editable_field_rejected',
+    )
+    await assert.rejects(
+      () => nodeB.service.submitEdit({ targetMemberId: 'mem-a', caseId: 'no-such-case', field: 'note', value: '无效备注' }),
+      (e) => e.code === 'unknown_case',
+    )
+    await assert.rejects(
+      () => nodeB.service.submitEdit({ targetMemberId: 'mem-ghost', caseId: 'case-a-1', field: 'note', value: '无效备注' }),
+      (e) => e.code === 'unknown_member',
+    )
+
+    // 5) A 离线状态下 B→C 接力同一 noteID（只显示一次）→ A 恢复后应用并撤销 → 乱序旧 applied/pending 不复活
+    await nodeA.service.stopListener()
+    assert.equal(nodeA.service.isListening(), false)
+    const noteEdit = await nodeB.service.submitEdit({
+      id: 'note-relay-1', targetMemberId: 'mem-a', caseId: 'case-a-1', field: 'note', value: '请补充送达回证',
+    })
+    assert.equal(noteEdit.state, 'pending')
+    // B → C 离线接力（模拟交换合并失败可见 partial，重试不丢备注）
+    nodeC.service.setFailNextMergeError('simulated db busy')
+    const failSync = await nodeB.service.syncWithPeers([stC0.peerUrl])
+    assert.equal(failSync.partial, true)
+    assert.ok(failSync.errors.length === 1)
+    assert.equal(nodeB.db.prepare("SELECT state FROM team_edits WHERE id = 'note-relay-1'").get().state, 'pending')
+    // 重试成功
+    const okSync = await nodeB.service.syncWithPeers([stC0.peerUrl])
+    assert.equal(okSync.partial, false)
+    const cNotes = nodeC.db.prepare("SELECT id, case_id FROM team_edits WHERE id = 'note-relay-1'").all()
+    assert.equal(cNotes.length, 1, 'same noteId must appear exactly once on C')
+    assert.equal(cNotes[0].case_id, 'case-a-1')
+    // 同名 case-a-2 不串备注
+    assert.equal(nodeC.db.prepare("SELECT COUNT(*) AS n FROM team_edits WHERE case_id = 'case-a-2'").get().n, 0)
+
+    // A 重新上线并与 C 同步（A 自动应用目标为自己的 pending note）
+    await nodeA.service.startListener()
+    await nodeA.service.syncWithPeers([stC0.peerUrl])
+    const aNoteApplied = nodeA.db.prepare("SELECT state FROM team_edits WHERE id = 'note-relay-1'").get()
+    assert.equal(aNoteApplied.state, 'applied')
+
+    // 显式转为本地工作笔记（保作者来源）
+    const converted = await nodeA.service.convertEditToNote('note-relay-1')
+    assert.equal(converted.ok, true)
+    assert.match(nodeA.cases.listNotes('case-a-1')[0].body, /律师B/)
+    assert.equal(nodeA.cases.get('case-a-1').case_status, 'litigating', 'local case status must not change')
+    assert.equal(createHash('sha256').update(readFileSync(wordFile)).digest('hex'), wordHashBefore, 'Word bytes must not change')
+
+    // owner 撤销已应用备注，随后注入乱序旧 pending/applied → 不复活
+    const rev = await nodeA.service.revertEdit('note-relay-1')
+    assert.equal(rev.state, 'reverted')
+    nodeA.service.mergeEdits([
+      { ...noteEdit, state: 'pending', revision: 99 },
+      { ...noteEdit, state: 'applied', revision: 100 },
+    ], nodeA.service.getIdentity())
+    assert.equal(nodeA.db.prepare("SELECT state FROM team_edits WHERE id = 'note-relay-1'").get().state, 'reverted')
+
+    // owner 直接撤销 pending 备注
+    const notePending = await nodeB.service.submitEdit({
+      id: 'note-pending-revert', targetMemberId: 'mem-a', caseId: 'case-a-1', field: 'note', value: '待撤回备注',
+    })
+    await nodeA.service.mergeIncoming(nodeA.service.getIdentity(), {
+      teamId, fromMember: 'mem-b', snapshots: [], edits: [notePending],
+    })
+    // Override straight to pending to test direct pending revert
+    nodeA.db.prepare("UPDATE team_edits SET state = 'pending' WHERE id = 'note-pending-revert'").run()
+    const revPend = await nodeA.service.revertEdit('note-pending-revert')
+    assert.equal(revPend.state, 'reverted')
+    nodeA.service.mergeEdits([{ ...notePending, state: 'pending' }], nodeA.service.getIdentity())
+    assert.equal(nodeA.db.prepare("SELECT state FROM team_edits WHERE id = 'note-pending-revert'").get().state, 'reverted')
+
+    // 6) 500 条之外 pending 与 reverted 仍可接力（分页只限列表展示）
+    const oldTs = '2025-01-01T00:00:00.000Z'
+    const insEdit = nodeA.db.prepare(`
+      INSERT INTO team_edits (id, team_id, editor_id, editor_name, target_member_id, case_id, case_name, field, value, state, seq, revision, created_at, updated_at)
+      VALUES (?, ?, 'mem-b', '律师B', 'mem-a', 'case-a-1', '同名合同纠纷', 'note', ?, ?, 1, 1, ?, ?)
+    `)
+    insEdit.run('old-pending-501', teamId, '超过500的pending', 'pending', oldTs, oldTs)
+    insEdit.run('old-reverted-502', teamId, '超过500的reverted', 'reverted', oldTs, oldTs)
+    for (let i = 0; i < 505; i++) {
+      const ts = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()
+      insEdit.run(`bulk-${i}`, teamId, `批量备注-${i}`, 'applied', ts, ts)
+    }
+    const page = nodeA.service.listEdits({ offset: 0, limit: 500 })
+    assert.equal(page.hasMore, true)
+    const exchangeEdits = nodeA.service.buildExchangeBody().edits
+    assert.ok(exchangeEdits.some((e) => e.id === 'old-pending-501'))
+    assert.ok(exchangeEdits.some((e) => e.id === 'old-reverted-502'))
+
+    // 7) 移出成员 / 权限收紧：撤权后 C 不能再写/不能再看 A
+    await nodeA.service.updateRoster((r) => {
+      const m = r.members.find((x) => x.memberId === 'mem-c')
+      m.view = ['mem-c']
+    })
+    await nodeC.service.syncWithPeers([nodeA.service.getStatus ? (await nodeA.service.getStatus()).peerUrl : urlA])
+    const cStatusAfterHide = await nodeC.service.getStatus()
+    assert.equal(cStatusAfterHide.snapshots.some((s) => s.memberId === 'mem-a'), false)
+    await assert.rejects(
+      () => nodeC.service.submitEdit({ targetMemberId: 'mem-a', caseId: 'case-a-1', field: 'note', value: '越权备注' }),
+      (e) => e.code === 'forbidden',
+    )
+    // 移出 C：A 拒绝 C 的 /exchange；C 收到新版名单后记录 kickedNotice 并停监听
+    const aUrlLive = (await nodeA.service.getStatus()).peerUrl
+    await nodeA.service.updateRoster((r) => {
+      r.members = r.members.filter((x) => x.memberId !== 'mem-c')
+    })
+    await assert.rejects(() => nodeC.service.exchangeWith(aUrlLive), (e) => e.status === 403)
+    const kickedBody = nodeA.service.buildExchangeBody()
+    const cKickMerge = await nodeC.service.mergeIncoming(nodeC.service.getIdentity(), kickedBody)
+    assert.equal(cKickMerge.kicked, true)
+
+    // 8) clear_team_data / 退团停监听清缓存并保本机主档；再入另一团无旧备注泄露
+    await nodeA.service.clearTeamData()
+    assert.equal(nodeA.service.isListening(), false)
+    assert.equal(nodeA.db.prepare('SELECT COUNT(*) AS n FROM team_snapshots').get().n, 0)
+    assert.equal(nodeA.db.prepare('SELECT COUNT(*) AS n FROM team_edits').get().n, 0)
+    assert.equal(nodeA.cases.get('case-a-1').title, '同名合同纠纷')
+    assert.equal(nodeA.cases.listNotes('case-a-1').length, 1)
+
+    const team2 = await nodeD.service.createTeam({ teamName: '二队', myName: '律师D', memberId: 'mem-d' })
+    const bOldPort = nodeB.service.getPort()
+    await nodeB.service.leaveTeam()
+    assert.equal(nodeB.service.isListening(), false)
+    assert.equal(nodeB.service.getPort(), null)
+    await assert.rejects(() => fetch(`http://127.0.0.1:${bOldPort}/exchange`, { method: 'POST' }))
+    const stBTeam2 = await nodeB.service.joinTeam({
+      teamId: team2.teamId, code: team2.pairingCode, myName: '律师B', peerUrl: team2.peerUrl, memberId: 'mem-b-2',
+    })
+    assert.equal(stBTeam2.teamId, team2.teamId)
+    assert.equal(stBTeam2.edits.some((e) => e.id === 'note-relay-1'), false, 'old team note must not leak into new team')
+    assert.equal(nodeB.cases.get('case-b-1').title, '乙方案件')
+  } finally {
+    await nodeA?.service.stopListener()
+    await nodeB?.service.stopListener()
+    await nodeC?.service.stopListener()
+    await nodeD?.service.stopListener()
+    try { nodeA?.db.close() } catch {}
+    try { nodeB?.db.close() } catch {}
+    try { nodeC?.db.close() } catch {}
+    try { nodeD?.db.close() } catch {}
+    rmSync(box, { recursive: true, force: true })
+    await rig.close()
+  }
+})

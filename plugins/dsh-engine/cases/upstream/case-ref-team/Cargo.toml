@@ -1,0 +1,31 @@
+# Derived from leo123-tto/case-board @ 231b281ae50d01828acc7bc07cee4f50664584f9
+# License: PolyForm-Noncommercial-1.0.0 (see LICENSE.txt and NOTICE)
+# Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)
+# Standalone LAN relay helper crate (Tauri dependencies removed).
+
+[package]
+name = "case-ref-team-helper"
+version = "0.4.18"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+description = "LAN gossip relay helper derived from case-ref src-tauri/src/team (no Tauri)."
+
+[lib]
+name = "case-ref_team"
+path = "src/lib.rs"
+
+[[bin]]
+name = "case-ref-team-helper"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "chrono", "uuid", "migrate", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util", "io-std", "net", "time"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
+mdns-sd = "0.13"
+sha2 = "0.10"
+hmac = "0.12"
