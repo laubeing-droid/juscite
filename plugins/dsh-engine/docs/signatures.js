@@ -16,7 +16,10 @@ import { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } from 
 import { findPlaceholderIndex, findPendingPriorSigner } from './upstream/esign/workflow-utils.js'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { processPdf, signPdfWithP12, verifySignedPdfBytes, sha256Hex } from './upstream/esign/pdf-process.js'
+import { generateSignedCertificate } from './upstream/esign/GenerateCertificate.js'
 import {
   normalizePageOrder,
   reorderWidgets,
@@ -1103,6 +1106,29 @@ function ensureSignWorkflowSchema(db) {
   addCol('sign_participants', 'otp_consumed_at TEXT')
   addCol('sign_participants', 'session_hash TEXT')
   addCol('sign_participants', 'session_expires_at TEXT')
+  // P14-W10 (A0297/A0298): 幂等补齐盖章产物、证书状态与单飞互斥列
+  addCol('sign_requests', 'signing_profile_id TEXT')
+  addCol('sign_requests', 'result_artifact_path TEXT')
+  addCol('sign_requests', 'result_hash TEXT')
+  addCol('sign_requests', 'certificate_status TEXT')
+  addCol('sign_requests', 'certificate_artifact_path TEXT')
+  addCol('sign_requests', 'certificate_hash TEXT')
+  addCol('sign_requests', 'finalizing INTEGER NOT NULL DEFAULT 0')
+  addCol('sign_requests', 'completed_at TEXT')
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sign_artifacts (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL REFERENCES sign_requests(id) ON DELETE CASCADE,
+      document_id TEXT NOT NULL,
+      source_revision INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      bytes INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sign_artifacts_req ON sign_artifacts(request_id, kind);
+  `)
 }
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000
@@ -1129,8 +1155,10 @@ function inImmediateTx(db, fn) {
   }
 }
 
-export function createSignWorkflowService({ db, docs, mailer = null, nowFn = () => Date.now(), trustedProxy = false } = {}) {
+export function createSignWorkflowService({ db, docs, mailer = null, keychain = null, nowFn = () => Date.now(), trustedProxy = false, artifactDir = null } = {}) {
   ensureSignWorkflowSchema(db)
+  const resolvedArtifactDir = artifactDir
+    || (typeof docs?.exportRoot === 'function' ? join(docs.exportRoot(), '..', 'sign-final-artifacts') : join(tmpdir(), 'juscite-sign-final-artifacts'))
 
   const stripParticipant = (p) => {
     if (!p) return null
@@ -1676,6 +1704,277 @@ export function createSignWorkflowService({ db, docs, mailer = null, nowFn = () 
     }
   }
 
+  // ── P14-W10 (A0297/A0298): 服务端压平 + P12 数字签名 + 完成证书 PDF 自再签（单飞互斥、证书可独立重试） ──
+  const syncDocSignatureRequest = (reqRow, signedPath, certPath) => {
+    try {
+      const hasTbl = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='doc_signature_requests'").get()
+      if (!hasTbl) return
+      const existing = db.prepare('SELECT id FROM doc_signature_requests WHERE id = ?').get(reqRow.id)
+      if (existing) {
+        db.prepare('UPDATE doc_signature_requests SET status = ?, signed_pdf_path = ?, certificate_pdf_path = ? WHERE id = ?')
+          .run('completed', signedPath || '', certPath || '', reqRow.id)
+      } else {
+        db.prepare(`INSERT INTO doc_signature_requests
+          (id, document_id, document_revision, title, status, signed_pdf_path, certificate_pdf_path, created_at)
+          VALUES (?, ?, ?, ?, 'completed', ?, ?, ?)`).run(
+          reqRow.id, reqRow.document_id, Number(reqRow.revision), reqRow.title || reqRow.document_id,
+          signedPath || '', certPath || '', nowIso(),
+        )
+      }
+    } catch { /* optional P01-W16 batch-zip projection */ }
+  }
+
+  const resolveSigningProfile = async ({ signingProfileId, pfxBytes, passphrase } = {}) => {
+    if (pfxBytes) {
+      return { profileId: String(signingProfileId || 'inline-p12'), pfxBytes: Buffer.from(pfxBytes), passphrase: String(passphrase ?? '') }
+    }
+    const pid = String(signingProfileId || '').trim()
+    if (pid && keychain && typeof keychain.get === 'function') {
+      const entry = await keychain.get(pid)
+      if (entry && entry.pfxBytes) {
+        return { profileId: pid, pfxBytes: Buffer.from(entry.pfxBytes), passphrase: String(entry.passphrase ?? '') }
+      }
+    }
+    throw wfErr('signing_profile_missing', '未提供可用的 P12 签署证书或 keychain profile', 400)
+  }
+
+  const resolveSourcePdfBytes = ({ pdfBytes, sourcePdfPath } = {}, reqRow) => {
+    if (pdfBytes) return Buffer.from(pdfBytes)
+    if (sourcePdfPath && existsSync(sourcePdfPath)) return readFileSync(sourcePdfPath)
+    if (reqRow?.source_artifact_id && existsSync(reqRow.source_artifact_id)) return readFileSync(reqRow.source_artifact_id)
+    try {
+      const row = db.prepare('SELECT pdf_path FROM doc_signature_drafts WHERE id = ?').get(reqRow.source_artifact_id)
+      if (row?.pdf_path && existsSync(row.pdf_path)) return readFileSync(row.pdf_path)
+    } catch { /* table may not exist */ }
+    throw wfErr('source_pdf_missing', `找不到待签署源 PDF：${reqRow?.source_artifact_id || '(空)'}`, 400)
+  }
+
+  const generateAndStoreCertificate = async (reqRow, {
+    pfxBytes,
+    passphrase = '',
+    fontPath,
+    logoPath = '',
+    organization = '',
+    outputDir = null,
+    reason = 'Juscite Certificate of Completion',
+  } = {}) => {
+    const participants = db.prepare('SELECT * FROM sign_participants WHERE request_id = ? ORDER BY sequence ASC, created_at ASC').all(reqRow.id)
+    const events = db.prepare('SELECT * FROM sign_events WHERE request_id = ? ORDER BY id ASC').all(reqRow.id)
+    const certRes = await generateSignedCertificate({
+      pfxBytes,
+      passphrase,
+      reason,
+      documentId: reqRow.document_id,
+      title: reqRow.title || reqRow.document_id,
+      revision: reqRow.revision,
+      resultHash: reqRow.result_hash,
+      organization: organization || reqRow.org_id || 'unknown',
+      createdAt: reqRow.created_at,
+      completedAt: reqRow.completed_at || nowIso(),
+      originIp: reqRow.origin_ip || 'unknown',
+      participants,
+      events,
+      fontPath,
+      logoPath,
+    })
+    const certHash = sha256Hex(certRes.pdfBytes)
+    const dir = outputDir || resolvedArtifactDir
+    let certPath = ''
+    try {
+      mkdirSync(dir, { recursive: true })
+      certPath = join(dir, `${reqRow.id}_certificate_r${reqRow.revision}.pdf`)
+      writeFileSync(certPath, certRes.pdfBytes)
+    } catch (err) {
+      throw wfErr('certificate_write_failed', `完成证书写盘失败：${err instanceof Error ? err.message : String(err)}`, 500)
+    }
+    const now = nowIso()
+    db.prepare('INSERT INTO sign_artifacts (id, request_id, document_id, source_revision, kind, file_path, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(`sart_${randomUUID().slice(0, 12)}`, reqRow.id, reqRow.document_id, Number(reqRow.revision), 'certificate_pdf', certPath, certHash, certRes.pdfBytes.length, now)
+    db.prepare("UPDATE sign_requests SET certificate_status = 'completed', certificate_artifact_path = ?, certificate_hash = ?, updated_at = ? WHERE id = ?")
+      .run(certPath, certHash, now, reqRow.id)
+    db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+      .run(reqRow.id, 'certificate_generated', 'unknown', JSON.stringify({ certificate_hash: certHash, result_hash: reqRow.result_hash }), now)
+    syncDocSignatureRequest(reqRow, reqRow.result_artifact_path, certPath)
+    return { certificate_artifact_path: certPath, certificate_hash: certHash, certificate_verify: certRes.verify }
+  }
+
+  const finalize = async (requestId, {
+    actorPrincipal = 'local',
+    pdfBytes = null,
+    sourcePdfPath = null,
+    signingProfileId = null,
+    pfxBytes = null,
+    passphrase = '',
+    reason = 'Juscite Digital Signature',
+    signatureLength = 8192,
+    isQES = false,
+    fontPath,
+    logoPath = '',
+    organization = '',
+    outputDir = null,
+    simulateTamper = false,
+  } = {}) => {
+    if (isQES === true) {
+      throw wfErr('qes_not_supported_locally', '本机不接受客户端伪造 QES 标志跳过本地签名', 400)
+    }
+    const locked = inImmediateTx(db, () => {
+      const reqRow = getRequestRow(requestId)
+      if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+      assertOwner(reqRow, actorPrincipal)
+      if (['revoked', 'declined', 'expired'].includes(reqRow.status)) {
+        throw wfErr(`request_${reqRow.status}`, `当前状态 ${reqRow.status} 不可盖章完成`, 409)
+      }
+      if (reqRow.result_artifact_path && reqRow.result_hash) {
+        throw wfErr('already_finalized', '该签署请求已生成最终签署 PDF，拒绝重复盖章', 409)
+      }
+      const res = db.prepare("UPDATE sign_requests SET finalizing = 1, updated_at = ? WHERE id = ? AND finalizing = 0 AND (result_artifact_path IS NULL OR result_artifact_path = '')")
+        .run(nowIso(), requestId)
+      if (res.changes === 0) {
+        throw wfErr('finalize_conflict', '并行盖章冲突：已有另一个 finalize 任务正在执行或已完成', 409)
+      }
+      const participants = db.prepare('SELECT * FROM sign_participants WHERE request_id = ?').all(requestId)
+      let allowedActions = ['Signed']
+      try { allowedActions = JSON.parse(reqRow.allowed_actions_json || '["Signed"]') } catch {}
+      const lowerAllowed = allowedActions.map((a) => String(a).toLowerCase())
+      const requiredSigners = participants.filter((p) => Number(p.required) === 1 && p.role !== 'viewer' && p.role !== 'prefill')
+      const completedDistinct = new Set(requiredSigners.filter((p) => lowerAllowed.includes(p.state.toLowerCase())).map((p) => p.id))
+      if (requiredSigners.length === 0 || completedDistinct.size < requiredSigners.length) {
+        db.prepare('UPDATE sign_requests SET finalizing = 0 WHERE id = ?').run(requestId)
+        throw wfErr('signers_incomplete', `仍有必需参与人未完成签署（${completedDistinct.size}/${requiredSigners.length}）`, 409)
+      }
+      return reqRow
+    })
+
+    let profile
+    let signedBytes
+    let resultHash
+    let signedPath
+    let verify
+    let completedAt
+    try {
+      profile = await resolveSigningProfile({ signingProfileId: signingProfileId || locked.signing_profile_id, pfxBytes, passphrase })
+      const rawPdf = resolveSourcePdfBytes({ pdfBytes, sourcePdfPath }, locked)
+      const flattened = await processPdf(null, rawPdf, reason)
+      signedBytes = await signPdfWithP12({
+        pdfBytes: flattened,
+        pfxBytes: profile.pfxBytes,
+        passphrase: profile.passphrase,
+        reason,
+        signatureLength,
+        isQES,
+      })
+      if (simulateTamper) {
+        signedBytes = Buffer.from(signedBytes)
+        signedBytes[Math.min(128, signedBytes.length - 1)] ^= 0xff
+      }
+      resultHash = sha256Hex(signedBytes)
+      verify = verifySignedPdfBytes(signedBytes, resultHash)
+      if (!verify?.ok || !verify?.allMathValid || verify?.modifiedAfterSign || verify?.hashComparison !== 'match') {
+        throw wfErr('signature_verification_failed', 'PKCS#7 数学验签未通过或文件在签后被篡改，拒绝完成', 422, { verify })
+      }
+      const dir = outputDir || resolvedArtifactDir
+      try {
+        mkdirSync(dir, { recursive: true })
+        signedPath = join(dir, `${locked.id}_signed_r${locked.revision}.pdf`)
+        writeFileSync(signedPath, signedBytes)
+      } catch (err) {
+        throw wfErr('pdf_write_failed', `签署 PDF 写盘失败：${err instanceof Error ? err.message : String(err)}`, 500)
+      }
+      completedAt = nowIso()
+      inImmediateTx(db, () => {
+        db.prepare('INSERT INTO sign_artifacts (id, request_id, document_id, source_revision, kind, file_path, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(`sart_${randomUUID().slice(0, 12)}`, locked.id, locked.document_id, Number(locked.revision), 'signed_pdf', signedPath, resultHash, signedBytes.length, completedAt)
+        db.prepare("UPDATE sign_requests SET status = 'completed', signing_profile_id = ?, result_artifact_path = ?, result_hash = ?, completed_at = ?, certificate_status = 'pending', finalizing = 0, row_revision = row_revision + 1, updated_at = ? WHERE id = ?")
+          .run(profile.profileId, signedPath, resultHash, completedAt, completedAt, locked.id)
+        db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+          .run(locked.id, 'finalized', 'unknown', JSON.stringify({ source_revision: Number(locked.revision), result_hash: resultHash, signing_profile_id: profile.profileId }), completedAt)
+      })
+      syncDocSignatureRequest(locked, signedPath, '')
+    } catch (err) {
+      db.prepare('UPDATE sign_requests SET finalizing = 0, updated_at = ? WHERE id = ?').run(nowIso(), locked.id)
+      throw err
+    }
+
+    // 正文已落 completed 与 result_hash；证书生成独立执行，失败只标 pending_retry 不丢已签事实
+    const completedRow = getRequestRow(locked.id)
+    try {
+      const certOut = await generateAndStoreCertificate(completedRow, {
+        pfxBytes: profile.pfxBytes,
+        passphrase: profile.passphrase,
+        fontPath,
+        logoPath,
+        organization,
+        outputDir,
+      })
+      return {
+        ok: true,
+        status: 'completed',
+        source_revision: Number(completedRow.revision),
+        result_artifact_path: signedPath,
+        result_hash: resultHash,
+        verify,
+        certificate_status: 'completed',
+        ...certOut,
+        request: getRequest(locked.id),
+      }
+    } catch (certErr) {
+      const code = certErr?.code || 'certificate_failed'
+      const msg = certErr instanceof Error ? certErr.message : String(certErr)
+      const now = nowIso()
+      db.prepare("UPDATE sign_requests SET certificate_status = 'pending_retry', updated_at = ? WHERE id = ?").run(now, locked.id)
+      db.prepare('INSERT INTO sign_events (request_id, participant_id, action, ip, meta_json, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+        .run(locked.id, 'certificate_failed', 'unknown', JSON.stringify({ code, error: msg }), now)
+      return {
+        ok: true,
+        status: 'completed',
+        source_revision: Number(completedRow.revision),
+        result_artifact_path: signedPath,
+        result_hash: resultHash,
+        verify,
+        certificate_status: 'pending_retry',
+        certificate_error: { code, message: msg },
+        request: getRequest(locked.id),
+      }
+    }
+  }
+
+  const retryCertificate = async (requestId, {
+    actorPrincipal = 'local',
+    signingProfileId = null,
+    pfxBytes = null,
+    passphrase = '',
+    fontPath,
+    logoPath = '',
+    organization = '',
+    outputDir = null,
+  } = {}) => {
+    const reqRow = getRequestRow(requestId)
+    if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
+    assertOwner(reqRow, actorPrincipal)
+    if (!reqRow.result_artifact_path || !reqRow.result_hash) {
+      throw wfErr('body_not_finalized', '正文尚未完成盖章签署，不能单独重试证书', 409)
+    }
+    const profile = await resolveSigningProfile({ signingProfileId: signingProfileId || reqRow.signing_profile_id, pfxBytes, passphrase })
+    const certOut = await generateAndStoreCertificate(reqRow, {
+      pfxBytes: profile.pfxBytes,
+      passphrase: profile.passphrase,
+      fontPath,
+      logoPath,
+      organization,
+      outputDir,
+    })
+    return {
+      ok: true,
+      status: reqRow.status,
+      source_revision: Number(reqRow.revision),
+      result_artifact_path: reqRow.result_artifact_path,
+      result_hash: reqRow.result_hash,
+      certificate_status: 'completed',
+      ...certOut,
+      request: getRequest(requestId),
+    }
+  }
+
   return {
     createRequest,
     addParticipant,
@@ -1689,6 +1988,8 @@ export function createSignWorkflowService({ db, docs, mailer = null, nowFn = () 
     extendExpiry,
     declineRequest,
     resendDeclineNotification,
+    finalize,
+    retryCertificate,
     getAudit,
     getRequest,
     listRequests,
@@ -1697,8 +1998,8 @@ export function createSignWorkflowService({ db, docs, mailer = null, nowFn = () 
   }
 }
 
-export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer = null, nowFn = undefined, trustedProxy = false }) {
-  const wf = createSignWorkflowService({ db, docs, mailer, ...(nowFn ? { nowFn } : {}), trustedProxy })
+export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer = null, keychain = null, nowFn = undefined, trustedProxy = false, artifactDir = null }) {
+  const wf = createSignWorkflowService({ db, docs, mailer, keychain, ...(nowFn ? { nowFn } : {}), trustedProxy, artifactDir })
   const actorOf = (req, body = {}) => req.headers.get('x-juscite-actor') || body.actor_principal || body.owner_principal || 'local'
   const wrap = (fn) => async (req) => {
     try {
@@ -1799,6 +2100,35 @@ export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer 
   apiRoute('/sign/decline/resend', ['POST'], wrap(async (req) => {
     const b = (await req.json()) ?? {}
     return json(await wf.resendDeclineNotification(b.request_id ?? b.requestId, { actorPrincipal: actorOf(req, b) }))
+  }))
+  // P14-W10 (A0297/A0298): 服务端盖章 finalize 与证书独立重试
+  apiRoute('/sign/finalize', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(await wf.finalize(b.request_id ?? b.requestId, {
+      actorPrincipal: actorOf(req, b),
+      sourcePdfPath: b.source_pdf_path ?? b.sourcePdfPath ?? null,
+      signingProfileId: b.signing_profile_id ?? b.signingProfileId ?? null,
+      pfxBytes: b.pfx_base64 ? Buffer.from(b.pfx_base64, 'base64') : null,
+      passphrase: b.passphrase ?? '',
+      reason: b.reason,
+      signatureLength: b.signature_length ?? b.signatureLength ?? 8192,
+      isQES: b.isQES ?? b.is_qes ?? false,
+      fontPath: b.font_path ?? b.fontPath,
+      logoPath: b.logo_path ?? b.logoPath ?? '',
+      organization: b.organization ?? '',
+    }))
+  }))
+  apiRoute('/sign/certificate/retry', ['POST'], wrap(async (req) => {
+    const b = (await req.json()) ?? {}
+    return json(await wf.retryCertificate(b.request_id ?? b.requestId, {
+      actorPrincipal: actorOf(req, b),
+      signingProfileId: b.signing_profile_id ?? b.signingProfileId ?? null,
+      pfxBytes: b.pfx_base64 ? Buffer.from(b.pfx_base64, 'base64') : null,
+      passphrase: b.passphrase ?? '',
+      fontPath: b.font_path ?? b.fontPath,
+      logoPath: b.logo_path ?? b.logoPath ?? '',
+      organization: b.organization ?? '',
+    }))
   }))
   return wf
 }

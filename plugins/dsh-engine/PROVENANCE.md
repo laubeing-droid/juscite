@@ -6344,3 +6344,15 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 修改：`plugins/dsh-engine/docs/review-worker.py`（`compare` 增 `diff_id`/`source`）、`plugins/dsh-engine/docs/comparison.js`（追加 `diffsWithStableIds`/`resolveCompareSide`/`runCompare`/`multiDocTableInputs`）、`plugins/dsh-engine/docs/review.js`（更新 `contract_compare` 工具描述与可选参数）、`plugins/dsh-engine/docs/index.js`（挂载 `/comparison/run`、`/comparison/table`、`version_compare` 工具）、`packaging/assets-src/skills/compare-documents/SKILL.md`、`plugins/dsh-engine/docs/client/docs-client.js`、`probes/absorb-P04.suite.mjs`。
   - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
 - 未验证边界：真实 Word 桌面端打开红线 DOCX 目视核验、真实 Electron/EXE 三个面板（`ComparisonPanel`/`VersionComparePanel`/`MultiDocTablePanel`）交互走查与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、以及 GPL-3.0/AGPL-3.0/doc-worker 无许可文件对外发布前法务审查均如实记 `NOT_RUN`。
+
+
+## P14-W10 服务端签署盖章与完成证书：flatten+P12 数字签名、证书 PDF 自再签（2026-12-23）
+- **esign（AGPL-3.0，全文见 docs/upstream/esign/LICENSE.txt，不得改标为 MIT）**：
+  - pps/esignServer/cloud/parsefunction/pdf/Placeholder.js → plugins/dsh-engine/docs/upstream/esign/Placeholder.js（原文整文件保留，仅作 ESM .js 扩展名核对）。
+  - pps/esignServer/cloud/parsefunction/pdf/PDF.js:310-384,497-524 → plugins/dsh-engine/docs/upstream/esign/pdf-process.js（processPdf、signPdfWithP12、erifySignedPdfBytes、generateSyntheticP12）。
+  - pps/esignServer/cloud/parsefunction/pdf/GenerateCertificate.js:18-486 → plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js（GenerateCertificate、generateSignedCertificate）。
+- **离线依赖适配说明**：当前离线环境未安装 @signpdf/placeholder-pdf-lib、@signpdf/signer-p12、@signpdf/signpdf、pdf-lib、@pdf-lib/fontkit、
+ode-forge（原 esignServer/package.json 版本范围见 docs/upstream/esign/SOURCE.md）；服务端压平与 dbe.pkcs7.detached 数字签名沿 P03-W12 同路线采用随包 Python pymupdf + cryptography 50.0.0，完成证书渲染采用 eportlab + 本地 CJK 字体，并直接复用 docs/signing.js 的 erifyPdfSignatureBytes 执行真实 PKCS#7 数学验签；临时目录使用 os.tmpdir() + andomUUID() 并在 inally 清理；拒绝客户端伪造 isQES 与重写已签 PDF。
+- **自有接线与产物**：plugins/dsh-engine/docs/signatures.js（inalize、etryCertificate、单飞互斥列 inalizing、sign_artifacts 表、doc_signature_requests 同步、POST /sign/finalize 与 POST /sign/certificate/retry）、plugins/dsh-engine/docs/package.json（iles 数组追加三份文件）、probes/absorb-P14.suite.mjs（末尾追加 section('P14-W10', ...)）。
+- **未验证边界**：真实 CA/QES 法律效力、离线缺失 @signpdf/*/pdf-lib/ontkit/
+ode-forge 依赖安装运行、真实邮件发送、以及 AGPL-3.0 对外发布法务审核均如实记 NOT_RUN。

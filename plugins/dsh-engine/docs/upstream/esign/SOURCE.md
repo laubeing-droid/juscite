@@ -21,3 +21,9 @@
 - 涉及原件：`apps/esignServer/utils/brandContext.js`（六纯函数：`escapeHtml`、`resolveDeploymentBrand`、`resolveBrandContext`、`renderEmailLogo`、`renderEmailHeading`、`colorToPdfRgb`）
 - 适配目标：`plugins/dsh-engine/docs/upstream/esign/brand-context.js`
 - 局部修正：删除直接读 `process.env` 分支、删除 esign 营销默认 logo/投诉地址/远程字体 CDN 常量、输入改 `{orgProfile:{letterhead,logoAssetId,accentColor,emailSignature}}`、保留 `escapeHtml`/`colorToPdfRgb` 原算法。
+
+## P14-W10 增补（A0297 / A0298 / AGPL-3.0）
+- 涉及原件：`apps/esignServer/cloud/parsefunction/pdf/{PDF.js,Placeholder.js,GenerateCertificate.js}`
+- 适配目标：`plugins/dsh-engine/docs/upstream/esign/{Placeholder.js,pdf-process.js,GenerateCertificate.js}`
+- 许可证：**AGPL-3.0**（沿用本目录 `LICENSE.txt`，不得改标为 MIT）。
+- 离线依赖说明：`esignServer/package.json` 原声明 `@signpdf/* ^3.3.0`、`pdf-lib ^1.17.1`、`@pdf-lib/fontkit ^1.1.1`、`node-forge ^1.3.3`；当前离线环境未预装上述 npm 包，故 `pdf-process.js` 与 `GenerateCertificate.js` 沿 `P03-W12` 同路线由本机随包 Python `pymupdf` + `cryptography 50.0.0` + `reportlab` 实现真实表单压平、标准 `adbe.pkcs7.detached` 分离签名、多页 CJK 证书与数学验签。

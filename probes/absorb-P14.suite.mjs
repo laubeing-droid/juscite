@@ -8589,3 +8589,253 @@ section('P14-W54', '组织多租户（生命周期+租户级配置）与律所�
     await rig.close()
   }
 })
+
+section('P14-W10', '服务端签署盖章与完成证书：flatten+P12 数字签名、证书 PDF 自再签', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { DatabaseSync } = await import('node:sqlite')
+  const rig = await absorbRig({ plugins: ['docs'] })
+  const workDir = mkdtempSync(join(tmpdir(), 'juscite-p14w10-test-'))
+  try {
+    const {
+      processPdf,
+      signPdfWithP12,
+      verifySignedPdfBytes,
+      generateSyntheticP12,
+      sha256Hex,
+    } = await import('../plugins/dsh-engine/docs/upstream/esign/pdf-process.js')
+    const {
+      GenerateCertificate,
+      generateSignedCertificate,
+    } = await import('../plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js')
+    const { createSignWorkflowService } = await import('../plugins/dsh-engine/docs/signatures.js')
+
+    const py = process.platform === 'win32' ? { cmd: 'py', args: ['-X', 'utf8'] } : { cmd: 'python3', args: [] }
+    const runPyCheck = (code, args = []) => {
+      const r = spawnSync(py.cmd, [...py.args, '-c', code, ...args], { encoding: 'utf8' })
+      assert.equal(r.status, 0, `python helper failed: ${r.stderr || r.stdout}`)
+      return JSON.parse(String(r.stdout).trim().split(/\r?\n/).at(-1))
+    }
+
+    // ── 1) 合成 2 页含 AcroForm 字段的 PDF + 合成中文长名 P12 ──
+    const srcPdfPath = join(workDir, 'src_with_widget.pdf')
+    const genRes = runPyCheck(`
+import json, sys, pymupdf
+out = sys.argv[1]
+doc = pymupdf.open()
+p1 = doc.new_page(width=595, height=842)
+p1.insert_text((60, 80), 'Juscite P14-W10 Synthetic Agreement - Page 1')
+w = pymupdf.Widget()
+w.field_name = 'PartyASignText'
+w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+w.rect = pymupdf.Rect(60, 120, 260, 150)
+w.field_value = 'SignedByAlice'
+p1.add_widget(w)
+p2 = doc.new_page(width=595, height=842)
+p2.insert_text((60, 80), 'Juscite P14-W10 Synthetic Agreement - Page 2')
+doc.save(out)
+doc.close()
+print(json.dumps({'ok': True}))
+`, [srcPdfPath])
+    assert.equal(genRes.ok, true)
+    const srcPdfBytes = readFileSync(srcPdfPath)
+
+    const p12Pass = 'synth-pw-2026'
+    // RFC 5280 X.509 CN 上限 64 字节（UTF-8）；此处 19 个汉字 = 57 字节
+    const longCn = '北京合成律师事务所电子签章中心测试证书'
+    const pfxBytes = generateSyntheticP12({ cn: longCn, org: '北京合成演示律师事务所（有限合伙）', passphrase: p12Pass })
+    assert.ok(pfxBytes.length > 500, 'synthetic P12 bytes generated')
+
+    // ── 2) processPdf 压平 + signPdfWithP12 + verifySignedPdfBytes ──
+    const flattened = await processPdf(null, srcPdfBytes, 'P14-W10 flatten')
+    const flatPath = join(workDir, 'flat.pdf')
+    writeFileSync(flatPath, flattened)
+    const flatInfo = runPyCheck(`
+import json, sys, pymupdf
+doc = pymupdf.open(sys.argv[1])
+cnt = sum(len(list(pg.widgets() or [])) for pg in doc)
+pages = len(doc)
+doc.close()
+print(json.dumps({'pages': pages, 'widgets': cnt}))
+`, [flatPath])
+    assert.equal(flatInfo.pages, 2, 'flattened PDF keeps 2 pages')
+    assert.equal(flatInfo.widgets, 0, 'flattened PDF removes editable widgets')
+
+    const signedBytes = await signPdfWithP12({ pdfBytes: flattened, pfxBytes, passphrase: p12Pass, reason: 'P14-W10 unit sign' })
+    const signedHash = sha256Hex(signedBytes)
+    const vOk = verifySignedPdfBytes(signedBytes, signedHash)
+    assert.equal(vOk.ok, true)
+    assert.equal(vOk.allMathValid, true, 'PKCS#7 math verification must pass')
+    assert.equal(vOk.hashComparison, 'match', 'hash comparison must match')
+    assert.equal(vOk.modifiedAfterSign, false, 'no trailing unsigned bytes')
+
+    // 篡改 1 字节必须验签失败
+    const tampered = Buffer.from(signedBytes)
+    tampered[Math.min(128, tampered.length - 1)] ^= 0xff
+    const vBad = verifySignedPdfBytes(tampered)
+    assert.equal(vBad.allMathValid, false, 'tampered PDF must fail PKCS#7 verification')
+
+    // 拒绝重写已含数字签名的输入 PDF + 拒绝伪造 isQES + 拒绝错误口令/坏 PFX/占位不足 + 检查临时目录无残留
+    const listTempPrefixes = () => readdirSync(tmpdir()).filter((n) => /^juscite-(pdf|p12|cert)-/.test(n))
+    const tempBefore = new Set(listTempPrefixes())
+    await assert.rejects(() => processPdf(null, signedBytes), (e) => e.code === 'input_already_signed')
+    await assert.rejects(() => signPdfWithP12({ pdfBytes: flattened, pfxBytes, passphrase: p12Pass, isQES: true }), (e) => e.code === 'qes_not_supported_locally')
+    await assert.rejects(() => signPdfWithP12({ pdfBytes: flattened, pfxBytes, passphrase: 'wrong-password' }), (e) => e.code === 'invalid_pfx_or_passphrase')
+    await assert.rejects(() => signPdfWithP12({ pdfBytes: flattened, pfxBytes: Buffer.from('not-a-pfx'), passphrase: '' }), (e) => e.code === 'invalid_pfx_or_passphrase')
+    await assert.rejects(() => signPdfWithP12({ pdfBytes: flattened, pfxBytes, passphrase: p12Pass, signatureLength: 64 }), (e) => e.code === 'placeholder_too_small')
+    const tempAfter = listTempPrefixes().filter((n) => !tempBefore.has(n))
+    assert.equal(tempAfter.length, 0, `no leaked temp dirs after failures: ${tempAfter.join(',')}`)
+    console.log('[P14-W10] 1) flatten + P12 sign + verify + tamper + error guards + temp cleanup PASS')
+
+    // ── 3) 20 参与人事件数组（含 0 view、缺 IP、长中文名）完成证书分页与自再签 ──
+    const participants20 = Array.from({ length: 20 }, (_, idx) => ({
+      id: `p_${idx + 1}`,
+      display_name: `测试签署人${idx + 1}号北京合成演示律师事务所超长中文姓名验证字段`,
+      email_normalized: `signer${idx + 1}@example.invalid`,
+      otp_config: idx % 2 === 0 ? '{"enabled":true}' : null,
+    }))
+    const events20 = participants20.map((p, idx) => ({
+      participant_id: p.id,
+      action: 'Signed',
+      ip: idx % 3 === 0 ? null : `203.0.113.${idx + 1}`,
+      created_at: `2026-12-23T01:${String(idx).padStart(2, '0')}:00.000Z`,
+    }))
+    const certRes = await generateSignedCertificate({
+      pfxBytes,
+      passphrase: p12Pass,
+      documentId: 'doc-w10-20',
+      title: '二十人合成签署协议',
+      revision: 3,
+      resultHash: signedHash,
+      organization: '北京合成演示律师事务所（有限合伙）',
+      createdAt: '2026-12-23T00:00:00.000Z',
+      completedAt: '2026-12-23T01:30:00.000Z',
+      originIp: null,
+      participants: participants20,
+      events: events20,
+    })
+    const certPath = join(workDir, 'cert20.pdf')
+    writeFileSync(certPath, certRes.pdfBytes)
+    const certTextInfo = runPyCheck(`
+import json, sys, pymupdf
+doc = pymupdf.open(sys.argv[1])
+txt = '\\n'.join(pg.get_text('text') for pg in doc)
+pages = len(doc)
+doc.close()
+print(json.dumps({'pages': pages, 'text': txt}))
+`, [certPath])
+    assert.ok(certTextInfo.pages >= 2, `20 participants cert should paginate across >=2 pages, got ${certTextInfo.pages}`)
+    assert.ok(certTextInfo.text.includes(signedHash), 'certificate contains exact resultHash')
+    assert.ok(certTextInfo.text.includes('unknown'), 'missing IP/view/originIp marked unknown')
+    assert.ok(certTextInfo.text.includes('测试签署人20号'), '20th participant readable on paginated cert')
+    assert.equal(certRes.verify.allMathValid, true, 'certificate self-signed PKCS#7 must pass math verification')
+    assert.equal(certRes.verify.modifiedAfterSign, false)
+    // 缺失字体显式报错
+    await assert.rejects(() => GenerateCertificate({ fontPath: join(workDir, 'no-such-font.ttf') }), (e) => e.code === 'font_missing')
+    console.log('[P14-W10] 2) 20-participant paginated cert + unknown fallback + self P12 verify PASS')
+
+    // ── 4) 端到端 finalize：双参与人、错口令、写盘失败、篡改、并发互斥、证书独立重试 ──
+    const db = new DatabaseSync(':memory:')
+    db.exec(`
+      CREATE TABLE documents (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+      CREATE TABLE doc_versions (document_id TEXT NOT NULL, revision INTEGER NOT NULL);
+      CREATE TABLE doc_signature_requests (
+        id TEXT PRIMARY KEY, document_id TEXT NOT NULL, document_revision INTEGER NOT NULL DEFAULT 1,
+        title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'completed',
+        signed_pdf_path TEXT NOT NULL DEFAULT '', certificate_pdf_path TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO documents (id, revision) VALUES ('doc_w10', 2);
+    `)
+    const artDir = join(workDir, 'artifacts')
+    const wf = createSignWorkflowService({ db, docs: { exportRoot: () => join(workDir, 'exports') }, artifactDir: artDir })
+
+    const makeSignedReq = () => {
+      const created = wf.createRequest({
+        document_id: 'doc_w10',
+        revision: 2,
+        source_artifact_id: srcPdfPath,
+        title: '合成双签协议',
+        participants: [
+          { email: 'a@example.invalid', display_name: '甲方合成代表', role: 'signer', sequence: 1 },
+          { email: 'b@example.invalid', display_name: '乙方合成代表', role: 'signer', sequence: 2 },
+        ],
+      }, 'local')
+      const reqId = created.request.id
+      wf.send(reqId, 'local')
+      const [p1, p2] = created.request.participants
+      wf.submitAction(reqId, { participantId: p1.id, token: created.tokens[p1.id], action: 'Signed' })
+      wf.submitAction(reqId, { participantId: p2.id, token: created.tokens[p2.id], action: 'Signed' })
+      return reqId
+    }
+
+    // 4a) 错误口令 / 篡改 / 写盘失败均不落 artifact
+    const reqFail = makeSignedReq()
+    await assert.rejects(() => wf.finalize(reqFail, { actorPrincipal: 'local', pfxBytes, passphrase: 'bad' }), (e) => e.code === 'invalid_pfx_or_passphrase')
+    await assert.rejects(() => wf.finalize(reqFail, { actorPrincipal: 'local', pfxBytes, passphrase: p12Pass, simulateTamper: true }), (e) => e.code === 'signature_verification_failed')
+    const blockingFile = join(workDir, 'not-a-dir')
+    writeFileSync(blockingFile, 'x')
+    await assert.rejects(() => wf.finalize(reqFail, { actorPrincipal: 'local', pfxBytes, passphrase: p12Pass, outputDir: blockingFile }), (e) => e.code === 'pdf_write_failed')
+    const reqFailAfter = wf.getRequest(reqFail)
+    assert.equal(reqFailAfter.result_artifact_path, null, 'failed finalize must not save result artifact')
+    assert.equal(reqFailAfter.result_hash, null)
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sign_artifacts WHERE request_id = ?').get(reqFail).n, 0)
+
+    // 4b) 证书失败（字体资产缺失）保留已签正文 + pending_retry，独立重试不重签正文
+    const reqRetry = makeSignedReq()
+    const finPending = await wf.finalize(reqRetry, {
+      actorPrincipal: 'local',
+      pfxBytes,
+      passphrase: p12Pass,
+      fontPath: join(workDir, 'missing-cjk.ttf'),
+    })
+    assert.equal(finPending.ok, true)
+    assert.equal(finPending.status, 'completed')
+    assert.equal(finPending.source_revision, 2)
+    assert.ok(finPending.result_hash && existsSync(finPending.result_artifact_path))
+    assert.equal(finPending.certificate_status, 'pending_retry')
+    assert.equal(finPending.certificate_error.code, 'font_missing')
+    const zipRowBefore = db.prepare('SELECT * FROM doc_signature_requests WHERE id = ?').get(reqRetry)
+    assert.equal(zipRowBefore.signed_pdf_path, finPending.result_artifact_path)
+    assert.equal(zipRowBefore.certificate_pdf_path, '')
+
+    const retried = await wf.retryCertificate(reqRetry, { actorPrincipal: 'local', pfxBytes, passphrase: p12Pass })
+    assert.equal(retried.ok, true)
+    assert.equal(retried.certificate_status, 'completed')
+    assert.equal(retried.result_hash, finPending.result_hash, 'retryCertificate must NOT re-sign body PDF')
+    assert.equal(retried.result_artifact_path, finPending.result_artifact_path)
+    assert.ok(existsSync(retried.certificate_artifact_path))
+    const zipRowAfter = db.prepare('SELECT * FROM doc_signature_requests WHERE id = ?').get(reqRetry)
+    assert.equal(zipRowAfter.certificate_pdf_path, retried.certificate_artifact_path)
+
+    // 4c) 并行双 finalize 只有一个产生 artifact，另一个具名冲突
+    const reqRace = makeSignedReq()
+    const settled = await Promise.allSettled([
+      wf.finalize(reqRace, { actorPrincipal: 'local', pfxBytes, passphrase: p12Pass }),
+      wf.finalize(reqRace, { actorPrincipal: 'local', pfxBytes, passphrase: p12Pass }),
+    ])
+    const okCount = settled.filter((s) => s.status === 'fulfilled').length
+    const failRes = settled.find((s) => s.status === 'rejected')
+    assert.equal(okCount, 1, 'exactly one parallel finalize succeeds')
+    assert.ok(failRes && ['finalize_conflict', 'already_finalized'].includes(failRes.reason?.code), `unexpected conflict code: ${failRes?.reason?.code}`)
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sign_artifacts WHERE request_id = ? AND kind = 'signed_pdf'").get(reqRace).n, 1)
+
+    // 4d) 服务层与 HTTP 路由 /sign/finalize 均拒伪造 isQES
+    await assert.rejects(() => wf.finalize(reqRace, { actorPrincipal: 'local', isQES: true }), (e) => e.code === 'qes_not_supported_locally')
+    await assert.rejects(
+      () => rig.api('/sign/finalize', { request_id: reqRace, isQES: true }, 'docs'),
+      /本机不接受客户端伪造 QES 标志跳过本地签名/,
+    )
+
+    db.close()
+    console.log('[P14-W10] 3) e2e finalize + cert retry + parallel race + HTTP route PASS')
+    console.log('P14-W10 ALL PASS')
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+    await rig.close()
+  }
+})
