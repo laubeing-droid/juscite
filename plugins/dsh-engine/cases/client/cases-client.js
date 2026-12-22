@@ -29601,6 +29601,7 @@ __export(cases_client_source_exports, {
   ContactImportEntry: () => ContactImportEntry,
   ContractsTab: () => ContractsTab,
   CourtDeliveryPanel: () => CourtDeliveryPanel,
+  CourtFilingEnvTab: () => CourtFilingEnvTab,
   CourtFilingPanel: () => CourtFilingPanel,
   CourtsAdminPanel: () => CourtsAdminPanel,
   CrossCaseContactSearch: () => CrossCaseContactSearch,
@@ -83230,7 +83231,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h22(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h22(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
         h22(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
-        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"], ["access", "\u8BBF\u95EE\u6743\u9650"], ["team", "\u56E2\u961F\u63A5\u529B"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h22("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["trial", "\u6A21\u62DF\u5EAD\u5BA1"], ["execution", "\u6267\u884C\u7ACB\u573A"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["factsheet", "\u4E8B\u5B9E\u5E95\u7A3F"], ["chronology", "\u7F16\u5E74\u53F2"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"], ["folders", "\u6848\u5377\u5939"], ["archive", "\u7ED3\u6848\u6848\u5377"], ["contracts", "\u5408\u540C\u53F0\u8D26"], ["access", "\u8BBF\u95EE\u6743\u9650"], ["team", "\u56E2\u961F\u63A5\u529B"], ["filing-env", "\u7ACB\u6848\u73AF\u5883"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        tab2 === "filing-env" && h22(CourtFilingEnvTab, { key: "filing-env-" + selected2.case.id, api: caseRequest }),
         tab2 === "factsheet" && h22(FactSheetPanel, { key: "factsheet-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "factsheet" && h22(TrialAnalysisPanel, { key: "trial-analysis-" + selected2.case.id, caseId: selected2.case.id, parties: parties2 }),
         tab2 === "chronology" && h22(ChronologyPanel, { key: "chronology-" + selected2.case.id, caseId: selected2.case.id }),
@@ -92204,6 +92206,84 @@ function ProjectDocsChatPanel({ api: requestApi, projectId, onExportDraft } = {}
       h22("span", null, t2.thread_id),
       button8("\u5BFC\u51FA\u5E95\u7A3F", () => onExportDraft?.(t2.thread_id))
     ))
+  );
+}
+function CourtFilingEnvTab({ api: requestApi = api } = {}) {
+  const [report, setReport] = useState22(null);
+  const [jobs, setJobs] = useState22([]);
+  const [busy, setBusy] = useState22(false);
+  const [err, setErr] = useState22("");
+  const load = async (force = false) => {
+    try {
+      const [r, j] = await Promise.all([requestApi(force ? "/court-filing/report?force=1" : "/court-filing/report"), requestApi("/court-filing/env-jobs")]);
+      setReport(r);
+      setJobs(Array.isArray(j?.jobs) ? j.jobs : []);
+    } catch (e) {
+      setErr(e?.message || "\u8BFB\u53D6\u73AF\u5883\u62A5\u544A\u5931\u8D25");
+    }
+  };
+  useEffect19(() => {
+    void load(false);
+  }, []);
+  const missingKeys = (report?.components || []).filter((c) => c.status !== "ok").map((c) => c.key);
+  const handleRepair = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await requestApi("/court-filing/install", { components: missingKeys });
+      await load(true);
+    } catch (e) {
+      setErr(e?.message || "\u4FEE\u590D\u542F\u52A8\u5931\u8D25");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleCancel = async (jobId) => {
+    try {
+      await requestApi("/court-filing/cancel", { jobId });
+      await load(false);
+    } catch (e) {
+      setErr(e?.message || "\u53D6\u6D88\u5931\u8D25");
+    }
+  };
+  return h22(
+    "section",
+    { "data-p13-w53-filing-env": true, style: { border: `1px solid ${color.border}`, padding: 12, borderRadius: 6 } },
+    h22("h3", null, "\u7ACB\u6848\u73AF\u5883\u4F53\u68C0\u4E0E\u4E00\u952E\u4FEE\u590D"),
+    err && h22("p", { role: "alert", style: { color: color.danger } }, err),
+    h22(
+      "div",
+      { style: { display: "flex", gap: 8, marginBottom: 8 } },
+      button8("\u91CD\u65B0\u68C0\u6D4B", () => void load(true), busy),
+      report?.verdict === "repairable" && button8("\u4E00\u952E\u4FEE\u590D\u7F3A\u5931\u7EC4\u4EF6", () => void handleRepair(), busy)
+    ),
+    report && h22(
+      "table",
+      { style: { width: "100%", fontSize: 12, marginBottom: 8 } },
+      h22("tbody", null, (report.components || []).map((c) => h22(
+        "tr",
+        { key: c.key, "data-component-key": c.key },
+        h22("td", null, c.label),
+        h22("td", null, c.status === "ok" ? "ok" : c.status === "missing" ? "\u7F3A\u5931" : "\u5931\u8D25"),
+        h22("td", null, c.detail || "\u2014")
+      )))
+    ),
+    jobs.length > 0 && h22(
+      "div",
+      { "data-p13-w53-jobs": true, style: { fontSize: 12 } },
+      jobs.slice(0, 10).map((j) => h22(
+        "div",
+        { key: j.id, style: { borderTop: `1px solid ${color.border}`, padding: "4px 0" } },
+        h22("strong", null, `${j.component} \xB7 ${j.status === "interrupted" ? "\u5E94\u7528\u91CD\u542F\u4E2D\u65AD\uFF0C\u53EF\u590D\u8DD1\u7EED\u8865" : j.status}`),
+        j.status === "running" && button8("\u53D6\u6D88\u5B89\u88C5", () => void handleCancel(j.id)),
+        j.lines && h22("pre", { style: { margin: "4px 0", whiteSpace: "pre-wrap" } }, j.lines)
+      ))
+    ),
+    h22(
+      "p",
+      { role: "note", style: { fontSize: 12, color: color.muted, marginTop: 8 } },
+      "\u73AF\u5883\u5C31\u7EEA\u4EC5\u4EE3\u8868\u672C\u673A\u8FD0\u884C\u9762\u53EF\u7528\uFF1B\u6CD5\u9662\u767B\u5F55\u4E0E\u586B\u5355\u6267\u884C\u672A\u542F\u7528\uFF08\u81EA\u52A8\u7F51\u4E0A\u7ACB\u6848\u4E0D\u5728\u4EA7\u54C1\u8303\u56F4\uFF09"
+    )
   );
 }
 

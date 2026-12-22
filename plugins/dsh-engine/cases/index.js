@@ -387,7 +387,13 @@ export function apply(ctx, config) {
       try { return registry.cases.list?.({ limit: 500 }) || [] } catch { return [] }
     },
   })
-  mountCourtFiling(ctx, { dataDir, keychain: ctx.keychain, defineTool })
+  mountCourtFiling(ctx, {
+    dataDir,
+    db: registry.cases.db,
+    keychain: ctx.keychain,
+    defineTool,
+    assertOutbound: (host) => ctx.connection?.assertOutbound?.(host),
+  })
   mountAssignments(ctx, registry)
   mountEnforcement(ctx, registry, { businessRequest })
   // P12-W51：挂载案件问答/版本链、项目路由确认、方法论框架校验与庭审模拟（无工具侧会话经 businessRequest）。

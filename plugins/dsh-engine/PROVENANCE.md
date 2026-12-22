@@ -6356,3 +6356,9 @@ ode-forge（原 esignServer/package.json 版本范围见 docs/upstream/esign/SOU
 - **自有接线与产物**：plugins/dsh-engine/docs/signatures.js（inalize、etryCertificate、单飞互斥列 inalizing、sign_artifacts 表、doc_signature_requests 同步、POST /sign/finalize 与 POST /sign/certificate/retry）、plugins/dsh-engine/docs/package.json（iles 数组追加三份文件）、probes/absorb-P14.suite.mjs（末尾追加 section('P14-W10', ...)）。
 - **未验证边界**：真实 CA/QES 法律效力、离线缺失 @signpdf/*/pdf-lib/ontkit/
 ode-forge 依赖安装运行、真实邮件发送、以及 AGPL-3.0 对外发布法务审核均如实记 NOT_RUN。
+## P13-W53 立案环境一键安装（仅环境检测与修复；不含自动网上立案执行）（2026-12-23）
+- **case-board（PolyForm-Noncommercial-1.0.0，原 `LICENSE.txt` 随附，不得改标 MIT）**：
+  - `standalone/court_filing_cli/env_check.py` → `plugins/dsh-engine/cases/upstream/court_filing_cli/env_check.py`（保留 `collect()`/`main()`，新增 `check_environment()` 与 `--jsonl` 逐行 JSON 事件输出；未改 `filing_steps.py`/`sites/` 任何业务逻辑）。
+  - `src-tauri/src/court_filing_env.rs:1-13` → `plugins/dsh-engine/cases/court-filing.js`（追加 `COMPONENTS`、`ensureCourtFilingJobsSchema`、`createCourtFilingEnvService`：7 组件哨兵、60s 缓存、`court_filing_jobs` 表重启置 `interrupted`、并发 `409 installation_busy`、`taskkill /T /F` 取消保留已装组件、`filingExecution:'NOT_RUN'` 与固定免责声明；挂 `/court-filing/{report,install,cancel,env-jobs}`）。
+- **自有接线与产物**：`cases/index.js`（传入 `db` 与 `assertOutbound`）、`cases/client/{cases-client-source.js,cases-client.js}`（`CaseApplication` 追加 `['filing-env','立案环境']` 页签与 `CourtFilingEnvTab`，按 #32 重建，React external）、`probes/absorb-P13.suite.mjs`（末尾追加 `section('P13-W53', ...)`）。
+- **未验证边界**：真实 pip 国内源/Chromium 大文件下载、真实随包 Python 启动 `about:blank` 10s、Electron/EXE 页签走查与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、法院登录/填单/提交（明确不在产品范围，恒 `NOT_RUN`）及 PolyForm-NC 对外商用前法务审查均如实记 `NOT_RUN`。

@@ -27836,3 +27836,157 @@ section('P13-W156', '标注来源高亮（annotation-view）与 PDF 控件预填
   }
 })
 
+
+section('P13-W53', '立案环境一键安装（仅环境检测与修复；不含自动网上立案执行）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { spawnSync } = await import('node:child_process')
+  const { COMPONENTS, ENV_DISCLAIMER, createCourtFilingEnvService, ensureCourtFilingJobsSchema } = await import('../plugins/dsh-engine/cases/court-filing.js')
+
+  const rig = await absorbRig({ plugins: ['cases'] })
+  try {
+    // ── 1) env_check.py --jsonl 逐行 JSON 事件（零法院交互）──
+    const pyCheck = spawnSync('py', ['-X', 'utf8', '-m', 'court_filing_cli.env_check', '--jsonl'], {
+      cwd: join(rig.repo, 'plugins/dsh-engine/cases/upstream'),
+      encoding: 'utf8',
+      windowsHide: true,
+    })
+    assert.ok(pyCheck.status === 0 || pyCheck.status === 1, `env_check 异常退出码: ${pyCheck.status} ${pyCheck.stderr}`)
+    const jsonlLines = pyCheck.stdout.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+    assert.ok(jsonlLines.length >= 6 && jsonlLines.every((e) => e.component && (e.status === 'ok' || e.status === 'missing')))
+    console.log('[P13-W53] 1) env_check.py --jsonl emit PASS')
+
+    // ── 2) 七组件夹具（缺失/失败/ready/免责声明/filingExecution:NOT_RUN/代理与出站）──
+    const db = new DatabaseSync(':memory:')
+    ensureCourtFilingJobsSchema(db)
+    const outboundHosts = []
+    let mode = 'missing'
+    const svc = createCourtFilingEnvService({
+      dataDir: join(rig.root, '中文路径测试'),
+      db,
+      assertOutbound: (h) => outboundHosts.push(h),
+      envCheckRunner: async () => COMPONENTS.map((c) => {
+        if (mode === 'ready') return { key: c.key, status: 'ok', detail: '已就绪' }
+        if (mode === 'unwritable' && c.key === 'venv') return { key: 'venv', status: 'failed', detail: '目录不可写: /readonly/venv' }
+        if (mode === 'timeout' && c.key === 'blank_page') return { key: 'blank_page', status: 'failed', detail: 'blank_page 10 秒超时' }
+        if (c.key === 'playwright' || c.key === 'chromium') return { key: c.key, status: 'missing', detail: '未安装' }
+        return { key: c.key, status: 'ok', detail: 'ok' }
+      }),
+    })
+    const repMissing = await svc.runCheck({ force: true })
+    assert.equal(repMissing.verdict, 'repairable')
+    assert.equal(repMissing.filingExecution, 'NOT_RUN')
+    assert.equal(repMissing.disclaimer, ENV_DISCLAIMER)
+    mode = 'unwritable'
+    const repUnw = await svc.runCheck({ force: true })
+    assert.equal(repUnw.components.find((c) => c.key === 'venv').status, 'failed')
+    mode = 'timeout'
+    const repTo = await svc.runCheck({ force: true })
+    assert.ok(repTo.components.find((c) => c.key === 'blank_page').detail.includes('超时'))
+    mode = 'ready'
+    const repReady = await svc.runCheck({ force: true })
+    assert.equal(repReady.verdict, 'ready')
+    assert.equal(repReady.filingExecution, 'NOT_RUN')
+    console.log('[P13-W53] 2) 7-component report/unwritable/timeout/ready disclaimer PASS')
+
+    // ── 3) 顺序修复、进度行、并发 409、真实子进程取消杀树、续跑跳过已 ok、重启 interrupted ──
+    const { spawn } = await import('node:child_process')
+    const { writeFileSync } = await import('node:fs')
+    const installCalls = []
+    let releaseSlow
+    let cancelTargetJobId = null
+    let spawnedChildPid = null
+    let spawnedChildExited = false
+    const svcInst = createCourtFilingEnvService({
+      dataDir: join(rig.root, '中文安装目录'),
+      db,
+      assertOutbound: (h) => outboundHosts.push(h),
+      envCheckRunner: async () => COMPONENTS.map((c) => ({
+        key: c.key,
+        status: (c.key === 'playwright' || c.key === 'chromium') ? 'missing' : 'ok',
+        detail: (c.key === 'playwright' || c.key === 'chromium') ? '缺件' : 'ok',
+      })),
+      installerRunner: async ({ jobId, component, onLine, registerProc }) => {
+        installCalls.push({ jobId, component })
+        onLine(`正在处理中文组件: ${component}`)
+        if (component === 'playwright') {
+          await new Promise((r) => { releaseSlow = r; setTimeout(r, 120) })
+          return { ok: true }
+        }
+        if (component === 'chromium') {
+          cancelTargetJobId = jobId
+          const sleeper = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 30000)'], { windowsHide: true, stdio: 'ignore' })
+          spawnedChildPid = sleeper.pid
+          registerProc(sleeper)
+          const cancelled = await new Promise((resolveDone) => {
+            const t = setTimeout(() => resolveDone(false), 5000)
+            sleeper.once('close', () => { spawnedChildExited = true; clearTimeout(t); resolveDone(true) })
+          })
+          return cancelled ? { ok: false, cancelled: true, error: '用户取消' } : { ok: true }
+        }
+        return { ok: true }
+      },
+    })
+    await svcInst.runCheck({ force: true })
+    await assert.rejects(() => svcInst.startInstall({ components: ['playwright'], proxyUrl: '' }), (e) => e.code === 'proxy_unconfigured')
+    const p1 = svcInst.startInstall({ components: ['playwright'] })
+    await new Promise((r) => setTimeout(r, 20))
+    await assert.rejects(() => svcInst.startInstall({ components: ['chromium'] }), (e) => e.code === 'installation_busy' && e.status === 409)
+    if (releaseSlow) releaseSlow()
+    const r1 = await p1
+    assert.equal(r1.ok, true)
+    assert.ok(outboundHosts.includes('pypi.tuna.tsinghua.edu.cn'))
+    // 真实子进程取消与进程树终止断言（无残留子进程）
+    const pCancel = svcInst.startInstall({ components: ['chromium'] })
+    for (let i = 0; i < 40 && !cancelTargetJobId; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.ok(cancelTargetJobId && spawnedChildPid, '取消测试已登记运行中任务与子进程 PID')
+    const cancelRes = svcInst.cancelInstall(cancelTargetJobId)
+    assert.equal(cancelRes.cancelled, true)
+    assert.equal(cancelRes.status, 'cancelled')
+    const rCancel = await pCancel
+    assert.equal(rCancel.jobs[0].status, 'cancelled')
+    assert.equal(spawnedChildExited, true, '取消后子进程树必须终止无残留')
+    assert.ok(outboundHosts.includes('playwright.azureedge.net'))
+    // 坏解释器路径不静默 ok（走真实 runCheck 非 mock 路径）
+    const badPyPath = join(rig.root, 'fake-bad-python.exe')
+    writeFileSync(badPyPath, 'not-a-valid-executable', 'utf8')
+    const badPySvc = createCourtFilingEnvService({ dataDir: join(rig.root, '坏解释器测试'), pythonPath: badPyPath })
+    const badRep = await badPySvc.runCheck({ force: true })
+    assert.equal(badRep.components.find((c) => c.key === 'python').status, 'failed', '坏解释器不得静默 ok')
+    assert.equal(badRep.components.find((c) => c.key === 'venv').status, 'missing', 'unlinkSync 正常时可写目录缺 venv 应报 missing 而非误报 unwritable')
+    // 复跑：已 ok 的 venv 跳过不重建
+    await svcInst.startInstall({ components: ['venv'] })
+    assert.ok(svcInst.listJobs().jobs.some((j) => j.component === 'venv' && j.lines.includes('跳过重建')))
+    // 重启 interrupted 恢复
+    db.prepare("INSERT INTO court_filing_jobs (id, component, status, error, lines, created_at, updated_at) VALUES ('j_run', 'chromium', 'running', '', '下载中 40%', 1, 1)").run()
+    const restartedSvc = createCourtFilingEnvService({ dataDir: join(rig.root, '中文安装目录'), db })
+    const interrupted = restartedSvc.listJobs().jobs.find((j) => j.id === 'j_run')
+    assert.equal(interrupted.status, 'interrupted')
+    assert.ok(interrupted.error.includes('应用重启'))
+    assert.ok(interrupted.lines.includes('下载中 40%'))
+    db.close()
+    console.log('[P13-W53] 3) sequential install/busy-409/cancel-kill-tree/bad-python/skip-ok/restart-interrupted PASS')
+
+    // ── 4) HTTP 路由 + UI 构建锚点 + 零 filing_steps 执行 ──
+    const httpRep = await rig.api('/court-filing/report', undefined, 'cases')
+    assert.equal(httpRep.ok, true)
+    assert.equal(httpRep.filingExecution, 'NOT_RUN')
+    assert.ok(httpRep.disclaimer.includes('法院登录与填单执行未启用'))
+    const httpJobs = await rig.api('/court-filing/env-jobs', undefined, 'cases')
+    assert.equal(httpJobs.ok, true)
+    assert.equal(httpJobs.filingExecution, 'NOT_RUN')
+    const courtFilingSrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/court-filing.js'), 'utf8')
+    const envSection = courtFilingSrc.slice(courtFilingSrc.indexOf('export const COMPONENTS'))
+    assert.ok(!envSection.includes('filing_steps'), 'P13-W53 环境面不得引用或执行 sites/filing_steps')
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
+    assert.ok(bundle.includes('data-p13-w53-filing-env') && bundle.includes('filing-env') && bundle.includes('立案环境'))
+    console.log('[P13-W53] 4) HTTP routes + zero filing_steps + cases-client.js anchor PASS')
+    console.log('P13-W53 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

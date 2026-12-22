@@ -126,10 +126,28 @@ def _print_table(report: dict) -> None:
     print("100% 就绪 ✅" if report["ok"] else f"缺少: {', '.join(report['missing'])} ❌")
 
 
+def check_environment() -> dict:
+    """P13-W53 入口别名：返回完整环境检测报告（不执行任何法院交互）。"""
+    return collect()
+
+
+def _emit_jsonl(report: dict) -> None:
+    """逐行输出 JSON 事件（对齐 mail-worker.py emit 样式），便于 Node 逐行读取。"""
+    for c in report["components"]:
+        ev = {
+            "component": c.get("id", ""),
+            "status": "ok" if c.get("ok") else "missing",
+            "detail": str(c.get("version", "")),
+        }
+        print(json.dumps(ev, ensure_ascii=False), flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    report = collect()
-    if "--json" in argv:
+    report = check_environment()
+    if "--jsonl" in argv:
+        _emit_jsonl(report)
+    elif "--json" in argv:
         print(json.dumps(report, ensure_ascii=False))
     else:
         _print_table(report)

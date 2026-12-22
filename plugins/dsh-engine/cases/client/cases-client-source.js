@@ -3757,7 +3757,8 @@
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账'],['access','访问权限'],['team','团队接力']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['trial','模拟庭审'],['execution','执行立场'],['facts','事实候选'],['factsheet','事实底稿'],['chronology','编年史'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论'],['folders','案卷夹'],['archive','结案案卷'],['contracts','合同台账'],['access','访问权限'],['team','团队接力'],['filing-env','立案环境']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          tab === 'filing-env' && h(CourtFilingEnvTab, { key: 'filing-env-' + selected.case.id, api: caseRequest }),
           tab === 'factsheet' && h(FactSheetPanel, { key: 'factsheet-' + selected.case.id, caseId: selected.case.id }),
           tab === 'factsheet' && h(TrialAnalysisPanel, { key: 'trial-analysis-' + selected.case.id, caseId: selected.case.id, parties }),
           tab === 'chronology' && h(ChronologyPanel, { key: 'chronology-' + selected.case.id, caseId: selected.case.id }),
@@ -8259,4 +8260,49 @@ const ContactImportWizard = createContactImportWizard(React)
         button('导出底稿', () => onExportDraft?.(t.thread_id)))))
   }
 
-  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel }
+  /* ── P13-W53（A0416）：立案环境一键检测与修复页签（仅环境面，不含自动网上立案执行） ── */
+  function CourtFilingEnvTab({ api: requestApi = api } = {}) {
+    const [report, setReport] = useState(null)
+    const [jobs, setJobs] = useState([])
+    const [busy, setBusy] = useState(false)
+    const [err, setErr] = useState('')
+    const load = async (force = false) => {
+      try {
+        const [r, j] = await Promise.all([requestApi(force ? '/court-filing/report?force=1' : '/court-filing/report'), requestApi('/court-filing/env-jobs')])
+        setReport(r)
+        setJobs(Array.isArray(j?.jobs) ? j.jobs : [])
+      } catch (e) { setErr(e?.message || '读取环境报告失败') }
+    }
+    useEffect(() => { void load(false) }, [])
+    const missingKeys = (report?.components || []).filter((c) => c.status !== 'ok').map((c) => c.key)
+    const handleRepair = async () => {
+      setBusy(true); setErr('')
+      try {
+        await requestApi('/court-filing/install', { components: missingKeys })
+        await load(true)
+      } catch (e) { setErr(e?.message || '修复启动失败') } finally { setBusy(false) }
+    }
+    const handleCancel = async (jobId) => {
+      try { await requestApi('/court-filing/cancel', { jobId }); await load(false) } catch (e) { setErr(e?.message || '取消失败') }
+    }
+    return h('section', { 'data-p13-w53-filing-env': true, style: { border: `1px solid ${color.border}`, padding: 12, borderRadius: 6 } },
+      h('h3', null, '立案环境体检与一键修复'),
+      err && h('p', { role: 'alert', style: { color: color.danger } }, err),
+      h('div', { style: { display: 'flex', gap: 8, marginBottom: 8 } },
+        button('重新检测', () => void load(true), busy),
+        report?.verdict === 'repairable' && button('一键修复缺失组件', () => void handleRepair(), busy)),
+      report && h('table', { style: { width: '100%', fontSize: 12, marginBottom: 8 } },
+        h('tbody', null, (report.components || []).map((c) => h('tr', { key: c.key, 'data-component-key': c.key },
+          h('td', null, c.label),
+          h('td', null, c.status === 'ok' ? 'ok' : c.status === 'missing' ? '缺失' : '失败'),
+          h('td', null, c.detail || '—'))))),
+      jobs.length > 0 && h('div', { 'data-p13-w53-jobs': true, style: { fontSize: 12 } },
+        jobs.slice(0, 10).map((j) => h('div', { key: j.id, style: { borderTop: `1px solid ${color.border}`, padding: '4px 0' } },
+          h('strong', null, `${j.component} · ${j.status === 'interrupted' ? '应用重启中断，可复跑续补' : j.status}`),
+          j.status === 'running' && button('取消安装', () => void handleCancel(j.id)),
+          j.lines && h('pre', { style: { margin: '4px 0', whiteSpace: 'pre-wrap' } }, j.lines)))),
+      h('p', { role: 'note', style: { fontSize: 12, color: color.muted, marginTop: 8 } },
+        '环境就绪仅代表本机运行面可用；法院登录与填单执行未启用（自动网上立案不在产品范围）'))
+  }
+
+  export { renderTelemetrySection, renderAiReviewList, AnalysisOverviewPanel, EventStreamList, PreparationChecklist, CaseApplication, applyCaseUpdateList, buildReferenceFreshness, verifyReferenceFreshness, ReferenceFreshnessBar, resolveOpinionSource, locateOpinionSourceTarget, EvidenceConfirmDialog, EvidenceConfirmAction, QuickSearchPanel, IntentSuggestBar, ContractsTab, SupplementaryPanel, FolderBindingPanel, ScanSessionPanel, ArchivePanel, ClosingPanel, ReviewSignoffPanel, MatterGatePanel, TeamPanel, CaseAccessPanel, MaterialsTab, VolumePanel, TagFilterBar, BundleMergeDialog, CourtsAdminPanel, ConflictScanPanel, ClientProfileExtraFields, CrossCaseContactSearch, VendorsPanel, DemoSeedCard, CaseRecoveryDialog, ContactImportEntry, OaImportPanel, CaseMetaExtraFields, AssignmentsPanel, PropertyCluesPanel, WorkflowStageBar, InsightsPanel, EnforcementPanel, OaWorkflowPanel, ProjectWorkbenchTab, ProjectFoldersTree, P12W50ProjectThreadsPanel, MatterContextForm, ProjectWorkspacePanel, CaseDocDrawer, CourtDeliveryPanel, CourtFilingPanel, CaseQaPanel, OutputsChainPanel, RoutingConfirmCard, SimulationPanel, EvidenceSearchHitRow, GroundedSanitizePanel, ProjectDocsChatPanel, CourtFilingEnvTab }
