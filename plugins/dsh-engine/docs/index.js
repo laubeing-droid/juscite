@@ -222,6 +222,7 @@ import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' wit
 import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, ensureSignatureViewsSchema } from './signatures.js'
 import { mountSigningRoutes } from './signing.js'
 import { createTemplateAssetService, mountTemplateAssetRoutes } from './template-assets.js'
+import { createShareProvider, presignShare, createExtSignService } from './share-provider.js'
 // P13-W155（K0135/U0356）：PPTX 生成闭包（mike MIT 适配）与模板参数安全清洗。
 import { buildPptxPresentation, PptxEmptyError } from './pptx.mjs'
 import { sanitizeTemplateInputs } from './template-fields-safe.js'
@@ -8841,6 +8842,60 @@ export function apply(ctx, config) {
   mountSignatureViews(ctx, { db, apiRoute, json })
   mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
   mountBuiltinWorkflows({ apiRoute, json })
+
+  // ── P14-W13（C034/C035/C072/G006/A0629）：短时预签名分享（no-store/零密落盘）与外部签章递送归档 ──
+  const shareProvider = createShareProvider(config?.shareProvider || null)
+  const extSign = createExtSignService({ db, docs, connector: config?.extSignConnector || null })
+  const jsonNoStore = (body, status = 200) => new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  })
+  const wrapExt = (fn, useNoStore = false) => async (req) => {
+    try { return await fn(req) } catch (err) {
+      const code = err?.code || 'share_extsign_error'
+      const body = { ok: false, code, reason_code: err?.reasonCode || code, error: err?.message || String(err) }
+      const status = Number(err?.docsStatus) || 400
+      return useNoStore ? jsonNoStore(body, status) : json(body, status)
+    }
+  }
+  apiRoute('/share/presign', ['POST'], wrapExt(async (request) => {
+    const body = (await request.json().catch(() => ({}))) ?? {}
+    const signed = await presignShare(shareProvider, {
+      objectKey: body.objectKey ?? body.object_key,
+      expiresInSec: body.expiresInSec ?? body.expires_in_sec,
+      confirmed: body.confirmed === true,
+    })
+    const auditId = extSign.recordShareAudit({
+      documentId: body.documentId ?? body.document_id ?? '',
+      revision: body.revision ?? 1,
+      objectKey: signed.objectKey,
+      expiresAt: signed.expiresAt,
+      confirmedBy: body.confirmedBy ?? body.confirmed_by ?? 'local',
+    })
+    return jsonNoStore({ ok: true, auditId, objectKey: signed.objectKey, expiresAt: signed.expiresAt, expiresInSec: signed.expiresInSec, url: signed.url })
+  }, true))
+  apiRoute('/extsign/deliver', ['POST'], wrapExt(async (request) => {
+    const body = (await request.json().catch(() => ({}))) ?? {}
+    const res = await extSign.deliver({
+      ...body,
+      pdfBytes: body.pdfBase64 ? Buffer.from(body.pdfBase64, 'base64') : null,
+      confirmed: body.confirmed === true,
+    })
+    return json(res, res.ok ? 200 : (res.uncertain ? 202 : 400))
+  }))
+  apiRoute('/extsign/tasks', ['GET', 'HEAD'], wrapExt(async (request) => {
+    const url = new URL(request.url, 'http://localhost')
+    const documentId = url.searchParams.get('documentId') || url.searchParams.get('document_id') || ''
+    return json({ ok: true, tasks: extSign.listTasks(documentId) })
+  }))
+  apiRoute('/extsign/tasks/cancel', ['POST'], wrapExt(async (request) => {
+    const body = (await request.json().catch(() => ({}))) ?? {}
+    return json(extSign.cancel(body.taskId ?? body.task_id))
+  }))
+  apiRoute('/extsign/tasks/reconcile', ['POST'], wrapExt(async (request) => {
+    const body = (await request.json().catch(() => ({}))) ?? {}
+    return json(await extSign.reconcile(body.taskId ?? body.task_id))
+  }))
 
   // ── P13-W155（K0175/K0135）：案件模板统一渲染对接 + PPTX 生成/列表/下载 ──
   apiRoute('/templates/render-from-case', ['POST'], async (request) => {

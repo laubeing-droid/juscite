@@ -9273,3 +9273,347 @@ section('P14-W11', '收件人在线签署页、签署人/角色列表管理与�
   }
 })
 
+section('P14-W13', 'API 建档、预签名 URL 外发分享与外部签章递送归档', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { createServer } = await import('node:http')
+  const { createHash } = await import('node:crypto')
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const {
+    DEFAULT_PRESIGN_EXPIRES_SEC,
+    MAX_LIGHT_TTL_SEC,
+    assertSafeObjectKey,
+    assertAllowedEndpoint,
+    createLightToken,
+    createLightFilesHandler,
+    createShareProvider,
+    presignShare,
+    createExtSignService,
+  } = await import('../plugins/dsh-engine/docs/share-provider.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p14-w13-'))
+  let rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  let mockServer = null
+  try {
+    const repoRoot = process.env.JUSCITE_BUILD_REPO || rig.repo
+    const JSZip = createRequire(join(repoRoot, 'shell-source/package.json'))('jszip')
+    const makeDocxBase64 = async (label) => {
+      const z = new JSZip()
+      z.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      z.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      z.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${label}</w:t></w:r></w:p></w:body></w:document>`)
+      return z.generateAsync({ type: 'base64' })
+    }
+    const docxA = await makeDocxBase64('合成合同正文-A')
+    const docxB = await makeDocxBase64('合成合同正文-B')
+    const shaA = createHash('sha256').update(Buffer.from(docxA, 'base64')).digest('hex')
+
+    const docsFetch = async (path, body) => {
+      const res = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      const json = await res.json().catch(() => ({}))
+      return { status: res.status, headers: res.headers, body: json }
+    }
+
+    // ── 1) A0504 / C033: API 建档（权限/legacy/造假字段忽略/中文发件名/重启读回/幂等/冲突 409/负向零写行） ──
+    assert.equal((await docsFetch('/sign/api/folders', { folderId: 'fld_leg', ownerId: 'owner_a', orgId: 'org_1', extUserId: '', type: 'Folder', archived: false, title: '遗产文件夹' })).status, 200)
+    assert.equal((await docsFetch('/sign/api/folders', { folderId: 'fld_ext', ownerId: 'owner_a', orgId: 'org_1', extUserId: 'ext_1', type: 'Folder', archived: false, title: '绑定文件夹' })).status, 200)
+    assert.equal((await docsFetch('/sign/api/folders', { folderId: 'fld_arch', ownerId: 'owner_a', orgId: 'org_1', type: 'Folder', archived: true, title: '已归档' })).status, 200)
+    assert.equal((await docsFetch('/sign/api/folders', { folderId: 'fld_file', ownerId: 'owner_a', orgId: 'org_1', type: 'File', archived: false, title: '非文件夹' })).status, 200)
+
+    const createPayload = {
+      ownerId: 'owner_a',
+      orgId: 'org_1',
+      targetId: 'fld_leg',
+      submissionId: 'sub_001',
+      title: '合成委托合同',
+      docxBase64: docxA,
+      useNameAsSender: true,
+      senderName: '张律师（中文显示名）',
+      // Forged caller fields MUST be ignored:
+      SignedUrl: 'https://evil.example/forged.pdf',
+      CreatedBy: 'forged_admin',
+      DocSentAt: '2099-12-31T00:00:00.000Z',
+    }
+    const created = await docsFetch('/sign/api/create', createPayload)
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    assert.ok(created.body.documentId.startsWith('apidoc_'))
+    assert.equal(created.body.revision, 1)
+    assert.equal(created.body.replayed, false)
+    assert.equal(created.body.createdBy, 'owner_a', '伪造 CreatedBy 必须被忽略')
+    assert.equal(created.body.signedUrl, null, '伪造 SignedUrl 必须被忽略')
+    assert.equal(created.body.docSentAt, null, '伪造 DocSentAt 必须被忽略')
+    assert.equal(created.body.senderDisplayName, '张律师（中文显示名）')
+    assert.equal(created.body.mailSent, false, '建档全程零邮件')
+    assert.equal(created.body.signingTriggered, false, '建档全程零签署动作')
+    const docId = created.body.documentId
+
+    // Restart rig and verify same ID & exact bytes
+    await rig.reopen()
+    const got = await docsFetch(`/sign/api/get?documentId=${encodeURIComponent(docId)}`)
+    assert.equal(got.status, 200)
+    assert.equal(got.body.document.document_id, docId)
+    assert.equal(got.body.document.revision, 1)
+    assert.equal(createHash('sha256').update(Buffer.from(got.body.document.docxBase64, 'base64')).digest('hex'), shaA)
+    assert.equal(got.body.document.senderDisplayName, '张律师（中文显示名）')
+
+    // Idempotent replay (same principal, targetId, submissionId, same bytes) -> 200 same ID
+    const replay = await docsFetch('/sign/api/create', createPayload)
+    assert.equal(replay.status, 200)
+    assert.equal(replay.body.replayed, true)
+    assert.equal(replay.body.documentId, docId)
+    assert.equal(replay.body.mailSent, false)
+    assert.equal(replay.body.signingTriggered, false)
+
+    // Conflict replay (same key, different bytes) -> 409
+    const conflict = await docsFetch('/sign/api/create', { ...createPayload, docxBase64: docxB })
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.body.reason_code || conflict.body.code, 'submission_conflict')
+
+    // Bound folder matches ext_1, rejects ext_2
+    assert.equal((await docsFetch('/sign/api/create', { ...createPayload, targetId: 'fld_ext', submissionId: 'sub_ext_ok', extUserId: 'ext_1' })).status, 201)
+    const badExt = await docsFetch('/sign/api/create', { ...createPayload, targetId: 'fld_ext', submissionId: 'sub_ext_bad', extUserId: 'ext_2' })
+    assert.equal(badExt.status, 403)
+
+    // Negative matrix: unauthorized / missing / cross-actor / cross-org / archived / non-Folder / non-DOCX
+    const negatives = [
+      [{ ...createPayload, ownerId: '', submissionId: 'neg_unauth' }, 401],
+      [{ ...createPayload, targetId: 'fld_missing', submissionId: 'neg_miss' }, 404],
+      [{ ...createPayload, ownerId: 'owner_b', submissionId: 'neg_actor' }, 403],
+      [{ ...createPayload, orgId: 'org_2', submissionId: 'neg_org' }, 403],
+      [{ ...createPayload, targetId: 'fld_arch', submissionId: 'neg_arch' }, 409],
+      [{ ...createPayload, targetId: 'fld_file', submissionId: 'neg_file' }, 400],
+      [{ ...createPayload, docxBase64: Buffer.from('NOT-A-ZIP').toString('base64'), submissionId: 'neg_docx' }, 400],
+    ]
+    for (const [payload, expectedStatus] of negatives) {
+      const r = await docsFetch('/sign/api/create', payload)
+      assert.equal(r.status, expectedStatus, `${payload.submissionId} expected ${expectedStatus}, got ${r.status} ${JSON.stringify(r.body)}`)
+    }
+    // Verify negative attempts wrote ZERO rows
+    const docsDbPath = join(rig.root, 'docs.db')
+    let docsDb = null
+    try {
+      docsDb = new DatabaseSync(docsDbPath)
+      const count = docsDb.prepare('SELECT COUNT(*) AS n FROM sign_api_documents').get().n
+      assert.equal(count, 2, '负向建档不得写入任何文档行（应仅保留 sub_001 与 sub_ext_ok）')
+      const negSubs = docsDb.prepare("SELECT COUNT(*) AS n FROM sign_api_submissions WHERE submission_id LIKE 'neg_%' OR submission_id='sub_ext_bad'").get().n
+      assert.equal(negSubs, 0, '负向建档不得写入任何提交幂等行')
+    } finally {
+      docsDb?.close()
+    }
+    console.log('[P14-W13] 1) A0504/C033 API create (legacy/forged/restart/idempotent/409/negatives) PASS')
+
+    // ── 2) C034 / C072 / G006 / A0629: 短时预签名、轻服务 /files/ 契约、no-store、无匿名导出端点 ──
+    assert.equal(DEFAULT_PRESIGN_EXPIRES_SEC, 160)
+    assert.equal(MAX_LIGHT_TTL_SEC, 200)
+    for (const badKey of ['', 'https://evil.example/a.docx', '../secret.docx', 'dir/a.docx', 'dir\\a.docx', '.hidden']) {
+      assert.throws(() => assertSafeObjectKey(badKey), /对象键|路径穿越/)
+    }
+
+    // HTTP /share/presign unconfigured -> 503 + Cache-Control: no-store
+    const noConf = await docsFetch('/share/presign', { objectKey: 'docA.docx', expiresInSec: 160, confirmed: true })
+    assert.equal(noConf.status, 503)
+    assert.equal(noConf.headers.get('cache-control'), 'no-store')
+    assert.equal(noConf.body.reason_code || noConf.body.code, 'share_service_unconfigured')
+    // Unconfirmed -> 400 + no-store
+    const unConf = await docsFetch('/share/presign', { objectKey: 'docA.docx', expiresInSec: 160, confirmed: false })
+    assert.equal(unConf.status, 400)
+    assert.equal(unConf.headers.get('cache-control'), 'no-store')
+    // No anonymous GET/PUT export routes added
+    for (const anonPath of ['/download/signed/test-token', '/share/download', '/share/upload']) {
+      assert.equal((await docsFetch(anonPath)).status, 404, `不应新增匿名路由 ${anonPath}`)
+    }
+    // Local import/read remains completely unaffected offline
+    const localDoc = await rig.api('/docx/import', { filename: 'offline-local.docx', contentBase64: docxA }, 'docs')
+    assert.ok(localDoc.document?.id, '未配置分享服务时本机导入/导出仍须正常可用')
+
+    // Light /files/ contract with real synthetic files A & B
+    const storageDir = join(box, 'light-files')
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(storageDir, { recursive: true })
+    const bytesA = Buffer.from(docxA, 'base64')
+    const bytesB = Buffer.from(docxB, 'base64')
+    writeFileSync(join(storageDir, 'objA.docx'), bytesA)
+    writeFileSync(join(storageDir, 'objB.docx'), bytesB)
+
+    let fakeNowMs = Date.parse('2026-12-23T00:00:00.000Z')
+    const secret = 'synthetic-light-hmac-key'
+    const revoked = new Set()
+    const lightHandler = createLightFilesHandler({ storageDir, secret, revokedTokens: revoked, now: () => fakeNowMs })
+    const tokA = createLightToken({ objectKey: 'objA.docx', secret, ttlSec: 160, nowMs: fakeNowMs })
+    assert.throws(() => createLightToken({ objectKey: 'objA.docx', secret, ttlSec: 201, nowMs: fakeNowMs }), /1–200/)
+
+    const okA = lightHandler({ objectKey: 'objA.docx', token: tokA.token })
+    assert.equal(okA.status, 200)
+    assert.equal(Buffer.compare(okA.bytes, bytesA), 0, 'A 短链必须返回 A 原字节')
+
+    assert.equal(lightHandler({ objectKey: 'objA.docx' }).status, 400, '缺 token -> 400')
+    assert.equal(lightHandler({ objectKey: 'objB.docx', token: tokA.token }).status, 400, 'A 的 token 读 B -> 400')
+    assert.equal(lightHandler({ objectKey: 'objA.docx', token: `${tokA.exp}.0000` }).status, 400, '篡改 token -> 400')
+    const overTtl = createLightToken({ objectKey: 'objA.docx', secret, ttlSec: 160, nowMs: fakeNowMs + 100000 })
+    assert.equal(lightHandler({ objectKey: 'objA.docx', token: overTtl.token, requestedAtSec: Math.floor(fakeNowMs / 1000) }).status, 400, '>200s token -> 400')
+    assert.equal(lightHandler({ objectKey: 'objA.docx', token: tokA.token, requestedAtSec: tokA.exp + 1 }).status, 400, '过期 token -> 400')
+    assert.equal(lightHandler({ objectKey: 'missing.docx', token: createLightToken({ objectKey: 'missing.docx', secret, ttlSec: 60, nowMs: fakeNowMs }).token }).status, 400, '不存在文件 -> 400')
+    revoked.add(tokA.token)
+    assert.equal(lightHandler({ objectKey: 'objA.docx', token: tokA.token }).status, 400, '撤销后立即拒绝 -> 400')
+
+    // Light provider offline blocks fallback; S3 provider propagates vendor error verbatim (not disguised as 400)
+    const offlineProv = createShareProvider({ mode: 'light', endpoint: 'http://127.0.0.1:9', secret, offline: true })
+    await assert.rejects(() => presignShare(offlineProv, { objectKey: 'objA.docx', confirmed: true }), (e) => e.docsStatus === 503)
+    const s3DeniedProv = createShareProvider({
+      mode: 's3',
+      bucket: 'synth-bucket',
+      getSignedUrl: async () => { throw Object.assign(new Error('AccessDenied'), { code: 'AccessDenied', docsStatus: 403 }) },
+    })
+    await assert.rejects(() => presignShare(s3DeniedProv, { objectKey: 'objA.docx', confirmed: true }), (e) => e.docsStatus === 403 && e.code === 'AccessDenied')
+
+    // Audit table stores ZERO URL/token
+    const spDbPath = join(box, 'sp.sqlite')
+    const spDb = new DatabaseSync(spDbPath)
+    const lightProv = createShareProvider({ mode: 'light', endpoint: 'http://127.0.0.1:19999', secret, now: () => fakeNowMs })
+    const signedRes = await presignShare(lightProv, { objectKey: 'objA.docx', expiresInSec: 160, confirmed: true })
+    assert.ok(signedRes.url.includes('token='))
+    const spSvc = createExtSignService({ db: spDb, docs: { exportRoot: () => join(box, 'exports') }, now: () => fakeNowMs })
+    spSvc.recordShareAudit({ documentId: docId, revision: 1, objectKey: 'objA.docx', expiresAt: signedRes.expiresAt, confirmedBy: 'owner_a' })
+    const auditRaw = JSON.stringify(spDb.prepare('SELECT * FROM share_presign_audit').all())
+    assert.ok(!auditRaw.includes('token=') && !auditRaw.includes('http://'), '审计表绝不得落盘 URL 或令牌')
+    console.log('[P14-W13] 2) C034/C072/G006/A0629 presign/light-400/no-store/S3-err/audit-clean PASS')
+
+    // ── 3) C035: 内网模拟外部签章递送→防重→超时待核→reconcile 归档不改原稿→零外网域名 ──
+    for (const forbidden of ['https://demo.docusign.net/restapi', 'https://app.docusign.com/api', 'https://app.documenso.com/api/v1']) {
+      assert.throws(() => assertAllowedEndpoint(forbidden), (e) => e.docsStatus === 403 && e.code === 'external_vendor_blocked')
+    }
+
+    const origPdf = Buffer.from('%PDF-1.4\n% synthetic original pdf\n%%EOF\n')
+    const origSha = createHash('sha256').update(origPdf).digest('hex')
+    const signedPdf = Buffer.from('%PDF-1.4\n% synthetic COMPLETED signed pdf\n%%EOF\n')
+    const mockState = { sendCount: 0, mode: 'ok', remoteStatus: 'pending_sign' }
+    const loopbackHits = []
+    mockServer = createServer(async (req, res) => {
+      loopbackHits.push(`${req.method} ${req.url}`)
+      const chunks = []
+      for await (const c of req) chunks.push(c)
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/envelopes' && req.method === 'POST') {
+        mockState.sendCount++
+        if (mockState.mode === 'timeout') {
+          res.statusCode = 504
+          res.end(JSON.stringify({ error: 'gateway_timeout' }))
+          return
+        }
+        res.statusCode = 200
+        res.end(JSON.stringify({ remoteId: 'env_synth_1', status: 'pending_sign' }))
+        return
+      }
+      if (req.url.startsWith('/envelopes/status')) {
+        res.end(JSON.stringify({ remoteId: 'env_synth_1', status: mockState.remoteStatus }))
+        return
+      }
+      if (req.url.startsWith('/envelopes/completed')) {
+        res.end(JSON.stringify({ signedPdfBytes: signedPdf.toString('base64'), receipt: { envelopeId: 'env_synth_1', signers: ['s1', 's2'] } }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+    await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve))
+    const mockBase = `http://127.0.0.1:${mockServer.address().port}`
+    const mockConnector = {
+      async sendEnvelope({ opKey, documentId, revision, recipients, fields }) {
+        const r = await fetch(`${mockBase}/envelopes`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ opKey, documentId, revision, recipients, fields }),
+        })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return r.json()
+      },
+      async getStatus({ opKey, remoteId }) {
+        const r = await fetch(`${mockBase}/envelopes/status?opKey=${encodeURIComponent(opKey)}&remoteId=${encodeURIComponent(remoteId)}`)
+        return r.json()
+      },
+      async downloadCompleted({ remoteId }) {
+        const r = await fetch(`${mockBase}/envelopes/completed?remoteId=${encodeURIComponent(remoteId)}`)
+        const j = await r.json()
+        return { signedPdfBytes: Buffer.from(j.signedPdfBytes, 'base64'), receipt: j.receipt }
+      },
+    }
+
+    // Unconfirmed / aborted -> zero outbound
+    await assert.rejects(() => spSvc.deliver({ opKey: 'op_unconf', documentId: docId, confirmed: false, overrideConnector: mockConnector }), (e) => e.code === 'extsign_not_confirmed')
+    assert.equal(mockState.sendCount, 0)
+    // Forbidden vendor endpoint blocked before outbound
+    await assert.rejects(() => spSvc.deliver({ opKey: 'op_badhost', documentId: docId, confirmed: true, endpoint: 'https://demo.docusign.net/v2', overrideConnector: mockConnector }), (e) => e.code === 'external_vendor_blocked')
+    assert.equal(mockState.sendCount, 0)
+    // Unconfigured connector -> 503 service_not_connected (HTTP route too!)
+    const unconnHttp = await docsFetch('/extsign/deliver', { opKey: 'op_http_unconn', documentId: docId, confirmed: true })
+    assert.equal(unconnHttp.status, 503)
+    assert.equal(unconnHttp.body.reason_code || unconnHttp.body.code, 'service_not_connected')
+
+    // Multi-signer delivery bound to docId + revision + 2 fields
+    const recipients = [{ id: 's1', name: '甲方' }, { id: 's2', name: '乙方' }]
+    const fields = [{ signerId: 's1', page: 1, x: 80, y: 120 }, { signerId: 's2', page: 2, x: 300, y: 500 }]
+    const d1 = await spSvc.deliver({ opKey: 'op_001', documentId: docId, revision: 1, pdfBytes: origPdf, recipients, fields, confirmed: true, endpoint: mockBase, overrideConnector: mockConnector })
+    assert.equal(d1.ok, true)
+    assert.equal(d1.duplicateSkipped, false)
+    assert.equal(d1.task.status, 'pending_sign')
+    assert.equal(d1.task.recipients.length, 2)
+    assert.equal(d1.task.fields.length, 2)
+    assert.equal(mockState.sendCount, 1)
+
+    // Duplicate opKey skips duplicate invitation
+    const dDup = await spSvc.deliver({ opKey: 'op_001', documentId: docId, revision: 1, pdfBytes: origPdf, confirmed: true, endpoint: mockBase, overrideConnector: mockConnector })
+    assert.equal(dDup.duplicateSkipped, true)
+    assert.equal(mockState.sendCount, 1, '重复 opKey 不得重复发送邀请')
+
+    // Timeout -> uncertain_needs_reconcile (NO blind resend!)
+    mockState.mode = 'timeout'
+    const dUnc = await spSvc.deliver({ opKey: 'op_timeout', documentId: docId, revision: 1, pdfBytes: origPdf, recipients, fields, confirmed: true, endpoint: mockBase, overrideConnector: mockConnector })
+    assert.equal(dUnc.ok, false)
+    assert.equal(dUnc.code, 'uncertain_needs_reconcile')
+    assert.equal(dUnc.task.status, 'uncertain_needs_reconcile')
+    assert.equal(mockState.sendCount, 2)
+    // Re-calling same opKey must NOT blind resend
+    const dUncDup = await spSvc.deliver({ opKey: 'op_timeout', documentId: docId, revision: 1, confirmed: true, endpoint: mockBase, overrideConnector: mockConnector })
+    assert.equal(dUncDup.duplicateSkipped, true)
+    assert.equal(mockState.sendCount, 2)
+
+    // Reconcile declined, revoked, then completed -> archives completed PDF + receipt without mutating origPdf
+    mockState.remoteStatus = 'declined'
+    assert.equal((await spSvc.reconcile(dUnc.task.id, { overrideConnector: mockConnector })).task.status, 'declined')
+    mockState.remoteStatus = 'revoked'
+    assert.equal((await spSvc.reconcile(dUnc.task.id, { overrideConnector: mockConnector })).task.status, 'revoked')
+    mockState.remoteStatus = 'completed'
+    const rec = await spSvc.reconcile(dUnc.task.id, { overrideConnector: mockConnector })
+    assert.equal(rec.task.status, 'completed')
+    assert.equal(rec.receipts.length, 1)
+    assert.equal(readFileSync(rec.receipts[0].filePath).equals(signedPdf), true)
+    assert.equal(createHash('sha256').update(origPdf).digest('hex'), origSha, '原稿字节绝不得被完成件覆盖')
+    assert.equal(rec.task.pdf_sha256, origSha)
+    // Cancel path
+    assert.equal(spSvc.cancel(d1.task.id).task.status, 'cancelled')
+    assert.ok(loopbackHits.length >= 4 && loopbackHits.every((h) => h.includes('/envelopes')))
+    spDb.close()
+
+    // UI bundle anchors
+    const bundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    assert.ok(bundle.includes('data-p14-w13-apicreate'), 'bundle 须含 ApiCreateInfoCard 锚点')
+    assert.ok(bundle.includes('data-p14-w13-share'), 'bundle 须含 SharePresignPanel 锚点')
+    assert.ok(bundle.includes('data-p14-w13-extsign'), 'bundle 须含 ExtSignDeliveryPanel 锚点')
+
+    console.log('[P14-W13] 3) C035 extsign (vendor block/unconf/dedup/timeout/reconcile/cancel/bundle) PASS')
+    console.log('P14-W13 ALL PASS')
+  } finally {
+    mockServer?.close()
+    try { rmSync(box, { recursive: true, force: true }) } catch { /* Windows sqlite handle timing */ }
+    await rig.close()
+  }
+})
+

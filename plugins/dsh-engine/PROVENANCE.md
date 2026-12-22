@@ -6441,3 +6441,14 @@ ormalizeCaseNo/personCoverageNotice/uildDigHints/alidateAssessmentOutput/ende
   - pps/esign/src/pages/PlaceHolderSign.jsx、PdfRequestFiles.jsx:524,673-695 → docs/client/signatures-client.js（RecipientSignPage，画布控件未挂接时诚实降级字段行表）。
 - **自有接线与产物**：plugins/dsh-engine/docs/signatures.js（getParticipantView + GET /sign/view 严格过滤隐藏字段不入响应体；submitAction 支持 equestRevision CAS 409 返回 latestRequest、alues 越权 403 与必填精确定位 400、推进 ow_revision；eorderParticipants + POST /sign/participants/reorder 拒已发改顺序 409 eorder_requires_new_revision）、plugins/dsh-engine/docs/client/{docs-client.js,index.js}（按 #32 临时联接重建，React external）、probes/absorb-P14.suite.mjs（末尾追加 section('P14-W11', ...)）。
 - **未验证边界**：真实 Electron/EXE 双窗口页面交互与插件启停、cases /contacts 跨插件联调（当前保留手工输入降级）、P03-A0296 画布叠加交互（降级字段行表）、历史 workspace/video 9-slot concat / TSX CSS 夹具、以及 esign **AGPL-3.0** 对外发布前法务审核均如实记 NOT_RUN。
+## P14-W13 API 建档、预签名 URL 外发分享与外部签章递送归档（2026-12-23）
+- 角色与成员：A0504（主项）、A0629（verify）、C033、C034、C035、C072（negative）、G006（verify）；共享组 P14，拥有者 docs / runtime。
+- 来源与许可（按业主口径 #60 如实保留，**不得改标为 MIT**）：
+  - **esign**（`createDocumentFromApp.js:4-51`）：**AGPL-3.0**（沿用 `plugins/dsh-engine/docs/upstream/esign/LICENSE.txt`，更新 `SOURCE.md`）。
+  - **response-schema**（`docusign.ex:189-211`）：**AGPL-3.0**（仅引用递送状态与回执归档语义）。
+  - **mike**（`downloadTokens.ts`）：**MIT**（仅作负向验收对照）。
+- 变动文件：
+  - 新增：`plugins/dsh-engine/docs/share-provider.js`。
+  - 修改：`plugins/dsh-engine/docs/signatures.js`、`plugins/dsh-engine/docs/index.js`、`plugins/dsh-engine/docs/package.json`、`plugins/dsh-engine/docs/client/docs-client.js`、`plugins/dsh-engine/docs/upstream/esign/SOURCE.md`、`probes/absorb-P14.suite.mjs`。
+  - 生成物：`plugins/dsh-engine/docs/client/index.js`（经 `build-dsh-client.mjs` 重建，React external）。
+- 未验证边界：真实 S3/对象存储服务联调、真实 DocuSign/Documenso 云端协议（由 workspace `A0552` 承载）、真实 Electron/EXE 三个面板走查与插件启停、历史 `workspace/video` 9-slot concat 夹具、以及 esign/response-schema **AGPL-3.0** 对外发布前法务核查均如实记 `NOT_RUN`。

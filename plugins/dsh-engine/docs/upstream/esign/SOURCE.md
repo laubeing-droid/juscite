@@ -33,3 +33,9 @@
 - 许可：**AGPL-3.0**（沿用同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
 - 新增 `batch-signing.js`：复制适配自 `apps/esignServer/cloud/parsefunction/createBatchDocs.js:14-32,45-88`（`mapWithConcurrency` + `sendOwnerSummaryEmail` 汇总组装）及 `pdf/PDF.js:155-309` 通知邮件变量模板；修复 `false` 被 `|| true` 覆盖缺陷，移除 Parse/axios/计费/请求头域名/Base64 链接，并发固定 5。
 
+
+## P14-W13 API 建档、预签名 URL 外发分享与外部签章递送归档（A0504 / C033 / C034 / C035）
+
+- 许可：**AGPL-3.0**（沿用同目录 `LICENSE.txt`，**不得标为 MIT 或其他宽许可**）。
+- 适配自 `apps/esignServer/cloud/parsefunction/createDocumentFromApp.js:4-51`（`getOwnedDocumentFolder`/`getDocumentSenderIdentity`/`createDocumentFromApp`），落于 `docs/signatures.js`（`ensureApiCreateSchema`/`registerApiFolder`/`getOwnedDocumentFolder`/`createDocumentFromAppApi` 与 `/sign/api/{folders,create,get}`）。
+- 外部参考：`response-schema` `docusign.ex:189-211`（**AGPL-3.0**，仅引用回执归档语义，未直连 demo 地址）、`mike` `downloadTokens.ts`（**MIT**，仅作负向验收对照）。
