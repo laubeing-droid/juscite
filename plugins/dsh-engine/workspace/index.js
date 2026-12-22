@@ -49,6 +49,7 @@ import { createCitationsService } from './citations.js'
 import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
+import { createCleanupService } from './data-cleanup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
 import {createSecurityEvents,mountSecurityEventRoutes} from './security-events.js'
@@ -1548,7 +1549,9 @@ export async function apply(ctx, config = {}) {
     keychain: ctx.keychain,
     sanitize: sanitizeOutboundQuery,
   })
-  mountBackupRoutes(ctx,{manifestPath:config.backupManifestPath,access,
+  const cleanupService = createCleanupService({ dataDir, access })
+  ctx.effect(() => () => cleanupService.dispose())
+  mountBackupRoutes(ctx,{manifestPath:config.backupManifestPath,access,cleanup:cleanupService,
     busy:()=>materialVideo.list().jobs.some(job=>['running','cancelling'].includes(job.status)),
     fetchExternal(url,init) {
       ctx.connection.assertOutbound(new URL(url).hostname)

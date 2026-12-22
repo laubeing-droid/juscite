@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 export const ACCESS_COOKIE = 'juscite_access'
 export const ACCESS_ROUTES = ['status', 'authorize', 'setup', 'login', 'logout', 'step-up', 'password', 'username', 'questions',
   'totp-start', 'totp-confirm', 'totp-disable', 'recovery-policy', 'recovery-challenge', 'recover', 'disable',
-  'sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable']
+  'sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable', 'revoke-sessions']
 export const RECOVERY_POLICIES = ['offline', 'questions', 'questions-recovery-code', 'questions-totp', 'questions-totp-recovery-code']
 const PREFIX = '/api/juscite-workspace/access/'
 const SESSION_TTL = 12 * 60 * 60 * 1000
@@ -262,7 +262,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, security
     try {
       if ((request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin)
         || request.headers.get('sec-fetch-site') === 'cross-site') fail('access_origin_rejected', 403)
-      account = ['login','sms-verify','recover','recovery-challenge','setup'].includes(action) ? read() : sessionAccount(request)
+      account = ['login','sms-verify','recover','recovery-challenge','setup','revoke-sessions'].includes(action) ? read() : sessionAccount(request)
       if (account?.member && !['status','authorize','logout','password','step-up','totp-start','totp-confirm','totp-disable'].includes(action)) fail('team_forbidden',403)
       if (action==='disable' && team?.config()) fail('team_enabled',409)
       if (action === 'status') return request.method === 'HEAD' ? new Response(null, { headers: { 'cache-control': 'no-store' } }) : json({ ok: true, ...publicState(request, account) })
@@ -289,6 +289,11 @@ export function createAccessService({ dataDir, keychain, sendSms, team, security
         persist(created)
         const logged = login(request, created)
         return json({ ok: true, ...publicState(new Request(request.url, { headers: { cookie: logged.setCookie.split(';')[0] } }), created), recoveryCodes }, 200, logged.setCookie)
+      }
+      if (action === 'revoke-sessions') {
+        if (body.confirmFullClear !== true || body.fullClearCompleted !== true) fail('access_revoke_guard_failed', 403)
+        sessions.clear(); challenges.clear()
+        return json({ ok: true, revokedAll: true, accessEnabled: Boolean(account) }, 200, cookie(request, '', 0))
       }
       if (!account) fail('access_not_initialized', 409)
       if (action === 'login') {
@@ -510,6 +515,10 @@ export function createAccessService({ dataDir, keychain, sendSms, team, security
     }),
     revokePrincipal: principalId => {
       for (const [id,s] of sessions) if (s.accountId===principalId) sessions.delete(id)
+    },
+    revokeAllSessions: () => {
+      sessions.clear(); challenges.clear()
+      return { ok: true, revokedAll: true }
     },
     authorizeRequest: (request, options) => serial(() => {
       try { return authorize(request, options) }

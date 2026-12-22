@@ -1471,6 +1471,33 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       h('p',{role:'status'},message))
   }
 
+  function DataPortabilityCard({button}) {
+    const [allowPartial,setAllowPartial]=useState(false),[scope,setScope]=useState({cases:true,documents:true,knowledge:true,conversations:true})
+    const [zipPath,setZipPath]=useState(''),[preview,setPreview]=useState(null),[cleanupDomains,setCleanupDomains]=useState(['conversations']),[cleanupInfo,setCleanupInfo]=useState(null),[msg,setMsg]=useState('')
+    const call=async(p,b)=>{const r=await homeRequest('juscite-workspace/'+p,b);setMsg('');return r}
+    return h('section',{className:'juscite-backup-card','data-p12-w15-portability':''},
+      h('h2',null,'材料 ZIP 导出'),
+      h('p',null,'按材料 ID、文书 revision 与包内相对路径流式打包；默认任一必选件读取失败不发布完整包。'),
+      h('label',{className:'juscite-backup-consent'},h('input',{type:'checkbox',checked:allowPartial,onChange:e=>setAllowPartial(e.target.checked)}),'允许缺件时导出 PARTIAL 包并附失败清单'),
+      button('发起材料 ZIP 导出',()=>call('export/materials',{items:[],allowPartial}).then(r=>setMsg('材料导出作业：'+r.job),e=>setMsg(e.message))),
+      h('h2',null,'跨环境迁移（V2 / V3）'),
+      h('div',{className:'juscite-backup-row'},['cases','documents','knowledge','conversations'].map(k=>h('label',{key:k,className:'juscite-backup-consent'},h('input',{type:'checkbox',checked:!!scope[k],onChange:e=>setScope(s=>({...s,[k]:e.target.checked}))}),{cases:'事项',documents:'文书',knowledge:'知识',conversations:'会话'}[k]))),
+      button('导出 V3 迁移包',()=>call('export/portable',{scope}).then(r=>setMsg('迁移导出作业：'+r.job),e=>setMsg(e.message))),
+      h('label',null,'待导入迁移包 ZIP 路径',h('input',{value:zipPath,onChange:e=>setZipPath(e.target.value),placeholder:'选择或粘贴本地 ZIP 绝对路径'})),
+      h('div',{className:'juscite-backup-actions'},
+        button('校验并预览（prepare）',()=>call('import/portable/prepare',{zipPath}).then(r=>{setPreview(r);setMsg('已生成迁移预览')},e=>setMsg(e.message)),{disabled:!zipPath}),
+        preview&&button('确认导入（apply）',()=>call('import/portable/apply',{jobId:preview.job}).then(r=>setMsg('导入状态：'+r.status),e=>setMsg(e.message)))),
+      preview&&h('p',null,'版本：V'+preview.version+'（'+preview.compatMode+'）· 新增 '+(preview.summary?.create||0)+' · 幂等 '+(preview.summary?.idempotent||0)+' · 冲突 '+(preview.summary?.conflict||0)+' · 缺件 '+(preview.summary?.missing||0)),
+      h('h2',null,'按域数据清理（备份先行，无云账户删除）'),
+      h('div',{className:'juscite-backup-row'},[['conversations','对话'],['cases-projects','案件/项目'],['tabular','表格产物'],['memory','记忆']].map(([k,label])=>h('label',{key:k,className:'juscite-backup-consent'},h('input',{type:'checkbox',checked:cleanupDomains.includes(k),onChange:e=>setCleanupDomains(prev=>e.target.checked?[...prev,k]:prev.filter(x=>x!==k))}),label))),
+      h('p',null,'排除范围：账户凭据、脱敏保险库、外部原件与未选数据域。清理前强制生成并验证可恢复归档。'),
+      h('div',{className:'juscite-backup-actions'},
+        button('预览所选域',()=>call('cleanup/preview',{domains:cleanupDomains}).then(r=>setCleanupInfo(r),e=>setMsg(e.message)),{disabled:!cleanupDomains.length}),
+        cleanupInfo&&button('确认备份后清理所选域',()=>call('cleanup/execute',{domains:cleanupDomains,confirm:true}).then(r=>setMsg('清理状态：'+r.status),e=>setMsg(e.message)))),
+      cleanupInfo&&h('p',null,'待清理数量：'+(cleanupInfo.totals?.count||0)+' · 附件：'+(cleanupInfo.totals?.attachments||0)+'（共享保留 '+(cleanupInfo.totals?.sharedAttachments||0)+'）'),
+      msg&&h('p',{role:'status'},msg))
+  }
+
   function DiskMaintenance() {
     const [items,setItems]=useState([]),[message,setMessage]=useState(''),[results,setResults]=useState({})
     const run=async id=>{
@@ -1522,6 +1549,7 @@ import {PRIVILEGE_PREFLIGHT_FACTORS,PRIVILEGE_PREFLIGHT_LEVELS,PRIVILEGE_PREFLIG
       offline?recover:!loginRequired&&h(React.Fragment,null,h('div',{className:'juscite-backup-columns'},h('section',{className:'juscite-backup-card','aria-label':'导出本机备份'},h('h2',null,'导出本机备份'),h('p',null,'导出完整性清单、原件清单CSV及ZIP64归档。作业完成后才会提供归档位置。'),h('label',null,'输出目录',h('input',{readOnly:true,value:directory,placeholder:'使用已配置的默认备份目录'})),h('div',{className:'juscite-backup-actions'},button('选择输出目录',chooseDirectory,{disabled:!available||working}),button('使用默认目录',()=>setDirectory(''),{disabled:!available||working||!directory}),button('开始导出',()=>begin('export'),{disabled:!available||working,className:'juscite-backup-button primary'}))),
         h('section',{className:'juscite-backup-card','aria-label':'从归档恢复'},h('h2',null,'从归档恢复'),h('input',{ref:file,type:'file',accept:'.zip',hidden:true,'aria-label':'选择本机备份ZIP',onChange:chooseArchive}),h('label',null,'备份归档',h('input',{readOnly:true,value:archive,placeholder:'请选择本机备份ZIP'})),button('浏览备份归档',()=>file.current.click(),{disabled:!available||working}),h('label',null,'恢复方式',h('select',{'aria-label':'恢复方式',value:restoreMode,disabled:working,onChange:event=>{setRestoreMode(event.target.value);setPrepared(null);setConfirmation(null)}},h('option',{value:'merge'},'合并：只补缺失资料'),h('option',{value:'replace'},'替换：先留回滚点再恢复'))),h('p',null,restoreMode==='merge'?'合并保留本机已有记录与原件，只补缺项。':'替换会更新当前业务资料，执行前先创建完整回滚点。'),button('校验并预览',()=>begin('prepare'),{disabled:!available||working||!archive,className:'juscite-backup-button primary'}))),
         available&&h(BackupSettings,{button,directory,chooseDirectory,job,restore:path=>{setArchive(path);setPrepared(null);setConfirmation(null)}}),
+        h(DataPortabilityCard,{button}),
         job&&h('section',{className:'juscite-backup-card','aria-label':'备份作业'},h('header',{className:'juscite-backup-row'},h('h2',null,(job.operation==='prepare'?'归档校验':'备份导出')+' · '+(jobLabels[job.status]||'状态未确认')),job.status==='running'&&button('取消作业',cancel,{disabled:busy||maintenance?.busy})),failed&&h('p',{role:'alert',className:'juscite-backup-error'},job.status==='interrupted'?'上次作业已中断，请重新导出或重新校验；未执行恢复。':backupMessages[job.code]||'作业未完成，错误代码：'+(job.code||'backup_operation_failed')),completed&&job.operation==='export'&&h(React.Fragment,null,h('p',null,'归档已完成。'+(Number.isInteger(job.result?.files)?' 共 '+job.result.files+' 个归档条目。':'')),h('label',null,'归档位置',h('input',{readOnly:true,value:job.result?.archive||''}))),completed&&job.operation==='prepare'&&h('p',null,ready?'校验通过，可以核对以下预览。':'校验作业已完成；请重新选择并校验归档，以确认当前恢复来源。')),
         ready&&h('section',{className:'juscite-backup-card','aria-label':'恢复预览'},h('h2',null,'恢复预览'),h('p',null,'已校验的归档：'+prepared.archivePath),h('p',null,'执行方式：'+(prepared.mode==='merge'?'合并，只补缺项':'替换，执行前先留回滚点')),h('p',null,'确认后将暂停本机业务服务，保留执行前回滚点，恢复资料并应用可恢复的公共配置，再重新启动。当前凭据、数据根与安装来源不会从归档替换。'),button('核对并准备恢复',()=>ask({action:'apply',archivePath:prepared.archivePath,mode:prepared.mode}),{disabled:working||!available,className:'juscite-backup-button primary'})),
         h('section',{className:'juscite-backup-card','aria-label':'最近回滚点'},h('header',{className:'juscite-backup-row'},h('h2',null,'最近3个回滚点'),button('刷新回滚点',()=>{void run(async()=>setPoints((await backupAction({action:'rollback-list'})).items||[]),'')},{disabled:working||!available})),points.length?points.slice(0,3).map((path,index)=>h('article',{key:path,className:'juscite-backup-point'},h('strong',null,'回滚点 '+(index+1)),h('p',null,path),button('从此点回滚',()=>ask({action:'rollback',path}),{disabled:working||!available}))):h('p',null,'尚无可用回滚点。执行恢复前由维护拥有者创建。'))),

@@ -687,10 +687,242 @@ def apply_restore(stores, plan_path, rollback_directory, runtime_pid):
             raise BackupError("backup_restore_failed_rolled_back", "恢复失败，已自动回滚至执行前状态：" + str(error)) from error
 
 
+def _portable_safe_rel(raw):
+    text = str(raw or "").replace("\\", "/").strip()
+    if not text or text.startswith("/") or (len(text) >= 2 and text[1] == ":"):
+        fail("zip_path_traversal", "迁移包内包含非法路径：" + text)
+    parts = [p for p in text.split("/") if p != ""]
+    if any(p in (".", "..") for p in parts):
+        fail("zip_path_traversal", "迁移包内包含越界路径：" + text)
+    return "/".join(parts)
+
+
+def _strip_sensitive(value):
+    if isinstance(value, list):
+        return [_strip_sensitive(v) for v in value]
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            norm = "".join(ch for ch in str(k).lower() if ch.isalnum())
+            if any(norm.endswith(s) for s in ("apikey", "password", "passwd", "secret", "token", "authorization", "credential", "credentials", "cookie", "cookies", "privatekey", "keychain")):
+                continue
+            out[k] = _strip_sensitive(v)
+        return out
+    return value
+
+
+def portable_export(request):
+    """P12-W15 (A0562): V3 portable export package (streamed bytes, sanitized config, offline HTML)."""
+    scope = request.get("scope") or {}
+    out_dir = Path(request["outDir"]).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    name = "".join(ch if (ch.isalnum() or ch in ("_", "-", ".")) else "_" for ch in str(request.get("archiveName") or "portable-export-v3"))
+    if name.lower().endswith(".zip"):
+        name = name[:-4]
+    temp = out_dir / (name + ".zip.part")
+    final = out_dir / (name + ".zip")
+    entities = request.get("entities") or []
+    relations = request.get("relations") or []
+    folders = request.get("folders") or []
+    path_tree = request.get("pathTree") or []
+    structural_sets = request.get("structuralSets") or []
+    conversations = request.get("conversations") or []
+    action_trail = request.get("actionTrail") or []
+    agent_config = _strip_sensitive(request.get("agentConfig") or {})
+    sidecar = request.get("sidecar") or {}
+    missing = []
+    exported_entities = []
+    html_links = []
+
+    try:
+        with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            for ent in entities:
+                entry = dict(ent)
+                src_raw = entry.pop("sourcePath", None)
+                arc_raw = entry.get("bytesPath")
+                if src_raw and arc_raw:
+                    arc = _portable_safe_rel(arc_raw)
+                    src = Path(src_raw)
+                    if src.is_file():
+                        digest = hashlib.sha256()
+                        total = 0
+                        with open(src, "rb") as fh, zf.open(arc, "w") as out:
+                            while True:
+                                chunk = fh.read(65536)
+                                if not chunk:
+                                    break
+                                digest.update(chunk)
+                                out.write(chunk)
+                                total += len(chunk)
+                        entry["bytesPath"] = arc
+                        entry["sha256"] = digest.hexdigest()
+                        entry["bytes"] = total
+                        entry["missing"] = False
+                        html_links.append((entry.get("title") or entry.get("id") or arc, arc))
+                    else:
+                        entry["missing"] = True
+                        entry["reason"] = "missing_history_bytes"
+                        missing.append({"id": entry.get("id"), "revision": entry.get("revision"), "bytesPath": arc, "reason": "missing_history_bytes"})
+                elif arc_raw and not src_raw:
+                    entry["missing"] = True
+                    entry["reason"] = "missing_history_bytes"
+                    missing.append({"id": entry.get("id"), "revision": entry.get("revision"), "bytesPath": arc_raw, "reason": "missing_history_bytes"})
+                exported_entities.append(entry)
+
+            manifest = {
+                "version": 3,
+                "schema": "juscite-portable-v3",
+                "exportedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "scope": scope,
+                "entities": exported_entities,
+                "relations": relations,
+                "folders": folders,
+                "pathTree": path_tree,
+                "structuralSets": structural_sets,
+                "agentConfig": agent_config,
+                "conversations": conversations,
+                "actionTrail": [dict(a, archiveOnly=True, replayAllowed=False) for a in action_trail],
+                "missing": missing,
+                "sidecar": sidecar,
+                "excludedSecrets": ["apiKeys", "tokens", "cookies", "keychain", "sessions"],
+            }
+            zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+            links_html = "\n".join(f'<li><a href="{p}">{t}</a></li>' for t, p in html_links)
+            zf.writestr("index.html", f"<!doctype html><meta charset='utf-8'><title>Juscite Portable Export</title><h1>离线迁移索引</h1><ul>{links_html}</ul>".encode("utf-8"))
+        os.replace(temp, final)
+        return {"ok": True, "version": 3, "archive": str(final), "manifest": manifest, "missing": missing}
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+
+
+def portable_prepare(request):
+    """P12-W15 (A0562): Read-only validation of V2/V3 portable ZIP package."""
+    zip_path = Path(request["zipPath"])
+    if not zip_path.is_file():
+        fail("portable_archive_missing", "找不到指定的迁移包 ZIP")
+    existing = request.get("existing") or {}
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        seen = set()
+        for info in zf.infolist():
+            norm = _portable_safe_rel(info.filename)
+            if norm in seen:
+                fail("duplicate_zip_member", "迁移包包含重复成员：" + norm)
+            seen.add(norm)
+        if "manifest.json" not in seen:
+            fail("portable_manifest_missing", "迁移包缺少 manifest.json")
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        version = manifest.get("version")
+        if version not in (2, 3):
+            fail("portable_version_unsupported", "不支持的迁移包版本：" + str(version))
+        compat_mode = "v2_compat" if version == 2 else "v3_native"
+        missing_v3_fields = []
+        if version == 2:
+            for field in ("structuralSets", "pathTree", "relations", "actionTrail"):
+                if field not in manifest:
+                    missing_v3_fields.append(field)
+
+        entities = manifest.get("entities") or manifest.get("documents") or []
+        entity_ids = {str(e.get("id") or e.get("stableId") or "") for e in entities}
+        missing = []
+        conflicts = []
+        mapping = []
+        for ent in entities:
+            eid = str(ent.get("id") or ent.get("stableId") or "")
+            rev = ent.get("revision", 1)
+            arc = ent.get("bytesPath")
+            digest = ent.get("sha256")
+            is_missing = bool(ent.get("missing"))
+            if arc:
+                safe_arc = _portable_safe_rel(arc)
+                if safe_arc not in seen:
+                    is_missing = True
+                    missing.append({"id": eid, "revision": rev, "bytesPath": safe_arc, "reason": "missing_history_bytes"})
+                else:
+                    raw = zf.read(safe_arc)
+                    calc = hashlib.sha256(raw).hexdigest()
+                    if digest and calc != digest:
+                        fail("portable_digest_mismatch", f"成员 {safe_arc} SHA-256 校验失败")
+                    digest = calc
+            elif is_missing:
+                missing.append({"id": eid, "revision": rev, "bytesPath": None, "reason": "missing_history_bytes"})
+
+            action = "create"
+            prev = existing.get(eid)
+            if prev is not None:
+                prev_hash = prev.get("sha256")
+                if prev_hash and digest and prev_hash == digest:
+                    action = "idempotent"
+                elif prev_hash and digest and prev_hash != digest:
+                    action = "conflict"
+                    conflicts.append({
+                        "id": eid,
+                        "existingRevision": prev.get("revision"),
+                        "incomingRevision": rev,
+                        "existingSha256": prev_hash,
+                        "incomingSha256": digest,
+                        "reason": "content_diverged",
+                    })
+                elif prev_hash is None and digest is None and prev.get("revision") == rev:
+                    action = "idempotent"
+            mapping.append({
+                "id": eid,
+                "kind": ent.get("kind") or "document",
+                "revision": rev,
+                "sha256": digest,
+                "bytesPath": arc,
+                "missing": is_missing,
+                "action": action,
+            })
+
+        relations = manifest.get("relations") or []
+        dangling_relations = []
+        for rel in relations:
+            src_id = str(rel.get("from") or rel.get("sourceId") or "")
+            dst_id = str(rel.get("to") or rel.get("targetId") or "")
+            if (src_id and src_id not in entity_ids) or (dst_id and dst_id not in entity_ids):
+                dangling_relations.append(rel)
+
+        action_trail = [dict(a, archiveOnly=True, replayAllowed=False) for a in (manifest.get("actionTrail") or [])]
+        return {
+            "ok": True,
+            "version": version,
+            "compatMode": compat_mode,
+            "missingV3Fields": missing_v3_fields,
+            "entities": entities,
+            "relations": relations,
+            "danglingRelations": dangling_relations,
+            "folders": manifest.get("folders") or [],
+            "pathTree": manifest.get("pathTree") or [],
+            "structuralSets": manifest.get("structuralSets") or [],
+            "agentConfig": _strip_sensitive(manifest.get("agentConfig") or {}),
+            "conversations": manifest.get("conversations") or [],
+            "actionTrail": action_trail,
+            "sidecar": manifest.get("sidecar") or {},
+            "conflicts": conflicts,
+            "missing": missing,
+            "mapping": mapping,
+            "hasOfflineIndex": "index.html" in seen,
+            "summary": {
+                "total": len(mapping),
+                "create": sum(1 for m in mapping if m["action"] == "create"),
+                "idempotent": sum(1 for m in mapping if m["action"] == "idempotent"),
+                "conflict": len(conflicts),
+                "missing": len(missing),
+                "danglingRelations": len(dangling_relations),
+                "actionTrailArchiveOnly": len(action_trail),
+            },
+        }
+
+
 def main():
     request = json.load(sys.stdin)
     operation = request["operation"]
-    stores = request["stores"]
+    stores = request.get("stores") or {}
+    if operation == "portable-export":
+        return portable_export(request)
+    if operation == "portable-prepare":
+        return portable_prepare(request)
     if operation == "export":
         return export_backup(stores, request["target"])
     if operation == "prepare":

@@ -105,6 +105,8 @@
     "backup-sync.js",
     "maintenance.js",
     "backup-worker.py",
+    "material-export.py",
+    "data-cleanup.js",
     "extract.mjs", "pdf-text-order.mjs", "tests/pdf-text-order.test.mjs", "tests/cases.json",
     "admission.js", "already-indexed.js",
     "research.js",

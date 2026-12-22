@@ -5962,3 +5962,12 @@ ead_file → tool_call 且路径本身不证明修改；plugins/dsh-engine/works
   - 参照 `openspec/specs/tagging/spec.md:7` 实现 `plugins/dsh-engine/cases/tagging.js`（`case`/`contact` 域）与 `plugins/dsh-engine/docs/tagging.js`（`document` 域，复用 `docs/index.js` 同库句柄）：选项一行一值存 `tag_def_values`（逗号/冒号/等号/emoji 原样保存）、同域异 `kind` 409、结构化 `{tagId,values}` 查询（多值 OR、标签间 OR/AND）、改名/退役先预览影响数再执行、孤值可见。
 - **接线与客户端**：`cases/index.js`、`cases/package.json`、`docs/index.js`（仅两行追加）、`docs/package.json`、`cases/client/cases-client-source.js`（追加 `MaterialsTab`/`VolumePanel`/`TagFilterBar`/`BundleMergeDialog` 并重建 `cases-client.js`）、`probes/absorb-P12.suite.mjs`。
 - 未验证边界：真实 Electron/EXE UI 打开与启停禁用、真实云盘 provider 接入、历史 9-slot concat / TSX CSS 挂载卸载夹具均 NOT_RUN。
+
+## P12-W15 材料 ZIP 导出、跨环境迁移包与按域数据清理（A0464 主项＋A0562/C016 并入＋C076/C103 负向验收，2026-12-23）
+- **OpenContracts**（**MIT**，`2-观察/OpenContracts/20261206_克隆/OpenContracts`）：`opencontractserver/tasks/export_tasks.py`（`finalize_export`/`package_annotated_docs`）仅作流式收尾/打包语义参考；本包以自有 Python 标准库 `zipfile` 与 Node 编写：
+  - `plugins/dsh-engine/workspace/material-export.py`（新建：流式 `ZIP_DEFLATED` 写盘、`manifest.json`、变更检出 `changed_during_export`、输出目录排除、必选失败默认不发布/`allowPartial=true` 产 `.PARTIAL.zip`）。
+  - `plugins/dsh-engine/workspace/backup-worker.py`（追加 `portable-export` V3 与 `portable-prepare` V2/V3 只读校验、重复成员/越界拒、`actionTrail` 只归档不回放、敏感键剥离、离线 `index.html`）。
+  - `plugins/dsh-engine/workspace/data-cleanup.js`（新建：四域白名单、无云账户删除/无 `SQL DROP`、预览→确认→备份验证→版本锁→取消活跃会话→按 owner 清理保共享附件→复核为空→失败回滚；仅全清完成且 `confirmFullClear===true` 才调用 `access.revokeAllSessions()`）。
+- **response-schema**（**AGPL-3.0**，仅引用行为、未复制源码）：目录保留与单件缺漏可见语义。
+- **自有接线与 UI**：`plugins/dsh-engine/workspace/backup.js`（增 `exportMaterials`/`portableExport`/`portableImportPreview`/`portableImportApply`/`cleanupPreview`/`cleanupExecute`/`listJobs` 与 7 条路由）、`plugins/dsh-engine/workspace/access.js`（增 `revokeAllSessions` 与受护 `POST /access/revoke-sessions`）、`plugins/dsh-engine/workspace/index.js`、`plugins/dsh-engine/workspace/package.json`、`plugins/dsh-engine/workspace/client/workspace-client.js`（`DataPortabilityCard`，无「全盘清理」/「删除云账户」按钮）与重建产物 `client/index.js`、`probes/absorb-P12.suite.mjs`（末尾追加 `P12-W15` 段）。
+- 未验证边界：真实 Electron/EXE 界面开关与插件启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、真实多机迁移大文件压测均照实记 `NOT_RUN`。

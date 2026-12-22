@@ -8871,3 +8871,317 @@ print('OK')
     rmSync(box, { recursive: true, force: true })
   }
 })
+
+section('P12-W15', '材料 ZIP 导出、跨环境迁移包与按域数据清理', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { createBackupService, runBackupWorker } = await import('../plugins/dsh-engine/workspace/backup.js')
+  const { createCleanupService } = await import('../plugins/dsh-engine/workspace/data-cleanup.js')
+  const { createAccessService } = await import('../plugins/dsh-engine/workspace/access.js')
+
+  const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace', toolOwner: 'juscite.bridge.juscite-workspace' })
+  try {
+    const work = join(rig.root, 'w15-fixtures')
+    const caseADir = join(work, 'case-a', '中文目录')
+    const caseBDir = join(work, 'case-b')
+    mkdirSync(caseADir, { recursive: true })
+    mkdirSync(caseBDir, { recursive: true })
+    const docA1 = join(caseADir, '合同.docx')
+    const docA2 = join(caseADir, '合同-r2.docx')
+    const docB1 = join(caseBDir, '合同.docx')
+    writeFileSync(docA1, Buffer.from('CASE_A_DOC_REV1_BYTES'))
+    writeFileSync(docA2, Buffer.from('CASE_A_DOC_REV2_BYTES'))
+    writeFileSync(docB1, Buffer.from('CASE_B_MUST_NOT_ENTER'))
+
+    const svc = createBackupService({ dataDir: join(rig.root, 'svc-a') })
+    const waitJob = async (id) => {
+      for (let i = 0; i < 60; i += 1) {
+        const j = svc.status(id).job
+        if (j.status !== 'running') return j
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      throw new Error('job timeout: ' + id)
+    }
+    const listZip = (zipPath) => {
+      const r = spawnSync('py', ['-X', 'utf8', '-c', 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n:z.read(n).decode("utf-8","replace") if n=="manifest.json" or n=="index.html" else z.read(n).hex() for n in z.namelist()}))', zipPath], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return JSON.parse(r.stdout)
+    }
+
+    // ===== 1) A0464 材料 ZIP 导出（同名不同ID、不同revision区分、另一案不入包、输出目录排除）=====
+    const exp1 = svc.exportMaterials({
+      archiveName: 'case-a-bundle',
+      items: [
+        { sourcePath: docA1, archivePath: '中文目录/合同.docx', materialId: 'mat-1', revision: 'r1', kind: 'original', caseId: 'case-a' },
+        { sourcePath: docA2, archivePath: '中文目录/合同.docx', materialId: 'mat-1', revision: 'r2', kind: 'derived', caseId: 'case-a' },
+        { sourcePath: docA2, archivePath: '中文目录/合同.docx', materialId: 'mat-2', revision: 'r1', kind: 'original', caseId: 'case-a' },
+      ],
+    })
+    const j1 = await waitJob(exp1.job)
+    assert.equal(j1.status, 'completed', JSON.stringify(j1))
+    assert.equal(j1.result.status, 'complete')
+    assert.ok(existsSync(j1.result.archive))
+    const zip1 = listZip(j1.result.archive)
+    const manifest1 = JSON.parse(zip1['manifest.json'])
+    assert.equal(manifest1.status, 'complete')
+    assert.equal(manifest1.okCount, 3)
+    const distinctPaths = new Set(manifest1.items.map((x) => x.archivePath))
+    assert.equal(distinctPaths.size, 3, '同名不同 ID / 不同 revision 必须区分不覆盖')
+    assert.ok(!Object.values(zip1).some((v) => String(v).includes(Buffer.from('CASE_B_MUST_NOT_ENTER').toString('hex'))), '另一案不得入包')
+    // A0464：输出目录内的文件必须被跳过、禁止递归打入自身输出 ZIP
+    const selfOutDir = join(work, 'self-out-dir')
+    mkdirSync(selfOutDir, { recursive: true })
+    const selfInsideFile = join(selfOutDir, 'inside-output.txt')
+    writeFileSync(selfInsideFile, 'MUST_NOT_RECURSE_INTO_ZIP', 'utf8')
+    const selfRes = await runBackupWorker({
+      operation: 'material-export',
+      outDir: selfOutDir,
+      archiveName: 'no-recurse',
+      allowPartial: false,
+      items: [
+        { sourcePath: docA1, archivePath: 'ok.docx', materialId: 'mat-ok', revision: 'r1', kind: 'original', caseId: 'case-a' },
+        { sourcePath: selfInsideFile, archivePath: 'inside-output.txt', materialId: 'mat-self', revision: 'r1', kind: 'original', caseId: 'case-a' },
+      ],
+    }, { scriptPath: join(rig.repo, 'plugins/dsh-engine/workspace/material-export.py') })
+    assert.equal(selfRes.ok, true)
+    assert.equal(selfRes.status, 'complete')
+    const selfItem = selfRes.items.find((x) => x.materialId === 'mat-self')
+    assert.equal(selfItem?.status, 'skipped', '输出目录内文件必须标记 skipped')
+    assert.equal(selfItem?.reason, 'output_dir_excluded', '跳过原因必须为 output_dir_excluded')
+    const selfZip = listZip(selfRes.archive)
+    assert.ok(!Object.keys(selfZip).includes('inside-output.txt'), 'ZIP 内不得包含输出目录自身文件')
+    // scenarios #2：真实运行中的 material-export.py 子进程中途取消，不留 .zip/.part 半成品
+    const bigSrc = join(work, 'big-cancel.bin')
+    const bigChunk = Buffer.alloc(1024 * 1024, 0x41)
+    const { openSync, writeSync, closeSync } = await import('node:fs')
+    const fd = openSync(bigSrc, 'w')
+    try { for (let i = 0; i < 40; i += 1) writeSync(fd, bigChunk) } finally { closeSync(fd) }
+    const cancelExp = svc.exportMaterials({
+      archiveName: 'cancel-me',
+      items: [
+        { sourcePath: bigSrc, archivePath: 'big1.bin', materialId: 'mc1', revision: 'r1' },
+        { sourcePath: bigSrc, archivePath: 'big2.bin', materialId: 'mc2', revision: 'r1' },
+        { sourcePath: bigSrc, archivePath: 'big3.bin', materialId: 'mc3', revision: 'r1' },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    svc.cancel(cancelExp.job)
+    const jCancel = await waitJob(cancelExp.job)
+    assert.equal(jCancel.status, 'cancelled', '取消导出后作业状态必须为 cancelled')
+    assert.equal(readdirSync(cancelExp.target).filter((f) => f.endsWith('.zip') || f.endsWith('.part')).length, 0, '取消导出后不得残留 .zip 或 .part 半成品')
+    console.log('[P12-W15] 1) A0464 complete ZIP export, output-dir exclusion & cancel PASS')
+
+    // ===== 2) 必选件读失败：完整包不发布；PARTIAL 明确标注且列缺件 =====
+    const missingSrc = join(work, 'missing.docx')
+    const failFull = svc.exportMaterials({
+      archiveName: 'should-not-publish',
+      allowPartial: false,
+      items: [
+        { sourcePath: docA1, archivePath: 'ok.docx', materialId: 'm1', revision: 'r1' },
+        { sourcePath: missingSrc, archivePath: 'missing.docx', materialId: 'm2', revision: 'r1', required: true },
+      ],
+    })
+    const jFail = await waitJob(failFull.job)
+    assert.equal(jFail.status, 'failed')
+    assert.equal(jFail.code, 'required_item_failed')
+    assert.equal(readdirSync(failFull.target).filter((f) => f.endsWith('.zip')).length, 0, '完整包不得发布')
+
+    const partialExp = svc.exportMaterials({
+      archiveName: 'case-a-missing',
+      allowPartial: true,
+      items: [
+        { sourcePath: docA1, archivePath: 'ok.docx', materialId: 'm1', revision: 'r1' },
+        { sourcePath: missingSrc, archivePath: 'missing.docx', materialId: 'm2', revision: 'r1', required: true },
+      ],
+    })
+    const jPartial = await waitJob(partialExp.job)
+    assert.equal(jPartial.status, 'PARTIAL')
+    assert.ok(jPartial.result.filename.includes('.PARTIAL.zip'), '文件名须带 .PARTIAL.zip')
+    const zipP = listZip(jPartial.result.archive)
+    const manP = JSON.parse(zipP['manifest.json'])
+    assert.equal(manP.status, 'PARTIAL')
+    assert.equal(manP.missing.length, 1)
+    assert.equal(manP.missing[0].materialId, 'm2')
+    console.log('[P12-W15] 2) A0464 fail-closed & PARTIAL export PASS')
+
+    // ===== 3) A0562 V3 portable-export → 空 dataDir prepare/apply → 幂等 → 冲突 =====
+    const v3Exp = svc.portableExport({
+      archiveName: 'mig-v3',
+      scope: { cases: true, documents: true, knowledge: true, conversations: true },
+      entities: [
+        { id: 'case-1', kind: 'case', title: '案件一', revision: 1 },
+        { id: 'doc-1', kind: 'document', title: '文书一', revision: 2, sourcePath: docA1, bytesPath: 'docs/doc-1.docx' },
+        { id: 'doc-missing-hist', kind: 'document', title: '缺历史文书', revision: 1, bytesPath: 'docs/gone.docx' },
+      ],
+      relations: [{ from: 'case-1', to: 'doc-1', type: 'contains' }, { from: 'case-1', to: 'no-target', type: 'dangling' }],
+      folders: [{ id: 'f1', name: 'evidence' }],
+      pathTree: [{ path: 'evidence/doc-1.docx', entityId: 'doc-1' }],
+      structuralSets: [{ id: 'ss1', label: '合同条款' }],
+      agentConfig: { model: 'synth', apiKey: 'MUST_BE_STRIPPED', token: 'STRIP_TOO' },
+      conversations: [{ id: 'conv-1', messages: [{ id: 'msg-1', text: '合成消息' }] }],
+      actionTrail: [{ id: 'act-1', action: 'delete_all' }],
+      sidecar: { unmappedField: 'kept' },
+    })
+    const jV3 = await waitJob(v3Exp.job)
+    assert.equal(jV3.status, 'completed', JSON.stringify(jV3))
+    assert.equal(jV3.result.manifest.version, 3)
+    assert.equal(jV3.result.manifest.agentConfig.apiKey, undefined, '凭据不得进入迁移包')
+    assert.equal(jV3.result.manifest.agentConfig.token, undefined)
+    assert.equal(jV3.result.manifest.actionTrail[0].replayAllowed, false)
+    assert.equal(jV3.result.missing.length, 1)
+
+    const targetSvc = createBackupService({ dataDir: join(rig.root, 'svc-empty') })
+    const prep1 = await targetSvc.portableImportPreview(jV3.result.archive)
+    assert.equal(prep1.version, 3)
+    assert.equal(prep1.compatMode, 'v3_native')
+    assert.equal(prep1.hasOfflineIndex, true)
+    assert.equal(prep1.danglingRelations.length, 1)
+    assert.equal(prep1.missing.length, 1)
+    const app1 = await targetSvc.portableImportApply(prep1.job)
+    assert.equal(app1.status, 'completed')
+    assert.equal(app1.replayedActions, 0, 'action_trail 禁止回放')
+    assert.equal(app1.actionTrailArchiveOnly, 1)
+
+    // 重复导入：完全幂等
+    const prep2 = await targetSvc.portableImportPreview(jV3.result.archive)
+    assert.equal(prep2.summary.idempotent, 3)
+    const app2 = await targetSvc.portableImportApply(prep2.job)
+    assert.equal(app2.done.length, 0)
+    assert.equal(app2.skipped.length, 3)
+
+    // 同 ID 异内容冲突：显式冲突且原 revision 不重置
+    const docA1Mut = join(work, 'doc-1-mut.docx')
+    writeFileSync(docA1Mut, Buffer.from('DIVERGED_CONTENT_FOR_CONFLICT'))
+    const v3Conflict = svc.portableExport({
+      archiveName: 'mig-v3-conflict',
+      entities: [{ id: 'doc-1', kind: 'document', title: '文书一改', revision: 9, sourcePath: docA1Mut, bytesPath: 'docs/doc-1.docx' }],
+    })
+    const jConf = await waitJob(v3Conflict.job)
+    const prepConf = await targetSvc.portableImportPreview(jConf.result.archive)
+    assert.equal(prepConf.summary.conflict, 1)
+    const appConf = await targetSvc.portableImportApply(prepConf.job)
+    assert.equal(appConf.conflicts.length, 1)
+    assert.equal(targetSvc.portableState().entities['doc-1'].revision, 2, '原 revision 不得被重置')
+
+    // V2 兼容夹具 + 重复成员/越界拒绝
+    const v2Zip = join(work, 'legacy-v2.zip')
+    const dupZip = join(work, 'dup-bad.zip')
+    const travZip = join(work, 'trav-bad.zip')
+    const pyMk = spawnSync('py', ['-X', 'utf8', '-c', `
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as z:
+    z.writestr('manifest.json', json.dumps({'version': 2, 'entities': [{'id': 'v2-doc', 'revision': 1}]}))
+with zipfile.ZipFile(sys.argv[2], 'w') as z:
+    z.writestr('manifest.json', json.dumps({'version': 3, 'entities': []}))
+    z.writestr('a.txt', '1')
+    z.writestr('a.txt', '2')
+with zipfile.ZipFile(sys.argv[3], 'w') as z:
+    z.writestr('manifest.json', json.dumps({'version': 3, 'entities': []}))
+    z.writestr('../escape.txt', 'bad')
+`, v2Zip, dupZip, travZip], { encoding: 'utf8' })
+    assert.equal(pyMk.status, 0, pyMk.stderr)
+    const prepV2 = await targetSvc.portableImportPreview(v2Zip)
+    assert.equal(prepV2.compatMode, 'v2_compat')
+    assert.ok(prepV2.missingV3Fields.includes('structuralSets'))
+    await assert.rejects(() => targetSvc.portableImportPreview(dupZip), /重复成员/)
+    await assert.rejects(() => targetSvc.portableImportPreview(travZip), /越界路径/)
+    console.log('[P12-W15] 3) A0562 V3/V2 portable prepare/apply/conflict/security PASS')
+
+    // ===== 4) C016/C076/C103 按域清理、共享附件保留、锁失败回滚与全清撤销旧会话 =====
+    const memStore = {
+      conversations: { rows: ['c1', 'c2'], rev: 1 },
+      cases: { rows: ['case-x'], shared: ['shared-att-1'], rev: 3 },
+      rolledBack: false,
+    }
+    const accessSvc = createAccessService({ dataDir: join(rig.root, 'acc-w15') })
+    const setupRes = await accessSvc.handle(new Request('http://127.0.0.1/api/juscite-workspace/access/setup', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'owner1', password: 'StrongPassword123!', confirmPassword: 'StrongPassword123!' }),
+    }))
+    assert.equal(setupRes.status, 200)
+    const setCookie = setupRes.headers.get('set-cookie').split(';')[0]
+    assert.equal((await accessSvc.authorizeRequest(new Request('http://127.0.0.1/x', { headers: { cookie: setCookie } }))).ok, true)
+
+    let simulateLock = true
+    const cleanup = createCleanupService({
+      dataDir: rig.root,
+      access: accessSvc,
+      owners: {
+        conversations: {
+          preview: () => ({ count: memStore.conversations.rows.length, maxRevision: memStore.conversations.rev, attachments: 1, sharedAttachments: 0, indexes: 1 }),
+          snapshot: () => ({ rows: [...memStore.conversations.rows] }),
+          clear: () => { memStore.conversations.rows = []; return { ok: true, done: ['clear_records', 'clear_indexes'], removedAttachments: 1 } },
+          verifyEmpty: () => ({ ok: memStore.conversations.rows.length === 0 }),
+          rollback: ({ snapshot }) => { memStore.conversations.rows = snapshot.rows },
+        },
+        'cases-projects': {
+          preview: () => ({ count: memStore.cases.rows.length, maxRevision: memStore.cases.rev, attachments: 1, sharedAttachments: 1, indexes: 1 }),
+          snapshot: () => ({ rows: [...memStore.cases.rows], shared: [...memStore.cases.shared] }),
+          clear: () => {
+            if (simulateLock) throw Object.assign(new Error('file locked'), { code: 'EBUSY' })
+            memStore.cases.rows = []
+            return { ok: true, done: ['clear_records', 'clear_indexes'], preservedSharedAttachments: 1, removedAttachments: 0 }
+          },
+          verifyEmpty: () => ({ ok: memStore.cases.rows.length === 0 }),
+          rollback: ({ snapshot }) => { memStore.cases.rows = snapshot.rows; memStore.cases.shared = snapshot.shared; memStore.rolledBack = true },
+        },
+      },
+    })
+    await assert.rejects(() => cleanup.preview(['*']), /不支持的数据清理域/)
+    await assert.rejects(() => cleanup.preview(['../outside']), /不支持的数据清理域/)
+    const prev = await cleanup.preview(['conversations', 'cases-projects'])
+    assert.equal(prev.cloudAccountDeletion, false)
+    assert.ok(prev.excluded.includes('credentials'))
+
+    // 文件锁失败 → 停止并回滚，旧会话仍未撤销
+    const lockFail = await cleanup.execute({ domains: ['cases-projects'], confirm: true, verifyBackup: async () => ({ ok: true, archive: 'snap.zip' }) })
+    assert.equal(lockFail.ok, false)
+    assert.equal(lockFail.code, 'EBUSY')
+    assert.equal(lockFail.results[0].rolledBack, true)
+    assert.equal(memStore.rolledBack, true)
+    assert.equal(lockFail.sessionsRevoked, false)
+
+    // 取消不删数据
+    const ac = new AbortController(); ac.abort()
+    const cancelled = await cleanup.executeDomain('conversations', { confirm: true, signal: ac.signal })
+    assert.equal(cancelled.status, 'cancelled')
+    assert.equal(memStore.conversations.rows.length, 2)
+
+    // 仅清理所选域且全清后旧会话全部失效、访问保护仍保持启用
+    simulateLock = false
+    const full = await cleanup.execute({
+      domains: ['conversations', 'cases-projects'],
+      confirm: true,
+      confirmFullClear: true,
+      verifyBackup: async () => ({ ok: true, archive: 'snap.zip' }),
+    })
+    assert.equal(full.ok, true)
+    assert.equal(full.sessionsRevoked, true)
+    assert.equal(full.cloudAccountDeletion, false)
+    assert.deepEqual(memStore.cases.shared, ['shared-att-1'], '共享物理原件必须保留')
+    const afterAuth = await accessSvc.authorizeRequest(new Request('http://127.0.0.1/x', { headers: { cookie: setCookie } }))
+    assert.equal(afterAuth.ok, false, '全清后旧会话必须失效')
+    assert.equal(afterAuth.status, 401)
+    await accessSvc.close()
+    console.log('[P12-W15] 4) C016/C076/C103 cleanup, lock rollback, shared keep, session revoke PASS')
+
+    // ===== 5) 路由与重启恢复作业列表 + 客户端构建锚点 =====
+    const httpPreview = await rig.api('/cleanup/preview', { domains: ['conversations'] })
+    assert.equal(httpPreview.ok, true)
+    assert.equal(httpPreview.cloudAccountDeletion, false)
+    assert.ok(svc.listJobs().jobs.length >= 4, '作业列表重开可用')
+    const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const wsBundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8'))
+    assert.ok(wsBundle.includes('data-p12-w15-portability'))
+    assert.ok(wsBundle.includes('export/materials'))
+    assert.ok(wsBundle.includes('cleanup/preview'))
+    assert.ok(!wsBundle.includes('删除云账户'), '不得存在云账户删除入口')
+    console.log('[P12-W15] 5) routes, job persistence & UI bundle anchors PASS')
+    console.log('P12-W15 ALL PASS')
+  } finally {
+    await rig.close()
+  }
+})

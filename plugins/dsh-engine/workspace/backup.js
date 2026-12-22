@@ -4,13 +4,14 @@ import { createMaintenanceService } from './maintenance.js'
 import { statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WORKER = fileURLToPath(new URL('./backup-worker.py', import.meta.url))
+const MATERIAL_EXPORT_WORKER = fileURLToPath(new URL('./material-export.py', import.meta.url))
 const errorOf = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
 
 const credentialField = name => /(?:apikey|password|passwd|secret|token|authorization|credential|credentials|cookie|cookies|privatekey|keychain)$/i.test(name.replace(/[^a-z0-9]/gi, ''))
@@ -313,11 +314,11 @@ function pythonCommand(python) {
   return { command: process.platform === 'win32' ? 'py' : 'python3', prefix: process.platform === 'win32' ? ['-3'] : [] }
 }
 
-export function runBackupWorker(request, { python, onChild } = {}) {
+export function runBackupWorker(request, { python, onChild, scriptPath = WORKER } = {}) {
   const interpreter = pythonCommand(python)
   const inherited = new Set(['systemroot', 'windir', 'temp', 'tmp', 'path', 'pathext', 'localappdata', 'programfiles', 'programfiles(x86)', 'comspec'])
   return new Promise((resolveResult, reject) => {
-    const child = spawn(interpreter.command, [...interpreter.prefix, WORKER], {
+    const child = spawn(interpreter.command, [...interpreter.prefix, scriptPath], {
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => inherited.has(key.toLowerCase()))), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
     })
@@ -342,10 +343,23 @@ export function runBackupWorker(request, { python, onChild } = {}) {
   })
 }
 
-export function createBackupService({ dataDir, documentsDir, python, stores = backupStores(dataDir), manifestPath, requestOwner }) {
+export function createBackupService({ dataDir, documentsDir, python, stores = backupStores(dataDir), manifestPath, requestOwner, cleanup = null, portableOwners = null }) {
   const stateDir = join(dataDir, 'backup-jobs')
   const rollbackDirectory = join(dataDir, 'rollback-points')
+  const exportsDir = join(dataDir, 'material-exports')
+  const portableStatePath = join(dataDir, 'portable-state.json')
   const live = new Map()
+  const readPortableState = () => {
+    if (!existsSync(portableStatePath)) return { version: 3, entities: {}, conflicts: [], relations: [], folders: [], pathTree: [], structuralSets: [], conversations: [], actionTrail: [], missing: [], sidecar: {} }
+    try { return JSON.parse(readFileSync(portableStatePath, 'utf8')) } catch { return { version: 3, entities: {}, conflicts: [], relations: [], folders: [], pathTree: [], structuralSets: [], conversations: [], actionTrail: [], missing: [], sidecar: {} } }
+  }
+  const savePortableState = state => {
+    mkdirSync(dataDir, { recursive: true })
+    const tmp = portableStatePath + '.' + randomUUID() + '.tmp'
+    writeFileSync(tmp, JSON.stringify(state, null, 2), { encoding: 'utf8', mode: 0o600 })
+    renameSync(tmp, portableStatePath)
+    return state
+  }
   const exitFile = join(stateDir,'exit.json')
   const settings = () => existsSync(exitFile) ? JSON.parse(readFileSync(exitFile,'utf8')) : {enabled:false}
   const save = value => {
@@ -427,6 +441,215 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
           new Promise(resolve => { timer=setTimeout(() => resolve({waited:false}),timeoutMs) }),
         ])
       } finally { clearTimeout(timer) }
+    },
+    exportMaterials(selection = {}, allowPartial = false) {
+      const items = Array.isArray(selection) ? selection : (Array.isArray(selection?.items) ? selection.items : [])
+      const partial = typeof selection === 'object' && selection !== null && !Array.isArray(selection)
+        ? Boolean(selection.allowPartial ?? allowPartial)
+        : Boolean(allowPartial)
+      const archiveName = (selection && !Array.isArray(selection) && selection.archiveName) || `materials-${new Date().toISOString().replace(/[:.]/g, '-')}`
+      const id = `backup_${randomUUID()}`
+      const outDir = join(exportsDir, id)
+      mkdirSync(outDir, { recursive: true })
+      const job = { id, operation: 'material-export', status: 'running', target: outDir, allowPartial: partial, startedAt: new Date().toISOString() }
+      persist(job)
+      const holder = { child: null, job, done: null, exited: Promise.resolve() }
+      live.set(id, holder)
+      holder.done = Promise.resolve().then(async () => {
+        if (job.status === 'cancelled') throw errorOf('backup_cancelled', '材料导出已取消。')
+        return runBackupWorker({ operation: 'material-export', items, outDir, archiveName, allowPartial: partial }, {
+          python,
+          scriptPath: MATERIAL_EXPORT_WORKER,
+          onChild: child => {
+            holder.child = child
+            holder.exited = new Promise(resolveExit => child.once('close', resolveExit))
+          },
+        })
+      }).then(result => {
+        Object.assign(job, { status: result.status === 'PARTIAL' ? 'PARTIAL' : 'completed', result })
+      }, error => {
+        Object.assign(job, { status: job.status === 'cancelled' ? 'cancelled' : 'failed', error: error.message, code: error.code })
+      }).finally(() => {
+        job.finishedAt = new Date().toISOString()
+        live.delete(id)
+        if (job.status !== 'completed' && job.status !== 'PARTIAL') {
+          try {
+            for (const entry of readdirSync(outDir)) if (entry.endsWith('.part')) rmSync(join(outDir, entry), { force: true })
+          } catch {}
+        }
+        persist(job)
+      })
+      return { ok: true, job: id, target: outDir, allowPartial: partial }
+    },
+    portableExport(params = {}) {
+      const id = `backup_${randomUUID()}`
+      const outDir = params.outDir && isAbsolute(params.outDir) ? params.outDir : join(exportsDir, id)
+      mkdirSync(outDir, { recursive: true })
+      const job = { id, operation: 'portable-export', status: 'running', target: outDir, startedAt: new Date().toISOString() }
+      persist(job)
+      const holder = { child: null, job, done: null, exited: Promise.resolve() }
+      live.set(id, holder)
+      holder.done = Promise.resolve().then(() => runBackupWorker({
+        operation: 'portable-export',
+        scope: params.scope || { cases: true, documents: true, knowledge: true, conversations: true },
+        outDir,
+        archiveName: params.archiveName || `portable-v3-${id.slice(-8)}`,
+        entities: params.entities || [],
+        relations: params.relations || [],
+        folders: params.folders || [],
+        pathTree: params.pathTree || [],
+        structuralSets: params.structuralSets || [],
+        conversations: params.conversations || [],
+        actionTrail: params.actionTrail || [],
+        agentConfig: params.agentConfig || {},
+        sidecar: params.sidecar || {},
+      }, {
+        python,
+        onChild: child => {
+          holder.child = child
+          holder.exited = new Promise(resolveExit => child.once('close', resolveExit))
+        },
+      })).then(result => {
+        Object.assign(job, { status: 'completed', result })
+      }, error => {
+        Object.assign(job, { status: job.status === 'cancelled' ? 'cancelled' : 'failed', error: error.message, code: error.code })
+      }).finally(() => {
+        job.finishedAt = new Date().toISOString()
+        live.delete(id)
+        persist(job)
+      })
+      return { ok: true, job: id, target: outDir }
+    },
+    async portableImportPreview(zipPath) {
+      const pathStr = typeof zipPath === 'string' ? zipPath : zipPath?.zipPath
+      if (!pathStr || !isAbsolute(pathStr) || !existsSync(pathStr)) {
+        throw errorOf('portable_archive_missing', '请选择存在的迁移包 ZIP 文件。', 400)
+      }
+      const existing = readPortableState().entities
+      const result = await runBackupWorker({ operation: 'portable-prepare', zipPath: pathStr, existing }, { python })
+      const id = `backup_${randomUUID()}`
+      const job = { id, operation: 'portable-prepare', status: 'prepared', zipPath: pathStr, result, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() }
+      persist(job)
+      return { ok: true, job: id, ...result }
+    },
+    async portableImportApply(jobId, opts = {}) {
+      const targetId = typeof jobId === 'string' ? jobId : jobId?.jobId || jobId?.job
+      const failAt = typeof jobId === 'object' && jobId !== null ? (jobId.failAt ?? opts.failAt) : opts.failAt
+      const loaded = this.status(targetId).job
+      if (loaded.operation !== 'portable-prepare' || !loaded.result?.ok) {
+        throw errorOf('portable_plan_invalid', '迁移预览已失效，请重新执行 prepare。', 400)
+      }
+      const state = readPortableState()
+      const preview = loaded.result
+      const done = []
+      const skipped = []
+      const conflicts = []
+      const failed = []
+      const missing = []
+      for (const mapItem of preview.mapping || []) {
+        const eid = mapItem.id
+        if (failAt && eid === failAt) {
+          failed.push({ id: eid, error: 'apply_write_failed' })
+          continue
+        }
+        const sourceEnt = (preview.entities || []).find(e => String(e.id || e.stableId || '') === eid) || mapItem
+        if (mapItem.missing) {
+          missing.push({ id: eid, revision: mapItem.revision, reason: 'missing_history_bytes' })
+        }
+        const prev = state.entities[eid]
+        if (prev) {
+          const sameHash = prev.sha256 && mapItem.sha256 && prev.sha256 === mapItem.sha256
+          const sameNoBytes = !prev.sha256 && !mapItem.sha256 && prev.revision === mapItem.revision
+          if (sameHash || sameNoBytes) {
+            skipped.push({ id: eid, reason: 'idempotent' })
+            continue
+          }
+          const conflictRec = {
+            id: eid,
+            existingRevision: prev.revision,
+            incomingRevision: mapItem.revision,
+            existingSha256: prev.sha256 || null,
+            incomingSha256: mapItem.sha256 || null,
+            conflictRevision: `${mapItem.revision}-conflict`,
+            recordedAt: new Date().toISOString(),
+          }
+          state.conflicts.push(conflictRec)
+          conflicts.push(conflictRec)
+          continue
+        }
+        const record = { ...sourceEnt, id: eid, revision: mapItem.revision, sha256: mapItem.sha256 ?? null, missing: Boolean(mapItem.missing), importedAt: new Date().toISOString() }
+        if (portableOwners && typeof portableOwners.applyEntity === 'function') {
+          try {
+            await portableOwners.applyEntity(record)
+          } catch (err) {
+            failed.push({ id: eid, error: err?.code || 'owner_write_failed', message: err instanceof Error ? err.message : String(err) })
+            continue
+          }
+        }
+        state.entities[eid] = record
+        done.push(eid)
+      }
+      // 关系/目录/结构集/对话与只读 action_trail（禁止自动回放）去重并入
+      const mergeUnique = (arr, incoming, keyFn) => {
+        const seen = new Set(arr.map(keyFn))
+        for (const item of incoming || []) {
+          const k = keyFn(item)
+          if (!seen.has(k)) { arr.push(item); seen.add(k) }
+        }
+      }
+      mergeUnique(state.relations, preview.relations, r => JSON.stringify([r.from || r.sourceId, r.to || r.targetId, r.type || '']))
+      mergeUnique(state.folders, preview.folders, f => JSON.stringify(f.id || f.path || f))
+      mergeUnique(state.pathTree, preview.pathTree, p => JSON.stringify(p))
+      mergeUnique(state.structuralSets, preview.structuralSets, s => JSON.stringify(s.id || s))
+      mergeUnique(state.conversations, preview.conversations, c => JSON.stringify(c.id || c))
+      mergeUnique(state.actionTrail, (preview.actionTrail || []).map(a => ({ ...a, archiveOnly: true, replayAllowed: false })), a => JSON.stringify(a.id || a))
+      state.missing = missing
+      state.sidecar = { ...(state.sidecar || {}), ...(preview.sidecar || {}) }
+      state.compatMode = preview.compatMode
+      state.missingV3Fields = preview.missingV3Fields || []
+      savePortableState(state)
+      const applyStatus = failed.length > 0 ? 'PARTIAL' : 'completed'
+      const result = {
+        ok: failed.length === 0,
+        status: applyStatus,
+        compatMode: preview.compatMode,
+        missingV3Fields: preview.missingV3Fields || [],
+        done,
+        skipped,
+        conflicts,
+        failed,
+        missing,
+        replayedActions: 0,
+        actionTrailArchiveOnly: (preview.actionTrail || []).length,
+      }
+      const applyJob = { id: `backup_${randomUUID()}`, operation: 'portable-apply', sourceJob: targetId, status: applyStatus, result, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() }
+      persist(applyJob)
+      return { ...result, job: applyJob.id }
+    },
+    portableState() {
+      return readPortableState()
+    },
+    cleanupPreview(domains) {
+      if (!cleanup || typeof cleanup.preview !== 'function') throw errorOf('cleanup_unavailable', '数据清理服务未接线。', 503)
+      return cleanup.preview(domains)
+    },
+    cleanupExecute(params = {}) {
+      if (!cleanup || typeof cleanup.execute !== 'function') throw errorOf('cleanup_unavailable', '数据清理服务未接线。', 503)
+      return cleanup.execute(params)
+    },
+    listJobs() {
+      if (!existsSync(stateDir)) return { ok: true, jobs: [] }
+      const jobs = []
+      for (const name of readdirSync(stateDir)) {
+        if (!/^backup_[a-f0-9-]{36}\.json$/.test(name)) continue
+        try {
+          const job = JSON.parse(readFileSync(join(stateDir, name), 'utf8'))
+          if (job.status === 'running' && !live.has(job.id)) job.status = 'interrupted'
+          jobs.push(job)
+        } catch {}
+      }
+      jobs.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
+      return { ok: true, jobs }
     },
     export(params = {}, owner) {
       if (params.outputDirectory !== undefined && (typeof params.outputDirectory !== 'string' || !isAbsolute(params.outputDirectory))) {
@@ -548,4 +771,25 @@ export function mountBackupRoutes(ctx, options = {}) {
     route('sync/'+action,['POST'],async (_,r) => getSync().run(action,await r.json()),true)
   route('maintenance',['GET'],() => maintenance.getDiskUsage(),true)
   route('maintenance/clean',['POST'],async (_,r) => maintenance.cleanCache((await r.json()).id),true)
+  const directRoute = (absSuffix, methods, handler, defaultStatus = 200) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-workspace/${absSuffix}`, methods, requestBody: 'buffered',
+    async fetch(request) {
+      try {
+        const result = await handler(getService(), request)
+        return Response.json(result, { status: result?.ok === false ? (result.statusCode || 400) : defaultStatus })
+      } catch (error) {
+        return Response.json({ ok: false, error: error.message, code: error.code || 'invalid_request' }, { status: error.status || 400 })
+      }
+    },
+  }), `juscite-workspace: ${absSuffix}`)
+  directRoute('export/materials', ['POST'], async (s, r) => s.exportMaterials(await r.json()), 202)
+  directRoute('export/portable', ['POST'], async (s, r) => s.portableExport(await r.json()), 202)
+  directRoute('import/portable/prepare', ['POST'], async (s, r) => s.portableImportPreview(await r.json()), 200)
+  directRoute('import/portable/apply', ['POST'], async (s, r) => s.portableImportApply(await r.json()), 200)
+  directRoute('cleanup/preview', ['POST'], async (s, r) => s.cleanupPreview((await r.json().catch(() => ({}))).domains), 200)
+  directRoute('cleanup/execute', ['POST'], async (s, r) => s.cleanupExecute(await r.json()), 200)
+  directRoute('jobs', ['GET', 'HEAD'], (s, r) => {
+    const id = new URL(r.url).searchParams.get('id') || new URL(r.url).searchParams.get('job') || ''
+    return id ? s.status(id) : s.listJobs()
+  }, 200)
 }
