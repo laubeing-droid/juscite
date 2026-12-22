@@ -199,6 +199,8 @@
     "evidence-export.js",
     "upstream/jszip/LICENSE.markdown",
     "upstream/jszip/SOURCE.md",
+    "pptx.mjs",
+    "template-fields-safe.js",
     "client/src/report-html.tsx",
     "client/src/entry.tsx",
     "tsdown.config.ts"

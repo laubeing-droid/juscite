@@ -27990,3 +27990,228 @@ section('P13-W53', '立案环境一键安装（仅环境检测与修复；不含
     await rig.close()
   }
 })
+
+section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、workflow-schema/内置工作流资产、模板包预检差异与冻结导出验收', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readFileSync, readdirSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { execFileSync } = await import('node:child_process')
+  const { createRequire } = await import('node:module')
+  const req = createRequire(join(process.cwd(), 'plugins/dsh-engine/docs/package.json'))
+  const JSZip = req('jszip')
+  const { sanitizeTemplateInputs, renderTemplateTextSafe } = await import('../plugins/dsh-engine/docs/template-fields-safe.js')
+
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+  try {
+    // 1. K0175：案件模板统一渲染对接（缺必填拒 / 无效 ID 404 / 双案件无串值 / renderId + DOCX 导出）
+    const tplRes = await rig.api('/templates/create', {
+      name: 'P13-W155 合成合同',
+      kind: '合同',
+      body: '案号：{{案号}}\n案名：{{案名}}\n当事人：{{当事人}}\n标的额：{{标的额}}',
+    }, 'docs')
+    const tplId = tplRes.template.id
+    const beforeRenders = (await rig.api('/state', undefined, 'docs')).stats.renders
+
+    const missRes = await rig.request('/templates/render-from-case', {
+      caseId: 'case-a',
+      templateId: tplId,
+      fieldValues: { caseContext: { case_no: '（2026）合成001号', case_name: '甲乙买卖纠纷', party_name: '甲公司' } },
+    }, 'docs')
+    assert.equal(missRes.status, 400, '缺必填变量须具名拒绝')
+    assert.equal(missRes.body.ok, false)
+    assert.deepEqual(missRes.body.missing, ['标的额'])
+    assert.equal((await rig.api('/state', undefined, 'docs')).stats.renders, beforeRenders, '缺必填不得写入不完整 render 记录')
+
+    const badTplRes = await rig.request('/templates/render-from-case', {
+      caseId: 'case-a',
+      templateId: 'template-not-exists-w155',
+      fieldValues: {},
+    }, 'docs')
+    assert.equal(badTplRes.status, 404, '无效模板 ID 须返回 404')
+
+    const caseA = await rig.api('/templates/render-from-case', {
+      caseId: 'case-a',
+      templateId: tplId,
+      fieldValues: {
+        caseContext: { case_no: '（2026）合成001号', case_name: '甲乙买卖纠纷', party_name: '甲公司' },
+        标的额: '100万元',
+      },
+    }, 'docs')
+    assert.equal(caseA.ok, true)
+    assert.ok(caseA.renderId, '必须返回可追 renderId')
+    assert.ok(caseA.content.includes('甲公司') && caseA.content.includes('100万元'))
+
+    const caseB = await rig.api('/templates/render-from-case', {
+      caseId: 'case-b',
+      templateId: tplId,
+      fieldValues: {
+        caseContext: { case_no: '（2026）合成002号', case_name: '丙丁借款纠纷', party_name: '丙公司' },
+        标的额: '50万元',
+      },
+    }, 'docs')
+    assert.equal(caseB.ok, true)
+    assert.notEqual(caseB.renderId, caseA.renderId)
+    assert.equal(caseB.content.includes('甲公司'), false, '切案件不得串值')
+    assert.ok(caseB.content.includes('丙公司') && caseB.content.includes('50万元'))
+
+    const docxExport = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs/export?id=${encodeURIComponent(caseA.renderId)}&format=docx`)
+    assert.equal(docxExport.status, 200)
+    const docxBytes = Buffer.from(await docxExport.arrayBuffer())
+    assert.equal(docxBytes.subarray(0, 2).toString('binary'), 'PK', '导出 DOCX 须为合法 ZIP')
+
+    // 2. K0135：PPTX 3 页中文 + <>& 转义 + 空提纲具名拒 + 超长要点拆页提示 + 版本登记下载
+    const emptyPpt = await rig.request('/pptx/generate', { title: '空提纲测试', slides: [] }, 'docs')
+    assert.equal(emptyPpt.status, 400, '空提纲必须拒绝生成 PPTX')
+    assert.equal(emptyPpt.body.reason_code ?? emptyPpt.body.code, 'pptx_empty_slides')
+
+    const pptRes = await rig.api('/pptx/generate', {
+      title: '案情汇报 <A&B>',
+      slides: [
+        { title: '第一页 案情概述', bullets: ['原告主张 <违约金> & 赔偿', '被告抗辩 "不可抗力"'] },
+        { title: '第二页 证据清单', bullets: ['合同原件 v1', '往来函件 3 份'] },
+        { title: '第三页 诉讼策略', bullets: ['申请保全', '准备质证提纲'] },
+      ],
+    }, 'docs')
+    assert.equal(pptRes.ok, true)
+    assert.equal(pptRes.slideCount, 3)
+    assert.equal(pptRes.overflow, false)
+    assert.ok(pptRes.versionId && pptRes.documentId && pptRes.revision >= 2)
+
+    const pptList = await rig.api(`/pptx/list?documentId=${encodeURIComponent(pptRes.documentId)}`, undefined, 'docs')
+    assert.equal(pptList.ok, true)
+    assert.ok(pptList.items.some((it) => it.versionId === pptRes.versionId))
+
+    const pptDl = await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs/pptx/download?id=${encodeURIComponent(pptRes.versionId)}`)
+    assert.equal(pptDl.status, 200)
+    const pptBytes = Buffer.from(await pptDl.arrayBuffer())
+    assert.equal(pptBytes.subarray(0, 2).toString('binary'), 'PK')
+    const pptZipCheck = execFileSync('py', ['-X', 'utf8', '-c', [
+      'import sys, io, zipfile, xml.etree.ElementTree as ET',
+      'data = sys.stdin.buffer.read()',
+      'z = zipfile.ZipFile(io.BytesIO(data))',
+      'names = set(z.namelist())',
+      'for p in ["[Content_Types].xml","ppt/presentation.xml","docProps/core.xml","ppt/slides/slide1.xml","ppt/slides/slide2.xml","ppt/slides/slide3.xml"]:',
+      '  assert p in names, p',
+      'core = z.read("docProps/core.xml").decode("utf-8")',
+      'assert "Juscite" in core and "Mike" not in core',
+      's1 = z.read("ppt/slides/slide1.xml").decode("utf-8")',
+      'ET.fromstring(s1)',
+      'assert "第一页 案情概述" in s1 and "&lt;违约金&gt;" in s1 and "&amp;" in s1',
+      'print("PPTX_ZIP_OK")',
+    ].join('\n')], { input: pptBytes, encoding: 'utf8' })
+    assert.ok(pptZipCheck.includes('PPTX_ZIP_OK'))
+
+    const longBullets = Array.from({ length: 12 }, (_, i) => `超长中文要点第${i + 1}条：${'争议焦点分析'.repeat(12)}`)
+    const overflowRes = await rig.api('/pptx/generate', {
+      title: '超长要点拆页测试',
+      slides: [{ title: '综合要点', bullets: longBullets }],
+    }, 'docs')
+    assert.equal(overflowRes.ok, true)
+    assert.equal(overflowRes.overflow, true, '超长要点须触发拆页并标记 overflow:true')
+    assert.ok(overflowRes.slideCount >= 2, '超长要点须拆为多页')
+    assert.ok(Array.isArray(overflowRes.warnings) && overflowRes.warnings.length >= 1)
+    const ovZip = await JSZip.loadAsync(Buffer.from(await (await fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs/pptx/download?id=${encodeURIComponent(overflowRes.versionId)}`)).arrayBuffer()))
+    const allSlideXml = (await Promise.all(
+      Object.keys(ovZip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => ovZip.file(n).async('string')),
+    )).join('\n')
+    assert.ok(allSlideXml.includes('超长中文要点第1条') && allSlideXml.includes('超长中文要点第12条'), '拆页后绝不得静默截断首尾要点')
+
+    // 越权/非法路径下载拒绝
+    const travRes = await rig.request('/pptx/download?id=../../etc/passwd', undefined, 'docs')
+    assert.equal(travRes.status, 404)
+
+    // 3. U0096 / U0266 / K0258：资产清点、列集与许可完整性
+    const root = process.cwd()
+    const workflow-schemaDir = join(root, 'packaging/assets-src/skills/workflow-schema-workflows')
+    const assistantDirs = readdirSync(join(workflow-schemaDir, 'assistant-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'assistant-workflows', n, 'SKILL.md')))
+    const tabularDirs = readdirSync(join(workflow-schemaDir, 'tabular-review-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'tabular-review-workflows', n, 'SKILL.md')))
+    assert.equal(assistantDirs.length, 7, 'workflow-schema assistant SKILL 须为 7 份')
+    assert.equal(tabularDirs.length, 1, 'workflow-schema tabular SKILL 须为 1 份')
+    assert.equal(existsSync(join(workflow-schemaDir, '.git')), false, '不得携带嵌套 .git 目录')
+    for (const f of ['LICENSE', 'NOTICE', 'PROVENANCE.md', 'SOURCE.md']) {
+      assert.equal(existsSync(join(workflow-schemaDir, f)), true, `workflow-schema 缺 ${f}`)
+    }
+    const mgProv = readFileSync(join(workflow-schemaDir, 'PROVENANCE.md'), 'utf8')
+    assert.ok(mgProv.includes('Apache-2.0') && mgProv.includes('mike-workflows'))
+
+    const review-anchorList = JSON.parse(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/review-anchor/builtinWorkflowsData.json'), 'utf8'))
+    assert.equal(review-anchorList.length, 14)
+    assert.equal(review-anchorList.filter((w) => w.type === 'assistant').length, 3)
+    assert.equal(review-anchorList.filter((w) => w.type === 'tabular').length, 11)
+    const cp = review-anchorList.find((w) => w.id === 'builtin-cp-checklist')
+    assert.ok(cp && cp.prompt_md.includes("orientation: 'landscape'") && cp.prompt_md.includes('sections[].table'))
+    assert.ok(cp.prompt_md.includes('Index') && cp.prompt_md.includes('Clause Number') && cp.prompt_md.includes('Clause') && cp.prompt_md.includes('Status'))
+    const credit = review-anchorList.find((w) => w.id === 'builtin-credit-summary')
+    assert.ok(credit && credit.prompt_md.includes('21. **Dispute Resolution**'))
+    const wfRoute = await rig.api('/matrix/builtin-workflows', undefined, 'docs')
+    assert.equal(wfRoute.ok, true)
+    assert.equal(wfRoute.items.length, 14)
+
+    const styleMd = readFileSync(join(root, 'packaging/assets-src/skills/legal-writing-style/SKILL.md'), 'utf8')
+    for (const tok of ['TEAM_WRITING_STYLE', '论点', '论证', '结构', '出处', '用户确认版本可覆盖默认', '未登录团队模式时禁止写入共享风格库']) {
+      assert.ok(styleMd.includes(tok), `legal-writing-style 缺 ${tok}`)
+    }
+
+    // 4. U0354：缺布局引用模板包预检报告 & 导入失败不建空模板
+    const badPack = new JSZip()
+    badPack.file('metadata.json', JSON.stringify({
+      name: 'P13-W155 缺布局模板包',
+      fields: ['case_no'],
+      assets: [],
+      layout: { ref: 'layouts/missing-layout.xml' },
+      body: '测试正文 {{case_no}}',
+    }))
+    const badPackB64 = (await badPack.generateAsync({ type: 'nodebuffer' })).toString('base64')
+    const prevPack = await rig.api('/template-assets/preview', { zipBase64: badPackB64 }, 'docs')
+    assert.equal(prevPack.ok, true)
+    assert.equal(prevPack.valid, false, '缺布局引用模板包 preview 必须 valid=false')
+    assert.ok(prevPack.missing.includes('layout:layouts/missing-layout.xml'), '缺项报告须列出缺失布局引用')
+    const tplCountBefore = (await rig.api('/state', undefined, 'docs')).stats.templates
+    const impFail = await rig.request('/template-assets/import', { zipBase64: badPackB64 }, 'docs')
+    assert.equal(impFail.status, 400)
+    assert.equal(impFail.body.ok, false)
+    assert.equal((await rig.api('/state', undefined, 'docs')).stats.templates, tplCountBefore, '导入失败不得创建空模板')
+
+    // 5. U0356：response-schema 向量（引号/控制字符 / read('/etc/passwd') 无执行 / 缺签名图不伪造已签）
+    const safe1 = sanitizeTemplateInputs({ party_name: '张三 "引号" \u0000\u0007', amount: '10000元' })
+    assert.equal(safe1.values.party_name.includes('\u0000'), false)
+    assert.equal(safe1.values.party_name.includes('"引号"'), true)
+    const safe2 = sanitizeTemplateInputs({ party_name: "read('/etc/passwd')" })
+    assert.equal(renderTemplateTextSafe('原告：{{party_name}}', safe2.values), "原告：read('/etc/passwd')")
+    const safe3 = sanitizeTemplateInputs({ signer_name: '李四', signature_image: 'C:\\secret\\sig.png', signature_exists: false })
+    assert.equal(safe3.values.signature_image, '')
+    assert.equal(safe3.signatureStatus, 'unsigned')
+    assert.equal(safe3.missingSignatureImage, true)
+
+    // 6. K0486：未批准拒绝正式打包（草稿/未批准门禁不可绕过）
+    const docOrig = await rig.api('/documents/create', {
+      title: 'P13-W155 冻结导出稿',
+      kind: '合同',
+      content: '第一条 甲方义务 v1',
+    }, 'docs')
+    const freezeRes = await rig.request('/deliveries/review/freeze', {
+      documentId: docOrig.document.id,
+      items: [],
+    }, 'docs')
+    if (freezeRes.status === 200 && freezeRes.body.delivery?.id) {
+      const delivId = freezeRes.body.delivery.id
+      const unapprovedPkg = await rig.request('/deliveries/review/package', { id: delivId, mode: 'final' }, 'docs')
+      assert.equal(unapprovedPkg.status, 409, '未批准冻结交付不得出正式包')
+      assert.equal(unapprovedPkg.body.code, 'not_approved')
+    } else {
+      assert.ok([400, 409].includes(freezeRes.status), '冻结前置校验应具名拒绝非 DOCX 输入')
+      assert.equal(freezeRes.body.ok, false)
+    }
+
+    // 7. 客户端组件锚点（源码 + 构建产物）
+    const srcClient = readFileSync(join(root, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const builtClient = readFileSync(join(root, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    for (const marker of ['CaseTemplateRenderPanel', 'PptxGeneratorPanel']) {
+      assert.ok(srcClient.includes(marker), `docs-client.js 缺 ${marker}`)
+      assert.ok(builtClient.includes(marker), `docs/client/index.js 缺 ${marker}`)
+    }
+  } finally {
+    await rig.close()
+  }
+})

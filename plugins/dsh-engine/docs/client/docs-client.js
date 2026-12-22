@@ -8852,7 +8852,62 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
           h('td', null, r.risk))))),
       takeaways.length > 0 && h('ul', { 'data-takeaways': '1' }, takeaways.map((t, i) => h('li', { key: i }, t))))
   }
-  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, apply(ctx) {
+  /* ── P13-W155（K0175/K0135）：案件模板生成入口与 PPTX 生成区 ── */
+  function CaseTemplateRenderPanel(props = {}) {
+    const { caseId = '', caseContext = {}, templates = [], onRender, onExport, busy = false, result = null, error = '' } = props
+    const [templateId, setTemplateId] = useState(templates[0]?.id || '')
+    const [values, setValues] = useState(() => ({
+      case_no: caseContext.case_no || '',
+      case_name: caseContext.case_name || '',
+      party_name: caseContext.party_name || '',
+    }))
+    const selected = templates.find((t) => t.id === templateId) || null
+    const placeholders = Array.isArray(selected?.placeholders) ? selected.placeholders : []
+    return h('section', { className: 'jd-w155-case-render', 'data-p13-w155-case-render': '1' },
+      h('h3', null, '案件模板生成'),
+      h('select', { 'aria-label': '选择文书模板', value: templateId, onChange: (e) => setTemplateId(e.target.value) },
+        h('option', { value: '' }, '请选择模板'),
+        templates.map((t) => h('option', { key: t.id, value: t.id }, t.name || t.id))),
+      placeholders.length > 0 && h('div', { className: 'jd-w155-vars' },
+        placeholders.map((k) => h('label', { key: k, style: { display: 'block', marginTop: 4 } },
+          h('span', null, `${k}：`),
+          h('input', {
+            'aria-label': k,
+            value: values[k] ?? '',
+            onChange: (e) => setValues((prev) => ({ ...prev, [k]: e.target.value })),
+          })))),
+      h('button', {
+        type: 'button',
+        disabled: busy || !templateId,
+        onClick: () => onRender?.({ caseId, templateId, fieldValues: { ...values, caseContext } }),
+      }, '确认变量并生成'),
+      result?.ok && h('div', { role: 'status' },
+        h('span', null, `已生成 renderId=${result.renderId} `),
+        h('button', { type: 'button', onClick: () => onExport?.(result.renderId, 'docx') }, '导出 DOCX')),
+      result && !result.ok && h('p', { role: 'alert' }, `缺必填变量：${(result.missing || []).join('、') || result.error}`),
+      error && h('p', { role: 'alert' }, error))
+  }
+  function PptxGeneratorPanel(props = {}) {
+    const { items = [], onGenerate, busy = false, result = null, error = '' } = props
+    const [title, setTitle] = useState('')
+    const [outline, setOutline] = useState('')
+    const empty = outline.trim() === ''
+    return h('section', { className: 'jd-w155-pptx', 'data-p13-w155-pptx': '1' },
+      h('h3', null, '演示文稿（PPTX）生成'),
+      h('input', { 'aria-label': '演示标题', placeholder: '输入演示文稿标题', value: title, onChange: (e) => setTitle(e.target.value) }),
+      h('textarea', { 'aria-label': '演示提纲', placeholder: '每页标题与要点（不能为空）', value: outline, onChange: (e) => setOutline(e.target.value) }),
+      h('button', {
+        type: 'button',
+        disabled: busy || empty,
+        onClick: () => onGenerate?.({ title, outline }),
+      }, '生成 PPTX'),
+      empty && h('p', { className: 'jd-muted' }, '提纲为空，已禁用生成。'),
+      result?.overflow && h('p', { role: 'status' }, `超长要点已自动拆页（${(result.warnings || []).length} 处提示），未截断。`),
+      error && h('p', { role: 'alert' }, error),
+      items.length > 0 && h('ul', null, items.map((item) => h('li', { key: item.id },
+        h('a', { href: item.downloadPath, download: item.filename }, `${item.title}（r${item.revision}）`)))))
+  }
+  export default { name: 'juscite-docs-client', inject: ['slots'], renderInterviewPanel, renderDraftsPanel, renderLabelManager, renderFolderTree, renderNamingPreview, renderTagRuleEditor, renderMaintenancePanel, classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS, DocAiPanel, RedactCopyPanel, renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, DraftJobsPanel, AiSessionResumePanel, renderElementPanel, renderStagingPanel, renderLanguageControl, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, officeKindOf, officeFileTypeOf, zipMagicOk, verifyFrozenLocator, buildChatAttachment, PPTX_METHOD_GUIDE, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, renderDeliveriesPanel, deliveryPane, renderSummaryPanel, renderWorkReportPanel, renderReportExportActions, ExportWordAction, ExportHtmlAction, buildReportHtml, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderLitigationPanel, renderSpecializedPanel, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiButler, renderStanceConfirmPanel, renderDeliverySetPanel, renderMemoView, renderVerifyReportView, renderInsightPanel, MatrixPage, renderRunSteps, renderAttempt, matrixStepStrict, MatrixReviewPage, ExtractsPage, renderFieldsetEditor, renderDatacellQueue, renderMatrixTable, renderColumnEditor, renderCellByDto, renderConceptColumnEditor, renderTypedCellInput, renderDecisionColumnPanel, renderExportButton, renderGenerateControls, pollMatrixStatus, renderChatPanel, matrixApplyPresetOnRename, presetForTitle, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, buildCaseNoteBody, saveAnswerToCaseNotes, CaseNoteDialog, renderTemplateTree, renderPlaceholderCatalog, renderSubtypePicker, SignaturesPanel, BatchDownloadPanel, SignaturesPage, RequestList, ParticipantEditor, SigningWorkflowPage, mountPdf, registerPdfPage, verifyPanel, selfSignPanel, PdfViewerPage, DOCX_READONLY_HINT, VIEW_META, SignaturesView, renderTransferAction, renderTemplateAssetPanel, renderBuiltinWorkflowPicker, renderWorkProductHeader, AnnotationSourceView, bindSourceHighlight, convert, chatSourceHighlightId, parseHighlightId, searchHighlight, markStaleSources, safeOpenSourceUrl, ANNOTATION_VIEW_CSS, WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWidgets, removePrefillWidgetAndPruneRoles, createPrefillSession, ComparisonPanel, VersionComparePanel, MultiDocTablePanel, CaseTemplateRenderPanel, PptxGeneratorPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css + '\n' + ANNOTATION_VIEW_CSS; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.effect(() => renderReportExportActions(ctx), undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))

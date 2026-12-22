@@ -237,6 +237,12 @@ export async function previewTemplateAsset(zipInput, { docs = null } = {}) {
   const check = inspectAssetMetadata(metadata, existingNames)
   const hasBody = Boolean(metadata.body || entries.some(e => !e.dir && (e.name.startsWith('items/') || e.name.endsWith('.docx'))))
   if (!hasBody) check.missing.push('body')
+  const layoutRef = typeof metadata.layout === 'string'
+    ? metadata.layout.trim()
+    : (metadata.layout && typeof metadata.layout === 'object' ? String(metadata.layout.ref || metadata.layout.path || '').trim() : '')
+  if (layoutRef && !entries.some(e => !e.dir && (e.name === layoutRef || e.name.endsWith(`/${layoutRef}`)))) {
+    check.missing.push(`layout:${layoutRef}`)
+  }
   return {
     ok: true,
     valid: check.missing.length === 0,
@@ -277,6 +283,12 @@ export async function importTemplateAsset(zipInput, { docs, db, shelf = null, co
       if (!binaryBase64 && e.name.endsWith('.docx')) binaryBase64 = buf.toString('base64')
     }
     if (!bodyText && !binaryBase64) check.missing.push('body')
+    const layoutRef = typeof metadata.layout === 'string'
+      ? metadata.layout.trim()
+      : (metadata.layout && typeof metadata.layout === 'object' ? String(metadata.layout.ref || metadata.layout.path || '').trim() : '')
+    if (layoutRef && !entries.some(e => !e.dir && (e.name === layoutRef || e.name.endsWith(`/${layoutRef}`)))) {
+      check.missing.push(`layout:${layoutRef}`)
+    }
     if (check.missing.length > 0) {
       throw Object.assign(new Error(`模板资产缺少必需项: ${check.missing.join(', ')}`), { code: 'template_asset_missing_required', status: 400, missing: check.missing })
     }

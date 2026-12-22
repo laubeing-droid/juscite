@@ -220,6 +220,9 @@ import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' wit
 import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, ensureSignatureViewsSchema } from './signatures.js'
 import { mountSigningRoutes } from './signing.js'
 import { createTemplateAssetService, mountTemplateAssetRoutes } from './template-assets.js'
+// P13-W155（K0135/U0356）：PPTX 生成闭包（mike MIT 适配）与模板参数安全清洗。
+import { buildPptxPresentation, PptxEmptyError } from './pptx.mjs'
+import { sanitizeTemplateInputs } from './template-fields-safe.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -3083,6 +3086,179 @@ export function createDocsService(db, dbPath, options = {}) {
           baseRevision: link.baseRevision,
         } : {}),
         document: { id: document.id, revision: document.revision, case_id: document.case_id, title: document.title },
+      }
+    },
+
+    // ---- P13-W155（K0175/K0135）：案件模板渲染对接 + PPTX 文书版本落盘 ----
+
+    /**
+     * 校验模板存在与必填占位符齐全后，将案件信息与用户确认变量隔离合并，
+     * 沿现有 `renderTemplate` 取得可追溯 `renderId`。缺必填绝不生成不完整文书。
+     */
+    renderFromCase(caseId, templateId, fieldValues = {}) {
+      const tid = str(templateId)
+      if (tid === '') throw docsErrorNamed('缺少模板 ID（templateId）', 400, 'template_id_missing')
+      const template = this.getTemplate(tid)
+      const cid = str(caseId)
+      const raw = fieldValues && typeof fieldValues === 'object' && !Array.isArray(fieldValues) ? fieldValues : {}
+      const caseContext = raw.caseContext && typeof raw.caseContext === 'object' && !Array.isArray(raw.caseContext) ? raw.caseContext : {}
+      const explicitVars = {}
+      for (const [k, v] of Object.entries(raw)) {
+        if (k === 'caseContext' || k === 'requiredFields') continue
+        explicitVars[k] = v
+      }
+      const mapped = {}
+      if (cid) {
+        mapped.case_id = cid
+        mapped.案件ID = cid
+      }
+      const copyCaseField = (srcVal, aliases) => {
+        if (srcVal === undefined || srcVal === null || String(srcVal).trim() === '') return
+        for (const a of aliases) mapped[a] = String(srcVal)
+      }
+      copyCaseField(caseContext.case_no ?? caseContext.caseNo ?? caseContext.案号, ['case_no', '案号'])
+      copyCaseField(caseContext.case_name ?? caseContext.caseName ?? caseContext.title ?? caseContext.案名, ['case_name', '案名'])
+      copyCaseField(caseContext.party_name ?? caseContext.partyName ?? caseContext.当事人, ['party_name', '当事人'])
+      copyCaseField(caseContext.opponent ?? caseContext.opponent_name ?? caseContext.对方当事人, ['opponent', 'opponent_name', '对方当事人'])
+      copyCaseField(caseContext.court ?? caseContext.法院, ['court', '法院'])
+
+      const mergedRaw = { ...(template.default_values ?? {}), ...mapped, ...explicitVars }
+      const sanitized = sanitizeTemplateInputs(mergedRaw)
+      const mergedVars = sanitized.values
+
+      const requiredKeys = new Set()
+      if (Array.isArray(raw.requiredFields)) {
+        for (const k of raw.requiredFields) if (str(k)) requiredKeys.add(str(k))
+      }
+      for (const k of (Array.isArray(template.placeholders) ? template.placeholders : [])) {
+        if (str(k)) requiredKeys.add(str(k))
+      }
+      for (const k of extractPlaceholders(template.body)) {
+        if (str(k)) requiredKeys.add(str(k))
+      }
+
+      const missing = []
+      for (const key of requiredKeys) {
+        const hasVal = Object.prototype.hasOwnProperty.call(mergedVars, key)
+          && mergedVars[key] !== undefined
+          && mergedVars[key] !== null
+          && String(mergedVars[key]).trim() !== ''
+        if (!hasVal) missing.push(key)
+      }
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          code: 'template_missing_fields',
+          templateId: template.id,
+          caseId: cid,
+          missing,
+          error: `缺少必填模板变量：${missing.join('、')}`,
+        }
+      }
+      const result = this.renderTemplate(template.id, mergedVars, { caseId: cid })
+      return {
+        ok: true,
+        renderId: result.render.id,
+        render: result.render,
+        content: result.content,
+        missing: [],
+        caseId: cid,
+        templateId: template.id,
+        signatureStatus: sanitized.signatureStatus,
+        missingSignatureImage: sanitized.missingSignatureImage,
+      }
+    },
+
+    /**
+     * 将 PPTX 字节写入受控产物目录 `<exportsDir>/pptx/`，并登记为文书新版本（`doc_versions`）。
+     */
+    savePptxSlideDeck(documentId, bytes, meta = {}) {
+      const buf = Buffer.isBuffer(bytes) ? bytes : (bytes instanceof Uint8Array ? Buffer.from(bytes) : null)
+      if (!buf || buf.length === 0) throw docsErrorNamed('PPTX 内容为空，拒绝落盘', 400, 'pptx_empty_bytes')
+      const title = str(meta.title) || 'Juscite 演示文稿'
+      const pptxDir = resolve(exportsDir, 'pptx')
+      mkdirSync(pptxDir, { recursive: true })
+      const versionId = newId('version')
+      const safeName = safeExportName(meta.filename || `${title}-${versionId.slice(-8)}`, title, 'pptx')
+      const target = resolve(pptxDir, safeName)
+      if (!target.startsWith(`${pptxDir}${sep}`)) {
+        throw docsErrorNamed('PPTX 输出路径非法（必须位于受控目录内）', 400, 'pptx_path_invalid')
+      }
+      const sha256 = createHash('sha256').update(buf).digest('hex')
+      writeFileSync(target, buf)
+
+      let docId = str(documentId)
+      const doc = docId
+        ? this.getDocument(docId)
+        : this.createDocument({
+          title,
+          kind: '演示文稿',
+          caseId: str(meta.caseId ?? meta.case_id),
+          content: `[PPTX] ${title}（${Number(meta.slideCount) || 0} 页）`,
+          artifact_role: 'deliverable',
+          source_of: 'pptx-generate',
+        })
+      docId = doc.id
+      const nextRevision = Number(doc.revision) + 1
+      const relPath = `pptx/${safeName}`
+      const note = str(meta.note) || `PPTX 生成（${Number(meta.slideCount) || 0} 页${meta.overflow ? '，含长要点拆页提示' : ''}）`
+      const now = nowIso()
+      db.prepare(`INSERT INTO doc_versions (id, document_id, revision, title, kind, content, display_name, attachment_path, content_sha256, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        versionId, docId, nextRevision, title, doc.kind || '演示文稿',
+        `[PPTX] ${title}（${Number(meta.slideCount) || 0} 页）`,
+        safeName, relPath, sha256, note, now,
+      )
+      db.prepare('UPDATE documents SET revision = ?, attachment_path = ?, updated_at = ? WHERE id = ?')
+        .run(nextRevision, relPath, now, docId)
+
+      return {
+        ok: true,
+        id: versionId,
+        versionId,
+        documentId: docId,
+        revision: nextRevision,
+        title,
+        filename: safeName,
+        attachment_path: relPath,
+        bytes: buf.length,
+        sha256,
+        slideCount: Number(meta.slideCount) || 0,
+        overflow: Boolean(meta.overflow),
+        warnings: Array.isArray(meta.warnings) ? meta.warnings : [],
+        downloadPath: `/api/juscite-docs/pptx/download?id=${encodeURIComponent(versionId)}`,
+        created_at: now,
+      }
+    },
+
+    listPptxSlideDecks(documentId = '') {
+      const did = str(documentId)
+      const rows = did
+        ? db.prepare("SELECT id, document_id, revision, title, kind, display_name, attachment_path, content_sha256, note, created_at FROM doc_versions WHERE document_id = ? AND lower(attachment_path) LIKE '%.pptx' ORDER BY created_at DESC, rowid DESC").all(did)
+        : db.prepare("SELECT id, document_id, revision, title, kind, display_name, attachment_path, content_sha256, note, created_at FROM doc_versions WHERE lower(attachment_path) LIKE '%.pptx' ORDER BY created_at DESC, rowid DESC").all()
+      return rows.map((row) => ({
+        ...row,
+        versionId: row.id,
+        documentId: row.document_id,
+        filename: row.display_name || basename(row.attachment_path || ''),
+        downloadPath: `/api/juscite-docs/pptx/download?id=${encodeURIComponent(row.id)}`,
+      }))
+    },
+
+    readPptxSlideDeck(versionId) {
+      const vid = str(versionId)
+      if (!vid) throw docsErrorNamed('缺少 PPTX 版本 id', 400, 'pptx_id_missing')
+      const row = db.prepare("SELECT id, document_id, revision, title, display_name, attachment_path, content_sha256 FROM doc_versions WHERE id = ? AND lower(attachment_path) LIKE '%.pptx'").get(vid)
+      if (!row) throw docsErrorNamed(`PPTX 版本不存在: ${vid}`, 404, 'pptx_not_found')
+      const root = resolve(exportsDir)
+      const target = resolve(root, row.attachment_path)
+      if (!target.startsWith(`${root}${sep}`) || !existsSync(target)) {
+        throw docsErrorNamed('PPTX 产物文件缺失或路径越界', 404, 'pptx_file_missing')
+      }
+      return {
+        row,
+        filename: row.display_name || basename(row.attachment_path),
+        bytes: readFileSync(target),
       }
     },
 
@@ -8663,5 +8839,61 @@ export function apply(ctx, config) {
   mountSignatureViews(ctx, { db, apiRoute, json })
   mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
   mountBuiltinWorkflows({ apiRoute, json })
+
+  // ── P13-W155（K0175/K0135）：案件模板统一渲染对接 + PPTX 生成/列表/下载 ──
+  apiRoute('/templates/render-from-case', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = docs.renderFromCase(body.caseId ?? body.case_id, body.templateId ?? body.template_id, body.fieldValues ?? body.vars ?? {})
+    return json(result, result.ok ? 200 : 400)
+  })
+  apiRoute('/pptx/generate', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const title = str(body.title) || 'Juscite 演示文稿'
+    const slides = body.slides
+    const documentId = str(body.documentId ?? body.document_id)
+    const caseId = str(body.caseId ?? body.case_id)
+    try {
+      const built = await buildPptxPresentation(title, slides, {
+        ...(body.maxBullets ? { maxBullets: Number(body.maxBullets) } : {}),
+        ...(body.maxChars ? { maxChars: Number(body.maxChars) } : {}),
+        saveBytes: (buffer, meta) => docs.savePptxSlideDeck(documentId, buffer, {
+          ...meta,
+          caseId,
+          filename: body.filename,
+        }),
+      })
+      return json({
+        ok: true,
+        ...built.saved,
+        slideCount: built.slideCount,
+        overflow: built.overflow,
+        warnings: built.warnings,
+      })
+    } catch (error) {
+      if (error instanceof PptxEmptyError || error?.code === 'pptx_empty_slides') {
+        throw docsErrorNamed(error.message, 400, 'pptx_empty_slides')
+      }
+      throw error
+    }
+  })
+  apiRoute('/pptx/list', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const documentId = url.searchParams.get('documentId') || url.searchParams.get('document_id') || ''
+    const items = docs.listPptxSlideDecks(documentId)
+    return json({ ok: true, items, total: items.length })
+  })
+  apiRoute('/pptx/download', ['GET', 'HEAD'], async (request) => {
+    const url = new URL(request.url)
+    const id = url.searchParams.get('id') || ''
+    const deck = docs.readPptxSlideDeck(id)
+    return new Response(deck.bytes, {
+      status: 200,
+      headers: {
+        'content-type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'content-disposition': buildContentDisposition('attachment', deck.filename),
+        'cache-control': 'no-store',
+      },
+    })
+  })
 
 }

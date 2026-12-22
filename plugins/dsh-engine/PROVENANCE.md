@@ -6362,3 +6362,27 @@ ode-forge 依赖安装运行、真实邮件发送、以及 AGPL-3.0 对外发布
   - `src-tauri/src/court_filing_env.rs:1-13` → `plugins/dsh-engine/cases/court-filing.js`（追加 `COMPONENTS`、`ensureCourtFilingJobsSchema`、`createCourtFilingEnvService`：7 组件哨兵、60s 缓存、`court_filing_jobs` 表重启置 `interrupted`、并发 `409 installation_busy`、`taskkill /T /F` 取消保留已装组件、`filingExecution:'NOT_RUN'` 与固定免责声明；挂 `/court-filing/{report,install,cancel,env-jobs}`）。
 - **自有接线与产物**：`cases/index.js`（传入 `db` 与 `assertOutbound`）、`cases/client/{cases-client-source.js,cases-client.js}`（`CaseApplication` 追加 `['filing-env','立案环境']` 页签与 `CourtFilingEnvTab`，按 #32 重建，React external）、`probes/absorb-P13.suite.mjs`（末尾追加 `section('P13-W53', ...)`）。
 - **未验证边界**：真实 pip 国内源/Chromium 大文件下载、真实随包 Python 启动 `about:blank` 10s、Electron/EXE 页签走查与启停、历史 `workspace/video` 9-slot concat / TSX CSS 夹具、法院登录/填单/提交（明确不在产品范围，恒 `NOT_RUN`）及 PolyForm-NC 对外商用前法务审查均如实记 `NOT_RUN`。
+
+## P13-W155（文书生成与资产：统一生成对接 / PPT 生成 / workflow-schema 与内置工作流资产 / 模板包预检 / 安全输入回归）
+
+- **mike**（**MIT**，Copyright (c) 2026 Open Legal Products, Inc.）：
+  - ackend/src/modules/chat/engine/tools/documentOps.ts（pptTextParagraphs / pptShape / uildPptxPresentation）→ plugins/dsh-engine/docs/pptx.mjs
+  - 适配：去 TS 类型与 S3/Postgres 持久函数，元数据改 Juscite，空 slides 抛 PptxEmptyError 不生成假内容，长中文按框拆页并返回 overflow/warnings 不静默截断，保留完整 XML <>&"' 转义，持久化经 saveBytes 回调落 <exportsDir>/pptx/ 并登记 doc_versions。
+- **workflow-schema-workflows**（**Apache-2.0**；含源自 mike-workflows 的 proofread **MIT**，原样保留根 LICENSE、NOTICE、PROVENANCE.md、	hird-party-licenses/，未改标 MIT）：
+  - 整目录（剔除 .git/）→ packaging/assets-src/skills/workflow-schema-workflows/（7 份 assistant + 1 份 tabular = 8 份工作流资产 + schema；登记见同目录 SOURCE.md）。
+- **review-anchor**（**AGPL-3.0**，由 P12-W22 置入并保留 LICENSE.txt/SOURCE.md，未改标 MIT）：
+  - plugins/dsh-engine/docs/upstream/review-anchor/builtinWorkflowsData.json：仅把两处旧宿主工具指令（generate_docx / section.table）映射为现 docs doc_export（orientation: 'landscape'）/ sections[].table，14 件（3 assistant + 11 tabular）其余内容逐字保留。
+- **legal-reasoning**（**NONE / 无许可文件**，仅并入验收对照，主体实现归 P03-W14）：
+  - legal_opinion.py 未在本包重复复制。
+- **response-schema**（仅语义参考编写合成回归向量，未整文件搬运源码）：
+  - plugins/dsh-engine/docs/template-fields-safe.js、plugins/dsh-engine/docs/test/response-schema-template-inputs.test.js（引号/控制字符剥离保留、字面量 
+ead('/etc/passwd') 无执行、缺签名图清空绝对路径且不伪造已签状态）。
+- 自建资产与接线：
+  - packaging/assets-src/skills/legal-writing-style/SKILL.md（TEAM_WRITING_STYLE 四结构、默认中国法场景、用户确认版本覆盖与未登录禁写共享说明）。
+  - plugins/dsh-engine/docs/index.js（
+enderFromCase / savePptxSlideDeck / listPptxSlideDecks / 
+eadPptxSlideDeck 与 POST /templates/render-from-case、POST /pptx/generate、GET /pptx/list、GET /pptx/download）。
+  - plugins/dsh-engine/docs/template-assets.js（补充 metadata.layout 引用缺失检查，使 U0354 预览/导入返回缺项报告且不建空模板）。
+  - plugins/dsh-engine/docs/client/docs-client.js（追加导出 CaseTemplateRenderPanel、PptxGeneratorPanel）。
+  - probes/absorb-P13.suite.mjs（末尾追加 section('P13-W155', ...)）。
+- 许可声明：各外部来源严格按原许可登记，未把 Apache-2.0 / AGPL-3.0 / NONE 改标为 MIT。
