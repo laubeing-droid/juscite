@@ -1202,3 +1202,252 @@ export async function cleanCopy(input = {}, deps = {}) {
     try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* 已清理幂等 */ }
   }
 }
+
+// ============================================================================
+// P13-W158（G033）：外发包级净化 cleanForExport —— 在 A0139 交付 profile 的独立
+// 副本出口实施（workspace/index.js 案卷外发写 outputs 前调用；内部原件路径不走
+// 本函数，隔离：原件内决定仍可恢复）。OPC 解析复用本文件既有 fflate +
+// @xmldom/xmldom 字节面（parseXmlStrict 具名失败，不做实体展开/网络解析）。
+//   ① 阻断优先：含 OLE/embeddings、ActiveX、VBA、altChunk、HTML/MHT 或无法检查
+//     的部件 → {ok:false, blocked:[逐部件具名]}；判定同时查关系源（Type+相对
+//     Target 解析）与 [Content_Types]（Override/Default 生效内容类型），不只查
+//     文件名。
+//   ② 清除：customXml 目录及映射部件、docProps XML 作者内容与 custom 属性部件、
+//     各 story 命名空间解析后的 author/initials 属性与 dataBinding 绑定元素、
+//     people.xml 作者部件。
+//   ③ 关系一致：按 OPC 关系源解析相对目标，删指向已移除项的关系与 Content_Types
+//     override（不用 endsWith 匹配）——Word 打开无修复提示，修订与应保正文健在。
+//   ④ 原子出件：全程内存 parts 变换，末尾一次 zipSync；阻断/失败不产任何中间稿。
+// ============================================================================
+
+/** 已知可安全保留的非 XML 二进制（图像/字体/音视频）；其余不可解析件一律阻断。 */
+const CLEAN_SAFE_BINARY_EXT = /^(png|jpe?g|gif|bmp|tiff?|ico|emf|wmf|ttf|otf|woff2?|mp3|mp4|wav|ogg|webm)$/i
+const CLEAN_BLOCKED_PART_PATTERNS = [
+  [/\/word\/embeddings\//i, 'embedded_object'],
+  [/\/word\/activeX\//i, 'activeX'],
+  [/\/word\/vbaProject\.bin$/i, 'vbaProject'],
+  [/\/word\/vbaData\.xml$/i, 'vbaProject'],
+  [/\/word\/(afchunk|altchunk)/i, 'altChunk'],
+  [/\.(html|htm|mht|mhtml)$/i, 'html_mht'],
+]
+const CLEAN_BLOCKED_REL_TYPES = /(oleObject|vbaProject|activeX|aFChunk|macroEnabled)$/i
+const CLEAN_BLOCKED_CONTENT_TYPES = /(oleObject|vbaProject|activeX|afchunk|altchunk|macroEnabled|text\/html|message\/rfc822)/i
+
+/** OPC 相对目标解析（不用 endsWith）：'/' 开头=包内绝对；否则按关系源基目录归一。 */
+function cleanResolveTarget(relsPartName, target) {
+  const raw = String(target ?? '').replace(/\\/g, '/')
+  if (raw === '' || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null // scheme/URL：非包内部件
+  const baseDir = relsPartName.includes('/_rels/')
+    ? relsPartName.slice(0, relsPartName.indexOf('/_rels/'))
+    : ''
+  const segments = (raw.startsWith('/') ? raw.slice(1) : (baseDir === '' ? raw : `${baseDir}/${raw}`)).split('/')
+  const resolved = []
+  for (const segment of segments) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') resolved.pop()
+    else resolved.push(segment)
+  }
+  return resolved.join('/')
+}
+
+/** [Content_Types].xml → {override: Map<partName,type>, defaults: Map<ext,type>}（只读快照）。 */
+function cleanContentTypes(parts) {
+  const data = parts['[Content_Types].xml']
+  const override = new Map()
+  const defaults = new Map()
+  const document = data ? readXmlPart(data) : null
+  if (document) {
+    for (const node of Array.from(document.getElementsByTagName('Override'))) {
+      const partName = String(node.getAttribute('PartName') ?? '').replace(/^\/+/, '')
+      if (partName) override.set(partName, String(node.getAttribute('ContentType') ?? ''))
+    }
+    for (const node of Array.from(document.getElementsByTagName('Default'))) {
+      const extension = String(node.getAttribute('Extension') ?? '').toLowerCase()
+      if (extension) defaults.set(extension, String(node.getAttribute('ContentType') ?? ''))
+    }
+  }
+  return { override, defaults }
+}
+
+/** 全包 .rels 快照：[{relsPart, document, element, type, targetPart|null, external}]。 */
+function cleanRelsGraph(parts) {
+  const graph = []
+  for (const [name, data] of Object.entries(parts)) {
+    if (!name.toLowerCase().endsWith('.rels')) continue
+    const document = readXmlPart(data)
+    if (!document) continue
+    for (const element of Array.from(document.getElementsByTagName('Relationship'))) {
+      const type = String(element.getAttribute('Type') ?? '')
+      const target = String(element.getAttribute('Target') ?? '')
+      const external = String(element.getAttribute('TargetMode') ?? '').toLowerCase() === 'external'
+      graph.push({
+        relsPart: name, document, element, type, target, external,
+        targetPart: external ? null : cleanResolveTarget(name, target),
+      })
+    }
+  }
+  return graph
+}
+
+/** 部件生效内容类型：Override 优先，否则 Default(扩展名)。 */
+function cleanEffectiveType(partName, contentTypes) {
+  const override = contentTypes.override.get(partName)
+  if (override) return override
+  const extension = partName.slice(partName.lastIndexOf('.') + 1).toLowerCase()
+  return contentTypes.defaults.get(extension) ?? ''
+}
+
+/** 本部件是否可检查（XML 可解析=可清 author/dataBinding/映射引用；否则看二进制扩展名白名单）。 */
+function cleanPartCheckable(partName, data) {
+  if (readXmlPart(data) !== null) return true
+  return CLEAN_SAFE_BINARY_EXT.test(partName.slice(partName.lastIndexOf('.') + 1))
+}
+
+/**
+ * 外发包级净化（bytes 进 → bytes 出；阻断不抛错、返回结构化结果）。
+ * @param {Buffer|Uint8Array} bytes - 副本 DOCX（内部原件不进本函数）。
+ * @returns {{ok: true, bytes: Buffer, removed: object}
+ *   | {ok: false, code: 'export_blocked', blocked: Array<{part: string, reason: string}>, message: string}}
+ */
+export function cleanForExport(bytes) {
+  const input = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes ?? [])
+  if (!input.length) throw redactFail('clean_export_invalid_docx', 'DOCX 字节无效')
+  let parts
+  try { parts = unzipSync(input) } catch { throw redactFail('clean_export_invalid_docx', 'DOCX 包无法解压（不是有效 OOXML）') }
+  const contentTypes = cleanContentTypes(parts)
+  const relsGraph = cleanRelsGraph(parts)
+
+  // ---- ① 阻断扫描：嵌入件/ActiveX/VBA/altChunk/HTML/MHT + 不可检查部件 ----------
+  const blocked = []
+  const blockOnce = (part, reason) => {
+    if (!blocked.some((entry) => entry.part === part && entry.reason === reason)) blocked.push({ part, reason })
+  }
+  for (const partName of Object.keys(parts)) {
+    if (partName.endsWith('/')) continue
+    for (const [pattern, reason] of CLEAN_BLOCKED_PART_PATTERNS) {
+      if (pattern.test(`/${partName}`)) blockOnce(partName, reason)
+    }
+    const contentType = cleanEffectiveType(partName, contentTypes)
+    if (contentType && CLEAN_BLOCKED_CONTENT_TYPES.test(contentType)) blockOnce(partName, `content_type:${contentType}`)
+    if (!cleanPartCheckable(partName, parts[partName])) blockOnce(partName, 'uncheckable_part')
+  }
+  for (const rel of relsGraph) {
+    if (!rel.external && rel.targetPart && CLEAN_BLOCKED_REL_TYPES.test(rel.type)) {
+      blockOnce(rel.targetPart, `relationship:${rel.type.split('/').pop()}`)
+    }
+  }
+  // 正文/批注等 story 里的 altChunk 引用元素（内容层引用，同样不能外发）
+  for (const [partName, data] of Object.entries(parts)) {
+    if (!REDACT_STORY_PART.test(partName)) continue
+    const document = readXmlPart(data)
+    if (!document) continue
+    if (Array.from(document.getElementsByTagName('*')).some((node) => node.localName === 'altChunk')) {
+      blockOnce(partName, 'altChunk_element')
+    }
+  }
+  if (blocked.length > 0) {
+    return {
+      ok: false,
+      code: 'export_blocked',
+      blocked,
+      message: `外发净化被拒：${blocked.length} 个部件含嵌入件/ActiveX/VBA/altChunk/HTML 或无法检查，未导出、无副产物`,
+    }
+  }
+
+  // ---- ② 清除：customXml 目录 / docProps 作者内容 / story author·initials·dataBinding ----
+  const removed = {
+    customXmlParts: [], relsRemoved: [], overridesRemoved: [],
+    authorsCleared: 0, initialsCleared: 0, dataBindingsRemoved: 0,
+    docPropsCleared: [], peopleRemoved: [],
+  }
+  const deletePart = (partName) => { if (parts[partName] !== undefined) delete parts[partName] }
+  const isCustomXml = (partName) => partName.toLowerCase().startsWith('customxml/')
+
+  // ②-a customXml 目录整体（映射/快照/台账等内部痕迹；外发明确不携带其数据）
+  for (const partName of Object.keys(parts)) {
+    if (isCustomXml(partName)) { removed.customXmlParts.push(partName); deletePart(partName) }
+  }
+  // ②-b docProps：core/app 作者内容清空；custom 属性部件整件移除（Juscite 四键等
+  //   内部决定数据只留内部原件，外发不携带；恢复所需映射仅内部访问边界保存）。
+  const clearAuthorsIn = (partName, tags) => {
+    const data = parts[partName]
+    if (!data) return
+    const document = readXmlPart(data)
+    if (!document) return
+    let changed = false
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      if (!tags.includes(element.localName)) continue
+      for (const child of Array.from(element.childNodes || [])) {
+        if (child.nodeType === 3 || child.nodeType === 4) { child.parentNode?.removeChild(child); changed = true }
+      }
+    }
+    if (changed) { parts[partName] = strToU8(serializeXml(document)); removed.docPropsCleared.push(partName) }
+  }
+  clearAuthorsIn('docProps/core.xml', ['creator', 'lastModifiedBy'])
+  clearAuthorsIn('docProps/app.xml', ['Company', 'Manager'])
+  if (parts['docProps/custom.xml'] !== undefined) {
+    removed.customXmlParts.push('docProps/custom.xml')
+    deletePart('docProps/custom.xml')
+  }
+  // ②-c people.xml（作者名单部件）整件移除
+  for (const partName of Object.keys(parts)) {
+    if (/^word\/people[^/]*\.xml$/i.test(partName)) { removed.peopleRemoved.push(partName); deletePart(partName) }
+  }
+  // ②-d 各 XML 部件命名空间解析后清 author/initials 属性、删 dataBinding 绑定
+  //   元素（映射部件已删，残留绑定会触发 Word 修复提示）。修订 w:ins/w:del 与
+  //   正文元素保留——只剥作者身份，不删应保内容。
+  for (const partName of Object.keys(parts)) {
+    if (partName.endsWith('/') || !partName.toLowerCase().endsWith('.xml')) continue
+    const data = parts[partName]
+    const document = readXmlPart(data)
+    if (!document) continue
+    let changed = false
+    for (const element of Array.from(document.getElementsByTagName('*'))) {
+      for (const attribute of Array.from(element.attributes || [])) {
+        const local = attribute.localName || String(attribute.name).split(':').pop()
+        if (local === 'author' || local === 'initials') {
+          element.removeAttribute(attribute.name)
+          if (local === 'author') removed.authorsCleared += 1
+          else removed.initialsCleared += 1
+          changed = true
+        }
+      }
+      if (element.localName === 'dataBinding' && element.parentNode) {
+        element.parentNode.removeChild(element)
+        removed.dataBindingsRemoved += 1
+        changed = true
+      }
+    }
+    if (changed) parts[partName] = strToU8(serializeXml(document))
+  }
+
+  // ---- ③ 关系与内容类型一致：删指向已移除项的 Relationship / Override ----------
+  const removedSet = new Set([...removed.customXmlParts, ...removed.peopleRemoved])
+  for (const rel of relsGraph) {
+    if (rel.targetPart !== null && removedSet.has(rel.targetPart)) {
+      rel.element.parentNode?.removeChild(rel.element)
+      removed.relsRemoved.push(`${rel.relsPart} -> ${rel.targetPart}`)
+    }
+  }
+  for (const rel of relsGraph) {
+    const data = parts[rel.relsPart]
+    if (data) parts[rel.relsPart] = strToU8(serializeXml(rel.document))
+  }
+  const typesData = parts['[Content_Types].xml']
+  if (typesData) {
+    const document = readXmlPart(typesData)
+    if (document) {
+      for (const node of Array.from(document.getElementsByTagName('Override'))) {
+        const partName = String(node.getAttribute('PartName') ?? '').replace(/^\/+/, '')
+        if (removedSet.has(partName)) {
+          node.parentNode?.removeChild(node)
+          removed.overridesRemoved.push(partName)
+        }
+      }
+      parts['[Content_Types].xml'] = strToU8(serializeXml(document))
+    }
+  }
+
+  // ---- ④ 原子出件：一次 zipSync（此前任何失败已抛/已返回，无中间稿） ----------
+  return { ok: true, bytes: redactZip(parts), removed }
+}

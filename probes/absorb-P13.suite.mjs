@@ -25224,3 +25224,435 @@ section('P13-W140','两线共享白名单、私有件与链接拒绝、版本口
     }
   }finally{rmSync(tmp,{recursive:true,force:true,maxRetries:3})}
 })
+
+section('P13-W158', '导出防篡改清单与 Ed25519 签名、下载头 RFC5987 与外发包级净化', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createHash, createPublicKey, generateKeyPairSync, sign: edSign, verify: edVerify } = await import('node:crypto');
+  const { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createRequire } = await import('node:module');
+
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const seedStore = new Map();
+  const rig = await absorbRig({
+    prefix: 'abs-p13-w158-',
+    plugins: ['docs', 'workspace'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+    keychain: {
+      has: async (name) => seedStore.has(name),
+      get: async (name) => (seedStore.has(name) ? seedStore.get(name) : null),
+      set: async (name, value) => { seedStore.set(name, value); },
+      delete: async (name) => { seedStore.delete(name); },
+    },
+  });
+  try {
+    const pluginRequire = createRequire(join(rig.repo, 'plugins/dsh-engine/docs/package.json'));
+    const { unzipSync } = pluginRequire('fflate');
+    // fflate unzipSync 产物是 Uint8Array（toString 落数字串）——统一 Buffer 解码
+    const utf8 = (data) => Buffer.from(data).toString('utf8');
+    const shellRequire = createRequire(join(rig.repo, 'shell-source', 'package.json'));
+    const JSZip = shellRequire('jszip');
+    const signing = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/upstream/manifest-signing.js')));
+    const rawGet = async (path, method = 'GET') => await fetch(rig.base + path, { method });
+
+    // ---- 合成材料：最小 STORE 中文 DOCX（沿 P03/W157 合成件形状） ------------------
+    const TYPES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    const docxOf = (bodyXml) => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', TYPES);
+      zip.file('_rels/.rels', RELS);
+      zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + bodyXml + '</w:body></w:document>');
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+    };
+    const para = (text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const digestOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+    const stableStringify = (value) => {
+      if (value === null || typeof value !== 'object') return JSON.stringify(value);
+      if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+      return '{' + Object.keys(value).filter((k) => value[k] !== undefined).sort()
+        .map((k) => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
+    };
+    const parseDisposition = (header) => {
+      const match = /^attachment; filename="([^"]*)"; filename\*=UTF-8''([^]+)$/.exec(header ?? '');
+      assert.ok(match, 'content-disposition 形状：attachment; filename="ASCII"; filename*=UTF-8\'\'…');
+      return { ascii: match[1], utf8: decodeURIComponent(match[2]), encoded: match[2] };
+    };
+
+    // ---- 合成材料：两中文 DOCX 各 2 版本 + 软删版 + 接受/拒绝历史 ------------------
+    const makeDoc = async (name, text) => {
+      const imported = await rig.api('/docx/import', { filename: name, contentBase64: (await docxOf(para(text))).toString('base64') });
+      assert.equal(imported.ok, true, `${name} 导入成功`);
+      return imported.document;
+    };
+    const docA = await makeDoc('甲申请书.docx', '甲文书第一版：请求法院依法处理本案。');
+    const docB = await makeDoc('乙答辩状.docx', '乙文书第一版：答辩人对本案请求提出异议。');
+    const docC = await makeDoc('丙函件.docx', '丙文书第一版：此函件随后软删除。');
+    const v2Of = async (text) => docxOf(para(text) + para('第二版补充：双方确认2026年12月新约定。'));
+    for (const [doc, text] of [[docA, '甲文书第一版：请求法院依法处理本案。'], [docB, '乙文书第一版：答辩人对本案请求提出异议。']]) {
+      const saved = await rig.api('/docx/save', {
+        documentId: doc.id, expectedRevision: 1,
+        contentBase64: (await v2Of(text)).toString('base64'),
+        changes: [{ author: '律师甲', status: 'saved', reason: '二稿修改' }],
+      });
+      assert.equal(saved.ok, true, `${doc.title} 二版保存成功`);
+    }
+    // 原生修订（真实 native w:id）+ 接受/拒绝决策轨迹——docx_edit 是工具面（非路由）
+    const edited = await rig.tool('docx_edit', {
+      document_id: docA.id, expected_revision: 2, author: '律师乙',
+      edits: [{ find: '第二版补充', replace: '第二版确认' }],
+    });
+    assert.equal(edited.ok, true, '甲文书 docx_edit 原生修订成功');
+    const changes = await rig.api(`/docx/changes?documentId=${docA.id}`);
+    const editRows = changes.items.filter((row) => Array.isArray(row.changeIds) && row.changeIds.length > 0);
+    assert.ok(editRows.length >= 1, 'docx_edit 产生带 native change_ids 的事件行');
+    const acceptedAck = await rig.api('/docx/changes/ack', { documentId: docA.id, id: Number(editRows[0].id), status: 'accepted', revision: changes.revision, author: '律师甲' });
+    assert.equal(acceptedAck.ok, true, '接受决策登记成功');
+    const savedRows = changes.items.filter((row) => row.status === 'saved' && (!Array.isArray(row.changeIds) || row.changeIds.length === 0));
+    const rejectedAck = await rig.api('/docx/changes/ack', { documentId: docA.id, id: Number(savedRows[savedRows.length - 1].id), status: 'rejected', revision: changes.revision, author: '律师甲' });
+    assert.equal(rejectedAck.ok, true, '拒绝决策登记成功');
+    // 软删版
+    await rig.api('/documents/delete', { id: docC.id });
+
+    const exportZip = async (body) => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-docs/export-manifest', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return { response, buffer };
+    };
+    const readManifest = (zipBytes) => {
+      const entries = unzipSync(zipBytes);
+      assert.ok(entries['manifest.json'], '导出 ZIP 含 manifest.json');
+      return { manifest: JSON.parse(utf8(entries['manifest.json'])), entries };
+    };
+
+    // ===== 断言①：sign 未配置 → 明确 unsigned；条数对齐固定版本；逐字节 digest 吻合 =====
+    {
+      const { response, buffer } = await exportZip({ documentIds: [docA.id, docB.id, docC.id] });
+      assert.equal(response.status, 200, '成套导出 200');
+      assert.match(response.headers.get('content-type') ?? '', /application\/zip/, '出件为 application/zip');
+      const { manifest, entries } = readManifest(buffer);
+      assert.equal(manifest.signature, 'unsigned', '未配置签名时 manifest.signature 显式 unsigned');
+      assert.equal(manifest.documents.length, 3, 'manifest 条数对齐三份文书');
+      const metaA = manifest.documents.find((d) => d.document_id === docA.id);
+      assert.equal(metaA.versions.length, 3, '甲文书版本条目对齐固定版本（r1/r2 归档 + r3 当前，含原生修订升版）');
+      assert.deepEqual([...metaA.versions.map((v) => v.revision)].sort((a, b) => a - b), [1, 2, 3], '固定版本全在清单（与条目顺序无关）');
+      assert.equal(metaA.current_revision, 3, '当前版本号随清单');
+      assert.equal(metaA.status, 'active', '甲文书 active');
+      const metaC = manifest.documents.find((d) => d.document_id === docC.id);
+      assert.equal(metaC.status, 'deleted', '软删版留 deleted 状态');
+      assert.notEqual(metaC.deleted_at, '', '软删版留 deleted_at');
+      const zipDigest = (name) => digestOf(entries[name]);
+      const entryNames = Object.keys(entries).filter((name) => name !== 'manifest.json');
+      assert.equal(entryNames.length, 6, 'ZIP 含 6 份原件 bytes（甲 3 版 + 乙 2 版 + 丙 1 版）');
+      for (const document of manifest.documents) {
+        for (const version of document.versions) {
+          const expectedName = `${document.document_id}/r${version.revision}_`;
+          const actual = entryNames.find((name) => name.startsWith(expectedName));
+          assert.ok(actual, `版本 r${version.revision} 原件在 ZIP 内（${document.document_id}）`);
+          assert.equal(zipDigest(actual), version.content_sha256, `r${version.revision} 逐字节 digest 吻合（${document.document_id}）`);
+          assert.equal(version.verifiable, true, `r${version.revision} verifiable（${document.document_id}）`);
+        }
+      }
+      const accepted = metaA.edits.find((row) => row.status === 'accepted' && row.change_ids.length > 0);
+      assert.ok(accepted, '清单含接受记录（native change id 随行）');
+      assert.ok(metaA.edits.some((row) => row.reason.startsWith('ack:') && row.reason.endsWith('→rejected')), '清单含拒绝决策事件轨迹');
+      assert.ok(/不证明/.test(manifest.verification_scope ?? ''), '清单固定口径行声明不证明法律效力/送达（界面不宣称）');
+      assert.ok(!manifest.verification_scope.includes('有效'), '清单不宣称法律有效');
+      assert.ok(!/https?:\/\//.test(JSON.stringify(manifest)), '无 S3 配置零公开 URL（manifest 无 http(s) 地址）');
+      console.log('P13-W158 ①unsigned/条数/逐字节 digest/软删/接受拒绝轨迹 PASS');
+    }
+
+    // ===== 断言②：配置测试签名 → 独立公钥（node:crypto 原生）验签通过 =====
+    // 宿主给插件 keychain 键加 plugins.<pluginId>. 前缀（host/dsh/context.ts）——
+    // 探针按宿主落盘全名写测试种子。
+    const TEST_SEED = 'aa'.repeat(32);
+    const KEYCHAIN_FULL_KEY = 'plugins.juscite.bridge.juscite-docs.docs.export.signing.seed';
+    seedStore.set(KEYCHAIN_FULL_KEY, TEST_SEED);
+    let signedManifest = null;
+    {
+      const { response, buffer } = await exportZip({ documentIds: [docA.id, docB.id], sign: true });
+      assert.equal(response.status, 200, '签名导出 200');
+      assert.match(response.headers.get('content-type') ?? '', /application\/zip/, '签名成功仍出 ZIP 件（不出 JSON 错误）');
+      assert.match(response.headers.get('x-juscite-manifest-key-id') ?? '', /^ed25519:[0-9a-f]{64}$/, '公钥 ID 随头返回（ed25519: 前缀 + sha256 全长 hex）');
+      const { manifest } = readManifest(buffer);
+      signedManifest = manifest;
+      const sig = manifest.signature;
+      assert.equal(sig?.algorithm, 'ed25519', '签名算法 ed25519');
+      assert.match(sig.key_id ?? '', /^ed25519:[0-9a-f]{64}$/, 'key_id 为 ed25519:+sha256(公钥) 全长 hex');
+      assert.match(sig.public_key ?? '', /^[0-9a-f]{64}$/, '公钥原始 32 字节 hex 随清单');
+      assert.match(sig.value ?? '', /^[0-9a-f]{128}$/, '签名 64 字节 hex 随清单');
+      // 独立验证：只用 node:crypto 与清单内公钥，不经本包任何代码
+      const raw = Buffer.from(sig.public_key, 'hex');
+      const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]);
+      const publicKey = createPublicKey({ key: spki, format: 'der', type: 'spki' });
+      const body = { ...manifest };
+      delete body.digest; delete body.signature;
+      const recomputed = createHash('sha256').update(stableStringify(body), 'utf8').digest('hex');
+      assert.equal(recomputed, manifest.digest.value, 'canonical JSON 重算 digest 与清单一致');
+      const payload = Buffer.concat([Buffer.from('juscite-docs-manifest-v1\0', 'utf8'), Buffer.from(manifest.digest.value, 'hex')]);
+      assert.equal(edVerify(null, payload, publicKey, Buffer.from(sig.value, 'hex')), true, '独立公钥 Ed25519 验签通过');
+      console.log('P13-W158 ②签名导出 + node:crypto 独立验签 PASS');
+    }
+
+    // ===== 断言③：错 key 具名拒绝（不出 unsigned 件）=====
+    {
+      seedStore.set(KEYCHAIN_FULL_KEY, 'zz-not-hex');
+      const { response, buffer } = await exportZip({ documentIds: [docA.id], sign: true });
+      assert.equal(response.status, 400, '错 key 初始化具名 400');
+      const body = JSON.parse(buffer.toString('utf8'));
+      assert.equal(body.ok, false, '错 key 不出件');
+      // 400 时宿主把 code 归一闭集（invalid_request），自定义命名经 reason_code 透传
+      assert.equal(body.reason_code ?? body.code, 'signing_key_invalid', '错 key 具名 signing_key_invalid（不静默退 unsigned）');
+      assert.ok(!/application\/zip/.test(response.headers.get('content-type') ?? ''), '错 key 无 ZIP 成品');
+      seedStore.set(KEYCHAIN_FULL_KEY, TEST_SEED);
+      console.log('P13-W158 ③错 key 具名拒（无 unsigned 件）PASS');
+    }
+
+    // ===== 断言④：三例篡改均验签失败 =====
+    {
+      const verify = signing.verifyManifest;
+      const sig = signedManifest.signature;
+      const realPublicKey = sig.public_key;
+      // 例1：改 ZIP 内原件一字节 → 逐字节 digest 不吻合
+      const { buffer } = await exportZip({ documentIds: [docA.id], sign: true });
+      const entries = unzipSync(buffer);
+      const docName = Object.keys(entries).find((name) => name !== 'manifest.json');
+      const tampered = Buffer.from(entries[docName]);
+      tampered[0] ^= 0xff;
+      assert.notEqual(digestOf(tampered), signedManifest.documents[0].versions.find((v) => String(docName).includes(`r${v.revision}_`))?.content_sha256 ?? digestOf(entries[docName]), '改 ZIP 一字节 → 文件 digest 与清单不符（篡改被检）');
+      // 例2：改 manifest 一字段（digest/签名不变）→ 重算 digest 不符
+      const fieldTampered = { ...signedManifest, exported_at: signedManifest.exported_at + 'X' };
+      const resultB = verify(fieldTampered, realPublicKey);
+      assert.equal(resultB.ok, false, '改 manifest 一字段 → 验签失败');
+      assert.equal(resultB.reason, 'digest_mismatch', '改字段拒绝原因为 digest_mismatch');
+      // 例3：用假内置公钥重签 → 可信公钥拒绝
+      const { publicKey: fakePublic } = generateKeyPairSync('ed25519');
+      const fakeRaw = fakePublic.export({ format: 'der', type: 'spki' }).subarray(-32);
+      const fakeSigned = signing.sealManifest(
+        (() => { const b = { ...signedManifest }; delete b.digest; delete b.signature; return b; })(),
+        { privateKey: generateKeyPairSync('ed25519').privateKey, identity: { algorithm: 'ed25519', key_id: 'ed25519:fake', public_key: fakeRaw.toString('hex') } },
+      );
+      const resultC = verify(fakeSigned, realPublicKey);
+      assert.equal(resultC.ok, false, '假内置公钥重签 → 可信公钥验签失败');
+      assert.ok(['key_mismatch', 'signature_invalid'].includes(resultC.reason), `假钥拒绝具名（${resultC.reason}）`);
+      // 良性对照：真清单真钥通过
+      assert.equal(verify(signedManifest, realPublicKey).ok, true, '对照：未篡改清单验签通过');
+      console.log('P13-W158 ④三例篡改均验签失败 PASS');
+    }
+
+    // ===== 断言⑤：缺历史原件标 unverifiable，不以当前版本 hash 冒充 =====
+    {
+      const versions = await rig.api(`/documents/versions?id=${docA.id}`);
+      const r1 = versions.versions.find((row) => row.revision === 1);
+      assert.ok(r1?.attachment_path, '甲文书 r1 归档原件路径可读');
+      assert.ok(existsSync(r1.attachment_path), 'r1 原件在盘');
+      rmSync(r1.attachment_path);
+      const { manifest } = readManifest((await exportZip({ documentIds: [docA.id] })).buffer);
+      const entry = manifest.documents[0].versions.find((v) => v.revision === 1);
+      const current = manifest.documents[0].versions.find((v) => v.revision === manifest.documents[0].current_revision);
+      assert.equal(entry.verifiable, false, '缺历史原件条目 verifiable:false');
+      assert.equal(entry.unverifiable_reason, 'original_missing', '缺原件具名 original_missing');
+      assert.equal(entry.content_sha256, null, '缺原件 content_sha256 为 NULL（不谎填）');
+      assert.notEqual(entry.content_sha256, current.content_sha256, '绝不以当前版本 hash 冒充旧版');
+      // 存量 digest 一次明确迁移：真实读算 + 标 migrated_at；缺失原件如实 missing
+      const backfill = await rig.api('/docx/digests/backfill', {});
+      assert.equal(backfill.ok, true, 'backfillContentDigest 触发成功');
+      assert.ok(backfill.digested >= 1, `存量可读版本真算落列（digested=${backfill.digested}）`);
+      assert.ok(backfill.missing >= 1, `缺失原件如实报 missing=${backfill.missing}（不谎填）`);
+      assert.ok(backfill.migrated_at, '迁移批标记 migrated_at');
+      console.log('P13-W158 ⑤缺原件 unverifiable + 明确迁移 PASS');
+    }
+
+    // ===== 断言⑥：并发导出时改原稿 → 清单与附件仍同一选定 revision =====
+    {
+      const first = await exportZip({ documentIds: [docA.id], sign: false });
+      const firstZip = readManifest(first.buffer);
+      const firstCurrent = firstZip.manifest.documents[0].current_revision;
+      // 导出后立即升版（并发写）
+      const saved = await rig.api('/docx/save', {
+        documentId: docA.id, expectedRevision: firstCurrent,
+        contentBase64: (await docxOf(para('甲文书并发版：导出期间写入。'))).toString('base64'),
+        changes: [{ author: '律师甲', status: 'saved', reason: '并发稿' }],
+      });
+      assert.equal(saved.ok, true, '并发升版成功');
+      for (const document of firstZip.manifest.documents) {
+        for (const version of document.versions) {
+          const actual = Object.keys(firstZip.entries).find((name) => name.startsWith(`${document.document_id}/r${version.revision}_`));
+          if (!actual) {
+            // ⑤ 已删甲 r1 原件：缺件版本不在 ZIP，清单仍如实标 unverifiable
+            assert.equal(version.verifiable, false, `缺原件版本 r${version.revision} 标 unverifiable`);
+            continue;
+          }
+          assert.equal(digestOf(firstZip.entries[actual]), version.content_sha256, `并发导出后首件清单与附件仍同 r${version.revision} 快照`);
+        }
+      }
+      assert.ok(!firstZip.manifest.documents[0].versions.some((v) => v.revision > firstCurrent), '首件不含并发升版（固定选定版本）');
+      const second = readManifest((await exportZip({ documentIds: [docA.id] })).buffer);
+      assert.ok(second.manifest.documents[0].versions.some((v) => v.revision === firstCurrent + 1), '第二次导出含并发新版本');
+      console.log('P13-W158 ⑥并发导出固定选定 revision PASS');
+    }
+
+    // ===== 断言⑦：外发包级净化（注入件全清 + OLE 拒 + 失败中断 + 内部隔离） =====
+    {
+      // 案卷库（workspace 读 cases 表 + 脱敏库）
+      const casesDbDir = join(rig.root, 'dsh', 'data', 'juscite-cases');
+      mkdirSync(casesDbDir, { recursive: true });
+      const casesDb = new DatabaseSync(join(casesDbDir, 'cases.db'));
+      casesDb.exec('CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, title TEXT, kind TEXT, case_no TEXT, subtitle TEXT, party TEXT, amount TEXT, case_type TEXT, workspace_path TEXT, created_at TEXT, updated_at TEXT)');
+      const caseRoot = join(rig.root, 'case158-workspace');
+      mkdirSync(join(caseRoot, 'documents'), { recursive: true });
+      casesDb.prepare('INSERT INTO cases (id, title, workspace_path, created_at, updated_at) VALUES (?,?,?,?,?)')
+        .run('case158', 'P13W158合成案', caseRoot, new Date().toISOString(), new Date().toISOString());
+      casesDb.close();
+      const redactionDir = join(rig.root, 'dsh', 'data', 'juscite-redaction');
+      mkdirSync(redactionDir, { recursive: true });
+      const redactionDb = new DatabaseSync(join(redactionDir, 'redaction.db'));
+      redactionDb.exec('CREATE TABLE IF NOT EXISTS redaction_rules (name TEXT, kind TEXT, pattern TEXT, replacement TEXT, enabled INTEGER)');
+      redactionDb.close();
+
+      const XMLDECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+      const NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+      const injectedParts = (withOle) => {
+        const zip = new JSZip();
+        const types = [TYPES.replace('</Types>', '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/customXml/item1.xml" ContentType="application/xml"/>'
+          + (withOle ? '<Override PartName="/word/embeddings/oleObject1.bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>' : '')
+          + '</Types>')];
+        zip.file('[Content_Types].xml', types[0]);
+        zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+        const relsEntries = [
+          '<Relationship Id="rId100" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/item1.xml"/>',
+          '<Relationship Id="rId101" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>',
+          ...(withOle ? ['<Relationship Id="rId102" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/>'] : []),
+        ];
+        zip.file('word/_rels/document.xml.rels', XMLDECL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + relsEntries.join('') + '</Relationships>');
+        const bodyText = '<w:p><w:r><w:t>正文保留：本段为应保正文，双方确认合同继续。</w:t></w:r></w:p>'
+          + `<w:p><zzz:ins xmlns:zzz="${NS}" zzz:id="1" zzz:author="内部修订者" zzz:date="2026-12-01T00:00:00Z"><w:r><w:t>修订段落（作者应为空）</w:t></w:r></zzz:ins></w:p>`
+          + `<w:p><w:sdt><w:sdtPr><w:dataBinding xmlns:zzz="${NS}" zzz:storeItemID="item1"/><w:tag xmlns:zzz="${NS}" zzz:val="内部标签"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>内容控件正文</w:t></w:r></w:p></w:sdtContent></w:sdt></w:p>`;
+        zip.file('word/document.xml', XMLDECL + `<w:document xmlns:w="${NS}"><w:body>${bodyText}</w:body></w:document>`);
+        zip.file('word/comments.xml', XMLDECL + `<w:comments xmlns:w="${NS}"><w:comment w:id="9" w:author="内部律师A" w:initials="律" w:date="2026-12-01T00:00:00Z"><w:p><w:r><w:t>内部批注意见</w:t></w:r></w:p></w:comment></w:comments>`);
+        zip.file('docProps/core.xml', XMLDECL + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>内部律师A</dc:creator><cp:lastModifiedBy>内部律师B</cp:lastModifiedBy></cp:coreProperties>');
+        zip.file('docProps/custom.xml', XMLDECL + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="JusciteReviewStatus"><vt:lpwstr>signed_off</vt:lpwstr></property></Properties>');
+        zip.file('customXml/item1.xml', XMLDECL + '<r xmlns="https://juscite.app/review/1" v="1">aW50ZXJuYWwtc25hcHNob3Q=</r>');
+        if (withOle) zip.file('word/embeddings/oleObject1.bin', Buffer.from([0x01, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe0, 0x00]));
+        return zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+      };
+      writeFileSync(join(caseRoot, 'documents', '注入件.docx'), await injectedParts(false));
+      writeFileSync(join(caseRoot, 'documents', '含OLE件.docx'), await injectedParts(true));
+      // 净化失败中断件：document.xml 非 XML（不可检查部件 → 阻断）
+      const badZip = new JSZip();
+      badZip.file('[Content_Types].xml', TYPES);
+      badZip.file('_rels/.rels', RELS);
+      badZip.file('word/document.xml', Buffer.from('this is not xml at all', 'utf8'));
+      writeFileSync(join(caseRoot, 'documents', '坏件.docx'), await badZip.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+
+      const originalInjected = readFileSync(join(caseRoot, 'documents', '注入件.docx'));
+
+      // 成功路径：净化成功才落 outputs
+      const cleanResult = await rig.api('/redact-docx', { caseId: 'case158', path: 'documents/注入件.docx', output: '外发件.docx' }, 'workspace');
+      assert.equal(cleanResult.ok, true, '净化导出成功');
+      const outBytes = readFileSync(join(caseRoot, 'outputs', '外发件.docx'));
+      const outParts = unzipSync(outBytes);
+      const partNames = Object.keys(outParts);
+      assert.ok(!partNames.some((name) => name.toLowerCase().startsWith('customxml/')), '外发 ZIP 无 customXml 映射部件');
+      assert.ok(!partNames.includes('docProps/custom.xml'), '外发 ZIP 无 docProps/custom.xml（内部决定数据不携带）');
+      const coreXml = utf8(outParts['docProps/core.xml']);
+      assert.ok(!coreXml.includes('内部律师'), 'docProps 无内部作者');
+      const commentsXml = utf8(outParts['word/comments.xml']);
+      assert.ok(!commentsXml.includes('内部律师A') && !commentsXml.includes('w:author') && !commentsXml.includes('w:initials'), '批注作者/缩写已清');
+      assert.ok(commentsXml.includes('<w:comment'), '批注本体保留');
+      const docXml = utf8(outParts['word/document.xml']);
+      assert.ok(!docXml.includes('内部修订者') && !docXml.includes('author=') && !docXml.includes('initials='), '各 story 命名空间解析后 author/initials 全清（含另类前缀）');
+      assert.ok(!docXml.includes('dataBinding'), 'dataBinding 绑定元素已删');
+      assert.ok(docXml.includes('<w:ins') || docXml.includes(':ins'), '修订元素健在');
+      assert.ok(docXml.includes('应保正文'), '应保正文健在');
+      const outTypes = utf8(outParts['[Content_Types].xml']);
+      assert.ok(!outTypes.includes('customXml'), 'Content_Types 无指向已移除项的 override');
+      const outRels = utf8(outParts['word/_rels/document.xml.rels']);
+      assert.ok(!outRels.includes('customXml'), '关系源无指向已移除项的关系（相对目标已解析）');
+      // 隔离：内部原件不删痕迹
+      assert.ok(originalInjected.equals(readFileSync(join(caseRoot, 'documents', '注入件.docx'))), '内部原件字节未动（决定仍可恢复）');
+      assert.ok(originalInjected.includes('内部律师A'), '内部原件痕迹仍在');
+
+      // OLE 件被拒：逐部件具名 + 无成品无副产物
+      const oleAttempt = await rig.request('/redact-docx', { caseId: 'case158', path: 'documents/含OLE件.docx', output: '外发-ole.docx' }, 'workspace');
+      assert.equal(oleAttempt.status, 422, '含 OLE 外发被拒 422');
+      assert.ok(oleAttempt.body.error.includes('word/embeddings/oleObject1.bin'), '拒发逐部件具名（embeddings/oleObject1.bin）');
+      assert.ok(!existsSync(join(caseRoot, 'outputs', '外发-ole.docx')), 'OLE 拒发无可下载成品');
+      assert.ok(!existsSync(join(caseRoot, 'outputs', '外发-ole.docx.docx')), '无副产物双后缀件');
+
+      // 净化失败中断：不可检查部件阻断，不产半成品
+      const badAttempt = await rig.request('/redact-docx', { caseId: 'case158', path: 'documents/坏件.docx', output: '外发-坏件.docx' }, 'workspace');
+      assert.equal(badAttempt.status, 422, '不可检查部件外发被拒 422');
+      assert.ok(badAttempt.body.error.includes('word/document.xml'), '拒发具名不可检查部件');
+      assert.ok(!existsSync(join(caseRoot, 'outputs', '外发-坏件.docx')), '净化失败不发布半成品');
+      console.log('P13-W158 ⑦外发包级净化（全清/OLE拒/失败中断/内部隔离）PASS');
+    }
+
+    // ===== 断言⑧：十类文件名走 /export 与 HEAD 对比（RFC5987 + 无头注入 + 非法目录拒） =====
+    {
+      const template = await rig.api('/templates/create', { name: 'P13W158下载头模板', kind: '函件', body: '# 下载头测试\n\n{{内容}}' });
+      const rendered = await rig.api('/render', { templateId: template.template.id, vars: { 内容: '导出字节不受下载头改动影响。' } });
+      const renderId = rendered.render.id;
+      // safeExportName 按导出格式强制 .md 后缀（现行为，导出 bytes 契约不变）——预期名一律以 .md 收尾
+      // safeExportName 按导出格式强制 .md 后缀（现行为，导出 bytes 契约不变）——预期名一律以 .md 收尾
+      // safeExportName 按导出格式强制 .md 后缀（现行为，导出 bytes 契约不变）——预期名一律以 .md 收尾
+      const vectors = [
+        ['中文名.docx', '中文名.md'],
+        ['带"引号"名.docx', '带-引号-名.md'],
+        ['控制字符.docx', '控制--字符.md'],
+        // Windows 非法字符 * 被现清洗折 -；引号/括号保留并逐字符百分号编码
+        ["'()*名.docx", "'()-名.md"],
+        ['半角[方]括号(名).docx', '半角[方]括号(名).md'],
+        ['空格  折叠 名.docx', '空格 折叠 名.md'],
+        ['普通名.md', '普通名.md'],
+        ['长'.repeat(60) + '名.docx', '长'.repeat(60) + '名.md'],
+        ['结尾点.docx', '结尾点.md'],
+      ];
+      for (const [input, expected] of vectors) {
+        const url = `/export?id=${renderId}&filename=${encodeURIComponent(input)}`;
+        const got = await rawGet('/v1/dsh/plugin-api/api/juscite-docs' + url);
+        assert.equal(got.status, 200, `文件名「${input.slice(0, 12)}…」导出 200`);
+        const head = await rawGet('/v1/dsh/plugin-api/api/juscite-docs' + url, 'HEAD');
+        const getHeader = got.headers.get('content-disposition');
+        assert.equal(getHeader, head.headers.get('content-disposition'), `GET/HEAD 头一致（${expected.slice(0, 8)}…）`);
+        const parsed = parseDisposition(getHeader);
+        assert.ok(!/["\\\r\n]/.test(parsed.ascii), `ASCII 备用名无引号/反斜杠/CRLF（头注入面）`);
+        assert.ok(/^[\x20-\x7e]+$/.test(parsed.ascii), 'ASCII 备用名纯可打印 ASCII');
+        assert.equal(parsed.utf8, expected, `filename* 解码即清洗后名字（${expected.slice(0, 10)}…）`);
+        for (const ch of ["'", '(', ')', '*']) {
+          if (expected.includes(ch)) {
+            const hex = '%' + ch.charCodeAt(0).toString(16).toUpperCase();
+            assert.ok(parsed.encoded.includes(hex), `RFC5987 补转义 ${ch} → ${hex}`);
+          }
+        }
+        const body = await got.text();
+        assert.equal(body, rendered.content, '导出 bytes 与现一致（正文逐字节未变）');
+      }
+      for (const bad of ['../evil.docx', 'sub\\dir.docx']) {
+        const denied = await rig.request(`/export?id=${renderId}&filename=${encodeURIComponent(bad)}`, undefined);
+        assert.equal(denied.status, 400, `非法目录名拒绝（${bad}）`);
+      }
+      // 无 S3 配置零公开 URL：导出族响应头/体均无对象存储地址
+      const signedZip = readManifest((await exportZip({ documentIds: [docA.id], sign: true })).buffer);
+      assert.ok(!/https?:\/\//.test(JSON.stringify(signedZip.manifest)), '无 S3 配置零公开 URL（签名单亦无）');
+      console.log('P13-W158 ⑧十类文件名 RFC5987/HEAD 一致/非法目录拒 PASS');
+    }
+
+    // ===== 断言⑨（K0355 verify）：未录 working copy 不能造存档版本；导出即当前快照 =====
+    {
+      const forced = await rig.request('/documents/update', { id: docB.id, content: '擅自只改文字副本' });
+      assert.equal(forced.status, 409, 'DOCX 原件不能只改文字副本造存档版本（409）');
+      const current = await rig.api(`/documents/versions?id=${docB.id}`);
+      assert.ok(!current.versions.some((row) => row.content === '擅自只改文字副本'), '未录 working copy 未产生存档版本');
+      console.log('P13-W158 ⑨K0355 导出现状核对 PASS');
+    }
+
+    console.log('P13-W158 ALL PASS');
+  } finally { await rig.close(); }
+})

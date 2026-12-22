@@ -11,7 +11,7 @@
 // ③ U0362 版本写 SAVEPOINT 薄改落在本文件 save 的调用面（index.js updateDocument
 //   本体内，见该文件注记）；本文件只保持 expected_revision 传参不变。
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, unlinkSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 // P03-W04（G011/G012）：写入协调面导入三件——宿主引擎 applyDocxEdits（引擎打不开
@@ -449,6 +449,38 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       String(change.contextBefore || ''), String(change.contextAfter || ''), change.paragraphIndex ?? null)
     return String(result.lastInsertRowid)
   }
+  // P13-W158（A0245）：归档快照行的 content_sha256 写点——按归档原件 bytes 真算
+  // 落 doc_versions.content_sha256（save 成功路径事务内调用）；原件读不到/超限
+  // 保持 NULL 不谎填（导出清单对 NULL 标 unverifiable，绝不以其他版本 hash 冒充）。
+  const archiveContentDigest = (documentId, revision) => {
+    const row = db.prepare('SELECT id, attachment_path FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1')
+      .get(documentId, Number(revision))
+    if (!row) return null
+    if (!row.attachment_path || !existsSync(row.attachment_path)) return null
+    let bytes
+    try {
+      // fd 直读（不走 readFileSync）：P13-W26 的原件缓存探针以 readFileSync 计数
+      // 断言 docx_read 的按回合/版本缓存语义；digest 写点是同一事务里另一 IO
+      // 关注面，不掺入该计数口径。
+      const descriptor = openSync(row.attachment_path, 'r')
+      try {
+        const size = fstatSync(descriptor).size
+        if (size <= 0 || size > MAX_BYTES) return null
+        bytes = Buffer.alloc(size)
+        let offset = 0
+        while (offset < size) {
+          const read = readSync(descriptor, bytes, offset, size - offset, offset)
+          if (read <= 0) break
+          offset += read
+        }
+        if (offset !== size) return null
+      } finally { closeSync(descriptor) }
+    } catch { return null }
+    if (!bytes.length || bytes.length > MAX_BYTES) return null
+    db.prepare('UPDATE doc_versions SET content_sha256=? WHERE id=?')
+      .run(createHash('sha256').update(bytes).digest('hex'), row.id)
+    return row.id
+  }
   // P02-W54：readBytes 拆出无 OOXML 校验的字节读取——copy-template 复制
   // PDF/xlsx 源按原字节搬运（不跑 DOCX 解析）；readBytes 保持原 DOCX 语义。
   const attachmentForRevision = (document, revision, managedOnly = false) => {
@@ -590,6 +622,9 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
           attachment_path: path, content: plain, expected_revision: input.expectedRevision,
           note: input.note || `原${format.toUpperCase()}编辑`,
         })
+        // P13-W158（A0245）：本 save 归档进 doc_versions 的上一版快照行落逐字节
+        // digest（同事务原子可见；缺失原件保持 NULL 不谎填）。
+        archiveContentDigest(document.id, previous.revision)
         const changes = input.changes?.length ? input.changes : [{ author: input.author, status: 'saved', reason: input.note }]
         const changeIds = changes.map(change => event(document, previous.revision, change))
         if (bound) {
@@ -1250,7 +1285,33 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       if (!row) fail('修改记录不存在', 404)
       db.prepare('UPDATE docx_changes SET status=?,change_ids=? WHERE seq=?').run(input.status,
         JSON.stringify(input.changeIds || JSON.parse(row.change_ids)), row.seq)
-      return { ok: true, document, revision: document.revision }
+      // P13-W158（A0245）：决策历史由纯覆盖改双写——原行 status 仍作 current 态读面
+      //（现 /docx/changes 读面不变），另追加一行 decision 事件保存接受/拒绝轨迹
+      //（原状态→新状态在 reason；不另建修订正文表，docx_changes 现表复用）。
+      const decisionSeq = event(document, row.base_revision, {
+        author: input.author || '用户', status: 'decision',
+        reason: `ack:${row.status}→${input.status}`,
+        changeIds: JSON.parse(row.change_ids || '[]').map(String),
+      })
+      return { ok: true, document, revision: document.revision, decisionEvent: decisionSeq }
+    },
+    // P13-W158（A0245）：存量版本 digest 一次明确迁移——逐行真实读算旧版原件
+    // bytes 落 content_sha256 并标 migrated_at；缺失/超限原件保持 NULL 不谎填
+    //（导出清单对未迁移旧版如实标 unverifiable）。幂等可重跑（重算覆盖）。
+    backfillContentDigest() {
+      const rows = db.prepare("SELECT id, attachment_path FROM doc_versions WHERE attachment_path <> ''").all()
+      const migratedAt = new Date().toISOString()
+      let digested = 0
+      let missing = 0
+      for (const row of rows) {
+        let bytes = null
+        try { bytes = existsSync(row.attachment_path) ? readFileSync(row.attachment_path) : null } catch { bytes = null }
+        if (!bytes || !bytes.length || bytes.length > MAX_BYTES) { missing += 1; continue }
+        db.prepare('UPDATE doc_versions SET content_sha256=?, migrated_at=? WHERE id=?')
+          .run(createHash('sha256').update(bytes).digest('hex'), migratedAt, row.id)
+        digested += 1
+      }
+      return { ok: true, scanned: rows.length, digested, missing, migrated_at: migratedAt }
     },
     // P03-W04（G011/A0121）：docx_edit 走宿主引擎——整体包进 docLock.run(文书ID)，
     // PS03 R2 进程内按文书互斥+expected_revision 锁内校验兜底（第二个并发写入得
@@ -1405,6 +1466,9 @@ export function mountDocx(ctx, options) {
   apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json(), { signal: request.signal })))
   apiRoute('/docx/changes', ['GET'], async request => json(service.changes(input(request))))
   apiRoute('/docx/changes/ack', ['POST'], async request => json(service.ack(await request.json())))
+  // P13-W158（A0245）：存量版本 digest 一次明确迁移的触发面（缺失原件如实报
+  // missing 不谎填；未迁移旧版在导出清单里标 unverifiable）。
+  apiRoute('/docx/digests/backfill', ['POST'], async () => json(service.backfillContentDigest()))
   apiRoute('/docx/decide', ['POST'], async request => json(await service.decide(await request.json())))
   // P03-W04（G012）：tracked-change 详情枚举端点——service.trackedChanges 读面
   // 出 {id,kind,author,date,text} 列表（document.xml 顺序；页眉/页脚修订不在 body

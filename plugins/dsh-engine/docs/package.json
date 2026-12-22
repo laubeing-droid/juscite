@@ -29,6 +29,8 @@
     "wopi.js",
     "review-worker.py",
     "docx-metadata.js",
+    "export-manifest.js",
+    "upstream/manifest-signing.js",
     "change-requests.js",
     "ocr-pipeline.js",
     "ocr-pipeline-worker.py",

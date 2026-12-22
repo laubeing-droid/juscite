@@ -238,6 +238,27 @@ async function caseAutofill(found, inputPath, options = {}) {
     db.close()
   }
 }
+// P13-W158（G033）：外发净化跨插件调用走 docs 业务通道（staging 按插件目录独立
+// 复制，跨插件相对 import 断链；净化实现唯一真源在 docs/docx-metadata.js）。本
+// helper 为 DSH-REAL-01 cases/leads.js 同款 businessRequest 纯运输段（仅本机
+// 127.0.0.1、带运行时令牌、非 2xx 抛具名错误），不复制 docs 业务。
+async function docsBusinessRequest(path, body) {
+  if (!process.env.JUSCITE_RUNTIME_URL) throw workspaceError('本机业务接口未接通（docs 净化通道不可用）', 503)
+  const url = new URL(path, process.env.JUSCITE_RUNTIME_URL)
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw workspaceError('业务请求仅允许本机127.0.0.1', 400)
+  const headers = { 'content-type': 'application/json' }
+  if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    // 拒发逐部件具名（G033）：blocked 部件清单拼进错误文本，不只留笼统原因
+    const parts = Array.isArray(result.blocked)
+      ? `；逐部件：${result.blocked.map((entry) => `${entry.part}（${entry.reason}）`).join('、')}` : ''
+    throw workspaceError(String(result.error ?? result.message ?? `业务接口HTTP ${response.status}`) + parts, response.status)
+  }
+  return result
+}
+
 /**
  * 归一化 + 脱敏一份 docx：读 → redactDocx → 写 `outputs/`。
  * @param {{ root: string }} found - readWorkspacePath 的结果.
@@ -257,6 +278,13 @@ async function redactCaseDocx(found, inputPath, outputName = '') {
   } catch (error) {
     throw workspaceError(error instanceof Error ? error.message : String(error), 400)
   }
+  // P13-W158（G033）：写 outputs 前经 docs 业务通道逐部件净化（内容脱敏 rewrite
+  // 之后做包级净化；净化全程 docs 侧内存变换、末尾一次打包）。blocked 时不导出
+  // 并逐部件具名提示（422）；净化成功才落 outputs——失败/阻断无半成品落盘。
+  // 内部原件路径不经过净化函数，痕迹保持可恢复。
+  const cleaned = await docsBusinessRequest('/v1/dsh/plugin-api/api/juscite-docs/docx/clean-export',
+    { contentBase64: result.buffer.toString('base64') })
+  const outputBytes = Buffer.from(cleaned.contentBase64, 'base64')
   const requested = str(outputName)
   const base = requested === ''
     ? `${target.slice(target.lastIndexOf(sep) + 1).replace(/\.docx$/i, '')}.redacted.docx`
@@ -264,14 +292,15 @@ async function redactCaseDocx(found, inputPath, outputName = '') {
   const outputsDir = join(found.root, 'outputs')
   await mkdir(outputsDir, { recursive: true })
   const outputPath = join(outputsDir, base.toLowerCase().endsWith('.docx') ? base : `${base}.docx`)
-  await writeFile(outputPath, result.buffer)
+  await writeFile(outputPath, outputBytes)
   return {
     source: relative(found.root, target).split(sep).join('/'),
     output: relative(found.root, outputPath).split(sep).join('/'),
-    bytes: result.buffer.length,
+    bytes: outputBytes.length,
     paragraphs: result.paragraphs,
     changed: result.changed,
     hits: result.hits,
+    sanitized: cleaned.removed,
   }
 }
 

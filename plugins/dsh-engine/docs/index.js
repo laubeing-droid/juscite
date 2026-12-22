@@ -70,6 +70,10 @@ import { registerDocTools, documentSkillExecute, runChronicleScript, documentSki
 import { executeDocsReview, extractJudgment, registerReviewTools, createReviewModelPreferences } from './review.js'
 import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
+// P13-W158（A0245）：防篡改导出——manifest 构建面与 Ed25519 签名纯函数
+//（签名密钥初始化经 keychain-bridge 现通道回调接线，见 createDocsService）。
+import { buildProjectExportManifest } from './export-manifest.js'
+import { initializeSigningKey } from './upstream/manifest-signing.js'
 // P06-W52（A0998）：对话生成多工作表电子表格——xlsx.mjs 构建 OOXML，登记走现文书库附件链。
 import { buildXlsxWorkbook, sheetNamesOf } from './xlsx.mjs'
 import { createStructuralProposalService } from './structural-proposals.js'
@@ -94,7 +98,7 @@ import { createReviewsService } from './reviews.js'
 // P03-W09（A0139/A0062/A0140/A0269）：审查状态 DOCX 部件读写面（docProps stamp/customXml
 // 快照·谈判·台账；python-docx OPC part 走 review-worker 受管 Python）+ Prism 变更请求流
 // 四函数（create/approve/reject/listPending；pending 条件更新、第二决定具名 409）。
-import { createDocxMetadata, projectClauses, claimsSignedOff } from './docx-metadata.js'
+import { createDocxMetadata, projectClauses, claimsSignedOff, cleanForExport } from './docx-metadata.js'
 import { createChangeRequestService } from './change-requests.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
@@ -980,6 +984,49 @@ export function safeExportName(filename, fallbackBase, extension = 'md') {
   return base
 }
 
+/* --------------------------------------------------- A0877 下载头（RFC 5987）--
+ * P13-W158：只取 review-anchor backend/src/lib/storage.ts:149-172 四个纯函数（AGPL-3.0，
+ * 20261206_克隆在档）复制后并入 /export 头生成：normalizeDownloadFilename /
+ * sanitizeDispositionFilename / encodeRFC5987 / buildContentDisposition。
+ * 适配：①清洗名沿用现 safeExportName 的 Windows 非法名/路径约束产物（本函数只做
+ *   边界兜底，不再重复建第二套规则）；②ASCII 备用名与 filename* UTF-8 用同一清洗
+ *   后名字（备用名把非 ASCII 折 '_'，原 storage.ts 的 filename 直接放引号内，对
+ *   中文文件名会落非 ASCII 进头——按 RFC 2616 头字符集收窄）；③encodeRFC5987 补
+ *   转义 '()*（原 encodeURIComponent 不编码这三个子分隔符，头里可被误读）。
+ * S3/R2/blob 未实现不宣称：无 S3 配置只走现本地路径，不生成任何未授权公开 URL。
+ * 登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P13-W158」节。
+ * -------------------------------------------------------------------------- */
+
+/** 控制字符与路径分隔符折 '_'（HTTP 头注入面兜底；空名退 'download'）。 */
+export function normalizeDownloadFilename(name) {
+  const base = String(name ?? '').trim() || 'download'
+  return base.replace(/[\x00-\x1F\x7F]/g, '_').replace(/[\\/]/g, '_')
+}
+
+/** 引号与反斜杠折 '_'（filename="…" 引号定界不被破）。 */
+export function sanitizeDispositionFilename(name) {
+  return normalizeDownloadFilename(name).replace(/["\\]/g, '_')
+}
+
+/** RFC 5987 逐字符百分号编码；encodeURIComponent 后补转义 '()*。 */
+export function encodeRFC5987(strValue) {
+  return encodeURIComponent(strValue).replace(
+    /['()*]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+  )
+}
+
+/**
+ * Content-Disposition 头：`kind; filename="<ASCII 备用名>"; filename*=UTF-8''<逐字
+ * 百分号编码>`。备用名与 filename* 同一清洗后名字——备用名只把引号/反斜杠/控制
+ * 字符/非 ASCII 折 '_'（合法 header 可打印 ASCII），filename* 保原名逐字符编码。
+ */
+export function buildContentDisposition(kind, filename) {
+  const normalized = normalizeDownloadFilename(filename)
+  const ascii = sanitizeDispositionFilename(normalized).replace(/[^\x20-\x7e]/g, '_')
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeRFC5987(normalized)}`
+}
+
 /* ------------------------------------------------------- DOCX (OOXML / ZIP) -- */
 
 /** CRC-32 (IEEE 802.3) table for the ZIP entries written below. */
@@ -1708,6 +1755,11 @@ function migrateDocumentsSchema(db) {
   const versions = new Set(db.prepare('PRAGMA table_info(doc_versions)').all().map((column) => column.name))
   if (!versions.has('display_name')) db.exec('ALTER TABLE doc_versions ADD COLUMN display_name TEXT')
   if (!versions.has('attachment_path')) db.exec("ALTER TABLE doc_versions ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''")
+  // P13-W158（A0245）：版本字节逐位核验列——content_sha256 只由落库 bytes 真算
+  // 写入（save 归档写点 / backfillContentDigest 显式迁移）；migrated_at 标迁移
+  // 批次。缺失原件两列保持 NULL 不谎填（导出清单标 unverifiable）。
+  if (!versions.has('content_sha256')) db.exec('ALTER TABLE doc_versions ADD COLUMN content_sha256 TEXT')
+  if (!versions.has('migrated_at')) db.exec('ALTER TABLE doc_versions ADD COLUMN migrated_at TEXT')
   // P02-W58 K0487：报告模板导出区块字段（六区块 case_summary/catalog/evidence/qa/static/attachments）。
   const templateColumns = new Set(db.prepare('PRAGMA table_info(doc_templates)').all().map((column) => column.name))
   if (!templateColumns.has('export_blocks')) db.exec("ALTER TABLE doc_templates ADD COLUMN export_blocks TEXT NOT NULL DEFAULT '{}'")
@@ -1881,8 +1933,11 @@ function normalizeExportBlocks(input, { strict = false } = {}) {
   return { blocks, required, evidenceStatusFilter }
 }
 
-export function createDocsService(db, dbPath) {
+export function createDocsService(db, dbPath, options = {}) {
   const exportsDir = join(dirname(dbPath), 'exports')
+  // P13-W158（A0245）：签名密钥种子的 keychain 通道（apply 注入 ctx.keychain；
+  // 直连单测/旧探针调用不传时保持 undefined，导出签名路径具名 503 拒绝）。
+  const keychain = options.keychain ?? null
   const templateSelect = `
     SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
            title_template, default_values, engine, theme_ref, frame_ref, export_blocks, created_at, updated_at
@@ -2292,6 +2347,94 @@ export function createDocsService(db, dbPath) {
     /** The directory Markdown exports are written to (shown by `/state`). */
     exportRoot() {
       return resolve(exportsDir)
+    },
+
+    /* ------------------------------------------------ P13-W158 防篡改导出 -- */
+
+    /**
+     * 成套防篡改导出（A0245）：选定文书 revisions 的原件 bytes + 防篡改 manifest
+     * 同包 ZIP。bytes 与 manifest 条目来自同一份读取（bytesFor 备忘，先读 bytes
+     * 后算 digest，缺原件标 unverifiable 绝不冒充）；sign=true 经 keychain 现通道
+     * 初始化 Ed25519 密钥并签名，密钥错误具名拒绝不出 unsigned 件；未配置签名时
+     * manifest.signature 显式 'unsigned'。S3/R2/blob 不实现不宣称：无 S3 配置只
+     * 出本包 ZIP bytes，不生成任何公开 URL。
+     * @param {{ documentIds: string[]|string, revisions?: Record<string, number|'all'>,
+     *   sign?: boolean, filename?: string }} [input]
+     * @returns {Promise<{filename: string, zip: Buffer, manifest: object,
+     *   publicKeyId: string|null, signature: object|'unsigned'}>}
+     */
+    async exportWithManifest(input = {}) {
+      const ids = Array.isArray(input.documentIds) ? input.documentIds
+        : typeof input.documentIds === 'string' && input.documentIds.trim() !== '' ? [input.documentIds] : []
+      if (ids.length === 0 || ids.length > 200) throw docsError('成套导出需要 1–200 个文书 id（documentIds）', 400)
+      for (const id of ids) this.getDocument(str(id), { includeDeleted: true })
+      // 同一快照：readBytes 按 (documentId, revision) 备忘——manifest 条目与 ZIP
+      // 条目共用同一份 bytes（缺失原件回 null → 清单标 unverifiable，ZIP 不含该件）。
+      // bytes 只从 buildProjectExportManifest 传入的版本行 attachment_path 读一次。
+      const snapshot = new Map()
+      const bytesFor = (documentId, revision, row) => {
+        const key = `${documentId}@${revision}`
+        if (snapshot.has(key)) return snapshot.get(key)
+        const path = row?.attachment_path ?? ''
+        let bytes = null
+        if (path && existsSync(path)) {
+          try { bytes = readFileSync(path) } catch { bytes = null }
+          if (bytes && bytes.length > 64 * 1024 * 1024) bytes = null
+        }
+        snapshot.set(key, bytes)
+        return bytes
+      }
+      const revisionsInput = input.revisions && typeof input.revisions === 'object' ? input.revisions : {}
+      const revisions = {}
+      for (const [id, value] of Object.entries(revisionsInput)) {
+        if (value === 'all' || value === 'current' || value === undefined) { revisions[id] = value === 'current' ? 'current' : 'all'; continue }
+        const n = Number(value)
+        if (!Number.isSafeInteger(n) || n < 1) throw docsError(`选定 revision 无效: ${id}` , 400)
+        revisions[id] = n
+      }
+      const resolvedIds = ids.map((id) => str(id))
+      const manifestDocumentIds = resolvedIds
+      // 签名密钥（sign=true）：经 keychain 现通道读写种子；密钥初始化错误具名拒绝
+      //（initializeSigningKey 只抛 signing_key_invalid/signing_key_unavailable），
+      // 绝不静默退 unsigned 件。未配置 sign 或 sign=false → signature 'unsigned'。
+      let signingKey = null
+      if (input.sign === true) {
+        if (!keychain || typeof keychain.get !== 'function' || typeof keychain.set !== 'function') {
+          const error = docsError('签名密钥存储通道未接线（keychain 缺失）：不出签名单也不出 unsigned 件', 503)
+          error.code = 'signing_key_unavailable'
+          error.reasonCode = 'signing_key_unavailable'
+          throw error
+        }
+        const seedKey = 'docs.export.signing.seed'
+        signingKey = await initializeSigningKey({
+          load: async () => await keychain.get(seedKey),
+          save: async (seed) => await keychain.set(seedKey, seed),
+        })
+      }
+      const manifest = await buildProjectExportManifest({
+        db, documentIds: manifestDocumentIds, revisions, readBytes: bytesFor, signingKey,
+      })
+      // ZIP 装配：每份选定版本的原件 bytes（与清单条目同一 snapshot）+ manifest.json。
+      const files = []
+      for (const document of manifest.documents) {
+        for (const version of document.versions) {
+          const bytes = bytesFor(document.document_id, version.revision)
+          if (!bytes) continue // 缺原件：只在清单标 unverifiable，不以占位 bytes 冒充
+          const base = sanitizeDispositionFilename(`${document.title || document.document_id}-r${version.revision}`)
+          files.push({ name: `${document.document_id}/r${version.revision}_${base}.docx`, data: bytes })
+        }
+      }
+      files.push({ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') })
+      const zip = buildZip(files)
+      const filename = safeExportName(str(input.filename), `成套导出-${manifest.exported_at.slice(0, 19).replace(/[:T]/g, '')}-manifest`, 'zip')
+      const signature = manifest.signature
+      return {
+        filename,
+        zip,
+        manifest,
+        publicKeyId: signature && typeof signature === 'object' ? signature.key_id : null,
+        signature,
+      }
     },
 
     /* ---------------------------------------------------- documents (文书库) -- */
@@ -2833,7 +2976,9 @@ export function apply(ctx, config) {
   mountDocsReportExport(ctx)
   const dbPath = resolveDbPath(config)
   const db = openDocsDatabase(dbPath)
-  const docs = createDocsService(db, dbPath)
+  // P13-W158（A0245）：签名密钥种子经 keychain-bridge 现通道存取（P07-W10 verify 面
+  // 同一通道；单测/探针直连 createDocsService 不传时签名导出具名 503，不静默 unsigned）。
+  const docs = createDocsService(db, dbPath, { keychain: ctx.keychain })
   async function readCaseDocument(id,claimed,signal) {
     if(governance.managed(id))await governance.authorize(id,'view',signal)
     if(process.env.JUSCITE_TEAM_MODE!=='1')return docs.getDocument(id)
@@ -6487,7 +6632,10 @@ export function apply(ctx, config) {
     if (renderId.trim() === '') return json({ ok: false, error: '缺少渲染记录 id' }, 400)
     const format = (url.searchParams.get('format') ?? 'md').toLowerCase() === 'docx' ? 'docx' : 'md'
     const exported = docs.exportRender(renderId, url.searchParams.get('filename') ?? '', format)
-    const asciiName = exported.filename.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, "'")
+    // P13-W158（A0877）：响应头换 buildContentDisposition——filename ASCII 备用名
+    // 与 filename* UTF-8 同一 safeExportName 清洗后名字（非法目录名仍由
+    // safeExportName 具名 400 拒绝）；RFC5987 逐字符编码含 '()* 转义；HEAD/GET
+    // 同一处理器同头。导出 bytes 本身不变。
     const body = format === 'docx' ? readFileSync(exported.path) : exported.render.content
     return new Response(body, {
       status: 200,
@@ -6495,10 +6643,57 @@ export function apply(ctx, config) {
         'content-type': format === 'docx'
           ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
           : 'text/markdown; charset=utf-8',
-        'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(exported.filename)}`,
+        'content-disposition': buildContentDisposition('attachment', exported.filename),
         'cache-control': 'no-store',
       },
     })
+  })
+
+  // ======================================================================
+  // P13-W158（A0245）：成套防篡改导出路由——POST {documentIds, revisions,
+  // sign, filename} → application/zip（原件 bytes + manifest.json）。
+  //   · sign 未配置 → manifest.signature 显式 'unsigned'；
+  //   · sign=true 经 keychain-bridge 现通道取签名密钥（initializeSigningKey），
+  //     密钥错误具名拒绝（signing_key_invalid/unavailable）不出 unsigned 件；
+  //   · 公钥 ID 随 manifest.signature.key_id 与 x-juscite-manifest-key-id 头
+  //     返回，供收件方独立取钥验证（node:crypto 同算法可复算）。
+  // 与 P02-W08 deliveries 正式交付门并存：成套选中 revisions 导出走本路由。
+  // ======================================================================
+  apiRoute('/export-manifest', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const result = await docs.exportWithManifest({
+      documentIds: body.documentIds ?? body.document_ids,
+      revisions: body.revisions,
+      sign: body.sign === true,
+      filename: str(body.filename),
+    })
+    return new Response(result.zip, {
+      status: 200,
+      headers: {
+        'content-type': 'application/zip',
+        'content-disposition': buildContentDisposition('attachment', result.filename),
+        ...(result.publicKeyId ? { 'x-juscite-manifest-key-id': result.publicKeyId } : {}),
+        'cache-control': 'no-store',
+      },
+    })
+  })
+
+  // P13-W158（G033）：外发包级净化路由——workspace 案卷外发经业务通道调用
+  // cleanForExport（staging 按插件目录独立复制，跨插件相对 import 断链；净化
+  // 实现唯一真源在本包 docx-metadata.js，不在 workspace 留第二份实现）。
+  // blocked 时 422 逐部件具名；成功返回净化后 bytes（base64）与逐项 removed 台账。
+  apiRoute('/docx/clean-export', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    if (typeof body.contentBase64 !== 'string' || body.contentBase64 === '') {
+      throw docsError('外发净化需要 DOCX bytes（contentBase64）', 400)
+    }
+    const bytes = Buffer.from(body.contentBase64, 'base64')
+    if (!bytes.length || bytes.length > 64 * 1024 * 1024) throw docsError('DOCX bytes 无效或超 64MiB', 413)
+    const cleaned = cleanForExport(bytes)
+    if (!cleaned.ok) {
+      return json({ ok: false, code: cleaned.code, blocked: cleaned.blocked, error: cleaned.message }, 422)
+    }
+    return json({ ok: true, contentBase64: cleaned.bytes.toString('base64'), removed: cleaned.removed })
   })
 
   /* ======================================================================
