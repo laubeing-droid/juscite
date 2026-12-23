@@ -163,17 +163,18 @@ const EXPECTED_TAIL = [
   'POST /v1/juscite.support.diagnostics/diagnostics/upload',
   'POST /v1/juscite.support.diagnostics/tickets',
   'GET /v1/juscite.support.diagnostics/tickets',
+  'POST /v1/juscite.support.diagnostics/profile',
 ];
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
   // 批6-04（issue #18）：core 99→98 重锚；132→134 修正=批5-02 cases manifest 2 条
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
-  check('mount/count', '路由表 == 71（core 65 + C2 2 + support 4；【#124 批1b：cases 30 条随模块搬迁退役，承接=cases DSH 插件不进 runtime 表】T08 退役 −3，#103）', lines.length === 71, `len=${lines.length}`);
+  check('mount/count', '路由表 == 72（core 65 + C2 2 + support 5【含 CPU profile 采样面】；【#124 批1b：cases 30 条随模块搬迁退役，承接=cases DSH 插件不进 runtime 表】T08 退役 −3，#103）', lines.length === 72, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
   // 【#124 批1a 联动·既存漂移归位（2026-11-25）：tail-pos 位次未随 #103 count 重锚（65 行后 support 实位 [97..100]，旧断言仍钉 [100..103]=#100 68 行时代值）——HEAD 实跑红复现后归位，非 #124 引入】
-  check('mount/tail-pos', 'support 4 条逐位追加在 [67..70]（【#124 批1b：cases 段退役】）', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(67, 71)));
+  check('mount/tail-pos', 'support 5 条逐位追加在 [67..71]（【#124 批1b：cases 段退役】）', EXPECTED_TAIL.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(67, 72)));
   check('mount/prefix', 'support 路由均带 /v1/juscite.support.diagnostics/ 前缀（module_route_prefix 校验面）',
-    lines.slice(67, 71).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(67, 71)));
+    lines.slice(67, 72).every((l) => l.includes('/v1/juscite.support.diagnostics/')), JSON.stringify(lines.slice(67, 72)));
   check('mount/capability', 'capability 簿记 1 条（juscite.support.diagnostics.pkg，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.support.diagnostics.pkg', title: 'Support diagnostics (in-process, no case content)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SUPPORT_MODULE_NAME)));

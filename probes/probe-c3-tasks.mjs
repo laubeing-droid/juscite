@@ -123,8 +123,8 @@ const host = new DshPluginHost({
 const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（日程待办域搬迁：butler 包扩容 tasks 承接面后全池照常装配）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（日程待办域搬迁：butler 包扩容 tasks 承接面后全池照常装配）',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason) }));
   check('mount/module', 'butler 模块 juscite.bridge.juscite-butler 在 started',
     report.started.some((r) => r.module === BT_MODULE), report.started.map((r) => r.module).join(','));
@@ -137,8 +137,8 @@ const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
     `${API}/tasks/delete`,
     `${API}/tasks/audit-events`,
   ];
-  check('mount/tasks-routes', 'tasks 承接面 6 条 G2 exact 路由入柜台（tasks 双面合一条=#124 批1a 先例；既有 4 条巡检面零触碰）',
-    tasksRoutes.every((p) => routes.includes(p)) && routes.length === 10,
+  check('mount/tasks-routes', 'tasks 承接面 6 条 G2 exact 路由入柜台（butler 包现合计 40 条路由）',
+    tasksRoutes.every((p) => routes.includes(p)) && routes.length === 40,
     `tasks=${tasksRoutes.filter((p) => routes.includes(p)).length}/6 total=${routes.length}`);
   const tools = host.moduleHost().toolsOf(BT_MODULE).map((t) => t.name);
   check('mount/tools-unchanged', 'butler 工具面零变化（巡检二件 butler_patrol_now/butler_notifications；tasks 承接=HTTP 面，模型工具零新增=#124 批1a 口径）',
@@ -293,14 +293,15 @@ console.log('== 6) spawn: HTTP full chain (HEAD build serve-entry) ==');
       // 至 200（butler 挂载到位 ⇒ 其前 10 包全部挂载完成；末位 viz 零 HTTP 面
       // =无后续路由可漏）——断言面增强非弱化（池装配完成具名可观测）。
       let poolMounted = false;
-      for (let i = 0; i < 240 && !poolMounted; i += 1) {
+      const mountDeadline = Date.now() + 240000;
+      while (!poolMounted && !rt.dead && Date.now() < mountDeadline) {
         try {
           const st = await req(rt, '/v1/dsh/plugin-api/api/juscite-butler/state');
           poolMounted = st.status === 200;
         } catch { /* 未就绪继续轮询 */ }
         if (!poolMounted) await new Promise((r) => setTimeout(r, 250));
       }
-      check('spawn/pool-mounted', 'DSH 池异步装配完成（butler /state → 200；装配序第 11 包到位=其前全到位）', poolMounted, 'polled 60s');
+      check('spawn/pool-mounted', 'DSH 池异步装配完成（butler /state → 200；装配序第 11 包到位=其前全到位）', poolMounted, 'polled 240s');
       // 建案（cases 插件承接面）→ 案件文件区脚手架（四子目录=案件域 create 同款）
       const cased = await req(rt, '/v1/dsh/plugin-api/api/juscite-cases/cases', { method: 'POST', body: { title: '搬迁验收合成案' } });
       const caseId = cased.json?.id;

@@ -174,8 +174,8 @@ const call = async (method, pathWithQuery, body) => {
 
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（#124 批1b：cases 包承接面扩容后全池照常装配）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（#124 批1b：cases 包承接面扩容后全池照常装配）',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
@@ -183,11 +183,11 @@ try {
 {
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', 'cases 包 G2 exact 路由 39 条（cases/risk 1+证据面 6+承接面 31+审计面 1）',
-    casesRoutes.length === 39 && REG_ROUTES.every((p) => casesRoutes.includes(p)),
-    JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '插件池工具总量不变（承接面零工具：模型侧三工具仍在 firstparty 面）',
-    externalNames.length === 58, `total=${externalNames.length}`);
+  check('mount/cases-routes', 'cases 包 G2 exact 路由 822 条唯一且原 39 条承接面逐一在册',
+    casesRoutes.length === 822 && new Set(casesRoutes).size === 822 && REG_ROUTES.every((p) => casesRoutes.includes(p)),
+    JSON.stringify({ count: casesRoutes.length, unique: new Set(casesRoutes).size }));
+  check('mount/no-tools-growth', '14 包插件池注册工具总量 363 / 唯一名 362（承接面自身零新模型工具）',
+    externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2, `total=${externalNames.length}`);
 }
 
 console.log('== 3) crud ==');
@@ -373,7 +373,11 @@ console.log('== 9) dispose + spawn: HTTP full chain ==');
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
+    const deadline = Date.now() + 240000;
+    while (ready && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (check('spawn/ready', 'stub runtime 起服就绪且 14 插件池挂载完成（JUSCITE_READY + phase=final）', Boolean(ready && rt.stderr.includes('dsh plugins ready: phase=final') && !rt.dead), rt.stderr.slice(-240))) {
       const post = await req(rt, `${PLUGIN_API}/cases`, { method: 'POST', body: { title: 'spawn 合成案' } });
       check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-cases/cases → 200 {id, title}',
         post.status === 200 && typeof post.json?.id === 'string' && post.json?.title === 'spawn 合成案', `${post.status} ${JSON.stringify(post.json ?? null).slice(0, 140)}`);

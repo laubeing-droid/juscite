@@ -128,18 +128,26 @@ const P = '/v1/juscite.settings.book';
 console.log('== 2) mount: append-only + I-1 snapshot ==');
 {
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('mount/count', '路由表 == 80（core 65 + C2 2 + settings 13；T08 退役 −3，#103）', lines.length === 80, `len=${lines.length}`);
+  check('mount/count', '路由表 == 90（core 65 + C2 2 + model-auth 6 + settings 17；T08 退役 −3，#103）', lines.length === 90, `len=${lines.length}`);
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
+  const modelAuthExpected = [
+    'POST /v1/settings/model-auth/begin', 'POST /v1/settings/model-auth/respond', 'POST /v1/settings/model-auth/cancel',
+    'POST /v1/settings/model-auth/logout', 'GET /v1/settings/model-auth/status', 'POST /v1/settings/model-auth/test',
+  ];
   const expected = [
+    `GET ${P}/personalisation`, `PATCH ${P}/personalisation`,
+    `GET ${P}/model-concurrency-test`, `POST ${P}/model-concurrency-test`,
     `POST ${P}/secrets/:name`, `GET ${P}/secrets/:name`, `GET ${P}/secrets`,
     `GET ${P}/provider`, `POST ${P}/provider`,
     `GET ${P}/providers/added`, `POST ${P}/providers/added`, `DELETE ${P}/providers/added/:id`,
     `GET ${P}/providers/custom`, `POST ${P}/providers/custom`, `PATCH ${P}/providers/custom/:id`,
     `DELETE ${P}/providers/custom/:id`, `GET ${P}/providers/custom/:id/models`,
   ];
-  check('mount/tail-pos', 'settings 13 条逐位追加在 [95..107]', expected.every((want, i) => lines[67 + i] === want), JSON.stringify(lines.slice(75, 88)));
-  check('mount/prefix', 'settings 路由均带 /v1/juscite.settings.book/ 前缀（module_route_prefix 校验面）',
-    lines.slice(75, 88).every((l) => l.includes(P)), '');
+  check('mount/tail-pos', 'model-auth 6 条在 [67..72] 且 settings 17 条逐位追加在 [73..89]',
+    modelAuthExpected.every((want, i) => lines[67 + i] === want) && expected.every((want, i) => lines[73 + i] === want),
+    JSON.stringify(lines.slice(67, 90)));
+  check('mount/prefix', 'settings 模块路由均带 /v1/juscite.settings.book/ 前缀（module_route_prefix 校验面）',
+    lines.slice(73, 90).every((l) => l.includes(P)), '');
   check('mount/capability', 'capability 簿记 1 条（juscite.settings.book.providers，executor=runtime）',
     JSON.stringify(mounted.host.capabilitiesOf(SETTINGS_MODULE_NAME)) === JSON.stringify([{ id: 'juscite.settings.book.providers', title: 'Provider registry (metadata only; secrets via host.keychain)', executor: 'runtime', scope: 'ui', policy: 'auto', state: { status: 'available', enabled: true } }]),
     JSON.stringify(mounted.host.capabilitiesOf(SETTINGS_MODULE_NAME)));
@@ -266,8 +274,8 @@ console.log('== 7) dispose ==');
 {
   mounted.host.disposeModule(SETTINGS_MODULE_NAME);
   const lines = router.snapshot().map((e) => `${e.method} ${e.path}`);
-  check('dispose/restore', 'disposeModule(settings) 后路由表还原 67（只移除自己不重排）',
-    lines.length === 67 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId',
+  check('dispose/restore', 'disposeModule(settings) 后模块 17 条移除、路由表还原 73（core 65 + C2 2 + model-auth 6，只移除自己不重排）',
+    lines.length === 73 && lines[65] === 'POST /v1/juscite.host.capabilities/capabilities' && lines[66] === 'POST /v1/juscite.host.capabilities/calls/:callId' && lines[67] === 'POST /v1/settings/model-auth/begin',
     `len=${lines.length}`);
 }
 

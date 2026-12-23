@@ -154,6 +154,7 @@ const makeKeychain = () => {
   const m = new Map();
   return {
     map: m,
+    has: async (name) => m.has(name),
     get: async (name) => (m.has(name) ? m.get(name) : null),
     set: async (name, value) => { m.set(name, value); },
     delete: async (name) => { m.delete(name); },
@@ -198,9 +199,9 @@ console.log('== 2) mount: append-only + I-1 snapshot ==');
   check('mount/first99-sha', '前 92 条 sha == 基线（I-1 逐位不变）', shaOf(lines.slice(0, 65)) === BASELINE_SHA256, `actual=${shaOf(lines.slice(0, 65))}`);
   // 批6-04（issue #18）：core 99→98 重锚；116→117 修正=批5-02 audit export 1 条
   // 模块段内追加（本探针未随批5-02 同步的存量漂移，同批对齐）
-  check('mount/audit-pos', 'audit 4 条逐位在 [91..94]（含批5-02 export；T08 退役 −3，#103）', lines[70] === 'POST /v1/juscite.audit.ledger/entries' && lines[71] === 'GET /v1/juscite.audit.ledger/entries' && lines[72] === 'GET /v1/juscite.audit.ledger/verify' && lines[73] === 'GET /v1/juscite.audit.ledger/export', JSON.stringify(lines.slice(72, 75)));
-  check('mount/center-pos', 'M14 13 条逐位追加在 mcp.center 模块段尾 [104..116]（I-1；import-legacy 字面量先于 :id）',
-    MCP_CENTER_ROUTES.every((want, i) => lines[74 + i] === want), JSON.stringify(lines.slice(78, 91)));
+  check('mount/audit-pos', 'audit 4 条逐位在 [67..70]（含批5-02 export；T08 退役 core 68→65，#103）', lines[67] === 'POST /v1/juscite.audit.ledger/entries' && lines[68] === 'GET /v1/juscite.audit.ledger/entries' && lines[69] === 'GET /v1/juscite.audit.ledger/verify' && lines[70] === 'GET /v1/juscite.audit.ledger/export', JSON.stringify(lines.slice(67, 71)));
+  check('mount/center-pos', 'M14 13 条逐位追加在 mcp.center 模块段尾 [71..83]（I-1；import-legacy 字面量先于 :id）',
+    MCP_CENTER_ROUTES.every((want, i) => lines[71 + i] === want), JSON.stringify(lines.slice(71, 84)));
   const caps = mcpCenter.host.capabilitiesOf?.(MCP_CENTER_MODULE_NAME) ?? [];
   check('caps/registered', '模块能力簿记 = 1（host.keychain 依赖具名在 title）',
     caps.length === 1 && /host\.keychain/.test(String(caps[0]?.title)) && /registry-only/.test(String(caps[0]?.title)), JSON.stringify(caps).slice(0, 260));

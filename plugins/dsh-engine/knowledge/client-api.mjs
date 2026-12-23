@@ -960,6 +960,7 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
   });
 
   return [
+    ...(ima ? [route('/ima/sources',materialRoute(ima.sources,true)),route('/ima/research',materialRoute(ima.research,true))] : []),
     { path: `${BASE}/branding/status`, methods: ['GET', 'HEAD', 'POST'], requestBody: 'buffered', fetch: brandingStatus },
     route('/branding/run', brandingRun),
     route('/branding/accept-readme', brandingAcceptReadme),

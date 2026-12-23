@@ -205,23 +205,25 @@ console.log('[p115] M 挂载段');
   const allVizTools=['render_timeline','render_relation_graph','render_flowchart','get_case_visualization','propose_case_visual_update','viz_run','viz_status','viz_check']
   check('M3/viz八工具', '原三工具、案件图与 viz 工具逐名匹配',
     JSON.stringify(vizTools.sort())===JSON.stringify(allVizTools.sort()),vizTools.join(','))
-  check('M4/出线面', 'viz 八工具与全池 275 个唯一工具（P06-W01：docs 矩阵抽取 +2；P06-W02：docs 审查矩阵 +2；P06-W52：docs 电子表格 generate_excel +1；P13-W153：docs 任务级模型偏好 +1；P06-W51：docs 矩阵内容层 cite_table_cells +1；P06-W03：docs 矩阵生成/聊天 read_table_cells +1；P10-W08：docs 脱敏副本预览/应用与 PDF 大纲 +3；P06-W06：docs 抽取 extract_run_start/extract_run_status +2）',
+  check('M4/出线面', 'viz 八工具与 14 包全池 363 个注册工具（362 唯一名 + workspace/docs 双端登记 evidence_list）',
     allVizTools.every(n=>externalNames.filter(x=>x===n).length===1) && externalPolicies.some(([k,p])=>k==='viz_check'&&p==='auto') && externalNames.filter(x=>x==='evidence_get_page_index').length===1 &&
-    externalNames.length===280 && new Set(externalNames).size===280 && ['docx_redact_preview','docx_redact_apply','pdf_outline','extract_run_start','extract_run_status'].every(n=>externalNames.filter(x=>x===n).length===1),
+    externalNames.length===363 && new Set(externalNames).size===362 && externalNames.filter(x=>x==='evidence_list').length===2 && ['docx_redact_preview','docx_redact_apply','pdf_outline','extract_run_start','extract_run_status'].every(n=>externalNames.filter(x=>x===n).length===1),
     'pool='+externalNames.length)
   check('M5/策略面', '#115 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const routes=host.connectionFetchRoutesList().filter(r=>r.path.startsWith('/api/juscite-viz/')).map(r=>r.path.slice('/api/juscite-viz/'.length)+' '+r.methods.join(',')).sort()
-  check('M6/vizHTTP面', '20 条 viz 路由逐名逐法，合计 1574 条（P10-W02 workspace outbound 3 路由 + docs annotations/candidates 1 路由 = +4；含 P02-W58 docs 4 路由 + cases 1 路由 = +5；P13-W152 docs 侧栏/事件 +4；P13-W154 docs 版本/评论/历史/统计 +4；P06-W01 docs 矩阵抽取 +4；P06-W02 docs 审查矩阵 +5；P06-W52 docs xlsx/generate +1；P13-W153 docs 偏好/上传 3 路由 +3；P06-W51 docs 矩阵内容层 draft-prompt + export 2 路由 +2；P06-W03 docs 矩阵生成/聊天 6 路由 +6）',
+  check('M6/vizHTTP面', '26 条 viz 路由逐名逐法（含 courseware 四路由与 factboard 两路由），全池合计 2568 条',
     JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','render POST',
     'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
+    'courseware/artifact GET,HEAD','courseware/command POST','courseware/start POST','courseware/status GET,HEAD,POST',
+    'factboard/runs GET,HEAD','factboard/save POST',
     'viz/start POST','viz/cancel POST','viz/status GET','viz/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort()) &&
     ['catalog','pages','read-error','layer','excerpts','split','merge','reclassify','batch'].every(op=>
       host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/materials/'+op&&r.methods.join(',')==='POST').length===1) &&
     ['docx/redact-preview','docx/redact-apply','annotations/outline-ingest'].every(path=>host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path&&r.methods.join(',')==='POST').length===1) &&
     ['extracts/fieldsets','extracts/runs','extracts/runs/item','extracts/runs/clone','extracts/runs/cancel','extracts/runs/resume','extracts/cells/review','extracts/cells/manual','extracts/cells/retry'].every(path=>host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path).length===1) &&
-    host.connectionFetchRoutesList().length === 1583,
+    host.connectionFetchRoutesList().length === 2568,
     JSON.stringify({routes,total:host.connectionFetchRoutesList().length}));
 }
 

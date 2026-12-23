@@ -98,16 +98,21 @@ const call = async (method, pathWithQuery, body) => {
 
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0', report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0', report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }
 {
   const clientRoutes = host.connectionFetchRoutesList().filter((r) => r.pluginId === CASES_PLUGIN && r.path.startsWith(`${API}/clients`)).map((r) => r.path);
-  check('mount/client-routes', 'clients 四条 exact 路由在册（/clients[/update|/delete|/cases]）',
-    clientRoutes.length === 4
-    && [`${API}/clients`, `${API}/clients/update`, `${API}/clients/delete`, `${API}/clients/cases`].every((p) => clientRoutes.includes(p)),
+  const expectedClientRoutes = [
+    `${API}/clients`, `${API}/clients/update`, `${API}/clients/delete`, `${API}/clients/cases`,
+    `${API}/clients/facts`, `${API}/clients/meta`, `${API}/clients/profiles`, `${API}/clients/profile`,
+    `${API}/clients/link`, `${API}/clients/export`, `${API}/clients/cross-case-search`,
+    `${API}/clients/parse-preview`, `${API}/clients/email-check`, `${API}/clients/contacts/batch`,
+  ];
+  check('mount/client-routes', 'clients 14 条 exact 路由在册（原 4 条 /clients[/update|/delete|/cases] + 客户档案/事实/跨案检索/邮箱重检/通讯录批导 10 条）',
+    clientRoutes.length === 14 && expectedClientRoutes.every((p) => clientRoutes.includes(p)),
     JSON.stringify(clientRoutes));
 }
 
@@ -149,11 +154,14 @@ console.log('== 4) refs + delete protection ==');
     JSON.stringify(blocked?.json ?? blocked).slice(0, 160));
   const still = await call('GET', `${API}/clients/cases?id=${encodeURIComponent(clId)}`);
   check('refs/no-cascade', '拒删后客户与引用原样（不级联删）', still?.json?.count === 1, `count=${still?.json?.count}`);
-  // 删引用案件 → 保护解除
+  // P13-W17 K0461 回收站契约：/cases/delete 软删入回收站（可原样恢复，故仍保留客户引用保护 409），/cases/purge 物理删除后保护解除
   await call('POST', `${API}/cases/delete`, { id: caseId });
+  const stillProtectedInTrash = await call('POST', `${API}/clients/delete`, { id: clId });
+  await call('POST', `${API}/cases/purge`, { id: caseId });
   const deleted = await call('POST', `${API}/clients/delete`, { id: clId });
-  check('refs/delete-after-unref', '删引用案件后 → deleted:true（保护解除）',
-    deleted?.json?.deleted === true && deleted?.json?.id === clId, JSON.stringify(deleted?.json ?? deleted).slice(0, 120));
+  check('refs/delete-after-unref', '软删入回收站仍保 409 引用保护（防恢复悬空），/cases/purge 物理删引用案件后 → deleted:true（保护解除）',
+    stillProtectedInTrash?.status === 409 && stillProtectedInTrash?.json?.code === 'conflict'
+    && deleted?.json?.deleted === true && deleted?.json?.id === clId, JSON.stringify({ trash409: stillProtectedInTrash?.status, deleted: deleted?.json ?? deleted }).slice(0, 140));
   const gone = await call('POST', `${API}/clients/delete`, { id: clId });
   check('refs/delete-404', '再删同 id → 404', gone?.json?.code === 'not_found' && gone?.status === 404, '');
 }
@@ -180,7 +188,11 @@ console.log('== 5) dispose + spawn: HTTP full chain ==');
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
+    const deadline = Date.now() + 240000;
+    while (ready && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (check('spawn/ready', 'stub runtime 起服就绪且 14 插件池挂载完成（JUSCITE_READY + phase=final）', Boolean(ready && rt.stderr.includes('dsh plugins ready: phase=final') && !rt.dead), rt.stderr.slice(-240))) {
       const post = await req(rt, `${PLUGIN_API}/clients`, { method: 'POST', body: { name: 'spawn 客户' } });
       check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-cases/clients → 200 {id, name}',
         post.status === 200 && typeof post.json?.id === 'string' && post.json?.name === 'spawn 客户', `${post.status} ${JSON.stringify(post.json).slice(0, 120)}`);

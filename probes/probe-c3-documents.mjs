@@ -98,6 +98,9 @@ const SHELF_ROUTES = [
   `${API}/evidence-catalogs/get`,
   `${API}/audit-events`,
   `${API}/delivery-check`,
+  `${API}/provenance`,
+  `${API}/work-product-header`,
+  `${API}/export-destination`,
 ];
 
 // ---------------------------------------------------------------------------
@@ -173,21 +176,21 @@ const call = async (method, pathWithQuery, body) => {
 let mounted = false;
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  mounted = check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（文书域搬迁：docs 包扩容 shelf 面后全池照常装配）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  mounted = check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（文书域搬迁：docs 包扩容 shelf 面后全池照常装配）',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_PLUGIN).map((r) => r.path);
   const shelfRoutes = docsRoutes.filter((p) => p.startsWith(`${API}/`));
-  check('mount/docs-routes', 'docs 包 G2 exact 路由 37 条（既有 18 + shelf 19=21 通道中三处 GET+POST 双面合一条+插件域审计只读面），shelf 面 19 条路径逐一在册（documents/ai-turns/evidence-catalogs 三处双面合一条）',
-    docsRoutes.length === 37 && shelfRoutes.length === 19 && SHELF_ROUTES.every((p) => shelfRoutes.includes(p)),
+  check('mount/docs-routes', 'docs 包 G2 exact 路由 644 条，shelf 面 22 条路径逐一在册（原 19 条 + provenance/work-product-header/export-destination 3 条）',
+    docsRoutes.length === 644 && shelfRoutes.length === 22 && SHELF_ROUTES.every((p) => shelfRoutes.includes(p)),
     JSON.stringify({ total: docsRoutes.length, shelf: shelfRoutes }));
   const poolTotal = routes.length;
-  check('mount/pool-total', '全池 G2 路由总量 117（#124 收官 98 + docs shelf 19 条 exact=21 通道三处双面合一）',
-    poolTotal === 117, `total=${poolTotal}`);
-  check('mount/no-tools-growth', '插件池工具总量 61（本探针挂载段=批A 口径 58+批B docs 三文书工具 EXACT-NAME 出线=61；shelf 路由面零新工具）',
-    externalNames.length === 61, `total=${externalNames.length}`);
+  check('mount/pool-total', '全池 14 包 G2 路由总量 2568',
+    poolTotal === 2568, `total=${poolTotal}`);
+  check('mount/no-tools-growth', '14 包插件池注册工具总量 363 / 唯一名 362（shelf 路由面自身零新工具）',
+    externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2, `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }
@@ -396,9 +399,9 @@ console.log('== 11) delivery-check named face ==');
 // ---------------------------------------------------------------------------
 console.log('== 12) dispose + spawn: HTTP full chain (HEAD build serve-entry) ==');
 {
-  host.disposeAll();
+  await host.disposeAllAsync();
   const routesLeft = host.connectionFetchRoutesList().length;
-  check('dispose/restore', 'disposeAll 后 G2 柜台清空（只移除自己不残留）', routesLeft === 0, `left=${routesLeft}`);
+  check('dispose/restore', 'disposeAllAsync 后 G2 柜台清空（只移除自己不残留）', routesLeft === 0, `left=${routesLeft}`);
 
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-'));
   const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18998', '--data-dir', dir], {
@@ -416,8 +419,11 @@ console.log('== 12) dispose + spawn: HTTP full chain (HEAD build serve-entry) ==
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    // 就绪窗口 90s 家族口径（DSH 池 12 包首启 staging 在慢速盘/AV 节流下可 >15s）。
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
+    const deadline = Date.now() + 240000;
+    while (ready && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (check('spawn/ready', 'stub runtime 起服就绪且 14 插件池挂载完成（JUSCITE_READY + phase=final）', Boolean(ready && rt.stderr.includes('dsh plugins ready: phase=final') && !rt.dead), rt.stderr.slice(-240))) {
       const post = await req(rt, `${PLUGIN_API}/documents`, { method: 'POST', body: { title: 'spawn 文书', content: 'spawn 正文' } });
       check('spawn/create-200', 'HTTP POST /v1/dsh/plugin-api/api/juscite-docs/shelf/documents → 200 {id, title}', post.status === 200 && typeof post.json?.id === 'string' && post.json?.title === 'spawn 文书', `${post.status} ${JSON.stringify(post.json).slice(0, 160)}`);
       const search = await req(rt, `${PLUGIN_API}/documents/search?q=spawn`);

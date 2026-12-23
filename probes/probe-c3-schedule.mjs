@@ -128,8 +128,8 @@ const host = new DshPluginHost({
 const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（日程待办域搬迁：schedule-links 包扩容 board 承接面后全池照常装配）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（日程待办域搬迁：schedule-links 包扩容 board 承接面后全池照常装配）',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason) }));
   check('mount/module', 'schedule-links 模块 juscite.bridge.juscite-schedule-links 在 started',
     report.started.some((r) => r.module === SL_MODULE), report.started.map((r) => r.module).join(','));
@@ -141,8 +141,8 @@ const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
     `${API}/events/remind`,
     `${API}/deadline`,
   ];
-  check('mount/board-routes', 'board 承接面 5 条 G2 exact 路由入柜台（events 双面合一条=#124 批1a 先例；既有 9 条 links/reminders 面零触碰）',
-    boardRoutes.every((p) => routes.includes(p)) && routes.length === 14,
+  check('mount/board-routes', 'board 承接面 5 条 G2 exact 路由入柜台（schedule-links 包现合计 68 条路由）',
+    boardRoutes.every((p) => routes.includes(p)) && routes.length === 68,
     `board=${boardRoutes.filter((p) => routes.includes(p)).length}/5 total=${routes.length}`);
 }
 
@@ -310,10 +310,9 @@ let stagedBoardHref = '';
 // ---------------------------------------------------------------------------
 console.log('== 8) restart dedup (named defect fix carries over) ==');
 {
-  host.disposeAll();
-  check('restart/dispose', 'disposeAll 后 G2 柜台清空', host.connectionFetchRoutesList().length === 0, `left=${host.connectionFetchRoutesList().length}`);
-  // 重挂 = 新宿主实例（mountPackage 模块 id 冲突=启动失败 §1.4，同实例不可重复
-  // 注册——进程内以第二宿主镜像「重启」；同 JUSCITE_DATA_DIR=同库文件）。
+  await host.disposeAllAsync();
+  check('restart/dispose', 'disposeAllAsync 后 G2 柜台清空且后台子进程释放', host.connectionFetchRoutesList().length === 0, `left=${host.connectionFetchRoutesList().length}`);
+  // 重挂 = 新宿主实例（同 JUSCITE_DATA_DIR=同库文件；第 2 段已验全池 14 包装配，本段直挂 schedule-links 单包验跨重启去重账，避免重复全池 1.9 万文件 staging 致 240s 超时）。
   const store2 = openStore(mkdtempSync(join(tmpdir(), 'juscite-c3-schedule-dsh2-')));
   const bus2 = new EventBus(store2);
   const host2 = new DshPluginHost({
@@ -323,15 +322,15 @@ console.log('== 8) restart dedup (named defect fix carries over) ==');
     approvalPolicy: 'auto',
     registerToolNames() {}, registerToolPolicies() {},
   });
-  const report = await host2.mountFromManifest(POOL_MANIFEST);
-  check('restart/remount', '新宿主同 JUSCITE_DATA_DIR 重挂（同库文件）→ started=12/failed=0',
-    report.started.length === 12 && report.failed.length === 0, JSON.stringify(report.failed.map((r) => r.reason)));
+  const rows2 = await host2.mountPackage(join(REPO_ROOT, 'plugins', 'dsh-engine', 'schedule-links'));
+  check('restart/remount', '新宿主同 JUSCITE_DATA_DIR 重挂 schedule-links（同库文件）→ started=1/failed=0',
+    rows2.length === 1 && rows2[0].status === 'started', JSON.stringify(rows2.map((r) => ({ status: r.status, reason: r.reason }))));
   const route2 = host2.connectionFetchRoutesList().find((r) => r.path === `${API}/events/remind`);
   const res2 = await route2.fetch(new Request(`http://127.0.0.1${API}/events/remind`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: globalThis.__soonId }) }));
   const afterRestart = { status: res2.status, json: await res2.json().catch(() => null) };
   check('restart/dedup', '重启（新宿主同 DB）后已派发窗口 remind → already_dispatched（持久化去重账跨重启——opencode 版内存 Set 缺陷修正在承接面延续）',
     afterRestart.json?.reason === 'already_dispatched', JSON.stringify(afterRestart.json));
-  host2.disposeAll();
+  await host2.disposeAllAsync();
 }
 
 // ---------------------------------------------------------------------------

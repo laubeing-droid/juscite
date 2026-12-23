@@ -167,8 +167,8 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 492 条路由逐条唯一（含 P10-W04 严格分析两路由 + P07-W02 合同识别/事实候选/画像健康 +6 + P02-W58 阅卷草稿 analysis/review-draft +1），原证据路由与工作台入口在册',
-    casesRoutes.length === 492 && new Set(casesRoutes).size === 492 &&
+  check('mount/cases-routes', '案件 822 条路由逐条唯一（含 P10-W04 严格分析两路由 + P07-W02 合同识别/事实候选/画像健康 +6 + P02-W58 阅卷草稿 analysis/review-draft +1 及本轮收官全部案件路由），原证据路由与工作台入口在册',
+    casesRoutes.length === 822 && new Set(casesRoutes).size === 822 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
       ["/review-memo/tasks","/workbench/logs","/cases/closing-materials","/workbench/history","/mail/builder/templates"].every(path => casesRoutes.includes(API + path)) &&
       ["/execution-investigation/start","/execution-investigation/status","/execution-investigation/cancel","/execution-investigation/report","/execution-investigation/stale","/analysis/transition","/analysis/regenerate","/analysis/append","/analysis/latest","/analysis/revert","/analysis/export"].every(path => casesRoutes.includes(API + path)) &&
@@ -180,8 +180,8 @@ try {
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '工具 275 个含工作台两个入口、P02-W51 模板工具两件、P06-W01 矩阵抽取两件、P06-W02 审查矩阵两件、P06-W52 电子表格 generate_excel 一件与 P13-W153 任务级模型偏好 review_model_preference 一件与 P06-W51 表格引用 cite_table_cells 一件与 P06-W03 表格读取 read_table_cells 一件，各自唯一',
-    externalNames.length === 275 && new Set(externalNames).size === 275 &&
+  check('mount/no-tools-growth', '14 包全池注册工具 363 个（唯一名 362 + workspace/docs 双端登记 evidence_list）含工作台两个入口、P02-W51 模板工具两件、P06-W01 矩阵抽取两件、P06-W02 审查矩阵两件、P06-W52 电子表格 generate_excel 一件与 P13-W153 任务级模型偏好 review_model_preference 一件与 P06-W51 表格引用 cite_table_cells 一件与 P06-W03 表格读取 read_table_cells 一件',
+    externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2 &&
       ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status','template_preview','template_confirm','matrix_extract_run','matrix_extract_status','matrix_review_create','matrix_review_read','generate_excel','review_model_preference','cite_table_cells','read_table_cells'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));

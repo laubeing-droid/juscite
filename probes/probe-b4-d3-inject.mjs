@@ -88,7 +88,7 @@ writeFileSync(join(SUPP_DIR, 'SKILL.md'), '---\nname: supp-skill\ndescription: s
 async function waitMount(rt, ms = 300_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    if (/dsh plugins: 14 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
     if (rt.dead) return false;
     if (/dsh plugins: \d+ started, [1-9]\d* failed/.test(rt.stderr)) return false;
     await sleep(150);
@@ -117,7 +117,7 @@ try {
   const bound = JSON.parse(ready);
   if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
 } catch { /* keep */ }
-if (!check('PRE-2/mount', 'DSH 插件池 12/0/0', await waitMount(rt), rt.stderr.slice(-160))) {
+if (!check('PRE-2/mount', 'DSH 插件池 14/0/0', await waitMount(rt), rt.stderr.slice(-160))) {
   process.exit(finish('probe-b4-d3-inject'));
 }
 
@@ -284,7 +284,7 @@ console.log('== delegate end-to-end (fake kernel) ==');
       if (Number.isFinite(bound2?.port) && bound2.port > 0) rt2.base = `http://127.0.0.1:${bound2.port}`;
     } catch { /* keep */ }
   }
-  if (check('e2e/PRE', 'delegate spawn 就绪 + 池 12/0/0', Boolean(ready2) && (await waitMount(rt2)), rt2.stderr.slice(-160))) {
+  if (check('e2e/PRE', 'delegate spawn 就绪 + 池 14/0/0', Boolean(ready2) && (await waitMount(rt2)), rt2.stderr.slice(-160))) {
     const thread = await authFetch(rt2, '/v1/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'd3-e2e' }) });
     const threadId = (await thread.json())?.id;
     const sse = await openSse(rt2, threadId, { sinceSeq: 0 });

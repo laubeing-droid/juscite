@@ -127,8 +127,8 @@ const auditOf = async (kind) => (await call('GET', `${API}/audit-events?kind=${e
     const hit = routes.filter((r) => r.path === path);
     return hit.length === 1 && hit[0].methods.join(',') === methods;
   });
-  check('mount/count', 'cases 包挂载恰 491 条 exact 路由（唯一，含 P07-W02 新增逐路逐法：recognize-contract/apply/cancel、contract-terms、fact-candidates、blockers、extraction/health）',
-    lines.length === 491 && new Set(lines).size === 491 && methodOk,
+  check('mount/count', 'cases 包挂载恰 822 条 exact 路由（唯一，含 P07-W02 新增逐路逐法：recognize-contract/apply/cancel、contract-terms、fact-candidates、blockers、extraction/health）',
+    lines.length === 822 && new Set(lines).size === 822 && methodOk,
     JSON.stringify({ len: lines.length, unique: new Set(lines).size, methodOk }));
 }
 
@@ -412,7 +412,10 @@ console.log('== 12) spawn: HTTP full chain (HEAD build serve-entry) ==');
   try {
     const ready = await waitReady(rt, 90000);
     if (ready) {
-      for (let i = 0; i < 900 && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final'); i++) await new Promise((r) => setTimeout(r, 100));
+      const deadline = Date.now() + 240000;
+      while (!rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
     }
     if (check('spawn/ready', 'stub runtime 起服就绪并完成插件装配（JUSCITE_READY + dsh plugins ready: phase=final）',
       Boolean(ready) && rt.stderr.includes('dsh plugins ready: phase=final'), rt.stderr.slice(-300))) {
