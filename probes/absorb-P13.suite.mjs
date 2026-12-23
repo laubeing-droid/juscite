@@ -30948,3 +30948,1422 @@ section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收�
     try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* Windows SQLite WAL handle release */ }
   }
 })
+
+section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+  } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { delimiter, dirname, join, resolve } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { fileURLToPath } = await import('node:url')
+
+  const { createMaterialService } = await import('../plugins/dsh-engine/knowledge/materials.mjs')
+  const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs')
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
+  const {
+    applyCaseGraphPatch,
+    selectCaseGraphPatchChanges,
+    pushHistory,
+    undoHistory,
+    redoHistory,
+  } = await import('../plugins/dsh-engine/viz/upstream/case-ref/graphReducer.ts')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w93-'))
+
+  // 隔离全部技能目录与外网请求守卫（A1052 零后台签到/积分请求、K0238 零 Qdrant/OpenAI 外连）
+  const skillsBox = join(tmpRoot, 'skills-box')
+  const skillsDir = join(skillsBox, 'skills')
+  const marketDir = join(skillsBox, 'skill-market')
+  const trashDir = join(skillsBox, 'skill-trash')
+  const nativeRoot = join(skillsBox, 'native-root')
+  const userSuppRoot = join(skillsBox, 'user-supp-root')
+  for (const dir of [skillsDir, marketDir, trashDir, nativeRoot, userSuppRoot]) {
+    mkdirSync(dir, { recursive: true })
+  }
+
+  // A0774 合成夹具：同 id（w93-shadow-id）native + user supplemental 副本 + 同显示名不同 id（w93-distinct-id）
+  const writeSkillPkg = (root, folder, manifest, body) => {
+    const dir = join(root, folder)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'skill.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8')
+    writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${folder}\ndescription: ${manifest.description}\n---\n\n${body}\n`, 'utf8')
+    return dir
+  }
+  writeSkillPkg(nativeRoot, 'w93-shadow-id', {
+    id: 'w93-shadow-id',
+    name: '合成同名审查技能',
+    description: '原生权威审查技能',
+    version: '1.0.0',
+    entry: 'SKILL.md',
+    triggers: { commands: ['/w93-shadow'], promptPatterns: [], fileTypes: [] },
+    allowedTools: [],
+    assets: [],
+    priority: 10,
+  }, 'NATIVE_AUTHORITATIVE_SKILL_BODY_W93')
+  const suppShadowDir = writeSkillPkg(userSuppRoot, 'w93-shadow-id', {
+    id: 'w93-shadow-id',
+    name: '合成同名审查技能',
+    description: '用户补充目录同ID副本',
+    version: '1.0.0',
+    entry: 'SKILL.md',
+    triggers: { commands: ['/w93-shadow-user'], promptPatterns: [], fileTypes: [] },
+    allowedTools: [],
+    assets: [],
+    priority: 1,
+  }, 'USER_SUPPLEMENTAL_SHADOW_BODY_W93')
+  const distinctSameNameDir = writeSkillPkg(userSuppRoot, 'w93-distinct-id', {
+    id: 'w93-distinct-id',
+    name: '合成同名审查技能',
+    description: '同名但不同ID的用户补充技能',
+    version: '1.0.0',
+    entry: 'SKILL.md',
+    triggers: { commands: ['/w93-distinct'], promptPatterns: [], fileTypes: [] },
+    allowedTools: [],
+    assets: [],
+    priority: 1,
+  }, 'USER_DISTINCT_ID_SAME_DISPLAY_NAME_W93')
+
+  // A1052 合成离线市场技能包
+  const offlineMarketPkg = join(marketDir, 'w93-offline-skill')
+  mkdirSync(offlineMarketPkg, { recursive: true })
+  writeFileSync(
+    join(offlineMarketPkg, 'SKILL.md'),
+    '---\nname: w93-offline-skill\ndescription: 离线本地技能包（无需厂商云登录）\ncategory: 合同审查\nversion: 1\n---\n\n# 离线合同核对\n\n- 核对付款节点\n- 核对违约责任\n',
+    'utf8',
+  )
+
+  const envKeys = [
+    'JUSCITE_SKILLS_CUSTOM_ROOT',
+    'JUSCITE_SKILLS_TRASH_ROOT',
+    'JUSCITE_SKILLS_DIR',
+    'JUSCITE_SKILL_MARKET',
+    'JUSCITE_SKILL_TRASH',
+    'JUSCITE_USER_SKILL_ROOT',
+    'JUSCITE_SKILL_ROOTS',
+    'JUSCITE_NATIVE_SKILL_ROOTS',
+    'JUSCITE_SKILL_INJECTION',
+    'JUSCITE_VIZ_DIR',
+  ]
+  const savedEnv = new Map(envKeys.map((k) => [k, process.env[k]]))
+  Object.assign(process.env, {
+    JUSCITE_SKILLS_CUSTOM_ROOT: join(skillsBox, 'custom'),
+    JUSCITE_SKILLS_TRASH_ROOT: join(skillsBox, 'custom-trash'),
+    JUSCITE_SKILLS_DIR: skillsDir,
+    JUSCITE_SKILL_MARKET: marketDir,
+    JUSCITE_SKILL_TRASH: trashDir,
+    JUSCITE_USER_SKILL_ROOT: userSuppRoot,
+    JUSCITE_SKILL_ROOTS: [nativeRoot, userSuppRoot, skillsDir].join(delimiter),
+    JUSCITE_NATIVE_SKILL_ROOTS: [nativeRoot, skillsDir].join(delimiter),
+    JUSCITE_SKILL_INJECTION: 'on',
+    JUSCITE_VIZ_DIR: join(tmpRoot, 'viz-artifacts'),
+  })
+
+  const outboundCalls = []
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url ?? ''
+    const parsed = new URL(rawUrl, 'http://127.0.0.1')
+    if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(parsed.hostname.toLowerCase())) {
+      outboundCalls.push(parsed.href)
+      throw new Error(`blocked_external_fetch_in_p13_w93: ${parsed.href}`)
+    }
+    return origFetch(input, init)
+  }
+
+  let rig = null
+  const extraServices = []
+  const createdJunctions = []
+  try {
+    const modelCalls = []
+    rig = await absorbRig({
+      prefix: 'w93-',
+      plugins: ['cases', 'docs', 'workspace', 'skills', 'knowledge', 'viz'],
+      domain: 'knowledge',
+      toolOwner: 'juscite.bridge.juscite-knowledge',
+      assertOutbound: (domain) => {
+        assert.equal(domain, 'pi-model-provider', `仅允许受控模型域检查，实际: ${domain}`)
+      },
+      modelTextComplete: async (input) => {
+        modelCalls.push(input)
+        const promptJson = JSON.stringify(input.messages ?? [])
+        const quote = promptJson.includes('付款期限')
+          ? '合同生效后五日内支付定金五十万元整'
+          : '违约金按合同总额百分之十计算'
+        return {
+          text: `依据选定案卷材料，「${quote}」[来源1]。`,
+          usage: { totalTokens: 19 },
+          model: input.model,
+        }
+      },
+      extra: async (req, res, url) => {
+        if (!url.pathname.startsWith('/v1/threads/')) return false
+        const threadId = decodeURIComponent(url.pathname.split('/').at(-1))
+        const thread = rig.store.getThread(threadId)
+        if (!thread) {
+          res.writeHead(404, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'thread_not_found' }))
+          return true
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          id: thread.id,
+          caseId: thread.case_id,
+          turns: rig.store.listTurnsOfThread(thread.id),
+        }))
+        return true
+      },
+    })
+
+    const httpJson = async (fullPath, body, method = body === undefined ? 'GET' : 'POST') => {
+      const r = await fetch(rig.base + fullPath, {
+        method,
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      })
+      const json = await r.json().catch(() => null)
+      return { status: r.status, body: json }
+    }
+
+    // =========================================================================
+    // 1. skills 核对：A0774（遮蔽诊断）+ A1052（离线生命周期/零云积分）+ K0453（Markdown编辑/只读保护）+ U0301（保存重开/未支持具名不可用）
+    // =========================================================================
+    {
+      // A0774：同 id native+supplemental 保 native 并在 diagnostics 具名说明忽略 supplemental；同名不同 id 分开加载；不建议删用户文件
+      const diagRes = await httpJson('/v1/dsh/plugin-api/api/juscite-skills-catalog/diagnostics')
+      assert.equal(diagRes.status, 200)
+      const diag = diagRes.body
+      const loadedShadow = diag.skills.find((s) => s.id === 'w93-shadow-id')
+      assert.ok(loadedShadow, 'A0774：同 id 技能在目录中存在')
+      assert.equal(loadedShadow.source, 'native', 'A0774：同 id native+user 副本必须保留 native 权威版本')
+
+      const shadowToolLoaded = await rig.tool('load_skill', { skill_id: 'w93-shadow-id' }, 'juscite.bridge.juscite-skills')
+      assert.equal(shadowToolLoaded.source, 'native')
+      assert.ok(shadowToolLoaded.instructions.includes('NATIVE_AUTHORITATIVE_SKILL_BODY_W93'), 'A0774：实际加载 native 正文')
+      assert.ok(!shadowToolLoaded.instructions.includes('USER_SUPPLEMENTAL_SHADOW_BODY_W93'), 'A0774：supplemental 同 id 副本未遮蔽 native')
+
+      const shadowWarn = diag.validationErrors.find(
+        (e) => e.message.includes('ignored supplemental duplicate Skill id: w93-shadow-id') && e.message.includes('native skill takes priority'),
+      )
+      assert.ok(shadowWarn, `A0774：diagnostics 具名说明忽略 supplemental 重复 id（实际: ${JSON.stringify(diag.validationErrors)}）`)
+
+      const sameDisplaySkills = diag.skills.filter((s) => s.name === '合成同名审查技能').map((s) => s.id).sort()
+      assert.deepEqual(sameDisplaySkills, ['w93-distinct-id', 'w93-shadow-id'], 'A0774：同名不同 id 的技能保持分开加载')
+      const distinctLoaded = await rig.tool('load_skill', { skill_id: 'w93-distinct-id' }, 'juscite.bridge.juscite-skills')
+      assert.ok(distinctLoaded.instructions.includes('USER_DISTINCT_ID_SAME_DISPLAY_NAME_W93'))
+      assert.equal(/删除用户|rm\s+-rf|delete\s+user/i.test(JSON.stringify(diag)), false, 'A0774：绝不因发现路径建议删除用户资料')
+      assert.equal(existsSync(join(suppShadowDir, 'SKILL.md')), true, 'A0774：用户目录原副本文件未被触碰')
+      assert.equal(existsSync(join(distinctSameNameDir, 'SKILL.md')), true)
+
+      // A1052：不登录对方云即可安装/停用/启用/卸载/恢复；零后台签到/积分请求；BYOK 与积分不混账；无 billing 服务绝不显示虚假积分成功
+      const installRes = await rig.request('/install', { name: 'w93-offline-skill' }, 'skills')
+      assert.equal(installRes.status, 200)
+      assert.equal(installRes.body.ok, true)
+      assert.equal(installRes.body.skill.installed, true)
+      const originalHash = installRes.body.skill.contentHash
+
+      const disableRes = await rig.request('/disable', { name: 'w93-offline-skill', enabled: false }, 'skills')
+      assert.equal(disableRes.status, 200)
+      assert.equal(disableRes.body.enabled, false)
+      const afterDisableList = (await httpJson('/v1/dsh/plugin-api/api/juscite-skills-catalog/list')).body
+      assert.equal(afterDisableList.skills.find((s) => s.id === 'w93-offline-skill')?.enabled, false, 'A1052：停用后目录状态为 enabled:false')
+
+      const enableRes = await rig.request('/disable', { name: 'w93-offline-skill', enabled: true }, 'skills')
+      assert.equal(enableRes.status, 200)
+      assert.equal(enableRes.body.enabled, true)
+      const afterEnableList = (await httpJson('/v1/dsh/plugin-api/api/juscite-skills-catalog/list')).body
+      const enabledCatalogEntry = afterEnableList.skills.find((s) => s.id === 'w93-offline-skill')
+      assert.ok(enabledCatalogEntry && enabledCatalogEntry.enabled !== false, 'A1052：重新启用后目录清除 enabled:false 停用标记')
+      const enabledAssetView = (await httpJson('/v1/dsh/plugin-api/api/juscite-skills/assets?id=w93-offline-skill')).body
+      assert.equal(enabledAssetView.asset?.enabled, true, 'A1052：资产详情面明确恢复 enabled:true')
+
+      const uninstRes = await rig.request('/uninstall', { name: 'w93-offline-skill' }, 'skills')
+      assert.equal(uninstRes.status, 200)
+      assert.equal(uninstRes.body.ok, true)
+      assert.equal(existsSync(join(skillsDir, 'w93-offline-skill')), false)
+
+      const restoreRes = await rig.request('/restore', { token: uninstRes.body.token }, 'skills')
+      assert.equal(restoreRes.status, 200)
+      assert.equal(restoreRes.body.skill.contentHash, originalHash, 'A1052：恢复后内容哈希逐字节一致')
+
+      const stateBody = (await httpJson('/v1/dsh/plugin-api/api/juscite-skills/state')).body
+      assert.equal('credits' in stateBody || 'points' in stateBody || 'balance' in stateBody, false, 'A1052：技能状态不掺杂厂商云积分字段')
+      for (const ep of ['/billing', '/credits', '/checkin', '/skillhub']) {
+        const probeBilling = await httpJson('/v1/dsh/plugin-api/api/juscite-skills' + ep, {})
+        assert.equal(probeBilling.status, 404, `A1052：无厂商 billing/签到/市场服务时 ${ep} 具名 404，绝不返回虚假积分成功`)
+        assert.notEqual(probeBilling.body?.ok, true)
+      }
+      assert.equal(outboundCalls.length, 0, 'A1052：全程零后台签到/积分/市场外发请求')
+
+      // K0453 & U0301：包含标题/列表/中文提示编辑保存再打开相同 Markdown；只读资产不能误写原文件；真实保存重开同 ID/version；未支持接口具名不可用不回空 {}
+      const mdPromptV1 = [
+        '# 建设工程施工合同核查工作流',
+        '',
+        '## 一、必查清单',
+        '- 核对竣工验收单签章主体与授权委托书',
+        '- 核对工程价款结算书与质保金扣留比例',
+        '',
+        '1. 若逾期付款超三十日，按合同约定利率分段核算；',
+        '2. 缺原件页码时必须标明「待补证」，不得臆造条款。',
+      ].join('\n')
+
+      const createAssetRes = await rig.request('/assets/create', {
+        assetId: 'w93-cn-prompt-flow',
+        assetType: 'skill',
+        title: '建设工程合同提示流',
+        description: '中文 Markdown 工作流提示词编辑核对',
+        body: mdPromptV1,
+      }, 'skills')
+      assert.equal(createAssetRes.status, 200, JSON.stringify(createAssetRes.body))
+      assert.equal(createAssetRes.body.ok, true)
+      assert.equal(createAssetRes.body.asset.assetId, 'w93-cn-prompt-flow')
+      assert.equal(createAssetRes.body.asset.revision, 1)
+      assert.equal(createAssetRes.body.asset.body, mdPromptV1, 'K0453：创建后读取 Markdown 标题/列表/中文逐字一致')
+
+      const mdPromptV2 = mdPromptV1 + '\n\n## 二、补充核验\n- 核对实际施工人挂靠与转包线索'
+      const updateAssetRes = await rig.request('/assets/update', {
+        assetId: 'w93-cn-prompt-flow',
+        expectedRevision: 1,
+        title: '建设工程合同提示流（修订版）',
+        body: mdPromptV2,
+      }, 'skills')
+      assert.equal(updateAssetRes.status, 200, JSON.stringify(updateAssetRes.body))
+      assert.equal(updateAssetRes.body.asset.assetId, 'w93-cn-prompt-flow')
+      assert.equal(updateAssetRes.body.asset.revision, 2)
+
+      const reopenAsset = await httpJson('/v1/dsh/plugin-api/api/juscite-skills/assets?id=w93-cn-prompt-flow')
+      assert.equal(reopenAsset.status, 200)
+      assert.equal(reopenAsset.body.asset.assetId, 'w93-cn-prompt-flow', 'U0301：重开保持同一 ID')
+      assert.equal(reopenAsset.body.asset.revision, 2, 'U0301：重开保持同一 version/revision')
+      assert.equal(reopenAsset.body.asset.body, mdPromptV2, 'K0453：编辑保存再打开为相同纯正 Markdown，无 HTML 富文本污染')
+      assert.equal(/<(?:p|ul|ol|li|div|span)\b/i.test(reopenAsset.body.asset.body), false)
+
+      // 只读内置资产 + 只读共享导入包：拒绝修改且原文件零字节改动
+      const allAssets = (await httpJson('/v1/dsh/plugin-api/api/juscite-skills/assets')).body.assets
+      const builtinAsset = allAssets.find((a) => a.builtin === true && a.readOnly === true)
+      assert.ok(builtinAsset, 'K0453：存在内置只读资产')
+      const editBuiltin = await rig.request('/assets/update', {
+        assetId: builtinAsset.assetId,
+        expectedRevision: builtinAsset.revision,
+        body: '# 企图篡改内置只读资产',
+      }, 'skills')
+      assert.equal(editBuiltin.status, 403, 'K0453：内置只读资产拒绝覆写')
+      assert.equal(editBuiltin.body.code, 'builtin_read_only')
+
+      const roPackDir = join(skillsBox, 'w93-ro-pack')
+      mkdirSync(join(roPackDir, 'w93-ro-member'), { recursive: true })
+      writeFileSync(
+        join(roPackDir, 'w93-ro-member', 'SKILL.md'),
+        '---\nname: w93-ro-member\ndescription: "只读共享工作流成员"\nlicense: "MIT"\nmetadata:\n  version: "1.0.0"\n  author: "合成"\n  language: "zh"\n  mike-display-name: "W93 Ro Member"\n  mike-type: "assistant"\n  mike-availability: "add-on"\n  practice: "争议解决"\n  jurisdictions: "cn"\n---\n\n# 只读共享原文\n\n- 原始条款不得被直接改写\n',
+        'utf8',
+      )
+      writeFileSync(
+        join(roPackDir, 'w93-ro-member', 'manifest.json'),
+        JSON.stringify({ title: 'W93 Ro Member', version: '1.0.0', availability: 'add-on' }, null, 2) + '\n',
+        'utf8',
+      )
+      writeFileSync(
+        join(roPackDir, 'manifest.json'),
+        JSON.stringify({
+          id: 'w93-ro',
+          version: '1.0.0',
+          members: ['w93-ro-member'],
+          visibility: { owner: 'read/edit', read: true, edit: false },
+        }, null, 2) + '\n',
+        'utf8',
+      )
+      const importRoRes = await rig.request('/assets/import', { sourcePath: roPackDir, confirm: true }, 'skills')
+      assert.equal(importRoRes.status, 200, JSON.stringify(importRoRes.body))
+      const roSkillMdPath = join(skillsDir, 'w93-ro-member', 'SKILL.md')
+      const roBeforeBytes = readFileSync(roSkillMdPath, 'utf8')
+      const editRoRes = await rig.request('/assets/update', {
+        assetId: 'w93-ro-member',
+        expectedRevision: 1,
+        body: '# 试图改写只读共享包原件',
+      }, 'skills')
+      assert.equal(editRoRes.status, 403, 'K0453：只读共享资产编辑返回 403')
+      assert.equal(editRoRes.body.code, 'asset_read_only')
+      assert.equal(readFileSync(roSkillMdPath, 'utf8'), roBeforeBytes, 'K0453：只读资产磁盘原文件一字节未变')
+
+      // U0301：未支持的 community/localRouter 兼容接口具名不可用，绝不回空 {} 冒充已保存
+      for (const unsupportedPath of [
+        '/v1/dsh/plugin-api/api/juscite-skills/community/localRouter',
+        '/v1/dsh/plugin-api/api/juscite-skills/community/save',
+        '/v1/dsh/plugin-api/api/juscite-skills/hosted/login',
+      ]) {
+        const res = await httpJson(unsupportedPath, { id: 'w93-cn-prompt-flow', content: 'noop' })
+        assert.equal(res.status, 404, `U0301：未支持接口 ${unsupportedPath} 具名 404`)
+        assert.notDeepEqual(res.body, {}, 'U0301：绝不返回空对象 {} 冒充保存成功')
+        assert.notEqual(res.body?.ok, true)
+      }
+      assert.equal(existsSync(join(repo, 'plugins/dsh-engine/skills/community/localRouter.ts')), false, 'U0301：未引入 35-URL localRouter 兼容伪服务器')
+      console.log('[P13-W93] 1) skills A0774/A1052/K0453/U0301 PASS')
+    }
+
+    // =========================================================================
+    // 2. knowledge 核对：K0292（verify 多轮问答/选定范围/删原件不拿wiki顶替）+ K0238 + K0387 + K0397（含中断重试）+ K0398 + K0421
+    // =========================================================================
+    const makeCase = async (title, caseNo) =>
+      (await rig.api('/workbench/save', {
+        case_type: 'civil_first',
+        our_role: '原告',
+        case_status: 'draft',
+        amount_cents: 50000000,
+        title,
+        party: '合成当事人' + title,
+        ...(caseNo ? { caseNo } : {}),
+      }, 'cases')).case.id
+
+    const caseA = await makeCase('合成买卖纠纷甲案', '合成民初9301号')
+    const caseB = await makeCase('合成租赁纠纷乙案', '合成民初9302号')
+
+    {
+      const qa = (action, fields = {}, cid = caseA) => rig.api('/qa', { caseId: cid, action, ...fields }, 'knowledge')
+      const folderA = join(process.env.JUSCITE_CASES_REGISTRY_ROOT, caseA)
+      const folderB = join(process.env.JUSCITE_CASES_REGISTRY_ROOT, caseB)
+      mkdirSync(folderA, { recursive: true })
+      mkdirSync(folderB, { recursive: true })
+
+      const registerCaseMaterial = async (cid, folder, name, content, profile) => {
+        writeFileSync(join(folder, name), content)
+        const info = (await qa('refresh', {}, cid)).items.find((i) => i.title === name)
+        assert.ok(info, `刷新应发现案卷材料 ${name}`)
+        const job = await qa('parse', info, cid)
+        for (let n = 0; n < 200; n++) {
+          const ready = (await qa('list', {}, cid)).items.find((i) => i.document === info.document && i.revision === info.revision)
+          if (ready) return { info, ...(await qa('publish', { ...ready, profile }, cid)) }
+          const st = await rig.api('/materials/job?id=' + job.jobId, undefined, 'workspace')
+          if (['failed', 'partial', 'cancelled'].includes(st.job?.status)) {
+            assert.fail('材料解析异常: ' + JSON.stringify(st))
+          }
+          await delay(100)
+        }
+        assert.fail('材料发布超时: ' + name)
+      }
+
+      const matSelected = await registerCaseMaterial(
+        caseA,
+        folderA,
+        '供货主合同原件.txt',
+        [
+          '第一条 标的物：工业控制机柜二十套。',
+          '第二条 付款期限：合同生效后五日内支付定金五十万元整。',
+          '第三条 违约责任：违约金按合同总额百分之十计算，逾期每日万分之五。',
+        ].join('\n'),
+        { kind: '企业制度', maintainer: '合成法务组', checkedAt: '2026-12-23' },
+      )
+      const matUnselected = await registerCaseMaterial(
+        caseA,
+        folderA,
+        '未勾选内部草稿.txt',
+        '内部草稿：违约金拟调整为百分之三十（未经选定不得进入本轮问答范围）。',
+        { kind: '个人稿' },
+      )
+      await registerCaseMaterial(
+        caseB,
+        folderB,
+        '他案机密合同.txt',
+        '乙案机密条款：违约金按合同总额百分之五十计算，履约保证金二百万元。',
+        { kind: '企业制度', maintainer: '乙案法务', checkedAt: '2026-12-23' },
+      )
+
+      // 准备同主题 KS wiki（验证 K0292 原件删除后绝不偷换 wiki 摘要冒充原证 + K0387/K0397/K0421）
+      const ksDataDir = join(process.env.DSH_HOME, 'data', 'dsh-plugins', 'knowledge', 'data')
+      const ksCall = async (subpath, body) => {
+        const readyFile = readdirSync(ksDataDir).find((f) => f.startsWith('.ks-ready-'))
+        assert.ok(readyFile, 'KS sidecar ready 文件在位')
+        const port = Number(readFileSync(join(ksDataDir, readyFile), 'utf8'))
+        const r = await fetch(`http://127.0.0.1:${port}/v3/wiki/${subpath}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-tdai-service-id': 'juscite', connection: 'close' },
+          body: JSON.stringify({ team_id: 'local', ...body }),
+        })
+        const res = await r.json()
+        assert.equal(res.code, 0, JSON.stringify(res))
+        return res.data
+      }
+      const { wiki_id: wikiKeep } = await ksCall('create', { name: '违约金实务百科库' })
+      await ksCall('raw/write', {
+        wiki_id: wikiKeep,
+        files: [{ filename: 'wiki-source.txt', encoding: 'utf8', content: '百科底稿原文：违约金通常参照实际损失百分之三十上限斟酌。' }],
+      })
+      await ksCall('page/write', {
+        wiki_id: wikiKeep,
+        pages: [{
+          ref: 'penalty-guide',
+          content: '---\ntitle: 违约金参考归纳\nbook: 违约金实务百科库\nauthor: 合成编者\npage: 9\nsources: ["wiki-source.txt"]\n---\n\n违约金参考摘要 WIKI_PENALTY_SUMMARY_93（非案卷原证）。',
+        }],
+      })
+      const markWikiReady = (wid) => {
+        const db = new DatabaseSync(join(ksDataDir, 'knowledge.db'))
+        try {
+          db.prepare("UPDATE knowledge_wiki SET status='ready', version=3 WHERE wiki_id=?").run(wid)
+        } finally {
+          db.close()
+        }
+      }
+      markWikiReady(wikiKeep)
+
+      // ── K0292（verify）：连续两问保持当前选定材料范围；引用打开同 revision/页；原件删除后旧引用明确不可读，不能偷换 wiki 当原证 ──
+      const selectedScope = [matSelected.documentId]
+      const draft1 = (await qa('preview', { query: '违约金', model: 'synthetic-qa', documentIds: selectedScope })).message
+      assert.deepEqual(draft1.documentIds, selectedScope, 'K0292：第 1 问记录当前选定材料范围')
+      assert.ok(draft1.sources.length >= 1, 'K0292：第 1 问命中选定材料')
+      assert.ok(draft1.sources.every((s) => s.kind === 'material' && s.documentId === matSelected.documentId), 'K0292：第 1 问未混入未勾选材料或 wiki')
+      assert.ok(!JSON.stringify(draft1.sources).includes(matUnselected.documentId), 'K0292：同案未选定材料 0 混入')
+      const turn1 = (await qa('start', {
+        messageId: draft1.id,
+        messages: draft1.messages,
+        model: draft1.model,
+        ticket: draft1.ticket,
+        confirmed: true,
+      })).message
+      assert.equal(turn1.status, 'completed')
+      assert.equal(turn1.binding.quotes[0].verified, true)
+
+      // 连续第 2 问：沿用当前选定材料范围，不漂移不扩围
+      const draft2 = (await qa('preview', { query: '付款期限', model: 'synthetic-qa', documentIds: turn1.documentIds })).message
+      assert.deepEqual(draft2.documentIds, selectedScope, 'K0292：连续第 2 问保持同一选定材料范围')
+      assert.ok(draft2.sources.length >= 1)
+      assert.ok(draft2.sources.every((s) => s.kind === 'material' && s.documentId === matSelected.documentId), 'K0292：第 2 问严格限于选定材料')
+      const turn2 = (await qa('start', {
+        messageId: draft2.id,
+        messages: draft2.messages,
+        model: draft2.model,
+        ticket: draft2.ticket,
+        confirmed: true,
+      })).message
+      assert.equal(turn2.status, 'completed')
+      assert.equal(turn2.binding.quotes[0].verified, true)
+
+      // 引用打开同 revision / 行位（页块）
+      const cit1 = turn1.sources[0]
+      assert.equal(cit1.sourceDocId, matSelected.info.document, 'K0292：引用绑定同一稳定材料 ID')
+      assert.equal(cit1.sourceRevision, matSelected.info.revision, 'K0292：引用绑定同一 revision')
+      const opened1 = await rig.api('/citations/detail', { caseId: caseA, messageId: turn1.id, citationId: cit1.id }, 'knowledge')
+      assert.equal(opened1.document ?? cit1.sourceDocId, matSelected.info.document, 'K0292：引用打开同一稳定材料 ID')
+      assert.equal(opened1.revision ?? cit1.sourceRevision, matSelected.info.revision, 'K0292：引用打开同一 revision')
+      assert.match(opened1.content, /违约金按合同总额百分之十计算/, 'K0292：引用打开原件对应原文')
+      assert.ok(Array.isArray(cit1.positions) && cit1.positions[0]?.line >= 1, 'K0292：引用保留精确行/页块定位')
+
+      const cit2 = turn2.sources[0]
+      const opened2 = await rig.api('/citations/detail', { caseId: caseA, messageId: turn2.id, citationId: cit2.id }, 'knowledge')
+      assert.equal(opened2.revision ?? cit2.sourceRevision, matSelected.info.revision, 'K0292：第 2 问引用同样打开同 revision')
+      assert.match(opened2.content, /合同生效后五日内支付定金五十万元整/, 'K0292：第 2 问引用打开对应行原文')
+
+      // 原件删除后：旧引用明确不可读（不能偷换同主题 wiki 摘要当原证）
+      await qa('forget', { messageId: turn1.id, citationId: cit1.id })
+      const afterForgetCit = await rig.request('/citations/detail', { caseId: caseA, messageId: turn1.id, citationId: cit1.id }, 'knowledge')
+      assert.equal(afterForgetCit.status, 404, 'K0292：归档原件移除后旧引用明确 404 不可读')
+      assert.equal(afterForgetCit.body.code, 'citation_unavailable')
+      assert.equal(JSON.stringify(afterForgetCit.body).includes('WIKI_PENALTY_SUMMARY_93'), false, 'K0292：绝不偷换 wiki 摘要冒充已删原证')
+
+      unlinkSync(join(folderA, '供货主合同原件.txt'))
+      const afterUnlinkSearch = await rig.api('/materials/search', { caseId: caseA, query: '百分之十', scope: 'current_case' }, 'knowledge')
+      assert.equal(afterUnlinkSearch.items.some((i) => i.documentId === matSelected.documentId), false, 'K0292：原件物理删除后不再静默召回旧材料')
+      assert.equal(existsSync(join(repo, 'plugins/dsh-engine/knowledge/upstream-doc-tools-kb.js')), false, 'K0292：未复活旧 upstream-doc-tools KB')
+
+      // ── K0238：同合成文档关键词/同义改写分别可比较 dense 与 FTS；未配 embedding 明确 keyword-only；scope 外 0 命中；结果含稳定 chunk/source/revision 且可定位原件 ──
+      const defaultMatDir = normalizeKsConfig().dataDir
+      const unconfSvc = createMaterialService({ dataDir: defaultMatDir })
+      extraServices.push(unconfSvc)
+      const unconfStatus = await unconfSvc.status(caseA)
+      assert.equal(unconfStatus.reason, 'embedding_model_not_configured', 'K0238：未配 embedding 明确报告 embedding_model_not_configured')
+      assert.ok(unconfStatus.unavailablePaths.includes('materialEmbedding.modelDir'))
+
+      // 为 caseA 重新发布一份带页码的原件，验证 keyword-only、scope 隔离与 readSourcePage 原件定位
+      const matScoped = await registerCaseMaterial(
+        caseA,
+        folderA,
+        '共管账户保证金协议.txt',
+        '甲方已将履约保证金人民币五十万元整汇入双方共管账户，专款专用。',
+        { kind: '企业制度', maintainer: '合成法务组', checkedAt: '2026-12-23' },
+      )
+      const kwHitRes = await rig.api('/materials/search', { caseId: caseA, query: '履约保证金', scope: 'current_case' }, 'knowledge')
+      assert.ok(kwHitRes.items.length >= 1, 'K0238：未配 embedding 时关键词 FTS 正常命中')
+      assert.deepEqual(kwHitRes.meta.degradedPaths, ['vector', 'sparse_vector'], 'K0238：未配 embedding 明确标明 vector/sparse 降级（keyword-only）')
+      assert.equal(kwHitRes.meta.pathCounts.vector, 0)
+      assert.ok(kwHitRes.meta.pathCounts.text >= 1)
+      assert.equal(kwHitRes.items.some((h) => h.caseId === caseB), false, 'K0238：scope 外他案文档 0 命中')
+      const kwOnlyParaphrase = await rig.api('/materials/search', { caseId: caseA, query: '合同担保金专户款', scope: 'current_case' }, 'knowledge')
+      assert.equal(kwOnlyParaphrase.meta.pathCounts.vector, 0, 'K0238：未配 embedding 时同义改写不伪造向量召回')
+
+      const hit0 = kwHitRes.items.find((h) => h.documentId === matScoped.documentId)
+      assert.ok(hit0 && hit0.chunkId && hit0.document && hit0.revision, 'K0238：命中含稳定 chunkId/document(source)/revision')
+      assert.ok(Array.isArray(hit0.positions) && hit0.positions.length >= 1, 'K0238：命中带位置元数据')
+
+      // ── K0387：检索与 wiki 回答分态；写回保原件 FID+版本；读不到来源不能称核验；不任意路径遍历 ──
+      const wikiSearchRes = await rig.api('/search', { wiki_id: wikiKeep, query: 'WIKI_PENALTY_SUMMARY_93', hop: 0 }, 'knowledge')
+      assert.equal(wikiSearchRes.source_kind, 'wiki_summary', 'K0387：wiki 检索明确标为 wiki_summary')
+      assert.equal(wikiSearchRes.receipt?.origin, 'wiki_distilled', 'K0387：wiki 回执 origin=wiki_distilled，与原件检索严格分态')
+      assert.equal(wikiSearchRes.receipt?.legal_authority, false)
+      assert.equal(kwHitRes.items[0].type, 'document', 'K0387：原件材料检索保持 document 原件态')
+
+      // 写回保原件 FID + 版本 & 读不到来源标 unverifiable（未核）
+      const docWriteback = (await rig.api('/documents/create', {
+        case_id: caseA,
+        title: '违约责任代理词草稿',
+        kind: 'draft',
+        content: '根据在案协议，甲方已将履约保证金汇入共管账户。\n\n对方所谓口头免责并无书证支持 {{@cite source="missing-ghost.pdf" revision=1}}。',
+      }, 'docs')).document
+      const proposeRes = await rig.api('/article/propose', {
+        markdown: docWriteback.content,
+        wiki_id: wikiKeep,
+        sources: [{
+          sourceKey: 'FID-MAT-9301',
+          filename: '共管账户保证金协议.txt',
+          revision: 3,
+          wikiId: wikiKeep,
+          locator: '第1页#L1',
+          content: '甲方已将履约保证金人民币五十万元整汇入双方共管账户',
+        }],
+      }, 'knowledge')
+      assert.ok(proposeRes.candidates.some((c) => c.sourceKey === 'FID-MAT-9301' && c.sourceRevision === 3), 'K0387：可核来源保留原件 FID 与版本号')
+      const ghostUnverifiable = proposeRes.unverifiable.find((u) => u.ref === 'missing-ghost.pdf')
+      assert.ok(ghostUnverifiable, 'K0387：读不到来源进入 unverifiable')
+      assert.equal(ghostUnverifiable.verifiable, false, 'K0387：读不到来源绝不称已核验')
+      assert.equal(ghostUnverifiable.label, '未核')
+
+      const verifiedCandidate = proposeRes.candidates.find((c) => c.sourceKey === 'FID-MAT-9301')
+      const applyRes = await rig.api('/article/apply', {
+        doc_id: docWriteback.id,
+        markdown: docWriteback.content,
+        expected_revision: docWriteback.revision,
+        target_text: '甲方已将履约保证金汇入共管账户。',
+        replacement_text: `甲方已将履约保证金汇入共管账户 ${verifiedCandidate.directive}。`,
+      }, 'knowledge')
+      assert.equal(applyRes.ok, true)
+      const afterApplyDoc = (await rig.api('/documents/get?id=' + encodeURIComponent(docWriteback.id), undefined, 'docs')).document
+      assert.equal(afterApplyDoc.revision, docWriteback.revision + 1, 'K0387：写回推进文书 revision CAS')
+      assert.ok(afterApplyDoc.content.includes('source="FID-MAT-9301"') && afterApplyDoc.content.includes('revision=3'), 'K0387：写回完整保留原件 FID 与版本')
+
+      const traversalProj = await rig.request('/projections/preview', {
+        sources: [{ sourceId: 'bad', revision: 1, path: '../escape-outside.md', content: 'x' }],
+      }, 'knowledge')
+      assert.equal(traversalProj.status, 400, 'K0387：路径遍历 ../ 被投影面拒绝')
+
+      // ── K0397（含 cancel/abort 可靠性）：已有 wiki/原件不被空库覆盖；中断迁移可重试；记忆不被知识迁移复制到全局 ──
+      const emptyWikiCreateRes = await rig.request('/wikis/create', { name: '新建空白知识库' }, 'knowledge')
+      assert.equal(emptyWikiCreateRes.status, 201, JSON.stringify(emptyWikiCreateRes.body))
+      const { wiki_id: emptyWiki } = emptyWikiCreateRes.body
+      assert.notEqual(emptyWiki, wikiKeep)
+      await rig.api('/status', { wiki_id: wikiKeep }, 'knowledge')
+      await rig.api('/status', { wiki_id: emptyWiki }, 'knowledge')
+      const keepPages = await rig.api('/pages/read', { wiki_id: wikiKeep, refs: ['penalty-guide'] }, 'knowledge')
+      assert.match(keepPages.items[0]?.content ?? '', /WIKI_PENALTY_SUMMARY_93/, 'K0397：新建空库或查状态绝不覆盖既有 wiki 页面')
+      const keepRaw = await rig.api('/raw/read', { wiki_id: wikiKeep, filenames: ['wiki-source.txt'] }, 'knowledge')
+      assert.match(Buffer.from(keepRaw.items[0].content, 'base64').toString('utf8'), /百科底稿原文/, 'K0397：既有库原件不被空库覆盖')
+
+      // 中断/取消（cancel/abort）与重试：1) commitIndex 途中 abort 不翻指针保留旧版；2) 摄取迁移作业中断后可重试完成；3) knowledge_migrate 重试不串写全局记忆
+      let resumeGate
+      let gateReached
+      const gatePromise = new Promise((r) => { gateReached = r })
+      const abortSvc = createMaterialService({
+        dataDir: join(tmpRoot, 'abort-migrate-db'),
+        resolveSourceRevision: (_, rev) => (rev === 'v2-aborted'
+          ? new Promise((r) => { resumeGate = () => r(rev); gateReached() })
+          : rev),
+      })
+      extraServices.push(abortSvc)
+      await abortSvc.commitIndex({
+        caseId: caseA,
+        documentId: 'mig-doc-1',
+        sourceDocumentId: 'orig-mig-1',
+        sourceRevision: 'v1-committed',
+        chunks: [{ chunkIndex: 0, chunkType: 'legal', content: '迁移首版已就绪条文' }],
+      })
+      const migAbortCtrl = new AbortController()
+      const inflightCommit = abortSvc.commitIndex({
+        caseId: caseA,
+        documentId: 'mig-doc-1',
+        sourceDocumentId: 'orig-mig-1',
+        sourceRevision: 'v2-aborted',
+        chunks: [{ chunkIndex: 0, chunkType: 'legal', content: '中断批次半途内容' }],
+      }, { signal: migAbortCtrl.signal })
+      await gatePromise
+      migAbortCtrl.abort()
+      resumeGate()
+      await assert.rejects(inflightCommit, (e) => e?.name === 'AbortError', 'K0397：迁移索引被取消时具名抛出 AbortError')
+      const afterAbortSearch = await abortSvc.search({ caseId: caseA, query: '迁移首版' })
+      assert.equal(afterAbortSearch.items[0]?.revision, 'v1-committed', 'K0397：取消中断不污染既有已发布原件索引')
+
+      // 模拟跨重启/进程中断的迁移作业调和与重试
+      const jobSvc1 = createMaterialService({ dataDir: join(tmpRoot, 'job-retry-db'), clock: () => new Date(1_700_000_000_000) })
+      extraServices.push(jobSvc1)
+      const startedJob = jobSvc1.beginMaterialJob({ caseId: caseA, kind: 'migrate', steps: ['scan', 'publish'] })
+      jobSvc1.markStepCompleted(startedJob.jobId, 'scan', 1)
+      await jobSvc1.close()
+      const jobSvc2 = createMaterialService({ dataDir: join(tmpRoot, 'job-retry-db'), clock: () => new Date(1_700_000_600_000) })
+      extraServices.push(jobSvc2)
+      const recRes = jobSvc2.reconcileStuckJobs()
+      assert.equal(recRes.reconciled, 1, 'K0397：中断的迁移作业被准确收敛为 interrupted')
+      assert.equal(jobSvc2.materialJobStatus(startedJob.jobId).status, 'interrupted')
+      const retriedJob = jobSvc2.retryFailedSteps(startedJob.jobId)
+      assert.equal(retriedJob.status, 'queued')
+      assert.equal(retriedJob.attempt, 2)
+      jobSvc2.resumeMaterialJob(startedJob.jobId)
+      assert.equal(jobSvc2.materialJobStatus(startedJob.jobId).steps.find((s) => s.name === 'scan')?.status, 'completed', 'K0397：重试保留已完成阶段不重做')
+      jobSvc2.markStepCompleted(startedJob.jobId, 'publish', 2)
+      assert.equal(jobSvc2.completeMaterialJob(startedJob.jobId).status, 'completed', 'K0397：中断迁移重试后完整收敛 completed')
+
+      // knowledge_migrate 批量迁移不复制到全局记忆或其他 wiki
+      const dshRootBefore = readdirSync(process.env.DSH_HOME).sort()
+      const migToolRes = await rig.tool('knowledge_migrate', {
+        wiki_id: emptyWiki,
+        files: [
+          { filename: 'migrated-clause-1.md', content: '# 迁移条款一\n\nMIGRATED_ONLY_IN_TARGET_WIKI_93' },
+          { filename: 'migrated-clause-2.md', content: '# 迁移条款二\n\n付款节点核验说明' },
+        ],
+      }, 'juscite.bridge.juscite-knowledge')
+      assert.equal(migToolRes.ok, true)
+      assert.equal(migToolRes.uploaded, 2)
+      const keepRawLs = await ksCall('raw/ls', { wiki_id: wikiKeep })
+      assert.equal(keepRawLs.items.some((i) => i.filename.startsWith('migrated-clause-')), false, 'K0397：迁移文件绝不串入其他知识库')
+      const dshRootAfter = readdirSync(process.env.DSH_HOME).sort()
+      assert.deepEqual(dshRootAfter, dshRootBefore, 'K0397：知识迁移不向 DSH_HOME 全局根复制记忆文件')
+      assert.equal(existsSync(join(process.env.DSH_HOME, 'MEMORY.md')), false, 'K0397：知识迁移不写入全局 MEMORY.md')
+
+      // ── K0398：../、外部 symlink 拒绝；中文词命中有片段/位置；索引与原件版本不同时明确 stale ──
+      const outsideSecretDir = join(tmpRoot, 'outside-secret-dir')
+      mkdirSync(outsideSecretDir, { recursive: true })
+      writeFileSync(join(outsideSecretDir, 'secret-outside.txt'), '外部越界机密词 OUTSIDE_SYMLINK_SECRET_93', 'utf8')
+      writeFileSync(join(folderA, '中文违约检索件.txt'), '第一行背景说明\n第二行核心约定：乙方逾期交货应承担违约责任并赔偿直接损失。\n第三行管辖条款', 'utf8')
+      const extJunctionPath = join(folderA, 'linked-outside-dir')
+      symlinkSync(outsideSecretDir, extJunctionPath, 'junction')
+      createdJunctions.push(extJunctionPath)
+
+      const scanRes = await rig.api('/sources', { caseId: caseA, action: 'scan' }, 'knowledge')
+      await rig.api('/sources', { caseId: caseA, action: 'close' }, 'knowledge')
+      unlinkSync(extJunctionPath)
+      createdJunctions.pop()
+
+      assert.ok(
+        scanRes.scan.issues.some((iss) => ['unsafe_directory', 'unsafe_link', 'unsafe_file'].includes(iss.code)),
+        `K0398：外部 junction/symlink 被扫描器识别并拒绝（issues=${JSON.stringify(scanRes.scan.issues)}）`,
+      )
+      const secretLeakSearch = await rig.api('/materials/search', { caseId: caseA, query: 'OUTSIDE_SYMLINK_SECRET_93', scope: 'current_case' }, 'knowledge')
+      assert.equal(secretLeakSearch.items.length, 0, 'K0398：外部 symlink 目录内文件 0 索引、0 命中')
+
+      const skillTraversalRead = await httpJson(
+        `/v1/dsh/plugin-api/api/juscite-skills-catalog/resource?skill=w93-shadow-id&path=${encodeURIComponent('../outside-secret-dir/secret-outside.txt')}`,
+      )
+      assert.match(String(skillTraversalRead.body?.error ?? ''), /escapes the skill root/, 'K0398：../ 相对路径越界读取被路径守卫拒绝')
+      assert.equal(JSON.stringify(skillTraversalRead.body).includes('OUTSIDE_SYMLINK_SECRET_93'), false)
+
+      // 中文词命中有片段 + 位置
+      const cnSearch = await rig.api('/materials/search', { caseId: caseA, query: '违约责任', scope: 'current_case' }, 'knowledge')
+      const cnHit = cnSearch.items.find((i) => i.documentTitle === '中文违约检索件.txt')
+      assert.ok(cnHit, 'K0398：中文关键词命中在案文件')
+      assert.match(cnHit.quote, /违约责任/, 'K0398：中文命中返回原文片段')
+      assert.ok(cnHit.position && (cnHit.position.paragraphIndex !== null || cnHit.position.lineStart !== null), 'K0398：中文命中包含精确段落/行位置')
+      assert.ok(typeof cnHit.position.anchorText === 'string' && cnHit.position.anchorText.includes('违约责任'))
+
+      // 原件在盘上改版但尚未重扫时：旧索引与原件版本不一致 → scan check 明确判定 stale（并撤除未核旧命中），且检索回执/capsule 均标 stale
+      writeFileSync(join(folderA, '中文违约检索件.txt'), '改版后正文：原违约条款已协商变更，待重新扫描核验。', 'utf8')
+      const afterDiskDrift = await rig.api('/materials/search', { caseId: caseA, query: '违约责任', scope: 'current_case' }, 'knowledge')
+      assert.equal(afterDiskDrift.items.some((i) => i.documentTitle === '中文违约检索件.txt'), false, 'K0398：原件改版未重扫时旧版本不再当现行有效结果返回')
+      assert.equal(afterDiskDrift.meta.coverage, 'restricted_or_unavailable', 'K0398：明确标记覆盖受限/陈旧')
+
+      const receiptBefore = wikiSearchRes.receipt
+      assert.ok(receiptBefore)
+      await ksCall('raw/write', {
+        wiki_id: wikiKeep,
+        files: [{ filename: 'wiki-source.txt', encoding: 'utf8', content: '百科底稿原文第二版（源已更新）' }],
+      })
+      const verifyAfterDrift = await rig.api('/search', {
+        wiki_id: wikiKeep,
+        query: 'WIKI_PENALTY_SUMMARY_93',
+        hop: 0,
+        receipt: receiptBefore,
+      }, 'knowledge')
+      assert.equal(verifyAfterDrift.receipt_verification?.stale, true, 'K0398：源文件变更后复验旧检索回执明确标 stale=true')
+      assert.ok(verifyAfterDrift.receipt_verification?.reasons.includes('source_revision_changed'))
+
+      // ── K0421：合成 release 元数据/数据库绑定不一致先失败，不留下正式导出；普通 KS 导出仍能回原页且不标 verified release ──
+      // (a) QA 正式本地发布包：无维护人/未核个人稿 或 原件换版导致 DB 绑定失配时，先失败 403 qa_release_unavailable
+      const unqualDraft = (await qa('preview', { query: '百分之三十', documentIds: [matUnselected.documentId] })).message
+      const badRelease1 = await rig.request('/qa', {
+        caseId: caseA,
+        action: 'local-package',
+        messageId: unqualDraft.id,
+        reviewed: true,
+        selected: [unqualDraft.sources[0].id],
+      }, 'knowledge')
+      assert.equal(badRelease1.status, 403, 'K0421：不符合正式发布元数据的个人稿拒绝导出')
+      assert.equal(badRelease1.body.code, 'qa_release_unavailable')
+      assert.equal(badRelease1.body.entries, undefined, 'K0421：拒绝时不留下正式导出条目')
+
+      const qualDraft = (await qa('preview', { query: '履约保证金', documentIds: [matScoped.documentId] })).message
+      // 将原件升版使旧 preview 的 DB 绑定失配（versionStatus = updated_or_deleted）
+      await registerCaseMaterial(
+        caseA,
+        folderA,
+        '共管账户保证金协议.txt',
+        '甲方已将履约保证金人民币六十万元整汇入共管账户（第二版修订）。',
+        { kind: '企业制度', maintainer: '合成法务组', checkedAt: '2026-12-23' },
+      )
+      const badRelease2 = await rig.request('/qa', {
+        caseId: caseA,
+        action: 'local-package',
+        messageId: qualDraft.id,
+        reviewed: true,
+        selected: [qualDraft.sources[0].id],
+      }, 'knowledge')
+      assert.equal(badRelease2.status, 403, 'K0421：数据库版本绑定已变更时先失败，不导出过期正式包')
+      assert.equal(badRelease2.body.code, 'qa_release_unavailable')
+
+      // 法源快照 SHA-256 失配同样先 409 失败不标可引用
+      const badSnapFile = join(tmpRoot, 'tampered-snapshot.html')
+      writeFileSync(badSnapFile, '<p>第一条 合成篡改快照正文</p>', 'utf8')
+      const badSnapRes = await rig.request('/legal-snapshot/import', {
+        snapshotPath: badSnapFile,
+        sha256: '0'.repeat(64),
+      }, 'knowledge')
+      assert.equal(badSnapRes.status, 409, 'K0421：快照哈希元数据不一致先 409 失败')
+      assert.equal(badSnapRes.body.code, 'snapshot_hash_mismatch')
+
+      // (b) 普通 KS 导出（page read / capsule compile）：仍能回原页且明确 trust='unverified'、legal_authority=false，绝不标 verified release
+      const compiledCap = await rig.api('/capsules/compile', {
+        wiki_id: wikiKeep,
+        sources: ['penalty-guide'],
+      }, 'knowledge')
+      assert.equal(compiledCap.capsule.items.length, 1)
+      const capItem = compiledCap.capsule.items[0]
+      assert.equal(capItem.trust, 'unverified', 'K0421：普通 KS 导出明确标记 trust=unverified')
+      assert.equal(capItem.kind, 'wiki_summary')
+      assert.equal(/verified[\s_-]*release/i.test(JSON.stringify(compiledCap)), false, 'K0421：普通 KS 导出绝不伪标 verified release')
+      assert.equal(capItem.source_ref.references[0]?.name, 'wiki-source.txt', 'K0421：普通 KS 导出保留原件文件名与版本引用以回溯原页')
+      const rawBack = await rig.api('/raw/read', { wiki_id: wikiKeep, filenames: [capItem.source_ref.references[0].name] }, 'knowledge')
+      assert.equal(rawBack.items[0].filename, 'wiki-source.txt', 'K0421：从普通 KS 导出引用可回读原文件')
+
+      // K0238 续：同合成文档对比 dense 与 FTS（本地 LanceDB + 确定性语义 encoder，零外部 Qdrant/OpenAI 服务；置于 KS sidecar 调用完成后避免原生阻塞撞 5s keepAliveTimeout）
+      const bgeTokenizerDir = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件'
+      assert.equal(existsSync(join(bgeTokenizerDir, 'tokenizer.json')), true, '本地 BGE-M3 分词夹具在位')
+      let lastEncodedText = ''
+      const hybridBox = join(tmpRoot, 'hybrid-compare')
+      const hybridSvc = createMaterialService({
+        dataDir: hybridBox,
+        embeddingModelDir: bgeTokenizerDir,
+        authorizeSearch: async ({ caseId: cid }) => ({ authorizedCaseIds: [cid] }),
+        readSourcePage: async ({ document, revision, page }) => ({
+          document,
+          revision,
+          page,
+          text: '第四页原文：甲方已将履约保证金人民币五十万元整汇入共管账户。',
+        }),
+        encoder: async ({ inputIds }) => {
+          // 依据当前编码文本区分「保证金/担保金语义簇」与「物业费干扰簇」
+          const depositCluster = /保证金|担保金|共管账户/.test(lastEncodedText) || inputIds.length > 0 && lastEncodedText === 'semantic-deposit'
+          const vec = Array.from({ length: 1024 }, (_, i) => (depositCluster ? (i === 0 ? 1 : 0) : (i === 1 ? 1 : 0)))
+          return { dense: vec, indices: [depositCluster ? 101 : 202], values: [1] }
+        },
+      })
+      extraServices.push(hybridSvc)
+
+      lastEncodedText = '保证金'
+      await hybridSvc.commitIndex({
+        caseId: caseA,
+        documentId: 'hyb-doc-1',
+        sourceDocumentId: 'src-hyb-doc-1',
+        sourceRevision: 'rev-9',
+        title: '保证金条款.pdf',
+        chunks: [{ chunkIndex: 0, chunkType: 'legal', content: '甲方已将履约保证金人民币五十万元整汇入共管账户。' }],
+        positions: [{ chunkIndex: 0, locatorType: 'page', pageNumber: 4, paragraphIndex: 2, anchorText: '履约保证金人民币五十万元整' }],
+      })
+      lastEncodedText = '物业费'
+      await hybridSvc.commitIndex({
+        caseId: caseA,
+        documentId: 'hyb-doc-2',
+        sourceDocumentId: 'src-hyb-doc-2',
+        sourceRevision: 'rev-1',
+        title: '物业管理补充函.pdf',
+        chunks: [{ chunkIndex: 0, chunkType: 'legal', content: '办公场地每月物业管理费三千元整。' }],
+        positions: [{ chunkIndex: 0, locatorType: 'page', pageNumber: 1, paragraphIndex: 1, anchorText: '每月物业管理费' }],
+      })
+      lastEncodedText = '保证金'
+      await hybridSvc.commitIndex({
+        caseId: caseB,
+        documentId: 'hyb-doc-other-case',
+        sourceDocumentId: 'src-hyb-other',
+        sourceRevision: 'rev-1',
+        title: '他案保证金.pdf',
+        chunks: [{ chunkIndex: 0, chunkType: 'legal', content: '乙案履约保证金三百万元整。' }],
+        positions: [{ chunkIndex: 0, locatorType: 'page', pageNumber: 1, paragraphIndex: 1 }],
+      })
+
+      lastEncodedText = '保证金'
+      const exactCompare = await hybridSvc.search({ caseId: caseA, query: '履约保证金', scope: 'current_case' })
+      assert.ok(exactCompare.meta.pathCounts.text >= 1 && exactCompare.meta.pathCounts.vector >= 1, 'K0238：字面关键词同时获得 FTS 与 dense 召回可比较')
+      assert.equal(exactCompare.items[0].documentId, 'hyb-doc-1')
+      assert.equal(exactCompare.items.some((h) => h.caseId === caseB), false, 'K0238：混合检索下 scope 外他案仍 0 命中')
+
+      lastEncodedText = '担保金'
+      const synonymCompare = await hybridSvc.search({ caseId: caseA, query: '合同担保金专户款', scope: 'current_case' })
+      assert.equal(synonymCompare.meta.pathCounts.text, 0, 'K0238：同义改写词 FTS 字面 0 命中')
+      assert.ok(synonymCompare.meta.pathCounts.vector >= 1, 'K0238：同义改写词由 dense 向量召回，可与 FTS 直接对照')
+      assert.equal(synonymCompare.items[0].documentId, 'hyb-doc-1')
+      assert.equal(synonymCompare.items[0].document, 'src-hyb-doc-1')
+      assert.equal(synonymCompare.items[0].revision, 'rev-9')
+      assert.equal(synonymCompare.items[0].page, 4)
+
+      const locatedPage = await hybridSvc.readSourcePage({
+        caseId: caseA,
+        chunkId: synonymCompare.items[0].chunkId,
+        revision: 'rev-9',
+        page: 4,
+      })
+      assert.equal(locatedPage.document, 'src-hyb-doc-1')
+      assert.equal(locatedPage.page, 4)
+      assert.match(locatedPage.text, /第四页原文：甲方已将履约保证金/)
+
+      const ksPkgJson = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/knowledge/package.json'), 'utf8'))
+      assert.equal(Object.keys(ksPkgJson.dependencies || {}).some((d) => /qdrant/i.test(d)), false, 'K0238：零外部 Qdrant 依赖')
+      console.log('[P13-W93] 2) knowledge K0292/K0238/K0387/K0397/K0398/K0421 PASS')
+    }
+
+    // =========================================================================
+    // 3. viz 核对：U0213（verify 同一合成事实产时间轴/关系图/母表 + 超容量不删事实 + 畸形SVG失败）+ K0400（锁字段AI冲突/单选patch/undo-redo不改原件）
+    // =========================================================================
+    {
+      // 创建带双页（\f 分页）的合成原件文书，供母表/案件图锚点与 K0400 原件零改动核对
+      const rawDocContent = [
+        '第一页：供货主合同封面与主体信息（甲方：合成智造公司；乙方：合成精密设备厂）。',
+        [
+          '第二页核心事实块：',
+          '【P2-B1】2025年03月01日甲方向乙方支付定金五十万元整。',
+          '【P2-B2】2025年03月15日乙方向甲方交付首批十套机柜设备。',
+          '【P2-B3】2025年04月02日双方签署阶段验收单确认尾款三十万元待付。',
+        ].join('\n'),
+      ].join('\f')
+      const vizSourceDoc = (await rig.api('/documents/create', {
+        case_id: caseA,
+        title: '供货合同及验收卷.pdf',
+        kind: 'material',
+        content: rawDocContent,
+      }, 'docs')).document
+      const sourceDocDiskSnapshot = JSON.stringify(vizSourceDoc)
+
+      // 同一份规范合成事实集（3 条事实，带稳定 ID、逐字原文、材料名、版本与页块定位）
+      const SYNTH_FACTS = [
+        {
+          id: 'F-9301',
+          sid: 'S-9301',
+          date: '2025-03-01',
+          title: '甲方向乙方支付定金五十万元',
+          note: '支付定金五十万元整',
+          quote: '【P2-B1】2025年03月01日甲方向乙方支付定金五十万元整。',
+          document: '供货合同及验收卷.pdf',
+          locator: '第2页',
+          pageBlock: 'P2#B1',
+          revision: vizSourceDoc.revision,
+          sourceEntity: 'E-BUYER',
+          targetEntity: 'E-SELLER',
+          relationLabel: '支付定金五十万元',
+          edgeKind: 'pays',
+          amountYuan: 500000,
+        },
+        {
+          id: 'F-9302',
+          sid: 'S-9302',
+          date: '2025-03-15',
+          title: '乙方向甲方交付首批十套机柜',
+          note: '交付首批十套机柜设备',
+          quote: '【P2-B2】2025年03月15日乙方向甲方交付首批十套机柜设备。',
+          document: '供货合同及验收卷.pdf',
+          locator: '第2页',
+          pageBlock: 'P2#B2',
+          revision: vizSourceDoc.revision,
+          sourceEntity: 'E-SELLER',
+          targetEntity: 'E-BUYER',
+          relationLabel: '交付首批十套设备',
+          edgeKind: 'relates_to',
+          amountYuan: 0,
+        },
+        {
+          id: 'F-9303',
+          sid: 'S-9303',
+          date: '2025-04-02',
+          title: '双方签署验收单确认尾款三十万',
+          note: '确认尾款三十万元待付',
+          quote: '【P2-B3】2025年04月02日双方签署阶段验收单确认尾款三十万元待付。',
+          document: '供货合同及验收卷.pdf',
+          locator: '第2页',
+          pageBlock: 'P2#B3',
+          revision: vizSourceDoc.revision,
+          sourceEntity: 'E-BUYER',
+          targetEntity: 'E-SELLER',
+          relationLabel: '确认尾款三十万元',
+          edgeKind: 'owes',
+          amountYuan: 300000,
+        },
+      ]
+
+      // ── U0213 产物 1：时间轴（capacity-v1 + trace 来源母表）──
+      const tlSources = SYNTH_FACTS.map((f) => ({
+        sid: f.sid,
+        document: f.document,
+        locator: `${f.locator}（${f.pageBlock}）`,
+        quote: f.quote,
+        medium: 'text',
+        sourceVersion: `rev-${f.revision}`,
+        pageSpan: f.pageBlock,
+      }))
+      const tlPlan = await rig.api('/render', {
+        type: 'timeline',
+        args: {
+          title: '供货履约事实时间轴',
+          action: 'plan',
+          protocol: 'capacity-v1',
+          sources: tlSources,
+          events: SYNTH_FACTS.map((f) => ({ id: f.id, date: f.date, src_sids: [f.sid], factualState: 'occurred' })),
+        },
+      }, 'viz')
+      assert.equal(tlPlan.plan.capacities.length, SYNTH_FACTS.length, 'U0213：plan 返回全部事实容量预算')
+
+      const tlRender = await rig.api('/render', {
+        type: 'timeline',
+        args: {
+          title: '供货履约事实时间轴',
+          action: 'render',
+          protocol: 'capacity-v1',
+          formats: ['svg', 'html', 'drawio', 'vsdx', 'mmd', 'trace'],
+          sources: tlSources,
+          events: SYNTH_FACTS.map((f) => ({
+            id: f.id,
+            date: f.date,
+            title: f.title,
+            note: f.note,
+            src_sids: [f.sid],
+            factualState: 'occurred',
+          })),
+        },
+      }, 'viz')
+      assert.equal(tlRender.counts.events, SYNTH_FACTS.length)
+      const tlSvgPath = tlRender.files.find((f) => f.format === 'svg').path
+      const tlTracePath = tlRender.files.find((f) => f.format === 'trace').path
+      const tlSvg = readFileSync(tlSvgPath, 'utf8')
+      const tlSvgText = [...tlSvg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1]).join('')
+      const tlTrace = readFileSync(tlTracePath, 'utf8')
+      for (const f of SYNTH_FACTS) {
+        assert.ok(tlSvgText.includes(f.title), `U0213：时间轴 SVG 包含事实标题 ${f.id}`)
+        assert.ok(tlTrace.includes(f.id) && tlTrace.includes(f.quote) && tlTrace.includes(f.pageBlock), `U0213：时间轴来源索引不断裂（含 ${f.id}、原文、页块 ${f.pageBlock}）`)
+      }
+
+      // ── U0213 产物 2：关系图（同一合成事实产实体与带证据关系图）──
+      const rgRender = await rig.api('/render', {
+        type: 'relation_graph',
+        args: {
+          title: '供货履约主体关系图',
+          formats: ['svg', 'drawio', 'mmd'],
+          entities: [
+            { id: 'E-BUYER', label: '甲方：合成智造公司', kind: 'org' },
+            { id: 'E-SELLER', label: '乙方：合成精密设备厂', kind: 'org' },
+          ],
+          relations: SYNTH_FACTS.map((f) => ({
+            relationId: f.id,
+            source: f.sourceEntity,
+            target: f.targetEntity,
+            label: `${f.id} ${f.relationLabel}`,
+            basis: `${f.document}#${f.pageBlock}`,
+          })),
+        },
+      }, 'viz')
+      assert.equal(rgRender.counts.entities, 2)
+      assert.equal(rgRender.counts.relations, SYNTH_FACTS.length, 'U0213：同一合成事实全部映射入关系图，无丢失')
+      const rgSvgPath = rgRender.files.find((f) => f.format === 'svg').path
+      const rgSvg = readFileSync(rgSvgPath, 'utf8')
+      for (const f of SYNTH_FACTS) {
+        assert.ok(rgSvg.includes(`data-relation-id="${f.id}"`) && rgSvg.includes(f.relationLabel), `U0213：关系图 SVG 保持事实关系 ID ${f.id}`)
+      }
+
+      // ── U0213 产物 3 + K0400 工作台母表（evidence_matrix + case-graph 锚点/导出 + 锁字段冲突/单选 patch/undo-redo）──
+      const wsInit = (await rig.api('/case-graph/get', { caseId: caseA }, 'viz')).workspace
+      assert.equal(wsInit.revision, 1)
+
+      const baseGraph = {
+        schema_version: 1,
+        case_id: caseA,
+        title: '供货纠纷可视化母表与事实图',
+        summary: '同一合成事实产时间轴、关系图与证据母表',
+        nodes: [
+          {
+            id: 'E-BUYER',
+            kind: 'actor',
+            label: '甲方：合成智造公司',
+            status: 'confirmed',
+            provenance: 'user',
+            locked_fields: ['label'],
+            source_refs: [{ document_id: vizSourceDoc.id, filename: vizSourceDoc.title, revision: vizSourceDoc.revision, locator: '第1页', quote: '甲方：合成智造公司' }],
+          },
+          {
+            id: 'E-SELLER',
+            kind: 'actor',
+            label: '乙方：合成精密设备厂',
+            status: 'confirmed',
+            provenance: 'user',
+            source_refs: [{ document_id: vizSourceDoc.id, filename: vizSourceDoc.title, revision: vizSourceDoc.revision, locator: '第1页', quote: '乙方：合成精密设备厂' }],
+          },
+          ...SYNTH_FACTS.map((f, idx) => ({
+            id: f.id,
+            kind: 'event',
+            label: f.title,
+            date: f.date,
+            amount: f.amountYuan,
+            status: 'confirmed',
+            provenance: 'user',
+            ...(idx === 0 ? { locked_fields: ['label'] } : {}),
+            source_refs: [{
+              document_id: vizSourceDoc.id,
+              filename: f.document,
+              revision: f.revision,
+              locator: f.locator,
+              quote: f.quote,
+            }],
+          })),
+        ],
+        edges: SYNTH_FACTS.map((f) => ({
+          id: 'EDGE-' + f.id,
+          source: f.sourceEntity,
+          target: f.targetEntity,
+          kind: f.edgeKind,
+          label: f.relationLabel,
+          status: 'confirmed',
+          provenance: 'user',
+          source_refs: [{
+            document_id: vizSourceDoc.id,
+            filename: f.document,
+            revision: f.revision,
+            locator: f.locator,
+            quote: f.quote,
+          }],
+        })),
+        datasets: [{
+          id: 'DS-MASTER-93',
+          title: '案件事实母表',
+          columns: [
+            { key: 'fact_id', label: '事实ID', type: 'text' },
+            { key: 'date', label: '日期', type: 'date' },
+            { key: 'page_block', label: '页块', type: 'text' },
+            { key: 'quote', label: '原文摘录', type: 'text' },
+            { key: 'amount', label: '金额', type: 'number' },
+          ],
+          rows: SYNTH_FACTS.map((f) => ({
+            fact_id: f.id,
+            date: f.date,
+            page_block: f.pageBlock,
+            quote: f.quote,
+            amount: f.amountYuan,
+          })),
+          source_refs: SYNTH_FACTS.map((f) => ({
+            document_id: vizSourceDoc.id,
+            filename: f.document,
+            revision: f.revision,
+            locator: f.locator,
+            quote: f.quote,
+          })),
+        }],
+        views: [
+          { id: 'V-TIMELINE', kind: 'timeline', title: '时间轴视图', node_ids: SYNTH_FACTS.map((f) => f.id), config: {} },
+          { id: 'V-RELATION', kind: 'relationship', title: '关系图视图', node_ids: ['E-BUYER', 'E-SELLER'], edge_ids: SYNTH_FACTS.map((f) => 'EDGE-' + f.id), config: {} },
+          { id: 'V-MATRIX', kind: 'evidence_matrix', title: '事实证据母表', dataset_id: 'DS-MASTER-93', config: {} },
+        ],
+      }
+
+      const savedV2 = await rig.api('/case-graph/save', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 1,
+        graph: baseGraph,
+      }, 'viz')
+      assert.equal(savedV2.workspace.revision, 2)
+      assert.ok(savedV2.anchors.length >= SYNTH_FACTS.length * 3)
+      assert.ok(savedV2.anchors.every((a) => a.status === 'located'), `U0213：全部节点/关系/母表来源锚点精确 located 到原件页块（实际: ${JSON.stringify(savedV2.anchors)}）`)
+
+      const masterExportMd = await rig.api('/case-graph/export', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 2,
+        format: 'markdown',
+      }, 'viz')
+      for (const f of SYNTH_FACTS) {
+        assert.ok(
+          masterExportMd.content.includes(f.id) &&
+          masterExportMd.content.includes(f.quote) &&
+          masterExportMd.content.includes(f.pageBlock) &&
+          masterExportMd.content.includes(vizSourceDoc.id),
+          `U0213：导出母表完整保留 ${f.id}、原文、页块 ${f.pageBlock} 与文书 ID`,
+        )
+      }
+
+      // ── U0213 超容量不得删事实 ──
+      // 1) 单卡文字超 capacity-v1 容量上限（>26 字标题）必须具名 400 拒绝并要求拆项，绝不静默截断或删事实
+      const overCardCap = await rig.request('/render', {
+        type: 'timeline',
+        args: {
+          title: '超容量测试',
+          action: 'render',
+          protocol: 'capacity-v1',
+          sources: [{
+            sid: 'S-LONG',
+            document: '长事实卷.pdf',
+            locator: '第5页#B1',
+            quote: '二〇二五年三月一日甲方向乙方支付首期设备定金人民币五十万元整并取得收据原件备查',
+            medium: 'text',
+          }],
+          events: [{
+            id: 'F-OVER',
+            date: '2025-03-01',
+            title: '二〇二五年三月一日甲方向乙方支付首期设备定金人民币五十万元整并取得收据',
+            note: '',
+            src_sids: ['S-LONG'],
+            factualState: 'occurred',
+          }],
+        },
+      }, 'viz')
+      assert.equal(overCardCap.status, 400, 'U0213：超单卡容量时具名拒绝，不静默裁字或丢弃事实')
+      assert.match(overCardCap.body.message, /超过本轮容量/)
+
+      // 2) 超过单图 100 事项上限（101 项）具名 400 拒绝，绝不 slice(0,100) 偷偷删掉第 101 条事实
+      const over100Events = Array.from({ length: 101 }, (_, i) => ({
+        id: `E-${i + 1}`,
+        date: '2025-05-01',
+        title: `合成事项${i + 1}`,
+      }))
+      const over100Res = await rig.request('/render', {
+        type: 'timeline',
+        args: { title: '百项上限守卫', events: over100Events },
+      }, 'viz')
+      assert.equal(over100Res.status, 400, 'U0213：101 条事项超上限时具名 400，绝不静默删掉尾部事实')
+
+      // 3) 关系图高密度边（24 条带标签边挤在同一对节点间）自动走侧边引线栏（callout rail），24 条关系一条不删
+      const denseRelations = Array.from({ length: 24 }, (_, i) => ({
+        relationId: `REL-DENSE-${i + 1}`,
+        source: 'E-BUYER',
+        target: 'E-SELLER',
+        label: `第${i + 1}笔合成履约往来款项记录`,
+      }))
+      const denseRg = await rig.api('/render', {
+        type: 'relation_graph',
+        args: {
+          title: '高密度关系不丢边测试',
+          formats: ['svg'],
+          entities: [
+            { id: 'E-BUYER', label: '甲方公司', kind: 'org' },
+            { id: 'E-SELLER', label: '乙方公司', kind: 'org' },
+          ],
+          relations: denseRelations,
+        },
+      }, 'viz')
+      assert.equal(denseRg.counts.relations, 24, 'U0213：拥挤关系图自动扩栏排布，24 条事实关系 0 删减')
+      const denseSvg = readFileSync(denseRg.files[0].path, 'utf8')
+      for (let i = 1; i <= 24; i++) {
+        assert.ok(denseSvg.includes(`data-relation-id="REL-DENSE-${i}"`), `U0213：高密度关系 REL-DENSE-${i} 保留在 SVG 中`)
+      }
+
+      // ── U0213 畸形 SVG 解析失败不能全过（同时实测 V6 lint.py 与 viz editable-worker.py）──
+      const lintPy = join(repo, 'packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/lint.py')
+      const editableWorkerPy = join(repo, 'plugins/dsh-engine/viz/editable-worker.py')
+      assert.equal(existsSync(lintPy), true)
+      assert.equal(existsSync(editableWorkerPy), true)
+
+      // 正例：刚生成的合法时间轴 SVG 通过 editable-worker.py 解析与导出
+      const goodWorkerRun = spawnSync('py', ['-3', '-I', '-B', '-X', 'utf8', editableWorkerPy], {
+        input: JSON.stringify({ svg: tlSvg, pages: [], header: 148, tiled: false }),
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      assert.equal(goodWorkerRun.status, 0, `合法 SVG 应通过 editable-worker.py: ${goodWorkerRun.stderr}`)
+      assert.equal(JSON.parse(goodWorkerRun.stdout).ok, true)
+
+      // 反例 1：未闭合 XML 畸形 SVG → lint.py 与 editable-worker.py 均必须失败（exit !== 0），绝不能全过
+      const malformedXmlSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect x="10" y="10" width="100" height="50"><text x="20" y="30">未闭合畸形图</svg>'
+      const badSvgFile1 = join(tmpRoot, 'malformed-unclosed.svg')
+      writeFileSync(badSvgFile1, malformedXmlSvg, 'utf8')
+      const lintBad1 = spawnSync('py', ['-3', '-I', '-B', '-X', 'utf8', '-c', launcher, lintPy, badSvgFile1], {
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      assert.notEqual(lintBad1.status, 0, 'U0213：未闭合畸形 SVG 在 lint.py 必须失败（exit !== 0）')
+      assert.match(lintBad1.stdout, /not well-formed XML/)
+
+      const workerBad1 = spawnSync('py', ['-3', '-I', '-B', '-X', 'utf8', editableWorkerPy], {
+        input: JSON.stringify({ svg: malformedXmlSvg }),
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      assert.notEqual(workerBad1.status, 0, 'U0213：未闭合畸形 SVG 在 editable-worker.py 必须失败')
+      assert.equal(JSON.parse(workerBad1.stdout).ok, false)
+
+      // 反例 2：含 NaN 几何属性与非法 <script> 图元的畸形 SVG → lint.py 与 editable-worker.py 均失败拒绝
+      const nanScriptSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect x="NaN" y="10" width="100" height="40"/><script>alert(1)</script></svg>'
+      const badSvgFile2 = join(tmpRoot, 'malformed-nan-script.svg')
+      writeFileSync(badSvgFile2, nanScriptSvg, 'utf8')
+      const lintBad2 = spawnSync('py', ['-3', '-I', '-B', '-X', 'utf8', '-c', launcher, lintPy, badSvgFile2], {
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      assert.notEqual(lintBad2.status, 0, 'U0213：含 NaN 属性的畸形 SVG 在 lint.py 必须失败')
+      assert.match(lintBad2.stdout, /non-finite value/)
+
+      const workerBad2 = spawnSync('py', ['-3', '-I', '-B', '-X', 'utf8', editableWorkerPy], {
+        input: JSON.stringify({ svg: nanScriptSvg }),
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      assert.notEqual(workerBad2.status, 0, 'U0213：含非法 <script> 图元的 SVG 在 editable-worker.py 必须失败')
+      assert.equal(JSON.parse(workerBad2.stdout).ok, false)
+
+      // ── K0400：锁字段被 AI 改时报 conflict；只选一处 patch 仅改一处；undo/redo 不改材料原件 ──
+      const lockedNodeOriginal = savedV2.workspace.graph.nodes.find((n) => n.id === 'F-9301')
+      const unlockedNodeOriginal = savedV2.workspace.graph.nodes.find((n) => n.id === 'F-9302')
+      const secondUnlockedOriginal = savedV2.workspace.graph.nodes.find((n) => n.id === 'F-9303')
+      assert.deepEqual(lockedNodeOriginal.locked_fields, ['label'])
+
+      const proposedRes = await rig.api('/case-graph/proposals', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 2,
+        patch: {
+          base_revision: 2,
+          summary: 'AI 批量润色三条事实标题',
+          upsert_nodes: [
+            { ...lockedNodeOriginal, label: 'AI企图改写已锁定定金标题' },
+            { ...unlockedNodeOriginal, label: '乙方交付首批十套机柜（AI润色采纳项）' },
+            { ...secondUnlockedOriginal, label: '双方签署验收单（AI润色未勾选项）' },
+          ],
+          remove_node_ids: [],
+          upsert_edges: [],
+          remove_edge_ids: [],
+          upsert_datasets: [],
+          remove_dataset_ids: [],
+          upsert_views: [],
+          remove_view_ids: [],
+        },
+      }, 'viz')
+      const pendingProp = proposedRes.proposals.at(-1)
+      assert.equal(pendingProp.status, 'pending')
+
+      // 1) 锁字段被 AI 改时：纯函数 reducer 与 HTTP /case-graph/resolve 均明确报 conflict（409），原锁字段不变
+      const directReduce = applyCaseGraphPatch(savedV2.workspace.graph, pendingProp.patch, 'ai')
+      assert.equal(directReduce.conflicts.length, 1, 'K0400：applyCaseGraphPatch 检出锁字段 AI 修改冲突')
+      assert.equal(directReduce.conflicts[0].id, 'F-9301')
+      assert.equal(directReduce.conflicts[0].field, 'label')
+
+      const conflictResolve = await rig.request('/case-graph/resolve', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 2,
+        proposalId: pendingProp.id,
+        action: 'accept',
+        acceptedPatch: pendingProp.patch,
+      }, 'viz')
+      assert.equal(conflictResolve.status, 409, 'K0400：接受含锁字段改动的 AI 提案必须返回 409 conflict')
+      assert.match(conflictResolve.body.message, /锁定/)
+
+      // 2) 只选一处 patch（仅勾选 F-9302）：仅 F-9302 改变，F-9301 与未勾选的 F-9303 均保持原样
+      const singleSelectedPatch = selectCaseGraphPatchChanges(pendingProp.patch, new Set(['node:upsert:F-9302']))
+      singleSelectedPatch.summary = pendingProp.patch.summary
+      const partialAccept = await rig.api('/case-graph/resolve', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 2,
+        proposalId: pendingProp.id,
+        action: 'accept',
+        acceptedPatch: singleSelectedPatch,
+      }, 'viz')
+      assert.equal(partialAccept.workspace.revision, 3)
+      assert.equal(partialAccept.workspace.graph.nodes.find((n) => n.id === 'F-9301').label, '甲方向乙方支付定金五十万元', 'K0400：锁定项未被修改')
+      assert.equal(partialAccept.workspace.graph.nodes.find((n) => n.id === 'F-9302').label, '乙方交付首批十套机柜（AI润色采纳项）', 'K0400：被选中的唯一一项准确更新')
+      assert.equal(partialAccept.workspace.graph.nodes.find((n) => n.id === 'F-9303').label, '双方签署验收单确认尾款三十万', 'K0400：未勾选的第三项保持原样未改')
+
+      // 3) undo / redo（前端历史栈 + 服务端 restore 回退/重做版本）：原件文书 revision 与正文一字节不改
+      let histPast = pushHistory([], savedV2.workspace.graph)
+      let histState = undoHistory(histPast, partialAccept.workspace.graph, [])
+      assert.equal(histState.changed, true)
+      assert.equal(histState.current.nodes.find((n) => n.id === 'F-9302').label, '乙方向甲方交付首批十套机柜', 'K0400：undo 恢复修改前节点文字')
+      const redoState = redoHistory(histState.past, histState.current, histState.future)
+      assert.equal(redoState.changed, true)
+      assert.equal(redoState.current.nodes.find((n) => n.id === 'F-9302').label, '乙方交付首批十套机柜（AI润色采纳项）', 'K0400：redo 恢复修改后节点文字')
+
+      const undoneWs = await rig.api('/case-graph/restore', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 3,
+        revision: 2,
+      }, 'viz')
+      assert.equal(undoneWs.workspace.revision, 4)
+      assert.equal(undoneWs.workspace.graph.nodes.find((n) => n.id === 'F-9302').label, '乙方向甲方交付首批十套机柜')
+
+      const redoneWs = await rig.api('/case-graph/restore', {
+        caseId: caseA,
+        workspaceId: wsInit.id,
+        expectedRevision: 4,
+        revision: 3,
+      }, 'viz')
+      assert.equal(redoneWs.workspace.revision, 5)
+      assert.equal(redoneWs.workspace.graph.nodes.find((n) => n.id === 'F-9302').label, '乙方交付首批十套机柜（AI润色采纳项）')
+
+      const vizSourceDocAfter = (await rig.api('/documents/get?id=' + encodeURIComponent(vizSourceDoc.id), undefined, 'docs')).document
+      assert.equal(JSON.stringify(vizSourceDocAfter), sourceDocDiskSnapshot, 'K0400：经历冲突拦截、单选 patch 与 undo/redo 后，材料原件文书一字节未变')
+      console.log('[P13-W93] 3) viz U0213/K0400 PASS')
+    }
+
+    // U0301 跨新宿主实例重开持久核对：全新 DshPluginHost 挂载 skills 后已保存资产保持同一 ID 与 revision=2
+    const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js')
+    const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+    const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+    const reopenSkillsHost = new DshPluginHost({
+      dataDir: join(tmpRoot, 'skills-reopen-host'),
+      store: rig.store,
+      bus: rig.bus,
+      gate: new ApprovalGate(rig.store, rig.bus),
+      userInputGate: new UserInputGate(),
+      approvalPolicy: 'auto',
+      registerToolNames: () => {},
+      registerToolPolicies: () => {},
+    })
+    try {
+      const mounted = await reopenSkillsHost.mountPackage(join(repo, 'plugins/dsh-engine/skills'))
+      assert.equal(mounted[0].status, 'started')
+      const assetsRoute = reopenSkillsHost.connectionFetchResolve('/api/juscite-skills/assets')
+      assert.ok(assetsRoute)
+      const reopenResp = await assetsRoute.fetch(new Request('http://127.0.0.1/api/juscite-skills/assets?id=w93-cn-prompt-flow'))
+      assert.equal(reopenResp.status, 200)
+      const afterReopenBody = await reopenResp.json()
+      assert.equal(afterReopenBody.asset.assetId, 'w93-cn-prompt-flow', 'U0301：跨新宿主重开后资产 ID 不变')
+      assert.equal(afterReopenBody.asset.revision, 2, 'U0301：跨新宿主重开后资产 revision 不变')
+    } finally {
+      await reopenSkillsHost.disposeAllAsync()
+    }
+
+    assert.equal(outboundCalls.length, 0, `P13-W93 全程零外部网络请求（捕获: ${JSON.stringify(outboundCalls)}）`)
+    console.log('P13-W93 ALL PASS')
+  } finally {
+    globalThis.fetch = origFetch
+    for (const jn of createdJunctions) {
+      try { unlinkSync(jn) } catch { /* junction cleanup */ }
+    }
+    for (const svc of extraServices) {
+      try { await svc.close() } catch { /* close extra material services */ }
+    }
+    if (rig) await rig.close()
+    for (const [k, v] of savedEnv) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
+  }
+})
