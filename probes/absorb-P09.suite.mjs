@@ -4185,3 +4185,413 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     for(const [k,v] of savedEnv){if(v===undefined)delete process.env[k];else process.env[k]=v}
   }
 })
+
+section('P09-W90', '裁定不做项与负向验收', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { openStore, toContractTurn } = await import('../runtime/dist/store/db.js')
+
+  const caseId = 'case-p09-w90'
+  const quoteExact = '买受人应于收到货物后三日内付清尾款'
+  const syntheticPage2 = `第一段：双方确认交货地点为合成仓库。\n第二段：${quoteExact}，逾期按日万分之三计付违约金。`
+  const doc = {
+    id: 'doc-syn-p09',
+    title: '合成买卖合同',
+    revision: 1,
+    case_id: caseId,
+    content: syntheticPage2,
+  }
+
+  const priorVizDir = process.env.JUSCITE_VIZ_DIR
+  const priorSkillRoots = process.env.JUSCITE_SKILL_ROOTS
+  delete process.env.JUSCITE_VIZ_DIR
+  const scratch = mkdtempSync(join(tmpdir(), 'juscite-p09-w90-'))
+  const rig = await absorbRig({
+    plugins: ['viz'],
+    domain: 'viz',
+    prefix: 'p09w90-',
+    extra: async (_req, res, url) => {
+      const p = url.pathname
+      const send = (data) => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(data))
+        return true
+      }
+      if (p.endsWith('/access/authorize')) return send({ ok: true, authenticated: true, localOwner: true, principalId: 'synthetic' })
+      if (p.endsWith('/workbench/case')) return send({ case: { id: caseId } })
+      if (p.endsWith('/documents/get')) return send({ document: doc })
+      if (p === '/v1/runtime/info') return send({ sandboxMode: 'danger-full-access' })
+      if (p.startsWith('/v1/threads/')) return send({ id: p.split('/').at(-1), workspace: rig.root, caseId })
+      return false
+    },
+  })
+
+  try {
+    const repo = rig.repo
+
+    // ===== 1) check_entry：host.mountPackage / reportsList 挂载报告 notes 面核验 =====
+    const reports = rig.host.reportsList()
+    assert.ok(reports.every((r) => r.status !== 'failed'), 'viz 插件挂载不得有 failed 项')
+    const vizReports = reports.filter((r) => String(r.plugin || r.module).includes('viz'))
+    assert.ok(vizReports.length >= 1, 'host.reportsList() 须含 viz started 报告')
+    for (const r of vizReports) {
+      assert.equal(r.status, 'started')
+      assert.ok(Array.isArray(r.notes), 'DshPluginReport.notes 必须为显式数组（具名不静默）')
+    }
+    console.log('[P09-W90] 1) host.reportsList() notes & viz started check PASS')
+
+    // ===== 2) 负向断言：无隐藏 ThoughtEvent 存储、无 OC conversation manager / 事件 dataclass 移植、无第二模型核 =====
+    const walkFiles = (dir, extRe, out = []) => {
+      if (!existsSync(dir)) return out
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', 'dist', 'out', 'vendor'].includes(ent.name) || ent.name.startsWith('.')) continue
+        const full = join(dir, ent.name)
+        if (ent.isDirectory()) walkFiles(full, extRe, out)
+        else if (extRe.test(ent.name)) out.push(full)
+      }
+      return out
+    }
+    const ocForbidden = [
+      'UnifiedChatResponse',
+      '_BaseStreamEvt',
+      'ThoughtEvent',
+      'SourceNodeWithMetadata',
+      'opencontractserver/llms/agents',
+      'opencontractserver.llms.agents',
+      'pydantic_ai_agents',
+    ]
+    for (const rootDir of [
+      join(repo, 'runtime/src'),
+      join(repo, 'plugins/dsh-engine'),
+      join(repo, 'shell-source/src'),
+    ]) {
+      for (const file of walkFiles(rootDir, /\.(ts|tsx|js|mjs|py)$/)) {
+        const txt = readFileSync(file, 'utf8')
+        for (const sym of ocForbidden) {
+          assert.ok(!txt.includes(sym), `U0318: 严禁移植 OpenContracts agent 循环/事件类 ${sym}: ${file}`)
+        }
+      }
+    }
+    const piDelegateSrc = readFileSync(join(repo, 'runtime/src/delegate/pi-delegate.ts'), 'utf8')
+    assert.ok(!piDelegateSrc.includes('_stream_core') && !piDelegateSrc.includes('MessageState'), 'pi-delegate.ts 零 OC 循环接线')
+
+    const runtimePkg = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8'))
+    assert.equal(runtimePkg.dependencies['@earendil-works/pi-ai'], '1.7.0')
+    assert.equal(runtimePkg.dependencies['@earendil-works/pi-agent-core'], '1.7.0')
+    for (const secondKernel of ['pydantic-ai', 'llamaindex', 'langchain', '@langchain/core', 'openai-agents']) {
+      assert.equal(runtimePkg.dependencies[secondKernel], undefined, `U0318: 不得引入第二模型核 ${secondKernel}`)
+    }
+
+    // 检查 SQLite juscite.db 表结构无隐藏 ThoughtEvent / OC conversation 表或列
+    const storeDir = join(scratch, 'turn-ledger')
+    const ledger = openStore(storeDir)
+    let rawSqlite
+    try {
+      rawSqlite = new DatabaseSync(join(storeDir, 'juscite.db'), { readOnly: true })
+      const tables = rawSqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type='table'").all()
+      for (const tbl of tables) {
+        const sqlLower = String(tbl.sql || '').toLowerCase()
+        assert.ok(!sqlLower.includes('thought_event') && !sqlLower.includes('thoughtevent'), `juscite.db 不得含隐藏 ThoughtEvent 存储: ${tbl.name}`)
+        assert.ok(!sqlLower.includes('opencontract') && !sqlLower.includes('unified_chat'), `juscite.db 不得含 OC 会话表: ${tbl.name}`)
+      }
+    } finally {
+      if (rawSqlite) rawSqlite.close()
+    }
+    console.log('[P09-W90] 2) zero ThoughtEvent / OC conversation manager / second kernel PASS')
+
+    // ===== 3) 同一回合的停止 / 失败 / 已完成三种终态在落账与界面投影上分得清 + 含来源卡与失败工具调用的会话记录 =====
+    const shellDir = join(repo, 'shell-source')
+    const { build } = createRequire(join(shellDir, 'package.json'))('esbuild')
+    const uiBundle = await build({
+      stdin: {
+        resolveDir: join(shellDir, 'src/renderer/src'),
+        loader: 'ts',
+        contents: [
+          "export { chatBlockFromItem, mergeChatBlocks, dispatchJusciteRuntimeEvent } from './agent/juscite-mapper'",
+          "export { groupTurns } from './components/chat/message-timeline-turns'",
+          "export { deriveTurnSections } from './components/chat/derive-turn-sections'",
+          "export { locatePageQuote, resolveCitationRefs } from './lib/citation-content'",
+          "export { SLOT_KEYS } from './slots/slot-registry'",
+        ].join('\n'),
+      },
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      write: false,
+      alias: { '@shared': join(shellDir, 'src/shared') },
+      logLevel: 'error',
+    })
+    const uiModUrl = 'data:text/javascript;base64,' + Buffer.from(uiBundle.outputFiles[0].text, 'utf8').toString('base64')
+    const ui = await import(uiModUrl)
+    assert.ok(ui.SLOT_KEYS.includes('tool.call.toolview'), 'SYS-MESSAGE-SLOTS-01: 壳槽位注册表提供 tool.call.toolview')
+
+    try {
+      const threadId = 'thr-p09-w90'
+      ledger.createThread({ id: threadId, title: 'U0318 终态与来源卡核验', status: 'idle', mode: 'agent', case_id: caseId })
+      const nowIso = new Date().toISOString()
+
+      // 构造合成回合：含 1 次失败工具调用 + 1 次可信 cite_sources 来源卡 + 助手正文（带已核验 [1] 与未核验格式标签 [2]）
+      const mkTurnItems = (turnId) => ([
+        {
+          id: `${turnId}_u1`,
+          turnId,
+          threadId,
+          role: 'user',
+          status: 'completed',
+          createdAt: nowIso,
+          kind: 'user_message',
+          text: '核对尾款支付期限并解析附件表格',
+        },
+        {
+          id: `${turnId}_tc_fail`,
+          turnId,
+          threadId,
+          role: 'tool',
+          status: 'failed',
+          createdAt: nowIso,
+          kind: 'tool_call',
+          toolName: 'table_extract',
+          callId: `${turnId}_call_fail`,
+          toolKind: 'tool_call',
+          arguments: { documentId: doc.id },
+          summary: '提取附件表格',
+        },
+        {
+          id: `${turnId}_tr_fail`,
+          turnId,
+          threadId,
+          role: 'tool',
+          status: 'failed',
+          createdAt: nowIso,
+          finishedAt: nowIso,
+          kind: 'tool_result',
+          toolName: 'table_extract',
+          callId: `${turnId}_call_fail`,
+          toolKind: 'tool_call',
+          isError: true,
+          output: { code: 'table_corrupt_cell', error: '合成附件第 3 页表格合并单元格损坏' },
+        },
+        {
+          id: `${turnId}_tc_cite`,
+          turnId,
+          threadId,
+          role: 'tool',
+          status: 'completed',
+          createdAt: nowIso,
+          kind: 'tool_call',
+          toolName: 'cite_sources',
+          callId: `${turnId}_call_cite`,
+          toolKind: 'tool_call',
+          arguments: { caseId },
+          summary: '记录原文引用',
+        },
+        {
+          id: `${turnId}_tr_cite`,
+          turnId,
+          threadId,
+          role: 'tool',
+          status: 'completed',
+          createdAt: nowIso,
+          finishedAt: nowIso,
+          kind: 'tool_result',
+          toolName: 'cite_sources',
+          callId: `${turnId}_call_cite`,
+          toolKind: 'tool_call',
+          isError: false,
+          output: {
+            recorded: true,
+            caseId,
+            refs: [{
+              ref: 1,
+              kind: 'document',
+              document_id: doc.id,
+              title: doc.title,
+              revision: 1,
+              locator: { page: 2 },
+              quote: quoteExact,
+              verifyStatus: 'verified',
+              quoteSupported: true,
+              sourceRead: true,
+            }],
+          },
+        },
+        {
+          id: `${turnId}_a1`,
+          turnId,
+          threadId,
+          role: 'assistant',
+          status: 'completed',
+          createdAt: nowIso,
+          finishedAt: nowIso,
+          kind: 'assistant_text',
+          text: `依合同第 2 页约定，${quoteExact} [1]；附件表格提取失败需人工补传 [2]。\n<CITATIONS>[{"ref":1,"kind":"document","document_id":"${doc.id}","revision":1,"locator":{"page":2},"quote":"${quoteExact}","verifyStatus":"verified","quoteSupported":true},{"ref":2,"kind":"document","document_id":"doc-unread","revision":1,"locator":{"page":9},"quote":"未经工具读取的格式标签","verifyStatus":"verified","quoteSupported":true}]</CITATIONS>`,
+        },
+      ])
+
+      // 落账同一回合模型在三种终态（stopped / failed / completed）下的持久记录与 wire 投影
+      ledger.createTurn({ id: 'turn_stopped', thread_id: threadId, status: 'running' })
+      for (const it of mkTurnItems('turn_stopped')) ledger.createItem(it)
+      ledger.updateTurn('turn_stopped', { status: 'aborted', error: 'interrupt:user-stop' })
+
+      ledger.createTurn({ id: 'turn_failed', thread_id: threadId, status: 'running' })
+      for (const it of mkTurnItems('turn_failed')) ledger.createItem(it)
+      ledger.updateTurn('turn_failed', { status: 'failed', error: 'upstream_stream_broken: 合成传输中断' })
+
+      ledger.createTurn({ id: 'turn_completed', thread_id: threadId, status: 'running' })
+      for (const it of mkTurnItems('turn_completed')) ledger.createItem(it)
+      ledger.updateTurn('turn_completed', { status: 'completed' })
+
+      const wireStopped = toContractTurn(ledger.getTurn('turn_stopped'), ledger.listItemsOfTurn('turn_stopped'))
+      const wireFailed = toContractTurn(ledger.getTurn('turn_failed'), ledger.listItemsOfTurn('turn_failed'))
+      const wireCompleted = toContractTurn(ledger.getTurn('turn_completed'), ledger.listItemsOfTurn('turn_completed'))
+
+      // 落账面三态严格区分
+      assert.equal(wireStopped.status, 'aborted')
+      assert.equal(wireStopped.reason, 'user-stop', '用户停止回合须带 reason=user-stop')
+      assert.equal(wireStopped.error, null, '用户停止不得混淆为错误文本')
+
+      assert.equal(wireFailed.status, 'failed')
+      assert.equal(wireFailed.reason, undefined)
+      assert.match(String(wireFailed.error), /upstream_stream_broken/)
+
+      assert.equal(wireCompleted.status, 'completed')
+      assert.equal(wireCompleted.error ?? null, null)
+      assert.equal(wireCompleted.reason, undefined)
+
+      // 界面事件流三态严格区分（dispatchJusciteRuntimeEvent）
+      const traceEvent = async (ev) => {
+        const log = []
+        const sink = {
+          onDeltas: () => {},
+          onUserMessage: () => {},
+          onTool: () => {},
+          onApproval: () => {},
+          onUserInput: () => {},
+          onUserInputStatus: () => {},
+          onCompaction: () => {},
+          onGoal: () => {},
+          onTurnComplete: (status, reason) => log.push({ type: 'complete', status, reason }),
+          onError: (err) => log.push({ type: 'error', message: err.message, terminal: Boolean(err.terminalTurnFailure) }),
+        }
+        await ui.dispatchJusciteRuntimeEvent(ev, sink, async () => {})
+        return log
+      }
+      assert.deepEqual(
+        await traceEvent({ seq: 1, timestamp: nowIso, threadId, turnId: 'turn_stopped', kind: 'turn_aborted', reason: 'user-stop' }),
+        [{ type: 'complete', status: 'aborted', reason: 'user-stop' }],
+        '界面投影：停止终态走 aborted/user-stop，不误触 error'
+      )
+      assert.deepEqual(
+        await traceEvent({ seq: 2, timestamp: nowIso, threadId, turnId: 'turn_failed', kind: 'turn_failed', message: '合成传输中断' }),
+        [{ type: 'error', message: '合成传输中断', terminal: true }],
+        '界面投影：失败终态走 terminal error，不冒充 completed/aborted'
+      )
+      assert.deepEqual(
+        await traceEvent({ seq: 3, timestamp: nowIso, threadId, turnId: 'turn_completed', kind: 'turn_completed' }),
+        [{ type: 'complete', status: 'completed', reason: undefined }],
+        '界面投影：已完成终态走 completed'
+      )
+
+      // ===== 4) 界面块投影：失败工具调用与来源卡回原文定位 + 格式定义不自动算功能成功 =====
+      const mappedBlocks = ui.mergeChatBlocks(
+        wireCompleted.items.map((it) => ui.chatBlockFromItem(it)).filter(Boolean)
+      )
+      const grouped = ui.groupTurns(mappedBlocks)
+      assert.equal(grouped.length, 1)
+      const sections = ui.deriveTurnSections({
+        turn: grouped[0],
+        isProcessing: false,
+        liveProcessText: '',
+        liveContent: '',
+        workspaceRoot: scratch,
+      })
+
+      // 失败工具调用即使携带结构化 JSON 格式，也必须投影为 error 而非 success
+      const failedToolBlock = sections.processBlocks.find((b) => b.kind === 'tool' && b.id === 'tool_turn_completed_call_fail')
+      assert.ok(failedToolBlock, '失败工具调用必须在 processBlocks 可见')
+      assert.equal(failedToolBlock.status, 'error', '失败工具不得因输出格式合法而标 success')
+      assert.equal(failedToolBlock.errorCode, 'table_corrupt_cell')
+
+      // 来源卡回原文定位，且未经可信工具核实的 <CITATIONS> 格式标签不得自动标 verified
+      assert.equal(sections.assistantContentBlocks.length, 1)
+      const answerBlock = sections.assistantContentBlocks[0]
+      assert.ok(!answerBlock.text.includes('<CITATIONS>'), '界面正文剥离尾部原始标签')
+      const refVerified = answerBlock.refs.find((r) => r.ref === 1)
+      const refFormatOnly = answerBlock.refs.find((r) => r.ref === 2)
+      assert.ok(refVerified, '须含来源卡 [1]')
+      assert.equal(refVerified.sourceId, doc.id)
+      assert.equal(refVerified.locator.kind, 'page')
+      assert.equal(refVerified.locator.page, 2)
+      assert.equal(refVerified.verifyStatus, 'verified')
+      const located = ui.locatePageQuote(syntheticPage2, refVerified.quote)
+      assert.equal(located.status, 'exact', '来源卡 quote 必须可精确回原文定位')
+      assert.equal(syntheticPage2.slice(located.charStart, located.charEnd), quoteExact)
+      assert.equal(ui.locatePageQuote(syntheticPage2, '原文不存在的篡改句子').status, 'mismatch')
+
+      assert.ok(refFormatOnly, '须解析尾部标签 [2]')
+      assert.equal(refFormatOnly.verifyStatus, 'UNKNOWN', '格式定义存在（<CITATIONS> JSON 含 verifyStatus:verified）但无工具实读证据时不得自动标 verified')
+      assert.equal(refFormatOnly.sourceRead, false)
+    } finally {
+      ledger.close()
+    }
+    console.log('[P09-W90] 3) 3 terminal states + failed tool + source card exact locate + format!=success PASS')
+
+    // ===== 5) P09 viz 侧复核：图表 schema validate 通过不等于出图成功；案件图 source_refs 回原文 located =====
+    process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging/assets-src/skills')
+    const validChartSpec = {
+      chart: 'bar',
+      title: '合成标的对照',
+      scope: '合成样本',
+      source: '合成买卖合同',
+      unit: '万元',
+      n: 2,
+      data: { items: [{ id: 'a', label: '首付款', value: 30 }, { id: 'b', label: '尾款', value: 70 }] },
+    }
+    const validatedOnly = await rig.api('/charts', { threadId: 'thr-fmt-only', action: 'validate', spec: validChartSpec })
+    assert.equal(validatedOnly.chart, 'bar')
+    const openBeforeRun = await rig.api('/charts', { threadId: 'thr-fmt-only', action: 'open', kind: 'catalog' })
+    assert.equal(openBeforeRun.result, null, '仅格式校验通过（validate）不得冒充图表已生成完成')
+
+    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-ref/types.ts')
+    const wsInit = (await rig.api('/case-graph/get', { caseId })).workspace
+    await rig.api('/case-graph/save', {
+      caseId,
+      workspaceId: wsInit.id,
+      expectedRevision: wsInit.revision,
+      graph: {
+        case_id: caseId,
+        title: 'U0318 来源回指核对图',
+        schema_version: 1,
+        summary: '',
+        nodes: [{
+          kind: NODE_KINDS[0],
+          id: 'n_pay',
+          label: '三日内付清尾款',
+          status: 'unknown',
+          provenance: 'user',
+          importance: 'critical',
+          source_refs: [{ document_id: doc.id, filename: doc.title, locator: '1', revision: 1, quote: quoteExact }],
+        }],
+        edges: [],
+        datasets: [],
+        views: [{ kind: 'timeline', id: 'timeline', title: '时间轴', config: {} }],
+      },
+    })
+    const cgAfter = await rig.api('/case-graph/get', { caseId })
+    assert.equal(cgAfter.anchors[0].status, 'located', 'P09 案件图来源卡锚点可回原文定位 located')
+    console.log('[P09-W90] 4) P09 viz validate!=done & case-graph anchor located PASS')
+    console.log('P09-W90 ALL PASS')
+  } finally {
+    await rig.close()
+    try { rmSync(scratch, { recursive: true, force: true }) } catch { /* ignore */ }
+    if (priorVizDir === undefined) delete process.env.JUSCITE_VIZ_DIR
+    else process.env.JUSCITE_VIZ_DIR = priorVizDir
+    if (priorSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS
+    else process.env.JUSCITE_SKILL_ROOTS = priorSkillRoots
+  }
+})
