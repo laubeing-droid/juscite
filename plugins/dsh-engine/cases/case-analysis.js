@@ -2684,11 +2684,11 @@ function reasoningAddonSiteFor(command) {
   const candidates = []
   if (command && existsSync(command)) {
     const base = dirname(command)
-    candidates.push(join(base, '..', 'addons', 'upstream-reasoning', 'py311-site'))
-    candidates.push(join(base, '..', '..', 'addons', 'upstream-reasoning', 'py311-site'))
+    candidates.push(join(base, '..', 'addons', 'legal-reasoning', 'py311-site'))
+    candidates.push(join(base, '..', '..', 'addons', 'legal-reasoning', 'py311-site'))
   }
   for (let dir = CASE_ANALYSIS_PLUGIN_DIR; ; dir = dirname(dir)) {
-    candidates.push(join(dir, 'packaging', 'assets-src', 'office-runtime', 'addons', 'upstream-reasoning', 'py311-site'))
+    candidates.push(join(dir, 'packaging', 'assets-src', 'office-runtime', 'addons', 'legal-reasoning', 'py311-site'))
     if (dir === dirname(dir)) break
   }
   for (const candidate of candidates) {

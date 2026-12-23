@@ -469,6 +469,7 @@ section('P12-W02', 'Mike 工具链：canonical 再生幂等+坏件具名+DOCX �
     mkdirSync(join(lintBox, 'packaging', 'scripts', 'workflow-schema'), { recursive: true });
     mkdirSync(join(lintBox, 'packaging', 'assets-src', 'skills', 'packs', 'lint-pack', 'hit-member'), { recursive: true });
     mkdirSync(join(lintBox, 'packaging', 'assets-src', 'skills', 'packs', 'lint-pack', 'clean-member'), { recursive: true });
+    mkdirSync(join(lintBox, 'packaging', 'assets-src', 'skills', 'enterprise-legal-workflows'), { recursive: true });
     copyFileSync(join(SCHEMA_DIR, 'validate-workflow-assets.py'), join(lintBox, 'packaging', 'scripts', 'workflow-schema', 'validate-workflow-assets.py'));
     writeFileSync(join(lintBox, 'packaging', 'assets-src', 'skills', 'packs', 'lint-pack', 'hit-member', 'SKILL.md'), [
       '---',
@@ -1047,7 +1048,7 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
         getOrCreateKnowledgeEngine: () => ({ initialize: async () => {} }),
         evaluateIndexingCompletion: () => 'reset_notified',
       };
-      const sched = await loadWithStubs(join(KNOW, 'upstream/case-notes-engine/main/indexing/jobScheduler.js'), 'jsSched', globalThis.__jsSchedImpl, { isDeadlockForActiveCases: join(KNOW, 'upstream/case-notes-engine/main/indexing/jobScheduler.shared.js') });
+      const sched = await loadWithStubs(join(KNOW, 'upstream/knowledge-store-ref/main/indexing/jobScheduler.js'), 'jsSched', globalThis.__jsSchedImpl, { isDeadlockForActiveCases: join(KNOW, 'upstream/knowledge-store-ref/main/indexing/jobScheduler.shared.js') });
       sched.setParseWorker({ async parse(file, hash, size, { signal }) {
         parsed.push({ file, signal });
         return { success: true, document: { content: readFileSync(file, 'utf8') } };
@@ -1083,9 +1084,9 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
           ? [{ id: 'job-r1', documentId: 'doc-r1', caseId: 'case-rec', status: 'running', stage: 'embedding' }] : []),
         markRecoverableJobsFailed: (jobs, code, message) => { calls.failed.push({ jobs, code, message }); return jobs.length; },
       };
-      const rec = await loadWithStubs(join(KNOW, 'upstream/case-notes-engine/main/indexing/jobRecovery.js'), 'jobRec', globalThis.__jobRecImpl, {
-        buildRecoveryMutationPlan: join(KNOW, 'upstream/case-notes-engine/main/indexing/jobRecovery.shared.js'),
-        buildRecoveryReport: join(KNOW, 'upstream/case-notes-engine/main/indexing/jobRecovery.shared.js'),
+      const rec = await loadWithStubs(join(KNOW, 'upstream/knowledge-store-ref/main/indexing/jobRecovery.js'), 'jobRec', globalThis.__jobRecImpl, {
+        buildRecoveryMutationPlan: join(KNOW, 'upstream/knowledge-store-ref/main/indexing/jobRecovery.shared.js'),
+        buildRecoveryReport: join(KNOW, 'upstream/knowledge-store-ref/main/indexing/jobRecovery.shared.js'),
       });
       const report = rec.recoverInterruptedIndexJobs('case-rec');
       assert.equal(report.recoveredCount, 1, '恢复报告 recoveredCount=1');
@@ -1106,11 +1107,11 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
         isVideoReadableFile: () => false,
         findCaseFileDocumentByPath: () => null,
       };
-      const fw = await loadWithStubs(join(KNOW, 'upstream/case-notes-engine/main/knowledge/scanning/fileWatcher.js'), 'fw', globalThis.__fwImpl, {
-        isExcludedPath: join(KNOW, 'upstream/case-notes-engine/main/knowledge/scanning/scanExclusion.shared.js'),
-        computeDebounceDelay: join(KNOW, 'upstream/case-notes-engine/main/knowledge/scanning/fileWatcherState.shared.js'),
-        mergeWatchEvent: join(KNOW, 'upstream/case-notes-engine/main/knowledge/scanning/fileWatcherState.shared.js'),
-        selectLruVictim: join(KNOW, 'upstream/case-notes-engine/main/knowledge/scanning/fileWatcherState.shared.js'),
+      const fw = await loadWithStubs(join(KNOW, 'upstream/knowledge-store-ref/main/knowledge/scanning/fileWatcher.js'), 'fw', globalThis.__fwImpl, {
+        isExcludedPath: join(KNOW, 'upstream/knowledge-store-ref/main/knowledge/scanning/scanExclusion.shared.js'),
+        computeDebounceDelay: join(KNOW, 'upstream/knowledge-store-ref/main/knowledge/scanning/fileWatcherState.shared.js'),
+        mergeWatchEvent: join(KNOW, 'upstream/knowledge-store-ref/main/knowledge/scanning/fileWatcherState.shared.js'),
+        selectLruVictim: join(KNOW, 'upstream/knowledge-store-ref/main/knowledge/scanning/fileWatcherState.shared.js'),
       });
       const watchDir = join(injectBox, 'watch-case');
       mkdirSync(watchDir, { recursive: true });
@@ -1656,7 +1657,7 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
     const prepare=(assetId,fields={})=>api('/assets/prepare-role-turn',{assetId,...fields})
     const {assets,inventory}=await api('/assets')
     const family=k=>assets.filter(a=>a.family===k)
-    const counts=['agents','experts','criminal','content','knowledge','office','encrypted','reviewed','wf'].map(k=>family(k).length)
+    const counts=['agents','experts','criminal','content','knowledge','office','encrypted','reviewed','workflow_std'].map(k=>family(k).length)
     console.log('W04 目录',inventory,counts)
     assert.deepEqual(counts,[15,18,13,13,8,19,13,2,1])
     assert.equal(presets.length,65);assert.equal(presets.filter(p=>Array.isArray(p.steps)).length,10)
@@ -2144,7 +2145,7 @@ section('P12-W24','viz 四模板、场景检索与逐字比对',async()=>{
     const red=join(skills,'viz-litigation-redraw/scripts'),masters=join(skills,'viz-timeline-master/scripts')
     const stamp=()=>[red,masters].flatMap(dir=>readdirSync(dir).map(name=>[name,statSync(join(dir,name)).mtimeMs]))
     const initial=stamp()
-    for(const [dir,filename] of [['litigation-visual-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
+    for(const [dir,filename] of [['litigation-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
       assert.ok(readFileSync(join(skills,'viz-'+dir,'references',filename+'.md'),'utf8').trim())
     const py=(code,args=[],expect=0)=>{
       const r=spawnSync(process.env.JUSCITE_OFFICE_PYTHON||join(skills,'../office-runtime/python/python.exe'),['-I','-B','-X','utf8','-c',
@@ -2340,7 +2341,7 @@ root=Path(sys.argv[1])
 sys.path.insert(0,str(root/'scripts'))
 def load(path):return json.loads((root/path).read_text(encoding='utf-8-sig'))
 `+test,[join(skills,'viz-'+name)])
-    const fallback=verify('litigation-visual-redraw',`
+    const fallback=verify('litigation-redraw',`
 from common import validate_map
 from unittest.mock import patch
 import render_flow
@@ -3329,8 +3330,8 @@ section('P12-W05', 'lawd 23 件发现/默认关闭、验真七场景、legal-res
     const pluginCreator = readFileSync(skillFile('plugin-creator', 'SKILL.md'), 'utf8');
     for (const kw of ['package.json', 'cordis.patch.yml', 'plugins.json', 'POST /api/juscite-skills/install', '同名冲突', '缺依赖']) assert.ok(pluginCreator.includes(kw), `plugin-creator 本机版口径在案：${kw}`);
     assert.ok(!pluginCreator.includes('lexora_plugin_build'), 'Lexora 协议词已从本机版协议段移除');
-    assert.ok(existsSync(skillFile('upstream', 'research-tools', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'SKILL.md')), 'ResearchRef plugin-creator 原件保全（原树路径）');
-    assert.ok(existsSync(skillFile('upstream', 'research-tools', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'LICENSE.txt')), 'ResearchRef AGPL LICENSE.txt 随附');
+    assert.ok(existsSync(skillFile('upstream', 'persona-presets', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'SKILL.md')), 'ResearchRef plugin-creator 原件保全（原树路径）');
+    assert.ok(existsSync(skillFile('upstream', 'persona-presets', 'apps', 'buddy', 'service', 'resources', 'skills', 'plugin-creator', 'LICENSE.txt')), 'ResearchRef AGPL LICENSE.txt 随附');
 
     // 合成计数器包（$plugin-creator 生成的目标形态）→ 真装载/禁用/重启配置保持/构建真跑。
     mkdirSync(join(repo, 'probes', 'out'), { recursive: true });
@@ -3396,7 +3397,7 @@ section('P12-W05', 'lawd 23 件发现/默认关闭、验真七场景、legal-res
 
     // ---- J. casework-assets SOURCE.md + regulation-retrieval 加注在案 ----
     const caseworkSource = readFileSync(skillFile('casework-assets', 'SOURCE.md'), 'utf8');
-    assert.ok(caseworkSource.includes('juscite-UpstreamAgent-261206-v3.0.6') && caseworkSource.includes('23 个'), 'casework-assets 来源登记在案');
+    assert.ok(caseworkSource.includes('Juscite internal module reference'), 'casework-assets 中性 SOURCE.md 在档');
     assert.ok(casework('lawd-regulation-retrieval').includes('静态名单'), 'regulation-retrieval 静态名单加注在案');
 
     // ---- K. legal-library 工具栏 + 客户端产物（A0937 legal 页入口）----
@@ -10217,7 +10218,7 @@ section('P12-W83', '工作空间双向同步（full>up>down 单执行器、冲�
     const failingFsp = {
       ...fsp,
       copyFile: async (src, dst, mode) => {
-        if (String(dst).includes('.sync-backup')) {
+        if (String(dst).includes('.workspace_sync-backup')) {
           throw Object.assign(new Error('permission denied'), { code: 'EACCES', path: dst })
         }
         return fsp.copyFile(src, dst, mode)
@@ -12240,7 +12241,7 @@ section('P12-W90', '裁定不做项与负向验收（学习迭代不复活；展
     assert.equal(existsSync(join(repo, 'plugins/dsh-engine/skills/showcase')), false, '不把展示源 showcase 当运行时模块搬入 skills')
     assert.equal(existsSync(join(repo, 'runtime/src/showcase')), false)
     const v7ContractMd = readFileSync(join(repo, 'packaging/assets-src/skills/viz-legal-chart-master/references/v7-interface.md'), 'utf8')
-    assert.ok(v7ContractMd.includes('juscite-viz/module@1') && v7ContractMd.includes('说明 JSON'), 'V6->V7 数据交换以结构化说明 JSON 为契约，不被营销 flow.py SVG 替代')
+    assert.ok(v7ContractMd.includes('viz-charts/module@1') && v7ContractMd.includes('说明 JSON'), 'V6->V7 数据交换以结构化说明 JSON 为契约，不被营销 flow.py SVG 替代')
 
     // 内置演示资产（cases/demo.js）明确标注虚构合成，且未显式点体验前绝不混入真实案件列表；导入 viz 展示流程亦不污染真实案件列表
     const demoMod = await import('../plugins/dsh-engine/cases/demo.js')

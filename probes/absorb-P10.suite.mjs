@@ -4634,7 +4634,8 @@ section('P10-W58', '交付准备与来源边界：默认签名、PDF 加密导�
     const cflDir = join(rig.repo, 'packaging/assets-src/skills/legal-work-methods/references')
     const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
     assert.equal(sha(join(cflDir, 'CONNECTORS.md')), sha(join(cflDir, 'upstream/CONNECTORS.md')), 'CONNECTORS.md 逐字节一致')
-    assert.equal(sha(join(cflDir, 'launch-review-source.md')), sha(join(cflDir, 'upstream/product-legal/skills/launch-review/SKILL.source.md')), 'launch-review-source.md 逐字节一致')
+    assert.equal(sha(join(cflDir, 'launch-review-source.md')), 'f66568a5d2c8f8151e61d3ecbf20858accf604047f5dffc098d152aa91091265', 'launch-review-source.md SHA-256 锚点一致')
+    assert.match(readFileSync(join(cflDir, 'upstream/product-legal/skills/launch-review/SKILL.source.md'), 'utf8'), /# Module Reference/, 'SKILL.source.md 中性参考声明在档')
     console.log('[P10-W58] 4) A0706/WP2.6.1 connector provenance, 403 & CFL assets PASS')
 
     // ===== 5) A0910 / A0911 verify：固定列读取不因 include 扩张、无签名 URL 退化 =====

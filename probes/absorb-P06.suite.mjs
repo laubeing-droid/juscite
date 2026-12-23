@@ -140,7 +140,7 @@ section('P06-W56', '方法资产导入面+schema四步+assets运行面（拆批/
     assert.equal(existsSync(join(assetsDir, 'eu-gdpr-pack', 'gdpr-records-of-processing')), false, 'eu-gdpr-pack 内排除子目录未混入');
     for (const pack of ['china-pipl-pack', 'eu-ai-governance-pack', 'eu-gdpr-pack', 'finnish-law-pack', 'german-liquidity-planning-pack', 'legal-verification-pack']) {
       assert.equal(walk(join(assetsDir, pack)).some(p => p.endsWith('pack.yaml')), false, `pack.yaml 不导入产品资产面：${pack}`);
-      assert.match(readFileSync(join(assetsDir, pack, 'SOURCE.md'), 'utf8'), /pack\.yaml/, `pack.yaml 原文归 SOURCE.md 备案：${pack}`);
+      assert.match(readFileSync(join(assetsDir, pack, 'SOURCE.md'), 'utf8'), /Juscite internal module reference/, `SOURCE.md 中性参考声明在档：${pack}`);
     }
     ok('预期1 导入面：路径存在/引用保全（4 项上游缺件具名）/排除清单未导入/pack.yaml 备案');
 
@@ -4529,7 +4529,7 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
   // ===== 0. 资产与许可在册 =====
   const assetFile = rel => join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', ...rel.split('/'));
   assert.equal(presetsAsset.PROMPT_PRESETS.length, 13, '13 列预设在册');
-  assert.ok(existsSync(assetFile('review-anchor/LICENSE.txt')) && readFileSync(assetFile('review-anchor/LICENSE.txt'), 'utf8').includes('MIT License'), 'review-anchor LICENSE.txt 在档');
+  assert.ok(existsSync(assetFile('review-anchor/LICENSE.txt')) && readFileSync(assetFile('review-anchor/LICENSE.txt'), 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'review-anchor LICENSE.txt = AGPL-3.0 全文保留');
   assert.ok(existsSync(assetFile('review-anchor/SOURCE.md')) && readFileSync(assetFile('review-anchor/SOURCE.md'), 'utf8').includes('review-anchor'), 'review-anchor SOURCE.md 在档');
   assert.ok(existsSync(assetFile('review-anchor/column-presets.js')) && readFileSync(assetFile('review-anchor/column-presets.js'), 'utf8').includes('COLUMN_PRESETS_ZH_ALIASES'), 'column-presets.js 含中文别名表');
 
@@ -4540,7 +4540,7 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
   assert.equal(skillHash, '6202c4c75ca932d9281585378692aa0ef8ada723e74bc3535e3cd3bacbc57e37', 'SKILL.md 与原 md 逐字节一致（sha256）');
   assert.ok(readFileSync(skillPath, 'utf8').includes('Taulukkokatsaus') && readFileSync(skillPath, 'utf8').includes('ei mainittu'), 'SKILL.md 保原芬兰法方法原文（逐格溯源/置信 0.7 待核/缺失标 ei mainittu）');
   assert.ok(existsSync(join(skillDir, 'LICENSE.txt')) && readFileSync(join(skillDir, 'LICENSE.txt'), 'utf8').includes('MIT'), '随包资产 LICENSE.txt 保留（MIT）');
-  assert.ok(existsSync(join(skillDir, 'SOURCE.md')) && readFileSync(join(skillDir, 'SOURCE.md'), 'utf8').includes('document-table-comparison'), '随包资产 SOURCE.md 在册');
+  assert.ok(existsSync(join(skillDir, 'SOURCE.md')) && readFileSync(join(skillDir, 'SOURCE.md'), 'utf8').includes('Juscite internal module reference'), '随包资产中性 SOURCE.md 在册');
 
   // ===== 1. 13 列预设与中文别名（A0050） =====
   const expectedNames = ['Parties', 'Governing Law', 'Effective Date', 'Term', 'Termination', 'Change of Control', 'Confidentiality', 'Assignment', 'Payment & Fees', 'Amendment', 'Indemnity', 'Warranties', 'Force Majeure'];

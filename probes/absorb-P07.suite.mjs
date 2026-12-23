@@ -4563,7 +4563,7 @@ section('P07-W51','中文技能目录、ZIP、按需读件与法源边界',async
     assert.match((await loaded()).instructions,/保留手稿/)
     assert.ok((await handlers().get('skill:list')()).skills.some(x=>x.name==='回执复查'))
     const law=await rig.tool('load_skill',{skill_id:'research-chinese-law'})
-    for(const part of ['仅用户所配外部知识库时适用','law_support','事件日','原文定位','效力未核','官方来源','用户私有资料','模型解释','缺口']){
+    for(const part of ['仅用户所配 knowledge-os 时适用','law_support','事件日','原文定位','效力未核','官方来源','用户私有资料','模型解释','缺口']){
       assert.ok(law.instructions?.includes(part),part+' '+JSON.stringify(law).slice(0,165))
     }
     console.log('PASS Chinese import, ZIP, changed or declined confirmation, real search/load/restart, law method')

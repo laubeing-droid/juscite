@@ -8,6 +8,7 @@ report is written to a sibling temp file and atomically replaced.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -49,10 +50,18 @@ def imports_ok() -> bool:
 
 
 def ensure_runtime():
-    """Import upstream legal_opinion module (PEP 420 namespace package)."""
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
-    module = importlib.import_module("upstream.upstream-reasoning.legal_opinion")
+    """Import upstream legal_opinion module directly from opinion-reasoning dir."""
+    target = _UPSTREAM_REASONING / "legal_opinion.py"
+    if not target.is_file():
+        raise WorkerError(f"upstream legal_opinion 不存在: {target}", code="opinion_upstream_missing", status=503)
+    if str(_UPSTREAM_REASONING) not in sys.path:
+        sys.path.insert(0, str(_UPSTREAM_REASONING))
+    spec = importlib.util.spec_from_file_location("opinion_reasoning_legal_opinion", target)
+    if spec is None or spec.loader is None:
+        raise WorkerError(f"无法装载 upstream legal_opinion: {target}", code="opinion_upstream_missing", status=503)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
     if not hasattr(module, "generate_legal_report") or not hasattr(module, "build_formal_legal_opinion"):
         raise WorkerError("upstream legal_opinion 缺少组稿函数", code="opinion_upstream_missing", status=503)
     if not hasattr(module, "build_case_review_draft") or not hasattr(module, "inspect_case_review_draft"):
