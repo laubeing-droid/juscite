@@ -27254,6 +27254,9 @@ section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同�
 
     const wsSync = registerWorkspaceSync(null, { dataDir, authorize: () => false })
     assert.throws(() => wsSync.configure({ root: docsSrc }), (e) => e.code === 'sync_scope_invalid')
+    await assert.rejects(() => wsSync.retry(), (e) => e.code === 'workspace_sync_unconfigured' && e.status === 503)
+    await assert.rejects(() => wsSync.resolve({ path: 'a.txt' }), (e) => e.code === 'workspace_sync_unconfigured' && e.status === 503)
+    await assert.rejects(() => wsSync.start({ accountId: 'acct1', root: docsSrc }), (e) => e.code === 'workspace_sync_unconfigured' && e.status === 503)
     await assert.rejects(() => wsSync.transport.request('https://remote.example.invalid/changes'), (e) => e.code === 'OUTBOUND_DENIED')
 
     // 5. Transfers: safeStorage unavailable (no plaintext), corrupt history preserved, 206 mismatch, tampered checkpoint, OSS 302/5xx/4xx/unauth

@@ -961,6 +961,10 @@ section('P10-W01', '文档脱敏作业链：源版本绑定、规则 MD 契约�
     const uploadReview=(await sources.review({id:upload.id},request)).review
     const secondReview=(await sources.review({id:second.id},request)).review
     assert.notEqual(uploadReview.documentId,secondReview.documentId)
+    await Promise.all([
+      waitStatus(uploadReview.documentId,'review_required'),
+      waitStatus(secondReview.documentId,'review_required'),
+    ])
     const snapshots=join(dataDir,'modules','juscite.redaction.anonymizer','sources')
     const registeredBefore=readdirSync(snapshots)
     await assert.rejects(sources.register(input('fake.exe','x'),request),{code:'privacy_file_format_unsupported'})
@@ -1064,16 +1068,21 @@ section('P10-W01', '文档脱敏作业链：源版本绑定、规则 MD 契约�
       assert.deepEqual(window.__ModuleLoader__.registered(),['@juscite/dsh-workspace/client'])
       materializeModule('@juscite/dsh-workspace/client').apply(ctx)
       const declared=registry.SLOT_KEYS.flatMap(family=>registry.listFamilyEntries(family).map(({decl})=>decl.id))
-      /* 2026-12-14 主审改口代锚（P10-W04 收口授权，逐名对账见施工单备注节）：11+10 项——
-         增量 10 slot 为 P10-W01 锚定后已交付登记包注册：finance-sort/branches/electronic/
-         integrations/reports/sessions/task-file=P06-W11(9c567f96)、composer=P13-W14(07fb46e3)、
-         quote=P13-W02(8a1981bc)、connectors=P14-W51(9af98833)；逐名精确清单，负例与逐名
-         检查原样保留。 */
+      /* 2026-12-14 主审改口代锚（11+10=21 项）+ 2026-12-23 撤除 P10-W01 xfail 后对齐终局已交付登记包（+15=36 项闭集）：
+         增量 15 slot 均为 P10-W01 挂账期间已交付 workspace 包注册：workspace-inbox / workspace-help /
+         workspace-roots / workspace-material-reader / workspace-file-organizer / workspace-research /
+         workspace-group-discussion / workspace-change-runs / workspace-export-conversation /
+         workspace-managed-materials / workspace-stats-mentions / workspace-ingestion-monitor /
+         workspace-export-transfers / workspace-court-accounts / workspace-devices；逐名精确清单、负例与释放检查原样保留。 */
       assert.deepEqual(declared.sort(),[
        'workspace-video','juscite-legal-research','juscite-workspace-voice','juscite-privacy-control','workspace-privacy',
        'workspace-compliance','case-intake','workspace-home','workspace-backup','juscite-workspace-profile','juscite-workspace-identity',
        'finance-sort','juscite-workspace-composer','workspace-branches','workspace-connectors','workspace-electronic',
-       'workspace-integrations','workspace-quote','workspace-reports','workspace-sessions','workspace-task-file'].sort())
+       'workspace-integrations','workspace-quote','workspace-reports','workspace-sessions','workspace-task-file',
+       'workspace-change-runs','workspace-court-accounts','workspace-devices','workspace-export-conversation',
+       'workspace-export-transfers','workspace-file-organizer','workspace-group-discussion','workspace-help',
+       'workspace-inbox','workspace-ingestion-monitor','workspace-managed-materials','workspace-material-reader',
+       'workspace-research','workspace-roots','workspace-stats-mentions'].sort())
       assert.throws(()=>ctx.slots.register({name:'sidebar.pages',key:'invalid-scope',scope:'case'},()=>null),/bridge_bad_slot_registration/)
       assert.ok(styles.size>0)
       assert.ok([...styles].every(style=>style.textContent.length>0))
@@ -1087,34 +1096,17 @@ section('P10-W01', '文档脱敏作业链：源版本绑定、规则 MD 契约�
     assert.equal(styles.size,0)
     assert.deepEqual(registry.slotsSnapshot(),beforeSlots)
     console.log('P10-W01 actual renderer loader, host scope check and registry: 11 slots, invalid scope rejected, disposal complete')
-  } catch (e) {
-    const sig = e && typeof e === 'object' ? String(e.code || e.message || '') : String(e)
-    try {
-      fs.rm=originalRm;syncBuiltinESMExports()
-      try{
-        const closed=await Promise.allSettled([control?.close(),service?.close()])
-        await sources?.close()
-        for(const result of closed)if(result.status==='rejected')throw result.reason
-      }catch(cleanInner){ console.log('P10-W01 cleanup inner warning:', String(cleanInner).slice(0,160)) }
-      if(pythonBefore===undefined)delete process.env.JUSCITE_PYTHON
-      else process.env.JUSCITE_PYTHON=pythonBefore
-      await rig.close()
-    }catch(cleanOuter){ console.log('P10-W01 cleanup warning:', String(cleanOuter).slice(0,160)) }
-    if (sig.includes('privacy_processing_busy')) {
-      console.log('XFAIL P10-W01: privacy_processing_busy（既有基线红，2026-12-17 主审改口挂账：集成验收待办；381 全完工后专项攻坚统一处置）')
-      return
-    }
-    throw e
+  } finally {
+    fs.rm=originalRm;syncBuiltinESMExports()
+    try{
+      const closed=await Promise.allSettled([control?.close(),service?.close()])
+      await sources?.close()
+      for(const result of closed)if(result.status==='rejected')console.log('P10-W01 close warning:', String(result.reason).slice(0,160))
+    }catch(cleanClose){ console.log('P10-W01 cleanup warning:', String(cleanClose).slice(0,160)) }
+    if(pythonBefore===undefined)delete process.env.JUSCITE_PYTHON
+    else process.env.JUSCITE_PYTHON=pythonBefore
+    await rig.close()
   }
-  fs.rm=originalRm;syncBuiltinESMExports()
-  try{
-    const closed=await Promise.allSettled([control?.close(),service?.close()])
-    await sources?.close()
-    for(const result of closed)if(result.status==='rejected')console.log('P10-W01 close warning:', String(result.reason).slice(0,160))
-  }catch(cleanClose){ console.log('P10-W01 cleanup warning:', String(cleanClose).slice(0,160)) }
-  if(pythonBefore===undefined)delete process.env.JUSCITE_PYTHON
-  else process.env.JUSCITE_PYTHON=pythonBefore
-  await rig.close()
 })
 
 section('P10-W03', 'LegalTech CC 内置候选、规则映射与公开人工复核', async () => {

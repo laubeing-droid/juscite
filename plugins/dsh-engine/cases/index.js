@@ -398,14 +398,23 @@ export function apply(ctx, config) {
   mountAssignments(ctx, registry)
   mountEnforcement(ctx, registry, { businessRequest })
   // P12-W51：挂载案件问答/版本链、项目路由确认、方法论框架校验与庭审模拟（无工具侧会话经 businessRequest）。
-  const createSideThread = async ({ caseId, toolPolicy = 'none', roleSlug = '', stage = '' } = {}) => {
-    try {
-      const res = await businessRequest('/v1/threads', { method: 'POST', body: { caseId, toolPolicy, title: `庭审模拟·${stage}·${roleSlug}` } })
-      const tid = res?.thread?.id || res?.threadId || res?.id
-      if (tid) return { threadId: String(tid) }
-    } catch { /* runtime 侧会话不可用时回退本地隔离标记 ID（不假称已建云会话） */ }
-    return { threadId: `local_sim_${caseId}_${stage}_${roleSlug}` }
-  }
+  const createSideThread = typeof config?.createSideThread === 'function'
+    ? config.createSideThread
+    : async ({ caseId, toolPolicy = 'none', roleSlug = '', stage = '' } = {}) => {
+        try {
+          const res = await businessRequest('/v1/threads', {
+            caseId,
+            toolPolicy,
+            mode: 'agent',
+            title: `庭审模拟·${stage}·${roleSlug}`,
+          })
+          const tid = res?.thread?.id || res?.threadId || res?.id
+          if (tid) return { threadId: String(tid) }
+        } catch (err) {
+          throw new NamedApiError('simulation_thread_unavailable', `庭审模拟无工具侧会话通道不可用：${err?.message || err}`, 503)
+        }
+        throw new NamedApiError('simulation_thread_unavailable', '庭审模拟侧会话未返回有效 threadId', 503)
+      }
   mountCaseQa(ctx, registry)
   mountProjectRouting(ctx, registry)
   mountReasoning(ctx, registry)
@@ -1176,7 +1185,43 @@ export function apply(ctx, config) {
   mountAssessments(ctx, { db: registry.cases.db, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountTrialRehearsal(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
   mountExecutionInvestigation(ctx, { db: registry.cases.db, evidenceStore, appendAudit: registry.cases.appendAudit.bind(registry.cases) })
-  mountYuandianInvestigation(ctx, { db: registry.cases.db, defineTool })
+  mountYuandianInvestigation(ctx, {
+    db: registry.cases.db,
+    defineTool,
+    writer: async ({ kind, content, caseId }) => {
+      try {
+        const doc = await docsClient.createDocument({
+          title: `被执行人调查（${kind}）·${caseId}`,
+          content: String(content ?? ''),
+          caseId,
+          artifact_role: 'deliverable',
+        })
+        return { docId: doc.id, revision: Number(doc.revision ?? 1) }
+      } catch (err) {
+        throw new NamedApiError('docs_writer_unconfigured', `文书落库通道不可用：${err?.message || err}`, 503)
+      }
+    },
+    llmSummarize: typeof config?.yuandianLlmSummarize === 'function'
+      ? config.yuandianLlmSummarize
+      : async ({ systemPrompt, caseId, owner, pages, failures, skipped, personNotices, warnings, signal }) => {
+          try {
+            const thread = await businessRequest('/v1/threads', { title: `被执行人调查·${caseId}`, mode: 'agent' }, undefined, signal)
+            const tid = thread?.thread?.id || thread?.threadId || thread?.id
+            if (!tid) throw new Error('未返回会话 ID')
+            const turn = await businessRequest(`/v1/threads/${encodeURIComponent(tid)}/turns`, {
+              prompt: `${systemPrompt}\n\n请仅输出严格 JSON {"report_md":"...","dig_hints":[...]}，输入数据：\n${JSON.stringify({ caseId, owner, pages, failures, skipped, personNotices, warnings })}`,
+              toolPolicy: 'none',
+              memoryPolicy: 'none',
+            }, undefined, signal)
+            const text = String(turn?.text ?? turn?.output ?? '').trim()
+            if (!text) throw new Error('模型返回为空')
+            return JSON.parse(text)
+          } catch (err) {
+            if (signal?.aborted || err?.name === 'AbortError') throw err
+            throw new NamedApiError('llm_summarize_unconfigured', `被执行人调查研判模型通道未配置或不可用：${err?.message || err}`, 503)
+          }
+        },
+  })
   // P14-W60（C091）：网盘文件入件窄适配（复用 comms/evPaths/evidenceStore 同库原子登记，仅 2 路）。
   mountCloudImport(ctx, {
     cases: registry,

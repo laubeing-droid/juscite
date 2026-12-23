@@ -7920,6 +7920,12 @@ section('P12-W21', '文书标注标签体系＋智能标签 search-or-create＋�
     assert.equal(appliedCand.appliedRevision, d1.revision + 1)
     const d1After = docsDb.prepare('SELECT content, revision FROM documents WHERE id = ?').get(d1.id)
     assert.ok(d1After.content.startsWith(origD1Content), 'original text preserved')
+    const candCountBefore503 = docsDb.prepare('SELECT COUNT(*) AS n FROM action_candidate').get().n
+    const unconfSummaryHttp = await rig.request('/actions/summary', { docIds: [d1.id], kind: 'summary' }, 'docs')
+    assert.equal(unconfSummaryHttp.status, 503)
+    assert.equal(unconfSummaryHttp.body.ok, false)
+    assert.equal(unconfSummaryHttp.body.code, 'summary_model_unconfigured')
+    assert.equal(docsDb.prepare('SELECT COUNT(*) AS n FROM action_candidate').get().n, candCountBefore503, '未接模型时零假候选落库')
 
     // 7. 构建产物检查（docs-client.js 五个新导出函数 + workspace-client.js 命名预览）
     const docsDist = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
@@ -11287,7 +11293,22 @@ section('P12-W51', '案件问答与上下文：绑定问答·技能产出版本�
   const { validateReasoningGraph } = await import('../plugins/dsh-engine/cases/case-reasoning.js')
   const { matchProjectRoute, projectRouteScore } = await import('../plugins/dsh-engine/cases/project-routing.js')
 
-  const rig = await absorbRig({ plugins: ['cases'] })
+  let simThreadsEnabled = false
+  let simThreadSeq = 0
+  const capturedSimThreadBodies = []
+  const rig = await absorbRig({
+    plugins: ['cases'],
+    extra: async (req, res, url) => {
+      if (!simThreadsEnabled || req.method !== 'POST' || url.pathname !== '/v1/threads') return false
+      const chunks = []
+      for await (const c of req) chunks.push(c)
+      const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      capturedSimThreadBodies.push(payload)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, thread: { id: `sim_thr_real_${++simThreadSeq}` } }))
+      return true
+    },
+  })
   try {
     // ── 1) A0605 绑定问答（A/B 交替不串案、清 A 不影响 B、重开持久）──
     const api = (p, body) => rig.api(p, body, 'cases')
@@ -11386,11 +11407,20 @@ section('P12-W51', '案件问答与上下文：绑定问答·技能产出版本�
       extraOwnRefs: [{ id: 'priv-d', layer: 'defendant_private', caseId: 'case-a' }],
     }, 'cases')
     assert.equal(pCross.status, 403, '原告禁注入被告私密材料')
+    const unconfSim = await rig.request('/simulation/sessions/start', {
+      caseId: 'case-a', stage: '举证质证', roleSlug: 'courtroom-plaintiff',
+      materials: [{ id: 'pub', layer: 'public', presented: true }],
+    }, 'cases')
+    assert.equal(unconfSim.status, 503, '侧会话通道不可用须返 503')
+    assert.equal(unconfSim.body.code, 'simulation_thread_unavailable')
+    simThreadsEnabled = true
     const pSess = (await api('/simulation/sessions/start', {
       caseId: 'case-a', stage: '举证质证', roleSlug: 'courtroom-plaintiff',
       materials: [{ id: 'pub', layer: 'public', presented: true }],
       extraOwnRefs: [{ id: 'priv-p', layer: 'plaintiff_private', caseId: 'case-a' }],
     })).session
+    assert.equal(capturedSimThreadBodies.at(-1)?.toolPolicy, 'none', 'businessRequest 须在顶层 JSON 传递 toolPolicy: none')
+    assert.equal(pSess.threadId, 'sim_thr_real_1')
     assert.equal(pSess.isolationReady, false)
     assert.equal(pSess.toolPolicy, 'none')
     assert.ok(pSess.note.includes('私密模拟隔离面未就绪'))

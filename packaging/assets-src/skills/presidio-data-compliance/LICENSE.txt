@@ -1,0 +1,2 @@
+本目录仅包含面向 Microsoft Presidio 工具的数据合规工程中文使用指南（SKILL.md / skill.json），归属本仓随包技能文档资产。
+指南中所介绍的第三方软件 Microsoft Presidio（https://github.com/microsoft/presidio）由 Microsoft Corporation 按 MIT License 发布；本目录未内嵌其源码或二进制。详见同目录 SOURCE.md。

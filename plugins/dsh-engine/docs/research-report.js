@@ -239,8 +239,12 @@ export function createResearchReportService({
         break
       }
       if (typeof piRun !== 'function') {
-        stoppedReason = 'model_unavailable'
-        break
+        throw Object.assign(new Error('研究报告续写模型通道未配置'), {
+          code: 'research_model_unconfigured',
+          stoppedReason: 'model_unavailable',
+          status: 503,
+          docsStatus: 503,
+        })
       }
 
       const roundNo = state.continueCount + 1
@@ -265,6 +269,14 @@ export function createResearchReportService({
         })
         reply = typeof res === 'string' ? res : String(res?.text ?? res?.content ?? '')
       } catch (err) {
+        if (Number(err?.status || err?.docsStatus) === 503 || err?.code === 'research_model_unconfigured') {
+          throw Object.assign(new Error(err?.message || '研究报告续写模型通道未配置'), {
+            code: 'research_model_unconfigured',
+            stoppedReason: 'model_unavailable',
+            status: 503,
+            docsStatus: 503,
+          })
+        }
         state = writeState(id, {
           structureState: 'partial',
           continueCount: roundNo,

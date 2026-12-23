@@ -2420,7 +2420,7 @@ export function createSignatureViewsService({ db } = {}) {
   }
 }
 
-export function mountSignatureViews(ctx, { db, apiRoute, json } = {}) {
+export function mountSignatureViews(ctx, { db, apiRoute, json, mailTransport = null, createRowDoc = null } = {}) {
   const svc = createSignatureViewsService({ db })
   apiRoute('/signatures/list', ['GET', 'HEAD'], async (request) => {
     try {
@@ -2439,7 +2439,7 @@ export function mountSignatureViews(ctx, { db, apiRoute, json } = {}) {
       return json({ ok: false, code: error?.code || 'signature_view_error', error: error?.message || String(error) }, Number(error?.status) || 400)
     }
   })
-  mountBatchAndReminderRoutes(ctx, { db, apiRoute, json })
+  mountBatchAndReminderRoutes(ctx, { db, apiRoute, json, mailTransport, createRowDoc })
   return svc
 }
 
@@ -2525,7 +2525,12 @@ export function ensureBatchAndReminderSchema(db) {
   `)
 }
 
-export function createBatchAndReminderService({ db, now = () => Date.now() } = {}) {
+export function createBatchAndReminderService({
+  db,
+  now = () => Date.now(),
+  createRowDoc: defaultCreateRowDoc = null,
+  mailTransport: defaultMailTransport = null,
+} = {}) {
   ensureBatchAndReminderSchema(db)
 
   // Serialized per-account SMTP queue so one account never blasts concurrent SMTP commands
@@ -2616,6 +2621,15 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
       }
     }
 
+    const effMail = typeof mailTransport === 'function' ? mailTransport : defaultMailTransport
+    const effCreateRow = typeof createRowDoc === 'function' ? createRowDoc : defaultCreateRowDoc
+    if (sendMail === true && typeof effMail !== 'function') {
+      throw sigError('smtp_not_configured', '批量签署邮件发送通道未配置', 503)
+    }
+    if (typeof effCreateRow !== 'function') {
+      throw sigError('sign_row_creator_unconfigured', '批量签署建单通道未配置，禁止伪造 requestId', 503)
+    }
+
     const ts = new Date(now()).toISOString()
     db.prepare(`INSERT INTO sign_batches (batch_id, template_id, source_revision, owner_id, owner_email, status, total, created_count, failed_count, cancelled_count, unknown_count, summary_json, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, 'running', ?, 0, 0, 0, 0, '{}', ?, ?)`).run(
@@ -2641,14 +2655,15 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
         return
       }
       try {
-        const createdDoc = typeof createRowDoc === 'function'
-          ? await createRowDoc(row)
-          : { requestId: `req_${randomUUID().slice(0, 12)}` }
-        const reqId = String(createdDoc?.requestId || `req_${randomUUID().slice(0, 12)}`)
+        const createdDoc = await effCreateRow({ ...row, templateId, sourceRevision, ownerId })
+        const reqId = String(createdDoc?.requestId || '').trim()
+        if (!reqId) {
+          throw sigError('sign_row_creator_unconfigured', '批量签署建单未返回有效 requestId', 502)
+        }
         let finalStatus = 'created'
         let msgId = ''
         let mailErr = ''
-        if (sendMail === true && typeof mailTransport === 'function') {
+        if (sendMail === true && typeof effMail === 'function') {
           const draft = buildNotificationDraft({
             eventType: 'invite',
             requestTitle: row.doc_title,
@@ -2656,7 +2671,7 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
             ownerEmail: row.recipient_email,
             variables: row.variables,
           })
-          const sent = await runSerialized(senderAccount, () => mailTransport({ draft, row, requestId: reqId }))
+          const sent = await runSerialized(senderAccount, () => effMail({ draft, row, requestId: reqId }))
           if (sent?.status === 'accepted' || sent?.status === 'sent') {
             finalStatus = 'accepted'
             msgId = String(sent.messageId || `msg_${randomUUID().slice(0, 10)}`)
@@ -2681,6 +2696,11 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
   /** 只重试明确失败（status='failed'）的行，绝不重发 created / accepted / unknown。 */
   async function retryBatch(batchId, { createRowDoc = null, mailTransport = null, senderAccount = 'default' } = {}) {
     const batch = readBatch(batchId)
+    const effMail = typeof mailTransport === 'function' ? mailTransport : defaultMailTransport
+    const effCreateRow = typeof createRowDoc === 'function' ? createRowDoc : defaultCreateRowDoc
+    if (typeof effMail !== 'function') {
+      throw sigError('smtp_not_configured', '批量签署邮件发送通道未配置', 503)
+    }
     const failedRows = batch.rows.filter((r) => r.status === 'failed')
     const retried = []
     for (const row of failedRows) {
@@ -2691,15 +2711,19 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
       try {
         let reqId = row.request_id
         if (!reqId) {
-          const createdDoc = typeof createRowDoc === 'function' ? await createRowDoc(row) : { requestId: `req_${randomUUID().slice(0, 12)}` }
+          if (typeof effCreateRow !== 'function') {
+            throw sigError('sign_row_creator_unconfigured', '批量签署建单通道未配置，禁止伪造 requestId', 503)
+          }
+          const createdDoc = await effCreateRow({ ...row, templateId: batch.template_id, sourceRevision: batch.source_revision, ownerId: batch.owner_id })
           reqId = String(createdDoc?.requestId || '')
+          if (!reqId) throw sigError('sign_row_creator_unconfigured', '批量签署建单未返回有效 requestId', 502)
         }
         let nextStatus = 'created'
         let msgId = ''
         let errTxt = ''
-        if (typeof mailTransport === 'function') {
+        if (typeof effMail === 'function') {
           const draft = buildNotificationDraft({ eventType: 'invite', requestTitle: row.doc_title, signerName: row.recipient_name, ownerEmail: row.recipient_email, variables: row.variables })
-          const sent = await runSerialized(senderAccount, () => mailTransport({ draft, row, requestId: reqId }))
+          const sent = await runSerialized(senderAccount, () => effMail({ draft, row, requestId: reqId }))
           if (sent?.status === 'accepted' || sent?.status === 'sent') { nextStatus = 'accepted'; msgId = String(sent.messageId || `msg_${randomUUID().slice(0, 10)}`) }
           else if (sent?.status === 'unknown') { nextStatus = 'unknown'; errTxt = String(sent.error || 'smtp_disconnected_after_data') }
           else { nextStatus = 'failed'; errTxt = String(sent?.error || 'mail_send_failed') }
@@ -2906,8 +2930,8 @@ export function createBatchAndReminderService({ db, now = () => Date.now() } = {
   }
 }
 
-export function mountBatchAndReminderRoutes(ctx, { db, apiRoute, json } = {}) {
-  const svc = createBatchAndReminderService({ db })
+export function mountBatchAndReminderRoutes(ctx, { db, apiRoute, json, mailTransport = null, createRowDoc = null } = {}) {
+  const svc = createBatchAndReminderService({ db, mailTransport, createRowDoc })
   const readJson = async (req) => { try { return await req.json() } catch { return {} } }
   const q = (req, k) => new URL(req.url, 'http://localhost').searchParams.get(k) || ''
   const wrap = (fn) => async (req) => {
@@ -2950,7 +2974,7 @@ export function mountBatchAndReminderRoutes(ctx, { db, apiRoute, json } = {}) {
     return json({ ok: true, document: { ...row, docxBase64: row.docx_base64, senderDisplayName: row.sender_display_name } })
   }))
   // ── P02-W53（A0278/A0502/A0505）：签署模板、管理 9 操作与发送方邮箱预验证 ──
-  mountSigningTemplateRoutes(ctx, { db, apiRoute, json })
+  mountSigningTemplateRoutes(ctx, { db, apiRoute, json, sendMail: mailTransport })
   return svc
 }
 
@@ -3439,15 +3463,25 @@ export function createSenderEmailVerifier(db, { nowFn = () => Date.now() } = {})
   const requestCode = async (address, { sendMail } = {}) => {
     const addr = norm(address)
     if (!addr || !addr.includes('@')) throw sigError('invalid_sender_email', '发件邮箱格式无效', 400)
+    if (typeof sendMail !== 'function') {
+      throw sigError('smtp_not_configured', '发件邮箱验证通道未配置，未发放验证码', 503)
+    }
     const code = String(randomInt(100000, 1000000))
     const nowMs = Number(nowFn())
     const expiresAt = new Date(nowMs + SENDER_OTP_TTL_MS).toISOString()
+    try {
+      await sendMail({ kind: 'sender_otp', to: addr, code, expiresAt })
+    } catch (err) {
+      if (Number(err?.docsStatus || err?.status) === 503 || err?.code === 'smtp_not_configured') {
+        throw sigError('smtp_not_configured', err?.message || '发件邮箱验证通道未配置，未发放验证码', 503)
+      }
+      throw sigError('sender_otp_send_failed', `验证码邮件发送失败：${err instanceof Error ? err.message : String(err)}`, 502)
+    }
     const hash = hashSenderOtp(addr, code)
     db.prepare(`INSERT INTO sender_email_verifications (address, code_hash, expires_at, attempts, consumed_at, verified_at, updated_at)
       VALUES (?, ?, ?, 0, NULL, NULL, ?)
       ON CONFLICT(address) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, consumed_at=NULL, updated_at=excluded.updated_at`)
       .run(addr, hash, expiresAt, new Date(nowMs).toISOString())
-    if (typeof sendMail === 'function') await sendMail({ to: addr, code, expiresAt })
     return { ok: true, address: addr, expiresAt }
   }
   const verifyCode = (address, code) => {
@@ -3496,7 +3530,7 @@ export function renderInviteForRecipient({ subject = '', body = '', vars = {}, i
   }
 }
 
-export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = () => Date.now() }) {
+export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = () => Date.now(), sendMail = null }) {
   ensureSigningTemplatesSchema(db)
   const verifier = createSenderEmailVerifier(db, { nowFn })
   const actorOf = (req, body = {}) => req.headers.get('x-juscite-actor') || body.actorPrincipal || 'local'
@@ -3558,11 +3592,15 @@ export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = ()
     const b = (await req.json()) ?? {}
     const targetRecipient = String(b.recipientId ?? '').trim()
     if (!targetRecipient) throw sigError('recipient_required', '必须指定单个重发收件人 ID，禁止全体误发', 400)
+    if (typeof sendMail !== 'function') {
+      throw sigError('smtp_not_configured', '邮件发送通道未配置，无法重发签署邀请', 503)
+    }
+    await sendMail({ kind: 'resend', requestId: String(b.requestId || ''), recipientId: targetRecipient })
     return json({ ok: true, requestId: b.requestId || '', resentTo: [targetRecipient], broadcast: false })
   }))
   apiRoute('/signatures-templates/sender/request-otp', ['POST'], wrap(async (req) => {
     const b = (await req.json()) ?? {}
-    return json(await verifier.requestCode(b.senderAddress ?? b.address))
+    return json(await verifier.requestCode(b.senderAddress ?? b.address, { sendMail }))
   }))
   apiRoute('/signatures-templates/sender/verify-otp', ['POST'], wrap(async (req) => {
     const b = (await req.json()) ?? {}
@@ -3572,14 +3610,28 @@ export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = ()
     const b = (await req.json()) ?? {}
     // 服务端强制：绕过验证弹窗直调 send 仍拒 email-not-verified
     const sender = verifier.assertSenderVerified(b.senderAddress ?? b.from)
+    if (typeof sendMail !== 'function') {
+      throw sigError('smtp_not_configured', '邮件发送通道未配置，未外发签署邀请', 503)
+    }
     const recipients = Array.isArray(b.recipients) ? b.recipients : []
     const results = []
     for (const r of recipients) {
       const rendered = renderInviteForRecipient({ subject: b.subject, body: b.body, vars: { name: r.name, email: r.email, ...(r.vars || {}) }, isHtml: Boolean(b.isHtml) })
-      if (r.failInjected) {
-        results.push({ email: r.email, status: 'failed', error: String(r.failInjected) })
-      } else {
+      try {
+        await sendMail({
+          kind: 'invite',
+          from: sender,
+          to: r.email,
+          subject: rendered.subject,
+          body: rendered.body,
+          isHtml: Boolean(b.isHtml),
+        })
         results.push({ email: r.email, status: 'sent', renderedSubject: rendered.subject, renderedBody: rendered.body })
+      } catch (err) {
+        if (Number(err?.docsStatus || err?.status) === 503 || err?.code === 'smtp_not_configured') {
+          throw sigError('smtp_not_configured', err?.message || '邮件发送通道未配置，未外发签署邀请', 503)
+        }
+        results.push({ email: r.email, status: 'failed', error: String(err?.message || err) })
       }
     }
     const okCount = results.filter((x) => x.status === 'sent').length

@@ -6344,7 +6344,35 @@ export function apply(ctx, config) {
   const labelVocab = createLabelVocabularyService({ db })
   const naming = createNamingService({ db })
   const tagRules = createTagRulesService({ db })
-  const docActions = createDocActionsService({ db, docs, llmTurn: config?.summaryLlmTurn })
+  const defaultSummaryLlmTurn = typeof config?.summaryLlmTurn === 'function'
+    ? config.summaryLlmTurn
+    : async ({ kind, text, signal }) => {
+        if (!process.env.JUSCITE_RUNTIME_URL) {
+          throw Object.assign(new Error('文书批动作模型通道未配置'), { code: 'summary_model_unconfigured', status: 503, docsStatus: 503 })
+        }
+        try {
+          const turn = await completeTurn({
+            prompt: `请基于以下文书原文生成忠实${kind === 'summary' ? '摘要' : kind}候选（严禁编造原文未载明的事实或法条）：\n\n${text}`,
+            toolPolicy: 'none',
+            signal,
+          })
+          if (turn?.cancelled || turn?.status === 'cancelled' || signal?.aborted) {
+            throw Object.assign(new Error('已取消'), { name: 'AbortError', cancelled: true })
+          }
+          if (turn?.status !== 'completed' || !String(turn?.text ?? '').trim()) {
+            throw Object.assign(new Error(turn?.error || '文书批动作模型通道未就绪'), { code: 'summary_model_unconfigured', status: 503, docsStatus: 503 })
+          }
+          return turn.text
+        } catch (err) {
+          if (err?.name === 'AbortError' || err?.cancelled || signal?.aborted) throw err
+          throw Object.assign(new Error(`文书批动作模型通道未配置或不可用：${err?.message || err}`), {
+            code: 'summary_model_unconfigured',
+            status: 503,
+            docsStatus: 503,
+          })
+        }
+      }
+  const docActions = createDocActionsService({ db, docs, llmTurn: defaultSummaryLlmTurn })
   docs.labelVocab = labelVocab; docs.naming = naming; docs.tagRules = tagRules; docs.docActions = docActions
   db.exec(`
     CREATE TABLE IF NOT EXISTS doc_folders (
@@ -8868,7 +8896,45 @@ export function apply(ctx, config) {
   // ── P03-W12（A0070/A0099/A0215/A0273/A0393/A0507）：PDF 批注/表单 CAS、签名域、自签、PKCS#7 验签与生命周期 ──
   mountSigningRoutes(ctx, { db, apiRoute, json, docs })
   // ── P12-W22（A0443/K0568/A0045）：签署六视图、模板资产 ZIP 导入导出、内置 14 项工作流单源 ──
-  mountSignatureViews(ctx, { db, apiRoute, json })
+  const defaultSignMailTransport = typeof config?.signMailTransport === 'function'
+    ? config.signMailTransport
+    : async (payload) => {
+        const base = process.env.JUSCITE_RUNTIME_URL
+        if (!base) {
+          throw Object.assign(new Error('邮件发送通道未配置'), { code: 'smtp_not_configured', status: 503, docsStatus: 503 })
+        }
+        let resp
+        try {
+          const headers = { 'content-type': 'application/json' }
+          if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+          resp = await fetch(new URL('/v1/runtime/mail/send', base), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload ?? {}),
+            redirect: 'error',
+          })
+        } catch (err) {
+          throw Object.assign(new Error(`邮件发送通道未连接：${err?.message || err}`), { code: 'smtp_not_configured', status: 503, docsStatus: 503 })
+        }
+        const data = await resp.json().catch(() => ({}))
+        if (resp.status === 404 || resp.status === 503 || data?.code === 'smtp_not_configured') {
+          throw Object.assign(new Error(data?.error || data?.message || '邮件发送通道未配置'), { code: 'smtp_not_configured', status: 503, docsStatus: 503 })
+        }
+        if (!resp.ok || data?.ok === false) {
+          throw Object.assign(new Error(data?.error || data?.message || `邮件发送失败 HTTP ${resp.status}`), {
+            code: data?.code || 'mail_send_failed',
+            status: resp.status || 502,
+          })
+        }
+        return { status: data?.status || 'sent', messageId: data?.messageId || '' }
+      }
+  mountSignatureViews(ctx, {
+    db,
+    apiRoute,
+    json,
+    mailTransport: defaultSignMailTransport,
+    createRowDoc: typeof config?.signBatchRowCreator === 'function' ? config.signBatchRowCreator : null,
+  })
   mountSignatureProfileRoutes(ctx, { db, apiRoute, json })
   mountTextBlockRoutes(ctx, { db, apiRoute, json })
   mountTemplateAssetRoutes(ctx, { apiRoute, json, service: createTemplateAssetService({ docs, db, shelf }) })
@@ -9133,6 +9199,45 @@ export function apply(ctx, config) {
   }))
 
   // ── P05-W81（A0723）：研究报告结构完整性与受控续写（至多 5 轮） ──
+  const defaultResearchReportPi = typeof config?.researchReportPi === 'function'
+    ? config.researchReportPi
+    : async ({ instruction, content, signal }) => {
+        if (!process.env.JUSCITE_RUNTIME_URL) {
+          throw Object.assign(new Error('研究报告续写模型通道未配置'), {
+            code: 'research_model_unconfigured',
+            stoppedReason: 'model_unavailable',
+            status: 503,
+            docsStatus: 503,
+          })
+        }
+        try {
+          const turn = await completeTurn({
+            prompt: `${instruction}\n\n【当前已得文稿】\n${content}`,
+            toolPolicy: 'none',
+            signal,
+          })
+          if (turn?.cancelled || turn?.status === 'cancelled' || signal?.aborted) {
+            throw Object.assign(new Error('已取消'), { name: 'AbortError', cancelled: true })
+          }
+          if (turn?.status !== 'completed') {
+            throw Object.assign(new Error(turn?.error || '研究报告续写模型通道未就绪'), {
+              code: 'research_model_unconfigured',
+              stoppedReason: 'model_unavailable',
+              status: 503,
+              docsStatus: 503,
+            })
+          }
+          return turn.text ?? ''
+        } catch (err) {
+          if (err?.name === 'AbortError' || err?.cancelled || signal?.aborted) throw err
+          throw Object.assign(new Error(`研究报告续写模型通道未配置或不可用：${err?.message || err}`), {
+            code: 'research_model_unconfigured',
+            stoppedReason: 'model_unavailable',
+            status: 503,
+            docsStatus: 503,
+          })
+        }
+      }
   const researchReportService = createResearchReportService({
     stateStore: shelf,
     docsRead: (docId) => {
@@ -9145,6 +9250,7 @@ export function apply(ctx, config) {
         return null
       }
     },
+    pi: defaultResearchReportPi,
   })
   apiRoute('/research-report/status', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
@@ -9152,12 +9258,22 @@ export function apply(ctx, config) {
     return json(researchReportService.getStatus(docId))
   })
   apiRoute('/research-report/continue', ['POST'], async (request) => {
-    const body = (await request.json()) ?? {}
-    const docId = str(body.docId ?? body.doc_id)
-    return json(await researchReportService.continueReport(docId, {
-      maxRounds: body.maxRounds,
-      content: body.content,
-      signal: request.signal,
-    }))
+    try {
+      const body = (await request.json()) ?? {}
+      const docId = str(body.docId ?? body.doc_id)
+      return json(await researchReportService.continueReport(docId, {
+        maxRounds: body.maxRounds,
+        content: body.content,
+        signal: request.signal,
+      }))
+    } catch (err) {
+      const status = Number(err?.docsStatus || err?.status) || 400
+      return json({
+        ok: false,
+        code: err?.code || 'research_continue_failed',
+        ...(err?.stoppedReason ? { stoppedReason: err.stoppedReason } : {}),
+        error: err?.message || String(err),
+      }, status)
+    }
   })
 }

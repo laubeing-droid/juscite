@@ -376,7 +376,7 @@ export function createDocumentReviews(configuration) {
         JSON.stringify({ root: c.root, vault: c.vault, rulesFile: c.rulesFile, scopedRules:!!rulesSnapshot, id, extension, outputExtension, strictInPlace })], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
       task.child = child
       task.closed = new Promise(resolve => {
-        child.once('error', () => { task.reason = 'privacy_document_process_unavailable' })
+        child.once('error', () => { task.reason = 'privacy_document_process_unavailable'; active.delete(id) })
         child.once('close', code => {
           task.exitCode=code
           if(code===0&&!task.cancelled&&existsSync(task.output)){
@@ -389,7 +389,7 @@ export function createDocumentReviews(configuration) {
       child.stdout.on('data', data => {
         task.pendingLine = (task.pendingLine + data.toString('utf8')).slice(-8192)
         for (const match of task.pendingLine.matchAll(/PRIVACY_DOCUMENT_PHASE=(loading-engine|securing-vault|reading-file|opening-review)/g)) task.phase = match[1]
-        const match = /(?:^|\n)review panel: (http:\/\/127\.0\.0\.1:\d+(?:\/[^\s]*)?)/.exec(task.pendingLine)
+        const match = /(?:^|\n)review panel: (http:\/\/127\.0\.0\.1:\d+(?:\/[^\r\n\s]*)?)(?=\r?\n)/.exec(task.pendingLine)
         if (match && localUrl(match[1])) { task.url = new URL(match[1]).href;active.delete(id) }
       })
       let stderrLine = ''
@@ -456,6 +456,7 @@ export function createDocumentReviews(configuration) {
       task.visualPreview = { scale, coordinateSpace: 'preview_pixels_top_left', sourceUnit: 'pdf_points_top_left', pages }
       task.phase = 'review'
       jobs.set(id, task)
+      active.delete(id)
       return snapshot(task)
     },
     // 客户端确认后在派生副本应用：确认框为预览像素坐标（可手工增删）；转换到
@@ -498,33 +499,39 @@ export function createDocumentReviews(configuration) {
         if (box.x + box.w > page.width || box.y + box.h > page.height) fail('privacy_visual_box_out_of_range')
         points.push({ page: box.page - 1, x: box.x / scale, y: page.height / scale - (box.y + box.h) / scale, w: box.w / scale, h: box.h / scale })
       }
-      let burned
-      try { burned = await engine.rebuildVisualPdf({ pdfBase64, boxes: points, scale }) }
-      catch { task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503) }
-      if (typeof burned?.pdfBase64 !== 'string' || burned.pdfBase64.length === 0) {
-        task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
+      const slot = task.id + ':burn'
+      reserve(slot, task.submittedBy)
+      try {
+        let burned
+        try { burned = await engine.rebuildVisualPdf({ pdfBase64, boxes: points, scale }) }
+        catch { task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503) }
+        if (typeof burned?.pdfBase64 !== 'string' || burned.pdfBase64.length === 0) {
+          task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
+        }
+        const output = Buffer.from(burned.pdfBase64, 'base64')
+        if (output.length < 5 || output.subarray(0, 4).toString('ascii') !== '%PDF') {
+          task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
+        }
+        mkdirSync(task.work, { recursive: true, mode: 0o700 })
+        owned(task.work)
+        writeFileSync(task.output, output, { mode: 0o600 })
+        owned(task.output)
+        const pinned = join(task.work, 'delivered.pdf')
+        copyFileSync(task.output, pinned, constants.COPYFILE_EXCL)
+        task.output = pinned
+        task.outputPinned = true
+        task.exitCode = 0
+        task.exited = true
+        task.burnedPages = Number.isSafeInteger(Number(burned.pages)) ? Number(burned.pages) : null
+        task.visualConfirmed = true
+        task.visualBoxesApplied = boxes
+        task.sourceBase64 = ''
+        task.phase = 'done'
+        return snapshot(task)
+      } finally {
+        active.delete(slot)
+        active.delete(task.id)
       }
-      const output = Buffer.from(burned.pdfBase64, 'base64')
-      if (output.length < 5 || output.subarray(0, 4).toString('ascii') !== '%PDF') {
-        task.visualFailed = true; task.reason = 'privacy_visual_burn_failed'; fail('privacy_visual_burn_failed', 503)
-      }
-      mkdirSync(task.work, { recursive: true, mode: 0o700 })
-      owned(task.work)
-      writeFileSync(task.output, output, { mode: 0o600 })
-      owned(task.output)
-      const pinned = join(task.work, 'delivered.pdf')
-      copyFileSync(task.output, pinned, constants.COPYFILE_EXCL)
-      task.output = pinned
-      task.outputPinned = true
-      task.exitCode = 0
-      task.exited = true
-      task.burnedPages = Number.isSafeInteger(Number(burned.pages)) ? Number(burned.pages) : null
-      task.visualConfirmed = true
-      task.visualBoxesApplied = boxes
-      task.sourceBase64 = ''
-      task.phase = 'done'
-      active.delete(task.id)
-      return snapshot(task)
     },
     async status(id,retryCleanup) {
       const task=get(id)
@@ -599,9 +606,9 @@ export function createDocumentReviews(configuration) {
         ...(receipt.leftoverCount ? { error: 'unrestored_tokens' } : {}) }
     },
     async cancel(id) {
-      const task = get(id); task.cancelled = true; await stop(task)
+      const task = get(id); task.cancelled = true; active.delete(task.id); await stop(task)
       await closeViews(task)
-      if (task.visual) { task.sourceBase64 = ''; active.delete(task.id) }
+      if (task.visual) { task.sourceBase64 = '' }
       return snapshot(task)
     },
     async close(id) {

@@ -9865,6 +9865,7 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
     normalizeCaseNo,
     ensureYuandianTables,
     loadP1,
+    renderP1Markdown,
     runP1Assessment,
     runDeepDive,
     getYuandianStatus,
@@ -9935,14 +9936,26 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
         }
         return { totalPages: 1, records: [], cost: 1, docId: `doc_${endpoint}`, docRevision: 1 }
       },
-      llmSummarize: async () => ({
-        report_md: null,
-        dig_hints: [
+      llmSummarize: async (ctx) => {
+        const digHints = [
           { kind: 'enterprise', target: '乙公司', reason: '甲公司 100% 持股关联企业' },
           { kind: 'case', target: '（2025）苏02执100号', reason: '新发现关联执行案号' },
           { kind: 'unknown_kind', target: '未知对象', reason: '应被跳过不计入 hintsUsed' },
-        ],
-      }),
+        ]
+        return {
+          report_md: renderP1Markdown({
+            caseId: ctx.caseId,
+            owner: ctx.owner,
+            pages: ctx.pages,
+            skipped: ctx.skipped,
+            failures: ctx.failures,
+            personNotices: ctx.personNotices,
+            warnings: ctx.warnings || [],
+            hints: digHints.slice(0, 2),
+          }),
+          dig_hints: digHints,
+        }
+      },
       writer: async ({ kind }) => ({ docId: `saved_${kind}`, revision: 1 }),
       getCurrentOwner: () => owner1,
     }, {
@@ -9966,16 +9979,41 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
     assert.equal(validateAssessmentOutput({ report_md: '   ', dig_hints: [] }).ok, false, '空 report_md 拒完成')
     console.log('[P05-W58] 3) P1 0-skip/2-page/failure-named/person-limit/provenance/hints PASS')
 
-    // ── 4) 磁盘写失败 / 空报告 / 切换委托人拒绝发布可用 P1 ──
+    // ── 4) 磁盘写失败 / 空报告 / 切换委托人 / 缺模型或落库通道 503 拒绝发布可用 P1 ──
+    const synthP1Llm = async (ctx) => ({
+      report_md: renderP1Markdown({
+        caseId: ctx.caseId,
+        owner: ctx.owner,
+        pages: ctx.pages,
+        skipped: ctx.skipped,
+        failures: ctx.failures,
+        personNotices: ctx.personNotices,
+        warnings: ctx.warnings || [],
+        hints: [],
+      }),
+      dig_hints: [],
+    })
+    await assert.rejects(() => runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_no_llm', name: '无模型公司' }] } : { data: {}, totalPages: 1 },
+      writer: async ({ kind }) => ({ docId: `saved_${kind}`, revision: 1 }),
+    }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '无模型公司', kind: 'enterprise' }] }), (e) => e.code === 'llm_summarize_unconfigured' && e.status === 503)
+    await assert.rejects(() => runP1Assessment({
+      db,
+      mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_no_writer', name: '无落库公司' }] } : { data: {}, totalPages: 1 },
+      llmSummarize: synthP1Llm,
+    }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '无落库公司', kind: 'enterprise' }] }), (e) => e.code === 'docs_writer_unconfigured' && e.status === 503)
     await assert.rejects(() => runP1Assessment({
       db,
       mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_x', name: '丙公司' }] } : { data: {}, totalPages: 1 },
+      llmSummarize: synthP1Llm,
       writer: async () => { throw new Error('disk_full') },
     }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '丙公司', kind: 'enterprise' }] }), /disk_full/)
     await assert.rejects(() => runP1Assessment({
       db,
       mcpCall: async ({ endpoint }) => endpoint === 'search' ? { candidates: [{ id: 'ent_y', name: '丁公司' }] } : { data: {}, totalPages: 1 },
       llmSummarize: async () => ({ report_md: '   ', dig_hints: [] }),
+      writer: async ({ kind }) => ({ docId: `saved_${kind}`, revision: 1 }),
     }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '丁公司', kind: 'enterprise' }] }), /empty_report_md/)
     let liveOwner = owner1
     await assert.rejects(() => runP1Assessment({
@@ -9984,6 +10022,8 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
         if (endpoint === 'out_invest') liveOwner = { ...owner1, partyId: 'p_other' }
         return endpoint === 'search' ? { candidates: [{ id: 'ent_z', name: '戊公司' }] } : { data: {}, totalPages: 1 }
       },
+      llmSummarize: synthP1Llm,
+      writer: async ({ kind }) => ({ docId: `saved_${kind}`, revision: 1 }),
       getCurrentOwner: () => liveOwner,
     }, { caseId: 'case_w58', ...owner1, subjects: [{ name: '戊公司', kind: 'enterprise' }] }), (e) => e.code === 'investigation_owner_changed')
     assert.equal(loadP1(db, 'case_w58', owner1).p1.reportDocId, 'saved_p1_report', '失败发布不得覆盖先前已绑定 P1')
@@ -10058,6 +10098,7 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
         resumeEndpoints.push(endpoint)
         return { totalPages: 1, records: [{ text: `${subject}:${endpoint}` }], cost: 1 }
       },
+      writer: async ({ kind, round }) => ({ docId: `saved_${kind}_r${round}`, revision: round }),
     }, { caseId: 'case_w58', ...owner1, runId: rCancel.run.id, selectedHints: [{ id: 'h_c1', kind: 'enterprise', target: '丁取消公司', reason: '续跑' }] })
     assert.equal(rResume.status, 'completed')
     assert.equal(rResume.run.pages.length, 7, '续跑必须补齐全部 7 个核心端点')
@@ -10080,6 +10121,13 @@ section('P05-W58', '被执行人调查 P1/P2：风险评估报告与深挖递归
     const httpStatus = await rig.api('/execution-investigation/yuandian/status?caseId=case_http', undefined, 'cases')
     assert.equal(httpStatus.ok, true)
     assert.ok(String(httpStatus.license).includes('PolyForm-Noncommercial-1.0.0'))
+    const unconfP1Http = await rig.request('/execution-investigation/yuandian/p1', {
+      caseId: 'case_http',
+      subjects: [{ name: '自然人无模型测试', kind: 'person' }],
+    }, 'cases')
+    assert.equal(unconfP1Http.status, 503)
+    assert.equal(unconfP1Http.body.ok, false)
+    assert.equal(unconfP1Http.body.code, 'llm_summarize_unconfigured')
     const unesc = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     const bundle = unesc(readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
     assert.ok(bundle.includes('data-p05-w58-yuandian') && bundle.includes('YuandianInvestigationPanel') && bundle.includes('dig_hints'))
@@ -10196,9 +10244,11 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     assert.equal(stRes.ok, true)
     assert.equal(stRes.remainingRounds, 5)
     assert.equal(stRes.sourceScope.sourcesAssessed, false)
-    const contRes = await rig.api('/research-report/continue', { docId: createdDoc.id }, 'docs')
-    assert.equal(contRes.ok, true)
-    assert.equal(contRes.stoppedReason, 'model_unavailable')
+    const contRes = await rig.request('/research-report/continue', { docId: createdDoc.id }, 'docs')
+    assert.equal(contRes.status, 503)
+    assert.equal(contRes.body.ok, false)
+    assert.equal(contRes.body.code, 'research_model_unconfigured')
+    assert.equal(contRes.body.stoppedReason, 'model_unavailable')
     console.log('[P05-W81] 3) docs shelf research-report HTTP routes PASS')
 
     // ── 4) workspace/research-log.js：两任务日志、批注保护、外部冲突 log_changed、31 天重核、非 ENOENT 读错 ──

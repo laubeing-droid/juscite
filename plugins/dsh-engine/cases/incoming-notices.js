@@ -395,7 +395,14 @@ export function createIncomingNoticesService({
       const n = state.notices.find((x) => x.id === String(id ?? ''))
       if (!n) throw Object.assign(new Error('送达记录不存在'), { code: 'notice_not_found', status: 404 })
 
-      // 1) 下载（仅重试未完成链接；已完成/已签收不重下不重签）
+      // 1) 下载（仅重试未完成链接；已完成/已签收不重下不重签；缺下载器时具名 503 不冒充 completed）
+      const hasIncompleteLinks = n.links.some((lnk) => !lnk.downloaded && lnk.status !== 'completed')
+      if (hasIncompleteLinks && typeof downloader !== 'function') {
+        throw Object.assign(new Error('法院送达文书下载通道未配置'), {
+          code: 'notice_downloader_unconfigured',
+          status: 503,
+        })
+      }
       if (typeof downloader === 'function' && n.links.length) {
         for (const lnk of n.links) {
           if (onlyIncomplete && (lnk.downloaded || lnk.status === 'completed')) continue
@@ -448,7 +455,17 @@ export function createIncomingNoticesService({
         n.archiveStatus = missing.length > 0 ? 'partial' : 'archived'
       }
 
-      // 4) 通知（解耦归档状态！仅发明确启用目的地；unknown 不自动重发）
+      // 4) 通知（解耦归档状态！仅发明确启用目的地；unknown 不自动重发；缺通知通道具名 503）
+      const hasUnsentDestinations = n.destinations.some((dest) => {
+        const existing = n.notificationReceipts.find((r) => r.destination === dest)
+        return !existing || (existing.status !== 'sent' && existing.status !== 'unknown')
+      })
+      if (hasUnsentDestinations && typeof notifier !== 'function') {
+        throw Object.assign(new Error('法院送达外部通知通道未配置'), {
+          code: 'notice_notifier_unconfigured',
+          status: 503,
+        })
+      }
       if (n.destinations.length && typeof notifier === 'function') {
         n.stage = 'notifying'
         n.status = 'notifying'
@@ -479,7 +496,7 @@ export function createIncomingNoticesService({
         n.notificationStatus = anyUnknown ? 'unknown' : anyFailed ? 'failed' : 'sent'
       }
 
-      const linksPending = n.links.some((l) => l.status === 'failed' || l.status === 'captcha_required')
+      const linksPending = n.links.some((l) => !l.downloaded && l.status !== 'completed')
       if (linksPending) {
         n.stage = 'download_failed'
         n.status = 'download_failed'

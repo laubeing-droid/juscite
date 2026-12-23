@@ -453,12 +453,14 @@ section('P14-W71', '知识库小口：语料库投票反馈与 sink 受权写契
 
     // ── 预期4（契约：写面必审批；读 auto 直行、untrusted 下仍 park；无 sink/grant 新授权面）──
     const decls = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-knowledge');
-    assert.deepEqual(decls.map((d) => d.name).sort(), ['agent_current_case_retrieval', 'knowledge_ingest', 'knowledge_list_pages', 'knowledge_materials_search', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_research_cancel', 'knowledge_research_resume', 'knowledge_research_start', 'knowledge_research_status', 'knowledge_search', 'knowledge_source_retry', 'knowledge_status', 'wiki_group'], '工具目录=十四件闭集（无 knowledge_sink/grant/expire-due）');
+    assert.deepEqual(decls.map((d) => d.name).sort(), ['agent_current_case_retrieval', 'knowledge_ingest', 'knowledge_list_pages', 'knowledge_materials_search', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_research_cancel', 'knowledge_research_resume', 'knowledge_research_start', 'knowledge_research_status', 'knowledge_search', 'knowledge_source_retry', 'knowledge_status', 'legal_snapshot_import', 'regulatory_watch_run', 'wiki_group'], '工具目录=十六件闭集（P05-W50 扩入 legal_snapshot_import / regulatory_watch_run，仍无 knowledge_sink/grant/expire-due）');
     const search = decls.find(d => d.name === 'knowledge_materials_search')
     assert.equal(search.policy, 'auto')
     await assert.rejects(rig.tool('knowledge_materials_search', { query: '合成', scope: 'all' }, 'juscite.bridge.juscite-knowledge'), /materials_scope_requires_user/)
     const policyOf = Object.fromEntries(decls.map((d) => [d.name, d.policy]));
     assert.equal(policyOf.knowledge_source_retry, 'on-request');
+    assert.equal(policyOf.legal_snapshot_import, 'on-request');
+    assert.equal(policyOf.regulatory_watch_run, 'on-request');
     assert.equal(policyOf.agent_current_case_retrieval, 'auto');
     assert.equal(policyOf.wiki_group, 'auto');
     assert.equal(policyOf.knowledge_research_start, 'on-request');
@@ -8884,7 +8886,19 @@ section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催
     // ── 2) A0503: 3-doc batch (bad recipient row #2 isolated), preview-only zero write, 60-row failure summary/CSV & retry only failed ──
     let db = new DatabaseSync(dbPath)
     let fakeMs = Date.parse('2026-12-23T00:00:00Z')
-    let svc = createBatchAndReminderService({ db, now: () => fakeMs })
+    const synthRowCreator = async (row) => ({ requestId: `req_${row.row_id}` })
+    let svc = createBatchAndReminderService({ db, now: () => fakeMs, createRowDoc: synthRowCreator })
+
+    // 负向守门：sendMail:true 且未配 mailTransport 返 503 smtp_not_configured；未配 createRowDoc 返 503 sign_row_creator_unconfigured
+    await assert.rejects(
+      () => svc.createBatch({ batchId: 'b_no_smtp', rows: [{ email: 'a@test.com' }], sendMail: true }),
+      (e) => e.code === 'smtp_not_configured' && e.docsStatus === 503,
+    )
+    const unconfSvc = createBatchAndReminderService({ db, now: () => fakeMs })
+    await assert.rejects(
+      () => unconfSvc.createBatch({ batchId: 'b_no_creator', rows: [{ email: 'a@test.com' }] }),
+      (e) => e.code === 'sign_row_creator_unconfigured' && e.docsStatus === 503,
+    )
 
     const prevRes = await svc.createBatch({
       templateId: 'tpl_1',
@@ -9036,7 +9050,7 @@ section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催
     // Simulate restart (reopen sqlite) and run 15 valid daily ticks + 16th rejected
     db.close()
     db = new DatabaseSync(dbPath)
-    svc = createBatchAndReminderService({ db, now: () => fakeMs })
+    svc = createBatchAndReminderService({ db, now: () => fakeMs, createRowDoc: synthRowCreator })
     for (let i = 1; i <= 15; i += 1) {
       fakeMs += 86400000
       const tk = await svc.remindDue({ nowIso: new Date(fakeMs).toISOString(), mailTransport: async () => ({ status: 'sent', messageId: `rm_${i}` }) })
@@ -9067,6 +9081,9 @@ section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催
 
     const remHttp = await rig.api('/sign/reminders', undefined, 'docs')
     assert.equal(remHttp.ok, true)
+    const unconfBatchHttp = await rig.request('/sign/batch/create', { rows: [{ email: 'a@test.com' }], sendMail: false }, 'docs')
+    assert.equal(unconfBatchHttp.status, 503)
+    assert.equal(unconfBatchHttp.body.code, 'sign_row_creator_unconfigured')
 
     const bundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
     assert.ok(bundle.includes('data-p14-w12-batch'), 'bundle 须含 BatchSendWizard 锚点')

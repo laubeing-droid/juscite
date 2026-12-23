@@ -117,9 +117,13 @@ export function mountSimulation(ctx, registry, deps = {}) {
         visible.push(ref)
       }
     }
-    const threadRes = typeof deps.createSideThread === 'function'
-      ? await deps.createSideThread({ caseId: cid, toolPolicy: 'none', roleSlug: role, stage: st })
-      : { threadId: `sim_thr_${randomUUID().slice(0, 10)}` }
+    if (typeof deps.createSideThread !== 'function') {
+      throw err('simulation_thread_unavailable', '庭审模拟无工具侧会话通道未配置', 503)
+    }
+    const threadRes = await deps.createSideThread({ caseId: cid, toolPolicy: 'none', roleSlug: role, stage: st })
+    if (!threadRes?.threadId) {
+      throw err('simulation_thread_unavailable', '庭审模拟侧会话未返回有效 threadId', 503)
+    }
     const id = `sim_${randomUUID().slice(0, 10)}`
     const now = Date.now()
     db.prepare(`INSERT INTO simulation_sessions (id, case_id, stage, role_slug, thread_id, visible_refs_json, status, created_at)

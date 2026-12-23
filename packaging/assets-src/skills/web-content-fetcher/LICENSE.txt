@@ -1,0 +1,2 @@
+本目录（packaging/assets-src/skills/web-content-fetcher）入库时未随附上游开源 LICENSE 文件（OpenClaw 社区网页正文提取技能（v0.1.0，随 #6 fe91646b 入库，原包未附 LICENSE 文件））。
+按开源合规口径记为 NONE / UNKNOWN（不改标为 MIT）；对外公开发行前须由业主确认权利归属或剥离。详见同目录 SOURCE.md。

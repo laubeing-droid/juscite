@@ -1,0 +1,3 @@
+本目录资产源自 Harvey-labs Skills（Parthenon Law: A Self-Evolving Legal-Agent Framework, Geng & Liu）。
+入库快照中未附带上游 LICENSE / NOTICE 文件；按合规口径，无许可文件等于未授予复制或再分发许可（NONE / UNKNOWN），不得标为 MIT 或其他开源宽许可。
+对外公开发布前须核验上游仓库正式许可证或剥离本目录。详见同目录 SOURCE.md。

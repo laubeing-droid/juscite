@@ -5351,6 +5351,14 @@ section('P11-W55', '法院送达与在线立案：外部账号加密存储／法
     ])
     assert.equal(archiveWrites, 1, '同 eventId 并发归档只能落卷一次')
     assert.equal([rConc1, rConc2].filter((r) => r.skippedConcurrent === true).length, 1, '并发第二次调用须被互斥跳过')
+    const httpUnconfNotice = await rig.api('/incoming-notices', {
+      rawSms: '（2026）苏0214民初4654号 https://zxfw.court.gov.cn/unconfigured-dl',
+      destinations: ['feishu-unconf'],
+    }, 'cases')
+    const httpUnconfRetry = await rig.request('/incoming-notices/retry', { id: httpUnconfNotice.notice.id }, 'cases')
+    assert.equal(httpUnconfRetry.status, 503)
+    assert.equal(httpUnconfRetry.body.ok, false)
+    assert.equal(httpUnconfRetry.body.code, 'notice_downloader_unconfigured')
 
     // 4) A0422: Court filing CLI offline fixture + P-side court-filing service
     const pyExe = process.env.JUSCITE_OFFICE_PYTHON || 'py'

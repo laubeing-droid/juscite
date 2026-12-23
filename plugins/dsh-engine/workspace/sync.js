@@ -299,9 +299,52 @@ export function registerWorkspaceSync(ctx, { dataDir, keychain = null, authorize
     }
     return { ok: true, scopeKey }
   }
+  const requireConfiguredEngine = () => {
+    const origin = String(currentScope?.origin ?? currentScope?.endpoint ?? '').trim()
+    if (!currentScope || !origin) {
+      throw Object.assign(new Error('未配置远端工作区同步服务地址（origin）'), {
+        code: 'workspace_sync_unconfigured',
+        status: 503,
+      })
+    }
+    if (!currentScope.origin) currentScope.origin = origin
+    if (!engine) {
+      engine = new WorkspaceSync({ store, getScope, transport: guardedTransport })
+    }
+    return engine
+  }
+  const start = async (scope) => {
+    const cfg = configure(scope)
+    const eng = requireConfiguredEngine()
+    await eng.trigger(scope?.mode || 'full')
+    return { ok: true, ...cfg, status: 'started' }
+  }
+  const retry = async () => {
+    const eng = requireConfiguredEngine()
+    await eng.trigger('full')
+    return { ok: true, status: 'retried', lastError: store.lastError || null }
+  }
+  const resolve = async (b = {}) => {
+    const eng = requireConfiguredEngine()
+    const relPath = String(b.path || '').trim()
+    if (!relPath) {
+      throw Object.assign(new Error('缺少冲突文件路径 path'), { code: 'sync_conflict_path_required', status: 400 })
+    }
+    const rec = typeof store.getConflict === 'function' ? store.getConflict(currentScope.scopeKey, relPath) : null
+    if (!rec) {
+      throw Object.assign(new Error(`未找到待裁决冲突记录: ${relPath}`), { code: 'sync_conflict_not_found', status: 404 })
+    }
+    const choice = b.choice || 'keep_local'
+    if (typeof eng.resolveConflict === 'function') {
+      await eng.resolveConflict(relPath, choice)
+    } else if (typeof store.clearConflict === 'function') {
+      store.clearConflict(currentScope.scopeKey, relPath)
+    }
+    return { ok: true, resolved: true, path: relPath, choice }
+  }
   const status = () => ({
     ok: true,
-    configured: Boolean(currentScope),
+    configured: Boolean(currentScope && (currentScope.origin || currentScope.endpoint)),
     scopeKey: currentScope?.scopeKey || null,
     enabled: Boolean(currentScope?.enabled),
     lastError: store.lastError || null,
@@ -312,7 +355,7 @@ export function registerWorkspaceSync(ctx, { dataDir, keychain = null, authorize
     return { ok: true, stopped: true }
   }
   ctx?.effect?.(() => () => { store.flush() })
-  return { store, getEngine: () => engine, configure, status, stop, transport: guardedTransport }
+  return { store, getEngine: () => engine, configure, start, retry, resolve, status, stop, transport: guardedTransport }
 }
 
 export function mountWorkspaceSyncRoutes(ctx, service) {
@@ -334,13 +377,10 @@ export function mountWorkspaceSyncRoutes(ctx, service) {
   }), `juscite-workspace: workspace-sync/${suffix}`)
 
   route('status', ['GET', 'HEAD'], () => service.status())
-  route('start', ['POST'], async (b) => {
-    const cfg = service.configure(b)
-    return { ok: true, ...cfg, status: 'started' }
-  })
+  route('start', ['POST'], (b) => service.start(b))
   route('stop', ['POST'], () => service.stop())
-  route('retry', ['POST'], async () => ({ ok: true, status: 'retried', lastError: service.store.lastError || null }))
-  route('resolve', ['POST'], async (b) => ({ ok: true, resolved: true, path: b.path || null, choice: b.choice || 'keep_local' }))
+  route('retry', ['POST'], () => service.retry())
+  route('resolve', ['POST'], (b) => service.resolve(b))
 }
 
 /* ── P12-W83 (A0925/A1288): 工作空间双向同步 adapter 与 /sync/* 路由 ── */
@@ -504,7 +544,7 @@ export function createSyncAdapter({
         error: '同一工作区根已有同步执行器运行中（单执行器互斥）',
       }
     }
-    const token = profile.token || (keychain && typeof keychain.get === 'function' ? await keychain.get(`workspace.sync.token.${profile.id}`).catch(() => '') : '') || 'synthetic'
+    const token = profile.token || (keychain && typeof keychain.get === 'function' ? await keychain.get(`workspace.sync.token.${profile.id}`).catch(() => '') : '') || ''
     const scopeKey = `${profile.id}/${activeRoot.workspaceId || profile.workspaceId || 'root'}`
     const switching = Boolean(currentScope && currentScope.scopeKey !== scopeKey)
     if (switching && engine) {

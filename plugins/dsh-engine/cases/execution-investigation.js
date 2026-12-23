@@ -1220,14 +1220,13 @@ export async function publishP1Atomic(db, caseId, owner, { reportMd, digHints, r
       throw new NamedApiError('investigation_owner_changed', '生成期间委托人或版本已变更，拒绝发布旧 P1', 409)
     }
   }
-  let reportDoc = { docId: `doc_p1_${randomUUID().slice(0, 8)}`, revision: 1 }
-  let hintsDoc = { docId: `doc_hints_${randomUUID().slice(0, 8)}`, revision: 1 }
-  if (typeof writer === 'function') {
-    reportDoc = await writer({ kind: 'p1_report', content: reportMd, caseId, owner })
-    if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 报告写入未返回 docId', 500)
-    hintsDoc = await writer({ kind: 'p1_dig_hints', content: JSON.stringify(digHints, null, 2), caseId, owner })
-    if (!hintsDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 dig_hints 写入未返回 docId', 500)
+  if (typeof writer !== 'function') {
+    throw new NamedApiError('docs_writer_unconfigured', '文书落库通道未配置，禁止伪造 docId 发布 P1', 503)
   }
+  const reportDoc = await writer({ kind: 'p1_report', content: reportMd, caseId, owner })
+  if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 报告写入未返回 docId', 500)
+  const hintsDoc = await writer({ kind: 'p1_dig_hints', content: JSON.stringify(digHints, null, 2), caseId, owner })
+  if (!hintsDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P1 dig_hints 写入未返回 docId', 500)
   if (typeof getCurrentOwner === 'function') {
     const liveAfter = getCurrentOwner()
     if (!sameOwner(liveAfter, owner)) {
@@ -1341,7 +1340,7 @@ function hydrateYuandianRun(row) {
   }
 }
 
-function renderP1Markdown({ caseId, owner, pages, skipped, failures, personNotices, warnings, hints }) {
+export function renderP1Markdown({ caseId, owner, pages, skipped, failures, personNotices, warnings, hints }) {
   const lines = [
     `# 被执行人调查 P1 风险评估报告（待律师确认）`,
     '',
@@ -1534,16 +1533,28 @@ export async function runP1Assessment(deps, input = {}, signal = null) {
     return { ok: true, status: 'cancelled', run, personNotices, warnings, published: false }
   }
 
-  const rawHints = typeof llmSummarize === 'function'
-    ? await llmSummarize({ stage: 'P1', owner, pages: run.pages, failures: run.failures, skipped: run.skipped, personNotices })
-    : { report_md: null, dig_hints: input.defaultHints || [] }
+  if (typeof llmSummarize !== 'function') {
+    run.status = 'failed'
+    run.stopReason = 'llm_summarize_unconfigured'
+    saveYuandianRun(db, run)
+    throw new NamedApiError('llm_summarize_unconfigured', '被执行人调查研判模型通道未配置', 503)
+  }
 
-  const fallbackMd = renderP1Markdown({
-    caseId, owner, pages: run.pages, skipped: run.skipped, failures: run.failures,
-    personNotices, warnings, hints: Array.isArray(rawHints?.dig_hints) ? rawHints.dig_hints : [],
+  const rawHints = await llmSummarize({
+    stage: 'P1',
+    caseId,
+    systemPrompt: YUANDIAN_RISK_SYSTEM_PROMPT,
+    owner,
+    pages: run.pages,
+    failures: run.failures,
+    skipped: run.skipped,
+    personNotices,
+    warnings,
+    signal,
   })
+
   const assessed = validateAssessmentOutput({
-    report_md: rawHints?.report_md !== undefined && rawHints?.report_md !== null ? rawHints.report_md : fallbackMd,
+    report_md: typeof rawHints?.report_md === 'string' ? rawHints.report_md : '',
     dig_hints: rawHints?.dig_hints || [],
   })
   if (!assessed.ok) {
@@ -1777,11 +1788,14 @@ export async function runDeepDive(deps, input = {}, signal = null) {
     }
   }
 
-  let reportDoc = { docId: `doc_p2_${randomUUID().slice(0, 8)}`, revision: run.round }
-  if (typeof writer === 'function') {
-    reportDoc = await writer({ kind: 'p2_report', content: reportMd, caseId, owner, round: run.round })
-    if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P2 报告写入未返回 docId', 500)
+  if (typeof writer !== 'function') {
+    run.status = 'failed'
+    run.stopReason = 'docs_writer_unconfigured'
+    saveYuandianRun(db, run)
+    throw new NamedApiError('docs_writer_unconfigured', '文书落库通道未配置，禁止伪造 docId 发布 P2', 503)
   }
+  const reportDoc = await writer({ kind: 'p2_report', content: reportMd, caseId, owner, round: run.round })
+  if (!reportDoc?.docId) throw new NamedApiError('artifact_write_failed', 'P2 报告写入未返回 docId', 500)
   run.reportDocId = reportDoc.docId
   run.reportDocRevision = reportDoc.revision ?? run.round
   publishDeep(db, caseId, owner, {
@@ -1839,7 +1853,7 @@ export function getYuandianStatus(db, params = {}) {
 }
 
 /** 挂载 P05-W58 路由：/api/juscite-cases/execution-investigation/yuandian/* */
-export function mountYuandianInvestigation(ctx, { db, mcpCall = null, writer = null, defineTool = null } = {}) {
+export function mountYuandianInvestigation(ctx, { db, mcpCall = null, llmSummarize = null, writer = null, defineTool = null } = {}) {
   if (!db) throw new Error('mountYuandianInvestigation requires cases db')
   ensureYuandianTables(db)
   const cancelledIds = new Set()
@@ -1863,7 +1877,7 @@ export function mountYuandianInvestigation(ctx, { db, mcpCall = null, writer = n
     throw new NamedApiError('mcp_tool_unavailable', `未接入真实 MCP 端点：${endpoint}`, 503)
   })
   route('/plan', ['POST'], async (input) => ({ ok: true, ...buildCallPlan(input) }))
-  route('/p1', ['POST'], async (input, signal) => runP1Assessment({ db, mcpCall: defaultMcpCall, writer }, input, signal))
+  route('/p1', ['POST'], async (input, signal) => runP1Assessment({ db, mcpCall: defaultMcpCall, llmSummarize, writer }, input, signal))
   route('/p2', ['POST'], async (input, signal) => runDeepDive({ db, mcpCall: defaultMcpCall, writer, cancelCheck: (id) => cancelledIds.has(id) }, input, signal))
   route('/cancel', ['POST'], async (input) => {
     const id = String(input?.runId ?? '').trim()

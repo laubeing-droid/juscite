@@ -1,0 +1,8 @@
+本目录（plugins/dsh-engine/cases/upstream/intake-channels/）代码为 Juscite 独立编写实现（P14-W57）。
+
+行为参考来源声明：
+1. open-legal-products/workflow-schema（上游许可证：AGPL-3.0）—— 仅参照入站渠道分类与幂等流程行为，零复制其受版权保护源码或素材。
+2. jhpyle/docassemble（上游许可证：MIT，Copyright (c) Jonathan Pyle）—— 仅参照问卷渠道交互契约，零复制其源码。
+
+本目录不含任何 AGPL-3.0 衍生代码；若后续向本目录引入任何 workflow-schema 原件，须先替换为上游 AGPL-3.0 LICENSE 原文并经对外发布法务合规审核。
+详见同目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md（P14-W57）。

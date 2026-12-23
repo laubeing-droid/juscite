@@ -10478,7 +10478,28 @@ section('P02-W53', '签署模板与邮件模板（角色/占位签署配置、9 
     set: async (k, v) => { secrets.set(k, v) },
     delete: async (k) => { secrets.delete(k) },
   }
-  const rig = await absorbRig({ plugins: ['cases', 'docs'], domain: 'docs', keychain })
+  let mailMockEnabled = false
+  const capturedRuntimeMails = []
+  const rig = await absorbRig({
+    plugins: ['cases', 'docs'],
+    domain: 'docs',
+    keychain,
+    extra: async (req, res, url) => {
+      if (!mailMockEnabled || req.method !== 'POST' || url.pathname !== '/v1/runtime/mail/send') return false
+      const chunks = []
+      for await (const c of req) chunks.push(c)
+      const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      capturedRuntimeMails.push(payload)
+      if (payload.to === 'p2@example.invalid') {
+        res.writeHead(422, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, code: 'recipient_unverified', error: 'recipient_unverified' }))
+        return true
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, status: 'sent', messageId: `mock_msg_${capturedRuntimeMails.length}` }))
+      return true
+    },
+  })
   try {
     const sigMod = await import('../plugins/dsh-engine/docs/signatures.js')
     const tbMod = await import('../plugins/dsh-engine/docs/text-blocks.js')
@@ -10660,6 +10681,14 @@ section('P02-W53', '签署模板与邮件模板（角色/占位签署配置、9 
     const badResend = await rig.request('/signatures-templates/resend', { requestId: inst1.request_id })
     assert.equal(badResend.status, 400)
     assert.equal(badResend.body.reason_code ?? badResend.body.code, 'recipient_required')
+    const unconfResend = await rig.request('/signatures-templates/resend', { requestId: inst1.request_id, recipientId: inst1.participants[0].id })
+    assert.equal(unconfResend.status, 503)
+    assert.equal(unconfResend.body.reason_code ?? unconfResend.body.code, 'smtp_not_configured')
+    const unconfOtp = await rig.request('/signatures-templates/sender/request-otp', { senderAddress: 'lawyer@firm.example' })
+    assert.equal(unconfOtp.status, 503)
+    assert.equal(unconfOtp.body.reason_code ?? unconfOtp.body.code, 'smtp_not_configured')
+
+    mailMockEnabled = true
     const okResend = await rig.request('/signatures-templates/resend', { requestId: inst1.request_id, recipientId: inst1.participants[0].id })
     assert.equal(okResend.status, 200)
     assert.equal(okResend.body.broadcast, false)
@@ -10693,15 +10722,28 @@ section('P02-W53', '签署模板与邮件模板（角色/占位签署配置、9 
     assert.throws(() => verifier.assertSenderVerified('changed@firm.example'), (e) => e.code === 'email-not-verified')
     vDb.close()
 
-    // 在主 docs.db 通过真实路由验证 lawyer@firm.example（通过受控拦截获取 OTP 哈希只测路线，直接插入已验证地址前先通过 request-otp 建记录）
+    // 在主 docs.db 通过真实路由验证 lawyer@firm.example（经受控邮件通道接收 OTP 并调真实 verify-otp 核销）
     const reqOtp = await rig.request('/signatures-templates/sender/request-otp', { senderAddress: 'lawyer@firm.example' })
     assert.equal(reqOtp.status, 200)
     const docsDb = new DatabaseSync(join(rig.root, 'docs.db'))
     const otpRow = docsDb.prepare('SELECT code_hash FROM sender_email_verifications WHERE address = ?').get('lawyer@firm.example')
     assert.ok(otpRow?.code_hash && otpRow.code_hash.length === 64, '仅存 SHA-256 哈希')
-    docsDb.prepare("UPDATE sender_email_verifications SET verified_at = ?, consumed_at = ?, code_hash = NULL WHERE address = 'lawyer@firm.example'")
-      .run('2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.000Z')
     docsDb.close()
+    const capturedOtp = capturedRuntimeMails.find((m) => m.kind === 'sender_otp' && m.to === 'lawyer@firm.example')?.code
+    assert.match(String(capturedOtp || ''), /^\d{6}$/)
+    const verifyRouteRes = await rig.request('/signatures-templates/sender/verify-otp', { senderAddress: 'lawyer@firm.example', code: capturedOtp })
+    assert.equal(verifyRouteRes.status, 200)
+
+    mailMockEnabled = false
+    const unconfInvite = await rig.request('/signatures-templates/invite/send', {
+      senderAddress: 'lawyer@firm.example',
+      subject: '签署邀请',
+      body: '测试',
+      recipients: [{ email: 'p1@example.invalid', name: '甲' }],
+    })
+    assert.equal(unconfInvite.status, 503)
+    assert.equal(unconfInvite.body.reason_code ?? unconfInvite.body.code, 'smtp_not_configured')
+    mailMockEnabled = true
 
     const partialSend = await rig.request('/signatures-templates/invite/send', {
       senderAddress: 'lawyer@firm.example',
@@ -10710,7 +10752,7 @@ section('P02-W53', '签署模板与邮件模板（角色/占位签署配置、9 
       isHtml: true,
       recipients: [
         { email: 'p1@example.invalid', name: '张"甲"', vars: { title: '合同A', note: '<script>alert(1)</script>加急' } },
-        { email: 'p2@example.invalid', name: '李乙', failInjected: 'recipient_unverified', vars: { title: '合同A', note: '第二封失败' } },
+        { email: 'p2@example.invalid', name: '李乙', vars: { title: '合同A', note: '第二封失败' } },
         { email: 'p3@example.invalid', name: '王丙', vars: { title: '合同A', note: '第三封正常' } },
       ],
     })

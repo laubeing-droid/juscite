@@ -524,6 +524,13 @@ export function createDocActionsService({ db, docs, llmTurn }) {
     if (!['summary', 'description', 'outline'].includes(kind)) {
       throw Object.assign(new Error(`非法批动作类型: ${kind}`), { code: 'invalid_action_kind', status: 400 })
     }
+    if (typeof llmTurn !== 'function') {
+      throw Object.assign(new Error('文书批动作模型通道未配置'), {
+        code: 'summary_model_unconfigured',
+        status: 503,
+        docsStatus: 503,
+      })
+    }
     const results = []
     for (const rawId of docIds) {
       const docId = String(rawId)
@@ -538,12 +545,11 @@ export function createDocActionsService({ db, docs, llmTurn }) {
           continue
         }
         const sourceText = String(doc.content ?? '')
-        let candidateContent
-        if (typeof llmTurn === 'function') {
-          const produced = await llmTurn({ docId, revision: Number(doc.revision ?? 1), kind, text: sourceText, signal })
-          candidateContent = typeof produced === 'string' ? produced : String(produced?.text ?? produced?.content ?? '')
-        } else {
-          candidateContent = `[${kind}候选] ${sourceText.slice(0, 120)}`
+        const produced = await llmTurn({ docId, revision: Number(doc.revision ?? 1), kind, text: sourceText, signal })
+        const candidateContent = typeof produced === 'string' ? produced : String(produced?.text ?? produced?.content ?? '')
+        if (!candidateContent.trim()) {
+          results.push({ docId, ok: false, code: 'empty_model_output', error: 'empty_model_output' })
+          continue
         }
         if (signal?.aborted) {
           results.push({ docId, ok: false, skipped: true, error: 'action_cancelled' })
@@ -556,8 +562,14 @@ export function createDocActionsService({ db, docs, llmTurn }) {
         `).run(candidateId, docId, Number(doc.revision ?? 1), kind, candidateContent, Date.now())
         results.push({ docId, ok: true, candidateId, sourceRevision: Number(doc.revision ?? 1), content: candidateContent })
       } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) {
+        if (err?.name === 'AbortError' || err?.cancelled || signal?.aborted) {
           results.push({ docId, ok: false, skipped: true, error: 'action_cancelled' })
+        } else if (Number(err?.status || err?.docsStatus) === 503 || err?.code === 'summary_model_unconfigured') {
+          throw Object.assign(new Error(err?.message || '文书批动作模型通道未配置'), {
+            code: 'summary_model_unconfigured',
+            status: 503,
+            docsStatus: 503,
+          })
         } else {
           results.push({ docId, ok: false, error: err?.message || String(err) })
         }
