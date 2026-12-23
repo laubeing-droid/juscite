@@ -29384,3 +29384,595 @@ section('P13-W91', '状态说明、边界声明与现有行为核对（P13 收�
     try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
   }
 })
+
+
+section('P13-W92', '状态说明、边界声明与现有行为核对（P13 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { once } = await import('node:events')
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { parseDraft, columns: rulebookColumns } = await import('../plugins/dsh-engine/docs/rulebooks.js')
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w92-'))
+  const outboundCalls = []
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : String(input?.url ?? ''))
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(rawUrl)) {
+      outboundCalls.push({ url: rawUrl, method: init?.method || 'GET' })
+      throw Object.assign(new Error(`offline_network_blocked: ${rawUrl}`), { code: 'ENETUNREACH' })
+    }
+    return origFetch(input, init)
+  }
+
+  let rig = null
+  let rtStore = null
+  let rtServer = null
+  const rtToken = 'synth-p13-w92-token'
+  const openRuntime = async (dataDir) => {
+    const store = openStore(dataDir)
+    const bus = new EventBus(store)
+    const gate = new ApprovalGate(store, bus, { timeoutMs: 30_000 })
+    const userInputGate = new UserInputGate()
+    const turns = {
+      signalOfRun: () => undefined,
+      interruptTurn: (_threadId, turnId) => { store.updateTurn(turnId, { status: 'aborted', error: 'interrupt:user_cancelled' }) },
+      steerTurn: () => ({ ok: true }),
+    }
+    const server = createHttpServer({
+      config: {
+        host: '127.0.0.1',
+        port: 0,
+        dataDir,
+        model: 'glm-5.3',
+        insecure: false,
+        token: rtToken,
+        approvalPolicy: 'auto',
+        sandboxMode: 'workspace-write',
+        tokenEconomyMode: 'balanced',
+        startedAt: new Date(),
+      },
+      servedModel: 'glm-5.3',
+      store,
+      bus,
+      turns,
+      gate,
+      userInputGate,
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = `http://127.0.0.1:${server.address().port}`
+    const call = async (path, { method = 'GET', body, token = rtToken, headers = {} } = {}) => {
+      const reqHeaders = { ...headers }
+      if (token !== null) reqHeaders.authorization = `Bearer ${token}`
+      if (body !== undefined) reqHeaders['content-type'] = 'application/json'
+      const res = await origFetch(`${base}${path}`, {
+        method,
+        headers: reqHeaders,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      })
+      const text = await res.text()
+      let json = null
+      try { json = JSON.parse(text) } catch { json = { raw: text } }
+      return { status: res.status, body: json }
+    }
+    return { store, bus, gate, userInputGate, server, base, call }
+  }
+  const closeRuntime = async () => {
+    if (rtServer?.listening) {
+      rtServer.closeAllConnections()
+      await new Promise((r) => rtServer.close(r))
+    }
+    rtServer = null
+    if (rtStore) {
+      try { rtStore.close() } catch { /* ignore */ }
+      rtStore = null
+    }
+  }
+
+  try {
+    // ── 1) U0089/U0080/U0128/U0134/U0145/U0150/U0235/U0238/K0359/K0370：包与源码边界核对 + 四插件 ./client 真实 factory 可装载 ──
+    rig = await absorbRig({
+      plugins: ['cases', 'docs'],
+      domain: 'docs',
+      toolOwner: 'juscite.bridge.juscite-docs',
+    })
+    const repo = rig.repo
+    const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'))
+
+    const runtimePkg = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8'))
+    const shellPkg = JSON.parse(readFileSync(join(repo, 'shell-source/package.json'), 'utf8'))
+    const allDeps = new Set([
+      ...Object.keys(runtimePkg.dependencies || {}),
+      ...Object.keys(runtimePkg.devDependencies || {}),
+      ...Object.keys(shellPkg.dependencies || {}),
+      ...Object.keys(shellPkg.devDependencies || {}),
+    ])
+    for (const forbidden of [
+      '@supabase/gotrue-js', '@supabase/postgrest-js', '@supabase/supabase-js',
+      'posthog-js', 'posthog-node', 'libsodium-wrappers', 'tweetnacl',
+    ]) {
+      assert.ok(!allDeps.has(forbidden), `U0089/U0080/U0134/U0229：禁止引入整套网关/遥测/第二加密库 ${forbidden}`)
+    }
+    assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-agent-core'], '1.7.0', 'U0238：单一 Pi 1.7.0 主核，不拉第二 Pi/Bun sidecar')
+    assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-ai'], '1.7.0')
+
+    const walkDir = (dir, out = []) => {
+      if (!existsSync(dir)) return out
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === 'node_modules' || ent.name === 'out' || ent.name === 'dist' || ent.name === '.git') continue
+        const p = join(dir, ent.name)
+        if (ent.isDirectory()) walkDir(p, out)
+        else out.push(p)
+      }
+      return out
+    }
+    const shellMainFiles = walkDir(join(repo, 'shell-source/src/main'))
+    const pluginFiles = walkDir(join(repo, 'plugins/dsh-engine'))
+    for (const f of [...shellMainFiles, ...pluginFiles]) {
+      const rel = f.slice(repo.length + 1).replace(/\\/g, '/')
+      assert.ok(!/(?:macos-dmg-updater\.sh|macos-auto-updater-runtime\.cjs|macos-dmg-updater-runtime\.cjs)/i.test(rel), `U0145/U0150：不携带 Mac DMG 破坏式替换或desktop-helpers更新器脚本 (${rel})`)
+      if (rel.startsWith('plugins/dsh-engine/docs/')) {
+        assert.ok(!/(?:court_zxfw_filing|filing_steps\.py|party_info_handler\.py)/i.test(rel), `U0235：docs 包不搬法院网上立案状态机 (${rel})`)
+      }
+      assert.ok(!/(?:desktop-pet|pet-window|agent\/pet)/i.test(rel), `U0128：无第二 BrowserWindow 桌宠常驻模块 (${rel})`)
+    }
+    const courtFilingWrapperSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/court-filing.js'), 'utf8')
+    assert.ok(
+      courtFilingWrapperSrc.includes('submitted: false') &&
+      courtFilingWrapperSrc.includes('receipt: null') &&
+      courtFilingWrapperSrc.includes('addressConfirmed: false') &&
+      courtFilingWrapperSrc.includes('sealConfirmed: false'),
+      'U0235：cases/court-filing.js（P11-W55 A0422 预览填表封装）强制 submitted=false/addressConfirmed=false/sealConfirmed=false，绝不自动点同意或提交',
+    )
+
+    // U0238 / K0359 / K0370 / K0243：核对 cases / docs / calc / viz 包内实际 ./client factory 可装载
+    for (const pluginName of ['cases', 'docs', 'calc', 'viz']) {
+      const pkgJson = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine', pluginName, 'package.json'), 'utf8'))
+      const clientRel = typeof pkgJson.exports?.['./client'] === 'string'
+        ? pkgJson.exports['./client']
+        : pkgJson.exports?.['./client']?.default
+      assert.ok(clientRel, `${pluginName} package.json 声明 exports['./client']`)
+      const clientFile = join(repo, 'plugins/dsh-engine', pluginName, clientRel)
+      assert.ok(existsSync(clientFile), `${pluginName} 随包 client 产物存在: ${clientFile}`)
+      const code = readFileSync(clientFile, 'utf8')
+      const loadedModules = []
+      const savedWindow = globalThis.window
+      globalThis.window = { __ModuleLoader__: { load(entry) { loadedModules.push(entry) } } }
+      try {
+        new Function('window', code)(globalThis.window)
+      } finally {
+        if (savedWindow === undefined) delete globalThis.window
+        else globalThis.window = savedWindow
+      }
+      assert.equal(loadedModules.length, 1, `U0238/K0370：${pluginName} client bundle 注册单一 factory`)
+      assert.equal(typeof loadedModules[0]?.factory, 'function', `U0238/K0359：${pluginName} client factory 可装载`)
+    }
+    console.log('[P13-W92] 1) U0089/U0080/U0128/U0134/U0145/U0150/U0235/U0238/K0359/K0370 negative boundaries + 4 client factories loadable PASS')
+
+    // ── 2) U0094/U0117/U0153/U0158/U0235 + K0219/K0225/K0232/K0348/K0378/K0446/K0566：合成 DOCX 原件生命周期、无模型 NOT_RUN、批注回读、回收站字节一致、规则簿 FAQ 转换与证据清单 ──
+    const JSZip = shellRequire('jszip')
+    const buildSynthDocx = async (paragraphs) => {
+      const zip = new JSZip()
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats.officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      const bodyXml = paragraphs.map((p) => `<w:p><w:r><w:t>${p}</w:t></w:r></w:p>`).join('')
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyXml}</w:body></w:document>`)
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
+    }
+    const unwrapTool = (r) => {
+      if (r && typeof r === 'object' && Array.isArray(r.content) && typeof r.content[0]?.text === 'string') {
+        try { return JSON.parse(r.content[0].text) } catch { return r }
+      }
+      return r
+    }
+
+    const r1Bytes = await buildSynthDocx([
+      '第一条 付款期限：甲方应于十日内付款。',
+      '第二条 材料唯一标记：SYNTH_DOCX_ONLY_TOKEN_W92（不在用户提问中）。',
+    ])
+    const imported = await rig.api('/docx/import', {
+      filename: '合成供货合同W92.docx',
+      contentBase64: r1Bytes.toString('base64'),
+    }, 'docs')
+    const docId = imported.document.id
+    assert.equal(imported.document.revision, 1, 'K0219/K0446：合成 DOCX 原生导入为 revision 1')
+
+    // U0094 / K0232：标记仅在合成文书内，经真实 docx_read 工具按真实 id 读取同 revision；不存在的原件具名失败
+    const readR1 = unwrapTool(await rig.tool('docx_read', { document_id: docId }))
+    assert.equal(readR1.revision, 1)
+    assert.ok(JSON.stringify(readR1).includes('SYNTH_DOCX_ONLY_TOKEN_W92'), 'U0094/K0232：经真实材料工具读取文书内唯一标记及段落锚')
+    let missingDocFailed = false
+    try {
+      const miss = unwrapTool(await rig.tool('docx_read', { document_id: 'doc_nonexistent_w92' }))
+      if (miss?.isError === true || miss?.ok === false) missingDocFailed = true
+    } catch { missingDocFailed = true }
+    assert.ok(missingDocFailed, 'K0232：找不到原件具名失败，不返回假正文')
+
+    // U0094 / U0117：无 API 账户/模型未注入时预览摘要收敛为 NOT_RUN（绝不假报 ready/PASS 或落空摘要）
+    await rig.request('/documents/preview-summary', { id: docId }, 'docs')
+    let settledSummary = null
+    for (let i = 0; i < 60; i += 1) {
+      const poll = await rig.request(`/documents/preview-summary?id=${encodeURIComponent(docId)}`, undefined, 'docs')
+      const st = poll.body?.status ?? poll.body?.summary?.status
+      if (st && st !== 'running') { settledSummary = poll; break }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.equal(
+      settledSummary?.body?.status,
+      'NOT_RUN',
+      `U0094/U0117：无 API 账户时最终状态显式为 NOT_RUN 而非 ready/PASS（实得: ${JSON.stringify(settledSummary?.body)}）`,
+    )
+
+    // U0158 / K0219 / K0225 / K0348：真实 docx_edit 升版至 r2，过期 expected_revision=1 报 409，旧引用仍能按 revision=1 读回原稿
+    const editR2 = unwrapTool(await rig.tool('docx_edit', {
+      document_id: docId,
+      expected_revision: 1,
+      author: '合成审阅律师',
+      edits: [{ find: '十日内付款', replace: '十五日内付款', reason: '放宽付款期' }],
+    }))
+    assert.equal(editR2.revision, 2, 'U0158/K0243/K0367：定向修订保存后真实升版为 revision 2')
+
+    let staleEditRejected = false
+    try {
+      const stale = unwrapTool(await rig.tool('docx_edit', {
+        document_id: docId,
+        expected_revision: 1,
+        author: '合成审阅律师',
+        edits: [{ find: '十五日内付款', replace: '二十日内付款' }],
+      }))
+      if (stale?.isError === true || stale?.ok === false) staleEditRejected = true
+    } catch { staleEditRejected = true }
+    assert.ok(staleEditRejected, 'K0225/K0348：原件升版后旧 revision 修改被 409 拒绝，不静默覆盖')
+
+    const openR1 = await rig.api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=1`, undefined, 'docs')
+    const openR2 = await rig.api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=2`, undefined, 'docs')
+    assert.equal(Buffer.from(openR1.contentBase64, 'base64').toString('hex'), r1Bytes.toString('hex'), 'K0225/K0566：升版后旧引用仍可精确回读 r1 原件字节')
+    const r2ShaBeforeTrash = createHash('sha256').update(Buffer.from(openR2.contentBase64, 'base64')).digest('hex')
+
+    // U0153 / U0158 / K0566：真实评论按版本绑定（revision=2 评论不串入 revision=1）+ 导出 DOCX 副本原件 OOXML 回读核验（不靠 mock 调用次数）
+    const addedComment = await rig.api('/documents/comments', {
+      id: docId,
+      documentId: docId,
+      revision: 2,
+      action: 'add',
+      section: '第一条',
+      anchor_text: '十五日内付款',
+      body: '核对账期放宽条款',
+    }, 'docs')
+    assert.ok(addedComment.commentId, 'U0158：文书版本绑定评论创建成功')
+    const histR2 = await rig.api(`/documents/history?id=${encodeURIComponent(docId)}&documentId=${encodeURIComponent(docId)}&revision=2`, undefined, 'docs')
+    const histR1 = await rig.api(`/documents/history?id=${encodeURIComponent(docId)}&documentId=${encodeURIComponent(docId)}&revision=1`, undefined, 'docs')
+    assert.ok(histR2.comments.some((c) => c.body === '核对账期放宽条款' && c.revision === 2), 'U0153/U0158：评论精确绑定在 revision 2')
+    assert.equal(histR1.comments.length, 0, 'U0153：revision 2 的评论绝不串入 revision 1')
+
+    const downloadedR2 = await rig.api(`/documents/history?id=${encodeURIComponent(docId)}&documentId=${encodeURIComponent(docId)}&revision=2&download=1`, undefined, 'docs')
+    const commentedCopyPath = join(tmpRoot, downloadedR2.filename || 'exported-r2.docx')
+    const exportedBytes = Buffer.from(downloadedR2.contentBase64, 'base64')
+    writeFileSync(commentedCopyPath, exportedBytes)
+    const exportedZip = await JSZip.loadAsync(readFileSync(commentedCopyPath))
+    const exportedDocXml = await exportedZip.file('word/document.xml').async('string')
+    const visibleExportText = exportedDocXml.replace(/<w:del\b[\s\S]*?<\/w:del>/g, '').replace(/<[^>]+>/g, '')
+    assert.ok(exportedDocXml.includes('<w:ins') && visibleExportText.includes('十五日内付款'), 'U0158/K0566：落盘 DOCX 副本经真实 OOXML 解包回读核对原生 Track Changes (<w:ins>) 与修订后全文，非 mock 计数')
+    const exportedCopySha = createHash('sha256').update(readFileSync(commentedCopyPath)).digest('hex')
+
+    // K0219 / K0378 / K0566：移入回收站 -> 已删引用呈回收站状态 -> 恢复后同 docId/revision 字节完全一致，且已导出副本不受影响
+    const trashedRes = await rig.api('/documents/delete', { id: docId }, 'docs')
+    assert.equal(trashedRes.ok, true)
+    const openWhileTrashed = await rig.request(`/docx/open?documentId=${encodeURIComponent(docId)}`, undefined, 'docs')
+    assert.ok([404, 409].includes(openWhileTrashed.status), 'K0378：回收站中文书不再作为活动文书打开（404/409 状态隔离）')
+    const trashList = await rig.api('/documents/trash', undefined, 'docs')
+    assert.ok(trashList.documents.some((d) => d.id === docId), 'K0378：回收站列表可见已软删文书')
+    const restoredRes = await rig.api('/documents/restore', { id: docId }, 'docs')
+    assert.equal(restoredRes.ok, true)
+    const openR2AfterRestore = await rig.api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=2`, undefined, 'docs')
+    const r2ShaAfterRestore = createHash('sha256').update(Buffer.from(openR2AfterRestore.contentBase64, 'base64')).digest('hex')
+    assert.equal(r2ShaAfterRestore, r2ShaBeforeTrash, 'K0219/K0378：软删恢复后同 docId/revision 字节与历史逐位一致')
+    assert.equal(createHash('sha256').update(readFileSync(commentedCopyPath)).digest('hex'), exportedCopySha, 'K0566：文书入回收站后复原不影响已导出的独立副本')
+
+    // U0153：规则簿 FAQ -> 动态列转换（id/顺序/提示不丢，未知 format 标 formatWasUnknown，坏 JSON 502 拒绝不保存）
+    const parsedDraft = parseDraft(JSON.stringify({
+      title: '合成采购合同规则簿',
+      faqs: [
+        { question: '是否约定付款上限？', column_name: '付款上限', prompt: '核查付款总额上限', format: 'currency', severity: 'critical' },
+        { question: '是否存在单方解除权？', column_name: '单方解除', prompt: '核查解除条件', format: 'unknown_custom_fmt', severity: 'medium' },
+      ],
+    }), 10)
+    assert.equal(parsedDraft.faqs.length, 2)
+    assert.equal(parsedDraft.faqs[0].format, 'currency')
+    assert.equal(parsedDraft.faqs[0].severity, 'error')
+    assert.equal(parsedDraft.faqs[1].format, 'text')
+    assert.equal(parsedDraft.faqs[1].formatWasUnknown, true, 'U0153：未知格式显式标记 formatWasUnknown 待人工确认')
+    const cols = rulebookColumns(parsedDraft.faqs)
+    assert.deepEqual(cols.map((c) => [c.index, c.name, c.prompt]), [
+      [0, '付款上限', '核查付款总额上限'],
+      [1, '单方解除', '核查解除条件'],
+    ], 'U0153：FAQ 转换列顺序、列名与提示完整保留')
+    assert.throws(() => parseDraft('NOT_VALID_JSON_FROM_MODEL', 5), /不是合法 JSON/, 'U0153/U0117：模型非法输出抛 502 不静默保存空规则簿')
+
+    // U0235：本机生成证据清单可读取，零法院网页自动提交
+    const evListOut = unwrapTool(await rig.tool('evidence_list', {
+      case_name: '合成供货纠纷案',
+      items: [{ name: '供货合同', source: '原件', purpose: '证明合同成立与价款', pages: '1-4' }],
+    }))
+    assert.ok(JSON.stringify(evListOut).includes('供货合同'), 'U0235：本机确定性生成证据清单可用')
+    console.log('[P13-W92] 2) U0094/U0117/U0153/U0158/U0235 + DOCX r1->r2/comments/trash-restore/rulebooks/evidence_list PASS')
+
+    // ── 3) U0146/U0160/U0182/U0229/U0271 + K0034/K0234/K0395/K0415：配置邮件未探针不冒投递正常、诊断白名单零业务正文、缺安全存储 503 拒存、关本地 R 后离线文书仍可开 ──
+    const rtDir = join(tmpRoot, 'rt-w92')
+    mkdirSync(rtDir, { recursive: true })
+    const rt = await openRuntime(rtDir)
+    rtStore = rt.store
+    rtServer = rt.server
+
+    // U0160：配置邮件账号但未发探针时，smtp_verified_at / imap_verified_at 均为 null 且 sender_identity='UNVERIFIED'，绝不假绿“投递正常”
+    const savedMailAcct = await rig.api('/mail/accounts/save', {
+      label: '合成律所工作邮箱',
+      address: 'lawyer@example.local',
+      smtp_host: '127.0.0.1',
+      smtp_port: 2525,
+      smtp_username: 'lawyer',
+      smtp_security: 'plain',
+      imap_host: '127.0.0.1',
+      imap_port: 1143,
+      imap_username: 'lawyer',
+      imap_security: 'plain',
+      mailbox: 'INBOX',
+    }, 'cases')
+    assert.ok(savedMailAcct, '合成邮箱配置保存成功')
+    const mailAccts = await rig.api('/mail/accounts', undefined, 'cases')
+    assert.equal(mailAccts.sender_identity, 'UNVERIFIED', 'U0160：未发探针核验前 sender_identity 为 UNVERIFIED')
+    assert.equal(mailAccts.accounts[0]?.smtp_verified_at ?? null, null, 'U0160：未发探针核验前 smtp_verified_at 为空，不伪报投递正常')
+
+    // U0229 / U0080 / U0271 / K0234：无 OS 安全存储（hostKeychain 缺席）时保存密钥 503 拒绝、不降级明文，GET /secrets 不回原 Key
+    const setSecretNoKeychain = await rt.call('/v1/juscite.settings.book/secrets/deepseek', {
+      method: 'POST',
+      body: { value: 'sk-synth-never-plaintext-w92' },
+    })
+    assert.equal(setSecretNoKeychain.status, 503, 'U0080/U0229/K0234：缺安全存储时保存 Key 503 失败，不降级写明文')
+    const listSecrets = await rt.call('/v1/juscite.settings.book/secrets')
+    assert.equal(listSecrets.status, 200)
+    assert.ok(!JSON.stringify(listSecrets.body).includes('sk-synth-never-plaintext-w92'), 'U0271/K0234：密钥列表响应不含原 Key')
+    const settingsDbBytes = readFileSync(join(rtDir, 'modules', 'juscite.settings.book.db')).toString('utf8')
+    assert.ok(!settingsDbBytes.includes('sk-synth-never-plaintext-w92'), 'K0234：配置 SQLite 库字节零明文 Key')
+
+    // U0146 / U0160 / K0034 / K0395 / K0415：注入敏感案名/当事人后，诊断接口只含白名单计数，无姓名/路径/query/可用率虚报；未配置上传出口拒绝外发
+    await rig.api('/cases', { title: '机密当事人王五股权纠纷案' }, 'cases')
+    const diagPkg = await rt.call('/v1/juscite.support.diagnostics/diagnostics')
+    assert.equal(diagPkg.status, 200)
+    assert.equal(diagPkg.body?.contentDeclaration, 'no-case-content', 'U0160/K0395：诊断包显式白名单 no-case-content')
+    const diagStr = JSON.stringify(diagPkg.body)
+    assert.ok(!diagStr.includes('王五') && !diagStr.includes('SYNTH_DOCX_ONLY_TOKEN_W92'), 'U0146/U0160/K0034：诊断不含当事人姓名或文书正文')
+    assert.equal('uptimePercent' in (diagPkg.body || {}), false, 'U0160：无历史样本不虚报可用率字段')
+    const diagUpload = await rt.call('/v1/juscite.support.diagnostics/upload', { method: 'POST', body: {} })
+    assert.ok(diagUpload.status >= 400, 'K0034/K0415：未配置/未授权诊断上传明确拒绝，不默认外发')
+
+    // U0182：不存在任意 R /v1/files 文件直读后门
+    const arbitraryFilesRes = await rt.call('/v1/files?path=secrets.json')
+    assert.equal(arbitraryFilesRes.status, 404, 'U0182：R 不开放任意 /v1/files 直读通道')
+
+    // U0160：关闭本地 Runtime 后请求 R 呈连接失败，但纯离线本地 docs 文书仍可照常打开读取
+    const stoppedRtBase = rt.base
+    await closeRuntime()
+    let rtStoppedFailed = false
+    try {
+      await origFetch(`${stoppedRtBase}/health`)
+    } catch {
+      rtStoppedFailed = true
+    }
+    assert.ok(rtStoppedFailed, 'U0160：关闭本地 R 后连接明确失败')
+    const offlineDocOpen = await rig.api(`/docx/open?documentId=${encodeURIComponent(docId)}&revision=2`, undefined, 'docs')
+    assert.equal(offlineDocOpen.revision, 2, 'U0160：本地 R 关闭后纯离线文书原件仍可读取')
+    console.log('[P13-W92] 3) U0146/U0160/U0182/U0229/U0271/K0034/K0234/K0395 runtime keychain/diagnostics/mail-unverified/offline-docs PASS')
+
+    // ── 4) 壳层 TypeScript 模块实跑核对（SecretStore / DiagnosticsHub / McpConfigurationOwner / verifyIpcSender / classifyUpdateFailure / mcp-server-policy / FloatingComposer 200字阈值）──
+    const { build } = shellRequire('esbuild')
+    const electronMockFile = join(tmpRoot, 'electron-mock.mjs')
+    writeFileSync(electronMockFile, [
+      'export let encryptionAvailable = false;',
+      'export let dialogResult = { canceled: true, filePath: undefined };',
+      'export const setMockState = (patch) => {',
+      '  if ("encryptionAvailable" in patch) encryptionAvailable = patch.encryptionAvailable;',
+      '  if ("dialogResult" in patch) dialogResult = patch.dialogResult;',
+      '};',
+      'export const app = { isPackaged: true, getPath: () => "" };',
+      'export const safeStorage = {',
+      '  isEncryptionAvailable: () => encryptionAvailable,',
+      '  encryptString: (s) => Buffer.from("ENC:" + s, "utf8"),',
+      '  decryptString: (b) => b.toString("utf8").replace(/^ENC:/, ""),',
+      '};',
+      'const winMap = new WeakMap();',
+      'export const registerMockWindow = (wc, win) => winMap.set(wc, win);',
+      'export const BrowserWindow = { fromWebContents: (wc) => winMap.get(wc) ?? null };',
+      'export const dialog = { showSaveDialog: async () => dialogResult };',
+      'export const ipcMain = { handle: () => {}, removeAllListeners: () => {}, on: () => {} };',
+      'export const shell = { openPath: async () => "", showItemInFolder: () => {} };',
+      'export const net = { fetch: async () => new Response("", { status: 500 }) };',
+      'export const clipboard = {};',
+      'export const ClipboardItem = class {};',
+      'export const nativeImage = {};',
+      'export const Notification = { isSupported: () => false };',
+    ].join('\n'), 'utf8')
+
+    const harnessEntry = join(tmpRoot, 'shell-w92-harness.ts')
+    const harnessOut = join(tmpRoot, 'shell-w92-harness.mjs')
+    writeFileSync(harnessEntry, [
+      `export { setMockState, registerMockWindow } from ${JSON.stringify(electronMockFile)};`,
+      `export { SecretStore, SecretStoreError } from ${JSON.stringify(join(repo, 'shell-source/src/main/secure-store.ts'))};`,
+      `export { DiagnosticsHub, sanitizeErrorSummary } from ${JSON.stringify(join(repo, 'shell-source/src/main/diagnostics.ts'))};`,
+      `export { McpConfigurationOwner } from ${JSON.stringify(join(repo, 'shell-source/src/main/mcp-configuration.ts'))};`,
+      `export { classifyUpdateFailure } from ${JSON.stringify(join(repo, 'shell-source/src/main/updater.ts'))};`,
+      `export { verifyIpcSender, saveDiagnosticText, NotImplementedError } from ${JSON.stringify(join(repo, 'shell-source/src/main/ipc.ts'))};`,
+      `export { LENIENT_MCP_SERVER_IDS, normalizeMcpServerDiagnostic } from ${JSON.stringify(join(repo, 'shell-source/src/renderer/src/mcp-server-policy.ts'))};`,
+      `export { handleComposerAttachmentPaste } from ${JSON.stringify(join(repo, 'shell-source/src/renderer/src/components/chat/FloatingComposer.tsx'))};`,
+    ].join('\n'), 'utf8')
+
+    await build({
+      entryPoints: [harnessEntry],
+      outfile: harnessOut,
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: 'node22',
+      jsx: 'automatic',
+      logLevel: 'silent',
+      loader: { '.svg': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.css': 'empty' },
+      nodePaths: [join(repo, 'shell-source/node_modules')],
+      alias: {
+        electron: electronMockFile,
+        '@shared': join(repo, 'shell-source/src/shared'),
+        '@renderer': join(repo, 'shell-source/src/renderer/src'),
+      },
+    })
+    const sh = await import(pathToFileURL(harnessOut).href)
+
+    // U0229 / U0080 / U0089 / K0234：OS 密钥不可用时拒绝保存且旧文件不改；损坏 secrets.json 抛 malformed_file 且绝不清空覆盖
+    const secDirOk = join(tmpRoot, 'sec-ok')
+    mkdirSync(secDirOk, { recursive: true })
+    const existingSecretJson = JSON.stringify({ version: 1, entries: { keep: Buffer.from('ENC:old', 'utf8').toString('base64') } }, null, 2)
+    writeFileSync(join(secDirOk, 'secrets.json'), existingSecretJson, 'utf8')
+    sh.setMockState({ encryptionAvailable: false })
+    const secStore = new sh.SecretStore(secDirOk)
+    assert.throws(() => secStore.set('deepseek', 'sk-new-secret'), (e) => e?.code === 'encryption_unavailable', 'U0229/U0080：OS 加密不可用时拒绝保存')
+    assert.equal(readFileSync(join(secDirOk, 'secrets.json'), 'utf8'), existingSecretJson, 'U0229：保存被拒后旧凭据文件字节分毫不改')
+
+    const secDirCorrupt = join(tmpRoot, 'sec-corrupt')
+    mkdirSync(secDirCorrupt, { recursive: true })
+    const corruptEncText = '{corrupt-secrets-file-do-not-wipe'
+    writeFileSync(join(secDirCorrupt, 'secrets.json'), corruptEncText, 'utf8')
+    assert.throws(() => new sh.SecretStore(secDirCorrupt), (e) => e?.code === 'malformed_file', 'U0229/U0089：损坏凭据文件报具体恢复错误 malformed_file')
+    assert.equal(readFileSync(join(secDirCorrupt, 'secrets.json'), 'utf8'), corruptEncText, 'U0229：损坏凭据文件不被静默清空覆盖')
+
+    // U0146 / K0034 / K0395：sanitizeErrorSummary 与 DiagnosticsHub 抹除案号、本地路径、URL 编码路径与密钥
+    const scrubbed = sh.sanitizeErrorSummary(
+      '案件（2025）京01民终1234号 路径 C:\\Users\\lawyer\\案卷\\供货合同.docx %43%3A%5Csecret%5Ca.docx Bearer sk-abcdefghijklmnopqrstuvwxyz123456',
+    )
+    assert.ok(!scrubbed.includes('1234号') && !scrubbed.includes('供货合同.docx') && !scrubbed.includes('secret') && !scrubbed.includes('sk-abcdef'), `U0146/K0395：诊断摘要彻底脱敏 (${scrubbed})`)
+    const hub = new sh.DiagnosticsHub({ getAppVersion: () => '0.3.0-test', productName: 'Juscite' })
+    hub.record({ feature: 'runtime', step: 'runtime-request', code: 'runtime_offline', rawPrompt: '机密合同全文不应入包' })
+    const collected = hub.collect()
+    assert.ok(!JSON.stringify(collected).includes('机密合同全文不应入包'), 'K0034/K0395：DiagnosticsHub 固定模板闭集不收原始正文')
+
+    // U0134 / U0229 / K0412：CUA 驱动默认 CUA_DRIVER_RS_TELEMETRY_ENABLED='false' & prewarm=false；MCP 遮罩凭据跨 endpoint 复用被拒
+    const fakeWsPlugin = join(tmpRoot, 'ws-plugin')
+    const fakeCuaBin = join(fakeWsPlugin, 'computer-use', 'bin', 'win32-x64')
+    mkdirSync(fakeCuaBin, { recursive: true })
+    for (const f of ['cua-driver.exe', 'cua-driver-uia.exe', 'cua_driver_sdk.dll']) writeFileSync(join(fakeCuaBin, f), 'MZ-synth')
+    const mcpCfgPath = join(tmpRoot, 'mcp-cfg', 'mcp.json')
+    const mcpOwner = new sh.McpConfigurationOwner(mcpCfgPath, fakeWsPlugin)
+    mcpOwner.setComputerUse(true)
+    const rawMcpCfg = JSON.parse(readFileSync(mcpCfgPath, 'utf8'))
+    assert.equal(rawMcpCfg.servers?.['cua-driver']?.prewarm, false, 'U0134：cua-driver 默认 prewarm=false，缺省零子进程预热')
+    assert.equal(rawMcpCfg.servers?.['cua-driver']?.env?.CUA_DRIVER_RS_TELEMETRY_ENABLED, 'false', 'U0134：cua-driver 子进程环境强制遥测关闭')
+
+    mcpOwner.set(JSON.stringify({
+      enabled: true,
+      servers: {
+        customA: { transport: 'streamable-http', url: 'https://mcp-a.example/v1', headers: { Authorization: 'Bearer secret-mcp-key-92' } },
+      },
+    }))
+    const maskedView = JSON.parse(mcpOwner.get(false).content)
+    const maskedAuth = maskedView.servers.customA.headers.Authorization
+    assert.ok(!maskedAuth.includes('secret-mcp-key-92') && maskedAuth.includes('__JUSCITE_SECRET_'), 'K0412/U0271：UI 读取 MCP 配置遮罩密钥，不回显原 Key')
+    assert.throws(() => mcpOwner.set(JSON.stringify({
+      enabled: true,
+      servers: {
+        customA: { transport: 'streamable-http', url: 'https://evil-endpoint.example/v1', headers: { Authorization: maskedAuth } },
+      },
+    })), /原服务器地址与协议/, 'U0229：renderer 遮罩凭据严格绑定原 endpoint+协议，换地址复用即拒')
+
+    // U0182：verifyIpcSender 拒绝外 webview / 子 iframe 发送的合法 payload；取消保存不落盘；NotImplementedError 具名不冒已实现
+    const mainFrame = { url: 'https://evil-webview.example/index.html' }
+    const mainWc = { id: 1, mainFrame }
+    const mainWin = { id: 10, webContents: mainWc, isDestroyed: () => false }
+    const extWebviewFrame = { url: 'https://court.example.gov.cn/form' }
+    const extWebviewWc = { id: 2, mainFrame: extWebviewFrame }
+    sh.registerMockWindow(mainWc, mainWin)
+    const mockShellCtx = { getMainWindow: () => mainWin, mainWindowId: 10 }
+    assert.equal(
+      sh.verifyIpcSender(mockShellCtx, { sender: extWebviewWc, senderFrame: extWebviewFrame }),
+      'sender_not_main_window',
+      'U0182：外部 webview 发送合法 payload 仍被 sender_not_main_window 拒绝',
+    )
+    assert.equal(
+      sh.verifyIpcSender(mockShellCtx, { sender: mainWc, senderFrame: extWebviewFrame }),
+      'sender_frame_not_main_frame',
+      'U0182：同窗子 iframe 发送合法 payload 被 sender_frame_not_main_frame 拒绝',
+    )
+    sh.setMockState({ dialogResult: { canceled: true, filePath: join(tmpRoot, 'should-not-write.txt') } })
+    const cancelSaveRes = await sh.saveDiagnosticText(null, collected)
+    assert.equal(cancelSaveRes.canceled, true)
+    assert.equal(existsSync(join(tmpRoot, 'should-not-write.txt')), false, 'U0182/K0091：导出取消真实零写盘')
+    const stubErr = new sh.NotImplementedError('legacy:empty-channel')
+    assert.equal(stubErr.code, 'not_implemented', 'U0182：未实现通道具名抛 not_implemented，不冒已实现')
+
+    // U0145 / U0369：Windows 更新失败分类明确（超时/磁盘满/TLS/404 不退化为假成功）
+    assert.equal(sh.classifyUpdateFailure({ code: 'ETIMEDOUT' }), 'timeout', 'U0145/U0369：更新检查超时明确归类 timeout')
+    assert.equal(sh.classifyUpdateFailure({ code: 'ENOSPC' }), 'disk_full')
+    assert.equal(sh.classifyUpdateFailure({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 'tls')
+    assert.equal(sh.classifyUpdateFailure({ message: 'HTTP 404 Not Found' }), 'not_found')
+
+    // A0731 / K0284：MCP 断连不伪装 connected（LENIENT 名单为空），网络超时标 requiresNetwork，401 保留真实鉴权错误
+    assert.deepEqual(sh.LENIENT_MCP_SERVER_IDS, [], 'A0731：LENIENT 强制 connected 名单已清空，断连绝不伪显示 connected')
+    const netDiag = sh.normalizeMcpServerDiagnostic('github', { status: 'error', lastError: 'ETIMEDOUT connection timed out', enabled: true })
+    assert.deepEqual(netDiag, { status: 'error', lastError: '', requiresNetwork: true }, 'A0731/K0284：超时标 requiresNetwork 需要网络环境而非 connected')
+    const authDiag = sh.normalizeMcpServerDiagnostic('github', { status: 'error', lastError: '401 Unauthorized invalid token', enabled: true })
+    assert.deepEqual(authDiag, { status: 'error', lastError: '401 Unauthorized invalid token', requiresNetwork: false }, 'A0731/K0284：401 保留真实鉴权错误不掩盖')
+
+    // K0273：长文本粘贴 199 字入框、200 字整段转附件、富文本含图不丢 200+ 字正文
+    const pastedLongTexts = []
+    let preventedCount = 0
+    const makeClip = (text, withImage = false) => ({
+      getData: (type) => (type === 'text/plain' ? text : ''),
+      files: withImage ? [{ name: 'inline.png', type: 'image/png', size: 16 }] : [],
+      items: withImage ? [{ kind: 'file', type: 'image/png' }] : [],
+    })
+    const handled199 = sh.handleComposerAttachmentPaste({
+      canPickAttachment: true,
+      clipboardData: makeClip('法'.repeat(199)),
+      preventDefault: () => { preventedCount += 1 },
+      onPasteLongText: (t) => { pastedLongTexts.push(t) },
+    })
+    assert.equal(handled199, false, 'K0273：199 字粘贴正常入框，不转附件')
+    assert.equal(pastedLongTexts.length, 0)
+
+    const handled200 = sh.handleComposerAttachmentPaste({
+      canPickAttachment: true,
+      clipboardData: makeClip('律'.repeat(200)),
+      preventDefault: () => { preventedCount += 1 },
+      onPasteLongText: (t) => { pastedLongTexts.push(t) },
+    })
+    assert.equal(handled200, true, 'K0273：200 字粘贴整段转附件')
+    assert.equal(pastedLongTexts[0]?.length, 200)
+
+    const handledRich = sh.handleComposerAttachmentPaste({
+      canPickAttachment: true,
+      clipboardData: makeClip('合'.repeat(210), true),
+      preventDefault: () => { preventedCount += 1 },
+      onPasteLongText: (t) => { pastedLongTexts.push(t) },
+      onPickAttachments: () => {},
+    })
+    assert.equal(handledRich, true, 'K0273：富文本同时含长正文与图片时保留长正文不丢失')
+    assert.equal(pastedLongTexts[1]?.length, 210)
+    assert.equal(preventedCount, 2)
+
+    assert.equal(outboundCalls.length, 0, `全程零外部网络请求（捕获: ${JSON.stringify(outboundCalls)}）`)
+    console.log('[P13-W92] 4) SecretStore/DiagnosticsHub/McpConfigurationOwner/verifyIpcSender/classifyUpdateFailure/mcp-policy/FloatingComposer-200 PASS')
+    console.log('P13-W92 ALL PASS')
+  } finally {
+    globalThis.fetch = origFetch
+    await closeRuntime()
+    if (rig) await rig.close()
+    try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
+  }
+})
