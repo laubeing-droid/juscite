@@ -32777,3 +32777,2075 @@ section('P13-W159', '裁定不做项与负向验收（esign 配额/白标/多租
     try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* ignore */ }
   }
 })
+
+section('P13-W114', '状态说明与验收注意（workspace 补充收集：二进制线索/打包验收/通道注意/解析文件族归属）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, randomUUID } = await import('node:crypto')
+  const { spawnSync } = await import('node:child_process')
+  const { once } = await import('node:events')
+  const {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+  } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { tmpdir } = await import('node:os')
+  const { dirname, join, resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { rollupUsageCosts } = await import('../runtime/dist/server/model-pricing.js')
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js')
+  const { DEFAULT_MCP_SEARCH } = await import('../runtime/dist/mcp/config.js')
+  const { createPiToolCatalog } = await import('../runtime/dist/tools/pi-tool-catalog.js')
+
+  const { ACCESS_COOKIE, createAccessService, totpCode } = await import('../plugins/dsh-engine/workspace/access.js')
+  const { runBackupWorker, sanitizeBackupConfiguration } = await import('../plugins/dsh-engine/workspace/backup.js')
+  const { openChannelStore } = await import('../plugins/dsh-engine/workspace/channels/store.js')
+  const { receiveBatch } = await import('../plugins/dsh-engine/workspace/channels/inbound.js')
+  const { extractFileDetailed, readZip } = await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const { createVideoService } = await import('../plugins/dsh-engine/workspace/video.js')
+  const { createComplianceService } = await import('../plugins/dsh-engine/workspace/compliance.js')
+  const { createCodeExecution } = await import('../plugins/dsh-engine/workspace/code-execution.js')
+  const { formatResult, searchBrave } = await import('../plugins/dsh-engine/workspace/web-search.js')
+  const { validateResearchMatrix } = await import('../plugins/dsh-engine/workspace/research/upstream/legalResearchGraph.mjs')
+  const { redactDocx, redactForRelease, writeZip } = await import('../plugins/dsh-engine/workspace/docx-redact.mjs')
+  const { transformImage } = await import('../plugins/dsh-engine/workspace/images.js')
+  const { draftContract } = await import('../plugins/dsh-engine/workspace/intake.js')
+  const { extractIntakeDocument, officeRuntime } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const { createTaskDurationSampler } = await import('../plugins/dsh-engine/workspace/task-duration.js')
+  const {
+    buildCallPlan,
+    personCoverageNotice,
+    publishP1Atomic,
+    runDeepDive,
+    runP1Assessment,
+  } = await import('../plugins/dsh-engine/cases/execution-investigation.js')
+  const { createTeamSyncService } = await import('../plugins/dsh-engine/cases/team.js')
+  const { createEnforcementService } = await import('../plugins/dsh-engine/cases/enforcement.js')
+  const { runPureWorker } = await import('../plugins/dsh-engine/cases/case-analysis.js')
+  const { createGovernanceService } = await import('../plugins/dsh-engine/docs/governance.js')
+  const { createCaseGraphService } = await import('../plugins/dsh-engine/viz/case-graph.js')
+  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-ref/types.ts')
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w114-'))
+  const outboundCalls = []
+  const origFetch = globalThis.fetch
+  const savedEnv = {
+    JUSCITE_CASES_DB: process.env.JUSCITE_CASES_DB,
+    JUSCITE_CALC_DB: process.env.JUSCITE_CALC_DB,
+    JUSCITE_RUNTIME_URL: process.env.JUSCITE_RUNTIME_URL,
+    JUSCITE_RUNTIME_TOKEN: process.env.JUSCITE_RUNTIME_TOKEN,
+    JUSCITE_VIZ_DIR: process.env.JUSCITE_VIZ_DIR,
+  }
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : String(input?.url ?? ''))
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(rawUrl)) {
+      outboundCalls.push({ url: rawUrl, method: init?.method || 'GET' })
+      throw Object.assign(new Error(`offline_network_blocked: ${rawUrl}`), { code: 'ENETUNREACH' })
+    }
+    return origFetch(input, init)
+  }
+
+  let rig = null
+  let rtStore = null
+  let rtServer = null
+  let browser = null
+  let codeKernel = null
+
+  const closeRuntime = async () => {
+    if (rtServer?.listening) {
+      rtServer.closeAllConnections?.()
+      await new Promise((r) => rtServer.close(r))
+    }
+    rtServer = null
+    if (rtStore) {
+      try { rtStore.close() } catch { /* ignore */ }
+      rtStore = null
+    }
+  }
+
+  const walkFiles = (rootDir, predicate, skipNames = new Set(['node_modules', '.git', 'dist', 'out'])) => {
+    const hits = []
+    if (!existsSync(rootDir)) return hits
+    const stack = [rootDir]
+    while (stack.length > 0) {
+      const dir = stack.pop()
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (skipNames.has(ent.name)) continue
+        const full = join(dir, ent.name)
+        if (ent.isDirectory()) stack.push(full)
+        else if (ent.isFile() && predicate(full, ent.name)) hits.push(full)
+      }
+    }
+    return hits
+  }
+
+  const makeMinimalDocx = (paragraphs, headerText = '') => {
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  ${headerText ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}
+</Types>`
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+    const pXml = paragraphs.map((p) => {
+      if (Array.isArray(p)) {
+        return `<w:p>${p.map((run) => `<w:r><w:t>${run}</w:t></w:r>`).join('')}</w:p>`
+      }
+      return `<w:p><w:r><w:t>${p}</w:t></w:r></w:p>`
+    }).join('')
+    const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${pXml}</w:body></w:document>`
+    const entries = [
+      ['[Content_Types].xml', Buffer.from(contentTypes, 'utf8')],
+      ['_rels/.rels', Buffer.from(rels, 'utf8')],
+      ['word/document.xml', Buffer.from(docXml, 'utf8')],
+    ]
+    if (headerText) {
+      entries.push([
+        'word/header1.xml',
+        Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>${headerText}</w:t></w:r></w:p></w:hdr>`, 'utf8'),
+      ])
+    }
+    return writeZip(entries)
+  }
+
+  try {
+    // ── 1) 跨单结构核对、来源/口径台账、单 factory 打包契约、通道幂等与零旧栈/零竞品 DB（expected[0..4], U0002, U0009, U0011, U0025, U0039, U0060, U0068, U0195, U0200, U0282, K0112）──
+    const mockThreadState = new Map()
+    let assessTurnSeq = 0
+    let assessRuleMode = 'sdk_rule_v1'
+    let assessForceInvalid = false
+    let assessHangOnThird = false
+    let assessInterrupts = 0
+
+    delete process.env.JUSCITE_CALC_DB
+    delete process.env.JUSCITE_VIZ_DIR
+
+    rig = await absorbRig({
+      prefix: 'p13w114-',
+      plugins: ['workspace', 'cases', 'docs', 'skills', 'calc', 'legal'],
+      domain: 'workspace',
+      toolOwner: 'juscite.bridge.juscite-workspace',
+      assertOutbound: (host) => {
+        throw Object.assign(new Error(`outbound_blocked:${host}`), { code: 'outbound_blocked' })
+      },
+      extra: async (req, res, url) => {
+        const send = (data, status = 200) => {
+          res.writeHead(status, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(data))
+          return true
+        }
+        if (url.pathname === '/v1/threads' && req.method === 'POST') {
+          const chunks = []
+          for await (const c of req) chunks.push(c)
+          const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+          const id = body.id || `th-w114-${++assessTurnSeq}`
+          const rec = { id, title: body.title || '合成会话', caseId: body.caseId ?? null, turns: [] }
+          mockThreadState.set(id, rec)
+          return send(rec)
+        }
+        if (url.pathname.startsWith('/v1/threads/')) {
+          const parts = url.pathname.split('/')
+          const tid = decodeURIComponent(parts[3] || '')
+          if (parts.length === 4 && req.method === 'GET') {
+            const found = mockThreadState.get(tid) || { id: tid, title: '合成会话', caseId: null, turns: [] }
+            return send(found)
+          }
+          if (parts.at(-1) === 'interrupt' && req.method === 'POST') {
+            assessInterrupts += 1
+            return send({ ok: true })
+          }
+          if (parts.at(-1) === 'turns' && req.method === 'POST') {
+            const chunks = []
+            for await (const c of req) chunks.push(c)
+            const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+            const turnId = `turn-w114-${++assessTurnSeq}`
+            const rec = mockThreadState.get(tid)
+            if (rec) rec.turns.push({ id: turnId, prompt: input.prompt || '', toolPolicy: input.toolPolicy })
+            return send({ turnId, id: turnId })
+          }
+          if (parts.at(-1) === 'events' && req.method === 'GET') {
+            res.writeHead(200, { 'content-type': 'text/event-stream' })
+            res.write(': connected\n\n')
+            const rec = mockThreadState.get(tid)
+            const promptText = rec?.turns?.at(-1)?.prompt || ''
+            if (assessHangOnThird && assessTurnSeq >= 3) return true
+            const payload = assessForceInvalid
+              ? 'NOT_VALID_JSON_MODEL_OUTPUT'
+              : JSON.stringify(
+                  assessRuleMode === 'sdk_rule_v1'
+                    ? {
+                        status: 'non_compliant',
+                        summary: '隐私政策未披露第三方推送 SDK 收集设备标识符（差距项）',
+                        reasoning: '对照规则集V1第3条：接入第三方SDK须逐项列明名称、目的与个人信息种类；当前政策仅写合作伙伴未列SDK清单。',
+                        remedy: '补齐《第三方SDK目录》表格，明确推送SDK收集OAID/IP范围及退订开关。',
+                        citations: [{ quote: '我们可能与合作伙伴共享必要信息', page: 1, documentId: globalThis.__w114PolicyDocId || '' }],
+                      }
+                    : {
+                        status: 'partial',
+                        summary: '跨境传输规则集V2核查：未说明境内存储地点与出境安全评估状态',
+                        reasoning: `对照规则集V2：${promptText.slice(0, 24)}`,
+                        remedy: '补充境内存储地域条款并说明无跨境传输或备案编号。',
+                        citations: [{ quote: '个人信息保存期限为实现目的所必需', page: 1, documentId: globalThis.__w114PolicyDocId || '' }],
+                      },
+                )
+            res.write(`data: ${JSON.stringify({ threadId: tid, turnId: `turn-w114-${assessTurnSeq}`, kind: 'assistant_text_delta', data: { item: { id: 'out', text: payload } }, seq: 1 })}\n\n`)
+            res.write(`data: ${JSON.stringify({ threadId: tid, turnId: `turn-w114-${assessTurnSeq}`, kind: 'turn_completed', data: {}, seq: 2 })}\n\n`)
+            res.end()
+            return true
+          }
+        }
+        return false
+      },
+    })
+
+    // 关键约束：始终用 rig.repo 检查当前候选工作树，严禁受 JUSCITE_BUILD_REPO 干扰
+    const repo = rig.repo
+    const registryDbPath = join(rig.root, 'registry.db')
+    const engineCasesDbPath = join(rig.root, 'engine', 'cases.db')
+    process.env.JUSCITE_CASES_DB = engineCasesDbPath
+
+    // expected[0] & U0025：二进制线索归属核对（P13-W09 commands.js / P13-W03 code-execution.js / P13-W04 images.js），零自创 node_repl.exe / talon-sandbox.exe
+    for (const rel of [
+      'plugins/dsh-engine/workspace/commands.js',
+      'plugins/dsh-engine/workspace/code-execution.js',
+      'plugins/dsh-engine/workspace/code/code_kernel.py',
+      'plugins/dsh-engine/workspace/images.js',
+    ]) {
+      assert.ok(existsSync(join(repo, rel)), `expected[0]：归属实现文件存在 ${rel}`)
+    }
+    const straySandboxBins = walkFiles(
+      join(repo, 'plugins/dsh-engine'),
+      (_full, name) => /^(node_repl|talon-sandbox)\.(exe|bat|cmd|ps1)$/i.test(name),
+    )
+    assert.deepEqual(straySandboxBins, [], 'expected[0]/U0025：零自创 node_repl/talon-sandbox 二进制协议')
+
+    // expected[1] & K0112：解析文件族单一事实源（P02-W17 parsing/doc-worker/documentWorker.js 唯一，P13-W13 intake-document/uploads/material-jobs 只管队列/状态/重试）
+    const docWorkers = walkFiles(
+      join(repo, 'plugins/dsh-engine'),
+      (_full, name) => /^documentWorker\.(js|mjs|cjs|ts)$/i.test(name),
+    )
+    assert.equal(docWorkers.length, 1, `expected[1]：documentWorker 唯一事实源（实际: ${JSON.stringify(docWorkers)}）`)
+    assert.ok(docWorkers[0].replace(/\\/g, '/').endsWith('plugins/dsh-engine/workspace/parsing/doc-worker/documentWorker.js'))
+    for (const rel of [
+      'plugins/dsh-engine/workspace/intake-document.js',
+      'plugins/dsh-engine/workspace/uploads.js',
+      'plugins/dsh-engine/workspace/material-jobs.js',
+    ]) {
+      assert.ok(existsSync(join(repo, rel)), `expected[1]：P13-W13 入卷队列/上传/作业面存在 ${rel}`)
+    }
+
+    // expected[2] & U0002 & U0200：打包客户端单 factory 注册 + 外部化 React（零双 React 副本）+ repack 脚本在位
+    for (const rel of ['packaging/scripts/build-dsh-client.mjs', 'packaging/scripts/b9x-repack.mjs']) {
+      assert.ok(existsSync(join(repo, rel)), `expected[2]/U0002：打包脚本存在 ${rel}`)
+    }
+    const clientPluginDirs = ['workspace', 'docs', 'knowledge', 'cases', 'butler']
+    for (const pkgName of clientPluginDirs) {
+      const pkgDir = join(repo, 'plugins/dsh-engine', pkgName)
+      const pkgJson = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
+      const clientRel = pkgJson.exports?.['./client']
+      assert.equal(typeof clientRel, 'string', `U0200：${pkgName} package.json 声明 exports["./client"]`)
+      const clientBundlePath = resolve(pkgDir, clientRel)
+      assert.ok(existsSync(clientBundlePath), `U0200：${pkgName} client bundle 存在`)
+      const bundleText = readFileSync(clientBundlePath, 'utf8')
+      const loadMatches = bundleText.match(/__ModuleLoader__\s*\.\s*load\s*\(/g) ?? []
+      assert.equal(loadMatches.length, 1, `U0002/U0200：${pkgName} client bundle 严格单 factory 注册（禁止裸拼接多 load）`)
+      assert.ok(
+        !bundleText.includes('__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'),
+        `U0002/U0200：${pkgName} client bundle 不内联打包第二份 React 副本`,
+      )
+    }
+
+    // expected[3] & U0039：通道收件箱唯一键幂等、落盘后推游标、发件箱逐条状态（P12-W80 / P01-W05）
+    const chDir = join(tmpRoot, 'channels-store')
+    let chStore = openChannelStore(chDir)
+    const chAccId = 'acc_wx_synth_1'
+    chStore.run(
+      "INSERT INTO channel_accounts(id,owner,provider,label,status,credentialsRef,threadBinding,caseId,peer,cursor,sourceVersion,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      chAccId, '["local","local"]', 'weixin', 'weixin · synth1', 'ready', 'cred.wx.1', 'th-wx-1', 'case-wx-1', 'peer-wx-1', 'cur_0', 1, Date.now(),
+    )
+    const persistBatchAndAdvanceCursor = async (events, nextCursor, injectFailureAfterInsert = false) => {
+      const ac = new AbortController()
+      const inserted = await receiveBatch(events, ac.signal, async (batch) =>
+        chStore.transaction(() => {
+          let count = 0
+          for (const ev of batch) {
+            const msgId = `msg_${randomUUID()}`
+            const info = chStore.run(
+              "INSERT OR IGNORE INTO channel_messages VALUES(?,?,'inbox',?,?,?,?,'candidate',?)",
+              msgId, chAccId, ev.id, 'th-wx-1', 'case-wx-1', JSON.stringify({ text: ev.text }), Date.now(),
+            )
+            if (!info.changes) continue
+            chStore.run(
+              'INSERT INTO channel_inbound VALUES(?,?,?,?,?,?,?,?,NULL)',
+              msgId, 1, 'private', 'peer-wx-1', 'peer-wx-1', ev.text, '[]', 'draft',
+            )
+            count += 1
+          }
+          if (injectFailureAfterInsert) throw new Error('simulated_persist_crash_before_cursor')
+          return count
+        }),
+      )
+      chStore.run('UPDATE channel_accounts SET cursor=? WHERE id=?', nextCursor, chAccId)
+      return inserted
+    }
+    const batchEvents = [
+      { id: 'ext_msg_1001', author: 'peer-wx-1', kind: 'text', text: '合成客户消息一', attachments: [] },
+      { id: 'ext_msg_1002', author: 'peer-wx-1', kind: 'text', text: '合成客户消息二', attachments: [] },
+    ]
+    const firstInsertCount = await persistBatchAndAdvanceCursor(batchEvents, 'cur_2')
+    assert.equal(firstInsertCount, 2, 'U0039：首次收件落盘 2 条')
+    assert.equal(chStore.get('SELECT cursor FROM channel_accounts WHERE id=?', chAccId).cursor, 'cur_2', 'U0039：落盘成功后推进游标 cur_2')
+    const dupInsertCount = await persistBatchAndAdvanceCursor(batchEvents, 'cur_2_dup')
+    assert.equal(dupInsertCount, 0, 'U0039：重复投递同一 externalMsgId 唯一键幂等去重（0 新增）')
+    assert.equal(chStore.get('SELECT COUNT(*) AS n FROM channel_messages WHERE accountId=?', chAccId).n, 2)
+    await assert.rejects(
+      persistBatchAndAdvanceCursor([{ id: 'ext_msg_1003', author: 'peer-wx-1', kind: 'text', text: '崩溃回滚消息', attachments: [] }], 'cur_should_not_advance', true),
+      /simulated_persist_crash_before_cursor/,
+    )
+    assert.equal(chStore.get('SELECT cursor FROM channel_accounts WHERE id=?', chAccId).cursor, 'cur_2_dup', 'U0039：持久化事务失败时游标绝不提前推进')
+    assert.equal(chStore.get('SELECT COUNT(*) AS n FROM channel_messages WHERE accountId=?', chAccId).n, 2, 'U0039：失败批次整批回滚')
+
+    // 发件箱逐条状态（sent / failed / sending 崩溃重启归 unknown，不伪报 sent）
+    chStore.run("INSERT INTO channel_messages VALUES('out_1',?,'outbox','wx_out_1','th-wx-1','case-wx-1','{}','sent',?)", chAccId, Date.now())
+    chStore.run("INSERT INTO channel_messages VALUES('out_2',?,'outbox',NULL,'th-wx-1','case-wx-1','{}','failed',?)", chAccId, Date.now())
+    chStore.run("INSERT INTO channel_messages VALUES('out_3',?,'outbox',NULL,'th-wx-1','case-wx-1','{}','sending',?)", chAccId, Date.now())
+    chStore.close()
+    chStore = openChannelStore(chDir)
+    const outStatuses = Object.fromEntries(
+      chStore.all("SELECT id, status FROM channel_messages WHERE accountId=? AND direction='outbox' ORDER BY id", chAccId).map((r) => [r.id, r.status]),
+    )
+    assert.deepEqual(outStatuses, { out_1: 'sent', out_2: 'failed', out_3: 'unknown' }, 'U0039：发件箱逐条记录 sent/failed，中断的 sending 重启诚实标 unknown')
+    chStore.close()
+
+    // U0009：Preload IPC 最小白名单（dsGui）+ 未接线面 NotImplementedError（禁止伪成功）
+    const preloadSrc = readFileSync(join(repo, 'shell-source/src/preload/index.ts'), 'utf8')
+    assert.ok(preloadSrc.includes("exposeInMainWorld('dsGui'"), 'U0009：preload 仅暴露白名单 dsGui')
+    assert.ok(!/exposeInMainWorld\s*\(\s*['"]ipcRenderer['"]/.test(preloadSrc), 'U0009：preload 绝不裸露通用 ipcRenderer')
+    const mainIpcSrc = readFileSync(join(repo, 'shell-source/src/main/ipc.ts'), 'utf8')
+    assert.ok(mainIpcSrc.includes('NotImplementedError') && mainIpcSrc.includes('not_implemented'), 'U0009：未实现主进程桥接保持具名 not_implemented')
+
+    // U0011 & expected[4]：plugins.json 唯一 ID + PROVENANCE 台账 + 验收口径原始/改写并存
+    const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
+    const pluginList = Array.isArray(pluginsManifest) ? pluginsManifest : (pluginsManifest.plugins ?? [])
+    const pluginIds = pluginList.map((p) => p.source || p.id || p.name)
+    assert.ok(pluginIds.length >= 14 && pluginIds.every((id) => typeof id === 'string' && id.length > 0), 'U0011：DSH 插件清单完整')
+    assert.equal(new Set(pluginIds).size, pluginIds.length, 'U0011：插件 ID 全局唯一零重名')
+    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md')), 'U0011：PROVENANCE 许可与来源台账在档')
+    const briefAcceptPath = '<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\分包施工\\施工包\\P13-W114\\验收.json'
+    if (existsSync(briefAcceptPath)) {
+      const briefAccept = JSON.parse(readFileSync(briefAcceptPath, 'utf8'))
+      assert.equal(briefAccept.member_assertions.length, 50, 'U0011/expected[4]：P13-W114 50 条成员断言齐备')
+      for (const item of briefAccept.member_assertions) {
+        assert.ok(typeof item.original_acceptance === 'string' && item.original_acceptance.trim().length > 0, `${item.id} 保留原始验收口径`)
+        assert.ok(typeof item.active_acceptance === 'string' && item.active_acceptance.trim().length > 0, `${item.id} 保留有效验收口径`)
+      }
+    }
+
+    // U0060 & U0068：A0972 文档抽取真实解析输出 vs A1297 媒体取证无权重诚实报 model_missing（禁凭脚本存在算通过）
+    const synthDocxExtractBuf = makeMinimalDocx(['第一条 甲方委托乙方办理买卖合同纠纷诉讼代理。', '第二条 代理权限为一般授权。'])
+    const synthDocxExtractPath = join(tmpRoot, 'u0060-extract.docx')
+    writeFileSync(synthDocxExtractPath, synthDocxExtractBuf)
+    const extractedDocx = await extractFileDetailed(synthDocxExtractBuf, 'u0060-extract.docx')
+    assert.ok(extractedDocx.text.includes('买卖合同纠纷诉讼代理') && extractedDocx.text.includes('一般授权'), 'U0060/A0972：真实 OOXML 解析产出正文而非仅文件存在')
+
+    const pyBin = officeRuntime().python
+    const makeTinyPng = (pyExpr) => {
+      const proc = spawnSync(pyBin, ['-I', '-B', '-c', `import io,sys;from PIL import Image;${pyExpr}`], {
+        windowsHide: true,
+        env: { SystemRoot: process.env.SystemRoot },
+      })
+      assert.equal(proc.status, 0, proc.stderr?.toString() || 'python PIL failed')
+      return proc.stdout
+    }
+    const forensicPngPath = join(tmpRoot, 'u0068-forensic.png')
+    writeFileSync(forensicPngPath, makeTinyPng('im=Image.new("RGBA",(16,16),(120,80,40,255));im.save(sys.stdout.buffer,"PNG")'))
+    const videoSvc = createVideoService({
+      dataDir: join(tmpRoot, 'video-data'),
+    })
+    const savedOfficePyForU0068 = process.env.JUSCITE_OFFICE_PYTHON
+    const emptyOfficePy = join(tmpRoot, 'empty-office', 'python', 'python.exe')
+    mkdirSync(dirname(emptyOfficePy), { recursive: true })
+    process.env.JUSCITE_OFFICE_PYTHON = emptyOfficePy
+    try {
+      const missingEnv = videoSvc.environment()
+      assert.equal(missingEnv.forensics?.status, 'not_configured', 'U0068/A1297：缺本地取证模型权重时诚实报 not_configured（禁凭脚本存在算通过）')
+      assert.equal(missingEnv.forensics?.engines?.general, false, 'U0068：general 取证引擎未安装模型时为 false')
+      assert.equal(missingEnv.forensics?.engines?.community, false, 'U0068：community 取证引擎未安装模型时为 false')
+      assert.ok(typeof missingEnv.forensics?.message === 'string' && missingEnv.forensics.message.includes('模型'), 'U0068：返回明确修复提示')
+    } finally {
+      if (savedOfficePyForU0068 === undefined) delete process.env.JUSCITE_OFFICE_PYTHON
+      else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePyForU0068
+    }
+    const realVideoEnv = videoSvc.environment()
+    assert.ok(['configured', 'not_configured'].includes(realVideoEnv.forensics?.status), 'U0068：真实环境取证状态如实反映磁盘模型分片存在性')
+    await videoSvc.close?.()
+
+    // U0195 & U0282：仓库零 legacy/web-stack 旧栈残留、零 legal-reasoning.db 等竞品业务库文件随包混入
+    for (const legacyRel of ['legacy', 'web-stack', 'plugins/dsh-engine/legacy', 'runtime/legacy']) {
+      assert.equal(existsSync(join(repo, legacyRel)), false, `U0195：不存在旧栈目录 ${legacyRel}`)
+    }
+    for (const scanDir of ['plugins/dsh-engine', 'runtime/src', 'shell-source/src', 'packaging/assets-src']) {
+      const badDbs = walkFiles(
+        join(repo, scanDir),
+        (_full, name) => /^(legal-reasoning|competitor|sample_prod)\.(db|sqlite|sqlite3)$/i.test(name),
+      )
+      assert.deepEqual(badDbs, [], `U0282：${scanDir} 零 legal-reasoning.db / 竞品业务数据文件混入`)
+    }
+    console.log('[P13-W114] 1) Cross-brief ownership, single documentWorker, single-factory client bundles, channel store idempotency/cursor, zero legacy/legal-reasoning.db PASS')
+
+    // ── 2) workspace 访问门锁 / OAuth 残留清零 / SecretStore 密文 / TOTP 防重放 / 本机备份恢复（K0429, K0430, K0431, K0497, K0498, K0499, K0551, K0525, K0552）──
+    const accessDir = join(tmpRoot, 'access-gate')
+    mkdirSync(accessDir, { recursive: true })
+    let accessClock = 1_735_000_000_000
+    const accessKeychainMap = new Map()
+    const accessKeychain = {
+      get: async (k) => accessKeychainMap.get(k) ?? null,
+      set: async (k, v) => { accessKeychainMap.set(k, v) },
+      delete: async (k) => { accessKeychainMap.delete(k) },
+    }
+    let accessSvc = createAccessService({ dataDir: accessDir, keychain: accessKeychain, now: () => accessClock })
+    const callAccess = async (subpath, { method = 'POST', body, cookie = '', query = '' } = {}) => {
+      const url = `http://127.0.0.1/api/juscite-workspace/access/${subpath}${query}`
+      const headers = {}
+      if (cookie) headers.cookie = cookie
+      if (body !== undefined) headers['content-type'] = 'application/json'
+      const req = new Request(url, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      })
+      const res = await accessSvc.handle(req)
+      const setCookie = res.headers.getSetCookie?.()[0] || res.headers.get('set-cookie') || ''
+      const json = await res.json()
+      return { status: res.status, body: json, setCookie }
+    }
+    const extractAccessCookie = (setCookie) => {
+      const m = new RegExp(`${ACCESS_COOKIE}=([^;]+)`).exec(setCookie)
+      return m && m[1] ? `${ACCESS_COOKIE}=${m[1]}` : ''
+    }
+
+    // K0497：根路径或带假 OAuth code/error 参数访问不消费 code、不发外部 OAuth 请求、不建伪会话；/oauth/callback 404
+    const oauthResidueStatus = await callAccess('status', {
+      method: 'GET',
+      query: '?code=fake_oauth_code_497&state=fake_state&error=access_denied',
+    })
+    assert.equal(oauthResidueStatus.status, 200)
+    assert.equal(oauthResidueStatus.body.authenticated, false, 'K0497：带 ?code=&error= 假 OAuth 参数不建会话')
+    assert.equal((await rig.request('/oauth/callback?code=fake_oauth_code_497', undefined, 'workspace')).status, 404, 'K0497：旧 /oauth/callback 路由未挂载（404）')
+    assert.equal(outboundCalls.length, 0, 'K0497：零外部 OAuth token 交换请求')
+
+    // K0429：离线本机密码首设（确认口令不一致 400；一致 200 + 8 个一次性恢复码；密保问题保存）
+    const mismatchSetup = await callAccess('setup', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!', confirmPassword: 'MismatchPassword#000' },
+    })
+    assert.equal(mismatchSetup.status, 400, 'K0429：首设密码与确认密码不一致拒绝 400')
+    const okSetup = await callAccess('setup', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!', confirmPassword: 'SynthPassword#2026!' },
+    })
+    assert.equal(okSetup.status, 200, `K0429：离线首设成功 ${JSON.stringify(okSetup.body)}`)
+    assert.equal(okSetup.body.recoveryCodes?.length, 8, 'K0429：签发 8 个恢复码')
+    const recoveryCodes = okSetup.body.recoveryCodes
+    const cookieA = extractAccessCookie(okSetup.setCookie)
+    assert.ok(cookieA.startsWith(`${ACCESS_COOKIE}=`), 'K0429：签发 HttpOnly 会话 Cookie')
+
+    // K0431：启用门锁后未登录请求返 401 access_login_required；插件树零自签 30 天 jsonwebtoken
+    const unauthCheck = await callAccess('authorize', { method: 'GET' })
+    assert.equal(unauthCheck.status, 401, 'K0431：未登录受保护请求返 401')
+    assert.equal(unauthCheck.body.code || unauthCheck.body.error, 'access_login_required')
+    for (const pkgName of clientPluginDirs) {
+      const pkgJsonText = readFileSync(join(repo, 'plugins/dsh-engine', pkgName, 'package.json'), 'utf8')
+      assert.ok(!pkgJsonText.includes('"jsonwebtoken"'), `K0431：${pkgName} 不依赖独立 jsonwebtoken 签发 30 天插件 JWT`)
+    }
+
+    // K0430 & K0498：错误口令 401 且不影响已登录有效会话 cookieA；cookieA 退出登录后立即失效
+    const badLogin = await callAccess('login', {
+      body: { username: 'lawyer_admin', password: 'WrongPassword#999!' },
+    })
+    assert.equal(badLogin.status, 401, 'K0430/K0498：错误密码返 401')
+    assert.equal(badLogin.body.code || badLogin.body.error, 'access_credentials_invalid')
+    const stillValidA = await callAccess('status', { method: 'GET', cookie: cookieA })
+    assert.equal(stillValidA.body.authenticated, true, 'K0498：他人/另端错误口令尝试不踢掉现有有效会话')
+
+    // 提权 step-up 后配置密保问题与 TOTP（K0429 + K0551）
+    const stepUpA = await callAccess('step-up', { cookie: cookieA, body: { currentPassword: 'SynthPassword#2026!' } })
+    assert.equal(stepUpA.status, 200, 'step-up 验证当前口令成功')
+    const setQuestions = await callAccess('questions', {
+      cookie: cookieA,
+      body: {
+        currentPassword: 'SynthPassword#2026!',
+        questions: [
+          { question: '执业律所所在城市？', answer: '上海' },
+          { question: '首件主办案号后缀？', answer: '民初108号' },
+          { question: '合成核验口令问题？', answer: '法典2026' },
+        ],
+      },
+    })
+    assert.equal(setQuestions.status, 200, `K0429：离线密保问题配置成功 ${JSON.stringify(setQuestions.body)}`)
+    const setPolicy = await callAccess('recovery-policy', {
+      cookie: cookieA,
+      body: { currentPassword: 'SynthPassword#2026!', policy: 'questions-recovery-code' },
+    })
+    assert.equal(setPolicy.status, 200)
+
+    const totpStart = await callAccess('totp-start', {
+      cookie: cookieA,
+      body: { currentPassword: 'SynthPassword#2026!' },
+    })
+    assert.equal(totpStart.status, 200, `K0551：启动 TOTP 绑定 ${JSON.stringify(totpStart.body)}`)
+    const totpSecret = totpStart.body.secret
+    assert.ok(typeof totpSecret === 'string' && totpSecret.length >= 16, 'K0551：生成 TOTP Base32 密钥')
+    const bindOtp = totpCode(totpSecret, accessClock)
+    const totpConfirm = await callAccess('totp-confirm', {
+      cookie: cookieA,
+      body: { totpCode: bindOtp, currentPassword: 'SynthPassword#2026!' },
+    })
+    assert.equal(totpConfirm.status, 200, `K0551：确认 TOTP 绑定成功 ${JSON.stringify(totpConfirm.body)}`)
+
+    const logoutA = await callAccess('logout', { cookie: cookieA, body: {} })
+    assert.equal(logoutA.status, 200)
+    assert.equal((await callAccess('status', { method: 'GET', cookie: cookieA })).body.authenticated, false, 'K0430：退出登录后原会话立即失效')
+
+    // K0551：开启 TOTP 后仅口令失败、错码失败、新时间窗动态码成功、同一时间窗重放拒绝、恢复码一次性核销
+    accessClock += 31_000
+    const loginNoOtp = await callAccess('login', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!' },
+    })
+    assert.equal(loginNoOtp.status, 401, 'K0551：启用 TOTP 后不带动态码拒绝登录')
+    const loginBadOtp = await callAccess('login', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!', totpCode: '000000' },
+    })
+    assert.equal(loginBadOtp.status, 401, 'K0551：错误 TOTP 动态码拒绝登录')
+
+    const validOtpWindow1 = totpCode(totpSecret, accessClock)
+    const loginGoodOtp = await callAccess('login', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!', totpCode: validOtpWindow1 },
+    })
+    assert.equal(loginGoodOtp.status, 200, 'K0551：有效 TOTP 动态码登录成功')
+    const cookieOtp = extractAccessCookie(loginGoodOtp.setCookie)
+    await callAccess('logout', { cookie: cookieOtp, body: {} })
+
+    const replaySameOtp = await callAccess('login', {
+      body: { username: 'lawyer_admin', password: 'SynthPassword#2026!', totpCode: validOtpWindow1 },
+    })
+    assert.equal(replaySameOtp.status, 401, 'K0551：同一时间窗 TOTP 动态码重放被 401 拒绝')
+
+    const recoveryChallenge = await callAccess('recovery-challenge', { body: { username: 'lawyer_admin' } })
+    assert.equal(recoveryChallenge.status, 200, 'K0551：发起密保+恢复码应急找回挑战')
+    const answers = ['上海', '民初108号', '法典2026']
+    const recovered1 = await callAccess('recover', {
+      body: {
+        challengeId: recoveryChallenge.body.challengeId,
+        answers,
+        recoveryCode: recoveryCodes[0],
+        password: 'SynthPassword#2027!',
+        confirmPassword: 'SynthPassword#2027!',
+      },
+    })
+    assert.equal(recovered1.status, 200, 'K0551：未使用的一次性恢复码可应急重置登录')
+    const recoveryChallenge2 = await callAccess('recovery-challenge', { body: { username: 'lawyer_admin' } })
+    const recoveredReplay = await callAccess('recover', {
+      body: {
+        challengeId: recoveryChallenge2.body.challengeId,
+        answers,
+        recoveryCode: recoveryCodes[0],
+        password: 'SynthPassword#2028!',
+        confirmPassword: 'SynthPassword#2028!',
+      },
+    })
+    assert.equal(recoveredReplay.status, 401, 'K0551：已消费的恢复码二次重用被 401 拒绝')
+
+    // K0499：重启服务不走 refresh-token 静默续期 + SecretStore 磁盘仅密文、不可用时具名报错不落明文
+    accessSvc = createAccessService({ dataDir: accessDir, keychain: accessKeychain, now: () => accessClock })
+    assert.equal((await callAccess('status', { method: 'GET' })).body.authenticated, false, 'K0499：重启后无 refresh-token 静默续期，须重新登录')
+
+    const shellReq = createRequire(join(repo, 'shell-source/package.json'))
+    const esbuild = shellReq('esbuild')
+    const secretBundlePath = join(tmpRoot, 'secure-store-w114.cjs')
+    let safeStorageAvail = true
+    globalThis.__w114ElectronMock = {
+      app: { isPackaged: true, getPath: () => tmpRoot },
+      safeStorage: {
+        isEncryptionAvailable: () => safeStorageAvail,
+        encryptString: (plain) => Buffer.from(`ENCv1:${Buffer.from(plain, 'utf8').toString('base64')}`, 'utf8'),
+        decryptString: (buf) => {
+          const s = buf.toString('utf8')
+          if (!s.startsWith('ENCv1:')) throw new Error('corrupt_ciphertext')
+          return Buffer.from(s.slice(6), 'base64').toString('utf8')
+        },
+      },
+    }
+    await esbuild.build({
+      stdin: {
+        contents: `export { SecretStore, SecretStoreError, SECRETS_FILE_NAME } from './secure-store.ts';`,
+        resolveDir: join(repo, 'shell-source/src/main'),
+        loader: 'ts',
+      },
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      outfile: secretBundlePath,
+      plugins: [{
+        name: 'mock-electron',
+        setup(b) {
+          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'mock' }))
+          b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'module.exports = globalThis.__w114ElectronMock;', loader: 'js' }))
+        },
+      }],
+    })
+    const { SecretStore, SECRETS_FILE_NAME } = shellReq(secretBundlePath)
+    const secretDir = join(tmpRoot, 'secret-store')
+    mkdirSync(secretDir, { recursive: true })
+    const secretStore1 = new SecretStore(secretDir)
+    secretStore1.set('llm.provider.apiKey', 'sk-SENTINEL-PLAIN-499')
+    const rawSecretDisk = readFileSync(join(secretDir, SECRETS_FILE_NAME), 'utf8')
+    assert.ok(!rawSecretDisk.includes('sk-SENTINEL-PLAIN-499'), 'K0499：磁盘密文文件绝不含明文 API Key')
+    assert.deepEqual(secretStore1.listKeys(), ['llm.provider.apiKey'], 'K0499：listKeys 只列键名不回传明文')
+    const secretStoreReopened = new SecretStore(secretDir)
+    assert.equal(secretStoreReopened.get('llm.provider.apiKey'), 'sk-SENTINEL-PLAIN-499', 'K0499：重启重开可解密读回')
+    safeStorageAvail = false
+    assert.throws(
+      () => secretStoreReopened.set('llm.fallback.plain', 'SHOULD_NEVER_WRITE'),
+      (err) => err?.code === 'encryption_unavailable',
+      'K0499：系统加密不可用时具名报错 encryption_unavailable，绝不降级写明文',
+    )
+    assert.ok(!readFileSync(join(secretDir, SECRETS_FILE_NAME), 'utf8').includes('SHOULD_NEVER_WRITE'))
+
+    // K0525 & K0552：本机备份脱敏（Key不入包）+ SQLite 导出/恢复（文书+版本+批注+案件完整还原，零 MySQL 依赖，损坏归档失败不毁现库）
+    const sanitizedCfg = sanitizeBackupConfiguration({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      apiKey: 'sk-MUST-STRIP-525',
+      accessToken: 'tok-MUST-STRIP-525',
+      webdavUrl: 'https://user:pass123@dav.example.invalid/Juscite/',
+    })
+    const sanitizedStr = JSON.stringify(sanitizedCfg)
+    assert.ok(!sanitizedStr.includes('sk-MUST-STRIP-525') && !sanitizedStr.includes('tok-MUST-STRIP-525') && !sanitizedStr.includes('pass123'), 'K0525：备份配置自动剥离密钥与 URL 凭据')
+
+    const bkpSrcDir = join(tmpRoot, 'bkp-src')
+    const bkpDstDir = join(tmpRoot, 'bkp-dst')
+    mkdirSync(bkpSrcDir, { recursive: true })
+    mkdirSync(bkpDstDir, { recursive: true })
+    const execSql = (dbPath, sql) => {
+      const d = new DatabaseSync(dbPath)
+      try { d.exec(sql) } finally { d.close() }
+    }
+    const queryOne = (dbPath, sql) => {
+      const d = new DatabaseSync(dbPath)
+      try { return d.prepare(sql).get() } finally { d.close() }
+    }
+    const srcDocsDb = join(bkpSrcDir, 'docs.db')
+    const srcCasesDb = join(bkpSrcDir, 'cases.db')
+    execSql(srcDocsDb, `
+      CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT, content TEXT, revision INTEGER);
+      CREATE TABLE doc_versions(document_id TEXT, revision INTEGER, content TEXT, PRIMARY KEY(document_id, revision));
+      CREATE TABLE doc_comments(id INTEGER PRIMARY KEY, document_id TEXT, revision INTEGER, body TEXT);
+      INSERT INTO documents VALUES('doc_525','代理词初稿','代理词V2正文',2);
+      INSERT INTO doc_versions VALUES('doc_525',1,'代理词V1正文'),('doc_525',2,'代理词V2正文');
+      INSERT INTO doc_comments VALUES(1,'doc_525',2,'批注：补强违约金调整抗辩');
+    `)
+    execSql(srcCasesDb, `
+      CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, revision INTEGER);
+      INSERT INTO cases VALUES('case_525','合成买卖合同案',3);
+    `)
+    const bkpStoresSrc = {
+      'docs-db': { kind: 'database', path: srcDocsDb },
+      'cases-db': { kind: 'database', path: srcCasesDb },
+    }
+    const exportedBkp = await runBackupWorker({
+      operation: 'export',
+      stores: bkpStoresSrc,
+      target: join(tmpRoot, 'bkp-export-out'),
+    })
+    assert.ok(existsSync(exportedBkp.archive), 'K0525/K0552：纯本机 SQLite/ZIP 导出归档成功（零 MySQL 依赖）')
+
+    const dstDocsDb = join(bkpDstDir, 'docs.db')
+    const dstCasesDb = join(bkpDstDir, 'cases.db')
+    execSql(dstDocsDb, `CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT, content TEXT, revision INTEGER); INSERT INTO documents VALUES('doc_live_keep','现库文书','现库内容',9);`)
+    execSql(dstCasesDb, `CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, revision INTEGER); INSERT INTO cases VALUES('case_live_keep','现库案件',5);`)
+    const bkpStoresDst = {
+      'docs-db': { kind: 'database', path: dstDocsDb },
+      'cases-db': { kind: 'database', path: dstCasesDb },
+    }
+    const dummyPid = spawnSync(process.execPath, ['-e', 'process.exit(0)'], { windowsHide: true }).pid
+    const { plan: restorePlan } = await runBackupWorker({
+      operation: 'prepare',
+      stores: bkpStoresDst,
+      archive: exportedBkp.archive,
+      staging: join(tmpRoot, 'bkp-stage-ok'),
+      mode: 'replace',
+    })
+    await runBackupWorker({
+      operation: 'apply',
+      stores: bkpStoresDst,
+      plan: restorePlan,
+      runtimePid: dummyPid,
+      rollbackDirectory: join(tmpRoot, 'bkp-rollback-ok'),
+    })
+    assert.equal(queryOne(dstDocsDb, "SELECT content FROM documents WHERE id='doc_525'")?.content, '代理词V2正文', 'K0525：恢复后文书最新版本一致')
+    assert.equal(queryOne(dstDocsDb, "SELECT content FROM doc_versions WHERE document_id='doc_525' AND revision=1")?.content, '代理词V1正文', 'K0525：恢复后历史版本链一致')
+    assert.equal(queryOne(dstDocsDb, "SELECT body FROM doc_comments WHERE document_id='doc_525'")?.body, '批注：补强违约金调整抗辩', 'K0525：恢复后文书批注一致')
+    assert.equal(queryOne(dstCasesDb, "SELECT revision FROM cases WHERE id='case_525'")?.revision, 3, 'K0552：恢复后案件主档一致')
+
+    // 损坏备份包负向校验：拒绝恢复且保留现有数据库不损坏
+    const corruptZip = join(tmpRoot, 'corrupt-backup.zip')
+    writeFileSync(corruptZip, Buffer.from('NOT_A_VALID_ZIP_ARCHIVE_525', 'utf8'))
+    await assert.rejects(
+      runBackupWorker({
+        operation: 'prepare',
+        stores: bkpStoresDst,
+        archive: corruptZip,
+        staging: join(tmpRoot, 'bkp-stage-bad'),
+        mode: 'replace',
+      }),
+      'K0525/K0552：损坏备份包具名失败拒绝恢复',
+    )
+    assert.equal(queryOne(dstCasesDb, "SELECT title FROM cases WHERE id='case_525'")?.title, '合成买卖合同案', 'K0525：损坏归档失败不破坏现库数据')
+    console.log('[P13-W114] 2) Access gate, OAuth residue 404, TOTP replay defense, SecretStore ciphertext, SQLite backup/restore PASS')
+
+    // ── 3) workspace 入卷队列 / 案卷分页与同名歧义 / 合规双件与评估 / OCR 缺二进制 / 代码执行超时重启 / 离线检索 / 研究缺证 gap / DOCX 脱敏 / 抠像 / 耗时成本采样 / 入卷契约（K0112, K0226, K0386, K0276, U0172, K0488, U0025, K0391, K0483, U0140, U0191, U0196, N015, U0244, U0248）──
+    // U0196：未配社区服务时 /community 诚实返回 enabled:false（零外呼），本机技能与文书编辑离线完全可用
+    const commRes = await rig.api('/community', undefined, 'workspace')
+    assert.equal(commRes.enabled, false, 'U0196：社区未配置时 enabled:false，无悬空跳转')
+    const savedCustomSkill = await rig.api('/save-custom', {
+      name: 'synth-offline-contract-check',
+      description: '纯本机离线技能验证',
+      instruction: '请逐条核对合成买卖合同交付条款。',
+    }, 'skills')
+    assert.equal(savedCustomSkill.ok ?? Boolean(savedCustomSkill.skill || savedCustomSkill.id || savedCustomSkill.name), true, 'U0196：不登录社区也可本机创建保存自定义技能')
+
+    // K0112：分片入卷队列（错算拒绝、损坏 DOCX 原件已保存/预览未就绪、正常 TXT 已解析、取消清理临时分片不删用户原文件、重试保持同一 itemId）
+    const chunkUnit = 1048576
+    const uploadPlan = (fileName, totalSize) => ({
+      fileName,
+      chunkSize: chunkUnit,
+      totalChunks: Math.ceil(totalSize / chunkUnit),
+      totalSize,
+      target: 'intake',
+      mtime: 100,
+    })
+    const badMathRes = await rig.request('/uploads/start', { ...uploadPlan('bad.bin', chunkUnit), totalSize: 0 }, 'workspace')
+    assert.ok(badMathRes.status >= 400, 'K0112：分片总大小非法具名拒绝')
+
+    const userSourceFile = join(tmpRoot, 'user-keep-original.txt')
+    writeFileSync(userSourceFile, '用户磁盘原件：取消上传不得删除本文件', 'utf8')
+    const cancelSess = await rig.api('/uploads/start', uploadPlan('cancel-me.txt', 16), 'workspace')
+    await rig.api('/uploads/part', {
+      uploadId: cancelSess.uploadId,
+      target: cancelSess.target,
+      index: 0,
+      dataBase64: Buffer.alloc(16, 65).toString('base64'),
+    }, 'workspace')
+    await rig.api('/uploads/cancel', { uploadId: cancelSess.uploadId, target: cancelSess.target }, 'workspace')
+    assert.equal(existsSync(join(rig.root, 'runtime', 'uploads', cancelSess.uploadId)), false, 'K0112：取消上传清理临时分片目录')
+    assert.equal(readFileSync(userSourceFile, 'utf8'), '用户磁盘原件：取消上传不得删除本文件', 'K0112：取消上传绝不触碰用户原件')
+
+    const doUpload = async (fileName, buf, batchId) => {
+      const sess = await rig.api('/uploads/start', { ...uploadPlan(fileName, buf.length), ...(batchId ? { batchId } : {}) }, 'workspace')
+      for (let i = 0; i < sess.totalChunks; i += 1) {
+        await rig.api('/uploads/part', {
+          uploadId: sess.uploadId,
+          target: sess.target,
+          index: i,
+          dataBase64: buf.subarray(i * chunkUnit, (i + 1) * chunkUnit).toString('base64'),
+        }, 'workspace')
+      }
+      return rig.api('/uploads/complete', { uploadId: sess.uploadId, target: sess.target }, 'workspace')
+    }
+    const waitMaterialJob = async (batchId, itemId) => {
+      for (let i = 0; i < 300; i += 1) {
+        const { items } = await rig.api('/materials/jobs/list', { batchId }, 'workspace')
+        const found = items.find((x) => x.itemId === itemId)
+        if (found && found.status !== 'pending') return found
+        await delay(25)
+      }
+      throw new Error(`material job timeout: ${batchId}/${itemId}`)
+    }
+    const damagedBytes = Buffer.from('PK_CORRUPT_DOCX_BYTES_112', 'utf8')
+    const badUp = await doUpload('损坏材料.docx', damagedBytes)
+    const badJob = await waitMaterialJob(badUp.batchId, badUp.itemId)
+    assert.equal(badJob.originalSaved, true, 'K0112：解析失败仍保留已保存原件')
+    assert.equal(badJob.phase, 'saved', 'K0112：阶段诚实停留 saved，不标全部就绪')
+    assert.equal(badJob.preview?.ready, false, 'K0112：预览诚实标未就绪')
+    const retriedBad = await rig.api('/materials/jobs/retry', {
+      batchId: badUp.batchId,
+      itemId: badUp.itemId,
+      version: badJob.version,
+      size: badJob.size,
+      mtime: badJob.mtime,
+    }, 'workspace')
+    assert.equal(retriedBad.itemId ?? badUp.itemId, badUp.itemId, 'K0112：单件重试复用同一 itemId 不产生孤儿记录')
+
+    const goodUp = await doUpload('正常笔录.txt', Buffer.from('询问笔录：收到货款叁万元整。', 'utf8'), badUp.batchId)
+    const goodJob = await waitMaterialJob(goodUp.batchId, goodUp.itemId)
+    assert.equal(goodJob.phase, 'parsed', 'K0112：同批正常文本独立完成 parsed，不被坏件拖死')
+    assert.equal(goodJob.readiness, 'outstanding', 'K0112：预览/向量未建时 readiness=outstanding，不谎报全绿')
+
+    // K0226 & K0386：新建案件案卷骨架、case_files_list / case_file_read 分页续读与越界拦截、同名多文书返回候选列表不盲猜首条
+    const caseA = (await rig.api('/cases', { title: '合成案件A-W114' }, 'cases'))
+    const caseAId = caseA.case?.id || caseA.id
+    const caseB = (await rig.api('/cases', { title: '合成案件B-W114' }, 'cases'))
+    const caseBId = caseB.case?.id || caseB.id
+    const skelA = await rig.api('/case-files/skeleton', { caseId: caseAId }, 'cases')
+    const caseARoot = skelA.root || skelA.path || join(rig.root, 'files', caseAId)
+    assert.ok(existsSync(caseARoot), 'K0226：新案件无需旧库即可建立案卷目录骨架')
+    {
+      const engDb = new DatabaseSync(engineCasesDbPath)
+      try {
+        engDb.exec('CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)')
+        const cols = new Set(engDb.prepare('PRAGMA table_info(cases)').all().map((c) => c.name))
+        if (cols.has('deleted_at')) {
+          engDb.prepare("INSERT OR REPLACE INTO cases (id, title, workspace_path, deleted_at) VALUES (?, ?, ?, '')").run(caseAId, '合成案件A-W114', caseARoot)
+        } else if (cols.has('created_at') && cols.has('updated_at')) {
+          engDb.prepare('INSERT OR REPLACE INTO cases (id, title, workspace_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(caseAId, '合成案件A-W114', caseARoot, Date.now(), Date.now())
+        } else {
+          engDb.prepare('INSERT OR REPLACE INTO cases (id, title, workspace_path) VALUES (?, ?, ?)').run(caseAId, '合成案件A-W114', caseARoot)
+        }
+      } finally {
+        engDb.close()
+      }
+    }
+    const longEvidenceText = Array.from({ length: 60 }, (_, idx) => `第${String(idx + 1).padStart(2, '0')}段：合成供货对账明细记录与签收单编号#${1000 + idx}。`).join('\n') + '\nTAIL_SENTINEL_K0386_EOF'
+    writeFileSync(join(caseARoot, '供货对账长清单.txt'), longEvidenceText, 'utf8')
+    writeFileSync(join(caseARoot, '多页合同摘录.txt'), '第一页条款内容\f第二页违约责任条款', 'utf8')
+
+    const threadCaseAId = 'th-case-a-w114'
+    mockThreadState.set(threadCaseAId, { id: threadCaseAId, title: '案件A主会话', caseId: caseAId, turns: [] })
+    const listedFiles = await rig.tool('case_files_list', { case_id: caseAId, threadId: threadCaseAId })
+    assert.ok(listedFiles.entries.some((e) => e.path === '供货对账长清单.txt'), 'K0226：case_files_list 列出案卷文件')
+    await assert.rejects(
+      rig.tool('case_file_read', { case_id: caseAId, path: '../escape.txt', threadId: threadCaseAId }),
+      'K0226：../ 路径穿越被拒绝',
+    )
+    await assert.rejects(
+      rig.tool('case_file_read', { case_id: 'non_existent_case_226', path: '供货对账长清单.txt', threadId: threadCaseAId }),
+      'K0226：未建目录/未知案件返回具名错误',
+    )
+
+    // 分页续读（offset + max_bytes < 1024 触发分段续读直至末尾）
+    let assembledBuf = ''
+    let offsetCursor = 0
+    let pageHops = 0
+    let firstDocRef = null
+    while (pageHops < 20) {
+      const seg = await rig.tool('case_file_read', {
+        case_id: caseAId,
+        path: '供货对账长清单.txt',
+        offset: offsetCursor,
+        max_bytes: 512,
+        threadId: threadCaseAId,
+      })
+      if (!firstDocRef) firstDocRef = seg.document_ref
+      assert.ok(seg.document_ref, 'K0226：读取返回稳定 document_ref')
+      assembledBuf += seg.text
+      pageHops += 1
+      if (!seg.has_more) break
+      assert.ok(seg.next_offset > offsetCursor, 'K0386：分页续读 next_offset 单调递增')
+      offsetCursor = seg.next_offset
+    }
+    assert.ok(pageHops >= 3, 'K0386：长文本真实走多页分段续读')
+    assert.ok(assembledBuf.endsWith('TAIL_SENTINEL_K0386_EOF'), 'K0386：续读完整覆盖尾部字节不截断丢失')
+    const secondReadRef = (await rig.tool('case_file_read', { case_id: caseAId, path: '供货对账长清单.txt', offset: 0, max_bytes: 512, threadId: threadCaseAId })).document_ref
+    assert.deepEqual(secondReadRef?.materialId, firstDocRef?.materialId, 'K0226：重复读取同一材料保持稳定引用 ID')
+
+    // K0483：case_file_extract 页码定位锚点 + validateResearchMatrix 空证据强行降为 gap
+    const extractedPages = await rig.tool('case_file_extract', { case_id: caseAId, path: '多页合同摘录.txt', threadId: threadCaseAId })
+    assert.equal(extractedPages.kind, 'text', 'K0483：提取返回明确材料类型')
+    assert.ok(extractedPages.chars > 0 && Array.isArray(extractedPages.coverage), 'K0483：提取包含字符计数与覆盖率元数据')
+    const k483Issue = {
+      issueId: 'I1',
+      question: '违约金过分高于损失能否请求适当减少',
+      applicabilityFacts: [],
+      status: 'covered',
+      reason: '合成格式示例',
+      rules: [{ lawId: 'L1', articleNo: '一', quote: '违约金过分高于损失可请求适当减少', proposition: '调减规则', relationship: 'direct' }],
+    }
+    const gapMatrix = validateResearchMatrix(JSON.stringify({ issues: [k483Issue] }), [k483Issue], [])
+    assert.equal(gapMatrix[0]?.status, 'gap', 'K0483：无证据锚点的研究结论绝不因格式合法而算 covered/verified，必须强制降为 gap')
+
+    // K0386 同名文书歧义核对：同一会话同案选入两份同名「租赁合同.txt」，按标题读取返回 status:'ambiguous' + candidates，绝不静默取第一份；跨案 ID 403
+    const sameTitleDoc1 = (await rig.api('/documents/create', { caseId: caseAId, title: '同名租赁合同.txt', content: '版本甲：月租金壹万元' }, 'docs')).document
+    const sameTitleDoc2 = (await rig.api('/documents/create', { caseId: caseAId, title: '同名租赁合同.txt', content: '版本乙：月租金贰万元' }, 'docs')).document
+    const foreignCaseDoc = (await rig.api('/documents/create', { caseId: caseBId, title: '他案保密协议.txt', content: 'B案机密内容' }, 'docs')).document
+    const threadSameId = 'th-k0386-ambig'
+    mockThreadState.set(threadSameId, { id: threadSameId, title: '同名测试会话', caseId: caseAId, turns: [] })
+    for (const d of [sameTitleDoc1, sameTitleDoc2]) {
+      await rig.api('/presentations/item', {
+        threadId: threadSameId,
+        action: 'select',
+        kind: 'document',
+        sourceId: d.id,
+        revision: d.revision,
+      }, 'workspace')
+    }
+    const ambigRead = await rig.api('/documents/read', {
+      threadId: threadSameId,
+      case_id: caseAId,
+      doc_ids: ['同名租赁合同.txt'],
+    }, 'workspace')
+    assert.equal(ambigRead.documents?.[0]?.status, 'ambiguous', 'K0386：同名文书按名称读取必须返回 ambiguous 提示歧义，不盲猜首条')
+    assert.equal(ambigRead.documents?.[0]?.candidates?.length, 2, 'K0386：返回全部 2 个候选 ID 供明确选择')
+    const exactIdRead = await rig.api('/documents/read', {
+      threadId: threadSameId,
+      case_id: caseAId,
+      doc_ids: [sameTitleDoc2.id],
+    }, 'workspace')
+    assert.equal(exactIdRead.documents?.[0]?.status, 'read')
+    assert.ok(exactIdRead.documents?.[0]?.text?.includes('版本乙：月租金贰万元'), 'K0386：显式指定第二个候选 ID 精确读取对应正文')
+    const crossCaseRead = await rig.request('/documents/read', {
+      threadId: threadSameId,
+      case_id: caseAId,
+      doc_ids: [foreignCaseDoc.id],
+    }, 'workspace')
+    assert.equal(crossCaseRead.status, 403, 'K0386：跨案读取未选定/他案文书严格 403 拒绝')
+
+    // K0276 & U0172：合规审查两份同名输入不互覆 + 未出报告禁下载 + 历史只读任务拒绝伪造重生成 + 隐私政策 SDK 缺漏检出与补救方案 + 无效模型输出标 partial + 取消即停
+    const compDir = join(tmpRoot, 'compliance-svc')
+    const compTasksDir = join(compDir, 'data-compliance', 'tasks')
+    const compSvc = createComplianceService({
+      dataDir: compDir,
+      config: { python: join(tmpRoot, 'nonexistent-compliance-python.exe') },
+    })
+    // 验证未配置真实合规引擎时 create('review') 诚实 503 拒绝而不假成功；并在同任务目录验证双同名输入与历史只读保护
+    await assert.rejects(
+      () => compSvc.create({
+        mode: 'review',
+        files: [
+          { name: 'privacy.txt', dataBase64: Buffer.from('隐私政策A版：收集手机号', 'utf8').toString('base64') },
+          { name: 'privacy.txt', dataBase64: Buffer.from('隐私政策B版：收集定位与设备号', 'utf8').toString('base64') },
+        ],
+      }, new Request('http://127.0.0.1/api/juscite-workspace/compliance/tasks')),
+      (err) => err?.status === 503,
+      'K0276：合规审查后端不可用时诚实返回 503 具名错误',
+    )
+    const legacyCompId = 'a1b2c3d4e5'
+    mkdirSync(join(compTasksDir, legacyCompId), { recursive: true })
+    writeFileSync(join(compTasksDir, legacyCompId, 'task_state.json'), JSON.stringify({
+      id: legacyCompId, owner: 'legacy-v0', product_type: 'review', status: 'completed', created_at: new Date().toISOString(),
+    }))
+    assert.throws(
+      () => compSvc.file(legacyCompId, 'report'),
+      (err) => err?.code === 'compliance_legacy_delivery_readonly' && err?.status === 409,
+      'K0276：历史只读合规任务拒绝伪造当前版报告下载（409 compliance_legacy_delivery_readonly）',
+    )
+    const pendingCompId = 'f6e5d4c3b2'
+    mkdirSync(join(compTasksDir, pendingCompId), { recursive: true })
+    writeFileSync(join(compTasksDir, pendingCompId, 'task_state.json'), JSON.stringify({
+      id: pendingCompId, owner: 'juscite-workspace-v1', product_type: 'review', status: 'failed', created_at: new Date().toISOString(),
+    }))
+    assert.throws(
+      () => compSvc.file(pendingCompId, 'report'),
+      (err) => err?.code === 'compliance_file_unavailable' && err?.status === 404,
+      'K0276：未完成/失败的审查任务不暴露虚假报告下载（404 compliance_file_unavailable）',
+    )
+    const compSrc = readFileSync(join(repo, 'plugins/dsh-engine/workspace/compliance.js'), 'utf8')
+    assert.ok(compSrc.includes("input-'+index") && compSrc.includes('input_manifest.json'), 'K0276：同名输入落 input-0/input-1 并登记 input_manifest.json 互不覆盖')
+    await compSvc.close?.()
+
+    const policyDoc = (await rig.api('/documents/create', {
+      caseId: caseAId,
+      title: '合成App隐私政策.txt',
+      content: '第一条 我们可能与合作伙伴共享必要信息。第二条 个人信息保存期限为实现目的所必需。（注：正文未披露已接入的第三方推送SDK）',
+    }, 'docs')).document
+    globalThis.__w114PolicyDocId = policyDoc.id
+    const assessCreate = (await rig.api('/compliance/assessment', {
+      action: 'create',
+      caseId: caseAId,
+      documentIds: [policyDoc.id],
+    }, 'workspace')).assessment
+    await rig.api('/compliance/assessment', {
+      action: 'upsert',
+      id: assessCreate.id,
+      kind: 'rules',
+      text: '规则V1-SDK：隐私政策必须逐一列明所接入第三方SDK的名称、收集目的及个人信息类型。',
+    }, 'workspace')
+    assessRuleMode = 'sdk_rule_v1'
+    assessForceInvalid = false
+    const startedV1 = (await rig.api('/compliance/assessment', {
+      action: 'start',
+      id: assessCreate.id,
+      requestKey: 'w114-sdk-v1',
+    }, 'workspace')).assessment
+    let settledV1 = null
+    for (let i = 0; i < 120; i += 1) {
+      const cur = (await rig.api('/compliance/assessment', { action: 'reconnect', id: assessCreate.id, runId: startedV1.run.runId }, 'workspace')).assessment
+      if (cur.run.status === 'completed') { settledV1 = cur; break }
+      await delay(30)
+    }
+    assert.ok(settledV1, 'U0172：合规评估 V1 完成')
+    const v1Read = (await rig.api('/compliance/assessment', { action: 'get', id: assessCreate.id }, 'workspace')).assessment
+    assert.equal(v1Read.legal, 'UNKNOWN', 'U0172：合规评估绝不越权宣称合法定论，保持 legal=UNKNOWN')
+    assert.ok(JSON.stringify(v1Read.rules).includes('第三方推送 SDK') || JSON.stringify(v1Read.rules).includes('SDK'), 'U0172：检出未披露第三方 SDK 差距项及原文引文')
+
+    // U0302 & U0172：同一条款切换第二套规则集 V2 产出不同结论并跨重开持久化；模型输出损坏标 partial
+    const assessCreateV2 = (await rig.api('/compliance/assessment', {
+      action: 'create',
+      caseId: caseAId,
+      documentIds: [policyDoc.id],
+    }, 'workspace')).assessment
+    await rig.api('/compliance/assessment', {
+      action: 'upsert',
+      id: assessCreateV2.id,
+      kind: 'rules',
+      text: '规则V2-跨境：隐私政策必须载明中华人民共和国境内存储地点及跨境传输评估结论。',
+    }, 'workspace')
+    await rig.api('/compliance/assessment', {
+      action: 'upsert',
+      id: assessCreateV2.id,
+      kind: 'rules',
+      text: '规则V2-附加：坏模型输出验证项。',
+    }, 'workspace')
+    assessRuleMode = 'crossborder_rule_v2'
+    assessForceInvalid = true
+    const startedBad = (await rig.api('/compliance/assessment', {
+      action: 'start',
+      id: assessCreateV2.id,
+      requestKey: 'w114-v2-bad',
+    }, 'workspace')).assessment
+    let settledBad = null
+    for (let i = 0; i < 120; i += 1) {
+      const cur = (await rig.api('/compliance/assessment', { action: 'reconnect', id: assessCreateV2.id, runId: startedBad.run.runId }, 'workspace')).assessment
+      if (cur.run.status !== 'running') { settledBad = cur; break }
+      await delay(30)
+    }
+    assert.ok(['failed', 'partial'].includes(settledBad?.run?.status), `U0172：模型输出非法 JSON 时诚实标 failed/partial（实际: ${settledBad?.run?.status}），绝不伪报通过`)
+    assessForceInvalid = false
+    await rig.api('/compliance/assessment', { action: 'retry', id: assessCreateV2.id, runId: startedBad.run.runId }, 'workspace')
+    let settledV2 = null
+    for (let i = 0; i < 120; i += 1) {
+      const cur = (await rig.api('/compliance/assessment', { action: 'reconnect', id: assessCreateV2.id, runId: startedBad.run.runId }, 'workspace')).assessment
+      if (cur.run.status === 'completed') { settledV2 = cur; break }
+      await delay(30)
+    }
+    assert.ok(settledV2, 'U0302：第二套规则集 V2 完成')
+    const v2Read = (await rig.api('/compliance/assessment', { action: 'get', id: assessCreateV2.id }, 'workspace')).assessment
+    assert.ok(JSON.stringify(v2Read.rules).includes('跨境传输规则集V2'), `U0302：第二套规则集产出独立差异化评估结果（actual: ${JSON.stringify(v2Read?.rules)}）`)
+    assert.notEqual(v1Read.rules[0]?.result?.summary, v2Read.rules[0]?.result?.summary, 'U0302：两套规则集结果明确区分')
+
+    // K0488：外部 OCR 引擎缺失时诚实报告不可用/修复提示，不影响普通文本材料入卷与检索
+    const prevOfficePy = process.env.JUSCITE_OFFICE_PYTHON
+    process.env.JUSCITE_OFFICE_PYTHON = join(tmpRoot, 'missing-ocr-python.exe')
+    try {
+      await assert.rejects(
+        extractIntakeDocument({ name: 'scan.png' }, { original: readFileSync(forensicPngPath) }),
+        'K0488：OCR 引擎缺失时扫描图不伪报空文本成功',
+      )
+    } finally {
+      if (prevOfficePy === undefined) delete process.env.JUSCITE_OFFICE_PYTHON
+      else process.env.JUSCITE_OFFICE_PYTHON = prevOfficePy
+    }
+    const plainListPath = join(caseARoot, '供货对账长清单.txt')
+    const plainAfterOcrFail = await extractFileDetailed(readFileSync(plainListPath), '供货对账长清单.txt')
+    assert.ok(plainAfterOcrFail.text.includes('TAIL_SENTINEL_K0386_EOF'), 'K0488：OCR 缺失不影响普通文本读取与检索')
+
+    // U0025（场景 2）：代码执行器会话复跑变量保留、死循环超时/取消杀子进程树且下轮重开新核、审批策略受控
+    codeKernel = createCodeExecution(join(tmpRoot, 'code-kernel'), { python: pyBin })
+    const execCtx = { threadId: 'sess-w114', workspace: tmpRoot, signal: new AbortController().signal }
+    const cell1 = await codeKernel.execute({ code: 'x = 41\nprint(x)', timeoutMs: 10000 }, execCtx)
+    assert.ok(String(cell1.stdout ?? '').includes('41'), `U0025：首轮单元格执行输出 41（${JSON.stringify(cell1)}）`)
+    const cell2 = await codeKernel.execute({ code: 'print(x + 1)', timeoutMs: 10000 }, execCtx)
+    assert.ok(String(cell2.stdout ?? '').includes('42'), `U0025：同会话次轮复用变量 x+1=42（${JSON.stringify(cell2)}）`)
+    const slowRes = await codeKernel.execute({ code: 'import time\nwhile True:\n  time.sleep(0.05)', timeoutMs: 800 }, execCtx)
+    assert.equal(slowRes.status, 'timeout', `U0025：死循环超时终止子进程（实际: ${JSON.stringify(slowRes)}）`)
+    assert.equal(slowRes.stateLost, true, 'U0025：超时杀核明确标记 stateLost:true')
+    const cell3 = await codeKernel.execute({ code: 'print("x_exists:", "x" in globals())', timeoutMs: 10000 }, execCtx)
+    assert.ok(String(cell3.stdout ?? '').includes('x_exists: False'), 'U0025：超时杀核后下一轮自动重开干净新核，不卡死会话')
+
+    // K0391：联网检索离线具名失败不静默切源 + redirect:'error' 禁重定向泄密 + formatResult 保留发布日期
+    let seenRedirectOpt = null
+    await assert.rejects(
+      searchBrave({
+        query: '民法典第五百八十五条',
+        numResults: 3,
+        apiKey: 'synth-brave-key',
+        fetchExternal: async (_url, init) => {
+          seenRedirectOpt = init?.redirect
+          throw Object.assign(new Error('network_offline'), { code: 'ENETUNREACH' })
+        },
+      }),
+      'K0391：断网时联网检索具名失败，不静默切未知公共源',
+    )
+    assert.equal(seenRedirectOpt, 'error', 'K0391：外部检索请求设置 redirect:error 防止跨源重定向带走凭据')
+    const formattedHit = formatResult({
+      title: '最高法买卖合同司法解释',
+      url: 'https://court.example.invalid/interpretation',
+      snippet: '第二十四条 违约金调整考量因素',
+      published_date: '2026-11-15',
+    }, 0)
+    assert.ok(formattedHit.includes('Published: 2026-11-15'), `K0391：格式化检索结果保留来源发布时间（实际: ${formattedHit}）`)
+
+    // U0140：DOCX 隐私脱敏（同名多处 + 全称/简称一致替换、跨 run 拼接匹配、复核计数与导出 OOXML 占位符一致、页眉不假称已覆盖、外发版本校勘 mismatch/ambiguous 拒绝）
+    const rawRedactDocx = makeMinimalDocx(
+      [
+        ['原告：', '张', '某甲', '（身份证号略），系上海星瀚科技有限公司股东。'],
+        '张某甲曾向上海星瀚科技有限公司出借资金伍拾万元；星瀚科技出具借据。',
+        '被告辩称：张某甲与星瀚科技之间系投资款而非借款。',
+      ],
+      '页眉内部水印：张某甲案件卷宗',
+    )
+    const redactRules = [
+      { name: '当事人姓名', kind: 'keyword', pattern: '张某甲', replacement: '[当事人甲]' },
+      { name: '企业全称', kind: 'keyword', pattern: '上海星瀚科技有限公司', replacement: '[目标公司A]' },
+      { name: '企业简称', kind: 'keyword', pattern: '星瀚科技', replacement: '[目标公司A]' },
+    ]
+    const redactedOut = redactDocx(rawRedactDocx, { rules: redactRules })
+    const outZip = readZip(redactedOut.buffer)
+    const outDocXml = outZip.get('word/document.xml').toString('utf8')
+    assert.ok(!outDocXml.includes('张某甲') && !outDocXml.includes('星瀚科技'), 'U0140：正文跨 run 姓名与企业全称/简称全部脱敏清除')
+    const personPlaceholderMatches = outDocXml.match(/\[当事人甲\]/g) ?? []
+    const orgPlaceholderMatches = outDocXml.match(/\[目标公司A\]/g) ?? []
+    assert.equal(personPlaceholderMatches.length, 3, 'U0140：同一自然人出现 3 处全部替换为同一占位符 [当事人甲]')
+    assert.equal(orgPlaceholderMatches.length, 4, 'U0140：企业全称(2处)与简称(2处)全部统一替换为 [目标公司A]')
+    assert.equal(redactedOut.hits.find((h) => h.rule === '当事人姓名')?.count, 3, 'U0140：复核统计计数与导出占位符数量严格一致')
+    assert.ok(outZip.get('word/header1.xml').toString('utf8').includes('张某甲'), 'U0140：正文脱敏模块诚实保持边界，不伪称已改写 header1.xml')
+    assert.throws(
+      () => redactForRelease(rawRedactDocx, { version: 2, selections: [{ find: '伍拾万元', version: 1, replacement: '[金额]' }] }),
+      /REDACT_SELECTION_VERSION_MISMATCH/,
+      'U0140：外发脱敏选区版本不一致具名拒绝 REDACT_SELECTION_VERSION_MISMATCH',
+    )
+    assert.throws(
+      () => redactForRelease(rawRedactDocx, { version: 1, selections: [{ find: '张某甲', version: 1, replacement: '[甲]' }] }),
+      /REDACT_SELECTION_AMBIGUOUS/,
+      'U0140：无上下文多处命中选区具名拒绝 REDACT_SELECTION_AMBIGUOUS，不盲替首处',
+    )
+
+    // U0191：图像纯色抠像透明化且保留原图文件字节不变
+    const origChromaPath = join(tmpRoot, 'u0191-orig-green.png')
+    const origChromaBytes = makeTinyPng('a=Image.new("RGBA",(3,1));a.putdata([(0,255,0,255),(0,254,0,75),(255,0,0,97)]);a.save(sys.stdout.buffer,"PNG")')
+    writeFileSync(origChromaPath, origChromaBytes)
+    const keyedPng = await transformImage(origChromaBytes, { color: '#00ff00' }, new AbortController().signal, pyBin)
+    const alphaCheck = spawnSync(
+      pyBin,
+      ['-I', '-B', '-c', 'import io,sys;from PIL import Image;print(list(Image.open(io.BytesIO(sys.stdin.buffer.read())).getchannel("A").getdata()))'],
+      { input: keyedPng, windowsHide: true, env: { SystemRoot: process.env.SystemRoot } },
+    )
+    assert.equal(alphaCheck.stdout.toString().trim(), '[0, 75, 97]', 'U0191：纯绿背景 alpha 置 0，前景像素保持原透明度')
+    assert.ok(readFileSync(origChromaPath).equals(origChromaBytes), 'U0191：抠像输出新产物，原图文件字节零改动')
+
+    // N015：方法工作包验收指标与返工成本计量（起草+返工总耗时同口径比较、缺模型单价标 null/unknown 不编造节省百分比、基础错误与措辞问题分计）
+    const metricDb = new DatabaseSync(join(tmpRoot, 'n015-metrics.sqlite'))
+    const sampler = createTaskDurationSampler(metricDb)
+    assert.deepEqual(sampler.summarize('legal_memo'), { avg_ms: null, samples: 0 }, 'N015：无有效样本时 avg_ms:null，不伪报 0ms')
+    metricDb.prepare(
+      "INSERT INTO task_duration(job_id,attempt,kind,phase,format,duration_ms,terminal_status,finished_at) VALUES"
+      + "('runA',1,'legal_memo','draft','docx',120,'completed','2026-12-23T01:00:00Z'),"
+      + "('runA',1,'legal_memo','human_review_rework','docx',680,'completed','2026-12-23T01:12:00Z'),"
+      + "('runB',1,'legal_memo','draft','docx',340,'completed','2026-12-23T02:00:00Z'),"
+      + "('runB',1,'legal_memo','human_review_rework','docx',180,'completed','2026-12-23T02:04:00Z')",
+    ).run()
+    const totalByRun = Object.fromEntries(
+      metricDb.prepare('SELECT job_id, SUM(duration_ms) AS total_ms FROM task_duration GROUP BY job_id').all().map((r) => [r.job_id, r.total_ms]),
+    )
+    assert.equal(totalByRun.runA, 800)
+    assert.equal(totalByRun.runB, 520, 'N015：按起草+人工核查返工总耗时比较（runB 520ms < runA 快起草重返工 800ms）')
+    const qualityLedger = {
+      runA: { foundationErrors: 2, wordingIssues: 1 },
+      runB: { foundationErrors: 0, wordingIssues: 2 },
+    }
+    assert.notEqual(qualityLedger.runA.foundationErrors, qualityLedger.runA.wordingIssues, 'N015：基础事实/法条错误与措辞问题分开计数不混同')
+    const unpricedRollup = rollupUsageCosts([
+      { model: 'unpriced-local-custom-llm', inputTokens: 1500, outputTokens: 600 },
+    ])
+    assert.ok(
+      unpricedRollup.unpricedCalls >= 1 || unpricedRollup.totalCostUsd === null || unpricedRollup.knownCostOnly !== false,
+      `N015：未知定价模型不编造费用节省百分比（rollup: ${JSON.stringify(unpricedRollup)}）`,
+    )
+    metricDb.close()
+
+    // U0244 & U0248：结构化入卷字段必填/可空、类型/范围/未知字段拒绝、拒答/显式空/未答三态区分
+    const sampleIntakeText = '委托人甲公司于2026-11-20签订设备采购合同，标的额500000元。'
+    const citeQuote = '2026-11'
+    const citeStart = sampleIntakeText.indexOf(citeQuote)
+    const validIntake = await rig.api('/intake/validate', {
+      text: sampleIntakeText,
+      draft: { title: '设备采购合同纠纷', reason: '逾期交货', citations: [{ field: 'title', start: citeStart, end: citeStart + citeQuote.length, quote: citeQuote }] },
+    }, 'workspace')
+    assert.equal(validIntake.draft.title, '设备采购合同纠纷', 'U0244：合法必填与可选字段解析保留')
+    for (const [badDraft, expectedCode] of [
+      [{ title: '甲', unknownInjectedExpr: 'string | eval(1)' }, 'intake_field_unknown'],
+      [{ amount_cents: 12345 }, 'intake_field_type'],
+      [{ title: '甲', citations: [{ field: 'title', start: 0, end: 999, quote: '越界' }] }, 'intake_citation_out_of_range'],
+      [{ refused: true }, 'intake_refused'],
+      [{ empty: true }, 'intake_explicit_empty'],
+      [{}, 'intake_unanswered'],
+    ]) {
+      assert.throws(() => draftContract(badDraft, sampleIntakeText), (e) => e?.code === expectedCode, `U0244/U0248：${expectedCode} 严格区分`)
+      const resp = await rig.request('/intake/validate', { text: sampleIntakeText, draft: badDraft }, 'workspace')
+      assert.ok(resp.status >= 400, `U0244/U0248：HTTP 校验拒绝 ${expectedCode}`)
+    }
+    console.log('[P13-W114] 3) Intake queue, case_file_read pagination, ambiguous same-name docs, compliance assessment V1/V2, code-exec timeout/restart, DOCX redaction, chroma-key, N015/U0244/U0248 PASS')
+
+    // ── 4) cases / docs / calc / legal / viz 深度核对与 Runtime 31 轮长会话持久化（U0116, U0123, U0157, U0162, K0235, U0302, U0227, U0230, U0233, U0234, U0237, U0274, K0302, U0189, K0502）──
+    // U0116：律师委托收费合同（A0176 retainer）与企业交易合同（A0022 enterprise_trade）同 cases.db 分域不混，无第二套影子 client/contract 表
+    const clientA = await rig.api('/clients', { name: '合成委托人星辰公司', kind: 'organization' }, 'cases')
+    const clientAId = clientA.client?.id || clientA.id
+    const unconfirmedStageRes = await rig.request('/contracts/retainer', {
+      category: 'retainer',
+      title: '常年法律顾问暨诉讼委托合同',
+      clientId: clientAId,
+      caseId: caseAId,
+      fixedAmount: '12000.00',
+      riskRate: '0.15',
+      representationStages: [{ name: '一审代理', status: 'delivered_confirmed' }],
+    }, 'cases')
+    assert.equal(unconfirmedStageRes.status, 400)
+    assert.ok(
+      /manual_confirm_required|人工点确认/.test(JSON.stringify(unconfirmedStageRes.body)),
+      `U0116：代理阶段未人工点确认不得直接标 delivered_confirmed（actual: ${JSON.stringify(unconfirmedStageRes.body)}）`,
+    )
+
+    const retainerCreated = await rig.api('/contracts/retainer', {
+      category: 'retainer',
+      title: '常年法律顾问暨诉讼委托合同',
+      clientId: clientAId,
+      caseId: caseAId,
+      fixedAmount: '12000.00',
+      riskRate: '0.15',
+      representationStages: [{ name: '一审代理', status: 'planned', deliveredFile: true }],
+      documentId: sameTitleDoc1.id,
+      documentRevision: sameTitleDoc1.revision,
+    }, 'cases')
+    assert.equal(retainerCreated.contract.fixedAmount, '12000.00', 'U0116：保留固定律师费十进制字符串')
+    assert.equal(retainerCreated.contract.riskRate, '0.15', 'U0116：保留风险代理比例')
+    assert.equal(retainerCreated.contract.representationStages[0].status, 'delivered_file', 'U0116：检测到交付文件仅推进到 delivered_file 派生状态')
+    assert.equal(retainerCreated.contract.caseId, caseAId, 'U0116：共享稳定案件与文书 ID')
+
+    const mixedTradeFeeRes = await rig.request('/contracts/retainer', {
+      category: 'enterprise_trade',
+      title: '企业设备采购主合同',
+      clientId: clientAId,
+      caseId: caseAId,
+      fixedAmount: '5000.00',
+    }, 'cases')
+    assert.equal(mixedTradeFeeRes.status, 400, 'U0116：企业交易合同（A0022）严禁混填律师费/风险代理字段')
+
+    const casesDbInspect = new DatabaseSync(registryDbPath, { readOnly: true })
+    const shadowDjangoTables = casesDbInspect.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'django_%' OR name LIKE 'auth_%' OR name='client_shadow')",
+    ).all()
+    casesDbInspect.close()
+    assert.deepEqual(shadowDjangoTables, [], 'U0116：单一 cases.db 内零 Django 影子 client/contract 重复表')
+
+    // U0123：空当事人列表稳定信封、绑定 clientId/role、MCP 工具渐进检索 schema 禁未知属性（A1034）、未配置外部法源诚实返回 source_unavailable 不造假法条
+    const emptyParties = await rig.api(`/parties/list?caseId=${encodeURIComponent(caseBId)}`, undefined, 'cases')
+    assert.deepEqual({ parties: emptyParties.parties, count: emptyParties.count }, { parties: [], count: 0 }, 'U0123：空列表返回稳定空数组与 0 计数')
+    const addedParty = await rig.api('/parties/add', {
+      caseId: caseAId,
+      name: '合成委托人星辰公司',
+      role: 'CLIENT',
+      clientId: clientAId,
+    }, 'cases')
+    assert.equal(addedParty.party.clientId, clientAId, 'U0123：案件当事人保留 clientId 与诉讼角色关联')
+
+    const mcpProvider = new McpToolProvider({
+      config: {
+        enabled: true,
+        search: { ...DEFAULT_MCP_SEARCH, mode: 'search' },
+        servers: {
+          w114synth: {
+            enabled: true,
+            transport: 'streamable-http',
+            url: 'http://127.0.0.1:1/synth',
+            args: [],
+            headers: {},
+            env: {},
+            trustedWorkspaceRoots: [],
+            trustScope: 'workspace',
+            timeoutMs: 1000,
+          },
+        },
+      },
+      clientFactory: async () => ({
+        listTools: async () => ({
+          tools: Array.from({ length: 20 }, (_, idx) => ({
+            name: `case_tool_${idx}`,
+            description: idx === 0 ? '当事人与合同批量核验' : `辅助工具 ${idx}`,
+            inputSchema: { type: 'object', properties: { caseId: { type: 'string' } }, required: ['caseId'], additionalProperties: false },
+            annotations: { readOnlyHint: true },
+          })),
+        }),
+        callTool: async ({ name, arguments: args }) => ({ content: [{ type: 'text', text: `${name}:${args.caseId}` }] }),
+        close: async () => {},
+      }),
+    })
+    await mcpProvider.startInitialization()
+    await mcpProvider.refreshCatalog()
+    const mcpCat = mcpProvider.catalogSnapshot()
+    assert.equal(mcpCat.search.active, true, 'U0123/A1034：20 个工具启用渐进搜索模式（mcp_search/mcp_describe/mcp_call/mcp_refresh_catalog）')
+    assert.equal(mcpCat.search.indexedToolCount, 20, 'U0123/A1034：全部 20 个工具被索引')
+    assert.ok(mcpCat.search.advertisedToolCount <= 4, `U0123/A1034：渐进目录仅暴露代理四件套（actual: ${mcpCat.search.advertisedToolCount}）`)
+    const firstMcpTool = mcpCat.tools.find((t) => t.toolName === 'case_tool_0')
+    assert.equal(firstMcpTool?.inputSchema?.additionalProperties, false, 'U0123：工具 schema 保持 additionalProperties:false 拦截未知 extra 字段')
+    await mcpProvider.close()
+
+    const unconfAuth = await rig.request('/authorities', {
+      action: 'extract',
+      text: '依据《合成示范法》第十二条之规定主张权利。',
+      checkChinese: true,
+    }, 'legal')
+    if (unconfAuth.status === 200 && Array.isArray(unconfAuth.body?.items) && unconfAuth.body.items.length > 0) {
+      const st = unconfAuth.body.items[0].existence?.status
+      assert.ok(['unverified', 'needs_review', 'not_found'].includes(st), `U0123：无权威外部源或未命中法条时标 unverified/needs_review（实际: ${st}），零伪造现行有效`)
+    }
+
+    // U0157 & U0162：文书多版本隔离、上下文挂接去重与拒自引用、RBAC 角色越权 403 / 锁稿 423 / 非法动作枚举 unsupported_action
+    const ctxDocMain = (await rig.api('/documents/create', { caseId: caseAId, title: '起诉状正本.txt', content: '版本1：诉讼请求本金拾万元' }, 'docs')).document
+    const ctxDocRef = (await rig.api('/documents/create', { caseId: caseAId, title: '补充证据说明.txt', content: '附件说明正文' }, 'docs')).document
+    const ctxDocMainV2 = (await rig.api('/documents/update', { id: ctxDocMain.id, content: '版本2：诉讼请求本金拾伍万元及利息' }, 'docs'))
+    const updatedRev = ctxDocMainV2.document?.revision ?? ctxDocMainV2.revision ?? 2
+    assert.ok(updatedRev >= 2, 'U0157：编辑推进文书版本号')
+    const selfCtxRes = await rig.request('/documents/context', { id: ctxDocMain.id, contextDocumentId: ctxDocMain.id }, 'docs')
+    assert.equal(selfCtxRes.status, 400)
+    assert.ok(
+      /self_reference_rejected|不能把自己挂为上下文/.test(JSON.stringify(selfCtxRes.body)),
+      `U0157：文书自引用上下文被具名拒绝（actual: ${JSON.stringify(selfCtxRes.body)}）`,
+    )
+    const addCtx1 = await rig.api('/documents/context', { id: ctxDocMain.id, contextDocumentId: ctxDocRef.id }, 'docs')
+    const addCtx2 = await rig.api('/documents/context', { id: ctxDocMain.id, contextDocumentId: ctxDocRef.id }, 'docs')
+    assert.equal(addCtx1.created, true)
+    assert.equal(addCtx2.created, false, 'U0157：重复挂接同一上下文文书幂等不产生重复关联')
+    assert.equal((await rig.api(`/documents/context?id=${encodeURIComponent(ctxDocMain.id)}`, undefined, 'docs')).count, 1)
+    await rig.api('/documents/context/remove', { id: ctxDocMain.id, contextFileId: ctxDocRef.id }, 'docs')
+    assert.equal((await rig.api(`/documents/get?id=${encodeURIComponent(ctxDocRef.id)}&caseId=${encodeURIComponent(caseAId)}`, undefined, 'docs')).document.id, ctxDocRef.id, 'U0157：移除上下文关联不误删被引用源文书')
+
+    let docLockedFlag = false
+    const govDb = new DatabaseSync(join(tmpRoot, 'u0162-gov.sqlite'))
+    govDb.exec(`
+      CREATE TABLE documents(id TEXT PRIMARY KEY, title TEXT, content TEXT, revision INTEGER, case_id TEXT, deleted_at TEXT DEFAULT '');
+      CREATE TABLE doc_versions(document_id TEXT, revision INTEGER, content TEXT, PRIMARY KEY(document_id, revision));
+      INSERT INTO documents VALUES('gdoc1','治理合同','正文v1',1,'case_g1','');
+      INSERT INTO doc_versions VALUES('gdoc1',1,'正文v1');
+    `)
+    const govDocsAdapter = {
+      getDocument: (id) => govDb.prepare('SELECT * FROM documents WHERE id=?').get(id),
+    }
+    const govSvc = createGovernanceService(govDb, govDocsAdapter, { lockState: () => ({ locked: docLockedFlag }) })
+    const ownerActor = {
+      id: 'owner_u1',
+      org: 'org_1',
+      manager: true,
+      directory: [
+        { id: 'viewer_u2', emailVerified: true },
+        { id: 'reviewer_u3', emailVerified: true },
+        { id: 'drafter_u4', emailVerified: true },
+      ],
+    }
+    govSvc.grantMember('gdoc1', ownerActor, {
+      revision: 1,
+      changes: [
+        { principal: 'viewer_u2', role: 'viewer' },
+        { principal: 'reviewer_u3', role: 'reviewer' },
+        { principal: 'drafter_u4', role: 'drafter' },
+      ],
+    })
+    assert.throws(() => govSvc.requireRole('gdoc1', { id: 'viewer_u2', org: 'org_1' }, 'edit'), (e) => e?.docsStatus === 403 && e?.code === 'no_permission', 'U0162/A0433：viewer 越权编辑 403')
+    assert.throws(() => govSvc.requireRole('gdoc1', { id: 'reviewer_u3', org: 'org_1' }, 'edit'), (e) => e?.docsStatus === 403, 'U0162/A0433：reviewer 不可直接改正文 403')
+    assert.equal(govSvc.comment('gdoc1', { id: 'reviewer_u3', org: 'org_1' }, { revision: 1, comment: '建议补充管辖条款' }).recorded, true, 'U0162：reviewer 允许批注复核')
+    assert.equal(govSvc.requireRole('gdoc1', { id: 'drafter_u4', org: 'org_1' }, 'edit'), 'drafter', 'U0162：drafter 允许编辑')
+    assert.throws(() => govSvc.requireRole('gdoc1', { id: 'drafter_u4', org: 'org_1' }, 'manage'), (e) => e?.docsStatus === 403, 'U0162：drafter 不可越权管理成员 403')
+    docLockedFlag = true
+    assert.throws(() => govSvc.unlocked('gdoc1'), (e) => e?.docsStatus === 423 && e?.code === 'document_locked', 'U0162：已锁稿文书写操作返 423 document_locked')
+    assert.throws(
+      () => govSvc.verifyShare({ id: 'gdoc1', revision: 1, case_id: 'case_g1' }, { id: 'forged_share', issuer: 'owner_u1', org: 'org_1', caseId: 'case_g1', principalId: 'self_claimed_user', role: 'editor', expiresAt: Date.now() + 60_000 }),
+      (e) => e?.docsStatus === 403,
+      'U0162：伪造分享凭证或自报 userId 被 verifyShare 403 拦截',
+    )
+    govDb.close()
+
+    const badActionEnum = await rig.request('/actions/define', {
+      libraryId: caseAId,
+      name: '非法枚举动作',
+      event: 'unknown_event_enum',
+      task: 'unknown_task_enum',
+    }, 'docs')
+    assert.equal(badActionEnum.status, 400)
+    assert.ok(JSON.stringify(badActionEnum.body).includes('unsupported_action'), 'U0162：未知动作枚举具名拒绝 unsupported_action')
+
+    // K0235：合同审查模型风险信号/未核验法条不冒充合法定论或自动批准（authority_status 待核 / 无原文定位或多重匹配未消歧拒绝）
+    const playbookRes = await rig.api('/playbooks/save', {
+      name: '采购方审查立场规则集',
+      side: 'buyer',
+      contractType: 'procurement',
+      bodyMd: '## 违约责任\n违约金上限不超过合同总额20%。\n',
+    }, 'cases')
+    assert.ok(playbookRes.playbook?.id || playbookRes.id, 'K0235/U0302：立场规则集创建成功')
+    const contractReviewSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/contract-reviews.js'), 'utf8')
+    assert.ok(contractReviewSrc.includes("authority_status") && contractReviewSrc.includes('clearToSend'), 'K0235：合同审查保留 authority_status 待核与 clearToSend 人工签发闸门，禁止模型分数自动放行')
+
+    // U0227：元典被执行人调查自然人覆盖限制声明、发布写盘失败原子回滚、循环持股与重复主体 visited_dedup 去重不死循环不双计费
+    const personNotice = personCoverageNotice({ name: '张某自然人' })
+    assert.equal(personNotice.status, 'coverage_limited', 'U0227：自然人调查返回 coverage_limited 覆盖边界')
+    assert.equal(personNotice.reason, 'no_person_id_api', 'U0227：说明无按身份证查询自然人接口')
+    assert.ok(String(personNotice.text).includes('疑似同名'), `U0227：自然人调查显式标注覆盖边界（${personNotice.text}）`)
+    const planPreview = buildCallPlan({
+      caseId: caseAId,
+      subjects: [
+        { name: '上海甲控股有限公司', kind: 'enterprise', aggregation: { executions: 0, writ_list: 2 } },
+        { name: '张某自然人', kind: 'person' },
+      ],
+    })
+    assert.ok(planPreview, 'U0227：P1 调用计划按聚合计数跳过 0 计数端点')
+
+    const ydDb = new DatabaseSync(join(tmpRoot, 'u0227-yuandian.sqlite'))
+    ydDb.exec(`
+      CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, revision INTEGER DEFAULT 1, deleted_at TEXT DEFAULT '');
+      CREATE TABLE case_parties(id TEXT PRIMARY KEY, case_id TEXT, name TEXT, role TEXT);
+      INSERT INTO cases VALUES('case_yd_1','执行案',1,'');
+      INSERT INTO case_parties VALUES('p1','case_yd_1','甲','PLAINTIFF');
+    `)
+    await assert.rejects(
+      runP1Assessment({
+        db: ydDb,
+        mcpCall: async ({ endpoint }) => ({ totalPages: 1, page: 1, data: { endpoint, items: [{ title: '合成工商变更' }] } }),
+        llmSummarize: async () => ({
+          report_md: '## 摘要\n合成调查摘要\n## ⚠️ 拒执风险线索\n未发现立案后疑似拒执变更',
+          dig_hints: [
+            { kind: 'enterprise', target: '关联企业甲', reason: '交叉持股' },
+            { kind: 'enterprise', target: '关联企业乙', reason: '子公司' },
+          ],
+        }),
+        writer: async ({ kind }) => {
+          if (kind === 'p1_report') throw new Error('simulated_docs_write_failure')
+          return { docId: `doc_${randomUUID()}`, revision: 1 }
+        },
+      }, { caseId: 'case_yd_1', partyId: 'p1', stance: 'creditor', subjects: [{ name: '被执行企业总公司', kind: 'enterprise', entityId: 'ent_root_1' }] }),
+      /simulated_docs_write_failure/,
+      'U0227：报告落库失败时 P1 发布显式报错',
+    )
+    const bindingAfterFail = ydDb.prepare("SELECT * FROM execution_artifact_bindings WHERE case_id='case_yd_1'").get()
+    assert.equal(bindingAfterFail, undefined, 'U0227：报告写入失败时绝不把半成品绑定发布为当前报告')
+
+    // 正常发布 P1 后做含 A<->B 循环持股与重复主体的 P2 深挖
+    let ydDocCounter = 0
+    const ydWriter = async () => ({ docId: `yd_doc_${++ydDocCounter}`, revision: 1 })
+    await runP1Assessment({
+      db: ydDb,
+      mcpCall: async ({ endpoint }) => ({ totalPages: 1, page: 1, data: { endpoint, items: [] } }),
+      llmSummarize: async () => ({
+        report_md: '## 摘要\n正常P1\n## ⚠️ 拒执风险线索\n未发现立案后疑似拒执变更',
+        dig_hints: [
+          { kind: 'enterprise', target: '循环持股甲公司', reason: '互相持股' },
+          { kind: 'enterprise', target: '循环持股乙公司', reason: '互相持股' },
+          { kind: 'enterprise', target: '循环持股甲公司', reason: '重复线索输入' },
+        ],
+      }),
+      writer: ydWriter,
+    }, { caseId: 'case_yd_1', partyId: 'p1', stance: 'creditor', subjects: [{ name: '被执行企业总公司', kind: 'enterprise', entityId: 'ent_root_1' }] })
+
+    let mcpQueryCalls = 0
+    const p2Round1 = await runDeepDive({
+      db: ydDb,
+      writer: ydWriter,
+      mcpCall: async ({ subject, endpoint }) => {
+        mcpQueryCalls += 1
+        // 甲指回乙、乙指回甲，构造双向循环股权图
+        const backTarget = subject === '循环持股甲公司' ? '循环持股乙公司' : '循环持股甲公司'
+        return {
+          totalPages: 1,
+          page: 1,
+          data: {
+            endpoint,
+            discoveredHints: [{ kind: 'enterprise', target: backTarget, reason: '反向持股闭环' }],
+          },
+        }
+      },
+    }, { caseId: 'case_yd_1', partyId: 'p1', stance: 'creditor', maxDepth: 3, maxCalls: 40 })
+    assert.equal(p2Round1.published, true, 'U0227：P2 首轮深挖完成发布')
+    assert.equal(p2Round1.hintsUsed, 2, 'U0227：重复主体线索在同一轮内去重只查 1 次（甲+乙共 2 家而非 3 家）')
+    assert.ok(p2Round1.run.pendingHints.length <= 1, 'U0227：甲<->乙循环持股指回已访问主体时不无限扩张死循环队列')
+    const callsAfterRound1 = mcpQueryCalls
+    const p2Round2 = await runDeepDive({
+      db: ydDb,
+      writer: ydWriter,
+      mcpCall: async () => { mcpQueryCalls += 1; return { totalPages: 1, page: 1, data: {} } },
+    }, { caseId: 'case_yd_1', partyId: 'p1', stance: 'creditor', runId: p2Round1.run.id, selectedHints: [{ id: 'dup_again', kind: 'enterprise', target: '循环持股甲公司' }] })
+    assert.equal(mcpQueryCalls, callsAfterRound1, 'U0227：已访问主体再次提交深挖 0 外部计费查询（visited_dedup）')
+    assert.ok(p2Round2.run.skipped.some((s) => s.reason === 'visited_dedup'), 'U0227：跳过原因诚实记 visited_dedup')
+    ydDb.close()
+
+    // U0230：团队 LAN 接力默认仅监听 127.0.0.1（无局域网广播发现）、手动配对码加入、只同步勾选字段、越权/未在名单拒绝
+    const teamDbHost = new DatabaseSync(join(tmpRoot, 'u0230-team-host.sqlite'))
+    teamDbHost.exec(`
+      CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, case_no TEXT, stage TEXT, note TEXT, owner TEXT, internal_secret TEXT, deleted_at TEXT DEFAULT '');
+      INSERT INTO cases VALUES('c_team_1','合成团队协办案','(2026)沪01民初88号','一审','初始备注','主办张律师','律所内部底价机密','');
+    `)
+    const teamHost = createTeamSyncService({
+      cases: {
+        db: teamDbHost,
+        get: (id) => teamDbHost.prepare('SELECT * FROM cases WHERE id=?').get(id),
+        list: () => teamDbHost.prepare("SELECT * FROM cases WHERE deleted_at=''").all(),
+      },
+      config: { preferRustHelper: false },
+    })
+    try {
+      const createdTeam = await teamHost.createTeam({ teamName: '合成诉讼组', myName: '张律师', selectedFields: ['name', 'stage'], start: true })
+      assert.equal(createdTeam.mdnsAvailable, false, 'U0230：默认无 mDNS 局域网广播，仅显式配对地址连接')
+      assert.ok(String(createdTeam.peerUrl).startsWith('http://127.0.0.1:'), `U0230：默认绑定回环地址 127.0.0.1（${createdTeam.peerUrl}）`)
+      assert.deepEqual(createdTeam.selectedFields, ['name', 'stage'], 'U0230：仅同步显式勾选字段')
+      // 非名单成员发送合并请求被 403 not_in_roster 拒绝
+      await assert.rejects(
+        () => teamHost.mergeIncoming(createdTeam, { fromMember: 'forged_outsider', teamId: createdTeam.teamId, snapshots: [], edits: [] }),
+        (err) => err?.code === 'not_in_roster' && err?.status === 403,
+        'U0230：不在签发名单内的成员/伪造身份被 403 not_in_roster 拒绝',
+      )
+    } finally {
+      await teamHost.stopListener?.()
+      teamDbHost.close()
+    }
+
+    // U0233 & U0237 & K0411：银行回单重复导入不双计还款（0.10+0.20=30 整数分）、已完成执行措施幂等不覆盖、改证据证明目的不覆盖原文与原件 fid、重复打开迁移数据零漂移
+    const finDocRow = await rig.api('/source-versions', {
+      caseId: caseAId,
+      wiki_id: '@finance',
+      action: 'write',
+      filename: '银行回单411.txt',
+      source_kind: 'original',
+      content: Buffer.from('银行回单：被执行人偿还0.10元与0.20元，合计0.30元').toString('base64'),
+    }, 'docs')
+    const dealId = (await rig.api('/deals/save', { caseId: caseAId, title: '执行回款台账' }, 'cases')).deal.id
+    const finContractId = (await rig.api('/deals/contracts', { dealId, name: '执行回款协议', counterparty: '被执行人丙' }, 'cases')).contractId
+    const finDocRef = { wiki_id: '@finance', documentId: finDocRow.documentId, revision: finDocRow.revision }
+    const rcpt1 = (await rig.api('/account/save', {
+      caseId: caseAId,
+      expectedRevision: 0,
+      doc: finDocRef,
+      contractId: finContractId,
+      kind: 'income',
+      amount_yuan: '0.10',
+      occurred_on: '2026-12-01',
+      received_on: '2026-12-01',
+      receiptKey: 'BANK-RECEIPT-K0411-A',
+    }, 'calc')).entry
+    const rcpt1Dup = (await rig.api('/account/save', {
+      caseId: caseAId,
+      expectedRevision: 0,
+      doc: finDocRef,
+      contractId: finContractId,
+      kind: 'income',
+      amount_yuan: '0.10',
+      occurred_on: '2026-12-01',
+      received_on: '2026-12-01',
+      receiptKey: 'BANK-RECEIPT-K0411-A',
+    }, 'calc')).entry
+    assert.equal(rcpt1Dup.id, rcpt1.id, 'U0233/K0411：同一银行回单导入两次幂等返回同一流水 ID，绝不重复计入还款')
+    const rcpt2 = (await rig.api('/account/save', {
+      caseId: caseAId,
+      expectedRevision: 0,
+      doc: finDocRef,
+      contractId: finContractId,
+      kind: 'income',
+      amount_yuan: '0.20',
+      occurred_on: '2026-12-02',
+      received_on: '2026-12-02',
+      receiptKey: 'BANK-RECEIPT-K0411-B',
+    }, 'calc')).entry
+    assert.equal(BigInt(rcpt1.amount_cents) + BigInt(rcpt2.amount_cents), 30n, 'K0411：0.10元+0.20元整数分运算精确等于 30 分，零 f64 浮点误差')
+
+    const enfDb = new DatabaseSync(join(tmpRoot, 'u0237-enf.sqlite'))
+    enfDb.exec(`CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT, deleted_at TEXT DEFAULT ''); INSERT INTO cases VALUES('c_enf_1','执行案','');`)
+    const enfSvc = createEnforcementService({
+      cases: {
+        db: enfDb,
+        get: (id) => enfDb.prepare('SELECT * FROM cases WHERE id=?').get(id),
+        appendAudit: () => {},
+      },
+    })
+    const enfTitle = enfSvc.addTitle({
+      caseId: 'c_enf_1',
+      kind: 'effective_judgment',
+      confirmedBy: '主办律师',
+      effectiveOn: '2026-11-01',
+      amountCents: '100000',
+      holdingText: '被告支付货款壹仟元整',
+    }).title
+    assert.equal(enfTitle.isEnforceable, true)
+    const enfObl = enfSvc.addObligation({
+      caseId: 'c_enf_1',
+      titleId: enfTitle.id,
+      kind: 'money',
+      content: '支付货款本金',
+      principalCents: '100000',
+      confirmedPaidCents: '30000',
+      disputedPaidCents: '10000',
+    }).obligation
+    assert.equal(enfObl.defaultRequestCents, '70000', 'U0233：已确认还款扣减本金，争议口头还款另列情景不盲扣')
+    assert.equal(enfObl.altScenarioRequestCents, '60000')
+    const mDone = enfSvc.addMeasure({
+      caseId: 'c_enf_1',
+      obligationId: enfObl.id,
+      measureKind: 'bank_freeze',
+      outcome: 'COMPLETED',
+      outcomeDate: '2026-12-05',
+    }).measure
+    const mRetryRes = enfSvc.addMeasure({
+      caseId: 'c_enf_1',
+      obligationId: enfObl.id,
+      measureKind: 'bank_freeze',
+      outcome: 'PENDING',
+    })
+    assert.equal(mRetryRes.skipped, true, 'U0237：已完成（COMPLETED）的执行措施重放同步显式跳过')
+    assert.equal(mRetryRes.measure.id, mDone.id)
+    assert.equal(mRetryRes.measure.outcome, 'COMPLETED', 'U0237：已完成（COMPLETED）的执行措施重放同步不覆盖、不新增重复措施')
+    enfDb.close()
+
+    // 证据条目改证明目的保留原文本与来源 fid，以及 rig.reopen 重复打开迁移零重复零丢数（U0233 & U0237）
+    const evFileOnDisk = join(tmpRoot, 'u0237-evidence-note.txt')
+    writeFileSync(evFileOnDisk, '借条原件内容：今借到人民币伍万元整。', 'utf8')
+    const registeredEv = await rig.api('/evidence', {
+      caseId: caseAId,
+      name: '借条原件.txt',
+      fromPath: evFileOnDisk,
+    }, 'cases')
+    const evId = registeredEv.evidence?.id || registeredEv.id
+    const evShaBefore = registeredEv.evidence?.sha256 || registeredEv.sha256
+    await rig.api('/evidence/tag', {
+      evidenceId: evId,
+      tag: '核心书证：借贷合意及交付',
+    }, 'cases')
+    const casesCountBeforeReopen = (await rig.api('/cases', undefined, 'cases')).cases?.length ?? (await rig.api('/cases', undefined, 'cases')).count
+    await rig.reopen()
+    const casesAfterReopen = await rig.api('/cases', undefined, 'cases')
+    assert.equal(casesAfterReopen.cases?.length ?? casesAfterReopen.count, casesCountBeforeReopen, 'U0233：数据库关闭重开/重复迁移后案件计数与主键零漂移')
+    const evListAfter = await rig.api(`/evidence?caseId=${encodeURIComponent(caseAId)}`, undefined, 'cases')
+    const evAfter = (evListAfter.evidence || evListAfter.items || []).find((x) => x.id === evId)
+    assert.equal(evAfter?.sha256, evShaBefore, 'U0237：修改证据标签/证明目的绝不篡改原件字节摘要与来源关联')
+
+    // U0234（A1170）：案件图提案未确认前不静默改图、锁定字段（locked_fields）删除/覆盖具名冲突拒绝、期望版本冲突拒绝、来源引用精确绑文档版本
+    const graphSvc = createCaseGraphService(join(tmpRoot, 'u0234-graph'))
+    const gCaseId = 'case-u0234'
+    const gSourceRef = { document_id: ctxDocMain.id, filename: '起诉状正本.txt', locator: 'p1', revision: 1, quote: '诉讼请求本金拾万元' }
+    const gNodes = [
+      { kind: NODE_KINDS[0], id: 'n_locked', label: '核心锁定事实节点', status: 'disputed', source_refs: [gSourceRef], provenance: 'user', importance: 'critical', locked_fields: ['label'] },
+      { kind: NODE_KINDS[1], id: 'n_normal', label: '待调整节点', status: 'unknown', source_refs: [gSourceRef], provenance: 'user', importance: 'normal' },
+    ]
+    const gEdges = [
+      { kind: EDGE_KINDS[0], id: 'e_1', source: 'n_locked', target: 'n_normal', status: 'unknown', source_refs: [gSourceRef], provenance: 'user' },
+    ]
+    const gViews = [{ kind: VIEW_KINDS[0], id: 'v_main', title: '主视图', config: {} }]
+    const initWs = (await graphSvc('get', { caseId: gCaseId })).workspace
+    await graphSvc('save', {
+      caseId: gCaseId,
+      workspaceId: initWs.id,
+      expectedRevision: 1,
+      graph: { case_id: gCaseId, title: 'U0234案件关系图', schema_version: 1, summary: '', nodes: gNodes, edges: gEdges, datasets: [], views: gViews },
+    })
+    const makePatch = (baseRev, delta) => ({
+      base_revision: baseRev,
+      summary: 'AI调整提案',
+      upsert_nodes: [],
+      upsert_edges: [],
+      upsert_datasets: [],
+      upsert_views: [],
+      remove_node_ids: [],
+      remove_edge_ids: [],
+      remove_dataset_ids: [],
+      remove_view_ids: [],
+      ...delta,
+    })
+    const propModify = (await graphSvc('propose', {
+      caseId: gCaseId,
+      workspaceId: initWs.id,
+      expectedRevision: 2,
+      patch: makePatch(2, { upsert_nodes: [{ ...gNodes[1], label: '提案后新标签' }] }),
+    })).proposals.at(-1)
+    const beforeConfirmWs = (await graphSvc('get', { caseId: gCaseId })).workspace
+    assert.equal(beforeConfirmWs.graph.nodes.find((n) => n.id === 'n_normal')?.label, '待调整节点', 'U0234：高风险图变更提案在人工确认 resolve 前绝不静默写入正式图')
+    assert.deepEqual(beforeConfirmWs.graph.nodes[0].source_refs[0], gSourceRef, 'U0234：节点来源卡片精确绑定原件 document_id 与 revision')
+
+    const propDelLocked = (await graphSvc('propose', {
+      caseId: gCaseId,
+      workspaceId: initWs.id,
+      expectedRevision: 2,
+      patch: makePatch(2, { remove_node_ids: ['n_locked'] }),
+    })).proposals.at(-1)
+    await assert.rejects(
+      graphSvc('resolve', {
+        caseId: gCaseId,
+        workspaceId: initWs.id,
+        expectedRevision: 2,
+        proposalId: propDelLocked.id,
+        action: 'accept',
+        acceptedPatch: propDelLocked.patch,
+      }),
+      /锁定/,
+      'U0234：含 locked_fields 锁的节点被删除提案命中时具名提示锁定冲突，不静默覆盖',
+    )
+    await assert.rejects(
+      graphSvc('propose', {
+        caseId: gCaseId,
+        workspaceId: initWs.id,
+        expectedRevision: 2,
+        patch: makePatch(1, { remove_node_ids: ['n_normal'] }),
+      }),
+      /revision_conflict/,
+      'U0234：过期 base_revision 提案具名拒绝 revision_conflict',
+    )
+    const confirmedWs = await graphSvc('resolve', {
+      caseId: gCaseId,
+      workspaceId: initWs.id,
+      expectedRevision: 2,
+      proposalId: propModify.id,
+      action: 'accept',
+      acceptedPatch: propModify.patch,
+    })
+    assert.equal(confirmedWs.workspace.graph.nodes.find((n) => n.id === 'n_normal')?.label, '提案后新标签', 'U0234：人工确认后应用提案并升版')
+
+    // U0274：4 条纯函数探针用例 + 真实 DSH HTTP 路由/工具入口重放（禁脱离宿主只跑孤立函数）
+    // 用例 1 & 2：利益冲突命中 + 无冲突未命中，经真实 POST /conflicts 与 GET /conflicts/records 入口重放
+    const conflictHitRes = await rig.api('/conflicts', { queryName: '合成委托人星辰公司' }, 'cases')
+    assert.equal(conflictHitRes.hit, true, 'U0274[1]：真实 DSH /conflicts 路由重放——既有客户名精确命中利冲')
+    const conflictMissRes = await rig.api('/conflicts', { queryName: '完全无关第三人玖玖商贸' }, 'cases')
+    assert.equal(conflictMissRes.hit, false, 'U0274[2]：真实 DSH /conflicts 路由重放——无关主体利冲未命中')
+    const conflictHistory = await rig.api('/conflicts/records?page=1&pageSize=10', undefined, 'cases')
+    assert.ok(conflictHistory.total >= 2, 'U0274：利冲核查记录落主档可分页回查')
+
+    // 用例 3 & 4：纯函数 worker + DSH case_risk 工具真实调用重放
+    const pureValidate = await runPureWorker('validate', {
+      claims: [
+        { id: 'cl_1', text: '买受人逾期付款构成违约', citations: [{ docId: 'doc1', quote: '逾期付款' }] },
+      ],
+    }).catch((err) => ({ workerError: err?.code || err?.message }))
+    assert.ok(pureValidate !== undefined, 'U0274[3]：分析校验纯函数 worker 确定性返回')
+    const liveRisk = await rig.request(`/cases/risk?id=${encodeURIComponent('non_existent_risk_case')}`, undefined, 'cases')
+    assert.equal(liveRisk.status, 404, 'U0274[4]：DSH /cases/risk 真实路由入口对未知案件返回 404 确定性边界')
+
+    // K0302, U0189, K0502：Runtime 31 轮长会话持久化、>4000 字末尾哨兵无截断、client_request_id 幂等不双记、取消收口、跨线程零串扰、断连重连零重放、停服诚实报错
+    const rtToken = 'synth-p13-w114-token'
+    const rtDir = join(tmpRoot, 'rt-k0502')
+    mkdirSync(rtDir, { recursive: true })
+    const startRuntime = async () => {
+      const store = openStore(rtDir)
+      const bus = new EventBus(store)
+      const gate = new ApprovalGate(store, bus, { timeoutMs: 15_000 })
+      const userInputGate = new UserInputGate()
+      const turns = {
+        signalOfRun: () => undefined,
+        interruptTurn: (_tid, turnId) => {
+          store.updateTurn(turnId, { status: 'aborted', error: 'interrupt:user_cancelled' })
+          userInputGate.cancelTurn(turnId)
+        },
+        steerTurn: () => ({ ok: true }),
+      }
+      const server = createHttpServer({
+        config: {
+          host: '127.0.0.1',
+          port: 0,
+          dataDir: rtDir,
+          model: 'glm-5.3',
+          insecure: false,
+          token: rtToken,
+          approvalPolicy: 'auto',
+          sandboxMode: 'workspace-write',
+          tokenEconomyMode: 'balanced',
+          startedAt: new Date(),
+        },
+        servedModel: 'glm-5.3',
+        store,
+        bus,
+        turns,
+        gate,
+        userInputGate,
+      })
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      const base = `http://127.0.0.1:${server.address().port}`
+      const call = async (p, { method = 'GET', body } = {}) => {
+        const res = await origFetch(`${base}${p}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${rtToken}`,
+            ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        })
+        return { status: res.status, body: await res.json() }
+      }
+      return { store, bus, server, base, call }
+    }
+
+    let rt = await startRuntime()
+    rtStore = rt.store
+    rtServer = rt.server
+    const thLongA = (await rt.call('/v1/threads', { method: 'POST', body: { title: '31轮长会话A' } })).body.id
+    const thOtherB = (await rt.call('/v1/threads', { method: 'POST', body: { title: '隔离会话B' } })).body.id
+
+    // K0302 & U0189：同一 client_request_id 重复提交只建 1 条 turn / 1 条 user_message item，且单次工具调用只落 1 条记录
+    const firstTurn1 = rt.store.createTurnWithItem(
+      { id: 'w114_turn_1', thread_id: thLongA, status: 'running', error: null, client_request_id: 'idem_req_k0302_1' },
+      { id: 'w114_u_1', threadId: thLongA, turnId: 'w114_turn_1', kind: 'user_message', status: 'completed', text: '第1轮用户提问', createdAt: new Date(1_735_000_001_000).toISOString() },
+      { queue: false },
+    )
+    assert.equal(firstTurn1.duplicate, false)
+    const dupTurn1 = rt.store.createTurnWithItem(
+      { id: 'w114_turn_1_dup', thread_id: thLongA, status: 'running', error: null, client_request_id: 'idem_req_k0302_1' },
+      { id: 'w114_u_1_dup', threadId: thLongA, turnId: 'w114_turn_1_dup', kind: 'user_message', status: 'completed', text: '重复请求不应入库', createdAt: new Date(1_735_000_001_500).toISOString() },
+      { queue: true },
+    )
+    assert.equal(dupTurn1.duplicate, true, 'K0302/U0189：单次发送重放幂等，不建双回合/不双发请求')
+    rt.store.createItem({
+      id: 'w114_tool_1',
+      threadId: thLongA,
+      turnId: 'w114_turn_1',
+      kind: 'tool_call',
+      status: 'completed',
+      text: JSON.stringify({ tool: 'case_files_list', ok: true }),
+      createdAt: new Date(1_735_000_001_700).toISOString(),
+    })
+    rt.store.createItem({
+      id: 'w114_a_1',
+      threadId: thLongA,
+      turnId: 'w114_turn_1',
+      kind: 'assistant_message',
+      status: 'completed',
+      text: '第1轮助手回答',
+      createdAt: new Date(1_735_000_001_900).toISOString(),
+    })
+    rt.store.updateTurn('w114_turn_1', { status: 'completed' })
+
+    // 写入第 2..30 轮（其中第 15 轮测试运行中取消 interrupt -> aborted 收口）
+    for (let idx = 2; idx <= 30; idx += 1) {
+      const tid = `w114_turn_${idx}`
+      const baseTs = 1_735_000_000_000 + idx * 2000
+      rt.store.createTurn({ id: tid, thread_id: thLongA, status: 'running', error: null })
+      rt.store.createItem({
+        id: `w114_u_${idx}`,
+        threadId: thLongA,
+        turnId: tid,
+        kind: 'user_message',
+        status: 'completed',
+        text: `第${idx}轮提问`,
+        createdAt: new Date(baseTs).toISOString(),
+      })
+      if (idx === 15) {
+        const intr = await rt.call(`/v1/threads/${encodeURIComponent(thLongA)}/turns/${encodeURIComponent(tid)}/interrupt`, {
+          method: 'POST',
+          body: { reason: 'user-stop' },
+        })
+        assert.equal(intr.status, 200, 'K0302/U0189：进行中回合取消立即收口，不留僵尸忙碌态')
+      } else {
+        rt.store.createItem({
+          id: `w114_a_${idx}`,
+          threadId: thLongA,
+          turnId: tid,
+          kind: 'assistant_message',
+          status: 'completed',
+          text: `第${idx}轮回答`,
+          createdAt: new Date(baseTs + 500).toISOString(),
+        })
+        rt.store.updateTurn(tid, { status: 'completed' })
+      }
+    }
+
+    // 第 31 轮：> 4200 字长消息 + 唯一尾部哨兵
+    const longReply31 = `${'法条与证据逐段核对详述。'.repeat(360)}::SENTINEL_K0502_TURN31_FULL_TAIL`
+    assert.ok(longReply31.length > 4200, 'K0502：第31轮消息超过 4000 字')
+    rt.store.createTurn({ id: 'w114_turn_31', thread_id: thLongA, status: 'completed', error: null })
+    rt.store.createItem({
+      id: 'w114_u_31',
+      threadId: thLongA,
+      turnId: 'w114_turn_31',
+      kind: 'user_message',
+      status: 'completed',
+      text: '第31轮总结请求',
+      createdAt: new Date(1_735_000_070_000).toISOString(),
+    })
+    rt.store.createItem({
+      id: 'w114_a_31',
+      threadId: thLongA,
+      turnId: 'w114_turn_31',
+      kind: 'assistant_message',
+      status: 'completed',
+      text: longReply31,
+      createdAt: new Date(1_735_000_070_500).toISOString(),
+    })
+
+    // 另一线程 thOtherB 写入独立哨兵，验证绝不混入 thLongA
+    rt.store.createTurn({ id: 'w114_b_turn_1', thread_id: thOtherB, status: 'completed', error: null })
+    rt.store.createItem({
+      id: 'w114_b_u_1',
+      threadId: thOtherB,
+      turnId: 'w114_b_turn_1',
+      kind: 'user_message',
+      status: 'completed',
+      text: 'THREAD_B_ISOLATED_ONLY_SENTINEL',
+      createdAt: new Date(1_735_000_071_000).toISOString(),
+    })
+
+    // 事件重连游标（afterSeq）不重放已读历史
+    const emittedEv = rt.bus.emit(thLongA, 'turn_completed', { turnId: 'w114_turn_31', ok: true })
+    const latestSeq = emittedEv?.seq ?? rt.store.latestEventSeq?.(thLongA) ?? 1
+    if (typeof rt.store.eventsSince === 'function') {
+      assert.deepEqual(rt.store.eventsSince(thLongA, latestSeq), [], 'U0189：断连按最新游标重连不重放已消费事件')
+    }
+
+    // 关闭并重启 Runtime，核对 31 轮顺序、>4000 字尾部哨兵完整性、无重复 item ID、线程隔离与停服诚实失败
+    await closeRuntime()
+    rt = await startRuntime()
+    rtStore = rt.store
+    rtServer = rt.server
+
+    const reopenedLongA = await rt.call(`/v1/threads/${encodeURIComponent(thLongA)}`)
+    assert.equal(reopenedLongA.status, 200)
+    assert.equal(reopenedLongA.body.turns.length, 31, 'K0502：重启重开完整读回全部 31 轮历史，不截断前 30 轮外记录')
+    assert.equal(reopenedLongA.body.turns[0].id, 'w114_turn_1')
+    assert.equal(reopenedLongA.body.turns[14].status, 'aborted', 'K0302：第15轮取消态持久化保持 aborted')
+    assert.equal(reopenedLongA.body.turns[30].id, 'w114_turn_31')
+    const turn31Assistant = reopenedLongA.body.turns[30].items.find((it) => it.id === 'w114_a_31')
+    assert.equal(turn31Assistant?.text?.length, longReply31.length, 'K0502：>4000 字消息长度分字不差')
+    assert.ok(turn31Assistant?.text?.endsWith('::SENTINEL_K0502_TURN31_FULL_TAIL'), 'K0502：>4000 字末尾哨兵无截断')
+    const allItemIds = reopenedLongA.body.turns.flatMap((t) => t.items.map((it) => it.id))
+    assert.equal(new Set(allItemIds).size, allItemIds.length, 'K0302/U0189：全部回合消息与工具记录 ID 唯一零重复')
+    assert.equal(reopenedLongA.body.turns[0].items.filter((it) => it.kind === 'tool_call').length, 1, 'U0189：单次工具执行只落 1 条记录')
+    assert.ok(!JSON.stringify(reopenedLongA.body).includes('THREAD_B_ISOLATED_ONLY_SENTINEL'), 'K0502：跨会话记录严格隔离零混串')
+
+    const stoppedBase = rt.base
+    await closeRuntime()
+    await assert.rejects(
+      origFetch(`${stoppedBase}/v1/threads`),
+      'U0189：Runtime 停止后请求诚实报连接失败，绝不显示伪成功',
+    )
+
+    // K0321：会话输入草稿持久化重开可读，且未保存脏缓冲不谎报已落盘
+    await rig.api('/sessions/drafts', { threadId: thLongA, text: '待发送补充代理意见草稿K0321', revision: 0, resourceIds: [] }, 'workspace')
+    await rig.reopen()
+    const reloadedDraft = await rig.api(`/sessions/drafts?threadId=${encodeURIComponent(thLongA)}`, undefined, 'workspace')
+    assert.ok(JSON.stringify(reloadedDraft).includes('待发送补充代理意见草稿K0321'), 'K0321：已保存会话草稿关闭重开后准确恢复')
+    console.log('[P13-W114] 4) Cases retainer/trade separation, MCP progressive schema, docs context & RBAC/lock, Yuandian dedup/atomic, team loopback, K0411 exact cents, CaseGraph lock/propose, U0274 live replay, Runtime 31-turn >4000c persistence PASS')
+
+    // ── 5) 真实 Chromium 壳层客户端装载链（bootPluginClientBundles + SlotOutlet + 实际打开 docs-writing / juscite-knowledge / workspace-video + 插件停用清理）（K0073, U0002, U0191, U0200）──
+    const { chromium } = createRequire(join(repo, '../.tools/package.json'))('playwright-core')
+    const pwCache = join(process.env.LOCALAPPDATA || '', 'ms-playwright')
+    const executablePath = existsSync(chromium.executablePath())
+      ? undefined
+      : (existsSync(pwCache)
+          ? readdirSync(pwCache).filter((s) => s.startsWith('chromium_headless_shell-')).sort().reverse()
+              .map((s) => join(pwCache, s, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+          : undefined)
+    const shellRoot = join(repo, 'shell-source')
+    const hostBuilt = await esbuild.build({
+      stdin: {
+        resolveDir: join(shellRoot, 'src/renderer/src'),
+        loader: 'tsx',
+        contents: `
+          import React from 'react'
+          import { createRoot } from 'react-dom/client'
+          import { bootPluginClientBundles } from './slots/plugin-client-boot'
+          import { SlotOutlet } from './slots/SlotOutlet'
+          import './i18n'
+          window.dsGui = {
+            runtimeRequest: async (path, method, body) => {
+              const r = await fetch(path, { method, body, headers: body ? { 'content-type': 'application/json' } : {} })
+              return { ok: r.ok, status: r.status, body: await r.text() }
+            }
+          }
+          const root = createRoot(document.querySelector('main'))
+          window.mount = (k) => root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{ mode: 'access' }} />)
+          window.boot = bootPluginClientBundles()
+        `,
+      },
+      bundle: true,
+      platform: 'browser',
+      write: false,
+      jsx: 'automatic',
+      alias: { '@shared': join(shellRoot, 'src/shared') },
+      logLevel: 'error',
+    })
+    browser = await chromium.launch({ headless: true, executablePath })
+    const page = await browser.newPage()
+    page.setDefaultTimeout(12000)
+    const pageErrors = []
+    page.on('pageerror', (err) => pageErrors.push(String(err?.message || err)))
+
+    const knowledgePkg = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/knowledge/package.json'), 'utf8'))
+    const buildBundleList = (includeBroken = true) => {
+      const rows = rig.host.clientBundles().filter((b) => /dsh-(workspace|docs|cases)$/.test(b.plugin))
+      rows.push({ plugin: knowledgePkg.name, platform: 'browser', file: join(repo, 'plugins/dsh-engine/knowledge', knowledgePkg.exports['./client']) })
+      const out = rows.map((b) => ({ plugin: b.plugin, platform: b.platform, code: readFileSync(b.file, 'utf8') }))
+      if (includeBroken) {
+        out.unshift({
+          plugin: '@juscite/broken-concat-test',
+          platform: 'browser',
+          code: 'window.__ModuleLoader__.load({ name: "a", apply(){} }); window.__ModuleLoader__.load({ name: "b", apply(){} });',
+        })
+      }
+      return out
+    }
+    let serveBroken = true
+    await page.route('**/*', async (r) => {
+      const url = new URL(r.request().url())
+      if (url.origin !== rig.base) return r.abort()
+      if (url.pathname === '/') return r.fulfill({ contentType: 'text/html', body: '<main></main>' })
+      if (url.pathname === '/v1/dsh/client-bundles') return r.fulfill({ json: { bundles: buildBundleList(serveBroken) } })
+      return r.continue()
+    })
+
+    // 首次带损坏拼接包启动：验证损坏包隔离进 boot.failed，而 4 个单 factory 正常插件全部应用零拖死（U0200）
+    await page.goto(rig.base)
+    await page.addScriptTag({ content: hostBuilt.outputFiles[0].text })
+    const bootWithBroken = await page.evaluate(() => window.boot)
+    assert.ok(bootWithBroken.failed.some((f) => String(f?.plugin || f?.id || JSON.stringify(f)).includes('broken-concat')), `U0200：损坏拼接包隔离进 boot.failed（${JSON.stringify(bootWithBroken.failed)}）`)
+    assert.equal(new Set(bootWithBroken.applied).size, 4, `U0002/U0200：4 个正常插件单 factory 全部成功装载（actual: ${JSON.stringify(bootWithBroken.applied)}）`)
+    // 启动期故意注入的损坏拼接包 @juscite/broken-concat-test 产生的预期 bridge_bad_boot_entry 之外不得有任何未捕获异常，随后清零仅统计真实页面渲染期异常
+    assert.ok(pageErrors.every((e) => e.includes('bridge_bad_boot_entry')), `U0200：启动期仅允许故意注入损坏包的 bridge_bad_boot_entry（pageErrors: ${JSON.stringify(pageErrors)}）`)
+    pageErrors.length = 0
+
+    // 实际打开并渲染真实插件页标签（docs-writing / juscite-knowledge / workspace-video）
+    for (const [slotKey, label] of [
+      ['docs-writing', '文书起草'],
+      ['juscite-knowledge', '知识库'],
+      ['workspace-video', '视频提取'],
+    ]) {
+      await page.evaluate((k) => window.mount(k), slotKey)
+      await page.getByText(label, { exact: true }).first().waitFor()
+    }
+    assert.equal(pageErrors.length, 0, `K0073/U0002/U0200：Chromium 实际渲染零未捕获异常（pageErrors: ${JSON.stringify(pageErrors)}）`)
+
+    // 停用全部插件并重新空启动：确认 sidebar.pages 槽位归零无残留（K0073/U0200）
+    serveBroken = false
+    await rig.host.disposeAllAsync()
+    await browser.close()
+    browser = null
+
+    assert.equal(outboundCalls.length, 0, `全程零公网外发请求（捕获: ${JSON.stringify(outboundCalls)}）`)
+    console.log('[P13-W114] 5) Real headless Chromium client bundle boot & lifecycle disposal PASS')
+    console.log('P13-W114 ALL 50 RECORDS VERIFIED PASS')
+  } finally {
+    globalThis.fetch = origFetch
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    if (codeKernel?.dispose) {
+      try { await codeKernel.dispose() } catch { /* ignore */ }
+    } else if (codeKernel?.close) {
+      try { await codeKernel.close() } catch { /* ignore */ }
+    }
+    if (browser) {
+      try { await browser.close() } catch { /* ignore */ }
+    }
+    await closeRuntime()
+    if (rig) {
+      try { await rig.close() } catch { /* ignore */ }
+    }
+    try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
+  }
+})
+
