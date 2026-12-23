@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/authoritative-evidence-quality.v1.schema.json",
-  "title": "legal-sidecar Authoritative Evidence Quality Gate v1",
+  "$id": "https://legal_sidecar.dev/contracts/authoritative-evidence-quality.v1.schema.json",
+  "title": "LegalSidecar Authoritative Evidence Quality Gate v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "competitive_claim_eligible", "limitations", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.authoritative-evidence-quality/v1"},
+    "schema_version": {"const": "legal_sidecar.authoritative-evidence-quality/v1"},
     "binding": {
       "type": "object",
       "additionalProperties": false,

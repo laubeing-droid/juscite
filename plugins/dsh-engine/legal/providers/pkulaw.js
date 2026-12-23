@@ -2,10 +2,10 @@
  * Juscite legal — 北大法宝检索 Provider（P05-W07 / A0887 fail-closed + A0889 字段校验）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 调用面语义取 legal-reasoning backend legal_research providers（factory.py 的显式配置
+ * - 调用面语义取 case_compare backend legal_research providers（factory.py 的显式配置
  *   fail-closed、mcp_transport.py 的具名状态映射、pkulaw_schemas.py 的四函数契约）；
- *   338 行字段映射原样在 legal/upstream/legal-reasoning/legal_research/ 原件里，经同目录
- *   legal-reasoning-worker.py（标准 IO JSON）调用——JS 只传 JSON，不重写映射。
+ *   338 行字段映射原样在 legal/upstream/case-comparison-engine/legal_research/ 原件里，经同目录
+ *   case-comparison-worker.py（标准 IO JSON）调用——JS 只传 JSON，不重写映射。
  * - fail-closed（A0887）：产品路径不注册 Fake Provider；工具名/端点只来自现 MCP
  *   目录里真实配置的服务；默认无真实配置显示「未接入」（pkulaw_not_configured）；
  *   无 Key（配置缺失）/401·403（含 Key 过期）/断网/真实空结果各具名，不静默换
@@ -22,10 +22,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const WORKER_PATH = join(here, 'legal-reasoning-worker.py')
+const WORKER_PATH = join(here, 'case-comparison-worker.py')
 const DEFAULT_WORKER_TIMEOUT_MS = 30_000
 
-/** 与 upstream/legal-reasoning/legal_research/errors.py 同名具名码（语义照原表；未在本
+/** 与 upstream/case-comparison-engine/legal_research/errors.py 同名具名码（语义照原表；未在本
  * 文引入新语义，只把原码带到 JS 边界）。 */
 export const PKULAW_ERROR = {
   CONFIGURATION: 'LEGAL_RESEARCH_PROVIDER_CONFIGURATION_ERROR',
@@ -42,9 +42,9 @@ const pkulawError = (code, message, { status = 502, retryable = false, details }
 
 /** 随包受管解释器（docs/docx-metadata.js officePythonLauncher 同款优先级：
  * JUSCITE_OFFICE_PYTHON → 随包 office-runtime → py -3 / python3）。能力预检
- * （workspace/privacy.js verifiedNode 同款：spawnSync 探一次并缓存）：legal-reasoning
+ * （workspace/privacy.js verifiedNode 同款：spawnSync 探一次并缓存）：case_compare
  * 原件依赖 pydantic v2——候选里选第一个可 import pydantic 的解释器；全部不行
- * 时保受管首选，worker 具名报 legal-reasoning_worker_dependency_missing（缺哪只 wheel
+ * 时保受管首选，worker 具名报 case_compare_worker_dependency_missing（缺哪只 wheel
  * 报哪个：P04-W06 负责把 packaging/pip-wheels 同份 wheel 装入受管解释器）。 */
 let resolvedPython = null
 function officePythonLauncher() {
@@ -77,7 +77,7 @@ function officePythonLauncher() {
 
 /** 一次 worker 往返：stdin 一行 JSON，stdout 一行 JSON；单发无重试（M013）；
  * 信号已中止（含传入前就 aborted）立即杀子进程，不重试。 */
-async function runLexflowWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TIMEOUT_MS } = {}) {
+async function runCaseCompareWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TIMEOUT_MS } = {}) {
   const interpreter = officePythonLauncher()
   const child = spawn(interpreter.command, [...interpreter.prefix, WORKER_PATH], {
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
@@ -93,19 +93,19 @@ async function runLexflowWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TI
     const done = new Promise((resolveDone, rejectDone) => {
       child.stdout.on('data', (chunk) => chunks.push(chunk))
       child.stderr.on('data', (chunk) => { stderrText = `${stderrText}${chunk}`.slice(-4000) })
-      child.once('error', (error) => rejectDone(pkulawError(PKULAW_ERROR.UNAVAILABLE, `legal-reasoning worker 无法启动：${error.message}`, { status: 503 })))
+      child.once('error', (error) => rejectDone(pkulawError(PKULAW_ERROR.UNAVAILABLE, `case_compare worker 无法启动：${error.message}`, { status: 503 })))
       child.once('close', (code) => {
         const text = Buffer.concat(chunks).toString('utf8').trim()
         if (code !== 0) {
-          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `legal-reasoning worker 非正常退出（exit ${code}）`))
+          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `case_compare worker 非正常退出（exit ${code}）`))
           return
         }
         if (!text) {
-          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `legal-reasoning worker 无输出（exit ${code}）${stderrText ? `：${stderrText.split('\n')[0]}` : ''}`))
+          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `case_compare worker 无输出（exit ${code}）${stderrText ? `：${stderrText.split('\n')[0]}` : ''}`))
           return
         }
         try { resolveDone(JSON.parse(text)) } catch {
-          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, 'legal-reasoning worker 输出不是合法 JSON'))
+          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, 'case_compare worker 输出不是合法 JSON'))
         }
       })
     })
@@ -122,7 +122,7 @@ async function runLexflowWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TI
 function assertWorkerOk(result) {
   if (result?.ok) return result
   const detail = result?.error ?? {}
-  throw pkulawError(String(detail.code ?? PKULAW_ERROR.INVALID_RESPONSE), String(detail.message ?? 'legal-reasoning worker 校验失败'), {
+  throw pkulawError(String(detail.code ?? PKULAW_ERROR.INVALID_RESPONSE), String(detail.message ?? 'case_compare worker 校验失败'), {
     status: Number.isFinite(detail.status_code) ? detail.status_code : 502,
     retryable: detail.retryable === true,
     details: detail.details,
@@ -142,7 +142,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
   /** 原件契约（search_tool/article_tool 从 upstream 原件读出，不在 JS 重复）。 */
   async function contract() {
     if (!contractCache) {
-      const result = await runLexflowWorker({ mode: 'parse-source', payload: { op: 'contract' } }, { timeoutMs: workerTimeoutMs })
+      const result = await runCaseCompareWorker({ mode: 'parse-source', payload: { op: 'contract' } }, { timeoutMs: workerTimeoutMs })
       assertWorkerOk(result)
       contractCache = { searchTool: result.search_tool, articleTool: result.article_tool }
     }
@@ -205,7 +205,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
   return {
     contract,
     resolveBinding,
-    runLexflowWorker,
+    runCaseCompareWorker,
 
     /** Provider 状态（状态页查询）：无配置 = configured:false「未接入」。 */
     async status(requestHeaders) {
@@ -220,7 +220,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
       if (signal?.aborted) throw pkulawError('legal_research_query_cancelled', '本次检索已取消：不执行、不重试、不重发。', { status: 409 })
       const binding = await resolveBinding(requestHeaders)
       if (!binding.configured) throw pkulawError(PKULAW_ERROR.CONFIGURATION, binding.message, { status: 503, details: { reason: binding.reason } })
-      const built = await runLexflowWorker({ mode: 'parse-source', payload: { op: 'build-search', payload: requestPayload } }, { signal, timeoutMs: workerTimeoutMs })
+      const built = await runCaseCompareWorker({ mode: 'parse-source', payload: { op: 'build-search', payload: requestPayload } }, { signal, timeoutMs: workerTimeoutMs })
       assertWorkerOk(built)
       let raw
       try {
@@ -228,7 +228,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
       } catch (error) {
         throw mapTransportError(error)
       }
-      const validated = await runLexflowWorker({ mode: 'parse-source', payload: { op: 'parse-search', result: raw } }, { signal, timeoutMs: workerTimeoutMs })
+      const validated = await runCaseCompareWorker({ mode: 'parse-source', payload: { op: 'parse-search', result: raw } }, { signal, timeoutMs: workerTimeoutMs })
       assertWorkerOk(validated)
       if (!validated.sources.length) {
         throw pkulawError(PKULAW_ERROR.NO_RESULTS, '北大法宝未返回符合当前查询与支持文种的来源（真实空结果）。', { status: 404 })
@@ -242,7 +242,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
       if (signal?.aborted) throw pkulawError('legal_research_query_cancelled', '本次读条已取消：不执行、不重试、不重发。', { status: 409 })
       const binding = await resolveBinding(requestHeaders)
       if (!binding.configured) throw pkulawError(PKULAW_ERROR.CONFIGURATION, binding.message, { status: 503, details: { reason: binding.reason } })
-      const built = await runLexflowWorker({ mode: 'parse-source', payload: { op: 'build-article', provider_record_id: providerRecordId, current_source: currentSource } }, { signal, timeoutMs: workerTimeoutMs })
+      const built = await runCaseCompareWorker({ mode: 'parse-source', payload: { op: 'build-article', provider_record_id: providerRecordId, current_source: currentSource } }, { signal, timeoutMs: workerTimeoutMs })
       assertWorkerOk(built)
       let raw
       try {
@@ -250,14 +250,14 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
       } catch (error) {
         throw mapTransportError(error)
       }
-      const validated = await runLexflowWorker({ mode: 'parse-source', payload: { op: 'parse-article', result: raw, current_source: currentSource } }, { signal, timeoutMs: workerTimeoutMs })
+      const validated = await runCaseCompareWorker({ mode: 'parse-source', payload: { op: 'parse-article', result: raw, current_source: currentSource } }, { signal, timeoutMs: workerTimeoutMs })
       assertWorkerOk(validated)
       return { sources: validated.sources, binding: { endpointId: binding.endpointId, toolId: binding.toolId } }
     },
 
     /** A0889 校验入口：把已有 MCP 结果 JSON 送原件校验（无网络；测试/回放共用）。 */
     async validateWithSchemas(result, { kind = 'search', currentSource = null } = {}) {
-      const validated = await runLexflowWorker({
+      const validated = await runCaseCompareWorker({
         mode: 'parse-source',
         payload: kind === 'article'
           ? { op: 'parse-article', result, current_source: currentSource }
@@ -270,7 +270,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
     /** validate-comparison（供 P05-W60 消费）：原件 validate_comparison；ID 边界
      * int→稳定 str 在 worker 输出折算。 */
     async validateComparison(response, context, { signal } = {}) {
-      const validated = await runLexflowWorker({ mode: 'validate-comparison', payload: { response, context } }, { signal, timeoutMs: workerTimeoutMs })
+      const validated = await runCaseCompareWorker({ mode: 'validate-comparison', payload: { response, context } }, { signal, timeoutMs: workerTimeoutMs })
       return assertWorkerOk(validated)
     },
   }

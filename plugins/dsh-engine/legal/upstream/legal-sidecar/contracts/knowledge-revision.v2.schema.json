@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-revision.v2.schema.json",
-  "title": "legal-sidecar autonomous Knowledge Revision v2",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-revision.v2.schema.json",
+  "title": "LegalSidecar autonomous Knowledge Revision v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,7 @@
     "idempotent_replay", "current_revision_id", "audit_head"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-revision/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-revision/v2"},
     "knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
     "revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},
     "parent_revision_id": {
@@ -30,7 +30,7 @@
     "legal_authority": {"const": false},
     "mutability": {"const": "revision_only"},
     "writer_scope": {"enum": ["personal", "project", "domain"]},
-    "activation_policy": {"const": "legal-sidecar.autonomous-activation/v1"},
+    "activation_policy": {"const": "legal_sidecar.autonomous-activation/v1"},
     "verification": {"enum": ["unverified", "source_bound", "run_bound"]},
     "lifecycle": {"enum": [
       "active", "superseded", "revoked", "expired", "forgotten", "archived",

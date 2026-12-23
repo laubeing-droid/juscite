@@ -2,8 +2,8 @@
  * 类案检索域（P05-W04 / A1217）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 语义取 legal-reasoning CaseRetrievalService 的 query/no_results/citation 状态面
- *   （legal-reasoning 仓库 case_retrieval.py/service.py，无许可文件——只引用语义不复制
+ * - 语义取 case_compare CaseRetrievalService 的 query/no_results/citation 状态面
+ *   （case_compare 仓库 case_retrieval.py/service.py，无许可文件——只引用语义不复制
  *   原码）；落点=本包 case-search.js，源调用接现 MCP 已连接案例源。
  * - 改了什么：无结果同操作 ID 落结果记录（legal dataDir case-search-runs.json），
  *   重投同 runId+同 queryRevision 不再实际检索；确认空结果前核 query revision/run

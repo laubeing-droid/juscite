@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/external-evaluator-kit-attestation.v1.schema.json",
+  "$id": "https://legal_sidecar.dev/contracts/external-evaluator-kit-attestation.v1.schema.json",
   "title": "Detached independent evaluator signature over exact kit manifest bytes",
   "type": "object",
   "additionalProperties": false,
@@ -10,7 +10,7 @@
     "public_key_base64", "signature_base64"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.external-evaluator-kit-attestation/v1"},
+    "schema_version": {"const": "legal_sidecar.external-evaluator-kit-attestation/v1"},
     "organization": {"type": "string", "minLength": 1, "maxLength": 200},
     "kit_manifest_file_sha256": {"$ref": "#/$defs/sha256"},
     "kit_manifest_sha256": {"$ref": "#/$defs/sha256"},

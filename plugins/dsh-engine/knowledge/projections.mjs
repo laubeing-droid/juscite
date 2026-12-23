@@ -1,8 +1,8 @@
 /**
  * P13-W44 (U0254): 知识库派生页投影预览、四态 hash/revision 差异与人手激活服务。
  *
- * 来源：legal-sidecar（20261206 克隆快照）src/legal-sidecar/projection/builder.py & incremental.py
- * 许可：Apache-2.0（全文见 upstream/legal-sidecar/LICENSE.txt；不得改标为 MIT）
+ * 来源：legal_sidecar（20261206 克隆快照）src/legal_sidecar/projection/builder.py & incremental.py
+ * 许可：Apache-2.0（全文见 upstream/knowledge-sidecar/LICENSE.txt；不得改标为 MIT）
  * 规则：
  * - 页面 identity / input_refs 指向当前源 revision，metadata.authority='derived'、legal_authority=false。
  * - 四态差异 {created, updated, deleted, unchanged} 是 hash-level diff（不宣称依赖图），源变仅标相关投影 stale。

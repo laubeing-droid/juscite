@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/repository-gold-report.v3.schema.json",
-  "title": "legal-sidecar repository-visible development Gold report v3",
+  "$id": "https://legal_sidecar.local/contracts/repository-gold-report.v3.schema.json",
+  "title": "LegalSidecar repository-visible development Gold report v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -28,8 +28,8 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.repository-gold-report/v3"},
-    "suite_schema_version": {"const": "legal-sidecar.repository-gold-set/v3"},
+    "schema_version": {"const": "legal_sidecar.repository-gold-report/v3"},
+    "suite_schema_version": {"const": "legal_sidecar.repository-gold-set/v3"},
     "suite_sha256": {"$ref": "#/$defs/sha256"},
     "source_inventory_sha256": {"$ref": "#/$defs/sha256"},
     "categories": {
@@ -42,8 +42,8 @@
       "additionalProperties": false,
       "required": ["dense", "reranker", "network_policy"],
       "properties": {
-        "dense": {"const": "legal-sidecar-multilingual-hash-dense/1"},
-        "reranker": {"const": "legal-sidecar-evidence-duty-reranker/1"},
+        "dense": {"const": "legal_sidecar-multilingual-hash-dense/1"},
+        "reranker": {"const": "legal_sidecar-evidence-duty-reranker/1"},
         "network_policy": {"const": "offline"}
       }
     },

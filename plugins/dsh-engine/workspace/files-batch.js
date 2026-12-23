@@ -1,11 +1,11 @@
 /**
- * P11-W05 批量搬删薄桥（workspace）：把 case-access-ref 的 DriveFilesService.copy 与
- * DriveFoldersService.moveItems/deleteItems（vendor/prism/*.mjs）接到本机案卷根与现
+ * P11-W05 批量搬删薄桥（workspace）：把 DocClauseOS 的 DriveFilesService.copy 与
+ * DriveFoldersService.moveItems/deleteItems（vendor/access-deps/*.mjs）接到本机案卷根与现
  * 材料登记（repo=现案卷文件登记、storage=本机 fs、actor=当前用户）。
  *
  * 语义：
  *  - 逐件返回 {from,to,status,error?}；越权/非法路径整批预检拒绝、不部分执行；
- *  - copy 去重名（Prism copyName 序号，不覆盖）；move 拒子目录环与目标同名覆盖；
+ *  - copy 去重名（AclRef copyName 序号，不覆盖）；move 拒子目录环与目标同名覆盖；
  *  - delete 走存储补偿：任一失败时已移入回收副本的逐件复原并把补偿结果返回；
  *  - 有文档/证据引用（材料登记表路径，含目录子树）的 move/delete 先返回
  *    needs_owner_update:true 拒绝直接破坏原件路径；
@@ -17,8 +17,8 @@ import {existsSync,mkdirSync,readFileSync,readdirSync,renameSync,statSync as fsS
 import {copyFile,mkdir,readdir,rename,rm,stat,unlink} from 'node:fs/promises'
 import {randomBytes} from 'node:crypto'
 import {defineTool} from '@deepseek-ai/dsh-tools'
-import {DriveError,DriveFilesService,copyName} from './vendor/prism/drive.files.service.mjs'
-import {DriveFoldersService} from './vendor/prism/drive.folders.service.mjs'
+import {DriveError,DriveFilesService,copyName} from './vendor/access-deps/drive.files.service.mjs'
+import {DriveFoldersService} from './vendor/access-deps/drive.folders.service.mjs'
 
 const require=createRequire(import.meta.url)
 const pathnorm=require('./upstream/workspace-sync/pathnorm.js')
@@ -112,7 +112,7 @@ export function createFilesBatchService({dataDir,materialJobs,readWorkspacePath}
       }
     }
 
-    // ── 本机 adapter（repo/policy/storage/activity 注入 Prism 服务） ──
+    // ── 本机 adapter（repo/policy/storage/activity 注入 AclRef 服务） ──
     const caseRoot=rootAbs
     const activityRepo={
       async recordFile(fileId,userId,kind,detail){activity.push({kind,fileId,userId,...(detail?{detail}:{})})},
@@ -194,7 +194,7 @@ export function createFilesBatchService({dataDir,materialJobs,readWorkspacePath}
       async reconcileDelete(opId){
         const op=storageOps.get(opId)
         if(!op)return null
-        if(!op.failed||!op.failed.length){return {status:'trash_copy',kept:op.moved.length,note:'已移入 .workspace-sync-backup/.trash 回收副本（未进系统回收站）'}}
+        if(!op.failed||!op.failed.length){return {status:'trash_copy',kept:op.moved.length,note:'已移入 .workspace_sync-backup/.trash 回收副本（未进系统回收站）'}}
         const restored=[],failedRestore=[]
         for(const entry of [...op.moved].reverse()){
           try{
@@ -253,7 +253,7 @@ export function createFilesBatchService({dataDir,materialJobs,readWorkspacePath}
             }catch(e){
               failed.push({rel,kind,code:e.code||e.message})
               if(LOCKED_CODES.has(e.code)){
-                // 继续尝试其余项？原 Prism 逐项删除，失败后 reconcileDelete 补偿
+                // 继续尝试其余项？原 AclRef 逐项删除，失败后 reconcileDelete 补偿
               }
             }
           }
@@ -356,7 +356,7 @@ export function createFilesBatchService({dataDir,materialJobs,readWorkspacePath}
         }else{
           const st=fsStatSync(row.fromAbs)
           if(st.isDirectory()){
-            // 目录移入自身子树 → Prism folderMoveIsAcyclic 拒绝
+            // 目录移入自身子树 → AclRef folderMoveIsAcyclic 拒绝
             const targetFolder=dirname(row.to)==='.'?'':dirname(row.to)
             const targetRel=row.to
             const isInside=normKey(targetRel)===normKey(row.from)||normKey(targetRel).startsWith(normKey(row.from)+'/')

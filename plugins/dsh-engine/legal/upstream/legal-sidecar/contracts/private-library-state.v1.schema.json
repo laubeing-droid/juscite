@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:private-library-state:v1",
-  "title": "legal-sidecarPrivateLibraryStateV1",
+  "$id": "urn:legal_sidecar:schema:private-library-state:v1",
+  "title": "LegalSidecarPrivateLibraryStateV1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "allow_needs_ocr"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.private-library/v1" },
+    "schema_version": { "const": "legal_sidecar.private-library/v1" },
     "library_id": { "const": "local-user" },
     "revision": { "type": "integer", "minimum": 0 },
     "active_release_id": {

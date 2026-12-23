@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-continuity-pass16-blind-review.v1.schema.json",
-  "title": "legal-sidecar Pass 16 Blind Human Review v1",
+  "$id": "https://legal_sidecar.dev/contracts/host-continuity-pass16-blind-review.v1.schema.json",
+  "title": "LegalSidecar Pass 16 Blind Human Review v1",
   "description": "A review of one anonymized Host run. Structural validation cannot prove reviewer identity or independence.",
   "type": "object",
   "additionalProperties": false,
@@ -29,7 +29,7 @@
     "claim_eligible"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-continuity-pass16-blind-review/v1"},
+    "schema_version": {"const": "legal_sidecar.host-continuity-pass16-blind-review/v1"},
     "review_id": {"type": "string", "pattern": "^continuityreview_[0-9a-f]{24}$"},
     "status": {"const": "independent_blind_review_complete"},
     "reviewed_at": {"type": "string", "format": "date-time"},

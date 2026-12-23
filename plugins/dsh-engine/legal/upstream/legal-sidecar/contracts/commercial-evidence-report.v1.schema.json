@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-evidence-report.v1.schema.json",
-  "title": "legal-sidecar v0.13 commercial evidence report v1",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-evidence-report.v1.schema.json",
+  "title": "LegalSidecar v0.13 commercial evidence report v1",
   "description": "Closed, source-free evidence observations. Status and release decisions are absent from the report and are derived only by the semantic validator.",
   "type": "object",
   "additionalProperties": false,
@@ -19,7 +19,7 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.commercial-evidence-report/v1"},
+    "schema_version": {"const": "legal_sidecar.commercial-evidence-report/v1"},
     "report_kind": {"const": "v013_commercial_gate_collection"},
     "report_id": {
       "type": "string",
@@ -175,7 +175,7 @@
         "redaction"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.commercial-gate-observation/v1"},
+        "schema_version": {"const": "legal_sidecar.commercial-gate-observation/v1"},
         "gate_id": {"$ref": "#/$defs/identifier"},
         "bindings": {
           "type": "object",

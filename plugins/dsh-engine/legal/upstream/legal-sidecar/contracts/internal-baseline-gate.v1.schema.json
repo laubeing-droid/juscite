@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/internal-baseline-gate.v1.schema.json",
+  "$id": "https://legal_sidecar.dev/contracts/internal-baseline-gate.v1.schema.json",
   "title": "Evaluator-owned v0.7 internal named-baseline release gate record",
   "type": "object",
   "additionalProperties": false,
@@ -17,7 +17,7 @@
     "claim_eligible", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.internal-baseline-gate/v1"},
+    "schema_version": {"const": "legal_sidecar.internal-baseline-gate/v1"},
     "candidate_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "registry_sha256": {"$ref": "#/$defs/sha256"},
     "collection_report_sha256": {"$ref": "#/$defs/sha256"},

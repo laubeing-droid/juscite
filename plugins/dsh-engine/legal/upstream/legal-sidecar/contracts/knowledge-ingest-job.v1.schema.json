@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-ingest-job.v1.schema.json",
-  "title": "legal-sidecar resumable local ingest job",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-ingest-job.v1.schema.json",
+  "title": "LegalSidecar resumable local ingest job",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "job_id", "vault_id", "state", "created_at", "updated_at", "configuration", "registration", "cancel_requested", "items", "summary", "record_sha256"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-ingest-job/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-ingest-job/v1"},
     "job_id": {"type": "string", "pattern": "^ingestjob_[0-9a-f]{24}$"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "state": {"enum": ["planned", "running", "completed", "partial", "cancelled", "interrupted"]},

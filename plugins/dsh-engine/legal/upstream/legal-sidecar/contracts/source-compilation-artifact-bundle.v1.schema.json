@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-compilation-artifact-bundle.v1.schema.json",
-  "title": "legal-sidecar Source Compilation Artifact Bundle v1",
+  "$id": "https://legal_sidecar.dev/contracts/source-compilation-artifact-bundle.v1.schema.json",
+  "title": "LegalSidecar Source Compilation Artifact Bundle v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "entries"],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.source-compilation-artifact-bundle/v1"
+      "const": "legal_sidecar.source-compilation-artifact-bundle/v1"
     },
     "entries": {
       "type": "array",

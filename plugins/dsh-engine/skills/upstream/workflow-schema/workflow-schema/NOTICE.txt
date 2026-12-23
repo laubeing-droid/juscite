@@ -1,0 +1,20 @@
+WorkflowRef Legal Workflows
+Copyright 2026 WorkflowRef contributors
+
+This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+The schemas and validation tooling in workflow-schema/ are adapted from
+Mike Legal Workflows (https://github.com/Open-Legal-Products/mike-workflows,
+revision 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1), Copyright (c) 2026 Mike,
+licensed under the MIT License. See third-party-licenses/mike-workflows-MIT.txt.
+The schema titles and descriptions were modified to refer to WorkflowRef.
+
+The following workflows are copied from Mike Legal Workflows at the same
+revision under the MIT License, with source metadata added to their SKILL.md
+frontmatter:
+
+  assistant-workflows/proofread
+  assistant-workflows/compare-documents
+  assistant-workflows/extract-key-terms
+  assistant-workflows/draft-from-template
+  tabular-review-workflows/commercial-agreement-tabular-review

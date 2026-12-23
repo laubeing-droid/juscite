@@ -1,10 +1,10 @@
 /**
  * Juscite workspace — 联网搜索运行面（P07-W13 / K0114）。
  *
- * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md 与 upstream/doc-bridge/.../SOURCE.md）：
- * - 来源仓库：doc-bridge（提交 af35c33d57f2d559584040d1ab7b68596a7ed8c4，0.7.0，AGPL-3.0）。
+ * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md 与 upstream/transport-core/.../SOURCE.md）：
+ * - 来源仓库：ResearchCore（提交 af35c33d57f2d559584040d1ab7b68596a7ed8c4，0.7.0，AGPL-3.0）。
  *   原文件：apps/buddy/service/src/web/{NativeWebSearch,webSearchBackends,deepseekNativeSearch,piNativeSearch}.ts
- *   （已由 P13-W06 逐字节复制在 upstream/doc-bridge/apps/buddy/service/src/web/，AGPL-3.0）。
+ *   （已由 P13-W06 逐字节复制在 upstream/transport-core/apps/buddy/service/src/web/，AGPL-3.0）。
  * - 改了什么：把原件后端/collector 机械转 JS 为本运行面（NativeSearchResultCollector、
  *   DeepSeekSearchCollector、nativeWebSearch、buildNativeSearchRequest、piNativeSearch、
  *   deepSeekSearchPayload、publicWebSearch/tavilySearch）；仅改四处边界：

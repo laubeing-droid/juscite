@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-human-review-packet.v1.schema.json",
-  "title": "legal-sidecar Semantic Human Review Packet v1",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-human-review-packet.v1.schema.json",
+  "title": "LegalSidecar Semantic Human Review Packet v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
   ],
   "properties": {
     "packet_id": {"type": "string", "pattern": "^semantichumanreview_[0-9a-f]{24}$"},
-    "schema_version": {"const": "legal-sidecar.semantic-human-review-packet/v1"},
+    "schema_version": {"const": "legal_sidecar.semantic-human-review-packet/v1"},
     "status": {"const": "awaiting_independent_audit_and_owner_decision"},
     "gold_id": {"type": "string", "pattern": "^semanticgold_[0-9a-f]{24}$"},
     "gold_status": {"const": "maintainer_review_pending"},
@@ -56,7 +56,7 @@
         "ledger_audit_head", "receipt_sha256"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.semantic-source-ir-coverage/v1"},
+        "schema_version": {"const": "legal_sidecar.semantic-source-ir-coverage/v1"},
         "compiler_report_id": {
           "type": "string",
           "pattern": "^(semantichostrun|semanticdeterministic)_[0-9a-f]{24}$"

@@ -2,13 +2,13 @@
  * 资源读面与续读检查点（P01-W04；A0654/A0602）。
  *
  * 来源登记（PROVENANCE.md P01-W04 节）：
- * - element-templatesHybridSystem `backend/apps/message_hub/services/attachment_thumbnail_service.py`
+ * - RulesHybridSystem `backend/apps/message_hub/services/attachment_thumbnail_service.py`
  *   （MIT，20261206 克隆）：clamp_width / thumbnail_cache_key / build_attachment_thumbnail /
  *   _fit_size / _write_atomic 的缓存键、宽度钳制（64..640，默认 320）、像素预算
  *   （320*4000，超长图等比限高不拉伸）与原子落盘语义。改点：键只用
  *   resourceId+revision+page+width（revision 为内容哈希，不用文件名/size 当身份）；
  *   授权检查先于缓存读取；渲染走现 pdf_worker thumbnail 分支；缓存/授权失败具名。
- * - doc-heuristics `source/out/main/index.js`（NONE 无许可文件，未授予复制权，不设 LICENSE.txt）
+ * - 蒸馏校验 `source/out/main/index.js`（NONE 无许可文件，未授予复制权，不设 LICENSE.txt）
  *   的渲染结果登记/读取任务附属状态构形（A0602 :32168）；检查点字段
  *   {materialId,revision,pageTo,donePages:[],nextPage} 与取消保已读/超 pageTo 完成/
  *   换 revision 标 stale 语义由本文件自写。
@@ -669,7 +669,7 @@ export function mountResourcePolicyRoutes({ apiRoute, json, policies }) {
  * P11-W51（A0576）：线程授权单选与忙碌锁（追加在 P01-W04/P12-W14 基础上，
  * 不改动既有缩略图/检查点/删除策略函数；P14-A0550 的 guest/角色子集在此之上增）。
  *
- * 来源：workspace-syncAI source/src/rootsplan.js（dirKey/planRoots）——「AI 能碰到的=
+ * 来源：工作区同步AI source/src/rootsplan.js（dirKey/planRoots）——「AI 能碰到的=
  * 当前唯一选中文件夹」（0 或 1 根；换=换范围当场失效，不与旧并集；文件夹被
  * 删/移走即失效不再算授权）与 source/src/main.js:168-225 的忙碌锁语义（运行中
  * 不让换授权范围）。适配：权限事实由现 workspace 资源范围/线程绑定固定，系统

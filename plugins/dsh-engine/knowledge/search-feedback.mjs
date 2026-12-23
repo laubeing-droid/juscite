@@ -2,10 +2,10 @@
  * 搜索反馈回执存储（A0859）——插件私有的六维结构化反馈面。
  *
  * 来源声明（Apache-2.0；来源登记见 ../PROVENANCE.md）：
- *   来源仓库 legal-sidecar（20261206 克隆快照）。原文件 src/legal-sidecar/knowledge_feedback.py
+ *   来源仓库 legal_sidecar（20261206 克隆快照）。原文件 src/legal_sidecar/knowledge_feedback.py
  *   record_structured_feedback（:118–179：六维 outcome/observation/missing_knowledge/
  *   missing_sources/incorrect_relations/budget_failures 结构化反馈蓝本）与
- *   src/legal-sidecar/golden_cli.py feedback 解析与分派（:219–237/1017–1050）。
+ *   src/legal_sidecar/golden_cli.py feedback 解析与分派（:219–237/1017–1050）。
  *   改了什么：按本包固定决定改为搜索时显式签发有界可过期 opaque 回执——只存库/
  *   会话作用域指纹、检索标识与有序结果引用（仅页 path，不存 query/正文），
  *   存储收敛为本插件 dataDir 下单文件 feedback.db（node:sqlite，非第二正文库）；

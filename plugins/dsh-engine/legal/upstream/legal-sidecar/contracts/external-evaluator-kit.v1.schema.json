@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/external-evaluator-kit.v1.schema.json",
-  "title": "Portable, content-addressed legal-sidecar external evaluator candidate kit",
+  "$id": "https://legal_sidecar.dev/contracts/external-evaluator-kit.v1.schema.json",
+  "title": "Portable, content-addressed LegalSidecar external evaluator candidate kit",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "external_verification", "kit_integrity_complete", "manifest_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.external-evaluator-kit/v1"},
+    "schema_version": {"const": "legal_sidecar.external-evaluator-kit/v1"},
     "kit_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "created_at": {"type": "string", "format": "date-time", "maxLength": 40},
     "candidate": {
@@ -179,7 +179,7 @@
         "independent_org_attestations_complete": {"const": false},
         "required_secret_held_out_count": {"const": 2},
         "required_independent_org_count": {"const": 2},
-        "attestation_schema": {"const": "legal-sidecar.external-evaluator-kit-attestation/v1"},
+        "attestation_schema": {"const": "legal_sidecar.external-evaluator-kit-attestation/v1"},
         "blockers": {
           "type": "array", "minItems": 2, "maxItems": 16, "uniqueItems": true,
           "items": {"type": "string", "minLength": 1, "maxLength": 200}

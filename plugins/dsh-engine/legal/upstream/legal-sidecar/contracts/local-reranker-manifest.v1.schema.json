@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/local-reranker-manifest.v1.schema.json",
-  "title": "legal-sidecar closed offline local reranker manifest",
+  "$id": "https://legal_sidecar.dev/contracts/local-reranker-manifest.v1.schema.json",
+  "title": "LegalSidecar closed offline local reranker manifest",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "max_output_bytes", "timeout_seconds"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.local-reranker-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.local-reranker-manifest/v1"},
     "implementation_revision": {"type": "string", "minLength": 1, "maxLength": 500},
     "model_identity": {"type": "string", "minLength": 1, "maxLength": 500},
     "model_revision": {"type": "string", "minLength": 1, "maxLength": 500},

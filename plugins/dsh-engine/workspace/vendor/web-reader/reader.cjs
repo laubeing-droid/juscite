@@ -13481,7 +13481,7 @@ golang","gradle","graphql","groovy","haskell","hs","haxe","hlsl","html","idris",
 lean","lean4","lisp","elisp","livescript","lua","makefile","markdown","md","markup","masm","mathml","matlab","mongodb","mysql","nasm","nginx","nim","nix","objc",
 "ocaml","pascal","perl","php","postgresql","powershell","prolog","puppet","python","regex","rss","ruby","rb","rust","scala","scheme","shell","sh","solidity","sp\
 arql","sql","ssml","svg","swift","tcl","terraform","tex","toml","typescript","ts","tsx","unrealscript","verilog","vhdl","webassembly","wasm","xml","yaml","yml",
-"zig"]);exports2.codeBlockRules=[{selector:["pre",'div[class*="prismjs"]',".syntaxhighlighter",".highlight",".highlight-source",".wp-block-syntaxhighlighter-cod\
+"zig"]);exports2.codeBlockRules=[{selector:["pre",'div[class*="acl_refjs"]',".syntaxhighlighter",".highlight",".highlight-source",".wp-block-syntaxhighlighter-cod\
 e",".wp-block-code",'div[class*="language-"]',".code-block[data-lang]","code.hl.block"].join(", "),element:"pre",transform:(el,doc)=>{const hasHTMLElementProps=el2=>{
 return"classList"in el2&&"getAttribute"in el2&&"querySelector"in el2};if(!hasHTMLElementProps(el))return el;el.querySelectorAll('button, [class*="codeblock-butt\
 on"]').forEach(btn=>btn.remove());el.querySelectorAll('[class*="header"], [class*="toolbar"], [class*="titlebar"], [class*="title-bar"]').forEach(elem=>{const tag=elem.

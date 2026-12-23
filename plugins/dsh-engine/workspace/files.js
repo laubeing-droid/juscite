@@ -531,7 +531,7 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
     if(typeof q?.text!=='string')throw fileError('text_required','请提供文本内容',400)
     const bytes=Buffer.from(q.text,'utf8')
     await mkdir(dirname(located.abs),{recursive:true})
-    const tmp=join(dirname(located.abs),`.workspace-sync-tmp-write-${process.pid}-${randomBytes(4).toString('hex')}`)
+    const tmp=join(dirname(located.abs),`.workspace_sync-tmp-write-${process.pid}-${randomBytes(4).toString('hex')}`)
     await writeFile(tmp,bytes,{flag:'wx',mode:0o600})
     try{await rename(tmp,located.abs)}catch(e){await unlink(tmp).catch(()=>{});throw e}
     return {ok:true,applied:true,path:rel,bytes:bytes.length,sha256:sha256(bytes)}
@@ -592,7 +592,7 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
       if(sha256(cur)!==snap.sha256)throw fileError('edit_version_conflict','文件内容在预览后已变化（版本冲突 409），请重新预览',409)
     }
     const out=Buffer.from(newContent,'utf8')
-    const tmp=join(dirname(target),`.workspace-sync-tmp-edit-${process.pid}-${randomBytes(4).toString('hex')}`)
+    const tmp=join(dirname(target),`.workspace_sync-tmp-edit-${process.pid}-${randomBytes(4).toString('hex')}`)
     await writeFile(tmp,out,{flag:'wx',mode:0o600})
     try{await rename(tmp,target)}catch(e){await unlink(tmp).catch(()=>{});throw e}
     if(previewToken&&snap)snap.used=true
@@ -645,7 +645,7 @@ export function createFilesService({dataDir,readWorkspacePath,materialJobs,batch
       if(!cfg||cfg.enabled!==true)return null
       return {scopeKey:syncRuntime.scopeKey,profileId:cfg.profileId,workspaceId:cfg.workspaceId,root:cfg.root,
         origin:cfg.endpoint,token:syncRuntime.token,enabled:true,watch:cfg.watch===true,
-        headers:{token:syncRuntime.token,Domain:cfg.domain||new URL(cfg.endpoint).hostname,'X-workspace-sync-Version':'juscite-workspace/0.1'}}
+        headers:{token:syncRuntime.token,Domain:cfg.domain||new URL(cfg.endpoint).hostname,'X-WorkspaceSync-Version':'juscite-workspace/0.1'}}
     },
     transport:syncTransport,
     onNotify:(payload)=>{syncNotifications.push({...payload,at:new Date().toISOString()});if(syncNotifications.length>50)syncNotifications.shift()},

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-connect-plan.v2.schema.json",
-  "title": "legal-sidecar Host Connect Plan v2",
+  "$id": "https://legal_sidecar.dev/contracts/host-connect-plan.v2.schema.json",
+  "title": "LegalSidecar Host Connect Plan v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,7 +32,7 @@
     "write_performed"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-connect-plan/v2"},
+    "schema_version": {"const": "legal_sidecar.host-connect-plan/v2"},
     "host": {"enum": ["codex", "claude-code", "opencode"]},
     "server_leaf": {"const": "knowledge_support"},
     "read_only": {"const": true},
@@ -42,7 +42,7 @@
       "additionalProperties": false,
       "required": ["environment_variable", "expected_vault_id", "value_included"],
       "properties": {
-        "environment_variable": {"const": "legal-sidecar_KNOWLEDGE_VAULT"},
+        "environment_variable": {"const": "LEGAL_SIDECAR_KNOWLEDGE_VAULT"},
         "expected_vault_id": {"$ref": "#/$defs/vaultId"},
         "value_included": {"const": false}
       }
@@ -226,7 +226,7 @@
       "minItems": 7,
       "maxItems": 7,
       "prefixItems": [
-        {"const": "legal-sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
+        {"const": "legal_sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
         {"const": "--closed-environment"}, {"const": "--stdio"},
         {"const": "--expected-vault-id"}, {"$ref": "#/$defs/vaultId"}
       ],
@@ -237,7 +237,7 @@
       "additionalProperties": false,
       "required": ["command", "args"],
       "properties": {
-        "command": {"const": "legal-sidecar"},
+        "command": {"const": "legal_sidecar"},
         "args": {"$ref": "#/$defs/stdioArguments"}
       }
     },
@@ -249,8 +249,8 @@
         "mcp_servers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar-knowledge"],
-          "properties": {"legal-sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
+          "required": ["legal_sidecar-knowledge"],
+          "properties": {"legal_sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
         }
       }
     },
@@ -262,8 +262,8 @@
         "mcpServers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar-knowledge"],
-          "properties": {"legal-sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
+          "required": ["legal_sidecar-knowledge"],
+          "properties": {"legal_sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
         }
       }
     },
@@ -275,9 +275,9 @@
         "mcp": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar_knowledge"],
+          "required": ["legal_sidecar_knowledge"],
           "properties": {
-            "legal-sidecar_knowledge": {
+            "legal_sidecar_knowledge": {
               "type": "object",
               "additionalProperties": false,
               "required": ["type", "command", "enabled", "timeout"],
@@ -293,10 +293,10 @@
         "permission": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["*", "legal-sidecar_knowledge_knowledge_support"],
+          "required": ["*", "legal_sidecar_knowledge_knowledge_support"],
           "properties": {
             "*": {"const": "deny"},
-            "legal-sidecar_knowledge_knowledge_support": {"const": "allow"}
+            "legal_sidecar_knowledge_knowledge_support": {"const": "allow"}
           }
         }
       }
@@ -317,8 +317,8 @@
             "mcpServers": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["legal-sidecar-knowledge"],
-              "properties": {"legal-sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
+              "required": ["legal_sidecar-knowledge"],
+              "properties": {"legal_sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}}
             }
           }
         }
@@ -330,8 +330,8 @@
       "maxItems": 12,
       "prefixItems": [
         {"const": "codex"}, {"const": "mcp"}, {"const": "add"},
-        {"const": "legal-sidecar-knowledge"}, {"const": "--"},
-        {"const": "legal-sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
+        {"const": "legal_sidecar-knowledge"}, {"const": "--"},
+        {"const": "legal_sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
         {"const": "--closed-environment"}, {"const": "--stdio"},
         {"const": "--expected-vault-id"}, {"$ref": "#/$defs/vaultId"}
       ],
@@ -344,8 +344,8 @@
       "prefixItems": [
         {"const": "claude"}, {"const": "mcp"}, {"const": "add"},
         {"const": "--transport"}, {"const": "stdio"},
-        {"const": "legal-sidecar-knowledge"}, {"const": "--"},
-        {"const": "legal-sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
+        {"const": "legal_sidecar-knowledge"}, {"const": "--"},
+        {"const": "legal_sidecar"}, {"const": "knowledge"}, {"const": "mcp"},
         {"const": "--closed-environment"}, {"const": "--stdio"},
         {"const": "--expected-vault-id"}, {"$ref": "#/$defs/vaultId"}
       ],
@@ -356,7 +356,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "autonomous_vault_ready", "mcp", "hosts"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.host-product-readiness/v1"},
+        "schema_version": {"const": "legal_sidecar.host-product-readiness/v1"},
         "autonomous_vault_ready": {"const": true},
         "mcp": {
           "type": "object",
@@ -367,8 +367,8 @@
           ],
           "properties": {
             "mode": {"const": "compact_current_with_internal_compatibility"},
-            "input_schema": {"const": "legal-sidecar.knowledge-support-input/v7"},
-            "output_schema": {"const": "legal-sidecar.knowledge-support-output/v6"},
+            "input_schema": {"const": "legal_sidecar.knowledge-support-input/v7"},
+            "output_schema": {"const": "legal_sidecar.knowledge-support-output/v6"},
             "advertised_operations": {"const": ["query", "context", "explain"]},
             "compatibility_inputs": {"const": ["v1", "v2", "v3", "v4", "v5", "v6"]},
             "compatibility_outputs": {"const": ["v1", "v2", "v3", "v4", "v5"]}
@@ -405,9 +405,9 @@
             {"type": "string", "minLength": 1, "maxLength": 100}
           ]
         },
-        "required_child_environment": {"const": ["legal-sidecar_KNOWLEDGE_VAULT"]},
+        "required_child_environment": {"const": ["LEGAL_SIDECAR_KNOWLEDGE_VAULT"]},
         "forbidden_child_environment": {
-          "const": ["CODEX_HOME", "legal-sidecar_OPENCODE_DOTENV", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"]
+          "const": ["CODEX_HOME", "LEGAL_SIDECAR_OPENCODE_DOTENV", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"]
         },
         "verification_command": {"$ref": "#/$defs/command"},
         "gaps": {

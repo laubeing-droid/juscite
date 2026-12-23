@@ -9,7 +9,7 @@ const { DiagnosticStore } = require("./index.cjs");
 const { decodeOfflinePayload, OFFLINE_DIAGNOSTIC_SUMMARY } = require("./offline-qr.cjs");
 
 test("store keeps only stable diagnostic metadata, not arbitrary error text or stacks", async (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-helpers-diagnostic-store-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop_helper-diagnostic-store-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
   const store = new DiagnosticStore({

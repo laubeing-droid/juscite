@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/synthesis-refresh-task.v1.schema.json",
-  "title": "legal-sidecar Synthesis Refresh Task v1",
+  "$id": "https://legal_sidecar.dev/contracts/synthesis-refresh-task.v1.schema.json",
+  "title": "LegalSidecar Synthesis Refresh Task v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "compilation_run_ids", "status", "created_at", "updated_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.synthesis-refresh-task/v1"},
+    "schema_version": {"const": "legal_sidecar.synthesis-refresh-task/v1"},
     "refresh_task_id": {"type": "string", "pattern": "^synthesisrefreshtask_[0-9a-f]{24}$"},
     "target_knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
     "target_revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},

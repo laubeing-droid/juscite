@@ -2,10 +2,10 @@
   <strong>简体中文</strong> · <a href="README_EN.md">English</a>
 </p>
 
-<h1 align="center">legal-sidecar</h1>
+<h1 align="center">LegalSidecar</h1>
 
 <p align="center">
-  <img src="assets/brand/legal-sidecar-2-glass.png" width="820" alt="legal-sidecar 2.0 产品品牌" />
+  <img src="assets/brand/legal_sidecar-2-glass.png" width="820" alt="LegalSidecar 2.0 产品品牌" />
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
   <sub>Source-native Evidence · Governed Living Wiki · Verifiable Context</sub>
 </p>
 
-legal-sidecar 将原始资料编译为受治理的知识与 Living Wiki，并为当前任务返回有界、可验证的
+LegalSidecar 将原始资料编译为受治理的知识与 Living Wiki，并为当前任务返回有界、可验证的
 Knowledge Capsule。它不是普通 RAG、完整 transcript 仓库、Obsidian 替代品、法律裁判系统或
 Agent runtime。
 
@@ -54,8 +54,8 @@ README 不承担第二状态台账。
 
 ```bash
 uv tool install \
-  https://github.com/Eysn0130/legal-sidecar/releases/download/v0.12.0/legal-sidecar-0.12.0-py3-none-any.whl
-legal-sidecar --version
+  https://github.com/Eysn0130/LegalSidecar/releases/download/v0.12.0/legal_sidecar-0.12.0-py3-none-any.whl
+legal_sidecar --version
 ```
 
 仓库开发环境：
@@ -70,8 +70,8 @@ uv sync --all-extras
 可操作 Gap，而不是继续连接 Host。
 
 ```bash
-legal-sidecar knowledge init --vault ./vault --name my-project --scope project
-legal-sidecar knowledge doctor --vault ./vault
+legal_sidecar knowledge init --vault ./vault --name my-project --scope project
+legal_sidecar knowledge doctor --vault ./vault
 ```
 
 仓库开发环境提供一个可复制、公开、source-free、无模型的最短成功流程。它在新目录中执行
@@ -80,7 +80,7 @@ Context，以及 Wiki 到 exact Source Revision 的下钻，并在 JSON 中逐�
 
 ```bash
 uv run python -m examples.living_wiki.run_demo \
-  --workspace /tmp/legal-sidecar-living-wiki-demo
+  --workspace /tmp/legal_sidecar-living-wiki-demo
 ```
 
 该流程是本地 development evidence，不是真实 Host、外部 benchmark、qualification 或 release
@@ -91,19 +91,19 @@ evidence。完整的逐步 CLI/Host packet 工作流见
 `host connect` 生成同一 argv：
 
 ```bash
-legal-sidecar knowledge mcp --closed-environment --stdio
-legal-sidecar mcp --closed-environment --stdio
+legal_sidecar knowledge mcp --closed-environment --stdio
+legal_sidecar mcp --closed-environment --stdio
 ```
 
 建立任务线并生成 task-neutral、只读、人工合并的 Host 配置。静态 `host connect` 不选择 task，
 不管理 Host 登录或 runtime，也不启用 `knowledge_sink`。
 
 ```bash
-legal-sidecar knowledge task start --vault ./vault \
-  --project legal-sidecar --task 'Finish the selected task.' --workspace .
-legal-sidecar knowledge task locate --vault ./vault \
-  --project legal-sidecar --task 'Finish the selected task.' --workspace .
-legal-sidecar knowledge host connect --host codex --vault ./vault
+legal_sidecar knowledge task start --vault ./vault \
+  --project LegalSidecar --task 'Finish the selected task.' --workspace .
+legal_sidecar knowledge task locate --vault ./vault \
+  --project LegalSidecar --task 'Finish the selected task.' --workspace .
+legal_sidecar knowledge host connect --host codex --vault ./vault
 ```
 
 首次 session 绑定是显式 owner mutation，要求现有 Sink grant、幂等键和当前 workspace。首选入口只从
@@ -111,24 +111,24 @@ stdin 读取一次 raw official session ID，并立即绑定它的 SHA-256；raw
 日志、receipt 或 Provider。`bind-host-session` 仅保留给已经由 owner 安全计算 SHA-256 的调用方。
 
 ```bash
-legal-sidecar knowledge sink enable --vault ./vault \
+legal_sidecar knowledge sink enable --vault ./vault \
   --writer-id owner-host-continuity --scope project --max-sensitivity private \
   --operation record_run --operation remember --operation forget
-legal-sidecar knowledge task enroll-host-session --vault ./vault \
+legal_sidecar knowledge task enroll-host-session --vault ./vault \
   --host codex \
   --task-handle TASK_HANDLE --workspace . --grant-id GRANT_ID \
   --idempotency-key BIND_IDEMPOTENCY_KEY --confirm-no-case-data \
   < OWNER_ONLY_OFFICIAL_SESSION_ID
-legal-sidecar knowledge task checkpoint --vault ./vault \
+legal_sidecar knowledge task checkpoint --vault ./vault \
   --task-handle TASK_HANDLE --workspace . --grant-id GRANT_ID \
   --idempotency-key CHECKPOINT_IDEMPOTENCY_KEY \
   --summary 'Bounded verified progress.' --next-action 'Continue the selected task.' \
   --expires-at '2099-01-01T00:00:00Z' --confirm-no-case-data
-legal-sidecar knowledge task resolve-host-continuity --vault ./vault \
+legal_sidecar knowledge task resolve-host-continuity --vault ./vault \
   --host codex --session-sha256 SESSION_SHA256_FROM_ENROLLMENT_RESULT --workspace .
-legal-sidecar knowledge task resume --vault ./vault \
-  --project legal-sidecar --task 'Finish the selected task.' --workspace .
-legal-sidecar knowledge task timeline --vault ./vault \
+legal_sidecar knowledge task resume --vault ./vault \
+  --project LegalSidecar --task 'Finish the selected task.' --workspace .
+legal_sidecar knowledge task timeline --vault ./vault \
   --task-handle TASK_HANDLE --workspace .
 ```
 
@@ -141,9 +141,9 @@ Coordinator 编译后，再通过同一 Context Compiler 获得有界上下文�
 Source Revision、Fragment 和 Locator，而不是把整个来源复制进 Wiki 或 Provider。
 
 ```bash
-legal-sidecar knowledge source add --vault ./vault --source ./guide.md \
+legal_sidecar knowledge source add --vault ./vault --source ./guide.md \
   --confirm-no-case-data
-legal-sidecar knowledge compile handoff --vault ./vault \
+legal_sidecar knowledge compile handoff --vault ./vault \
   --source-revision-id sourcerev_REPLACE
 ```
 
@@ -159,4 +159,4 @@ legal-sidecar knowledge compile handoff --vault ./vault \
 - 不增加远程 canonical storage、telemetry、GUI/云控制平面或新知识引擎。
 
 完整规范与子系统导航见 [`docs/README.md`](docs/README.md)，安全边界见
-[`SECURITY.md`](SECURITY.md)。legal-sidecar 采用 [Apache License 2.0](LICENSE)。
+[`SECURITY.md`](SECURITY.md)。LegalSidecar 采用 [Apache License 2.0](LICENSE)。

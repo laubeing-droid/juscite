@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/legal-quality-run.v1.schema.json",
-  "title": "legal-sidecar Legal Quality Run v1",
+  "$id": "https://legal_sidecar.dev/contracts/legal-quality-run.v1.schema.json",
+  "title": "LegalSidecar Legal Quality Run v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "gold_id", "release_id", "cases", "environment"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.legal-quality-run/v1"},
+    "schema_version": {"const": "legal_sidecar.legal-quality-run/v1"},
     "gold_id": {"type": "string", "pattern": "^legalgold_[0-9a-f]{24}$"},
     "release_id": {"type": "string", "pattern": "^lawrel_[0-9a-f]{32}$"},
     "cases": {

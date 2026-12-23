@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/installed-license-inventory.v1.schema.json",
-  "title": "legal-sidecar installed distribution license inventory",
+  "$id": "https://legal_sidecar.dev/contracts/installed-license-inventory.v1.schema.json",
+  "title": "LegalSidecar installed distribution license inventory",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,8 +9,8 @@
     "blocked", "review_required", "packages"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.installed-license-inventory/v1"},
-    "policy_schema_version": {"const": "legal-sidecar.release-license-policy/v1"},
+    "schema_version": {"const": "legal_sidecar.installed-license-inventory/v1"},
+    "policy_schema_version": {"const": "legal_sidecar.release-license-policy/v1"},
     "package_count": {"type": "integer", "minimum": 1, "maximum": 10000},
     "status": {"enum": ["passed", "review_required", "blocked"]},
     "blocked": {"type": "array", "maxItems": 10000, "items": {"type": "string"}},

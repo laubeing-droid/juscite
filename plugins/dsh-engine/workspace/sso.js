@@ -6,7 +6,7 @@
  *   google.py,facebook.py,azure.py,auth0.py,authentik.py,keycloak.py,zitadel.py,
  *   miniorange.py,views.py} — adapted to Node.js ESM + node:sqlite + global fetch,
  *   without Flask/Redis/account SaaS.
- *   WeChat/Feishu optional contracts adapted from element-templates social_auth (MIT) with
+ *   WeChat/Feishu optional contracts adapted from LegalRules social_auth (MIT) with
  *   atomic SQLite completion-code consumption (fixing non-atomic read-then-delete).
  *   Google config/no-auto-link rule unified into the single 'google' entry.
  *
@@ -215,7 +215,7 @@ export const PROVIDERS = Object.freeze({
     emailVerifiedField: null,
     needsDiscovery: false,
     deprecatedDefault: false,
-    contract: 'element-templates_wechat_oauth2',
+    contract: 'legal_rules_wechat_oauth2',
     note: '可选社交登录（微信 OAuth2 契约：appid/secret/unionid|openid），须显式配置端点与凭据',
   }),
   feishu: Object.freeze({
@@ -234,7 +234,7 @@ export const PROVIDERS = Object.freeze({
     emailVerifiedField: null,
     needsDiscovery: false,
     deprecatedDefault: false,
-    contract: 'element-templates_feishu_oauth2',
+    contract: 'legal_rules_feishu_oauth2',
     note: '可选社交登录（飞书 OAuth2 契约：app_id/app_secret/union_id|open_id），须显式配置端点与凭据',
   }),
 })

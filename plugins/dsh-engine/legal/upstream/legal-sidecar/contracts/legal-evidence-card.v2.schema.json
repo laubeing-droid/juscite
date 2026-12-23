@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:legal-evidence-card:v2",
+  "$id": "urn:legal_sidecar:schema:legal-evidence-card:v2",
   "title": "LegalEvidenceCardV2",
   "type": "object",
   "additionalProperties": false,
@@ -33,7 +33,7 @@
     "extraction_warnings"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.legal-evidence-card/v2" },
+    "schema_version": { "const": "legal_sidecar.legal-evidence-card/v2" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
     "receipt_id": { "type": "string", "pattern": "^lawrcpt_[0-9a-f]{32}$" },
     "segment_id": { "type": "string", "pattern": "^seg_[0-9a-f]{24}$" },

@@ -1,9 +1,9 @@
-// P02-W17 · doc-worker v1.3.7 main/services/transcription/aliyunFunAsr.js — persist and resume task id after acceptance.
+// P02-W17 · DocRef v1.3.7 main/services/transcription/aliyunFunAsr.js — persist and resume task id after acceptance.
 /**
  * 阿里云百炼 Fun-ASR provider 客户端（spec-音频转写云端ASR · 厂商 B）。
  *
  * 形态：X-DashScope-Async 异步任务提交 + 轮询；鉴权 DashScope API Key（Bearer，BYOK）。
- * 音频输入（红线：不做 doc-worker 自建 OSS，走厂商托管直传）：
+ * 音频输入（红线：不做 DocRef 自建 OSS，走厂商托管直传）：
  *   - 主路径（所有时长）：文件上传凭证接口（getPolicy）→ 流式直传厂商临时存储
  *     （48h 时效）→ oss:// 引用提交 fun-asr。只有 fun-asr 的 parameters 带
  *     diarization_enabled，能守住「说话人分离始终开启」的红线。

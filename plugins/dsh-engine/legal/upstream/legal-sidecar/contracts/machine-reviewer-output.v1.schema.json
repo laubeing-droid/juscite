@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/machine-reviewer-output.v1.schema.json",
-  "title": "legal-sidecar machine reviewer raw output v1",
+  "$id": "https://legal_sidecar.dev/contracts/machine-reviewer-output.v1.schema.json",
+  "title": "LegalSidecar machine reviewer raw output v1",
   "description": "A retained raw output from one machine-only semantic reviewer. It never establishes human authorship, human verification, or legal authority.",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.machine-reviewer-output/v1"},
+    "schema_version": {"const": "legal_sidecar.machine-reviewer-output/v1"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "human_authenticity": {"const": "not_claimed"},
     "reference_id": {"type": "string", "pattern": "^semanticref_[0-9a-f]{24}$"},

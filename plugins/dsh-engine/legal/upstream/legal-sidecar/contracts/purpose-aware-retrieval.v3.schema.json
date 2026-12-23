@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/purpose-aware-retrieval.v3.schema.json",
-  "title": "legal-sidecar purpose-aware statement-selective retrieval v3",
+  "$id": "https://legal_sidecar.dev/contracts/purpose-aware-retrieval.v3.schema.json",
+  "title": "LegalSidecar purpose-aware statement-selective retrieval v3",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "vault_id", "purpose", "policy_id", "query", "query_plan", "query_plan_sha256", "statements", "evidence", "contradictions", "gaps", "capsule", "projection", "receipt_id", "local_audit", "metrics", "budget", "audit_head", "authority_changed_by_ranking", "write_performed"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.purpose-aware-retrieval/v3"},
+    "schema_version": {"const": "legal_sidecar.purpose-aware-retrieval/v3"},
     "vault_id": {"type": "string", "pattern": "^(vault_[0-9a-f]{24})?$"},
     "purpose": {"enum": ["answer", "verify", "quote", "historical", "legal", "debug", "freshness_check"]},
     "policy_id": {"enum": ["compiled-first-v1", "evidence-first-v1", "balanced-v1"]},

@@ -1602,10 +1602,10 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const extract = await import('../plugins/dsh-engine/workspace/extract.mjs');
   const intakeDocument = await import('../plugins/dsh-engine/workspace/intake-document.js');
-  const xlsxModuleUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/xlsx/xlsx.mjs')).href;
+  const xlsxModuleUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-deps/xlsx/xlsx.mjs')).href;
   const xlsxModuleRaw = await import(xlsxModuleUrl);
   const xlsxModule = xlsxModuleRaw.default ?? xlsxModuleRaw;
-  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')).href;
+  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-deps/jszip/dist/jszip.min.js')).href;
   const { default: JSZip } = await import(jszipUrl);
 
   const rig = await absorbRig({ plugins: ['workspace'] });
@@ -1812,10 +1812,10 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
     assert.ok(Array.isArray(toolResult.sheets) && toolResult.sheets.length === 2, '工具返回 sheets 工作表数组');
     assert.ok(Array.isArray(toolResult.footnotes), '工具返回 footnotes');
     assert.ok(Array.isArray(toolResult.coverage), '工具返回 coverage');
-    assert.equal(toolResult.extractor_version, 'doc-worker-worker/1', '工具返回解析器版本');
+    assert.equal(toolResult.extractor_version, 'doc_worker-worker/1', '工具返回解析器版本');
     const statusAfterTool = JSON.parse(readFileSync(statusPath, 'utf8'));
     assert.equal(statusAfterTool['documents/two-sheet.xlsx'].current.status, 'ready', '状态机 ready 落盘');
-    assert.equal(statusAfterTool['documents/two-sheet.xlsx'].current.extractorVersion, 'doc-worker-worker/1', '状态机带 extractorVersion');
+    assert.equal(statusAfterTool['documents/two-sheet.xlsx'].current.extractorVersion, 'doc_worker-worker/1', '状态机带 extractorVersion');
 
     // ---- 断言⑫：/extract 路由（现有字段之外加逐页/逐表/覆盖，max_chars 只截 text）----
     const extractRoute = await rig.request('/extract?caseId=p01w01&path=' + encodeURIComponent('documents/two-sheet.xlsx'), undefined, 'workspace');
@@ -1828,7 +1828,7 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
 
     // ---- 断言⑬：重启恢复——processing 读为 failed 可重试 ----
     mkdirSync(dirname(statusPath), { recursive: true });
-    writeFileSync(statusPath, JSON.stringify({ 'documents/pending-case.docx': { current: { materialPath: 'documents/pending-case.docx', revision: 'deadbeefdeadbeef', status: 'processing', extractorVersion: 'doc-worker-worker/1', updatedAt: '2026-12-09T00:00:00.000Z' }, superseded: [] } }, null, 2));
+    writeFileSync(statusPath, JSON.stringify({ 'documents/pending-case.docx': { current: { materialPath: 'documents/pending-case.docx', revision: 'deadbeefdeadbeef', status: 'processing', extractorVersion: 'doc_worker-worker/1', updatedAt: '2026-12-09T00:00:00.000Z' }, superseded: [] } }, null, 2));
     await rig.reopen();
     // 重启恢复是挂载后的异步落盘（apply 内 fire-and-forget），轮询等待写回
     let statusAfterRestart = null;
@@ -2082,7 +2082,7 @@ section('P01-W03', '材料作业平台：持久作业、加密准入、解析路
   const reviewMemoModule = await import('../plugins/dsh-engine/cases/review-memo.js');
   const intakeDocumentModule = await import('../plugins/dsh-engine/workspace/intake-document.js');
   const extractModule = await import('../plugins/dsh-engine/workspace/extract.mjs');
-  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')).href;
+  const jszipUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/vendor/doc-worker-deps/jszip/dist/jszip.min.js')).href;
   const { default: JSZip } = await import(jszipUrl);
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3693,8 +3693,8 @@ section('P01-W14', '文书读面：上下文文件挂载、AI 预览摘要与供
     if (specifier === 'jszip') return { url: pathToFileURL(resolve(repo, 'runtime/node_modules/jszip/dist/jszip.min.js')).href, shortCircuit: true };
     return next(specifier, context);
   } });
-  const { DocumentContextService } = await import('../plugins/dsh-engine/docs/upstream/prism/documents.context.service.mjs');
-  const { hasMeaningfulText, buildPreviewSummary } = await import('../plugins/dsh-engine/docs/upstream/prism/previewSummary.mjs');
+  const { DocumentContextService } = await import('../plugins/dsh-engine/docs/upstream/acl-matrix/documents.context.service.mjs');
+  const { hasMeaningfulText, buildPreviewSummary } = await import('../plugins/dsh-engine/docs/upstream/acl-matrix/previewSummary.mjs');
   const sd = await import('../plugins/dsh-engine/docs/source-documents.mjs');
   const { createPreviewService } = await import('../plugins/dsh-engine/docs/preview.js');
   const { createDocsService, openDocsDatabase } = await import('../plugins/dsh-engine/docs/index.js');
@@ -5437,7 +5437,7 @@ section('P01-W06','本地语音、视频问答、热词建议与图像分路',as
     let interrupt=true,mismatch=false,count=0,authorized=0
     const starts=[]
     models=createSpeechModelManager({dataDir,authorizeExternal:async({provider})=>{
-      assert.equal(provider,'doc-heuristics-desktop-release.oss-cn-shenzhen.aliyuncs.com')
+      assert.equal(provider,'distill_check-desktop-release.oss-cn-shenzhen.aliyuncs.com')
       authorized++
     },async fetchExternal(url,{headers,signal}){
       assert.equal(new URL(url).protocol,'https:')
@@ -5616,7 +5616,7 @@ section('P01-W56','源图预检、多材料与扫描件读图',async()=>{
     const {setTimeout:sleep}=await import('node:timers/promises')
     const {spawnSync}=await import('node:child_process')
     const cwd=join(rig.root,'workspace'),skills=process.env.JUSCITE_SKILL_ROOTS
-    const red=join(skills,'viz-litigation-visual-redraw/scripts'),masters=join(skills,'viz-timeline-master/scripts')
+    const red=join(skills,'viz-litigation-redraw/scripts'),masters=join(skills,'viz-timeline-master/scripts')
     const stamp=()=>[red,masters].flatMap(dir=>readdirSync(dir).map(name=>[name,statSync(join(dir,name)).mtimeMs]))
     const initial=stamp()
     for(const [dir,filename] of [['litigation-visual-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
@@ -5699,8 +5699,8 @@ Path('bad.doc').write_bytes(b'bad')
     const shared='原告主张已交付。\n被告主张尚未收到。\n原告主张已交付。'
     mkdirSync(join(cwd,'a'));mkdirSync(join(cwd,'b'))
     for(const dir of ['a','b'])writeFileSync(join(cwd,dir,'same.txt'),shared)
-    const start=async readSources=>(await rig.api('/viz/start',{threadId:'T',confirmed:true,readSources})).runId
-    const status=id=>rig.api('/viz/status?threadId=T&runId='+id)
+    const start=async readSources=>(await rig.api('/viz-run/start',{threadId:'T',confirmed:true,readSources})).runId
+    const status=id=>rig.api('/viz-run/status?threadId=T&runId='+id)
     async function wait(id,condition=x=>x.status!=='running'){
       const until=Date.now()+180000
       while(Date.now()<until){
@@ -5708,7 +5708,7 @@ Path('bad.doc').write_bytes(b'bad')
         if(condition(value))return value
         await sleep(100)
       }
-      await rig.api('/viz/cancel',{threadId:'T',runId:id})
+      await rig.api('/viz-run/cancel',{threadId:'T',runId:id})
       throw Error('M56 timeout')
     }
     const paths=['a/same.txt','b/same.txt','same.doc','same.docx','test.pptx','mix.pdf','bad.doc','lock.pdf','sector.doc','loop.doc','compressed.doc']
@@ -5748,7 +5748,7 @@ Path('bad.doc').write_bytes(b'bad')
     assert.equal(expired.error,'viz_timeout')
     const cancel=await start({previousRunId:twenty,mode:'ocr'})
     await wait(cancel,r=>r.status!=='running'||r.stdoutTail.includes('1/20'))
-    const stopped=await rig.api('/viz/cancel',{threadId:'T',runId:cancel})
+    const stopped=await rig.api('/viz-run/cancel',{threadId:'T',runId:cancel})
     assert.equal(stopped.status,'cancelled',JSON.stringify(stopped).slice(0,350))
     assert.ok(stopped.reading.sources[0].pages.length>0)
     const manual={[sid]:{'2':'本次交接双方另有争议。'}}
@@ -5762,7 +5762,7 @@ Path('bad.doc').write_bytes(b'bad')
     assert.ok(pages.every(p=>p.preview&&p.dpi===150))
     assert.ok(done.reading.gaps.some(x=>x.includes('20')))
     assert.ok(done.reading.gaps.some(x=>x.includes('缺号')))
-    const download=(item,name)=>rig.api('/viz/artifact?'+new URLSearchParams({threadId:'T',runId:item.runId,name,encoding:'base64'}))
+    const download=(item,name)=>rig.api('/viz-run/artifact?'+new URLSearchParams({threadId:'T',runId:item.runId,name,encoding:'base64'}))
     const jpeg=Buffer.from((await download(done,pages[1].preview)).contentBase64,'base64')
     assert.equal(jpeg.readUInt16BE(),0xffd8)
     assert.match(Buffer.from((await download(done,'archive-1.md')).contentBase64,'base64').toString(),/未经原件逐字核验/)
@@ -5786,20 +5786,20 @@ Path('bad.doc').write_bytes(b'bad')
     assert.notEqual(job.state.origin[0],job.state.origin[3])
     assert.equal(job.state.sentences[1],'被告主张尚未收到。')
     grant=false
-    assert.equal((await rig.request('/viz/status?threadId=T&runId='+batch)).status,403)
+    assert.equal((await rig.request('/viz-run/status?threadId=T&runId='+batch)).status,403)
     assert.equal((await rig.request('/viz/artifact?threadId=T&runId='+done.runId+'&name='+pages[1].preview)).status,403)
     grant=true
     actor='other'
-    assert.equal((await rig.request('/viz/status?threadId=T&runId='+batch)).status,404)
+    assert.equal((await rig.request('/viz-run/status?threadId=T&runId='+batch)).status,404)
     actor='a'
-    const forbidden=await rig.request('/viz/start',{threadId:'T',confirmed:true,readSources:{paths:[join(cwd,'same.doc')]}})
+    const forbidden=await rig.request('/viz-run/start',{threadId:'T',confirmed:true,readSources:{paths:[join(cwd,'same.doc')]}})
     assert.equal(forbidden.status,403)
-    assert.equal((await rig.request('/viz/start',{threadId:'T',confirmed:true,readSources:{previousRunId:batch,mode:'vision'}})).status,400)
+    assert.equal((await rig.request('/viz-run/start',{threadId:'T',confirmed:true,readSources:{previousRunId:batch,mode:'vision'}})).status,400)
     const scanned=await wait(await start({paths:['scan.png']}))
     assert.equal((await rig.request(flow+'start',{threadId:'T',readRunId:scanned.runId})).status,400)
     const scanId=scanned.reading.sources[0].sourceId
     assert.equal((await wait(await start({mode:'manual',previousRunId:scanned.runId}))).status,'awaiting_choice')
-    assert.equal((await rig.request('/viz/start',{threadId:'T',confirmed:true,readSources:{previousRunId:scanned.runId,mode:'manual',numbering:{[scanId]:{series_totals:{x:999999999}}}}})).status,400)
+    assert.equal((await rig.request('/viz-run/start',{threadId:'T',confirmed:true,readSources:{previousRunId:scanned.runId,mode:'manual',numbering:{[scanId]:{series_totals:{x:999999999}}}}})).status,400)
     const transcript=await wait(await start({mode:'manual',previousRunId:scanned.runId,manual:{[scanId]:{1:'2024年2月29日甲签署案涉货品购销协议并加盖合同专用公章。\n2024年3月1日乙声称已经向甲指定的收款账户全额支付货款。'}}}))
     job=await fromRun(transcript.runId)
     await call('read')
@@ -6198,7 +6198,7 @@ section('P01-W02','阅读序、页预算、导入与质量、已读指针、分�
   const {buildPdf}=await import('../plugins/dsh-engine/workspace/tests/pdf-text-order.test.mjs')
   const {extractFileDetailed:extract,extractFile,pdfToText,hasUsablePdfTextLayer:usable}=await import('../plugins/dsh-engine/workspace/extract.mjs')
   const {extractIntakeDocument:intake}=await import('../plugins/dsh-engine/workspace/intake-document.js')
-  const {assessExtractionQuality:quality}=await import('../plugins/dsh-engine/workspace/upstream/redline/extraction-quality.js')
+  const {assessExtractionQuality:quality}=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/extraction-quality.js')
   const {evaluateBatch,evaluateScanFile,evaluateImport,storageScale}=await import('../plugins/dsh-engine/workspace/admission.js')
   const {stripTypeScriptTypes}=await import('node:module')
   const source=readFileSync(join(repo,'shell-source/src/renderer/src/lib/pdf-text-order.ts'),'utf8')
@@ -6284,7 +6284,7 @@ section('P01-W02','阅读序、页预算、导入与质量、已读指针、分�
   assert.deepEqual(readFileSync(join(root,'long.pdf')),long)
   console.log('P01-W02 PDF projection',cap.text.length,cap.next_page,tail.covered_pages)
 
-  const {default:JSZip}=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')
+  const {default:JSZip}=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-deps/jszip/dist/jszip.min.js')
   const zip=new JSZip()
   zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
@@ -6302,7 +6302,7 @@ section('P01-W02','阅读序、页预算、导入与质量、已读指针、分�
   assert.equal(quality('Subject',{format:'email',body:'',attachments:1}).status,'ok')
   assert.equal(quality('Subject',{format:'email',body:'',attachments:1,bodyUnreadable:true}).status,'degraded')
   assert.equal(quality('',{format:'archive'}).status,'ok')
-  const xlsx=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/xlsx/xlsx.mjs')
+  const xlsx=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-deps/xlsx/xlsx.mjs')
   const wb=xlsx.utils.book_new()
   xlsx.utils.book_append_sheet(wb,{'!ref':'A1',A1:{t:'n',f:'SUM(1,2)'}},'未计算')
   const formulas=await extract(xlsx.write(wb,{type:'buffer',bookType:'xlsx'}),'empty.xlsx')
@@ -9141,7 +9141,7 @@ section('P01-W15', '卷宗交付物：Bates 编号与文档清单 DOCX 生成器
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const SKILLS = join(repo, 'packaging', 'assets-src', 'skills')
   const PDFW = join(SKILLS, 'legal_document_formatting', 'scripts', 'pdf_worker.py')
-  const ORG = join(SKILLS, 'cn-doc-document-organization', 'scripts', 'organize_document.py')
+  const ORG = join(SKILLS, 'cn-document-organization', 'scripts', 'organize_document.py')
   const FONT = join(repo, 'packaging', 'assets-src', 'office-fonts', 'NotoSerifSC-Regular.ttf')
   const sha = buffer => createHash('sha256').update(buffer).digest('hex')
   const oldRoots = process.env.JUSCITE_SKILL_ROOTS

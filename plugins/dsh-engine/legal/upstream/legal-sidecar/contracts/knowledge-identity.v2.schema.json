@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-identity.v2.schema.json",
-  "title": "legal-sidecar Knowledge Identity v2 source build binding",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-identity.v2.schema.json",
+  "title": "LegalSidecar Knowledge Identity v2 source build binding",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
     "governance_revision"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-identity/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-identity/v2"},
     "collection_id": {"type": "string", "pattern": "^collection_[0-9a-f]{24}$"},
     "logical_path": {
       "type": "string",

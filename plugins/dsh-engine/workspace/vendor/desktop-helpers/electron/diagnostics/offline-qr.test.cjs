@@ -51,7 +51,7 @@ function runDecoder(args = [], input) {
 }
 
 function writeTemporaryPng(t, name, buffer) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-helpers-offline-qr-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop_helper-offline-qr-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const imagePath = path.join(directory, name);
   fs.writeFileSync(imagePath, buffer);

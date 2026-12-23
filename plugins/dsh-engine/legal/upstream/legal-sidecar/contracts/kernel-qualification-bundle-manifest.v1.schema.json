@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/kernel-qualification-bundle-manifest.v1.schema.json",
-  "title": "legal-sidecar Kernel qualification bundle manifest v1",
+  "$id": "https://legal_sidecar.dev/contracts/kernel-qualification-bundle-manifest.v1.schema.json",
+  "title": "LegalSidecar Kernel qualification bundle manifest v1",
   "description": "Closed inventory of exact-candidate Gate v9 evidence. It contains no comparative reference, panel, scorer A/B, arbiter, transcript, prompt, reasoning, authentication, or Secret surface.",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.kernel-qualification-bundle-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.kernel-qualification-bundle-manifest/v1"},
     "profile": {"const": "kernel_release_core"},
     "reference_provenance": {
       "enum": ["deterministic_expected_evidence", "not_applicable"]

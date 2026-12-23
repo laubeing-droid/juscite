@@ -2,10 +2,10 @@
  * 知识按需巡检（A1315）——用户在界面对选定库发起的单次只读诊断投影。
  *
  * 来源声明（Apache-2.0；来源登记见 ../PROVENANCE.md）：
- *   来源仓库 legal-sidecar（20261206 克隆快照）。原文件 src/legal-sidecar/knowledge_cli.py
+ *   来源仓库 legal_sidecar（20261206 克隆快照）。原文件 src/legal_sidecar/knowledge_cli.py
  *   autonomy 命令分派（:2947–3156：recall/graph/conflicts/identity/gaps/skill-draft
  *   的只读委派与 max_sources/limit/max_chars/graph_hops 预算形参）与
- *   src/legal-sidecar/knowledge_autonomy.py reconcile_workspace（:7111–7210：有限根、
+ *   src/legal_sidecar/knowledge_autonomy.py reconcile_workspace（:7111–7210：有限根、
  *   只读巡检流程蓝本）。
  *   改了什么：按本包固定决定重写为纯投影——原实现依赖版本化知识对象/CAS/grant/
  *   审计头/watcher，全部不搬；本模块只经同一 KsHost.call 的四个只读端点
@@ -332,9 +332,9 @@ export async function runKnowledgePatrol(ks, { wikiId, budget, query } = {}) {
 
 // ============================================================================
 // P13-W44 (U0250): 巡检候选纯函数与同库 patrol_candidates 持久化服务
-// 来源：legal-sidecar（20261206 克隆快照）src/legal-sidecar/knowledge_intelligence.py
+// 来源：legal_sidecar（20261206 克隆快照）src/legal_sidecar/knowledge_intelligence.py
 //   likely_contradiction (:143-169), detect_communities (:548-605), _NEGATION (:51-54)
-// 许可：Apache-2.0（全文见 upstream/legal-sidecar/LICENSE.txt；不得改标为 MIT）
+// 许可：Apache-2.0（全文见 upstream/knowledge-sidecar/LICENSE.txt；不得改标为 MIT）
 // 注意：仅产提示候选与导航社区分组，绝不判定法律矛盾、绝不自动修改事实行。
 // ============================================================================
 import { createHash as _createHashPatrol } from 'node:crypto';
@@ -352,7 +352,7 @@ const _stablePatrolId = (prefix, ...parts) => {
 };
 
 /**
- * 高精度矛盾候选检测（转写 legal-sidecar likely_contradiction）。
+ * 高精度矛盾候选检测（转写 legal_sidecar likely_contradiction）。
  * 仅产待人工核对候选；绝不包含「法律相互否定」等法律结论。
  * @param {string|object} a 陈述文本或关系/断言对象 {subject,predicate,object,polarity,text,effectiveDate,unit,sourceRef}
  * @param {string|object} b 同上
@@ -432,7 +432,7 @@ export function semanticLint(relations = []) {
 }
 
 /**
- * 确定性加权标签传播社区发现（转写 legal-sidecar detect_communities，最多 25 轮）。
+ * 确定性加权标签传播社区发现（转写 legal_sidecar detect_communities，最多 25 轮）。
  * 仅作知识图导航分组，不升级权威。
  * @param {Iterable<string>} nodeIds
  * @param {Array<object>} relations

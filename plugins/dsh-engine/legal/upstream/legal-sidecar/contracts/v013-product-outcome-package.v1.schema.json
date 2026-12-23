@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-product-outcome-package.v1.schema.json",
-  "title": "legal-sidecar v0.13 benchmark product outcome package and lifecycle manifest v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-product-outcome-package.v1.schema.json",
+  "title": "LegalSidecar v0.13 benchmark product outcome package and lifecycle manifest v1",
   "description": "Closed, content-addressed benchmark manifest. Mount IDs are unique and owner-bound external packages require an explicit, complete mount-to-root mapping; dedicated mount purposes and visibility remain governed by the validator. It is never a release assembly input and cannot establish qualification by itself.",
   "type": "object",
   "additionalProperties": false,
@@ -28,7 +28,7 @@
     "lifecycle_events"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-product-outcome-package/v1"},
+    "schema_version": {"const": "legal_sidecar.v013-product-outcome-package/v1"},
     "package_id": {"$ref": "#/$defs/identifier"},
     "package_version": {"$ref": "#/$defs/version"},
     "package_sha256": {"$ref": "#/$defs/sha256"},

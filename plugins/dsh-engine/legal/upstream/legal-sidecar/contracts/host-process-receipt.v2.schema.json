@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-process-receipt.v2.schema.json",
-  "title": "legal-sidecar owner-external Host process correlation receipt v2",
+  "$id": "https://legal_sidecar.dev/contracts/host-process-receipt.v2.schema.json",
+  "title": "LegalSidecar owner-external Host process correlation receipt v2",
   "description": "A closed, path-free, value-minimized control receipt binding one exact candidate Host task process to declared owner-external lifecycle observation metadata. Structural validation does not establish formal observation authority, which also requires exact external per-Host broker and formal workflow provenance. The receipt retains digests and bounded control metadata only, never raw identity, PID, command, path, environment, output, prompt, transcript, reasoning, authentication material, or Secret.",
   "type": "object",
   "additionalProperties": false,
@@ -35,7 +35,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-process-receipt/v2"},
+    "schema_version": {"const": "legal_sidecar.host-process-receipt/v2"},
     "authority_class": {"const": "owner_external_host_process_observation"},
     "proof_source": {"const": "owner_external_broker_direct_observation"},
     "host": {"enum": ["codex", "opencode"]},

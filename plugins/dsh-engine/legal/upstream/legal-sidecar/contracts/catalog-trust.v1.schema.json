@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Eysn0130/legal-sidecar/contracts/catalog-trust.v1.schema.json",
-  "title": "legal-sidecar Official Catalog Trust Store v1",
+  "$id": "https://github.com/Eysn0130/LegalSidecar/contracts/catalog-trust.v1.schema.json",
+  "title": "LegalSidecar Official Catalog Trust Store v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "keys"],
   "properties": {
     "schemaVersion": {
-      "const": "legal-sidecar.catalog-trust/v1"
+      "const": "legal_sidecar.catalog-trust/v1"
     },
     "keys": {
       "type": "array",

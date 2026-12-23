@@ -1,4 +1,4 @@
-// doc-worker v1.3.7 chunks/wordParser-By61taq1.js · P02-W17 retain word-extractor legacy footnotes in metadata.
+// DocRef v1.3.7 chunks/wordParser-By61taq1.js · P02-W17 retain word-extractor legacy footnotes in metadata.
 "use strict";
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 const module$1 = require("module");

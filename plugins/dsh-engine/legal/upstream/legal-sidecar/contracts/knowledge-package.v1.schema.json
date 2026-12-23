@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-package.v1.schema.json",
-  "title": "legal-sidecar Knowledge Package Manifest v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-package.v1.schema.json",
+  "title": "LegalSidecar Knowledge Package Manifest v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
     "files"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-package/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-package/v1"},
     "package_id": {
       "type": "string",
       "pattern": "^knowledgepkg_[0-9a-f]{32}$"

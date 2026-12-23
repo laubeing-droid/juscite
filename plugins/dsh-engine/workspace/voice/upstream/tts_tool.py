@@ -1,6 +1,6 @@
 """Juscite workspace 本地朗读上游模块（照搬段＋配置接线）。
 
-来源仓库与版本：juscite-agentor-ref-261206-v3.0.6（登记许可 MIT；原包内未随附 LICENSE 文本原件，见 PROVENANCE.md 登记的缺口说明）。
+来源仓库与版本：juscite-ExpertCatalog-261206-v3.0.6（登记许可 MIT；原包内未随附 LICENSE 文本原件，见 PROVENANCE.md 登记的缺口说明）。
 原文件路径：runtime/app/resources/runtime/_internal/tools/tts_tool.py（4640 行）。
 本文件只取两段照搬：
   - 原 3032–3129 行：_generate_piper_tts（Piper 本地合成段）；

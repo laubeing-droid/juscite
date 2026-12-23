@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/deterministic-semantic-lifecycle.v2.schema.json",
-  "title": "legal-sidecar Deterministic Semantic Lifecycle v2 (development)",
+  "$id": "https://legal_sidecar.dev/contracts/deterministic-semantic-lifecycle.v2.schema.json",
+  "title": "LegalSidecar Deterministic Semantic Lifecycle v2 (development)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "competitive_claim_eligible"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.deterministic-semantic-lifecycle/v2"},
+    "schema_version": {"const": "legal_sidecar.deterministic-semantic-lifecycle/v2"},
     "report_id": {"type": "string", "pattern": "^semanticdeterministic_[0-9a-f]{24}$"},
     "status": {"enum": ["passed", "failed"]},
     "compiler_profile_version": {"const": "3"},
@@ -29,7 +29,7 @@
     },
     "corpus_id": {"type": "string", "pattern": "^semanticcorpus_[0-9a-f]{24}$"},
     "fixture_manifest_sha256": {"$ref": "#/$defs/sha256"},
-    "agent_identity": {"const": "legal-sidecar-deterministic-gold-agent"},
+    "agent_identity": {"const": "legal_sidecar-deterministic-gold-agent"},
     "model_identity": {"const": null},
     "network_policy": {"const": "offline"},
     "external_model_execution": {"const": "not_executed"},
@@ -102,7 +102,7 @@
         "projection_manifest_sha256", "verification_valid", "compilation_latency_ms"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.deterministic-semantic-source-run/v2"},
+        "schema_version": {"const": "legal_sidecar.deterministic-semantic-source-run/v2"},
         "source_key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$"},
         "source_revision_id": {"type": "string", "pattern": "^sourcerev_[0-9a-f]{24}$"},
         "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},

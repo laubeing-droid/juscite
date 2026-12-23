@@ -2,14 +2,14 @@
  * Three-cloud import & two-cloud bidirectional sync service.
  *
  * Provenance / License (AGPL-3.0 — do NOT relabel as MIT):
- *   Adapted from response-schema (AGPL-3.0):
- *     lib/response-schema_doc/cloud_import/providers.ex
- *     lib/response-schema_doc/cloud_import/clouds_auth.ex
- *     lib/response-schema_doc/cloud_import/providers/google_drive.ex
- *     lib/response-schema_doc/cloud_import/providers/dropbox.ex
- *     lib/response-schema_doc/cloud_import/providers/onedrive.ex
- *     lib/response-schema_doc_web/router.ex:588-637
- *   Bug fixes over upstream response-schema:
+ *   Adapted from org_ref (AGPL-3.0):
+ *     lib/org_ref_doc/cloud_import/providers.ex
+ *     lib/org_ref_doc/cloud_import/clouds_auth.ex
+ *     lib/org_ref_doc/cloud_import/providers/google_drive.ex
+ *     lib/org_ref_doc/cloud_import/providers/dropbox.ex
+ *     lib/org_ref_doc/cloud_import/providers/onedrive.ex
+ *     lib/org_ref_doc_web/router.ex:588-637
+ *   Bug fixes over upstream org_ref:
  *     - google_drive.ex:60: fixes leading `and` when query is empty; escapes
  *       single quotes; stops excluding spreadsheets/presentations.
  *     - dropbox.ex:47: preserves `has_more` and `cursor` for pagination.
@@ -143,7 +143,7 @@ export function buildGoogleDriveQuery({ query = '', folderId, pdfOnly = false } 
   if (trimmed) clauses.push(`name contains '${escapeDriveQuery(trimmed)}'`)
   if (folderId) clauses.push(`'${escapeDriveQuery(folderId)}' in parents`)
   if (pdfOnly) clauses.push(`mimeType = 'application/pdf'`)
-  // Fix over response-schema google_drive.ex:60–72: no leading `and`, and spreadsheets/presentations remain visible.
+  // Fix over org_ref google_drive.ex:60–72: no leading `and`, and spreadsheets/presentations remain visible.
   return clauses.join(' and ')
 }
 
@@ -435,7 +435,7 @@ export function createCloudDrivesService({
       const latest = db.prepare('SELECT * FROM cloud_accounts WHERE id=?').get(accountId)
       if (!latest || !latest.enabled) throw cloudError('cloud_account_disconnected', 409)
       if (!refreshed.access_token) throw cloudError('cloud_token_invalid', 502)
-      // Fix over response-schema clouds_auth.ex:110: keep old refresh_token when omitted, tolerate missing refresh_token_expires_in.
+      // Fix over org_ref clouds_auth.ex:110: keep old refresh_token when omitted, tolerate missing refresh_token_expires_in.
       const merged = {
         ...existing,
         access_token: refreshed.access_token,
@@ -531,7 +531,7 @@ export function createCloudDrivesService({
       }, signal)
       if (!res.ok) throw cloudError('cloud_list_failed', res.status === 429 ? 429 : 502)
       const data = await res.json()
-      // Fix over response-schema dropbox.ex:47: preserve has_more and cursor for pagination.
+      // Fix over org_ref dropbox.ex:47: preserve has_more and cursor for pagination.
       let entries = data.entries || []
       if (query) entries = entries.filter(e => String(e.name || '').toLowerCase().includes(String(query).toLowerCase()))
       if (pdfOnly) entries = entries.filter(e => e['.tag'] === 'file' && String(e.name || '').toLowerCase().endsWith('.pdf'))
@@ -553,7 +553,7 @@ export function createCloudDrivesService({
       }
     }
 
-    // onedrive — fix over response-schema onedrive.ex:30: use Graph `value` and `@odata.nextLink`.
+    // onedrive — fix over org_ref onedrive.ex:30: use Graph `value` and `@odata.nextLink`.
     let targetUrl
     if (nextLink) {
       targetUrl = nextLink

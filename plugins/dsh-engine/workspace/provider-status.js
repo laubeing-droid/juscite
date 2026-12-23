@@ -1,5 +1,5 @@
 // ── P13-W06（A0815 元典余额/积分快照）与（A0807 探针状态并入同前缀）──
-// 来源：doc-bridge apps/buddy/service/src/usage/balance.rs / credits.rs 的解析/快照/月汇总
+// 来源：ResearchCore apps/buddy/service/src/usage/balance.rs / credits.rs 的解析/快照/月汇总
 // 意图（AGPL-3.0，record 卡仅语义移植；未复制源码，不引入第二数据库/采集服务）。
 // 设计：
 //   - createProviderStatus({dataDir}) 用 node:sqlite 单库（workspace-data/provider-status/status.db）

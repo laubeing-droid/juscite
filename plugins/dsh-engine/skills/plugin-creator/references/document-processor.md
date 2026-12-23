@@ -4,19 +4,19 @@
 
 ## 能力编号与查询方式（先读）
 
-这些能力是 **doc-bridge 扩展能力**，不是上游 Lexora 的公开标准。上游目前只支持 API 1–3；本地清单把 `apiVersion` 定为 4 来承载这组能力，将来上游可能发布含义不同的 API 4。因此：
+这些能力是 **ResearchCore 扩展能力**，不是上游 Lexora 的公开标准。上游目前只支持 API 1–3；本地清单把 `apiVersion` 定为 4 来承载这组能力，将来上游可能发布含义不同的 API 4。因此：
 
-- **以能力目录里的能力名为准**。用 `lexora_plugin_capabilities`（`kind: "runtime"`）查询当前宿主支持哪些能力，每项给出 `since`（首次出现的 doc-bridge 应用版本）和 `requires`（需要的权限与清单字段）。能力名一经发布不再改义。
+- **以能力目录里的能力名为准**。用 `lexora_plugin_capabilities`（`kind: "runtime"`）查询当前宿主支持哪些能力，每项给出 `since`（首次出现的 ResearchCore 应用版本）和 `requires`（需要的权限与清单字段）。能力名一经发布不再改义。
 - `apiVersion: 4` 只是这些清单字段的开关，不要把它当作“支持某能力”的判断依据；插件的 `engines.lexora` 应覆盖能力的 `since` 版本。
 - 在上游也发布 API 4 之前，本地不会改动 `apiVersion` 的数值含义；若上游的 API 4 与本地冲突，将以能力名迁移并在本文标注，不会静默改变已发布能力的行为。
 
 | 能力名（目录 target） | 含义 | 首次出现 |
 | --- | --- | --- |
-| `documents.handler` | 视图 `accepts.extensions` 接管文件格式 | doc-bridge 0.2.0 |
-| `documents.writeBack` | `selectedResourceWrite` 写回当前文件 | doc-bridge 0.2.0 |
-| `documents.reference` | `composerReference` 把选区引用到聊天草稿 | doc-bridge 0.2.0（DOCX）；通用 `extension` 格式 0.2.3 起 |
-| `documents.export` | `resourceExport` 另存为 / 导出 | doc-bridge 0.2.0 |
-| `documents.webAssembly` | `webAssembly` 声明包内 WebAssembly；运行能力对所有插件开放 | doc-bridge 0.2.3 起 |
+| `documents.handler` | 视图 `accepts.extensions` 接管文件格式 | ResearchCore 0.2.0 |
+| `documents.writeBack` | `selectedResourceWrite` 写回当前文件 | ResearchCore 0.2.0 |
+| `documents.reference` | `composerReference` 把选区引用到聊天草稿 | ResearchCore 0.2.0（DOCX）；通用 `extension` 格式 0.2.3 起 |
+| `documents.export` | `resourceExport` 另存为 / 导出 | ResearchCore 0.2.0 |
+| `documents.webAssembly` | `webAssembly` 声明包内 WebAssembly；运行能力对所有插件开放 | ResearchCore 0.2.3 起 |
 
 0.2.3 尚未发布，以实际发布的应用版本为准。
 
@@ -101,7 +101,7 @@ await context.composer.addQuote(capture.id, targetId) // added | duplicate | lim
 
 ## 4. WebAssembly
 
-WebAssembly 与 Worker 的运行能力和上游一致：所有插件的视图页和宿主页（extension.js）都放开 `script-src 'wasm-unsafe-eval'` 和 `worker-src <插件包路径> blob:`，`context.workers.create()` 不需要额外权限，见 [WebAssembly 与 Worker](workers.md)。`webAssembly: true` 是 doc-bridge 的声明字段，不改变运行能力，也没有额外的安装限制。
+WebAssembly 与 Worker 的运行能力和上游一致：所有插件的视图页和宿主页（extension.js）都放开 `script-src 'wasm-unsafe-eval'` 和 `worker-src <插件包路径> blob:`，`context.workers.create()` 不需要额外权限，见 [WebAssembly 与 Worker](workers.md)。`webAssembly: true` 是 ResearchCore 的声明字段，不改变运行能力，也没有额外的安装限制。
 - 仍然**禁止 JS eval**（`eval`、`new Function`），Worker 只能从 `blob:` 或包内路径启动；沙箱视图是不透明源，不能按 URL 加载 Worker 脚本，需要从 blob 启动。
 - `.wasm` 文件以 `application/wasm` 提供，必须随包发布；视图不能从网络加载代码（`connect-src` 仍只含包内和资源路径）。
 - **没有额外限额**：包内 `.wasm` 的数量和体积只受包预算约束，不再区分内置、开发目录和第三方来源。
@@ -125,8 +125,8 @@ WebAssembly 与 Worker 的运行能力和上游一致：所有插件的视图页
 ## 6. 稳定性与版本承诺
 
 - **只增不减**：已发布的能力名、权限字段、清单字段和 API 方法不删除、不改义；新增能力只增加新名字。
-- **废弃流程**：先在能力目录和本文标注“已废弃”并给出替代，至少保留两个 doc-bridge 次版本，期间照常工作；移除前在插件安装审查里给出明确的不兼容原因。
-- **首次出现版本**：每个能力的 `since` 是首次包含它的 doc-bridge 应用版本。插件需要某能力时应让 `engines.lexora` 的下限不低于该版本。
+- **废弃流程**：先在能力目录和本文标注“已废弃”并给出替代，至少保留两个 ResearchCore 次版本，期间照常工作；移除前在插件安装审查里给出明确的不兼容原因。
+- **首次出现版本**：每个能力的 `since` 是首次包含它的 ResearchCore 应用版本。插件需要某能力时应让 `engines.lexora` 的下限不低于该版本。
 - 已保存的聊天引用（`docx`/`pptx`/`xlsx`/`extension`）永久可读，不做数据迁移。
 
 ## 7. 与上游编号的关系和风险

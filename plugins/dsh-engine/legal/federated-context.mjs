@@ -71,7 +71,7 @@ export async function assembleLegalContext(input, requestLawSearch) {
         wjbs: wjbsSet,
         ...(response?.articlesCollected !== undefined ? { articlesCollected: response.articlesCollected } : {}),
         ...(response?.articlesCapped !== undefined ? { articlesCapped: response.articlesCapped } : {}),
-        note: '现镜像检索入口原样回执；无 legal-sidecar release_id/query_plan，不造。',
+        note: '现镜像检索入口原样回执；无 LegalSidecar release_id/query_plan，不造。',
       }
     } catch (error) {
       official.status = 'unavailable'

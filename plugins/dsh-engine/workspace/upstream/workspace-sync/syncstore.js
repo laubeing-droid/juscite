@@ -3,7 +3,7 @@
  * 工作空间同步记录：每个账号的每个工作文件夹一个文件 `<dir>/<key>.json`（key = `<uid>/<wsKey>`），
  * `{ cursor, pending: { rel: etag }, files: { rel: { mtimeMs, size, hash, etag } }, conflicts: { rel: { choice, backupPath, remotePath, etag, localHash, remoteHash, rollbackPath, at, resolvedAt } } }`。
  *
- * P12-W83 改动（源：juscite-workspace-syncAI-261206-v1.2.3，UNLICENSED，不得标为 MIT）：
+ * P12-W83 改动（源：juscite-工作区同步AI-261206-v1.2.3，UNLICENSED，不得标为 MIT）：
  *   追加同库 conflicts 决策表与 conflicts/getConflict/setConflict 方法；保持
  *   cursor/pending/files/原子 rename 及损坏/写失败显式状态不吞为空记录。
  *

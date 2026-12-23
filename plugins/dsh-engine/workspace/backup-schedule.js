@@ -1,6 +1,6 @@
 /**
  * P13-W05 (A0747/A0573): 本地自动备份调度器。
- * 规则与 nextBackupTime 移植自 doc-bridge apps/buddy/shared/sync/backupSchedule.ts & BackupScheduler.ts（AGPL-3.0）。
+ * 规则与 nextBackupTime 移植自 ResearchCore apps/buddy/shared/sync/backupSchedule.ts & BackupScheduler.ts（AGPL-3.0）。
  * 差异：不要求 WebDAV/SyncHub 启用即可执行本地备份；远端上传仅在 WebDAV 另行启用时触发；
  * 同作业忙或创建失败不消耗本周期（lastEnqueuedPeriod 不推进），写入 waiting/retryAt。
  */

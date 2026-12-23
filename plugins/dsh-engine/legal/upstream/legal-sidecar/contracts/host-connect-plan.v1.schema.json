@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-connect-plan.v1.schema.json",
-  "title": "legal-sidecar Host Connect Plan v1",
+  "$id": "https://legal_sidecar.dev/contracts/host-connect-plan.v1.schema.json",
+  "title": "LegalSidecar Host Connect Plan v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
     "write_performed"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-connect-plan/v1"},
+    "schema_version": {"const": "legal_sidecar.host-connect-plan/v1"},
     "host": {"enum": ["codex", "claude-code", "opencode"]},
     "server_leaf": {"const": "knowledge_support"},
     "read_only": {"const": true},
@@ -191,7 +191,7 @@
       "minItems": 6,
       "maxItems": 6,
       "prefixItems": [
-        {"const": "legal-sidecar"},
+        {"const": "legal_sidecar"},
         {"const": "knowledge"},
         {"const": "mcp"},
         {"const": "--stdio"},
@@ -208,9 +208,9 @@
         "mcp_servers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar-knowledge"],
+          "required": ["legal_sidecar-knowledge"],
           "properties": {
-            "legal-sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}
+            "legal_sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}
           }
         }
       }
@@ -223,9 +223,9 @@
         "mcpServers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar-knowledge"],
+          "required": ["legal_sidecar-knowledge"],
           "properties": {
-            "legal-sidecar-knowledge": {
+            "legal_sidecar-knowledge": {
               "$ref": "#/$defs/stdioServer"
             }
           }
@@ -240,9 +240,9 @@
         "mcp": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["legal-sidecar_knowledge"],
+          "required": ["legal_sidecar_knowledge"],
           "properties": {
-            "legal-sidecar_knowledge": {
+            "legal_sidecar_knowledge": {
               "type": "object",
               "additionalProperties": false,
               "required": ["type", "command", "enabled", "timeout"],
@@ -258,10 +258,10 @@
         "permission": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["*", "legal-sidecar_knowledge_knowledge_support"],
+          "required": ["*", "legal_sidecar_knowledge_knowledge_support"],
           "properties": {
             "*": {"const": "deny"},
-            "legal-sidecar_knowledge_knowledge_support": {"const": "allow"}
+            "legal_sidecar_knowledge_knowledge_support": {"const": "allow"}
           }
         }
       }
@@ -271,7 +271,7 @@
       "additionalProperties": false,
       "required": ["command", "args"],
       "properties": {
-        "command": {"const": "legal-sidecar"},
+        "command": {"const": "legal_sidecar"},
         "args": {"$ref": "#/$defs/stdioArguments"}
       }
     },
@@ -296,9 +296,9 @@
             "mcpServers": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["legal-sidecar-knowledge"],
+              "required": ["legal_sidecar-knowledge"],
               "properties": {
-                "legal-sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}
+                "legal_sidecar-knowledge": {"$ref": "#/$defs/stdioServer"}
               }
             }
           }
@@ -313,9 +313,9 @@
         {"const": "codex"},
         {"const": "mcp"},
         {"const": "add"},
-        {"const": "legal-sidecar-knowledge"},
+        {"const": "legal_sidecar-knowledge"},
         {"const": "--"},
-        {"const": "legal-sidecar"},
+        {"const": "legal_sidecar"},
         {"const": "knowledge"},
         {"const": "mcp"},
         {"const": "--stdio"},
@@ -334,9 +334,9 @@
         {"const": "add"},
         {"const": "--transport"},
         {"const": "stdio"},
-        {"const": "legal-sidecar-knowledge"},
+        {"const": "legal_sidecar-knowledge"},
         {"const": "--"},
-        {"const": "legal-sidecar"},
+        {"const": "legal_sidecar"},
         {"const": "knowledge"},
         {"const": "mcp"},
         {"const": "--stdio"},

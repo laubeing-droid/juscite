@@ -6,7 +6,7 @@ import {compileCapsule,verifyCapsule,capsuleDigest} from './capsules.mjs'
 import {locateWiki} from './tools.mjs'
 
 // ---------------------------------------------------------------------------
-// P05-W50 追加（A0193）：知识检索回执三件——legal-sidecar 分区 receipt 构形
+// P05-W50 追加（A0193）：知识检索回执三件——legal_sidecar 分区 receipt 构形
 // （{query_plan, query_plan_sha256, audit_head, gaps}）转写：query_plan 只给
 // 实际计算的计划（canonical_json 稳定序列化后 sha256）；source_bindings 逐源
 // 保 sourceId/revision/object 哈希（context_compiler.py content_sha256/

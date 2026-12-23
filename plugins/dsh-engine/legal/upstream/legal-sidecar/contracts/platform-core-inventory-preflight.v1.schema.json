@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/platform-core-inventory-preflight.v1.schema.json",
-  "title": "legal-sidecar Platform Core inventory preflight receipt v1",
+  "$id": "https://legal_sidecar.local/contracts/platform-core-inventory-preflight.v1.schema.json",
+  "title": "LegalSidecar Platform Core inventory preflight receipt v1",
   "type": "object",
   "additionalProperties": false,
   "allOf": [
@@ -37,7 +37,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.platform-core-inventory-preflight/v1"
+      "const": "legal_sidecar.platform-core-inventory-preflight/v1"
     },
     "mode": {
       "enum": ["candidate", "platform_core"]

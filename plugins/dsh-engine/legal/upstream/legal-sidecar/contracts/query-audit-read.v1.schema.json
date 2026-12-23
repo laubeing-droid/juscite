@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/query-audit-read.v1.schema.json",
-  "title": "legal-sidecar bounded local Query Audit Read v1",
+  "$id": "https://legal_sidecar.dev/contracts/query-audit-read.v1.schema.json",
+  "title": "LegalSidecar bounded local Query Audit Read v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "receipt_id", "audit", "write_performed"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.query-audit-read/v1"},
+    "schema_version": {"const": "legal_sidecar.query-audit-read/v1"},
     "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"},
     "audit": {"$ref": "#/$defs/audit"},
     "write_performed": {"const": false}
@@ -23,7 +23,7 @@
         "ranking_authority_changed", "write_performed", "receipt_sha256"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.query-audit-receipt/v1"},
+        "schema_version": {"const": "legal_sidecar.query-audit-receipt/v1"},
         "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"},
         "query_plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

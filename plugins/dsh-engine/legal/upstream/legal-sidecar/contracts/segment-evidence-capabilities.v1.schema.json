@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/segment-evidence-capabilities.v1.schema.json",
-  "title": "legal-sidecar Segment Evidence Capabilities v1",
+  "$id": "https://legal_sidecar.dev/contracts/segment-evidence-capabilities.v1.schema.json",
+  "title": "LegalSidecar Segment Evidence Capabilities v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "release_id", "segment_id", "capabilities"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.segment-evidence-capabilities/v1"},
+    "schema_version": {"const": "legal_sidecar.segment-evidence-capabilities/v1"},
     "release_id": {"type": "string", "pattern": "^lawrel_[0-9a-f]{32}$"},
     "segment_id": {"type": "string", "pattern": "^seg_[0-9a-f]{24}$"},
     "capabilities": {"$ref": "evidence-capabilities.v1.schema.json"}

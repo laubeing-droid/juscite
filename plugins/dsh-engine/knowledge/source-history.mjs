@@ -1,10 +1,10 @@
 /**
  * Immutable source-version history & lineage module (P12-W20: A0198 / A0258 / U0251).
  *
- * Adapted from: legal-sidecar (Apache-2.0) — src/legal-sidecar/knowledge_store.py
+ * Adapted from: legal_sidecar (Apache-2.0) — src/legal_sidecar/knowledge_store.py
  *   (:780-960 control tables, :2375-3042 add_compiled_source, :5050-5272 revoke_asset/forget)
- *   and src/legal-sidecar/knowledge_cli.py (:347-451, :743).
- * License: Apache-2.0 (see ./upstream/legal-sidecar/LICENSE.txt & SOURCE.md). NOT relicensed as MIT.
+ *   and src/legal_sidecar/knowledge_cli.py (:347-451, :743).
+ * License: Apache-2.0 (see ./upstream/knowledge-sidecar/LICENSE.txt & SOURCE.md). NOT relicensed as MIT.
  *
  * Adaptations:
  * - Pure ESM using `node:sqlite` (`DatabaseSync`), also accepting an existing `better-sqlite3`

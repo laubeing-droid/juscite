@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-qualification-protocol.v2.schema.json",
-  "title": "legal-sidecar v0.13 machine-evaluated qualification protocol v2",
+  "$id": "https://legal_sidecar.dev/contracts/v013-qualification-protocol.v2.schema.json",
+  "title": "LegalSidecar v0.13 machine-evaluated qualification protocol v2",
   "description": "Candidate-independent machine evaluation protocol. It deliberately does not establish human authorship, human approval, legal authority, or release authorization.",
   "type": "object",
   "additionalProperties": false,
@@ -27,9 +27,9 @@
     "claim_policy"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-qualification-protocol/v2"},
+    "schema_version": {"const": "legal_sidecar.v013-qualification-protocol/v2"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
-    "protocol_id": {"const": "legal-sidecar-v013-source-candidate-qualification"},
+    "protocol_id": {"const": "legal_sidecar-v013-source-candidate-qualification"},
     "protocol_version": {"const": 2},
     "status": {"const": "candidate_qualification"},
     "freeze_status": {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-search-response:v1",
-  "title": "legal-sidecarSearchResponseV1",
+  "$id": "urn:legal_sidecar:schema:law-search-response:v1",
+  "title": "LegalSidecarSearchResponseV1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
     "total_excerpt_chars"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.search-response/v1" },
+    "schema_version": { "const": "legal_sidecar.search-response/v1" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
     "mode": { "enum": ["navigation", "exact", "research"] },
     "query_plan": {
@@ -69,7 +69,7 @@
     "evidence": {
       "type": "array",
       "maxItems": 5,
-      "items": { "$ref": "urn:legal-sidecar:schema:legal-evidence-card:v1" }
+      "items": { "$ref": "urn:legal_sidecar:schema:legal-evidence-card:v1" }
     },
     "notices": {
       "type": "array",

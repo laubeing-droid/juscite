@@ -7,5 +7,5 @@
       "status": "active"
     }
   ],
-  "schemaVersion": "legal-sidecar.catalog-trust/v1"
+  "schemaVersion": "legal_sidecar.catalog-trust/v1"
 }

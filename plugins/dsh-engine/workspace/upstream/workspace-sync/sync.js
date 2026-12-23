@@ -1,9 +1,9 @@
 'use strict';
 /**
- * 工作空间双向同步（P11-W05 综合适配版 + P12-W83 冲突双版本与授权边界，源：workspace-syncAI source/src/sync.js WorkspaceSync，UNLICENSED，不得标为 MIT）。
+ * 工作空间双向同步（P11-W05 综合适配版 + P12-W83 冲突双版本与授权边界，源：工作区同步AI source/src/sync.js WorkspaceSync，UNLICENSED，不得标为 MIT）。
  *
  * P12-W83 增补：
- *   (1) 同名不同内容/两端各改默认「双版本」：本地备份为 `.workspace-sync-backup/<stem>.conflict-<stamp><ext>`，
+ *   (1) 同名不同内容/两端各改默认「双版本」：本地备份为 `.workspace_sync-backup/<stem>.conflict-<stamp><ext>`，
  *       云端落原名，回调 onConflict({relPath,localBackup,remotePath}) 并在 SyncStore 记 pending 决策；
  *       支持 resolveConflict(relPath, 'local'|'remote'|'rollback') 从备份回拷并保留回滚点。
  *   (2) 备份目录不可写/备份复制失败记 pending 并抛具名 backup_failed（不冒成功、不静默覆盖）。
@@ -738,7 +738,7 @@ class WorkspaceSync {
 
   async _post(ctx, api, body) {
     const url = `${ctx.origin}/api/workspace/${api}`;
-    const headers = { 'content-type': 'application/json', ...(ctx.headers || {}), 'X-workspace-sync-Workspace': ctx.workspaceId || '' };
+    const headers = { 'content-type': 'application/json', ...(ctx.headers || {}), 'X-WorkspaceSync-Workspace': ctx.workspaceId || '' };
     const res = await this._transport.fetch(url, {
       method: 'POST', headers, body: JSON.stringify(body), signal: ctx.signal, redirect: 'error',
     });
@@ -865,7 +865,7 @@ class WorkspaceSync {
     const url = `${ctx.origin}/api/workspace/presign`;
     const res = await this._transport.fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(ctx.headers || {}), 'X-workspace-sync-Workspace': ctx.workspaceId || '' },
+      headers: { 'content-type': 'application/json', ...(ctx.headers || {}), 'X-WorkspaceSync-Workspace': ctx.workspaceId || '' },
       body: JSON.stringify({ relpath, file_size: fileSize, content_type: contentType }),
       signal, redirect: 'error',
     });
@@ -1035,7 +1035,7 @@ class WorkspaceSync {
         return { rec: { mtimeMs: st.mtimeMs, size: st.size, hash: wsfetch.hashBuffer(buf), etag }, backup: '' };
       }
     }
-    // 先把旧版复制到 .workspace-sync-backup（保留到换上新版之前），再以 rename 原子替换目标。
+    // 先把旧版复制到 .workspace_sync-backup（保留到换上新版之前），再以 rename 原子替换目标。
     // rename 覆盖被独占句柄占住的目标在 Windows 报 EBUSY/EPERM/EACCES → 挂 held，等释放后只重试改名。
     const destExists = await _fsp.stat(dest).then(() => true, () => false);
     if (destExists && (!backup || !await _fsp.stat(backup).then(() => true, () => false))) {

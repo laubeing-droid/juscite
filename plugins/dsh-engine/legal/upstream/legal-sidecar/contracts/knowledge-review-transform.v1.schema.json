@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/knowledge-review-transform.v1.schema.json",
-  "title": "legal-sidecar atomic Knowledge review transformation",
+  "$id": "https://legal_sidecar.local/contracts/knowledge-review-transform.v1.schema.json",
+  "title": "LegalSidecar atomic Knowledge review transformation",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.knowledge-review-transform/v1"
+      "const": "legal_sidecar.knowledge-review-transform/v1"
     },
     "vault_id": {
       "type": "string",
@@ -45,7 +45,7 @@
       "minItems": 1,
       "maxItems": 20,
       "items": {
-        "$ref": "https://legal-sidecar.dev/contracts/knowledge-asset.v1.schema.json"
+        "$ref": "https://legal_sidecar.dev/contracts/knowledge-asset.v1.schema.json"
       }
     },
     "created_proposal_count": {
@@ -68,7 +68,7 @@
           "decision": {"const": "reject"},
           "status": {"const": "revoked"},
           "review_receipt": {
-            "$ref": "https://github.com/Eysn0130/legal-sidecar/contracts/knowledge-review-receipt.v1.schema.json"
+            "$ref": "https://github.com/Eysn0130/LegalSidecar/contracts/knowledge-review-receipt.v1.schema.json"
           }
         }
       }
@@ -77,7 +77,7 @@
       "oneOf": [
         {"type": "null"},
         {
-          "$ref": "https://legal-sidecar.local/contracts/knowledge-lineage-review.v1.schema.json"
+          "$ref": "https://legal_sidecar.local/contracts/knowledge-lineage-review.v1.schema.json"
         }
       ]
     },

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-support-output:v2",
-  "title": "legal-sidecarSupportOutputV2",
+  "$id": "urn:legal_sidecar:schema:law-support-output:v2",
+  "title": "LegalSidecarSupportOutputV2",
   "type": "object",
   "oneOf": [
-    { "$ref": "urn:legal-sidecar:schema:law-search-response:v2" },
-    { "$ref": "urn:legal-sidecar:schema:law-segment:v2" },
-    { "$ref": "urn:legal-sidecar:schema:law-verification:v1" },
-    { "$ref": "urn:legal-sidecar:schema:law-release-info:v2" }
+    { "$ref": "urn:legal_sidecar:schema:law-search-response:v2" },
+    { "$ref": "urn:legal_sidecar:schema:law-segment:v2" },
+    { "$ref": "urn:legal_sidecar:schema:law-verification:v1" },
+    { "$ref": "urn:legal_sidecar:schema:law-release-info:v2" }
   ]
 }

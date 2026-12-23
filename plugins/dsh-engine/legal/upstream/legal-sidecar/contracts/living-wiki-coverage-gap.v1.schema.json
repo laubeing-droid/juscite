@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/living-wiki-coverage-gap.v1.schema.json",
-  "title": "legal-sidecar Living Wiki governed coverage gap v1",
+  "$id": "https://legal_sidecar.dev/contracts/living-wiki-coverage-gap.v1.schema.json",
+  "title": "LegalSidecar Living Wiki governed coverage gap v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -29,7 +29,7 @@
     "audit_binding"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.living-wiki-coverage-gap/v1"},
+    "schema_version": {"const": "legal_sidecar.living-wiki-coverage-gap/v1"},
     "gap_id": {"$ref": "#/$defs/id"},
     "spec_id": {"$ref": "#/$defs/id"},
     "spec_revision_id": {"$ref": "#/$defs/id"},

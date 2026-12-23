@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/evaluator-retrieval-profile-commitment.v1.schema.json",
-  "title": "Frozen tokenizer, fusion and legal-sidecar index operating-point commitment",
+  "$id": "https://legal_sidecar.dev/contracts/evaluator-retrieval-profile-commitment.v1.schema.json",
+  "title": "Frozen tokenizer, fusion and LegalSidecar index operating-point commitment",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "implementation_files", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.evaluator-retrieval-profile-commitment/v1"},
+    "schema_version": {"const": "legal_sidecar.evaluator-retrieval-profile-commitment/v1"},
     "candidate_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "tokenizer_profile": {"type": "string", "minLength": 3, "maxLength": 200},
     "tokenizer_version": {"type": "string", "minLength": 1, "maxLength": 40},
@@ -24,7 +24,7 @@
         "additionalProperties": false,
         "required": ["system_id", "configuration", "model_aliases"],
         "properties": {
-          "system_id": {"enum": ["legal-sidecar/lexical", "legal-sidecar/hybrid", "legal-sidecar/full"]},
+          "system_id": {"enum": ["legal_sidecar/lexical", "legal_sidecar/hybrid", "legal_sidecar/full"]},
           "configuration": {
             "type": "object",
             "additionalProperties": false,

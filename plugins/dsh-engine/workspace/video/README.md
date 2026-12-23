@@ -2,7 +2,7 @@
 
 在原 workspace 插件内通过 `registerVideo` 注册，客户端入口由 `npm run build:client` 合并。应用抽屉「材料与合规 → 视频提取」手动选文件；模型只能查询和停止已建任务。
 
-doc-worker 原视频管线和56份模块清单见 ORIGIN.json；抽帧、画面分组、跨屏去重、覆盖缺口及原云ASR适配继续使用原码。原 Windows x64 ffmpeg 与 LICENSE/SOURCE 一起随本插件提供。平台无对应执行器时允许显式配置 `video.ffmpegPath` 或 `JUSCITE_VIDEO_FFMPEG_PATH`。
+DocRef 原视频管线和56份模块清单见 ORIGIN.json；抽帧、画面分组、跨屏去重、覆盖缺口及原云ASR适配继续使用原码。原 Windows x64 ffmpeg 与 LICENSE/SOURCE 一起随本插件提供。平台无对应执行器时允许显式配置 `video.ffmpegPath` 或 `JUSCITE_VIDEO_FFMPEG_PATH`。
 
 OCR 使用用户既定 `D:\文档处理`、其 python_path.txt/config.yaml 和原 OCREngine；不复制用户文档。离线音轨默认 faster-whisper，模型使用本机已有 small 快照，不在任务中下载模型。可覆盖 `video.asrPythonExecutable/asrModelPath` 或 `JUSCITE_VIDEO_ASR_PYTHON/JUSCITE_VIDEO_ASR_MODEL`。配置未齐会显示缺失环节并保留其他已完成产物。
 

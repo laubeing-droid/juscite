@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-capsule.v3.schema.json",
-  "title": "legal-sidecar Autonomous Knowledge Capsule v3",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-capsule.v3.schema.json",
+  "title": "LegalSidecar Autonomous Knowledge Capsule v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "write_performed", "provider_capsule", "capsule_id", "capsule_digest"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-capsule/v3"},
+    "schema_version": {"const": "legal_sidecar.knowledge-capsule/v3"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "task": {"type": "string", "minLength": 1, "maxLength": 5000},
     "goal": {"type": ["string", "null"], "maxLength": 2000},
@@ -32,7 +32,7 @@
       "type": "object",
       "required": ["schema_version", "receipt_id"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v6"},
+        "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v6"},
         "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"}
       }
     },
@@ -82,7 +82,7 @@
         "residual_gap_ids", "ranking_authority_changed", "write_performed"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.query-audit-summary/v1"},
+        "schema_version": {"const": "legal_sidecar.query-audit-summary/v1"},
         "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"},
         "query_plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -111,7 +111,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "purpose", "policy_id", "capsule", "receipt", "delivery"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.provider-knowledge-capsule/v2"},
+        "schema_version": {"const": "legal_sidecar.provider-knowledge-capsule/v2"},
         "purpose": {
           "enum": ["answer", "verify", "quote", "historical", "legal", "debug", "freshness_check"]
         },

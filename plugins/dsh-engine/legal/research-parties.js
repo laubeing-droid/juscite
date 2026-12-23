@@ -2,7 +2,7 @@
  * 对手/法官公开文书研究（P05-W04 / A0356+A0403）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * doc-heuristics juscite-doc-heuristics-261205-v0.3.24 source/out/main/index.js bundle 内
+ * 蒸馏校验 juscite-蒸馏校验-261205-v0.3.24 source/out/main/index.js bundle 内
  * runOpponentCaseResearch / runOpposingCompanyResearch / resolveOpposingCompanyIdentity /
  * runJudgeCaseResearch 及其同源解析叶子（律所/法院/案由匹配、当事人段代理人解析、
  * 元典/法宝列表与详情解析、身份双字段/企业码前置、数据源分层/预算/部分失败与覆盖
@@ -23,7 +23,7 @@
 
 import { normalizeCaseNumber } from './case-source-guard.js'
 
-// ── 常量（doc-heuristics同源） ─────────────────────────────────────────────
+// ── 常量（蒸馏校验同源） ─────────────────────────────────────────────
 const JUDGE_ADJUDICATING_ROLES = ['审判长', '审判员', '独任审判员', '代理审判员']
 const JUDGE_ROLE_UNSPECIFIED = '审判人员'
 const YUANDIAN_CASE_SLUG = 'yuandian-case'
@@ -67,10 +67,10 @@ const TEXT_BUDGET = {
 const DOCUMENT_PAGES = 2
 const DETAIL_LIMIT = 12
 const TEXT_LIMIT = 900
-/** 元典并发上限重试退避（doc-heuristics callResearchTool 同源：仅 yuandian_* 工具、仅并发上限文案）。 */
+/** 元典并发上限重试退避（蒸馏校验 callResearchTool 同源：仅 yuandian_* 工具、仅并发上限文案）。 */
 const YUANDIAN_CONCURRENCY_BACKOFFS = [4000, 12000, 30000]
 
-// ── 具名错误（doc-heuristics同源语义；P05-W04 无连接器/授权/配额各具名） ────
+// ── 具名错误（蒸馏校验同源语义；P05-W04 无连接器/授权/配额各具名） ────
 export class JudgeResearchNoSourceError extends Error {
   constructor() {
     super('未连接可用于法官检索的案例数据源，请先在「设置 - 连接器」连接元典·案例文书或北大法宝·案例关键词检索')
@@ -104,7 +104,7 @@ export class OpposingCompanyIdentityMismatchError extends Error {
 
 const isUnauthorizedError = (err) => err?.code === 'MCP_UNAUTHORIZED' || err?.name === 'McpUnauthorizedError'
 
-// ── 通用纯函数（doc-heuristics同源） ───────────────────────────────────────
+// ── 通用纯函数（蒸馏校验同源） ───────────────────────────────────────
 function assertNotAborted(signal) {
   if (signal?.aborted) throw new Error('已取消')
 }
@@ -175,7 +175,7 @@ function classifyOpponentDocumentPool(wenshuType) {
   return 'other'
 }
 
-// ── 律所/法院/案由匹配（doc-heuristics同源） ───────────────────────────────
+// ── 律所/法院/案由匹配（蒸馏校验同源） ───────────────────────────────
 const provincePrefix = /^(北京|上海|天津|重庆|河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾|内蒙古|广西|西藏|宁夏|新疆|香港|澳门)(?:壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区|省|市)?/u
 function pieces(value) {
   return value
@@ -266,7 +266,7 @@ function causeMatches(target, candidate) {
   return tokens.some((token) => tokenMatches(token, candidate))
 }
 
-// ── 数据源行解析（doc-heuristics同源） ─────────────────────────────────────
+// ── 数据源行解析（蒸馏校验同源） ─────────────────────────────────────
 function object(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
@@ -378,7 +378,7 @@ function parseAgentDic(value) {
   return out
 }
 
-// ── 候选归一（doc-heuristics同源：judge 版带 signatureText，opponent 版带 snippet/agents） ──
+// ── 候选归一（蒸馏校验同源：judge 版带 signatureText，opponent 版带 snippet/agents） ──
 function yuandianItemToCandidateJudge(item, source, connectorId) {
   const rawAh = typeof item.case_number === 'string' ? item.case_number.trim() : ''
   if (!rawAh) return null
@@ -504,7 +504,7 @@ function mergeYuandianDetail(candidate, row) {
   }
 }
 
-// ── 当事人段/庭审记录侧别解析（doc-heuristics同源） ───────────────────────
+// ── 当事人段/庭审记录侧别解析（蒸馏校验同源） ───────────────────────
 const PARTY_ROLE_WORDS = [
   '原告', '被告', '第三人', '上诉人', '被上诉人', '原审原告', '原审被告', '原审第三人',
   '申请人', '被申请人', '再审申请人', '被申请人（原审被告）', '申请执行人', '被执行人',
@@ -676,7 +676,7 @@ function sleepWithSignal(ms, signal) {
     signal?.addEventListener?.('abort', onAbort, { once: true })
   })
 }
-/** 元典并发上限重试（doc-heuristics callResearchTool 同源：4s/12s/30s 退避，仅并发上限文案）。 */
+/** 元典并发上限重试（蒸馏校验 callResearchTool 同源：4s/12s/30s 退避，仅并发上限文案）。 */
 async function callResearchToolVia(params, binding, tool, args) {
   const call = () => params.callTool(binding, tool, args, params.signal)
   let result = await call()
@@ -692,7 +692,7 @@ async function callResearchToolVia(params, binding, tool, args) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// 法官视角分析（runJudgeCaseResearch，doc-heuristics同源控制流 + 改口两处）
+// 法官视角分析（runJudgeCaseResearch，蒸馏校验同源控制流 + 改口两处）
 // ═══════════════════════════════════════════════════════════════
 /**
  * @param params {judgeName, courtName, causeOfAction?, bindings, callTool, signal?, onProgress?}
@@ -1051,7 +1051,7 @@ export async function runJudgeCaseResearch(params) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// 对手律师研究（runOpponentCaseResearch，doc-heuristics同源控制流）
+// 对手律师研究（runOpponentCaseResearch，蒸馏校验同源控制流）
 // ═══════════════════════════════════════════════════════════════
 /**
  * @param params {counselName, lawFirm, courtName?, judgeName?, causeOfAction?,
@@ -1538,7 +1538,7 @@ function toYuandianCaseNumber(raw) {
 
 // ═══════════════════════════════════════════════════════════════
 // 对手企业研究（resolveOpposingCompanyIdentity + runOpposingCompanyResearch，
-// doc-heuristics同源：法定全称精确匹配 + USCC 18 字符格式校验只是格式、多码要求明确身份）
+// 蒸馏校验同源：法定全称精确匹配 + USCC 18 字符格式校验只是格式、多码要求明确身份）
 // ═══════════════════════════════════════════════════════════════
 function normalizeIdentityText(value) {
   return value.replace(/[\s　]/g, '').toUpperCase()
@@ -1679,7 +1679,7 @@ function parseOpposingCompanyProfile(row) {
   }
 }
 /**
- * 企业身份解析（doc-heuristics同源）：法定全称精确匹配 + USCC 18 字符——18 字符只是格式
+ * 企业身份解析（蒸馏校验同源）：法定全称精确匹配 + USCC 18 字符——18 字符只是格式
  * 校验，不代表官方核真；同名多码不自动确认，要求明确身份（knownUscc 或唯一候选）。
  * @returns {companyName, uscc, providerCompanyId, url, exactNameMatched, usccMatched}
  */
@@ -1711,7 +1711,7 @@ export function resolveOpposingCompanyIdentity(rows, companyName, knownUscc) {
   }
 }
 /**
- * 对手企业研究（doc-heuristics同源：分项数据源状态/部分失败与覆盖报告）。
+ * 对手企业研究（蒸馏校验同源：分项数据源状态/部分失败与覆盖报告）。
  * @param params {companyName, uscc?, bindings:{company, caseDetail?}, callTool, signal?, onProgress?, onIdentityResolved?}
  * @returns {version, coverage, identity, profile, litigation, cases, enforcementRecords, defaulterRecords}
  */

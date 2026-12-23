@@ -1,4 +1,4 @@
-// P02-W17 · doc-worker文档worker-Node接线实证 source-esm/main/file-parser/b1/epubParser.shared.js · 仅把 ESM 裸导入指向随包 vendor 原件。
+// P02-W17 · DocRef文档worker-Node接线实证 source-esm/main/file-parser/b1/epubParser.shared.js · 仅把 ESM 裸导入指向随包 vendor 原件。
 /**
  * EPUB 解析（纯函数）：container.xml → OPF manifest/spine → 按 spine 顺序抽取章节正文。
  *
@@ -9,8 +9,8 @@
  * - 章节标题优先首个 h1-h6，退化 `<title>`，再退化「第 N 章」；
  * - 空章节跳过并追加 SKIPPED_ITEM；全篇无正文 → EMPTY_CONTENT。
  */
-import AdmZip from '../../../../../../vendor/doc-worker-worker/adm-zip/adm-zip.js';
-import { DOMParser } from '../../../../../../vendor/doc-worker-worker/@xmldom/xmldom/lib/index.js';
+import AdmZip from '../../../../../../vendor/doc-worker-deps/adm-zip/adm-zip.js';
+import { DOMParser } from '../../../../../../vendor/doc-worker-deps/@xmldom/xmldom/lib/index.js';
 import { B1DocumentBuilder, B1ParseError, B1_DEFAULT_MAX_CHARS } from './types.shared.js';
 import { decodeTextBuffer, detectXmlCharset, normalizeCharset } from './textDecode.shared.js';
 import { extractHtmlText, collapseWhitespace } from './htmlText.shared.js';

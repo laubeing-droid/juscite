@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/native-host-event.v3.schema.json",
-  "title": "legal-sidecar Native Host Observation Event v3",
+  "$id": "https://legal_sidecar.dev/contracts/native-host-event.v3.schema.json",
+  "title": "LegalSidecar Native Host Observation Event v3",
   "description": "A content-minimized current Native Host observation. Exact executable identity is supplied by the owner-controlled external input; this contract freezes only shape and policy.",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
     "observation"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.native-host-event/v3"},
+    "schema_version": {"const": "legal_sidecar.native-host-event/v3"},
     "provenance_level": {"const": "native_plugin_hook"},
     "host": {"enum": ["codex", "opencode"]},
     "host_identity": {

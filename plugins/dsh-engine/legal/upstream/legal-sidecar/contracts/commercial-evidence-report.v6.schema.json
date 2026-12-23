@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-evidence-report.v6.schema.json",
-  "title": "legal-sidecar Kernel Release Core commercial evidence report v6",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-evidence-report.v6.schema.json",
+  "title": "LegalSidecar Kernel Release Core commercial evidence report v6",
   "description": "Closed collection of v0.13 Gate v9 provenance-bound results. Release Core, capability, and competitive research outcomes remain independent.",
   "type": "object",
   "additionalProperties": false,
@@ -26,7 +26,7 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.commercial-evidence-report/v6"},
+    "schema_version": {"const": "legal_sidecar.commercial-evidence-report/v6"},
     "profile": {"const": "kernel_release_core"},
     "reference_provenance": {"enum": ["deterministic_expected_evidence", "not_applicable"]},
     "human_authenticity": {"const": "not_claimed"},
@@ -117,7 +117,7 @@
       "required": ["classification_id", "classification_schema_version", "classification_sha256"],
       "properties": {
         "classification_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"},
-        "classification_schema_version": {"const": "legal-sidecar.v013-release-gate-classification/v9"},
+        "classification_schema_version": {"const": "legal_sidecar.v013-release-gate-classification/v9"},
         "classification_sha256": {"$ref": "#/$defs/sha256"}
       }
     },
@@ -139,7 +139,7 @@
         "relative_path": {"$ref": "#/$defs/relativePath"},
         "byte_size": {"type": "integer", "minimum": 1, "maximum": 67108864},
         "file_sha256": {"$ref": "#/$defs/sha256"},
-        "schema_version": {"const": "legal-sidecar.provenance-bound-gate-result/v5"},
+        "schema_version": {"const": "legal_sidecar.provenance-bound-gate-result/v5"},
         "record_sha256": {"$ref": "#/$defs/sha256"},
         "artifact_kind": {"const": "provenance-bound-gate-result"}
       }

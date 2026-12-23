@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/host-session-route-result.v1.schema.json",
-  "title": "legal-sidecar Host Session Route Result v1",
+  "$id": "https://legal_sidecar.local/contracts/host-session-route-result.v1.schema.json",
+  "title": "LegalSidecar Host Session Route Result v1",
   "oneOf": [
     {
       "$ref": "#/$defs/bound"
@@ -31,7 +31,7 @@
       ],
       "properties": {
         "schema_version": {
-          "const": "legal-sidecar.host-session-route-result/v1"
+          "const": "legal_sidecar.host-session-route-result/v1"
         },
         "operation": {
           "enum": [
@@ -88,7 +88,7 @@
           ],
           "properties": {
             "schema_version": {
-              "const": "legal-sidecar.host-session-route-result/v1"
+              "const": "legal_sidecar.host-session-route-result/v1"
             },
             "operation": {
               "const": "bind"
@@ -160,7 +160,7 @@
           ],
           "properties": {
             "schema_version": {
-              "const": "legal-sidecar.host-session-route-result/v1"
+              "const": "legal_sidecar.host-session-route-result/v1"
             },
             "operation": {
               "const": "resolve"
@@ -224,7 +224,7 @@
           ],
           "properties": {
             "schema_version": {
-              "const": "legal-sidecar.host-session-route-result/v1"
+              "const": "legal_sidecar.host-session-route-result/v1"
             },
             "operation": {
               "const": "resolve"

@@ -172,7 +172,7 @@ import React from 'react'
         inventory&&h('span',null,'预置代理 '+inventory.agents+'（阶段限定 '+inventory.hidden+'） · SKILL.md 文件 '+inventory.files+' · 目录载入 '+inventory.loaded+' · 重复 '+inventory.duplicate+' · 不可用 '+inventory.unavailable),
         field('搜索方法',filter,setFilter),
         h('select',{style:control,value:family,'aria-label':'预置来源',onChange:e=>{setFamily(e.target.value);setPack('');setEdit(null)}},
-          ...Object.entries({'':'按方法类型',agents:'预置代理',experts:'法律专家',criminal:'刑辩模板',content:'法律内容包',knowledge:'知识 OS',office:'办公方法',encrypted:'加密元数据',reviewed:'已读参考',cfl:'CFL 参考'}).map(([k,v])=>h('option',{key:k,value:k},v))),
+          ...Object.entries({'':'按方法类型',agents:'预置代理',experts:'法律专家',criminal:'刑辩模板',content:'法律内容包',knowledge:'知识 OS',office:'办公方法',encrypted:'加密元数据',reviewed:'已读参考',workflow_std:'WORKFLOW_STD 参考'}).map(([k,v])=>h('option',{key:k,value:k},v))),
         h('select',{style:control,value:type,'aria-label':'方法类型',onChange:e=>{setFamily('');setType(e.target.value)}},...Object.entries({skill:'技能与提示词',agent:'代理',workflow:'工作流',playbook:'办案剧本'}).map(([k,v])=>h('option',{key:k,value:k},v))),
         h('select',{style:control,'aria-label':'工作流包',value:pack,onChange:e=>{setPack(e.target.value);setType('workflow');setEdit(null)}},h('option',{value:''},'全部包'),...packs.map(id=>h('option',{key:id,value:id},id))),
         button('新建方法',()=>open()),token&&button('恢复上次删除',async()=>{await skillsApi('restore',{token});setToken('');await refresh()}),
@@ -538,7 +538,7 @@ import React from 'react'
             h('button', { type: 'button', style: control, onClick: () => launchWith(doc) }, '选择并启动'))),
           h('div', { style: { marginTop: 12 } }, h('button', { type: 'button', style: control, onClick: () => setPicking(null) }, '取消')))))
   }
-  // P05-W20（A0588/A1296）：六助手方法与 14 个 doc-worker 变体选择器——点选只向受控输入框写入 `$<catalogId> 方法名`，
+  // P05-W20（A0588/A1296）：六助手方法与 14 个 DocRef 变体选择器——点选只向受控输入框写入 `$<catalogId> 方法名`，
   // 不自动发送、不启动模型、不另起多代理；切回「普通问答」清空当前方法，不串角色规则。
   const ROLE_METHODS = [
     { catalogId: 'legal-case-analysis', label: '主助手分析', role: 'primary' },
@@ -548,7 +548,7 @@ import React from 'react'
     { catalogId: 'legal_research', label: '法规研究', role: 'statute' },
     { catalogId: 'legal_time_management', label: '日程期限', role: 'schedule' },
   ]
-  const doc-worker_VARIANTS = [
+  const DOC_WORKER_VARIANTS = [
     { id: 'case-context-overview', catalogId: 'legal-case-analysis', label: '案件全貌概览' },
     { id: 'case-summary', catalogId: 'legal-case-analysis', label: '案情摘要' },
     { id: 'complaint-draft', catalogId: 'document_drafting', label: '起诉状草稿（含借贷）' },
@@ -591,9 +591,9 @@ import React from 'react'
       h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 } },
         ROLE_METHODS.map((m) => h('button', { key: m.catalogId, type: 'button', style: control, 'data-role-method': m.catalogId, onClick: () => select(m) }, m.label))),
       h('details', { style: { marginTop: 8 } },
-        h('summary', null, '14 个工作稿与模板变体（doc-worker references/doc-worker）'),
+        h('summary', null, '14 个工作稿与模板变体（DocRef references/doc-practice）'),
         h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 } },
-          doc-worker_VARIANTS.map((v) => h('button', { key: v.id, type: 'button', style: control, 'data-doc-worker-variant': v.id, onClick: () => select(v) }, v.label)))))
+          DOC_WORKER_VARIANTS.map((v) => h('button', { key: v.id, type: 'button', style: control, 'data-doc_worker-variant': v.id, onClick: () => select(v) }, v.label)))))
   }
   // ── P12-W06（C007 / A1290 / A0981）：本机蒸馏草稿向导（默认关）与 method_runs 遥测折叠 ──
   const DISTILL_REASON_LABELS = {
@@ -663,7 +663,7 @@ import React from 'react'
         h('span', null, r.runId + ' · ' + r.status + ' · ' + r.reviewStatus + (r.artifactDocIds?.length ? ' · 产物 ' + r.artifactDocIds.join(',') : '')),
         h('button', { type: 'button', style: control, title: '重新生成将创建新运行，不覆盖人工修改稿', onClick: () => skillsApi('runs/regenerate', { parentRunId: r.runId }).then(load).catch(() => {}) }, '重新生成'))))
   }
-  export default { name: 'juscite-skills-client', inject: ['slots'], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
+  export default { name: 'juscite-skills-client', inject: ['slots'], registerMethodPicker, ROLE_METHODS, DOC_WORKER_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, props => h(SkillsPanel,props))
     // P02-W56（A0630）：快捷动作面板新挂载点（独立 sidebar 页；owner props 含
     // 宿主 onAskAgent——同一 factory 打回原 client.js，不加第二 React/新加载器）。

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { layoutConversationCanvas, type ConversationCanvasNode } from '../upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout'
-import { conversationCanvasConnection } from '../upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections'
+import { layoutConversationCanvas, type ConversationCanvasNode } from '../upstream/transport-core/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout'
+import { conversationCanvasConnection } from '../upstream/transport-core/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections'
 
 type Thread = {
   id: string

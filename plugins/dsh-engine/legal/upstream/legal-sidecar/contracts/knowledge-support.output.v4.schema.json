@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-support.output.v4.schema.json",
-  "title": "legal-sidecar Knowledge Support Output v4",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-support.output.v4.schema.json",
+  "title": "LegalSidecar Knowledge Support Output v4",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "operation", "authority_boundary", "result"],
   "properties": {
     "schema_version": {
       "enum": [
-        "legal-sidecar.knowledge-support-output/v3",
-        "legal-sidecar.knowledge-support-output/v4"
+        "legal_sidecar.knowledge-support-output/v3",
+        "legal_sidecar.knowledge-support-output/v4"
       ]
     },
     "operation": {

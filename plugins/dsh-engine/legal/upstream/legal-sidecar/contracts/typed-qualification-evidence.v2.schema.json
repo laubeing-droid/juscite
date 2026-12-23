@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/typed-qualification-evidence.v2.schema.json",
-  "title": "legal-sidecar typed raw qualification evidence v2",
+  "$id": "https://legal_sidecar.dev/contracts/typed-qualification-evidence.v2.schema.json",
+  "title": "LegalSidecar typed raw qualification evidence v2",
   "description": "Versioned typed evidence envelope for the machine-only qualification profile. The existing evidence-kind vocabulary remains available; machine reference scoring is a new closed kind. No envelope field establishes human authenticity or caller-authored pass facts.",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.typed-qualification-evidence/v2"},
+    "schema_version": {"const": "legal_sidecar.typed-qualification-evidence/v2"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "reference_provenance": {"const": "agent_consensus"},
     "human_authenticity": {"const": "not_claimed"},

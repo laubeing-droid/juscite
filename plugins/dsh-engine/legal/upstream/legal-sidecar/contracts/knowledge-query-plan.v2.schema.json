@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-query-plan.v2.schema.json",
-  "title": "legal-sidecar autonomous Knowledge Query Plan v2",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-query-plan.v2.schema.json",
+  "title": "LegalSidecar autonomous Knowledge Query Plan v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "candidate_state_sha256", "derived_manifest_sha256", "derived_lexical_ready"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v2"},
     "intent": {"const": "autonomous_knowledge_recall"},
     "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "channels": {
@@ -67,7 +67,7 @@
         "budget", "vault_revision", "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.source-derived-query-plan/v1"},
+        "schema_version": {"const": "legal_sidecar.source-derived-query-plan/v1"},
         "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "scope": {"enum": ["personal", "project", "domain"]},
         "max_sensitivity": {"enum": ["public", "internal", "private"]},

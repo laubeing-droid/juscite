@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-machine-reference.v1.schema.json",
-  "title": "legal-sidecar candidate-independent semantic machine reference v1",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-machine-reference.v1.schema.json",
+  "title": "LegalSidecar candidate-independent semantic machine reference v1",
   "description": "A machine-evaluated semantic reference. It is deliberately not a Human Gold artifact and cannot establish human authorship, approval, or authority.",
   "type": "object",
   "additionalProperties": false,
@@ -26,7 +26,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.semantic-machine-reference/v1"},
+    "schema_version": {"const": "legal_sidecar.semantic-machine-reference/v1"},
     "status": {"const": "semantic_machine_reference_frozen"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "reference_provenance": {"const": "agent_consensus"},

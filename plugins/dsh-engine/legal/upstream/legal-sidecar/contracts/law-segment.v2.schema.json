@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-segment:v2",
-  "title": "legal-sidecarSegmentV2",
+  "$id": "urn:legal_sidecar:schema:law-segment:v2",
+  "title": "LegalSidecarSegmentV2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -34,7 +34,7 @@
     "extraction_warnings"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.segment/v2" },
+    "schema_version": { "const": "legal_sidecar.segment/v2" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
     "receipt_id": { "type": "string", "pattern": "^lawrcpt_[0-9a-f]{32}$" },
     "segment_id": { "type": "string", "pattern": "^seg_[0-9a-f]{24}$" },

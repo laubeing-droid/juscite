@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-support.output.v1.schema.json",
-  "title": "legal-sidecar Knowledge Support Output v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-support.output.v1.schema.json",
+  "title": "LegalSidecar Knowledge Support Output v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "operation", "authority_boundary", "result"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-support-output/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-support-output/v1"},
     "operation": {
       "type": "string",
       "enum": ["search", "get", "context", "verify", "inspect"]
@@ -111,7 +111,7 @@
       ],
       "properties": {
         "asset_id": {"type": "string", "pattern": "^asset_[0-9a-f]{24}$"},
-        "uri": {"type": "string", "pattern": "^legal-sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
+        "uri": {"type": "string", "pattern": "^legal_sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
         "kind": {"$ref": "#/$defs/kind"},
         "memory_tier": {"$ref": "#/$defs/memory_tier"},
         "title": {"type": "string", "minLength": 1, "maxLength": 500},
@@ -156,7 +156,7 @@
         "total_excerpt_chars"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-search/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-search/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "vault_revision": {"type": "integer", "minimum": 0},
         "query": {"type": "string", "minLength": 1, "maxLength": 4000},
@@ -217,9 +217,9 @@
         "content_truncated"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-asset/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-asset/v1"},
         "asset_id": {"type": "string", "pattern": "^asset_[0-9a-f]{24}$"},
-        "uri": {"type": "string", "pattern": "^legal-sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
+        "uri": {"type": "string", "pattern": "^legal_sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "kind": {"$ref": "#/$defs/kind"},
         "memory_tier": {"$ref": "#/$defs/memory_tier"},
@@ -338,11 +338,11 @@
         "valid"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-verification/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-verification/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "vault_revision": {"type": "integer", "minimum": 0},
         "asset_id": {"type": "string", "pattern": "^asset_[0-9a-f]{24}$"},
-        "uri": {"type": "string", "pattern": "^legal-sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
+        "uri": {"type": "string", "pattern": "^legal_sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
         "content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "status": {"const": "active"},
         "verification": {"const": "human_verified"},
@@ -478,8 +478,8 @@
         "next_actions"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-vault/v1"},
-        "storage_schema": {"const": "legal-sidecar.knowledge-sqlite/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-vault/v1"},
+        "storage_schema": {"const": "legal_sidecar.knowledge-sqlite/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "name": {"type": "string", "minLength": 1, "maxLength": 200},
         "scope": {"enum": ["personal", "project", "team", "domain"]},

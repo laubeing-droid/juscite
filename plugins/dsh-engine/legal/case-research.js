@@ -2,7 +2,7 @@
  * 类案检索引擎（P05-W04 / A1301 主项）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 评分原语取element-templates element-templatesHybridSystem（MIT）backend/apps/legal_research/services/
+ * - 评分原语取规则引擎 RulesHybridSystem（MIT）backend/apps/legal_research/services/
  *   similarity/scorers.py + passage.py（bm25_proxy/字符向量/token 重合/元信息提示/
  *   段落对齐/候选摘录，JS 就近转写，函数名同源）；反馈学习取 executor_components/
  *   feedback_mixin.py（伪相关反馈：hit rate 调权/反馈词挑选/反馈查询构造/查询
@@ -52,7 +52,7 @@ export function createCaseResearchDefaults() {
     dualReviewRequiredMin: 0.55,
     adaptiveThresholdFloor: 0.76,
     adaptiveThresholdStep: 0.025,
-    // 预算（P05-W04 落点；源调用上限同doc-heuristics list 上限量级）
+    // 预算（P05-W04 落点；源调用上限同蒸馏校验 list 上限量级）
     budgetMaxSourceCalls: 16,
     // 主查询命中低于该数 → 按扩展候选补查（候选不足再扩展）
     expansionMinCandidates: 5,

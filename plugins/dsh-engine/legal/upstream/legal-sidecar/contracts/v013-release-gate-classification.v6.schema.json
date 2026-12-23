@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-release-gate-classification.v6.schema.json",
-  "title": "legal-sidecar v0.13 executable provenance-bound release gate classification v6",
+  "$id": "https://legal_sidecar.dev/contracts/v013-release-gate-classification.v6.schema.json",
+  "title": "LegalSidecar v0.13 executable provenance-bound release gate classification v6",
   "description": "Closed Gate v6 mapping whose Core validators derive results from reusable raw evidence; assembly is enabled only for a complete all-Core-passed result collection.",
   "type": "object",
   "additionalProperties": false,
@@ -14,10 +14,10 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.v013-release-gate-classification/v6"
+      "const": "legal_sidecar.v013-release-gate-classification/v6"
     },
     "classification_id": {
-      "const": "legal-sidecar-v013-commercial-gates-v6"
+      "const": "legal_sidecar-v013-commercial-gates-v6"
     },
     "categories": {
       "type": "array",

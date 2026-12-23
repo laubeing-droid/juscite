@@ -19,7 +19,7 @@ async function relocateCheckpoint(job,directory,targetName,{restart=false}={}){
  let destination=original.relocation;
  if(destination&&path.dirname(destination.path)!==directory)throw new DesktopBridgeError('DOWNLOAD_RELOCATION_PENDING','上次目录迁移尚未完成，请先恢复该迁移或保留旧记录重新下载');
  if(!destination){
-  destination={version:1,path:path.join(directory,`.desktop-helpers-download-${crypto.randomUUID()}.downloading`),identity:null,offset:0,segments:[],sha256:original.sha256,etag:original.etag,total:original.total,progressAt:Date.now()};
+  destination={version:1,path:path.join(directory,`.desktop_helper-download-${crypto.randomUUID()}.downloading`),identity:null,offset:0,segments:[],sha256:original.sha256,etag:original.etag,total:original.total,progressAt:Date.now()};
   job.checkpoint({...original,relocation:destination});
  }
  let file;

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/machine-candidate-output.v1.schema.json",
-  "title": "legal-sidecar retained machine candidate output v1",
+  "$id": "https://legal_sidecar.dev/contracts/machine-candidate-output.v1.schema.json",
+  "title": "LegalSidecar retained machine candidate output v1",
   "description": "The retained, raw per-case output produced by one exact candidate execution. It is not a scorer result and never establishes human authenticity.",
   "type": "object",
   "additionalProperties": false,
@@ -16,7 +16,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.machine-candidate-output/v1"},
+    "schema_version": {"const": "legal_sidecar.machine-candidate-output/v1"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "candidate": {"$ref": "#/$defs/candidate"},
     "run": {"$ref": "#/$defs/run"},

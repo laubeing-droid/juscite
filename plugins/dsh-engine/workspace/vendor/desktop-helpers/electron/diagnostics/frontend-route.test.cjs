@@ -4,12 +4,12 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { getRemoteRoute } = require("./frontend-route.cjs");
 
-const ORIGIN = "https://web.desktop-helpersyuejuan.com";
+const ORIGIN = "https://web.desktop_helperyuejuan.com";
 
 test("frontend route keeps only the trusted origin's sanitized path", () => {
-  assert.equal(getRemoteRoute("https://web.desktop-helpersyuejuan.com/pdf-preview?caseId=private&page=2#note", ORIGIN), "/pdf-preview");
+  assert.equal(getRemoteRoute("https://web.desktop_helperyuejuan.com/pdf-preview?caseId=private&page=2#note", ORIGIN), "/pdf-preview");
   assert.equal(
-    getRemoteRoute("https://web.desktop-helpersyuejuan.com/cases/123/documents/550e8400-e29b-41d4-a716-446655440000", ORIGIN),
+    getRemoteRoute("https://web.desktop_helperyuejuan.com/cases/123/documents/550e8400-e29b-41d4-a716-446655440000", ORIGIN),
     "/cases/:id/documents/:id",
   );
 });

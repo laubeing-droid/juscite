@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/repository-gold-set.v2.schema.json",
-  "title": "legal-sidecar public time-frozen repository Gold Set",
+  "$id": "https://legal_sidecar.local/contracts/repository-gold-set.v2.schema.json",
+  "title": "LegalSidecar public time-frozen repository Gold Set",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,7 +17,7 @@
     "cases"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.repository-gold-set/v2"},
+    "schema_version": {"const": "legal_sidecar.repository-gold-set/v2"},
     "status": {"const": "public_time_frozen_holdout"},
     "claim_eligible": {"const": false},
     "frozen_at": {"type": "string", "format": "date-time"},

@@ -1069,8 +1069,8 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     assert.equal(fixtureVec.dimensions, 1024, 'memory-dense-probe 维度 1024');
     const SPECIALS = new Set([0, 2, 1, 3, 250001]);
     const { createMaterialService } = await import(mod('plugins/dsh-engine/knowledge/materials.mjs'));
-    const { buildFtsQuery } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js'));
-    const { encodeSparseForChunk } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/sparseEmbedding.js'));
+    const { buildFtsQuery } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/retrieval/textSearch.shared.js'));
+    const { encodeSparseForChunk } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/sparseEmbedding.js'));
 
     const mkEncoder = () => { let k = 0; return async ({ inputIds, kind }) => {
       const dense = new Array(1024).fill(0); dense[(k++) % 1024] = 1;
@@ -1222,8 +1222,8 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     assert.ok(gens.length >= 2, `多代并存（实测 ${gens.length} 代，旧代保留不 DROP）`);
 
     // 预期13：同 caseId 两个 generation/root 注入不同 fixture 向量，缓存不串（复合键）
-    const { createLanceDBAdapter } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/vectorStore/lancedb.js'));
-    const { generateId } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/utils/id.js'));
+    const { createLanceDBAdapter } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/vectorStore/lancedb.js'));
+    const { generateId } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/utils/id.js'));
     const root1 = join(rig.root, 'vecroot-1'), root2 = join(rig.root, 'vecroot-2');
     const ad1 = createLanceDBAdapter(); await ad1.initialize('case-x', root1, 'g1');
     const ad2 = createLanceDBAdapter(); await ad2.initialize('case-x', root2, 'g2');
@@ -1281,7 +1281,7 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     assert.equal(sparseOff.reason, 'materials_not_wired', '具名 reason=materials_not_wired');
 
     // 预期18：A1235 retrieval-delta——页 hash、400/50 窗口、32 批、10000 预算页级回退、四元组缓存键
-    const delta = await import(mod('plugins/dsh-engine/knowledge/upstream/vendor-registry/retrieval-delta.mjs'));
+    const delta = await import(mod('plugins/dsh-engine/knowledge/upstream/review-graph-ref/retrieval-delta.mjs'));
     const pageHash = delta.computePageHash('某页内容');
     assert.equal(pageHash, delta.computePageHash('某页内容'), '页 hash 稳定');
     assert.notEqual(pageHash, delta.computePageHash('另一页'), '内容变 hash 变');
@@ -1300,7 +1300,7 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     assert.equal(typeof delta.buildModelIdentity({ modelId: 'm', dimensions: 1024, pooling: 'cls' }), 'string', '模型签名含 model/dim/pooling');
 
     // 预期19：indexingPausedState 改存 material-index.db（DB 边界；失败抛错不当未暂停）
-    const { persistPausedState, loadPausedStateForCase, setPausedStateDatabase } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/indexingPausedState.js'));
+    const { persistPausedState, loadPausedStateForCase, setPausedStateDatabase } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/indexingPausedState.js'));
     assert.equal(loadPausedStateForCase('case-w09-a', null), false, '库未装配时无持久化记录（未暂停）');
     setPausedStateDatabase(db2);
     persistPausedState('case-w09-a', true, null, 'user');
@@ -1311,25 +1311,25 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     assert.throws(() => persistPausedState('c', true, null, 'user'), /未装配/, '库未装配时持久化抛给 UI');
 
     // 预期20：embeddingBatch 固定 32 条/批（A1235 差量）
-    const { EMBEDDING_BATCH_SIZE } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/embeddingBatch.shared.js'));
+    const { EMBEDDING_BATCH_SIZE } = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/embeddingBatch.shared.js'));
     assert.equal(EMBEDDING_BATCH_SIZE, 32, '批次固定 32');
 
     // 预期21：vectorStore/index.js 维度 1024；调度/恢复/通知面导出在位（无 window 依赖）
-    const vsIndex = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/vectorStore/index.js'));
+    const vsIndex = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/vectorStore/index.js'));
     assert.equal(vsIndex.getEmbeddingDimensions(), 1024, 'dense 维度固定 1024');
     assert.equal(vsIndex.ULID_REGEX.test(generateId()), true, 'ULID_REGEX 与 generateId 同口径');
     // jobScheduler 与 P12-W19 的模块树耦合（services/drizzle 等），整文件 import 会拉起
     // 跨包依赖——按施工单第 140 行口径做文件级确认：本包要用的导出全部在位。
-    const schedSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/jobScheduler.js'), 'utf8');
+    const schedSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/jobScheduler.js'), 'utf8');
     for (const fn of ['startIndexingScheduler', 'cancelCaseIndexing', 'waitForCaseJobsToSettle', 'registerCaseDirectory', 'setParseWorker', 'getIndexingUiSnapshotRevision', 'listDocumentStatusSnapshot']) {
       assert.ok(new RegExp(`export (async )?function ${fn}\\b`).test(schedSrc), `jobScheduler 导出在位：${fn}`);
     }
     assert.ok(!/from 'electron'/.test(schedSrc), 'jobScheduler 无 electron window 依赖');
     assert.ok(/parseWorker\.parse\(absolutePath, latestHash, hashedSize, \{ signal: abort\.signal \}\)/.test(schedSrc), 'parse 阶段接注入 parseWorker 并同传 abort signal');
     assert.ok(/running\.abort\.abort\(\)[\s\S]*waitForCaseJobsToSettle\(caseId\)/.test(schedSrc), 'cancel 先逐作业 abort 再等 settle');
-    const recovSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/jobRecovery.js'), 'utf8');
+    const recovSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/jobRecovery.js'), 'utf8');
     assert.ok(/export function recoverInterruptedIndexJobs/.test(recovSrc), 'recoverInterruptedIndexJobs 在位');
-    const notifier = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/indexingCompletionNotifier.js'));
+    const notifier = await import(mod('plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/indexing/indexingCompletionNotifier.js'));
     assert.equal(typeof notifier.emitIndexingCompletedNotification, 'function', '完成通知在位（无 window 依赖）');
     notifier.emitIndexingCompletedNotification(); // 无 writer 也绝不抛（纯状态登记）
     db2.close();
@@ -2754,8 +2754,8 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
   const { DatabaseSync } = await import('node:sqlite');
   const { createMaterialService } = await import('../plugins/dsh-engine/knowledge/materials.mjs');
   const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
-  const { reciprocalRankFusion } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/fusion.js');
-  const { rerankChunks } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/rerankService.js');
+  const { reciprocalRankFusion } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/retrieval/fusion.js');
+  const { rerankChunks } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/retrieval/rerankService.js');
   const modelDir = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件';
   let probeCaseId, watchOwner;
   let nativeHttp;
@@ -2896,14 +2896,14 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
       db.exec('ALTER TABLE w10_missing_fts RENAME TO knowledge_chunks_fts_cjk');
       db.close();
     }
-    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/chunking/legalChunker.js');
+    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/chunking/legalChunker.js');
     const chunked = createLegalChunker({maxChars:22}).chunk({articleMode:true,authority:'合成机关',
       content:'第188条 短条正文。\n依第22条查合成事实。\n第188条之一 '+ '合成文字'.repeat(30)});
     assert.ok(chunked.success);
     assert.deepEqual(new Set(chunked.chunks.map(chunk=>chunk.metadata.articleId)),new Set(['第188条','第188条之一']));
     assert.ok(chunked.chunks.every(chunk=>chunk.metadata.authority==='合成机关' && [...chunk.content].length<=22));
     assert.ok(chunked.chunks.some(chunk=>chunk.content.includes('依第22条')));
-    const { selectPagesWithDiversity } = await import('../plugins/dsh-engine/knowledge/upstream/vendor-registry/retrieval-delta.mjs');
+    const { selectPagesWithDiversity } = await import('../plugins/dsh-engine/knowledge/upstream/review-graph-ref/retrieval-delta.mjs');
     const makePages = (doc,n) => Array.from({length:n},(_,i)=>({
       documentId:doc,chunkId:doc+'-'+i,position:{pageNumber:i+1},candidateOrigin:i===n-1?'neighbor':'direct'
     }));
@@ -2949,7 +2949,7 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
       assert.ok(row.sparseIndices.length>0 && row.sparseIndices.every((id,index)=>index===0||id>row.sparseIndices[index-1]));
       assert.ok(row.sparseValues.every(value=>value>0));
       const { readFileSync } = await import('node:fs');
-      const { getOnnxInferenceClient } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge-engine/worker/onnxWorkerClient.js');
+      const { getOnnxInferenceClient } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge-engine/worker/onnxWorkerClient.js');
       const baseline = JSON.parse(readFileSync(join(modelDir,'forward-probe.json'),'utf8'));
       const raw = await getOnnxInferenceClient().runEncode({
         modelId:'bge-m3-sparse', modelPath:join(modelDir,'model.onnx'), inputIds:baseline.synthetic_input_ids,
@@ -3933,22 +3933,22 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
   const owner = 'juscite.bridge.juscite-legal'
   const rig = await absorbRig({ prefix: 'abs-p05-w02-', plugins: ['legal'], domain: 'legal', toolOwner: owner })
   try {
-    const unavailable = { available: false, reason: 'legal-sidecar_release_unavailable' }
+    const unavailable = { available: false, reason: 'legal_sidecar_release_unavailable' }
     const tools = ['search', 'get_segment', 'verify_segment', 'verify_release', 'query_plan']
     const inputs = { search: { query: '合成核验条例' }, get_segment: { segment_id: 'segment' },
       verify_segment: { segment_id: 'segment', receipt_id: 'receipt' }, verify_release: {}, query_plan: { query: '合成核验条例' } }
-    for (const name of tools) assert.deepEqual(await rig.tool('legal-sidecar_' + name, inputs[name]), unavailable)
+    for (const name of tools) assert.deepEqual(await rig.tool('legal_sidecar_' + name, inputs[name]), unavailable)
 
     const dataDir = join(process.env.JUSCITE_DATA_DIR, 'legal')
-    const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js')
+    const { createLegalSidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js')
     let executions = 0
-    const empty = createlegal-sidecarService({ dataDir, runLeaf: () => { executions++; throw Error('unexpected subprocess') } })
+    const empty = createLegalSidecarService({ dataDir, runLeaf: () => { executions++; throw Error('unexpected subprocess') } })
     for (const method of ['search', 'getSegment', 'verifySegment', 'verifyRelease', 'queryPlan']) {
       assert.deepEqual(await empty[method](), unavailable)
     }
     assert.equal(executions, 0)
 
-    const home = join(dataDir, 'legal-sidecar')
+    const home = join(dataDir, 'legal_sidecar')
     const inbox = join(home, 'inbox', 'synthetic')
     const sources = join(inbox, 'sources')
     await mkdir(sources, { recursive: true })
@@ -3968,14 +3968,14 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
         sha256: hash(bytes), officialSource: 'https://fixture.invalid/law/' + index, aliases: ['合成版' + index], documentType: 'law', status: 'unverified_current' })
     }
     await writeFile(join(inbox, 'manifest.json'), JSON.stringify({ package: { name: '合成核验', documentCount: documents.length }, documents }))
-    const built = await rig.api('/legal-sidecar/build', { inputId: 'synthetic' })
+    const built = await rig.api('/legal_sidecar/build', { inputId: 'synthetic' })
     assert.match(built.releaseId, /^lawrel_[0-9a-f]{32}$/)
-    const activated = await rig.api('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: built.releaseId })
+    const activated = await rig.api('/legal_sidecar/activate', { inputId: 'synthetic', releaseId: built.releaseId })
     assert.equal(activated.status, 'active')
     const release_id = built.releaseId
-    const read = (name, input = {}) => rig.api('/legal-sidecar/' + name, { release_id, ...input })
+    const read = (name, input = {}) => rig.api('/legal_sidecar/' + name, { release_id, ...input })
     const exactInput = { query: '《合成核验条例》第一条' }
-    const found = await rig.tool('legal-sidecar_search', { release_id, ...exactInput })
+    const found = await rig.tool('legal_sidecar_search', { release_id, ...exactInput })
     assert.equal(found.mode, 'exact')
     const cards = [...found.evidence, ...found.uncertain_evidence]
     assert.ok(cards.length > 0 && cards.length <= 5)
@@ -4004,12 +4004,12 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
     assert.equal(verified.segment_sha256, card.segment_sha256)
     assert.equal((await read('verify_segment', { ...pair, receipt_id: 'wrong' })).reason, 'receipt_mismatch')
     assert.equal((await read('verify_segment', { ...pair, segment_id: 'unknown' })).reason, 'unknown_segment')
-    assert.equal((await rig.request('/legal-sidecar/get_segment', { segment_id: 'unknown' })).body.error.message, 'legal-sidecar_unknown_segment')
-    assert.equal((await rig.request('/legal-sidecar/verify_segment', { ...pair, release_id: 'lawrel_' + 'c'.repeat(32) })).status, 409)
+    assert.equal((await rig.request('/legal_sidecar/get_segment', { segment_id: 'unknown' })).body.error.message, 'legal_sidecar_unknown_segment')
+    assert.equal((await rig.request('/legal_sidecar/verify_segment', { ...pair, release_id: 'lawrel_' + 'c'.repeat(32) })).status, 409)
 
     const integrity = await read('verify_release')
     assert.equal(integrity.scope, 'asset_integrity')
-    assert.equal(integrity.release.schema_version, 'legal-sidecar.release/v3')
+    assert.equal(integrity.release.schema_version, 'legal_sidecar.release/v3')
     assert.ok(integrity.release.segment_count >= 2)
     const first = await read('query_plan', { ...exactInput, as_of: '2026-12-12' })
     assert.deepEqual(await read('query_plan', { ...exactInput, as_of: '2026-12-12' }), first)
@@ -4031,9 +4031,9 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
 
     const release = join(home, 'releases', release_id)
     for (const [filename, corrupt] of [
-      ['legal-sidecar.sqlite3', bytes => Buffer.concat([bytes, Buffer.from('x')])],
+      ['legal_sidecar.sqlite3', bytes => Buffer.concat([bytes, Buffer.from('x')])],
       ['build-report.json', bytes => Buffer.concat([bytes, Buffer.from(' ')])],
-      ['release.json', bytes => JSON.stringify({ ...JSON.parse(bytes), schema_version: 'legal-sidecar.release/v999' })],
+      ['release.json', bytes => JSON.stringify({ ...JSON.parse(bytes), schema_version: 'legal_sidecar.release/v999' })],
       ['release.json', bytes => { const info = JSON.parse(bytes); return JSON.stringify({ ...info, segment_count: info.segment_count + 1 }) }],
     ]) {
       const path = join(release, filename)
@@ -4041,12 +4041,12 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
       await chmod(path, 0o600)
       try {
         await writeFile(path, corrupt(original))
-        assert.equal((await rig.request('/legal-sidecar/verify_release', { release_id })).status, 422, filename)
-        assert.equal((await rig.request('/legal-sidecar/verify_segment', { release_id, ...pair })).status, 422, filename)
+        assert.equal((await rig.request('/legal_sidecar/verify_release', { release_id })).status, 422, filename)
+        assert.equal((await rig.request('/legal_sidecar/verify_segment', { release_id, ...pair })).status, 422, filename)
       } finally { await writeFile(path, original) }
     }
 
-    const declaration = rig.host.moduleHost().toolsOf(owner).find(value => value.name === 'legal-sidecar_search')
+    const declaration = rig.host.moduleHost().toolsOf(owner).find(value => value.name === 'legal_sidecar_search')
     const controller = new AbortController()
     const threadId = 'p05-w02-cancel'
     const turnId = 'turn_' + threadId
@@ -4152,7 +4152,7 @@ section('P05-W08', '法域包与四层拘束规则', async () => {
     assert.equal(packs.length,30)
     for(const pack of packs) {
       const data=await tool('jurisdiction_get',{code:pack.code})
-      const file=join(rig.repo,'plugins/dsh-engine/legal/upstream/redline/jurisdiction',pack.code)
+      const file=join(rig.repo,'plugins/dsh-engine/legal/upstream/legal-citation-engine/jurisdiction',pack.code)
       assert.equal(data.prompt,readFileSync(join(file,'prompt.md'),'utf8'))
       assert.equal(data.citationStyle,JSON.parse(readFileSync(join(file,'profile.json'),'utf8')).citationStyle)
     }
@@ -4183,7 +4183,7 @@ section('P05-W08', '法域包与四层拘束规则', async () => {
     const saved=(await api('/profile',{...profile,city:'合成城市',jurisdiction:'香港',timeEffectiveness:'unknown'},'workspace')).profile
     assert.deepEqual([saved.city,saved.jurisdiction,saved.timeEffectiveness],['合成城市','香港','unknown'])
     assert.deepEqual((await context(other)).assumptions,[])
-    const cfl=readFileSync(join(rig.repo,'packaging/assets-src/skills/cfl-work-methods/SKILL.md'),'utf8')
+    const cfl=readFileSync(join(rig.repo,'packaging/assets-src/skills/legal-work-methods/SKILL.md'),'utf8')
     assert.match(cfl,/GDPR 与美国范例不得转为中国法结论/)
     const base={caseId,court:'合成法院一庭',topic:'AI'}
     const run=(topic,rows,extras)=>tool('rule_table_run',{...base,topic,rows,...extras})
@@ -4430,7 +4430,7 @@ section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
   try {
     const {verifyQuoteAgainstSource:check,verifyCrossPageCitation:cross,createQuoteVerifier}=await import('../plugins/dsh-engine/flow/citation-verify.mjs')
     const {createCitationsService}=await import('../plugins/dsh-engine/workspace/citations.js')
-    const {formatCitations}=await import('../plugins/dsh-engine/workspace/upstream/redline/citation-format.js')
+    const {formatCitations}=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/citation-format.js')
     const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
     const root=join(rig.root,'case'),outside=join(rig.root,'other')
     mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'other'))
@@ -4477,7 +4477,7 @@ section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
     assert.equal(duplicate.candidates.length,2)
     assert.equal((await anchor('重复片段',{occurrence:2})).rawSpan.start,contents.lastIndexOf('重复片段'))
     assert.equal((await anchor('合成 文字结束')).rawSpan.excerpt,'合成** 文字结束')
-    const mapped=await import('../plugins/dsh-engine/workspace/upstream/redline/quote-matcher.js')
+    const mapped=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/quote-matcher.js')
     assert.deepEqual(mapped.findQuotes('AB &#x1F600; X','😀','emoji.md'),[{start:3,end:12,excerpt:'&#x1F600;'}])
     assert.equal(mapped.findQuotes('内容，原件','内容,原件','a.md').length,0)
     const verify=(extra={})=>run('workspace_verify_quote',{relPath:source,quote:'😀金额  100元',near:2,...extra})
@@ -9831,7 +9831,7 @@ section('P05-W22', '案件证据检索溯源与项目落稿：卷宗页范围检
     assert.equal(wd.body.verified, false)
     assert.equal(wd.body.document.content, '律师已修改的正式成稿正文')
     // Cancelled export produces no half-draft
-    const { assembleConversationMarkdown } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportService.js')
+    const { assembleConversationMarkdown } = await import('../plugins/dsh-engine/docs/upstream/doc-formatter/services/ai-assistant/conversationExportService.js')
     const ac = new AbortController()
     ac.abort()
     assert.throws(() => assembleConversationMarkdown({ threadId: 'thr_pi_1', messages: committed }, { signal: ac.signal }), (e) => e?.code === 'export_cancelled')
@@ -10359,10 +10359,10 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     assert.equal(wsRead.ok, true)
     assert.equal(wsRead.log.exists, true)
 
-    const tmpl = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/references/doc-bridge-research-log-template.md'), 'utf8')
+    const tmpl = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/references/research-tools-research-log-template.md'), 'utf8')
     assert.ok(tmpl.includes('F01') && tmpl.includes('C01') && tmpl.includes('> 用户：') && tmpl.includes('> 已处理：') && tmpl.includes('../SKILL.md'))
     const skillMd = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
-    assert.ok(skillMd.includes('doc-bridge-research-log-template.md') && skillMd.includes('case_research_get'))
+    assert.ok(skillMd.includes('research-log-template.md') && skillMd.includes('case_research_get'))
     assert.ok(existsSync(join(rig.repo, 'plugins/dsh-engine/docs/upstream/inline-assist/LICENSE.txt')))
     console.log('[P05-W81] 5) workspace /research log_id compat + template + SKILL + LICENSE PASS')
     console.log('P05-W81 ALL PASS')
@@ -10383,22 +10383,22 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
   const rig = await absorbRig({ plugins: ['skills'] })
   const tempDir = mkdtempSync(join(tmpdir(), 'p05-w20-meth-'))
   try {
-    // 1. 14 个 doc-worker 变体全部落盘 references/doc-worker/，且无旧 law_search 或虚假保证
+    // 1. 14 个 doc-worker 变体全部落盘 references/doc-practice/，且无旧 law_search 或虚假保证
     const expectedVariants = [
-      'legal-case-analysis/references/doc-worker/case-context-overview.md',
-      'legal-case-analysis/references/doc-worker/case-summary.md',
-      'document_drafting/references/doc-worker/complaint-draft.md',
-      'contract_risk_review/references/doc-worker/contract-review-opinion.md',
-      'document_drafting/references/doc-worker/defense-draft.md',
-      'due_diligence/references/doc-worker/due-diligence-report.md',
-      'document_drafting/references/doc-worker/lawyer-letter.md',
-      'document_drafting/references/doc-worker/legal-document-formatting.md',
-      'legal_risk_assessment/references/doc-worker/legal-risk-alert.md',
-      'evidence_evaluation/references/doc-worker/missing-materials.md',
-      'document_drafting/references/doc-worker/representation-outline.md',
-      'fact_extraction/references/doc-worker/timeline.md',
-      'litigation-prep/references/doc-worker/trial-outline.md',
-      'litigation-prep/references/doc-worker/trial-wakeup.md',
+      'legal-case-analysis/references/doc-practice/case-context-overview.md',
+      'legal-case-analysis/references/doc-practice/case-summary.md',
+      'document_drafting/references/doc-practice/complaint-draft.md',
+      'contract_risk_review/references/doc-practice/contract-review-opinion.md',
+      'document_drafting/references/doc-practice/defense-draft.md',
+      'due_diligence/references/doc-practice/due-diligence-report.md',
+      'document_drafting/references/doc-practice/lawyer-letter.md',
+      'document_drafting/references/doc-practice/legal-document-formatting.md',
+      'legal_risk_assessment/references/doc-practice/legal-risk-alert.md',
+      'evidence_evaluation/references/doc-practice/missing-materials.md',
+      'document_drafting/references/doc-practice/representation-outline.md',
+      'fact_extraction/references/doc-practice/timeline.md',
+      'litigation-prep/references/doc-practice/trial-outline.md',
+      'litigation-prep/references/doc-practice/trial-wakeup.md',
     ]
     for (const rel of expectedVariants) {
       const full = join(root, 'packaging/assets-src/skills', rel)
@@ -10436,8 +10436,8 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
       assert.ok(citSkill.includes(tok), `chinese-legal-citation/SKILL.md 缺 ${tok}`)
     }
 
-    // 4. cfl-work-methods/references/upstream 全量资产与 Apache-2.0 LICENSE
-    const cflDir = join(root, 'packaging/assets-src/skills/cfl-work-methods/references/upstream')
+    // 4. legal-work-methods/references/upstream 全量资产与 Apache-2.0 LICENSE
+    const cflDir = join(root, 'packaging/assets-src/skills/legal-work-methods/references/upstream')
     assert.equal(existsSync(join(cflDir, 'LICENSE')), true, 'CFL upstream 缺 LICENSE')
     let cflCount = 0
     const walk = (d) => {
@@ -10496,7 +10496,7 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
     // 6. 客户端方法选择器锚点（源码 + 生成物 client.js）
     const srcClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client-source.js'), 'utf8')
     const builtClient = readFileSync(join(root, 'plugins/dsh-engine/skills/client.js'), 'utf8')
-    for (const tok of ['registerMethodPicker', 'ROLE_METHODS', 'doc-worker_VARIANTS', 'data-p05-w20-method-picker', 'data-active-method', 'legal-case-analysis', 'trial-wakeup', 'missing-materials', 'complaint-draft']) {
+    for (const tok of ['registerMethodPicker', 'ROLE_METHODS', 'DOC_WORKER_VARIANTS', 'data-p05-w20-method-picker', 'data-active-method', 'legal-case-analysis', 'trial-wakeup', 'missing-materials', 'complaint-draft']) {
       assert.ok(srcClient.includes(tok), `skills/client-source.js 缺 ${tok}`)
       assert.ok(builtClient.includes(tok), `skills/client.js 缺 ${tok}`)
     }
@@ -11000,10 +11000,10 @@ section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收�
 
     // ---- U0203：合成合同含冲突条/无来源结论/长附表→覆盖清单指实际段；中途取消能续且不重复写正文；reader-check 拒无出处，律师确认后才新版本 ----
     const { planDraftingMaterials } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/drafting-runs.js')).href)
-    const { acceptStageReply, acceptReviewBranch } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/stages.js')).href)
-    const { buildChangeStage, applyChanges } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/apply-stage.js')).href)
-    const { initLeanState, writeLeanText, readLeanText } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/state.js')).href)
-    const { finalGate } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/gate.js')).href)
+    const { acceptStageReply, acceptReviewBranch } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/stages.js')).href)
+    const { buildChangeStage, applyChanges } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/apply-stage.js')).href)
+    const { initLeanState, writeLeanText, readLeanText } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/state.js')).href)
+    const { finalGate } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/gate.js')).href)
 
     const longSchedule = Array.from({ length: 400 }, (_, i) => `附表行${i + 1}：设备编号EQ-${1000 + i}，单价待核实。`).join('\n')
     const matPlan = planDraftingMaterials([

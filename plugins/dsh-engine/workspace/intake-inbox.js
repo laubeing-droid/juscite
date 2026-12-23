@@ -3,11 +3,11 @@
  *
  * 来源登记（综合优化，无重复实现）：
  * - 多案文件夹拆分纯函数（stripNumPrefix / collectCases / planFolderSplit）：
- *   移植自 case-ref `src-tauri/src/ingest/case_split.rs`（PolyForm-Noncommercial-1.0.0，
- *   许可全文见同目录 LICENSE-case-ref.txt，不得标为 MIT 或其他宽许可）。
+ *   移植自 TabularRef `src-tauri/src/ingest/case_split.rs`（PolyForm-Noncommercial-1.0.0，
+ *   许可全文见同目录 LICENSE-workspace-ref.txt，不得标为 MIT 或其他宽许可）。
  * - 观察目录稳定判据（observe→metadata→preview→assign）与批量入卷三段序
- *   （pre/save/post）：语义参考 court-directory-org（AGPL-3.0，仅参考设计不复制源码）。
- * - 邮件四源 IMAP/MIME/UIDVALIDITY：经同目录 `upstream/element-templates/imap.py`（MIT）驱动。
+ *   （pre/save/post）：语义参考 billing-ref-org（AGPL-3.0，仅参考设计不复制源码）。
+ * - 邮件四源 IMAP/MIME/UIDVALIDITY：经同目录 `upstream/workspace-oa-ref/imap.py`（MIT）驱动。
  * - 入函/出函（inbound/outbound/counter-letter/handoff）：本机扩展（U0168）。
  *
  * 零裸依赖导入：可被 workspace/index.js 挂载，也可被 probes/absorb-P12.suite.mjs 直接导入。

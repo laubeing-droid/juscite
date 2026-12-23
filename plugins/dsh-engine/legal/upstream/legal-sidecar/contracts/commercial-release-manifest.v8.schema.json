@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-release-manifest.v8.schema.json",
-  "title": "legal-sidecar machine-only commercial release manifest v8",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-release-manifest.v8.schema.json",
+  "title": "LegalSidecar machine-only commercial release manifest v8",
   "description": "Release provenance for the machine_evaluated_no_human_attestation profile. release_ready authorizes the pre-public state; public_release_verified is a separate post-public state.",
   "type": "object",
   "additionalProperties": false,
@@ -27,7 +27,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.commercial-release-manifest/v8"},
+    "schema_version": {"const": "legal_sidecar.commercial-release-manifest/v8"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "reference_provenance": {"const": "agent_consensus"},
     "human_authenticity": {"const": "not_claimed"},
@@ -117,7 +117,7 @@
       "additionalProperties": false,
       "required": ["repository", "version", "tag", "commit", "tree"],
       "properties": {
-        "repository": {"const": "Eysn0130/legal-sidecar"},
+        "repository": {"const": "Eysn0130/LegalSidecar"},
         "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
         "tag": {"type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$"},
         "commit": {"$ref": "#/$defs/git"},
@@ -306,7 +306,7 @@
         "record_sha256"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.post-public-verification/v1"},
+        "schema_version": {"const": "legal_sidecar.post-public-verification/v1"},
         "status": {"const": "post_public_verified"},
         "verified_at": {"type": "string", "format": "date-time"},
         "artifact_binding": {"$ref": "#/$defs/artifactHashes"},

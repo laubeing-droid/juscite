@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-support.output.v2.schema.json",
-  "title": "legal-sidecar Knowledge Support Output v2",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-support.output.v2.schema.json",
+  "title": "LegalSidecar Knowledge Support Output v2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "operation", "authority_boundary", "result"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-support-output/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-support-output/v2"},
     "operation": {
       "enum": ["search", "recall", "get", "context", "verify", "inspect", "lineage", "graph", "wiki_lookup", "explain"]
     },
@@ -84,7 +84,7 @@
       "type": "object",
       "required": ["schema_version", "query", "plane", "source_derived", "autonomous", "ranking", "budget"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.federated-knowledge-recall/v1"},
+        "schema_version": {"const": "legal_sidecar.federated-knowledge-recall/v1"},
         "query": {"type": "string"},
         "plane": {"enum": ["all", "source_derived", "autonomous"]},
         "source_derived": {"type": ["object", "null"]},
@@ -105,7 +105,7 @@
       "type": "object",
       "required": ["schema_version", "query", "plane", "source_derived", "autonomous", "budget", "authority_changed_by_ranking"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-query-explanation/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-query-explanation/v1"},
         "query": {"type": "string"},
         "plane": {"enum": ["all", "source_derived", "autonomous"]},
         "source_derived": {"type": ["object", "null"]},
@@ -121,7 +121,7 @@
         "sections", "budget", "audit_head", "capsule_id", "capsule_digest"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-capsule/v2"},
+        "schema_version": {"const": "legal_sidecar.knowledge-capsule/v2"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "task": {"type": "string"},
         "query_plan": {"type": "object"},
@@ -137,7 +137,7 @@
       "type": "object",
       "required": ["schema_version", "nodes", "relations", "rejected", "budget", "gaps", "audit_head", "derived_adjacency", "canonical_relation_revisions"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-graph-view/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-graph-view/v1"},
         "nodes": {"type": "array", "maxItems": 40},
         "relations": {"type": "array", "maxItems": 20},
         "rejected": {"type": "array", "maxItems": 100},

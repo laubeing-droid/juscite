@@ -274,7 +274,7 @@ export function mountIntegrationsRoutes(ctx, { service, authorize }) {
 }
 
 // ── P11-W55（A0410）：外部账号凭证引用分组 + 成功统计 + 批量登录（最多 5 账号）──
-// 语义来源：element-templatesHybridSystem backend/apps/organization/models/credential.py 与 manual_captcha_service.py
+// 语义来源：RulesHybridSystem backend/apps/organization/models/credential.py 与 manual_captcha_service.py
 // 许可：MIT + 附加限制条款 · ADDITIONAL RESTRICTIONS（2026-11-29 起适用）；原密文 DB 与 private token 历史不迁。
 import { existsSync as p11Exists, readFileSync as p11Read, renameSync as p11Rename, writeFileSync as p11Write } from 'node:fs'
 import { createHash as p11Hash } from 'node:crypto'

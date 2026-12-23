@@ -54,6 +54,6 @@
     "tools/registry.py",
     "tools/tool_backend_helpers.py"
   ],
-  "scope": "公开原模块替代；非已证明与agentor-ref发布包整版一致",
+  "scope": "公开原模块替代；非已证明与ExpertCatalog发布包整版一致",
   "helper_policy": "辅助文件备齐只供实读。产品只取所选provider实际闭包；Hermes config/secret/cache入口改接Juscite现持有者，不带AgentLoop或CLI安装。"
 }

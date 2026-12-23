@@ -5,7 +5,7 @@
   "minAppVersion": "0.3.13",
   "runtimeVersion": "1.13.5",
   "archive": {
-    "url": "https://doc-heuristics-desktop-release.oss-cn-shenzhen.aliyuncs.com/speech-models/sensevoice-small-int8-2024-07-17.tar.gz",
+    "url": "https://distill_check-desktop-release.oss-cn-shenzhen.aliyuncs.com/speech-models/sensevoice-small-int8-2024-07-17.tar.gz",
     "bytes": 160816194,
     "sha256": "8335925d5a4cd49e2dad35477e742246054c9b6da502071f973dbb60f3f79aca"
   },

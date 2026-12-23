@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:review-overlay:v1",
-  "title": "legal-sidecarReviewOverlayV1",
+  "$id": "urn:legal_sidecar:schema:review-overlay:v1",
+  "title": "LegalSidecarReviewOverlayV1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "package", "documents"],
   "properties": {
-    "schemaVersion": { "const": "legal-sidecar.review-overlay/v1" },
+    "schemaVersion": { "const": "legal_sidecar.review-overlay/v1" },
     "package": {
       "type": "object",
       "additionalProperties": false,

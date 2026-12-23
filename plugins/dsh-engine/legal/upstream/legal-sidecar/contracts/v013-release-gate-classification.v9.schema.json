@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-release-gate-classification.v9.schema.json",
-  "title": "legal-sidecar v0.13 executable release gate classification v9",
+  "$id": "https://legal_sidecar.dev/contracts/v013-release-gate-classification.v9.schema.json",
+  "title": "LegalSidecar v0.13 executable release gate classification v9",
   "description": "Closed machine-only Gate v9 inventory. The 0.12.0 candidate remains a not-executed HOLD; optional capability and comparative/research rows cannot block Core assembly.",
   "type": "object",
   "additionalProperties": false,
@@ -17,10 +17,10 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.v013-release-gate-classification/v9"
+      "const": "legal_sidecar.v013-release-gate-classification/v9"
     },
     "classification_id": {
-      "const": "legal-sidecar-v013-commercial-gates-v9"
+      "const": "legal_sidecar-v013-commercial-gates-v9"
     },
     "profile": {
       "const": "kernel_release_core"
@@ -583,10 +583,10 @@
               "implementation_status": {"const": "ready"},
               "minimum_distinct_run_count": {"minimum": 1},
               "accepted_input_schema_versions": {
-                "const": ["legal-sidecar.typed-qualification-evidence/v3"]
+                "const": ["legal_sidecar.typed-qualification-evidence/v3"]
               },
               "output_schema_versions": {
-                "const": ["legal-sidecar.provenance-bound-gate-result/v5"]
+                "const": ["legal_sidecar.provenance-bound-gate-result/v5"]
               },
               "required_corpus_roles": {"minItems": 1},
               "artifact_kinds": {"minItems": 1},
@@ -617,7 +617,7 @@
               "source_duties": {"maxItems": 0},
               "required_execution_platforms": {"maxItems": 0},
               "output_schema_versions": {
-                "const": ["legal-sidecar.provenance-bound-gate-result/v5"]
+                "const": ["legal_sidecar.provenance-bound-gate-result/v5"]
               }
             }
           }

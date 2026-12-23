@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/relation-carry-forward.v1.schema.json",
-  "title": "legal-sidecar relation carry-forward workflow",
+  "$id": "https://legal_sidecar.dev/contracts/relation-carry-forward.v1.schema.json",
+  "title": "LegalSidecar relation carry-forward workflow",
   "oneOf": [
     {"$ref": "#/$defs/plan"},
     {"$ref": "#/$defs/queue"},
@@ -177,7 +177,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "vault_id", "total", "items", "truncated"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.relation-carry-forward-queue/v1"},
+        "schema_version": {"const": "legal_sidecar.relation-carry-forward-queue/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "total": {"type": "integer", "minimum": 0},
         "items": {
@@ -207,7 +207,7 @@
         "automatic_activation"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.relation-carry-forward-plan/v1"},
+        "schema_version": {"const": "legal_sidecar.relation-carry-forward-plan/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "candidate_count": {"type": "integer", "minimum": 0},
         "carry_forward_candidate_count": {"type": "integer", "minimum": 0},
@@ -270,7 +270,7 @@
         "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.relation-carry-forward-result/v1"},
+        "schema_version": {"const": "legal_sidecar.relation-carry-forward-result/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "created_count": {"type": "integer", "minimum": 0},
         "created_candidates": {
@@ -306,7 +306,7 @@
         "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.relation-carry-forward-review/v1"},
+        "schema_version": {"const": "legal_sidecar.relation-carry-forward-review/v1"},
         "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
         "relation_key": {"$ref": "#/$defs/relationKey"},
         "candidate_relation_revision_id": {"$ref": "#/$defs/relationRevisionId"},

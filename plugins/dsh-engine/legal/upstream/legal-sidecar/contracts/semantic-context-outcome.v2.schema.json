@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-context-outcome.v2.schema.json",
-  "title": "legal-sidecar Development Semantic Context Outcome v2",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-context-outcome.v2.schema.json",
+  "title": "LegalSidecar Development Semantic Context Outcome v2",
   "description": "Tuning-used development evidence that separates the recommended Query Plan v6 Context surface from the Query Plan v5 operator diagnostic and measures local, provider, and MCP delivery boundaries independently.",
   "type": "object",
   "additionalProperties": false,
@@ -15,7 +15,7 @@
   ],
   "properties": {
     "report_id": {"type": "string", "pattern": "^semanticcontextoutcome_[0-9a-f]{24}$"},
-    "schema_version": {"const": "legal-sidecar.semantic-context-outcome/v2"},
+    "schema_version": {"const": "legal_sidecar.semantic-context-outcome/v2"},
     "status": {"enum": ["passed", "failed"]},
     "evidence_role": {"const": "tuning_used_development"},
     "qualification_eligible": {"const": false},
@@ -24,8 +24,8 @@
     "fixture_manifest_sha256": {"$ref": "#/$defs/sha256"},
     "compiler_report_id": {"type": "string", "pattern": "^(semantichostrun|semanticdeterministic)_[0-9a-f]{24}$"},
     "query_set_sha256": {"$ref": "#/$defs/sha256"},
-    "primary_agent_surface": {"const": "legal-sidecar knowledge context"},
-    "context_query_plan_schema_version": {"const": "legal-sidecar.knowledge-query-plan/v6"},
+    "primary_agent_surface": {"const": "legal_sidecar knowledge context"},
+    "context_query_plan_schema_version": {"const": "legal_sidecar.knowledge-query-plan/v6"},
     "operator_diagnostic": {"$ref": "#/$defs/operatorDiagnostic"},
     "budget": {"$ref": "#/$defs/budget"},
     "cases": {
@@ -49,8 +49,8 @@
         "status", "qualification_eligible"
       ],
       "properties": {
-        "surface": {"const": "legal-sidecar knowledge query --query-plan-version 5"},
-        "query_plan_schema_version": {"const": "legal-sidecar.knowledge-query-plan/v5"},
+        "surface": {"const": "legal_sidecar knowledge query --query-plan-version 5"},
+        "query_plan_schema_version": {"const": "legal_sidecar.knowledge-query-plan/v5"},
         "report_id": {"type": "string", "pattern": "^semanticqueryrun_[0-9a-f]{24}$"},
         "report_sha256": {"$ref": "#/$defs/sha256"},
         "status": {"enum": ["passed", "failed"]},
@@ -97,7 +97,7 @@
         "case_id": {"type": "string", "pattern": "^semantic-case-[0-9]{2}$"},
         "status": {"enum": ["passed", "failed"]},
         "query_sha256": {"$ref": "#/$defs/sha256"},
-        "query_plan_schema_version": {"const": "legal-sidecar.knowledge-query-plan/v6"},
+        "query_plan_schema_version": {"const": "legal_sidecar.knowledge-query-plan/v6"},
         "matched_label_ids": {"type": "array", "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "pattern": "^label-[a-z0-9-]+$"}},
         "gap_codes": {"type": "array", "maxItems": 100, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
         "local_capsule_bytes": {"type": "integer", "minimum": 0, "maximum": 262144},

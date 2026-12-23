@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-compilation-explanation.v2.schema.json",
-  "title": "legal-sidecar Source Compilation Explanation v2",
+  "$id": "https://legal_sidecar.dev/contracts/source-compilation-explanation.v2.schema.json",
+  "title": "LegalSidecar Source Compilation Explanation v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "semantic_status", "duty_reports", "gaps"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.source-compilation-explanation/v2"},
+    "schema_version": {"const": "legal_sidecar.source-compilation-explanation/v2"},
     "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},
     "transaction_explanation": {"type": "object"},
     "semantic_status": {"enum": ["complete", "partial", "blocked", "unknown"]},

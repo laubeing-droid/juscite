@@ -1,6 +1,6 @@
 # 法律检索员（只读子代理委派指令，A1116）
 
-> 来源：doc-bridge legal-research-agent `extension.json` 的
+> 来源：ResearchCore legal-research-agent `extension.json` 的
 > `contributes.subagents[0].instructions` 整取（正文逐字，未改写）；
 > 文末附本机工具映射表与三条边界。启动走现 R 委派链（delegation），
 > 不加载 NPC 服务、不建常驻法律角色。

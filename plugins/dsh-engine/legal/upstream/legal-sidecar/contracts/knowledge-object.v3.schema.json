@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-object.v3.schema.json",
-  "title": "legal-sidecar Markdown Knowledge Object frontmatter v3",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-object.v3.schema.json",
+  "title": "LegalSidecar Markdown Knowledge Object frontmatter v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema", "legal-sidecar_id", "revision", "title", "kind", "origin", "authority",
+    "schema", "legal_sidecar_id", "revision", "title", "kind", "origin", "authority",
     "legal_authority", "mutability", "writer_scope", "activation_policy",
     "verification", "lifecycle", "epistemic_state", "scope", "sensitivity",
     "writer", "source_free", "sources", "generation", "tags",
@@ -14,8 +14,8 @@
     "expires_at", "quarantine_reasons", "lifecycle_reason"
   ],
   "properties": {
-    "schema": {"const": "legal-sidecar.knowledge-object/v3"},
-    "legal-sidecar_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
+    "schema": {"const": "legal_sidecar.knowledge-object/v3"},
+    "legal_sidecar_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
     "revision": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},
     "title": {"type": "string", "minLength": 1, "maxLength": 500},
     "kind": {"enum": [
@@ -27,7 +27,7 @@
     "legal_authority": {"const": false},
     "mutability": {"const": "revision_only"},
     "writer_scope": {"enum": ["personal", "project", "domain"]},
-    "activation_policy": {"const": "legal-sidecar.autonomous-activation/v1"},
+    "activation_policy": {"const": "legal_sidecar.autonomous-activation/v1"},
     "verification": {
       "enum": ["unverified", "source_bound", "revision_bound", "run_bound"]
     },

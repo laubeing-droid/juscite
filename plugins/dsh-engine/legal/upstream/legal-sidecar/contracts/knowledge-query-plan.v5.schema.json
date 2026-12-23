@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-query-plan.v5.schema.json",
-  "title": "legal-sidecar duty-aware Knowledge Query Plan v5",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-query-plan.v5.schema.json",
+  "title": "LegalSidecar duty-aware Knowledge Query Plan v5",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
     "internal_discovery_receipt_sha256", "query_expansion", "created_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v5"},
+    "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v5"},
     "intent": {"const": "purpose_aware_knowledge_retrieval"},
     "purpose": {"enum": ["answer", "verify", "quote", "historical", "legal", "debug", "freshness_check"]},
     "policy_id": {"enum": ["compiled-first-v1", "evidence-first-v1", "balanced-v1"]},
@@ -93,8 +93,8 @@
       "properties": {
         "profile": {
           "enum": [
-            "legal-sidecar-deterministic-query-expansion/1",
-            "legal-sidecar-deterministic-query-expansion/2"
+            "legal_sidecar-deterministic-query-expansion/1",
+            "legal_sidecar-deterministic-query-expansion/2"
           ]
         },
         "applied": {"type": "boolean"},

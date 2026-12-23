@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/tolaria-workspace-interop-report.v1.schema.json",
-  "title": "legal-sidecar Tolaria Workspace Interoperability Report v1",
+  "$id": "https://legal_sidecar.dev/contracts/tolaria-workspace-interop-report.v1.schema.json",
+  "title": "LegalSidecar Tolaria Workspace Interoperability Report v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "report_id",
     "status",
     "tolaria",
-    "legal-sidecar",
+    "legal_sidecar",
     "functional_status",
     "allowed_note",
     "protected_targets",
@@ -32,11 +32,11 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.tolaria-workspace-interop-report/v1"},
+    "schema_version": {"const": "legal_sidecar.tolaria-workspace-interop-report/v1"},
     "report_id": {"type": "string", "pattern": "^tolaria_interop_[0-9a-f]{24}$"},
     "status": {"enum": ["passed", "failed"]},
     "tolaria": {"$ref": "#/$defs/tolaria"},
-    "legal-sidecar": {"$ref": "#/$defs/legal-sidecar"},
+    "legal_sidecar": {"$ref": "#/$defs/legal_sidecar"},
     "functional_status": {"enum": ["passed", "failed"]},
     "allowed_note": {"$ref": "#/$defs/allowedNote"},
     "protected_targets": {
@@ -97,7 +97,7 @@
         "exact_files_verified": {"const": true}
       }
     },
-    "legal-sidecar": {
+    "legal_sidecar": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -161,7 +161,7 @@
       "properties": {
         "relative_path": {
           "enum": [
-            ".legal-sidecar/ledger.sqlite3",
+            ".legal_sidecar/ledger.sqlite3",
             "sources/tolaria-read-only.md",
             "knowledge/tolaria-read-only.md",
             "memory/tolaria-read-only.md",

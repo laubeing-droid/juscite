@@ -2,8 +2,8 @@
  * Juscite workspace — 派生工作区文件模型（P11-W06 / A1164 主项 + A0804 并入差异）。
  *
  * 来源（PolyForm-Noncommercial-1.0.0；来源与许可登记见 plugins/dsh-engine/PROVENANCE.md
- * 本包节，随包 LICENSE/NOTICE 见 workspace/LICENSE-case-ref.txt 与 NOTICE-case-ref.txt）：
- *   case-ref 20261206_克隆 case-board/src-tauri/src/chat/tools/workspace_files.rs
+ * 本包节，随包 LICENSE/NOTICE 见 workspace/LICENSE-workspace-ref.txt 与 NOTICE-workspace-ref.txt）：
+ *   TabularRef 20261206_克隆 case-board/src-tauri/src/chat/tools/workspace_files.rs
  *   的 7 个文件操作、编辑目标/新建许可（workspace_edit_policy /
  *   require_new_workspace_file_permission / require_editing_target）、safe_title、
  *   read_bounded 与原子写规则逐 fn 转 JS 适配。按集中令改过的成品文件不加文件头来源声明。

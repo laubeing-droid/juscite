@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/retrieval-regression-suite.v1.schema.json",
-  "title": "legal-sidecar retrieval profile regression suite",
+  "$id": "https://legal_sidecar.dev/contracts/retrieval-regression-suite.v1.schema.json",
+  "title": "LegalSidecar retrieval profile regression suite",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "cases", "gates"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.retrieval-regression-suite/v1"},
+    "schema_version": {"const": "legal_sidecar.retrieval-regression-suite/v1"},
     "cases": {
       "type": "array",
       "minItems": 1,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/reproducible-build-report.v1.schema.json",
-  "title": "legal-sidecar reproducible distribution build report",
+  "$id": "https://legal_sidecar.dev/contracts/reproducible-build-report.v1.schema.json",
+  "title": "LegalSidecar reproducible distribution build report",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "artifacts", "release_claim_eligible", "claim_blockers"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.reproducible-build-report/v1"},
+    "schema_version": {"const": "legal_sidecar.reproducible-build-report/v1"},
     "repository_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "working_tree_dirty": {"type": "boolean"},
     "source_date_epoch": {"type": "integer", "minimum": 315532800},
@@ -40,7 +40,7 @@
         "additionalProperties": false,
         "required": ["name", "sha256", "byte_size", "path_count", "inventory_sha256"],
         "properties": {
-          "name": {"type": "string", "pattern": "^legal-sidecar-[0-9].*(?:\\.whl|\\.tar\\.gz)$"},
+          "name": {"type": "string", "pattern": "^legal_sidecar-[0-9].*(?:\\.whl|\\.tar\\.gz)$"},
           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "byte_size": {"type": "integer", "minimum": 1},
           "path_count": {"type": "integer", "minimum": 1},

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-query-replicate-comparison.v1.schema.json",
-  "title": "legal-sidecar paired Semantic query replicate comparison v1",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-query-replicate-comparison.v1.schema.json",
+  "title": "LegalSidecar paired Semantic query replicate comparison v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
     "comparison_id": {
       "type": "string", "pattern": "^semanticreplicatecomparison_[0-9a-f]{24}$"
     },
-    "schema_version": {"const": "legal-sidecar.semantic-query-replicate-comparison/v1"},
+    "schema_version": {"const": "legal_sidecar.semantic-query-replicate-comparison/v1"},
     "status": {"enum": ["passed", "failed"]},
     "methodology": {
       "type": "object", "additionalProperties": false,

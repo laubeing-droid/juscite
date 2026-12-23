@@ -28,7 +28,7 @@
  * ## 删除：只进回收站，不做真删
  *
  * `opTrash` 走系统回收站（`shell.trashItem`）；回收站不可用时**回落到
- * `<root>/.workspace-sync-backup/.trash/`**，并在回话里说清"没进系统回收站、放在这里了"。
+ * `<root>/.workspace_sync-backup/.trash/`**，并在回话里说清"没进系统回收站、放在这里了"。
  * 任何一条路径上都不存在 `unlink` —— 包括跨卷移动：那种情况一律拒绝，绝不回落成
  * "复制 + 删原件"（那是一次不受任何审批开关约束的永久删除）。
  *
@@ -57,11 +57,11 @@ const crypto = require('crypto');
 const pathnorm = require('./pathnorm');
 
 //: 备份目录名。放在 root 内而不是系统临时目录：用户找得到，且跟着他自己的备份策略走。
-const BACKUP_DIR = '.workspace-sync-backup';
+const BACKUP_DIR = '.workspace_sync-backup';
 //: 回收站不可用时的兜底去处（在 BACKUP_DIR 之下，跟着备份走同一套清理习惯）。
 const TRASH_DIR = '.trash';
 //: 以前本机原子写的临时文件前缀，残骸可能还躺在用户文件夹里，仍不作为操作对象。
-const TMP_PREFIX = '.workspace-sync-tmp-';
+const TMP_PREFIX = '.workspace_sync-tmp-';
 //: `state_digest` 的哨兵值：显式声明"这次不做执行前复核"。写成一个**值**而不是
 //  "字段缺省"，是为了让"跳过复核"在 payload 里看得见、服务端拦得住、日志里查得到。
 const DIGEST_SKIP = 'skip';
@@ -328,7 +328,7 @@ function _d(deps) {
   };
 }
 
-/** P11-W05 适配：剥掉未采用的 Electron trash 自动探测分支——trash 统一走 `.workspace-sync-backup/.trash` 回收副本（未进系统回收站）。 */
+/** P11-W05 适配：剥掉未采用的 Electron trash 自动探测分支——trash 统一走 `.workspace_sync-backup/.trash` 回收副本（未进系统回收站）。 */
 function _systemTrash() {
   return null;
 }
@@ -342,7 +342,7 @@ function _checkStop(d) {
   }
 }
 
-/** 平台自己的目录不能被当成操作对象（`.workspace-sync-backup` 是撤销的最后一份底稿）。 */
+/** 平台自己的目录不能被当成操作对象（`.workspace_sync-backup` 是撤销的最后一份底稿）。 */
 function _reservedSeg(rel) {
   var segs = String(rel == null ? '' : rel).split('/');
   for (var i = 0; i < segs.length; i++) {
@@ -798,7 +798,7 @@ function _digestGate(action, entries, roots, deps, pl) {
 }
 
 /**
- * 回收站；失败回落到 `<root>/.workspace-sync-backup/.trash/`。
+ * 回收站；失败回落到 `<root>/.workspace_sync-backup/.trash/`。
  * 任何一条路径上都不做真删 —— 回收站不可用是常事（Linux 无桌面环境、网络盘、
  * 沙盒权限），而"删不进回收站就直接删掉"是把一次可撤销操作静默换成不可撤销的。
  */

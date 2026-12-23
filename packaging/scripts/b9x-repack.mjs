@@ -69,7 +69,7 @@ if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found: ${ASAR_CLI}`);
 
 // #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
 const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
-  ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
+  ? (await import('../../plugins/dsh-engine/workspace/upstream/transport-core/native/build.mjs')).buildSandbox()
   : null;
 execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mjs'), '--package-root', join(ASAR_SRC, 'juscite')],
   { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });

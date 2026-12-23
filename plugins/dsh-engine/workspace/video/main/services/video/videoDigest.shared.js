@@ -332,7 +332,7 @@ export const MAX_OCR_CONCURRENCY = 2;
 const DUO_LANE_MIN_CPU = 4;
 const DUO_LANE_MIN_MEMORY_GB = 8;
 /** 回滚阀门：强制单路（不是用户选项，是出事时的一行环境变量） */
-export const OCR_LANES_ENV_KEY = 'doc-worker_VIDEO_OCR_LANES';
+export const OCR_LANES_ENV_KEY = 'DOC_WORKER_VIDEO_OCR_LANES';
 /**
  * 按设备 CPU 与内存折算 OCR 路数（只有 1 / 2 两档）。
  *
@@ -341,7 +341,7 @@ export const OCR_LANES_ENV_KEY = 'doc-worker_VIDEO_OCR_LANES';
  *
  * 实测提醒（performance-probes 探针 4，2026-11-18）：未限制 intra-op 线程数时，
  * 两个 session 各按物理核数开线程 → 叠加超订，2 路反而比 1 路慢 20~28%。
- * 本函数的分档是产品口径，不因该实测改判；发布前用 `doc-worker_VIDEO_OCR_LANES=1` 回滚
+ * 本函数的分档是产品口径，不因该实测改判；发布前用 `DOC_WORKER_VIDEO_OCR_LANES=1` 回滚
  * 单路，待每路线程数按「核数 / 路数」限制并复测后再开。
  */
 export function resolveOcrLanePlan(input) {
@@ -502,8 +502,8 @@ export function buildVideoArchiveMarkdown(input) {
     lines.push(`# 视频档案：${input.fileName}`);
     lines.push('');
     lines.push(input.privacyNotice ?? (input.audio.status === 'disabled'
-        ? '> 本档案由 doc-worker 在本机拆解视频生成：本次没开 AI 判断，画面文字与音轨均未外发。'
-        : '> 本档案由 doc-worker 在本机拆解视频生成：画面文字全程本机 OCR，未外发；音轨仅在已配置云端转写且检测到人声时送云端。'));
+        ? '> 本档案由 DocRef 在本机拆解视频生成：本次没开 AI 判断，画面文字与音轨均未外发。'
+        : '> 本档案由 DocRef 在本机拆解视频生成：画面文字全程本机 OCR，未外发；音轨仅在已配置云端转写且检测到人声时送云端。'));
     lines.push('');
     lines.push('## 元数据');
     lines.push('');

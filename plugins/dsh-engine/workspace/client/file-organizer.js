@@ -129,7 +129,7 @@ export function FileOrganizerPage(){
 
   return h('section',{style:page,'data-file-organizer':''},
     h('h1',null,'案卷文件整理与安全边界'),
-    h('p',{style:{color:'var(--ds-text-muted)'}},'所有操作限定在已绑定案卷根内；登记在册的原件只读；预演确认后才落盘；回收副本在 .workspace-sync-backup/.trash（未进系统回收站）。'),
+    h('p',{style:{color:'var(--ds-text-muted)'}},'所有操作限定在已绑定案卷根内；登记在册的原件只读；预演确认后才落盘；回收副本在 .workspace_sync-backup/.trash（未进系统回收站）。'),
     h('div',{style:row},
       h('label',null,'案件 ',h('select',{style:input,value:caseId,onChange:event=>setCaseId(event.target.value)},
         h('option',{value:''},'请选择'),...cases.map(c=>h('option',{key:c.id,value:c.id},c.title||c.id)))),
@@ -159,7 +159,7 @@ export function FileOrganizerPage(){
         run.error&&h('p',{role:'alert'},run.error),
         run.result&&h('div',null,
           h('p',null,'已完成：',(run.result.done||[]).join('；')||'无'),
-          h('p',null,'回收/备份说明：未进系统回收站；回收副本位于案卷根 .workspace-sync-backup/.trash，可用文件管理器打开与拖回。'),
+          h('p',null,'回收/备份说明：未进系统回收站；回收副本位于案卷根 .workspace_sync-backup/.trash，可用文件管理器打开与拖回。'),
           (run.result.failed||[]).length>0&&h('p',null,'未做成：'+run.result.failed.map(f=>f.name+'：'+f.why).join('；')),
           (run.result.skipped||[]).length>0&&h('p',null,'跳过：'+run.result.skipped.map(f=>f.name+'：'+f.why).join('；')),
           (run.result.undo||[]).length>0&&h('details',null,h('summary',null,'撤销办法'),h('ul',null,run.result.undo.map((u,i)=>h('li',{key:i},u))))))),

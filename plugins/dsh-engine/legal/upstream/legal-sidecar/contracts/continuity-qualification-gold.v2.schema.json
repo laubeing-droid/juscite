@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/continuity-qualification-gold.v2.schema.json",
-  "title": "legal-sidecar Pass 12 Continuity Qualification Gold v2",
+  "$id": "https://legal_sidecar.dev/contracts/continuity-qualification-gold.v2.schema.json",
+  "title": "LegalSidecar Pass 12 Continuity Qualification Gold v2",
   "description": "Evaluator-only structural Gold. It is never candidate-visible and never binds Pass 11 evidence.",
   "type": "object",
   "additionalProperties": false,
@@ -23,7 +23,7 @@
     "historical_evidence_binding"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.continuity-qualification-gold/v2"},
+    "schema_version": {"const": "legal_sidecar.continuity-qualification-gold/v2"},
     "gold_id": {"type": "string", "pattern": "^continuitygold_[0-9a-f]{24}$"},
     "status": {"const": "development_evaluator_only"},
     "claim_eligible": {"const": false},

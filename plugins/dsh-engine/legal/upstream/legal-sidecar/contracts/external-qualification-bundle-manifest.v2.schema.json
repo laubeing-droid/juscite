@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/external-qualification-bundle-manifest.v2.schema.json",
-  "title": "legal-sidecar External Qualification Bundle Manifest v2",
+  "$id": "https://legal_sidecar.dev/contracts/external-qualification-bundle-manifest.v2.schema.json",
+  "title": "LegalSidecar External Qualification Bundle Manifest v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "external_inputs", "files", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.external-qualification-bundle-manifest/v2"},
+    "schema_version": {"const": "legal_sidecar.external-qualification-bundle-manifest/v2"},
     "candidate_run_id": {"type": "integer", "minimum": 1},
     "evidence_run_id": {"type": "integer", "minimum": 1},
     "candidate_binding": {"$ref": "#/$defs/candidateBinding"},

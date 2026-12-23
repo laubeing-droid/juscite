@@ -2,12 +2,12 @@
  * OCR 块索引：块表 + FTS5 trigram（不可用回退 LIKE）+ 四面查询（P01-W04）。
  *
  * 来源登记（PROVENANCE.md P01-W04 节）：
- * - doc-heuristics `source/out/main/index.js`：createOcrTables(:2745)/ensureOcrFts(:2764)/
+ * - 蒸馏校验 `source/out/main/index.js`：createOcrTables(:2745)/ensureOcrFts(:2764)/
  *   mapRow(:5782)/upsertBlocks(:5798)/getBlocksByFile(:5833)/getBlocksByFileRange(:5841)/
  *   getBlocksByIds(:5849)/getBlockWithContext(:5859)/trimToCharBudget(:5886)/
  *   buildSqlScope(:5924)/escapeFtsPhrase(:5953)/escapeLike(:5956)/markFirst(:5959)/
  *   splitTerms(:5964)/collectBigrams(:5967)/ftsSearch(:5979)/bigramLikeSearch(:6002)/
- *   searchCase(:6027)——juscite-doc-heuristics-261205-v0.3.24，仓库无许可文件（NONE，未授予复制权，
+ *   searchCase(:6027)——juscite-蒸馏校验-261205-v0.3.24，仓库无许可文件（NONE，未授予复制权，
  *   按业主 2026-12-08 照搬并在此登记），不设 LICENSE.txt、不标任何宽许可。
  * - 改动：统一经 caseId/fid/revision 范围强制在 WHERE；块表按
  *   fid+revision+ocr_version+origin 分投影替换（旧 blockID 保留可定位、重跑不残留旧 FTS，

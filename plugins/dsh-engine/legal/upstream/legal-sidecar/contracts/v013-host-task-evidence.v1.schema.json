@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-host-task-evidence.v1.schema.json",
-  "title": "legal-sidecar v0.13 Host task evidence v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-host-task-evidence.v1.schema.json",
+  "title": "LegalSidecar v0.13 Host task evidence v1",
   "description": "Closed source projections used by the v0.13 Gate v9 Host task adapter. This contract contains observations only; qualification metrics and hard failures are derived by code.",
   "oneOf": [
     {"$ref": "#/$defs/taskCaseCatalog"},
@@ -127,7 +127,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "provenance_level", "host", "host_identity", "event_type", "event_sequence", "session_sha256", "parent_session_sha256", "observation"],
       "properties": {
-        "schema_version": {"enum": ["legal-sidecar.native-host-event/v2", "legal-sidecar.native-host-event/v3"]},
+        "schema_version": {"enum": ["legal_sidecar.native-host-event/v2", "legal_sidecar.native-host-event/v3"]},
         "provenance_level": {"enum": ["native_plugin_hook", "compatibility_bridge"]},
         "host": {"$ref": "#/$defs/host"},
         "host_identity": {"oneOf": [{"$ref": "#/$defs/codexIdentity"}, {"$ref": "#/$defs/opencodeIdentity"}, {"$ref": "#/$defs/codexIdentityV3"}, {"$ref": "#/$defs/opencodeIdentityV3"}]},
@@ -166,19 +166,19 @@
       },
       "allOf": [
         {
-          "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-event/v2"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
+          "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-event/v2"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
           "then": {"not": {"required": ["execution_identity"]}, "properties": {"host_identity": {"$ref": "#/$defs/codexIdentity"}}}
         },
         {
-          "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-event/v2"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
+          "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-event/v2"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
           "then": {"not": {"required": ["execution_identity"]}, "properties": {"host_identity": {"$ref": "#/$defs/opencodeIdentity"}}}
         },
         {
-          "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-event/v3"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
+          "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-event/v3"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
           "then": {"required": ["execution_identity"], "properties": {"host_identity": {"$ref": "#/$defs/codexIdentityV3"}, "execution_identity": {"properties": {"selector_source_symlink": {"const": false}}}}}
         },
         {
-          "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-event/v3"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
+          "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-event/v3"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
           "then": {"required": ["execution_identity"], "properties": {"host_identity": {"$ref": "#/$defs/opencodeIdentityV3"}}}
         }
       ]
@@ -189,7 +189,7 @@
       "required": ["artifact_kind", "schema_version", "run_id", "workflow_run_id", "task_case", "host", "actual_response_model_id", "events"],
       "properties": {
         "artifact_kind": {"const": "event_sequence"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "run_id": {"$ref": "#/$defs/identifier"},
         "workflow_run_id": {"type": "integer", "minimum": 1},
         "task_case": {"$ref": "#/$defs/taskCase"},
@@ -204,14 +204,14 @@
       "required": ["artifact_kind", "schema_version", "run_id", "workflow_run_id", "task_case", "host", "actual_response_model_id", "receipts"],
       "properties": {
         "artifact_kind": {"const": "lifecycle_sequence"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "run_id": {"$ref": "#/$defs/identifier"},
         "workflow_run_id": {"type": "integer", "minimum": 1},
         "task_case": {"$ref": "#/$defs/taskCase"},
         "host": {"$ref": "#/$defs/host"},
         "actual_response_model_id": {"enum": ["gpt-5.6-luna", "deepseek-v4-flash"]},
         "receipts": {"type": "array", "minItems": 1, "maxItems": 1000000, "items": {"type": "object", "additionalProperties": false, "required": ["schema_version", "provenance_level", "host", "host_identity", "event_type", "operation", "event_sequence", "raw_observation_digest", "session_sha256", "parent_session_sha256", "route_binding_provenance", "observed_methods", "status", "gap", "claim_eligible", "write_performed", "receipt_sha256"], "properties": {
-          "schema_version": {"enum": ["legal-sidecar.native-host-lifecycle-receipt/v2", "legal-sidecar.native-host-lifecycle-receipt/v3"]},
+          "schema_version": {"enum": ["legal_sidecar.native-host-lifecycle-receipt/v2", "legal_sidecar.native-host-lifecycle-receipt/v3"]},
           "provenance_level": {"enum": ["native_plugin_hook", "compatibility_bridge"]},
           "host": {"$ref": "#/$defs/host"},
           "host_identity": {"oneOf": [{"$ref": "#/$defs/codexIdentity"}, {"$ref": "#/$defs/opencodeIdentity"}, {"$ref": "#/$defs/codexIdentityV3"}, {"$ref": "#/$defs/opencodeIdentityV3"}]},
@@ -232,19 +232,19 @@
         },
         "allOf": [
           {
-            "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v2"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
+            "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v2"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
             "then": {"not": {"required": ["execution_identity"]}, "properties": {"host_identity": {"$ref": "#/$defs/codexIdentity"}}}
           },
           {
-            "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v2"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
+            "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v2"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
             "then": {"not": {"required": ["execution_identity"]}, "properties": {"host_identity": {"$ref": "#/$defs/opencodeIdentity"}}}
           },
           {
-            "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v3"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
+            "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v3"}, "host": {"const": "codex"}}, "required": ["schema_version", "host"]},
             "then": {"required": ["execution_identity"], "properties": {"host_identity": {"$ref": "#/$defs/codexIdentityV3"}, "execution_identity": {"properties": {"selector_source_symlink": {"const": false}}}}}
           },
           {
-            "if": {"properties": {"schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v3"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
+            "if": {"properties": {"schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v3"}, "host": {"const": "opencode"}}, "required": ["schema_version", "host"]},
             "then": {"required": ["execution_identity"], "properties": {"host_identity": {"$ref": "#/$defs/opencodeIdentityV3"}}}
           }
         ]
@@ -283,7 +283,7 @@
       "required": ["artifact_kind", "schema_version", "run_id", "workflow_run_id", "task_case", "host", "actual_response_model_id", "rows"],
       "properties": {
         "artifact_kind": {"const": "usage_receipt"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "run_id": {"$ref": "#/$defs/identifier"},
         "workflow_run_id": {"type": "integer", "minimum": 1},
         "task_case": {"$ref": "#/$defs/taskCase"},
@@ -336,7 +336,7 @@
       "required": ["artifact_kind", "schema_version", "run_id", "workflow_run_id", "task_case", "host", "first_correct_action", "decision_preservation", "wrong_state_admission", "duties", "provider", "selected_identities", "duplicate_distractor", "no_hidden_mutation", "query_trace", "ledger", "lifecycle_steps", "observed_public_seams", "claim_eligible"],
       "properties": {
         "artifact_kind": {"const": "task_result"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "run_id": {"$ref": "#/$defs/identifier"},
         "workflow_run_id": {"type": "integer", "minimum": 1},
         "task_case": {"$ref": "#/$defs/taskCase"},
@@ -383,7 +383,7 @@
       "required": ["artifact_kind", "schema_version", "run_id", "workflow_run_id", "task_case", "host", "required_duties", "duty_expectations", "rows", "hard_failure_ids"],
       "properties": {
         "artifact_kind": {"const": "expected_task"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "run_id": {"$ref": "#/$defs/identifier"},
         "workflow_run_id": {"type": "integer", "minimum": 1},
         "task_case": {"$ref": "#/$defs/taskCase"},
@@ -400,7 +400,7 @@
       "required": ["artifact_kind", "schema_version", "candidate_binding", "run_binding", "corpus", "runner", "scorer", "host", "task_case", "secret_boundary", "process_boundary", "write_observation", "claim_eligible"],
       "properties": {
         "artifact_kind": {"const": "isolation_receipt"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-evidence/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-evidence/v1"},
         "candidate_binding": {"$ref": "#/$defs/candidateBinding"},
         "run_binding": {"$ref": "#/$defs/runBinding"},
         "corpus": {"$ref": "#/$defs/corpusBinding"},
@@ -420,7 +420,7 @@
       "required": ["artifact_kind", "schema_version", "status", "hosts", "task_cases", "host_constraints"],
       "properties": {
         "artifact_kind": {"const": "task_case_catalog"},
-        "schema_version": {"const": "legal-sidecar.v013-host-task-cases/v1"},
+        "schema_version": {"const": "legal_sidecar.v013-host-task-cases/v1"},
         "status": {"const": "qualification_input_frozen"},
         "hosts": {"const": ["codex", "opencode"]},
         "task_cases": {

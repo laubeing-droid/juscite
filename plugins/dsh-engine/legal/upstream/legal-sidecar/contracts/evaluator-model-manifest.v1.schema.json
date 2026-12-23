@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/evaluator-model-manifest.v1.schema.json",
+  "$id": "https://legal_sidecar.dev/contracts/evaluator-model-manifest.v1.schema.json",
   "title": "Evaluator-owned immutable local model artifact manifest",
   "type": "object",
   "additionalProperties": false,
@@ -9,7 +9,7 @@
     "files", "total_byte_size", "manifest_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.evaluator-model-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.evaluator-model-manifest/v1"},
     "alias": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._/-]{0,79}$"},
     "model_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"},

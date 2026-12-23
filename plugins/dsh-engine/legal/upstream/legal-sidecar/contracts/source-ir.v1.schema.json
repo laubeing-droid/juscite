@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-ir.v1.schema.json",
-  "title": "legal-sidecar Source IR node",
+  "$id": "https://legal_sidecar.dev/contracts/source-ir.v1.schema.json",
+  "title": "LegalSidecar Source IR node",
   "type": "object",
   "additionalProperties": false,
   "required": [

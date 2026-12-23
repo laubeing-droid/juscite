@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-sink.output.v1.schema.json",
-  "title": "legal-sidecar Knowledge Sink Output v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-sink.output.v1.schema.json",
+  "title": "LegalSidecar Knowledge Sink Output v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "operation", "boundary", "result"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-sink-output/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-sink-output/v1"},
     "operation": {
       "enum": [
         "remember", "reflect", "save_synthesis", "upsert_concept", "add_relation",
@@ -75,7 +75,7 @@
         "idempotent_replay", "current_revision_id", "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-revision/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-revision/v1"},
         "knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
         "revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},
         "parent_revision_id": {
@@ -139,7 +139,7 @@
         "valid_from", "valid_to", "recorded_at", "idempotent_replay", "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-relation/v3"},
+        "schema_version": {"const": "legal_sidecar.knowledge-relation/v3"},
         "relation_key": {"type": "string", "pattern": "^relationkey_[0-9a-f]{24}$"},
         "relation_revision_id": {
           "type": "string",
@@ -187,7 +187,7 @@
         "recorded_at", "idempotent_replay", "audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-feedback/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-feedback/v1"},
         "feedback_id": {"type": "string", "pattern": "^feedback_[0-9a-f]{24}$"},
         "knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
         "revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},

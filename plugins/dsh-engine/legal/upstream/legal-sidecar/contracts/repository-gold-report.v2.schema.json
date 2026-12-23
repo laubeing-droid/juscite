@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/repository-gold-report.v2.schema.json",
-  "title": "legal-sidecar public time-frozen repository Gold report",
+  "$id": "https://legal_sidecar.local/contracts/repository-gold-report.v2.schema.json",
+  "title": "LegalSidecar public time-frozen repository Gold report",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,8 +26,8 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.repository-gold-report/v2"},
-    "suite_schema_version": {"const": "legal-sidecar.repository-gold-set/v2"},
+    "schema_version": {"const": "legal_sidecar.repository-gold-report/v2"},
+    "suite_schema_version": {"const": "legal_sidecar.repository-gold-set/v2"},
     "suite_sha256": {"$ref": "#/$defs/sha256"},
     "source_inventory_sha256": {"$ref": "#/$defs/sha256"},
     "categories": {
@@ -40,8 +40,8 @@
       "additionalProperties": false,
       "required": ["dense", "reranker", "network_policy"],
       "properties": {
-        "dense": {"const": "legal-sidecar-multilingual-hash-dense/1"},
-        "reranker": {"const": "legal-sidecar-evidence-duty-reranker/1"},
+        "dense": {"const": "legal_sidecar-multilingual-hash-dense/1"},
+        "reranker": {"const": "legal_sidecar-evidence-duty-reranker/1"},
         "network_policy": {"const": "offline"}
       }
     },
@@ -51,13 +51,13 @@
       "required": ["lexical", "dense", "hybrid"],
       "properties": {
         "lexical": {
-          "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
+          "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
         },
         "dense": {
-          "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
+          "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
         },
         "hybrid": {
-          "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
+          "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/mode"
         }
       }
     },
@@ -72,13 +72,13 @@
           "required": ["lexical", "dense", "hybrid"],
           "properties": {
             "lexical": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
             },
             "dense": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
             },
             "hybrid": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate"
             }
           }
         },
@@ -88,13 +88,13 @@
           "required": ["lexical", "dense", "hybrid"],
           "properties": {
             "lexical": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
             },
             "dense": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
             },
             "hybrid": {
-              "$ref": "https://legal-sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
+              "$ref": "https://legal_sidecar.dev/contracts/repository-gold-report.v1.schema.json#/$defs/gate_result"
             }
           }
         },

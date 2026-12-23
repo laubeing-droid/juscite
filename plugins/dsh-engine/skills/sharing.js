@@ -6,7 +6,7 @@
  *     backend/src/modules/workflows/workflows.access.ts (resolveWorkflowAccess)
  *     backend/src/modules/workflows/workflows.sharing.ts (upsert/read/update/delete shares)
  *   Reference obligation retained (A0043):
- *     review-anchor backend/src/routes/workflows.ts:269
+ *     review_ref backend/src/routes/workflows.ts:269
  *   Adaptations:
  *     - Storage uses skills local SQLite (`modules/workflow-shares.sqlite`).
  *     - Preserves email trim+lowercase normalization, duplicate upsert updating

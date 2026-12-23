@@ -1,7 +1,7 @@
 {
-  "sourceProduct": "圆周律 doc-worker",
+  "sourceProduct": "圆周律 DocRef",
   "sourceVersion": "1.3.7",
-  "sourceRoot": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\doc-worker\\juscite-doc-worker-261205-v1.3.7\\source\\out-tests",
+  "sourceRoot": "<internal-path>",
   "originalVideoDigestServiceLines": 1274,
   "copiedOriginalFiles": 56,
   "ownership": "workspace video subdomain; no runtime business module",
@@ -294,7 +294,7 @@
     }
   ],
   "ffmpeg": {
-    "source": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\doc-worker\\juscite-doc-worker-261205-v1.3.7\\source\\resources\\ffmpeg\\win32-x64",
+    "source": "<internal-path>",
     "destination": "video/vendor/ffmpeg/win32-x64",
     "reuse": "original executable, LICENSE.txt and SOURCE.txt; application assets, not a runtime module"
   }

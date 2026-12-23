@@ -3,7 +3,7 @@ requires = ["hatchling==1.31.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "legal-sidecar"
+name = "legal_sidecar"
 version = "0.12.0"
 description = "A local-first Agent Knowledge OS that compiles source materials into a governed Living Wiki and returns verifiable, bounded knowledge context to any Agent"
 readme = "README.md"
@@ -82,25 +82,25 @@ dev = [
 ]
 
 [project.scripts]
-legal-sidecar = "legal-sidecar.cli:main"
-legal-sidecar-document-engine = "legal-sidecar.document_engine_cli:main"
+legal_sidecar = "legal_sidecar.cli:main"
+legal_sidecar-document-engine = "legal_sidecar.document_engine_cli:main"
 
 [project.urls]
-Repository = "https://github.com/Eysn0130/legal-sidecar"
+Repository = "https://github.com/Eysn0130/LegalSidecar"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/legal-sidecar"]
+packages = ["src/legal_sidecar"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"contracts" = "legal-sidecar/contracts"
-"catalogs" = "legal-sidecar/catalogs"
-"governance" = "legal-sidecar/governance"
-"trust" = "legal-sidecar/trust"
-"security/openvex.json" = "legal-sidecar/security/openvex.json"
-".agents/plugins/marketplace.json" = "legal-sidecar/codex_marketplace/.agents/plugins/marketplace.json"
-"plugins/legal-sidecar" = "legal-sidecar/codex_marketplace/plugins/legal-sidecar"
-"plugins/legal-sidecar-knowledge-os" = "legal-sidecar/codex_marketplace/plugins/legal-sidecar-knowledge-os"
-"adapters/opencode" = "legal-sidecar/opencode_adapter"
+"contracts" = "legal_sidecar/contracts"
+"catalogs" = "legal_sidecar/catalogs"
+"governance" = "legal_sidecar/governance"
+"trust" = "legal_sidecar/trust"
+"security/openvex.json" = "legal_sidecar/security/openvex.json"
+".agents/plugins/marketplace.json" = "legal_sidecar/codex_marketplace/.agents/plugins/marketplace.json"
+"plugins/legal_sidecar" = "legal_sidecar/codex_marketplace/plugins/legal_sidecar"
+"plugins/legal-knowledge-os" = "legal_sidecar/codex_marketplace/plugins/legal-knowledge-os"
+"adapters/opencode" = "legal_sidecar/opencode_adapter"
 
 [tool.hatch.build.targets.sdist]
 exclude = [

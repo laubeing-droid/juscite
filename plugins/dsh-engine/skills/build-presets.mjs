@@ -2,14 +2,14 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { load } from './vendor/js-yaml/dist/js-yaml.mjs'
 
 function main() {
-  const dir=new URL('./upstream/redline/agent/',import.meta.url)
+  const dir=new URL('./upstream/skill-registry-ref/agent/',import.meta.url)
   const presets=readdirSync(dir).filter(file=>file.endsWith('.md')).sort().map(file=>{
     const raw=readFileSync(new URL(file,dir),'utf8')
     const [,head,body]=raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/)
     const {description,mode,hidden,temperature=null,steps=[],tools=[],permission=[]}=load(head)
     const id=file.slice(0,-3),name=id==='qa'?'文档问答':id
     if(name.length<4||name.length>60)throw new Error('名称超限 '+file)
-    return {id,name,description,mode,hidden:!!hidden,temperature,steps,tools,permissionOrder:permission,body,source:'redline/agent/'+file}
+    return {id,name,description,mode,hidden:!!hidden,temperature,steps,tools,permissionOrder:permission,body,source:'citation-ref/agent/'+file}
   })
   writeFileSync(new URL('./presets.js',import.meta.url),'export const presets = '+JSON.stringify(presets,null,2)+'\n')
 }

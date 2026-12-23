@@ -453,9 +453,9 @@ def main():
     if mode in ("validate_review_answer", "parse_answerability", "validate_grounding", "build_collaboration"):
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent / "upstream"))
-            from vendor-registry.review_contract import validate_review_answer
-            from vendor-registry.answerability import parse_decision
-            from vendor-registry.review_collaboration import (
+            from review_graph.review_contract import validate_review_answer
+            from review_graph.answerability import parse_decision
+            from review_graph.review_collaboration import (
                 build_collaboration, review_appendix, validate_grounding, source_reference,
             )
             contexts = request["contexts"]
@@ -475,7 +475,7 @@ def main():
             else:
                 specialists = request.get("specialists")
                 if specialists is None:
-                    from vendor-registry import review_agents
+                    from review_graph import review_agents
                     # This worker handles one request. Reuse the rule agents with versioned citations.
                     review_agents.source_reference = source_reference
                     specialists = {name: agent().run(request["question"], contexts) for name, agent in (
@@ -494,7 +494,7 @@ def main():
             return {'ok': False, 'code': 'electronic_csv_invalid', 'message': 'CSV 无法读取或编码错误'}
     if request.get('mode') == 'law-review':
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from upstream.vendor-registry.review_agents import LawReviewCoordinator
+        from upstream.review_graph.review_agents import LawReviewCoordinator
         try:
             return {'ok': True, 'output': LawReviewCoordinator(request.get('caseType')).run(request)}
         except Exception as exc:

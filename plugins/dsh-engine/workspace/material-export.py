@@ -4,7 +4,7 @@ P12-W15 事项/目录材料 ZIP 流式导出（A0464）。
 
 来源说明：本文件使用 Python 标准库 zipfile（无第三方依赖、无 Git 或联网动作）。
 语义参考 OpenContracts `opencontractserver/tasks/export_tasks.py`（MIT）的
-finalize_export 异步收尾/流式写盘语义与 response-schema（AGPL-3.0，仅行为引用、未复制代码）的
+finalize_export 异步收尾/流式写盘语义与 org_ref（AGPL-3.0，仅行为引用、未复制代码）的
 目录保留与单件缺漏可见语义。
 
 协议（stdin JSON）：

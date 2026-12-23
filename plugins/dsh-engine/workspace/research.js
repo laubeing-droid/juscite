@@ -1425,7 +1425,7 @@ ${text}`,
 /* ── P05-W07（A1224 主项：检索查询人工确认链；U0277：网络移出事务链；
  * A0887：Provider fail-closed 注入口）──
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 取 legal-reasoning backend legal_research/service.py 四操作语义（469–720 查询修订/
+ * - 取 case_compare backend legal_research/service.py 四操作语义（469–720 查询修订/
  *   确认/执行、890–1024 人工可覆盖排序、1116–1236 发布缺口标记），不复制 1992
  *   行 ORM 壳——存储直接落在现研究记录主档（同 runsDir，不开第二研究 DB）。
  * - run_query 原网络调用在 DB 事务链内；本实现先短事务占位（占位态落盘）→
@@ -3329,7 +3329,7 @@ export async function runCaseRetrievalStage(query, options = {}) {
 /* ══════════════════════════════════════════════════════════════════════════
  * P11-W06 / A0804（并入差异）：artifact 交付契约 + 研究交付 createResearchDelivery。
  * 来源（PolyForm-Noncommercial-1.0.0；登记见 plugins/dsh-engine/PROVENANCE.md 本包节）：
- *   case-ref 20261206_克隆 case-board/src-tauri/src/chat/artifact_intent.rs（114 行）
+ *   TabularRef 20261206_克隆 case-board/src-tauri/src/chat/artifact_intent.rs（114 行）
  *   的 from_user_message / contains_save_negation / should_create_fallback /
  *   prompt_contract 纯逻辑转 JS；P 明确输出设置（prefs）优先于关键词命中。
  *   createResearchDelivery({ docsBase, fetchImpl })：研究任务完成回调带真实 reportDocId

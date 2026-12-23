@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/living-wiki-change-set.v1.schema.json",
-  "title": "legal-sidecar Living Wiki Change Set v1",
+  "$id": "https://legal_sidecar.dev/contracts/living-wiki-change-set.v1.schema.json",
+  "title": "LegalSidecar Living Wiki Change Set v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "total_count", "truncated", "truncation_reason", "change_set_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.living-wiki-change-set/v1"},
+    "schema_version": {"const": "legal_sidecar.living-wiki-change-set/v1"},
     "old_manifest_sha256": {
       "anyOf": [
         {"type": "null"},

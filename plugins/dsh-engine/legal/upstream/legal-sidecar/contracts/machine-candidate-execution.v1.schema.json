@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/machine-candidate-execution.v1.schema.json",
-  "title": "legal-sidecar retained machine candidate execution v1",
+  "$id": "https://legal_sidecar.dev/contracts/machine-candidate-execution.v1.schema.json",
+  "title": "LegalSidecar retained machine candidate execution v1",
   "description": "Process receipt for one exact candidate execution and its retained raw output. It proves recorded bindings and process metadata only; it is not a human attestation.",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.machine-candidate-execution/v1"},
+    "schema_version": {"const": "legal_sidecar.machine-candidate-execution/v1"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "candidate": {"$ref": "#/$defs/candidate"},
     "run": {"$ref": "#/$defs/run"},

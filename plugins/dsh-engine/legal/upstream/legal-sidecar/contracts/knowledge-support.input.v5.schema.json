@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-support.input.v5.schema.json",
-  "title": "legal-sidecar Knowledge Support Input v5",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-support.input.v5.schema.json",
+  "title": "LegalSidecar Knowledge Support Input v5",
   "oneOf": [
     {
       "allOf": [

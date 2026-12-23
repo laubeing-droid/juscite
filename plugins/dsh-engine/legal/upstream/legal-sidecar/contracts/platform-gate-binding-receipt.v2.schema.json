@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/platform-gate-binding-receipt.v2.schema.json",
-  "title": "legal-sidecar Platform Gate binding receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/platform-gate-binding-receipt.v2.schema.json",
+  "title": "LegalSidecar Platform Gate binding receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.platform-gate-binding-receipt/v2"
+      "const": "legal_sidecar.platform-gate-binding-receipt/v2"
     },
     "binding": { "$ref": "#/$defs/binding" },
     "environment": { "$ref": "#/$defs/environment" },
@@ -130,7 +130,7 @@
       ],
       "properties": {
         "schema_version": {
-          "const": "legal-sidecar.platform-core-test-manifest/v2"
+          "const": "legal_sidecar.platform-core-test-manifest/v2"
         },
         "manifest": { "$ref": "#/$defs/file_record" },
         "manifest_sha256": { "$ref": "#/$defs/sha256" },

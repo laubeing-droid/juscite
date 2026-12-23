@@ -74,7 +74,7 @@ export function extractEvidenceLeads(hits){
 
 
 import { randomUUID } from 'node:crypto'
-import { rerankChunks } from './upstream/doc-worker/main/knowledge/retrieval/rerankService.js'
+import { rerankChunks } from './upstream/knowledge-store-ref/main/knowledge/retrieval/rerankService.js'
 import { businessRequest } from './materials-owner.mjs'
 
 const api = '/v1/dsh/plugin-api/api/juscite-'

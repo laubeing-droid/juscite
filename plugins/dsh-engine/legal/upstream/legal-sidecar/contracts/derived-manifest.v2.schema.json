@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/derived-manifest.v2.schema.json",
-  "title": "legal-sidecar Derived Manifest v2",
+  "$id": "https://legal_sidecar.dev/contracts/derived-manifest.v2.schema.json",
+  "title": "LegalSidecar Derived Manifest v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,10 +11,10 @@
     "relation_revision_ids_sha256", "files", "components", "generated_at", "manifest_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.derived-manifest/v2"},
+    "schema_version": {"const": "legal_sidecar.derived-manifest/v2"},
     "input_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "legacy_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "generator": {"const": "legal-sidecar.knowledge-autonomy/v1"},
+    "generator": {"const": "legal_sidecar.knowledge-autonomy/v1"},
     "generator_version": {"enum": ["1", "2"]},
     "read_snapshot": {
       "type": "object",
@@ -24,7 +24,7 @@
         "audit_head", "legacy_audit_head"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.derived-read-snapshot/v1"},
+        "schema_version": {"const": "legal_sidecar.derived-read-snapshot/v1"},
         "database_byte_size": {
           "type": "integer", "minimum": 1, "maximum": 17179869184
         },
@@ -74,7 +74,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "pattern": "^\\.legal-sidecar/derived/vectors/(vectors\\.bin|records\\.json|manifest\\.json)$"
+            "pattern": "^\\.legal_sidecar/derived/vectors/(vectors\\.bin|records\\.json|manifest\\.json)$"
           },
           "byte_size": {"type": "integer", "minimum": 0, "maximum": 268435456},
           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
@@ -97,12 +97,12 @@
         "properties": {
           "component": {"const": "living_wiki"},
           "manifest_path": {
-            "const": ".legal-sidecar/derived/tree/living-wiki-manifest.json"
+            "const": ".legal_sidecar/derived/tree/living-wiki-manifest.json"
           },
           "manifest_byte_size": {
             "type": "integer", "minimum": 1, "maximum": 67108864
           },
-          "schema_version": {"const": "legal-sidecar.living-wiki-manifest/v2"},
+          "schema_version": {"const": "legal_sidecar.living-wiki-manifest/v2"},
           "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "configuration_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "profile_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -110,7 +110,7 @@
           "file_inventory_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "input_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "legacy_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "generator": {"const": "legal-sidecar.living-wiki-projector/2"},
+          "generator": {"const": "legal_sidecar.living-wiki-projector/2"},
           "generator_version": {"const": "2"}
         }
       }

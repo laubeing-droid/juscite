@@ -1,4 +1,4 @@
-// doc-worker文档worker-Node接线实证/documentWorker.js · P02-W17 DOCX 脚注在子进程读取。
+// DocRef文档worker-Node接线实证/documentWorker.js · P02-W17 DOCX 脚注在子进程读取。
 "use strict";
 const path = require("node:path");
 const documentWorkerProtocol = require("./chunks/documentWorkerProtocol-Bqp8CA2L.js");

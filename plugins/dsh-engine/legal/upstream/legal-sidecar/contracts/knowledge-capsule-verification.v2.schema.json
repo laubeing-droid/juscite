@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-capsule-verification.v2.schema.json",
-  "title": "legal-sidecar Autonomous Knowledge Capsule Verification v2",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-capsule-verification.v2.schema.json",
+  "title": "LegalSidecar Autonomous Knowledge Capsule Verification v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "autonomous_integrity_valid", "receipt_checks", "valid"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-capsule-verification/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-capsule-verification/v2"},
     "capsule_id": {"type": "string", "pattern": "^capsule_[0-9a-f]{24}$"},
     "expected_capsule_id": {"type": "string", "pattern": "^capsule_[0-9a-f]{24}$"},
     "digest_valid": {"type": "boolean"},

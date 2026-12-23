@@ -1,6 +1,6 @@
 ---
 name: plugin-creator
-description: 创建、修改并验证可安装的 Juscite DSH 插件源码（Host half 四件套：package.json、cordis.patch.yml、index.js apply、根 plugins.json 登记）。也响应 $plugin-creator。普通任务执行、使用现有插件、其他产品的插件开发不属于此技能。方法底本为 doc-bridge plugin-creator（AGPL-3.0，原件在 ../upstream/doc-bridge/…/plugin-creator/）；references/ 为原方法专题参照（Lexora 协议语义），本机协议以本文件与现 docs/skills 包源码为准，两者冲突时以本文件为准。
+description: 创建、修改并验证可安装的 Juscite DSH 插件源码（Host half 四件套：package.json、cordis.patch.yml、index.js apply、根 plugins.json 登记）。也响应 $plugin-creator。普通任务执行、使用现有插件、其他产品的插件开发不属于此技能。方法底本为 ResearchCore plugin-creator（AGPL-3.0，原件在 ../upstream/persona-presets/…/plugin-creator/）；references/ 为原方法专题参照（Lexora 协议语义），本机协议以本文件与现 docs/skills 包源码为准，两者冲突时以本文件为准。
 ---
 
 # 创建 Juscite DSH 插件
@@ -83,4 +83,4 @@ export function apply(ctx, config) {
 
 ## references（原方法专题参照，Lexora 协议语义）
 
-原 doc-bridge 参考件在 `references/`（capabilities/authoring/lifecycle/views/commands/documents/events 等）。读它们时只取**方法与检查清单**（行为确定、状态恢复、生命周期释放、验收诚实）；一切协议形状（Lexora.activate/render、extension.json、.lexora-extension、lexora_* 工具）在本机一律换成第 2 节的 DSH 四件套与现真实注册面。
+原 ResearchCore 参考件在 `references/`（capabilities/authoring/lifecycle/views/commands/documents/events 等）。读它们时只取**方法与检查清单**（行为确定、状态恢复、生命周期释放、验收诚实）；一切协议形状（Lexora.activate/render、extension.json、.lexora-extension、lexora_* 工具）在本机一律换成第 2 节的 DSH 四件套与现真实注册面。

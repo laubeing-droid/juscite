@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/pre-publish-artifact-gate.v1.schema.json",
-  "title": "legal-sidecar pre-publish artifact gate v1",
+  "$id": "https://legal_sidecar.dev/contracts/pre-publish-artifact-gate.v1.schema.json",
+  "title": "LegalSidecar pre-publish artifact gate v1",
   "description": "Pre-publish supply-chain receipt. It covers reproducible retained artifacts and does not require public redownload or post-public verification.",
   "type": "object",
   "additionalProperties": false,
@@ -19,7 +19,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.pre-publish-artifact-gate/v1"},
+    "schema_version": {"const": "legal_sidecar.pre-publish-artifact-gate/v1"},
     "status": {"const": "pre_publish_passed"},
     "created_at": {"type": "string", "format": "date-time"},
     "candidate": {"$ref": "#/$defs/candidate"},

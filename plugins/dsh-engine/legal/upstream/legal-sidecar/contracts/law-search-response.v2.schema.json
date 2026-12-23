@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-search-response:v2",
-  "title": "legal-sidecarSearchResponseV2",
+  "$id": "urn:legal_sidecar:schema:law-search-response:v2",
+  "title": "LegalSidecarSearchResponseV2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -20,7 +20,7 @@
     "total_excerpt_chars"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.search-response/v2" },
+    "schema_version": { "const": "legal_sidecar.search-response/v2" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
     "mode": { "enum": ["navigation", "exact", "research"] },
     "query_plan": {
@@ -46,7 +46,7 @@
         "temporal_reference_source"
       ],
       "properties": {
-        "schema_version": { "const": "legal-sidecar.query-plan/v1" },
+        "schema_version": { "const": "legal_sidecar.query-plan/v1" },
         "plan_id": { "type": "string", "pattern": "^lawplan_[0-9a-f]{32}$" },
         "query": { "type": "string", "minLength": 1, "maxLength": 8000 },
         "purpose": {
@@ -192,7 +192,7 @@
         "rejected"
       ],
       "properties": {
-        "schema_version": { "const": "legal-sidecar.evidence-compiler/v1" },
+        "schema_version": { "const": "legal_sidecar.evidence-compiler/v1" },
         "max_items": { "type": "integer", "minimum": 0, "maximum": 5 },
         "max_chars": { "type": "integer", "minimum": 0, "maximum": 6000 },
         "candidate_count": { "type": "integer", "minimum": 0, "maximum": 256 },
@@ -313,12 +313,12 @@
     "evidence": {
       "type": "array",
       "maxItems": 5,
-      "items": { "$ref": "urn:legal-sidecar:schema:legal-evidence-card:v2" }
+      "items": { "$ref": "urn:legal_sidecar:schema:legal-evidence-card:v2" }
     },
     "uncertain_evidence": {
       "type": "array",
       "maxItems": 5,
-      "items": { "$ref": "urn:legal-sidecar:schema:legal-evidence-card:v2" }
+      "items": { "$ref": "urn:legal_sidecar:schema:legal-evidence-card:v2" }
     },
     "graph_paths": {
       "type": "array",

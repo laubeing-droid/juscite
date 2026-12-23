@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-query-plan.v6.schema.json",
-  "title": "legal-sidecar statement-selective Knowledge Query Plan v6",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-query-plan.v6.schema.json",
+  "title": "LegalSidecar statement-selective Knowledge Query Plan v6",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
     "deduplicated_evidence_count", "ranking_authority_changed", "query_sha256", "receipt_id"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v6"},
+    "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v6"},
     "task_binding": {
       "oneOf": [
         {"$ref": "task-context-binding.v1.schema.json"},
@@ -55,8 +55,8 @@
       "properties": {
         "profile": {
           "enum": [
-            "legal-sidecar-deterministic-query-expansion/1",
-            "legal-sidecar-deterministic-query-expansion/2"
+            "legal_sidecar-deterministic-query-expansion/1",
+            "legal_sidecar-deterministic-query-expansion/2"
           ]
         },
         "profile_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

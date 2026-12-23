@@ -16,7 +16,7 @@ function writeDump(directory, name, content, mtimeMs) {
 }
 
 test("crash dump collection keeps only recent bounded dump files", (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-helpers-crash-dumps-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop_helper-crash-dumps-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const now = Date.UTC(2026, 7, 11, 8, 0, 0);
   const pending = path.join(directory, "pending");
@@ -35,7 +35,7 @@ test("crash dump collection keeps only recent bounded dump files", (t) => {
 });
 
 test("crash dump cleanup removes expired files and enforces total storage", (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-helpers-crash-dumps-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop_helper-crash-dumps-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const now = Date.UTC(2026, 7, 11, 8, 0, 0);
   const old = writeDump(directory, "old.dmp", "old", now - 4 * 24 * 60 * 60 * 1000);

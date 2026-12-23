@@ -16,7 +16,7 @@
  *
  * 逐页/逐表回查（P01-W01）：`extractFileDetailed` 在现契约之上提供逐页文本（PDF 页级
  * 路由：文本层页走本地快路，无文本层页交给注入的本机 OCR，无引擎时如实标 needs_ocr）、
- * 逐表结构（工作表名/坐标/空列/公式显示值，来自随包 doc-worker worker）、脚注与解析覆盖标注；
+ * 逐表结构（工作表名/坐标/空列/公式显示值，来自随包 DocRef worker）、脚注与解析覆盖标注；
  * 老 .doc 走 worker 的 word-extractor 不再要求另存。远程解析后端（docling/warp/
  * docxodus/llamaparse，A1320）的所有 fetch 走调用方注入的出站授权通道，默认 local。
  *
@@ -24,7 +24,7 @@
  */
 
 import { layoutPageText } from './pdf-text-order.mjs'
-import { assessExtractionQuality } from './upstream/redline/extraction-quality.js'
+import { assessExtractionQuality } from './upstream/quote-locator/extraction-quality.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -41,9 +41,9 @@ import { parseLlamaParse } from './upstream/opencontracts/parsers/llamaparse_par
 export const MAX_EXTRACT_BYTES = 20 * 1024 * 1024
 
 /** 解析器版本标注（A0636：材料状态机与结果都带这个版本）. */
-export const doc-worker_EXTRACTOR_VERSION = 'doc-worker-worker/1'
+export const DOC_WORKER_EXTRACTOR_VERSION = 'doc_worker-worker/1'
 
-/** worker 解析的扩展名（doc-worker 结构化解析：Office/PDF 已单列/B1 的 EPUB/PPTX/HTML）.
+/** worker 解析的扩展名（DocRef 结构化解析：Office/PDF 已单列/B1 的 EPUB/PPTX/HTML）.
  * 文本类（txt/md/markdown/csv）不进 worker：worker 的 txtParser 硬解 UTF-8，
  * 会丢掉现 decodeText 的 GBK 回退（编码契约以现 extractFile 为准，K0066 不接受该功能损失）。 */
 const WORKER_EXTENSIONS = new Set([
@@ -53,8 +53,8 @@ const WORKER_EXTENSIONS = new Set([
 /** 远程解析后端名（A1320；远程须显式选择且出示站授权）. */
 const REMOTE_BACKENDS = new Set(['docling', 'warp', 'docxodus', 'llamaparse'])
 
-const doc-workerWorkerPath = fileURLToPath(new URL('./parsing/doc-worker/documentWorker.js', import.meta.url))
-const doc-workerVendorPath = fileURLToPath(new URL('./vendor/doc-worker-worker', import.meta.url))
+const doc_workerWorkerPath = fileURLToPath(new URL('./parsing/doc-worker/documentWorker.js', import.meta.url))
+const doc_workerVendorPath = fileURLToPath(new URL('./vendor/doc-worker-deps', import.meta.url))
 
 /** A0636 revision 键：同一字节内容同一键（sha256 前 16 hex）. */
 export function revisionKey(buffer) {
@@ -62,7 +62,7 @@ export function revisionKey(buffer) {
 }
 
 /**
- * 隔离子进程运行 doc-worker documentWorker（Node IPC 收发）。
+ * 隔离子进程运行 DocRef documentWorker（Node IPC 收发）。
  * 90 秒超时与 options.signal 取消时 kill 子进程并具名报错。
  * @param {string} filePath - 已落盘的临时文件路径.
  * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
@@ -76,18 +76,18 @@ export async function tabularView(bytes,filename,signal){
   try{
     const source=join(directory,'source'+extension)
     await writeFile(source,bytes,{mode:0o600,signal})
-    return (await rundoc-workerWorker(source,{signal,type:'tabular',filename})).payload
+    return (await runDocWorkerWorker(source,{signal,type:'tabular',filename})).payload
   }finally{await rm(directory,{recursive:true,force:true})}
 }
-async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000, type='parse', filename } = {}) {
+async function runDocWorkerWorker(filePath, { signal, timeoutMs = 90_000, type='parse', filename } = {}) {
   const workerError = (code, message) => Object.assign(new Error(message), { code })
   signal?.throwIfAborted()
   const requestId = randomUUID()
-  const child = fork(doc-workerWorkerPath, [], {
+  const child = fork(doc_workerWorkerPath, [], {
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     windowsHide: true,
     ...(type==='tabular'?{execArgv:[...process.execArgv,'--max-old-space-size=384']}:{}),
-    env: { ...process.env, NODE_PATH: doc-workerVendorPath },
+    env: { ...process.env, NODE_PATH: doc_workerVendorPath },
   })
   return await new Promise((resolve, reject) => {
     let stderr = ''
@@ -169,7 +169,7 @@ export async function extractFileDetailed(buffer, filename, options = {}) {
   const extension = extname(String(filename)).toLowerCase()
   const base = {
     bytes: buffer.length,
-    extractorVersion: doc-worker_EXTRACTOR_VERSION,
+    extractorVersion: DOC_WORKER_EXTRACTOR_VERSION,
     revision: revisionKey(buffer),
   }
 
@@ -406,7 +406,7 @@ async function extractWithWorker(buffer, extension, options) {
   try {
     filePath = join(directory, `source${extension}`)
     await writeFile(filePath, buffer, { mode: 0o600 })
-    const { kind: messageKind, payload } = await rundoc-workerWorker(filePath, options)
+    const { kind: messageKind, payload } = await runDocWorkerWorker(filePath, options)
     const detailed = workerPayloadToDetailed(payload, extension, buffer)
     return detailed
   } catch (workerError) {
@@ -432,7 +432,7 @@ async function extractWithWorker(buffer, extension, options) {
 export async function structuredPath(filePath,signal,type='parse'){
   const extension=extname(filePath).toLowerCase()
   if(!['parse','extractPages','extractPagesWithItems'].includes(type)||type!=='parse'&&extension!=='.pdf')throw Error('解析模式不支持')
-  const result=await rundoc-workerWorker(filePath,{signal,type,timeoutMs:extension==='.pdf'?300000:90000})
+  const result=await runDocWorkerWorker(filePath,{signal,type,timeoutMs:extension==='.pdf'?300000:90000})
   if(result.payload?.error)throw Object.assign(Error('页面抽取失败：'+result.payload.error),{code:'extract_worker_'+result.payload.error})
   if(type!=='parse')return result.payload
   const detailed=workerPayloadToDetailed(result.payload,extension)

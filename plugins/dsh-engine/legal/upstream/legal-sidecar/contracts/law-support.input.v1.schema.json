@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-support-input:v1",
-  "title": "legal-sidecarSupportInputV1",
+  "$id": "urn:legal_sidecar:schema:law-support-input:v1",
+  "title": "LegalSidecarSupportInputV1",
   "oneOf": [
     {
       "title": "search",

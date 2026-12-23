@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/native-host-lifecycle-receipt.v2.schema.json",
-  "title": "legal-sidecar Native Host Lifecycle Receipt v2",
+  "$id": "https://legal_sidecar.dev/contracts/native-host-lifecycle-receipt.v2.schema.json",
+  "title": "LegalSidecar Native Host Lifecycle Receipt v2",
   "description": "A content-minimized, provenance-labelled observation receipt. It is never itself a qualification or release decision.",
   "type": "object",
   "additionalProperties": false,
@@ -25,7 +25,7 @@
     "receipt_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v2"},
+    "schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v2"},
     "provenance_level": {
       "enum": ["native_plugin_hook", "compatibility_bridge"]
     },

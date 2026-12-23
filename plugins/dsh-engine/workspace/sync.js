@@ -6,7 +6,7 @@
  * 远端端点仅在 options.endpoint 显式配置时才发请求（经 guardedFetch，redirect:'error'），
  * 未配置时远端恒为 null，全部条目按 local-only 单态返回，不阻本机功能。
  *
- * 来源：juscite-workspace-syncAI-261206-v1.2.3（UNLICENSED，不得标为 MIT）。
+ * 来源：juscite-工作区同步AI-261206-v1.2.3（UNLICENSED，不得标为 MIT）。
  */
 import { lstat, readdir } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
@@ -561,7 +561,7 @@ export function createSyncAdapter({
       profileId: profile.id,
       workspaceId: activeRoot.workspaceId || profile.workspaceId || 'root',
       remoteHost: (() => { try { return new URL(profile.origin).hostname } catch { return '' } })(),
-      headers: { ...(profile.headers || {}), ...(token ? { 'X-workspace-sync-Token': token } : {}) },
+      headers: { ...(profile.headers || {}), ...(token ? { 'X-WorkspaceSync-Token': token } : {}) },
       scopeKey,
       allowedPaths: Array.isArray(body.paths) ? body.paths.map(String).filter(Boolean) : [],
       watch: Boolean(body.watch),

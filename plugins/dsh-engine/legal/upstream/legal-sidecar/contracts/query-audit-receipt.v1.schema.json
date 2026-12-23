@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/query-audit-receipt.v1.schema.json",
-  "title": "legal-sidecar query audit receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/query-audit-receipt.v1.schema.json",
+  "title": "LegalSidecar query audit receipt v1",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "receipt_id", "query_plan_sha256", "query_sha256", "input_audit_head", "input_legacy_audit_head", "candidate_count", "admitted_statement_count", "selected_statement_ids", "fallback", "deduplications", "suppressions", "rejections", "residual_gap_ids", "ranking_authority_changed", "write_performed", "receipt_sha256"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.query-audit-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.query-audit-receipt/v1"},
     "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"},
     "query_plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

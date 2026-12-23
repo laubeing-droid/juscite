@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-owner-review-packet.v1.schema.json",
-  "title": "legal-sidecar derived owner semantic review packet v1",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-owner-review-packet.v1.schema.json",
+  "title": "LegalSidecar derived owner semantic review packet v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "human_final_decision", "maintainer_confirmed", "reviewer_id", "packet_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.semantic-owner-review-packet/v1"},
+    "schema_version": {"const": "legal_sidecar.semantic-owner-review-packet/v1"},
     "artifact_class": {"const": "derived_artifact"},
     "language": {"enum": ["en", "zh-CN"]},
     "candidate_binding": {"$ref": "#/$defs/candidate_binding"},

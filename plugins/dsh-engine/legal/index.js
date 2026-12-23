@@ -18,7 +18,7 @@ import { mountCaseMap } from './case-map-routes.js'
  *
  * 冗余面不挂载即治理（业主 2026-11-21 器官移植禁令更正口径；PROVENANCE.md
  * 具名清单）：同包 kernel 其余 18 件（bridgeHttpBase/caseGraphModel/…/
- * subscriptionUiModel）与 src/panels 全部渲染面（case-refPanel.tsx 等
+ * subscriptionUiModel）与 src/panels 全部渲染面（TabularRefPanel.tsx 等
  * client 半）不进池。原工具无 client 半端、无 vendor
  * 依赖（零新增披露面）。落点列 = #15 导出面（富文本/表格导出）——守卫能力
  * 本票经宿主挂载落位；导出面消费接线（renderer 经工具通道调用）属后续票
@@ -36,7 +36,7 @@ import { spawn } from 'node:child_process'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
 import { auditError, mountCitationAudit } from './citation-audit.js'
-import { createlegal-sidecarService, mountlegal-sidecar } from './legal-sidecar.js'
+import { createLegalSidecarService, mountLegalSidecar } from './legal-sidecar.js'
 import { mountSourceSettingsRoutes } from './source-settings.js'
 import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
@@ -343,8 +343,8 @@ export function mountLawLibrary(ctx) {
  *
  * fail-closed（A0887）：Provider 只走现 MCP 目录里真实配置的 search_article 服务；
  * 无配置 = 状态页「未接入」（pkulaw_not_configured），不注册 Fake Provider、不静默
- * 换 provider/端点/另一账号 Key。字段校验经 legal/providers/legal-reasoning-worker.py 调
- * legal/upstream/legal-reasoning 原件（338 行映射不在 JS 重写）。
+ * 换 provider/端点/另一账号 Key。字段校验经 legal/providers/case-comparison-worker.py 调
+ * legal/upstream/case-comparison-engine 原件（338 行映射不在 JS 重写）。
  * 出站隐私（A0890）：所有出站 MCP 检索调用先过 search-privacy 的
  * reviewOutboundPayload 审查本次实际载荷再调工具；reviewer 未注册（P10-W04 未接线）
  * 时具名 blocked 不绕行。
@@ -672,7 +672,7 @@ function mountCaseResearch(ctx) {
       .filter((t) => (CASE_SOURCE_TOOL_NAMES.has(t.toolName) || COMPANY_PRIMARY_TOOL_NAMES.has(t.toolName)) && t.transport !== 'plugin')
       .map((t) => ({ toolId: t.toolId, serverId: t.serverId, toolName: t.toolName, label: `${t.serverId}:${t.toolName}` }))
   }
-  /** doc-heuristics同款 binding 解析：slug 对应 list/detail 工具齐备才出 binding。 */
+  /** 蒸馏校验同款 binding 解析：slug 对应 list/detail 工具齐备才出 binding。 */
   const resolvePartyBindings = async () => {
     const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeadersSafe())
     const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
@@ -1658,7 +1658,7 @@ export function apply(ctx, config = {}) {
   mountReferenceMaterials(ctx)
   mountForeignLaw(ctx, { defineTool, mirrorRequest, reviewOutboundPayload })
   let checkStatutes
-  mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload,
+  mountCitationAudit(ctx, { defineTool, mirrorRequest, createLegalSidecarService, reviewOutboundPayload,
     generateCaseBrief: ctx.modelText?.available !== true ? undefined :
       async ({ source, citation, sourceVersion, model, responseSchema, allowSchemaFallback, signal }) => {
         const payload = { abstract_facts: [JSON.stringify({ citation, sourceVersion, content: source.content })] }
@@ -1698,8 +1698,8 @@ export function apply(ctx, config = {}) {
       return result.references
     },
   })
-  // P09-W06（A0256）：证据引用图只读路由 /api/juscite-legal/legal-sidecar/evidence-graph 与工具。
-  mountlegal-sidecar(ctx)
+  // P09-W06（A0256）：证据引用图只读路由 /api/juscite-legal/legal_sidecar/evidence-graph 与工具。
+  mountLegalSidecar(ctx)
   mountSourceSettingsRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'source_console_open',

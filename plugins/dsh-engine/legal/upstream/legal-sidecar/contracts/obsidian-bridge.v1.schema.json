@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/obsidian-bridge.v1.schema.json",
-  "title": "legal-sidecar Obsidian Bridge Contract v1",
+  "$id": "https://legal_sidecar.dev/contracts/obsidian-bridge.v1.schema.json",
+  "title": "LegalSidecar Obsidian Bridge Contract v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,9 +11,9 @@
     "ephemeral_context_default"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.obsidian-bridge/v1"},
+    "schema_version": {"const": "legal_sidecar.obsidian-bridge/v1"},
     "frontend": {"const": "obsidian"},
-    "context_contract": {"const": "legal-sidecar.editor-context-envelope/v1"},
+    "context_contract": {"const": "legal_sidecar.editor-context-envelope/v1"},
     "event_activation": {"const": "workspace.onLayoutReady"},
     "writable_roots": {
       "const": ["drafts", "notes", "sources/inbox"]
@@ -26,7 +26,7 @@
     },
     "forbidden_metadata": {
       "const": [
-        "authority", "legal-sidecar_id", "ledger_event", "revision_id",
+        "authority", "legal_sidecar_id", "ledger_event", "revision_id",
         "scope", "sensitivity", "source_refs"
       ]
     },

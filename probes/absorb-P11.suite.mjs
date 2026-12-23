@@ -238,7 +238,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
     const {toolPolicyFace}=await import('../runtime/dist/server/tool-allowlist.js')
     const {EventBus}=await import('../runtime/dist/server/events.js')
     const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
-    const {resolveScript,changedFiles}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const {resolveScript,changedFiles}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
     const reply=(res,value)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
     const frames=[]
     rig=await absorbRig({plugins:['viz'],domain:'viz',assertOutbound:host=>assert.equal(host,'127.0.0.1'),
@@ -454,11 +454,11 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
       await manage('release')
     }finally{for(const close of cleanup)await close()}
     const selected='viz-legal-chart-master'
-    const api=(path,body)=>rig.api('/viz/'+path,body)
-    for(const skill of (await import('../plugins/dsh-engine/viz/upstream/viz/env.js')).skills){
+    const api=(path,body)=>rig.api('/viz-run/'+path,body)
+    for(const skill of (await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js')).skills){
       if(skill!=='viz-legal-courseware-master')assert.ok(existsSync(resolveScript(skill).file))
     }
-    const post=b=>rig.request('/viz/start',{threadId,skill:selected,confirmed:true,args:[],...b})
+    const post=b=>rig.request('/viz-run/start',{threadId,skill:selected,confirmed:true,args:[],...b})
     const begin=async(skill,script,args,more={})=>{
       const value=await api('start',{threadId,confirmed:true,skill,script:'scripts/'+script,args,...more})
       assert.ok(value.runId)
@@ -472,7 +472,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
     }
     const download=async(id,name)=>{
       const params=new URLSearchParams({threadId,runId:id,name})
-      const res=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-viz/viz/artifact?'+params)
+      const res=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-viz/viz-run/artifact?'+params)
       assert.equal(res.status,200,name)
       const bytes=Buffer.from(await res.arrayBuffer())
       const json=await api('artifact?encoding=base64&'+params)
@@ -489,7 +489,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
       try{assert.match((await post({skill:'viz-legal-courseware-master'})).body.message,/not_installed/)}
       finally{if(savedRoots===undefined)delete process.env.JUSCITE_SKILL_ROOTS;else process.env.JUSCITE_SKILL_ROOTS=savedRoots}
     }
-    assert.equal((await post({skill:'viz-guide'})).status,403)
+    assert.equal((await post({skill:'viz-legal-guide'})).status,403)
     for(const script of ['../scripts/make.py','scripts/../../viz-chronicle-master/scripts/build_brief.py','scripts/build.js'])
       assert.throws(()=>resolveScript(selected,script),/denied/)
     sandboxMode='workspace-write'
@@ -526,9 +526,9 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
           assert.match(await zip.file(entry).async('string'),/</)
         }
       }
-      assert.equal((await rig.request('/viz/status?threadId=second&runId='+id)).status,404)
+      assert.equal((await rig.request('/viz-run/status?threadId=second&runId='+id)).status,404)
       actor='another'
-      assert.equal((await rig.request('/viz/status?threadId='+threadId+'&runId='+id)).status,403)
+      assert.equal((await rig.request('/viz-run/status?threadId='+threadId+'&runId='+id)).status,403)
       actor='owner'
       console.log('L53 authenticated viz outputs',names)
     }
@@ -605,7 +605,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
       assert.ok(alive(pid))
       if(method==='dispose'){
         await rig.host.disposeAllAsync()
-        assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz/start'))
+        assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz-run/start'))
       }else{
         if(method==='cancel')await api('cancel',{threadId,runId:id})
         const record=await finish(id)
@@ -2227,9 +2227,9 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     const tr=await confirmAndRun(rootToken,{action:'trash',entries:[{path:'待删/废稿.txt'}]})
     assert.equal(tr.run.status,'completed')
     assert.ok(/[没未]进系统回收站/.test(tr.run.result.done[0]),tr.run.result.done[0])
-    assert.ok(tr.run.result.done[0].includes('.workspace-sync-backup'))
+    assert.ok(tr.run.result.done[0].includes('.workspace_sync-backup'))
     assert.ok(!fs.existsSync(join(root,'待删','废稿.txt')))
-    const trashDir=join(root,'.workspace-sync-backup','.trash','待删')
+    const trashDir=join(root,'.workspace_sync-backup','.trash','待删')
     const trashed=fs.readdirSync(trashDir).filter(n=>n.startsWith('废稿.txt.'))
     assert.equal(trashed.length,1)
     assert.equal(fs.readFileSync(join(trashDir,trashed[0]),'utf8'),'废弃合成内容')
@@ -2420,7 +2420,7 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     const delOk=await ws('/file-actions/batch',{root_token:rootToken,op:'delete',items:[{from:'删A.txt'},{from:'删B目录'}]})
     assert.equal(delOk.result.status,'completed')
     assert.ok(!fs.existsSync(join(root,'删A.txt'))&&!fs.existsSync(join(root,'删B目录')))
-    const trashNames=fs.readdirSync(join(root,'.workspace-sync-backup','.trash'))
+    const trashNames=fs.readdirSync(join(root,'.workspace_sync-backup','.trash'))
     assert.ok(trashNames.some(n=>n.startsWith('删A.txt.'))&&trashNames.some(n=>n.startsWith('删B目录.')))
     const idem1=await ws('/file-actions/batch',{root_token:rootToken,op:'copy',items:[{from:'底稿.txt',to:'幂等/副本.txt'}],batch_id:'p11w05-b1'})
     assert.equal(idem1.result.status,'completed')
@@ -2674,8 +2674,8 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     assert.equal(swapped.sync.state,'idle');assert.equal(swapped.sync.held.length,0)
     assert.equal(fs.readFileSync(join(root,'合同同步.txt'),'utf8'),'版本三')
     assert.equal(downloadCalls.get('合同同步.txt'),dlBefore+2,'关句柄后只本地改名不再下载')
-    const backups=fs.readdirSync(join(root,'.workspace-sync-backup')).filter(n=>n.startsWith('合同同步.txt.'))
-    assert.ok(backups.length>=1&&fs.readFileSync(join(root,'.workspace-sync-backup',backups[0]),'utf8')==='版本一')
+    const backups=fs.readdirSync(join(root,'.workspace_sync-backup')).filter(n=>n.startsWith('合同同步.txt.'))
+    assert.ok(backups.length>=1&&fs.readFileSync(join(root,'.workspace_sync-backup',backups[0]),'utf8')==='版本一')
     const rec2=JSON.parse(fs.readFileSync(storeFile,'utf8'))
     assert.equal(rec2.files['合同同步.txt'].etag,'E3');assert.equal(rec2.files['合同同步.txt'].hash,sha('版本三'))
     openFd=fs.openSync(join(root,'合同同步.txt'),'r+')
@@ -3502,7 +3502,7 @@ section('P11-W51', 'shell 授权与窗口：授权变更 OS 级确认／盘根�
 
     /* ── 8. 关闭确认协调原件（A0682）：requestPending 防重入+窗口身份核对 ── */
     const nodeRequire = createRequire(import.meta.url)
-    const coordinatorModule = nodeRequire(join(rig.repo, 'shell-source/src/main/upstream/desktop-helpers/electron/window-close-coordinator.cjs'))
+    const coordinatorModule = nodeRequire(join(rig.repo, 'shell-source/src/main/upstream/window-lifecycle/electron/window-close-coordinator.cjs'))
     assert.ok(coordinatorModule.WINDOW_CLOSE_CONFIRMATION, 'WINDOW_CLOSE_CONFIRMATION 原样在位')
     assert.deepEqual(coordinatorModule.WINDOW_CLOSE_CONFIRMATION.buttons, ['确认关闭', '取消'])
     const fakeWindow = () => ({
@@ -3687,8 +3687,8 @@ section('P11-W52', 'shell 桌面输出与终端：打印桩与系统打印／区
   let printing
   let manager
   try {
-    printing = requireCjs(join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/bridge/printing.cjs'))
-    manager = requireCjs(join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture/manager.cjs'))
+    printing = requireCjs(join(repo, 'shell-source/src/main/upstream/window-lifecycle/electron/bridge/printing.cjs'))
+    manager = requireCjs(join(repo, 'shell-source/src/main/upstream/window-lifecycle/electron/screen-capture/manager.cjs'))
   } finally {
     ModuleProto._load = originalLoad
   }
@@ -3770,7 +3770,7 @@ section('P11-W52', 'shell 桌面输出与终端：打印桩与系统打印／区
         shell: { openExternal: async () => {} },
         systemPreferences: { getMediaAccessStatus: () => 'granted' },
         platform: 'win32',
-        baseDir: join(repo, 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture'),
+        baseDir: join(repo, 'shell-source/src/main/upstream/window-lifecycle/electron/screen-capture'),
       })
       const mgr = makeManager()
       // token+sender 双校验：伪造 token / 无会话伪造 sender 一律拒绝。

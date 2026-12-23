@@ -1,5 +1,5 @@
 // ── P13-W06（A1123 用量分析视图 / A0894 就绪组合辅助）──
-// 来源：doc-bridge apps/buddy/service/src/usage/UsageService.ts 的 analytics/trend/topTasks
+// 来源：ResearchCore apps/buddy/service/src/usage/UsageService.ts 的 analytics/trend/topTasks
 // 聚合意图（AGPL-3.0，按施工单只取分组/去重行为，读现 R usage 事件单份主账）。
 // 设计：
 //   - aggregateUsage(events, {from,to,timezone})：按日/模型/任务三维聚合；同

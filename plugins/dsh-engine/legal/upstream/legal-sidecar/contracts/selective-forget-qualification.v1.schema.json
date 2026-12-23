@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/selective-forget-qualification.v1.schema.json",
-  "title": "legal-sidecar selective-forget raw qualification receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/selective-forget-qualification.v1.schema.json",
+  "title": "LegalSidecar selective-forget raw qualification receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -19,7 +19,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.selective-forget-qualification/v1"},
+    "schema_version": {"const": "legal_sidecar.selective-forget-qualification/v1"},
     "artifact_kind": {"const": "selective-forget-raw-receipt"},
     "candidate_version": {"$ref": "#/$defs/semver"},
     "candidate_binding": {"$ref": "#/$defs/candidateBinding"},

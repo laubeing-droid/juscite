@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-continuity-qualification.v2.schema.json",
-  "title": "legal-sidecar Native Host Continuity Receipt v2",
+  "$id": "https://legal_sidecar.dev/contracts/host-continuity-qualification.v2.schema.json",
+  "title": "LegalSidecar Native Host Continuity Receipt v2",
   "description": "Current Host receipt. Common task semantics, transport requests, native observations, lineage, Provider accounting, and claim eligibility are separate fields.",
   "type": "object",
   "additionalProperties": false,
@@ -12,7 +12,7 @@
     "security", "runs", "aggregate", "not_executed"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-continuity-qualification/v2"},
+    "schema_version": {"const": "legal_sidecar.host-continuity-qualification/v2"},
     "execution_mode": {"enum": ["qualification", "diagnostic"]},
     "qualification_status": {"enum": ["passed", "failed", "partial", "not_applicable"]},
     "evidence_class": {"enum": ["qualification_holdout", "development_diagnostic"]},
@@ -137,11 +137,11 @@
       ],
       "properties": {
         "source_relative": {
-          "const": "legal-sidecar/opencode_adapter/plugins/legal-sidecar-native.ts"
+          "const": "legal_sidecar/opencode_adapter/plugins/legal_sidecar-native.ts"
         },
         "source_sha256": {"$ref": "#/$defs/sha256"},
         "source_bytes": {"type": "integer", "minimum": 1},
-        "installed_relative": {"const": ".opencode/plugins/legal-sidecar-native.ts"},
+        "installed_relative": {"const": ".opencode/plugins/legal_sidecar-native.ts"},
         "installed_sha256": {"$ref": "#/$defs/sha256"},
         "installed_bytes": {"type": "integer", "minimum": 1},
         "exact_match": {"const": true}
@@ -425,7 +425,7 @@
       "additionalProperties": false,
       "required": [
         "host_owns_threads", "common_task_families", "transport_seams",
-        "requested_operations", "methods_observed", "legal-sidecar_session_store_created"
+        "requested_operations", "methods_observed", "legal_sidecar_session_store_created"
       ],
       "properties": {
         "host_owns_threads": {"const": true},
@@ -445,7 +445,7 @@
           "type": "array", "maxItems": 40, "uniqueItems": true,
           "items": {"type": "string", "minLength": 1, "maxLength": 100}
         },
-        "legal-sidecar_session_store_created": {"const": false}
+        "legal_sidecar_session_store_created": {"const": false}
       }
     },
     "security": {

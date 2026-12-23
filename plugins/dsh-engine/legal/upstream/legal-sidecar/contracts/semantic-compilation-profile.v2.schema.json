@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-compilation-profile.v2.schema.json",
-  "title": "legal-sidecar Semantic Compilation Profile v2",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-compilation-profile.v2.schema.json",
+  "title": "LegalSidecar Semantic Compilation Profile v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,12 +12,12 @@
     "prompt_config_sha256", "plan_configuration_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.semantic-compilation-profile/v2"},
+    "schema_version": {"const": "legal_sidecar.semantic-compilation-profile/v2"},
     "compiler_profile": {"const": "living-wiki-agent"},
     "compiler_profile_version": {"const": "2"},
-    "prompt_template_id": {"const": "legal-sidecar.living-wiki-observe-finalize/v2"},
-    "observation_plan_contract": {"const": "legal-sidecar.source-compilation-observation-plan/v2"},
-    "publication_plan_contract": {"const": "legal-sidecar.semantic-publication-plan/v2"},
+    "prompt_template_id": {"const": "legal_sidecar.living-wiki-observe-finalize/v2"},
+    "observation_plan_contract": {"const": "legal_sidecar.source-compilation-observation-plan/v2"},
+    "publication_plan_contract": {"const": "legal_sidecar.semantic-publication-plan/v2"},
     "authority": {"const": "agent_derived"},
     "legal_authority": {"const": false},
     "network_policy": {"const": "host-controlled"},

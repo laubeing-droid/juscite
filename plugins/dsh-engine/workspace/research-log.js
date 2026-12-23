@@ -1,7 +1,7 @@
 /**
  * P05-W81（A0743）：法律检索日志（人机共读 Markdown 文件胶水）。
  *
- * 模板来源：doc-bridge plugins/legal-research/legal-research/references/research-log-template.md（MIT）
+ * 模板来源：ResearchCore plugins/legal-research/legal-research/references/research-log-template.md（MIT）
  * 边界：
  *   - 绑定受控 workspace root 下 logs/ 目录，禁止路径逃逸
  *   - 稳定材料编号 F01/C01/A01 与核验日期，状态摘要置顶
@@ -177,7 +177,7 @@ export async function createResearchLog(root, caseId, taskId, {
   const content = [
     `# 法律检索日志 · ${topic}`,
     '',
-    `> 任务：${taskId} · 案件：${caseId} · 模板来源：references/doc-bridge-research-log-template.md（doc-bridge，MIT）`,
+    `> 任务：${taskId} · 案件：${caseId} · 模板来源：references/research_core-research-log-template.md（ResearchCore，MIT）`,
     '',
     '## 状态摘要',
     '',

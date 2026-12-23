@@ -27,7 +27,7 @@ export function activate(context: ExtensionContext) {
 
 API 4 插件可通过 `contributes.menus` 的 `extension.actions` 在自身卡片的「插件操作」二级菜单提供命令，无需视图或导航。仅启用、激活成功且仍注册的本插件命令显示；空菜单不显示。点击直接调用，不自动打开页面；不扩大命令的数据或操作权限。依赖分屏、文件或输入内容的命令应在声明中用 `when` 限定对应场景，并在处理函数中校验需要的上下文。候选按前缀显示；选中只插入命令，确认发送才执行。执行严格匹配完整名称和大小写，参数保持为字符串，不自动解析引号、JSON 或自然语言。插件本地命令不依赖模型配置，可以在任务流式输出时执行。只传命令参数与发起分屏，不传输入框附件、引用、会话身份或历史；带这些内容时拒绝执行并保留草稿。命令不可用或失败时也保留草稿，不降级为模型提示。
 
-doc-bridge 0.5.6 起，获 `legacyTaskCleanup` 权限的插件只有在用户从该插件卡片的 `extension.actions` 菜单启动命令时，才会在该次命令上下文收到 `taskCleanup`。插件可调用一次 `taskCleanup.run({ confirm, onProgress })`；Core 完整扫描并冻结 `legacy_removed` 目标，只把 `{ total, skipped }` 交给插件确认回调。只有回调严格返回 `true` 才会按冻结的任务 ID 与 revision 逐项执行 compare-and-swap 删除；返回 `false`、抛错、非布尔值或确认前取消都不会创建删除作业。插件负责预览、确认、进度和结果界面；ViewContext 不提供任务列表或删除 API。普通命令、slash、视图自调用、定时任务及后台执行都不会获得该能力。
+ResearchCore 0.5.6 起，获 `legacyTaskCleanup` 权限的插件只有在用户从该插件卡片的 `extension.actions` 菜单启动命令时，才会在该次命令上下文收到 `taskCleanup`。插件可调用一次 `taskCleanup.run({ confirm, onProgress })`；Core 完整扫描并冻结 `legacy_removed` 目标，只把 `{ total, skipped }` 交给插件确认回调。只有回调严格返回 `true` 才会按冻结的任务 ID 与 revision 逐项执行 compare-and-swap 删除；返回 `false`、抛错、非布尔值或确认前取消都不会创建删除作业。插件负责预览、确认、进度和结果界面；ViewContext 不提供任务列表或删除 API。普通命令、slash、视图自调用、定时任务及后台执行都不会获得该能力。
 `invocation.target` 为 `slash`，`resource` 为 null，`arguments` 为最多 8192 字符的参数字符串。命令面板调用仍提供既有资源语义且参数为空；视图调用的参数仍为 JSON。插件应按实际调用入口验证自己的参数。
 
 停止覆盖交互不能只依赖 Slash；参见 [交互会话](interactions.md) 的宿主退出机制。
@@ -54,7 +54,7 @@ API 3 的 `contributes.menus` 将已有命令放进业务区域的「更多操�
 
 ## 通知与定时命令
 
-后台提醒使用 `context.schedules.set({ id, command, enabled, intervalMinutes })`，间隔最少 1 分钟；不要用页面 setInterval 代替跨页面提醒。doc-bridge 退出后暂停，重启继续，错过的提醒不会补发。
+后台提醒使用 `context.schedules.set({ id, command, enabled, intervalMinutes })`，间隔最少 1 分钟；不要用页面 setInterval 代替跨页面提醒。ResearchCore 退出后暂停，重启继续，错过的提醒不会补发。
 
 
 `permissions.notifications` 开放 `context.notifications.show({title,body})`。返回 false 表示没有展示通知；通知仍受应用全局开关和限速约束。

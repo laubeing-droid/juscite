@@ -38,7 +38,7 @@ context.agent.registerTool(`${context.extension.id}.tool`, async (input, invocat
 
 `await invocation.results.addImage({resource:{id}})` 把私有 PNG/JPEG/WebP 加入本次工具的原生模型图片结果，工具仍返回普通 JSON 业务结果。单图最多 8 MiB/25 百万像素，每次工具最多 4 张、源文件合计最多 16 MiB；宿主校验并缩放至最长边 2000 像素、单图最多 2 MiB。不要把 base64 放进返回 JSON。此方法不发布产物；需要用户可下载的图时另行 publish。工具抛错时不交付图片；已经成功发布的产物仍保留。调用取消、插件停用/更新或任务分支失效会拒绝后续读取和交付。
 
-以上三个能力仅 `AgentToolContext` 提供，后台动作不提供。嵌套 schema、scope、产物发布和图片结果要求 `engines.lexora` 的下限不低于首个提供这些能力的 doc-bridge 应用版本（以宿主 `runtime` 能力目录为准）。
+以上三个能力仅 `AgentToolContext` 提供，后台动作不提供。嵌套 schema、scope、产物发布和图片结果要求 `engines.lexora` 的下限不低于首个提供这些能力的 ResearchCore 应用版本（以宿主 `runtime` 能力目录为准）。
 
 
 

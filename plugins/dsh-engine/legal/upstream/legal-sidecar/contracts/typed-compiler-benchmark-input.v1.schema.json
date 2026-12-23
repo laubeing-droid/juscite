@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/typed-compiler-benchmark-input.v1.schema.json",
-  "title": "legal-sidecar typed compiler benchmark input",
+  "$id": "https://legal_sidecar.local/contracts/typed-compiler-benchmark-input.v1.schema.json",
+  "title": "LegalSidecar typed compiler benchmark input",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "cases"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.typed-compiler-benchmark-input/v1"},
+    "schema_version": {"const": "legal_sidecar.typed-compiler-benchmark-input/v1"},
     "suite_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "candidate_line": {"type": "string", "minLength": 1, "maxLength": 100},
     "compiler_identity": {"type": "string", "minLength": 1, "maxLength": 500},

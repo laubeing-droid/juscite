@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/workspace-snapshot-receipt.v1.schema.json",
-  "title": "legal-sidecar bounded workspace snapshot receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/workspace-snapshot-receipt.v1.schema.json",
+  "title": "LegalSidecar bounded workspace snapshot receipt v1",
   "oneOf": [
     {"$ref": "#/$defs/ready"},
     {"$ref": "#/$defs/gap"}
@@ -21,7 +21,7 @@
         "dirty_state_sha256"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.workspace-snapshot-receipt/v1"},
+        "schema_version": {"const": "legal_sidecar.workspace-snapshot-receipt/v1"},
         "status": {"const": "ready"},
         "repository_sha256": {"$ref": "#/$defs/sha256"},
         "worktree_sha256": {"$ref": "#/$defs/sha256"},
@@ -34,7 +34,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "status", "gap"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.workspace-snapshot-receipt/v1"},
+        "schema_version": {"const": "legal_sidecar.workspace-snapshot-receipt/v1"},
         "status": {"const": "gap"},
         "gap": {
           "type": "object",

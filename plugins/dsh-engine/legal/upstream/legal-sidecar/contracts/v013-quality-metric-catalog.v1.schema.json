@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-quality-metric-catalog.v1.schema.json",
-  "title": "legal-sidecar v0.13 quality metric catalogue v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-quality-metric-catalog.v1.schema.json",
+  "title": "LegalSidecar v0.13 quality metric catalogue v1",
   "description": "Definition-only, source-free inventory of the v0.13 quality metrics. It deliberately contains no observations or result values.",
   "type": "object",
   "additionalProperties": false,
@@ -22,10 +22,10 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.v013-quality-metric-catalog/v1"
+      "const": "legal_sidecar.v013-quality-metric-catalog/v1"
     },
     "catalogue_id": {
-      "const": "legal-sidecar-v013-quality-metric-catalog-v1"
+      "const": "legal_sidecar-v013-quality-metric-catalog-v1"
     },
     "status": {
       "const": "definition_only"

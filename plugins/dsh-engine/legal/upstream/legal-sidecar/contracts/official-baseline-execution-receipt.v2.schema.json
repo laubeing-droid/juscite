@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/official-baseline-execution-receipt.v2.schema.json",
-  "title": "legal-sidecar official-baseline execution receipt",
+  "$id": "https://legal_sidecar.dev/contracts/official-baseline-execution-receipt.v2.schema.json",
+  "title": "LegalSidecar official-baseline execution receipt",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "claim_ineligibility_reason", "receipt_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.official-baseline-execution-receipt/v2"},
+    "schema_version": {"const": "legal_sidecar.official-baseline-execution-receipt/v2"},
     "plan_sha256": {"$ref": "#/$defs/sha256"},
     "registry_sha256": {"$ref": "#/$defs/sha256"},
     "system_id": {"type": "string", "minLength": 1, "maxLength": 100},

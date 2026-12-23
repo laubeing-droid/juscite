@@ -15,7 +15,7 @@ import {
   buildRedactedProjection,
   scanDistilledCandidate,
   MAX_REPAIR_ATTEMPTS,
-} from './upstream/doc-heuristics/distill-checks.js'
+} from './upstream/distill-checks/distill-checks.js'
 
 const hashOf = (val) => createHash('sha256').update(typeof val === 'string' ? val : JSON.stringify(val)).digest('hex')
 

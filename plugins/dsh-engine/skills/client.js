@@ -281,7 +281,7 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
           setPack("");
           setEdit(null);
         } },
-        ...Object.entries({ "": "\u6309\u65B9\u6CD5\u7C7B\u578B", agents: "\u9884\u7F6E\u4EE3\u7406", experts: "\u6CD5\u5F8B\u4E13\u5BB6", criminal: "\u5211\u8FA9\u6A21\u677F", content: "\u6CD5\u5F8B\u5185\u5BB9\u5305", knowledge: "\u77E5\u8BC6 OS", office: "\u529E\u516C\u65B9\u6CD5", encrypted: "\u52A0\u5BC6\u5143\u6570\u636E", reviewed: "\u5DF2\u8BFB\u53C2\u8003", cfl: "CFL \u53C2\u8003" }).map(([k, v]) => h("option", { key: k, value: k }, v))
+        ...Object.entries({ "": "\u6309\u65B9\u6CD5\u7C7B\u578B", agents: "\u9884\u7F6E\u4EE3\u7406", experts: "\u6CD5\u5F8B\u4E13\u5BB6", criminal: "\u5211\u8FA9\u6A21\u677F", content: "\u6CD5\u5F8B\u5185\u5BB9\u5305", knowledge: "\u77E5\u8BC6 OS", office: "\u529E\u516C\u65B9\u6CD5", encrypted: "\u52A0\u5BC6\u5143\u6570\u636E", reviewed: "\u5DF2\u8BFB\u53C2\u8003", workflow_std: "WORKFLOW_STD \u53C2\u8003" }).map(([k, v]) => h("option", { key: k, value: k }, v))
       ),
       h("select", { style: control, value: type, "aria-label": "\u65B9\u6CD5\u7C7B\u578B", onChange: (e) => {
         setFamily("");
@@ -966,7 +966,7 @@ var ROLE_METHODS = [
   { catalogId: "legal_research", label: "\u6CD5\u89C4\u7814\u7A76", role: "statute" },
   { catalogId: "legal_time_management", label: "\u65E5\u7A0B\u671F\u9650", role: "schedule" }
 ];
-var doc-worker_VARIANTS = [
+var DOC_WORKER_VARIANTS = [
   { id: "case-context-overview", catalogId: "legal-case-analysis", label: "\u6848\u4EF6\u5168\u8C8C\u6982\u89C8" },
   { id: "case-summary", catalogId: "legal-case-analysis", label: "\u6848\u60C5\u6458\u8981" },
   { id: "complaint-draft", catalogId: "document_drafting", label: "\u8D77\u8BC9\u72B6\u8349\u7A3F\uFF08\u542B\u501F\u8D37\uFF09" },
@@ -1017,11 +1017,11 @@ function registerMethodPicker({ input = "", setInput, onActiveMethodChange } = {
     h(
       "details",
       { style: { marginTop: 8 } },
-      h("summary", null, "14 \u4E2A\u5DE5\u4F5C\u7A3F\u4E0E\u6A21\u677F\u53D8\u4F53\uFF08\u03C0Lex references/doc-worker\uFF09"),
+      h("summary", null, "14 \u4E2A\u5DE5\u4F5C\u7A3F\u4E0E\u6A21\u677F\u53D8\u4F53\uFF08\u03C0Lex references/doc-practice\uFF09"),
       h(
         "div",
         { style: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 } },
-        doc-worker_VARIANTS.map((v) => h("button", { key: v.id, type: "button", style: control, "data-doc-worker-variant": v.id, onClick: () => select(v) }, v.label))
+        DOC_WORKER_VARIANTS.map((v) => h("button", { key: v.id, type: "button", style: control, "data-doc_worker-variant": v.id, onClick: () => select(v) }, v.label))
       )
     )
   );
@@ -1137,7 +1137,7 @@ function RunsTelemetryRow({ catalogId }) {
     ))
   );
 }
-var client_source_default = { name: "juscite-skills-client", inject: ["slots"], registerMethodPicker, ROLE_METHODS, doc-worker_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
+var client_source_default = { name: "juscite-skills-client", inject: ["slots"], registerMethodPicker, ROLE_METHODS, DOC_WORKER_VARIANTS, DistillWizard, RunsTelemetryRow, DISTILL_REASON_LABELS, apply(ctx) {
   ctx.slots.register({ name: "sidebar.pages", key: "skills-catalog", id: "skills-catalog", scope: "application", category: "knowledge", label: "\u672C\u673A\u6280\u80FD", order: 40 }, (props) => h(SkillsPanel, props));
   ctx.slots.register({ name: "sidebar.pages", key: "skills-quick-actions", id: "skills-quick-actions", scope: "application", category: "knowledge", label: "\u5FEB\u6377\u52A8\u4F5C", order: 41 }, (props) => h(QuickActionsPanel, props));
 } };

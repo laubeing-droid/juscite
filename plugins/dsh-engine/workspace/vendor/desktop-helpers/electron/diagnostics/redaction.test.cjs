@@ -21,7 +21,7 @@ test("diagnostic text removes secrets, query values, and local paths", () => {
 
 test("diagnostic routes discard queries and opaque path segments", () => {
   assert.equal(sanitizeRoute("/pdf-preview?documentId=secret&page=1"), "/pdf-preview");
-  assert.equal(sanitizeRoute("https://web.desktop-helpersyuejuan.com/cases?caseId=secret"), "/cases");
+  assert.equal(sanitizeRoute("https://web.desktop_helperyuejuan.com/cases?caseId=secret"), "/cases");
   assert.equal(sanitizeRoute("/cases/123/documents/550e8400-e29b-41d4-a716-446655440000"), "/cases/:id/documents/:id");
   assert.equal(sanitizeRoute("/cases/ABC-123?eyJhbGciOiJIUzI1NiJ9=1"), "/cases/:id");
   assert.equal(sanitizeRoute("/documents/abc123def456ghi789"), "/documents/:id");

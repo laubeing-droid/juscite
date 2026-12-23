@@ -58,7 +58,7 @@ export function buildDiskUsageTargets(ctx) {
         {
             id: 'case-workspace-db',
             label: '案件工作区库',
-            description: '各案 .doc-worker-workspace 下的 workspace.db，属用户数据，不提供清理',
+            description: '各案 .doc_worker-workspace 下的 workspace.db，属用户数据，不提供清理',
             cleanable: false,
             cleanup: null,
             paths: ctx.workspaceDbFiles

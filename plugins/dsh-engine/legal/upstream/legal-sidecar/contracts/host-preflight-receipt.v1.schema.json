@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-preflight-receipt.v1.schema.json",
-  "title": "legal-sidecar Host preflight receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/host-preflight-receipt.v1.schema.json",
+  "title": "LegalSidecar Host preflight receipt v1",
   "description": "Safe, typed fail-before observation for a Codex or OpenCode Host. This receipt never contains process payloads or authentication material.",
   "type": "object",
   "additionalProperties": false,
@@ -16,7 +16,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.host-preflight-receipt/v1"
+      "const": "legal_sidecar.host-preflight-receipt/v1"
     },
     "host": {
       "$ref": "#/$defs/host"

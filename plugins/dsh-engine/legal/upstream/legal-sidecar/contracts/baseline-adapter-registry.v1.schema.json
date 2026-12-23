@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/baseline-adapter-registry.v1.schema.json",
-  "title": "legal-sidecar named-baseline adapter registry",
+  "$id": "https://legal_sidecar.dev/contracts/baseline-adapter-registry.v1.schema.json",
+  "title": "LegalSidecar named-baseline adapter registry",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "candidate_line", "reviewed_at", "purpose", "shared_models", "fairness", "systems", "result_policy"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.baseline-adapter-registry/v1"},
+    "schema_version": {"const": "legal_sidecar.baseline-adapter-registry/v1"},
     "candidate_line": {
       "enum": ["0.7.0-unreleased", "0.7.0-frozen-evaluation-candidate"]
     },

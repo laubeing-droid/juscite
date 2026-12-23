@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:corpus-release-manifest:v2",
-  "title": "legal-sidecarCorpusReleaseManifestV2",
+  "$id": "urn:legal_sidecar:schema:corpus-release-manifest:v2",
+  "title": "LegalSidecarCorpusReleaseManifestV2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,7 +23,7 @@
     "derived_wiki"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.release/v2" },
+    "schema_version": { "const": "legal_sidecar.release/v2" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
     "package_name": { "type": ["string", "null"], "maxLength": 500 },
     "retrieved_on": { "type": ["string", "null"], "format": "date" },
@@ -31,7 +31,7 @@
     "package_qa_reviewed_on": { "type": ["string", "null"], "format": "date" },
     "review_overlay_schema": {
       "type": "string",
-      "const": "legal-sidecar.review-overlay/v1"
+      "const": "legal_sidecar.review-overlay/v1"
     },
     "review_overlay_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "reviewer_kind": { "enum": ["ai_precheck", "human", "mixed"] },
@@ -41,8 +41,8 @@
     "segment_count": { "type": "integer", "minimum": 1 },
     "source_manifest_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "derivation_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "ingestion_schema": { "const": "legal-sidecar.ingestion/v1" },
-    "storage_schema": { "const": "legal-sidecar.sqlite/v5" },
+    "ingestion_schema": { "const": "legal_sidecar.ingestion/v1" },
+    "storage_schema": { "const": "legal_sidecar.sqlite/v5" },
     "storage_engine": {
       "type": "object",
       "additionalProperties": false,

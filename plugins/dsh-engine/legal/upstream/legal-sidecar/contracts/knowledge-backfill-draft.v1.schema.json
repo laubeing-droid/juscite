@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-backfill-draft.v1.schema.json",
-  "title": "legal-sidecar query backfill draft v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-backfill-draft.v1.schema.json",
+  "title": "LegalSidecar query backfill draft v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "authority", "legal_authority", "status", "created_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-backfill-draft/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-backfill-draft/v1"},
     "draft_id": {"type": "string", "pattern": "^backfilldraft_[0-9a-f]{24}$"},
     "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "title": {"type": "string", "minLength": 1, "maxLength": 500},

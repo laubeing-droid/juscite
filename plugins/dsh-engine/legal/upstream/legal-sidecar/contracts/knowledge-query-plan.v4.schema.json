@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-query-plan.v4.schema.json",
-  "title": "legal-sidecar purpose-aware Knowledge Query Plan v4",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-query-plan.v4.schema.json",
+  "title": "LegalSidecar purpose-aware Knowledge Query Plan v4",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "fallback", "created_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v4"},
+    "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v4"},
     "intent": {"const": "purpose_aware_knowledge_retrieval"},
     "purpose": {
       "enum": ["answer", "verify", "quote", "historical", "legal", "debug", "freshness_check"]

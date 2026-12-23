@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/statement-evidence-receipt.v1.schema.json",
-  "title": "legal-sidecar Statement Evidence Receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/statement-evidence-receipt.v1.schema.json",
+  "title": "LegalSidecar Statement Evidence Receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "transaction_audit_head", "commit_audit_head", "recorded_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.statement-evidence-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.statement-evidence-receipt/v1"},
     "receipt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "statement_id": {"type": "string", "pattern": "^statement_[0-9a-f]{24}$"},
     "knowledge_revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},

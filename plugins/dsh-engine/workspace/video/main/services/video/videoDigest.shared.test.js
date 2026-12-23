@@ -175,17 +175,17 @@ describe('resolveOcrLanePlan / resolveOcrConcurrency', () => {
         assert.equal(resolveOcrConcurrency({ cpuCount: 32, totalMemoryBytes: 64 * GB, env: NO_ENV }), 2);
         assert.equal(MAX_OCR_CONCURRENCY, 2);
     });
-    it('回滚阀门：doc-worker_VIDEO_OCR_LANES=1 → 强制单路（高配也不提速）', () => {
+    it('回滚阀门：DOC_WORKER_VIDEO_OCR_LANES=1 → 强制单路（高配也不提速）', () => {
         assert.deepEqual(resolveOcrLanePlan({
             cpuCount: 32,
             totalMemoryBytes: 64 * GB,
-            env: { doc-worker_VIDEO_OCR_LANES: '1' }
+            env: { DOC_WORKER_VIDEO_OCR_LANES: '1' }
         }), { lanes: 1, reason: 'forced-single' });
         // 其他取值不生效：回滚阀门只认 '1'，不是用户选项
         assert.equal(resolveOcrConcurrency({
             cpuCount: 8,
             totalMemoryBytes: 16 * GB,
-            env: { doc-worker_VIDEO_OCR_LANES: '0' }
+            env: { DOC_WORKER_VIDEO_OCR_LANES: '0' }
         }), 2);
     });
     it('异常输入不炸（0 核/0 内存按 1 路处理）', () => {

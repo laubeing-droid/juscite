@@ -433,9 +433,9 @@ export function registerWebSearch(ctx, { defineTool, fetchExternal }) {
 
 // ---------------------------------------------------------------------------
 // P13-W06（A1120）：workspace_web_search 公共后端路由 + 原生搜索 collector 校验
-// 来源：doc-bridge apps/buddy/service/src/web/{webSearchBackends,NativeWebSearch,
+// 来源：ResearchCore apps/buddy/service/src/web/{webSearchBackends,NativeWebSearch,
 // deepseekNativeSearch,piNativeSearch}.ts（AGPL-3.0 原件已逐字复制在 upstream/
-// doc-bridge/apps/buddy/service/src/web/）。本段是 JS 适配：无 linkedom/zod 依赖，
+// research_core/apps/buddy/service/src/web/）。本段是 JS 适配：无 linkedom/zod 依赖，
 // 仅按原件解析/收集语义实现，所有外发经注入 fetchExternal（web-network.mjs
 // resolvedAddressFetch pinning + 现出站闸）。
 // ---------------------------------------------------------------------------

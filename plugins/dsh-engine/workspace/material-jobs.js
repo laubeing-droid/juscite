@@ -2,13 +2,13 @@
  * 材料批处理作业服务（P01-W03；来源=copy_adapt 综合优化成一套）。
  *
  * 来源登记（许可证义务第 2 条）：
- * - 主体语义：case-ref `src/lib/api.ts`（20261206_克隆，PolyForm-Noncommercial-1.0.0，
- *   许可全文随包复制为同目录 LICENSE-case-ref.txt；不得标 MIT 或其他宽许可）——
+ * - 主体语义：TabularRef `src/lib/api.ts`（20261206_克隆，PolyForm-Noncommercial-1.0.0，
+ *   许可全文随包复制为同目录 LICENSE-workspace-ref.txt；不得标 MIT 或其他宽许可）——
  *   reextract_document / retry_failed_case_documents / cancel_case_extraction /
  *   refresh_case_files(SyncStats 含 moved/scan_warnings) / relink_case_folder 的
  *   文档级重抽、失败重试、按案取消、扫描 diff 与保守唯一移动识别语义。原 sqlx/Tauri
  *   invoke 改为 Node fs + 现认证 HTTP 状态轮询，Rust 未搬。
- * - 作业状态算法：doc-heuristics `source/out/main/index.js`（juscite-doc-heuristics-261205-v0.3.24，
+ * - 作业状态算法：蒸馏校验 `source/out/main/index.js`（juscite-蒸馏校验-261205-v0.3.24，
  *   无许可文件 NONE，仓库根与被复制目录均无 LICENSE/NOTICE 可迁，不设 LICENSE.txt、
  *   不标任何宽许可）——classifyForParse(:14071) direct/await-ocr/reject 与
  *   parse-waiting 优先级(:14103)、shouldQueueOcrIndexForParse(:14096)、
@@ -29,7 +29,7 @@
  * @module @juscite/dsh-workspace/material-jobs
  */
 import { freemem } from 'node:os'
-import { assessExtractionQuality } from './upstream/redline/extraction-quality.js'
+import { assessExtractionQuality } from './upstream/quote-locator/extraction-quality.js'
 import { evaluateBatch, evaluateImport, evaluateScanFile } from './admission.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -146,7 +146,7 @@ function loadPdfProbe() {
   return pdfProbeReady
 }
 
-/** PDF：读尾区 /Encrypt 字典线索 + pdfjs 空口令打开试探（doc-heuristics probePdf 同语义）。 */
+/** PDF：读尾区 /Encrypt 字典线索 + pdfjs 空口令打开试探（蒸馏校验 probePdf 同语义）。 */
 async function probePdfBuffer(buffer) {
   const hasEncryptDict = /\/Encrypt\s+\d+\s+\d+\s+R/.test(buffer.subarray(Math.max(0, buffer.length - 4096)).toString('latin1'))
   try {
@@ -162,7 +162,7 @@ async function probePdfBuffer(buffer) {
   return NOT_ENCRYPTED
 }
 
-/** ZIP/OOXML：中央目录加密位 + AES extra field 0x9901（doc-heuristics probeZip 同语义；损坏报 error）。 */
+/** ZIP/OOXML：中央目录加密位 + AES extra field 0x9901（蒸馏校验 probeZip 同语义；损坏报 error）。 */
 function probeZipBuffer(buffer, kind) {
   let eocd = -1
   const floor = Math.max(0, buffer.length - 66_000)
@@ -217,7 +217,7 @@ export async function probeEncryption(buffer, extension = '') {
 }
 
 /* ------------------------------------------------------------------ */
-/* A0598 解析改路（doc-heuristics classifyForParse 综合适配：direct/await-ocr/reject + parse-waiting） */
+/* A0598 解析改路（蒸馏校验 classifyForParse 综合适配：direct/await-ocr/reject + parse-waiting） */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -243,7 +243,7 @@ export function refineRouteByCoverage(route, coverage = []) {
   return { mode: 'direct', reason: 'text-layer' }
 }
 
-/** doc-heuristics shouldQueueOcrIndexForParse 同语义：OCR 队列消费 P01-W60，本包只落分派状态。 */
+/** 蒸馏校验 shouldQueueOcrIndexForParse 同语义：OCR 队列消费 P01-W60，本包只落分派状态。 */
 export function shouldQueueOcrIndexForParse(item, route) {
   if (!item || route?.mode === 'reject' || route?.mode === 'route_error') return false
   if (route?.mode === 'await-ocr') return true
@@ -251,7 +251,7 @@ export function shouldQueueOcrIndexForParse(item, route) {
   return ext === '.pdf' || ['.txt', '.md', '.csv'].includes(ext)
 }
 
-/** doc-heuristics ocrIndexPriorityForParse 同语义。 */
+/** 蒸馏校验 ocrIndexPriorityForParse 同语义。 */
 export function ocrIndexPriorityForParse(route) {
   return route?.mode === 'await-ocr' ? 'parse-waiting' : 'background'
 }
@@ -906,7 +906,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       return service.status(id)
     },
 
-    /** 案级取消登记：取消运行中作业并把本案排队作业全部撤下（case-ref cancel_case_extraction 语义）。 */
+    /** 案级取消登记：取消运行中作业并把本案排队作业全部撤下（TabularRef cancel_case_extraction 语义）。 */
     async caseCancel(caseId) {
       let cancelled = 0
       for (const job of listJobs(caseId)) {
@@ -917,7 +917,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       return { cancelled }
     },
 
-    /** 扫描刷新（case-ref refresh_case_files 语义）：保守唯一移动识别；权限失败子目录不删旧登记。 */
+    /** 扫描刷新（TabularRef refresh_case_files 语义）：保守唯一移动识别；权限失败子目录不删旧登记。 */
     async refresh(input = {}, authorizedRoot) {
       const caseId = String(input.caseId ?? '').trim()
       if (!caseId) fail('material_case_required', '缺少案件 id')
@@ -1010,7 +1010,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       }
     },
 
-    /** 重链（case-ref relink_case_folder 语义）：无效目录报错不改原绑定。 */
+    /** 重链（TabularRef relink_case_folder 语义）：无效目录报错不改原绑定。 */
     async relink(input = {}) {
       const caseId = String(input.caseId ?? '').trim()
       if (!caseId) fail('material_case_required', '缺少案件 id')
@@ -1516,7 +1516,7 @@ export function createMaterialPageJobs({ dataDir, checkSource, local, ocr, model
       materialId,name,revision,path,volume:i+1,pages:pages.length ? pages.map(p => p.page) : [1],
     }))
     if (!volumes.length || new Set(volumes.map(v=>v.materialId)).size !== volumes.length) fail('material_selection_invalid','请选择不重复的已登记材料')
-    const signature = JSON.stringify([type,volumes,config,body.allowModel === true,doc-worker_EXTRACTOR_VERSION,auth?.modelVersion])
+    const signature = JSON.stringify([type,volumes,config,body.allowModel === true,DOC_WORKER_EXTRACTOR_VERSION,auth?.modelVersion])
     const active = slots.get(caseId)?.job
     if (active && active.signature === signature && active.state !== 'cancelling' && body.force !== true) {
       return {taskId:active.taskId,state:active.state,reused:true}
@@ -1527,7 +1527,7 @@ export function createMaterialPageJobs({ dataDir, checkSource, local, ocr, model
       for (const v of volumes) checkSource(caseId,v)
       return {taskId:existing.taskId,state:existing.state,reused:true}
     }
-    const job = {taskId:randomBytes(16).toString('hex'),caseId,type,signature,config,volumes,extractorVersion:doc-worker_EXTRACTOR_VERSION,modelVersion:auth?.modelVersion,createdAt:now(),memoryPolicy:'none'}
+    const job = {taskId:randomBytes(16).toString('hex'),caseId,type,signature,config,volumes,extractorVersion:DOC_WORKER_EXTRACTOR_VERSION,modelVersion:auth?.modelVersion,createdAt:now(),memoryPolicy:'none'}
     const rows = volumes.flatMap(v => {
       const selected = resolveParserOptions(v.name,config)
       if (!selected.available) fail(selected.reason,'所选材料的解析器不可用',422)
@@ -1569,7 +1569,7 @@ export function createMaterialPageJobs({ dataDir, checkSource, local, ocr, model
       save(job)
       return {taskId,memo:job.memo}
     }
-    if(job.extractorVersion&&job.extractorVersion!==doc-worker_EXTRACTOR_VERSION)fail('material_stale','解析器版本变化，请重建作业',409)
+    if(job.extractorVersion&&job.extractorVersion!==DOC_WORKER_EXTRACTOR_VERSION)fail('material_stale','解析器版本变化，请重建作业',409)
     if(body.allowModel&&job.modelVersion&&auth?.modelVersion!==job.modelVersion)fail('material_model_changed','模型配置已变化，请开始新作业',409)
     const force = body.force === true && action === 'resume'
     const selected = all.filter(r=>(!body.materialId || body.materialId === r.materialId) &&
@@ -1826,7 +1826,7 @@ import {randomUUID} from 'node:crypto'
 import {createReadStream,lstatSync,rmSync} from 'node:fs'
 import {open as openMaterial} from 'node:fs/promises'
 import {atomicJson as storeMaterial} from './research-record.js'
-import {doc-worker_EXTRACTOR_VERSION} from './extract.mjs'
+import {DOC_WORKER_EXTRACTOR_VERSION} from './extract.mjs'
 
 export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults,authorizePdf,authorizeRegistry,queuePdf}) {
   const configFor=item=>({...resolveParserOptions(item.fileName,settings()),model:'none'})
@@ -1885,7 +1885,7 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
     return value
   }
   const unavailable={ready:false,reason:'preview_pending'}
-  const generation=(item,config)=>revisionKey(Buffer.from(JSON.stringify([item.version,doc-worker_EXTRACTOR_VERSION,config])))
+  const generation=(item,config)=>revisionKey(Buffer.from(JSON.stringify([item.version,DOC_WORKER_EXTRACTOR_VERSION,config])))
   const versionChanged=()=>fail('material_version_changed','原件已更新，结果待重算',409)
   async function verify(b,item,signal) {
     try{
@@ -2452,13 +2452,13 @@ export function createMaterialPageRenderer({ dataDir, render, stateLimit = 500 }
 /* P01-W04（A0268）：扫描页视觉逐字转录 + 本机 OCR 回退 + 页缓存          */
 /* ------------------------------------------------------------------ */
 
-// 取 vendor-registry app/documents/vlm_ocr.py:6-35 TRANSCRIBE_PROMPT（MIT，仅引用/转写约束；
+// 取 ReviewGraph app/documents/vlm_ocr.py:6-35 TRANSCRIBE_PROMPT（MIT，仅引用/转写约束；
 // 记录见 PROVENANCE.md P01-W04 节）——印章/手写单独标注、未知字用 □、只输出转录。
 export const TRANSCRIBE_PROMPT = '请逐字转录这张法律文书扫描页的文字。保留段落顺序；表格用“单元格 | 单元格”逐行输出；'
   + '印章与手写批注单独标注为【印章】/【手写】。无法辨认的字用“□”表示。'
   + '只输出转录结果，不要解释、不要总结、不要补充图片中没有的内容。'
 
-const VISION_PROMPT_VERSION = 'vendor-registry-vlm-ocr-v1'
+const VISION_PROMPT_VERSION = 'review_graph-vlm-ocr-v1'
 
 export function createVisionTranscriptionService({
   dataDir, vision, authorizeExternal, fetchExternal, renderImage, localOcr,
@@ -2775,7 +2775,7 @@ export function mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback}){
 
 /* ══════════════════════════════════════════════════════════════════════════
  * P05-W59（A0419）：法院文书爬取入库任务行（材料域追加；不改 P01-W03 既有内容）
- * 来源 = element-templates element-templatesHybridSystem court_document 薄适配（upstream/element-templates/court_document）；
+ * 来源 = 规则引擎 RulesHybridSystem court_document 薄适配（upstream/workspace-oa-ref/court_document）；
  * 任务记录落 workspace-data/material-jobs/court/jobs/<id>.json（原子落盘），
  * ① claimMaterialJob：pending 原子 claim / 仅超时运行任务可恢复 / 签收未知须核对后继续 /
  *    可重试分类 + 指数退避；绝不以 reset 全部 running 掩盖活任务。

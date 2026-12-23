@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/codex-token-attribution-observation.v1.schema.json",
-  "title": "legal-sidecar Codex token attribution observation v1",
+  "$id": "https://legal_sidecar.dev/contracts/codex-token-attribution-observation.v1.schema.json",
+  "title": "LegalSidecar Codex token attribution observation v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -19,7 +19,7 @@
     "not_executed"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.codex-token-attribution-observation/v1"},
+    "schema_version": {"const": "legal_sidecar.codex-token-attribution-observation/v1"},
     "status": {"enum": ["executed", "partial", "failed", "not_executed"]},
     "release_ready": {"const": false},
     "claim_eligible": {"const": false},
@@ -72,7 +72,7 @@
             "A": "Host without MCP or dynamic tools",
             "B": "Host with one context-only dynamic tool schema",
             "C": "Host with the current full knowledge_support dynamic input schema",
-            "D": "Host with the exact candidate-wheel legal-sidecar knowledge_support MCP task"
+            "D": "Host with the exact candidate-wheel LegalSidecar knowledge_support MCP task"
           }
         },
         "controlled": {
@@ -242,7 +242,7 @@
       "additionalProperties": false,
       "required": ["schema_version", "closed", "home_isolated", "blocked_names_present", "environment_names", "child_argv"],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.closed-mcp-environment-receipt/v1"},
+        "schema_version": {"const": "legal_sidecar.closed-mcp-environment-receipt/v1"},
         "closed": {"const": true},
         "home_isolated": {"const": true},
         "blocked_names_present": {"const": []},
@@ -254,14 +254,14 @@
         "child_argv": {
           "oneOf": [
             {
-              "const": ["runtime/bin/python", "runtime/bin/legal-sidecar", "knowledge", "mcp", "--stdio", "--vault", "vault"]
+              "const": ["runtime/bin/python", "runtime/bin/legal_sidecar", "knowledge", "mcp", "--stdio", "--vault", "vault"]
             },
             {
               "type": "array",
               "minItems": 7,
               "maxItems": 7,
               "prefixItems": [
-                {"const": "runtime/bin/legal-sidecar"},
+                {"const": "runtime/bin/legal_sidecar"},
                 {"const": "knowledge"},
                 {"const": "mcp"},
                 {"const": "--closed-environment"},

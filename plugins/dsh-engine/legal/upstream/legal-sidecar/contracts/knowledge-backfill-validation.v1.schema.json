@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-backfill-validation.v1.schema.json",
-  "title": "legal-sidecar Query Backfill Validation v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-backfill-validation.v1.schema.json",
+  "title": "LegalSidecar Query Backfill Validation v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "validated_at", "validation_sha256", "idempotent_replay"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-backfill-validation/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-backfill-validation/v1"},
     "draft_id": {"type": "string", "pattern": "^backfilldraft_[0-9a-f]{24}$"},
     "valid": {"const": true},
     "checks": {

@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-sink.output.v3.schema.json",
-  "title": "legal-sidecar Knowledge Sink Output v3",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-sink.output.v3.schema.json",
+  "title": "LegalSidecar Knowledge Sink Output v3",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "operation", "boundary", "result"],
   "properties": {
     "schema_version": {
       "enum": [
-        "legal-sidecar.knowledge-sink-output/v2",
-        "legal-sidecar.knowledge-sink-output/v3"
+        "legal_sidecar.knowledge-sink-output/v2",
+        "legal_sidecar.knowledge-sink-output/v3"
       ]
     },
     "operation": {

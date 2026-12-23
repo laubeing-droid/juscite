@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-projection.v2.schema.json",
-  "title": "legal-sidecar deterministic human projection manifest",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-projection.v2.schema.json",
+  "title": "LegalSidecar deterministic human projection manifest",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "vault_id", "vault_revision", "audit_head", "max_sensitivity", "asset_count", "source_count", "concept_count", "projection_file_count", "files"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-markdown/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-markdown/v2"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "vault_revision": {"type": "integer", "minimum": 0},
     "audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

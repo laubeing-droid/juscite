@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-external-kit-manifest.v2.schema.json",
-  "title": "legal-sidecar v0.13 construction zero-model preflight kit manifest",
+  "$id": "https://legal_sidecar.dev/contracts/v013-external-kit-manifest.v2.schema.json",
+  "title": "LegalSidecar v0.13 construction zero-model preflight kit manifest",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.v013-external-kit-manifest/v2"
+      "const": "legal_sidecar.v013-external-kit-manifest/v2"
     },
     "evidence_class": {
       "const": "control_manifest_only"
@@ -73,7 +73,7 @@
           "required": ["filename", "sha256"],
           "properties": {
             "filename": {
-              "const": "legal-sidecar-0.12.0.tar.gz"
+              "const": "legal_sidecar-0.12.0.tar.gz"
             },
             "sha256": {
               "$ref": "#/$defs/sha256"
@@ -98,7 +98,7 @@
           "$ref": "#/$defs/sha256"
         },
         "codex_control_schema_version": {
-          "const": "legal-sidecar.codex-owner-external-broker-control/v4"
+          "const": "legal_sidecar.codex-owner-external-broker-control/v4"
         }
       }
     },
@@ -137,7 +137,7 @@
       "properties": {
         "filename": {
           "type": "string",
-          "pattern": "^legal-sidecar-0\\.12\\.0-[A-Za-z0-9_.+-]+\\.whl$"
+          "pattern": "^legal_sidecar-0\\.12\\.0-[A-Za-z0-9_.+-]+\\.whl$"
         },
         "sha256": {
           "$ref": "#/$defs/sha256"

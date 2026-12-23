@@ -1,7 +1,7 @@
 /**
  * 会话导出底稿对话框（P05-W22 / K0111 适配）。
  *
- * 来源仓库：juscite-doc-worker-261205-v1.3.7（无许可文件 / NONE — 未授予复制权，禁止改标为 MIT）
+ * 来源仓库：juscite-DocRef-261205-v1.3.7（无许可文件 / NONE — 未授予复制权，禁止改标为 MIT）
  * 原路径：out-tests/renderer/src/components/chat/export/ConversationExportDialog.js（1-79）
  * 改了什么：改写为 React.createElement(h) 并接现 P 侧 `POST /api/juscite-docs/export/conversation` 路由，移除来源 bridge/IPC 依赖；保留导出范围/来源清单/提示/错误处理语义。
  */

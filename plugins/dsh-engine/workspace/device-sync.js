@@ -2,7 +2,7 @@
  * Juscite workspace — 个人多设备同步协调服务（P14-W53 / A0495）。
  *
  * 按 2026-12-14 主审改口：通过隐藏 Node 26 子进程（windowsHide:true、最小 env 白名单，
- * 同 backup.js:313-321 样式）驱动 ./upstream/case-ref-device-sync/worker.mjs JSON-lines 协议；
+ * 同 backup.js:313-321 样式）驱动 ./upstream/device-sync/worker.mjs JSON-lines 协议；
  * 群秘密存 keychain（'workspace.devicesync.groupkey'），UI 只显示 SHA-256 指纹；
  * 默认关闭、零监听、零后台轮次；变更主力须 CAS 且显式确认未上传原件/停旧主任务。
  */
@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const GROUP_KEY_NAME = 'workspace.devicesync.groupkey'
-const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'case-ref-device-sync', 'worker.mjs')
+const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'tabular_ref-device-sync', 'worker.mjs')
 
 const sha256 = (s) => createHash('sha256').update(String(s ?? ''), 'utf8').digest('hex')
 const makePairingCode = () => {

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-snapshot.v1.schema.json",
-  "title": "legal-sidecar verified local snapshot manifest",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-snapshot.v1.schema.json",
+  "title": "LegalSidecar verified local snapshot manifest",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "vault_id", "vault_revision", "audit_head", "created_at", "include_operator_state", "file_count", "inventory", "inventory_sha256", "snapshot_sha256"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-snapshot/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-snapshot/v1"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "vault_revision": {"type": "integer", "minimum": 0},
     "audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

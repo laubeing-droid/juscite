@@ -47,7 +47,7 @@ import {registerDocumentTools,registerCaseDocumentFindFace,caseDocumentsStats,CA
 import {createMentionsService,MENTION_TYPES} from './mentions.js'
 import { createSelectedMaterials, registerPresentTool, assertObjectOwnership, registerObjectOwnershipResolver, releaseObjectOwnershipResolvers } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
-import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
+import { structuredPath, extractFile, extractFileDetailed, DOC_WORKER_EXTRACTOR_VERSION, revisionKey, EXTRACTABLE_EXTENSIONS } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes, createBackupService } from './backup.js'
 import { mountBackupSchedule } from './backup-schedule.js'
@@ -797,7 +797,7 @@ async function recordMaterialState(materialPath, revision, status, { extractorVe
     materialPath: key,
     revision,
     status,
-    extractorVersion: extractorVersion ?? doc-worker_EXTRACTOR_VERSION,
+    extractorVersion: extractorVersion ?? DOC_WORKER_EXTRACTOR_VERSION,
     ...(quality && {quality}),
     ...(error ? { error } : {}),
     updatedAt: new Date().toISOString(),
@@ -823,7 +823,7 @@ function readMaterialState(materialPath) {
 /** A1320：解析后端清单（远程未配置显示 unavailable，不冒可用）. */
 function describeBackends(remoteBackends) {
   return {
-    local: { name: 'local', available: true, extractorVersion: doc-worker_EXTRACTOR_VERSION, description: '随包 doc-worker worker（PDF 逐页文本层/OCR、多 sheet、老 .doc）' },
+    local: { name: 'local', available: true, extractorVersion: DOC_WORKER_EXTRACTOR_VERSION, description: '随包 DocRef worker（PDF 逐页文本层/OCR、多 sheet、老 .doc）' },
     remote: REMOTE_BACKEND_NAMES.map((name) => {
       const settings = remoteBackends?.[name]
       const serviceUrl = settings?.service_url ?? settings?.serviceUrl ?? ''
@@ -2489,7 +2489,7 @@ export async function apply(ctx, config = {}) {
 
   // ── P11-W05 案卷文件整理与安全边界：files.js 唯一文件操作 owner（plan/execute 两段式、
   // writeText/editText、/file-actions 会话授权路线、/file-digest 显式流式摘要、显式同步）、
-  // files-batch.js（Prism 批量 copy/move/delete 薄桥）、rename-batches.js（候选/确认/应用/撤销）。──
+  // files-batch.js（AclRef 批量 copy/move/delete 薄桥）、rename-batches.js（候选/确认/应用/撤销）。──
   const filesBatch = registerFilesBatch(ctx, { dataDir, defineTool, materialJobs, readWorkspacePath })
   const filesService = registerFiles(ctx, {
     dataDir, defineTool, materialJobs, batch: filesBatch, readWorkspacePath, resolveInside,
@@ -2981,7 +2981,7 @@ export async function apply(ctx, config = {}) {
       const body = (await request.json()) ?? {}
       const backend = String(body.backend ?? '')
       if (backend === 'local') {
-        return json({ ok: true, backend: 'local', available: true, extractorVersion: doc-worker_EXTRACTOR_VERSION })
+        return json({ ok: true, backend: 'local', available: true, extractorVersion: DOC_WORKER_EXTRACTOR_VERSION })
       }
       const settings = config.parsing?.backends?.[backend]
       const serviceUrl = settings?.service_url ?? settings?.serviceUrl ?? ''
@@ -3406,7 +3406,7 @@ export async function apply(ctx, config = {}) {
   // ── P05-W59（A0419）：法院文书爬取入库任务行 + 独立签收/验证码续跑（材料任务页区块）。
   //    Python 同步叶子由现 Office runner（officeRuntime().python）启动，stdin/stdout JSON；
   //    子进程隐藏窗口，继承现环境代理配置（不私建第二代理配置）；全程仅合成夹具独测。──
-  const courtLeafPath = fileURLToPath(new URL('./upstream/element-templates/court_document/cli.py', import.meta.url))
+  const courtLeafPath = fileURLToPath(new URL('./upstream/workspace-oa-ref/court_document/cli.py', import.meta.url))
   const courtChildEnvAllow = new Set(['SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'])
   const courtRunLeaf = (request, { signal } = {}) => new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(Object.assign(new Error('任务已取消'), { code: 'COURT_CANCELLED' })); return }

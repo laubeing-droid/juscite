@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-inbox-artifact.v1.schema.json",
-  "title": "legal-sidecar isolated Agent proposal inbox artifact",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-inbox-artifact.v1.schema.json",
+  "title": "LegalSidecar isolated Agent proposal inbox artifact",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
     "artifact_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-inbox-artifact/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-inbox-artifact/v1"},
     "artifact_id": {"type": "string", "pattern": "^inbox_[0-9a-f]{24}$"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "artifact_type": {

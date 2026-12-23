@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/exact-wheel-execution-receipt.v2.schema.json",
-  "title": "legal-sidecar exact wheel execution receipt v2",
+  "$id": "https://legal_sidecar.dev/contracts/exact-wheel-execution-receipt.v2.schema.json",
+  "title": "LegalSidecar exact wheel execution receipt v2",
   "description": "Path-free receipt for an isolated exact-wheel synthetic public journey, bound to the candidate build, external evidence run, and candidate-full raw inventory identity. It is an execution identity receipt, not a machine-qualification result, Candidate Full JUnit/platform evidence, or scorer isolation evidence.",
   "type": "object",
   "additionalProperties": false,
@@ -25,7 +25,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.exact-wheel-execution-receipt/v2"
+      "const": "legal_sidecar.exact-wheel-execution-receipt/v2"
     },
     "status": {
       "const": "exact_wheel_executed"
@@ -105,7 +105,7 @@
       "properties": {
         "wheel_filename": {
           "type": "string",
-          "pattern": "^legal-sidecar-[0-9]+\\.[0-9]+\\.[0-9]+-[A-Za-z0-9_.-]+\\.whl$"
+          "pattern": "^legal_sidecar-[0-9]+\\.[0-9]+\\.[0-9]+-[A-Za-z0-9_.-]+\\.whl$"
         },
         "wheel_sha256": {
           "$ref": "#/$defs/sha256"
@@ -208,14 +208,14 @@
           "const": "new_isolated_venv"
         },
         "distribution_name": {
-          "const": "legal-sidecar"
+          "const": "legal_sidecar"
         },
         "distribution_version": {
           "type": "string",
           "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
         },
         "import_module": {
-          "const": "legal-sidecar"
+          "const": "legal_sidecar"
         },
         "import_file_path_class": {
           "const": "venv_site_packages"
@@ -244,14 +244,14 @@
       ],
       "properties": {
         "name": {
-          "const": "legal-sidecar"
+          "const": "legal_sidecar"
         },
         "group": {
           "const": "console_scripts"
         },
         "value": {
           "type": "string",
-          "pattern": "^legal-sidecar\\.[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][A-Za-z0-9_.-]*$"
+          "pattern": "^legal_sidecar\\.[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][A-Za-z0-9_.-]*$"
         },
         "executable_path_class": {
           "const": "venv_bin"
@@ -286,7 +286,7 @@
       "properties": {
         "argv": {
           "const": [
-            "legal-sidecar",
+            "legal_sidecar",
             "--version"
           ]
         },
@@ -396,7 +396,7 @@
         },
         "output_schema_version": {
           "type": "string",
-          "pattern": "^legal-sidecar\\.[A-Za-z0-9._/-]+$"
+          "pattern": "^legal_sidecar\\.[A-Za-z0-9._/-]+$"
         },
         "budget": {
           "oneOf": [

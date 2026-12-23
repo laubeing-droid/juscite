@@ -1,10 +1,10 @@
-// P02-W17 · doc-worker文档worker-Node接线实证 source-esm/main/file-parser/b1/pptxParser.shared.test.js · 仅把 ESM 裸导入指向随包 vendor 原件。
+// P02-W17 · DocRef文档worker-Node接线实证 source-esm/main/file-parser/b1/pptxParser.shared.test.js · 仅把 ESM 裸导入指向随包 vendor 原件。
 /**
  * B1 PPTX 解析器单测：页码排序、段落/备注提取、图片提示、空文本提示、损坏包。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import AdmZip from '../../../../../../vendor/doc-worker-worker/adm-zip/adm-zip.js';
+import AdmZip from '../../../../../../vendor/doc-worker-deps/adm-zip/adm-zip.js';
 import { parsePptxBuffer, extractPptxParagraphs } from './pptxParser.shared.js';
 import { B1ParseError } from './types.shared.js';
 const SLIDE_NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';

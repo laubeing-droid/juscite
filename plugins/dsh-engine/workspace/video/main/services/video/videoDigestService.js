@@ -223,7 +223,7 @@ function createProgressEmitter(onProgress) {
     };
 }
 // ==================== 临时目录 ====================
-const TEMP_DIR_PREFIX = 'doc-worker-video-digest-';
+const TEMP_DIR_PREFIX = 'doc_worker-video-digest-';
 /**
  * 启动时清理上次运行遗留的拆解临时目录。
  *
@@ -497,7 +497,7 @@ export async function digestVideo(params) {
         const lanePlan = resolveOcrLanePlan({
             cpuCount: cpus().length,
             totalMemoryBytes: totalmem(),
-            env: { ...process.env, doc-worker_VIDEO_OCR_LANES: params.ocrLanes === 2 ? undefined : '1' }
+            env: { ...process.env, DOC_WORKER_VIDEO_OCR_LANES: params.ocrLanes === 2 ? undefined : '1' }
         });
         // 队列长度随路数变：2 路时排队近似减半 → 20s；1 路保持 30s（与现网一致）
         const frameOcrTimeoutMs = selectFrameOcrTimeoutMs(lanePlan.lanes);
@@ -936,7 +936,7 @@ export async function digestVideo(params) {
         // 310~400ms/帧 的本地推理塞进单帧关键路径——产物本来就不依赖它。
         await drainChatShadow();
         // 池的收工状态只在这里落一次：现场「2 路到底有没有真的并行过」只能靠这行日志，
-        // 也是发布侧判断要不要用 doc-worker_VIDEO_OCR_LANES=1 回滚的依据
+        // 也是发布侧判断要不要用 DOC_WORKER_VIDEO_OCR_LANES=1 回滚的依据
         const poolStats = pool.getStats();
         log.info(`[videoDigest] OCR 池收工：计划 ${poolStats.lanes} 路，建 ${poolStats.laneCount} 路，` +
             `在岗 ${poolStats.liveLanes} 路（就绪 ${poolStats.readyOrdinals.length} 路）` +

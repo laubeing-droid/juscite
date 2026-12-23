@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-release-gate-classification.v1.schema.json",
-  "title": "legal-sidecar v0.13 release gate classification v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-release-gate-classification.v1.schema.json",
+  "title": "LegalSidecar v0.13 release gate classification v1",
   "description": "Closed classification of release gates. Core gates are required; Capability and Competitive Claim gates may remain not_claimed only when they are not declared.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "classification_id", "categories", "gates"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-release-gate-classification/v1"},
-    "classification_id": {"const": "legal-sidecar-v013-commercial-gates"},
+    "schema_version": {"const": "legal_sidecar.v013-release-gate-classification/v1"},
+    "classification_id": {"const": "legal_sidecar-v013-commercial-gates"},
     "categories": {
       "type": "array",
       "minItems": 3,

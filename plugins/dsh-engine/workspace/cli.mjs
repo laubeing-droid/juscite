@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** P11-W56（A0545）客户端运维 CLI——一次性人工调用入口（bin: juscite-cli）。
- * 来源登记（plugins/dsh-engine/PROVENANCE.md 本包节）：court-directory-org（AGPL-3.0）
+ * 来源登记（plugins/dsh-engine/PROVENANCE.md 本包节）：billing-ref-org（AGPL-3.0）
  * CommandHandlerFactory.java 的 10 条命令注册语义只作参照，不复制 Swing/JVM 实现；
  * 命令面按现产品服务重接：settings/serverinfo→settings-book 与 workspace 状态面，
  * 联系人迁移/案号→cases（contacts.js migrateContacts / registry store），

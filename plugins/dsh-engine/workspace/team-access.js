@@ -3,7 +3,7 @@ import { randomUUID, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createApiKeyService, fail, keyDigest } from './api-keys.js'
-import { documentAccessAllows, documentRequiredRole, accessAllows, accessDenialReason } from './upstream/prism/access.matrix.js'
+import { documentAccessAllows, documentRequiredRole, accessAllows, accessDenialReason } from './upstream/acl-matrix/access.matrix.js'
 
 /** A0124: canonical email normalization (trim + lowercase). */
 export const normalizeEmail = value => String(value ?? '').trim().toLowerCase()
@@ -167,11 +167,11 @@ export function createTeamAccessService({dataDir}) {
       return { allowed:true, principalId:actor.id, role:resolved.role, source:resolved.source, via:resolved.via }
     }
     if (['skill','template','workflow'].includes(kind)) {
-      const prismKind = kind==='workflow' ? 'workflow' : 'template'
+      const acl_refKind = kind==='workflow' ? 'workflow' : 'template'
       if (grantObj.source==='system' && !['read','clone'].includes(rawAction)) {
         return { allowed:false, denied:true, reason:'forbidden', requiredRole:'Owner', role:resolved.role, code:'system_asset_readonly' }
       }
-      if (['read','clone'].includes(rawAction) && accessAllows(grantObj,{ resource:{ kind:prismKind }, action:rawAction })) {
+      if (['read','clone'].includes(rawAction) && accessAllows(grantObj,{ resource:{ kind:acl_refKind }, action:rawAction })) {
         return { allowed:true, principalId:actor.id, role:resolved.role, source:resolved.source, via:resolved.via }
       }
     }

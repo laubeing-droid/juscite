@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-query-plan.v1.schema.json",
-  "title": "legal-sidecar Evidence-Governed Retrieval query plan",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-query-plan.v1.schema.json",
+  "title": "LegalSidecar Evidence-Governed Retrieval query plan",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "tokenizer_profile", "implementation_revision", "query_plan_id"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-query-plan/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-query-plan/v1"},
     "normalized_query": {"type": "string", "minLength": 1, "maxLength": 4000},
     "mode": {"enum": ["auto", "exact", "lexical", "semantic", "tree", "graph", "temporal", "hybrid", "global"]},
     "intent": {"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},

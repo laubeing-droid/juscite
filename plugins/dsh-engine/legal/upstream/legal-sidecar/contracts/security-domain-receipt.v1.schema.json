@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/security-domain-receipt.v1.schema.json",
-  "title": "legal-sidecar OS-observed external qualification security-domain receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/security-domain-receipt.v1.schema.json",
+  "title": "LegalSidecar OS-observed external qualification security-domain receipt v1",
   "description": "A sanitized runner/OS observation. Policy booleans or shared-process claims do not establish isolation.",
   "type": "object",
   "additionalProperties": false,
@@ -12,7 +12,7 @@
     "attester_executable_sha256", "observed", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.security-domain-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.security-domain-receipt/v1"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "role": {"enum": ["reference_freezer", "candidate_host", "scorer_a", "scorer_b", "arbiter"]},
     "domain_id": {"$ref": "#/$defs/identifier"},
@@ -72,7 +72,7 @@
     "runner": {
       "type": "object", "additionalProperties": false,
       "required": ["ephemeral_runner_id", "runner_label", "runner_attestation_sha256"],
-      "properties": {"ephemeral_runner_id": {"$ref": "#/$defs/identifier"}, "runner_label": {"type": "string", "pattern": "^legal-sidecar-qualification-[a-z-]+$"}, "runner_attestation_sha256": {"$ref": "#/$defs/sha256"}}
+      "properties": {"ephemeral_runner_id": {"$ref": "#/$defs/identifier"}, "runner_label": {"type": "string", "pattern": "^legal_sidecar-qualification-[a-z-]+$"}, "runner_attestation_sha256": {"$ref": "#/$defs/sha256"}}
     },
     "artifact": {
       "type": "object", "additionalProperties": false,

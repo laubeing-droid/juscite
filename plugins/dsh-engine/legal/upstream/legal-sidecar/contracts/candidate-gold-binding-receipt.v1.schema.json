@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/candidate-gold-binding-receipt.v1.schema.json",
-  "title": "legal-sidecar post-build Candidate Gold binding receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/candidate-gold-binding-receipt.v1.schema.json",
+  "title": "LegalSidecar post-build Candidate Gold binding receipt v1",
   "description": "Binds a frozen, candidate-independent semantic Gold manifest to one exact built candidate and its isolated holdout, blind, scorer, and runner inputs.",
   "type": "object",
   "additionalProperties": false,
@@ -19,7 +19,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.candidate-gold-binding-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.candidate-gold-binding-receipt/v1"},
     "status": {"const": "post_build_candidate_gold_bound"},
     "bound_at": {"type": "string", "format": "date-time"},
     "semantic_gold": {"$ref": "#/$defs/semanticGold"},
@@ -44,7 +44,7 @@
       "required": ["gold_id", "schema_version", "sha256"],
       "properties": {
         "gold_id": {"type": "string", "pattern": "^semanticgold_[0-9a-f]{24}$"},
-        "schema_version": {"const": "legal-sidecar.semantic-human-gold/v3"},
+        "schema_version": {"const": "legal_sidecar.semantic-human-gold/v3"},
         "sha256": {"$ref": "#/$defs/sha256"}
       }
     },

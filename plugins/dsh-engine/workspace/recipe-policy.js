@@ -736,7 +736,7 @@ export function renderRecipeDraft(recipe, leaf) {
 }
 
 // ── P05-W80（U0119）：本地配方七类步骤执行器 ─────────────────────────────────
-// 来源登记（见 plugins/dsh-engine/PROVENANCE.md 本包节）：element-templates element-templatesHybridSystem
+// 来源登记（见 plugins/dsh-engine/PROVENANCE.md 本包节）：规则引擎 RulesHybridSystem
 // backend/apps/workflow/temporal/workflows.py（MIT）DynamicWorkflow.run（399–479）
 // 与分派/七 handler/信号段（590–1002）的状态/输出/失败分支语义，Python→JS 重写。
 // 不部署 Temporal/Redis/Celery，不建第二模型/向量核：gate/wait 在人控等待点挂起

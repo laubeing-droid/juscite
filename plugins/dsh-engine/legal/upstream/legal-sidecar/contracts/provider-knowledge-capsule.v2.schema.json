@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/provider-knowledge-capsule.v2.schema.json",
-  "title": "legal-sidecar Provider-visible Knowledge Capsule v2",
+  "$id": "https://legal_sidecar.dev/contracts/provider-knowledge-capsule.v2.schema.json",
+  "title": "LegalSidecar Provider-visible Knowledge Capsule v2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "purpose", "policy_id", "capsule", "receipt", "delivery"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.provider-knowledge-capsule/v2"},
+    "schema_version": {"const": "legal_sidecar.provider-knowledge-capsule/v2"},
     "purpose": {
       "enum": ["answer", "verify", "quote", "historical", "legal", "debug", "freshness_check"]
     },
@@ -43,7 +43,7 @@
         "gaps", "selected_statement_count", "selected_source_count"
       ],
       "properties": {
-        "schema_version": {"const": "legal-sidecar.knowledge-capsule-projection/v1"},
+        "schema_version": {"const": "legal_sidecar.knowledge-capsule-projection/v1"},
         "projection": {"enum": ["compact", "standard"]},
         "receipt_id": {"type": "string", "pattern": "^queryreceipt_[0-9a-f]{24}$"},
         "hard_limit_bytes": {"const": 65536},

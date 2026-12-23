@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/host-continuity-capsule.v1.schema.json",
-  "title": "legal-sidecar provider-safe Host continuity capsule v1",
+  "$id": "https://legal_sidecar.local/contracts/host-continuity-capsule.v1.schema.json",
+  "title": "LegalSidecar provider-safe Host continuity capsule v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version", "status", "statements", "gaps", "conflicts", "write_performed"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-continuity-capsule/v1"},
+    "schema_version": {"const": "legal_sidecar.host-continuity-capsule/v1"},
     "status": {"enum": ["admitted", "gap"]},
     "statements": {
       "type": "array",

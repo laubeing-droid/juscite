@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/knowledge-lineage-review.v1.schema.json",
-  "title": "legal-sidecar reviewed Knowledge Lineage mapping",
+  "$id": "https://legal_sidecar.local/contracts/knowledge-lineage-review.v1.schema.json",
+  "title": "LegalSidecar reviewed Knowledge Lineage mapping",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -22,7 +22,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.knowledge-lineage-review/v1"
+      "const": "legal_sidecar.knowledge-lineage-review/v1"
     },
     "vault_id": {
       "type": "string",

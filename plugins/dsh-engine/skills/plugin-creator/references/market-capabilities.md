@@ -1,6 +1,6 @@
 # 市场能力：MCP 连接与子代理
 
-API 4 的 `contributes.mcpConnectors` 与 `contributes.subagents` 让一个纯声明包（无 `entry`、无权限）向 doc-bridge 添加 MCP 连接记录和 NPC 子代理；技能沿用 `contributes.skills`（见 [插件 Skills](skills.md)）。三者可以放在同一个包里。
+API 4 的 `contributes.mcpConnectors` 与 `contributes.subagents` 让一个纯声明包（无 `entry`、无权限）向 ResearchCore 添加 MCP 连接记录和 NPC 子代理；技能沿用 `contributes.skills`（见 [插件 Skills](skills.md)）。三者可以放在同一个包里。
 
 ```json
 {

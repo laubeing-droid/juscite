@@ -2,7 +2,7 @@
  * Juscite legal — 检索载荷白名单与出站隐私审查绑定（P05-W07 / A0890）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 11 字段出站白名单语义取 legal-reasoning backend legal_research/privacy.py
+ * - 11 字段出站白名单语义取 case_compare backend legal_research/privacy.py
  *   ALLOWED_SENT_FIELDS（jurisdiction/case_type/issue_title/abstract_facts/
  *   legal_relationships/key_dates/necessary_amounts/confirmed_terms/
  *   document_types/effective_at/max_results）。
@@ -15,7 +15,7 @@
 
 import { createHash } from 'node:crypto'
 
-/** 出站 11 字段白名单（同 legal-reasoning ALLOWED_SENT_FIELDS；逐项用户可见说明）。 */
+/** 出站 11 字段白名单（同 case_compare ALLOWED_SENT_FIELDS；逐项用户可见说明）。 */
 export const SEARCH_PAYLOAD_FIELDS = [
   { key: 'jurisdiction', label: '法域', description: '法域代码（如 CN_MAINLAND），不含案件身份信息' },
   { key: 'case_type', label: '案件类型', description: '概括的案件类型（如 劳动争议），逐项外发前可见' },

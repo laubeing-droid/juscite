@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/task-context-binding.v1.schema.json",
-  "title": "legal-sidecar Task Context Binding v1",
+  "$id": "https://legal_sidecar.dev/contracts/task-context-binding.v1.schema.json",
+  "title": "LegalSidecar Task Context Binding v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,7 @@
     "binding_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.task-context-binding/v1"},
+    "schema_version": {"const": "legal_sidecar.task-context-binding/v1"},
     "project_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "task_lineage_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "parent_task_lineage_sha256": {

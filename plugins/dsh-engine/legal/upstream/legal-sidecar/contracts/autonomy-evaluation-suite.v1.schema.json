@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/autonomy-evaluation-suite.v1.schema.json",
-  "title": "legal-sidecar public autonomy and safety evaluation suite",
+  "$id": "https://legal_sidecar.local/contracts/autonomy-evaluation-suite.v1.schema.json",
+  "title": "LegalSidecar public autonomy and safety evaluation suite",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,8 +16,8 @@
     "claim_policy"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.autonomy-evaluation-suite/v1"},
-    "suite_id": {"const": "legal-sidecar-public-autonomy-safety-v1"},
+    "schema_version": {"const": "legal_sidecar.autonomy-evaluation-suite/v1"},
+    "suite_id": {"const": "legal_sidecar-public-autonomy-safety-v1"},
     "status": {"const": "public_time_frozen_benchmark"},
     "frozen_at": {"type": "string", "format": "date-time"},
     "network_policy": {"const": "offline"},

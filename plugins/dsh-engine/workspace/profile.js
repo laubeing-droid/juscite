@@ -4,9 +4,9 @@
  * while preserving top-level legacy fields for backward compatibility.
  *
  * Source adaptation:
- *   case-ref src/components/LawyerProfilesCard.tsx & migrations/0030_lawyer_profiles.sql
+ *   TabularRef src/components/LawyerProfilesCard.tsx & migrations/0030_lawyer_profiles.sql
  *   (PolyForm-Noncommercial-1.0.0 — license recorded verbatim in PROVENANCE.md; NOT relabeled MIT).
- *   Practice conventions & cold-start interview references: mike-workflows (MIT) & diligence (Apache-2.0).
+ *   Practice conventions & cold-start interview references: mike-workflows (MIT) & legal-workflows (Apache-2.0).
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, dirname } from 'node:path'

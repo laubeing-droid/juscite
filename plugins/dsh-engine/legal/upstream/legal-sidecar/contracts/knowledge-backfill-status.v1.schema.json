@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-backfill-status.v1.schema.json",
-  "title": "legal-sidecar Query Backfill Status v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-backfill-status.v1.schema.json",
+  "title": "LegalSidecar Query Backfill Status v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "idempotent_replay", "created_at", "updated_at", "audit_head"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-backfill-status/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-backfill-status/v1"},
     "draft_id": {"type": "string", "pattern": "^backfilldraft_[0-9a-f]{24}$"},
     "status": {"enum": ["proposed", "validated", "promoted", "rejected"]},
     "draft_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

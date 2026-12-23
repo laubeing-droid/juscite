@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/external-qualification-bundle-manifest.v4.schema.json",
-  "title": "legal-sidecar machine-only External Qualification Bundle Manifest v4",
+  "$id": "https://legal_sidecar.dev/contracts/external-qualification-bundle-manifest.v4.schema.json",
+  "title": "LegalSidecar machine-only External Qualification Bundle Manifest v4",
   "description": "Closed inventory for the machine_evaluated_no_human_attestation profile. It deliberately has no trusted human approver input.",
   "type": "object",
   "additionalProperties": false,
@@ -19,7 +19,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.external-qualification-bundle-manifest/v4"},
+    "schema_version": {"const": "legal_sidecar.external-qualification-bundle-manifest/v4"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "reference_provenance": {"const": "agent_consensus"},
     "human_authenticity": {"const": "not_claimed"},

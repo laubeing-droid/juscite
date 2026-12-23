@@ -46,7 +46,7 @@ function resolveResourceFile(relativePath, label) {
 }
 /**
  * 解析 ffmpeg 可执行文件路径（Windows / Linux）。
- * 开发态可用 doc-worker_FFMPEG_PATH 覆盖（便于用系统 ffmpeg 调试）。
+ * 开发态可用 DOC_WORKER_FFMPEG_PATH 覆盖（便于用系统 ffmpeg 调试）。
  */
 export function resolveFfmpegPath() {
     const override = resolveVideoEnvironment(videoContext().config).ffmpegPath;
@@ -59,12 +59,12 @@ export function resolveFfmpegPath() {
  * 产物由 scripts/build-macvideo.sh 编译到 resources/native/，与 StoreKit 模块同目录。
  */
 export function resolveMacVideoPath() {
-    const override = process.env.doc-worker_MACVIDEO_PATH?.trim();
+    const override = process.env.DOC_WORKER_MACVIDEO_PATH?.trim();
     if (override)
         return override;
     return resolveResourceFile(join('native', 'macvideo'), 'macvideo 可执行文件');
 }
-/** 测试用：清空路径缓存（切换 doc-worker_FFMPEG_PATH 等环境变量后需重解析） */
+/** 测试用：清空路径缓存（切换 DOC_WORKER_FFMPEG_PATH 等环境变量后需重解析） */
 export function resetBinaryPathCache() {
     cache.clear();
 }

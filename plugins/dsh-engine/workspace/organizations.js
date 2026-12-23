@@ -1,8 +1,8 @@
 /**
  * 组织多租户生命周期与租户级配置服务（P14-W54 / A0570）。
  *
- * 来源：response-schema `lib/response-schema_doc/organisation/{enterprise,organisation}.ex` & `user/account.ex`
- * 许可：AGPL-3.0（全文见 `upstream/response-schema-org/LICENSE.txt`，不得改标为 MIT）。
+ * 来源：org_ref `lib/org_ref_doc/organisation/{enterprise,organisation}.ex` & `user/account.ex`
+ * 许可：AGPL-3.0（全文见 `upstream/org-lifecycle/LICENSE.txt`，不得改标为 MIT）。
  * 说明：
  *   - 共同元数据落 `<dataDir>/modules/organizations.sqlite`，与各组织私有业务根分开；
  *   - 一次只激活一个组织根，切换通过保存待激活根并交由壳全应用重启重新装配（`needsRestart: true`）；
@@ -15,7 +15,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, join as pathJoin, resolve } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 
-/* 与 docs/upstream/esign/brand-context.js 同源纯函数（AGPL-3.0，来源 esign brandContext.js）；
+/* 与 docs/upstream/esign_ref/brand-context.js 同源纯函数（AGPL-3.0，来源 esign_ref brandContext.js）；
  * 因 DSH 插件 staged 隔离禁止跨包相对 import（../docs/...），在 workspace 包内保留自足纯函数副本。 */
 const _DEFAULT_ACCENT = '#334155'
 const _DEFAULT_CERT_PRIMARY = '#003366'

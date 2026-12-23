@@ -4,12 +4,12 @@
   "files": [
     {
       "source_path": "zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
-      "local_file": "<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\补读源码\\中文朗读-Piper\\zh_CN-huayan-medium.onnx",
+      "local_file": "<internal-path>",
       "bytes": 63201294
     },
     {
       "source_path": "zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json",
-      "local_file": "<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\补读源码\\中文朗读-Piper\\zh_CN-huayan-medium.onnx.json",
+      "local_file": "<internal-path>",
       "bytes": 4822
     }
   ],

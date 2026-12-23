@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-process-receipt.v1.schema.json",
-  "title": "legal-sidecar sanitized external Host process receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/host-process-receipt.v1.schema.json",
+  "title": "LegalSidecar sanitized external Host process receipt v1",
   "description": "A content-minimized receipt proving that one repository-external broker process completed one frozen Host task. It never retains a path, command, environment, stdout, stderr, prompt, transcript, hidden reasoning, authentication material, or Secret.",
   "type": "object",
   "additionalProperties": false,
@@ -23,7 +23,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-process-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.host-process-receipt/v1"},
     "host": {"enum": ["codex", "opencode"]},
     "task_case": {
       "enum": ["continuity", "living_wiki", "professional_evidence"]

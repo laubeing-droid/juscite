@@ -1,5 +1,5 @@
 /**
- * 法源快照校验 + 条文级切分（P05-W50 · A0208）——legal-reasoning
+ * 法源快照校验 + 条文级切分（P05-W50 · A0208）——case_compare
  * backend/app/services/verified_legal_catalog.py 的 source_articles（原第 21 行）
  * 与 chinese_number（原第 34 行）薄转 JS，只取解析/切分纯函数，不搬其硬编码
  * 有效状态（GROUPS 四组常量与 effective 推断一律不迁移：离线快照与当前权威
@@ -14,7 +14,7 @@
  *  (c) 保存 sourceURL / retrievedAt / 条文 span 与原 snapshot 引用；
  *      effective/生效日期不从常量推断，恒 status:'unknown'。
  *
- * 同文件承载 A0202（主审改口 2026-12-14）：legal-reasoning 该批资产未查到另授再分
+ * 同文件承载 A0202（主审改口 2026-12-14）：case_compare 该批资产未查到另授再分
  * 发权（NONE 边界）——本目录 assets/ 只独立编写 7 例、6 模板与 12 来源事实
  * 索引（URL/日期/类型/字节摘要，纯事实元数据，无受限正文/脚本/模板）；本
  * 模块提供「本机授权快照逐件导入 → 字节校验 → 逐项可引用/停用」机制，缺件
@@ -48,7 +48,7 @@ export function chineseNumber(number) {
 
 const CN_DIGITS = '一二三四五六七八九';
 
-/** script/style 剥离取正文（legal-reasoning SourceText HTMLParser 行为：剥标签内
+/** script/style 剥离取正文（case_compare SourceText HTMLParser 行为：剥标签内
  * 文本，保留其余 data 短语，按 \n 连接）。 */
 function extractText(html) {
   const parts = [];

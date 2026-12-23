@@ -907,7 +907,7 @@ export function mountIntakeRoutes(ctx,config={},dependencies) {
 
 /* ===========================================================================
  * P12-W14（A0556/A0606/A0965/A0966）：工作区根注册表读写、搬迁重指、
- * 文件夹监视对账闭环。算法来源：doc-heuristics out/main/index.js（FileWatcherService /
+ * 文件夹监视对账闭环。算法来源：蒸馏校验 out/main/index.js（FileWatcherService /
  * reconcileFilesWithDisk / folder_path 重指前缀替换 + missing 重置，NONE 无许可
  * 文件，按施工单 summary 语义复制后适配；chokidar 换 node:fs.watch 不增依赖）。
  * =========================================================================== */
@@ -1051,7 +1051,7 @@ export function discoverWorkspaceRoots({roots=[],registered=[]}={}){
     }
    }
    if(entries.some(entry=>entry.isDirectory()&&entry.name==='.iwe')){
-    candidates.push({path:dir,kind:'iwe',importable:true,note:'billing-ref .iwe 仅作可导入候选，不自动当本产品工作区'})
+    candidates.push({path:dir,kind:'iwe',importable:true,note:'防御模板 .iwe 仅作可导入候选，不自动当本产品工作区'})
    }
    for(const entry of entries){
     if(entry.isDirectory()&&SKIP_WATCH_DIRS.has(entry.name))continue
@@ -1065,7 +1065,7 @@ export function discoverWorkspaceRoots({roots=[],registered=[]}={}){
      continue
     }
     if(entry.isFile()&&entry.name.toLowerCase().endsWith('.iwe')){
-     candidates.push({path:full,kind:'iwe',importable:true,note:'billing-ref .iwe 文件仅作可导入候选，不自动当本产品工作区'})
+     candidates.push({path:full,kind:'iwe',importable:true,note:'防御模板 .iwe 文件仅作可导入候选，不自动当本产品工作区'})
     }
    }
   }

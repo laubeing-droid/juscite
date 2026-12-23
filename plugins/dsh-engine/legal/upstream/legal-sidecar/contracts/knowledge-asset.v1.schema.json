@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-asset.v1.schema.json",
-  "title": "legal-sidecar Knowledge Asset v1",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-asset.v1.schema.json",
+  "title": "LegalSidecar Knowledge Asset v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,9 +31,9 @@
     "content_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-asset/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-asset/v1"},
     "asset_id": {"type": "string", "pattern": "^asset_[0-9a-f]{24}$"},
-    "uri": {"type": "string", "pattern": "^legal-sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
+    "uri": {"type": "string", "pattern": "^legal_sidecar://vault_[0-9a-f]{24}/assets/asset_[0-9a-f]{24}$"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "kind": {
       "type": "string",

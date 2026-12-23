@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/tolaria-bridge.v1.schema.json",
-  "title": "legal-sidecar Tolaria Bridge Contract v1",
+  "$id": "https://legal_sidecar.dev/contracts/tolaria-bridge.v1.schema.json",
+  "title": "LegalSidecar Tolaria Bridge Contract v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,13 +10,13 @@
     "deep_law_owns_canonical_mutation", "ephemeral_context_default"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.tolaria-bridge/v1"},
+    "schema_version": {"const": "legal_sidecar.tolaria-bridge/v1"},
     "frontend": {"const": "tolaria"},
-    "context_contract": {"const": "legal-sidecar.editor-context-envelope/v1"},
+    "context_contract": {"const": "legal_sidecar.editor-context-envelope/v1"},
     "writable_roots": {"const": ["drafts", "notes"]},
     "readonly_roots": {
       "const": [
-        ".legal-sidecar", "canvas", "knowledge", "memory", "sources", "wiki"
+        ".legal_sidecar", "canvas", "knowledge", "memory", "sources", "wiki"
       ]
     },
     "recommended_mcp_processes": {

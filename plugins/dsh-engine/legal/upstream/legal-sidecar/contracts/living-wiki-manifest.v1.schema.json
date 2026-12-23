@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/living-wiki-manifest.v1.schema.json",
-  "title": "legal-sidecar Living Wiki Manifest v1",
+  "$id": "https://legal_sidecar.dev/contracts/living-wiki-manifest.v1.schema.json",
+  "title": "LegalSidecar Living Wiki Manifest v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,10 +13,10 @@
     "generated_at", "manifest_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.living-wiki-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.living-wiki-manifest/v1"},
     "input_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "legacy_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "generator": {"const": "legal-sidecar.living-wiki-projector/1"},
+    "generator": {"const": "legal_sidecar.living-wiki-projector/1"},
     "generator_version": {"const": "1"},
     "configuration": {
       "type": "object",

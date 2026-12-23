@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-release-info:v1",
-  "title": "legal-sidecarReleaseInfoV1",
+  "$id": "urn:legal_sidecar:schema:law-release-info:v1",
+  "title": "LegalSidecarReleaseInfoV1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,9 +13,9 @@
     "database_sha256"
   ],
   "properties": {
-    "schema_version": { "const": "legal-sidecar.release/v1" },
+    "schema_version": { "const": "legal_sidecar.release/v1" },
     "release_id": { "type": "string", "pattern": "^lawrel_[0-9a-f]{32}$" },
-    "release": { "$ref": "urn:legal-sidecar:schema:corpus-release-manifest:v1" },
+    "release": { "$ref": "urn:legal_sidecar:schema:corpus-release-manifest:v1" },
     "document_count": { "type": "integer", "minimum": 1 },
     "segment_count": { "type": "integer", "minimum": 1 },
     "database_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }

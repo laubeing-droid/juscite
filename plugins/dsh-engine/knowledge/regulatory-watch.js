@@ -1,5 +1,5 @@
 /**
- * 法规 feed 增量与覆盖检查（P05-W50 · A0326）——diligence
+ * 法规 feed 增量与覆盖检查（P05-W50 · A0326）——legal-workflows
  * reg-feed-watcher（SKILL.md §Step 0-3，Apache-2.0）的 watchlist/coverage/
  * materiality 方法迁移为 knowledge 侧人控跑批模块。
  *

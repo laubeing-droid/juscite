@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-snapshot.v1.schema.json",
-  "title": "legal-sidecar owner-only connector source snapshot",
+  "$id": "https://legal_sidecar.dev/contracts/source-snapshot.v1.schema.json",
+  "title": "LegalSidecar owner-only connector source snapshot",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "snapshot_id", "vault_id", "connector", "captured_at", "requested_locator", "resolved_locator", "canonical_origin_uri", "collection_id", "logical_path", "path_hint", "content_sha256", "byte_size", "media_type", "network_used", "metadata", "record_sha256"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.source-snapshot/v1"},
+    "schema_version": {"const": "legal_sidecar.source-snapshot/v1"},
     "snapshot_id": {"type": "string", "pattern": "^sourcesnapshot_[0-9a-f]{24}$"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "connector": {"enum": ["https", "git-local-exact"]},

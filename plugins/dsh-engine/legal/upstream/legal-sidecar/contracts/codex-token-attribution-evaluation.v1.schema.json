@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/codex-token-attribution-evaluation.v1.schema.json",
-  "title": "legal-sidecar Codex token attribution evaluation v1",
+  "$id": "https://legal_sidecar.dev/contracts/codex-token-attribution-evaluation.v1.schema.json",
+  "title": "LegalSidecar Codex token attribution evaluation v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "status", "release_ready", "claim_eligible", "observation", "evaluator", "conditions", "profile_change_admitted", "not_executed"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.codex-token-attribution-evaluation/v1"},
+    "schema_version": {"const": "legal_sidecar.codex-token-attribution-evaluation/v1"},
     "status": {"enum": ["passed", "partial", "failed"]},
     "release_ready": {"const": false},
     "claim_eligible": {"const": false},

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-compilation-run.v1.schema.json",
-  "title": "legal-sidecar Source Compilation Run v1",
+  "$id": "https://legal_sidecar.dev/contracts/source-compilation-run.v1.schema.json",
+  "title": "LegalSidecar Source Compilation Run v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
     "idempotent_replay", "created_at", "updated_at"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.source-compilation-run/v1"},
+    "schema_version": {"const": "legal_sidecar.source-compilation-run/v1"},
     "compilation_run_id": {
       "type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"
     },

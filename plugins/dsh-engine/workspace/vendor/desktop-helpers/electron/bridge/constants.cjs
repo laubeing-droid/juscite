@@ -21,11 +21,11 @@ const UPLOAD_TICKET_KID = "react-upload-ticket-prod-2026-01";
 
 // 外链打开仅允许以下域名（含子域）。
 const EXTERNAL_ALLOWED_DOMAINS = [
-  "desktop-helpersyuejuan.com",
-  "www.desktop-helpersyuejuan.com",
-  "desktop-helperskeji.com",
-  "oss.desktop-helpersyuejuan.com",
-  "desktop-helperskeji-file.oss-cn-beijing.aliyuncs.com",
+  "desktop_helperyuejuan.com",
+  "www.desktop_helperyuejuan.com",
+  "desktop_helperkeji.com",
+  "oss.desktop_helperyuejuan.com",
+  "desktop_helperkeji-file.oss-cn-beijing.aliyuncs.com",
 ];
 
 // PDF sidecar 相对路径（相对 electron/ 目录）。

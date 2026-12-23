@@ -1,8 +1,8 @@
 # 本机命令解释器
 
-此能力要求 `apiVersion: 4`、`engines.lexora` 的下限不低于首个提供此能力的 doc-bridge 版本，以及独立的 `permissions.shells: true`。API 1–3 插件仍可使用原有能力；只增加版本范围不能让旧 API 3 宿主识别这项能力。
+此能力要求 `apiVersion: 4`、`engines.lexora` 的下限不低于首个提供此能力的 ResearchCore 版本，以及独立的 `permissions.shells: true`。API 1–3 插件仍可使用原有能力；只增加版本范围不能让旧 API 3 宿主识别这项能力。
 
-插件声明候选和设置映射，doc-bridge 检测并执行；插件不获得进程、任意命令或配置写权限。只支持本机已有解释器的非交互命令，不安装解释器，不使用 PTY 或交互终端；插件也不能声明 WSL 候选（WSL 目录里的命令由智能体用 `wsl.exe` 前缀执行，不属于解释器候选）。
+插件声明候选和设置映射，ResearchCore 检测并执行；插件不获得进程、任意命令或配置写权限。只支持本机已有解释器的非交互命令，不安装解释器，不使用 PTY 或交互终端；插件也不能声明 WSL 候选（WSL 目录里的命令由智能体用 `wsl.exe` 前缀执行，不属于解释器候选）。
 
 ## 声明
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-host-task-handoff.v1.schema.json",
-  "title": "legal-sidecar v0.13 Host task external collector handoff v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-host-task-handoff.v1.schema.json",
+  "title": "LegalSidecar v0.13 Host task external collector handoff v1",
   "description": "A path-free, pre-execution input summary for the owner-controlled external collector. This artifact is never Host evidence and contains no task payload or process output.",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
   ],
   "properties": {
     "artifact_kind": {"const": "host_task_external_collector_handoff"},
-    "schema_version": {"const": "legal-sidecar.v013-host-task-handoff/v1"},
+    "schema_version": {"const": "legal_sidecar.v013-host-task-handoff/v1"},
     "status": {"const": "not_executed"},
     "executed": {"const": false},
     "claim_eligible": {"const": false},

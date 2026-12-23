@@ -196,9 +196,9 @@ export function createCitationAuditService({ dataDir, readDocument, checkCitatio
     dispose: async () => { await Promise.all([...running.keys()].map(cancelAudit)) } }
 }
 
-export function mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload, checkStatutes, generateCaseBrief }) {
+export function mountCitationAudit(ctx, { defineTool, mirrorRequest, createLegalSidecarService, reviewOutboundPayload, checkStatutes, generateCaseBrief }) {
   const dataDir = join(process.env.JUSCITE_DATA_DIR, 'legal')
-  const legal-sidecar = createlegal-sidecarService({ dataDir })
+  const legal_sidecar = createLegalSidecarService({ dataDir })
   const docsPath = '/v1/dsh/plugin-api/api/juscite-docs'
   const readVersion = async (documentId, context, revision, signal) => {
     const selection = revision === undefined ? { id: documentId } : { id: documentId, revision }
@@ -333,26 +333,26 @@ export function mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal
     await status(input, context)
     return audits.exportReport(input.runId, context)
   })
-  route('legal-sidecar/inputs', 'GET', async () => ({ inputs: await legal-sidecar.inputs() }))
-  route('legal-sidecar/build', 'POST', legal-sidecar.build)
-  route('legal-sidecar/activate', 'POST', legal-sidecar.activate)
-  route('legal-sidecar/query', 'GET', legal-sidecar.query)
+  route('legal_sidecar/inputs', 'GET', async () => ({ inputs: await legal_sidecar.inputs() }))
+  route('legal_sidecar/build', 'POST', legal_sidecar.build)
+  route('legal_sidecar/activate', 'POST', legal_sidecar.activate)
+  route('legal_sidecar/query', 'GET', legal_sidecar.query)
   const string = description => ({ type: 'string', description })
   const number = description => ({ type: 'number', description })
   const release = { release_id: string('固定发布版本') }
   const query = { query: { ...string('检索词'), required: true }, purpose: string('原检索目的'), as_of: string('查询时点 YYYY-MM-DD'), ...release }
   const segment = { segment_id: { ...string('证据段编号'), required: true }, ...release }
-  const legal-sidecarReads = [
+  const legalSidecarReads = [
     ['search', '检索已激活版本的证据卡、义务和缺口', { ...query, limit: number('最多五卡'), max_chars: number('摘录字符预算'),
-      document_types: { type: 'array', items: { type: 'string' } } }, legal-sidecar.search],
-    ['get_segment', '按固定发布版本取读证据段', { ...segment, max_chars: number('取读字符上限') }, legal-sidecar.getSegment],
-    ['verify_segment', '成对核验证据段和回执', { ...segment, receipt_id: { ...string('证据段回执'), required: true } }, legal-sidecar.verifySegment],
-    ['verify_release', '只读校验发布件与数据库资产完整性', release, legal-sidecar.verifyRelease],
-    ['query_plan', '编译固定的有界检索义务计划', query, legal-sidecar.queryPlan],
+      document_types: { type: 'array', items: { type: 'string' } } }, legal_sidecar.search],
+    ['get_segment', '按固定发布版本取读证据段', { ...segment, max_chars: number('取读字符上限') }, legal_sidecar.getSegment],
+    ['verify_segment', '成对核验证据段和回执', { ...segment, receipt_id: { ...string('证据段回执'), required: true } }, legal_sidecar.verifySegment],
+    ['verify_release', '只读校验发布件与数据库资产完整性', release, legal_sidecar.verifyRelease],
+    ['query_plan', '编译固定的有界检索义务计划', query, legal_sidecar.queryPlan],
   ]
-  for (const [name, , , handler] of legal-sidecarReads) route('legal-sidecar/' + name, 'POST', handler)
+  for (const [name, , , handler] of legalSidecarReads) route('legal_sidecar/' + name, 'POST', handler)
   const declarations = [
-    ...legal-sidecarReads.map(([name, description, parameters, handler]) => ['legal-sidecar_' + name, description, 'auto', parameters, handler]),
+    ...legalSidecarReads.map(([name, description, parameters, handler]) => ['legal_sidecar_' + name, description, 'auto', parameters, handler]),
     ['citation_audit_start', '开始指定版本的法律核稿', 'on-request',
       { documentId: string('文稿编号'), revision: number('固定版本'), mode: string('citations、score 或 adversarial'), jurisdiction: string('US、EU、CN 或 mixed'), asOf: string('法规查询时点'),
         model: string('评分模型'), budget: number('调用预算'),
@@ -365,10 +365,10 @@ export function mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal
       citations: { type: 'array', items: { type: 'string' } }, profile: string('选定规范'), profileVersion: string('固定规范版本'),
       jurisdiction: string('法域 US、CN、EU'),
     }, style],
-    ['legal-sidecar_build', '手动构建已登记受管法源目录的发布版本', 'on-request', { inputId: string('已登记输入编号') }, legal-sidecar.build],
-    ['legal-sidecar_activate', '激活已构建的固定法源版本', 'on-request',
-      { inputId: string('已登记输入编号'), releaseId: string('固定发布版本') }, legal-sidecar.activate],
-    ['legal-sidecar_query', '只读查询当前激活法源与审查记录', 'auto', { query: string('检索词'), asOf: string('查询时点') }, legal-sidecar.query],
+    ['legal_sidecar_build', '手动构建已登记受管法源目录的发布版本', 'on-request', { inputId: string('已登记输入编号') }, legal_sidecar.build],
+    ['legal_sidecar_activate', '激活已构建的固定法源版本', 'on-request',
+      { inputId: string('已登记输入编号'), releaseId: string('固定发布版本') }, legal_sidecar.activate],
+    ['legal_sidecar_query', '只读查询当前激活法源与审查记录', 'auto', { query: string('检索词'), asOf: string('查询时点') }, legal_sidecar.query],
   ]
   for (const [name, description, policy, parameters, handler] of declarations) {
     ctx.tools.register(defineTool({ name, description, policy, parameters, execute(args, exec) {

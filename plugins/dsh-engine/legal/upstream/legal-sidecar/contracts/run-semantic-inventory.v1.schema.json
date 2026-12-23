@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/run-semantic-inventory.v1.schema.json",
-  "title": "legal-sidecar Run Semantic Inventory v1",
+  "$id": "https://legal_sidecar.dev/contracts/run-semantic-inventory.v1.schema.json",
+  "title": "LegalSidecar Run Semantic Inventory v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "previous_outputs", "affected_syntheses", "coverage", "truncated", "inventory_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.run-semantic-inventory/v1"},
+    "schema_version": {"const": "legal_sidecar.run-semantic-inventory/v1"},
     "inventory_id": {"type": "string", "pattern": "^semanticinventory_[0-9a-f]{24}$"},
     "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},
     "source_revision_id": {"type": "string", "pattern": "^sourcerev_[0-9a-f]{24}$"},

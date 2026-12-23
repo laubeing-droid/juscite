@@ -1383,7 +1383,7 @@ function FileOrganizerPage() {
     "section",
     { style: page2, "data-file-organizer": "" },
     h5("h1", null, "\u6848\u5377\u6587\u4EF6\u6574\u7406\u4E0E\u5B89\u5168\u8FB9\u754C"),
-    h5("p", { style: { color: "var(--ds-text-muted)" } }, "\u6240\u6709\u64CD\u4F5C\u9650\u5B9A\u5728\u5DF2\u7ED1\u5B9A\u6848\u5377\u6839\u5185\uFF1B\u767B\u8BB0\u5728\u518C\u7684\u539F\u4EF6\u53EA\u8BFB\uFF1B\u9884\u6F14\u786E\u8BA4\u540E\u624D\u843D\u76D8\uFF1B\u56DE\u6536\u526F\u672C\u5728 .workspace-sync-backup/.trash\uFF08\u672A\u8FDB\u7CFB\u7EDF\u56DE\u6536\u7AD9\uFF09\u3002"),
+    h5("p", { style: { color: "var(--ds-text-muted)" } }, "\u6240\u6709\u64CD\u4F5C\u9650\u5B9A\u5728\u5DF2\u7ED1\u5B9A\u6848\u5377\u6839\u5185\uFF1B\u767B\u8BB0\u5728\u518C\u7684\u539F\u4EF6\u53EA\u8BFB\uFF1B\u9884\u6F14\u786E\u8BA4\u540E\u624D\u843D\u76D8\uFF1B\u56DE\u6536\u526F\u672C\u5728 .workspace_sync-backup/.trash\uFF08\u672A\u8FDB\u7CFB\u7EDF\u56DE\u6536\u7AD9\uFF09\u3002"),
     h5(
       "div",
       { style: row2 },
@@ -1438,7 +1438,7 @@ function FileOrganizerPage() {
           "div",
           null,
           h5("p", null, "\u5DF2\u5B8C\u6210\uFF1A", (run.result.done || []).join("\uFF1B") || "\u65E0"),
-          h5("p", null, "\u56DE\u6536/\u5907\u4EFD\u8BF4\u660E\uFF1A\u672A\u8FDB\u7CFB\u7EDF\u56DE\u6536\u7AD9\uFF1B\u56DE\u6536\u526F\u672C\u4F4D\u4E8E\u6848\u5377\u6839 .workspace-sync-backup/.trash\uFF0C\u53EF\u7528\u6587\u4EF6\u7BA1\u7406\u5668\u6253\u5F00\u4E0E\u62D6\u56DE\u3002"),
+          h5("p", null, "\u56DE\u6536/\u5907\u4EFD\u8BF4\u660E\uFF1A\u672A\u8FDB\u7CFB\u7EDF\u56DE\u6536\u7AD9\uFF1B\u56DE\u6536\u526F\u672C\u4F4D\u4E8E\u6848\u5377\u6839 .workspace_sync-backup/.trash\uFF0C\u53EF\u7528\u6587\u4EF6\u7BA1\u7406\u5668\u6253\u5F00\u4E0E\u62D6\u56DE\u3002"),
           (run.result.failed || []).length > 0 && h5("p", null, "\u672A\u505A\u6210\uFF1A" + run.result.failed.map((f) => f.name + "\uFF1A" + f.why).join("\uFF1B")),
           (run.result.skipped || []).length > 0 && h5("p", null, "\u8DF3\u8FC7\uFF1A" + run.result.skipped.map((f) => f.name + "\uFF1A" + f.why).join("\uFF1B")),
           (run.result.undo || []).length > 0 && h5("details", null, h5("summary", null, "\u64A4\u9500\u529E\u6CD5"), h5("ul", null, run.result.undo.map((u, i) => h5("li", { key: i }, u))))
@@ -5498,7 +5498,7 @@ function ComposerActivity({ draftBridge, resourceIds = [], restoreDraftResources
 init_define_import_meta_env();
 var import_react14 = require("react");
 
-// absorb/plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout.ts
+// absorb/plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout.ts
 init_define_import_meta_env();
 function layoutConversationCanvas(nodes, direction2) {
   const horizontal = direction2 === "horizontal";
@@ -5583,7 +5583,7 @@ function conversationNodeSize(node) {
   };
 }
 
-// absorb/plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections.ts
+// absorb/plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections.ts
 init_define_import_meta_env();
 function conversationCanvasConnection(source, target, direction2) {
   const horizontal = direction2 === "horizontal";

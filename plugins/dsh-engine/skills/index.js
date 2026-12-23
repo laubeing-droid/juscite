@@ -26,9 +26,9 @@
  * - 来源：juscite-engine fork（MIT，本仓基线 `juscite/rc5`@2eeefb3c50 + compat
  *   补丁，见 PROVENANCE.md）原文件 skills/index.js 之上修改；A0609 检视面
  *   （inspectPackage/inspect DTO/scriptsAuthorized 字段形状）按
- *   juscite-doc-heuristics-261205-v0.3.24 source/out/main/index.js:2034（inspectSkillFiles/
+ *   juscite-蒸馏校验-261205-v0.3.24 source/out/main/index.js:2034（inspectSkillFiles/
  *   inspectSkillZip/scriptsAuthorized 符号）语义转写——该来源无许可文件，
- *   只取语义不复制实现；A1085 allowlist/schema/结构检查语义来自 diligence
+ *   只取语义不复制实现；A1085 allowlist/schema/结构检查语义来自 legal-workflows
  *   （Apache-2.0）skill-installer，落地为 riskHints/授权门。
  * - 改了什么：新增 inspectPackage（ZIP/目录检视，只读）与 /inspect /rename
  *   /export /disable /hidden /authorize 六路由（K0085/A0704/A0044/A0609）；
@@ -150,7 +150,7 @@ const EXECUTABLE_SUFFIXES = ['.exe', '.dll', '.bin']
 // 措辞不同，校验字段（pattern/enum/required）逐字一致。缺件即具名抛错（fail-fast，
 // 不静默降级为不校验）。
 const MIKE_METADATA_SCHEMA_URL = new URL(
-  './upstream/workflow-schema-workflows/workflow-schema/workflow-metadata.schema.yaml',
+  './upstream/workflow-schema/workflow-schema/workflow-metadata.schema.yaml',
   import.meta.url,
 )
 const MIKE_METADATA_SCHEMA = loadYaml(readFileSync(MIKE_METADATA_SCHEMA_URL, 'utf8'))

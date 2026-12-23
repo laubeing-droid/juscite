@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-evidence-report.v2.schema.json",
-  "title": "legal-sidecar v0.13 provenance-bound commercial evidence report v2",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-evidence-report.v2.schema.json",
+  "title": "LegalSidecar v0.13 provenance-bound commercial evidence report v2",
   "description": "A closed collection of references to provenance-bound Gate Result files. Gate observations and release decisions are not self-reported here.",
   "type": "object",
   "additionalProperties": false,
@@ -19,7 +19,7 @@
     "report_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.commercial-evidence-report/v2"},
+    "schema_version": {"const": "legal_sidecar.commercial-evidence-report/v2"},
     "report_kind": {"const": "v013_provenance_bound_gate_collection"},
     "report_id": {
       "type": "string",
@@ -142,7 +142,7 @@
       "properties": {
         "classification_id": {"$ref": "#/$defs/identifier"},
         "classification_schema_version": {
-          "const": "legal-sidecar.v013-release-gate-classification/v2"
+          "const": "legal_sidecar.v013-release-gate-classification/v2"
         },
         "classification_sha256": {"$ref": "#/$defs/sha256"}
       }
@@ -173,7 +173,7 @@
         "byte_size": {"type": "integer", "minimum": 0, "maximum": 100000000000},
         "file_sha256": {"$ref": "#/$defs/sha256"},
         "schema_version": {
-          "const": "legal-sidecar.provenance-bound-gate-result/v1"
+          "const": "legal_sidecar.provenance-bound-gate-result/v1"
         },
         "record_sha256": {"$ref": "#/$defs/sha256"},
         "artifact_kind": {"const": "provenance-bound-gate-result"}

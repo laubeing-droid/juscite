@@ -20,7 +20,7 @@ async function writeDownloadStream(url, target, job, exclusive = false, expected
   };
   const resumable=Boolean(job?.checkpoint && expectedSha256);
   let state=resumable ? job.getCheckpoint() : null;
-  const temporary=state?.path ?? path.join(path.dirname(target), `.desktop-helpers-download-${crypto.randomUUID()}.downloading`);
+  const temporary=state?.path ?? path.join(path.dirname(target), `.desktop_helper-download-${crypto.randomUUID()}.downloading`);
   let offset=0;
   if(state){
     if(!fs.existsSync(temporary)&&state.publishingTarget&&fs.existsSync(state.publishingTarget)){
@@ -127,7 +127,7 @@ async function writeDownloadStream(url, target, job, exclusive = false, expected
   }
 }
 async function writeGeneratedFile(data, target, job) {
-  const temporary = path.join(path.dirname(target), `.desktop-helpers-download-${crypto.randomUUID()}.part`);
+  const temporary = path.join(path.dirname(target), `.desktop_helper-download-${crypto.randomUUID()}.part`);
   try {
     // 本地生成字节直接保存；远端分包摘要只在 writeDownloadStream 中校验。
     job?.check(); job?.update({ status: "writing", phase: "正在保存", totalBytes: data.length });

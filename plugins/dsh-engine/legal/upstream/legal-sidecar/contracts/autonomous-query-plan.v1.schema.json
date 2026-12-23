@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/autonomous-query-plan.v1.schema.json",
-  "title": "legal-sidecar autonomous query plan v1",
+  "$id": "https://legal_sidecar.dev/contracts/autonomous-query-plan.v1.schema.json",
+  "title": "LegalSidecar autonomous query plan v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "query_expansion_terms_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.autonomous-query-plan/v1"},
+    "schema_version": {"const": "legal_sidecar.autonomous-query-plan/v1"},
     "intent": {"const": "autonomous_knowledge_recall"},
     "query_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "channels": {
@@ -77,12 +77,12 @@
     "derived_lexical_ready": {"type": "boolean"},
     "derived_dense_ready": {"type": "boolean"},
     "dense_manifest_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
-    "dense_model": {"const": "legal-sidecar-multilingual-hash-dense/1"},
-    "reranker_model": {"const": "legal-sidecar-evidence-duty-reranker/1"},
+    "dense_model": {"const": "legal_sidecar-multilingual-hash-dense/1"},
+    "reranker_model": {"const": "legal_sidecar-evidence-duty-reranker/1"},
     "query_expansion_profile": {
       "enum": [
-        "legal-sidecar-deterministic-query-expansion/1",
-        "legal-sidecar-deterministic-query-expansion/2"
+        "legal_sidecar-deterministic-query-expansion/1",
+        "legal_sidecar-deterministic-query-expansion/2"
       ]
     },
     "query_expansion_term_count": {"type": "integer", "minimum": 0, "maximum": 24},

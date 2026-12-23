@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = join(import.meta.dirname, 'upstream/redline/jurisdiction')
+const root = join(import.meta.dirname, 'upstream/legal-citation-engine/jurisdiction')
 const version = '23b848b43c15'
 const error = (code, id) => Object.assign(new Error(code + ': ' + id), { code, status: 400 })
 

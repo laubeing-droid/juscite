@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/obsidian-manual-run.v1.schema.json",
-  "title": "legal-sidecar Obsidian scripted-human run record",
+  "$id": "https://legal_sidecar.dev/contracts/obsidian-manual-run.v1.schema.json",
+  "title": "LegalSidecar Obsidian scripted-human run record",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.obsidian-manual-run/v1"},
+    "schema_version": {"const": "legal_sidecar.obsidian-manual-run/v1"},
     "system_id": {"const": "obsidian-native"},
     "implementation_revision": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"},
     "registry_sha256": {"$ref": "#/$defs/sha256"},

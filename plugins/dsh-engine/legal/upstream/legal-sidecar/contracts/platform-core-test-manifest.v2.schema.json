@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/platform-core-test-manifest.v2.schema.json",
-  "title": "legal-sidecar Platform Core Test Manifest v2",
+  "$id": "https://legal_sidecar.local/contracts/platform-core-test-manifest.v2.schema.json",
+  "title": "LegalSidecar Platform Core Test Manifest v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.platform-core-test-manifest/v2"
+      "const": "legal_sidecar.platform-core-test-manifest/v2"
     },
     "manifest_sha256": {
       "type": "string",

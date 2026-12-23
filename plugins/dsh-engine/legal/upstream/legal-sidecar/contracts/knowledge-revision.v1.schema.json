@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-revision.v1.schema.json",
-  "title": "legal-sidecar autonomous Knowledge Revision",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-revision.v1.schema.json",
+  "title": "LegalSidecar autonomous Knowledge Revision",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "idempotent_replay", "current_revision_id", "audit_head"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-revision/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-revision/v1"},
     "knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
     "revision_id": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},
     "parent_revision_id": {

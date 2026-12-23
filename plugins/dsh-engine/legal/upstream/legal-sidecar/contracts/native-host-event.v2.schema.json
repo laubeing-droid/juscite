@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/native-host-event.v2.schema.json",
-  "title": "legal-sidecar Native Host Observation Event v2",
+  "$id": "https://legal_sidecar.dev/contracts/native-host-event.v2.schema.json",
+  "title": "LegalSidecar Native Host Observation Event v2",
   "description": "A content-minimized native Host observation. It carries identities and digests only; Host content is never an event field.",
   "type": "object",
   "additionalProperties": false,
@@ -17,7 +17,7 @@
     "observation"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.native-host-event/v2"},
+    "schema_version": {"const": "legal_sidecar.native-host-event/v2"},
     "provenance_level": {
       "enum": ["native_plugin_hook", "compatibility_bridge"]
     },

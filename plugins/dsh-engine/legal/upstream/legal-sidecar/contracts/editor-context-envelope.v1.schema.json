@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/editor-context-envelope.v1.schema.json",
-  "title": "legal-sidecar Editor Context Envelope v1",
+  "$id": "https://legal_sidecar.dev/contracts/editor-context-envelope.v1.schema.json",
+  "title": "LegalSidecar Editor Context Envelope v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "max_sensitivity", "budgets", "confirm_no_case_data"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.editor-context-envelope/v1"},
+    "schema_version": {"const": "legal_sidecar.editor-context-envelope/v1"},
     "frontend": {"enum": ["obsidian", "tolaria"]},
     "frontend_version": {"type": "string", "minLength": 1, "maxLength": 100},
     "vault_identity": {

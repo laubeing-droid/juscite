@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:official-catalog:v1",
-  "title": "legal-sidecarOfficialCatalogV1",
+  "$id": "urn:legal_sidecar:schema:official-catalog:v1",
+  "title": "LegalSidecarOfficialCatalogV1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "documents"
   ],
   "properties": {
-    "schemaVersion": { "const": "legal-sidecar.official-catalog/v1" },
+    "schemaVersion": { "const": "legal_sidecar.official-catalog/v1" },
     "catalogId": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"

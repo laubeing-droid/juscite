@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/authoritative-challenge-trace.v1.schema.json",
-  "title": "legal-sidecar Authoritative Challenge Trace v1",
+  "$id": "https://legal_sidecar.dev/contracts/authoritative-challenge-trace.v1.schema.json",
+  "title": "LegalSidecar Authoritative Challenge Trace v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "trace_id", "release_id", "query_plan_sha256", "evidence_compilation_sha256", "challenges", "trace_hash"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.authoritative-challenge-trace/v1"},
+    "schema_version": {"const": "legal_sidecar.authoritative-challenge-trace/v1"},
     "trace_id": {"type": "string", "pattern": "^lawtrace_[0-9a-f]{24}$"},
     "release_id": {"type": "string", "pattern": "^lawrel_[0-9a-f]{32}$"},
     "query_plan_sha256": {"$ref": "#/$defs/sha256"},

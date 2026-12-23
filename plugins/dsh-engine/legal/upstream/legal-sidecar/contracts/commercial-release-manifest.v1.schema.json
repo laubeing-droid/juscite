@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-release-manifest.v1.schema.json",
-  "title": "legal-sidecar commercial release manifest",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-release-manifest.v1.schema.json",
+  "title": "LegalSidecar commercial release manifest",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,14 +11,14 @@
     "competitive_evidence_missing", "claim_policy", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.commercial-release-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.commercial-release-manifest/v1"},
     "environment": {"type": "object"},
     "release": {
       "type": "object",
       "additionalProperties": false,
       "required": ["repository", "version", "tag", "commit", "tree", "source_date_epoch"],
       "properties": {
-        "repository": {"const": "Eysn0130/legal-sidecar"},
+        "repository": {"const": "Eysn0130/LegalSidecar"},
         "version": {"const": "0.7.0"},
         "tag": {"const": "v0.7.0"},
         "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},

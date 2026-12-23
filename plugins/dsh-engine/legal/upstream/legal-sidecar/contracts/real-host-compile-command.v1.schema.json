@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/real-host-compile-command.v1.schema.json",
-  "title": "legal-sidecar Real Host Compile Command v1",
+  "$id": "https://legal_sidecar.dev/contracts/real-host-compile-command.v1.schema.json",
+  "title": "LegalSidecar Real Host Compile Command v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "max_output_bytes"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.real-host-compile-command/v1"},
+    "schema_version": {"const": "legal_sidecar.real-host-compile-command/v1"},
     "argv": {
       "type": "array",
       "minItems": 1,

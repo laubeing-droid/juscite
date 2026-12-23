@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-object.v1.schema.json",
-  "title": "legal-sidecar Markdown Knowledge Object frontmatter",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-object.v1.schema.json",
+  "title": "LegalSidecar Markdown Knowledge Object frontmatter",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema",
-    "legal-sidecar_id",
+    "legal_sidecar_id",
     "revision",
     "title",
     "kind",
@@ -35,8 +35,8 @@
     "lifecycle_reason"
   ],
   "properties": {
-    "schema": {"const": "legal-sidecar.knowledge-object/v1"},
-    "legal-sidecar_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
+    "schema": {"const": "legal_sidecar.knowledge-object/v1"},
+    "legal_sidecar_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},
     "revision": {"type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"},
     "title": {"type": "string", "minLength": 1, "maxLength": 500},
     "kind": {

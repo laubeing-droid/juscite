@@ -1,8 +1,8 @@
-"""P05-W04 薄 CLI：stdin JSON {action, sessionEndpoint, params} → upstream/element-templates/weike 原类 → stdout 一行 JSON。
+"""P05-W04 薄 CLI：stdin JSON {action, sessionEndpoint, params} → upstream/legal-rules-cn/weike 原类 → stdout 一行 JSON。
 
 - 无 HTTP 服务、无 Django：只调复制叶子的原类方法，dataclass 经 dataclasses.asdict 序列化。
 - sessionEndpoint 注入环境变量 WEIKE_SESSION_ENDPOINT（client._ManagedCdpSession 读它）。
-- 由 legal-sidecar 同款受管 Office Python 运行（legal/index.js 用 child_process 调用）。
+- 由 legal_sidecar 同款受管 Office Python 运行（legal/index.js 用 child_process 调用）。
 - 动作：
   search  : params={username,password,keyword,max_candidates,max_pages?,offset?,
             advanced_query?,court_filter?,cause_of_action_filter?,date_from?,date_to?,login_url?}
@@ -22,7 +22,7 @@ import logging
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upstream", "element-templates"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upstream", "legal_rules"))
 
 logging.basicConfig(level=logging.ERROR, stream=sys.stderr, format="%(levelname)s %(name)s %(message)s")
 

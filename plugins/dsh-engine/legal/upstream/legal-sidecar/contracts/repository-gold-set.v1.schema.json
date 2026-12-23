@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/repository-gold-set.v1.schema.json",
-  "title": "legal-sidecar repository-bound development Gold Set v1",
+  "$id": "https://legal_sidecar.dev/contracts/repository-gold-set.v1.schema.json",
+  "title": "LegalSidecar repository-bound development Gold Set v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "quality_gate", "documents", "cases"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.repository-gold-set/v1"},
+    "schema_version": {"const": "legal_sidecar.repository-gold-set/v1"},
     "status": {"const": "curated_development_fixture"},
     "claim_eligible": {"const": false},
     "frozen_at": {"type": "string", "format": "date-time"},

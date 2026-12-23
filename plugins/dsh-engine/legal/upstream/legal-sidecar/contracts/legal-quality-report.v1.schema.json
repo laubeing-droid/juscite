@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/legal-quality-report.v1.schema.json",
-  "title": "legal-sidecar Answerability-aware Legal Quality Report v1",
+  "$id": "https://legal_sidecar.dev/contracts/legal-quality-report.v1.schema.json",
+  "title": "LegalSidecar Answerability-aware Legal Quality Report v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "report_id", "gold_id", "gold_sha256", "release_id", "run_sha256", "status", "formal_release_eligible", "metrics", "thresholds", "failures", "limitations"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.legal-quality-report/v1"},
+    "schema_version": {"const": "legal_sidecar.legal-quality-report/v1"},
     "report_id": {"type": "string", "pattern": "^legalreport_[0-9a-f]{24}$"},
     "gold_id": {"type": "string", "pattern": "^legalgold_[0-9a-f]{24}$"},
     "gold_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

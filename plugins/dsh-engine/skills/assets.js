@@ -1,4 +1,4 @@
-// P12-W03 引入 redline 23b848b services/ingest/src/workflow.ts 的名称约束，适配本机目录。见 upstream/redline/SOURCE.md。
+// P12-W03 引入 citation-ref 23b848b services/ingest/src/workflow.ts 的名称约束，适配本机目录。见 upstream/skill-registry-ref/SOURCE.md。
 /**
  * P06-W56 方法资产运行面（assets run/status；挂载于 skills 插件 apply()）。
  *
@@ -688,8 +688,8 @@ const assetFields = ['assetType','scope','scopeId','tools','permissionRequiredTo
 const metadataOf = row => Object.fromEntries(assetFields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]]))
 const bodyOf = raw => raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/,'').trim()
 import { presets } from './presets.js'
-import experts from './upstream/agentor-ref/experts.json' with {type:'json'}
-import methodology from './upstream/billing-ref/methodology.json' with {type:'json'}
+import experts from './upstream/expert-catalog/experts.json' with {type:'json'}
+import methodology from './upstream/defense-templates/methodology.json' with {type:'json'}
 
 export function createAssetsService({personas, catalog, customBin, installed, skillsDisabledByConfig, readManifest, saveCustom, moveToTrash, packageView, validateMikeMetadata, semver, NamedApiError}) {
   const fail = (code,message,status=400) => { throw new NamedApiError(code,message,status) }
@@ -701,7 +701,7 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
   }
   const readTools=['case_files_list','case_file_read','workspace_search']
   for(const p of presets){
-    const id='redline-'+p.id
+    const id='citation-ref-'+p.id
     if(p.hidden){hiddenIds.add(id);continue}
     register('agents','agent',id,p.name,p.source,{
       description:p.description,body:p.body,preset:p,
@@ -726,9 +726,9 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
         body:[m.source.group,...m.reference,m.gap,'分列事实摘录、假设、矛盾、来源页和待核问题，保留原材料缺口。'].join('\n')})
     }
   }
-  const packageRoot=join(import.meta.dirname,'upstream','redline','skill')
+  const packageRoot=join(import.meta.dirname,'upstream','citation-ref','skill')
   for(const name of readdirSync(packageRoot,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name)){
-    register('content','skill','content-'+name,name,'redline/skill/'+name,{installName:name})
+    register('content','skill','content-'+name,name,'citation-ref/skill/'+name,{installName:name})
   }
   const packagePath=id=>{
     const name=builtins.get(id)?.installName
@@ -770,9 +770,9 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
     for(const skill of catalog.skills){
       const row=rows.get(skill.id)
       if(!row)continue
-      if(basename(dirname(skill.root))==='legal-sidecar-knowledge-os')row.family='knowledge'
+      if(basename(dirname(skill.root))==='legal-knowledge-os')row.family='knowledge'
       if(skill.id.startsWith('lawyer-')&&basename(skill.root)===skill.id)row.family='office'
-      if(skill.id==='cfl-work-methods')row.family='cfl'
+      if(skill.id==='legal-work-methods')row.family='workflow_std'
     }
     for(const id of hiddenIds)rows.delete(id)
     for(const b of builtins.values()){
@@ -1249,7 +1249,7 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
 
 
 /* ------------------------------------------- 方法条目库（P05-W20 / K0583） --
- * 与 A1132 同 assets 面复用 `upstream/billing-ref/methodology.json` 13 条公开 metadata
+ * 与 A1132 同 assets 面复用 `upstream/defense-templates/methodology.json` 13 条公开 metadata
  * 及本机 `method-entries/` 子目录；不起独立库/页面；空库返回空数组而非不可用；
  * 未审内容标 `plaintextReviewed:false` / `legalVerified:false`；移除不影响记忆与案件材料。 */
 
@@ -1292,7 +1292,7 @@ function builtinMethodEntries() {
     name: String(m.name || m.id),
     description: String(m.description || ''),
     tags: [String(m.法域 || ''), String(m.适用对象 || '')].filter(Boolean),
-    source: m.source ? `${m.source.archive}/${m.source.file}` : 'billing-ref/methodology.json',
+    source: m.source ? `${m.source.archive}/${m.source.file}` : 'defense_tpl/methodology.json',
     imported: false,
     plaintextReviewed: false,
     legalVerified: false,
@@ -1413,8 +1413,8 @@ export function removeMethodEntry(id, options = {}) {
   return { ok: true, id: entryId, removed, memoryTouched: false, caseDataTouched: false }
 }
 
-/* ── P04-W13（A1225）：legal-reasoning router.py CASE_TYPE_SKILL_MAP 适配（NONE / 无许可文件） ──
- * 来源：legal-reasoning/backend/app/skills/router.py（无许可文件，按业主 2026-12-08 / #60 拍板登记，不得改标 MIT）
+/* ── P04-W13（A1225）：case_compare router.py CASE_TYPE_SKILL_MAP 适配（NONE / 无许可文件） ──
+ * 来源：case_compare/backend/app/skills/router.py（无许可文件，按业主 2026-12-08 / #60 拍板登记，不得改标 MIT）
  * 仅迁案型→技能有序映射与缺失项显式提示语义；不复制 BaseSkill/SkillRuntime/模型路由/不可变注册表。
  * 所有映射 ID 均为本仓 packaging/assets-src/skills/ 实际已装 SKILL.md frontmatter id。 */
 export const CASE_TYPE_SKILL_MAP = Object.freeze({
@@ -1474,7 +1474,7 @@ export function recommendedSkillsForCaseType(caseTypeOrPrompt, options = {}) {
 }
 
 /* ── P12-W06（A1290）：蒸馏校验段（10 moduleScopes 映射/schema 复核/stale 队列/启发式 overlap） ── */
-import { parseSkillDistillCandidate, overlapRatio as distillOverlapRatio } from './upstream/doc-heuristics/distill-checks.js'
+import { parseSkillDistillCandidate, overlapRatio as distillOverlapRatio } from './upstream/distill-checks/distill-checks.js'
 
 export const DISTILL_SCOPE_MAP = Object.freeze({
   agentL0: 'agent',

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/fresh-wheel-journey.v1.schema.json",
-  "title": "legal-sidecar installed-wheel public journey receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/fresh-wheel-journey.v1.schema.json",
+  "title": "LegalSidecar installed-wheel public journey receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "runtime", "journey", "provider", "audit", "write_boundaries", "valid"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.fresh-wheel-journey/v1"},
+    "schema_version": {"const": "legal_sidecar.fresh-wheel-journey/v1"},
     "commit_sha": {"$ref": "#/$defs/git_sha"},
     "tree_sha": {"$ref": "#/$defs/git_sha"},
     "worktree_clean": {"const": true},
@@ -19,7 +19,7 @@
       "additionalProperties": false,
       "required": ["name", "sha256", "size_bytes"],
       "properties": {
-        "name": {"type": "string", "pattern": "^legal-sidecar-[^/\\\\]+\\.whl$"},
+        "name": {"type": "string", "pattern": "^legal_sidecar-[^/\\\\]+\\.whl$"},
         "sha256": {"$ref": "#/$defs/sha256"},
         "size_bytes": {"type": "integer", "minimum": 1}
       }
@@ -59,7 +59,7 @@
         "import_path_class": {"const": "isolated_site_packages"},
         "import_file_relative_to_environment": {
           "type": "string",
-          "pattern": "^(Lib|lib)(/[^/]+)?/site-packages/legal-sidecar/__init__\\.py$"
+          "pattern": "^(Lib|lib)(/[^/]+)?/site-packages/legal_sidecar/__init__\\.py$"
         },
         "cwd_class": {"const": "external_isolated_runtime"},
         "executable_used": {"const": true}

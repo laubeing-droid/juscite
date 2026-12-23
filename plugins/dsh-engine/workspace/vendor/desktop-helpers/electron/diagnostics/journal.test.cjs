@@ -20,7 +20,7 @@ function event(index, createdAtMs) {
 }
 
 test("journal rotates JSONL files, retains an installation ID, and purges expired files", (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-helpers-diagnostics-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "desktop_helper-diagnostics-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
   const nowMs = Date.UTC(2026, 6, 24, 10, 0, 0);

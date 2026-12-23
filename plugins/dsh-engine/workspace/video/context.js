@@ -26,7 +26,7 @@ export function resolveVideoEnvironment(config = {}) {
   const pythonFile = join(ocrRoot, 'python_path.txt')
   const pythonExecutable = config.pythonExecutable || process.env.JUSCITE_VIDEO_OCR_PYTHON || (existsSync(pythonFile) ? readFileSync(pythonFile, 'utf8').trim() : '')
   const asrPythonExecutable = config.asrPythonExecutable || process.env.JUSCITE_VIDEO_ASR_PYTHON || join(user, '.codex', 'cache', 'juscite-video-asr', 'Scripts', 'python.exe')
-  const ffmpegCandidates = [config.ffmpegPath, process.env.JUSCITE_VIDEO_FFMPEG_PATH, process.env.doc-worker_FFMPEG_PATH,
+  const ffmpegCandidates = [config.ffmpegPath, process.env.JUSCITE_VIDEO_FFMPEG_PATH, process.env.DOC_WORKER_FFMPEG_PATH,
     ...(process.platform === 'win32' && process.arch === 'x64' ? [fileURLToPath(new URL('./vendor/ffmpeg/win32-x64/ffmpeg.exe', import.meta.url))] : [])]
   const winget = join(user, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Packages')
   if (existsSync(winget)) for (const entry of readdirSync(winget).filter(name => name.startsWith('Gyan.FFmpeg_'))) {

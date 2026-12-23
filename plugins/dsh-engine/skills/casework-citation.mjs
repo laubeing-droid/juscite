@@ -3,7 +3,7 @@
  *
  * 来源与边界：
  * - 提取逻辑按 lawd-legal-citation-verifier/scripts/extract_citations.py（MIT，
- *   agentor-ref v3.0.6）的 LAW_CITATION_RE / CASE 语义词移植 JS（施工单指定
+ *   ExpertCatalog v3.0.6）的 LAW_CITATION_RE / CASE 语义词移植 JS（施工单指定
  *   《法规名》+条号模式与款/项扩展），输出字段按施工单 {law,article,raw,start,end}。
  * - casework_citation_review 工具语义按 lawd-legal-citation-verifier SKILL.md
  *   的「确认前零查 / 连接器不可用不降级 / 修正文本取原文 / 单条失败不终止」移植：

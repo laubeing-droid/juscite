@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/provenance-bound-gate-result.v1.schema.json",
-  "title": "legal-sidecar provenance-bound commercial Gate Result v1",
+  "$id": "https://legal_sidecar.dev/contracts/provenance-bound-gate-result.v1.schema.json",
+  "title": "LegalSidecar provenance-bound commercial Gate Result v1",
   "description": "Closed Gate Result receipt whose derived observations and every input are provenance-bound. It is not a release decision.",
   "type": "object",
   "additionalProperties": false,
@@ -31,7 +31,7 @@
     "result_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.provenance-bound-gate-result/v1"},
+    "schema_version": {"const": "legal_sidecar.provenance-bound-gate-result/v1"},
     "gate_id": {"$ref": "#/$defs/identifier"},
     "category": {"$ref": "#/$defs/category"},
     "validator_id": {"$ref": "#/$defs/identifier"},
@@ -196,7 +196,7 @@
       "properties": {
         "classification_id": {"$ref": "#/$defs/identifier"},
         "classification_schema_version": {
-          "const": "legal-sidecar.v013-release-gate-classification/v2"
+          "const": "legal_sidecar.v013-release-gate-classification/v2"
         },
         "classification_sha256": {"$ref": "#/$defs/sha256"}
       }

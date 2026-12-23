@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/provenance-bound-gate-result.v4.schema.json",
-  "title": "legal-sidecar machine-only provenance-bound Gate Result v4",
+  "$id": "https://legal_sidecar.dev/contracts/provenance-bound-gate-result.v4.schema.json",
+  "title": "LegalSidecar machine-only provenance-bound Gate Result v4",
   "description": "A Gate receipt for the machine_evaluated_no_human_attestation profile. Human authenticity and competitive claims remain explicitly unavailable.",
   "type": "object",
   "additionalProperties": false,
@@ -32,7 +32,7 @@
     "result_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.provenance-bound-gate-result/v4"},
+    "schema_version": {"const": "legal_sidecar.provenance-bound-gate-result/v4"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "reference_provenance": {"const": "agent_consensus"},
     "human_authenticity": {"const": "not_claimed"},
@@ -107,7 +107,7 @@
       "required": ["classification_id", "classification_schema_version", "classification_sha256"],
       "properties": {
         "classification_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"},
-        "classification_schema_version": {"const": "legal-sidecar.v013-release-gate-classification/v8"},
+        "classification_schema_version": {"const": "legal_sidecar.v013-release-gate-classification/v8"},
         "classification_sha256": {"$ref": "#/$defs/sha256"}
       }
     },
@@ -250,7 +250,7 @@
         "relative_path": {"$ref": "#/$defs/relativePath"},
         "byte_size": {"type": "integer", "minimum": 1, "maximum": 67108864},
         "file_sha256": {"$ref": "#/$defs/sha256"},
-        "schema_version": {"const": "legal-sidecar.typed-qualification-evidence/v2"},
+        "schema_version": {"const": "legal_sidecar.typed-qualification-evidence/v2"},
         "record_sha256": {"$ref": "#/$defs/sha256"},
         "artifact_kind": {"const": "typed-qualification-evidence"},
         "evidence_kind": {"$ref": "#/$defs/typedEvidenceKind"},

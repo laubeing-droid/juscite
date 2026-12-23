@@ -44,4 +44,4 @@
 - 默认映射用于深色外观，`light` 按字段及名称覆盖浅色外观；切换界面配色时自动更新。`highContrast` 映射可保留，当前界面尚无独立高对比外观选项。`hidesExplorerArrows: true` 可隐藏文件树折叠箭头，点击目录和键盘展开仍可使用。
 - 图片按需读取，不运行插件脚本。替换或停用包后旧图片地址失效；损坏资源回退到内置图标。
 
-这些字段借鉴 [VS Code 文件图标主题](https://code.visualstudio.com/api/extension-guides/file-icon-theme)。迁移时提取需要的图片及映射，添加 doc-bridge 清单，并保留原始许可证和署名；不支持直接安装 VSIX，也不支持字体图标或 Product Icon Theme。完整字段见 `FileIconThemeDocument`。
+这些字段借鉴 [VS Code 文件图标主题](https://code.visualstudio.com/api/extension-guides/file-icon-theme)。迁移时提取需要的图片及映射，添加 ResearchCore 清单，并保留原始许可证和署名；不支持直接安装 VSIX，也不支持字体图标或 Product Icon Theme。完整字段见 `FileIconThemeDocument`。

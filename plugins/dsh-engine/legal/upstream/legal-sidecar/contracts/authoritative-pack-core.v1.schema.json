@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/authoritative-pack-core.v1.schema.json",
-  "title": "legal-sidecar Internal Authoritative Pack Core v1",
+  "$id": "https://legal_sidecar.dev/contracts/authoritative-pack-core.v1.schema.json",
+  "title": "LegalSidecar Internal Authoritative Pack Core v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "pack", "trust", "release", "inventory", "storage", "historical_pinning", "core_sha256", "public_mcp_leaf"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.authoritative-pack-core/v1"},
+    "schema_version": {"const": "legal_sidecar.authoritative-pack-core/v1"},
     "pack": {
       "type": "object", "additionalProperties": false,
       "required": ["pack_id", "domain", "authority_namespace", "issuer_id", "not_public_authority"],
@@ -51,7 +51,7 @@
         "segment_count": {"type": "integer", "minimum": 1},
         "locator_schema": {"type": "string", "minLength": 1, "maxLength": 200},
         "extraction_provenance_schema": {"type": "string", "minLength": 1, "maxLength": 200},
-        "capability_schema": {"const": "legal-sidecar.evidence-capability-record/v1"},
+        "capability_schema": {"const": "legal_sidecar.evidence-capability-record/v1"},
         "inventory_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-active-qualification.v2.schema.json",
-  "title": "legal-sidecar v0.13 active machine-evaluated qualification v2",
+  "$id": "https://legal_sidecar.dev/contracts/v013-active-qualification.v2.schema.json",
+  "title": "LegalSidecar v0.13 active machine-evaluated qualification v2",
   "description": "Machine-only qualification state machine from a non-runnable 0.12 hold, through candidate preparation, to one exact frozen 0.13 candidate. No state asserts Human Gold, release readiness, or public claims.",
   "type": "object",
   "additionalProperties": false,
@@ -24,8 +24,8 @@
     "owner_tag_release_confirmation"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-active-qualification/v2"},
-    "qualification_id": {"const": "legal-sidecar-v013-active-machine-evaluated-candidate"},
+    "schema_version": {"const": "legal_sidecar.v013-active-qualification/v2"},
+    "qualification_id": {"const": "legal_sidecar-v013-active-machine-evaluated-candidate"},
     "profile": {"const": "machine_evaluated_no_human_attestation"},
     "status": {
       "enum": [
@@ -111,8 +111,8 @@
       "additionalProperties": false,
       "required": ["protocol_id", "schema_version", "relative_path", "sha256"],
       "properties": {
-        "protocol_id": {"const": "legal-sidecar-v013-source-candidate-qualification"},
-        "schema_version": {"const": "legal-sidecar.v013-qualification-protocol/v2"},
+        "protocol_id": {"const": "legal_sidecar-v013-source-candidate-qualification"},
+        "schema_version": {"const": "legal_sidecar.v013-qualification-protocol/v2"},
         "relative_path": {
           "const": "benchmarks/v013/qualification-protocol-v2.json"
         },
@@ -141,14 +141,14 @@
         "wheel_filename": {
           "oneOf": [
             {"type": "null"},
-            {"type": "string", "pattern": "^legal-sidecar-0\\.13\\.0-[A-Za-z0-9_.+-]+\\.whl$"}
+            {"type": "string", "pattern": "^legal_sidecar-0\\.13\\.0-[A-Za-z0-9_.+-]+\\.whl$"}
           ]
         },
         "wheel_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
         "sdist_filename": {
           "oneOf": [
             {"type": "null"},
-            {"const": "legal-sidecar-0.13.0.tar.gz"}
+            {"const": "legal_sidecar-0.13.0.tar.gz"}
           ]
         },
         "sdist_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
@@ -237,7 +237,7 @@
             "source_tree": {"$ref": "#/$defs/git"},
             "wheel_filename": {"type": "string"},
             "wheel_sha256": {"$ref": "#/$defs/sha256"},
-            "sdist_filename": {"const": "legal-sidecar-0.13.0.tar.gz"},
+            "sdist_filename": {"const": "legal_sidecar-0.13.0.tar.gz"},
             "sdist_sha256": {"$ref": "#/$defs/sha256"},
             "artifact_manifest_sha256": {"$ref": "#/$defs/sha256"}
           }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-release-gate-classification.v4.schema.json",
-  "title": "legal-sidecar v0.13 provenance-bound release gate classification v4",
+  "$id": "https://legal_sidecar.dev/contracts/v013-release-gate-classification.v4.schema.json",
+  "title": "LegalSidecar v0.13 provenance-bound release gate classification v4",
   "description": "Closed gate mapping from real input contracts to provenance-bound validators. The development classification is intentionally not assembly-ready.",
   "type": "object",
   "additionalProperties": false,
@@ -13,8 +13,8 @@
     "gates"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-release-gate-classification/v4"},
-    "classification_id": {"const": "legal-sidecar-v013-commercial-gates-v4"},
+    "schema_version": {"const": "legal_sidecar.v013-release-gate-classification/v4"},
+    "classification_id": {"const": "legal_sidecar-v013-commercial-gates-v4"},
     "categories": {
       "type": "array",
       "minItems": 3,

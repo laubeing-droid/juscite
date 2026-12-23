@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/legal-held-out-gold.v1.schema.json",
-  "title": "legal-sidecar Legal Expert Held-out Gold v1",
+  "$id": "https://legal_sidecar.dev/contracts/legal-held-out-gold.v1.schema.json",
+  "title": "LegalSidecar Legal Expert Held-out Gold v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "gold_id", "status", "created_at", "review", "split", "cases", "limitations"],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.legal-held-out-gold/v1"},
+    "schema_version": {"const": "legal_sidecar.legal-held-out-gold/v1"},
     "gold_id": {"type": "string", "pattern": "^legalgold_[0-9a-f]{24}$"},
     "status": {"enum": ["expert_review_pending", "expert_confirmed", "rejected"]},
     "created_at": {"type": "string", "format": "date-time"},

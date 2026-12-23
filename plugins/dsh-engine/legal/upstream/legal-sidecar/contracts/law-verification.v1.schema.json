@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:legal-sidecar:schema:law-verification:v1",
-  "title": "legal-sidecarVerificationV1",
+  "$id": "urn:legal_sidecar:schema:law-verification:v1",
+  "title": "LegalSidecarVerificationV1",
   "type": "object",
   "additionalProperties": false,
   "required": ["valid", "reason", "release_id"],

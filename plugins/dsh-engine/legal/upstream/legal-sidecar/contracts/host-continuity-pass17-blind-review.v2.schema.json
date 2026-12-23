@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-continuity-pass17-blind-review.v2.schema.json",
-  "title": "legal-sidecar Pass 17 Blind Human Review v2",
+  "$id": "https://legal_sidecar.dev/contracts/host-continuity-pass17-blind-review.v2.schema.json",
+  "title": "LegalSidecar Pass 17 Blind Human Review v2",
   "description": "Independent review of one anonymized qualification run, bound to the exact candidate wheel and receipt contract. Structural validation cannot prove reviewer identity or independence.",
   "type": "object",
   "additionalProperties": false,
@@ -14,7 +14,7 @@
     "hard_failure_ids", "claim_eligible"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-continuity-pass17-blind-review/v2"},
+    "schema_version": {"const": "legal_sidecar.host-continuity-pass17-blind-review/v2"},
     "review_id": {"type": "string", "pattern": "^continuityreview_[0-9a-f]{24}$"},
     "status": {"const": "independent_blind_review_complete"},
     "reviewed_at": {"type": "string", "format": "date-time"},

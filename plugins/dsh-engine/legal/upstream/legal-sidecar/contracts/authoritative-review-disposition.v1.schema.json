@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/authoritative-review-disposition.v1.schema.json",
-  "title": "legal-sidecar Authoritative Review Disposition v1",
+  "$id": "https://legal_sidecar.dev/contracts/authoritative-review-disposition.v1.schema.json",
+  "title": "LegalSidecar Authoritative Review Disposition v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "official_prose_generated", "disposition_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.authoritative-review-disposition/v1"},
+    "schema_version": {"const": "legal_sidecar.authoritative-review-disposition/v1"},
     "binding": {"$ref": "#/$defs/binding"},
     "dispositions": {"type": "array", "minItems": 5, "maxItems": 5, "items": {"$ref": "#/$defs/disposition"}},
     "source_count": {"const": 5},

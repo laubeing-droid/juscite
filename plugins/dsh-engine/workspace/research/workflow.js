@@ -19,8 +19,8 @@
  *   on-request），以真实 roleAssetId 授权，冻结材料/角色清单，子回合无用户记忆无工具。
  * - 取消/中止由 sessions.task_links 真 ID + 现 turn interrupt 收尾；pending 确认过期。
  *
- * 来源登记（PROVENANCE.md P13-W07 节）：vendor-registry langgraph_agents.py 675–763 / context.py
- * 1234–1273 的恢复规则（仅规则，未引 LangGraph）；juscite-doc-worker-261205-v1.3.7 的
+ * 来源登记（PROVENANCE.md P13-W07 节）：ReviewGraph langgraph_agents.py 675–763 / context.py
+ * 1234–1273 的恢复规则（仅规则，未引 LangGraph）；juscite-DocRef-261205-v1.3.7 的
  * caseAgentOrchestrator/taskCancellationManager 行为参照（只引用文件，不复制源码）。
  */
 

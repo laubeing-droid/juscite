@@ -1,8 +1,8 @@
 import { open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve } from 'node:path'
 import { extractFile, extractFileDetailed, EXTRACTABLE_EXTENSIONS, MAX_EXTRACT_BYTES, revisionKey } from './extract.mjs'
-import { findQuotes, SHORT_QUOTE } from './upstream/redline/quote-matcher.js'
-import { degradedExtractions, formatCitations } from './upstream/redline/citation-format.js'
+import { findQuotes, SHORT_QUOTE } from './upstream/quote-locator/quote-matcher.js'
+import { degradedExtractions, formatCitations } from './upstream/quote-locator/citation-format.js'
 
 const rejected = (reason, fields) => ({ ...fields, status:'unverified', reason })
 const unsupported = new Set(['Document could not be read.', 'Document not found.'])

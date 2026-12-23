@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/knowledge-capsule.v2.schema.json",
-  "title": "legal-sidecar Knowledge Capsule v2",
+  "$id": "https://legal_sidecar.dev/contracts/knowledge-capsule.v2.schema.json",
+  "title": "LegalSidecar Knowledge Capsule v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "capsule_id", "capsule_digest"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-capsule/v2"},
+    "schema_version": {"const": "legal_sidecar.knowledge-capsule/v2"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "task": {"type": "string", "minLength": 1, "maxLength": 5000},
     "goal": {"type": ["string", "null"], "maxLength": 2000},

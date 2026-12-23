@@ -1,7 +1,7 @@
 import {coveragePointer} from './already-indexed.js'
 import {runOcrWorker} from './intake-document.js'
 import {revisionKey} from './extract.mjs'
-import {findInDocumentContent} from './upstream/review-anchor/document-search.js'
+import {findInDocumentContent} from './upstream/workspace-review-ref/document-search.js'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 
 function fail(code,status=400){
@@ -378,10 +378,10 @@ export function createReadOnlyTools({ manifest, documents, loopback, requestHead
 /* ── P04-W12（A0874）：case_document_find 单文书检索 + /documents/find-in-document ──
  * 读边界=现已授权实际文书（case_file_read/extract 同路径：readWorkspacePath→
  * resolveInside→readTextFile/extractFile，由 index.js apply 注入，不重写解析器）；
- * 检索闭包直接复用 upstream/review-anchor/document-search.js（不重复实现）。默认
+ * 检索闭包直接复用 upstream/workspace-review-ref/document-search.js（不重复实现）。默认
  * max_results=20 / context_chars=80，公共入口约束正整数上限；零命中只在成功全文
  * 读取后成立（读取失败/部分正文具名报错，不冒 0 或全量计数）；定位候选只读，
- * 不自动改字。resolveDocLabel 取 review-anchor backend/src/lib/chatTools.ts 459–474 行段
+ * 不自动改字。resolveDocLabel 取 review_ref backend/src/lib/chatTools.ts 459–474 行段
  * 同名逻辑适配（相对路径优先、文件名唯一兜底，重名具名拒绝不猜）；
  * registerDocumentTools 名已被 P01-W08 版占用，本包注册面改用本包前缀。
  * /documents/find 已被 P01-W08（doc_ids 批量 find 语义）占用，本包路由用不冲突的
@@ -401,7 +401,7 @@ function findPositiveInt(value, { def, cap, field }) {
   return Math.min(n, cap)
 }
 
-/** review-anchor resolveDocLabel 适配：rawId（相对路径或文件名）→ 案卷内唯一相对路径。 */
+/** review_ref resolveDocLabel 适配：rawId（相对路径或文件名）→ 案卷内唯一相对路径。 */
 export async function resolveDocLabel(rawId, root, resolveInside) {
   const wanted = String(rawId ?? '').trim()
   if (!wanted || wanted === '..' || wanted === '.' || wanted.includes(' ')) {
@@ -507,7 +507,7 @@ export function registerCaseDocumentFindFace(ctx, { readWorkspacePath, resolveIn
   }))
 }
 
-// ── P12-W17（A0901）：确定性目录统计直答（参照 vendor-registry law-review-local app/retrieval/search.py:117 statistics_answer，MIT） ──
+// ── P12-W17（A0901）：确定性目录统计直答（参照 ReviewGraph law-review-local app/retrieval/search.py:117 statistics_answer，MIT） ──
 export const STATS_DISCLAIMER = '本统计仅反映当前目录与已登记元数据分母，不证明完整阅卷，也不替代逐件原文核对。'
 export const CASE_DOCUMENTS_STATS_TOOL_DESCRIPTION = '仅目录类统计（文件系统条目、已收材料、证据事项、已解析/未知页数、分类与相关主体），零模型调用；问合同金额、违约金、条款内容等实体法律问题时不要使用本工具。'
 

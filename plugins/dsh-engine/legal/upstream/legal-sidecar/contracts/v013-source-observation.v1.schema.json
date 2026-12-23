@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-source-observation.v1.schema.json",
-  "title": "legal-sidecar v0.13 retained source observation v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-source-observation.v1.schema.json",
+  "title": "LegalSidecar v0.13 retained source observation v1",
   "description": "Low-level retained facts. Gate pass, exit, metric, and hard-failure decisions are deliberately absent and are derived by the Gate validator.",
   "type": "object",
   "additionalProperties": false,
@@ -10,7 +10,7 @@
     "candidate_binding", "facts", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-source-observation/v1"},
+    "schema_version": {"const": "legal_sidecar.v013-source-observation/v1"},
     "evidence_source": {
       "enum": [
         "reproducible_artifact", "host_receipt", "human_gold_scorer",

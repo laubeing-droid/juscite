@@ -175,7 +175,7 @@ export function conciseRuleDigest(contexts,compare){
 }
 
 /* ── P07-W13（A0898）：默认关闭的草稿线索注入闭包 ──
- * 来源：vendor-registry law-review-local/app/review/context.py（MIT）：
+ * 来源：ReviewGraph law-review-local/app/review/context.py（MIT）：
  *   ContextPolicy:65-100、valid_memory_clues:1385-1453、render_memory:1456-1464、
  *   memory_meta:1467-1495、prepare_memory_clues:1498-1525
  * 改了什么：dataclass→plain object；数字 docId→现 stableId；DB 查询→调用方传入

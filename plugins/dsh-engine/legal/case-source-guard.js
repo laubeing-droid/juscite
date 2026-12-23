@@ -2,11 +2,11 @@
  * 类案来源硬约束 + 先例核验登记簿（P05-W04 / A0405+A0404）。
  *
  * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - doc-worker juscite-doc-worker-261205-v1.3.7 source/out-tests/main/services/ai-assistant/
+ * - DocRef juscite-DocRef-261205-v1.3.7 source/out-tests/main/services/ai-assistant/
  *   caseRefsSourceGuard.shared.js：CASE_REFS_* 常量、normalizeCaseNo、
  *   normalizeEvidenceText、containsCaseNoWithBoundary、applyCaseRefsSourceGuard
  *   ——原件照搬（纯函数逐行同源）。
- * - doc-heuristics juscite-doc-heuristics-261205-v0.3.24 source/out/main/index.js bundle 内
+ * - 蒸馏校验 juscite-蒸馏校验-261205-v0.3.24 source/out/main/index.js bundle 内
  *   normalizeCaseNumber/normalizeForMatch/案号抽取正则/McpCaseRegistry/
  *   TIER_EVIDENCE/filterResearchPrecedents/verifyHolding ——去打包包装转写。
  * - 改了什么（A0404 两条硬规则，详见各函数头注）：
@@ -21,13 +21,13 @@
  *   8 条/64k 截断边界计数），不接受模型自报成功。
  */
 
-// ── doc-worker 原件（逐行同源） ────────────────────────────────────────
+// ── DocRef 原件（逐行同源） ────────────────────────────────────────
 export const CASE_REFS_NO_SOURCE_CODE = 'case_refs_no_source'
 export const CASE_REFS_PARTIAL_SOURCE_CODE = 'case_refs_partial_source'
 export const CASE_REFS_NO_SOURCE_MESSAGE = '未取得类案来源，已忽略类案卡片。'
 export const CASE_REFS_PARTIAL_SOURCE_TEMPLATE = '部分类案卡片未取得类案库来源，已忽略 {n} 条。'
 
-/** 全角 ASCII（括号/数字/字母/连字符）→ 半角，去空白，小写（doc-worker 原件）。 */
+/** 全角 ASCII（括号/数字/字母/连字符）→ 半角，去空白，小写（DocRef 原件）。 */
 export function normalizeCaseNo(value) {
   if (typeof value !== 'string') return ''
   return value
@@ -37,7 +37,7 @@ export function normalizeCaseNo(value) {
     .toLowerCase()
 }
 
-/** 归一化整段输出（与 caseNo 同口径，保证可比较）（doc-worker 原件）。 */
+/** 归一化整段输出（与 caseNo 同口径，保证可比较）（DocRef 原件）。 */
 export function normalizeEvidenceText(value) {
   return normalizeCaseNo(value)
 }
@@ -46,7 +46,7 @@ const ASCII_ALNUM = /[0-9a-z]/
 
 /**
  * 在 haystack 中查找 needle，要求命中片段两侧都不是 ASCII 字母/数字（token 边界）。
- * 两个入参都必须已归一化。（doc-worker 原件；防 …123号 误命中 …1234号）
+ * 两个入参都必须已归一化。（DocRef 原件；防 …123号 误命中 …1234号）
  */
 export function containsCaseNoWithBoundary(haystack, needle) {
   if (!haystack || !needle) return false
@@ -69,7 +69,7 @@ function removeCaseRefs(appendix) {
 }
 
 /**
- * 应用来源硬约束（不修改入参，返回新附录）。（doc-worker 原件）
+ * 应用来源硬约束（不修改入参，返回新附录）。（DocRef 原件）
  * @param input.status 本次运行终态；非 completed 时删除 caseRefs 且不加 limitation
  *   （失败/取消不产生新卡）；evidence.outputs=本回合真实工具输出（collectCaseEvidence
  *   产物），anyTruncated=存在 8 条/64k 截断边界。
@@ -156,14 +156,14 @@ export function applyCaseRefsSourceGuard(input) {
   }
 }
 
-// ── doc-heuristics转写（去打包包装，逻辑同源；两处硬规则见头注） ──────────────
+// ── 蒸馏校验转写（去打包包装，逻辑同源；两处硬规则见头注） ──────────────
 const JUDGMENT_CASE_NUMBER = /[（(〔[]\s*(?:19|20)\d{2}\s*[）)〕\]]\s*[一-龥A-Za-z0-9]{0,24}?第?\s*\d+\s*号/g
 const GUIDING_CASE_NUMBER = /指导性?案例\s*第?\s*\d+\s*号/g
 const COLLECTION_CASE_NUMBER = /(?:公报|典型|参考|入库)案例\s*(?:第\s*)?\d+\s*号/g
 const BARE_CASE_NUMBER = /第\s*\d+\s*号案例/g
 const EXTRACT_PATTERNS = [JUDGMENT_CASE_NUMBER, GUIDING_CASE_NUMBER, COLLECTION_CASE_NUMBER, BARE_CASE_NUMBER]
 
-/** doc-heuristics normalizeCaseNumber$1 同源：全角折半角 + 括号归一 + 去空白 + 小写。 */
+/** 蒸馏校验 normalizeCaseNumber$1 同源：全角折半角 + 括号归一 + 去空白 + 小写。 */
 export function normalizeCaseNumber(raw) {
   return raw
     .replace(/\s+/g, '')
@@ -173,7 +173,7 @@ export function normalizeCaseNumber(raw) {
     .toLowerCase()
 }
 
-/** doc-heuristics normalizeForMatch 同源：归一不丢数字/否定/主体/金额（只折全角/统一标点/去 markdown 符号）。 */
+/** 蒸馏校验 normalizeForMatch 同源：归一不丢数字/否定/主体/金额（只折全角/统一标点/去 markdown 符号）。 */
 export function normalizeForMatch(raw) {
   return raw
     .replace(/\\[nrt]/g, '')
@@ -191,14 +191,14 @@ export function normalizeForMatch(raw) {
     .toLowerCase()
 }
 
-/** 单案窗口半径（doc-heuristics CONTEXT_WINDOW_CHARS 同源）。 */
+/** 单案窗口半径（蒸馏校验 CONTEXT_WINDOW_CHARS 同源）。 */
 export const CONTEXT_WINDOW_CHARS = 2500
-/** 单案上下文总量上限（doc-heuristics MAX_CONTEXT_CHARS_PER_CASE 同源）。 */
+/** 单案上下文总量上限（蒸馏校验 MAX_CONTEXT_CHARS_PER_CASE 同源）。 */
 export const MAX_CONTEXT_CHARS_PER_CASE = 24000
 
 /**
  * 案号 → 单案窗口上下文（硬规则②：一律取案号出现位置 ±2500 字的单案窗口。
- * doc-heuristics原码在 ≤6000 字时把整批全文挂到每个案号名下——登记簿按 A0404 去掉该
+ * 蒸馏校验原码在 ≤6000 字时把整批全文挂到每个案号名下——登记簿按 A0404 去掉该
  * 分支：无单案分界时案号只存在/holding 不核，不伪造定位）。
  */
 export function extractCaseNumberContexts(text) {
@@ -223,7 +223,7 @@ export function extractCaseNumbers(text) {
 }
 
 /**
- * 先例核验登记簿（doc-heuristics McpCaseRegistry 同源转写）：真实工具结果按结构化单案
+ * 先例核验登记簿（蒸馏校验 McpCaseRegistry 同源转写）：真实工具结果按结构化单案
  * 记录隔离——每个案号只挂它自己返回片段的窗口，holding 支持判定逐案进行。
  * record(text, sourceLabel, origin) 的 origin={connectorSlug, toolName} 用于
  * 详读状态（KNOWN_CASE_DETAIL_TOOLS 同源表）。
@@ -265,7 +265,7 @@ export class McpCaseRegistry {
     }
   }
 
-  /** 该案号是详读来的、只在摘要里出现过、还是无从判断（doc-heuristics同源）。 */
+  /** 该案号是详读来的、只在摘要里出现过、还是无从判断（蒸馏校验同源）。 */
   detailStateOf(caseNumber) {
     const key = normalizeCaseNumber(caseNumber)
     if (this.detailed.has(key)) return 'verified'
@@ -285,13 +285,13 @@ export class McpCaseRegistry {
     return needle.length > 0 && context.includes(needle)
   }
 
-  /** 该案号的返回片段是否命中特征词（用于核验模型自报的效力层级；doc-heuristics同源）。 */
+  /** 该案号的返回片段是否命中特征词（用于核验模型自报的效力层级；蒸馏校验同源）。 */
   matchesContext(caseNumber, pattern) {
     const context = this.contexts.get(normalizeCaseNumber(caseNumber))
     return context ? pattern.test(context) : false
   }
 
-  /** 检索回该案号的连接器展示名（doc-heuristics同源）。 */
+  /** 检索回该案号的连接器展示名（蒸馏校验同源）。 */
   sourceOf(caseNumber) {
     return this.sources.get(normalizeCaseNumber(caseNumber))
   }
@@ -314,7 +314,7 @@ export const TIER_EVIDENCE = {
 const VALID_TIERS = new Set(['guiding', 'library', 'gazette', 'typical', 'ordinary'])
 
 /**
- * holding 逐句支持核验（doc-heuristics verifyHolding 同源 + 硬规则①）：
+ * holding 逐句支持核验（蒸馏校验 verifyHolding 同源 + 硬规则①）：
  * 原码按 ≥6 字过滤短句后再逐句核——本转写取消长度过滤：所有非空实质子句均需
  * 来源支持（防"过滤短句后忽略新'赔三亿'"）；归一用 normalizeForMatch，不丢
  * 数字/否定/主体/金额。整段直接命中先短路；逐句命中要求全部子句支持。
@@ -330,7 +330,7 @@ export function verifyHolding(registry, caseNumber, holding) {
 }
 
 /**
- * 先例过滤（doc-heuristics filterResearchPrecedents 同源）：案号必须 ∈ 登记簿（真实工具
+ * 先例过滤（蒸馏校验 filterResearchPrecedents 同源）：案号必须 ∈ 登记簿（真实工具
  * 返回）；holding 逐字核验未命中即弃；URL/标题不在返回片段内清空（downgradedFields
  * 计数）；tier 词只是来源特征匹配，不符降级 ordinary；详情取回状态≠holding 法律
  * 适用正确（detailVerified 只表示详读过）。

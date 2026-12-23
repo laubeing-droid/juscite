@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/synthesis-query-evidence-receipt.v1.schema.json",
-  "title": "legal-sidecar Provider-Visible Synthesis Evidence Receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/synthesis-query-evidence-receipt.v1.schema.json",
+  "title": "LegalSidecar Provider-Visible Synthesis Evidence Receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "source_revision_ids", "source_refs", "complete", "receipt_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.synthesis-query-evidence-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.synthesis-query-evidence-receipt/v1"},
     "synthesis_revision_id": {
       "type": "string", "pattern": "^knowledgerev_[0-9a-f]{24}$"
     },

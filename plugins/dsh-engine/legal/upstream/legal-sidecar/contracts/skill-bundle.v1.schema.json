@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/skill-bundle.v1.schema.json",
-  "title": "legal-sidecar revision-bound read-only Agent Skill bundle",
+  "$id": "https://legal_sidecar.dev/contracts/skill-bundle.v1.schema.json",
+  "title": "LegalSidecar revision-bound read-only Agent Skill bundle",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,7 +23,7 @@
     "manifest_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.skill-bundle/v1"},
+    "schema_version": {"const": "legal_sidecar.skill-bundle/v1"},
     "bundle_id": {"type": "string", "pattern": "^skillbundle_[0-9a-f]{24}$"},
     "skill_name": {
       "type": "string",

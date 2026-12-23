@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.local/contracts/v013-qualification-protocol.v1.schema.json",
-  "title": "legal-sidecar v0.13 source-candidate qualification protocol v1",
+  "$id": "https://legal_sidecar.local/contracts/v013-qualification-protocol.v1.schema.json",
+  "title": "LegalSidecar v0.13 source-candidate qualification protocol v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -22,8 +22,8 @@
     "claim_policy"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-qualification-protocol/v1"},
-    "protocol_id": {"const": "legal-sidecar-v013-source-candidate-qualification"},
+    "schema_version": {"const": "legal_sidecar.v013-qualification-protocol/v1"},
+    "protocol_id": {"const": "legal_sidecar-v013-source-candidate-qualification"},
     "protocol_version": {"const": 1},
     "status": {"const": "candidate_qualification"},
     "freeze_status": {"const": "protocol_frozen_candidate_binding_pending"},
@@ -44,7 +44,7 @@
         "wheel_filename": {
           "anyOf": [
             {"type": "null"},
-            {"type": "string", "pattern": "^legal-sidecar-[0-9]+\\.[0-9]+\\.[0-9]+[^/]*\\.whl$"}
+            {"type": "string", "pattern": "^legal_sidecar-[0-9]+\\.[0-9]+\\.[0-9]+[^/]*\\.whl$"}
           ]
         },
         "wheel_sha256": {"$ref": "#/$defs/nullableSha256"},
@@ -88,7 +88,7 @@
       "properties": {
         "execution_artifact": {"const": "exact_candidate_wheel_only"},
         "allowed_inputs": {
-          "const": ["candidate_wheel", "selected_layer_source_corpus", "explicit_legal-sidecar_mcp"]
+          "const": ["candidate_wheel", "selected_layer_source_corpus", "explicit_legal_sidecar_mcp"]
         },
         "forbidden_inputs": {
           "const": [
@@ -103,7 +103,7 @@
           ]
         },
         "source_access": {"const": "selected_layer_source_corpus_only"},
-        "mcp_access": {"const": "explicit_legal-sidecar_mcp_only"},
+        "mcp_access": {"const": "explicit_legal_sidecar_mcp_only"},
         "network_policy": {"const": "offline_except_explicit_provider_channel"},
         "input_mounts_read_only": {"const": true},
         "repository_source_access": {"const": false},
@@ -161,7 +161,7 @@
         "thresholds_frozen_before_final_result": {"const": true},
         "budgets_frozen_before_final_result": {"const": true},
         "failure_conditions_frozen_before_final_result": {"const": true},
-        "metric_set_id": {"const": "legal-sidecar-v013-qualification-metrics-v1"},
+        "metric_set_id": {"const": "legal_sidecar-v013-qualification-metrics-v1"},
         "provider_payload_bytes": {"const": 65536},
         "statement_candidate_limit": {"const": 512},
         "graph_hops": {

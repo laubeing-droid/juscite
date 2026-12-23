@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/deterministic-semantic-source-run.v1.schema.json",
-  "title": "legal-sidecar Deterministic Semantic Source Run v1",
+  "$id": "https://legal_sidecar.dev/contracts/deterministic-semantic-source-run.v1.schema.json",
+  "title": "LegalSidecar Deterministic Semantic Source Run v1",
   "type": "object",
   "additionalProperties": false,
   "required": [

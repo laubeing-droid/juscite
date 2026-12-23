@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/deterministic-fake-agent-compile.v2.schema.json",
-  "title": "legal-sidecar Deterministic Fake-Agent Semantic Compile Report v2",
+  "$id": "https://legal_sidecar.dev/contracts/deterministic-fake-agent-compile.v2.schema.json",
+  "title": "LegalSidecar Deterministic Fake-Agent Semantic Compile Report v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,8 +13,8 @@
     "status", "verification_valid", "network_used", "external_credentials_used"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.deterministic-fake-agent-compile/v2"},
-    "host_identity": {"const": "legal-sidecar-deterministic-fake-agent"},
+    "schema_version": {"const": "legal_sidecar.deterministic-fake-agent-compile/v2"},
+    "host_identity": {"const": "legal_sidecar-deterministic-fake-agent"},
     "model_identity": {"type": "null"},
     "source_revision_id": {"type": "string", "pattern": "^sourcerev_[0-9a-f]{24}$"},
     "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/document-engine-actual-pdf-diagnostic.v1.schema.json",
-  "title": "legal-sidecar Actual PDF Document Engine Diagnostic v1",
+  "$id": "https://legal_sidecar.dev/contracts/document-engine-actual-pdf-diagnostic.v1.schema.json",
+  "title": "LegalSidecar Actual PDF Document Engine Diagnostic v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,7 +17,7 @@
     "limitations"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.document-engine-actual-pdf-diagnostic/v1"},
+    "schema_version": {"const": "legal_sidecar.document-engine-actual-pdf-diagnostic/v1"},
     "claim_eligible": {"const": false},
     "claim_ineligibility_reason": {"type": "string", "minLength": 1, "maxLength": 1000},
     "candidate": {
@@ -61,7 +61,7 @@
       "additionalProperties": false,
       "required": ["name", "version", "output_schema", "configuration"],
       "properties": {
-        "name": {"const": "legal-sidecar-document-engine"},
+        "name": {"const": "legal_sidecar-document-engine"},
         "version": {"type": "string", "minLength": 1, "maxLength": 300},
         "output_schema": {"type": "string", "minLength": 1, "maxLength": 100},
         "configuration": {

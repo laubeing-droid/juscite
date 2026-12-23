@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-release-gate-classification.v7.schema.json",
-  "title": "legal-sidecar v0.13 executable provenance-bound release gate classification v7",
+  "$id": "https://legal_sidecar.dev/contracts/v013-release-gate-classification.v7.schema.json",
+  "title": "LegalSidecar v0.13 executable provenance-bound release gate classification v7",
   "description": "Closed v7 classification for a candidate-domain Candidate Full and an external qualification-domain holdout/blind evidence boundary. It declares validator inputs and thresholds only; it contains no Gate result.",
   "type": "object",
   "additionalProperties": false,
@@ -14,10 +14,10 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.v013-release-gate-classification/v7"
+      "const": "legal_sidecar.v013-release-gate-classification/v7"
     },
     "classification_id": {
-      "const": "legal-sidecar-v013-commercial-gates-v7"
+      "const": "legal_sidecar-v013-commercial-gates-v7"
     },
     "categories": {
       "type": "array",
@@ -679,14 +679,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -696,7 +696,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -719,14 +719,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -736,7 +736,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -759,14 +759,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -776,7 +776,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -799,14 +799,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -816,7 +816,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -839,14 +839,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -856,7 +856,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -879,14 +879,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -896,7 +896,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -919,14 +919,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -936,7 +936,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -959,14 +959,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -976,7 +976,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -999,14 +999,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1016,7 +1016,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -1039,14 +1039,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1056,7 +1056,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -1079,14 +1079,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1096,7 +1096,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -1119,14 +1119,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1136,7 +1136,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -1159,14 +1159,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1176,7 +1176,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }
@@ -1199,14 +1199,14 @@
                 "const": "Core"
               },
               "validator_id": {
-                "const": "legal-sidecar-typed-qualification-v1"
+                "const": "legal_sidecar-typed-qualification-v1"
               },
               "validator_version": {
                 "const": "1"
               },
               "accepted_input_schema_versions": {
                 "const": [
-                  "legal-sidecar.typed-qualification-evidence/v1"
+                  "legal_sidecar.typed-qualification-evidence/v1"
                 ]
               },
               "artifact_kinds": {
@@ -1216,7 +1216,7 @@
               },
               "output_schema_versions": {
                 "const": [
-                  "legal-sidecar.provenance-bound-gate-result/v3"
+                  "legal_sidecar.provenance-bound-gate-result/v3"
                 ]
               }
             }

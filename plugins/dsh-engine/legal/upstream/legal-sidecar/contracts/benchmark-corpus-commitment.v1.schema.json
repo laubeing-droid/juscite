@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/benchmark-corpus-commitment.v1.schema.json",
+  "$id": "https://legal_sidecar.dev/contracts/benchmark-corpus-commitment.v1.schema.json",
   "title": "Pre-delivery benchmark corpus and query commitment",
   "type": "object",
   "additionalProperties": false,
@@ -11,7 +11,7 @@
     "labels_access", "committed_at", "claim_eligible", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.benchmark-corpus-commitment/v1"},
+    "schema_version": {"const": "legal_sidecar.benchmark-corpus-commitment/v1"},
     "commitment_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "evaluator_organization": {"type": "string", "minLength": 1, "maxLength": 200},
     "commitment_stage": {"const": "before_candidate_delivery"},

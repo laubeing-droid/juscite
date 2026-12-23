@@ -2703,7 +2703,7 @@ function CitationAuditPanel() {
     )
   );
 }
-function legal-sidecarPanel() {
+function LegalSidecarPanel() {
   const [inputs, setInputs] = import_react5.default.useState([]);
   const [selected, setSelected] = import_react5.default.useState("");
   const [built, setBuilt] = import_react5.default.useState(null);
@@ -2717,7 +2717,7 @@ function legal-sidecarPanel() {
   const [segment, setSegment] = import_react5.default.useState(null);
   const [verification, setVerification] = import_react5.default.useState(null);
   const [integrity, setIntegrity] = import_react5.default.useState(null);
-  const load = () => Promise.all([auditRequest("legal/legal-sidecar/inputs"), auditRequest("legal/legal-sidecar/query")]);
+  const load = () => Promise.all([auditRequest("legal/legal_sidecar/inputs"), auditRequest("legal/legal_sidecar/query")]);
   import_react5.default.useEffect(() => {
     let present = true;
     load().then(([list, state]) => {
@@ -2736,13 +2736,13 @@ function legal-sidecarPanel() {
     setBusy(true);
     setError("");
     try {
-      const result = await auditRequest("legal/legal-sidecar/" + operation, {
+      const result = await auditRequest("legal/legal_sidecar/" + operation, {
         inputId: selected,
         ...operation === "activate" ? { releaseId: built.releaseId } : {}
       });
       setBuilt(result);
       if (operation === "activate" && result.status === "active") {
-        setActive(await auditRequest("legal/legal-sidecar/query"));
+        setActive(await auditRequest("legal/legal_sidecar/query"));
         setSearch(null);
         setPlan(null);
         setSegment(null);
@@ -2759,7 +2759,7 @@ function legal-sidecarPanel() {
     setBusy(true);
     setError("");
     try {
-      const result = await auditRequest("legal/legal-sidecar/" + operation, { release_id: active.releaseId, ...input });
+      const result = await auditRequest("legal/legal_sidecar/" + operation, { release_id: active.releaseId, ...input });
       if (!result.available) throw new Error("\u5F53\u524D\u53D1\u5E03\u4EF6\u4E0D\u53EF\u7528 \xB7 " + result.reason);
       receive(result);
     } catch (error2) {
@@ -2800,8 +2800,8 @@ function legal-sidecarPanel() {
   );
   return h4(
     "section",
-    { className: "space-y-3 p-4", "aria-label": "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66", "data-legal-sidecar-release": true },
-    h4("h1", { className: "text-lg font-semibold" }, "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66"),
+    { className: "space-y-3 p-4", "aria-label": "LegalSidecar \u6CD5\u6E90\u4FA7\u8F66", "data-legal_sidecar-release": true },
+    h4("h1", { className: "text-lg font-semibold" }, "LegalSidecar \u6CD5\u6E90\u4FA7\u8F66"),
     h4("p", null, active?.releaseId ? "\u5F53\u524D\u7248\u672C " + active.releaseId : "\u5C1A\u672A\u6FC0\u6D3B\u6CD5\u6E90"),
     !active?.humanReviewAvailable && h4("p", null, "\u4EBA\u5DE5\u5BA1\u67E5\u8EAB\u4EFD\u5165\u53E3\u672A\u914D\u7F6E\u3002\u5F53\u524D\u6761\u76EE\u7684\u9884\u68C0\u8BB0\u5F55\u4E0D\u80FD\u63D0\u5347\u4E3A\u5DF2\u9A8C\u8BC1\u3002"),
     h4("label", null, "\u5DF2\u767B\u8BB0\u6CD5\u6E90\u5305 ", h4(
@@ -3201,7 +3201,7 @@ var plugin = {
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h4(CaseComparisonRegion, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-audit", id: "legal-audit", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6838\u7A3F", order: 29 }, () => h4(CitationAuditPanel));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-brief", id: "legal-brief", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u7B80\u62A5", order: 31 }, () => h4(CaseBriefCard, { request: legalCaseBriefRequest }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-legal-sidecar", id: "legal-legal-sidecar", scope: "application", category: "knowledge", label: "legal-sidecar \u6CD5\u6E90", order: 30 }, () => h4(legal-sidecarPanel));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-legal_sidecar", id: "legal-legal_sidecar", scope: "application", category: "knowledge", label: "LegalSidecar \u6CD5\u6E90", order: 30 }, () => h4(LegalSidecarPanel));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-authorities", id: "legal-authorities", scope: "application", category: "knowledge", label: "\u6743\u5A01\u5F15\u6587", order: 34 }, (props) => h4(AuthorityPage, { ...props, runtimeRequest }));
   }
 };

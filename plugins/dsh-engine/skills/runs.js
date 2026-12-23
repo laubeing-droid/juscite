@@ -1,7 +1,7 @@
 /**
  * P12-W06（A0981 / A0988）：方法运行遥测服务（method_runs）
  * - 存储：node:sqlite，<dataDir>/skills/runs.db
- * - 薄接 doc-worker upstream/doc-worker/services/ai-assistant/skillRunTelemetry.shared.js（beginSkillRun）
+ * - 薄接 DocRef upstream/skill-packager-ref/services/ai-assistant/skillRunTelemetry.shared.js（beginSkillRun）
  * - 绝不落盘回合全文；completed 且无产物 forced → 'completed_no_artifact'
  * - regenerate 关联 parent_run_id，绝不覆盖人改 revision 文书
  * - 引用/校验缺失仅标 draft/待核，绝不签「已复核」印章
@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { SKILL_TRIGGER_SOURCE, beginSkillRun } from './upstream/doc-worker/services/ai-assistant/skillRunTelemetry.shared.js'
+import { SKILL_TRIGGER_SOURCE, beginSkillRun } from './upstream/skill-packager-ref/services/ai-assistant/skillRunTelemetry.shared.js'
 
 export function createRunsService({
   dataDir,

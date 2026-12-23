@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/living-wiki-recent-changes-read.v1.schema.json",
-  "title": "legal-sidecar Living Wiki Recent Changes Read",
+  "$id": "https://legal_sidecar.dev/contracts/living-wiki-recent-changes-read.v1.schema.json",
+  "title": "LegalSidecar Living Wiki Recent Changes Read",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.living-wiki-recent-changes-read/v1"
+      "const": "legal_sidecar.living-wiki-recent-changes-read/v1"
     },
     "action": {
       "const": "recent_changes"

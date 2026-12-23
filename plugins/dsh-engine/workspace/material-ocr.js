@@ -385,7 +385,7 @@ export function createMaterialOcrService({dataDir,keychain,authorizeExternal,fet
 
 // ---------------------------------------------------------------------------
 // P13-W06（A0807）：OCR 服务密钥探针（verifyOcrProvider / probeMinerU / probePaddleVl）
-// 来源：doc-bridge service/src/ocr/verify.rs 不存在 job 探针语义（AGPL-3.0，仅语义移植，
+// 来源：ResearchCore service/src/ocr/verify.rs 不存在 job 探针语义（AGPL-3.0，仅语义移植，
 // 未复制源码）。裁决修正：200/404 须匹配该服务『任务不存在』业务码/结构才
 // authenticated；401/403 → auth_denied；500/502/HTML/超时/未知码 → unknown（不绿）。
 // 仅用户点击时请求；不带任何案件数据（固定 bogus 探针 id）；缓存指纹包含

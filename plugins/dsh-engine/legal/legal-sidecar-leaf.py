@@ -1,4 +1,4 @@
-"""Dispatch the fixed legal-sidecar legal leaves without loading its agent CLI."""
+"""Dispatch the fixed LegalSidecar legal leaves without loading its agent CLI."""
 
 import argparse
 import json
@@ -9,12 +9,12 @@ from types import ModuleType
 
 # Bind only the bundled package path. The upstream public __init__ also imports
 # generic knowledge-vault services which are unnecessary for the legal leaves.
-source = Path(os.environ["JUSCITE_legal-sidecar_SOURCE"]) / "legal-sidecar"
+source = Path(os.environ["JUSCITE_LEGAL_SIDECAR_SOURCE"]) / "legal_sidecar"
 wheel = source.parents[1] / "wheel" / "defusedxml-0.7.1-py2.py3-none-any.whl"
 sys.path.insert(0, str(wheel))
-package = ModuleType("legal-sidecar")
+package = ModuleType("legal_sidecar")
 package.__path__ = [str(source)]
-sys.modules["legal-sidecar"] = package
+sys.modules["legal_sidecar"] = package
 
 parser = argparse.ArgumentParser()
 commands = parser.add_subparsers(dest="operation", required=True)
@@ -53,7 +53,7 @@ for operation in (
 args = parser.parse_args()
 
 if args.operation == "build":
-    from legal-sidecar.ingest import build_release
+    from legal_sidecar.ingest import build_release
 
     release_dir, report = build_release(
         source_root=args.source_root,
@@ -66,12 +66,12 @@ if args.operation == "build":
     )
     print(json.dumps({"release_dir": str(release_dir), "report": report.to_dict()}, ensure_ascii=False))
 elif args.operation == "activate":
-    from legal-sidecar.store import activate_release
+    from legal_sidecar.store import activate_release
 
     activate_release(args.output_root, args.release_id)
     print(json.dumps({"releaseId": args.release_id}))
 elif args.operation == "verify-signature":
-    from legal-sidecar.catalog_signing import CATALOG_SIGNATURE_SUFFIX, verify_catalog_signature
+    from legal_sidecar.catalog_signing import CATALOG_SIGNATURE_SUFFIX, verify_catalog_signature
 
     catalog_path = args.catalog.expanduser().absolute()
     if catalog_path.is_symlink() or not catalog_path.is_file():
@@ -98,34 +98,34 @@ elif args.operation == "verify-signature":
         )
     )
 elif args.operation == "search":
-    from legal-sidecar.models import SearchRequest
-    from legal-sidecar.search import legal-sidecar, response_json
+    from legal_sidecar.models import SearchRequest
+    from legal_sidecar.search import LegalSidecar, response_json
 
-    with legal-sidecar(args.db, expected_scope="official") as law:
+    with LegalSidecar(args.db, expected_scope="official") as law:
         print(response_json(law.search(SearchRequest(query=args.query, as_of=args.as_of, limit=args.limit))))
 
 elif args.operation == "evidence-graph":
-    from legal-sidecar.evidence_graph import release_evidence_graph
+    from legal_sidecar.evidence_graph import release_evidence_graph
 
     print(json.dumps(release_evidence_graph(args.db), ensure_ascii=False))
 
 else:
-    from legal-sidecar.authoritative_challenges import build_challenge_trace
-    from legal-sidecar.evidence_capabilities import required_capabilities_for_duty
-    from legal-sidecar.models import SearchRequest
-    from legal-sidecar.query_plan import compile_query_plan
-    from legal-sidecar.search import legal-sidecar, response_json
+    from legal_sidecar.authoritative_challenges import build_challenge_trace
+    from legal_sidecar.evidence_capabilities import required_capabilities_for_duty
+    from legal_sidecar.models import SearchRequest
+    from legal_sidecar.query_plan import compile_query_plan
+    from legal_sidecar.search import LegalSidecar, response_json
 
     request = json.load(sys.stdin)
     scope = None if args.operation == "capabilities" else "official"
-    with legal-sidecar(args.db, expected_scope=scope) as law:
+    with LegalSidecar(args.db, expected_scope=scope) as law:
         if args.operation == "research":
             result = law.search(SearchRequest(**request))
         elif args.operation == "get-segment":
             try:
                 result = law.get(**request)
             except KeyError:
-                result = {"error": "legal-sidecar_unknown_segment"}
+                result = {"error": "legal_sidecar_unknown_segment"}
         elif args.operation == "verify-segment":
             result = law.verify(**request)
         elif args.operation == "verify-release":

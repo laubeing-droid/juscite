@@ -1,7 +1,7 @@
 {
   "version": "juscite-ai-law-catalog-20261214",
   "reviewed_at": "2026-12-14",
-  "note": "本目录由 Juscite P05-W50 独立编写：条目（7 例 + 5 法条卡 + 6 模板）与来源事实索引（URL、采集日期、类型、字节摘要）均为纯事实元数据与自有摘要边界，未复制来源仓库任何受限正文、脚本或模板。来源仓库（legal-reasoning）无许可文件＝未授予复制权，快照正文不随包分发；由本机授权副本经 legal_snapshot_import 逐件导入并按字节摘要严格校验，缺件与失配一律不可引用并具体显示未核状态。条目现行性/生效日期不随本目录断言（恒 status=unknown、effective=null），现行法源走 law-library 只读共享调用。",
+  "note": "本目录由 Juscite P05-W50 独立编写：条目（7 例 + 5 法条卡 + 6 模板）与来源事实索引（URL、采集日期、类型、字节摘要）均为纯事实元数据与自有摘要边界，未复制来源仓库任何受限正文、脚本或模板。来源仓库（case_compare）无许可文件＝未授予复制权，快照正文不随包分发；由本机授权副本经 legal_snapshot_import 逐件导入并按字节摘要严格校验，缺件与失配一律不可引用并具体显示未核状态。条目现行性/生效日期不随本目录断言（恒 status=unknown、effective=null），现行法源走 law-library 只读共享调用。",
   "cases": [
     {
       "id": "case-ai-image-copyright",

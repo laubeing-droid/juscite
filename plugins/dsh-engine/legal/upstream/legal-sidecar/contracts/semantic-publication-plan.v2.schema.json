@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/semantic-publication-plan.v2.schema.json",
-  "title": "legal-sidecar Semantic Publication Plan v2",
+  "$id": "https://legal_sidecar.dev/contracts/semantic-publication-plan.v2.schema.json",
+  "title": "LegalSidecar Semantic Publication Plan v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "semantic_status", "warnings"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.semantic-publication-plan/v2"},
+    "schema_version": {"const": "legal_sidecar.semantic-publication-plan/v2"},
     "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},
     "source_revision_id": {"type": "string", "pattern": "^sourcerev_[0-9a-f]{24}$"},
     "expected_audit_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

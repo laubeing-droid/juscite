@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-compilation-plan.v1.schema.json",
-  "title": "legal-sidecar Source Compilation Plan v1",
+  "$id": "https://legal_sidecar.dev/contracts/source-compilation-plan.v1.schema.json",
+  "title": "LegalSidecar Source Compilation Plan v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "warnings"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.source-compilation-plan/v1"},
+    "schema_version": {"const": "legal_sidecar.source-compilation-plan/v1"},
     "source_revision_id": {
       "type": "string", "pattern": "^sourcerev_[0-9a-f]{24}$"
     },

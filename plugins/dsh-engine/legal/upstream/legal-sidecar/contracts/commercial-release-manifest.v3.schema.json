@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/commercial-release-manifest.v3.schema.json",
-  "title": "legal-sidecar release manifest v3",
+  "$id": "https://legal_sidecar.dev/contracts/commercial-release-manifest.v3.schema.json",
+  "title": "LegalSidecar release manifest v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "legal-sidecar.commercial-release-manifest/v3"
+      "const": "legal_sidecar.commercial-release-manifest/v3"
     },
     "environment": {
       "type": "object"
@@ -42,7 +42,7 @@
       ],
       "properties": {
         "repository": {
-          "const": "Eysn0130/legal-sidecar"
+          "const": "Eysn0130/LegalSidecar"
         },
         "version": {
           "type": "string",
@@ -149,7 +149,7 @@
       ],
       "properties": {
         "protocol_id": {
-          "const": "legal-sidecar-evaluation-v1"
+          "const": "legal_sidecar-evaluation-v1"
         },
         "protocol_version": {
           "const": 1

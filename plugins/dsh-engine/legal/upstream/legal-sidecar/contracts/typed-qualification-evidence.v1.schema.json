@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/typed-qualification-evidence.v1.schema.json",
-  "title": "legal-sidecar typed raw qualification evidence v1",
+  "$id": "https://legal_sidecar.dev/contracts/typed-qualification-evidence.v1.schema.json",
+  "title": "LegalSidecar typed raw qualification evidence v1",
   "description": "Closed envelope for raw evidence parsed by a typed validator. It contains no caller-authored pass facts or aggregate counts; Human Gold additionally requires a separate external attestation receipt, and derived status and metrics are emitted by the parser.",
   "type": "object",
   "additionalProperties": false,
@@ -17,7 +17,7 @@
     "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.typed-qualification-evidence/v1"},
+    "schema_version": {"const": "legal_sidecar.typed-qualification-evidence/v1"},
     "kind": {
       "enum": [
         "candidate_full_junit",

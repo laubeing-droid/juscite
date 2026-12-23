@@ -1,17 +1,17 @@
 ---
 name: legal-research
-description: 中国大陆法律检索。用户需要查找或核对法条、案例，检索明确法律问题的答案，结合具体案情开展实务研究，或制作法律检索报告时使用。整取自 doc-bridge legal-research（MIT），本机版为渠道映射与交付纪律适配；原方法与模板原件在 upstream/doc-bridge/。
+description: 中国大陆法律检索。用户需要查找或核对法条、案例，检索明确法律问题的答案，结合具体案情开展实务研究，或制作法律检索报告时使用。整取自 ResearchCore legal-research（MIT），本机版为渠道映射与交付纪律适配；原方法与模板原件在 upstream/persona-presets/。
 ---
 
 # 法律检索（本机版）
 
-流程不划分场景，不预设检索轮数、案例数量或报告篇幅。简单的法条或案号定位直接完成，不必走完全部步骤。原方法细节（命题分解、关键词组织、材料核验、法律分析、模板样式）按需读取 [upstream/doc-bridge/SKILL.md](upstream/doc-bridge/SKILL.md) 与其 references；本机版只改写渠道映射、停止条件、记录纪律、交付纪律与委派五节，冲突时以本件为准。
+流程不划分场景，不预设检索轮数、案例数量或报告篇幅。简单的法条或案号定位直接完成，不必走完全部步骤。原方法细节（命题分解、关键词组织、材料核验、法律分析、模板样式）按需读取 [upstream/persona-presets/SKILL.md](upstream/persona-presets/SKILL.md) 与其 references；本机版只改写渠道映射、停止条件、记录纪律、交付纪律与委派五节，冲突时以本件为准。
 
 ## 一、渠道映射表（原工具名 → 本机真实目录）
 
 开工前先读本机渠道状态（A0395 就绪门）：`GET /v1/juscite.mcp.center/readiness`（providers 各带 status）。**未启用的渠道写「未启用，不计入已检索」**，不得冒称已检索。
 
-| 原件（doc-bridge） | 本机真实目录 | 状态口径 |
+| 原件（ResearchCore） | 本机真实目录 | 状态口径 |
 | --- | --- | --- |
 | `lexora_tool_search`（工具探测） | MCP 中心就绪面 `GET /v1/juscite.mcp.center/readiness`（providers 列表即当前可用渠道探测结果） | 就绪面不可用时如实说明「渠道状态未知」，不视为已检索 |
 | 北大法宝 MCP（案例检索） | `legal.case.search`（provider：pkulaw 北大法宝） | readiness 中该 provider 非 ready → 未启用，不计入已检索 |
@@ -56,14 +56,14 @@ description: 中国大陆法律检索。用户需要查找或核对法条、案�
 
 ## 六、方法索引（P13-W170 / U0197）
 
-> 以下指向随包原件 `upstream/doc-bridge-docs/`（doc-bridge `docs/` 192 件，**AGPL-3.0**，原件未改写；工具名以上方渠道映射表为准）：
+> 以下指向随包原件 `upstream/research-docs/`（ResearchCore `docs/` 192 件，**AGPL-3.0**，原件未改写；工具名以上方渠道映射表为准）：
 
-- 总索引：[upstream/doc-bridge-docs/README.md](upstream/doc-bridge-docs/README.md)
-- 架构总览：[upstream/doc-bridge-docs/architecture/overview.md](upstream/doc-bridge-docs/architecture/overview.md)
-- 文档插件契约：[upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md](upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md)
-- 聊天动作契约：[upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md](upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md)
-- 输入框提交契约：[upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md](upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md)
-- 集成工作流：[upstream/doc-bridge-docs/upstream/WORKFLOW.md](upstream/doc-bridge-docs/upstream/WORKFLOW.md)
+- 总索引：[upstream/research-docs/README.md](upstream/research-docs/README.md)
+- 架构总览：[upstream/research-docs/architecture/overview.md](upstream/research-docs/architecture/overview.md)
+- 文档插件契约：[upstream/research-docs/specs/feature-033-document-plugin-contract.md](upstream/research-docs/specs/feature-033-document-plugin-contract.md)
+- 聊天动作契约：[upstream/research-docs/specs/feature-047-plugin-chat-actions.md](upstream/research-docs/specs/feature-047-plugin-chat-actions.md)
+- 输入框提交契约：[upstream/research-docs/specs/feature-049-plugin-composer-submit.md](upstream/research-docs/specs/feature-049-plugin-composer-submit.md)
+- 集成工作流：[upstream/research-docs/upstream/WORKFLOW.md](upstream/research-docs/upstream/WORKFLOW.md)
 
 ## 七、渠道状态补齐
 

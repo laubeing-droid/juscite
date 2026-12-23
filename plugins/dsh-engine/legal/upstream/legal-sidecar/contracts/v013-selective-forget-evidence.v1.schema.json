@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/v013-selective-forget-evidence.v1.schema.json",
-  "title": "legal-sidecar v0.13 selective-forget workflow evidence v1",
+  "$id": "https://legal_sidecar.dev/contracts/v013-selective-forget-evidence.v1.schema.json",
+  "title": "LegalSidecar v0.13 selective-forget workflow evidence v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version", "workflow_provenance", "receipt", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.v013-selective-forget-evidence/v1"},
+    "schema_version": {"const": "legal_sidecar.v013-selective-forget-evidence/v1"},
     "workflow_provenance": {
       "type": "object",
       "additionalProperties": false,
@@ -17,7 +17,7 @@
         "head_sha", "event", "runner_environment"
       ],
       "properties": {
-        "repository": {"const": "Eysn0130/legal-sidecar"},
+        "repository": {"const": "Eysn0130/LegalSidecar"},
         "workflow_name": {"const": "External Qualification Evidence"},
         "workflow_path": {"const": ".github/workflows/external-qualification-evidence.yml"},
         "workflow_run_id": {"type": "integer", "minimum": 1},

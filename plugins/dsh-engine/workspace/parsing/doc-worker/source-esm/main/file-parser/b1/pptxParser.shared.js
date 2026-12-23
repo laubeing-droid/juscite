@@ -1,4 +1,4 @@
-// P02-W17 · doc-worker文档worker-Node接线实证 source-esm/main/file-parser/b1/pptxParser.shared.js · ESM 导入指向随包 vendor，按关系表重排幻灯片并定位物理页备注。
+// P02-W17 · DocRef文档worker-Node接线实证 source-esm/main/file-parser/b1/pptxParser.shared.js · ESM 导入指向随包 vendor，按关系表重排幻灯片并定位物理页备注。
 /**
  * PPTX 解析（纯函数）：解包 → 按页码读取 slide XML 的 DrawingML 文本 → 备注页。
  *
@@ -9,8 +9,8 @@
  * - 正文为空或明显偏少时追加 LOW_TEXT_CONTENT，由导入层展示「可提取文本量」；
  * - 超过字符上限由构建器统一截断并标记 TRUNCATED。
  */
-import {DOMParser} from '../../../../../../vendor/doc-worker-worker/@xmldom/xmldom/lib/index.js';
-import AdmZip from '../../../../../../vendor/doc-worker-worker/adm-zip/adm-zip.js';
+import {DOMParser} from '../../../../../../vendor/doc-worker-deps/@xmldom/xmldom/lib/index.js';
+import AdmZip from '../../../../../../vendor/doc-worker-deps/adm-zip/adm-zip.js';
 import { B1DocumentBuilder, B1ParseError, B1_DEFAULT_MAX_CHARS } from './types.shared.js';
 import { decodeHtmlEntities } from './htmlText.shared.js';
 import { assertArchiveBudget } from './zipBudget.shared.js';

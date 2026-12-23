@@ -1,9 +1,9 @@
 /**
  * 法院短信送达文书链（一张网 zxfw.court.gov.cn 纯 API 路径）。
  *
- * 来源仓库：case-board（case-ref/20261206_克隆/case-board）
+ * 来源仓库：case-board（TabularRef/20261206_克隆/case-board）
  * 原路径：src-tauri/src/court_sms/mod.rs（parse_sms / normalize_case_no / fetch_zxfw_doc_list / download_doc）
- * 许可证：PolyForm Noncommercial License 1.0.0（Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref；见同目录 LICENSE-case-ref.txt，禁止改标为 MIT）
+ * 许可证：PolyForm Noncommercial License 1.0.0（Required Notice: Copyright © 2026 江苏协作参考(无锡)律师事务所 · 上游作者；见同目录 LICENSE-workspace-ref.txt，禁止改标为 MIT）
  *
  * 固定适配（P11-W55 / A0415）：
  *   1. URL 解析仅认白名单真实法院 origin（new URL().origin 精确比对，禁止 contains 域名判断）；缺参/伪域名/两链接混参具名「不支持」且零请求。

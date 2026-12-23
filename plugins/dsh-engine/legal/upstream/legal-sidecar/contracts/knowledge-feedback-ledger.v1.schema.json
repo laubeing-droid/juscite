@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Eysn0130/legal-sidecar/contracts/knowledge-feedback-ledger.v1.schema.json",
-  "title": "legal-sidecar Knowledge Feedback Ledger v1",
+  "$id": "https://github.com/Eysn0130/LegalSidecar/contracts/knowledge-feedback-ledger.v1.schema.json",
+  "title": "LegalSidecar Knowledge Feedback Ledger v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,7 +31,7 @@
     "receipt_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.knowledge-feedback-ledger/v1"},
+    "schema_version": {"const": "legal_sidecar.knowledge-feedback-ledger/v1"},
     "vault_id": {"type": "string", "pattern": "^vault_[0-9a-f]{24}$"},
     "run_id": {"type": "string", "pattern": "^run_[0-9a-f]{24}$"},
     "capsule_id": {"type": "string", "pattern": "^capsule_[0-9a-f]{24}$"},

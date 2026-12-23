@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/authoritative-navigator.v1.schema.json",
-  "title": "legal-sidecar Authoritative Navigator v1",
+  "$id": "https://legal_sidecar.dev/contracts/authoritative-navigator.v1.schema.json",
+  "title": "LegalSidecar Authoritative Navigator v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "manifest", "navigator_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.authoritative-navigator/v1"},
+    "schema_version": {"const": "legal_sidecar.authoritative-navigator/v1"},
     "derived_view": {"const": true},
     "read_only": {"const": true},
     "official_prose_generated": {"const": false},
@@ -62,7 +62,7 @@
         {
           "type": "object", "additionalProperties": false,
           "properties": {
-            "schema_version": {"const": "legal-sidecar.evidence-capabilities/v1"},
+            "schema_version": {"const": "legal_sidecar.evidence-capabilities/v1"},
             "integrity": {"enum": ["verified", "failed"]},
             "source_identity": {"enum": ["signed_official", "reviewed", "declared", "unknown"]},
             "authority_metadata": {"enum": ["verified", "declared", "unknown"]},

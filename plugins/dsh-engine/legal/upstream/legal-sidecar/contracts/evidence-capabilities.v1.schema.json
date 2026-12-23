@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/evidence-capabilities.v1.schema.json",
-  "title": "legal-sidecar Evidence Capabilities v1",
+  "$id": "https://legal_sidecar.dev/contracts/evidence-capabilities.v1.schema.json",
+  "title": "LegalSidecar Evidence Capabilities v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,7 +9,7 @@
     "temporal", "extraction", "provenance", "temporal_as_of", "capability_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.evidence-capabilities/v1"},
+    "schema_version": {"const": "legal_sidecar.evidence-capabilities/v1"},
     "integrity": {"enum": ["verified", "failed"]},
     "source_identity": {"enum": ["signed_official", "reviewed", "declared", "unknown"]},
     "authority_metadata": {"enum": ["verified", "declared", "unknown"]},

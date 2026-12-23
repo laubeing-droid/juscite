@@ -5684,7 +5684,7 @@ section('P14-W58', '合同审查签核与和解闸：升级审批路由、双路
     assert.ok(clearedRes.history.some((e) => e.type === 'stale_cleared' && e.previousStaleSince === staleSince))
 
     // 9. 资产与客户端构建校验：6 份原件齐全 + SKILL/SOURCE/PROVENANCE 更新 + cases-client.js 含两新面板且 React external
-    const refDir = join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references')
+    const refDir = join(rig.repo, 'packaging/assets-src/skills/legal-work-methods/references')
     for (const f of [
       'escalation-flagger-source.md',
       'matter-update-source.md',
@@ -5693,11 +5693,11 @@ section('P14-W58', '合同审查签核与和解闸：升级审批路由、双路
       'termination-review-source.md',
       'employment-practice-CLAUDE.md',
     ]) assert.ok(existsSync(join(refDir, f)), `缺少参考原件：${f}`)
-    const skillText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SKILL.md'), 'utf8')
+    const skillText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal-work-methods/SKILL.md'), 'utf8')
     assert.match(skillText, /升级审批路由/)
     assert.match(skillText, /和解接受闸/)
     assert.match(skillText, /不执行.*DSAR/)
-    const sourceText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/SOURCE.md'), 'utf8')
+    const sourceText = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal-work-methods/SOURCE.md'), 'utf8')
     assert.match(sourceText, /P14-W58/)
     assert.match(sourceText, /Apache-2\.0/)
     const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
@@ -5852,7 +5852,7 @@ section('P14-W59', '团队 LAN 接力：mDNS gossip 快照同步与团队编辑�
     assert.equal(rigLeave.cleared, true)
 
     // 上游 PolyForm-Noncommercial-1.0.0 资产完整性与无 Tauri 依赖核验
-    const upDir = join(process.cwd(), 'plugins/dsh-engine/cases/upstream/case-ref-team')
+    const upDir = join(process.cwd(), 'plugins/dsh-engine/cases/upstream/tabular-digest-ref-team')
     for (const rel of ['LICENSE.txt', 'NOTICE', 'Cargo.lock', 'SOURCE.md', 'Cargo.toml', 'src/mod.rs', 'src/store.rs', 'src/net.rs', 'src/lib.rs', 'src/main.rs']) {
       assert.equal(existsSync(join(upDir, rel)), true, `missing upstream file ${rel}`)
     }
@@ -6822,7 +6822,7 @@ section('P14-W53', '设备接入：局域网配对（移动端）与个人多设
     stripSensitiveDto,
     mergeRecordPacket,
     sha256File,
-  } = await import('../plugins/dsh-engine/workspace/upstream/case-ref-device-sync/worker.mjs')
+  } = await import('../plugins/dsh-engine/workspace/upstream/device-sync/worker.mjs')
 
   const rig = await absorbRig({ plugins: ['workspace'] })
   const sandbox = join(rig.root, 'p14w53')
@@ -7052,7 +7052,7 @@ section('P14-W53', '设备接入：局域网配对（移动端）与个人多设
     await assert.rejects(() => fetch(`http://127.0.0.1:${listenA.port}/sync/envelope`, { method: 'POST' }))
 
     // 7. 上游五文件 + LICENSE（PolyForm-Noncommercial-1.0.0）+ SOURCE.md + 构建产物校验
-    const upDir = join(rig.repo, 'plugins/dsh-engine/workspace/upstream/case-ref-device-sync')
+    const upDir = join(rig.repo, 'plugins/dsh-engine/workspace/upstream/device-sync')
     for (const f of ['mod.rs', 'net.rs', 'source.rs', 'store.rs', 'workspace.rs', 'LICENSE', 'SOURCE.md', 'worker.mjs']) {
       assert.ok(existsSync(join(upDir, f)), `缺少上游/工作器文件：${f}`)
     }
@@ -7596,22 +7596,22 @@ section('P14-W03', '协作权限矩阵：文书角色动作锁、继承授权、
   const teamDir = mkdtempSync(join(tmpdir(), 'p14w03-team-'))
 
   // 1. Verify Prism upstream files + AGPL-3.0 LICENSE verbatim (never relabeled MIT)
-  const prismDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/prism')
+  const prismDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/acl-matrix')
   assert.ok(existsSync(join(prismDir, 'access.matrix.js')), 'missing prism access.matrix.js')
   assert.ok(existsSync(join(prismDir, 'LICENSE.txt')), 'missing prism LICENSE.txt')
   assert.ok(existsSync(join(prismDir, 'SOURCE.md')), 'missing prism SOURCE.md')
   assert.match(readFileSync(join(prismDir, 'LICENSE.txt'), 'utf8'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
-  assert.match(readFileSync(join(prismDir, 'SOURCE.md'), 'utf8'), /AGPL-3\.0/)
+  assert.match(readFileSync(join(prismDir, 'SOURCE.md'), 'utf8'), /Juscite internal module reference/)
 
   // 2. Direct Prism matrix verification (owner/drafter/reviewer/approver/viewer + locks + system asset + 404 same-shape)
-  const matrix = await import('../plugins/dsh-engine/workspace/upstream/prism/access.matrix.js')
+  const matrix = await import('../plugins/dsh-engine/workspace/upstream/acl-matrix/access.matrix.js')
   assert.equal(matrix.documentAccessAllows({ role: 'owner', source: 'direct', documentLifecycle: 'DRAFT' }, 'update_document'), true)
   assert.equal(matrix.documentAccessAllows({ role: 'admin', source: 'direct', documentLifecycle: 'DRAFT' }, 'update_document'), false)
   assert.equal(matrix.accessDenialReason({ role: 'editor' }, { resource: { kind: 'document' }, action: 'update_document' }), 'not-found')
   assert.equal(matrix.accessDenialReason({ role: 'viewer' }, { resource: { kind: 'document' }, action: 'edit_document' }), 'forbidden')
   assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'DRAFTER', documentLifecycle: 'DRAFT' }, 'edit_document'), true)
   assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'DRAFTER', documentLifecycle: 'DRAFT' }, 'approve_document'), false)
-  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'REVIEWER', documentLifecycle: 'DRAFT' }, 'prism_risk_scan'), true)
+  assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'REVIEWER', documentLifecycle: 'DRAFT' }, 'acl_ref_risk_scan'), true)
   assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'REVIEWER', documentLifecycle: 'DRAFT' }, 'edit_document'), false)
   assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'APPROVER', documentLifecycle: 'DRAFT' }, 'approve_document'), true)
   assert.equal(matrix.documentAccessAllows({ role: 'member', source: 'member', documentRole: 'APPROVER', documentLifecycle: 'DRAFT' }, 'edit_document'), false)

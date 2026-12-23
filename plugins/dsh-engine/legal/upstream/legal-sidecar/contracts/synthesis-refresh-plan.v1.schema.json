@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/synthesis-refresh-plan.v1.schema.json",
-  "title": "legal-sidecar Synthesis Refresh Plan v1",
+  "$id": "https://legal_sidecar.dev/contracts/synthesis-refresh-plan.v1.schema.json",
+  "title": "LegalSidecar Synthesis Refresh Plan v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "packet_plans", "reason", "warnings"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.synthesis-refresh-plan/v1"},
+    "schema_version": {"const": "legal_sidecar.synthesis-refresh-plan/v1"},
     "synthesis_refresh_run_id": {"type": "string", "pattern": "^synthesisrefresh_[0-9a-f]{24}$"},
     "compilation_run_id": {"type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"},
     "target_knowledge_id": {"type": "string", "pattern": "^knowledge_[0-9a-f]{24}$"},

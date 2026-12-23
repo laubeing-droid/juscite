@@ -125,7 +125,7 @@ function buildOfflineDiagnostic({ event, snapshot, reportContext, route, online,
   if (networkFailure) payload.nf = networkFailure;
 
   const lines = [
-    "desktop-helpers阅卷离线诊断信息",
+    "桌面助手阅卷离线诊断信息",
     `故障编号：${payload.id}`,
     `发生时间：${payload.t}`,
     `错误代码：${payload.c}`,

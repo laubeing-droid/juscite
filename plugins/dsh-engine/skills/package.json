@@ -7,7 +7,7 @@
   "main": "index.js",
   "scripts": {
     "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/skills/client-source.js @juscite/dsh-skills/client plugins/dsh-engine/skills/client.js",
-    "check:workflows": "python -X utf8 upstream/workflow-schema-workflows/workflow-schema/validate-workflows.py --schema-dir upstream/workflow-schema-workflows/workflow-schema"
+    "check:workflows": "python -X utf8 upstream/workflow-schema/workflow-schema/validate-workflows.py --schema-dir upstream/workflow-schema/workflow-schema"
   },
   "exports": {
     ".": "./index.js",

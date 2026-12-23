@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/source-compilation-validation.v1.schema.json",
-  "title": "legal-sidecar Source Compilation Validation v1",
+  "$id": "https://legal_sidecar.dev/contracts/source-compilation-validation.v1.schema.json",
+  "title": "LegalSidecar Source Compilation Validation v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
     "validation_sha256", "idempotent_replay"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.source-compilation-validation/v1"},
+    "schema_version": {"const": "legal_sidecar.source-compilation-validation/v1"},
     "compilation_run_id": {
       "type": "string", "pattern": "^compilationrun_[0-9a-f]{24}$"
     },

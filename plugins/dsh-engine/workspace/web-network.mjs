@@ -2,7 +2,7 @@
 // ── P13-W06（A1121 并入差异）：resolvedAddressFetch 公网抓取统一 pinning ──
 // 授权权威仍是装配处注入的 ctx.connection.assertOutbound 前置闸（index.js 不改其语义）；
 // 本文件只加运输层防护，URL/字节/地址 guard 全部复用上游原件
-// upstream/doc-bridge/apps/buddy/platform/network/publicWebTransport.ts（publicWebUrl /
+// upstream/transport-core/apps/buddy/platform/network/publicWebTransport.ts（publicWebUrl /
 // readResponseBytes / WebError），不另设第二份地址表。
 //
 // guardedFetch / createWebNetwork（P13-W10 面，行为保持）：URL 规整 → DNS 全地址
@@ -29,7 +29,7 @@ import https from 'node:https'
 import tls from 'node:tls'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
-import { publicWebUrl, readResponseBytes, WebError } from './upstream/doc-bridge/apps/buddy/platform/network/publicWebTransport.ts'
+import { publicWebUrl, readResponseBytes, WebError } from './upstream/transport-core/apps/buddy/platform/network/publicWebTransport.ts'
 
 export { publicWebUrl, readResponseBytes, WebError }
 

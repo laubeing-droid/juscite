@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/host-context-bridge.v1.schema.json",
-  "title": "legal-sidecar Host Context Bridge v1",
+  "$id": "https://legal_sidecar.dev/contracts/host-context-bridge.v1.schema.json",
+  "title": "LegalSidecar Host Context Bridge v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,9 +21,9 @@
     "max_provider_characters"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.host-context-bridge/v1"},
+    "schema_version": {"const": "legal_sidecar.host-context-bridge/v1"},
     "host": {"enum": ["obsidian", "opencode", "tolaria"]},
-    "agent_context_schema": {"const": "legal-sidecar.agent-context-envelope/v1"},
+    "agent_context_schema": {"const": "legal_sidecar.agent-context-envelope/v1"},
     "bridge_api": {"const": "host_context_envelope"},
     "domain_apis": {
       "type": "array",

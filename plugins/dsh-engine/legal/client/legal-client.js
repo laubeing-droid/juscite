@@ -245,7 +245,7 @@ function CitationAuditPanel() {
           report.bestCandidate && h('details', null, h('summary', null, '最佳候选'), h('p', { className: 'whitespace-pre-wrap' }, report.bestCandidate.candidate))))))
 }
 
-function legal-sidecarPanel() {
+function LegalSidecarPanel() {
   const [inputs, setInputs] = React.useState([])
   const [selected, setSelected] = React.useState('')
   const [built, setBuilt] = React.useState(null)
@@ -259,7 +259,7 @@ function legal-sidecarPanel() {
   const [segment, setSegment] = React.useState(null)
   const [verification, setVerification] = React.useState(null)
   const [integrity, setIntegrity] = React.useState(null)
-  const load = () => Promise.all([auditRequest('legal/legal-sidecar/inputs'), auditRequest('legal/legal-sidecar/query')])
+  const load = () => Promise.all([auditRequest('legal/legal_sidecar/inputs'), auditRequest('legal/legal_sidecar/query')])
   React.useEffect(() => {
     let present = true
     load().then(([list, state]) => { if (present) { setInputs(list.inputs); setActive(state) } })
@@ -270,12 +270,12 @@ function legal-sidecarPanel() {
     setBusy(true)
     setError('')
     try {
-      const result = await auditRequest('legal/legal-sidecar/' + operation, {
+      const result = await auditRequest('legal/legal_sidecar/' + operation, {
         inputId: selected, ...(operation === 'activate' ? { releaseId: built.releaseId } : {}),
       })
       setBuilt(result)
       if (operation === 'activate' && result.status === 'active') {
-        setActive(await auditRequest('legal/legal-sidecar/query'))
+        setActive(await auditRequest('legal/legal_sidecar/query'))
         setSearch(null)
         setPlan(null)
         setSegment(null)
@@ -289,7 +289,7 @@ function legal-sidecarPanel() {
     setBusy(true)
     setError('')
     try {
-      const result = await auditRequest('legal/legal-sidecar/' + operation, { release_id: active.releaseId, ...input })
+      const result = await auditRequest('legal/legal_sidecar/' + operation, { release_id: active.releaseId, ...input })
       if (!result.available) throw new Error('当前发布件不可用 · ' + result.reason)
       receive(result)
     } catch (error) { setError(error.message) }
@@ -313,8 +313,8 @@ function legal-sidecarPanel() {
       '需复核', card.extraction_warnings.length ? ' · ' + card.extraction_warnings.join('、') : ''),
     h('button', { className: button, disabled: busy, onClick: () => void research('get_segment',
       { release_id: card.release_id, segment_id: card.segment_id }, result => { setSegment(result); setVerification(null) }) }, '读取证据段'))
-  return h('section', { className: 'space-y-3 p-4', 'aria-label': 'legal-sidecar 法源侧车', 'data-legal-sidecar-release': true },
-    h('h1', { className: 'text-lg font-semibold' }, 'legal-sidecar 法源侧车'),
+  return h('section', { className: 'space-y-3 p-4', 'aria-label': 'LegalSidecar 法源侧车', 'data-legal_sidecar-release': true },
+    h('h1', { className: 'text-lg font-semibold' }, 'LegalSidecar 法源侧车'),
     h('p', null, active?.releaseId ? '当前版本 ' + active.releaseId : '尚未激活法源'),
     !active?.humanReviewAvailable && h('p', null, '人工审查身份入口未配置。当前条目的预检记录不能提升为已验证。'),
     h('label', null, '已登记法源包 ', h('select', { className: field, value: selected,
@@ -520,7 +520,7 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-comparison', id: 'legal-case-comparison', scope: 'application', category: 'knowledge', label: '比较矩阵', order: 28 }, props => h(CaseComparisonRegion, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-audit', id: 'legal-audit', scope: 'application', category: 'knowledge', label: '法律核稿', order: 29 }, () => h(CitationAuditPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-brief', id: 'legal-brief', scope: 'application', category: 'knowledge', label: '案例简报', order: 31 }, () => h(CaseBriefCard, { request: legalCaseBriefRequest }))
-    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal-sidecar', id: 'legal-legal-sidecar', scope: 'application', category: 'knowledge', label: 'legal-sidecar 法源', order: 30 }, () => h(legal-sidecarPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal_sidecar', id: 'legal-legal_sidecar', scope: 'application', category: 'knowledge', label: 'LegalSidecar 法源', order: 30 }, () => h(LegalSidecarPanel))
     ctx.slots.register({ name:'sidebar.pages', key:'legal-authorities', id:'legal-authorities', scope:'application', category:'knowledge', label:'权威引文', order:34 }, props => h(AuthorityPage, { ...props, runtimeRequest }))
   },
 }

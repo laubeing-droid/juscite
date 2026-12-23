@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/baseline-evidence-collection.v1.schema.json",
-  "title": "legal-sidecar official-baseline evidence collection manifest",
+  "$id": "https://legal_sidecar.dev/contracts/baseline-evidence-collection.v1.schema.json",
+  "title": "LegalSidecar official-baseline evidence collection manifest",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version", "collection_id", "registry_sha256", "runs", "record_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.baseline-evidence-collection/v1"},
+    "schema_version": {"const": "legal_sidecar.baseline-evidence-collection/v1"},
     "collection_id": {"type": "string", "minLength": 1, "maxLength": 200},
     "registry_sha256": {"$ref": "#/$defs/sha256"},
     "runs": {

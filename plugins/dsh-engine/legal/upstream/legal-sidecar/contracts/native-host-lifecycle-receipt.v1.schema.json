@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/native-host-lifecycle-receipt.v1.schema.json",
-  "title": "legal-sidecar native Host lifecycle receipt v1",
+  "$id": "https://legal_sidecar.dev/contracts/native-host-lifecycle-receipt.v1.schema.json",
+  "title": "LegalSidecar native Host lifecycle receipt v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -14,7 +14,7 @@
     "raw_log_retained", "claim_eligible", "receipt_sha256"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.native-host-lifecycle-receipt/v1"},
+    "schema_version": {"const": "legal_sidecar.native-host-lifecycle-receipt/v1"},
     "host": {"enum": ["codex", "opencode"]},
     "host_version": {"type": "string", "minLength": 1, "maxLength": 200},
     "event": {
@@ -31,7 +31,7 @@
     "vault_rebound": {"const": true},
     "project_task_rebound": {"const": true},
     "repository_worktree_rebound": {"const": true},
-    "task_continuity_result_schema": {"const": "legal-sidecar.task-continuity-result/v2"},
+    "task_continuity_result_schema": {"const": "legal_sidecar.task-continuity-result/v2"},
     "task_handle_sha256": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
     "project_sha256": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
     "task_lineage_sha256": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},

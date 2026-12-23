@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://legal-sidecar.dev/contracts/product-surface-manifest.v1.schema.json",
-  "title": "legal-sidecar product surface manifest v1",
+  "$id": "https://legal_sidecar.dev/contracts/product-surface-manifest.v1.schema.json",
+  "title": "LegalSidecar product surface manifest v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
     "deprecation_policy"
   ],
   "properties": {
-    "schema_version": {"const": "legal-sidecar.product-surface-manifest/v1"},
+    "schema_version": {"const": "legal_sidecar.product-surface-manifest/v1"},
     "package_version": {"const": "0.12.0"},
     "lifecycle_status": {"const": "source_candidate"},
     "release_ready": {"const": false},
