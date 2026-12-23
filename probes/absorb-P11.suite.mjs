@@ -2114,6 +2114,7 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     return false
   }
   let openFd=null,secondRoot=null,failed=false
+  const priorCasesDb=process.env.JUSCITE_CASES_DB
   try{
     rig=await absorbRig({prefix:'p11w05-',plugins:['cases','workspace'],domain:'workspace',toolOwner:'juscite.bridge.juscite-workspace',extra,keychain,
       assertOutbound:hostname=>{authCalls.push(hostname);if(forbidOutbound)throw Error('offline:出站被阻断')}})
@@ -2751,6 +2752,7 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     console.log('restart persistence + host disable/re-enable + client bundle ok')
   }catch(error){failed=true;throw error}
   finally{
+    if(priorCasesDb===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=priorCasesDb
     try{if(openFd!==null)fs.closeSync(openFd)}catch{}
     try{await rig?.close()}catch{}
     if(!failed){try{fs.rmSync(rig.root,{recursive:true,force:true})}catch{}}

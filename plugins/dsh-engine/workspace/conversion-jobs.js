@@ -251,6 +251,7 @@ export function createConversionJobs({dataDir,batches,authorize}){
       check()
       job.progress=100
       job.status=job.items.every(i=>i.status==='completed')?'completed':outputs.length?'partial':'failed'
+      for(const row of job.items)locks.delete(row.fid)
       persist(job)
     }finally{
       await rm(working,{force:true,recursive:true,maxRetries:3})

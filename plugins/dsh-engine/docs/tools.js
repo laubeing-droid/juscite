@@ -985,15 +985,17 @@ function candidateSkillRoots() {
   roots.push(userRoot)
   const packaged = join(dirname(process.execPath), 'resources', 'skills')
   if (existsSync(packaged)) roots.push(packaged)
-  let dir = dirname(fileURLToPath(import.meta.url))
-  for (let i = 0; i < 8; i++) {
-    const candidate = join(dir, 'packaging', 'out', 'app-dir', 'resources', 'skills')
-    if (existsSync(candidate)) { roots.push(candidate); break }
-    const srcCandidate = join(dir, 'packaging', 'assets-src', 'skills')
-    if (existsSync(srcCandidate)) { roots.push(srcCandidate); break }
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
+  if (process.env.JUSCITE_SKILL_ROOTS === undefined) {
+    let dir = dirname(fileURLToPath(import.meta.url))
+    for (let i = 0; i < 8; i++) {
+      const candidate = join(dir, 'packaging', 'out', 'app-dir', 'resources', 'skills')
+      if (existsSync(candidate)) { roots.push(candidate); break }
+      const srcCandidate = join(dir, 'packaging', 'assets-src', 'skills')
+      if (existsSync(srcCandidate)) { roots.push(srcCandidate); break }
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
   }
   return roots
 }
