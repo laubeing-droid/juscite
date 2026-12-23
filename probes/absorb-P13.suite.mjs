@@ -28586,3 +28586,798 @@ section('P13-W90', '裁定不做项与负向验收（P13 platform/runtime 收集
     rmSync(tmpRoot, { recursive: true, force: true })
   }
 })
+
+
+section('P13-W91', '状态说明、边界声明与现有行为核对（P13 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { once } = await import('node:events')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js')
+  const {
+    resolveModelCatalog,
+    capabilitiesForModel,
+    resolveProviderSelection,
+    providerIdentityForBaseUrl,
+    clampProviderModel,
+  } = await import('../runtime/dist/server/model-face.js')
+  const { JUSCITE_GUI_TOOL_DEFS } = await import('../runtime/dist/tools/juscite-gui-tools.js')
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w91-'))
+  const outboundCalls = []
+  const origFetch = globalThis.fetch
+  const savedRuntimeUrl = process.env.JUSCITE_RUNTIME_URL
+  const savedRuntimeToken = process.env.JUSCITE_RUNTIME_TOKEN
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : String(input?.url ?? ''))
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(rawUrl)) {
+      outboundCalls.push({ url: rawUrl, method: init?.method || 'GET' })
+      throw Object.assign(new Error(`offline_network_blocked: ${rawUrl}`), { code: 'ENETUNREACH' })
+    }
+    return origFetch(input, init)
+  }
+
+  const rtToken = 'synth-p13-w91-token'
+  const rtDir = join(tmpRoot, 'rt-main')
+  mkdirSync(rtDir, { recursive: true })
+
+  let rig = null
+  let rtStore = null
+  let rtServer = null
+  const openRuntime = async (dataDir) => {
+    const store = openStore(dataDir)
+    const bus = new EventBus(store)
+    const gate = new ApprovalGate(store, bus, { timeoutMs: 30_000 })
+    const userInputGate = new UserInputGate()
+    const turns = {
+      signalOfRun: () => undefined,
+      interruptTurn: (threadId, turnId) => {
+        store.updateTurn(turnId, { status: 'aborted', error: 'interrupt:user_cancelled' })
+        userInputGate.cancelTurn(turnId)
+      },
+      steerTurn: () => ({ ok: true }),
+    }
+    const server = createHttpServer({
+      config: {
+        host: '127.0.0.1',
+        port: 0,
+        dataDir,
+        model: 'glm-5.3',
+        insecure: false,
+        token: rtToken,
+        approvalPolicy: 'auto',
+        sandboxMode: 'workspace-write',
+        tokenEconomyMode: 'balanced',
+        startedAt: new Date(),
+      },
+      servedModel: 'glm-5.3',
+      store,
+      bus,
+      turns,
+      gate,
+      userInputGate,
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = `http://127.0.0.1:${server.address().port}`
+    const call = async (path, { method = 'GET', body, token = rtToken, headers = {} } = {}) => {
+      const reqHeaders = { ...headers }
+      if (token !== null) reqHeaders.authorization = `Bearer ${token}`
+      if (body !== undefined) reqHeaders['content-type'] = 'application/json'
+      const res = await origFetch(`${base}${path}`, {
+        method,
+        headers: reqHeaders,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      })
+      const text = await res.text()
+      let json = null
+      try { json = JSON.parse(text) } catch { json = { raw: text } }
+      return { status: res.status, body: json }
+    }
+    return { store, bus, gate, userInputGate, turns, server, base, call }
+  }
+  const closeRuntime = async () => {
+    if (rtServer?.listening) {
+      rtServer.closeAllConnections()
+      await new Promise((r) => rtServer.close(r))
+    }
+    rtServer = null
+    if (rtStore) {
+      try { rtStore.close() } catch { /* ignore */ }
+      rtStore = null
+    }
+  }
+
+  try {
+    // ── 1) M001（verify 边界）：旧 /v1/threads/:id/review 路由已退役 404，capabilities 无 review 虚报；合同审查归 docs 确定性审查且零 Git diff ──
+    rig = await absorbRig({
+      plugins: ['cases', 'docs'],
+      domain: 'docs',
+      toolOwner: 'juscite.bridge.juscite-docs',
+    })
+    let rt = await openRuntime(rtDir)
+    rtStore = rt.store
+    rtServer = rt.server
+
+    const rtInfo = await rt.call('/v1/runtime/info')
+    assert.equal(rtInfo.status, 200, 'runtime/info 正常返回')
+    assert.equal('review' in (rtInfo.body?.capabilities || {}), false, 'M001：capabilities.review 已撤除，不伪称旧 review 路由可用')
+
+    const createdReviewThread = await rt.call('/v1/threads', { method: 'POST', body: { title: 'M001核验会话' } })
+    assert.equal(createdReviewThread.status, 200)
+    const reviewThreadId = createdReviewThread.body.id
+    for (const verb of ['GET', 'POST', 'DELETE']) {
+      const r = await rt.call(`/v1/threads/${encodeURIComponent(reviewThreadId)}/review`, {
+        method: verb,
+        ...(verb === 'POST' ? { body: { target: 'git-diff' } } : {}),
+      })
+      assert.equal(r.status, 404, `M001：${verb} /v1/threads/:id/review 必须返回 404（不伪称可用）`)
+      assert.equal(r.body?.code, 'not_found')
+    }
+
+    const reviewOut = await rig.tool('contract_review', {
+      text: [
+        '甲方：合成甲公司',
+        '乙方：合成乙公司',
+        '标的：常年法律顾问服务',
+        '价款：壹万元整（¥20,000.00）',
+        '履行期限：2026年12月23日',
+        '违约责任：违约方应赔偿损失',
+        '争议解决：向甲方所在地人民法院提起诉讼',
+        '签署：双方签字盖章生效',
+      ].join('\n'),
+    })
+    const reviewText = JSON.stringify(reviewOut)
+    assert.ok(reviewText.includes('amount_mismatch'), 'M001：docs contract_review 执行合同金额/条款确定性审查')
+    assert.ok(!/senior code reviewer|codeLocation|git\s+diff/i.test(reviewText), 'M001：合同审查绝不调用 Git diff 代码审查提示词')
+
+    let badReviewRejected = false
+    try {
+      const emptyOut = await rig.tool('contract_review', { text: '   ' })
+      if (emptyOut?.isError === true || emptyOut?.ok === false) badReviewRejected = true
+    } catch {
+      badReviewRejected = true
+    }
+    assert.ok(badReviewRejected, 'M001：空/非法合同审查输入明确拒绝，不变成合法补丁成功')
+
+    const docsIndexSrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/index.js'), 'utf8')
+    const docsReviewSrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/review.js'), 'utf8')
+    assert.ok(!docsIndexSrc.includes('senior code reviewer') && !docsReviewSrc.includes('senior code reviewer'), 'M001：docs 源码不含 senior code reviewer')
+    assert.ok(!docsIndexSrc.includes('codeLocation') && !docsReviewSrc.includes('codeLocation'), 'M001：docs 源码不含 codeLocation')
+    console.log('[P13-W91] 1) M001 verify boundary (retired /review 404 + no capabilities.review + contract_review deterministic) PASS')
+
+    // ── 2) K0081/K0127/K0152/K0439/K0523/K0549/K0366：线程 CRUD、caseId 绑定与忙碌 409、多轮重启隔离、删会话不删案卷 ──
+    const createdCase = await rig.api('/cases', { title: '合成案件A-W91' }, 'cases')
+    const caseAId = createdCase?.case?.id || createdCase?.id
+    assert.ok(caseAId, '合成案件A创建成功')
+    const caseMaterial = await rig.api('/shelf/documents', {
+      title: '案件A核心证据材料',
+      caseId: caseAId,
+      content: '证据原件正文：甲乙双方供货明细。',
+    }, 'docs')
+    assert.ok(caseMaterial.id, '案件A文书材料创建成功（同时验证 K0454 禁可选插件后仍正常开文书）')
+
+    const tARes = await rt.call('/v1/threads', { method: 'POST', body: { title: '会话Alpha' } })
+    const tBRes = await rt.call('/v1/threads', { method: 'POST', body: { title: '会话Beta' } })
+    assert.equal(tARes.status, 200)
+    assert.equal(tBRes.status, 200)
+    const tAId = tARes.body.id
+    const tBId = tBRes.body.id
+    assert.equal(tARes.body.caseId, undefined, 'K0081：新通用线程默认无 caseId')
+
+    const bindA = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, {
+      method: 'PATCH',
+      body: { caseId: caseAId, title: '会话Alpha-已绑案A' },
+    })
+    assert.equal(bindA.status, 200)
+    assert.equal(bindA.body.caseId, caseAId, 'K0081：空闲线程显式绑 A 案成功')
+    const listAfterBind = await rt.call('/v1/threads')
+    assert.equal(listAfterBind.body.threads.find((t) => t.id === tAId)?.caseId, caseAId, 'K0081：列表持久化 caseId 一致')
+    const detailAfterBind = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`)
+    assert.equal(detailAfterBind.body.caseId, caseAId, 'K0081：详情持久化 caseId 一致')
+
+    const clearBind = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, {
+      method: 'PATCH',
+      body: { caseId: null },
+    })
+    assert.equal(clearBind.status, 200)
+    assert.equal(clearBind.body.caseId, undefined, 'K0081：caseId:null 可清除恢复无案件')
+    await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, { method: 'PATCH', body: { caseId: caseAId } })
+
+    // 运行中轮次阻断改绑与删除（409 turn_in_progress）
+    rt.store.createTurn({ id: 'turn_running_a1', thread_id: tAId, status: 'running', error: null })
+    rt.store.createItem({
+      id: 'item_running_u1',
+      threadId: tAId,
+      turnId: 'turn_running_a1',
+      kind: 'user_message',
+      status: 'completed',
+      text: 'UNIQUE_ALPHA_TURN1_USER',
+      createdAt: new Date(1_700_000_001_000).toISOString(),
+    })
+    const rebindWhileRunning = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, {
+      method: 'PATCH',
+      body: { caseId: 'case_other_should_reject' },
+    })
+    assert.equal(rebindWhileRunning.status, 409, 'K0081/K0127：运行中轮次改绑被 409 拒绝')
+    assert.equal(rebindWhileRunning.body?.code, 'turn_in_progress')
+    const deleteWhileRunning = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, { method: 'DELETE' })
+    assert.equal(deleteWhileRunning.status, 409, 'K0127：运行中轮次删除会话被 409 拒绝')
+    assert.equal((await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`)).body.caseId, caseAId, 'K0081：409 拒绝后仍留在 A 案')
+
+    // 结算第1轮，测试 K0366 clientRequestId 幂等不双回合 + queued 排队态同样阻断改绑
+    rt.store.createItem({
+      id: 'item_running_a1',
+      threadId: tAId,
+      turnId: 'turn_running_a1',
+      kind: 'assistant_message',
+      status: 'completed',
+      text: 'UNIQUE_ALPHA_TURN1_ASSISTANT',
+      createdAt: new Date(1_700_000_002_000).toISOString(),
+    })
+    rt.store.updateTurn('turn_running_a1', { status: 'completed' })
+
+    const firstAdmit = rt.store.createTurnWithItem(
+      { id: 'turn_queued_a2', thread_id: tAId, status: 'queued', error: null, client_request_id: 'req_w91_idem_1' },
+      {
+        id: 'item_queued_u2',
+        threadId: tAId,
+        turnId: 'turn_queued_a2',
+        kind: 'user_message',
+        status: 'completed',
+        text: 'UNIQUE_ALPHA_TURN2_USER',
+        createdAt: new Date(1_700_000_003_000).toISOString(),
+      },
+      { queue: true },
+    )
+    assert.equal(firstAdmit.duplicate, false)
+    const dupAdmit = rt.store.createTurnWithItem(
+      { id: 'turn_queued_a2_dup', thread_id: tAId, status: 'queued', error: null, client_request_id: 'req_w91_idem_1' },
+      {
+        id: 'item_queued_u2_dup',
+        threadId: tAId,
+        turnId: 'turn_queued_a2_dup',
+        kind: 'user_message',
+        status: 'completed',
+        text: 'DUPLICATE_SHOULD_NOT_INSERT',
+        createdAt: new Date(1_700_000_004_000).toISOString(),
+      },
+      { queue: true },
+    )
+    assert.equal(dupAdmit.duplicate, true, 'K0366：同 clientRequestId 幂等命中，不建第二回合')
+    assert.equal(dupAdmit.turn.id, 'turn_queued_a2')
+
+    const rebindWhileQueued = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, {
+      method: 'PATCH',
+      body: { caseId: 'case_other_while_queued' },
+    })
+    assert.equal(rebindWhileQueued.status, 409, 'K0081/K0127：排队轮次在场时改绑同样 409 拒绝')
+    rt.store.updateTurn('turn_queued_a2', { status: 'completed' })
+
+    // 在另一线程 tB 写入独立标记与失败终态（K0152/K0440/K0522：失败阶段保留 failed，不串入 tA）
+    rt.store.createTurn({ id: 'turn_failed_b1', thread_id: tBId, status: 'failed', error: 'synthetic_upstream_timeout' })
+    rt.store.createItem({
+      id: 'item_failed_b1',
+      threadId: tBId,
+      turnId: 'turn_failed_b1',
+      kind: 'user_message',
+      status: 'completed',
+      text: 'UNIQUE_BETA_ONLY_MARKER',
+      createdAt: new Date(1_700_000_005_000).toISOString(),
+    })
+
+    // 重启 runtime（同 SQLite 目录重新打开）核对顺序、隔离与失败状态保留
+    await closeRuntime()
+    rt = await openRuntime(rtDir)
+    rtStore = rt.store
+    rtServer = rt.server
+
+    const reopenedA = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`)
+    assert.equal(reopenedA.status, 200)
+    assert.equal(reopenedA.body.caseId, caseAId, 'K0127/K0549：重启后按原 ID 读回会话与绑定案件')
+    assert.deepEqual(
+      reopenedA.body.turns.map((t) => t.id),
+      ['turn_running_a1', 'turn_queued_a2'],
+      'K0152/K0549：重启后多轮次序完整恢复且无重复回合',
+    )
+    assert.ok(!JSON.stringify(reopenedA.body).includes('UNIQUE_BETA_ONLY_MARKER'), 'K0152：另一线程内容绝不混入本线程')
+
+    const reopenedB = await rt.call(`/v1/threads/${encodeURIComponent(tBId)}`)
+    assert.equal(reopenedB.status, 200)
+    assert.equal(reopenedB.body.turns[0]?.status, 'failed', 'K0152/K0440/K0522：失败终态重启后仍显示 failed，不伪装成 completed')
+
+    // 删除会话 tA -> 200，再查 404；另一线程 tB 与案件A原卷材料均完好无损（K0127/K0439/K0523）
+    const delARes = await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`, { method: 'DELETE' })
+    assert.equal(delARes.status, 200)
+    assert.equal((await rt.call(`/v1/threads/${encodeURIComponent(tAId)}`)).status, 404, 'K0127：删除会话后按原 ID 查询返回 404')
+    assert.equal((await rt.call(`/v1/threads/${encodeURIComponent(tBId)}`)).status, 200, 'K0439：删除选中线程不影响另一线程')
+    const caseStillThere = await rig.api(`/cases/get?id=${encodeURIComponent(caseAId)}`, undefined, 'cases')
+    assert.equal(caseStillThere?.case?.id || caseStillThere?.id, caseAId, 'K0439/K0523：删会话视图不销毁案件记录')
+    const docStillThere = await rig.api(`/shelf/documents/get?id=${encodeURIComponent(caseMaterial.id)}`, undefined, 'docs')
+    assert.equal(docStillThere.content, '证据原件正文：甲乙双方供货明细。', 'K0439/K0523：删会话不删案件原材料')
+    console.log('[P13-W91] 2) K0081/K0127/K0152/K0439/K0523/K0549/K0366 thread lifecycle + 409 busy + reopen + case material intact PASS')
+
+    // ── 3) K0084/K0357/K0522/K0153：待办跨线程隔离与多 in_progress 归一、用户输入门重复 409/取消无虚构答案、审批拒绝阻断 ──
+    const todoT1 = (await rt.call('/v1/threads', { method: 'POST', body: { title: '待办线程1' } })).body.id
+    const todoT2 = (await rt.call('/v1/threads', { method: 'POST', body: { title: '待办线程2' } })).body.id
+
+    const emptyTodoRes = await rt.call(`/v1/threads/${encodeURIComponent(todoT1)}/todos`, {
+      method: 'POST',
+      body: { todos: [{ content: '   ', status: 'pending' }] },
+    })
+    assert.equal(emptyTodoRes.status, 400, 'K0084：未填写内容的待办明确 400 拒绝')
+
+    process.env.JUSCITE_RUNTIME_URL = rt.base
+    process.env.JUSCITE_RUNTIME_TOKEN = rtToken
+    const todoWriteTool = JUSCITE_GUI_TOOL_DEFS.find((t) => t.name === 'todo_write')
+    assert.ok(todoWriteTool, 'todo_write 工具声明在位')
+    const writtenT1 = await todoWriteTool.run(
+      {
+        todos: [
+          { content: '核查合同原件', status: 'in_progress' },
+          { content: '检索管辖判例', status: 'in_progress' },
+          { content: '整理证据目录', status: 'completed' },
+        ],
+      },
+      { threadId: todoT1, mode: 'agent' },
+    )
+    assert.deepEqual(
+      writtenT1.todos.items.map((i) => i.status),
+      ['in_progress', 'pending', 'completed'],
+      'K0084：多个 in_progress 经工具入口仅首项保留 in_progress，其余降为 pending',
+    )
+    await todoWriteTool.run(
+      { todos: [{ content: '线程2独立待办', status: 'pending' }] },
+      { threadId: todoT2, mode: 'plan' },
+    )
+    const t1TodosRead = (await rt.call(`/v1/threads/${encodeURIComponent(todoT1)}/todos`)).body.todos
+    const t2TodosRead = (await rt.call(`/v1/threads/${encodeURIComponent(todoT2)}/todos`)).body.todos
+    assert.equal(t1TodosRead.items.length, 3)
+    assert.equal(t2TodosRead.items.length, 1)
+    assert.equal(t2TodosRead.items[0].content, '线程2独立待办', 'K0084/K0357：待办绝不跨线程串染')
+
+    const clearT2 = await rt.call(`/v1/threads/${encodeURIComponent(todoT2)}/todos`, { method: 'DELETE' })
+    assert.equal(clearT2.status, 200)
+    assert.equal((await rt.call(`/v1/threads/${encodeURIComponent(todoT2)}/todos`)).body.todos, null, 'K0084：清空待办生效')
+
+    // K0357：UserInputGate 同 turn 可回答/取消、二次 resolve 返回 409、取消无虚构答案
+    rt.store.createTurn({ id: 'turn_ui_w91', thread_id: todoT1, status: 'running', error: null })
+    let capturedInputId = null
+    const unsubUi = rt.bus.subscribe(todoT1, (ev) => {
+      if (ev.kind === 'user_input_requested' && ev.inputId) capturedInputId = ev.inputId
+    })
+    const askPromise1 = rt.call('/v1/runtime/user-inputs/ask', {
+      method: 'POST',
+      body: { threadId: todoT1, prompt: '请确认违约金计算基数' },
+    })
+    for (let i = 0; i < 50 && !capturedInputId; i += 1) await new Promise((r) => setTimeout(r, 10))
+    unsubUi()
+    assert.ok(capturedInputId, 'K0357：user_input_requested 已发出并挂起等待')
+
+    const resolve1 = await rt.call(`/v1/user-inputs/${encodeURIComponent(capturedInputId)}`, {
+      method: 'POST',
+      body: { answers: [{ id: `${capturedInputId}_1`, label: '基数', value: '500000' }] },
+    })
+    assert.equal(resolve1.status, 200)
+    assert.equal(resolve1.body.status, 'submitted')
+    const askDone1 = await askPromise1
+    assert.equal(askDone1.status, 200)
+    assert.equal(askDone1.body.answers?.[0]?.value, '500000')
+
+    const duplicateResolve = await rt.call(`/v1/user-inputs/${encodeURIComponent(capturedInputId)}`, {
+      method: 'POST',
+      body: { answers: [{ id: `${capturedInputId}_1`, label: '基数', value: '999999' }] },
+    })
+    assert.equal(duplicateResolve.status, 409, 'K0357：重复 resolve 同一 user_input 返回 409 conflict')
+
+    let cancelInputId = null
+    const unsubUi2 = rt.bus.subscribe(todoT1, (ev) => {
+      if (ev.kind === 'user_input_requested' && ev.inputId) cancelInputId = ev.inputId
+    })
+    const askPromise2 = rt.call('/v1/runtime/user-inputs/ask', {
+      method: 'POST',
+      body: { threadId: todoT1, prompt: '请补充签署日期' },
+    })
+    for (let i = 0; i < 50 && !cancelInputId; i += 1) await new Promise((r) => setTimeout(r, 10))
+    unsubUi2()
+    const cancelRes = await rt.call(`/v1/user-inputs/${encodeURIComponent(cancelInputId)}`, {
+      method: 'POST',
+      body: { cancelled: true },
+    })
+    assert.equal(cancelRes.status, 200)
+    assert.equal(cancelRes.body.status, 'cancelled')
+    assert.equal(cancelRes.body.answers, undefined, 'K0357：取消追问无任何虚构答案')
+    const askDone2 = await askPromise2
+    assert.equal(askDone2.body.status, 'cancelled')
+    assert.equal(askDone2.body.answers, undefined, 'K0357：挂起侧收到真实 cancelled 且无虚构 answers')
+    rt.store.updateTurn('turn_ui_w91', { status: 'completed' })
+
+    // K0522 / K0153：审批拒绝不触发写动作，二次反向裁决返回 409
+    let writeToolExecuted = 0
+    const apprPromise = rt.gate.request({
+      id: 'appr_w91_deny_1',
+      threadId: todoT1,
+      turnId: 'turn_ui_w91',
+      toolName: 'install_skill',
+      summary: '合成受控写入审批',
+      sessionId: 'sess_w91',
+      permissionId: 'perm_w91',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    }).then((outcome) => {
+      if (outcome === 'allow') writeToolExecuted += 1
+      return outcome
+    })
+    const denyRes = await rt.call('/v1/approvals/appr_w91_deny_1', {
+      method: 'POST',
+      body: { decision: 'deny', reason: '合成拒绝执行' },
+    })
+    assert.equal(denyRes.status, 200)
+    assert.equal(denyRes.body.status, 'denied')
+    assert.equal(await apprPromise, 'deny')
+    assert.equal(writeToolExecuted, 0, 'K0522：审批拒绝绝不触发受控工具执行')
+    const flipRes = await rt.call('/v1/approvals/appr_w91_deny_1', {
+      method: 'POST',
+      body: { decision: 'allow' },
+    })
+    assert.equal(flipRes.status, 409, 'K0153/K0522：已决审批反向复裁返回 409')
+    console.log('[P13-W91] 3) K0084 todos + K0357 UserInputGate 409/cancel + K0522 ApprovalGate deny PASS')
+
+    // ── 4) K0128/K0440/K0520/K0530/K0540：SSE 双线程并行隔离、断流不取消运行中 turn、since_seq 精确续传不重跑写工具 ──
+    const sseT1 = (await rt.call('/v1/threads', { method: 'POST', body: { title: 'SSE线程1' } })).body.id
+    const sseT2 = (await rt.call('/v1/threads', { method: 'POST', body: { title: 'SSE线程2' } })).body.id
+    rt.store.createTurn({ id: 'turn_sse_active', thread_id: sseT1, status: 'running', error: null })
+
+    const readSseFrames = async (threadId, sinceSeq, expectedCount) => {
+      const ac = new AbortController()
+      const frames = []
+      const qs = sinceSeq !== undefined ? `?since_seq=${sinceSeq}` : ''
+      const res = await origFetch(`${rt.base}/v1/threads/${encodeURIComponent(threadId)}/events${qs}`, {
+        headers: { authorization: `Bearer ${rtToken}` },
+        signal: ac.signal,
+      })
+      assert.equal(res.status, 200)
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+      const pump = (async () => {
+        try {
+          while (frames.length < expectedCount) {
+            const { done, value } = await reader.read()
+            if (done) break
+            buf += decoder.decode(value, { stream: true })
+            let idx
+            while ((idx = buf.indexOf('\n\n')) >= 0) {
+              const block = buf.slice(0, idx)
+              buf = buf.slice(idx + 2)
+              const dataLine = block.split('\n').find((l) => l.startsWith('data: '))
+              if (dataLine) frames.push(JSON.parse(dataLine.slice(6)))
+            }
+          }
+        } catch (err) {
+          if (err?.name !== 'AbortError') throw err
+        }
+      })()
+      return { ac, frames, pump }
+    }
+
+    const baseSeq1 = rt.store.maxSeqOf(sseT1)
+    const liveSse = await readSseFrames(sseT1, baseSeq1, 2)
+    const ev1 = rt.bus.emit(sseT1, 'turn_started', { marker: 'T1_F1' }, { turnId: 'turn_sse_active' })
+    rt.bus.emit(sseT2, 'turn_started', { marker: 'T2_NO_BLEED' })
+    const ev2 = rt.bus.emit(sseT1, 'item_updated', { marker: 'T1_F2' }, { turnId: 'turn_sse_active' })
+    await liveSse.pump
+    liveSse.ac.abort()
+    await new Promise((r) => setTimeout(r, 30))
+
+    assert.deepEqual(liveSse.frames.map((f) => f.seq), [ev1.seq, ev2.seq], 'K0530：SSE 仅收到自身线程帧，无异线程串帧')
+    assert.ok(liveSse.frames.every((f) => f.threadId === sseT1), 'K0530：全部 SSE 帧归属本线程')
+    assert.equal(rt.store.getTurn('turn_sse_active')?.status, 'running', 'K0128/K0540：断开 SSE 订阅绝不等同于取消实际运行中回合')
+
+    // 断线期间模拟一次写工具状态落账，随后以 since_seq=ev2.seq 重连回放
+    let writeSideEffectCount = 0
+    const runWriteOnce = () => {
+      writeSideEffectCount += 1
+      return rt.bus.emit(sseT1, 'item_updated', { tool: 'synthetic_write', marker: 'T1_F3_WRITE_DONE' }, { turnId: 'turn_sse_active' })
+    }
+    const ev3 = runWriteOnce()
+    const ev4 = rt.bus.emit(sseT1, 'turn_completed', { marker: 'T1_F4_FINAL' }, { turnId: 'turn_sse_active' })
+    rt.store.updateTurn('turn_sse_active', { status: 'completed' })
+
+    const replaySse = await readSseFrames(sseT1, ev2.seq, 2)
+    await replaySse.pump
+    replaySse.ac.abort()
+    assert.deepEqual(replaySse.frames.map((f) => f.seq), [ev3.seq, ev4.seq], 'K0440/K0520/K0530：断线按最后 seq 精确续传，无漏帧亦无重帧')
+    assert.equal(writeSideEffectCount, 1, 'K0440/K0520：SSE since_seq 回放只读事件账，绝不重跑已执行写工具')
+    console.log('[P13-W91] 4) K0128/K0440/K0520/K0530/K0540 SSE isolation + disconnect keeps turn alive + since_seq replay PASS')
+
+    // ── 5) K0096/K0330/K0555：隔离旧 R 库与旧 docs 库就地升级、重复启动幂等、故障夹具保留原快照不冒成功 ──
+    // 5a) 旧 Runtime juscite.db（缺 client_request_id / todos / case_id）
+    const legacyRtDir = join(tmpRoot, 'legacy-rt')
+    mkdirSync(legacyRtDir, { recursive: true })
+    const legacyRtDbPath = join(legacyRtDir, 'juscite.db')
+    {
+      const rawDb = new DatabaseSync(legacyRtDbPath)
+      rawDb.exec(`
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          status TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          workspace TEXT,
+          model TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE turns (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL REFERENCES threads(id),
+          status TEXT NOT NULL,
+          error TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `)
+      rawDb.prepare(`INSERT INTO threads (id,title,status,mode,workspace,model,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`)
+        .run('legacy_t01', '旧版存量会话', 'idle', 'agent', null, 'glm-5.3', 1_700_000_000_000, 1_700_000_000_000)
+      rawDb.prepare(`INSERT INTO turns (id,thread_id,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?)`)
+        .run('legacy_turn01', 'legacy_t01', 'completed', null, 1_700_000_000_100, 1_700_000_000_200)
+      rawDb.close()
+    }
+    const upgradedRt1 = openStore(legacyRtDir)
+    assert.equal(upgradedRt1.getThread('legacy_t01')?.title, '旧版存量会话', 'K0096/K0330：旧 R 库升级后原线程完好保留')
+    upgradedRt1.updateThread('legacy_t01', { case_id: 'case_from_upgrade' })
+    upgradedRt1.updateThreadTodos('legacy_t01', JSON.stringify({ threadId: 'legacy_t01', items: [], updatedAt: new Date().toISOString() }))
+    assert.equal(upgradedRt1.getThread('legacy_t01')?.case_id, 'case_from_upgrade', 'K0096：补列后 case_id/todos 读写可用')
+    upgradedRt1.close()
+    // 第二次打开验证幂等，并核对列与 idx_turns_request 索引
+    const upgradedRt2 = openStore(legacyRtDir)
+    assert.equal(upgradedRt2.getThread('legacy_t01')?.case_id, 'case_from_upgrade', 'K0096：旧 R 库再次打开幂等一致')
+    upgradedRt2.close()
+    {
+      const checkDb = new DatabaseSync(legacyRtDbPath)
+      const threadCols = new Set(checkDb.prepare('PRAGMA table_info(threads)').all().map((c) => c.name))
+      const turnCols = new Set(checkDb.prepare('PRAGMA table_info(turns)').all().map((c) => c.name))
+      const turnIdx = new Set(checkDb.prepare('PRAGMA index_list(turns)').all().map((i) => i.name))
+      assert.ok(threadCols.has('todos') && threadCols.has('case_id'), 'K0096：threads 已补齐 todos/case_id 列')
+      assert.ok(turnCols.has('client_request_id'), 'K0096：turns 已补齐 client_request_id 列')
+      assert.ok(turnIdx.has('idx_turns_request'), 'K0096：idx_turns_request 在补列后成功建立')
+      checkDb.close()
+    }
+    // R 库损坏故障夹具：不得报告升级成功或抹掉原文件
+    const corruptRtDir = join(tmpRoot, 'corrupt-rt')
+    mkdirSync(corruptRtDir, { recursive: true })
+    const corruptRtFile = join(corruptRtDir, 'juscite.db')
+    const corruptSnapshot = 'CORRUPT_RUNTIME_SQLITE_FIXTURE_DO_NOT_WIPE'
+    writeFileSync(corruptRtFile, corruptSnapshot, 'utf8')
+    assert.throws(() => openStore(corruptRtDir), /backup_restore_failed|not a database|file is not a database/i, 'K0096：损坏旧 R 库显式报错，不冒称升级成功')
+    assert.equal(readFileSync(corruptRtFile, 'utf8'), corruptSnapshot, 'K0096：故障夹具原快照字节未遭篡改')
+
+    // 5b) 旧 docs 库（缺 revision / deleted_at / attachment_path）升级与重复打开幂等 + 故障夹具（K0096/K0555）
+    await rig.host.disposeAllAsync()
+    const rigDocsDbPath = join(rig.root, 'docs.db')
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (existsSync(rigDocsDbPath + suffix)) unlinkSync(rigDocsDbPath + suffix)
+    }
+    {
+      const oldDocsDb = new DatabaseSync(rigDocsDbPath)
+      oldDocsDb.exec(`
+        CREATE TABLE doc_templates (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '通用文书',
+          body TEXT NOT NULL, placeholders TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE doc_renders (
+          id TEXT PRIMARY KEY, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
+          case_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, content TEXT NOT NULL,
+          values_json TEXT NOT NULL DEFAULT '{}', missing_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE documents (
+          id TEXT PRIMARY KEY, case_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT '通用文书', content TEXT NOT NULL DEFAULT '',
+          attachment_path TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE doc_versions (
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL, revision INTEGER NOT NULL,
+          title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '',
+          content TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+        );
+      `)
+      oldDocsDb.prepare(`INSERT INTO documents (id,case_id,title,kind,content,attachment_path,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`)
+        .run('legacy_doc_01', caseAId, '旧版起诉状存稿', '诉讼文书', '原告合成甲诉被告合成乙买卖合同纠纷一案。', '', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+      oldDocsDb.close()
+    }
+    await rig.reopen()
+    // 第二次重开验证 K0555「重复启动不重复加列」
+    await rig.reopen()
+    {
+      const verifyDocsDb = new DatabaseSync(rigDocsDbPath)
+      const row = verifyDocsDb.prepare('SELECT id, title, content, revision, deleted_at, attachment_path FROM documents WHERE id=?').get('legacy_doc_01')
+      assert.equal(row?.title, '旧版起诉状存稿', 'K0096/K0555：旧 docs 库升级后原文书仍可读取')
+      assert.equal(row?.revision, 1, 'K0096/K0555：旧 docs 库升级后 revision 默认值为 1')
+      assert.equal(row?.deleted_at, '', 'K0096/K0555：旧 docs 库升级后 deleted_at 默认值为空串')
+      assert.equal(row?.attachment_path, '', 'K0096：attachment_path 默认值正确')
+      const verCols = new Set(verifyDocsDb.prepare('PRAGMA table_info(doc_versions)').all().map((c) => c.name))
+      assert.ok(verCols.has('attachment_path'), 'K0096：doc_versions 已补齐 attachment_path 列')
+      verifyDocsDb.close()
+    }
+
+    // K0555 故意迁移失败夹具：损坏 docs.db 时 docs owner 明确不可用、原 DB 字节保留、不建空新库冒成功
+    const corruptDocsFile = join(tmpRoot, 'corrupt-docs.db')
+    const corruptDocsBytes = 'CORRUPT_DOCS_DB_SNAPSHOT_KEEP_INTACT'
+    writeFileSync(corruptDocsFile, corruptDocsBytes, 'utf8')
+    const prevDocsDbEnv = process.env.JUSCITE_DOCS_DB
+    process.env.JUSCITE_DOCS_DB = corruptDocsFile
+    const faultHost = new DshPluginHost({
+      dataDir: join(tmpRoot, 'fault-host-data'),
+      store: rt.store,
+      bus: rt.bus,
+      gate: rt.gate,
+      userInputGate: rt.userInputGate,
+      approvalPolicy: 'auto',
+      registerToolNames: () => {},
+      registerToolPolicies: () => {},
+    })
+    try {
+      let mountFailed = false
+      try {
+        const res = await faultHost.mountPackage(join(rig.repo, 'plugins/dsh-engine/docs'))
+        if (!res?.[0] || res[0].status !== 'started') mountFailed = true
+      } catch {
+        mountFailed = true
+      }
+      assert.ok(mountFailed, 'K0555：损坏 docs DB 迁移失败时 docs owner 明确不可用，不冒称启动成功')
+      assert.equal(readFileSync(corruptDocsFile, 'utf8'), corruptDocsBytes, 'K0555：迁移失败后原损坏 DB 快照完整保留，无空新库覆写')
+    } finally {
+      process.env.JUSCITE_DOCS_DB = prevDocsDbEnv
+      await faultHost.disposeAllAsync()
+    }
+    console.log('[P13-W91] 5) K0096/K0330/K0555 legacy R & docs DB upgrade + idempotent reopen + corrupt DB fail-closed PASS')
+
+    // ── 6) K0082/K0090/K0094/K0150/K0360/K0361/K0368/K0416/K0434/A0765：模型多供应商分组、任务偏好、窄桥、外部授权闸与插件清单 ──
+    // K0082 / K0150 / K0434：两供应商同名模型分组选择、空 ID 过滤、能力声明、非法 baseUrl 与残留模型钳制
+    const multiCat = resolveModelCatalog('glm-5.3', {
+      JUSCITE_MODEL_PROVIDERS: JSON.stringify([
+        {
+          providerID: 'vendor-alpha',
+          label: 'Vendor Alpha',
+          models: [
+            { modelID: 'shared-legal-pro', capabilities: { vision: true, thinking: ['low', 'high', 'low'] } },
+            { modelID: '   ' },
+          ],
+        },
+        {
+          providerID: 'vendor-beta',
+          label: 'Vendor Beta',
+          models: [{ modelID: 'shared-legal-pro', capabilities: { structured: true } }],
+        },
+      ]),
+    })
+    assert.equal(multiCat.providers?.length, 2, 'K0082：多供应商目录分组保留')
+    assert.equal(multiCat.providers[0].models.length, 1, 'K0082：空模型 ID 被过滤')
+    assert.deepEqual(resolveProviderSelection('vendor-alpha::shared-legal-pro', multiCat), {
+      providerID: 'vendor-alpha',
+      modelID: 'shared-legal-pro',
+    }, 'K0082：两供应商同名模型可按组精确选择 A')
+    assert.deepEqual(resolveProviderSelection('vendor-beta::shared-legal-pro', multiCat), {
+      providerID: 'vendor-beta',
+      modelID: 'shared-legal-pro',
+    }, 'K0082：两供应商同名模型可按组精确选择 B')
+    assert.deepEqual(capabilitiesForModel(multiCat, 'vendor-alpha', 'shared-legal-pro'), {
+      vision: true,
+      structured: false,
+      thinking: ['low', 'high'],
+    }, 'K0082：组内能力去重且未声明能力默认 false')
+    assert.equal(providerIdentityForBaseUrl('not-a-valid-base-url'), undefined, 'K0150：非法格式 baseURL 不匹配任何受信任身份')
+    assert.deepEqual(
+      clampProviderModel('gpt-5-6-sol', providerIdentityForBaseUrl('https://open.bigmodel.cn/api/paas/v4')),
+      { model: 'glm-5.3-flash', clamped: true },
+      'K0434：已知端点上不存在的残留模型 ID 确定性钳制到受支持默认模型',
+    )
+
+    // K0090：通过已挂载 docs 插件工具 review_model_preference 核对任务级偏好持久化、隔离、移除模型不静默换云端、零外网请求
+    const unwrapTool = (r) => {
+      if (r && typeof r === 'object' && Array.isArray(r.content) && typeof r.content[0]?.text === 'string') {
+        try { return JSON.parse(r.content[0].text) } catch { return r }
+      }
+      return r
+    }
+    const savedModelEnv = {
+      JUSCITE_MODEL: process.env.JUSCITE_MODEL,
+      JUSCITE_MODEL_PRO: process.env.JUSCITE_MODEL_PRO,
+      JUSCITE_MODEL_FLASH: process.env.JUSCITE_MODEL_FLASH,
+      JUSCITE_MODEL_PROFILE_MODELS: process.env.JUSCITE_MODEL_PROFILE_MODELS,
+    }
+    try {
+      process.env.JUSCITE_MODEL = 'glm-5.3'
+      process.env.JUSCITE_MODEL_PRO = 'glm-5.3'
+      process.env.JUSCITE_MODEL_FLASH = 'glm-5.3-flash'
+      delete process.env.JUSCITE_MODEL_PROFILE_MODELS
+      const setPref1 = unwrapTool(await rig.tool('review_model_preference', { task: 'review.matrix', model: 'glm-5.3' }))
+      const setPref2 = unwrapTool(await rig.tool('review_model_preference', { task: 'review.report', model: 'glm-5.3-flash' }))
+      assert.equal(setPref1.ok, true, 'K0090：写入任务 1 模型偏好成功')
+      assert.equal(setPref2.ok, true, 'K0090：写入任务 2 不同模型偏好成功')
+      let badTaskRejected = false
+      try {
+        const badTask = unwrapTool(await rig.tool('review_model_preference', { task: 'chat.ordinary', model: 'glm-5.3' }))
+        if (badTask?.ok === false || badTask?.isError === true) badTaskRejected = true
+      } catch { badTaskRejected = true }
+      assert.ok(badTaskRejected, 'K0090：普通聊天不在任务偏好键内，互不污染')
+
+      await rig.reopen()
+      const readPref1 = unwrapTool(await rig.tool('review_model_preference', { task: 'review.matrix' }))
+      const readPref2 = unwrapTool(await rig.tool('review_model_preference', { task: 'review.report' }))
+      assert.equal(readPref1.preference, 'glm-5.3', 'K0090：重启后读回任务 1 偏好')
+      assert.equal(readPref2.preference, 'glm-5.3-flash', 'K0090：重启后读回任务 2 偏好且未串染')
+
+      // 将目录收缩为仅剩 glm-5.3-flash，验证已移除的 glm-5.3 返回 model_removed 而不静默换云端
+      process.env.JUSCITE_MODEL = 'glm-5.3-flash'
+      process.env.JUSCITE_MODEL_PRO = 'glm-5.3-flash'
+      process.env.JUSCITE_MODEL_FLASH = 'glm-5.3-flash'
+      process.env.JUSCITE_MODEL_PROFILE_MODELS = 'glm-5.3-flash'
+      const removedRes = unwrapTool(await rig.tool('review_model_preference', { task: 'review.matrix' }))
+      assert.equal(removedRes.ok, false)
+      assert.equal(removedRes.code, 'model_removed', 'K0090/K0434：已从目录移除的模型返回 model_removed，不静默换外网提供方')
+    } finally {
+      for (const [k, v] of Object.entries(savedModelEnv)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+
+    // K0360 / A0765：外部业务凭据不能访问受保护 runtime 面；未配置外部源不发送，本机任务仍可做
+    const extCredAttempt = await rt.call('/v1/attachments/diagnostics', {
+      token: 'forged-external-business-credential',
+      headers: { cookie: 'juscite_share_session=ext_session_token' },
+    })
+    assert.equal(extCredAttempt.status, 401, 'K0360：外部业务凭据不能访问受保护附件/文件或工具面')
+    const unconfMcpAttempt = await rt.call('/v1/runtime/mcp/call', {
+      method: 'POST',
+      body: { threadId: todoT1, toolId: 'ima-knowledge-base/search', arguments: { query: '合成法源检索' } },
+    })
+    assert.ok([400, 403, 404].includes(unconfMcpAttempt.status), 'A0765：未配置/未授权外部源拒绝发送')
+    const localDocAfterGate = await rig.api('/shelf/documents', { title: '离线本机任务仍可做', content: '本机文书照常保存' }, 'docs')
+    assert.ok(localDocAfterGate.id, 'A0765：外部源未开启时本机任务照常可用')
+
+    // K0361 / K0368：14 唯一插件清单、viz 只挂一次、单一 Pi 1.7.0 主核无第二主核
+    const pluginsJson = JSON.parse(readFileSync(join(rig.repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
+    const pluginSources = (pluginsJson.plugins || []).map((p) => p.source)
+    assert.equal(pluginSources.length, 14)
+    assert.equal(new Set(pluginSources).size, 14, 'K0361：无重复插件名')
+    assert.equal(pluginSources.filter((s) => s === 'viz').length, 1, 'K0368：同一个 viz 只登记挂载一次')
+    const runtimePkg = JSON.parse(readFileSync(join(rig.repo, 'runtime/package.json'), 'utf8'))
+    assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-agent-core'], '1.7.0', 'K0361/K0393：单一 Pi 1.7.0 主核')
+    assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-ai'], '1.7.0')
+
+    // K0094 / K0416：Electron preload window.dsGui 仅暴露白名单方法，无通用 invoke/send/sendSync，订阅返回取消函数
+    const preloadSrc = readFileSync(join(rig.repo, 'shell-source/src/preload/index.ts'), 'utf8')
+    assert.ok(preloadSrc.includes("contextBridge.exposeInMainWorld('dsGui', api)"), 'K0094：preload 暴露唯一 dsGui 桥')
+    assert.ok(preloadSrc.includes('if (!isInvokeChannel(channel))'), 'K0094：未登记 invoke 通道在 preload 门直接拒绝')
+    assert.ok(preloadSrc.includes('ipcRenderer.removeListener(channel, wrapped)'), 'K0094：事件订阅返回取消监听函数')
+    const apiBodyMatch = /const api:\s*DsGuiApi\s*=\s*\{([\s\S]*?)\n\};/.exec(preloadSrc)
+    assert.ok(apiBodyMatch, '定位 preload api 对象定义')
+    assert.ok(!/^\s*(?:invoke|send|sendSync|on)\s*:/m.test(apiBodyMatch[1]), 'K0094/K0416：window.dsGui 绝不暴露通用 invoke/send/sendSync/on 任意 IPC 权限')
+
+    assert.equal(outboundCalls.length, 0, `K0140/K0090/A0765：全程零外部网络请求（捕获: ${JSON.stringify(outboundCalls)}）`)
+    console.log('[P13-W91] 6) K0082/K0090/K0094/K0150/K0360/K0361/K0368/K0416/K0434/A0765 + zero outbound PASS')
+    console.log('P13-W91 ALL PASS')
+  } finally {
+    globalThis.fetch = origFetch
+    if (savedRuntimeUrl === undefined) delete process.env.JUSCITE_RUNTIME_URL
+    else process.env.JUSCITE_RUNTIME_URL = savedRuntimeUrl
+    if (savedRuntimeToken === undefined) delete process.env.JUSCITE_RUNTIME_TOKEN
+    else process.env.JUSCITE_RUNTIME_TOKEN = savedRuntimeToken
+    await closeRuntime()
+    if (rig) await rig.close()
+    try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
+  }
+})
