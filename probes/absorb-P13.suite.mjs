@@ -10896,7 +10896,7 @@ section('P13-W04','浏览器同页观察、图片与变更、口述生命周期�
      window.captured=[];window.draft='原稿';window.sent=0
      window.listen=id=>root.render(<SlotOutlet slot="conversation.input.activity" ownerProps={{threadId:id,onSend:()=>window.sent++,inputActions:{captureInsertion:()=>window.draft,insertText:(text,span)=>{if(window.draft!==span)return false;window.draft+=text;return true}}}}/>)
      Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],addEventListener:()=>{},getUserMedia:async()=>{
-       const ctx=new AudioContext();const sink=ctx.createMediaStreamDestination();const tone=ctx.createOscillator()
+       const ctx=new AudioContext();window.__x04AudioCtx=ctx;const sink=ctx.createMediaStreamDestination();const tone=ctx.createOscillator()
        tone.connect(sink);tone.start()
        const track=sink.stream.getAudioTracks()[0];window.captured.push(track);return sink.stream
      }}})
@@ -10974,7 +10974,7 @@ section('P13-W04','浏览器同页观察、图片与变更、口述生命周期�
      assert.equal(await page.evaluate(()=>window.captured.at(-1).readyState),'ended')
      assert.equal(await page.evaluate(()=>window.draft),'原稿')
      await start.click();await finish.waitFor()
-     await page.waitForTimeout(600);await finish.click()
+     await page.waitForFunction(()=>window.__x04AudioCtx&&window.__x04AudioCtx.currentTime>=0.45);await finish.click()
      await page.waitForFunction(()=>window.draft==='原稿合成转写')
      assert.equal(await page.evaluate(()=>window.sent),0)
      assert.equal(seen,1)
@@ -16028,7 +16028,6 @@ section('P13-W110', '提供商凭据与模型目录显示、MCP 预设暴露显�
 
     // ── 9) 设置页四态徽标 + 来源小字 + 暴露方式（合成 TSX 渲染；四态徽标在候选 UI 探针核对一遍）──
     const React = shellRequire('react');
-    const { createRoot } = shellRequire('react-dom/client');
     const { JSDOM } = createRequire(import.meta.url)('jsdom');
     const dom = new JSDOM('<div id="root"></div>', { url: 'http://mcp-p13w110.invalid/', pretendToBeVisual: true });
     const savedGlobals = new Map(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -16037,6 +16036,7 @@ section('P13-W110', '提供商凭据与模型目录显示、MCP 预设暴露显�
       document: { value: dom.window.document, configurable: true },
       IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
     });
+    const { createRoot } = shellRequire('react-dom/client');
     try {
       const dir = join(shellRoot, 'src/renderer/src/components');
       const build = contents => {
@@ -16301,6 +16301,7 @@ section('P13-W153', '矩阵模型链增量：SDK 瞬时重试与 rawStopReason�
       let script = [];
       globalThis.fetch = async (input, init) => {
         const url = input instanceof Request ? input.url : String(input);
+        if (!url.startsWith('https://synthetic-p13.invalid/')) return nativeFetch(input, init);
         fetchLog.push({ url, redirect: init?.redirect, method: init?.method });
         const next = script.shift();
         if (!next) throw new Error('unexpected fetch attempt');
@@ -17111,6 +17112,7 @@ section('P13-W153', '矩阵模型链增量：SDK 瞬时重试与 rawStopReason�
           const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
           setter.call(prefInput, 'synthetic-C');
           prefInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+          prefInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
         });
         const saveReport = dom.window.document.querySelector('[data-matrix-pref-save="review.report"]');
         await act(async () => { saveReport.click(); await tick(30); });

@@ -18,8 +18,8 @@
  *    absolute form are the same scope;
  *  - on-disk layout {rootDir}/{id}.bin + {id}.json + files/{id}/{safe name}.
  */
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import type {
@@ -75,9 +75,59 @@ export interface ResolveScope {
 }
 
 export class FileAttachmentStore {
+  private readonly writeLocks = new Map<string, Promise<void>>();
+
   constructor(
     private options: { rootDir: string; config: AttachmentStoreConfig; nowIso?: () => string },
   ) {}
+
+  /** Serialize concurrent mutations for the same content-addressed id so
+   * parallel idempotent uploads never truncate or race each other's files. */
+  private async withIdLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeLocks.get(id) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((r) => { release = r; });
+    const chain = prev.then(() => next);
+    this.writeLocks.set(id, chain);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.writeLocks.get(id) === chain) {
+        this.writeLocks.delete(id);
+      }
+    }
+  }
+
+  /** Atomic write via same-dir temp file + rename (with bounded Windows
+   * EPERM/EBUSY retry) so concurrent readers never observe a truncated file. */
+  private async writeFileAtomic(targetPath: string, data: Buffer | string, encoding?: BufferEncoding): Promise<void> {
+    const tmpPath = `${targetPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      if (typeof data === 'string') {
+        await writeFile(tmpPath, data, encoding ?? 'utf8');
+      } else {
+        await writeFile(tmpPath, data);
+      }
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await rename(tmpPath, targetPath);
+          return;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 8) {
+            await new Promise((r) => setTimeout(r, 5 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
+    } catch (err) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
 
   /** Managed root (path-guard base + capability face). */
   get rootDir(): string {
@@ -102,40 +152,42 @@ export class FileAttachmentStore {
     if (input.textFallback) validateTextFallback(input.textFallback, this.options.config);
     const hash = createHash('sha256').update(input.data).digest('hex');
     const id = `att_${hash.slice(0, 24)}`;
-    const contentPath = this.contentPath(id);
-    const metadataPath = this.metadataPath(id);
-    const now = this.options.nowIso?.() ?? new Date().toISOString();
-    const existing = await this.get(id);
-    if (existing) {
-      const next: AttachmentMetadata = {
-        ...mergeScope(existing, input),
+    return this.withIdLock(id, async () => {
+      const contentPath = this.contentPath(id);
+      const metadataPath = this.metadataPath(id);
+      const now = this.options.nowIso?.() ?? new Date().toISOString();
+      const existing = await this.get(id);
+      if (existing) {
+        const next: AttachmentMetadata = {
+          ...mergeScope(existing, input),
+          ...(input.textFallback ? { textFallback: input.textFallback } : {}),
+          updatedAt: now,
+        };
+        await this.writeFileAtomic(contentPath, input.data);
+        await this.writeNamedContentFile(next, input.data);
+        await this.writeFileAtomic(metadataPath, JSON.stringify(next, null, 2), 'utf8');
+        return next;
+      }
+      const metadata: AttachmentMetadata = {
+        id,
+        name: input.name,
+        mimeType,
+        byteSize: input.data.byteLength,
+        hash,
+        ...(image?.width ? { width: image.width } : {}),
+        ...(image?.height ? { height: image.height } : {}),
         ...(input.textFallback ? { textFallback: input.textFallback } : {}),
+        threadIds: [],
+        workspaces: [],
+        createdAt: now,
         updatedAt: now,
       };
-      await writeFile(contentPath, input.data);
-      await this.writeNamedContentFile(next, input.data);
-      await writeFile(metadataPath, JSON.stringify(next, null, 2), 'utf8');
-      return next;
-    }
-    const metadata: AttachmentMetadata = {
-      id,
-      name: input.name,
-      mimeType,
-      byteSize: input.data.byteLength,
-      hash,
-      ...(image?.width ? { width: image.width } : {}),
-      ...(image?.height ? { height: image.height } : {}),
-      ...(input.textFallback ? { textFallback: input.textFallback } : {}),
-      threadIds: [],
-      workspaces: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    const merged = mergeScope(metadata, input);
-    await writeFile(contentPath, input.data);
-    await this.writeNamedContentFile(merged, input.data);
-    await writeFile(metadataPath, JSON.stringify(merged, null, 2), 'utf8');
-    return merged;
+      const merged = mergeScope(metadata, input);
+      await this.writeFileAtomic(contentPath, input.data);
+      await this.writeNamedContentFile(merged, input.data);
+      await this.writeFileAtomic(metadataPath, JSON.stringify(merged, null, 2), 'utf8');
+      return merged;
+    });
   }
 
   /** Metadata-only read; invalid ids and corrupt/missing records answer null
@@ -143,25 +195,40 @@ export class FileAttachmentStore {
   async get(id: string): Promise<AttachmentMetadata | null> {
     try {
       validateAttachmentId(id);
-      return JSON.parse(await readFile(this.metadataPath(id), 'utf8')) as AttachmentMetadata;
     } catch {
       return null;
     }
+    const metaPath = this.metadataPath(id);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        return JSON.parse(await readFile(metaPath, 'utf8')) as AttachmentMetadata;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+          await new Promise((r) => setTimeout(r, 5 * (attempt + 1)));
+          continue;
+        }
+        return null;
+      }
+    }
+    return null;
   }
 
   /** #165 S4.1 ①：无主临时件清理标记（接纳失败/重复请求的 inline 上传孤儿）。
    * 内容寻址存储（id=内容哈希，跨线程共享）**不物理删除**——软标 orphanedAt
    * 入元数据，diagnostics 面可报告；后续没有任何回合引用时按运维面回收。 */
   async discard(id: string): Promise<void> {
-    const metadata = await this.get(id);
-    if (!metadata) return;
-    if ((metadata as AttachmentMetadata & { orphanedAt?: string }).orphanedAt) {
+    await this.withIdLock(id, async () => {
+      const metadata = await this.get(id);
+      if (!metadata) return;
+      if ((metadata as AttachmentMetadata & { orphanedAt?: string }).orphanedAt) {
+        await rm(this.contentPath(id) + '.text-v1', { force: true });
+        return;
+      }
+      const next = { ...metadata, orphanedAt: this.options.nowIso?.() ?? new Date().toISOString() } as AttachmentMetadata;
+      await this.writeFileAtomic(this.metadataPath(id), JSON.stringify(next, null, 2), 'utf8');
       await rm(this.contentPath(id) + '.text-v1', { force: true });
-      return;
-    }
-    const next = { ...metadata, orphanedAt: this.options.nowIso?.() ?? new Date().toISOString() } as AttachmentMetadata;
-    await writeFile(this.metadataPath(id), JSON.stringify(next, null, 2), 'utf8');
-    await rm(this.contentPath(id) + '.text-v1', { force: true });
+    });
   }
 
   /** Content read under scope authorization (original resolveContent). */
@@ -220,7 +287,7 @@ export class FileAttachmentStore {
   async writeNamedContentFile(metadata: AttachmentMetadata, data: Buffer): Promise<string> {
     const path = this.namedContentPath(metadata);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, data);
+    await this.writeFileAtomic(path, data);
     return path;
   }
 
