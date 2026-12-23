@@ -9908,3 +9908,314 @@ section('P06-W53', '会话导出 docx/pdf、回答校验三件套与客户端界
     await rig.close()
   }
 })
+
+section('P06-W90', '状态说明、边界声明与现有行为核对（P06 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash, generateKeyPairSync, sign: cryptoSign } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { deflateRawSync } = await import('node:zlib')
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { Router } = await import('../runtime/dist/server/router.js')
+  const { mountLawLibraryModule, verifyLegalManifest } = await import('../runtime/dist/modules/law-library.js')
+
+  const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+  const b64url = (buf) => Buffer.from(buf).toString('base64').replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  const zipMember = (name, bytes) => {
+    const deflated = deflateRawSync(bytes)
+    const nameBytes = Buffer.from(name, 'utf8')
+    const header = Buffer.alloc(30)
+    header.writeUInt32LE(0x04034b50, 0)
+    header.writeUInt16LE(20, 4)
+    header.writeUInt16LE(0, 6)
+    header.writeUInt16LE(8, 8)
+    header.writeUInt16LE(0, 10)
+    header.writeUInt32LE(0, 14)
+    header.writeUInt32LE(deflated.length, 18)
+    header.writeUInt32LE(bytes.length, 22)
+    header.writeUInt16LE(nameBytes.length, 26)
+    header.writeUInt16LE(0, 28)
+    return Buffer.concat([header, nameBytes, deflated])
+  }
+
+  const box = mkdtempSync(join(tmpdir(), 'p06-w90-'))
+  const rig = await absorbRig({ plugins: ['knowledge'] })
+  let lawHttp = null
+  let opsHttp = null
+  const handlesToClose = []
+  try {
+    // ── 0) Negative check: no second channel SQLite differential law-library or applyLegalDelta introduced ──
+    const repo = process.env.JUSCITE_BUILD_REPO || rig.repo
+    const lawLibSrc = readFileSync(join(repo, 'runtime/src/modules/law-library.ts'), 'utf8')
+    assert.ok(!lawLibSrc.includes('function applyLegalDelta'), '不搬第二套 SQLite 64KiB 块差分实现')
+    assert.ok(lawLibSrc.includes('verifyLegalManifest') && lawLibSrc.includes('installUpdateLccc'), '直接复用现 law-library 签名清单与 CSV 全包续传切换链')
+
+    // ── 1) A0310 (1): 合成当前实际 CSV 资料包：断流续传、空间不足、安装异常/切换失败仍保旧可查库 ──
+    const lawDir = join(box, 'law-csv')
+    const oldMirror = join(lawDir, 'old-mirror')
+    mkdirSync(oldMirror, { recursive: true })
+    writeFileSync(join(oldMirror, 'legal_documents.csv'), 'WJBS,DE_01001,BT,ZDJGMC,GBRQ,SXX,DE_01018\nOLD-001,OLD-001,旧版合同通则编,全国人大,20200528,01,01\n')
+    writeFileSync(join(oldMirror, 'legal_contents.csv'), 'DE_01001,DE_02001\nOLD-001,第一条 旧版条文内容\n')
+    writeFileSync(join(oldMirror, 'legal_relations.csv'), 'DE_03001,DE_03002\n')
+    writeFileSync(join(oldMirror, 'legal_sources.csv'), 'SOURCE_ID,SOURCE_NAME\nsrc_old,合成旧源\n')
+    writeFileSync(join(oldMirror, 'SHA256SUMS'), Array.from({ length: 4 }, (_, i) => `${String(i).repeat(64)}  f${i}`).join('\n') + '\n')
+
+    const csvDocsNew = 'WJBS,DE_01001,BT,ZDJGMC,GBRQ,SXX,DE_01018\nNEW-101,NEW-101,新版民法典总则,全国人大,20210101,01,01\nNEW-102,NEW-102,新版担保制度解释,最高人民法院,20210101,01,01\n'
+    const csvContentsNew = 'DE_01001,DE_02001\nNEW-101,第一条 为了保护民事主体的合法权益\nNEW-102,第一条 担保物权适用范围\n'
+    const csvRelations = 'DE_03001,DE_03002\n'
+    const csvSources = 'SOURCE_ID,SOURCE_NAME\nsrc_lccc,国家法律法规数据库合成镜像\n'
+
+    const csvBytes = {
+      'legal_documents.csv': Buffer.from(csvDocsNew, 'utf8'),
+      'legal_contents.csv': Buffer.from(csvContentsNew, 'utf8'),
+      'legal_relations.csv': Buffer.from(csvRelations, 'utf8'),
+      'legal_sources.csv': Buffer.from(csvSources, 'utf8'),
+    }
+    const zipDocs = zipMember('legal_documents.csv', csvBytes['legal_documents.csv'])
+    const zipContents = zipMember('legal_contents.csv', csvBytes['legal_contents.csv'])
+    const shaSums = Object.entries(csvBytes).map(([name, bytes]) => `${sha256(bytes)}  ${name}`).join('\n') + '\n'
+    const sumsBuf = Buffer.from(shaSums, 'utf8')
+    const treeSha = 'c'.repeat(64)
+    const commitSha = 'd'.repeat(64)
+    const validAssets = {
+      'legal_documents.csv.zip': zipDocs,
+      'legal_contents.csv.zip': zipContents,
+      'legal_relations.csv': csvBytes['legal_relations.csv'],
+      'legal_sources.csv': csvBytes['legal_sources.csv'],
+      'SHA256SUMS': sumsBuf,
+    }
+
+    let serverMode = 'ok' // 'interrupt' | 'corrupt_raw' | 'disk_full' | 'ok'
+    const rangeSeen = []
+    const buildRelease = (mode) => {
+      const files = Object.entries(validAssets).map(([name, bytes]) => {
+        const entry = {
+          asset_name: name,
+          asset_sha256: sha256(bytes),
+          asset_size: mode === 'disk_full' && name === 'legal_documents.csv.zip' ? 900 * 1024 ** 4 : bytes.length,
+        }
+        if (name.endsWith('.zip')) {
+          const rawBuf = csvBytes[name.replace('.zip', '')]
+          entry.raw_sha256 = mode === 'corrupt_raw' && name === 'legal_documents.csv.zip' ? 'f'.repeat(64) : sha256(rawBuf)
+          entry.raw_size = rawBuf.length
+          entry.compression = 'deflate'
+        }
+        if (name === 'legal_documents.csv.zip') entry.row_count = 2
+        return entry
+      })
+      const treeForMode = mode === 'disk_full' ? 'e'.repeat(64) : mode === 'corrupt_raw' ? '9'.repeat(64) : treeSha
+      const mBuf = Buffer.from(JSON.stringify({
+        dataset: { tree_sha256: treeForMode, source_sha256sums_sha256: sha256(sumsBuf) },
+        release: { commit_sha: commitSha },
+        files,
+      }, null, 2), 'utf8')
+      const rSums = [
+        `${sha256(mBuf)}  dataset-manifest.json`,
+        `${sha256(sumsBuf)}  SHA256SUMS`,
+        ...Object.entries(validAssets).map(([name, bytes]) => `${sha256(bytes)}  ${name}`),
+      ].join('\n') + '\n'
+      return { mBuf, rSums }
+    }
+
+    lawHttp = createServer((req, res) => {
+      const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname.slice(1))
+      const { mBuf, rSums } = buildRelease(serverMode)
+      if (path === 'release-SHA256SUMS') { res.setHeader('content-type', 'text/plain'); res.end(rSums); return }
+      if (path === 'dataset-manifest.json') { res.setHeader('content-type', 'application/json'); res.end(mBuf); return }
+      const bytes = validAssets[path]
+      if (!bytes) { res.statusCode = 404; res.end('missing'); return }
+      const range = req.headers.range
+      if (range) rangeSeen.push(`${path}:${range}`)
+      const m = /^bytes=(\d+)-/.exec(range ?? '')
+      const start = m ? Number(m[1]) : 0
+      const slice = bytes.subarray(start)
+      if (serverMode === 'interrupt' && path === 'legal_documents.csv.zip' && rangeSeen.length === 0) {
+        const partLen = Math.max(1, Math.floor(slice.length / 2))
+        res.setHeader('content-type', 'application/zip')
+        res.setHeader('content-length', String(slice.length))
+        res.write(slice.subarray(0, partLen), () => setTimeout(() => res.socket?.destroy(), 15))
+        return
+      }
+      if (range) {
+        res.statusCode = 206
+        res.setHeader('content-range', `bytes ${start}-${bytes.length - 1}/${bytes.length}`)
+      }
+      res.setHeader('content-type', 'application/octet-stream')
+      res.setHeader('content-length', String(slice.length))
+      res.end(slice)
+    })
+    await new Promise((resolve) => lawHttp.listen(0, '127.0.0.1', resolve))
+    const lawPort = lawHttp.address().port
+
+    const router1 = new Router()
+    const mod1 = mountLawLibraryModule(router1, {
+      dbPath: join(lawDir, 'laws.db'),
+      mirrorRoot: oldMirror,
+      lcccReleaseBase: `http://127.0.0.1:${lawPort}`,
+    })
+    handlesToClose.push(() => mod1.anchors.close())
+    const callLaw = async (rtr, method, pathWithQuery) => {
+      const [pathname, qs = ''] = pathWithQuery.split('?')
+      const route = rtr.resolve(method, `/v1/juscite.law.library/${pathname}`)
+      assert.ok(route && route !== 'method_mismatch' && route.handler, `missing route ${method} ${pathname}`)
+      return route.handler({}, { params: route.params, query: new URLSearchParams(qs) })
+    }
+
+    const assertOldMirrorIntact = async (label) => {
+      const doc = await callLaw(router1, 'GET', 'documents/OLD-001')
+      assert.equal(doc.BT, '旧版合同通则编', `${label}: 旧可查库必须保持可读`)
+      const srch = await callLaw(router1, 'GET', 'search?q=旧版合同')
+      assert.equal(srch.matched, 1, `${label}: 旧可查库检索结果不变`)
+      const mir = await callLaw(router1, 'GET', 'mirror')
+      assert.equal(mir.root, oldMirror, `${label}: 失败时不得切换 mirrorRoot`)
+    }
+
+    await assertOldMirrorIntact('初始状态')
+
+    // (a) Disk space insufficient -> fails before switch, old mirror intact
+    serverMode = 'disk_full'
+    assert.equal((await callLaw(router1, 'POST', 'update/check')).phase, 'available')
+    const diskFail = await callLaw(router1, 'POST', 'update/install')
+    assert.equal(diskFail.phase, 'error')
+    assert.match(diskFail.error, /磁盘空间不足/)
+    await assertOldMirrorIntact('磁盘空间不足后')
+
+    // (b) Corrupt raw_sha256 (install/switch verification failure) -> fails & cleans corrupt staged, old mirror intact
+    serverMode = 'corrupt_raw'
+    assert.equal((await callLaw(router1, 'POST', 'update/check')).phase, 'available')
+    const corruptFail = await callLaw(router1, 'POST', 'update/install')
+    assert.equal(corruptFail.phase, 'error')
+    assert.match(corruptFail.error, /raw_sha256 不一致/)
+    await assertOldMirrorIntact('解压校验/切换失败后')
+
+    // (c) Mid-stream disconnect -> retains partial + .meta.json for Range resume, old mirror intact
+    serverMode = 'interrupt'
+    assert.equal((await callLaw(router1, 'POST', 'update/check')).phase, 'available')
+    const netFail = await callLaw(router1, 'POST', 'update/install')
+    assert.equal(netFail.phase, 'error')
+    assert.match(netFail.error, /断点续传/)
+    const stagedDir = readdirSync(lawDir).find((n) => n.startsWith('law-mirror.staged-'))
+    assert.ok(stagedDir, '断流后 staged 目录须保留供续传')
+    const partZip = join(lawDir, stagedDir, 'legal_documents.csv.zip')
+    assert.ok(existsSync(partZip) && statSync(partZip).size > 0 && existsSync(`${partZip}.meta.json`))
+    await assertOldMirrorIntact('断流中断后')
+
+    // (d) Resume & atomic switch -> Range used, new CSV mirror live, zero second .db in mirror
+    serverMode = 'ok'
+    assert.equal((await callLaw(router1, 'POST', 'update/check')).phase, 'available')
+    const switched = await callLaw(router1, 'POST', 'update/install')
+    assert.equal(switched.phase, 'current', JSON.stringify(switched))
+    assert.ok(rangeSeen.some((r) => r.startsWith('legal_documents.csv.zip:bytes=')), '续传必须发送 HTTP Range 头')
+    assert.equal(switched.dataVersion, treeSha)
+    const newMirrorRoot = switched.mirror?.root
+    assert.ok(newMirrorRoot && newMirrorRoot !== oldMirror)
+    assert.ok(!readdirSync(newMirrorRoot).some((f) => f.endsWith('.db')), 'law-mirror 内不得混入第二 SQLite 库')
+    console.log('[P06-W90] 1) A0310 CSV mirror disk-full/corrupt/interrupt-resume/atomic-switch PASS')
+
+    // ── 2) A0310 (2): 带 delta 的已签旧格式清单仍按当前全包可用路径处理，不称整体更新缺失 ──
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const verifyKeyHex = publicKey.export({ format: 'der', type: 'spki' }).toString('hex')
+    const signManifest = (obj) => {
+      const payload = Buffer.from(JSON.stringify(obj), 'utf8')
+      const sig = cryptoSign(null, payload, privateKey)
+      return `${b64url(payload)}.${b64url(sig)}`
+    }
+    const manifestWithDelta = {
+      schemaVersion: 1,
+      dataVersion: '20261223.1',
+      documentCount: 120,
+      packageBytes: 4096,
+      packageUrl: '/packages/legal-full-20261223.db.gz',
+      packageSha256: '1'.repeat(64),
+      databaseBytes: 8192,
+      databaseSha256: '2'.repeat(64),
+      delta: {
+        format: 'legal-block-delta-v1',
+        baseVersion: '20261101.1',
+        baseSha256: '3'.repeat(64),
+        packageBytes: 512,
+        packageUrl: '/packages/legal-delta.patch',
+        packageSha256: '4'.repeat(64),
+      },
+    }
+    const signedToken = signManifest(manifestWithDelta)
+    const parsedManifest = verifyLegalManifest(signedToken, verifyKeyHex)
+    assert.equal(parsedManifest.dataVersion, '20261223.1')
+    assert.equal(parsedManifest.delta?.format, 'legal-block-delta-v1')
+
+    // Negative manifest checks: forged signature & bad delta baseVersion >= dataVersion
+    assert.throws(() => verifyLegalManifest(`${signedToken.slice(0, -4)}AAAA`, verifyKeyHex), /签名无效/)
+    const badDeltaToken = signManifest({
+      ...manifestWithDelta,
+      delta: { ...manifestWithDelta.delta, baseVersion: '20261223.1' },
+    })
+    assert.throws(() => verifyLegalManifest(badDeltaToken, verifyKeyHex), /增量更新清单字段无效/)
+
+    opsHttp = createServer((req, res) => {
+      if (req.url?.startsWith('/legal-data/latest')) {
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({ updateAvailable: true, signedManifest: signedToken }))
+        return
+      }
+      res.statusCode = 404
+      res.end()
+    })
+    await new Promise((resolve) => opsHttp.listen(0, '127.0.0.1', resolve))
+    const opsPort = opsHttp.address().port
+    const routerDelta = new Router()
+    const modDelta = mountLawLibraryModule(routerDelta, {
+      dbPath: join(box, 'delta-check', 'laws.db'),
+      mirrorRoot: newMirrorRoot,
+      opsBase: `http://127.0.0.1:${opsPort}`,
+      manifestVerifyKeyHex: verifyKeyHex,
+    })
+    handlesToClose.push(() => modDelta.anchors.close())
+    const deltaCheck = await callLaw(routerDelta, 'POST', 'update/check')
+    assert.equal(deltaCheck.phase, 'available')
+    assert.equal(deltaCheck.latestVersion, '20261223.1')
+    assert.equal(deltaCheck.updateBytes, 4096, '带 delta 的签名清单须走全量包路径（updateBytes=packageBytes 4096 而非 delta 512）')
+    console.log('[P06-W90] 2) A0310 signed manifest w/ delta routed to full-package path PASS')
+
+    // ── 3) A0310 (3): 当前查询/法规ID/来源与版本在重启后不变，无第二法库路径混用 ──
+    const docBeforeRestart = await callLaw(router1, 'GET', 'documents/NEW-101')
+    const searchBeforeRestart = await callLaw(router1, 'GET', 'search?q=民法典')
+    const markerBefore = JSON.parse(readFileSync(join(newMirrorRoot, '.lccc-install.json'), 'utf8'))
+    assert.equal(docBeforeRestart.WJBS, 'NEW-101')
+    assert.equal(searchBeforeRestart.matched, 1)
+    assert.equal(markerBefore.tree_sha256, treeSha)
+
+    // Simulate process restart: close DB handle & re-mount pointing at installed law-mirror
+    mod1.anchors.close()
+    const routerRestart = new Router()
+    const modRestart = mountLawLibraryModule(routerRestart, {
+      dbPath: join(lawDir, 'laws.db'),
+      mirrorRoot: newMirrorRoot,
+      lcccReleaseBase: `http://127.0.0.1:${lawPort}`,
+    })
+    handlesToClose.push(() => modRestart.anchors.close())
+
+    const docAfterRestart = await callLaw(routerRestart, 'GET', 'documents/NEW-101')
+    const searchAfterRestart = await callLaw(routerRestart, 'GET', 'search?q=民法典')
+    const checkAfterRestart = await callLaw(routerRestart, 'POST', 'update/check')
+    const sourcesCsvAfter = readFileSync(join(newMirrorRoot, 'legal_sources.csv'), 'utf8')
+    assert.deepEqual(docAfterRestart, docBeforeRestart, '重启后法规 ID 与字段须完全一致')
+    assert.equal(searchAfterRestart.matched, searchBeforeRestart.matched)
+    assert.equal(searchAfterRestart.items[0].WJBS, 'NEW-101')
+    assert.equal(checkAfterRestart.phase, 'current', '重启后版本锚点保持 current 不重下')
+    assert.equal(checkAfterRestart.dataVersion, treeSha, '重启后 dataVersion=tree_sha256 不变')
+    assert.ok(sourcesCsvAfter.includes('src_lccc,国家法律法规数据库合成镜像'), '来源记录保持一致')
+    assert.equal(modRestart.handle.mirrorRoot(), newMirrorRoot, '唯一活动法库路径不变，无第二法库混用')
+    assert.equal((await callLaw(routerRestart, 'GET', 'mirror')).root, newMirrorRoot, 'GET /mirror 路由同样返回唯一活动法库路径')
+
+    console.log('[P06-W90] 3) A0310 query/ID/source/version invariant across restart & single law-library path PASS')
+    console.log('P06-W90 ALL PASS')
+  } finally {
+    for (const fn of handlesToClose) { try { fn() } catch { /* ignore */ } }
+    lawHttp?.close()
+    opsHttp?.close()
+    try { rmSync(box, { recursive: true, force: true }) } catch { /* ignore */ }
+    await rig.close()
+  }
+})
