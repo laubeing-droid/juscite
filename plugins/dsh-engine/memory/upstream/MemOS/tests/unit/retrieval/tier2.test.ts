@@ -33,7 +33,7 @@ const cfg: RetrievalConfig = {
 function seed(handle: TmpDbHandle) {
   handle.repos.sessions.upsert({
     id: "s1" as SessionId,
-    agent: "openclaw",
+    agent: "host_bridge",
     startedAt: NOW,
     lastSeenAt: NOW,
     meta: {},
@@ -86,7 +86,7 @@ function seed(handle: TmpDbHandle) {
 describe("retrieval/tier2 (with real sqlite)", () => {
   let handle: TmpDbHandle;
   beforeEach(() => {
-    handle = makeTmpDb({ agent: "openclaw" });
+    handle = makeTmpDb({ agent: "host_bridge" });
     seed(handle);
   });
   afterEach(() => handle.cleanup());
@@ -306,7 +306,7 @@ describe("retrieval/tier2 (with real sqlite)", () => {
   it("excludes only the visible window of the current session", async () => {
     handle.repos.sessions.upsert({
       id: "s2" as SessionId,
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: NOW,
       lastSeenAt: NOW,
       meta: {},

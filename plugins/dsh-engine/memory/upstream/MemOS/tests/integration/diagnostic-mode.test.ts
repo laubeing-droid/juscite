@@ -1,7 +1,7 @@
 /**
- * Integration test for diagnostic mode (openclaw doctor) behavior.
+ * Integration test for diagnostic mode (host_bridge doctor) behavior.
  *
- * Verifies that when OPENCLAW_DIAGNOSTIC_MODE is set, the plugin
+ * Verifies that when HOST_BRIDGE_DIAGNOSTIC_MODE is set, the plugin
  * can register even when a gateway instance is already holding the lock.
  */
 import { describe, it, expect, afterEach } from "vitest";
@@ -10,9 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import type { ResolvedHome } from "../../core/config/index.js";
 import {
-  acquireOpenClawRuntimeLock,
-  DuplicateOpenClawRuntimeError,
-} from "../../adapters/openclaw/runtime-lock.js";
+  acquireHostBridgeRuntimeLock,
+  DuplicateHostBridgeRuntimeError,
+} from "../../adapters/host-bridge/runtime-lock.js";
 
 const roots: string[] = [];
 
@@ -41,7 +41,7 @@ describe("Diagnostic mode integration", () => {
     const home = tmpHome();
 
     // Simulate gateway acquiring lock
-    const gatewayLock = acquireOpenClawRuntimeLock({
+    const gatewayLock = acquireHostBridgeRuntimeLock({
       home,
       pluginId: "memos-local-plugin",
       version: "2.0.6",
@@ -53,7 +53,7 @@ describe("Diagnostic mode integration", () => {
     expect(gatewayLock.owner.token).not.toBe("diagnostic-noop");
 
     // Simulate doctor process with skipLock
-    const doctorLock = acquireOpenClawRuntimeLock({
+    const doctorLock = acquireHostBridgeRuntimeLock({
       home,
       pluginId: "memos-local-plugin",
       version: "2.0.6",
@@ -71,7 +71,7 @@ describe("Diagnostic mode integration", () => {
   it("still blocks duplicate gateway instances", () => {
     const home = tmpHome();
 
-    const lock1 = acquireOpenClawRuntimeLock({
+    const lock1 = acquireHostBridgeRuntimeLock({
       home,
       pluginId: "memos-local-plugin",
       version: "2.0.6",
@@ -81,7 +81,7 @@ describe("Diagnostic mode integration", () => {
     });
 
     expect(() => {
-      acquireOpenClawRuntimeLock({
+      acquireHostBridgeRuntimeLock({
         home,
         pluginId: "memos-local-plugin",
         version: "2.0.6",
@@ -89,7 +89,7 @@ describe("Diagnostic mode integration", () => {
         pid: process.pid,
         skipLock: false,
       });
-    }).toThrow(DuplicateOpenClawRuntimeError);
+    }).toThrow(DuplicateHostBridgeRuntimeError);
 
     lock1.release();
   });

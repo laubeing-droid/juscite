@@ -27,7 +27,7 @@ function stubCore(): MemoryCore {
       ok: true,
       version: "t",
       uptimeMs: 1,
-      agent: "openclaw",
+      agent: "host_bridge",
       paths: { home: "", config: "", db: "", skills: "", logs: "" },
       llm: { available: false, provider: "" },
       embedder: { available: false, provider: "", dim: 0 },
@@ -37,7 +37,7 @@ function stubCore(): MemoryCore {
     openEpisode: vi.fn(async ({ episodeId }) => episodeId ?? "e-auto"),
     closeEpisode: vi.fn(async () => {}),
     onTurnStart: vi.fn(async () => ({
-      query: { agent: "openclaw", query: "" },
+      query: { agent: "host_bridge", query: "" },
       hits: [],
       injectedContext: "",
       tierLatencyMs: { tier1: 0, tier2: 0, tier3: 0 },

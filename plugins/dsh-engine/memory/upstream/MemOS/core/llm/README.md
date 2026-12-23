@@ -18,7 +18,7 @@ Five real providers + two sentinels, all behind one interface:
 | `anthropic`         | ❌ (hint-based)   | ✅ (SSE)      | Messages API.                 |
 | `gemini`            | ✅ (`responseMimeType`) | ✅ (SSE) | Google generateContent.        |
 | `bedrock`           | ❌ (hint-based)   | ❌            | Converse API. SigV4 is the caller's problem. |
-| `host`              | ❌ (hint-based)   | ❌ (faked)    | Delegates to the host agent (OpenClaw) via `HostLlmBridge`. |
+| `host`              | ❌ (hint-based)   | ❌ (faked)    | Delegates to the host agent (HostBridge) via `HostLlmBridge`. |
 | `local_only`        | ─                | ─             | Always throws `LLM_UNAVAILABLE`. Use to explicitly disable LLM. |
 
 Usage:
@@ -111,9 +111,9 @@ Registering from an adapter:
 import { registerHostLlmBridge } from "@memos/core";
 
 registerHostLlmBridge({
-  id: "openclaw.host.v1",
+  id: "host-bridge.host.v1",
   async complete({ messages, temperature, maxTokens, timeoutMs, signal }) {
-    // ... call OpenClaw's sharing-host completion API ...
+    // ... call HostBridge's sharing-host completion API ...
   },
 });
 ```

@@ -3,7 +3,7 @@
  * summary string that ends up in `traces.summary` and (downstream) in
  * the Memories panel / retrieval snippets.
  *
- * Design mirrors `memos-local-openclaw`'s `Summarizer`:
+ * Design mirrors `memos-local-host-bridge`'s `Summarizer`:
  *
  *   - Ask the configured LLM for a single-sentence distillation.
  *   - If the LLM is unavailable, times out, or returns malformed JSON,

@@ -34,7 +34,7 @@ for the full per-commit history use `git log` or the GitHub releases page.
   background work, while session
   disposal detaches without joining; committed output becomes visible to later
   automatic recalls and tool calls. These policies are DSH-specific and leave
-  OpenClaw and Hermes behavior unchanged. Clean Cordis disposal stops new
+  HostBridge and Hermes behavior unchanged. Clean Cordis disposal stops new
   memory work, closes the same-process
   Viewer/SSE server, attempts a bounded
   best-effort drain, and exits the plugin and Viewer with DSH; a second signal,

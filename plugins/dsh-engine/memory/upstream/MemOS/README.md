@@ -65,7 +65,7 @@ package; isolated dependency-smoke results do not replace integration tests.
 
 
 > Reflect2Evolve memory plugin for AI agents.
-> One algorithm core, with adapters for OpenClaw, Hermes Agent, and DeepSeek
+> One algorithm core, with adapters for HostBridge, Hermes Agent, and DeepSeek
 > Harness.
 
 ## What it is
@@ -96,7 +96,7 @@ apps/memos-local-plugin/
 ├── core/                # Agent-agnostic algorithm (memory, reward, retrieval, skill, hub, …)
 ├── server/              # HTTP + SSE server (powers the viewer)
 ├── bridge.cts + bridge/ # JSON-RPC bridge (used by Hermes Python adapter)
-├── adapters/openclaw/   # In-process TS adapter for OpenClaw
+├── adapters/host-bridge/   # In-process TS adapter for HostBridge
 ├── adapters/hermes/     # Python adapter that talks to bridge.cts
 ├── adapters/deepseek-harness/ # In-process Cordis bundle for DSH
 ├── templates/           # config.yaml templates copied to the user's home on install
@@ -110,14 +110,14 @@ For the full structural breakdown read [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Where data lives
 
-Runtime code and user state stay separate. `install.sh` creates the OpenClaw
+Runtime code and user state stay separate. `install.sh` creates the HostBridge
 and Hermes homes; DSH installs the package into a profile with `dsh plugin`
 and initializes its runtime home on first boot:
 
 
 | Agent | Code installed to | Runtime data + config in |
 | --- | --- | --- |
-| OpenClaw | `~/.openclaw/plugins/memos-local-plugin/` | `~/.openclaw/memos-plugin/` |
+| HostBridge | `~/.host-bridge/plugins/memos-local-plugin/` | `~/.host-bridge/memos-plugin/` |
 | Hermes | `~/.hermes/plugins/memos-local-plugin/` | `~/.hermes/memos-plugin/` |
 | DeepSeek Harness | Profile dependency managed by `dsh plugin` | `$DSH_HOME/memos-plugin/` (default `~/.dsh/memos-plugin/`) |
 
@@ -149,15 +149,15 @@ up the runtime directory before upgrading.
 > **Do not run `npm install -g @memtensor/memos-local-plugin`.**
 > This is an agent plugin package, not a standalone CLI. A global
 > npm install only downloads the published tarball into your `node_modules`
-> tree; it does not wire OpenClaw, Hermes, or DSH. The tarball ships the built
+> tree; it does not wire HostBridge, Hermes, or DSH. The tarball ships the built
 > runtime plus the source and metadata required by the agent installers; the
 > `viewer/` source, `website/`, tests, and other development-only files remain
 > in this repository.
-> Use `install.sh` / `install.ps1` for OpenClaw or Hermes. For DeepSeek
+> Use `install.sh` / `install.ps1` for HostBridge or Hermes. For DeepSeek
 > Harness, use the Unix installer's `--agent dsh` target or DSH's
 > lower-level `dsh plugin` command.
 
-For OpenClaw and Hermes, the installer downloads the package from npm, deploys
+For HostBridge and Hermes, the installer downloads the package from npm, deploys
 it to the right agent directory, installs production dependencies, writes the
 initial `config.yaml`, and restarts the agent runtime when needed.
 
@@ -174,7 +174,7 @@ Or run against the latest published package:
 bash install.sh
 ```
 
-The installer auto-detects OpenClaw and Hermes. In an interactive terminal it
+The installer auto-detects HostBridge and Hermes. In an interactive terminal it
 asks which agent to install for; in non-interactive environments it installs for
 the detected agent(s). To test a local package before publishing, pass the
 tarball path instead of a registry version:
@@ -184,30 +184,30 @@ npm pack
 bash install.sh --version ./memtensor-memos-local-plugin-1.0.0-beta.1.tgz
 ```
 
-For OpenClaw, use the installer for local archives too:
+For HostBridge, use the installer for local archives too:
 
 ```bash
-bash install.sh --agent openclaw --version ./memtensor-memos-local-plugin-2.0.16-beta.1.tgz
+bash install.sh --agent host_bridge --version ./memtensor-memos-local-plugin-2.0.16-beta.1.tgz
 ```
 
-Do not substitute `openclaw plugins install ./package.tgz` for this command:
+Do not substitute `host_bridge plugins install ./package.tgz` for this command:
 that raw-archive path can resolve development-only DeepSeek peer dependencies
-and fail with `ERESOLVE`, including on OpenClaw 2026.9.1 and 2026.9.2.
+and fail with `ERESOLVE`, including on HostBridge 2026.9.1 and 2026.9.2.
 The installer stages production dependencies and rebuilds `better-sqlite3`.
-OpenClaw's newer `npm-pack:` path avoids the peer-resolution conflict, but a
+HostBridge's newer `npm-pack:` path avoids the peer-resolution conflict, but a
 successful managed install alone does not verify native bindings or initialize
 MemOS runtime configuration; the installer above remains the supported setup.
 
-When upgrading OpenClaw itself, migrate retired host configuration with
-`openclaw doctor --fix` before installing MemOS. The MemOS installer removes its
+When upgrading HostBridge itself, migrate retired host configuration with
+`host_bridge doctor --fix` before installing MemOS. The MemOS installer removes its
 own legacy `plugins.installs` records, preserves other plugins' old-host records,
 and uses the host CLI for capability consent when available. It does not rewrite
 the host's internal installation database. See
-[the compatibility test results](docs/OPENCLAW-COMPATIBILITY.md) for tested versions
+[the compatibility test results](docs/HOST_BRIDGE-COMPATIBILITY.md) for tested versions
 and limits.
 
 On Windows, run `install.ps1` from PowerShell instead of `install.sh` for
-OpenClaw or Hermes. The DSH one-command target currently supports macOS/Linux;
+HostBridge or Hermes. The DSH one-command target currently supports macOS/Linux;
 Windows users can use DSH's lower-level `dsh plugin` flow.
 
 ### DeepSeek Harness
@@ -274,7 +274,7 @@ returns an empty result marked `timedOut: true`. DSH awaits `agent/pre-step`,
 so a query bubble can still appear only after that turn's bounded recall, but the
 final order remains query then context. Capture, relation, intent, summaries,
 and embeddings remain background work, and the next turn never waits for the
-previous turn's queue. These DSH-specific policies do not change OpenClaw or
+previous turn's queue. These DSH-specific policies do not change HostBridge or
 Hermes behavior.
 
 After the DSH profile starts, open the existing MemOS Viewer at
@@ -300,7 +300,7 @@ You are likely on an old version of this README, or trying to install the
 package as if it were a standalone CLI. The package is published under the
 `@memtensor` scope on the public npm registry, but it is intended to be pulled
 in by an agent-specific installer, not installed globally. Use
-`bash install.sh` for OpenClaw/Hermes or `dsh plugin` for DSH as shown above.
+`bash install.sh` for HostBridge/Hermes or `dsh plugin` for DSH as shown above.
 
 **I cloned this repo and the `web/` or `site/` directory only contains a
 README.md (no `src/`, no `vite.config.ts`, no `index.html`).**
@@ -323,7 +323,7 @@ The runtime/config location is resolved in the following priority order:
 2. **`MEMOS_CONFIG_FILE` environment variable** — points directly to the config file (e.g., `/opt/data/.hermes/memos-plugin/config.yaml`)
 3. **Adapter-specific explicit home** — the DSH Cordis `home` field or the `--home` bridge flag
 4. **`DSH_HOME`** (DSH only) — defaults the DSH memory root to `$DSH_HOME/memos-plugin/`
-5. **Default path** — `~/.hermes/memos-plugin/`, `~/.openclaw/memos-plugin/`, or `~/.dsh/memos-plugin/` based on the agent
+5. **Default path** — `~/.hermes/memos-plugin/`, `~/.host-bridge/memos-plugin/`, or `~/.dsh/memos-plugin/` based on the agent
 
 ### Local embedding model sources
 

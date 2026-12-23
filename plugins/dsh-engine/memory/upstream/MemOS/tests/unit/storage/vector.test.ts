@@ -90,7 +90,7 @@ describe("storage/vector scanAndTopK against a live DB", () => {
       // Insert a session + episode + two policies with canned vectors.
       repos.sessions.upsert({
         id: "s",
-        agent: "openclaw",
+        agent: "host_bridge",
         startedAt: 1,
         lastSeenAt: 1,
         meta: {},

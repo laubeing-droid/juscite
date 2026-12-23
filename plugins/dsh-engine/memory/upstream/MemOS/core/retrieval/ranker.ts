@@ -1,7 +1,7 @@
 /**
  * Ranker — fuses candidates across tiers and enforces diversity.
  *
- * Design (2026 overhaul, aligned with `memos-local-openclaw::recall/engine`):
+ * Design (2026 overhaul, aligned with `memos-local-host-bridge::recall/engine`):
  *
  *   1. **Base = best channel score.** A candidate's base evidence is the
  *      strongest single-channel hit it has — cosine for vector, `1/(rank+1)`

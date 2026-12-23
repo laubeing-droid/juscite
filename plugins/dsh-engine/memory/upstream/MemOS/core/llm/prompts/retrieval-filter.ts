@@ -3,7 +3,7 @@ import type { PromptDef } from "./index.js";
 /**
  * Relevance-filter prompt for retrieved candidates.
  *
- * Mirrors the legacy `memos-local-openclaw` `unifiedLLMFilter`, but
+ * Mirrors the legacy `memos-local-host-bridge` `unifiedLLMFilter`, but
  * tuned for the plugin's tier-aware candidate labels (SKILL / TRACE /
  * EPISODE / WORLD-MODEL). Key design choices:
  *

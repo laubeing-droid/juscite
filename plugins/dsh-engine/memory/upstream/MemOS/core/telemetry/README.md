@@ -5,7 +5,7 @@
 
 ## What we send
 
-- Plugin version + agent kind (`openclaw` / `hermes`).
+- Plugin version + agent kind (`host_bridge` / `hermes`).
 - Aggregate counts per 24 h window: episodes, skills crystallised,
   retrievals served, feedback submitted.
 - Provider choices (`llm.provider`, `embedding.provider`) — for
@@ -24,7 +24,7 @@
 ```
 {
   "pluginVersion": "2.0.0-beta.1",
-  "agent": "openclaw",
+  "agent": "host_bridge",
   "window": { "start": 1712345678000, "end": 1712432078000 },
   "counts": { "episodes": 12, "skillsCrystallised": 1, "retrievals": 34, "feedbacks": 3 },
   "providers": { "llm": "openai_compatible", "embedding": "local" },

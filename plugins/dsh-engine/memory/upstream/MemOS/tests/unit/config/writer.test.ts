@@ -11,7 +11,7 @@ describe("config/patchConfig", () => {
   afterEach(async () => { if (cleanup) await cleanup(); cleanup = null; });
 
   it("writes a brand-new config file when none exists, with mode 600", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     await fs.rm(ctx.home.configFile, { force: true });
 
@@ -81,7 +81,7 @@ llm:
   provider: host
   temperature: 0
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: original });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: original });
     cleanup = ctx.cleanup;
     await patchConfig(ctx.home, { llm: { temperature: 0.7 } });
     const text = await fs.readFile(ctx.home.configFile, "utf8");
@@ -96,7 +96,7 @@ llm:
 
   it("materializes the legacy disabled input limit when patching an older config", async () => {
     const ctx = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: "version: 1\nembedding:\n  provider: local\nllm:\n  temperature: 0\n",
     });
     cleanup = ctx.cleanup;
@@ -109,7 +109,7 @@ llm:
 
   it("materializes the legacy input limit when the old embedding block is null", async () => {
     const ctx = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: "version: 1\nembedding:\nllm:\n  temperature: 0\n",
     });
     cleanup = ctx.cleanup;
@@ -120,14 +120,14 @@ llm:
   });
 
   it("validates after merge — invalid patches are rejected", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     await expect(patchConfig(ctx.home, { viewer: { port: -3 } as Record<string, unknown> }))
       .rejects.toThrow(/schema validation/);
   });
 
   it("subsequent loadConfig sees the patched values", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     await patchConfig(ctx.home, { algorithm: { skill: { minSupport: 7 } } });
     const reloaded = await loadConfig(ctx.home);
@@ -135,7 +135,7 @@ llm:
   });
 
   it("patches lightweight memory mode without disturbing other algorithm fields", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     await patchConfig(ctx.home, {
       algorithm: { lightweightMemory: { enabled: true } },
@@ -161,7 +161,7 @@ llm:
   model: gpt-4o-mini
 skillEvolver:
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: broken });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: broken });
     cleanup = ctx.cleanup;
     const result = await patchConfig(ctx.home, {
       skillEvolver: { provider: "openai_compatible", apiKey: "sk-test" },
@@ -178,7 +178,7 @@ skillEvolver:
   model: gpt-4o-mini
 skillEvolver: ""
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: broken });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: broken });
     cleanup = ctx.cleanup;
     await patchConfig(ctx.home, {
       skillEvolver: { provider: "gemini", model: "gemini-2.5-flash" },

@@ -1,7 +1,7 @@
 {
   "name": "mammoth",
   "version": "1.12.0",
-  "author": "Michael Williamson <mike@zwobble.org>",
+  "author": "Juscite Contributors",
   "description": "Convert Word documents from docx to simple HTML and Markdown",
   "main": "./lib/index.js",
   "repository": {

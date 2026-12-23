@@ -36,7 +36,7 @@ describe("session/episode-manager", () => {
     nowTick = 1_000;
     sessionsFake.repo.upsertIfMissing({
       id: "se_a",
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: 1_000,
       lastSeenAt: 1_000,
       meta: {},

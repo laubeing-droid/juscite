@@ -5,7 +5,7 @@ from each other.
 
 ## Why this layer exists
 
-`core/` is the algorithm. It must not know what an "OpenClaw conversation
+`core/` is the algorithm. It must not know what an "HostBridge conversation
 turn" is, and it must not know that Hermes is written in Python.
 
 Adapters live closer to a specific agent runtime. They know about

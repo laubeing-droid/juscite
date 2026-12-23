@@ -85,7 +85,7 @@ queue. Only Cordis plugin disposal stops accepting new memory work and attempts
 a bounded, best-effort drain before shutting down the core.
 
 These foreground and retry policies are scoped to the DeepSeek Harness
-adapter. The OpenClaw and Hermes adapters retain their existing recall,
+adapter. The HostBridge and Hermes adapters retain their existing recall,
 ordering, deadline, and malformed-output behavior.
 
 By default, an otherwise-unconfigured MemOS LLM delegates auxiliary summary,
@@ -408,11 +408,11 @@ DSH does not currently expose provider-neutral forced JSON/schema output on its
 public LLM service. MemOS therefore supplies its JSON contract in the prompt
 and parses and validates the returned text locally. For DSH retrieval filtering,
 malformed JSON is not retried: the request immediately uses the mechanical safe
-cutoff. Other MemOS structured operations and the OpenClaw/Hermes adapters keep
+cutoff. Other MemOS structured operations and the HostBridge/Hermes adapters keep
 their existing policies. This is best-effort structured output rather than a
 provider-enforced schema.
 
-The core configuration schema is shared with the OpenClaw and Hermes adapters;
+The core configuration schema is shared with the HostBridge and Hermes adapters;
 see [`core/config/README.md`](../../core/config/README.md) and
 [`docs/CONFIG-ADVANCED.md`](../../docs/CONFIG-ADVANCED.md). If `config.yaml`
 contains credentials, make its permissions owner-only (`0600`).
@@ -435,7 +435,7 @@ work before shutting down the core. The plugin and Viewer have no independent
 daemon: after DSH has exited, neither can remain running. Thus an open Viewer
 tab cannot consume DSH's bounded disposal window. This SSE-close policy is an
 explicit DSH adapter opt-in; the shared server keeps its existing drain
-behavior for OpenClaw and Hermes by default.
+behavior for HostBridge and Hermes by default.
 
 Quick Viewer restarts are self-healing. If `viewerPort` is still transiently
 busy, recall, capture, and tools become available immediately while the adapter
@@ -461,7 +461,7 @@ Viewer a distinct `viewerPort`, or leave the Viewer enabled in only one
 profile. Profiles that intentionally share a runtime home also share the same
 underlying memory, regardless of which profile serves the Viewer.
 
-DSH-specific lifecycle controls are deliberately narrower than OpenClaw and
+DSH-specific lifecycle controls are deliberately narrower than HostBridge and
 Hermes. Saving `config.yaml` from Viewer Settings reports that the active DSH
 profile must be stopped and restarted manually; the Viewer cannot restart its
 parent host. The DSH Viewer hides legacy-database migration and Clear Data.

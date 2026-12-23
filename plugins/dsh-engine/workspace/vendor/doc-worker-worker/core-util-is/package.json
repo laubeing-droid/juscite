@@ -10,7 +10,7 @@
     "type": "git",
     "url": "git://github.com/isaacs/core-util-is"
   },
-  "author": "Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "devDependencies": {
     "tap": "^15.0.9"

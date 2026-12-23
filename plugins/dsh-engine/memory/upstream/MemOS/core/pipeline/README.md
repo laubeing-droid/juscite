@@ -86,7 +86,7 @@ and viewer snapshots).
 
 ```ts
 {
-  agent:      "openclaw" | "hermes",
+  agent:      "host_bridge" | "hermes",
   home:       ResolvedHome,
   config:     ResolvedConfig,
   db:         StorageDb,
@@ -185,7 +185,7 @@ Every public call guards on `ensureLive()` and throws
 
 ```ts
 const core = await bootstrapMemoryCore({
-  agent: "openclaw",
+  agent: "host_bridge",
   pkgVersion: pkg.version,
 });
 await core.init();

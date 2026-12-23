@@ -746,7 +746,7 @@ export function createMemoryCore(
 
   // ─── Dirty closed-episode rescore backoff (issue #1808) ──
   // Failed reward / reflect runs on dirty closed episodes used to be
-  // retried on every restart and every periodic rescan. The OpenClaw
+  // retried on every restart and every periodic rescan. The HostBridge
   // Gateway report at #1808 attributed >3s `eventLoopMax` bursts to this
   // tight retry loop hammering the LLM on already-broken rows. We now
   // track per-episode failure counts in `meta.rewardDirty` and require
@@ -1149,7 +1149,7 @@ export function createMemoryCore(
     //
     // ── Issue #1776 + #1808: stale + dirty recovery used to run inside
     // `await` here, blocking `init()` for seconds-to-minutes on big
-    // databases and starving the OpenClaw Gateway event loop. We now
+    // databases and starving the HostBridge Gateway event loop. We now
     // collect the slow inputs synchronously (the DB list + classify is
     // cheap) and detach the actual reflect / reward chain onto
     // `startupRecoveryPromise`. Tests that need the historic semantics
@@ -1857,7 +1857,7 @@ export function createMemoryCore(
    * failed `MAX_DIRTY_REWARD_ATTEMPTS` consecutive automatic rescores,
    * we wait an exponentially increasing window (1h → 24h cap) before
    * attempting again. This stops the "retried indefinitely with no
-   * backoff" symptom reported on the OpenClaw Gateway.
+   * backoff" symptom reported on the HostBridge Gateway.
    *
    * Manual paths (`submitFeedback`, `runManually`) do NOT consult this
    * filter — explicit user / operator intent should always re-trigger.

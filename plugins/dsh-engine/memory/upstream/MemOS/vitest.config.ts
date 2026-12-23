@@ -20,7 +20,7 @@ export default defineConfig({
         "core/**/*.ts",
         "server/**/*.ts",
         "bridge/**/*.ts",
-        "adapters/openclaw/**/*.ts",
+        "adapters/host-bridge/**/*.ts",
         "adapters/deepseek-harness/**/*.ts",
       ],
       exclude: ["**/*.test.ts", "**/*.d.ts", "**/index.ts"],

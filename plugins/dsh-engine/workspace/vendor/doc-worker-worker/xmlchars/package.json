@@ -5,7 +5,7 @@
   "main": "xmlchars.js",
   "types": "xmlchars.d.ts",
   "repository": "https://github.com/lddubeau/xmlchars.git",
-  "author": "Louis-Dominique Dubeau <ldd@lddubeau.com>",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "devDependencies": {
     "@commitlint/cli": "^8.1.0",

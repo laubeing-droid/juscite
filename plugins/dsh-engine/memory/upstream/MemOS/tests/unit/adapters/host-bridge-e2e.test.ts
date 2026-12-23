@@ -1,5 +1,5 @@
 /**
- * End-to-end integration of the OpenClaw adapter, exercising the full
+ * End-to-end integration of the HostBridge adapter, exercising the full
  * memory_add → memos_search → injection round trip.
  *
  * The intent is to fail loudly whenever any of the following silently
@@ -45,13 +45,13 @@ import type {
 import type { EmbeddingVector } from "../../../core/types.js";
 
 import {
-  createOpenClawBridge,
-  isOpenClawBootstrapMessage,
-} from "../../../adapters/openclaw/bridge.js";
+  createHostBridgeBridge,
+  isHostBridgeBootstrapMessage,
+} from "../../../adapters/host-bridge/bridge.js";
 import type {
   HostLogger,
   PluginHookAgentContext,
-} from "../../../adapters/openclaw/openclaw-api.js";
+} from "../../../adapters/host-bridge/host-bridge-api.js";
 
 /**
  * Substring-aware fake embedder.
@@ -134,16 +134,16 @@ function silentLogger(): HostLogger {
 
 function buildDeps(h: TmpDbHandle, embedder: Embedder | null = semanticFakeEmbedder(384)): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-e2e-test"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-e2e-test"),
     config: DEFAULT_CONFIG,
     db: h.db,
     repos: h.repos,
     llm: null,
     reflectLlm: null,
     embedder,
-    log: rootLogger.child({ channel: "test.adapters.openclaw.e2e" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    log: rootLogger.child({ channel: "test.adapters.host-bridge.e2e" }),
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }
@@ -152,7 +152,7 @@ function buildCore(embedder?: Embedder | null): MemoryCore {
   pipeline = createPipeline(buildDeps(db!, embedder));
   const mc = createMemoryCore(
     pipeline,
-    resolveHome("openclaw", "/tmp/memos-e2e-test"),
+    resolveHome("host_bridge", "/tmp/memos-e2e-test"),
     "test-e2e-1.0.0",
   );
   core = mc;
@@ -185,13 +185,13 @@ afterEach(async () => {
   db = null;
 });
 
-describe("OpenClaw adapter — end-to-end memory chain", () => {
-  it("captures the user message even when wrapped in OpenClaw envelopes", async () => {
+describe("HostBridge adapter — end-to-end memory chain", () => {
+  it("captures the user message even when wrapped in HostBridge envelopes", async () => {
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
-    // Realistic OpenClaw payload — we emulate the wrapping the host
+    // Realistic HostBridge payload — we emulate the wrapping the host
     // applies (timestamp prefix + sender envelope + echoed memos
     // context).
     const wrapped = [
@@ -242,7 +242,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
   it("the next turn's prompt block carries the prior user/assistant text (not just metadata)", async () => {
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     // ── Turn 1 — write the memory ──
     await bridge.handleBeforePrompt(
@@ -305,7 +305,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     // include the actual snippet text (not just refIds).
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     await bridge.handleBeforePrompt(
       { prompt: "记住：我喜欢吃榴莲", messages: [] },
@@ -325,7 +325,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     await (pipeline as PipelineHandle).flush();
 
     const search = await mc.searchMemory({
-      agent: "openclaw",
+      agent: "host_bridge",
       query: "榴莲",
       topK: { tier1: 5, tier2: 5, tier3: 5 },
     });
@@ -338,7 +338,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
   it("retrieves freshly captured text through keyword fallback when embeddings are unavailable", async () => {
     const mc = buildCore(null);
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     await bridge.handleBeforePrompt(
       { prompt: "记住：我喜欢蓝莓酸奶", messages: [] },
@@ -358,7 +358,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     await (pipeline as PipelineHandle).flush();
 
     const search = await mc.searchMemory({
-      agent: "openclaw",
+      agent: "host_bridge",
       query: "蓝莓酸奶",
       topK: { tier1: 0, tier2: 5, tier3: 0 },
     });
@@ -370,7 +370,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
   it("toolCalls captured during agent_end are written into the trace row", async () => {
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     await bridge.handleBeforePrompt(
       { prompt: "list the files in /tmp", messages: [] },
@@ -405,8 +405,8 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     expect(String(tl[0]!.toolCalls[0]!.output)).toContain("a.txt");
   });
 
-  it("skips OpenClaw /new bootstrap blobs — they never become memories", async () => {
-    // Real bootstrap payload OpenClaw injects into the user slot when
+  it("skips HostBridge /new bootstrap blobs — they never become memories", async () => {
+    // Real bootstrap payload HostBridge injects into the user slot when
     // the user runs `/new`. This is NOT user input and must not
     // become an episode or a memory.
     const bootstrap = [
@@ -429,14 +429,14 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     const bootCheck = "You are running a boot check. Reply with HEARTBEAT_OK.";
     const sentinel = "HEARTBEAT_OK";
 
-    expect(isOpenClawBootstrapMessage(bootstrap)).toBe(true);
-    expect(isOpenClawBootstrapMessage(bootCheck)).toBe(true);
-    expect(isOpenClawBootstrapMessage(sentinel)).toBe(true);
-    expect(isOpenClawBootstrapMessage("我喜欢的运动是游泳")).toBe(false);
+    expect(isHostBridgeBootstrapMessage(bootstrap)).toBe(true);
+    expect(isHostBridgeBootstrapMessage(bootCheck)).toBe(true);
+    expect(isHostBridgeBootstrapMessage(sentinel)).toBe(true);
+    expect(isHostBridgeBootstrapMessage("我喜欢的运动是游泳")).toBe(false);
 
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     await bridge.handleBeforePrompt(
       { prompt: bootstrap, messages: [] },
@@ -482,7 +482,7 @@ describe("OpenClaw adapter — end-to-end memory chain", () => {
     // said without the embedder having to succeed.
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({ agent: "openclaw", core: mc, log: silentLogger() });
+    const bridge = createHostBridgeBridge({ agent: "host_bridge", core: mc, log: silentLogger() });
 
     for (const line of [
       "我喜欢吃草莓",

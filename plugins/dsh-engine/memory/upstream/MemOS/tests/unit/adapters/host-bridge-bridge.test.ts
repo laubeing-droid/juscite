@@ -1,13 +1,13 @@
 /**
- * OpenClaw adapter bridge — unit tests.
+ * HostBridge adapter bridge — unit tests.
  *
  * Exercises the adapter layer against a real `MemoryCore` (no LLM, no
  * network) so we cover the full path:
  *   host hook → bridge → MemoryCore → pipeline → events.
  *
  * Hook signatures, event shapes, and tool-factory form mirror the real
- * `openclaw/plugin-sdk` surface (verified against
- * `openclaw/src/plugins/hook-types.ts::PluginHookHandlerMap`).
+ * `host-bridge/plugin-sdk` surface (verified against
+ * `host-bridge/src/plugins/hook-types.ts::PluginHookHandlerMap`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,25 +26,25 @@ import { fakeEmbedder } from "../../helpers/fake-embedder.js";
 
 import {
   bridgeSessionId,
-  createOpenClawInboundTextStore,
-  createOpenClawBridge,
+  createHostBridgeInboundTextStore,
+  createHostBridgeBridge,
   extractTurn,
   flattenMessages,
-  isOpenClawBootstrapMessage,
+  isHostBridgeBootstrapMessage,
   renderContextBlock,
-} from "../../../adapters/openclaw/bridge.js";
-import { registerOpenClawTools } from "../../../adapters/openclaw/tools.js";
+} from "../../../adapters/host-bridge/bridge.js";
+import { registerHostBridgeTools } from "../../../adapters/host-bridge/tools.js";
 import type {
   AgentToolDescriptor,
   HostLogger,
-  OpenClawHookHandlerMap,
-  OpenClawHookName,
-  OpenClawPluginApi,
-  OpenClawPluginToolFactory,
-  OpenClawPluginToolOptions,
+  HostBridgeHookHandlerMap,
+  HostBridgeHookName,
+  HostBridgePluginApi,
+  HostBridgePluginToolFactory,
+  HostBridgePluginToolOptions,
   PluginHookAgentContext,
   PluginHookToolContext,
-} from "../../../adapters/openclaw/openclaw-api.js";
+} from "../../../adapters/host-bridge/host-bridge-api.js";
 
 let db: TmpDbHandle | null = null;
 let pipeline: PipelineHandle | null = null;
@@ -52,16 +52,16 @@ let core: MemoryCore | null = null;
 
 function buildDeps(h: TmpDbHandle): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-oc-test"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-oc-test"),
     config: DEFAULT_CONFIG,
     db: h.db,
     repos: h.repos,
     llm: null,
     reflectLlm: null,
     embedder: fakeEmbedder({ dimensions: 384 }),
-    log: rootLogger.child({ channel: "test.adapters.openclaw" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    log: rootLogger.child({ channel: "test.adapters.host-bridge" }),
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }
@@ -80,7 +80,7 @@ function buildCore(): MemoryCore {
   pipeline = createPipeline(buildDeps(db!));
   const mc = createMemoryCore(
     pipeline,
-    resolveHome("openclaw", "/tmp/memos-oc-test"),
+    resolveHome("host_bridge", "/tmp/memos-oc-test"),
     "test-oc-1.0.0",
   );
   core = mc;
@@ -159,7 +159,7 @@ describe("flattenMessages", () => {
     expect(toolResult.isError).toBe(false);
   });
 
-  it("accepts OpenClaw lowercase/alias tool-call content blocks", () => {
+  it("accepts HostBridge lowercase/alias tool-call content blocks", () => {
     const flat = flattenMessages([
       { role: "user", content: "read two files" },
       {
@@ -407,7 +407,7 @@ describe("extractTurn", () => {
   });
 
   it("assigns interleaved thinking to each tool call's thinkingBefore", () => {
-    // OpenClaw's PI agent alternates: think → tool → result → think → tool.
+    // HostBridge's PI agent alternates: think → tool → result → think → tool.
     // Both thinking blocks and regular text before a tool call are
     // captured in thinkingBefore.
     const flat = flattenMessages([
@@ -624,18 +624,18 @@ describe("extractTurn", () => {
 });
 
 /**
- * V7 — OpenClaw side-channel "user" injections (heartbeat, async exec
+ * V7 — HostBridge side-channel "user" injections (heartbeat, async exec
  * completion, cron, system events, current-time footer) are NOT user
  * input. They must drop out of capture entirely so the Memories panel
  * doesn't fill up with phantom "未命名任务" rows whose userText is
  * actually `"An async command you ran earlier has completed…"` /
  * `"System (untrusted): [ts] Exec completed…"` / etc.
  *
- * These tests mirror the literal strings OpenClaw emits in
+ * These tests mirror the literal strings HostBridge emits in
  * `infra/heartbeat-events-filter.ts` + `auto-reply/reply/session-system-events.ts`.
  * If you change one, change the other in lockstep.
  */
-describe("OpenClaw side-channel user injections", () => {
+describe("HostBridge side-channel user injections", () => {
   const currentAsyncCompletionPrompts = [
     "An async command completion event was triggered, but no command output was found. " +
       "Reply HEARTBEAT_OK only. Do not mention, summarize, or reuse output from any earlier run.",
@@ -645,11 +645,11 @@ describe("OpenClaw side-channel user injections", () => {
       "Reference UTC: 2026-07-31 08:05 UTC",
   ];
 
-  it("recognizes current OpenClaw async-completion prompts as bootstrap", () => {
+  it("recognizes current HostBridge async-completion prompts as bootstrap", () => {
     for (const prompt of currentAsyncCompletionPrompts) {
-      expect(isOpenClawBootstrapMessage(prompt)).toBe(true);
+      expect(isHostBridgeBootstrapMessage(prompt)).toBe(true);
     }
-    expect(isOpenClawBootstrapMessage("[OpenClaw heartbeat poll]")).toBe(true);
+    expect(isHostBridgeBootstrapMessage("[HostBridge heartbeat poll]")).toBe(true);
   });
 
   it("drops the async-exec-completion wakeup prompt as bootstrap (no captured turn)", () => {
@@ -668,7 +668,7 @@ describe("OpenClaw side-channel user injections", () => {
     // remaining text starts with "An async command…", which the
     // bootstrap detector recognises and the bridge's handleAgentEnd
     // skips. extractTurn returns userText that *contains* the
-    // signature; the bridge then calls isOpenClawBootstrapMessage on
+    // signature; the bridge then calls isHostBridgeBootstrapMessage on
     // it and bails. We assert that string surface here.
     expect(turn?.userText.startsWith("An async command you ran earlier has completed")).toBe(true);
   });
@@ -719,7 +719,7 @@ describe("OpenClaw side-channel user injections", () => {
   });
 
   it("preserves the real user query when System (untrusted) lines are layered on top", () => {
-    // Real user said "帮我查 cpu"; OpenClaw prepended a stale exec
+    // Real user said "帮我查 cpu"; HostBridge prepended a stale exec
     // completion event and appended a Current time footer. The
     // stripper must drop the noise but keep the actual query intact.
     const flat = flattenMessages([
@@ -756,8 +756,8 @@ describe("OpenClaw side-channel user injections", () => {
   it("does not search, route an episode, or capture current async-completion prompts", async () => {
     const mc = buildCore();
     await mc.init();
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -800,7 +800,7 @@ describe("OpenClaw side-channel user injections", () => {
 describe("renderContextBlock", () => {
   it("wraps packet context in memos_context tags", () => {
     const block = renderContextBlock({
-      query: { agent: "openclaw", query: "" },
+      query: { agent: "host_bridge", query: "" },
       hits: [],
       injectedContext: "hello\nworld",
       tierLatencyMs: { tier1: 1, tier2: 2, tier3: 3 },
@@ -818,7 +818,7 @@ describe("renderContextBlock", () => {
     expect(
       renderContextBlock(
         {
-          query: { agent: "openclaw", query: "" },
+          query: { agent: "host_bridge", query: "" },
           hits: [],
           injectedContext: "",
           tierLatencyMs: { tier1: 0, tier2: 0, tier3: 0 },
@@ -830,7 +830,7 @@ describe("renderContextBlock", () => {
 
   it("injects a cold-start hint by default when there is no retrieval context", () => {
     const block = renderContextBlock({
-      query: { agent: "openclaw", query: "" },
+      query: { agent: "host_bridge", query: "" },
       hits: [],
       injectedContext: "",
       tierLatencyMs: { tier1: 0, tier2: 0, tier3: 0 },
@@ -843,16 +843,16 @@ describe("renderContextBlock", () => {
 
 describe("bridgeSessionId", () => {
   it("is deterministic per (agentId, sessionKey)", () => {
-    expect(bridgeSessionId("main", "s1")).toBe("openclaw::main::s1");
+    expect(bridgeSessionId("main", "s1")).toBe("host_bridge::main::s1");
     expect(bridgeSessionId("main", "s1")).toBe(bridgeSessionId("main", "s1"));
     expect(bridgeSessionId("main", "s2")).not.toBe(bridgeSessionId("main", "s1"));
   });
 });
 
-describe("OpenClaw official inbound user text", () => {
+describe("HostBridge official inbound user text", () => {
   it("keeps concurrent runs isolated and expires stale entries", () => {
     let timestamp = 1_000;
-    const store = createOpenClawInboundTextStore({
+    const store = createHostBridgeInboundTextStore({
       now: () => timestamp,
       ttlMs: 100,
       maxEntries: 2,
@@ -887,7 +887,7 @@ describe("OpenClaw official inbound user text", () => {
     const mc = buildCore();
     await mc.init();
     const onTurnStart = vi.spyOn(mc, "onTurnStart");
-    const inboundUserText = createOpenClawInboundTextStore();
+    const inboundUserText = createHostBridgeInboundTextStore();
     const ctx = hookCtx({ sessionKey: "s-official-search", runId: "run-official-search" });
     const cleanText = "[message_id: abc-def] 这是用户主动输入的正文";
     inboundUserText.remember(
@@ -900,8 +900,8 @@ describe("OpenClaw official inbound user text", () => {
       { channelId: "feishu", runId: ctx.runId, sessionKey: ctx.sessionKey },
     );
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
       inboundUserText,
@@ -925,7 +925,7 @@ describe("OpenClaw official inbound user text", () => {
   it("uses message_received content when agent_end persists a cache-only turn", async () => {
     const mc = buildCore();
     await mc.init();
-    const inboundUserText = createOpenClawInboundTextStore();
+    const inboundUserText = createHostBridgeInboundTextStore();
     const ctx = hookCtx({ sessionKey: "s-official-add", runId: "run-official-add" });
     const cleanText = "你还记得我喜欢什么歌吗";
     inboundUserText.remember(
@@ -937,8 +937,8 @@ describe("OpenClaw official inbound user text", () => {
       },
       { channelId: "feishu", runId: ctx.runId, sessionKey: ctx.sessionKey },
     );
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
       inboundUserText,
@@ -982,7 +982,7 @@ describe("OpenClaw official inbound user text", () => {
 });
 
 describe("ephemeral-session filter", () => {
-  // Regression: OpenClaw's slug-generator sub-agent shares the plugin
+  // Regression: HostBridge's slug-generator sub-agent shares the plugin
   // host via `sessionKey: "temp:slug-generator"`. Before this filter,
   // it opened a phantom episode on every new topic — surfacing as an
   // empty "未命名任务" row in the viewer.
@@ -995,8 +995,8 @@ describe("ephemeral-session filter", () => {
       if (e.type === "episode.opened") openedEpisodes.push(e.type);
     });
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1036,8 +1036,8 @@ describe("ephemeral-session filter", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1072,7 +1072,7 @@ describe("ephemeral-session filter", () => {
     // branching off into its own lane.
     const sessionIds = new Set(rows.map((r) => r.sessionId));
     expect(sessionIds.size).toBe(1);
-    expect([...sessionIds][0]).toBe("openclaw::main::agent:main:main");
+    expect([...sessionIds][0]).toBe("host_bridge::main::agent:main:main");
     // No auto-minted `se_XXXX` orphan session — the `new_task` branch
     // must reuse the bridge-derived sessionId so `handleAgentEnd` can
     // find the open episode and avoid creating a duplicate.
@@ -1085,8 +1085,8 @@ describe("ephemeral-session filter", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1125,13 +1125,13 @@ function hookCtx(overrides: Partial<PluginHookAgentContext> = {}): PluginHookAge
   };
 }
 
-describe("createOpenClawBridge", () => {
+describe("createHostBridgeBridge", () => {
   it("handleBeforePrompt calls core.onTurnStart and returns a prependContext result", async () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1157,8 +1157,8 @@ describe("createOpenClawBridge", () => {
     await mc.init();
     const onTurnStart = vi.spyOn(mc, "onTurnStart");
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1195,8 +1195,8 @@ describe("createOpenClawBridge", () => {
     const events: string[] = [];
     mc.subscribeEvents((e) => events.push(e.type));
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1249,8 +1249,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1300,7 +1300,7 @@ describe("createOpenClawBridge", () => {
 
   it("handleAgentEnd works even when before_prompt_build was never called (lazy episode open)", async () => {
     // V7 §0.1 regression: some hosts skip `before_prompt_build` (e.g.
-    // OpenClaw's `/new` flow replays an old session without re-building
+    // HostBridge's `/new` flow replays an old session without re-building
     // the prompt). The bridge must still be able to capture the turn —
     // it should lazily open a session + episode before `onTurnEnd`.
     const mc = buildCore();
@@ -1309,8 +1309,8 @@ describe("createOpenClawBridge", () => {
     const events: string[] = [];
     mc.subscribeEvents((e) => events.push(e.type));
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1353,8 +1353,8 @@ describe("createOpenClawBridge", () => {
       }
     });
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1384,7 +1384,7 @@ describe("createOpenClawBridge", () => {
   });
 
   it("does not let a delayed agent_end clear the next turn's episode binding", async () => {
-    // OpenClaw hooks can overlap: the next before_prompt_build may route
+    // HostBridge hooks can overlap: the next before_prompt_build may route
     // a fresh episode before the previous agent_end finishes. The bridge
     // must clear only the binding that belongs to the ending run, or the
     // next agent_end will fall back to openEpisode() and leave an empty
@@ -1392,8 +1392,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1450,14 +1450,14 @@ describe("createOpenClawBridge", () => {
   it("real-world smoke: '记住我喜欢游泳' flows into the L1 store and later surfaces via search", async () => {
     // This is the scenario the user reported in their bug ticket — a
     // simple Chinese request should produce a captured L1 trace and
-    // the user's raw text must survive OpenClaw's envelope stripping
+    // the user's raw text must survive HostBridge's envelope stripping
     // (no `Sender (untrusted metadata)`, no `<memos_context>` wrapper,
     // no `[timestamp]` prefix).
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1502,8 +1502,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1534,8 +1534,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1591,8 +1591,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1632,8 +1632,8 @@ describe("createOpenClawBridge", () => {
     const recordSubagentOutcome = vi.fn(mc.recordSubagentOutcome.bind(mc));
     (mc as any).recordSubagentOutcome = recordSubagentOutcome;
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1663,8 +1663,8 @@ describe("createOpenClawBridge", () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1740,12 +1740,12 @@ describe("createOpenClawBridge", () => {
     );
 
     const announcementPrompt = [
-      "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>",
+      "<<<BEGIN_HOST_BRIDGE_INTERNAL_CONTEXT>>>",
       "A completed subagent task is ready for user delivery.",
       "<<<BEGIN_UNTRUSTED_CHILD_RESULT>>>",
       "当前目录没有 package.json。",
       "<<<END_UNTRUSTED_CHILD_RESULT>>>",
-      "<<<END_OPENCLAW_INTERNAL_CONTEXT>>>",
+      "<<<END_HOST_BRIDGE_INTERNAL_CONTEXT>>>",
     ].join("\n");
     await expect(
       bridge.handleBeforePrompt({ prompt: announcementPrompt, messages: [] }, ctx),
@@ -1765,15 +1765,15 @@ describe("createOpenClawBridge", () => {
     expect(episodes).toHaveLength(1);
     const traces = await mc.timeline({ episodeId: episodes[0]!.id as never });
     expect(traces.some((tr) => tr.agentText.includes("子代理已派出"))).toBe(true);
-    expect(traces.some((tr) => tr.userText.includes("BEGIN_OPENCLAW_INTERNAL_CONTEXT"))).toBe(false);
+    expect(traces.some((tr) => tr.userText.includes("BEGIN_HOST_BRIDGE_INTERNAL_CONTEXT"))).toBe(false);
   });
 
   it("handleSessionEnd closes the core session", async () => {
     const mc = buildCore();
     await mc.init();
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1794,40 +1794,40 @@ describe("createOpenClawBridge", () => {
 
 interface CollectedTool {
   descriptor: AgentToolDescriptor;
-  opts?: OpenClawPluginToolOptions;
+  opts?: HostBridgePluginToolOptions;
 }
 
 function collectTools() {
   const tools: CollectedTool[] = [];
-  const hooks: Array<{ name: OpenClawHookName; handler: unknown }> = [];
-  const api: OpenClawPluginApi = {
+  const hooks: Array<{ name: HostBridgeHookName; handler: unknown }> = [];
+  const api: HostBridgePluginApi = {
     id: "test",
     name: "test",
     logger: silentLogger(),
     registerTool(tool, opts) {
       if (typeof tool === "function") {
-        const produced = (tool as OpenClawPluginToolFactory)({ agentId: "main", sessionKey: "s" });
+        const produced = (tool as HostBridgePluginToolFactory)({ agentId: "main", sessionKey: "s" });
         const descriptors = Array.isArray(produced) ? produced : produced ? [produced] : [];
         for (const d of descriptors) tools.push({ descriptor: d, opts });
       } else {
         tools.push({ descriptor: tool, opts });
       }
     },
-    on<K extends OpenClawHookName>(name: K, handler: OpenClawHookHandlerMap[K]) {
+    on<K extends HostBridgeHookName>(name: K, handler: HostBridgeHookHandlerMap[K]) {
       hooks.push({ name, handler });
     },
   };
   return { api, tools, hooks };
 }
 
-describe("registerOpenClawTools", () => {
+describe("registerHostBridgeTools", () => {
   it("registers the six memory + skill tools with TypeBox parameter schemas", async () => {
     const mc = buildCore();
     await mc.init();
 
     const { api, tools } = collectTools();
-    registerOpenClawTools(api, {
-      agent: "openclaw",
+    registerHostBridgeTools(api, {
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1851,8 +1851,8 @@ describe("registerOpenClawTools", () => {
     await mc.init();
 
     const { api, tools } = collectTools();
-    registerOpenClawTools(api, {
-      agent: "openclaw",
+    registerHostBridgeTools(api, {
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1868,7 +1868,7 @@ describe("registerOpenClawTools", () => {
     };
     expect(Array.isArray(res.hits)).toBe(true);
     expect(res.totalMs).toBeGreaterThanOrEqual(0);
-    // Latest OpenClaw's MCP plugin-tools bridge serializes only
+    // Latest HostBridge's MCP plugin-tools bridge serializes only
     // `result.content`; keep that populated while preserving the older
     // top-level object shape used by local tests and callers.
     expect(res.content[0]?.type).toBe("text");
@@ -1885,8 +1885,8 @@ describe("registerOpenClawTools", () => {
     const mc = { searchMemory } as unknown as MemoryCore;
 
     const { api, tools } = collectTools();
-    registerOpenClawTools(api, {
-      agent: "openclaw",
+    registerHostBridgeTools(api, {
+      agent: "host_bridge",
       core: mc,
       log: silentLogger(),
     });
@@ -1923,8 +1923,8 @@ describe("registerOpenClawTools", () => {
 
     let requestedCore = false;
     const { api, tools } = collectTools();
-    registerOpenClawTools(api, {
-      agent: "openclaw",
+    registerHostBridgeTools(api, {
+      agent: "host_bridge",
       getCore: async () => {
         requestedCore = true;
         return mc;

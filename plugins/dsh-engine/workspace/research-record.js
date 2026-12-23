@@ -2,7 +2,7 @@
  * Juscite workspace — 法规深研研究记录侧车（P05-W16 / A0308）。
  *
  * 来源登记：
- * - 来源仓库：juscite-channel-261205-v0.4.2（无许可文件，未授予复制权；照搬须自有授权）
+ * - 来源仓库：upstream-research-ref（无许可文件，未授予复制权；照搬须自有授权）
  *   原文件：source/dist-electron/main.js 内 electron/legalResearchRecord.ts 编译段
  *   （原账登记 main.js:156502-157957, 157967-158094；record/events/notes/render 原语义）。
  * - 改了什么：原版事件文件 {id,at,tool,input,output} 之上新增 raw（完整原 JSON
@@ -93,7 +93,7 @@ function render(directory) {
   if (!history.some((entry) => entry.revision === notes.revision)) history.push(notes)
   const labels = { facts: '已知及待明事实', issues: '研究争点', plan: '检索与取证计划', findings: '已核验发现及适用分析', gaps: '待核缺口与下一步' }
   return [
-    '# channel 法规研究记录',
+    '# Research 法规研究记录',
     `记录 ID：${header.id}\n笔记版本：${notes.revision}\n创建时间：${header.createdAt}`,
     `## 原始问题（不可改写）\n${header.request}`,
     ...RESEARCH_NOTE_SECTIONS.map((section) => {

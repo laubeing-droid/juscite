@@ -277,7 +277,7 @@ const AlgorithmSchema = Type.Object({
      * Min user↔assistant *exchanges* before an episode is scored.
      * Shorter episodes are closed as abandoned. Default 1 — admits
      * single-shot CLI patterns (`hermes chat -q "..."`,
-     * `openclaw run --once`) which always have exactly one
+     * `host_bridge run --once`) which always have exactly one
      * user-assistant pair. Set 2 for the strict legacy behaviour
      * (skip episodes that aren't a real back-and-forth).
      */
@@ -424,7 +424,7 @@ const AlgorithmSchema = Type.Object({
      *   - "merge_follow_ups" (default)  — both `revision` and `follow_up`
      *     reopen the previous episode and append the new turn. Only
      *     `new_task` opens a fresh episode/session. This matches the
-     *     legacy `memos-local-openclaw` behaviour where one "task"
+     *     legacy `memos-local-host-bridge` behaviour where one "task"
      *     aggregates many related turns and skills crystallise from a
      *     coherent transcript.
      *   - "episode_per_turn"           — follow-ups open a NEW episode in
@@ -580,7 +580,7 @@ const AlgorithmSchema = Type.Object({
     /**
      * Skip the filter when the ranked list has fewer than this many
      * items. Default 1 — even a single candidate gets a precision
-     * pass, matching `memos-local-openclaw`'s tool-level filter and
+     * pass, matching `memos-local-host-bridge`'s tool-level filter and
      * preventing a lone off-topic memory from sneaking through
      * unchecked.
      */
@@ -588,7 +588,7 @@ const AlgorithmSchema = Type.Object({
     /**
      * Body-text budget per candidate when building the LLM filter
      * prompt. Higher = more context for precise judgement, at the
-     * cost of more tokens per round-trip. Default 500 (openclaw uses
+     * cost of more tokens per round-trip. Default 500 (host_bridge uses
      * 300 without tags/channels; we include richer metadata, so a
      * slightly larger window pays for itself).
      */

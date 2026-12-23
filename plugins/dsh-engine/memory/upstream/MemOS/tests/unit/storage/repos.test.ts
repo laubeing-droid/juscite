@@ -12,7 +12,7 @@ describe("storage/repos — happy paths", () => {
     try {
       repos.sessions.upsert({
         id: "s1",
-        agent: "openclaw",
+        agent: "host_bridge",
         startedAt: 1,
         lastSeenAt: 1,
         meta: {},
@@ -34,7 +34,7 @@ describe("storage/repos — happy paths", () => {
     try {
       repos.sessions.upsert({
         id: "s",
-        agent: "openclaw",
+        agent: "host_bridge",
         startedAt: 0,
         lastSeenAt: 0,
         meta: {},
@@ -104,7 +104,7 @@ describe("storage/repos — happy paths", () => {
     try {
       repos.sessions.upsert({
         id: "s",
-        agent: "openclaw",
+        agent: "host_bridge",
         startedAt: 0,
         lastSeenAt: 0,
         meta: {},
@@ -402,7 +402,7 @@ describe("storage/repos — happy paths", () => {
     try {
       repos.sessions.upsert({
         id: "s",
-        agent: "openclaw",
+        agent: "host_bridge",
         startedAt: 0,
         lastSeenAt: 0,
         meta: {},

@@ -319,7 +319,7 @@ export class Telemetry {
    *
    * The de-dup state lives on disk (`<stateDir>/memos-local/.last-daily-ping`)
    * so it survives process restarts. Without this, every `bridge.cts` /
-   * OpenClaw adapter spawn would emit a fresh ping (Hermes spawns one
+   * HostBridge adapter spawn would emit a fresh ping (Hermes spawns one
    * subprocess per `hermes chat`), turning `daily_active` into a
    * "process started" counter and breaking DAU dashboards.
    *

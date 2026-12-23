@@ -24,12 +24,12 @@ Tracks applied schema migrations.
 
 ## `sessions`
 
-One row per adapter-reported session (e.g. one OpenClaw CLI invocation).
+One row per adapter-reported session (e.g. one HostBridge CLI invocation).
 
 | Column        | Type    | Notes                                |
 |---------------|---------|--------------------------------------|
 | id            | TEXT    | PK.                                  |
-| agent         | TEXT    | `openclaw` \| `hermes` \| future.    |
+| agent         | TEXT    | `host_bridge` \| `hermes` \| future.    |
 | started_at    | INTEGER | ms epoch.                            |
 | last_seen_at  | INTEGER | ms epoch; bumped on every turn.      |
 | meta_json     | TEXT    | JSON; adapter-defined bag.           |

@@ -144,7 +144,7 @@ describe("capture/pipeline (batched ρ+α path)", () => {
     episodesRepo = adaptEpisodesRepo(tmp.repos.episodes);
     tmp.repos.sessions.upsert({
       id: "se_1",
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: 1_000 as EpochMs,
       lastSeenAt: 2_000 as EpochMs,
       meta: {},

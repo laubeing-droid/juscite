@@ -35,7 +35,7 @@ const fakeEmbedder: RetrievalEmbedder = {
 function seed(handle: TmpDbHandle) {
   handle.repos.sessions.upsert({
     id: "s1" as SessionId,
-    agent: "openclaw",
+    agent: "host_bridge",
     startedAt: NOW,
     lastSeenAt: NOW,
     meta: {},
@@ -195,7 +195,7 @@ function makeDeps(handle: TmpDbHandle): RetrievalDeps {
 describe("retrieval/integration", () => {
   let handle: TmpDbHandle;
   beforeEach(() => {
-    handle = makeTmpDb({ agent: "openclaw" });
+    handle = makeTmpDb({ agent: "host_bridge" });
     seed(handle);
   });
   afterEach(() => handle.cleanup());
@@ -209,7 +209,7 @@ describe("retrieval/integration", () => {
       makeDeps(handle),
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s1" as SessionId,
         userText: "run docker compose",
         ts: NOW as never,
@@ -256,7 +256,7 @@ describe("retrieval/integration", () => {
       makeDeps(handle),
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s1" as SessionId,
         userText: "run docker compose",
         contextHints: {
@@ -286,7 +286,7 @@ describe("retrieval/integration", () => {
   it("keeps abstract memories when long unique identifier queries require keywords", async () => {
     const res = await turnStartRetrieve(makeDeps(handle), {
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       userText: "zlxqyz_unique_marker_2026_test_no_such_content",
       ts: NOW as never,
@@ -346,7 +346,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "tool_driven",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s1" as SessionId,
         tool: "memos_search",
         args: { query: `请查询 ${identifier} 的记录` },
@@ -374,7 +374,7 @@ describe("retrieval/integration", () => {
 
     const res = await turnStartRetrieve(deps, {
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       userText: "SEC 13F issuer CUSIP parsing",
       ts: NOW as never,
@@ -400,7 +400,7 @@ describe("retrieval/integration", () => {
   it("tool_driven skips tier1 (no skill snippets)", async () => {
     const res = await toolDrivenRetrieve(makeDeps(handle), {
       reason: "tool_driven",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       tool: "memos_search",
       args: { query: "docker compose" },
@@ -435,7 +435,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         // Cross-session: seeded traces live in `s1`, not the active turn session.
         sessionId: "s_current" as SessionId,
         userText: "run docker compose",
@@ -479,7 +479,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s_current" as SessionId,
         userText: "run docker compose",
         ts: NOW as never,
@@ -507,7 +507,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s_current" as SessionId,
         userText: "run docker compose",
         ts: NOW as never,
@@ -540,7 +540,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s_current" as SessionId,
         userText: "run docker compose",
         ts: NOW as never,
@@ -605,7 +605,7 @@ describe("retrieval/integration", () => {
       },
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s_current" as SessionId,
         userText: "你还记得关于我的偏好吗？",
         ts: NOW as never,
@@ -631,7 +631,7 @@ describe("retrieval/integration", () => {
   it("skill_invoke is tier1-heavy", async () => {
     const res = await skillInvokeRetrieve(makeDeps(handle), {
       reason: "skill_invoke",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       skillId: "sk_docker" as SkillId,
       query: "run docker compose up",
@@ -644,7 +644,7 @@ describe("retrieval/integration", () => {
   it("sub_agent skips tier1", async () => {
     const res = await subAgentRetrieve(makeDeps(handle), {
       reason: "sub_agent",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       mission: "docker plan",
       profile: "planner",
@@ -656,7 +656,7 @@ describe("retrieval/integration", () => {
   it("decision_repair with failureCount=0 returns null", async () => {
     const res = await repairRetrieve(makeDeps(handle), {
       reason: "decision_repair",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       failingTool: "docker.run",
       failureCount: 0,
@@ -689,7 +689,7 @@ describe("retrieval/integration", () => {
 
     const res = await repairRetrieve(makeDeps(handle), {
       reason: "decision_repair",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       failingTool: "docker.run",
       failureCount: 3,
@@ -716,7 +716,7 @@ describe("retrieval/integration", () => {
       deps,
       {
         reason: "turn_start",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s1" as SessionId,
         userText: "anything",
         ts: NOW as never,
@@ -749,7 +749,7 @@ describe("retrieval/integration", () => {
 
     const res = await turnStartRetrieve(deps, {
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as SessionId,
       userText: "   ",
       ts: NOW as never,

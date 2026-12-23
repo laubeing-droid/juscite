@@ -11,14 +11,14 @@
  *
  * Each agent runs its own viewer on its own port:
  *
- *   - openclaw → :18799
+ *   - host_bridge → :18799
  *   - hermes   → :18800
  *   - deepseek-harness → :18801
  *
  * The server hosts the SPA at `/`, the JSON REST API at `/api/v1/*`,
- * and the static viewer assets. There are no `/openclaw/*` /
+ * and the static viewer assets. There are no `/host-bridge/*` /
  * `/hermes/*` URL prefixes — clients always talk to the agent's own
- * port. If both OpenClaw and Hermes are installed, their root path renders a
+ * port. If both HostBridge and Hermes are installed, their root path renders a
  * small picker page that links to the *other* agent's URL (external link, no
  * reverse proxy, no peer cores).
  */
@@ -35,9 +35,9 @@ import { requireSession } from "./routes/auth.js";
 import { serveStatic } from "./middleware/static.js";
 import type { ServerDeps, ServerHandle, ServerOptions } from "./types.js";
 
-type AgentName = "openclaw" | "hermes";
+type AgentName = "host_bridge" | "hermes";
 type AgentPrefix = AgentName | "memos";
-const AGENT_PREFIXES: readonly AgentPrefix[] = ["openclaw", "hermes", "memos"];
+const AGENT_PREFIXES: readonly AgentPrefix[] = ["host_bridge", "hermes", "memos"];
 
 /**
  * Well-known per-agent viewer port. The picker page links to the
@@ -46,7 +46,7 @@ const AGENT_PREFIXES: readonly AgentPrefix[] = ["openclaw", "hermes", "memos"];
  * fully static (no IPC, no port scanning).
  */
 const AGENT_DEFAULT_PORTS: Record<AgentName, number> = {
-  openclaw: 18799,
+  host_bridge: 18799,
   hermes: 18800,
 };
 const DEFAULT_MAX_BODY_BYTES = 1_048_576;
@@ -111,7 +111,7 @@ export async function startHttpServer(
   });
 
   // Single bind attempt. EADDRINUSE is propagated so the caller
-  // (`bridge.cts` / `adapters/openclaw`) can log it and run headless.
+  // (`bridge.cts` / `adapters/host-bridge`) can log it and run headless.
   await new Promise<void>((resolve, reject) => {
     const onErr = (e: NodeJS.ErrnoException) => reject(e);
     server.once("error", onErr);
@@ -191,7 +191,7 @@ async function dispatch(
   const selfAgent = options.agent ?? null;
 
   // Backwards-compat for the old single-port "hub/peer" layout, where
-  // every URL was prefixed (`/openclaw/api/v1/...` or
+  // every URL was prefixed (`/host-bridge/api/v1/...` or
   // `/hermes/...`). New installs serve the SPA at root, but old
   // bookmarks (and the old `AGENT_PREFIX` baked into older viewer
   // bundles) still hit the prefixed paths.

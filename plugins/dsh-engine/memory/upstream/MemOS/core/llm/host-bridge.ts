@@ -1,6 +1,6 @@
 /**
  * `HostLlmBridge` is the adapter-injected escape hatch for "use the host
- * agent's LLM." OpenClaw has one via its sharing API; Hermes typically does
+ * agent's LLM." HostBridge has one via its sharing API; Hermes typically does
  * not.
  *
  * The bridge is intentionally simple: one `complete(prompt, opts)` entry
@@ -29,7 +29,7 @@ export interface HostLlmCompletion {
 }
 
 export interface HostLlmBridge {
-  /** Stable provider id the host reports (e.g. "openclaw.host.v1"). */
+  /** Stable provider id the host reports (e.g. "host-bridge.host.v1"). */
   readonly id: string;
 
   complete(input: HostLlmCompleteInput): Promise<HostLlmCompletion>;

@@ -1,7 +1,7 @@
 # `core/retrieval` — Algorithms
 
 Maps V7 retrieval prose to concrete code. References cite the headings /
-equations in `apps/memos-local-openclaw/算法设计_Reflect2Skill_V7_核心详解.md`.
+equations in `apps/memos-local-host-bridge/算法设计_Reflect2Skill_V7_核心详解.md`.
 
 ## 1 Priority formula — V7 §0.6 & §3.3
 

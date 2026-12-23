@@ -7,7 +7,7 @@
 
 // ─── Identifiers ──────────────────────────────────────────────────────────────
 
-export type AgentKind = "openclaw" | "hermes" | string;
+export type AgentKind = "host_bridge" | "hermes" | string;
 
 export type ShareScope = "private" | "public" | "hub";
 

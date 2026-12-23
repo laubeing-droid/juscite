@@ -6,14 +6,14 @@
  *   - Import: POST the file back to `/api/v1/import`. The server
  *     preserves existing ids and skips duplicates.
  *   - Migrate: `POST /api/v1/migrate/legacy/run` — scans the legacy
- *     SQLite file for the **currently running agent** (openclaw or
+ *     SQLite file for the **currently running agent** (host_bridge or
  *     hermes — the server picks the right path based on its own
  *     `options.agent`) and copies rows into the V7 store.
  *   - Hermes native import: when this viewer is attached to Hermes,
  *     batch-imports `$HERMES_HOME/memories/MEMORY.md` entries separated
  *     by a single `§` line.
- *   - OpenClaw native import: when attached to OpenClaw, batch-imports
- *     OpenClaw agent session JSONL user/assistant messages.
+ *   - HostBridge native import: when attached to HostBridge, batch-imports
+ *     HostBridge agent session JSONL user/assistant messages.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
@@ -22,7 +22,7 @@ import { t } from "../stores/i18n";
 import { Icon } from "../components/Icon";
 import type { MemoryImportResult } from "../../../agent-contract/import";
 
-type NativeImportKind = "hermes" | "openclaw";
+type NativeImportKind = "hermes" | "host_bridge";
 
 interface NativeImportScan {
   found: boolean;
@@ -70,21 +70,21 @@ const NATIVE_IMPORT_CONFIGS = {
       stopped: "import.hermes.stopped",
     },
   },
-  openclaw: {
-    endpoint: "/api/v1/import/openclaw-native",
+  host_bridge: {
+    endpoint: "/api/v1/import/host-bridge-native",
     keys: {
-      title: "import.openclaw.title",
-      desc: "import.openclaw.desc",
-      scan: "import.openclaw.scan",
-      run: "import.openclaw.run",
-      stop: "import.openclaw.stop",
-      running: "import.openclaw.running",
-      stopping: "import.openclaw.stopping",
-      found: "import.openclaw.found",
-      notFoundAt: "import.openclaw.notFoundAt",
-      progress: "import.openclaw.progress",
-      done: "import.openclaw.done",
-      stopped: "import.openclaw.stopped",
+      title: "import.host-bridge.title",
+      desc: "import.host-bridge.desc",
+      scan: "import.host-bridge.scan",
+      run: "import.host-bridge.run",
+      stop: "import.host-bridge.stop",
+      running: "import.host-bridge.running",
+      stopping: "import.host-bridge.stopping",
+      found: "import.host-bridge.found",
+      notFoundAt: "import.host-bridge.notFoundAt",
+      progress: "import.host-bridge.progress",
+      done: "import.host-bridge.done",
+      stopped: "import.host-bridge.stopped",
     },
   },
 } as const;
@@ -103,8 +103,8 @@ export function ImportView() {
         <ExportCard />
         <ImportCard />
         {health.value?.agent === "hermes" && <NativeImportCard kind="hermes" />}
-        {health.value?.agent === "openclaw" && <NativeImportCard kind="openclaw" />}
-        {(health.value?.agent === "openclaw" || health.value?.agent === "hermes") && (
+        {health.value?.agent === "host_bridge" && <NativeImportCard kind="host_bridge" />}
+        {(health.value?.agent === "host_bridge" || health.value?.agent === "hermes") && (
           <MigrateCard />
         )}
       </div>
@@ -482,12 +482,12 @@ function NativeImportScanResult({
         <NativeImportMetric
           label={t("import.native.metric.items")}
           value={scan.total}
-          hint={kind === "openclaw" ? t("import.native.metric.messages") : t("import.native.metric.memories")}
+          hint={kind === "host_bridge" ? t("import.native.metric.messages") : t("import.native.metric.memories")}
         />
         <NativeImportMetric
-          label={kind === "openclaw" ? t("import.native.metric.sessions") : t("import.native.metric.file")}
-          value={kind === "openclaw" ? scan.sessions ?? 0 : 1}
-          hint={kind === "openclaw" ? t("import.native.metric.jsonl") : t("import.native.metric.memoryMd")}
+          label={kind === "host_bridge" ? t("import.native.metric.sessions") : t("import.native.metric.file")}
+          value={kind === "host_bridge" ? scan.sessions ?? 0 : 1}
+          hint={kind === "host_bridge" ? t("import.native.metric.jsonl") : t("import.native.metric.memoryMd")}
         />
       </div>
       <div class="native-import-scan__path">{foundText}</div>
@@ -535,7 +535,7 @@ function MigrateCard() {
   const [scanning, setScanning] = useState(false);
   const [scan, setScan] = useState<{
     found: boolean;
-    agent?: "openclaw" | "hermes";
+    agent?: "host_bridge" | "hermes";
     candidates?: { traces: number; skills: number; tasks: number };
     path?: string;
   } | null>(null);

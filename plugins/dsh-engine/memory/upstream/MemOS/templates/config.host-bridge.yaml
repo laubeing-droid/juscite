@@ -1,4 +1,4 @@
-# memos-local-plugin — OpenClaw runtime configuration
+# memos-local-plugin — HostBridge runtime configuration
 #
 # Keep this file short. Most plugin behavior is controlled by sensible
 # defaults baked into the code; only the fields below are likely to change
@@ -12,7 +12,7 @@
 version: 1
 
 viewer:
-  # OpenClaw owns :18799. Hermes (if installed) runs its viewer on
+  # HostBridge owns :18799. Hermes (if installed) runs its viewer on
   # :18800. Each agent serves its own panel from its own process —
   # there is no port sharing or read-only "peer" view.
   port: 18799

@@ -104,7 +104,7 @@ export function createRewardRunner(deps: RewardDeps): RewardRunner {
             .sort((a, b) => a.ts - b.ts)
         : [];
 
-    // Step 0.5: triviality gate. Mirrors the legacy memos-local-openclaw
+    // Step 0.5: triviality gate. Mirrors the legacy memos-local-host-bridge
     // `shouldSkipSummary` rule so single-message / trivial-content
     // episodes don't pollute the Tasks view with fake "completed"
     // badges and — more importantly — don't leak into L2 induction as
@@ -332,7 +332,7 @@ export function createRewardRunner(deps: RewardDeps): RewardRunner {
  * else null. We deliberately keep the rule small and deterministic —
  * no LLM call — because we run it on every episode finalize.
  *
- * Ported from `memos-local-openclaw/src/ingest/task-processor.ts`
+ * Ported from `memos-local-host-bridge/src/ingest/task-processor.ts`
  * `shouldSkipSummary`. Skip conditions (any one triggers skip):
  *   1. Exchange count: `min(user_turns, assistant_turns) < min`.
  *   2. Content length: total user+assistant chars.

@@ -4,12 +4,12 @@ import path from "node:path";
 
 import type { ResolvedHome } from "../../core/config/index.js";
 
-const LOCK_DIRNAME = "openclaw-runtime.lock";
+const LOCK_DIRNAME = "host-bridge-runtime.lock";
 const OWNER_FILENAME = "owner.json";
 const UNWRITTEN_OWNER_STALE_MS = 30_000;
 const heldRuntimeLockDirs = new Set<string>();
 
-export interface OpenClawRuntimeLockOwner {
+export interface HostBridgeRuntimeLockOwner {
   pluginId: string;
   version: string;
   pid: number;
@@ -19,13 +19,13 @@ export interface OpenClawRuntimeLockOwner {
   viewerPort: number;
 }
 
-export interface OpenClawRuntimeLockHandle {
+export interface HostBridgeRuntimeLockHandle {
   lockDir: string;
-  owner: OpenClawRuntimeLockOwner;
+  owner: HostBridgeRuntimeLockOwner;
   release(): void;
 }
 
-export interface AcquireOpenClawRuntimeLockOptions {
+export interface AcquireHostBridgeRuntimeLockOptions {
   home: ResolvedHome;
   pluginId: string;
   version: string;
@@ -34,42 +34,42 @@ export interface AcquireOpenClawRuntimeLockOptions {
   now?: () => number;
   unwrittenOwnerStaleMs?: number;
   /**
-   * Skip lock acquisition for read-only diagnostic processes (e.g., `openclaw doctor`).
+   * Skip lock acquisition for read-only diagnostic processes (e.g., `host_bridge doctor`).
    * When true, returns a no-op lock handle that doesn't create lock files.
    */
   skipLock?: boolean;
 }
 
-export class DuplicateOpenClawRuntimeError extends Error {
+export class DuplicateHostBridgeRuntimeError extends Error {
   readonly code = "duplicate_instance";
   readonly lockDir: string;
-  readonly owner: OpenClawRuntimeLockOwner | null;
+  readonly owner: HostBridgeRuntimeLockOwner | null;
 
-  constructor(lockDir: string, owner: OpenClawRuntimeLockOwner | null) {
+  constructor(lockDir: string, owner: HostBridgeRuntimeLockOwner | null) {
     const detail = owner
       ? `pid=${owner.pid} startedAt=${new Date(owner.startedAt).toISOString()}`
       : "owner=unknown";
-    super(`memos-local OpenClaw runtime is already active (${detail})`);
-    this.name = "DuplicateOpenClawRuntimeError";
+    super(`memos-local HostBridge runtime is already active (${detail})`);
+    this.name = "DuplicateHostBridgeRuntimeError";
     this.lockDir = lockDir;
     this.owner = owner;
   }
 }
 
-export function openClawRuntimeLockDir(home: ResolvedHome): string {
+export function hostBridgeRuntimeLockDir(home: ResolvedHome): string {
   return path.join(home.daemonDir, LOCK_DIRNAME);
 }
 
-export function acquireOpenClawRuntimeLock(
-  options: AcquireOpenClawRuntimeLockOptions,
-): OpenClawRuntimeLockHandle {
-  const lockDir = openClawRuntimeLockDir(options.home);
+export function acquireHostBridgeRuntimeLock(
+  options: AcquireHostBridgeRuntimeLockOptions,
+): HostBridgeRuntimeLockHandle {
+  const lockDir = hostBridgeRuntimeLockDir(options.home);
   const pid = options.pid ?? process.pid;
   const now = options.now ?? Date.now;
 
-  // Skip lock acquisition for diagnostic processes (e.g., openclaw doctor)
+  // Skip lock acquisition for diagnostic processes (e.g., host_bridge doctor)
   if (options.skipLock) {
-    const noopOwner: OpenClawRuntimeLockOwner = {
+    const noopOwner: HostBridgeRuntimeLockOwner = {
       pluginId: options.pluginId,
       version: options.version,
       pid,
@@ -103,22 +103,22 @@ export function acquireOpenClawRuntimeLock(
 
       const owner = readOwner(ownerFile);
       if (heldRuntimeLockDirs.has(lockDir)) {
-        throw new DuplicateOpenClawRuntimeError(lockDir, owner);
+        throw new DuplicateHostBridgeRuntimeError(lockDir, owner);
       }
       // A live self PID without a locally held lock can only be a stale owner
       // from an earlier process lifecycle whose PID was recycled by the OS.
       if (owner && owner.pid !== pid && pidIsAlive(owner.pid)) {
-        throw new DuplicateOpenClawRuntimeError(lockDir, owner);
+        throw new DuplicateHostBridgeRuntimeError(lockDir, owner);
       }
       if (!owner && !lockLooksStale(lockDir, now(), unwrittenOwnerStaleMs)) {
-        throw new DuplicateOpenClawRuntimeError(lockDir, null);
+        throw new DuplicateHostBridgeRuntimeError(lockDir, null);
       }
 
       fs.rmSync(lockDir, { recursive: true, force: true });
     }
   }
 
-  const owner: OpenClawRuntimeLockOwner = {
+  const owner: HostBridgeRuntimeLockOwner = {
     pluginId: options.pluginId,
     version: options.version,
     pid,
@@ -158,9 +158,9 @@ export function acquireOpenClawRuntimeLock(
   };
 }
 
-function readOwner(ownerFile: string): OpenClawRuntimeLockOwner | null {
+function readOwner(ownerFile: string): HostBridgeRuntimeLockOwner | null {
   try {
-    const parsed = JSON.parse(fs.readFileSync(ownerFile, "utf8")) as Partial<OpenClawRuntimeLockOwner>;
+    const parsed = JSON.parse(fs.readFileSync(ownerFile, "utf8")) as Partial<HostBridgeRuntimeLockOwner>;
     if (
       typeof parsed.pluginId !== "string" ||
       typeof parsed.version !== "string" ||
@@ -172,7 +172,7 @@ function readOwner(ownerFile: string): OpenClawRuntimeLockOwner | null {
     ) {
       return null;
     }
-    return parsed as OpenClawRuntimeLockOwner;
+    return parsed as HostBridgeRuntimeLockOwner;
   } catch {
     return null;
   }

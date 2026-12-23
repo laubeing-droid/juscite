@@ -4848,14 +4848,14 @@ async function testDocumentTools(){
       for await(const chunk of req)body+=chunk
       const parsed=JSON.parse(body)
       lastPrompt=parsed.prompt
-      if(lastPrompt?.includes('channel Agent')){
+      if(lastPrompt?.includes('Research Agent')){
         assert.deepEqual(parsed.toolPolicy,{allow:['workspace_list','workspace_read','workspace_create','workspace_write','workspace_rename','workspace_archive','workspace_edit_target']})
       }else{
         assert.equal(parsed.toolPolicy,'none')
       }
       return send({turnId:'response08'})
     }
-    const text=lastPrompt?.includes('channel Agent')?'合成研究报告 doc-2':JSON.stringify({decision:'supported',reason:'原件已定位',findings:[{text:'第3条不得披露',sources:[1]}]})
+    const text=lastPrompt?.includes('Research Agent')?'合成研究报告 doc-2':JSON.stringify({decision:'supported',reason:'原件已定位',findings:[{text:'第3条不得披露',sources:[1]}]})
     if(url.pathname.endsWith('/events')){
       res.writeHead(200,{'content-type':'text/event-stream'})
       const frame=(seq,kind)=>({threadId:'answer08',turnId:'response08',seq,kind,data:{item:{id:'response08',text}}})
@@ -10226,7 +10226,7 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
 
     // ── 7b. A0470 渠道动作层：parse/列案/幂等确认/切案失效/过期/他人/停止/新对话 ──
     {
-      const { parseWeixinLocalAction, mountLawxPendingStore } = await import('../plugins/dsh-engine/workspace/channels/channel-actions.js');
+      const { parseWeixinLocalAction, mountChannelPendingStore } = await import('../plugins/dsh-engine/workspace/channels/channel-actions.js');
       // 五种结构动作原枚举
       assert.deepEqual(
         [parseWeixinLocalAction('{"channel_action":"list_cases"}').channel_action,
@@ -10302,7 +10302,7 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
       const confirmedExpired = await inboxPost('msg_confirm_expired');
       assert.match(String(confirmedExpired.body.reply), /没有待确认|过期/, '过期草稿确认不落库（channel 同款失效即清、如实告知无待确认）');
       // 他人/他 chat：不同 sender 的 pending 不被本渠道草稿面读取
-      const pendingStore = mountLawxPendingStore({ run: (sql, ...a) => seed.prepare(sql).run(...a), get: (sql, ...a) => seed.prepare(sql).get(...a) }, { now: Date.now });
+      const pendingStore = mountChannelPendingStore({ run: (sql, ...a) => seed.prepare(sql).run(...a), get: (sql, ...a) => seed.prepare(sql).get(...a) }, { now: Date.now });
       seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .run('task-other', 'task', 'acc_synthetic', 'lawyer-self', 'someone-else', caseA.id, JSON.stringify({ id: 'task-other', kind: 'task', expiresAt: Date.now() + 60000, title: '他人草稿', caseId: caseA.id }), 1, Date.now() + 60000, Date.now());
       assert.equal(pendingStore.active({ accountId: 'acc_synthetic', chatId: 'lawyer-self', sender: 'lawyer-self', version: 1 }), null, '本人会话读不到他人/他 chat 草稿（不落错数据）');

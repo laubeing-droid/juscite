@@ -6,7 +6,7 @@
   "repository": "YuJianrong/node-unrar.js",
   "main": "./dist/index.js",
   "module": "./esm/index.esm.js",
-  "author": "Jianrong Yu <yujianrong@gmail.com>",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "devDependencies": {
     "@commitlint/cli": "^18.4.3",

@@ -2,7 +2,7 @@
 
 每个 WebSocket frame = 一条 ConnMsg protobuf（标准 protobuf；conn.proto 注释里的 magic+len 二进制格式只用于 quic/tcp）：
   ConnMsg { Head head=1 (cmd_type, cmd, seq_no, msg_id, module, ...); bytes data=2 }
-  data = 业务 payload（InboundMessagePush / SendC2CMessageReq / ...，包 trpc.yuanbao.yuanbao_conn.yuanbao_openclaw_proxy.*）
+  data = 业务 payload（InboundMessagePush / SendC2CMessageReq / ...，包 trpc.yuanbao.yuanbao_conn.yuanbao_host_proxy.*）
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ CMD_TYPE = {"Request": 0, "Response": 1, "Push": 2, "PushAck": 3}
 CMD = {"AuthBind": "auth-bind", "Ping": "ping", "Kickout": "kickout", "UpdateMeta": "update-meta"}
 MODULE = {"ConnAccess": "conn_access"}
 
-# biz 层服务/方法映射。TS client 使用短名 'yuanbao_openclaw_proxy'（非完整包路径）。
-_BIZ_PKG = "yuanbao_openclaw_proxy"
+# biz 层服务/方法映射。TS client 使用短名 'yuanbao_host_proxy'（非完整包路径）。
+_BIZ_PKG = "yuanbao_host_proxy"
 BIZ_SERVICES = {
     n: f"{_BIZ_PKG}.{n}"
     for n in ("InboundMessagePush",) + tuple(
@@ -31,7 +31,7 @@ BIZ_SERVICES = {
     )
 }
 
-HERMES_INSTANCE_ID = 17  # openclaw instance_id（固定值）
+HERMES_INSTANCE_ID = 17  # host_bridge instance_id（固定值）
 WS_HEARTBEAT_RUNNING = 1
 WS_HEARTBEAT_FINISH = 2
 

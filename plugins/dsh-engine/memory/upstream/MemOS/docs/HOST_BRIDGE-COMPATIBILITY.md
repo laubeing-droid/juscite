@@ -1,14 +1,14 @@
-# OpenClaw installation and automatic-memory compatibility
+# HostBridge installation and automatic-memory compatibility
 
 Verified on 2026-09-08 against `main` commit `78a372a4`, using MemOS Local
-2.0.16-beta.1. The npm `latest` tag resolved to OpenClaw **2026.9.2**.
+2.0.16-beta.1. The npm `latest` tag resolved to HostBridge **2026.9.2**.
 
 ## Changes
 
 - The shell installer no longer writes MemOS records into `plugins.installs`,
   which 2026.9.1/2026.9.2 reject. It removes only MemOS-owned legacy records;
   unrelated older records are preserved. Modern installation indexes remain
-  managed by OpenClaw.
+  managed by HostBridge.
 - Both installers detect noninteractive `gateway stop --force` support, validate
   configuration, and accept capabilities through the host CLI when supported.
   The shell installer additionally detects launchd `--disable`. Plugin help is
@@ -33,7 +33,7 @@ npm 11.17.0 and PowerShell 5.1.26100.8875. Separate host versions used isolated
 configurations, workspaces and databases. Gateways ran sequentially because
 MemOS uses port 18799. Normal services were restored and verified afterward.
 
-| Platform / OpenClaw | Config, startup, tool invocation | Automatic capture and cross-session recall |
+| Platform / HostBridge | Config, startup, tool invocation | Automatic capture and cross-session recall |
 | --- | --- | --- |
 | macOS 2026.4.24 | Pass | Gateway path passes with client-only workaround; standard agent CLI fails (see below) |
 | macOS 2026.7.1-2 | Pass | Pass without workaround |
@@ -72,29 +72,29 @@ logged `hits=1` and `injected=yes` without requiring model tool calls.
 
 - **2026.4.24 macOS agent CLI:** the CLI preloads a full plugin registry in a
   separate process (`ensureCliPluginRegistryLoaded`). With the gateway running,
-  this triggers `DuplicateOpenClawRuntimeError` before sending the turn. A
+  this triggers `DuplicateHostBridgeRuntimeError` before sending the turn. A
   diagnostic client configuration with plugins disabled let the unchanged
   gateway complete capture/recall, but the standard CLI remains incompatible.
 - **2026.4.24 Windows startup:** the initial health RPC timed out after 10 seconds.
   A fresh isolated retry exhausted 120 readiness attempts (about four minutes).
-  Sampling showed synchronous filesystem work in OpenClaw's
+  Sampling showed synchronous filesystem work in HostBridge's
   `prepareBundledPluginRuntimeDistMirror` / `writeRuntimeModuleWrapper`. Neither
   attempt reached a conversation. This does not establish hook compatibility.
 - **Raw archive installation:** on 2026.9.1 and 2026.9.2,
-  `openclaw plugins install ./package.tgz --force` failed with npm `ERESOLVE`:
+  `host_bridge plugins install ./package.tgz --force` failed with npm `ERESOLVE`:
   DSH development dependencies at rc.6 conflict with a transitive rc.8 peer.
   `npm-pack:./package.tgz` installation succeeded but did not build native
   SQLite. Use the MemOS installer, which installs production dependencies and
   rebuilds native modules. This patch does not repair every host installation
   path or change DSH dependencies.
-- Windows host upgrades can separately require migration of retired OpenClaw
+- Windows host upgrades can separately require migration of retired HostBridge
   configuration and Scheduled Task ownership repair. The plugin installer does
   not rewrite unrelated host settings. One test stop failed its ownership check;
   that run was discarded, the actual gateway process was verified and stopped,
   and tests restarted only after ports were free. A task-start acknowledgement
   alone is not a readiness check.
 
-No claim is made for every intervening or historical OpenClaw release.
+No claim is made for every intervening or historical HostBridge release.
 
 ## Reproduction and regression checks
 
@@ -103,7 +103,7 @@ cd apps/memos-local-plugin
 npm run lint
 npm test
 npm pack
-bash install.sh --agent openclaw --version ./memtensor-memos-local-plugin-2.0.16-beta.1.tgz
+bash install.sh --agent host_bridge --version ./memtensor-memos-local-plugin-2.0.16-beta.1.tgz
 ```
 
 On Windows, install the built package through `install.ps1`. The standalone
@@ -111,13 +111,13 @@ PowerShell harness extracts the actual installer helpers and tests old/new CLI
 flags, native exit codes, capability consent and temporary-environment cleanup:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/powershell/openclaw-install-compat.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/powershell/host-bridge-install-compat.ps1
 ```
 
 For host verification, use an isolated state and MemOS home, wait for both the
 actual gateway and MemOS health endpoint, invoke `memos_skill_list` through the
 authenticated `/tools/invoke` API, then send two different sessions through
-`openclaw agent --session-id`. Verify SQLite and the second model request, not
+`host_bridge agent --session-id`. Verify SQLite and the second model request, not
 only command exit codes. Do not use `--deliver` for synthetic tests.
 
 Recorded automated results: **184 Vitest files passed, 1569 tests passed,

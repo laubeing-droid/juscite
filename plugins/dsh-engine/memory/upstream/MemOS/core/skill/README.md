@@ -7,7 +7,7 @@ layer answers: **"what are the agent-callable tools we have earned the
 right to surface in prompts?"**
 
 A `Skill` is an immutable, named, structured procedure with an
-accompanying invocation guide. It is what we hand back to OpenClaw /
+accompanying invocation guide. It is what we hand back to HostBridge /
 Hermes via Tier-1 retrieval — a distilled, resonance-verified, trial-
 tested "mini-tool" grown out of real episodes.
 

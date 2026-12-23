@@ -79,7 +79,7 @@ per-channel notes. Example prefixes:
 | `llm`          | `core/llm/*`                                                         |
 | `server`       | `server/*`                                                           |
 | `bridge`       | `bridge/*`                                                           |
-| `adapter.openclaw` / `adapter.hermes` | corresponding `adapters/*`                    |
+| `adapter.host-bridge` / `adapter.hermes` | corresponding `adapters/*`                    |
 | `system`       | startup/shutdown/self-check                                          |
 
 ## Edge cases

@@ -458,7 +458,7 @@ export interface MemoryCore {
      * Viewer/admin listing mode. Retrieval still respects namespace
      * visibility; the local viewer needs to browse every profile stored in
      * the same agent DB so users can switch between Hermes profiles /
-     * OpenClaw agents.
+     * HostBridge agents.
      */
     includeAllNamespaces?: boolean;
     /**

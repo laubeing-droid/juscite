@@ -14,11 +14,11 @@ describe("logger/context", () => {
   });
 
   it("nested withCtx merges patches; inner wins on conflicts", async () => {
-    await withCtx({ sessionId: "outer", agent: "openclaw" }, async () => {
+    await withCtx({ sessionId: "outer", agent: "host_bridge" }, async () => {
       await withCtx({ sessionId: "inner" }, () => {
         const c = getCtx()!;
         expect(c.sessionId).toBe("inner");
-        expect(c.agent).toBe("openclaw");
+        expect(c.agent).toBe("host_bridge");
       });
       // After inner exits, outer is restored.
       expect(getCtx()?.sessionId).toBe("outer");

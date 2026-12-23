@@ -1,6 +1,6 @@
 /**
  * Logs view — structured trail of `memos_search` and `memory_add`
- * calls. Mirrors the legacy `memos-local-openclaw` v1 logs page so
+ * calls. Mirrors the legacy `memos-local-host-bridge` v1 logs page so
  * each row shows the retrieved / filtered candidates (with scores
  * and origin tags) for search and the per-turn stored items for
  * ingest — not just raw log text.

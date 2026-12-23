@@ -6,7 +6,7 @@
  * just splice `rendered` verbatim into the host prompt.
  *
  * The rendering is intentionally plain-text (Markdown headings) — we don't
- * know yet how each adapter (OpenClaw vs Hermes) will format its prompt
+ * know yet how each adapter (HostBridge vs Hermes) will format its prompt
  * section, so we stick to a neutral shape that they can either tweak or
  * wrap.
  */
@@ -363,7 +363,7 @@ function renderWorldModel(c: WorldModelCandidate): InjectionSnippet {
 /**
  * Render the whole retrieval packet as a prompt-prependable block.
  *
- * Format (LLM-actionable, mirrors the legacy `memos-local-openclaw`
+ * Format (LLM-actionable, mirrors the legacy `memos-local-host-bridge`
  * adapter so downstream prompts see the same shape):
  *
  * ```

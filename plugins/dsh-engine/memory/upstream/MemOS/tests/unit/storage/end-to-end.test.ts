@@ -19,14 +19,14 @@ describe("storage/end-to-end", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "memos-e2e-"));
     const filepath = path.join(dir, "memos.db");
     try {
-      const db = openDb({ filepath, agent: "openclaw" });
+      const db = openDb({ filepath, agent: "host_bridge" });
       runMigrations(db);
       const repos = makeRepos(db);
 
       db.tx(() => {
         repos.sessions.upsert({
           id: "s-1",
-          agent: "openclaw",
+          agent: "host_bridge",
           startedAt: 100,
           lastSeenAt: 100,
           meta: { host: "test" },

@@ -181,7 +181,7 @@ describe("capture/pipeline (end-to-end)", () => {
     // Seed a session + episode so traces FK checks pass.
     tmp.repos.sessions.upsert({
       id: "se_1",
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: 1_000 as EpochMs,
       lastSeenAt: 2_000 as EpochMs,
       meta: {},

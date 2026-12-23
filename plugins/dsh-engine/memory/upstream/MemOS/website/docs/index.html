@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>MemOS Local Plugin 文档 | OpenClaw / Hermes</title>
-<meta name="description" content="MemOS Local Plugin 用户文档：安装 OpenClaw 与 Hermes 适配器、配置本地运行时、理解 Reflect2Evolve 算法、使用 Viewer 排查记忆与技能。">
+<title>MemOS Local Plugin 文档 | HostBridge / Hermes</title>
+<meta name="description" content="MemOS Local Plugin 用户文档：安装 HostBridge 与 Hermes 适配器、配置本地运行时、理解 Reflect2Evolve 算法、使用 Viewer 排查记忆与技能。">
 <link rel="icon" href="https://statics.memtensor.com.cn/logo/color-m.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,8 +76,8 @@ table{width:100%;border-collapse:collapse;margin:16px 0 24px;border:1px solid va
   <main>
     <div class="hero" id="overview">
       <div class="badge"><span class="lang-zh">用户文档</span><span class="lang-en">User Docs</span> · @memtensor/memos-local-plugin</div>
-      <h1><span class="lang-zh">OpenClaw 与 Hermes 的本地进化记忆系统</span><span class="lang-en">Local evolving memory for OpenClaw and Hermes</span></h1>
-      <p class="lead"><span class="lang-zh">MemOS Local Plugin 提供一个 agent-agnostic 的算法核心和两个宿主适配器。OpenClaw 使用进程内 TypeScript 插件，Hermes 使用 Python MemoryProvider + JSON-RPC bridge；两者共享同一套 L1/L2/L3/Skill 算法，但运行时数据完全隔离。</span><span class="lang-en">MemOS Local Plugin ships one agent-agnostic core with two host adapters. OpenClaw uses an in-process TypeScript plugin; Hermes uses a Python MemoryProvider and JSON-RPC bridge. Both share the same L1/L2/L3/Skill algorithm while keeping runtime data isolated.</span></p>
+      <h1><span class="lang-zh">HostBridge 与 Hermes 的本地进化记忆系统</span><span class="lang-en">Local evolving memory for HostBridge and Hermes</span></h1>
+      <p class="lead"><span class="lang-zh">MemOS Local Plugin 提供一个 agent-agnostic 的算法核心和两个宿主适配器。HostBridge 使用进程内 TypeScript 插件，Hermes 使用 Python MemoryProvider + JSON-RPC bridge；两者共享同一套 L1/L2/L3/Skill 算法，但运行时数据完全隔离。</span><span class="lang-en">MemOS Local Plugin ships one agent-agnostic core with two host adapters. HostBridge uses an in-process TypeScript plugin; Hermes uses a Python MemoryProvider and JSON-RPC bridge. Both share the same L1/L2/L3/Skill algorithm while keeping runtime data isolated.</span></p>
     </div>
     <section id="quickstart">
       <h2><span class="lang-zh">快速开始</span><span class="lang-en">Quick Start</span></h2>
@@ -95,13 +95,13 @@ bash install.sh --version 2.0.0-beta.11
 <span class="c"># Or test a local package before publishing</span>
 npm pack
 bash install.sh --version ./memtensor-memos-local-plugin-*.tgz</code></pre>
-      <div class="callout warn"><strong><span class="lang-zh">注意：</span><span class="lang-en">Note:</span></strong> <span class="lang-zh">新版安装器不再支持 <code>--port</code>。OpenClaw 固定使用 <code>18799</code>，Hermes 固定使用 <code>18800</code>，避免两个宿主共享一个 UI 导致写入归属不清。</span><span class="lang-en">The new installer no longer supports <code>--port</code>. OpenClaw owns <code>18799</code>; Hermes owns <code>18800</code>, avoiding ambiguous writes across hosts.</span></div>
+      <div class="callout warn"><strong><span class="lang-zh">注意：</span><span class="lang-en">Note:</span></strong> <span class="lang-zh">新版安装器不再支持 <code>--port</code>。HostBridge 固定使用 <code>18799</code>，Hermes 固定使用 <code>18800</code>，避免两个宿主共享一个 UI 导致写入归属不清。</span><span class="lang-en">The new installer no longer supports <code>--port</code>. HostBridge owns <code>18799</code>; Hermes owns <code>18800</code>, avoiding ambiguous writes across hosts.</span></div>
     </section>
     <section id="runtime">
       <h2><span class="lang-zh">运行时路径</span><span class="lang-en">Runtime Paths</span></h2>
       <table>
         <tr><th>Agent</th><th><span class="lang-zh">代码安装位置</span><span class="lang-en">Code Installed To</span></th><th><span class="lang-zh">数据与配置</span><span class="lang-en">Data and Config</span></th><th>Viewer</th></tr>
-        <tr><td>OpenClaw</td><td><code>~/.openclaw/extensions/memos-local-plugin/</code></td><td><code>~/.openclaw/memos-plugin/</code></td><td><code>http://127.0.0.1:18799</code></td></tr>
+        <tr><td>HostBridge</td><td><code>~/.host-bridge/extensions/memos-local-plugin/</code></td><td><code>~/.host-bridge/memos-plugin/</code></td><td><code>http://127.0.0.1:18799</code></td></tr>
         <tr><td>Hermes</td><td><code>~/.hermes/memos-plugin/</code></td><td><code>~/.hermes/memos-plugin/</code></td><td><code>http://127.0.0.1:18800</code></td></tr>
       </table>
       <p><span class="lang-zh">运行时目录包含：</span><span class="lang-en">Each runtime directory contains:</span></p>
@@ -115,13 +115,13 @@ daemon/            <span class="c"># bridge pid/port files, mostly for Hermes</s
     <section id="architecture">
       <h2><span class="lang-zh">分层架构</span><span class="lang-en">Layered Architecture</span></h2>
       <div class="diagram">
-        <div class="box">Agent Host<small>OpenClaw / Hermes</small></div><div class="arrow">→</div>
+        <div class="box">Agent Host<small>HostBridge / Hermes</small></div><div class="arrow">→</div>
         <div class="box">Adapter<small>TS / Python</small></div><div class="arrow">→</div>
         <div class="box">agent-contract<small>DTO / events / JSON-RPC</small></div><div class="arrow">→</div>
         <div class="box">core<small>algorithm + storage</small></div>
       </div>
       <div class="cards">
-        <div class="card"><b>OpenClaw</b><p><span class="lang-zh">标准 OpenClaw 插件，入口、工具和 hooks 直接调用 core。</span><span class="lang-en">Standard OpenClaw plugin entry, tools, and hooks calling core directly.</span></p></div>
+        <div class="card"><b>HostBridge</b><p><span class="lang-zh">标准 HostBridge 插件，入口、工具和 hooks 直接调用 core。</span><span class="lang-en">Standard HostBridge plugin entry, tools, and hooks calling core directly.</span></p></div>
         <div class="card"><b>Hermes</b><p><span class="lang-zh">Python MemoryProvider 通过 bridge.cts 的 JSON-RPC 方法代理到 core。</span><span class="lang-en">Python MemoryProvider proxies to core through bridge.cts JSON-RPC methods.</span></p></div>
         <div class="card"><b>Viewer</b><p><span class="lang-zh">由 server/ 提供 <code>/api/v1/*</code> HTTP + SSE，读取 core 的可观察事件和 SQLite 状态。</span><span class="lang-en"><code>/api/v1/*</code> HTTP + SSE served by server/, reading core events and SQLite state.</span></p></div>
       </div>
@@ -168,7 +168,7 @@ priority = value * time_decay</code></pre>
     <section id="config">
       <h2><span class="lang-zh">配置</span><span class="lang-en">Configuration</span></h2>
       <p><span class="lang-zh"><code>config.yaml</code> 是唯一配置文件，敏感字段也写在这里，并由安装器设置为 <code>chmod 600</code>。也可以在 Viewer 的 Settings 页面编辑。</span><span class="lang-en"><code>config.yaml</code> is the only config file. Secrets live there too, and the installer sets <code>chmod 600</code>. You can also edit it in Viewer Settings.</span></p>
-      <h3>OpenClaw</h3>
+      <h3>HostBridge</h3>
       <pre><code>version: 1
 viewer:
   port: 18799

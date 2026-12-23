@@ -42,7 +42,7 @@ embedding:
 llm:
   endpoint: ""              # override provider base URL
   temperature: 0
-  fallbackToHost: true      # retry through the OpenClaw host LLM on failure
+  fallbackToHost: true      # retry through the HostBridge host LLM on failure
   timeoutMs: 45000
   maxRetries: 3
 ```

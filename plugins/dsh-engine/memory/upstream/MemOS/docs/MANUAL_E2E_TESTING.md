@@ -1,7 +1,7 @@
 # 手工端到端测试指南
 
 > 目的：在本地快速清空 memos-local-plugin 的记忆库 → 降低算法阈值 →
-> 通过 openclaw CLI 模拟多轮对话 → 验证 L1（记忆）/ L2（经验）/
+> 通过 host_bridge CLI 模拟多轮对话 → 验证 L1（记忆）/ L2（经验）/
 > L3（环境认知）/ Skill（技能）四层是否全部沉淀。
 >
 > 适用场景：
@@ -9,7 +9,7 @@
 > - 给前端页面准备测试数据
 > - 排查"某一层一直是空的"类问题
 >
-> 对照文档：`apps/memos-local-openclaw/算法设计_Reflect2Skill_V7_核心详解.md`
+> 对照文档：`apps/memos-local-host-bridge/算法设计_Reflect2Skill_V7_核心详解.md`
 
 ---
 
@@ -17,10 +17,10 @@
 
 ### 0.1 前置条件
 
-- `openclaw` CLI 已装好，`memos-local-plugin` 已通过 `install.sh` 部署到
-  `~/.openclaw/extensions/memos-local-plugin/`。
-- 确认 `openclaw plugins list | grep memos-local-plugin` 显示 `loaded`。
-- 已配置好 LLM / Embedding 的 apiKey（`~/.openclaw/memos-plugin/config.yaml`
+- `host_bridge` CLI 已装好，`memos-local-plugin` 已通过 `install.sh` 部署到
+  `~/.host-bridge/extensions/memos-local-plugin/`。
+- 确认 `host_bridge plugins list | grep memos-local-plugin` 显示 `loaded`。
+- 已配置好 LLM / Embedding 的 apiKey（`~/.host-bridge/memos-plugin/config.yaml`
   里的 `llm.apiKey` / `embedding.apiKey`），否则 reward 评分和 policy
   induction 跑不起来。
 
@@ -28,10 +28,10 @@
 
 | 用途                | 路径                                                       |
 |---------------------|------------------------------------------------------------|
-| 用户态配置          | `~/.openclaw/memos-plugin/config.yaml`                     |
-| SQLite 数据库       | `~/.openclaw/memos-plugin/data/memos.db`                   |
-| 技能包导出目录      | `~/.openclaw/memos-plugin/skills/`                         |
-| 日志目录            | `~/.openclaw/memos-plugin/logs/`                           |
+| 用户态配置          | `~/.host-bridge/memos-plugin/config.yaml`                     |
+| SQLite 数据库       | `~/.host-bridge/memos-plugin/data/memos.db`                   |
+| 技能包导出目录      | `~/.host-bridge/memos-plugin/skills/`                         |
+| 日志目录            | `~/.host-bridge/memos-plugin/logs/`                           |
 | Viewer              | `http://127.0.0.1:18799`                                   |
 | 插件源码            | `apps/memos-local-plugin/`                                 |
 
@@ -43,18 +43,18 @@
 > `l2_candidate_pool` 里的 signature bucket 残留。
 
 ```bash
-# 1) 停掉正在监听 18799 的 openclaw-gateway（viewer 所在进程）
+# 1) 停掉正在监听 18799 的 host_bridge-gateway（viewer 所在进程）
 lsof -i :18799 -P | awk '/LISTEN/ {print $2}' | xargs -r kill -9
 sleep 2
 lsof -i :18799 -P | head   # 应该什么都没有
 
 # 2) 删库（SQLite + WAL + SHM）
-rm -f ~/.openclaw/memos-plugin/data/memos.db \
-      ~/.openclaw/memos-plugin/data/memos.db-shm \
-      ~/.openclaw/memos-plugin/data/memos.db-wal
+rm -f ~/.host-bridge/memos-plugin/data/memos.db \
+      ~/.host-bridge/memos-plugin/data/memos.db-shm \
+      ~/.host-bridge/memos-plugin/data/memos.db-wal
 ```
 
-`~/.openclaw/memos-plugin/logs/` 和 `skills/` 按需清理（通常直接留空即可）。
+`~/.host-bridge/memos-plugin/logs/` 和 `skills/` 按需清理（通常直接留空即可）。
 
 ---
 
@@ -62,7 +62,7 @@ rm -f ~/.openclaw/memos-plugin/data/memos.db \
 
 生产默认值（`core/config/defaults.ts`）是给真实长期使用调的；单机几通对话
 根本不够触发 L2/L3/Skill。把下面这段追加到
-`~/.openclaw/memos-plugin/config.yaml` 的末尾：
+`~/.host-bridge/memos-plugin/config.yaml` 的末尾：
 
 ```yaml
 algorithm:
@@ -86,7 +86,7 @@ algorithm:
 保存后恢复权限（config 里有 apiKey）：
 
 ```bash
-chmod 600 ~/.openclaw/memos-plugin/config.yaml
+chmod 600 ~/.host-bridge/memos-plugin/config.yaml
 ```
 
 > ⚠️ 跑完测试记得把这些字段删掉或调回默认，否则线上会出现"所有痕迹
@@ -148,12 +148,12 @@ docker → alpine → node → python → rust → go → java → db → networ
 
 ---
 
-## 4. 执行：用 openclaw CLI 模拟对话
+## 4. 执行：用 host_bridge CLI 模拟对话
 
 命令模板：
 
 ```bash
-openclaw agent \
+host_bridge agent \
   --session-id <unique-id> \
   --message "<用户消息>" \
   --timeout 90 \
@@ -178,9 +178,9 @@ openclaw agent \
 
 ```bash
 # 主题 A：写 Python 函数（→ tags=["python"]，signature=python|_|_|_）
-openclaw agent --session-id py-1 --message "用 Python 写一个函数，接收一个整数列表，返回它们的平均值。要求带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id py-2 --message "用 Python 写一个快速排序函数，要求带 docstring 和类型注解，处理空列表的情况。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id py-3 --message "用 Python 写一个函数读取 CSV 文件返回字典列表，带 docstring 和类型注解，处理文件不存在的情况。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id py-1 --message "用 Python 写一个函数，接收一个整数列表，返回它们的平均值。要求带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id py-2 --message "用 Python 写一个快速排序函数，要求带 docstring 和类型注解，处理空列表的情况。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id py-3 --message "用 Python 写一个函数读取 CSV 文件返回字典列表，带 docstring 和类型注解，处理文件不存在的情况。" --timeout 90 --json 2>&1 | tail -3
 ```
 
 > ⚠️ **L2 首次 induction 的已知坑**：
@@ -196,10 +196,10 @@ openclaw agent --session-id py-3 --message "用 Python 写一个函数读取 CSV
 是命中 `python` regex：
 
 ```bash
-openclaw agent --session-id pytest-1 --message "用 pytest 给这个 Python 函数写单元测试：def add(a, b): return a+b。要求覆盖正常和边界情况。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id pytest-2 --message "用 pytest 给这个 Python 函数写单元测试：def divide(a, b): return a/b。要求覆盖除零异常。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id pytest-3 --message "用 pytest 给这个 Python 函数写单元测试：def is_palindrome(s: str) -> bool。要求覆盖空串、单字符、普通情况。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id pytest-4 --message "用 pytest + fixtures 给这个函数写单元测试：def load_json(path: str) -> dict。需要 mock 文件系统。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id pytest-1 --message "用 pytest 给这个 Python 函数写单元测试：def add(a, b): return a+b。要求覆盖正常和边界情况。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id pytest-2 --message "用 pytest 给这个 Python 函数写单元测试：def divide(a, b): return a/b。要求覆盖除零异常。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id pytest-3 --message "用 pytest 给这个 Python 函数写单元测试：def is_palindrome(s: str) -> bool。要求覆盖空串、单字符、普通情况。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id pytest-4 --message "用 pytest + fixtures 给这个函数写单元测试：def load_json(path: str) -> dict。需要 mock 文件系统。" --timeout 90 --json 2>&1 | tail -3
 ```
 
 > 为什么要 4 通：前两通让 pytest 这个 signature bucket 凑齐 2 episode
@@ -212,9 +212,9 @@ active` 时补跑。所以需要**再引入一个新 signature**，让它的 ind
 事件顺便把前面已经 active 的同族 policy 拉进 cluster：
 
 ```bash
-openclaw agent --session-id jwt-1 --message "用 Python 写一个 JWT token 的生成与校验函数，使用 PyJWT 库，带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id jwt-2 --message "用 Python 写一个 FastAPI 的依赖注入函数，校验请求头里的 JWT token，返回用户信息。" --timeout 90 --json 2>&1 | tail -3
-openclaw agent --session-id jwt-3 --message "用 Python 实现一个简单的 OAuth2 client credentials 认证流程，带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id jwt-1 --message "用 Python 写一个 JWT token 的生成与校验函数，使用 PyJWT 库，带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id jwt-2 --message "用 Python 写一个 FastAPI 的依赖注入函数，校验请求头里的 JWT token，返回用户信息。" --timeout 90 --json 2>&1 | tail -3
+host_bridge agent --session-id jwt-3 --message "用 Python 实现一个简单的 OAuth2 client credentials 认证流程，带 docstring 和类型注解。" --timeout 90 --json 2>&1 | tail -3
 ```
 
 这一轮 induction 触发后，L3 会把 `python|_` cluster 下所有 active
@@ -237,12 +237,12 @@ sleep 40
 
 ## 5. 校验数据库
 
-统一用 `sqlite3` 查 `~/.openclaw/memos-plugin/data/memos.db`。
+统一用 `sqlite3` 查 `~/.host-bridge/memos-plugin/data/memos.db`。
 
 ### 5.1 一键体检
 
 ```bash
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db <<'SQL'
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db <<'SQL'
 SELECT '==== 四层数据层 ====';
 SELECT 'L1 traces' layer, COUNT(*) n FROM traces
  UNION ALL SELECT 'episodes (tasks)', COUNT(*) FROM episodes
@@ -270,7 +270,7 @@ SQL
 
 | 层                     | 合格标志                                              |
 |------------------------|-------------------------------------------------------|
-| L1 traces              | 数量 = 发出的 `openclaw agent` 次数                   |
+| L1 traces              | 数量 = 发出的 `host_bridge agent` 次数                   |
 | episodes               | 全部 `status=closed`，大部分 `r_task > 0`             |
 | L2 policies (active)   | ≥ 1 条（3.1 里 3+ 通同族对话就应出一条 active）       |
 | L3 world_model         | ≥ 1 条（4.4 跑完后）                                  |
@@ -284,7 +284,7 @@ SQL
 ```bash
 # 提取 session cookie（绕过 viewer 登录）
 SESS=$(python3 -c "import json,hmac,hashlib,base64; \
-s=json.load(open('$HOME/.openclaw/memos-plugin/.auth.json')); \
+s=json.load(open('$HOME/.host-bridge/memos-plugin/.auth.json')); \
 body=base64.urlsafe_b64encode(json.dumps({'iat':0,'exp':9999999999999}).encode()).decode().rstrip('='); \
 mac=base64.urlsafe_b64encode(hmac.new(base64.b64decode(s['sessionSecret']), body.encode(), hashlib.sha256).digest()).decode().rstrip('='); \
 print(body+'.'+mac)")
@@ -301,14 +301,14 @@ curl -s -b "memos_sess=$SESS" 'http://127.0.0.1:18799/api/v1/traces?limit=5' | p
 
 | 症状                                               | 原因                                                                                                  |
 |----------------------------------------------------|-------------------------------------------------------------------------------------------------------|
-| `L1 traces = 0` 但调用成功                         | capture 订阅者异步写入，等 30 s 再查。还不行就 `tail -f ~/.openclaw/memos-plugin/logs/*` 看错误       |
+| `L1 traces = 0` 但调用成功                         | capture 订阅者异步写入，等 30 s 再查。还不行就 `tail -f ~/.host-bridge/memos-plugin/logs/*` 看错误       |
 | traces 大部分 `value = 0`                          | reward 没评分成功：LLM apiKey 失效 / endpoint 不可达。查 `api_logs` 里 `task_done.success`             |
 | traces 大部分 `vec_summary IS NULL`                | embedding 服务不可达。查 `config.yaml` 里的 `embedding.endpoint`                                      |
 | L2 policies 永远是 candidate                       | 见 4.2 的已知坑：同一 signature 再跑一通让 `associateTraces` 把 support++                             |
 | 所有 Python 问题都合成一个 policy                  | `l2Induction.minSimilarity` 太低。保持 0.72                                                           |
 | L3 world_model = 0                                 | policy 虽 active 但都没落进同一个 domainKey / cluster 太小；照 4.4 那样再触发一次 induction           |
-| `openclaw plugins list` 报 "failed during register" | 通常是 openclaw 自身 SDK 版本与插件 service.id 字段要求不匹配；检查 `adapters/openclaw/index.ts` 里 `registerService({ id, name, … })` 两个字段都要填 |
-| port 18799 一直被占                                 | `openclaw-gateway` daemon 会自动重启；用 `lsof -i :18799` 找 pid 然后 `kill -9`                       |
+| `host_bridge plugins list` 报 "failed during register" | 通常是 host_bridge 自身 SDK 版本与插件 service.id 字段要求不匹配；检查 `adapters/host-bridge/index.ts` 里 `registerService({ id, name, … })` 两个字段都要填 |
+| port 18799 一直被占                                 | `host_bridge-gateway` daemon 会自动重启；用 `lsof -i :18799` 找 pid 然后 `kill -9`                       |
 
 ---
 
@@ -321,7 +321,7 @@ curl -s -b "memos_sess=$SESS" 'http://127.0.0.1:18799/api/v1/traces?limit=5' | p
 ```bash
 # 同一族主题跑更多 episode，让现有 policy 累积 support
 for i in 1 2 3; do
-  openclaw agent --session-id pytest-more-$i-$(date +%s) \
+  host_bridge agent --session-id pytest-more-$i-$(date +%s) \
     --message "用 pytest 为下面函数写单元测试：def is_even(n:int)->bool" \
     --timeout 90 --json 2>&1 | tail -1
   sleep 3
@@ -332,7 +332,7 @@ sleep 30
 
 # 查 skills：至少一条的 version 应该 ≥ 2，并且 api_logs 里
 # 有对应的 skill_generate / skill_evolve 事件
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db <<'SQL'
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db <<'SQL'
 SELECT id, name, status, version, datetime(updated_at/1000, 'unixepoch', 'localtime') AS updated
 FROM skills
 ORDER BY updated_at DESC;
@@ -357,7 +357,7 @@ attach 到 policy 上。最容易触发的方式是模拟一次工具失败爆�
 # 对同一个工具在同一 context 下连续报告 ≥ 3 次失败
 # （依赖 core/feedback/signals.ts failureThreshold=3 默认）
 #
-# 这需要 openclaw agent 实际调一个会失败的工具，并由
+# 这需要 host_bridge agent 实际调一个会失败的工具，并由
 # before_tool_call / after_tool_call 记录 recordToolOutcome。
 # 单条命令不容易制造，推荐通过前端 viewer 的 Memories 抽屉
 # 给某条 trace 打 thumbs-down 直接下发一条 feedback：
@@ -381,7 +381,7 @@ curl -s -b "memos_sess=$SESS" 'http://127.0.0.1:18799/api/v1/policies' \
 ### 6.5.3 L3 环境认知注入
 
 L3 环境知识会在每次 turn 开始时通过 `prependContext` 注入 prompt
-（见 `adapters/openclaw/bridge.ts::renderContextBlock`）。不需要额外
+（见 `adapters/host-bridge/bridge.ts::renderContextBlock`）。不需要额外
 验证；看 memos_search api_logs 的 `candidates[]` 里出现 `tier=3,
 refKind=world-model` 即可。
 
@@ -389,8 +389,8 @@ refKind=world-model` 即可。
 阶段按需再查一次环境知识：
 
 ```bash
-# agent 调用示例（通过 openclaw）
-openclaw agent --session-id env-probe-$(date +%s) \
+# agent 调用示例（通过 host_bridge）
+host_bridge agent --session-id env-probe-$(date +%s) \
   --message "先用 memos_environment 查这个项目相关的环境知识，再回答：项目里 pytest 测试应该放在哪个目录？" \
   --timeout 90 --json
 ```
@@ -436,4 +436,4 @@ curl -s -b "memos_sess=$SESS" 'http://127.0.0.1:18799/api/v1/config' \
 - `core/skill/subscriber.ts`  ─ skill 触发条件
 - `core/capture/tagger.ts`    ─ 标签识别关键字
 - 前端视图：`viewer/src/views/{Memories,Tasks,Skills,Policies,WorldModels}View.tsx`
-- 算法设计文档：`../memos-local-openclaw/算法设计_Reflect2Skill_V7_核心详解.md`
+- 算法设计文档：`../memos-local-host-bridge/算法设计_Reflect2Skill_V7_核心详解.md`

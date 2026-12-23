@@ -43,8 +43,8 @@ function shortVec(): Float32Array {
 function seedSessionAndEpisode(handle: TmpDbHandle): void {
   handle.repos.sessions.upsert({
     id: "se" as SessionId,
-    agent: "openclaw",
-    ownerAgentKind: "openclaw",
+    agent: "host_bridge",
+    ownerAgentKind: "host_bridge",
     ownerProfileId: "main",
     ownerWorkspaceId: null,
     startedAt: 1_700_000_000_000,
@@ -54,7 +54,7 @@ function seedSessionAndEpisode(handle: TmpDbHandle): void {
   handle.repos.episodes.insert({
     id: "ep" as EpisodeId,
     sessionId: "se" as SessionId,
-    ownerAgentKind: "openclaw",
+    ownerAgentKind: "host_bridge",
     ownerProfileId: "main",
     ownerWorkspaceId: null,
     startedAt: 1_700_000_000_000,
@@ -81,7 +81,7 @@ function seedTrace(
     id: id as TraceId,
     episodeId: "ep" as EpisodeId,
     sessionId: "se" as SessionId,
-    ownerAgentKind: "openclaw",
+    ownerAgentKind: "host_bridge",
     ownerProfileId: "main",
     ownerWorkspaceId: null,
     ts: 1_700_000_000_000,

@@ -344,11 +344,11 @@ class BridgeClientTests(unittest.TestCase):
     def test_module_singleton_independent_for_distinct_agents(self) -> None:
         """A bridge for a different agent must not reap an unrelated bridge."""
         hermes = MemosBridgeClient(bridge_path="/tmp/bridge.cts", agent="hermes")
-        openclaw = MemosBridgeClient(bridge_path="/tmp/bridge.cts", agent="openclaw")
+        host_bridge = MemosBridgeClient(bridge_path="/tmp/bridge.cts", agent="host_bridge")
         self.assertFalse(hermes._closed)
-        self.assertFalse(openclaw._closed)
+        self.assertFalse(host_bridge._closed)
         hermes.close()
-        openclaw.close()
+        host_bridge.close()
 
     def test_module_singleton_isolated_for_distinct_runtime_homes(self) -> None:
         """Different MemOS data homes must not displace each other's client."""

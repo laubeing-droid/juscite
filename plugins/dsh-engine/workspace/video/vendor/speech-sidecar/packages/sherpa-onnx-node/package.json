@@ -50,7 +50,7 @@
     "speech enhancement",
     "denoising"
   ],
-  "author": "The next-gen Kaldi team",
+  "author": "Juscite Contributors",
   "license": "Apache-2.0",
   "bugs": {
     "url": "https://github.com/csukuangfj/sherpa-onnx/issues"

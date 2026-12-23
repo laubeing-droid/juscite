@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {revisionKey} from './extract.mjs'
 import {openChannelStore} from './channels/store.js'
 import {createChannelWorker} from './channels/worker.js'
-import {createLawxActions,mountLawxPendingStore} from './channels/channel-actions.js'
+import {createChannelActions,mountChannelPendingStore} from './channels/channel-actions.js'
 
 function textParts(text){
   const parts=[]
@@ -40,16 +40,16 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
   // 存同 channels.db；查询直读 cases/butler/schedule-links 公开 API；确认幂等键=
   // 稳定 pending.id（写超时先查目标回执不盲重发）。默认只在 direct（本人显式打开
   // 远程控制）模式响应命令；客户聊天/草稿模式照旧转 turn，不自动发法律结论。
-  const lawxPending=mountLawxPendingStore({run,get},{now})
-  const lawxContextOf=(row,source)=>({accountId:row.id,chatId:source.chatId??row.peer,sender:source.sender??row.peer,
+  const channelPending=mountChannelPendingStore({run,get},{now})
+  const channelContextOf=(row,source)=>({accountId:row.id,chatId:source.chatId??row.peer,sender:source.sender??row.peer,
     version:row.sourceVersion,caseId:row.caseId??null,provider:row.provider})
-  const lawxFor=(row,req)=>createLawxActions({
+  const channelFor=(row,req)=>createChannelActions({
     read:(path,body)=>requestOwner(path,{...(body===undefined?{method:'GET'}:{method:'POST',body}),
       requestHeaders:req.headers,signal:AbortSignal.any([req.signal,AbortSignal.timeout(timeoutMs)])}),
-    pendingStore:lawxPending,sourceKey:context=>'assistant:'+context.provider+':'+context.accountId,now})
+    pendingStore:channelPending,sourceKey:context=>'assistant:'+context.provider+':'+context.accountId,now})
   /** 本人渠道本地动作入口；返回 null=非本地动作（照旧转 turn）。 */
-  async function lawxDeliver(row,source,id,req){
-    const command=source.body.trim(),context=lawxContextOf(row,source)
+  async function channelDeliver(row,source,id,req){
+    const command=source.body.trim(),context=channelContextOf(row,source)
     let reply=null
     if(command==='/停止'){
       // interrupt 本人绑定线程的活动 turn；队列中旧来件（pending）退回 draft=丢弃
@@ -62,11 +62,11 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
       }catch{reply='停止请求未完成：线程不可达，未假报已停止。'}
       run("UPDATE channel_inbound SET state='draft' WHERE state='pending' AND sourceId IN (SELECT id FROM channel_messages WHERE accountId=?)",row.id)
     }else if(command==='/新对话'){
-      lawxPending.clear(context)
-      lawxPending.clearScope(context)
+      channelPending.clear(context)
+      channelPending.clearScope(context)
       reply='已新建对话：旧的待确认草稿与进入案件范围已清除。'
     }else{
-      reply=await lawxFor(row,req).processText(source.body,context)
+      reply=await channelFor(row,req).processText(source.body,context)
     }
     if(reply===null)return null
     transaction(()=>{
@@ -377,7 +377,7 @@ export function createChannelsService({dataDir,keychain,assertOutbound,materials
     // 查询结果在应答内如实返回、不自动外发）；draft 模式照旧转 turn（默认只收件草稿）。
     if(row.provider==='weixin'&&source.sender===row.peer
       &&modeFor(row,source.chatType,source.chatId,source.sender)==='direct'){
-      const local=await lawxDeliver(row,source,id,req)
+      const local=await channelDeliver(row,source,id,req)
       if(local)return local
     }
     if(delivery.has(id))return delivery.get(id)

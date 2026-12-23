@@ -2688,7 +2688,7 @@ class OutboundManager:
 
 class YuanbaoAdapter(BasePlatformAdapter):
     """Yuanbao AI Bot adapter backed by a persistent WebSocket connection."""
-    MAX_TEXT_CHUNK: int = 1200  # per-message character target (Yuanbao openclaw DELIVER_TEXT_CHUNK_LIMIT)
+    MAX_TEXT_CHUNK: int = 1200  # per-message character target (Yuanbao host_bridge DELIVER_TEXT_CHUNK_LIMIT)
     splits_long_messages = True  # send() auto-chunks via truncate_message(MAX_TEXT_CHUNK)
     MEDIA_MAX_SIZE_MB: int = 50
     DM_MAX_CHARS = 10000

@@ -439,13 +439,13 @@ Agent 在**多个不同任务**中反复遇到"用户要求修改某个组件"�
 
 ### 场景 2：标识命名一致性 — 跨领域 L2 归纳
 
-#### Round 1 · 任务 A："把 MemOS 插件接入 OpenClaw"
+#### Round 1 · 任务 A："把 MemOS 插件接入 HostBridge"
 
 **L1 traces（来自任务 A）：**
 
 | trace | 动作 | 观测 | 反思 |
 |-------|------|------|------|
-| $f^{(1)}_{3,1}$ | `openclaw plugins install memos-plugin` | `Error: plugin id mismatch (manifest: "memos-local", entry: "local-openclaw")` | "manifest id、npm 包名、入口导出 id 三者不一致" |
+| $f^{(1)}_{3,1}$ | `host_bridge plugins install memos-plugin` | `Error: plugin id mismatch (manifest: "memos-local", entry: "local-host_bridge")` | "manifest id、npm 包名、入口导出 id 三者不一致" |
 | $f^{(1)}_{3,2}$ | 统一命名后重新安装 | 安装成功 | "命名一致性是关键检查点" |
 
 **用户反馈 $h_3$**："可以，以后优先检查命名一致性" → $R_{\text{human}} = +0.8$

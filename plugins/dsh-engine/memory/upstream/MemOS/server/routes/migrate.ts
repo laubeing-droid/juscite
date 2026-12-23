@@ -11,18 +11,18 @@
  *
  * The agent is taken from `options.agent` (the same flag that
  * controls the multi-agent path prefix in `server/http.ts`). If it's
- * absent we default to `openclaw` so existing call-sites keep working.
+ * absent we default to `host_bridge` so existing call-sites keep working.
  *
  * Each agent's legacy plugin shipped with its own on-disk layout:
  *
- *   openclaw → ~/.openclaw/memos-local/memos.db
+ *   host_bridge → ~/.host-bridge/memos-local/memos.db
  *   hermes   → ~/.hermes/memos-state/memos-local/memos.db
  *
  * The schema (chunks/skills/tasks) is the same across both, so the
  * import logic itself is agent-agnostic — only the source path differs.
  *
  * Backwards-compat aliases:
- *   /api/v1/migrate/openclaw/{scan,run} → always openclaw path
+ *   /api/v1/migrate/host-bridge/{scan,run} → always host_bridge path
  *   /api/v1/migrate/hermes/{scan,run}   → always hermes path
  *
  * Schema map (legacy → new):
@@ -53,7 +53,7 @@ import type { ServerDeps, ServerOptions } from "../types.js";
 import { writeError, type Routes, type RouteContext } from "./registry.js";
 import type { TraceDTO, SkillDTO } from "../../agent-contract/dto.js";
 
-type LegacyAgent = "openclaw" | "hermes";
+type LegacyAgent = "host_bridge" | "hermes";
 
 const log = rootLogger.child({ channel: "server.migrate" });
 
@@ -62,22 +62,22 @@ const log = rootLogger.child({ channel: "server.migrate" });
  *
  * Note the `hermes` extra `memos-state` segment: the legacy hermes
  * plugin nested its data under `~/.hermes/memos-state/...` while
- * openclaw kept it directly under `~/.openclaw/memos-local/...`.
+ * host_bridge kept it directly under `~/.host-bridge/memos-local/...`.
  */
 function legacyDbPath(agent: LegacyAgent): string {
   switch (agent) {
     case "hermes":
       return join(homedir(), ".hermes", "memos-state", "memos-local", "memos.db");
-    case "openclaw":
+    case "host_bridge":
     default:
-      return join(homedir(), ".openclaw", "memos-local", "memos.db");
+      return join(homedir(), ".host-bridge", "memos-local", "memos.db");
   }
 }
 
 function resolveAgent(options: ServerOptions | undefined): LegacyAgent | null {
   const a = options?.agent;
   if (a === "hermes") return "hermes";
-  if (!a || a === "openclaw") return "openclaw";
+  if (!a || a === "host_bridge") return "host_bridge";
   return null;
 }
 
@@ -108,9 +108,9 @@ export function registerMigrateRoutes(
   });
 
   // ── Explicit per-agent aliases (back-compat + tests). ─────────────
-  routes.set("GET /api/v1/migrate/openclaw/scan", async () => scanFor("openclaw"));
-  routes.set("POST /api/v1/migrate/openclaw/run", async (ctx) =>
-    runFor(ctx, deps, "openclaw"),
+  routes.set("GET /api/v1/migrate/host-bridge/scan", async () => scanFor("host_bridge"));
+  routes.set("POST /api/v1/migrate/host-bridge/run", async (ctx) =>
+    runFor(ctx, deps, "host_bridge"),
   );
   routes.set("GET /api/v1/migrate/hermes/scan", async () => scanFor("hermes"));
   routes.set("POST /api/v1/migrate/hermes/run", async (ctx) =>

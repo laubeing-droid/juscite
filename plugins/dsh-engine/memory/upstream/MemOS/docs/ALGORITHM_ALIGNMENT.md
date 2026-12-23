@@ -191,7 +191,7 @@
 1. **L2 首次 induction gain 为负 → 永久 candidate**（`core/memory/l2/l2.ts`）
 2. **L3 对 `policy.updated → active` 不敏感**（`core/memory/l3/subscriber.ts`）
 3. **任务轮次阈值缺失 → 单条消息也会被记成 completed**（`core/reward/reward.ts` + `minExchangesForCompletion` / `minContentCharsForCompletion`）
-4. **多工具调用之间的"思考"丢失**（`adapters/openclaw/bridge.ts` thinkingBefore + 持久化进 `tool_calls_json`）
+4. **多工具调用之间的"思考"丢失**（`adapters/host-bridge/bridge.ts` thinkingBefore + 持久化进 `tool_calls_json`）
 5. **状态术语统一**（`probationary/retired` → `candidate/archived`，policies / skills / world_model 统一） — 已固化进 `001-initial.sql`
 6. **trace.turn_id 列**（前端"一轮一卡"聚合用，算法层不可见） — 已固化进 `001-initial.sql`
 7. **prompt v2** — L2 / L3 加 boundary 守卫，明确禁止"经验越界写成环境事实 / 环境认知越界写成动作建议"

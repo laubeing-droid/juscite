@@ -1,7 +1,7 @@
 /**
- * OpenClaw adapter end-to-end test.
+ * HostBridge adapter end-to-end test.
  *
- * Drives the full plugin runtime the same way OpenClaw's gateway does
+ * Drives the full plugin runtime the same way HostBridge's gateway does
  * — through the bridge handlers `handleBeforePrompt` and
  * `handleAgentEnd` — with a realistic 8-round Python programming
  * conversation across three independent sessions. Asserts that by
@@ -16,7 +16,7 @@
  *   trace floor sat below `l2Induction.minTraceValue = 0.1`, so
  *   nothing ever landed in the candidate pool. The user reported:
  *     "前端里，技能、经验、环境认知都是空的"
- *   This test reproduces the exact openclaw → plugin conversation
+ *   This test reproduces the exact host_bridge → plugin conversation
  *   shape and asserts the whole chain lights up end-to-end.
  *
  * What we script:
@@ -48,7 +48,7 @@ import { rootLogger } from "../../../core/logger/index.js";
 import { DEFAULT_CONFIG } from "../../../core/config/defaults.js";
 import { resolveHome } from "../../../core/config/paths.js";
 import type { ResolvedConfig } from "../../../core/config/index.js";
-import { createOpenClawBridge } from "../../../adapters/openclaw/bridge.js";
+import { createHostBridgeBridge } from "../../../adapters/host-bridge/bridge.js";
 import type { MemoryCore } from "../../../agent-contract/memory-core.js";
 import { createMemoryCore } from "../../../core/pipeline/memory-core.js";
 import { makeTmpDb, type TmpDbHandle } from "../../helpers/tmp-db.js";
@@ -60,7 +60,7 @@ import type { AgentKind } from "../../../agent-contract/dto.js";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
-const AGENT: AgentKind = "openclaw";
+const AGENT: AgentKind = "host_bridge";
 const DIMS = 16;
 let NOW = 1_750_000_000_000;
 const tick = (deltaMs = 1_000) => {
@@ -377,14 +377,14 @@ function buildPipeline(db: TmpDbHandle, llm: LlmClient): PipelineHandle {
   };
   const deps: PipelineDeps = {
     agent: AGENT,
-    home: resolveHome(AGENT, "/tmp/memos-openclaw-integ"),
+    home: resolveHome(AGENT, "/tmp/memos-host_bridge-integ"),
     config: cfg,
     db: db.db,
     repos: db.repos,
     llm,
     reflectLlm: llm,
     embedder: topicEmbedder(),
-    log: rootLogger.child({ channel: "test.integ.openclaw" }),
+    log: rootLogger.child({ channel: "test.integ.host-bridge" }),
     now: () => NOW,
   };
   return createPipeline(deps);
@@ -393,20 +393,20 @@ function buildPipeline(db: TmpDbHandle, llm: LlmClient): PipelineHandle {
 // ─── Conversation driver ─────────────────────────────────────────────────
 
 /**
- * Simulate OpenClaw's gateway feeding messages to the plugin:
+ * Simulate HostBridge's gateway feeding messages to the plugin:
  *   1. fire `before_prompt_build` with the new user turn
  *   2. fire `agent_end` with the FULL running transcript (that's
- *      how OpenClaw actually sends it — cumulative, not delta)
+ *      how HostBridge actually sends it — cumulative, not delta)
  */
-class OpenClawSimulator {
+class HostBridgeSimulator {
   readonly sessionKey: string;
-  private readonly bridge: ReturnType<typeof createOpenClawBridge>;
+  private readonly bridge: ReturnType<typeof createHostBridgeBridge>;
   private readonly messages: Array<{ role: "user" | "assistant"; content: string }> = [];
   private readonly agentCtx: Record<string, unknown>;
 
   constructor(
     private readonly opts: {
-      bridge: ReturnType<typeof createOpenClawBridge>;
+      bridge: ReturnType<typeof createHostBridgeBridge>;
       sessionKey: string;
     },
   ) {
@@ -415,7 +415,7 @@ class OpenClawSimulator {
     this.agentCtx = {
       agentId: "main",
       sessionKey: opts.sessionKey,
-      sessionId: `openclaw::main::${opts.sessionKey}`,
+      sessionId: `host_bridge::main::${opts.sessionKey}`,
       runId: `run-${opts.sessionKey}`,
       workspaceDir: "/tmp/integ-workspace",
     };
@@ -423,9 +423,9 @@ class OpenClawSimulator {
 
   /**
    * Send one user+assistant turn through the plugin. We call the
-   * bridge in the same order openclaw does:
+   * bridge in the same order host_bridge does:
    *   1. `before_prompt_build` — BEFORE the user message is in
-   *      `messages`. OpenClaw passes `prompt` separately so our
+   *      `messages`. HostBridge passes `prompt` separately so our
    *      retrieval can inject context.
    *   2. `agent_end` — AFTER both user + assistant are appended.
    */
@@ -469,7 +469,7 @@ class OpenClawSimulator {
 
 // ─── Test ────────────────────────────────────────────────────────────────
 
-describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
+describe("HostBridge adapter integration — multi-session full V7 chain", () => {
   let db: TmpDbHandle | null = null;
   let pipeline: PipelineHandle | null = null;
   let core: MemoryCore | null = null;
@@ -496,7 +496,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
   });
 
   it("three fresh sessions of Python coding produce traces, policies, L3 and a skill", async () => {
-    const bridge = createOpenClawBridge({
+    const bridge = createHostBridgeBridge({
       agent: AGENT,
       core: core!,
       log: {
@@ -510,7 +510,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
     });
 
     // Session 1 — fibonacci + tests
-    const s1 = new OpenClawSimulator({ bridge, sessionKey: "s1-fib" });
+    const s1 = new HostBridgeSimulator({ bridge, sessionKey: "s1-fib" });
     await s1.turn(
       "帮我用 Python 写一个 fib 函数, 迭代法, 带 docstring",
       '```python\nimport sys\n\ndef fib(n: int) -> int:\n    """Compute fibonacci iteratively."""\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n\nprint(fib(10))\n```',
@@ -522,7 +522,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
     await s1.close();
 
     // Session 2 — quicksort
-    const s2 = new OpenClawSimulator({ bridge, sessionKey: "s2-sort" });
+    const s2 = new HostBridgeSimulator({ bridge, sessionKey: "s2-sort" });
     await s2.turn(
       "现在换个问题: 用 Python 写一个 quicksort 函数, 需要 def 签名 + import + print 示例",
       '```python\nimport random\n\ndef quicksort(arr: list) -> list:\n    """Classic Lomuto partition quicksort."""\n    if len(arr) <= 1:\n        return arr\n    pivot = arr[len(arr) // 2]\n    return (\n        quicksort([x for x in arr if x < pivot])\n        + [pivot]\n        + quicksort([x for x in arr if x > pivot])\n    )\n\nprint(quicksort([3, 1, 4, 1, 5, 9, 2, 6]))\n```',
@@ -534,7 +534,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
     await s2.close();
 
     // Session 3 — binary search + lru cache
-    const s3 = new OpenClawSimulator({ bridge, sessionKey: "s3-misc" });
+    const s3 = new HostBridgeSimulator({ bridge, sessionKey: "s3-misc" });
     await s3.turn(
       "现在帮我处理另一个问题: 用 Python 写一个 bsearch 二分查找函数, 需要 def 签名 + 注释",
       '```python\nfrom typing import List\n\ndef bsearch(arr: List[int], target: int) -> int:\n    """Binary search on sorted list. Returns -1 if absent."""\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == target:\n            return mid\n        if arr[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n\nprint(bsearch([1, 3, 5, 7, 9], 5))\n```',
@@ -550,7 +550,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
 
     // Score every closed episode manually — with `feedbackWindowSec=0`
     // the auto-scheduler sits idle waiting for explicit feedback.
-    // This is what real openclaw achieves via the 30 s timer.
+    // This is what real host_bridge achieves via the 30 s timer.
     const eps = db!.repos.episodes.list({}).filter((e) => e.status === "closed");
     for (const ep of eps) {
       await pipeline!.rewardRunner.run({
@@ -637,18 +637,18 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
     };
     // eslint-disable-next-line no-console
     console.log(
-      "\n=== OpenClaw adapter integration snapshot ===\n" +
+      "\n=== HostBridge adapter integration snapshot ===\n" +
         JSON.stringify(snapshot, null, 2),
     );
   });
 
-  it("archives a stale low-η skill when OpenClaw closes its session", async () => {
+  it("archives a stale low-η skill when HostBridge closes its session", async () => {
     const thirtyOneDaysMs = 31 * 24 * 60 * 60 * 1_000;
     const stale: SkillRow = {
-      id: "sk_openclaw_idle_archive" as SkillId,
-      name: "openclaw_idle_archive",
+      id: "sk_host_bridge_idle_archive" as SkillId,
+      name: "host_bridge_idle_archive",
       status: "active",
-      invocationGuide: "# OpenClaw idle archive integration fixture",
+      invocationGuide: "# HostBridge idle archive integration fixture",
       procedureJson: null,
       eta: 0.05,
       support: 3,
@@ -658,14 +658,14 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
       sourcePolicyIds: [],
       sourceWorldModelIds: [],
       evidenceAnchors: [],
-      vec: unitFromSeed("skill:openclaw_idle_archive") as unknown as EmbeddingVector,
+      vec: unitFromSeed("skill:host_bridge_idle_archive") as unknown as EmbeddingVector,
       createdAt: (NOW - thirtyOneDaysMs) as SkillRow["createdAt"],
       updatedAt: NOW as SkillRow["updatedAt"],
       lastUsedAt: (NOW - thirtyOneDaysMs) as SkillRow["lastUsedAt"],
       version: 1,
     };
     db!.repos.skills.upsert(stale);
-    const bridge = createOpenClawBridge({
+    const bridge = createHostBridgeBridge({
       agent: AGENT,
       core: core!,
       log: {
@@ -677,7 +677,7 @@ describe("OpenClaw adapter integration — multi-session full V7 chain", () => {
       },
       now: () => NOW,
     });
-    const session = new OpenClawSimulator({ bridge, sessionKey: "s-idle-archive" });
+    const session = new HostBridgeSimulator({ bridge, sessionKey: "s-idle-archive" });
 
     await session.turn(
       "用 Python 返回字符串 hello",

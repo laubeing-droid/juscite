@@ -1,7 +1,7 @@
 /**
  * Juscite workspace — 法规深研 Pi 回合薄适配器（P05-W16 / A0307-A0346）。
  *
- * 职责：把原 channel client.chat(text, opts) 调用面薄映射到现产品 Pi 回合链：
+ * 职责：把原 Research client.chat(text, opts) 调用面薄映射到现产品 Pi 回合链：
  *   POST /v1/threads → POST /v1/threads/:id/turns →（SSE GET
  *   /v1/threads/:id/events?since_seq= 实读事件流）→ GET 真实 turn 终态；
  *   取消走现 POST /v1/threads/:id/turns/:turnId/interrupt（真实终结后台

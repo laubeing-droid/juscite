@@ -165,14 +165,14 @@ describe("admin lifecycle routes", () => {
     expect(requestShutdown).toHaveBeenCalledOnce();
   });
 
-  it("keeps Windows OpenClaw alive and returns manual gateway restart instructions", async () => {
+  it("keeps Windows HostBridge alive and returns manual gateway restart instructions", async () => {
     const requestShutdown = vi.fn();
     const routes = new Routes();
     registerAdminRoutes(
       routes,
       { core: {} as MemoryCore },
       {
-        agent: "openclaw",
+        agent: "host_bridge",
         lifecycle: { platform: "win32", requestShutdown },
       },
     );
@@ -185,18 +185,18 @@ describe("admin lifecycle routes", () => {
       restarting: false,
       manualRestartRequired: true,
       platform: "win32",
-      message: expect.stringContaining("openclaw gateway stop"),
+      message: expect.stringContaining("host_bridge gateway stop"),
     });
     await vi.advanceTimersByTimeAsync(500);
     expect(requestShutdown).not.toHaveBeenCalled();
   });
 
-  it("retains the supervised restart response for Unix OpenClaw", async () => {
+  it("retains the supervised restart response for Unix HostBridge", async () => {
     const routes = new Routes();
     registerAdminRoutes(
       routes,
       { core: {} as MemoryCore },
-      { agent: "openclaw", lifecycle: { platform: "linux", supervised: true } },
+      { agent: "host_bridge", lifecycle: { platform: "linux", supervised: true } },
     );
 
     const restart = routes.getExact("POST /api/v1/admin/restart");

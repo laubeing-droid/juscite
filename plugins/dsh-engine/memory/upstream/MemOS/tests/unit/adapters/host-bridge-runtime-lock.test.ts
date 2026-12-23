@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ResolvedHome } from "../../../core/config/index.js";
 import {
-  acquireOpenClawRuntimeLock,
-  DuplicateOpenClawRuntimeError,
-  openClawRuntimeLockDir,
-} from "../../../adapters/openclaw/runtime-lock.js";
+  acquireHostBridgeRuntimeLock,
+  DuplicateHostBridgeRuntimeError,
+  hostBridgeRuntimeLockDir,
+} from "../../../adapters/host-bridge/runtime-lock.js";
 
 const roots: string[] = [];
 
@@ -34,7 +34,7 @@ function tmpHome(): ResolvedHome {
 }
 
 function acquire(home: ResolvedHome, pid = process.pid, skipLock = false) {
-  return acquireOpenClawRuntimeLock({
+  return acquireHostBridgeRuntimeLock({
     home,
     pluginId: "memos-local-plugin",
     version: "test",
@@ -46,7 +46,7 @@ function acquire(home: ResolvedHome, pid = process.pid, skipLock = false) {
   });
 }
 
-describe("OpenClaw runtime lock", () => {
+describe("HostBridge runtime lock", () => {
   it("creates an owner record and releases the lock directory", () => {
     const home = tmpHome();
     const lock = acquire(home);
@@ -72,7 +72,7 @@ describe("OpenClaw runtime lock", () => {
     const home = tmpHome();
     const lock = acquire(home);
 
-    expect(() => acquire(home)).toThrow(DuplicateOpenClawRuntimeError);
+    expect(() => acquire(home)).toThrow(DuplicateHostBridgeRuntimeError);
     expect(fs.existsSync(path.join(lock.lockDir, "owner.json"))).toBe(true);
 
     lock.release();
@@ -80,7 +80,7 @@ describe("OpenClaw runtime lock", () => {
 
   it("reclaims a stale owner whose process is gone", () => {
     const home = tmpHome();
-    const lockDir = openClawRuntimeLockDir(home);
+    const lockDir = hostBridgeRuntimeLockDir(home);
     fs.mkdirSync(lockDir, { recursive: true });
     fs.writeFileSync(
       path.join(lockDir, "owner.json"),
@@ -105,7 +105,7 @@ describe("OpenClaw runtime lock", () => {
 
   it("reclaims a stale owner whose PID was recycled to the current process", () => {
     const home = tmpHome();
-    const lockDir = openClawRuntimeLockDir(home);
+    const lockDir = hostBridgeRuntimeLockDir(home);
     fs.mkdirSync(lockDir, { recursive: true });
     fs.writeFileSync(
       path.join(lockDir, "owner.json"),
@@ -130,7 +130,7 @@ describe("OpenClaw runtime lock", () => {
 
   it("reclaims a stale owner whose PID matches the configured owner PID", () => {
     const home = tmpHome();
-    const lockDir = openClawRuntimeLockDir(home);
+    const lockDir = hostBridgeRuntimeLockDir(home);
     const ownerPid = process.ppid;
     fs.mkdirSync(lockDir, { recursive: true });
     fs.writeFileSync(
@@ -178,7 +178,7 @@ describe("OpenClaw runtime lock", () => {
   it("diagnostic mode does not create lock files", () => {
     const home = tmpHome();
     const lock = acquire(home, process.pid, true);
-    const lockDir = openClawRuntimeLockDir(home);
+    const lockDir = hostBridgeRuntimeLockDir(home);
 
     // Lock directory should not be created in diagnostic mode
     expect(fs.existsSync(lockDir)).toBe(false);

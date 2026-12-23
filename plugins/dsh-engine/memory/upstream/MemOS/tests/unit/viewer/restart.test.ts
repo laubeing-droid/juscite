@@ -92,14 +92,14 @@ describe("viewer restart flow", () => {
     expect(fakeWindow.location.href).toMatch(/^\/?\?_t=\d+$/);
   });
 
-  it("shows manual restart instructions returned by Windows OpenClaw", async () => {
-    health.value = { ok: true, agent: "openclaw" };
+  it("shows manual restart instructions returned by Windows HostBridge", async () => {
+    health.value = { ok: true, agent: "host_bridge" };
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
       ok: true,
       restarting: false,
       manualRestartRequired: true,
       platform: "win32",
-      message: "Run openclaw gateway stop && openclaw gateway start.",
+      message: "Run host_bridge gateway stop && host_bridge gateway start.",
     }), { status: 200 })) as typeof fetch;
 
     await triggerRestart();
@@ -107,9 +107,9 @@ describe("viewer restart flow", () => {
     expect(globalThis.fetch).toHaveBeenCalledOnce();
     expect(restartState.value).toEqual({
       phase: "manualRestartRequired",
-      message: "Run openclaw gateway stop && openclaw gateway start.",
+      message: "Run host_bridge gateway stop && host_bridge gateway start.",
     });
-    expect(resolveRestartAgent()).toBe("openclaw");
+    expect(resolveRestartAgent()).toBe("host_bridge");
     expect(fakeWindow.location.href).toBe("");
   });
 
@@ -199,18 +199,18 @@ describe("viewer restart flow", () => {
     expect(restartState.value).toEqual({ phase: "clearResultUnknown" });
   });
 
-  it("keeps OpenClaw restart instructions after health goes offline", () => {
-    health.value = { ok: true, agent: "openclaw" };
+  it("keeps HostBridge restart instructions after health goes offline", () => {
+    health.value = { ok: true, agent: "host_bridge" };
 
     beginClearData();
     health.value = null;
     markClearResultUnknown();
 
-    expect(resolveRestartAgent()).toBe("openclaw");
+    expect(resolveRestartAgent()).toBe("host_bridge");
   });
 
-  it("keeps OpenClaw restart instructions when save-and-restart times out", async () => {
-    health.value = { ok: true, agent: "openclaw" };
+  it("keeps HostBridge restart instructions when save-and-restart times out", async () => {
+    health.value = { ok: true, agent: "host_bridge" };
     globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === "POST") {
         return new Response(JSON.stringify({ ok: true, restarting: true }), {
@@ -227,6 +227,6 @@ describe("viewer restart flow", () => {
     await rejected;
 
     expect(restartState.value).toEqual({ phase: "restartFailed" });
-    expect(resolveRestartAgent()).toBe("openclaw");
+    expect(resolveRestartAgent()).toBe("host_bridge");
   });
 });

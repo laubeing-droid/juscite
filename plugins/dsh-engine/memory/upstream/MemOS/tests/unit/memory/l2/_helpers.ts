@@ -45,7 +45,7 @@ export function toolCalls(arr: ReadonlyArray<PartialToolCall>): ToolCallDTO[] {
 export function ensureSession(
   handle: TmpDbHandle,
   id: string,
-  agent: "openclaw" | "hermes" = "openclaw",
+  agent: "host_bridge" | "hermes" = "host_bridge",
 ): void {
   const existing = handle.repos.sessions.getById(id as unknown as SessionId);
   if (existing) return;

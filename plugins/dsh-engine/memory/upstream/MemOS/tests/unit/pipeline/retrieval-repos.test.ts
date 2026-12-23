@@ -23,7 +23,7 @@ describe("pipeline/retrieval-repos", () => {
   });
 
   it("applies trace namespace visibility before channel Top-K", () => {
-    handle = makeTmpDb({ agent: "openclaw" });
+    handle = makeTmpDb({ agent: "host_bridge" });
     const now = 1_700_000_000_000;
 
     for (const profileId of ["main", "other"]) {
@@ -31,8 +31,8 @@ describe("pipeline/retrieval-repos", () => {
       const episodeId = `episode-${profileId}` as EpisodeId;
       handle.repos.sessions.upsert({
         id: sessionId,
-        agent: "openclaw",
-        ownerAgentKind: "openclaw",
+        agent: "host_bridge",
+        ownerAgentKind: "host_bridge",
         ownerProfileId: profileId,
         ownerWorkspaceId: null,
         startedAt: now,
@@ -42,7 +42,7 @@ describe("pipeline/retrieval-repos", () => {
       handle.repos.episodes.upsert({
         id: episodeId,
         sessionId,
-        ownerAgentKind: "openclaw",
+        ownerAgentKind: "host_bridge",
         ownerProfileId: profileId,
         ownerWorkspaceId: null,
         startedAt: now,
@@ -55,7 +55,7 @@ describe("pipeline/retrieval-repos", () => {
         id: `trace-${profileId}` as TraceId,
         episodeId,
         sessionId,
-        ownerAgentKind: "openclaw",
+        ownerAgentKind: "host_bridge",
         ownerProfileId: profileId,
         ownerWorkspaceId: null,
         ts: now,
@@ -83,7 +83,7 @@ describe("pipeline/retrieval-repos", () => {
     expect(unwrapped[0]?.id).toBe("trace-other");
 
     const wrapped = wrapRetrievalRepos(handle.repos, {
-      agentKind: "openclaw",
+      agentKind: "host_bridge",
       profileId: "main",
     });
     const visible = wrapped.traces.searchByVector(vector([1, 0]), 1);

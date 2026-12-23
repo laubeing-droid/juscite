@@ -26,17 +26,17 @@
  * ## Multi-agent cookie scoping
  *
  * Browsers do NOT isolate cookies by port — `localhost:18799`
- * (openclaw) and `localhost:18800` (hermes) share a single cookie
+ * (host_bridge) and `localhost:18800` (hermes) share a single cookie
  * jar. Same goes for the hub layout where one server proxies
- * `/openclaw/*` and `/hermes/*` from the same origin. If both
+ * `/host-bridge/*` and `/hermes/*` from the same origin. If both
  * agents wrote the same cookie name (`memos_sess`) with `Path=/`,
- * a login on hermes would silently overwrite the openclaw cookie
+ * a login on hermes would silently overwrite the host_bridge cookie
  * (and vice versa) → refreshing one viewer would log the other one
  * out, because each agent signs sessions with its own
  * `sessionSecret`.
  *
  * To stay isolated we name the cookie `memos_sess_<agent>` (e.g.
- * `memos_sess_openclaw`, `memos_sess_hermes`). Both cookies coexist
+ * `memos_sess_host_bridge`, `memos_sess_hermes`). Both cookies coexist
  * in the browser's jar without conflict. When the host doesn't
  * advertise an agent (test fixtures, plain single-agent installs)
  * we fall back to the legacy `memos_sess` name so existing setups
@@ -353,7 +353,7 @@ export function registerAuthRoutes(
    * an already-authenticated session to call, i.e. the user must
    * still be logged in to click the Settings → "Reset password"
    * button. If the session is expired, they must manually delete
-   * `~/.openclaw/memos-plugin/.auth.json` on disk (documented
+   * `~/.host-bridge/memos-plugin/.auth.json` on disk (documented
    * elsewhere).
    */
   routes.set("POST /api/v1/auth/reset", async (ctx) => {

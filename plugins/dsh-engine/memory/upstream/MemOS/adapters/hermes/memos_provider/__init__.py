@@ -432,7 +432,7 @@ class MemTensorProvider(MemoryProvider):
         # carries the visible assistant text; reasoning lives on the
         # `assistant` message's `reasoning` field. We capture it from
         # `post_llm_call`'s `conversation_history` so the viewer can
-        # show the model's thinking like OpenClaw does.
+        # show the model's thinking like HostBridge does.
         self._turn_thinking: str = ""
         self._hook_registered = False
         self._bridge_keepalive_stop = threading.Event()

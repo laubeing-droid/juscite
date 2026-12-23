@@ -4,7 +4,7 @@
 
 Hermes' Python `memos_provider` spawns `bridge.cts` as a subprocess and
 speaks JSON-RPC to it over stdin/stdout. In-process TypeScript adapters
-(OpenClaw) call `MemoryCore` directly and don't need the bridge at all.
+(HostBridge) call `MemoryCore` directly and don't need the bridge at all.
 
 ## Files
 

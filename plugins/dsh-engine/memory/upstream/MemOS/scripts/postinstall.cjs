@@ -35,7 +35,7 @@ const banner = [
   "  runtime data directory.",
   "",
   "    macOS / Linux:",
-  "      bash " + installSh + " openclaw     # or: hermes",
+  "      bash " + installSh + " host_bridge     # or: hermes",
   "",
   "    Windows (PowerShell):",
   "      powershell -ExecutionPolicy Bypass -File " + installPs1,

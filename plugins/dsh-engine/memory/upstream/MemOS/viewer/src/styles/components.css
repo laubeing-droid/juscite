@@ -1288,7 +1288,7 @@
 
 /* Agent pills — show which agent this viewer serves */
 .pill--agent                { font-family: var(--font-mono); text-transform: lowercase; }
-.pill--agent-openclaw       { background: var(--cyan-bg); color: var(--cyan); }
+.pill--agent-host_bridge       { background: var(--cyan-bg); color: var(--cyan); }
 .pill--agent-hermes         { background: var(--violet-bg); color: var(--violet); }
 .pill--agent-link {
   display: inline-flex;
@@ -1309,7 +1309,7 @@
   border-color: var(--accent);
 }
 
-/* ── Native import progress (Hermes / OpenClaw) ─────────────────── */
+/* ── Native import progress (Hermes / HostBridge) ─────────────────── */
 
 .native-import-scan {
   margin-top: var(--sp-4);

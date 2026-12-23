@@ -199,7 +199,7 @@ describe("retrieval/injector", () => {
       sessionId: "sess_t2" as never,
       episodeId: "ep_t2" as never,
     });
-    // Matches the legacy `memos-local-openclaw` adapter format.
+    // Matches the legacy `memos-local-host-bridge` adapter format.
     expect(packet.rendered).toContain("User's conversation history");
     expect(packet.rendered).toContain("MUST treat");
     // Trailing tool reminder so the model knows how to re-query.

@@ -24,7 +24,7 @@ export interface TmpDbHandle {
 }
 
 export function makeTmpDb(opts: { agent?: string } = {}): TmpDbHandle {
-  const agent = opts.agent ?? "openclaw";
+  const agent = opts.agent ?? "host_bridge";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "memos-storage-"));
   const filepath = path.join(dir, "memos.db");
   const db = openDb({ filepath, agent });

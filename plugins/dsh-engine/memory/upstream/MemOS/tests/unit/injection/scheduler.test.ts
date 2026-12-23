@@ -116,7 +116,7 @@ describe("injection/scheduler", () => {
         retrieval: { tier1: true, tier2: true, tier3: false },
       },
       undefined,
-      "你还记得上次 OpenClaw Gateway 是怎么修复的吗？",
+      "你还记得上次 HostBridge Gateway 是怎么修复的吗？",
     );
 
     expect(plan).toMatchObject({

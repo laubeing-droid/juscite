@@ -1,20 +1,20 @@
 /**
- * Local mirror of the OpenClaw plugin SDK surface we depend on.
+ * Local mirror of the HostBridge plugin SDK surface we depend on.
  *
- * The real types live in `openclaw/plugin-sdk` (package in the OpenClaw
+ * The real types live in `host-bridge/plugin-sdk` (package in the HostBridge
  * monorepo at `packages/plugin-sdk/src/plugin-entry.ts` → re-exporting
  * `src/plugin-sdk/*` → `src/plugins/types.ts`). We deliberately do NOT
  * take a compile-time dependency on that package so this plugin can
- * build, test, and ship without the OpenClaw tree present.
+ * build, test, and ship without the HostBridge tree present.
  *
  * The names and shapes below are kept faithful to the upstream API
- * (verified against openclaw `src/plugins/types.ts` and
+ * (verified against host_bridge `src/plugins/types.ts` and
  * `src/plugins/hook-types.ts`). When you update this file:
  *
  *   1. cross-check the upstream SDK at `packages/plugin-sdk/src/...`;
  *   2. update only the fields the adapter actually reads (keep the
  *      surface minimal so the type-check doesn't drift with upstream);
- *   3. add a smoke test in `tests/unit/adapters/openclaw-bridge.test.ts`.
+ *   3. add a smoke test in `tests/unit/adapters/host-bridge-bridge.test.ts`.
  *
  * Anything marked ` // opaque` is passed through without inspection.
  */
@@ -32,7 +32,7 @@ export interface HostLogger {
 
 // ─── Agent tool shape (subset of @mariozechner/pi-agent-core AnyAgentTool) ─
 //
-// OpenClaw forwards `registerTool` to the pi-agent-core runner. The real
+// HostBridge forwards `registerTool` to the pi-agent-core runner. The real
 // type is discriminated on `kind`; for memory-grade tools we always use
 // the default "simple function" flavour (no-approval, server-side), so we
 // only model that one here.
@@ -42,7 +42,7 @@ export interface AgentToolDescriptor<I extends TSchema = TSchema, O extends TSch
   /** Human-readable label used by the UI. */
   label?: string;
   description: string;
-  /** TypeBox schema for tool parameters (OpenClaw uses TypeBox natively). */
+  /** TypeBox schema for tool parameters (HostBridge uses TypeBox natively). */
   parameters: I;
   /** Optional declared output schema. */
   returns?: O;
@@ -56,13 +56,13 @@ export interface AgentToolDescriptor<I extends TSchema = TSchema, O extends TSch
 /**
  * Factory form of tool registration (`AnyAgentTool` in pi-agent-core).
  *
- * OpenClaw invokes this factory once per plugin activation with a trusted
+ * HostBridge invokes this factory once per plugin activation with a trusted
  * context. We use `any` for the tool's schema generics because the factory
  * is called from non-generic host code — concrete schemas stay available
  * inside each tool's own `execute` via `Static<typeof parameters>`.
  */
-export type OpenClawPluginToolFactory = (
-  ctx: OpenClawPluginToolContext,
+export type HostBridgePluginToolFactory = (
+  ctx: HostBridgePluginToolContext,
 ) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   | AgentToolDescriptor<any, any>
@@ -71,7 +71,7 @@ export type OpenClawPluginToolFactory = (
   | null
   | undefined;
 
-export interface OpenClawPluginToolContext {
+export interface HostBridgePluginToolContext {
   agentId?: string;
   sessionKey?: string;
   sessionId?: string;
@@ -82,7 +82,7 @@ export interface OpenClawPluginToolContext {
   // opaque: other fields are ignored.
 }
 
-export interface OpenClawPluginToolOptions {
+export interface HostBridgePluginToolOptions {
   name?: string;
   names?: string[];
   optional?: boolean;
@@ -91,7 +91,7 @@ export interface OpenClawPluginToolOptions {
 // ─── Hook contracts (subset, aligned with upstream `hook-types.ts`) ────────
 
 /** Hook names we actually subscribe to. */
-export type OpenClawHookName =
+export type HostBridgeHookName =
   | "message_received"
   | "before_prompt_build"
   | "agent_end"
@@ -153,7 +153,7 @@ export interface BeforePromptBuildEvent {
 }
 
 /**
- * OpenClaw's channel-normalized inbound event. `content` comes from
+ * HostBridge's channel-normalized inbound event. `content` comes from
  * `BodyForCommands ?? RawBody ?? Body`, so unlike `BodyForAgent` it does
  * not contain channel-specific sender/message-id prompt decoration.
  */
@@ -169,7 +169,7 @@ export interface MessageReceivedEvent {
   metadata?: Record<string, unknown>;
 }
 
-/** The only return shape OpenClaw reads back from `before_prompt_build`. */
+/** The only return shape HostBridge reads back from `before_prompt_build`. */
 export interface BeforePromptBuildResult {
   systemPrompt?: string;
   prependContext?: string;
@@ -255,7 +255,7 @@ export interface SubagentEndedEvent {
 }
 
 /** Handler map — each hook has its own event + ctx shape. */
-export interface OpenClawHookHandlerMap {
+export interface HostBridgeHookHandlerMap {
   message_received: (
     event: MessageReceivedEvent,
     ctx: PluginHookMessageContext,
@@ -313,7 +313,7 @@ export interface MemoryPluginCapability {
 // ─── Service (long-lived background hook) ─────────────────────────────────
 
 /**
- * Service descriptor shape as of OpenClaw 2026.4.x. Earlier SDK drafts
+ * Service descriptor shape as of HostBridge 2026.4.x. Earlier SDK drafts
  * called this field `name`; the live runtime reads `id`. We publish
  * both so downstream callers that were written against the older type
  * also keep working.
@@ -329,7 +329,7 @@ export interface ServiceDescriptor {
 
 // ─── The façade we register against ───────────────────────────────────────
 
-export interface OpenClawPluginApi {
+export interface HostBridgePluginApi {
   /** Older hosts omit this; tool discovery must not start a second runtime. */
   registrationMode?: "full" | "discovery" | "tool-discovery" | "setup-only" | "setup-runtime" | "cli-metadata";
   /** Plugin id + metadata the host injected. */
@@ -343,13 +343,13 @@ export interface OpenClawPluginApi {
 
   registerTool(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    tool: AgentToolDescriptor<any, any> | OpenClawPluginToolFactory,
-    opts?: OpenClawPluginToolOptions,
+    tool: AgentToolDescriptor<any, any> | HostBridgePluginToolFactory,
+    opts?: HostBridgePluginToolOptions,
   ): void;
 
-  on<K extends OpenClawHookName>(
+  on<K extends HostBridgeHookName>(
     hookName: K,
-    handler: OpenClawHookHandlerMap[K],
+    handler: HostBridgeHookHandlerMap[K],
     opts?: { priority?: number },
   ): void;
 
@@ -364,13 +364,13 @@ export interface DefinePluginEntryOptions {
   name: string;
   description: string;
   configSchema?: unknown;
-  register: (api: OpenClawPluginApi) => void;
+  register: (api: HostBridgePluginApi) => void;
 }
 
 export interface DefinedPluginEntry {
   id: string;
   name: string;
   description: string;
-  register: (api: OpenClawPluginApi) => void;
+  register: (api: HostBridgePluginApi) => void;
   configSchema?: unknown;
 }

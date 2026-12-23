@@ -3,7 +3,7 @@
 本文档有两部分：
 
 1. **一键自动化脚本**（`scripts/e2e-probe.sh`）——通过 REST 给面板喂一个 Python 编程任务的完整多轮对话，跑完之后对比各层数据的增量，告诉你记忆 / 任务 / 经验 / 环境认知 / 技能是否都有新增。
-2. **手动前端验收清单**——你自己在 OpenClaw 里聊几轮对话，然后一个 tab 一个 tab 对着表勾。
+2. **手动前端验收清单**——你自己在 HostBridge 里聊几轮对话，然后一个 tab 一个 tab 对着表勾。
 
 ---
 
@@ -32,7 +32,7 @@ bash apps/memos-local-plugin/scripts/e2e-probe.sh
 
 ```
 ▸ Probing viewer at http://127.0.0.1:18799
-✓ Viewer alive (agent=openclaw)
+✓ Viewer alive (agent=host_bridge)
 ...
 ▸ Baseline: {"traces":0,"episodes":0,"apiLogs":0,"policies":0,"worldModels":0,"skills":0,...}
 ▸ Turn 1 — intent: write a function
@@ -68,9 +68,9 @@ bash apps/memos-local-plugin/scripts/e2e-probe.sh
 
 ## 二、手动前端验收清单
 
-打开 `http://127.0.0.1:18799/`，首次会弹设置密码页面（图标是 openclaw 吉祥物或 hermes logo），填完密码进入。
+打开 `http://127.0.0.1:18799/`，首次会弹设置密码页面（图标是 host_bridge 吉祥物或 hermes logo），填完密码进入。
 
-在另一个终端启动 `openclaw chat`，照下面的**五轮**聊下来。每轮之后切回面板看对应 tab 是否按"期待"变化。
+在另一个终端启动 `host_bridge chat`，照下面的**五轮**聊下来。每轮之后切回面板看对应 tab 是否按"期待"变化。
 
 ### 第一轮 —— 建立事实
 
@@ -94,7 +94,7 @@ bash apps/memos-local-plugin/scripts/e2e-probe.sh
 | 面板 tab | 期待看到 |
 |---------|---------|
 | 日志 (`memos_search`) | 新条目，"LLM 筛选后"段落命中上一轮"喝豆浆"的记忆 |
-| OpenClaw 回复 | 反映出"你早上喝豆浆，不喝咖啡" → 说明召回注入到 prompt 了 |
+| HostBridge 回复 | 反映出"你早上喝豆浆，不喝咖啡" → 说明召回注入到 prompt 了 |
 | 任务 | 出现一条任务卡；多轮后状态会变成"已完成"；点卡片右侧抽屉是**聊天视图**（左 assistant 气泡 / 右 user 气泡） |
 
 ### 第三轮 —— Python 编程任务（自动化脚本里的同款）
@@ -149,7 +149,7 @@ bash apps/memos-local-plugin/scripts/e2e-probe.sh
 hi
 ```
 
-然后 Ctrl+C 结束 `openclaw chat`。
+然后 Ctrl+C 结束 `host_bridge chat`。
 
 | 面板 tab | 期待看到 |
 |---------|---------|
@@ -161,11 +161,11 @@ hi
 
 | 现象 | 可能原因 / 修法 |
 |------|---------------|
-| 记忆没出现 | 日志 → `memory_add` 没有任何条目 → OpenClaw 没调用插件 hook。检查 `~/.openclaw/openclaw.json` 里 `memtensor-memos-local-plugin` 是否 enabled。 |
+| 记忆没出现 | 日志 → `memory_add` 没有任何条目 → HostBridge 没调用插件 hook。检查 `~/.host-bridge/host-bridge.json` 里 `memtensor-memos-local-plugin` 是否 enabled。 |
 | 经验 / 技能一直 0 | Summarizer / Skill-Evolver 用的是本地 fallback，没接真实 LLM。Settings → AI 模型，每个卡片配好，点"测试"看到 "Connection OK"，再触发对话。 |
 | 任务一直"已跳过" | 对话太短 (`chunks < 4` 或 `min(user, assistant) < 2`)。多聊几轮或同主题连续追问。 |
 | 环境认知一直 0 | 需要至少 2 条**结构相似**的经验才结晶。单次 probe 通常不够，持续用两三天就会出现。 |
-| 登录密码忘了 | `rm ~/.openclaw/memos-plugin/.auth.json` 删掉就重置，下次进入是首次设置密码页。 |
+| 登录密码忘了 | `rm ~/.host-bridge/memos-plugin/.auth.json` 删掉就重置，下次进入是首次设置密码页。 |
 
 ---
 
@@ -173,7 +173,7 @@ hi
 
 | 层级 | 本文档在哪里验证 | 也可以用 `npm test` 验证哪个测试 |
 |------|-----------------|-------------------------------|
-| L1 traces | 记忆 tab / `memory_add` 日志 | `tests/unit/capture/*` + `tests/unit/adapters/openclaw-e2e.test.ts` |
+| L1 traces | 记忆 tab / `memory_add` 日志 | `tests/unit/capture/*` + `tests/unit/adapters/host-bridge-e2e.test.ts` |
 | Tasks (episodes) | 任务 tab | `tests/unit/session/*` + `tests/unit/reward/task-summary.test.ts` |
 | L2 policies | 经验 tab | `tests/unit/memory/l2/*` + `l2.integration.test.ts` |
 | Skills | 技能 tab | `tests/unit/skill/*` + `skill.integration.test.ts` |

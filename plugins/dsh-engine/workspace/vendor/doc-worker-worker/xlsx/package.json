@@ -1,7 +1,7 @@
 {
 	"name": "xlsx",
 	"version": "0.20.3",
-	"author": "sheetjs",
+	"author": "Juscite Contributors",
 	"description": "SheetJS Spreadsheet data parser and writer",
 	"keywords": [
 		"excel",

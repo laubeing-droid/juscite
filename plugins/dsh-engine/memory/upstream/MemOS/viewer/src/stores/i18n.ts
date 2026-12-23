@@ -186,33 +186,33 @@ const en = {
   "restart.manual.hermes": "Configuration saved. Restart Hermes to apply the changes.",
   "restart.clearing": "Clearing local memory data…",
   "restart.manualClose": "Hermes is still connected.",
-  "restart.manualHint.openclaw":
-    "Run in PowerShell: openclaw gateway stop; then openclaw gateway start.",
+  "restart.manualHint.host-bridge":
+    "Run in PowerShell: host_bridge gateway stop; then host_bridge gateway start.",
   "restart.manualHint.hermes":
     "Fully quit Hermes, then start it again. Wait about 20–30 seconds for Hermes itself to finish initializing. Keep this page open; it will reconnect and refresh automatically when Memory Viewer is ready.",
   "restart.manualHint.deepseek-harness":
     "Stop and restart the active DSH profile, then reopen the Memory Viewer.",
   "restart.manualCloseHint": "Close this message, fully exit Hermes, then retry clearing data.",
   "restart.clearComplete": "Local memory data has been cleared.",
-  "restart.clearCompleteHint.openclaw": "Start OpenClaw, then reopen the Memory Viewer.",
+  "restart.clearCompleteHint.host-bridge": "Start HostBridge, then reopen the Memory Viewer.",
   "restart.clearCompleteHint.hermes": "Start Hermes, then reopen the Memory Viewer.",
   "restart.clearCompleteHint.deepseek-harness":
     "Restart the active DSH profile, then reopen the Memory Viewer.",
   "restart.clearFailed": "Local memory data could not be fully cleared.",
-  "restart.clearFailedHint.openclaw": "Start OpenClaw, then retry clearing the data.",
+  "restart.clearFailedHint.host-bridge": "Start HostBridge, then retry clearing the data.",
   "restart.clearFailedHint.hermes": "Start Hermes, then retry clearing the data.",
   "restart.clearFailedHint.deepseek-harness":
     "Stop the active DSH profile before removing its memory database.",
   "restart.clearResultUnknown": "The clear result could not be confirmed.",
-  "restart.clearResultUnknownHint.openclaw":
-    "Start OpenClaw, then check whether the local memory data was cleared.",
+  "restart.clearResultUnknownHint.host-bridge":
+    "Start HostBridge, then check whether the local memory data was cleared.",
   "restart.clearResultUnknownHint.hermes":
     "Start Hermes, then check whether the local memory data was cleared.",
   "restart.clearResultUnknownHint.deepseek-harness":
     "Restart DSH, then check whether the local memory data was cleared.",
   "restart.failed": "Restart didn't complete — the service didn't come back in time.",
-  "restart.failedHint.openclaw":
-    "Run in PowerShell: openclaw gateway stop; then openclaw gateway start.",
+  "restart.failedHint.host-bridge":
+    "Run in PowerShell: host_bridge gateway stop; then host_bridge gateway start.",
   "restart.failedHint.hermes":
     "Try manually: stop the current Hermes session and rerun `hermes chat`",
   "restart.failedHint.deepseek-harness":
@@ -796,9 +796,9 @@ const en = {
   "import.import.desc":
     "Restore memories, experiences, environment knowledge and skills from a JSON bundle. Existing ids are preserved; duplicates are skipped. Preview ownership and visibility before importing.",
   "import.import.btn": "Choose JSON bundle…",
-  "import.migrate.title": "Migrate from legacy plugin (memos-local-openclaw / memos-local-hermes)",
+  "import.migrate.title": "Migrate from legacy plugin (memos-local-host-bridge / memos-local-hermes)",
   "import.migrate.desc":
-    "Scan the legacy plugin's SQLite database for the currently running agent (openclaw → ~/.openclaw/memos-local, hermes → ~/.hermes/memos-state/memos-local) and copy matching rows into the new store. Non-destructive — the legacy file stays put.",
+    "Scan the legacy plugin's SQLite database for the currently running agent (host_bridge → ~/.host-bridge/memos-local, hermes → ~/.hermes/memos-state/memos-local) and copy matching rows into the new store. Non-destructive — the legacy file stays put.",
   "import.migrate.scan": "Scan legacy DB",
   "import.migrate.run": "Run migration",
   "import.migrate.found":
@@ -819,21 +819,21 @@ const en = {
     "{done} / {total} processed · imported {imported}, skipped {skipped}",
   "import.hermes.done": "Imported {imported}; skipped {skipped}.",
   "import.hermes.stopped": "Import stopped. Imported {imported}; skipped {skipped}.",
-  "import.openclaw.title": "Import OpenClaw native memories",
-  "import.openclaw.desc":
-    "Read ~/.openclaw/agents/*/sessions/*.jsonl and import user/assistant messages into this memory plugin.",
-  "import.openclaw.scan": "Scan OpenClaw sessions",
-  "import.openclaw.run": "Import OpenClaw memories",
-  "import.openclaw.stop": "Stop import",
-  "import.openclaw.running": "Importing OpenClaw native memories…",
-  "import.openclaw.stopping": "Stopping after the current batch…",
-  "import.openclaw.found":
+  "import.host-bridge.title": "Import HostBridge native memories",
+  "import.host-bridge.desc":
+    "Read ~/.host-bridge/agents/*/sessions/*.jsonl and import user/assistant messages into this memory plugin.",
+  "import.host-bridge.scan": "Scan HostBridge sessions",
+  "import.host-bridge.run": "Import HostBridge memories",
+  "import.host-bridge.stop": "Stop import",
+  "import.host-bridge.running": "Importing HostBridge native memories…",
+  "import.host-bridge.stopping": "Stopping after the current batch…",
+  "import.host-bridge.found":
     "Found {total} messages across {sessions} sessions / {files} files at {path}.",
-  "import.openclaw.notFoundAt": "No OpenClaw session JSONL files found under {path}.",
-  "import.openclaw.progress":
+  "import.host-bridge.notFoundAt": "No HostBridge session JSONL files found under {path}.",
+  "import.host-bridge.progress":
     "{done} / {total} processed · imported {imported}, skipped {skipped}",
-  "import.openclaw.done": "Imported {imported}; skipped {skipped}.",
-  "import.openclaw.stopped": "Import stopped. Imported {imported}; skipped {skipped}.",
+  "import.host-bridge.done": "Imported {imported}; skipped {skipped}.",
+  "import.host-bridge.stopped": "Import stopped. Imported {imported}; skipped {skipped}.",
   "import.native.metric.items": "Items",
   "import.native.metric.messages": "messages",
   "import.native.metric.memories": "memories",
@@ -1131,27 +1131,27 @@ const zh: Record<TranslationKey, string> = {
   "restart.manual.hermes": "配置已保存，请重启 Hermes 以应用更改。",
   "restart.clearing": "正在清理本地记忆数据…",
   "restart.manualClose": "Hermes 仍处于连接状态。",
-  "restart.manualHint.openclaw":
-    "请在 PowerShell 中依次执行：openclaw gateway stop；openclaw gateway start",
+  "restart.manualHint.host-bridge":
+    "请在 PowerShell 中依次执行：host_bridge gateway stop；host_bridge gateway start",
   "restart.manualHint.hermes":
     "请完全退出并重新启动 Hermes。重启后请等待 Hermes 自身完成初始化，通常约 20–30 秒。请保持当前页面打开，Memory Viewer 就绪后会自动重连并刷新。",
   "restart.manualHint.deepseek-harness": "请停止并重新启动当前 DSH profile，然后重新打开 Memory Viewer。",
   "restart.manualCloseHint": "请关闭此提示并完全退出 Hermes，然后重新执行清空数据。",
   "restart.clearComplete": "本地记忆数据已清理。",
-  "restart.clearCompleteHint.openclaw": "请启动 OpenClaw，然后重新打开 Memory Viewer。",
+  "restart.clearCompleteHint.host-bridge": "请启动 HostBridge，然后重新打开 Memory Viewer。",
   "restart.clearCompleteHint.hermes": "请启动 Hermes，然后重新打开 Memory Viewer。",
   "restart.clearCompleteHint.deepseek-harness": "请重新启动当前 DSH profile，然后重新打开 Memory Viewer。",
   "restart.clearFailed": "本地记忆数据未能完全清理。",
-  "restart.clearFailedHint.openclaw": "请启动 OpenClaw，然后重新执行清空数据。",
+  "restart.clearFailedHint.host-bridge": "请启动 HostBridge，然后重新执行清空数据。",
   "restart.clearFailedHint.hermes": "请启动 Hermes，然后重新执行清空数据。",
   "restart.clearFailedHint.deepseek-harness": "请先停止当前 DSH profile，再手动移除记忆数据库。",
   "restart.clearResultUnknown": "无法确认本次清理结果。",
-  "restart.clearResultUnknownHint.openclaw": "请启动 OpenClaw，然后检查本地记忆数据是否已清理。",
+  "restart.clearResultUnknownHint.host-bridge": "请启动 HostBridge，然后检查本地记忆数据是否已清理。",
   "restart.clearResultUnknownHint.hermes": "请启动 Hermes，然后检查本地记忆数据是否已清理。",
   "restart.clearResultUnknownHint.deepseek-harness": "请重启 DSH，然后检查本地记忆数据是否已清理。",
   "restart.failed": "重启超时 — 服务未能在预期时间内恢复。",
-  "restart.failedHint.openclaw":
-    "请在 PowerShell 中依次执行：openclaw gateway stop；openclaw gateway start",
+  "restart.failedHint.host-bridge":
+    "请在 PowerShell 中依次执行：host_bridge gateway stop；host_bridge gateway start",
   "restart.failedHint.hermes":
     "请手动重启：停止当前 Hermes 会话后重新执行 `hermes chat`",
   "restart.failedHint.deepseek-harness": "请手动停止并重新启动当前 DSH profile。",
@@ -1687,9 +1687,9 @@ const zh: Record<TranslationKey, string> = {
   "import.import.desc":
     "从 JSON 包中恢复记忆、经验、环境认知和技能。保留原有 id，跳过重复记录；导入前可预览归属和可见性。",
   "import.import.btn": "选择 JSON 文件…",
-  "import.migrate.title": "从旧插件迁入（memos-local-openclaw / memos-local-hermes）",
+  "import.migrate.title": "从旧插件迁入（memos-local-host-bridge / memos-local-hermes）",
   "import.migrate.desc":
-    "扫描当前运行 agent 对应的旧插件 SQLite 数据库（openclaw → ~/.openclaw/memos-local，hermes → ~/.hermes/memos-state/memos-local），把匹配的记录拷贝到新存储。非破坏性，旧文件不动。",
+    "扫描当前运行 agent 对应的旧插件 SQLite 数据库（host_bridge → ~/.host-bridge/memos-local，hermes → ~/.hermes/memos-state/memos-local），把匹配的记录拷贝到新存储。非破坏性，旧文件不动。",
   "import.migrate.scan": "扫描旧数据库",
   "import.migrate.run": "执行迁移",
   "import.migrate.found":
@@ -1709,19 +1709,19 @@ const zh: Record<TranslationKey, string> = {
   "import.hermes.progress": "已处理 {done} / {total} · 已导入 {imported}，跳过 {skipped}",
   "import.hermes.done": "导入完成：已导入 {imported}，跳过 {skipped}。",
   "import.hermes.stopped": "导入已停止：已导入 {imported}，跳过 {skipped}。",
-  "import.openclaw.title": "导入 OpenClaw 原生记忆",
-  "import.openclaw.desc":
-    "读取 ~/.openclaw/agents/*/sessions/*.jsonl，把其中的 user/assistant 消息导入当前记忆插件。",
-  "import.openclaw.scan": "扫描 OpenClaw 会话",
-  "import.openclaw.run": "导入 OpenClaw 记忆",
-  "import.openclaw.stop": "停止导入",
-  "import.openclaw.running": "正在导入 OpenClaw 原生记忆…",
-  "import.openclaw.stopping": "正在停止，当前批次完成后结束…",
-  "import.openclaw.found": "在 {path} 下找到 {files} 个文件、{sessions} 个会话，共 {total} 条消息。",
-  "import.openclaw.notFoundAt": "在 {path} 下没有找到 OpenClaw 会话 JSONL 文件。",
-  "import.openclaw.progress": "已处理 {done} / {total} · 已导入 {imported}，跳过 {skipped}",
-  "import.openclaw.done": "导入完成：已导入 {imported}，跳过 {skipped}。",
-  "import.openclaw.stopped": "导入已停止：已导入 {imported}，跳过 {skipped}。",
+  "import.host-bridge.title": "导入 HostBridge 原生记忆",
+  "import.host-bridge.desc":
+    "读取 ~/.host-bridge/agents/*/sessions/*.jsonl，把其中的 user/assistant 消息导入当前记忆插件。",
+  "import.host-bridge.scan": "扫描 HostBridge 会话",
+  "import.host-bridge.run": "导入 HostBridge 记忆",
+  "import.host-bridge.stop": "停止导入",
+  "import.host-bridge.running": "正在导入 HostBridge 原生记忆…",
+  "import.host-bridge.stopping": "正在停止，当前批次完成后结束…",
+  "import.host-bridge.found": "在 {path} 下找到 {files} 个文件、{sessions} 个会话，共 {total} 条消息。",
+  "import.host-bridge.notFoundAt": "在 {path} 下没有找到 HostBridge 会话 JSONL 文件。",
+  "import.host-bridge.progress": "已处理 {done} / {total} · 已导入 {imported}，跳过 {skipped}",
+  "import.host-bridge.done": "导入完成：已导入 {imported}，跳过 {skipped}。",
+  "import.host-bridge.stopped": "导入已停止：已导入 {imported}，跳过 {skipped}。",
   "import.native.metric.items": "条目",
   "import.native.metric.messages": "消息",
   "import.native.metric.memories": "记忆",

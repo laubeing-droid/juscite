@@ -27,7 +27,7 @@ describe("embedding retry queue", () => {
   let handle: TmpDbHandle;
 
   beforeEach(() => {
-    handle = makeTmpDb({ agent: "openclaw" });
+    handle = makeTmpDb({ agent: "host_bridge" });
   });
 
   afterEach(() => handle.cleanup());

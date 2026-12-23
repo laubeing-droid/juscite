@@ -34,7 +34,7 @@ describe("bootstrapMemoryCoreFull logger init", () => {
       "../../../core/pipeline/memory-core.js"
     );
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 logging:
   timezone: America/Los_Angeles
@@ -42,7 +42,7 @@ logging:
     });
 
     const result = await bootstrapMemoryCoreFull({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "bootstrap-test",
@@ -63,7 +63,7 @@ logging:
       "../../../core/pipeline/memory-core.js"
     );
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 logging:
   timezone: America/Los_Angeles
@@ -71,7 +71,7 @@ logging:
     });
 
     const result = await bootstrapMemoryCoreFull({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "bootstrap-test",

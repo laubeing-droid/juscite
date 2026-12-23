@@ -3,7 +3,7 @@
  * 就绪门 + A0309 质量门 + A0903 一次性模型回退 + A0907 检索杠杆四开关）。
  *
  * 来源登记：
- * - 来源仓库：juscite-channel-261205-v0.4.2（无许可文件，未授予复制权；照搬须自有授权）
+ * - 来源仓库：upstream-research-ref（无许可文件，未授予复制权；照搬须自有授权）
  *   原文件：source/dist-electron/main.js（原账登记 main.js:184255-184333
  *   runAgentManagedLegalResearch、main.js:185785-185795/157960-157964 就绪门消费）。
  * - 改了什么：原 client.chat 薄映射现 Pi 回合链（./research/pi-adapter.js）；
@@ -815,7 +815,7 @@ export function createResearchService({ catalog,documents=caseDocuments,reviewTu
         if (found.length) evidence.push(...found)
       }
     }
-    const firstPrompt = `[channel Agent \u81EA\u4E3B\u7BA1\u7406\u6CD5\u89C4\u7814\u7A76]
+    const firstPrompt = `[Research Agent \u81EA\u4E3B\u7BA1\u7406\u6CD5\u89C4\u7814\u7A76]
 \u539F\u59CB\u8981\u6C42\uFF1A${request}
 
 \u7814\u7A76\u8BB0\u5F55 ID\uFF1A${record.id}\u3002\u4F60\u8D1F\u8D23\u5B8C\u6574\u7814\u7A76\uFF0C\u4E0D\u9700\u8981\u5411\u5BA2\u6237\u7AEF\u63D0\u4EA4\u5019\u9009 JSON\u3001read/defer \u53F0\u8D26\u3001\u4E89\u70B9\u77E9\u9635\u6216\u5BA1\u8BA1\u5BF9\u8C61\u3002\u5BA2\u6237\u7AEF\u53EA\u63D0\u4F9B\u5E76\u8BB0\u5F55 MCP \u5DE5\u5177\u8C03\u7528\u3002
@@ -829,7 +829,7 @@ export function createResearchService({ catalog,documents=caseDocuments,reviewTu
 6. \u6700\u7EC8\u76F4\u63A5\u8F93\u51FA\u7528\u6237\u53EF\u8BFB\u7684\u5B8C\u6574 Markdown \u62A5\u544A\uFF0C\u4E0D\u8F93\u51FA JSON\uFF0C\u4E0D\u7B49\u5F85\u5BA2\u6237\u7AEF\u5BF9\u5019\u9009\u4F5C\u6CD5\u5F8B\u5224\u65AD\u3002\u9010\u6761\u5F15\u7528\u53EA\u80FD\u4F7F\u7528 MCP \u8FD4\u56DE\u7684\u8FDE\u7EED\u539F\u6587\uFF1B\u6548\u529B\u3001\u6587\u53F7\u3001\u673A\u5173\u3001\u65E5\u671F\u548C\u6765\u6E90\u4E0D\u5F97\u731C\u6D4B\u3002
 
 \u6574\u4E2A\u4EFB\u52A1\u4F7F\u7528\u5F53\u524D\u4E00\u4E2A Agent \u4F1A\u8BDD\u5B8C\u6210\u3002\u5DE5\u5177\u7ED3\u679C\u9884\u89C8\u88AB\u622A\u65AD\u65F6\uFF0C\u7528 read_research_record \u4ECE\u672C\u8BB0\u5F55\u6062\u590D\uFF1B\u4E0D\u8981\u8BBF\u95EE\u672C\u5730\u6587\u4EF6\u6216\u6570\u636E\u5E93\u3002`
-    const resumePrompt = `[channel \u7EE7\u7EED\u4E2D\u65AD\u4EFB\u52A1]
+    const resumePrompt = `[Research \u7EE7\u7EED\u4E2D\u65AD\u4EFB\u52A1]
 \u79EF\u5206\u6216\u901A\u9053\u95EE\u9898\u5DF2\u5904\u7406\u3002\u6CBF\u7528\u672C\u4F1A\u8BDD\u7684\u539F\u59CB\u8981\u6C42\u3001\u5DF2\u5B8C\u6210\u5DE5\u4F5C\u548C\u5DE5\u5177\u7ED3\u679C\uFF0C\u4ECE\u4E2D\u65AD\u5904\u7EE7\u7EED\u3002
 \u7814\u7A76\u8BB0\u5F55 ID\uFF1A${record.id}\u3002\u5148\u7528 read_research_record \u5206\u9875\u6062\u590D\u539F\u59CB\u8981\u6C42\u3001\u7814\u7A76\u7B14\u8BB0\u548C\u771F\u5B9E\u5DE5\u5177\u7D22\u5F15\uFF1B\u9700\u8981\u539F\u6587\u65F6\u6309 event_id \u8BFB\u53D6\u5B8C\u6574\u7ED3\u679C\u3002\u6CBF\u7528\u672C\u8BB0\u5F55\u66F4\u65B0 Markdown\uFF0C\u4E0D\u65B0\u5EFA\u8BB0\u5F55\uFF0C\u4E0D\u91CD\u505A\u5DF2\u6210\u529F\u7684\u9996\u8F6E\u641C\u7D22\uFF1B\u6839\u636E\u5DF2\u4FDD\u5B58\u7684\u53D1\u73B0\u4E0E\u7F3A\u53E3\u7EE7\u7EED\u8865\u8BFB\u3001\u7814\u7A76\u53CA\u6210\u7A3F\u3002\u6700\u7EC8\u76F4\u63A5\u8F93\u51FA\u5B8C\u6574 Markdown \u62A5\u544A\u3002`
     const turnUsage = (result) => ({ turnId: result.turnId ?? '', threadId: result.threadId ?? '', usage: result.usage ?? null, at: new Date().toISOString() })
@@ -1270,7 +1270,7 @@ export { applyResearchQualityGate, resolveResearchScope, rejectCitationContract,
 
 /* ── P02-W16（M017 落盘 / A0906 improve-prompt / A1168 画像报告共用落盘链）──
  * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md）：
- * - A0906 原件：施工单登记 juscite-channel-261205-v0.4.2 main.js 的 improvePrompt
+ * - A0906 原件：施工单登记 upstream-research-ref main.js 的 improvePrompt
  *   三分支常量/JSON 契约——实搜该仓（main.js 全文与 renderer 全部源码）无
  *   improvePrompt/improve-prompt 符号（grep 仅 PDF 渲染文案两处 improve），
  *   原常量不可得；按施工单+记录卡写明的契约实现：三分支 surface

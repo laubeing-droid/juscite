@@ -7,7 +7,7 @@
 import type { ResolvedConfig } from "./schema.js";
 
 const FIXED_VIEWER_PORTS: Readonly<Record<string, number>> = Object.freeze({
-  openclaw: 18799,
+  host_bridge: 18799,
   hermes: 18800,
 });
 
@@ -20,7 +20,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
   version: 1,
   viewer: {
     // Per-agent default lives in `templates/config.<agent>.yaml`:
-    //   - openclaw → 18799
+    //   - host_bridge → 18799
     //   - hermes   → 18800
     // The fallback here only matters when neither config file exists
     // (early bootstrap, tests, etc.).
@@ -109,7 +109,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
       maxToolOutputChars: 2_000,
       embedTraces: true,
       alphaScoring: true,
-      // OpenClaw's tool messages don't include explicit "reflection"
+      // HostBridge's tool messages don't include explicit "reflection"
       // blocks; without synthesis the alpha scorer sees an empty
       // reflection and forces α = 0 (see `core/capture/alpha-scorer.ts`
       // line 97). That makes reflection-weighted backprop degenerate
@@ -175,7 +175,7 @@ export const DEFAULT_CONFIG: ResolvedConfig = {
       summaryMaxChars: 2_000,
       llmConcurrency: 2,
       // Default lowered 2→1 to support single-shot CLI patterns
-      // (`hermes chat -q "..."`, `openclaw run --once`). With the old
+      // (`hermes chat -q "..."`, `host_bridge run --once`). With the old
       // floor every CLI single-query episode was abandoned with
       // "对话轮次不足", starving reward → L2 → Skill of any signal.
       // Multi-turn TUI flows still trigger reward as before because

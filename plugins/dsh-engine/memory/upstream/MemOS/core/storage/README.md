@@ -44,7 +44,7 @@ core/storage/
 ```ts
 import { openDb, runMigrations, makeRepos } from "./core/storage/index.js";
 
-const db = openDb({ filepath: "/Users/.../memos.db", agent: "openclaw" });
+const db = openDb({ filepath: "/Users/.../memos.db", agent: "host_bridge" });
 runMigrations(db);            // idempotent; cheap after first run
 const repos = makeRepos(db);
 

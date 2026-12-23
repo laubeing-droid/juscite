@@ -8203,12 +8203,12 @@ section('P12-W16', '资料树受管文件管理面与知识自动分类归档', 
   const { createMaterialsService } = await import('../plugins/dsh-engine/workspace/materials.js')
   const { createClassifierService, DEFAULT_CLASSIFICATION_CATEGORIES, uniqueManagedPath } = await import('../plugins/dsh-engine/workspace/material-classifier.js')
 
-  // 1. Verify upstream-doc-tools PolyForm-NC license & SOURCE.md verbatim (never relabeled MIT)
-  const lwDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/upstream-doc-tools')
+  // 1. Verify Upstream Classifier Reference PolyForm-NC license & SOURCE.md verbatim (never relabeled MIT)
+  const lwDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/classifier-ref')
   assert.ok(existsSync(join(lwDir, 'LICENSE.txt')))
   assert.ok(existsSync(join(lwDir, 'SOURCE.md')))
   assert.match(readFileSync(join(lwDir, 'LICENSE.txt'), 'utf8'), /PolyForm Noncommercial License 1\.0\.0/)
-  assert.match(readFileSync(join(lwDir, 'LICENSE.txt'), 'utf8'), /Copyright \(c\) 2026 upstream-doc-tools Contributors/)
+  assert.match(readFileSync(join(lwDir, 'LICENSE.txt'), 'utf8'), /Copyright \(c\) 2026 Upstream Contributors/)
   assert.equal(DEFAULT_CLASSIFICATION_CATEGORIES.length, 13)
 
   const box = mkdtempSync(join(tmpdir(), 'p12w16-'))

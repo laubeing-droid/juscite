@@ -18,7 +18,7 @@ function stubCore(overrides: Partial<MemoryCore> = {}): MemoryCore {
       ok: true,
       version: "t",
       uptimeMs: 1,
-      agent: "openclaw",
+      agent: "host_bridge",
       paths: { home: "", config: "", db: "", skills: "", logs: "" },
       llm: {
         available: false,
@@ -52,7 +52,7 @@ function stubCore(overrides: Partial<MemoryCore> = {}): MemoryCore {
     openEpisode: vi.fn(async ({ episodeId }) => episodeId ?? "e-auto"),
     closeEpisode: vi.fn(async () => {}),
     onTurnStart: vi.fn(async () => ({
-      query: { agent: "openclaw", query: "" },
+      query: { agent: "host_bridge", query: "" },
       hits: [],
       injectedContext: "",
       tierLatencyMs: { tier1: 0, tier2: 0, tier3: 0 },
@@ -231,7 +231,7 @@ describe("makeDispatcher", () => {
     const core = stubCore();
     const dispatch = makeDispatcher(core);
     const s = await dispatch("session.open", {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-123",
     });
     expect(s).toEqual({ sessionId: "s-123" });
@@ -246,7 +246,7 @@ describe("makeDispatcher", () => {
     const core = stubCore();
     const dispatch = makeDispatcher(core);
     const res = await dispatch("memory.search", {
-      agent: "openclaw",
+      agent: "host_bridge",
       query: "where is config?",
     });
     expect(res).toMatchObject({ hits: [expect.objectContaining({ refKind: "skill" })] });
@@ -259,7 +259,7 @@ describe("makeDispatcher", () => {
   it("validates required params and raises invalid_argument", async () => {
     const core = stubCore();
     const dispatch = makeDispatcher(core);
-    await expect(dispatch("memory.search", { agent: "openclaw" } as any)).rejects.toSatisfy(
+    await expect(dispatch("memory.search", { agent: "host_bridge" } as any)).rejects.toSatisfy(
       (err) => err instanceof MemosError && err.code === "invalid_argument",
     );
     await expect(dispatch("session.open", null as any)).rejects.toSatisfy(
@@ -329,7 +329,7 @@ describe("makeDispatcher", () => {
     const dispatch = makeDispatcher(core, { strict: true });
     await expect(
       dispatch("turn.start", {
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s-1",
         userText: "hi",
         // missing ts
@@ -339,7 +339,7 @@ describe("makeDispatcher", () => {
     );
     await expect(
       dispatch("turn.start", {
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s-1",
         turnKey: 42,
         userText: "hi",
@@ -350,7 +350,7 @@ describe("makeDispatcher", () => {
     );
     await expect(
       dispatch("turn.start", {
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s-1",
         userText: "hi",
         ts: 123,

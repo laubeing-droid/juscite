@@ -32,7 +32,7 @@ describe("pipeline/event-bridge", () => {
     const events: CoreEvent[] = [];
     const bridge = bridgeToCoreEvents({
       buses,
-      agent: "openclaw",
+      agent: "host_bridge",
       log: rootLogger.child({ channel: "test.event-bridge" }),
       emit: (evt) => events.push(evt),
     });

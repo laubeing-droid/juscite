@@ -1,6 +1,6 @@
 /** P01-W05（A0470）微信助理动作层。
  *
- * 来源：juscite-channel-261205-v0.4.2 source/dist-electron/weixin.js（parseWeixinLocalAction
+ * 来源：upstream-channel-ref source/dist-electron/weixin.js（parseWeixinLocalAction
  * 第 5069 行起导出面；prepare/confirm/cancel task & schedule、enter/leave case、
  * 五种结构动作枚举机械转 ESM 保留原语义）。来源无许可文件（未授予复制权，按业主
  * 2026-12-08 照搬决定；不标宽许可）。
@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto'
 export const PENDING_CREATE_TTL_MS = 10 * 60 * 1000
 const CASE_MATCH_LIMIT = 6
 
-/** channel weixin.js:6292 parseWeixinLocalAction 原函数（五种结构动作枚举不变）。 */
+/** Upstream weixin.js:6292 parseWeixinLocalAction 原函数（五种结构动作枚举不变）。 */
 export function parseWeixinLocalAction(value) {
   let source = value.trim()
   const fenced = source.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
@@ -83,7 +83,7 @@ export function parseWeixinLocalAction(value) {
   }
 }
 
-/** channel weixin.js 同款本地时间 helpers（机械转 ESM）。 */
+/** Upstream weixin.js 同款本地时间 helpers（机械转 ESM）。 */
 function two(value) { return String(value).padStart(2, '0') }
 function currentLocalDateTime() {
   const now = new Date()
@@ -115,13 +115,13 @@ const HELP_TEXT = [
 ].join('\n')
 
 /** 渠道层动作装配：read=带请求头鉴权的回环 JSON 读面；pendingStore=channels.db
- * 草稿/范围存取面（mountLawxPendingStore）；sourceKey(context)=外部来源键渠道半键。 */
-export function createLawxActions({ read, pendingStore, sourceKey, now = Date.now }) {
+ * 草稿/范围存取面（mountChannelPendingStore）；sourceKey(context)=外部来源键渠道半键。 */
+export function createChannelActions({ read, pendingStore, sourceKey, now = Date.now }) {
   const expired = entry => !entry || entry.expiresAt <= now()
 
   async function resolveCase(query, context) {
     if (!query) return { id: context.caseId || undefined, title: context.caseTitle || undefined }
-    // channel prepareTask/prepareSchedule 同款：精确（id/案号/标题相等）优先，唯一命中
+    // Upstream prepareTask/prepareSchedule 同款：精确（id/案号/标题相等）优先，唯一命中
     // 直用；多命中让本人指定完整案号/名称，不取第一条。
     let exact = null
     try {
@@ -161,7 +161,7 @@ export function createLawxActions({ read, pendingStore, sourceKey, now = Date.no
     }
     if (scope.miss) return `没有找到与“${scope.miss}”匹配的案件。你可以换个案件名称或案号。`
     if (scope.id) {
-      // channel confirmPendingTask 同款前置：草稿期校验案件仍可见（切案/失权即拒）。
+      // Upstream confirmPendingTask 同款前置：草稿期校验案件仍可见（切案/失权即拒）。
       try { await read('/v1/dsh/plugin-api/api/juscite-cases/cases/get?id=' + encodeURIComponent(scope.id)) }
       catch { return '关联的案件已经不存在或不可见，本次待办未创建。请重新告诉我待办内容。' }
     }
@@ -312,7 +312,7 @@ export function createLawxActions({ read, pendingStore, sourceKey, now = Date.no
     return `${created?.created === false ? '该日程已经创建，无需重复操作' : '日程已创建'}：${pending.title}\n时间：${displayDateTime(pending.startAt)}—${displayDateTime(pending.endAt)}${pending.caseTitle ? `\n关联案件：${pending.caseTitle}` : ''}`
   }
 
-  /** channel confirmPendingCreate：按当前草稿种类分发（待办优先，其次日程）。 */
+  /** Upstream confirmPendingCreate：按当前草稿种类分发（待办优先，其次日程）。 */
   async function confirmPendingCreate(context) {
     const pending = pendingStore.active(context)
     if (!pending) return '当前没有待确认的待办或日程。你可以直接告诉我要完成的事项或日程内容。'
@@ -405,7 +405,7 @@ export function createLawxActions({ read, pendingStore, sourceKey, now = Date.no
     if (scope.ambiguous) return '找到多个案件，请使用案件 ID 或完整案号重新进入：\n' + scope.ambiguous.map((row, index) => `${index + 1}. ${row.title}｜${row.caseNo}`).join('\n')
     if (scope.miss) return `没有找到与“${query}”匹配的案件。`
     if (!scope.id) return `没有找到与“${query}”匹配的案件。`
-    // channel enterCase：切案件前清旧草稿（旧确认随切案失效），再记新范围。
+    // Upstream enterCase：切案件前清旧草稿（旧确认随切案失效），再记新范围。
     pendingStore.clear(context)
     pendingStore.setScope(context, scope)
     return `已进入案件：${scope.title}\n后续查询以及新建待办或日程将默认使用该案件；新建内容仍需你确认后才会写入。`
@@ -457,7 +457,7 @@ export function createLawxActions({ read, pendingStore, sourceKey, now = Date.no
 }
 
 /** channels.db pending/范围存储（本文件建表；渠道层注入 openChannelStore 句柄）。 */
-export function mountLawxPendingStore(store, { now = Date.now } = {}) {
+export function mountChannelPendingStore(store, { now = Date.now } = {}) {
   store.run(`CREATE TABLE IF NOT EXISTS channel_pending(
     id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN('task','schedule')),
     account_id TEXT NOT NULL, chat_id TEXT NOT NULL, sender TEXT NOT NULL,

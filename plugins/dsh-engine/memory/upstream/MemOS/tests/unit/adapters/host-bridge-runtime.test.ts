@@ -8,15 +8,15 @@ import { DEFAULT_CONFIG } from "../../../core/config/defaults.js";
 import { resolveHome, type ResolvedHome } from "../../../core/config/index.js";
 import type {
   HostLogger,
-  OpenClawHookHandlerMap,
-  OpenClawHookName,
-  OpenClawPluginApi,
+  HostBridgeHookHandlerMap,
+  HostBridgeHookName,
+  HostBridgePluginApi,
   ServiceDescriptor,
-} from "../../../adapters/openclaw/openclaw-api.js";
+} from "../../../adapters/host-bridge/host-bridge-api.js";
 
-interface MockApi extends OpenClawPluginApi {
+interface MockApi extends HostBridgePluginApi {
   services: ServiceDescriptor[];
-  hooks: Map<OpenClawHookName, OpenClawHookHandlerMap[OpenClawHookName]>;
+  hooks: Map<HostBridgeHookName, HostBridgeHookHandlerMap[HostBridgeHookName]>;
   logger: HostLogger & {
     info: ReturnType<typeof vi.fn>;
     warn: ReturnType<typeof vi.fn>;
@@ -33,7 +33,7 @@ afterEach(() => {
   vi.doUnmock("../../../core/pipeline/index.js");
   vi.doUnmock("../../../server/http.js");
   vi.doUnmock("../../../core/telemetry/index.js");
-  vi.doUnmock("../../../adapters/openclaw/bridge.js");
+  vi.doUnmock("../../../adapters/host-bridge/bridge.js");
   vi.resetModules();
   vi.restoreAllMocks();
   for (const root of tempRoots.splice(0)) {
@@ -46,7 +46,7 @@ function useTempMemosHome(): ResolvedHome {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "memos-oc-runtime-"));
   tempRoots.push(root);
   process.env.MEMOS_HOME = root;
-  return resolveHome("openclaw");
+  return resolveHome("host_bridge");
 }
 
 function makeCore() {
@@ -59,7 +59,7 @@ function makeCore() {
 
 function makeApi(): MockApi {
   const services: ServiceDescriptor[] = [];
-  const hooks = new Map<OpenClawHookName, OpenClawHookHandlerMap[OpenClawHookName]>();
+  const hooks = new Map<HostBridgeHookName, HostBridgeHookHandlerMap[HostBridgeHookName]>();
   const logger = {
     trace: vi.fn(),
     debug: vi.fn(),
@@ -75,7 +75,7 @@ function makeApi(): MockApi {
     hooks,
     registerTool: vi.fn(),
     registerMemoryCapability: vi.fn(),
-    on: vi.fn((hookName: OpenClawHookName, handler) => {
+    on: vi.fn((hookName: HostBridgeHookName, handler) => {
       hooks.set(hookName, handler);
     }),
     registerService: vi.fn((svc: ServiceDescriptor) => {
@@ -87,7 +87,7 @@ function makeApi(): MockApi {
 async function loadPluginWithMocks(
   bootstrapMemoryCoreFull: ReturnType<typeof vi.fn>,
   startHttpServer: ReturnType<typeof vi.fn>,
-  createOpenClawBridge?: ReturnType<typeof vi.fn>,
+  createHostBridgeBridge?: ReturnType<typeof vi.fn>,
 ) {
   vi.resetModules();
   vi.doMock("../../../core/pipeline/index.js", () => ({
@@ -102,18 +102,18 @@ async function loadPluginWithMocks(
       shutdown = vi.fn(async () => {});
     },
   }));
-  if (createOpenClawBridge) {
-    vi.doMock("../../../adapters/openclaw/bridge.js", async () => {
+  if (createHostBridgeBridge) {
+    vi.doMock("../../../adapters/host-bridge/bridge.js", async () => {
       const actual = await vi.importActual<
-        typeof import("../../../adapters/openclaw/bridge.js")
-      >("../../../adapters/openclaw/bridge.js");
+        typeof import("../../../adapters/host-bridge/bridge.js")
+      >("../../../adapters/host-bridge/bridge.js");
       return {
         ...actual,
-        createOpenClawBridge,
+        createHostBridgeBridge,
       };
     });
   }
-  const mod = await import("../../../adapters/openclaw/index.js");
+  const mod = await import("../../../adapters/host-bridge/index.js");
   return mod.default;
 }
 
@@ -127,7 +127,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe("OpenClaw adapter runtime lifecycle", () => {
+describe("HostBridge adapter runtime lifecycle", () => {
   it("reuses the active core for tool discovery without bootstrapping or registering hooks twice", async () => {
     const home = useTempMemosHome();
     const core = { ...makeCore(), listSkills: vi.fn(async () => []) };
@@ -200,7 +200,7 @@ describe("OpenClaw adapter runtime lifecycle", () => {
 
     const api2 = makeApi();
     vi.resetModules();
-    const reloaded = (await import("../../../adapters/openclaw/index.js")).default;
+    const reloaded = (await import("../../../adapters/host-bridge/index.js")).default;
     expect(() => reloaded.register(api2)).not.toThrow();
     expect(bootstrapMemoryCoreFull).toHaveBeenCalledTimes(1);
     expect(api2.registerTool).toHaveBeenCalled();
@@ -210,17 +210,17 @@ describe("OpenClaw adapter runtime lifecycle", () => {
 
     boot.resolve({ core: firstCore, config: DEFAULT_CONFIG, home });
     await api1.services[0]!.start?.();
-    const beforePrompt = api2.hooks.get("before_prompt_build") as OpenClawHookHandlerMap["before_prompt_build"];
+    const beforePrompt = api2.hooks.get("before_prompt_build") as HostBridgeHookHandlerMap["before_prompt_build"];
     await expect(beforePrompt({ prompt: "synthetic test", messages: [] }, { agentId: "main" }))
       .resolves.toEqual({ prependContext: "recalled test memory" });
-    const agentEnd = api2.hooks.get("agent_end") as OpenClawHookHandlerMap["agent_end"];
+    const agentEnd = api2.hooks.get("agent_end") as HostBridgeHookHandlerMap["agent_end"];
     agentEnd({ messages: [], success: true }, { agentId: "main" });
     await vi.waitFor(() => expect(bridge.handleAgentEnd).toHaveBeenCalledOnce());
     expect(bridge.handleBeforePrompt).toHaveBeenCalledOnce();
     await api1.services[0]!.stop?.();
     expect(firstCore.shutdown).toHaveBeenCalledOnce();
 
-    expect(fs.existsSync(path.join(home.daemonDir, "openclaw-runtime.lock"))).toBe(false);
+    expect(fs.existsSync(path.join(home.daemonDir, "host-bridge-runtime.lock"))).toBe(false);
   });
 
   it("treats viewer EADDRINUSE as fatal and releases core plus lock", async () => {
@@ -249,24 +249,24 @@ describe("OpenClaw adapter runtime lifecycle", () => {
     expect(core.init).toHaveBeenCalledTimes(1);
     expect(core.shutdown).toHaveBeenCalledTimes(1);
     expect(api.logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("refusing duplicate/headless OpenClaw runtime"),
+      expect.stringContaining("refusing duplicate/headless HostBridge runtime"),
     );
     expect(api.logger.warn).not.toHaveBeenCalledWith(
       expect.stringContaining("running headless"),
     );
-    expect(fs.existsSync(path.join(home.daemonDir, "openclaw-runtime.lock"))).toBe(false);
+    expect(fs.existsSync(path.join(home.daemonDir, "host-bridge-runtime.lock"))).toBe(false);
   });
 });
 
 // ─── Regressions for issue #1815 ────────────────────────────────────────────
 //
-// OpenClaw's hook runner enforces two contracts memos must respect:
+// HostBridge's hook runner enforces two contracts memos must respect:
 //
 //   1. `tool_result_persist` is a value-returning **synchronous** hook.
 //      The runner inspects the return value with `isPromiseLike(ret)` and
 //      silently ignores anything that looks like a Promise. If memos
 //      registers an `async` listener, the hint-injection feature is
-//      dead — and OpenClaw logs:
+//      dead — and HostBridge logs:
 //        "tool_result_persist handler from memos-local-plugin returned a
 //         Promise; this hook is synchronous and the result was ignored."
 //   2. `agent_end` (and the other void hooks) is gated by a hard-coded
@@ -276,8 +276,8 @@ describe("OpenClaw adapter runtime lifecycle", () => {
 //         after 30000ms".
 //
 // These two regressions cover the listener wrappers in
-// `adapters/openclaw/index.ts` — the bridge handlers themselves are
-// already correctly shaped and exercised by openclaw-bridge.test.ts.
+// `adapters/host-bridge/index.ts` — the bridge handlers themselves are
+// already correctly shaped and exercised by host_bridge-bridge.test.ts.
 
 function buildPluginWithFakeBridge(opts: {
   bridge: Record<string, ReturnType<typeof vi.fn>>;
@@ -295,11 +295,11 @@ function buildPluginWithFakeBridge(opts: {
     closed: false,
     close: vi.fn(async () => {}),
   }));
-  const createOpenClawBridge = vi.fn(() => opts.bridge);
+  const createHostBridgeBridge = vi.fn(() => opts.bridge);
   return loadPluginWithMocks(
     bootstrapMemoryCoreFull,
     startHttpServer,
-    createOpenClawBridge,
+    createHostBridgeBridge,
   );
 }
 
@@ -321,7 +321,7 @@ function buildBridgeStub() {
   };
 }
 
-describe("OpenClaw hook listener contract (issue #1815)", () => {
+describe("HostBridge hook listener contract (issue #1815)", () => {
   it("captures message_received content synchronously before runtime bootstrap completes", async () => {
     const home = useTempMemosHome();
     const core = makeCore();
@@ -338,17 +338,17 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
       close: vi.fn(async () => {}),
     }));
     const bridge = buildBridgeStub();
-    const createOpenClawBridge = vi.fn(() => bridge);
+    const createHostBridgeBridge = vi.fn(() => bridge);
     const plugin = await loadPluginWithMocks(
       bootstrapMemoryCoreFull,
       startHttpServer,
-      createOpenClawBridge,
+      createHostBridgeBridge,
     );
     const api = makeApi();
     plugin.register(api);
 
     const handler = api.hooks.get("message_received") as
-      | OpenClawHookHandlerMap["message_received"]
+      | HostBridgeHookHandlerMap["message_received"]
       | undefined;
     expect(handler).toBeDefined();
     expect(handler!.constructor.name).not.toBe("AsyncFunction");
@@ -356,7 +356,7 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
       handler!(
         {
           from: "ou_sender",
-          content: "OpenClaw 官方干净正文",
+          content: "HostBridge 官方干净正文",
           runId: "run-clean",
         },
         {
@@ -370,11 +370,11 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
     bootDeferred.resolve({ core, config: DEFAULT_CONFIG, home });
     await api.services[0]!.start?.();
 
-    const bridgeOptions = createOpenClawBridge.mock.calls[0]![0] as {
+    const bridgeOptions = createHostBridgeBridge.mock.calls[0]![0] as {
       inboundUserText?: { get: (runId: string) => string | undefined };
     };
     expect(bridgeOptions.inboundUserText?.get("run-clean")).toBe(
-      "OpenClaw 官方干净正文",
+      "HostBridge 官方干净正文",
     );
     await api.services[0]!.stop?.();
   });
@@ -382,19 +382,19 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
   it("registers tool_result_persist as a SYNC listener that returns the bridge result directly (not a Promise)", async () => {
     const bridge = buildBridgeStub();
     const plugin = (await buildPluginWithFakeBridge({ bridge })) as {
-      register: (api: OpenClawPluginApi) => void;
+      register: (api: HostBridgePluginApi) => void;
     };
     const api = makeApi();
     plugin.register(api);
     await api.services[0]!.start?.();
 
     const handler = api.hooks.get("tool_result_persist") as
-      | OpenClawHookHandlerMap["tool_result_persist"]
+      | HostBridgeHookHandlerMap["tool_result_persist"]
       | undefined;
     expect(handler).toBeDefined();
 
     // Critical contract: the listener must NOT be an async function.
-    // OpenClaw checks `handler.constructor.name === "AsyncFunction"` /
+    // HostBridge checks `handler.constructor.name === "AsyncFunction"` /
     // `isPromiseLike(ret)` to decide whether to ignore the return value
     // — both flag it as broken.
     expect(handler!.constructor.name).not.toBe("AsyncFunction");
@@ -420,7 +420,7 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
     );
 
     // The return value must be the bridge's payload directly, not a
-    // Promise that wraps it. OpenClaw's hook runner ignores Promises.
+    // Promise that wraps it. HostBridge's hook runner ignores Promises.
     expect(result).not.toBeInstanceOf(Promise);
     expect((result as { message?: { content?: string } } | void)?.message?.content).toBe(
       "hint-applied",
@@ -446,11 +446,11 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
       close: vi.fn(async () => {}),
     }));
     const bridge = buildBridgeStub();
-    const createOpenClawBridge = vi.fn(() => bridge);
+    const createHostBridgeBridge = vi.fn(() => bridge);
     const plugin = await loadPluginWithMocks(
       bootstrapMemoryCoreFull,
       startHttpServer,
-      createOpenClawBridge,
+      createHostBridgeBridge,
     );
 
     const api = makeApi();
@@ -458,7 +458,7 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
 
     // Bootstrap is intentionally still pending here — runtime is null.
     const handler = api.hooks.get("tool_result_persist") as
-      | OpenClawHookHandlerMap["tool_result_persist"]
+      | HostBridgeHookHandlerMap["tool_result_persist"]
       | undefined;
     expect(handler).toBeDefined();
 
@@ -495,14 +495,14 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
     );
 
     const plugin = (await buildPluginWithFakeBridge({ bridge })) as {
-      register: (api: OpenClawPluginApi) => void;
+      register: (api: HostBridgePluginApi) => void;
     };
     const api = makeApi();
     plugin.register(api);
     await api.services[0]!.start?.();
 
     const handler = api.hooks.get("agent_end") as
-      | OpenClawHookHandlerMap["agent_end"]
+      | HostBridgeHookHandlerMap["agent_end"]
       | undefined;
     expect(handler).toBeDefined();
 
@@ -513,7 +513,7 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
     );
     const afterReturn = Date.now();
 
-    // OpenClaw's contract: the listener must return void / undefined,
+    // HostBridge's contract: the listener must return void / undefined,
     // NOT a Promise that the runner would await against the 30 s
     // hard-coded budget.
     expect(ret).toBeUndefined();
@@ -531,21 +531,21 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
     await api.services[0]!.stop?.();
   });
 
-  it("agent_end listener swallows background errors via opts.log.warn instead of surfacing them to OpenClaw", async () => {
+  it("agent_end listener swallows background errors via opts.log.warn instead of surfacing them to HostBridge", async () => {
     const bridge = buildBridgeStub();
     bridge.handleAgentEnd = vi.fn(async () => {
       throw new Error("boom inside onTurnEnd");
     });
 
     const plugin = (await buildPluginWithFakeBridge({ bridge })) as {
-      register: (api: OpenClawPluginApi) => void;
+      register: (api: HostBridgePluginApi) => void;
     };
     const api = makeApi();
     plugin.register(api);
     await api.services[0]!.start?.();
 
     const handler = api.hooks.get("agent_end") as
-      | OpenClawHookHandlerMap["agent_end"]
+      | HostBridgeHookHandlerMap["agent_end"]
       | undefined;
     expect(handler).toBeDefined();
     expect(() =>
@@ -568,15 +568,15 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
   it("every void hook listener (agent_end / session_* / *_tool_call / subagent_*) is registered as a non-async function", async () => {
     const bridge = buildBridgeStub();
     const plugin = (await buildPluginWithFakeBridge({ bridge })) as {
-      register: (api: OpenClawPluginApi) => void;
+      register: (api: HostBridgePluginApi) => void;
     };
     const api = makeApi();
     plugin.register(api);
     await api.services[0]!.start?.();
 
     // before_prompt_build is value-returning and the only listener
-    // allowed to be async (OpenClaw awaits its prependContext).
-    const voidHooks: OpenClawHookName[] = [
+    // allowed to be async (HostBridge awaits its prependContext).
+    const voidHooks: HostBridgeHookName[] = [
       "message_received",
       "agent_end",
       "before_tool_call",
@@ -592,7 +592,7 @@ describe("OpenClaw hook listener contract (issue #1815)", () => {
       expect(handler, `${name} listener missing`).toBeDefined();
       expect(
         handler!.constructor.name,
-        `${name} listener must not be async; OpenClaw runs it on a sync/void path`,
+        `${name} listener must not be async; HostBridge runs it on a sync/void path`,
       ).not.toBe("AsyncFunction");
     }
 

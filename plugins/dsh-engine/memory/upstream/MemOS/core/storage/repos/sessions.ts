@@ -1,6 +1,6 @@
 /**
  * Session rows are lightweight: we only track birth/last-seen + a JSON meta
- * bag for whatever adapters want to stash (e.g. OpenClaw's `hostPid`).
+ * bag for whatever adapters want to stash (e.g. HostBridge's `hostPid`).
  */
 
 import type { AgentKind, SessionId } from "../../types.js";

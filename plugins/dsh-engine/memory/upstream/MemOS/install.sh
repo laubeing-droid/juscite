@@ -6,13 +6,13 @@
 #   bash install.sh --version 2.0.0        # install specific npm version
 #   bash install.sh --version ./pkg.tgz    # use a local tarball
 #
-# Interactive: with a TTY we ask where to install (OpenClaw / Hermes /
+# Interactive: with a TTY we ask where to install (HostBridge / Hermes /
 # DeepSeek Harness / both legacy agents). Press ENTER for auto-detect.
 # Non-TTY falls straight to auto-detect. macOS + Linux only.
 #
 # Design notes:
 #   - Each agent runs its OWN viewer on its OWN well-known port:
-#       openclaw → :18799
+#       host_bridge → :18799
 #       hermes   → :18800
 #       dsh      → :18801
 #     Ports are intentionally fixed and not configurable by the
@@ -84,15 +84,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)
 PLUGIN_ID="memos-local-plugin"
 NPM_PACKAGE="@memtensor/memos-local-plugin"
 # Per-agent viewer ports are fixed (see header design notes).
-OPENCLAW_PORT="18799"
+HOST_BRIDGE_PORT="18799"
 HERMES_PORT="18800"
 DSH_PORT="18801"
 DSH_PNPM_VERSION="11.7.0"
 REQUIRED_NODE_MAJOR=22
-OPENCLAW_RUNTIME_ENTRY="./dist/adapters/openclaw/index.js"
+HOST_BRIDGE_RUNTIME_ENTRY="./dist/adapters/host-bridge/index.js"
 # Older plugin IDs disabled on install so they don't fight for the
 # memory slot. We never touch the old plugin's data.
-LEGACY_PLUGIN_IDS=("memos-local-openclaw-plugin")
+LEGACY_PLUGIN_IDS=("memos-local-host-bridge-plugin")
 
 # ─── Args ─────────────────────────────────────────────────────────────────
 VERSION_ARG=""
@@ -106,8 +106,8 @@ while [[ $# -gt 0 ]]; do
     --agent|--target)
       AGENT_SELECTION="${2:-}"
       case "${AGENT_SELECTION}" in
-        auto|openclaw|hermes|dsh|all) ;;
-        *) die "--agent must be one of: auto, openclaw, hermes, dsh, all" ;;
+        auto|host_bridge|hermes|dsh|all) ;;
+        *) die "--agent must be one of: auto, host_bridge, hermes, dsh, all" ;;
       esac
       shift 2
       ;;
@@ -121,7 +121,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --port)
       die "--port is no longer supported. Each agent uses a fixed port: \
-openclaw → :${OPENCLAW_PORT}, hermes → :${HERMES_PORT}." ;;
+host_bridge → :${HOST_BRIDGE_PORT}, hermes → :${HERMES_PORT}." ;;
     -h|--help)
       cat <<EOF
 Usage:
@@ -130,9 +130,9 @@ Usage:
   bash install.sh --version ./pkg.tgz            # local tarball
   bash install.sh --agent hermes                 # install one target
   bash install.sh --agent dsh --profile web      # install into a DSH profile
-  bash install.sh --agent openclaw|hermes|dsh|all
+  bash install.sh --agent host_bridge|hermes|dsh|all
 
-"all" keeps its existing meaning: installed OpenClaw + Hermes targets.
+"all" keeps its existing meaning: installed HostBridge + Hermes targets.
 Select DSH explicitly with --agent dsh.
 
 Hermes desktop/custom installs (environment variables):
@@ -142,7 +142,7 @@ Hermes desktop/custom installs (environment variables):
 Paths containing spaces are supported; quote environment variable values.
 
 Each agent runs its viewer on a fixed port:
-  openclaw → http://127.0.0.1:${OPENCLAW_PORT}
+  host_bridge → http://127.0.0.1:${HOST_BRIDGE_PORT}
   hermes   → http://127.0.0.1:${HERMES_PORT}
   dsh      → http://127.0.0.1:${DSH_PORT}
 EOF
@@ -218,18 +218,18 @@ ensure_node() {
 }
 
 # ─── Detect hosts ─────────────────────────────────────────────────────────
-HAS_OPENCLAW="false"
+HAS_HOST_BRIDGE="false"
 HAS_HERMES="false"
 HAS_DSH="false"
-[[ -d "${HOME}/.openclaw" ]] && HAS_OPENCLAW="true"
+[[ -d "${HOME}/.host-bridge" ]] && HAS_HOST_BRIDGE="true"
 if [[ -d "${HERMES_HOME:-${HOME}/.hermes}" || -n "${HERMES_INSTALL_DIR:-}" || -n "${HERMES_PYTHON:-}" ]] \
    || command -v hermes >/dev/null 2>&1; then
   HAS_HERMES="true"
 fi
 
-find_openclaw_cli() {
-  command -v openclaw 2>/dev/null && return 0
-  [[ -x "${HOME}/.local/bin/openclaw" ]] && { echo "${HOME}/.local/bin/openclaw"; return 0; }
+find_host_bridge_cli() {
+  command -v host_bridge 2>/dev/null && return 0
+  [[ -x "${HOME}/.local/bin/host-bridge" ]] && { echo "${HOME}/.local/bin/host-bridge"; return 0; }
   return 1
 }
 
@@ -246,10 +246,10 @@ pick_agents_interactively() {
   [[ -n "${AGENT_SELECTION}" ]] && return 0
   echo
   printf "  ${BOLD}Detected agents:${NC}\n"
-  if [[ "${HAS_OPENCLAW}" == "true" ]]; then
-    printf "    ${GREEN}●${NC}  OpenClaw   ${DIM}~/.openclaw${NC}\n"
+  if [[ "${HAS_HOST_BRIDGE}" == "true" ]]; then
+    printf "    ${GREEN}●${NC}  HostBridge   ${DIM}~/.host-bridge${NC}\n"
   else
-    printf "    ${DIM}○  OpenClaw   (not installed)${NC}\n"
+    printf "    ${DIM}○  HostBridge   (not installed)${NC}\n"
   fi
   if [[ "${HAS_HERMES}" == "true" ]]; then
     printf "    ${GREEN}●${NC}  Hermes     ${DIM}~/.hermes${NC}\n"
@@ -269,7 +269,7 @@ pick_agents_interactively() {
   else
     printf "  ${BOLD}Install into which agent?${NC}\n\n"
     printf "    ${DIM}[Enter]${NC}  🔍  Auto-detect\n"
-    printf "        ${DIM}[1]${NC}  🦞  OpenClaw only\n"
+    printf "        ${DIM}[1]${NC}  🦞  HostBridge only\n"
     printf "        ${DIM}[2]${NC}  👩  Hermes only\n"
     printf "        ${DIM}[3]${NC}  📦  Both\n"
     printf "        ${DIM}[4]${NC}  🐋  DeepSeek Harness only\n"
@@ -280,7 +280,7 @@ pick_agents_interactively() {
   fi
   case "${choice}" in
     "")  AGENT_SELECTION="auto" ;;
-    1)   AGENT_SELECTION="openclaw" ;;
+    1)   AGENT_SELECTION="host_bridge" ;;
     2)   AGENT_SELECTION="hermes" ;;
     3)   AGENT_SELECTION="all" ;;
     4)   AGENT_SELECTION="dsh" ;;
@@ -310,7 +310,7 @@ cleanup_install_state() {
         && -n "${GATEWAY_RECOVERY_BIN:-}" ]]; then
     local recovery_out=""
     if ! recovery_out="$("${GATEWAY_RECOVERY_BIN}" gateway start 2>&1)"; then
-      warn "OpenClaw gateway recovery failed; the gateway may still be stopped."
+      warn "HostBridge gateway recovery failed; the gateway may still be stopped."
       if [[ -n "${recovery_out}" ]]; then
         printf '%s\n' "${recovery_out}" | sed 's/^/       /' >&2
       fi
@@ -388,7 +388,7 @@ deploy_tarball_to_prefix() {
   printf "%s\n" "${node_bin}" > "${staged_prefix}/.memos-node-bin"
   # npm 11 still resolves omitted devDependency peer trees unless legacy peer
   # resolution is requested. DSH peers are intentionally absent from the
-  # standalone OpenClaw/Hermes runtime.
+  # standalone HostBridge/Hermes runtime.
   ( cd "${staged_prefix}" && PATH="${node_dir}:${PATH}" MEMOS_SKIP_SETUP=1 npm install --omit=dev --legacy-peer-deps --strict-allow-scripts --engine-strict --no-fund --no-audit --loglevel=error ) || { rm -rf "${staged_prefix}"; die "Dependency staging failed; existing installation is unchanged."; }
   [[ -d "${staged_prefix}/node_modules" ]] || die "npm install failed in ${staged_prefix}"
 
@@ -433,7 +433,7 @@ deploy_tarball_to_prefix() {
 
 # ─── Generate runtime config.yaml ─────────────────────────────────────────
 # The template ships with the right per-agent port baked in
-# (`templates/config.openclaw.yaml` → 18799,
+# (`templates/config.host-bridge.yaml` → 18799,
 #  `templates/config.hermes.yaml` → 18800), so we don't have to
 # rewrite `port:` here. Existing files are left untouched.
 ensure_runtime_home() {
@@ -484,25 +484,25 @@ wait_for_viewer() {
   done
   printf "\r\033[K"
   warn "Memory Viewer not ready after ${timeout}s"
-  warn "Check: ${CYAN}${url}${NC}  Logs: ~/.openclaw/logs/ or ~/.hermes/memos-plugin/logs/"
+  warn "Check: ${CYAN}${url}${NC}  Logs: ~/.host-bridge/logs/ or ~/.hermes/memos-plugin/logs/"
   return 1
 }
 
-# ─── OpenClaw install ─────────────────────────────────────────────────────
-install_openclaw() {
+# ─── HostBridge install ─────────────────────────────────────────────────────
+install_host_bridge() {
   STEP_CURRENT=0
-  header "OpenClaw Install"
-  local prefix="${HOME}/.openclaw/extensions/${PLUGIN_ID}"
-  local home="${HOME}/.openclaw/memos-plugin"
-  local config_path="${HOME}/.openclaw/openclaw.json"
-  mkdir -p "${HOME}/.openclaw"
+  header "HostBridge Install"
+  local prefix="${HOME}/.host-bridge/extensions/${PLUGIN_ID}"
+  local home="${HOME}/.host-bridge/memos-plugin"
+  local config_path="${HOME}/.host-bridge/host-bridge.json"
+  mkdir -p "${HOME}/.host-bridge"
 
   local oc_bin=""
   # These remain global because the EXIT trap runs after this function returns.
   GATEWAY_RECOVERY_BIN=""
   GATEWAY_RECOVERY_STATE="inactive"
-  if oc_bin="$(find_openclaw_cli)"; then
-    step "Stopping OpenClaw gateway"
+  if oc_bin="$(find_host_bridge_cli)"; then
+    step "Stopping HostBridge gateway"
     local stop_help
     local -a stop_args=(gateway stop)
     stop_help="$("${oc_bin}" gateway stop --help 2>/dev/null || true)"
@@ -518,21 +518,21 @@ install_openclaw() {
   fi
 
   deploy_tarball_to_prefix "${prefix}"
-  local runtime_entry="${prefix}/${OPENCLAW_RUNTIME_ENTRY#./}"
+  local runtime_entry="${prefix}/${HOST_BRIDGE_RUNTIME_ENTRY#./}"
   [[ -f "${runtime_entry}" ]] \
-    || die "OpenClaw runtime entry missing: ${OPENCLAW_RUNTIME_ENTRY}. Reinstall a package built with dist/ runtime output."
+    || die "HostBridge runtime entry missing: ${HOST_BRIDGE_RUNTIME_ENTRY}. Reinstall a package built with dist/ runtime output."
 
   step "Configuring runtime environment"
-  ensure_runtime_home "openclaw" "${home}" "${prefix}"
+  ensure_runtime_home "host_bridge" "${home}" "${prefix}"
 
-  # 4. OpenClaw loads plugins via two artefacts:
-  #      (a) package.json::openclaw — cheap metadata (we ship it in tgz)
-  #      (b) openclaw.plugin.json   — full manifest (id, kind, configSchema,
+  # 4. HostBridge loads plugins via two artefacts:
+  #      (a) package.json::host_bridge — cheap metadata (we ship it in tgz)
+  #      (b) host-bridge.plugin.json   — full manifest (id, kind, configSchema,
   #          extensions)
   #    (b) is generated here so the user never edits it by hand.
   local plugin_version
   plugin_version="$(node -p "require('${prefix}/package.json').version" 2>/dev/null || echo 'unknown')"
-  cat > "${prefix}/openclaw.plugin.json" <<EOF
+  cat > "${prefix}/host-bridge.plugin.json" <<EOF
 {
   "id": "${PLUGIN_ID}",
   "name": "MemOS Local Memory (V7)",
@@ -541,7 +541,7 @@ install_openclaw() {
   "version": "${plugin_version}",
   "homepage": "https://github.com/MemTensor/MemOS",
   "requirements": { "node": ">=${REQUIRED_NODE_MAJOR}.0.0" },
-  "extensions": ["${OPENCLAW_RUNTIME_ENTRY}"],
+  "extensions": ["${HOST_BRIDGE_RUNTIME_ENTRY}"],
   "contracts": {
     "tools": [
       "memos_search",
@@ -557,7 +557,7 @@ install_openclaw() {
     "additionalProperties": true,
     "description": "Edit ${home}/config.yaml to tune LLM / embedding / viewer.",
     "properties": {
-      "viewerPort": { "type": "number", "description": "Memory Viewer HTTP port (default ${OPENCLAW_PORT})" }
+      "viewerPort": { "type": "number", "description": "Memory Viewer HTTP port (default ${HOST_BRIDGE_PORT})" }
     }
   }
 }
@@ -612,9 +612,9 @@ config.plugins.enabled = true;
 if (!Array.isArray(config.plugins.allow)) config.plugins.allow = [];
 if (!config.plugins.allow.includes(pluginId)) config.plugins.allow.push(pluginId);
 
-// Remove legacy plugins cleanly (OpenClaw schema rejects unknown keys,
+// Remove legacy plugins cleanly (HostBridge schema rejects unknown keys,
 // so we can't just tag them as disabled). The plugin directory on disk
-// at ~/.openclaw/extensions/<legacy-id>/ is left untouched; the user
+// at ~/.host-bridge/extensions/<legacy-id>/ is left untouched; the user
 // can delete it themselves if desired.
 for (const legacyId of legacyIds) {
   if (config.plugins.entries?.[legacyId]) delete config.plugins.entries[legacyId];
@@ -636,7 +636,7 @@ if (!config.plugins.entries[pluginId] || typeof config.plugins.entries[pluginId]
   config.plugins.entries[pluginId] = {};
 }
 config.plugins.entries[pluginId].enabled = true;
-// OpenClaw blocks conversation-level typed hooks for non-bundled plugins
+// HostBridge blocks conversation-level typed hooks for non-bundled plugins
 // unless the user config explicitly grants access. The memory plugin needs
 // agent_end to capture completed turns.
 if (
@@ -648,11 +648,11 @@ if (
 }
 config.plugins.entries[pluginId].hooks.allowConversationAccess = true;
 
-// Older OpenClaw releases allow `plugins.installs`; current hosts keep that
+// Older HostBridge releases allow `plugins.installs`; current hosts keep that
 // metadata in machine-managed state instead. The extension already lives
-// in OpenClaw's standard discovery directory, so neither generation requires a
+// in HostBridge's standard discovery directory, so neither generation requires a
 // hand-written MemOS install record. Remove only records owned by this installer
-// so older OpenClaw releases retain metadata for unrelated plugins.
+// so older HostBridge releases retain metadata for unrelated plugins.
 if (
   config.plugins.installs &&
   typeof config.plugins.installs === 'object' &&
@@ -669,33 +669,33 @@ if (
 
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
 NODE
-  success "openclaw.json patched"
+  success "host_bridge.json patched"
 
   if [[ -z "${oc_bin}" ]]; then
-    warn "openclaw CLI not on PATH — restart manually: openclaw gateway start"
+    warn "host_bridge CLI not on PATH — restart manually: host_bridge gateway start"
     return 1
   fi
   # Validate before accepting an already-running process: an old process may
   # still answer while the newly written configuration is invalid.
   if "${oc_bin}" config --help 2>/dev/null | grep -q 'validate'; then
-    "${oc_bin}" config validate || die "OpenClaw config validation failed; run openclaw doctor --fix and retry."
+    "${oc_bin}" config validate || die "HostBridge config validation failed; run host_bridge doctor --fix and retry."
   fi
-  # Recent hosts persist capability consent outside openclaw.json. Let their
+  # Recent hosts persist capability consent outside host_bridge.json. Let their
   # CLI own that state; older hosts do not expose this flag.
   # Some older CLIs load configured plugins even for subcommand help. Probe
   # against an empty, disabled plugin configuration to avoid starting a runtime.
   local probe_dir enable_help
   probe_dir="$(mktemp -d)"
-  printf '%s\n' '{"plugins":{"enabled":false}}' > "${probe_dir}/openclaw.json"
-  enable_help="$(OPENCLAW_STATE_DIR="${probe_dir}" OPENCLAW_CONFIG_PATH="${probe_dir}/openclaw.json" \
+  printf '%s\n' '{"plugins":{"enabled":false}}' > "${probe_dir}/host-bridge.json"
+  enable_help="$(HOST_BRIDGE_STATE_DIR="${probe_dir}" HOST_BRIDGE_CONFIG_PATH="${probe_dir}/host-bridge.json" \
     "${oc_bin}" plugins enable --help 2>/dev/null || true)"
   rm -rf -- "${probe_dir}"
   if grep -q -- '--accept-capabilities' <<< "${enable_help}"; then
     step "Enabling MemOS memory tools and conversation hooks"
     "${oc_bin}" plugins enable "${PLUGIN_ID}" --accept-capabilities \
-      || die "OpenClaw could not enable the MemOS plugin."
+      || die "HostBridge could not enable the MemOS plugin."
   fi
-  step "Starting OpenClaw gateway"
+  step "Starting HostBridge gateway"
   local start_out
   if ! start_out="$("${oc_bin}" gateway start 2>&1)"; then
     # launchd KeepAlive may have already restarted the service after
@@ -703,18 +703,18 @@ NODE
     # conflict. Check if the gateway is actually running before
     # treating this as a real error.
     if "${oc_bin}" health >/dev/null 2>&1; then
-      success "OpenClaw gateway already running"
+      success "HostBridge gateway already running"
     else
       # The intended final start already ran and failed; do not repeat the same
       # command from the EXIT trap.
       GATEWAY_RECOVERY_STATE="final_failed"
-      error "openclaw gateway start failed:"
+      error "host_bridge gateway start failed:"
       echo "${start_out}" | sed 's/^/       /' >&2
-      warn "Inspect ~/.openclaw/logs/gateway.err.log for the full reason."
+      warn "Inspect ~/.host-bridge/logs/gateway.err.log for the full reason."
       return 1
     fi
   else
-    success "OpenClaw gateway started"
+    success "HostBridge gateway started"
   fi
   # The service started (or was already running), so later viewer fallback
   # failures must not trigger another service start from the EXIT trap.
@@ -722,27 +722,27 @@ NODE
   GATEWAY_RECOVERY_BIN=""
 
   step "Waiting for Memory Viewer"
-  if wait_for_viewer "${OPENCLAW_PORT}"; then
+  if wait_for_viewer "${HOST_BRIDGE_PORT}"; then
     echo
-    success "OpenClaw install complete"
-    printf "       ${DIM}Plugin:${NC}    %s\n" "${HOME}/.openclaw/extensions/${PLUGIN_ID}"
-    printf "       ${DIM}Viewer:${NC}    ${CYAN}http://127.0.0.1:${OPENCLAW_PORT}/${NC}\n"
+    success "HostBridge install complete"
+    printf "       ${DIM}Plugin:${NC}    %s\n" "${HOME}/.host-bridge/extensions/${PLUGIN_ID}"
+    printf "       ${DIM}Viewer:${NC}    ${CYAN}http://127.0.0.1:${HOST_BRIDGE_PORT}/${NC}\n"
     return 0
   fi
 
   warn "Memory Viewer did not respond after service start; trying foreground gateway mode."
-  nohup "${oc_bin}" gateway >/tmp/openclaw-memos-gateway.log 2>&1 &
+  nohup "${oc_bin}" gateway >/tmp/host-bridge-memos-gateway.log 2>&1 &
   sleep 2
-  if wait_for_viewer "${OPENCLAW_PORT}"; then
+  if wait_for_viewer "${HOST_BRIDGE_PORT}"; then
     echo
-    success "OpenClaw install complete"
-    printf "       ${DIM}Plugin:${NC}    %s\n" "${HOME}/.openclaw/extensions/${PLUGIN_ID}"
-    printf "       ${DIM}Viewer:${NC}    ${CYAN}http://127.0.0.1:${OPENCLAW_PORT}/${NC}\n"
+    success "HostBridge install complete"
+    printf "       ${DIM}Plugin:${NC}    %s\n" "${HOME}/.host-bridge/extensions/${PLUGIN_ID}"
+    printf "       ${DIM}Viewer:${NC}    ${CYAN}http://127.0.0.1:${HOST_BRIDGE_PORT}/${NC}\n"
     return 0
   fi
 
   warn "Memory Viewer did not respond within 60s."
-  printf "       ${DIM}Check: /tmp/openclaw-memos-gateway.log or /tmp/openclaw/openclaw-*.log${NC}\n" >&2
+  printf "       ${DIM}Check: /tmp/host-bridge-memos-gateway.log or /tmp/host-bridge/host-bridge-*.log${NC}\n" >&2
   return 1
 }
 
@@ -1032,7 +1032,7 @@ install_hermes() {
   fi
 
   # Free Hermes' viewer port if something (e.g. a stale bridge from
-  # a prior install, or the OpenClaw gateway reload) left it occupied.
+  # a prior install, or the HostBridge gateway reload) left it occupied.
   if command -v lsof >/dev/null 2>&1; then
     local stale_pid
     stale_pid="$(lsof -i ":${HERMES_PORT}" -t 2>/dev/null || true)"
@@ -1644,13 +1644,13 @@ if [[ "${DSH_PROFILE_EXPLICIT}" == "true" && "${AGENT_SELECTION}" != "dsh" ]]; t
 fi
 
 if [[ "${AGENT_SELECTION}" == "auto" ]]; then
-  if [[ "${HAS_OPENCLAW}" != "true" && "${HAS_HERMES}" != "true" ]]; then
-    die "Neither ~/.openclaw nor ~/.hermes exists. Install OpenClaw or Hermes first."
+  if [[ "${HAS_HOST_BRIDGE}" != "true" && "${HAS_HERMES}" != "true" ]]; then
+    die "Neither ~/.host-bridge nor ~/.hermes exists. Install HostBridge or Hermes first."
   fi
-  if [[ "${HAS_OPENCLAW}" == "true" && "${HAS_HERMES}" == "true" ]]; then
+  if [[ "${HAS_HOST_BRIDGE}" == "true" && "${HAS_HERMES}" == "true" ]]; then
     AGENT_SELECTION="all"
-  elif [[ "${HAS_OPENCLAW}" == "true" ]]; then
-    AGENT_SELECTION="openclaw"
+  elif [[ "${HAS_HOST_BRIDGE}" == "true" ]]; then
+    AGENT_SELECTION="host_bridge"
   else
     AGENT_SELECTION="hermes"
   fi
@@ -1658,7 +1658,7 @@ if [[ "${AGENT_SELECTION}" == "auto" ]]; then
 fi
 
 case "${AGENT_SELECTION}" in
-  openclaw) [[ "${HAS_OPENCLAW}" == "true" ]] || warn "~/.openclaw missing — will create." ;;
+  host_bridge) [[ "${HAS_HOST_BRIDGE}" == "true" ]] || warn "~/.host-bridge missing — will create." ;;
   hermes)   [[ "${HAS_HERMES}"   == "true" ]] || die  "~/.hermes missing — install Hermes first." ;;
   dsh)      [[ "${HAS_DSH}"      == "true" ]] || die  "dsh CLI missing — install DeepSeek Harness first." ;;
   all) ;;
@@ -1674,11 +1674,11 @@ fi
 
 STATUS=0
 case "${AGENT_SELECTION}" in
-  openclaw) install_openclaw || STATUS=1 ;;
+  host_bridge) install_host_bridge || STATUS=1 ;;
   hermes)   install_hermes   || STATUS=1 ;;
   dsh)      install_dsh      || STATUS=1 ;;
   all)
-    if [[ "${HAS_OPENCLAW}" == "true" ]]; then install_openclaw || STATUS=1; else warn "Skipping OpenClaw (~/.openclaw not found)"; fi
+    if [[ "${HAS_HOST_BRIDGE}" == "true" ]]; then install_host_bridge || STATUS=1; else warn "Skipping HostBridge (~/.host-bridge not found)"; fi
     if [[ "${HAS_HERMES}"   == "true" ]]; then install_hermes   || STATUS=1; else warn "Skipping Hermes (~/.hermes not found)"; fi
     ;;
 esac
@@ -1693,10 +1693,10 @@ if (( STATUS == 0 )); then
   printf "  ${BOLD}${GREEN}└──────────────────────────────────────────────────┘${NC}\n"
   echo
   case "${AGENT_SELECTION}" in
-    openclaw)
+    host_bridge)
       printf "  ${BOLD}Quick links:${NC}\n"
-      printf "    ${GREEN}●${NC}  Memory Viewer   ${CYAN}http://127.0.0.1:${OPENCLAW_PORT}${NC}  ${DIM}(openclaw)${NC}\n"
-      printf "    ${GREEN}●${NC}  OpenClaw Web UI  ${CYAN}http://localhost:18789${NC}\n"
+      printf "    ${GREEN}●${NC}  Memory Viewer   ${CYAN}http://127.0.0.1:${HOST_BRIDGE_PORT}${NC}  ${DIM}(host_bridge)${NC}\n"
+      printf "    ${GREEN}●${NC}  HostBridge Web UI  ${CYAN}http://localhost:18789${NC}\n"
       ;;
     hermes)
       printf "  ${BOLD}Quick links:${NC}\n"
@@ -1709,9 +1709,9 @@ if (( STATUS == 0 )); then
       ;;
     all)
       printf "  ${BOLD}Quick links:${NC}\n"
-      printf "    ${GREEN}●${NC}  Memory Viewer   ${CYAN}http://127.0.0.1:${OPENCLAW_PORT}${NC}  ${DIM}(openclaw)${NC}\n"
+      printf "    ${GREEN}●${NC}  Memory Viewer   ${CYAN}http://127.0.0.1:${HOST_BRIDGE_PORT}${NC}  ${DIM}(host_bridge)${NC}\n"
       printf "    ${GREEN}●${NC}  Memory Viewer   ${CYAN}http://127.0.0.1:${HERMES_PORT}${NC}  ${DIM}(hermes)${NC}\n"
-      printf "    ${GREEN}●${NC}  OpenClaw Web UI  ${CYAN}http://localhost:18789${NC}\n"
+      printf "    ${GREEN}●${NC}  HostBridge Web UI  ${CYAN}http://localhost:18789${NC}\n"
       ;;
   esac
   echo

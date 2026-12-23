@@ -600,7 +600,7 @@ export function createPipeline(deps: PipelineDeps): PipelineHandle {
         openEpisodeBySession.delete(sessionId);
 
         // V7 §0.1 "new task": previous episode's arc closes, but the
-        // SESSION stays the same. OpenClaw maps `(agentId, sessionKey)`
+        // SESSION stays the same. HostBridge maps `(agentId, sessionKey)`
         // to exactly one `bridgeSessionId`; minting a fresh session id
         // here used to leave two orphans behind —
         // (a) the brand-new empty episode because the bridge's
@@ -888,7 +888,7 @@ export function createPipeline(deps: PipelineDeps): PipelineHandle {
 
     if (decision.relation === "new_task") {
       // V7 §0.1 "new task": the previous episode's arc is closed, but
-      // the SESSION stays the same. OpenClaw maps its (agentId,
+      // the SESSION stays the same. HostBridge maps its (agentId,
       // sessionKey) pair to exactly one `bridgeSessionId`; minting a
       // fresh session id here used to leave two orphans behind —
       // (a) the brand-new empty episode (because the bridge's
@@ -963,7 +963,7 @@ export function createPipeline(deps: PipelineDeps): PipelineHandle {
         continue;
       }
       // Prefer the same session, but allow cross-session continuation
-      // after Hermes/OpenClaw restarts. New-topic classification below
+      // after Hermes/HostBridge restarts. New-topic classification below
       // will close unrelated candidates before bootstrapping a fresh one.
       if (row.sessionId !== currentSessionId && candidates.length > 1) {
         const sameSession = candidates.some((c) => c.sessionId === currentSessionId);
@@ -1467,7 +1467,7 @@ export function createPipeline(deps: PipelineDeps): PipelineHandle {
 
     // V7 §0.1: record tool-call turns BEFORE the assistant turn so the
     // episode snapshot contains the full execution trace in chronological
-    // order. This mirrors the legacy `memos-local-openclaw` adapter which
+    // order. This mirrors the legacy `memos-local-host-bridge` adapter which
     // stored tool messages as separate chunks with `role: "tool"`.
     // Without these turns the capture step-extractor still picks up
     // `meta.toolCalls`, but the viewer's timeline and the reward scorer

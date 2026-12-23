@@ -81,7 +81,7 @@ describe("bootstrapMemoryCore dedicated LLM config", () => {
   it("forwards OpenRouter provider routing to dedicated LLM clients", async () => {
     const { bootstrapMemoryCore } = await import("../../../core/pipeline/memory-core.js");
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 llm:
   provider: local_only
@@ -119,7 +119,7 @@ l3Llm:
     });
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "bootstrap-test",
@@ -145,7 +145,7 @@ l3Llm:
   it("normalizes missing dedicated OpenRouter flags to false", async () => {
     const { bootstrapMemoryCore } = await import("../../../core/pipeline/memory-core.js");
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 llm:
   provider: local_only
@@ -165,7 +165,7 @@ l3Llm:
     } as unknown as typeof home.config;
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config,
       pkgVersion: "bootstrap-test",

@@ -14,10 +14,10 @@
  * ================
  * Each agent owns its own HTTP port:
  *
- *   - openclaw → :18799
+ *   - host_bridge → :18799
  *   - hermes   → :18800
  *
- * The viewer port is adapter-owned (OpenClaw 18799, Hermes 18800).
+ * The viewer port is adapter-owned (HostBridge 18799, Hermes 18800).
  * We just call `startHttpServer` once;
  * if the port is already in use we surface the EADDRINUSE error to
  * stderr and keep running stdio-RPC headless (capture / retrieval
@@ -53,19 +53,19 @@ interface BridgeArgs {
   daemon: boolean;
   noViewer: boolean;
   tcpPort?: number;
-  agent: "openclaw" | "hermes";
+  agent: "host_bridge" | "hermes";
   home?: string;
   runtimeScope?: string;
 }
 
 function parseArgs(argv: readonly string[]): BridgeArgs {
-  const args: BridgeArgs = { daemon: false, noViewer: false, agent: "openclaw" };
+  const args: BridgeArgs = { daemon: false, noViewer: false, agent: "host_bridge" };
   for (const raw of argv) {
     if (raw === "--daemon") args.daemon = true;
     else if (raw === "--no-viewer") args.noViewer = true;
     else if (raw.startsWith("--tcp=")) args.tcpPort = Number(raw.slice(6));
     else if (raw === "--agent=hermes") args.agent = "hermes";
-    else if (raw === "--agent=openclaw") args.agent = "openclaw";
+    else if (raw === "--agent=host_bridge") args.agent = "host_bridge";
     else if (raw.startsWith("--home=")) args.home = raw.slice(7);
     else if (raw.startsWith("--runtime-scope=")) {
       const candidate = raw.slice(16).toLowerCase();
@@ -97,7 +97,7 @@ function pidFilePath(
       ? path.dirname(process.env.MEMOS_CONFIG_FILE.trim())
       : "");
   if (configuredHome) return path.join(path.resolve(configuredHome), "daemon", filename);
-  const agentHome = agent === "hermes" ? ".hermes" : ".openclaw";
+  const agentHome = agent === "hermes" ? ".hermes" : ".host-bridge";
   return path.join(
     homedir(),
     agentHome,
@@ -352,7 +352,7 @@ async function main(): Promise<void> {
   // best-effort and re-emit (or `process.exit(1)`) so we don't
   // alter the existing crash semantics, only add observability.
   // Only registered for `bridge.cts` (the dedicated process); the
-  // OpenClaw adapter runs inside the host process and must not steal
+  // HostBridge adapter runs inside the host process and must not steal
   // its global error hooks.
   process.on("uncaughtException", (err) => {
     try {
@@ -384,7 +384,7 @@ async function main(): Promise<void> {
   });
 
   // Per-agent fixed viewer port.
-  const AGENT_DEFAULT_PORTS = { openclaw: 18799, hermes: 18800 } as const;
+  const AGENT_DEFAULT_PORTS = { host_bridge: 18799, hermes: 18800 } as const;
   const viewerPort = AGENT_DEFAULT_PORTS[args.agent];
 
   let bridgeHeartbeat:

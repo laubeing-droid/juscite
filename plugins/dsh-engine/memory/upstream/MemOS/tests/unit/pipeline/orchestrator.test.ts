@@ -43,8 +43,8 @@ function buildDeps(
   embedder = fakeEmbedder({ dimensions: 384 }),
 ): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-test-home"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-test-home"),
     config: configWithLightweightMemory(false),
     db: h.db,
     repos: h.repos,
@@ -53,7 +53,7 @@ function buildDeps(
     l3Llm: null,
     embedder,
     log: rootLogger.child({ channel: "test.pipeline" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }
@@ -160,7 +160,7 @@ describe("pipeline/orchestrator", () => {
   it("wires session → episode → turn end cleanly", async () => {
     pipeline = createPipeline(buildDeps(dbHandle!));
     const turn: TurnInputDTO = {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-1",
       userText: "fix the broken build",
       ts: 1_700_000_000_000,
@@ -176,7 +176,7 @@ describe("pipeline/orchestrator", () => {
     expect(snap1).not.toBeNull();
 
     const result: TurnResultDTO = {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-1",
       episodeId: packet.snippets[0]?.refId ?? "ep-ignored",
       agentText: "I ran `make` and the build succeeded.",
@@ -208,13 +208,13 @@ describe("pipeline/orchestrator", () => {
     const historicalEndTs = historicalStartTs + 500;
 
     const packet = await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-historical",
       userText: "90 days ago I decided Monday mornings are for project review",
       ts: historicalStartTs,
     });
     await pipeline.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-historical",
       episodeId: packet.episodeId ?? "ep-ignored",
       agentText: "Got it, I will remember that weekly review habit.",
@@ -236,7 +236,7 @@ describe("pipeline/orchestrator", () => {
     });
 
     await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-2",
       userText: "hello",
       ts: 1_700_000_000_000,
@@ -252,7 +252,7 @@ describe("pipeline/orchestrator", () => {
     pipeline = createPipeline(buildDeps(dbHandle!, embedder));
 
     const packet = await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-chitchat",
       userText: "hello",
       ts: 1_700_000_000_000,
@@ -271,13 +271,13 @@ describe("pipeline/orchestrator", () => {
     pipeline = createPipeline(buildDeps(dbHandle!, embedder));
 
     const first = await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-follow-up",
       userText: "fix the broken build",
       ts: 1_700_000_000_000,
     });
     await pipeline.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-follow-up",
       episodeId: first.episodeId ?? "ep-ignored",
       agentText: "The build is fixed.",
@@ -287,7 +287,7 @@ describe("pipeline/orchestrator", () => {
     const requestsBefore = embedder.stats().requests;
 
     const second = await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-follow-up",
       userText: "hello",
       ts: 1_700_000_000_200,
@@ -359,7 +359,7 @@ describe("pipeline/orchestrator", () => {
   it("records tool success + failure through the feedback subscriber", async () => {
     pipeline = createPipeline(buildDeps(dbHandle!));
     await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-3",
       userText: "run pip install",
       ts: 1_700_000_000_000,
@@ -387,7 +387,7 @@ describe("pipeline/orchestrator", () => {
   it("returns an empty injection packet when retrieval has no hits", async () => {
     pipeline = createPipeline(buildDeps(dbHandle!));
     const packet = await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-4",
       userText: "hello world",
       ts: 1_700_000_000_000,
@@ -399,13 +399,13 @@ describe("pipeline/orchestrator", () => {
   it("shutdown drains async work before detaching subscribers", async () => {
     pipeline = createPipeline(buildDeps(dbHandle!));
     await pipeline.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-5",
       userText: "ok",
       ts: 1_700_000_000_000,
     });
     await pipeline.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-5",
       episodeId: "ep-ignored",
       agentText: "done.",

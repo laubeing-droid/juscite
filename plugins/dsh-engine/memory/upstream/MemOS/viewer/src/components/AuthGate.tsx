@@ -12,9 +12,9 @@
  * cookie until it expires (7 days). When the cookie expires the
  * user lands on the LoginScreen again.
  *
- * Layout mirrors the legacy `memos-local-openclaw` v2 auth screen:
- * a centred card with the agent's own logo on top (OpenClaw
- * mascot for openclaw, teal Hermes mark for hermes) and the form
+ * Layout mirrors the legacy `memos-local-host-bridge` v2 auth screen:
+ * a centred card with the agent's own logo on top (HostBridge
+ * mascot for host_bridge, teal Hermes mark for hermes) and the form
  * stacked below. No left/right split. Password rules are
  * deliberately light — we do not enforce a 6-char minimum; the
  * server rejects empty strings but accepts anything else.
@@ -216,8 +216,8 @@ function LoginScreen({ onUnlocked }: { onUnlocked: () => void }) {
 // ─── Shell + atoms ──────────────────────────────────────────────────────
 
 /*
- * Auth shell — mirrors the legacy `memos-local-openclaw` v1 viewer
- * (see `apps/memos-local-openclaw/src/viewer/html.ts` around the
+ * Auth shell — mirrors the legacy `memos-local-host-bridge` v1 viewer
+ * (see `apps/memos-local-host-bridge/src/viewer/html.ts` around the
  * `.auth-screen` block): full-viewport gradient background, a
  * centred white card, a floating logo on top with a subtle bounce,
  * a tight headline and subtitle, and a generous form body. The
@@ -304,8 +304,8 @@ function AuthLogo() {
   const src =
     agent === "hermes"
       ? "hermes-logo.svg"
-      : agent === "openclaw"
-      ? "openclaw-logo.svg"
+      : agent === "host_bridge"
+      ? "host_bridge-logo.svg"
       : "memos-logo.svg";
   return (
     <div style="display:flex;align-items:center;justify-content:center;margin-bottom:4px">

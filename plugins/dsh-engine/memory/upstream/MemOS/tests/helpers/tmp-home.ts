@@ -1,7 +1,7 @@
 /**
  * Throwaway runtime home directory for tests.
  *
- *   const ctx = await makeTmpHome("openclaw");
+ *   const ctx = await makeTmpHome("host_bridge");
  *   try {
  *     // ctx.home, ctx.config -- pre-loaded; ctx.cleanup() to remove.
  *   } finally {
@@ -42,7 +42,7 @@ export interface TmpHomeOptions {
 import { promises as fs } from "node:fs";
 
 export async function makeTmpHome(opts: TmpHomeOptions = {}): Promise<TmpHomeContext> {
-  const agent = opts.agent ?? "openclaw";
+  const agent = opts.agent ?? "host_bridge";
   const root = await mkdtemp(join(tmpdir(), `memos-test-${agent}-`));
   const prevHome = process.env["MEMOS_HOME"];
   process.env["MEMOS_HOME"] = root;

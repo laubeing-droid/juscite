@@ -1,6 +1,6 @@
 """
 yuanbao_media.py — 元宝平台媒体处理：COS 上传、URL 下载（SSRF 防护）、TIM 媒体消息体。
-移植自 TypeScript 版 media.ts（yuanbao-openclaw-plugin），用 httpx 替代 cos-nodejs-sdk-v5。
+移植自 TypeScript 版 media.ts（yuanbao-host-plugin），用 httpx 替代 cos-nodejs-sdk-v5。
 
 COS 上传流程：genUploadInfo 获取临时凭证 → 临时凭证 HMAC-SHA1 签名 Authorization 头 → HTTP PUT。
 TIM 消息体：build_image_msg_body() → TIMImageElem，build_file_msg_body() → TIMFileElem

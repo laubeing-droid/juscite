@@ -298,7 +298,7 @@ export interface RetrievalConfig {
 
   /**
    * LLM-based relevance filter that runs AFTER rank/MMR and BEFORE the
-   * packet is rendered. Mirrors the legacy `memos-local-openclaw`
+   * packet is rendered. Mirrors the legacy `memos-local-host-bridge`
    * `unifiedLLMFilter`: tier retrieval is greedy (cosine similarity),
    * so it's common to see surface-similar but semantically-off
    * candidates. The filter asks a small LLM call to keep only the
@@ -315,7 +315,7 @@ export interface RetrievalConfig {
   /**
    * Max chars of body text to show the LLM filter for each candidate.
    * Higher = more context for precise judgement, at the cost of more
-   * tokens per round-trip. Default 500 (openclaw uses 300 without
+   * tokens per round-trip. Default 500 (host_bridge uses 300 without
    * tags/channels; we include richer metadata so a slightly bigger
    * window pays for itself).
    */

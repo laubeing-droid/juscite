@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/morungos/node-word-extractor.git"
   },
-  "author": "Stuart Watt <stuart@morungos.com>",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "homepage": "https://github.com/morungos/node-word-extractor",
   "devDependencies": {

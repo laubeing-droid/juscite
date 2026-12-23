@@ -1,6 +1,6 @@
 /** P01-W05（A0589）社区页（P 帮助叶子）。
  *
- * 来源：juscite-channel-261205-v0.4.2 source/dist-electron/main.js community:get（第
+ * 来源：upstream-research-ref source/dist-electron/main.js community:get（第
  * 163503 登记口径；12 秒取消/图片 MIME 白名单/5MB 上限/同 origin 取图流程）。
  * 来源无许可文件（未授予复制权，按业主 2026-12-08 照搬决定；不标宽许可）。
  *

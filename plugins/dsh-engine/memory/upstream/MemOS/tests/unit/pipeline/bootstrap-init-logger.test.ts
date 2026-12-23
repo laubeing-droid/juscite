@@ -40,14 +40,14 @@ describe("bootstrapMemoryCoreFull -> initLogger", () => {
   });
 
   it("wires file transports when initLogging is set", async () => {
-    home = await makeTmpHome({ agent: "openclaw" });
+    home = await makeTmpHome({ agent: "host_bridge" });
 
     // Sanity check: fixture leaves logsDir empty before bootstrap.
     const before = await fs.readdir(home.home.logsDir);
     expect(before).toEqual([]);
 
     const result = await bootstrapMemoryCoreFull({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue-2147-test",

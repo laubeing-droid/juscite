@@ -3,7 +3,7 @@
  *
  * The installer exposes a small target/version/profile CLI plus an
  * interactive picker (ENTER = legacy auto-detect). It patches real host files
- * (~/.openclaw/openclaw.json etc.) and stops / starts the agent gateway,
+ * (~/.host-bridge/host-bridge.json etc.) and stops / starts the agent gateway,
  * so we deliberately keep unit tests narrow — they only exercise what
  * can be checked without side effects on the developer's machine:
  *
@@ -11,7 +11,7 @@
  *   2. An unknown flag exits non-zero.
  *   3. Removed legacy flags report an error cleanly.
  *
- * OpenClaw/Hermes end-to-end behaviour is verified manually. DSH's package
+ * HostBridge/Hermes end-to-end behaviour is verified manually. DSH's package
  * manager boundary is covered here with an isolated HOME and fake executables,
  * including the exact `curl | bash` stdin shape used by the public installer.
  */
@@ -349,7 +349,7 @@ describe("install.sh — CLI surface", () => {
     // it to keep the surface to just `--version` + `--port`. This test
     // guards against us accidentally re-adding the flag without updating
     // the docs/tests alongside it.
-    const r = run(["--uninstall", "openclaw"]);
+    const r = run(["--uninstall", "host_bridge"]);
     expect(r.code).not.toBe(0);
   });
 
@@ -582,29 +582,29 @@ exit 90
     }
   });
 
-  it("generates an OpenClaw manifest that points at compiled runtime output", () => {
+  it("generates an HostBridge manifest that points at compiled runtime output", () => {
     const script = readFileSync(SCRIPT, "utf8");
-    expect(script).toContain('OPENCLAW_RUNTIME_ENTRY="./dist/adapters/openclaw/index.js"');
-    expect(script).toContain('"extensions": ["${OPENCLAW_RUNTIME_ENTRY}"]');
+    expect(script).toContain('HOST_BRIDGE_RUNTIME_ENTRY="./dist/adapters/host-bridge/index.js"');
+    expect(script).toContain('"extensions": ["${HOST_BRIDGE_RUNTIME_ENTRY}"]');
     expect(script).toContain('"contracts": {');
     expect(script).toContain('"memos_search"');
     expect(script).toContain("const MEMOS_TOOL_NAMES = [");
     expect(script).toContain("if (!Array.isArray(config.tools.alsoAllow)) config.tools.alsoAllow = []");
     expect(script).toContain("config.tools.alsoAllow.push(toolName)");
     expect(script).toContain("config.plugins.entries[pluginId].hooks.allowConversationAccess = true");
-    expect(script).not.toContain('"extensions": ["./adapters/openclaw/index.ts"]');
+    expect(script).not.toContain('"extensions": ["./adapters/host-bridge/index.ts"]');
   });
 
   it("publishes package runtime output without docs or tests", () => {
     const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf8")) as {
       files?: string[];
       main?: string;
-      openclaw?: { extensions?: string[] };
+      host_bridge?: { extensions?: string[] };
       scripts?: { build?: string };
     };
     expect(pkg.main).toBe("dist/core/index.js");
     expect(pkg.scripts?.build).toContain("scripts/copy-runtime-assets.cjs");
-    expect(pkg.openclaw?.extensions).toContain("./dist/adapters/openclaw/index.js");
+    expect(pkg.host-bridge?.extensions).toContain("./dist/adapters/host-bridge/index.js");
     expect(pkg.files).toContain("dist");
     expect(pkg.files).toContain("viewer/dist");
     expect(pkg.files).not.toContain("viewer");

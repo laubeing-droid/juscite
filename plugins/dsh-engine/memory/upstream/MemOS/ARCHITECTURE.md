@@ -12,21 +12,21 @@ docs/test infrastructure.
 
 ## 1. Goals & non-negotiables
 
-1. **Agent-agnostic algorithm core.** `core/` must not know what an "OpenClaw
+1. **Agent-agnostic algorithm core.** `core/` must not know what an "HostBridge
    conversation turn" or a "Hermes Provider call" looks like. Adapters are the
    only place agent-specific concepts live.
 2. **Source ↔ runtime separation.** Source code lives only inside this
    directory. User data + core config live only in the runtime home resolved
    through `core/config/paths.ts`, including DSH's `$DSH_HOME/memos-plugin/`.
 3. **YAML is the only core config.** No `.env`. Sensitive fields (API keys,
-   tokens) live in `config.yaml`; the OpenClaw/Hermes installer and config
+   tokens) live in `config.yaml`; the HostBridge/Hermes installer and config
    writer use owner-only permissions. DSH host knobs live in its Cordis YAML.
 4. **Logs are first-class where the plugin owns logging.** Standalone and
    server-backed deployments use structured, channelled, rotating sinks.
    Embedded adapters leave logging to the host; DSH starts no MemOS file sink.
 5. **Algorithm is the spec.** All math (γ, α, V, η, support, gain) is named the
    same in code, docs, and prompts as in the algorithm spec.
-6. **Three adapters, one core.** OpenClaw and DeepSeek Harness use in-process
+6. **Three adapters, one core.** HostBridge and DeepSeek Harness use in-process
    TypeScript adapters that import `core/` directly. Hermes is Python, so it
    speaks JSON-RPC to the shared `bridge.cts`.
 7. **Frontend is verifiable where mounted.** Server-backed adapters expose
@@ -41,13 +41,13 @@ docs/test infrastructure.
 ```
                 ┌────────────────────────────────────────────────┐
                 │                  Agent host                    │
-                │  (OpenClaw / DeepSeek Harness / Hermes / …)    │
+                │  (HostBridge / DeepSeek Harness / Hermes / …)    │
                 └────────────────┬─────────────┬─────────────────┘
                                  │             │
                   in-process     │             │     stdio / TCP JSON-RPC
                   TypeScript     ▼             ▼
                 ┌──────────────────────┐   ┌──────────────────────┐
-                │ adapters/openclaw/ + │   │ adapters/hermes/     │
+                │ adapters/host-bridge/ + │   │ adapters/hermes/     │
                 │ deepseek-harness/    │   │  - memos_provider    │
                 │  - in-process hooks  │   │  - bridge_client     │
                 │  - tools / lifecycle │   │  - daemon_manager    │
@@ -165,16 +165,16 @@ A long-lived JSON-RPC server (stdio + TCP modes). Method names live in
 `agent-contract/jsonrpc.ts`. Hermes' Python `bridge_client.py` is its only
 heavyweight client today.
 
-### 3.5 `adapters/openclaw/`
+### 3.5 `adapters/host-bridge/`
 
-Standard OpenClaw plugin. Imports `core/` directly. Provides:
+Standard HostBridge plugin. Imports `core/` directly. Provides:
 
 - `plugin.ts` — `definePluginEntry` wiring; passes config + paths into `createMemoryCore`.
 - `tools.ts` — `memos_search`, `memos_get`, `memos_timeline` tool definitions.
 - `hooks.ts` — `onConversationTurn`, `onShutdown`, etc.
 - `host-llm-bridge.ts` — when `llm.fallback_to_host: true`, route LLM calls
-  through the OpenClaw host's LLM rather than failing.
-- `openclaw.plugin.json` — the host plugin manifest.
+  through the HostBridge host's LLM rather than failing.
+- `host-bridge.plugin.json` — the host plugin manifest.
 
 ### 3.6 `adapters/deepseek-harness/`
 
@@ -232,7 +232,7 @@ pre-step decision and `memos_search` returns an empty result marked
 `timedOut: true`; the late work may still finish warming the shared cache.
 
 This per-turn recall, deadline, and malformed-output policy is adapter-scoped.
-OpenClaw and Hermes retain their existing foreground ordering, retrieval, and
+HostBridge and Hermes retain their existing foreground ordering, retrieval, and
 retry behavior.
 
 When `viewerEnabled` is true, the adapter starts the shared HTTP/SSE server
@@ -241,7 +241,7 @@ against its in-process core and serves the packaged Viewer on
 work, closes the server, then attempts a bounded, best-effort drain of the
 adapter bridge before shutting down the core. The DSH adapter opts into
 active-SSE termination during server close so an open Viewer tab cannot consume
-DSH's bounded disposal window; OpenClaw and Hermes retain their existing
+DSH's bounded disposal window; HostBridge and Hermes retain their existing
 default drain policy. The Viewer and plugin have no independent process and
 exit with DSH. A transient
 `EADDRINUSE` during a quick restart gets a finite background retry, so ordinary
@@ -278,7 +278,7 @@ Python package. Implements Hermes' `MemoryProvider` interface and proxies to
 Vite app, served at runtime by `server/static.ts`. Ten views map 1:1 to the
 algorithm's observable surface:
 
-The well-known defaults are OpenClaw `18799`, Hermes `18800`, and DeepSeek
+The well-known defaults are HostBridge `18799`, Hermes `18800`, and DeepSeek
 Harness `18801`. DSH defaults the Viewer to loopback and allows its port to be
 overridden in the Cordis row; the shared core `viewer.bindHost` setting owns
 the bind interface. The current DSH adapter supports local-machine Viewer use
@@ -302,7 +302,7 @@ only: it does not pass an HTTP API key to the server, so it accepts only
 
 Plain files copied — never edited at runtime — by `install.sh`:
 
-- `config.openclaw.yaml`
+- `config.host-bridge.yaml`
 - `config.hermes.yaml`
 - `README.user.md`
 
@@ -327,12 +327,12 @@ Developer-facing docs:
 ### 4.1 Golden rule: when do we retrieve?
 
 The V7 spec is explicit about **injection timing, not quantity.** Translated
-to this codebase, the composite row is the OpenClaw/Hermes path; DSH has an
+to this codebase, the composite row is the HostBridge/Hermes path; DSH has an
 explicit row because its ordering and lifecycle differ:
 
 | Trigger                                      | Public adapter call / internal path                                      | Where it lands                            |
 |----------------------------------------------|--------------------------------------------------------------------------|-------------------------------------------|
-| OpenClaw/Hermes composite user turn arrives | `MemoryCore.onTurnStart` → `turnStartRetrieve` (normally Tier-1+2+3)      | Prepended as `memos_context` to this turn |
+| HostBridge/Hermes composite user turn arrives | `MemoryCore.onTurnStart` → `turnStartRetrieve` (normally Tier-1+2+3)      | Prepended as `memos_context` to this turn |
 | DSH accepted, non-empty direct-user turn    | `MemoryCore.searchMemory({ reason: "turn_start" })` → `turnStartRetrieve` | Appended after the direct query; other DSH context may intervene |
 | LLM asks for `memos_search`                  | `MemoryCore.searchMemory` → `toolDrivenRetrieve` (Tier-2 + optional Tier-3; no Tier-1) | Returned as the tool result |
 | LLM asks for `memos_timeline`                | `MemoryCore.timeline` (ordered storage query; no embedding or ranking)   | Returned as the tool result               |
@@ -378,7 +378,7 @@ their host's prompt shape.
 
 ### 4.2 Happy path
 
-The diagram below is specifically the OpenClaw/Hermes composite
+The diagram below is specifically the HostBridge/Hermes composite
 `onTurnStart()` path. DeepSeek Harness does not follow its intent-before-recall
 ordering: as described in §3.6, every accepted direct-user DSH turn awaits only
 its own bounded retrieval/context assembly. DSH moves
@@ -462,7 +462,7 @@ onToolResult (success=false) ──▶ feedback.signals.bumpFailure(toolId)
 
 The stash lives in memory only, keyed by session+conversation; if the user
 abandons the session it's dropped. This is why `onToolCall`/`onToolResult` in
-the OpenClaw SDK are sufficient without any SDK changes.
+the HostBridge SDK are sufficient without any SDK changes.
 
 ### 4.4 Observability
 

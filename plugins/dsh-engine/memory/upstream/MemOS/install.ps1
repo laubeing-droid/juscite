@@ -5,7 +5,7 @@
 .DESCRIPTION
     Replicates the functionality of install.sh for Windows environments.
     - Downloads/extracts the tarball
-    - Configures OpenClaw and/or Hermes
+    - Configures HostBridge and/or Hermes
     - Patches configuration files
     - Restarts services
 
@@ -48,7 +48,7 @@ function Invoke-NativeChecked {
     }
 }
 
-function Invoke-OpenClawGatewayChecked {
+function Invoke-HostBridgeGatewayChecked {
     param(
         [ValidateSet("start", "stop")]
         [string]$Action
@@ -59,9 +59,9 @@ function Invoke-OpenClawGatewayChecked {
     $PreviousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $GatewayCommand = "openclaw gateway $Action"
+        $GatewayCommand = "host_bridge gateway $Action"
         if ($Action -eq "stop") {
-            $StopHelp = @(& cmd.exe /d /c "openclaw gateway stop --help" 2>&1) | Out-String
+            $StopHelp = @(& cmd.exe /d /c "host_bridge gateway stop --help" 2>&1) | Out-String
             if ($StopHelp -match '--force') { $GatewayCommand += " --force" }
         }
         $GatewayOutput = @(& cmd.exe /d /c $GatewayCommand 2>&1)
@@ -73,44 +73,44 @@ function Invoke-OpenClawGatewayChecked {
         Write-Host "$Line"
     }
     if ($ExitCode -ne 0) {
-        throw "openclaw gateway $Action failed (exit code $ExitCode)"
+        throw "host_bridge gateway $Action failed (exit code $ExitCode)"
     }
 }
 
-function Enable-OpenClawMemoryPlugin {
+function Enable-HostBridgeMemoryPlugin {
     # Host state formats change independently of the plugin. Let the host own
     # validation and capability consent; do not edit its SQLite install index.
     $PreviousErrorActionPreference = $ErrorActionPreference
-    $PreviousStateDir = $env:OPENCLAW_STATE_DIR
-    $PreviousConfigPath = $env:OPENCLAW_CONFIG_PATH
-    $ProbeDir = Join-Path $env:TEMP ("memos-openclaw-help-" + [guid]::NewGuid().ToString("N"))
+    $PreviousStateDir = $env:HOST_BRIDGE_STATE_DIR
+    $PreviousConfigPath = $env:HOST_BRIDGE_CONFIG_PATH
+    $ProbeDir = Join-Path $env:TEMP ("memos-host_bridge-help-" + [guid]::NewGuid().ToString("N"))
     $ErrorActionPreference = "Continue"
     try {
-        $ConfigHelp = @(& cmd.exe /d /c "openclaw config --help" 2>&1) | Out-String
+        $ConfigHelp = @(& cmd.exe /d /c "host_bridge config --help" 2>&1) | Out-String
         if ($ConfigHelp -match 'validate') {
-            $Output = @(& cmd.exe /d /c "openclaw config validate" 2>&1)
+            $Output = @(& cmd.exe /d /c "host_bridge config validate" 2>&1)
             $ExitCode = $LASTEXITCODE
             $Output | ForEach-Object { Write-Host "$_" }
-            if ($ExitCode -ne 0) { throw "OpenClaw config validation failed; run openclaw doctor --fix and retry." }
+            if ($ExitCode -ne 0) { throw "HostBridge config validation failed; run host_bridge doctor --fix and retry." }
         }
         # Older plugin CLI help can load configured plugins. Probe with plugins
         # disabled, then restore the real host paths before accepting consent.
         New-Item -ItemType Directory -Path $ProbeDir -ErrorAction Stop | Out-Null
-        Set-Content -Path (Join-Path $ProbeDir "openclaw.json") -Value '{"plugins":{"enabled":false}}' -Encoding ASCII -ErrorAction Stop
-        $env:OPENCLAW_STATE_DIR = $ProbeDir
-        $env:OPENCLAW_CONFIG_PATH = Join-Path $ProbeDir "openclaw.json"
-        $EnableHelp = @(& cmd.exe /d /c "openclaw plugins enable --help" 2>&1) | Out-String
-        $env:OPENCLAW_STATE_DIR = $PreviousStateDir
-        $env:OPENCLAW_CONFIG_PATH = $PreviousConfigPath
+        Set-Content -Path (Join-Path $ProbeDir "host_bridge.json") -Value '{"plugins":{"enabled":false}}' -Encoding ASCII -ErrorAction Stop
+        $env:HOST_BRIDGE_STATE_DIR = $ProbeDir
+        $env:HOST_BRIDGE_CONFIG_PATH = Join-Path $ProbeDir "host_bridge.json"
+        $EnableHelp = @(& cmd.exe /d /c "host_bridge plugins enable --help" 2>&1) | Out-String
+        $env:HOST_BRIDGE_STATE_DIR = $PreviousStateDir
+        $env:HOST_BRIDGE_CONFIG_PATH = $PreviousConfigPath
         if ($EnableHelp -match '--accept-capabilities') {
-            $Output = @(& cmd.exe /d /c "openclaw plugins enable memos-local-plugin --accept-capabilities" 2>&1)
+            $Output = @(& cmd.exe /d /c "host_bridge plugins enable memos-local-plugin --accept-capabilities" 2>&1)
             $ExitCode = $LASTEXITCODE
             $Output | ForEach-Object { Write-Host "$_" }
-            if ($ExitCode -ne 0) { throw "OpenClaw could not enable the MemOS plugin (exit code $ExitCode)." }
+            if ($ExitCode -ne 0) { throw "HostBridge could not enable the MemOS plugin (exit code $ExitCode)." }
         }
     } finally {
-        $env:OPENCLAW_STATE_DIR = $PreviousStateDir
-        $env:OPENCLAW_CONFIG_PATH = $PreviousConfigPath
+        $env:HOST_BRIDGE_STATE_DIR = $PreviousStateDir
+        $env:HOST_BRIDGE_CONFIG_PATH = $PreviousConfigPath
         $ErrorActionPreference = $PreviousErrorActionPreference
         if (Test-Path $ProbeDir) { Remove-Item -Recurse -Force $ProbeDir -ErrorAction SilentlyContinue }
     }
@@ -161,7 +161,7 @@ function Resolve-HermesHostHome {
 
 $PluginId = "memos-local-plugin"
 $NpmPackage = "@memtensor/memos-local-plugin"
-$OpenClawPort = 18799
+$HostBridgePort = 18799
 $HermesPort = 18800
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 
@@ -188,19 +188,19 @@ $HermesHome = Resolve-HermesHostHome
 # Keep every child process on the same normalized host-data directory. This is
 # process-scoped and does not overwrite the user's persisted environment.
 $env:HERMES_HOME = $HermesHome
-$HasOpenClaw = Test-Path "$env:USERPROFILE\.openclaw"
+$HasHostBridge = Test-Path "$env:USERPROFILE\.host-bridge"
 $HasHermes = Test-Path $HermesHome
 
 Write-Host "`n  Detected agents:" -ForegroundColor White
-if ($HasOpenClaw) { Write-Host "    - OpenClaw   (~/.openclaw)" -ForegroundColor Green }
-else { Write-Host "    - OpenClaw   (not installed)" -ForegroundColor DarkGray }
+if ($HasHostBridge) { Write-Host "    - HostBridge   (~/.host-bridge)" -ForegroundColor Green }
+else { Write-Host "    - HostBridge   (not installed)" -ForegroundColor DarkGray }
 
 if ($HasHermes) { Write-Host "    - Hermes     ($HermesHome)" -ForegroundColor Green }
 else { Write-Host "    - Hermes     (not installed)" -ForegroundColor DarkGray }
 
 Write-Host "`n  Install into which agent?"
 Write-Host "    [Enter]  Auto-detect"
-Write-Host "    [1]      OpenClaw only"
+Write-Host "    [1]      HostBridge only"
 Write-Host "    [2]      Hermes only"
 Write-Host "    [3]      Both"
 Write-Host "    [q]      Quit`n"
@@ -209,7 +209,7 @@ $Choice = Read-Host "  Choice"
 $AgentSelection = "auto"
 
 switch ($Choice) {
-    "1" { $AgentSelection = "openclaw" }
+    "1" { $AgentSelection = "host_bridge" }
     "2" { $AgentSelection = "hermes" }
     "3" { $AgentSelection = "all" }
     "q" { Write-Info "Aborted."; exit 0 }
@@ -219,9 +219,9 @@ switch ($Choice) {
 }
 
 if ($AgentSelection -eq "auto") {
-    if (-not $HasOpenClaw -and -not $HasHermes) { Stop-Die "Neither ~/.openclaw nor Hermes home ($HermesHome) exists. Install one first." }
-    if ($HasOpenClaw -and $HasHermes) { $AgentSelection = "all" }
-    elseif ($HasOpenClaw) { $AgentSelection = "openclaw" }
+    if (-not $HasHostBridge -and -not $HasHermes) { Stop-Die "Neither ~/.host-bridge nor Hermes home ($HermesHome) exists. Install one first." }
+    if ($HasHostBridge -and $HasHermes) { $AgentSelection = "all" }
+    elseif ($HasHostBridge) { $AgentSelection = "host_bridge" }
     else { $AgentSelection = "hermes" }
     Write-Success "Auto-detected: $AgentSelection"
 }
@@ -539,30 +539,30 @@ function Wait-ForViewer {
     return $false
 }
 
-function Install-OpenClaw {
-    Write-Host "`n=== OpenClaw Install ===" -ForegroundColor Cyan
-    $Prefix = Join-Path $env:USERPROFILE ".openclaw\extensions\$PluginId"
-    $HomeDir = Join-Path $env:USERPROFILE ".openclaw\memos-plugin"
-    $ConfigPath = Join-Path $env:USERPROFILE ".openclaw\openclaw.json"
+function Install-HostBridge {
+    Write-Host "`n=== HostBridge Install ===" -ForegroundColor Cyan
+    $Prefix = Join-Path $env:USERPROFILE ".host-bridge\extensions\$PluginId"
+    $HomeDir = Join-Path $env:USERPROFILE ".host-bridge\memos-plugin"
+    $ConfigPath = Join-Path $env:USERPROFILE ".host-bridge\host_bridge.json"
 
-    $OcBin = Get-Command "openclaw" -ErrorAction SilentlyContinue
+    $OcBin = Get-Command "host_bridge" -ErrorAction SilentlyContinue
     $GatewayRecoveryState = "inactive"
     try {
         if ($OcBin) {
-            Write-Info "Stopping OpenClaw gateway"
-            Invoke-OpenClawGatewayChecked -Action "stop"
+            Write-Info "Stopping HostBridge gateway"
+            Invoke-HostBridgeGatewayChecked -Action "stop"
             $GatewayRecoveryState = "needs_recovery"
             Start-Sleep -Seconds 1
         }
 
         Deploy-Tarball -Prefix $Prefix
 
-        $RuntimeEntry = "./dist/adapters/openclaw/index.js"
-        if (-not (Test-Path (Join-Path $Prefix "dist\adapters\openclaw\index.js"))) {
-            throw "OpenClaw runtime entry missing."
+        $RuntimeEntry = "./dist/adapters/host-bridge/index.js"
+        if (-not (Test-Path (Join-Path $Prefix "dist\adapters\host_bridge\index.js"))) {
+            throw "HostBridge runtime entry missing."
         }
 
-    Ensure-RuntimeHome -Agent "openclaw" -HomeDir $HomeDir -Prefix $Prefix
+    Ensure-RuntimeHome -Agent "host_bridge" -HomeDir $HomeDir -Prefix $Prefix
 
     $PackageJson = Get-Content (Join-Path $Prefix "package.json") -Raw | ConvertFrom-Json
     $PluginVersion = $PackageJson.version
@@ -583,15 +583,15 @@ function Install-OpenClaw {
     "type": "object",
     "additionalProperties": true,
     "properties": {
-      "viewerPort": { "type": "number", "description": "Memory Viewer HTTP port (default $OpenClawPort)" }
+      "viewerPort": { "type": "number", "description": "Memory Viewer HTTP port (default $HostBridgePort)" }
     }
   }
 }
 "@
-    Set-Content -Path (Join-Path $Prefix "openclaw.plugin.json") -Value $PluginJsonContent -Encoding UTF8
+    Set-Content -Path (Join-Path $Prefix "host-bridge.plugin.json") -Value $PluginJsonContent -Encoding UTF8
 
-    Write-Info "Patching openclaw.json"
-    $LegacyIds = @("memos-local-openclaw-plugin")
+    Write-Info "Patching host_bridge.json"
+    $LegacyIds = @("memos-local-host-bridge-plugin")
     $LegacyJson = ($LegacyIds -join ',')
     $env:PLUGIN_ID = $PluginId
     $env:LEGACY_JSON = $LegacyJson
@@ -652,11 +652,11 @@ for (const legacyId of legacyIds) {
   }
 }
 
-// `plugins.installs` was optional through OpenClaw 2026.4.24 and moved to
+// `plugins.installs` was optional through HostBridge 2026.4.24 and moved to
 // machine-managed plugin index state in 2026.4.25. The extension already lives
-// in OpenClaw's standard discovery directory, so neither generation requires a
+// in HostBridge's standard discovery directory, so neither generation requires a
 // hand-written MemOS install record. Remove only records owned by this installer
-// so older OpenClaw releases retain metadata for unrelated plugins.
+// so older HostBridge releases retain metadata for unrelated plugins.
 if (
   config.plugins.installs &&
   typeof config.plugins.installs === 'object' &&
@@ -679,7 +679,7 @@ if (!config.plugins.entries[pluginId] || typeof config.plugins.entries[pluginId]
   config.plugins.entries[pluginId] = {};
 }
 config.plugins.entries[pluginId].enabled = true;
-// OpenClaw requires an explicit opt-in before conversation-bearing hooks can
+// HostBridge requires an explicit opt-in before conversation-bearing hooks can
 // inject memories at prompt time or capture completed turns at agent_end.
 // Preserve any existing hook settings while enforcing the permission MemOS
 // needs; replacing the object would silently discard user/host configuration.
@@ -695,16 +695,16 @@ config.plugins.entries[pluginId].hooks.allowConversationAccess = true;
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
 "@
 
-        $NodeScriptPath = Join-Path $env:TEMP "patch_openclaw.js"
+        $NodeScriptPath = Join-Path $env:TEMP "patch_host_bridge.js"
         Set-Content -Path $NodeScriptPath -Value $NodeScript -Encoding UTF8
-        Invoke-NativeChecked -Command "node" -Arguments @($NodeScriptPath) -FailureMessage "Failed to patch openclaw.json"
-        Write-Success "openclaw.json patched"
+        Invoke-NativeChecked -Command "node" -Arguments @($NodeScriptPath) -FailureMessage "Failed to patch host_bridge.json"
+        Write-Success "host_bridge.json patched"
 
         if ($OcBin) {
-            Enable-OpenClawMemoryPlugin
-            Write-Info "Starting OpenClaw gateway"
+            Enable-HostBridgeMemoryPlugin
+            Write-Info "Starting HostBridge gateway"
             try {
-                Invoke-OpenClawGatewayChecked -Action "start"
+                Invoke-HostBridgeGatewayChecked -Action "start"
             } catch {
                 # The regular final start already ran. Do not invoke it a
                 # second time from recovery cleanup and hide the real failure.
@@ -712,22 +712,22 @@ fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
                 throw
             }
             $GatewayRecoveryState = "inactive"
-            if (Wait-ForViewer -Port $OpenClawPort) {
-                Write-Success "OpenClaw install complete"
+            if (Wait-ForViewer -Port $HostBridgePort) {
+                Write-Success "HostBridge install complete"
             } else {
                 Write-Warn "Memory Viewer did not respond."
             }
         } else {
-            Write-Warn "openclaw CLI not found. Start gateway manually."
+            Write-Warn "host_bridge CLI not found. Start gateway manually."
         }
     } finally {
         if ($GatewayRecoveryState -eq "needs_recovery") {
-            Write-Warn "Install failed after stopping OpenClaw; restarting the gateway."
+            Write-Warn "Install failed after stopping HostBridge; restarting the gateway."
             try {
-                Invoke-OpenClawGatewayChecked -Action "start"
-                Write-Success "OpenClaw gateway recovered"
+                Invoke-HostBridgeGatewayChecked -Action "start"
+                Write-Success "HostBridge gateway recovered"
             } catch {
-                Write-Warn "OpenClaw gateway recovery failed: $($_.Exception.Message)"
+                Write-Warn "HostBridge gateway recovery failed: $($_.Exception.Message)"
             }
         }
     }
@@ -867,7 +867,7 @@ memory:
     }
 }
 
-if ($AgentSelection -eq "openclaw" -or $AgentSelection -eq "all") { Install-OpenClaw }
+if ($AgentSelection -eq "host_bridge" -or $AgentSelection -eq "all") { Install-HostBridge }
 if ($AgentSelection -eq "hermes" -or $AgentSelection -eq "all") { Install-Hermes }
 
 Write-Host "`n  ==================================================" -ForegroundColor Green

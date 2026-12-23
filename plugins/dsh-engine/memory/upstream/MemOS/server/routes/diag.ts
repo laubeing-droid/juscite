@@ -6,7 +6,7 @@
  *     Returns current row counts across every V7 layer, so the user
  *     can tell at a glance whether the capture / reward / induction
  *     / crystallisation / abstraction pipelines have produced any
- *     output yet. Handy after a scripted OpenClaw conversation when
+ *     output yet. Handy after a scripted HostBridge conversation when
  *     you want to check "did the plugin even see my chat?" without
  *     opening the DB.
  *
@@ -100,7 +100,7 @@ export function registerDiagRoutes(routes: Routes, deps: ServerDeps): void {
       writeError(ctx, 400, "invalid_argument", "user and assistant are required");
       return;
     }
-    const agent: AgentKind = (body.agent as AgentKind) ?? "openclaw";
+    const agent: AgentKind = (body.agent as AgentKind) ?? "host_bridge";
     const sessionId =
       body.sessionId ??
       ((await deps.core.openSession({ agent })) as SessionId);

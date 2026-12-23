@@ -25,7 +25,7 @@ describe("hub runtime", () => {
   });
 
   it("accepts a client join request and activates it after approval", async () => {
-    const hubDb = makeTmpDb({ agent: "openclaw" });
+    const hubDb = makeTmpDb({ agent: "host_bridge" });
     const clientDb = makeTmpDb({ agent: "hermes" });
     handles.push(hubDb, clientDb);
 
@@ -86,7 +86,7 @@ describe("hub runtime", () => {
 
   it("falls back to team-token join when a legacy user token is rejected", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -114,7 +114,7 @@ describe("hub runtime", () => {
         address: snapshot.url,
         teamToken,
         userToken: "stale-token-from-old-config",
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.hub.client" }),
     });
@@ -123,12 +123,12 @@ describe("hub runtime", () => {
     const pendingConnection = await client.start();
     expect(pendingConnection?.lastKnownStatus).toBe("pending");
     expect(pendingConnection?.userToken).toBe("");
-    expect(hubDb.repos.hub.listUsers("pending").map((u) => u.username)).toEqual(["openclaw"]);
+    expect(hubDb.repos.hub.listUsers("pending").map((u) => u.username)).toEqual(["host_bridge"]);
   });
 
   it("does not keep showing connected when the configured team token changes", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -155,7 +155,7 @@ describe("hub runtime", () => {
         role: "client",
         address: snapshot.url,
         teamToken,
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.hub.client" }),
     });
@@ -175,7 +175,7 @@ describe("hub runtime", () => {
         role: "client",
         address: snapshot.url,
         teamToken: "wrong-team-token",
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.hub.client.wrong_token" }),
     });
@@ -190,7 +190,7 @@ describe("hub runtime", () => {
 
   it("syncs personal nickname changes and uses nickname as the join identity", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     const secondClientDb = makeTmpDb({ agent: "cursor" });
     handles.push(hubDb, clientDb, secondClientDb);
 
@@ -269,7 +269,7 @@ describe("hub runtime", () => {
 
   it("removes approved users from the hub and invalidates the client status", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -316,7 +316,7 @@ describe("hub runtime", () => {
 
   it("does not create a pending member when the first join uses a wrong team token", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -342,7 +342,7 @@ describe("hub runtime", () => {
         role: "client",
         address: snapshot.url,
         teamToken: "wrong-team-token",
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.hub.client" }),
     });
@@ -355,7 +355,7 @@ describe("hub runtime", () => {
 
   it("keeps client snapshots status-only and hub snapshots admin-only", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -387,10 +387,10 @@ describe("hub runtime", () => {
         role: "client",
         address: url,
         teamToken,
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.client.runtime" }),
-      agent: "openclaw",
+      agent: "host_bridge",
       version: "test",
     });
     await clientRuntime.start();
@@ -400,17 +400,17 @@ describe("hub runtime", () => {
     expect(clientSnapshot.status).toBe("pending");
     expect(clientSnapshot.pending).toEqual([]);
     expect(clientSnapshot.users).toHaveLength(1);
-    expect(clientSnapshot.users?.[0]).toMatchObject({ name: "openclaw", connected: false, status: "pending" });
+    expect(clientSnapshot.users?.[0]).toMatchObject({ name: "host_bridge", connected: false, status: "pending" });
 
     const hubSnapshotWithPending = await hubRuntime.adminSnapshot();
     expect(hubSnapshotWithPending.role).toBe("hub");
-    expect(hubSnapshotWithPending.pending?.map((u) => u.name)).toEqual(["openclaw"]);
+    expect(hubSnapshotWithPending.pending?.map((u) => u.name)).toEqual(["host_bridge"]);
     await clientRuntime.stop();
   });
 
   it("searches team hub memories from a joined client without importing local traces", async () => {
     const hubDb = makeTmpDb({ agent: "hermes" });
-    const clientDb = makeTmpDb({ agent: "openclaw" });
+    const clientDb = makeTmpDb({ agent: "host_bridge" });
     handles.push(hubDb, clientDb);
 
     const port = await freePort();
@@ -454,10 +454,10 @@ describe("hub runtime", () => {
         role: "client",
         address: hubSnapshot.url!,
         teamToken,
-        nickname: "openclaw",
+        nickname: "host_bridge",
       }),
       log: rootLogger.child({ channel: "test.hub.search.client" }),
-      agent: "openclaw",
+      agent: "host_bridge",
       version: "test",
     });
     servers.push({ stop: () => clientRuntime.stop() } as HubServerRuntime);

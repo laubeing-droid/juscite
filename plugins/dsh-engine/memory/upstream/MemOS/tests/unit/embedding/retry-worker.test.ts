@@ -30,10 +30,10 @@ describe("embedding retry worker", () => {
   let handle: TmpDbHandle;
 
   beforeEach(() => {
-    handle = makeTmpDb({ agent: "openclaw" });
+    handle = makeTmpDb({ agent: "host_bridge" });
     handle.repos.sessions.upsert({
       id: "s1" as SessionId,
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: NOW,
       lastSeenAt: NOW,
       meta: {},

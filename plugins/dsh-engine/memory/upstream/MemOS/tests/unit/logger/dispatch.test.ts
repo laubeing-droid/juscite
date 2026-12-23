@@ -25,7 +25,7 @@ describe("logger/dispatch", () => {
   });
 
   it("writes app records to memos.log + memory buffer + SSE broadcast", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home, { broadcastEnabled: true });
 
@@ -54,7 +54,7 @@ logging:
     "core.skill": debug
     "core.skill.crystallize": trace
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -71,7 +71,7 @@ logging:
   });
 
   it("writes audit records to audit.log (永不删除 mode = forever)", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -84,7 +84,7 @@ logging:
   });
 
   it("redacts secret fields before writing anywhere", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -101,7 +101,7 @@ logging:
   });
 
   it("attaches ambient ctx (sessionId / traceId) automatically", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -117,7 +117,7 @@ logging:
   });
 
   it("logger.timer emits a perf record on disposal", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -139,7 +139,7 @@ logging:
 logging:
   level: error
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -161,7 +161,7 @@ logging:
 logging:
   timezone: America/Los_Angeles
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 
@@ -176,7 +176,7 @@ logging:
 logging:
   timezone: America/Los_Angeles
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 

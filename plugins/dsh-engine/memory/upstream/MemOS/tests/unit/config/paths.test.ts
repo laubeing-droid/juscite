@@ -20,11 +20,11 @@ describe("config/paths", () => {
   beforeEach(restoreEnv);
   afterEach(restoreEnv);
 
-  it("resolves the OpenClaw default home under the user's home dir", () => {
+  it("resolves the HostBridge default home under the user's home dir", () => {
     delete process.env["MEMOS_HOME"];
     delete process.env["MEMOS_CONFIG_FILE"];
-    const home = resolveHome("openclaw");
-    expect(home.root).toBe(pathResolve(join(homedir(), ".openclaw/memos-plugin")));
+    const home = resolveHome("host_bridge");
+    expect(home.root).toBe(pathResolve(join(homedir(), ".host-bridge/memos-plugin")));
     expect(home.configFile).toBe(join(home.root, "config.yaml"));
     expect(home.dbFile).toBe(join(home.root, "data", "memos.db"));
     expect(home.logsDir).toBe(join(home.root, "logs"));
@@ -40,7 +40,7 @@ describe("config/paths", () => {
   it("MEMOS_CONFIG_FILE without MEMOS_HOME derives root from the file's parent", () => {
     delete process.env["MEMOS_HOME"];
     process.env["MEMOS_CONFIG_FILE"] = "/var/etc/some.yaml";
-    const home = resolveHome("openclaw");
+    const home = resolveHome("host_bridge");
     expect(home.configFile).toBe("/var/etc/some.yaml");
     expect(home.root).toBe("/var/etc");
   });

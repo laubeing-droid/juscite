@@ -54,7 +54,7 @@ afterEach(async () => {
 describe("health() — Overview model display reflects disk config (#1596)", () => {
   it("returns the embedding/llm/skillEvolver model names exactly as saved on disk", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 version: 1
 embedding:
@@ -78,7 +78,7 @@ algorithm:
 `,
     });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "test-1.0.0",
@@ -100,7 +100,7 @@ algorithm:
 
   it("when skillEvolver has no own model, inherits from llm and shows llm's disk model", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 version: 1
 llm:
@@ -114,7 +114,7 @@ skillEvolver:
 `,
     });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "test-1.0.0",
@@ -136,7 +136,7 @@ skillEvolver:
     // Boot with one config, then mutate the on-disk config.yaml to
     // simulate the user hitting "Save" in Settings without restarting.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 version: 1
 embedding:
@@ -152,7 +152,7 @@ llm:
 `,
     });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "test-1.0.0",
@@ -191,7 +191,7 @@ llm:
 
   it("when the user changes only the provider (model name unchanged), Overview reflects the new provider", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 version: 1
 embedding:
@@ -207,7 +207,7 @@ llm:
 `,
     });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "test-1.0.0",
@@ -245,7 +245,7 @@ llm:
 
   it("inherited skillEvolver reflects mid-flight llm changes (no restart yet)", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: `
 version: 1
 llm:
@@ -259,7 +259,7 @@ skillEvolver:
 `,
     });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "test-1.0.0",

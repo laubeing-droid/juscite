@@ -35,18 +35,18 @@ export interface ServerOptions {
   logTailSize?: number;
   /**
    * End active SSE streams when `ServerHandle.close()` begins. Defaults to
-   * false so existing OpenClaw/Hermes shutdown semantics remain unchanged;
+   * false so existing HostBridge/Hermes shutdown semantics remain unchanged;
    * embedded hosts with a short disposal budget can opt in explicitly.
    */
   closeActiveSseOnShutdown?: boolean;
   /**
    * Which agent this viewer is attached to. Each agent runs on its
-   * own well-known port (openclaw=:18799, hermes=:18800,
+   * own well-known port (host_bridge=:18799, hermes=:18800,
    * deepseek-harness=:18801); the field
    * surfaces in `/api/v1/health` and selects agent-aware API,
    * authentication, migration, and lifecycle behaviour.
    */
-  agent?: "openclaw" | "hermes" | "deepseek-harness";
+  agent?: "host_bridge" | "hermes" | "deepseek-harness";
   /**
    * Process lifecycle hooks used by the admin restart route.
    *
@@ -80,7 +80,7 @@ export interface ServerDeps {
   /** The core that answers every API call. */
   core: MemoryCore;
   /**
-   * The memos home (agent-specific, e.g. `~/.openclaw/memos-plugin`).
+   * The memos home (agent-specific, e.g. `~/.host-bridge/memos-plugin`).
    * Required so features like the password gate can sidecar a
    * `.auth.json` file next to `config.yaml` without re-resolving
    * paths. Structural type so test fixtures don't need to import

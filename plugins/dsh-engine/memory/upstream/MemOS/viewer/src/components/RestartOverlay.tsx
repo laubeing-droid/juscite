@@ -2,7 +2,7 @@
  * Restart overlay.
  *
  * IMPORTANT: config saves must never fall back to a "settings saved"
- * toast/card. OpenClaw restarts the gateway; Hermes terminates the
+ * toast/card. HostBridge restarts the gateway; Hermes terminates the
  * active `hermes chat` process while keeping the Memory Viewer daemon
  * online. DeepSeek Harness returns a manual profile-restart handoff. All
  * flows use this full-screen overlay instead of a passive success card.
@@ -73,7 +73,7 @@ function FullScreenSpinner() {
   );
 }
 
-type AgentType = "openclaw" | "hermes" | "deepseek-harness";
+type AgentType = "host_bridge" | "hermes" | "deepseek-harness";
 
 function overlayMessage(
   phase: RestartPhase,

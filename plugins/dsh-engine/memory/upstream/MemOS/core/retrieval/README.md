@@ -75,7 +75,7 @@ prompt with content the agent may never use. We support two modes via
 
 | Mode      | What lands in the prompt                                                   | When to use                                     |
 |-----------|----------------------------------------------------------------------------|-------------------------------------------------|
-| `summary` (default) | `name`, `η`, `status`, a 1-line summary, plus a `memos_skill_get(id="…")` invocation hint. The footer also lists `memos_skill_get` / `memos_skill_list`. | Tool-calling hosts (OpenClaw, Hermes). Keeps prompts small; the agent calls `memos_skill_get` only for skills it actually wants. |
+| `summary` (default) | `name`, `η`, `status`, a 1-line summary, plus a `memos_skill_get(id="…")` invocation hint. The footer also lists `memos_skill_get` / `memos_skill_list`. | Tool-calling hosts (HostBridge, Hermes). Keeps prompts small; the agent calls `memos_skill_get` only for skills it actually wants. |
 | `full`    | Legacy: full `invocationGuide` body per skill (truncated to 640 chars).    | Hosts without function-calling support.         |
 
 The summary text is the first paragraph of `invocationGuide` (clamped to

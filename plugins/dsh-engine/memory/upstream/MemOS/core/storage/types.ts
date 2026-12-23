@@ -52,7 +52,7 @@ export interface StorageStmt<TArgs = unknown, TRow = unknown> {
 export interface OpenDbOptions {
   /** Absolute path to the sqlite file. */
   filepath: string;
-  /** Logging context — usually "openclaw" or "hermes". */
+  /** Logging context — usually "host_bridge" or "hermes". */
   agent: string;
   /** Open read-only (for viewer snapshots / CLI). Default: false. */
   readonly?: boolean;

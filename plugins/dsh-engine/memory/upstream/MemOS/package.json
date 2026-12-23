@@ -1,15 +1,15 @@
 {
   "name": "@memtensor/memos-local-plugin",
   "version": "2.0.16-beta.1",
-  "description": "Reflect2Evolve memory plugin: layered L1/L2/L3 memory, reflection-weighted value backprop, cross-task policy induction, skill crystallization, and three-tier retrieval for OpenClaw, Hermes Agent, and DeepSeek Harness.",
+  "description": "Reflect2Evolve memory plugin: layered L1/L2/L3 memory, reflection-weighted value backprop, cross-task policy induction, skill crystallization, and three-tier retrieval for HostBridge, Hermes Agent, and DeepSeek Harness.",
   "type": "module",
   "main": "dist/core/index.js",
   "types": "dist/core/index.d.ts",
-  "openclaw": {
+  "host_bridge": {
     "id": "memos-local-plugin",
     "kind": "memory",
     "extensions": [
-      "./dist/adapters/openclaw/index.js"
+      "./dist/adapters/host-bridge/index.js"
     ],
     "installDependencies": true
   },
@@ -21,7 +21,7 @@
   "files": [
     "dist",
     "telemetry.credentials.json",
-    "openclaw.plugin.json",
+    "host-bridge.plugin.json",
     "bridge.cts",
     "bridge.mts",
     "bridge/**/*.ts",
@@ -29,8 +29,8 @@
     "core/storage/migrations/*.sql",
     "agent-contract/**/*.ts",
     "server/**/*.ts",
-    "adapters/openclaw/**/*.ts",
-    "adapters/openclaw/*.sh",
+    "adapters/host-bridge/**/*.ts",
+    "adapters/host-bridge/*.sh",
     "adapters/deepseek-harness/cordis.patch.yml",
     "adapters/hermes/*.sh",
     "adapters/hermes/plugin.yaml",
@@ -87,7 +87,7 @@
     "reflect2evolve",
     "self-evolution",
     "skill-crystallization",
-    "openclaw",
+    "host_bridge",
     "hermes",
     "deepseek-harness",
     "dsh-plugin"

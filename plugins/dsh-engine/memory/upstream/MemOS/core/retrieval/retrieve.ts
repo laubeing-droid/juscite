@@ -241,7 +241,7 @@ async function runAll(
   opts: RetrieveOptions,
   plan: RunPlan,
 ): Promise<RetrievalResult> {
-  const agent = (ctx as { agent?: AgentKind }).agent ?? "openclaw";
+  const agent = (ctx as { agent?: AgentKind }).agent ?? "host_bridge";
   const sessionId = (ctx as { sessionId: SessionId }).sessionId;
   const episodeId = (ctx as { episodeId?: EpisodeId }).episodeId;
   const ts = deps.now();

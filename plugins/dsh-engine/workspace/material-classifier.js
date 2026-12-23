@@ -1,14 +1,14 @@
 /**
- * Source: upstream-doc-tools (PolyForm-Noncommercial-1.0.0 — DO NOT relabel as MIT)
- * Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors
+ * Source: Upstream Classifier Reference (PolyForm-Noncommercial-1.0.0 — DO NOT relabel as MIT)
+ * Required Notice: Copyright (c) 2026 Upstream Contributors
  * Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Copyright (c) 2026 xingyu
- * Original path: apps/desktop-upstream-doc-tools/upstream-doc-tools/src/knowledge/knowledge-store.ts
+ * Original path: upstream/classifier-ref/src/knowledge/knowledge-store.ts
  *   - DEFAULT_CLASSIFICATION_CATEGORIES (@151)
  *   - classify (@385)
  *   - uniqueManagedPath (@815)
  *   - parseModelClassification (@941) / normalizeModelCategory (@960) / extractFirstJsonObject (@986)
  *   - classifyKnowledgeFile (@1341)
- * See upstream/upstream-doc-tools/LICENSE.txt and SOURCE.md for full license terms.
+ * See upstream/classifier-ref/LICENSE.txt and SOURCE.md for full license terms.
  * Modifications:
  *   1. Removed TypeScript types and ModelClient wrapper; converted to plain ESM JS.
  *   2. Added persisted plan JSON under dataDir/jobs/material-classify/<id>.json (plan-only = zero moves).

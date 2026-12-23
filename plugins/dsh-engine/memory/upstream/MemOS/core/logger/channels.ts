@@ -107,7 +107,7 @@ export const CHANNELS = [
   "bridge.methods",
 
   // ─── adapters ───
-  "adapter.openclaw",
+  "adapter.host-bridge",
   "adapter.hermes",
 
   // ─── system ───

@@ -24,7 +24,7 @@ function stubCore(): MemoryCore {
       ok: true,
       version: "test",
       uptimeMs: 1,
-      agent: "openclaw",
+      agent: "host_bridge",
       paths: { home: "/tmp", config: "/tmp/c", db: "/tmp/db", skills: "/tmp/s", logs: "/tmp/l" },
       llm: { available: false, provider: "mock" },
       embedder: { available: false, provider: "mock", dim: 0 },
@@ -34,7 +34,7 @@ function stubCore(): MemoryCore {
     openEpisode: vi.fn(async ({ sessionId }) => `${sessionId}:e1`),
     closeEpisode: vi.fn(async () => {}),
     onTurnStart: vi.fn(async () => ({
-      query: { agent: "openclaw", query: "" },
+      query: { agent: "host_bridge", query: "" },
       hits: [],
       injectedContext: "",
       tierLatencyMs: { tier1: 0, tier2: 0, tier3: 0 },
@@ -263,7 +263,7 @@ describe("HTTP server — REST routes", () => {
     ]);
     expect(earlyClose).toBe("pending");
 
-    resolveHealth({ ok: true, version: "delayed", agent: "openclaw" });
+    resolveHealth({ ok: true, version: "delayed", agent: "host_bridge" });
     const response = await responsePromise;
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true, version: "delayed" });
@@ -305,12 +305,12 @@ describe("HTTP server — REST routes", () => {
     const r = await fetch(`${handle.url}/api/v1/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ agent: "openclaw" }),
+      body: JSON.stringify({ agent: "host_bridge" }),
     });
     expect(r.status).toBe(200);
     const body = await r.json();
-    expect(body).toEqual({ sessionId: "openclaw:s1" });
-    expect(core.openSession).toHaveBeenCalledWith({ agent: "openclaw", sessionId: undefined });
+    expect(body).toEqual({ sessionId: "host_bridge:s1" });
+    expect(core.openSession).toHaveBeenCalledWith({ agent: "host_bridge", sessionId: undefined });
   });
 
   it("POST /api/v1/sessions rejects missing agent", async () => {
@@ -328,13 +328,13 @@ describe("HTTP server — REST routes", () => {
     const r = await fetch(`${handle.url}/api/v1/memory/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query: "testing", agent: "openclaw" }),
+      body: JSON.stringify({ query: "testing", agent: "host_bridge" }),
     });
     expect(r.status).toBe(200);
     const body = (await r.json()) as any;
     expect(body.hits).toHaveLength(1);
     expect(core.searchMemory).toHaveBeenCalledWith(
-      expect.objectContaining({ query: "testing", agent: "openclaw" }),
+      expect.objectContaining({ query: "testing", agent: "host_bridge" }),
     );
   });
 
@@ -342,7 +342,7 @@ describe("HTTP server — REST routes", () => {
     const r = await fetch(`${handle.url}/api/v1/memory/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query: "x".repeat(513), agent: "openclaw" }),
+      body: JSON.stringify({ query: "x".repeat(513), agent: "host_bridge" }),
     });
     expect(r.status).toBe(400);
     expect(core.searchMemory).not.toHaveBeenCalled();
@@ -789,12 +789,12 @@ describe("HTTP server — REST routes", () => {
     }
   });
 
-  it("imports OpenClaw native session JSONL messages in batches", async () => {
+  it("imports HostBridge native session JSONL messages in batches", async () => {
     const oldHome = process.env.HOME;
-    const oldStateDir = process.env.OPENCLAW_STATE_DIR;
-    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "memos-openclaw-native-"));
-    const openclawHome = path.join(tmpHome, ".openclaw");
-    const sessionsDir = path.join(openclawHome, "agents", "main", "sessions");
+    const oldStateDir = process.env.HOST_BRIDGE_STATE_DIR;
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "memos-host_bridge-native-"));
+    const host_bridgeHome = path.join(tmpHome, ".host-bridge");
+    const sessionsDir = path.join(host_bridgeHome, "agents", "main", "sessions");
     fs.mkdirSync(sessionsDir, { recursive: true });
     fs.writeFileSync(
       path.join(sessionsDir, "s1.jsonl"),
@@ -820,7 +820,7 @@ describe("HTTP server — REST routes", () => {
       "utf8",
     );
     process.env.HOME = tmpHome;
-    process.env.OPENCLAW_STATE_DIR = openclawHome;
+    process.env.HOST_BRIDGE_STATE_DIR = host_bridgeHome;
 
     const importBundle = core.importBundle as unknown as ReturnType<typeof vi.fn>;
     importBundle.mockImplementation(async (bundle: { traces?: unknown[] }) => ({
@@ -828,9 +828,9 @@ describe("HTTP server — REST routes", () => {
       skipped: 0,
     }));
 
-    const local = await startHttpServer({ core }, { port: 0, agent: "openclaw" });
+    const local = await startHttpServer({ core }, { port: 0, agent: "host_bridge" });
     try {
-      const scan = await fetch(`${local.url}/api/v1/import/openclaw-native/scan`);
+      const scan = await fetch(`${local.url}/api/v1/import/host-bridge-native/scan`);
       expect(scan.status).toBe(200);
       const scanBody = (await scan.json()) as {
         found: boolean;
@@ -840,9 +840,9 @@ describe("HTTP server — REST routes", () => {
         path: string;
       };
       expect(scanBody).toMatchObject({ found: true, total: 2, files: 1, sessions: 1 });
-      expect(scanBody.path).toMatch(/\.openclaw\/agents$/);
+      expect(scanBody.path).toMatch(/\.host-bridge\/agents$/);
 
-      const run = await fetch(`${local.url}/api/v1/import/openclaw-native/run`, {
+      const run = await fetch(`${local.url}/api/v1/import/host-bridge-native/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ offset: 0, limit: 2 }),
@@ -886,9 +886,9 @@ describe("HTTP server — REST routes", () => {
         process.env.HOME = oldHome;
       }
       if (oldStateDir === undefined) {
-        delete process.env.OPENCLAW_STATE_DIR;
+        delete process.env.HOST_BRIDGE_STATE_DIR;
       } else {
-        process.env.OPENCLAW_STATE_DIR = oldStateDir;
+        process.env.HOST_BRIDGE_STATE_DIR = oldStateDir;
       }
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
@@ -950,20 +950,20 @@ describe("HTTP server — REST routes", () => {
     expect(core.archiveSkill).toHaveBeenCalledWith("sk_1", undefined);
   });
 
-  it("GET /api/v1/migrate/openclaw/scan returns the scan result shape", async () => {
-    const r = await fetch(`${handle.url}/api/v1/migrate/openclaw/scan`);
+  it("GET /api/v1/migrate/host-bridge/scan returns the scan result shape", async () => {
+    const r = await fetch(`${handle.url}/api/v1/migrate/host-bridge/scan`);
     expect(r.status).toBe(200);
     const body = (await r.json()) as { found: boolean; path?: string; agent?: string };
     // `found` is always a boolean regardless of whether the legacy DB
     // is on disk. The viewer uses this to toggle the "Run migration"
-    // button. The path is hard-coded to the openclaw layout.
+    // button. The path is hard-coded to the host_bridge layout.
     expect(typeof body.found).toBe("boolean");
-    expect(body.agent).toBe("openclaw");
-    if (body.path) expect(body.path).toMatch(/\.openclaw\/memos-local\/memos\.db$/);
+    expect(body.agent).toBe("host_bridge");
+    if (body.path) expect(body.path).toMatch(/\.host-bridge\/memos-local\/memos\.db$/);
   });
 
-  it("POST /api/v1/migrate/openclaw/run returns { imported: {...} } even when empty", async () => {
-    const r = await fetch(`${handle.url}/api/v1/migrate/openclaw/run`, {
+  it("POST /api/v1/migrate/host-bridge/run returns { imported: {...} } even when empty", async () => {
+    const r = await fetch(`${handle.url}/api/v1/migrate/host-bridge/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
@@ -980,9 +980,9 @@ describe("HTTP server — REST routes", () => {
       expect(typeof body.imported).toBe("object");
     } else {
       expect(body.error).toBeDefined();
-      // 404 must mention the openclaw legacy path so the user knows
+      // 404 must mention the host_bridge legacy path so the user knows
       // which file we tried to read.
-      expect(body.error?.message ?? "").toMatch(/\.openclaw\//);
+      expect(body.error?.message ?? "").toMatch(/\.host-bridge\//);
     }
   });
 
@@ -992,7 +992,7 @@ describe("HTTP server — REST routes", () => {
     const body = (await r.json()) as { found: boolean; path?: string; agent?: string };
     expect(body.agent).toBe("hermes");
     // The hermes legacy plugin nested its data under
-    // `~/.hermes/memos-state/memos-local/memos.db` (not the openclaw
+    // `~/.hermes/memos-state/memos-local/memos.db` (not the host_bridge
     // layout). This test is what would have caught the original bug.
     if (body.path) expect(body.path).toMatch(/\.hermes\/memos-state\/memos-local\/memos\.db$/);
   });
@@ -1017,13 +1017,13 @@ describe("HTTP server — REST routes", () => {
     }
   });
 
-  it("GET /api/v1/migrate/legacy/scan picks the path from options.agent (default openclaw)", async () => {
+  it("GET /api/v1/migrate/legacy/scan picks the path from options.agent (default host_bridge)", async () => {
     const r = await fetch(`${handle.url}/api/v1/migrate/legacy/scan`);
     expect(r.status).toBe(200);
     const body = (await r.json()) as { found: boolean; path?: string; agent?: string };
     // The default server fixture omits `options.agent`; the migrate
-    // route falls back to openclaw.
-    expect(body.agent).toBe("openclaw");
+    // route falls back to host_bridge.
+    expect(body.agent).toBe("host_bridge");
   });
 
   it("GET /api/v1/migrate/legacy/scan honours options.agent='hermes'", async () => {

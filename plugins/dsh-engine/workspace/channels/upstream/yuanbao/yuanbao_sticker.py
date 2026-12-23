@@ -1,5 +1,5 @@
 """
-Yuanbao sticker (TIMFaceElem) support. Ported from yuanbao-openclaw-plugin/src/sticker/.
+Yuanbao sticker (TIMFaceElem) support. Ported from yuanbao-host-plugin/src/sticker/.
 
 TIMFaceElem wire format: {"msg_type": "TIMFaceElem", "msg_content": {"index": 0, "data": "<json>"}}
 index is always 0 per Yuanbao convention; data is serialised sticker metadata so the receiver
@@ -118,7 +118,7 @@ def get_sticker_by_id(sticker_id: str) -> Optional[dict]:
     return next((s for s in STICKER_MAP.values() if s["sticker_id"] == sid), None)
 
 
-# 模糊搜索（对齐 chatbot-web yuanbao-openclaw-plugin/sticker-cache.ts.searchStickers）
+# 模糊搜索（对齐 chatbot-web yuanbao-host-plugin/sticker-cache.ts.searchStickers）
 
 _PUNCT_RE = re.compile(r"[\s\u3000\-_·.,，。!！?？\"“”'‘’、/\\]+")
 

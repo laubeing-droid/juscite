@@ -76,7 +76,7 @@ export function namespaceLabel(ns: Pick<NamespaceOption, "agentKind" | "profileI
 }
 
 export function agentClass(agent: string): string {
-  return agent === "openclaw" || agent === "hermes" ? agent : "unknown";
+  return agent === "host_bridge" || agent === "hermes" ? agent : "unknown";
 }
 
 function parseNamespaceFilter(value: string): { agentKind: string; profileId: string } | null {

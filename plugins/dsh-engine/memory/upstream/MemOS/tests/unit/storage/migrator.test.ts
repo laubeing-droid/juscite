@@ -36,7 +36,7 @@ describe("storage/migrator", () => {
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
 
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       const first = runMigrations(db);
       expect(first.applied.length).toBeGreaterThan(0);
@@ -62,7 +62,7 @@ describe("storage/migrator", () => {
   it("replays the policy metadata migration after an interrupted marker write", () => {
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       runMigrations(db);
       const metadataColumn = db
@@ -97,7 +97,7 @@ describe("storage/migrator", () => {
   it("creates every declared top-level table", () => {
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       runMigrations(db);
       const tables = db
@@ -131,7 +131,7 @@ describe("storage/migrator", () => {
   it("treats embedding retry lease migration as satisfied when columns already exist", () => {
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       db.exec(`
         CREATE TABLE schema_migrations (
@@ -193,12 +193,12 @@ describe("storage/migrator", () => {
     // treats NULL as 'private' via COALESCE).
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       runMigrations(db);
       db.exec(`
         INSERT INTO sessions (id, agent, started_at, last_seen_at)
-        VALUES ('session-1', 'openclaw', 1, 1);
+        VALUES ('session-1', 'host_bridge', 1, 1);
         INSERT INTO episodes (id, session_id, started_at)
         VALUES ('episode-1', 'session-1', 1);
       `);
@@ -244,7 +244,7 @@ describe("storage/migrator", () => {
     // and preserve those historical bookkeeping rows verbatim.
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       // Simulate a database previously migrated by the other release trains.
       db.exec(`
@@ -324,7 +324,7 @@ describe("storage/migrator", () => {
     // behaviour -- the foreign record wins and the file is skipped untouched.
     const { dbPath, cleanup } = tmpDb();
     cleanups.push(cleanup);
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       db.exec(`
         CREATE TABLE schema_migrations (

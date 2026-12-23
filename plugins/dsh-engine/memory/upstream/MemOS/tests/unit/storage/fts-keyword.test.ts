@@ -35,7 +35,7 @@ describe("storage/keyword channels — traces", () => {
     const eid = `e_${opts.id}`;
     repos.sessions.upsert({
       id: sid,
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: 0,
       lastSeenAt: 0,
       meta: {},

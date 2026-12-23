@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
 const SCRIPT = path.join(REPO_ROOT, "install.ps1");
 
-function extractOpenClawConfigPatch(script: string): string {
+function extractHostBridgeConfigPatch(script: string): string {
   const match = script.match(/\$NodeScript = @"\r?\n([\s\S]*?)\r?\n"@\r?\n/);
-  if (!match?.[1]) throw new Error("OpenClaw config patch script not found");
+  if (!match?.[1]) throw new Error("HostBridge config patch script not found");
   return match[1];
 }
 
@@ -22,38 +22,38 @@ function extractFunction(script: string, name: string, nextName: string): string
 }
 
 describe("install.ps1 — gateway recovery", () => {
-  it("restarts OpenClaw from finally when installation fails after stop", () => {
+  it("restarts HostBridge from finally when installation fails after stop", () => {
     const script = readFileSync(SCRIPT, "utf8");
-    const installOpenClaw = extractFunction(
+    const installHostBridge = extractFunction(
       script,
-      "Install-OpenClaw",
+      "Install-HostBridge",
       "Install-Hermes",
     );
 
-    expect(installOpenClaw).toMatch(
-      /Invoke-OpenClawGatewayChecked\s+-Action\s+"stop"[\s\S]*\$GatewayRecoveryState\s*=\s*"needs_recovery"/,
+    expect(installHostBridge).toMatch(
+      /Invoke-HostBridgeGatewayChecked\s+-Action\s+"stop"[\s\S]*\$GatewayRecoveryState\s*=\s*"needs_recovery"/,
     );
-    expect(installOpenClaw).toMatch(
-      /finally\s*\{[\s\S]*\$GatewayRecoveryState\s+-eq\s+"needs_recovery"[\s\S]*Invoke-OpenClawGatewayChecked\s+-Action\s+"start"/,
+    expect(installHostBridge).toMatch(
+      /finally\s*\{[\s\S]*\$GatewayRecoveryState\s+-eq\s+"needs_recovery"[\s\S]*Invoke-HostBridgeGatewayChecked\s+-Action\s+"start"/,
     );
   });
 
   it("checks native gateway failures and does not retry a failed final start", () => {
     const script = readFileSync(SCRIPT, "utf8");
-    const installOpenClaw = extractFunction(
+    const installHostBridge = extractFunction(
       script,
-      "Install-OpenClaw",
+      "Install-HostBridge",
       "Install-Hermes",
     );
     const invokeGateway = extractFunction(
       script,
-      "Invoke-OpenClawGatewayChecked",
+      "Invoke-HostBridgeGatewayChecked",
       "Test-BetterSqlite3",
     );
 
     expect(invokeGateway).toContain("$ExitCode = $LASTEXITCODE");
     expect(invokeGateway).toMatch(/if \(\$ExitCode -ne 0\)[\s\S]*throw/);
-    expect(installOpenClaw).toMatch(
+    expect(installHostBridge).toMatch(
       /catch\s*\{[\s\S]*\$GatewayRecoveryState\s*=\s*"final_failed"[\s\S]*throw/,
     );
   });
@@ -67,7 +67,7 @@ describe("install.ps1 — gateway recovery", () => {
   });
 });
 
-describe("install.ps1 — OpenClaw config patch", () => {
+describe("install.ps1 — HostBridge config patch", () => {
   it("preserves existing hook settings and enables conversation access", () => {
     const script = readFileSync(SCRIPT, "utf8");
 
@@ -84,9 +84,9 @@ describe("install.ps1 — OpenClaw config patch", () => {
     );
   });
 
-  it("keeps unrelated existing hook fields when patching openclaw.json", () => {
+  it("keeps unrelated existing hook fields when patching host_bridge.json", () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "memos-install-ps1-"));
-    const configPath = path.join(tempDir, "openclaw.json");
+    const configPath = path.join(tempDir, "host_bridge.json");
     writeFileSync(
       configPath,
       JSON.stringify({
@@ -103,7 +103,7 @@ describe("install.ps1 — OpenClaw config patch", () => {
     try {
       const result = spawnSync(
         process.execPath,
-        ["-e", extractOpenClawConfigPatch(readFileSync(SCRIPT, "utf8"))],
+        ["-e", extractHostBridgeConfigPatch(readFileSync(SCRIPT, "utf8"))],
         {
           encoding: "utf8",
           env: {
@@ -114,7 +114,7 @@ describe("install.ps1 — OpenClaw config patch", () => {
             SOURCE_KIND: "path",
             SOURCE_SPEC: "local.tgz",
             PLUGIN_VERSION: "test-version",
-            LEGACY_JSON: "memos-local-openclaw-plugin",
+            LEGACY_JSON: "memos-local-host-bridge-plugin",
           },
         },
       );
@@ -138,14 +138,14 @@ describe("install.ps1 — OpenClaw config patch", () => {
 
   it("removes only MemOS legacy install records and preserves unrelated old-version records", () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "memos-install-ps1-"));
-    const configPath = path.join(tempDir, "openclaw.json");
+    const configPath = path.join(tempDir, "host_bridge.json");
     writeFileSync(
       configPath,
       JSON.stringify({
         plugins: {
           installs: {
             "memos-local-plugin": { source: "path", installPath: "old-memos" },
-            "memos-local-openclaw-plugin": {
+            "memos-local-host-bridge-plugin": {
               source: "path",
               installPath: "legacy-memos",
             },
@@ -158,7 +158,7 @@ describe("install.ps1 — OpenClaw config patch", () => {
     try {
       const result = spawnSync(
         process.execPath,
-        ["-e", extractOpenClawConfigPatch(readFileSync(SCRIPT, "utf8"))],
+        ["-e", extractHostBridgeConfigPatch(readFileSync(SCRIPT, "utf8"))],
         {
           encoding: "utf8",
           env: {
@@ -169,7 +169,7 @@ describe("install.ps1 — OpenClaw config patch", () => {
             SOURCE_KIND: "path",
             SOURCE_SPEC: "local.tgz",
             PLUGIN_VERSION: "test-version",
-            LEGACY_JSON: "memos-local-openclaw-plugin",
+            LEGACY_JSON: "memos-local-host-bridge-plugin",
           },
         },
       );

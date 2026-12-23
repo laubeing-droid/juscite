@@ -1,9 +1,9 @@
 /**
- * OpenClaw plugin entry point — Reflect2Evolve core.
+ * HostBridge plugin entry point — Reflect2Evolve core.
  *
  * Minimal responsibilities (V7 §0.2 + §2.6):
  *   1. Bootstrap `MemoryCore` (storage, migrations, providers, pipeline)
- *      against the resolved home (`~/.openclaw/memos-plugin/` by default).
+ *      against the resolved home (`~/.host-bridge/memos-plugin/` by default).
  *   2. Register the memory capability (prompt prelude).
  *   3. Register memory tools (factory form with trusted plugin context).
  *   4. Wire every algorithm-relevant hook through the bridge:
@@ -18,10 +18,10 @@
  * The plugin owns *no* business logic — everything lives in `core/*`.
  *
  * Host-compatibility contract:
- *   - Tested against OpenClaw SDK `api` shape from
- *     `openclaw/src/plugins/types.ts::OpenClawPluginApi` and hook map from
- *     `openclaw/src/plugins/hook-types.ts::PluginHookHandlerMap`.
- *   - We import **types only** from `./openclaw-api.ts`; the real SDK is
+ *   - Tested against HostBridge SDK `api` shape from
+ *     `host-bridge/src/plugins/types.ts::HostBridgePluginApi` and hook map from
+ *     `host-bridge/src/plugins/hook-types.ts::PluginHookHandlerMap`.
+ *   - We import **types only** from `./host-bridge-api.ts`; the real SDK is
  *     injected by the host at load time.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -29,22 +29,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  createOpenClawBridge,
-  createOpenClawInboundTextStore,
+  createHostBridgeBridge,
+  createHostBridgeInboundTextStore,
   type BridgeHandle,
-  type OpenClawInboundTextStore,
+  type HostBridgeInboundTextStore,
 } from "./bridge.js";
 import {
-  acquireOpenClawRuntimeLock,
-  DuplicateOpenClawRuntimeError,
-  type OpenClawRuntimeLockHandle,
+  acquireHostBridgeRuntimeLock,
+  DuplicateHostBridgeRuntimeError,
+  type HostBridgeRuntimeLockHandle,
 } from "./runtime-lock.js";
-import { registerOpenClawTools } from "./tools.js";
+import { registerHostBridgeTools } from "./tools.js";
 import type {
   DefinedPluginEntry,
   DefinePluginEntryOptions,
-  OpenClawPluginApi,
-} from "./openclaw-api.js";
+  HostBridgePluginApi,
+} from "./host-bridge-api.js";
 
 import { bootstrapMemoryCoreFull } from "../../core/pipeline/index.js";
 import { resolveHome } from "../../core/config/index.js";
@@ -62,7 +62,7 @@ export const PLUGIN_VERSION = readPluginPackageVersion();
 function readPluginPackageVersion(): string {
   try {
     const thisFile = fileURLToPath(import.meta.url);
-    const adapterDir = path.dirname(thisFile); // .../adapters/openclaw or .../dist/adapters/openclaw
+    const adapterDir = path.dirname(thisFile); // .../adapters/host-bridge or .../dist/adapters/host-bridge
     const candidates = [
       path.resolve(adapterDir, "..", "..", "..", "package.json"),
       path.resolve(adapterDir, "..", "..", "package.json"),
@@ -86,7 +86,7 @@ interface PluginRuntime {
   core: MemoryCore;
   bridge: BridgeHandle;
   /**
-   * The viewer HTTP server. OpenClaw must own this port; if binding
+   * The viewer HTTP server. HostBridge must own this port; if binding
    * fails we abort bootstrap instead of running a second headless
    * runtime that would still register hooks and write memory.
    */
@@ -97,15 +97,15 @@ interface PluginRuntime {
 /**
  * Locate the plugin source root (the directory holding `package.json`,
  * `bridge.cts`, etc.). Two layouts to support: built tarball
- * (`<plugin>/dist/adapters/openclaw`) and source/tests
- * (`<plugin>/adapters/openclaw`). Returned path is the one used by
+ * (`<plugin>/dist/adapters/host-bridge`) and source/tests
+ * (`<plugin>/adapters/host-bridge`). Returned path is the one used by
  * `Telemetry` to find `telemetry.credentials.json` (CI writes it
  * here pre-publish via `scripts/generate-telemetry-credentials.cjs`).
  */
 function resolvePluginRoot(): string | undefined {
   try {
     const thisFile = fileURLToPath(import.meta.url);
-    const adapterDir = path.dirname(thisFile); // .../adapters/openclaw
+    const adapterDir = path.dirname(thisFile); // .../adapters/host-bridge
     const candidates = [
       path.resolve(adapterDir, "..", "..", ".."),
       path.resolve(adapterDir, "..", ".."),
@@ -124,7 +124,7 @@ function resolveViewerStaticRoot(): string | undefined {
   // from `<plugin>/adapters`. The viewer bundle remains at `viewer/dist`.
   try {
     const thisFile = fileURLToPath(import.meta.url);
-    const adapterDir = path.dirname(thisFile); // .../adapters/openclaw
+    const adapterDir = path.dirname(thisFile); // .../adapters/host-bridge
     const candidates = [
       path.resolve(adapterDir, "..", "..", "..", "viewer", "dist"),
       path.resolve(adapterDir, "..", "..", "viewer", "dist"),
@@ -135,14 +135,14 @@ function resolveViewerStaticRoot(): string | undefined {
   }
 }
 
-const OPENCLAW_VIEWER_PORT = 18799;
+const HOST_BRIDGE_VIEWER_PORT = 18799;
 
 async function createRuntime(
-  api: OpenClawPluginApi,
-  runtimeLock: OpenClawRuntimeLockHandle,
-  inboundUserText: OpenClawInboundTextStore,
+  api: HostBridgePluginApi,
+  runtimeLock: HostBridgeRuntimeLockHandle,
+  inboundUserText: HostBridgeInboundTextStore,
 ): Promise<PluginRuntime> {
-  const log = rootLogger.child({ channel: "adapters.openclaw" });
+  const log = rootLogger.child({ channel: "adapters.host-bridge" });
   log.info("plugin.bootstrap", { version: PLUGIN_VERSION });
 
   let core: MemoryCore | null = null;
@@ -152,19 +152,19 @@ async function createRuntime(
     // Bootstrap core — returns `{ core, home, config }` so we know which
     // viewer port to bind.
     const boot = await bootstrapMemoryCoreFull({
-      agent: "openclaw",
-      namespace: { agentKind: "openclaw", profileId: "main" },
+      agent: "host_bridge",
+      namespace: { agentKind: "host_bridge", profileId: "main" },
       pkgVersion: PLUGIN_VERSION,
     });
     core = boot.core;
     const { config, home } = boot;
     await core.init();
 
-    // Anonymous ARMS telemetry. Mirrors `bridge.cts`'s setup so OpenClaw
+    // Anonymous ARMS telemetry. Mirrors `bridge.cts`'s setup so HostBridge
     // emits the same `plugin_started` / `daily_active` / `memos_search`
     // / `memory_ingested` / `feedback_submitted` / `viewer_opened`
     // events under the same `memos_local_hermes_v2` group as Hermes.
-    // Without this every OpenClaw user was invisible in ARMS — only the
+    // Without this every HostBridge user was invisible in ARMS — only the
     // hermes-side `bridge.cts` was emitting events.
     //
     // Order matters:
@@ -187,16 +187,16 @@ async function createRuntime(
     (
       core as { bindTelemetry?: (t: InstanceType<typeof Telemetry>) => void }
     ).bindTelemetry?.(telemetry);
-    telemetry.trackPluginStarted("openclaw");
+    telemetry.trackPluginStarted("host_bridge");
 
-    const bridge = createOpenClawBridge({
-      agent: "openclaw",
+    const bridge = createHostBridgeBridge({
+      agent: "host_bridge",
       core,
       log: api.logger,
       inboundUserText,
     });
 
-    // OpenClaw's viewer port is fixed at :18799 (hermes uses :18800).
+    // HostBridge's viewer port is fixed at :18799 (hermes uses :18800).
     // We ignore `config.viewer.port` for the same reason `bridge.cts`
     // does: old config.yaml files baked in the legacy single-port
     // :18799 used by both agents, and we don't want hermes to collide
@@ -210,10 +210,10 @@ async function createRuntime(
           telemetry,
         },
         {
-          port: OPENCLAW_VIEWER_PORT,
+          port: HOST_BRIDGE_VIEWER_PORT,
           host: config.viewer.bindHost,
           staticRoot: resolveViewerStaticRoot(),
-          agent: "openclaw",
+          agent: "host_bridge",
         },
       );
       api.logger.info(`memos-local: viewer live at ${viewer.url}`);
@@ -221,8 +221,8 @@ async function createRuntime(
       const e = err as NodeJS.ErrnoException;
       if (e?.code === "EADDRINUSE") {
         api.logger.error(
-          `memos-local: viewer port :${OPENCLAW_VIEWER_PORT} is already in use — ` +
-            `refusing duplicate/headless OpenClaw runtime.`,
+          `memos-local: viewer port :${HOST_BRIDGE_VIEWER_PORT} is already in use — ` +
+            `refusing duplicate/headless HostBridge runtime.`,
         );
       } else {
         api.logger.error("memos-local: viewer failed to start", {
@@ -286,15 +286,15 @@ async function closeViewerAfterFailedBootstrap(
 // ─── Registration ──────────────────────────────────────────────────────────
 
 /**
- * Detect if running in diagnostic mode (e.g., `openclaw doctor`).
+ * Detect if running in diagnostic mode (e.g., `host_bridge doctor`).
  *
  * Diagnostic processes should skip runtime lock acquisition to avoid
- * false positive DuplicateOpenClawRuntimeError when the gateway is running.
+ * false positive DuplicateHostBridgeRuntimeError when the gateway is running.
  */
 function isDiagnosticMode(): boolean {
-  // Check for OPENCLAW_DIAGNOSTIC_MODE environment variable
-  if (process.env.OPENCLAW_DIAGNOSTIC_MODE === "1" ||
-      process.env.OPENCLAW_DIAGNOSTIC_MODE === "true") {
+  // Check for HOST_BRIDGE_DIAGNOSTIC_MODE environment variable
+  if (process.env.HOST_BRIDGE_DIAGNOSTIC_MODE === "1" ||
+      process.env.HOST_BRIDGE_DIAGNOSTIC_MODE === "true") {
     return true;
   }
 
@@ -311,9 +311,9 @@ function isDiagnosticMode(): boolean {
 }
 
 function registerRuntimeBindings(
-  api: OpenClawPluginApi,
+  api: HostBridgePluginApi,
   ensureRuntime: () => Promise<PluginRuntime | null>,
-  inboundUserText: ReturnType<typeof createOpenClawInboundTextStore>,
+  inboundUserText: ReturnType<typeof createHostBridgeInboundTextStore>,
   currentRuntime: () => PluginRuntime | null,
 ): void {
   // 1. Memory capability (prompt prelude) — register synchronously so the
@@ -372,7 +372,7 @@ function registerRuntimeBindings(
    * Helper for **void / fire-and-forget** hooks: dispatch `fn` against the
    * runtime as soon as bootstrap finishes (already finished → next tick).
    * Errors are logged at WARN and swallowed — they must not surface to
-   * OpenClaw's hook runner because the listener itself has already
+   * HostBridge's hook runner because the listener itself has already
    * returned synchronously.
    *
    * `label` is used solely for log context so a misbehaving hook is
@@ -393,18 +393,18 @@ function registerRuntimeBindings(
     }
   };
 
-  registerOpenClawTools(api, {
-    agent: "openclaw",
+  registerHostBridgeTools(api, {
+    agent: "host_bridge",
     getCore: async () => (await ensureRuntime())?.core ?? null,
     log: api.logger,
   });
 
   // 3. Hooks — every handler matches the upstream `PluginHookHandlerMap`
-  //    signature so OpenClaw's type-check passes in a monorepo install.
+  //    signature so HostBridge's type-check passes in a monorepo install.
   //
   // Two upstream constraints govern the registration style here:
   //   (a) `tool_result_persist` is a **value-returning sync hook**.
-  //       OpenClaw's hook runner inspects the return value with
+  //       HostBridge's hook runner inspects the return value with
   //       `isPromiseLike(ret)` and ignores it when the handler returns a
   //       Promise — so declaring this listener `async` silently disables
   //       the "append memos_search hint after repeated tool failures"
@@ -414,7 +414,7 @@ function registerRuntimeBindings(
   //       the legacy adapter — runtime not ready means no hint to
   //       inject).
   //   (b) `agent_end` (and the other void hooks below) are run by
-  //       OpenClaw with a **hard-coded 30 s timeout**
+  //       HostBridge with a **hard-coded 30 s timeout**
   //       (`DEFAULT_VOID_HOOK_TIMEOUT_MS_BY_HOOK.agent_end = 30_000`).
   //       memos's onTurnEnd chain writes SQLite traces + runs L2
   //       induction + reflection + reward (LLM-bound), which under I/O
@@ -427,12 +427,12 @@ function registerRuntimeBindings(
   //       fire-and-forget does not lose data on a clean shutdown.
   //
   // `before_prompt_build` stays async-await because it MUST return the
-  // `prependContext` for OpenClaw to inject — it is a value-returning
-  // hook, not a void hook, and OpenClaw is willing to await its result
+  // `prependContext` for HostBridge to inject — it is a value-returning
+  // hook, not a void hook, and HostBridge is willing to await its result
   // (the timeout is laxer than `agent_end`'s 30 s budget).
   api.on("message_received", (event, ctx) => {
     // Synchronous and intentionally independent of runtime readiness.
-    // `event.content` is OpenClaw's BodyForCommands/RawBody value, while
+    // `event.content` is HostBridge's BodyForCommands/RawBody value, while
     // before_prompt_build.prompt and agent_end.messages are model-facing
     // and may contain IM-specific sender/message-id decoration.
     inboundUserText.remember(event, ctx);
@@ -445,7 +445,7 @@ function registerRuntimeBindings(
   });
 
   api.on("agent_end", (event, ctx) => {
-    // Fire-and-forget. Returning synchronously lets OpenClaw's 30s
+    // Fire-and-forget. Returning synchronously lets HostBridge's 30s
     // void-hook budget tick down only on its own bookkeeping; memos
     // continues writing the trace + running the reflect/reward chain
     // in the background.
@@ -456,7 +456,7 @@ function registerRuntimeBindings(
     // `handleBeforeToolCall` is sync and cheap (Map.set + timestamp);
     // we still gate on runtime presence by deferring to ensureRuntime
     // when bootstrap is in flight. The fire-and-forget wrapper keeps
-    // the listener void-shaped for OpenClaw.
+    // the listener void-shaped for HostBridge.
     void runWhenReady((r) => {
       r.bridge.handleBeforeToolCall(event, ctx);
     }, "before_tool_call");
@@ -467,7 +467,7 @@ function registerRuntimeBindings(
   });
 
   // tool_result_persist is value-returning AND synchronous on
-  // OpenClaw's side — do NOT make this async. Bridge handler is
+  // HostBridge's side — do NOT make this async. Bridge handler is
   // already sync, so we can invoke it directly when the runtime is
   // ready and return undefined otherwise.
   api.on("tool_result_persist", (event, ctx) => {
@@ -496,25 +496,25 @@ function registerRuntimeBindings(
 
 }
 
-// OpenClaw may build a separate tool registry in the same process. That
+// HostBridge may build a separate tool registry in the same process. That
 // registry borrows the full registration's core and never owns its lifecycle.
 interface SharedRuntime {
   ensureRuntime: () => Promise<PluginRuntime | null>;
-  registerBindings: (api: OpenClawPluginApi) => void;
+  registerBindings: (api: HostBridgePluginApi) => void;
 }
 // Host registries can reload the module. Keep ownership process-wide while
 // retaining the filesystem lock against genuinely separate gateway processes.
-const runtimeKey = Symbol.for("memos.openclaw.activeRuntimes.v1");
+const runtimeKey = Symbol.for("memos.host-bridge.activeRuntimes.v1");
 const processState = globalThis as typeof globalThis & {
   [runtimeKey]?: Map<string, SharedRuntime>;
 };
 const activeRuntimes = processState[runtimeKey] ??= new Map<string, SharedRuntime>();
 
-function register(api: OpenClawPluginApi): void {
-  const home = resolveHome("openclaw");
+function register(api: HostBridgePluginApi): void {
+  const home = resolveHome("host_bridge");
   if (api.registrationMode === "tool-discovery") {
-    registerOpenClawTools(api, {
-      agent: "openclaw",
+    registerHostBridgeTools(api, {
+      agent: "host_bridge",
       getCore: async () => (await activeRuntimes.get(home.root)?.ensureRuntime())?.core ?? null,
       log: api.logger,
     });
@@ -528,13 +528,13 @@ function register(api: OpenClawPluginApi): void {
   }
   const diagnosticMode = isDiagnosticMode();
 
-  let runtimeLock: OpenClawRuntimeLockHandle;
+  let runtimeLock: HostBridgeRuntimeLockHandle;
   try {
-    runtimeLock = acquireOpenClawRuntimeLock({
+    runtimeLock = acquireHostBridgeRuntimeLock({
       home,
       pluginId: PLUGIN_ID,
       version: PLUGIN_VERSION,
-      viewerPort: OPENCLAW_VIEWER_PORT,
+      viewerPort: HOST_BRIDGE_VIEWER_PORT,
       skipLock: diagnosticMode,
     });
 
@@ -542,20 +542,20 @@ function register(api: OpenClawPluginApi): void {
       api.logger.info("memos-local: running in diagnostic mode (lock acquisition skipped)");
     }
   } catch (err) {
-    const duplicate = err instanceof DuplicateOpenClawRuntimeError;
-    api.logger.error("memos-local: duplicate OpenClaw runtime blocked", {
+    const duplicate = err instanceof DuplicateHostBridgeRuntimeError;
+    api.logger.error("memos-local: duplicate HostBridge runtime blocked", {
       err: err instanceof Error ? err.message : String(err),
       code: duplicate ? err.code : (err as { code?: unknown }).code,
     });
     throw err;
   }
 
-  // OpenClaw publishes its clean, command-facing inbound body before
+  // HostBridge publishes its clean, command-facing inbound body before
   // prompt construction. Keep this store independent of core bootstrap
   // so early messages are not lost while SQLite/providers initialize.
-  const inboundUserText = createOpenClawInboundTextStore();
+  const inboundUserText = createHostBridgeInboundTextStore();
 
-  // 2. Kick off core bootstrap. OpenClaw only accepts tool / hook
+  // 2. Kick off core bootstrap. HostBridge only accepts tool / hook
   //    registration during the synchronous `register(api)` window, so
   //    tools register a shell now and wait for runtime inside execute().
   let runtime: PluginRuntime | null = null;
@@ -568,7 +568,7 @@ function register(api: OpenClawPluginApi): void {
     .catch((err) => {
       if (activeRuntimes.get(home.root) === sharedRuntime) activeRuntimes.delete(home.root);
       bootstrapError = err instanceof Error ? err : new Error(String(err));
-      const duplicate = err instanceof DuplicateOpenClawRuntimeError;
+      const duplicate = err instanceof DuplicateHostBridgeRuntimeError;
       api.logger.error("memos-local: bootstrap failed", {
         err: bootstrapError.message,
         code: duplicate ? err.code : (err as { code?: unknown }).code,
@@ -591,7 +591,7 @@ function register(api: OpenClawPluginApi): void {
 
   // 4. Service — lets the host flush + wait for ready and shut us down.
   //
-  // OpenClaw's current loader (≥ 2026.4) keys the service registry by
+  // HostBridge's current loader (≥ 2026.4) keys the service registry by
   // `service.id` and calls `id.trim()` unconditionally. A missing `id`
   // field is the classic "TypeError: Cannot read properties of
   // undefined (reading 'trim')" reported as
@@ -616,9 +616,9 @@ function register(api: OpenClawPluginApi): void {
 // ─── Default export consumed by the host ──────────────────────────────────
 
 /**
- * Module shape mirrors `openclaw/src/plugin-sdk/plugin-entry.ts::
- * DefinedPluginEntry`. When built into the OpenClaw monorepo the host
- * calls `module.default.register(api)` with a real `OpenClawPluginApi`.
+ * Module shape mirrors `host-bridge/src/plugin-sdk/plugin-entry.ts::
+ * DefinedPluginEntry`. When built into the HostBridge monorepo the host
+ * calls `module.default.register(api)` with a real `HostBridgePluginApi`.
  */
 const plugin: DefinedPluginEntry = {
   id: PLUGIN_ID,
@@ -632,7 +632,7 @@ const plugin: DefinedPluginEntry = {
 export default plugin;
 
 /** Re-export the plain factory for tests / custom hosts. */
-export function defineMemosLocalOpenClawPlugin(
+export function defineMemosLocalHostBridgePlugin(
   overrides?: Partial<DefinePluginEntryOptions>,
 ): DefinedPluginEntry {
   return {

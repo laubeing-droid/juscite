@@ -32,7 +32,7 @@ so only your user can read it.
 
 ## Multiple agents on the same machine
 
-Each agent has its own home directory (e.g. `~/.openclaw/memos-plugin/` and
+Each agent has its own home directory (e.g. `~/.host-bridge/memos-plugin/` and
 `~/.hermes/memos-plugin/`). They never share data unless you explicitly
 configure team sharing in `config.yaml`'s `hub:` section.
 

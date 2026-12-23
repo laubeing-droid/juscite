@@ -2,7 +2,7 @@
 
 ## Problem
 
-A single machine can run both OpenClaw and Hermes plugins side by side.
+A single machine can run both HostBridge and Hermes plugins side by side.
 Each plugin instance:
 
 - Has its **own** storage directory under `~/.<agent>/memos-plugin/`.
@@ -18,11 +18,11 @@ Each agent runs its own viewer on its own well-known port:
 
 | Agent     | Viewer URL                  |
 | --------- | --------------------------- |
-| openclaw  | `http://127.0.0.1:18799`    |
+| host_bridge  | `http://127.0.0.1:18799`    |
 | hermes    | `http://127.0.0.1:18800`    |
 
 The ports are **fixed** in the templates that ship with the installer
-(`templates/config.openclaw.yaml`, `templates/config.hermes.yaml`)
+(`templates/config.host-bridge.yaml`, `templates/config.hermes.yaml`)
 and cannot be changed via `install.sh` (no `--port` flag). Users who
 truly need a different port can edit `~/.<agent>/memos-plugin/config.yaml`
 and restart that agent — but they take responsibility for the port
@@ -38,7 +38,7 @@ single `:18799`:
 - A `HubPromoter` polled every 5 s so the loser could take over when
   the hub exited.
 - A read-only `peer-core` opened the peer's SQLite (WAL) so
-  `/openclaw/*` and `/hermes/*` both rendered live data from one
+  `/host-bridge/*` and `/hermes/*` both rendered live data from one
   process.
 
 This worked, but it produced a steady stream of subtle bugs:
@@ -66,18 +66,18 @@ boring, but boring is the goal.
 ### URL layout
 
 ```
-http://127.0.0.1:18799/         → openclaw viewer SPA
+http://127.0.0.1:18799/         → host_bridge viewer SPA
 http://127.0.0.1:18800/         → hermes viewer SPA
 ```
 
-Both servers also accept the legacy prefixed forms (`/openclaw/...`,
+Both servers also accept the legacy prefixed forms (`/host-bridge/...`,
 `/hermes/...`) and respond with a 302 to the right port — so existing
 bookmarks from the previous design keep working.
 
 ### No picker page
 
 The root path on either viewer goes **straight to that agent's SPA**.
-There is no "choose an agent" landing page — :18799 is openclaw,
+There is no "choose an agent" landing page — :18799 is host_bridge,
 :18800 is hermes, period. Each port is a self-contained app.
 
 ### Header switcher (the only cross-port surface)

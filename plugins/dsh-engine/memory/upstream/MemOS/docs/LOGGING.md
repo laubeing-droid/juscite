@@ -84,7 +84,7 @@ The full canonical list lives in `core/logger/channels.ts`. Quick reference:
 | `llm`, `llm.*`      | `core/llm/`     |
 | `server`, `server.*` (incl. `server.migrate`) | `server/`     |
 | `bridge`, `bridge.*` | `bridge/`     |
-| `adapter.openclaw`  | `adapters/openclaw/` |
+| `adapter.host-bridge`  | `adapters/host-bridge/` |
 | `adapter.hermes`    | `adapters/hermes/` (Python forwards through bridge) |
 | `system.*`          | startup/shutdown/self-check |
 

@@ -1,7 +1,7 @@
 # `core/memory/l2` — Algorithms
 
 Maps V7 L2 prose to concrete code. Section / equation references cite
-`apps/memos-local-openclaw/算法设计_Reflect2Skill_V7_核心详解.md`.
+`apps/memos-local-host-bridge/算法设计_Reflect2Skill_V7_核心详解.md`.
 
 ## 1 Pattern signature — §2.4.1 "跨任务 L2 诱导"
 

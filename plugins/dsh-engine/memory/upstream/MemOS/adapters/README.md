@@ -2,7 +2,7 @@
 
 The `core/` package implements the Reflect2Evolve V7 algorithm as a
 single agent-agnostic library. Adapters translate between a specific
-agent host (OpenClaw, Hermes, DeepSeek Harness, potentially others) and the
+agent host (HostBridge, Hermes, DeepSeek Harness, potentially others) and the
 public `MemoryCore` facade defined in `agent-contract/memory-core.ts`.
 
 Each adapter owns:
@@ -22,10 +22,10 @@ Each adapter owns:
 ```
 adapters/
 ├── README.md                 # ← you are here
-├── openclaw/                 # OpenClaw plugin (TypeScript, in-process)
+├── host-bridge/                 # HostBridge plugin (TypeScript, in-process)
 │   ├── README.md
-│   ├── openclaw-api.ts       # locally re-declared OpenClaw SDK types
-│   ├── bridge.ts             # OpenClaw events ↔ MemoryCore DTOs
+│   ├── host-bridge-api.ts       # locally re-declared HostBridge SDK types
+│   ├── bridge.ts             # HostBridge events ↔ MemoryCore DTOs
 │   ├── tools.ts              # memos_search, memos_get, … tool registrations
 │   └── index.ts              # register(api) — plugin entry point
 ├── deepseek-harness/          # DSH bundle (TypeScript, in-process Cordis)
@@ -52,12 +52,12 @@ Adapters speak to `MemoryCore` in one of two ways:
 
 ```
 ┌──────────────────────┐   direct call   ┌──────────────────────┐
-│ OpenClaw / DSH plugin│ ──────────────▶ │  MemoryCore          │
+│ HostBridge / DSH plugin│ ──────────────▶ │  MemoryCore          │
 │ (in-process adapters)│                 │  (core/pipeline)     │
 └──────────────────────┘                 └──────────────────────┘
 ```
 
-The OpenClaw and DeepSeek Harness adapters run inside their host Node process,
+The HostBridge and DeepSeek Harness adapters run inside their host Node process,
 so they import `MemoryCore` directly. DSH discovers its adapter through the
 package's `dsh.bundle.patch`; its MemOS auxiliary model calls use DSH's public
 LLM service without copying host credentials. When enabled, the DSH adapter
@@ -95,7 +95,7 @@ pipes using line-delimited JSON-RPC 2.0 messages.
 
 ## See also
 
-- [`adapters/openclaw/README.md`](./openclaw/README.md)
+- [`adapters/host-bridge/README.md`](./host-bridge/README.md)
 - [`adapters/deepseek-harness/README.md`](./deepseek-harness/README.md)
 - [`adapters/hermes/README.md`](./hermes/README.md)
 - [`ALGORITHMS.md`](./ALGORITHMS.md) — invariants enforced by the adapter layer

@@ -202,8 +202,8 @@ export function Header() {
               src={
                 h.agent === "hermes"
                   ? "hermes-logo.svg"
-                  : h.agent === "openclaw"
-                    ? "openclaw-logo.svg"
+                  : h.agent === "host_bridge"
+                    ? "host_bridge-logo.svg"
                     : "memos-logo.svg"
               }
               alt={h.agent}

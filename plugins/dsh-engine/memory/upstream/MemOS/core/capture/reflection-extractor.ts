@@ -4,7 +4,7 @@
  *
  * The V7 spec defines a reflection as "the agent's own explanation of
  * why it made this decision". Hosts sometimes emit this inline:
- *   - An OpenClaw assistant block containing `### Reasoning:` or
+ *   - An HostBridge assistant block containing `### Reasoning:` or
  *     `I chose this because …`.
  *   - A Hermes `<reflection>…</reflection>` tag (legacy).
  *   - A Chinese-language agent producing "我这样做是因为…" or "思考过程：".

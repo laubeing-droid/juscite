@@ -1,8 +1,8 @@
 /*
  * Design tokens — MemOS Local Viewer.
  *
- * Palette ported from `memos-local-openclaw`'s v2 viewer (see
- * `apps/memos-local-openclaw/src/viewer/html-v2.ts` #14-60) so the
+ * Palette ported from `memos-local-host-bridge`'s v2 viewer (see
+ * `apps/memos-local-host-bridge/src/viewer/html-v2.ts` #14-60) so the
  * new viewer matches the look-and-feel users were already familiar
  * with: dark indigo-tinted slate background, vibrant status
  * accents, compact sidebar (220px) and topbar (48px). We keep the

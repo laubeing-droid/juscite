@@ -10,7 +10,7 @@
  *   - `follow_up` — same session, new sub-task (new episode).
  *   - `new_task`  — unrelated task (new session).
  *
- * Decision flow (improved from legacy `memos-local-openclaw` task-processor):
+ * Decision flow (improved from legacy `memos-local-host-bridge` task-processor):
  *
  *   1. No previous context available             → `new_task` @ 0.75.
  *   2. Time gap > 2h                             → `new_task` @ 0.9.

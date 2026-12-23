@@ -3,19 +3,19 @@
 > 用一个**真实的 Python 命令行项目**（`task-cli`：极简任务管理工具）测试 V7 算法的完整沉淀链路与三层检索：
 > **L1 记忆 → L2 经验归纳 → L3 环境认知 → Skill 结晶 / 升级 → 三层检索注入**。
 >
-> 本剧本不只是"演示算法层级"，而是**让你实际通过 OpenClaw 增量构建一个可运行的 Python 项目**，借由"自然的开发节奏"自动覆盖本地插件的所有能力，并在最后一轮明确**召回此前生成到本项目里的代码 / 测试 / 项目结构**——形成完整的"先生成、后召回到同一个项目"的闭环。
+> 本剧本不只是"演示算法层级"，而是**让你实际通过 HostBridge 增量构建一个可运行的 Python 项目**，借由"自然的开发节奏"自动覆盖本地插件的所有能力，并在最后一轮明确**召回此前生成到本项目里的代码 / 测试 / 项目结构**——形成完整的"先生成、后召回到同一个项目"的闭环。
 >
-> 全程使用 `openclaw agent` 命令行 + 浏览器打开 `http://127.0.0.1:18799`。
+> 全程使用 `host_bridge agent` 命令行 + 浏览器打开 `http://127.0.0.1:18799`。
 > 共 **9 轮交互 + 1 轮收官三层召回**，全程约 25 分钟。
 >
-> 阅读建议：先读 [`Reflect2Skill_算法设计核心.md`](./Reflect2Skill_算法设计核心.md) 0 节与 2.6 节，再读 [`DEMO_OpenClaw_Python_演示.md`](./DEMO_OpenClaw_Python_演示.md)，再读本文。
+> 阅读建议：先读 [`Reflect2Skill_算法设计核心.md`](./Reflect2Skill_算法设计核心.md) 0 节与 2.6 节，再读 [`DEMO_HostBridge_Python_演示.md`](./DEMO_HostBridge_Python_演示.md)，再读本文。
 >
 
 ---
 
 ## 0. 这个项目要做成什么样
 
-我们要让 OpenClaw 帮我们把 `task-cli` 项目从空目录开始，一步一步建起来：
+我们要让 HostBridge 帮我们把 `task-cli` 项目从空目录开始，一步一步建起来：
 
 ```
 task-cli/
@@ -51,37 +51,37 @@ task-cli/
 | `tests/test_*.py` | 都用 `pytest + tmp_path + fixture`，覆盖 ✅正常/❌路径不存在/❌格式错误 | 被测目标不同 | **L2 经验 #2** + **Skill 首次结晶 + 升级** |
 | `commands/*.py` | 都接 `argparse subparser`，调 storage，处理 user-friendly error | CLI 动词不同（add / list） | **L2 经验 #3** |
 
-**最终目标**：在 Round 10（收官轮），让 OpenClaw 给项目加一个**新格式 Parquet 存储**，并要求"按现有项目的结构、约定、风格做"。这一轮会**同时召回**前 9 轮沉淀进本地插件的：
+**最终目标**：在 Round 10（收官轮），让 HostBridge 给项目加一个**新格式 Parquet 存储**，并要求"按现有项目的结构、约定、风格做"。这一轮会**同时召回**前 9 轮沉淀进本地插件的：
 
 - **Tier 1 技能**：从 pytest 经验结晶出的 skill
 - **Tier 2 记忆**：之前写过的 storage / pytest 代码片段
 - **Tier 3 环境认知**：项目目录结构、命名约定、约束
 
-并把它们注入到 prompt，由 OpenClaw 直接产出风格一致的代码——**这就是"生成→召回到同一个编程项目"的完整闭环**。
+并把它们注入到 prompt，由 HostBridge 直接产出风格一致的代码——**这就是"生成→召回到同一个编程项目"的完整闭环**。
 
 ---
 
 ## 1. 演示前准备
 
-### 1.1 工作目录（重要：必须在 OpenClaw 的 agent workspace 内）
+### 1.1 工作目录（重要：必须在 HostBridge 的 agent workspace 内）
 
-`openclaw agent` 子命令的工作目录绑定在它所属 agent 的 `workspace` 配置上（默认 `~/.openclaw/workspace/`），你的 demo 项目目录**必须放在这个 workspace 之内**，agent 才有写盘权限：
+`host_bridge agent` 子命令的工作目录绑定在它所属 agent 的 `workspace` 配置上（默认 `~/.host-bridge/workspace/`），你的 demo 项目目录**必须放在这个 workspace 之内**，agent 才有写盘权限：
 
 ```bash
-mkdir -p ~/.openclaw/workspace/task-cli
-ls -la ~/.openclaw/workspace/task-cli   # 应该是空目录
+mkdir -p ~/.host-bridge/workspace/task-cli
+ls -la ~/.host-bridge/workspace/task-cli   # 应该是空目录
 ```
 
-> 如果你已经把 OpenClaw 配成了别的 workspace（看 `~/.openclaw/openclaw.json` 里 `agents.defaults.workspace`），把上面路径换成 `<your-workspace>/task-cli` 即可。每一轮 query 都会在 message 里**显式写出绝对路径** `~/.openclaw/workspace/task-cli/`，这是 L3 环境认知能"沉淀出项目结构"的前提。
+> 如果你已经把 HostBridge 配成了别的 workspace（看 `~/.host-bridge/host-bridge.json` 里 `agents.defaults.workspace`），把上面路径换成 `<your-workspace>/task-cli` 即可。每一轮 query 都会在 message 里**显式写出绝对路径** `~/.host-bridge/workspace/task-cli/`，这是 L3 环境认知能"沉淀出项目结构"的前提。
 
-### 1.2 确认 OpenClaw 与插件
+### 1.2 确认 HostBridge 与插件
 
 ```bash
-# 确认 plugin 已加载（注意：openclaw plugins list 命令偶尔会卡 hub 同步，不必等它返回）
+# 确认 plugin 已加载（注意：host_bridge plugins list 命令偶尔会卡 hub 同步，不必等它返回）
 curl -s http://127.0.0.1:18799/api/v1/health | python3 -m json.tool
 
 # 应能看到：
-#   "agent": "openclaw"
+#   "agent": "host_bridge"
 #   "version": "2.0.0-beta.1"
 #   "llm.available": true
 #   "embedder.available": true
@@ -105,7 +105,7 @@ curl -s http://127.0.0.1:18799/api/v1/health | python3 -m json.tool
 > 2026-04 后，生产默认阈值已经下调到"普通用户 1 周内能看到首条 L3/Skill"的水平，所以**这一步对正常使用者来说不再必须**。
 > 但 demo 想在 9 轮里把所有层级跑出来，需要进一步压低 `minSupport / candidateTrials / minGain` 等阈值。
 
-参照 [`templates/config.demo.yaml`](../templates/config.demo.yaml) 把里面的 `algorithm.*` 块手动 merge 进 `~/.openclaw/memos-plugin/config.yaml`（**不会被 install.sh 自动安装**，需要你手动复制），然后 `openclaw gateway restart`。
+参照 [`templates/config.demo.yaml`](../templates/config.demo.yaml) 把里面的 `algorithm.*` 块手动 merge 进 `~/.host-bridge/memos-plugin/config.yaml`（**不会被 install.sh 自动安装**，需要你手动复制），然后 `host_bridge gateway restart`。
 
 > ⚠️ **字段名注意**：schema 字段是 **`candidateTrials`**，不是 `probationaryTrials`（早期 README 误写）；后者会被 schema 静默忽略，状态仍然按 default=3 走。
 
@@ -117,7 +117,7 @@ curl -s http://127.0.0.1:18799/api/v1/health | python3 -m json.tool
 # 取得 viewer session cookie（demo 模式下密码保护若已开启）
 SESS=$(python3 -c "
 import json,hmac,hashlib,base64,os
-s=json.load(open(os.path.expanduser('~/.openclaw/memos-plugin/.auth.json')))
+s=json.load(open(os.path.expanduser('~/.host-bridge/memos-plugin/.auth.json')))
 body=base64.urlsafe_b64encode(json.dumps({'iat':0,'exp':9999999999999}).encode()).decode().rstrip('=')
 mac=base64.urlsafe_b64encode(hmac.new(base64.b64decode(s['sessionSecret']), body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
 print(body+'.'+mac)
@@ -130,13 +130,13 @@ curl -s -b "memos_sess=$SESS" -X POST http://127.0.0.1:18799/api/v1/admin/clear-
 sleep 4
 
 # 主动重启 gateway 把 viewer 也带起来
-openclaw gateway restart 2>&1 | head -2
+host_bridge gateway restart 2>&1 | head -2
 sleep 12
 
 # 重铸 cookie（sessionSecret 在 admin clear 后会换新）
 SESS=$(python3 -c "
 import json,hmac,hashlib,base64,os
-s=json.load(open(os.path.expanduser('~/.openclaw/memos-plugin/.auth.json')))
+s=json.load(open(os.path.expanduser('~/.host-bridge/memos-plugin/.auth.json')))
 body=base64.urlsafe_b64encode(json.dumps({'iat':0,'exp':9999999999999}).encode()).decode().rstrip('=')
 mac=base64.urlsafe_b64encode(hmac.new(base64.b64decode(s['sessionSecret']), body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
 print(body+'.'+mac)
@@ -144,10 +144,10 @@ print(body+'.'+mac)
 echo "$SESS" > /tmp/memos_sess.txt
 
 # 重置工作目录
-rm -rf ~/.openclaw/workspace/task-cli && mkdir -p ~/.openclaw/workspace/task-cli
+rm -rf ~/.host-bridge/workspace/task-cli && mkdir -p ~/.host-bridge/workspace/task-cli
 
 # 验证一切归零
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db \
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db \
   "SELECT (SELECT COUNT(*) FROM traces)||'t '||(SELECT COUNT(*) FROM episodes)||'e '||(SELECT COUNT(*) FROM policies)||'p '||(SELECT COUNT(*) FROM world_model)||'w '||(SELECT COUNT(*) FROM skills)||'s';"
 # 期望：0t 0e 0p 0w 0s
 ```
@@ -158,7 +158,7 @@ sqlite3 ~/.openclaw/memos-plugin/data/memos.db \
 
 #### 1.6.1 全程使用同一个 `--session-id`
 
-**这是 demo 能跑通的关键。** OpenClaw 的 `relation-classifier` 只在「同 session 内 prev_user_text 存在」时才会比对前一轮跟当前轮的关系：
+**这是 demo 能跑通的关键。** HostBridge 的 `relation-classifier` 只在「同 session 内 prev_user_text 存在」时才会比对前一轮跟当前轮的关系：
 
 - ✅ 同 session-id + LLM 判 `new_task` → 正确关闭上一轮 episode → 触发 reward chain → V 回填 → L2/L3/Skill 才有食材
 - ❌ 每轮换 session-id（早期 demo 文档的写法） → 每轮都是 bootstrap、永远走不到 `new_task` 分支 → episode 永远停在 `open`、`r_task = NULL`、所有 V = 0、整个进化链路死掉
@@ -175,11 +175,11 @@ sqlite3 ~/.openclaw/memos-plugin/data/memos.db \
 "换个任务：<新一轮的具体诉求>"
 ```
 
-#### 1.6.3 OpenClaw 自身的 session 历史也要清
+#### 1.6.3 HostBridge 自身的 session 历史也要清
 
-清库时**只清了 plugin 数据库**，OpenClaw 主体仍然保留对 `task-cli-demo` 这个 session 的对话历史（在它自己的 storage 里）。如果你重新清库后又用同一 session-id，agent 会"记得"之前已经做过项目，给出"已存在，是否重建？"这种诡异回答。
+清库时**只清了 plugin 数据库**，HostBridge 主体仍然保留对 `task-cli-demo` 这个 session 的对话历史（在它自己的 storage 里）。如果你重新清库后又用同一 session-id，agent 会"记得"之前已经做过项目，给出"已存在，是否重建？"这种诡异回答。
 
-**做法**：每次重置后，**用一个新的 session-id**（比如 `task-cli-demo-v2` / `-v3`），保证 OpenClaw 自身 session 也是空白起步。本剧本下面所有命令使用 `task-cli-demo-v6`，你跑的时候自己改个新 suffix 即可。
+**做法**：每次重置后，**用一个新的 session-id**（比如 `task-cli-demo-v2` / `-v3`），保证 HostBridge 自身 session 也是空白起步。本剧本下面所有命令使用 `task-cli-demo-v6`，你跑的时候自己改个新 suffix 即可。
 
 #### 1.6.4 命令收尾纪律
 
@@ -191,15 +191,15 @@ sqlite3 ~/.openclaw/memos-plugin/data/memos.db \
 
 ## 2. 阶段 A — 数据层（3 轮，触发 L1 + L2 经验 #1 + Tier 2 召回）
 
-> 这一阶段我们让 OpenClaw 写**三种格式的存储后端**。三个任务"长得像但不一样"，这是跨任务 L2 归纳的标准触发条件。
+> 这一阶段我们让 HostBridge 写**三种格式的存储后端**。三个任务"长得像但不一样"，这是跨任务 L2 归纳的标准触发条件。
 
 ### Round 1 · JSON 存储（L1 起点 + 冷启动空召回）
 
 ```bash
 SESSION="task-cli-demo-v6"   # ← 全程用这个 session-id
 
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'在 ~/.openclaw/workspace/task-cli/ 这个全新空目录下从零搭一个 Python 任务管理 CLI 项目（task-cli），现有目录是空的。第一步：在 task-cli/task_cli/storage/json_store.py 里写一个 JSONStore 类，提供 load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None 两个方法。约束：(1) 所有方法带 docstring + 类型注解；(2) load 在文件不存在时抛 FileNotFoundError 并附中文提示；(3) JSON 解析失败时抛带行号的 ValueError；(4) 强制 UTF-8 编码；(5) save 用 indent=2、ensure_ascii=False。同时给出 task-cli/task_cli/core/models.py 里 Task dataclass 的最小定义（id: int, title: str, done: bool=False）。请实际把文件创建到磁盘上（包括必要的 __init__.py），并简要确认创建结果。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'在 ~/.host-bridge/workspace/task-cli/ 这个全新空目录下从零搭一个 Python 任务管理 CLI 项目（task-cli），现有目录是空的。第一步：在 task-cli/task_cli/storage/json_store.py 里写一个 JSONStore 类，提供 load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None 两个方法。约束：(1) 所有方法带 docstring + 类型注解；(2) load 在文件不存在时抛 FileNotFoundError 并附中文提示；(3) JSON 解析失败时抛带行号的 ValueError；(4) 强制 UTF-8 编码；(5) save 用 indent=2、ensure_ascii=False。同时给出 task-cli/task_cli/core/models.py 里 Task dataclass 的最小定义（id: int, title: str, done: bool=False）。请实际把文件创建到磁盘上（包括必要的 __init__.py），并简要确认创建结果。'
 ```
 
 > 看到 `"stopReason": "stop"` 后 Ctrl+C，等 45 秒。
@@ -217,15 +217,15 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 
 > ✅ 这一步演示了 **L1 trace 写入 + 反思加权 V 框架已就位**。注意 V/α 此刻仍然是 0，要等 Round 2 的 `new_task` 信号触发 R1 的 reward 评分后才回填。
 
-**动手**：检查 `~/.openclaw/workspace/task-cli/` 下应该已经出现 `task_cli/storage/json_store.py`、`task_cli/core/models.py` 和必要的 `__init__.py`。
+**动手**：检查 `~/.host-bridge/workspace/task-cli/` 下应该已经出现 `task_cli/storage/json_store.py`、`task_cli/core/models.py` 和必要的 `__init__.py`。
 
 ---
 
 ### Round 2 · YAML 存储（**触发 R1 episode close + 跨任务 L2 归纳**）
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：在 ~/.openclaw/workspace/task-cli/ 项目里继续完善：在 task-cli/task_cli/storage/yaml_store.py 里写一个 YAMLStore 类，提供和 JSONStore 完全相同的接口：load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None。底层用 PyYAML：load 用 yaml.safe_load，save 用 yaml.safe_dump(allow_unicode=True, sort_keys=False)。约束完全一致：docstring + 类型注解；文件不存在抛 FileNotFoundError 中文提示；解析失败抛友好 ValueError；强制 UTF-8。请实际把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：在 ~/.host-bridge/workspace/task-cli/ 项目里继续完善：在 task-cli/task_cli/storage/yaml_store.py 里写一个 YAMLStore 类，提供和 JSONStore 完全相同的接口：load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None。底层用 PyYAML：load 用 yaml.safe_load，save 用 yaml.safe_dump(allow_unicode=True, sort_keys=False)。约束完全一致：docstring + 类型注解；文件不存在抛 FileNotFoundError 中文提示；解析失败抛友好 ValueError；强制 UTF-8。请实际把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 50 秒。
@@ -247,8 +247,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 3 · SQLite 存储（**第一次 Tier 2 记忆召回**）
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：在 ~/.openclaw/workspace/task-cli/ 项目里继续完善存储层：在 task-cli/task_cli/storage/sqlite_store.py 里写一个 SQLiteStore 类，接口和 JSONStore / YAMLStore 完全一致：load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None。底层用 sqlite3 标准库：表名 tasks，字段 (id INTEGER PK, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)。约束：docstring + 类型注解；数据库文件不存在时不要抛错；表结构损坏时抛友好 RuntimeError；强制 UTF-8 文本；save 用事务保证原子性。请实际把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：在 ~/.host-bridge/workspace/task-cli/ 项目里继续完善存储层：在 task-cli/task_cli/storage/sqlite_store.py 里写一个 SQLiteStore 类，接口和 JSONStore / YAMLStore 完全一致：load(path: str) -> list[dict] 和 save(path: str, tasks: list[dict]) -> None。底层用 sqlite3 标准库：表名 tasks，字段 (id INTEGER PK, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)。约束：docstring + 类型注解；数据库文件不存在时不要抛错；表结构损坏时抛友好 RuntimeError；强制 UTF-8 文本；save 用事务保证原子性。请实际把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 55 秒。
@@ -272,8 +272,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 4 · 给 JSON Store 写 pytest
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：现在切到测试层。在 ~/.openclaw/workspace/task-cli/ 项目里，给 task_cli/storage/json_store.py 写 pytest 单元测试，放到 tests/test_json_store.py。约束：用 tmp_path fixture；至少覆盖三种情况：✅正常 round-trip、❌load 不存在的路径抛 FileNotFoundError、❌load 一个非法 JSON 文件抛 ValueError；顺手给 tests/conftest.py 一个 sample_tasks fixture 返回 3 条样例数据。请把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：现在切到测试层。在 ~/.host-bridge/workspace/task-cli/ 项目里，给 task_cli/storage/json_store.py 写 pytest 单元测试，放到 tests/test_json_store.py。约束：用 tmp_path fixture；至少覆盖三种情况：✅正常 round-trip、❌load 不存在的路径抛 FileNotFoundError、❌load 一个非法 JSON 文件抛 ValueError；顺手给 tests/conftest.py 一个 sample_tasks fixture 返回 3 条样例数据。请把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 55 秒。
@@ -290,8 +290,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 5 · 给 YAML Store 写 pytest（**触发第 2 条 L2 + Skill 首次结晶**）
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：继续给 ~/.openclaw/workspace/task-cli/ 项目写测试。给 task_cli/storage/yaml_store.py 写 pytest 单元测试，放到 tests/test_yaml_store.py。约束和 JSON 测试一致：tmp_path fixture；覆盖 ✅正常 round-trip、❌路径不存在抛 FileNotFoundError、❌非法 YAML 抛 ValueError；保持和 test_json_store.py 一致的命名风格 test_<scenario>。请把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：继续给 ~/.host-bridge/workspace/task-cli/ 项目写测试。给 task_cli/storage/yaml_store.py 写 pytest 单元测试，放到 tests/test_yaml_store.py。约束和 JSON 测试一致：tmp_path fixture；覆盖 ✅正常 round-trip、❌路径不存在抛 FileNotFoundError、❌非法 YAML 抛 ValueError；保持和 test_json_store.py 一致的命名风格 test_<scenario>。请把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 60 秒。
@@ -314,8 +314,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 6 · 给 SQLite Store 写 pytest（**Tier 1 技能召回 + 可能的 Skill 升级**）
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：继续给 ~/.openclaw/workspace/task-cli/ 项目写测试。给 task_cli/storage/sqlite_store.py 写 pytest 单元测试，放到 tests/test_sqlite_store.py。约束：tmp_path fixture（用 tmp_path / "tasks.db" 当数据库路径）；覆盖 ✅正常 round-trip、✅首次创建数据库不抛错、❌人为破坏文件后 load 抛友好 RuntimeError；保持和 test_json_store.py / test_yaml_store.py 一致的命名风格 test_<scenario>。请把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：继续给 ~/.host-bridge/workspace/task-cli/ 项目写测试。给 task_cli/storage/sqlite_store.py 写 pytest 单元测试，放到 tests/test_sqlite_store.py。约束：tmp_path fixture（用 tmp_path / "tasks.db" 当数据库路径）；覆盖 ✅正常 round-trip、✅首次创建数据库不抛错、❌人为破坏文件后 load 抛友好 RuntimeError；保持和 test_json_store.py / test_yaml_store.py 一致的命名风格 test_<scenario>。请把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 65 秒。
@@ -328,7 +328,7 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 | 技能 | 可能 version 升到 2（rebuild），eta 上调 |
 | **日志 → `memos_search`** | **Tier 1 技能召回首次出现** —— 「初步召回」第一条是 Skill：`validate_python_syntax_compile (η=0.5)`，技能 invocation guide 注入 prompt |
 
-> ✅ **演示第二个高潮**：技能召回首次接管任务，OpenClaw 直接照已结晶的 pytest 模板写。
+> ✅ **演示第二个高潮**：技能召回首次接管任务，HostBridge 直接照已结晶的 pytest 模板写。
 
 > ⚠️ **L3 环境认知**目前在生产算法路径下不一定能从这一步自动生成（cluster 主题相似度 + cooldown），见 §9.3 的 manual seed 兜底方案。
 
@@ -339,8 +339,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 7 · `task add` 子命令
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：在 ~/.openclaw/workspace/task-cli/ 项目里加 CLI 入口。task_cli/main.py 里用 argparse 注册一个 task 父命令 + subparsers；task_cli/commands/add.py 实现 task add <title> 子命令：从 ~/.task-cli/tasks.json 读已有任务（用 JSONStore），追加一条 id 自增的新任务，写回去；找不到文件就当空列表起步。约束：register(subparsers) 注册命令；handler() -> int；带 docstring + 类型注解；中文友好错误提示。请把文件创建到磁盘上并简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：在 ~/.host-bridge/workspace/task-cli/ 项目里加 CLI 入口。task_cli/main.py 里用 argparse 注册一个 task 父命令 + subparsers；task_cli/commands/add.py 实现 task add <title> 子命令：从 ~/.task-cli/tasks.json 读已有任务（用 JSONStore），追加一条 id 自增的新任务，写回去；找不到文件就当空列表起步。约束：register(subparsers) 注册命令；handler() -> int；带 docstring + 类型注解；中文友好错误提示。请把文件创建到磁盘上并简要确认。'
 ```
 
 > Ctrl+C，等 55 秒。
@@ -350,8 +350,8 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 ### Round 8 · `task list` 子命令（**触发第 3 条 L2 经验**）
 
 ```bash
-openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
-'换个任务：继续在 ~/.openclaw/workspace/task-cli/ 项目里加 CLI 子命令。task_cli/commands/list.py 实现 task list 子命令：从 ~/.task-cli/tasks.json 读所有任务，按 id 升序打印；支持 --done / --pending 互斥参数过滤；空列表时打印中文提示「暂无任务」。约束保持和 add.py 一致：register(subparsers) + handler() -> int + docstring + 类型注解 + 中文友好错误。请把文件创建到磁盘上并把它接到 main.py 的 subparsers 上，简要确认。'
+host_bridge agent --session-id "$SESSION" --timeout 120 --json --message \
+'换个任务：继续在 ~/.host-bridge/workspace/task-cli/ 项目里加 CLI 子命令。task_cli/commands/list.py 实现 task list 子命令：从 ~/.task-cli/tasks.json 读所有任务，按 id 升序打印；支持 --done / --pending 互斥参数过滤；空列表时打印中文提示「暂无任务」。约束保持和 add.py 一致：register(subparsers) + handler() -> int + docstring + 类型注解 + 中文友好错误。请把文件创建到磁盘上并把它接到 main.py 的 subparsers 上，简要确认。'
 ```
 
 > Ctrl+C，等 60 秒。
@@ -366,7 +366,7 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 
 ## 5. 阶段 D — 收官·三层同时召回（独立 R10）
 
-> 这是整个剧本的灵魂。前 9 轮（含 R1 的 bootstrap）都用同一个 session-id 持续追加；这一轮我们**故意换一个新的 session-id**（避免 OpenClaw 主体 session 把之前的对话直接喂给 LLM，让 plugin 召回成为唯一的"前情提要"通道），构造一个 query 同时打中三层关键词。
+> 这是整个剧本的灵魂。前 9 轮（含 R1 的 bootstrap）都用同一个 session-id 持续追加；这一轮我们**故意换一个新的 session-id**（避免 HostBridge 主体 session 把之前的对话直接喂给 LLM，让 plugin 召回成为唯一的"前情提要"通道），构造一个 query 同时打中三层关键词。
 
 ### 5.1 收官前的预检
 
@@ -377,7 +377,7 @@ openclaw agent --session-id "$SESSION" --timeout 120 --json --message \
 确认三层数据都齐：
 
 ```bash
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db "
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db "
 SELECT (SELECT COUNT(*) FROM skills WHERE eta >= 0.5) AS skills_recallable,
        (SELECT COUNT(*) FROM world_model WHERE confidence >= 0.2 AND vec IS NOT NULL) AS wms_recallable,
        (SELECT COUNT(*) FROM traces WHERE value > 0.5) AS traces_high_v;"
@@ -393,8 +393,8 @@ SELECT (SELECT COUNT(*) FROM skills WHERE eta >= 0.5) AS skills_recallable,
 - 「**JSONStore / YAMLStore / SQLiteStore**」「**pytest** 测试 + **round-trip**」 → 命中 **Tier 2 Trace**
 
 ```bash
-openclaw agent --session-id task-cli-demo-recall-show --timeout 150 --json --message \
-'我要在 ~/.openclaw/workspace/task-cli/ 这个 Python 项目里加一个新的 Parquet 格式存储后端。请按以下顺序帮我：(1) 根据这个项目现有的目录结构、命名约定和环境约束，告诉我 Parquet 实现文件应该放在哪、文件名叫什么，以及对应测试文件放在哪；(2) 给出 ParquetStore 的实现代码，接口要和现有 JSONStore / YAMLStore / SQLiteStore 完全一致；(3) 写完后立刻用 python3 -m py_compile 验证 Python 语法正确性；(4) 用 pytest 写测试，覆盖正常 round-trip + 路径不存在两种情况。'
+host_bridge agent --session-id task-cli-demo-recall-show --timeout 150 --json --message \
+'我要在 ~/.host-bridge/workspace/task-cli/ 这个 Python 项目里加一个新的 Parquet 格式存储后端。请按以下顺序帮我：(1) 根据这个项目现有的目录结构、命名约定和环境约束，告诉我 Parquet 实现文件应该放在哪、文件名叫什么，以及对应测试文件放在哪；(2) 给出 ParquetStore 的实现代码，接口要和现有 JSONStore / YAMLStore / SQLiteStore 完全一致；(3) 写完后立刻用 python3 -m py_compile 验证 Python 语法正确性；(4) 用 pytest 写测试，覆盖正常 round-trip + 路径不存在两种情况。'
 ```
 
 > Ctrl+C，等 12 秒（这一轮我们只关心召回结果，所以不必等订阅者全部收尾）。
@@ -404,7 +404,7 @@ openclaw agent --session-id task-cli-demo-recall-show --timeout 150 --json --mes
 #### 5.3.1 数据库查 `memos_search.candidates`（最直接）
 
 ```bash
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db \
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db \
   "SELECT output_json FROM api_logs WHERE tool_name='memos_search' ORDER BY called_at DESC LIMIT 1;" \
 | python3 -c "
 import json, sys
@@ -429,12 +429,12 @@ show('dropped by LLM filter', data.get('droppedByLlm', []))
 
 #### 5.3.2 直接抽出注入到 LLM 的 `<memos_context>` 块
 
-agent 的 `--json` 输出里包含完整的 `finalPromptText`。下面这个脚本把 `<memos_context>...</memos_context>` 块解码出来——这就是 OpenClaw 真正喂给底层 LLM 的"插件注入内容"：
+agent 的 `--json` 输出里包含完整的 `finalPromptText`。下面这个脚本把 `<memos_context>...</memos_context>` 块解码出来——这就是 HostBridge 真正喂给底层 LLM 的"插件注入内容"：
 
 ```bash
 # 需要保留前一轮 agent 命令的完整 stdout（建议每轮都重定向到日志文件）
-LOG=/tmp/openclaw-recall-show.log
-openclaw agent --session-id task-cli-demo-recall-show --timeout 150 --json --message \
+LOG=/tmp/host-bridge-recall-show.log
+host_bridge agent --session-id task-cli-demo-recall-show --timeout 150 --json --message \
 '<同 5.2 query>' > "$LOG" 2>&1
 
 python3 -c "
@@ -468,7 +468,7 @@ You MUST treat these as established knowledge and use them directly when answeri
 ## Memories
 
 1. Trace · 2026-04-23 09:57
-   [assistant] 已在 `~/.openclaw/workspace/task-cli/` 创建并写入测试文件：
+   [assistant] 已在 `~/.host-bridge/workspace/task-cli/` 创建并写入测试文件：
    ...
 
 2. Trace · 2026-04-23 09:53
@@ -496,9 +496,9 @@ Available follow-up tools:
 - **「Hub 远端」段** — 演示场景下应该是空
 - **「LLM 筛选后」段** — 实际注入 prompt 的最终 4 条
 
-#### 5.3.4 OpenClaw WebUI 看完整 prompt（最直观）
+#### 5.3.4 HostBridge WebUI 看完整 prompt（最直观）
 
-如果你的 OpenClaw 里 chat history 可视化是开启的，打开 `http://127.0.0.1:18789/...`（gateway 端口）找到 `task-cli-demo-recall-show` session 的最近一轮 → 点 system / user prompt 详情 → 能看到完整的 `<memos_context>` 块和后面的用户 query。
+如果你的 HostBridge 里 chat history 可视化是开启的，打开 `http://127.0.0.1:18789/...`（gateway 端口）找到 `task-cli-demo-recall-show` session 的最近一轮 → 点 system / user prompt 详情 → 能看到完整的 `<memos_context>` 块和后面的用户 query。
 
 ### 5.4 验收：assistant 的回复要体现三层先验
 
@@ -508,7 +508,7 @@ assistant 的回答应该明显使用了召回的内容：
 - **来自 Tier 1 Skill**：写完代码后立刻调用 `python3 -m py_compile` 做语法验证（skill 的 invocation guide）
 - **来自 Tier 2 Trace**：`ParquetStore` 类的接口签名 `load(path) / save(path, tasks)` 跟 JSONStore / YAMLStore 完全一致，异常类型一致——这些都是从历史 trace 里学的
 
-> ✅ **演示完美闭环**：项目里**自己亲手通过 OpenClaw 写出来的代码 / 测试 / 项目结构**，被本地插件**沉淀进 L1 / L2 / L3 / Skill 四层**，又在收官轮通过三层检索**完整召回回来**——这就是"Reflect2Evolve V7 在真实编程项目里的核心命题"。
+> ✅ **演示完美闭环**：项目里**自己亲手通过 HostBridge 写出来的代码 / 测试 / 项目结构**，被本地插件**沉淀进 L1 / L2 / L3 / Skill 四层**，又在收官轮通过三层检索**完整召回回来**——这就是"Reflect2Evolve V7 在真实编程项目里的核心命题"。
 
 ---
 
@@ -538,7 +538,7 @@ assistant 的回答应该明显使用了召回的内容：
 
 ### 6.3 项目最终状态
 
-跑完所有轮后 `~/.openclaw/workspace/task-cli/` 应该是这样：
+跑完所有轮后 `~/.host-bridge/workspace/task-cli/` 应该是这样：
 
 ```
 task-cli/
@@ -566,7 +566,7 @@ task-cli/
 最小验证：
 
 ```bash
-cd ~/.openclaw/workspace/task-cli
+cd ~/.host-bridge/workspace/task-cli
 python3 -m pip install pyyaml pytest pyarrow
 python3 -m pytest -q
 # 期望：全绿
@@ -577,7 +577,7 @@ python3 -m pytest -q
 ## 7. SQL 二次确认（可选）
 
 ```bash
-sqlite3 ~/.openclaw/memos-plugin/data/memos.db <<'SQL'
+sqlite3 ~/.host-bridge/memos-plugin/data/memos.db <<'SQL'
 .headers on
 .mode column
 SELECT 'traces' layer, COUNT(*) n FROM traces
@@ -611,11 +611,11 @@ SQL
 
 ## 8. 一段话总结
 
-> 我们用 9 + 1 轮 `openclaw agent` 对话，让 OpenClaw 在 `~/.openclaw/workspace/task-cli/` 目录里**从零增量构建**了一个真实可运行的 Python 任务管理 CLI——三种 storage 后端 + 三组 pytest 测试 + 两个 CLI 子命令 + 一个 Parquet 扩展。
+> 我们用 9 + 1 轮 `host_bridge agent` 对话，让 HostBridge 在 `~/.host-bridge/workspace/task-cli/` 目录里**从零增量构建**了一个真实可运行的 Python 任务管理 CLI——三种 storage 后端 + 三组 pytest 测试 + 两个 CLI 子命令 + 一个 Parquet 扩展。
 >
 > **沉淀层面**：项目里每一行代码、每一组测试、每一个目录结构，都被本地插件沉淀成一连串 L1 记忆 / 多条 L2 经验 / 1 条 L3 环境认知 / 1 条 Skill。
 >
-> **召回层面**：Round 3 看到 Tier 2 记忆召回首次发生（之前写的 storage 代码注入到下一个 storage 任务），Round 6 看到 Tier 1 技能首次接管（结晶出来的 pytest 模板直接生成新测试），**收官轮看到三层同时命中**——pytest 技能 + storage 记忆 + 项目环境认知**全部回流注入**，由 OpenClaw 一步到位写出风格完全一致的 Parquet 实现 + 测试。
+> **召回层面**：Round 3 看到 Tier 2 记忆召回首次发生（之前写的 storage 代码注入到下一个 storage 任务），Round 6 看到 Tier 1 技能首次接管（结晶出来的 pytest 模板直接生成新测试），**收官轮看到三层同时命中**——pytest 技能 + storage 记忆 + 项目环境认知**全部回流注入**，由 HostBridge 一步到位写出风格完全一致的 Parquet 实现 + 测试。
 >
 > 这正是 Reflect2Evolve V7 在真实编程项目里的核心命题：
 > **智能体在你的项目里"先做"，插件把"做"的过程加工成"证据 → 策略 → 结构 → 能力"，下一次再做相似的事时，这些能力被精准召回——同一个项目的产出，反过来让同一个项目的下一次开发越来越快、越来越统一**。

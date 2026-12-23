@@ -66,8 +66,8 @@ function buildDeps(
   embedder: Embedder = fakeEmbedder({ dimensions: TEST_EMBED_DIMENSIONS }),
 ): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-mc-test"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-mc-test"),
     config,
     db: h.db,
     repos: h.repos,
@@ -75,7 +75,7 @@ function buildDeps(
     reflectLlm: null,
     embedder,
     log: rootLogger.child({ channel: "test.memory-core" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }
@@ -104,7 +104,7 @@ function freePort(): Promise<number> {
 function seedCoreSkill(id: string, name: string): void {
   const row: SkillRow = {
     id: id as SkillId,
-    ownerAgentKind: "openclaw",
+    ownerAgentKind: "host_bridge",
     ownerProfileId: "main",
     ownerWorkspaceId: null,
     name,
@@ -158,14 +158,14 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test-1.0.0",
     );
     await core.init();
     const h = await core.health();
     expect(h.ok).toBe(true);
     expect(h.version).toBe("test-1.0.0");
-    expect(h.agent).toBe("openclaw");
+    expect(h.agent).toBe("host_bridge");
     expect(h.paths.db.endsWith(".db") || h.paths.db.length > 0).toBe(true);
     expect(h.embedder.available).toBe(true);
     expect(h.embedder.dim).toBe(TEST_EMBED_DIMENSIONS);
@@ -177,7 +177,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test-1.0.0",
     );
     await core.init();
@@ -190,7 +190,7 @@ describe("MemoryCore façade", () => {
 
   it("reloads the hub runtime when hub config changes without a process restart", async () => {
     const home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: "version: 1\nhub:\n  enabled: false\n",
     });
     try {
@@ -238,11 +238,11 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
-    const sid = await core.openSession({ agent: "openclaw" });
+    const sid = await core.openSession({ agent: "host_bridge" });
     expect(sid).toBeTruthy();
     await core.closeSession(sid);
   });
@@ -251,7 +251,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -316,7 +316,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!, configWithLightweightMemory(false), settledEmbedder));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -359,15 +359,15 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!, configWithLightweightMemory(true)));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     db!.repos.sessions.upsert({
       id: "se_lightweight",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -377,7 +377,7 @@ describe("MemoryCore façade", () => {
     db!.repos.episodes.insert({
       id: "ep_lightweight",
       sessionId: "se_lightweight",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -391,7 +391,7 @@ describe("MemoryCore façade", () => {
       id: "tr_lightweight",
       episodeId: "ep_lightweight",
       sessionId: "se_lightweight",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       ts: 1_700_000_000_000,
@@ -439,7 +439,7 @@ describe("MemoryCore façade", () => {
     expect(episodeRows[0]?.preview).toContain("What changed in the repo?");
 
     const search = await core.searchMemory({
-      agent: "openclaw",
+      agent: "host_bridge",
       query: "lightweight memory mode",
       topK: { tier1: 0, tier2: 5, tier3: 0 },
     });
@@ -451,12 +451,12 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
     const res = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-x",
       userText: "how do I build this project?",
       ts: 1_700_000_000_000,
@@ -473,7 +473,7 @@ describe("MemoryCore façade", () => {
     const onTurnStart = vi.spyOn(pipeline, "onTurnStart");
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -554,15 +554,15 @@ describe("MemoryCore façade", () => {
     });
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     db!.repos.sessions.upsert({
       id: "se_dsh_deadline",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -572,7 +572,7 @@ describe("MemoryCore façade", () => {
     db!.repos.episodes.insert({
       id: "ep_dsh_deadline",
       sessionId: "se_dsh_deadline",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -586,7 +586,7 @@ describe("MemoryCore façade", () => {
       id: "tr_dsh_deadline",
       episodeId: "ep_dsh_deadline",
       sessionId: "se_dsh_deadline",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       ts: 1_700_000_000_000,
@@ -612,7 +612,7 @@ describe("MemoryCore façade", () => {
     const startedAt = Date.now();
     const result = await core.searchMemory({
       agent: "deepseek-harness",
-      namespace: { agentKind: "openclaw", profileId: "main" },
+      namespace: { agentKind: "host_bridge", profileId: "main" },
       query: "DSH retrieval deadline decision",
       reason: "tool_driven",
       deadlineAt: Date.now() + 25,
@@ -631,13 +631,13 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     const turn = {
-      agent: "openclaw" as const,
+      agent: "host_bridge" as const,
       sessionId: "s-turn-start-log-idempotency",
       userText: "你知道快乐星球吗",
       ts: 1_700_000_000_000,
@@ -667,13 +667,13 @@ describe("MemoryCore façade", () => {
       .mockImplementation(originalOnTurnStart);
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     const turn = {
-      agent: "openclaw" as const,
+      agent: "host_bridge" as const,
       sessionId: "s-turn-start-log-retry",
       userText: "retry this retrieval",
       ts: 1_700_000_000_000,
@@ -694,24 +694,24 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
-    const mainNs = { agentKind: "openclaw", profileId: "main" };
-    const reviewerNs = { agentKind: "openclaw", profileId: "reviewer" };
+    const mainNs = { agentKind: "host_bridge", profileId: "main" };
+    const reviewerNs = { agentKind: "host_bridge", profileId: "reviewer" };
     const hermesNs = { agentKind: "hermes", profileId: "default" };
 
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       namespace: mainNs,
       sessionId: "s-main",
       userText: "remember namespace private trace",
       ts: 1_700_000_000_001,
     });
     await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       namespace: mainNs,
       sessionId: "s-main",
       episodeId: start.query.episodeId!,
@@ -724,13 +724,13 @@ describe("MemoryCore façade", () => {
     expect(ownerRows).toHaveLength(1);
     expect(ownerRows[0]?.ownerProfileId).toBe("main");
 
-    await core.openSession({ agent: "openclaw", sessionId: "s-reviewer", namespace: reviewerNs });
+    await core.openSession({ agent: "host_bridge", sessionId: "s-reviewer", namespace: reviewerNs });
     expect(await core.listTraces({ limit: 10 })).toHaveLength(0);
 
-    await core.openSession({ agent: "openclaw", sessionId: "s-main", namespace: mainNs });
+    await core.openSession({ agent: "host_bridge", sessionId: "s-main", namespace: mainNs });
     await core.shareTrace(ownerRows[0]!.id, { scope: "public" });
 
-    await core.openSession({ agent: "openclaw", sessionId: "s-reviewer", namespace: reviewerNs });
+    await core.openSession({ agent: "host_bridge", sessionId: "s-reviewer", namespace: reviewerNs });
     const sharedRows = await core.listTraces({ limit: 10 });
     expect(sharedRows).toHaveLength(1);
     expect(sharedRows[0]?.share?.scope).toBe("public");
@@ -740,7 +740,7 @@ describe("MemoryCore façade", () => {
     expect(await core.listTraces({ limit: 10 })).toHaveLength(0);
     expect(await core.listTraces({ limit: 10, groupByTurn: true })).toHaveLength(0);
 
-    await core.openSession({ agent: "openclaw", sessionId: "s-main", namespace: mainNs });
+    await core.openSession({ agent: "host_bridge", sessionId: "s-main", namespace: mainNs });
     await core.shareTrace(ownerRows[0]!.id, { scope: "hub" });
 
     await core.openSession({ agent: "hermes", sessionId: "s-hermes", namespace: hermesNs });
@@ -760,24 +760,24 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
-    const mainNs = { agentKind: "openclaw", profileId: "main" };
-    const subagentNs = { agentKind: "openclaw", profileId: "subagent-x" };
+    const mainNs = { agentKind: "host_bridge", profileId: "main" };
+    const subagentNs = { agentKind: "host_bridge", profileId: "subagent-x" };
 
     // 1. A turn under the boot namespace writes one memory.
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       namespace: mainNs,
       sessionId: "s-main",
       userText: "remember the deploy checklist",
       ts: 1_700_000_000_001,
     });
     await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       namespace: mainNs,
       sessionId: "s-main",
       episodeId: start.query.episodeId!,
@@ -797,7 +797,7 @@ describe("MemoryCore façade", () => {
     // 2. A session under a DIFFERENT profile flips activeNamespace
     // (this is what the gateway/sub-agents do in production).
     await core.openSession({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-sub",
       namespace: subagentNs,
     });
@@ -826,13 +826,13 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
-    const mainNs = { agentKind: "openclaw", profileId: "main" };
-    const subNs = { agentKind: "openclaw", profileId: "subagent-x" };
+    const mainNs = { agentKind: "host_bridge", profileId: "main" };
+    const subNs = { agentKind: "host_bridge", profileId: "subagent-x" };
 
     const runTurn = async (
       ns: typeof mainNs,
@@ -840,14 +840,14 @@ describe("MemoryCore façade", () => {
       ts: number,
     ): Promise<void> => {
       const start = await core!.onTurnStart({
-        agent: "openclaw",
+        agent: "host_bridge",
         namespace: ns,
         sessionId,
         userText: `note for ${sessionId}`,
         ts,
       });
       await core!.onTurnEnd({
-        agent: "openclaw",
+        agent: "host_bridge",
         namespace: ns,
         sessionId,
         episodeId: start.query.episodeId!,
@@ -879,7 +879,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -952,7 +952,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1017,7 +1017,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1076,7 +1076,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1138,7 +1138,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1160,19 +1160,19 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-feedback",
       userText: "remember that I prefer short status updates",
       ts: 1_700_000_000_000,
     });
     const end = await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: start.query.sessionId!,
       episodeId: start.query.episodeId!,
       agentText: "Got it.",
@@ -1201,7 +1201,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1209,13 +1209,13 @@ describe("MemoryCore façade", () => {
     const userText = "今晚吃什么，推荐一下";
     const agentText = "可以考虑清淡的汤面、盖饭或者附近评价不错的家常菜。";
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-memory-add-roles",
       userText,
       ts: 1_700_000_000_000,
     });
     await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: start.query.sessionId!,
       episodeId: start.query.episodeId!,
       agentText,
@@ -1248,7 +1248,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1256,13 +1256,13 @@ describe("MemoryCore façade", () => {
     const oldUserTs = 1_692_224_000_000;
     const oldAssistantTs = oldUserTs + 1_500;
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-historical-ts",
       userText: "remember this imported historical preference",
       ts: oldUserTs,
     });
     const end = await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: start.query.sessionId!,
       episodeId: start.query.episodeId!,
       agentText: "I will keep that historical preference.",
@@ -1280,19 +1280,19 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
 
     const start = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s-feedback-aggregate",
       userText: "remember that compact release reports are useful",
       ts: 1_700_000_100_000,
     });
     const end = await core.onTurnEnd({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: start.query.sessionId!,
       episodeId: start.query.episodeId!,
       agentText: "I will keep release reports compact.",
@@ -1326,7 +1326,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1346,7 +1346,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1360,12 +1360,12 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     db!.repos.sessions.upsert({
       id: "s-order",
-      agent: "openclaw",
+      agent: "host_bridge",
       startedAt: 1_000,
       lastSeenAt: 2_000,
       meta: {},
@@ -1425,13 +1425,13 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     db!.repos.sessions.upsert({
       id: "s-delete",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_000,
@@ -1441,7 +1441,7 @@ describe("MemoryCore façade", () => {
     db!.repos.episodes.insert({
       id: "ep-delete",
       sessionId: "s-delete",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_000,
@@ -1454,7 +1454,7 @@ describe("MemoryCore façade", () => {
     const baseTrace = {
       episodeId: "ep-delete",
       sessionId: "s-delete",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       agentText: "",
@@ -1498,7 +1498,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1507,7 +1507,7 @@ describe("MemoryCore façade", () => {
     const unsub = core.subscribeEvents((e) => {
       received.push(e.type);
     });
-    await core.openSession({ agent: "openclaw", sessionId: "sub-test" });
+    await core.openSession({ agent: "host_bridge", sessionId: "sub-test" });
     expect(received).toContain("session.opened");
     unsub();
   });
@@ -1516,13 +1516,13 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
     await core.shutdown();
     await core.shutdown(); // Safe.
-    await expect(core.openSession({ agent: "openclaw" })).rejects.toMatchObject({
+    await expect(core.openSession({ agent: "host_bridge" })).rejects.toMatchObject({
       code: "already_shut_down",
     });
   });
@@ -1531,7 +1531,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1553,7 +1553,7 @@ describe("MemoryCore façade", () => {
     pipeline = createPipeline(buildDeps(db!));
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "test",
     );
     await core.init();
@@ -1606,9 +1606,9 @@ describe("bootstrapMemoryCore", () => {
   });
 
   it("boots a MemoryCore from tmp home + default config", async () => {
-    home = await makeTmpHome({ agent: "openclaw" });
+    home = await makeTmpHome({ agent: "host_bridge" });
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "bootstrap-test",
@@ -1691,7 +1691,7 @@ describe("bootstrapMemoryCore", () => {
   });
 
   it("init() recovers orphaned open episodes left behind by a previous crash", async () => {
-    // When the host (OpenClaw / Hermes / a daemon) is hard-killed
+    // When the host (HostBridge / Hermes / a daemon) is hard-killed
     // mid-conversation, no `session.end` event is fired and the open
     // episode rows in SQLite never get closed. `core.init()` now keeps
     // incomplete recent topics open so the next user turn can be routed
@@ -1704,7 +1704,7 @@ describe("bootstrapMemoryCore", () => {
     //   - Un-scored rows with no traces → stay open + `topicState`
     //     `interrupted` so they do not show as skipped.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
@@ -1712,7 +1712,7 @@ describe("bootstrapMemoryCore", () => {
     // down cleanly so we can seed orphans into the DB without holding
     // a write lock.
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "orphan-test-seed",
@@ -1729,7 +1729,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_orphan", "openclaw", orphanOldTs, orphanOldTs, "{}");
+      .run("se_orphan", "host_bridge", orphanOldTs, orphanOldTs, "{}");
     writeDb
       .prepare(
         `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, NULL, '[]', NULL, 'open', '{}')`,
@@ -1744,7 +1744,7 @@ describe("bootstrapMemoryCore", () => {
 
     // Second bootstrap + init — recovery fires inside init().
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "orphan-test-recover",
@@ -1795,19 +1795,19 @@ describe("bootstrapMemoryCore", () => {
 
   it("keeps an interrupted topic open across restart and appends the next same-topic turn", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const first = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "topic-recover-1",
     });
     await first.init();
     const firstStart = await first.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "se_topic_a" as never,
       userText: "帮我配置 Hermes viewer 端口 18800",
       ts: Date.now(),
@@ -1817,14 +1817,14 @@ describe("bootstrapMemoryCore", () => {
     await first.shutdown();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "topic-recover-2",
     });
     await core.init();
     const secondStart = await core.onTurnStart({
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "se_topic_b" as never,
       userText: "那这个端口继续怎么验证",
       ts: Date.now() + 1_000,
@@ -1840,12 +1840,12 @@ describe("bootstrapMemoryCore", () => {
 
   it("rescoring closed episodes when traces were appended after the last reward", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "dirty-rescore-seed",
@@ -1860,7 +1860,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_dirty", "openclaw", ts, ts, "{}");
+      .run("se_dirty", "host_bridge", ts, ts, "{}");
     writeDb
       .prepare(
         `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, ?, ?, ?, 'closed', ?)`,
@@ -1909,7 +1909,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "dirty-rescore-recover",
@@ -1942,12 +1942,12 @@ describe("bootstrapMemoryCore", () => {
 
   it("recovers a real SQLite dirty episode when trace ts differs from turnId", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "missing-reward-seed",
@@ -1963,7 +1963,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_missing_reward", "openclaw", ts, ts, "{}");
+      .run("se_missing_reward", "host_bridge", ts, ts, "{}");
     writeDb
       .prepare(
         `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, ?, ?, ?, 'closed', ?)`,
@@ -2009,7 +2009,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "missing-reward-recover",
@@ -2038,12 +2038,12 @@ describe("bootstrapMemoryCore", () => {
 
   it("continues a bounded dirty-closed scan past 500 rows across restart", async () => {
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "dirty-page-cursor-seed",
@@ -2058,7 +2058,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_dirty_page_cursor", "openclaw", ts, ts, "{}");
+      .run("se_dirty_page_cursor", "host_bridge", ts, ts, "{}");
     const insertEpisode = writeDb.prepare(
       `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, ?, ?, ?, 'closed', ?)`,
     );
@@ -2114,7 +2114,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     const first = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "dirty-page-cursor-first-scan",
@@ -2138,7 +2138,7 @@ describe("bootstrapMemoryCore", () => {
     betweenScansDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "dirty-page-cursor-second-scan",
@@ -2161,18 +2161,18 @@ describe("bootstrapMemoryCore", () => {
 
   it("init() returns immediately even when a stale orphan's recovery chain stalls (issue #1808)", async () => {
     // Issue #1808: on databases with 30k+ traces, the dreaming chain
-    // synchronous-await inside `init()` blocked the OpenClaw Gateway's
+    // synchronous-await inside `init()` blocked the HostBridge Gateway's
     // event loop for 3-5s+, timing out the 3s WebSocket read probe.
     // We now run the recovery chain on a background promise so
     // `init()` resolves in milliseconds regardless of the chain's
     // worst-case latency.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-init-latency-seed",
@@ -2187,7 +2187,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_issue1808", "openclaw", orphanOldTs, orphanOldTs, "{}");
+      .run("se_issue1808", "host_bridge", orphanOldTs, orphanOldTs, "{}");
     for (let i = 0; i < 3; i++) {
       writeDb
         .prepare(
@@ -2198,7 +2198,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-init-latency-recover",
@@ -2206,7 +2206,7 @@ describe("bootstrapMemoryCore", () => {
 
     // Measure how long `init()` itself takes. Even with three stale
     // orphans queued for the background reflect/reward chain it must
-    // resolve well under the OpenClaw Gateway's 3s WebSocket read
+    // resolve well under the HostBridge Gateway's 3s WebSocket read
     // probe budget.
     const startedAt = Date.now();
     await core.init();
@@ -2222,8 +2222,8 @@ describe("bootstrapMemoryCore", () => {
     const startedAt = 1_000;
     db!.repos.sessions.upsert({
       id: "se_capture_failed",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt,
@@ -2233,7 +2233,7 @@ describe("bootstrapMemoryCore", () => {
     db!.repos.episodes.insert({
       id: "ep_capture_failed",
       sessionId: "se_capture_failed",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt,
@@ -2247,7 +2247,7 @@ describe("bootstrapMemoryCore", () => {
       id: "tr_capture_failed",
       episodeId: "ep_capture_failed",
       sessionId: "se_capture_failed",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       ts: startedAt + 100,
@@ -2292,7 +2292,7 @@ describe("bootstrapMemoryCore", () => {
 
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "capture-failure-recovery",
     );
     await core.init();
@@ -2307,8 +2307,8 @@ describe("bootstrapMemoryCore", () => {
     const startedAt = 1_000;
     db!.repos.sessions.upsert({
       id: "se_skipped_dirty",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt,
@@ -2318,7 +2318,7 @@ describe("bootstrapMemoryCore", () => {
     db!.repos.episodes.insert({
       id: "ep_skipped_dirty",
       sessionId: "se_skipped_dirty",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt,
@@ -2345,7 +2345,7 @@ describe("bootstrapMemoryCore", () => {
       id: "tr_skipped_dirty",
       episodeId: "ep_skipped_dirty",
       sessionId: "se_skipped_dirty",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       ts: startedAt + 100,
@@ -2376,7 +2376,7 @@ describe("bootstrapMemoryCore", () => {
     };
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "skipped-dirty-cleanup",
     );
 
@@ -2390,18 +2390,18 @@ describe("bootstrapMemoryCore", () => {
   });
 
   it("dirty closed episodes hit a failure-count backoff so init() does not retry them every restart (issue #1808)", async () => {
-    // The OpenClaw report noted "orphan episodes with failed LLM calls
+    // The HostBridge report noted "orphan episodes with failed LLM calls
     // are retried indefinitely with no backoff". After the third
     // consecutive failure we suspend automatic retries until the
     // exponential backoff window elapses; manual feedback is the only
     // way to force another rescore inside the window.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-backoff-seed",
@@ -2416,7 +2416,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_backoff", "openclaw", ts, ts, "{}");
+      .run("se_backoff", "host_bridge", ts, ts, "{}");
     // Seed a closed episode that is "dirty" by predicate (r_task=null
     // + finalized + traceIds.length>0) but whose meta.rewardDirty
     // already records 3 prior failures with `lastFailureAt = now` —
@@ -2470,7 +2470,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-backoff-recover",
@@ -2505,12 +2505,12 @@ describe("bootstrapMemoryCore", () => {
     // crosses MAX_DIRTY_REWARD_ATTEMPTS the backoff filter kicks in
     // on subsequent scans.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-counter-seed",
@@ -2525,7 +2525,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_counter", "openclaw", ts, ts, "{}");
+      .run("se_counter", "host_bridge", ts, ts, "{}");
     // A dirty episode with NO prior failure counter. Without a working
     // LLM the reward listener cannot lift r_task above null → the
     // episode stays dirty after recovery → failedAttempts should jump
@@ -2560,9 +2560,9 @@ describe("bootstrapMemoryCore", () => {
         "ep_counter",
         "se_counter",
         ts,
-        "请帮我详细分析 1808 issue 的根因：为什么 memos-local-plugin 的梦境处理会饿死 OpenClaw 网关的事件循环？说明同步 LLM 调用与 await 之间的关系。",
-        "OpenClaw Gateway 进程是单线程 Node.js 事件循环。memos-local-plugin 在 init 同步等待 reflect/reward 链 → 阻塞事件循环 3-5s → WebSocket 升级超时。",
-        "OpenClaw Gateway 与 memos-local-plugin 事件循环阻塞根因分析",
+        "请帮我详细分析 1808 issue 的根因：为什么 memos-local-plugin 的梦境处理会饿死 HostBridge 网关的事件循环？说明同步 LLM 调用与 await 之间的关系。",
+        "HostBridge Gateway 进程是单线程 Node.js 事件循环。memos-local-plugin 在 init 同步等待 reflect/reward 链 → 阻塞事件循环 3-5s → WebSocket 升级超时。",
+        "HostBridge Gateway 与 memos-local-plugin 事件循环阻塞根因分析",
         "[]",
         null,
         null,
@@ -2582,7 +2582,7 @@ describe("bootstrapMemoryCore", () => {
     // → heuristic fallback writes r_task=0 if it runs; if it cannot run
     // we still expect the dirty flag to survive).
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-counter-recover",
@@ -2624,12 +2624,12 @@ describe("bootstrapMemoryCore", () => {
     // Sequential init → shutdown back-to-back must complete cleanly
     // without throwing.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-shutdown-seed",
@@ -2644,7 +2644,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_shutdown", "openclaw", ts, ts, "{}");
+      .run("se_shutdown", "host_bridge", ts, ts, "{}");
     writeDb
       .prepare(
         `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, ?, ?, ?, 'closed', ?)`,
@@ -2693,7 +2693,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     const fastCore = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "issue1808-shutdown-recover",
@@ -2707,8 +2707,8 @@ describe("bootstrapMemoryCore", () => {
   it("cancels stalled startup recovery before shutting down the pipeline (#2252)", async () => {
     db!.repos.sessions.upsert({
       id: "se_stalled_recovery",
-      agent: "openclaw",
-      ownerAgentKind: "openclaw",
+      agent: "host_bridge",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -2718,7 +2718,7 @@ describe("bootstrapMemoryCore", () => {
     db!.repos.episodes.insert({
       id: "ep_stalled_recovery",
       sessionId: "se_stalled_recovery",
-      ownerAgentKind: "openclaw",
+      ownerAgentKind: "host_bridge",
       ownerProfileId: "main",
       ownerWorkspaceId: null,
       startedAt: 1_700_000_000_000,
@@ -2741,7 +2741,7 @@ describe("bootstrapMemoryCore", () => {
     pipeline.shutdown = shutdownSpy;
     core = createMemoryCore(
       pipeline,
-      resolveHome("openclaw", "/tmp/memos-mc-test"),
+      resolveHome("host_bridge", "/tmp/memos-mc-test"),
       "issue2252-stalled-recovery",
       { startupRecoveryShutdownGraceMs: 10 },
     );
@@ -2762,12 +2762,12 @@ describe("bootstrapMemoryCore", () => {
     // A dangling ID in trace_ids_json must not make reward coverage look dirty
     // forever; only trace rows that still exist should count.
     home = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: FULL_MEMORY_CONFIG_YAML,
     });
 
     const seeder = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "ghost-trace-seed",
@@ -2782,7 +2782,7 @@ describe("bootstrapMemoryCore", () => {
       .prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (?, ?, ?, ?, ?)`,
       )
-      .run("se_ghost", "openclaw", ts, ts, "{}");
+      .run("se_ghost", "host_bridge", ts, ts, "{}");
     writeDb
       .prepare(
         `INSERT INTO episodes (id, session_id, started_at, ended_at, trace_ids_json, r_task, status, meta_json) VALUES (?, ?, ?, ?, ?, ?, 'closed', ?)`,
@@ -2837,7 +2837,7 @@ describe("bootstrapMemoryCore", () => {
     writeDb.close();
 
     core = await bootstrapMemoryCore({
-      agent: "openclaw",
+      agent: "host_bridge",
       home: home.home,
       config: home.config,
       pkgVersion: "ghost-trace-recover",

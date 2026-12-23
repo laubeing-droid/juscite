@@ -2,7 +2,7 @@
   "name": "setimmediate",
   "description": "A shim for the setImmediate efficient script yielding API",
   "version": "1.0.5",
-  "author": "YuzuJS",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "repository": "YuzuJS/setImmediate",
   "main": "setImmediate.js",

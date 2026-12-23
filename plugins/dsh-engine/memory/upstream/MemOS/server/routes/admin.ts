@@ -3,13 +3,13 @@
  *
  *   POST /api/v1/admin/clear-data
  *       Wipe the SQLite DB (file + WAL/SHM sidecars) and exit. The
- *       host (OpenClaw gateway / Hermes Python) doesn't reliably
+ *       host (HostBridge gateway / Hermes Python) doesn't reliably
  *       respawn us in-process, so we stop stale host-side writers
  *       before replacing the DB and let the next agent boot recreate
  *       a fresh connection.
  *
  *   POST /api/v1/admin/restart
- *       Agent-aware restart. For OpenClaw the plugin lives inside the
+ *       Agent-aware restart. For HostBridge the plugin lives inside the
  *       gateway process. Windows Scheduled Tasks do not respawn a process
  *       that exits successfully, so Windows returns a manual handoff while
  *       supervised Unix installs retain the process-exit restart path.
@@ -115,7 +115,7 @@ export function registerAdminRoutes(routes: Routes, deps: ServerDeps, options: S
     if (agent === "hermes" && deps.home?.root) {
       try { await fs.unlink(`${deps.home.root}/bridge-status.json`); } catch { /* may not exist */ }
     }
-    if (agent !== "openclaw" && !isSupervisorManaged(options)) {
+    if (agent !== "host_bridge" && !isSupervisorManaged(options)) {
       // Portable Hermes: there is no supervisor to replace this process.
       await spawnReplacementDaemon(agent, deps.home?.root);
     }
@@ -129,7 +129,7 @@ export function registerAdminRoutes(routes: Routes, deps: ServerDeps, options: S
 
   routes.set("POST /api/v1/admin/restart", async (ctx) => {
     const agent = options.agent ?? "unknown";
-    if (agent === "openclaw") {
+    if (agent === "host_bridge") {
       const platform = options.lifecycle?.platform ?? process.platform;
       if (platform === "win32") {
         return {
@@ -138,8 +138,8 @@ export function registerAdminRoutes(routes: Routes, deps: ServerDeps, options: S
           manualRestartRequired: true,
           platform,
           message:
-            "Configuration saved. In PowerShell, run openclaw gateway stop, " +
-            "then openclaw gateway start.",
+            "Configuration saved. In PowerShell, run host_bridge gateway stop, " +
+            "then host_bridge gateway start.",
         };
       }
       setTimeout(() => process.exit(0), 300);
@@ -227,7 +227,7 @@ async function removeWindowsRuntimeFiles(dbFile: string, home?: string): Promise
 }
 
 function manualClearRestartMessage(agent: string, cleared: boolean): string {
-  const subject = agent === "openclaw" ? "OpenClaw" : "Hermes";
+  const subject = agent === "host_bridge" ? "HostBridge" : "Hermes";
   return cleared
     ? `Data cleared. Start ${subject} again to restart Memory Viewer.`
     : `Data was not fully cleared. Start ${subject} again before retrying.`;

@@ -1,13 +1,13 @@
-# `adapters/openclaw` — MemOS Local OpenClaw Adapter
+# `adapters/host-bridge` — MemOS Local HostBridge Adapter
 
-> Reflect2Evolve V7 memory for [OpenClaw] agents running locally, via a
+> Reflect2Evolve V7 memory for [HostBridge] agents running locally, via a
 > TypeScript plugin that imports the shared `memos-local-plugin` core.
 
-[OpenClaw]: https://github.com/memtensor/openclaw
+[HostBridge]: https://github.com/memtensor/host-bridge
 
 ## Overview
 
-OpenClaw hosts load plugins as in-process TypeScript modules. This
+HostBridge hosts load plugins as in-process TypeScript modules. This
 adapter exposes a `register(api)` function that wires our
 `MemoryCore` into:
 
@@ -19,16 +19,16 @@ adapter exposes a `register(api)` function that wires our
   forwarded to `recordToolOutcome` so decision-repair can react on the
   next turn.
 
-Unlike the Python adapter, OpenClaw runs in-process — no subprocess,
+Unlike the Python adapter, HostBridge runs in-process — no subprocess,
 no RPC. All calls are synchronous `MemoryCore` invocations.
 
 ## File layout
 
 ```
-adapters/openclaw/
+adapters/host-bridge/
 ├── README.md              # ← you are here
-├── openclaw-api.ts        # locally re-declared OpenClaw SDK types
-│                          # (decouples compile-time from OpenClaw internals)
+├── host-bridge-api.ts        # locally re-declared HostBridge SDK types
+│                          # (decouples compile-time from HostBridge internals)
 ├── bridge.ts              # flattenMessages, extractTurn, bridgeSessionId,
 │                          # renderContextBlock + handleBeforePrompt/handleAgentEnd
 ├── tools.ts               # TypeBox schemas + tool implementations
@@ -39,7 +39,7 @@ adapters/openclaw/
 
 ```
 ┌─────────────────────┐
-│ OpenClaw host       │
+│ HostBridge host       │
 │                     │   before_prompt_build
 │   messages: [...]   │ ───────────────────────▶ handleBeforePrompt
 │                     │                               │
@@ -62,7 +62,7 @@ adapters/openclaw/
 Derives the most recent `user → assistant?` turn from the message
 history, opens (or re-uses) a session/episode, and asks the core for
 relevant memories. The returned context is rendered via
-`renderContextBlock` and inserted into OpenClaw's prompt buffer.
+`renderContextBlock` and inserted into HostBridge's prompt buffer.
 
 ### `handleAgentEnd` (onTurnEnd)
 
@@ -75,7 +75,7 @@ failure signals per episode.
 
 ### `flattenMessages(messages)`
 
-OpenClaw's message format is nested (multi-part content, tool
+HostBridge's message format is nested (multi-part content, tool
 invocations). `flattenMessages` normalises it to a flat list of
 `{role, content}` records that the core's capture layer can ingest
 directly.
@@ -90,7 +90,7 @@ rest of the history is left to the core's retrieval layer.
 
 Hashes `(agent, sessionKey)` into a stable session identifier string.
 Ensures the same host session maps to the same `SessionId` for the
-lifetime of the OpenClaw process.
+lifetime of the HostBridge process.
 
 ### `renderContextBlock(snippets)`
 
@@ -101,7 +101,7 @@ inclusion in the prompt. Empty snippet lists yield an empty string
 ## Tool implementations
 
 `tools.ts` defines TypeBox schemas for each memory tool and registers
-them with OpenClaw. Each handler:
+them with HostBridge. Each handler:
 
 1. Normalises input (trim strings, clamp limits).
 2. Calls the corresponding `MemoryCore` method.
@@ -113,14 +113,14 @@ them with OpenClaw. Each handler:
 ## Config loading
 
 The adapter reads its configuration from
-`~/.openclaw/memos-plugin/config.yaml`. On first start, `install.sh`
+`~/.host-bridge/memos-plugin/config.yaml`. On first start, `install.sh`
 generates a populated template. All runtime config (embedding
 provider, LLM provider, retention policy, sensitive fields) lives
 there — there is no `.env` or environment-variable layer.
 
 ## Testing
 
-- `tests/unit/adapters/openclaw-bridge.test.ts` — helper + hook tests
+- `tests/unit/adapters/host-bridge-bridge.test.ts` — helper + hook tests
   against a real `MemoryCore` with stubbed LLM/embedder.
 - `tests/unit/bridge/*.test.ts` — RPC dispatcher + stdio transport
   tests (shared with the Hermes adapter).

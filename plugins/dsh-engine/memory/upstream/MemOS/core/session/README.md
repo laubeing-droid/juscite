@@ -33,7 +33,7 @@ const sm = createSessionManager({
   idleCutoffMs: 24 * 60 * 60 * 1000,
 });
 
-const session = sm.openSession({ agent: "openclaw", meta: { hostPid: 1234 } });
+const session = sm.openSession({ agent: "host_bridge", meta: { hostPid: 1234 } });
 const episode = await sm.startEpisode({ sessionId: session.id, userMessage: "fix the flaky test" });
 
 sm.addTurn(episode.id, { role: "assistant", content: "Sure. Reading the log…" });

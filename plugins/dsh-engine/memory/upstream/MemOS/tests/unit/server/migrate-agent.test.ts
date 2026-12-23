@@ -5,7 +5,7 @@ import { registerMigrateRoutes } from "../../../server/routes/migrate.js";
 import { Routes } from "../../../server/routes/registry.js";
 
 describe("legacy migration agent routing", () => {
-  it("does not reinterpret DeepSeek Harness as OpenClaw", async () => {
+  it("does not reinterpret DeepSeek Harness as HostBridge", async () => {
     const routes = new Routes();
     registerMigrateRoutes(
       routes,

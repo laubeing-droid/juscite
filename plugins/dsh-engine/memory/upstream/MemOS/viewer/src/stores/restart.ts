@@ -1,9 +1,9 @@
 /**
  * Config-save restart state manager.
  *
- * Supervised Unix OpenClaw can be restarted from the viewer because the
+ * Supervised Unix HostBridge can be restarted from the viewer because the
  * plugin lives inside the gateway process and its supervisor brings it back.
- * Windows OpenClaw returns a manual gateway handoff instead.
+ * Windows HostBridge returns a manual gateway handoff instead.
  *
  * Hermes has separate chat and viewer bridge processes. Unix can replace
  * both automatically; Windows returns exact manual handoff instructions
@@ -45,12 +45,12 @@ export const restartState = signal<{ phase: RestartPhase; message?: string }>({
   phase: "idle",
 });
 
-export type RestartAgent = "openclaw" | "hermes" | "deepseek-harness";
+export type RestartAgent = "host_bridge" | "hermes" | "deepseek-harness";
 
 let lockedRestartAgent: RestartAgent | null = null;
 
 function agentFromHealth(): RestartAgent {
-  if (health.value?.agent === "openclaw") return "openclaw";
+  if (health.value?.agent === "host_bridge") return "host_bridge";
   if (health.value?.agent === "deepseek-harness") return "deepseek-harness";
   return "hermes";
 }
@@ -139,7 +139,7 @@ async function pollHealthUntilReplaced(
 }
 
 /**
- * Config saved. OpenClaw gets an in-place gateway restart. Hermes
+ * Config saved. HostBridge gets an in-place gateway restart. Hermes
  * replaces its viewer daemon and terminates the active chat process.
  *
  * Do not add a passive "settings saved" toast/card here. The restart
@@ -149,7 +149,7 @@ async function pollHealthUntilReplaced(
 export async function triggerRestart(): Promise<void> {
   const agent = lockRestartAgent();
   restartState.value = { phase: "restarting" };
-  if (agent !== "openclaw") {
+  if (agent !== "host_bridge") {
     try {
       const response = await api.post<RestartResponse>("/api/v1/admin/restart");
       if (response.manualRestartRequired) {
@@ -227,7 +227,7 @@ export async function triggerCleared(response?: ClearDataResponse): Promise<void
     restartState.value = { phase: "manualClearRestartRequired" };
     return;
   }
-  if (resolveRestartAgent() === "openclaw") {
+  if (resolveRestartAgent() === "host_bridge") {
     const ok = await pollHealthUntilUp(60);
     if (ok) {
       window.location.href =

@@ -15,7 +15,7 @@
  *              → decision repair (on negative feedback bursts)
  *
  * The test covers the user's six explicit acceptance criteria from the
- * design doc `apps/memos-local-openclaw/算法设计_Reflect2Skill_V7_核心详解.md`:
+ * design doc `apps/memos-local-host-bridge/算法设计_Reflect2Skill_V7_核心详解.md`:
  *
  *   a. L1 经验生成 — traces written with V + α
  *   b. 任务区分   — revision/follow_up/new_task routing
@@ -59,7 +59,7 @@ import type {
 } from "../../agent-contract/dto.js";
 import type { LlmClient } from "../../core/llm/types.js";
 
-const AGENT: AgentKind = "openclaw";
+const AGENT: AgentKind = "host_bridge";
 const SESSION_ID = "s-py-e2e" as SessionId;
 
 /**

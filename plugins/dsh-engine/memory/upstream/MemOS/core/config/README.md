@@ -8,7 +8,7 @@ There is exactly **one** configuration file per agent install:
 
 | Agent    | Path                                       |
 |----------|--------------------------------------------|
-| OpenClaw | `~/.openclaw/memos-plugin/config.yaml`     |
+| HostBridge | `~/.host-bridge/memos-plugin/config.yaml`     |
 | Hermes   | `~/.hermes/memos-plugin/config.yaml`       |
 
 Both are created by `install.sh` from `templates/config.<agent>.yaml`.
@@ -38,7 +38,7 @@ instead.
 import { loadConfig } from "./index.js";
 import { resolveHome } from "./paths.js";
 
-const home   = resolveHome("openclaw");      // {root, configFile, dataDir, …}
+const home   = resolveHome("host_bridge");      // {root, configFile, dataDir, …}
 const config = await loadConfig(home);       // ResolvedConfig
 ```
 

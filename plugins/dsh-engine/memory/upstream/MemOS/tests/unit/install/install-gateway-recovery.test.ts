@@ -37,7 +37,7 @@ function createFixture(): InstallerFixture {
   const bin = path.join(root, "bin");
   const temp = path.join(root, "tmp");
   const gatewayLog = path.join(root, "gateway.log");
-  mkdirSync(path.join(home, ".openclaw"), { recursive: true });
+  mkdirSync(path.join(home, ".host-bridge"), { recursive: true });
   mkdirSync(bin);
   mkdirSync(temp);
 
@@ -58,7 +58,7 @@ fi
 exit 0`,
   );
   writeExecutable(
-    path.join(bin, "openclaw"),
+    path.join(bin, "host_bridge"),
     `printf '%s\\n' "$*" >> "\${FAKE_GATEWAY_LOG:?}"
 if [[ "$*" == "gateway start" ]]; then
   if [[ "\${FAKE_GATEWAY_START_EXIT:-0}" != "0" ]]; then
@@ -101,7 +101,7 @@ function runInstaller(
 ) {
   return spawnSync(
     "bash",
-    [INSTALLER, "--agent", "openclaw", "--version", version],
+    [INSTALLER, "--agent", "host_bridge", "--version", version],
     {
       cwd: fixture.root,
       encoding: "utf8",
@@ -125,7 +125,7 @@ function expectTemporaryDirectoriesCleaned(fixture: InstallerFixture): void {
 
 function createValidPackage(fixture: InstallerFixture): string {
   const packageRoot = path.join(fixture.root, "package");
-  const runtimeDir = path.join(packageRoot, "dist", "adapters", "openclaw");
+  const runtimeDir = path.join(packageRoot, "dist", "adapters", "host_bridge");
   const tarball = path.join(fixture.root, "plugin.tgz");
   mkdirSync(runtimeDir, { recursive: true });
   writeFileSync(
@@ -182,7 +182,7 @@ describe.skipIf(process.platform === "win32")(
           "gateway stop",
           "gateway start",
         ]);
-        expect(result.stderr).toContain("OpenClaw gateway recovery failed");
+        expect(result.stderr).toContain("HostBridge gateway recovery failed");
         expect(result.stderr).toContain("fake gateway start failure");
         expectTemporaryDirectoriesCleaned(fixture);
       } finally {
@@ -209,7 +209,7 @@ describe.skipIf(process.platform === "win32")(
           "gateway start",
           "health",
         ]);
-        expect(result.stderr).toContain("openclaw gateway start failed");
+        expect(result.stderr).toContain("host_bridge gateway start failed");
         expectTemporaryDirectoriesCleaned(fixture);
       } finally {
         rmSync(fixture.root, { recursive: true, force: true });
@@ -225,8 +225,8 @@ describe.skipIf(process.platform === "win32")(
           FAKE_CURL_EXIT: "0", FAKE_GATEWAY_START_EXIT: "17", FAKE_GATEWAY_HEALTH_EXIT: "1",
         });
         expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("OpenClaw gateway already running");
-        expect(result.stderr).toContain("openclaw gateway start failed");
+        expect(result.stdout).not.toContain("HostBridge gateway already running");
+        expect(result.stderr).toContain("host_bridge gateway start failed");
       } finally {
         rmSync(fixture.root, { recursive: true, force: true });
       }
@@ -253,7 +253,7 @@ describe.skipIf(process.platform === "win32")(
       try {
         const result = runInstaller(fixture, createValidPackage(fixture), { FAKE_MODERN_HOST: "1", ...failure });
         expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("OpenClaw install complete");
+        expect(result.stdout).not.toContain("HostBridge install complete");
         expect(gatewayCalls(fixture).filter((call) => call === "gateway start")).toHaveLength(1);
       } finally {
         rmSync(fixture.root, { recursive: true, force: true });
@@ -267,7 +267,7 @@ describe.skipIf(process.platform === "win32")(
           FAKE_GATEWAY_START_EXIT: "17", FAKE_GATEWAY_HEALTH_EXIT: "0",
         });
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain("OpenClaw gateway already running");
+        expect(result.stdout).toContain("HostBridge gateway already running");
         expect(gatewayCalls(fixture)).toContain("health");
       } finally {
         rmSync(fixture.root, { recursive: true, force: true });

@@ -20,7 +20,7 @@ import { isAbsolute, resolve as pathResolve, join } from "node:path";
 import type { AgentKind } from "../types.js";
 
 export interface ResolvedHome {
-  /** Absolute path to the runtime root (e.g. ~/.openclaw/memos-plugin). */
+  /** Absolute path to the runtime root (e.g. ~/.host-bridge/memos-plugin). */
   root: string;
   /** Absolute path to config.yaml. */
   configFile: string;
@@ -36,7 +36,7 @@ export interface ResolvedHome {
 }
 
 const DEFAULT_HOME_BY_AGENT: Record<string, string> = {
-  openclaw: "{HOME}/.openclaw/memos-plugin",
+  host_bridge: "{HOME}/.host-bridge/memos-plugin",
   hermes:   "{HOME}/.hermes/memos-plugin",
 };
 
@@ -150,7 +150,7 @@ function hasMeaningfulRuntimeData(root: string): boolean {
  *      path; data/skills/logs still derive from the same parent dir).
  *   3. `defaultHome` argument.
  *   4. Windows Hermes marker / existing-data selection.
- *   5. Built-in default for `agent` (`~/.openclaw/memos-plugin/` etc.).
+ *   5. Built-in default for `agent` (`~/.host-bridge/memos-plugin/` etc.).
  */
 export function resolveHome(agent: AgentKind, defaultHome?: string): ResolvedHome {
   const env = process.env;

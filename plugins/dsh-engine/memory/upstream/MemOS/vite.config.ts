@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [preact()],
   // Relative asset URLs. Each agent owns its own port and serves the
   // SPA at root, so absolute `/assets/...` would also work — we keep
-  // `./` so legacy bookmarks at `/openclaw/...` (which the server
+  // `./` so legacy bookmarks at `/host-bridge/...` (which the server
   // rewrites to `/...`) still find the right asset path inside HTML.
   base: "./",
   build: {

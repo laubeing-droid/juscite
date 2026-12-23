@@ -1,7 +1,7 @@
 /* 法规深研页（P05-W16 / A0307 界面 + A0907 四开关 + A0309 缺口呈现 + A0909 流式修正）。
- * 来源登记：channel useLegalResearch.ts 的界面逻辑（240ms 渲染合并、start/stop、
+ * 来源登记：Research useLegalResearch.ts 的界面逻辑（240ms 渲染合并、start/stop、
  * 逐点缺口展示）按施工单移植为本文件 registerResearchPage（video-client.js 同款
- * 注册手法）；channel 仓库无许可文件（未授予复制权），此为按施工单的受控移植，
+ * 注册手法）；Research 仓库无许可文件（未授予复制权），此为按施工单的受控移植，
  * 不得标 MIT 或其他宽许可。
  * 补三处：四开关独立复选与法域选择（A0907）、strict/普通模式选择、逐点缺口与
  * partial 保正文不报 done（A0309）；A0909 replace 处理就绪——P04 的 A1229 未就位
@@ -212,7 +212,7 @@
     const pendingRef = useRef(null)
     const flushTimer = useRef(null)
     const scheduleFlush = useCallback((apply) => {
-      // channel useLegalResearch.ts 的 240ms 渲染合并：高频状态更新 240ms 合帧。
+      // Research useLegalResearch.ts 的 240ms 渲染合并：高频状态更新 240ms 合帧。
       pendingRef.current = apply
       if (flushTimer.current) return
       flushTimer.current = setTimeout(() => {

@@ -15,7 +15,7 @@ describe("logger/self-check", () => {
   });
 
   it("passes on a fresh tmp home and writes self-check.log", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     initLogger(ctx.config, ctx.home);
 

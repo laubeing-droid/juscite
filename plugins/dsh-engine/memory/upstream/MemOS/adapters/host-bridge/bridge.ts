@@ -1,5 +1,5 @@
 /**
- * OpenClaw ↔ MemoryCore bridge.
+ * HostBridge ↔ MemoryCore bridge.
  *
  * Responsibilities (mirrors V7 §0.2 + §2.6 + §2.4.6):
  *   1. `before_prompt_build` → call `memoryCore.onTurnStart`, return a
@@ -11,13 +11,13 @@
  *      success flag so decision-repair can fire.
  *   5. `session_start` / `session_end` → open/close core session.
  *
- * This module imports *only* TypeScript types from `./openclaw-api.ts`.
- * It never pulls in `openclaw/plugin-sdk` at runtime; the host provides
- * the `OpenClawPluginApi` instance at plugin-load time.
+ * This module imports *only* TypeScript types from `./host-bridge-api.ts`.
+ * It never pulls in `host-bridge/plugin-sdk` at runtime; the host provides
+ * the `HostBridgePluginApi` instance at plugin-load time.
  *
  * Shape fidelity: the handler signatures match
- * `openclaw/src/plugins/hook-types.ts::PluginHookHandlerMap`. When
- * OpenClaw updates the SDK, only `openclaw-api.ts` needs to be adjusted.
+ * `host-bridge/src/plugins/hook-types.ts::PluginHookHandlerMap`. When
+ * HostBridge updates the SDK, only `host-bridge-api.ts` needs to be adjusted.
  */
 import type {
   AgentKind,
@@ -49,7 +49,7 @@ import type {
   SubagentEndedEvent,
   SubagentSpawnedEvent,
   ToolResultPersistEvent,
-} from "./openclaw-api.js";
+} from "./host-bridge-api.js";
 
 // ─── Message flattening ────────────────────────────────────────────────────
 //
@@ -95,7 +95,7 @@ export interface FlatMessage {
 }
 
 /**
- * Flatten an OpenClaw `AgentMessage[]` (pi-ai shape) into a fully
+ * Flatten an HostBridge `AgentMessage[]` (pi-ai shape) into a fully
  * role-typed event list.
  *
  * Failure modes are deliberate no-ops: malformed entries are skipped
@@ -116,7 +116,7 @@ export function flattenMessages(input: unknown[] | undefined): FlatMessage[] {
 
     // ─── User ─────────────────────────────────────────────────────────
     if (rawRole === "user") {
-      const text = stripOpenClawUserEnvelope(extractTextContent(m.content));
+      const text = stripHostBridgeUserEnvelope(extractTextContent(m.content));
       out.push({ role: "user", content: text.trim(), ts });
       continue;
     }
@@ -200,7 +200,7 @@ export function flattenMessages(input: unknown[] | undefined): FlatMessage[] {
       // OpenAI-legacy fallback only: when the message has NO pi-ai
       // inline tool calls but does have a top-level `tool_calls` array
       // (pure OpenAI Function-Calling shape). When both shapes coexist
-      // (as OpenClaw's pi-ai bundled OpenAI adapter does), pi-ai
+      // (as HostBridge's pi-ai bundled OpenAI adapter does), pi-ai
       // already populated `content[].toolCall`, so re-reading the
       // top-level field would emit each call twice — which in turn
       // causes `extractTurn`'s `pendingCalls.set(key, …)` to clobber
@@ -253,7 +253,7 @@ export function flattenMessages(input: unknown[] | undefined): FlatMessage[] {
 const MAX_VISIBLE_CONTEXT_USER_TEXTS = 128;
 
 /**
- * Describe the conversation history OpenClaw will actually send to the
+ * Describe the conversation history HostBridge will actually send to the
  * model for this run. These hints are routing/filter metadata only; the
  * retrieval query builder never includes them in semantic search text.
  */
@@ -380,30 +380,30 @@ function pickTimestamp(m: Record<string, unknown>): number | undefined {
 }
 
 /**
- * Strip OpenClaw-specific envelopes from a user message before capture.
+ * Strip HostBridge-specific envelopes from a user message before capture.
  *
- * OpenClaw wraps inbound user text in up to three layers that are
+ * HostBridge wraps inbound user text in up to three layers that are
  * **runtime metadata** and must not leak into stored memories:
  *
  *   1. `<memos_context>...</memos_context>` — our own prompt injection,
  *      echoed back to us on the next `agent_end`.
  *   2. `Sender (untrusted metadata):\n\`\`\`json\n{...}\n\`\`\`` — the
- *      untrusted sender envelope OpenClaw wraps around inbound channel
+ *      untrusted sender envelope HostBridge wraps around inbound channel
  *      messages.
  *   3. `[Thu 2026-03-05 15:23 GMT+8] ` — the host-applied timestamp
  *      prefix on the first line.
  *
  * We peel them off in that order; each layer is optional. The
- * implementation mirrors the legacy `memos-local-openclaw` adapter
+ * implementation mirrors the legacy `memos-local-host-bridge` adapter
  * byte-for-byte so captured rows look identical to the older plugin.
  */
 /**
- * System-level sentinel prefixes OpenClaw injects into the user slot
+ * System-level sentinel prefixes HostBridge injects into the user slot
  * that are NOT real user input and must never be captured as memory.
- * We mirror `memos-local-openclaw`'s `BOOT_CHECK_RE` /
+ * We mirror `memos-local-host-bridge`'s `BOOT_CHECK_RE` /
  * `SYSTEM_BOILERPLATE_RE` filters one-to-one.
  */
-const OPENCLAW_BOOT_SIGNATURES: readonly string[] = [
+const HOST_BRIDGE_BOOT_SIGNATURES: readonly string[] = [
   "You are running a boot check",
   "Read HEARTBEAT.md if it exists",
   "## Memory system — ACTION REQUIRED",
@@ -411,33 +411,33 @@ const OPENCLAW_BOOT_SIGNATURES: readonly string[] = [
   "A new session was started via /new",
   "A new session was started via /reset",
   "BEGIN_QUOTED_NOTES",
-  // V7 — heartbeat / cron / async-exec wakeup prompts. OpenClaw
+  // V7 — heartbeat / cron / async-exec wakeup prompts. HostBridge
   // synthesises these as if they were user input so the agent comes
   // out of idle and processes the side-channel event. They are NOT
   // user-typed content; capturing them as an L1 trace pollutes the
   // Memories panel and creates phantom episodes (one per heartbeat).
-  // Source signatures live in OpenClaw `infra/heartbeat-events-filter.ts`
+  // Source signatures live in HostBridge `infra/heartbeat-events-filter.ts`
   // and `auto-reply/reply/session-reset-prompt.ts`.
   "An async command you ran earlier has completed",
-  // OpenClaw 2026.7+ uses this shared prefix for both "no command
+  // HostBridge 2026.7+ uses this shared prefix for both "no command
   // output" and "user delivery is disabled" heartbeat wakeups.
   "An async command completion event was triggered",
   // Session persistence may retain this compact marker even when
   // before_prompt_build receives the expanded prompt above.
-  "[OpenClaw heartbeat poll]",
+  "[HostBridge heartbeat poll]",
   "A scheduled reminder has been triggered",
   "A scheduled cron event was triggered",
   "Run the following periodic tasks",
   "When reading HEARTBEAT.md",
 ];
 
-const OPENCLAW_SENTINEL_REPLIES = new Set([
+const HOST_BRIDGE_SENTINEL_REPLIES = new Set([
   "NO_REPLY",
   "HEARTBEAT_OK",
   "HEARTBEAT_CHECK",
 ]);
 
-const OPENCLAW_INBOUND_SENTINELS = [
+const HOST_BRIDGE_INBOUND_SENTINELS = [
   "Conversation info (untrusted metadata):",
   "Sender (untrusted metadata):",
   "Thread starter (untrusted, for context):",
@@ -447,16 +447,16 @@ const OPENCLAW_INBOUND_SENTINELS = [
 ] as const;
 
 /**
- * Return `true` when a user-slot message is actually OpenClaw
+ * Return `true` when a user-slot message is actually HostBridge
  * runtime bootstrap / boot-check / sentinel reply and should be
  * dropped entirely (not captured, not passed to retrieval).
  */
-export function isOpenClawBootstrapMessage(raw: string): boolean {
+export function isHostBridgeBootstrapMessage(raw: string): boolean {
   const text = raw.trim();
   if (text.length === 0) return true;
-  if (OPENCLAW_SENTINEL_REPLIES.has(text)) return true;
-  if (isOpenClawSubagentAnnouncementPrompt(text)) return false;
-  for (const sig of OPENCLAW_BOOT_SIGNATURES) {
+  if (HOST_BRIDGE_SENTINEL_REPLIES.has(text)) return true;
+  if (isHostBridgeSubagentAnnouncementPrompt(text)) return false;
+  for (const sig of HOST_BRIDGE_BOOT_SIGNATURES) {
     if (text.startsWith(sig)) return true;
     if (text.includes(sig)) {
       // Some bootstrap sentinels appear mid-blob (e.g. the bootstrap
@@ -469,16 +469,16 @@ export function isOpenClawBootstrapMessage(raw: string): boolean {
   return false;
 }
 
-function isOpenClawSubagentAnnouncementPrompt(raw: string): boolean {
+function isHostBridgeSubagentAnnouncementPrompt(raw: string): boolean {
   const text = raw.trim();
-  return text.includes("<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>") &&
+  return text.includes("<<<BEGIN_HOST_BRIDGE_INTERNAL_CONTEXT>>>") &&
     text.includes("A completed subagent task is ready for user delivery");
 }
 
 /**
  * Returns true when the blob looks like it ends with a short
  * human-typed line — in that case we keep the tail (see
- * `stripOpenClawUserEnvelope`). Heuristic: the last non-empty line is
+ * `stripHostBridgeUserEnvelope`). Heuristic: the last non-empty line is
  * ≤ 200 chars AND doesn't look like a system directive.
  */
 function looksLikeHumanTail(text: string): boolean {
@@ -499,7 +499,7 @@ function looksLikeHumanTail(text: string): boolean {
   return false;
 }
 
-function stripOpenClawUserEnvelope(raw: string): string {
+function stripHostBridgeUserEnvelope(raw: string): string {
   let text = raw;
 
   // 1. <memos_context> / <memory_context> wrappers — these are our own
@@ -535,7 +535,7 @@ function stripOpenClawUserEnvelope(raw: string): string {
 
   // 3. Drop `Sender (untrusted metadata):` and siblings, along with
   // their fenced-json payload.
-  for (const sentinel of OPENCLAW_INBOUND_SENTINELS) {
+  for (const sentinel of HOST_BRIDGE_INBOUND_SENTINELS) {
     const idx = text.indexOf(sentinel);
     if (idx === -1) continue;
     const before = text.slice(0, idx);
@@ -557,9 +557,9 @@ function stripOpenClawUserEnvelope(raw: string): string {
   // 4. Leading timestamp like "[Thu 2026-03-05 15:23 GMT+8] "
   text = text.replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[^\]]+\]\s*/, "");
 
-  // 5. Legacy channel decoration. Modern OpenClaw paths use the clean
+  // 5. Legacy channel decoration. Modern HostBridge paths use the clean
   // `message_received.content` value instead (see
-  // `OpenClawInboundTextStore` below). These conservative rules exist
+  // `HostBridgeInboundTextStore` below). These conservative rules exist
   // only for old hosts, internal runs, and cache misses:
   //   [message_id: om_x...]
   //   ou_x...: actual Feishu message
@@ -574,10 +574,10 @@ function stripOpenClawUserEnvelope(raw: string): string {
   text = text.replace(/^\s*ou_[a-z0-9_-]+:\s*/i, "");
   text = text.replace(/\[\[reply_to_current\]\]/gi, "");
 
-  // 6. Line-level OpenClaw side-channel injections. OpenClaw appends
+  // 6. Line-level HostBridge side-channel injections. HostBridge appends
   // accumulated system events to the top of synthesised user prompts,
   // each line prefixed with `System (untrusted): [ts] …` (see
-  // `openclaw/src/auto-reply/reply/session-system-events.ts`). It also
+  // `host-bridge/src/auto-reply/reply/session-system-events.ts`). It also
   // appends a `Current time: …` footer (`appendCronStyleCurrentTimeLine`)
   // and an `[Untrusted …]` envelope on inbound messages. Drop these
   // lines wholesale — they're never user-typed content, and leaving
@@ -801,14 +801,14 @@ function stableStringify(value: unknown): string {
 // ─── Session identity ──────────────────────────────────────────────────────
 
 /**
- * Map OpenClaw `(agentId, sessionKey)` → stable core `SessionId`.
+ * Map HostBridge `(agentId, sessionKey)` → stable core `SessionId`.
  *
- * OpenClaw regenerates `sessionId` on `/new` and `/reset`. That would
+ * HostBridge regenerates `sessionId` on `/new` and `/reset`. That would
  * reset our V7 §0.1 "follow-up vs new task" tracking. `sessionKey` is
  * the durable identifier (per conversation thread), so we key on it.
  */
 export function bridgeSessionId(agentId: string, sessionKey: string): SessionId {
-  return `openclaw::${agentId}::${sessionKey}`;
+  return `host_bridge::${agentId}::${sessionKey}`;
 }
 
 function namespaceFromAgentCtx(ctx: {
@@ -820,7 +820,7 @@ function namespaceFromAgentCtx(ctx: {
   const profileId = (ctx.agentId || "main").trim() || "main";
   const workspacePath = ctx.workspaceDir || ctx.agentDir || undefined;
   return {
-    agentKind: "openclaw",
+    agentKind: "host_bridge",
     profileId,
     profileLabel: profileId,
     workspacePath,
@@ -829,14 +829,14 @@ function namespaceFromAgentCtx(ctx: {
 }
 
 /**
- * Ephemeral OpenClaw sub-agents (slug generator, boot-check probes,
+ * Ephemeral HostBridge sub-agents (slug generator, boot-check probes,
  * approval prompts, …) open their own run inside the same plugin host
  * and carry a conventional `temp:*` sessionKey. They are NOT user
  * conversations — capturing them pollutes the Tasks panel with empty
  * "未命名任务" rows, skews L2 induction, and costs LLM calls on
  * reflection / relation classification.
  *
- * Source of truth: `openclaw/src/hooks/llm-slug-generator.ts#67` sets
+ * Source of truth: `host-bridge/src/hooks/llm-slug-generator.ts#67` sets
  * `sessionKey: "temp:slug-generator"`. Other internal runners may use
  * the same `temp:*` prefix going forward, so we filter the whole
  * namespace.
@@ -854,7 +854,7 @@ function isExplicitOneShotSessionKey(sessionKey: string | undefined): boolean {
 
 const CONTEXT_OPEN = "<memos_context>";
 const CONTEXT_CLOSE = "</memos_context>";
-const OPENCLAW_CONTEXT_CHAR_CAP = 6_000;
+const HOST_BRIDGE_CONTEXT_CHAR_CAP = 6_000;
 const TOOL_FAILURE_REPAIR_HINT =
   "This tool has failed multiple times in a row. You may want to call `memos_search` for relevant past experience before deciding what to do next.";
 const TOOL_FAILURE_HINT_THRESHOLD = 3;
@@ -863,7 +863,7 @@ const TOOL_FAILURE_HINT_THRESHOLD = 3;
  * Render the retrieval result as a prompt-prependable block.
  *
  * Callers may opt into a short cold-start hint when the store has no
- * hits. The automatic OpenClaw before-prompt path disables that hint so
+ * hits. The automatic HostBridge before-prompt path disables that hint so
  * no-hit turns continue with the user's prompt instead of injecting
  * extra context.
  */
@@ -889,13 +889,13 @@ export function renderContextBlock(
 }
 
 function capContextBlock(block: string): { block: string; truncated: boolean } {
-  if (block.length <= OPENCLAW_CONTEXT_CHAR_CAP) {
+  if (block.length <= HOST_BRIDGE_CONTEXT_CHAR_CAP) {
     return { block, truncated: false };
   }
-  const suffix = `\n\n[Memory context truncated to ${OPENCLAW_CONTEXT_CHAR_CAP} characters.]\n${CONTEXT_CLOSE}`;
+  const suffix = `\n\n[Memory context truncated to ${HOST_BRIDGE_CONTEXT_CHAR_CAP} characters.]\n${CONTEXT_CLOSE}`;
   const prefix = block.startsWith(`${CONTEXT_OPEN}\n`) ? `${CONTEXT_OPEN}\n` : "";
   const bodyStart = prefix.length;
-  const bodyBudget = Math.max(0, OPENCLAW_CONTEXT_CHAR_CAP - prefix.length - suffix.length);
+  const bodyBudget = Math.max(0, HOST_BRIDGE_CONTEXT_CHAR_CAP - prefix.length - suffix.length);
   const body = block.slice(bodyStart, bodyStart + bodyBudget).trimEnd();
   return {
     block: `${prefix}${body}${suffix}`,
@@ -914,16 +914,16 @@ interface InboundTextEntry {
 }
 
 /**
- * Short-lived correlation store between OpenClaw's `message_received`
+ * Short-lived correlation store between HostBridge's `message_received`
  * hook and its later agent hooks.
  *
- * `runId` is deliberately the only key. OpenClaw documents it as stable
+ * `runId` is deliberately the only key. HostBridge documents it as stable
  * across one inbound turn and distinct between concurrent turns. Falling
  * back to sessionKey/messageId here would risk pairing the wrong user text
  * when two messages overlap; older hosts without runId instead use the
  * conservative envelope sanitizer.
  */
-export interface OpenClawInboundTextStore {
+export interface HostBridgeInboundTextStore {
   remember: (
     event: MessageReceivedEvent,
     ctx: PluginHookMessageContext,
@@ -933,15 +933,15 @@ export interface OpenClawInboundTextStore {
   size: () => number;
 }
 
-export interface OpenClawInboundTextStoreOptions {
+export interface HostBridgeInboundTextStoreOptions {
   now?: () => number;
   ttlMs?: number;
   maxEntries?: number;
 }
 
-export function createOpenClawInboundTextStore(
-  options: OpenClawInboundTextStoreOptions = {},
-): OpenClawInboundTextStore {
+export function createHostBridgeInboundTextStore(
+  options: HostBridgeInboundTextStoreOptions = {},
+): HostBridgeInboundTextStore {
   const now = options.now ?? (() => Date.now());
   const ttlMs = Math.max(1, options.ttlMs ?? DEFAULT_INBOUND_TEXT_TTL_MS);
   const maxEntries = Math.max(
@@ -993,20 +993,20 @@ export interface BridgeOptions {
   agent: AgentKind;
   core: MemoryCore;
   log: HostLogger;
-  /** Clean inbound text captured from OpenClaw's `message_received`. */
-  inboundUserText?: OpenClawInboundTextStore;
+  /** Clean inbound text captured from HostBridge's `message_received`. */
+  inboundUserText?: HostBridgeInboundTextStore;
   /** Override the wall-clock source (tests). */
   now?: () => number;
 }
 
 export interface BridgeHandle {
-  /** Handler for OpenClaw `before_prompt_build` hook. */
+  /** Handler for HostBridge `before_prompt_build` hook. */
   handleBeforePrompt: (
     event: BeforePromptBuildEvent,
     ctx: PluginHookAgentContext,
   ) => Promise<BeforePromptBuildResult | void>;
 
-  /** Handler for OpenClaw `agent_end` hook. */
+  /** Handler for HostBridge `agent_end` hook. */
   handleAgentEnd: (event: AgentEndEvent, ctx: PluginHookAgentContext) => Promise<void>;
 
   /** Handler for `before_tool_call` — start duration tracking. */
@@ -1132,7 +1132,7 @@ function appendFailureHint(content: string): string {
   return `${trimmed}${trimmed ? "\n\n" : ""}${TOOL_FAILURE_REPAIR_HINT}`;
 }
 
-export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
+export function createHostBridgeBridge(opts: BridgeOptions): BridgeHandle {
   const now = opts.now ?? (() => Date.now());
 
   // Per-session cursor so we don't re-capture messages across turns.
@@ -1310,24 +1310,24 @@ export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
         return;
       }
       const rawPrompt = (event.prompt ?? "").trim();
-      // Primary path: use OpenClaw's channel-normalized official body.
+      // Primary path: use HostBridge's channel-normalized official body.
       // Only old hosts, internal runs, or a missed runId correlation
       // inspect the model-facing prompt and its channel wrappers.
       const prompt =
         opts.inboundUserText?.get(ctx.runId) ??
-        stripOpenClawUserEnvelope(rawPrompt);
+        stripHostBridgeUserEnvelope(rawPrompt);
       if (!prompt) return;
       // Apply runtime-message filters to the selected user text, not the
       // wrapped prompt. A model-facing prompt can contain stale internal
       // event lines ahead of a perfectly valid official inbound body.
-      if (isOpenClawBootstrapMessage(prompt)) {
+      if (isHostBridgeBootstrapMessage(prompt)) {
         opts.log.debug("memos.onTurnStart.skipped_bootstrap", {
           sessionKey: ctx.sessionKey,
           head: prompt.slice(0, 60),
         });
         return;
       }
-      if (isOpenClawSubagentAnnouncementPrompt(prompt)) {
+      if (isHostBridgeSubagentAnnouncementPrompt(prompt)) {
         opts.log.debug("memos.onTurnStart.skipped_subagent_announcement", {
           sessionKey: ctx.sessionKey,
           agentId: ctx.agentId,
@@ -1377,7 +1377,7 @@ export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
       }
 
       const renderedBlock = renderContextBlock(packet, {
-        // Avoid making OpenClaw do a second tool-driven search when
+        // Avoid making HostBridge do a second tool-driven search when
         // auto-recall found nothing. A no-hit turn should simply
         // continue with the user's prompt; tools remain available if
         // the model independently decides to use them.
@@ -1453,7 +1453,7 @@ export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
         return;
       }
 
-      // Process only messages appended since the last call — OpenClaw
+      // Process only messages appended since the last call — HostBridge
       // ships the full transcript with every `agent_end`, not the delta.
       // We subtract one from the cursor so the overlap rule catches a
       // multi-part assistant reply spanning the boundary.
@@ -1503,7 +1503,7 @@ export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
       // creates a bogus episode with a multi-paragraph "Bootstrap
       // files like SOUL.md…" body — exactly what the user saw in the
       // Memories panel.
-      if (isOpenClawBootstrapMessage(turn.userText)) {
+      if (isHostBridgeBootstrapMessage(turn.userText)) {
         opts.log.info("memos.agent_end.skipped", {
           reason: "bootstrap_turn",
           head: turn.userText.slice(0, 60),
@@ -1514,7 +1514,7 @@ export function createOpenClawBridge(opts: BridgeOptions): BridgeHandle {
         turn.toolCalls,
         takeObservedToolCalls(sessionId, ctx.runId),
       );
-      const isSubagentAnnouncement = isOpenClawSubagentAnnouncementPrompt(turn.userText);
+      const isSubagentAnnouncement = isHostBridgeSubagentAnnouncementPrompt(turn.userText);
       const hasSubagentSpawn = toolCalls.some((tc) => tc.name === "sessions_spawn");
 
       // Resolve (or lazily open) the target episode. Three cases:

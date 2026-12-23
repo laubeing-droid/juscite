@@ -97,7 +97,7 @@ not by L2 directly.
 current project / file context (e.g. "this episode worked on
 `task-cli/storage/json_store.py`") so the LLM can phrase triggers /
 procedures in terms of the project, not generic Python. This piggy-
-backs on the `episode.meta` already populated by the OpenClaw
+backs on the `episode.meta` already populated by the HostBridge
 adapter.
 
 ### 3. Test fixture updates
@@ -137,7 +137,7 @@ the viewer's policy archive UI — there is no automated retire because
 
 1. `npm test -- tests/unit/memory/l2/induce.test.ts` passes with the
    updated fixtures.
-2. On the TaskCLI demo (9 + 1 turns from `docs/DEMO_TaskCLI_OpenClaw_演示.md`),
+2. On the TaskCLI demo (9 + 1 turns from `docs/DEMO_TaskCLI_HostBridge_演示.md`),
    re-running the demo end-to-end yields ≥ 1 policy whose `title`
    includes the project name (`task-cli`) or a project artifact
    (`<fmt>_store.py`, `commands/<verb>.py`).

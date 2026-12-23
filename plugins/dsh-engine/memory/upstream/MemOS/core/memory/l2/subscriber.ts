@@ -118,7 +118,7 @@ export function attachL2Subscriber(deps: L2SubscriberDeps): L2SubscriberHandle {
     if (closed) return;
     const existing = inflightByEpisode.get(result.episodeId);
     if (existing) {
-      // Keep only the latest reward snapshot for this episode. OpenClaw
+      // Keep only the latest reward snapshot for this episode. HostBridge
       // can emit several reward.updated events while reflect/lite passes
       // are still settling; serialising them prevents parallel induction
       // over the same candidate buckets while still preserving the newest

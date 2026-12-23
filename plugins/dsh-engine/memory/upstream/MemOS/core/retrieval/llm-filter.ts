@@ -1,7 +1,7 @@
 /**
  * LLM-based relevance filter — post-processing step after `rank()`.
  *
- * Motivation (ported from legacy `memos-local-openclaw::unifiedLLMFilter`):
+ * Motivation (ported from legacy `memos-local-host-bridge::unifiedLLMFilter`):
  * mechanical retrieval is greedy — any Python prompt pulls back every
  * Python-tagged trace even when the sub-problem doesn't match. A small
  * LLM call ("given this query, pick the truly relevant candidates")
@@ -16,7 +16,7 @@
  *   - Returns both kept and dropped candidates so callers can log
  *     exactly what the LLM pruned (feeds the Logs page).
  *   - Rich candidate labels — we include role/time/tags/channels/score
- *     because openclaw's filter runs on those fields and loses precision
+ *     because host_bridge's filter runs on those fields and loses precision
  *     without them.
  */
 
@@ -106,7 +106,7 @@ export async function llmFilterCandidates(
   }
   // `llmFilterMinCandidates` is the *minimum* list length required to
   // RUN the filter. Default is 1, meaning even a single candidate gets
-  // a precision pass — openclaw behaviour, and matches the user
+  // a precision pass — host_bridge behaviour, and matches the user
   // reports that "a single off-topic memory sneaks through when the
   // filter skips the check".
   if (ranked.length < deps.config.llmFilterMinCandidates) {

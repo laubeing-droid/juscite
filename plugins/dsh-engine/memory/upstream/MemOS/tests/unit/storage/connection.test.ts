@@ -23,12 +23,12 @@ describe("storage/connection", () => {
   });
 
   it("opens, sets WAL + fk on, and closes idempotently", () => {
-    const db = openDb({ filepath, agent: "openclaw" });
+    const db = openDb({ filepath, agent: "host_bridge" });
     runMigrations(db);
 
     expect(db.isReady()).toBe(true);
     expect(db.filepath).toBe(filepath);
-    expect(db.agent).toBe("openclaw");
+    expect(db.agent).toBe("host_bridge");
 
     const journal = (db.raw.pragma("journal_mode") as Array<{ journal_mode: string }>)[0]!
       .journal_mode;
@@ -43,18 +43,18 @@ describe("storage/connection", () => {
   });
 
   it("wraps work in a transaction and rolls back on throw", () => {
-    const db = openDb({ filepath, agent: "openclaw" });
+    const db = openDb({ filepath, agent: "host_bridge" });
     try {
       runMigrations(db);
       db.prepare(
         `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (@id, @agent, @s, @l, '{}')`,
-      ).run({ id: "s0", agent: "openclaw", s: 1, l: 1 });
+      ).run({ id: "s0", agent: "host_bridge", s: 1, l: 1 });
 
       expect(() =>
         db.tx(() => {
           db.prepare(
             `INSERT INTO sessions (id, agent, started_at, last_seen_at, meta_json) VALUES (@id, @agent, @s, @l, '{}')`,
-          ).run({ id: "s1", agent: "openclaw", s: 2, l: 2 });
+          ).run({ id: "s1", agent: "host_bridge", s: 2, l: 2 });
           throw new Error("boom");
         }),
       ).toThrow(/boom/);
@@ -69,7 +69,7 @@ describe("storage/connection", () => {
   });
 
   it("caches prepared statements by SQL text", () => {
-    const db = openDb({ filepath, agent: "openclaw" });
+    const db = openDb({ filepath, agent: "host_bridge" });
     try {
       runMigrations(db);
       const sql = `SELECT 1 AS n`;
@@ -84,7 +84,7 @@ describe("storage/connection", () => {
   });
 
   it("refuses to operate after close", () => {
-    const db = openDb({ filepath, agent: "openclaw" });
+    const db = openDb({ filepath, agent: "host_bridge" });
     runMigrations(db);
     db.close();
     expect(() => db.prepare(`SELECT 1`)).toThrow(/closed database/);

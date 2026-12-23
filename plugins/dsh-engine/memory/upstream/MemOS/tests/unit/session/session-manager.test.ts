@@ -36,11 +36,11 @@ describe("session/session-manager", () => {
 
   it("openSession inserts new row, subsequent open returns same id + startedAt", () => {
     const sm = makeSm();
-    const s = sm.openSession({ agent: "openclaw", id: "se_fixed" });
+    const s = sm.openSession({ agent: "host_bridge", id: "se_fixed" });
     expect(s.id).toBe("se_fixed");
     expect(sessionsFake.rows.get("se_fixed")?.startedAt).toBe(1_000);
     nowTick = 2_000;
-    const s2 = sm.openSession({ agent: "openclaw", id: "se_fixed" });
+    const s2 = sm.openSession({ agent: "host_bridge", id: "se_fixed" });
     expect(s2.id).toBe("se_fixed");
     // startedAt preserved (upsertIfMissing semantics)
     expect(s2.startedAt).toBe(1_000);
@@ -48,7 +48,7 @@ describe("session/session-manager", () => {
 
   it("startEpisode runs intent classifier and emits events", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const events: string[] = [];
     sm.bus.onAny((e) => events.push(e.kind));
     const ep = await sm.startEpisode({
@@ -69,7 +69,7 @@ describe("session/session-manager", () => {
 
   it("addTurn + finalizeEpisode updates counters and persists", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const ep = await sm.startEpisode({
       sessionId: session.id,
       userMessage: "please fix this bug",
@@ -84,7 +84,7 @@ describe("session/session-manager", () => {
 
   it("attachTraceIds forwards to episode manager", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const ep = await sm.startEpisode({ sessionId: session.id, userMessage: "go" });
     sm.attachTraceIds(ep.id, ["tr_1", "tr_2"]);
     expect(episodesFake.rows.get(ep.id)?.traceIds).toEqual(["tr_1", "tr_2"]);
@@ -92,8 +92,8 @@ describe("session/session-manager", () => {
 
   it("pruneIdle evicts sessions with no open episodes past cutoff", async () => {
     const sm = makeSm({ idleCutoffMs: 1_000 });
-    const a = sm.openSession({ agent: "openclaw", id: "se_idle" });
-    const b = sm.openSession({ agent: "openclaw", id: "se_active" });
+    const a = sm.openSession({ agent: "host_bridge", id: "se_idle" });
+    const b = sm.openSession({ agent: "host_bridge", id: "se_active" });
     // `a` never touched again; `b` has an open episode.
     nowTick = 1_050;
     await sm.startEpisode({ sessionId: b.id, userMessage: "hi there" });
@@ -108,7 +108,7 @@ describe("session/session-manager", () => {
     // the episode has no assistant reply yet, keep it open so a later
     // turn can be classified back into the same topic.
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const ep = await sm.startEpisode({ sessionId: session.id, userMessage: "long running" });
     const events: string[] = [];
     sm.bus.onAny((e) => events.push(e.kind));
@@ -129,7 +129,7 @@ describe("session/session-manager", () => {
     // Process shutdown is not itself a topic boundary. Incomplete topics
     // stay open and can be recovered on the next bootstrap.
     const sm = makeSm();
-    const s1 = sm.openSession({ agent: "openclaw" });
+    const s1 = sm.openSession({ agent: "host_bridge" });
     const s2 = sm.openSession({ agent: "hermes" });
     await sm.startEpisode({ sessionId: s1.id, userMessage: "task one" });
     await sm.startEpisode({ sessionId: s2.id, userMessage: "task two" });
@@ -144,7 +144,7 @@ describe("session/session-manager", () => {
 
   it("listEpisodes returns all episodes for a session", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const ep1 = await sm.startEpisode({ sessionId: session.id, userMessage: "one" });
     const ep2 = await sm.startEpisode({ sessionId: session.id, userMessage: "two" });
     const list = sm.listEpisodes(session.id);
@@ -153,7 +153,7 @@ describe("session/session-manager", () => {
 
   it("rejects empty userMessage with INVALID_ARGUMENT via initial turn guard", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     await expect(
       sm.startEpisode({ sessionId: session.id, userMessage: "" }),
     ).rejects.toMatchObject({ code: ERROR_CODES.INVALID_ARGUMENT });
@@ -161,7 +161,7 @@ describe("session/session-manager", () => {
 
   it("the `bus` returned by the manager is the same bus episode events go through", async () => {
     const sm = makeSm();
-    const session = sm.openSession({ agent: "openclaw" });
+    const session = sm.openSession({ agent: "host_bridge" });
     const seen: string[] = [];
     sm.bus.on("episode.started", () => seen.push("ok"));
     await sm.startEpisode({ sessionId: session.id, userMessage: "do thing" });

@@ -110,7 +110,7 @@ export function makeDispatcher(
       // `core.init()` in-process during `bridge.cts::main()` — see
       // the ordering invariant there (also enforced by
       // `tests/unit/bridge/bridge-startup-ordering.test.ts`). No
-      // in-tree stdio adapter (OpenClaw, Hermes Python) sends this
+      // in-tree stdio adapter (HostBridge, Hermes Python) sends this
       // RPC. Issue #1747 flagged it as dead code; we keep the
       // dispatch branch to avoid a wire-contract break and revisit
       // removal once telemetry confirms zero callers.
@@ -188,7 +188,7 @@ export function makeDispatcher(
       case RPC_METHODS.MEMORY_SEARCH: {
         const p = asRecord(params, method);
         const q: RetrievalQueryDTO = {
-          agent: (typeof p.agent === "string" ? p.agent : "openclaw") as AgentKind,
+          agent: (typeof p.agent === "string" ? p.agent : "host_bridge") as AgentKind,
           namespace: namespaceParam(p),
           sessionId: (p.sessionId as SessionId | undefined) ?? undefined,
           episodeId: (p.episodeId as EpisodeId | undefined) ?? undefined,
@@ -309,7 +309,7 @@ export function makeDispatcher(
         // land in V1.1 once adapters grow explicit entry points.
         const p = asRecord(params, method);
         return await core.searchMemory({
-          agent: (typeof p.agent === "string" ? p.agent : "openclaw") as AgentKind,
+          agent: (typeof p.agent === "string" ? p.agent : "host_bridge") as AgentKind,
           query: requireString(p, "query", method),
         });
       }

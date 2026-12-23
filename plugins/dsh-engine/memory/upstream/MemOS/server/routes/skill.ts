@@ -83,7 +83,7 @@ export function registerSkillRoutes(routes: Routes, deps: ServerDeps): void {
    * We assemble the timeline by walking the recent `api_logs` rows for
    * the `skill_generate` / `skill_evolve` tool names and keeping those
    * whose payload mentions this skill id. Mirrors the legacy
-   * `memos-local-openclaw` "version history" table shown in the Skills
+   * `memos-local-host-bridge` "version history" table shown in the Skills
    * drawer.
    */
   routes.setPattern("GET /api/v1/skills/:id/timeline", async (ctx) => {

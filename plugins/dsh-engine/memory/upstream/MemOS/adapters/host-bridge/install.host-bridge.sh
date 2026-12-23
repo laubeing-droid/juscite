@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# install.openclaw.sh — adapter-specific step of install.sh.
+# install.host-bridge.sh — adapter-specific step of install.sh.
 #
 # The top-level installer has already copied the plugin source to
-# $PREFIX and prepared $HOME_DIR. Here we handle the two OpenClaw-
+# $PREFIX and prepared $HOME_DIR. Here we handle the two HostBridge-
 # specific bits:
 #
 #   1. Install node_modules inside $PREFIX (one-time, idempotent).
 #   2. Build the viewer bundle so the HTTP server has static assets
 #      to serve.
 #
-# We never touch the OpenClaw host process itself — the plugin loads
+# We never touch the HostBridge host process itself — the plugin loads
 # on demand when the host's plugin manager discovers $PREFIX.
 
 set -euo pipefail
 
-: "${AGENT:?install.openclaw.sh expects AGENT to be set by the parent installer}"
-: "${PREFIX:?install.openclaw.sh expects PREFIX to be set by the parent installer}"
-: "${HOME_DIR:?install.openclaw.sh expects HOME_DIR to be set by the parent installer}"
+: "${AGENT:?install.host-bridge.sh expects AGENT to be set by the parent installer}"
+: "${PREFIX:?install.host-bridge.sh expects PREFIX to be set by the parent installer}"
+: "${HOME_DIR:?install.host-bridge.sh expects HOME_DIR to be set by the parent installer}"
 
-log() { printf "\033[1;36m[install:openclaw]\033[0m %s\n" "$*"; }
-warn() { printf "\033[1;33m[install:openclaw]\033[0m %s\n" "$*" >&2; }
+log() { printf "\033[1;36m[install:host_bridge]\033[0m %s\n" "$*"; }
+warn() { printf "\033[1;33m[install:host_bridge]\033[0m %s\n" "$*" >&2; }
 
 cd "$PREFIX"
 
@@ -43,7 +43,7 @@ else
   warn "vite not found in node_modules; skipping bundle build"
 fi
 
-log "OpenClaw adapter install complete."
+log "HostBridge adapter install complete."
 log "  Plugin code:   $PREFIX"
 log "  Runtime data:  $HOME_DIR"
 log "  Viewer:        http://127.0.0.1:18910/"

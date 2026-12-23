@@ -110,7 +110,7 @@ describe("SSE /api/v1/events", () => {
     const core = stubCore(ref);
     handle = await startHttpServer(
       { core },
-      { port: 0, agent: "openclaw", closeActiveSseOnShutdown: true },
+      { port: 0, agent: "host_bridge", closeActiveSseOnShutdown: true },
     );
   });
 
@@ -135,7 +135,7 @@ describe("SSE /api/v1/events", () => {
   });
 
   it("closes an active stream without waiting and unsubscribes", async () => {
-    const response = await fetch(`${handle.url}/openclaw/api/v1/events`);
+    const response = await fetch(`${handle.url}/host-bridge/api/v1/events`);
     expect(response.status).toBe(200);
     const reader = response.body!.getReader();
 

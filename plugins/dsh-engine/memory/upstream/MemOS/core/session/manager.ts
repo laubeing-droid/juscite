@@ -11,7 +11,7 @@
  *   - Provide small readers for the viewer (listSessions, listEpisodes).
  *
  * The manager is per-process. There is no distributed coordination —
- * OpenClaw / Hermes run one plugin instance at a time.
+ * HostBridge / Hermes run one plugin instance at a time.
  */
 
 import { ERROR_CODES, MemosError } from "../../agent-contract/errors.js";

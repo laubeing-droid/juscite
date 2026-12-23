@@ -18,11 +18,11 @@ describe("policy metadata backfill", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "memos-meta-"));
     const dbPath = path.join(dir, "m.db");
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const db = openDb({ filepath: dbPath, agent: "openclaw" });
+    const db = openDb({ filepath: dbPath, agent: "host_bridge" });
     try {
       runMigrations(db);
       db.exec(`
-        INSERT INTO sessions (id, agent, started_at, last_seen_at) VALUES ('s1', 'openclaw', 1, 1);
+        INSERT INTO sessions (id, agent, started_at, last_seen_at) VALUES ('s1', 'host_bridge', 1, 1);
         INSERT INTO episodes (id, session_id, started_at) VALUES ('e1', 's1', 1);
         INSERT INTO traces (id, episode_id, session_id, ts, user_text, agent_text, reflection, tool_calls_json, tags_json, turn_id)
           VALUES ('t1', 'e1', 's1', 1, '请修复部署', '部署失败 DEPLOY_TIMEOUT', '重试服务',

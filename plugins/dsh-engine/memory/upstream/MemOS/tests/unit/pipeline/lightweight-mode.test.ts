@@ -51,8 +51,8 @@ function buildDeps(
   lightweight: boolean,
 ): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-lightweight-test"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-lightweight-test"),
     config: configWithLightweightMemory(lightweight),
     db: h.db,
     repos: h.repos,
@@ -60,7 +60,7 @@ function buildDeps(
     reflectLlm: null,
     embedder: fakeEmbedder({ dimensions: 384 }),
     log: rootLogger.child({ channel: "test.lightweight" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }

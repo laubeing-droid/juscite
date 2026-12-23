@@ -62,20 +62,20 @@ describe("agent-contract", () => {
     // of each and make sure TS accepts the intended fields.
     const ts = 0;
     const turnStart: TurnStartCtx = {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1",
       userText: "hi",
       ts,
     };
     const toolDriven: ToolDrivenCtx = {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1",
       tool: "memos_search",
       args: { q: "x" },
       ts,
     };
     const repair: RepairCtx = {
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1",
       failingTool: "shell",
       failureCount: 3,

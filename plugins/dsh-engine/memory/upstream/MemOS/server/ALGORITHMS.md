@@ -111,7 +111,7 @@ events/logs routes; redirects and failed authentication are not treated as
 streams. Socket closure runs each SSE route's cleanup and unsubscribes its core
 listener. The option defaults to false; the DSH adapter enables it because
 Cordis gives the whole plugin tree a short disposal window, while existing
-OpenClaw/Hermes behavior is unchanged.
+HostBridge/Hermes behavior is unchanged.
 
 Ordinary HTTP handlers are not force-closed. They drain naturally before
 `close()` resolves, avoiding a race where memory-core or SQLite shutdown starts

@@ -48,7 +48,7 @@ function cfg(): RewardConfig {
 function seedSession(handle: TmpDbHandle, sid: string): void {
   const row: SessionRow = {
     id: sid as unknown as SessionRow["id"],
-    agent: "openclaw" as unknown as SessionRow["agent"],
+    agent: "host_bridge" as unknown as SessionRow["agent"],
     startedAt: NOW,
     lastSeenAt: NOW,
     meta: {},

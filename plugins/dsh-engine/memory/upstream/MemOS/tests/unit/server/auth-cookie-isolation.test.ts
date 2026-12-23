@@ -2,8 +2,8 @@
  * Multi-agent auth cookie isolation.
  *
  * Browsers do NOT isolate cookies by port. Two viewer servers running
- * on the same host (`localhost:18799` for openclaw, `localhost:18800`
- * for hermes — or `/openclaw/*` vs `/hermes/*` under one hub origin)
+ * on the same host (`localhost:18799` for host_bridge, `localhost:18800`
+ * for hermes — or `/host-bridge/*` vs `/hermes/*` under one hub origin)
  * share a single cookie jar. If both servers issued a cookie under
  * the same name (`memos_sess`) with `Path=/`, logging into one would
  * silently overwrite the other's cookie and the next refresh would
@@ -92,7 +92,7 @@ describe("auth cookie isolation across agents", () => {
     }
   });
 
-  async function startWith(agent: "openclaw" | "hermes" | "deepseek-harness"): Promise<{
+  async function startWith(agent: "host_bridge" | "hermes" | "deepseek-harness"): Promise<{
     handle: ServerHandle;
     home: string;
   }> {
@@ -114,14 +114,14 @@ describe("auth cookie isolation across agents", () => {
     });
   }
 
-  it("openclaw issues memos_sess_openclaw, hermes issues memos_sess_hermes", async () => {
-    const oc = await startWith("openclaw");
+  it("host_bridge issues memos_sess_host_bridge, hermes issues memos_sess_hermes", async () => {
+    const oc = await startWith("host_bridge");
     const hm = await startWith("hermes");
 
     const ocSetup = await setupPassword(oc.handle, "secret-oc");
     expect(ocSetup.status).toBe(200);
-    const ocCookie = pickCookie(ocSetup, "memos_sess_openclaw");
-    expect(ocCookie, "openclaw must set memos_sess_openclaw").not.toBeNull();
+    const ocCookie = pickCookie(ocSetup, "memos_sess_host_bridge");
+    expect(ocCookie, "host_bridge must set memos_sess_host_bridge").not.toBeNull();
     expect(pickCookie(ocSetup, "memos_sess")).toBeNull();
 
     const hmSetup = await setupPassword(hm.handle, "secret-hm");
@@ -139,17 +139,17 @@ describe("auth cookie isolation across agents", () => {
 
   it("deepseek harness uses its own named cookie and rejects another agent's cookie", async () => {
     const dsh = await startWith("deepseek-harness");
-    const oc = await startWith("openclaw");
+    const oc = await startWith("host_bridge");
 
     const dshSetup = await setupPassword(dsh.handle, "secret-dsh");
     expect(dshSetup.status).toBe(200);
     const dshCookie = pickCookie(dshSetup, "memos_sess_deepseek-harness");
     expect(dshCookie, "deepseek harness must set memos_sess_deepseek-harness").not.toBeNull();
     expect(pickCookie(dshSetup, "memos_sess")).toBeNull();
-    expect(pickCookie(dshSetup, "memos_sess_openclaw")).toBeNull();
+    expect(pickCookie(dshSetup, "memos_sess_host_bridge")).toBeNull();
 
     const ocSetup = await setupPassword(oc.handle, "secret-oc");
-    const ocCookie = pickCookie(ocSetup, "memos_sess_openclaw")!;
+    const ocCookie = pickCookie(ocSetup, "memos_sess_host_bridge")!;
     expect(dshCookie!.name).not.toBe(ocCookie.name);
 
     const authenticated = await fetch(`${dsh.handle.url}/api/v1/auth/status`, {
@@ -162,7 +162,7 @@ describe("auth cookie isolation across agents", () => {
     });
 
     const dshStatus = await fetch(`${dsh.handle.url}/api/v1/auth/status`, {
-      headers: { cookie: `memos_sess_openclaw=${ocCookie.value}` },
+      headers: { cookie: `memos_sess_host_bridge=${ocCookie.value}` },
     });
     expect(dshStatus.status).toBe(200);
     const dshBody = (await dshStatus.json()) as { authenticated: boolean };
@@ -170,19 +170,19 @@ describe("auth cookie isolation across agents", () => {
   });
 
   it("refreshing one viewer no longer logs out the other (regression)", async () => {
-    const oc = await startWith("openclaw");
+    const oc = await startWith("host_bridge");
     const hm = await startWith("hermes");
 
     const ocSetup = await setupPassword(oc.handle, "secret-oc");
-    const ocCookie = pickCookie(ocSetup, "memos_sess_openclaw")!;
+    const ocCookie = pickCookie(ocSetup, "memos_sess_host_bridge")!;
     const hmSetup = await setupPassword(hm.handle, "secret-hm");
     const hmCookie = pickCookie(hmSetup, "memos_sess_hermes")!;
 
     // Simulate a real browser tab that holds BOTH cookies in its jar
     // (because both servers share the localhost cookie scope). A
-    // refresh of the openclaw viewer sends both cookies up; openclaw
+    // refresh of the host_bridge viewer sends both cookies up; host_bridge
     // must still see itself as authenticated.
-    const combined = `memos_sess_openclaw=${ocCookie.value}; memos_sess_hermes=${hmCookie.value}`;
+    const combined = `memos_sess_host_bridge=${ocCookie.value}; memos_sess_hermes=${hmCookie.value}`;
 
     const ocStatus = await fetch(`${oc.handle.url}/api/v1/auth/status`, {
       headers: { cookie: combined },
@@ -199,18 +199,18 @@ describe("auth cookie isolation across agents", () => {
     expect(hmBody.authenticated).toBe(true);
   });
 
-  it("hermes rejects the openclaw cookie even if the user logs into openclaw last", async () => {
-    const oc = await startWith("openclaw");
+  it("hermes rejects the host_bridge cookie even if the user logs into host_bridge last", async () => {
+    const oc = await startWith("host_bridge");
     const hm = await startWith("hermes");
     await setupPassword(hm.handle, "secret-hm");
     const ocSetup = await setupPassword(oc.handle, "secret-oc");
-    const ocCookie = pickCookie(ocSetup, "memos_sess_openclaw")!;
+    const ocCookie = pickCookie(ocSetup, "memos_sess_host_bridge")!;
 
-    // Forge a request to hermes carrying ONLY openclaw's cookie. The
+    // Forge a request to hermes carrying ONLY host_bridge's cookie. The
     // legacy fallback must NOT pick this up (different name, different
     // secret) — hermes must still report not authenticated.
     const hmStatus = await fetch(`${hm.handle.url}/api/v1/auth/status`, {
-      headers: { cookie: `memos_sess_openclaw=${ocCookie.value}` },
+      headers: { cookie: `memos_sess_host_bridge=${ocCookie.value}` },
     });
     expect(hmStatus.status).toBe(200);
     const hmBody = (await hmStatus.json()) as { authenticated: boolean };
@@ -220,7 +220,7 @@ describe("auth cookie isolation across agents", () => {
   it("legacy memos_sess cookie is still accepted (smooth upgrade)", async () => {
     // Spin up a server WITHOUT an agent first — that's the path that
     // mints the legacy `memos_sess` cookie. Then re-attach to the same
-    // home with `agent: 'openclaw'` and verify the legacy cookie is
+    // home with `agent: 'host_bridge'` and verify the legacy cookie is
     // still honoured by the per-agent server.
     const home = mkdtempSync(join(tmpdir(), "memos-auth-legacy-"));
     tmpRoots.push(home);
@@ -239,12 +239,12 @@ describe("auth cookie isolation across agents", () => {
     await legacy.close();
     handles = handles.filter((h) => h !== legacy);
 
-    // Same home, now exposed as openclaw. The .auth.json on disk
+    // Same home, now exposed as host_bridge. The .auth.json on disk
     // (same sessionSecret) is reused, so the legacy cookie's MAC
     // still matches and the agent-aware fallback path picks it up.
     const upgraded = await startHttpServer(
       { core: stubCore(), home: { root: home } },
-      { port: 0, agent: "openclaw" },
+      { port: 0, agent: "host_bridge" },
     );
     handles.push(upgraded);
 
@@ -257,7 +257,7 @@ describe("auth cookie isolation across agents", () => {
   });
 
   it("blocks /api/v1/* without a valid cookie when password is set", async () => {
-    const oc = await startWith("openclaw");
+    const oc = await startWith("host_bridge");
     await setupPassword(oc.handle, "secret-oc");
 
     // No cookie at all → 401.
@@ -265,10 +265,10 @@ describe("auth cookie isolation across agents", () => {
     expect(r1.status).toBe(401);
 
     // Wrong-name cookie that happens to be a valid token from another
-    // agent → still 401, because the openclaw server reads its own
+    // agent → still 401, because the host_bridge server reads its own
     // per-agent name first and only falls back to the legacy name.
     const r2 = await fetch(`${oc.handle.url}/api/v1/ping`, {
-      headers: { cookie: "memos_sess_hermes=this-is-not-an-openclaw-token" },
+      headers: { cookie: "memos_sess_hermes=this-is-not-an-host_bridge-token" },
     });
     expect(r2.status).toBe(401);
   });

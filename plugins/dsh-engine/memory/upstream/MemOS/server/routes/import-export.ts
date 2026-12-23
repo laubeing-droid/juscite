@@ -13,10 +13,10 @@
  *                                    %LOCALAPPDATA%\hermes).
  *   POST /api/v1/import/hermes-native/run
  *                                → import a batch from that file.
- *   GET  /api/v1/import/openclaw-native/scan
- *                                → count OpenClaw agent session JSONL
- *                                    messages when running as OpenClaw.
- *   POST /api/v1/import/openclaw-native/run
+ *   GET  /api/v1/import/host-bridge-native/scan
+ *                                → count HostBridge agent session JSONL
+ *                                    messages when running as HostBridge.
+ *   POST /api/v1/import/host-bridge-native/run
  *                                → import a batch from those JSONL files.
  *
  * The bundle shape is symmetric (what comes out can go back in) so
@@ -45,14 +45,14 @@ interface HermesNativeSource {
   mtimeMs: number;
 }
 
-interface OpenClawNativeSource {
-  messages: OpenClawNativeMessage[];
+interface HostBridgeNativeSource {
+  messages: HostBridgeNativeMessage[];
   files: number;
   sessions: number;
 }
 
 const hermesNativeCache = new Map<string, { source: HermesNativeSource }>();
-const openClawNativeCache = new Map<string, { source: OpenClawNativeSource; cachedAt: number }>();
+const hostBridgeNativeCache = new Map<string, { source: HostBridgeNativeSource; cachedAt: number }>();
 
 export function registerImportExportRoutes(
   routes: Routes,
@@ -60,7 +60,7 @@ export function registerImportExportRoutes(
   options: ServerOptions = {},
 ): void {
   const isHermes = options.agent === "hermes";
-  const isOpenClaw = !options.agent || options.agent === "openclaw";
+  const isHostBridge = !options.agent || options.agent === "host_bridge";
 
   routes.set("GET /api/v1/export", async (ctx) => {
     const bundle = await deps.core.exportBundle();
@@ -145,7 +145,7 @@ export function registerImportExportRoutes(
     if (!isHermes) {
       return {
         found: false,
-        agent: options.agent ?? "openclaw",
+        agent: options.agent ?? "host_bridge",
         path,
         total: 0,
         error: "Hermes native memory import is only available from a Hermes viewer.",
@@ -216,9 +216,9 @@ export function registerImportExportRoutes(
     }
   });
 
-  routes.set("GET /api/v1/import/openclaw-native/scan", async () => {
-    const path = openClawNativeSessionsPath();
-    if (!isOpenClaw) {
+  routes.set("GET /api/v1/import/host-bridge-native/scan", async () => {
+    const path = hostBridgeNativeSessionsPath();
+    if (!isHostBridge) {
       return {
         found: false,
         agent: options.agent ?? "hermes",
@@ -226,20 +226,20 @@ export function registerImportExportRoutes(
         total: 0,
         files: 0,
         sessions: 0,
-        error: "OpenClaw native memory import is only available from an OpenClaw viewer.",
+        error: "HostBridge native memory import is only available from an HostBridge viewer.",
       };
     }
-    return await scanOpenClawNativeSessions(path);
+    return await scanHostBridgeNativeSessions(path);
   });
 
-  routes.set("POST /api/v1/import/openclaw-native/run", async (ctx) => {
-    const path = openClawNativeSessionsPath();
-    if (!isOpenClaw) {
+  routes.set("POST /api/v1/import/host-bridge-native/run", async (ctx) => {
+    const path = hostBridgeNativeSessionsPath();
+    if (!isHostBridge) {
       writeError(
         ctx,
         404,
         "not_found",
-        "OpenClaw native memory import is only available from an OpenClaw viewer.",
+        "HostBridge native memory import is only available from an HostBridge viewer.",
       );
       return;
     }
@@ -249,12 +249,12 @@ export function registerImportExportRoutes(
     const limit = coerceBatchLimit(body.limit);
 
     try {
-      const source = await readOpenClawNativeMessages(path, { force: offset === 0 });
+      const source = await readHostBridgeNativeMessages(path, { force: offset === 0 });
       const total = source.messages.length;
       const batch = source.messages.slice(offset, offset + limit);
       if (batch.length === 0) {
         return {
-          agent: "openclaw",
+          agent: "host_bridge",
           path,
           total,
           offset,
@@ -265,7 +265,7 @@ export function registerImportExportRoutes(
         };
       }
 
-      const traces = buildOpenClawNativeTraces(batch);
+      const traces = buildHostBridgeNativeTraces(batch);
       const result = await deps.core.importBundle({
         version: 1,
         traces,
@@ -275,7 +275,7 @@ export function registerImportExportRoutes(
       });
       const nextOffset = Math.min(offset + batch.length, total);
       return {
-        agent: "openclaw",
+        agent: "host_bridge",
         path,
         total,
         offset,
@@ -369,12 +369,12 @@ export function resolveHermesNativeMemoryPath(
   return join(hermesHome, "memories", "MEMORY.md");
 }
 
-function openClawHome(): string {
-  return process.env.OPENCLAW_STATE_DIR || join(homedir(), ".openclaw");
+function hostBridgeHome(): string {
+  return process.env.HOST_BRIDGE_STATE_DIR || join(homedir(), ".host-bridge");
 }
 
-function openClawNativeSessionsPath(): string {
-  return join(openClawHome(), "agents");
+function hostBridgeNativeSessionsPath(): string {
+  return join(hostBridgeHome(), "agents");
 }
 
 interface HermesNativeScanResult {
@@ -482,7 +482,7 @@ function buildHermesNativeTraces(
   });
 }
 
-interface OpenClawNativeMessage {
+interface HostBridgeNativeMessage {
   agentId: string;
   sessionId: string;
   file: string;
@@ -492,9 +492,9 @@ interface OpenClawNativeMessage {
   ts: number;
 }
 
-interface OpenClawNativeScanResult {
+interface HostBridgeNativeScanResult {
   found: boolean;
-  agent: "openclaw";
+  agent: "host_bridge";
   path: string;
   total: number;
   files: number;
@@ -502,12 +502,12 @@ interface OpenClawNativeScanResult {
   error?: string;
 }
 
-async function scanOpenClawNativeSessions(path: string): Promise<OpenClawNativeScanResult> {
+async function scanHostBridgeNativeSessions(path: string): Promise<HostBridgeNativeScanResult> {
   try {
-    const source = await readOpenClawNativeMessages(path, { force: true });
+    const source = await readHostBridgeNativeMessages(path, { force: true });
     return {
       found: true,
-      agent: "openclaw",
+      agent: "host_bridge",
       path,
       total: source.messages.length,
       files: source.files,
@@ -516,7 +516,7 @@ async function scanOpenClawNativeSessions(path: string): Promise<OpenClawNativeS
   } catch (err) {
     return {
       found: false,
-      agent: "openclaw",
+      agent: "host_bridge",
       path,
       total: 0,
       files: 0,
@@ -526,16 +526,16 @@ async function scanOpenClawNativeSessions(path: string): Promise<OpenClawNativeS
   }
 }
 
-async function readOpenClawNativeMessages(
+async function readHostBridgeNativeMessages(
   path: string,
   opts: { force?: boolean } = {},
-): Promise<OpenClawNativeSource> {
-  const cached = openClawNativeCache.get(path);
+): Promise<HostBridgeNativeSource> {
+  const cached = hostBridgeNativeCache.get(path);
   if (!opts.force && cached && Date.now() - cached.cachedAt < NATIVE_IMPORT_CACHE_TTL_MS) {
     return cached.source;
   }
   const agentEntries = await readdir(path, { withFileTypes: true });
-  const messages: OpenClawNativeMessage[] = [];
+  const messages: HostBridgeNativeMessage[] = [];
   let files = 0;
   let sessions = 0;
 
@@ -582,11 +582,11 @@ async function readOpenClawNativeMessages(
         if (obj?.type !== "message") continue;
         const role = obj.message?.role ?? obj.role;
         if (role !== "user" && role !== "assistant") continue;
-        let content = extractOpenClawMessageText(obj.message?.content ?? obj.content);
-        if (role === "user") content = stripOpenClawInboundMetadata(content);
+        let content = extractHostBridgeMessageText(obj.message?.content ?? obj.content);
+        if (role === "user") content = stripHostBridgeInboundMetadata(content);
         content = content.trim();
         if (content.length < 10) continue;
-        const ts = normalizeOpenClawTimestamp(
+        const ts = normalizeHostBridgeTimestamp(
           obj.message?.timestamp ?? obj.timestamp,
           fallbackTs + i,
         );
@@ -611,11 +611,11 @@ async function readOpenClawNativeMessages(
     return a.lineNo - b.lineNo;
   });
   const source = { messages, files, sessions };
-  openClawNativeCache.set(path, { source, cachedAt: Date.now() });
+  hostBridgeNativeCache.set(path, { source, cachedAt: Date.now() });
   return source;
 }
 
-function buildOpenClawNativeTraces(messages: readonly OpenClawNativeMessage[]): TraceDTO[] {
+function buildHostBridgeNativeTraces(messages: readonly HostBridgeNativeMessage[]): TraceDTO[] {
   return messages.map((msg) => {
     const hash = createHash("sha256")
       .update(`${msg.agentId}\0${msg.sessionId}\0${msg.file}\0${msg.lineNo}\0${msg.role}\0${msg.content}`)
@@ -639,7 +639,7 @@ function buildOpenClawNativeTraces(messages: readonly OpenClawNativeMessage[]): 
   });
 }
 
-function extractOpenClawMessageText(value: unknown): string {
+function extractHostBridgeMessageText(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) {
     return value
@@ -660,7 +660,7 @@ function extractOpenClawMessageText(value: unknown): string {
   }
 }
 
-const OPENCLAW_INBOUND_META_SENTINELS = [
+const HOST_BRIDGE_INBOUND_META_SENTINELS = [
   "Conversation info (untrusted metadata):",
   "Sender (untrusted metadata):",
   "Thread starter (untrusted, for context):",
@@ -669,18 +669,18 @@ const OPENCLAW_INBOUND_META_SENTINELS = [
   "Chat history since last reply (untrusted, for context):",
 ];
 
-const OPENCLAW_SENTINEL_FAST_RE = new RegExp(
-  OPENCLAW_INBOUND_META_SENTINELS.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
+const HOST_BRIDGE_SENTINEL_FAST_RE = new RegExp(
+  HOST_BRIDGE_INBOUND_META_SENTINELS.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
 );
 
-const OPENCLAW_ENVELOPE_PREFIX_RE =
+const HOST_BRIDGE_ENVELOPE_PREFIX_RE =
   /^\s*\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+[A-Z]{3}[+-]\d{1,2}\]\s*/;
 
-function stripOpenClawInboundMetadata(text: string): string {
-  let cleaned = stripOpenClawMemoryInjection(text).replace(OPENCLAW_ENVELOPE_PREFIX_RE, "");
+function stripHostBridgeInboundMetadata(text: string): string {
+  let cleaned = stripHostBridgeMemoryInjection(text).replace(HOST_BRIDGE_ENVELOPE_PREFIX_RE, "");
   cleaned = cleaned.replace(/\[message_id:\s*[a-f0-9-]+\]/gi, "");
   cleaned = cleaned.replace(/\[\[reply_to_current\]\]/gi, "");
-  if (!OPENCLAW_SENTINEL_FAST_RE.test(cleaned)) return cleaned.replace(OPENCLAW_ENVELOPE_PREFIX_RE, "").trim();
+  if (!HOST_BRIDGE_SENTINEL_FAST_RE.test(cleaned)) return cleaned.replace(HOST_BRIDGE_ENVELOPE_PREFIX_RE, "").trim();
 
   const lines = cleaned.split("\n");
   const result: string[] = [];
@@ -689,7 +689,7 @@ function stripOpenClawInboundMetadata(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const trimmed = line.trim();
-    if (!inMetaBlock && OPENCLAW_INBOUND_META_SENTINELS.some((s) => s === trimmed)) {
+    if (!inMetaBlock && HOST_BRIDGE_INBOUND_META_SENTINELS.some((s) => s === trimmed)) {
       if (lines[i + 1]?.trim() === "```json") {
         inMetaBlock = true;
         inFencedJson = false;
@@ -711,10 +711,10 @@ function stripOpenClawInboundMetadata(text: string): string {
     }
     result.push(line);
   }
-  return result.join("\n").replace(OPENCLAW_ENVELOPE_PREFIX_RE, "").trim();
+  return result.join("\n").replace(HOST_BRIDGE_ENVELOPE_PREFIX_RE, "").trim();
 }
 
-function stripOpenClawMemoryInjection(text: string): string {
+function stripHostBridgeMemoryInjection(text: string): string {
   let cleaned = text;
   const mcStart = cleaned.indexOf("<memory_context>");
   if (mcStart !== -1) {
@@ -738,7 +738,7 @@ function stripOpenClawMemoryInjection(text: string): string {
   return cleaned.trim();
 }
 
-function normalizeOpenClawTimestamp(value: unknown, fallback: number): number {
+function normalizeHostBridgeTimestamp(value: unknown, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value < 1e12 ? Math.floor(value * 1000) : Math.floor(value);
   }

@@ -154,8 +154,8 @@ function buildDepsWithDistinctLlms(
   lightweight: boolean,
 ): PipelineDeps {
   return {
-    agent: "openclaw",
-    home: resolveHome("openclaw", "/tmp/memos-issue-2148-test"),
+    agent: "host_bridge",
+    home: resolveHome("host_bridge", "/tmp/memos-issue-2148-test"),
     config: {
       ...DEFAULT_CONFIG,
       algorithm: {
@@ -173,7 +173,7 @@ function buildDepsWithDistinctLlms(
     l3Llm: fakeLlmClient("l3-llm"),
     embedder: fakeEmbedder({ dimensions: 384 }),
     log: rootLogger.child({ channel: "test.issue-2148" }),
-    namespace: { agentKind: "openclaw", profileId: "main" },
+    namespace: { agentKind: "host_bridge", profileId: "main" },
     now: () => 1_700_000_000_000,
   };
 }

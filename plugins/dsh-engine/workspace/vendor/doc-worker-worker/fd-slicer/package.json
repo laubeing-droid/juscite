@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "description": "safely create multiple ReadStream or WriteStream objects from the same file descriptor",
   "main": "index.js",
-  "author": "Andrew Kelley <superjoe30@gmail.com>",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "devDependencies": {
     "istanbul": "~0.3.3",

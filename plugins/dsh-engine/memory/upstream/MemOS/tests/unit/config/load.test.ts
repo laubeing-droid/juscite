@@ -13,7 +13,7 @@ describe("config/loadConfig", () => {
   afterEach(async () => { if (cleanup) await cleanup(); cleanup = null; });
 
   it("returns defaults with a warning when no config file exists", async () => {
-    const ctx = await makeTmpHome({ agent: "openclaw" });
+    const ctx = await makeTmpHome({ agent: "host_bridge" });
     cleanup = ctx.cleanup;
     // No config.yaml written → loadConfig returns defaults + warning.
     await fs.rm(ctx.home.configFile, { force: true });
@@ -114,7 +114,7 @@ describe("config/loadConfig", () => {
   });
 
   it("ships new agent installations with a safe embedding input limit", async () => {
-    for (const template of ["config.openclaw.yaml", "config.hermes.yaml"]) {
+    for (const template of ["config.host-bridge.yaml", "config.hermes.yaml"]) {
       const raw = await fs.readFile(join(__dirname, "../../../templates", template), "utf8");
       const cfg = resolveConfig(parse(raw));
       expect(cfg.embedding.maxInputTokens, template).toBe(1_024);
@@ -123,7 +123,7 @@ describe("config/loadConfig", () => {
 
   it("keeps long-input chunking disabled for existing configs that predate the setting", async () => {
     const ctx = await makeTmpHome({
-      agent: "openclaw",
+      agent: "host_bridge",
       configYaml: "version: 1\nembedding:\n  provider: local\n",
     });
     cleanup = ctx.cleanup;
@@ -147,7 +147,7 @@ algorithm:
   reward:
     gamma: 0.5
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     expect(ctx.config.viewer.port).toBe(19000);
     expect(ctx.config.viewer.bindHost).toBe(DEFAULT_CONFIG.viewer.bindHost);
@@ -229,7 +229,7 @@ algorithm:
       else process.env["MEMOS_HOME"] = prev;
       await rm(root, { recursive: true, force: true });
     };
-    await expect(loadConfig(resolveHome("openclaw"))).rejects.toThrow(/schema validation/);
+    await expect(loadConfig(resolveHome("host_bridge"))).rejects.toThrow(/schema validation/);
   });
 
   it("keeps unknown keys (forward-compatible) and emits a warning", async () => {
@@ -238,7 +238,7 @@ mysteryFutureField: 42
 viewer:
   port: 18910
 `;
-    const ctx = await makeTmpHome({ agent: "openclaw", configYaml: yaml });
+    const ctx = await makeTmpHome({ agent: "host_bridge", configYaml: yaml });
     cleanup = ctx.cleanup;
     const result = await loadConfig(ctx.home);
     expect(result.fromDisk).toBe(true);
@@ -354,7 +354,7 @@ describe("config/loadConfig MEMOS_HOME override", () => {
 
   it("respects MEMOS_HOME at the resolveHome level", () => {
     process.env["MEMOS_HOME"] = "/tmp/forced/h1";
-    const home = resolveHome("openclaw");
+    const home = resolveHome("host_bridge");
     expect(home.configFile).toBe(join("/tmp/forced/h1", "config.yaml"));
   });
 });

@@ -18,7 +18,7 @@ export function registerMemoryRoutes(
   deps: ServerDeps,
   options: ServerOptions = {},
 ): void {
-  const defaultAgent: AgentKind = options.agent ?? "openclaw";
+  const defaultAgent: AgentKind = options.agent ?? "host_bridge";
 
   // GET variant — the viewer uses this so it can stay querystring-only.
   // `q` is the search text; `top` caps the result count per tier.

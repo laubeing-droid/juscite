@@ -1,9 +1,9 @@
 /**
- * Memory tools exposed to OpenClaw agents.
+ * Memory tools exposed to HostBridge agents.
  *
  * Each tool is a thin wrapper around a `MemoryCore` method. We use the
- * **factory form** of `registerTool` (see `openclaw/src/plugins/tool-types.ts`)
- * so each tool has access to the trusted `OpenClawPluginToolContext`
+ * **factory form** of `registerTool` (see `host-bridge/src/plugins/tool-types.ts`)
+ * so each tool has access to the trusted `HostBridgePluginToolContext`
  * (agentId / sessionKey / sessionId / workspaceDir), which lets us scope
  * searches to the current agent or session on demand.
  *
@@ -23,9 +23,9 @@ import { bridgeSessionId } from "./bridge.js";
 import type {
   AgentToolDescriptor,
   HostLogger,
-  OpenClawPluginApi,
-  OpenClawPluginToolContext,
-} from "./openclaw-api.js";
+  HostBridgePluginApi,
+  HostBridgePluginToolContext,
+} from "./host-bridge-api.js";
 
 export interface ToolsOptions {
   agent: AgentKind;
@@ -145,17 +145,17 @@ function formatHitList(hits: Array<{ refKind: string; refId: string; score: numb
   return `Found ${hits.length} memories:\n\n${lines.join("\n")}`;
 }
 
-function sessionFromCtx(ctx: OpenClawPluginToolContext | undefined): string | undefined {
+function sessionFromCtx(ctx: HostBridgePluginToolContext | undefined): string | undefined {
   const sessionKey = ctx?.sessionKey;
   if (!sessionKey) return undefined;
   const agentId = ctx?.agentId ?? "main";
   return bridgeSessionId(agentId, sessionKey);
 }
 
-function namespaceFromCtx(ctx: OpenClawPluginToolContext | undefined): RuntimeNamespace {
+function namespaceFromCtx(ctx: HostBridgePluginToolContext | undefined): RuntimeNamespace {
   const profileId = (ctx?.agentId || "main").trim() || "main";
   return {
-    agentKind: "openclaw",
+    agentKind: "host_bridge",
     profileId,
     profileLabel: profileId,
     workspacePath: ctx?.workspaceDir || ctx?.agentDir,
@@ -173,12 +173,12 @@ async function resolveCore(opts: ToolsOptions): Promise<MemoryCore> {
 
 // ─── Registration ──────────────────────────────────────────────────────────
 
-export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions): void {
+export function registerHostBridgeTools(api: HostBridgePluginApi, opts: ToolsOptions): void {
   const bodyCap = opts.maxBodyChars ?? DEFAULT_BODY_CAP;
 
   // ── memos_search ──
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof MemorySearchParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof MemorySearchParams> => ({
       name: "memos_search",
       label: "Memory Search",
       description:
@@ -217,7 +217,7 @@ export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions
 
   // ── memos_get ──
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof MemoryGetParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof MemoryGetParams> => ({
       name: "memos_get",
       label: "Memory Get",
       description:
@@ -295,7 +295,7 @@ export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions
 
   // ── memos_timeline ──
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof MemoryTimelineParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof MemoryTimelineParams> => ({
       name: "memos_timeline",
       label: "Memory Timeline",
       description:
@@ -331,7 +331,7 @@ export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions
 
   // ── memos_skill_list ──
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof SkillListParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof SkillListParams> => ({
       name: "memos_skill_list",
       label: "Skill List",
       description:
@@ -375,7 +375,7 @@ export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions
   // only the world-model snippets so the agent can inject domain
   // knowledge on demand.
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof EnvironmentQueryParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof EnvironmentQueryParams> => ({
       name: "memos_environment",
       label: "Environment Knowledge",
       description:
@@ -441,7 +441,7 @@ export function registerOpenClawTools(api: OpenClawPluginApi, opts: ToolsOptions
 
   // ── memos_skill_get ──
   api.registerTool(
-    (ctx: OpenClawPluginToolContext): AgentToolDescriptor<typeof SkillGetParams> => ({
+    (ctx: HostBridgePluginToolContext): AgentToolDescriptor<typeof SkillGetParams> => ({
       name: "memos_skill_get",
       label: "Skill Get",
       description: "Return the full invocation guide for a crystallized skill.",

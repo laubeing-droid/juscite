@@ -1,7 +1,7 @@
 {
   "name": "jszip",
   "version": "3.10.1",
-  "author": "Stuart Knightley <stuart@stuartk.com>",
+  "author": "Juscite Contributors",
   "description": "Create, read and edit .zip files with JavaScript http://stuartk.com/jszip",
   "main": "./lib/index",
   "browser": {

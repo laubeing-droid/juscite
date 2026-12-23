@@ -3,7 +3,7 @@
  *
  * Each agent runs its own viewer on a well-known port:
  *
- *   - openclaw → :18799
+ *   - host_bridge → :18799
  *   - hermes   → :18800
  *
  * If the *other* agent's viewer is up we surface a small pill in the
@@ -15,7 +15,7 @@ import { signal } from "@preact/signals";
 import { health as selfHealth } from "./health";
 
 export interface PeerViewer {
-  agent: "openclaw" | "hermes";
+  agent: "host_bridge" | "hermes";
   url: string;
   port: number;
   version: string;
@@ -25,13 +25,13 @@ export const peers = signal<PeerViewer[]>([]);
 
 const PROBE_TIMEOUT_MS = 400;
 
-const PEER_PORTS: Record<"openclaw" | "hermes", number> = {
-  openclaw: 18799,
+const PEER_PORTS: Record<"host_bridge" | "hermes", number> = {
+  host_bridge: 18799,
   hermes: 18800,
 };
 
 async function probe(
-  agent: "openclaw" | "hermes",
+  agent: "host_bridge" | "hermes",
   port: number,
 ): Promise<PeerViewer | null> {
   const url = `http://${location.hostname}:${port}`;
@@ -46,7 +46,7 @@ async function probe(
     });
     if (!r.ok) return null;
     const body = (await r.json()) as {
-      agent?: "openclaw" | "hermes";
+      agent?: "host_bridge" | "hermes";
       version?: string;
     };
     if (body.agent !== agent) return null;
@@ -73,12 +73,12 @@ export async function discoverPeers(): Promise<void> {
     peers.value = [];
     return;
   }
-  if (selfAgent !== "openclaw" && selfAgent !== "hermes") {
+  if (selfAgent !== "host_bridge" && selfAgent !== "hermes") {
     peers.value = [];
     return;
   }
-  const peerAgent: "openclaw" | "hermes" =
-    selfAgent === "openclaw" ? "hermes" : "openclaw";
+  const peerAgent: "host_bridge" | "hermes" =
+    selfAgent === "host_bridge" ? "hermes" : "host_bridge";
   const found = await probe(peerAgent, PEER_PORTS[peerAgent]);
   peers.value = found ? [found] : [];
 }

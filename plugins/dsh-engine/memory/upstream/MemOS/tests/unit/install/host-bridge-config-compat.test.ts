@@ -8,9 +8,9 @@ const root = path.resolve(__dirname, "../../..");
 
 // Execute the actual embedded patch, including the curl | bash distribution path.
 function patch(input: unknown): Record<string, any> {
-  const dir = mkdtempSync(path.join(tmpdir(), "memos-openclaw-config-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "memos-host_bridge-config-"));
   try {
-    const config = path.join(dir, "openclaw.json");
+    const config = path.join(dir, "host_bridge.json");
     writeFileSync(config, JSON.stringify(input));
     const script = readFileSync(path.join(root, "install.sh"), "utf8");
     const source = script.match(/  node - <<'NODE'\n([\s\S]*?)\nNODE/)?.[1];
@@ -19,7 +19,7 @@ function patch(input: unknown): Record<string, any> {
       encoding: "utf8",
       env: { ...process.env, CONFIG_PATH: config, PLUGIN_ID: "memos-local-plugin",
         INSTALL_PATH: path.join(dir, "plugin"), SOURCE_KIND: "path", SOURCE_SPEC: "test.tgz",
-        PLUGIN_VERSION: "test", LEGACY_JSON: "memos-local-openclaw-plugin," },
+        PLUGIN_VERSION: "test", LEGACY_JSON: "memos-local-host-bridge-plugin," },
     });
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(readFileSync(config, "utf8"));
@@ -28,7 +28,7 @@ function patch(input: unknown): Record<string, any> {
   }
 }
 
-describe("OpenClaw installer config compatibility", () => {
+describe("HostBridge installer config compatibility", () => {
   it("installs into current hosts without creating retired install records", () => {
     const result = patch({});
     expect(result.plugins.installs).toBeUndefined();
@@ -46,7 +46,7 @@ describe("OpenClaw installer config compatibility", () => {
     const other = { source: "npm", spec: "another-plugin@1.0.0" };
     const input = { plugins: {
       installs: { "another-plugin": other, "memos-local-plugin": { source: "path" },
-        "memos-local-openclaw-plugin": { source: "path" } },
+        "memos-local-host-bridge-plugin": { source: "path" } },
       entries: { "memos-local-plugin": { hooks: { customHostSetting: "keep" } } },
     } };
     const result = patch(input);

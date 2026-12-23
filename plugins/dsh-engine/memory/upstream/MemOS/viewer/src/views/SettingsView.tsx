@@ -1034,7 +1034,7 @@ function GeneralTab({
 
       <AccountSection />
 
-      {(health.value?.agent === "openclaw" || health.value?.agent === "hermes") && (
+      {(health.value?.agent === "host_bridge" || health.value?.agent === "hermes") && (
         <DangerZoneSection />
       )}
     </div>

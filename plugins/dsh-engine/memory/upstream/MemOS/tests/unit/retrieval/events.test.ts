@@ -5,7 +5,7 @@ import { createRetrievalEventBus, type RetrievalEvent } from "../../../core/retr
 const baseEvt: RetrievalEvent = {
   kind: "retrieval.started",
   reason: "turn_start",
-  agent: "openclaw",
+  agent: "host_bridge",
   sessionId: "s1" as never,
   queryTags: ["docker"],
   ts: 1_700_000_000_000 as never,

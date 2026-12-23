@@ -7,9 +7,9 @@
 ### 调用链
 
 ```text
-OpenClaw before_prompt_build
-  adapters/openclaw/bridge.ts::handleBeforePrompt
-    stripOpenClawUserEnvelope(rawPrompt)
+HostBridge before_prompt_build
+  adapters/host-bridge/bridge.ts::handleBeforePrompt
+    stripHostBridgeUserEnvelope(rawPrompt)
     core.onTurnStart({ userText: prompt, ... })
       core/pipeline/orchestrator.ts::retrieveTurnStart
         core/retrieval/retrieve.ts

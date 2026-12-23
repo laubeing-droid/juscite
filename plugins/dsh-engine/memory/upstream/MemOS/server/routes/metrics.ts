@@ -14,7 +14,7 @@
  *     tool invocations recorded on `traces.tool_calls_json` so the
  *     panel covers both plugin subsystems and external tools.
  *
- *     Output shape mirrors the legacy `memos-local-openclaw` plugin so
+ *     Output shape mirrors the legacy `memos-local-host-bridge` plugin so
  *     the frontend `ToolLatencyCard` can consume it unchanged.
  */
 import type { ServerDeps } from "../types.js";

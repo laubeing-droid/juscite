@@ -1,5 +1,5 @@
 /**
- * Analytics view — ported from the legacy `memos-local-openclaw`
+ * Analytics view — ported from the legacy `memos-local-host-bridge`
  * viewer so the same KPI grid, per-day charts, recent skill
  * evolutions table, and tool-latency panel all live here.
  *

@@ -116,7 +116,7 @@ class SDKConfig:
         The returned string still contains ``{task_id}`` as a placeholder.
         If *source* is empty, the ``?source=`` parameter is omitted entirely.
         """
-        base = "https://q.qq.com/qqbot/openclaw/connect.html?task_id={task_id}&_wv=2"
+        base = "https://q.qq.com/qqbot/host-bridge/connect.html?task_id={task_id}&_wv=2"
         if self.source:
             return f"{base}&source={self.source}"
         return base

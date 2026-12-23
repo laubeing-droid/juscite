@@ -9,7 +9,7 @@ describe("retrieval/query-builder", () => {
   it("turn_start embeds only userText and excludes routing contextHints", () => {
     const cq = buildQuery({
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       userText: "Fix this docker compose file",
       contextHints: {
@@ -32,7 +32,7 @@ describe("retrieval/query-builder", () => {
   it("extracts bounded long identifiers without promoting ordinary pattern terms", () => {
     const cq = buildQuery({
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       userText: "请查询 project_id_2026_alpha_001 的记录",
       ts: NOW,
@@ -45,7 +45,7 @@ describe("retrieval/query-builder", () => {
   it("does not extract long identifiers from routing context hints", () => {
     const cq = buildQuery({
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       userText: "我喜欢芒果",
       contextHints: {
@@ -60,7 +60,7 @@ describe("retrieval/query-builder", () => {
   it("rejects oversized identifiers instead of confirming a truncated prefix", () => {
     const cq = buildQuery({
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       userText: `查询 project_${"a".repeat(200)}`,
       ts: NOW,
@@ -72,7 +72,7 @@ describe("retrieval/query-builder", () => {
   it("tool_driven uses explicit search query text when present", () => {
     const cq = buildQuery({
       reason: "tool_driven",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       tool: "memos_search",
       args: { query: "past docker bugs", limit: 5 },
@@ -88,7 +88,7 @@ describe("retrieval/query-builder", () => {
     const cq = buildQuery(
       {
         reason: "tool_driven",
-        agent: "openclaw",
+        agent: "host_bridge",
         sessionId: "s1" as unknown as never,
         tool: "memos_search",
         args: { query: "早报 API配置 C盘" },
@@ -105,7 +105,7 @@ describe("retrieval/query-builder", () => {
   it("skill_invoke prepends skill id when provided", () => {
     const cq = buildQuery({
       reason: "skill_invoke",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s1" as unknown as never,
       skillId: "sk_123" as unknown as never,
       query: "run pytest on api module",
@@ -133,7 +133,7 @@ describe("retrieval/query-builder", () => {
   it("decision_repair uses failing tool + error code", () => {
     const cq = buildQuery({
       reason: "decision_repair",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s3" as unknown as never,
       failingTool: "pip.install",
       failureCount: 3,
@@ -151,7 +151,7 @@ describe("retrieval/query-builder", () => {
     const big = "x".repeat(5_000);
     const cq = buildQuery({
       reason: "turn_start",
-      agent: "openclaw",
+      agent: "host_bridge",
       sessionId: "s" as unknown as never,
       userText: big,
       ts: NOW,

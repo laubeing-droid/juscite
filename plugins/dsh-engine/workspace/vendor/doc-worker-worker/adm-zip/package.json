@@ -3,7 +3,7 @@
   "version": "0.5.18",
   "description": "Javascript implementation of zip for nodejs with support for electron original-fs. Allows user to create or extract zip files both in memory or to/from disk",
   "homepage": "https://github.com/cthackers/adm-zip",
-  "author": "Nasca Iacob <adm-zip@pm.me> (https://github.com/cthackers)",
+  "author": "Juscite Contributors",
   "license": "MIT",
   "files": [
     "adm-zip.js",

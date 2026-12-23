@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------
 # This file is INTENTIONALLY NOT installed by `install.sh`.
 # It is copied/merged manually by demo scripts (e.g. the TaskCLI walkthrough
-# in `docs/DEMO_TaskCLI_OpenClaw_演示.md`) when an operator wants to see the
+# in `docs/DEMO_TaskCLI_HostBridge_演示.md`) when an operator wants to see the
 # full L1/L2/L3/Skill chain unfold inside ~9 turns instead of waiting for
 # the production thresholds to accumulate evidence over days/weeks.
 #
@@ -16,16 +16,16 @@
 # for production.
 #
 # Apply (when running the TaskCLI demo):
-#   cp ~/.openclaw/memos-plugin/config.yaml ~/.openclaw/memos-plugin/config.yaml.bak
+#   cp ~/.host-bridge/memos-plugin/config.yaml ~/.host-bridge/memos-plugin/config.yaml.bak
 #   yq -y '. * load("apps/memos-local-plugin/templates/config.demo.yaml")' \
-#     ~/.openclaw/memos-plugin/config.yaml > /tmp/merged.yaml \
-#     && mv /tmp/merged.yaml ~/.openclaw/memos-plugin/config.yaml
-#   chmod 600 ~/.openclaw/memos-plugin/config.yaml
-#   openclaw gateway restart
+#     ~/.host-bridge/memos-plugin/config.yaml > /tmp/merged.yaml \
+#     && mv /tmp/merged.yaml ~/.host-bridge/memos-plugin/config.yaml
+#   chmod 600 ~/.host-bridge/memos-plugin/config.yaml
+#   host_bridge gateway restart
 #
 # Restore (after demo):
-#   mv ~/.openclaw/memos-plugin/config.yaml.bak ~/.openclaw/memos-plugin/config.yaml
-#   openclaw gateway restart
+#   mv ~/.host-bridge/memos-plugin/config.yaml.bak ~/.host-bridge/memos-plugin/config.yaml
+#   host_bridge gateway restart
 # ---------------------------------------------------------------------
 
 algorithm:
