@@ -9,7 +9,7 @@ function main() {
     const {description,mode,hidden,temperature=null,steps=[],tools=[],permission=[]}=load(head)
     const id=file.slice(0,-3),name=id==='qa'?'文档问答':id
     if(name.length<4||name.length>60)throw new Error('名称超限 '+file)
-    return {id,name,description,mode,hidden:!!hidden,temperature,steps,tools,permissionOrder:permission,body,source:'citation-ref/agent/'+file}
+    return {id,name,description,mode,hidden:!!hidden,temperature,steps,tools,permissionOrder:permission,body,source:'skill-registry-ref/agent/'+file}
   })
   writeFileSync(new URL('./presets.js',import.meta.url),'export const presets = '+JSON.stringify(presets,null,2)+'\n')
 }

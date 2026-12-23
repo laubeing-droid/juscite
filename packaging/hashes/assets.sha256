@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 23713 files, 1293699911 bytes
+# 23763 files, 1294811636 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10500,6 +10500,7 @@ e6ccf0bc5a1e7372843ecae2915472d673da9e695b3c4ecc955b58a81555d907  packaging/asse
 b31ad5313b9e03abd19fb9048fc9a6ee94e68d2b33410facf43f85a56d562de5  packaging/assets-src/office-runtime/python/Lib/__pycache__/stringprep.cpython-311.pyc
 53b2f46130fa3a1c8b51a80ce9d54b560665dcafdc097edf62e76aa0ca48fa80  packaging/assets-src/office-runtime/python/Lib/__pycache__/struct.cpython-311.pyc
 a091d91dc42d9e46b32a8ca35609419e90d2b42a0589b9d051e73f316ff95fc3  packaging/assets-src/office-runtime/python/Lib/__pycache__/subprocess.cpython-311.pyc
+ea81c7b2ad92e3bfe7da194c90b46a8b895d0d7d8b2e2bbb11294fcdf1af100e  packaging/assets-src/office-runtime/python/Lib/__pycache__/sysconfig.cpython-311.pyc
 6c0f8e0a68361cd1890fd94ffb9399ad2d58d1864e3fca1a8ece970cbd128f10  packaging/assets-src/office-runtime/python/Lib/__pycache__/tempfile.cpython-311.pyc
 9054c1b8cca292c4f2100f92ff2134d59da1d5018f178a3a27bbcabe78d06511  packaging/assets-src/office-runtime/python/Lib/__pycache__/textwrap.cpython-311.pyc
 f0ff594eda09ba88d3c2bd5783d395b49370a95810205e22256ce6f06e925c33  packaging/assets-src/office-runtime/python/Lib/__pycache__/threading.cpython-311.pyc
@@ -11001,6 +11002,11 @@ c920f8096b01e6a23a15375520bf3de6b418504df58d6e506f2fb203395d4512  packaging/asse
 1c2b0592c66924b7933f734493f9e0ac079755146d4ebb7287d78e001a113f80  packaging/assets-src/office-runtime/python/Lib/importlib/metadata/_text.py
 d0d57d118d64916f7e6edb04f8bd1a760a1abb879125899ef50a36d09ef54df4  packaging/assets-src/office-runtime/python/Lib/importlib/readers.py
 7af3e6d7690b818a939bea5bce6eb46cebae9ae993f08a41356169d2e332af31  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__init__.py
+edf42775fbe86f34890aca406f101b68e3178a440d27cea94a8d3e007cb0416f  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__pycache__/__init__.cpython-311.pyc
+6b03e9de6785b09f63f001a316f77018023d2f9004c890f750f92f44e584466f  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__pycache__/_adapters.cpython-311.pyc
+991e2ba822544566e3e6e193fc6186aa6829b382be5386640af2e1e6a9a4bfd1  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__pycache__/_common.cpython-311.pyc
+8a780a124f85c96decbc892abafce67caaca79fa78cf20143a915c6a0096d2df  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__pycache__/_legacy.cpython-311.pyc
+514e751e7e81c24194e69160419eaeccf98d802079e4ef3c959c8940345cdbab  packaging/assets-src/office-runtime/python/Lib/importlib/resources/__pycache__/abc.cpython-311.pyc
 a39d6d3f686956da213f7de0498c809063692df60306ac7162c69dca24598b51  packaging/assets-src/office-runtime/python/Lib/importlib/resources/_adapters.py
 d4c487b710c16cbb061999417d2bf297ce6f21309f9d81d353d6e627b1126d8c  packaging/assets-src/office-runtime/python/Lib/importlib/resources/_common.py
 582749d46b3f90d170284372206ed33b4638df82160aed338d5552b126d9c14f  packaging/assets-src/office-runtime/python/Lib/importlib/resources/_itertools.py
@@ -11343,6 +11349,11 @@ aad0b0a12256807936d52d4a6f88a1773236ae527564a688bab4e3fe780e8724  packaging/asse
 a9a733e4a670bf64ab9400490088439f59c515759855b3a450aed408cb445235  packaging/assets-src/office-runtime/python/Lib/site-packages/babel-2.19.0.dist-info/entry_points.txt
 86bad5758c7859ba06251f8f12eee885eca31369923dfb2b87a7c13c3634d870  packaging/assets-src/office-runtime/python/Lib/site-packages/babel-2.19.0.dist-info/licenses/LICENSE
 120d8d4dac21366d6bc1359bd38e6e117715bcc31b0cf4a2bbe167f6c950321e  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__init__.py
+e890a58583498d976e823b144f99fc7f59f78f0f7541a6bc66f5d8ae4897ec99  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__pycache__/__init__.cpython-311.pyc
+2d6906bfcefa674847cf33e084dca697c56c32f8dc31320a1e7cdc5b3a8fb203  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__pycache__/core.cpython-311.pyc
+4af970dc317043ccac06ad77fa52c010fcf4cc0e3683cf909d6cd481c48f856a  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__pycache__/dates.cpython-311.pyc
+e821828ab6faca905510a425ad3ce87c781843ed7eb469ae4ad6a1e2066817d1  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__pycache__/localedata.cpython-311.pyc
+f972ae01fe3a7adbadc628959dad2dcb8e31396f88b579b5b14e19aa83c7c673  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/__pycache__/plural.cpython-311.pyc
 7313178fd58fe725255f000e68e2a72c4c9c70ce156da5d4bf5b47ce392bf523  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/core.py
 0efe6221d5a6b93cd8a6040bc4b647710d5adebf73862bd775e1231735093221  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/dates.py
 753ede1c2e72a6b45228aa605ef83cb03dd8352861819d69650e997522b81f08  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/global.dat
@@ -12499,6 +12510,10 @@ cf3daa3e95843fd6dad764fd706b0f5c623b060e4b72667736400c8954dfeb50  packaging/asse
 8c796805f90d6d01135e013edf1571bc44a2b566fdf78ffe4a86341b8fc92f91  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/locale-data/zu_ZA.dat
 8c8f127b313329fceb1c1d77b5c27328a3e50315f7eaeda8e3ffa24b53ba1c97  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localedata.py
 12ec5924dbec7011fa80ce97285de904b59a7914cadc674d075d96c46de385a0  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/__init__.py
+5c41b91eb04ba4f701f6303f860d06f363802de078e1da0bcb3a62ba0f5c3492  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/__pycache__/__init__.cpython-311.pyc
+9ea4e97265eb80bb45ab6a541703e8cdc15094a96566a4bea04f4da284150c0b  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/__pycache__/_fallback.cpython-311.pyc
+f2bd5682ecb9ea9a378db0c48c746c60d7ad3b3e2271ba2334d1f589236fbadf  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/__pycache__/_helpers.cpython-311.pyc
+1892bc76493f8f22dd791816e940f67c83ae26c3174990b20416618190e2dd42  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/__pycache__/_win32.cpython-311.pyc
 f61d42170557de56a2036a1a660032c11a84af48212383ee4c204a90581b6a62  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/_fallback.py
 b8a892b178e96bdf822e181f93c7a6a9174fcbd059fcaa7e143cf98ad6850cfa  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/_helpers.py
 db65e475d93df148833f52e40c38efc532fd27fe545c81720dbc63fe00fe82ff  packaging/assets-src/office-runtime/python/Lib/site-packages/babel/localtime/_unix.py
@@ -12934,6 +12949,11 @@ caeafcc5ee50be34282da55827feac16e29c5740534e43090bb8fb7a15a04efe  packaging/asse
 dc46b27acca1fe6f96f774f130a5149f82b127d2e348ab083764528bba868821  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose-2.2.0.dist-info/entry_points.txt
 914c54421243736e33d23101a98017b04bc033d406375666d23996b28a2ca3a8  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose-2.2.0.dist-info/licenses/LICENSE
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__init__.py
+2429228509956eda113857bef6689e5f9677a5345290a5b4e3081dde36a4f0af  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__pycache__/__init__.cpython-311.pyc
+740c3c8bd240aa12dace184d9db437eeba84830b57ce9ee9a631045c8772b709  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__pycache__/composer.cpython-311.pyc
+b0b9acd1ab3a481a04bf1c5e9a374ec08f1b41cef55fb574d274b6604f542403  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__pycache__/image.cpython-311.pyc
+c5829c777a284cf98604542e01c8d7cc7b377f11eabfad04c3a06cef4dcf5a49  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__pycache__/properties.cpython-311.pyc
+c07dee016da3ea1a2bc274147b9d5ddab2b52be8747c40d9ceb959f80f7363d4  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/__pycache__/utils.cpython-311.pyc
 4aa15ddd42ec912eeca5ba1846560249e6ff747f4eab7ae5ce7c0aed8948d74c  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/command.py
 3fa9de3156e2d37a82643cf786bfd144fefe11c5e6d556e124088302dffc2998  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/composer.py
 0083959187e5ade03b3b325937a97afce2a692683fa2a6b5232601b00522dc92  packaging/assets-src/office-runtime/python/Lib/site-packages/docxcompose/image.py
@@ -12954,6 +12974,12 @@ e8e62005c2f21425207aa2e09ef332389c4f096ce0cbbb1ee2b2cf2ad3689ccb  packaging/asse
 9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/licenses/LICENSE.txt
 43d36b83ee320341d2afddbb6f7a6dc96ead440a4a215519686e8a0746753b26  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__init__.py
 6a898b831b0c7ff845a218c1ecd99d63ef433287678dccc7acdb9d821ca3724e  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__main__.py
+f38c13103c30065bcb2b5d0b33719ab6ebea69279c1b8fb24a75e11e1e78c828  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/__init__.cpython-311.pyc
+87096631d21ed829f62edf71688b885a5b6f1e21ea07f569a30477ecf0549c9f  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/inline_image.cpython-311.pyc
+1a325db227438a0fba9f91c472bd8336edb6fcd927680f394c66e49164d9946a  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/listing.cpython-311.pyc
+553dd6ce71083a7c698e1aaa82fa89ab3c43edc7361ea2f6f326c805b1e4fa6b  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/richtext.cpython-311.pyc
+2a0be8632ed67c5e75d2b6ca4e95bf927eb99b0f2fdb7a8d88b3ae9847ac1fa9  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/subdoc.cpython-311.pyc
+ef32928f2664a8601c11a54597c4a97cfed99242d2b34d7437b301671a3065ef  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__pycache__/template.cpython-311.pyc
 7b0f24180bbccfeaec2cdcda3dba053acdcb9ad3e67b783f7ca9c8767da2f278  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/inline_image.py
 328b6cdcf2caf68859a1a2ab903c0bc34d93a1d2397fa8768504be2c37d468c4  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/listing.py
 ae623f0e40cd9f176e10a6689ba791be218fde1883274d5786b98c0db3dd29bb  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/richtext.py
@@ -12976,6 +13002,26 @@ ff6a3334508b59cf776cae1628708ef9e0d410d0e5a3e76073d714deaa2460ee  packaging/asse
 38bf39818535783f1cb8f9629227c59e05e97818dac65eab209f0a902ff7afe2  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/entry_points.txt
 3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/licenses/LICENSE.txt
 c717a93bd8bb0c7b2a910ae004476e2ed7e8cf6402b93ebf81b2f85d237585b5  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__init__.py
+89febf274cfe8762987926ebc657041883aa8bdd5fa5f9885a91c6de37910add  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/__init__.cpython-311.pyc
+dd5587d4d0c926d2935d8750596c5459160a5e10187bfed3a3c1d8d9f50cd610  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/_identifier.cpython-311.pyc
+2d253ecae4760710a9457506cae12c596463800a67f09cc7f8d2e8b13cc90b5f  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/async_utils.cpython-311.pyc
+afe7ac514327e01d45c6f85c301beaf7f57ef7cc09895de7092209d268f62217  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/bccache.cpython-311.pyc
+686f4c962410672cf7f899447a04a7d92d40fb148a600acf51a27d5a82afdc9f  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/compiler.cpython-311.pyc
+738af53d850b4995da3112665fb290d7aa2270aee0b87f57c6eac2d9d67bd81f  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/defaults.cpython-311.pyc
+17fdc6f656295116c1ab5cfdf40402b878799b8af180b49a8f7c55779b4f9f95  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/environment.cpython-311.pyc
+7482782eb9114e163bbba7c5d09e452ccfab9338d411ac837735e6177a23b5b7  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/exceptions.cpython-311.pyc
+e0af707bbe427fe91cdf1604d7c3f66b22611ce790039c7dcdebe0ce91c85010  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/filters.cpython-311.pyc
+cf640e9e059da6cc74558631e6b5314c066c374b921a0b1602ec23d4042b34fa  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/idtracking.cpython-311.pyc
+47a18ce8282a9f8991eb9fa379dad162dc0da412c2c5f7233b97802cb07f838f  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/lexer.cpython-311.pyc
+74e3bfd06d9eacacdd36b1ad43761d608aec5091474c4f71cc99b3df1b16dd6b  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/loaders.cpython-311.pyc
+3a45738e38412d0478ee669e7009e6680ef0eaf8f5259fdcfa831e299c86c300  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/meta.cpython-311.pyc
+c99f95275c71f9a8e201770e01ace0b1c21a8c92ae68c5128bc4c8cb829d12a7  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/nodes.cpython-311.pyc
+ae6eb0d45dfeaff32d7f884288cc96a1a5e9382a697e1577a5198d0331f98e4d  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/optimizer.cpython-311.pyc
+3d0ad303f30289a493eb69b0adcb8c6d13452c9fcf0f6af8d7a05298eb89f4a6  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/parser.cpython-311.pyc
+92cd6e22ceb85d22040a81677cef2927457378291cbf0c5573f9386f956aed55  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/runtime.cpython-311.pyc
+4e4dad5d134d7107b6c188e5d8e4539a37b2312ed45f581a1d3344fffaa26b6c  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/tests.cpython-311.pyc
+df68fccd14a126e50e2de2062aa97b415239965c8dd48ea5ca10270ecae3e9a0  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/utils.cpython-311.pyc
+ddd1db95553ce5fa3385ce95fd0b6e52d674aafeda2877c4097412fa5d54b7b5  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__pycache__/visitor.cpython-311.pyc
 ff361cb4d2b346a964fe6bab4cd973ae3bb514524bed56bf223aaa77b8a2da55  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/_identifier.py
 bcaf8f76cba8ace3275929c4913de25094489139d880ed93e8c9c6c43807239a  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/async_utils.py
 821d2ab3daee9675e8d0f857e634c9cb6507cc8f3016743ade8fefc3b9e1cd18  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/bccache.py
@@ -13188,6 +13234,7 @@ b322a4988e8633013f7fe5cf602f2b1855c9e45f4a7908a0c73e760ac6c5e0f0  packaging/asse
 4631ec0db5fd90a547e336817264c6798214338146f8ac94b4a57f96ee8c9ec4  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/licenses/LICENSE.txt
 ab2d0f9637b9209bafb020637a32728430a310075c0cb2bfd9a81571ec7c67a5  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/top_level.txt
 f16b1936306299dc0ed098d142949dd00c2979dab90125cabeda5e09a5383f33  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/__init__.py
+a5532b9e8ce487a1fb89abbb367d1db3e7a33253308c68c8b2a85e00960b50d2  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/__pycache__/__init__.cpython-311.pyc
 da9b64278d3209ca7d92adcbd4daa98237e9641fa86e789828514a50e9078784  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_native.py
 79f73a6b3739d166cac523629f1578ae4b485f6c7359f2ac2ef9dc0bc67723fc  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_speedups.c
 79d6891d23e7bb5acfae0ab87b2c8d59431450724999e9cfc3deb8877e1f4cb9  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_speedups.cp311-win_amd64.pyd
@@ -15662,6 +15709,9 @@ cfa45778e457731e0988d9ceef29cf9eeef916f22d7bd53f4cb08c7a2b8b2ce2  packaging/asse
 c12a6c52d404229c95ca530a77fd2b2aec42f17648dbd5499a9cac784f6676bc  packaging/assets-src/office-runtime/python/Lib/zipfile.py
 e84b98dd13d3a8ae3ff2094ef2889dcead41d754f0531686f0b70b8d225676cc  packaging/assets-src/office-runtime/python/Lib/zipimport.py
 ac7fb403e4371d07482ef2fda81dbcf6879484e9fc41d4be42c156d7e54c68a8  packaging/assets-src/office-runtime/python/Lib/zoneinfo/__init__.py
+10e83a0c81a9808d2592240a50475034a9a99204ddfa146895687ea4338234ad  packaging/assets-src/office-runtime/python/Lib/zoneinfo/__pycache__/__init__.cpython-311.pyc
+b23db037b7a7750e8c90117154344e7df989c9934134ffae0ba77d97774e7d87  packaging/assets-src/office-runtime/python/Lib/zoneinfo/__pycache__/_common.cpython-311.pyc
+c42a0b17bbadd4d2e95fd60eb7dd5921c75579a860ae5b56f91789c8617767a6  packaging/assets-src/office-runtime/python/Lib/zoneinfo/__pycache__/_tzpath.cpython-311.pyc
 67deaf0ba41aa4865e007297677207485a89b75629eea0ee5c472be8a3e83bf6  packaging/assets-src/office-runtime/python/Lib/zoneinfo/_common.py
 90326cdd057e1161f1049c6c4a8b486d8ade35371c44fc3fb42dd13f2bedd6b6  packaging/assets-src/office-runtime/python/Lib/zoneinfo/_tzpath.py
 ebb9b679519a23252eb90541003a2fdbb3f2d7bc36713fd70672baa575dcdcb6  packaging/assets-src/office-runtime/python/Lib/zoneinfo/_zoneinfo.py

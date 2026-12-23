@@ -1669,12 +1669,12 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
       assert.ok((await api('/method-counts?areas=labor')).sampleMethods.some(m=>m.assetId==='expert-labor-pro'))
     }
     await verifyCatalog()
-    const hidden='upstream-docs-'+presets.find(p=>p.hidden).id
+    const hidden='citation-ref-'+presets.find(p=>p.hidden).id
     assert.ok(!assets.some(r=>r.assetId===hidden))
     assert.equal((await request('/assets?id='+hidden)).status,404)
     assert.equal((await request('/assets/prepare-role-turn',{assetId:hidden,owner:true})).status,404)
-    for(const action of ['create','update'])assert.equal((await request('/assets/'+action,{assetId:'upstream-docs-qa'})).body.code,'builtin_read_only')
-    assert.deepEqual((await detail('upstream-docs-agent-builder')).preset.steps,[])
+    for(const action of ['create','update'])assert.equal((await request('/assets/'+action,{assetId:'citation-ref-qa'})).body.code,'builtin_read_only')
+    assert.deepEqual((await detail('citation-ref-agent-builder')).preset.steps,[])
     for(const id of ['same-one','same-two'])assert.ok((await detail(id)).body.includes(id))
     let refs=0
     for(const row of assets.filter(r=>r.family)){
@@ -1729,7 +1729,7 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
       win.root.render(slots.get('skills-catalog')({activeThreadId:'session-ui',insertApplicationDraft:text=>copies.push(text),onAskAgent:()=>external.push('send')}))
       const click=async text=>(await until(()=>[...doc.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.includes(text)))).click()
       const filter=await until(()=>doc.querySelector('select[aria-label="预置来源"]'))
-      for(const [key,title] of [['agents','upstream-docs-qa v1'],['experts','expert-contract-review v1'],['criminal','criminal_defense_evidence_chain_review v1'],['encrypted','metadata-criminal_defense_evidence_chain_review v1']]){
+      for(const [key,title] of [['agents','citation-ref-qa v1'],['experts','expert-contract-review v1'],['criminal','criminal_defense_evidence_chain_review v1'],['encrypted','metadata-criminal_defense_evidence_chain_review v1']]){
         filter.value=key;filter.dispatchEvent(new win.Event('change',{bubbles:true}))
         await click(title)
         await until(()=>[...doc.querySelectorAll('textarea')].some(e=>e.value.includes(({agents:'matter',experts:'资深合同律师',criminal:'待证事实',encrypted:'原文未审'})[key])))
@@ -1765,7 +1765,7 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
     await rig.reopen()
     await verifyCatalog()
     assert.equal((await persona())[0].name,update.name)
-    assert.equal((await detail('upstream-docs-qa')).title,'文档问答')
+    assert.equal((await detail('citation-ref-qa')).title,'文档问答')
     const [restored]=await persona({action:'restore-builtin',expectedRevision:initial.revision+1})
     assert.ok(restored.default);assert.equal(restored.name,initial.name)
     assert.ok(!JSON.stringify((await api('/assets')).assets).includes(update.instructions))

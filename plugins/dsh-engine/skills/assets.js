@@ -728,7 +728,7 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
   }
   const packageRoot=join(import.meta.dirname,'upstream','skill-registry-ref','skill')
   for(const name of readdirSync(packageRoot,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name)){
-    register('content','skill','content-'+name,name,'citation-ref/skill/'+name,{installName:name})
+    register('content','skill','content-'+name,name,'skill-registry-ref/skill/'+name,{installName:name})
   }
   const packagePath=id=>{
     const name=builtins.get(id)?.installName
