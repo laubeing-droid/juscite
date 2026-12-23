@@ -1,5 +1,5 @@
 // P03-W06（A1279）：AI 快捷动作面板族规则（纯函数，cases/documents 动作栏共用）。
-// 交互规则参考 court-directory AssistantAccess 菜单分组 → 参数 → 结果预览 → 用户明确应用
+// 交互规则参考 court-dir AssistantAccess 菜单分组 → 参数 → 结果预览 → 用户明确应用
 // （仅语义参考，无源码复制）；结果先草稿/字段候选，冲突不覆稿，视觉未启用只禁用视觉项。
 export const ASSISTANT_ACTION_GROUPS = [
   {

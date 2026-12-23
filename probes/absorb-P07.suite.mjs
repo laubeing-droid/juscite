@@ -2477,8 +2477,8 @@ section('P07-W50','分阶段时间轴与受控图谱',async()=>{
     const skillRoot='packaging/assets-src/skills/'
     assert.match(legal(skillRoot+'viz-timeline-master/LICENSE.txt'),/GNU AFFERO/)
     assert.match(legal(skillRoot+'fact_extraction/LICENSE.txt'),/Apache License/)
-    assert.match(legal('plugins/dsh-engine/viz/upstream/case-ref/LICENSE.txt'),/PolyForm Noncommercial/)
-    assert.match(legal('plugins/dsh-engine/viz/upstream/case-ref/NOTICE'),/刘成/)
+    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/LICENSE.txt'),/PolyForm Noncommercial/)
+    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/NOTICE'),/Juscite/)
 
     const cycle=[{source:'a',target:'b',label:'流转'},{source:'b',target:'a',label:'复核返回'}]
     for(const [type,args] of [
@@ -4089,7 +4089,7 @@ section('P07-W03', '事实底稿（FID/来源锚/成对留痕/三重哈希）与
     assert.equal(saved.touched.some(t => t.op === 'reorder'), true, '重排只改 display_order')
     sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
     assert.deepEqual(sheet.payload.facts.filter(f => !f.deleted).map(f => f.fid).sort(), ['F001', 'F003'], '排序/修日期不换 FID')
-    const oldCasefile = { schema: 'viz-casefile/1', facts: [{ fid: 'F999', date: '2020-01-01', date_certainty: 'exact', item: '接收委托', content: '2020年1月1日律所接收委托并建立台账。', mid: '', locator: '第1页', evidence_no: null, iid: null, relations: [], evidence_status: '仅当事人陈述', new_evidence: false }] }
+    const oldCasefile = { schema: 'juscite-viz-casefile/1', facts: [{ fid: 'F999', date: '2020-01-01', date_certainty: 'exact', item: '接收委托', content: '2020年1月1日律所接收委托并建立台账。', mid: '', locator: '第1页', evidence_no: null, iid: null, relations: [], evidence_status: '仅当事人陈述', new_evidence: false }] }
     sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
     saved = await api('/facts/save', { caseId: caseA.id, expectedRevision: sheet.revision, importCasefile: oldCasefile, operations: [] })
     sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
@@ -4563,7 +4563,7 @@ section('P07-W51','中文技能目录、ZIP、按需读件与法源边界',async
     assert.match((await loaded()).instructions,/保留手稿/)
     assert.ok((await handlers().get('skill:list')()).skills.some(x=>x.name==='回执复查'))
     const law=await rig.tool('load_skill',{skill_id:'research-chinese-law'})
-    for(const part of ['仅用户所配 legal-sidecar 时适用','law_support','事件日','原文定位','效力未核','官方来源','用户私有资料','模型解释','缺口']){
+    for(const part of ['仅用户所配外部知识库时适用','law_support','事件日','原文定位','效力未核','官方来源','用户私有资料','模型解释','缺口']){
       assert.ok(law.instructions?.includes(part),part+' '+JSON.stringify(law).slice(0,165))
     }
     console.log('PASS Chinese import, ZIP, changed or declined confirmation, real search/load/restart, law method')
@@ -7840,7 +7840,7 @@ section('P07-W90', '状态说明、边界声明与现有行为核对（P07 收�
       assert.equal(runtimePkg.dependencies[forbiddenPkg], undefined, `U0121/K0207: 不得迁入第二代理内核 ${forbiddenPkg}`)
     }
     assert.ok(String(runtimePkg.dependencies.docxodus || '').includes('docxodus-14.3.0.tgz'), 'U0212: 离线固定资产版本锁定而非浮动范围')
-    assert.equal(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/redline/vendor/docxodus-14.3.0.tgz')), true)
+    assert.equal(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/vendor/docxodus-14.3.0.tgz')), true)
     for (const f of walkFiles(join(repo, 'runtime/src'), /\.ts$/)) {
       const txt = readFileSync(f, 'utf8')
       assert.ok(!txt.includes('package:legalclaw/'), `U0023/U0033: 不得把 Dart AOT 快照串搬入 runtime: ${f}`)

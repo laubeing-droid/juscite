@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {calcError,centsToYuanString as yuan,percentToRational} from './arithmetic.js'
-import {accrued,basisFor,day,daysBetween,money} from './upstream/case-ref/interest-calc.js'
+import {accrued,basisFor,day,daysBetween,money} from './upstream/exec-finance-ref/interest-calc.js'
 
 const targets=['principal','interest','cost']
 const check=(ok,why,status=400)=>{if(!ok)throw calcError(why,status)}

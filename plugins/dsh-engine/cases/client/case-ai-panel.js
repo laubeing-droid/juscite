@@ -1,6 +1,6 @@
 /* P07-W07：案件 AI 分析与证据清单面板（举证/质证/深度取证/简报/五类产出/关键词建议/8 列目录导出）。
  * 只通过认证 runtimeRequest 调 cases 现有 api 与 docs 路由；所有 AI 结果展示为候选，
- * 模型自报 verified 不作绿标；不复制doc-heuristics Electron 主进程；不自动采纳/不自动收件。 */
+ * 模型自报 verified 不作绿标；不复制上游参考 Electron 主进程；不自动采纳/不自动收件。 */
 import React from 'react'
 const {createElement:h,useState,useEffect,useRef}=React
 const box={border:'1px solid var(--ds-border)',borderRadius:8,padding:12,margin:'10px 0',overflowWrap:'anywhere'}

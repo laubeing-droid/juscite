@@ -1,9 +1,9 @@
 /**
  * Juscite cases — 案件资料包导出/预览/合并（P12-W10 / A0496）。
  *
- * 来源：case-ref (PolyForm Noncommercial License 1.0.0 — 原文见 upstream/case-ref-bundle/LICENSE.txt；
+ * 来源：CaseWorkspace (PolyForm Noncommercial License 1.0.0 — 原文见 upstream/case-bundle/LICENSE.txt；
  *       **不得重新标注为 MIT**，商业用途须另获版权人书面授权)
- *   原文件：src-tauri/src/case_bundle/mod.rs（逐字节副本见 upstream/case-ref-bundle/mod.rs）
+ *   原文件：src-tauri/src/case_bundle/mod.rs（逐字节副本见 upstream/case-bundle/mod.rs）
  *   改了什么：
  *     - 将 CaseManifest / BundleFile / preview_case_bundle / merge_into / sanitize_filename / unique_dest
  *       转写为 Node.js ESM，接入 EvidenceStore / registry.cases / case_materials。
@@ -62,7 +62,7 @@ export function normalizeCaseNo(raw) {
   return out
 }
 
-/** 跨平台文件名清洗（移植自 case-ref mod.rs:459 sanitize_filename）。 */
+/** 跨平台文件名清洗（移植自 CaseWorkspace mod.rs:459 sanitize_filename）。 */
 export function sanitizeFilename(name) {
   let s = ''
   for (const ch of String(name ?? '')) {
@@ -78,7 +78,7 @@ export function sanitizeFilename(name) {
   return s
 }
 
-/** 目标目录内不覆盖重名（移植自 case-ref mod.rs:494 unique_dest）。 */
+/** 目标目录内不覆盖重名（移植自 CaseWorkspace mod.rs:494 unique_dest）。 */
 export function uniqueDest(dir, name) {
   const safe = sanitizeFilename(name)
   let candidate = join(dir, safe)

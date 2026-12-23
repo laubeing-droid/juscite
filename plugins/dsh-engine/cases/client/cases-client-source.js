@@ -13,16 +13,16 @@
   import { createBriefTools } from './brief-tools.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
   import { assistantActionsFor, buildAssistantActionInput, buildAssistantActionPrompt, assistantPreviewOf, canApplyAssistantPreview } from './ai-actions.js'
-  import { ReasoningStatusBadge } from './legal-reasoning-reasoning-ui.tsx'
+  import { ReasoningStatusBadge } from './reasoning-panel-ui.tsx'
   // P13-W21（K0475/G026）：案件页快捷搜索面板与意图建议条（手工 h() 组件，无 Next router）。
   import { QuickSearchPanel, IntentSuggestBar } from './intent-search.js'
   const React = require('react')
   const h = React.createElement
   const { BriefCorrection, OpinionButton } = createBriefTools(React)
   const { useState, useEffect, useRef } = React
-  // P07-W01：笔记空间独立入口（doc-worker NotesPage/NoteRichEditor/useNoteRichAutosave 移植；
+  // P07-W01：笔记空间独立入口（UpstreamDoc NotesPage/NoteRichEditor/useNoteRichAutosave 移植；
   // export default 笔记根组件，同一次 client 构建，不新增 loader）
-  const NotesRoot = require('./notes/doc-worker-entry.js').default
+  const NotesRoot = require('./notes/notes-entry.js').default
   const API = '/v1/dsh/plugin-api/api/juscite-cases'
   const color = { text: 'var(--ds-text)', muted: 'var(--ds-text-muted)', border: 'var(--ds-border)', card: 'var(--ds-panel)', background: 'var(--ds-background)', danger: 'var(--ds-danger)' }
   const control = { font: 'inherit', color: color.text, background: color.card, border: `1px solid ${color.border}`, borderRadius: 6, padding: '7px 10px', minHeight: 34 }
@@ -1482,7 +1482,7 @@
       h(CaseAnalysisWorkUnits,{key:'w06-'+caseId,caseId,onTab}))
   }
 
-  /* P04-W06：element-templates事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与推理复核台 */
+  /* P04-W06：上游参考事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与推理复核台 */
   function CaseAnalysisWorkUnits({caseId,onTab}){
     const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
     const [facts,setFacts]=useState(null),[factEdits,setFactEdits]=useState({}),[factSel,setFactSel]=useState([])
@@ -1540,8 +1540,8 @@
     const factGroups=facts?.groups||[]
     const activeRun=reasoningList.find(s=>s.id===reasoning?.activeRunId)
     const readOnly=!reasoning||!activeRun||activeRun.status!=='awaiting_review'
-    return h('section',{'aria-label':'element-templates分析工作单元','data-w06-workbench':true,style:{borderTop:'1px solid '+color.border,marginTop:16,paddingTop:12,lineHeight:1.55,overflowWrap:'anywhere'}},
-      h('h3',null,'element-templates分析工作单元'),
+    return h('section',{'aria-label':'上游参考分析工作单元','data-w06-workbench':true,style:{borderTop:'1px solid '+color.border,marginTop:16,paddingTop:12,lineHeight:1.55,overflowWrap:'anywhere'}},
+      h('h3',null,'上游参考分析工作单元'),
       notice&&h('p',{role:'status'},notice),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),
       // (1) 事实候选区
@@ -4289,7 +4289,7 @@
     const tabButton=(key,label)=>button(label,()=>setTab(key),busy,{'data-playbooks-subtab':key,style:tab===key?{fontWeight:700}:{}})
     return h('section',{'data-playbook-library':true,style:{borderTop:'1px solid var(--ds-border)',paddingTop:16}},
       h('div',{className:'nonlit-actions'},tabButton('library','库列表'),tabButton('extract','从当前文档提取'),tabButton('fit','fit 报告'),tabButton('debrief','偏差与提案')),
-      h('p',{className:'nonlit-muted'},'五套内置立场规则原件只读（redline GPL-3.0 逐字节入库）；外国法/市场数值只作规则立场，不做中国强制法改写，也不自动插入 Delaware/EW 或 GBP 数值。'),
+      h('p',{className:'nonlit-muted'},'五套内置立场规则原件只读（upstream-docs GPL-3.0 逐字节入库）；外国法/市场数值只作规则立场，不做中国强制法改写，也不自动插入 Delaware/EW 或 GBP 数值。'),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
       tab==='library'?h('div',null,
         items.length?h('table',{'aria-label':'立场规则库列表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['名称','类型 / 法域 / 侧别','rev','来源'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,items.map(row=>h('tr',{key:row.id,'data-playbook-row':row.id},
@@ -4650,7 +4650,7 @@
     const send=()=>{
       setError('')
       if(!onAskAgent){setError('侧会话入口暂不可用');return}
-      const lines=['请按 Juscite 技能 skills/contract-domain-labor/references/worker-classification.md（来源 diligence，Apache-2.0）的逐因素方法分析以下用工事实：按目的分测试、逐因素给出来源表与结构缺口；前瞻建议与既往责任补救分输出；无源测试标 UNKNOWN，不从记忆补齐；不默认美国法域。','是否已开始用工：'+(started==='yes'?'已开工':'未开工'),'实际工作地：'+(fields.workplace||'未提供'),'控制方式：'+(fields.control||'未提供'),'报酬安排：'+(fields.pay||'未提供'),'工具提供：'+(fields.tools||'未提供'),'经济风险承担：'+(fields.risk||'未提供'),'待适用法域/目的：'+(fields.jurisdiction||'未提供（按 UNKNOWN 待核处理）')].join('\n')
+      const lines=['请按 Juscite 技能 skills/contract-domain-labor/references/worker-classification.md（来源 legal-work-methods，Apache-2.0）的逐因素方法分析以下用工事实：按目的分测试、逐因素给出来源表与结构缺口；前瞻建议与既往责任补救分输出；无源测试标 UNKNOWN，不从记忆补齐；不默认美国法域。','是否已开始用工：'+(started==='yes'?'已开工':'未开工'),'实际工作地：'+(fields.workplace||'未提供'),'控制方式：'+(fields.control||'未提供'),'报酬安排：'+(fields.pay||'未提供'),'工具提供：'+(fields.tools||'未提供'),'经济风险承担：'+(fields.risk||'未提供'),'待适用法域/目的：'+(fields.jurisdiction||'未提供（按 UNKNOWN 待核处理）')].join('\n')
       Promise.resolve(onAskAgent(lines)).then(()=>setNotice('已把用工事实发往侧会话；前瞻分析在对话里继续，本表单不保存法律结论。')).catch(e=>setError(e.message||'侧会话未能启动'))
     }
     return h('details',{'data-worker-classification':true,style:{marginTop:14,border:'1px solid var(--ds-border)',borderRadius:6,padding:'10px 12px'}},
@@ -6207,7 +6207,7 @@
     // P13-W21：只读页面注册查询（按真实 sidebar.pages 注册表判断入口是否启用，不伪造未注册页面）。
     const hasPage = (key) => typeof ctx.slots?.hasPage === 'function' ? ctx.slots.hasPage(key) === true : false
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { ...ownerProps, hasPage })))
-    // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
+    // P07-W01 笔记空间页（UpstreamDoc 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-notes', id: 'case-notes', scope: 'application', category: 'cases', order: 45, label: '笔记' }, (ownerProps) => h(NotesRoot, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === 'string' ? ownerProps.navigationTarget.notebookId : undefined })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-consultations', id: 'case-consultations', scope: 'application', category: 'cases', order: 20, label: '法律咨询' }, (ownerProps) => h(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))

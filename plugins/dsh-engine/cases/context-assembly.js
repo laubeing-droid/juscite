@@ -1,7 +1,7 @@
 /**
  * 案件上下文组装纯函数与依赖注入服务（P12-W51 / A0620）。
  *
- * 来源：doc-worker `out-tests/main/services/ai-assistant/{caseContextAssemblyService,caseContextAssembly.types,chunkFilterIntent}.js`
+ * 来源：UpstreamDoc `out-tests/main/services/ai-assistant/{caseContextAssemblyService,caseContextAssembly.types,chunkFilterIntent}.js`
  * 许可：无许可文件（未授予复制权，如实登记于 `PROVENANCE.md`，对外发布前待法务核查）。
  * 适配说明：
  *   - 移除 better-sqlite3 / electron / lancedb 静态依赖与 800ms LLM 旁路超时请求，全部读料经 `dependencies` 注入；

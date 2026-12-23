@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {NamedApiError} from './index.js'
 
-const templates=JSON.parse(readFileSync(new URL('./upstream/mail-templates/compiled.json',import.meta.url)))
+const templates=JSON.parse(readFileSync(new URL('./upstream/transactional-mail/compiled.json',import.meta.url)))
 const error=(code,message,status=400)=>new NamedApiError(code,message,status)
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 export const templateList=Object.entries(templates).map(([id,{title,fields,url,revision}])=>({id,title,fields,url,revision,referenceOnly:id==='waiting_list_join'}))

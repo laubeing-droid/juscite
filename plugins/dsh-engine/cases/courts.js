@@ -1,8 +1,8 @@
 /**
  * Juscite cases — 全所法院主数据（名录/管辖域/类型/有效期/CSV 导入/案件快照）（P12-W11 / A0401）。
  *
- * 来源：court-directory-org（AGPL-3.0 — 原文见 upstream/court-directory-courts/LICENSE.txt，**不得重新标注为 MIT**）
- *   原文件：CourtService.java:713 getCourtsByScope / :799 deactivateCourt（逐字节副本见 upstream/court-directory-courts/CourtService.java）
+ * 来源：court-dir-org（AGPL-3.0 — 原文见 upstream/court-directory/LICENSE.txt，**不得重新标注为 MIT**）
+ *   原文件：CourtService.java:713 getCourtsByScope / :799 deactivateCourt（逐字节副本见 upstream/court-directory/CourtService.java）
  *   改了什么：
  *     - 转写为 Node.js ESM 并落 registry.cases.db 两表 courts / court_scopes。
  *     - 职能域(function)与地域域(territory)分字段存储，管辖说明/来源单列 source_note（缺省标 UNKNOWN）。

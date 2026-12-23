@@ -2,13 +2,13 @@
  * Juscite cases — 案件材料体系：分类分组·卷宗登记双路·元数据人工校准（P12-W10 / A0246, A0228, A0500）。
  *
  * 来源参照：
- *   - element-templatesHybridSystem（MIT + 附加限制条款，见许可证原文）：
+ *   - JusciteUpstream（MIT + 附加限制条款，见许可证原文）：
  *       backend/apps/cases/services/material/case_material_binding_workflow.py:35-126
  *       backend/apps/cases/models/material.py:16-27
  *       （bind 前核案件与当事人白名单、_ensure_group_orders 分组拖排只改 group_order、category/side 枚举）
- *   - billing-ref（无许可文件，只引用接口形状）：openapi.json #/paths/~1api~1cases~1volumes~1add-local
- *   - vendor-registry（MIT，只引用算法语义）：app/api/routes/documents.py:249 update_directory
- *       （合 court-directory DocumentMetadataPatch 未提供不变 / 显式 null 清空 / 关键词集合操作与独立 metadataRevision CAS）
+ *   - 上游参考（无许可文件，只引用接口形状）：openapi.json #/paths/~1api~1cases~1volumes~1add-local
+ *   - UpstreamVault（MIT，只引用算法语义）：app/api/routes/documents.py:249 update_directory
+ *       （合 court-dir DocumentMetadataPatch 未提供不变 / 显式 null 清空 / 关键词集合操作与独立 metadataRevision CAS）
  *
  * 登记见 plugins/dsh-engine/PROVENANCE.md P12-W10。
  */

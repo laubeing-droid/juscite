@@ -1,7 +1,7 @@
 /**
  * P12-W52（A0484）：律所 OA 案件/客户批量导入（Excel 预览 + 逐案事务 upsert + 取消/仅重试失败项）。
  *
- * 来源：element-templatesHybridSystem（**MIT**，见 upstream/element-templates-oa/LICENSE.txt）
+ * 来源：JusciteUpstream（**MIT**，见 upstream/oa-batch-import/LICENSE.txt）
  *   参考 backend/apps/oa_filing/services/case_import_service.py 与 client_import_service.py。
  *   改了什么：转写为 Node.js ESM + SQLite 逐案事务，保留前导零文本、候选人不去重静默合并、
  *   顾问不造诉讼案、未知案型待核、无配置明确 integration_not_configured、凭据绝不入日志或预览、
@@ -493,7 +493,7 @@ export function mountOa(ctx, registry, deps = {}) {
  * P11-W54（A0420 / A0480 / A0482 / A0483）：
  * 律所 OA 自动化任务层（确认快照/并发上限 2/取消杀进程树/重启中断恢复/
  * 三字段 expectedRevision CAS/附件最深绑定与越界拦截/cookies 站点账号隔离）。
- * 来源：element-templatesHybridSystem（MIT + 附加限制条款，见 packaging/assets-src/skills/law-firm-oa/LICENSE.txt）。
+ * 来源：JusciteUpstream（MIT + 附加限制条款，见 packaging/assets-src/skills/law-firm-oa/LICENSE.txt）。
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 const OA_ACTIONS = new Set([

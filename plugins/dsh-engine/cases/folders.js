@@ -1,7 +1,7 @@
 /**
  * Juscite cases — 案卷夹与夹模板（P12-W07 A0533）。
  *
- * 来源（来源卡 A0533）：court-directory-org AGPL-3.0 ArchiveFileService.java:5984
+ * 来源（来源卡 A0533）：court-dir-org AGPL-3.0 ArchiveFileService.java:5984
  * cloneFolderTemplateRecursive / :6141 applyFolderTemplate 与 DocumentFolderTemplate.java；
  * 只引用算法思路，未逐字节复制（copied=false）。登记见 plugins/dsh-engine/PROVENANCE.md。
  *

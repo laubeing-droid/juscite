@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {calcError,centsToYuanString as yuan,roundHalfUp} from './arithmetic.js'
-import {money} from './upstream/case-ref/interest-calc.js'
+import {money} from './upstream/exec-finance-ref/interest-calc.js'
 
 const check=(ok,message,status=400)=>{if(!ok)throw calcError(message,status)}
 function instant(value){

@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {chatName,chatProvider,platforms} from './upstream/element-templates-chat/provider.js'
+import {chatName,chatProvider,platforms} from './upstream/case-group-chat/provider.js'
 import {reject} from './communication.js'
 
 export function mountCaseNotifications(ctx,{cases,db,route,key,access,attachment,http,recheck}){

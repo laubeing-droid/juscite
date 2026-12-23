@@ -26,9 +26,9 @@ export function createAssignments(db) {
 }
 
 /* ── P12-W12 (A0428): 案件主办/协办律师指派（manual + contract 双来源不互相覆盖）──
- * 来源：element-templatesHybridSystem (MIT) `backend/apps/contracts/services/assignment/lawyer_assignment_service.py`
+ * 来源：JusciteUpstream (MIT) `backend/apps/contracts/services/assignment/lawyer_assignment_service.py`
  *       & `contracts/models/party.py` (ContractAssignment, ordering ["-is_primary", "order"]).
- * 许可全文随附于 `upstream/element-templates-assignments/LICENSE.txt`。
+ * 许可全文随附于 `upstream/asset-lead-assign/LICENSE.txt`。
  * 注：原表名 `case_assignments` 已被 `access.js:20` 用作团队 ACL 授权表（case_id, principal, role），
  * 为避免破坏 ACL 语义与唯一键冲突，本模块落独立表 `case_lawyer_assignments`（路由面不变）。 */
 function ensureCaseAssignmentsTable(db) {

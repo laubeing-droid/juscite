@@ -77,7 +77,7 @@ export function businessStatistics(records, cases, { asOf, year = '', caseId = '
 
 /* ===========================================================================
  * P09-W06（A0384）：流水台账 + 对手方图谱（单一过滤器贯通 iter/list/summarize/graph）
- * 语义来源：vendor-registry law-review-local app/documents/bank_ledger.py（MIT）的
+ * 语义来源：UpstreamVault law-review-local app/documents/bank_ledger.py（MIT）的
  * _bank_transaction_clause / iter_bank_transactions / list_bank_transactions /
  * summarize_bank_transactions / bank_transaction_graph；适配：币种与方向分组独立
  * 入账（BigInt 整型分），unknown 方向独列不并入 outflow，全量迭代不被客户端页限

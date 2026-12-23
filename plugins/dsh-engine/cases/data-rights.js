@@ -1,7 +1,7 @@
 /**
  * Data subject requests（P02-W14；A0337 DSAR 两封信响应）。
  *
- * 方法资产 = diligence privacy-legal/skills/dsar-response/SKILL.md 复制件
+ * 方法资产 = legal-work-methods privacy-legal/skills/dsar-response/SKILL.md 复制件
  * （Apache-2.0，仓锚 4a6c651889c9），落
  * packaging/assets-src/skills/compliance_review/references/dsar-response.md；
  * 来源与适配见该目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md。

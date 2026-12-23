@@ -114,7 +114,7 @@ import { mountReasoning } from './case-reasoning.js'
 import { createSelectedMaterials } from './selected-materials.js'
 import { flagForContext, mountCaseAnalysisEngine, createAnalysisService } from './analysis.js'
 import { mountEvidenceSuggestions } from './evidence-suggestions.js'
-import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
+import { legacyTextToJson } from './upstream/case-notes-engine/shared/noteProjection.shared.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
 import { mountNonlitWorkpacks } from './nonlit-workpacks.js'
@@ -890,7 +890,7 @@ export function apply(ctx, config) {
   // FFmpeg 路径沿现 video context 同源探测（同一候选链：config/env/随包 vendor/winget）。 ──
   const speakFfmpegPath = (() => {
     const homedirProbe = homedir()
-    const candidates = [config?.ffmpegPath, process.env.JUSCITE_VIDEO_FFMPEG_PATH, process.env.doc-worker_FFMPEG_PATH,
+    const candidates = [config?.ffmpegPath, process.env.JUSCITE_VIDEO_FFMPEG_PATH, process.env.upstream-doc_FFMPEG_PATH,
       ...(process.platform === 'win32' && process.arch === 'x64'
         ? [fileURLToPath(new URL('../workspace/video/vendor/ffmpeg/win32-x64/ffmpeg.exe', import.meta.url))] : [])]
     const winget = join(homedirProbe, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Packages')

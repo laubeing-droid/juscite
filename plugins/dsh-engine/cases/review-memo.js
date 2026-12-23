@@ -1,9 +1,9 @@
 /**
  * 阅卷页卡只读消费端（P01-W03；U0364，来源=copy_adapt 综合适配）。
  *
- * 来源登记（许可证义务第 2 条）：case-ref `src/lib/api.ts`（20261206_克隆，
+ * 来源登记（许可证义务第 2 条）：CaseWorkspace `src/lib/api.ts`（20261206_克隆，
  * PolyForm-Noncommercial-1.0.0，许可全文随包复制为
- * `plugins/dsh-engine/workspace/LICENSE-case-ref.txt`；不得标 MIT 或其他宽许可）
+ * `plugins/dsh-engine/workspace/LICENSE-upstream.txt`；不得标 MIT 或其他宽许可）
  * ——按卷读页卡覆盖、缺页定位、显式启动成稿（不自动跑）的消费端语义；原端点
  * invoke 改为本机回接。本文件为转写适配件（非逐字节复制），算法语义按施工单
  * U0364 差异综合：页卡/笔录列实际覆盖 N/M 与缺页定位、冲突时展示材料版本与已

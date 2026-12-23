@@ -1,7 +1,7 @@
 /**
  * 合同归档材料全流程（P12-W09；A0086）。
  *
- * 蓝本来源：element-templatesHybridSystem @ 20261206 克隆（MIT）
+ * 蓝本来源：JusciteUpstream @ 20261206 克隆（MIT）
  *   backend/apps/contracts/services/archive/
  *     - checklist/service.py（缺件矩阵与可编辑规则）
  *     - learning_service.py（仅从律师已确认标签学习关键词规则，导出 JSON 不 eval）

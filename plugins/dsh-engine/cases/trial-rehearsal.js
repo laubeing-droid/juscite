@@ -1,6 +1,6 @@
 /** P04-W08（A1300）：模拟庭审四模式状态机、显式等待协议与演练报告。
  *
- * 来源（copy_adapt，element-templatesHybridSystem，MIT）：
+ * 来源（copy_adapt，JusciteUpstream，MIT）：
  * - mock_trial/adversarial_service.py `_wait_or_ai`(110-122) 与 `run_full_trial`(334-413)：
  *   角色等待协议与 11 阶段序列的母本；原 None=等人工改为显式 waiting 状态。
  * - mock_trial_flow_service.py(38-54, 581-662) 的模式划分与配置报文。

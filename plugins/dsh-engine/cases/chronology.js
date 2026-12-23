@@ -1,5 +1,5 @@
 /**
- * 源链接编年史挂载面（A1135/A1137）：把 redline 三件上游模块接到 registry.cases.db
+ * 源链接编年史挂载面（A1135/A1137）：把 upstream-docs 三件上游模块接到 registry.cases.db
  * 单表 case_chronology 与受控案卷公开面，按原 chronology-routes.ts 动词族改挂
  * /api/juscite-cases/chronology/*。
  *
@@ -12,7 +12,7 @@
  *             clientRequestId）→ GET turns/:id 读 assistant_text（P10-W04 口径，
  *             不绑案件、不继承跨案记忆）；
  *   tokenizer = knowledge 现有 CJK tokenizer 纯函数（segmentCjkForFts 同族件，
- *             经本插件 upstream/doc-worker 同文件族，见 PROVENANCE）；
+ *             经本插件 upstream/case-notes-engine 同文件族，见 PROVENANCE）；
  *   sources = 受控案卷已登记源（本插件 evidence 公开路由回环；P05-W19 引文坐标
  *             叶未就绪时的施工单降级路=手工指定已登记源）。
  * caseId 从受控案件/会话范围解析，跨案拒；ctx.effect 卸载时取消活动 run
@@ -22,10 +22,10 @@ import { randomUUID } from 'node:crypto'
 import { NamedApiError } from './index.js'
 import { businessRequest } from './leads.js'
 import { createCaseMaterialsFace } from './facts.js'
-import { segmentCjkForFts } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js'
-import { isSuppliedChronologySource } from './upstream/redline/chronology-contract.js'
-import { createChronologyStore } from './upstream/redline/chronology-store.js'
-import { createChronologyEngine } from './upstream/redline/chronology-generation.js'
+import { segmentCjkForFts } from './upstream/case-notes-engine/main/knowledge/retrieval/textSearch.shared.js'
+import { isSuppliedChronologySource } from './upstream/chronology-engine/chronology-contract.js'
+import { createChronologyStore } from './upstream/chronology-engine/chronology-store.js'
+import { createChronologyEngine } from './upstream/chronology-engine/chronology-generation.js'
 
 const SECTION_SIZE = 10000
 const OVERLAP = 700

@@ -3,14 +3,14 @@
  *
  * 挂载两条 exact 路由（经本文件 ctx.connection.fetch.register，宿主唯一注册）：
  *   POST /api/juscite-cases/intent/route  —— 仅 explicit===true 时识别；
- *        先跑 Prism 六意图规则段（general 不调模型），非 general 时调真实
+ *        先跑 AccessRef 六意图规则段（general 不调模型），非 general 时调真实
  *        ctx.modelText.complete（10 分钟上限、可取消、独立请求 ID、飞行闸优先），
  *        再按 0.6 阈值 + 能力映射返回建议（仅建议，不执行任何写入）。
  *   POST /api/juscite-cases/intent/cancel —— 按 requestId 取消在途识别。
  */
 import { randomUUID } from 'node:crypto';
 import { routeIntent } from './intent-router.js';
-import { detectChatIntent, intentAdvice } from './prism-intents.js';
+import { detectChatIntent, intentAdvice } from './intent-catalog.js';
 import { mapTaskType } from './capability-map.js';
 import { createPiLlmClient, INTENT_MODEL_TIMEOUT_MS } from './pi-llm-client.js';
 import { businessRequest } from '../../../leads.js';

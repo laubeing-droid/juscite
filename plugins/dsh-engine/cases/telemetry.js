@@ -1,6 +1,6 @@
 // P13-W19（A0757 主项）：案件遥测聚合与路由。
-// 写面 = upstream/redline/telemetry-store.js（redline 遥测写面适配）；
-// 读面聚合口径参照 redline services/ingest/src/telemetry.ts（按 agent/model/tool
+// 写面 = upstream/chronology-engine/telemetry-store.js（upstream-docs 遥测写面适配）；
+// 读面聚合口径参照 upstream-docs services/ingest/src/telemetry.ts（按 agent/model/tool
 // 明细聚合与 storage 字节），归属 cases：不复制 OpenCode session 框架，不建第二身份服务。
 // 映射来源 = P13-W50 已落表的 case_threads（/threads/bind 写点），本文件不另建第二绑定表，
 // 也不重复注册 /threads/bind；按案清除只清本补充遥测，不动原生聊天与原生 usage 账。
@@ -8,7 +8,7 @@ import { existsSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import {
   openTelemetryDb, recordGeneration, readGenerations, recordTurn, recordToolCall, markSessionStatus,
-} from './upstream/redline/telemetry-store.js'
+} from './upstream/chronology-engine/telemetry-store.js'
 
 const EVENT_KINDS = ['turn_started', 'turn_completed', 'turn_failed', 'turn_aborted', 'usage', 'tool_call_started', 'tool_call_finished']
 const MAX_FULL_ROWS = 5000

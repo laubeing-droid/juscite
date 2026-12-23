@@ -311,7 +311,7 @@ export function createExecutionInvestigationService(ctx,{comms,evidenceStore,def
 }
 
 // ── P04-W08（A0366）：执行立场编排（/api/juscite-cases/exec-inv/*）───────────
-// 来源：case-ref src-tauri/src/yuandian/orchestrator.rs:111-140 的 ExecStance::wrap_system
+// 来源：CaseWorkspace src-tauri/src/yuandian/orchestrator.rs:111-140 的 ExecStance::wrap_system
 // 与 DEBTOR_EXEC_PREAMBLE（PolyForm-Noncommercial-1.0.0；中文立场前言逐段转写，不搬原
 // Rust 长期 RW 锁/直连 Key/模型网关）。每阶段一律走现 businessRequest Pi turn
 // （toolPolicy none）；立场单独保存，未知待确认，不从原告/被告自动定案；发布时重读
@@ -323,7 +323,7 @@ const EXEC_PHASE_LABELS = Object.freeze({prompt_asset:'提示资产', objection:
 const EXEC_POLL_MS = 500
 const EXEC_TURN_TIMEOUT_MS = 10 * 60 * 1000
 
-/** 转写自 case-ref orchestrator.rs:128-136 DEBTOR_EXEC_PREAMBLE（末尾补防御立场声明）。 */
+/** 转写自 CaseWorkspace orchestrator.rs:128-136 DEBTOR_EXEC_PREAMBLE（末尾补防御立场声明）。 */
 export const DEBTOR_EXEC_PREAMBLE = `⚠️【立场：我方代理「被执行人」（债务人）—— 本报告服务防御立场，不是帮债权人执行】
 本案我方代理的是被执行人 / 债务人。下文数据里出现的"被执行人" = 我方客户本人。请整体反转视角输出：
 1. 不要写成"挖被执行人财产线索供执行"；改为为我方客户做风险敞口自查：哪些财产已被/可能被查封冻结、当前查封冻结状态与期限、价值评估、被执行的紧迫度。
@@ -856,12 +856,12 @@ export function mountExecutionInvestigation(ctx, workspace) {
 }
 
 // ── P05-W58（A0378 / A0379）：元典被执行人调查 P1 风险评估与 P2 深挖递归查询 ────
-// 来源：case-ref src-tauri/src/yuandian/{orchestrator,risk_assessment,artifact_binding,deep_dive}.rs
+// 来源：CaseWorkspace src-tauri/src/yuandian/{orchestrator,risk_assessment,artifact_binding,deep_dive}.rs
 // 许可：PolyForm-Noncommercial-1.0.0（原 LICENSE 随附，禁止改标 MIT）
 // 边界：不搬原 Rust 直连 Key / 模型网关，全部远端调用经注入 MCP 目录真实 toolId/schema；
 //       不沿用旧 mtime 最新文件兜底与自然人伪已查完占位；换委托人/材料版本原子失效旧产物。
 
-export const YUANDIAN_LICENSE_NOTE = 'case-board (PolyForm-Noncommercial-1.0.0)'
+export const YUANDIAN_LICENSE_NOTE = 'case-ref (PolyForm-Noncommercial-1.0.0)'
 export const DIG_HINT_KINDS = Object.freeze(['enterprise', 'case', 'person'])
 export const P1_REQUIRED_ENDPOINTS = Object.freeze(['change_info', 'out_invest', 'annual_report'])
 export const P1_OPTIONAL_MODULES = Object.freeze([
@@ -889,7 +889,7 @@ export const P1_AGG_FIELD_CANDIDATES = Object.freeze({
   serious_illegal: ['严重违法统计', '严重违法', 'seriousIllegal'],
 })
 
-/** 转写自 case-ref risk_assessment.rs SYSTEM_PROMPT（保留四通保全详图、拒执线索与铁律）。 */
+/** 转写自 CaseWorkspace risk_assessment.rs SYSTEM_PROMPT（保留四通保全详图、拒执线索与铁律）。 */
 export const YUANDIAN_RISK_SYSTEM_PROMPT = `你是资深律师 + 商业调查分析师，精通从企业 / 司法公开数据中提取财产线索、判断执行优先级。
 请通读同一个执行案件各主体的原始响应数据，输出 JSON 对象：
 { "report_md": "## 摘要\\n...", "dig_hints": [{ "kind": "enterprise|case|person", "target": "...", "reason": "..." }] }
@@ -897,7 +897,7 @@ export const YUANDIAN_RISK_SYSTEM_PROMPT = `你是资深律师 + 商业调查分
 报告必须包含「## ⚠️ 拒执风险线索」（只列事实+判断，不给行动建议；无立案后变更写明"未发现立案后疑似拒执变更"）。
 铁律：1. 不能编造数据；2. 失败/缺页端点具名标注，绝不写成"未发现"；3. 保留原材料/对方陈述/裁判认定/模型推断四类标注；4. 自然人无身份证接口须标注覆盖限制，禁止冒充已查完。`
 
-/** 转写自 case-ref deep_dive.rs SYSTEM_PROMPT_DEEPDIVE（保留 P1+P2 合并深查结构）。 */
+/** 转写自 CaseWorkspace deep_dive.rs SYSTEM_PROMPT_DEEPDIVE（保留 P1+P2 合并深查结构）。 */
 export const YUANDIAN_DEEPDIVE_SYSTEM_PROMPT = `你是资深律师 + 商业调查分析师。综合 P1 基础查询与 P2 深挖查询的原始数据，输出中文 Markdown 深查报告。
 结构固定：## 摘要 / ## 主体（四通保全详图：发现→评估→操作） / ## 关联公司（P2 新发现） / ## 新发现案号 / 文书 / ## ⚠️ 拒执风险线索（只列事实+判断） / ## 自然人主体覆盖限制说明 / ## 数据来源与未覆盖范围。
 铁律：不能编造；失败/跳过/未覆盖范围必须逐项列明，不得宣称全无风险。`

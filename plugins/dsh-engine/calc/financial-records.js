@@ -3,7 +3,7 @@ import {calcError,centsToYuanString as yuan} from './arithmetic.js'
 import {calculationWorkbook} from './workbook.js'
 import {claims} from './claims.js'
 import {timesheets} from './timesheets.js'
-import {day,money} from './upstream/case-ref/interest-calc.js'
+import {day,money} from './upstream/exec-finance-ref/interest-calc.js'
 
 const requireValue=(ok,msg,status=400)=>{if(!ok)throw calcError(msg,status)}
 const ref=r=>({documentId:r.doc_fid,revision:r.doc_revision,wiki_id:r.wiki_id})

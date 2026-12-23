@@ -5,11 +5,11 @@
  * 存储：db=registry.cases.db（默认 modules/juscite.cases.registry.db，node:sqlite
  * WAL），不合并 EvidenceStore 的 juscite.evidence.board.db。FID 事务内只增不回收、
  * 删除留墓碑、重排只改 display_order、跨案同号以 case_id 主键限定；并发旧 revision
- * 保存抛 NamedApiError('revision_conflict',…,409)。来源锚字段结构=legal-reasoning
+ * 保存抛 NamedApiError('revision_conflict',…,409)。来源锚字段结构=upstream-reasoning
  * models.py:230-258 FactSource（fact 多锚 + page/paragraph/offset/quote +
- * support/supplement/conflict + factStatus 分列）；成对留痕=legal-reasoning main.py:2315-2343
+ * support/supplement/conflict + factStatus 分列）；成对留痕=upstream-reasoning main.py:2315-2343
  * record_human_trace（AI 原建议+最终文字+理由+对象 ID/revision+作者+时间）；三重哈希
- * =legal-reasoning hashing.py:13-65 canonical_json/fact_content_hash/calculate_input_hash/
+ * =upstream-reasoning hashing.py:13-65 canonical_json/fact_content_hash/calculate_input_hash/
  * calculate_intake_digest/calculate_output_digest（排序稳定；仅排序变化 input_hash
  * 不变）。trial_analysis 子对象属 P07-W04，本包留空不写。
  * 来源登记：plugins/dsh-engine/PROVENANCE.md P07-W03 节。
@@ -25,7 +25,7 @@ import { businessRequest } from './leads.js'
 const invalid = (message) => new NamedApiError('invalid_request', message, 400)
 const now = () => Date.now()
 
-// ── A0201：legal-reasoning hashing.py:13-65 原范围转写（纯函数） ──
+// ── A0201：upstream-reasoning hashing.py:13-65 原范围转写（纯函数） ──
 
 /** canonical_json：排序键 + 紧凑分隔（ensure_ascii=false 同义：JS 字符串直出）。 */
 export function canonicalJson(value) {
@@ -412,8 +412,8 @@ export function allocateFid(payload) {
 
 /** 旧 casefile.json 导入：占用导入内全部 FID，>999 不被 ^F\d{3}$ 锁死。 */
 function importCasefile(payload, casefile) {
-  if (!casefile || casefile.schema !== 'viz-casefile/1' || !Array.isArray(casefile.facts))
-    throw sheetInvalid('导入的 casefile 必须是 viz-casefile/1（含 facts 数组）')
+  if (!casefile || casefile.schema !== 'juscite-viz-casefile/1' || !Array.isArray(casefile.facts))
+    throw sheetInvalid('导入的 casefile 必须是 juscite-viz-casefile/1（含 facts 数组）')
   const fidNumber = (fid) => /^F(\d+)$/.exec(String(fid ?? ''))?.[1]
   let maxNo = payload.next_fid - 1
   const imported = []
@@ -814,7 +814,7 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
     }
   }
 
-  /** 导出快照：当前已存底稿 → viz-casefile/1 投影（Word/XLSX/简表/关系图/对抗图
+  /** 导出快照：当前已存底稿 → juscite-viz-casefile/1 投影（Word/XLSX/简表/关系图/对抗图
    * 只读同一份）。材料行带真实 id/version/页数（登记状态，不推有书证）。 */
   async function exportSnapshot(caseId, expectedRevision, headers, signal) {
     const sheet = loadSheet(db, caseId)
@@ -843,7 +843,7 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
     }))
     const midBySourceId = new Map(caseMaterials.map((row) => [row.sourceId, row.mid]))
     const casefile = {
-      schema: 'viz-casefile/1',
+      schema: 'juscite-viz-casefile/1',
       case: {
         cid: caseId,
         title: caseRow?.title ?? caseId,
@@ -995,7 +995,7 @@ export function mountCaseFacts(ctx, registry, deps = createCaseMaterialsFace(reg
   route('/facts/check', ['POST'], async (input) => {
     const casefile = input.casefile ?? (await exportSnapshot(input.caseId, input.expectedRevision))
     const result = checkCasefile(casefile, input.sources ?? {})
-    return { ok: result.ok, violations: result.violations, schema: 'viz-casefile/1' }
+    return { ok: result.ok, violations: result.violations, schema: 'juscite-viz-casefile/1' }
   })
   route('/facts/export', ['POST'], async (input, { caseId, headers, signal }) => {
     const casefile = await exportSnapshot(caseId, input.expectedRevision, headers, signal)

@@ -1,10 +1,10 @@
 /**
  * P09-W06（A0364 主项 / A0363 / A0290）：案件关系边、案件网络与整案全景。
  *
- * 来源与许可：court-directory-org NetworkToolSupport / CaseLink / ContactRelationType
+ * 来源与许可：court-dir-org NetworkToolSupport / CaseLink / ContactRelationType
  * （AGPL-3.0；caseNetwork/contactNetwork/normalisePair/方向语义转写）；OpenContracts
  * DocumentRelationshipService 自然边与 annotations Relationship（MIT；证据/标注 ID
- * 引用与双端可见规则）；billing-ref panorama（聚合形态参照）。来源登记见
+ * 引用与双端可见规则）；上游参考 panorama（聚合形态参照）。来源登记见
  * plugins/dsh-engine/PROVENANCE.md P09-W06 节。
  *
  * 存储：同 cases 主库（registry.cases.db）四张关系表 + 合并决定表；不另起知识图谱库、

@@ -1,5 +1,5 @@
 /**
- * P07-W02 / A1169：抽取值/用户值双层覆盖纯算法（来源 case-ref userOverrides.ts；
+ * P07-W02 / A1169：抽取值/用户值双层覆盖纯算法（来源 CaseWorkspace userOverrides.ts；
  * PolyForm-Noncommercial-1.0.0，按记录卡反例改用稳定实体 ID、BigInt 整数分与
  * 具名损坏错误）。纯函数无 IO，服务端 extraction.js、客户端与探针共用同一实现。
  */

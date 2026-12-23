@@ -113,7 +113,7 @@ export function mountParties(ctx,{db,apiRoute,json,cases,clients,access,evidence
 }
 
 /* ── P12-W12 (A0350): 财产线索管理（五类模板/附件去重/写前可写核/失败清理暂存）──
- * 来源：element-templatesHybridSystem (MIT) `backend/apps/client/models/property_clue.py`
+ * 来源：JusciteUpstream (MIT) `backend/apps/client/models/property_clue.py`
  *       & `property_clue_service.py`（同主体同类型多线索合法并存）。 */
 export const CLUE_TEMPLATES = Object.freeze({
   bank: Object.freeze(['开户行', '账号尾号', '户名']),

@@ -1,7 +1,7 @@
 /**
  * 合同分析方法论框架校验器（P12-W51 / U0279）。
  *
- * 来源：legal-reasoning `backend/app/services/legal_reasoning/validator.py:50` `validate_contract_reasoning`
+ * 来源：upstream-reasoning `backend/app/services/legal_reasoning/validator.py:50` `validate_contract_reasoning`
  * 许可：无许可文件（未授予复制权，如实登记于 `PROVENANCE.md`，对外发布前待法务核查）。
  * 约束：只拦 `framework: 'legal_reasoning'` 自身产物，不拦人工手写文稿；int ID 改稳定 FID 字符串；禁止未核法条正则引用。
  */

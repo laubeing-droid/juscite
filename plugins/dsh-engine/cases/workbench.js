@@ -50,7 +50,7 @@ export const CASE_COLUMNS = {
   // 取值 review/hearing/deadline）与不适用理由；不从 23 节点名字自动算期限。
   required_event_kinds: "TEXT NOT NULL DEFAULT ''",
   review_waiver_reason: "TEXT NOT NULL DEFAULT ''",
-  // P12-W12（A0349）：著录扩展五列（doc-heuristics @doc-heuristics/db-schema sqlite/cases.js:30-38；已同义复用 court/case_no）
+  // P12-W12（A0349）：著录扩展五列（上游参考 @stale-rules-ref/db-schema sqlite/cases.js:30-38；已同义复用 court/case_no）
   judge_name: "TEXT NOT NULL DEFAULT ''",
   opposing_counsel_name: "TEXT NOT NULL DEFAULT ''",
   opposing_counsel_firm: "TEXT NOT NULL DEFAULT ''",
@@ -60,12 +60,12 @@ export const CASE_COLUMNS = {
   workflow_stage: "TEXT NOT NULL DEFAULT ''",
   workflow_stage_locked: 'INTEGER NOT NULL DEFAULT 0',
   workflow_inferred_json: "TEXT NOT NULL DEFAULT ''",
-  // P12-W50（A0101）：matter 上下文（来源 redline matter.ts，GPL-3.0）
+  // P12-W50（A0101）：matter 上下文（来源 upstream-docs matter.ts，GPL-3.0）
   context_json: "TEXT NOT NULL DEFAULT '{}'",
   context_revision: 'INTEGER NOT NULL DEFAULT 0',
 }
 
-/* ── P12-W50（A0101）：redline services/ingest/src/matter.ts（GPL-3.0）纯字段规范转写 ── */
+/* ── P12-W50（A0101）：upstream-docs services/ingest/src/matter.ts（GPL-3.0）纯字段规范转写 ── */
 export const MATTER_POSTURES = ['client-favorable', 'balanced', 'conservative']
 export const MATTER_CLIENT_MAX_LENGTH = 200
 
@@ -422,7 +422,7 @@ export function createCaseWorkbench(cases, clients, extra = {}) {
       db.exec('BEGIN IMMEDIATE')
       try { const result = write(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error }
     },
-    // P08-W06（A0536）：缺失日程复查检测——per-case 完整性只读读面。母本=court-directory
+    // P08-W06（A0536）：缺失日程复查检测——per-case 完整性只读读面。母本=court-dir
     // ArchiveFileService.getAllWithMissingCalendarEntries 反连接语义（archived=0 且
     // id not in (…done=0)，4223 类型参数重载=按类型反连接），接现 schedule-links
     // /coverage 聚合读面；参数为人工声明的有效案 ID 数组，经现 cases.get 逐个校验
@@ -830,7 +830,7 @@ export function mountCaseWorkbench(ctx, { cases, clients, caseFiles, evidenceSto
 }
 
 /** Same live registry, no dashboard snapshot or replacement legal-deadline source. */
-/* ── P12-W12 (A0491): 律师洞察纯快照（转写自 case-ref lawyer_insights.rs，PolyForm-NC-1.0.0）── */
+/* ── P12-W12 (A0491): 律师洞察纯快照（转写自 CaseWorkspace lawyer_insights.rs，PolyForm-NC-1.0.0）── */
 function buildInsights(rows, asOf) {
   const total = rows.length
   const sampleIds = rows.map((r) => r.id)

@@ -75,10 +75,10 @@ export function createPlaybooksService({ db }) {
 }
 
 // ── P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：playbook 立场规则集库 ──
-// 五套 redline 原件入库（builtin 只读）、imported 副本可改、rung 梯级 CAS 编辑、
+// 五套 upstream-docs 原件入库（builtin 只读）、imported 副本可改、rung 梯级 CAS 编辑、
 // 从当前文档提取（human gate：预览不落库）、四态 fit 报告、签后偏差复盘与提案闭环。
 // 来源综合优化（逐件登记见 plugins/dsh-engine/PROVENANCE.md「P04-W04」节）：
-//   redline（GPL-3.0）redline/playbooks/*/SKILL.md —— 五套原件逐字节入库 upstream/，
+//   upstream-docs（GPL-3.0）upstream-docs/playbooks/*/SKILL.md —— 五套原件逐字节入库 upstream/，
 //     parsePlaybook 解析其固定结构（## 条款节 / **Preferred:** + ```approved fence /
 //     **Fallbacks:** when + ```approved-fallback fence / **Unacceptable:** 底线 /
 //     **Rationale:**）；frontmatter 署名（version/last-reviewed）进 rules_json[0].provenance；
@@ -90,7 +90,7 @@ export function createPlaybooksService({ db }) {
 //     Pi 回合；src/features/playbook/CreatePlaybookFromDoc.tsx —— extract→preview→save
 //     状态机（预览态不落库、人工命名确认才 save、0 候选报错不建簿、MIN_CHARS=200 门槛）；
 //     src/features/playbook/PlaybookFit.tsx —— groupByVerdict 四态分组显示（37 行）；
-//   diligence（Apache-2.0）commercial-legal/agents/playbook-monitor.md —— 同条款
+//   legal-work-methods（Apache-2.0）commercial-legal/agents/playbook-monitor.md —— 同条款
 //     5 次同向 / 滚动 12 个月阈值方法（PROPOSAL_THRESHOLD / PROPOSAL_LOOKBACK_MONTHS），
 //     提案三判 revise/clarify/flag_for_discussion（Step 3）；deal-debrief.md —— 签后复盘
 //     （Step 2-6）：明确签署证据才入选（文件名 executed 仅提示待核）、律师补原因其余
@@ -118,7 +118,7 @@ const FIT_VERDICTS = ['within_standard', 'acceptable', 'fallback_used', 'not_add
 const invalidPlaybook = (message, code = 'invalid_request') => new NamedApiError(code, message, 400)
 
 /**
- * redline SKILL.md 固定结构解析（纯函数，无 IO；A0104：parse 无字段时不丢正文——
+ * upstream-docs SKILL.md 固定结构解析（纯函数，无 IO；A0104：parse 无字段时不丢正文——
  * 每节原文整段保留在 raw，入库时 body_md 另存全文）。frontmatter 取
  * name/description/version/last-reviewed；正文按 `## ` 拆条款节，逐节提取
  * Preferred（```approved fence 优先，缺 fence 用说明文字）、Fallbacks（when 条件
@@ -332,7 +332,7 @@ export function mountPlaybooks(ctx, workspace, business = {}) {
 
   // 首挂导入五套 SKILL.md 为 builtin=1（同 id/同名 builtin 已存在即跳过=幂等；
   // 打包态 upstream/ 缺文件时静默跳过，不炸挂载）。
-  const upstreamRoot = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'redline', 'playbooks')
+  const upstreamRoot = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'chronology-engine', 'playbooks')
   const initialRungsOf = (playbookId, clause) => {
     const rungs = []
     if (clause.preferred) rungs.push({ level: 0, text: clause.preferred, when: {}, floor: 0, rationale: clause.rationale })
@@ -353,8 +353,8 @@ export function mountPlaybooks(ctx, workspace, business = {}) {
     db.exec('SAVEPOINT pb_import')
     try {
       db.prepare("INSERT INTO playbooks(id,name,contract_type,jurisdiction,side,source,body_md,rules_json,builtin,bound_cases,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'1','0','1',?,?)")
-        .run(id, parsed.name, meta.contractType, meta.jurisdiction, meta.side, 'redline', body,
-          JSON.stringify([{ provenance: { repo: 'redline', license: 'GPL-3.0', path: `upstream/redline/playbooks/${meta.dir}/SKILL.md`, version: parsed.version, lastReviewed: parsed.lastReviewed, description: parsed.description, importedAt: new Date().toISOString() } },
+        .run(id, parsed.name, meta.contractType, meta.jurisdiction, meta.side, 'upstream-docs', body,
+          JSON.stringify([{ provenance: { repo: 'upstream-docs', license: 'GPL-3.0', path: `upstream/chronology-engine/playbooks/${meta.dir}/SKILL.md`, version: parsed.version, lastReviewed: parsed.lastReviewed, description: parsed.description, importedAt: new Date().toISOString() } },
             ...parsed.clauses]), now, now)
       for (const clause of parsed.clauses) for (const rung of initialRungsOf(id, clause))
         db.prepare('INSERT INTO playbook_rungs(id,playbook_id,clause_key,level,text,when_json,floor,disabled,rationale,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)')

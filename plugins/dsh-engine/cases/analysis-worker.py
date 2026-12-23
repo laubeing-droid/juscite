@@ -1,7 +1,7 @@
 """P03-W14 managed worker: render structured legal reports from confirmed inputs.
 
 Standard IO JSON worker (stdlib only; no network, no database, no model gateway).
-Command `render-opinion` calls upstream/legal-reasoning/legal_opinion.py assembly
+Command `render-opinion` calls upstream/opinion-reasoning/legal_opinion.py assembly
 functions and returns structured report JSON; when `output_path` is supplied the
 report is written to a sibling temp file and atomically replaced.
 """
@@ -17,9 +17,9 @@ import tempfile
 # P04-W06 pure legal-reasoning worker protocol (JSONL ops: validate / filter_claims).
 # Only this worker process gets the isolated addon site on sys.path; the shared
 # Office/OCR Python environment and global site-packages are never modified.
-legal-reasoning_ADDON_SITE = os.environ.get("legal-reasoning_ADDON_SITE", "").strip()
-if legal-reasoning_ADDON_SITE and legal-reasoning_ADDON_SITE not in sys.path:
-    sys.path.insert(0, legal-reasoning_ADDON_SITE)
+REASONING_ADDON_SITE = os.environ.get("REASONING_ADDON_SITE", "").strip()
+if REASONING_ADDON_SITE and REASONING_ADDON_SITE not in sys.path:
+    sys.path.insert(0, REASONING_ADDON_SITE)
 PYDANTIC_IMPORT_ERROR = None
 try:
     import pydantic  # noqa: F401
@@ -29,7 +29,7 @@ except Exception as _pydantic_error:  # missing addon site / broken closure
 HERE = Path(__file__).resolve().parent
 COMMANDS = ("render-opinion", "review-draft")
 REASONING_OPS = ("validate", "filter_claims")
-_UPSTREAM_legal-reasoning = HERE / "upstream" / "legal-reasoning"
+_UPSTREAM_REASONING = HERE / "upstream" / "opinion-reasoning"
 
 
 class WorkerError(Exception):
@@ -52,7 +52,7 @@ def ensure_runtime():
     """Import upstream legal_opinion module (PEP 420 namespace package)."""
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
-    module = importlib.import_module("upstream.legal-reasoning.legal_opinion")
+    module = importlib.import_module("upstream.upstream-reasoning.legal_opinion")
     if not hasattr(module, "generate_legal_report") or not hasattr(module, "build_formal_legal_opinion"):
         raise WorkerError("upstream legal_opinion 缺少组稿函数", code="opinion_upstream_missing", status=503)
     if not hasattr(module, "build_case_review_draft") or not hasattr(module, "inspect_case_review_draft"):
@@ -226,7 +226,7 @@ def ensure_reasoning_runtime():
     """Load the original pydantic/schema/framework/validator closure (pure)."""
     if PYDANTIC_IMPORT_ERROR is not None:
         raise WorkerEnvMissing(f"pydantic import failed: {PYDANTIC_IMPORT_ERROR}")
-    upstream = str(_UPSTREAM_legal-reasoning)
+    upstream = str(_UPSTREAM_REASONING)
     if upstream not in sys.path:
         sys.path.append(upstream)
     try:
@@ -243,7 +243,7 @@ class ClaimFilterError(ValueError):
 
 
 def filter_candidate_by_claims(candidate, kept_claim_keys):
-    """Transcribed from legal-reasoning claim_integration.py filter_candidate_by_claims.
+    """Transcribed from upstream-reasoning claim_integration.py filter_candidate_by_claims.
 
     Return a new candidate containing only the kept claims and related nodes/links.
     Fail-closed: when no claim is deemed applicable, this raises ClaimFilterError
@@ -476,7 +476,7 @@ def selfcheck() -> int:
         )
         if not review.get("content") or review.get("legal_verified") is not False or review["quality"].get("score_kind") != "formatting_only":
             raise WorkerError("阅卷组稿自检未通过", code="opinion_selfcheck_failed", status=503)
-        emit({"ok": True, "commands": list(COMMANDS), "upstream": "upstream/legal-reasoning/legal_opinion.py",
+        emit({"ok": True, "commands": list(COMMANDS), "upstream": "upstream/opinion-reasoning/legal_opinion.py",
               "python": sys.version.split()[0]})
         return 0
     except WorkerError as error:

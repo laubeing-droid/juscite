@@ -1,7 +1,7 @@
 /**
  * P12-W52（A0614）：内置演示案件一键体验 + 一次安装防复种。
  *
- * 来源：juscite-doc-worker-261205-v1.3.7（**NONE / 无许可文件**，见 assets/demo-case/.../SOURCE.md，不得标为 MIT）
+ * 来源：juscite-UpstreamDoc-261205-v1.3.7（**NONE / 无许可文件**，见 assets/demo-case/.../SOURCE.md，不得标为 MIT）
  *   参考 out-tests/main/services/demoService.js 显式创建与只回滚本次目录算法。
  *   六份虚构资产随包位于 assets/demo-case/演示案件-民间借贷纠纷/。
  */

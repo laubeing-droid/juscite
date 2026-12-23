@@ -1,4 +1,4 @@
-import {execution,calculateInterestByPeriod} from './upstream/case-ref/interest-calc.js'
+import {execution,calculateInterestByPeriod} from './upstream/exec-finance-ref/interest-calc.js'
 import { readFileSync } from 'node:fs'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, parseDateStrict, isoOf, addDays, addMonths, fractionToDecimalString, fractionToRoundedString } from './arithmetic.js'
 import { lookupRate, rateData, rateDate } from './rates.js'

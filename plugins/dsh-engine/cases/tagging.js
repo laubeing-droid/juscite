@@ -2,7 +2,7 @@
  * Juscite cases — case/contact 两域统一标签面（P12-W10 / A0528）。
  *
  * 来源参照（只引用算法与约束，未逐字节复制 Java 原码）：
- *   court-directory-org (AGPL-3.0) openspec/specs/tagging/spec.md:7
+ *   court-dir-org (AGPL-3.0) openspec/specs/tagging/spec.md:7
  *   - domain CHECK IN ('case', 'contact')（与 docs/tagging.js 的 'document' 隔离）
  *   - 多值选项一行一值存 tag_def_values（值含逗号/冒号/等号/emoji 原样保存）
  *   - 同域 name 不得同时 boolean/enum（409 tag_kind_conflict）

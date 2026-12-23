@@ -1,7 +1,7 @@
 /**
  * Agent 项目路由评分与确认（P12-W51 / A0595）。
  *
- * 来源：doc-heuristics `out/main/index.js` `matchProjectRoute` / `projectRouteScore`
+ * 来源：上游参考 `out/main/index.js` `matchProjectRoute` / `projectRouteScore`
  * 许可：无许可文件（未授予复制权，如实登记于 `PROVENANCE.md`，对外发布前待法务核查）。
  * 规则：
  *   - 案号精确命中 +1000、当事人含查询 +300、标题含 +100、案由泛词 +50；

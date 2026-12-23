@@ -1,6 +1,6 @@
 /** Persistent review state; all model execution remains the platform's Pi turns. */
 import {createJobsLease} from './jobs-lease.js'
-import {createUsagePolicy,UsagePolicyError} from './upstream/prism/usagePolicy.mjs'
+import {createUsagePolicy,UsagePolicyError} from './upstream/case-access-ref/usagePolicy.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {readFileSync,existsSync} from 'node:fs'
@@ -21,8 +21,8 @@ const parse=value=>JSON.parse(value)
 // resources/skills；逐根找 <root>/<key>/SKILL.md，找到即 readFileSync 全文返回并缓存；
 // 全根未命中返回 ''（不猜路径；未命中不缓存，根就绪后同 key 可命中）。
 // P04-W03（A0027/A0029/A0030/A0031/A0035/A0012/A0013/A0014）：统一入口判边与商业/隐私
-// 覆盖层 8 个 key 追加（第 9 个 CUAD/芬兰已在 W02 清单内，勿重复）：cfl review 入口判边、
-// cfl NDA 三色分诊、cfl vendor dealbreaker 先行、cfl SaaS 六专项覆盖、cfl DPA 双向、
+// 覆盖层 8 个 key 追加（第 9 个 CUAD/芬兰已在 W02 清单内，勿重复）：wf review 入口判边、
+// wf NDA 三色分诊、wf vendor dealbreaker 先行、wf SaaS 六专项覆盖、wf DPA 双向、
 // mike MSA/DPA/Design Partner（含只读对照模板）。
 const REVIEW_PROFILES=['nda-review','bpo-agreement-review','commercial-lease-review','credit-agreement-review','employment-agreement-review','guarantee-agreement-review','shareholder-agreement-review','issues-list-draft','contract-risk-review','contract-clause-checklist','claude-commercial-review-router','claude-commercial-nda-triage','claude-commercial-vendor-review','claude-commercial-saas-overlay','claude-privacy-dpa-review','msa-review','dpa-review','design-partner-review']
 const profileCache=new Map()
@@ -53,7 +53,7 @@ export const profileText=key=>{
   return ''
 }
 
-// P04-W01（A0076）：意见稳定排序——从 doc-worker out-tests/main/services/contractReview/reviewPipeline.js:38
+// P04-W01（A0076）：意见稳定排序——从 UpstreamDoc out-tests/main/services/contractReview/reviewPipeline.js:38
 // sortFindings 转写：按段序（start_pos）→严重度权重→引文长度稳定排序，返回副本不改输入；
 // severity 未知排同段最后。
 const SEVERITY_RANK={high:3,medium:2,low:1,unknown:0}
@@ -64,7 +64,7 @@ export const sortFindings=findings=>[...findings].sort((a,b)=>{
   return (a?.quote||'').length-(b?.quote||'').length
 })
 
-// P04-W01（A0002）：审查策略归一化——从doc-heuristics out/main/index.js:34568 normalizeContractStrategy
+// P04-W01（A0002）：审查策略归一化——从上游参考 out/main/index.js:34568 normalizeContractStrategy
 // 转写：reviewScale 只允许 strict/balanced/fast，非法回 balanced 并把原值保留在 reviewScaleRaw
 // 供 stale 提示；代表方 ourPartyLabel 为不超过 80 字符的自由文本，空白丢弃；不识别的字段不带入。
 export const normalizeContractStrategy=value=>{
@@ -83,7 +83,7 @@ export const normalizeContractStrategy=value=>{
   return result
 }
 
-// P04-W01（A0002）：多目标+主参照提交——从doc-heuristics out/main/index.js:29671 commitReviewInputs
+// P04-W01（A0002）：多目标+主参照提交——从上游参考 out/main/index.js:29671 commitReviewInputs
 // 转写为纯函数：inputs 是完整目标清单（[{role:'target'|'reference',documentId,revision,label}]），
 // 校验恰好一个 role='target' 主文件、primaryIndex 指向该元素、同一文件不可重复加入
 //（参照不可与主文件同一份）；existing 中保留的条目保序在前、新增按 inputs 顺序追加在后

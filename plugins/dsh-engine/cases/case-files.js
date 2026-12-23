@@ -1,7 +1,7 @@
 /**
  * Juscite cases — 当庭呈示文件面（P10-W54，A0190）。
  *
- * 来源（来源卡 A0190 逐件保留）：juscite-agentor-ref-261206-v3.0.6
+ * 来源（来源卡 A0190 逐件保留）：juscite-UpstreamAgent-261206-v3.0.6
  * source/dist/electron-main.mjs:1250-1321 的 CASE_EVIDENCE_PARTIES / isParty /
  * partyDir / CASE_EVIDENCE_PUBLIC_DIR（公开/证据）/ uniqueDest / presentCaseEvidence。
  * 无许可文件（未授予复制权）；业主 2026-12-08 授权综合优化取材，登记见
@@ -289,7 +289,7 @@ export function createCaseFiles({ cases }) {
 // ===========================================================================
 // P12-W07（A0189/A0501/N013/M020）案件档案目录骨架、追加式案件日志、结案案卷、
 // case.yaml 导出与 /case-files/* 路由。追加在 P10-W54 当庭呈示面之后，不改原导出。
-// 来源：juscite-agentor-ref-261206-v3.0.6 source/dist/electron-main.mjs:1126-1235
+// 来源：juscite-UpstreamAgent-261206-v3.0.6 source/dist/electron-main.mjs:1126-1235
 // 的 CASE_PUBLIC_DIR/CASE_PRIVATE_DIRS/CASE_PUBLIC_SUBDIRS/CASE_FACTS_TEMPLATE/
 // seedCaseSkeleton/appendCaseLog；无许可文件（未授予复制权），业主授权综合优化。
 // 复制后适配：目录身份改用本案稳定 caseId（cases.caseDir）；目录与事实表只在不存在

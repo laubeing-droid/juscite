@@ -73,10 +73,10 @@ import { DatabaseSync } from 'node:sqlite'
 export { NamedApiError } from './index.js'
 import { NamedApiError } from './index.js'
 import { CASE_COLUMNS, requireCalendarDate, caseBelongsToWorkspace } from './workbench.js'
-import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
-import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
+import { legacyTextToJson } from './upstream/case-notes-engine/shared/noteProjection.shared.js'
+import { NoteApiError } from './upstream/case-notes-engine/main/services/noteApiError.shared.js'
 // P13-W52（C014）：派生产物陈旧标记——静态六条规则纯匹配（本地 ruleVersion，不接云同步）。
-import { checkStale, RULE_VERSION } from './upstream/doc-heuristics/stale-rules.js'
+import { checkStale, RULE_VERSION } from './upstream/stale-case-rules/stale-rules.js'
 // P03-W13（A0587）：案件工作区 AGENTS.md 待办块同步走 butler 现有 syncCaseWorkspaceTodos
 // ——cases 建案/改名处经 businessRequest 触发但ler /tasks/workspace-sync（附属面
 // fail-silent，不阻断建案/改名主操作；待办清单以 butler 库为准，cases 不直读别家主库）。
@@ -197,7 +197,7 @@ function stripRegionPrefix(norm) {
   return norm
 }
 
-/** P12-W11 (A0353): vendor-registry match_key —— NFKC 归一 + 去标点空白 + 小写（仅作候选级，不覆盖 rawName）。 */
+/** P12-W11 (A0353): UpstreamVault match_key —— NFKC 归一 + 去标点空白 + 小写（仅作候选级，不覆盖 rawName）。 */
 export function matchKey(s) {
   return String(s ?? '').normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
 }
@@ -495,7 +495,7 @@ const CASE_DIR_SUBDIRS = ['documents', 'evidence', 'notes', 'outputs']
 
 // ---------------------------------------------------------------------------
 // P03-W13（A0587）案件盘上工作区元数据：case.yaml 首次生成与显式导出、AGENTS.md
-// 产品块（四目录说明）首次生成。母本 channel dist-electron/workspace.js 的
+// 产品块（四目录说明）首次生成。母本 ResearchRef dist-electron/workspace.js 的
 // buildCaseYaml/buildAgentsMd 只取「首次生成与导出模板」职责（原默认覆盖语义不搬）；
 // 标量值统一 JSON.stringify（JSON 字符串=合法 YAML 标量：冒号/多行/中文/引号不破坏
 // YAML，ID/案件库仍是唯一事实源，yaml 是便携快照）。已有文件一律不覆盖手工内容；

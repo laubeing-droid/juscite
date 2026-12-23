@@ -2,7 +2,7 @@
  * A0200 证据结构化建议（关键词矩阵确定性兜底 + 可选现 Pi 结构输出）。
  *
  * 来源（集中令登记：plugins/dsh-engine/PROVENANCE.md 本包节）：
- * legal-reasoning backend/app/agents/evidence_agent.py（无许可文件，未授予复制权；
+ * upstream-reasoning backend/app/agents/evidence_agent.py（无许可文件，未授予复制权；
  * 业主 2026-12-08 授权照搬后适配）的 EVIDENCE_SKILL_VERSION='evidence-matrix.v1'
  * 规则表与补件说明文案。改了什么（修源三错法 + 现案件侧接线）：
  *  1. 不拼 merged text：逐材料、逐页/段落匹配，每条候选带各自 sourceRefs
@@ -18,7 +18,7 @@ import {runAnalysisModelJson, parseJsonText} from './analysis.js'
 
 export const EVIDENCE_SKILL_VERSION='evidence-matrix.v1'
 
-/** 关键词矩阵（逐条等价承接 legal-reasoning evidence_agent.py 的五组规则；未签合同条件显式化）。 */
+/** 关键词矩阵（逐条等价承接 upstream-reasoning evidence_agent.py 的五组规则；未签合同条件显式化）。 */
 export const EVIDENCE_RULES=[
   {id:'salary_flow',pattern:/工资|银行/,name:'工资流水',category:'劳动关系',
     factToProve:'证明双方存在持续用工和工资支付关系',strength:'high',

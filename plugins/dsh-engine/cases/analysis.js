@@ -7,7 +7,7 @@ import {defineTool} from '@deepseek-ai/dsh-tools'
 
 /* ── P10-W04（A0601 并入差异：上下文注入扫描与数据投影标记）──
  * 来源登记（集中令：plugins/dsh-engine/PROVENANCE.md 本包节）：
- * juscite-doc-heuristics-261205-v0.3.24 out/main/index.js:32267 的注入扫描/包裹文本与
+ * juscite-上游参考-261205-v0.3.24 out/main/index.js:32267 的注入扫描/包裹文本与
  * flag 元数据语义（无许可文件，未授予复制权；照搬须自有授权或另获授权）。
  * 改了什么：按现 cases 材料上下文投影改写——scanInjection 只返回 UTF-16
  * 命中区间与规则名（不重排不降权），flagForContext 把命中页/规则/位置附到
@@ -1340,7 +1340,7 @@ function validatePurposeOutput(text,record){
 function purposePrompt(env,caseId,{record,file,summary,claim,stance}){
   const master=masterOf(env,caseId)
   return [
-    '按element-templates证据 AI 辅助方法为单份证据生成证明目的建议与三性审查意见（均为候选，不代替律师判断）。',
+    '按上游参考证据 AI 辅助方法为单份证据生成证明目的建议与三性审查意见（均为候选，不代替律师判断）。',
     '输出严格 JSON：{"summary":"证据摘要","purposeSuggestions":["..."],"authenticity":{"opinion":"认可|不认可|部分认可","reason":"..."},"legality":{...},"relevance":{...}}。',
     '不得输出已核验/已采纳标记；不得编造 FID；缺任一维度都视为失败。',
     `案由：${master.cause||'未知'}；我方主张：${claim||'未知'}；审查立场：${stance||'未知'}`,
@@ -2105,7 +2105,7 @@ export function mountCaseAnalysisEngine(ctx,registry,evidenceWorkbench){
 
 /* ── P03-W14（A0953）：案件简报更正链（留痕更正、有条件撤销、稳定事实 ID、CAS）──
  * 来源登记（集中令：plugins/dsh-engine/PROVENANCE.md 本包节；改过的原文件不加文件头行）：
- * juscite-doc-heuristics-261205-v0.3.24 out/main/index.js 无许可文件（未授予复制权；照搬须自有
+ * juscite-上游参考-261205-v0.3.24 out/main/index.js 无许可文件（未授予复制权；照搬须自有
  * 授权或另获授权）:1067-1140/27385-27471/19651-19670 的 renderEditText、
  * findSupersedable、applyManualBriefEdit、revokeManualBriefCorrection 四函数语义。
  * 改了什么：按现 cases 简报主档（P07-W07 case_briefings）重写——field_path 数组下标
@@ -2156,7 +2156,7 @@ function briefSectionLabel(target) {
   return '案件简报'
 }
 
-/** 由更正前后文生成留痕文案（doc-heuristics renderEditText 语义，按现简报路径）。 */
+/** 由更正前后文生成留痕文案（上游参考 renderEditText 语义，按现简报路径）。 */
 export function renderEditText(target, before, after, day) {
   const head = `【${briefSectionLabel(target)}】用户于 ${day} 直接修改`
   const { changedBefore, changedAfter } = briefDiffMiddle(String(before), String(after))
@@ -2450,7 +2450,7 @@ export function createAnalysisService({ db, docs, now = () => Date.now() } = {})
 }
 
 /* ── P05-W22（A0608）：grounded block + ⟦src:...⟧ 锚净化闭包 ──
- * 来源仓库：juscite-doc-heuristics-261205-v0.3.24（无许可文件 / NONE — 未授予复制权，见 PROVENANCE.md，禁止改标为 MIT）
+ * 来源仓库：juscite-上游参考-261205-v0.3.24（无许可文件 / NONE — 未授予复制权，见 PROVENANCE.md，禁止改标为 MIT）
  * 原路径：out/main/index.js 31357–31369（extractSrcAnchorIds / stripInvalidSrcAnchors）、
  *         32187–32217（normalizeGroundedBlockIds / latestGroundedBlockIds）、
  *         32285–32299（resolveValidSrcAnchorIds / sanitizeSrcAnchors）。

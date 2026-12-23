@@ -1,7 +1,7 @@
 /**
  * 法院送达全闭环编排（10 态状态机 / 600s 桶去重 / 多候选排序 / 归档 partial / dry-run 恢复）。
  *
- * 来源仓库：element-templatesHybridSystem（MIT + 附加限制条款 · ADDITIONAL RESTRICTIONS，2026-11-29 起适用，见 upstream/element-templates/LICENSE.txt）
+ * 来源仓库：JusciteUpstream（MIT + 附加限制条款 · ADDITIONAL RESTRICTIONS，2026-11-29 起适用，见 upstream/notice-rules/LICENSE.txt）
  * 原路径：automation/models/court_sms.py, automation/services/sms/{court_sms_delivery_dedup,case_matcher,court_sms_service,document_renamer,case_folder_archive_service,sms_notification_service}.py, message_hub/services/inbox_sms_bridge.py
  *
  * 固定适配（P11-W55 / A0418）：

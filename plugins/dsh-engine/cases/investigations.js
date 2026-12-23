@@ -1,7 +1,7 @@
 /**
  * Internal investigations（P02-W14；A0332 内部调查族）。
  *
- * 方法资产 = diligence employment-legal/skills/internal-investigation/SKILL.md
+ * 方法资产 = legal-work-methods employment-legal/skills/internal-investigation/SKILL.md
  * 复制件（Apache-2.0，仓锚 4a6c651889c9），落
  * packaging/assets-src/skills/contract-domain-labor/references/internal-investigation.md；
  * 来源与适配见该目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md。

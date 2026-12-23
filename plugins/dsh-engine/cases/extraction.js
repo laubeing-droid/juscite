@@ -24,7 +24,7 @@ import { businessRequest } from './leads.js'
 import {
   buildExtractionChunks, buildExtractionPrompt, validateProfileOutput, aggregateCaseProfile,
 } from './client/extraction-shared.js'
-// P07-W02 / A1169：case-ref userOverrides 纯函数族（稳定实体 ID、BigInt 整数分、具名损坏）。
+// P07-W02 / A1169：CaseWorkspace userOverrides 纯函数族（稳定实体 ID、BigInt 整数分、具名损坏）。
 import {
   OverridesCorruptError, parseOverrides, serializeOverrides, getFieldOverride, setFieldOverride,
   clearFieldOverride, toggleHiddenSection, rowKeyOf, subtableFieldPath, parseSubtablePath,

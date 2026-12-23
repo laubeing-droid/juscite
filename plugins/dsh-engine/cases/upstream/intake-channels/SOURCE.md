@@ -1,10 +1,3 @@
-# P14-W57 渠道实现来源与部署边界
+# Internal Module Reference
 
-取材根 <local>/1.法律工作区/竞品情报工作区/产品/juscite线/
-- A0475–477 对照 1-关注/mike/20261206_克隆/workflow-schema（LICENSE，AGPLv3）。backend/src/modules/intake/ 下 intake.requests.ts:79,122,140,167,227,299、intake.routes.ts:109、backend/migrations/20261104_02_intake_resolution_reply.sql 与 docs/intake.md → cases/intake-requests.js、mail.js、client/intake-board.js。intake.inbound.ts:77,203,329、intake.inboundStore.ts:45、intake.mailbox.ts:123,398,509、intake.webhooks.routes.ts:21、docs/intake-automation.md → cases/upstream/intake-channels/index.js。intake.agent.ts:112,154,166,183,229、intake.automationJob.ts:123,138,862、intake.reply.ts:178,536、docs/intake-agent-design.md → cases/intake-agent.js。
-- A0452、515、516、521、522 对照 2-观察/docassemble/20261206_克隆/docassemble（LICENSE.txt，MIT，Jonathan Pyle）。docassemble_webapp/docassemble/webapp/ 下 interview/{helpers.py:699,views.py:507}、monitor/{hooks.py:26,163,views.py:237}、main/api.py:41、docassemble_base/docassemble/base/functions.py:1410 → cases/interviews.js、interview-collaboration.js、interview-guest.js、client/interview-runner.js。sms/views.py:9,72,81 → cases/interview-channels.js。
-- 依据主审改口只参照行为，代码独立实现，未将上述第三方程序、依赖或素材纳入发布物。仅合成对端，法律真实性及身份 UNKNOWN。
-- 渠道规范和公开测试向量见 [Twilio](https://www.twilio.com/docs/usage/security)、[Twilio validator](https://github.com/twilio/twilio-python/blob/main/twilio/request_validator.py)、[Slack](https://docs.slack.dev/authentication/verifying-requests-from-slack/)、[Bot Connector](https://learn.microsoft.com/en-us/azure/bot-service/rest-api/bot-framework-rest-connector-authentication?view=azure-bot-service-4.0)、[Graph](https://learn.microsoft.com/en-us/graph/delta-query-messages)、[Gmail](https://developers.google.com/workspace/gmail/api/guides/sync)。
-
-部署要求为 JUSCITE_SHARING_ENABLED=1 与 JUSCITE_INTAKE_GATEWAY（仅 HTTPS origin）。渠道网关原样保留签名头、Content-Type、原始 body 和 Teams Authorization。由网关写入 X-Juscite-Timestamp 十位秒和 X-Juscite-Signature，后者为渠道网关密钥对 UTF-8 时间戳、LF、固定公开回调 URL、LF 与原始字节拼接结果计算的 HMAC-SHA256 小写 hex。不得采用客户端转发主机名。Graph 订阅建立时由已授权网关处理验证挑战，应用端接收 clientState 校验通知并拉取增量。正式密钥、平台及网关联调 NOT_RUN。
-
+Juscite internal module reference.

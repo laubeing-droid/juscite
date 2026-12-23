@@ -2,7 +2,7 @@
  * @juscite/dsh-cases — Team LAN gossip relay & note-edit relay service (P14-W59: A0561 / A0494).
  *
  * Host adapter managing:
- *   1. Optional Rust helper binary (`upstream/case-ref-team`, PolyForm-Noncommercial-1.0.0) via stdio/JSONL,
+ *   1. Optional Rust helper binary (`upstream/case-team-collab`, PolyForm-Noncommercial-1.0.0) via stdio/JSONL,
  *      with `team_secret` passed ONLY over stdin (never CLI args, env, logs, or status DTOs);
  *   2. Built-in loopback HTTP `/exchange` & `/join` relay matching the exact `x-team-auth: hex(hmac_sha256(secret, body))`
  *      protocol when no compiled Rust binary is present (honestly reporting `binaryBuilt: false`, `mdnsAvailable: false`);
@@ -330,8 +330,8 @@ function readRawBody(req, limit = MAX_BODY_BYTES) {
 }
 
 function defaultHelperBinPath() {
-  const exe = process.platform === 'win32' ? 'case-ref-team-helper.exe' : 'case-ref-team-helper'
-  return join(HERE, 'upstream', 'case-ref-team', 'target', 'release', exe)
+  const exe = process.platform === 'win32' ? 'case-team-helper.exe' : 'case-team-helper'
+  return join(HERE, 'upstream', 'case-team-collab', 'target', 'release', exe)
 }
 
 export function createTeamSyncService({ cases, keychain, config = {}, access = null }) {
@@ -531,7 +531,7 @@ export function createTeamSyncService({ cases, keychain, config = {}, access = n
   }
 
   const recordConflict = (memberId, seq, existingPayload, incomingPayload, reason) => {
-    const id = `cfl_${sha256Hex(`${memberId}|${seq}|${existingPayload}|${incomingPayload}`).slice(0, 24)}`
+    const id = `cf_${sha256Hex(`${memberId}|${seq}|${existingPayload}|${incomingPayload}`).slice(0, 24)}`
     const now = new Date().toISOString()
     db.prepare(`
       INSERT OR IGNORE INTO team_conflicts (id, member_id, seq, existing_payload, incoming_payload, reason, detected_at)

@@ -1,7 +1,7 @@
 /** 快递100 实时轨迹 provider（P11-W56/A0806）。
  * 来源登记（许可与差异见 plugins/dsh-engine/PROVENANCE.md 本包节）：
- *   case-ref src-tauri/src/express/mod.rs（20261206_克隆，PolyForm-Noncommercial-1.0.0；
- *   许可全文随包复制为 plugins/dsh-engine/cases/LICENSE-case-ref.txt）。
+ *   CaseWorkspace src-tauri/src/express/mod.rs（20261206_克隆，PolyForm-Noncommercial-1.0.0；
+ *   许可全文随包复制为 plugins/dsh-engine/cases/LICENSE-upstream.txt）。
  *   只取 sign/build_param/query/state_text/is_delivered 协议段转写为 Node fetch；
  *   原 http500/空 data 的「Unknown 成功」与 refresh 吞错改为真实 HTTP 状态＋具名
  *   业务错误＋逐单 error；原 express_tracks.json 本地台账与凭据桥不复制（本产品

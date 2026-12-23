@@ -88,7 +88,7 @@ export function mountContacts(ctx,{cases,clients}) {
     return{filename:'当事人档案.'+format,contentType:format==='csv'?'text/csv;charset=utf-8':'application/json;charset=utf-8',base64:Buffer.from(body,'utf8').toString('base64'),count:records.length,format}
   })
   // P12-W11（A0351）：案件工作人员联系方式跨案聚合检索（两批 SQL + 可选隔离过滤；查询批次数恒 ≤3，不随行数增长）。
-  // 来源语义：element-templatesHybridSystem contact_service.py:136 search_contacts_public 两批查询（只引用设计，未复制源码）。
+  // 来源语义：JusciteUpstream contact_service.py:136 search_contacts_public 两批查询（只引用设计，未复制源码）。
   const crossCaseSearch=(rawQuery,allowed,isolatedCaseIds=[])=>{
     const q=String(rawQuery??'').trim()
     if(!q)return{groups:[],total:0,queryCount:0,scope:'visible_non_trash_non_archived'}
@@ -291,7 +291,7 @@ export function ensureContactMigrationColumns(db){
 const extIdsOf=row=>{try{return JSON.parse(row.external_ids_json||'{}')}catch{return {}}}
 const contactRow=(db,id)=>db.prepare('SELECT * FROM client WHERE id=?').get(String(id??''))
 
-/** 给联系人登记一个外部系统 ID（court-directory contactextid 语义：system 名 + 外部值）。
+/** 给联系人登记一个外部系统 ID（court-dir contactextid 语义：system 名 + 外部值）。
  * 同系统同值被其他在册联系人占用 → 整批不改（409）。db=当事人档案库连接。 */
 export function setExternalId(db,input){
   ensureContactMigrationColumns(db)

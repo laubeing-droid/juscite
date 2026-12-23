@@ -4,7 +4,7 @@
  * 库 = registry.cases.db（node:sqlite，同 cases 主档物理库）；DDL 按施工单闭集
  * （notebooks/notes/note_links_v2/note_fts/note_kb_imports，外键不启用——删除
  * 收尾由 noteSpaceService 手工等价执行）。规则层在
- * upstream/doc-worker/main/services/noteSpaceService.js（doc-worker 原件换仓口），
+ * upstream/case-notes-engine/main/services/noteSpaceService.js（UpstreamDoc 原件换仓口），
  * 本文件只做：DDL、旧 case_notes 迁移、路由（/api/juscite-cases/notes/*）、
  * note_read/note_write 工具、知识库公开接口接线（businessRequest loopback →
  * /api/juscite-knowledge/upload）与 K0211 错误信封（未知异常转通用具名错误，
@@ -18,14 +18,14 @@
 import { randomUUID, randomBytes } from 'node:crypto'
 import { NamedApiError } from './index.js'
 import { businessRequest } from './leads.js'
-import { createNoteSpaceService, INBOX_NOTEBOOK_ID } from './upstream/doc-worker/main/services/noteSpaceService.js'
-import { createNoteKbImportService } from './upstream/doc-worker/main/services/noteKbImportService.js'
-import { legacyTextToJson, serializeNoteProjection } from './upstream/doc-worker/shared/noteProjection.shared.js'
-import { resolveNoteExportName, buildNoteBodyHtml, buildNoteExportHtml } from './upstream/doc-worker/main/services/noteExport.shared.js'
-import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
+import { createNoteSpaceService, INBOX_NOTEBOOK_ID } from './upstream/case-notes-engine/main/services/noteSpaceService.js'
+import { createNoteKbImportService } from './upstream/case-notes-engine/main/services/noteKbImportService.js'
+import { legacyTextToJson, serializeNoteProjection } from './upstream/case-notes-engine/shared/noteProjection.shared.js'
+import { resolveNoteExportName, buildNoteBodyHtml, buildNoteExportHtml } from './upstream/case-notes-engine/main/services/noteExport.shared.js'
+import { NoteApiError } from './upstream/case-notes-engine/main/services/noteApiError.shared.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
-/** 26 位 ULID 形状 id（Crockford 大写；48bit 时间 + 80bit 随机，doc-worker generateId 同形状）。 */
+/** 26 位 ULID 形状 id（Crockford 大写；48bit 时间 + 80bit 随机，UpstreamDoc generateId 同形状）。 */
 function newUlid() {
   const ENCODING = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
   let time = Date.now()
@@ -192,7 +192,7 @@ export function mountNotes(ctx, registry) {
           return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
         }
         if (error instanceof NoteApiError) {
-          // 施工单：CAS 失败抛 NamedApiError('revision_conflict',…,409)——doc-worker
+          // 施工单：CAS 失败抛 NamedApiError('revision_conflict',…,409)——UpstreamDoc
           // PRECONDITION_FAILED（GP 文案保留）映射为具名 revision_conflict
           if (error.code === 'PRECONDITION_FAILED') {
             return json({ code: 'revision_conflict', message: error.message, ...(error.conflict ?? {}) }, 409)

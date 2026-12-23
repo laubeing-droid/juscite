@@ -1,6 +1,6 @@
 /**
  * P12-W52（A0361）：联系人 CSV/XLSX 批量导入纯解析器 + 映射/分批/失败 CSV 导出向导。
- * 参考语义：esign apps/esign/src/reports/contact/ImportContact.jsx（只引用设计，未复制 AGPL 源码）。
+ * 参考语义：esign-ref apps/EsignRef/src/reports/contact/ImportContact.jsx（只引用设计，未复制 AGPL 源码）。
  * 说明：零外部依赖实现 RFC-4180 CSV（含 UTF-8 BOM、引号内逗号与换行、前导零文本保留）；
  * 分批默认 100 行提交 POST /api/juscite-cases/clients/contacts/batch。
  * 本文件零顶层 `import React` 依赖，可直接被 Node 单测与 esbuild 客户端共用。

@@ -1,7 +1,7 @@
 /**
  * Deals & post-closing integration（P02-W14；A0098 交割后整合计划 + A0375 重大合同披露清单共用模块）。
  *
- * 方法资产 = diligence SKILL.md 复制件（Apache-2.0，仓锚 4a6c651889c9）：
+ * 方法资产 = legal-work-methods SKILL.md 复制件（Apache-2.0，仓锚 4a6c651889c9）：
  *   - packaging/assets-src/skills/transaction_workflows/references/integration-management.md（A0098）
  *   - packaging/assets-src/skills/due_diligence/references/material-contract-schedule.md（A0375）
  * 来源与逐处适配见各目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md。
@@ -2003,7 +2003,7 @@ export function p12w08MountContracts(ctx, registry) {
 
 // ============================================================================
 // P12-W09（A0376）：交割清单驱动（closing_checklist_items）
-// 来源：diligence corporate-legal/skills/closing-checklist/SKILL.md（Apache-2.0）
+// 来源：legal-work-methods corporate-legal/skills/closing-checklist/SKILL.md（Apache-2.0）
 // 适配：
 //   - 去重键为 UNIQUE(contract_id, action_type, source_kind, source_ref)，避免同相对方不同合同误合；
 //   - 命中已有仅补空字段，非空字段保原值并将冲突来源写入 conflicts_json；

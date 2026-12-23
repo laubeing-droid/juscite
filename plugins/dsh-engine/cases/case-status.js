@@ -1,8 +1,8 @@
 /**
  * 案件 11 档工作流状态推断纯函数（P12-W12 / A0437）。
  *
- * 来源：case-ref `src/modules/litigation/lib/inferStatus.ts`
- * 许可：PolyForm-Noncommercial-1.0.0（全文见 `upstream/case-ref-status/LICENSE.txt`，不得标为 MIT）。
+ * 来源：CaseWorkspace `src/modules/litigation/lib/inferStatus.ts`
+ * 许可：PolyForm-Noncommercial-1.0.0（全文见 `upstream/case-status-model/LICENSE.txt`，不得标为 MIT）。
  * 改动：转写为无依赖 ESM JS；补逐条触发来源 `{documentId, revision, category, keyDate}`；
  *       `appeal_window` 仅输出「判决线索待确认」，绝不自动计算 15 天剩余或判定终局。
  */
@@ -165,7 +165,7 @@ function findDateTriggers(keyDates, types, predicate = null) {
 }
 
 /**
- * 按 case-ref `inferStatus.ts:130` 优先级逐条推断工作流状态与触发来源。
+ * 按 CaseWorkspace `inferStatus.ts:130` 优先级逐条推断工作流状态与触发来源。
  * 永不返回 `closed`；`appeal_window` 仅带线索说明，绝不含剩余天数或终局结论。
  */
 export function inferCaseStatus(_caseData, documents = [], keyDates = [], options = {}) {

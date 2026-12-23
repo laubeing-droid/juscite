@@ -26911,12 +26911,12 @@ var require_dist26 = __commonJS({
   }
 });
 
-// absorb/plugins/dsh-engine/cases/client/notes/doc-worker-entry.js
-var doc-worker_entry_exports = {};
-__export(doc-worker_entry_exports, {
+// absorb/plugins/dsh-engine/cases/client/notes/notes-entry.js
+var upstream_doc_entry_exports = {};
+__export(upstream_doc_entry_exports, {
   NoteRichEditor: () => NoteRichEditor,
   NotesRoot: () => NotesRoot,
-  default: () => doc-worker_entry_default,
+  default: () => upstream_doc_entry_default,
   richDraftToEditorInput: () => richDraftToEditorInput,
   useNoteRichAutosave: () => useNoteRichAutosave,
   validateRichDocJson: () => validateRichDocJson
@@ -27967,9 +27967,9 @@ function NotesRoot({ initialNotebookId }) {
     notice2 ? h21("div", { className: "b3-notice", role: "status", "data-testid": "b3-notice" }, notice2) : null
   );
 }
-var React20, h21, useState21, useEffect18, useMemo, useRef18, useCallback2, Editor, Document, Paragraph, Text3, HardBreak, Bold, Italic, Strike, Blockquote, CodeBlock, HorizontalRule, BulletList, ListItem, ListKeymap, OrderedList, Link, Placeholder, UndoRedo, API, NOTE_TITLE_MAX, NOTE_CONTENT_JSON_MAX_CHARS, NOTE_AUTO_SAVE_DELAY_MS, NOTE_CONFLICT_TITLE, NOTE_CONFLICT_BODY, NOTE_CONFLICT_OVERWRITE, NOTE_CONFLICT_LOAD, NOTE_CONFLICT_LOAD_CONFIRM, NOTE_EDITOR_BODY_PLACEHOLDER, NOTE_EDITOR_READING_EMPTY, NOTE_EDITOR_LINK_ERROR, NOTE_GUARD_TITLE, NOTE_GUARD_SAVE, NOTE_GUARD_DISCARD, NOTE_GUARD_CANCEL, RICH_DOC_ALLOWED_NODES, RICH_DOC_ALLOWED_MARKS, RICH_DOC_MAX_DEPTH, ALLOWED_NODE_SET, ALLOWED_MARK_SET, DOC_CHILD_ALLOWED_TYPES, RICH_EXTENSIONS, NOTES_CSS, doc-worker_entry_default;
-var init_doc-worker_entry = __esm({
-  "absorb/plugins/dsh-engine/cases/client/notes/doc-worker-entry.js"() {
+var React20, h21, useState21, useEffect18, useMemo, useRef18, useCallback2, Editor, Document, Paragraph, Text3, HardBreak, Bold, Italic, Strike, Blockquote, CodeBlock, HorizontalRule, BulletList, ListItem, ListKeymap, OrderedList, Link, Placeholder, UndoRedo, API, NOTE_TITLE_MAX, NOTE_CONTENT_JSON_MAX_CHARS, NOTE_AUTO_SAVE_DELAY_MS, NOTE_CONFLICT_TITLE, NOTE_CONFLICT_BODY, NOTE_CONFLICT_OVERWRITE, NOTE_CONFLICT_LOAD, NOTE_CONFLICT_LOAD_CONFIRM, NOTE_EDITOR_BODY_PLACEHOLDER, NOTE_EDITOR_READING_EMPTY, NOTE_EDITOR_LINK_ERROR, NOTE_GUARD_TITLE, NOTE_GUARD_SAVE, NOTE_GUARD_DISCARD, NOTE_GUARD_CANCEL, RICH_DOC_ALLOWED_NODES, RICH_DOC_ALLOWED_MARKS, RICH_DOC_MAX_DEPTH, ALLOWED_NODE_SET, ALLOWED_MARK_SET, DOC_CHILD_ALLOWED_TYPES, RICH_EXTENSIONS, NOTES_CSS, upstream_doc_entry_default;
+var init_upstream_doc_entry = __esm({
+  "absorb/plugins/dsh-engine/cases/client/notes/notes-entry.js"() {
     init_define_import_meta_env();
     React20 = require("react");
     h21 = React20.createElement;
@@ -29513,7 +29513,7 @@ var init_doc-worker_entry = __esm({
     gap: var(--space-2);
   }
 `;
-    doc-worker_entry_default = NotesRoot;
+    upstream_doc_entry_default = NotesRoot;
   }
 });
 
@@ -76186,7 +76186,7 @@ function canApplyAssistantPreview(preview, { userConfirmed = false, currentSourc
   return { ok: true };
 }
 
-// absorb/plugins/dsh-engine/cases/client/legal-reasoning-reasoning-ui.tsx
+// absorb/plugins/dsh-engine/cases/client/reasoning-panel-ui.tsx
 init_define_import_meta_env();
 var import_jsx_runtime = require("react/jsx-runtime");
 var REASONING_STATUS_META = {
@@ -77126,7 +77126,7 @@ var React21 = require("react");
 var h22 = React21.createElement;
 var { BriefCorrection, OpinionButton } = createBriefTools(React21);
 var { useState: useState22, useEffect: useEffect19, useRef: useRef19 } = React21;
-var NotesRoot2 = (init_doc-worker_entry(), __toCommonJS(doc-worker_entry_exports)).default;
+var NotesRoot2 = (init_upstream_doc_entry(), __toCommonJS(upstream_doc_entry_exports)).default;
 var API2 = "/v1/dsh/plugin-api/api/juscite-cases";
 var color = { text: "var(--ds-text)", muted: "var(--ds-text-muted)", border: "var(--ds-border)", card: "var(--ds-panel)", background: "var(--ds-background)", danger: "var(--ds-danger)" };
 var control2 = { font: "inherit", color: color.text, background: color.card, border: `1px solid ${color.border}`, borderRadius: 6, padding: "7px 10px", minHeight: 34 };
@@ -84472,7 +84472,7 @@ function PlaybookLibraryPanel() {
     "section",
     { "data-playbook-library": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 16 } },
     h22("div", { className: "nonlit-actions" }, tabButton("library", "\u5E93\u5217\u8868"), tabButton("extract", "\u4ECE\u5F53\u524D\u6587\u6863\u63D0\u53D6"), tabButton("fit", "fit \u62A5\u544A"), tabButton("debrief", "\u504F\u5DEE\u4E0E\u63D0\u6848")),
-    h22("p", { className: "nonlit-muted" }, "\u4E94\u5957\u5185\u7F6E\u7ACB\u573A\u89C4\u5219\u539F\u4EF6\u53EA\u8BFB\uFF08redline GPL-3.0 \u9010\u5B57\u8282\u5165\u5E93\uFF09\uFF1B\u5916\u56FD\u6CD5/\u5E02\u573A\u6570\u503C\u53EA\u4F5C\u89C4\u5219\u7ACB\u573A\uFF0C\u4E0D\u505A\u4E2D\u56FD\u5F3A\u5236\u6CD5\u6539\u5199\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u63D2\u5165 Delaware/EW \u6216 GBP \u6570\u503C\u3002"),
+    h22("p", { className: "nonlit-muted" }, "\u4E94\u5957\u5185\u7F6E\u7ACB\u573A\u89C4\u5219\u539F\u4EF6\u53EA\u8BFB\uFF08upstream-docs GPL-3.0 \u9010\u5B57\u8282\u5165\u5E93\uFF09\uFF1B\u5916\u56FD\u6CD5/\u5E02\u573A\u6570\u503C\u53EA\u4F5C\u89C4\u5219\u7ACB\u573A\uFF0C\u4E0D\u505A\u4E2D\u56FD\u5F3A\u5236\u6CD5\u6539\u5199\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u63D2\u5165 Delaware/EW \u6216 GBP \u6570\u503C\u3002"),
     error && h22("p", { role: "alert", style: { color: color.danger } }, error),
     notice2 && h22("p", { role: "status" }, notice2),
     tab2 === "library" ? h22(
@@ -85195,7 +85195,7 @@ function WorkerClassificationPanel({ onAskAgent }) {
       setError("\u4FA7\u4F1A\u8BDD\u5165\u53E3\u6682\u4E0D\u53EF\u7528");
       return;
     }
-    const lines = ["\u8BF7\u6309 Juscite \u6280\u80FD skills/contract-domain-labor/references/worker-classification.md\uFF08\u6765\u6E90 diligence\uFF0CApache-2.0\uFF09\u7684\u9010\u56E0\u7D20\u65B9\u6CD5\u5206\u6790\u4EE5\u4E0B\u7528\u5DE5\u4E8B\u5B9E\uFF1A\u6309\u76EE\u7684\u5206\u6D4B\u8BD5\u3001\u9010\u56E0\u7D20\u7ED9\u51FA\u6765\u6E90\u8868\u4E0E\u7ED3\u6784\u7F3A\u53E3\uFF1B\u524D\u77BB\u5EFA\u8BAE\u4E0E\u65E2\u5F80\u8D23\u4EFB\u8865\u6551\u5206\u8F93\u51FA\uFF1B\u65E0\u6E90\u6D4B\u8BD5\u6807 UNKNOWN\uFF0C\u4E0D\u4ECE\u8BB0\u5FC6\u8865\u9F50\uFF1B\u4E0D\u9ED8\u8BA4\u7F8E\u56FD\u6CD5\u57DF\u3002", "\u662F\u5426\u5DF2\u5F00\u59CB\u7528\u5DE5\uFF1A" + (started === "yes" ? "\u5DF2\u5F00\u5DE5" : "\u672A\u5F00\u5DE5"), "\u5B9E\u9645\u5DE5\u4F5C\u5730\uFF1A" + (fields.workplace || "\u672A\u63D0\u4F9B"), "\u63A7\u5236\u65B9\u5F0F\uFF1A" + (fields.control || "\u672A\u63D0\u4F9B"), "\u62A5\u916C\u5B89\u6392\uFF1A" + (fields.pay || "\u672A\u63D0\u4F9B"), "\u5DE5\u5177\u63D0\u4F9B\uFF1A" + (fields.tools || "\u672A\u63D0\u4F9B"), "\u7ECF\u6D4E\u98CE\u9669\u627F\u62C5\uFF1A" + (fields.risk || "\u672A\u63D0\u4F9B"), "\u5F85\u9002\u7528\u6CD5\u57DF/\u76EE\u7684\uFF1A" + (fields.jurisdiction || "\u672A\u63D0\u4F9B\uFF08\u6309 UNKNOWN \u5F85\u6838\u5904\u7406\uFF09")].join("\n");
+    const lines = ["\u8BF7\u6309 Juscite \u6280\u80FD skills/contract-domain-labor/references/worker-classification.md\uFF08\u6765\u6E90 legal-work-methods\uFF0CApache-2.0\uFF09\u7684\u9010\u56E0\u7D20\u65B9\u6CD5\u5206\u6790\u4EE5\u4E0B\u7528\u5DE5\u4E8B\u5B9E\uFF1A\u6309\u76EE\u7684\u5206\u6D4B\u8BD5\u3001\u9010\u56E0\u7D20\u7ED9\u51FA\u6765\u6E90\u8868\u4E0E\u7ED3\u6784\u7F3A\u53E3\uFF1B\u524D\u77BB\u5EFA\u8BAE\u4E0E\u65E2\u5F80\u8D23\u4EFB\u8865\u6551\u5206\u8F93\u51FA\uFF1B\u65E0\u6E90\u6D4B\u8BD5\u6807 UNKNOWN\uFF0C\u4E0D\u4ECE\u8BB0\u5FC6\u8865\u9F50\uFF1B\u4E0D\u9ED8\u8BA4\u7F8E\u56FD\u6CD5\u57DF\u3002", "\u662F\u5426\u5DF2\u5F00\u59CB\u7528\u5DE5\uFF1A" + (started === "yes" ? "\u5DF2\u5F00\u5DE5" : "\u672A\u5F00\u5DE5"), "\u5B9E\u9645\u5DE5\u4F5C\u5730\uFF1A" + (fields.workplace || "\u672A\u63D0\u4F9B"), "\u63A7\u5236\u65B9\u5F0F\uFF1A" + (fields.control || "\u672A\u63D0\u4F9B"), "\u62A5\u916C\u5B89\u6392\uFF1A" + (fields.pay || "\u672A\u63D0\u4F9B"), "\u5DE5\u5177\u63D0\u4F9B\uFF1A" + (fields.tools || "\u672A\u63D0\u4F9B"), "\u7ECF\u6D4E\u98CE\u9669\u627F\u62C5\uFF1A" + (fields.risk || "\u672A\u63D0\u4F9B"), "\u5F85\u9002\u7528\u6CD5\u57DF/\u76EE\u7684\uFF1A" + (fields.jurisdiction || "\u672A\u63D0\u4F9B\uFF08\u6309 UNKNOWN \u5F85\u6838\u5904\u7406\uFF09")].join("\n");
     Promise.resolve(onAskAgent(lines)).then(() => setNotice("\u5DF2\u628A\u7528\u5DE5\u4E8B\u5B9E\u53D1\u5F80\u4FA7\u4F1A\u8BDD\uFF1B\u524D\u77BB\u5206\u6790\u5728\u5BF9\u8BDD\u91CC\u7EE7\u7EED\uFF0C\u672C\u8868\u5355\u4E0D\u4FDD\u5B58\u6CD5\u5F8B\u7ED3\u8BBA\u3002")).catch((e) => setError(e.message || "\u4FA7\u4F1A\u8BDD\u672A\u80FD\u542F\u52A8"));
   };
   return h22(

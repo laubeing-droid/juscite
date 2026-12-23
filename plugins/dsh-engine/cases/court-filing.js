@@ -1,7 +1,7 @@
 /**
  * 人民法院在线服务（一张网）在线立案任务层（P 侧封装 court_filing_cli）。
  *
- * 来源仓库：case-board（standalone/court_filing_cli/，PolyForm Noncommercial License 1.0.0；见 upstream/court_filing_cli/LICENSE.txt，禁止改标为 MIT）
+ * 来源仓库：case-ref（standalone/court_filing_cli/，PolyForm Noncommercial License 1.0.0；见 upstream/court-filing-kit/LICENSE.txt，禁止改标为 MIT）
  *
  * 固定适配（P11-W55 / A0422）：
  *   - 凭据仅经 stdin JSON 注入子进程（绝不入 argv / JSONL / 任务快照 / 诊断文件）
@@ -443,7 +443,7 @@ export function mountCourtFiling(ctx, { dataDir, db = null, pythonPath, cliPath,
 }
 
 /* ── P13-W53（A0416）：立案环境一键检测与修复（仅环境面，不含自动网上立案执行） ──
- * 来源：case-board `src-tauri/src/court_filing_env.rs:1-13` & `standalone/court_filing_cli/env_check.py`
+ * 来源：case-ref `src-tauri/src/court_filing_env.rs:1-13` & `standalone/court_filing_cli/env_check.py`
  * 许可：PolyForm-Noncommercial-1.0.0（原 LICENSE.txt 保留，禁止改标 MIT）
  */
 export const COMPONENTS = Object.freeze([

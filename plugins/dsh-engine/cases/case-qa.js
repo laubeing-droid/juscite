@@ -2,8 +2,8 @@
  * 案件绑定问答与技能产出版本链（P12-W51 / A0605 / A0610）。
  *
  * 来源：
- *   - doc-heuristics `out/main/index.js`（caseId/selectedFileIds/历史清理映射现 thread ID）
- *   - doc-heuristics `@doc-heuristics/db-schema/dist/sqlite/skill-outputs.js`（三链表结构：派生/替代/再生成）
+ *   - 上游参考 `out/main/index.js`（caseId/selectedFileIds/历史清理映射现 thread ID）
+ *   - 上游参考 `@stale-rules-ref/db-schema/dist/sqlite/skill-outputs.js`（三链表结构：派生/替代/再生成）
  * 许可：无许可文件（未授予复制权，如实登记于 `PROVENANCE.md`，对外发布前待法务核查）。
  */
 import { randomUUID } from 'node:crypto'

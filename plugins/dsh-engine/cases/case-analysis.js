@@ -888,9 +888,9 @@ function analysisWorkspace(comms,evidenceStore,evPaths,workbench){
     const { refs, unread } = await selected({ caseId: input.caseId, materialIds: Array.isArray(input.materialIds) ? input.materialIds : (typeof input.materialIds === 'string' ? input.materialIds.split(',').filter(Boolean) : undefined) }, AbortSignal.timeout(15000))
     return { action, blockers: actionBlockers(action, { caseReady: !!cases.get(input.caseId)?.title, materials: refs.materialIds, unread }) }
   })
-  /* ── P04-W06：element-templates事实/争点/法律分析工作单元、复核-发布链、
+  /* ── P04-W06：上游参考事实/争点/法律分析工作单元、复核-发布链、
      请求权过滤闸与受控推理快照复核台（A0885/A1212/A1213/A1214/A1215/A1216/
-     A1218/A1316/A1317；来源=legal-reasoning 原件适配，来源登记见 PROVENANCE.md）── */
+     A1218/A1316/A1317；来源=upstream-reasoning 原件适配，来源登记见 PROVENANCE.md）── */
   db.exec(`CREATE TABLE IF NOT EXISTS case_analysis_reasoning_projections(
     snapshot_id TEXT NOT NULL,node_id TEXT NOT NULL,case_id TEXT NOT NULL,issue_id TEXT NOT NULL,
     payload_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,
@@ -2353,8 +2353,8 @@ function analysisWorkspace(comms,evidenceStore,evPaths,workbench){
 
 /* ── P03-W14（A1220）：结构化法律分析报告（仅已确认输入；受管 Python worker 组稿）──
  * 来源登记（集中令：plugins/dsh-engine/PROVENANCE.md 本包节；改过的原文件不加文件头行）：
- * legal-reasoning backend/app/services/legal_opinion.py（无许可文件＝未授予复制权；照搬须自有
- * 授权或另获授权）已复制到 cases/upstream/legal-reasoning/legal_opinion.py 并加纯 JSON
+ * upstream-reasoning backend/app/services/legal_opinion.py（无许可文件＝未授予复制权；照搬须自有
+ * 授权或另获授权）已复制到 cases/upstream/opinion-reasoning/legal_opinion.py 并加纯 JSON
  * generate_legal_report；本例只做受管调用与 docs 落盘，不搬 PostgreSQL/FastAPI/多模型网关。 ── */
 
 const OPINION_WORKER = fileURLToPath(new URL('./analysis-worker.py', import.meta.url))
@@ -2526,7 +2526,7 @@ export function createCaseAnalysisService({ db, docs, python, timeoutMs = OPINIO
 
 
   /* ── P02-W58（R006）：阅卷报告工场——纯 worker 组稿叶子 + 草稿落现 docs ──
-   * composeReviewDraft：调 analysis-worker.py `review-draft`（upstream/legal-reasoning/
+   * composeReviewDraft：调 analysis-worker.py `review-draft`（upstream/opinion-reasoning/
    * legal_opinion.py 的 build_case_review_draft；不建第二模型/队列），返回可编辑
    * 分节草稿与待核缺口；persistDraft：只经 docs 真实 documentId/revision 落库，
    * 不建第二正文库，来源缺口/范围一并随文档保真。 */
@@ -2650,7 +2650,7 @@ export function createCaseAnalysisService({ db, docs, python, timeoutMs = OPINIO
 const CASE_ANALYSIS_PYTHON_WORKER = fileURLToPath(new URL('./analysis-worker.py', import.meta.url))
 const CASE_ANALYSIS_PLUGIN_DIR = dirname(CASE_ANALYSIS_PYTHON_WORKER)
 
-function legal-reasoningPythonCandidates() {
+function reasoningPythonCandidates() {
   const out = [], seen = new Set()
   const add = (command, prefix = []) => {
     const value = typeof command === 'string' ? command.trim() : ''
@@ -2678,17 +2678,17 @@ function legal-reasoningPythonCandidates() {
   return out
 }
 
-function legal-reasoningAddonSiteFor(command) {
-  const supplied = process.env.legal-reasoning_ADDON_SITE
+function reasoningAddonSiteFor(command) {
+  const supplied = process.env.REASONING_ADDON_SITE
   if (supplied && existsSync(supplied)) return supplied
   const candidates = []
   if (command && existsSync(command)) {
     const base = dirname(command)
-    candidates.push(join(base, '..', 'addons', 'legal-reasoning', 'py311-site'))
-    candidates.push(join(base, '..', '..', 'addons', 'legal-reasoning', 'py311-site'))
+    candidates.push(join(base, '..', 'addons', 'upstream-reasoning', 'py311-site'))
+    candidates.push(join(base, '..', '..', 'addons', 'upstream-reasoning', 'py311-site'))
   }
   for (let dir = CASE_ANALYSIS_PLUGIN_DIR; ; dir = dirname(dir)) {
-    candidates.push(join(dir, 'packaging', 'assets-src', 'office-runtime', 'addons', 'legal-reasoning', 'py311-site'))
+    candidates.push(join(dir, 'packaging', 'assets-src', 'office-runtime', 'addons', 'upstream-reasoning', 'py311-site'))
     if (dir === dirname(dir)) break
   }
   for (const candidate of candidates) {
@@ -2750,18 +2750,18 @@ function runPureWorkerProcess(command, prefix, args, env, stdinText, timeoutMs, 
 
 /** P04-W06 pure IO worker boundary: one JSON request line in, one JSON result line out.
  *  Candidate order mirrors docs/tools.js pythonCandidates (bundled office-runtime first);
- *  legal-reasoning_ADDON_SITE injects the isolated py311-site into the worker process only. */
+ *  upstream-reasoning_ADDON_SITE injects the isolated py311-site into the worker process only. */
 export async function runPureWorker(op, params = {}, options = {}) {
   if (typeof op !== 'string' || !op.trim()) throw new NamedApiError('worker_failed', '缺少 worker op', 500)
   const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 60_000
   const signal = options.signal
   const stdin = JSON.stringify({ op, ...(params && typeof params === 'object' ? params : {}) }) + '\n'
-  const candidates = legal-reasoningPythonCandidates()
+  const candidates = reasoningPythonCandidates()
   let lastFailure = ''
   for (const candidate of candidates) {
-    const site = legal-reasoningAddonSiteFor(candidate.command)
+    const site = reasoningAddonSiteFor(candidate.command)
     const env = { PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' }
-    if (site) env.legal-reasoning_ADDON_SITE = site
+    if (site) env.REASONING_ADDON_SITE = site
     const result = await runPureWorkerProcess(candidate.command, candidate.prefix, [CASE_ANALYSIS_PYTHON_WORKER], env, stdin, timeoutMs, signal)
     if (result.spawnFailed) { lastFailure = result.stderrTail; continue }
     if (result.aborted) throw new NamedApiError('analysis_cancelled', '纯函数 worker 已取消', 409)

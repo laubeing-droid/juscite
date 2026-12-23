@@ -1,8 +1,8 @@
 /**
  * 强制执行全流程模型（P12-W12 / A0565 + LW27）。
  *
- * 结构参考：court-directory-org `EnforcementMeasure.java` 及伴生实体（AGPL-3.0；全文许可已在
- * `upstream/court-directory-courts/LICENSE.txt` 随附；本文件仅参照实体结构与同步语义，不迁入德国
+ * 结构参考：court-dir-org `EnforcementMeasure.java` 及伴生实体（AGPL-3.0；全文许可已在
+ * `upstream/court-directory/LICENSE.txt` 随附；本文件仅参照实体结构与同步语义，不迁入德国
  * 750 欧/2 年/30 年规则或默认利率）。
  *
  * 原则：
