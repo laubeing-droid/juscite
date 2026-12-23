@@ -1334,7 +1334,7 @@ section('P03-W13', '工作面保存闭环与版本治理（停顿保存/外部�
     dirty = true; handle.reset(); await sleep(200);
     assert.equal(saves, 1, '停满 idle（5s 生产值，测试 80ms）应触发恰一次保存');
     saves = 0; dirty = true; handle.reset(); await sleep(40); handle.reset(); await sleep(40);
-    assert.equal(saves, 0, '输入重置计时（response-schema idle debounce）：未停满不保存');
+    assert.equal(saves, 0, '输入重置计时（wraft idle debounce）：未停满不保存');
     await sleep(160);
     assert.equal(saves, 1, '重置后停满仍保存一次');
     saves = 0; dirty = false; handle.reset(); await sleep(200);
@@ -4171,7 +4171,7 @@ section('P03-W06', '文档内 AI 会话与智能动作（每文书持久侧栏�
   });
   try {
     assert.equal(MAX_RECEIPT_BYTES, 2 * 1024 * 1024, '回执专用车道常数=2MiB');
-    assert.deepEqual(Object.keys(RESPONSE_MODELS).sort(), ['extraction', 'refinement', 'suggestion'], 'response-schema 三 schema 常量齐全');
+    assert.deepEqual(Object.keys(RESPONSE_MODELS).sort(), ['extraction', 'refinement', 'suggestion'], 'Wraft 三 schema 常量齐全');
     assert.ok(RESPONSE_MODELS.extraction.properties.financial_details.properties.contract_value.properties.amount.type === 'string', '提取金额为字符串 schema');
 
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -5458,7 +5458,7 @@ section('P03-W14', '案件简报更正链、结构化法律分析报告与会话
   }
 });
 
-section('P03-W53', 'esign 签署控件族（16 类控件、盖章引擎、占位分配、签名采集板、撤销重做、批量复制、prefill）', async () => {
+section('P03-W53', 'OpenSign 签署控件族（16 类控件、盖章引擎、占位分配、签名采集板、撤销重做、批量复制、prefill）', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
   const { execFileSync } = await import('node:child_process')
@@ -5549,7 +5549,7 @@ print(json.dumps({'png': png_b64, 'jpeg': jpg_b64}))
     } = pw
 
     // ── 1) A0295 16 类控件枚举/默认工厂/校验（email/date/regex/readOnly/min-max/checkbox/0/false/[]/显式清空）──
-    assert.equal(OPEN_SIGN_WIDGETS.length, 16, '必须包含完整 16 类 esign 签署控件')
+    assert.equal(OPEN_SIGN_WIDGETS.length, 16, '必须包含完整 16 类 OpenSign 签署控件')
     const widgets16 = OPEN_SIGN_WIDGETS.map((type, idx) => {
       const pageNumber = (idx % 5) + 1
       const base = {
@@ -6662,12 +6662,12 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
     assert.equal(pyData.ok, true)
     console.log('[P03-W90] 1) U0159 complex DOCX / missing refusal / XML escape / w:delText isolation PASS')
 
-    // ── 3) U0210: redline/agent 65 个 md 编译为 presets（绝非 65 个模型核），assumption-challenger 约束与权限边界 ──
+    // ── 3) U0210: dochaus/agent 65 个 md 编译为 presets（绝非 65 个模型核），assumption-challenger 约束与权限边界 ──
     const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/skill-registry-ref/agent')
     const agentMds = readdirSync(agentMdDir).filter((f) => f.endsWith('.md'))
-    assert.equal(agentMds.length, 65, 'redline/agent 原件须为 65 个 md')
+    assert.equal(agentMds.length, 65, 'dochaus/agent 原件须为 65 个 md')
     assert.equal(presets.length, 65, '65 个 md 须编译进单一 presets 数组')
-    assert.ok(presets.every((p) => p.source === `citation-ref/agent/${p.id}.md`))
+    assert.ok(presets.every((p) => p.source === `skill-registry-ref/agent/${p.id}.md`))
 
     // Negative assertion: NOT 65 independent model cores or 65 DSH plugins
     const enginePkgs = readdirSync(join(repo, 'plugins/dsh-engine'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
@@ -6689,11 +6689,11 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
     assert.equal(ac.permissionOrder?.skill?.['*'], 'deny')
     assert.equal(ac.permissionOrder?.skill?.['citation-verification'], 'allow')
 
-    // Non-hidden redline agent rows in skills/assets expose ONLY read-only case/workspace tools
+    // Non-hidden doc-haus agent rows in skills/assets expose ONLY read-only case/workspace tools
     const allowedReadOnly = new Set(['case_files_list', 'case_file_read', 'workspace_search'])
-    const redlineRows = assetsHttp.assets.filter((a) => a.assetId.startsWith('citation-ref-'))
-    assert.ok(redlineRows.length > 0)
-    for (const row of redlineRows) {
+    const docHausRows = assetsHttp.assets.filter((a) => a.assetId.startsWith('citation-ref-'))
+    assert.ok(docHausRows.length > 0)
+    for (const row of docHausRows) {
       for (const t of row.tools || []) {
         assert.ok(allowedReadOnly.has(t), `预置角色 ${row.assetId} 不得越出本案只读权限: ${t}`)
       }
@@ -6705,7 +6705,7 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
     const imported = await rig.api('/docx/import', { filename: 'u0210-guard.docx', contentBase64: origBytes.toString('base64') }, 'docs')
     const docId = imported.document.id
 
-    const delBuiltin = await rig.request('/assets/delete', { assetId: redlineRows[0].assetId }, 'skills')
+    const delBuiltin = await rig.request('/assets/delete', { assetId: docHausRows[0].assetId }, 'skills')
     assert.equal(delBuiltin.status, 403, '内置预设角色必须只读保护')
 
     const catalogList = await rig.api('/list', undefined, 'skills-catalog')
