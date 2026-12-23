@@ -7512,3 +7512,332 @@ section('P07-W08', '非诉项目与咨询工作包（顾问/合同台账/授权/
     await rig.close()
   }
 })
+
+section('P07-W90', '状态说明、边界声明与现有行为核对（P07 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const secrets = new Map()
+  const keychain = {
+    has: async (k) => secrets.has(k),
+    get: async (k) => secrets.get(k) || null,
+    set: async (k, v) => { secrets.set(k, v) },
+    delete: async (k) => { secrets.delete(k) },
+  }
+  const rig = await absorbRig({ plugins: ['butler', 'cases'], domain: 'cases', keychain })
+  const scratch = mkdtempSync(join(tmpdir(), 'juscite-p07-w90-'))
+  try {
+    const repo = rig.repo
+
+    // ===== 1) K0022 新手引导：仅显式 complete 打勾，失败/初始化不自动打勾，无签到积分，重开保留 =====
+    const onbMod = await import('../runtime/dist/modules/onboarding-checklist.js')
+    const onbDb = join(scratch, 'onboarding.db')
+    const onb1 = new onbMod.OnboardingStore(onbDb)
+    onb1.ensureSteps(onbMod.DEFAULT_ONBOARDING_STEPS)
+    assert.deepEqual([...onbMod.DEFAULT_ONBOARDING_STEPS], ['workspace', 'first-case', 'law-library'])
+    assert.ok(onb1.state().every((s) => s.done === false), '初始不得自动打勾')
+    assert.equal(onb1.complete('nonexistent-checkin-points'), undefined, '未知/签到商业任务不打勾')
+    const doneStep = onb1.complete('first-case')
+    assert.equal(doneStep?.done, true)
+    onb1.close()
+    const onb2 = new onbMod.OnboardingStore(onbDb)
+    onb2.ensureSteps(onbMod.DEFAULT_ONBOARDING_STEPS)
+    const afterOnb = onb2.state()
+    assert.equal(afterOnb.find((s) => s.stepId === 'first-case')?.done, true, '重启后保持已完成项')
+    assert.equal(afterOnb.find((s) => s.stepId === 'workspace')?.done, false, '未点击项重启仍未打勾')
+    onb2.close()
+    console.log('[P07-W90] 1) K0022 onboarding explicit complete & reopen persistence PASS')
+
+    // ===== 2) K0494 本机访问保护三态（fail-closed：读取损坏绝不当作已认证或未启用） =====
+    const accessMod = await import('../plugins/dsh-engine/workspace/access.js')
+    const mkReq = (path, body, cookie = '') => new Request('http://127.0.0.1' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    const accessDir = join(scratch, 'access-3state')
+    const access = accessMod.createAccessService({ dataDir: accessDir, keychain })
+    // 状态 A：未启用时允许本机离线工作（enabled: false）
+    const stDisabled = await access.authorizeRequest(mkReq('/api/juscite-docs/documents/create'))
+    assert.equal(stDisabled.ok, true)
+    assert.equal(stDisabled.enabled, false)
+
+    // 状态 B：启用后未认证拒绝，普通会话放行普通请求，敏感 step-up 未升阶 403 拒绝，调用 /access/step-up 后放行
+    const setupRes = await access.handle(mkReq('/api/juscite-workspace/access/setup', {
+      username: 'lawyer7', password: 'StrongPassword!2026', confirmPassword: 'StrongPassword!2026',
+    }))
+    assert.equal(setupRes.status, 200)
+    const sessionCookie = setupRes.headers.get('set-cookie').split(';')[0]
+    const unauth = await access.authorizeRequest(mkReq('/api/juscite-docs/documents/create'))
+    assert.equal(unauth.ok, false, '启用后无会话必须拒绝')
+    assert.equal(unauth.status, 401)
+    const authed = await access.authorizeRequest(mkReq('/api/juscite-docs/documents/create', undefined, sessionCookie))
+    assert.equal(authed.ok, true)
+    const noStepUp = await access.authorizeRequest(mkReq('/api/juscite-docs/documents/create', undefined, sessionCookie), { stepUp: true })
+    assert.equal(noStepUp.ok, false, '敏感动作未 step-up 必须 403 拒绝')
+    assert.equal(noStepUp.status, 403)
+    assert.equal(noStepUp.error, 'access_step_up_required')
+    const stepUpRes = await access.handle(mkReq('/api/juscite-workspace/access/step-up', {
+      currentPassword: 'StrongPassword!2026',
+    }, sessionCookie))
+    assert.equal(stepUpRes.status, 200)
+    const withStepUp = await access.authorizeRequest(mkReq('/api/juscite-docs/documents/create', undefined, sessionCookie), { stepUp: true })
+    assert.equal(withStepUp.ok, true, '已 step-up 会话允许敏感动作')
+
+    // 状态 C：损坏 account.json 读取失败必须 fail-closed（503），绝不变为已认证或回退未启用！
+    const corruptDir = join(scratch, 'access-corrupt')
+    mkdirSync(join(corruptDir, 'access-protection'), { recursive: true })
+    writeFileSync(join(corruptDir, 'access-protection', 'account.json'), '{broken-json', 'utf8')
+    const corruptAccess = accessMod.createAccessService({ dataDir: corruptDir, keychain })
+    const corruptCheck = await corruptAccess.authorizeRequest(mkReq('/api/juscite-docs/documents/create'))
+    assert.equal(corruptCheck.ok, false, '读取错误不得视为已认证')
+    assert.equal(corruptCheck.status, 503)
+    console.log('[P07-W90] 2) K0494 access 3-state & corrupt fail-closed 503 PASS')
+
+    // ===== 3) K0203 路径逃逸守卫（..、切盘、NUL 拒绝）+ K0293 无“已隔离”假沙箱标签 & 14 包受审闭集 =====
+    const pgMod = await import('../runtime/dist/server/path-guard.js')
+    const managedRoot = join(scratch, 'managed-root')
+    mkdirSync(managedRoot, { recursive: true })
+    assert.equal(pgMod.resolveUnderRoot(managedRoot, 'sub/ok.docx').ok, true)
+    assert.equal(pgMod.resolveUnderRoot(managedRoot, '../escape.docx').ok, false, '.. 越界拒绝')
+    assert.equal(pgMod.resolveUnderRoot(managedRoot, 'Z:\\other-drive\\secret.docx').ok, false, '切盘拒绝')
+    assert.equal(pgMod.resolveUnderRoot(managedRoot, 'bad\0file.txt').ok, false, 'NUL 字节拒绝')
+
+    const walkFiles = (dir, extRe, out = []) => {
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', 'dist', 'out'].includes(ent.name) || ent.name.startsWith('.')) continue
+        const full = join(dir, ent.name)
+        if (ent.isDirectory()) walkFiles(full, extRe, out)
+        else if (extRe.test(ent.name)) out.push(full)
+      }
+      return out
+    }
+    for (const f of walkFiles(join(repo, 'shell-source/src'), /\.(ts|tsx)$/)) {
+      const txt = readFileSync(f, 'utf8')
+      assert.ok(!txt.includes('已隔离'), `K0293: 壳界面不得谎标插件“已隔离”: ${f}`)
+    }
+    const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
+    const pluginList = Array.isArray(pluginsManifest) ? pluginsManifest : (pluginsManifest.plugins || [])
+    assert.equal(pluginList.length, 14, 'DSH 受审插件闭集保持 14 包（13 原包 + memory），不自动启动未审随机包')
+    console.log('[P07-W90] 3) K0203 path-guard & K0293 no false sandbox label / 14-plugin closed set PASS')
+
+    // ===== 4) K0423/K0424/K0425/U0259 知识库边界：非空目录不覆盖、外部孤语只读发现不删改、不可达不报 ready、固定评测集 =====
+    const ksHostMod = await import('../plugins/dsh-engine/knowledge/ks-host.mjs')
+    const userKbDir = join(scratch, 'user-kb')
+    mkdirSync(userKbDir, { recursive: true })
+    const userNote = join(userKbDir, 'existing-user-note.md')
+    writeFileSync(userNote, '# 既有律所笔记（不得覆盖）', 'utf8')
+    const cfg1 = ksHostMod.normalizeKsConfig({ dataDir: userKbDir })
+    const cfg2 = ksHostMod.normalizeKsConfig({ dataDir: userKbDir })
+    assert.equal(cfg1.dataDir, cfg2.dataDir)
+    assert.equal(readFileSync(userNote, 'utf8'), '# 既有律所笔记（不得覆盖）', 'K0423: 非空用户目录不得覆盖')
+
+    const migMod = await import('../plugins/dsh-engine/knowledge/migrate.mjs')
+    const extVault = join(scratch, 'ext-corpus')
+    mkdirSync(join(extVault, 'files'), { recursive: true })
+    writeFileSync(join(extVault, 'files', 'statute.md'), '民法典第五百七十七条', 'utf8')
+    writeFileSync(join(extVault, 'files', 'statute.md.meta.json'), '{"tag":"civil"}', 'utf8')
+    const plan = migMod.discoverOrphanCorpus(extVault)
+    assert.equal(plan.files.length, 1, 'K0424: 识别语料正文')
+    assert.equal(plan.companions.length, 1, 'K0424: 伴生 meta 显式分列不静默丢')
+    assert.equal(readFileSync(join(extVault, 'files', 'statute.md'), 'utf8'), '民法典第五百七十七条', 'K0424: 外部源目录只读不变')
+
+    const retState = await import('../plugins/dsh-engine/knowledge/retrieval-state.mjs')
+    const unready = await retState.retrievalStatus({
+      call: async () => { throw new Error('knowledge_unreachable: offline') },
+    }, 'wiki-1').catch((e) => ({ ready: false, error: e.message }))
+    assert.notEqual(unready?.ready, true, 'K0425: 派生索引未就绪/不可达时不得报 ready')
+
+    const backupMod = await import('../plugins/dsh-engine/workspace/backup.js')
+    assert.throws(() => backupMod.readRestoredConfiguration(null), 'K0425: 损坏/空恢复配置项必须拒绝')
+
+    const evalMod = await import('../plugins/dsh-engine/knowledge/source-free-eval.mjs')
+    assert.throws(() => evalMod.parseCases(''), /empty_cases/, 'U0259: 空集不可计通过')
+    const evalRows = evalMod.parseCases(JSON.stringify({ id: 'q1', query: '违约责任', expected_paths: ['civil/art577.md'], forbidden_paths: ['criminal/art1.md'] }))
+    const evalOut = evalMod.evaluate(evalRows, () => ['civil/art577.md'], () => 'rev-fixed')
+    assert.equal(evalOut.summary.passRate, 1)
+    console.log('[P07-W90] 4) K0423/K0424/K0425/U0259 knowledge & backup boundaries PASS')
+
+    // ===== 5) K0526 模板连续渲染 render.id 独立、实时读取公开执业资料、缺值保占位、不回填已存成品 =====
+    const prevDataDir = process.env.JUSCITE_DATA_DIR
+    process.env.JUSCITE_DATA_DIR = join(scratch, 'docs-data')
+    try {
+      mkdirSync(join(process.env.JUSCITE_DATA_DIR, 'modules'), { recursive: true })
+      const profilePath = join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite.profile.json')
+      writeFileSync(profilePath, JSON.stringify({ name: '张初版律师', firm: '合成甲所', role: '主办律师' }), 'utf8')
+
+      const docsMod = await import('../plugins/dsh-engine/docs/index.js')
+      const batchMod = await import('../plugins/dsh-engine/docs/template-batches.js')
+      const formsMod = await import('../plugins/dsh-engine/docs/forms.js')
+      const docsDbPath = join(scratch, 'docs-k0526.db')
+      const docsDb = docsMod.openDocsDatabase(docsDbPath)
+      batchMod.ensureBatchSchema(docsDb)
+      formsMod.createFormsService({ db: docsDb })
+      try {
+        const docsSvc = docsMod.createDocsService(docsDb, docsDbPath)
+        const tpl = docsSvc.createTemplate({
+          name: '律师函缓存边界测试',
+          kind: 'letter',
+          body: '致 {{收件方}}：本函由 {{律所名称}} {{律师姓名}} 出具，补充说明：{{未填占位}}。',
+        })
+        const r1 = docsSvc.renderTemplate(tpl.id, { 收件方: '乙公司' })
+        const r2 = docsSvc.renderTemplate(tpl.id, { 收件方: '乙公司' })
+        assert.equal(r1.content, r2.content, '同模板同变量连续渲染正文一致')
+        assert.notEqual(r1.render.id, r2.render.id, 'K0526: render.id 必须各自独立')
+        assert.ok(r1.content.includes('{{未填占位}}') && r1.missing.includes('未填占位'), '缺值保留占位')
+
+        // 修改公开执业资料后重渲染：新渲染取实时新资料，旧已存记录不被回填篡改
+        writeFileSync(profilePath, JSON.stringify({ name: '李更新律师', firm: '合成甲所', role: '合伙人' }), 'utf8')
+        const r3 = docsSvc.renderTemplate(tpl.id, { 收件方: '乙公司' })
+        assert.ok(r3.content.includes('李更新律师'), '重渲染实时读取新资料')
+        const oldRenders = docsSvc.listRenders({ templateId: tpl.id })
+        const r1Saved = oldRenders.find((x) => x.id === r1.render.id)
+        assert.ok(r1Saved?.content.includes('张初版律师'), '旧已存记录保持原样不被缓存回填')
+      } finally {
+        docsDb.close()
+      }
+    } finally {
+      if (prevDataDir === undefined) delete process.env.JUSCITE_DATA_DIR
+      else process.env.JUSCITE_DATA_DIR = prevDataDir
+    }
+    console.log('[P07-W90] 5) K0526 distinct render.id, live profile read & saved record immutability PASS')
+
+    // ===== 6) U0126 同日不同时分庭期不误合 + K0044/U0023/U0125/K0207/U0121/U0131/U0212 综合核验 =====
+    const boardMod = await import('../plugins/dsh-engine/schedule-links/board.js')
+    const boardDb = boardMod.openScheduleBoardDatabase(join(scratch, 'board.db'))
+    try {
+      const hearingSvc = boardMod.createHearingService(boardDb, {
+        readCase: async (cid) => ({ case: { id: cid, title: '合成买卖纠纷案', caseNo: '(2026)合成民初1号', party: '甲公司' } }),
+      })
+      const hMorning = await hearingSvc.save({ caseId: 'c-1', type: '开庭', date: '2026-12-28', time: '09:30', court: '合成一院', courtroom: '第三法庭' })
+      const hAfternoon = await hearingSvc.save({ caseId: 'c-1', type: '谈话', date: '2026-12-28', time: '14:00', court: '合成一院', courtroom: '第五法庭' })
+      assert.equal(hMorning.created, true)
+      assert.equal(hAfternoon.created, true)
+      assert.notEqual(hMorning.hearing.id, hAfternoon.hearing.id, 'U0126: 同日不同时分庭期不得误合')
+      const listed = hearingSvc.list({ caseId: 'c-1', from: '2026-12-28', to: '2026-12-28' })
+      assert.equal(listed.total, 2)
+    } finally {
+      boardDb.close()
+    }
+
+    // U0023/K0044/U0125：无远端账号/积分照常离线建案，旧 revision CAS 409 拒写，分域独立不建 32 表万能单库
+    const createdCase = await rig.api('/workbench/save', {
+      title: '离线无积分测试案',
+      party: '合成甲公司',
+      opponent: '合成乙公司',
+      caseNo: '',
+      owner: '合成律师',
+      case_type: 'civil_first',
+      cause: '买卖合同纠纷',
+      court: '合成法院',
+      our_role: '原告代理人',
+      opened_on: '',
+      closed_on: '',
+      amount_cents: 0,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')
+    const cid = createdCase.case?.id ?? createdCase.id
+    assert.ok(cid, 'U0023: 无远端账号/积分可本机新建案件')
+
+    const createdCase2 = await rig.api('/workbench/save', {
+      title: '跨案隔离对照案',
+      party: '合成丙公司',
+      opponent: '合成丁公司',
+      caseNo: '',
+      owner: '合成律师',
+      case_type: 'civil_first',
+      cause: '服务合同纠纷',
+      court: '合成法院',
+      our_role: '原告代理人',
+      opened_on: '',
+      closed_on: '',
+      amount_cents: 0,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')
+    const cid2 = createdCase2.case?.id ?? createdCase2.id
+    assert.ok(cid2 && cid2 !== cid)
+
+    // U0125：合成旧 base revision 拒写（CAS 409 revision_conflict），未配模型不伪成功（502/503 suggest_unavailable）
+    const proj = (await rig.api('/nonlit/save', {
+      title: 'P07-W90 合成非诉项目',
+      party_name: '合成甲公司',
+      kind: 'advisory',
+      status: 'active',
+      case_id: cid,
+    }, 'cases')).project
+    const wp = (await rig.api('/nonlit/workpacks/create', {
+      owner_type: 'project',
+      owner_id: proj.id,
+      kind: 'contract_ledger',
+    }, 'cases')).workpack
+    const savedWp = await rig.api('/nonlit/workpacks/rows', {
+      id: wp.id,
+      expectedRevision: wp.revision,
+      rows: [{ title: '合成框架合同', amount_cents: '100000', currency: 'CNY', status: 'draft' }],
+    }, 'cases')
+    assert.equal(savedWp.workpack.revision, wp.revision + 1)
+    const staleWrite = await rig.request('/nonlit/workpacks/rows', {
+      id: wp.id,
+      expectedRevision: wp.revision,
+      rows: [{ title: '过期版本覆盖', amount_cents: '1', currency: 'CNY' }],
+    }, 'cases')
+    assert.equal(staleWrite.status, 409, 'U0125: 合成旧 base revision 必须 409 拒写')
+    assert.equal(staleWrite.body.code, 'revision_conflict')
+
+    // K0207：未配置模型/账号不会伪成功
+    const unconfModel = await rig.request('/nonlit/workpacks/suggest', { id: wp.id, prompt: '生成建议' }, 'cases')
+    assert.ok([502, 503].includes(unconfModel.status), 'K0207: 未配置模型不得伪造 200 成功')
+    assert.equal(unconfModel.body.code, 'suggest_unavailable')
+
+    // K0044：分域独立数据库，案件软删按本域规则工作且不损坏 butler 等别域
+    const trashed = await rig.api('/cases/delete', { id: cid2 }, 'cases')
+    assert.equal(trashed.trashed, true, 'K0044: 案件删除走本域回收规则')
+    const butlerNotif = await rig.api('/notifications/channels', undefined, 'butler').catch(() => null)
+    const butlerTasks = await rig.request('/tasks', undefined, 'butler')
+    assert.equal(butlerTasks.status, 200, 'K0044: 案件域删除不影响 butler 域正常服务')
+    if (butlerNotif && Array.isArray(butlerNotif.channels)) {
+      const emailCh = butlerNotif.channels.find((c) => c.channel === 'email' || c.id === 'email')
+      if (emailCh) assert.equal(emailCh.configured, false, 'U0126: 未配渠道明确标未配置')
+    }
+
+    const foundDbs = []
+    const scanDbs = (d) => {
+      for (const ent of readdirSync(d, { withFileTypes: true })) {
+        const fp = join(d, ent.name)
+        if (ent.isDirectory()) scanDbs(fp)
+        else if (/\.(db|sqlite)$/i.test(ent.name)) foundDbs.push(ent.name)
+      }
+    }
+    scanDbs(rig.root)
+    assert.ok(foundDbs.length >= 2, 'K0044: 保持每域独立库归属而非迁入 32 表万能单库')
+
+    // K0207 / U0121 / U0212 / U0131 / U0033：单一 Pi 1.7.0 内核，无 7 代理框架或 Dart AOT 假壳迁入，docxodus 走真实固定 tgz 资产
+    const runtimePkg = JSON.parse(readFileSync(join(repo, 'runtime/package.json'), 'utf8'))
+    assert.equal(runtimePkg.dependencies['@earendil-works/pi-ai'], '1.7.0', 'K0207/U0121: 保持单一 Pi 1.7.0 内核')
+    for (const forbiddenPkg of ['openai-agents', '@anthropic-ai/claude-code', 'qoder', 'hermes-agent']) {
+      assert.equal(runtimePkg.dependencies[forbiddenPkg], undefined, `U0121/K0207: 不得迁入第二代理内核 ${forbiddenPkg}`)
+    }
+    assert.ok(String(runtimePkg.dependencies.docxodus || '').includes('docxodus-14.3.0.tgz'), 'U0212: 离线固定资产版本锁定而非浮动范围')
+    assert.equal(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/redline/vendor/docxodus-14.3.0.tgz')), true)
+    for (const f of walkFiles(join(repo, 'runtime/src'), /\.ts$/)) {
+      const txt = readFileSync(f, 'utf8')
+      assert.ok(!txt.includes('package:legalclaw/'), `U0023/U0033: 不得把 Dart AOT 快照串搬入 runtime: ${f}`)
+    }
+    const provTxt = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8')
+    assert.ok(provTxt.length > 100 && !provTxt.includes('EXE 由该 commit 构建'), 'U0131: 来源账保持固定追溯且不宣称第三方 EXE 由该 commit 构建')
+    console.log('[P07-W90] 6) U0126 same-day hearings distinct & K0044/K0207/U0023/U0121/U0125/U0131/U0212 PASS')
+    console.log('P07-W90 ALL PASS')
+  } finally {
+    try { rmSync(scratch, { recursive: true, force: true }) } catch { /* ignore */ }
+    await rig.close()
+  }
+})
