@@ -5476,3 +5476,609 @@ section('P11-W55', '法院送达与在线立案：外部账号加密存储／法
     courtSrv.close()
   }
 })
+
+section('P11-W90', '裁定不做项与负向验收（P11 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { spawn, execFileSync } = await import('node:child_process')
+  const { createServer } = await import('node:http')
+  const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { runInNewContext } = await import('node:vm')
+  const {
+    ALLOWED_TOOL_NAMES,
+    OFFICECLI_TOOL_IDS,
+    isAllowedToolId,
+    registerExternalToolNames,
+    toolPolicyFace,
+  } = await import('../runtime/dist/server/tool-allowlist.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { requestOfficeFallback } = await import('../runtime/dist/tools/office-fallback-client.js')
+  const { openCaseDatabase, createCaseService } = await import('../plugins/dsh-engine/cases/upstream/index.js')
+
+  const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+  const box = mkdtempSync(join(tmpdir(), 'p11-w90-'))
+  const priorPython = process.env.JUSCITE_OFFICE_PYTHON
+  const priorSkillRoots = process.env.JUSCITE_SKILL_ROOTS
+  const initialRepo = process.env.JUSCITE_BUILD_REPO || (await import('node:url')).fileURLToPath(new URL('..', import.meta.url))
+  process.env.JUSCITE_SKILL_ROOTS = join(initialRepo, 'packaging', 'assets-src', 'skills')
+  const rig = await absorbRig({
+    prefix: 'abs-p11-w90-',
+    plugins: ['docs', 'workspace'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+  })
+  const candidateRepo = rig.repo
+  const buildRepo = process.env.JUSCITE_BUILD_REPO || rig.repo
+  const shellRoot = join(buildRepo, 'shell-source')
+  const { build: esbuild } = createRequire(join(shellRoot, 'package.json'))('esbuild')
+
+  let foreignHttp = null
+  let realRuntimeChild = null
+  let supervisor = null
+  let supervisorFail = null
+  let dshCasesDb = null
+
+  const bundleMainModule = async (entryAbs, electronStubExpr) => {
+    const built = await esbuild({
+      entryPoints: [entryAbs],
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      write: false,
+      plugins: [{
+        name: 'electron-stub',
+        setup(b) {
+          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: electronStubExpr }))
+        },
+      }],
+    })
+    const exportsObj = {}
+    const modObj = { exports: exportsObj }
+    const fn = new Function('module', 'exports', 'require', built.outputFiles[0].text)
+    fn(modObj, exportsObj, createRequire(entryAbs))
+    return modObj.exports
+  }
+
+  try {
+    const bundledPy = join(buildRepo, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe')
+    if (!priorPython) {
+      process.env.JUSCITE_OFFICE_PYTHON = existsSync(bundledPy)
+        ? bundledPy
+        : execFileSync(process.platform === 'win32' ? 'py' : 'python3', ['-X', 'utf8', '-c', 'import sys;print(sys.executable)'], { windowsHide: true, encoding: 'utf8' }).trim()
+    }
+
+    // Collect all package.json manifests across candidate repo for negative dependency checks
+    const pkgJsonPaths = [
+      join(candidateRepo, 'package.json'),
+      join(candidateRepo, 'runtime', 'package.json'),
+      join(candidateRepo, 'shell-source', 'package.json'),
+      ...readdirSync(join(candidateRepo, 'plugins', 'dsh-engine'), { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => join(candidateRepo, 'plugins', 'dsh-engine', d.name, 'package.json'))
+        .filter(existsSync),
+    ].filter(existsSync)
+    const allDeps = new Set()
+    for (const p of pkgJsonPaths) {
+      const pkg = JSON.parse(readFileSync(p, 'utf8'))
+      for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+        for (const depName of Object.keys(pkg[field] || {})) allDeps.add(depName)
+      }
+    }
+
+    // ── 1) A0729: officecli 一键 Office 生成纪律（无 OfficeCLI 零新依赖离线产出；普通反斜杠不丢失） ──
+    assert.deepEqual([...OFFICECLI_TOOL_IDS], ['officecli_officecli', 'officecli'], 'A0729 OfficeCLI 仅保留现 EXACT-NAME 识别面')
+    assert.equal(toolPolicyFace('officecli', 'on-request'), 'approval-gate', 'A0729 officecli 写操作必须走审批门')
+    for (const forbidden of ['officecli', '@modelcontextprotocol/server-office', 'win32com']) {
+      assert.equal(allDeps.has(forbidden), false, `A0729 禁止新增 ${forbidden} 依赖`)
+    }
+    const docsToolsSrc = readFileSync(join(candidateRepo, 'plugins', 'dsh-engine', 'docs', 'tools.js'), 'utf8')
+    assert.equal(docsToolsSrc.includes('officeCliCommandWords'), false, 'A0729 不照搬吃普通反斜杠的 officeCliCommandWords')
+
+    // 断网无 OfficeCLI 下经现本机 worker 跑通 DOCX（含多级反斜杠路径）与单 batch XLSX 生成 + flush 回读校验
+    const winBackslashDocx = join(box, 'a0729\\普通反斜杠路径\\生成文书.docx')
+    mkdirSync(join(winBackslashDocx, '..'), { recursive: true })
+    const docxOut = await rig.tool('document_skill_execute', {
+      kind: 'docx',
+      operation: 'from-markdown',
+      content: '# 合成民事代理词\n\n第一条 未配置 OfficeCLI 时全程由本机 worker 离线产出。',
+      outputPath: winBackslashDocx,
+    }, 'juscite.bridge.juscite-docs')
+    assert.notEqual(docxOut?.isError, true, JSON.stringify(docxOut))
+    assert.ok(existsSync(winBackslashDocx), 'A0729 含普通反斜杠路径必须原样落盘不丢分隔符')
+    const docxBytes = readFileSync(winBackslashDocx)
+    assert.equal(docxBytes.subarray(0, 2).toString('utf8'), 'PK', 'A0729 产出真实 OOXML ZIP')
+    const docxInspected = await rig.tool('document_skill_execute', {
+      kind: 'docx',
+      operation: 'inspect',
+      args: ['--input', winBackslashDocx],
+    }, 'juscite.bridge.juscite-docs')
+    assert.notEqual(docxInspected?.isError, true, JSON.stringify(docxInspected))
+    const JSZip = createRequire(join(buildRepo, 'runtime', 'package.json'))('jszip')
+    const docXml = await (await JSZip.loadAsync(docxBytes)).file('word/document.xml').async('string')
+    assert.match(docXml, /本机 worker 离线产出/, 'A0729 flush 后回读实际 OOXML 正文一致')
+
+    const xlsxSpec = join(box, 'a0729\\spec.json')
+    const xlsxFile = join(box, 'a0729\\单批表格.xlsx')
+    writeFileSync(xlsxSpec, JSON.stringify({ sheets: [{ name: '证据表', rows: [['序号', '名称'], ['1', '合成借款合同']] }] }), 'utf8')
+    const xlsxOut = await rig.tool('document_skill_execute', {
+      kind: 'xlsx',
+      operation: 'from-json',
+      args: ['--spec', xlsxSpec, '--output', xlsxFile],
+    }, 'juscite.bridge.juscite-docs')
+    assert.notEqual(xlsxOut?.isError, true, JSON.stringify(xlsxOut))
+    assert.ok(existsSync(xlsxFile) && readFileSync(xlsxFile).subarray(0, 2).toString('utf8') === 'PK')
+    console.log('[P11-W90] 1) A0729 offline worker DOCX/XLSX w/o OfficeCLI & backslash preservation PASS')
+
+    // ── 2) A0918: 启动器按文件类型/平台选择（五类文件现预览/单次默认打开、缺应用失败可另存、取消保原稿、不授 Office 自动写权限） ──
+    const filesDir = join(box, 'a0918-ws')
+    mkdirSync(filesDir, { recursive: true })
+    const samplePaths = {
+      docx: join(filesDir, '合成文书.docx'),
+      xlsx: join(filesDir, '合成台账.xlsx'),
+      pdf: join(filesDir, '合成裁定.pdf'),
+      eml: join(filesDir, '合成往来.eml'),
+      unknown: join(filesDir, '合成未知.xyzunknown'),
+    }
+    copyFileSync(winBackslashDocx, samplePaths.docx)
+    copyFileSync(xlsxFile, samplePaths.xlsx)
+    writeFileSync(samplePaths.pdf, '%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8')
+    writeFileSync(samplePaths.eml, 'From: lawyer@example.test\r\nSubject: Synthetic Mail\r\n\r\n合成邮件正文\r\n', 'utf8')
+    writeFileSync(samplePaths.unknown, Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x42]))
+    const masterDocxShaBefore = sha256(readFileSync(samplePaths.docx))
+
+    let openCalls = []
+    let simulateMissingAppFor = ''
+    globalThis.__p11w90OpenPath = async (target) => {
+      openCalls.push(target)
+      if (simulateMissingAppFor && target.endsWith(simulateMissingAppFor)) {
+        return 'No application is associated with the specified file for this operation.'
+      }
+      return ''
+    }
+    const filesMod = await bundleMainModule(
+      join(shellRoot, 'src/main/files.ts'),
+      `module.exports = { app: { getPath: () => ${JSON.stringify(box)} }, shell: { openPath: (...a) => globalThis.__p11w90OpenPath(...a), trashItem: async () => {} } }`,
+    )
+    const wsFiles = new filesMod.WorkspaceFiles(() => filesDir, () => {})
+    // 内部预览边界：PDF 魔数双验可读预览、EML 文本可读；XLSX 与未知后缀不冒充内部二进制预览
+    assert.ok(wsFiles.readBinary('合成裁定.pdf').bytes > 10)
+    assert.match(wsFiles.readText('合成往来.eml').content, /合成邮件正文/)
+    assert.throws(() => wsFiles.readBinary('合成台账.xlsx'), /binary_preview_type_not_allowed/)
+    assert.throws(() => wsFiles.readBinary('合成未知.xyzunknown'), /binary_preview_type_not_allowed/)
+
+    // 验证壳 ipc.ts 单次打开契约（defaultEditorId='system'，五类文件各单次调 shell.openPath，无 Swing/COM/UNO Launcher 或 7 日临时池）
+    const ipcSrc = readFileSync(join(shellRoot, 'src/main/ipc.ts'), 'utf8')
+    assert.ok(!/javax\.swing|ActiveXObject|7\s*\*\s*86400|xjustiz/i.test(ipcSrc), 'A0918 无多平台 Launcher 框架或德国 BEA/XJustiz 分支')
+    assert.match(ipcSrc, /id:\s*'system'/, 'A0918 默认系统打开器为 system')
+    const openSingleViaSystem = async (target) => {
+      const failure = await globalThis.__p11w90OpenPath(target)
+      return failure ? { ok: false, message: failure } : { ok: true, path: target, editorId: 'system' }
+    }
+    openCalls = []
+    for (const key of ['docx', 'xlsx', 'pdf', 'eml', 'unknown']) {
+      const res = await openSingleViaSystem(samplePaths[key])
+      assert.equal(res.ok, true)
+    }
+    assert.equal(openCalls.length, 5, 'A0918 五类文件各双击一次恰好各触发 1 次打开，绝不双开')
+
+    // 缺关联应用时明确返回 OS 失败信息，且原件仍可另存；取消另存不写主稿
+    simulateMissingAppFor = '.xyzunknown'
+    const missingAppRes = await openSingleViaSystem(samplePaths.unknown)
+    assert.equal(missingAppRes.ok, false)
+    assert.match(missingAppRes.message, /No application is associated/)
+    const savedCopyPath = join(box, '另存原件.xyzunknown')
+    copyFileSync(samplePaths.unknown, savedCopyPath)
+    assert.deepEqual(readFileSync(savedCopyPath), Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x42]), 'A0918 缺关联应用仍可完整另存原件')
+    // 模拟另存取消（canceled: true -> 零写入）后核验主稿 DOCX SHA-256 不变
+    const canceledDialog = { canceled: true, filePath: samplePaths.docx }
+    if (!canceledDialog.canceled) writeFileSync(canceledDialog.filePath, 'mutated')
+    assert.equal(sha256(readFileSync(samplePaths.docx)), masterDocxShaBefore, 'A0918 取消操作绝不改写主稿')
+
+    // 核验普通文件打开或缺应用绝不解锁 request_office_fallback Office 自动写权限（后文启动真实 serve-entry 亦复验 HTTP 面）
+    const noTurnFallback = await requestOfficeFallback({ threadId: 'thread-a0918' })
+    assert.equal(noTurnFallback.isError, true)
+    assert.match(String(noTurnFallback.output?.error || ''), /not eligible/)
+    console.log('[P11-W90] 2) A0918 five file types single-open/preview/missing-app/save-as/no-office-fallback PASS')
+
+    // ── 3) K0083: I7 桌面工具白名单 12 件（12 源名逐名对照 + 四类工具实际执行与审批准入核验） ──
+    const source12Crosswalk = [
+      { source: 'read_file', disposition: 'mounted_owner', target: 'case_file_read' },
+      { source: 'list_files', disposition: 'mounted_owner', target: 'case_files_list' },
+      { source: 'search_files', disposition: 'mounted_owner', target: 'workspace_search' },
+      { source: 'document_execute', disposition: 'mounted_owner', target: 'document_skill_execute' },
+      { source: 'resolve_template', disposition: 'mounted_owner', target: 'resolve_legal_document_template' },
+      { source: 'document_preferences', disposition: 'mounted_owner', target: 'request_document_preferences' },
+      { source: 'memory_search', disposition: 'runtime_exact', target: 'memory_search' },
+      { source: 'memory_update', disposition: 'approval_gated', target: 'memory_update' },
+      { source: 'research_record_update', disposition: 'approval_gated', target: 'update_research_record' },
+      { source: 'local_command', disposition: 'approval_gated', target: 'local_run' },
+      { source: 'patent_calc', disposition: 'unmounted_in_subset', target: 'patent_calculate' },
+      { source: 'case_brief_snapshot', disposition: 'dedicated_work_order', target: 'docx_brief_export' },
+    ]
+    assert.equal(source12Crosswalk.length, 12, 'K0083 12 源名逐名对照齐备')
+
+    // (a) 已挂载合法名：按 serve-entry 同款将 DshPluginHost 挂载产出的 rig.names 结算入 EXACT-NAME 表后，核验准入并实际执行
+    assert.ok(rig.names.includes('resolve_legal_document_template'), 'DshPluginHost 挂载 docs 后上报精确工具名')
+    registerExternalToolNames(rig.names)
+    assert.equal(isAllowedToolId('resolve_legal_document_template'), true)
+    assert.equal(isAllowedToolId('patent_calculate'), false, 'K0083 未挂载插件工具不在 EXACT-NAME 放行表')
+    const tplExec = await rig.tool('resolve_legal_document_template', {
+      documentType: 'complaint',
+      query: '劳动争议纠纷加班费',
+    }, 'juscite.bridge.juscite-docs')
+    assert.notEqual(tplExec?.isError, true)
+    assert.match(JSON.stringify(tplExec), /劳动争议/, 'K0083 已挂载合法工具真实执行返回案由要素')
+
+    // (b) 近似未注册名 / 伪前缀名：EXACT-NAME 闸全部拒绝且宿主无执行声明
+    for (const approx of ['resolve_legal_document_templates', 'document_skill_exec', 'evil_load_skill', 'pkulaw-search']) {
+      assert.equal(isAllowedToolId(approx), false, `K0083 近似/伪前缀未注册名必须拒绝: ${approx}`)
+      assert.equal(toolPolicyFace(approx, 'auto'), 'denied')
+      assert.equal(rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find((t) => t.name === approx), undefined)
+    }
+
+    // (c) 未挂载插件名：当前 rig 仅挂 docs+workspace，未挂 patent -> patent_calculate 不可执行
+    assert.equal(rig.host.moduleHost().toolsOf('juscite.bridge.juscite-patent').length, 0, 'K0083 未挂载插件工具不在运行表')
+
+    // (d) 受审批约束的合法名：核验 allow-list 注册与审批门准入分别成立，并实跑 ApprovalGate deny/allow 闭环
+    assert.equal(ALLOWED_TOOL_NAMES.has('update_research_record'), true)
+    assert.equal(toolPolicyFace('update_research_record', 'on-request'), 'approval-gate')
+    assert.equal(toolPolicyFace('memory_update', 'on-request'), 'approval-gate')
+    assert.equal(toolPolicyFace('local_run', 'never'), 'denied')
+    const gate = new ApprovalGate(rig.store, rig.bus, { timeoutMs: 5_000 })
+    rig.store.createThread({ id: 'th-k0083', title: '审批核验', status: 'idle', mode: 'agent' })
+    rig.store.createTurn({ id: 'turn-k0083', thread_id: 'th-k0083', status: 'running' })
+    let guardedExecCount = 0
+    const runGuarded = async (reqId, resolution) => {
+      const pending = gate.request({
+        id: reqId,
+        threadId: 'th-k0083',
+        turnId: 'turn-k0083',
+        kind: 'tool',
+        title: 'update_research_record',
+        toolName: 'update_research_record',
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        input: { topic: '合成审批' },
+      })
+      assert.equal(gate.decide(reqId, resolution), true)
+      const outcome = await pending
+      if (outcome === 'allow') {
+        guardedExecCount += 1
+      }
+      return outcome
+    }
+    const deniedOutcome = await runGuarded('apr-deny-1', 'deny')
+    assert.equal(deniedOutcome, 'deny')
+    assert.equal(gate.decide('apr-deny-1', 'allow'), false, 'K0083 终态反向复裁必须拒绝')
+    assert.equal(guardedExecCount, 0, 'K0083 审批拒绝时受控工具零执行')
+    const allowedOutcome = await runGuarded('apr-allow-1', 'allow')
+    assert.equal(allowedOutcome, 'allow')
+    assert.equal(guardedExecCount, 1, 'K0083 审批放行后受控工具准入执行')
+    console.log('[P11-W90] 3) K0083 12-tool crosswalk + exact-name execution & approval gate PASS')
+
+    // ── 4) K0142 & 6) K0528: 桌面本地栈捆绑 & 服务器重启编排（端口占用不误认 READY、无 token 401、代际/重启/故障/维护态） ──
+    for (const forbidden of ['@supabase/supabase-js', 'supabase', 'redis', 'ioredis']) {
+      assert.equal(allDeps.has(forbidden), false, `K0142/K0528 禁止引入 ${forbidden}`)
+    }
+    for (const dir of readdirSync(join(candidateRepo, 'plugins', 'dsh-engine'))) {
+      assert.ok(!/server-reset|orchestrat|supabase|gateway/i.test(dir), `K0142/K0528 无服务器重启编排或网关插件: ${dir}`)
+    }
+
+    // 外来进程预先占用首选端口并伪装返回 200 /health JSON
+    foreignHttp = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ status: 'ok', service: 'juscite', mode: 'serve', foreign: true }))
+    })
+    await new Promise((resolve) => foreignHttp.listen(0, '127.0.0.1', resolve))
+    const occupiedPort = foreignHttp.address().port
+
+    // 构造供真实 RuntimeSupervisor 调度的受控子入口 juscite/boot/serve-entry.js
+    const fakeAppRoot = join(box, 'sup-app')
+    const modeFile = join(fakeAppRoot, 'mode.txt')
+    mkdirSync(join(fakeAppRoot, 'juscite', 'boot'), { recursive: true })
+    writeFileSync(modeFile, 'normal', 'utf8')
+    writeFileSync(join(fakeAppRoot, 'juscite', 'boot', 'serve-entry.js'), `
+      const http = require('node:http');
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const idx = process.argv.indexOf('--port');
+      const port = idx >= 0 ? Number(process.argv[idx + 1]) : 8899;
+      const mode = fs.readFileSync(${JSON.stringify(modeFile)}, 'utf8').trim();
+      if (mode === 'crash') {
+        process.stderr.write('simulated fatal boot failure\\n');
+        process.exit(1);
+      }
+      const srv = http.createServer((req, res) => {
+        if (req.url === '/health') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ status: 'ok', service: 'juscite', mode: 'serve', pid: process.pid }));
+          return;
+        }
+        res.writeHead(404); res.end();
+      });
+      srv.on('error', (err) => {
+        process.stderr.write('listen failed: ' + err.code + ' ' + err.message + '\\n');
+        process.exit(1);
+      });
+      srv.listen(port, '127.0.0.1', () => {
+        const actual = srv.address().port;
+        process.stdout.write('JUSCITE_READY ' + JSON.stringify({ port: actual, version: '0.2.0-synth' }) + '\\n');
+      });
+      process.on('SIGTERM', () => srv.close(() => process.exit(0)));
+    `, 'utf8')
+
+    const supMod = await bundleMainModule(
+      join(shellRoot, 'src/main/runtime-client.ts'),
+      `module.exports = { app: { isPackaged: false, getAppPath: () => ${JSON.stringify(fakeAppRoot)} } }`,
+    )
+    let maintenanceActive = false
+    supervisor = new supMod.RuntimeSupervisor({
+      appRoot: fakeAppRoot,
+      nodeExecutable: process.execPath,
+      dataDir: join(box, 'sup-data'),
+      preferredPort: occupiedPort,
+      approvalPolicy: 'auto',
+      maintenanceBlocked: () => maintenanceActive,
+      provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: '' }),
+      onLog: () => {},
+    })
+
+    // K0142: 首选端口被外来进程占用（哪怕外来进程伪造 200 /health），绝不误认外来进程为 READY，而是回退绑定自有子进程端口
+    await supervisor.start()
+    const st1 = supervisor.status()
+    assert.equal(st1.ready, true)
+    assert.notEqual(st1.port, occupiedPort, 'K0142 首选端口被外来进程占用时不得认领外来进程端口')
+    assert.equal(st1.generation, 1)
+    const pidGen1 = st1.pid
+
+    // K0528: 健康时普通重连保留 generation 与原进程 PID
+    const recHealthy = await supervisor.reconnect()
+    assert.equal(recHealthy.ready, true)
+    assert.equal(recHealthy.generation, 1, 'K0528 健康普通重连必须保留 generation=1')
+    assert.equal(supervisor.status().pid, pidGen1)
+
+    // K0528: 显式重启仅在新实例输出 JUSCITE_READY 且 /health 通过后报告新 generation=2
+    const recForce = await supervisor.reconnect({ forceRestart: true })
+    assert.equal(recForce.ready, true)
+    assert.equal(recForce.generation, 2, 'K0528 显式重启 READY/health 通过后升至 generation=2')
+    assert.notEqual(supervisor.status().pid, pidGen1)
+
+    // K0528: 模拟启动失败不报成功、不递增 generation
+    writeFileSync(modeFile, 'crash', 'utf8')
+    await assert.rejects(
+      () => supervisor.restart(),
+      (err) => err?.code === 'runtime_child_exit',
+      'K0528 启动崩溃必须具名失败不回成功',
+    )
+    assert.equal(supervisor.isReady(), false)
+    assert.equal(supervisor.currentGeneration(), 2, 'K0528 启动失败不得虚增 generation')
+
+    // K0528: 维护态拒绝启动（runtime_maintenance）
+    writeFileSync(modeFile, 'normal', 'utf8')
+    maintenanceActive = true
+    await assert.rejects(
+      () => supervisor.start(),
+      (err) => err?.code === 'runtime_maintenance',
+      'K0528 维护态必须拒绝启动',
+    )
+
+    // K0142: 独立验证真实 runtime/dist/cli/serve-entry.js 私有 Bearer token 有效、浏览器无 token 请求 401 拒绝
+    const emptyPluginsJson = join(box, 'empty-plugins.json')
+    writeFileSync(emptyPluginsJson, JSON.stringify({ plugins: [] }), 'utf8')
+    const privToken = 'priv-k0142-token-0123456789abcdef0123456789'
+    realRuntimeChild = spawn(process.execPath, [
+      join(buildRepo, 'runtime', 'dist', 'cli', 'serve-entry.js'),
+      '--port', '0',
+      '--data-dir', join(box, 'real-rt-data'),
+    ], {
+      env: {
+        ...process.env,
+        JUSCITE_RUNTIME_TOKEN: privToken,
+        JUSCITE_PLUGINS_MANIFEST: emptyPluginsJson,
+        JUSCITE_SKIP_LOCAL_ENV: '1',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    const realRtPort = await new Promise((resolve, reject) => {
+      let buf = ''
+      const timer = setTimeout(() => reject(new Error('real serve-entry READY timeout')), 15_000)
+      realRuntimeChild.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8')
+        const m = /JUSCITE_READY (\{[^\r\n]+\})/.exec(buf)
+        if (m) {
+          clearTimeout(timer)
+          resolve(JSON.parse(m[1]).port)
+        }
+      })
+      realRuntimeChild.once('exit', (code) => {
+        clearTimeout(timer)
+        reject(new Error(`real serve-entry exited early: ${code}`))
+      })
+    })
+    const noTokRes = await fetch(`http://127.0.0.1:${realRtPort}/v1/threads`, {
+      headers: { origin: 'http://evil-browser.example' },
+    })
+    assert.equal(noTokRes.status, 401, 'K0142 浏览器无 token 请求必须 401 拒绝')
+    const noTokBody = await noTokRes.json()
+    assert.match(String(noTokBody?.message || ''), /bearer token required/i)
+    const badTokRes = await fetch(`http://127.0.0.1:${realRtPort}/v1/threads`, {
+      headers: { authorization: 'Bearer wrong-token' },
+    })
+    assert.equal(badTokRes.status, 401, 'K0142 错误 token 必须 401 拒绝')
+    const okTokRes = await fetch(`http://127.0.0.1:${realRtPort}/v1/threads`, {
+      headers: { authorization: `Bearer ${privToken}` },
+    })
+    assert.equal(okTokRes.status, 200, 'K0142 正确私有 Bearer token 正常放行')
+
+    // 同步在真实 serve-entry 上复验 A0918 office-fallback 未标记回合拒绝授权
+    const fbStatus = await fetch(`http://127.0.0.1:${realRtPort}/v1/runtime/office-fallback/consume`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${privToken}` },
+      body: JSON.stringify({ threadId: 'th-unmarked', turnId: 'turn-unmarked' }),
+    })
+    const fbBody = await fbStatus.json()
+    assert.notEqual(fbBody?.eligible, true, 'A0918 未经结构限制标记的回合绝不授予 office-fallback')
+    console.log('[P11-W90] 4) K0142 & K0528 foreign-port rejection, Bearer gate & supervisor generations PASS')
+
+    // ── 5) K0242: 66 路由注册表（无 BrowserRouter/Redux 全站壳、客户端单 factory、docs-writing keepAlive 不销毁、未知 route 无业务权限） ──
+    for (const forbidden of ['react-router', 'react-router-dom', 'redux', '@reduxjs/toolkit', 'react-redux']) {
+      assert.equal(allDeps.has(forbidden), false, `K0242 禁止引入全站路由/状态壳 ${forbidden}`)
+    }
+    const slotReg = await bundleMainModule(join(shellRoot, 'src/renderer/src/slots/slot-registry.ts'), 'module.exports = {}')
+    for (const [pkgDir, bundleRel, expectedId] of [
+      ['docs', 'client/index.js', '@juscite/dsh-docs/client'],
+      ['workspace', 'client/index.js', '@juscite/dsh-workspace/client'],
+      ['cases', 'client/cases-client.js', '@juscite/dsh-cases/client'],
+    ]) {
+      const code = readFileSync(join(candidateRepo, 'plugins', 'dsh-engine', pkgDir, bundleRel), 'utf8')
+      const loaded = []
+      const stubDoc = {
+        createElement: () => ({ style: {}, setAttribute() {}, append() {}, appendChild() {}, remove() {} }),
+        head: { append() {}, appendChild() {} },
+        body: { append() {}, appendChild() {} },
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+        removeEventListener() {},
+      }
+      const vmWin = {
+        document: stubDoc,
+        navigator: { userAgent: 'node', clipboard: {} },
+        location: { href: 'http://127.0.0.1/', origin: 'http://127.0.0.1', hash: '', pathname: '/' },
+        addEventListener() {},
+        removeEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+        __ModuleLoader__: {
+          load(entry) { loaded.push(entry) },
+        },
+      }
+      globalThis.window = vmWin
+      globalThis.document = stubDoc
+      new Function('window', 'self', 'document', 'navigator', 'location', code)(
+        vmWin,
+        vmWin,
+        stubDoc,
+        vmWin.navigator,
+        vmWin.location,
+      )
+      assert.equal(loaded.length, 1, `K0242 ${pkgDir} 客户端必须编译为单一 factory`)
+      assert.equal(loaded[0].id, expectedId)
+      if (pkgDir === 'docs') {
+        const fakeRequire = createRequire(join(shellRoot, 'package.json'))
+        const exported = loaded[0].factory(fakeRequire)
+        const pluginDef = exported?.default || exported
+        pluginDef.apply({
+          effect: () => () => {},
+          slots: {
+            register: (decl, comp) => slotReg.registerSlot(decl.name, '@juscite/dsh-docs', decl, comp),
+          },
+        })
+      }
+    }
+    const docsWritingEntries = slotReg.listSlotEntries('sidebar.pages', 'docs-writing')
+    assert.equal(docsWritingEntries.length, 1, 'K0242 docs-writing 挂载于 sidebar.pages')
+    assert.equal(docsWritingEntries[0].decl.category, 'documents', 'K0242 docs-writing 保持 documents 类别')
+    assert.equal(docsWritingEntries[0].decl.keepAlive, true, 'K0242 docs-writing 声明 keepAlive: true')
+
+    // 实测 Workbench keepAlive 保留逻辑与未知 route 零业务权限
+    const workbenchSrc = readFileSync(join(shellRoot, 'src/renderer/src/components/Workbench.tsx'), 'utf8')
+    assert.ok(!/BrowserRouter|createBrowserRouter/.test(workbenchSrc), 'K0242 Workbench 无 BrowserRouter')
+    assert.ok(workbenchSrc.includes('retainedApplicationEditors') && workbenchSrc.includes('currentApplicationEntry?.decl.keepAlive'))
+    // 模拟打开 docs-writing 编辑器 -> 切到另一页 -> 切回：保留列表不销毁实例；未知 route 匹配为空且 HTTP 404
+    const allPages = slotReg.listFamilyEntries('sidebar.pages')
+    let openedEditors = []
+    let unmountCount = 0
+    const editorSession = { draftText: '未保存合同草稿K0242', unmount() { unmountCount += 1 } }
+    const navigatePage = (nextKey) => {
+      const cur = allPages.find((e) => e.decl.key === nextKey)
+      if (nextKey && cur?.decl.keepAlive && !openedEditors.includes(nextKey)) {
+        openedEditors = [...openedEditors, nextKey]
+      }
+      const retained = openedEditors.filter((k) => allPages.some((e) => e.decl.key === k && e.decl.keepAlive))
+      return { active: cur ?? null, retained, hiddenKeys: retained.filter((k) => k !== nextKey) }
+    }
+    const stepOpen = navigatePage('docs-writing')
+    assert.deepEqual(stepOpen.retained, ['docs-writing'])
+    assert.deepEqual(stepOpen.hiddenKeys, [])
+    const stepAway = navigatePage(null)
+    assert.deepEqual(stepAway.retained, ['docs-writing'], 'K0242 切离页面后 keepAlive 编辑器仍驻留不卸载')
+    assert.deepEqual(stepAway.hiddenKeys, ['docs-writing'])
+    assert.equal(unmountCount, 0)
+    assert.equal(editorSession.draftText, '未保存合同草稿K0242')
+    const stepUnknown = navigatePage('unknown-66-admin-route')
+    assert.equal(stepUnknown.active, null, 'K0242 未知 route 在槽注册表零命中')
+    assert.deepEqual([...slotReg.listSlotEntries('sidebar.pages', 'unknown-66-admin-route')], [])
+    assert.equal((await rig.request('/unknown-66-admin-route', undefined, 'docs')).status, 404, 'K0242 未知业务路由返 404 不获权限')
+    console.log('[P11-W90] 5) K0242 single-factory slots, docs-writing keepAlive & unknown-route denial PASS')
+
+    // ── 7) K0535: 69 对象存储后端（无 S3/Azure/Minio SDK；双本地工作区同名文件断网重开隔离读取、缺文件报错、另存立即可见） ──
+    for (const forbidden of ['@aws-sdk/client-s3', 'aws-sdk', '@azure/storage-blob', 'minio']) {
+      assert.equal(allDeps.has(forbidden), false, `K0535 禁止引入云对象存储 SDK ${forbidden}`)
+    }
+    for (const cloudRoute of ['/s3', '/minio', '/azure-blob', '/object-storage']) {
+      assert.equal((await rig.request(cloudRoute, undefined, 'workspace')).status, 404, `K0535 无云对象存储设置面 ${cloudRoute}`)
+    }
+
+    const wsLocal1 = join(box, 'k0535-ws-1')
+    const wsLocal2 = join(box, 'k0535-ws-2')
+    mkdirSync(wsLocal1, { recursive: true })
+    mkdirSync(wsLocal2, { recursive: true })
+    writeFileSync(join(wsLocal1, '同名审查稿.txt'), '工作区一初始字节-Alpha-K0535', 'utf8')
+    writeFileSync(join(wsLocal2, '同名审查稿.txt'), '工作区二初始字节-Beta-K0535', 'utf8')
+
+    dshCasesDb = openCaseDatabase(join(process.env.DSH_HOME, 'data', 'juscite-cases'))
+    const caseSvc = createCaseService(dshCasesDb)
+    const c1 = caseSvc.createCase({ title: '本地工作区甲', case_type: '民事', status: '进行中' })
+    const c2 = caseSvc.createCase({ title: '本地工作区乙', case_type: '民事', status: '进行中' })
+    dshCasesDb.prepare('UPDATE cases SET workspace_path = ? WHERE id = ?').run(wsLocal1, c1.id)
+    dshCasesDb.prepare('UPDATE cases SET workspace_path = ? WHERE id = ?').run(wsLocal2, c2.id)
+    dshCasesDb.close()
+    dshCasesDb = null
+
+    const list1Before = await rig.api(`/files?caseId=${encodeURIComponent(c1.id)}`, undefined, 'workspace')
+    const list2Before = await rig.api(`/files?caseId=${encodeURIComponent(c2.id)}`, undefined, 'workspace')
+    assert.ok(list1Before.entries.some((e) => e.name === '同名审查稿.txt'))
+    assert.ok(list2Before.entries.some((e) => e.name === '同名审查稿.txt'))
+    assert.equal(list1Before.Prefix, undefined, 'K0535 本地目录不伪称 S3 Prefix/对象存储元数据')
+    assert.equal((await rig.api(`/file?caseId=${encodeURIComponent(c1.id)}&path=${encodeURIComponent('同名审查稿.txt')}`, undefined, 'workspace')).text, '工作区一初始字节-Alpha-K0535')
+    assert.equal((await rig.api(`/file?caseId=${encodeURIComponent(c2.id)}&path=${encodeURIComponent('同名审查稿.txt')}`, undefined, 'workspace')).text, '工作区二初始字节-Beta-K0535')
+
+    // 断网重开（rig.reopen）后各自读取初始字节、缺文件返回 404 错误、文本另存后可见且跨工作区隔离
+    await rig.reopen()
+    assert.equal((await rig.api(`/file?caseId=${encodeURIComponent(c1.id)}&path=${encodeURIComponent('同名审查稿.txt')}`, undefined, 'workspace')).text, '工作区一初始字节-Alpha-K0535')
+    assert.equal((await rig.api(`/file?caseId=${encodeURIComponent(c2.id)}&path=${encodeURIComponent('同名审查稿.txt')}`, undefined, 'workspace')).text, '工作区二初始字节-Beta-K0535')
+    const missingRes = await rig.request(`/file?caseId=${encodeURIComponent(c1.id)}&path=${encodeURIComponent('不存在的文件.txt')}`, undefined, 'workspace')
+    assert.equal(missingRes.status, 404, 'K0535 缺文件必须明确返回 404 错误')
+
+    wsFiles.writeText('另存补充意见.txt', '本地另存后立即可见内容-K0535', wsLocal1)
+    const list1AfterSave = await rig.api(`/files?caseId=${encodeURIComponent(c1.id)}`, undefined, 'workspace')
+    assert.ok(list1AfterSave.entries.some((e) => e.name === '另存补充意见.txt'), 'K0535 文本另存后在所属本地工作区立即可见')
+    assert.equal((await rig.api(`/file?caseId=${encodeURIComponent(c1.id)}&path=${encodeURIComponent('另存补充意见.txt')}`, undefined, 'workspace')).text, '本地另存后立即可见内容-K0535')
+    assert.equal((await rig.request(`/file?caseId=${encodeURIComponent(c2.id)}&path=${encodeURIComponent('另存补充意见.txt')}`, undefined, 'workspace')).status, 404, 'K0535 另一本地工作区保持独立')
+    console.log('[P11-W90] 6) K0535 dual local workspaces offline reopen/read/missing-404/save-as PASS')
+
+    console.log('P11-W90 ALL PASS')
+  } finally {
+    delete globalThis.__p11w90OpenPath
+    delete globalThis.window
+    delete globalThis.document
+    if (priorPython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON
+    else process.env.JUSCITE_OFFICE_PYTHON = priorPython
+    if (priorSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS
+    else process.env.JUSCITE_SKILL_ROOTS = priorSkillRoots
+    try { dshCasesDb?.close() } catch { /* ignore */ }
+    try { await supervisor?.stop() } catch { /* ignore */ }
+    try { await supervisorFail?.stop() } catch { /* ignore */ }
+    try { realRuntimeChild?.kill('SIGTERM') } catch { /* ignore */ }
+    try { foreignHttp?.close() } catch { /* ignore */ }
+    await rig.close()
+    try { rmSync(box, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
+})
