@@ -1581,6 +1581,15 @@ function applyPlatformMenu(): void {
  * 非编辑选区给复制/全选两项；链接仅当 web/mail（http/https/mailto）时提供
  * 「打开链接」经系统浏览器，file:/自定义 scheme 无 OpenExternal 动作。
  */
+function isAllowedContextMenuLink(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
 function attachContextMenu(window: BrowserWindow): void {
   if (process.platform !== 'darwin') return;
   window.webContents.on('context-menu', (_event, props) => {
@@ -1592,7 +1601,7 @@ function attachContextMenu(window: BrowserWindow): void {
       template.push({ role: 'copy' }, { role: 'selectAll' });
     }
     const linkUrl = typeof props.linkURL === 'string' ? props.linkURL : '';
-    if (linkUrl && isAllowedExternalUrl(linkUrl)) {
+    if (linkUrl && isAllowedContextMenuLink(linkUrl)) {
       template.push({ label: '打开链接', click: () => { void shell.openExternal(linkUrl); } });
     }
     if (template.length === 0) return;

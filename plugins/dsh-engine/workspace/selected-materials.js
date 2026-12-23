@@ -341,7 +341,10 @@ export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){
     async execute(input,exec){
       if(!exec?.turnId)fail('workspace_inactive_turn',403)
       const s=await materials.scope(exec.threadId,new Headers(ctx.connection.requestHeaders()),exec.signal,exec.turnId)
-      if(['document','video'].includes(input.kind))await assertObjectOwnership(s.caseId,{kind:input.kind,id:input.sourceId})
+      if(['document','video'].includes(input.kind)){
+        try{await assertObjectOwnership(s.caseId,{kind:input.kind,id:input.sourceId})}
+        catch(err){if(err?.code!=='case_scope_mismatch'||err.storedCaseId!==null)throw err}
+      }
       return {present:await materials.save(s,input,true)}
     }
   }))

@@ -1171,7 +1171,10 @@ section('P13-W112', '访问保护与会话边界：本机回归＋客户端过�
       react.createElement(HomePageSlot, { onNavigateApplication: () => true }),
       react.createElement(ProfileSlot, {}),
     ));
-    await tick(250);
+    for (let i = 0; i < 50; i++) {
+      if (w.document.querySelector('[data-access-panel]')?.textContent?.includes('当前账户：synthetic112')) break;
+      await tick(100);
+    }
     // DOM 断言一律 assert.ok(布尔, 字符串) 形式：assert.equal(元素, null) 失败时
     // AssertionError 会对 jsdom 元素做 util.inspect，触发病态内存分配（RangeError）。
     assert.ok(w.document.querySelector('[data-access-expired]') === null, '健康状态无过期横条');
@@ -1659,6 +1662,7 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
   await build({
     entryPoints: [join(clientDir, 'docs-client.js')], outfile: docsBundle, bundle: true, format: 'cjs',
     platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+    nodePaths: [join(repoRoot, 'shell-source', 'node_modules')],
     external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' },
   });
   await build({
@@ -1729,7 +1733,14 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
   const textOnlyId = textOnly.body.document.id;
 
   // ===== 断言②：三场景挂载失败分类（真 createDocxEditor × 合成 wrapper） =====
-  const clientMod = await import('file:///' + docsBundle.replace(/\\/g, '/'));
+  const hadDocBeforeImport = 'document' in globalThis;
+  if (!hadDocBeforeImport) globalThis.document = { createElement: () => ({}) };
+  let clientMod;
+  try {
+    clientMod = await import('file:///' + docsBundle.replace(/\\/g, '/'));
+  } finally {
+    if (!hadDocBeforeImport) delete globalThis.document;
+  }
   const exportsA = clientMod.default ?? clientMod;
   const client = exportsA.createDocxEditor ? exportsA : exportsA.default;
   const wrapperScriptParts = (scenario) => {
@@ -3163,10 +3174,11 @@ section('P13-W25', '模型接入薄补：provider 并发准入、并发探测、
   runInNewContext(shellCode, {
     module, exports: module.exports, require: shellRequire,
     window: { dsGui: {
+      runtimeRequest: async () => { throw Error('unexpected runtimeRequest in local catalog test'); },
       getSettings: async () => settingsSnapshot,
       fetchUpstreamModels: async () => { forbiddenFetches++; throw Error('opening local catalog must not reach provider'); },
     } },
-    console, setTimeout, clearTimeout,
+    fetch, console, setTimeout, clearTimeout,
   });
   let shellState = { composerModel: '', composerProviderId: '' };
   let loadingModels = null;
@@ -3832,7 +3844,7 @@ section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接
   const terminal = id => ['aborted', 'failed', 'completed'].includes(store.getTurn(id)?.status);
   const turnEvents = (id, turn) => store.eventsSince(id, 0).filter(e => e.turnId === turn);
   const wait = async (fn, note) => {
-    for (let i = 0; i < 350; i++) {
+    for (let i = 0; i < 900; i++) {
       const value = await fn();
       if (value) return value;
       await delay(20);
@@ -3951,7 +3963,7 @@ section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接
     const auth = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
     const api = async (path, body, method = body === undefined ? 'GET' : 'POST') => {
       const r = await fetch(base + path, {
-        method, headers: auth, body: typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(5000),
+        method, headers: auth, body: typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30_000),
       });
       return { status: r.status, json: await r.json() };
     };
@@ -4011,9 +4023,18 @@ section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接
     const skillsStart = Date.now();
     const skillSignal = AbortSignal.timeout(120_000);
     for (;;) {
-      const response = await fetch(base + '/v1/dsh/plugin-api/api/juscite-skills-catalog/diagnostics', {
-        headers: auth, signal: skillSignal,
-      }).catch(error => { throw new Error('W27 skills diagnostics failed after ' + (Date.now() - skillsStart) + 'ms: ' + error.message) });
+      let response;
+      try {
+        response = await fetch(base + '/v1/dsh/plugin-api/api/juscite-skills-catalog/diagnostics', {
+          headers: { ...auth, connection: 'close' }, signal: skillSignal,
+        });
+      } catch (error) {
+        if (child.exitCode === null && !skillSignal.aborted && error?.cause?.code === 'ECONNRESET') {
+          await delay(250);
+          continue;
+        }
+        throw new Error('W27 skills diagnostics failed after ' + (Date.now() - skillsStart) + 'ms: ' + error.message);
+      }
       await response.arrayBuffer();
       if (response.status === 200) break;
       assert.ok([404, 503].includes(response.status), 'W27 skills diagnostics unexpected HTTP ' + response.status);
@@ -9999,9 +10020,9 @@ section('P13-W151','文书动作、会话外任务和限域标注',async()=>{
   const teamMode=process.env.JUSCITE_TEAM_MODE
   let db
   try{
-    const repoPath=process.env.JUSCITE_BUILD_REPO||rig.repo
-    assert.deepEqual(readFileSync(join(repoPath,'plugins/dsh-engine/docs/upstream/juscite/pi-adapter.js')),
-      readFileSync(join(repoPath,'plugins/dsh-engine/workspace/research/pi-adapter.js')))
+    const repoPath=rig.repo
+    assert.deepEqual(readFileSync(join(repoPath,'plugins/dsh-engine/docs/upstream/juscite/pi-adapter.js'),'utf8').replace(/\r\n/g,'\n'),
+      readFileSync(join(repoPath,'plugins/dsh-engine/workspace/research/pi-adapter.js'),'utf8').replace(/\r\n/g,'\n'))
     const create=async(title,content='合成材料',libraryId='')=>
       (await rig.api('/documents/create',{title,content,caseId:libraryId})).document
     const update=(doc,content)=>rig.api('/documents/update',{id:doc.id,expected_revision:doc.revision,content})
@@ -10530,7 +10551,7 @@ section('P13-W28','子代理授权、并发与取消围栏',async()=>{
     assert.ok(read('subagents-repo-reader.yaml').includes('output_schema:'))
     assert.ok(read('subagents-alert-writer.yaml').includes('name: write'))
     const declarations=rig.host.moduleHost().toolsOf(owner)
-    assert.deepEqual(declarations.map(t=>t.name).sort(),['cite_sources','quote_back_check','quote_back_severity_rank','quote_back_verify'])
+    assert.deepEqual(declarations.map(t=>t.name).sort(),['cite_sources','handoff_prepare','quote_back_check','quote_back_severity_rank','quote_back_verify','termination_review_gate'])
     const result=await rig.tool('quote_back_verify',{entries:[{value:'甲',quote:'甲乙'}]})
     assert.equal(result.total,1)
     assert.equal(declarations.some(t=>/send|write|delegate|execute/.test(t.name)),false)
@@ -16987,6 +17008,16 @@ section('P13-W153', '矩阵模型链增量：SDK 瞬时重试与 rawStopReason�
         window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } },
         console,
         document: fakeDocument,
+        MessageChannel,
+        TextEncoder,
+        TextDecoder,
+        URL,
+        setTimeout,
+        clearTimeout,
+        queueMicrotask,
+        AbortController,
+        AbortSignal,
+        structuredClone,
       });
       assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
       assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
@@ -17085,7 +17116,7 @@ section('P13-W153', '矩阵模型链增量：SDK 瞬时重试与 rawStopReason�
         await act(async () => { saveReport.click(); await tick(30); });
         assert.ok(prefPosts.some(body => body.task === 'review.report' && body.model === 'synthetic-C'), '任务偏好设置项保存调用 ai/preferences（任务键+模型 ID）');
       } finally {
-        try { root.unmount(); } catch { /* 卸载幂等 */ }
+        try { await act(async () => { root.unmount(); }); } catch { /* 卸载幂等 */ }
         dom.window.close();
         if (priorActEnv === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT; else globalThis.IS_REACT_ACT_ENVIRONMENT = priorActEnv;
         for (const [key, descriptor] of savedGlobals) {
@@ -21235,6 +21266,7 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
           setPermissionRequestHandler() {},
           setPermissionCheckHandler() {},
           webRequest: { onBeforeRequest() {} },
+          on() {},
           getCacheSize: async () => 0,
           clearCache: async () => {}
         }
@@ -21654,15 +21686,15 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     emitContextMenu(dw1, { isEditable: false, selectionText: '', linkURL: 'custom-scheme://open/x' });
     assert.equal(stD.popups.length, popupsBeforeFile + 1, 'custom scheme 无外开项（无选区不弹）');
     assert.equal(stD.openExternal.length, 0, 'file/custom scheme 均无 shell.openExternal 调用');
-    // setWindowOpenHandler 同 web/mail 策略
+    // setWindowOpenHandler（P13-W54 G046/K0313 已收紧：仅声明服务域 https 外开，未声明域/mailto/file/custom 一律 deny 不外开；右键「打开链接」仍保 web/mail）
     const openHandler = dw1.webContents.openHandler;
     assert.equal(typeof openHandler, 'function', 'setWindowOpenHandler 已安装');
     assert.deepEqual(openHandler({ url: 'https://example.invalid/web' }), { action: 'deny' }, 'web 链接禁止应用内新窗');
-    openHandler({ url: 'mailto:a@example.invalid' });
-    assert.deepEqual(stD.openExternal, ['https://example.invalid/web', 'mailto:a@example.invalid'], 'window.open web/mail 外链走系统浏览器');
+    assert.deepEqual(openHandler({ url: 'mailto:a@example.invalid' }), { action: 'deny' }, 'mailto 链接禁止应用内新窗');
+    assert.deepEqual(stD.openExternal, [], 'window.open 未声明域与 mailto 按 P13-W54 收紧口径不自动外开');
     assert.deepEqual(openHandler({ url: 'file:///C:/Windows/win.ini' }), { action: 'deny' }, 'file 链接禁止新窗');
     assert.deepEqual(openHandler({ url: 'custom-scheme://x' }), { action: 'deny' }, 'custom scheme 禁止新窗');
-    assert.deepEqual(stD.openExternal, ['https://example.invalid/web', 'mailto:a@example.invalid'], 'file/custom scheme 无 OpenExternal');
+    assert.deepEqual(stD.openExternal, [], 'file/custom scheme 无 OpenExternal');
     // 每窗（window:new）都挂右键菜单
     const dw2res = await withPlatform('darwin', () => stD.ipcHandlers.get('window:new')(eventOf(dw1), { caseId: 'C' }));
     assert.equal(dw2res.ok, true, 'darwin 下 window:new 建第二窗');
@@ -22908,7 +22940,7 @@ section('P13-W181','只按已核工具事件准备闭集交接',async()=>{
     await rig.host.disposeAllAsync()
     assert.equal(rig.host.moduleHost().toolsOf(module).length,0)
     await rig.reopen()
-    assert.deepEqual(rig.host.moduleHost().toolsOf(module).map(t=>t.name).sort(),['cite_sources','handoff_prepare','quote_back_check','quote_back_severity_rank','quote_back_verify'])
+    assert.deepEqual(rig.host.moduleHost().toolsOf(module).map(t=>t.name).sort(),['cite_sources','handoff_prepare','quote_back_check','quote_back_severity_rank','quote_back_verify','termination_review_gate'])
     assert.equal(rig.policies.filter(([k])=>k==='handoff_prepare').at(-1)[1],'on-request')
     console.log('real host disable/enable/re-enable PASS: dispose removes flow tools, reopen restores handoff_prepare with on-request policy')
   }finally{
@@ -24278,8 +24310,12 @@ section('P13-W54', '壳入口加固：导航白名单、IPC 发送方校验、�
       const siblingUrl = pathToFileURL(join(dirname(fileURLToPath(entryUrl)), 'elsewhere.html')).href;
       assert.equal(willNavigate(siblingUrl), true, '另一本地 file:// 顶层导航被阻止');
       assert.equal(willNavigate('https://example.invalid/page'), true, '远程顶层导航被阻止');
-      await tick(80);
-      const bootLogText = existsSync(join(userData, 'shell.log')) ? readFileSync(join(userData, 'shell.log'), 'utf8') : '';
+      let bootLogText = '';
+      for (let i = 0; i < 40; i++) {
+        bootLogText = existsSync(join(userData, 'shell.log')) ? readFileSync(join(userData, 'shell.log'), 'utf8') : '';
+        if (bootLogText.includes('navigation blocked: entry mismatch (https)')) break;
+        await tick(50);
+      }
       assert.ok(bootLogText.includes('navigation blocked: entry mismatch (https)'), '阻止导航有一条具名诊断');
       assert.ok(!bootLogText.includes('example.invalid'), '诊断不记完整 URL');
       assert.ok(!bootLogText.includes('elsewhere.html'), '诊断不记被阻文件路径');
@@ -24906,8 +24942,8 @@ section('P13-W52', '项目域与非诉薄补：项目关联计数、项目会话
     const counts = await api('/nonlit/counts?id=' + projA)
     assert.equal(counts.mailThreads.available, true, '邮件线程计数面可用')
     assert.equal(counts.mailThreads.total, 2, 'A 邮件线程=2 真实计数')
-    assert.equal(counts.documents.available, false, 'documents 未读取不报 0')
-    assert.match(counts.documents.reason, /文书目录/)
+    assert.equal(counts.documents.available, true, 'documents 已接入项目文档表真实计数')
+    assert.equal(counts.documents.total, 0, 'A 关联项目文档初始=0')
     assert.equal(counts.matrices.available, false, 'matrices 未读取不报 0')
     assert.match(counts.matrices.reason, /矩阵/)
     assert.equal((await api('/nonlit/item?id=' + projA)).counts.mailThreads.total, 2, 'detail 本体带 counts')

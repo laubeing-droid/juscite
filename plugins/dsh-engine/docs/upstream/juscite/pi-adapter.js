@@ -120,7 +120,7 @@ async function readSseEvents(path, onData, signal) {
  *   status: completed | failed | aborted | cancelled。
  */
 export async function completeTurn(input = {}) {
-  const { prompt, tools, toolPolicy, modelId, signal, timeoutMs, threadId, onToolResult, stopAfterToolResult } = input
+  const { prompt, tools, toolPolicy, memoryPolicy, modelId, signal, timeoutMs, threadId, onToolResult, stopAfterToolResult } = input
   signal?.throwIfAborted()
   const abort = new AbortController()
   const onAbort = () => abort.abort()
@@ -145,6 +145,8 @@ export async function completeTurn(input = {}) {
       body: {
         prompt,
         ...(policy !== undefined ? { toolPolicy: policy } : {}),
+        // P07-W13（A0898/A1050）：严格仅选材料回合的 memoryPolicy 闭集透传（runtime 门校验 none）。
+        ...(memoryPolicy !== undefined ? { memoryPolicy } : {}),
         ...(typeof modelId === 'string' && modelId && modelId !== 'auto' ? { model: modelId } : {}),
       },
       // 等启动回执取到真实 turnId，取消才能真正送达后台。
