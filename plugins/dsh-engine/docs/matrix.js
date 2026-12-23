@@ -401,14 +401,15 @@ export function createMatrixService({ db, docs, docx, modelText, http, modelCata
       result: JSON.parse(row.result_json), locators: JSON.parse(row.locators_json || '[]'), updatedAt: row.updated_at }
   }
   const recordRun = (id, patch) => db.prepare(`INSERT INTO doc_matrix_runs
-    (id, document_id, revision, type, preset, status, result_json, error_code, error_message, structured_transport, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+    (id, document_id, revision, type, preset, status, result_json, error_code, error_message, structured_transport, workflow_id, workflow_revision, config_json, source_manifest_json, created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET status=excluded.status, result_json=excluded.result_json,
       error_code=excluded.error_code, error_message=excluded.error_message,
       structured_transport=excluded.structured_transport, updated_at=excluded.updated_at`).run(
     id, patch.documentId ?? '', patch.revision ?? 0, patch.type ?? '', patch.preset ?? '',
     patch.status ?? 'running', patch.resultJson ?? '', patch.errorCode ?? '', patch.errorMessage ?? '',
-    patch.transport ?? '', patch.createdAt ?? now(), patch.updatedAt ?? now())
+    patch.transport ?? '', patch.workflowId ?? '', patch.workflowRevision ?? 1, patch.configJson ?? '{}',
+    patch.sourceManifestJson ?? '[]', patch.createdAt ?? now(), patch.updatedAt ?? now())
 
   async function readSource(document, input) {
     if (typeof input.text === 'string' && input.text.trim() !== '') {

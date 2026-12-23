@@ -2352,7 +2352,7 @@ section('P03-W05', '客户端批量处置、待决改动锁、跟踪模式串行
     mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
     await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: docsBundle, bundle: true, format: 'cjs',
       platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
-      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+      external: ['react', 'react/jsx-runtime', 'react-dom'], nodePaths: [join(repo, 'shell-source', 'node_modules')], alias: { 'decode-named-character-reference': join(repo, 'shell-source', 'node_modules', 'decode-named-character-reference', 'index.js') }, define: { 'process.env.NODE_ENV': '"production"' } });
     const clientModule = shellRequire(docsBundle);
     const serializeTrackChanges = clientModule.default.serializeTrackChanges;
     assert.equal(typeof serializeTrackChanges, 'function', '构建产物导出 serializeTrackChanges');
@@ -2448,7 +2448,7 @@ section('P03-W07', '文档读取定位、书签条款、变更 watch、统一错
     const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w07-docs-client.cjs');
     await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
       platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
-      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+      external: ['react', 'react/jsx-runtime', 'react-dom'], nodePaths: [join(repo, 'shell-source', 'node_modules')], alias: { 'decode-named-character-reference': join(repo, 'shell-source', 'node_modules', 'decode-named-character-reference', 'index.js') }, define: { 'process.env.NODE_ENV': '"production"' } });
     const client = shellRequire(bundlePath).default;
     for (const fn of ['officeError', 'officeUnknownError', 'documentProtectionState', 'searchWindow', 'stripLeadingEnumerator', 'gatherExtraScopes', 'findRanges', 'bookmarkNameFor', 'bookmarkClauses', 'goToBookmark', 'watchDocumentChanges', 'useSelectionSafe', 'selectionConflict', 'buildSelectionToolRequest', 'createSelectionToolRunner', 'selectionTools', 'SELECTION_TOOLS']) {
       assert.ok(client[fn] !== undefined, '构建产物应导出 locate- 区函数：' + fn);
@@ -3003,7 +3003,7 @@ section('P03-W08', '批注操作族、高亮族、原生批注参考面、富插
     const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w08-docs-client.cjs');
     await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
       platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
-      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+      external: ['react', 'react/jsx-runtime', 'react-dom'], nodePaths: [join(repo, 'shell-source', 'node_modules')], alias: { 'decode-named-character-reference': join(repo, 'shell-source', 'node_modules', 'decode-named-character-reference', 'index.js') }, define: { 'process.env.NODE_ENV': '"production"' } });
     const client = shellRequire(bundlePath).default;
     for (const fn of ['highlightIssues', 'clearHighlights', 'critiqueHint', 'richInsert', 'fillTokens', 'tagControls', 'lockControls', 'resolveCommentThreadForSelection', 'replySelectionComment', 'buildDraftHtml', 'clauseBlocks', 'escapeHtml']) {
       assert.ok(client[fn] !== undefined, '构建产物应导出 annotate-/insert- 区函数：' + fn);
@@ -3694,7 +3694,7 @@ section('P03-W09', '审查状态存 DOCX（DMS 属性/审查快照/谈判状态/
     const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w09-docs-client.cjs');
     await shellRequire('esbuild').build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
       platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
-      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+      external: ['react', 'react/jsx-runtime', 'react-dom'], nodePaths: [join(repo, 'shell-source', 'node_modules')], alias: { 'decode-named-character-reference': join(repo, 'shell-source', 'node_modules', 'decode-named-character-reference', 'index.js') }, define: { 'process.env.NODE_ENV': '"production"' } });
     const client = shellRequire(bundlePath).default;
     for (const fn of ['renderReviewSnapshotPanel', 'renderChangeRequestPanel', 'renderNegotiationPanel', 'snapshotDecisionRows', 'negotiationClauseRow', 'apiCases']) {
       assert.ok(client[fn] !== undefined, '构建产物应导出 P03-W09 面板函数：' + fn);
@@ -3864,7 +3864,7 @@ section('P03-W10', 'redline 卡交互、红线应用复核、条款沉淀、让�
     const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w10-docs-client.cjs');
     await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
       platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
-      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+      external: ['react', 'react/jsx-runtime', 'react-dom'], nodePaths: [join(repo, 'shell-source', 'node_modules')], alias: { 'decode-named-character-reference': join(repo, 'shell-source', 'node_modules', 'decode-named-character-reference', 'index.js') }, define: { 'process.env.NODE_ENV': '"production"' } });
     const client = shellRequire(bundlePath).default;
     for (const fn of ['applyRedline', 'headWindow', 'tailWindow', 'anchorMatches', 'locateClauseRangeLocal', 'ladderCard']) {
       assert.ok(client[fn] !== undefined, '构建产物应导出本包函数：' + fn);

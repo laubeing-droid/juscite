@@ -191,11 +191,12 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
         showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
         showErrorBox: () => {},
       },
-      Menu: { buildFromTemplate: () => ({}) },
+      Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
       Notification: { isSupported: () => false },
       screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
       session: {
         defaultSession: {
+          on: () => {},
           setPermissionRequestHandler: (handler) => handler,
           setPermissionCheckHandler: () => true,
           webRequest: { onBeforeRequest: () => {} },
@@ -280,9 +281,10 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     const resolvedRendererIndex = rendererIndexCandidates.find((p) => existsSync(p)) ?? rendererIndexCandidates[1];
     const actualRendererRoot = dirname(resolvedRendererIndex);
 
-    // 根内页面放行
+    // 根内入口放行（含 query/hash）；P13-W54 收紧 will-navigate 为打包入口精确比较，子路径 page.html 一律阻断
     assert.equal(testWillNavigate(pathToFileURL(join(actualRendererRoot, 'index.html')).href), false, 'in-root index.html allowed');
-    assert.equal(testWillNavigate(pathToFileURL(join(actualRendererRoot, 'sub', 'page.html')).href + '?k=1#s'), false, 'in-root subpath allowed');
+    assert.equal(testWillNavigate(pathToFileURL(join(actualRendererRoot, 'index.html')).href + '?k=1#s'), false, 'in-root index.html with query/hash allowed');
+    assert.equal(testWillNavigate(pathToFileURL(join(actualRendererRoot, 'sub', 'page.html')).href + '?k=1#s'), true, 'non-entry subpath prevented (P13-W54 exact entry guard)');
     // 根外 file://、编码越界（%2e%2e / %2f / %5c）、同名前缀目录、http(s)、javascript/data 全 preventDefault
     assert.equal(testWillNavigate(pathToFileURL(join(dirname(actualRendererRoot), 'outside.html')).href), true, 'out-of-root file:// prevented');
     const rootHref = pathToFileURL(actualRendererRoot).href.replace(/\/$/, '');
@@ -300,14 +302,25 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     assert.equal(mainIndexMod.isAllowedNavigation('http://127.0.0.1:5174/panel', actualRendererRoot, 'http://127.0.0.1:5173'), false, 'dev server different-origin rejected');
     assert.equal(mainIndexMod.isAllowedNavigation('https://example.invalid/', actualRendererRoot), false, 'https without devServerUrl rejected');
 
-    // http(s) 经 setWindowOpenHandler 由系统浏览器外开，且 action=deny
+    // P13-W54 收紧外链策略：未列入 EXTERNAL_URL_POLICY.serviceDomains 的 https 仅 deny 不外开；
+    // 显式在清单内才经 setWindowOpenHandler 交系统浏览器外开（始终 action=deny）；file:// 永远拒绝外开。
     const winOpenHandler = recreatedMainWin.webContents._wcEvents._windowOpenHandler;
     assert.equal(typeof winOpenHandler, 'function', 'setWindowOpenHandler installed');
+    const ipcPolicyMod = req(join(shellOutMain, 'ipc.js'));
+    const prevServiceDomains = [...ipcPolicyMod.EXTERNAL_URL_POLICY.serviceDomains];
     openExternalCalls.length = 0;
-    assert.deepEqual(winOpenHandler({ url: 'https://example.invalid/legal' }), { action: 'deny' }, 'https window open denied in-app');
-    assert.deepEqual(openExternalCalls, ['https://example.invalid/legal'], 'https forwarded to shell.openExternal');
-    assert.deepEqual(winOpenHandler({ url: 'file:///C:/Windows/win.ini' }), { action: 'deny' }, 'file window open denied');
-    assert.deepEqual(openExternalCalls, ['https://example.invalid/legal'], 'file URL NOT forwarded to shell.openExternal');
+    assert.deepEqual(winOpenHandler({ url: 'https://example.invalid/legal' }), { action: 'deny' }, 'unlisted https window open denied in-app');
+    assert.deepEqual(openExternalCalls, [], 'unlisted https NOT forwarded to shell.openExternal (P13-W54 allowlist)');
+    try {
+      ipcPolicyMod.EXTERNAL_URL_POLICY.serviceDomains.push('example.invalid');
+      assert.deepEqual(winOpenHandler({ url: 'https://example.invalid/legal' }), { action: 'deny' }, 'allowlisted https window open denied in-app');
+      await new Promise((r) => setTimeout(r, 15));
+      assert.deepEqual(openExternalCalls, ['https://example.invalid/legal'], 'allowlisted https forwarded to shell.openExternal');
+      assert.deepEqual(winOpenHandler({ url: 'file:///C:/Windows/win.ini' }), { action: 'deny' }, 'file window open denied');
+      assert.deepEqual(openExternalCalls, ['https://example.invalid/legal'], 'file URL NOT forwarded to shell.openExternal');
+    } finally {
+      ipcPolicyMod.EXTERNAL_URL_POLICY.serviceDomains.splice(0, ipcPolicyMod.EXTERNAL_URL_POLICY.serviceDomains.length, ...prevServiceDomains);
+    }
 
     // =========================================================================
     // 2. 预期 1（业务参数不变）& 预期 5（K0337 诊断 ZIP + 敏感字零泄漏 + 取消不留半包 + 导出失败隔离）

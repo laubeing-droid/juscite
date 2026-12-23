@@ -482,7 +482,13 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
     assert.equal((await post({confirmed:false})).status,403)
     assert.equal((await post({cwd:'..'})).status,403)
     assert.equal((await post({args:['../escape']})).status,400)
-    assert.match((await post({skill:'viz-legal-courseware-master'})).body.message,/not_installed/)
+    // viz-legal-courseware-master 现已随包（scripts/studio.py）；此处临时切换空技能根实测未安装守卫
+    {
+      const savedRoots=process.env.JUSCITE_SKILL_ROOTS
+      process.env.JUSCITE_SKILL_ROOTS=join(workspace,'__empty_skill_roots__')
+      try{assert.match((await post({skill:'viz-legal-courseware-master'})).body.message,/not_installed/)}
+      finally{if(savedRoots===undefined)delete process.env.JUSCITE_SKILL_ROOTS;else process.env.JUSCITE_SKILL_ROOTS=savedRoots}
+    }
     assert.equal((await post({skill:'viz-guide'})).status,403)
     for(const script of ['../scripts/make.py','scripts/../../viz-chronicle-master/scripts/build_brief.py','scripts/build.js'])
       assert.throws(()=>resolveScript(selected,script),/denied/)

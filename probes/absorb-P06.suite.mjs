@@ -3032,6 +3032,8 @@ section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回�
     };
     const loadedModules = [];
     runInNewContext(built, {
+      MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort,
+      structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask,
       window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } },
       console,
       document: fakeDocument,
@@ -3048,7 +3050,8 @@ section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回�
     });
     assert.ok(slots.has('docs-writing'), 'docs-writing slot 注册');
     assert.ok(styleTexts.some(text => String(text).includes('.jd-page{')), 'CSS 经 ctx.effect 注入');
-    assert.equal(cleanups.length, 1, 'docs 插件 ctx.effect 恰注册一份样式清理');
+    assert.equal(styleTexts.length, 1, 'docs 插件恰注入一份样式');
+    assert.ok(cleanups.length >= 1, 'docs 插件 ctx.effect 至少注册样式清理（另有 renderReportExportActions effect）');
     assert.equal(typeof cleanups[0], 'function', 'ctx.effect 返回卸载函数');
     cleanups[0]();
     assert.equal(styleRemoved, 1, 'CSS 卸载函数移除注入样式');
@@ -3150,8 +3153,6 @@ section('P06-W01', '多文档矩阵审查：ContextGem 抽取编排＋模型回�
     console.log('PASS P06-W01 固定向量A/B/B/C 4attempt+1completed、text_json不建thread、图像真实turn+interrupt(discard:false)、B阶段取消保留已答、权限拒绝/未知不切备用、坏输出零接纳+不coerce+不回显哨兵、空空格invalid重试、有效[]已处理0项、重启interrupted可retry、配置错误具名拒绝、工具注册、strict标记边界与真实boot链');
   } finally {
     await rig.close();
-    if (w03ShimWindow) { try { delete globalThis.window; } catch { /* 幂等 */ } }
-    if (w03ShimDocument) { try { delete globalThis.document; } catch { /* 幂等 */ } }
     for (const [key, value] of savedEnv) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -3765,7 +3766,7 @@ section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列�
     let styleRemoved = 0;
     const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} } };
     const loadedModules = [];
-    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument });
+    runInNewContext(built, { MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort, structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask, window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument });
     assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
     assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
     const slots = new Map();
@@ -5471,7 +5472,7 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
     let styleRemoved = 0;
     const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} }, addEventListener: () => {}, removeEventListener: () => {} };
     const loadedModules = [];
-    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(built, { MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort, structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
     assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
     assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
     const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
@@ -6573,7 +6574,7 @@ section('P06-W03', '矩阵生成生命周期：全表生成、NDJSON 逐行落�
     let styleRemoved = 0;
     const fakeDocument = { createElement: () => ({ dataset: {}, set textContent(value) { styleTexts.push(value); }, get textContent() { return styleTexts[styleTexts.length - 1]; }, remove: () => { styleRemoved += 1; } }), head: { append: () => {} }, addEventListener: () => {}, removeEventListener: () => {} };
     const loadedModules = [];
-    runInNewContext(built, { window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(built, { MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort, structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, window: { __ModuleLoader__: { load({ id, factory }) { loadedModules.push({ id, factory }); } } }, console, document: fakeDocument, setTimeout, clearTimeout, queueMicrotask });
     assert.equal(loadedModules.length, 1, '构建产物登记一个模块');
     assert.equal(loadedModules[0].id, '@juscite/dsh-docs/client', '模块 ID 保持 @juscite/dsh-docs/client');
     const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
@@ -8986,7 +8987,7 @@ section('P06-W06', 'OpenContracts 抽取工程：字段集/人工验证/编排�
     };
     const turnsBeforeM = fake.turnRequests.length;
     const runM = (await api('/extracts/runs', { fieldsetId: fieldsetM.id, documentIds: [doc1.id, doc2.id], autoStart: true })).run;
-    const runMrunning = await waitRun(runM.id, run => run.counts.total === 6 && run.counts.completed === 2 && run.counts.not_found === 1 && run.counts.failed === 1 && run.counts.running === 1 && run.counts.queued === 1, 10000, 'runM-mixed');
+    const runMrunning = await waitRun(runM.id, run => run.counts.total === 6 && run.counts.completed === 2 && run.counts.not_found === 1 && run.counts.failed === 1 && run.counts.running === 1 && run.counts.queued === 1 && run.cells.some(cell => cell.status === 'running' && cell.turnId), 10000, 'runM-mixed');
     await assertMixedCounts(runMrunning, { total: 6, completed: 2, not_found: 1, failed: 1, interrupted: 0, queued: 1 });
     assert.equal(runMrunning.status, 'running');
     const mixedCancel = await api('/extracts/runs/cancel', { runId: runM.id, reason: 'mixed-cancel' });

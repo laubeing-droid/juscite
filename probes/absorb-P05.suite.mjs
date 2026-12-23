@@ -3812,7 +3812,11 @@ section('P05-W05', '引用提取、固定版本核对、案例简报与样式', 
         factory = definition.factory
       } } }
       const document = { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {}, appendChild() {} } }
-      runInNewContext(readFileSync('plugins/dsh-engine/' + owner + '/client/index.js', 'utf8'), { window, document })
+      runInNewContext(readFileSync('plugins/dsh-engine/' + owner + '/client/index.js', 'utf8'), {
+        MessageChannel: globalThis.MessageChannel, MessagePort: globalThis.MessagePort,
+        structuredClone, TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask,
+        window, document,
+      })
       const client = factory(requireHost)
       const pages = new Map()
       client.apply({ slots: { register: (slot, render) => pages.set(slot.id, render) }, effect: callback => callback() })
