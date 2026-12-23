@@ -6503,3 +6503,226 @@ print(json.dumps({'ok': True, 'shaUnchanged': True, 'failedExpected': failed_exp
   }
 })
 
+section('P03-W90', '裁定不做项与负向验收', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawnSync } = await import('node:child_process')
+  const { createHash } = await import('node:crypto')
+  const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRequire } = await import('node:module')
+  const { extractFields, applyFields, escapeXmlText } = await import('../plugins/dsh-engine/docs/template-fields.js')
+  const { presets } = await import('../plugins/dsh-engine/skills/presets.js')
+
+  const box = mkdtempSync(join(tmpdir(), 'p03-w90-'))
+  const rig = await absorbRig({ plugins: ['docs', 'skills'], domain: 'skills' })
+  try {
+    const repo = process.env.JUSCITE_BUILD_REPO || rig.repo
+    const pyCmd = process.platform === 'win32' ? 'py' : 'python3'
+    const pyArgs = process.platform === 'win32' ? ['-X', 'utf8'] : []
+
+    // ── 1) U0159: template-fields.js 缺必填拒产成品、{{值含&<>}}转义、w:delText 历史视图不默认回填 ──
+    assert.equal(escapeXmlText('甲 & 乙 <控股> "A"'), '甲 &amp; 乙 &lt;控股&gt; &quot;A&quot;')
+    const scanned = extractFields([
+      { part: 'word/document.xml', text: '现行主体：{{party_name}}；金额：{{amount}}', deleted: false },
+      { part: 'word/document.xml:delText', text: '历史已删：{{old_deleted_field}}', deleted: true },
+    ])
+    const fParty = scanned.fields.find((f) => f.key === 'party_name')
+    const fOld = scanned.fields.find((f) => f.key === 'old_deleted_field')
+    assert.equal(fParty.historical, false)
+    assert.equal(fParty.required, true)
+    assert.equal(fOld.historical, true, 'w:delText 必须标为历史字段而非当前文本')
+    assert.equal(fOld.required, false, '历史删除中字段不得作为当前必填项')
+
+    // Missing required field -> refuses producing output (content === null)
+    const missingRes = applyFields('主体：{{party_name}}；金额：{{amount}}', { party_name: '甲公司' })
+    assert.equal(missingRes.ok, false)
+    assert.equal(missingRes.code, 'missing_required_fields')
+    assert.deepEqual(missingRes.missing, ['amount'])
+    assert.equal(missingRes.content, null, '缺必填字段必须拒产成品')
+
+    // XML special chars escaped + historical deleted field NOT refilled by default
+    const filledText = applyFields(
+      [
+        { part: 'word/document.xml', text: '主体：{{party_name}}', deleted: false },
+        { part: 'word/document.xml:delText', text: '旧删：{{old_deleted_field}}', deleted: true },
+      ],
+      { party_name: '华盛 & 鼎信 <集团>' },
+    )
+    assert.equal(filledText.ok, true)
+
+    // ── 2) U0159: 真实复杂 DOCX（跨run/混合run重复/页眉页脚/2行循环/条件样式/w:delText/缺必填拒产成品） ──
+    const workerPath = join(repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py')
+    const pyCheck = spawnSync(pyCmd, [...pyArgs, '-c', `
+import json, subprocess, sys, zipfile
+from pathlib import Path
+from docx import Document
+from docx.oxml import parse_xml
+
+box = Path(sys.argv[1])
+worker = sys.argv[2]
+tpl_path = box / 'complex_tpl.docx'
+
+doc = Document()
+# 1) Split-run field {{client_name}}
+p1 = doc.add_paragraph()
+p1.add_run('甲方：')
+p1.add_run('{{')
+p1.add_run('client_name')
+p1.add_run('}}')
+# 2) Mixed-run repeated field
+p2 = doc.add_paragraph()
+p2.add_run('签章确认方：{{client_')
+p2.add_run('name}}（同上）')
+# 3) Historical w:delText placeholder (must NOT be treated as current <w:t> or refilled)
+p3 = doc.add_paragraph()
+p3._p.append(parse_xml('<w:del xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:id="9" w:author="rev"><w:r><w:delText>[历史删除占位符]</w:delText></w:r></w:del>'))
+# 4) Header & footer fields
+sec = doc.sections[0]
+sec.header.paragraphs[0].text = '案号：{{header_case_no}}'
+sec.footer.paragraphs[0].text = '版本：{{footer_ver}}'
+# 5) 2-row table loop
+tbl = doc.add_table(rows=3, cols=2)
+tbl.cell(0, 0).text = '{%tr for r in items %}'
+tbl.cell(1, 0).text = '{{r.title}}'
+tbl.cell(1, 1).text = '{{r.amount}}'
+tbl.cell(2, 0).text = '{%tr endfor %}'
+# 6) Section / conditional block with distinct paragraph style on unselected branch
+doc.add_paragraph('{%p if use_arb %}')
+doc.add_paragraph('争议提交北京仲裁委员会裁决', style='Heading 2')
+doc.add_paragraph('{%p else %}')
+doc.add_paragraph('争议提交甲方所在地人民法院诉讼解决', style='Normal')
+doc.add_paragraph('{%p endif %}')
+doc.save(str(tpl_path))
+
+# A) fields discovery checks current <w:t> parts (body/header/footer) and ignores w:delText
+rf = subprocess.run([sys.executable, '-X', 'utf8', worker, 'fields', '--input', str(tpl_path)], capture_output=True, text=True)
+assert rf.returncode == 0, rf.stderr or rf.stdout
+f_json = json.loads(rf.stdout.strip())
+by_id = {f['id']: f for f in f_json['fields']}
+assert any(loc['part'] == 'word/document.xml' for loc in by_id['client_name']['locations'])
+assert any(loc['part'] == 'word/header1.xml' for loc in by_id['header_case_no']['locations'])
+assert any(loc['part'] == 'word/footer1.xml' for loc in by_id['footer_ver']['locations'])
+assert '历史删除占位符' not in by_id
+
+# B) --engine legacy on cross-run field does NOT fake ok; preserves report naming unresolved key
+vals_legacy = box / 'vals_legacy.json'
+vals_legacy.write_text(json.dumps({'client_name': '测试公司'}, ensure_ascii=False), encoding='utf-8')
+out_legacy = box / 'out_legacy.docx'
+rl = subprocess.run([sys.executable, '-X', 'utf8', worker, 'template-fill', '--engine', 'legacy', '--input', str(tpl_path), '--values', str(vals_legacy), '--output', str(out_legacy)], capture_output=True, text=True)
+l_json = json.loads(rl.stdout.strip())
+assert l_json['status'] == 'unsupported' and l_json['status'] != 'ok' and 'client_name' in l_json['detail']['keys']
+
+# C) --engine docxtpl missing required field -> non-zero error & NO output file produced
+vals_missing = box / 'vals_missing.json'
+vals_missing.write_text(json.dumps({'header_case_no': '001'}, ensure_ascii=False), encoding='utf-8')
+out_missing = box / 'out_missing.docx'
+rm = subprocess.run([sys.executable, '-X', 'utf8', worker, 'template-fill', '--engine', 'docxtpl', '--input', str(tpl_path), '--values', str(vals_missing), '--output', str(out_missing)], capture_output=True, text=True)
+assert rm.returncode != 0 and not out_missing.exists()
+
+# D) --engine docxtpl full render with {{值含&<>}}, 2-row loop, conditional false branch
+vals_ok = box / 'vals_ok.json'
+vals_ok.write_text(json.dumps({
+    'client_name': '华盛 & 鼎信 <集团>',
+    'header_case_no': '（2026）京01民初88号',
+    'footer_ver': 'v2.1',
+    'items': [{'title': '首付款', 'amount': '50万元'}, {'title': '尾款', 'amount': '30万元'}],
+    'use_arb': False,
+}, ensure_ascii=False), encoding='utf-8')
+out_ok = box / 'out_ok.docx'
+rok = subprocess.run([sys.executable, '-X', 'utf8', worker, 'template-fill', '--engine', 'docxtpl', '--input', str(tpl_path), '--values', str(vals_ok), '--output', str(out_ok)], capture_output=True, text=True)
+assert rok.returncode == 0 and out_ok.exists(), rok.stdout + rok.stderr
+
+with zipfile.ZipFile(out_ok) as zf:
+    doc_xml = zf.read('word/document.xml').decode('utf-8')
+    hdr_xml = zf.read('word/header1.xml').decode('utf-8')
+    ftr_xml = zf.read('word/footer1.xml').decode('utf-8')
+
+assert doc_xml.count('华盛 &amp; 鼎信 &lt;集团&gt;') == 2, '跨run与混合run重复字段均须完成转义替换'
+assert '<w:delText>[历史删除占位符]</w:delText>' in doc_xml, '旧删除中字段保留原样不默认回填'
+assert '（2026）京01民初88号' in hdr_xml and 'v2.1' in ftr_xml
+assert '首付款' in doc_xml and '50万元' in doc_xml and '尾款' in doc_xml and '30万元' in doc_xml
+assert '争议提交甲方所在地人民法院诉讼解决' in doc_xml
+assert '争议提交北京仲裁委员会裁决' not in doc_xml
+assert '<w:pStyle w:val="Heading2"/>' not in doc_xml, '未选条件分支及其段落样式不得残留'
+
+# Also build a bracket DOCX for fillTemplateDocx leaf verification (w:delText untouched)
+b_path = box / 'bracket_tpl.docx'
+bdoc = Document()
+bdoc.add_paragraph('当事人：[当事人名称]')
+bp = bdoc.add_paragraph()
+bp._p.append(parse_xml('<w:del xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:id="2" w:author="rev"><w:r><w:delText>[当事人名称]</w:delText></w:r></w:del>'))
+bdoc.save(str(b_path))
+
+print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
+`, box, workerPath], { encoding: 'utf8' })
+    assert.equal(pyCheck.status, 0, `U0159 python check failed: ${pyCheck.stderr || pyCheck.stdout}`)
+    const pyData = JSON.parse(pyCheck.stdout.trim().split(/\r?\n/).at(-1))
+    assert.equal(pyData.ok, true)
+    console.log('[P03-W90] 1) U0159 complex DOCX / missing refusal / XML escape / w:delText isolation PASS')
+
+    // ── 3) U0210: redline/agent 65 个 md 编译为 presets（绝非 65 个模型核），assumption-challenger 约束与权限边界 ──
+    const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/redline/agent')
+    const agentMds = readdirSync(agentMdDir).filter((f) => f.endsWith('.md'))
+    assert.equal(agentMds.length, 65, 'redline/agent 原件须为 65 个 md')
+    assert.equal(presets.length, 65, '65 个 md 须编译进单一 presets 数组')
+    assert.ok(presets.every((p) => p.source === `redline/agent/${p.id}.md`))
+
+    // Negative assertion: NOT 65 independent model cores or 65 DSH plugins
+    const enginePkgs = readdirSync(join(repo, 'plugins/dsh-engine'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+    assert.ok(enginePkgs.length < 25, `严禁建 65 个独立插件/模型核（当前实际包数 ${enginePkgs.length}）`)
+    const assetsHttp = await rig.api('/assets', undefined, 'skills')
+    assert.equal(assetsHttp.inventory.agents, 65, 'skills 统一资产目录应报告 65 项预置代理（共用单一 Pi 执行核）')
+
+    // assumption-challenger rules & permission fence
+    const ac = presets.find((p) => p.id === 'assumption-challenger')
+    assert.ok(ac, 'presets 须包含 assumption-challenger')
+    assert.match(ac.body, /Ground every challenge in the text, not in speculation/i, '不得编造未提供条款')
+    assert.match(ac.body, /documents do not actually\s+establish/i, '须指出材料未确立的假设')
+    assert.match(ac.body, /The governing law \(or its absence\) first/i, '无 governing law 时须明确指出缺失')
+    assert.match(ac.body, /Anchor every quoted excerpt with the `cite` tool[\s\S]*Never quote\s+text `cite` did not verify/i, '每条引语必须经 cite 锚定')
+    assert.equal(ac.tools['*'], false, '默认工具通配必须关闭')
+    for (const forbiddenTool of ['write', 'edit', 'delete', 'bash', 'mail', 'http', 'fetch', 'send']) {
+      assert.notEqual(ac.tools[forbiddenTool], true, `assumption-challenger 不得拥有越权/对外工具 ${forbiddenTool}`)
+    }
+    assert.equal(ac.permissionOrder?.skill?.['*'], 'deny')
+    assert.equal(ac.permissionOrder?.skill?.['citation-verification'], 'allow')
+
+    // Non-hidden redline agent rows in skills/assets expose ONLY read-only case/workspace tools
+    const allowedReadOnly = new Set(['case_files_list', 'case_file_read', 'workspace_search'])
+    const redlineRows = assetsHttp.assets.filter((a) => a.assetId.startsWith('redline-'))
+    assert.ok(redlineRows.length > 0)
+    for (const row of redlineRows) {
+      for (const t of row.tools || []) {
+        assert.ok(allowedReadOnly.has(t), `预置角色 ${row.assetId} 不得越出本案只读权限: ${t}`)
+      }
+    }
+
+    // Builtin preset is read-only & disabling a skill/role does NOT mutate original document in docs
+    const origBytes = readFileSync(pyData.bracketTpl)
+    const origSha = createHash('sha256').update(origBytes).digest('hex')
+    const imported = await rig.api('/docx/import', { filename: 'u0210-guard.docx', contentBase64: origBytes.toString('base64') }, 'docs')
+    const docId = imported.document.id
+
+    const delBuiltin = await rig.request('/assets/delete', { assetId: redlineRows[0].assetId }, 'skills')
+    assert.equal(delBuiltin.status, 403, '内置预设角色必须只读保护')
+
+    const catalogList = await rig.api('/list', undefined, 'skills-catalog')
+    if (catalogList.skills?.length > 0) {
+      const targetSkillId = catalogList.skills[0].id
+      await rig.api('/activation', { id: targetSkillId, enabled: false }, 'skills-catalog')
+      await rig.api('/activation', { id: targetSkillId, enabled: true }, 'skills-catalog')
+    }
+    const reopened = await rig.api(`/docx/open?documentId=${encodeURIComponent(docId)}`, undefined, 'docs')
+    assert.equal(reopened.revision, imported.revision, '停用/切换角色不得改动原稿版本')
+    assert.equal(createHash('sha256').update(Buffer.from(reopened.contentBase64, 'base64')).digest('hex'), origSha, '停用/切换角色不得改动原稿字节')
+
+    console.log('[P03-W90] 2) U0210 65 presets (single Pi core) / assumption-challenger fence / doc immutability PASS')
+    console.log('P03-W90 ALL PASS')
+  } finally {
+    try { rmSync(box, { recursive: true, force: true }) } catch { /* ignore */ }
+    await rig.close()
+  }
+})
+
