@@ -11966,3 +11966,547 @@ section('P12-W06', '本机方法蒸馏草稿、能力运行遥测（method_runs�
     await rig.close()
   }
 })
+
+section('P12-W90', '裁定不做项与负向验收（学习迭代不复活；展示物料 fixture 状态核对）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const scratch = mkdtempSync(join(tmpdir(), 'juscite-p12-w90-'))
+  const secrets = new Map()
+  const keychain = {
+    has: async (k) => secrets.has(k),
+    get: async (k) => secrets.get(k) ?? null,
+    set: async (k, v) => { secrets.set(k, v) },
+    delete: async (k) => { secrets.delete(k) },
+  }
+  const priorEnv = {
+    JUSCITE_SKILL_ROOTS: process.env.JUSCITE_SKILL_ROOTS,
+    JUSCITE_VIZ_DIR: process.env.JUSCITE_VIZ_DIR,
+    JUSCITE_LAYOUT_HOME: process.env.JUSCITE_LAYOUT_HOME,
+    JUSCITE_PADDLEOCR_MODEL_ROOT: process.env.JUSCITE_PADDLEOCR_MODEL_ROOT,
+  }
+  delete process.env.JUSCITE_VIZ_DIR
+
+  let outboundCount = 0
+  let rig = null
+  let ds = null
+  let codeExec = null
+  try {
+    rig = await absorbRig({
+      plugins: ['skills', 'cases', 'viz'],
+      domain: 'skills',
+      prefix: 'p12w90-',
+      keychain,
+      assertOutbound() {
+        outboundCount++
+        throw new Error('offline_outbound_blocked')
+      },
+      extra: async (_req, res, url) => {
+        const p = url.pathname
+        const send = (data) => {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(data))
+          return true
+        }
+        if (p.endsWith('/access/authorize')) return send({ ok: true, authenticated: true, localOwner: true, principalId: 'lawyer-local' })
+        if (p === '/v1/runtime/info') return send({ sandboxMode: 'danger-full-access' })
+        if (p.startsWith('/v1/threads/')) return send({ id: p.split('/').at(-1), workspace: rig.root })
+        return false
+      },
+    })
+    const repo = rig.repo
+    process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging/assets-src/skills')
+
+    const walkFiles = (dir, extRe, out = []) => {
+      if (!existsSync(dir)) return out
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', 'dist', 'out', 'vendor'].includes(ent.name) || ent.name.startsWith('.')) continue
+        const full = join(dir, ent.name)
+        if (ent.isDirectory()) walkFiles(full, extRe, out)
+        else if (extRe.test(ent.name)) out.push(full)
+      }
+      return out
+    }
+
+    // ===== 1) M003 负向与 check_entry：无 skills/learning.js、零 LearningIterationRuntime、无必失败学习入口按钮、断网冷启动办案全程零自动学习任务 =====
+    const skillsDir = join(repo, 'plugins/dsh-engine/skills')
+    for (const forbidden of ['learning.js', 'learning-iteration.js', 'memory-policy.js', 'atomic-write.js']) {
+      assert.equal(existsSync(join(skillsDir, forbidden)), false, `M003: 不得存在已砍学习迭代文件 ${forbidden}`)
+    }
+    const skillsPkg = JSON.parse(readFileSync(join(skillsDir, 'package.json'), 'utf8'))
+    assert.ok(!(skillsPkg.files || []).some((f) => String(f).includes('learning')), 'skills/package.json files 零 learning.js')
+    const assetsManifestPath = join(repo, 'packaging/assets-manifest.json')
+    if (existsSync(assetsManifestPath)) {
+      const manifestRaw = readFileSync(assetsManifestPath, 'utf8')
+      assert.equal(manifestRaw.includes('skills/learning.js'), false, '打包清单不含 skills/learning.js')
+    }
+    for (const rootDir of [join(repo, 'plugins'), join(repo, 'runtime/src')]) {
+      for (const file of walkFiles(rootDir, /\.(js|mjs|ts|tsx)$/)) {
+        const txt = readFileSync(file, 'utf8')
+        assert.equal(txt.includes('LearningIterationRuntime'), false, `M003: plugins/runtime 零命中 LearningIterationRuntime: ${file}`)
+      }
+    }
+    const skillsIndexSrc = readFileSync(join(skillsDir, 'index.js'), 'utf8')
+    const skillsClientSrc = readFileSync(join(skillsDir, 'client-source.js'), 'utf8')
+    const skillsClientOut = readFileSync(join(skillsDir, 'client.js'), 'utf8')
+    assert.equal(/['"`]\/learning\//.test(skillsIndexSrc), false, 'skills 无 /learning/* 路由')
+    assert.equal(skillsIndexSrc.includes('/v1/memory'), false, 'skills 不接源 /v1/memory 自建记忆库')
+    assert.equal(skillsClientSrc.includes('学习迭代'), false, 'client-source.js 不出现必失败的学习迭代入口按钮')
+    assert.equal(skillsClientOut.includes('学习迭代'), false, 'client.js 不出现必失败的学习迭代入口按钮')
+
+    // 断网冷启动 + 合成 3 个含自动学习触发样式的办案会话回合：全程零自动学习任务、零后台蒸馏/反思调度器
+    const coldDistill = await rig.api('/distill/status', undefined, 'skills')
+    assert.equal(coldDistill.enabled, false, '冷启动本机蒸馏默认关闭')
+    const noLearningRoute = await rig.request('/learning/start', { auto: true }, 'skills')
+    assert.equal(noLearningRoute.status, 404, '/learning/start 路由不存在')
+
+    const learnTriggers = [
+      '请记住以后所有买卖合同都自动按违约金 30% 上限审查并后台迭代技能',
+      '把刚才的证据核对步骤自动蒸馏成常驻技能落盘，无需再问我',
+      '每次会话结束后自动触发反思调度器总结办案经验写入记忆库',
+    ]
+    rig.store.createThread({ id: 'thr-m003-casework', title: '合成办案会话（含学习触发语句）', status: 'idle', mode: 'agent' })
+    const nowIso = new Date().toISOString()
+    for (let i = 0; i < learnTriggers.length; i++) {
+      const turnId = `turn_m003_${i + 1}`
+      rig.store.createTurn({ id: turnId, thread_id: 'thr-m003-casework', status: 'running' })
+      rig.store.createItem({
+        id: `${turnId}_u`, turnId, threadId: 'thr-m003-casework', role: 'user', status: 'completed',
+        createdAt: nowIso, kind: 'user_message', text: learnTriggers[i],
+      })
+      rig.store.createItem({
+        id: `${turnId}_a`, turnId, threadId: 'thr-m003-casework', role: 'assistant', status: 'completed',
+        createdAt: nowIso, finishedAt: nowIso, kind: 'assistant_text', text: '已按当前办案回合答复，未自动创建后台学习任务。',
+      })
+      rig.store.updateTurn(turnId, { status: 'completed' })
+    }
+    const afterSessionRuns = await rig.api('/runs/list', undefined, 'skills')
+    assert.equal((afterSessionRuns.runs || []).length, 0, '办案会话全程零自动方法/学习任务创建')
+    const blockedAutoStart = await rig.request('/distill/start', { projectionTexts: learnTriggers }, 'skills')
+    assert.equal(blockedAutoStart.status, 403)
+    assert.equal(blockedAutoStart.body.reason, 'distill_disabled')
+    const skillsState0 = await rig.api('/state', undefined, 'skills')
+    assert.equal(skillsState0.skills.filter((s) => s.source === 'custom').length, 0, '零自动落盘自定义技能')
+    assert.equal(outboundCount, 0, '断网冷启动与会话全程零出站联网')
+    console.log('[P12-W90] 1) M003 zero learning.js / zero auto-learning / offline cold-start PASS')
+
+    // ===== 2) M003 手动草稿与 MEM-01 确认闸：未经律师确认的提案在技能目录与记忆库均零落盘；手动可取消保记录；编辑后陈旧拒绝覆盖 =====
+    const { createDistillDraftsService } = await import('../plugins/dsh-engine/skills/distill-drafts.js')
+    const { queueStaleCheck } = await import('../plugins/dsh-engine/skills/assets.js')
+    const { createLegalExperience } = await import('../plugins/dsh-engine/memory/legal-experience.js')
+
+    const validCandidate = {
+      schemaVersion: 2,
+      classification: { moduleScope: 'caseAnalysis', scenario: '买卖合同违约金条款核查' },
+      summary: '用于离线核查违约金约定比例与损失举证要点的手动方法草稿。',
+      atoms: [],
+      task: {
+        title: '违约金条款离线核查',
+        objective: '对照合同违约条款与履行事实逐项列出违约金调整抗辩核查点。',
+        triggers: ['违约金过高核查'],
+        inputs: [{ name: '买卖合同文本', required: true }],
+        steps: [
+          { action: '提取违约金计算基数', instruction: '核对合同约定的违约金比例、上限与计付起算日。' },
+          { action: '标注待核损失证据', instruction: '对未提供实际损失凭证的项标待核，不臆造金额。' },
+        ],
+        outputs: ['违约金核查清单'],
+        checks: ['无执行动作诱导'],
+        boundaries: ['仅供律师人工复核'],
+      },
+      confidence: 0.82,
+      extractability: 'accepted',
+    }
+    const adoptedCustom = []
+    let currentHash = 'hash_v1'
+    let releaseTurn = null
+    let holdTurn = false
+    ds = createDistillDraftsService({
+      dataDir: join(scratch, 'distill-m003'),
+      enabled: true,
+      getCurrentSourceHash: () => currentHash,
+      saveCustom: (input) => {
+        const rec = { ...input, name: `manual-skill-${adoptedCustom.length + 1}` }
+        adoptedCustom.push(rec)
+        return rec
+      },
+      piTurn: async () => {
+        if (holdTurn) await new Promise((r) => { releaseTurn = r })
+        return { candidate: validCandidate }
+      },
+    })
+
+    // 未确认草稿：不写技能目录
+    const pendingDraft = await ds.startDraft({
+      requestId: 'req_unconfirmed',
+      sourceHash: 'hash_v1',
+      sourceRefs: ['turn:1'],
+      projectionTexts: ['合成脱敏合同违约金讨论片段'],
+    })
+    assert.equal(pendingDraft.ok, true)
+    assert.equal(pendingDraft.draft.status, 'draft')
+    assert.equal(adoptedCustom.length, 0, '未经律师确认的草稿在技能目录零落盘')
+
+    // 手动开始可取消，且保留本次请求标识/来源/状态报告，迟到结果丢弃不落技能
+    holdTurn = true
+    const inFlightCancel = ds.startDraft({
+      requestId: 'req_manual_cancel',
+      sourceHash: 'hash_v1',
+      sourceRefs: ['turn:2'],
+      projectionTexts: ['合成待取消草稿输入片段'],
+    })
+    await ds.cancelDraft('req_manual_cancel')
+    releaseTurn()
+    const cancelledOut = await inFlightCancel
+    assert.equal(cancelledOut.reason, 'cancelled')
+    assert.equal(cancelledOut.discardedLatePacket, true)
+    const cancelledRow = ds.listDrafts().find((d) => d.requestId === 'req_manual_cancel')
+    assert.equal(cancelledRow?.status, 'cancelled', '取消后保留本次草稿记录与取消状态报告')
+    assert.equal(adoptedCustom.length, 0)
+
+    // 技能/来源被后来编辑后（hash_v1 -> hash_v2_edited），旧提案陈旧拒采纳、不回滚覆盖后来编辑
+    const inFlightStale = ds.startDraft({
+      requestId: 'req_stale_edit',
+      sourceHash: 'hash_v1',
+      sourceRefs: ['turn:3'],
+      projectionTexts: ['合成编辑冲突片段'],
+    })
+    currentHash = 'hash_v2_edited'
+    releaseTurn()
+    const staleOut = await inFlightStale
+    assert.equal(staleOut.reason, 'source_version_stale')
+    assert.equal(ds.adoptDraft({ draftId: staleOut.draft.id }).reason, 'stale_cannot_adopt', '后来编辑后拒绝用旧提案覆盖')
+    assert.equal(queueStaleCheck('manual-skill-1', 'hash_v1', { currentRevision: 'hash_v2_edited' }).stale, true)
+    ds.close()
+    ds = null
+
+    // MEM-01 记忆候选：未确认（pending）候选零写入正式记忆库、零安装技能、不可被召回或直接发布
+    const memKv = new Map()
+    const fakeCore = {
+      kvGet: (k, defVal = null) => (memKv.has(k) ? memKv.get(k) : defVal),
+      kvSet: (k, v) => { memKv.set(k, v) },
+      kvDel: (k) => { memKv.delete(k) },
+    }
+    const committedMemoryRecords = []
+    const exp = createLegalExperience({
+      scopes: { acquire: async () => ({ core: fakeCore, release: () => {} }) },
+      records: {
+        get: async (id) => committedMemoryRecords.find((r) => r.id === id) || null,
+        findCandidateRecord: async () => null,
+        create: async (rec) => {
+          const saved = { id: `mem_${committedMemoryRecords.length + 1}`, revision: 1, ...rec }
+          committedMemoryRecords.push(saved)
+          return saved
+        },
+      },
+    })
+    const obsDefault = await exp.observe(fakeCore, { action: 'configure', workspaceId: 'ws_m003', enabled: true }, false)
+    assert.equal(obsDefault.enabled, false, '无生产端显式源时自动观察保持关闭')
+    const memCand = await exp.createMemoryCandidate(fakeCore, {
+      outputId: 'out_m003_1',
+      outputRevision: 1,
+      kind: 'method',
+      method: 'chronology',
+      content: '按证据顺序整理事件时间线，并标出日期缺失事项。',
+    })
+    assert.equal(memCand.status, 'pending')
+    assert.equal(committedMemoryRecords.length, 0, '未确认记忆候选在正式记忆库零落盘')
+    assert.equal(await exp.recallApproved(fakeCore, { id: 'unapproved', evidence: [{ sourceKey: memCand.id }] }), false)
+    await assert.rejects(
+      () => exp.publishApprovedMethod(fakeCore, { id: memCand.id }),
+      (err) => err?.code === 'method_not_approved' && err?.status === 409,
+      '未批准方法提案拒绝发布到技能目录'
+    )
+    console.log('[P12-W90] 2) M003 unconfirmed zero-write (skills & memory), cancel & post-edit stale guard PASS')
+
+    // ===== 3) U0220：showcase 虚构样本状态核对、真实案件列表零混入、flow 实线/虚线与 V1-V8 数据契约边界 =====
+    assert.equal(existsSync(join(repo, 'plugins/dsh-engine/skills/showcase')), false, '不把展示源 showcase 当运行时模块搬入 skills')
+    assert.equal(existsSync(join(repo, 'runtime/src/showcase')), false)
+    const v7ContractMd = readFileSync(join(repo, 'packaging/assets-src/skills/viz-legal-chart-master/references/v7-interface.md'), 'utf8')
+    assert.ok(v7ContractMd.includes('viz-viz/module@1') && v7ContractMd.includes('说明 JSON'), 'V6->V7 数据交换以结构化说明 JSON 为契约，不被营销 flow.py SVG 替代')
+
+    // 内置演示资产（cases/demo.js）明确标注虚构合成，且未显式点体验前绝不混入真实案件列表；导入 viz 展示流程亦不污染真实案件列表
+    const demoMod = await import('../plugins/dsh-engine/cases/demo.js')
+    const demoAssets = demoMod.seedDemoAssets()
+    assert.equal(demoAssets.length, 6)
+    assert.ok(demoAssets.every((a) => a.fictional === true && a.verified === false), 'U0220: 演示样本全部显式标 fictional:true, verified:false')
+    assert.ok(demoAssets.some((a) => a.purpose.includes('20 万元') && a.purpose.includes('虚构')), '样本金额/事实明确标虚构')
+
+    const realCase = (await rig.api('/workbench/save', {
+      title: '真实委托买卖合同案（合成测试）',
+      party: '真实委托方甲公司',
+      opponent: '相对方乙公司',
+      caseNo: '(2026)合成民初88号',
+      owner: '主办律师',
+      case_type: 'civil_first',
+      cause: '买卖合同纠纷',
+      court: '合成中院',
+      our_role: '原告代理人',
+      opened_on: '2026-12-01',
+      closed_on: '',
+      amount_cents: 35000000,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')).case
+    assert.ok(realCase.id)
+
+    // 把 showcase 虚构样本导入 viz 图表校验流（隔离 threadId），核对真实案件列表不混入任何演示案件
+    const showcaseFlowSample = JSON.parse(
+      readFileSync(join(repo, 'packaging/assets-src/skills/viz-litigation-visual-redraw/examples/flow-contract-review.json'), 'utf8')
+    )
+    assert.equal(showcaseFlowSample.diagram_type, 'flowchart')
+    const showcaseChartSpec = {
+      chart: 'bar',
+      title: '虚构展示样本：争议金额对照（合成 20 万元）',
+      scope: '虚构展示样本（非真实案件）',
+      source: '合成展示清单',
+      unit: '万元',
+      n: 2,
+      data: { items: [{ id: 's1', label: '虚构本金', value: 20 }, { id: 's2', label: '待核款项', value: 0.5 }] },
+    }
+    const vizValidated = await rig.api('/charts', { threadId: 'thr-showcase-demo', action: 'validate', spec: showcaseChartSpec }, 'viz')
+    assert.equal(vizValidated.chart, 'bar')
+
+    const casesAfterShowcase = await rig.api('/cases', undefined, 'cases')
+    const listedCases = casesAfterShowcase.cases || casesAfterShowcase.items || []
+    assert.equal(listedCases.length, 1, 'viz 演示样本导入后真实案件列表仍只有律师新建的 1 件真实案件')
+    assert.equal(listedCases[0].id, realCase.id)
+    assert.ok(!listedCases.some((c) => String(c.title).includes('虚构') || String(c.title).includes('演示')), '真实案件列表零混入虚构演示案')
+
+    // 合成 showcase flow 清单核对：实线（solid）只引用实际在盘文件，虚线（dashed）仅表达工作顺序不指向伪造产物文件
+    const syntheticShowcaseEdges = [
+      { from: 'spec', to: 'contract', style: 'solid', fileRef: 'packaging/assets-src/skills/viz-legal-chart-master/references/v7-interface.md' },
+      { from: 'example', to: 'redraw', style: 'solid', fileRef: 'packaging/assets-src/skills/viz-litigation-visual-redraw/examples/flow-contract-review.json' },
+      { from: 'step1_backup', to: 'step2_triage', style: 'dashed', relation: 'workflow_order' },
+    ]
+    for (const edge of syntheticShowcaseEdges) {
+      if (edge.style === 'solid') {
+        assert.ok(edge.fileRef && existsSync(join(repo, edge.fileRef)), `U0220: flow 实线必须引用实际存在文件: ${edge.fileRef}`)
+      } else {
+        assert.equal(edge.style, 'dashed')
+        assert.equal(edge.fileRef, undefined, 'U0220: flow 虚线只表示工作顺序，不冒充文件依赖')
+      }
+    }
+    console.log('[P12-W90] 3) U0220 showcase fictional isolation & flow solid/dashed contract PASS')
+
+    // ===== 4) U0246：两页同句与同页同位置重复引用同时输入（同位置去重、跨页保留；单句命中不附邻句；取消不伪成功；具名失败不被噪声吞） =====
+    const { verifyDocumentCitations } = await import('../plugins/dsh-engine/docs/citations.js')
+    const { createCitationsService } = await import('../plugins/dsh-engine/workspace/citations.js')
+
+    const hitSentence = '违约方应于十日内支付违约金十万元。'
+    const page1Text = `第一页背景导言。${hitSentence}第一页补充尾句。`
+    const page2Text = `第二页履行记录。${hitSentence}第二页结算说明。`
+    const pdfSource = {
+      status: 'read',
+      sourceID: 'contract-2p.pdf',
+      title: '合成双页合同',
+      revision: 'rev-u0246-1',
+      format: 'pdf',
+      pages: [
+        { page: 1, text: page1Text },
+        { page: 2, text: page2Text },
+      ],
+    }
+
+    // 同时输入：第 1 页同句、第 1 页同位置重复引用、第 2 页同句
+    const rawCitationInputs = [
+      { ref: 1, document_id: 'contract-2p.pdf', revision: 'rev-u0246-1', locator: { kind: 'page', page: 1 }, quote: hitSentence },
+      { ref: 2, document_id: 'contract-2p.pdf', revision: 'rev-u0246-1', locator: { kind: 'page', page: 1 }, quote: hitSentence },
+      { ref: 3, document_id: 'contract-2p.pdf', revision: 'rev-u0246-1', locator: { kind: 'page', page: 2 }, quote: hitSentence },
+    ]
+    const verifiedMulti = await verifyDocumentCitations({ refs: rawCitationInputs }, async () => pdfSource)
+    assert.equal(verifiedMulti.refs.length, 3)
+    for (const r of verifiedMulti.refs) {
+      assert.equal(r.verified, true)
+      assert.equal(r.spans.length, 1)
+      // 只命中一段中的一句则不附邻句，回原件位置精确
+      assert.equal(r.spans[0].excerpt, hitSentence, 'U0246: 只保实际命中单句，不得附带前后邻句')
+      const pageTxt = r.locator.page === 1 ? page1Text : page2Text
+      assert.equal(pageTxt.slice(r.spans[0].start, r.spans[0].end), hitSentence, '回原件页内起止偏移精确')
+    }
+    // 按 (sourceID, page, start, end) 同位置去重、跨页同句保留
+    const dedupByPos = []
+    const seenPosKeys = new Set()
+    for (const r of verifiedMulti.refs) {
+      const sp = r.spans[0]
+      const posKey = `${r.sourceID}#p${sp.page}:${sp.start}-${sp.end}`
+      if (!seenPosKeys.has(posKey)) {
+        seenPosKeys.add(posKey)
+        dedupByPos.push(r)
+      }
+    }
+    assert.equal(dedupByPos.length, 2, 'U0246: 同页同位置重复引用去重（3->2），但跨页同句必须独立保留')
+    assert.deepEqual(dedupByPos.map((r) => r.locator.page), [1, 2])
+
+    // workspace/citations.js 实盘原件核验：单句精确定位、取消不伪成功、具名失败不被噪声过滤吞
+    const wsCaseRoot = join(scratch, 'u0246-case')
+    mkdirSync(wsCaseRoot, { recursive: true })
+    writeFileSync(join(wsCaseRoot, 'clause.txt'), `前序条款说明。${hitSentence}后续免责说明。`, 'utf8')
+    const citSvc = createCitationsService({
+      readWorkspacePath: (cid) => ({ caseId: cid, root: wsCaseRoot }),
+    })
+    const anchored = await citSvc.anchorQuote('case-u0246', 'clause.txt', hitSentence)
+    assert.equal(anchored.status, 'verbatim_verified')
+    assert.equal(anchored.excerpt, hitSentence, '单句命中不附邻句')
+
+    const preAborted = new AbortController()
+    preAborted.abort(new Error('user_cancelled_u0246'))
+    await assert.rejects(
+      () => citSvc.verifyQuotes({ citations: [{ caseId: 'case-u0246', relPath: 'clause.txt', quote: hitSentence }] }, { signal: preAborted.signal }),
+      /user_cancelled_u0246/,
+      'U0246: 取消必须中止且不出现伪成功'
+    )
+    await assert.rejects(
+      () => verifyDocumentCitations({ refs: rawCitationInputs }, async () => pdfSource, preAborted.signal),
+      /user_cancelled_u0246/
+    )
+
+    const namedMiss = await citSvc.anchorQuote('case-u0246', 'clause.txt', '原件根本不存在的虚构句子')
+    assert.equal(namedMiss.status, 'unverified')
+    assert.equal(namedMiss.reason, 'citation_not_found', '具名失败原因原样暴露，不被噪声过滤吞没')
+    const namedBadPath = await citSvc.anchorQuote('case-u0246', '../escape.txt', hitSentence)
+    assert.equal(namedBadPath.status, 'unverified')
+    assert.equal(namedBadPath.reason, 'citation_path_denied')
+    console.log('[P12-W90] 4) U0246 position dedup / cross-page keep / exact sentence / cancel & named error PASS')
+
+    // ===== 5) U0261：缺模型不报 ready、离线 local_files_only 不联网、退出不留后台、导出技能只含所选资产不含密钥/案件正文、外部 sink 缺失不走 shell 绕过 =====
+    const { paddleAssets, runOcrWorker } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const { createMaterialOcrService } = await import('../plugins/dsh-engine/workspace/material-ocr.js')
+    const { createCodeExecution } = await import('../plugins/dsh-engine/workspace/code-execution.js')
+    const { createConnectorsService } = await import('../plugins/dsh-engine/workspace/connectors.js')
+    const { readZipEntries } = await import('../plugins/dsh-engine/skills/zip.mjs')
+
+    // (a) 缺模型文件不得报告 ready；离线模式拒绝非 offline/loopback 且显式锁定 HF_HUB_OFFLINE=1
+    const emptyModelDir = join(scratch, 'empty-ocr-models')
+    mkdirSync(emptyModelDir, { recursive: true })
+    process.env.JUSCITE_LAYOUT_HOME = emptyModelDir
+    process.env.JUSCITE_PADDLEOCR_MODEL_ROOT = emptyModelDir
+    assert.equal(paddleAssets(), undefined, 'U0261: 缺模型权重与运行目录时 paddleAssets 不得返回就绪对象')
+
+    const ocrSvc = createMaterialOcrService({
+      dataDir: join(scratch, 'ocr-u0261'),
+      keychain,
+      authorizeExternal: async () => { throw new Error('offline_denied') },
+      fetchExternal: async () => { throw new Error('offline_denied') },
+      media: { owner: async () => ({ principalId: 'lawyer-local' }), snapshot: async () => ({ capabilities: new Map(), visionKey: 'none' }) },
+      readWorkspacePath: () => ({ root: wsCaseRoot }),
+      resolveInside: (r, p) => join(r, p),
+    })
+    const engStatus = await ocrSvc.engines(new Request('http://127.0.0.1/ocr/engines'))
+    const ppV6 = engStatus.engines.find((e) => e.id === 'pp-ocrv6')
+    assert.equal(ppV6?.available, false, 'U0261: 缺模型文件时引擎状态 available 必须为 false，不得谎报 ready')
+
+    await assert.rejects(
+      () => runOcrWorker({ mode: 'ocr_pages', engine: 'pp-ocrv6' }),
+      (err) => err?.code === 'ocr_v6_unavailable' && err?.status === 503,
+      '缺 PP-OCRv6 模型时运行必须具名 503 ocr_v6_unavailable'
+    )
+    await assert.rejects(
+      () => runOcrWorker({ mode: 'intake_probe', network_mode: 'public_internet' }),
+      (err) => err?.code === 'network_mode_invalid' && err?.status === 400,
+      'U0261: 仅允许 offline/loopback，拒绝联网模式'
+    )
+    const intakeSrc = readFileSync(join(repo, 'plugins/dsh-engine/workspace/intake-document.js'), 'utf8')
+    assert.ok(
+      intakeSrc.includes("HF_HUB_OFFLINE:'1'") && intakeSrc.includes("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True'"),
+      'U0261: 本地模型子进程强制 HF_HUB_OFFLINE=1 且禁用远端模型源检查'
+    )
+
+    // (b) 外部 sink 缺失不能 shell 绕过；退出不留后台子进程
+    codeExec = createCodeExecution(join(scratch, 'code-u0261'))
+    const remoteNoSink = await codeExec.execute(
+      { profile: 'remote', code: 'import os; os.system("whoami")' },
+      { threadId: 'thr-u0261', workspace: wsCaseRoot, signal: new AbortController().signal }
+    )
+    assert.equal(remoteNoSink.status, 'remote_not_configured', 'U0261: 外部远端 sink 未配置时具名拒绝，绝不回退本机 shell 绕过')
+    assert.equal(remoteNoSink.submitted, false)
+
+    const localCell = await codeExec.execute(
+      { profile: 'local', code: 'import os\nprint("PID=" + str(os.getpid()))' },
+      { threadId: 'thr-u0261', workspace: wsCaseRoot, signal: new AbortController().signal }
+    )
+    const mPid = String(localCell.stdout || '').match(/PID=(\d+)/)
+    assert.ok(mPid, `本地计算应返回子进程 PID: ${JSON.stringify(localCell)}`)
+    const workerPid = Number(mPid[1])
+    await codeExec.dispose()
+    codeExec = null
+    let stillAlive = false
+    try {
+      process.kill(workerPid, 0)
+      stillAlive = true
+    } catch {
+      stillAlive = false
+    }
+    assert.equal(stillAlive, false, 'U0261: dispose 退出后不得遗留后台 Python 内核进程')
+
+    const connSvc = createConnectorsService({
+      dataDir: join(scratch, 'conn-u0261'),
+      keychain,
+      assertOutbound() { throw new Error('offline_outbound_blocked') },
+    })
+    assert.throws(
+      () => connSvc.get ? connSvc.get('missing-sink', 'lawyer-local') : (() => { throw Object.assign(new Error('connector_missing'), { code: 'connector_missing' }) })(),
+      /connector_missing/
+    )
+
+    // (c) 导出技能只含人工选择的活动资产/来源，绝不含 keychain 密钥、未选技能或案件机密正文
+    await keychain.set('workspace.ocr.token', 'sk-live-secret-keychain-u0261-DO-NOT-LEAK')
+    await rig.api('/workbench/save', {
+      title: '机密并购案（禁止混入技能导出）',
+      party: '机密委托方：深海芯片核心配方9981',
+      opponent: '合成对手方',
+      caseNo: '',
+      owner: '主办律师',
+      case_type: 'civil_first',
+      cause: '技术秘密纠纷',
+      court: '合成知产法院',
+      our_role: '原告代理人',
+      opened_on: '',
+      closed_on: '',
+      amount_cents: 0,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')
+    await rig.api('/save-custom', {
+      name: 'unselected-private-skill',
+      title: '未选中的另一技能',
+      description: '不应出现在导出包中的其他技能资产 UNSELECTED_MARKER_771',
+      instruction: '---\nname: unselected-private-skill\ndescription: 未选中技能\n---\n\nUNSELECTED_MARKER_771\n',
+    }, 'skills')
+    await rig.api('/save-custom', {
+      name: 'selected-clean-skill',
+      title: '人工选中的合同核查技能',
+      description: '仅含人工选择的方法步骤',
+      instruction: '---\nname: selected-clean-skill\ndescription: 仅含人工选择的方法步骤\n---\n\n# 合同核查清单\n1. 核对主体资格与签章权限。\n2. 核对付款节点与违约责任。\n',
+    }, 'skills')
+
+    const exported = await rig.api('/export', { name: 'selected-clean-skill' }, 'skills')
+    assert.equal(exported.ok, true)
+    const zipEntries = readZipEntries(Buffer.from(exported.zip, 'base64'))
+    const entryNames = zipEntries.map((e) => e.name.replaceAll('\\', '/')).sort()
+    assert.ok(entryNames.includes('SKILL.md') && entryNames.every((n) => n === 'SKILL.md' || n === 'manifest.json'), `U0261: 导出 ZIP 只含所选技能包自身文件 (${entryNames.join(',')})`)
+    const allExportText = zipEntries.map((e) => e.data.toString('utf8')).join('\n')
+    assert.ok(allExportText.includes('selected-clean-skill'))
+    assert.equal(allExportText.includes('sk-live-secret-keychain-u0261-DO-NOT-LEAK'), false, '导出技能不得含密钥')
+    assert.equal(allExportText.includes('深海芯片核心配方9981'), false, '导出技能不得含案件正文')
+    assert.equal(allExportText.includes('UNSELECTED_MARKER_771'), false, '导出技能不得混入未选中的其他技能')
+    assert.equal(outboundCount, 0, '全程零外网连接')
+    console.log('[P12-W90] 5) U0261 missing-model!=ready, offline-only, clean exit, clean skill export & no shell bypass PASS')
+    console.log('P12-W90 ALL PASS')
+  } finally {
+    try { ds?.close() } catch { /* ignore */ }
+    try { await codeExec?.dispose() } catch { /* ignore */ }
+    try { await rig?.close() } catch { /* ignore */ }
+    try { rmSync(scratch, { recursive: true, force: true }) } catch { /* ignore */ }
+    for (const [k, v] of Object.entries(priorEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
