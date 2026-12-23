@@ -1348,33 +1348,76 @@ function sanitizeSegment(raw: string): string {
  * 符号链接/特殊项 = 具名拒绝（评审 F3：不做静默跳过——插件包内软链会让
  * staging 静默缺文件，比挂载失败更危险）。 */
 async function copyDirRecursive(src: string, dest: string, isPkgRoot = true): Promise<void> {
-  const files: string[] = [];
-  for (const entry of await readdirAsync(src, { withFileTypes: true })) {
-    const s = join(src, entry.name);
-    const d = join(dest, entry.name);
-    if (isPkgRoot && entry.isDirectory() && entry.name === 'node_modules') {
-      // 缺口③修补（TICKET-DSH-WIRE-GAPS-20261128）：包根 node_modules = 插件
-      // 自带依赖树（npm 形态体积污染+与宿主双副本风险），不随包拷入 staging；
-      // shim junction 注入在拷贝之后落 stageDir/node_modules，不受此排除影响。
-      // 排除只落包根一级：深层 vendor 闭包（knowledge 池包 ks/node_modules，
-      // ks-host.mjs「外置闭包相对解析」= 必需载荷，宿主依赖树不供给）原样随包
-      // 拷——只排真目录，名为 node_modules 的软链仍走下方具名拒装分支。
-      continue;
+  const filePairs: Array<[string, string]> = [];
+  let queue: Array<{ s: string; d: string; root: boolean }> = [{ s: src, d: dest, root: isPkgRoot }];
+  while (queue.length > 0) {
+    const nextQueue: Array<{ s: string; d: string; root: boolean }> = [];
+    for (let i = 0; i < queue.length; i += 16) {
+      const slice = queue.slice(i, i + 16);
+      const listed = await Promise.allSettled(slice.map(async (item) => ({
+        item,
+        entries: await readdirAsync(item.s, { withFileTypes: true }),
+      })));
+      for (const res of listed) {
+        if (res.status === 'rejected') throw res.reason;
+        const { item, entries } = res.value;
+        for (const entry of entries) {
+          const s = join(item.s, entry.name);
+          const d = join(item.d, entry.name);
+          if (item.root && entry.isDirectory() && entry.name === 'node_modules') {
+            // 缺口③修补（TICKET-DSH-WIRE-GAPS-20261128）：包根 node_modules = 插件
+            // 自带依赖树（npm 形态体积污染+与宿主双副本风险），不随包拷入 staging；
+            // shim junction 注入在拷贝之后落 stageDir/node_modules，不受此排除影响。
+            // 排除只落包根一级：深层 vendor 闭包（knowledge 池包 ks/node_modules，
+            // ks-host.mjs「外置闭包相对解析」= 必需载荷，宿主依赖树不供给）原样随包
+            // 拷——只排真目录，名为 node_modules 的软链仍走下方具名拒装分支。
+            continue;
+          }
+          if (entry.isDirectory()) {
+            mkdirSync(d, { recursive: true });
+            nextQueue.push({ s, d, root: false });
+          } else if (entry.isFile()) {
+            filePairs.push([s, d]);
+          } else {
+            throw new DshBridgeError('bridge_bad_manifest', `package entry ${JSON.stringify(entry.name)} under ${item.s} is a ${entry.isSymbolicLink() ? 'symlink' : 'special file'} - staging copies regular files only (named refusal, not silent absence)`);
+          }
+        }
+      }
     }
-    if (entry.isDirectory()) {
-      mkdirSync(d, { recursive: true });
-      await copyDirRecursive(s, d, false);
-    } else if (entry.isFile()) {
-      files.push(entry.name);
-    } else {
-      throw new DshBridgeError('bridge_bad_manifest', `package entry ${JSON.stringify(entry.name)} under ${src} is a ${entry.isSymbolicLink() ? 'symlink' : 'special file'} - staging copies regular files only (named refusal, not silent absence)`);
+    queue = nextQueue;
+  }
+  let cursor = 0;
+  let firstError: unknown = undefined;
+  const workerCount = Math.min(8, filePairs.length);
+  const copyWithRetry = async (s: string, d: string): Promise<void> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await copyFileAsync(s, d);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (attempt < 2 && (code === 'UNKNOWN' || code === 'EBUSY' || code === 'EAGAIN' || code === 'EMFILE')) {
+          await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
     }
-  }
-  for (let i = 0; i < files.length; i += 8) {
-    const batch = await Promise.allSettled(files.slice(i, i + 8).map(name =>
-      copyFileAsync(join(src, name), join(dest, name))));
-    for (const result of batch) if (result.status === 'rejected') throw result.reason;
-  }
+  };
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (firstError === undefined) {
+      const idx = cursor++;
+      if (idx >= filePairs.length) break;
+      const [s, d] = filePairs[idx]!;
+      try {
+        await copyWithRetry(s, d);
+      } catch (err) {
+        if (firstError === undefined) firstError = err;
+      }
+    }
+  });
+  await Promise.allSettled(workers);
+  if (firstError !== undefined) throw firstError;
 }
 
 /** 包入口（exports['./dsh'] 优先 / main / exports['.'] / index.js 兜底；相对

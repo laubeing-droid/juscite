@@ -183,7 +183,7 @@ export function createExternalEditService({ db, docx, shellOpen }) {
       // P11-W56：登记会话 owner（actor 可选；未传按空=本机单用户遗留语义）。
       const owner = typeof input?.actor === 'string' ? input.actor.trim() : ''
       db.prepare(`INSERT INTO docx_external_sessions (id, document_id, base_revision, copy_path, status, last_seen_mtime, created_at, updated_at, owner)
-        VALUES (?,?,?,?,'open',?,?,?,?,?)`).run(id, documentId, file.revision, copyPath, Date.now(), now, now, owner)
+        VALUES (?,?,?,?,'open',?,?,?,?)`).run(id, documentId, file.revision, copyPath, Date.now(), now, now, owner)
       // 开会话时的副本即基线：同内容事件不重复升版；CAS 基线=开会话版本
       lastImported.set(id, bytes)
       expectedRevision.set(id, file.revision)

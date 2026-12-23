@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 20989 files, 1265722560 bytes
+# 20989 files, 1265723626 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -29,7 +29,7 @@ ca519fc5184e09e44f4fd78c2914c7b4c841d511bd81c0a2375f3796b550778f  packaging/asse
 33ad3ad49eda216aef5860eeab76d194fe31394bcd9c409a857b72baac6d2272  packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/python/lcc/requirements.txt
 e7d1189f743ef09cbb42e6553ef1980014c1ae85ff8464aa656bfc689c11d46c  packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/python/lcc/开始使用.md
 43a76fb0eb768688546608ad810caec71da4be221a852e1412139adbf28ff878  packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/python/lcc/脱敏规则清单.md
-7e7ec52ada16ceec2e9a58e36f046cda0bcab7471355db0268ffcebdc2a71c79  packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/python/lcc_bridge.py
+1c13d0e5d3d8e9a9a7c6cffd2f89c4314b04b4fc6004b28b91f43880ed8aed64  packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/python/lcc_bridge.py
 065c6293a4f18c802d7c5ab768dc0594ff4778d9e9f36d660493419f38c2ccb0  packaging/assets-src/anonymizer-runtime/packages/engine/dist/cli/lca.js
 93afbede7cab69831e761c793405787ab6440a4c562b549bd56abf54b33dc71d  packaging/assets-src/anonymizer-runtime/packages/engine/dist/index.js
 11ff199ea62b27e47617675f1aed8fd069391e8a6b72dde5d36c9582ccb56ee5  packaging/assets-src/anonymizer-runtime/packages/engine/lib/batch.mjs
@@ -53,7 +53,7 @@ ca519fc5184e09e44f4fd78c2914c7b4c841d511bd81c0a2375f3796b550778f  packaging/asse
 33ad3ad49eda216aef5860eeab76d194fe31394bcd9c409a857b72baac6d2272  packaging/assets-src/anonymizer-runtime/python/lcc/requirements.txt
 e7d1189f743ef09cbb42e6553ef1980014c1ae85ff8464aa656bfc689c11d46c  packaging/assets-src/anonymizer-runtime/python/lcc/开始使用.md
 43a76fb0eb768688546608ad810caec71da4be221a852e1412139adbf28ff878  packaging/assets-src/anonymizer-runtime/python/lcc/脱敏规则清单.md
-7e7ec52ada16ceec2e9a58e36f046cda0bcab7471355db0268ffcebdc2a71c79  packaging/assets-src/anonymizer-runtime/python/lcc_bridge.py
+1c13d0e5d3d8e9a9a7c6cffd2f89c4314b04b4fc6004b28b91f43880ed8aed64  packaging/assets-src/anonymizer-runtime/python/lcc_bridge.py
 bdd261fbce97bf74e25a9f5a73d8851be3d9e6ff8ee23c38916138cac6b27da9  packaging/assets-src/app-update.yml
 6c0ccfdd3c80a09724c986c2ad32dc357da4679d03e261d27e81fd8fed391e9c  packaging/assets-src/document/THIRD-PARTY-NOTICES.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/__init__.py

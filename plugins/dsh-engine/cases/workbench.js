@@ -176,8 +176,11 @@ function validate(input) {
   if (!['draft', 'active', 'closed', 'archived'].includes(input.case_status)) throw invalid('案件状态无效')
   if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents < 0) throw invalid('标的额必须按非负整数分提交')
   if (input.agency_fee_cents !== undefined && input.agency_fee_cents !== '' && (typeof input.agency_fee_cents !== 'string' || !/^\d+$/.test(input.agency_fee_cents))) throw invalid('约定代理费须为整数分字符串，与标的额分别登记')
-  for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => !['amount_cents', 'workflow_stage_locked'].includes(k))]) {
+  for (const key of ['caseNo', 'owner', ...Object.keys(CASE_COLUMNS).filter((k) => !['amount_cents', 'workflow_stage_locked', 'context_revision'].includes(k))]) {
     if (input[key] !== undefined && typeof input[key] !== 'string' && !(input[key] === null && ['caseNo','owner'].includes(key))) throw invalid(`案件字段 ${key} 必须是文本`)
+  }
+  if (input.context_revision !== undefined && (!Number.isSafeInteger(input.context_revision) || input.context_revision < 0)) {
+    throw invalid('context_revision 须为非负整数')
   }
   if (input.workflow_stage !== undefined && input.workflow_stage !== '' && !Object.hasOwn(STATUS_DEFS, input.workflow_stage)) {
     throw invalid(`未知工作流状态: ${input.workflow_stage}`)

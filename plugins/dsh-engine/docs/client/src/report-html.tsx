@@ -17,9 +17,35 @@
 // 不另写 HTML 解析器；标题文本取 DOM textContent，避免原 & 实体双转义。
 
 import { createElement, type ComponentProps, type ReactElement } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import { renderToStaticMarkup } from 'react-dom/server.browser'
+
+declare const require: (id: string) => any
+let _reportMdDeps: { ReactMarkdown: any; remarkGfm: any; renderToStaticMarkup: (el: ReactElement) => string } | null = null
+function getReportMarkdownDeps() {
+  if (!_reportMdDeps) {
+    const hadDoc = typeof (globalThis as any).document !== 'undefined'
+    const hadMC = typeof (globalThis as any).MessageChannel !== 'undefined'
+    if (!hadDoc) {
+      ;(globalThis as any).document = { createElement: () => ({ innerHTML: '', textContent: '' }) }
+    }
+    if (!hadMC) {
+      ;(globalThis as any).MessageChannel = class { port1 = { onmessage: null as any }; port2 = { postMessage: () => {} } }
+    }
+    try {
+      const rm = require('react-markdown')
+      const gfm = require('remark-gfm')
+      const serverBrowser = require('react-dom/server.browser')
+      _reportMdDeps = {
+        ReactMarkdown: rm?.default ?? rm,
+        remarkGfm: gfm?.default ?? gfm,
+        renderToStaticMarkup: serverBrowser.renderToStaticMarkup,
+      }
+    } finally {
+      if (!hadDoc) delete (globalThis as any).document
+      if (!hadMC) delete (globalThis as any).MessageChannel
+    }
+  }
+  return _reportMdDeps
+}
 
 export type ReportHtmlMeta = Record<string, unknown> | Array<{ label: string; value: unknown }>
 
@@ -122,6 +148,7 @@ function renderLink(props: ComponentProps<'a'>): ReactElement {
 }
 
 function renderBodyHtml(markdown: string): string {
+  const { ReactMarkdown, remarkGfm, renderToStaticMarkup } = getReportMarkdownDeps()
   return renderToStaticMarkup(
     createElement(ReactMarkdown, {
       remarkPlugins: [remarkGfm],

@@ -9,9 +9,26 @@
 // 另按 A0048/A0082 DTO 扩展：status/error/source/version/verification 分开显示；
 // 无来源版本字段的老格不显示 verification 徽标；未生成与已生成的空值分开。
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { AlertCircle, Expand } from 'lucide-react'
+
+declare const require: (id: string) => any
+let _mdDeps: { ReactMarkdown: any; remarkGfm: any } | null = null
+function getMarkdownDeps() {
+  if (!_mdDeps) {
+    const hadDoc = typeof (globalThis as any).document !== 'undefined'
+    if (!hadDoc) {
+      ;(globalThis as any).document = { createElement: () => ({ innerHTML: '', textContent: '' }) }
+    }
+    try {
+      const rm = require('react-markdown')
+      const gfm = require('remark-gfm')
+      _mdDeps = { ReactMarkdown: rm?.default ?? rm, remarkGfm: gfm?.default ?? gfm }
+    } finally {
+      if (!hadDoc) delete (globalThis as any).document
+    }
+  }
+  return _mdDeps
+}
 
 export type CellFlag = 'green' | 'grey' | 'yellow' | 'red'
 
@@ -257,6 +274,7 @@ export function CellMarkdown({
       return <code className="mc-md-code" {...props}>{children}</code>
     },
   }
+  const { ReactMarkdown, remarkGfm } = getMarkdownDeps()
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components as any}>
       {String(text ?? '')}

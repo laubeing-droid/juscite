@@ -584,7 +584,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
             h('option',{value:'1,2'},'分析表 Excel + 对抗图 SVG'),
             h('option',{value:'全部'},'全部（Excel + SVG + PNG）'))),
         h('label',{className:'jv-check'},h('input',{type:'checkbox','data-agree-confrontation':true,'aria-label':'确认运行对抗图管线',checked:agreed,onChange:e=>setAgreed(e.target.checked)}),'已核实本稿，同意在本机运行随包对抗图管线（不联网、不代作法律结论）'),
-        h('button',{type:'button',className:'jv-primary',disabled:starting||active||!agreed||!data||!!rejection,'data-generate-confrontation':true,onClick:generate},starting||active?'正在生成…':'生成三栏主图'),
+        h('button',{type:'button',className:'jv-primary',disabled:busy||starting||active||!agreed||!data||!!rejection,'data-generate-confrontation':true,onClick:generate},starting||active?'正在生成…':'生成三栏主图'),
         active&&h('button',{type:'button',disabled:false,'data-cancel-confrontation':true,onClick:cancel},'取消生成')),
       error&&h('p',{role:'alert',className:'jv-error'},error),
       notice&&h('p',{role:'status',className:'jv-notice'},notice),

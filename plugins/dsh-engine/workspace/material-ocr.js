@@ -312,7 +312,7 @@ export function createMaterialOcrService({dataDir,keychain,authorizeExternal,fet
   const snapshot=engine==='vision'?await visionContext(request):undefined
   if(engine==='vision'&&!snapshot)fail('ocr_vision_unavailable')
   if(engine==='user-endpoint'&&(!config.endpoint||!await keychain.has(key('token'))))fail('ocr_endpoint_unavailable')
-  if(engine==='pp-ocrv6'&&!paddleAssets())fail('ocr_v6_unavailable')
+  if(engine==='pp-ocrv6'&&!paddleAssets())fail('ocr_v6_unavailable',503)
   if(input.page!=null&&!prior?.missing.includes(input.page))fail('ocr_retry_page_invalid')
   if(configuring||version!==config.version)fail('ocr_configuration_changed',409)
   if(prior&&active.has(prior.id))return status(caseId,prior.id)

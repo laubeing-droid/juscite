@@ -58,12 +58,12 @@ section('P08-W01', '用户级定时任务 cron（真实 Pi 回合＋同 links.db
     // ① 五类节奏可建：interval 锚定确定性断言（daily/cron 的 IANA 语义在 probe-scheduled-jobs.mjs 假时钟覆盖）
     const created = await api('/scheduled-jobs/create', {
       title: '每日简报', prompt: '生成今日案件摘要', workspaceRoot: 'D:/synthetic/ws', modelId: 'glm-5.3',
-      schedule: { kind: 'interval', everyMinutes: 10, anchorAt: '2026-12-07T01:50:00.000Z' },
+      schedule: { kind: 'interval', everyMinutes: 10, anchorAt: '2099-12-07T01:50:00.000Z' },
     });
     assert.equal(created.status, 200, 'create 路由 200');
     assert.equal(created.body.ok, true);
     assert.equal(created.body.job.schedule.kind, 'interval', 'schedule_json_union 回读');
-    assert.equal(created.body.job.nextRunAt, '2026-12-07T01:50:00.000Z', 'interval 首期=锚点（存定后不随系统区漂移）');
+    assert.equal(created.body.job.nextRunAt, '2099-12-07T01:50:00.000Z', 'interval 首期=锚点（存定后不随系统区漂移）');
     const jobId = created.body.job.id;
 
     // ② get 返回 job+runs（状态面）
@@ -115,7 +115,7 @@ section('P08-W01', '用户级定时任务 cron（真实 Pi 回合＋同 links.db
     assert.equal(afterCancel.body.runs.find((r) => r.id === runRow.id).status, 'cancelled', '真实终态 cancelled 落库后才标记');
 
     // ⑧ pause 只阻止新轮（HTTP 面）
-    const paused = await api('/scheduled-jobs/pause', { id: jobId, expectedRevision: created.body.job.revision });
+    const paused = await api('/scheduled-jobs/pause', { id: jobId, expectedRevision: afterCancel.body.job.revision });
     assert.equal(paused.status, 200);
     assert.equal(paused.body.job.enabled, false, 'pause 后 enabled=false');
 

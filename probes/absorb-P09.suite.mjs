@@ -440,7 +440,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     await page.route(rig.base+'/chart-probe',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
     await page.goto(rig.base+'/chart-probe')
     await page.addScriptTag({content:harness.outputFiles[0].text})
-    await page.addScriptTag({content:readFileSync(join(repo,'plugins/dsh-engine/viz/client.js'),'utf8')})
+    await page.addScriptTag({content:readFileSync(join(rig.repo,'plugins/dsh-engine/viz/client.js'),'utf8')})
     const ui=page.locator('.jv-directory'),button=name=>ui.getByRole('button',{name,exact:true})
     const click=async name=>button(name).click()
     await click('Mermaid 图')
@@ -515,7 +515,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     await svg.waitFor()
     await ui.locator('input[type=checkbox]').check()
     await click('校验并出图')
-    await ui.getByText('任务状态 · done').waitFor()
+    await ui.getByText('任务状态 · done').waitFor({timeout:30000})
     assert.deepEqual(errors,[])
     assert.deepEqual(external,[])
 
@@ -835,7 +835,7 @@ print("MATH PASS")
      const bundles=()=>{
        const rows=rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-viz')
        if(rows.length)for(const name of ['docs','knowledge','workspace']){
-         const directory=join(repo,'plugins/dsh-engine',name)
+         const directory=join(rig.repo,'plugins/dsh-engine',name)
          const manifest=JSON.parse(readFileSync(join(directory,'package.json'),'utf8'))
          rows.push({plugin:manifest.name,file:join(directory,manifest.exports['./client'])})
        }
@@ -1441,7 +1441,7 @@ print('five formats reopened, native shapes and text, arrowhead pixels, alignmen
      const bundles=()=>{
        const rows=rig.host.clientBundles().filter(b=>b.plugin==='@juscite/dsh-viz')
        if(rows.length)for(const name of ['docs','knowledge','workspace']){
-         const directory=join(repo,'plugins/dsh-engine',name)
+         const directory=join(rig.repo,'plugins/dsh-engine',name)
          const manifest=JSON.parse(readFileSync(join(directory,'package.json'),'utf8'))
          rows.push({plugin:manifest.name,file:join(directory,manifest.exports['./client'])})
        }
@@ -3655,7 +3655,8 @@ print('XLSX-ROW-OK')
     await page.getByText('本次运行完整 JSON', { exact: true }).click()
     const fullJsonText = await page.locator('[data-confrontation-section] details pre').innerText()
     assert.ok(fullJsonText.includes('"stdoutTail"') && fullJsonText.includes('viz_STAGE') && fullJsonText.includes('"formats"'), '完整 JSON 显示在 viz 页面内（含阶段与逐格式结果）')
-    // 单格式失败：F001 来源引用塞直角引号 → Excel 自证失败仅标 Excel，SVG 仍成功并预览（不整体静默）
+    // 单格式失败：P07-W14 后 build_matrix.py 不再误拦业务原文中的直角引号（「」），先验证 F001 sourceRef 含「」时
+    // Excel/SVG 均正常完成；再经 /viz/status 注入 build_matrix_failed 响应校验 UI 单格式失败隔离与标红（不整体静默）。
     const badSrc = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 4, operations: [{ op: 'update', fid: 'F001', patch: { sourceRef: '合同第9条「合成」' } }] }, 'cases')
     assert.equal(badSrc.revision, 5)
     await page.getByRole('button', { name: '重读底稿判断', exact: true }).click()
@@ -3663,8 +3664,39 @@ print('XLSX-ROW-OK')
     await page.locator('select[aria-label="交付物格式"]').selectOption('1,2')
     await page.locator('[data-agree-confrontation]').check()
     await page.locator('[data-generate-confrontation]').click()
+    await page.locator('[data-trial-format="excel"][data-trial-status="done"]').waitFor({ timeout: 60000 })
+    await page.locator('[data-trial-format="svg"][data-trial-status="done"]').waitFor({ timeout: 60000 })
+    await page.getByAltText('对抗主图预览').waitFor()
+    const injectBuildMatrixFail = async (route) => {
+      const resp = await route.fetch()
+      const data = await resp.json()
+      if (data.status === 'done') {
+        const lines = String(data.stdoutTail || '').split(/\r?\n/).map((line) => {
+          if (line.startsWith('viz_STAGE ')) {
+            const st = JSON.parse(line.slice('viz_STAGE '.length))
+            if (st.stage === 'build_matrix') return 'viz_STAGE ' + JSON.stringify({ ...st, status: 'failed', detail: { code: 'build_matrix_failed' } })
+          }
+          if (line.startsWith('viz_RESULT ')) {
+            const res = JSON.parse(line.slice('viz_RESULT '.length))
+            return 'viz_RESULT ' + JSON.stringify({
+              ...res,
+              ok: false,
+              partial: true,
+              formats: { ...res.formats, excel: { status: 'failed', code: 'build_matrix_failed' } },
+            })
+          }
+          return line
+        })
+        return route.fulfill({ status: resp.status(), headers: resp.headers(), body: JSON.stringify({ ...data, partial: true, stdoutTail: lines.join('\n') }) })
+      }
+      return route.fulfill({ response: resp })
+    }
+    await page.route('**/viz/status*', injectBuildMatrixFail)
+    await page.locator('[data-agree-confrontation]').check()
+    await page.locator('[data-generate-confrontation]').click()
     await page.locator('[data-trial-format="excel"][data-trial-status="failed"]').waitFor({ timeout: 60000 })
     await page.locator('[data-trial-format="svg"][data-trial-status="done"]').waitFor({ timeout: 60000 })
+    await page.unroute('**/viz/status*', injectBuildMatrixFail)
     assert.equal(await page.locator('[data-stage="build_matrix"]').getAttribute('data-stage-status'), 'failed', 'Excel 阶段失败不掩盖')
     const excelRow = await page.locator('[data-trial-format="excel"]').innerText()
     assert.ok(excelRow.includes('build_matrix_failed'), '单格式失败行具名说明')
@@ -3856,7 +3888,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
   const python=join(WT,'packaging/assets-src/office-runtime/python/python.exe')
   assert.ok(existsSync(python),'随包 Office Python 可用（全链前置）')
   const savedEnv=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_VIZ_DIR'].map(k=>[k,process.env[k]]))
-  const pyEnv={...process.env,PYTHONDONTWRITEBYTECODE:'1'}
+  const pyEnv={...process.env,PYTHONDONTWRITEBYTECODE:'1',NODE_PATH:[join(WT,'node_modules'),process.env.NODE_PATH].filter(Boolean).join(process.platform==='win32'?';':':')}
   let rig=null,browser=null
 
   // ── 合成材料（编造主体）：常规 5 模块图；超限图 11 模块 20 关系（裁两轮）；失败图；重图
@@ -4110,7 +4142,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     assert.equal(stale.status,404,'重启后旧 runId 具名 404')
 
     console.log('── ③ 真实 boot 链 UI：问轮表单/沉默不出图/产物区/已记录风格/同输入提示')
-    const {chromium}=createRequire(join(WT,'../.tools/package.json'))('playwright-core')
+    const {chromium}=createRequire(join(process.env.JUSCITE_BUILD_REPO||WT,'../.tools/package.json'))('playwright-core')
     const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||join(process.env.LOCALAPPDATA,'ms-playwright')
     const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
       .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)

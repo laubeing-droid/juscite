@@ -2,7 +2,7 @@
 // 来源：产品仓 juscite probes/patent-rig.mjs 整文件复制改造（自家代码，absorb 副本基线）；按 PREP-03 施工单改 5 处参数化，其中改法(5) 的字面默认参 domain=domain 系自引用（TDZ，实测 ReferenceError），按最直接等价写法改为 d=domain（fetch 行同步用 d），其余逐字。
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {mkdirSync,mkdtempSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {openStore} from '../runtime/dist/store/db.js'
@@ -48,12 +48,12 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
    }finally{
      for(const[k,v]of saved){if(v===undefined)delete process.env[k];else process.env[k]=v}
      if(scratch){
-       unlinkSync(stage)
-       unlinkSync(join(scratch,'packaging','assets-src'))
-       rmdirSync(join(scratch,'packaging'))
-       unlinkSync(join(scratch,'assets'))
-       rmdirSync(join(scratch,'staged'))
-       rmdirSync(scratch)
+       for(const link of [stage,join(scratch,'packaging','assets-src'),join(scratch,'assets')]){
+         try{if(existsSync(link))unlinkSync(link)}catch{}
+       }
+       try{rmdirSync(join(scratch,'packaging'))}catch{}
+       try{rmSync(join(scratch,'staged'),{recursive:true,force:true})}catch{}
+       try{rmdirSync(scratch)}catch{}
        scratch=undefined
      }
    }

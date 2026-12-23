@@ -84,10 +84,24 @@ const pythonPrefix = (command) => (command.toLowerCase().endsWith('py') ? ['-3']
 /** 页探针按原 webapp add_info_about_file 同库 pikepdf；候选逐个探测导入
  * （一次缓存），全不可用回退末位候选（页数按口径退 unknown，具名不冒 1）。 */
 const canImportPikepdf = (command) => new Promise((resolve) => {
-  const child = spawn(command, [...pythonPrefix(command), '-I', '-B', '-c', 'import pikepdf'], { windowsHide: true, stdio: 'ignore' })
-  child.on('error', () => resolve(false))
-  child.on('close', (code) => resolve(code === 0))
+  let out = ''
+  const child = spawn(command, [...pythonPrefix(command), '-I', '-B', '-X', 'utf8', '-c', 'import pikepdf, sys; print(sys.executable)'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  child.stdout?.setEncoding('utf8')
+  child.stdout?.on('data', (chunk) => { out += chunk })
+  child.on('error', () => resolve(null))
+  child.on('close', (code) => {
+    const exe = out.trim().split(/\r?\n/).pop()?.trim()
+    resolve(code === 0 ? (exe && existsSync(exe) ? exe : command) : null)
+  })
 })
+
+const killWorkerChild = (child) => {
+  if (!child) return
+  try { child.stdin?.destroy() } catch { /* 已关闭 */ }
+  try { child.stdout?.destroy() } catch { /* 已关闭 */ }
+  try { child.stderr?.destroy() } catch { /* 已关闭 */ }
+  try { child.kill() } catch { /* 已退出 */ }
+}
 
 let workerPythonPromise = null
 const resolveWorkerPython = () => {
@@ -95,7 +109,8 @@ const resolveWorkerPython = () => {
     workerPythonPromise = (async () => {
       const candidates = pythonCandidates()
       for (const command of candidates) {
-        if (await canImportPikepdf(command)) return command
+        const resolved = await canImportPikepdf(command)
+        if (resolved) return resolved
       }
       return candidates[candidates.length - 1]
     })()
@@ -651,7 +666,7 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     const child = await spawnWorker()
     let stdout = ''
     let stderr = ''
-    const timer = setTimeout(() => child.kill(), timeoutMs)
+    const timer = setTimeout(() => killWorkerChild(child), timeoutMs)
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk) => { stdout += chunk })
     child.stderr.on('data', (chunk) => { stderr += chunk })
@@ -898,7 +913,7 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
       if (action.kind === 'cancel') {
         const job = jobs.get(action.token)
         if (!job) throw new NamedApiError('not_found', '没有正在运行的该 token 作业', 404)
-        job.child.kill()
+        killWorkerChild(job.child)
         pageProbeDone(action.token, job, true)
         const record = tokens.get(session + '\u0000pages\u0000' + action.token)
         return { ok: true, action: 'cancel', ...record }
@@ -1243,7 +1258,7 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
   if(service)mountGuest(apiRoute,service)
   ctx.effect(() => () => {
     for (const job of jobs.values()) {
-      try { job.child.kill() } catch { /* 已退出 */ }
+      killWorkerChild(job.child)
     }
     supplement.shutdown()
   })

@@ -989,6 +989,8 @@ function candidateSkillRoots() {
   for (let i = 0; i < 8; i++) {
     const candidate = join(dir, 'packaging', 'out', 'app-dir', 'resources', 'skills')
     if (existsSync(candidate)) { roots.push(candidate); break }
+    const srcCandidate = join(dir, 'packaging', 'assets-src', 'skills')
+    if (existsSync(srcCandidate)) { roots.push(srcCandidate); break }
     const parent = dirname(dir)
     if (parent === dir) break
     dir = parent
@@ -2182,7 +2184,7 @@ export function registerDocTools(ctx,pdfTools,docSummaries,briefFace,redactTools
       const procArgs = [...(found.prefix || []), worker, 'encrypt', '--input', input, '--output', output]
       try {
         const res = await new Promise((resolvePromise, rejectPromise) => {
-          const child = spawn(found.command, procArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(found.env || {}), PYTHONIOENCODING: 'utf-8' } })
+          const child = spawn(found.command, procArgs, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(found.env || {}), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' } })
           let stdout = '', stderr = ''
           const onAbort = () => { try { child.kill() } catch { /* ignore */ } }
           exec?.signal?.addEventListener?.('abort', onAbort, { once: true })

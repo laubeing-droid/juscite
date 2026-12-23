@@ -221470,7 +221470,7 @@ function ConfrontationSection({ caseId, threadId }) {
         )
       ),
       h("label", { className: "jv-check" }, h("input", { type: "checkbox", "data-agree-confrontation": true, "aria-label": "\u786E\u8BA4\u8FD0\u884C\u5BF9\u6297\u56FE\u7BA1\u7EBF", checked: agreed, onChange: (e2) => setAgreed(e2.target.checked) }), "\u5DF2\u6838\u5B9E\u672C\u7A3F\uFF0C\u540C\u610F\u5728\u672C\u673A\u8FD0\u884C\u968F\u5305\u5BF9\u6297\u56FE\u7BA1\u7EBF\uFF08\u4E0D\u8054\u7F51\u3001\u4E0D\u4EE3\u4F5C\u6CD5\u5F8B\u7ED3\u8BBA\uFF09"),
-      h("button", { type: "button", className: "jv-primary", disabled: starting || active || !agreed || !data || !!rejection, "data-generate-confrontation": true, onClick: generate }, starting || active ? "\u6B63\u5728\u751F\u6210\u2026" : "\u751F\u6210\u4E09\u680F\u4E3B\u56FE"),
+      h("button", { type: "button", className: "jv-primary", disabled: busy || starting || active || !agreed || !data || !!rejection, "data-generate-confrontation": true, onClick: generate }, starting || active ? "\u6B63\u5728\u751F\u6210\u2026" : "\u751F\u6210\u4E09\u680F\u4E3B\u56FE"),
       active && h("button", { type: "button", disabled: false, "data-cancel-confrontation": true, onClick: cancel }, "\u53D6\u6D88\u751F\u6210")
     ),
     error3 && h("p", { role: "alert", className: "jv-error" }, error3),

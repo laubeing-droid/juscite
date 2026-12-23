@@ -21,7 +21,7 @@ export interface LegalResearchResultProps {
 
 export interface SlotRegisterFace {
   register: (
-    decl: { name: string; id: string; scope?: 'session' | 'application'; order?: number; label?: string },
+    decl: { name: string; key?: string; id: string; scope?: 'session' | 'application'; order?: number; label?: string },
     component: (props: Record<string, unknown>) => ReactElement,
   ) => () => void
 }
@@ -153,7 +153,7 @@ export function ExportHtmlAction(props: LegalResearchResultProps): ReactElement 
 /** 在 legal-research.result.actions 槽注册 HTML 导出动作（application scope/order 30）。 */
 export function registerHtmlExportAction(ctx: { slots: SlotRegisterFace }): () => void {
   return ctx.slots.register(
-    { name: 'legal-research.result.actions', id: 'docs-export-research-html', scope: 'application', order: 30, label: '导出 HTML' },
+    { name: 'legal-research.result.actions', key: 'docs-export-research-html', id: 'docs-export-research-html', scope: 'application', order: 30, label: '导出 HTML' },
     (ownerProps) => createElement(ExportHtmlAction, ownerProps as LegalResearchResultProps),
   )
 }

@@ -1817,7 +1817,7 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     assert.ok(builtCases.includes('juscite:open-contract-review'), 'cases 产物含 docs 跳转监听');
     const builtDocs = readFileSync(join(process.cwd(), 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
     assert.ok(builtDocs.includes('data-triage-verdict'), 'docs 产物含 verdict 徽标标记');
-    assert.match(builtDocs,/"data-triage-verdict": mark.verdict,[\s\S]{0,250}onClick: openTriageReview/);
+    assert.match(builtDocs,/"data-triage-verdict": mark\d*\.verdict,[\s\S]{0,250}onClick: openTriageReview/);
     const openBadge=builtDocs.slice(builtDocs.indexOf('const openTriageReview ='),builtDocs.indexOf('const bulkDecide =',builtDocs.indexOf('const openTriageReview =')));
     let intent,loaded,opened,consumed,receive;
     Function('sessionStorage','onNavigateApplication','alive',openBadge+'\nopenTriageReview()')(
@@ -2680,7 +2680,8 @@ section('P04-W50', '规则评估、DAG 与未核草稿', async () => {
     const globals=new Map(['window','document'].map(k=>[k,globalThis[k]]));
     // React DOM 在首次导入时决定 input 事件能力。旧段可能先在无 DOM 的 VM 中导入。
     const reactDomDir=join(rig.repo,'shell-source/node_modules/react-dom')+(await import('node:path')).sep;
-    const priorDom=Object.entries(requireShell.cache).filter(([key])=>key.startsWith(reactDomDir));
+    const isReactDomCache=key=>key.startsWith(reactDomDir)||/[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?react-dom[\\/]/.test(key);
+    const priorDom=Object.entries(requireShell.cache).filter(([key])=>isReactDomCache(key));
     for(const [key] of priorDom)delete requireShell.cache[key];
     let root;
     const cleanup=[],slots=new Map();
@@ -2764,7 +2765,7 @@ section('P04-W50', '规则评估、DAG 与未核草稿', async () => {
     }finally{
       root?.unmount();for(const dispose of cleanup.reverse())dispose?.();
       await new Promise(resolve=>setImmediate(resolve));
-      for(const key of Object.keys(requireShell.cache))if(key.startsWith(reactDomDir))delete requireShell.cache[key];
+      for(const key of Object.keys(requireShell.cache))if(isReactDomCache(key))delete requireShell.cache[key];
       for(const [key,value] of priorDom)requireShell.cache[key]=value;
       const styles=document.querySelectorAll('style[data-plugin]').length;
       dom.window.close();
@@ -3024,7 +3025,7 @@ section('P04-W05','案件分析：准备、并发、结构重试、取消、重�
      const bundles=()=>{
        const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
        if(rows.length)for(const dir of ['docs','knowledge','workspace']){
-         const rootDir=join(repo,'plugins/dsh-engine',dir)
+         const rootDir=join(rig.repo,'plugins/dsh-engine',dir)
          const info=JSON.parse(readFileSync(join(rootDir,'package.json'),'utf8'))
          rows.push({plugin:info.name,file:join(rootDir,info.exports['./client'])})
        }

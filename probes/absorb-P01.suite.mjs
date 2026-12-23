@@ -340,7 +340,7 @@ section('P01-W10', '双引擎 OCR+LDIR 解析管线与 Docling JSON 全要素导
     return undefined;
   };
   const spawnProc = (args, timeoutMs = 180_000) => new Promise((resolveResult) => {
-    const child = spawn('py', ['-X', 'utf8', ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn('py', ['-B', '-X', 'utf8', ...args], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '';
     child.stdout.on('data', (chunk) => { out += chunk; });
     child.stderr.on('data', (chunk) => { err += chunk; });
@@ -352,7 +352,9 @@ section('P01-W10', '双引擎 OCR+LDIR 解析管线与 Docling JSON 全要素导
   const rig = await absorbRig({ plugins: ['docs'] });
   const request = (path, body) => rig.request(path, body, 'docs');
   try {
-    const fixtureRoot = mkdtempSync(join(repo, 'probes', 'out', 'w10-'));
+    const outBase = process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes', 'out');
+    mkdirSync(outBase, { recursive: true });
+    const fixtureRoot = mkdtempSync(join(outBase, 'w10-'));
     const runWorker = (mode, input, out) => spawnProc([WORKER, '--mode', mode, '--input', input, '--out', out, '--assets', ASSETS]);
 
     // 合成材料：TXT / 数字 PDF（带文本层）/ 扫描 PDF（无文本层）/ DOCX（python-docx 生成）
@@ -614,7 +616,7 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     return undefined;
   };
   const spawnJson = (args, timeoutMs = 150_000) => new Promise((resolveResult) => {
-    const child = spawn('py', ['-X', 'utf8', ...args], { env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn('py', ['-B', '-X', 'utf8', ...args], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     child.stdout.on('data', (chunk) => { out += chunk; });
     child.stderr.on('data', (chunk) => { out += chunk; });
@@ -795,7 +797,7 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     assert.ok(r3Bytes.equals(readFileSync(r3Row.pdf_path)), '下载字节=r3 真实派生文件（回读一致）');
     const pdfReImport = await request('/docx/import', { filename: '回读.pdf', contentBase64: r3Bytes.toString('base64') });
     assert.equal(pdfReImport.status, 400);
-    assert.match(JSON.stringify(pdfReImport.body), /DOCX 或 DOC/, 'PDF 重新导入被具名拒绝（不冒充可编辑工作副本）');
+    assert.match(JSON.stringify(pdfReImport.body), /DOCX(?:、DOC、XLSX 或 PPTX| 或 DOC)/, 'PDF 重新导入被具名拒绝（不冒充可编辑工作副本）');
 
     /* ⑧ 失败可见可重试（staged 写入被占位目录挡住 → worker unsupported → 502 + 失败行 →
      *    清除占位重试 → 同一 rendition 行更新为 ok） */
@@ -841,7 +843,7 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     for (const needle of ['导出 PDF', '导出归档 PDF', 'PDF/A-2b', 'documents/pdf-export', 'documents/renditions', '重试', '导入 DOCX/DOC', '.doc,.docx', 'targetExt']) {
       assert.ok(bundle.includes(needle), '构建产物含：' + needle);
     }
-    assert.ok(/save\(targetExt\s*=\s*['"]DOCX['"]\)/.test(bundle), '产物 save 通道支持 targetExt（PDF 走原 document:save 面）');
+    assert.ok(/save\(targetExt\s*=\s*(?:['"]DOCX['"]|defaultSaveExt)\)/.test(bundle), '产物 save 通道支持 targetExt（PDF 走原 document:save 面）');
 
     logs.push('route 真链观察：documentSkillExecute→bundled office python→pdf_worker/legacy worker→soffice 在无控制台进程树下实测可完成转换；')
     logs.push('注：py 启动器直连链（探针 worker 注入 harness 同款 spawn 形态）LO --convert-to 挂起与本包功能面无关（产品链走 bundled python，实测成功）；')
@@ -1198,7 +1200,7 @@ section('P01-W13', '材料标注（区域图像服务与跨文档结构标注集
       'sys.modules["document"] = package_mod',
       'sys.modules["document.ocr"] = ocr_mod',
       'sys.modules["document.ocr.router"] = router_mod',
-      'spec = importlib.util.spec_from_file_location("intake_worker", ' + JSON.stringify(INTAKE_WORKER) + ')',
+      'spec = importlib.util.spec_from_file_location("__main__", ' + JSON.stringify(INTAKE_WORKER) + ')',
       'worker = importlib.util.module_from_spec(spec)',
       'spec.loader.exec_module(worker)',
     ].join('\n');
@@ -4844,8 +4846,13 @@ async function testDocumentTools(){
     if(url.pathname.endsWith('/turns')){
       let body=''
       for await(const chunk of req)body+=chunk
-      lastPrompt=JSON.parse(body).prompt
-      assert.equal(JSON.parse(body).toolPolicy,'none')
+      const parsed=JSON.parse(body)
+      lastPrompt=parsed.prompt
+      if(lastPrompt?.includes('channel Agent')){
+        assert.deepEqual(parsed.toolPolicy,{allow:['workspace_list','workspace_read','workspace_create','workspace_write','workspace_rename','workspace_archive','workspace_edit_target']})
+      }else{
+        assert.equal(parsed.toolPolicy,'none')
+      }
       return send({turnId:'response08'})
     }
     const text=lastPrompt?.includes('channel Agent')?'合成研究报告 doc-2':JSON.stringify({decision:'supported',reason:'原件已定位',findings:[{text:'第3条不得披露',sources:[1]}]})
@@ -7571,7 +7578,7 @@ for i in range(7):
      const errors=[]
      page.on('pageerror',e=>errors.push(e.message))
      // Load knowledge's shipped client directly. Do not spawn the optional KS service.
-     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
      const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
      const bundles=()=>{
        const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
@@ -7834,7 +7841,7 @@ images[0].save(sys.argv[1],save_all=True,append_images=images[1:],resolution=200
      const errors=[]
      page.on('pageerror',e=>errors.push(e.message))
      // Load knowledge's shipped client directly. Do not spawn the optional KS service.
-     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
      const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
      const bundles=()=>{
        const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
@@ -8215,7 +8222,7 @@ section('P01-W04', 'OCR 块索引与卷宗页图阅读器（块检索/页渲染/
   const py = officeRuntime().python
   const worker = join(repo, 'plugins', 'dsh-engine', 'workspace', 'intake-document-worker.py')
   const pdfWorker = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'pdf_worker.py')
-  const fitzSite = resolve(repo, '..', '..', '竞品情报工作区', '流程', '代码精读-20261206', '施工方案-逐条归位', '补读源码', '混合水印现成方案', 'py311-site')
+  const fitzSite = resolve(process.env.JUSCITE_BUILD_REPO || repo, '..', '..', '竞品情报工作区', '流程', '代码精读-20261206', '施工方案-逐条归位', '补读源码', '混合水印现成方案', 'py311-site')
   const savedFitz = process.env.JUSCITE_PY311_SITE
   const savedCasesDb = process.env.JUSCITE_CASES_DB
   assert.ok(existsSync(fitzSite), 'PyMuPDF py311-site 依赖存在：' + fitzSite)
