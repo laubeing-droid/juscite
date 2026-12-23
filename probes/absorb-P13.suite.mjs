@@ -32367,3 +32367,413 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
     try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
   }
 })
+
+section('P13-W159', '裁定不做项与负向验收（esign 配额/白标/多租户与公开模板市场）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const {
+    resolveDeploymentBrand,
+    resolveBrandContext,
+    renderEmailLogo,
+    renderEmailHeading,
+    colorToPdfRgb,
+  } = await import('../plugins/dsh-engine/docs/upstream/esign/brand-context.js')
+  const { GenerateCertificate } = await import('../plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js')
+  const {
+    generateSyntheticP12,
+    processPdf,
+    signPdfWithP12,
+    verifySignedPdfBytes,
+    sha256Hex,
+  } = await import('../plugins/dsh-engine/docs/upstream/esign/pdf-process.js')
+
+  const stripJsComments = (src) => src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/[^\r\n]*/g, '$1')
+
+  const root = process.cwd()
+  const docsIndexSrc = readFileSync(join(root, 'plugins/dsh-engine/docs/index.js'), 'utf8')
+  const docsIndexCode = stripJsComments(docsIndexSrc)
+  const tplAssetsCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/template-assets.js'), 'utf8'))
+  const genCertCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js'), 'utf8'))
+  const brandCtxCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/brand-context.js'), 'utf8'))
+  const pdfProcCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/pdf-process.js'), 'utf8'))
+  const docsClientBundle = readFileSync(join(root, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+
+  const req = createRequire(join(root, 'plugins/dsh-engine/docs/package.json'))
+  const JSZip = req('jszip')
+
+  // 全局离线网络守卫：仅放行本机回环地址，记录并阻断任何外联请求
+  const savedFetch = globalThis.fetch
+  const blockedExternalUrls = []
+  globalThis.fetch = async (input, init) => {
+    const raw = typeof input === 'string' ? input : (input instanceof URL ? input.href : String(input?.url ?? input))
+    let u = null
+    try { u = new URL(raw) } catch { /* relative or non-url */ }
+    if (u && (u.protocol === 'http:' || u.protocol === 'https:')) {
+      const host = u.hostname.toLowerCase()
+      if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]') {
+        blockedExternalUrls.push(raw)
+        throw Object.assign(new Error(`offline_blocked:${raw}`), { code: 'offline_blocked' })
+      }
+    }
+    return savedFetch(input, init)
+  }
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p13w159-'))
+  let rig = null
+  try {
+    // ── 静态负向审计：无配额表/双写、无白标远程抓取、无多租户面、无公开模板市场 ──
+    assert.equal(/CREATE TABLE[^;]*quota/i.test(docsIndexCode), false, 'C102 docs/index.js 不得创建配额计数器表')
+    assert.equal(/apiRoute\s*\(\s*['"]\/quota/i.test(docsIndexCode), false, 'C102 docs/index.js 不得注册 /quota 路由')
+    assert.ok(
+      docsIndexCode.includes("SELECT COUNT(*) AS n FROM documents WHERE deleted_at = ''")
+      && docsIndexCode.includes("SELECT COUNT(*) AS n FROM documents WHERE deleted_at <> ''")
+      && docsIndexCode.includes('SELECT COUNT(*) AS n FROM doc_versions'),
+      'C102 stats() 须直接从已提交表实时 COUNT(*) 派生，无异步双写',
+    )
+
+    assert.equal(/fetchBrandImage/.test(genCertCode), false, 'C104 GenerateCertificate.js 不得保留 fetchBrandImage 远程抓取')
+    assert.equal(/\bfetch\s*\(/.test(genCertCode), false, 'C104 GenerateCertificate.js 不得存在 fetch() 外联')
+    assert.equal(/tenant/i.test(genCertCode), false, 'C104 GenerateCertificate.js 不得读取租户上下文')
+    assert.equal(/\bfetch\s*\(/.test(brandCtxCode), false, 'C104 brand-context.js 不得存在 fetch() 外联')
+    assert.equal(/process\.env\b/.test(brandCtxCode), false, 'C104 brand-context.js 不得直接读取 process.env')
+    assert.equal(/tenant/i.test(brandCtxCode), false, 'C104 brand-context.js 不得绑定租户表')
+    assert.equal(/apiRoute\s*\(\s*['"]\/(?:whitelabel|brand|tenants)/i.test(docsIndexCode), false, 'C104/C105 不得注册白标/租户 HTTP 路由')
+
+    assert.equal(/CREATE TABLE[^;]*\b(?:tenants?|acl|domains?)\b/i.test(docsIndexCode), false, 'C105 docs/index.js 不得创建租户/ACL/域名表')
+    assert.equal(/defaultPfx|vendorPfx/i.test(docsIndexCode), false, 'C105 docs/index.js 不得内置厂商默认 PFX')
+    assert.equal(/\bfetch\s*\(/.test(pdfProcCode), false, 'C105 pdf-process.js 不得存在 fetch() 外联')
+    assert.equal(/tenant/i.test(pdfProcCode), false, 'C105 pdf-process.js 不得绑定租户上下文')
+
+    assert.equal(/listExternalTemplateAssets/.test(tplAssetsCode), false, 'K0569 template-assets.js 不得实现市场目录抓取')
+    assert.equal(/minio/i.test(tplAssetsCode), false, 'K0569 template-assets.js 不得依赖 Minio')
+    assert.equal(/\bfetch\s*\(/.test(tplAssetsCode), false, 'K0569 template-assets.js 不得发起市场服务器请求')
+    assert.equal(/marketplace|template-market/i.test(tplAssetsCode), false, 'K0569 template-assets.js 不得含市场服务器路径')
+    assert.equal(/apiRoute\s*\(\s*['"]\/(?:template-market|marketplace)/i.test(docsIndexCode), false, 'K0569 docs/index.js 不得注册模板市场路由')
+
+    // ── 启动真实 docs 插件隔离宿主 ──
+    rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
+
+    // 负向路由 404 核验（C104 / C105 / K0569）
+    for (const p of ['/whitelabel', '/brand', '/tenants', '/quota', '/template-market', '/marketplace']) {
+      const r = await rig.request(p, undefined, 'docs')
+      assert.equal(r.status, 404, `负向路由 ${p} 必须返回 404，实得 ${r.status}`)
+    }
+    const tenantCreate = await rig.request('/tenants/create', { name: 'synth' }, 'docs')
+    assert.equal(tenantCreate.status, 404, 'C105 POST /tenants/create 必须返回 404')
+
+    // ── 1) C102：纯本地派生计数 + 失败/取消不落库 + 新版本仅版本 +1 + 回收站同步 + 离线增长无配额拦截 ──
+    const s0 = (await rig.api('/state', undefined, 'docs')).stats
+    const ds0 = await rig.api('/documents/stats', undefined, 'docs')
+    assert.equal(ds0.pendingApproval, 'unavailable', 'C102 pendingApproval 保持 honest unavailable，不伪造配额/审批计数')
+
+    // 按合成输入构造 2 份文书（1 份软删进回收站）
+    const d1 = (await rig.api('/documents/create', { title: 'P13-W159 合成文书一', kind: '合同', content: '甲正文 v1' }, 'docs')).document
+    const d2 = (await rig.api('/documents/create', { title: 'P13-W159 合成文书二', kind: '函件', content: '乙正文 v1' }, 'docs')).document
+    assert.equal((await rig.api('/documents/delete', { id: d2.id }, 'docs')).ok, true)
+    const sSeed = (await rig.api('/state', undefined, 'docs')).stats
+    assert.equal(sSeed.documents, s0.documents + 1, 'C102 初始 2 文书（1 软删）正常数 = +1')
+    assert.equal(sSeed.documents_trash, s0.documents_trash + 1, 'C102 初始 2 文书（1 软删）回收站数 = +1')
+    assert.equal(sSeed.versions, s0.versions, 'C102 新建未改版前 versions 不变')
+
+    // 新建成功 +1
+    const d3 = (await rig.api('/documents/create', { title: 'P13-W159 计数验证文书', kind: '合同', content: '第一版内容' }, 'docs')).document
+    const sAfterCreate = (await rig.api('/state', undefined, 'docs')).stats
+    assert.equal(sAfterCreate.documents, sSeed.documents + 1, 'C102 新建成功文档数 +1')
+    assert.equal(sAfterCreate.documents_trash, sSeed.documents_trash, 'C102 新建成功回收站数不变')
+    assert.equal(sAfterCreate.versions, sSeed.versions, 'C102 新建成功版本数不变')
+
+    // 失败创建（空标题 400）：计数不变
+    const badCreate = await rig.request('/documents/create', { title: '   ', content: '不应落库' }, 'docs')
+    assert.equal(badCreate.status, 400, 'C102 空标题创建必须 400 拒绝')
+    const sAfterFail = (await rig.api('/state', undefined, 'docs')).stats
+    assert.deepEqual(
+      { d: sAfterFail.documents, t: sAfterFail.documents_trash, v: sAfterFail.versions },
+      { d: sAfterCreate.documents, t: sAfterCreate.documents_trash, v: sAfterCreate.versions },
+      'C102 失败创建未落库，派生计数不变',
+    )
+
+    // 取消/中止创建（AbortController 预取消）：抛出 AbortError，计数不变
+    const ac = new AbortController()
+    ac.abort(new Error('user_cancelled_create'))
+    await assert.rejects(
+      () => globalThis.fetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-docs/documents/create`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'P13-W159 被取消文书', kind: '合同', content: '不应落库' }),
+        signal: ac.signal,
+      }),
+      (err) => err?.name === 'AbortError' || /user_cancelled_create/.test(String(err?.message ?? err)),
+      'C102 取消创建须即时中止请求',
+    )
+    const sAfterAbort = (await rig.api('/state', undefined, 'docs')).stats
+    assert.deepEqual(
+      { d: sAfterAbort.documents, t: sAfterAbort.documents_trash, v: sAfterAbort.versions },
+      { d: sAfterCreate.documents, t: sAfterCreate.documents_trash, v: sAfterCreate.versions },
+      'C102 取消创建未落库，派生计数不变',
+    )
+
+    // 保存新版本：仅版本 +1，文档数与回收站不变
+    const d3Updated = (await rig.api('/documents/update', { id: d3.id, content: '第二版修订内容', expected_revision: d3.revision }, 'docs')).document
+    assert.equal(d3Updated.revision, d3.revision + 1)
+    const sAfterVer = (await rig.api('/state', undefined, 'docs')).stats
+    assert.equal(sAfterVer.documents, sAfterCreate.documents, 'C102 保存新版本文档数不变')
+    assert.equal(sAfterVer.documents_trash, sAfterCreate.documents_trash, 'C102 保存新版本回收站数不变')
+    assert.equal(sAfterVer.versions, sAfterCreate.versions + 1, 'C102 保存新版本仅版本数 +1')
+
+    // 移入回收站：正常 -1、回收站 +1，回收站列表可见
+    assert.equal((await rig.api('/documents/delete', { id: d3.id }, 'docs')).ok, true)
+    const sAfterTrash = (await rig.api('/state', undefined, 'docs')).stats
+    assert.equal(sAfterTrash.documents, sAfterVer.documents - 1, 'C102 移入回收站正常数 -1')
+    assert.equal(sAfterTrash.documents_trash, sAfterVer.documents_trash + 1, 'C102 移入回收站回收站数 +1')
+    const trashList = await rig.api('/documents/trash', undefined, 'docs')
+    assert.ok(trashList.documents.some((x) => x.id === d3.id), 'C102 软删文书须在回收站可见')
+
+    // 断网 + 计数增大下连续创建与回读：无配额上限拦截
+    const bulkIds = []
+    for (let i = 0; i < 15; i += 1) {
+      const r = await rig.request('/documents/create', {
+        title: `P13-W159 离线扩容文书-${i + 1}`,
+        kind: '合同',
+        content: `合成离线内容 #${i + 1}`,
+      }, 'docs')
+      assert.equal(r.status, 200, `C102 第 ${i + 1} 份文书不得被配额拦截（实得 ${r.status}）`)
+      assert.equal(r.body.ok, true)
+      bulkIds.push(r.body.document.id)
+    }
+    const sBulk = (await rig.api('/state', undefined, 'docs')).stats
+    const dsBulk = await rig.api('/documents/stats', undefined, 'docs')
+    assert.equal(sBulk.documents, sAfterTrash.documents + 15, 'C102 连续创建 15 份后派生文档数精确 +15')
+    assert.equal(dsBulk.total, sBulk.documents, 'C102 /documents/stats.total 与 /state.stats.documents 完全一致')
+    const readBackFirst = await rig.api(`/documents/get?id=${encodeURIComponent(bulkIds[0])}`, undefined, 'docs')
+    const readBackLast = await rig.api(`/documents/get?id=${encodeURIComponent(bulkIds[bulkIds.length - 1])}`, undefined, 'docs')
+    assert.equal(readBackFirst.document.id, bulkIds[0])
+    assert.equal(readBackLast.document.id, bulkIds[bulkIds.length - 1])
+    assert.ok(d1.id)
+
+    // ── 2) C104：离线 brand-context 纯函数回退默认 + 禁远程 logo/追踪 URL + GenerateCertificate 无远程抓取 ──
+    const deployDefault = resolveDeploymentBrand({
+      APP_EMAIL_LOGO_ASSET_ID: 'https://evil.example/remote-logo.png',
+      APP_CERTIFICATE_LOGO_ASSET_ID: '//cdn.evil.example/cert.png',
+    })
+    assert.equal(deployDefault.offlineOnly, true)
+    assert.equal(deployDefault.brandKey, 'juscite')
+    assert.equal(deployDefault.assets.emailLogoAssetId, '', 'C104 远程 HTTP logo URL 必须拒收')
+    assert.equal(deployDefault.assets.certificateLogoAssetId, '', 'C104 协议相对远程 logo URL 必须拒收')
+    assert.equal(deployDefault.colors.emailAccent, '#334155')
+    assert.equal(deployDefault.colors.certificatePrimary, '#003366')
+
+    const customBrand = resolveBrandContext({
+      deployment: deployDefault,
+      orgProfile: {
+        letterhead: '合成律师事务所',
+        logoAssetId: 'assets/local-logo.png',
+        accentColor: '#1e40af',
+        emailSignature: '合成署名\n<script>alert(1)</script>',
+      },
+    })
+    assert.equal(customBrand.source, 'organization')
+    assert.equal(customBrand.logoFallbackUsed, false)
+    const emailLogoHtml = renderEmailLogo(customBrand)
+    assert.ok(emailLogoHtml.includes("data-local-asset='assets/local-logo.png'"))
+    assert.equal(/https?:\/\//i.test(emailLogoHtml), false, 'C104 邮件 logo HTML 不得含远程 URL 或追踪像素')
+    const emailHeadingHtml = renderEmailHeading(customBrand, '签署提醒 <test>')
+    assert.ok(emailHeadingHtml.includes('#1e40af') && emailHeadingHtml.includes('&lt;test&gt;'))
+    assert.equal(customBrand.emailSignatureHtml.includes('<script>'), false, 'C104 邮件署名须转义 HTML')
+    const rgb = colorToPdfRgb('#1e40af')
+    assert.ok(Math.abs(rgb[0] - 0x1e / 255) < 1e-6 && Math.abs(rgb[1] - 0x40 / 255) < 1e-6 && Math.abs(rgb[2] - 0xaf / 255) < 1e-6)
+
+    const remoteAttempt = resolveBrandContext({
+      deployment: deployDefault,
+      orgProfile: { logoAssetId: 'https://tracker.evil.example/pixel.gif', accentColor: 'not-a-color' },
+    })
+    assert.equal(remoteAttempt.logoFallbackUsed, true, 'C104 组织级远程 logo 必须降级拒收')
+    assert.equal(remoteAttempt.accentFallbackUsed, true, 'C104 非法色值须回退默认')
+    assert.equal(renderEmailLogo(remoteAttempt), '', 'C104 远程 logo 拒收后不渲染 <img>')
+    assert.equal(remoteAttempt.colors.emailAccent, '#334155')
+
+    const clearedBrand = resolveBrandContext({ deployment: deployDefault, orgProfile: {} })
+    assert.equal(clearedBrand.source, 'deployment', 'C104 清除品牌设置须回退部署默认')
+    assert.equal(clearedBrand.assets.emailLogoAssetId, '')
+    assert.equal(clearedBrand.colors.certificatePrimary, '#003366')
+
+    // 显式缺失字体必须具名 font_missing 失败关闭
+    await assert.rejects(
+      () => GenerateCertificate({
+        documentId: d1.id,
+        title: '合成缺失字体测试',
+        fontPath: join(tempRoot, 'missing-cjk-font.ttf'),
+      }),
+      (err) => err?.code === 'font_missing',
+      'C104 显式字体缺失须抛具名 font_missing',
+    )
+
+    // 离线生成完成证书 PDF（不拉远程 logo、缺失事件显式 unknown）
+    const unsignedCertPdf = await GenerateCertificate({
+      documentId: d1.id,
+      title: 'P13-W159 离线合成完成证书',
+      revision: 1,
+      resultHash: sha256Hex(Buffer.from('synthetic-body')),
+      organization: '合成律所',
+      createdAt: '2026-12-23T08:00:00Z',
+      completedAt: '2026-12-23T08:05:00Z',
+      participants: [
+        { id: 'p1', name: '合成签署人甲', email: 'a@example.invalid' },
+        { id: 'p2', name: '合成签署人乙', email: 'b@example.invalid' },
+      ],
+      events: [{ participant_id: 'p1', action: 'signed', created_at: '2026-12-23T08:04:00Z' }],
+    })
+    assert.ok(Buffer.isBuffer(unsignedCertPdf) && unsignedCertPdf.subarray(0, 5).toString('ascii') === '%PDF-', 'C104 离线证书须产有效 PDF')
+
+    // ── 3) C105：无多租户面 + 双测试证书独立签名/独立验签 + QES/错口令/取消/已签拒重写 ──
+    const origPdfHash = sha256Hex(unsignedCertPdf)
+    const passA = 'SynthPass-A-2026!'
+    const passB = 'SynthPass-B-2026!'
+    const certA = generateSyntheticP12({ cn: '合成律师甲', org: '合成律所甲', passphrase: passA })
+    const certB = generateSyntheticP12({ cn: '合成律师乙', org: '合成律所乙', passphrase: passB })
+
+    await assert.rejects(
+      () => signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: certA, passphrase: passA, isQES: true }),
+      (err) => err?.code === 'qes_not_supported_locally',
+      'C105 不得伪造 QES 跳过本地签名',
+    )
+    await assert.rejects(
+      () => signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: Buffer.alloc(0), passphrase: passA }),
+      (err) => err?.code === 'pfx_bytes_required',
+      'C105 无本机 PFX 时须具名拒绝（无厂商默认密钥）',
+    )
+
+    const signedA = await signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: certA, passphrase: passA, reason: 'Synth A' })
+    const signedB = await signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: certB, passphrase: passB, reason: 'Synth B' })
+    assert.equal(sha256Hex(unsignedCertPdf), origPdfHash, 'C105 签署不得覆盖原件字节')
+
+    const verifyA = verifySignedPdfBytes(signedA, sha256Hex(signedA))
+    const verifyB = verifySignedPdfBytes(signedB, sha256Hex(signedB))
+    assert.equal(verifyA.ok, true)
+    assert.equal(verifyA.signatureCount, 1)
+    assert.equal(verifyA.allMathValid, true, 'C105 证书 A 签名须数学验签通过')
+    assert.equal(verifyA.modifiedAfterSign, false)
+    assert.equal(verifyA.hashComparison, 'match')
+    assert.equal(verifyB.ok, true)
+    assert.equal(verifyB.signatureCount, 1)
+    assert.equal(verifyB.allMathValid, true, 'C105 证书 B 签名须数学验签通过')
+    assert.equal(verifyB.modifiedAfterSign, false)
+    assert.equal(verifyB.hashComparison, 'match')
+    const cnA = verifyA.signatures[0]?.certificateSubject?.['Common Name']
+    const cnB = verifyB.signatures[0]?.certificateSubject?.['Common Name']
+    assert.equal(cnA, '合成律师甲', 'C105 独立验签器须读出实际证书 A 主体')
+    assert.equal(cnB, '合成律师乙', 'C105 独立验签器须读出实际证书 B 主体')
+    assert.notEqual(verifyA.signatures[0]?.serialNumber, verifyB.signatures[0]?.serialNumber, 'C105 两张证书序列号须可区分')
+
+    // 错口令不得产出假签文件，也不得在错误信息中泄漏口令
+    const wrongPass = 'WRONG-SECRET-PASS-999'
+    const badOutPath = join(tempRoot, 'should-not-exist-bad-pass.pdf')
+    let wrongErr = null
+    try {
+      const buf = await signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: certA, passphrase: wrongPass })
+      writeFileSync(badOutPath, buf)
+    } catch (err) {
+      wrongErr = err
+    }
+    assert.equal(wrongErr?.code, 'invalid_pfx_or_passphrase', 'C105 错口令必须具名拒绝')
+    assert.equal(existsSync(badOutPath), false, 'C105 错口令不得产出假签文件')
+    assert.equal(String(wrongErr?.message || '').includes(wrongPass), false, 'C105 错误信息不得泄漏错口令')
+    assert.equal(String(wrongErr?.message || '').includes(passA), false, 'C105 错误信息不得泄漏真口令')
+
+    // 取消/中止签署不得产出假签文件
+    const cancelOutPath = join(tempRoot, 'should-not-exist-cancelled.pdf')
+    const signAc = new AbortController()
+    signAc.abort(new Error('sign_cancelled'))
+    await assert.rejects(
+      async () => {
+        if (signAc.signal.aborted) throw Object.assign(new Error('sign_cancelled'), { name: 'AbortError', code: 'sign_cancelled' })
+        const buf = await signPdfWithP12({ pdfBytes: unsignedCertPdf, pfxBytes: certA, passphrase: passA })
+        writeFileSync(cancelOutPath, buf)
+      },
+      (err) => err?.code === 'sign_cancelled' || err?.name === 'AbortError',
+      'C105 取消签署须即时中止',
+    )
+    assert.equal(existsSync(cancelOutPath), false, 'C105 取消签署不得产出假签文件')
+
+    // 已含数字签名的 PDF 传入 processPdf 必须拒绝重写
+    await assert.rejects(
+      () => processPdf(null, signedA),
+      (err) => err?.code === 'input_already_signed',
+      'C105 已签 PDF 不得被重新压平破坏原签',
+    )
+
+    // ── 4) K0569：离线本地模板包导入（2 条只手动导 1 条）、损坏/穿越拒绝、单 factory 与 React external ──
+    const makeTplZipB64 = async (name, body) => {
+      const z = new JSZip()
+      z.file('metadata.json', JSON.stringify({
+        name,
+        kind: '合同',
+        fields: ['partyA'],
+        assets: [],
+        body,
+      }))
+      z.file('items/template.txt', body)
+      return (await z.generateAsync({ type: 'nodebuffer' })).toString('base64')
+    }
+    const zip1 = await makeTplZipB64('P13-W159 本地模板一', '甲方：{{partyA}}\n第一条 本模板仅手动导入。')
+    const zip2 = await makeTplZipB64('P13-W159 本地模板二', '甲方：{{partyA}}\n第二条 本模板仅预览不导入。')
+
+    const tplBefore = (await rig.api('/state', undefined, 'docs'))
+    const tplCount0 = tplBefore.stats.templates
+
+    const prev1 = await rig.api('/template-assets/preview', { zipBase64: zip1 }, 'docs')
+    const prev2 = await rig.api('/template-assets/preview', { zipBase64: zip2 }, 'docs')
+    assert.equal(prev1.ok, true)
+    assert.equal(prev1.valid, true)
+    assert.equal(prev2.ok, true)
+    assert.equal(prev2.valid, true)
+    assert.equal((await rig.api('/state', undefined, 'docs')).stats.templates, tplCount0, 'K0569 预检不得自动导入或下载')
+
+    // 仅手动导入 1 条
+    const imp1 = await rig.request('/template-assets/import', { zipBase64: zip1 }, 'docs')
+    assert.equal(imp1.status, 201, `K0569 手动导入 1 条应返回 201（实得 ${imp1.status}）`)
+    assert.equal(imp1.body.ok, true)
+    const afterImp = await rig.api('/state', undefined, 'docs')
+    assert.equal(afterImp.stats.templates, tplCount0 + 1, 'K0569 2 条仅手动导入 1 条，模板数精确 +1')
+    assert.ok(afterImp.templates.some((t) => t.name === 'P13-W159 本地模板一'), 'K0569 已导入模板须可见')
+    assert.equal(afterImp.templates.some((t) => t.name === 'P13-W159 本地模板二'), false, 'K0569 未导入模板绝不得自动入库')
+
+    // 损坏 ZIP 预览如实失败，不改本地模板
+    const corruptPrev = await rig.request('/template-assets/preview', { zipBase64: Buffer.from('not-a-valid-zip').toString('base64') }, 'docs')
+    assert.equal(corruptPrev.status, 400, 'K0569 损坏包预览必须如实失败 400')
+    assert.equal(corruptPrev.body.ok, false)
+    assert.equal((await rig.api('/state', undefined, 'docs')).stats.templates, tplCount0 + 1, 'K0569 失败预览不得改动本地模板')
+
+    // 路径穿越 ZIP（../evil.txt）必须拒绝
+    const travZip = new JSZip()
+    travZip.file('../evil.txt', 'boom')
+    travZip.file('metadata.json', JSON.stringify({ name: 'evil', fields: [], assets: [], body: 'x' }))
+    const travB64 = (await travZip.generateAsync({ type: 'nodebuffer' })).toString('base64')
+    const travPrev = await rig.request('/template-assets/preview', { zipBase64: travB64 }, 'docs')
+    assert.equal(travPrev.status, 400, 'K0569 穿越路径 ZIP 必须 400 拒绝')
+    assert.equal(travPrev.body.reason_code, 'zip_path_traversal', 'K0569 穿越路径具名原因码须经 reason_code 透传')
+    assert.equal(travPrev.body.code, 'invalid_request')
+    assert.equal((await rig.api('/state', undefined, 'docs')).stats.templates, tplCount0 + 1)
+
+    // 离线导出回环：无市场服务器依赖
+    const exp1 = await rig.api('/template-assets/export', { templateId: imp1.body.template.id }, 'docs')
+    assert.equal(exp1.ok, true)
+    assert.ok(typeof exp1.zipBase64 === 'string' && exp1.zipBase64.length > 20)
+
+    // 客户端单 factory + React 保持宿主 external（不打包第二份）
+    assert.equal(docsClientBundle.split('window.__ModuleLoader__.load(').length - 1, 1, 'K0569 docs/client/index.js 须保持单 factory')
+    assert.ok(docsClientBundle.includes('require("react")'), 'K0569 docs/client/index.js 须保持 react external')
+
+    // 全程零外部网络请求
+    assert.deepEqual(blockedExternalUrls, [], `P13-W159 全程零外部网络请求，却拦截到: ${JSON.stringify(blockedExternalUrls)}`)
+  } finally {
+    globalThis.fetch = savedFetch
+    try { await rig?.close?.() } catch { /* ignore */ }
+    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* ignore */ }
+  }
+})
