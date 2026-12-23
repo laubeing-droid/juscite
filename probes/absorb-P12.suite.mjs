@@ -893,8 +893,10 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
     assert.equal(ks2.calls.some((c) => c.path === '/wiki/create'), false, '未建新库（无 /wiki/create 调用）');
     const listAfter = ks2.calls.filter((c) => c.path === '/wiki/list');
     assert.equal(listAfter.length, 1, '核库仅一次 /wiki/list，库数量不变');
-    const routePaths = routes.map((r) => r.path).join(',');
-    assert.ok(!/propose|validate|promote|backfill|semantic|synthesis/.test(routePaths), '路由清单不含 propose/validate/promote/backfill/semantic/synthesis 同名路由：' + routePaths);
+    const allowedProposeRoutes = ['/api/juscite-knowledge/article/propose'];
+    const otherRoutePaths = routes.map((r) => r.path).filter((p) => !allowedProposeRoutes.includes(p)).join(',');
+    assert.ok(routes.some((r) => r.path === '/api/juscite-knowledge/article/propose'), 'P12-W20 合法登记 /api/juscite-knowledge/article/propose 路由在位');
+    assert.ok(!/propose|validate|promote|backfill|semantic|synthesis/.test(otherRoutePaths), '除 P12-W20 article/propose 外路由清单不含 propose/validate/promote/backfill/semantic/synthesis 同名路由：' + otherRoutePaths);
     ok('预期2 未登记 wiki 404 不建库＋负向路由清单');
 
     // ---- 预期 3：巡检进行中重复提交同一 wiki → 具名 409；无 watcher/无写盘/无全库导出 ----
@@ -1654,7 +1656,7 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
     console.log('W04 目录',inventory,counts)
     assert.deepEqual(counts,[15,18,13,13,8,19,13,2,1])
     assert.equal(presets.length,65);assert.equal(presets.filter(p=>Array.isArray(p.steps)).length,10)
-    for(const p of presets)assert.ok(readFileSync(join(repo,'plugins/dsh-engine/skills/upstream',p.source),'utf8').endsWith(p.body))
+    for(const p of presets)assert.ok(readFileSync(join(repo,'plugins/dsh-engine/skills/upstream',p.source),'utf8').replace(/\r\n/g,'\n').endsWith(p.body.replace(/\r\n/g,'\n')),p.source)
     const verifyCatalog=async()=>{
       assert.match((await detail('contract-risk-review')).body,/合同风险审查/)
       assert.match((await detail('fi-contract-risk-review')).body,/VIHREÄ — voi edetä allekirjoitukseen/)
@@ -2314,8 +2316,14 @@ section('P12-W24','viz 四模板、场景检索与逐字比对',async()=>{
     const viaTool=await rig.tool('contract_compare',{before_text:'甲',after_text:'乙',granularity:'character'},'juscite.bridge.juscite-docs')
     assert.match(JSON.stringify(viaTool),/unicode_codepoint/)
     console.log('N24 codepoints and unchanged line mode PASS')
+    const {existsSync}=await import('node:fs')
     const {skillRoot}=await import('../plugins/dsh-engine/viz/upstream/viz/env.js')
-    assert.throws(()=>skillRoot('viz-legal-courseware-master'),/viz_skill_not_installed/)
+    assert.ok(existsSync(skillRoot('viz-legal-courseware-master')),'P13-W179 已随包安装 viz-legal-courseware-master')
+    assert.throws(()=>skillRoot('viz-uninstalled-skill-check'),/viz_skill_denied/)
+    const savedSkillRoots=process.env.JUSCITE_SKILL_ROOTS
+    process.env.JUSCITE_SKILL_ROOTS=join(cwd,'empty-skills')
+    try{assert.throws(()=>skillRoot('viz-legal-courseware-master'),/viz_skill_not_installed/)}
+    finally{if(savedSkillRoots===undefined)delete process.env.JUSCITE_SKILL_ROOTS;else process.env.JUSCITE_SKILL_ROOTS=savedSkillRoots}
     const {findPython}=await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
     mkdirSync(join(cwd,'app.asar'))
     await assert.rejects(findPython(join(cwd,'skills'),cwd,new AbortController().signal),/viz_python_missing/)
@@ -3469,7 +3477,7 @@ section('P12-W23', '桌面输入富文本与实体提及＋插件/MCP 目录补�
 
   // ---- 预期 5：壳构建（现 Vite bundler）成功且产物无第二 React 副本 ----
   const outAssets = join(shell, 'out', 'renderer', 'assets');
-  rmSync(join(shell, 'out'), { recursive: true, force: true });
+  rmSync(join(shell, 'out', 'renderer'), { recursive: true, force: true });
   const build = run([join(shell, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build'], shell);
   assert.equal(build.status, 0, `壳 Vite 构建成功：${(build.stdout + build.stderr).slice(-800)}`);
   assert.ok(existsSync(outAssets), '构建产物 assets 目录在案');
@@ -4471,7 +4479,10 @@ section('P12-W08', '合同台账：律师委托/收费合同主档·补充协议
     // ---- 客户端源码与打包产物断言（四面板；非仅 node --check；产物取构建后的 cases-client.js） ----
     const clientSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
     const clientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
-    const w08Block = clientSrc.slice(clientSrc.indexOf('/* P12-W08'), clientSrc.indexOf('  export { renderTelemetrySection'))
+    const w08Start = clientSrc.indexOf('/* P12-W08（A0176')
+    const w08End = clientSrc.indexOf('  function ArchivePanel(', w08Start)
+    assert.ok(w08Start >= 0 && w08End > w08Start, '定位 P12-W08 合同台账四面板源码区段')
+    const w08Block = clientSrc.slice(w08Start, w08End)
     assert.ok(clientSrc.includes("tab === 'contracts' && h(ContractsTab"), 'CaseApplication 已挂合同台账页签')
     for (const name of ['ContractsTab', 'SupplementaryPanel', 'FolderBindingPanel', 'ScanSessionPanel']) {
       assert.ok(w08Block.includes('function ' + name), `客户端源码含组件 ${name}`)

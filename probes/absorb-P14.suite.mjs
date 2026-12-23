@@ -60,8 +60,8 @@ section('P14-W01', '本机访问保护增强：MFA 分级门禁与 SMS 第二步
     assert.equal(baseline.status, 0, 'probe-136-access exited ' + baseline.status + ': ' + (baseline.stdout + baseline.stderr).slice(-800));
     assert.match(baseline.stdout, /77 PASS; 0 FAILED/);
 
-    // ── 路由闭集：四条 SMS 第二步路由进 owner 数组 ──
-    assert.deepEqual(ACCESS_ROUTES.slice(-4), ['sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable']);
+    // ── 路由闭集：四条 SMS 第二步路由在位（P12-W15 另合法追加 revoke-sessions）──
+    assert.deepEqual(ACCESS_ROUTES.slice(-5), ['sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable', 'revoke-sessions']);
 
     // ── 动作 2：合成 provider 下走 sms-setup ──
     const bindClock = { at: 1_800_000_000_000 };
