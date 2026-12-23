@@ -5,7 +5,7 @@
  * 口径（S0 证据侦察钉定，2026-11-29）：
  *  - **只读取证**：入参必须是快照**副本**路径（原件绝不在本导入器打开——旧
  *    CLI 打开数据库会迁移/检查点，见 migration 表 38 行）；本文件恒以
- *    `readonly` 打开。快照纪cn-ref docs/internal（gitignored）与方案 §3.4 回退条。
+ *    `readonly` 打开。快照纪旧版 docs/internal（gitignored）与方案 §3.4 回退条。
  *  - **先 integrity_check**：只读打开后第一步 `PRAGMA integrity_check`——
  *    「查询成功 ≠ 库完好」（损坏演示：普通查询仍可返回 89 行而
  *    integrity_check 具名报 btreeInitPage error）。非 ok = 具名拒绝。

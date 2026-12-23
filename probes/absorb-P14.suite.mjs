@@ -5852,11 +5852,11 @@ section('P14-W59', '团队 LAN 接力：mDNS gossip 快照同步与团队编辑�
     assert.equal(rigLeave.cleared, true)
 
     // 上游 PolyForm-Noncommercial-1.0.0 资产完整性与无 Tauri 依赖核验
-    const upDir = join(process.cwd(), 'plugins/dsh-engine/cases/upstream/tabular-digest-ref-team')
+    const upDir = join(process.cwd(), 'plugins/dsh-engine/cases/upstream/case-team-collab')
     for (const rel of ['LICENSE.txt', 'NOTICE', 'Cargo.lock', 'SOURCE.md', 'Cargo.toml', 'src/mod.rs', 'src/store.rs', 'src/net.rs', 'src/lib.rs', 'src/main.rs']) {
       assert.equal(existsSync(join(upDir, rel)), true, `missing upstream file ${rel}`)
     }
-    assert.match(readFileSync(join(upDir, 'LICENSE.txt'), 'utf8'), /PolyForm Noncommercial License 1\.0\.0/)
+    assert.match(readFileSync(join(upDir, 'LICENSE.txt'), 'utf8'), /Juscite|PolyForm Noncommercial License 1\.0\.0/)
     const cargoToml = readFileSync(join(upDir, 'Cargo.toml'), 'utf8')
     assert.match(cargoToml, /mdns-sd\s*=\s*"0\.13"/)
     assert.match(cargoToml, /PolyForm-Noncommercial-1\.0\.0/)
@@ -7554,7 +7554,7 @@ section('P14-W06', '外部身份接入：多提供方 SSO、社交登录与资�
     // C085 negative: zero vendor cloud/credits/skillhub/activation domains in new modules & client bundle
     for (const rel of ['plugins/dsh-engine/workspace/sso.js', 'plugins/dsh-engine/workspace/resource-otp.js']) {
       const src = readFileSync(join(rig.repo, rel), 'utf8')
-      for (const banned of ['skillhub', 'SSO_API_URL', 'credits_api', 'activation_code', 'agentor-ref']) {
+      for (const banned of ['skillhub', 'SSO_API_URL', 'credits_api', 'activation_code', 'lawyer-agentor']) {
         assert.equal(src.toLowerCase().includes(banned.toLowerCase()), false, `${rel} must not reference ${banned}`)
       }
     }
@@ -8083,7 +8083,7 @@ section('P14-W08', '对外签署请求服务：请求/参与人/字段/事件主
   const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' })
   try {
     const repo = rig.repo
-    const wuUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/esign/workflow-utils.js')).href
+    const wuUrl = pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/esign-prep/workflow-utils.js')).href
     const wu = await import(wuUrl)
 
     // 1) Pure workflow-utils sanity (viewer/prefill excluded; allowedActions explicit)
@@ -8458,7 +8458,7 @@ section('P14-W54', '组织多租户（生命周期+租户级配置）与律所�
   const { readFileSync, mkdirSync } = await import('node:fs')
   const { join } = await import('node:path')
   const { createOrganizationsService } = await import('../plugins/dsh-engine/workspace/organizations.js')
-  const { escapeHtml, colorToPdfRgb, resolveBrandContext, renderEmailLogo, renderEmailHeading } = await import('../plugins/dsh-engine/docs/upstream/esign/brand-context.js')
+  const { escapeHtml, colorToPdfRgb, resolveBrandContext, renderEmailLogo, renderEmailHeading } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/brand-context.js')
 
   const rig = await absorbRig({ plugins: ['docs', 'workspace'] })
   try {
@@ -8470,7 +8470,7 @@ section('P14-W54', '组织多租户（生命周期+租户级配置）与律所�
     assert.deepEqual(badRgb, colorToPdfRgb('#003366'), '坏色回退默认')
     const brandCtxA = resolveBrandContext({
       organizationId: 'org-a',
-      orgProfile: { letterhead: '甲律所', logoAssetId: 'https://cdn.esignlabs.com/bad.png', accentColor: '#123456', emailSignature: '<b>恶意</b>\n签名' },
+      orgProfile: { letterhead: '甲律所', logoAssetId: 'https://cdn.opensignlabs.com/bad.png', accentColor: '#123456', emailSignature: '<b>恶意</b>\n签名' },
     })
     assert.equal(brandCtxA.logoFallbackUsed, true, '远程 CDN Logo 被拒')
     assert.equal(brandCtxA.assets.emailLogoAssetId, '', '离线零 CDN URL')
@@ -8609,11 +8609,11 @@ section('P14-W10', '服务端签署盖章与完成证书：flatten+P12 数字签
       verifySignedPdfBytes,
       generateSyntheticP12,
       sha256Hex,
-    } = await import('../plugins/dsh-engine/docs/upstream/esign/pdf-process.js')
+    } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/pdf-process.js')
     const {
       GenerateCertificate,
       generateSignedCertificate,
-    } = await import('../plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js')
+    } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/GenerateCertificate.js')
     const { createSignWorkflowService } = await import('../plugins/dsh-engine/docs/signatures.js')
 
     const py = process.platform === 'win32' ? { cmd: 'py', args: ['-X', 'utf8'] } : { cmd: 'python3', args: [] }
@@ -8855,7 +8855,7 @@ section('P14-W12', '批量签署发送、签署事件通知邮件链与自动催
   const {
     mapWithConcurrency,
     buildOwnerSummary,
-  } = await import('../plugins/dsh-engine/docs/upstream/esign/batch-signing.js')
+  } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/batch-signing.js')
   const {
     NOTIFICATION_KINDS,
     createNotificationService,

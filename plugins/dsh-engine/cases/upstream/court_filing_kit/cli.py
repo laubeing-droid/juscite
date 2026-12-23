@@ -1,7 +1,7 @@
 """法院「一张网」在线立案 CLI 主入口。
 
 用法:
-    python -m court_filing_cli \\
+    python -m court_filing_kit \\
         --account 13800138000 \\
         --password xxx \\
         --filing-type civil \\
@@ -31,15 +31,15 @@ import os
 import sys
 import time
 
-from court_filing_cli.progress import EXIT_SUCCESS, EXIT_FAILURE, EXIT_ARG_ERROR, emit, emit_result
-from court_filing_cli.schemas import CaseData, load_case_data, load_materials, validate_case_data
+from court_filing_kit.progress import EXIT_SUCCESS, EXIT_FAILURE, EXIT_ARG_ERROR, emit, emit_result
+from court_filing_kit.schemas import CaseData, load_case_data, load_materials, validate_case_data
 
 
 # ────────────────────────── Logging 配置 ──────────────────────────
 
 def _configure_logging(level: str = "INFO") -> None:
     """配置 logging：所有日志输出到 stderr（stdout 只写 JSONL，给 Rust 读）。"""
-    root = logging.getLogger("court_filing_cli")
+    root = logging.getLogger("court_filing_kit")
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(logging.Formatter("[%(asctime)s] %(name)s %(levelname)s: %(message)s", datefmt="%H:%M:%S"))
@@ -56,10 +56,10 @@ def _configure_logging(level: str = "INFO") -> None:
 
 def run_login(args: argparse.Namespace) -> None:
     """M1：仅登录，用于验证登录流程 + Cookie 持久化。"""
-    from court_filing_cli.cookie_service import CookieService
-    from court_filing_cli.browser import create_browser
-    from court_filing_cli.sites.court_zxfw import CourtZxfwService
-    from court_filing_cli.progress import emit
+    from court_filing_kit.cookie_service import CookieService
+    from court_filing_kit.browser import create_browser
+    from court_filing_kit.sites.court_zxfw import CourtZxfwService
+    from court_filing_kit.progress import emit
 
     output_dir = args.output_dir
     cookie_dir = args.cookie_dir
@@ -72,7 +72,7 @@ def run_login(args: argparse.Namespace) -> None:
         cookie_service = CookieService(storage_path=cookie_path)
 
     # 构建验证码识别器
-    from court_filing_cli.captcha_manual import AutoDegradingRecognizer, ManualCaptchaRecognizer
+    from court_filing_kit.captcha_manual import AutoDegradingRecognizer, ManualCaptchaRecognizer
     if args.captcha_mode == "manual":
         captcha_recognizer = ManualCaptchaRecognizer(output_dir=output_dir, task_id="login-test")
     else:
@@ -119,8 +119,8 @@ def run_login(args: argparse.Namespace) -> None:
 
 def run_filing(args: argparse.Namespace) -> None:
     """立案主流程（登录 + 民事6步/执行5步 → 到预览页）。"""
-    from court_filing_cli.runner import run_filing as _run
-    from court_filing_cli.schemas import load_case_data, load_materials, validate_case_data
+    from court_filing_kit.runner import run_filing as _run
+    from court_filing_kit.schemas import load_case_data, load_materials, validate_case_data
 
     emit("system", "cli.started", "CLI 启动 (filing mode)")
 
@@ -161,13 +161,13 @@ def run_filing(args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="court_filing_cli",
+        prog="court_filing_kit",
         description="法院「一张网」在线立案 CLI（上游参考独立抽取版）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="示例:\n"
-               "  python -m court_filing_cli --account 13800138000 --password xxx "
+               "  python -m court_filing_kit --account 13800138000 --password xxx "
                "--output-dir /tmp/test\n"
-               "  python -m court_filing_cli --account 13800138000 --password xxx "
+               "  python -m court_filing_kit --account 13800138000 --password xxx "
                "--filing-type civil --case-data case.json --materials mats.json "
                "--output-dir /tmp/job1 --cookie-dir ~/.case-ref/cookies\n",
     )
@@ -260,7 +260,7 @@ def _run_fixture(args: argparse.Namespace) -> int:
     # 验证码两轮握手验证（严格校验 task_id+round，丢弃旧答案，不落答案明文）
     captcha_rounds = int(simulate.get("captcha_rounds") or 0)
     if captcha_rounds > 0:
-        from court_filing_cli.captcha_manual import ManualCaptchaRecognizer
+        from court_filing_kit.captcha_manual import ManualCaptchaRecognizer
         rec = ManualCaptchaRecognizer(
             output_dir=str(out_dir),
             task_id=task_id,

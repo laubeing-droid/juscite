@@ -1,7 +1,7 @@
 /**
  * P13-W156（U0307 / U0314）：PDF 控件值预填面板与纯函数。
  *
- * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
+ * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-canvas/LICENSE.txt，不得标为 MIT）。
  * 原路径参考：
  * - `apps/Esign/src/constant/Utils.js:1475-1488`（`widgetDataValue`）
  * - `apps/Esign/src/constant/Utils.js:4314-4383`（`updateDateWidgetsRes`）

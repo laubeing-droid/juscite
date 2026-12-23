@@ -35,7 +35,7 @@
  *   A 锚定段（document_anchor.py 公开面 anchor.* 经 py -3 子进程逐场景驱动；
  *      合成材料，状态根落临时目录）：
  *      F51 登记（唯一命中才登记/幂等复用/同键异事实具名拒/零命中拒/多命中拒）
- *      → F50 原文重锚定（前插 4 字符=redline 偏移差 4 场景：重搜吸收位移
+ *      → F50 原文重锚定（前插 4 字符=doc-haus 偏移差 4 场景：重搜吸收位移
  *      shift=+4 且 offset_conversion_used=false；删文后 NOT_FOUND 响应零位置
  *      字段；重叠命中计数 AMBIGUOUS 零位置字段）→ F51 改动闸（唯一命中
  *      PROCEED+proposed_text；零命中 NOT_FOUND_REFUSED 落人工入口 append-only
@@ -280,10 +280,10 @@ console.log('[b7-04] M 挂载段');
       'citation-audits/capabilities GET', 'citation-audits/export POST', 'citation-audits/review POST',
       'citation-audits/start POST', 'citation-audits/status GET', 'citation-style/check POST',
       'consults GET,HEAD', 'csv-export-guard POST', 'deep-research/report GET,HEAD',
-      'deep-research/status GET,HEAD,POST', 'legal-sidecar/activate POST', 'legal-sidecar/build POST',
-      'legal-sidecar/get_segment POST', 'legal-sidecar/inputs GET', 'legal-sidecar/query GET',
-      'legal-sidecar/query_plan POST', 'legal-sidecar/search POST', 'legal-sidecar/verify_release POST',
-      'legal-sidecar/verify_segment POST', 'foreign/cancel POST', 'foreign/countries POST',
+      'deep-research/status GET,HEAD,POST', 'legal_sidecar/activate POST', 'legal_sidecar/build POST',
+      'legal_sidecar/get_segment POST', 'legal_sidecar/inputs GET', 'legal_sidecar/query GET',
+      'legal_sidecar/query_plan POST', 'legal_sidecar/search POST', 'legal_sidecar/verify_release POST',
+      'legal_sidecar/verify_segment POST', 'foreign/cancel POST', 'foreign/countries POST',
       'foreign/import POST', 'foreign/read POST', 'foreign/report POST',
       'foreign/search POST', 'foreign/verify POST', 'jurisdictions GET,HEAD',
       'laws/articles GET', 'laws/documents GET', 'laws/facets GET',
@@ -461,7 +461,7 @@ console.log('[b7-04] A 锚定段（F50/F51）');
   check('A5/多命中登记拒', 'quote 多命中 = f50_anchor_ambiguous 具名拒',
     !reg5.ok && reg5.code === 'f50_anchor_ambiguous', reg5.code ?? '');
 
-  // F50 原文重锚定：前插 4 字符（redline redline.ts 偏移差 4 场景）→ 重搜吸收位移
+  // F50 原文重锚定：前插 4 字符（doc-haus redline.ts 偏移差 4 场景）→ 重搜吸收位移
   const TXT_INS = '（附记）' + TXT0; // 恰 4 code unit 前插
   const loc = anchorCall('anchor.locate', { document_id: DOC, anchor_id: reg.out?.anchor_id, text: TXT_INS });
   const wantSpan = [TXT_INS.indexOf(QUOTE_MAIN), TXT_INS.indexOf(QUOTE_MAIN) + QUOTE_MAIN.length];

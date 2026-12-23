@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger("court_filing_cli")
+logger = logging.getLogger("court_filing_kit")
 
 
 class CookieService:

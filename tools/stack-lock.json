@@ -55,11 +55,11 @@
     }
   },
   "product": {
-    "deliveredPackage": "0.4.0",
-    "milestone": "0.4.0",
-    "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准；0.4.0=2026-11 现行交付（asar-src/package.json 同值）"
+    "deliveredPackage": "0.9.0",
+    "milestone": "0.9.0",
+    "versionNote": "runtime/package.json=0.1.0 是历史事实（DSH 勘误 E-2），交付口径以 deliveredPackage 为准；0.9.0=2026-12 380包终局交付（asar-src/package.json 同值）"
   },
   "runtimePackage": "0.1.0",
-  "generated": "2026-11-30",
-  "generator": "线D D1-1（总包）；#165 S0 增候选；#165 S4R 撤 opencode/sdk 旧生产件锁块；#165 S6 执行器终锁（45.5.0 正式接替+bs3 13.2.0 NAPI delivered+deliveredPackage 0.4.0 对齐）"
+  "generated": "2026-12-23",
+  "generator": "线D D1-1（总包）；#165 S0 增候选；#165 S4R 撤 opencode/sdk 旧生产件锁块；#165 S6 执行器终锁（45.5.0 正式接替+bs3 13.2.0 NAPI delivered）；2026-12-23 阶段五业主批示升版 deliveredPackage/milestone 0.4.0→0.9.0"
 }

@@ -20,7 +20,7 @@
 
 ## legacy/（主仓契约原文复制）
 
-- 来源仓库：juscite-doc-worker-261205-v1.3.7（**无许可文件＝未授予复制权**，自有授权范围内使用）
+- 来源仓库：juscite-internal-memory-ref（**无许可文件＝未授予复制权**，自有授权范围内使用）
 - 原文件：`runtime/src/memory/contracts.ts` → `legacy/contracts.ts`（原文复制+来源声明头）
 - 原文件：`runtime/src/memory/memory-policy.ts` → `legacy/memory-policy.ts`（原文复制+来源声明头）
 - 改了什么：仅文件头来源声明；枚举/校验/敏感内容检查语义不变（保原三态与 0.8 阈值）。

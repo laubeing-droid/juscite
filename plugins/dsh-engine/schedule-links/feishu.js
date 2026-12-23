@@ -2,7 +2,7 @@
  * Feishu (Lark) CLI calendar read, paginated case-pool lookup & daily reminder helper.
  *
  * Provenance / License (PolyForm-Noncommercial-1.0.0 — do NOT relabel as MIT):
- *   Adapted from case-ref (PolyForm-Noncommercial-1.0.0):
+ *   Adapted from upstream schedule integration reference (PolyForm-Noncommercial-1.0.0):
  *     src-tauri/src/feishu.rs (lark_cli_api, fetch_calendar_events, clean_event_summary, find_case_local_path)
  *     src-tauri/src/feishu_reminder.rs (build_message, parse_feishu_response, validate_feishu_webhook_target, should_send)
  *   Bug fixes & adaptations:
@@ -206,7 +206,7 @@ function isPathInsideRoots(candidatePath, allowedRoots) {
 }
 
 /**
- * Paginated case-pool lookup (fixes case-ref feishu.rs:284 single-page/first-hit limits).
+ * Paginated case-pool lookup (fixes single-page/first-hit pagination limits).
  * Reads ALL pages using page_token so record #501+ is always found; returns ALL matching
  * candidates; never auto-imports nonexistent or out-of-bounds local paths.
  */

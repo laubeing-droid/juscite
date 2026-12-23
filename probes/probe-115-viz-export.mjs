@@ -218,7 +218,7 @@ console.log('[p115] M 挂载段');
     'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
     'courseware/artifact GET,HEAD','courseware/command POST','courseware/start POST','courseware/status GET,HEAD,POST',
     'factboard/runs GET,HEAD','factboard/save POST',
-    'viz/start POST','viz/cancel POST','viz/status GET','viz/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort()) &&
+    'viz-run/start POST','viz-run/cancel POST','viz-run/status GET','viz-run/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort()) &&
     ['catalog','pages','read-error','layer','excerpts','split','merge','reclassify','batch'].every(op=>
       host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/materials/'+op&&r.methods.join(',')==='POST').length===1) &&
     ['docx/redact-preview','docx/redact-apply','annotations/outline-ingest'].every(path=>host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path&&r.methods.join(',')==='POST').length===1) &&

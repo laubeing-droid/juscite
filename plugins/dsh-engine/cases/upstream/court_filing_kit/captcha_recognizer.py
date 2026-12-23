@@ -10,7 +10,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, cast
 
-logger = logging.getLogger("court_filing_cli")
+logger = logging.getLogger("court_filing_kit")
 
 
 class CaptchaRecognizer(ABC):

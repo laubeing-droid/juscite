@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """P05-W59 法院文书爬虫合成夹具检查（无真实法院访问、无真实签收）。
 
-对 plugins/dsh-engine/workspace/upstream/element-templates/court_document 复制件跑七站合成
+对 plugins/dsh-engine/workspace/upstream/workspace-oa-ref/court_document 复制件跑七站合成
 HTTP/DOM/Download 夹具，验证：列出/保存真实字节、文件数与逐文件失败、签收独立、
 广东 ZIP 实际 FID 与 ../ 条目、重启跳过/续跑、同名不同远端 ID 两份、人工验证码暂停续跑、
 浏览器缺二进制环境报告与 context 清理、浏览器未授权按钮不代点。
@@ -24,7 +24,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # 不在 upstream 目录生成 __pycache__
 
 REPO = Path(__file__).resolve().parents[1]
-UPSTREAM = REPO / "plugins" / "dsh-engine" / "workspace" / "upstream" / "element-templates"
+UPSTREAM = REPO / "plugins" / "dsh-engine" / "workspace" / "upstream" / "workspace-oa-ref"
 sys.path.insert(0, str(UPSTREAM))
 
 import court_document  # noqa: E402,F401

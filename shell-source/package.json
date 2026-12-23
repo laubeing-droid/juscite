@@ -1,6 +1,6 @@
 {
   "name": "juscite-shell",
-  "version": "0.4.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Juscite Electron shell - reversed from the 0.2.0 artifact (B0-R). Business logic lives in the runtime; this project is UI + desktop primitives only.",
   "author": "laubeing-droid",

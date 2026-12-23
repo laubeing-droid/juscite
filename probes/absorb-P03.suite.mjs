@@ -6663,7 +6663,7 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
     console.log('[P03-W90] 1) U0159 complex DOCX / missing refusal / XML escape / w:delText isolation PASS')
 
     // ── 3) U0210: redline/agent 65 个 md 编译为 presets（绝非 65 个模型核），assumption-challenger 约束与权限边界 ──
-    const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/ooxml-redline/agent')
+    const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/skill-registry-ref/agent')
     const agentMds = readdirSync(agentMdDir).filter((f) => f.endsWith('.md'))
     assert.equal(agentMds.length, 65, 'redline/agent 原件须为 65 个 md')
     assert.equal(presets.length, 65, '65 个 md 须编译进单一 presets 数组')

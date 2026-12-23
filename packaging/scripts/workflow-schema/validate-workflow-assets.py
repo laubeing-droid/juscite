@@ -12,14 +12,17 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 
 ASSETS_SKILLS_ROOT = Path(__file__).resolve().parents[2] / "assets-src" / "skills"
-DEFAULT_MIKE_ROOT = Path(
-    "<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows"
+DEFAULT_MIKE_ROOT = (
+    Path(os.environ["JUSCITE_MIKE_ROOT"])
+    if os.environ.get("JUSCITE_MIKE_ROOT")
+    else ASSETS_SKILLS_ROOT / "enterprise-legal-workflows"
 )
 FRONTMATTER_PATTERN = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 PROHIBITED_SKILL_PATTERNS = {

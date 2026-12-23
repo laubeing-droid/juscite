@@ -34,7 +34,7 @@
     "authority-scan.js",
     "citation-style.js",
     "upstream/authority-scan/",
-    "legal_sidecar.js",
+    "legal-sidecar.js",
     "legal-sidecar-leaf.py",
     "upstream/legal-sidecar",
     "sources.js",

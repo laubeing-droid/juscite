@@ -344,7 +344,7 @@ function isoWeekKeyOf(today) {
 }
 
 /** 规则四：案件日程覆盖缺口（P08-W06 A0536；cases 全量 × 覆盖读面）。
- * 母本=court-directory ArchiveFileService.getAllWithMissingCalendarEntries 反连接语义。
+ * 反连接语义：筛选缺少日程条目的档案。
  * 纯确定性函数：输入=cases 全量＋每案 coverage 读结果＋today → findings；
  * 零法律裁量、零写、零代判（导出仅供探针/复核直调，生产面走巡检核）。
  * findingID 稳定：caseId+kind+weekKey；基础规则只输出「在办案无任何下一次开放

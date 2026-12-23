@@ -349,7 +349,7 @@ console.log('[p113] M 挂载段');
     host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-workspace/video/forensics/export').length===1 &&
     ['qa','citations/detail','groups','groups/members','groups/search'].every(path => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-knowledge/'+path).length===1) &&
     ['bindings','inbox','outbox'].every(path => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-workspace/channels/'+path).length===1) &&
-    ['start','status','cancel','artifact'].every(part => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-viz/viz/'+part).length===1) &&
+    ['start','status','cancel','artifact'].every(part => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-viz/viz-run/'+part).length===1) &&
     ['question','corrections','speech-models','speech/open','speech/chunk','speech/close','speech/events'].every(path =>
       host.connectionFetchRoutesList().filter(r => r.path === '/api/juscite-workspace/video/'+path).length === 1) &&
     ['security-events','video/forensics/start','video/forensics/jobs','video/forensics/status','video/forensics/cancel','video/forensics/file'].every(path =>

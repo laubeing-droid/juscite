@@ -3693,8 +3693,8 @@ section('P01-W14', '文书读面：上下文文件挂载、AI 预览摘要与供
     if (specifier === 'jszip') return { url: pathToFileURL(resolve(repo, 'runtime/node_modules/jszip/dist/jszip.min.js')).href, shortCircuit: true };
     return next(specifier, context);
   } });
-  const { DocumentContextService } = await import('../plugins/dsh-engine/docs/upstream/acl-matrix/documents.context.service.mjs');
-  const { hasMeaningfulText, buildPreviewSummary } = await import('../plugins/dsh-engine/docs/upstream/acl-matrix/previewSummary.mjs');
+  const { DocumentContextService } = await import('../plugins/dsh-engine/docs/upstream/doc-context/documents.context.service.mjs');
+  const { hasMeaningfulText, buildPreviewSummary } = await import('../plugins/dsh-engine/docs/upstream/doc-context/previewSummary.mjs');
   const sd = await import('../plugins/dsh-engine/docs/source-documents.mjs');
   const { createPreviewService } = await import('../plugins/dsh-engine/docs/preview.js');
   const { createDocsService, openDocsDatabase } = await import('../plugins/dsh-engine/docs/index.js');
@@ -5619,7 +5619,7 @@ section('P01-W56','源图预检、多材料与扫描件读图',async()=>{
     const red=join(skills,'viz-litigation-redraw/scripts'),masters=join(skills,'viz-timeline-master/scripts')
     const stamp=()=>[red,masters].flatMap(dir=>readdirSync(dir).map(name=>[name,statSync(join(dir,name)).mtimeMs]))
     const initial=stamp()
-    for(const [dir,filename] of [['litigation-visual-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
+    for(const [dir,filename] of [['litigation-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
       assert.ok(readFileSync(join(skills,'viz-'+dir,'references',filename+'.md'),'utf8').trim())
     const py=(code,args=[],expect=0)=>{
       const r=spawnSync(process.env.JUSCITE_OFFICE_PYTHON||join(skills,'../office-runtime/python/python.exe'),['-I','-B','-X','utf8','-c',
@@ -5787,7 +5787,7 @@ Path('bad.doc').write_bytes(b'bad')
     assert.equal(job.state.sentences[1],'被告主张尚未收到。')
     grant=false
     assert.equal((await rig.request('/viz-run/status?threadId=T&runId='+batch)).status,403)
-    assert.equal((await rig.request('/viz/artifact?threadId=T&runId='+done.runId+'&name='+pages[1].preview)).status,403)
+    assert.equal((await rig.request('/viz-run/artifact?threadId=T&runId='+done.runId+'&name='+pages[1].preview)).status,403)
     grant=true
     actor='other'
     assert.equal((await rig.request('/viz-run/status?threadId=T&runId='+batch)).status,404)
@@ -6198,7 +6198,7 @@ section('P01-W02','阅读序、页预算、导入与质量、已读指针、分�
   const {buildPdf}=await import('../plugins/dsh-engine/workspace/tests/pdf-text-order.test.mjs')
   const {extractFileDetailed:extract,extractFile,pdfToText,hasUsablePdfTextLayer:usable}=await import('../plugins/dsh-engine/workspace/extract.mjs')
   const {extractIntakeDocument:intake}=await import('../plugins/dsh-engine/workspace/intake-document.js')
-  const {assessExtractionQuality:quality}=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/extraction-quality.js')
+  const {assessExtractionQuality:quality}=await import('../plugins/dsh-engine/workspace/upstream/quote-locator/extraction-quality.js')
   const {evaluateBatch,evaluateScanFile,evaluateImport,storageScale}=await import('../plugins/dsh-engine/workspace/admission.js')
   const {stripTypeScriptTypes}=await import('node:module')
   const source=readFileSync(join(repo,'shell-source/src/renderer/src/lib/pdf-text-order.ts'),'utf8')
@@ -10400,7 +10400,7 @@ section('P01-W16', '签署准备：PDF 页面工具栏/重排与签署件批量�
   const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs')
   const { join } = await import('node:path')
   const { spawnSync } = await import('node:child_process')
-  const { computeReorderModalState, reorderWidgets, removeWidgetsForDeletedPage } = await import('../plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js')
+  const { computeReorderModalState, reorderWidgets, removeWidgetsForDeletedPage } = await import('../plugins/dsh-engine/docs/client/upstream/esign-canvas/pdf-widgets.js')
 
   const rig = await absorbRig({ plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' })
   try {

@@ -5451,7 +5451,7 @@ section('P13-W43', '材料检索页锚、场景扩词、条号与原页回验', 
     const { DatabaseSync } = await import('node:sqlite');
     const { createMaterialService, openMaterialsDatabase, queryExpand } = await import('../plugins/dsh-engine/knowledge/materials.mjs');
     const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
-    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-formatter/main/knowledge/chunking/legalChunker.js');
+    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/chunking/legalChunker.js');
     const { createRequire } = await import('node:module');
     const clientRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
     const quoteBundle = await clientRequire('esbuild').build({
@@ -6645,7 +6645,7 @@ section('P13-W172', '北大法宝确认、积分防重与 MCP 目录和实调分
     const isolated = join(rig.root, 'worker-nonzero')
     mkdirSync(isolated)
     copyFileSync(join(legal, 'providers/pkulaw.js'), join(isolated, 'pkulaw.mjs'))
-    writeFileSync(join(isolated, 'legal-reasoning-worker.py'), 'print(\'{"ok":true}\')\nraise SystemExit(17)\n')
+    writeFileSync(join(isolated, 'case-comparison-worker.py'), 'print(\'{"ok":true}\')\nraise SystemExit(17)\n')
     const worker = await import(pathToFileURL(join(isolated, 'pkulaw.mjs')).href)
     await assert.rejects(worker.createPkulawProvider().contract(), /exit 17/)
     const url = '/laws/articles?wjbs=W172&codes=A,B'
@@ -17733,7 +17733,7 @@ section('P13-W19', '系统薄补：密钥设置沿用裁定、AI 执行审计台
     assert.equal(accountsAfterFail.accounts.length, 1, '凭据不可用失败不建半条账户');
     const regBytes2 = Buffer.concat([readFileSync(regFile), existsSync(regFile + '-wal') ? readFileSync(regFile + '-wal') : Buffer.alloc(0)]);
     assert.ok(!regBytes2.includes(Buffer.from(SECRET2)), '失败路径亦不落明文密码');
-    for (const rel of ['plugins/dsh-engine/cases/telemetry.js', 'plugins/dsh-engine/cases/upstream/ooxml-redline/telemetry-store.js']) {
+    for (const rel of ['plugins/dsh-engine/cases/telemetry.js', 'plugins/dsh-engine/cases/upstream/chronology-engine/telemetry-store.js']) {
       const source = readFileSync(join(repo, rel), 'utf8');
       assert.ok(!/keychain|api[_-]?key|secret|password/i.test(source), rel + ' 无 keychain/密钥取值拼进日志或响应');
     }
@@ -26046,7 +26046,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     writeFileSync(join(revInbox, 'overlay.json'), JSON.stringify(revOverlay, null, 2));
     const revBuilt = await reviewedService.build({ inputId: 'rev-v1' });
     await reviewedService.activate({ inputId: 'rev-v1', releaseId: revBuilt.releaseId });
-    const revDb = new DatabaseSync(join(rig.root, 'reviewed-legal', 'legal-sidecar', 'releases', revBuilt.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
+    const revDb = new DatabaseSync(join(rig.root, 'reviewed-legal', 'legal_sidecar', 'releases', revBuilt.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const revSegId = revDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
     revDb.close();
     const capInRange = await reviewedService.capabilities({ segment_id: revSegId, as_of: '2026-05-01' });
@@ -27890,7 +27890,7 @@ section('P13-W53', '立案环境一键安装（仅环境检测与修复；不含
   const rig = await absorbRig({ plugins: ['cases'] })
   try {
     // ── 1) env_check.py --jsonl 逐行 JSON 事件（零法院交互）──
-    const pyCheck = spawnSync('py', ['-X', 'utf8', '-m', 'court_filing_cli.env_check', '--jsonl'], {
+    const pyCheck = spawnSync('py', ['-X', 'utf8', '-m', 'court_filing_kit.env_check', '--jsonl'], {
       cwd: join(rig.repo, 'plugins/dsh-engine/cases/upstream'),
       encoding: 'utf8',
       windowsHide: true,
@@ -30058,7 +30058,7 @@ section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收�
   const { computeGenericRule } = await import('../plugins/dsh-engine/schedule-links/period.js')
   const { createScheduledJobsService, prepareFromText } = await import('../plugins/dsh-engine/schedule-links/scheduled-jobs.js')
   const { rateData, rateDate, ratesSummary, lookupRate } = await import('../plugins/dsh-engine/calc/rates.js')
-  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/element-catalog/interest-calc.js')
+  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/exec-finance-ref/interest-calc.js')
   const { revenueSummary, businessStatistics } = await import('../plugins/dsh-engine/calc/finance.js')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -31018,7 +31018,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
     pushHistory,
     undoHistory,
     redoHistory,
-  } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/graphReducer.ts')
+  } = await import('../plugins/dsh-engine/viz/upstream/case-graph/graphReducer.ts')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w93-'))
@@ -32876,7 +32876,7 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
   const { runPureWorker } = await import('../plugins/dsh-engine/cases/case-analysis.js')
   const { createGovernanceService } = await import('../plugins/dsh-engine/docs/governance.js')
   const { createCaseGraphService } = await import('../plugins/dsh-engine/viz/case-graph.js')
-  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
+  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
 
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w114-'))
   const outboundCalls = []

@@ -4,7 +4,7 @@ import { listChunkPositions, listChunksByIds, searchTextChunks } from './textSea
 import { searchVectorChunks } from './vectorSearch.js';
 import { searchSparseChunks } from './sparseSearch.js';
 import { rerankChunks } from './rerankService.js';
-import { selectPagesWithDiversity } from '../../../../review_graph/retrieval-delta.mjs';
+import { selectPagesWithDiversity } from '../../../../review-graph-ref/retrieval-delta.mjs';
 
 const PATHS = ['vector', 'text', 'sparse_vector'];
 function asHit(chunk, positions) {

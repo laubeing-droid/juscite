@@ -1,7 +1,7 @@
 /**
  * P01-W16（A0276 / A0446）：签署准备（PDF 页重排/删页/待签副本清理）与批量下载 ZIP。
  *
- * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
+ * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-canvas/LICENSE.txt，不得标为 MIT）。
  * 语义：
  * - 页操作产生新 draft revision（同库 doc_drafts），原件 PDF 字节永存，不写回 DOCX canonical；
  * - 清理/移除旧 AcroForm 数字签名仅在用户显式「生成待签副本」时执行并记录 removed_fields；
@@ -26,7 +26,7 @@ import {
   removeWidgetsForDeletedPage,
   assertDraftEditable,
   buildBatchZipPlan,
-} from './client/upstream/esign-prep/pdf-widgets.js'
+} from './client/upstream/esign-canvas/pdf-widgets.js'
 import {
   mapWithConcurrency,
   buildOwnerSummary,
@@ -370,7 +370,7 @@ export function mountSignatures(ctx, { db, apiRoute, json, docs, buildZip }) {
  * Esign 16 类签署控件族服务端主档（docx_signature_requests / docx_signature_fields）
  * 与真实 Python pymupdf+pypdf+Pillow 盖章引擎（中文字体子集、坏图/缺字体 fail-closed、
  * 非零 CropBox x0+y0 与 0/90/180/270 四旋转、保留已有链接/评论/旧签名不静默消失）。
- * 来源：esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
+ * 来源：esign（**AGPL-3.0**，见 client/upstream/esign-canvas/LICENSE.txt，不得标为 MIT）。
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 import {
@@ -389,7 +389,7 @@ import {
   embedPrefilllWidgets,
   copyPlaceholder,
   computeStampRect,
-} from './client/upstream/esign-prep/pdf-widgets.js'
+} from './client/upstream/esign-canvas/pdf-widgets.js'
 
 const DEFAULT_CJK_FONTS = [
   'C:\\Windows\\Fonts\\simhei.ttf',

@@ -6,7 +6,7 @@ section('P09-W04','案件图 · 提案、版本与五视图',async()=>{
   const {default:assert}=await import('node:assert/strict')
   const {absorbRig}=await import('./absorb-rig.mjs')
   const {createCaseGraphService}=await import('../plugins/dsh-engine/viz/case-graph.js')
-  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
+  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
   const {join}=await import('node:path')
   const {readFileSync,existsSync,readdirSync}=await import('node:fs')
   const {createRequire}=await import('node:module')
@@ -2939,8 +2939,8 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     const annSvg = readFileSync(annGraph.files.find((row) => row.format === 'svg').path, 'utf8');
     assert.ok(annSvg.includes('data-evidence-ids="0"') && annSvg.includes('data-edge-id="r0"'), 'viz 关系图消费标注边并带 evidence 回原段编号');
 
-    // ═════════════════════ 5. legal：legal-sidecar 证据引用图（无 LLM，纯精确引用） ═════════════════════
-    const legal-sidecarSource = join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src');
+    // ═════════════════════ 5. legal：deeplaw 证据引用图（无 LLM，纯精确引用） ═════════════════════
+    const deeplawSource = join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src');
     const pythonScript = [
       'import os, sys, json',
       'from types import ModuleType, SimpleNamespace',
@@ -2953,7 +2953,7 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
       'segs=[seg("s1","d3","依照合成甲法处理相关事项"), seg("s2","d3","依照合成甲法条例第二条执行"), seg("s3","d3","对合成甲法条例非废止，继续有效"), seg("s4","d3","本条规定不适用合成甲法条例"), seg("s5","d4","依据合成丙法制定本细则")]',
       'print(json.dumps([r.to_dict() for r in derive_relations(docs, segs)], ensure_ascii=False))',
     ].join('\n');
-    const pythonEnv = { ...process.env, JUSCITE_LEGAL_SIDECAR_SOURCE: legal-sidecarSource, PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
+    const pythonEnv = { ...process.env, JUSCITE_LEGAL_SIDECAR_SOURCE: deeplawSource, PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
     const pyOut = await execute(process.env.JUSCITE_OFFICE_PYTHON, ['-I', '-B', '-X', 'utf8', '-c', pythonScript], { env: pythonEnv, windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
     const pyRelations = JSON.parse(pyOut.stdout);
     assert.ok(!pyRelations.some((row) => row.object_document_id === 'd2'), '相同简称有歧义不乱连');
@@ -3651,7 +3651,7 @@ print('XLSX-ROW-OK')
     const artNames = await page.locator('[data-trial-artifact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-trial-artifact')))
     assert.ok(artNames.includes('out/庭审对抗图.svg') && artNames.includes('out/核对结果.json') && artNames.includes('out/图输入.json'), '产物按钮：主图/核对结果/图输入')
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-trial-artifact="out/庭审对抗图.svg"]').click()])
-    assert.ok(readFileSync(await dl.path(), 'utf8').startsWith('<svg'), 'viz/artifact 下载 SVG 为真实产物')
+    assert.ok(readFileSync(await dl.path(), 'utf8').startsWith('<svg'), 'nlv/artifact 下载 SVG 为真实产物')
     await page.getByText('本次运行完整 JSON', { exact: true }).click()
     const fullJsonText = await page.locator('[data-confrontation-section] details pre').innerText()
     assert.ok(fullJsonText.includes('"stdoutTail"') && fullJsonText.includes('VIZ_STAGE') && fullJsonText.includes('"formats"'), '完整 JSON 显示在 viz 页面内（含阶段与逐格式结果）')
@@ -3706,11 +3706,11 @@ print('XLSX-ROW-OK')
     await page.locator('[data-trial-format="png"]').count().then((n) => assert.equal(n, 0))
     assert.deepEqual(pageErrors, [], '真实页面交互无未捕获异常')
     await browser.close(); browser = null
-    // 恢复 F001 来源引用（无「」），供后续 viz 端到端
+    // 恢复 F001 来源引用（无「」），供后续 nlv 端到端
     const restore = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 5, operations: [{ op: 'update', fid: 'F001', patch: { sourceRef: '合同第9条' } }] }, 'cases')
     assert.equal(restore.revision, 6)
 
-    // ════ ⑥ viz 端到端：start→status 阶段/逐格式→artifact；取消/超时/重启恢复 ════
+    // ════ ⑥ nlv 端到端：start→status 阶段/逐格式→artifact；取消/超时/重启恢复 ════
     const claimsFinal = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
     const matrixFinal = claimsFinal.trialInput
     assert.ok(matrixFinal && claimsFinal.violations.length === 0, '裁剪/补来源后 trialInput 就绪')
@@ -3736,16 +3736,16 @@ print('XLSX-ROW-OK')
         if (until(last)) return last
         await new Promise((r) => setTimeout(r, 220))
       }
-      throw Error('viz_wait_timeout ' + runId + ' ' + JSON.stringify(last).slice(0, 400))
+      throw Error('nlv_wait_timeout ' + runId + ' ' + JSON.stringify(last).slice(0, 400))
     }
     const doneRec = await waitRun(started.runId)
-    assert.equal(doneRec.status, 'done', 'viz 一条命令管线 done：' + JSON.stringify(doneRec).slice(0, 400))
+    assert.equal(doneRec.status, 'done', 'nlv 一条命令管线 done：' + JSON.stringify(doneRec).slice(0, 400))
     const stageMap = {}
     for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) {
       if (line.startsWith('VIZ_STAGE ')) { const row = JSON.parse(line.slice(10)); stageMap[row.stage] = row.status }
     }
     for (const name of ['ingest', 'claims_count', 'check_claims', 'build_matrix', 'to_figure', 'render_main', 'cross_check', 'check_figure']) {
-      assert.equal(stageMap[name], 'done', 'viz status 阶段真实完成：' + name)
+      assert.equal(stageMap[name], 'done', 'nlv status 阶段真实完成：' + name)
     }
     let nlvResult = null
     for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) if (line.startsWith('VIZ_RESULT ')) nlvResult = JSON.parse(line.slice(11))
@@ -3759,9 +3759,9 @@ print('XLSX-ROW-OK')
     const artBase = (runId, name) => '/viz-run/artifact?encoding=base64&threadId=trial-w51&runId=' + encodeURIComponent(runId) + '&name=' + encodeURIComponent(name)
     const artSvg = await rig.api(artBase(started.runId, 'out/庭审对抗图.svg'), undefined, 'viz')
     const svgBytes = Buffer.from(artSvg.contentBase64, 'base64')
-    assert.ok(svgBytes.toString('utf8').startsWith('<svg'), 'viz/artifact 取回真实 SVG')
+    assert.ok(svgBytes.toString('utf8').startsWith('<svg'), 'nlv/artifact 取回真实 SVG')
     const artXlsx = await rig.api(artBase(started.runId, 'out/庭审对抗分析表.xlsx'), undefined, 'viz')
-    assert.equal(Buffer.from(artXlsx.contentBase64, 'base64').subarray(0, 2).toString('latin1'), 'PK', 'viz/artifact 取回真实 XLSX')
+    assert.equal(Buffer.from(artXlsx.contentBase64, 'base64').subarray(0, 2).toString('latin1'), 'PK', 'nlv/artifact 取回真实 XLSX')
     const artChk = JSON.parse(Buffer.from((await rig.api(artBase(started.runId, 'out/核对结果.json'), undefined, 'viz')).contentBase64, 'base64').toString('utf8'))
     assert.equal(artChk.groups.length, 7, '7 条可上图判断 → 7 个组（缺来源 F004 不上图）')
     assert.deepEqual(artChk.groups.map((g) => g.ref), ['P1-1', 'P1-2', 'P2-1', 'P2-2', 'P3-1', 'P3-2', 'P3-3'])
@@ -3828,11 +3828,11 @@ print('XLSX-ROW-OK')
     assert.equal(existsSync(join(cancelDir, 'out', '庭审对抗图.svg')), false, '取消后无新产物（无迟到 SVG）')
     assert.ok(!(cancelledRec.files || []).some((f) => f.endsWith('.svg')), '取消记录 files 无 SVG')
 
-    // 超时：管线超时由 viz_run 终止并具名 viz_timeout
+    // 超时：管线超时由 nlv_run 终止并具名 nlv_timeout
     const runTimeout = await rig.api('/viz-run/start', { threadId: 'trial-w51', confirmed: true, timeoutSeconds: 5, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
     const timedRec = await waitRun(runTimeout.runId, (r) => r.status !== 'running', 60000)
     assert.equal(timedRec.status, 'failed', '超时记录 failed')
-    assert.equal(timedRec.error, 'viz_timeout', '超时具名 viz_timeout')
+    assert.equal(timedRec.error, 'viz_timeout', '超时具名 nlv_timeout')
     assert.equal(timedRec.processTree, 'terminated', '超时终止实际进程树')
     assert.equal(existsSync(join(rig.root, 'viz-runs', runTimeout.runId, 'out', '庭审对抗图.svg')), false, '超时后无产物')
     assert.ok(!(timedRec.files || []).some((f) => f.endsWith('.svg')), '超时记录 files 无 SVG')
@@ -4076,7 +4076,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     assert.equal(r.status,0,'单格式失败撤下规则：'+r.stdout+r.stderr)
     assert.match(r.stdout,/E_WITHDRAW_OK/)
 
-    console.log('── ② viz 端到端：落档传递/问轮不出图/resolve/全链状态与日志/取消/超时/同输入一致')
+    console.log('── ② nlv 端到端：落档传递/问轮不出图/resolve/全链状态与日志/取消/超时/同输入一致')
     write('material.json',regular())
     const stager=await start({relationSpec:{...regular(),planOnly:true,slug:'chain'}})
     const stRec=await waitRun(stager.runId)
@@ -4087,11 +4087,11 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     const tq=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['trim','@material:'+relPath]})
     const tRec=await waitRun(tq.runId)
     assert.equal(tRec.status,'done')
-    assert.equal(askOf(tRec.stdoutTail)[0].needed,false,'常规图第〇轮跳过（viz 侧）')
+    assert.equal(askOf(tRec.stdoutTail)[0].needed,false,'常规图第〇轮跳过（nlv 侧）')
     assert.ok(!tRec.files.some(f=>f.endsWith('.svg')),'问轮不出图：无提交无 make 无 SVG')
     const aqr=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['ask','@material:'+relPath]})
     const aRec=await waitRun(aqr.runId)
-    assert.equal(askOf(aRec.stdoutTail)[0].rounds[0].options[1].style,'奇川风','问轮 JSON 经 viz 可取')
+    assert.equal(askOf(aRec.stdoutTail)[0].rounds[0].options[1].style,'奇川风','问轮 JSON 经 nlv 可取')
     const rq=await start({skill:'viz-legal-relation-master',script:'scripts/ask.py',args:['resolve','@material:'+relPath,'--style','奇川风','--mark','1','--formats','svg,pptx','--out','choice.json']})
     const rRec=await waitRun(rq.runId)
     assert.equal(rRec.status,'done')
@@ -4114,7 +4114,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     const mk2=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:mkArgs(relPath)})
     const mRec2=await waitRun(mk2.runId)
     assert.equal(mRec2.status,'done')
-    assert.ok(svgA.equals(await artifact(mk2.runId,'out/chain-qichuan.svg')),'viz 同输入重跑产物字节一致')
+    assert.ok(svgA.equals(await artifact(mk2.runId,'out/chain-qichuan.svg')),'nlv 同输入重跑产物字节一致')
     assert.equal((mRec2.stdoutTail.match(/布局：[^\n]*/)||[])[0],(mRec.stdoutTail.match(/布局：[^\n]*/)||[])[0],'布局结果行一致（runId 关联上次成功布局的比对基础）')
     // 取消：停止实际子进程无新产物
     write('heavy.json',heavy())
@@ -4129,10 +4129,10 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     assert.equal(stopped.status,'cancelled','取消停止实际子进程')
     assert.equal(stopped.processTree,'terminated')
     assert.ok(!existsSync(join(rig.root,'viz-runs',hk.runId,'out','heavy-qichuan.svg')),'取消无新产物')
-    // 超时：viz_run 超时树终止并具名
+    // 超时：nlv_run 超时树终止并具名
     const tk=await start({skill:'viz-legal-relation-master',script:'scripts/make.py',args:['@material:heavy.json','--out','out','--formats','svg','--name','heavy'],timeoutSeconds:5})
     const tkRec=await waitRun(tk.runId)
-    assert.equal(tkRec.error,'viz_timeout','全链超时具名 viz_timeout')
+    assert.equal(tkRec.error,'viz_timeout','全链超时具名 nlv_timeout')
     assert.equal(tkRec.processTree,'terminated','超时终止进程树')
     assert.ok(!tkRec.files.some(f=>f.endsWith('.svg')),'超时无产物')
     // 重启恢复：viz-runs 产物仍在工作区；旧 runId 具名 404 不冒充
@@ -4589,7 +4589,7 @@ section('P09-W90', '裁定不做项与负向验收', async () => {
     const openBeforeRun = await rig.api('/charts', { threadId: 'thr-fmt-only', action: 'open', kind: 'catalog' })
     assert.equal(openBeforeRun.result, null, '仅格式校验通过（validate）不得冒充图表已生成完成')
 
-    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
+    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
     const wsInit = (await rig.api('/case-graph/get', { caseId })).workspace
     await rig.api('/case-graph/save', {
       caseId,

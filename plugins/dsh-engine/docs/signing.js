@@ -5,7 +5,7 @@
  * 以及签署生命周期动作（延期/撤回/拒签/重建/改名/归档，owner 强校验）。
  *
  * 来源与许可：
- * - Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）
+ * - Esign（**AGPL-3.0**，见 client/upstream/esign-canvas/LICENSE.txt，不得标为 MIT）
  * - docassemble（**MIT**，仅参照字段递归遍历规则 parse.py:3297 / pdftk.py:132）
  * - OfficeDoc office-pdf（**AGPL-3.0 / Apache-2.0**，见 client/vendor/office-pdf/SOURCE.md）
  *
@@ -20,7 +20,7 @@ import {
   addWidgetSelfsignOptions,
   handleCheckResponse,
   validateSignatureImageData,
-} from './client/upstream/esign-prep/pdf-widgets.js'
+} from './client/upstream/esign-canvas/pdf-widgets.js'
 import { createSignaturesService, stampPdfWithWidgets, verifyStampedPdf } from './signatures.js'
 
 export const DOCX_READONLY_HINT = '完整编辑请用文书页'

@@ -1,4 +1,4 @@
-﻿# verify.ps1 - Juscite 0.4.0 delivery verification (playbook 4.6)
+﻿# verify.ps1 - Juscite 0.9.0 delivery verification (playbook 4.6)
 # Sections: 1) identity scan (brand-scan.mjs)  2) integrity hashes
 #           3) distribution artifacts
 # Usage:
@@ -28,8 +28,8 @@ $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 # NSIS + zip(7z app-dir 顶层扁平)。哈希由 gate.ps1 reanchor 步以 fresh readings 重锚
 #（下方占位零值在链跑后被覆盖；链跑前按设计 fail-closed）。
 $expectedArtifacts = @(
-  @{ Path = 'Juscite-Setup-0.4.0-x64.exe'; Sha256 = 'cc9500659938d20dde2e6e2c19b05b12a7e9751177a702432204d74b16a2b24d' },
-  @{ Path = 'Juscite-0.4.0-win-x64.zip'; Sha256 = 'd5f72fc0e43126e39468ad55e0e66335cb388aa963c254ba72c64fa5d919db89' }
+  @{ Path = 'Juscite-Setup-0.9.0-x64.exe'; Sha256 = '861f251519b49289b2c9f32b849ff836903a3ea63a05d280eafc47a5a03f2ec5' },
+  @{ Path = 'Juscite-0.9.0-win-x64.zip'; Sha256 = '29ce6b0a382085029a6851f13c09ffe8946a63f3141477bf7e122f045c36450f' }
 )
 
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }

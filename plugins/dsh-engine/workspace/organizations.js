@@ -15,7 +15,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, join as pathJoin, resolve } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 
-/* 与 docs/upstream/esign_ref/brand-context.js 同源纯函数（AGPL-3.0，来源 esign_ref brandContext.js）；
+/* 与 docs/upstream/esign-prep/brand-context.js 同源纯函数（AGPL-3.0，同源品牌上下文工具）；
  * 因 DSH 插件 staged 隔离禁止跨包相对 import（../docs/...），在 workspace 包内保留自足纯函数副本。 */
 const _DEFAULT_ACCENT = '#334155'
 const _DEFAULT_CERT_PRIMARY = '#003366'

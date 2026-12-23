@@ -1,6 +1,6 @@
 "$schema": "https://json-schema.org/draft/2020-12/schema"
-title: "workflow-schema workflow SKILL.md frontmatter"
-description: "The Agent Skills frontmatter format with workflow-schema workflow metadata."
+title: "Juscite workflow SKILL.md frontmatter"
+description: "The Agent Skills frontmatter format with Juscite workflow metadata."
 type: object
 additionalProperties: false
 required:
@@ -55,7 +55,7 @@ properties:
           - assistant
           - tabular
       mike-availability:
-        description: Whether the workflow ships with workflow-schema or is installed as an add-on.
+        description: Whether the workflow ships with Juscite or is installed as an add-on.
         enum:
           - system
           - add-on

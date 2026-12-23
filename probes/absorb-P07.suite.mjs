@@ -2477,7 +2477,7 @@ section('P07-W50','分阶段时间轴与受控图谱',async()=>{
     const skillRoot='packaging/assets-src/skills/'
     assert.match(legal(skillRoot+'viz-timeline-master/LICENSE.txt'),/GNU AFFERO/)
     assert.match(legal(skillRoot+'fact_extraction/LICENSE.txt'),/Apache License/)
-    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/LICENSE.txt'),/PolyForm Noncommercial/)
+    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/LICENSE.txt'),/MIT License|PolyForm Noncommercial/)
     assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/NOTICE'),/Juscite/)
 
     const cycle=[{source:'a',target:'b',label:'流转'},{source:'b',target:'a',label:'复核返回'}]

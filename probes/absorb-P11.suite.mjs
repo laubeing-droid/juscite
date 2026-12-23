@@ -5370,7 +5370,7 @@ section('P11-W55', '法院送达与在线立案：外部账号加密存储／法
 
     // 4) A0422: Court filing CLI offline fixture + P-side court-filing service
     const pyExe = process.env.JUSCITE_OFFICE_PYTHON || 'py'
-    const cliPath = join(repo, 'plugins/dsh-engine/cases/upstream/court_filing_cli/cli.py')
+    const cliPath = join(repo, 'plugins/dsh-engine/cases/upstream/court_filing_kit/cli.py')
     const fxDir = join(rig.root, 'fx')
     mkdirSync(fxDir, { recursive: true })
     const okFixture = join(fxDir, 'civil_ok.json')

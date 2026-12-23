@@ -3,7 +3,7 @@
 本目录是 `validate-workflows` 工作流 schema 校验器的**开发检查复制件**，只按本次所用子集在
 构建/导入前使用，不进 runtime 常驻，不加每次模型调用验证中间件。
 
-- 来源仓库：`workflow-schema-workflows`（Apache-2.0；克隆 `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/workflow-schema-workflows`）
+- 来源仓库：`enterprise-legal-workflows`（Apache-2.0；克隆 `<upstream-workflow-mirror>`）
 - 来源版本：HEAD `39a806580fc5dcfd5605e564a62a5dd98855f2ca`（2026-10-27）
 - 原路径：`workflow-schema/validate-workflows.py`、`workflow-schema/workflow_validation.py`、
   `workflow-schema/test_workflow_validation.py`，以及随件 schema/canonical 四件

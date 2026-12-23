@@ -7,7 +7,7 @@ import logging
 from contextlib import contextmanager
 from typing import Any, Iterator
 
-logger = logging.getLogger("court_filing_cli")
+logger = logging.getLogger("court_filing_kit")
 
 
 @contextmanager

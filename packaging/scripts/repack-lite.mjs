@@ -88,7 +88,7 @@ execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mj
 // 包内缺省探测（打包态候选 juscite/plugins/dsh-engine/plugins.json 即此处）；
 // dsh-shims 落 juscite/ 命中 dshShimsRoot()（host.ts）打包态上三级候选。
 const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
-  ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
+  ? (await import('../../plugins/dsh-engine/workspace/upstream/transport-core/native/build.mjs')).buildSandbox()
   : null;
 const pluginStage = join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine');
 const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox });

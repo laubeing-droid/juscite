@@ -62,7 +62,7 @@ import { ensureHearingOverrideColumns, setHearingOverride, clearHearingOverride,
 export const name = 'juscite-schedule-links'
 
 /** P07-W52（A0432）办案日程六类闭集（施工单口径，表写死在本文件顶部；键=闭集、值为展示名）。
- * 来源语义：agentor-ref runtime/app/resources/runtime/_internal/tools/case_schedule_tool.py
+ * 来源语义：案件日程工具闭集注册表
  * （add=查重后只落 proposed、deadline 必带 source_ref、external 用 waiting_on/waiting_since）；
  * 本仓六类按施工单主审口径取名（动议/证据/期限跟踪/等待外部/会访/其他办案事项），Python 外壳不搬。 */
 const CASE_SCHEDULE_KINDS = Object.freeze({

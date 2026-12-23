@@ -11,7 +11,7 @@ import { auditError } from './citation-audit.js'
 
 const execute = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
-const upstream = join(here, 'upstream', 'legal_sidecar', 'src')
+const upstream = join(here, 'upstream', 'legal-sidecar', 'src')
 const leafRunner = join(here, 'legal-sidecar-leaf.py')
 const releasePattern = /^lawrel_[a-f0-9]{32}$/
 const hashPattern = /^[a-f0-9]{64}$/

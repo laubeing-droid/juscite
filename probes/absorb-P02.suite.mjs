@@ -9810,7 +9810,7 @@ section('P02-W58', '案件报告导出（单文件 HTML/Word/内置报告模板�
     assert.ok(!docsPkg.dependencies['react-dom'] && !docsPkg.dependencies['react-markdown'] && !docsPkg.dependencies['remark-gfm'], '宿主闭包 dependencies 不夹带前端构建期库（避免 bridge_bad_manifest）');
     assert.ok(existsSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'tsdown.config.ts')), 'tsdown.config.ts 在档');
     const provenance = readFileSync(join(repo, 'plugins', 'dsh-engine', 'PROVENANCE.md'), 'utf8');
-    assert.ok(provenance.includes('## P02-W58') && provenance.includes('PolyForm-Noncommercial-1.0.0') && provenance.includes('legal-reasoning'), 'PROVENANCE.md 登记 P02-W58 来源/许可');
+    assert.ok(provenance.includes('## P02-W58') && provenance.includes('PolyForm-Noncommercial-1.0.0') && provenance.includes('case-reasoning-ref'), 'PROVENANCE.md 登记 P02-W58 来源/许可');
     const lexSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'cases', 'upstream', 'opinion-reasoning', 'SOURCE.md'), 'utf8');
     assert.ok(lexSource.includes('Juscite'), 'opinion-reasoning SOURCE.md 在档');
     const reportSourceText = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'src', 'report-html.tsx'), 'utf8');
@@ -11239,7 +11239,7 @@ section('P02-W90', '裁定不做项与负向验收（P02 非 docs 拥有者范�
     const redlineFiles = readdirSync(redlineDir)
     assert.ok(redlineFiles.length < 40, `docs/upstream/redline 仅保留精简必用闭包（实测 ${redlineFiles.length} 项），不整搬 232 件`)
 
-    const citeFmt = await import('../plugins/dsh-engine/workspace/upstream/ooxml-redline/citation-format.js')
+    const citeFmt = await import('../plugins/dsh-engine/workspace/upstream/quote-locator/citation-format.js')
     // 假引用 / 未核验引用 / 空引用绝不通过 formatCitations
     assert.equal(citeFmt.formatCitations([{ status: 'unverified', revision: 'r1', excerpt: 'x', rawSpan: { excerpt: 'x' } }]), '')
     assert.equal(citeFmt.formatCitations([{ status: 'verbatim_verified', revision: '', excerpt: 'x', rawSpan: { excerpt: 'x' } }]), '')

@@ -80,7 +80,7 @@ export class TasksApiError extends Error {
   }
 }
 
-/** A1183 任务路由回执版本（固定案内 workspace 类型识别；与 legal-sidecar v1 不互通）。 */
+/** A1183 任务路由回执版本（固定案内 workspace 类型识别；与早期旧协议不互通）。 */
 export const TASK_ROUTE_VERSION = 'juscite.butler.task-route/v1'
 
 /**

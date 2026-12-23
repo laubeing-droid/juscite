@@ -1,7 +1,7 @@
 /**
  * 庭审三角色模拟会话与资产安装（P12-W51 / A0658）。
  *
- * 来源：agentor-ref v3.0.6 `product-templates/{plaintiff,judge,defendant}`（MIT）与 `electron-main.mjs` 会话面语义（无许可文件参考，已登记 `PROVENANCE.md`）。
+ * 来源：庭审模拟角色模板与会话面参考实现。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'

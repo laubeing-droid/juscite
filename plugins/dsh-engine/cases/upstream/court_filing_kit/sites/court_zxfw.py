@@ -7,7 +7,7 @@
   - TYPE_CHECKING import 改为 CLI 包内路径
   - 构造函数新增 debug_dir 参数，替代 Django settings.MEDIA_ROOT
   - _recognize_captcha / _save_screenshot 的 settings.MEDIA_ROOT 改为 self._debug_dir
-  - logger 名从 "apps.automation" 改为 "court_filing_cli.sites.court_zxfw"
+  - logger 名从 "apps.automation" 改为 "court_filing_kit.sites.court_zxfw"
   - _try_http_login 中的插件 import 路径改为 CLI 包内尝试（当前不可用，走 Playwright）
 """
 
@@ -22,7 +22,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
 if TYPE_CHECKING:
-    from court_filing_cli.captcha_recognizer import CaptchaRecognizer
+    from court_filing_kit.captcha_recognizer import CaptchaRecognizer
 
 
 class CookieServiceProtocol(Protocol):
@@ -37,7 +37,7 @@ class CookieServiceProtocol(Protocol):
         ...
 
 
-logger = logging.getLogger("court_filing_cli.sites.court_zxfw")
+logger = logging.getLogger("court_filing_kit.sites.court_zxfw")
 
 
 class CourtZxfwService:  # pragma: no cover
@@ -89,14 +89,14 @@ class CourtZxfwService:  # pragma: no cover
 
         # 依赖注入：Cookie 服务
         if cookie_service is None:
-            from court_filing_cli.cookie_service import CookieService
+            from court_filing_kit.cookie_service import CookieService
             self._cookie_service: CookieServiceProtocol = CookieService()
         else:
             self._cookie_service = cookie_service
 
         # 依赖注入：验证码识别器
         if captcha_recognizer is None:
-            from court_filing_cli.captcha_recognizer import DdddocrRecognizer
+            from court_filing_kit.captcha_recognizer import DdddocrRecognizer
             self.captcha_recognizer: Any = DdddocrRecognizer()
             logger.info("使用默认验证码识别器（DdddocrRecognizer）")
         else:
@@ -163,11 +163,11 @@ class CourtZxfwService:  # pragma: no cover
         """
         # 尝试导入插件（CLI 包内不存在，会 ImportError）
         try:
-            from court_filing_cli.http_login import is_available  # type: ignore[attr-defined]
+            from court_filing_kit.http_login import is_available  # type: ignore[attr-defined]
             if not is_available():
                 logger.info("纯逆向登录插件不可用，回退到 Playwright")
                 return None
-            from court_filing_cli.http_login import CourtZxfwHttpLoginService  # type: ignore[attr-defined]
+            from court_filing_kit.http_login import CourtZxfwHttpLoginService  # type: ignore[attr-defined]
             svc = CourtZxfwHttpLoginService(captcha_recognizer=self.captcha_recognizer)
             result_raw: object = svc.login(account, password, max_retries=max_retries)
             if not isinstance(result_raw, dict):

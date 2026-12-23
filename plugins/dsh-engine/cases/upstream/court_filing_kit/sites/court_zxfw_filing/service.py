@@ -14,7 +14,7 @@ from .progress_reporter import ProgressReporterMixin
 if TYPE_CHECKING:
     from plugins.court_filing_http.api_service import CourtZxfwFilingApiService
 
-logger = logging.getLogger("court_filing_cli")
+logger = logging.getLogger("court_filing_kit")
 
 
 class CourtZxfwFilingService(FilingStepsMixin, PartyInfoHandlerMixin, ProgressReporterMixin):  # pragma: no cover

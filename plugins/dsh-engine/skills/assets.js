@@ -726,7 +726,7 @@ export function createAssetsService({personas, catalog, customBin, installed, sk
         body:[m.source.group,...m.reference,m.gap,'分列事实摘录、假设、矛盾、来源页和待核问题，保留原材料缺口。'].join('\n')})
     }
   }
-  const packageRoot=join(import.meta.dirname,'upstream','citation-ref','skill')
+  const packageRoot=join(import.meta.dirname,'upstream','skill-registry-ref','skill')
   for(const name of readdirSync(packageRoot,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name)){
     register('content','skill','content-'+name,name,'citation-ref/skill/'+name,{installName:name})
   }

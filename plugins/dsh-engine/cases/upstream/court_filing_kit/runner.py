@@ -8,10 +8,10 @@ import logging
 import time
 from typing import Any
 
-from court_filing_cli.progress import emit
-from court_filing_cli.schemas import CaseData
+from court_filing_kit.progress import emit
+from court_filing_kit.schemas import CaseData
 
-logger = logging.getLogger("court_filing_cli.runner")
+logger = logging.getLogger("court_filing_kit.runner")
 
 
 def _make_progress_reporter() -> Any:
@@ -50,11 +50,11 @@ def _build_captcha_recognizer(
     """根据 captcha_mode 构建验证码识别器。"""
     if captcha_mode == "manual":
         import uuid
-        from court_filing_cli.captcha_manual import ManualCaptchaRecognizer
+        from court_filing_kit.captcha_manual import ManualCaptchaRecognizer
         return ManualCaptchaRecognizer(output_dir=output_dir, task_id=uuid.uuid4().hex[:12])
     else:
         # auto：ddddocr 自动 → 失败 3 次降级人工
-        from court_filing_cli.captcha_manual import AutoDegradingRecognizer
+        from court_filing_kit.captcha_manual import AutoDegradingRecognizer
         return AutoDegradingRecognizer(output_dir=output_dir, max_auto_attempts=3)
 
 
@@ -84,10 +84,10 @@ def run_filing(
     Returns:
         {"success": bool, "message": str, "url": str}
     """
-    from court_filing_cli.browser import create_browser
-    from court_filing_cli.cookie_service import CookieService
-    from court_filing_cli.sites.court_zxfw import CourtZxfwService
-    from court_filing_cli.sites.court_zxfw_filing.service import CourtZxfwFilingService
+    from court_filing_kit.browser import create_browser
+    from court_filing_kit.cookie_service import CookieService
+    from court_filing_kit.sites.court_zxfw import CourtZxfwService
+    from court_filing_kit.sites.court_zxfw_filing.service import CourtZxfwFilingService
 
     # ── 准备 Cookie ──
     cookie_service = None

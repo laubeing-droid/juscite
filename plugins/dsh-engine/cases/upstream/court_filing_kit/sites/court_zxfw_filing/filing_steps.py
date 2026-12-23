@@ -12,7 +12,7 @@ from playwright.sync_api import Page
 
 from .form_utils import FormUtilsMixin
 
-logger = logging.getLogger("court_filing_cli")
+logger = logging.getLogger("court_filing_kit")
 
 
 class FilingStepsMixin(FormUtilsMixin):  # pragma: no cover

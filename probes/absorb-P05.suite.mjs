@@ -4430,7 +4430,7 @@ section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
   try {
     const {verifyQuoteAgainstSource:check,verifyCrossPageCitation:cross,createQuoteVerifier}=await import('../plugins/dsh-engine/flow/citation-verify.mjs')
     const {createCitationsService}=await import('../plugins/dsh-engine/workspace/citations.js')
-    const {formatCitations}=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/citation-format.js')
+    const {formatCitations}=await import('../plugins/dsh-engine/workspace/upstream/quote-locator/citation-format.js')
     const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
     const root=join(rig.root,'case'),outside=join(rig.root,'other')
     mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'other'))
@@ -4477,7 +4477,7 @@ section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
     assert.equal(duplicate.candidates.length,2)
     assert.equal((await anchor('重复片段',{occurrence:2})).rawSpan.start,contents.lastIndexOf('重复片段'))
     assert.equal((await anchor('合成 文字结束')).rawSpan.excerpt,'合成** 文字结束')
-    const mapped=await import('../plugins/dsh-engine/workspace/upstream/legal-citation-engine/quote-matcher.js')
+    const mapped=await import('../plugins/dsh-engine/workspace/upstream/quote-locator/quote-matcher.js')
     assert.deepEqual(mapped.findQuotes('AB &#x1F600; X','😀','emoji.md'),[{start:3,end:12,excerpt:'&#x1F600;'}])
     assert.equal(mapped.findQuotes('内容，原件','内容,原件','a.md').length,0)
     const verify=(extra={})=>run('workspace_verify_quote',{relPath:source,quote:'😀金额  100元',near:2,...extra})
@@ -10359,7 +10359,7 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     assert.equal(wsRead.ok, true)
     assert.equal(wsRead.log.exists, true)
 
-    const tmpl = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/references/research-tools-research-log-template.md'), 'utf8')
+    const tmpl = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/references/research-log-template.md'), 'utf8')
     assert.ok(tmpl.includes('F01') && tmpl.includes('C01') && tmpl.includes('> 用户：') && tmpl.includes('> 已处理：') && tmpl.includes('../SKILL.md'))
     const skillMd = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
     assert.ok(skillMd.includes('research-log-template.md') && skillMd.includes('case_research_get'))
@@ -10404,7 +10404,7 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
       const full = join(root, 'packaging/assets-src/skills', rel)
       assert.equal(existsSync(full), true, `缺变体文件 ${rel}`)
       const txt = readFileSync(full, 'utf8')
-      assert.ok(txt.includes('juscite-doc-worker-261205-v1.3.7'), `${rel} 缺来源登记头`)
+      assert.ok(txt.includes('juscite-doc-practice-261205-v1.3.7'), `${rel} 缺来源登记头`)
       assert.equal(txt.includes('单次检索即覆盖全部匹配材料'), false, `${rel} 不得保留虚假保证`)
     }
 
@@ -10420,10 +10420,10 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
     for (const [skill, marker] of roleChecks) {
       const txt = readFileSync(join(root, 'packaging/assets-src/skills', skill, 'SKILL.md'), 'utf8')
       assert.ok(txt.includes(marker), `${skill}/SKILL.md 缺 ${marker}`)
-      assert.ok(txt.includes('juscite-channel-261205-v0.4.2'), `${skill}/SKILL.md 缺 channel 来源标注`)
+      assert.ok(txt.includes('P13-W170 / K0054'), `${skill}/SKILL.md 缺 channel 来源标注`)
     }
     const lrTxt = readFileSync(join(root, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
-    assert.ok(lrTxt.includes('references/cn-doc/fact_search.md'), 'legal_research 必须保留既有 cn-doc 引用')
+    assert.ok(lrTxt.includes('references/cn-research/fact_search.md'), 'legal_research 必须保留既有 cn-doc 引用')
 
     // 3. chinese-legal-citation：MIT LICENSE + 10 refs + 宿主接线约束
     const citDir = join(root, 'packaging/assets-src/skills/chinese-legal-citation')
@@ -11000,10 +11000,10 @@ section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收�
 
     // ---- U0203：合成合同含冲突条/无来源结论/长附表→覆盖清单指实际段；中途取消能续且不重复写正文；reader-check 拒无出处，律师确认后才新版本 ----
     const { planDraftingMaterials } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/drafting-runs.js')).href)
-    const { acceptStageReply, acceptReviewBranch } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/stages.js')).href)
-    const { buildChangeStage, applyChanges } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/apply-stage.js')).href)
-    const { initLeanState, writeLeanText, readLeanText } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/state.js')).href)
-    const { finalGate } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/redline/workflows/lean/gate.js')).href)
+    const { acceptStageReply, acceptReviewBranch } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/core/workflows/lean/stages.js')).href)
+    const { buildChangeStage, applyChanges } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/core/workflows/lean/apply-stage.js')).href)
+    const { initLeanState, writeLeanText, readLeanText } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/core/workflows/lean/state.js')).href)
+    const { finalGate } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline/core/workflows/lean/gate.js')).href)
 
     const longSchedule = Array.from({ length: 400 }, (_, i) => `附表行${i + 1}：设备编号EQ-${1000 + i}，单价待核实。`).join('\n')
     const matPlan = planDraftingMaterials([

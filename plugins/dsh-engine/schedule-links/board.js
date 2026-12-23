@@ -128,7 +128,7 @@ export function openScheduleBoardDatabase(dbPath) {
     CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS hearing_calendar_uid ON schedule_event(ical_uid) WHERE kind='hearing';
     CREATE UNIQUE INDEX IF NOT EXISTS external_calendar_uid ON schedule_event(source_id,ical_uid) WHERE kind='external';`)
-  // P08-W02（A0423）：通道投递账（母本 doc-worker reminder_deliveries 状态转移薄译为同库
+  // P08-W02（A0423）：通道投递账（同库 reminder_deliveries 状态转移薄译为同库
   // SQLite）：queued/sent/viewed 及时间戳；window_key 沿 reminderWindowOf 的 key
   // （锚定 start，改期=新窗口可再投），同窗同通道唯一性由主键保证。投递账与
   // reminder_dispatch 去重账并存：delivery=通道账（摘要/已读口径），dispatch=窗口账。
@@ -184,7 +184,7 @@ export function bumpCalendarVersion(db, { eventId = '', kind = 'event', deleted 
 }
 
 /**
- * P08-W03 (A0537): Delta query adhering to court-directory knownVersion/unchanged/truncated contract.
+ * P08-W03 (A0537): Delta query adhering to knownVersion/unchanged/truncated delta contract.
  * - Missing/stale afterVersion (< currentVersion / 2 or negative) or changed scope/filter -> fullSnapshot:true
  * - Same version + same scopeKey + same queryKey -> unchanged:true
  * - Otherwise returns deterministic upserts + removedIds (including items moved out of window) + nextVersion
@@ -282,7 +282,7 @@ export function queryCalendarDelta(db, {
   }
 }
 
-/** P08-W03 (A0430): Revocable, expiring read-only ICS feed token lifecycle (element-templates CalendarFeedToken semantics). */
+/** P08-W03 (A0430): Revocable, expiring read-only ICS feed token lifecycle (revocable CalendarFeedToken semantics). */
 export function issueFeedToken(db, { owner = 'local', scope = 'all', ttlDays = 90 } = {}) {
   const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '')
   const now = Date.now()
@@ -396,7 +396,7 @@ export function computeDeadline(start, days) {
 }
 
 /* ------------------------------------------------ 提醒文本解析（A0429 纯叶） -- */
-// element-templates element-templatesHybridSystem backend/apps/reminders/services/reminder_parser_service.py
+// 提醒解析规则参考实现
 // parse_reminders_from_text（MIT）转写为 JS 纯解析叶：只认绝对日期/时间＋上下文
 // span＋八类候选。改口两处（施工单口径，母本缺陷不随迁）：
 // ① 无时间 time=null（母本默认 09:00——「未指定时间不静默设 9 点」）；
@@ -408,7 +408,7 @@ export function computeDeadline(start, days) {
 const REMINDER_DATE_RE = /(\d{4}[年/.\-]\d{1,2}[月/.\-]\d{1,2}[日]?)/gu
 /** 时间词（上午9点 / 下午3点半 / 15时30分 / 9:30 等）；g 供 matchAll 逐词出候选。 */
 const REMINDER_TIME_RE = /(上午|下午|晚间|晚上|凌晨|早上)?\s*(\d{1,2})\s*[点时：:]\s*(\d{1,2})?\s*(分|半)?/gu
-/** 关键词 → 八类候选（顺序敏感：先匹配更具体关键词；element-templates KEYWORD_TYPE_MAP 顺序原样）。 */
+/** 关键词 → 八类候选（顺序敏感：先匹配更具体关键词；保持 KEYWORD_TYPE_MAP 顺序）。 */
 const REMINDER_KEYWORD_KINDS = Object.freeze([
   ['开庭', '开庭'], ['庭审', '开庭'], ['传票', '开庭'],
   ['保全到期', '财产保全到期'], ['保全期限', '财产保全到期'], ['财产保全', '财产保全到期'],
@@ -434,7 +434,7 @@ function parseReminderDate(raw) {
   return null
 }
 
-/** 时间词命中 → HH:MM（上下午/凌晨换算与「半」=30 分沿element-templates母本）；无效返回 null。 */
+/** 时间词命中 → HH:MM（上下午/凌晨换算与「半」=30 分）；无效返回 null。 */
 function reminderTimeOf(match) {
   let hour = Number(match[2])
   if (!Number.isFinite(hour)) return null
@@ -1176,7 +1176,7 @@ export function mountBoardFace(ctx, config, deps = {}) {
     const week=db.prepare("SELECT id,title,due_date date,case_id caseId FROM schedule_event WHERE kind='deadline' AND status='queued' AND due_date>=? AND due_date<=?"+scope+" ORDER BY due_date,id").all(today,end,allowed)
     return{ok:true,as_of:today,deadlines:Object.fromEntries(Object.entries(deadlineCounts).map(([key,value])=>[key,Number(value||0)])),hearing:{total:db.prepare("SELECT count(*) n FROM schedule_event WHERE kind='hearing'"+scope).get(allowed).n,near7:next(7).length,near14:next(14)},week,excludedLegacyScheduleDates:count("SELECT count(*) n FROM schedule_event WHERE kind='event'"),boundary:'期限仅计已登记或复核的期限；未分类历史日程不自动认定为法律期限。近期开庭按当前时刻至未来7/14天，状态须为计划中或已确认。'}
   })
-  // P08-W02（A0423）：应用内摘要（母本口径=doc-worker reminderCenter.shared.js
+  // P08-W02（A0423）：应用内摘要（同源口径 reminderCenter 语义
   // buildReminderStatusPayload：unviewedCount=未查看投递行数 queued+sent 不去重
   // （托盘「N 条未查看」口径）；deadlines=按期限去重的摘要，每期限 count=其未查看
   // 投递数）。只读面：不写任何已读账（看概览不批量已读，K0121）。

@@ -2272,16 +2272,16 @@ section('P12-W24','viz 四模板、场景检索与逐字比对',async()=>{
     }
     assert.ok(alternatives.some(row=>row.form==='hbar'))
     const chartSpec=JSON.parse(readFileSync(join(skills,'viz-legal-chart-master/examples/hbar-causes.json'),'utf8'))
-    const {runId}=await rig.api('/viz/start',{threadId,chartSpec,confirmed:true})
+    const {runId}=await rig.api('/viz-run/start',{threadId,chartSpec,confirmed:true})
     let result
     for(let i=0;i<450;i++){
-      result=await rig.api('/viz/status?threadId='+threadId+'&runId='+runId)
+      result=await rig.api('/viz-run/status?threadId='+threadId+'&runId='+runId)
       if(result.status!=='running')break
       await sleep(100)
     }
     assert.equal(result.status,'done',JSON.stringify(result))
     assert.deepEqual(result.guards.problems,[])
-    const generated=await rig.api('/viz/artifact?encoding=base64&threadId='+threadId+'&runId='+runId+'&name=chart.svg')
+    const generated=await rig.api('/viz-run/artifact?encoding=base64&threadId='+threadId+'&runId='+runId+'&name=chart.svg')
     assert.match(Buffer.from(generated.contentBase64,'base64').toString(),/<svg/)
     const ready=(await chart('library',{ready:true,form:'bar'})).results
     assert.ok(ready.length&&ready.every(r=>r.status==='ready'&&r.form==='bar'))
@@ -6809,7 +6809,7 @@ section('P12-W13', '收件箱与批量入卷（邮件四源＋观察目录＋多
   const { fileURLToPath } = await import('node:url')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-  const imapPy = join(repo, 'plugins/dsh-engine/workspace/upstream/notice-rules/imap.py')
+  const imapPy = join(repo, 'plugins/dsh-engine/workspace/upstream/workspace-oa-ref/imap.py')
   const rig = await absorbRig({ prefix: 'p12w13-', plugins: ['cases', 'docs', 'workspace'] })
   const box = mkdtempSync(join(rig.root, 'inbox-'))
   let inbox
@@ -11721,7 +11721,7 @@ section('P12-W06', '本机方法蒸馏草稿、能力运行遥测（method_runs�
     parseSkillDistillCandidate,
     scanDistilledCandidate,
     buildRedactedProjection,
-  } = await import('../plugins/dsh-engine/skills/upstream/stale-case-rules/distill-checks.js')
+  } = await import('../plugins/dsh-engine/skills/upstream/distill-checks/distill-checks.js')
   const { createDistillDraftsService } = await import('../plugins/dsh-engine/skills/distill-drafts.js')
   const { createRunsService } = await import('../plugins/dsh-engine/skills/runs.js')
   const { DISTILL_SCOPE_MAP, validateDistillSchema, queueStaleCheck, overlapHint } = await import('../plugins/dsh-engine/skills/assets.js')
@@ -11742,7 +11742,7 @@ section('P12-W06', '本机方法蒸馏草稿、能力运行遥测（method_runs�
     assert.equal(runsHttp.ok, true)
     for (const src of [
       'plugins/dsh-engine/skills/distill-drafts.js',
-      'plugins/dsh-engine/skills/upstream/stale-case-rules/distill-checks.js',
+      'plugins/dsh-engine/skills/upstream/distill-checks/distill-checks.js',
       'plugins/dsh-engine/skills/runs.js',
     ]) {
       const rawCode = readFileSync(join(rig.repo, src), 'utf8')

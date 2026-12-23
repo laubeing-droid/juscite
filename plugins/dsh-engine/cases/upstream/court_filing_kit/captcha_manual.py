@@ -23,10 +23,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from court_filing_cli.captcha_recognizer import CaptchaRecognizer, DdddocrRecognizer
-from court_filing_cli.progress import emit
+from court_filing_kit.captcha_recognizer import CaptchaRecognizer, DdddocrRecognizer
+from court_filing_kit.progress import emit
 
-logger = logging.getLogger("court_filing_cli.captcha_manual")
+logger = logging.getLogger("court_filing_kit.captcha_manual")
 
 _CAPTCHA_PENDING = "captcha_pending.json"
 _CAPTCHA_ANSWER = "captcha_answer.json"

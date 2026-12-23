@@ -20,8 +20,8 @@ PACK_KEYS = {
     "$schema", "id", "title", "description", "publisher", "license", "version",
     "practice", "jurisdiction", "source", "workflows", "required_connectors",
 }
-# workflow-schema refuses to import a catalog that is missing any of these defaults
-# (DEFAULT_WORKFLOWS in workflow-schema's backend/src/lib/workflowCatalogSource.ts).
+# Juscite refuses to import a catalog that is missing any of these defaults
+# (DEFAULT_WORKFLOWS in Juscite's backend/src/lib/workflowCatalogSource.ts).
 REQUIRED_SYSTEM_WORKFLOWS = {
     "assistant-workflows/proofread",
     "assistant-workflows/compare-documents",
@@ -80,7 +80,7 @@ frontmatter_pattern = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 
 for required in sorted(REQUIRED_SYSTEM_WORKFLOWS):
     if not (ROOT / required / "SKILL.md").is_file():
-        errors.append(f"{required}: required by workflow-schema and must not be removed")
+        errors.append(f"{required}: required by Juscite and must not be removed")
 
 for file in skill_files:
     text = file.read_text()
@@ -144,7 +144,7 @@ for file in skill_files:
         file.parent.relative_to(ROOT).as_posix() in REQUIRED_SYSTEM_WORKFLOWS
         and metadata.get("mike-availability") != "system"
     ):
-        errors.append(f"{file}: workflows required by workflow-schema must use mike-availability system")
+        errors.append(f"{file}: workflows required by Juscite must use mike-availability system")
 
     if file.parent.parent.name.endswith("-pack") and metadata.get("mike-availability") != "add-on":
         errors.append(f"{file}: workflows inside packs must use mike-availability add-on")

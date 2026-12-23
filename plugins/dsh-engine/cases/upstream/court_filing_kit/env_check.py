@@ -1,8 +1,8 @@
 """在线立案运行环境体检 —— 输出组件清单(供 CaseWorkspace 渲染 / 命令行直接看)。
 
 用法:
-    python -m court_filing_cli.env_check          # 人类可读表格
-    python -m court_filing_cli.env_check --json    # 机器可读 JSON(CaseWorkspace 用)
+    python -m court_filing_kit.env_check          # 人类可读表格
+    python -m court_filing_kit.env_check --json    # 机器可读 JSON(CaseWorkspace 用)
 
 设计:只用标准库做顶层 import;第三方依赖一律在函数内 try 进口,缺了也不崩,
 体检本身永远能跑出报告(缺哪个就标 ❌)。
@@ -27,13 +27,13 @@ _PACKAGES = [
     ("cv2", "opencv-python"),
 ]
 
-# court_filing_cli 真正会 import 的内部模块(缺依赖时这些会失败)。
+# court_filing_kit 真正会 import 的内部模块(缺依赖时这些会失败)。
 _CLI_MODULES = [
-    "court_filing_cli.cli",
-    "court_filing_cli.runner",
-    "court_filing_cli.browser",
-    "court_filing_cli.captcha_recognizer",
-    "court_filing_cli.sites.court_zxfw",
+    "court_filing_kit.cli",
+    "court_filing_kit.runner",
+    "court_filing_kit.browser",
+    "court_filing_kit.captcha_recognizer",
+    "court_filing_kit.sites.court_zxfw",
 ]
 
 
@@ -99,7 +99,7 @@ def collect() -> dict:
     if not chr_ok:
         missing.append("chromium")
 
-    # court_filing_cli 全部模块可 import
+    # court_filing_kit 全部模块可 import
     cli_ok = True
     cli_note = "全部模块 import"
     for m in _CLI_MODULES:
@@ -109,7 +109,7 @@ def collect() -> dict:
             cli_ok = False
             cli_note = f"{m} 失败: {e}"
             break
-    components.append({"name": "court_filing_cli", "id": "cli", "version": cli_note, "ok": cli_ok})
+    components.append({"name": "court_filing_kit", "id": "cli", "version": cli_note, "ok": cli_ok})
     if not cli_ok:
         missing.append("cli")
 

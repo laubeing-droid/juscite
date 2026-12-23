@@ -1,5 +1,5 @@
 /**
- * [juscite] 来源：juscite-doc-worker-261205-v1.3.7（无许可文件，未授予复制权——自有授权范围内使用）
+ * [juscite] 来源：juscite-internal-memory-ref（无许可文件，未授予复制权——自有授权范围内使用）
  * 原文件：runtime/src/memory/memory-policy.ts（原文复制）；P15-W01 改动：仅加本来源声明头，
  * 敏感内容检查语义不变（保原三态：显式确认、敏感/凭据拒写、0.8 仅政策阈值）。
  *

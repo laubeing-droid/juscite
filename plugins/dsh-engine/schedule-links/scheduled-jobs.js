@@ -35,7 +35,7 @@ import { Cron } from './vendor/@deepseek-ai/dsh-util-time/lib/index.js'
 
 /** 母本 schedule-runtime-helpers.ts:73 的 30 秒 ticker 周期。 */
 export const SCHEDULER_INTERVAL_MS = 30_000
-/** P10-W05 (A1114): doc-bridge AutomationScheduler 24 小时补跑窗（超过则 once=expired / 周期=skipped）。 */
+/** P10-W05 (A1114): AutomationScheduler 24 小时补跑窗（超过则 once=expired / 周期=skipped）。 */
 export const AUTOMATION_CATCH_UP_WINDOW_MS = 24 * 60 * 60 * 1000
 /** 母本 schedule-runtime-helpers.ts:75 的 30 分钟回合超时。 */
 export const TASK_RESPONSE_TIMEOUT_MS = 30 * 60_000
@@ -380,7 +380,7 @@ export function createScheduledJobsService({ db, clock, transport }) {
   }
 
   /**
-   * P10-W05 (A1114): adapted from doc-bridge AutomationScheduler#processDueAutomation (AGPL-3.0).
+   * P10-W05 (A1114): adapted from upstream AutomationScheduler#processDueAutomation (AGPL-3.0).
    * - Overdue > 24h: once -> 'expired' (enabled=0), periodic -> 'skipped' (advance cursor, no catch-up flood).
    * - Overdue within 24h: coalesce missed occurrences to latest one and record `coalescedMissedCount`.
    * - Reuses existing 30s ticker & claimOccurrence (no second timer).

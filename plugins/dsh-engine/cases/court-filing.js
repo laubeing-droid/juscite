@@ -1,7 +1,7 @@
 /**
  * 人民法院在线服务（一张网）在线立案任务层（P 侧封装 court_filing_cli）。
  *
- * 来源仓库：case-ref（standalone/court_filing_cli/，PolyForm Noncommercial License 1.0.0；见 upstream/court-filing-kit/LICENSE.txt，禁止改标为 MIT）
+ * 来源仓库：case-ref（standalone/court_filing_cli/，PolyForm Noncommercial License 1.0.0；见 upstream/court_filing_kit/LICENSE.txt，禁止改标为 MIT）
  *
  * 固定适配（P11-W55 / A0422）：
  *   - 凭据仅经 stdin JSON 注入子进程（绝不入 argv / JSONL / 任务快照 / 诊断文件）
@@ -19,7 +19,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { defineTool as defaultDefineTool } from '@deepseek-ai/dsh-tools'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_CLI = join(HERE, 'upstream', 'court_filing_cli', 'cli.py')
+const DEFAULT_CLI = join(HERE, 'upstream', 'court_filing_kit', 'cli.py')
 
 function accountHashOf(account) {
   return createHash('sha256').update(String(account ?? '')).digest('hex').slice(0, 16)
@@ -582,13 +582,13 @@ export function createCourtFilingEnvService({
       if (existsSync(venvPython)) {
         const pw = spawnSync(venvPython, ['-c', 'import playwright;print(playwright.__file__)'], { windowsHide: true, encoding: 'utf8', timeout: 8000 })
         results.push({ key: 'playwright', label: 'playwright 依赖', status: pw.status === 0 ? 'ok' : 'missing', detail: (pw.stdout || pw.stderr || '未安装 playwright').trim().slice(0, 120) })
-        const core = spawnSync(venvPython, ['-c', "import importlib;importlib.import_module('court_filing_cli.env_check')"], { cwd: upstreamDir, windowsHide: true, encoding: 'utf8', timeout: 8000 })
-        results.push({ key: 'core_import', label: 'CLI 核心模块 import', status: core.status === 0 ? 'ok' : 'failed', detail: (core.status === 0 ? 'court_filing_cli.env_check 可 import' : (core.stderr || 'import 失败')).trim().slice(0, 120) })
+        const core = spawnSync(venvPython, ['-c', "import importlib;importlib.import_module('court_filing_kit.env_check')"], { cwd: upstreamDir, windowsHide: true, encoding: 'utf8', timeout: 8000 })
+        results.push({ key: 'core_import', label: 'CLI 核心模块 import', status: core.status === 0 ? 'ok' : 'failed', detail: (core.status === 0 ? 'court_filing_kit.env_check 可 import' : (core.stderr || 'import 失败')).trim().slice(0, 120) })
         const chr = spawnSync(venvPython, ['-c', 'import os;from playwright.sync_api import sync_playwright;p=sync_playwright().start();exe=p.chromium.executable_path;p.stop();assert exe and os.path.exists(exe);print(exe)'], { windowsHide: true, encoding: 'utf8', timeout: 10000 })
         results.push({ key: 'chromium', label: 'Chromium 内核', status: chr.status === 0 ? 'ok' : 'missing', detail: (chr.stdout || chr.stderr || '未安装 Chromium').trim().slice(0, 120) })
         const bp = spawnSync(venvPython, ['-c', 'from playwright.sync_api import sync_playwright;p=sync_playwright().start();b=p.chromium.launch(headless=True);page=b.new_page();page.goto("about:blank");b.close();p.stop();print("ok")'], { windowsHide: true, encoding: 'utf8', timeout: 10000 })
         results.push({ key: 'blank_page', label: '本地空白页启动（10s）', status: bp.status === 0 ? 'ok' : 'failed', detail: bp.error?.code === 'ETIMEDOUT' ? 'blank_page 10 秒超时' : (bp.stdout || bp.stderr || '启动失败').trim().slice(0, 120) })
-        const cm = spawnSync(venvPython, ['-c', "import importlib;importlib.import_module('court_filing_cli.captcha_manual')"], { cwd: upstreamDir, windowsHide: true, encoding: 'utf8', timeout: 8000 })
+        const cm = spawnSync(venvPython, ['-c', "import importlib;importlib.import_module('court_filing_kit.captcha_manual')"], { cwd: upstreamDir, windowsHide: true, encoding: 'utf8', timeout: 8000 })
         results.push({ key: 'captcha_manual', label: '人工验证码路径', status: cm.status === 0 ? 'ok' : 'missing', detail: (cm.status === 0 ? 'captcha_manual 可 import' : (cm.stderr || '缺失')).trim().slice(0, 120) })
       } else {
         for (const [k, l] of [['playwright', 'playwright 依赖'], ['chromium', 'Chromium 内核'], ['core_import', 'CLI 核心模块 import'], ['blank_page', '本地空白页启动（10s）'], ['captcha_manual', '人工验证码路径']]) {
