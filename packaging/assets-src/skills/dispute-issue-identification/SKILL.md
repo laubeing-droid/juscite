@@ -6,7 +6,7 @@ description: |
   能够排除无争议事项，能够有效围绕当事人争议的事实、证据和法律适用等焦点问题进行后续分析。
   通过事实调查、证据审查等梳理再次确定争议焦点，可更加深入和靠近争议焦点的本质，将案件剖析的更加充分和透彻。
 ---
-> **Juscite 适配说明（P07-W04）**：本篇为 cn-doc 方法资产原样复制；输出的焦点清单写入
+> **Juscite 适配说明（P07-W04）**：本篇为 cn-legal 方法资产原样复制；输出的焦点清单写入
 > 现案件争点主档（cases facts 路由 /facts/trial/issues），level/kind 映射为
 > core｜secondary｜background 与 fact｜legal｜mixed；仅一方材料不得标无争议；
 > issueID（I001…）与证明目的 ID 分开，两套编号互不覆盖。

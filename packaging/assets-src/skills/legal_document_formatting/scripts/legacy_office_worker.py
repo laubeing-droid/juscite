@@ -6,14 +6,14 @@ private temporary directory so a stale output file can never be mistaken for a
 successful conversion. Only exhausted local conversion may enable fallback.
 
 来源登记（P01-W11；细目见本目录 SOURCE.md 与 plugins/dsh-engine/PROVENANCE.md）：
-来源仓库 juscite-doc-heuristics-261205-v0.3.24（无许可文件=未授予复制权）；原文件
+来源仓库 juscite-办案辅助-261205-v0.3.24（无许可文件=未授予复制权）；原文件
 source/out/main/index.js（LibreOffice 候选枚举与 --version 探测段
-:25122-25345）。本文件改动 = candidates()：就地并入doc-heuristics候选枚举算法
+:25122-25345）。本文件改动 = candidates()：就地并入办案辅助候选枚举算法
 （注册表 App Paths / LibreOffice UNO InstallPath + ProgramFiles 环境目录 +
 PATH where/which + C..Z 盘 LibreOffice* 安装目录扫描，darwin/linux 同款）
 并逐候选真实执行 `--version`，记录版本串与耗时；探超时（10 秒）与探测未
 成功一律 available_unverified，不凭路径含 LibreOffice 称兼容（记录卡 A0597
-纠偏，覆盖doc-heuristics pathLooksLikeLibreOffice 兜底）；--version 自称 OpenOffice
+纠偏，覆盖办案辅助 pathLooksLikeLibreOffice 兜底）；--version 自称 OpenOffice
 的具名 incompatible。返回值改为 str 子类列表（路径本体继续可当 argv 用），
 emit/cmd_convert/main 的既有 convert 行为零改动；main 仅追加只读
 `candidates` 子命令（libreoffice 状态路由透传用），convert 子命令原样。
@@ -39,7 +39,7 @@ WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MARKER = "JUSCITE_DOCUMENT_UNSUPPORTED"
 TARGET_EXTENSIONS = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx"}
 
-# doc-heuristics同款探测预算：辅助 probe 命令（reg/where/which）3 秒；--version 10 秒。
+# 办案辅助同款探测预算：辅助 probe 命令（reg/where/which）3 秒；--version 10 秒。
 PROBE_COMMAND_TIMEOUT_SECONDS = 3
 VERSION_TIMEOUT_SECONDS = 10
 
@@ -79,7 +79,7 @@ def _is_windows() -> bool:
 
 
 def _join_path(*parts: str) -> str:
-    """doc-heuristics joinPath 同款：首段去尾分隔符，其余去两端，按平台分隔符拼接。"""
+    """办案辅助 joinPath 同款：首段去尾分隔符，其余去两端，按平台分隔符拼接。"""
     separator = "\\" if _is_windows() else "/"
     pieces = []
     for index, part in enumerate(parts):
@@ -91,13 +91,13 @@ def _join_path(*parts: str) -> str:
 
 
 def _parent_dir(path: str) -> str:
-    """doc-heuristics parentDir 同款：去尾分隔符后剥掉最后一段。"""
+    """办案辅助 parentDir 同款：去尾分隔符后剥掉最后一段。"""
     trimmed = re.sub(r"[\\/]+$", "", path)
     return re.sub(r"[\\/][^\\/]+$", "", trimmed)
 
 
 def _probe_stdout(command: list[str]) -> str:
-    """doc-heuristics runProbe 同款：失败/超时一律空串，不抛。"""
+    """办案辅助 runProbe 同款：失败/超时一律空串，不抛。"""
     try:
         completed = subprocess.run(
             command,
@@ -241,7 +241,7 @@ def _collect_from_mac_app_dirs() -> list[tuple[str, str]]:
 
 
 def _collect_candidates() -> list[tuple[str, str]]:
-    """doc-heuristics collectCandidates 同款：平台分派 + 大小写不敏感去重（Windows）。"""
+    """办案辅助 collectCandidates 同款：平台分派 + 大小写不敏感去重（Windows）。"""
     if _is_windows():
         raw = _collect_from_registry() + _collect_from_env() + _collect_from_path() + _collect_from_drive_scan()
     elif sys.platform == "darwin":
@@ -275,7 +275,7 @@ def _classify_version_output(stdout: str) -> tuple[str, str]:
 
 
 def candidates() -> list[Candidate]:
-    """枚举并逐候选探测本机 LibreOffice（doc-heuristics算法 + A0597 分态口径）。
+    """枚举并逐候选探测本机 LibreOffice（办案辅助算法 + A0597 分态口径）。
 
     注册表/PATH/环境目录/全盘扫描（及 JUSCITE_SOFFICE 显式覆盖，保留既有
     逃生口）全部进入候选；对真实存在的候选逐一执行 `--version`：

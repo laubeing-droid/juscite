@@ -47,7 +47,7 @@ description: Juscite 的 Word/DOCX、PDF 与 Excel/XLSX 确定性执行技能。
 }
 ```
 
-`outputPath` 的相对路径以当前线程工作区为基准。可选 profile 为 `legal-default`、`academic`、`litigation`、`legal-opinion`、`case-ref-filing`、`doc-bridge-report`。只有修改既有文件或高级操作才使用 `args`。
+`outputPath` 的相对路径以当前线程工作区为基准。可选 profile 为 `legal-default`、`academic`、`litigation`、`legal-opinion`、`court-filing`、`research-report`。只有修改既有文件或高级操作才使用 `args`。
 
 ### 多级编号与签名分页（合同/协议类文稿）
 
@@ -152,7 +152,7 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 
 ## 通用 DOCX
 
-`kind:"docx"` 支持 `inspect`、`normalize`、`page`、`from-markdown`、`replace`、`template-fill`、`legal-opinion`、`case-ref-filing`、`format-audit`、`format-normalize`、`word-to-markdown`。
+`kind:"docx"` 支持 `inspect`、`normalize`、`page`、`from-markdown`、`replace`、`template-fill`、`legal-opinion`、`court-filing`、`format-audit`、`format-normalize`、`word-to-markdown`。
 
 ### 模板填充（`template-fill`）
 
@@ -180,19 +180,19 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 
 素材 JSON 固定九节（一、声明与依据 … 九、保留事项）按序出稿；缺节具名报告；中文标点归一只作用模型叙述，引用 URL/案号/小数/英文合同标识保持原字面；事实/分析条目全量保留不截断。返回的 `quality` 是结构/格式质量分（节序/标点/签发栏检查），**不得向用户显示为「法律结论已核验」**——事实、法源与法律正确性仍需律师核验。
 
-### 法院排版（`case-ref-filing`）
+### 法院排版（`court-filing`）
 
 ```json
-{ "kind": "docx", "operation": "case-ref-filing",
+{ "kind": "docx", "operation": "court-filing",
   "args": ["--input", "文书.md", "--output", "文书.docx",
            "--law-firm", "律师事务所名", "--case-name", "案名", "--case-no", "案号"] }
 ```
 
 仅用户明确选择该版式时使用（仅明示叠加，不宣称所有法院统一强制格式）。页眉只由可信署名数据组装；页脚「第 PAGE 页 / 共 NUMPAGES 页」为真实域，打开时刷新；只导出新文稿/派生稿，绝不重排覆盖原件 DOCX。方正小标宋简体/仿宋_GB2312 未安装时由查看器以替代字体显示，如实说明替代，不假称小标宋可用。
 
-### 类案检索报告 DOCX（`doc-bridge-report` profile）
+### 类案检索报告 DOCX（`research-report` profile）
 
-仅用户明确要求 DOCX 时用 `from-markdown` + `"profile": "doc-bridge-report"`（版式 reference 见 legal_research 技能 `references/doc-bridge/`）；未请求 DOCX 不主动制造产物。原文摘引用 `>` 段（楷体缩进样式）、缺口栏目保留并写明缺口、案例编号与分析一致、链接保持可点。
+仅用户明确要求 DOCX 时用 `from-markdown` + `"profile": "research-report"`（版式 reference 见 legal_research 技能 `references/research-tools/`）；未请求 DOCX 不主动制造产物。原文摘引用 `>` 段（楷体缩进样式）、缺口栏目保留并写明缺口、案例编号与分析一致、链接保持可点。
 
 ### 格式检查与归一副本（`format-audit` / `format-normalize`）
 
@@ -223,7 +223,7 @@ worker 会优先使用可用的 LibreOffice/soffice headless 转为 `.docx/.xlsx
 
 ## PPTX 方法
 
-> P09-W05（A0945）：以下方法参照 cn-doc 的 pptx 指南要点改写为本机流程（该指南专有许可，未复制其原文）；当前由现 Office worker、open-kimi-ppt 与 OnlyOffice 承担读写与创建，不另装 markitdown/pptxgenjs 工具链。
+> P09-W05（A0945）：以下方法参照 cn-legal 的 pptx 指南要点改写为本机流程（该指南专有许可，未复制其原文）；当前由现 Office worker、open-kimi-ppt 与 OnlyOffice 承担读写与创建，不另装 markitdown/pptxgenjs 工具链。
 
 ### 何时走哪条路
 

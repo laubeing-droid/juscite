@@ -66,6 +66,6 @@
   },
   "additionalProperties": false,
   "x-mbid": "zjqd",
-  "x-source": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\element-templateselement-templatesHybridSystem\\20261206_克隆\\element-templatesHybridSystem\\backend\\apps\\documents\\docx_templates\\2-案件材料\\4-通用材料\\2-证据清单\\2-证据清单.docx",
+  "x-source": "bundled-template",
   "x-input-rule": "未知不默认值；授权逐代理人逐权项确认；原许昌版式限原收件人，异地只作明确适配的草稿。"
 }

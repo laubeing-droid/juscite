@@ -2,7 +2,7 @@
 name: case-dossier-corpus-authoring
 description: "Use when generating a fictitious case dossier corpus."
 version: 1.0.0
-author: agentor-ref + Hermes curator
+author: Case Orchestrator + Hermes curator
 license: MIT
 platforms: [linux, macos, windows]
 metadata:

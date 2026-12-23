@@ -1249,7 +1249,7 @@ def preview_png(path, page):
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
-# P01-W04/A0654：从 element-templatesHybridSystem attachment_thumbnail_service.py 移植
+# P01-W04/A0654：从 litigation-ref attachment_thumbnail_service.py 移植
 # clamp_width / thumbnail_cache_key / build_attachment_thumbnail / _fit_size 语义
 # （MIT，见 PROVENANCE.md P01-W04 节）；PDF 用随包 pypdfium2 渲染目标页、位图取首帧，
 # 等比缩放到目标宽度并按像素预算限高（超长图不拉伸），坏/空/加密具名不可预览，
@@ -2080,8 +2080,8 @@ def cmd_outline(args: argparse.Namespace) -> None:
               "code": "PDF_OUTLINE_FAILED", "error": str(exc)}, 1)
 
 
-# P12-W09（A0086）：element-templates services/archive（MIT）只读衍生子命令：supervision_scan / a4_scale / combine。
-# 来源：element-templatesHybridSystem backend/apps/contracts/services/archive/{supervision_card_extractor.py,generation/pdf_utils.py}。
+# P12-W09（A0086）：诉讼参考 services/archive（MIT）只读衍生子命令：supervision_scan / a4_scale / combine。
+# 来源：litigation-ref backend/apps/contracts/services/archive/{supervision_card_extractor.py,generation/pdf_utils.py}。
 # 全部只读源 PDF，输出独立衍生件；缺 pypdf 时 emit 具名错误（pypdf_unavailable），绝不假成功。
 A4_W, A4_H = 595.0, 842.0
 A4_TOLERANCE = 1.0
@@ -2089,7 +2089,7 @@ DEFAULT_SUPERVISION_KEYWORDS = "监督卡,服务质量,办案质量,服务质量
 
 
 def is_a4_size(width: float, height: float) -> bool:
-    """判断页面是否为 A4 尺寸（含横竖两朝向，复用自element-templates pdf_utils.is_a4_size）。"""
+    """判断页面是否为 A4 尺寸（含横竖两朝向，复用自诉讼参考 pdf_utils.is_a4_size）。"""
     return (
         (abs(width - A4_W) < A4_TOLERANCE and abs(height - A4_H) < A4_TOLERANCE)
         or (abs(width - A4_H) < A4_TOLERANCE and abs(height - A4_W) < A4_TOLERANCE)

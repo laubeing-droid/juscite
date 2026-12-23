@@ -1,4 +1,4 @@
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆，两件合并为一份参考文件（P08-W06/A0333 复制适配）：
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆，两件合并为一份参考文件（P08-W06/A0333 复制适配）：
      ①employment-legal/agents/leave-tracker.md（主体全文保留：真实排班/并行时钟/研究规则与"不自行调度"纪律）；
      ②employment-legal/skills/log-leave/SKILL.md（登记入口）。
      适配删除：log-leave wrapper 的 5 工作日 designation / 15 天 med cert / 75% exhaustion

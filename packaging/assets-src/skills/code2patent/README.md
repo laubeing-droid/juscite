@@ -113,21 +113,21 @@ AI：我会先读 PRD、README 和候选清单，再盘点自研代码与第三�
 
 ## 关于作者 / 咨询与交流
 
-viz-guide律师（微信 ywxlaw）
+Juscite Contributors
 
 如需就代码挖掘专利点、技术交底书、发明专利初稿、企业内部落地或商用授权进一步沟通，欢迎添加微信（请注明来意）。
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/cat-ref/legal-skills/main/wechat-qr.jpg" width="200" alt="微信二维码"/>
-  <p><em>微信：ywxlaw</em></p>
+  <img src="" width="200" alt="微信二维码"/>
+  <p><em>微信：juscite</em></p>
 </div>
 
 ## 关联项目
 
-本仓库是 [Legal Skills](https://github.com/cat-ref/legal-skills) 的子项目。如果需要合同、商标、专利、OPC、小微企业合规、文档处理等更多法律类开源 Skill，可以关注主仓库。
+本仓库是 [Legal Skills](https://juscite.local/skills) 的子项目。如果需要合同、商标、专利、OPC、小微企业合规、文档处理等更多法律类开源 Skill，可以关注主仓库。
 
 相关项目：
 
-- [patent-analysis](https://github.com/cat-ref/legal-skills/tree/main/skills/patent-analysis)：专利文件分析、侵权比对、FTO 和规避设计
-- [contract-copilot](https://github.com/cat-ref/legal-skills/tree/main/skills/contract-copilot)：合同审查、起草和 Word 修订批注
-- [opc-legal-counsel](https://github.com/cat-ref/legal-skills/tree/main/skills/opc-legal-counsel)：一人公司、AI 创业团队和小微企业法律顾问
+- [patent-analysis](https://juscite.local/skills/tree/main/skills/patent-analysis)：专利文件分析、侵权比对、FTO 和规避设计
+- [contract-copilot](https://juscite.local/skills/tree/main/skills/contract-copilot)：合同审查、起草和 Word 修订批注
+- [opc-legal-counsel](https://juscite.local/skills/tree/main/skills/opc-legal-counsel)：一人公司、AI 创业团队和小微企业法律顾问

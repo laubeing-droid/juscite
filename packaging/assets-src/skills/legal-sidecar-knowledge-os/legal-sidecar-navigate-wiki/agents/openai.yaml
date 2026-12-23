@@ -1,4 +1,0 @@
-interface:
-  display_name: "legal-sidecar Wiki Navigator"
-  short_description: "Navigate derived Living Wiki pages safely"
-  default_prompt: "Use $legal-sidecar-navigate-wiki to navigate the derived Living Wiki for this task."

@@ -1,4 +1,4 @@
-<!-- 来源：juscite-doc-worker-261205-v1.3.7（NONE / 无许可文件，按业主 2026-12-08 / #60 拍板登记，不得改标 MIT）
+<!-- 来源：juscite-doc-practice-261205-v1.3.7（NONE / 无许可文件，按业主 2026-12-08 / #60 拍板登记，不得改标 MIT）
      原路径：source/out-tests/main/services/ai-assistant/legalPersonaPrompt.shared.js
      适配：已删除来源产品名、许可声明与固定路由耦合；仅保留法律场景人格、输出层次与谨慎措辞。 -->
 

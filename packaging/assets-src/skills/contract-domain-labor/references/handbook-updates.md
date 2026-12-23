@@ -9,7 +9,7 @@ user-invocable: false
 ---
 
 > **P04-W13 Juscite 适配注记（A0331）**
-> - 来源：`diligence`（commit `4a6c651889c9`，**Apache-2.0**）`employment-legal/skills/handbook-updates/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
+> - 来源：`legal-work-methods`（commit `4a6c651889c9`，**Apache-2.0**）`employment-legal/skills/handbook-updates/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
 > - **适配规则**：
 >   1. **复用差异底稿不另写 diff 引擎**：原件比较直接复用 `P03-W02` 比较子集或律师已定位变更与 `A0330` 版本化政策原件，不在本方法内另建 diff 引擎。
 >   2. **四查全量可定位**：按「变更 diff → 交叉引用（含旧版/新版串号引用检出）→ 地区补充影响 → 承诺检查」四类逐项列出，每项带可定位章节/段落锚，成套产物均对齐同一输入版本（revision）。
@@ -20,7 +20,7 @@ user-invocable: false
 
 ## Matter context
 
-**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/employment-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/diligence/employment-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
+**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/employment-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/legal-work-methods/employment-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
 
 ---
 
@@ -30,7 +30,7 @@ Handbook changes have ripple effects. Change the PTO policy and you've affected 
 
 ## Load context
 
-`~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → handbook location, state supplements list, update cadence.
+`~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → handbook location, state supplements list, update cadence.
 
 ## Workflow
 
@@ -61,7 +61,7 @@ Each cross-reference: does it still make sense after the change? Flag any that b
 
 ### Step 4: State supplement impact
 
-For each state supplement in `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md`:
+For each state supplement in `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md`:
 
 - Does this supplement modify the section being changed?
 - Does the change make the supplement obsolete, wrong, or incomplete?

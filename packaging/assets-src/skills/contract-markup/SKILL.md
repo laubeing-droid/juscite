@@ -4,7 +4,7 @@ description: "Mark up a copy of an uploaded contract with tracked changes and co
 license: "Apache-2.0"
 metadata:
   version: "1.0.0"
-  author: "workflow-schema"
+  author: "enterprise-wf"
   language: "English"
   mike-display-name: "Contract Markup"
   mike-type: "assistant"

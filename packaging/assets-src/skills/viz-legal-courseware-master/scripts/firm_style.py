@@ -20,7 +20,7 @@ import sys
 import paths  # noqa: F401
 from template_read import contrast, hls, luminance
 
-SCHEMA = "viz-viz/firm-style@1"
+SCHEMA = "viz-charts/firm-style@1"
 HEX = re.compile(r"#[0-9A-F]{6}")
 MIN_TEXT = 4.5
 

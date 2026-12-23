@@ -1,8 +1,8 @@
-# deck.json 格式（viz-viz/deck@2）
+# deck.json 格式（juscite-viz/deck@2）
 
 ```text
 {
-  "schema": "viz-viz/deck@2",          必填，固定（旧的 deck@1 读入时自动升级）
+  "schema": "juscite-viz/deck@2",          必填，固定（旧的 deck@1 读入时自动升级）
   "title":  "课件标题",                 导出文件名用它
   "style":  "奇川风" | "歸藏风" | "自定义",   整套一种（自定义来自名片目录的 style.json；旧的律所风格名读入时认作「自定义」）
   "frame":  { "mode": "full" } | { "mode": "reserve", "top", "right", "bottom", "left" }   可选：版面（预留位置）
@@ -136,7 +136,7 @@ schema 不对；style 不是奇川风 / 歸藏风 / 自定义（写「自定义�
 空页（还没选场景）；空卡片；字在 16px 下仍放不下；金句没写出处；法条没写法律名称或原文；裁判要旨没写出处；案例没写案号；
 名片里没有 Logo / 介绍 / 联系方式却用了对应的卡；大数字的 `from` 推不出它；V6 守卫没过；V1–V5 的图风格不符或缩到字看不清。
 
-## 律所风格文件（style.json，viz-viz/firm-style@1）
+## 律所风格文件（style.json，viz-charts/firm-style@1）
 
 由 `firm_style.py make` 从模板读取结果生成，放在律所名片目录。字段：`name`、`base`（奇川风 / 歸藏风：图表的灰阶梯与几何按它）、
 `colors`（accent 主色、accent_dark、paper、ink 正文、ink2 次要字、note、title 标题色、card 卡片、outline 描边、cover_bg / cover_ink /

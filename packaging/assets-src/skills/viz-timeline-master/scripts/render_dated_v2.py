@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Dated point-timeline — DATE-PROPORTIONAL. v1's renderer, plus two additions.
 
-This file starts as a byte copy of viz-litigation-visual-redraw/scripts/
+This file starts as a byte copy of viz-litigation-redraw/scripts/
 render_dated.py and changes only two things. Writing a dated renderer from
 scratch was tried once and silently dropped the honest ruler, the dotless
 markers and the 214px card, because the frozen spec already answered those
@@ -43,7 +43,7 @@ from datetime import date as _date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "viz-litigation-visual-redraw",
+                                "..", "..", "viz-litigation-redraw",
                                 "scripts"))
 from common import (C, FS, RADIUS, TITLE_FONT, esc, wrap, text_w,
                     svg_open, load_map, parse_date)

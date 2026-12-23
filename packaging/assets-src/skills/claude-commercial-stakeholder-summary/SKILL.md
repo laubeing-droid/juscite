@@ -8,7 +8,7 @@ description: >
   summary", or when a review is done and needs to go to someone outside legal.
 ---
 
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/stakeholder-summary/SKILL.md。
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/stakeholder-summary/SKILL.md。
      P02-W09 适配：仅改现本地上下文/工具调用绑定——Claude 插件配置路径改指当前律所上下文，
      tracker/渠道核销改走现 docs review-delivery 接口（确定性长度/收件人核销在 review-delivery.js）；
      长度阈值（Under 200 words / Slack 150）与收件人核销等独特子要求原样保留，方法全文未删改。

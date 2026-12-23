@@ -71,7 +71,7 @@ def arrow(draw, x1, y1, x2, y2, color=LINE, width=5):
 
 
 def main():
-    out = Path('/Users/legacy-e/.openclaw/workspace/output/data-compliance-workflow-simple.png')
+    out = Path('/Users/demo/.host-bridge/workspace/output/data-compliance-workflow-simple.png')
     out.parent.mkdir(parents=True, exist_ok=True)
 
     img = Image.new('RGB', (W, H), BG)

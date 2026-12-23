@@ -19,7 +19,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for _p in (HERE, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts")):
+for _p in (HERE, os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

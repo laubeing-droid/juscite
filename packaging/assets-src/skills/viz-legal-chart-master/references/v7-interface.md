@@ -46,7 +46,7 @@ V7 的页面是 16:9（1280 × 720）。一个 V6 模块可以占：
 
 ```json
 {
-  "schema": "viz-viz/module@1",
+  "schema": "viz-charts/module@1",
   "kind": "chart",
   "producer": {"skill": "V6 viz-legal-chart-master", "version": "0.8.0"},
   "chart": "hbar",

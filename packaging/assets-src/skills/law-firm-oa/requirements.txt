@@ -1,4 +1,4 @@
-# Pinned from element-templatesHybridSystem/backend/pyproject.toml (MIT + Additional Restrictions; see LICENSE.txt)
+# Pinned from litigation-ref/backend/pyproject.toml (MIT + Additional Restrictions; see LICENSE.txt)
 # Note: pyproject.toml pins httpx[http2]==0.28.1 and playwright==1.65.2; lxml is declared as >=6.1.1 (pinned here to 6.1.1).
 httpx[http2]==0.28.1
 lxml==6.1.1

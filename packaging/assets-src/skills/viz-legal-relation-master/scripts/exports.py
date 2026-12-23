@@ -18,7 +18,7 @@ _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _V1 = _os.path.normpath(_os.path.join(_HERE, "..", "vendor", "v1", "scripts"))
 if not _os.path.exists(_os.path.join(_V1, "export_pptx.py")):
     _V1 = _os.path.normpath(_os.path.join(
-        _HERE, "..", "..", "viz-litigation-visual-redraw", "scripts"))
+        _HERE, "..", "..", "viz-litigation-redraw", "scripts"))
 for _p in (_HERE, _V1):
     if _p not in sys.path:
         sys.path.insert(0, _p)

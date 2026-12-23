@@ -1,6 +1,6 @@
 {
-  "source_dir": "/Users/legacy-e/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/regulations-source",
-  "db_path": "/Users/legacy-e/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/local-regulations.sqlite3",
+  "source_dir": "/Users/demo/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/regulations-source",
+  "db_path": "/Users/demo/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/local-regulations.sqlite3",
   "generated_at": "2026-04-14T19:00:10",
   "totals": {
     "documents": 433,
@@ -16,5 +16,5 @@
     "national_law": 3,
     "other": 1
   },
-  "markdown_dir": "/Users/legacy-e/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/regulations-md"
+  "markdown_dir": "/Users/demo/Desktop/研发测试/data-compliance-review-law-update/projects/data-compliance-ai-project-kit/knowledge-base/regulations-md"
 }

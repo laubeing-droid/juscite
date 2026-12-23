@@ -77,6 +77,6 @@ python3 scripts/check_evals.py --self-test
 
 ## 作者
 
-viz-guide律师（微信 ywxlaw）
+Juscite Contributors
 
-关联项目：[Legal Skills](https://github.com/cat-ref/legal-skills)
+关联项目：[Legal Skills](https://juscite.local/skills)

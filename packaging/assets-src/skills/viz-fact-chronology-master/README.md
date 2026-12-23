@@ -50,4 +50,4 @@ viz-fact-chronology-master/
 
 ## 许可
 
-AGPL-3.0-only。作者：viz。页面里嵌入的字体 Noto Serif CJK SC、Inter 为 SIL Open Font License 1.1，许可原文见 `assets/FONTS-OFL.txt`（`web/fonts/OFL.txt` 为同一份）。
+AGPL-3.0-only。作者：Juscite Contributors。页面里嵌入的字体 Noto Serif CJK SC、Inter 为 SIL Open Font License 1.1，许可原文见 `assets/FONTS-OFL.txt`（`web/fonts/OFL.txt` 为同一份）。

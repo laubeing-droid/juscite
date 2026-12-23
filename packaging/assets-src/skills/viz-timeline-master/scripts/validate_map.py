@@ -297,7 +297,7 @@ def check(path):
         import sys as _tsys
         _here = _tos.path.dirname(_tos.path.abspath(__file__))
         for _pth in (_here, _tos.path.join(_here, "..", "..",
-                                           "viz-litigation-visual-redraw", "scripts")):
+                                           "viz-litigation-redraw", "scripts")):
             if _pth not in _tsys.path:
                 _tsys.path.insert(0, _pth)
         if True:

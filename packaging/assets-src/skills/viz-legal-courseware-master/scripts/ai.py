@@ -50,7 +50,7 @@ KINDS = {
     "deck": "按想法生成几页（大纲）",
 }
 TOOLS = {
-    "V1": "viz-litigation-visual-redraw（诉讼可视化重画）",
+    "V1": "viz-litigation-redraw（诉讼可视化重画）",
     "V2": "viz-timeline-master（时间轴大师）",
     "V3": "viz-legal-relation-master（法律关系图大师）",
     "V4": "viz-chronicle-master（大事记表大师，出 A4 简表 SVG）",

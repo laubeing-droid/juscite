@@ -6,7 +6,7 @@
 
 **时间轴大师，用数学，画准一张时间轴。**
 
-与第一个模块 [`viz-litigation-visual-redraw`（诉讼可视化重画）](../viz-litigation-visual-redraw/)
+与第一个模块 [`viz-litigation-redraw`（诉讼可视化重画）](../viz-litigation-redraw/)
 的分工：**重画是你先画一张、它升级审美；时间轴大师直接吃材料。**
 重画那一套的全部优势这里整套继承，几何、视觉、导出、纪律都是同一套，一个数都没
 重新拍过。
@@ -37,7 +37,7 @@
 工期顺延与停工 · 两方主张对读。凡是「什么时候发生了什么」，都是它的活。
 
 **不适合**：流程图与请求权路径 · 当事人关系图与股权控制关系 · 层级树 · A/B 对比表。
-这四类由 [`viz-litigation-visual-redraw`](../viz-litigation-visual-redraw/) 画，
+这四类由 [`viz-litigation-redraw`](../viz-litigation-redraw/) 画，
 它也负责把你已经有的一张图重画得更好看。柱状图、折线图、饼图这类数据图表两个模块
 都不做，那不是诉讼图。
 
@@ -73,13 +73,13 @@
 
 ```
 /plugin marketplace add MiaoQichuan/new-litigation-visualization
-/plugin install viz-viz@viz-viz
+/plugin install viz-charts@viz-charts
 ```
 
 装完在有 shell 权限的环境里跑一次环境自检：
 
 ```bash
-python3 ../viz-litigation-visual-redraw/scripts/doctor.py
+python3 ../viz-litigation-redraw/scripts/doctor.py
 ```
 
 ### 在 DeepSeek Harness 里用
@@ -95,7 +95,7 @@ DeepSeek Harness 直接挂目录（dsh 的技能发现是扁平的，指到装�
 skills:
   local:
     customSkillDirs:
-      - "./new-litigation-visualization/plugins/viz-viz/skills"
+      - "./new-litigation-visualization/plugins/viz-charts/skills"
 ```
 
 dsh 的技能发现优先级（先命中先生效）：项目 `.dsh` → 项目 `.agents` →
@@ -210,4 +210,4 @@ Python 3，零第三方依赖。全部脚本在 `scripts/`，全部守卫在 `te
 
 ## 许可
 
-AGPL-3.0（自套件 v3.0.0 起；此前版本为 MIT）。作者：viz 律师。
+AGPL-3.0（自套件 v3.0.0 起；此前版本为 MIT）。作者：Juscite Contributors 律师。

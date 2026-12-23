@@ -343,7 +343,7 @@ python citation/scripts/docx_parser.py <论文.docx> -o footnotes.json
 段落插入、表行插入、表行删除、段后距调整这四类「普通结构目标」不直接改 OOXML，
 走 docs 的结构提案服务（`structural-targets` → `structural-prepare` →
 `structural-apply` → `structural-decide`），底层是 structural-leaf.mjs 的 12 个
-原函数（照搬 redline，不要另写第二套 OOXML 布局代码）：
+原函数（照搬 citation-ref，不要另写第二套 OOXML 布局代码）：
 
 - 段落插入：`paragraphInsertionTargets` / `authorParagraphInsertionReview` /
   `resolveParagraphInsertionReview`

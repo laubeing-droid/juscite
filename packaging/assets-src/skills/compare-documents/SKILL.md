@@ -75,7 +75,7 @@ Do not invent facts, clauses, parties, dates, amounts, or obligations. If a topi
 ## P04-W09 / A0078 风险列、稳定 diff_id 与本仓真实工具映射
 
 - **真实工具替换**：原工作流名一律映射至本仓真实工具——`version_compare`（双版本原生修订红线）、`contract_compare`（逐段/逐字确定性比对，带稳定 `diff_id` 与 `source`）、`docx_read`（读取受控原件段落）、`xlsx from-json`（导出多文对照表 XLSX）。
-- **风险列与 Takeaways（doc-worker `aiRiskAnalyzer.js` 风险语义并入）**：
+- **风险列与 Takeaways（doc-practice `aiRiskAnalyzer.js` 风险语义并入）**：
   - 每条 `Difference` 必须附带风险等级与跟进建议（`风险/跟进` 列）；
   - `Key Takeaways` 最多 **5** 条；
   - 越界或未知 `diff_id` 必须标记为 `unlocated`，禁止归入第一条差异；

@@ -1,0 +1,27 @@
+{
+  "source": "knowledge-os/plugins/legal-knowledge-os",
+  "skills": [
+    "compile-living-wiki",
+    "kb-compile-source",
+    "kb-navigate-wiki",
+    "kb-promote-draft",
+    "kb-query",
+    "kb-refresh-synthesis",
+    "kb-verify-evidence",
+    "use-knowledge-assets"
+  ],
+  "actions": {
+    "compile-living-wiki": "写入须用户显式确认",
+    "kb-compile-source": "写入须用户显式确认",
+    "kb-navigate-wiki": "只读",
+    "kb-promote-draft": "写入须用户显式确认",
+    "kb-query": "只读",
+    "kb-refresh-synthesis": "写入须用户显式确认",
+    "kb-verify-evidence": "只读",
+    "use-knowledge-assets": "只读"
+  },
+  "deprecatedWrappers": {
+    "compile-living-wiki": "kb-compile-source",
+    "use-knowledge-assets": "kb-query / kb-navigate-wiki / kb-verify-evidence"
+  }
+}

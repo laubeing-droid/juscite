@@ -35,12 +35,12 @@ def _slots():
 def load_profile(name):
     """律所 / 客户档案（学自 diagram-design 的 named profiles）：把风格、强调色、画布、字体存成一份，
     一个律所做的所有图都用同一份。找的顺序：给的是路径就读路径；否则依次找
-    ./.viz-viz/profiles/<名>.json、~/.viz-viz/profiles/<名>.json、本技能的 profiles/<名>.json。"""
+    ./.viz-charts/profiles/<名>.json、~/.viz-charts/profiles/<名>.json、本技能的 profiles/<名>.json。"""
     if not name:
         return {}
     cands = [name] if name.endswith(".json") else []
-    cands += [os.path.join(".viz-viz", "profiles", name + ".json"),
-              os.path.join(os.path.expanduser("~"), ".viz-viz", "profiles", name + ".json"),
+    cands += [os.path.join(".viz-charts", "profiles", name + ".json"),
+              os.path.join(os.path.expanduser("~"), ".viz-charts", "profiles", name + ".json"),
               os.path.join(HERE, "..", "profiles", name + ".json")]
     for c in cands:
         if os.path.isfile(c):
@@ -52,7 +52,7 @@ def load_profile(name):
                 raise SpecError(f"档案 {c} 里有不认识的字段：{'、'.join(sorted(extra))}"
                                 f"（只认 {'、'.join(sorted(PROFILE_KEYS))}）")
             return prof
-    raise SpecError(f"找不到档案 {name!r}；放在 ~/.viz-viz/profiles/{name}.json，或直接给路径")
+    raise SpecError(f"找不到档案 {name!r}；放在 ~/.viz-charts/profiles/{name}.json，或直接给路径")
 from charts import render
 from guards import check
 

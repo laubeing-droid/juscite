@@ -22,7 +22,7 @@
 
 可以。只要团队成员也在使用这个 GitHub 仓库并把这些脚本文件同步下来，就可以直接共用这套检查与安全上传流程。
 建议每位成员各自运行一次 `init`，建立自己的本地基线状态文件，再开始使用。
-这个基线状态文件现在默认保存在本地 `.openclaw/data-compliance-review/default-sync-state.json`，**不会上传到 GitHub**，因此不会互相污染。
+这个基线状态文件现在默认保存在本地 `.host-bridge/data-compliance-review/default-sync-state.json`，**不会上传到 GitHub**，因此不会互相污染。
 
 这个脚本会按配置同步以下内容：
 
@@ -78,7 +78,7 @@ python3 projects/data-compliance-ai-project-kit/scripts/safe_upload_default_upst
 
 ## 说明
 
-- 这是**项目级默认同步源**，不是整个 OpenClaw workspace 的全局上游。
+- 这是**项目级默认同步源**，不是整个 HostBridge workspace 的全局上游。
 - 若后续团队更换仓库或分支，只需改 `config/default-sync-source.json`。
-- 安全上传的基线状态默认保存在本地 `.openclaw/data-compliance-review/default-sync-state.json`，不进入 GitHub 仓库。
+- 安全上传的基线状态默认保存在本地 `.host-bridge/data-compliance-review/default-sync-state.json`，不进入 GitHub 仓库。
 - 本项目约定：**每次开发前，先跑 `check`，确认本地没有落后于 GitHub 最新版本。**

@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "viz-litigation-visual-redraw",
+                                "..", "..", "viz-litigation-redraw",
                                 "scripts"))
 import paper
 from geom import rule, TEXT_CLEAR, wrap_atomic, snap_axis  # noqa

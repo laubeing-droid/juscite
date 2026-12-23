@@ -3,8 +3,8 @@ name: patent-download
 description: 专利 PDF 批量下载工具。当用户需要下载专利全文 PDF、查询专利信息、批量导出专利文件时使用。支持多平台（Google Patents 优先），自动处理申请号和公告号格式。
 version: "2.7.1"
 license: MIT
-author: viz-guide律师（微信 ywxlaw）
-homepage: https://github.com/cat-ref/legal-skills
+author: Juscite Contributors
+homepage: https://juscite.local/skills
 ---
 # patent-download - 专利下载工具
 

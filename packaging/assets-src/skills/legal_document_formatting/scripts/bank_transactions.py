@@ -1,4 +1,4 @@
-# vendor-registry law-review-local a962ac9a app/documents/bank_transactions.py (MIT). Juscite: account perspective, calendar, exact amounts, mapping and physical rows.
+# evidence-fmt law-review-local a962ac9a app/documents/bank_transactions.py (MIT). Juscite: account perspective, calendar, exact amounts, mapping and physical rows.
 """Bounded, explicit bank-statement parsing for E31-P3.
 
 CSV remains the canonical interchange format. Spreadsheet support is limited

@@ -15,7 +15,7 @@ PIPE = os.path.join(ROOT, "scripts", "pipeline.py")
 EX = os.path.join(ROOT, "examples", "matrix-input.json")
 TMP = tempfile.mkdtemp(prefix="v5cli_")
 ENV = dict(os.environ, PYTHONIOENCODING="utf-8")
-ENV.pop("viz_DEBUG", None)
+ENV.pop("VIZ_DEBUG", None)
 fails = 0
 
 

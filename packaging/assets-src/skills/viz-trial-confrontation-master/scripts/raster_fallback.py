@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# ⚠ 这个文件与 viz-litigation-visual-redraw/scripts/raster_fallback.py **必须保持一致**。
+# ⚠ 这个文件与 viz-litigation-redraw/scripts/raster_fallback.py **必须保持一致**。
 # 庭审对抗图大师单独分发、不带 V1 内核，所以拷一份；回归里有守卫逐字节比对。
 """SVG → PNG 的最后两道兜底：resvg-js（Node）与 Playwright（Chromium）。
 

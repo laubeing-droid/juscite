@@ -4,7 +4,7 @@
 - original_community_docx（27 份社区整理原件）：来源包未附单列许可文件；原字节复制，不标宽许可。
 - necessary_custom_content（3 份自定义通用底稿 / 9 键）：本项目自制通用草稿，不冒称全国/地方统一官表。
 - official_local_docx（3 份地方官方件）：地方公开示范件，原字节复制。
-- 证据清单（element-templatesHybridSystem）：MIT License（Copyright (c) 2026 HuangSong）；element-templates LICENSE 全文见 plugins/dsh-engine/docs/upstream/element-templates/LICENSE.txt。
-- case-ref private_lending_element.docx：PolyForm Noncommercial License 1.0.0（版权与 Required Notice 见 plugins/dsh-engine/docs/upstream/case-ref/LICENSE.txt 与 NOTICE.txt），未随本目录再分发，另存于 upstream/case-ref/。
+- 证据清单（litigation-ref）：MIT License（Copyright (c) 2026 HuangSong）；诉讼参考 LICENSE 全文见 plugins/dsh-engine/docs/upstream/cn-litigation/LICENSE.txt。
+- contract-method private_lending_element.docx：PolyForm Noncommercial License 1.0.0（版权与 Required Notice 见 plugins/dsh-engine/docs/upstream/contract-method/LICENSE.txt 与 NOTICE.txt），未随本目录再分发，另存于 upstream/contract-method/。
 
 以上声明不得被解释为对这些文件授予 MIT 或其他宽许可。

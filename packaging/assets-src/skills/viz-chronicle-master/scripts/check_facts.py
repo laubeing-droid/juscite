@@ -175,7 +175,7 @@ def _completeness(cf, materials, R):
 def _base_casefile():
     source="合同约定合同金额为人民币50000.00元，大写伍万元整；2024年3月1日前交付。"
     return {
-        "schema":"viz-casefile/1",
+        "schema":"juscite-viz-casefile/1",
         "case":{"cid":"C01","title":"自测案","program":"一审"},
         "materials":[{"mid":"M01","name":"合同.pdf","medium":"text","pages":1}],
         "reconcile":{"pages_declared":1,"pages_read":1,"unreadable":0,"external_anchor":"selftest"},

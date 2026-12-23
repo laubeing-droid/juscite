@@ -3,7 +3,7 @@
 
 放在哪：
   1. 课件目录下的 brand/（这套课件单独用一套名片，拷走课件时一起带走）；
-  2. 否则用本机的公共名片：环境变量 viz_BRAND_DIR，或 ~/.viz-viz/brand/。
+  2. 否则用本机的公共名片：环境变量 VIZ_BRAND_DIR，或 ~/.viz-charts/brand/。
 目录里：
   brand.json   名片（格式见下）
   logo.png / logo.jpg / logo.svg   Logo（三选一；SVG 会转成可编辑形状，PNG/JPG 作为 PPTX 里唯一允许的图片）
@@ -32,7 +32,7 @@ class BrandError(ValueError):
 
 
 def user_dir():
-    return os.environ.get("viz_BRAND_DIR") or os.path.join(os.path.expanduser("~"), ".viz-viz", "brand")
+    return os.environ.get("VIZ_BRAND_DIR") or os.path.join(os.path.expanduser("~"), ".viz-charts", "brand")
 
 
 def brand_dir(base_dir):
@@ -275,7 +275,7 @@ def import_template(base_dir, data, name=None, use_logos=None, filename="templat
         raise BrandError("这不是一份 .pptx 文件")
     b = load(base_dir)
     d = b["_dir"]
-    td = tempfile.mkdtemp(prefix="viz-tpl-")
+    td = tempfile.mkdtemp(prefix="viz7-tpl-")
     try:
         src = os.path.join(td, "template.pptx")
         with open(src, "wb") as f:

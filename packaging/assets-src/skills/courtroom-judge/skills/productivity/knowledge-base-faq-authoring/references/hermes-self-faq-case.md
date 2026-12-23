@@ -1,4 +1,4 @@
-# Worked example — the "agentor-ref" self-FAQ
+# Worked example — the "Case Orchestrator" self-FAQ
 
 Task: *"帮我做一份你自己的文档，常见问题，FAQ，用于知识库问答"* — a FAQ **about the agent
 itself** (its capabilities, limits, data flow, config), structured for knowledge-base
@@ -6,10 +6,10 @@ ingestion. Delivered as two files into a dedicated folder:
 
 | File | Shape |
 |---|---|
-| `agentor-ref-FAQ.md` | 343 lines / ~17 KB, 10 H2 sections, 33 `### Qn.` blocks |
-| `agentor-ref-FAQ.jsonl` | 33 pairs, fields `id / section / question / answer / source` |
+| `Case-Orchestrator-FAQ.md` | 343 lines / ~17 KB, 10 H2 sections, 33 `### Qn.` blocks |
+| `Case-Orchestrator-FAQ.jsonl` | 33 pairs, fields `id / section / question / answer / source` |
 
-Folder convention used: `C:/Users/<user>/Documents/agentor-ref-FAQ/`, both files
+Folder convention used: `C:/Users/<user>/Documents/Case-Orchestrator-FAQ/`, both files
 delivered with `MEDIA:` links plus a file table and verified counts.
 
 ## Evidence gathered before writing (all non-interactive)

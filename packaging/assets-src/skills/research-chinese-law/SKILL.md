@@ -3,12 +3,12 @@ name: research-chinese-law
 description: "Use only after the user explicitly invokes this skill to retrieve or verify Chinese legal sources, document numbers, exact articles, historical versions, effective dates, elements, legal issues, or citations. Do not invoke implicitly for ordinary coding, data analysis, document extraction, translation, project or case management, private evidence review, or isolated words such as 诈骗, 案件, 法务, fraud, or risk in filenames, columns, or prose."
 ---
 
-# legal-sidecar 2.0 Chinese-Law Research
+# knowledge-os 2.0 Chinese-Law Research
 
-legal-sidecar 2.0 is a read-only Agent legal-knowledge substrate. Use its official catalog
+knowledge-os 2.0 is a read-only Agent legal-knowledge substrate. Use its official catalog
 to collect bounded, version-aware evidence. It may also read a physically
 separate user-private legal-reference library, but those results are
-user-provided and never official legal-sidecar sources. Do not use either scope to
+user-provided and never official knowledge-os sources. Do not use either scope to
 decide case facts, replace legal review, or inject a general legal corpus into
 every conversation.
 
@@ -16,9 +16,9 @@ every conversation.
 
 仅在用户显式点选或点名本技能时使用。先记下待核问题、事件日和检索日。要求核对历史文本时，先定位事件日有效的版本，逐条核对生效、修订、废止和过渡规定。日期不清就并列各版，不用今天的版本代替。先去除身份信息，未经许可不向外部发送材料。
 
-按下表选用当前已启用的工具。表中的工具只能执行右栏所列工作，不能签发 legal-sidecar 回执。写明缺少的接口、版本、原文或权限。缺少对应入口时，可按授权用现有知识库检索线索，保留未核验状态。
+按下表选用当前已启用的工具。表中的工具只能执行右栏所列工作，不能签发 knowledge-os 回执。写明缺少的接口、版本、原文或权限。缺少对应入口时，可按授权用现有知识库检索线索，保留未核验状态。
 
-| legal-sidecar 操作 | Juscite 入口与限制 |
+| knowledge-os 操作 | Juscite 入口与限制 |
 |---|---|
 | search | 用 `statute_lookup` 定位条文，或在获授权时用 `pkulaw_search` 检索候选 |
 | get | 用 `statute_lookup` 取指定版本条文，或用 `pkulaw_article` 回读其来源，不能跨库套用编号 |
@@ -36,21 +36,21 @@ every conversation.
 
 分别列出官方来源、用户私有资料和模型解释。逐项记录版本、事件日适用依据、条款或页码、原文定位及缺口。私有资料和模型解释不得充当官方来源。效力未核时明确写「效力未核」，不得据此作确定结论。未找到条文时说明实际覆盖范围。
 
-下文的 legal-sidecar 专有操作仅用于用户已配置并授权的服务。其他环境沿用上表的能力边界。
+下文的 knowledge-os 专有操作仅用于用户已配置并授权的服务。其他环境沿用上表的能力边界。
 
 ## Enforce the invocation gate
 
 Proceed only when the user explicitly invokes this skill:
 
 - Codex: `$research-chinese-law`
-- Claude Code: `/legal-sidecar:research-chinese-law`
-- OpenCode: an explicit `@legal-sidecar` request that loads `research-chinese-law`
+- Claude Code: `/knowledge-os:research-chinese-law`
+- OpenCode: an explicit `@knowledge-os` request that loads `research-chinese-law`
 
-If that gate is absent, continue the user's non-legal work without legal-sidecar. Do
+If that gate is absent, continue the user's non-legal work without knowledge-os. Do
 not infer legal intent from a project name, a case existing in the workspace, or
 a lone domain word.
 
-Even after explicit invocation, do not call legal-sidecar for:
+Even after explicit invocation, do not call knowledge-os for:
 
 - application code, SQL, statistics, dashboards, or ordinary data work;
 - OCR, PDF/DOCX extraction, summarization, rewriting, or translation alone;
@@ -58,12 +58,12 @@ Even after explicit invocation, do not call legal-sidecar for:
 - UI, session, SQLite, DuckDB, attachment, or project-management questions;
 - a keyword that is only data, such as a `诈骗` category or `fraud_score` column.
 
-## 仅用户所配 legal-sidecar 时适用
+## 仅用户所配 knowledge-os 时适用
 
-Use the legal-sidecar MCP tool whose leaf name is exactly `law_support`. Hosts may add
+Use the knowledge-os MCP tool whose leaf name is exactly `law_support`. Hosts may add
 their own server or plugin prefix to that name. The prefix is not a second tool.
 
-Do not use any other legal-sidecar tool. If the server advertises a different leaf name
+Do not use any other knowledge-os tool. If the server advertises a different leaf name
 or more than one tool, stop and report an adapter/runtime contract mismatch.
 
 `law_support` routes thirteen read-only operations:
@@ -83,7 +83,7 @@ or more than one tool, stop and report an adapter/runtime contract mismatch.
 - `challenge_get`: fetch one exact retained trace by `trace_id`;
 - `challenge_replay`: replay and verify one supplied closed `trace`.
 
-Use `private_*` only when the user explicitly asks to use their legal-sidecar private
+Use `private_*` only when the user explicitly asks to use their knowledge-os private
 legal-reference library. Never infer private scope from a workspace, filename,
 or case project. Do not combine official and private candidates into one ranking
 or authority conclusion; query and label the two scopes separately when both
@@ -102,7 +102,7 @@ filesystem tools to run or bypass those administrative paths.
 
 ## Minimize private facts before retrieval
 
-legal-sidecar is not case storage. Its private scope is for the user's legal reference
+knowledge-os is not case storage. Its private scope is for the user's legal reference
 materials, not case evidence, facts, attachments, chats, or memory. Convert case
 facts into the smallest abstract legal issue that can retrieve the rule. Remove names,
 identity numbers, account numbers, phone numbers, addresses, filenames, internal
@@ -110,7 +110,7 @@ case IDs, quoted chats, and attachment contents. Do not send a whole case summar
 
 If de-identification would remove facts essential to the legal question, ask the
 user to confirm a narrower neutral formulation. Never send direct identifiers or
-persist private facts in legal-sidecar.
+persist private facts in knowledge-os.
 
 ## Retrieve in bounded stages
 
@@ -156,7 +156,7 @@ wide semantic top-k.
 - Separate retrieved normalized segment text from the agent's interpretation,
   and retain the official-source locator for comparison.
 - For every `private_*` result, state that it is user-provided and unreviewed by
-  the legal-sidecar team. A `private://source/...` locator is an integrity binding, not
+  the knowledge-os team. A `private://source/...` locator is an integrity binding, not
   an official download URL or authority claim.
 - Identify the release, source title, document number when present, exact article
   or locator, status, effective interval, and official source URL.
@@ -169,7 +169,7 @@ wide semantic top-k.
   source to request or perform source comparison before quoting material text.
 - Treat notices, missing sources, ambiguous versions, failed receipts, and
   `temporal_review_required` as limitations, not details to hide.
-- If legal-sidecar is unavailable or has no verified source, say so. Do not silently
+- If knowledge-os is unavailable or has no verified source, say so. Do not silently
   substitute model memory, generated topic pages, discovery indexes, or web search.
 - Never present the result as legal advice, a verdict, a finding of fact, or a
   complete authority set.

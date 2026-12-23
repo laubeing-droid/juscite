@@ -96,7 +96,7 @@ else:
     ck("A1", False, "没出图，箭头几何无法验")
 _stripb = lambda t: "\n".join(l for l in t.splitlines()
                               if not l.startswith("# ⚠") and "各拷一份" not in l)
-_v1agc = _osb.path.join(_HEREB, "..", "..", "viz-litigation-visual-redraw", "tests", "arrow_geom_check.py")
+_v1agc = _osb.path.join(_HEREB, "..", "..", "viz-litigation-redraw", "tests", "arrow_geom_check.py")
 if _osb.path.exists(_v1agc):
     ck("A2", _stripb(open(_osb.path.join(_HEREB, "arrow_geom_check.py"), encoding="utf-8").read())
        == _stripb(open(_v1agc, encoding="utf-8").read()),

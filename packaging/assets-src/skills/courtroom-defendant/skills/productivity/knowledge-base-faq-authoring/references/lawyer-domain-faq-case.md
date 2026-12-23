@@ -1,4 +1,4 @@
-# Case: professional-domain FAQ (legal) — "agentor-ref"
+# Case: professional-domain FAQ (legal) — "Case Orchestrator"
 
 Worked example of the **domain re-orientation pass** (see the parent skill's
 "Domain / audience re-orientation" section). Same subject as
@@ -25,7 +25,7 @@ is not asking for edits to answers — they are asking for a different organisin
 | Deliverable | `.md` + `.jsonl` | `.md` + `.jsonl` + `.json` + `.csv` (see below) |
 
 The rewrite was done as a **new file alongside** the old one
-(`agentor-ref-律师场景FAQ.md` next to `agentor-ref-FAQ.md`), not by overwriting —
+(`Case-Orchestrator-律师场景FAQ.md` next to `Case-Orchestrator-FAQ.md`), not by overwriting —
 the general version is still useful as the "what is this thing" doc. Tell the user
 both exist and offer to prune.
 
@@ -114,7 +114,7 @@ Close the chapter with the pipeline line: **AI 起草 + 人工核验 + 律师定
 
 Report a **format table** in the reply (which file, which format, when to use it) and
 the regeneration command, e.g.
-`python md2kb.py "agentor-ref-律师场景FAQ.md"`.
+`python md2kb.py "Case-Orchestrator-律师场景FAQ.md"`.
 
 ## Follow-up that arrived, and the lesson
 

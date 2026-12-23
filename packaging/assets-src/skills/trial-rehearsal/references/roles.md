@@ -1,6 +1,6 @@
-# 模拟庭审角色提示参考（element-templates mock_trial 中文转写）
+# 模拟庭审角色提示参考（诉讼参考 mock_trial 中文转写）
 
-> 来源：element-templatesHybridSystem（MIT，见本资产目录 `LICENSE.txt`）
+> 来源：litigation-ref（MIT，见本资产目录 `LICENSE.txt`）
 > - `backend/apps/litigation_ai/services/mock_trial/agents.py`
 > - `backend/apps/litigation_ai/services/mock_trial/adversarial_service.py`
 > - `backend/apps/litigation_ai/services/mock_trial/adversarial_config.py`

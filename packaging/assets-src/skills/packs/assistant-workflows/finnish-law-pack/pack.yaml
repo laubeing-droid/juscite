@@ -2,16 +2,16 @@
 $schema: "../../workflow-schema/pack.schema.yaml"
 id: "finnish-law"
 title: "Finnish Law Pack"
-description: "Finnish legal workflows covering 24 practice areas: contracts, employment, disputes, administrative law, real estate, family and inheritance, criminal law and procedure, tax, corporate, IP, competition, consumer, insolvency, public procurement, data protection, AI regulation, immigration, environmental law, legislative drafting, and Finnish legal language. Workflow instructions are in Finnish; adapted from the open-source diligence-finland collection."
+description: "Finnish legal workflows covering 24 practice areas: contracts, employment, disputes, administrative law, real estate, family and inheritance, criminal law and procedure, tax, corporate, IP, competition, consumer, insolvency, public procurement, data protection, AI regulation, immigration, environmental law, legislative drafting, and Finnish legal language. Workflow instructions are in Finnish; adapted from the open-source legal-work-methods-finland collection."
 publisher:
   name: "Aku Nikkola"
-  url: "https://akunikkola.github.io/diligence-finland/"
+  url: "https://akunikkola.github.io/legal-work-methods-finland/"
 license: "MIT"
 version: "1.0.1"
 jurisdiction: "Finland"
 source:
-  repo: "https://github.com/akunikkola/diligence-finland"
-  url: "https://akunikkola.github.io/diligence-finland/"
+  repo: "https://github.com/akunikkola/legal-work-methods-finland"
+  url: "https://akunikkola.github.io/legal-work-methods-finland/"
 workflows:
   - "administrative-decision"
   - "public-access-to-documents"

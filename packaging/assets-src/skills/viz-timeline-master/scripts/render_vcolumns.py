@@ -27,7 +27,7 @@ contain the dot of an event whose card is further out. Checked, not assumed.
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts"))
 sys.path.insert(0, HERE)
 import paper  # noqa: E402
 from common import wrap, text_w, esc, C, FONT, TITLE_FONT, FS  # noqa

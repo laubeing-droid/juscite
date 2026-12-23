@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ⚠ 这个文件与 viz-litigation-visual-redraw/tests/arrow_geom_check.py **必须保持一致**。
+# ⚠ 这个文件与 viz-litigation-redraw/tests/arrow_geom_check.py **必须保持一致**。
 # 三个出图 skill 各自单独分发，所以各拷一份；回归里有守卫逐字节比对。
 """量箭头几何：线端点、三角尖端、目标模块边界三者的相对位置。
 

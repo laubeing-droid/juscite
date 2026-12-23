@@ -28,7 +28,7 @@
 
 ### 引用
 
-- 上游参考：[element-templatesHybridSystem][element-templates-repo] → `sfdw_scraper.py`（司法送达网纯 Playwright 下载逻辑）、`sms_parser_service.py`（同构异域名正则更新）、`jysd_scraper.py`（手机号验证策略参考）
+- 上游参考：[litigation-ref][cn-litigation-repo] → `sfdw_scraper.py`（司法送达网纯 Playwright 下载逻辑）、`sms_parser_service.py`（同构异域名正则更新）、`jysd_scraper.py`（手机号验证策略参考）
 
 ## [1.4.0] - 2026-04-10
 
@@ -44,9 +44,9 @@
 
 ### 引用
 
-- 上游参考：[element-templatesHybridSystem][element-templates-repo] → `sms_parser_service.py`（短信解析新增 hbfy 正则）、`hbfy_scraper.py`（湖北平台完整下载逻辑）
+- 上游参考：[litigation-ref][cn-litigation-repo] → `sms_parser_service.py`（短信解析新增 hbfy 正则）、`hbfy_scraper.py`（湖北平台完整下载逻辑）
 
-[element-templates-repo]: https://github.com/Lawyer-ray/element-templatesHybridSystem
+[cn-litigation-repo]: https://github.com/Lawyer-ray/litigation-ref
 
 ### 新增
 
@@ -64,7 +64,7 @@
 
 ### 引用
 
-对应 GitHub Issue：https://github.com/cat-ref/legal-skills/issues/10
+对应 GitHub Issue：https://juscite.local/skills/issues/10
 
 ## [1.2.1] - 2026-04-05
 
@@ -140,11 +140,11 @@
 
 - 律师日常频繁收到法院送达短信（传票、通知书等），需要手动从全国法院送达平台下载文书并归档到案件目录
 - 手动操作流程繁琐：复制链接 → 打开网页 → 下载 PDF → 重命名 → 移入目录 → 更新案件记录
-- 参考 element-templatesHybridSystem 的短信解析设计思路，将其核心逻辑转化为 Skill 格式，结合 agent 的自然语言理解能力与结构化正则规则（`references/sms-patterns.json`）进行短信解析
+- 参考 litigation-ref 的短信解析设计思路，将其核心逻辑转化为 Skill 格式，结合 agent 的自然语言理解能力与结构化正则规则（`references/sms-patterns.json`）进行短信解析
 
 ### 思路演进
 
-1. 调研阶段：发现 element-templatesHybridSystem 已实现短信解析 → 下载 → 归档的完整流水线
+1. 调研阶段：发现 litigation-ref 已实现短信解析 → 下载 → 归档的完整流水线
 2. 适配阶段：将 Python/Django 服务架构映射为 Skill 工作流（agent 自然语言理解 + 结构化规则），无需部署额外服务
 3. 当前阶段：以 JSON 配置参考文件替代硬编码规则，保持技能的可维护性和可扩展性
 
@@ -162,4 +162,4 @@
 
 ### 致谢
 
-本技能参考了 [element-templatesHybridSystem（element-templates）](https://github.com/Lawyer-ray/element-templatesHybridSystem) 中短信解析模块的设计思路和解析规则（非直接复制代码）。详见 [`references/ATTRIBUTION.md`](references/ATTRIBUTION.md)。
+本技能参考了 [litigation-ref（诉讼参考）](https://github.com/Lawyer-ray/litigation-ref) 中短信解析模块的设计思路和解析规则（非直接复制代码）。详见 [`references/ATTRIBUTION.md`](references/ATTRIBUTION.md)。

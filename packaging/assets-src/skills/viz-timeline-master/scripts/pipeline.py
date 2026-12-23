@@ -37,7 +37,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for _p in (HERE, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts")):
+for _p in (HERE, os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts")):
     if _p not in sys.path:
         sys.path.append(_p)
 
@@ -1471,7 +1471,7 @@ def _apply_style(st, out, layout=None):
     if style == "奇川风":
         return
     import sys as _s
-    _v1 = os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts")
+    _v1 = os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts")
     if _v1 not in _s.path:
         _s.path.insert(0, _v1)
     import render as _V1R

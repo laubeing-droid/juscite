@@ -4,7 +4,7 @@ description: "Triage a new contract request or incoming contract: capture the ke
 license: "Apache-2.0"
 metadata:
   version: "1.0.0"
-  author: "workflow-schema"
+  author: "enterprise-wf"
   language: "English"
   mike-display-name: "Contract Intake"
   mike-type: "assistant"

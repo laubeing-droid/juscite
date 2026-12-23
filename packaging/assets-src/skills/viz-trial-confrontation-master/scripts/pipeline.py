@@ -15,8 +15,8 @@
   python3 pipeline.py --demo [输出目录]                 用随包示例跑一遍（默认写到 ./庭审对抗图-示例）
   python3 pipeline.py --check                           只查本机环境：出表、出图、出 PNG 各缺什么
 
-每阶段完成/失败经 stdout 的 `viz_STAGE {json}` 行上报（viz_status.stdoutTail 可见），
-整次结果（逐格式状态、检查结果、阶段）经 `viz_RESULT {json}` 一次完整返回；
+每阶段完成/失败经 stdout 的 `VIZ_STAGE {json}` 行上报（viz_status.stdoutTail 可见），
+整次结果（逐格式状态、检查结果、阶段）经 `VIZ_RESULT {json}` 一次完整返回；
 任一格式失败只标该格式，不掩盖、不把别的格式拖下水（PNG 为可选预览，失败不拦交付）。
 """
 import importlib.util, json, os, subprocess, sys
@@ -32,7 +32,7 @@ def viz_stage(name, status, **detail):
     rec={"stage":name,"status":status}
     if detail: rec["detail"]=detail
     _STAGES.append(rec)
-    _emit("viz_STAGE", rec)
+    _emit("VIZ_STAGE", rec)
 
 def _module_usable(name):
     """真的导入一次（不是只看 find_spec）：坏包/缺动态库也算不可用。"""
@@ -181,7 +181,7 @@ def main(case, outdir="out", formats=None):
     def finish(code):
         result["stages"] = list(_STAGES)
         result["partial"] = any(v.get("status") == "failed" for v in result["formats"].values())
-        _emit("viz_RESULT", result)
+        _emit("VIZ_RESULT", result)
         return code
 
     D = json.load(open(case, encoding="utf-8-sig"))

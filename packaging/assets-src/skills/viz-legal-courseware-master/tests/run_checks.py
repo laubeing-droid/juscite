@@ -44,7 +44,7 @@ SKILLS = os.path.normpath(os.path.join(ROOT, ".."))
 DEMO = os.path.join(ROOT, "examples", "demo")
 GOLDEN = os.path.join(HERE, "golden", "slides.json")
 GRID_JS = os.path.join(ROOT, "web", "grid.js")
-SIBLINGS = ["viz-litigation-visual-redraw", "viz-timeline-master", "viz-legal-relation-master",
+SIBLINGS = ["viz-litigation-redraw", "viz-timeline-master", "viz-legal-relation-master",
             "viz-chronicle-master", "viz-trial-confrontation-master", "viz-legal-chart-master"]
 
 for st in (sys.stdout, sys.stderr):
@@ -72,8 +72,8 @@ def tree_hash(top):
 
 
 BEFORE = {m: tree_hash(os.path.join(SKILLS, m)) for m in SIBLINGS}
-_BRAND_HOME = tempfile.mkdtemp(prefix="viz-brand-")
-os.environ["viz_BRAND_DIR"] = _BRAND_HOME           # 测试绝不碰用户本机的公共名片
+_BRAND_HOME = tempfile.mkdtemp(prefix="viz7-brand-")
+os.environ["VIZ_BRAND_DIR"] = _BRAND_HOME           # 测试绝不碰用户本机的公共名片
 DEMO_HASH = tree_hash(DEMO)
 
 import paths  # noqa: E402,F401
@@ -194,7 +194,7 @@ def t_validate():
     _, rnd = D.compose(nd, 0, DEMO, {})
     check("空页导出前被拦下，并告诉律师去「图表库」挑图或「诉讼图」点场景", any("还是空的" in p_ and "图表库" in p_ and "诉讼图" in p_ for p_ in rnd["problems"]), rnd["problems"])
     # 旧格式自动升级
-    v1 = {"schema": "viz-viz/deck@1", "title": "旧", "style": "奇川风", "slides": [
+    v1 = {"schema": "viz-charts/deck@1", "title": "旧", "style": "奇川风", "slides": [
         {"id": "s1", "layout": "cover", "slots": {"title": {"type": "text", "text": "旧课件"},
                                                  "subtitle": {"type": "text", "text": "副题"}}},
         {"id": "s2", "layout": "chart-notes", "slots": {"main": {"type": "chart", "file": "assets/bar-filings.json"},
@@ -1341,9 +1341,9 @@ def t_import_real(td):
             return ""
         except D.DeckError as e:
             return str(e)
-    e1 = load_err('{"schema": "viz-viz/deck@2", "title": ')
+    e1 = load_err('{"schema": "juscite-viz/deck@2", "title": ')
     check("坏输入：deck.json 不是合法 JSON，说第几行第几列，不甩英文异常", "第 1 行" in e1 and "Expecting" not in e1, e1)
-    e2 = load_err('{"schema":"viz-viz/deck@2","title":"t","style":"奇川风","slides":"abc"}')
+    e2 = load_err('{"schema":"juscite-viz/deck@2","title":"t","style":"奇川风","slides":"abc"}')
     check("坏输入：slides 不是列表，就说 slides 要是列表（不再把字符串拆成「第 3 页」）", "slides 要是页的列表" in e2 and "第 3 页" not in e2, e2)
     with open(os.path.join(bad, "assets", "bin.svg"), "wb") as f_:
         f_.write(bytes(range(128, 256)) * 8)
@@ -1419,13 +1419,13 @@ def t_cli(td):
     fut = os.path.join(td, "future-deck")
     shutil.copytree(DEMO, fut)
     dj = json.load(open(os.path.join(fut, "deck.json"), encoding="utf-8"))
-    dj["schema"] = "viz-viz/deck@3"
+    dj["schema"] = "viz-charts/deck@3"
     with open(os.path.join(fut, "deck.json"), "w", encoding="utf-8") as f_:
         json.dump(dj, f_, ensure_ascii=False)
     r = subprocess.run([py, cli, fut, "--check"], capture_output=True, text=True, encoding="utf-8")
     import firm_style as FS_
     try:
-        FS_.check({"schema": "viz-viz/firm-style@2", "name": "x"})
+        FS_.check({"schema": "viz-charts/firm-style@2", "name": "x"})
         fs_msg = "没拦"
     except FS_.FirmStyleError as e:
         fs_msg = str(e)
@@ -1859,8 +1859,8 @@ def t_studio(td):
         _ac, _ab = get("/api/about")
         _aj = json.loads(_ab) if _ac == 200 else {}
         check("「关于」：给出模块版本（读 SKILL.md）、套件版本、作者与许可；页面上有版权行与知识产权声明",
-              _aj.get("module_version") and _aj.get("author") == "viz" and _aj.get("license") == "AGPL-3.0-only"
-              and 'id="aboutBtn"' in _pg and "知识产权声明" in _pg and "著作权归viz所有" in _pg, _aj)
+              _aj.get("module_version") and _aj.get("author") == "Juscite Contributors" and _aj.get("license") == "AGPL-3.0-only"
+              and 'id="aboutBtn"' in _pg and "知识产权声明" in _pg and "著作权归Juscite Contributors所有" in _pg, _aj)
         _tc, _tsvg = get("/api/chartthumb/waffle.svg")
         _tt = re.findall(r'<text\b[^>]*data-role="title"[^>]*>', _tsvg.decode("utf-8")) if _tc == 200 else []
         check("图表库缩略图的宋体标题不加粗、不描边（原来缩小后糊成粗字，作者 10-28 指出）",
@@ -2103,7 +2103,7 @@ def t_golden(update):
 
 def main():
     update = "--update" in sys.argv
-    td = tempfile.mkdtemp(prefix="viz-test-")
+    td = tempfile.mkdtemp(prefix="viz7-test-")
     try:
         t_validate()
         t_grid()
@@ -2137,7 +2137,7 @@ def main():
     for m in SIBLINGS:
         if BEFORE[m] is not None:
             check(f"只读兄弟模块：{m} 一个字节没变", after[m] == BEFORE[m])
-    g = tempfile.mkdtemp(prefix="viz-guard-")
+    g = tempfile.mkdtemp(prefix="viz7-guard-")
     try:
         with open(os.path.join(g, "a.py"), "w", encoding="utf-8") as f:
             f.write("x = 1\n")

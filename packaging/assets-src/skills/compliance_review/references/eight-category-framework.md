@@ -1,5 +1,5 @@
 > **P04-W13 Juscite 适配注记（A0339）**
-> - 来源：`diligence`（commit `4a6c651889c9`，**Apache-2.0**）`product-legal/skills/launch-review/references/seven-category-framework.md`（原文件名虽为 `seven-category-framework.md`，实含 **8** 类，落目标已更名为 `eight-category-framework.md`）。
+> - 来源：`legal-work-methods`（commit `4a6c651889c9`，**Apache-2.0**）`product-legal/skills/launch-review/references/seven-category-framework.md`（原文件名虽为 `seven-category-framework.md`，实含 **8** 类，落目标已更名为 `eight-category-framework.md`）。
 > - **适配规则**：各类须给出 `checked` / `needs-work` / `blocker` / `not-applicable` 四态及具体依据；严禁因 `UI-only` 标签自动跳过实际存在数据采集/埋点/新接口的 `Privacy` 与 `Security` 项；AI 存在时 8 类计数必须完整。
 
 # Eight-Category Launch Review Framework
@@ -10,7 +10,7 @@ condition.
 
 The categories are stable framing concepts. What counts as "Needs work" vs.
 "Blocker" *within* a category depends on the applicable jurisdictions, sector
-regimes, and the company's own calibration in `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md`. Research the
+regimes, and the company's own calibration in `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md`. Research the
 regulatory regimes applicable to the product's sector, audience, and
 jurisdictions before concluding that a specific fact pattern is or isn't a
 problem.

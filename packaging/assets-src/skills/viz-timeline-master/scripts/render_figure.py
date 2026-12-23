@@ -29,7 +29,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw",
+sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-redraw",
                                 "scripts"))
 import paper                                                   # noqa: E402
 import render_multiband                                        # noqa: E402

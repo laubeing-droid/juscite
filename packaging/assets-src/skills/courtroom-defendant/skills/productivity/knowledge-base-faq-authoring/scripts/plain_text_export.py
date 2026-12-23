@@ -130,7 +130,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--schema", required=True, help="FAQ pair JSON (source of the answers)")
     ap.add_argument("--md", required=True, help="Markdown FAQ (source of glossary/appendix)")
-    ap.add_argument("--base", required=True, help="output stem, e.g. agentor-ref-FAQ")
+    ap.add_argument("--base", required=True, help="output stem, e.g. Case-Orchestrator-FAQ")
     ap.add_argument("--tags", default="", help="comma-separated chapter order (tag_name values)")
     ap.add_argument("--glossary", default="", help="Markdown heading prefix of the glossary")
     ap.add_argument("--appendix", default="", help="Markdown heading prefix of the appendix")

@@ -132,5 +132,5 @@ description: 合同风险审查：对合同文本进行系统性法律风险识�
 
 ## 参考方法
 
-- `references/doc-worker/contract-review-opinion.md`——合同审查意见方法（对应 `fullReview` 主流程，保留段落锚与人工确认）。
-- `references/doc-worker/contract-review-prompts.md`——doc-worker 合同审查 prompts 五件逐字提取（`partyExtract` / `plan` / `reviewCheck` / `fullReview` / `aggregate`，对齐 `A0113` `quote+occurrence` 审核链，来源许可 `NONE` 待法务复核）。
+- `references/doc-practice/contract-review-opinion.md`——合同审查意见方法（对应 `fullReview` 主流程，保留段落锚与人工确认）。
+- `references/doc-practice/contract-review-prompts.md`——doc-practice 合同审查 prompts 五件逐字提取（`partyExtract` / `plan` / `reviewCheck` / `fullReview` / `aggregate`，对齐 `A0113` `quote+occurrence` 审核链，来源许可 `NONE` 待法务复核）。

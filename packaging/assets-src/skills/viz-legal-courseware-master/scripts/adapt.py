@@ -98,7 +98,7 @@ def render(mod, base_dir, box_w, cache=None):
     key = ("adapt", kind, os.path.abspath(src), st.st_mtime_ns, st.st_size, int(box_w), part)
     if cache is not None and key in cache:
         return cache[key]
-    with tempfile.TemporaryDirectory(prefix="viz-adapt-") as td:
+    with tempfile.TemporaryDirectory(prefix="viz7-adapt-") as td:
         fig, d = v5_figure_input(src, td)
         labels = [str(p.get("label") or f"要件 {i + 1}") for i, p in enumerate(d["parts"])]
         if part is not None and not (isinstance(part, int) and 0 <= part < len(labels)):

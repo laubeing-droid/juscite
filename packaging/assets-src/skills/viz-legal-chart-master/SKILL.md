@@ -234,7 +234,7 @@ python3 scripts/make.py 说明.json [-o out/图名]
     --canvas  slide（默认，16:9 整页） | slide-half（半页） | a4-landscape
               | square（1:1，公众号配图） | portrait（3:4，小红书） | wide-cover（头图） | 宽x高
               方图与竖图按手机阅读定字号，比幻灯片大约一半
-    --profile 律所档案名或路径（~/.viz-viz/profiles/<名>.json）：风格、画布、字体存一份
+    --profile 律所档案名或路径（~/.viz-charts/profiles/<名>.json）：风格、画布、字体存一份
     --plan    只打印出图计划，不写文件
     --formats 加 module：另写 <名>.module.json，交给 V7 法律课件大师收进课件
               （画布也认 V7 版位名：full / two-thirds / half / wide）

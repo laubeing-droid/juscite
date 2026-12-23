@@ -13,7 +13,7 @@ kernel, not a second copy.
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-V1 = os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts")
+V1 = os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts")
 sys.path.insert(0, HERE)
 sys.path.insert(0, V1)
 import paper  # noqa: E402

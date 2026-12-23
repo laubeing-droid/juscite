@@ -4,7 +4,7 @@
     python3 scripts/pack_standalone.py [-o dist/]
 
 做法：把本 skill 原样拷进去，再把它依赖的两个兄弟模块的 scripts/ 整个放进 vendor/：
-  vendor/v1/scripts  ← viz-litigation-visual-redraw（字宽、换行、PPTX 导出、转图）
+  vendor/v1/scripts  ← viz-litigation-redraw（字宽、换行、PPTX 导出、转图）
   vendor/v4/scripts  ← viz-chronicle-master（读判决书文件）
 kernel.py 与 cases.py 本来就先找 vendor/，再找兄弟目录，所以不用改代码。
 整个 scripts/ 一起带，不挑单个文件——只带一份 common.py 而漏了它 import 的东西，装上才发现缺。
@@ -24,7 +24,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 SKILLS = os.path.normpath(os.path.join(ROOT, ".."))
-VENDORS = {"v1": "viz-litigation-visual-redraw", "v4": "viz-chronicle-master"}
+VENDORS = {"v1": "viz-litigation-redraw", "v4": "viz-chronicle-master"}
 # scripts/ 之外还要读的东西：V1 的 common.py 读 ../assets/style-tokens.json 与 ../schemas/
 # （第一次打包就因为漏了它，在空目录里自检失败——所以打完一定要在空目录里验）
 VENDOR_EXTRA = {"v1": ["assets/style-tokens.json", "schemas"], "v4": ["schemas"]}

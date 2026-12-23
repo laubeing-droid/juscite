@@ -473,7 +473,7 @@ def build(deck, base_dir, out_path, fonts="safe", cache=None, pages=None, paste=
     groups = clicks = 0
     import grid as G
     geo = G.geom(deck.get("frame"))
-    with tempfile.TemporaryDirectory(prefix="viz-") as td:
+    with tempfile.TemporaryDirectory(prefix="viz7-") as td:
         parts = []
         for k, (svg, logos) in enumerate(lifted):
             part = put_logos(_one_slide(svg, td, k + 1, fonts, title_face), logos, k + 1)

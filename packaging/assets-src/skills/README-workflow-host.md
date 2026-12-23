@@ -24,5 +24,5 @@ the host system"、CLI 围栏、codex/claude/chatgpt 具名命令）。构建期
 - 技能导入时的 Mike 元数据校验（身份三同/semver/availability）见
   `plugins/dsh-engine/skills/index.js` 的 `validateMikeMetadata`；真源是
   `packaging/scripts/workflow-schema/workflow-metadata.schema.yaml`（插件运行时读
-  同规则的 `plugins/dsh-engine/skills/upstream/workflow-schema-workflows/workflow-schema/workflow-metadata.schema.yaml`）。
+  同规则的 `plugins/dsh-engine/skills/upstream/enterprise-legal-workflows/workflow-schema/workflow-metadata.schema.yaml`）。
 - 本说明不进运行时：运行时无 lint 请求、无额外门禁。

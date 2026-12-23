@@ -1,7 +1,7 @@
 {
   "mbid": "zjqd",
   "name": "证据清单",
-  "source_kind": "original_element-templates_docx",
+  "source_kind": "original_community_docx",
   "original": "originals/zjqd.docx",
   "tagged": "tagged/zjqd.docx",
   "schema": "schemas/zjqd.json",

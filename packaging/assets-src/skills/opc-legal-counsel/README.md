@@ -98,11 +98,11 @@ python3 scripts/check-evals.py --outputs-dir /path/to/answers
 
 ## 作者与交流
 
-viz-guide律师（微信 ywxlaw）
+Juscite Contributors
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/cat-ref/legal-skills/main/wechat-qr.jpg" width="200" alt="微信二维码"/>
-  <p><em>微信：ywxlaw</em></p>
+  <img src="" width="200" alt="微信二维码"/>
+  <p><em>微信：juscite</em></p>
 </div>
 
-本 skill 属于 [Legal Skills](https://github.com/cat-ref/legal-skills) 项目。需要深度合同、商标、专利或法律文档处理时，可组合相应专项 skill。
+本 skill 属于 [Legal Skills](https://juscite.local/skills) 项目。需要深度合同、商标、专利或法律文档处理时，可组合相应专项 skill。

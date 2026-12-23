@@ -10,7 +10,7 @@ description: >
   an upcoming board or committee event.
 ---
 
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · corporate-legal/skills/board-minutes/SKILL.md。
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆 · corporate-legal/skills/board-minutes/SKILL.md。
      P02-W09 适配：仅改现本地上下文绑定——Claude 插件配置路径改指当前律所上下文（Board & Secretary
      配置结构随方法走，见文末附录）；日历连接有就用、无连接人工输入同样可走；方法全文未删改，
      非律师执行闸/清洁稿与内部说明分离/未人工 adopt 不称正式原样保留。 -->

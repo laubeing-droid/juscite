@@ -7,7 +7,7 @@
  *
  *   gen     （默认）扫描 assets-src 全树 → packaging/hashes/assets.sha256
  *           （sha256sum 格式，路径=仓库相对，`sha256sum -c` 于仓库根可直接校验）；
- *           单文件 >50MB 拒收并具名（上游 upstream-doc-tools 打法：>50MB 新件不入 git）。
+ *           单文件 >50MB 拒收并具名（上游资产管理约定：>50MB 新件不入 git）。
  *           同时扫 Electron 二进制层（app-dir 顶层文件 + locales/** + resources/app/bin/**，
  *           口径=issue #6「字节不出 git 只入册」）→ packaging/hashes/electron-layer.sha256
  *           ——该层不设 50MB 守门（字节本就不出 git，Juscite.exe 等超限属预期）。

@@ -144,10 +144,10 @@ PROFILES: dict[str, dict[str, Any]] = {
         "heading2": {"east_asia": "楷体", "latin": "Times New Roman", "size": 12.0, "bold": False},
         "heading3": {"east_asia": "宋体", "latin": "Times New Roman", "size": 12.0, "bold": True},
     },
-    # P02-W06 A0421：法院排版档（case-ref docx_filing.rs Role 尺寸/页面/页眉
+    # P02-W06 A0421：法院排版档（contract-method docx_filing.rs Role 尺寸/页面/页眉
     # 页脚规则 1:1 并入；仅明示叠加在 base 之上——只在显式选择本 profile 时生效，
     # 不宣称所有法院统一强制格式）。
-    "case-ref-filing": {
+    "court-filing": {
         "body_east_asia": "仿宋_GB2312",
         "body_latin": "Times New Roman",
         "body_size": 14.0,
@@ -169,9 +169,9 @@ PROFILES: dict[str, dict[str, Any]] = {
         "heading3": {"east_asia": "黑体", "latin": "Times New Roman", "size": 14.0, "bold": False},
         "font_note": "方正小标宋简体/仿宋_GB2312 未安装时由查看器以替代字体显示，文档保留原字体名",
     },
-    # P02-W06 A0400：类案检索报告公文版式档（doc-bridge similar-cases-report-docx.md
+    # P02-W06 A0400：类案检索报告公文版式档（research-tools similar-cases-report-docx.md
     # 版式表 1:1；GB/T 9704 通行做法，报告不是发文——不加红头/发文字号等要素）。
-    "doc-bridge-report": {
+    "research-report": {
         "body_east_asia": "仿宋_GB2312",
         "body_latin": "Times New Roman",
         "body_size": 16.0,
@@ -709,7 +709,7 @@ def ensure_style(doc: Any, name: str, style_type: Any = WD_STYLE_TYPE.PARAGRAPH)
 
 
 def normalize_hex_color(value: Any) -> str:
-    """主题色归一（response-schema themes.ex normalize_hex/expand_hex 语义）：去空白去 #，
+    """主题色归一（schema-ref themes.ex normalize_hex/expand_hex 语义）：去空白去 #，
     3/4 位逐字符加倍（4 位取前 3）、6 位原样、8 位截前 6，其余回 000000。"""
     text = str(value or "").strip()
     if text.startswith("#"):
@@ -1493,7 +1493,7 @@ def parse_markdown_blocks(text: str) -> list[dict[str, Any]]:
     return blocks
 
 
-# ── P02-W06 A0059：合同编号模式（review-anchor chatTools.ts 编号纪律移植）──────────
+# ── P02-W06 A0059：合同编号模式（anchor-ref chatTools.ts 编号纪律移植）──────────
 # 编号纪律原句（chatTools.ts:108-113）：Numbering: all numbering MUST start from
 # 1, never 0（每层）；Never duplicate the numbering prefix in heading text（模型
 # 不写前缀，生成器计数）；heading hierarchy 不跳级；合同 preamble 不编号；签名
@@ -2070,7 +2070,7 @@ def _set_field_run_font(paragraph: Any, east_asia: str, latin: str, size_pt: flo
 
 
 def _enable_update_fields(path: Path) -> None:
-    """settings.xml 写 <w:updateFields w:val="true"/>（case-ref legal 模板同语义）：
+    """settings.xml 写 <w:updateFields w:val="true"/>（contract-method legal 模板同语义）：
     打开时刷新域，页码/页数以真实重排结果为准，不用静态缓存值。"""
     staged = path.with_name(f".{path.name}.updatefields-{uuid.uuid4().hex}")
     try:
@@ -2094,7 +2094,7 @@ def _enable_update_fields(path: Path) -> None:
 
 
 def apply_footer_page_numbers(doc: Any, cfg: dict[str, Any]) -> None:
-    """奇偶页码（doc-bridge：页码「— 1 —」宋体四号，奇数页靠右、偶数页靠左）。
+    """奇偶页码（research-tools：页码「— 1 —」宋体四号，奇数页靠右、偶数页靠左）。
 
     走 evenAndOddHeaders + 两个页脚 + PAGE 真实域；未启用奇偶页设置时退化为
     单一居中页脚（工具做不到时如实退化，不假称奇偶分侧）。
@@ -2133,7 +2133,7 @@ def apply_footer_page_numbers(doc: Any, cfg: dict[str, Any]) -> None:
 
 
 def apply_filing_header_footer(doc: Any, header_lines: list[str]) -> None:
-    """法院文书页眉页脚（case-ref docx_filing.rs HeaderInputs/parse + render_header_xml
+    """法院文书页眉页脚（contract-method docx_filing.rs HeaderInputs/parse + render_header_xml
     + render_footer_xml 语义）：页眉居中仿宋_GB2312 9pt、末行下边框；页脚
     「第 PAGE 页 / 共 NUMPAGES 页」居中、PAGE/NUMPAGES 均为真实域。"""
     for index, section in enumerate(doc.sections):
@@ -2170,14 +2170,14 @@ def apply_filing_header_footer(doc: Any, header_lines: list[str]) -> None:
         _set_field_run_font(paragraph, "仿宋_GB2312", "Times New Roman", 9.0)
 
 
-def cmd_case-ref_filing(args: argparse.Namespace) -> None:
+def cmd_court_filing(args: argparse.Namespace) -> None:
     """法院排版新文稿（A0421）：MD → base 忠实结构 + filing 明示叠加。
 
     filing 叠加语义（docx_filing.rs）：无序列表去圆点（并段为正文）、`---`
     分隔线丢弃、软换行并段（解析器既有行为）；页眉由可信署名数据组装；页脚
     PAGE/NUMPAGES 真实域；只导出新文稿——绝不拿原 DOCX 转 MD 重排覆盖原件。
     """
-    operation = "case-ref-filing"
+    operation = "court-filing"
     require_docx(operation)
     md = Path(args.input).expanduser().resolve()
     if not md.is_file():
@@ -2190,7 +2190,7 @@ def cmd_case-ref_filing(args: argparse.Namespace) -> None:
         doc = Document()
         doc.core_properties.author = "Juscite"
         doc.core_properties.last_modified_by = "Juscite"
-        apply_profile(doc, "case-ref-filing", {"page", "styles"})
+        apply_profile(doc, "court-filing", {"page", "styles"})
         blocks = parse_markdown_blocks(md.read_text(encoding="utf-8"))
         for block in blocks:
             kind = block["type"]
@@ -2227,7 +2227,7 @@ def cmd_case-ref_filing(args: argparse.Namespace) -> None:
                     table.rows[0]._tr.get_or_add_trPr().append(header)
             else:
                 add_markdown_runs(doc.add_paragraph(style="Normal"), block["text"])
-        apply_profile(doc, "case-ref-filing", {"body", "headings"})
+        apply_profile(doc, "court-filing", {"body", "headings"})
         clean = lambda value: (value or "").strip()  # noqa: E731 - HeaderInputs.lines 同语义
         header_lines: list[str] = []
         law_firm = clean(getattr(args, "law_firm", None))
@@ -2247,18 +2247,18 @@ def cmd_case-ref_filing(args: argparse.Namespace) -> None:
             "status": "ok",
             "operation": operation,
             "output": str(out),
-            "profile": "case-ref-filing",
+            "profile": "court-filing",
             "header_lines": header_lines,
             "fonts": {
                 "title": "方正小标宋简体",
                 "headings": "黑体",
                 "body_east_asia": "仿宋_GB2312",
                 "body_latin": "Times New Roman",
-                "note": PROFILES["case-ref-filing"]["font_note"],
+                "note": PROFILES["court-filing"]["font_note"],
             },
             "fields": {"footer": ["PAGE", "NUMPAGES"], "update_fields_on_open": True},
             "summary": {"paragraphs": len(reloaded.paragraphs), "tables": len(reloaded.tables)},
-            "audit": audit_profile(reloaded, "case-ref-filing"),
+            "audit": audit_profile(reloaded, "court-filing"),
         })
     except SystemExit:
         raise
@@ -2266,8 +2266,8 @@ def cmd_case-ref_filing(args: argparse.Namespace) -> None:
         fail(str(exc), operation=operation)
 
 
-# ── P02-W06 A0992：格式检查 + 归一化副本 + 零改动断言（doc-worker documentFormat
-# 九文件等价规则就近移植；原件为 upstream/doc-worker/main/services/documentFormat/
+# ── P02-W06 A0992：格式检查 + 归一化副本 + 零改动断言（doc-practice documentFormat
+# 九文件等价规则就近移植；原件为 upstream/doc-practice/main/services/documentFormat/
 # *.shared.js，档位数值 1:1，不自创数值）。语义边界：文本零改动断言只覆盖
 # word/document.xml 可见文本（w:t 文档序拼接）；域更新/分页/全 XML 保真不在
 # 断言范围，未跑的如实 not_run。──
@@ -3456,7 +3456,7 @@ def _apply_format_pseudo_clean(parts_map: dict[str, bytes], cleanups: set[str], 
 def assert_text_zero_change(original_text: str, copy_text: str, applied: list[dict[str, str]]) -> dict[str, Any]:
     """零改动断言（docxZeroChange assertTextZeroChange 流式差异对齐移植）。
 
-    断言基准原件 = upstream/doc-worker/main/services/documentFormat/docxZeroChange.shared.js
+    断言基准原件 = upstream/doc-practice/main/services/documentFormat/docxZeroChange.shared.js
     （探针用 JS 原件直跑）；本 Python 移植供 worker 写盘前守门，语义同源：
     副本与原件任意差异点必须由清单下一项 before 就地解释；清单项未消费即失败。
     """
@@ -3794,7 +3794,7 @@ def _load_theme(path: str | None, operation: str) -> dict[str, Any] | None:
 
 
 # P02-W02 字段验证规则（与 docs 插件 forms.js validateField 同一套规则合同）：
-# 原 response-schema validator.ex 的 17 种里 7 种真实规则照原逻辑（required/email/url/
+# 原 schema-ref validator.ex 的 17 种里 7 种真实规则照原逻辑（required/email/url/
 # max_length/min_length/min_value/max_value），10 种原件 true 桩按 Python 标准库
 # 真实现（re.fullmatch/datetime/Decimal 语义/os.stat）；未知 rule 具名失败不放行。
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -4507,8 +4507,8 @@ _EVIDENCE_CATALOG_KEYS = ["serial", "name", "source", "proof", "type", "page", "
 
 
 def _load_column_widths_module() -> Any:
-    """加载随包 cn-doc-evidence-list 的原 calculate_column_widths.py（算法不改）。"""
-    script = Path(__file__).resolve().parents[2] / "cn-doc-evidence-list" / "scripts" / "calculate_column_widths.py"
+    """加载随包 cn-evidence-list 的原 calculate_column_widths.py（算法不改）。"""
+    script = Path(__file__).resolve().parents[2] / "cn-evidence-list" / "scripts" / "calculate_column_widths.py"
     if not script.is_file():
         fail(f"列宽脚本缺失：{script}", operation="evidence-catalog")
     import importlib.util
@@ -4980,14 +4980,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", required=True)
     p.set_defaults(func=cmd_legal_opinion)
 
-    p = sub.add_parser("case-ref-filing")
+    p = sub.add_parser("court-filing")
     p.add_argument("--input", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--law-firm", default="")
     p.add_argument("--case-name", default="")
     p.add_argument("--case-no", default="")
     p.add_argument("--document-title", default="")
-    p.set_defaults(func=cmd_case-ref_filing)
+    p.set_defaults(func=cmd_court_filing)
 
     p = sub.add_parser("format-audit")
     p.add_argument("--input", required=True)
@@ -5130,8 +5130,8 @@ def cmd_assemble_blocks(args: argparse.Namespace) -> None:
 
 
 # ── P07-W14（K0426）：OOXML 有界抽取预检 ─────────────────────────────────────
-# 原 legal-sidecar source_adapters._validate_archive_inventory/_xml（legal-sidecar
-# src/legal-sidecar/source_adapters.py:1602-1654，见 PROVENANCE.md P07-W14 节）就近复制
+# 原 knowledge-os source_adapters._validate_archive_inventory/_xml（knowledge-os
+# src/knowledge-os/source_adapters.py:1602-1654，见 PROVENANCE.md P07-W14 节）就近复制
 # 并收口到本 worker 的输入外边界：固定上限只在这里一处（与 A0178 压缩包边界共用
 # 同一组数值口径）；DOCX 读取前完整 ZIP inventory + XML 预算，全部只读不改原件，
 # 每类违规具名 code。defusedxml==0.7.1 随 Office 离线依赖（requirements.txt）；

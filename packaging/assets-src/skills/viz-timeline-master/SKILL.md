@@ -2,7 +2,7 @@
 name: viz-timeline-master
 tags: [法律, 诉讼可视化, 律师, 时间轴, 案件经过, 制图]
 metadata:
-  author: viz
+  author: Juscite Contributors
   version: 2.2.0
   last_updated: 2026-10-26
 description: >-
@@ -150,7 +150,7 @@ description: >-
 ## 它只画时间轴
 
 流程图、当事人关系图、层级树、A/B 对比表不在这里，柱状图折线图饼图这类数据图表
-也不做。那三类共七种由同一个插件里的 `viz-litigation-visual-redraw`（诉讼可视化重画）
+也不做。那三类共七种由同一个插件里的 `viz-litigation-redraw`（诉讼可视化重画）
 负责，它同时也能把你已经有的一张图重画得更好看。
 
 ## 你会拿到什么
@@ -217,7 +217,7 @@ description: >-
 
 各步骤依赖不同。读取 DOCX、识别扫描件、栅格化和导出分别需要相应的库、字体或转换工具。请以本机实际可用能力为准。某项导出不可用时，只列出已成功生成且能打开的格式。
 
-上游完整仓库的自检脚本位于 `../viz-litigation-visual-redraw/scripts/doctor.py`，时间轴检查参数为 `--for timeline`。在宿主中使用面板已提供的操作，不自动安装工具或字体。
+上游完整仓库的自检脚本位于 `../viz-litigation-redraw/scripts/doctor.py`，时间轴检查参数为 `--for timeline`。在宿主中使用面板已提供的操作，不自动安装工具或字体。
 
 完整文档、约束表与决策记录：https://github.com/MiaoQichuan/new-litigation-visualization
 
@@ -241,7 +241,7 @@ description: >-
 Visualization**（把法律画出来）的时间轴模块。它把律师手上的原始材料**忠实还原**成一张
 案件经过时间轴。
 
-与 v1（`viz-litigation-visual-redraw`，重画既有图）的分工：**v1 重画，本模块从材料还原。**
+与 v1（`viz-litigation-redraw`，重画既有图）的分工：**v1 重画，本模块从材料还原。**
 v1 已冻结，本模块复用它的渲染内核与五种格式导出器，不改它一个字。
 
 ## 这个 skill 的立场

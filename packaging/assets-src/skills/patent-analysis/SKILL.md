@@ -1,7 +1,7 @@
 ---
 name: patent-analysis
-homepage: https://github.com/cat-ref/legal-skills
-author: viz-guide律师（微信ywxlaw）
+homepage: https://juscite.local/skills
+author: Juscite Contributors
 version: "2.2.0"
 license: CC-BY-NC
 description: 面向中国发明和实用新型专利的结构化初步分析工具。本技能应在用户需要拆解或解释权利要求、比较专利保护范围、进行产品侵权比对、等同分析、稳定性与无效风险分析、FTO、规避设计、专利价值评估或制作专利分析图表时使用。不要用于：代替专利律师或专利代理师出具正式意见、仅下载/OCR专利、撰写专利申请文件，或在未确认法域与有效权利要求时给出确定性结论；外观设计近似判断需另行采用专门方法并人工复核。
@@ -157,7 +157,7 @@ description: 面向中国发明和实用新型专利的结构化初步分析工�
 | `legal-ocr` / `mineru-ocr` | 将扫描件转换为可检索文本，并回查原页 |
 | `yuandian-law-search` | 核验中国法条、司法解释和案例，不把检索摘要直接当结论 |
 | `legal-proposal-generator` | 基于已经复核的分析结果生成法律服务方案 |
-| `viz-guide` | 将经复核的数据生成高保真图表 |
+| `legal-diagramming` | 将经复核的数据生成高保真图表 |
 | `md2word` | 将最终 Markdown 底稿转换为 Word |
 
 ## 依赖

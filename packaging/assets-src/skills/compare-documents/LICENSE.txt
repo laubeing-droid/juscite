@@ -1,4 +1,4 @@
-来源仓库 workflow-schema-workflows 根 LICENSE 全文（原工作流目录无 LICENSE 文件，按许可义务复制为 LICENSE.txt；Apache-2.0）
+来源仓库 enterprise-legal-workflows 根 LICENSE 全文（原工作流目录无 LICENSE 文件，按许可义务复制为 LICENSE.txt；Apache-2.0）
 
 ===== 以下为原文 =====
 

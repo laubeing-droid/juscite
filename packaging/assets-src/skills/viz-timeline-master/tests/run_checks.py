@@ -17,7 +17,7 @@ GOOD = json.load(open(os.path.join(SKILL, "examples", "vertical-single-column.js
 # The v1 skill's own eight example maps must pass the v2 validator with zero
 # errors. That is the whole claim of "v2 is additive", so it is a test, not a
 # sentence in a README.
-V1_EXAMPLES = os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "examples")
+V1_EXAMPLES = os.path.join(SKILL, "..", "viz-litigation-redraw", "examples")
 
 
 def _code_only(text):
@@ -291,7 +291,7 @@ def _text_boxes(svg):
     宽度用 common.text_w 估，和渲染器自己排版时用的是同一把尺子，所以守卫与被守的
     东西不会各算一套（路由器和渲染器算不同的东西那次已经教过）。
     """
-    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts"))
     from common import text_w
     out = []
     for a, body in _TXT_RE.findall(svg):
@@ -315,7 +315,7 @@ def _render_all():
     import importlib.util
     out = {}
     del REFUSED[:]
-    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts"))
     sys.path.insert(0, os.path.join(SKILL, "scripts"))
     for mod, fn in (("render_multiband", "多层"), ("render_vertical", "纵向"),
                     ("render_vcolumns", "纵列"), ("render_spans_v2", "期间型"),
@@ -593,7 +593,7 @@ def main_render_guards():
     import importlib.util as _gu
     _gs = _gu.spec_from_file_location("geom", os.path.join(SKILL, "scripts", "geom.py"))
     _gm = _gu.module_from_spec(_gs)
-    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts"))
     _gs.loader.exec_module(_gm)
     _legal = _gm.role_pairs()
     for name, svg in svgs.items():
@@ -808,7 +808,7 @@ def main_render_guards():
     # 于是把那个常数放到 40px（等于允许硬拉字距）守卫照样通过：自己给自己打分。
     # 1.8px 这个数是作者判过「肉眼看得出字距被撑开」的那一档，所以守卫的红线定在它以下。
     _J_LIMIT = 1.0
-    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts"))
     from common import text_w as _tw_j
     if _mod("geom").MAX_GAP_ADD > _J_LIMIT + 1e-9:
         msgs.append(f"geom.MAX_GAP_ADD = {_mod('geom').MAX_GAP_ADD}px 超过守卫的红线 "
@@ -1280,7 +1280,7 @@ def main_render_guards():
     # 那两个函数接受一张 SVG 返回变换后的 SVG，所以能直接用在时间轴大师的图上。
     # 这条守卫盯的是「变换不许抛错、且真的改变了产物」：白描要把实心块变成白底框线，
     # 歸藏要换成克莱因蓝加点阵底。变换成功但什么都没改，等于没有这个风格。
-    _v1dir = os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts")
+    _v1dir = os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts")
     if _v1dir not in sys.path:
         sys.path.insert(0, _v1dir)
     try:
@@ -2417,7 +2417,7 @@ def main_render_guards():
     # 事项越多卡越窄：6 项 8 字、10 项 5 字、18 项 2 字。单行放不下折两行。
     _mb_lbl = _mod("render_multiband")
     _cap_lbl = _mod("capacity")
-    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts"))
     from common import text_w as _tw_lbl
 
     def _mk_lbl(_n, _up, _dn):
@@ -2624,7 +2624,7 @@ def main_render_guards():
     if _n_gz:
         _t_txt = "承" * _n_gz
         _gfs = _caps["歸藏风"]["title_fs"]
-        sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw",
+        sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw",
                                         "scripts"))
         from common import text_w as _tw_gz
         _w_gz = _tw_gz(_t_txt, _gfs)
@@ -2709,7 +2709,7 @@ def main_render_guards():
 
     def _rows14(_chars):
         _gm14 = _mod("geom")
-        sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-visual-redraw",
+        sys.path.insert(0, os.path.join(SKILL, "..", "viz-litigation-redraw",
                                         "scripts"))
         from common import text_w as _tw14, wrap as _wr14
         return len(_gm14.wrap_atomic(_LONG14[:_chars], _d14.FS_BODY,
@@ -4190,7 +4190,7 @@ def main_render_guards():
     # numbers themselves are v1's and are not being nudged.
     import importlib.util as _iu
     _cs = _iu.spec_from_file_location(
-        "common", os.path.join(SKILL, "..", "viz-litigation-visual-redraw",
+        "common", os.path.join(SKILL, "..", "viz-litigation-redraw",
                                "scripts", "common.py"))
     _cm = _iu.module_from_spec(_cs)
     _cs.loader.exec_module(_cm)
@@ -4287,7 +4287,7 @@ def main_env_guards():
                 msgs.append(f"Python 3.11 编译失败：{os.path.relpath(f, root)}")
     env = dict(os.environ, PYTHONIOENCODING="gbk")
     for script, args in ((os.path.join(SKILL, "scripts", "pipeline.py"), ["steps"]),
-                         (os.path.join(root, "viz-litigation-visual-redraw", "scripts",
+                         (os.path.join(root, "viz-litigation-redraw", "scripts",
                                        "doctor.py"), [])):
         r = subprocess.run([sys.executable, script, *args], capture_output=True, env=env,
                            cwd=_TF.mkdtemp())
@@ -4542,7 +4542,7 @@ def main():
     # 歸藏风时 drawio 用歸藏配色、不再残留奇川深红。
     import export_formats as _EF18, tempfile as _tf18, shutil as _sh18
     _d18 = _tf18.mkdtemp()
-    _src18 = os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "examples", "timeline-points.json")
+    _src18 = os.path.join(SKILL, "..", "viz-litigation-redraw", "examples", "timeline-points.json")
     _m18 = json.load(open(_src18, encoding="utf-8"))
     _svg18 = os.path.join(_d18, "t.svg")
     _v1r = __import__("render")
@@ -4665,7 +4665,7 @@ def main():
     # 压回正文上（PPT 与 ProcessOn 都会）。文本框本就 wrap="none"，悬挂不会重折行。
     import importlib.util as _il13
     _spec13 = _il13.spec_from_file_location("ep13", os.path.join(
-        SKILL, "..", "viz-litigation-visual-redraw", "scripts", "export_pptx.py"))
+        SKILL, "..", "viz-litigation-redraw", "scripts", "export_pptx.py"))
     _ep13 = _il13.module_from_spec(_spec13); _spec13.loader.exec_module(_ep13)
     _card13 = ('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">'
                '<rect x="60" y="40" width="134" height="157" fill="#F3F4F6"/>'
@@ -4698,7 +4698,7 @@ def main():
         '<text x="100" y="99" font-size="13" fill="#1F2933" text-anchor="middle">并交付场地</text></svg>')
     _vsdx11 = os.path.join(_d11, "t.vsdx")
     _sp11.run([sys.executable,
-               os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts",
+               os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts",
                             "export_vsdx.py"), _svg11, _vsdx11], capture_output=True)
     if not os.path.exists(_vsdx11):
         read_msgs.append("VSDX 导出没跑起来，换行守卫无法验证")
@@ -4806,7 +4806,7 @@ def main():
     _md8 = os.path.join(_d8, "f-溯源索引.md")
     if not os.path.exists(_md8) or "甲｜乙签约" not in open(_md8, encoding="utf-8").read():
         read_msgs.append("缺 node/docx 时溯源索引没有退回 Markdown 版")
-    _doc8 = os.path.join(SKILL, "..", "viz-litigation-visual-redraw", "scripts", "doctor.py")
+    _doc8 = os.path.join(SKILL, "..", "viz-litigation-redraw", "scripts", "doctor.py")
     _env8 = dict(os.environ, PATH=_d8)                         # 模拟连 graphviz 都没有的电脑
     _t8 = _sp8.run([sys.executable, _doc8, "--for", "timeline"], capture_output=True, env=_env8)
     if b"REQUIRED for flowcharts" in _t8.stdout:

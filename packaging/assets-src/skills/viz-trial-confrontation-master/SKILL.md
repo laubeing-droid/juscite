@@ -4,7 +4,7 @@ description: 庭审对抗图大师。按要件审判九步法与请求权基础�
 tags: [legal, litigation, 九步法, 请求权基础, 庭审对抗, 庭前三大法宝, svg, xlsx]
 metadata:
   version: 1.1.0
-  author: viz
+  author: Juscite Contributors
   license: AGPL-3.0-only
   deliverables: [svg, png, xlsx]
   dependencies: [openpyxl]

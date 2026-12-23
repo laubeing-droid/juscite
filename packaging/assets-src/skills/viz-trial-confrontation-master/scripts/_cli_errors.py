@@ -12,7 +12,7 @@
   缺少可选的 Python 包（openpyxl、Pillow……）→ 说缺哪个、请修复安装
   脚本自己抛出的 RuntimeError（这几个模块用它报写给人看的错）→ 原样说出那句话
 
-其余异常照旧打印完整堆栈（那是程序的错，要看到）。设置环境变量 viz_DEBUG=1 时一律打印完整堆栈。
+其余异常照旧打印完整堆栈（那是程序的错，要看到）。设置环境变量 VIZ_DEBUG=1 时一律打印完整堆栈。
 退出码与原来一样（1）：只换说法，不换结果。"""
 import os
 import sys
@@ -29,13 +29,13 @@ def _say(msg, what="输入的问题"):
     except Exception:                                   # noqa: BLE001
         pass
     print(f"出错：{msg}", file=sys.stderr)
-    print(f"（这是{what}，不是程序崩溃；需要看完整堆栈时设置环境变量 viz_DEBUG=1）", file=sys.stderr)
+    print(f"（这是{what}，不是程序崩溃；需要看完整堆栈时设置环境变量 VIZ_DEBUG=1）", file=sys.stderr)
 
 
 def _hook(kind, err, tb, _orig=sys.excepthook):
     import json
     import zipfile
-    if os.environ.get("viz_DEBUG"):
+    if os.environ.get("VIZ_DEBUG"):
         return _orig(kind, err, tb)
     if isinstance(err, ModuleNotFoundError) and err.name:
         pkg = {"PIL": "pillow", "docx": "python-docx", "fitz": "pymupdf"}.get(err.name.split(".")[0],

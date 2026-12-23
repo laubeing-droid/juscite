@@ -2,7 +2,7 @@
 name: knowledge-base-faq-authoring
 description: "Use when authoring FAQ / KB docs, incl. industry-specific."
 version: 1.2.0
-author: agentor-ref + Hermes curator
+author: Case Orchestrator + Hermes curator
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
@@ -412,7 +412,7 @@ accepts plain text (legacy help-desk, ticketing, an old CMS).
   three formats (`.jsonl` + `.json` + `.csv`) by default, re-reads what it wrote,
   cross-checks the record counts, and validates structure (`--check` for CI-style use,
   `--expect N` to assert the pair count, `--formats` to narrow the output).
-- `references/hermes-self-faq-case.md` — worked example: the agentor-ref /
+- `references/hermes-self-faq-case.md` — worked example: the Case Orchestrator /
   Hermes self-FAQ (10 sections, 33 pairs), the evidence commands used, the observed
   heredoc truncation symptom, and the parser leakage bug that was found and fixed.
 - `references/lawyer-domain-faq-case.md` — worked example of the Phase-2b domain

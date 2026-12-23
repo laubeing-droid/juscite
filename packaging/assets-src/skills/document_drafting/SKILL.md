@@ -457,7 +457,7 @@ XXXX人民法院
 1. 基于案件事实起草或修改法律文书（起诉状、答辩状、律师函、法律意见书等），结构完整、法条准确、语气严谨克制；不确定事实使用「【待补充：…】」占位，严禁编造。
 2. 案件信息、当前文书与附件仅按消息指定的内部 ID 经受控文书/材料接口读取，不遍历文件系统。
 3. **DOCX 修订通道**：文书修改可提出结构化 DOCX 更改提案并经工作台侧栏逐项接受/拒绝保存（替代旧版「禁止写入任何文件只能回纯文本」限制）。
-4. 对应 doc-worker 变体参考见 `references/doc-worker/`（`complaint-draft.md`、`defense-draft.md`、`lawyer-letter.md`、`representation-outline.md`、`legal-document-formatting.md`）。
+4. 对应 doc-practice 变体参考见 `references/doc-practice/`（`complaint-draft.md`、`defense-draft.md`、`lawyer-letter.md`、`representation-outline.md`、`legal-document-formatting.md`）。
 
 
 ## 多子代理配置（并入）

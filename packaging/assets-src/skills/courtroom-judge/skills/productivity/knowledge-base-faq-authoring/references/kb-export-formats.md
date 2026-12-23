@@ -92,7 +92,7 @@ validation: OK
 ### Skeleton
 
 ```
-agentor-ref 律师工作场景常见问题解答
+Case Orchestrator 律师工作场景常见问题解答
 
 文档用途：律师事务所内部知识库问答、新人培训、客户答疑
 适用对象：执业律师、实习律师、律师助理、法务人员
@@ -100,12 +100,12 @@ agentor-ref 律师工作场景常见问题解答
 
 一、产品定位
 
-1. agentor-ref 是什么？
+1. Case Orchestrator 是什么？
 答：
-（1）agentor-ref 是部署在本机、专门给律师使用的智能体工具（Agent），不只是聊天问答。
+（1）Case Orchestrator 是部署在本机、专门给律师使用的智能体工具（Agent），不只是聊天问答。
 （2）它能直接在电脑上动手干活：整理卷宗、OCR 扫描件、比对合同…
 
-2. agentor-ref 和法规案例检索数据库有什么区别？
+2. Case Orchestrator 和法规案例检索数据库有什么区别？
 答：
 （1）两者不是替代关系，而是互补关系…
 

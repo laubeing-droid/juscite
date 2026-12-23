@@ -4,15 +4,15 @@
 
 本技能（court-sms）在开发过程中，使用 AI 参考了以下开源项目的思路和规则：
 
-### element-templatesHybridSystem（element-templatesAI案件管理系统）
+### litigation-ref（诉讼案件管理系统）
 
-- **项目地址**：https://github.com/Lawyer-ray/element-templatesHybridSystem
+- **项目地址**：https://github.com/Lawyer-ray/litigation-ref
 - **许可证**：PolyForm Noncommercial License 1.0.0 (附特别许可)
-- **版权所有**：(C) 2025-2099 element-templates
+- **版权所有**：(C) 2025-2099 诉讼参考
 
 ### 具体参考内容
 
-本技能参考了 element-templatesHybridSystem 中以下模块的**设计思路和解析规则**（非直接复制代码）：
+本技能参考了 litigation-ref 中以下模块的**设计思路和解析规则**（非直接复制代码）：
 
 1. **短信解析服务** (`backend/apps/automation/services/sms/sms_parser_service.py`)
    - 短信类型分类逻辑（文书送达 / 信息通知 / 立案通知）
@@ -41,7 +41,7 @@
 
 ### 实现差异
 
-本技能并未直接复制 element-templatesHybridSystem 的代码，而是将其核心逻辑重新实现为 Claude Code Skill 格式：
+本技能并未直接复制 litigation-ref 的代码，而是将其核心逻辑重新实现为 Claude Code Skill 格式：
 
 - **原项目**：Python / Django 服务，使用 Ollama LLM + ddddocr + Playwright
 - **本技能**：Claude Code Skill，利用 Claude NLP 能力 + Playwright MCP
@@ -49,4 +49,4 @@
 
 ### 致谢
 
-感谢element-templates团队开源的法律科技实践成果，为社区提供了宝贵的设计参考。
+感谢诉讼参考团队开源的法律科技实践成果，为社区提供了宝贵的设计参考。

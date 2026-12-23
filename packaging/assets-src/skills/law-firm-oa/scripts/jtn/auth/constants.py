@@ -30,4 +30,4 @@ def cookie_path(account: str) -> Path:
     Cookie 缓存必须按 OA 账号隔离，避免不同律师复用彼此的登录态。
     """
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", account or "")
-    return Path.home() / ".element-templates" / f"jtn_cookies_{safe or 'default'}.json"
+    return Path.home() / ".juscite-oa" / f"jtn_cookies_{safe or 'default'}.json"

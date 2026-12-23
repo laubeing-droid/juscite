@@ -2,7 +2,7 @@
 name: faq-knowledge-base-pipeline
 description: "Use when turning docs into FAQ knowledge-base imports."
 version: 1.0.0
-author: Hermes Agent + agentor-ref
+author: Hermes Agent + Case Orchestrator
 license: MIT
 metadata:
   hermes:

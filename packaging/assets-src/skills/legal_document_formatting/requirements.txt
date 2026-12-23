@@ -18,7 +18,7 @@ Jinja2==3.1.6
 # DOCS-TEMPLATE-BATCH-01 冻结清单共用同 worker 同环境。
 docxcompose==2.2.0
 Babel==2.19.0
-# P05-W04：legal weike 可选 DOM 源叶子（legal/upstream/element-templates/weike + weike_cli.py）
+# P05-W04：legal weike 可选 DOM 源叶子（legal/upstream/cn-litigation/weike + weike_cli.py）
 # 仅供该可选源叶子使用；不重复分发 Chromium，浏览器走受管端点（connect_over_cdp）。
 playwright==1.65.2
 httpx==0.28.1
@@ -29,7 +29,7 @@ pdfminer.six==20260107
 cryptography==50.0.2
 cffi==2.1.1
 pycparser==3.12
-# P07-W14 K0426：OOXML 有界抽取预检的 XML 解析固定依赖（同 Office 离线 CP311 staging；不整装 legal-sidecar）。
+# P07-W14 K0426：OOXML 有界抽取预检的 XML 解析固定依赖（同 Office 离线 CP311 staging；不整装 knowledge-os）。
 defusedxml==0.7.1
 # P14-W50 A0571：cloud-drive-worker.py 可选 Google Drive/OneDrive 同步依赖（未安装时走标准库 REST / 具名提示）。
 google-api-python-client==2.202.0

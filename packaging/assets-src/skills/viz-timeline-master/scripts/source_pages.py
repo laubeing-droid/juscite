@@ -10,7 +10,7 @@ import read_source as reader
 from read_image import check_transcript, count_chars, pdf_pages, render_page
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT/'viz-litigation-visual-redraw'/'scripts'))
+sys.path.insert(0, str(ROOT/'viz-litigation-redraw'/'scripts'))
 from source_check import slides, svg_text, BITMAP
 
 

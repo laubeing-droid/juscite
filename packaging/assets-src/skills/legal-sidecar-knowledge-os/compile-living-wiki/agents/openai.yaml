@@ -1,6 +1,0 @@
-interface:
-  display_name: "legal-sidecar Living Wiki Compiler"
-  short_description: "Compile sources into governed Living Wiki knowledge"
-  default_prompt: "Use $compile-living-wiki to compile an admitted Source Revision into governed legal-sidecar knowledge."
-policy:
-  allow_implicit_invocation: false

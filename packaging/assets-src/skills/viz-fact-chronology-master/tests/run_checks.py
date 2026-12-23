@@ -266,11 +266,11 @@ def versions():
     v = {'SKILL.md': re.search(r'^\s+version:\s*(\S+)', docs['SKILL.md'], re.M).group(1),
          'CHANGELOG.md': re.search(r'^## (\d+\.\d+\.\d+)', open(os.path.join(SKILL, 'CHANGELOG.md'), encoding='utf-8').read(), re.M).group(1)}
     if IN_REPO:
-        m = re.search(r'\*\*V8\*\* \[[^\]]+\]\(plugins/viz-viz/skills/viz-fact-chronology-master/\) \| v(\d+\.\d+\.\d+)', open(os.path.join(REPO, 'README.md'), encoding='utf-8').read())
+        m = re.search(r'\*\*V8\*\* \[[^\]]+\]\(plugins/viz-charts/skills/viz-fact-chronology-master/\) \| v(\d+\.\d+\.\d+)', open(os.path.join(REPO, 'README.md'), encoding='utf-8').read())
         v['仓库 README'] = m.group(1) if m else '（找不到 V8 那一行）'
         en = os.path.join(REPO, 'README.en.md')
         if os.path.exists(en):
-            m = re.search(r'\*\*V8\*\* \[[^\]]+\]\(plugins/viz-viz/skills/viz-fact-chronology-master/\) \| v(\d+\.\d+\.\d+)', open(en, encoding='utf-8').read())
+            m = re.search(r'\*\*V8\*\* \[[^\]]+\]\(plugins/viz-charts/skills/viz-fact-chronology-master/\) \| v(\d+\.\d+\.\d+)', open(en, encoding='utf-8').read())
             v['英文 README'] = m.group(1) if m else '（找不到 V8 那一行）'
     return v
 
@@ -291,8 +291,8 @@ if IN_REPO:
         return (int.from_bytes(h[16:20], 'big'), int.from_bytes(h[20:24], 'big')) if h[:8] == b'\x89PNG\r\n\x1a\n' else None
     icons = {n: png_size(os.path.join(REPO, 'assets', 'icons', n + '.png')) for n in ('v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'dsh')}
     ok('九枚图标都在，都是 192×192', all(v == (192, 192) for v in icons.values()), icons)
-    dsh = open(os.path.join(REPO, 'plugins', 'viz-viz-dsh', 'build.py'), encoding='utf-8').read()
-    nskills = len([d for d in os.listdir(os.path.join(REPO, 'plugins', 'viz-viz', 'skills')) if os.path.exists(os.path.join(REPO, 'plugins', 'viz-viz', 'skills', d, 'SKILL.md'))])
+    dsh = open(os.path.join(REPO, 'plugins', 'viz-charts-dsh', 'build.py'), encoding='utf-8').read()
+    nskills = len([d for d in os.listdir(os.path.join(REPO, 'plugins', 'viz-charts', 'skills')) if os.path.exists(os.path.join(REPO, 'plugins', 'viz-charts', 'skills', d, 'SKILL.md'))])
     ok(f'插件版打包脚本要求的技能数与仓库里的技能数一致（{nskills}）', f'len(skills) != {nskills}' in dsh)
 
     # 首页里的链接与图片都要指向真实存在的文件（改首页、挪文件时最容易断）

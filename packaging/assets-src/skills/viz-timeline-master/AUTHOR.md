@@ -11,14 +11,14 @@ project: 新诉讼可视化 · New Litigation Visualization
 
 本模块（`viz-timeline-master` · 时间轴大师）是 **「新诉讼可视化 / New Litigation
 Visualization」** 开源项目的第二个模块，专责把律师手上的原始材料**忠实还原**成一张
-案件经过时间轴。第一个模块 `viz-litigation-visual-redraw`（诉讼可视化重画）负责
+案件经过时间轴。第一个模块 `viz-litigation-redraw`（诉讼可视化重画）负责
 另一件事：把已经有的一张图重画成克制专业、可直接进诉讼材料的图。
 
 ---
 
 ## 作者
 
-**viz　MIAO QICHUAN**
+**Juscite Contributors　MIAO QICHUAN**
 律师 · 法律 AI 博主 · 讲师 · 畅销书作者
 
 北京执业律师 · 朝阳律协海商海事法专业委员会委员 · 中国政法大学知识产权研究院研究员 ·
@@ -62,4 +62,4 @@ Visualization」** 开源项目的第二个模块，专责把律师手上的原�
 ---
 
 <p align="center"><b>把法律画出来 · Make the Law Visible</b><br/>
-新诉讼可视化 New Litigation Visualization · viz 出品</p>
+新诉讼可视化 New Litigation Visualization · Juscite Contributors 出品</p>

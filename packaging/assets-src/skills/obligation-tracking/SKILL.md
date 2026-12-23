@@ -4,7 +4,7 @@ description: "Build an obligations register from executed contracts, capturing e
 license: "Apache-2.0"
 metadata:
   version: "1.0.0"
-  author: "workflow-schema"
+  author: "enterprise-wf"
   language: "English"
   mike-display-name: "Obligation Tracking"
   mike-type: "assistant"

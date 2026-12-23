@@ -23,8 +23,8 @@
 预览与导出走同一个拼页函数（deck.compose），编辑器里看到的就是 PPTX 里的样子。
 """
 # P13-W179 改编声明（AGPL-3.0-only，原许可不变）：
-#   来源仓库：new-litigation-visualization（新诉讼可视化）3.1.0（viz）
-#   原文件路径：plugins/viz-viz/skills/viz-legal-courseware-master/scripts/studio.py
+#   来源仓库：new-litigation-visualization（新诉讼可视化）3.1.0（Juscite Contributors）
+#   原文件路径：plugins/viz-charts/skills/viz-legal-courseware-master/scripts/studio.py
 #   改动：新增无头命令行模式 --request <请求JSON路径> --response <响应JSON路径>：
 #   读请求、执行单命令（open/save/compose/export）、写响应、退出（0/2/3=成功/待输入/不支持）；
 #   不启动 HTTP、不监听端口。export 增设 csv 与 docx 内容（markdown，交现 DOCX 通道出稿）
@@ -164,7 +164,7 @@ def about_info():
                 j = json.load(open(cand, encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if key == "plugin" or j.get("name") == "viz-viz-dsh":
+            if key == "plugin" or j.get("name") == "viz-charts-dsh":
                 suite = j.get("version")
                 break
         if suite:
@@ -510,7 +510,7 @@ def make_handler(proj):
                     try:
                         if low.endswith(".pptx"):
                             summ = B.import_template(proj.dir, data, "自定义", False, name)
-                            with tempfile.TemporaryDirectory(prefix="viz-frame-") as td:
+                            with tempfile.TemporaryDirectory(prefix="viz7-frame-") as td:
                                 tp = os.path.join(td, "t.pptx")
                                 with open(tp, "wb") as f:
                                     f.write(data)
@@ -558,7 +558,7 @@ def make_handler(proj):
                         if name.endswith(".pptx"):
                             if data[:2] != b"PK":
                                 raise F.FrameError("这不是 .pptx 文件（老式 .ppt 请先另存为 .pptx）")
-                            with tempfile.TemporaryDirectory(prefix="viz-frame-") as td:
+                            with tempfile.TemporaryDirectory(prefix="viz7-frame-") as td:
                                 tp = os.path.join(td, "t.pptx")
                                 with open(tp, "wb") as f:
                                     f.write(data)
@@ -1117,7 +1117,7 @@ def headless_dispatch(folder, req):
     if not os.path.isdir(folder):
         raise ValueError("课件目录不存在")
     # 只读写本 job 目录内的名片：不读用户目录、不写 job 目录外。
-    os.environ["viz_BRAND_DIR"] = os.path.join(folder, "brand")
+    os.environ["VIZ_BRAND_DIR"] = os.path.join(folder, "brand")
     proj = Project(folder)
     if command == "open":
         return _headless_open(proj)

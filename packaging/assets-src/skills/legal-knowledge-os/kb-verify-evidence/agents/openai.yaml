@@ -1,0 +1,4 @@
+interface:
+  display_name: "knowledge-os Evidence Verifier"
+  short_description: "Verify source-bound evidence before relying"
+  default_prompt: "Use $kb-verify-evidence to verify the selected evidence before relying on it."

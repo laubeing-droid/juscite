@@ -4631,7 +4631,7 @@ section('P10-W58', '交付准备与来源边界：默认签名、PDF 加密导�
     assert.equal(cInj.status, 'untrusted_input')
     assert.equal(cInj.permissionsChanged, false)
 
-    const cflDir = join(rig.repo, 'packaging/assets-src/skills/cfl-work-methods/references')
+    const cflDir = join(rig.repo, 'packaging/assets-src/skills/legal-work-methods/references')
     const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
     assert.equal(sha(join(cflDir, 'CONNECTORS.md')), sha(join(cflDir, 'upstream/CONNECTORS.md')), 'CONNECTORS.md 逐字节一致')
     assert.equal(sha(join(cflDir, 'launch-review-source.md')), sha(join(cflDir, 'upstream/product-legal/skills/launch-review/SKILL.source.md')), 'launch-review-source.md 逐字节一致')

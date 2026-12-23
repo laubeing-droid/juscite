@@ -1,7 +1,7 @@
 # 监管动态盯守方法（regulatory-watch）
 
 > 本参考由模型按需读取（legal_research Skill 的 SKILL.md 调用面不变）。
-> 方法迁自 diligence `regulatory-legal/skills/reg-feed-watcher/SKILL.md`
+> 方法迁自 legal-work-methods `regulatory-legal/skills/reg-feed-watcher/SKILL.md`
 > 与 `references/source-catalog.md`（Apache-2.0，URL 核验日期 2026-05，转写
 > 于 2026-12-14）；知识库侧的人控执行器是 `knowledge/regulatory-watch.js`
 > （工具 `regulatory_watch_run`，路由 `/api/juscite-knowledge/regulatory-watch/*`）。

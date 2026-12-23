@@ -78,7 +78,7 @@ def vertical_tag(draw, x, y, w, h, text):
 
 
 def main():
-    out = Path('/Users/legacy-e/.openclaw/workspace/output/data-compliance-technical-route.png')
+    out = Path('/Users/demo/.host-bridge/workspace/output/data-compliance-technical-route.png')
     out.parent.mkdir(parents=True, exist_ok=True)
 
     img = Image.new('RGB', (W, H), BG)

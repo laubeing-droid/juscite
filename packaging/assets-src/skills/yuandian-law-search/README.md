@@ -149,4 +149,4 @@ MIT License — 详见 [LICENSE.txt](LICENSE.txt)。
 
 ## 作者
 
-viz-guide律师（微信 ywxlaw）
+Juscite Contributors

@@ -1,4 +1,4 @@
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · litigation-legal/agents/docket-watcher.md
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆 · litigation-legal/agents/docket-watcher.md
      （P08-W06/A0399 全文迁入本 references/ 子目录）。
      适配两处，其余全文保留：两条不信任规则（模型文书类别只是候选必须读原文；quiet 只是
      feed 状态≠案件无新事件）与"Does NOT calendar deadlines"原话逐字保留；删除

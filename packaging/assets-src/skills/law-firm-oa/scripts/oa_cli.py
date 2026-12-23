@@ -11,7 +11,7 @@ Protocol (mirrors legal_document_formatting/scripts/pdf_worker.py emit style):
 - Exit codes: 0=done, 1=business failure/cancelled/timeout, 2=invalid arguments.
 
 Security: credentials are kept in memory only and never echoed to stdout/stderr.
-Source reference: element-templatesHybridSystem JTN closure (MIT + Additional Restrictions;
+Source reference: litigation-ref JTN closure (MIT + Additional Restrictions;
 see LICENSE.txt and SOURCE.md).
 """
 from __future__ import annotations

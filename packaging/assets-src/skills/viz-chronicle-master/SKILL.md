@@ -4,7 +4,7 @@ description: 大事记表大师。把一批案件材料整理成《案件大事�
 tags: [legal, litigation, chronicle, docx, xlsx, 大事记, 庭前三大法宝]
 metadata:
   version: 1.0.0
-  author: viz
+  author: Juscite Contributors
   license: AGPL-3.0-only
   deliverables: [docx, xlsx, pdf, svg, png, casefile.json]
   dependencies: [openpyxl]

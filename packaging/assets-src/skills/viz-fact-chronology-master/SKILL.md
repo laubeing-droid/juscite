@@ -4,7 +4,7 @@ description: 案件看板大师。依据案件各方材料（起诉状、答辩�
 tags: [legal, litigation, chronology, timeline, interactive, html, 案件看板, 事实时间线, 事实经过]
 metadata:
   version: 1.0.0
-  author: viz
+  author: Juscite Contributors
   license: AGPL-3.0-only
   deliverables: [html, base.json]
   dependencies: []

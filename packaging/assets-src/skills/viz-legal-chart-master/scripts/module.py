@@ -25,7 +25,7 @@ from styles import _BASE, WHITELIST, STYLES
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 TOKENS = os.path.join(ROOT, "design", "tokens.json")
-SCHEMA = "viz-viz/module@1"
+SCHEMA = "viz-charts/module@1"
 
 # V7 页面（16:9，1280 × 720）上的版位。宽高都是模块自己的外框，含模块内的标题与来源行。
 SLOTS = {
@@ -71,7 +71,7 @@ def tokens():
             "custom_accent": False,
         }
     return {
-        "schema": "viz-viz/tokens@1",
+        "schema": "viz-charts/tokens@1",
         "generated_by": "scripts/module.py tokens —— 不要手改，改 styles.py 后重新生成",
         "skill": "V6 viz-legal-chart-master", "version": version(),
         "styles": styles,

@@ -9,7 +9,7 @@ description: >
 argument-hint: "[--days N to change window | --missed for lapsed windows]"
 ---
 
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/renewal-tracker/SKILL.md（P08-W06/A0028 复制适配）。
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/renewal-tracker/SKILL.md（P08-W06/A0028 复制适配）。
      仅三处适配，其余全文未删改：
      ①本地工具调用名接现 skills/Pi 约定（/commercial-legal:renewal-tracker → renewal-tracker）；
      ②持久登记走 Juscite cases 合同登记（contract_deals/deal_contracts 共享主档，不维护 YAML 第二真相源）；
@@ -213,7 +213,7 @@ The renewal-watcher agent in this plugin runs this skill on a schedule (weekly b
 
 ## 附：字段参考（复制件）
 
-**来源：diligence commercial-legal/skills/renewal-tracker/references/renewal-register.yaml @ 20261206_克隆（Apache-2.0）。**
+**来源：legal-work-methods commercial-legal/skills/renewal-tracker/references/renewal-register.yaml @ 20261206_克隆（Apache-2.0）。**
 Juscite 持久登记走 cases 合同登记（deal_contracts 行的 term_end / renewal_period / notice_method / cancel_effective / transit_buffer_days / send_by / date_basis_json / window_grade 字段），不维护 YAML 第二真相源；下表仅作字段命名与语义参考。
 
 # Renewal Register

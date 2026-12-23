@@ -12,20 +12,20 @@
 
 ## 1.1 两个 skill，一个仓库
 
-仓库 `new-litigation-visualization`，GitHub 上从旧名 `viz-litigation-visual-redraw`
-重定向而来。插件名 `viz-viz`，装两个 skill：
+仓库 `new-litigation-visualization`，GitHub 上从旧名 `viz-litigation-redraw`
+重定向而来。插件名 `viz-charts`，装两个 skill：
 
 ```
-plugins/viz-viz/
+plugins/viz-charts/
 ├── .claude-plugin/plugin.json          version 1.0.0，只在这里声明版本
 └── skills/
-    ├── viz-litigation-visual-redraw/   下称「v1」——已发布，原封不动
+    ├── viz-litigation-redraw/   下称「v1」——已发布，原封不动
     └── viz-timeline-master/            下称「本 skill」——在建
 ```
 
 ## 1.2 v1 是什么（务必读完这一节）
 
-v1 是仓库作者viz律师已发布的 skill，叫「诉讼可视化重画」。它做的事是：
+v1 是仓库作者Juscite Contributors律师已发布的 skill，叫「诉讼可视化重画」。它做的事是：
 **用户给一张已有的图或一份结构化描述，它按一套固定的视觉规范重画出来。**
 
 v1 已经解决了很多问题，而且解决得比新写一遍更好。它包含：
@@ -57,7 +57,7 @@ v1 已经解决了很多问题，而且解决得比新写一遍更好。它包�
 - 审计摘要留在回复里，**永不画到图上**。
 - 落款默认关闭。印刷字号下限 **8pt**。
 
-**v1 的实现在 `plugins/viz-viz/skills/viz-litigation-visual-redraw/scripts/`**：
+**v1 的实现在 `plugins/viz-charts/skills/viz-litigation-redraw/scripts/`**：
 `common.py`（字阶、色板、`wrap`、`text_w`、`parse_date`、`load_map`）、`lint.py`
 （版面检查）、`render.py`（总入口，含 `_png_safe_svg`、`svg_to_png`、`to_monochrome`、
 以及一个会报错的替换辅助 `_sub(need=True)`）、各图种的 `render_points.py` /
@@ -566,7 +566,7 @@ fixture 里也不要写形似案号的东西。守卫按模式判、分不出真
 ## 3.1 接手时先跑这三条
 
 ```
-cd plugins/viz-viz/skills/viz-timeline-master
+cd plugins/viz-charts/skills/viz-timeline-master
 python3 tests/run_checks.py          # 全部通过 + 24/24 条守卫确认可失败
 python3 tests/check_anonymised.py    # 未发现未脱敏标识
 python3 scripts/validate_map.py examples/*.json    # 8/8 份地图通过
@@ -639,7 +639,7 @@ viz-timeline-master/
    时间与确定度 1600 / 出处 1900 / 原文引用 3838 / 文书类型 1600 DXA），三线表、
    全表无竖线，深红只用于与图上强调同一处的编号，手写 OOXML 零依赖。没建。
 5. **共享内核未抽。** `geom.py` 里的 `hairline`、`wrap_atomic`、`dot_metrics`、
-   `snap_centre` 应搬进插件级内核（`plugins/viz-viz/lib/`），并把 v1 的
+   `snap_centre` 应搬进插件级内核（`plugins/viz-charts/lib/`），并把 v1 的
    `_sub(need=True)` 一起抽出来；v1 自己那几份副本仍带已知缺陷（直线未吸附、
    `wrap` 拆数字）。等 v1 解冻再动。
 6. **SKILL.md 的相对路径问题。** v1 的 SKILL.md 用 `scripts/render.py` 这样的相对

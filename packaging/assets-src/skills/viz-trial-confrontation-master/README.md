@@ -66,4 +66,4 @@ python3 scripts/pipeline.py 案件.json 出图      # ③ 换成您的案件；�
 | 设计取舍 | `docs/adr/` |
 | 每个版本改了什么 | `CHANGELOG.md` |
 
-作者：viz · 许可：AGPL-3.0 · 版本见 `SKILL.md`
+作者：Juscite Contributors · 许可：AGPL-3.0 · 版本见 `SKILL.md`

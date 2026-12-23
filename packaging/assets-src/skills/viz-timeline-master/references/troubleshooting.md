@@ -84,7 +84,7 @@
 ## 五 · 环境类：少一个工具
 
 跑一次环境自检，它逐项列出缺什么、缺了会退化成什么样。自检脚本属于共享内核：完整
-仓库里是 `python3 ../viz-litigation-visual-redraw/scripts/doctor.py --for timeline`，SkillHub 的
+仓库里是 `python3 ../viz-litigation-redraw/scripts/doctor.py --for timeline`，SkillHub 的
 单目录分发包里内核随包带上，直接跑 `python3 scripts/doctor.py`。
 **没有一项是装不上，都是少一种格式**：
 

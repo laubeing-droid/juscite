@@ -6,14 +6,14 @@ argument-hint: "[slug] [--format=working|sof|witness-[name]]"
 
 # /chronology
 
-1. Load `~/.claude/plugins/config/diligence/litigation-legal/matters/[slug]/matter.md` → theory, pivot fact, key facts.
-2. Load `~/.claude/plugins/config/diligence/litigation-legal/CLAUDE.md` → Document storage sources, default matter folder pattern.
+1. Load `~/.claude/plugins/config/legal-work-methods/litigation-legal/matters/[slug]/matter.md` → theory, pivot fact, key facts.
+2. Load `~/.claude/plugins/config/legal-work-methods/litigation-legal/CLAUDE.md` → Document storage sources, default matter folder pattern.
 3. Follow the workflow and reference below.
-4. Identify sources in order: user-provided paths this session, default matter folder, declared sources from `~/.claude/plugins/config/diligence/litigation-legal/CLAUDE.md`.
+4. Identify sources in order: user-provided paths this session, default matter folder, declared sources from `~/.claude/plugins/config/legal-work-methods/litigation-legal/CLAUDE.md`.
 5. For readable sources: extract dated events. For unreachable sources: note in Gaps.
 6. De-dupe, merge with sources list per event.
 7. Tag significance (🔴/🟡/⚪) per matter theory.
-8. Write `~/.claude/plugins/config/diligence/litigation-legal/matters/[slug]/chronology.md` (or format variant per flag).
+8. Write `~/.claude/plugins/config/legal-work-methods/litigation-legal/matters/[slug]/chronology.md` (or format variant per flag).
 9. If prior version exists: version number increments, diff summary presented to user.
 10. Confirm before finalizing: "Here's what I built. Scan the 🔴 entries — anything I miscalled?"
 
@@ -64,7 +64,7 @@ Common:
 - Any files the user uploads or paths they provide in-session.
 
 `--matter` mode also reads:
-- `~/.claude/plugins/config/diligence/litigation-legal/matters/[slug]/matter.md` → case theory, key facts, pivot fact (for significance tagging), key dates.
+- `~/.claude/plugins/config/legal-work-methods/litigation-legal/matters/[slug]/matter.md` → case theory, key facts, pivot fact (for significance tagging), key dates.
 - Default matter folder pattern from CLAUDE.md → where docs for this slug live.
 
 `--documents` mode also reads:
@@ -161,7 +161,7 @@ Default output is the working chronology. Variants on request.
 
 ### Working chronology (default)
 
-Location: `~/.claude/plugins/config/diligence/litigation-legal/matters/[slug]/chronology.md`. Complete, tagged, annotated. The reference doc counsel works from.
+Location: `~/.claude/plugins/config/legal-work-methods/litigation-legal/matters/[slug]/chronology.md`. Complete, tagged, annotated. The reference doc counsel works from.
 
 ```markdown
 [WORK-PRODUCT HEADER — per plugin config ## Outputs — differs by role; see `## Who's using this`]

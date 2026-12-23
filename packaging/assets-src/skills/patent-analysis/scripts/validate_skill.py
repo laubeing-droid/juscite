@@ -375,7 +375,7 @@ def check_repo_sync(repo_root: Path) -> list[str]:
         "mineru-ocr",
         "yuandian-law-search",
         "legal-proposal-generator",
-        "viz-guide",
+        "viz-legal-guide",
         "md2word",
     ]:
         if not (repo_root / "skills" / collaborator / "SKILL.md").is_file():

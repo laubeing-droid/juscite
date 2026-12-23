@@ -48,7 +48,7 @@ metadata:
 my-deck/
   deck.json     课件说明（编辑器自动保存；AI 与模型也直接写它）
   assets/       素材：V6 图表说明 *.json、V1–V5 的图 *.svg
-  brand/        （可选）这套课件专用的律所名片；没有就用本机公共名片 ~/.viz-viz/brand/
+  brand/        （可选）这套课件专用的律所名片；没有就用本机公共名片 ~/.viz-charts/brand/
   ai/           编辑器发给 AI 的请求（requests.json）
   exports/      导出的 PPTX
 ```
@@ -174,7 +174,7 @@ python3 scripts/build.py my-deck               # 导出到 my-deck/exports/<标�
 
 编辑器「律所」页填一次：Logo（PNG / JPG / SVG，≤ 2MB）、律所名称 / 介绍 / 业务领域 / 地址 / 电话 / 邮箱 / 网址、
 每位律师的姓名 / 职务 / 介绍 / 专长 / 代表业绩。存在课件目录的 `brand/`（有就用它），否则存本机公共名片
-`~/.viz-viz/brand/`（环境变量 `viz_BRAND_DIR` 可改），以后每套课件都能用。格式见 `scripts/brand.py` 文件头。
+`~/.viz-charts/brand/`（环境变量 `VIZ_BRAND_DIR` 可改），以后每套课件都能用。格式见 `scripts/brand.py` 文件头。
 
 - 一键生成：律所介绍页、律师简介页（含代表业绩）、结束页（谢谢 + 联系方式）。不需要 AI；要按场合润色再交给 AI。
 - 介绍卡、联系方式卡、Logo 都**实时读名片**：改名片，所有介绍页跟着变。

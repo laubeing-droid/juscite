@@ -1,7 +1,7 @@
 # 证据 AI 辅助方法（证明目的建议与三性审查）
 
 > 来源（登记见 `packaging/assets-src/skills/case_analysis/SOURCE.md` 与
-> `plugins/dsh-engine/PROVENANCE.md` P07-W07 节）：element-templates `evidence_ai_service.py`
+> `plugins/dsh-engine/PROVENANCE.md` P07-W07 节）：诉讼参考 `evidence_ai_service.py`
 > （无许可文件，未授予复制权；业主 2026-12-08 授权照搬后适配）的 `PURPOSE_PROMPT`
 > 与 `CROSS_EXAM_PROMPT` 及三维 JSON 契约。改了什么：整理为方法资产；补边界校验
 > 口径（候选待律师采纳），接入现 Pi 空侧会话结构输出。

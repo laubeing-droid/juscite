@@ -1,6 +1,0 @@
-interface:
-  display_name: "legal-sidecar Knowledge OS (Deprecated)"
-  short_description: "Legacy wrapper for bounded legal-sidecar knowledge workflows"
-  default_prompt: "Use $use-knowledge-assets only for legacy compatibility; prefer the matching replacement Skill."
-policy:
-  allow_implicit_invocation: false

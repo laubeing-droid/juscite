@@ -1,4 +1,0 @@
-interface:
-  display_name: "legal-sidecar Source Compiler"
-  short_description: "Compile admitted sources into governed knowledge"
-  default_prompt: "Use $legal-sidecar-compile-source to compile this admitted source with owner approval."

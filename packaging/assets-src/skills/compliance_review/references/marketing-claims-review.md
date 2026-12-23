@@ -10,7 +10,7 @@ user-invocable: false
 ---
 
 > **P04-W13 Juscite 适配注记（A0340）**
-> - 来源：`diligence`（commit `4a6c651889c9`，**Apache-2.0**）`product-legal/skills/marketing-claims-review/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
+> - 来源：`legal-work-methods`（commit `4a6c651889c9`，**Apache-2.0**）`product-legal/skills/marketing-claims-review/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
 > - **适配规则**：
 >   1. **覆盖分母完整**：五类主张（模糊/具体/比较/暗示/绝对）逐句抽入分母（如 10 句即按 10 句计分母）；模糊句可判无进一步处理但**须保留在分母中并给出不处理理由**，不先以 puffery 假定免责。
 >   2. **证据有效性**：每条需确证主张列明所需证据要素（数据样本、对比对象、测试日期、产品版本）；如「快50%」仅旧版不同硬件 benchmark 支撑时，须标「未充分支持」；有链接未读取的标「未证」。只对所引主张研究适用法/媒介/平台规范，未核法条**不得**标「已法律批准」。
@@ -19,7 +19,7 @@ user-invocable: false
 
 # /marketing-claims-review
 
-1. Load `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md` → Marketing claims standards.
+1. Load `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md` → Marketing claims standards.
 2. Apply the claim taxonomy and review workflow below.
 3. Extract every claim. Classify: puffery / factual / comparative / implied / absolute.
 4. For each non-puffery claim: substantiation check, suggested fix.
@@ -34,7 +34,7 @@ user-invocable: false
 
 ## Matter context
 
-**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/product-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/diligence/product-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
+**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/product-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/legal-work-methods/product-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
 
 ---
 
@@ -44,7 +44,7 @@ Marketing wants to say the product is the best. Legal needs it to be true, or at
 
 ## Load standards
 
-Read `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md` → `## Marketing claims`:
+Read `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md` → `## Marketing claims`:
 - Comparative claims policy (allowed with substantiation / discouraged / never)
 - Substantiation standard (what's required before a claim ships)
 - Common rejected claims (learn from history)
@@ -101,7 +101,7 @@ Naming a competitor or implying one. Research the applicable rules for comparati
 | "The only platform that does X" | False if anyone else does X — "The first platform to..." (if true) or drop "only" |
 | "[Competitor] can't do this" | Show your feature. Let the viewer compare. |
 
-Per `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md` — if comparative claims are "never," flag all of them. If "allowed with substantiation," check for the substantiation.
+Per `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md` — if comparative claims are "never," flag all of them. If "allowed with substantiation," check for the substantiation.
 
 ### Implied claims
 
@@ -151,7 +151,7 @@ Common drift: marketing copy written from an early spec, product changed, nobody
 
 ### Step 4: Output
 
-Prepend the work-product header from `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md` `## Outputs` (it differs by user role — see `## Who's using this`).
+Prepend the work-product header from `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md` `## Outputs` (it differs by user role — see `## Who's using this`).
 
 ```markdown
 [WORK-PRODUCT HEADER — per plugin config ## Outputs]
@@ -169,7 +169,7 @@ Prepend the work-product header from `~/.claude/plugins/config/diligence/product
 
 **Ready to ship:** [Yes | With changes below | No — rewrite needed]
 
-> **Before emitting "Ready to ship: Yes" (i.e., approving a claim for external use / publication):** Read `## Who's using this` in `~/.claude/plugins/config/diligence/product-legal/CLAUDE.md`. If the Role is Non-lawyer:
+> **Before emitting "Ready to ship: Yes" (i.e., approving a claim for external use / publication):** Read `## Who's using this` in `~/.claude/plugins/config/legal-work-methods/product-legal/CLAUDE.md`. If the Role is Non-lawyer:
 >
 > > Approving a marketing claim for publication is a legal act — once published, substantiation gaps and comparative-claim exposure become enforcement or competitor-challenge risk. Have you reviewed this with an attorney? If yes, proceed. If no, here's a brief to bring to them:
 > >

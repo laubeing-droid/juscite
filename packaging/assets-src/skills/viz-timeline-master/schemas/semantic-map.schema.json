@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/MiaoQichuan/new-litigation-visualization/semantic-map.schema.json",
-  "title": "viz-viz semantic map (v2, additive over v1)",
+  "title": "viz-charts semantic map (v2, additive over v1)",
   "type": "object",
   "required": [
     "schema_version",

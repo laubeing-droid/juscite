@@ -35,8 +35,8 @@ import brand as B
 import prov as P_
 
 W, H = G.W, G.H
-SCHEMA = "viz-viz/deck@2"
-OLD_SCHEMA = "viz-viz/deck@1"
+SCHEMA = "juscite-viz/deck@2"
+OLD_SCHEMA = "viz-charts/deck@1"
 STYLES = ("奇川风", "歸藏风")
 CUSTOM = "自定义"        # 用户上传模板 / 截图 / 选主色得到的风格，一律叫「自定义」（作者定的：不为哪一家律所单立风格名）
 MIN_BODY = 16.0          # 正文最小 16px：投影到教室后排也看得清
@@ -112,7 +112,7 @@ def firm_of(deck, base_dir):
 
 
 def _newer(got, mine):
-    """got 是同一种格式、但代际号比 mine 大（例如 viz-viz/deck@3 对 viz-viz/deck@2）→ 返回 got，否则 None。"""
+    """got 是同一种格式、但代际号比 mine 大（例如 viz-charts/deck@3 对 juscite-viz/deck@2）→ 返回 got，否则 None。"""
     import re as _re
     g = _re.fullmatch(r"(.+)@(\d+)", str(got or ""))
     m = _re.fullmatch(r"(.+)@(\d+)", mine)

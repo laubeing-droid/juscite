@@ -5,7 +5,7 @@
   "url": "https://github.com/AiYuSherry/data-compliance-review",
   "branch": "main",
   "scope": "project-only",
-  "state_path": ".openclaw/data-compliance-review/default-sync-state.json",
+  "state_path": ".host-bridge/data-compliance-review/default-sync-state.json",
   "paths": [
     ".gitignore",
     "API_CONTRACT.md",

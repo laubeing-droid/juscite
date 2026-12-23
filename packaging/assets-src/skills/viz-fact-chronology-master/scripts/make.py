@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """一条命令：拼底稿 → 检查 → 生成页面。
 
-来源：new-litigation-visualization 3.1.0（viz，AGPL-3.0-only）
-      plugins/viz-viz/skills/viz-fact-chronology-master/scripts/make.py 原件复制。
+来源：new-litigation-visualization 3.1.0（Juscite Contributors，AGPL-3.0-only）
+      plugins/viz-charts/skills/viz-fact-chronology-master/scripts/make.py 原件复制。
 Juscite 改动（P13-W182）：算式核对由浮点 eval 改为 ast 解析 + decimal.Decimal
       十进制精确计算（新增本文件 main() 之前的 calc()），其余原样保留。
 

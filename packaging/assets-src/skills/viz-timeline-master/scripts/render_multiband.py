@@ -28,7 +28,7 @@ import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts"))
 import paper  # noqa: E402
 from common import wrap, text_w, esc, C, FONT, TITLE_FONT, FS, TOKENS  # noqa
 from geom import rule, dot_metrics, R_MIN, wrap_atomic, body_lines, snap_axis, order_by_time  # noqa

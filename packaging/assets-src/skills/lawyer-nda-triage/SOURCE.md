@@ -1,1 +1,3 @@
-agentor-ref v3.0.6 runtime/app/resources/product-skills/legal/contract-management/NDA快筛。规范元数据，调整工具与审阅边界，评分和引文按本机流程适配。保留原作者与许可声明。
+# Module Reference
+
+Juscite internal module reference.

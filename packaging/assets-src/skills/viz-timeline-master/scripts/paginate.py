@@ -20,7 +20,7 @@ Three rules, all of them enforced rather than assumed:
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-litigation-redraw", "scripts"))
 sys.path.insert(0, HERE)
 import paper  # noqa: E402
 from common import text_w, wrap, esc, C, FONT, TITLE_FONT, FS  # noqa

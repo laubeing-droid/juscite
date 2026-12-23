@@ -1,1 +1,0 @@
-legal-sidecar 20261206 克隆 plugins/legal-sidecar-knowledge-os/skills 八目录 Apache-2.0。适配权限边界和停用旧包装入口。

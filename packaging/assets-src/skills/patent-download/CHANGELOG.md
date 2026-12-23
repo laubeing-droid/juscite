@@ -72,7 +72,7 @@
 - **wrapper 注释**：`patent-download.sh` 补充分流逻辑说明（google → cli.py，其他 → download.py epub 旧入口）
 
 ### 文档完善
-- **LICENSE.txt 版权行**：修正为项目统一的 `Copyright (c) 2025 viz-guide律师（微信ywxlaw）`（原为 `2026 viz-guide`，缺后缀）
+- **LICENSE.txt 版权行**：修正为项目统一的 `Copyright (c) 2025 Juscite Contributors`（原为 `2026 Juscite Contributors`，缺后缀）
 - **download.py / epub.py 交叉注释**：说明 `download.py` 是 epub 平台的相对完整实现，`platforms/epub.py` 为 cli.py 统一架构下的占位
 
 ### 技术优化

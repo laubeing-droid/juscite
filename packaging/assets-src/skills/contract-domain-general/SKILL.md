@@ -55,7 +55,7 @@ description: Juscite 预装技能：合同类型不明或跨域交易时的通�
 
 ## 合同起草方法参考（三观四步法）
 
-需要从口语化交易需求起草合同时，先参考 [`references/case-ref-drafting.md`](references/case-ref-drafting.md)：三观判类型 → 三点一线结构大纲 + 引导式信息采集 + 关键追问 → 补答后生成完整草案 → 多轮修订（CAS 版本链与终稿显式确认）。该参考件仅为方法资产（来源 case-ref，PolyForm-Noncommercial-1.0.0，见本目录 `SOURCE.md`）；未知事实保留 `____`/待核实、不编造，模型结构输出不等于法律正确。
+需要从口语化交易需求起草合同时，先参考 [`references/contract-drafting-method.md`](references/contract-drafting-method.md)：三观判类型 → 三点一线结构大纲 + 引导式信息采集 + 关键追问 → 补答后生成完整草案 → 多轮修订（CAS 版本链与终稿显式确认）。该参考件仅为方法资产（来源 contract-method，PolyForm-Noncommercial-1.0.0，见本目录 `SOURCE.md`）；未知事实保留 `____`/待核实、不编造，模型结构输出不等于法律正确。
 
 ## 执行合同（skill execution contract）
 

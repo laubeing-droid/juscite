@@ -333,7 +333,7 @@ r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "make.py"), os
                    capture_output=True, text=True, encoding="utf-8")
 man = json.load(open(os.path.join(mdir, "m.module.json"), encoding="utf-8")) if r.returncode == 0 else {}
 ok("模块清单：带原样说明（无内部字段）、版位、无障碍、出处，可凭它重新渲染",
-   man.get("schema") == "viz-viz/module@1" and "data" in man.get("spec", {})
+   man.get("schema") == "viz-charts/module@1" and "data" in man.get("spec", {})
    and not any(k.startswith("_") for k in man.get("spec", {})) and man["slots"]["full"]
    and man["render"]["accent"] == "#991B1B" and man["annotations"], (r.stderr or "")[-200:])
 if man:
@@ -462,7 +462,7 @@ _, rep = make.build(os.path.join(EX, "bar-filings.json"), "歸藏风", None, Non
 ok("N18 歸藏风 + 档案 → 照常出图，只用克莱因蓝", rep["accent"] == "#002FA7" and not rep["problems"])
 
 print("　单独安装包")
-IN_REPO = os.path.isdir(os.path.join(ROOT, "..", "viz-litigation-visual-redraw", "scripts"))
+IN_REPO = os.path.isdir(os.path.join(ROOT, "..", "viz-litigation-redraw", "scripts"))
 if IN_REPO:
     pk = tempfile.mkdtemp()
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "pack_standalone.py"), "-o", pk],
@@ -967,7 +967,7 @@ ok("这条检查自己能失败：加一条没配改坏验证的 G99，会被认
 
 print("　全插件：命令行 --help 只打印用法、坏输入说人话（学自 VGraph 与案图）")
 _skills = os.path.dirname(ROOT)
-_mods = [d for d in ("viz-litigation-visual-redraw", "viz-timeline-master", "viz-legal-relation-master",
+_mods = [d for d in ("viz-litigation-redraw", "viz-timeline-master", "viz-legal-relation-master",
                      "viz-chronicle-master", "viz-trial-confrontation-master", "viz-legal-chart-master")
          if os.path.isdir(os.path.join(_skills, d, "scripts"))]
 if len(_mods) < 6:
@@ -1065,8 +1065,8 @@ else:
     except ImportError:
         _xl = False
     _bj = [
-        ([sys.executable, os.path.join(_sk, "viz-litigation-visual-redraw", "scripts", "render.py"),
-          _bom(os.path.join(_sk, "viz-litigation-visual-redraw", "examples", "flowchart.json")),
+        ([sys.executable, os.path.join(_sk, "viz-litigation-redraw", "scripts", "render.py"),
+          _bom(os.path.join(_sk, "viz-litigation-redraw", "examples", "flowchart.json")),
           os.path.join(_wd, "v1 输出", "f"), "--formats=svg"], "V1 render.py", False),
         ([sys.executable, os.path.join(_sk, "viz-timeline-master", "scripts", "render_figure.py"),
           _bom(os.path.join(_sk, "viz-timeline-master", "examples", "two-sides-numbered.json")),
@@ -1290,7 +1290,7 @@ else:
        not _fm, _fm[:4])
     _probe_fm = _frontmatter("---\nname: x-y\nmetadata:\n  v: 1\ndescription: >-\n  " + "长" * 1030 + "\n  尾\n---\n正文")
     ok("这条检查自己能失败：折行写的 1032 字 description 被量出来", _probe_fm == ("x-y", "长" * 1030 + " 尾"), _probe_fm[1][:20] if _probe_fm[1] else None)
-    _repo = os.path.dirname(_skills)                                   # plugins/viz-viz
+    _repo = os.path.dirname(_skills)                                   # plugins/viz-charts
     _plug = os.path.join(_repo, ".claude-plugin", "plugin.json")
     _mk = os.path.join(os.path.dirname(os.path.dirname(_repo)), ".claude-plugin", "marketplace.json")   # 仓库根
     try:
@@ -1309,9 +1309,9 @@ else:
 
     print("　更新版本写的文件（学自案图：文件比程序新，就明说「请升级」，不说成文件坏了）")
     _up = []
-    sys.path.insert(0, os.path.join(_skills, "viz-litigation-visual-redraw", "scripts"))
+    sys.path.insert(0, os.path.join(_skills, "viz-litigation-redraw", "scripts"))
     import common as _v1common
-    _m1 = json.load(open(os.path.join(_skills, "viz-litigation-visual-redraw", "examples", "flowchart.json"), encoding="utf-8"))
+    _m1 = json.load(open(os.path.join(_skills, "viz-litigation-redraw", "examples", "flowchart.json"), encoding="utf-8"))
     for _sv, _want in ((2, "newer version"), ("x", "unsupported")):
         try:
             _v1common.validate_map(dict(_m1, schema_version=_sv))

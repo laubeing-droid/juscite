@@ -2,7 +2,7 @@
 
 Reviewed: 2026-08-11
 
-legal-sidecar is licensed separately under the license declared by this repository.
+knowledge-os is licensed separately under the license declared by this repository.
 This document records upstream systems reviewed during architecture work and
 the optional external parser/OCR integrations. It is not a substitute for the
 dependency lockfile, package metadata, generated SBOM, or the complete notices
@@ -12,15 +12,15 @@ required for a particular release artifact.
 
 No source file or substantial code fragment from OpenWiki, Tolaria, or the
 other research projects listed below has been copied, modified, vendored, or
-redistributed in the current legal-sidecar source tree. Pass 8 does exercise
+redistributed in the current knowledge-os source tree. Pass 8 does exercise
 Owner-authorized focused `behavioral` and `reference` reuse for OpenWiki and
 Tolaria. Their algorithms, fixtures, and architecture informed independently
-authored legal-sidecar tests and development probes documented in the
-[upstream reuse audit](https://github.com/Eysn0130/legal-sidecar/blob/main/docs/UPSTREAM_REUSE.md).
+authored knowledge-os tests and development probes documented in the
+[upstream reuse audit](https://juscite.local/modules).
 
 The actual Pass 8 inventory is:
 
-- independently re-authored legal-sidecar behavior tests for Wikilink tables, code
+- independently re-authored knowledge-os behavior tests for Wikilink tables, code
   fences, aliases, and Traditional Chinese text, informed by Tolaria's exact
   frozen test files;
 - independently authored comparison documentation for OpenWiki link
@@ -30,9 +30,9 @@ The actual Pass 8 inventory is:
   open, read, and update one synthetic allowed note.
 
 The external Tolaria checkout, Node dependencies, and tool-service source are
-not included in legal-sidecar's source distribution, wheel, sdist, runtime dependency
+not included in knowledge-os's source distribution, wheel, sdist, runtime dependency
 graph, or SBOM. Its dependency audit reported six known high findings; those
-dependencies are external and not redistributed by legal-sidecar. Because no MIT or
+dependencies are external and not redistributed by knowledge-os. Because no MIT or
 AGPL source/substantial fragment is incorporated, this repository does not add
 an incorporated-code MIT or AGPL license notice for these rows. If a future
 artifact copies or derives from upstream source, the exact copyright and
@@ -68,7 +68,7 @@ commercial artifact.
   expansion, and external references while parsing untrusted DOCX XML members
 - Vendored source redistributed by this repository: no
 
-legal-sidecar still applies an independent bounded whole-archive inventory, member and
+knowledge-os still applies an independent bounded whole-archive inventory, member and
 expanded-size limits, compression-ratio limits, duplicate/path/encryption/symlink
 rejection, and footnote/endnote budgets. A successful safe XML parse is only
 extraction input; it does not establish source authority or activate a Knowledge
@@ -76,7 +76,7 @@ Asset.
 
 ## Compiler-Grade Code Grammar Dependencies
 
-legal-sidecar's base runtime uses the official Tree-sitter Python binding and five
+knowledge-os's base runtime uses the official Tree-sitter Python binding and five
 language-grammar distributions for local Source IR construction:
 
 - `tree-sitter==0.26.0`;
@@ -88,7 +88,7 @@ language-grammar distributions for local Source IR construction:
 
 Each listed distribution includes MIT license metadata and its own license file.
 They are installed as ordinary pinned dependencies; their source is not copied
-into this repository. legal-sidecar binds the exact core and grammar versions into
+into this repository. knowledge-os binds the exact core and grammar versions into
 `adapter_version`, caps input and syntax-tree inventories, records syntax recovery
 as a quality flag, and uses a bounded lexical fallback only when the explicit
 size or node limit is exceeded. Parser output remains untrusted derived structure:
@@ -104,7 +104,7 @@ source code.
 - Network or model dependency: none
 - Vendored source redistributed by this repository: no
 
-legal-sidecar binds the exact SQLGlot version and generic dialect profile into
+knowledge-os binds the exact SQLGlot version and generic dialect profile into
 `adapter_version`. It emits bounded statement, CTE, table, column, and line-span
 Source IR and records an explicit bounded lexical fallback when the closed parser
 rejects input or an input/tree limit is exceeded. SQL text and parser output remain
@@ -115,9 +115,9 @@ untrusted data and are never executed by the Source Adapter.
 The optional desktop plugin under `adapters/obsidian/plugin` uses pinned
 development-only packages: `obsidian==1.13.1` (MIT), `esbuild==0.28.1` (MIT),
 `typescript==5.9.3` (Apache-2.0), `tsx==4.23.1` (MIT), and
-`@types/node==22.20.1` (MIT). Obsidian is external at bundle/runtime; legal-sidecar
+`@types/node==22.20.1` (MIT). Obsidian is external at bundle/runtime; knowledge-os
 does not redistribute the Obsidian application. The plugin bundle contains
-legal-sidecar bridge code and excludes the Obsidian API module.
+knowledge-os bridge code and excludes the Obsidian API module.
 
 ## Optional External OCR Tools: Tesseract And Poppler
 
@@ -130,17 +130,17 @@ legal-sidecar bridge code and excludes the Obsidian API module.
   [COPYING](https://gitlab.freedesktop.org/poppler/poppler/-/blob/master/COPYING)
 - Integration form: optional, separately installed `tesseract` and `pdftoppm`
   executables used only by the offline builder
-- Bundled by legal-sidecar: no
-- Executables or Tesseract language data redistributed by legal-sidecar: no
+- Bundled by knowledge-os: no
+- Executables or Tesseract language data redistributed by knowledge-os: no
 
-When an operator explicitly selects `vision-consensus`, legal-sidecar uses Poppler's
+When an operator explicitly selects `vision-consensus`, knowledge-os uses Poppler's
 `pdftoppm` to create temporary 300-DPI PNG pages and invokes Tesseract with
 `chi_sim+eng` and page segmentation mode 3 only for pages whose native text
 fails the quality gate. Current code records both executable versions, page
 image/native/OCR/selected-text hashes, weighted OCR confidence, native/OCR
 consistency, risk flags, page association, warnings, and the final text hash.
 
-The historical `legal-sidecar.sqlite/v2` candidate mentioned in the source audit
+The historical `knowledge-os.sqlite/v2` candidate mentioned in the source audit
 recorded Tesseract 5.5.2 but did not record the `pdftoppm` version or the full
 OCR configuration. Poppler 26.05.0 in that audit describes the separate PDF
 inspection environment; it must not be attributed to the historical OCR build.
@@ -151,7 +151,7 @@ Tesseract 5.5.2 publishes Apache-2.0 terms. Poppler's `COPYING` and relevant
 source headers publish GPL terms, and a packaged Poppler distribution can
 contain components with additional notices. Tesseract language-data packages
 also require review for the exact files installed. Invoking separately
-installed executables does not mean legal-sidecar bundles them; conversely, any
+installed executables does not mean knowledge-os bundles them; conversely, any
 future release artifact that bundles or redistributes the executables or data
 must include the exact versions in its SBOM and satisfy all applicable license,
 notice, source, and redistribution obligations.
@@ -162,10 +162,10 @@ notice, source, and redistribution obligations.
 - Version pinned by the current document-engine extra: `3.4.4`
 - Published terms: [MinerU Open Source License](https://github.com/opendatalab/MinerU/blob/master/LICENSE.md)
 - Integration form: optional build-time dependency behind the
-  `legal-sidecar[document-engine]` extra and a bounded subprocess adapter
-- Bundled by the base legal-sidecar runtime: no
+  `knowledge-os[document-engine]` extra and a bounded subprocess adapter
+- Bundled by the base knowledge-os runtime: no
 - Model weights redistributed by this repository: no
-- Model provisioning: an explicit legal-sidecar administrative command downloads one
+- Model provisioning: an explicit knowledge-os administrative command downloads one
   pinned upstream revision and accepts it only after the exact file set, sizes,
   and SHA-256 values pass; parsing itself is local-only and never downloads
   models
@@ -174,9 +174,9 @@ The adapter reads only structured content-list JSON for explicitly requested PDF
 page ranges. It rejects symlinks, duplicate JSON keys, non-finite numbers,
 oversized output trees, excessive nesting, out-of-range pages, invalid bounding
 boxes, process timeouts, and unbounded stdout/stderr. Generated Markdown is not
-used as legal-sidecar source truth.
+used as knowledge-os source truth.
 
-legal-sidecar treats this engine as one extraction candidate. Its output does not clear
+knowledge-os treats this engine as one extraction candidate. Its output does not clear
 an extraction gate merely because the process succeeded: admission requires an
 independent OCR candidate, whole-text agreement, lexical and legal-punctuation
 equality, no unresolved table-structure risk, and the page quality policy, or a
@@ -189,7 +189,7 @@ has a separate permission grant.
 ## Optional Linux CUDA Runtime Dependencies
 
 On Linux, the pinned `torch==2.13.0` dependency selected only by the optional
-`legal-sidecar[document-engine]` extra resolves the following NVIDIA packages:
+`knowledge-os[document-engine]` extra resolves the following NVIDIA packages:
 
 - `cuda-bindings==13.3.1` and `cuda-toolkit==13.0.3.0`;
 - `nvidia-cublas==13.1.1.3`, `nvidia-cuda-cupti==13.0.85`,
@@ -207,7 +207,7 @@ not open-source approvals. NVIDIA publishes the governing
 [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html), including
 use, redistribution, notice, and export-control conditions.
 
-legal-sidecar's wheel, sdist, and default OCI image do not contain or redistribute
+knowledge-os's wheel, sdist, and default OCI image do not contain or redistribute
 these NVIDIA package bytes. A package installer downloads them separately only
 when an operator explicitly installs the `document-engine` extra on Linux. The
 operator is responsible for accepting and complying with NVIDIA's current terms;
@@ -216,7 +216,7 @@ license gate to `review_required`.
 
 ## Optional Local Candidate Discovery
 
-The `legal-sidecar[discovery]` extra uses:
+The `knowledge-os[discovery]` extra uses:
 
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime), pinned to `1.27.0`,
   under the MIT License;
@@ -238,7 +238,7 @@ The two selectable model profiles are:
 
 Their model cards publish Apache License 2.0. Model weights are not stored in
 this repository or bundled by the base package. An operator must run the
-explicit model setup command; legal-sidecar then copies only the five pinned files
+explicit model setup command; knowledge-os then copies only the five pinned files
 whose byte sizes and SHA-256 values are compiled into the software. Indexing
 and querying execute locally, and the derived index cannot establish source
 trust, human approval, legal authority, or case applicability.
@@ -250,9 +250,9 @@ trust, human approval, legal authority, or case applicability.
   [MPL 2.0 / LGPLv3+](https://www.libreoffice.org/about-us/licenses)
 - Integration form: optional, separately installed `soffice` or `libreoffice`
   executable used for explicit legacy `.doc` ingestion
-- Bundled or redistributed by legal-sidecar: no
+- Bundled or redistributed by knowledge-os: no
 
-legal-sidecar invokes the converter without a shell, with a timeout, an isolated
+knowledge-os invokes the converter without a shell, with a timeout, an isolated
 temporary HOME and user profile, and safe/headless flags. It records the
 executable version and converted DOCX SHA-256 before OOXML extraction. A
 successful conversion is not human approval. Deployments processing hostile
@@ -262,7 +262,7 @@ not a substitute for a security sandbox.
 
 ## Architecture And Algorithm References
 
-The following projects were reviewed but are not current legal-sidecar dependencies
+The following projects were reviewed but are not current knowledge-os dependencies
 and have not contributed copied source code:
 
 The current v0.13 Kernel compatibility baseline binds OpenWiki released v0.3.1
@@ -270,7 +270,7 @@ to peeled commit `630eb9ec3fa22a4bed2d347fc3ea3a6a3bd22abc`. The reviewed
 coordinate retained in this notice is `7531d615216e8cbccf464f66cfbbae3668871c84`,
 solely as a package-version-0.3.1 review snapshot.
 
-| Project | Commit reviewed | Published license at review | Use in legal-sidecar |
+| Project | Commit reviewed | Published license at review | Use in knowledge-os |
 | --- | --- | --- | --- |
 | [oomol-lab/wiki-graph](https://github.com/oomol-lab/wiki-graph) | `7f916f63cfb9` | Apache-2.0 | Source hierarchy, URI, public-entity grounding, job-control, and schema-upgrade reference |
 | [langchain-ai/openwiki](https://github.com/langchain-ai/openwiki) | `7531d615216e8cbccf464f66cfbbae3668871c84` (package-version-0.3.1 review snapshot) | MIT | Owner-authorized behavioral/reference review under frozen manifest; no source copied or redistributed |
@@ -298,8 +298,8 @@ solely as a package-version-0.3.1 review snapshot.
 | [hoorangyee/LRAGE](https://github.com/hoorangyee/LRAGE) | `a3c6d06db347` | MIT | External legal retrieval benchmark reference |
 
 Published licenses are identified only to explain the reuse review. Because no
-code from these projects is currently distributed by legal-sidecar, this table does
-not assert that their full license texts are incorporated into legal-sidecar. If a
+code from these projects is currently distributed by knowledge-os, this table does
+not assert that their full license texts are incorporated into knowledge-os. If a
 future release includes actual copied code, the exact file inventory, preserved
 headers, applicable MIT/AGPL/separate-grant notices, tests, and SBOM entry must
 be added before distribution.
@@ -308,7 +308,7 @@ be added before distribution.
 
 Results published by an upstream project may use different languages,
 corpora, labels, retrieval budgets, models, hardware, and cost assumptions.
-legal-sidecar does not claim to outperform gbrain, PageIndex, KAG, RAGFlow,
+knowledge-os does not claim to outperform gbrain, PageIndex, KAG, RAGFlow,
 GraphRAG, LightRAG, Graphiti, Mem0, Letta, Cognee, MemOS, OpenKB,
 WikiGraph, Obsidian, LegalBench-RAG, LRAGE, or all RAG/LLM Wiki systems.
 
@@ -320,7 +320,7 @@ and failure cases under equivalent conditions.
 ## Legal Source Materials
 
 Legal source DOCX/PDF files, downloaded corpora, and generated release
-databases are not distributed merely because legal-sidecar can parse them. Source
+databases are not distributed merely because knowledge-os can parse them. Source
 authenticity, copyright, database rights, terms of use, redistribution rights,
 and official publication status require a separate review for each corpus
 release. GitHub mirrors and local collections do not become authoritative or

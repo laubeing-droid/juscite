@@ -340,7 +340,7 @@ for _sa in ("奇川风", "白描", "歸藏风"):
 _stripa = lambda t: "\n".join(l for l in t.splitlines()
                               if not l.startswith("# ⚠") and "各拷一份" not in l)
 expect(_stripa(open(os.path.join(HERE, "arrow_geom_check.py"), encoding="utf-8").read())
-       == _stripa(open(os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw",
+       == _stripa(open(os.path.join(HERE, "..", "..", "viz-litigation-redraw",
                                     "tests", "arrow_geom_check.py"), encoding="utf-8").read()),
        "箭头量具与 V1 的那份一致", "两份不一致")
 

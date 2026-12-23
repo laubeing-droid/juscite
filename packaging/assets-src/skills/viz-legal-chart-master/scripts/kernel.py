@@ -5,7 +5,7 @@
 目录并把它挂上 import 路径。找的顺序与法律关系图大师（V3）一致：
 
   1. 随包带的 vendor/v1/scripts —— 单独分发本 skill 时用；
-  2. 同一插件里的 viz-litigation-visual-redraw/scripts —— 在插件里用。
+  2. 同一插件里的 viz-litigation-redraw/scripts —— 在插件里用。
 
 两处都按相对位置找，不写死绝对路径。
 """
@@ -14,7 +14,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _VENDOR = os.path.normpath(os.path.join(_HERE, "..", "vendor", "v1", "scripts"))
-_SIBLING = os.path.normpath(os.path.join(_HERE, "..", "..", "viz-litigation-visual-redraw", "scripts"))
+_SIBLING = os.path.normpath(os.path.join(_HERE, "..", "..", "viz-litigation-redraw", "scripts"))
 
 # V6 用到的 V1 能力。只看「文件在不在」不够：外部测试第二轮（R2）里，已注册的技能没有 vendor/，
 # 回退到本机一份旧版 V1，文件都在、--check 也说「可用」，一出图就 TypeError（wrap 没有 keep_alnum）。
@@ -63,7 +63,7 @@ for _name, _path in CANDIDATES:
         V1 = _path
 if V1 is None:
     lines = "\n".join(f"  {n}：{p}\n    → {'；'.join(m)}" for n, p, m in REPORT)
-    raise SystemExit("找不到够用的 V1 共享内核（viz-litigation-visual-redraw/scripts）。逐一核对的结果：\n"
+    raise SystemExit("找不到够用的 V1 共享内核（viz-litigation-redraw/scripts）。逐一核对的结果：\n"
                      + lines + "\n请安装 standalone 包（自带 vendor/v1），或把 V1 更新到与本仓库同一版本。")
 # 本 skill 的目录排在最前：同名模块（例如 V1 也有 geom.py）一律以本 skill 的为准
 for _p in (V1, _HERE):

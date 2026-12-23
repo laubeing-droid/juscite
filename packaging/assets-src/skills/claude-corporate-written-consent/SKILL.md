@@ -10,7 +10,7 @@ description: >
 argument-hint: "[describe the action needing board approval]"
 ---
 
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · corporate-legal/skills/written-consent/SKILL.md。
+<!-- 来源：legal-work-methods（Apache-2.0）@ 20261206_克隆 · corporate-legal/skills/written-consent/SKILL.md。
      P02-W09 适配：仅改现本地上下文绑定——Claude 插件配置路径改指当前律所上下文（Board & Secretary
      配置结构随方法走，见文末附录）；方法全文未删改，急签闸/无 seed 硬停/非律师执行闸原样保留。 -->
 

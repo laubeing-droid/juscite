@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 
-WORKSPACE="/Users/legacy-e/.openclaw/workspace"
+WORKSPACE="/Users/demo/.host-bridge/workspace"
 PROJECT_DIR="$WORKSPACE/projects/data-compliance-ai-project-kit"
 CONFIG_PATH="$PROJECT_DIR/config/default-sync-source.json"
 

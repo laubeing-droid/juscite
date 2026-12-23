@@ -11,7 +11,7 @@ user-invocable: false
 ---
 
 > **P04-W13 Juscite 适配注记（A0328）**
-> - 来源：`diligence`（commit `4a6c651889c9`，**Apache-2.0**）`employment-legal/skills/termination-review/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
+> - 来源：`legal-work-methods`（commit `4a6c651889c9`，**Apache-2.0**）`employment-legal/skills/termination-review/SKILL.md`；本目录已保留仓库根 `LICENSE.txt`（Apache-2.0）。
 > - **适配规则（覆盖下文默认美国假设）**：
 >   1. **已发生解雇 vs 计划解雇分范围**：先明确审查对象是已发出/已完成解除，还是拟议/计划解除，两者风险与补救路径分开列示。
 >   2. **法域与时点现行规则（禁通用化美国参数）**：中国法或非美国法事项**不得**插入美国 `at-will`、OWBPA 或固定 `21/45 天` 考量期假设；所有法域规则、经济补偿/赔偿与程序期限均须按选定法域与时点检索现行原法源（未核标 `[待核]`）；薪酬/赔偿情景测算调用本仓 `calc` 工具，不用模型心算。
@@ -21,7 +21,7 @@ user-invocable: false
 
 # /termination-review
 
-1. Load `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → termination review triggers, high-risk flags, severance practice, jurisdiction rules.
+1. Load `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → termination review triggers, high-risk flags, severance practice, jurisdiction rules.
 2. Use the workflow below.
 3. Walk the checklist. Check every high-risk flag.
 4. Final pay timing per employee's jurisdiction. Severance + release if applicable.
@@ -31,7 +31,7 @@ user-invocable: false
 
 ## Matter context
 
-**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/employment-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/diligence/employment-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
+**Matter context.** Check `## Matter workspaces` in the practice-level CLAUDE.md. If `Enabled` is `✗` (the default for in-house users), skip the rest of this paragraph — skills use practice-level context and the matter machinery is invisible. If enabled and there is no active matter, ask: "Which matter is this for? Run `/employment-legal:matter-workspace switch <slug>` or say `practice-level`." Load the active matter's `matter.md` for matter-specific context and overrides. Write outputs to the matter folder at `~/.claude/plugins/config/legal-work-methods/employment-legal/matters/<matter-slug>/`. Never read another matter's files unless `Cross-matter context` is `on`.
 
 ---
 
@@ -44,12 +44,12 @@ release-period requirement is researched and cited at the time of review.
 
 ## Load context
 
-`~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → termination review triggers, high-risk flags, standard severance,
+`~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → termination review triggers, high-risk flags, standard severance,
 jurisdiction table.
 
 ## Output header
 
-Prepend the work-product header from `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → `## Outputs` (it differs by user role — see `## Who's using this`). Match the memo format from seed term memos referenced in that config where one exists. The work-product header is always first.
+Prepend the work-product header from `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → `## Outputs` (it differs by user role — see `## Who's using this`). Match the memo format from seed term memos referenced in that config where one exists. The work-product header is always first.
 
 ## Workflow
 
@@ -66,7 +66,7 @@ Prepend the work-product header from `~/.claude/plugins/config/diligence/employm
 
 ### Step 2: High-risk flag scan
 
-This is the most important step. Check every flag from `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md`. Default
+This is the most important step. Check every flag from `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md`. Default
 set:
 
 | Flag | Why it's high-risk | Check |
@@ -85,7 +85,7 @@ following are true:
 
 1. The employee works in a state with a high exempt salary threshold — **CA,
    NY, WA, CO, AK** (and any other state listed in
-   `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` →
+   `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` →
    `## Wage & hour` → Known classification risk areas as a high-threshold
    state) — **AND**
 2. The employee is classified **exempt** (salaried, no overtime) — **AND**
@@ -120,7 +120,7 @@ carries `[verify — consult wage-and-hour counsel before asserting or
 paying]`. A clean-looking wrong number here is the specific failure mode
 this scaffold prevents.
 
-**Any flag fires → escalate per `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` before the term proceeds.** Not
+**Any flag fires → escalate per `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` before the term proceeds.** Not
 after. Before.
 
 ### Step 3: Jurisdiction-specific requirements
@@ -148,7 +148,7 @@ after. Before.
 
 ### Step 4: Severance and release
 
-Per `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → standard severance:
+Per `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → standard severance:
 
 - Is severance being offered? Per formula or discretionary?
 - Release required? (Usually yes if paying severance — that's the
@@ -189,9 +189,9 @@ what changed? The answer should be documented.
 
 > **Research-connector pre-flight.** Before emitting the memo, check whether a legal research connector is reachable for this session — Westlaw, CourtListener, or any firm-configured research MCP. Collect this into the reviewer note per CLAUDE.md `## Outputs`: if no connector returns results in Step 3 (or none is configured at run time), record it in the **Sources:** line of the reviewer note — e.g., `not connected — cites from training knowledge; the highest-fabrication topics in termination-law memos are final-pay timing, OWBPA group/individual distinctions, state-specific NDA / non-disparagement rules (e.g., CA SB 331), and NLRB positions (e.g., McLaren Macomb) — spot-check those first`. Per-citation `[model knowledge — verify]` tags remain inline. Do not emit a standalone banner above the memo.
 
-> **Jurisdiction assumption.** This review assumes the employee's jurisdiction as stated in Step 1 and any defaults from `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md` → Jurisdictional footprint. Employment rules, final-pay timing, release requirements, and notice obligations vary materially by jurisdiction. If the employee works in a different state or country, or if choice-of-law is contested, this analysis may not apply as written.
+> **Jurisdiction assumption.** This review assumes the employee's jurisdiction as stated in Step 1 and any defaults from `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md` → Jurisdictional footprint. Employment rules, final-pay timing, release requirements, and notice obligations vary materially by jurisdiction. If the employee works in a different state or country, or if choice-of-law is contested, this analysis may not apply as written.
 
-Match the memo format from seed term memos referenced in `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md`. If none:
+Match the memo format from seed term memos referenced in `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md`. If none:
 
 ```markdown
 [WORK-PRODUCT HEADER — per plugin config ## Outputs — differs by role; see `## Who's using this`]
@@ -262,7 +262,7 @@ Match the memo format from seed term memos referenced in `~/.claude/plugins/conf
 
 ## Consequential-action gate (terminate an employee)
 
-**Before producing a "Go" recommendation or a term-day checklist marked ready:** Read `## Who's using this` in `~/.claude/plugins/config/diligence/employment-legal/CLAUDE.md`. If the Role is **Non-lawyer**:
+**Before producing a "Go" recommendation or a term-day checklist marked ready:** Read `## Who's using this` in `~/.claude/plugins/config/legal-work-methods/employment-legal/CLAUDE.md`. If the Role is **Non-lawyer**:
 
 > Terminating an employee has legal consequences — wrongful-termination, discrimination, retaliation, and wage-law claims all trace back to how this decision is structured. Have you reviewed this termination with an attorney? If yes, proceed. If no, here's a brief to bring to them:
 >

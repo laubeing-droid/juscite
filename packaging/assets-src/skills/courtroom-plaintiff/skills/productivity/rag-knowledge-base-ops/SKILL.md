@@ -2,7 +2,7 @@
 name: rag-knowledge-base-ops
 description: "Use when standing up a RAG KB and verifying retrieval."
 version: 1.0.0
-author: Hermes Agent + agentor-ref
+author: Hermes Agent + Case Orchestrator
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
