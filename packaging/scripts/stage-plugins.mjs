@@ -79,7 +79,7 @@ function offline(cwd,scratch,...args){
 // then replace the build dependencies with a production-only install.
 function memory(src,dst,scratch){
   const root=join(scratch,'mem')
-  const sources=/^(?:(?:core|agent-contract|server|bridge|scripts|adapters\/(?:openclaw|deepseek-harness))\/.*\.(?:ts|json|sql)|bridge\.[cm]ts|package(?:-lock)?\.json|tsconfig(?:\.build)?\.json|scripts\/copy-runtime-assets\.cjs)$/
+  const sources=/^(?:(?:core|agent-contract|server|bridge|scripts|adapters\/(?:host-bridge|deepseek-harness))\/.*\.(?:ts|json|sql)|bridge\.[cm]ts|package(?:-lock)?\.json|tsconfig(?:\.build)?\.json|scripts\/copy-runtime-assets\.cjs)$/
   walk(src,rel=>{if(sources.test(rel))copy(join(src,rel),join(root,rel))},'',
     rel=>excluded(rel)||/^(?:node_modules|dist|\.npmrc|npm-build\d*\.log|viewer|website|docs)$/.test(rel))
   offline(root,scratch,'ci','--include=dev')
