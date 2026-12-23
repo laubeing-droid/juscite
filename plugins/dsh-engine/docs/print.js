@@ -2,8 +2,8 @@
  * 打印桩与打印机收藏（P11-W52 / A0546）。
  *
  * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md P11-W52 节）：
- * - 来源仓库：court-directory-org（AGPL-3.0）court-directory-client/src/main/java/com/jdimension/
- *   court-directory/client/print/ —— PrintStubGenerator.java（ArchiveFileStub/ReviewsStub/
+ * - 来源仓库：wopi-spec（AGPL-3.0）wopi-spec-client/src/main/java/com/jdimension/
+ *   wopiSpec/client/print/ —— PrintStubGenerator.java（ArchiveFileStub/ReviewsStub/
  *   ReviewsDetail/AddressDetail 字段映射与 null→空串、排序语义）、PrinterFavorites.java
  *   （按打印机名唯一化、取消收藏保自定义 label 的 unselectedLabels 语义、快照对账
  *   availableNonDefaultFavorites「不在快照=不在线」）、ArchiveFilePanel.java:7563
@@ -16,7 +16,7 @@
  * - 收藏存现 docs 库（插件侧持久面；「现 settings」在插件进程内即本库偏好表）。
  */
 
-const FAX_PLACEHOLDER = '                         '; // court-directory 空 fax/phone/mobile 的 25 空格占位（原件语义）
+const FAX_PLACEHOLDER = '                         '; // wopi-spec 空 fax/phone/mobile 的 25 空格占位（原件语义）
 
 /** 任务类闭集（按任务类记忆打印机偏好）。 */
 const TASK_TYPES = ['handakte', 'documents', 'reviews'];

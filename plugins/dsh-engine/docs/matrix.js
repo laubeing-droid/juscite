@@ -1,6 +1,6 @@
 // P03-W06（A1285）：文档 AI 三类结构化操作矩阵——extract/suggest/refine 三固定 preset。
-// 响应 schema 逐字段转写自 response-schema AGPL-3.0 原件（upstream/response-schema/response-models.json；
-// 来源/许可/修改见 upstream/response-schema/SOURCE.md 与 PROVENANCE.md）。只复用现 Pi 文本通道
+// 响应 schema 逐字段转写自 ResponseSchema AGPL-3.0 原件（upstream/response-schemas/response-models.json；
+// 来源/许可/修改见 upstream/response-schemas/SOURCE.md 与 PROVENANCE.md）。只复用现 Pi 文本通道
 // （ctx.modelText.complete + 通用 responseSchema/明确 json_text 回退 + 本模块本地验证），
 // 不移植 Elixir/Phoenix/Jido/ReqLLM/模型表/凭据；结果先为候选草稿/定位信息，确认后才走
 // 现 docs CANONICAL 或 docx_edit（不自动覆盖原件）。
@@ -17,8 +17,8 @@ import { adaptOutputLanguage, languageInstruction } from './upstream/contextgem/
 // P02-W51：schema 数据改用静态 JSON import（esbuild/Node 原生按模块路径内联/解析），
 // 不再顶层 readFileSync(new URL(..., import.meta.url))——避免 docx.js 被 W54 纯函数探针
 // bundle 到 probes/out 临时目录时落到临时路径 ENOENT（P02-W54 既有基线红根因）。
-import RESPONSE_MODELS from './upstream/response-schema/response-models.json' with { type: 'json' }
-// P12-W22（A0045）：review-anchor 内置 14 项工作流单源清单（AGPL-3.0，一字不改原 JSON）。
+import RESPONSE_MODELS from './upstream/response-schemas/response-models.json' with { type: 'json' }
+// P12-W22（A0045）：reviewAnchor 内置 14 项工作流单源清单（AGPL-3.0，一字不改原 JSON）。
 import BUILTIN_WORKFLOWS_DATA from './upstream/review-anchor/builtinWorkflowsData.json' with { type: 'json' }
 // P06-W01（A0836/A0839/A0843）：ContextGem 抽取编排 + 严格输出解析校验 + 模型回退链。
 // 依赖方向：matrix.js → extraction.js（无外部依赖）/ extraction-output.js（pi-schema 校验）。
@@ -76,14 +76,14 @@ import {
 // P06-W02（A0084/G008/A0650/U0167）：随包预编译列资产（源 YAML 原样随包在
 // upstream/ 同目录；运行时无 YAML 解析器依赖，静态 import 预编译 JSON）。
 import NDA_TABULAR_COLUMNS from './upstream/mike-workflows/nda-tabular-review/table-columns.json' with { type: 'json' }
-import COMMERCIAL_AGREEMENT_COLUMNS from './upstream/workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.json' with { type: 'json' }
-import MA_DILIGENCE_COLUMNS from './upstream/diligence/ma-diligence.json' with { type: 'json' }
-// P06-W51（A0050/A0057）：review-anchor 13 列预设资产（含中文别名表，AGPL-3.0）与
+import COMMERCIAL_AGREEMENT_COLUMNS from './upstream/tabular-schemas/commercial-agreement-tabular-review/table-columns.json' with { type: 'json' }
+import MA_DILIGENCE_COLUMNS from './upstream/diligence-schema/ma-diligence.json' with { type: 'json' }
+// P06-W51（A0050/A0057）：reviewAnchor 13 列预设资产（含中文别名表，AGPL-3.0）与
 // 表格引用协议闭包（mike citeSources 适配；逐字回核经 flow quote_back_verify）。
 import {
-  PROMPT_PRESETS as review-anchor_COLUMN_PRESETS,
+  PROMPT_PRESETS as ANCHOR_COLUMN_PRESETS,
   COLUMN_PRESETS_ZH_ALIASES,
-  getPresetConfig as review-anchorGetPresetConfig,
+  getPresetConfig as anchorGetPresetConfig,
 } from './upstream/review-anchor/column-presets.js'
 import {
   CITE_TABLE_CELLS_TOOL,
@@ -218,7 +218,7 @@ function validateValue(schema, value, path, issues) {
   }
 }
 
-/** 按 response-schema 转写的 JSON Schema 做本地严格验证（含 required/additionalProperties/enum/金额字符串）。
+/** 按 ResponseSchema 转写的 JSON Schema 做本地严格验证（含 required/additionalProperties/enum/金额字符串）。
  * 额外把角色对象与空白输出归为具名失败码；不替代法律正确性判断。 */
 export function validateMatrixOutput(type, value) {
   const normalized = normalizeMatrixType(type)
@@ -2661,15 +2661,15 @@ export function registerMatrixTools(ctx, { service, defineTool }) {
 //   loadReviewCells 排序读取、syncRowsForDocumentChange 保未变行/重建变源行、
 //   syncCellsForReviewRows 补缺格/删移除列格。表结构按 mike backend/schema.sql
 //   2894–3288 的 tabular 表块转 node:sqlite，去掉 user_id/org_id/email 多租户列。
-// - review-anchor backend/src/routes/tabular.ts PATCH（AGPL-3.0，仅取行列变更语义，未复制源码）：
+// - reviewAnchor backend/src/routes/tabular.ts PATCH（AGPL-3.0，仅取行列变更语义，未复制源码）：
 //   同列索引旧格保留、仅 prompt 变化不失效已生成格（附 stale 标记供 W51 提示）；
 //   原实现多 SQL 非事务，本包把列/源变更与行格重建放同一 SAVEPOINT 短事务。
-// - workflow-schema-workflows workflow-schema/validate-workflows.py:218-260 + table-columns.schema.yaml
+// - tabular-schemas workflow-schema/validate-workflows.py:218-260 + table-columns.schema.yaml
 //   （Apache-2.0）：列校验循环（未知顶层/列键拒绝、index 连续、唯一 name、非空 prompt、
 //   7 格式枚举、tag 必带唯一非空 tags、非 tag 禁 tags）；列资产原件随包 upstream/。
-// - diligence ma-diligence-columns.md（Apache-2.0）：21 标准列 + 6 快速列转
-//   upstream/diligence/ma-diligence.json；与 mike-workflows nda 9 列、
-//   workflow-schema-workflows commercial-agreement 18 列同走 importWorkflowColumns 校验器。
+// - diligence-schema ma-diligence-columns.md（Apache-2.0）：21 标准列 + 6 快速列转
+//   upstream/diligence-schema/ma-diligence.json；与 mike-workflows nda 9 列、
+//   tabular-schemas commercial-agreement 18 列同走 importWorkflowColumns 校验器。
 // ===========================================================================
 
 /** 工作流列资产 schema 的 7 格式枚举（table-columns.schema.yaml）。 */
@@ -3013,7 +3013,7 @@ export function parseColumnsYaml(text) {
 
 const COLUMN_ASSET_DEFS = [
   { id: 'nda-tabular-review', kind: 'workflow', aliases: ['nda-tabular-review', 'mike-workflows/nda-tabular-review', 'nda'] },
-  { id: 'commercial-agreement-tabular-review', kind: 'workflow', aliases: ['commercial-agreement-tabular-review', 'workflow-schema-workflows/commercial-agreement-tabular-review', 'commercial-agreement'] },
+  { id: 'commercial-agreement-tabular-review', kind: 'workflow', aliases: ['commercial-agreement-tabular-review', 'tabular-schemas/commercial-agreement-tabular-review', 'commercial-agreement'] },
   { id: 'diligence/ma-diligence', kind: 'ma', variant: 'standard', aliases: ['diligence/ma-diligence', 'ma-diligence', 'ma-diligence-standard'] },
   { id: 'diligence/ma-diligence-quick', kind: 'ma', variant: 'quick', aliases: ['diligence/ma-diligence-quick', 'ma-diligence-quick'] },
 ]
@@ -3793,7 +3793,7 @@ export function createMatrixReviews({ db, docs = null, docx = null } = {}) {
     return { ok: true, assetId: assetId ?? undefined, variant, columnCount: columns.length, columns, persisted: false }
   }
 
-  // P06-W51（A0052）：审查矩阵 XLSX 导出投影（照 review-anchor exportToExcel.ts 规则：
+  // P06-W51（A0052）：审查矩阵 XLSX 导出投影（照 reviewAnchor exportToExcel.ts 规则：
   // 动态列排序、文书行×列、pending/generating/queued 空、error 写 Error、
   // 引用剥除、[[tag]]/[[Yes]] 保文本、普通 [2026] 保留、文件名 sanitizeFilename）。
   // 同步读取当时的 review revision 快照；导出中途的变更不影响本次文件。
@@ -3946,10 +3946,10 @@ export function registerMatrixReviewTools(ctx, { service, defineTool }) {
 //   formatPromptSuffix 九类格式指令与 yes_no/date/tag reasoning 引文指令照搬；
 // - mike tabular.prompt.ts:60-166（MIT）：draftColumnPrompt 提示构造/JSON 提取/
 //   非空失败语义；模型调用改注入的 modelText.complete 纯文本口（不建回合）；
-// - review-anchor frontend .../exportToExcel.ts（AGPL-3.0）：formatCellForExport/
+// - reviewAnchor frontend .../exportToExcel.ts（AGPL-3.0）：formatCellForExport/
 //   sanitizeFilename 与列×格投影；写簿换现 xlsx_worker from-json（--header-style）；
-// - review-anchor columnPresets.ts（AGPL-3.0）：整模块落在 upstream/review-anchor/column-presets.js；
-// - review-anchor backend tabular.ts:910-945（AGPL-3.0）：旧 CITATIONS 尾块兼容（matrix-citations.js）。
+// - reviewAnchor columnPresets.ts（AGPL-3.0）：整模块落在 upstream/review-anchor/column-presets.js；
+// - reviewAnchor backend tabular.ts:910-945（AGPL-3.0）：旧 CITATIONS 尾块兼容（matrix-citations.js）。
 // 改过的原文件一律不加文件头来源声明（集中令）。
 // ===========================================================================
 
@@ -4145,7 +4145,7 @@ export async function draftColumnPrompt(input = {}, options = {}) {
   return { ok: false, status: 502, code: 'prompt_empty', error: 'LLM returned an empty prompt' }
 }
 
-/** review-anchor exportToExcel.ts sanitizeFilename 照搬：去非法文件名字符/折叠空白/截 80 字符。 */
+/** reviewAnchor exportToExcel.ts sanitizeFilename 照搬：去非法文件名字符/折叠空白/截 80 字符。 */
 export function sanitizeFilename(name) {
   return (
     String(name ?? '')
@@ -4178,7 +4178,7 @@ export function extractCitationMarkers(text) {
 }
 
 /**
- * 导出文本清洗（review-anchor formatCellForExport 规则）：真实 page/document 引文去掉、
+ * 导出文本清洗（reviewAnchor formatCellForExport 规则）：真实 page/document 引文去掉、
  * §N§ 引用占位去掉、[[标签]] 去双括号保文本（[[Yes]]→Yes、tag 保文本），
  * 普通 [2026] 数字保留；空白折叠不改换行。
  */
@@ -4191,7 +4191,7 @@ export function stripCitationsForExport(text) {
   return out.replace(/[ \t]+/g, ' ').trim()
 }
 
-/** 单格导出值（review-anchor formatCellForExport）：pending/generating/queued 空、error→Error、其余清洗。 */
+/** 单格导出值（reviewAnchor formatCellForExport）：pending/generating/queued 空、error→Error、其余清洗。 */
 export function formatCellForExport(cell) {
   if (!cell) return ''
   const status = String(cell.status ?? '')
@@ -4281,11 +4281,11 @@ export function checkCellFormat(input = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 列预设资产（review-anchor columnPresets.ts 13 列 + 中文别名）
+// 列预设资产（reviewAnchor columnPresets.ts 13 列 + 中文别名）
 // ---------------------------------------------------------------------------
 
 export function listColumnPresets() {
-  return review-anchor_COLUMN_PRESETS.map(preset => ({
+  return ANCHOR_COLUMN_PRESETS.map(preset => ({
     name: preset.name,
     format: preset.format,
     prompt: preset.prompt,
@@ -4307,7 +4307,7 @@ export function importColumnPresets(input) {
     return { ok: true, presets: listColumnPresets() }
   }
   const title = typeof input === 'string' ? input : String(input?.title ?? input?.name ?? '')
-  const config = review-anchorGetPresetConfig(title)
+  const config = anchorGetPresetConfig(title)
   if (!config) return { ok: true, title, matched: false, preset: null }
   return {
     ok: true,
@@ -4653,7 +4653,7 @@ export function registerMatrixContentTools(ctx, { service, defineTool, requestHe
 // P06-W03（A0046/A0049/A0125/A0126）矩阵生成生命周期：全表生成、NDJSON 逐行落格、
 // 单格重生成/清格与表上聊天。
 // 来源（逐件登记于 plugins/dsh-engine/PROVENANCE.md 本包节，mike 为 MIT 复制适配件，
-// review-anchor 仅作路由/工具声明线索未复制源码；改过的原文件一律不加文件头来源声明）：
+// reviewAnchor 仅作路由/工具声明线索未复制源码；改过的原文件一律不加文件头来源声明）：
 // - mike tabular.generate.ts:209-249 claimTabularGeneration（租约 CAS，docs 端口改
 //   UPDATE doc_matrix_reviews ... WHERE revision=? AND generation_status='idle'，
 //   过期租约自动释放）；tabular.extractRow.ts:69-92/107-277 finalizeCell/
@@ -4663,8 +4663,8 @@ export function registerMatrixContentTools(ctx, { service, defineTool, requestHe
 // - mike tabular.cells.ts:61-162 clearTabularReviewCells、179-464 regenerateTabularCell
 //   同步分支（本地同步直返，不引 Redis/第二任务系统；rowIds 兼容当前矩阵行集合）；
 // - mike tabular.chats.ts:64-123 buildTabularMessages、tabular.extract.ts:98-124
-//   generateChatTitle（先读格再答、短标题失败可空）；review-anchor chatTools.ts:201-227
-//   read_table_cells 声明与 review-anchor tabular.ts:533-662/1005/1392 路由语义仅作线索。
+//   generateChatTitle（先读格再答、短标题失败可空）；reviewAnchor chatTools.ts:201-227
+//   read_table_cells 声明与 reviewAnchor tabular.ts:533-662/1005/1392 路由语义仅作线索。
 // ===========================================================================
 
 const MATRIX_NDJSON_FLAGS = ['green', 'grey', 'yellow', 'red']
@@ -8088,7 +8088,7 @@ function handledResults(answered, questions) {
   }))
 }
 
-/* ── P12-W22（A0045）：内置 14 项工作流单源（review-anchor builtinWorkflowsData.json / AGPL-3.0） ── */
+/* ── P12-W22（A0045）：内置 14 项工作流单源（reviewAnchor builtinWorkflowsData.json / AGPL-3.0） ── */
 export const CHAT_BUILTIN_IDS = Object.freeze([
   'builtin-cp-checklist',
   'builtin-credit-summary',

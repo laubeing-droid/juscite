@@ -1,21 +1,21 @@
 /**
  * Juscite docs — 答案草稿 CAS 与模板草稿会话（P02-W52 / A0037, A0109, A0157）。
  *
- * 来源：redline（GPL-3.0 — 许可原文见 upstream/redline/LICENSE.txt，**不得重新标注为 MIT**）
+ * 来源：ooxml-redline（GPL-3.0 — 许可原文见 upstream/ooxml-redline/LICENSE.txt，**不得重新标注为 MIT**）
  *   原文件：
  *     - services/ingest/src/answer-drafts.ts（validAnswers / readDraft / saveDraftAnswers / deleteSessionAnswerDrafts）
  *     - services/ingest/src/template-drafts.ts（TemplateDraft 状态机 / CAS / 发布检查 / 附件隔离）
  *   改了什么：
  *     - Hono/Bun openDb 替换为 docs.db 同库连接（answer_drafts / template_drafts 两表）。
  *     - answer_drafts 主键为 (draft_id, scope)，保证两 draft 同 scope 与同 draft 两 scope 严格互不串。
- *     - template_drafts 保存原件 bytes（永不修改）、净化后 proposal bytes（调用 upstream/redline/template-clean.js）、
+ *     - template_drafts 保存原件 bytes（永不修改）、净化后 proposal bytes（调用 upstream/ooxml-redline/template-clean.js）、
  *       可编辑 questions 草稿（A0157）、独立草稿附件列表（不串域）与 CAS revision。
  *     - 发布为共享模板时生成独立 templateId / description；instantiateFromSharedTemplate 生成新事项
  *       documentId 且绝不携带源案客户上下文。
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { cleanTemplateCopy, TemplateDraftError } from './upstream/redline/template-clean.js'
+import { cleanTemplateCopy, TemplateDraftError } from './upstream/ooxml-redline/template-clean.js'
 
 const SCOPE_RE = /^(session|lean)\.[a-zA-Z0-9_-]+$/
 const DRAFT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/
@@ -29,7 +29,7 @@ function validRevision(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-/** 移植自 redline answer-drafts.ts:84 validAnswers。 */
+/** 移植自 ooxml-redline answer-drafts.ts:84 validAnswers。 */
 export function validAnswers(value, lean) {
   if (!isRecord(value)) return false
   let serialized

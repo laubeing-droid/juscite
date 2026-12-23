@@ -42,7 +42,7 @@ export function redactSecretText(value: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// A1081 diagnostic-text pipeline (adapted from the desktop-helpers review
+// A1081 diagnostic-text pipeline (adapted for desktop diagnostics
 // `electron/diagnostics/redaction.cjs` pure functions; owner-approved copy).
 // Behavior spec: URL slimming -> credential/signature/query redaction ->
 // business field values (case_name/file_name ...) redaction -> local path

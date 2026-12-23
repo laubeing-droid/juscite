@@ -1347,7 +1347,7 @@ const RECOMMENDED_ITEMS: MarketplaceItem[] = [
     category: 'data',
     configurable: true
   },
-  // P12-W23 三张产品卡（agentor-ref product-mcps manifest 照抄）：
+  // P12-W23 三张产品卡（Built-in Legal product-mcps manifest 照抄）：
   // default disabled 零网络，价格文案带「2026 快照」标注；QCC manifest
   // （qcc-company/qcc-risk）按真实 server id 与上方 qcc 卡去重，不另建卡。
   ...PRODUCT_MCP_CARDS.map((card) => ({

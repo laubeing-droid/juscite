@@ -1,7 +1,7 @@
 /**
  * Juscite docs — 自动打标规则服务（P12-W21 / A0534）。
  *
- * 来源语义参考：court-directory-org `ArchiveFileService.applyAutomatedDocumentTags` 与
+ * 来源语义参考：wopi-spec `ArchiveFileService.applyAutomatedDocumentTags` 与
  * `DocumentTagRule`/`DocumentTagRuleCondition`（AGPL-3.0，仅参考设计语义，未复制源码）。
  *
  * 特点：

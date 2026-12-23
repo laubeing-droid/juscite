@@ -1,4 +1,4 @@
-// P02-W58（A0816）案件报告单文件 HTML 导出：case-ref export.rs 的
+// P02-W58（A0816）案件报告单文件 HTML 导出：ElementCatalog export.rs 的
 // render_report_html/build_html_template/REPORT_CSS 成品算法转写为浏览器 JS
 // （原 Rust 字符串→JS 为宿主必要适配）。来源仓库 case-board，许可
 // PolyForm-Noncommercial-1.0.0；来源登记见 plugins/dsh-engine/PROVENANCE.md
@@ -158,7 +158,7 @@ function renderBodyHtml(markdown: string): string {
 }
 
 const REPORT_CSS = `
-/* P02-W58 A0816：parchment/ink-blue 版式取自 case-ref export.rs REPORT_CSS；
+/* P02-W58 A0816：parchment/ink-blue 版式取自 ElementCatalog export.rs REPORT_CSS；
    字体改本机衬线 fallback 栈（离线单文件零外部请求）。 */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 

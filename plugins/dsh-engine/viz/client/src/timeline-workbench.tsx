@@ -21,10 +21,10 @@ export function NlvTimelineSection({api,threadId}){
     try{await fn()}catch(e){report(e.message||String(e))}finally{setBusy(false)}
   }
   const query=id=>'?threadId='+encodeURIComponent(threadId)+'&runId='+id
-  const submit=workbench=>api('viz/start',{threadId,workbench,confirmed:true})
+  const submit=workbench=>api('viz-run/start',{threadId,workbench,confirmed:true})
   const source=()=>path?{path}:{map:JSON.parse(text)}
   async function svg(id){
-    const file=await api('viz/artifact'+query(id)+'&name=timeline.svg&encoding=base64')
+    const file=await api('viz-run/artifact'+query(id)+'&name=timeline.svg&encoding=base64')
     return 'data:image/svg+xml;base64,'+file.contentBase64
   }
   async function launch(action){
@@ -36,7 +36,7 @@ export function NlvTimelineSection({api,threadId}){
     reset();show({runId,status:'running'})
   }
   async function download(name){
-    const data=await api('viz/artifact'+query(record.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+    const data=await api('viz-run/artifact'+query(record.runId)+'&encoding=base64&name='+encodeURIComponent(name))
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
     const link=document.createElement('a');link.download=name;link.href=url;link.click()
     setTimeout(()=>URL.revokeObjectURL(url),1500)
@@ -54,7 +54,7 @@ export function NlvTimelineSection({api,threadId}){
     let dead=false,timer
     async function poll(){
       try{
-        const next=await api('viz/status'+query(record.runId))
+        const next=await api('viz-run/status'+query(record.runId))
         if(dead)return
         show(next)
         if(next.status==='running'){timer=setTimeout(poll,450);return}
@@ -84,7 +84,7 @@ export function NlvTimelineSection({api,threadId}){
         <legend>事实清单与版式</legend>
         <label className="jv-field">排版脚本<select value={engine} onChange={e=>{reset();choose(e.target.value)}}>
           <option value="auto">三形态自动 · viz-timeline-master/pipeline.py</option>
-          <option value="vertical">纵向多列 · viz-litigation-visual-redraw/render_vcolumns.py</option>
+          <option value="vertical">纵向多列 · viz-litigation-redraw/render_vcolumns.py</option>
         </select></label>
         <label className="jv-field">工作区 JSON 相对路径（留空时使用下方清单）<input value={path} onChange={e=>{reset();setPath(e.target.value)}}/></label>
         <label className="jv-field">事实清单 JSON<textarea rows={14} value={text} readOnly={!!path}
@@ -95,7 +95,7 @@ export function NlvTimelineSection({api,threadId}){
           <button onClick={()=>run(()=>reopen(undefined))}>重开最近任务</button>
           {previous&&<button onClick={()=>run(()=>reopen(previous))}>查看此前图件</button>}</div>
       </fieldset>
-      {(running||record?.status==='unknown')&&<button onClick={()=>run(async()=>show(await api('viz/cancel',{threadId,runId:record.runId})))}>取消排版</button>}
+      {(running||record?.status==='unknown')&&<button onClick={()=>run(async()=>show(await api('viz-run/cancel',{threadId,runId:record.runId})))}>取消排版</button>}
       {error&&<p role="alert">{error}</p>}
       {record&&<section><strong role="status">{record.status} · {record.stages?.join(' → ')}</strong>
         {result&&<><p>{result.plan.kind} · {result.plan.form} {result.plan.cols?'每侧 '+result.plan.cols+' 列':''} {result.plan.estimatedPages?'估计 '+result.plan.estimatedPages+' 页，实际交付为连续 SVG':''}</p>

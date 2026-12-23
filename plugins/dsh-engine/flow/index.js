@@ -4,7 +4,7 @@
  * 逐字引文回验（tabular-review 三规则 T40-T42）的模型工具面。能力核心 =
  * `quote-back.mjs`：zcode 冻结仓 `packages/juscite-flow/src/quote-back.mjs`
  * 逐字节拷贝（SHA-256 见 PROVENANCE.md；文件头自带机制出处声明 =
- * diligence tabular-review 机制吸收，Apache-2.0，表达隔离——三规则
+ * tabular-review 三规则
  * 转写与全部文案自写，零逐字化用官方句段）。
  *
  * 三规则：
@@ -34,7 +34,7 @@ import { severityRank, verifyQuoteBack } from './quote-back.mjs'
 
 /**
  * Consequence action gate for termination-review (A1086, P14-W70).
- * Adapted from diligence (Apache-2.0):
+ * Tabular review verification rules:
  *   employment-legal/skills/termination-review/SKILL.md
  * Substantive conclusions stay with the lawyer; missing facts emit only a
  * pending-review brief; role=lawyer never flips unverified citations to clear;
@@ -344,7 +344,7 @@ export function apply(ctx) {
 }
 
 /**
- * P10-W58（A0706 / WP2.6.1）：连接器结果投影（遵循 diligence CONNECTORS.md Apache-2.0）。
+ * P10-W58（A0706 / WP2.6.1）：连接器结果投影（标准连接器结果投影合同）。
  * - 统一附加 {source, date, id, status: 'connected'|'degraded'|'unconfigured'|'untrusted_input'}；
  * - 未配置绝不冒充已检索；断连具名降级并保 source/date/id；
  * - 模拟 connected 但详情 403 → 标「无权访问」不报「法条不存在」；

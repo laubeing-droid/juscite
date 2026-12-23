@@ -184,10 +184,10 @@ export const INVOKE_CHANNELS = [
   // terminal:start/write/resize/kill＝内嵌 PTY 终端四动作（data/exit 走下方
   // EVENT_CHANNELS，payload 带 id；owner webContents 校验在 terminal.ts 内，
   // 第二窗口拿到 id 也不能写/关/改尺寸）；print:system＝系统打印对话框
-  // （desktop-helpers printing.cjs 适配版；路径限授权工作区，探测失败具名
+  // （本地打印模块适配版；路径限授权工作区，探测失败具名
   // printer_probe_failed 不伪装零打印机）；download:reveal＝按完成登记 ID
   // 回查真实文件后 openPath/showItemInFolder；screenshot:request＝区域截图
-  // 置顶（desktop-helpers manager.cjs 原件，token+sender/预算/取消在原件内，结果只回
+  // 置顶（桌面截图模块，token+sender/预算/取消在原件内，结果只回
   // 调用方窗口，不自动入案）。白名单追加，CHANNEL_COUNTS +7。
   'terminal:start',
   'terminal:write',

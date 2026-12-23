@@ -2,9 +2,9 @@
  * P02-W03（A1022 / A1021 / K0240）：占位符提取/逐值保存/应用与槽位落位。
  *
  * 来源说明：
- * 1) case-access-ref/backend/src/modules/documents/documents.placeholders.service.ts（**AGPL-3.0**，不得标为 MIT）：
+ * 1) doc-context/backend/src/modules/documents/documents.placeholders.service.ts（**AGPL-3.0**，不得标为 MIT）：
  *    detect/fields/edits 纯函数与显式保存/应用顺序。
- * 2) element-templatesHybridSystem（**MIT**）：
+ * 2) elementTemplates（**MIT**）：
  *    - backend/apps/documents/services/code_placeholders/catalog_service.py（字段 metadata/目录汇总）
  *    - backend/apps/documents/services/template/slot_resolution_service.py（find_slot_paths/_walk 槽位解析）
  * 改法：综合适配为 Node ESM，支持中英文占位符、跨段/页眉/表格 part 统计、XML 字符按数据转义、
@@ -303,7 +303,7 @@ export function applyFields(templateText, values = {}, opts = {}) {
 }
 
 /**
- * 槽位解析（源自 element-templatesHybridSystem slot_resolution_service.py find_slot_paths / _walk）。
+ * 槽位解析（源自 elementTemplates slot_resolution_service.py find_slot_paths / _walk）。
  */
 function _walkSlotNodes(children, slotKey, currentPath) {
   const results = []

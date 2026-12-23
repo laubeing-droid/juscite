@@ -391,7 +391,7 @@ def write_package(parts, source, raw_output):
 
 
 # ==== P03-W52（A0116/WP3.2）：审查意见书命令 ======================================
-# case-ref report.rs build_opinion_md 字段顺序转写（抬头元信息→综合意见→风险概览→
+# ElementCatalog report.rs build_opinion_md 字段顺序转写（抬头元信息→综合意见→风险概览→
 # 逐项详见→未落痕事项→声明），只作字段/顺序边界对拍，不装第二 OOXML 写核：
 # 本命令只产 Markdown 文本，docx 由 JS 交付层沿现 buildTrackedDocx 同款最小包写出。
 # Python 字符串按 code point 处理中文（JS 端 UTF-16 代理对已在 /review/revisions

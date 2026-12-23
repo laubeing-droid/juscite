@@ -140,7 +140,7 @@ export function mountProposals(ctx, { db, apiRoute, json, docs }) {
 
 // ---------------------------------------------------------------------------
 // P03-W03（A0113）：amendments 修订登记（createProposalsService）。
-// 来源：redline（GPL-3.0）redline/lib/redlines.ts 的 conflictingRedlines/
+// 来源：ooxml-redline（GPL-3.0）ooxmlRedline/lib/redlines.ts 的 conflictingRedlines/
 // supersedeRedlines 规则与 table-row-proposal.ts 的 compatibility 语义、
 // services/ingest/src/db.ts 的 PreparedChanges DTO（redline_ids+open_items），
 // 按记录卡 take「同库冻结提案/批次open_items与原冲突完整函数薄接」转录到现
@@ -165,7 +165,7 @@ export function mountProposals(ctx, { db, apiRoute, json, docs }) {
 // accepted_native / rejected——原 accepted 语义仅对应应用进原件的那一步。
 const REGISTRY_STATUSES = ['prepared', 'applied_native_pending', 'accepted_native', 'rejected', 'superseded']
 
-// 原冲突函数转录（redline/lib/redlines.ts conflictingRedlines）：同段锚下整段
+// 原冲突函数转录（ooxmlRedline/lib/redlines.ts conflictingRedlines）：同段锚下整段
 // 取代一切；phrase 按 find 文本包含判重叠；occurrence 不同不误杀。原 anchor_id
 // 是 Docxodus 段 token（同段同 token）；本表 target 为文本段锚——同段判据取
 // 「锚相等或互为包含」（整段锚包含片段锚），clause 锚=整段原文。

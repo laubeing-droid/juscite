@@ -118,7 +118,7 @@ export const reviewSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
-// 以下并自 workflow-schema playbooks.operations.ts（同仓库、同许可），按施工单入口清单
+// 以下并自 workflowSchema playbooks.operations.ts（同仓库、同许可），按施工单入口清单
 // 随本 schema 模块一起去类型保留。PlaybookWordStructure 形状见
 // playbooks.word.ts 的 extractPlaybookWordStructure 返回（本插件 playbooks.js
 // 内自带同源编译的 extractPlaybookWordStructure）。
@@ -171,7 +171,7 @@ export function parseModelJson(raw) {
     }
 }
 
-// workflow-schema playbooks.operations.ts 以 CJS require 取 jsonrepair；本模块为 ESM，
+// workflowSchema playbooks.operations.ts 以 CJS require 取 jsonrepair；本模块为 ESM，
 // 同包同名依赖静态 import（docs/package.json 由 P04-W11 追加精确版本）。
 import { jsonrepair } from "jsonrepair";
 

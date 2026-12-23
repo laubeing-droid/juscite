@@ -7,7 +7,7 @@
   "necessary_custom_content": 9,
   "official_local_docx": 3,
   "original_community_docx": 27,
-  "original_element-templates_docx": 1
+  "original_element_docx": 1
  },
  "schema_files": 13,
  "root_corrections": [
@@ -12003,7 +12003,7 @@
    "mbid": "zjqd",
    "name": "证据清单",
    "title": "证据清单",
-   "source_kind": "original_element-templates_docx",
+   "source_kind": "original_element_docx",
    "source_index_num": null,
    "original": "originals/zjqd.docx",
    "tagged": "tagged/zjqd.docx",
@@ -12039,7 +12039,7 @@
    "required_labels": [],
    "schema_derived": false,
    "has_prepared_schema": true,
-   "layout": "element-templates原始模板",
+   "layout": "原始要素模板",
    "template_kind": "community_original",
    "xml_body_range": null
   },

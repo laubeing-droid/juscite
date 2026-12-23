@@ -22,13 +22,12 @@ function parse(content: string): Document {
 }
 const identity = (server: Record<string, unknown>): string => JSON.stringify([server.transport || 'stdio', server.url || '', server.command || '', server.args || []]);
 
-/** P13-W152 A0870：原选装 Tolaria CLI merge-mcp 的隔离语义母本镜像（legal-sidecar
- * editor_bridge.merge_standard_mcp_config）：保留所有无关设置；只合并带命名空间的条目；
+/** P13-W152 A0870：原选装 Tolaria CLI merge-mcp 的隔离语义母本镜像（标准 MCP 命名空间合并）：保留所有无关设置；只合并带命名空间的条目；
  * 同值可重入（返回规范化副本），异值具名拒绝；输入/已有对象字节不被就地改写。 */
 export function mergeStandardMcpConfig(
   existing: Record<string, unknown>,
   servers: Record<string, Record<string, unknown>>,
-  namespace = 'legal-sidecar_',
+  namespace = 'juscite_',
 ): Record<string, unknown> {
   if (!existing || typeof existing !== 'object' || Array.isArray(existing)) throw new Error('existing MCP config must be an object')
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('MCP entries must be an object')

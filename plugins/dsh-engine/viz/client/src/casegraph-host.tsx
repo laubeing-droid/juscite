@@ -1,6 +1,6 @@
 import {forwardRef, useEffect, useRef, useState} from 'react'
-import CaseVisualizationWorkspace from '../../upstream/case-ref/CaseVisualizationWorkspace'
-import {parseWorkspace,parseProposal} from '../../upstream/case-ref/validate'
+import CaseVisualizationWorkspace from '../../upstream/case-graph/CaseVisualizationWorkspace'
+import {parseWorkspace,parseProposal} from '../../upstream/case-graph/validate'
 import './casegraph.css'
 
 export const cn=(...values)=>values.filter(Boolean).join(' ')
@@ -33,7 +33,7 @@ export const restoreCaseVisual=body=>workspace('restore',body)
 export const listCaseVisualProposals=async(caseId,workspaceId)=>(await api('proposals',{caseId,workspaceId})).proposals.map(p=>({...parseProposal(p),raw:p.raw}))
 export const exportCaseVisual=body=>api('export',body)
 
-export function case-ref({caseId,onClose}){
+export function CaseGraphHost({caseId,onClose}){
   const [current,setCurrent]=useState(null)
   const [error,setError]=useState('')
   const [source,setSource]=useState(null)

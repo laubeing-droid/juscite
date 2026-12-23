@@ -4,7 +4,7 @@
  * revision 和源版本，不符抛 409 不发布；产出写受控 docs 工件目录唯一文件并登记
  * 文档版本/来源引用后回 JSON base64。
  *
- * 来源：redline（GPL-3.0）services/ingest/src/chronology-export.ts（191 行）
+ * 来源：ooxml-redline（GPL-3.0）services/ingest/src/chronology-export.ts（191 行）
  * TS→JS 转写（P07-W03）。仓口适配：
  * ① readChronology/projectChronologySources（本地 matter 目录）→ businessRequest
  *    GET /api/juscite-cases/chronology/state（服务端投影快照，含 revision/events/
@@ -26,7 +26,7 @@ import {
   CHRONOLOGY_EXPORT_PROPERTY,
   chronologyDocx,
   validChronologyExportRequest,
-} from './upstream/redline/chronology-docx.js'
+} from './upstream/ooxml-redline/chronology-docx.js'
 
 class ChronologyExportError extends Error {
   constructor(message, status = 400) {

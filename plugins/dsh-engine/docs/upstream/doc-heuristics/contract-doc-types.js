@@ -1,7 +1,7 @@
 /**
  * P02-W03（A0001 / C009）：33 类典型合同目录与判型函数。
  *
- * 来源：juscite-doc-heuristics-261205-v0.3.24/source/out/main/index.js:1578–1632。
+ * 来源：juscite-文书规则-261205-v0.3.24/source/out/main/index.js:1578–1632。
  * 许可：无许可文件（NONE / UNLICENSED，未授予复制权；按 2026-12-08 与 #60 公告如实登记，不得标为 MIT）。
  * 改法：仅提取 CONTRACT_DOC_TYPES、CONTRACT_REVIEW_DOC_TYPE、CONTRACT_SUBCATEGORIES 与判型函数，
  * 不复制 Electron 主进程其余代码。类型选择不自动填写法律适用。

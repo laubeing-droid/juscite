@@ -41,9 +41,9 @@ var init_define_import_meta_env = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/utils/common.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/utils/common.js
 var require_common = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/utils/common.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/utils/common.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var TYPED_OK = typeof Uint8Array !== "undefined" && typeof Uint16Array !== "undefined" && typeof Int32Array !== "undefined";
@@ -133,9 +133,9 @@ var require_common = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/trees.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/trees.js
 var require_trees = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/trees.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/trees.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var utils = require_common();
@@ -776,9 +776,9 @@ var require_trees = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/adler32.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/adler32.js
 var require_adler32 = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/adler32.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/adler32.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function adler32(adler, buf, len2, pos) {
@@ -799,9 +799,9 @@ var require_adler32 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/crc32.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/crc32.js
 var require_crc32 = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/crc32.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/crc32.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function makeTable() {
@@ -828,9 +828,9 @@ var require_crc32 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/messages.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/messages.js
 var require_messages = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/messages.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/messages.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     module2.exports = {
@@ -856,9 +856,9 @@ var require_messages = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/deflate.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/deflate.js
 var require_deflate = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/deflate.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/deflate.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var utils = require_common();
@@ -1906,9 +1906,9 @@ var require_deflate = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/utils/strings.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/utils/strings.js
 var require_strings = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/utils/strings.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/utils/strings.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var utils = require_common();
@@ -2049,9 +2049,9 @@ var require_strings = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/zstream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/zstream.js
 var require_zstream = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/zstream.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/zstream.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function ZStream() {
@@ -2072,9 +2072,9 @@ var require_zstream = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/deflate.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/deflate.js
 var require_deflate2 = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/deflate.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/deflate.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var zlib_deflate = require_deflate();
@@ -2234,9 +2234,9 @@ var require_deflate2 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inffast.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inffast.js
 var require_inffast = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inffast.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inffast.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var BAD = 30;
@@ -2464,9 +2464,9 @@ var require_inffast = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inftrees.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inftrees.js
 var require_inftrees = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inftrees.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inftrees.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var utils = require_common();
@@ -2781,9 +2781,9 @@ var require_inftrees = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inflate.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inflate.js
 var require_inflate = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inflate.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/inflate.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var utils = require_common();
@@ -4021,9 +4021,9 @@ var require_inflate = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/constants.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/constants.js
 var require_constants = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/constants.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/constants.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     module2.exports = {
@@ -4069,9 +4069,9 @@ var require_constants = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/zlib/gzheader.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/gzheader.js
 var require_gzheader = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/zlib/gzheader.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/zlib/gzheader.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function GZheader() {
@@ -4090,9 +4090,9 @@ var require_gzheader = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/lib/inflate.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/lib/inflate.js
 var require_inflate2 = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/lib/inflate.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/lib/inflate.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var zlib_inflate = require_inflate();
@@ -4265,9 +4265,9 @@ var require_inflate2 = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/pako/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pako/index.js
 var require_pako = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/pako/index.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/pako/index.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var assign = require_common().assign;
@@ -4280,9 +4280,9 @@ var require_pako = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim.production.js
+// absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim.production.js
 var require_use_sync_external_store_shim_production = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim.production.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim.production.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var React7 = require("react");
@@ -4334,9 +4334,9 @@ var require_use_sync_external_store_shim_production = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/index.js
 var require_shim = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/index.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/index.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     if (true) {
@@ -4347,9 +4347,9 @@ var require_shim = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim/with-selector.production.js
+// absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim/with-selector.production.js
 var require_with_selector_production = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim/with-selector.production.js"(exports) {
+  "absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/cjs/use-sync-external-store-shim/with-selector.production.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var React7 = require("react");
@@ -4417,9 +4417,9 @@ var require_with_selector_production = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/with-selector.js
+// absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/with-selector.js
 var require_with_selector = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/with-selector.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/use-sync-external-store/shim/with-selector.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     if (true) {
@@ -4430,9 +4430,9 @@ var require_with_selector = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/elkjs/lib/elk.bundled.js
+// absorb/plugins/dsh-engine/viz/node_modules/elkjs/lib/elk.bundled.js
 var require_elk_bundled = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/elkjs/lib/elk.bundled.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/elkjs/lib/elk.bundled.js"(exports, module2) {
     init_define_import_meta_env();
     (function(f) {
       if (typeof exports === "object" && typeof module2 !== "undefined") {
@@ -96479,7 +96479,7 @@ var require_elk_bundled = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/tslib/tslib.es6.js
+// absorb/plugins/dsh-engine/viz/node_modules/tslib/tslib.es6.js
 function __extends2(d, b) {
   if (typeof b !== "function" && b !== null)
     throw new TypeError("Class extends value " + String(b) + " is not a constructor or null");
@@ -96491,7 +96491,7 @@ function __extends2(d, b) {
 }
 var extendStatics2;
 var init_tslib_es6 = __esm({
-  "plugins/dsh-engine/viz/node_modules/tslib/tslib.es6.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/tslib/tslib.es6.js"() {
     init_define_import_meta_env();
     extendStatics2 = function(d, b) {
       extendStatics2 = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(d2, b10) {
@@ -96504,7 +96504,7 @@ var init_tslib_es6 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/env.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/env.js
 function detect(ua, env2) {
   var browser = env2.browser;
   var firefox = ua.match(/Firefox\/([\d.]+)/);
@@ -96537,7 +96537,7 @@ function detect(ua, env2) {
 }
 var Browser, Env, env, env_default;
 var init_env = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/env.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/env.js"() {
     init_define_import_meta_env();
     Browser = /* @__PURE__ */ (function() {
       function Browser2() {
@@ -96581,7 +96581,7 @@ var init_env = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/platform.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/platform.js
 function getTextWidthMap(mapStr) {
   var map3 = {};
   if (typeof JSON === "undefined") {
@@ -96603,7 +96603,7 @@ function setPlatformAPI(newPlatformApis) {
 }
 var DEFAULT_FONT_SIZE, DEFAULT_FONT_FAMILY, DEFAULT_FONT, OFFSET, SCALE, defaultWidthMapStr, DEFAULT_TEXT_WIDTH_MAP, platformApi;
 var init_platform = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/platform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/platform.js"() {
     init_define_import_meta_env();
     DEFAULT_FONT_SIZE = 12;
     DEFAULT_FONT_FAMILY = "sans-serif";
@@ -96658,7 +96658,7 @@ var init_platform = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/util.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/util.js
 var util_exports = {};
 __export(util_exports, {
   HashMap: () => HashMap,
@@ -97109,7 +97109,7 @@ function noop2() {
 }
 var BUILTIN_OBJECT, TYPED_ARRAY, objToString, arrayProto, nativeForEach, nativeFilter, nativeSlice, nativeMap, ctorFunction, protoFunction, protoKey, idStart, createCanvas, bind, primitiveKey, MapPolyfill, isNativeMapSupported, HashMap, RADIAN_TO_DEGREE;
 var init_util = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/util.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/util.js"() {
     init_define_import_meta_env();
     init_platform();
     BUILTIN_OBJECT = reduce([
@@ -97226,7 +97226,7 @@ var init_util = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/vector.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/vector.js
 var vector_exports = {};
 __export(vector_exports, {
   add: () => add,
@@ -97362,7 +97362,7 @@ function max(out2, v12, v22) {
 }
 var length, lengthSquare, dist, distSquare;
 var init_vector = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/vector.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/vector.js"() {
     init_define_import_meta_env();
     length = len;
     lengthSquare = lenSquare;
@@ -97371,10 +97371,10 @@ var init_vector = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/mixin/Draggable.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/mixin/Draggable.js
 var Param, Draggable, Draggable_default;
 var init_Draggable = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/mixin/Draggable.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/mixin/Draggable.js"() {
     init_define_import_meta_env();
     Param = /* @__PURE__ */ (function() {
       function Param2(target, e2) {
@@ -97445,10 +97445,10 @@ var init_Draggable = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/Eventful.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Eventful.js
 var Eventful, Eventful_default;
 var init_Eventful = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/Eventful.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Eventful.js"() {
     init_define_import_meta_env();
     Eventful = (function() {
       function Eventful2(eventProcessors) {
@@ -97604,7 +97604,7 @@ var init_Eventful = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/fourPointsTransform.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/fourPointsTransform.js
 function determinant(rows, rank, rowStart, rowMask, colMask, detCache) {
   var cacheKey = rowMask + "-" + colMask;
   var fullRank = rows.length;
@@ -97662,13 +97662,13 @@ function buildTransformer(src, dest) {
 }
 var LN2;
 var init_fourPointsTransform = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/fourPointsTransform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/fourPointsTransform.js"() {
     init_define_import_meta_env();
     LN2 = Math.log(2);
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/dom.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/dom.js
 function transformLocalCoord(out2, elFrom, elTarget, inX, inY) {
   return transformCoordWithViewport(_calcOut, elFrom, inX, inY, true) && transformCoordWithViewport(out2, elTarget, _calcOut[0], _calcOut[1]);
 }
@@ -97745,7 +97745,7 @@ function encodeHTML(source) {
 }
 var EVENT_SAVED_PROP, _calcOut, replaceReg, replaceMap;
 var init_dom = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/dom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/dom.js"() {
     init_define_import_meta_env();
     init_env();
     init_fourPointsTransform();
@@ -97762,7 +97762,7 @@ var init_dom = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/event.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/event.js
 function clientToLocal(el, e2, out2, calculate) {
   out2 = out2 || {};
   if (calculate) {
@@ -97846,7 +97846,7 @@ function isMiddleOrRightButtonOnMouseUpDown(e2) {
 }
 var MOUSE_EVENT_REG, _calcOut2, firefoxNotSupportOffsetXY, stop;
 var init_event = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/event.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/event.js"() {
     init_define_import_meta_env();
     init_env();
     init_dom();
@@ -97861,7 +97861,7 @@ var init_event = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/GestureMgr.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/GestureMgr.js
 function dist2(pointPair) {
   var dx = pointPair[1][0] - pointPair[0][0];
   var dy = pointPair[1][1] - pointPair[0][1];
@@ -97875,7 +97875,7 @@ function center(pointPair) {
 }
 var GestureMgr, recognizers;
 var init_GestureMgr = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/GestureMgr.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/GestureMgr.js"() {
     init_define_import_meta_env();
     init_event();
     GestureMgr = (function() {
@@ -97947,7 +97947,7 @@ var init_GestureMgr = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/matrix.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/matrix.js
 var matrix_exports = {};
 __export(matrix_exports, {
   clone: () => clone3,
@@ -98062,15 +98062,15 @@ function clone3(a) {
   return b;
 }
 var init_matrix = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/matrix.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/matrix.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/Point.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Point.js
 var Point, Point_default;
 var init_Point = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/Point.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Point.js"() {
     init_define_import_meta_env();
     Point = (function() {
       function Point2(x, y) {
@@ -98204,10 +98204,10 @@ var init_Point = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/BoundingRect.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/BoundingRect.js
 var mathMin, mathMax, lt, rb, lb, rt, minTv, maxTv, BoundingRect, BoundingRect_default;
 var init_BoundingRect = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/BoundingRect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/BoundingRect.js"() {
     init_define_import_meta_env();
     init_matrix();
     init_Point();
@@ -98413,7 +98413,7 @@ var init_BoundingRect = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/Handler.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Handler.js
 function makeEventPacket(eveType, targetInfo, event) {
   return {
     type: eveType,
@@ -98480,7 +98480,7 @@ function isOutsideBoundary(handlerInstance, x, y) {
 }
 var SILENT, EmptyProxy, HoveredResult, handlerNames, tmpRect, Handler, Handler_default;
 var init_Handler = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/Handler.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Handler.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -98714,7 +98714,7 @@ var init_Handler = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/timsort.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/timsort.js
 function minRunLength(n) {
   var r = 0;
   while (n >= DEFAULT_MIN_MERGE) {
@@ -99222,17 +99222,17 @@ function sort(array3, compare2, lo, hi) {
 }
 var DEFAULT_MIN_MERGE, DEFAULT_MIN_GALLOPING;
 var init_timsort = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/timsort.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/timsort.js"() {
     init_define_import_meta_env();
     DEFAULT_MIN_MERGE = 32;
     DEFAULT_MIN_GALLOPING = 7;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/constants.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/constants.js
 var REDRAW_BIT, STYLE_CHANGED_BIT, SHAPE_CHANGED_BIT;
 var init_constants = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/constants.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/constants.js"() {
     init_define_import_meta_env();
     REDRAW_BIT = 1;
     STYLE_CHANGED_BIT = 2;
@@ -99240,7 +99240,7 @@ var init_constants = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/Storage.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Storage.js
 function logInvalidZError() {
   if (invalidZErrorLogged) {
     return;
@@ -99259,7 +99259,7 @@ function shapeCompareFunc(a, b) {
 }
 var invalidZErrorLogged, Storage, Storage_default;
 var init_Storage = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/Storage.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Storage.js"() {
     init_define_import_meta_env();
     init_util();
     init_timsort();
@@ -99402,10 +99402,10 @@ var init_Storage = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/requestAnimationFrame.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/requestAnimationFrame.js
 var requestAnimationFrame2, requestAnimationFrame_default;
 var init_requestAnimationFrame = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/requestAnimationFrame.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/requestAnimationFrame.js"() {
     init_define_import_meta_env();
     init_env();
     requestAnimationFrame2 = env_default.hasGlobalWindow && (window.requestAnimationFrame && window.requestAnimationFrame.bind(window) || window.msRequestAnimationFrame && window.msRequestAnimationFrame.bind(window) || window.mozRequestAnimationFrame || window.webkitRequestAnimationFrame) || function(func) {
@@ -99415,10 +99415,10 @@ var init_requestAnimationFrame = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/easing.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/easing.js
 var easingFuncs, easing_default;
 var init_easing = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/easing.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/easing.js"() {
     init_define_import_meta_env();
     easingFuncs = {
       linear: function(k) {
@@ -99608,7 +99608,7 @@ var init_easing = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/curve.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/curve.js
 function isAroundZero(val) {
   return val > -EPSILON && val < EPSILON;
 }
@@ -99929,7 +99929,7 @@ function quadraticLength(x0, y0, x1, y1, x2, y2, iteration) {
 }
 var mathPow, mathSqrt, EPSILON, EPSILON_NUMERIC, THREE_SQRT, ONE_THIRD, _v0, _v1, _v2;
 var init_curve = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/curve.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/curve.js"() {
     init_define_import_meta_env();
     init_vector();
     mathPow = Math.pow;
@@ -99944,7 +99944,7 @@ var init_curve = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/cubicEasing.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/cubicEasing.js
 function createCubicEasingFunc(cubicEasingStr) {
   var cubic = cubicEasingStr && regexp.exec(cubicEasingStr);
   if (cubic) {
@@ -99964,7 +99964,7 @@ function createCubicEasingFunc(cubicEasingStr) {
 }
 var regexp;
 var init_cubicEasing = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/cubicEasing.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/cubicEasing.js"() {
     init_define_import_meta_env();
     init_curve();
     init_util();
@@ -99972,10 +99972,10 @@ var init_cubicEasing = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Clip.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Clip.js
 var Clip, Clip_default;
 var init_Clip = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Clip.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Clip.js"() {
     init_define_import_meta_env();
     init_easing();
     init_util();
@@ -100041,10 +100041,10 @@ var init_Clip = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/LRU.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/LRU.js
 var Entry, LinkedList, LRU, LRU_default;
 var init_LRU = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/LRU.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/LRU.js"() {
     init_define_import_meta_env();
     Entry = /* @__PURE__ */ (function() {
       function Entry2(val) {
@@ -100153,7 +100153,7 @@ var init_LRU = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/tool/color.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/color.js
 var color_exports = {};
 __export(color_exports, {
   fastLerp: () => fastLerp,
@@ -100501,7 +100501,7 @@ function liftColor(color2) {
 }
 var kCSSColorTable, colorCache, lastRemovedArr, fastMapToColor, mapToColor, liftedColorCache;
 var init_color = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/tool/color.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/color.js"() {
     init_define_import_meta_env();
     init_LRU();
     init_util();
@@ -100663,7 +100663,7 @@ var init_color = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/helper.js
 function normalizeColor(color2) {
   var opacity;
   if (!color2 || color2 === "transparent") {
@@ -100766,7 +100766,7 @@ function getSRTTransformString(transform3) {
 }
 var mathRound, EPSILON2, TEXT_ALIGN_TO_ANCHOR, encodeBase64;
 var init_helper = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/helper.js"() {
     init_define_import_meta_env();
     init_util();
     init_color();
@@ -100800,7 +100800,7 @@ var init_helper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animator.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animator.js
 function interpolateNumber(p0, p1, percent) {
   return (p1 - p0) * percent + p0;
 }
@@ -100922,7 +100922,7 @@ function isArrayValueType(valType) {
 }
 var arraySlice, VALUE_TYPE_NUMBER, VALUE_TYPE_1D_ARRAY, VALUE_TYPE_2D_ARRAY, VALUE_TYPE_COLOR, VALUE_TYPE_LINEAR_GRADIENT, VALUE_TYPE_RADIAL_GRADIENT, VALUE_TYPE_UNKOWN, tmpRgba, Track, Animator, Animator_default;
 var init_Animator = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animator.js"() {
     init_define_import_meta_env();
     init_Clip();
     init_color();
@@ -101506,13 +101506,13 @@ var init_Animator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animation.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animation.js
 function getTime() {
   return (/* @__PURE__ */ new Date()).getTime();
 }
 var Animation, Animation_default;
 var init_Animation = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animation.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/animation/Animation.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Eventful();
@@ -101657,7 +101657,7 @@ var init_Animation = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/dom/HandlerProxy.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/dom/HandlerProxy.js
 function isPointerFromTouch(event) {
   var pointerType = event.pointerType;
   return pointerType === "pen" || pointerType === "touch";
@@ -101747,7 +101747,7 @@ function unmountDOMEventListeners(scope) {
 }
 var TOUCH_CLICK_DELAY, globalEventSupported, localNativeListenerNames, globalNativeListenerNames, wheelEventSupported, FakeGlobalEvent, localDOMHandlers, globalDOMHandlers, DOMHandlerScope, HandlerDomProxy, HandlerProxy_default;
 var init_HandlerProxy = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/dom/HandlerProxy.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/dom/HandlerProxy.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_event();
@@ -101963,10 +101963,10 @@ var init_HandlerProxy = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/config.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/config.js
 var dpr, devicePixelRatio, DARK_MODE_THRESHOLD, DARK_LABEL_COLOR, LIGHT_LABEL_COLOR, LIGHTER_LABEL_COLOR;
 var init_config = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/config.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/config.js"() {
     init_define_import_meta_env();
     init_env();
     dpr = 1;
@@ -101981,7 +101981,7 @@ var init_config = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/Transformable.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Transformable.js
 function isNotAroundZero2(val) {
   return val > EPSILON3 || val < -EPSILON3;
 }
@@ -101993,7 +101993,7 @@ function copyTransform(target, source) {
 }
 var mIdentity, EPSILON3, scaleTmp, tmpTransform, originTransform, abs, Transformable, TRANSFORMABLE_PROPS, Transformable_default;
 var init_Transformable = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/Transformable.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/Transformable.js"() {
     init_define_import_meta_env();
     init_matrix();
     init_vector();
@@ -102221,7 +102221,7 @@ var init_Transformable = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/text.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/text.js
 function getWidth(text2, font) {
   font = font || DEFAULT_FONT;
   var cacheOfFont = textWidthCache[font];
@@ -102383,7 +102383,7 @@ function calculateTextPosition(out2, opts, rect) {
 }
 var textWidthCache;
 var init_text = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/text.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/text.js"() {
     init_define_import_meta_env();
     init_BoundingRect();
     init_LRU();
@@ -102392,7 +102392,7 @@ var init_text = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/Element.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Element.js
 function animateTo(animatable, target, cfg, animationProps, reverse) {
   cfg = cfg || {};
   var animators = [];
@@ -102589,7 +102589,7 @@ function animateToShallow(animatable, topKey, animateObj, target, cfg, animation
 }
 var PRESERVED_NORMAL_STATE, PRIMARY_STATES_KEYS, DEFAULT_ANIMATABLE_MAP, tmpTextPosCalcRes, tmpBoundingRect, Element2, Element_default;
 var init_Element = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/Element.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/Element.js"() {
     init_define_import_meta_env();
     init_Transformable();
     init_Animator();
@@ -103401,10 +103401,10 @@ var init_Element = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Group.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Group.js
 var Group, Group_default;
 var init_Group = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Group.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Group.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -103586,7 +103586,7 @@ var init_Group = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/zrender.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/zrender.js
 var zrender_exports = {};
 __export(zrender_exports, {
   dispose: () => dispose,
@@ -103651,7 +103651,7 @@ function registerSSRDataGetter(getter) {
 }
 var painterCtors, instances, ZRender, ssrDataGetter, version;
 var init_zrender = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/zrender.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/zrender.js"() {
     init_define_import_meta_env();
     init_env();
     init_util();
@@ -103913,7 +103913,7 @@ var init_zrender = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/number.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/number.js
 function _trim(str) {
   return str.replace(/^\s+|\s+$/g, "");
 }
@@ -104207,7 +104207,7 @@ function getLeastCommonMultiple(a, b) {
 }
 var RADIAN_EPSILON, ROUND_SUPPORTED_PRECISION_MAX, MAX_SAFE_INTEGER, TIME_REG;
 var init_number = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/number.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/number.js"() {
     init_define_import_meta_env();
     init_util();
     RADIAN_EPSILON = 1e-4;
@@ -104217,7 +104217,7 @@ var init_number = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/log.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/log.js
 function deprecateLog(str) {
   if (false) {
     outputLog("warn", "DEPRECATED: " + str, true);
@@ -104227,12 +104227,12 @@ function throwError(msg) {
   throw new Error(msg);
 }
 var init_log = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/log.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/log.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/model.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/model.js
 function interpolateNumber2(p0, p1, percent) {
   return (p1 - p0) * percent + p0;
 }
@@ -104656,7 +104656,7 @@ function interpolateRawValues(data, precision, sourceValue, targetValue, percent
 }
 var DUMMY_COMPONENT_NAME_PREFIX, INTERNAL_COMPONENT_ID_PREFIX, TEXT_STYLE_OPTIONS, innerUniqueIndex, SINGLE_REFERRING, MULTIPLE_REFERRING;
 var init_model = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/model.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/model.js"() {
     init_define_import_meta_env();
     init_util();
     init_env();
@@ -104678,7 +104678,7 @@ var init_model = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/clazz.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/clazz.js
 function parseClassType(componentType) {
   var ret = {
     main: "",
@@ -104831,7 +104831,7 @@ function enableClassManagement(target) {
 }
 var TYPE_DELIMITER, IS_CONTAINER, IS_EXTENDED_CLASS, classBase;
 var init_clazz = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/clazz.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/clazz.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -104842,7 +104842,7 @@ var init_clazz = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/makeStyleMapper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/makeStyleMapper.js
 function makeStyleMapper(properties, ignoreParent) {
   for (var i = 0; i < properties.length; i++) {
     if (!properties[i][1]) {
@@ -104866,16 +104866,16 @@ function makeStyleMapper(properties, ignoreParent) {
   };
 }
 var init_makeStyleMapper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/makeStyleMapper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/makeStyleMapper.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/areaStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/areaStyle.js
 var AREA_STYLE_KEY_MAP, getAreaStyle, AreaStyleMixin;
 var init_areaStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/areaStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/areaStyle.js"() {
     init_define_import_meta_env();
     init_makeStyleMapper();
     AREA_STYLE_KEY_MAP = [
@@ -104901,7 +104901,7 @@ var init_areaStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/image.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/image.js
 function findExistImage(newImageOrSrc) {
   if (typeof newImageOrSrc === "string") {
     var cachedImgObj = globalImageCache.get(newImageOrSrc);
@@ -104951,7 +104951,7 @@ function isImageReady(image) {
 }
 var globalImageCache;
 var init_image = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/image.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/image.js"() {
     init_define_import_meta_env();
     init_LRU();
     init_platform();
@@ -104959,7 +104959,7 @@ var init_image = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/parseText.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/parseText.js
 function truncateText(text2, containerWidth, font, ellipsis, options) {
   var out2 = {};
   truncateText2(out2, text2, containerWidth, font, ellipsis, options);
@@ -105395,7 +105395,7 @@ function wrapText(text2, font, lineWidth, isBreakAll, lastAccumWidth) {
 }
 var STYLE_REG, RichTextToken, RichTextLine, RichTextContentBlock, breakCharMap;
 var init_parseText = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/parseText.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/parseText.js"() {
     init_define_import_meta_env();
     init_image();
     init_util();
@@ -105435,7 +105435,7 @@ var init_parseText = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Displayable.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Displayable.js
 function isDisplayableCulled(el, width, height) {
   tmpRect2.copy(el.getBoundingRect());
   if (el.transform) {
@@ -105447,7 +105447,7 @@ function isDisplayableCulled(el, width, height) {
 }
 var STYLE_MAGIC_KEY, DEFAULT_COMMON_STYLE, DEFAULT_COMMON_ANIMATION_PROPS, PRIMARY_STATES_KEYS2, PRIMARY_STATES_KEYS_IN_HOVER_LAYER, Displayable, tmpRect2, viewRect, Displayable_default;
 var init_Displayable = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Displayable.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Displayable.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Element();
@@ -105753,7 +105753,7 @@ var init_Displayable = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/bbox.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/bbox.js
 function fromPoints(points4, min3, max3) {
   if (points4.length === 0) {
     return;
@@ -105867,7 +105867,7 @@ function fromArc(x, y, rx, ry, startAngle, endAngle, anticlockwise, min3, max3) 
 }
 var mathMin2, mathMax2, mathSin, mathCos, PI2, start2, end, extremity, xDim, yDim;
 var init_bbox = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/bbox.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/bbox.js"() {
     init_define_import_meta_env();
     init_vector();
     init_curve();
@@ -105884,7 +105884,7 @@ var init_bbox = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/PathProxy.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/PathProxy.js
 function modPI2(radian) {
   var n = Math.round(radian / PI * 1e8) / 1e8;
   return n % 2 * PI;
@@ -105911,7 +105911,7 @@ function normalizeArcAngles(angles, anticlockwise) {
 }
 var CMD, tmpOutX, tmpOutY, min2, max2, min22, max22, mathMin3, mathMax3, mathCos2, mathSin2, mathAbs, PI, PI22, hasTypedArray, tmpAngles, PathProxy, PathProxy_default;
 var init_PathProxy = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/PathProxy.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/PathProxy.js"() {
     init_define_import_meta_env();
     init_vector();
     init_BoundingRect();
@@ -106582,7 +106582,7 @@ var init_PathProxy = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/line.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/line.js
 function containStroke(x0, y0, x1, y1, lineWidth, x, y) {
   if (lineWidth === 0) {
     return false;
@@ -106604,12 +106604,12 @@ function containStroke(x0, y0, x1, y1, lineWidth, x, y) {
   return _s <= _l / 2 * _l / 2;
 }
 var init_line = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/line.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/line.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/cubic.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/cubic.js
 function containStroke2(x0, y0, x1, y1, x2, y2, x3, y3, lineWidth, x, y) {
   if (lineWidth === 0) {
     return false;
@@ -106622,13 +106622,13 @@ function containStroke2(x0, y0, x1, y1, x2, y2, x3, y3, lineWidth, x, y) {
   return d <= _l / 2;
 }
 var init_cubic = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/cubic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/cubic.js"() {
     init_define_import_meta_env();
     init_curve();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/quadratic.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/quadratic.js
 function containStroke3(x0, y0, x1, y1, x2, y2, lineWidth, x, y) {
   if (lineWidth === 0) {
     return false;
@@ -106641,13 +106641,13 @@ function containStroke3(x0, y0, x1, y1, x2, y2, lineWidth, x, y) {
   return d <= _l / 2;
 }
 var init_quadratic = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/quadratic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/quadratic.js"() {
     init_define_import_meta_env();
     init_curve();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/util.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/util.js
 function normalizeRadian(angle) {
   angle %= PI23;
   if (angle < 0) {
@@ -106657,13 +106657,13 @@ function normalizeRadian(angle) {
 }
 var PI23;
 var init_util2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/util.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/util.js"() {
     init_define_import_meta_env();
     PI23 = Math.PI * 2;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/arc.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/arc.js
 function containStroke4(cx2, cy2, r, startAngle, endAngle, anticlockwise, lineWidth, x, y) {
   if (lineWidth === 0) {
     return false;
@@ -106697,14 +106697,14 @@ function containStroke4(cx2, cy2, r, startAngle, endAngle, anticlockwise, lineWi
 }
 var PI24;
 var init_arc = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/arc.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/arc.js"() {
     init_define_import_meta_env();
     init_util2();
     PI24 = Math.PI * 2;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/windingLine.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/windingLine.js
 function windingLine(x0, y0, x1, y1, x, y) {
   if (y > y0 && y > y1 || y < y0 && y < y1) {
     return 0;
@@ -106721,12 +106721,12 @@ function windingLine(x0, y0, x1, y1, x, y) {
   return x_ === x ? Infinity : x_ > x ? dir3 : 0;
 }
 var init_windingLine = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/windingLine.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/windingLine.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/path.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/path.js
 function isAroundEqual(a, b) {
   return Math.abs(a - b) < EPSILON4;
 }
@@ -107002,7 +107002,7 @@ function containStroke5(pathProxy, lineWidth, x, y) {
 }
 var CMD2, PI25, EPSILON4, roots, extrema;
 var init_path = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/path.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/path.js"() {
     init_define_import_meta_env();
     init_PathProxy();
     init_line();
@@ -107019,10 +107019,10 @@ var init_path = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Path.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Path.js
 var DEFAULT_PATH_STYLE, DEFAULT_PATH_ANIMATION_PROPS, pathCopyParams, Path, Path_default;
 var init_Path = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Path.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Path.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Displayable();
@@ -107416,10 +107416,10 @@ var init_Path = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/TSpan.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/TSpan.js
 var DEFAULT_TSPAN_STYLE, TSpan, TSpan_default;
 var init_TSpan = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/TSpan.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/TSpan.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Displayable();
@@ -107487,13 +107487,13 @@ var init_TSpan = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Image.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Image.js
 function isImageLike(source) {
   return !!(source && typeof source !== "string" && source.width && source.height);
 }
 var DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_ANIMATION_PROPS, ZRImage, Image_default;
 var init_Image = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Image.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Image.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Displayable();
@@ -107564,7 +107564,7 @@ var init_Image = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundRect.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundRect.js
 function buildPath(ctx, shape) {
   var x = shape.x;
   var y = shape.y;
@@ -107636,12 +107636,12 @@ function buildPath(ctx, shape) {
   r1 !== 0 && ctx.arc(x + r1, y + r1, r1, Math.PI, Math.PI * 1.5);
 }
 var init_roundRect = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundRect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundRect.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/subPixelOptimize.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/subPixelOptimize.js
 function subPixelOptimizeLine(outputShape, inputShape, style2) {
   if (!inputShape) {
     return;
@@ -107697,16 +107697,16 @@ function subPixelOptimize(position2, lineWidth, positiveOrNegative) {
 }
 var round2;
 var init_subPixelOptimize = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/subPixelOptimize.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/subPixelOptimize.js"() {
     init_define_import_meta_env();
     round2 = Math.round;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Rect.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Rect.js
 var RectShape, subPixelOptimizeOutputShape, Rect, Rect_default;
 var init_Rect = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Rect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Rect.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -107765,7 +107765,7 @@ var init_Rect = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Text.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Text.js
 function parseFontSize(fontSize) {
   if (typeof fontSize === "string" && (fontSize.indexOf("px") !== -1 || fontSize.indexOf("rem") !== -1 || fontSize.indexOf("em") !== -1)) {
     return fontSize;
@@ -107826,7 +107826,7 @@ function needDrawBackground(style2) {
 }
 var DEFAULT_RICH_TEXT_COLOR, DEFAULT_STROKE_LINE_WIDTH, DEFAULT_TEXT_ANIMATION_PROPS, ZRText, VALID_TEXT_ALIGN, VALID_TEXT_VERTICAL_ALIGN, FONT_PARTS, Text_default;
 var init_Text = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Text.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Text.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_parseText();
@@ -108273,10 +108273,10 @@ var init_Text = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/innerStore.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/innerStore.js
 var getECData, setCommonECData;
 var init_innerStore = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/innerStore.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/innerStore.js"() {
     init_define_import_meta_env();
     init_model();
     getECData = makeInner();
@@ -108301,7 +108301,7 @@ var init_innerStore = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/states.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/states.js
 function hasFillOrStroke(fillOrStroke) {
   return fillOrStroke != null && fillOrStroke !== "none";
 }
@@ -108807,7 +108807,7 @@ function savePathStates(el) {
 }
 var _highlightNextDigit, _highlightKeyMap, getSavedStates, getComponentStates, HOVER_STATE_NORMAL, HOVER_STATE_BLUR, HOVER_STATE_EMPHASIS, SPECIAL_STATES, DISPLAY_STATES, Z2_EMPHASIS_LIFT, Z2_SELECT_LIFT, HIGHLIGHT_ACTION_TYPE, DOWNPLAY_ACTION_TYPE, SELECT_ACTION_TYPE, UNSELECT_ACTION_TYPE, TOGGLE_SELECT_ACTION_TYPE, OTHER_STATES, defaultStyleGetterMap;
 var init_states = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/states.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/states.js"() {
     init_define_import_meta_env();
     init_util();
     init_innerStore();
@@ -108839,7 +108839,7 @@ var init_states = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/tool/transformPath.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/transformPath.js
 function transformPath(path, m2) {
   if (!m2) {
     return;
@@ -108917,7 +108917,7 @@ function transformPath(path, m2) {
 }
 var CMD3, points, mathSqrt2, mathAtan2;
 var init_transformPath = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/tool/transformPath.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/transformPath.js"() {
     init_define_import_meta_env();
     init_PathProxy();
     init_vector();
@@ -108928,7 +108928,7 @@ var init_transformPath = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/tool/path.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/path.js
 function vMag(v) {
   return Math.sqrt(v[0] * v[0] + v[1] * v[1]);
 }
@@ -109244,7 +109244,7 @@ function mergePath(pathEls, opts) {
 }
 var mathSqrt3, mathSin3, mathCos3, PI3, commandReg, numberReg, SVGPath;
 var init_path2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/tool/path.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/path.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109269,10 +109269,10 @@ var init_path2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Circle.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Circle.js
 var CircleShape, Circle, Circle_default;
 var init_Circle = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Circle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Circle.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109303,10 +109303,10 @@ var init_Circle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ellipse.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ellipse.js
 var EllipseShape, Ellipse, Ellipse_default;
 var init_Ellipse = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ellipse.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ellipse.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109349,7 +109349,7 @@ var init_Ellipse = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundSector.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundSector.js
 function intersect(x0, y0, x1, y1, x2, y2, x3, y3) {
   var dx10 = x1 - x0;
   var dy10 = y1 - y0;
@@ -109555,7 +109555,7 @@ function buildPath2(ctx, shape) {
 }
 var PI4, PI26, mathSin4, mathCos4, mathACos, mathATan2, mathAbs2, mathSqrt4, mathMax4, mathMin4, e;
 var init_roundSector = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundSector.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/roundSector.js"() {
     init_define_import_meta_env();
     init_util();
     PI4 = Math.PI;
@@ -109572,10 +109572,10 @@ var init_roundSector = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Sector.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Sector.js
 var SectorShape, Sector, Sector_default;
 var init_Sector = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Sector.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Sector.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109614,10 +109614,10 @@ var init_Sector = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ring.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ring.js
 var RingShape, Ring, Ring_default;
 var init_Ring = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ring.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Ring.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109654,7 +109654,7 @@ var init_Ring = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/smoothBezier.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/smoothBezier.js
 function smoothBezier(points4, smooth, isLoop, constraint) {
   var cps = [];
   var v = [];
@@ -109716,13 +109716,13 @@ function smoothBezier(points4, smooth, isLoop, constraint) {
   return cps;
 }
 var init_smoothBezier = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/smoothBezier.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/smoothBezier.js"() {
     init_define_import_meta_env();
     init_vector();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/poly.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/poly.js
 function buildPath3(ctx, shape, closePath2) {
   var smooth = shape.smooth;
   var points4 = shape.points;
@@ -109747,16 +109747,16 @@ function buildPath3(ctx, shape, closePath2) {
   }
 }
 var init_poly = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/poly.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/helper/poly.js"() {
     init_define_import_meta_env();
     init_smoothBezier();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polygon.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polygon.js
 var PolygonShape, Polygon, Polygon_default;
 var init_Polygon = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polygon.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polygon.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109787,10 +109787,10 @@ var init_Polygon = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polyline.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polyline.js
 var PolylineShape, Polyline, Polyline_default;
 var init_Polyline = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polyline.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Polyline.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109828,10 +109828,10 @@ var init_Polyline = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Line.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Line.js
 var subPixelOptimizeOutputShape2, LineShape, Line, Line_default;
 var init_Line = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Line.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Line.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -109903,7 +109903,7 @@ var init_Line = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/BezierCurve.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/BezierCurve.js
 function someVectorAt(shape, t, isTangent) {
   var cpx2 = shape.cpx2;
   var cpy2 = shape.cpy2;
@@ -109921,7 +109921,7 @@ function someVectorAt(shape, t, isTangent) {
 }
 var out, BezierCurveShape, BezierCurve, BezierCurve_default;
 var init_BezierCurve = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/BezierCurve.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/BezierCurve.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -110006,10 +110006,10 @@ var init_BezierCurve = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Arc.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Arc.js
 var ArcShape, Arc, Arc_default;
 var init_Arc = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Arc.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/shape/Arc.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -110057,10 +110057,10 @@ var init_Arc = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/CompoundPath.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/CompoundPath.js
 var CompoundPath, CompoundPath_default;
 var init_CompoundPath = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/CompoundPath.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/CompoundPath.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -110114,10 +110114,10 @@ var init_CompoundPath = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Gradient.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Gradient.js
 var Gradient, Gradient_default;
 var init_Gradient = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Gradient.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/Gradient.js"() {
     init_define_import_meta_env();
     Gradient = (function() {
       function Gradient2(colorStops) {
@@ -110135,10 +110135,10 @@ var init_Gradient = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/LinearGradient.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/LinearGradient.js
 var LinearGradient, LinearGradient_default;
 var init_LinearGradient = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/LinearGradient.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/LinearGradient.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Gradient();
@@ -110160,10 +110160,10 @@ var init_LinearGradient = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/RadialGradient.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/RadialGradient.js
 var RadialGradient, RadialGradient_default;
 var init_RadialGradient = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/RadialGradient.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/RadialGradient.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Gradient();
@@ -110184,10 +110184,10 @@ var init_RadialGradient = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/OrientedBoundingRect.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/OrientedBoundingRect.js
 var extent, extent2, minTv2, maxTv2, OrientedBoundingRect, OrientedBoundingRect_default;
 var init_OrientedBoundingRect = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/OrientedBoundingRect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/OrientedBoundingRect.js"() {
     init_define_import_meta_env();
     init_Point();
     extent = [0, 0];
@@ -110309,10 +110309,10 @@ var init_OrientedBoundingRect = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/IncrementalDisplayable.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/IncrementalDisplayable.js
 var m, IncrementalDisplayable, IncrementalDisplayable_default;
 var init_IncrementalDisplayable = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/IncrementalDisplayable.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/graphic/IncrementalDisplayable.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Displayable();
@@ -110428,7 +110428,7 @@ var init_IncrementalDisplayable = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/animation/basicTransition.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/basicTransition.js
 function getAnimationConfig(animationType, animatableModel, dataIndex, extraOpts, extraDelayParams) {
   var animationPayload;
   if (animatableModel && animatableModel.ecModel) {
@@ -110566,7 +110566,7 @@ function saveOldStyle(el) {
 }
 var transitionStore;
 var init_basicTransition = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/animation/basicTransition.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/basicTransition.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -110574,7 +110574,7 @@ var init_basicTransition = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/graphic.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/graphic.js
 var graphic_exports = {};
 __export(graphic_exports, {
   Arc: () => Arc_default,
@@ -110910,7 +110910,7 @@ function traverseElements(els, cb) {
 }
 var mathMax5, mathMin5, _customShapeMap, extendPathFromString, mergePath2, subPixelOptimize2;
 var init_graphic = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/graphic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/graphic.js"() {
     init_define_import_meta_env();
     init_path2();
     init_matrix();
@@ -110960,7 +110960,7 @@ var init_graphic = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelStyle.js
 function setLabelText(label, labelTexts) {
   for (var i = 0; i < SPECIAL_STATES.length; i++) {
     var stateName = SPECIAL_STATES[i];
@@ -111318,7 +111318,7 @@ function animateLabelValue(textEl, dataIndex, data, animatableModel, labelFetche
 }
 var EMPTY_OBJ, TEXT_PROPS_WITH_GLOBAL, TEXT_PROPS_SELF, TEXT_PROPS_BOX, labelInner;
 var init_labelStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelStyle.js"() {
     init_define_import_meta_env();
     init_Text();
     init_util();
@@ -111333,10 +111333,10 @@ var init_labelStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/textStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/textStyle.js
 var PATH_COLOR, textStyleParams, tmpText, TextStyleMixin, textStyle_default;
 var init_textStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/textStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/textStyle.js"() {
     init_define_import_meta_env();
     init_labelStyle();
     init_Text();
@@ -111377,10 +111377,10 @@ var init_textStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/lineStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/lineStyle.js
 var LINE_STYLE_KEY_MAP, getLineStyle, LineStyleMixin;
 var init_lineStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/lineStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/lineStyle.js"() {
     init_define_import_meta_env();
     init_makeStyleMapper();
     LINE_STYLE_KEY_MAP = [
@@ -111412,10 +111412,10 @@ var init_lineStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/itemStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/itemStyle.js
 var ITEM_STYLE_KEY_MAP, getItemStyle, ItemStyleMixin;
 var init_itemStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/itemStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/itemStyle.js"() {
     init_define_import_meta_env();
     init_makeStyleMapper();
     ITEM_STYLE_KEY_MAP = [
@@ -111448,10 +111448,10 @@ var init_itemStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/Model.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Model.js
 var Model, Model_default;
 var init_Model = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/Model.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Model.js"() {
     init_define_import_meta_env();
     init_env();
     init_clazz();
@@ -111558,7 +111558,7 @@ var init_Model = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/component.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/component.js
 function getUID(type) {
   return [type || "", base++].join("_");
 }
@@ -111667,7 +111667,7 @@ function inheritDefaultOption(superOption, subOption) {
 }
 var base;
 var init_component = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/component.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/component.js"() {
     init_define_import_meta_env();
     init_util();
     init_clazz();
@@ -111675,10 +111675,10 @@ var init_component = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langEN.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langEN.js
 var langEN_default;
 var init_langEN = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langEN.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langEN.js"() {
     init_define_import_meta_env();
     langEN_default = {
       time: {
@@ -111794,10 +111794,10 @@ var init_langEN = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langZH.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langZH.js
 var langZH_default;
 var init_langZH = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langZH.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/i18n/langZH.js"() {
     init_define_import_meta_env();
     langZH_default = {
       time: {
@@ -111913,7 +111913,7 @@ var init_langZH = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/locale.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/locale.js
 function registerLocale(locale, localeObj) {
   locale = locale.toUpperCase();
   localeModels[locale] = new Model_default(localeObj);
@@ -111939,7 +111939,7 @@ function getDefaultLocaleModel() {
 }
 var LOCALE_ZH, LOCALE_EN, DEFAULT_LOCALE, localeStorage, localeModels, SYSTEM_LANG;
 var init_locale = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/locale.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/locale.js"() {
     init_define_import_meta_env();
     init_Model();
     init_env();
@@ -111963,7 +111963,7 @@ var init_locale = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/time.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/time.js
 function pad(str, len2) {
   str += "";
   return "0000".substr(0, len2 - str.length) + str;
@@ -112156,7 +112156,7 @@ function millisecondsSetterName(isUTC) {
 }
 var ONE_SECOND, ONE_MINUTE, ONE_HOUR, ONE_DAY, ONE_YEAR, defaultLeveledFormatter, fullDayFormatter, fullLeveledFormatter, primaryTimeUnits, timeUnits;
 var init_time = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/time.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/time.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -112192,7 +112192,7 @@ var init_time = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/getTextRect.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/getTextRect.js
 function getTextRect(text2, font, align, verticalAlign, padding, rich, truncate, lineHeight) {
   var textEl = new Text_default({
     style: {
@@ -112209,13 +112209,13 @@ function getTextRect(text2, font, align, verticalAlign, padding, rich, truncate,
   return textEl.getBoundingRect();
 }
 var init_getTextRect = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/getTextRect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/getTextRect.js"() {
     init_define_import_meta_env();
     init_graphic();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/format.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/format.js
 function addCommas(x) {
   if (!isNumeric2(x)) {
     return isString(x) ? x : "-";
@@ -112353,7 +112353,7 @@ function windowOpen(link2, target) {
 }
 var normalizeCssArray2, TPL_VAR_ALIAS, wrapVar;
 var init_format = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/format.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/format.js"() {
     init_define_import_meta_env();
     init_util();
     init_dom();
@@ -112369,7 +112369,7 @@ var init_format = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/layout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/layout.js
 function boxLayout(orient, group, gap, maxWidth, maxHeight) {
   var x = 0;
   var y = 0;
@@ -112619,7 +112619,7 @@ function copyLayoutParams(target, source) {
 }
 var each2, LOCATION_PARAMS, HV_NAMES, box, vbox, hbox;
 var init_layout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/layout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/layout.js"() {
     init_define_import_meta_env();
     init_util();
     init_BoundingRect();
@@ -112634,7 +112634,7 @@ var init_layout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/Component.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Component.js
 function getDependencies(componentType) {
   var deps = [];
   each(ComponentModel.getClassesByMainType(componentType), function(clz) {
@@ -112650,7 +112650,7 @@ function getDependencies(componentType) {
 }
 var inner, ComponentModel, Component_default;
 var init_Component = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/Component.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Component.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -112756,10 +112756,10 @@ var init_Component = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/globalDefault.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/globalDefault.js
 var platform, decalColor, globalDefault_default;
 var init_globalDefault = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/globalDefault.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/globalDefault.js"() {
     init_define_import_meta_env();
     platform = "";
     if (typeof navigator !== "undefined") {
@@ -112850,10 +112850,10 @@ var init_globalDefault = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/types.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/types.js
 var VISUAL_DIMENSIONS, SOURCE_FORMAT_ORIGINAL, SOURCE_FORMAT_ARRAY_ROWS, SOURCE_FORMAT_OBJECT_ROWS, SOURCE_FORMAT_KEYED_COLUMNS, SOURCE_FORMAT_TYPED_ARRAY, SOURCE_FORMAT_UNKNOWN, SERIES_LAYOUT_BY_COLUMN, SERIES_LAYOUT_BY_ROW;
 var init_types = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/types.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/types.js"() {
     init_define_import_meta_env();
     init_util();
     VISUAL_DIMENSIONS = createHashMap(["tooltip", "label", "itemName", "itemId", "itemGroupId", "itemChildGroupId", "seriesName"]);
@@ -112868,7 +112868,7 @@ var init_types = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceHelper.js
 function resetSourceDefaulter(ecModel) {
   innerGlobalModel(ecModel).datasetMap = createHashMap();
 }
@@ -113094,7 +113094,7 @@ function doGuessOrdinal(data, sourceFormat, seriesLayoutBy, dimensionsDefine, st
 }
 var BE_ORDINAL, innerGlobalModel;
 var init_sourceHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceHelper.js"() {
     init_define_import_meta_env();
     init_model();
     init_util();
@@ -113109,7 +113109,7 @@ var init_sourceHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/internalComponentCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/internalComponentCreator.js
 function registerInternalOptionCreator(mainType, creator2) {
   assert(internalOptionCreatorMap.get(mainType) == null && creator2);
   internalOptionCreatorMap.set(mainType, creator2);
@@ -113132,14 +113132,14 @@ function concatInternalOptions(ecModel, mainType, newCmptOptionList) {
 }
 var internalOptionCreatorMap;
 var init_internalComponentCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/internalComponentCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/internalComponentCreator.js"() {
     init_define_import_meta_env();
     init_util();
     internalOptionCreatorMap = createHashMap();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/palette.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/palette.js
 function getDecalFromPalette(ecModel, name, scope, requestNum) {
   var defaultDecals = normalizeToArray(ecModel.get(["aria", "decal", "decals"]));
   return getFromPalette(ecModel, innerDecal, defaultDecals, null, name, scope, requestNum);
@@ -113179,7 +113179,7 @@ function clearPalette(that, inner23) {
 }
 var innerColor, innerDecal, PaletteMixin;
 var init_palette = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/palette.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/palette.js"() {
     init_define_import_meta_env();
     init_model();
     innerColor = makeInner();
@@ -113201,7 +113201,7 @@ var init_palette = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/Global.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Global.js
 function isNotTargetSeries(seriesModel, payload) {
   if (payload) {
     var index2 = payload.seriesIndex;
@@ -113265,7 +113265,7 @@ function normalizeSetOptionInput(opts) {
 }
 var reCreateSeriesIndices, assertSeriesInitialized, initBase, OPTION_INNER_KEY, OPTION_INNER_VALUE, GlobalModel, Global_default;
 var init_Global = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/Global.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Global.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -113707,10 +113707,10 @@ var init_Global = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/ExtensionAPI.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/ExtensionAPI.js
 var availableMethods, ExtensionAPI, ExtensionAPI_default;
 var init_ExtensionAPI = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/ExtensionAPI.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/ExtensionAPI.js"() {
     init_define_import_meta_env();
     init_util();
     availableMethods = [
@@ -113746,10 +113746,10 @@ var init_ExtensionAPI = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/CoordinateSystem.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/CoordinateSystem.js
 var coordinateSystemCreators, CoordinateSystemManager, CoordinateSystem_default;
 var init_CoordinateSystem = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/CoordinateSystem.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/CoordinateSystem.js"() {
     init_define_import_meta_env();
     init_util();
     coordinateSystemCreators = {};
@@ -113786,7 +113786,7 @@ var init_CoordinateSystem = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/OptionManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/OptionManager.js
 function parseRawOption(rawOption, optionPreprocessorFuncs2, isNew) {
   var mediaList = [];
   var mediaDefault;
@@ -113884,7 +113884,7 @@ function indicesEquals(indices1, indices2) {
 }
 var QUERY_REG, OptionManager, OptionManager_default;
 var init_OptionManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/OptionManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/OptionManager.js"() {
     init_define_import_meta_env();
     init_model();
     init_util();
@@ -113978,7 +113978,7 @@ var init_OptionManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/helper/compatStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/helper/compatStyle.js
 function compatEC2ItemStyle(opt) {
   var itemStyleOpt = opt && opt.itemStyle;
   if (!itemStyleOpt) {
@@ -114240,7 +114240,7 @@ function globalCompatStyle(option, isTheme) {
 }
 var each3, isObject2, POSSIBLE_STYLES;
 var init_compatStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/helper/compatStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/helper/compatStyle.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -114250,7 +114250,7 @@ var init_compatStyle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/backwardCompat.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/backwardCompat.js
 function get3(opt, path) {
   var pathArr = path.split(",");
   var obj = opt;
@@ -114455,7 +114455,7 @@ function globalBackwardCompat(option, isTheme) {
 }
 var LAYOUT_PROPERTIES, COMPATITABLE_COMPONENTS, BAR_ITEM_STYLE_MAP;
 var init_backwardCompat = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/backwardCompat.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/preprocessor/backwardCompat.js"() {
     init_define_import_meta_env();
     init_util();
     init_compatStyle();
@@ -114466,7 +114466,7 @@ var init_backwardCompat = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataStack.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataStack.js
 function dataStack(ecModel) {
   var stackInfoMap = createHashMap();
   ecModel.eachSeries(function(seriesModel) {
@@ -114536,14 +114536,14 @@ function calculateStack(stackInfoList) {
   });
 }
 var init_dataStack = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataStack.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataStack.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/Source.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Source.js
 function isSourceInstance(val) {
   return val instanceof SourceImpl;
 }
@@ -114724,7 +114724,7 @@ function shouldRetrieveDataByName(source) {
 }
 var SourceImpl;
 var init_Source = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/Source.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Source.js"() {
     init_define_import_meta_env();
     init_util();
     init_types();
@@ -114756,7 +114756,7 @@ var init_Source = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataProvider.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataProvider.js
 function getRawSourceItemGetter(sourceFormat, seriesLayoutBy) {
   var method = rawSourceItemGetterMap[getMethodMapKey(sourceFormat, seriesLayoutBy)];
   if (false) {
@@ -114805,7 +114805,7 @@ function retrieveRawValue(data, dataIndex, dim) {
 }
 var _a, _b, _c, providerMethods, mountMethods, DefaultDataProvider, getItemSimply, rawSourceItemGetterMap, countSimply, rawSourceDataCounterMap, getRawValueSimply, rawSourceValueGetterMap;
 var init_dataProvider = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataProvider.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataProvider.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -115008,7 +115008,7 @@ var init_dataProvider = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/dataFormat.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/dataFormat.js
 function normalizeTooltipFormatResult(result) {
   var markupText;
   var markupFragment;
@@ -115031,7 +115031,7 @@ function normalizeTooltipFormatResult(result) {
 }
 var DIMENSION_LABEL_REG, DataFormatMixin;
 var init_dataFormat = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/dataFormat.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/mixin/dataFormat.js"() {
     init_define_import_meta_env();
     init_util();
     init_dataProvider();
@@ -115127,13 +115127,13 @@ var init_dataFormat = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/task.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/task.js
 function createTask(define3) {
   return new Task(define3);
 }
 var Task, iterator;
 var init_task = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/task.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/task.js"() {
     init_define_import_meta_env();
     init_util();
     Task = /** @class */
@@ -115312,7 +115312,7 @@ var init_task = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataValueHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataValueHelper.js
 function parseDataValue(value2, opt) {
   var dimType = opt && opt.type;
   if (dimType === "ordinal") {
@@ -115331,7 +115331,7 @@ function createFilterComparator(op, rval) {
 }
 var valueParserMap, ORDER_COMPARISON_OP_MAP, FilterOrderComparator, SortOrderComparator, FilterEqualityComparator;
 var init_dataValueHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataValueHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataValueHelper.js"() {
     init_define_import_meta_env();
     init_number();
     init_util();
@@ -115437,7 +115437,7 @@ var init_dataValueHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/transform.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/transform.js
 function createExternalSource(internalSource, externalTransform) {
   var extSource = new ExternalSource();
   var data = internalSource.data;
@@ -115687,7 +115687,7 @@ function isSupportedSourceFormat(sourceFormat) {
 }
 var ExternalSource, externalTransformMap;
 var init_transform = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/transform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/transform.js"() {
     init_define_import_meta_env();
     init_types();
     init_model();
@@ -115733,7 +115733,7 @@ var init_transform = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataStore.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataStore.js
 function getIndicesCtor(rawCount) {
   return rawCount > 65535 ? CtorUint32Array : CtorUint16Array;
 }
@@ -115762,7 +115762,7 @@ function prepareStore(store, dimIdx, dimType, end2, append) {
 }
 var UNDEFINED, CtorUint32Array, CtorUint16Array, CtorInt32Array, CtorFloat64Array, dataCtors, defaultDimValueGetters, DataStore, DataStore_default;
 var init_DataStore = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataStore.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataStore.js"() {
     init_define_import_meta_env();
     init_util();
     init_dataValueHelper();
@@ -116563,7 +116563,7 @@ var init_DataStore = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceManager.js
 function disableTransformOptionMerge(datasetModel) {
   var transformOption = datasetModel.option.transform;
   transformOption && setAsPrimitive(datasetModel.option.transform);
@@ -116576,7 +116576,7 @@ function doThrow(errMsg) {
 }
 var SourceManager;
 var init_sourceManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/sourceManager.js"() {
     init_define_import_meta_env();
     init_util();
     init_Source();
@@ -116802,7 +116802,7 @@ var init_sourceManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/tooltipMarkup.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/tooltipMarkup.js
 function getTooltipLineHeight(textStyle) {
   var lineHeight = textStyle.lineHeight;
   if (lineHeight == null) {
@@ -117001,7 +117001,7 @@ function getPaddingFromTooltipModel(model, renderMode) {
 }
 var TOOLTIP_LINE_HEIGHT_CSS, HTML_GAPS, RICH_TEXT_GAPS, TooltipMarkupStyleCreator;
 var init_tooltipMarkup = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/tooltipMarkup.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/tooltipMarkup.js"() {
     init_define_import_meta_env();
     init_format();
     init_util();
@@ -117055,7 +117055,7 @@ var init_tooltipMarkup = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/seriesFormatTooltip.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/seriesFormatTooltip.js
 function defaultSeriesFormatTooltip(opt) {
   var series2 = opt.series;
   var dataIndex = opt.dataIndex;
@@ -117145,7 +117145,7 @@ function formatTooltipArrayValue(value2, series2, dataIndex, tooltipDims, colorS
   };
 }
 var init_seriesFormatTooltip = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/seriesFormatTooltip.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/seriesFormatTooltip.js"() {
     init_define_import_meta_env();
     init_util();
     init_tooltipMarkup();
@@ -117154,7 +117154,7 @@ var init_seriesFormatTooltip = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/Series.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Series.js
 function getSelectionKey(data, dataIndex) {
   return data.getName(dataIndex) || data.getId(dataIndex);
 }
@@ -117215,7 +117215,7 @@ function getCurrentTask(seriesModel) {
 }
 var inner2, SERIES_UNIVERSAL_TRANSITION_PROP, SeriesModel, Series_default;
 var init_Series = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/Series.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/Series.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -117535,10 +117535,10 @@ var init_Series = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/view/Component.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/view/Component.js
 var ComponentView, Component_default2;
 var init_Component2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/view/Component.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/view/Component.js"() {
     init_define_import_meta_env();
     init_Group();
     init_component();
@@ -117577,7 +117577,7 @@ var init_Component2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createRenderPlanner.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createRenderPlanner.js
 function createRenderPlanner() {
   var inner23 = makeInner();
   return function(seriesModel) {
@@ -117591,13 +117591,13 @@ function createRenderPlanner() {
   };
 }
 var init_createRenderPlanner = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createRenderPlanner.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createRenderPlanner.js"() {
     init_define_import_meta_env();
     init_model();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/view/Chart.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/view/Chart.js
 function elSetState(el, state, highlightDigit) {
   if (el && isHighDownDispatcher(el)) {
     (state === "emphasis" ? enterEmphasis : leaveEmphasis)(el, highlightDigit);
@@ -117635,7 +117635,7 @@ function renderTaskReset(context) {
 }
 var inner3, renderPlanner, ChartView, progressMethodMap, Chart_default;
 var init_Chart = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/view/Chart.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/view/Chart.js"() {
     init_define_import_meta_env();
     init_util();
     init_Group();
@@ -117737,7 +117737,7 @@ var init_Chart = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/throttle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/throttle.js
 function throttle(fn, delay, debounce) {
   var currCall;
   var lastCall = 0;
@@ -117816,7 +117816,7 @@ function clear(obj, fnAttr) {
 }
 var ORIGIN_METHOD, RATE, THROTTLE_TYPE;
 var init_throttle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/throttle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/throttle.js"() {
     init_define_import_meta_env();
     ORIGIN_METHOD = "\0__throttleOriginMethod";
     RATE = "\0__throttleRate";
@@ -117824,7 +117824,7 @@ var init_throttle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/style.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/style.js
 function getStyleMapper(seriesModel, stylePath) {
   var styleMapper = seriesModel.visualStyleMapper || defaultStyleMappers[stylePath];
   if (!styleMapper) {
@@ -117843,7 +117843,7 @@ function getDefaultColorKey(seriesModel, stylePath) {
 }
 var inner4, defaultStyleMappers, defaultColorKey, seriesStyleTask, sharedModel, dataStyleTask, dataColorPaletteTask;
 var init_style = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/style.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/style.js"() {
     init_define_import_meta_env();
     init_util();
     init_makeStyleMapper();
@@ -117986,7 +117986,7 @@ var init_style = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/loading/default.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/loading/default.js
 function defaultLoading(api3, opts) {
   opts = opts || {};
   defaults(opts, {
@@ -118088,7 +118088,7 @@ function defaultLoading(api3, opts) {
 }
 var PI5;
 var init_default = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/loading/default.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/loading/default.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -118096,7 +118096,7 @@ var init_default = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/Scheduler.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/Scheduler.js
 function overallTaskReset(context) {
   context.overallReset(context.ecModel, context.api, context.payload);
 }
@@ -118153,7 +118153,7 @@ function mockMethods(target, Clz) {
 }
 var Scheduler, singleSeriesTaskProgress, ecModelMock, apiMock, seriesType, Scheduler_default;
 var init_Scheduler = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/Scheduler.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/Scheduler.js"() {
     init_define_import_meta_env();
     init_util();
     init_task();
@@ -118456,10 +118456,10 @@ var init_Scheduler = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/theme/light.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/theme/light.js
 var colorAll, light_default;
 var init_light = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/theme/light.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/theme/light.js"() {
     init_define_import_meta_env();
     colorAll = ["#37A2DA", "#32C5E9", "#67E0E3", "#9FE6B8", "#FFDB5C", "#ff9f7f", "#fb7293", "#E062AE", "#E690D1", "#e7bcf3", "#9d96f5", "#8378EA", "#96BFFF"];
     light_default = {
@@ -118469,10 +118469,10 @@ var init_light = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/theme/dark.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/theme/dark.js
 var contrastColor, backgroundColor, axisCommon, colorPalette, theme, dark_default;
 var init_dark = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/theme/dark.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/theme/dark.js"() {
     init_define_import_meta_env();
     contrastColor = "#B9B8CE";
     backgroundColor = "#100C2A";
@@ -118659,10 +118659,10 @@ var init_dark = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/ECEventProcessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/ECEventProcessor.js
 var ECEventProcessor;
 var init_ECEventProcessor = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/ECEventProcessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/ECEventProcessor.js"() {
     init_define_import_meta_env();
     init_util();
     init_clazz();
@@ -118741,10 +118741,10 @@ var init_ECEventProcessor = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/symbol.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/symbol.js
 var SYMBOL_PROPS_WITH_CB, SYMBOL_PROPS, seriesSymbolTask, dataSymbolTask;
 var init_symbol = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/symbol.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/symbol.js"() {
     init_define_import_meta_env();
     init_util();
     SYMBOL_PROPS_WITH_CB = ["symbol", "symbolSize", "symbolRotate", "symbolOffset"];
@@ -118826,7 +118826,7 @@ var init_symbol = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/helper.js
 function getItemVisualFromData(data, dataIndex, key) {
   switch (key) {
     case "color":
@@ -118883,12 +118883,12 @@ function setItemVisualFromData(data, dataIndex, key, value2) {
   }
 }
 var init_helper2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/helper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/dataSelectAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/dataSelectAction.js
 function createLegacyDataSelectAction(seriesType2, ecRegisterAction) {
   function getSeriesIndices(ecModel, payload) {
     var seriesIndices = [];
@@ -118958,14 +118958,14 @@ function handleLegacySelectEvents(messageCenter, ecIns, api3) {
   });
 }
 var init_dataSelectAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/dataSelectAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/legacy/dataSelectAction.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/event.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/event.js
 function findEventDispatcher(target, det, returnFirstMatch) {
   var found;
   while (target) {
@@ -118980,15 +118980,15 @@ function findEventDispatcher(target, det, returnFirstMatch) {
   return found;
 }
 var init_event2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/event.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/event.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/core/WeakMap.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/WeakMap.js
 var wmUniqueIndex, supportDefineProperty, WeakMap, WeakMap_default;
 var init_WeakMap = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/core/WeakMap.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/core/WeakMap.js"() {
     init_define_import_meta_env();
     wmUniqueIndex = Math.round(Math.random() * 9);
     supportDefineProperty = typeof Object.defineProperty === "function";
@@ -119034,7 +119034,7 @@ var init_WeakMap = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/symbol.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/symbol.js
 function symbolPathSetColor(color2, innerColor2) {
   if (this.type !== "image") {
     var symbolStyle = this.style;
@@ -119095,7 +119095,7 @@ function normalizeSymbolOffset(symbolOffset, symbolSize) {
 }
 var Triangle, Diamond, Pin, Arrow, symbolCtors, symbolShapeMakers, symbolBuildProxies, SymbolClz;
 var init_symbol2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/symbol.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/symbol.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -119298,7 +119298,7 @@ var init_symbol2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/helper.js
 function isSafeNum(num) {
   return isFinite(num);
 }
@@ -119375,12 +119375,12 @@ function getSize(root2, whIdx, opts) {
   return (root2[cwh] || parseInt10(stl[wh]) || parseInt10(root2.style[wh])) - (parseInt10(stl[plt]) || 0) - (parseInt10(stl[prb]) || 0) | 0;
 }
 var init_helper3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/helper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/dashStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/dashStyle.js
 function normalizeLineDash(lineType, lineWidth) {
   if (!lineType || lineType === "solid" || !(lineWidth > 0)) {
     return null;
@@ -119403,13 +119403,13 @@ function getLineDash(el) {
   return [lineDash, lineDashOffset];
 }
 var init_dashStyle = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/dashStyle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/dashStyle.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/graphic.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/graphic.js
 function styleHasStroke(style2) {
   var stroke2 = style2.stroke;
   return !(stroke2 == null || stroke2 === "none" || !(style2.lineWidth > 0));
@@ -119906,7 +119906,7 @@ function brushIncremental(ctx, el, scope) {
 }
 var pathProxyForDraw, SHADOW_NUMBER_PROPS, STROKE_PROPS, DRAW_TYPE_PATH, DRAW_TYPE_IMAGE, DRAW_TYPE_TEXT, DRAW_TYPE_INCREMENTAL;
 var init_graphic2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/graphic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/graphic.js"() {
     init_define_import_meta_env();
     init_Displayable();
     init_PathProxy();
@@ -119933,7 +119933,7 @@ var init_graphic2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/decal.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/decal.js
 function createOrUpdatePatternFromDecal(decalObject, api3) {
   if (decalObject === "none") {
     return null;
@@ -120214,7 +120214,7 @@ function getLineBlockLengthY(dash) {
 }
 var decalMap, decalCache, decalKeys;
 var init_decal = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/decal.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/decal.js"() {
     init_define_import_meta_env();
     init_WeakMap();
     init_LRU();
@@ -120229,7 +120229,7 @@ var init_decal = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/decal.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/decal.js
 function decalVisual(ecModel, api3) {
   ecModel.eachRawSeries(function(seriesModel) {
     if (ecModel.isSeriesFiltered(seriesModel)) {
@@ -120253,16 +120253,16 @@ function decalVisual(ecModel, api3) {
   });
 }
 var init_decal2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/decal.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/decal.js"() {
     init_define_import_meta_env();
     init_decal();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/lifecycle.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/lifecycle.js
 var lifecycle, lifecycle_default;
 var init_lifecycle = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/lifecycle.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/lifecycle.js"() {
     init_define_import_meta_env();
     init_Eventful();
     lifecycle = new Eventful_default();
@@ -120270,7 +120270,7 @@ var init_lifecycle = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/impl.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/impl.js
 function registerImpl(name, impl) {
   if (false) {
     if (implsStore[name]) {
@@ -120289,13 +120289,13 @@ function getImpl(name) {
 }
 var implsStore;
 var init_impl = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/impl.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/impl.js"() {
     init_define_import_meta_env();
     implsStore = {};
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/core/echarts.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/echarts.js
 function createRegisterEventWithLowercaseECharts(method) {
   return function() {
     var args = [];
@@ -120492,7 +120492,7 @@ function getMap(mapName) {
 }
 var version2, dependencies, TEST_FRAME_REMAIN_TIME, PRIORITY_PROCESSOR_SERIES_FILTER, PRIORITY_PROCESSOR_DATASTACK, PRIORITY_PROCESSOR_FILTER, PRIORITY_PROCESSOR_DEFAULT, PRIORITY_PROCESSOR_STATISTIC, PRIORITY_VISUAL_LAYOUT, PRIORITY_VISUAL_PROGRESSIVE_LAYOUT, PRIORITY_VISUAL_GLOBAL, PRIORITY_VISUAL_CHART, PRIORITY_VISUAL_COMPONENT, PRIORITY_VISUAL_CHART_DATA_CUSTOM, PRIORITY_VISUAL_POST_CHART_LAYOUT, PRIORITY_VISUAL_BRUSH, PRIORITY_VISUAL_ARIA, PRIORITY_VISUAL_DECAL, PRIORITY, IN_MAIN_PROCESS_KEY, PENDING_UPDATE, STATUS_NEEDS_UPDATE_KEY, ACTION_REG, CONNECT_STATUS_KEY, CONNECT_STATUS_PENDING, CONNECT_STATUS_UPDATING, CONNECT_STATUS_UPDATED, MessageCenter, messageCenterProto, prepare, prepareView, updateDirectly, updateMethods, doConvertPixel, updateStreamModes, doDispatchAction, flushPendingActions, triggerUpdatedEvent, bindRenderedEvent, bindMouseEvent, render, renderComponents, renderSeries, createExtensionAPI, enableConnect, markStatusToUpdate, applyChangedStates, ECharts, echartsProto, MOUSE_EVENT_NAMES, actions, eventActionMap, dataProcessorFuncs, optionPreprocessorFuncs, visualFuncs, themeStorage, loadingEffects, instances2, connectedGroups, idBase, groupIdBase, DOM_ATTRIBUTE_KEY, disConnect, registeredTasks, registerTransform, dataTool;
 var init_echarts = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/core/echarts.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/core/echarts.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_zrender();
@@ -122129,7 +122129,7 @@ var init_echarts = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataDiffer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataDiffer.js
 function dataIndexMapValueLength(valNumOrArrLengthMoreThan2) {
   return valNumOrArrLengthMoreThan2 == null ? 0 : valNumOrArrLengthMoreThan2.length || 1;
 }
@@ -122138,7 +122138,7 @@ function defaultKeyGetter(item) {
 }
 var DataDiffer, DataDiffer_default;
 var init_DataDiffer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataDiffer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/DataDiffer.js"() {
     init_define_import_meta_env();
     DataDiffer = /** @class */
     (function() {
@@ -122286,7 +122286,7 @@ var init_DataDiffer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dimensionHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dimensionHelper.js
 function summarizeDimensions(data, schema) {
   var summary = {};
   var encode = summary.encode = {};
@@ -122363,7 +122363,7 @@ function mayLabelDimType(dimType) {
 }
 var DimensionUserOuput;
 var init_dimensionHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dimensionHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dimensionHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_types();
@@ -122391,10 +122391,10 @@ var init_dimensionHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesDimensionDefine.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesDimensionDefine.js
 var SeriesDimensionDefine, SeriesDimensionDefine_default;
 var init_SeriesDimensionDefine = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesDimensionDefine.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesDimensionDefine.js"() {
     init_define_import_meta_env();
     init_util();
     SeriesDimensionDefine = /** @class */
@@ -122411,7 +122411,7 @@ var init_SeriesDimensionDefine = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/SeriesDataSchema.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/SeriesDataSchema.js
 function isSeriesDataSchema(schema) {
   return schema instanceof SeriesDataSchema;
 }
@@ -122435,7 +122435,7 @@ function shouldOmitUnusedDimensions(dimCount) {
 }
 var inner5, dimTypeShort, SeriesDataSchema;
 var init_SeriesDataSchema = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/SeriesDataSchema.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/SeriesDataSchema.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -122554,10 +122554,10 @@ var init_SeriesDataSchema = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesData.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesData.js
 var isObject3, map2, CtorInt32Array2, ID_PREFIX, INDEX_NOT_FOUND, TRANSFERABLE_PROPERTIES, CLONE_PROPERTIES, prepareInvertedIndex, getId, getIdNameFromStore, normalizeDimensions, transferProperties, cloneListForMapAndSample, makeIdFromName, SeriesData, SeriesData_default;
 var init_SeriesData = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesData.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/SeriesData.js"() {
     init_define_import_meta_env();
     init_util();
     init_Model();
@@ -123227,7 +123227,7 @@ var init_SeriesData = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/createDimensions.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/createDimensions.js
 function createDimensions(source, opt) {
   return prepareSeriesDataSchema(source, opt).dimensions;
 }
@@ -123432,7 +123432,7 @@ function genCoordDimName(name, map3, fromZero) {
   return name;
 }
 var init_createDimensions = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/createDimensions.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/createDimensions.js"() {
     init_define_import_meta_env();
     init_types();
     init_SeriesDimensionDefine();
@@ -123445,7 +123445,7 @@ var init_createDimensions = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/model/referHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/referHelper.js
 function getCoordSysInfoBySeries(seriesModel) {
   var coordSysName = seriesModel.get("coordinateSystem");
   var result = new CoordSysInfo(coordSysName);
@@ -123460,7 +123460,7 @@ function isCategory(axisModel) {
 }
 var CoordSysInfo, fetchers;
 var init_referHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/model/referHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/model/referHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -123559,7 +123559,7 @@ var init_referHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataStackHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataStackHelper.js
 function enableDataStack(seriesModel, dimensionsInput, opt) {
   opt = opt || {};
   var byIndex = opt.byIndex;
@@ -123661,14 +123661,14 @@ function getStackedDimension(data, targetDim) {
   return isDimensionStacked(data, targetDim) ? data.getCalculationInfo("stackResultDimension") : targetDim;
 }
 var init_dataStackHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataStackHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/dataStackHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_SeriesDataSchema();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesData.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesData.js
 function getCoordSysDimDefs(seriesModel, coordSysInfo) {
   var coordSysName = seriesModel.get("coordinateSystem");
   var registeredCoordSys = CoordinateSystem_default.get(coordSysName);
@@ -123774,7 +123774,7 @@ function firstDataNotNull(arr) {
 }
 var createSeriesData_default;
 var init_createSeriesData = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesData.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesData.js"() {
     init_define_import_meta_env();
     init_util();
     init_SeriesData();
@@ -123791,10 +123791,10 @@ var init_createSeriesData = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Scale.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Scale.js
 var Scale, Scale_default;
 var init_Scale = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Scale.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Scale.js"() {
     init_define_import_meta_env();
     init_clazz();
     Scale = /** @class */
@@ -123842,7 +123842,7 @@ var init_Scale = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/OrdinalMeta.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/OrdinalMeta.js
 function getName(obj) {
   if (isObject(obj) && obj.value != null) {
     return obj.value;
@@ -123852,7 +123852,7 @@ function getName(obj) {
 }
 var uidBase, OrdinalMeta, OrdinalMeta_default;
 var init_OrdinalMeta = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/OrdinalMeta.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/OrdinalMeta.js"() {
     init_define_import_meta_env();
     init_util();
     uidBase = 0;
@@ -123912,7 +123912,7 @@ var init_OrdinalMeta = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/helper.js
 function isIntervalOrLogScale(scale5) {
   return scale5.type === "interval" || scale5.type === "log";
 }
@@ -123973,16 +123973,16 @@ function scale4(val, extent3) {
   return val * (extent3[1] - extent3[0]) + extent3[0];
 }
 var init_helper4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/helper.js"() {
     init_define_import_meta_env();
     init_number();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Ordinal.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Ordinal.js
 var OrdinalScale, Ordinal_default;
 var init_Ordinal = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Ordinal.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Ordinal.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Scale();
@@ -124108,10 +124108,10 @@ var init_Ordinal = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Interval.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Interval.js
 var roundNumber, IntervalScale, Interval_default;
 var init_Interval = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Interval.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Interval.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_number();
@@ -124303,7 +124303,7 @@ var init_Interval = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/vendor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/vendor.js
 function createFloat32Array(arg) {
   if (isArray(arg)) {
     return supportFloat32Array ? new Float32Array(arg) : arg;
@@ -124312,7 +124312,7 @@ function createFloat32Array(arg) {
 }
 var supportFloat32Array, Float32ArrayCtor;
 var init_vendor = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/vendor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/vendor.js"() {
     init_define_import_meta_env();
     init_util();
     supportFloat32Array = typeof Float32Array !== "undefined";
@@ -124320,7 +124320,7 @@ var init_vendor = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barGrid.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barGrid.js
 function getSeriesStackId(seriesModel) {
   return seriesModel.get("stack") || STACK_PREFIX + seriesModel.seriesIndex;
 }
@@ -124705,7 +124705,7 @@ function getValueAxisStart(baseAxis, valueAxis2) {
 }
 var STACK_PREFIX;
 var init_barGrid = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barGrid.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barGrid.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -124716,7 +124716,7 @@ var init_barGrid = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Time.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Time.js
 function isUnitValueSame(unit, valueA, valueB, isUTC) {
   var dateA = parseDate2(valueA);
   var dateB = parseDate2(valueB);
@@ -124976,7 +124976,7 @@ function getIntervalTicks(bottomUnitName, approxInterval, isUTC, extent3) {
 }
 var bisect, TimeScale, scaleIntervals, Time_default;
 var init_Time = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Time.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Time.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_number();
@@ -125098,13 +125098,13 @@ var init_Time = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Log.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Log.js
 function fixRoundingError(val, originalVal) {
   return roundingErrorFix(val, getPrecision(originalVal));
 }
 var scaleProto, intervalScaleProto, roundingErrorFix, mathFloor, mathCeil, mathPow2, mathLog, LogScale, proto, Log_default;
 var init_Log = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Log.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/scale/Log.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -125222,7 +125222,7 @@ var init_Log = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/scaleRawExtentInfo.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/scaleRawExtentInfo.js
 function ensureScaleRawExtentInfo(scale5, model, originalExtent) {
   var rawExtentInfo = scale5.rawExtentInfo;
   if (rawExtentInfo) {
@@ -125237,7 +125237,7 @@ function parseAxisModelMinMax(scale5, minMax) {
 }
 var ScaleRawExtentInfo, DETERMINED_MIN_MAX_ATTR, DATA_MIN_MAX_ATTR;
 var init_scaleRawExtentInfo = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/scaleRawExtentInfo.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/scaleRawExtentInfo.js"() {
     init_define_import_meta_env();
     init_util();
     init_text();
@@ -125366,7 +125366,7 @@ var init_scaleRawExtentInfo = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisHelper.js
 function getScaleExtent(scale5, model) {
   var scaleType = scale5.type;
   var rawExtentResult = ensureScaleRawExtentInfo(scale5, model, scale5.getExtent()).calculate();
@@ -125578,7 +125578,7 @@ function unionAxisExtentFromData(dataExtent, data, axisDim) {
   }
 }
 var init_axisHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_Ordinal();
@@ -125593,10 +125593,10 @@ var init_axisHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCommonMixin.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCommonMixin.js
 var AxisModelCommonMixin;
 var init_axisModelCommonMixin = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCommonMixin.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCommonMixin.js"() {
     init_define_import_meta_env();
     AxisModelCommonMixin = /** @class */
     (function() {
@@ -125614,7 +125614,7 @@ var init_axisModelCommonMixin = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/helper.js
 var helper_exports2 = {};
 __export(helper_exports2, {
   createDimensions: () => createDimensions,
@@ -125650,7 +125650,7 @@ function createTextStyle2(textStyleModel, opts) {
 }
 var dataStack2;
 var init_helper5 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/helper.js"() {
     init_define_import_meta_env();
     init_util();
     init_createSeriesData();
@@ -125672,7 +125672,7 @@ var init_helper5 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/extension.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/extension.js
 function use(ext) {
   if (isArray(ext)) {
     each(ext, function(singleExt) {
@@ -125693,7 +125693,7 @@ function use(ext) {
 }
 var extensions, extensionRegisters;
 var init_extension = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/extension.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/extension.js"() {
     init_define_import_meta_env();
     init_echarts();
     init_Component2();
@@ -125746,7 +125746,7 @@ var init_extension = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/contain/polygon.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/polygon.js
 function isAroundEqual2(a, b) {
   return Math.abs(a - b) < EPSILON5;
 }
@@ -125769,14 +125769,14 @@ function contain3(points4, x, y) {
 }
 var EPSILON5;
 var init_polygon = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/contain/polygon.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/contain/polygon.js"() {
     init_define_import_meta_env();
     init_windingLine();
     EPSILON5 = 1e-8;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Region.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Region.js
 function transformPoints(points4, transform3) {
   for (var p = 0; p < points4.length; p++) {
     applyTransform(points4[p], points4[p], transform3);
@@ -125815,7 +125815,7 @@ function centroid(points4) {
 }
 var TMP_TRANSFORM, Region, GeoJSONPolygonGeometry, GeoJSONLineStringGeometry, GeoJSONRegion, GeoSVGRegion;
 var init_Region = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Region.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Region.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BoundingRect();
@@ -126002,7 +126002,7 @@ var init_Region = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/parseGeoJson.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/parseGeoJson.js
 function decode(json2) {
   if (!json2.UTF8Encoding) {
     return json2;
@@ -126093,14 +126093,14 @@ function parseGeoJSON(geoJson, nameProperty) {
   });
 }
 var init_parseGeoJson = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/parseGeoJson.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/parseGeoJson.js"() {
     init_define_import_meta_env();
     init_util();
     init_Region();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/number.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/number.js
 var number_exports2 = {};
 __export(number_exports2, {
   MAX_SAFE_INTEGER: () => MAX_SAFE_INTEGER,
@@ -126123,27 +126123,27 @@ __export(number_exports2, {
   round: () => round
 });
 var init_number2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/number.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/number.js"() {
     init_define_import_meta_env();
     init_number();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/time.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/time.js
 var time_exports = {};
 __export(time_exports, {
   format: () => format2,
   parse: () => parseDate2
 });
 var init_time2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/time.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/time.js"() {
     init_define_import_meta_env();
     init_number();
     init_time();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/graphic.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/graphic.js
 var graphic_exports2 = {};
 __export(graphic_exports2, {
   Arc: () => Arc_default,
@@ -126180,13 +126180,13 @@ __export(graphic_exports2, {
   updateProps: () => updateProps
 });
 var init_graphic3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/graphic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/graphic.js"() {
     init_define_import_meta_env();
     init_graphic();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/format.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/format.js
 var format_exports2 = {};
 __export(format_exports2, {
   addCommas: () => addCommas,
@@ -126201,13 +126201,13 @@ __export(format_exports2, {
   truncateText: () => truncateText
 });
 var init_format2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/format.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/format.js"() {
     init_define_import_meta_env();
     init_format();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/util.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/util.js
 var util_exports2 = {};
 __export(util_exports2, {
   bind: () => bind,
@@ -126228,13 +126228,13 @@ __export(util_exports2, {
   reduce: () => reduce
 });
 var init_util3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/util.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api/util.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisTickLabelBuilder.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisTickLabelBuilder.js
 function tickValuesToNumbers(axis, values2) {
   var nums = map(values2, function(val) {
     return axis.scale.parse(val);
@@ -126493,7 +126493,7 @@ function makeLabelsByCustomizedCategoryInterval(axis, categoryInterval, onlyTick
 }
 var inner6;
 var init_axisTickLabelBuilder = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisTickLabelBuilder.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisTickLabelBuilder.js"() {
     init_define_import_meta_env();
     init_util();
     init_text();
@@ -126503,7 +126503,7 @@ var init_axisTickLabelBuilder = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/Axis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/Axis.js
 function fixExtentWithBands(extent3, nTick) {
   var size = extent3[1] - extent3[0];
   var len2 = nTick;
@@ -126564,7 +126564,7 @@ function fixOnBandTicksCoords(axis, ticksCoords, alignWithLabel, clamp3) {
 }
 var NORMALIZED_EXTENT, Axis, Axis_default;
 var init_Axis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/Axis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/Axis.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -126683,7 +126683,7 @@ var init_Axis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/api.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api.js
 function extendComponentModel(proto2) {
   var Model2 = Component_default.extend(proto2);
   Component_default.registerClass(Model2);
@@ -126705,7 +126705,7 @@ function extendChartView(proto2) {
   return View2;
 }
 var init_api = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/api.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/api.js"() {
     init_define_import_meta_env();
     init_Component();
     init_Component2();
@@ -126735,7 +126735,7 @@ var init_api = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelGuideHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelGuideHelper.js
 function getCandidateAnchor(pos, distance3, rect, outPt, outDir) {
   var width = rect.width;
   var height = rect.height;
@@ -127153,7 +127153,7 @@ function getLabelLineStatesModels(itemModel, labelLineName) {
 }
 var PI27, CMD4, DEFAULT_SEARCH_SPACE, tmpPt, pt0, pt1, pt2, dir, dir2, tmpArr, tmpProjPoint;
 var init_labelGuideHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelGuideHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelGuideHelper.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_PathProxy();
@@ -127177,7 +127177,7 @@ var init_labelGuideHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelLayoutHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelLayoutHelper.js
 function prepareLayoutList(input) {
   var list = [];
   for (var i = 0; i < input.length; i++) {
@@ -127397,13 +127397,13 @@ function hideOverlap(labelList) {
   }
 }
 var init_labelLayoutHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelLayoutHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/labelLayoutHelper.js"() {
     init_define_import_meta_env();
     init_graphic();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/LabelManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/LabelManager.js
 function cloneArr(points4) {
   if (points4) {
     var newPoints = [];
@@ -127440,7 +127440,7 @@ function extendWithKeys(target, source, keys2) {
 }
 var LABEL_OPTION_TO_STYLE_KEYS, dummyTransformable, labelLayoutInnerStore, labelLineAnimationStore, LABEL_LAYOUT_PROPS, LabelManager, LabelManager_default;
 var init_LabelManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/LabelManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/LabelManager.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_innerStore();
@@ -127772,7 +127772,7 @@ var init_LabelManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/installLabelLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/installLabelLayout.js
 function installLabelLayout(registers) {
   registers.registerUpdateLifecycle("series:beforeupdate", function(ecModel, api3, params) {
     var labelManager = getLabelManager(api3).labelManager;
@@ -127793,7 +127793,7 @@ function installLabelLayout(registers) {
 }
 var getLabelManager;
 var init_installLabelLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/installLabelLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/installLabelLayout.js"() {
     init_define_import_meta_env();
     init_model();
     init_LabelManager();
@@ -127801,9 +127801,9 @@ var init_installLabelLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/core.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/core.js
 var init_core = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/core.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/core.js"() {
     init_define_import_meta_env();
     init_echarts();
     init_api();
@@ -127813,7 +127813,7 @@ var init_core = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/core.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/core.js
 var core_exports = {};
 __export(core_exports, {
   Axis: () => Axis_default,
@@ -127875,16 +127875,16 @@ __export(core_exports, {
   zrender: () => zrender_exports
 });
 var init_core2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/core.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/core.js"() {
     init_define_import_meta_env();
     init_core();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineSeries.js
 var LineSeriesModel, LineSeries_default;
 var init_LineSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesData();
@@ -127998,7 +127998,7 @@ var init_LineSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/labelHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/labelHelper.js
 function getDefaultLabel(data, dataIndex) {
   var labelDims = data.mapDimensionsAll("defaultedLabel");
   var len2 = labelDims.length;
@@ -128028,20 +128028,20 @@ function getDefaultInterpolatedLabel(data, interpolatedValue) {
   return vals.join(" ");
 }
 var init_labelHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/labelHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/labelHelper.js"() {
     init_define_import_meta_env();
     init_dataProvider();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Symbol.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Symbol.js
 function driftSymbol(dx, dy) {
   this.parent.drift(dx, dy);
 }
 var Symbol2, Symbol_default;
 var init_Symbol = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Symbol.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Symbol.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_symbol2();
@@ -128287,7 +128287,7 @@ var init_Symbol = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/SymbolDraw.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/SymbolDraw.js
 function symbolNeedsDraw(data, point, idx, opt) {
   return point && !isNaN(point[0]) && !isNaN(point[1]) && !(opt.isIgnore && opt.isIgnore(idx)) && !(opt.clipShape && !opt.clipShape.contain(point[0], point[1])) && data.getItemVisual(idx, "symbol") !== "none";
 }
@@ -128316,7 +128316,7 @@ function makeSeriesScope(data) {
 }
 var SymbolDraw, SymbolDraw_default;
 var init_SymbolDraw = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/SymbolDraw.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/SymbolDraw.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_Symbol();
@@ -128450,7 +128450,7 @@ var init_SymbolDraw = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/helper.js
 function prepareDataCoordInfo(coordSys, data, valueOrigin) {
   var baseAxis = coordSys.getBaseAxis();
   var valueAxis2 = coordSys.getOtherAxis(baseAxis);
@@ -128526,14 +128526,14 @@ function getStackedOnPoint(dataCoordInfo, coordSys, data, idx) {
   return coordSys.dataToPoint(stackedData);
 }
 var init_helper6 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/helper.js"() {
     init_define_import_meta_env();
     init_dataStackHelper();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/lineAnimationDiff.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/lineAnimationDiff.js
 function diffData(oldData, newData) {
   var diffResult = [];
   newData.diff(oldData).add(function(idx) {
@@ -128642,14 +128642,14 @@ function lineAnimationDiff(oldData, newData, oldStackedOnPoints, newStackedOnPoi
   };
 }
 var init_lineAnimationDiff = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/lineAnimationDiff.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/lineAnimationDiff.js"() {
     init_define_import_meta_env();
     init_helper6();
     init_vendor();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/poly.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/poly.js
 function isPointNull(x, y) {
   return isNaN(x) || isNaN(y);
 }
@@ -128784,7 +128784,7 @@ function drawSegment(ctx, points4, start3, segLen, allLen, dir3, smooth, smoothM
 }
 var mathMin6, mathMax6, ECPolylineShape, ECPolyline, ECPolygonShape, ECPolygon;
 var init_poly2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/poly.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/poly.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -128948,7 +128948,7 @@ var init_poly2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createClipPathFromCoordSys.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createClipPathFromCoordSys.js
 function createGridClipPath(cartesian, hasAnimation, seriesModel, done, during) {
   var rect = cartesian.getArea();
   var x = rect.x;
@@ -129044,7 +129044,7 @@ function createClipPath(coordSys, hasAnimation, seriesModel, done, during) {
   return null;
 }
 var init_createClipPathFromCoordSys = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createClipPathFromCoordSys.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createClipPathFromCoordSys.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_number();
@@ -129052,17 +129052,17 @@ var init_createClipPathFromCoordSys = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/CoordinateSystem.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/CoordinateSystem.js
 function isCoordinateSystemType(coordSys, type) {
   return coordSys.type === type;
 }
 var init_CoordinateSystem2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/CoordinateSystem.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/CoordinateSystem.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineView.js
 function isPointsSame(points1, points22) {
   if (points1.length !== points22.length) {
     return;
@@ -129424,7 +129424,7 @@ function getEndLabelStateSpecified(endLabelModel, coordSys) {
 }
 var LineView, LineView_default;
 var init_LineView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/LineView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -130040,7 +130040,7 @@ var init_LineView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/layout/points.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/points.js
 function pointsLayout(seriesType2, forceStoreInTypedArray) {
   return {
     seriesType: seriesType2,
@@ -130097,7 +130097,7 @@ function pointsLayout(seriesType2, forceStoreInTypedArray) {
   };
 }
 var init_points = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/layout/points.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/points.js"() {
     init_define_import_meta_env();
     init_util();
     init_createRenderPlanner();
@@ -130106,7 +130106,7 @@ var init_points = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataSample.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataSample.js
 function dataSample(seriesType2) {
   return {
     seriesType: seriesType2,
@@ -130146,7 +130146,7 @@ function dataSample(seriesType2) {
 }
 var samplers, indexSampler;
 var init_dataSample = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataSample.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataSample.js"() {
     init_define_import_meta_env();
     init_util();
     samplers = {
@@ -130194,7 +130194,7 @@ var init_dataSample = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/install.js
 function install(registers) {
   registers.registerChartView(LineView_default);
   registers.registerSeriesModel(LineSeries_default);
@@ -130213,7 +130213,7 @@ function install(registers) {
   registers.registerProcessor(registers.PRIORITY.PROCESSOR.STATISTIC, dataSample("line"));
 }
 var init_install = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/line/install.js"() {
     init_define_import_meta_env();
     init_LineSeries();
     init_LineView();
@@ -130222,10 +130222,10 @@ var init_install = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BaseBarSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BaseBarSeries.js
 var BaseBarSeriesModel, BaseBarSeries_default;
 var init_BaseBarSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BaseBarSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BaseBarSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -130330,10 +130330,10 @@ var init_BaseBarSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarSeries.js
 var BarSeriesModel, BarSeries_default;
 var init_BarSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BaseBarSeries();
@@ -130400,10 +130400,10 @@ var init_BarSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/shape/sausage.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/shape/sausage.js
 var SausageShape, SausagePath, sausage_default;
 var init_sausage = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/shape/sausage.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/shape/sausage.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -130468,7 +130468,7 @@ var init_sausage = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/label/sectorLabel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/sectorLabel.js
 function createSectorCalculateTextPosition(positionMapping, opts) {
   opts = opts || {};
   var isRoundCap = opts.isRoundCap;
@@ -130616,14 +130616,14 @@ function adjustAngleDistanceY(angle, distance3, isEnd) {
   return distance3 * Math.cos(angle) * (isEnd ? 1 : -1);
 }
 var init_sectorLabel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/label/sectorLabel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/label/sectorLabel.js"() {
     init_define_import_meta_env();
     init_text();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/sectorHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/sectorHelper.js
 function getSectorCornerRadius(model, shape, zeroIfNull) {
   var cornerRadius = model.get("borderRadius");
   if (cornerRadius == null) {
@@ -130642,14 +130642,14 @@ function getSectorCornerRadius(model, shape, zeroIfNull) {
   };
 }
 var init_sectorHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/sectorHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/sectorHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_text();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarView.js
 function getClipArea(coord, data) {
   var coordSysClipArea = coord.getArea && coord.getArea();
   if (isCoordinateSystemType(coord, "cartesian2d")) {
@@ -130903,7 +130903,7 @@ function createBackgroundEl(coord, isHorizontalOrRadial, layout5) {
 }
 var mathMax7, mathMin7, BarView, clip2, elementCreator, rectPropties, polarPropties, isValidLayout, getLayout, LagePathShape, LargePath, largePathUpdateDataIndex, BarView_default;
 var init_BarView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/BarView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -131442,7 +131442,7 @@ var init_BarView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/install.js
 function install2(registers) {
   registers.registerChartView(BarView_default);
   registers.registerSeriesModel(BarSeries_default);
@@ -131466,7 +131466,7 @@ function install2(registers) {
   });
 }
 var init_install2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/install.js"() {
     init_define_import_meta_env();
     init_util();
     init_barGrid();
@@ -131476,7 +131476,7 @@ var init_install2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/pieLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/pieLayout.js
 function getViewRect(seriesModel, api3) {
   return getLayoutRect(seriesModel.getBoxLayoutParams(), {
     width: api3.getWidth(),
@@ -131651,7 +131651,7 @@ function pieLayout(seriesType2, ecModel, api3) {
 }
 var PI28, RADIAN, getSeriesLayoutData;
 var init_pieLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/pieLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/pieLayout.js"() {
     init_define_import_meta_env();
     init_number();
     init_layout();
@@ -131664,7 +131664,7 @@ var init_pieLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataFilter.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataFilter.js
 function dataFilter(seriesType2) {
   return {
     seriesType: seriesType2,
@@ -131689,12 +131689,12 @@ function dataFilter(seriesType2) {
   };
 }
 var init_dataFilter = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataFilter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/dataFilter.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/labelLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/labelLayout.js
 function adjustSingleSide(list, cx2, cy2, r, dir3, viewWidth, viewHeight, viewLeft, viewTop, farthestX) {
   if (list.length < 2) {
     return;
@@ -132078,7 +132078,7 @@ function pieLabelLayout(seriesModel) {
 }
 var RADIAN2;
 var init_labelLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/labelLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/labelLayout.js"() {
     init_define_import_meta_env();
     init_number();
     init_graphic();
@@ -132089,10 +132089,10 @@ var init_labelLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieView.js
 var PiePiece, PieView, PieView_default;
 var init_PieView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -132318,7 +132318,7 @@ var init_PieView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesDataSimply.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesDataSimply.js
 function createSeriesDataSimply(seriesModel, opt, nameList) {
   opt = isArray(opt) && {
     coordDimensions: opt
@@ -132332,7 +132332,7 @@ function createSeriesDataSimply(seriesModel, opt, nameList) {
   return list;
 }
 var init_createSeriesDataSimply = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesDataSimply.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createSeriesDataSimply.js"() {
     init_define_import_meta_env();
     init_createDimensions();
     init_SeriesData();
@@ -132340,10 +132340,10 @@ var init_createSeriesDataSimply = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/LegendVisualProvider.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/LegendVisualProvider.js
 var LegendVisualProvider, LegendVisualProvider_default;
 var init_LegendVisualProvider = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/LegendVisualProvider.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/LegendVisualProvider.js"() {
     init_define_import_meta_env();
     LegendVisualProvider = /** @class */
     (function() {
@@ -132373,10 +132373,10 @@ var init_LegendVisualProvider = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieSeries.js
 var innerData, PieSeriesModel, PieSeries_default;
 var init_PieSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/PieSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesDataSimply();
@@ -132536,7 +132536,7 @@ var init_PieSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/processor/negativeDataFilter.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/negativeDataFilter.js
 function negativeDataFilter(seriesType2) {
   return {
     seriesType: seriesType2,
@@ -132554,13 +132554,13 @@ function negativeDataFilter(seriesType2) {
   };
 }
 var init_negativeDataFilter = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/processor/negativeDataFilter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/processor/negativeDataFilter.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/install.js
 function install3(registers) {
   registers.registerChartView(PieView_default);
   registers.registerSeriesModel(PieSeries_default);
@@ -132570,7 +132570,7 @@ function install3(registers) {
   registers.registerProcessor(negativeDataFilter("pie"));
 }
 var init_install3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/pie/install.js"() {
     init_define_import_meta_env();
     init_dataSelectAction();
     init_pieLayout();
@@ -132582,10 +132582,10 @@ var init_install3 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterSeries.js
 var ScatterSeriesModel, ScatterSeries_default;
 var init_ScatterSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesData();
@@ -132663,10 +132663,10 @@ var init_ScatterSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeSymbolDraw.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeSymbolDraw.js
 var BOOST_SIZE_THRESHOLD, LargeSymbolPathShape, LargeSymbolPath, LargeSymbolDraw, LargeSymbolDraw_default;
 var init_LargeSymbolDraw = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeSymbolDraw.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeSymbolDraw.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -132915,10 +132915,10 @@ var init_LargeSymbolDraw = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterView.js
 var ScatterView, ScatterView_default;
 var init_ScatterView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/ScatterView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SymbolDraw();
@@ -133012,10 +133012,10 @@ var init_ScatterView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/GridModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/GridModel.js
 var GridModel, GridModel_default;
 var init_GridModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/GridModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/GridModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -133050,10 +133050,10 @@ var init_GridModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/AxisModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/AxisModel.js
 var CartesianAxisModel;
 var init_AxisModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/AxisModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/AxisModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -133076,10 +133076,10 @@ var init_AxisModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisDefault.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisDefault.js
 var defaultOption, categoryAxis, valueAxis, timeAxis, logAxis, axisDefault_default;
 var init_axisDefault = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisDefault.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisDefault.js"() {
     init_define_import_meta_env();
     init_util();
     defaultOption = {
@@ -133245,10 +133245,10 @@ var init_axisDefault = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisCommonTypes.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisCommonTypes.js
 var AXIS_TYPES;
 var init_axisCommonTypes = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisCommonTypes.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisCommonTypes.js"() {
     init_define_import_meta_env();
     AXIS_TYPES = {
       value: 1,
@@ -133259,7 +133259,7 @@ var init_axisCommonTypes = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCreator.js
 function axisModelCreator(registers, axisName, BaseAxisModelClass, extraDefaultOption) {
   each(AXIS_TYPES, function(v, axisType) {
     var defaultOption3 = merge(merge({}, axisDefault_default[axisType], true), extraDefaultOption, true);
@@ -133314,7 +133314,7 @@ function getAxisType(option) {
   return option.type || (option.data ? "category" : "value");
 }
 var init_axisModelCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisModelCreator.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_axisDefault();
@@ -133325,10 +133325,10 @@ var init_axisModelCreator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian.js
 var Cartesian, Cartesian_default;
 var init_Cartesian = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian.js"() {
     init_define_import_meta_env();
     init_util();
     Cartesian = /** @class */
@@ -133364,13 +133364,13 @@ var init_Cartesian = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian2D.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian2D.js
 function canCalculateAffineTransform(scale5) {
   return scale5.type === "interval" || scale5.type === "time";
 }
 var cartesian2DDimensions, Cartesian2D, Cartesian2D_default;
 var init_Cartesian2D = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian2D.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Cartesian2D.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BoundingRect();
@@ -133483,10 +133483,10 @@ var init_Cartesian2D = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Axis2D.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Axis2D.js
 var Axis2D, Axis2D_default;
 var init_Axis2D = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Axis2D.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Axis2D.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -133527,7 +133527,7 @@ var init_Axis2D = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/cartesianAxisHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/cartesianAxisHelper.js
 function layout2(gridModel, axisModel, opt) {
   opt = opt || {};
   var grid = gridModel.coordinateSystem;
@@ -133594,14 +133594,14 @@ function findAxisModels(seriesModel) {
   return axisModelMap;
 }
 var init_cartesianAxisHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/cartesianAxisHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/cartesianAxisHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisAlignTicks.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisAlignTicks.js
 function alignScaleTicks(scale5, axisModel, alignToScale) {
   var intervalScaleProto2 = Interval_default.prototype;
   var alignToTicks = intervalScaleProto2.getTicks.call(alignToScale);
@@ -133681,7 +133681,7 @@ function alignScaleTicks(scale5, axisModel, alignToScale) {
 }
 var mathLog2;
 var init_axisAlignTicks = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisAlignTicks.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/axisAlignTicks.js"() {
     init_define_import_meta_env();
     init_number();
     init_Interval();
@@ -133691,7 +133691,7 @@ var init_axisAlignTicks = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Grid.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Grid.js
 function isAxisUsedInTheGrid(axisModel, gridModel) {
   return axisModel.getCoordSysModel() === gridModel;
 }
@@ -133745,7 +133745,7 @@ function updateAxisTransform(axis, coordBase) {
 }
 var Grid, Grid_default;
 var init_Grid = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Grid.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/Grid.js"() {
     init_define_import_meta_env();
     init_util();
     init_layout();
@@ -134080,7 +134080,7 @@ var init_Grid = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisBuilder.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisBuilder.js
 function endTextLayout(rotation, textPosition, textRotate, extent3) {
   var rotationDiff = remRadian(textRotate - rotation);
   var textAlign;
@@ -134331,7 +134331,7 @@ function buildAxisLabel(group, transformGroup, axisModel, opt) {
 }
 var PI6, AxisBuilder, builders, AxisBuilder_default;
 var init_AxisBuilder = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisBuilder.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisBuilder.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -134588,7 +134588,7 @@ var init_AxisBuilder = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/modelHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/modelHelper.js
 function collect(ecModel, api3) {
   var result = {
     /**
@@ -134787,17 +134787,17 @@ function makeKey(model) {
   return model.type + "||" + model.id;
 }
 var init_modelHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/modelHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/modelHelper.js"() {
     init_define_import_meta_env();
     init_Model();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisView.js
 var axisPointerClazz, AxisView, AxisView_default;
 var init_AxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_modelHelper();
@@ -134859,7 +134859,7 @@ var init_AxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/axisSplitHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/axisSplitHelper.js
 function rectCoordAxisBuildSplitArea(axisView, axisGroup, axisModel, gridModel) {
   var axis = axisModel.axis;
   if (axis.scale.isBlank()) {
@@ -134936,7 +134936,7 @@ function rectCoordAxisHandleRemove(axisView) {
 }
 var inner7;
 var init_axisSplitHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/axisSplitHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/axisSplitHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -134945,10 +134945,10 @@ var init_axisSplitHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/CartesianAxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/CartesianAxisView.js
 var axisBuilderAttrs, selfBuilderAttrs, CartesianAxisView, axisElementBuilders, CartesianXAxisView, CartesianYAxisView;
 var init_CartesianAxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/CartesianAxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/CartesianAxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -135139,7 +135139,7 @@ var init_CartesianAxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/installSimple.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/installSimple.js
 function install4(registers) {
   registers.registerComponentView(GridView);
   registers.registerComponentModel(GridModel_default);
@@ -135156,7 +135156,7 @@ function install4(registers) {
 }
 var GridView, extraOption;
 var init_installSimple = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/installSimple.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/installSimple.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component2();
@@ -135199,7 +135199,7 @@ var init_installSimple = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/install.js
 function install5(registers) {
   use(install4);
   registers.registerSeriesModel(ScatterSeries_default);
@@ -135207,7 +135207,7 @@ function install5(registers) {
   registers.registerLayout(pointsLayout("scatter"));
 }
 var init_install4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/scatter/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_ScatterSeries();
@@ -135217,7 +135217,7 @@ var init_install4 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/radarLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/radarLayout.js
 function radarLayout(ecModel) {
   ecModel.eachSeriesByType("radar", function(seriesModel) {
     var data = seriesModel.getData();
@@ -135250,13 +135250,13 @@ function getValueMissingPoint(coordSys) {
   return [coordSys.cx, coordSys.cy];
 }
 var init_radarLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/radarLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/radarLayout.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/backwardCompat.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/backwardCompat.js
 function radarBackwardCompat(option) {
   var polarOptArr = option.polar;
   if (polarOptArr) {
@@ -135287,16 +135287,16 @@ function radarBackwardCompat(option) {
   });
 }
 var init_backwardCompat2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/backwardCompat.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/backwardCompat.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarView.js
 var RadarView, RadarView_default;
 var init_RadarView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -135481,10 +135481,10 @@ var init_RadarView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarSeries.js
 var RadarSeriesModel, RadarSeries_default;
 var init_RadarSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/RadarSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -135577,7 +135577,7 @@ var init_RadarSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/RadarModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/RadarModel.js
 function defaultsShow(opt, show) {
   return defaults({
     show
@@ -135585,7 +135585,7 @@ function defaultsShow(opt, show) {
 }
 var valueAxisDefault, RadarModel, RadarModel_default;
 var init_RadarModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/RadarModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/RadarModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -135697,10 +135697,10 @@ var init_RadarModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/RadarView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/RadarView.js
 var axisBuilderAttrs2, RadarView2, RadarView_default2;
 var init_RadarView2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/RadarView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/RadarView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -135862,10 +135862,10 @@ var init_RadarView2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/IndicatorAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/IndicatorAxis.js
 var IndicatorAxis, IndicatorAxis_default;
 var init_IndicatorAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/IndicatorAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/IndicatorAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -135885,10 +135885,10 @@ var init_IndicatorAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/Radar.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/Radar.js
 var Radar, Radar_default;
 var init_Radar = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/Radar.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/radar/Radar.js"() {
     init_define_import_meta_env();
     init_IndicatorAxis();
     init_Interval();
@@ -136027,7 +136027,7 @@ var init_Radar = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/install.js
 function install6(registers) {
   registers.registerCoordinateSystem("radar", Radar_default);
   registers.registerComponentModel(RadarModel_default);
@@ -136044,7 +136044,7 @@ function install6(registers) {
   });
 }
 var init_install5 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/radar/install.js"() {
     init_define_import_meta_env();
     init_RadarModel();
     init_RadarView2();
@@ -136052,7 +136052,7 @@ var init_install5 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/install.js
 function install7(registers) {
   use(install6);
   registers.registerChartView(RadarView_default);
@@ -136062,7 +136062,7 @@ function install7(registers) {
   registers.registerPreprocessor(radarBackwardCompat);
 }
 var init_install6 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/radar/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_radarLayout();
@@ -136074,7 +136074,7 @@ var init_install6 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/interactionMutex.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/interactionMutex.js
 function take(zr, resourceKey, userKey) {
   var store = getStore(zr);
   store[resourceKey] = userKey;
@@ -136094,7 +136094,7 @@ function getStore(zr) {
 }
 var ATTR;
 var init_interactionMutex = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/interactionMutex.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/interactionMutex.js"() {
     init_define_import_meta_env();
     init_echarts();
     init_util();
@@ -136107,7 +136107,7 @@ var init_interactionMutex = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/RoamController.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/RoamController.js
 function checkPointerAndTrigger(controller, eventName, behaviorToCheck, e2, contollerEvent) {
   if (controller.pointerChecker && controller.pointerChecker(e2, contollerEvent.originX, contollerEvent.originY)) {
     stop(e2.event);
@@ -136124,7 +136124,7 @@ function isAvailableBehavior(behaviorToCheck, e2, settings) {
 }
 var RoamController, RoamController_default;
 var init_RoamController = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/RoamController.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/RoamController.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Eventful();
@@ -136281,7 +136281,7 @@ var init_RoamController = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/roamHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/roamHelper.js
 function updateViewOnPan(controllerHost, dx, dy) {
   var target = controllerHost.target;
   target.x += dx;
@@ -136307,12 +136307,12 @@ function updateViewOnZoom(controllerHost, zoomDelta, zoomX, zoomY) {
   target.dirty();
 }
 var init_roamHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/roamHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/roamHelper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/cursorHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/cursorHelper.js
 function onIrrelevantElement(e2, api3, targetCoordSysModel) {
   var model = api3.getComponentByElement(e2.topTarget);
   var coordSys = model && model.coordinateSystem;
@@ -136320,7 +136320,7 @@ function onIrrelevantElement(e2, api3, targetCoordSysModel) {
 }
 var IRRELEVANT_EXCLUDES;
 var init_cursorHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/cursorHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/cursorHelper.js"() {
     init_define_import_meta_env();
     IRRELEVANT_EXCLUDES = {
       "axisPointer": 1,
@@ -136330,7 +136330,7 @@ var init_cursorHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseXML.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseXML.js
 function parseXML(svg) {
   if (isString(svg)) {
     var parser = new DOMParser();
@@ -136346,13 +136346,13 @@ function parseXML(svg) {
   return svgNode2;
 }
 var init_parseXML = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseXML.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseXML.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseSVG.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseSVG.js
 function parsePaintServerUnit(xmlNode, gradient) {
   var gradientUnits = xmlNode.getAttribute("gradientUnits");
   if (gradientUnits === "userSpaceOnUse") {
@@ -136610,7 +136610,7 @@ function parseSVG(xml, opt) {
 }
 var nodeParsers, INHERITABLE_STYLE_ATTRIBUTES_MAP, INHERITABLE_STYLE_ATTRIBUTES_MAP_KEYS, SELF_STYLE_ATTRIBUTES_MAP, SELF_STYLE_ATTRIBUTES_MAP_KEYS, SVGParser, paintServerParsers, urlRegex, numberReg2, transformRegex, DEGREE_TO_ANGLE, styleRegex;
 var init_parseSVG = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseSVG.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/tool/parseSVG.js"() {
     init_define_import_meta_env();
     init_Group();
     init_Image();
@@ -136989,7 +136989,7 @@ var init_parseSVG = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoSVGResource.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoSVGResource.js
 function setSilent(el) {
   el.silent = false;
   if (el.isGroup) {
@@ -137016,7 +137016,7 @@ function createRegions(named2) {
 }
 var REGION_AVAILABLE_SVG_TAG_MAP, GeoSVGResource;
 var init_GeoSVGResource = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoSVGResource.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoSVGResource.js"() {
     init_define_import_meta_env();
     init_parseSVG();
     init_Group();
@@ -137165,7 +137165,7 @@ var init_GeoSVGResource = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/nanhai.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/nanhai.js
 function fixNanhai(mapType, regions) {
   if (mapType === "china") {
     for (var i = 0; i < regions.length; i++) {
@@ -137183,7 +137183,7 @@ function fixNanhai(mapType, regions) {
 }
 var geoCoord, nanhaiName, points2, k, i;
 var init_nanhai = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/nanhai.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/nanhai.js"() {
     init_define_import_meta_env();
     init_util();
     init_Region();
@@ -137201,7 +137201,7 @@ var init_nanhai = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/textCoord.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/textCoord.js
 function fixTextCoords(mapType, region) {
   if (mapType === "china") {
     var coordFix = coordsOffsetMap[region.name];
@@ -137215,7 +137215,7 @@ function fixTextCoords(mapType, region) {
 }
 var coordsOffsetMap;
 var init_textCoord = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/textCoord.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/textCoord.js"() {
     init_define_import_meta_env();
     coordsOffsetMap = {
       "\u5357\u6D77\u8BF8\u5C9B": [32, 80],
@@ -137229,7 +137229,7 @@ var init_textCoord = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/diaoyuIsland.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/diaoyuIsland.js
 function fixDiaoyuIsland(mapType, region) {
   if (mapType === "china" && region.name === "\u53F0\u6E7E") {
     region.geometries.push({
@@ -137240,13 +137240,13 @@ function fixDiaoyuIsland(mapType, region) {
 }
 var points3;
 var init_diaoyuIsland = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/diaoyuIsland.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/fix/diaoyuIsland.js"() {
     init_define_import_meta_env();
     points3 = [[[123.45165252685547, 25.73527164402261], [123.49731445312499, 25.73527164402261], [123.49731445312499, 25.750734064600884], [123.45165252685547, 25.750734064600884], [123.45165252685547, 25.73527164402261]]];
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoJSONResource.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoJSONResource.js
 function calculateBoundingRect(regions) {
   var rect;
   for (var i = 0; i < regions.length; i++) {
@@ -137261,7 +137261,7 @@ function parseInput(source) {
 }
 var DEFAULT_NAME_PROPERTY, GeoJSONResource;
 var init_GeoJSONResource = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoJSONResource.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoJSONResource.js"() {
     init_define_import_meta_env();
     init_util();
     init_parseGeoJson();
@@ -137341,10 +137341,10 @@ var init_GeoJSONResource = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoSourceManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoSourceManager.js
 var storage, geoSourceManager_default;
 var init_geoSourceManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoSourceManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoSourceManager.js"() {
     init_define_import_meta_env();
     init_util();
     init_GeoSVGResource();
@@ -137421,7 +137421,7 @@ var init_geoSourceManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/MapDraw.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/MapDraw.js
 function getFixedItemStyle(model) {
   var itemStyle = model.getItemStyle();
   var areaColor = model.get("areaColor");
@@ -137574,7 +137574,7 @@ function projectPolys(rings, createStream, isLine) {
 }
 var OPTION_STYLE_ENABLED_TAGS, OPTION_STYLE_ENABLED_TAG_MAP, STATE_TRIGGER_TAG_MAP, LABEL_HOST_MAP, mapLabelRaw, MapDraw, MapDraw_default;
 var init_MapDraw = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/MapDraw.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/MapDraw.js"() {
     init_define_import_meta_env();
     init_util();
     init_RoamController();
@@ -137939,10 +137939,10 @@ var init_MapDraw = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapView.js
 var MapView, MapView_default;
 var init_MapView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -138062,10 +138062,10 @@ var init_MapView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapSeries.js
 var MapSeries, MapSeries_default;
 var init_MapSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/MapSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -138258,7 +138258,7 @@ var init_MapSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapDataStatistic.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapDataStatistic.js
 function dataStatistics(datas, statisticType) {
   var dataNameMap = {};
   each(datas, function(data) {
@@ -138317,13 +138317,13 @@ function mapDataStatistic(ecModel) {
   });
 }
 var init_mapDataStatistic = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapDataStatistic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapDataStatistic.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapSymbolLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapSymbolLayout.js
 function mapSymbolLayout(ecModel) {
   var processedMapType = {};
   ecModel.eachSeriesByType("map", function(mapSeries) {
@@ -138363,20 +138363,20 @@ function mapSymbolLayout(ecModel) {
   });
 }
 var init_mapSymbolLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapSymbolLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/mapSymbolLayout.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/View.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/View.js
 function getCoordSys(finder) {
   var seriesModel = finder.seriesModel;
   return seriesModel ? seriesModel.coordinateSystem : null;
 }
 var v2ApplyTransform, View, View_default;
 var init_View = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/View.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/View.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_vector();
@@ -138537,7 +138537,7 @@ var init_View = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Geo.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Geo.js
 function getCoordSys2(finder) {
   var geoModel = finder.geoModel;
   var seriesModel = finder.seriesModel;
@@ -138545,7 +138545,7 @@ function getCoordSys2(finder) {
 }
 var GEO_DEFAULT_PARAMS, geo2DDimensions, Geo, Geo_default;
 var init_Geo = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Geo.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/Geo.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -138688,7 +138688,7 @@ var init_Geo = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoCreator.js
 function resizeGeo(geoModel, api3) {
   var boundingCoords = geoModel.get("boundingCoords");
   if (boundingCoords != null) {
@@ -138776,7 +138776,7 @@ function setGeoCoords(geo, model) {
 }
 var GeoCreator, geoCreator, geoCreator_default;
 var init_geoCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/geoCreator.js"() {
     init_define_import_meta_env();
     init_util();
     init_Geo();
@@ -138873,10 +138873,10 @@ var init_geoCreator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoModel.js
 var GeoModel, GeoModel_default;
 var init_GeoModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/GeoModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -139039,7 +139039,7 @@ var init_GeoModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/action/roamHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/action/roamHelper.js
 function getCenterCoord(view2, point) {
   return view2.pointToProjected ? view2.pointToProjected(point) : view2.pointToData(point);
 }
@@ -139075,15 +139075,15 @@ function updateCenterAndZoom(view2, payload, zoomLimit, api3) {
   };
 }
 var init_roamHelper2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/action/roamHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/action/roamHelper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/GeoView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/GeoView.js
 var GeoView, GeoView_default;
 var init_GeoView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/GeoView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/GeoView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_MapDraw();
@@ -139155,7 +139155,7 @@ var init_GeoView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/install.js
 function registerMap2(mapName, geoJson, specialAreas) {
   geoSourceManager_default.registerMap(mapName, geoJson, specialAreas);
 }
@@ -139237,7 +139237,7 @@ function install8(registers) {
   });
 }
 var init_install7 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/geo/install.js"() {
     init_define_import_meta_env();
     init_GeoModel();
     init_geoCreator();
@@ -139248,7 +139248,7 @@ var init_install7 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/install.js
 function install9(registers) {
   use(install8);
   registers.registerChartView(MapView_default);
@@ -139258,7 +139258,7 @@ function install9(registers) {
   createLegacyDataSelectAction("map", registers.registerAction);
 }
 var init_install8 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/map/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_MapView();
@@ -139270,7 +139270,7 @@ var init_install8 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/layoutHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/layoutHelper.js
 function init4(inRoot) {
   var root2 = inRoot;
   root2.hierNode = {
@@ -139421,13 +139421,13 @@ function defaultSeparation(node1, node2) {
   return node1.parentNode === node2.parentNode ? 1 : 2;
 }
 var init_layoutHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/layoutHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/layoutHelper.js"() {
     init_define_import_meta_env();
     init_layout();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeView.js
 function symbolNeedsDraw2(data, dataIndex) {
   var layout5 = data.getItemLayout(dataIndex);
   return layout5 && !isNaN(layout5.x) && !isNaN(layout5.y);
@@ -139746,7 +139746,7 @@ function getEdgeShape(layoutOpt, orient, curvature, sourceLayout, targetLayout) 
 }
 var TreeEdgeShape, TreePath, TreeView, TreeView_default;
 var init_TreeView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -139987,7 +139987,7 @@ var init_TreeView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/linkSeriesData.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/linkSeriesData.js
 function linkSeriesData(opt) {
   var mainData = opt.mainData;
   var datas = opt.datas;
@@ -140069,7 +140069,7 @@ function linkSingle(data, dataType, mainData, opt) {
 }
 var inner8, linkSeriesData_default;
 var init_linkSeriesData = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/linkSeriesData.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/helper/linkSeriesData.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -140078,7 +140078,7 @@ var init_linkSeriesData = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/Tree.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Tree.js
 function addChild(child, node2) {
   var children2 = node2.children;
   if (child.parentNode === node2) {
@@ -140089,7 +140089,7 @@ function addChild(child, node2) {
 }
 var TreeNode, Tree, Tree_default;
 var init_Tree = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/Tree.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Tree.js"() {
     init_define_import_meta_env();
     init_util();
     init_linkSeriesData();
@@ -140324,7 +140324,7 @@ var init_Tree = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/treeHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/treeHelper.js
 function retrieveTargetInfo(payload, validPayloadTypes, seriesModel) {
   if (payload && indexOf(validPayloadTypes, payload.type) >= 0) {
     var root2 = seriesModel.getData().tree.root;
@@ -140372,16 +140372,16 @@ function wrapTreePathInfo(node2, seriesModel) {
   return treePathInfo;
 }
 var init_treeHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/treeHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/treeHelper.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeSeries.js
 var TreeSeriesModel, TreeSeries_default;
 var init_TreeSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/TreeSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -140518,7 +140518,7 @@ var init_TreeSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/traversalHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/traversalHelper.js
 function eachAfter(root2, callback, separation2) {
   var nodes = [root2];
   var next = [];
@@ -140554,12 +140554,12 @@ function eachBefore(root2, callback) {
   }
 }
 var init_traversalHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/traversalHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/traversalHelper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeLayout.js
 function treeLayout(ecModel, api3) {
   ecModel.eachSeriesByType("tree", function(seriesModel) {
     commonLayout(seriesModel, api3);
@@ -140654,14 +140654,14 @@ function commonLayout(seriesModel, api3) {
   }
 }
 var init_treeLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeLayout.js"() {
     init_define_import_meta_env();
     init_traversalHelper();
     init_layoutHelper();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeVisual.js
 function treeVisual(ecModel) {
   ecModel.eachSeriesByType("tree", function(seriesModel) {
     var data = seriesModel.getData();
@@ -140675,13 +140675,13 @@ function treeVisual(ecModel) {
   });
 }
 var init_treeVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeVisual.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeAction.js
 function installTreeAction(registers) {
   registers.registerAction({
     type: "treeExpandAndCollapse",
@@ -140721,13 +140721,13 @@ function installTreeAction(registers) {
   });
 }
 var init_treeAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/treeAction.js"() {
     init_define_import_meta_env();
     init_roamHelper2();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/install.js
 function install10(registers) {
   registers.registerChartView(TreeView_default);
   registers.registerSeriesModel(TreeSeries_default);
@@ -140736,7 +140736,7 @@ function install10(registers) {
   installTreeAction(registers);
 }
 var init_install9 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/tree/install.js"() {
     init_define_import_meta_env();
     init_TreeView();
     init_TreeSeries();
@@ -140746,7 +140746,7 @@ var init_install9 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapAction.js
 function installTreemapAction(registers) {
   for (var i = 0; i < actionTypes.length; i++) {
     registers.registerAction({
@@ -140778,7 +140778,7 @@ function installTreemapAction(registers) {
 }
 var actionTypes;
 var init_treemapAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapAction.js"() {
     init_define_import_meta_env();
     init_treeHelper();
     init_util();
@@ -140786,7 +140786,7 @@ var init_treemapAction = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/enableAriaDecalForTree.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/enableAriaDecalForTree.js
 function enableAriaDecalForTree(seriesModel) {
   var data = seriesModel.getData();
   var tree = data.tree;
@@ -140801,13 +140801,13 @@ function enableAriaDecalForTree(seriesModel) {
   });
 }
 var init_enableAriaDecalForTree = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/enableAriaDecalForTree.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/enableAriaDecalForTree.js"() {
     init_define_import_meta_env();
     init_palette();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapSeries.js
 function completeTreeValue(dataNode) {
   var sum3 = 0;
   each(dataNode.children, function(child) {
@@ -140859,7 +140859,7 @@ function setDefault(levels, ecModel) {
 }
 var TreemapSeriesModel, TreemapSeries_default;
 var init_TreemapSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -141073,7 +141073,7 @@ var init_TreemapSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/Breadcrumb.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/Breadcrumb.js
 function makeItemPoints(x, y, itemWidth, itemHeight, head, tail) {
   var points4 = [[head ? x : x - ARRAY_LENGTH, y], [x + itemWidth, y], [x + itemWidth, y + itemHeight], [head ? x : x - ARRAY_LENGTH, y + itemHeight]];
   !tail && points4.splice(2, 0, [x + itemWidth + ARRAY_LENGTH, y + itemHeight / 2]);
@@ -141098,7 +141098,7 @@ function packEventData(el, seriesModel, itemNode) {
 }
 var TEXT_PADDING, ITEM_GAP, ARRAY_LENGTH, Breadcrumb, Breadcrumb_default;
 var init_Breadcrumb = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/Breadcrumb.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/Breadcrumb.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_innerStore();
@@ -141216,13 +141216,13 @@ var init_Breadcrumb = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/animation.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/animation.js
 function createWrap() {
   return new AnimationWrap();
 }
 var AnimationWrap;
 var init_animation = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/animation.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/animation.js"() {
     init_define_import_meta_env();
     AnimationWrap = /** @class */
     (function() {
@@ -141277,7 +141277,7 @@ var init_animation = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapView.js
 function createStorage() {
   return {
     nodeGroup: [],
@@ -141543,7 +141543,7 @@ function calculateZ2(depth, z2InLevel) {
 }
 var Group2, Rect2, DRAG_THRESHOLD, PATH_LABEL_NOAMAL, PATH_UPPERLABEL_NORMAL, Z2_BASE, Z2_BG, Z2_CONTENT, getStateItemStyle, getItemStyleNormal, inner9, TreemapView, TreemapView_default;
 var init_TreemapView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/TreemapView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -142012,7 +142012,7 @@ var init_TreemapView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/VisualMapping.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/VisualMapping.js
 function preprocessForPiecewise(thisOption) {
   var pieceList = thisOption.pieceList;
   thisOption.hasSpecialVisual = false;
@@ -142138,7 +142138,7 @@ function littleThan(close, a, b) {
 }
 var each4, isObject4, CATEGORY_DEFAULT_VISUAL_INDEX, VisualMapping, normalizers, VisualMapping_default;
 var init_VisualMapping = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/VisualMapping.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/VisualMapping.js"() {
     init_define_import_meta_env();
     init_util();
     init_color();
@@ -142382,7 +142382,7 @@ var init_VisualMapping = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapVisual.js
 function travelTree(node2, designatedVisual, viewRootAncestors, seriesModel) {
   var nodeModel = node2.getModel();
   var nodeLayout = node2.getLayout();
@@ -142497,7 +142497,7 @@ function mapVisual(nodeModel, visuals, child, index2, mapping, seriesModel) {
 }
 var ITEM_STYLE_NORMAL, inner10, treemapVisual_default;
 var init_treemapVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapVisual.js"() {
     init_define_import_meta_env();
     init_VisualMapping();
     init_util();
@@ -142525,7 +142525,7 @@ var init_treemapVisual = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapLayout.js
 function squarify(node2, options, hideChildren, depth) {
   var width;
   var height;
@@ -142810,7 +142810,7 @@ function getUpperLabelHeight(model) {
 }
 var mathMax8, mathMin8, retrieveValue, each5, PATH_BORDER_WIDTH, PATH_GAP_WIDTH, PATH_UPPER_LABEL_SHOW, PATH_UPPER_LABEL_HEIGHT, treemapLayout_default;
 var init_treemapLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/treemapLayout.js"() {
     init_define_import_meta_env();
     init_util();
     init_BoundingRect();
@@ -142891,7 +142891,7 @@ var init_treemapLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/install.js
 function install11(registers) {
   registers.registerSeriesModel(TreemapSeries_default);
   registers.registerChartView(TreemapView_default);
@@ -142900,7 +142900,7 @@ function install11(registers) {
   installTreemapAction(registers);
 }
 var init_install10 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/treemap/install.js"() {
     init_define_import_meta_env();
     init_treemapAction();
     init_TreemapSeries();
@@ -142910,7 +142910,7 @@ var init_install10 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryFilter.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryFilter.js
 function categoryFilter(ecModel) {
   var legendModels = ecModel.findComponents({
     mainType: "legend"
@@ -142941,13 +142941,13 @@ function categoryFilter(ecModel) {
   });
 }
 var init_categoryFilter = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryFilter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryFilter.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryVisual.js
 function categoryVisual(ecModel) {
   var paletteScope = {};
   ecModel.eachSeriesByType("graph", function(seriesModel) {
@@ -142992,13 +142992,13 @@ function categoryVisual(ecModel) {
   });
 }
 var init_categoryVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/categoryVisual.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/edgeVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/edgeVisual.js
 function normalize3(a) {
   if (!(a instanceof Array)) {
     a = [a, a];
@@ -143044,13 +143044,13 @@ function graphEdgeVisual(ecModel) {
   });
 }
 var init_edgeVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/edgeVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/edgeVisual.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/multipleGraphEdgeHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/multipleGraphEdgeHelper.js
 function initCurvenessList(seriesModel) {
   if (!getAutoCurvenessParams(seriesModel)) {
     return;
@@ -143121,7 +143121,7 @@ function getCurvenessForEdge(edge2, seriesModel, index2, needReverse) {
 }
 var KEY_DELIMITER, getAutoCurvenessParams, createCurveness, getKeyOfEdges, getOppositeKey, getEdgeFromMap, getTotalLengthBetweenNodes, getEdgeMapLengthWithKey;
 var init_multipleGraphEdgeHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/multipleGraphEdgeHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/multipleGraphEdgeHelper.js"() {
     init_define_import_meta_env();
     init_util();
     KEY_DELIMITER = "-->";
@@ -143173,7 +143173,7 @@ var init_multipleGraphEdgeHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayoutHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayoutHelper.js
 function simpleLayout(seriesModel) {
   var coordSys = seriesModel.coordinateSystem;
   if (coordSys && coordSys.type !== "view") {
@@ -143199,7 +143199,7 @@ function simpleLayoutEdge(graph, seriesModel) {
   });
 }
 var init_simpleLayoutHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayoutHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayoutHelper.js"() {
     init_define_import_meta_env();
     init_vector();
     init_util();
@@ -143207,7 +143207,7 @@ var init_simpleLayoutHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayout.js
 function graphSimpleLayout(ecModel, api3) {
   ecModel.eachSeriesByType("graph", function(seriesModel) {
     var layout5 = seriesModel.get("layout");
@@ -143241,14 +143241,14 @@ function graphSimpleLayout(ecModel, api3) {
   });
 }
 var init_simpleLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/simpleLayout.js"() {
     init_define_import_meta_env();
     init_util();
     init_simpleLayoutHelper();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/graphHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/graphHelper.js
 function getNodeGlobalScale(seriesModel) {
   var coordSys = seriesModel.coordinateSystem;
   if (coordSys.type !== "view") {
@@ -143268,12 +143268,12 @@ function getSymbolSize(node2) {
   return +symbolSize;
 }
 var init_graphHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/graphHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/graphHelper.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayoutHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayoutHelper.js
 function circularLayout(seriesModel, basedOn, draggingNode, pointer2) {
   var coordSys = seriesModel.coordinateSystem;
   if (coordSys && coordSys.type !== "view") {
@@ -143353,7 +143353,7 @@ function rotateNodeLabel(node2, circularRotateLabel, cx2, cy2) {
 }
 var PI7, _symbolRadiansHalf, _layoutNodesBasedOn;
 var init_circularLayoutHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayoutHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayoutHelper.js"() {
     init_define_import_meta_env();
     init_vector();
     init_graphHelper();
@@ -143401,7 +143401,7 @@ var init_circularLayoutHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayout.js
 function graphCircularLayout(ecModel) {
   ecModel.eachSeriesByType("graph", function(seriesModel) {
     if (seriesModel.get("layout") === "circular") {
@@ -143410,13 +143410,13 @@ function graphCircularLayout(ecModel) {
   });
 }
 var init_circularLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/circularLayout.js"() {
     init_define_import_meta_env();
     init_circularLayoutHelper();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceHelper.js
 function forceLayout(inNodes, inEdges, opts) {
   var nodes = inNodes;
   var edges = inEdges;
@@ -143526,14 +143526,14 @@ function forceLayout(inNodes, inEdges, opts) {
 }
 var scaleAndAdd2;
 var init_forceHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceHelper.js"() {
     init_define_import_meta_env();
     init_vector();
     scaleAndAdd2 = scaleAndAdd;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceLayout.js
 function graphForceLayout(ecModel) {
   ecModel.eachSeriesByType("graph", function(graphSeries) {
     var coordSys = graphSeries.coordinateSystem;
@@ -143639,7 +143639,7 @@ function graphForceLayout(ecModel) {
   });
 }
 var init_forceLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/forceLayout.js"() {
     init_define_import_meta_env();
     init_forceHelper();
     init_simpleLayoutHelper();
@@ -143651,7 +143651,7 @@ var init_forceLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/createView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/createView.js
 function getViewRect3(seriesModel, api3, aspect) {
   var option = extend2(seriesModel.getBoxLayoutParams(), {
     aspect
@@ -143704,7 +143704,7 @@ function createViewCoordSys(ecModel, api3) {
   return viewList;
 }
 var init_createView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/createView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/createView.js"() {
     init_define_import_meta_env();
     init_View();
     init_layout();
@@ -143713,13 +143713,13 @@ var init_createView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LinePath.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LinePath.js
 function isStraightLine(shape) {
   return isNaN(+shape.cpx1) || isNaN(+shape.cpy1);
 }
 var straightLineProto, bezierCurveProto, StraightLineShape, CurveShape, ECLinePath, LinePath_default;
 var init_LinePath = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LinePath.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LinePath.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -143787,7 +143787,7 @@ var init_LinePath = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Line.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Line.js
 function makeSymbolTypeKey(symbolCategory) {
   return "_" + symbolCategory + "Type";
 }
@@ -143845,7 +143845,7 @@ function setLinePoints(targetShape, points4) {
 }
 var SYMBOL_CATEGORIES, Line2, Line_default2;
 var init_Line2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Line.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Line.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -144150,7 +144150,7 @@ var init_Line2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LineDraw.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LineDraw.js
 function isEffectObject(el) {
   return el.animators && el.animators.length > 0;
 }
@@ -144176,7 +144176,7 @@ function lineNeedsDraw(pts) {
 }
 var LineDraw, LineDraw_default;
 var init_LineDraw = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LineDraw.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LineDraw.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_Line2();
@@ -144279,7 +144279,7 @@ var init_LineDraw = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/adjustEdge.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/adjustEdge.js
 function intersectCurveCircle(curvePoints, center3, radius) {
   var p0 = curvePoints[0];
   var p1 = curvePoints[1];
@@ -144390,7 +144390,7 @@ function adjustEdge(graph, scale5) {
 }
 var v1, v2, v3, quadraticAt2, v2DistSquare, mathAbs3;
 var init_adjustEdge = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/adjustEdge.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/adjustEdge.js"() {
     init_define_import_meta_env();
     init_curve();
     init_vector();
@@ -144404,13 +144404,13 @@ var init_adjustEdge = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphView.js
 function isViewCoordSys(coordSys) {
   return coordSys.type === "view";
 }
 var GraphView2, GraphView_default;
 var init_GraphView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SymbolDraw();
@@ -144628,7 +144628,7 @@ var init_GraphView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/data/Graph.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Graph.js
 function generateNodeKey(id3) {
   return "_EC_" + id3;
 }
@@ -144664,7 +144664,7 @@ function createGraphDataProxyMixin(hostName, dataName) {
 }
 var Graph, GraphNode, GraphEdge, Graph_default;
 var init_Graph = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/data/Graph.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/data/Graph.js"() {
     init_define_import_meta_env();
     init_util();
     Graph = /** @class */
@@ -144993,7 +144993,7 @@ var init_Graph = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createGraphFromNodeEdge.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createGraphFromNodeEdge.js
 function createGraphFromNodeEdge(nodes, edges, seriesModel, directed, beforeLink) {
   var graph = new Graph_default(directed);
   for (var i = 0; i < nodes.length; i++) {
@@ -145054,7 +145054,7 @@ function createGraphFromNodeEdge(nodes, edges, seriesModel, directed, beforeLink
   return graph;
 }
 var init_createGraphFromNodeEdge = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createGraphFromNodeEdge.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/createGraphFromNodeEdge.js"() {
     init_define_import_meta_env();
     init_util();
     init_SeriesData();
@@ -145067,10 +145067,10 @@ var init_createGraphFromNodeEdge = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphSeries.js
 var GraphSeriesModel, GraphSeries_default;
 var init_GraphSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/GraphSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SeriesData();
@@ -145300,7 +145300,7 @@ var init_GraphSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/install.js
 function install12(registers) {
   registers.registerChartView(GraphView_default);
   registers.registerSeriesModel(GraphSeries_default);
@@ -145338,7 +145338,7 @@ function install12(registers) {
 }
 var actionInfo;
 var init_install11 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/graph/install.js"() {
     init_define_import_meta_env();
     init_categoryFilter();
     init_categoryVisual();
@@ -145360,10 +145360,10 @@ var init_install11 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/PointerPath.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/PointerPath.js
 var PointerShape, PointerPath, PointerPath_default;
 var init_PointerPath = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/PointerPath.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/PointerPath.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Path();
@@ -145410,7 +145410,7 @@ var init_PointerPath = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeView.js
 function parsePosition(seriesModel, api3) {
   var center3 = seriesModel.get("center");
   var width = api3.getWidth();
@@ -145438,7 +145438,7 @@ function formatLabel(value2, labelFormatter) {
 }
 var GaugeView, GaugeView_default;
 var init_GaugeView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_PointerPath();
@@ -145926,10 +145926,10 @@ var init_GaugeView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeSeries.js
 var GaugeSeriesModel, GaugeSeries_default;
 var init_GaugeSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/GaugeSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesDataSimply();
@@ -146077,23 +146077,23 @@ var init_GaugeSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/install.js
 function install13(registers) {
   registers.registerChartView(GaugeView_default);
   registers.registerSeriesModel(GaugeSeries_default);
 }
 var init_install12 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/gauge/install.js"() {
     init_define_import_meta_env();
     init_GaugeView();
     init_GaugeSeries();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelView.js
 var opacityAccessPath, FunnelPiece, FunnelView, FunnelView_default;
 var init_FunnelView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -146254,10 +146254,10 @@ var init_FunnelView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelSeries.js
 var FunnelSeriesModel, FunnelSeries_default;
 var init_FunnelSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/FunnelSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -146357,7 +146357,7 @@ var init_FunnelSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/funnelLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/funnelLayout.js
 function getViewRect4(seriesModel, api3) {
   return getLayoutRect(seriesModel.getBoxLayoutParams(), {
     width: api3.getWidth(),
@@ -146645,7 +146645,7 @@ function funnelLayout(ecModel, api3) {
   });
 }
 var init_funnelLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/funnelLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/funnelLayout.js"() {
     init_define_import_meta_env();
     init_layout();
     init_number();
@@ -146653,7 +146653,7 @@ var init_funnelLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/install.js
 function install14(registers) {
   registers.registerChartView(FunnelView_default);
   registers.registerSeriesModel(FunnelSeries_default);
@@ -146661,7 +146661,7 @@ function install14(registers) {
   registers.registerProcessor(dataFilter("funnel"));
 }
 var init_install13 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/funnel/install.js"() {
     init_define_import_meta_env();
     init_FunnelView();
     init_FunnelSeries();
@@ -146670,7 +146670,7 @@ var init_install13 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelView.js
 function createGridClipShape(coordSys, seriesModel, cb) {
   var parallelModel = coordSys.model;
   var rect = coordSys.getRect();
@@ -146739,7 +146739,7 @@ function isEmptyValue(val, axisType) {
 }
 var DEFAULT_SMOOTH, ParallelView, ParallelView_default;
 var init_ParallelView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -146831,7 +146831,7 @@ var init_ParallelView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelSeries.js
 function makeDefaultEncode(seriesModel) {
   var parallelModel = seriesModel.ecModel.getComponent("parallel", seriesModel.get("parallelIndex"));
   if (!parallelModel) {
@@ -146849,7 +146849,7 @@ function convertDimNameToNumber(dimName) {
 }
 var ParallelSeriesModel, ParallelSeries_default;
 var init_ParallelSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/ParallelSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -146913,10 +146913,10 @@ var init_ParallelSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/parallelVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/parallelVisual.js
 var opacityAccessPath2, parallelVisual, parallelVisual_default;
 var init_parallelVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/parallelVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/parallelVisual.js"() {
     init_define_import_meta_env();
     opacityAccessPath2 = ["lineStyle", "opacity"];
     parallelVisual = {
@@ -146947,7 +146947,7 @@ var init_parallelVisual = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelPreprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelPreprocessor.js
 function parallelPreprocessor(option) {
   createParallelIfNeeded(option);
   mergeAxisOptionFromParallel(option);
@@ -146980,21 +146980,21 @@ function mergeAxisOptionFromParallel(option) {
   });
 }
 var init_parallelPreprocessor = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelPreprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelPreprocessor.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/ParallelView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/ParallelView.js
 function checkTrigger(view2, triggerOn) {
   var model = view2._model;
   return model.get("axisExpandable") && model.get("axisExpandTriggerOn") === triggerOn;
 }
 var CLICK_THRESHOLD, ParallelView2, handlers, ParallelView_default2;
 var init_ParallelView2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/ParallelView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/ParallelView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component2();
@@ -147081,10 +147081,10 @@ var init_ParallelView2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelModel.js
 var ParallelModel, ParallelModel_default;
 var init_ParallelModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -147163,10 +147163,10 @@ var init_ParallelModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelAxis.js
 var ParallelAxis, ParallelAxis_default;
 var init_ParallelAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/ParallelAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -147188,7 +147188,7 @@ var init_ParallelAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/sliderMove.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/sliderMove.js
 function sliderMove(delta, handleEnds, extent3, handleIndex, minSpan, maxSpan) {
   delta = delta || 0;
   var extentSpan = extent3[1] - extent3[0];
@@ -147234,12 +147234,12 @@ function restrict(value2, extend3) {
   return Math.min(extend3[1] != null ? extend3[1] : Infinity, Math.max(extend3[0] != null ? extend3[0] : -Infinity, value2));
 }
 var init_sliderMove = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/sliderMove.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/sliderMove.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/Parallel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/Parallel.js
 function restrict2(len2, extent3) {
   return mathMin9(mathMax9(len2, extent3[0]), extent3[1]);
 }
@@ -147281,7 +147281,7 @@ function layoutAxisWithExpand(axisIndex, layoutInfo) {
 }
 var each6, mathMin9, mathMax9, mathFloor2, mathCeil2, round5, PI8, Parallel, Parallel_default;
 var init_Parallel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/Parallel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/Parallel.js"() {
     init_define_import_meta_env();
     init_util();
     init_matrix();
@@ -147551,7 +147551,7 @@ var init_Parallel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelCreator.js
 function createParallelCoordSys(ecModel, api3) {
   var coordSysList = [];
   ecModel.eachComponent("parallel", function(parallelModel, idx) {
@@ -147572,7 +147572,7 @@ function createParallelCoordSys(ecModel, api3) {
 }
 var parallelCoordSysCreator, parallelCreator_default;
 var init_parallelCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/parallelCreator.js"() {
     init_define_import_meta_env();
     init_Parallel();
     init_model();
@@ -147583,10 +147583,10 @@ var init_parallelCreator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/AxisModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/AxisModel.js
 var ParallelAxisModel, AxisModel_default;
 var init_AxisModel2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/AxisModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/parallel/AxisModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -147651,7 +147651,7 @@ var init_AxisModel2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushController.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushController.js
 function createCover(controller, brushOption) {
   var cover = coverRenderers[brushOption.brushType].createCover(controller, brushOption);
   cover.__brushOption = brushOption;
@@ -148044,7 +148044,7 @@ function getLineRenderer(xyIndex) {
 }
 var BRUSH_PANEL_GLOBAL, mathMin10, mathMax10, mathPow3, COVER_Z, UNSELECT_THRESHOLD, MIN_RESIZE_LINE_WIDTH, MUTEX_RESOURCE_KEY, DIRECTION_MAP, CURSOR_MAP, DEFAULT_BRUSH_OPT, baseUID, BrushController, pointerHandlers, coverRenderers, BrushController_default;
 var init_BrushController = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushController.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushController.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -148307,7 +148307,7 @@ var init_BrushController = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/brushHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/brushHelper.js
 function makeRectPanelClipPath(rect) {
   rect = normalizeRect(rect);
   return function(localPoints) {
@@ -148333,7 +148333,7 @@ function normalizeRect(rect) {
   return BoundingRect_default.create(rect);
 }
 var init_brushHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/brushHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/brushHelper.js"() {
     init_define_import_meta_env();
     init_BoundingRect();
     init_cursorHelper();
@@ -148341,7 +148341,7 @@ var init_brushHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/ParallelAxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/ParallelAxisView.js
 function fromAxisAreaSelect(axisModel, ecModel, payload) {
   return payload && payload.type === "axisAreaSelect" && ecModel.findComponents({
     mainType: "parallelAxis",
@@ -148363,7 +148363,7 @@ function getCoordSysModel(axisModel, ecModel) {
 }
 var elementList, ParallelAxisView, ParallelAxisView_default;
 var init_ParallelAxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/ParallelAxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/ParallelAxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -148466,7 +148466,7 @@ var init_ParallelAxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/parallelAxisAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/parallelAxisAction.js
 function installParallelActions(registers) {
   registers.registerAction(actionInfo2, function(payload, ecModel) {
     ecModel.eachComponent({
@@ -148487,7 +148487,7 @@ function installParallelActions(registers) {
 }
 var actionInfo2;
 var init_parallelAxisAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/parallelAxisAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/parallelAxisAction.js"() {
     init_define_import_meta_env();
     actionInfo2 = {
       type: "axisAreaSelect",
@@ -148497,7 +148497,7 @@ var init_parallelAxisAction = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/install.js
 function install15(registers) {
   registers.registerComponentView(ParallelView_default2);
   registers.registerComponentModel(ParallelModel_default);
@@ -148510,7 +148510,7 @@ function install15(registers) {
 }
 var defaultAxisOption;
 var init_install14 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/parallel/install.js"() {
     init_define_import_meta_env();
     init_parallelPreprocessor();
     init_ParallelView2();
@@ -148535,7 +148535,7 @@ var init_install14 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/install.js
 function install16(registers) {
   use(install15);
   registers.registerChartView(ParallelView_default);
@@ -148543,7 +148543,7 @@ function install16(registers) {
   registers.registerVisual(registers.PRIORITY.VISUAL.BRUSH, parallelVisual_default);
 }
 var init_install15 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/parallel/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_ParallelView();
@@ -148553,7 +148553,7 @@ var init_install15 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeyView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeyView.js
 function applyCurveStyle(curveProps, orient, edge2) {
   switch (curveProps.fill) {
     case "source":
@@ -148596,7 +148596,7 @@ function createGridClipShape2(rect, seriesModel, cb) {
 }
 var SankeyPathShape, SankeyPath, SankeyView, SankeyView_default;
 var init_SankeyView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeyView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeyView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -148842,10 +148842,10 @@ var init_SankeyView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeySeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeySeries.js
 var SankeySeriesModel, SankeySeries_default;
 var init_SankeySeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeySeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/SankeySeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -149005,7 +149005,7 @@ var init_SankeySeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyLayout.js
 function sankeyLayout(ecModel, api3) {
   ecModel.eachSeriesByType("sankey", function(seriesModel) {
     var nodeWidth = seriesModel.get("nodeWidth");
@@ -149387,7 +149387,7 @@ function computeEdgeDepths(nodes, orient) {
   });
 }
 var init_sankeyLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyLayout.js"() {
     init_define_import_meta_env();
     init_layout();
     init_util();
@@ -149395,7 +149395,7 @@ var init_sankeyLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyVisual.js
 function sankeyVisual(ecModel) {
   ecModel.eachSeriesByType("sankey", function(seriesModel) {
     var graph = seriesModel.getGraph();
@@ -149444,14 +149444,14 @@ function sankeyVisual(ecModel) {
   });
 }
 var init_sankeyVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/sankeyVisual.js"() {
     init_define_import_meta_env();
     init_util();
     init_VisualMapping();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/install.js
 function install17(registers) {
   registers.registerChartView(SankeyView_default);
   registers.registerSeriesModel(SankeySeries_default);
@@ -149473,7 +149473,7 @@ function install17(registers) {
   });
 }
 var init_install16 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sankey/install.js"() {
     init_define_import_meta_env();
     init_SankeyView();
     init_SankeySeries();
@@ -149482,10 +149482,10 @@ var init_install16 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/whiskerBoxCommon.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/whiskerBoxCommon.js
 var WhiskerBoxCommonMixin;
 var init_whiskerBoxCommon = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/whiskerBoxCommon.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/whiskerBoxCommon.js"() {
     init_define_import_meta_env();
     init_createSeriesDataSimply();
     init_util();
@@ -149573,10 +149573,10 @@ var init_whiskerBoxCommon = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotSeries.js
 var BoxplotSeriesModel, BoxplotSeries_default;
 var init_BoxplotSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -149639,7 +149639,7 @@ var init_BoxplotSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotView.js
 function createNormalBox(itemLayout, data, dataIndex, constDim, isInit) {
   var ends = itemLayout.ends;
   var el = new BoxPath({
@@ -149675,7 +149675,7 @@ function transInit(points4, dim, itemLayout) {
 }
 var BoxplotView, BoxPathShape, BoxPath, BoxplotView_default;
 var init_BoxplotView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/BoxplotView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -149777,7 +149777,7 @@ var init_BoxplotView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotLayout.js
 function boxplotLayout(ecModel) {
   var groupResult = groupSeriesByAxis(ecModel);
   each7(groupResult, function(groupItem) {
@@ -149906,7 +149906,7 @@ function layoutSingleSeries(seriesModel, offset, boxWidth) {
 }
 var each7;
 var init_boxplotLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotLayout.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -149914,7 +149914,7 @@ var init_boxplotLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/prepareBoxplotData.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/prepareBoxplotData.js
 function prepareBoxplotData(rawData, opt) {
   opt = opt || {};
   var boxData = [];
@@ -149950,17 +149950,17 @@ function prepareBoxplotData(rawData, opt) {
   };
 }
 var init_prepareBoxplotData = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/prepareBoxplotData.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/prepareBoxplotData.js"() {
     init_define_import_meta_env();
     init_number();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotTransform.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotTransform.js
 var boxplotTransform;
 var init_boxplotTransform = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotTransform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/boxplotTransform.js"() {
     init_define_import_meta_env();
     init_prepareBoxplotData();
     init_log();
@@ -149988,7 +149988,7 @@ var init_boxplotTransform = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/install.js
 function install18(registers) {
   registers.registerSeriesModel(BoxplotSeries_default);
   registers.registerChartView(BoxplotView_default);
@@ -149996,7 +149996,7 @@ function install18(registers) {
   registers.registerTransform(boxplotTransform);
 }
 var init_install17 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/boxplot/install.js"() {
     init_define_import_meta_env();
     init_BoxplotSeries();
     init_BoxplotView();
@@ -150005,7 +150005,7 @@ var init_install17 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickVisual.js
 function getColor(sign, model) {
   return model.get(sign > 0 ? positiveColorQuery : negativeColorQuery);
 }
@@ -150014,7 +150014,7 @@ function getBorderColor(sign, model) {
 }
 var positiveBorderColorQuery, negativeBorderColorQuery, dojiBorderColorQuery, positiveColorQuery, negativeColorQuery, candlestickVisual, candlestickVisual_default;
 var init_candlestickVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickVisual.js"() {
     init_define_import_meta_env();
     init_createRenderPlanner();
     init_util();
@@ -150053,7 +150053,7 @@ var init_candlestickVisual = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickView.js
 function createNormalBox2(itemLayout, dataIndex, isInit) {
   var ends = itemLayout.ends;
   return new NormalBoxPath({
@@ -150145,7 +150145,7 @@ function setLargeStyle(sign, el, seriesModel, data) {
 }
 var SKIP_PROPS, CandlestickView, NormalBoxPathShape, NormalBoxPath, LargeBoxPathShape, LargeBoxPath, CandlestickView_default;
 var init_CandlestickView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -150353,10 +150353,10 @@ var init_CandlestickView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickSeries.js
 var CandlestickSeriesModel, CandlestickSeries_default;
 var init_CandlestickSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/CandlestickSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -150434,7 +150434,7 @@ var init_CandlestickSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/preprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/preprocessor.js
 function candlestickPreprocessor(option) {
   if (!option || !isArray(option.series)) {
     return;
@@ -150446,13 +150446,13 @@ function candlestickPreprocessor(option) {
   });
 }
 var init_preprocessor = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/preprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/preprocessor.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickLayout.js
 function getSign(store, dataIndex, openVal, closeVal, closeDimI, hasDojiColor) {
   var sign;
   if (openVal > closeVal) {
@@ -150475,7 +150475,7 @@ function calculateCandleWidth(seriesModel, data) {
 }
 var candlestickLayout, candlestickLayout_default;
 var init_candlestickLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/candlestickLayout.js"() {
     init_define_import_meta_env();
     init_graphic();
     init_createRenderPlanner();
@@ -150605,7 +150605,7 @@ var init_candlestickLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/install.js
 function install19(registers) {
   registers.registerChartView(CandlestickView_default);
   registers.registerSeriesModel(CandlestickSeries_default);
@@ -150614,7 +150614,7 @@ function install19(registers) {
   registers.registerLayout(candlestickLayout_default);
 }
 var init_install18 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/candlestick/install.js"() {
     init_define_import_meta_env();
     init_CandlestickView();
     init_CandlestickSeries();
@@ -150624,7 +150624,7 @@ var init_install18 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectSymbol.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectSymbol.js
 function updateRipplePath(rippleGroup, effectCfg) {
   var color2 = effectCfg.rippleEffectColor || effectCfg.color;
   rippleGroup.eachChild(function(ripplePath) {
@@ -150640,7 +150640,7 @@ function updateRipplePath(rippleGroup, effectCfg) {
 }
 var EffectSymbol, EffectSymbol_default;
 var init_EffectSymbol = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectSymbol.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectSymbol.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_symbol2();
@@ -150780,10 +150780,10 @@ var init_EffectSymbol = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterView.js
 var EffectScatterView, EffectScatterView_default;
 var init_EffectScatterView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SymbolDraw();
@@ -150845,10 +150845,10 @@ var init_EffectScatterView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterSeries.js
 var EffectScatterSeriesModel, EffectScatterSeries_default;
 var init_EffectScatterSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/EffectScatterSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesData();
@@ -150916,14 +150916,14 @@ var init_EffectScatterSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/install.js
 function install20(registers) {
   registers.registerChartView(EffectScatterView_default);
   registers.registerSeriesModel(EffectScatterSeries_default);
   registers.registerLayout(pointsLayout("effectScatter"));
 }
 var init_install19 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/effectScatter/install.js"() {
     init_define_import_meta_env();
     init_EffectScatterView();
     init_EffectScatterSeries();
@@ -150931,10 +150931,10 @@ var init_install19 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectLine.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectLine.js
 var EffectLine, EffectLine_default;
 var init_EffectLine = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectLine.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectLine.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -151092,10 +151092,10 @@ var init_EffectLine = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Polyline.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Polyline.js
 var Polyline2, Polyline_default2;
 var init_Polyline2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Polyline.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/Polyline.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -151164,10 +151164,10 @@ var init_Polyline2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectPolyline.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectPolyline.js
 var EffectPolyline, EffectPolyline_default;
 var init_EffectPolyline = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectPolyline.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/EffectPolyline.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Polyline2();
@@ -151256,10 +151256,10 @@ var init_EffectPolyline = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeLineDraw.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeLineDraw.js
 var LargeLinesPathShape, LargeLinesPath, LargeLineDraw, LargeLineDraw_default;
 var init_LargeLineDraw = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeLineDraw.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/helper/LargeLineDraw.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -151504,10 +151504,10 @@ var init_LargeLineDraw = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesLayout.js
 var linesLayout, linesLayout_default;
 var init_linesLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesLayout.js"() {
     init_define_import_meta_env();
     init_createRenderPlanner();
     linesLayout = {
@@ -151580,10 +151580,10 @@ var init_linesLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesView.js
 var LinesView, LinesView_default;
 var init_LinesView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_LineDraw();
@@ -151720,7 +151720,7 @@ var init_LinesView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesSeries.js
 function compatEc2(seriesOpt) {
   var data = seriesOpt.data;
   if (data && data[0] && data[0][0] && data[0][0].coord) {
@@ -151744,7 +151744,7 @@ function compatEc2(seriesOpt) {
 }
 var Uint32Arr, Float64Arr, LinesSeriesModel, LinesSeries_default;
 var init_LinesSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/LinesSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -151982,7 +151982,7 @@ var init_LinesSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesVisual.js
 function normalize4(a) {
   if (!(a instanceof Array)) {
     a = [a, a];
@@ -151991,7 +151991,7 @@ function normalize4(a) {
 }
 var linesVisual, linesVisual_default;
 var init_linesVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/linesVisual.js"() {
     init_define_import_meta_env();
     linesVisual = {
       seriesType: "lines",
@@ -152021,7 +152021,7 @@ var init_linesVisual = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/install.js
 function install21(registers) {
   registers.registerChartView(LinesView_default);
   registers.registerSeriesModel(LinesSeries_default);
@@ -152029,7 +152029,7 @@ function install21(registers) {
   registers.registerVisual(linesVisual_default);
 }
 var init_install20 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/lines/install.js"() {
     init_define_import_meta_env();
     init_LinesView();
     init_LinesSeries();
@@ -152038,10 +152038,10 @@ var init_install20 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapLayer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapLayer.js
 var GRADIENT_LEVELS, HeatmapLayer, HeatmapLayer_default;
 var init_HeatmapLayer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapLayer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapLayer.js"() {
     init_define_import_meta_env();
     init_platform();
     GRADIENT_LEVELS = 256;
@@ -152142,7 +152142,7 @@ var init_HeatmapLayer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapView.js
 function getIsInPiecewiseRange(dataExtent, pieceList, selected2) {
   var dataSpan = dataExtent[1] - dataExtent[0];
   pieceList = map(pieceList, function(piece) {
@@ -152186,7 +152186,7 @@ function isGeoCoordSys(coordSys) {
 }
 var HeatmapView, HeatmapView_default;
 var init_HeatmapView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_graphic();
@@ -152398,10 +152398,10 @@ var init_HeatmapView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapSeries.js
 var HeatmapSeriesModel, HeatmapSeries_default;
 var init_HeatmapSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/HeatmapSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -152453,20 +152453,20 @@ var init_HeatmapSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/install.js
 function install22(registers) {
   registers.registerChartView(HeatmapView_default);
   registers.registerSeriesModel(HeatmapSeries_default);
 }
 var init_install21 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/heatmap/install.js"() {
     init_define_import_meta_env();
     init_HeatmapView();
     init_HeatmapSeries();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarView.js
 function getSymbolMeta(data, dataIndex, itemModel, opt) {
   var layout5 = data.getItemLayout(dataIndex);
   var symbolRepeat = itemModel.get("symbolRepeat");
@@ -152902,7 +152902,7 @@ function toIntTimes(times) {
 }
 var BAR_BORDER_WIDTH_QUERY, LAYOUT_ATTRS, pathForLineWidth, PictorialBarView, PictorialBarView_default;
 var init_PictorialBarView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -153023,10 +153023,10 @@ var init_PictorialBarView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarSeries.js
 var PictorialBarSeriesModel, PictorialBarSeries_default;
 var init_PictorialBarSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/PictorialBarSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BaseBarSeries();
@@ -153083,7 +153083,7 @@ var init_PictorialBarSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/installPictorialBar.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/installPictorialBar.js
 function install23(registers) {
   registers.registerChartView(PictorialBarView_default);
   registers.registerSeriesModel(PictorialBarSeries_default);
@@ -153091,7 +153091,7 @@ function install23(registers) {
   registers.registerLayout(registers.PRIORITY.VISUAL.PROGRESSIVE_LAYOUT, createProgressiveLayout("pictorialBar"));
 }
 var init_installPictorialBar = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/installPictorialBar.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/bar/installPictorialBar.js"() {
     init_define_import_meta_env();
     init_PictorialBarView();
     init_PictorialBarSeries();
@@ -153100,7 +153100,7 @@ var init_installPictorialBar = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverView.js
 function createGridClipShape3(rect, seriesModel, cb) {
   var rectEl = new Rect_default({
     shape: {
@@ -153121,7 +153121,7 @@ function createGridClipShape3(rect, seriesModel, cb) {
 }
 var ThemeRiverView, ThemeRiverView_default;
 var init_ThemeRiverView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_poly2();
@@ -153248,10 +153248,10 @@ var init_ThemeRiverView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverSeries.js
 var DATA_NAME_INDEX, ThemeRiverSeriesModel, ThemeRiverSeries_default;
 var init_ThemeRiverSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/ThemeRiverSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Series();
@@ -153438,7 +153438,7 @@ var init_ThemeRiverSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/themeRiverLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/themeRiverLayout.js
 function themeRiverLayout(ecModel, api3) {
   ecModel.eachSeriesByType("themeRiver", function(seriesModel) {
     var data = seriesModel.getData();
@@ -153535,14 +153535,14 @@ function computeBaseline(data) {
   };
 }
 var init_themeRiverLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/themeRiverLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/themeRiverLayout.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/install.js
 function install24(registers) {
   registers.registerChartView(ThemeRiverView_default);
   registers.registerSeriesModel(ThemeRiverSeries_default);
@@ -153550,7 +153550,7 @@ function install24(registers) {
   registers.registerProcessor(dataFilter("themeRiver"));
 }
 var init_install22 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/themeRiver/install.js"() {
     init_define_import_meta_env();
     init_ThemeRiverView();
     init_ThemeRiverSeries();
@@ -153559,10 +153559,10 @@ var init_install22 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstPiece.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstPiece.js
 var DEFAULT_SECTOR_Z, DEFAULT_TEXT_Z, SunburstPiece, SunburstPiece_default;
 var init_SunburstPiece = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstPiece.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstPiece.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -153742,7 +153742,7 @@ var init_SunburstPiece = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstAction.js
 function installSunburstAction(registers) {
   registers.registerAction({
     type: ROOT_TO_NODE_ACTION,
@@ -153802,7 +153802,7 @@ function installSunburstAction(registers) {
 }
 var ROOT_TO_NODE_ACTION, HIGHLIGHT_ACTION, UNHIGHLIGHT_ACTION;
 var init_sunburstAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstAction.js"() {
     init_define_import_meta_env();
     init_util();
     init_treeHelper();
@@ -153812,10 +153812,10 @@ var init_sunburstAction = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstView.js
 var SunburstView, SunburstView_default;
 var init_SunburstView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -153962,7 +153962,7 @@ var init_SunburstView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstSeries.js
 function completeTreeValue2(dataNode) {
   var sum3 = 0;
   each(dataNode.children, function(child) {
@@ -153985,7 +153985,7 @@ function completeTreeValue2(dataNode) {
 }
 var SunburstSeriesModel, SunburstSeries_default;
 var init_SunburstSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/SunburstSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -154122,7 +154122,7 @@ var init_SunburstSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstLayout.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstLayout.js
 function sunburstLayout(seriesType2, ecModel, api3) {
   ecModel.eachSeriesByType(seriesType2, function(seriesModel) {
     var center3 = seriesModel.get("center");
@@ -154266,7 +154266,7 @@ function sort3(children2, sortOrder) {
 }
 var RADIAN3;
 var init_sunburstLayout = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstLayout.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstLayout.js"() {
     init_define_import_meta_env();
     init_number();
     init_util();
@@ -154274,7 +154274,7 @@ var init_sunburstLayout = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstVisual.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstVisual.js
 function sunburstVisual(ecModel) {
   var paletteScope = {};
   function pickColor(node2, seriesModel, treeHeight) {
@@ -154303,14 +154303,14 @@ function sunburstVisual(ecModel) {
   });
 }
 var init_sunburstVisual = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstVisual.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/sunburstVisual.js"() {
     init_define_import_meta_env();
     init_color();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/install.js
 function install25(registers) {
   registers.registerChartView(SunburstView_default);
   registers.registerSeriesModel(SunburstSeries_default);
@@ -154320,7 +154320,7 @@ function install25(registers) {
   installSunburstAction(registers);
 }
 var init_install23 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/sunburst/install.js"() {
     init_define_import_meta_env();
     init_SunburstView();
     init_SunburstSeries();
@@ -154332,10 +154332,10 @@ var init_install23 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomSeries.js
 var STYLE_VISUAL_TYPE, NON_STYLE_VISUAL_PROPS, customInnerStore, CustomSeriesModel, CustomSeries_default;
 var init_CustomSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomSeries.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_createSeriesData();
@@ -154400,7 +154400,7 @@ var init_CustomSeries = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/prepareCustom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/prepareCustom.js
 function dataToCoordSize(dataSize, dataItem) {
   dataItem = dataItem || [0, 0];
   return map(["x", "y"], function(dim, dimIdx) {
@@ -154430,13 +154430,13 @@ function cartesianPrepareCustom(coordSys) {
   };
 }
 var init_prepareCustom = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/prepareCustom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/cartesian/prepareCustom.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/prepareCustom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/prepareCustom.js
 function dataToCoordSize2(dataSize, dataItem) {
   dataItem = dataItem || [0, 0];
   return map([0, 1], function(dimIdx) {
@@ -154470,13 +154470,13 @@ function geoPrepareCustom(coordSys) {
   };
 }
 var init_prepareCustom2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/prepareCustom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/geo/prepareCustom.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/prepareCustom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/prepareCustom.js
 function dataToCoordSize3(dataSize, dataItem) {
   var axis = this.getAxis();
   var val = dataItem instanceof Array ? dataItem[0] : dataItem;
@@ -154502,13 +154502,13 @@ function singlePrepareCustom(coordSys) {
   };
 }
 var init_prepareCustom3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/prepareCustom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/prepareCustom.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/prepareCustom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/prepareCustom.js
 function dataToCoordSize4(dataSize, dataItem) {
   dataItem = dataItem || [0, 0];
   return map(["Radius", "Angle"], function(dim, dimIdx) {
@@ -154549,13 +154549,13 @@ function polarPrepareCustom(coordSys) {
   };
 }
 var init_prepareCustom4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/prepareCustom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/prepareCustom.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/prepareCustom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/prepareCustom.js
 function calendarPrepareCustom(coordSys) {
   var rect = coordSys.getRect();
   var rangeInfo = coordSys.getRangeInfo();
@@ -154583,12 +154583,12 @@ function calendarPrepareCustom(coordSys) {
   };
 }
 var init_prepareCustom5 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/prepareCustom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/prepareCustom.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/styleCompat.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/styleCompat.js
 function isEC4CompatibleStyle(style2, elType, hasOwnTextContentOption, hasOwnTextConfig) {
   return style2 && (style2.legacy || style2.legacy !== false && !hasOwnTextContentOption && !hasOwnTextConfig && elType !== "tspan" && (elType === "text" || hasOwn(style2, "text")));
 }
@@ -154723,13 +154723,13 @@ function convertToEC4RichItem(out2, richItem) {
   hasOwn(richItem, "textShadowOffsetY") && (out2.textShadowOffsetY = richItem.textShadowOffsetY);
 }
 var init_styleCompat = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/styleCompat.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/styleCompat.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicTransition.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicTransition.js
 function getElementAnimationConfig(animationType, el, elOption, parentModel, dataIndex) {
   var animationProp = animationType + "Animation";
   var config = getAnimationConfig(animationType, parentModel, dataIndex) || {};
@@ -154997,7 +154997,7 @@ function isNonStyleTransitionEnabled(optVal, elVal) {
 }
 var LEGACY_TRANSFORM_PROPS_MAP, LEGACY_TRANSFORM_PROPS, TRANSFORM_PROPS_MAP, transformPropNamesStr, ELEMENT_ANIMATABLE_PROPS, transitionInnerStore, tmpDuringScope, transitionDuringAPI;
 var init_customGraphicTransition = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicTransition.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicTransition.js"() {
     init_define_import_meta_env();
     init_model();
     init_util();
@@ -155108,7 +155108,7 @@ var init_customGraphicTransition = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicKeyframeAnimation.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicKeyframeAnimation.js
 function stopPreviousKeyframeAnimationAndRestore(el) {
   el.stopAnimation("keyframe");
   el.attr(getStateToRestore(el));
@@ -155191,7 +155191,7 @@ function applyKeyframeAnimation(el, animationOpts, animatableModel) {
 }
 var getStateToRestore, KEYFRAME_EXCLUDE_KEYS;
 var init_customGraphicKeyframeAnimation = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicKeyframeAnimation.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/animation/customGraphicKeyframeAnimation.js"() {
     init_define_import_meta_env();
     init_util();
     init_customGraphicTransition();
@@ -155202,7 +155202,7 @@ var init_customGraphicKeyframeAnimation = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomView.js
 function isPath2(el) {
   return el instanceof Path_default;
 }
@@ -155761,7 +155761,7 @@ function hasOwnPathData(shape) {
 }
 var EMPHASIS, NORMAL, BLUR, SELECT, STATES, PATH_ITEM_STYLE, PATH_LABEL, DEFAULT_TRANSITION, GROUP_DIFF_PREFIX, attachedTxInfoTmp, prepareCustoms, CustomChartView, CustomView_default;
 var init_CustomView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/CustomView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -155895,22 +155895,22 @@ var init_CustomView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/install.js
 function install26(registers) {
   registers.registerChartView(CustomView_default);
   registers.registerSeriesModel(CustomSeries_default);
 }
 var init_install24 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/chart/custom/install.js"() {
     init_define_import_meta_env();
     init_CustomSeries();
     init_CustomView();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/charts.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/charts.js
 var init_charts = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/charts.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/charts.js"() {
     init_define_import_meta_env();
     init_install();
     init_install2();
@@ -155937,7 +155937,7 @@ var init_charts = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/charts.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/charts.js
 var charts_exports = {};
 __export(charts_exports, {
   BarChart: () => install2,
@@ -155964,13 +155964,13 @@ __export(charts_exports, {
   TreemapChart: () => install11
 });
 var init_charts2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/charts.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/charts.js"() {
     init_define_import_meta_env();
     init_charts();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/BaseAxisPointer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/BaseAxisPointer.js
 function updateProps2(animationModel, moveAnimation, el, props) {
   if (!propsEqual(inner11(el).lastProp, props)) {
     inner11(el).lastProp = props;
@@ -156011,7 +156011,7 @@ function updateMandatoryProps(group, axisPointerModel, silent) {
 }
 var inner11, clone4, bind2, BaseAxisPointer, BaseAxisPointer_default;
 var init_BaseAxisPointer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/BaseAxisPointer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/BaseAxisPointer.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -156256,7 +156256,7 @@ var init_BaseAxisPointer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/viewHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/viewHelper.js
 function buildElStyle(axisPointerModel) {
   var axisPointerType = axisPointerModel.get("type");
   var styleModel = axisPointerModel.getModel(axisPointerType + "Style");
@@ -156395,7 +156395,7 @@ function makeSectorShape(cx2, cy2, r0, r, startAngle, endAngle) {
   };
 }
 var init_viewHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/viewHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/viewHelper.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -156408,7 +156408,7 @@ var init_viewHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/CartesianAxisPointer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/CartesianAxisPointer.js
 function getCartesian(grid, axis) {
   var opt = {};
   opt[axis.dim + "AxisIndex"] = axis.index;
@@ -156419,7 +156419,7 @@ function getAxisDimIndex(axis) {
 }
 var CartesianAxisPointer, pointerShapeBuilder, CartesianAxisPointer_default;
 var init_CartesianAxisPointer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/CartesianAxisPointer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/CartesianAxisPointer.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BaseAxisPointer();
@@ -156517,10 +156517,10 @@ var init_CartesianAxisPointer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerModel.js
 var AxisPointerModel, AxisPointerModel_default;
 var init_AxisPointerModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -156595,7 +156595,7 @@ var init_AxisPointerModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/globalListener.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/globalListener.js
 function register(key, api3, handler) {
   if (env_default.node) {
     return;
@@ -156675,7 +156675,7 @@ function unregister(key, api3) {
 }
 var inner12, each8;
 var init_globalListener = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/globalListener.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/globalListener.js"() {
     init_define_import_meta_env();
     init_util();
     init_env();
@@ -156685,10 +156685,10 @@ var init_globalListener = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerView.js
 var AxisPointerView, AxisPointerView_default;
 var init_AxisPointerView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/AxisPointerView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_globalListener();
@@ -156728,7 +156728,7 @@ var init_AxisPointerView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/findPointFromSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/findPointFromSeries.js
 function findPointFromSeries(finder, ecModel) {
   var point = [];
   var seriesIndex = finder.seriesIndex;
@@ -156777,14 +156777,14 @@ function findPointFromSeries(finder, ecModel) {
   };
 }
 var init_findPointFromSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/findPointFromSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/findPointFromSeries.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/axisTrigger.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/axisTrigger.js
 function axisTrigger(payload, ecModel, api3) {
   var currTrigger = payload.currTrigger;
   var point = [payload.x, payload.y];
@@ -157071,7 +157071,7 @@ function illegalPoint(point) {
 }
 var inner13;
 var init_axisTrigger = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/axisTrigger.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/axisTrigger.js"() {
     init_define_import_meta_env();
     init_model();
     init_modelHelper();
@@ -157081,7 +157081,7 @@ var init_axisTrigger = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/install.js
 function install27(registers) {
   AxisView_default.registerAxisPointerClass("CartesianAxisPointer", CartesianAxisPointer_default);
   registers.registerComponentModel(AxisPointerModel_default);
@@ -157105,7 +157105,7 @@ function install27(registers) {
   }, axisTrigger);
 }
 var init_install25 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/install.js"() {
     init_define_import_meta_env();
     init_AxisView();
     init_CartesianAxisPointer();
@@ -157117,13 +157117,13 @@ var init_install25 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/install.js
 function install28(registers) {
   use(install4);
   use(install27);
 }
 var init_install26 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/grid/install.js"() {
     init_define_import_meta_env();
     init_installSimple();
     init_install25();
@@ -157131,7 +157131,7 @@ var init_install26 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/PolarAxisPointer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/PolarAxisPointer.js
 function getLabelPosition(value2, axisModel, axisPointerModel, polar, labelMargin) {
   var axis = axisModel.axis;
   var coord = axis.dataToCoord(value2);
@@ -157166,7 +157166,7 @@ function getLabelPosition(value2, axisModel, axisPointerModel, polar, labelMargi
 }
 var PolarAxisPointer, pointerShapeBuilder2, PolarAxisPointer_default;
 var init_PolarAxisPointer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/PolarAxisPointer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/PolarAxisPointer.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BaseAxisPointer();
@@ -157241,10 +157241,10 @@ var init_PolarAxisPointer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/PolarModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/PolarModel.js
 var PolarModel, PolarModel_default;
 var init_PolarModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/PolarModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/PolarModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -157280,10 +157280,10 @@ var init_PolarModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AxisModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AxisModel.js
 var PolarAxisModel, AngleAxisModel, RadiusAxisModel;
 var init_AxisModel3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AxisModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AxisModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -157328,10 +157328,10 @@ var init_AxisModel3 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/RadiusAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/RadiusAxis.js
 var RadiusAxis, RadiusAxis_default;
 var init_RadiusAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/RadiusAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/RadiusAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -157352,10 +157352,10 @@ var init_RadiusAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AngleAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AngleAxis.js
 var inner14, AngleAxis, AngleAxis_default;
 var init_AngleAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AngleAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/AngleAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_text();
@@ -157407,7 +157407,7 @@ var init_AngleAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/Polar.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/Polar.js
 function getCoordSys3(finder) {
   var seriesModel = finder.seriesModel;
   var polarModel = finder.polarModel;
@@ -157415,7 +157415,7 @@ function getCoordSys3(finder) {
 }
 var polarDimensions, Polar, Polar_default;
 var init_Polar = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/Polar.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/Polar.js"() {
     init_define_import_meta_env();
     init_RadiusAxis();
     init_AngleAxis();
@@ -157547,7 +157547,7 @@ var init_Polar = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/polarCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/polarCreator.js
 function resizePolar(polar, polarModel, api3) {
   var center3 = polarModel.get("center");
   var width = api3.getWidth();
@@ -157611,7 +157611,7 @@ function setAxis(axis, axisModel) {
 }
 var polarCreator, polarCreator_default;
 var init_polarCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/polarCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/polar/polarCreator.js"() {
     init_define_import_meta_env();
     init_util();
     init_Polar();
@@ -157654,7 +157654,7 @@ var init_polarCreator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AngleAxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AngleAxisView.js
 function getAxisLineShape(polar, rExtent, angle) {
   rExtent[1] > rExtent[0] && (rExtent = rExtent.slice().reverse());
   var start3 = polar.coordToPoint([rExtent[0], angle]);
@@ -157679,7 +157679,7 @@ function fixAngleOverlap(list) {
 }
 var elementList2, AngleAxisView, angelAxisElementsBuilders, AngleAxisView_default;
 var init_AngleAxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AngleAxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/AngleAxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -157935,7 +157935,7 @@ var init_AngleAxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/RadiusAxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/RadiusAxisView.js
 function layoutAxis(polar, radiusAxisModel, axisAngle) {
   return {
     position: [polar.cx, polar.cy],
@@ -157950,7 +157950,7 @@ function layoutAxis(polar, radiusAxisModel, axisAngle) {
 }
 var axisBuilderAttrs3, selfBuilderAttrs2, RadiusAxisView, axisElementBuilders2, RadiusAxisView_default;
 var init_RadiusAxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/RadiusAxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/RadiusAxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -158100,7 +158100,7 @@ var init_RadiusAxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barPolar.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barPolar.js
 function getSeriesStackId2(seriesModel) {
   return seriesModel.get("stack") || "__ec_stack_" + seriesModel.seriesIndex;
 }
@@ -158293,7 +158293,7 @@ function calRadialBar(barSeries) {
 }
 var barPolar_default;
 var init_barPolar = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barPolar.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/layout/barPolar.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -158302,7 +158302,7 @@ var init_barPolar = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/polar/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/polar/install.js
 function install29(registers) {
   use(install27);
   AxisView_default.registerAxisPointerClass("PolarAxisPointer", PolarAxisPointer_default);
@@ -158317,7 +158317,7 @@ function install29(registers) {
 }
 var angleAxisExtraOption, radiusAxisExtraOption, PolarView;
 var init_install27 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/polar/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/polar/install.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_extension();
@@ -158358,7 +158358,7 @@ var init_install27 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleAxisHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleAxisHelper.js
 function layout3(axisModel, opt) {
   opt = opt || {};
   var single = axisModel.coordinateSystem;
@@ -158404,16 +158404,16 @@ function layout3(axisModel, opt) {
   return layout5;
 }
 var init_singleAxisHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleAxisHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleAxisHelper.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/SingleAxisView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/SingleAxisView.js
 var axisBuilderAttrs4, selfBuilderAttrs3, SingleAxisView, axisElementBuilders3, SingleAxisView_default;
 var init_SingleAxisView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/SingleAxisView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axis/SingleAxisView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -158522,10 +158522,10 @@ var init_SingleAxisView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/AxisModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/AxisModel.js
 var SingleAxisModel, AxisModel_default2;
 var init_AxisModel4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/AxisModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/AxisModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -158591,10 +158591,10 @@ var init_AxisModel4 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/SingleAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/SingleAxis.js
 var SingleAxis, SingleAxis_default;
 var init_SingleAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/SingleAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/SingleAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -158620,7 +158620,7 @@ var init_SingleAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/Single.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/Single.js
 function getCoordSys4(finder) {
   var seriesModel = finder.seriesModel;
   var singleModel = finder.singleAxisModel;
@@ -158628,7 +158628,7 @@ function getCoordSys4(finder) {
 }
 var singleDimensions, Single, Single_default;
 var init_Single = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/Single.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/Single.js"() {
     init_define_import_meta_env();
     init_SingleAxis();
     init_axisHelper();
@@ -158765,7 +158765,7 @@ var init_Single = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleCreator.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleCreator.js
 function create4(ecModel, api3) {
   var singles = [];
   ecModel.eachComponent("singleAxis", function(axisModel, idx) {
@@ -158785,7 +158785,7 @@ function create4(ecModel, api3) {
 }
 var singleCreator, singleCreator_default;
 var init_singleCreator = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleCreator.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/single/singleCreator.js"() {
     init_define_import_meta_env();
     init_Single();
     init_model();
@@ -158797,7 +158797,7 @@ var init_singleCreator = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/SingleAxisPointer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/SingleAxisPointer.js
 function getPointDimIndex(axis) {
   return axis.isHorizontal() ? 0 : 1;
 }
@@ -158807,7 +158807,7 @@ function getGlobalExtent(coordSys, dimIndex) {
 }
 var XY, WH, SingleAxisPointer, pointerShapeBuilder3, SingleAxisPointer_default;
 var init_SingleAxisPointer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/SingleAxisPointer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/axisPointer/SingleAxisPointer.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BaseAxisPointer();
@@ -158904,7 +158904,7 @@ var init_SingleAxisPointer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/singleAxis/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/singleAxis/install.js
 function install30(registers) {
   use(install27);
   AxisView_default.registerAxisPointerClass("SingleAxisPointer", SingleAxisPointer_default);
@@ -158916,7 +158916,7 @@ function install30(registers) {
 }
 var SingleView;
 var init_install28 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/singleAxis/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/singleAxis/install.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_extension();
@@ -158942,7 +158942,7 @@ var init_install28 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/CalendarModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/CalendarModel.js
 function mergeAndNormalizeLayoutParams(target, raw) {
   var cellSize = target.cellSize;
   var cellSizeArr;
@@ -158967,7 +158967,7 @@ function mergeAndNormalizeLayoutParams(target, raw) {
 }
 var CalendarModel, CalendarModel_default;
 var init_CalendarModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/CalendarModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/CalendarModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -159056,10 +159056,10 @@ var init_CalendarModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/CalendarView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/CalendarView.js
 var CalendarView, CalendarView_default;
 var init_CalendarView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/CalendarView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/CalendarView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -159396,7 +159396,7 @@ var init_CalendarView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/Calendar.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/Calendar.js
 function getCoordSys5(finder) {
   var calendarModel = finder.calendarModel;
   var seriesModel = finder.seriesModel;
@@ -159405,7 +159405,7 @@ function getCoordSys5(finder) {
 }
 var PROXIMATE_ONE_DAY, Calendar, Calendar_default;
 var init_Calendar = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/Calendar.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/coord/calendar/Calendar.js"() {
     init_define_import_meta_env();
     init_util();
     init_layout();
@@ -159664,14 +159664,14 @@ var init_Calendar = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/install.js
 function install31(registers) {
   registers.registerComponentModel(CalendarModel_default);
   registers.registerComponentView(CalendarView_default);
   registers.registerCoordinateSystem("calendar", Calendar_default);
 }
 var init_install29 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/calendar/install.js"() {
     init_define_import_meta_env();
     init_CalendarModel();
     init_CalendarView();
@@ -159679,7 +159679,7 @@ var init_install29 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicModel.js
 function setKeyInfoToNewElOption(resultItem, newElOption) {
   var existElOption = resultItem.existing;
   newElOption.id = resultItem.keyInfo.id;
@@ -159768,7 +159768,7 @@ function setLayoutInfoToExist(existItem, newElOption) {
 }
 var TRANSITION_PROPS_TO_COPY, ROOT_TRANSITION_PROPS_TO_COPY, GraphicComponentModel;
 var init_GraphicModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -159849,7 +159849,7 @@ var init_GraphicModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicView.js
 function newEl(graphicType) {
   if (false) {
     assert(graphicType, "graphic type MUST be set");
@@ -159933,7 +159933,7 @@ function setEventData(el, graphicModel, elOption) {
 }
 var nonShapeGraphicElements, inner15, GraphicComponentView;
 var init_GraphicView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/GraphicView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -160164,7 +160164,7 @@ var init_GraphicView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/install.js
 function install32(registers) {
   registers.registerComponentModel(GraphicComponentModel);
   registers.registerComponentView(GraphicComponentView);
@@ -160186,7 +160186,7 @@ function install32(registers) {
   });
 }
 var init_install30 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/graphic/install.js"() {
     init_define_import_meta_env();
     init_util();
     init_GraphicModel();
@@ -160194,7 +160194,7 @@ var init_install30 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/helper.js
 function isCoordSupported(seriesModel) {
   var coordType = seriesModel.get("coordinateSystem");
   return indexOf(SERIES_COORDS, coordType) >= 0;
@@ -160281,7 +160281,7 @@ function collectReferCoordSysModelInfo(dataZoomModel) {
 }
 var DATA_ZOOM_AXIS_DIMENSIONS, SERIES_COORDS;
 var init_helper7 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/helper.js"() {
     init_define_import_meta_env();
     init_util();
     DATA_ZOOM_AXIS_DIMENSIONS = ["x", "y", "radius", "angle", "single"];
@@ -160289,7 +160289,7 @@ var init_helper7 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomModel.js
 function retrieveRawOption(option) {
   var ret = {};
   each(["start", "end", "startValue", "endValue", "throttle"], function(name) {
@@ -160299,7 +160299,7 @@ function retrieveRawOption(option) {
 }
 var DataZoomAxisInfo, DataZoomModel, DataZoomModel_default;
 var init_DataZoomModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -160590,10 +160590,10 @@ var init_DataZoomModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomModel.js
 var SelectDataZoomModel, SelectZoomModel_default;
 var init_SelectZoomModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_DataZoomModel();
@@ -160612,10 +160612,10 @@ var init_SelectZoomModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomView.js
 var DataZoomView, DataZoomView_default;
 var init_DataZoomView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/DataZoomView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component2();
@@ -160639,10 +160639,10 @@ var init_DataZoomView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomView.js
 var SelectDataZoomView, SelectZoomView_default;
 var init_SelectZoomView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SelectZoomView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_DataZoomView();
@@ -160661,7 +160661,7 @@ var init_SelectZoomView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/AxisProxy.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/AxisProxy.js
 function calculateDataExtent(axisProxy, axisDim, seriesModels) {
   var dataExtent = [Infinity, -Infinity];
   each9(seriesModels, function(seriesModel) {
@@ -160673,7 +160673,7 @@ function calculateDataExtent(axisProxy, axisDim, seriesModels) {
 }
 var each9, asc2, AxisProxy, AxisProxy_default;
 var init_AxisProxy = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/AxisProxy.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/AxisProxy.js"() {
     init_define_import_meta_env();
     init_util();
     init_number();
@@ -160874,10 +160874,10 @@ var init_AxisProxy = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomProcessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomProcessor.js
 var dataZoomProcessor, dataZoomProcessor_default;
 var init_dataZoomProcessor = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomProcessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomProcessor.js"() {
     init_define_import_meta_env();
     init_util();
     init_helper7();
@@ -160944,7 +160944,7 @@ var init_dataZoomProcessor = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomAction.js
 function installDataZoomAction(registers) {
   registers.registerAction("dataZoom", function(payload, ecModel) {
     var effectedModels = findEffectedDataZooms(ecModel, payload);
@@ -160959,14 +160959,14 @@ function installDataZoomAction(registers) {
   });
 }
 var init_dataZoomAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/dataZoomAction.js"() {
     init_define_import_meta_env();
     init_helper7();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installCommon.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installCommon.js
 function installCommon(registers) {
   if (installed) {
     return;
@@ -160980,7 +160980,7 @@ function installCommon(registers) {
 }
 var installed;
 var init_installCommon = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installCommon.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installCommon.js"() {
     init_define_import_meta_env();
     init_dataZoomProcessor();
     init_dataZoomAction();
@@ -160988,14 +160988,14 @@ var init_installCommon = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSelect.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSelect.js
 function install33(registers) {
   registers.registerComponentModel(SelectZoomModel_default);
   registers.registerComponentView(SelectZoomView_default);
   installCommon(registers);
 }
 var init_installDataZoomSelect = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSelect.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSelect.js"() {
     init_define_import_meta_env();
     init_SelectZoomModel();
     init_SelectZoomView();
@@ -161003,7 +161003,7 @@ var init_installDataZoomSelect = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/featureManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/featureManager.js
 function registerFeature(name, ctor) {
   features[name] = ctor;
 }
@@ -161012,7 +161012,7 @@ function getFeature(name) {
 }
 var ToolboxFeature, features;
 var init_featureManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/featureManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/featureManager.js"() {
     init_define_import_meta_env();
     ToolboxFeature = /** @class */
     /* @__PURE__ */ (function() {
@@ -161024,10 +161024,10 @@ var init_featureManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxModel.js
 var ToolboxModel, ToolboxModel_default;
 var init_ToolboxModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -161098,7 +161098,7 @@ var init_ToolboxModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/listComponent.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/listComponent.js
 function layout4(group, componentModel, api3) {
   var boxLayoutParams = componentModel.getBoxLayoutParams();
   var padding = componentModel.get("padding");
@@ -161129,7 +161129,7 @@ function makeBackground(rect, componentModel) {
   return rect;
 }
 var init_listComponent = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/listComponent.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/listComponent.js"() {
     init_define_import_meta_env();
     init_layout();
     init_format();
@@ -161137,13 +161137,13 @@ var init_listComponent = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxView.js
 function isUserFeatureName(featureName) {
   return featureName.indexOf("my") === 0;
 }
 var ToolboxView, ToolboxView_default;
 var init_ToolboxView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/ToolboxView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -161370,10 +161370,10 @@ var init_ToolboxView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/SaveAsImage.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/SaveAsImage.js
 var SaveAsImage, SaveAsImage_default;
 var init_SaveAsImage = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/SaveAsImage.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/SaveAsImage.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_env();
@@ -161468,10 +161468,10 @@ var init_SaveAsImage = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/MagicType.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/MagicType.js
 var INNER_STACK_KEYWORD, radioTypes, MagicType, seriesOptGenreator, MagicType_default;
 var init_MagicType = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/MagicType.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/MagicType.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_echarts();
@@ -161633,7 +161633,7 @@ var init_MagicType = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataView.js
 function groupSeries(ecModel) {
   var seriesGroupByCategoryAxis = {};
   var otherSeries = [];
@@ -161836,7 +161836,7 @@ function tryMergeDataOption(newData, originalData) {
 }
 var BLOCK_SPLITER, ITEM_SPLITER, itemSplitRegex, DataView2, DataView_default;
 var init_DataView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_echarts();
@@ -162003,7 +162003,7 @@ var init_DataView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/history.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/history.js
 function push(ecModel, newSnapshot) {
   var storedSnapshots = getStoreSnapshots(ecModel);
   each10(newSnapshot, function(batchItem, dataZoomId) {
@@ -162063,7 +162063,7 @@ function getStoreSnapshots(ecModel) {
 }
 var each10, inner16;
 var init_history = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/history.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/history.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -162072,10 +162072,10 @@ var init_history = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Restore.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Restore.js
 var RestoreOption, Restore_default;
 var init_Restore = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Restore.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Restore.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_echarts();
@@ -162116,7 +162116,7 @@ var init_Restore = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushTargetManager.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushTargetManager.js
 function formatMinMax(minMax) {
   minMax[0] > minMax[1] && minMax.reverse();
   return minMax;
@@ -162158,7 +162158,7 @@ function getSize2(xyMinMax) {
 }
 var INCLUDE_FINDER_MAIN_TYPES, BrushTargetManager, targetInfoBuilders, targetInfoMatchers, panelRectBuilders, coordConvert, diffProcessor, BrushTargetManager_default;
 var init_BrushTargetManager = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushTargetManager.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/helper/BrushTargetManager.js"() {
     init_define_import_meta_env();
     init_util();
     init_graphic();
@@ -162388,7 +162388,7 @@ var init_BrushTargetManager = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataZoom.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataZoom.js
 function makeAxisFinder(dzFeatureModel) {
   var setting = {
     xAxisIndex: dzFeatureModel.get("xAxisIndex", true),
@@ -162427,7 +162427,7 @@ function updateZoomBtnStatus(featureModel, ecModel, view2, payload, api3) {
 }
 var each11, DATA_ZOOM_ID_BASE, DataZoomFeature, handlers2, DataZoom_default;
 var init_DataZoom = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataZoom.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/DataZoom.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -162597,7 +162597,7 @@ var init_DataZoom = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/install.js
 function install34(registers) {
   registers.registerComponentModel(ToolboxModel_default);
   registers.registerComponentView(ToolboxView_default);
@@ -162609,7 +162609,7 @@ function install34(registers) {
   use(install33);
 }
 var init_install31 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_installDataZoomSelect();
@@ -162624,10 +162624,10 @@ var init_install31 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipModel.js
 var TooltipModel, TooltipModel_default;
 var init_TooltipModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -162714,7 +162714,7 @@ var init_TooltipModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/helper.js
 function shouldTooltipConfine(tooltipModel) {
   var confineOption = tooltipModel.get("confine");
   return confineOption != null ? !!confineOption : tooltipModel.get("renderMode") === "richText";
@@ -162745,7 +162745,7 @@ function getComputedStyle2(el, style2) {
 }
 var TRANSFORM_VENDOR, TRANSITION_VENDOR;
 var init_helper8 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/helper.js"() {
     init_define_import_meta_env();
     init_format();
     init_env();
@@ -162754,7 +162754,7 @@ var init_helper8 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipHTMLContent.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipHTMLContent.js
 function mirrorPos(pos) {
   pos = pos === "left" ? "right" : pos === "right" ? "left" : pos === "top" ? "bottom" : "top";
   return pos;
@@ -162875,7 +162875,7 @@ function makeStyleCoord(out2, zr, container, zrX, zrY) {
 }
 var CSS_TRANSITION_VENDOR, CSS_TRANSFORM_VENDOR, gCssText, TooltipHTMLContent, TooltipHTMLContent_default;
 var init_TooltipHTMLContent = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipHTMLContent.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipHTMLContent.js"() {
     init_define_import_meta_env();
     init_util();
     init_event();
@@ -163057,7 +163057,7 @@ var init_TooltipHTMLContent = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipRichContent.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipRichContent.js
 function mathMaxWith0(val) {
   return Math.max(0, val);
 }
@@ -163080,7 +163080,7 @@ function makeStyleCoord2(out2, zr, zrX, zrY) {
 }
 var TooltipRichContent, TooltipRichContent_default;
 var init_TooltipRichContent = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipRichContent.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipRichContent.js"() {
     init_define_import_meta_env();
     init_util();
     init_Text();
@@ -163214,7 +163214,7 @@ var init_TooltipRichContent = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipView.js
 function buildTooltipModel(modelCascade, globalTooltipModel, defaultTooltipOption) {
   var ecModel = globalTooltipModel.ecModel;
   var resultModel;
@@ -163343,7 +163343,7 @@ function findComponentReference(payload, ecModel, api3) {
 }
 var proxyRect, TooltipView, TooltipView_default;
 var init_TooltipView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/TooltipView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -163909,7 +163909,7 @@ var init_TooltipView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/install.js
 function install35(registers) {
   use(install27);
   registers.registerComponentModel(TooltipModel_default);
@@ -163926,7 +163926,7 @@ function install35(registers) {
   }, noop2);
 }
 var init_install32 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/tooltip/install.js"() {
     init_define_import_meta_env();
     init_install25();
     init_extension();
@@ -163936,7 +163936,7 @@ var init_install32 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/preprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/preprocessor.js
 function brushPreprocessor(option, isNew) {
   var brushComponents = normalizeToArray(option ? option.brush : []);
   if (!brushComponents.length) {
@@ -163980,7 +163980,7 @@ function removeDuplicate(arr) {
 }
 var DEFAULT_TOOLBOX_BTNS;
 var init_preprocessor2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/preprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/preprocessor.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -163988,7 +163988,7 @@ var init_preprocessor2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualSolution.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualSolution.js
 function hasKeys(obj) {
   if (obj) {
     for (var name_1 in obj) {
@@ -164115,7 +164115,7 @@ function incrementalApplyVisual(stateList, visualMappings, getValueState, dim) {
 }
 var each12;
 var init_visualSolution = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualSolution.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualSolution.js"() {
     init_define_import_meta_env();
     init_util();
     init_VisualMapping();
@@ -164124,7 +164124,7 @@ var init_visualSolution = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/selector.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/selector.js
 function makeBrushCommonSelectorForSeries(area) {
   var brushType = area.brushType;
   var selectors = {
@@ -164163,7 +164163,7 @@ function inLineRange(p, range2) {
 }
 var selector2;
 var init_selector = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/selector.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/selector.js"() {
     init_define_import_meta_env();
     init_polygon();
     init_BoundingRect();
@@ -164202,7 +164202,7 @@ var init_selector = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/visualEncoding.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/visualEncoding.js
 function layoutCovers(ecModel) {
   ecModel.eachComponent({
     mainType: "brush"
@@ -164356,7 +164356,7 @@ function getBoundingRectFromMinMax(minMax) {
 }
 var STATE_LIST, DISPATCH_METHOD, DISPATCH_FLAG, boundingRectBuilders;
 var init_visualEncoding = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/visualEncoding.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/visualEncoding.js"() {
     init_define_import_meta_env();
     init_util();
     init_BoundingRect();
@@ -164388,10 +164388,10 @@ var init_visualEncoding = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushView.js
 var BrushView, BrushView_default;
 var init_BrushView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -164455,7 +164455,7 @@ var init_BrushView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushModel.js
 function generateBrushOption(option, brushOption) {
   return merge({
     brushType: option.brushType,
@@ -164468,7 +164468,7 @@ function generateBrushOption(option, brushOption) {
 }
 var DEFAULT_OUT_OF_BRUSH_COLOR, BrushModel, BrushModel_default;
 var init_BrushModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/BrushModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -164538,10 +164538,10 @@ var init_BrushModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Brush.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Brush.js
 var ICON_TYPES, BrushFeature, Brush_default;
 var init_Brush = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Brush.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/toolbox/feature/Brush.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -164637,7 +164637,7 @@ var init_Brush = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/install.js
 function install36(registers) {
   registers.registerComponentView(BrushView_default);
   registers.registerComponentModel(BrushModel_default);
@@ -164668,7 +164668,7 @@ function install36(registers) {
   registerFeature("brush", Brush_default);
 }
 var init_install33 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/brush/install.js"() {
     init_define_import_meta_env();
     init_preprocessor2();
     init_BrushView();
@@ -164680,14 +164680,14 @@ var init_install33 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/title/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/title/install.js
 function install37(registers) {
   registers.registerComponentModel(TitleModel);
   registers.registerComponentView(TitleView);
 }
 var TitleModel, TitleView;
 var init_install34 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/title/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/title/install.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -164863,10 +164863,10 @@ var init_install34 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineModel.js
 var TimelineModel, TimelineModel_default;
 var init_TimelineModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -164989,10 +164989,10 @@ var init_TimelineModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineModel.js
 var SliderTimelineModel, SliderTimelineModel_default;
 var init_SliderTimelineModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_TimelineModel();
@@ -165111,10 +165111,10 @@ var init_SliderTimelineModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineView.js
 var TimelineView, TimelineView_default;
 var init_TimelineView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component2();
@@ -165133,10 +165133,10 @@ var init_TimelineView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineAxis.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineAxis.js
 var TimelineAxis, TimelineAxis_default;
 var init_TimelineAxis = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineAxis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/TimelineAxis.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Axis();
@@ -165160,7 +165160,7 @@ var init_TimelineAxis = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineView.js
 function createScaleByModel2(model, axisType) {
   axisType = axisType || model.get("type");
   if (axisType) {
@@ -165263,7 +165263,7 @@ function pointerMoveTo(pointer2, progressLine, dataIndex, axis, timelineModel, n
 }
 var PI9, labelDataIndexStore, SliderTimelineView, SliderTimelineView_default;
 var init_SliderTimelineView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/SliderTimelineView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_BoundingRect();
@@ -165736,7 +165736,7 @@ var init_SliderTimelineView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/timelineAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/timelineAction.js
 function installTimelineAction(registers) {
   registers.registerAction({
     type: "timelineChange",
@@ -165774,13 +165774,13 @@ function installTimelineAction(registers) {
   });
 }
 var init_timelineAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/timelineAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/timelineAction.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/preprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/preprocessor.js
 function timelinePreprocessor(option) {
   var timelineOpt = option && option.timeline;
   if (!isArray(timelineOpt)) {
@@ -165847,13 +165847,13 @@ function has(obj, attr) {
   return obj.hasOwnProperty(attr);
 }
 var init_preprocessor3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/preprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/preprocessor.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/install.js
 function install38(registers) {
   registers.registerComponentModel(SliderTimelineModel_default);
   registers.registerComponentView(SliderTimelineView_default);
@@ -165864,7 +165864,7 @@ function install38(registers) {
   registers.registerPreprocessor(timelinePreprocessor);
 }
 var init_install35 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/timeline/install.js"() {
     init_define_import_meta_env();
     init_SliderTimelineModel();
     init_SliderTimelineView();
@@ -165873,7 +165873,7 @@ var init_install35 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/checkMarkerInSeries.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/checkMarkerInSeries.js
 function checkMarkerInSeries(seriesOpts, markerType) {
   if (!seriesOpts) {
     return false;
@@ -165887,19 +165887,19 @@ function checkMarkerInSeries(seriesOpts, markerType) {
   return false;
 }
 var init_checkMarkerInSeries = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/checkMarkerInSeries.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/checkMarkerInSeries.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerModel.js
 function fillLabel(opt) {
   defaultEmphasis(opt, "label", ["show"]);
 }
 var inner17, MarkerModel, MarkerModel_default;
 var init_MarkerModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -166017,10 +166017,10 @@ var init_MarkerModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointModel.js
 var MarkPointModel, MarkPointModel_default;
 var init_MarkPointModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_MarkerModel();
@@ -166065,7 +166065,7 @@ var init_MarkPointModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/markerHelper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/markerHelper.js
 function hasXOrY(item) {
   return !(isNaN(parseFloat(item.x)) && isNaN(parseFloat(item.y)));
 }
@@ -166176,7 +166176,7 @@ function numCalculate(data, valueDataDim, type) {
 }
 var markerTypeCalculator;
 var init_markerHelper = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/markerHelper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/markerHelper.js"() {
     init_define_import_meta_env();
     init_number();
     init_dataStackHelper();
@@ -166191,10 +166191,10 @@ var init_markerHelper = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerView.js
 var inner18, MarkerView, MarkerView_default;
 var init_MarkerView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkerView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component2();
@@ -166252,7 +166252,7 @@ var init_MarkerView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointView.js
 function updateMarkerLayout(mpData, seriesModel, api3) {
   var coordSys = seriesModel.coordinateSystem;
   mpData.each(function(idx) {
@@ -166306,7 +166306,7 @@ function createData(coordSys, seriesModel, mpModel) {
 }
 var MarkPointView, MarkPointView_default;
 var init_MarkPointView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkPointView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SymbolDraw();
@@ -166398,7 +166398,7 @@ var init_MarkPointView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkPoint.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkPoint.js
 function install39(registers) {
   registers.registerComponentModel(MarkPointModel_default);
   registers.registerComponentView(MarkPointView_default);
@@ -166409,7 +166409,7 @@ function install39(registers) {
   });
 }
 var init_installMarkPoint = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkPoint.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkPoint.js"() {
     init_define_import_meta_env();
     init_checkMarkerInSeries();
     init_MarkPointModel();
@@ -166417,10 +166417,10 @@ var init_installMarkPoint = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineModel.js
 var MarkLineModel, MarkLineModel_default;
 var init_MarkLineModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_MarkerModel();
@@ -166471,7 +166471,7 @@ var init_MarkLineModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineView.js
 function isInfinity(val) {
   return !isNaN(val) && !isFinite(val);
 }
@@ -166569,7 +166569,7 @@ function createList2(coordSys, seriesModel, mlModel) {
 }
 var inner19, markLineTransform, MarkLineView, MarkLineView_default;
 var init_MarkLineView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkLineView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_SeriesData();
@@ -166753,7 +166753,7 @@ var init_MarkLineView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkLine.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkLine.js
 function install40(registers) {
   registers.registerComponentModel(MarkLineModel_default);
   registers.registerComponentView(MarkLineView_default);
@@ -166764,7 +166764,7 @@ function install40(registers) {
   });
 }
 var init_installMarkLine = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkLine.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkLine.js"() {
     init_define_import_meta_env();
     init_checkMarkerInSeries();
     init_MarkLineModel();
@@ -166772,10 +166772,10 @@ var init_installMarkLine = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaModel.js
 var MarkAreaModel, MarkAreaModel_default;
 var init_MarkAreaModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_MarkerModel();
@@ -166823,7 +166823,7 @@ var init_MarkAreaModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaView.js
 function isInfinity2(val) {
   return !isNaN(val) && !isFinite(val);
 }
@@ -166949,7 +166949,7 @@ function createList3(coordSys, seriesModel, maModel) {
 }
 var inner20, markAreaTransform, dimPermutations, MarkAreaView, MarkAreaView_default;
 var init_MarkAreaView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/MarkAreaView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_color();
@@ -167119,7 +167119,7 @@ var init_MarkAreaView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkArea.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkArea.js
 function install41(registers) {
   registers.registerComponentModel(MarkAreaModel_default);
   registers.registerComponentView(MarkAreaView_default);
@@ -167130,7 +167130,7 @@ function install41(registers) {
   });
 }
 var init_installMarkArea = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkArea.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/marker/installMarkArea.js"() {
     init_define_import_meta_env();
     init_checkMarkerInSeries();
     init_MarkAreaModel();
@@ -167138,10 +167138,10 @@ var init_installMarkArea = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendModel.js
 var getDefaultSelectorOptions, LegendModel, LegendModel_default;
 var init_LegendModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -167403,7 +167403,7 @@ var init_LegendModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendView.js
 function getLegendStyle(iconType, legendItemModel, lineVisualStyle, itemVisualStyle, drawType, isSelected, api3) {
   function handleCommonProps(style2, visualStyle) {
     if (style2.lineWidth === "auto") {
@@ -167501,7 +167501,7 @@ function dispatchDownplayAction(seriesName, dataName, api3, excludeSeriesId) {
 }
 var curry2, each13, Group3, LegendView, LegendView_default;
 var init_LegendView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/LegendView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -167827,7 +167827,7 @@ var init_LegendView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendFilter.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendFilter.js
 function legendFilter(ecModel) {
   var legendModels = ecModel.findComponents({
     mainType: "legend"
@@ -167844,12 +167844,12 @@ function legendFilter(ecModel) {
   }
 }
 var init_legendFilter = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendFilter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendFilter.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendAction.js
 function legendSelectActionHandler(methodName, payload, ecModel) {
   var isAllSelect = methodName === "allSelect" || methodName === "inverseSelect";
   var selectedMap = {};
@@ -167906,13 +167906,13 @@ function installLegendAction(registers) {
   registers.registerAction("legendUnSelect", "legendunselected", curry(legendSelectActionHandler, "unSelect"));
 }
 var init_legendAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/legendAction.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendPlain.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendPlain.js
 function install42(registers) {
   registers.registerComponentModel(LegendModel_default);
   registers.registerComponentView(LegendView_default);
@@ -167923,7 +167923,7 @@ function install42(registers) {
   installLegendAction(registers);
 }
 var init_installLegendPlain = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendPlain.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendPlain.js"() {
     init_define_import_meta_env();
     init_LegendModel();
     init_LegendView();
@@ -167932,7 +167932,7 @@ var init_installLegendPlain = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendModel.js
 function mergeAndNormalizeLayoutParams2(legendModel, target, raw) {
   var orient = legendModel.getOrient();
   var ignoreSize = [1, 1];
@@ -167944,7 +167944,7 @@ function mergeAndNormalizeLayoutParams2(legendModel, target, raw) {
 }
 var ScrollableLegendModel, ScrollableLegendModel_default;
 var init_ScrollableLegendModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_LegendModel();
@@ -167995,10 +167995,10 @@ var init_ScrollableLegendModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendView.js
 var Group4, WH2, XY2, ScrollableLegendView, ScrollableLegendView_default;
 var init_ScrollableLegendView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/ScrollableLegendView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -168308,7 +168308,7 @@ var init_ScrollableLegendView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/scrollableLegendAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/scrollableLegendAction.js
 function installScrollableLegendAction(registers) {
   registers.registerAction("legendScroll", "legendscroll", function(payload, ecModel) {
     var scrollDataIndex = payload.scrollDataIndex;
@@ -168322,12 +168322,12 @@ function installScrollableLegendAction(registers) {
   });
 }
 var init_scrollableLegendAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/scrollableLegendAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/scrollableLegendAction.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendScroll.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendScroll.js
 function install43(registers) {
   use(install42);
   registers.registerComponentModel(ScrollableLegendModel_default);
@@ -168335,7 +168335,7 @@ function install43(registers) {
   installScrollableLegendAction(registers);
 }
 var init_installLegendScroll = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendScroll.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/installLegendScroll.js"() {
     init_define_import_meta_env();
     init_extension();
     init_installLegendPlain();
@@ -168345,13 +168345,13 @@ var init_installLegendScroll = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/install.js
 function install44(registers) {
   use(install42);
   use(install43);
 }
 var init_install36 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/legend/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_installLegendPlain();
@@ -168359,10 +168359,10 @@ var init_install36 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomModel.js
 var InsideZoomModel, InsideZoomModel_default;
 var init_InsideZoomModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_DataZoomModel();
@@ -168390,7 +168390,7 @@ var init_InsideZoomModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/roams.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/roams.js
 function setViewInfoToCoordSysRecord(api3, dataZoomModel, getRange) {
   inner21(api3).coordSysRecordMap.each(function(coordSysRecord) {
     var dzInfo = coordSysRecord.dataZoomInfoMap.get(dataZoomModel.uid);
@@ -168546,7 +168546,7 @@ function installDataZoomRoamProcessor(registers) {
 }
 var inner21;
 var init_roams = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/roams.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/roams.js"() {
     init_define_import_meta_env();
     init_RoamController();
     init_throttle();
@@ -168557,7 +168557,7 @@ var init_roams = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomView.js
 function makeMover(getPercentDelta) {
   return function(coordSysInfo, coordSysMainType, controller, e2) {
     var lastRange = this.range;
@@ -168576,7 +168576,7 @@ function makeMover(getPercentDelta) {
 }
 var InsideZoomView, getRangeHandlers, getDirectionInfo, InsideZoomView_default;
 var init_InsideZoomView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/InsideZoomView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_DataZoomView();
@@ -168707,7 +168707,7 @@ var init_InsideZoomView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomInside.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomInside.js
 function install45(registers) {
   installCommon(registers);
   registers.registerComponentModel(InsideZoomModel_default);
@@ -168715,7 +168715,7 @@ function install45(registers) {
   installDataZoomRoamProcessor(registers);
 }
 var init_installDataZoomInside = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomInside.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomInside.js"() {
     init_define_import_meta_env();
     init_InsideZoomModel();
     init_InsideZoomView();
@@ -168724,10 +168724,10 @@ var init_installDataZoomInside = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomModel.js
 var SliderZoomModel, SliderZoomModel_default;
 var init_SliderZoomModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_DataZoomModel();
@@ -168819,7 +168819,7 @@ var init_SliderZoomModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomView.js
 function getOtherDim(thisDim) {
   var map3 = {
     x: "y",
@@ -168834,7 +168834,7 @@ function getCursor(orient) {
 }
 var Rect3, DEFAULT_LOCATION_EDGE_GAP, DEFAULT_FRAME_BORDER_WIDTH, DEFAULT_FILLER_SIZE, DEFAULT_MOVE_HANDLE_SIZE, HORIZONTAL, VERTICAL, LABEL_GAP, SHOW_DATA_SHADOW_SERIES_TYPE, REALTIME_ANIMATION_CONFIG, SliderZoomView, SliderZoomView_default;
 var init_SliderZoomView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/SliderZoomView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -169535,14 +169535,14 @@ var init_SliderZoomView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSlider.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSlider.js
 function install46(registers) {
   registers.registerComponentModel(SliderZoomModel_default);
   registers.registerComponentView(SliderZoomView_default);
   installCommon(registers);
 }
 var init_installDataZoomSlider = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSlider.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/installDataZoomSlider.js"() {
     init_define_import_meta_env();
     init_SliderZoomModel();
     init_SliderZoomView();
@@ -169550,13 +169550,13 @@ var init_installDataZoomSlider = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/install.js
 function install47(registers) {
   use(install45);
   use(install46);
 }
 var init_install37 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataZoom/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_installDataZoomInside();
@@ -169564,10 +169564,10 @@ var init_install37 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualDefault.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualDefault.js
 var visualDefault, defaultOption2, visualDefault_default;
 var init_visualDefault = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualDefault.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/visualDefault.js"() {
     init_define_import_meta_env();
     init_util();
     visualDefault = {
@@ -169617,10 +169617,10 @@ var init_visualDefault = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapModel.js
 var mapVisual2, eachVisual, isArray2, each14, asc3, linearMap2, VisualMapModel, VisualMapModel_default;
 var init_VisualMapModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -169888,7 +169888,7 @@ var init_VisualMapModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousModel.js
 function getColorStopValues(visualMapModel, valueState, dataExtent) {
   if (dataExtent[0] === dataExtent[1]) {
     return dataExtent.slice();
@@ -169906,7 +169906,7 @@ function getColorStopValues(visualMapModel, valueState, dataExtent) {
 }
 var DEFAULT_BAR_BOUND, ContinuousModel, ContinuousModel_default;
 var init_ContinuousModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -170068,10 +170068,10 @@ var init_ContinuousModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapView.js
 var VisualMapView, VisualMapView_default;
 var init_VisualMapView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/VisualMapView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -170172,7 +170172,7 @@ var init_VisualMapView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/helper.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/helper.js
 function getItemAlign(visualMapModel, api3, itemSize) {
   var modelOption = visualMapModel.option;
   var itemAlign = modelOption.align;
@@ -170207,7 +170207,7 @@ function makeHighDownBatch(batch, visualMapModel) {
 }
 var paramsSet;
 var init_helper9 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/helper.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/helper.js"() {
     init_define_import_meta_env();
     init_util();
     init_layout();
@@ -170215,7 +170215,7 @@ var init_helper9 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousView.js
 function createPolygon(points4, cursor, onDrift, onDragEnd) {
   return new Polygon_default({
     shape: {
@@ -170247,7 +170247,7 @@ function getCursor2(orient) {
 }
 var linearMap3, each15, mathMin11, mathMax11, HOVER_LINK_SIZE, HOVER_LINK_OUT, ContinuousView, ContinuousView_default;
 var init_ContinuousView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/ContinuousView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -170815,10 +170815,10 @@ var init_ContinuousView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualMapAction.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualMapAction.js
 var visualMapActionInfo, visualMapActionHander;
 var init_visualMapAction = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualMapAction.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualMapAction.js"() {
     init_define_import_meta_env();
     visualMapActionInfo = {
       type: "selectDataRange",
@@ -170837,7 +170837,7 @@ var init_visualMapAction = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualEncoding.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualEncoding.js
 function getColorVisual(seriesModel, visualMapModel, value2, valueState) {
   var mappings = visualMapModel.targetVisuals[valueState];
   var visualTypes = VisualMapping_default.prepareVisualTypes(mappings);
@@ -170860,7 +170860,7 @@ function getColorVisual(seriesModel, visualMapModel, value2, valueState) {
 }
 var visualMapEncodingHandlers;
 var init_visualEncoding2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualEncoding.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/visualEncoding.js"() {
     init_define_import_meta_env();
     init_util();
     init_visualSolution();
@@ -170907,7 +170907,7 @@ var init_visualEncoding2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/preprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/preprocessor.js
 function visualMapPreprocessor(option) {
   var visualMap = option && option.visualMap;
   if (!isArray(visualMap)) {
@@ -170941,14 +170941,14 @@ function has2(obj, name) {
 }
 var each16;
 var init_preprocessor4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/preprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/preprocessor.js"() {
     init_define_import_meta_env();
     init_util();
     each16 = each;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installCommon.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installCommon.js
 function installCommon2(registers) {
   if (installed2) {
     return;
@@ -170965,7 +170965,7 @@ function installCommon2(registers) {
 }
 var installed2;
 var init_installCommon2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installCommon.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installCommon.js"() {
     init_define_import_meta_env();
     init_visualMapAction();
     init_visualEncoding2();
@@ -170975,14 +170975,14 @@ var init_installCommon2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapContinuous.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapContinuous.js
 function install48(registers) {
   registers.registerComponentModel(ContinuousModel_default);
   registers.registerComponentView(ContinuousView_default);
   installCommon2(registers);
 }
 var init_installVisualMapContinuous = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapContinuous.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapContinuous.js"() {
     init_define_import_meta_env();
     init_ContinuousModel();
     init_ContinuousView();
@@ -170990,7 +170990,7 @@ var init_installVisualMapContinuous = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseModel.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseModel.js
 function normalizeReverse(thisOption, pieceList) {
   var inverse = thisOption.inverse;
   if (thisOption.orient === "vertical" ? !inverse : inverse) {
@@ -170999,7 +170999,7 @@ function normalizeReverse(thisOption, pieceList) {
 }
 var PiecewiseModel, resetMethods, PiecewiseModel_default;
 var init_PiecewiseModel = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseModel.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseModel.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -171327,10 +171327,10 @@ var init_PiecewiseModel = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseView.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseView.js
 var PiecewiseVisualMapView, PiecewiseView_default;
 var init_PiecewiseView = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseView.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/PiecewiseView.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -171504,14 +171504,14 @@ var init_PiecewiseView = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapPiecewise.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapPiecewise.js
 function install49(registers) {
   registers.registerComponentModel(PiecewiseModel_default);
   registers.registerComponentView(PiecewiseView_default);
   installCommon2(registers);
 }
 var init_installVisualMapPiecewise = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapPiecewise.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/installVisualMapPiecewise.js"() {
     init_define_import_meta_env();
     init_PiecewiseModel();
     init_PiecewiseView();
@@ -171519,13 +171519,13 @@ var init_installVisualMapPiecewise = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/install.js
 function install50(registers) {
   use(install48);
   use(install49);
 }
 var init_install38 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/visualMap/install.js"() {
     init_define_import_meta_env();
     init_extension();
     init_installVisualMapContinuous();
@@ -171533,7 +171533,7 @@ var init_install38 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/visual/aria.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/aria.js
 function ariaVisual(ecModel, api3) {
   var ariaModel = ecModel.getModel("aria");
   if (!ariaModel.get("enabled")) {
@@ -171708,7 +171708,7 @@ function ariaVisual(ecModel, api3) {
 }
 var DEFAULT_OPTION, inner22, decalPaletteScope;
 var init_aria = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/visual/aria.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/visual/aria.js"() {
     init_define_import_meta_env();
     init_util();
     init_model();
@@ -171726,7 +171726,7 @@ var init_aria = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/preprocessor.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/preprocessor.js
 function ariaPreprocessor(option) {
   if (!option || !option.aria) {
     return;
@@ -171743,26 +171743,26 @@ function ariaPreprocessor(option) {
   });
 }
 var init_preprocessor5 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/preprocessor.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/preprocessor.js"() {
     init_define_import_meta_env();
     init_util();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/install.js
 function install51(registers) {
   registers.registerPreprocessor(ariaPreprocessor);
   registers.registerVisual(registers.PRIORITY.VISUAL.ARIA, ariaVisual);
 }
 var init_install39 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/aria/install.js"() {
     init_define_import_meta_env();
     init_aria();
     init_preprocessor5();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/util/conditionalExpression.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/conditionalExpression.js
 function parseOption(exprOption, getters) {
   if (exprOption === true || exprOption === false) {
     var cond = new ConstConditionInternal();
@@ -171867,7 +171867,7 @@ function parseConditionalExpression(exprOption, getters) {
 }
 var RELATIONAL_EXPRESSION_OP_ALIAS_MAP, RegExpEvaluator, ConstConditionInternal, AndConditionInternal, OrConditionInternal, NotConditionInternal, RelationalConditionInternal, ConditionalExpressionParsed;
 var init_conditionalExpression = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/util/conditionalExpression.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/util/conditionalExpression.js"() {
     init_define_import_meta_env();
     init_util();
     init_log();
@@ -171989,10 +171989,10 @@ var init_conditionalExpression = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/filterTransform.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/filterTransform.js
 var filterTransform;
 var init_filterTransform = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/filterTransform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/filterTransform.js"() {
     init_define_import_meta_env();
     init_conditionalExpression();
     init_util();
@@ -172046,10 +172046,10 @@ var init_filterTransform = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/sortTransform.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/sortTransform.js
 var sortTransform;
 var init_sortTransform = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/sortTransform.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/sortTransform.js"() {
     init_define_import_meta_env();
     init_types();
     init_log();
@@ -172159,27 +172159,27 @@ var init_sortTransform = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/install.js
 function install52(registers) {
   registers.registerTransform(filterTransform);
   registers.registerTransform(sortTransform);
 }
 var init_install40 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/transform/install.js"() {
     init_define_import_meta_env();
     init_filterTransform();
     init_sortTransform();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataset/install.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataset/install.js
 function install53(registers) {
   registers.registerComponentModel(DatasetModel);
   registers.registerComponentView(DatasetView);
 }
 var DatasetModel, DatasetView;
 var init_install41 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataset/install.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/component/dataset/install.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_Component();
@@ -172229,9 +172229,9 @@ var init_install41 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/components.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/components.js
 var init_components = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/components.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/components.js"() {
     init_define_import_meta_env();
     init_installSimple();
     init_install26();
@@ -172266,7 +172266,7 @@ var init_components = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/components.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/components.js
 var components_exports = {};
 __export(components_exports, {
   AriaComponent: () => install51,
@@ -172301,16 +172301,16 @@ __export(components_exports, {
   VisualMapPiecewiseComponent: () => install49
 });
 var init_components2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/components.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/components.js"() {
     init_define_import_meta_env();
     init_components();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/SVGPathRebuilder.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/SVGPathRebuilder.js
 var mathSin5, mathCos5, PI10, PI29, degree, SVGPathRebuilder, SVGPathRebuilder_default;
 var init_SVGPathRebuilder = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/SVGPathRebuilder.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/SVGPathRebuilder.js"() {
     init_define_import_meta_env();
     init_helper();
     mathSin5 = Math.sin;
@@ -172414,7 +172414,7 @@ var init_SVGPathRebuilder = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/mapStyleToAttrs.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/mapStyleToAttrs.js
 function pathHasFill(style2) {
   var fill2 = style2.fill;
   return fill2 != null && fill2 !== NONE;
@@ -172480,7 +172480,7 @@ function mapStyleToAttrs(updateAttr2, style2, el, forceUpdate) {
 }
 var NONE, mathRound2, strokeProps, svgStrokeProps;
 var init_mapStyleToAttrs = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/mapStyleToAttrs.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/mapStyleToAttrs.js"() {
     init_define_import_meta_env();
     init_Path();
     init_Image();
@@ -172496,7 +172496,7 @@ var init_mapStyleToAttrs = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/core.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/core.js
 function createElement3(name) {
   return document.createElementNS(SVGNS, name);
 }
@@ -172596,7 +172596,7 @@ function createSVGVNode(width, height, children2, useViewBox) {
 }
 var SVGNS, XLINKNS, XMLNS, XML_NAMESPACE, META_DATA_PREFIX;
 var init_core3 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/core.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/core.js"() {
     init_define_import_meta_env();
     init_util();
     init_dom();
@@ -172608,19 +172608,19 @@ var init_core3 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssClassId.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssClassId.js
 function getClassId() {
   return cssClassIdx++;
 }
 var cssClassIdx;
 var init_cssClassId = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssClassId.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssClassId.js"() {
     init_define_import_meta_env();
     cssClassIdx = 0;
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssAnimation.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssAnimation.js
 function buildPathString(el, kfShape, path) {
   var shape = extend2({}, el.shape);
   extend2(shape, kfShape);
@@ -172856,7 +172856,7 @@ function createCSSAnimation(el, attrs, scope, onlyShape) {
 }
 var EASING_MAP, transformOriginKey, ANIMATE_STYLE_MAP;
 var init_cssAnimation = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssAnimation.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssAnimation.js"() {
     init_define_import_meta_env();
     init_Transformable();
     init_core3();
@@ -172900,7 +172900,7 @@ var init_cssAnimation = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssEmphasis.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssEmphasis.js
 function createCSSEmphasis(el, attrs, scope) {
   if (!el.ignore) {
     if (el.isSilent()) {
@@ -172951,14 +172951,14 @@ function setClassAttribute(style2, attrs, scope, withHover) {
   attrs["class"] = attrs["class"] ? attrs["class"] + " " + className : className;
 }
 var init_cssEmphasis = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssEmphasis.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/cssEmphasis.js"() {
     init_define_import_meta_env();
     init_color();
     init_cssClassId();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/graphic.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/graphic.js
 function isImageLike2(val) {
   return val && isString(val.src);
 }
@@ -173389,7 +173389,7 @@ function setClipPath(clipPath, attrs, scope) {
 }
 var round6, builtinShapesDef;
 var init_graphic4 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/graphic.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/graphic.js"() {
     init_define_import_meta_env();
     init_helper();
     init_Path();
@@ -173415,7 +173415,7 @@ var init_graphic4 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/domapi.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/domapi.js
 function createTextNode(text2) {
   return document.createTextNode(text2);
 }
@@ -173438,12 +173438,12 @@ function setTextContent(node2, text2) {
   node2.textContent = text2;
 }
 var init_domapi = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/domapi.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/domapi.js"() {
     init_define_import_meta_env();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/patch.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/patch.js
 function isUndef(s) {
   return s === void 0;
 }
@@ -173667,7 +173667,7 @@ function patch(oldVnode, vnode) {
 }
 var colonChar, xChar, emptyNode;
 var init_patch = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/patch.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/patch.js"() {
     init_define_import_meta_env();
     init_util();
     init_core3();
@@ -173678,7 +173678,7 @@ var init_patch = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/svg/Painter.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/Painter.js
 function createMethodNotSupport(method) {
   return function() {
     if (false) {
@@ -173717,7 +173717,7 @@ function createBackgroundVNode(width, height, backgroundColor2, scope) {
 }
 var svgId, SVGPainter, Painter_default;
 var init_Painter = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/svg/Painter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/svg/Painter.js"() {
     init_define_import_meta_env();
     init_graphic4();
     init_core3();
@@ -173933,18 +173933,18 @@ var init_Painter = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installSVGRenderer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installSVGRenderer.js
 function install54(registers) {
   registers.registerPainter("svg", Painter_default);
 }
 var init_installSVGRenderer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installSVGRenderer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installSVGRenderer.js"() {
     init_define_import_meta_env();
     init_Painter();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Layer.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Layer.js
 function createDom(id3, painter, dpr2) {
   var newDom = platformApi.createCanvas();
   var width = painter.getWidth();
@@ -173964,7 +173964,7 @@ function createDom(id3, painter, dpr2) {
 }
 var Layer, Layer_default;
 var init_Layer = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Layer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Layer.js"() {
     init_define_import_meta_env();
     init_tslib_es6();
     init_util();
@@ -174237,7 +174237,7 @@ var init_Layer = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Painter.js
+// absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Painter.js
 function isLayerValid(layer) {
   if (!layer) {
     return false;
@@ -174264,7 +174264,7 @@ function createRoot(width, height) {
 }
 var HOVER_LAYER_ZLEVEL, CANVAS_ZLEVEL, EL_AFTER_INCREMENTAL_INC, INCREMENTAL_INC, CanvasPainter, Painter_default2;
 var init_Painter2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Painter.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/zrender/lib/canvas/Painter.js"() {
     init_define_import_meta_env();
     init_config();
     init_util();
@@ -174859,42 +174859,42 @@ var init_Painter2 = __esm({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installCanvasRenderer.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installCanvasRenderer.js
 function install55(registers) {
   registers.registerPainter("canvas", Painter_default2);
 }
 var init_installCanvasRenderer = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installCanvasRenderer.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/renderer/installCanvasRenderer.js"() {
     init_define_import_meta_env();
     init_Painter2();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/lib/export/renderers.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/renderers.js
 var init_renderers = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/lib/export/renderers.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/lib/export/renderers.js"() {
     init_define_import_meta_env();
     init_installSVGRenderer();
     init_installCanvasRenderer();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/echarts/renderers.js
+// absorb/plugins/dsh-engine/viz/node_modules/echarts/renderers.js
 var renderers_exports = {};
 __export(renderers_exports, {
   CanvasRenderer: () => install55,
   SVGRenderer: () => install54
 });
 var init_renderers2 = __esm({
-  "plugins/dsh-engine/viz/node_modules/echarts/renderers.js"() {
+  "absorb/plugins/dsh-engine/viz/node_modules/echarts/renderers.js"() {
     init_define_import_meta_env();
     init_renderers();
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet-src.js
+// absorb/plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet-src.js
 var require_leaflet_src = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet-src.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet-src.js"(exports, module2) {
     init_define_import_meta_env();
     (function(global2, factory) {
       typeof exports === "object" && typeof module2 !== "undefined" ? factory(exports) : typeof define === "function" && define.amd ? define(["exports"], factory) : (global2 = typeof globalThis !== "undefined" ? globalThis : global2 || self, factory(global2.leaflet = {}));
@@ -184443,9 +184443,9 @@ var require_leaflet_src = __commonJS({
   }
 });
 
-// plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/leaflet.markercluster-src.js
+// absorb/plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/leaflet.markercluster-src.js
 var require_leaflet_markercluster_src = __commonJS({
-  "plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/leaflet.markercluster-src.js"(exports, module2) {
+  "absorb/plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/leaflet.markercluster-src.js"(exports, module2) {
     init_define_import_meta_env();
     (function(global2, factory) {
       typeof exports === "object" && typeof module2 !== "undefined" ? factory(exports) : typeof define === "function" && define.amd ? define(["exports"], factory) : (global2 = global2 || self, factory((global2.Leaflet = global2.Leaflet || {}, global2.Leaflet.markercluster = {})));
@@ -186414,13 +186414,13 @@ function RedrawSection({ api: api3, threadId }) {
     }
   }
   async function artifact(id3, name) {
-    const data = await api3("nlv/artifact?encoding=base64&" + query(id3) + "&name=" + encodeURIComponent(name));
+    const data = await api3("viz-run/artifact?encoding=base64&" + query(id3) + "&name=" + encodeURIComponent(name));
     return data.contentBase64;
   }
   function submit(action, format3) {
     return act(async () => {
       const body = action === "open" ? { action } : action === "retry" ? { action, format: format3, from: run, width } : { action, map: JSON.parse(text2), answers, from: run, width };
-      const task = await api3("nlv/start", { threadId, confirmed: true, redraw: body });
+      const task = await api3("viz-run/start", { threadId, confirmed: true, redraw: body });
       if (task.empty) throw Error("\u672C\u4F1A\u8BDD\u6CA1\u6709\u5DF2\u4FDD\u5B58\u7684\u91CD\u7ED8\u4EFB\u52A1");
       if (task.errors) {
         warn2(task.errors);
@@ -186432,7 +186432,7 @@ function RedrawSection({ api: api3, threadId }) {
       while (next.status === "running") {
         await new Promise((resolve) => setTimeout(resolve, 300));
         if (!mounted.current) return;
-        next = await api3("nlv/status?" + query(next.runId));
+        next = await api3("viz-run/status?" + query(next.runId));
       }
       if (!mounted.current) return;
       show(next);
@@ -186532,7 +186532,7 @@ function RedrawSection({ api: api3, threadId }) {
           /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => submit("render"), children: "\u751F\u6210\u56FE\u4EF6" })
         ] })
       ] }),
-      busy && record2?.status === "running" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => api3("nlv/cancel", { threadId, runId: run }).catch((e2) => warn2([e2.message])), children: "\u53D6\u6D88\u91CD\u7ED8" }),
+      busy && record2?.status === "running" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => api3("viz-run/cancel", { threadId, runId: run }).catch((e2) => warn2([e2.message])), children: "\u53D6\u6D88\u91CD\u7ED8" }),
       errors.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { role: "alert", children: errors.map((e2, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", { children: e2 }, i)) }),
       record2 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: busy ? "\u5904\u7406\u4E2D" : record2.status === "cancelled" ? "\u5DF2\u53D6\u6D88" : record2.status === "failed" ? "\u5904\u7406\u5931\u8D25" : !result?.master ? "\u5F85\u9010\u9879\u6838\u5BF9" : result.draft ? "\u8349\u7A3F \xB7 \u5C1A\u672A\u9010\u9879\u786E\u8BA4" : "\u5DF2\u6309\u9009\u62E9\u751F\u6210" }),
       record2?.stdoutTail?.includes("graphviz \u672A\u5B89\u88C5") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u672C\u673A\u672A\u5B89\u88C5 Graphviz\uFF0C\u5DF2\u7528\u5185\u7F6E\u5206\u5C42\u5E03\u5C40\u3002\u8BF7\u4EBA\u5DE5\u68C0\u67E5\u5206\u53C9\u4E0E\u56DE\u8FB9\u3002" }),
@@ -186604,10 +186604,10 @@ function NlvTimelineSection({ api: api3, threadId }) {
     }
   }
   const query = (id3) => "?threadId=" + encodeURIComponent(threadId) + "&runId=" + id3;
-  const submit = (workbench) => api3("nlv/start", { threadId, workbench, confirmed: true });
+  const submit = (workbench) => api3("viz-run/start", { threadId, workbench, confirmed: true });
   const source = () => path ? { path } : { map: JSON.parse(text2) };
   async function svg(id3) {
-    const file = await api3("nlv/artifact" + query(id3) + "&name=timeline.svg&encoding=base64");
+    const file = await api3("viz-run/artifact" + query(id3) + "&name=timeline.svg&encoding=base64");
     return "data:image/svg+xml;base64," + file.contentBase64;
   }
   async function launch(action) {
@@ -186621,7 +186621,7 @@ function NlvTimelineSection({ api: api3, threadId }) {
     show({ runId, status: "running" });
   }
   async function download2(name) {
-    const data = await api3("nlv/artifact" + query(record2.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+    const data = await api3("viz-run/artifact" + query(record2.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0))]));
     const link2 = document.createElement("a");
     link2.download = name;
@@ -186646,7 +186646,7 @@ function NlvTimelineSection({ api: api3, threadId }) {
     let dead = false, timer2;
     async function poll() {
       try {
-        const next = await api3("nlv/status" + query(record2.runId));
+        const next = await api3("viz-run/status" + query(record2.runId));
         if (dead) return;
         show(next);
         if (next.status === "running") {
@@ -186691,8 +186691,8 @@ function NlvTimelineSection({ api: api3, threadId }) {
             reset();
             choose(e2.target.value);
           }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "auto", children: "\u4E09\u5F62\u6001\u81EA\u52A8 \xB7 mqc-timeline-master/pipeline.py" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "vertical", children: "\u7EB5\u5411\u591A\u5217 \xB7 mqc-litigation-visual-redraw/render_vcolumns.py" })
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "auto", children: "\u4E09\u5F62\u6001\u81EA\u52A8 \xB7 viz-timeline-master/pipeline.py" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "vertical", children: "\u7EB5\u5411\u591A\u5217 \xB7 viz-litigation-redraw/render_vcolumns.py" })
           ] })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "jv-field", children: [
@@ -186728,7 +186728,7 @@ function NlvTimelineSection({ api: api3, threadId }) {
           previous && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => run(() => reopen(previous)), children: "\u67E5\u770B\u6B64\u524D\u56FE\u4EF6" })
         ] })
       ] }),
-      (running || record2?.status === "unknown") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => run(async () => show(await api3("nlv/cancel", { threadId, runId: record2.runId }))), children: "\u53D6\u6D88\u6392\u7248" }),
+      (running || record2?.status === "unknown") && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => run(async () => show(await api3("viz-run/cancel", { threadId, runId: record2.runId }))), children: "\u53D6\u6D88\u6392\u7248" }),
       error3 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "alert", children: error3 }),
       record2 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("strong", { role: "status", children: [
@@ -186885,7 +186885,7 @@ function SourcePages({ threadId, api: api3, attachSourcePage, adopt, disabled })
   const [numbering, setNumbering] = (0, import_react3.useState)({}), [busy, setBusy] = (0, import_react3.useState)(false), [error3, setError] = (0, import_react3.useState)("");
   const [preview, setPreview] = (0, import_react3.useState)(null), [dirty, setDirty] = (0, import_react3.useState)(false);
   const report = task?.reading, running = task?.status === "running";
-  const storageKey = "nlv-reading:" + threadId;
+  const storageKey = "viz-reading:" + threadId;
   async function perform(fn) {
     setBusy(true);
     setError("");
@@ -186897,7 +186897,7 @@ function SourcePages({ threadId, api: api3, attachSourcePage, adopt, disabled })
       setBusy(false);
     }
   }
-  const load = (runId) => api3("nlv/status?" + new URLSearchParams({ threadId, runId }));
+  const load = (runId) => api3("viz-run/status?" + new URLSearchParams({ threadId, runId }));
   (0, import_react3.useEffect)(() => {
     let live = true;
     const id3 = localStorage.getItem(storageKey);
@@ -186928,7 +186928,7 @@ function SourcePages({ threadId, api: api3, attachSourcePage, adopt, disabled })
   }, [task]);
   async function launch(mode) {
     const readSources = mode === "probe" ? { mode, paths: paths.split("\n").map((x) => x.trim()).filter(Boolean) } : { mode, previousRunId: task.runId, manual, numbering: Object.fromEntries(Object.entries(numbering).filter(([, v]) => v).map(([k, v]) => [k, JSON.parse(String(v))])) };
-    const { runId } = await api3("nlv/start", { threadId, confirmed: true, readSources });
+    const { runId } = await api3("viz-run/start", { threadId, confirmed: true, readSources });
     if (mode === "probe") {
       setManual({});
       setNumbering({});
@@ -186939,7 +186939,7 @@ function SourcePages({ threadId, api: api3, attachSourcePage, adopt, disabled })
     setTask({ runId, status: "running" });
   }
   async function get4(name, view2 = false) {
-    const { contentBase64 } = await api3("nlv/artifact?" + new URLSearchParams({ threadId, runId: task.runId, name, encoding: "base64" }));
+    const { contentBase64 } = await api3("viz-run/artifact?" + new URLSearchParams({ threadId, runId: task.runId, name, encoding: "base64" }));
     if (view2) {
       setPreview({ name, url: "data:image/jpeg;base64," + contentBase64 });
       return;
@@ -186959,7 +186959,7 @@ function SourcePages({ threadId, api: api3, attachSourcePage, adopt, disabled })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { children: "\u9884\u68C0\u4EC5\u53D6\u53EF\u8BFB\u6587\u5B57\u3002\u626B\u63CF\u9875\u5148\u505C\u4E0B\uFF0C\u786E\u8BA4\u540E\u5728\u672C\u673A\u751F\u6210 150 DPI \u7684 PDF \u9875\u56FE\u3002\u6587\u5B57\u4E0E\u56FE\u50CF\u5E76\u5B58\u7684\u9875\u8BF7\u5BF9\u7167\u539F\u4EF6\u6838\u67E5\u3002" }),
     btn("\u786E\u8BA4\u590D\u5236\u5230\u672C\u6B21\u4EFB\u52A1\u5E76\u9884\u68C0", () => launch("probe")),
-    running && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", onClick: () => perform(async () => setTask(await api3("nlv/cancel", { threadId, runId: task.runId }))), children: "\u505C\u6B62\u8BFB\u56FE\uFF0C\u4FDD\u7559\u5DF2\u6210\u9875" }),
+    running && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { type: "button", onClick: () => perform(async () => setTask(await api3("viz-run/cancel", { threadId, runId: task.runId }))), children: "\u505C\u6B62\u8BFB\u56FE\uFF0C\u4FDD\u7559\u5DF2\u6210\u9875" }),
     task && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { role: "status", children: [
       { running: "\u5904\u7406\u4E2D", done: "\u5904\u7406\u7ED3\u675F\uFF0C\u8BF7\u68C0\u67E5\u7F3A\u9879", cancelled: "\u5DF2\u505C\u6B62", failed: "\u4EFB\u52A1\u672A\u5B8C\u6210", awaiting_choice: "\u5F85\u9009\u62E9\u8BFB\u56FE\u65B9\u5F0F" }[task.status],
       " \xB7 ",
@@ -187061,7 +187061,7 @@ function TimelineJob({ api: api3, threadId, attachSourcePage }) {
   const [sheetsText, setText] = (0, import_react4.useState)({}), [preview, setPreview] = (0, import_react4.useState)(""), [jump, setJump] = (0, import_react4.useState)(null);
   const location = (0, import_react4.useRef)(null), current = (0, import_react4.useRef)(null), stopped = (0, import_react4.useRef)(false);
   const key = "viz-timeline:" + threadId;
-  const send = (path, payload) => api3("nlv-timeline/" + path, { threadId, ...payload });
+  const send = (path, payload) => api3("viz-timeline/" + path, { threadId, ...payload });
   const st = job?.state || {};
   const latest = job?.runs.at(-1);
   function receive(j) {
@@ -187464,18 +187464,18 @@ function TimelineJob({ api: api3, threadId, attachSourcePage }) {
 init_define_import_meta_env();
 var import_react16 = require("react");
 
-// plugins/dsh-engine/viz/upstream/caseboard/CaseVisualizationWorkspace.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/CaseVisualizationWorkspace.tsx
 init_define_import_meta_env();
 var import_react15 = require("react");
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/lucide-react.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/lucide-react.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/createLucideIcon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js
 init_define_import_meta_env();
 var import_react6 = require("react");
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/shared/src/utils.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js
 init_define_import_meta_env();
 var toKebabCase = (string2) => string2.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 var toCamelCase = (string2) => string2.replace(
@@ -187497,11 +187497,11 @@ var hasA11yProp = (props) => {
   }
 };
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/Icon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js
 init_define_import_meta_env();
 var import_react5 = require("react");
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/defaultAttributes.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js
 init_define_import_meta_env();
 var defaultAttributes = {
   xmlns: "http://www.w3.org/2000/svg",
@@ -187515,7 +187515,7 @@ var defaultAttributes = {
   strokeLinejoin: "round"
 };
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/Icon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js
 var Icon = (0, import_react5.forwardRef)(
   ({
     color: color2 = "currentColor",
@@ -187546,7 +187546,7 @@ var Icon = (0, import_react5.forwardRef)(
   )
 );
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/createLucideIcon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js
 var createLucideIcon = (iconName, iconNode) => {
   const Component2 = (0, import_react6.forwardRef)(
     ({ className, ...props }, ref) => (0, import_react6.createElement)(Icon, {
@@ -187564,7 +187564,7 @@ var createLucideIcon = (iconName, iconNode) => {
   return Component2;
 };
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/arrow-left.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/arrow-left.js
 init_define_import_meta_env();
 var __iconNode = [
   ["path", { d: "m12 19-7-7 7-7", key: "1l729n" }],
@@ -187572,7 +187572,7 @@ var __iconNode = [
 ];
 var ArrowLeft = createLucideIcon("arrow-left", __iconNode);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/calendar-days.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/calendar-days.js
 init_define_import_meta_env();
 var __iconNode2 = [
   ["path", { d: "M8 2v4", key: "1cmpym" }],
@@ -187588,17 +187588,17 @@ var __iconNode2 = [
 ];
 var CalendarDays = createLucideIcon("calendar-days", __iconNode2);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/check.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/check.js
 init_define_import_meta_env();
 var __iconNode3 = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
 var Check = createLucideIcon("check", __iconNode3);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/chevron-down.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/chevron-down.js
 init_define_import_meta_env();
 var __iconNode4 = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
 var ChevronDown = createLucideIcon("chevron-down", __iconNode4);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/download.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/download.js
 init_define_import_meta_env();
 var __iconNode5 = [
   ["path", { d: "M12 15V3", key: "m9g1x1" }],
@@ -187607,7 +187607,7 @@ var __iconNode5 = [
 ];
 var Download = createLucideIcon("download", __iconNode5);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/file-check-2.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/file-check-2.js
 init_define_import_meta_env();
 var __iconNode6 = [
   ["path", { d: "M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4", key: "1pf5j1" }],
@@ -187616,7 +187616,7 @@ var __iconNode6 = [
 ];
 var FileCheck2 = createLucideIcon("file-check-2", __iconNode6);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/file-question-mark.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/file-question-mark.js
 init_define_import_meta_env();
 var __iconNode7 = [
   ["path", { d: "M12 17h.01", key: "p32p05" }],
@@ -187625,7 +187625,7 @@ var __iconNode7 = [
 ];
 var FileQuestionMark = createLucideIcon("file-question-mark", __iconNode7);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/file-search.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/file-search.js
 init_define_import_meta_env();
 var __iconNode8 = [
   ["path", { d: "M14 2v4a2 2 0 0 0 2 2h4", key: "tnqrlb" }],
@@ -187638,7 +187638,7 @@ var __iconNode8 = [
 ];
 var FileSearch = createLucideIcon("file-search", __iconNode8);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/file-text.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/file-text.js
 init_define_import_meta_env();
 var __iconNode9 = [
   ["path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", key: "1rqfz7" }],
@@ -187649,7 +187649,7 @@ var __iconNode9 = [
 ];
 var FileText = createLucideIcon("file-text", __iconNode9);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/git-branch.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/git-branch.js
 init_define_import_meta_env();
 var __iconNode10 = [
   ["line", { x1: "6", x2: "6", y1: "3", y2: "15", key: "17qcm7" }],
@@ -187659,7 +187659,7 @@ var __iconNode10 = [
 ];
 var GitBranch = createLucideIcon("git-branch", __iconNode10);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/git-compare-arrows.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/git-compare-arrows.js
 init_define_import_meta_env();
 var __iconNode11 = [
   ["circle", { cx: "5", cy: "6", r: "3", key: "1qnov2" }],
@@ -187671,12 +187671,12 @@ var __iconNode11 = [
 ];
 var GitCompareArrows = createLucideIcon("git-compare-arrows", __iconNode11);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/loader-circle.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/loader-circle.js
 init_define_import_meta_env();
 var __iconNode12 = [["path", { d: "M21 12a9 9 0 1 1-6.219-8.56", key: "13zald" }]];
 var LoaderCircle = createLucideIcon("loader-circle", __iconNode12);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/lock-keyhole-open.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/lock-keyhole-open.js
 init_define_import_meta_env();
 var __iconNode13 = [
   ["circle", { cx: "12", cy: "16", r: "1", key: "1au0dj" }],
@@ -187685,7 +187685,7 @@ var __iconNode13 = [
 ];
 var LockKeyholeOpen = createLucideIcon("lock-keyhole-open", __iconNode13);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/lock-keyhole.js
 init_define_import_meta_env();
 var __iconNode14 = [
   ["circle", { cx: "12", cy: "16", r: "1", key: "1au0dj" }],
@@ -187694,7 +187694,7 @@ var __iconNode14 = [
 ];
 var LockKeyhole = createLucideIcon("lock-keyhole", __iconNode14);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/plus.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/plus.js
 init_define_import_meta_env();
 var __iconNode15 = [
   ["path", { d: "M5 12h14", key: "1ays0h" }],
@@ -187702,7 +187702,7 @@ var __iconNode15 = [
 ];
 var Plus = createLucideIcon("plus", __iconNode15);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/redo-2.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/redo-2.js
 init_define_import_meta_env();
 var __iconNode16 = [
   ["path", { d: "m15 14 5-5-5-5", key: "12vg1m" }],
@@ -187710,7 +187710,7 @@ var __iconNode16 = [
 ];
 var Redo2 = createLucideIcon("redo-2", __iconNode16);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/refresh-cw.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/refresh-cw.js
 init_define_import_meta_env();
 var __iconNode17 = [
   ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", key: "v9h5vc" }],
@@ -187720,7 +187720,7 @@ var __iconNode17 = [
 ];
 var RefreshCw = createLucideIcon("refresh-cw", __iconNode17);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/rotate-ccw.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/rotate-ccw.js
 init_define_import_meta_env();
 var __iconNode18 = [
   ["path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", key: "1357e3" }],
@@ -187728,7 +187728,7 @@ var __iconNode18 = [
 ];
 var RotateCcw = createLucideIcon("rotate-ccw", __iconNode18);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/save.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/save.js
 init_define_import_meta_env();
 var __iconNode19 = [
   [
@@ -187743,7 +187743,7 @@ var __iconNode19 = [
 ];
 var Save = createLucideIcon("save", __iconNode19);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/shield-alert.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/shield-alert.js
 init_define_import_meta_env();
 var __iconNode20 = [
   [
@@ -187758,7 +187758,7 @@ var __iconNode20 = [
 ];
 var ShieldAlert = createLucideIcon("shield-alert", __iconNode20);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/sliders-horizontal.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/sliders-horizontal.js
 init_define_import_meta_env();
 var __iconNode21 = [
   ["path", { d: "M10 5H3", key: "1qgfaw" }],
@@ -187773,7 +187773,7 @@ var __iconNode21 = [
 ];
 var SlidersHorizontal = createLucideIcon("sliders-horizontal", __iconNode21);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/sparkles.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/sparkles.js
 init_define_import_meta_env();
 var __iconNode22 = [
   [
@@ -187789,7 +187789,7 @@ var __iconNode22 = [
 ];
 var Sparkles = createLucideIcon("sparkles", __iconNode22);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/trash-2.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/trash-2.js
 init_define_import_meta_env();
 var __iconNode23 = [
   ["path", { d: "M10 11v6", key: "nco0om" }],
@@ -187800,7 +187800,7 @@ var __iconNode23 = [
 ];
 var Trash2 = createLucideIcon("trash-2", __iconNode23);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/undo-2.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/undo-2.js
 init_define_import_meta_env();
 var __iconNode24 = [
   ["path", { d: "M9 14 4 9l5-5", key: "102s5s" }],
@@ -187808,7 +187808,7 @@ var __iconNode24 = [
 ];
 var Undo2 = createLucideIcon("undo-2", __iconNode24);
 
-// plugins/dsh-engine/viz/node_modules/lucide-react/dist/esm/icons/x.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/x.js
 init_define_import_meta_env();
 var __iconNode25 = [
   ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
@@ -187816,16 +187816,16 @@ var __iconNode25 = [
 ];
 var X = createLucideIcon("x", __iconNode25);
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-node.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-node.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-pseudos.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-pseudos.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/util.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/util.js
 init_define_import_meta_env();
 function resolveUrl(url, baseUrl) {
   if (url.match(/^[a-z]+:\/\//i)) {
@@ -187976,7 +187976,7 @@ var isInstanceOfElement = (node2, instance) => {
   return nodePrototype.constructor.name === instance.name || isInstanceOfElement(nodePrototype, instance);
 };
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-pseudos.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-pseudos.js
 function formatCSSText(style2) {
   const content = style2.getPropertyValue("content");
   return `${style2.cssText} content: '${content.replace(/'|"/g, "")}';`;
@@ -188014,7 +188014,7 @@ function clonePseudoElements(nativeNode, clonedNode, options) {
   clonePseudoElement(nativeNode, clonedNode, ":after", options);
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/mimes.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/mimes.js
 init_define_import_meta_env();
 var WOFF = "application/font-woff";
 var JPEG = "image/jpeg";
@@ -188040,7 +188040,7 @@ function getMimeType(url) {
   return mimes[extension] || "";
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/dataurl.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/dataurl.js
 init_define_import_meta_env();
 function getContentFromDataUrl(dataURL) {
   return dataURL.split(/,/)[1];
@@ -188112,7 +188112,7 @@ async function resourceToDataURL(resourceUrl, contentType, options) {
   return dataURL;
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-node.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/clone-node.js
 async function cloneCanvasElement(canvas) {
   const dataURL = canvas.toDataURL();
   if (dataURL === "data:,") {
@@ -188277,10 +188277,10 @@ async function cloneNode(node2, options, isRoot) {
   return Promise.resolve(node2).then((clonedNode) => cloneSingleNode(clonedNode, options)).then((clonedNode) => cloneChildren(node2, clonedNode, options)).then((clonedNode) => decorate(node2, clonedNode, options)).then((clonedNode) => ensureSVGSymbols(clonedNode, options));
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-images.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-images.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-resources.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-resources.js
 init_define_import_meta_env();
 var URL_REGEX = /url\((['"]?)([^'"]+?)\1\)/g;
 var URL_WITH_FORMAT_REGEX = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g;
@@ -188338,7 +188338,7 @@ async function embedResources(cssText, baseUrl, options) {
   return urls.reduce((deferred, url) => deferred.then((css2) => embed(css2, url, baseUrl, options)), Promise.resolve(filteredCSSText));
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-images.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-images.js
 async function embedProp(propName, node2, options) {
   var _a2;
   const propValue = (_a2 = node2.style) === null || _a2 === void 0 ? void 0 : _a2.getPropertyValue(propName);
@@ -188398,7 +188398,7 @@ async function embedImages(clonedNode, options) {
   }
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/apply-style.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/apply-style.js
 init_define_import_meta_env();
 function applyStyle(node2, options) {
   const { style: style2 } = node2;
@@ -188420,7 +188420,7 @@ function applyStyle(node2, options) {
   return node2;
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-webfonts.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/embed-webfonts.js
 init_define_import_meta_env();
 var cssFetchCache = {};
 async function fetchCSS(url) {
@@ -188591,7 +188591,7 @@ async function embedWebFonts(clonedNode, options) {
   }
 }
 
-// plugins/dsh-engine/viz/node_modules/html-to-image/es/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/html-to-image/es/index.js
 async function toSvg(node2, options = {}) {
   const { width, height } = getImageSize(node2, options);
   const clonedNode = await cloneNode(node2, options, true);
@@ -188629,7 +188629,7 @@ async function toPng(node2, options = {}) {
   return canvas.toDataURL();
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/graphReducer.ts
+// plugins/dsh-engine/viz/upstream/case-graph/graphReducer.ts
 init_define_import_meta_env();
 function valuesEqual(left, right) {
   if (Object.is(left, right)) return true;
@@ -188825,7 +188825,7 @@ function redoHistory(past, current, future) {
   };
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/visualizationTheme.ts
+// plugins/dsh-engine/viz/upstream/case-graph/visualizationTheme.ts
 init_define_import_meta_env();
 var STATUS_VISUALS = {
   confirmed: {
@@ -188893,7 +188893,7 @@ var NODE_KIND_LABELS = {
   document: "\u6750\u6599",
   action: "\u4E0B\u4E00\u6B65"
 };
-var ECHARTS_CASEBOARD_THEME = {
+var ECHARTS_CASEGRAPH_THEME = {
   color: ["#244f7a", "#31594a", "#9a6117", "#8a4b38", "#66527e"],
   textStyle: {
     color: "#262b31",
@@ -188913,22 +188913,22 @@ var ECHARTS_CASEBOARD_THEME = {
   }
 };
 
-// plugins/dsh-engine/viz/upstream/caseboard/visualExport.ts
+// plugins/dsh-engine/viz/upstream/case-graph/visualExport.ts
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/appearances.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/appearances.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/node_modules/tslib/tslib.es6.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/node_modules/tslib/tslib.es6.js
 init_define_import_meta_env();
 var extendStatics = function(d, b) {
   extendStatics = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(d2, b10) {
@@ -189070,31 +189070,31 @@ function __spreadArrays() {
   return r;
 }
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operations.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operations.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/colors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/colors.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operators.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operators.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/objects.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/objects.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/errors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/errors.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/arrays.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/arrays.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/base64.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/base64.js
 init_define_import_meta_env();
 var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var lookup = new Uint8Array(256);
@@ -189157,7 +189157,7 @@ var decodeFromBase64DataUri = function(dataUri) {
   return decodeFromBase64(data);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/strings.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/strings.js
 init_define_import_meta_env();
 var toCharCode = function(character) {
   return character.charCodeAt(0);
@@ -189296,7 +189296,7 @@ var findLastMatch = function(value2, regex) {
   return { match: lastMatch, pos: position2 };
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/arrays.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/arrays.js
 var last = function(array3) {
   return array3[array3.length - 1];
 };
@@ -189417,7 +189417,7 @@ var toUint8Array = function(input) {
   }
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/async.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/async.js
 init_define_import_meta_env();
 var waitForTick = function() {
   return new Promise(function(resolve) {
@@ -189427,7 +189427,7 @@ var waitForTick = function() {
   });
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/unicode.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/unicode.js
 init_define_import_meta_env();
 var utf16Encode = function(input, byteOrderMark) {
   if (byteOrderMark === void 0) {
@@ -189526,7 +189526,7 @@ var hasUtf16BOM = function(bytes) {
   return hasUtf16BigEndianBOM(bytes) || hasUtf16LittleEndianBOM(bytes);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/numbers.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/numbers.js
 init_define_import_meta_env();
 var numberToString = function(num) {
   var numStr = String(num);
@@ -189562,22 +189562,22 @@ var bytesFor = function(n) {
   return bytes;
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/errors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/errors.js
 init_define_import_meta_env();
 var error = function(msg) {
   throw new Error(msg);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/objects.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/objects.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Font.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Font.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/utils.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/utils.js
 init_define_import_meta_env();
 var import_pako = __toESM(require_pako());
 var chars2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -189631,49 +189631,49 @@ var padStart2 = function(value2, length2, padChar) {
   return padding + value2;
 };
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-Bold.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-Bold.compressed.json
 var Courier_Bold_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-BoldOblique.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-BoldOblique.compressed.json
 var Courier_BoldOblique_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-Oblique.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier-Oblique.compressed.json
 var Courier_Oblique_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Courier.compressed.json
 var Courier_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-Bold.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-Bold.compressed.json
 var Helvetica_Bold_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-BoldOblique.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-BoldOblique.compressed.json
 var Helvetica_BoldOblique_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-Oblique.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica-Oblique.compressed.json
 var Helvetica_Oblique_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Helvetica.compressed.json
 var Helvetica_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Bold.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Bold.compressed.json
 var Times_Bold_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-BoldItalic.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-BoldItalic.compressed.json
 var Times_BoldItalic_compressed_default = "eJyFnV9TG0myxb8K0U/3RjC7NgZj5o0ZZnYGz5pZGyH3bsyDEA3oImhWfxCajf3ut1Xqyjx5Mkt+cbh/p9RdlZV1qrrVJf5T/dg+PjZPi+r76urvy/nortk7PPpwfLh39P7DyUm1X/3cPi0+jR6brsDl5LGZf/dDO735dTGaTsYbdTmdorq3UfdUHj1Opmss0MFhM7m731xwU7Y73pY+fbqbdqW+e3vUkfnPk9fm5vfJYnxffb+YLZv96sf70Ww0XjSzL83msz+9Lpqnm+bmc/s4euqr+cMP7Wv1/b++O3jzZv+7g7cf9k9O3u+fHLz9Y78adGVn08lT83s7nywm7dPmSl0xFS7vJ+OHp2Y+r74/6vhVM5unYtWbNwd/efPmTXeNT+1iMt605Mf2eT3bNGLvf8b/u/f25MPR/ubf4/Tvyebfkzfp33fp3+O905v2utn7sp4vmsf53q9P43b23M5Gi+bmL3t7p9Pp3ufN2eZ7n5t5M3vp6DaYk/neaG8xG900j6PZw157u/fb5KldrJ+b735puk+d/m1v9HTz13a2N+k+PF9ezyc3k9Fs0sz/0lX3p+4yN5Onuy/j+yZ1QKrFl0X3kdHsJqtdwR9Hz7/0ffL+/cl+9TUfHb4/2K9O5+NNpGed+OHdfnXWyHEX4+P96svi5pdhV/Yg/feq++/bg7fb/vp7s5hNxl1E//Wfavi1+v5gE9lPXU3mz6MukP/d3+J3XcwSbl7H09Gj8KOjoy3/97LtQnU9VeVNf6Kn5eP1pqfunrx2006no5nwD+/ebflzMxtvMj4Lx8cftsLosZPmXXi0ZvkzqQapy732PJo1T9PmtiTZj0n1RvPNGecPqhz3yvN0ORcqMRt3A3XkL3G/fr5vnnzxrimTVltykBs5n47m9742fzaz1tP2qfFwsQpKLu5nTVD2tl3OAjp5CcrOJ68BbF6aoG+bOKZPE6iwhGjcTtsnj+fN48RK0gPTjQ842vx7OZp6fDdrupEcNPPfy2aevEZT8KDve637+/fHW3bq0Q8e/ahpe9Cf7MyX+smjn/0H/+aHwC9+UP7qG3buT/9R0du3W/Sbtjuf6+++Ep88uvDn+t2X+oevxGewjvdb9MWf69Kfa+DPdeVrP/SlvvrT1x790yffdTeZPTQLYxsyRq87zY5T/hx5yrF4yngyGU9m4+Wj77XlxrXn3dQTDJHkb6Yy6lMeXQs6PDzsx1jgv75UcOVb/8E73433PkgTj/7Pn+vBl9IhLGn/6K8YmE5ge8/BqPdDaObR3Ndr4Sux9CF88Um48pV49R9c+0r8qejwg+aXTYSDg9zrMJna8ruycTGZ3hSn+pt2FcTZzM46EyzSQk2T421u/+1mYYg+K59ZR3PH7bSdTQI+bwpnGS9n3TQ+XvsuS8NmPklL18D+t6uWeFjdLSed8tgu4pXDRk4n/oZMoc+JczsJWLB+6lZy4XLgZnR3F01pW45LMVpwbPqumTU3/qPdWmh0Nxs9g6nlj153dxFN0EoN7/VoviPCu9XC+ks6wOrdXUGOzXQ6eZ5P5oHUtXVx3y7NWtFN+ya5tedmo5fABkfj5SJauiQvv502r16jkZXx42g8i5Y717MmuvBNuxiNzYhTadL1JAZAlBmOQ61sc9OFNFqjLp/uRrPl43S0DC7T3nXLzIfgdCNsB/TLo8nZk2xwp7rqOXjf53w7u7ntlnlmXagLFDvH6vrDcrnAhV7gncwJs5vHzueWU7yCnGmkTDzjZjPk5/Ng+poW1uZtoZ5tkPTd6OxuiLush16TlZzrUJ2Ybf7p5G+zRiemsEv1dLbvdG3kaiCTxc3kZXITdFJta6bL5WBoaLXth3SdF3xIJ0gagzJVpzsvGiTQVH9KvZ4ZKIp9GKTmNBr0M9RD0hP0Ab0HcBfRO4bOIeAWxN5iUkOPD4+z2D/0CC5FnqOrQpsH2so4Lp+iCujwKOWotVRd50dn0xup0tmsrUI4vVFqhphmAidH1MWrvfrhSR+waftn83QXXP6zvYTew0WN1OTYOUgCUYcXTyOylrUVga6mturdj4+c9tF9OwtadUFX1zAURsEXcok32WwLYRvQBTRidmozjzfmy7TGmQX1pRSUKJY42Wo2wcfldDF5nq6DelEDNcltd+RE6lZbi8loejO5vfV9tS5bwyd7HU3YXcny08402zHrlKVxoaOfSjZIHQqeEo/NX+lE+PCtWzDgEzi5AZq1D80T3gaJOc6au8ncLnx1iNLKS6djPy7kXmTZjWpzN6LBphWkDMyCobU8lmRcFlLqn2Tahyd55Zqec9mnYNLKnxb3vq4/Fg1wGvnWu7xsWxRMpinOjqVZ8LS0fNiRlYUA/1kaGqVKXZR6pDT1lDx3XrpyeRxf7FyW8IyZ1wXNdBE87lkYk1ZPXLU7HDFY6b3PJhe0xNZIQxWuM3UsUOj1PtWucI6P0Me7BJ51iQxVk2nE3cJ8OMj5OgonpI/hIkPuMGzH6T2MfKkTmWJ5ofFrITV/LY3x32j+y3HoonY/msKztzzIN7cm9Jxb+iJyefFlu2zSVPtGB9I6SILA87Pc31gzxQb13Rr16iic67+E613J4PgWRzKss4noG4+2MOX/WKjEkjL/UOz8ZjKOjPasMKHNdrbmk+0frW5huft5d17vXFqfFs55WjTp+HbgovDs8M9g4tSlSGG6LznFQ9iUN9mrzEpAz7ZzKNgq6PPdnVeatneb/n5qg0dVrTdTSR8v5QzqTlUYyXfhTYM8X4GZXGNeSN+ncB6H7w/dFKGeXxrjPy0330X+sV99bGZPv48ms803yP+qTjdfVVf7370/+mO/P9q6h0HbelrUmzrCv22O3sjR1lUMwoahcNEdHelRrgIgSA7DpasM3Y5/g4zzGKUPmWHbp0MGbQcOon9sjqT1l/YoxwyRab0KA3PWgW/9oND6Qdj6gW/9oNj6QdD6vPAzLNkJkqvu6ETaMOyOuqk4H9bd4bEe5SYBgqorhVcCOnyY8bI7eieFlvlsgEyAgMNVgOYAAaIAgSIBAiYBAtYHSMmLacPKHK3tkcRHEcZnS/tCOF4F0aAVTiNXOQ/frMAYFkQDWXg4mrMKQ1oQZbbwKL1F9DkuEiW68DjbReaUF4FGvXAa+pnD+M/oMkDkBMojO8jqwF+OjUH4rvAFFiFSIXwFsxC5FD5nGyJY78gYDCQjdJHMwEoEkZ8I96aSpchZsgb2Iog8RnhkNCJ6txGJLEd47Dsis/mIwA4kgrWhjF98q1cerQNE1iTc+1NvE+hPgsifhJM/KWd/ygr4kyDyJ+GhP2UV/EkQDTDh0QAT0Q8wkWiACY8HmMg8wEQgfxJO/pQ5+FNGlwEif1Ie+VNWB/5y7E/Cd4Uv8CeRCuEr+JPIpfA5fxLB+lPG4E8ZoT9lBv4kiPxJuPenLEX+lDXwJ0HkT8IjfxLR+5NI5E/CY38Smf1JBPYnEaw/ZfziW73yaB0g8ifh3p8wNGhSlpNTWZHsikT2LCODcVlO7mXF0MJMEfAxy2k0WjEakraEH5dWp8FpxXiE2jI8TK1KVmdF8jsjgukZflniZH8kRh5oigwK9WA3tOI34x/4otV3xb/gkLbMzvg7r7SqNUyjgWsajtZpBPBPy8lEreid1OiRnZoC4KmWk7FaMXJXW8JbrNXJZ60Ym60tw45rVbZdq1rvNdpLIU6rAl+XOPmxFb0pK0FLRkqGjBLZsZHYjEEEK0ZKRoxSaMNQAEwYKVkASpEBoO6HP6o0+FGKhz6W4IGPGtkuSmS6IIHlAr2MKdmtkSKzhQKD8OpstCh9I8qByaJajnLBYLHEjig7c0XNWisoYKxA0VYBg6kiJUtFyRsqqJGdggxmipSsFKXISFH3NooqmShKsYViCTZQ1Ng+UbPmCcpLGJNVSNcxJdNEyVtm33r0S0FklsLJKZWzTWYFPFIQGaTw0B2zCtYoiEas8Gi4iujHqkg0UIXHo1RkHqIikAsKJwvMHPwvo8sAkfMpj2wvqwN/OTY84bvCF1idSIXwFUxO5FL4nL2JYL0tYzC2jNDVMgNLE0R+JtybWZYiJ8sa2Jgg8jDhkYGJ6N1LJLIu4bFvicymJQI7lgjWrjJ+8a1eebQOEFmUcO9Pua5oUMrIoVQgiwKBPUokMCll5FIqhDYlMviUMhppKkRDTVU/1lSjwaZCPNpU5+GmCtmVCuRXIoBhCbuMGFkWCJFniTwIrsmupcLOWAa+pVoplgXnUr0YS+ddqljzEg7uJQztSyD4lzIyMBW8g4kWWZiI4GHKyMRUiFxMVW9jqpGPqRAbmersZKqwlalivUz4S9D+VcDWESM/U8EbWq4YGpoyMjQVyNBAYEMTCQxNGRmaCqGhiQyGpowGoQrRIFTVD0LVaBCqEA9C1XkQqkKGpgIZmghgaMIuI0aGBkJkaCIPgmuyoamwM5aBoalWimXB0FQvxtIZmirW0ISDoQlDQxMIhqaMDE0Fb2iiRYYmIhiaMjI0FSJDU9UbmmpkaCrEhqY6G5oqbGiqWEMT/hK0fxWwjaG9YyYxYQFbvdVm/W+UqANlQmaWMVmZYDayXgAby4RMLOPQwnoRDCwTGnIZRwMua364ZYUGW8bxUMsqD7TMybIyJsPqMdhVTy49IasSHBlVLw7cldikMt4RscCgshJHrGBOWS1EzBlT5taWegqm1BO0pB6BIWVCdpSxN6Neiayol8CIMiEbyjgyoax5C8oKGVDGsf1klc0nc7aezK3x9PTFtXXlyNoTWkFl7NdP/SBAvxFEhiOcHEc5W05WwHMEkekID10nq2A7gmgUCY+GkYh+HIlEA0l4PJJE5qEkArmPcLKfzMF/MroMEDmQ8siCsjrwl2MTEr4rfIENiVQIX8GIRC6Fz1mRCNaLMgYzygjdKDOwI0HkR8K9IWUpcqSsgSUJIk8SHpmSiN6VRCJbEh77kshsTCKwM4lgrSnjF9/qlUfrAJE9CXf+9ENHT7ujgyM5yp8FlL0EkAkpcLgC0BxIQBIkYBIfYH1ogOSBrWiQMlCOcgsAmeoCh+oCzdUFRF0OijQEmDQEWN+QLTkzcT/zcT/zcT8rxP0sjPuZj/tZEPezIO5nLu5nPu5nvRkcSXs2PnAoR7XRamuDZzTue9qbLkZGEIVHOMVIeBQoEX20RKKQCee4icDBE8FGUDCFMfMrHwYIaEa1L8WhFR7EN21itPHNiOObOcc38zC+WQzimyWOb+Yuvllw8c0CxTdjjm/Pr3wYML49qn0pF9/MXXx/7kPbT4Y/Y1iR5ZAiI4NSwTiUYrUoZeBECsGKFIoXKcphAzaSuT4d5aYAyi0BZBoCHNoBNDcDkLQCmDQCWN8GILkJira/cdk16uAkI2pjE3RQkxd/hhU6qIk7CHbdWh50XBN1XBN13EQyNh3lugMy1QQOtQSaKwNI6gJMqqKsldVaOrJru4RMTYC75V6iuSaAaMoFReoILN8GAMr5oKj/EVOTEDMzfmd2tCck9wKA7G1AEs6Ns557Uz33fnpesNLz0EXPvYGeB955HtjmuXPMc2+W5/2gP5T2jGyKneOgBxRk3TkNeqA2687NoAdGWXcOgx5IboEiGfRCrN74NsmIRxS3qQnbZIY7YN/UJmhqEzS1tUe+zm2hgm1YwdbXhAcYKEEdZYAB8rHXASZoaQosfUOWhYYsw4YsfUP4fgyUoCHLINhLk1cfq+2TkHd6ZO8sEwpuKhN395OJ2lvJhMK7yKTQDWRiOfyAcvgV6VD+iIkOKCc6Im8/HynRkUKiA7au9NEkOjBypY99osORr3NbqGAbVrD1NeFEByWooyQ6IGuTH/usPpC4S1YDsrVWjrVWKrVWxLVWRWutTCOrLPu9kLU98rVe+9qZqQ7HBQk0REiNRgsV8QOHCtAYIjUeTlSIRxbJNMhIpfFmVUgPEiijSaUByWqQ+lTEjwIu4EcslaAhQyqPEZJ5SFu5LQo7wxKOeSryrYazE5AamwIV2t12tgpSyTWsuiyNMPYSUiNboSLfGsNsNqTGvkOF2IJIZjci2RqTFddFYWdgvHP9Vm0f7b/9IEdyYwfIrORV2DwveHecj4bmqLZH4nyK0MuEmsfZ268OfusbrIXW/mxrfzbcc9/X2e25dzxqKW5Ip3MPPaoDRPWN9qOTFMUBt2FTcY5ItA27l2xKQHBIoBCxGgXKlrkqXXNYEuqiQM0j9VuNjILpB1T4UQ5seUD1BXq7w8AKopAqj4KZ1St/7qFHdYCo6sLLlY4ClbW1L87BEe6u8Kna3vdvlwXpyK6FEsp3zYCCNVHibiGUqF39JESrmcToO6bEzNdLidilzKc8pE4DRG0RTg0SHrVKRN80kah9wrmRInBLRbDNFUxtxi8bGFGb3ZcNzKM2R182sERt9l82sMBt5i8bGHObzQg/LQrcfqtyFKwaxsIWCSJiC3BcrOqiY2UXIytTpKxI8cpfnJ4GiGIknKIjPIqLiD4iIlEshHMUROD2i2BbLti2+aJv7qEe2Uc2F9hIQMFTnAtqGlD7FOfCNAgYPau5gGYAsc+hLvoZCo7s470LPy+poN8TXfSzkR59NSVro9HXRBdV9A3RBRrtISEKszNa5lHAI6NliULvjZYF7gQ2WsbUHbhWZUQdU1irknrl4zn06Kv/YO1LcbdFy9deMtu5oQMtp160InWlFaP+tCV8p1qdetaK3L1W5T62qu1oq1Fvux+eCDn1+64fnoiKXBV6ZVjgXwvnqQvlOSuKv7/Q67BpFRIDKaUFSpQUKEUpgbpPCFQpHVDiZECNUwE1mwioUBrQZviAUgqUN8P7Aldh5Ich/RqeoQ7LcrcX9oj3at4GCD0uiLpbOPW18KijRfS9LBJ1sXDuXxG4c0WwPSuYuhX3+DKiDi3s8SX1ysdz6NFX/8Hal+Lui7bE9pJ9xoVdyAr1JMvUoSxH/cplfPdyCepllrmzWec+Z912PauUASRflhXKBydHaUGFroo9NiwqX4tnq4uf4cxh2SeQ7JmD1FFGSaMCpYsKUaKo6lNENUoOFTgtVOGEUMWmgnJKArNz1jHq+NLOWZavgugOA/Y1+GwdlONODTeY9lp+ugO9KYg6Uzj1pfCoK0X0PSkSdaRw7kcRuBtFsL0omDoRn+Yxoi4sPM0j9crHc+jRV//B2pfizose8PUS3qQfEqK+czfpzKO+i27SWaK+8zfpLHDf8U06Y+o73LrAiPqusHWB1Csfz6FHX/0Ha1+K+y56038r/d5324cjOcqfBZQ7C5DpJ+BwBaC5dwBJxwCTPgHWdweQ3BOK9JWpdGRzLiGbbgkFmZa4S7JEbX4lRKmVGGVVYiahErG5tEH0nuQGNaaTGtulCdnX4rbIb2pJPOx488U0YLvDJSHavZIYbVzZsM2XzUfSLfINMyBbQeVYQaVSE0W8zUYVraMy2ZukSLYlCeKXEv9R4Y6GdGR3NCQU7GhI3O1oSNTuaEgo3NGQFNrRkBjtaEjM7Gj4XG1fDjnUIzsQEgqyPnGX9YnarE8ofNUrKTQeErPvrCVkk/9z76Hv9CinNSLjnCoMzHkGvr2DQnsHYXsHvr3cS6AE7R3Q+P8MvaRkY/Xb7+E+9y6vR7U9krxThPm1pfmRGfS+IAqJ8CguIvrgiEQREh6HSWSOlQiUIMIpS/AR5jtClC+FR5ikDvy5OX2E74pVkEgiFWJVSCmRS7FyySWCzTB8SksZMvSoDhBlXfRItpfy91yQeoIonMKjcIrowykShVN4HE6ROZwiUOoJp9TLHFJPEKWe8ij1sjrw5+bUE74rVkHqiVSIVSH1RC7FyqWeCDb1cC8VZcjQozpAlHrRXqosudcicyXi1yJjNQxw8bXIuAAHe+drkXEhF/j4tchY5YR17+C8CwVO3l3v4IRlBqVrunS26rdjHqW2LbAz5qU0t4V2x9ynvJUp8d3LSWGWDktCXRR4QBRfTtoW6Lo73dBtV7fpyK7CE8q3Q4CChXnibmGeqF2YJ0TL78T0FkFZ3tauxK7IL/vRrO25sDG4dOMWeBgQGaGAePWtiq6+leUBCEj26wlK2/UO5CjXGpBs11Nkt+spx+16SmW7niLdrqdMt+spy9v1lMh2PUHjdrrd1nWoZHtjqmXsJxrfSrkvRRS30tyXAoX7UigsSadIk05Z0Pj79fN9Y6u02cm3fX0sHdmXzRLS1ziEbe5vTyRL5f4WULD7MnG3+zJRu/syIcpLUGhfZmI5LwHZTZgbJPe32vqZadbMt1723CGyU4II8+Zx4jNnacos/SXoVyGUuxf8EpXXcBTxjgNV9N0cZUF/yu8+CFmZo7U98m3wLyPmaRVd2L3Wxpz8OH6tjUXvzO61Nubs0f61NhasW7vX2oiDb7vbAOaRg0e3ASyRl5duA1hmV3e3AczJ3zMHMxREHiic7F545IYieuMXidxfOE8BIrAVimAnA8E0I2ROg1uxmRsyDk7As4RwmiqU74hQMGmo5GcO0Wj6EM5ziAil6PFskjlMKYLIMoSzGWUBZhhBNM0Ij+YaEf2EIxLNOsLjqUdknn9EoElIOM1EmfN0lPnMR4MnJuE0OymPpqisBvNUlpa+NM9YwqNpS8TyfMATmPB4FhOZpzIRSilEk1rGK4/WASq0Opro3LvMeTaI32WOVZ76drzLHBcJpsH4XeZYdVNi4V3mWKbpMX6XOVRxqowfWMRqOG0WH1jEBXgK3fnAIi7kptP4gUWs8tRqVJxRrMCTiFV5srVqOKHYIsHEawvw9GtVNwlb2U0mVqYJ2Yo8LRuVHY1EO0XbnaNFYWek3aRN6jcjHU3gVCCYxm0Jnsyt6qZ0K+/uCze9GxUneSuwc1rVubXdqgrTpBV48rdquASwRYKFgC3AywGrFhYFtpBbGliZFwhW5WWCUd1iwaizUjzdwsGqvHwgNVxEmDLRUsIUWJY+6ZYVVg0XF7bIt2Zit9CwamG5YQu5RYeVdyczL0CMuCoJ66KwM2J+YTLoVyOHR3Ikz6MVyRshiuxzaeX4MFqpPIFWpE+UleljZGX52bESeYS/RWaXCiFqi9+lQjxqVbhLhSRqX7BLhQRuqdulQpja7Hd3RJxaX9jdEYlRHMq7OyKdIlLa3RGpHJt4d0ekUZR4o4OnFKFwo4OXouiUNjp4lSITb3TwGkcl2ujgFYqI2QVAiGLhdwEQj6IQ7gIgidof7AIggVvudgEQpjZHb8/HCkWg+PZ8LEfx2PX2fFyColN+ez7WOValt+djlSJnXxtnRtEKXhtnIYpQ/No4axSV6LVxVjgS/rVx5tR6+bsMpxGj1qtArVchar2qvvWqUetV4Narwq1XxbZeObW+/5H4U0+o5RlTuzOOWp013+asUIsz5vZmzq3N3LY1U9vSq76VH/TIvtV7ha0DFLzVe0WtAmrf6r0yrQFGb/VeQSuA2Ld6N2jzo/rbVxvTkf5oqyC7UFdBfyMrHdmN4gkFe8ETd9vAE7U7wBMKf+wqKbQtPDH7s1YJ2U3fG5Te/337Vg7lORAwCQIw+0QIBHwOBFie/gDTxzkA9ZVTgPmdU0DyOEeZvTfaEvOG8wbRZ5qgwfpLsMgKDcbnCsdA8YdgobT84qki/V1TZVEU5BHBsfTe5rnAkeTuxD70TIgeJW5Ya0/bBhFoS61t4+5tg+7lm3iUop6XG3ZkQS/zi9Mb5u+MN3Rpmr300VkGT3oTd493E7XPdBMKXwxPCj3iTSzojKV5mDvsPXTbhiF6KKA8HgHZn91VjsmpVJJQkSahMqkusL66QOT3dgWlp8zSHn20rMiml3LMLqWSXIo4t1TR1FImmaVIEkvQSOaBIRohIDt3DZ0NAndz1xBNEBDNXUNjgcDM3DVEA1SUR8ARkK3/ad+kZ15v5Ege9CmSB62AzAM/5W6Dx5CtDwrbDR5D43zA9DGpMDE+LaYPRIeVewo6rPyjz2FvfB/kFOJ7gGx3KsfuVCrdqYjyEhTtaGU5LwFJrwoSv9NORLvTzl7aI2t3w4LdDUO7G3q7GxbtbhjY3TCwu2Fod2t75Gu9drWrjUvW3iVr75J1wSXr0CVr75J14JJ14JK1c8nau2Tdu+SBtEdcElDwa5g1uSRQ+7uXdeCSoNAvXNbokoDsb1nWFX5RVlfu27G6cl+J1c4lgbsvv+rKfeNVV/5rrrry323VFX+hVVfuW6waXBIJfl9VV2aRWFd+kVhXfpFYO6M8Vu7WiDUbJZ7FrhHryq8R6ypYI9aV+xqprnCNWFdujVhXfo1YV2aNWFd+jVg7s0TBrxHryq8R68AvUeI1Yl35NWJd+TVi7T2zJs/U4CztkU/nZSF3l2HuLn3usmeCEmT1Msjqpc1qfEzfN889pmdOXhg/pmfRu6J7TM+c/dE/pmfBOqV7TE8cPNNtNmMeuWe02Ywl8tHSZjOW2VHdZjPm5K2Zj3xPs8sKJ6sVHuWsiD5xRaLsFc6JKgJnqwhxyrIbZ07jUrHx5YxxrAtjgxKBbVqFwKtF9IatUuDaIpJ1C2f/FsGZeFbYyTMHOxdEni6cjT0LbXA9Z/EihD4vamD2orHji1CwfdGd94vCE4AIPAtkgaeCzIP5IEvLABWGYDg9iFgeajxRCI9nC5FLI9HNGyLYkUjf5PUxib7JCySaRYrf5AW6n0uib/ICiWeU8Ju8QLPzSvRNnpdgdkFKEwxK0RyDup9mUKWZBqV4ssESPN+gRlMOSjTrgDQKs4TnHpRo+kEpGhao+5GBKg0OlHgAoMZjALXiMOA5CSSyB6OYmQkUtCDE7K6o8RRltGCWQt1PVEYN5irUabpCiWcs1NykBSLPWyDB1IWUZi+UeAIDrY0v76Yx1MKZDAsEkxnKPJ+hVpjSsIib1VDkiQ01nttA4+kNpGCGA3UZ0/JwD6c61HeOaZ7wUIrnPCyxY9S7mQ81M+qvO3Jd5a/srjF4h4L0D3RcYzgABX+K45qaD9T+0Y3roLmg0J/XuDbNA2b+kMZ4M+ikWZujB3sUfWE5lmWmRw8BCs8hW1M8eghQfI78183NWQQ+hDA809aStz/4f3M9zb/5v33B06hWakxaZKNGlFuACF+XAg7Jh1RtGHF+0QaQvEQBTF4tUHZb8R+825DuMtNmPk/PxgU2pgj84UtB9m9WCqbf/tmw2yq/Pn+bHVi01p+Z/Fa5/V2i28g+VRFjVKR/tTQj+gt0t9TV2+njoQ/HNjgPGA5A9hcKHtwkDNx9cf/A8QRsv89/MHMsMPod9wcT6Acf6IdCoB94PlNqw/9QDP+DnbSU2S558F1iRygGvfDOf6xSV+x65z8u4jtoxzv/cQnqttI7/7HMnenfvw/jxV286/37uIjv+ML797Eap0Pp/ftYpiQpvH+/VTeO9yLz8FP2YEDZgxGZM4KQf3lQUdsfbb/t3Rxt3gg/kCMN5OZobY9sZyTkwttilfurZASXyujVf3AdILqycH95Mx9BHQyHihj+WjjPusSpXlb0lYNJEaoGFCoG9DU8wzqmVCWUfIXyxAu1yQiqktGr/+A6QFQD4f7y9LYo1IIUqAwpr8WzrcsK1ZBlX1FZjUAVhUHlhL0Gn11HjKqigq9E/g1YqENGUIWMXv0H1wGi60d/5qmX0Ez6y2cEl8/o1X9wHSC6vHB3+byuKSxrrWy1hKbN7SLL2//3N4r4gepG2mbxePtH7yPNXDA45Sz+mGyRijR5DhJpdsnvS8zjeszt80yr5QuGWr7diFVTnajE82hcuKxugLI42gFmSmgKdtGV9f97IbII7hF/j0KYi/MvLBB2xcM9n6FIH+1js/37SseG2Bd5BMtfV7I42LcmGi79rGJ3qgmm3WfC6UUi4Wa/mVB5w9bgzW9zbd/azGToSO2J5K7F+MwvKS/QAdsLv/Sr7m26vOBSG5AdcC9uUQ3cvZn3wstnwPaFvRezUAamd5jCWnvk69wWKtiGFWx9TdzaVpWgjq19dfDFLF0FSX5vg9/NC5Xemacja/gJ2VfLEwoW9om7aSFRu4RPiJbkidF9fGLmN3wTsevxlUuoVYWPElaVe5SwMgkFKG5TE7YpeBaxMgmlKGgqP7JYmYRa+YRaFRJqFSbUyifUqphQqyChVj6hVj6hVj6hXk3wX33wX33wXwvBfw2D/xoH/9UH/zUI/msQ/LVLobVv2JqnKMJcPPgKxiv4oT/++/9jjgIE";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Italic.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Italic.compressed.json
 var Times_Italic_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Roman.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Times-Roman.compressed.json
 var Times_Roman_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Symbol.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Symbol.compressed.json
 var Symbol_compressed_default = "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";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/ZapfDingbats.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/ZapfDingbats.compressed.json
 var ZapfDingbats_compressed_default = "eJxtmNtu20YQhl+F4FULyMGeD7pz3AY1ChtG7NpFA18w1NomIlECSRcxgrx7SVk7+wOdG8H5OJydf2Z2d5gf9cV+t0v9VK/r+6vXsXlOlbHe28paq229qj/t++m62aXZ4J/m8PRb1z9/baZxefK63Z6eXN5dVMvTCh83u277xr/6kLrnl2XNq7TpXnczuZyabdee98/b2VzM/x4/dd/T5qab2pd6PQ2vaVVfvDRD005puE3Lu7eH1HbN9hTjx4/77/X6y5lcnUmjVzHIVVDicVX/1W/SsO36dLMfu6nb9/X6TAoBD+5euvZbn8axXtuZ36dhPJrVQqgPQoh5hev91LWLkIv94W1Ygq9+aX+tZAx2tfz64284/sblN/rqfLP/mqrbt3FKu7G67Nv9cNgPzZQ2H6rz7bb6vLgZq89pTMO/M/xfEqturJpqSM/d7GJIm2oamk3aNcO3av80O5xh3yyKmm1193ZIT02bqovTKjP+MAf++7zsZvZ3276kYyWWXB0z99S18/PbafPHQ71W4fjn/fxnFO+ZvkrT0LVzTr78qB/+nk38bHM9exgP8zr1z9U7jt6840YW5uSJKcZOCaBBnKgm5mU8MVNYyMwWFvO7Ukagkmgg6sDWQ5yFFqjzUrLEaQ3BEmiwNsMSaZS0vgWfOkPHWQowNeTUc0kumnxZvsgPxlGai6VTGUqAVCTQ6QkWnc77DKEiLktSUBJKqHIQZ86d8gCpHYoiEzMsb1ubYy8vW50DChB5ZhGqrijD0EqUIeiaEHIfCg5Kpuu0ApiToaGPSY0uaQsyr65L2oKi1yFt1PLaQ3lzfXTgXodGoJYzglndSLDMPg1sTPJpQJHJigw0QrGERqD9YhyTOgONQDUyuF1zaxuokc/BW2ztXCMrGZ9WMW1oQZHIXWNBkSCfRZEL5BMUiZw6CzVSFCfUSGZFNjIldoKDkonTKQiJIGzWmFd3BizJJ9SINoLDriOfUCOZS+zg+KGD1qGiLNMLxtJD1/ns00ON6EzyUCM6vbxhoBKaqbG3DFQCNiL1iHccBPV0DHhQH/JW8EW90dkyFKGywCJU0WkVSvSGeiSUODWFFD0HYdPQVoiRgfPMA+/nnRgiAyNYSjpWNQcNSMrtFCUH4ZIRpSCWocFCSuhCEY6hoUClc0WC52BJlCYYLQdhN+hygRRRlo5BKRRLS6oihSqh+ZzzRGG1Mo4Iz1LoP0qsxDGFzk0JE42ji0jCPejomJKCuwil4m5CiRMEUMVSzVLDUstSx1Juc0oVWMpqY295qVltmtWmWW2a1aZZbZrVplltmtWmWW2G1WZYbYbVZlhthtVmWG2G1WZYbYbVZlhtltVmWW2W1WZZbZbVZlltltVmWW2W1QYjQCh7E2aAQHeGhCFgPoNoy8KNb2wxBhmGKBxoUZXlLGsLI6AsftEDHV0wIURVbANLcTKlGGBIKPOAxCmhePCKUwFzAmpDFRQvjA9R06Hq8TONvshgKDCuRAZTXigUxjxNFfKRo3CLhnIJBMFRvMZpqpNBMlQJzGT5WFQMVQI/AikPMIhEU1aDjqJvQwmjSHB05cC9jbYwc5UtAHNLhDw41ha+lEqF4JaH3gmB61SYcqInxTDmQK8v08vjqv4zDf1N0w3Lf4A8/vwPpfK11w==";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Font.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Font.js
 var compressedJsonForFontName = {
   "Courier": Courier_compressed_default,
   "Courier-Bold": Courier_Bold_compressed_default,
@@ -189744,13 +189744,13 @@ var Font = (
   })()
 );
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Encoding.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Encoding.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/all-encodings.compressed.json
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/all-encodings.compressed.json
 var all_encodings_compressed_default = "eJztWsuy48iN/Ret74KZfHtX47meqfGjPHaXx4/wgpJ4JbooUU1JVXXb0f9u4JwESF13R7TD29koIpFi8gCJBHDA/Pvm+nraTuPmZ3/f5HHzs7/k8WlzvXS7fvPXp02eqyR/2vRfd2N3gqhUUfm0Od9P236+DoczxLWK66fNpZ93/fkGWaOy5mnTnUR67c57lRaZSItM/tnN/XnsX/DfIqg0JOk8HI4UK4BCAFzG+xWCQgXF02Y3nU4dJJVKKrx5mPgKBVMImOvYXY+QKJRCoHzXzxMErQrap810hqaloioF1e0L5kvFUwqe23Hu+Q+1TinWeZnuMwSKrRRsL8Nn/kOxlYLtOnzFWE1Viqmu/eceVioVaylYe1OwVKilQD0PCYgiLRtVcJz4kEItW13mNLi0UsCVAB77KyxTKeJKEPff3rsREkVcCeLD3He3HqArBV0J6G/v/fU2cK1WH23l0e3c7T71N9uUVv/c5i73bWlVs1Y0u5/3srO7aQb2EPUB+eUTva0TYgG5mGbbzZSUkJTpn75ygF4PThhq1SMGMds4HYZdN54n/rdWc8rv02bfH9I2hbqGsKbPnIYzHSc0qmTIxI6nuwpiAIQmU8F4Gy7jK8RwntAI1v3wedj39FmFECp508s4zUOyGmwpKrwbL8eOIlVU//Yf/S1J9C212Pa/uuSwbVDYlWzxf/aj/UtfWgm258t1GG1X1BVawfdnX0xdoRbjPCdBVGs1svo3R/tPVD1r2YL3k0kUfC04f9ldLkmk0NVwv+pO232SKXa126/vHAO5wPxNGivsRsZ/HDhWzLVg/iBuOSfMUTGrTX+b/qSIG0H8u+NEl1J4jcD7/XBI9kDcUYN/0/FNCDuNAP64skYOeLrykUsjElWC9+cmAEAB9NtrEijCplaE/YHvKuC5Iup8zxBAWtFrayakC2QC8uCbhggSskx9zXYNQSRkeuZWQBFKQowabNIfS/qeqOgSOFTINcC4DKcnE70H2zqElJAJ3k++dwgrIRPA47J5iCwr724RWELINFBTAAWiCL7SOogrIQj6abWBOH8hCPoL/4a4EoJgn9MWIq40lcY52cJAGbCHMgkpA3g9t7e0sRWgB1HnvjJYRez6yrSTlYJvRZmdCQhe80Pa24roNYL75uLo10WyKYHVeFLjYnImilM0qPDOJOKWNGlFCJsIrw/qsNv7OPY3SnNYSQ9DP46DLHylvGCcEFU08Nz6JIVx9Chd+93ENNhEWroSuC8SAi0WNznNpqH9+c5k1RQ0nIbi9/LnTzdmoKZAaAwaib/0g0Ti29wxG8gUgLey/O8eHmmqt4eiKTNYo416LPrLkcIWa2u06eZ5+mLBXCaoTp4m7pckBm41P8Qe0mUG6DUCYWY/fTmnCQbwkCa2043vrhA2gqakncwM3aGfe9GAj1Vw9qiuzPW2o4Or4PcxhmUu4atwAGKMy8wCscJhiDFfJh1lhY2K6mo250DrTJXOC82EUgVIkTMmOd0moqC5Dd24H15e0hRKJS0Cvg7Xm9RKgz9ErdWrTpfb6zV5Wx2ytwlDZLplUQ/8Ye72Qyq5RI5kqY4t6fe0iHOItdCYbo8zKOi0vLjvjrdjZ2IYRAPUZZ72910SI7vEiL9LaHSvrZFkipKOf02y8gc9vEbmKHQjRP95uH6ShZI9c9pao41otTPLICMETXSC5jLNupbP8bxo2Dy/DOfh9prk8BKNk935MPIo1jiKUSNQqiVSVSozBWYan5nmNMGz1+r6AleO8KJJwXdk2H8XwgVVP31AticBhdvqIZPwNPcvqWhqah74iIB6GsYuvbdGeYFS93yY775hPNh6giUlzNNXr/eaJmNYKrnLKznOt4ZsEQ6f5ZCfWVvJFK2Xs5BcP8ND23r5uJqDyaPmM90Oscl9a87aIC3HLCxz+uOzNFgOhA+P4XRq8hPTjP3Xhzn4oiYIm1svybSpOX03zDuJX4kqyAx3rrKZdZ3XNMggGh9lsUt/Fm+7m+1bGCxqOttPN/fOFiExKh+xnb1d0gz8qiiXmS0r5YxLaaULN/TaOsu4WEgTS3Fd1TCvlsvj9F1/PvQpPzHAZqiN9yZEntcyaDfet0mGOKLl5LGX6EMhU5ZGkf3QnVIWqvJA5FoG7KbLK1BcBcyLTfNYZGr7g8ar+WEWm63VgmSefX/q5k+r6Rplrdo/Heb+q00gKzcWUiVy3pY5RkGL7kept7/zSRS8Uc+Kw+nOV5ukqeu1KqtZ2Ds2a6yrWZghX/NS7q3OwQZ5WM0tgGCBPK7muPM6B2fP8wditayKMKG5YzW7rIvzkJcPs8vKOBGaRJxo+boMocrFfe407G0SJlJS7pO+KOrwqKkAcw4lp28Xi28vU7AM2Lfz9gUITKM8fJlcnoRtlJIvkwsSRtD2kXkuC8M2ytbX08vSME4ZHqd9cTQgojL5hXr60uhDxDJfTy7WQ3kXy2I9q+t+L7V+d3nZD+fDtrtdf7iZ8gPUNhVNSLOdFKmrqgg5UGR5ktUWkERW4ETnYSnQpK5PsqU2k3I5yZbCTGhJki0lmbJ2ypxOd8rYKXM23Slnp6yxclZkVZK1li1EVlMWmY0yyJokC5bIRdYm6sDCW/9X54knZEYnurpKJCEzNtHVdYqTmdGJrm6SiJRMsdWJmTS1MYWuSZwAHg3D5dSJO6tnpqPiNXIHapSQHkL9WNCyDwEZymTtQzyGcfx/rQVukWUP4RgGS29oG5RieEMSVKm67GISoHZUs0g6TKImlZMdbde2cDMFUCZBSBWevKlNIlRrBNQkEVpt0CXUSYTWGvzG1q5TldeFIklgFfiMvQ6tNXgMtk5IM+qSAjbJSpOh4wdUtYnQYgOqxkRosgFVayK02SJsYCJ02tRw9HkVodUG00UTodcG4+UmQrdN0dPhVYR2m8KPBhX1t/bkumgaofzWplwXDT2Oo9K2Lhp6dogUvT+HBpGC98fQxlDs/lSVCr/OVGZ7CGY3lXEIKyD3fylyrQS63P4VjTl0uRkGJxB+l5th2CBS5LkZhg0iRZ6bYdgPUqC5aYMEh8CSmzrsCinU3PRBKkNYyQ0qTgSiSmFQcSAQVAqDimSFmFIYVPaKFGphUNktUqiFQUVaUvLVFbaHSEZK47vC0LNfpOgLQ8+OkaIvDD2SjZbOXWHokWBQgJeGHkmlwaEz9EglKHFKQ48og8qmNPQgJEp0u9LQg4mAjJeGnm0rRV8aeratFH1p6EE8tBnQlYYebSutwLrS0KNrhRZYZegRbpV3dpWhR8tKSU9XGXr2rJTsdJXBTz0ruLjhT00rVaAyBVLTSjWoTIPUs1IVKlOBbSulAV1lOrBzpZS2q0wJNq8yhH7TovIOb1cb5tSXUny14Ut9KUYQUyS1phRgbaDZmEIiFrKThCnpIMMYGrZh0JBo7M01e+H65sZeUpPp6ZsbX4+dcH1xa1YgxYsIAWYF9rXBI1p/L9tiiL6ZmYGtrYpZybaz8caUCA1iA4iIPcEN0ZAQIuq70g2ZPCOQ7R+yE5riIjTojfMRESbsge1zHMhgsSlk5PR4u0WnQDraMOdEE7JTj7dbhAqpw4K3W4wKGZv3eHtempBkA+nHQldgrwXHM1jwCgj0pB7BwlcIbI7BnhbAAmsvHNJgISyw+MIxDRbEAqsvHNRgYSyw/GqZSE0j1l84rMFCWWABhuMaLJgFVmA4sMHCWUi8CRpZQAvkSzizwUJaIE/CoQ0W1ALpEU5tsLDGDzqg6yI0jaKzfxGaRuRBOLjBglsgAcpYHZhG5D04usECXCDdQd0WLMQFshwc6GBBLqQOETSyMBdIa3DMgwW6QD6Dcx4s1AXyDpSRYmoTsrpmzWKQyDJw0GWjTci2GCBZIAtkFDj+wSJZIJPA+Q8WygIJRCQkw8meFCJAsGAWCu8BiNAsjzTAXkKwEBfYg2IQqM3y7EFFauT/ZAcUGlk0DAU7nyzETPeSHBIa1aZmSe4IjWpTsyRphEa1qVmSTFMjU7Mki4ZGreEsSZ+hUWO6s7+bc4/8cdJlaNSYQdjTRbEbM3+c5BgaWTgOSA7stkSLiqFiCwbgLUiHinQX4C1Kh4pEl+BN94oEl+DNdBWJLcH74yS0AG8RPeCjRmRZ3JiR0ZWKrItbW7MmZWVlbG+vSVWxHY2tyW+lJTUy0yEVgdTKmmYlNplKagSDCMFlTIaH8GmVMWkpIj6sMsQv+Ae3UmUIX3AP6q0yRC94x/IOBC84B4+VyhC7yHTIELQRhGgM32hchmAM14hMRCpEMIZrNC6DJvAMWkxl0ASOQYOpDJqACrX+EmgCX9EQ8f3T5stwlggXf/otCfss8O19uvX7LfqmP3Z1AiRPP2JPY2pA/vTbFIhHqhFedB2s0/2v3bIAG1z14yH8CVcvwJFFoePr5cgbDv9/G+Pfvo2BUIP6ix0r8EO9ZYARuKFeMMAIvFA/gWMESqifiTACG9QrBTpCBFGK9wuMQKz0UgJGoH+C7L8xAvPTL40Y4au7gPkfjEAB9SYBRmB/eokAIxA/vT6AETifXh7ACHRPrwroqAFX0i/5GIEmCZb/xQj8Tu8LYARqp5cFMAKr03sCGIHQ6SUBjMDlBMsfMLIP//+HERicXlzACORNsPxJR2iW4I4FRj92EQa8TTuGInY3/vHrMSBwuoPX3TDot4c7osKPXJtBm0XLvsPc0XfRZkHNhxE4nLZsMQJ902/jDOQIkriXkAL7JhEyNh1ZemtZ98IxCZvebeCYZE3AHjkmUdMPGRyTpAm6v3FMgqY3EjgmOdPPZhyTmOlFBIwZxHEPgWNeJ9BbBxyz+af9c45J2PRMcEyyph8EOSZP03PMMTmaXjLgmN0+vWLAMfBpFfeZY7838AVjNilxLYJj4NOy7ZVjUju9zcHxv3/FiVcKULCpf9yGcb9qEOPL/6pp7GyO2cU+S7N2AaOzDMHKBXxO4/goyYBiZ3S7+yxxf0fNKud0r31a0gnddp4+9WfTpHJOt/r4yfIlfVDq5z7dgWABg8amf4SBnLxZQ9A0718keFqMZSGDNurhPoxjf5r84LGeQY/77d0vb3QvyYc1DTrd9nWo56movd196uyqy792faz2prfkJHyAHPiBONTe+kZ2ephrlhb4Ll0HSRfRNOLxqk5onB1LWu4kCPAGRmicIDOZ6j67Ro0T5V2/F6t1lDpTlkz6iMTpspj/JI53H83+jZNmt/+ybY2TZ1lRctmcUldonEDLxLEbGV5aZ9AwRnqAJmydSFu6c2dunU6/8yDIL5Og0+8W67VOp98xsL6kr1H8FglO/W45Uq1z6ncPXto6rX432zlpnVW/e6bAGfXPV0aOmXPqZwcbM+fUzw42Zs6pnx/BxsyJ9fMaV8ycW79fre3c+v1qbefW79+u7QT7/ePazrGf+UE7Zk6wf+Mmi8EJ9ocFQnCC/WGBEJxgf3gDgddNNIp/WC3Mb12i24cHXIEfkcs3FzGDM/UPnnJjcKb+cQXOmfrHFThn6h/fgItO1z8+4IjO2P+0LBOdsX9znHgBKUYn7Id+Pkklvh3TCgtpX9DFhbSvll1I+1t0C3NfTBcX5v4IeSHv5sYxX7g7H86dt+/Wbpw7c+8XsLkz934Bmztz79+AzZ2+9w+4cmfww2ptZ/DDam1n8MPbtZ3GDw9rs9ui3KZPblw4tz8vJiuc208LhMK5/bRAKJzbT28gFE7wp9XCTvCnR1zO8ZeLw7Fwjj8tTlw4x78v0Ern+PcFWukc//4GWulE//6AonSu/7paxrn+zZ2YnRclRK/rBXJsCAjxh2cKEAWVJ02ku/wOoFv2+12XkmnODwHgW4uQGVbZ0uM7mAJ1b/68/JlpUMnWdy5MF6/Vd5eL19YYSPd6FqPwBkNQo/h2NQxdQQ3bn/dpCxrGrqCW7U8rKZl/mfi0Xytk3Am66ZhYbg4y+KAVslDwbXdNL2d5qU5hnYBlTZaa6hs2t1qWdaeeTptcLco+hl5R7w4H5uOGcQbtEkpT18GusOI2xT9dYcVJf7zCSjmbD+Iud2s1NPRb9E+0UICmizb8ZK/+5JOLOulSqwaw5VJr2vB8dSFn89fvv/8H0oq1dA==";
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Encoding.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/standard-fonts/es/Encoding.js
 var decompressedEncodings = decompressJson(all_encodings_compressed_default);
 var allUnicodeMappings = JSON.parse(decompressedEncodings);
 var Encoding = (
@@ -189786,7 +189786,7 @@ var Encodings = {
   WinAnsi: new Encoding("WinAnsi", allUnicodeMappings.win1252)
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/objects.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/objects.js
 var values = function(obj) {
   return Object.keys(obj).map(function(k) {
     return obj[k];
@@ -189800,7 +189800,7 @@ var rectanglesAreEqual = function(a, b) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/validators.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/validators.js
 init_define_import_meta_env();
 var backtick = function(val) {
   return "`" + val + "`";
@@ -189978,7 +189978,7 @@ var assertPositive = function(value2, valueName) {
   }
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/pdfDocEncoding.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/pdfDocEncoding.js
 init_define_import_meta_env();
 var pdfDocEncodingToUnicode = new Uint16Array(256);
 for (idx = 0; idx < 256; idx++) {
@@ -190037,7 +190037,7 @@ var pdfDocEncodingDecode = function(bytes) {
   return String.fromCodePoint.apply(String, codePoints);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/Cache.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/Cache.js
 init_define_import_meta_env();
 var Cache = (
   /** @class */
@@ -190065,7 +190065,7 @@ var Cache = (
 );
 var Cache_default = Cache;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/errors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/errors.js
 var MethodNotImplementedError = (
   /** @class */
   (function(_super) {
@@ -190438,7 +190438,7 @@ var MissingKeywordError = (
   })(PDFParsingError)
 );
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/CharCodes.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/CharCodes.js
 init_define_import_meta_env();
 var CharCodes;
 (function(CharCodes2) {
@@ -190503,11 +190503,11 @@ var CharCodes;
 })(CharCodes || (CharCodes = {}));
 var CharCodes_default = CharCodes;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFContext.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFContext.js
 init_define_import_meta_env();
 var import_pako3 = __toESM(require_pako());
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFHeader.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFHeader.js
 init_define_import_meta_env();
 var PDFHeader = (
   /** @class */
@@ -190549,13 +190549,13 @@ var PDFHeader = (
 );
 var PDFHeader_default = PDFHeader;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFArray.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFArray.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNumber.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNumber.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFObject.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFObject.js
 init_define_import_meta_env();
 var PDFObject = (
   /** @class */
@@ -190579,7 +190579,7 @@ var PDFObject = (
 );
 var PDFObject_default = PDFObject;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNumber.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNumber.js
 var PDFNumber = (
   /** @class */
   (function(_super) {
@@ -190617,7 +190617,7 @@ var PDFNumber = (
 );
 var PDFNumber_default = PDFNumber;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFArray.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFArray.js
 var PDFArray = (
   /** @class */
   (function(_super) {
@@ -190733,7 +190733,7 @@ var PDFArray = (
 );
 var PDFArray_default = PDFArray;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFBool.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFBool.js
 init_define_import_meta_env();
 var ENFORCER = {};
 var PDFBool = (
@@ -190783,16 +190783,16 @@ var PDFBool = (
 );
 var PDFBool_default = PDFBool;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFDict.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFDict.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFName.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFName.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Irregular.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Irregular.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Delimiters.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Delimiters.js
 init_define_import_meta_env();
 var IsDelimiter = new Uint8Array(256);
 IsDelimiter[CharCodes_default.LeftParen] = 1;
@@ -190806,7 +190806,7 @@ IsDelimiter[CharCodes_default.RightCurly] = 1;
 IsDelimiter[CharCodes_default.ForwardSlash] = 1;
 IsDelimiter[CharCodes_default.Percent] = 1;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Whitespace.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Whitespace.js
 init_define_import_meta_env();
 var IsWhitespace = new Uint8Array(256);
 IsWhitespace[CharCodes_default.Null] = 1;
@@ -190816,7 +190816,7 @@ IsWhitespace[CharCodes_default.FormFeed] = 1;
 IsWhitespace[CharCodes_default.CarriageReturn] = 1;
 IsWhitespace[CharCodes_default.Space] = 1;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Irregular.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Irregular.js
 var IsIrregular = new Uint8Array(256);
 for (idx = 0, len2 = 256; idx < len2; idx++) {
   IsIrregular[idx] = IsWhitespace[idx] || IsDelimiter[idx] ? 1 : 0;
@@ -190825,7 +190825,7 @@ var idx;
 var len2;
 IsIrregular[CharCodes_default.Hash] = 1;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFName.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFName.js
 var decodeName = function(name) {
   return name.replace(/#([\dABCDEF]{2})/g, function(_, hex2) {
     return charFromHexCode(hex2);
@@ -190948,7 +190948,7 @@ var PDFName = (
 );
 var PDFName_default = PDFName;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNull.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFNull.js
 init_define_import_meta_env();
 var PDFNull = (
   /** @class */
@@ -190981,7 +190981,7 @@ var PDFNull = (
 );
 var PDFNull_default = new PDFNull();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFDict.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFDict.js
 var PDFDict = (
   /** @class */
   (function(_super) {
@@ -191114,10 +191114,10 @@ var PDFDict = (
 );
 var PDFDict_default = PDFDict;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRawStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRawStream.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFStream.js
 init_define_import_meta_env();
 var PDFStream = (
   /** @class */
@@ -191189,7 +191189,7 @@ var PDFStream = (
 );
 var PDFStream_default = PDFStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRawStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRawStream.js
 var PDFRawStream = (
   /** @class */
   (function(_super) {
@@ -191222,7 +191222,7 @@ var PDFRawStream = (
 );
 var PDFRawStream_default = PDFRawStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRef.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFRef.js
 init_define_import_meta_env();
 var ENFORCER3 = {};
 var pool2 = /* @__PURE__ */ new Map();
@@ -191270,7 +191270,7 @@ var PDFRef = (
 );
 var PDFRef_default = PDFRef;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/operators/PDFOperator.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/operators/PDFOperator.js
 init_define_import_meta_env();
 var PDFOperator = (
   /** @class */
@@ -191326,7 +191326,7 @@ var PDFOperator = (
 );
 var PDFOperator_default = PDFOperator;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/operators/PDFOperatorNames.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/operators/PDFOperatorNames.js
 init_define_import_meta_env();
 var PDFOperatorNames;
 (function(PDFOperatorNames2) {
@@ -191406,10 +191406,10 @@ var PDFOperatorNames;
 })(PDFOperatorNames || (PDFOperatorNames = {}));
 var PDFOperatorNames_default = PDFOperatorNames;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFContentStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFContentStream.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFFlateStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFFlateStream.js
 init_define_import_meta_env();
 var import_pako2 = __toESM(require_pako());
 var PDFFlateStream = (
@@ -191442,7 +191442,7 @@ var PDFFlateStream = (
 );
 var PDFFlateStream_default = PDFFlateStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFContentStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFContentStream.js
 var PDFContentStream = (
   /** @class */
   (function(_super) {
@@ -191505,7 +191505,7 @@ var PDFContentStream = (
 );
 var PDFContentStream_default = PDFContentStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/rng.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/rng.js
 init_define_import_meta_env();
 var SimpleRNG = (
   /** @class */
@@ -191524,7 +191524,7 @@ var SimpleRNG = (
   })()
 );
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFContext.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFContext.js
 var byAscendingObjectNumber = function(_a2, _b2) {
   var a = _a2[0];
   var b = _b2[0];
@@ -191699,10 +191699,10 @@ var PDFContext = (
 );
 var PDFContext_default = PDFContext;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFObjectCopier.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFObjectCopier.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFPageLeaf.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFPageLeaf.js
 init_define_import_meta_env();
 var PDFPageLeaf = (
   /** @class */
@@ -191905,7 +191905,7 @@ var PDFPageLeaf = (
 );
 var PDFPageLeaf_default = PDFPageLeaf;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFObjectCopier.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/PDFObjectCopier.js
 var PDFObjectCopier = (
   /** @class */
   (function() {
@@ -191989,10 +191989,10 @@ var PDFObjectCopier = (
 );
 var PDFObjectCopier_default = PDFObjectCopier;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFWriter.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFWriter.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFCrossRefSection.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFCrossRefSection.js
 init_define_import_meta_env();
 var PDFCrossRefSection = (
   /** @class */
@@ -192112,7 +192112,7 @@ var PDFCrossRefSection = (
 );
 var PDFCrossRefSection_default = PDFCrossRefSection;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFTrailer.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFTrailer.js
 init_define_import_meta_env();
 var PDFTrailer = (
   /** @class */
@@ -192155,7 +192155,7 @@ var PDFTrailer = (
 );
 var PDFTrailer_default = PDFTrailer;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFTrailerDict.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/document/PDFTrailerDict.js
 init_define_import_meta_env();
 var PDFTrailerDict = (
   /** @class */
@@ -192190,7 +192190,7 @@ var PDFTrailerDict = (
 );
 var PDFTrailerDict_default = PDFTrailerDict;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFObjectStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFObjectStream.js
 init_define_import_meta_env();
 var PDFObjectStream = (
   /** @class */
@@ -192265,7 +192265,7 @@ var PDFObjectStream = (
 );
 var PDFObjectStream_default = PDFObjectStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFWriter.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFWriter.js
 var PDFWriter = (
   /** @class */
   (function() {
@@ -192404,10 +192404,10 @@ var PDFWriter = (
 );
 var PDFWriter_default = PDFWriter;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFStreamWriter.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFStreamWriter.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFInvalidObject.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFInvalidObject.js
 init_define_import_meta_env();
 var PDFInvalidObject = (
   /** @class */
@@ -192442,7 +192442,7 @@ var PDFInvalidObject = (
 );
 var PDFInvalidObject_default = PDFInvalidObject;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCrossRefStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCrossRefStream.js
 init_define_import_meta_env();
 var EntryType;
 (function(EntryType2) {
@@ -192623,7 +192623,7 @@ var PDFCrossRefStream = (
 );
 var PDFCrossRefStream_default = PDFCrossRefStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFStreamWriter.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/writers/PDFStreamWriter.js
 var PDFStreamWriter = (
   /** @class */
   (function(_super) {
@@ -192728,10 +192728,10 @@ var PDFStreamWriter = (
 );
 var PDFStreamWriter_default = PDFStreamWriter;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/StandardFontEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/StandardFontEmbedder.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFHexString.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFHexString.js
 init_define_import_meta_env();
 var PDFHexString = (
   /** @class */
@@ -192803,7 +192803,7 @@ var PDFHexString = (
 );
 var PDFHexString_default = PDFHexString;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/StandardFontEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/StandardFontEmbedder.js
 var StandardFontEmbedder = (
   /** @class */
   (function() {
@@ -192886,10 +192886,10 @@ var StandardFontEmbedder = (
 );
 var StandardFontEmbedder_default = StandardFontEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontEmbedder.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CMap.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CMap.js
 init_define_import_meta_env();
 var createCmap = function(glyphs, glyphId) {
   var bfChars = new Array(glyphs.length);
@@ -192930,7 +192930,7 @@ var cmapCodePointFormat = function(codePoint) {
   throw new Error(msg);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/FontFlags.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/FontFlags.js
 init_define_import_meta_env();
 var makeFontFlags = function(options) {
   var flags = 0;
@@ -192969,7 +192969,7 @@ var deriveFontFlags = function(font) {
   return flags;
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFString.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/objects/PDFString.js
 init_define_import_meta_env();
 var PDFString = (
   /** @class */
@@ -193080,7 +193080,7 @@ var PDFString = (
 );
 var PDFString_default = PDFString;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontEmbedder.js
 var CustomFontEmbedder = (
   /** @class */
   (function() {
@@ -193311,7 +193311,7 @@ var CustomFontEmbedder = (
 );
 var CustomFontEmbedder_default = CustomFontEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontSubsetEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/CustomFontSubsetEmbedder.js
 init_define_import_meta_env();
 var CustomFontSubsetEmbedder = (
   /** @class */
@@ -193378,7 +193378,7 @@ var CustomFontSubsetEmbedder = (
 );
 var CustomFontSubsetEmbedder_default = CustomFontSubsetEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/FileEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/FileEmbedder.js
 init_define_import_meta_env();
 var AFRelationship;
 (function(AFRelationship2) {
@@ -193449,7 +193449,7 @@ var FileEmbedder = (
 );
 var FileEmbedder_default = FileEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/JpegEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/JpegEmbedder.js
 init_define_import_meta_env();
 var MARKERS = [
   65472,
@@ -193562,13 +193562,13 @@ var JpegEmbedder = (
 );
 var JpegEmbedder_default = JpegEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PngEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PngEmbedder.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/png.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/png.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/@pdf-lib/upng/UPNG.js
+// absorb/plugins/dsh-engine/viz/node_modules/@pdf-lib/upng/UPNG.js
 init_define_import_meta_env();
 var import_pako4 = __toESM(require_pako());
 var UPNG = {};
@@ -194925,7 +194925,7 @@ UPNG.encode.concatRGBA = function(bufs) {
 };
 var UPNG_default = UPNG;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/png.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/utils/png.js
 var getImageType = function(ctype) {
   if (ctype === 0)
     return PngType.Greyscale;
@@ -194990,7 +194990,7 @@ var PNG = (
   })()
 );
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PngEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PngEmbedder.js
 var PngEmbedder = (
   /** @class */
   (function() {
@@ -195056,19 +195056,19 @@ var PngEmbedder = (
 );
 var PngEmbedder_default = PngEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PDFPageEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PDFPageEmbedder.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/decode.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/decode.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Ascii85Stream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Ascii85Stream.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/DecodeStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/DecodeStream.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Stream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Stream.js
 init_define_import_meta_env();
 var Stream = (
   /** @class */
@@ -195170,7 +195170,7 @@ var Stream = (
 );
 var Stream_default = Stream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/DecodeStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/DecodeStream.js
 var emptyBuffer = new Uint8Array(0);
 var DecodeStream = (
   /** @class */
@@ -195308,7 +195308,7 @@ var DecodeStream = (
 );
 var DecodeStream_default = DecodeStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Ascii85Stream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/Ascii85Stream.js
 var isSpace = function(ch) {
   return ch === 32 || ch === 9 || ch === 13 || ch === 10;
 };
@@ -195383,7 +195383,7 @@ var Ascii85Stream = (
 );
 var Ascii85Stream_default = Ascii85Stream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/AsciiHexStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/AsciiHexStream.js
 init_define_import_meta_env();
 var AsciiHexStream = (
   /** @class */
@@ -195441,7 +195441,7 @@ var AsciiHexStream = (
 );
 var AsciiHexStream_default = AsciiHexStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/FlateStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/FlateStream.js
 init_define_import_meta_env();
 var codeLenCodeMap = new Int32Array([
   16,
@@ -196321,7 +196321,7 @@ var FlateStream = (
 );
 var FlateStream_default = FlateStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/LZWStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/LZWStream.js
 init_define_import_meta_env();
 var LZWStream = (
   /** @class */
@@ -196445,7 +196445,7 @@ var LZWStream = (
 );
 var LZWStream_default = LZWStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/RunLengthStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/RunLengthStream.js
 init_define_import_meta_env();
 var RunLengthStream = (
   /** @class */
@@ -196488,7 +196488,7 @@ var RunLengthStream = (
 );
 var RunLengthStream_default = RunLengthStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/decode.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/streams/decode.js
 var decodeStream = function(stream2, encoding, params) {
   if (encoding === PDFName_default.of("FlateDecode")) {
     return new FlateStream_default(stream2);
@@ -196531,7 +196531,7 @@ var decodePDFRawStream = function(_a2) {
   return stream2;
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PDFPageEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/PDFPageEmbedder.js
 var fullPageBoundingBox = function(page) {
   var mediaBox = page.MediaBox();
   var width = mediaBox.lookup(2, PDFNumber_default).asNumber() - mediaBox.lookup(0, PDFNumber_default).asNumber();
@@ -196611,7 +196611,7 @@ var PDFPageEmbedder = (
 );
 var PDFPageEmbedder_default = PDFPageEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/interactive/ViewerPreferences.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/interactive/ViewerPreferences.js
 init_define_import_meta_env();
 var asEnum = function(rawValue, enumType) {
   if (rawValue === void 0)
@@ -196846,19 +196846,19 @@ var ViewerPreferences = (
 );
 var ViewerPreferences_default = ViewerPreferences;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCatalog.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCatalog.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroButton.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroTerminal.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroTerminal.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroField.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroField.js
 init_define_import_meta_env();
 var tfRegex = /\/([^\0\t\n\f\r\ ]+)[\0\t\n\f\r\ ]*(\d*\.\d+|\d+)?[\0\t\n\f\r\ ]+Tf/;
 var PDFAcroField = (
@@ -196990,10 +196990,10 @@ var PDFAcroField = (
 );
 var PDFAcroField_default = PDFAcroField;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFWidgetAnnotation.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFWidgetAnnotation.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/BorderStyle.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/BorderStyle.js
 init_define_import_meta_env();
 var BorderStyle = (
   /** @class */
@@ -197023,7 +197023,7 @@ var BorderStyle = (
 );
 var BorderStyle_default = BorderStyle;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFAnnotation.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFAnnotation.js
 init_define_import_meta_env();
 var PDFAnnotation = (
   /** @class */
@@ -197140,7 +197140,7 @@ var PDFAnnotation = (
 );
 var PDFAnnotation_default = PDFAnnotation;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/AppearanceCharacteristics.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/AppearanceCharacteristics.js
 init_define_import_meta_env();
 var AppearanceCharacteristics = (
   /** @class */
@@ -197258,7 +197258,7 @@ var AppearanceCharacteristics = (
 );
 var AppearanceCharacteristics_default = AppearanceCharacteristics;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFWidgetAnnotation.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/PDFWidgetAnnotation.js
 var PDFWidgetAnnotation = (
   /** @class */
   (function(_super) {
@@ -197361,7 +197361,7 @@ var PDFWidgetAnnotation = (
 );
 var PDFWidgetAnnotation_default = PDFWidgetAnnotation;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroTerminal.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroTerminal.js
 var PDFAcroTerminal = (
   /** @class */
   (function(_super) {
@@ -197417,7 +197417,7 @@ var PDFAcroTerminal = (
 );
 var PDFAcroTerminal_default = PDFAcroTerminal;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroButton.js
 var PDFAcroButton = (
   /** @class */
   (function(_super) {
@@ -197502,7 +197502,7 @@ var PDFAcroButton = (
 );
 var PDFAcroButton_default = PDFAcroButton;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroCheckBox.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroCheckBox.js
 init_define_import_meta_env();
 var PDFAcroCheckBox = (
   /** @class */
@@ -197551,10 +197551,10 @@ var PDFAcroCheckBox = (
 );
 var PDFAcroCheckBox_default = PDFAcroCheckBox;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroChoice.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroChoice.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/flags.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/flags.js
 init_define_import_meta_env();
 var flag = function(bitIndex) {
   return 1 << bitIndex;
@@ -197592,7 +197592,7 @@ var AcroChoiceFlags;
   AcroChoiceFlags2[AcroChoiceFlags2["CommitOnSelChange"] = flag(27 - 1)] = "CommitOnSelChange";
 })(AcroChoiceFlags || (AcroChoiceFlags = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroChoice.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroChoice.js
 var PDFAcroChoice = (
   /** @class */
   (function(_super) {
@@ -197709,7 +197709,7 @@ var PDFAcroChoice = (
 );
 var PDFAcroChoice_default = PDFAcroChoice;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroComboBox.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroComboBox.js
 init_define_import_meta_env();
 var PDFAcroComboBox = (
   /** @class */
@@ -197735,10 +197735,10 @@ var PDFAcroComboBox = (
 );
 var PDFAcroComboBox_default = PDFAcroComboBox;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroForm.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroForm.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroNonTerminal.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroNonTerminal.js
 init_define_import_meta_env();
 var PDFAcroNonTerminal = (
   /** @class */
@@ -197772,10 +197772,10 @@ var PDFAcroNonTerminal = (
 );
 var PDFAcroNonTerminal_default = PDFAcroNonTerminal;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/utils.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/utils.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroSignature.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroSignature.js
 init_define_import_meta_env();
 var PDFAcroSignature = (
   /** @class */
@@ -197792,7 +197792,7 @@ var PDFAcroSignature = (
 );
 var PDFAcroSignature_default = PDFAcroSignature;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroText.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroText.js
 init_define_import_meta_env();
 var PDFAcroText = (
   /** @class */
@@ -197858,7 +197858,7 @@ var PDFAcroText = (
 );
 var PDFAcroText_default = PDFAcroText;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroPushButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroPushButton.js
 init_define_import_meta_env();
 var PDFAcroPushButton = (
   /** @class */
@@ -197884,7 +197884,7 @@ var PDFAcroPushButton = (
 );
 var PDFAcroPushButton_default = PDFAcroPushButton;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroRadioButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroRadioButton.js
 init_define_import_meta_env();
 var PDFAcroRadioButton = (
   /** @class */
@@ -197939,7 +197939,7 @@ var PDFAcroRadioButton = (
 );
 var PDFAcroRadioButton_default = PDFAcroRadioButton;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroListBox.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroListBox.js
 init_define_import_meta_env();
 var PDFAcroListBox = (
   /** @class */
@@ -197964,7 +197964,7 @@ var PDFAcroListBox = (
 );
 var PDFAcroListBox_default = PDFAcroListBox;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/utils.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/utils.js
 var createPDFAcroFields = function(kidDicts) {
   if (!kidDicts)
     return [];
@@ -198051,7 +198051,7 @@ var ascend = function(startNode, visitor) {
     ascend(Parent, visitor);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroForm.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/acroform/PDFAcroForm.js
 var PDFAcroForm = (
   /** @class */
   (function() {
@@ -198127,7 +198127,7 @@ var PDFAcroForm = (
 );
 var PDFAcroForm_default = PDFAcroForm;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCatalog.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFCatalog.js
 var PDFCatalog = (
   /** @class */
   (function(_super) {
@@ -198196,7 +198196,7 @@ var PDFCatalog = (
 );
 var PDFCatalog_default = PDFCatalog;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFPageTree.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/structures/PDFPageTree.js
 init_define_import_meta_env();
 var PDFPageTree = (
   /** @class */
@@ -198339,13 +198339,13 @@ var PDFPageTree = (
 );
 var PDFPageTree_default = PDFPageTree;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectParser.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/BaseParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/BaseParser.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Numeric.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Numeric.js
 init_define_import_meta_env();
 var IsDigit = new Uint8Array(256);
 IsDigit[CharCodes_default.Zero] = 1;
@@ -198369,7 +198369,7 @@ for (idx = 0, len2 = 256; idx < len2; idx++) {
 var idx;
 var len2;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/BaseParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/BaseParser.js
 var Newline = CharCodes_default.Newline;
 var CarriageReturn = CharCodes_default.CarriageReturn;
 var BaseParser = (
@@ -198472,7 +198472,7 @@ var BaseParser = (
 );
 var BaseParser_default = BaseParser;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/ByteStream.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/ByteStream.js
 init_define_import_meta_env();
 var ByteStream = (
   /** @class */
@@ -198535,7 +198535,7 @@ var ByteStream = (
 );
 var ByteStream_default = ByteStream;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Keywords.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/syntax/Keywords.js
 init_define_import_meta_env();
 var Space = CharCodes_default.Space;
 var CarriageReturn2 = CharCodes_default.CarriageReturn;
@@ -198618,7 +198618,7 @@ var Keywords = {
   EOF3endstream: __spreadArrays([Newline2], endstream)
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectParser.js
 var PDFObjectParser = (
   /** @class */
   (function(_super) {
@@ -198809,7 +198809,7 @@ var PDFObjectParser = (
 );
 var PDFObjectParser_default = PDFObjectParser;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectStreamParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFObjectStreamParser.js
 init_define_import_meta_env();
 var PDFObjectStreamParser = (
   /** @class */
@@ -198882,10 +198882,10 @@ var PDFObjectStreamParser = (
 );
 var PDFObjectStreamParser_default = PDFObjectStreamParser;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFParser.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFXRefStreamParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFXRefStreamParser.js
 init_define_import_meta_env();
 var PDFXRefStreamParser = (
   /** @class */
@@ -198967,7 +198967,7 @@ var PDFXRefStreamParser = (
 );
 var PDFXRefStreamParser_default = PDFXRefStreamParser;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFParser.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/parser/PDFParser.js
 var PDFParser = (
   /** @class */
   (function(_super) {
@@ -199283,10 +199283,10 @@ var PDFParser = (
 );
 var PDFParser_default = PDFParser;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/flags.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/annotation/flags.js
 init_define_import_meta_env();
 var flag2 = function(bitIndex) {
   return 1 << bitIndex;
@@ -199305,7 +199305,7 @@ var AnnotationFlags;
   AnnotationFlags2[AnnotationFlags2["LockedContents"] = flag2(10 - 1)] = "LockedContents";
 })(AnnotationFlags || (AnnotationFlags = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/objects.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/objects.js
 var asPDFName = function(name) {
   return name instanceof PDFName_default ? name : PDFName_default.of(name);
 };
@@ -199316,7 +199316,7 @@ var asNumber = function(num) {
   return num instanceof PDFNumber_default ? num.asNumber() : num;
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/rotations.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/rotations.js
 init_define_import_meta_env();
 var RotationTypes;
 (function(RotationTypes2) {
@@ -199385,7 +199385,7 @@ var rotateRectangle = function(rectangle, borderWidth, degreeAngle) {
     return { x: x - b, y: y - b, width: w, height: h2 };
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operators.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operators.js
 var clip = function() {
   return PDFOperator_default.of(PDFOperatorNames_default.ClipNonZero);
 };
@@ -199577,7 +199577,7 @@ var endMarkedContent = function() {
   return PDFOperator_default.of(PDFOperatorNames_default.EndMarkedContent);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/colors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/colors.js
 var ColorTypes;
 (function(ColorTypes2) {
   ColorTypes2["Grayscale"] = "Grayscale";
@@ -199620,7 +199620,7 @@ var colorToComponents = function(color2) {
   return color2.type === Grayscale ? [color2.gray] : color2.type === RGB ? [color2.red, color2.green, color2.blue] : color2.type === CMYK ? [color2.cyan, color2.magenta, color2.yellow, color2.key] : error("Invalid color: " + JSON.stringify(color2));
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/svgPath.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/svgPath.js
 init_define_import_meta_env();
 var cx = 0;
 var cy = 0;
@@ -199975,7 +199975,7 @@ var svgPathToOperators = function(path) {
   return apply(parse(path));
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operations.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/operations.js
 var drawLinesOfText = function(lines, options) {
   var operators = [
     pushGraphicsState(),
@@ -200401,10 +200401,10 @@ var drawOptionList = function(options) {
   ]);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/layout.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/layout.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/errors.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/errors.js
 init_define_import_meta_env();
 var EncryptedPDFError = (
   /** @class */
@@ -200592,7 +200592,7 @@ var InvalidMaxLengthError = (
   })(Error)
 );
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/alignment.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/alignment.js
 init_define_import_meta_env();
 var TextAlignment;
 (function(TextAlignment2) {
@@ -200601,7 +200601,7 @@ var TextAlignment;
   TextAlignment2[TextAlignment2["Right"] = 2] = "Right";
 })(TextAlignment || (TextAlignment = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/layout.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/layout.js
 var MIN_FONT_SIZE = 4;
 var MAX_FONT_SIZE = 500;
 var computeFontSize = function(lines, font, bounds, multiline) {
@@ -200794,7 +200794,7 @@ var layoutSinglelineText = function(text2, _a2) {
   };
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/appearances.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/appearances.js
 var normalizeAppearance = function(appearance) {
   if ("normal" in appearance)
     return appearance;
@@ -201179,16 +201179,16 @@ var defaultOptionListAppearanceProvider = function(optionList, widget, font) {
   }));
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFButton.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPage.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPage.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocument.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocument.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFEmbeddedPage.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFEmbeddedPage.js
 init_define_import_meta_env();
 var PDFEmbeddedPage = (
   /** @class */
@@ -201239,7 +201239,7 @@ var PDFEmbeddedPage = (
 );
 var PDFEmbeddedPage_default = PDFEmbeddedPage;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFFont.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFFont.js
 init_define_import_meta_env();
 var PDFFont = (
   /** @class */
@@ -201314,7 +201314,7 @@ var PDFFont = (
 );
 var PDFFont_default = PDFFont;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFImage.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFImage.js
 init_define_import_meta_env();
 var PDFImage = (
   /** @class */
@@ -201382,19 +201382,19 @@ var PDFImage = (
 );
 var PDFImage_default = PDFImage;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFForm.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFForm.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFCheckBox.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFCheckBox.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFField.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFField.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/image/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/image/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/image/alignment.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/image/alignment.js
 init_define_import_meta_env();
 var ImageAlignment;
 (function(ImageAlignment2) {
@@ -201403,7 +201403,7 @@ var ImageAlignment;
   ImageAlignment2[ImageAlignment2["Right"] = 2] = "Right";
 })(ImageAlignment || (ImageAlignment = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFField.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFField.js
 var assertFieldAppearanceOptions = function(options) {
   assertOrUndefined(options === null || options === void 0 ? void 0 : options.x, "options.x", ["number"]);
   assertOrUndefined(options === null || options === void 0 ? void 0 : options.y, "options.y", ["number"]);
@@ -201616,7 +201616,7 @@ var PDFField = (
 );
 var PDFField_default = PDFField;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFCheckBox.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFCheckBox.js
 var PDFCheckBox = (
   /** @class */
   (function(_super) {
@@ -201719,7 +201719,7 @@ var PDFCheckBox = (
 );
 var PDFCheckBox_default = PDFCheckBox;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFDropdown.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFDropdown.js
 init_define_import_meta_env();
 var PDFDropdown = (
   /** @class */
@@ -201923,7 +201923,7 @@ var PDFDropdown = (
 );
 var PDFDropdown_default = PDFDropdown;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFOptionList.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFOptionList.js
 init_define_import_meta_env();
 var PDFOptionList = (
   /** @class */
@@ -202105,7 +202105,7 @@ var PDFOptionList = (
 );
 var PDFOptionList_default = PDFOptionList;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFRadioGroup.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFRadioGroup.js
 init_define_import_meta_env();
 var PDFRadioGroup = (
   /** @class */
@@ -202257,7 +202257,7 @@ var PDFRadioGroup = (
 );
 var PDFRadioGroup_default = PDFRadioGroup;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFSignature.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFSignature.js
 init_define_import_meta_env();
 var PDFSignature = (
   /** @class */
@@ -202282,7 +202282,7 @@ var PDFSignature = (
 );
 var PDFSignature_default = PDFSignature;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFTextField.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFTextField.js
 init_define_import_meta_env();
 var PDFTextField = (
   /** @class */
@@ -202507,7 +202507,7 @@ var PDFTextField = (
 );
 var PDFTextField_default = PDFTextField;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/StandardFonts.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/StandardFonts.js
 init_define_import_meta_env();
 var StandardFonts;
 (function(StandardFonts2) {
@@ -202527,7 +202527,7 @@ var StandardFonts;
   StandardFonts2["ZapfDingbats"] = "ZapfDingbats";
 })(StandardFonts || (StandardFonts = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFForm.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFForm.js
 var PDFForm = (
   /** @class */
   (function() {
@@ -202884,7 +202884,7 @@ var addFieldToParent = function(_a2, _b2, partialName) {
   field.setParent(parentRef);
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/sizes.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/sizes.js
 init_define_import_meta_env();
 var PageSizes = {
   "4A0": [4767.87, 6740.79],
@@ -202939,7 +202939,7 @@ var PageSizes = {
   Tabloid: [792, 1224]
 };
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocumentOptions.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocumentOptions.js
 init_define_import_meta_env();
 var ParseSpeeds;
 (function(ParseSpeeds2) {
@@ -202949,7 +202949,7 @@ var ParseSpeeds;
   ParseSpeeds2[ParseSpeeds2["Slow"] = 100] = "Slow";
 })(ParseSpeeds || (ParseSpeeds = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFEmbeddedFile.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFEmbeddedFile.js
 init_define_import_meta_env();
 var PDFEmbeddedFile = (
   /** @class */
@@ -203008,7 +203008,7 @@ var PDFEmbeddedFile = (
 );
 var PDFEmbeddedFile_default = PDFEmbeddedFile;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFJavaScript.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFJavaScript.js
 init_define_import_meta_env();
 var PDFJavaScript = (
   /** @class */
@@ -203063,7 +203063,7 @@ var PDFJavaScript = (
 );
 var PDFJavaScript_default = PDFJavaScript;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/JavaScriptEmbedder.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/core/embedders/JavaScriptEmbedder.js
 init_define_import_meta_env();
 var JavaScriptEmbedder = (
   /** @class */
@@ -203102,7 +203102,7 @@ var JavaScriptEmbedder = (
 );
 var JavaScriptEmbedder_default = JavaScriptEmbedder;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocument.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFDocument.js
 var PDFDocument = (
   /** @class */
   (function() {
@@ -203788,7 +203788,7 @@ function assertIsLiteralOrHexString(pdfObject) {
   }
 }
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPageOptions.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPageOptions.js
 init_define_import_meta_env();
 var BlendMode;
 (function(BlendMode2) {
@@ -203806,7 +203806,7 @@ var BlendMode;
   BlendMode2["Exclusion"] = "Exclusion";
 })(BlendMode || (BlendMode = {}));
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPage.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/PDFPage.js
 var PDFPage = (
   /** @class */
   (function() {
@@ -204458,7 +204458,7 @@ var PDFPage = (
 );
 var PDFPage_default = PDFPage;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFButton.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/form/PDFButton.js
 var PDFButton = (
   /** @class */
   (function(_super) {
@@ -204552,13 +204552,13 @@ var PDFButton = (
 );
 var PDFButton_default = PDFButton;
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/api/text/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/pdf-lib/es/types/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/pdf-lib/es/types/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/upstream/caseboard/visualExport.ts
+// plugins/dsh-engine/viz/upstream/case-graph/visualExport.ts
 function bytesToBase64(bytes) {
   const chunkSize = 32768;
   let binary = "";
@@ -204661,16 +204661,16 @@ function createVisualCoverDataUrl(graph, revision) {
   return canvas.toDataURL("image/png");
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/CaseGraphCanvas.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/CaseGraphCanvas.tsx
 init_define_import_meta_env();
 var import_react9 = require("react");
 
-// plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/esm/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/esm/index.js
 init_define_import_meta_env();
 var import_jsx_runtime5 = require("react/jsx-runtime");
 var import_react8 = require("react");
 
-// plugins/dsh-engine/viz/node_modules/classcat/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/classcat/index.js
 init_define_import_meta_env();
 function cc(names) {
   if (typeof names === "string" || typeof names === "number") return "" + names;
@@ -204689,13 +204689,13 @@ function cc(names) {
   return out2;
 }
 
-// plugins/dsh-engine/viz/node_modules/@xyflow/system/dist/esm/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/@xyflow/system/dist/esm/index.js
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/d3-drag/dist/d3-drag.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-drag/dist/d3-drag.mjs
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/d3-dispatch/dist/d3-dispatch.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-dispatch/dist/d3-dispatch.mjs
 init_define_import_meta_env();
 var noop = { value: () => {
 } };
@@ -204765,7 +204765,7 @@ function set(type, name, callback) {
   return type;
 }
 
-// plugins/dsh-engine/viz/node_modules/d3-selection/dist/d3-selection.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-selection/dist/d3-selection.mjs
 init_define_import_meta_env();
 var xhtml = "http://www.w3.org/1999/xhtml";
 var namespaces = {
@@ -205510,7 +205510,7 @@ function pointer(event, node2) {
   return [event.pageX, event.pageY];
 }
 
-// plugins/dsh-engine/viz/node_modules/d3-drag/dist/d3-drag.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-drag/dist/d3-drag.mjs
 var nonpassive = { passive: false };
 var nonpassivecapture = { capture: true, passive: false };
 function nopropagation(event) {
@@ -205719,13 +205719,13 @@ function drag() {
   return drag2;
 }
 
-// plugins/dsh-engine/viz/node_modules/d3-zoom/dist/d3-zoom.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-zoom/dist/d3-zoom.mjs
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/d3-interpolate/dist/d3-interpolate.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-interpolate/dist/d3-interpolate.mjs
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/d3-color/dist/d3-color.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-color/dist/d3-color.mjs
 init_define_import_meta_env();
 function define2(constructor, factory, prototype) {
   constructor.prototype = factory.prototype = prototype;
@@ -206209,7 +206209,7 @@ define2(Cubehelix, cubehelix, extend(Color, {
   }
 }));
 
-// plugins/dsh-engine/viz/node_modules/d3-interpolate/dist/d3-interpolate.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-interpolate/dist/d3-interpolate.mjs
 function basis(t12, v0, v12, v22, v32) {
   var t22 = t12 * t12, t32 = t22 * t12;
   return ((1 - 3 * t12 + 3 * t22 - t32) * v0 + (4 - 6 * t22 + 3 * t32) * v12 + (1 + 3 * t12 + 3 * t22 - 3 * t32) * v22 + t32 * v32) / 6;
@@ -206562,10 +206562,10 @@ function cubehelix2(hue) {
 var cubehelix_default = cubehelix2(hue$1);
 var cubehelixLong = cubehelix2(nogamma);
 
-// plugins/dsh-engine/viz/node_modules/d3-transition/dist/d3-transition.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-transition/dist/d3-transition.mjs
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/node_modules/d3-timer/dist/d3-timer.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-timer/dist/d3-timer.mjs
 init_define_import_meta_env();
 var frame = 0;
 var timeout$1 = 0;
@@ -206677,7 +206677,7 @@ function timeout(callback, delay, time) {
   return t;
 }
 
-// plugins/dsh-engine/viz/node_modules/d3-ease/dist/d3-ease.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-ease/dist/d3-ease.mjs
 init_define_import_meta_env();
 function cubicInOut(t) {
   return ((t *= 2) <= 1 ? t * t * t : (t -= 2) * t * t + 2) / 2;
@@ -206790,7 +206790,7 @@ var elasticInOut = (function custom9(a, p) {
   return elasticInOut2;
 })(amplitude, period);
 
-// plugins/dsh-engine/viz/node_modules/d3-transition/dist/d3-transition.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-transition/dist/d3-transition.mjs
 var emptyOn = dispatch("start", "end", "cancel", "interrupt");
 var emptyTween = [];
 var CREATED = 0;
@@ -207424,7 +207424,7 @@ function selection_transition(name) {
 selection.prototype.interrupt = selection_interrupt;
 selection.prototype.transition = selection_transition;
 
-// plugins/dsh-engine/viz/node_modules/d3-zoom/dist/d3-zoom.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/d3-zoom/dist/d3-zoom.mjs
 var constant4 = (x) => () => x;
 function ZoomEvent(type, {
   sourceEvent: sourceEvent2,
@@ -207807,7 +207807,7 @@ function zoom2() {
   return zoom3;
 }
 
-// plugins/dsh-engine/viz/node_modules/@xyflow/system/dist/esm/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/@xyflow/system/dist/esm/index.js
 var errorMessages = {
   error001: (lib = "react") => `Seems like you have not used ${lib === "svelte" ? "SvelteFlowProvider" : "ReactFlowProvider"} as an ancestor. Help: https://${lib}flow.dev/error#001`,
   error002: () => "It looks like you've created a new nodeTypes or edgeTypes object. If this wasn't on purpose please define the nodeTypes/edgeTypes outside of the component or memoize them.",
@@ -210433,12 +210433,12 @@ function XYResizer({ domNode, nodeId, getStoreItems, onChange, onEnd }) {
   };
 }
 
-// plugins/dsh-engine/viz/node_modules/zustand/esm/traditional.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/zustand/esm/traditional.mjs
 init_define_import_meta_env();
 var import_react7 = __toESM(require("react"), 1);
 var import_with_selector = __toESM(require_with_selector(), 1);
 
-// plugins/dsh-engine/viz/node_modules/zustand/esm/vanilla.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/zustand/esm/vanilla.mjs
 init_define_import_meta_env();
 var createStoreImpl = (createState) => {
   let state;
@@ -210471,7 +210471,7 @@ var createStoreImpl = (createState) => {
 };
 var createStore = (createState) => createState ? createStoreImpl(createState) : createStoreImpl;
 
-// plugins/dsh-engine/viz/node_modules/zustand/esm/traditional.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/zustand/esm/traditional.mjs
 var { useDebugValue } = import_react7.default;
 var { useSyncExternalStoreWithSelector } = import_with_selector.default;
 var identity3 = (arg) => arg;
@@ -210494,7 +210494,7 @@ var createWithEqualityFnImpl = (createState, defaultEqualityFn) => {
 };
 var createWithEqualityFn = (createState, defaultEqualityFn) => createState ? createWithEqualityFnImpl(createState, defaultEqualityFn) : createWithEqualityFnImpl;
 
-// plugins/dsh-engine/viz/node_modules/zustand/esm/shallow.mjs
+// absorb/plugins/dsh-engine/viz/node_modules/zustand/esm/shallow.mjs
 init_define_import_meta_env();
 function shallow$1(objA, objB) {
   if (Object.is(objA, objB)) {
@@ -210533,7 +210533,7 @@ function shallow$1(objA, objB) {
   return true;
 }
 
-// plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/esm/index.js
+// absorb/plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/esm/index.js
 var import_react_dom = require("react-dom");
 var StoreContext = (0, import_react8.createContext)(null);
 var Provider$1 = StoreContext.Provider;
@@ -213767,7 +213767,7 @@ function ResizeControl({ nodeId, position: position2, variant = ResizeControlVar
 }
 var NodeResizeControl = (0, import_react8.memo)(ResizeControl);
 
-// plugins/dsh-engine/viz/upstream/caseboard/layout.ts
+// plugins/dsh-engine/viz/upstream/case-graph/layout.ts
 init_define_import_meta_env();
 var import_elk_bundled = __toESM(require_elk_bundled(), 1);
 var NODE_WIDTH = 220;
@@ -213823,7 +213823,7 @@ async function layoutCaseGraph(graph, view2) {
   };
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/CaseGraphCanvas.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/CaseGraphCanvas.tsx
 var import_jsx_runtime6 = require("react/jsx-runtime");
 function CaseNode({ data, selected: selected2 }) {
   const node2 = data.graphNode;
@@ -213983,10 +213983,10 @@ function CaseGraphCanvas({
   ) });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/LegalTimelineView.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/LegalTimelineView.tsx
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/upstream/caseboard/viewConfig.ts
+// plugins/dsh-engine/viz/upstream/case-graph/viewConfig.ts
 init_define_import_meta_env();
 function configChoice(view2, key, allowed, fallback) {
   const value2 = view2.config[key];
@@ -214000,7 +214000,7 @@ function withViewConfig(view2, key, value2) {
   return { ...view2, config: { ...view2.config, [key]: value2 } };
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/LegalTimelineView.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/LegalTimelineView.tsx
 var import_jsx_runtime7 = require("react/jsx-runtime");
 function timelineOrientation(view2) {
   return configChoice(view2, "orientation", ["vertical", "horizontal"], "vertical");
@@ -214133,7 +214133,7 @@ function LegalTimelineView({
   }) }) });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/EvidenceMatrixView.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/EvidenceMatrixView.tsx
 init_define_import_meta_env();
 var import_jsx_runtime8 = require("react/jsx-runtime");
 function buildEvidenceMatrix(graph, view2) {
@@ -214224,7 +214224,7 @@ function EvidenceMatrixView({ graph, view: view2, onSelectNode }) {
   ] }) });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/QuantitativeChartView.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/QuantitativeChartView.tsx
 init_define_import_meta_env();
 var import_react11 = require("react");
 var import_jsx_runtime9 = require("react/jsx-runtime");
@@ -214248,7 +214248,7 @@ function buildChartOption(dataset2, view2) {
       description: `${view2.title}\u3002\u6570\u636E\u6765\u6E90\uFF1A${dataset2.title}\u3002`
     },
     animation: false,
-    color: ECHARTS_CASEBOARD_THEME.color,
+    color: ECHARTS_CASEGRAPH_THEME.color,
     dataset: {
       dimensions: dataset2.columns.map((column) => column.key),
       source: dataset2.rows
@@ -214322,8 +214322,8 @@ function QuantitativeChartView({ dataset: dataset2, view: view2 }) {
         components.AriaComponent,
         renderers.CanvasRenderer
       ]);
-      core.registerTheme("caseboard-visual", ECHARTS_CASEBOARD_THEME);
-      const instance = core.init(host, "caseboard-visual", { renderer: "canvas" });
+      core.registerTheme("casegraph-visual", ECHARTS_CASEGRAPH_THEME);
+      const instance = core.init(host, "casegraph-visual", { renderer: "canvas" });
       chart = instance;
       instance.on("finished", () => {
         if (!disposed) host.dataset.visualExportRoot = "ready";
@@ -214352,7 +214352,7 @@ function QuantitativeChartView({ dataset: dataset2, view: view2 }) {
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { ref: hostRef, className: "h-full min-h-[360px] w-full", "aria-label": view2.title });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/BarTableView.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/BarTableView.tsx
 init_define_import_meta_env();
 var import_react12 = require("react");
 var import_jsx_runtime10 = require("react/jsx-runtime");
@@ -214392,7 +214392,7 @@ function BarTableView({ dataset: dataset2, view: view2 }) {
   ] }) });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/NodeInspector.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/NodeInspector.tsx
 init_define_import_meta_env();
 var import_jsx_runtime11 = require("react/jsx-runtime");
 var STATUS_OPTIONS = [
@@ -214590,7 +214590,7 @@ function NodeInspector({ node: node2, onChange, onOpenSource }) {
   ] });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/ProposalReviewPanel.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/ProposalReviewPanel.tsx
 init_define_import_meta_env();
 var import_react13 = require("react");
 var import_jsx_runtime12 = require("react/jsx-runtime");
@@ -214867,7 +214867,7 @@ function ProposalReviewPanel({
   ] });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/ViewSettingsPanel.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/ViewSettingsPanel.tsx
 init_define_import_meta_env();
 var import_jsx_runtime13 = require("react/jsx-runtime");
 function SelectSetting({
@@ -214962,7 +214962,7 @@ function ViewSettingsPanel({ view: view2, onChange }) {
   ] });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/AiVisualAdjustPanel.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/AiVisualAdjustPanel.tsx
 init_define_import_meta_env();
 var import_react14 = require("react");
 var import_jsx_runtime14 = require("react/jsx-runtime");
@@ -215040,7 +215040,7 @@ function AiVisualAdjustPanel({ view: view2, busy, onSubmit }) {
   ] });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/CaseVisualizationWorkspace.tsx
+// plugins/dsh-engine/viz/upstream/case-graph/CaseVisualizationWorkspace.tsx
 var import_jsx_runtime15 = require("react/jsx-runtime");
 var VisualizationErrorBoundary = class extends import_react15.Component {
   state = { error: null };
@@ -215873,10 +215873,10 @@ function CaseVisualizationWorkspace({
   ] });
 }
 
-// plugins/dsh-engine/viz/upstream/caseboard/validate.ts
+// plugins/dsh-engine/viz/upstream/case-graph/validate.ts
 init_define_import_meta_env();
 
-// plugins/dsh-engine/viz/upstream/caseboard/types.ts
+// plugins/dsh-engine/viz/upstream/case-graph/types.ts
 init_define_import_meta_env();
 var NODE_KINDS = [
   "actor",
@@ -215925,7 +215925,7 @@ var VIEW_KINDS = [
   "bar_table"
 ];
 
-// plugins/dsh-engine/viz/upstream/caseboard/validate.ts
+// plugins/dsh-engine/viz/upstream/case-graph/validate.ts
 var VISUAL_LIMITS = {
   nodes: 300,
   edges: 600,
@@ -216349,7 +216349,7 @@ var resolveCaseVisualProposal = (body) => workspace("resolve", body);
 var restoreCaseVisual = (body) => workspace("restore", body);
 var listCaseVisualProposals = async (caseId, workspaceId) => (await api("proposals", { caseId, workspaceId })).proposals.map((p) => ({ ...parseProposal(p), raw: p.raw }));
 var exportCaseVisual = (body) => api("export", body);
-function CaseBoard({ caseId, onClose }) {
+function CaseGraphHost({ caseId, onClose }) {
   const [current, setCurrent] = (0, import_react16.useState)(null);
   const [error3, setError] = (0, import_react16.useState)("");
   const [source, setSource] = (0, import_react16.useState)(null);
@@ -216503,7 +216503,7 @@ function SelfprintPanel({ api: api3, threadId }) {
   const [sources, rows] = (0, import_react17.useState)(() => [material2()]), [busy, B2] = (0, import_react17.useState)(false), [message, M] = (0, import_react17.useState)("");
   const [txt, T] = (0, import_react17.useState)(""), [items, I] = (0, import_react17.useState)(""), [ids, remember] = (0, import_react17.useState)([]);
   const store = "selfprint-" + threadId;
-  const send = (path, body) => api3("nlv-timeline/" + path, { threadId, ...body });
+  const send = (path, body) => api3("viz-timeline/" + path, { threadId, ...body });
   async function run(fn) {
     M("");
     B2(true);
@@ -217025,7 +217025,7 @@ function CatalogSection({ threadId, api: api3, call }) {
   }
   const query = (id3) => "?threadId=" + encodeURIComponent(threadId) + "&runId=" + id3;
   async function file(id3, name) {
-    const response = await api3("nlv/artifact" + query(id3) + "&encoding=base64&name=" + encodeURIComponent(name));
+    const response = await api3("viz-run/artifact" + query(id3) + "&encoding=base64&name=" + encodeURIComponent(name));
     return Uint8Array.from(atob(response.contentBase64), (c) => c.charCodeAt(0));
   }
   async function show(job) {
@@ -217051,7 +217051,7 @@ function CatalogSection({ threadId, api: api3, call }) {
     let done = false, timer2;
     async function poll() {
       try {
-        const job = await api3("nlv/status" + query(record2.runId));
+        const job = await api3("viz-run/status" + query(record2.runId));
         if (done) return;
         if (job.status === "running") timer2 = setTimeout(poll, 500);
         else await show(job);
@@ -217079,7 +217079,7 @@ function CatalogSection({ threadId, api: api3, call }) {
       }
     }
     await call("validate", { spec: input });
-    const { runId } = await api3("nlv/start", { threadId, chartSpec: input, confirmed: agreed });
+    const { runId } = await api3("viz-run/start", { threadId, chartSpec: input, confirmed: agreed });
     agree(false);
     setSvg("");
     setRecord({ status: "running", runId });
@@ -217139,7 +217139,7 @@ function CatalogSection({ threadId, api: api3, call }) {
       /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("button", { disabled: !agreed, onClick: () => run(submit), children: "\u6821\u9A8C\u5E76\u51FA\u56FE" }),
       /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("button", { onClick: () => run(reopen), children: "\u91CD\u5F00\u6700\u8FD1\u56FE\u8868" })
     ] }),
-    (active || record2?.status === "unknown") && /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("button", { onClick: () => run(async () => show(await api3("nlv/cancel", { threadId, runId: record2.runId }))), children: "\u53D6\u6D88\u51FA\u56FE" }),
+    (active || record2?.status === "unknown") && /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("button", { onClick: () => run(async () => show(await api3("viz-run/cancel", { threadId, runId: record2.runId }))), children: "\u53D6\u6D88\u51FA\u56FE" }),
     error3,
     /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Preview, { svg }),
     record2 && /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(import_jsx_runtime20.Fragment, { children: [
@@ -217370,7 +217370,7 @@ function GeoSection({ call }) {
   ] });
 }
 
-// plugins/dsh-engine/viz/client/upstream/nlv-fact-board.js
+// plugins/dsh-engine/viz/client/upstream/fact-board-builder.js
 init_define_import_meta_env();
 function mountFactBoard(host, api3) {
   const frame2 = document.createElement("iframe");
@@ -217381,7 +217381,7 @@ function mountFactBoard(host, api3) {
   frame2.style.border = "none";
   host.appendChild(frame2);
   const onMessage = (event) => {
-    if (event.source !== frame2.contentWindow || !event.data || event.data.type !== "nlv-fact-board-save") return;
+    if (event.source !== frame2.contentWindow || !event.data || event.data.type !== "viz-fact-board-save") return;
     const { filename, text: text2, mime } = event.data;
     api3.save(String(filename), String(text2), String(mime || ""));
   };
@@ -217397,7 +217397,7 @@ function mountFactBoard(host, api3) {
   };
 }
 
-// plugins/dsh-engine/viz/client/upstream/nlv-courseware.js
+// plugins/dsh-engine/viz/client/upstream/courseware-builder.js
 init_define_import_meta_env();
 
 // plugins/dsh-engine/calc/arithmetic.js
@@ -217425,7 +217425,7 @@ function centsToYuanString(cents) {
   return `${negative ? "-" : ""}${yuan}.${fen.toString().padStart(2, "0")}`;
 }
 
-// plugins/dsh-engine/viz/client/upstream/nlv-courseware.js
+// plugins/dsh-engine/viz/client/upstream/courseware-builder.js
 var NLVGrid = /* @__PURE__ */ (() => {
   function geom(base2, frame2) {
     const full = !frame2 || (frame2.mode || "full") === "full";
@@ -217834,290 +217834,290 @@ function tplThumb(ms, accent) {
   return s + "</svg>";
 }
 var SCOPED_CSS = `
-.nlv-courseware, .nlv-courseware[data-style="\u5947\u5DDD\u98CE"] {
+.viz-courseware, .viz-courseware[data-style="\u5947\u5DDD\u98CE"] {
   --acc:#991B1B; --accC:#F7EAEA; --onAccC:#7A1414;
   --bg:#ECEEF1; --panel:#FFFFFF; --tone:#F3F4F6; --tone2:#E9ECEF; --line:#D6DAE0;
   --ink:#1F2933; --ink2:#6B7280; --ink3:#9CA3AF;
   --rs:10px; --rm:16px; --rl:24px; --pill:999px;
 }
-.nlv-courseware[data-style="\u6B78\u85CF\u98CE"] {
+.viz-courseware[data-style="\u6B78\u85CF\u98CE"] {
   --acc:#002FA7; --accC:#E8EDF8; --onAccC:#00227A;
   --bg:#EDEDEB; --panel:#FAFAF8; --tone:#F2F2F0; --tone2:#E8E8E6; --line:#E0E0E0;
   --ink:#333333; --ink2:#737373; --ink3:#BDBDBD;
   --rs:0px; --rm:0px; --rl:0px; --pill:0px;
 }
-.nlv-courseware * { box-sizing:border-box }
-.nlv-courseware, .nlv-courseware { margin:0; height:100%; background:var(--bg); color:var(--ink);
+.viz-courseware * { box-sizing:border-box }
+.viz-courseware, .viz-courseware { margin:0; height:100%; background:var(--bg); color:var(--ink);
   font:14px/1.5 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Helvetica Neue",Arial,sans-serif; }
-.nlv-courseware button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; }
-.nlv-courseware input, .nlv-courseware textarea, .nlv-courseware select { font:inherit; color:var(--ink); }
-.nlv-courseware svg.i { width:20px; height:20px; flex:none; }
-.nlv-courseware .app { --rw:64px; --sw:264px; --iw:288px; display:grid; grid-template-columns:var(--rw) var(--sw) minmax(0,1fr) var(--iw); grid-template-rows:minmax(0,100vh); height:100vh; }
+.viz-courseware button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; }
+.viz-courseware input, .viz-courseware textarea, .viz-courseware select { font:inherit; color:var(--ink); }
+.viz-courseware svg.i { width:20px; height:20px; flex:none; }
+.viz-courseware .app { --rw:64px; --sw:264px; --iw:288px; display:grid; grid-template-columns:var(--rw) var(--sw) minmax(0,1fr) var(--iw); grid-template-rows:minmax(0,100vh); height:100vh; }
 
 /* \u5DE6\u4FA7\u5BFC\u8F68 */
-.nlv-courseware .rail { display:flex; flex-direction:column; align-items:center; gap:6px; padding:14px 0; }
-.nlv-courseware .logo { width:44px; height:44px; border-radius:var(--rm); background:var(--acc); color:#fff; display:grid; place-items:center;
+.viz-courseware .rail { display:flex; flex-direction:column; align-items:center; gap:6px; padding:14px 0; }
+.viz-courseware .logo { width:44px; height:44px; border-radius:var(--rm); background:var(--acc); color:#fff; display:grid; place-items:center;
   font-weight:700; font-size:15px; margin-bottom:12px; }
-.nlv-courseware .rbtn { width:56px; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:12px; color:var(--ink2); padding:4px 0; }
-.nlv-courseware .rbtn .pill { width:52px; height:32px; border-radius:var(--pill); display:grid; place-items:center; transition:background .2s; }
-.nlv-courseware .rbtn:hover .pill { background:var(--tone2); }
-.nlv-courseware .rbtn.on { color:var(--ink); font-weight:600; }
-.nlv-courseware .rbtn.on .pill { background:var(--accC); color:var(--onAccC); }
-.nlv-courseware .rail .grow { flex:1; }
+.viz-courseware .rbtn { width:56px; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:12px; color:var(--ink2); padding:4px 0; }
+.viz-courseware .rbtn .pill { width:52px; height:32px; border-radius:var(--pill); display:grid; place-items:center; transition:background .2s; }
+.viz-courseware .rbtn:hover .pill { background:var(--tone2); }
+.viz-courseware .rbtn.on { color:var(--ink); font-weight:600; }
+.viz-courseware .rbtn.on .pill { background:var(--accC); color:var(--onAccC); }
+.viz-courseware .rail .grow { flex:1; }
 
 /* \u5DE6\u9762\u677F */
-.nlv-courseware .side { background:var(--panel); border-radius:var(--rl); margin:10px 0; padding:16px 14px; overflow:auto; }
-.nlv-courseware .side h3 { font-size:15px; margin:2px 4px 12px; }
-.nlv-courseware .sec { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--ink2); margin:16px 4px 8px; letter-spacing:.04em; }
-.nlv-courseware .sec::after { content:""; flex:1; height:1px; background:var(--line); }
-.nlv-courseware .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.nlv-courseware .tile { background:var(--tone); border-radius:var(--rm); padding:14px 8px 10px; display:flex; flex-direction:column; align-items:center; gap:6px;
+.viz-courseware .side { background:var(--panel); border-radius:var(--rl); margin:10px 0; padding:16px 14px; overflow:auto; }
+.viz-courseware .side h3 { font-size:15px; margin:2px 4px 12px; }
+.viz-courseware .sec { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--ink2); margin:16px 4px 8px; letter-spacing:.04em; }
+.viz-courseware .sec::after { content:""; flex:1; height:1px; background:var(--line); }
+.viz-courseware .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.viz-courseware .tile { background:var(--tone); border-radius:var(--rm); padding:14px 8px 10px; display:flex; flex-direction:column; align-items:center; gap:6px;
   font-size:12.5px; color:var(--ink); user-select:none; touch-action:none; cursor:grab; transition:background .15s, transform .15s; }
-.nlv-courseware .tile:hover { background:var(--accC); color:var(--onAccC); }
-.nlv-courseware .tile:active { transform:scale(.97); }
-.nlv-courseware .tile small { color:var(--ink2); font-size:11px; margin-top:-4px; }
-.nlv-courseware .asset { display:flex; gap:10px; align-items:center; background:var(--tone); border-radius:var(--rm); padding:10px 12px; margin-bottom:8px;
+.viz-courseware .tile:hover { background:var(--accC); color:var(--onAccC); }
+.viz-courseware .tile:active { transform:scale(.97); }
+.viz-courseware .tile small { color:var(--ink2); font-size:11px; margin-top:-4px; }
+.viz-courseware .asset { display:flex; gap:10px; align-items:center; background:var(--tone); border-radius:var(--rm); padding:10px 12px; margin-bottom:8px;
   cursor:grab; user-select:none; touch-action:none; }
-.nlv-courseware .asset:hover { background:var(--accC); }
-.nlv-courseware .asset .ic { width:36px; height:36px; border-radius:var(--rs); background:var(--panel); display:grid; place-items:center; color:var(--acc); flex:none; }
-.nlv-courseware .asset b { display:block; font-weight:500; font-size:13px; line-height:1.35; }
-.nlv-courseware .asset span { font-size:11.5px; color:var(--ink2); }
-.nlv-courseware .asset.bad { opacity:.55; }
-.nlv-courseware .drop { border:1.5px dashed var(--line); border-radius:var(--rm); padding:14px; text-align:center; color:var(--ink2); font-size:12.5px; margin-top:8px; }
-.nlv-courseware .drop.hot { border-color:var(--acc); color:var(--acc); background:var(--accC); }
-.nlv-courseware .tpls { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-.nlv-courseware .tpl { background:var(--tone); border-radius:var(--rm); padding:8px; text-align:center; font-size:12px; cursor:pointer; }
-.nlv-courseware .tpl:hover { background:var(--accC); color:var(--onAccC); }
-.nlv-courseware .mini { position:relative; aspect-ratio:16/9; background:var(--panel); border-radius:calc(var(--rs) * .6); margin-bottom:6px; overflow:hidden; }
-.nlv-courseware .mini i { position:absolute; background:var(--tone2); border-radius:calc(var(--rs) * .35); }
-.nlv-courseware .mini i.bare { background:none; border-bottom:2px solid var(--ink3); border-radius:0; }
-.nlv-courseware .mini i.chart, .nlv-courseware .mini i.figure { background:var(--panel); outline:1px solid var(--line); }
-.nlv-courseware .mini i.accent { background:var(--acc); }
+.viz-courseware .asset:hover { background:var(--accC); }
+.viz-courseware .asset .ic { width:36px; height:36px; border-radius:var(--rs); background:var(--panel); display:grid; place-items:center; color:var(--acc); flex:none; }
+.viz-courseware .asset b { display:block; font-weight:500; font-size:13px; line-height:1.35; }
+.viz-courseware .asset span { font-size:11.5px; color:var(--ink2); }
+.viz-courseware .asset.bad { opacity:.55; }
+.viz-courseware .drop { border:1.5px dashed var(--line); border-radius:var(--rm); padding:14px; text-align:center; color:var(--ink2); font-size:12.5px; margin-top:8px; }
+.viz-courseware .drop.hot { border-color:var(--acc); color:var(--acc); background:var(--accC); }
+.viz-courseware .tpls { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.viz-courseware .tpl { background:var(--tone); border-radius:var(--rm); padding:8px; text-align:center; font-size:12px; cursor:pointer; }
+.viz-courseware .tpl:hover { background:var(--accC); color:var(--onAccC); }
+.viz-courseware .mini { position:relative; aspect-ratio:16/9; background:var(--panel); border-radius:calc(var(--rs) * .6); margin-bottom:6px; overflow:hidden; }
+.viz-courseware .mini i { position:absolute; background:var(--tone2); border-radius:calc(var(--rs) * .35); }
+.viz-courseware .mini i.bare { background:none; border-bottom:2px solid var(--ink3); border-radius:0; }
+.viz-courseware .mini i.chart, .viz-courseware .mini i.figure { background:var(--panel); outline:1px solid var(--line); }
+.viz-courseware .mini i.accent { background:var(--acc); }
 
 /* \u4E2D\u95F4\u821E\u53F0 */
-.nlv-courseware .main { display:flex; flex-direction:column; min-width:0; min-height:0; padding:10px 14px; gap:10px; }   /* min-height:0\uFF1A\u653E\u5927\u540E\u9875\u9762\u5728\u4E2D\u95F4\u8FD9\u4E00\u5757\u91CC\u6EDA\u52A8\uFF0C\u4E0D\u628A\u6574\u4E2A\u754C\u9762\u6491\u9AD8 */
-.nlv-courseware .bar { display:flex; align-items:center; gap:10px; min-width:0; }
-.nlv-courseware .group { display:flex; align-items:center; gap:2px; background:var(--panel); border-radius:var(--pill); padding:4px; }
-.nlv-courseware .ib { white-space:nowrap; flex:none; height:36px; min-width:36px; padding:0 10px; border-radius:var(--pill); display:inline-flex; align-items:center; justify-content:center; gap:6px; font-size:13px; }
-.nlv-courseware .ib:hover { background:var(--tone2); }
-.nlv-courseware .ib.on { background:var(--accC); color:var(--onAccC); }
-.nlv-courseware .ib[disabled] { opacity:.35; pointer-events:none; }
-.nlv-courseware .ib.primary { background:var(--acc); color:#fff; padding:0 18px; }
-.nlv-courseware .ib.primary:hover { filter:brightness(1.1); }
-.nlv-courseware .title-in { border:0; background:transparent; font-size:16px; font-weight:600; padding:6px 10px; border-radius:var(--rs); min-width:120px; max-width:300px; }
-.nlv-courseware .title-in:hover, .nlv-courseware .title-in:focus { background:var(--panel); outline:none; }
-.nlv-courseware .spacer { flex:1; }
-.nlv-courseware .status { font-size:12px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
-.nlv-courseware .stagebox { flex:1; min-height:0; position:relative; display:flex; }
-.nlv-courseware .stagewrap { flex:1; min-width:0; min-height:0; display:grid; place-items:start; position:relative; overflow:auto; }
+.viz-courseware .main { display:flex; flex-direction:column; min-width:0; min-height:0; padding:10px 14px; gap:10px; }   /* min-height:0\uFF1A\u653E\u5927\u540E\u9875\u9762\u5728\u4E2D\u95F4\u8FD9\u4E00\u5757\u91CC\u6EDA\u52A8\uFF0C\u4E0D\u628A\u6574\u4E2A\u754C\u9762\u6491\u9AD8 */
+.viz-courseware .bar { display:flex; align-items:center; gap:10px; min-width:0; }
+.viz-courseware .group { display:flex; align-items:center; gap:2px; background:var(--panel); border-radius:var(--pill); padding:4px; }
+.viz-courseware .ib { white-space:nowrap; flex:none; height:36px; min-width:36px; padding:0 10px; border-radius:var(--pill); display:inline-flex; align-items:center; justify-content:center; gap:6px; font-size:13px; }
+.viz-courseware .ib:hover { background:var(--tone2); }
+.viz-courseware .ib.on { background:var(--accC); color:var(--onAccC); }
+.viz-courseware .ib[disabled] { opacity:.35; pointer-events:none; }
+.viz-courseware .ib.primary { background:var(--acc); color:#fff; padding:0 18px; }
+.viz-courseware .ib.primary:hover { filter:brightness(1.1); }
+.viz-courseware .title-in { border:0; background:transparent; font-size:16px; font-weight:600; padding:6px 10px; border-radius:var(--rs); min-width:120px; max-width:300px; }
+.viz-courseware .title-in:hover, .viz-courseware .title-in:focus { background:var(--panel); outline:none; }
+.viz-courseware .spacer { flex:1; }
+.viz-courseware .status { font-size:12px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.viz-courseware .stagebox { flex:1; min-height:0; position:relative; display:flex; }
+.viz-courseware .stagewrap { flex:1; min-width:0; min-height:0; display:grid; place-items:start; position:relative; overflow:auto; }
 /* \u7F29\u653E\u6309\u94AE\u6D6E\u5728\u753B\u9762\u53F3\u4E0B\u89D2\uFF0C\u4E0D\u5360\u9876\u680F\uFF08\u9876\u680F\u5728 1366 \u5BBD\u7684\u7B14\u8BB0\u672C\u4E0A\u5DF2\u7ECF\u6EE1\u4E86\uFF09 */
-.nlv-courseware .zoombar { position:absolute; right:6px; bottom:4px; display:flex; align-items:center; gap:2px; padding:3px; border-radius:var(--pill);
+.viz-courseware .zoombar { position:absolute; right:6px; bottom:4px; display:flex; align-items:center; gap:2px; padding:3px; border-radius:var(--pill);
   background:color-mix(in srgb, var(--panel) 92%, transparent); box-shadow:0 1px 2px rgba(0,0,0,.08), 0 4px 14px rgba(0,0,0,.08); z-index:20; }
-.nlv-courseware .zoombar .ib { height:28px; min-width:28px; padding:0 6px; justify-content:center; font-size:12px; }
-.nlv-courseware .zoombar #zoomFit { min-width:48px; font-variant-numeric:tabular-nums; }
-.nlv-courseware .stagewrap.zoomed { cursor:default; }
-.nlv-courseware .stage { margin:auto; position:relative; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.06), 0 8px 28px rgba(0,0,0,.07); border-radius:calc(var(--rs) * .6); overflow:hidden; }
-.nlv-courseware #svgHost, .nlv-courseware #svgHost svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
-.nlv-courseware #overlay { position:absolute; inset:0; }
-.nlv-courseware #backdrop { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; pointer-events:none; mix-blend-mode:multiply; opacity:.55; }
-.nlv-courseware #reserve { position:absolute; inset:0; pointer-events:none; }
-.nlv-courseware #reserve i { position:absolute; background:repeating-linear-gradient(135deg, rgba(120,120,120,.10) 0 6px, transparent 6px 12px); }
-.nlv-courseware #reserve b { position:absolute; border:1px dashed rgba(120,120,120,.55); }
-.nlv-courseware .insets { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px 10px; }
-.nlv-courseware .insets .field { margin:0; display:flex; align-items:center; gap:8px; } .nlv-courseware .insets .field label { margin:0; flex:none; } .nlv-courseware .insets input { text-align:center; padding:7px 4px; }
-.nlv-courseware .gridlines { position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .2s; }
-.nlv-courseware .gridlines.on { opacity:1; }
-.nlv-courseware .gridlines i { position:absolute; background:color-mix(in srgb, var(--acc) 6%, transparent); outline:1px dashed color-mix(in srgb, var(--acc) 22%, transparent); }
-.nlv-courseware .mod { position:absolute; cursor:grab; touch-action:none; }
-.nlv-courseware .mod:hover { outline:1.5px solid color-mix(in srgb, var(--acc) 45%, transparent); outline-offset:2px; }
-.nlv-courseware .mod.sel { outline:2px solid var(--acc); outline-offset:2px; }
-.nlv-courseware .anc { position:absolute; border:1.5px dashed var(--acc); border-radius:6px; cursor:pointer; background:transparent; transition:background .12s; z-index:5; }
-.nlv-courseware .anc:hover { background:color-mix(in srgb, var(--acc) 12%, transparent); }
-.nlv-courseware .anc.on, .nlv-courseware .anc.pick { border-style:solid; background:color-mix(in srgb, var(--acc) 14%, transparent); }
-.nlv-courseware .anc b { position:absolute; right:-9px; top:-9px; width:18px; height:18px; border-radius:50%; background:#1F2933; color:#fff; font:700 11px/18px var(--sans, sans-serif); text-align:center; }
-.nlv-courseware .pinrow { display:flex; align-items:center; gap:8px; padding:5px 0; }
-.nlv-courseware .pinrow .n { flex:none; width:20px; height:20px; border-radius:50%; background:#1F2933; color:#fff; font-weight:700; font-size:12px; line-height:20px; text-align:center; }
-.nlv-courseware .pinrow .l { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.nlv-courseware .pinrow button { border:0; background:var(--tone); border-radius:8px; width:26px; height:26px; cursor:pointer; }
-.nlv-courseware .mod .chip { position:absolute; left:0; top:-26px; height:22px; padding:0 8px; border-radius:var(--pill); background:var(--acc); color:#fff;
+.viz-courseware .zoombar .ib { height:28px; min-width:28px; padding:0 6px; justify-content:center; font-size:12px; }
+.viz-courseware .zoombar #zoomFit { min-width:48px; font-variant-numeric:tabular-nums; }
+.viz-courseware .stagewrap.zoomed { cursor:default; }
+.viz-courseware .stage { margin:auto; position:relative; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.06), 0 8px 28px rgba(0,0,0,.07); border-radius:calc(var(--rs) * .6); overflow:hidden; }
+.viz-courseware #svgHost, .viz-courseware #svgHost svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.viz-courseware #overlay { position:absolute; inset:0; }
+.viz-courseware #backdrop { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; pointer-events:none; mix-blend-mode:multiply; opacity:.55; }
+.viz-courseware #reserve { position:absolute; inset:0; pointer-events:none; }
+.viz-courseware #reserve i { position:absolute; background:repeating-linear-gradient(135deg, rgba(120,120,120,.10) 0 6px, transparent 6px 12px); }
+.viz-courseware #reserve b { position:absolute; border:1px dashed rgba(120,120,120,.55); }
+.viz-courseware .insets { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px 10px; }
+.viz-courseware .insets .field { margin:0; display:flex; align-items:center; gap:8px; } .viz-courseware .insets .field label { margin:0; flex:none; } .viz-courseware .insets input { text-align:center; padding:7px 4px; }
+.viz-courseware .gridlines { position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .2s; }
+.viz-courseware .gridlines.on { opacity:1; }
+.viz-courseware .gridlines i { position:absolute; background:color-mix(in srgb, var(--acc) 6%, transparent); outline:1px dashed color-mix(in srgb, var(--acc) 22%, transparent); }
+.viz-courseware .mod { position:absolute; cursor:grab; touch-action:none; }
+.viz-courseware .mod:hover { outline:1.5px solid color-mix(in srgb, var(--acc) 45%, transparent); outline-offset:2px; }
+.viz-courseware .mod.sel { outline:2px solid var(--acc); outline-offset:2px; }
+.viz-courseware .anc { position:absolute; border:1.5px dashed var(--acc); border-radius:6px; cursor:pointer; background:transparent; transition:background .12s; z-index:5; }
+.viz-courseware .anc:hover { background:color-mix(in srgb, var(--acc) 12%, transparent); }
+.viz-courseware .anc.on, .viz-courseware .anc.pick { border-style:solid; background:color-mix(in srgb, var(--acc) 14%, transparent); }
+.viz-courseware .anc b { position:absolute; right:-9px; top:-9px; width:18px; height:18px; border-radius:50%; background:#1F2933; color:#fff; font:700 11px/18px var(--sans, sans-serif); text-align:center; }
+.viz-courseware .pinrow { display:flex; align-items:center; gap:8px; padding:5px 0; }
+.viz-courseware .pinrow .n { flex:none; width:20px; height:20px; border-radius:50%; background:#1F2933; color:#fff; font-weight:700; font-size:12px; line-height:20px; text-align:center; }
+.viz-courseware .pinrow .l { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.viz-courseware .pinrow button { border:0; background:var(--tone); border-radius:8px; width:26px; height:26px; cursor:pointer; }
+.viz-courseware .mod .chip { position:absolute; left:0; top:-26px; height:22px; padding:0 8px; border-radius:var(--pill); background:var(--acc); color:#fff;
   font-size:11.5px; display:none; align-items:center; gap:4px; white-space:nowrap; pointer-events:none; }
-.nlv-courseware .mod:hover .chip, .nlv-courseware .mod.sel .chip { display:inline-flex; }
-.nlv-courseware .mod .hint { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+.viz-courseware .mod:hover .chip, .viz-courseware .mod.sel .chip { display:inline-flex; }
+.viz-courseware .mod .hint { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
   color:var(--ink2); font-size:13px; pointer-events:none; text-align:center; padding:8px; }
-.nlv-courseware .mod .hint svg { width:28px; height:28px; color:var(--ink3); }
-.nlv-courseware .mod .dot { position:absolute; right:-6px; top:-6px; width:14px; height:14px; border-radius:50%; background:#B42318; border:2px solid #fff; }
-.nlv-courseware .mod .dot.warn { background:#B7791F; }
-.nlv-courseware .h { position:absolute; width:14px; height:14px; background:#fff; border:2px solid var(--acc); border-radius:50%; display:none; z-index:2; }
-.nlv-courseware .mod.sel .h { display:block; }
-.nlv-courseware .h.e { right:-9px; top:calc(50% - 7px); cursor:ew-resize; } .nlv-courseware .h.w { left:-9px; top:calc(50% - 7px); cursor:ew-resize; }
-.nlv-courseware .h.s { bottom:-9px; left:calc(50% - 7px); cursor:ns-resize; } .nlv-courseware .h.n { top:-9px; left:calc(50% - 7px); cursor:ns-resize; }
-.nlv-courseware .h.se { right:-9px; bottom:-9px; cursor:nwse-resize; }
-.nlv-courseware .ghost { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--acc) 12%, transparent);
+.viz-courseware .mod .hint svg { width:28px; height:28px; color:var(--ink3); }
+.viz-courseware .mod .dot { position:absolute; right:-6px; top:-6px; width:14px; height:14px; border-radius:50%; background:#B42318; border:2px solid #fff; }
+.viz-courseware .mod .dot.warn { background:#B7791F; }
+.viz-courseware .h { position:absolute; width:14px; height:14px; background:#fff; border:2px solid var(--acc); border-radius:50%; display:none; z-index:2; }
+.viz-courseware .mod.sel .h { display:block; }
+.viz-courseware .h.e { right:-9px; top:calc(50% - 7px); cursor:ew-resize; } .viz-courseware .h.w { left:-9px; top:calc(50% - 7px); cursor:ew-resize; }
+.viz-courseware .h.s { bottom:-9px; left:calc(50% - 7px); cursor:ns-resize; } .viz-courseware .h.n { top:-9px; left:calc(50% - 7px); cursor:ns-resize; }
+.viz-courseware .h.se { right:-9px; bottom:-9px; cursor:nwse-resize; }
+.viz-courseware .ghost { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--acc) 12%, transparent);
   outline:2px dashed var(--acc); outline-offset:-2px;
   transition:left .26s cubic-bezier(.34,1.56,.64,1), top .26s cubic-bezier(.34,1.56,.64,1), width .26s cubic-bezier(.34,1.56,.64,1), height .26s cubic-bezier(.34,1.56,.64,1), border-radius .2s; }
-.nlv-courseware .ghost.bad { background:rgba(180,35,24,.08); outline-color:#B42318; }
-.nlv-courseware .ghost.fill { background:color-mix(in srgb, var(--acc) 18%, transparent); outline-style:solid; }
-.nlv-courseware .peer { position:absolute; pointer-events:none; outline:2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset:-2px;
+.viz-courseware .ghost.bad { background:rgba(180,35,24,.08); outline-color:#B42318; }
+.viz-courseware .ghost.fill { background:color-mix(in srgb, var(--acc) 18%, transparent); outline-style:solid; }
+.viz-courseware .peer { position:absolute; pointer-events:none; outline:2px solid color-mix(in srgb, var(--acc) 55%, transparent); outline-offset:-2px;
   transition:border-radius .2s; }
-.nlv-courseware .gchip.bad { background:#B42318; }
-.nlv-courseware .guide { position:absolute; pointer-events:none; background:var(--acc); opacity:.75; z-index:6; }
-.nlv-courseware .peer.push { outline:2px dashed var(--acc); outline-offset:-2px; background:color-mix(in srgb, var(--acc) 8%, transparent); }
-.nlv-courseware .gchip { position:absolute; pointer-events:none; background:var(--ink); color:#fff; font-size:12px; padding:3px 10px; border-radius:var(--pill); white-space:nowrap; transform:translate(-50%,-130%); }
+.viz-courseware .gchip.bad { background:#B42318; }
+.viz-courseware .guide { position:absolute; pointer-events:none; background:var(--acc); opacity:.75; z-index:6; }
+.viz-courseware .peer.push { outline:2px dashed var(--acc); outline-offset:-2px; background:color-mix(in srgb, var(--acc) 8%, transparent); }
+.viz-courseware .gchip { position:absolute; pointer-events:none; background:var(--ink); color:#fff; font-size:12px; padding:3px 10px; border-radius:var(--pill); white-space:nowrap; transform:translate(-50%,-130%); }
 /* \u624B\u611F\uFF08\u501F M3E\uFF1A\u6309\u4E0B\u5FAE\u7F29\u3001\u62D6\u8D77\u5E26\u4E00\u70B9\u91CD\u91CF\u7684\u8DDF\u968F\u3001\u7CFB\u7EDF\u8981\u6C42\u5C11\u52A8\u6548\u65F6\u5168\u5173\uFF09 */
-.nlv-courseware .mod { transition:transform .12s cubic-bezier(.2,0,0,1); }
-.nlv-courseware .mod:active { transform:scale(.985); }
-.nlv-courseware .mod.locked::after { content:""; position:absolute; right:8px; bottom:8px; width:10px; height:10px; border-radius:3px; border:2px solid var(--muted, #9CA3AF); }
-.nlv-courseware .lift { transition:left .08s cubic-bezier(.2,0,0,1), top .08s cubic-bezier(.2,0,0,1), width .2s, height .2s; }
-@media (prefers-reduced-motion: reduce) { .nlv-courseware .mod, .nlv-courseware .lift { transition:none; } .nlv-courseware .mod:active { transform:none; } }
-.nlv-courseware .lift { position:fixed; z-index:50; pointer-events:none; border-radius:var(--rm); background:color-mix(in srgb, var(--panel) 82%, transparent); color:var(--ink);
+.viz-courseware .mod { transition:transform .12s cubic-bezier(.2,0,0,1); }
+.viz-courseware .mod:active { transform:scale(.985); }
+.viz-courseware .mod.locked::after { content:""; position:absolute; right:8px; bottom:8px; width:10px; height:10px; border-radius:3px; border:2px solid var(--muted, #9CA3AF); }
+.viz-courseware .lift { transition:left .08s cubic-bezier(.2,0,0,1), top .08s cubic-bezier(.2,0,0,1), width .2s, height .2s; }
+@media (prefers-reduced-motion: reduce) { .viz-courseware .mod, .viz-courseware .lift { transition:none; } .viz-courseware .mod:active { transform:none; } }
+.viz-courseware .lift { position:fixed; z-index:50; pointer-events:none; border-radius:var(--rm); background:color-mix(in srgb, var(--panel) 82%, transparent); color:var(--ink);
   box-shadow:0 10px 30px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08); display:flex; align-items:center; justify-content:center; gap:8px;
   font-size:13px; transform:scale(1.02); opacity:.94; border:1.5px solid var(--acc); }
-.nlv-courseware .hidebody { opacity:.12; transition:opacity .15s; }
+.viz-courseware .hidebody { opacity:.12; transition:opacity .15s; }
 
 /* \u5E95\u90E8\u9875\u9762\u6761 */
-.nlv-courseware .film { display:flex; gap:10px; align-items:center; overflow-x:auto; padding:6px 2px 4px; min-height:104px; }
-.nlv-courseware .thumb { position:relative; flex:none; width:144px; cursor:pointer; user-select:none; }
-.nlv-courseware .thumb .pic { width:144px; height:81px; border-radius:calc(var(--rs) * .6); background:#fff; overflow:hidden; outline:2px solid transparent; outline-offset:2px; }
-.nlv-courseware .thumb .pic img { width:100%; height:100%; display:block; }
-.nlv-courseware .thumb.on .pic { outline-color:var(--acc); }
-.nlv-courseware .thumb .no { position:absolute; left:6px; bottom:6px; font-size:11px; background:rgba(255,255,255,.9); border-radius:var(--pill); padding:0 6px; color:var(--ink2); }
-.nlv-courseware .thumb .bad { position:absolute; right:6px; top:6px; width:10px; height:10px; border-radius:50%; background:#B42318; }
-.nlv-courseware .thumb .tools { position:absolute; right:4px; bottom:4px; display:none; gap:2px; }
-.nlv-courseware .thumb:hover .tools { display:flex; }
-.nlv-courseware .thumb .tools button { width:24px; height:24px; border-radius:var(--pill); background:rgba(255,255,255,.95); display:grid; place-items:center; }
-.nlv-courseware .thumb .tools svg { width:15px; height:15px; }
-.nlv-courseware .thumb.dragover .pic { outline-color:var(--ink3); outline-style:dashed; }
-.nlv-courseware .addpage { flex:none; width:81px; height:81px; border-radius:var(--rm); background:var(--panel); display:grid; place-items:center; color:var(--acc); }
-.nlv-courseware .addpage:hover { background:var(--accC); }
+.viz-courseware .film { display:flex; gap:10px; align-items:center; overflow-x:auto; padding:6px 2px 4px; min-height:104px; }
+.viz-courseware .thumb { position:relative; flex:none; width:144px; cursor:pointer; user-select:none; }
+.viz-courseware .thumb .pic { width:144px; height:81px; border-radius:calc(var(--rs) * .6); background:#fff; overflow:hidden; outline:2px solid transparent; outline-offset:2px; }
+.viz-courseware .thumb .pic img { width:100%; height:100%; display:block; }
+.viz-courseware .thumb.on .pic { outline-color:var(--acc); }
+.viz-courseware .thumb .no { position:absolute; left:6px; bottom:6px; font-size:11px; background:rgba(255,255,255,.9); border-radius:var(--pill); padding:0 6px; color:var(--ink2); }
+.viz-courseware .thumb .bad { position:absolute; right:6px; top:6px; width:10px; height:10px; border-radius:50%; background:#B42318; }
+.viz-courseware .thumb .tools { position:absolute; right:4px; bottom:4px; display:none; gap:2px; }
+.viz-courseware .thumb:hover .tools { display:flex; }
+.viz-courseware .thumb .tools button { width:24px; height:24px; border-radius:var(--pill); background:rgba(255,255,255,.95); display:grid; place-items:center; }
+.viz-courseware .thumb .tools svg { width:15px; height:15px; }
+.viz-courseware .thumb.dragover .pic { outline-color:var(--ink3); outline-style:dashed; }
+.viz-courseware .addpage { flex:none; width:81px; height:81px; border-radius:var(--rm); background:var(--panel); display:grid; place-items:center; color:var(--acc); }
+.viz-courseware .addpage:hover { background:var(--accC); }
 
 /* \u53F3\u4FA7\u5C5E\u6027 */
-.nlv-courseware .insp { background:var(--panel); border-radius:var(--rl); margin:10px 10px 10px 0; padding:14px; overflow:auto; }
-.nlv-courseware .ihead { display:flex; align-items:center; gap:8px; background:var(--accC); color:var(--onAccC); border-radius:var(--pill); padding:6px 6px 6px 14px; font-weight:600; }
-.nlv-courseware .ihead .spacer { flex:1; }
-.nlv-courseware .ihead button { width:32px; height:32px; border-radius:var(--pill); display:grid; place-items:center; }
-.nlv-courseware .ihead button:hover { background:rgba(255,255,255,.6); }
-.nlv-courseware .field { margin:10px 2px; }
-.nlv-courseware .field label { display:block; font-size:12px; color:var(--ink2); margin-bottom:4px; }
-.nlv-courseware .field input, .nlv-courseware .field textarea, .nlv-courseware .field select { width:100%; border:0; background:var(--tone); border-radius:var(--rs); padding:9px 12px; resize:vertical; }
-.nlv-courseware .field input:focus, .nlv-courseware .field textarea:focus { outline:2px solid var(--acc); background:var(--panel); }
-.nlv-courseware .field textarea.code { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; min-height:160px; }
-.nlv-courseware .chips { display:flex; flex-wrap:wrap; gap:6px; }
-.nlv-courseware .c { height:32px; padding:0 12px; border-radius:var(--pill); background:var(--tone); font-size:12.5px; display:inline-flex; align-items:center; gap:4px; }
-.nlv-courseware .c:hover { background:var(--tone2); }
-.nlv-courseware .c.on { background:var(--accC); color:var(--onAccC); font-weight:600; }
-.nlv-courseware .c[disabled] { opacity:.4; pointer-events:none; }
-.nlv-courseware .sz { display:grid; grid-template-columns:auto 1fr auto 1fr; gap:6px 8px; align-items:center; font-size:12.5px; color:var(--ink2); }
-.nlv-courseware .step { display:flex; align-items:center; background:var(--tone); border-radius:var(--pill); }
-.nlv-courseware .step button { width:30px; height:30px; border-radius:var(--pill); }
-.nlv-courseware .step button:hover { background:var(--tone2); }
-.nlv-courseware .step span { flex:1; text-align:center; color:var(--ink); font-weight:600; }
-.nlv-courseware .msg { font-size:12.5px; border-radius:var(--rs); padding:8px 10px; margin:6px 0; line-height:1.5; }
-.nlv-courseware .msg.p { background:#FDECEA; color:#8A1C14; }
-.nlv-courseware .msg.w { background:#FDF3E1; color:#7A4A06; }
-.nlv-courseware .msg.n { background:var(--tone); color:var(--ink2); }
-.nlv-courseware .toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; margin:10px 2px; }
-.nlv-courseware .sw { width:46px; height:28px; border-radius:var(--pill); background:var(--tone2); position:relative; transition:background .2s; flex:none; }
-.nlv-courseware .sw::after { content:""; position:absolute; left:4px; top:4px; width:20px; height:20px; border-radius:var(--pill); background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); transition:left .2s; }
-.nlv-courseware .sw.on { background:var(--acc); } .nlv-courseware .sw.on::after { left:22px; }
-.nlv-courseware .parked { display:flex; flex-wrap:wrap; gap:6px; }
-.nlv-courseware .parked .c { cursor:grab; touch-action:none; }
-.nlv-courseware .ai-wait { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:6px; font-size:13px; font-weight:600;
+.viz-courseware .insp { background:var(--panel); border-radius:var(--rl); margin:10px 10px 10px 0; padding:14px; overflow:auto; }
+.viz-courseware .ihead { display:flex; align-items:center; gap:8px; background:var(--accC); color:var(--onAccC); border-radius:var(--pill); padding:6px 6px 6px 14px; font-weight:600; }
+.viz-courseware .ihead .spacer { flex:1; }
+.viz-courseware .ihead button { width:32px; height:32px; border-radius:var(--pill); display:grid; place-items:center; }
+.viz-courseware .ihead button:hover { background:rgba(255,255,255,.6); }
+.viz-courseware .field { margin:10px 2px; }
+.viz-courseware .field label { display:block; font-size:12px; color:var(--ink2); margin-bottom:4px; }
+.viz-courseware .field input, .viz-courseware .field textarea, .viz-courseware .field select { width:100%; border:0; background:var(--tone); border-radius:var(--rs); padding:9px 12px; resize:vertical; }
+.viz-courseware .field input:focus, .viz-courseware .field textarea:focus { outline:2px solid var(--acc); background:var(--panel); }
+.viz-courseware .field textarea.code { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; min-height:160px; }
+.viz-courseware .chips { display:flex; flex-wrap:wrap; gap:6px; }
+.viz-courseware .c { height:32px; padding:0 12px; border-radius:var(--pill); background:var(--tone); font-size:12.5px; display:inline-flex; align-items:center; gap:4px; }
+.viz-courseware .c:hover { background:var(--tone2); }
+.viz-courseware .c.on { background:var(--accC); color:var(--onAccC); font-weight:600; }
+.viz-courseware .c[disabled] { opacity:.4; pointer-events:none; }
+.viz-courseware .sz { display:grid; grid-template-columns:auto 1fr auto 1fr; gap:6px 8px; align-items:center; font-size:12.5px; color:var(--ink2); }
+.viz-courseware .step { display:flex; align-items:center; background:var(--tone); border-radius:var(--pill); }
+.viz-courseware .step button { width:30px; height:30px; border-radius:var(--pill); }
+.viz-courseware .step button:hover { background:var(--tone2); }
+.viz-courseware .step span { flex:1; text-align:center; color:var(--ink); font-weight:600; }
+.viz-courseware .msg { font-size:12.5px; border-radius:var(--rs); padding:8px 10px; margin:6px 0; line-height:1.5; }
+.viz-courseware .msg.p { background:#FDECEA; color:#8A1C14; }
+.viz-courseware .msg.w { background:#FDF3E1; color:#7A4A06; }
+.viz-courseware .msg.n { background:var(--tone); color:var(--ink2); }
+.viz-courseware .toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; margin:10px 2px; }
+.viz-courseware .sw { width:46px; height:28px; border-radius:var(--pill); background:var(--tone2); position:relative; transition:background .2s; flex:none; }
+.viz-courseware .sw::after { content:""; position:absolute; left:4px; top:4px; width:20px; height:20px; border-radius:var(--pill); background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); transition:left .2s; }
+.viz-courseware .sw.on { background:var(--acc); } .viz-courseware .sw.on::after { left:22px; }
+.viz-courseware .parked { display:flex; flex-wrap:wrap; gap:6px; }
+.viz-courseware .parked .c { cursor:grab; touch-action:none; }
+.viz-courseware .ai-wait { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:6px; font-size:13px; font-weight:600;
   color:var(--onAccC); background:color-mix(in srgb, var(--accC) 78%, transparent); pointer-events:none;
   background-image:linear-gradient(100deg, transparent 30%, rgba(255,255,255,.55) 50%, transparent 70%); background-size:220% 100%;
   animation:shimmer 1.6s linear infinite; }
 @keyframes shimmer { from { background-position:120% 0 } to { background-position:-120% 0 } }
-.nlv-courseware .thumb .aib { position:absolute; left:6px; top:6px; font-size:10.5px; background:var(--acc); color:#fff; border-radius:var(--pill); padding:0 6px; }
-.nlv-courseware .ib.ai { background:var(--accC); color:var(--onAccC); font-weight:600; }
-.nlv-courseware .ib.ai:hover { filter:brightness(.97); }
-.nlv-courseware .aibox { background:var(--accC); border-radius:var(--rm); padding:10px; margin:8px 0; }
-.nlv-courseware .aibox textarea { width:100%; border:0; border-radius:var(--rs); padding:8px 10px; min-height:64px; resize:vertical; background:var(--panel); }
-.nlv-courseware .aibox .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
-.nlv-courseware .aibox .row .c { background:var(--panel); }
-.nlv-courseware .aibox .row .c.on { background:var(--acc); color:#fff; }
-.nlv-courseware .aibox .go { margin-left:auto; height:32px; padding:0 14px; border-radius:var(--pill); background:var(--acc); color:#fff; font-size:12.5px; }
-.nlv-courseware .req { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; padding:8px 10px; border-radius:var(--rs); background:var(--tone); margin:6px 0; }
-.nlv-courseware .req b { font-weight:600; } .nlv-courseware .req .st { margin-left:auto; flex:none; font-size:11.5px; border-radius:var(--pill); padding:1px 8px; background:var(--panel); }
-.nlv-courseware .req .st.pending, .nlv-courseware .req .st.working { background:var(--acc); color:#fff; }
-.nlv-courseware .req .st.failed { background:#FDECEA; color:#8A1C14; }
-.nlv-courseware .req button.c { flex:none; white-space:nowrap; }   /* \u7A84\u680F\u91CC\u300C\u53D6\u6D88\u300D\u539F\u6765\u6298\u6210\u4E24\u884C\u7AD6\u6392 */
-.nlv-courseware .brandlogo { height:72px; border-radius:var(--rm); background:var(--tone); display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; }
-.nlv-courseware .brandlogo img { max-height:56px; max-width:90%; }
-.nlv-courseware .lawyer { background:var(--tone); border-radius:var(--rm); padding:6px 10px; margin:8px 0; }
-.nlv-courseware .lawyer summary { cursor:pointer; font-weight:600; padding:4px 0; }
-.nlv-courseware .lawyer .field input, .nlv-courseware .lawyer .field textarea { background:var(--panel); }
-.nlv-courseware .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 18px; border-radius:var(--pill);
+.viz-courseware .thumb .aib { position:absolute; left:6px; top:6px; font-size:10.5px; background:var(--acc); color:#fff; border-radius:var(--pill); padding:0 6px; }
+.viz-courseware .ib.ai { background:var(--accC); color:var(--onAccC); font-weight:600; }
+.viz-courseware .ib.ai:hover { filter:brightness(.97); }
+.viz-courseware .aibox { background:var(--accC); border-radius:var(--rm); padding:10px; margin:8px 0; }
+.viz-courseware .aibox textarea { width:100%; border:0; border-radius:var(--rs); padding:8px 10px; min-height:64px; resize:vertical; background:var(--panel); }
+.viz-courseware .aibox .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+.viz-courseware .aibox .row .c { background:var(--panel); }
+.viz-courseware .aibox .row .c.on { background:var(--acc); color:#fff; }
+.viz-courseware .aibox .go { margin-left:auto; height:32px; padding:0 14px; border-radius:var(--pill); background:var(--acc); color:#fff; font-size:12.5px; }
+.viz-courseware .req { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; padding:8px 10px; border-radius:var(--rs); background:var(--tone); margin:6px 0; }
+.viz-courseware .req b { font-weight:600; } .viz-courseware .req .st { margin-left:auto; flex:none; font-size:11.5px; border-radius:var(--pill); padding:1px 8px; background:var(--panel); }
+.viz-courseware .req .st.pending, .viz-courseware .req .st.working { background:var(--acc); color:#fff; }
+.viz-courseware .req .st.failed { background:#FDECEA; color:#8A1C14; }
+.viz-courseware .req button.c { flex:none; white-space:nowrap; }   /* \u7A84\u680F\u91CC\u300C\u53D6\u6D88\u300D\u539F\u6765\u6298\u6210\u4E24\u884C\u7AD6\u6392 */
+.viz-courseware .brandlogo { height:72px; border-radius:var(--rm); background:var(--tone); display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; }
+.viz-courseware .brandlogo img { max-height:56px; max-width:90%; }
+.viz-courseware .lawyer { background:var(--tone); border-radius:var(--rm); padding:6px 10px; margin:8px 0; }
+.viz-courseware .lawyer summary { cursor:pointer; font-weight:600; padding:4px 0; }
+.viz-courseware .lawyer .field input, .viz-courseware .lawyer .field textarea { background:var(--panel); }
+.viz-courseware .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 18px; border-radius:var(--pill);
   font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:60; max-width:70vw; }
-.nlv-courseware .toast.on { opacity:1; }
+.viz-courseware .toast.on { opacity:1; }
 /* \u60AC\u505C\u770B\u51FA\u5904\uFF1A\u6D6E\u5728\u5149\u6807\u65C1\uFF0C\u4E0D\u6321\u9F20\u6807 */
-.nlv-courseware .provtip { position:fixed; z-index:60; max-width:340px; pointer-events:none; background:var(--panel); color:var(--ink); border-radius:var(--rs);
+.viz-courseware .provtip { position:fixed; z-index:60; max-width:340px; pointer-events:none; background:var(--panel); color:var(--ink); border-radius:var(--rs);
   box-shadow:0 2px 6px rgba(0,0,0,.10), 0 10px 28px rgba(0,0,0,.14); padding:10px 12px; font-size:12.5px; line-height:1.55; }
-.nlv-courseware .provtip b, .nlv-courseware .prov b { display:block; font-weight:600; }
-.nlv-courseware .provtip span, .nlv-courseware .prov span { display:block; color:var(--ink2); }
-.nlv-courseware .provtip q, .nlv-courseware .prov q { display:block; margin-top:4px; padding-left:8px; border-left:2px solid var(--acc); quotes:"\u300C" "\u300D"; }
-.nlv-courseware .provlist { display:flex; flex-direction:column; gap:8px; max-height:320px; overflow:auto; }
-.nlv-courseware .prov { font-size:12.5px; line-height:1.5; background:var(--tone); border-radius:var(--rs); padding:8px 10px; }
-.nlv-courseware .pop { position:absolute; z-index:40; background:var(--panel); border-radius:var(--rl); padding:14px; box-shadow:0 12px 40px rgba(0,0,0,.18); width:420px; }
-.nlv-courseware .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
-.nlv-courseware kbd { font:11px ui-monospace,monospace; background:var(--tone); border-radius:4px; padding:1px 5px; }
-.nlv-courseware .title-in { flex:0 1 auto; min-width:60px; }
+.viz-courseware .provtip b, .viz-courseware .prov b { display:block; font-weight:600; }
+.viz-courseware .provtip span, .viz-courseware .prov span { display:block; color:var(--ink2); }
+.viz-courseware .provtip q, .viz-courseware .prov q { display:block; margin-top:4px; padding-left:8px; border-left:2px solid var(--acc); quotes:"\u300C" "\u300D"; }
+.viz-courseware .provlist { display:flex; flex-direction:column; gap:8px; max-height:320px; overflow:auto; }
+.viz-courseware .prov { font-size:12.5px; line-height:1.5; background:var(--tone); border-radius:var(--rs); padding:8px 10px; }
+.viz-courseware .pop { position:absolute; z-index:40; background:var(--panel); border-radius:var(--rl); padding:14px; box-shadow:0 12px 40px rgba(0,0,0,.18); width:420px; }
+.viz-courseware .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.viz-courseware kbd { font:11px ui-monospace,monospace; background:var(--tone); border-radius:4px; padding:1px 5px; }
+.viz-courseware .title-in { flex:0 1 auto; min-width:60px; }
 @media (max-width: 1500px) {
-  .nlv-courseware .app { --rw:64px; --sw:236px; --iw:272px; }
-  .nlv-courseware .rbtn { width:52px; } .nlv-courseware .rbtn .pill { width:46px; }
-  .nlv-courseware .tile { padding:10px 6px 8px; } .nlv-courseware .tile small { display:none; }
-  .nlv-courseware .ib { padding:0 8px; } .nlv-courseware .ib.primary { padding:0 12px; }
-  .nlv-courseware .bar .status { display:none; }
-  .nlv-courseware .main { padding:10px 10px; }
+  .viz-courseware .app { --rw:64px; --sw:236px; --iw:272px; }
+  .viz-courseware .rbtn { width:52px; } .viz-courseware .rbtn .pill { width:46px; }
+  .viz-courseware .tile { padding:10px 6px 8px; } .viz-courseware .tile small { display:none; }
+  .viz-courseware .ib { padding:0 8px; } .viz-courseware .ib.primary { padding:0 12px; }
+  .viz-courseware .bar .status { display:none; }
+  .viz-courseware .main { padding:10px 10px; }
 }
 @media (max-width: 1280px) {
-  .nlv-courseware .app { --rw:60px; --sw:200px; --iw:248px; }
-  .nlv-courseware #gridBtn, .nlv-courseware #tidyBtn { font-size:0; gap:0; } .nlv-courseware #gridBtn svg, .nlv-courseware #tidyBtn svg { font-size:14px; }
+  .viz-courseware .app { --rw:60px; --sw:200px; --iw:248px; }
+  .viz-courseware #gridBtn, .viz-courseware #tidyBtn { font-size:0; gap:0; } .viz-courseware #gridBtn svg, .viz-courseware #tidyBtn svg { font-size:14px; }
 }
 
-.nlv-courseware.noside .app { grid-template-columns:var(--rw) 0 minmax(0,1fr) var(--iw); }
-.nlv-courseware.noside .side { display:none; }
-.nlv-courseware .rail { grid-column:1; } .nlv-courseware .side { grid-column:2; } .nlv-courseware .main { grid-column:3; } .nlv-courseware .insp { grid-column:4; }   /* \u6536\u8D77\u5DE6\u680F\u65F6\u5404\u680F\u4E0D\u4E32\u4F4D */
-@media (max-width:1380px) { .nlv-courseware #gridBtn, .nlv-courseware #tidyBtn, .nlv-courseware #aiBtn { font-size:0; gap:0; padding:0 9px; } .nlv-courseware #gridBtn svg, .nlv-courseware #tidyBtn svg, .nlv-courseware #aiBtn svg { font-size:14px; } .nlv-courseware .bar .status { display:none; } .nlv-courseware #styleSeg .ib { padding:0 8px; } }
-.nlv-courseware .bar { overflow:hidden; }
-.nlv-courseware .bar .group, .nlv-courseware .bar .ib { flex:none; }
-.nlv-courseware .title-in { flex:1 1 120px; min-width:80px; }
-.nlv-courseware .ib.ai { background:var(--panel); color:var(--ink); font-weight:600; }
-.nlv-courseware .ib.ai svg.i { color:var(--acc); }
-.nlv-courseware .emptypage { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
-.nlv-courseware .emptypage b { font-size:20px; } .nlv-courseware .emptypage span { color:var(--ink2); font-size:13px; }
-.nlv-courseware .emptypage .scns { display:grid; grid-template-columns:repeat(3, 150px); gap:10px; margin-top:8px; }
-.nlv-courseware .scn { display:flex; flex-direction:column; align-items:center; gap:6px; padding:16px 8px; border-radius:var(--rm); background:var(--tone); font-size:13.5px; }
-.nlv-courseware .scn:hover { background:var(--panel); box-shadow:0 0 0 1.5px var(--line), 0 4px 12px rgba(0,0,0,.06); }
-.nlv-courseware .scn svg.i { color:var(--acc); }
+.viz-courseware.noside .app { grid-template-columns:var(--rw) 0 minmax(0,1fr) var(--iw); }
+.viz-courseware.noside .side { display:none; }
+.viz-courseware .rail { grid-column:1; } .viz-courseware .side { grid-column:2; } .viz-courseware .main { grid-column:3; } .viz-courseware .insp { grid-column:4; }   /* \u6536\u8D77\u5DE6\u680F\u65F6\u5404\u680F\u4E0D\u4E32\u4F4D */
+@media (max-width:1380px) { .viz-courseware #gridBtn, .viz-courseware #tidyBtn, .viz-courseware #aiBtn { font-size:0; gap:0; padding:0 9px; } .viz-courseware #gridBtn svg, .viz-courseware #tidyBtn svg, .viz-courseware #aiBtn svg { font-size:14px; } .viz-courseware .bar .status { display:none; } .viz-courseware #styleSeg .ib { padding:0 8px; } }
+.viz-courseware .bar { overflow:hidden; }
+.viz-courseware .bar .group, .viz-courseware .bar .ib { flex:none; }
+.viz-courseware .title-in { flex:1 1 120px; min-width:80px; }
+.viz-courseware .ib.ai { background:var(--panel); color:var(--ink); font-weight:600; }
+.viz-courseware .ib.ai svg.i { color:var(--acc); }
+.viz-courseware .emptypage { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+.viz-courseware .emptypage b { font-size:20px; } .viz-courseware .emptypage span { color:var(--ink2); font-size:13px; }
+.viz-courseware .emptypage .scns { display:grid; grid-template-columns:repeat(3, 150px); gap:10px; margin-top:8px; }
+.viz-courseware .scn { display:flex; flex-direction:column; align-items:center; gap:6px; padding:16px 8px; border-radius:var(--rm); background:var(--tone); font-size:13.5px; }
+.viz-courseware .scn:hover { background:var(--panel); box-shadow:0 0 0 1.5px var(--line), 0 4px 12px rgba(0,0,0,.06); }
+.viz-courseware .scn svg.i { color:var(--acc); }
 /* ---------- 0.7 \u534F\u8C03\uFF1A\u753B\u5E03\u662F\u4E3B\u89D2\uFF0C\u56DB\u5468\u5B89\u9759\uFF1B\u7EA2\u8272\u53EA\u7ED9\u4E3B\u64CD\u4F5C\u4E0E\u5F53\u524D\u9009\u4E2D\uFF1B\u8BF4\u660E\u9000\u6210\u8F7B\u63D0\u793A ---------- */
-.nlv-courseware .rail { gap:2px; padding:12px 0; }
-.nlv-courseware .logo { width:40px; height:40px; margin-bottom:14px; }
-.nlv-courseware .rbtn { width:56px; font-size:11.5px; gap:3px; padding:5px 0; }
-.nlv-courseware .rbtn .pill { width:42px; height:30px; }
-.nlv-courseware .rbtn.on .pill { background:var(--panel); color:var(--acc); box-shadow:0 1px 2px rgba(0,0,0,.08); }
-.nlv-courseware .side { padding:14px 12px 18px; }
-.nlv-courseware .side h3 { font-size:16px; margin:2px 4px 4px; }
-.nlv-courseware .msg.n { background:none; padding:0 4px; margin:2px 0 10px; font-size:12px; line-height:1.55; color:var(--ink2); }
-.nlv-courseware .aibox .msg.n, .nlv-courseware .insp .msg.n { padding:0 2px; }
-.nlv-courseware .sec { margin:18px 4px 8px; }
-.nlv-courseware .tile, .nlv-courseware .tpl, .nlv-courseware .asset { transition:background .15s, box-shadow .15s, transform .15s; }
-.nlv-courseware .tile:hover, .nlv-courseware .tpl:hover, .nlv-courseware .asset:hover { background:var(--panel); color:var(--ink); box-shadow:0 0 0 1.5px var(--line), 0 4px 12px rgba(0,0,0,.06); }
-.nlv-courseware .tile svg.i { color:var(--ink2); }
-.nlv-courseware .tile:hover svg.i { color:var(--acc); }
-.nlv-courseware .c.on, .nlv-courseware .ib.on { background:var(--panel); color:var(--acc); font-weight:600; box-shadow:inset 0 0 0 1.5px var(--acc); }
-.nlv-courseware .aibox { background:var(--tone); }
-.nlv-courseware .aibox .row .c.on { background:var(--panel); color:var(--acc); box-shadow:inset 0 0 0 1.5px var(--acc); }
-.nlv-courseware .ihead { background:var(--tone); color:var(--ink); }
-.nlv-courseware .ihead svg.i { color:var(--acc); }
-.nlv-courseware .mini { box-shadow:0 0 0 1px var(--line); }
-.nlv-courseware .mini i.chart, .nlv-courseware .mini i.figure { outline:none; background:color-mix(in srgb, var(--acc) 13%, var(--panel)); }
-.nlv-courseware .mini i.conclusion { background:none; border-left:3px solid var(--ink); border-radius:0; }
-.nlv-courseware .bar { gap:8px; }
-.nlv-courseware .title-in { flex:1 1 180px; max-width:360px; min-width:140px; }
-.nlv-courseware .main { padding:10px 12px; gap:8px; }
-.nlv-courseware .film { min-height:92px; gap:8px; }
-.nlv-courseware .thumb, .nlv-courseware .thumb .pic { width:128px; } .nlv-courseware .thumb .pic { height:72px; }
-.nlv-courseware .insp { padding:14px 12px; }
-.nlv-courseware .drop { margin-top:4px; }
+.viz-courseware .rail { gap:2px; padding:12px 0; }
+.viz-courseware .logo { width:40px; height:40px; margin-bottom:14px; }
+.viz-courseware .rbtn { width:56px; font-size:11.5px; gap:3px; padding:5px 0; }
+.viz-courseware .rbtn .pill { width:42px; height:30px; }
+.viz-courseware .rbtn.on .pill { background:var(--panel); color:var(--acc); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+.viz-courseware .side { padding:14px 12px 18px; }
+.viz-courseware .side h3 { font-size:16px; margin:2px 4px 4px; }
+.viz-courseware .msg.n { background:none; padding:0 4px; margin:2px 0 10px; font-size:12px; line-height:1.55; color:var(--ink2); }
+.viz-courseware .aibox .msg.n, .viz-courseware .insp .msg.n { padding:0 2px; }
+.viz-courseware .sec { margin:18px 4px 8px; }
+.viz-courseware .tile, .viz-courseware .tpl, .viz-courseware .asset { transition:background .15s, box-shadow .15s, transform .15s; }
+.viz-courseware .tile:hover, .viz-courseware .tpl:hover, .viz-courseware .asset:hover { background:var(--panel); color:var(--ink); box-shadow:0 0 0 1.5px var(--line), 0 4px 12px rgba(0,0,0,.06); }
+.viz-courseware .tile svg.i { color:var(--ink2); }
+.viz-courseware .tile:hover svg.i { color:var(--acc); }
+.viz-courseware .c.on, .viz-courseware .ib.on { background:var(--panel); color:var(--acc); font-weight:600; box-shadow:inset 0 0 0 1.5px var(--acc); }
+.viz-courseware .aibox { background:var(--tone); }
+.viz-courseware .aibox .row .c.on { background:var(--panel); color:var(--acc); box-shadow:inset 0 0 0 1.5px var(--acc); }
+.viz-courseware .ihead { background:var(--tone); color:var(--ink); }
+.viz-courseware .ihead svg.i { color:var(--acc); }
+.viz-courseware .mini { box-shadow:0 0 0 1px var(--line); }
+.viz-courseware .mini i.chart, .viz-courseware .mini i.figure { outline:none; background:color-mix(in srgb, var(--acc) 13%, var(--panel)); }
+.viz-courseware .mini i.conclusion { background:none; border-left:3px solid var(--ink); border-radius:0; }
+.viz-courseware .bar { gap:8px; }
+.viz-courseware .title-in { flex:1 1 180px; max-width:360px; min-width:140px; }
+.viz-courseware .main { padding:10px 12px; gap:8px; }
+.viz-courseware .film { min-height:92px; gap:8px; }
+.viz-courseware .thumb, .viz-courseware .thumb .pic { width:128px; } .viz-courseware .thumb .pic { height:72px; }
+.viz-courseware .insp { padding:14px 12px; }
+.viz-courseware .drop { margin-top:4px; }
 
 /* ===================================================================================
    0.9 \xB7 \u754C\u9762\u6539\u7248\uFF1A\u4E0E\u65B0\u8BC9\u8BBC\u53EF\u89C6\u5316\u7684\u6574\u4F53\u754C\u9762\u540C\u4E00\u5957\u89C6\u89C9\u8BED\u8A00\uFF08\u4F5C\u8005\u5B9A\u7684\uFF0C2026-10-27\uFF09
@@ -218125,7 +218125,7 @@ var SCOPED_CSS = `
    \u6DF1\u7EA2\u53EA\u7559\u5728\u8BFE\u4EF6\u9875\u9762\uFF08\u5185\u5BB9\uFF09\u91CC\uFF0C\u754C\u9762\u4E0A\u4E00\u5904\u90FD\u4E0D\u7528\u3002\u6709\u6DF1\u8272\u6A21\u5F0F\uFF1A\u8DDF\u968F\u7CFB\u7EDF\uFF0C\u4E5F\u80FD\u624B\u52A8\u5207\u6362\u3002
    \u8FD9\u4E00\u6BB5\u53EA\u8986\u76D6\u89C6\u89C9\uFF0C\u4E0D\u52A8\u7ED3\u6784\uFF1A\u4E0A\u9762\u5404\u6761\u5E03\u5C40\u89C4\u5219\uFF08\u542B\u7F29\u653E\u3001\u6EDA\u52A8\uFF09\u539F\u6837\u751F\u6548\u3002
    =================================================================================== */
-.nlv-courseware {
+.viz-courseware {
   --w-bg:#FFFFFF; --w-side:#F7F7F8; --w-hover:#EFEFF1; --w-sel:#E9E9EC; --w-line:#ECECEF; --w-line2:#DCDCE0;
   --w-ink:#1D1D1F; --w-ink2:#48484D; --w-mute:#86868B; --w-faint:#B4B4B9; --w-solid:#1D1D1F; --w-on:#FFFFFF;
   --w-pop:0 12px 40px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
@@ -218133,405 +218133,405 @@ var SCOPED_CSS = `
   --song:"Source Han Serif SC","Noto Serif CJK SC","Songti SC","STSong","SimSun",serif;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark) { .nlv-courseware:not([data-theme="light"]) {
+@media (prefers-color-scheme: dark) { .viz-courseware:not([data-theme="light"]) {
   --w-bg:#18181A; --w-side:#1E1E21; --w-hover:#26262A; --w-sel:#2C2C30; --w-line:#2A2A2E; --w-line2:#3A3A3F;
   --w-ink:#EDEDF0; --w-ink2:#C4C4C9; --w-mute:#8E8E94; --w-faint:#5E5E64; --w-solid:#EDEDF0; --w-on:#18181A;
   --w-pop:0 12px 40px rgba(0,0,0,.5); color-scheme:dark;
 } }
-.nlv-courseware[data-theme="dark"] {
+.viz-courseware[data-theme="dark"] {
   --w-bg:#18181A; --w-side:#1E1E21; --w-hover:#26262A; --w-sel:#2C2C30; --w-line:#2A2A2E; --w-line2:#3A3A3F;
   --w-ink:#EDEDF0; --w-ink2:#C4C4C9; --w-mute:#8E8E94; --w-faint:#5E5E64; --w-solid:#EDEDF0; --w-on:#18181A;
   --w-pop:0 12px 40px rgba(0,0,0,.5); color-scheme:dark;
 }
 /* \u65E7\u53D8\u91CF\u5168\u90E8\u63A5\u5230\u4E2D\u6027\u7070\u4E0A\uFF1A\u754C\u9762\u4E0D\u968F\u8BFE\u4EF6\u98CE\u683C\u6362\u76AE\uFF0C\u4E5F\u4E0D\u518D\u6709\u7EA2 */
-.nlv-courseware[data-style] {
+.viz-courseware[data-style] {
   --acc:var(--w-solid); --accC:var(--w-sel); --onAccC:var(--w-ink);
   --bg:var(--w-bg); --panel:var(--w-bg); --tone:var(--w-side); --tone2:var(--w-hover); --line:var(--w-line2);
   --ink:var(--w-ink); --ink2:var(--w-mute); --ink3:var(--w-faint);
   --rs:8px; --rm:10px; --rl:10px; --pill:8px;
 }
-.nlv-courseware, .nlv-courseware { background:var(--w-bg); color:var(--w-ink); font:400 13px/1.65 var(--sans); letter-spacing:.01em; -webkit-font-smoothing:antialiased; }
-.nlv-courseware :focus-visible { outline:1.5px solid var(--w-ink); outline-offset:2px; }
-.nlv-courseware svg.i { width:16px; height:16px; stroke-width:1.4; }
+.viz-courseware, .viz-courseware { background:var(--w-bg); color:var(--w-ink); font:400 13px/1.65 var(--sans); letter-spacing:.01em; -webkit-font-smoothing:antialiased; }
+.viz-courseware :focus-visible { outline:1.5px solid var(--w-ink); outline-offset:2px; }
+.viz-courseware svg.i { width:16px; height:16px; stroke-width:1.4; }
 /* \u753B\u5E03\u4E0A\u7684\u7EB8\u6C38\u8FDC\u662F\u767D\u7684\uFF1A\u9009\u6846\u3001\u5438\u9644\u7EBF\u3001\u624B\u67C4\u4E00\u5F8B\u7528\u8FD1\u9ED1\uFF0C\u6DF1\u8272\u6A21\u5F0F\u4E0B\u4E5F\u770B\u5F97\u89C1 */
-.nlv-courseware .stage { --acc:#1D1D1F; background:#fff; box-shadow:none; outline:1px solid var(--w-line2); border-radius:2px; }
+.viz-courseware .stage { --acc:#1D1D1F; background:#fff; box-shadow:none; outline:1px solid var(--w-line2); border-radius:2px; }
 
 /* \u5BFC\u8F68\u4E0E\u5DE6\u680F\uFF1A\u4E00\u6574\u6761\u6D45\u7070\u4FA7\u680F\uFF0C\u7EC6\u7EBF\u5206\u5F00 */
-.nlv-courseware .rail { background:var(--w-side); gap:2px; padding:14px 0 12px; }
-.nlv-courseware .logo { width:auto; height:auto; background:none; border-radius:0; color:var(--w-ink); font-family:var(--sans); font-weight:600;
+.viz-courseware .rail { background:var(--w-side); gap:2px; padding:14px 0 12px; }
+.viz-courseware .logo { width:auto; height:auto; background:none; border-radius:0; color:var(--w-ink); font-family:var(--sans); font-weight:600;
   font-size:15px; letter-spacing:.04em; margin:2px 0 16px; }
-.nlv-courseware .rbtn { width:56px; color:var(--w-mute); font-size:11.5px; gap:3px; padding:4px 0; }
-.nlv-courseware .rbtn .pill { width:40px; height:30px; border-radius:8px; }
-.nlv-courseware .rbtn:hover { color:var(--w-ink); } .nlv-courseware .rbtn:hover .pill { background:var(--w-hover); }
-.nlv-courseware .rbtn.on { color:var(--w-ink); font-weight:400; }
-.nlv-courseware .rbtn.on .pill { background:var(--w-sel); color:var(--w-ink); box-shadow:none; }
-.nlv-courseware .side { background:var(--w-side); margin:0; border-radius:0; border-right:1px solid var(--w-line); padding:16px 12px 18px; }
-.nlv-courseware .side h3 { font-size:15px; font-weight:500; margin:2px 4px 6px; letter-spacing:.02em; }
-.nlv-courseware .sec { font-size:12px; color:var(--w-mute); letter-spacing:0; margin:20px 4px 8px; }
-.nlv-courseware .sec::after { background:var(--w-line); }
-.nlv-courseware .tile, .nlv-courseware .tpl, .nlv-courseware .asset, .nlv-courseware .scn { background:transparent; border:1px solid var(--w-line2); border-radius:10px; box-shadow:none; color:var(--w-ink); }
-.nlv-courseware .tile:hover, .nlv-courseware .tpl:hover, .nlv-courseware .asset:hover, .nlv-courseware .scn:hover { background:transparent; color:var(--w-ink); border-color:var(--w-mute); box-shadow:none; }
-.nlv-courseware .tile svg.i, .nlv-courseware .tile:hover svg.i, .nlv-courseware .scn svg.i { color:var(--w-ink2); }
-.nlv-courseware .asset .ic { background:var(--w-bg); color:var(--w-ink2); border:1px solid var(--w-line); border-radius:8px; }
-.nlv-courseware .asset span, .nlv-courseware .tile small { color:var(--w-mute); }
-.nlv-courseware .drop { border:1px dashed var(--w-line2); border-radius:10px; color:var(--w-mute); }
-.nlv-courseware .drop.hot { border-color:var(--w-ink); color:var(--w-ink); background:var(--w-hover); }
-.nlv-courseware .mini { background:var(--w-bg); box-shadow:0 0 0 1px var(--w-line); border-radius:4px; }
-.nlv-courseware .mini i { background:var(--w-sel); }
-.nlv-courseware .mini i.chart, .nlv-courseware .mini i.figure { background:var(--w-hover); outline:1px solid var(--w-line2); }
-.nlv-courseware .mini i.accent { background:var(--w-ink2); }
-.nlv-courseware .mini i.conclusion { border-left:2px solid var(--w-ink2); }
+.viz-courseware .rbtn { width:56px; color:var(--w-mute); font-size:11.5px; gap:3px; padding:4px 0; }
+.viz-courseware .rbtn .pill { width:40px; height:30px; border-radius:8px; }
+.viz-courseware .rbtn:hover { color:var(--w-ink); } .viz-courseware .rbtn:hover .pill { background:var(--w-hover); }
+.viz-courseware .rbtn.on { color:var(--w-ink); font-weight:400; }
+.viz-courseware .rbtn.on .pill { background:var(--w-sel); color:var(--w-ink); box-shadow:none; }
+.viz-courseware .side { background:var(--w-side); margin:0; border-radius:0; border-right:1px solid var(--w-line); padding:16px 12px 18px; }
+.viz-courseware .side h3 { font-size:15px; font-weight:500; margin:2px 4px 6px; letter-spacing:.02em; }
+.viz-courseware .sec { font-size:12px; color:var(--w-mute); letter-spacing:0; margin:20px 4px 8px; }
+.viz-courseware .sec::after { background:var(--w-line); }
+.viz-courseware .tile, .viz-courseware .tpl, .viz-courseware .asset, .viz-courseware .scn { background:transparent; border:1px solid var(--w-line2); border-radius:10px; box-shadow:none; color:var(--w-ink); }
+.viz-courseware .tile:hover, .viz-courseware .tpl:hover, .viz-courseware .asset:hover, .viz-courseware .scn:hover { background:transparent; color:var(--w-ink); border-color:var(--w-mute); box-shadow:none; }
+.viz-courseware .tile svg.i, .viz-courseware .tile:hover svg.i, .viz-courseware .scn svg.i { color:var(--w-ink2); }
+.viz-courseware .asset .ic { background:var(--w-bg); color:var(--w-ink2); border:1px solid var(--w-line); border-radius:8px; }
+.viz-courseware .asset span, .viz-courseware .tile small { color:var(--w-mute); }
+.viz-courseware .drop { border:1px dashed var(--w-line2); border-radius:10px; color:var(--w-mute); }
+.viz-courseware .drop.hot { border-color:var(--w-ink); color:var(--w-ink); background:var(--w-hover); }
+.viz-courseware .mini { background:var(--w-bg); box-shadow:0 0 0 1px var(--w-line); border-radius:4px; }
+.viz-courseware .mini i { background:var(--w-sel); }
+.viz-courseware .mini i.chart, .viz-courseware .mini i.figure { background:var(--w-hover); outline:1px solid var(--w-line2); }
+.viz-courseware .mini i.accent { background:var(--w-ink2); }
+.viz-courseware .mini i.conclusion { border-left:2px solid var(--w-ink2); }
 
 /* \u4E2D\u95F4\uFF1A\u767D\u5E95\uFF0C\u5DE5\u5177\u680F\u4E0D\u518D\u662F\u6D6E\u7740\u7684\u80F6\u56CA */
-.nlv-courseware .main { background:var(--w-bg); padding:10px 14px; gap:8px; }
-.nlv-courseware .group { background:transparent; border-radius:8px; padding:0; gap:2px; }
-.nlv-courseware .ib { height:30px; min-width:30px; border-radius:8px; color:var(--w-ink2); font-size:13px; }
-.nlv-courseware .ib:hover { background:var(--w-hover); color:var(--w-ink); }
-.nlv-courseware .ib.on { background:var(--w-sel); color:var(--w-ink); font-weight:400; box-shadow:none; }
-.nlv-courseware .ib.primary { background:var(--w-solid); color:var(--w-on); padding:0 16px; }
-.nlv-courseware .ib.primary:hover { background:var(--w-solid); color:var(--w-on); filter:none; opacity:.88; }
-.nlv-courseware .ib.ai { background:transparent; color:var(--w-ink); font-weight:400; border:1px solid var(--w-line2); }
-.nlv-courseware .ib.ai:hover { background:transparent; border-color:var(--w-mute); filter:none; }
-.nlv-courseware .ib.ai svg.i { color:var(--w-ink2); }
-.nlv-courseware #styleSeg { background:var(--w-side); border-radius:8px; padding:2px; gap:0; }
-.nlv-courseware #styleSeg .ib { height:26px; padding:0 10px; border-radius:6px; font-size:12px; color:var(--w-mute); }
-.nlv-courseware #styleSeg .ib:hover { background:transparent; color:var(--w-ink); }
-.nlv-courseware #styleSeg .ib.on { background:var(--w-bg); color:var(--w-ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
-.nlv-courseware .title-in { font-size:15px; font-weight:500; letter-spacing:.02em; border-radius:8px; color:var(--w-ink); }
-.nlv-courseware .title-in:hover, .nlv-courseware .title-in:focus { background:var(--w-hover); }
-.nlv-courseware .status { color:var(--w-mute); }
-.nlv-courseware .zoombar { background:var(--w-bg); border:1px solid var(--w-line); box-shadow:var(--w-pop); border-radius:8px; }
-.nlv-courseware .zoombar .ib { border-radius:6px; }
-.nlv-courseware .film { border-top:1px solid var(--w-line); padding-top:10px; }
-.nlv-courseware .thumb .pic { outline:1px solid var(--w-line2); outline-offset:0; border-radius:3px; }
-.nlv-courseware .thumb.on .pic { outline:1.5px solid var(--w-ink); outline-offset:2px; }
-.nlv-courseware .thumb .no { background:rgba(255,255,255,.92); color:#86868B; border-radius:4px; }
-.nlv-courseware .thumb .bad { background:var(--w-ink); }
-.nlv-courseware .thumb .tools button { border-radius:6px; }
-.nlv-courseware .thumb .aib { background:var(--w-solid); color:var(--w-on); border-radius:4px; }
-.nlv-courseware .addpage { background:transparent; border:1px dashed var(--w-line2); border-radius:8px; color:var(--w-mute); }
-.nlv-courseware .addpage:hover { background:transparent; border-color:var(--w-mute); color:var(--w-ink); }
-.nlv-courseware .emptypage b { font-family:var(--sans); font-weight:600; font-size:19px; letter-spacing:.02em; color:#1D1D1F; }
-.nlv-courseware .emptypage span { color:#86868B; }
-.nlv-courseware .scn { padding:16px 8px; font-size:13px; }
+.viz-courseware .main { background:var(--w-bg); padding:10px 14px; gap:8px; }
+.viz-courseware .group { background:transparent; border-radius:8px; padding:0; gap:2px; }
+.viz-courseware .ib { height:30px; min-width:30px; border-radius:8px; color:var(--w-ink2); font-size:13px; }
+.viz-courseware .ib:hover { background:var(--w-hover); color:var(--w-ink); }
+.viz-courseware .ib.on { background:var(--w-sel); color:var(--w-ink); font-weight:400; box-shadow:none; }
+.viz-courseware .ib.primary { background:var(--w-solid); color:var(--w-on); padding:0 16px; }
+.viz-courseware .ib.primary:hover { background:var(--w-solid); color:var(--w-on); filter:none; opacity:.88; }
+.viz-courseware .ib.ai { background:transparent; color:var(--w-ink); font-weight:400; border:1px solid var(--w-line2); }
+.viz-courseware .ib.ai:hover { background:transparent; border-color:var(--w-mute); filter:none; }
+.viz-courseware .ib.ai svg.i { color:var(--w-ink2); }
+.viz-courseware #styleSeg { background:var(--w-side); border-radius:8px; padding:2px; gap:0; }
+.viz-courseware #styleSeg .ib { height:26px; padding:0 10px; border-radius:6px; font-size:12px; color:var(--w-mute); }
+.viz-courseware #styleSeg .ib:hover { background:transparent; color:var(--w-ink); }
+.viz-courseware #styleSeg .ib.on { background:var(--w-bg); color:var(--w-ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+.viz-courseware .title-in { font-size:15px; font-weight:500; letter-spacing:.02em; border-radius:8px; color:var(--w-ink); }
+.viz-courseware .title-in:hover, .viz-courseware .title-in:focus { background:var(--w-hover); }
+.viz-courseware .status { color:var(--w-mute); }
+.viz-courseware .zoombar { background:var(--w-bg); border:1px solid var(--w-line); box-shadow:var(--w-pop); border-radius:8px; }
+.viz-courseware .zoombar .ib { border-radius:6px; }
+.viz-courseware .film { border-top:1px solid var(--w-line); padding-top:10px; }
+.viz-courseware .thumb .pic { outline:1px solid var(--w-line2); outline-offset:0; border-radius:3px; }
+.viz-courseware .thumb.on .pic { outline:1.5px solid var(--w-ink); outline-offset:2px; }
+.viz-courseware .thumb .no { background:rgba(255,255,255,.92); color:#86868B; border-radius:4px; }
+.viz-courseware .thumb .bad { background:var(--w-ink); }
+.viz-courseware .thumb .tools button { border-radius:6px; }
+.viz-courseware .thumb .aib { background:var(--w-solid); color:var(--w-on); border-radius:4px; }
+.viz-courseware .addpage { background:transparent; border:1px dashed var(--w-line2); border-radius:8px; color:var(--w-mute); }
+.viz-courseware .addpage:hover { background:transparent; border-color:var(--w-mute); color:var(--w-ink); }
+.viz-courseware .emptypage b { font-family:var(--sans); font-weight:600; font-size:19px; letter-spacing:.02em; color:#1D1D1F; }
+.viz-courseware .emptypage span { color:#86868B; }
+.viz-courseware .scn { padding:16px 8px; font-size:13px; }
 
 /* \u753B\u5E03\u4E0A\u7684\u624B\u67C4\u4E0E\u63D0\u793A\uFF1A\u8FD1\u9ED1\uFF0C\u4E0D\u7528\u7EA2 */
-.nlv-courseware .mod .chip { background:#1D1D1F; color:#fff; border-radius:6px; }
-.nlv-courseware .mod .dot { background:#1D1D1F; border-color:#fff; }
-.nlv-courseware .mod .dot.warn { background:#86868B; }
-.nlv-courseware .ghost.bad { background:rgba(0,0,0,.04); outline-color:#86868B; }
-.nlv-courseware .gchip, .nlv-courseware .gchip.bad { background:#1D1D1F; color:#fff; border-radius:6px; }
-.nlv-courseware .lift { border:1px solid var(--w-line2); border-radius:10px; box-shadow:var(--w-pop); background:var(--w-bg); }
+.viz-courseware .mod .chip { background:#1D1D1F; color:#fff; border-radius:6px; }
+.viz-courseware .mod .dot { background:#1D1D1F; border-color:#fff; }
+.viz-courseware .mod .dot.warn { background:#86868B; }
+.viz-courseware .ghost.bad { background:rgba(0,0,0,.04); outline-color:#86868B; }
+.viz-courseware .gchip, .viz-courseware .gchip.bad { background:#1D1D1F; color:#fff; border-radius:6px; }
+.viz-courseware .lift { border:1px solid var(--w-line2); border-radius:10px; box-shadow:var(--w-pop); background:var(--w-bg); }
 
 /* \u53F3\u680F\uFF1A\u767D\u5E95\uFF0C\u7EC6\u7EBF\u5206\u5F00 */
-.nlv-courseware .insp { background:var(--w-bg); margin:0; border-radius:0; border-left:1px solid var(--w-line); padding:16px 14px; }
-.nlv-courseware .ihead { background:transparent; color:var(--w-ink); border-radius:0; padding:2px 0 10px; border-bottom:1px solid var(--w-line); font-weight:500; }
-.nlv-courseware .ihead svg.i { color:var(--w-ink2); }
-.nlv-courseware .ihead button { border-radius:8px; } .nlv-courseware .ihead button:hover { background:var(--w-hover); }
-.nlv-courseware .field label { color:var(--w-mute); }
-.nlv-courseware .field input, .nlv-courseware .field textarea, .nlv-courseware .field select { background:var(--w-bg); border:1px solid var(--w-line2); border-radius:8px; color:var(--w-ink); }
-.nlv-courseware .field input:focus, .nlv-courseware .field textarea:focus, .nlv-courseware .field select:focus { outline:none; border-color:var(--w-mute); background:var(--w-bg); }
-.nlv-courseware .c { height:28px; padding:0 12px; border-radius:999px; background:transparent; border:1px solid var(--w-line2); color:var(--w-ink2); font-size:12px; }
-.nlv-courseware .c:hover { background:transparent; border-color:var(--w-mute); color:var(--w-ink); }
-.nlv-courseware .c.on, .nlv-courseware .aibox .row .c.on { background:var(--w-solid); color:var(--w-on); border-color:var(--w-solid); font-weight:400; box-shadow:none; }
-.nlv-courseware .step { background:transparent; border:1px solid var(--w-line2); border-radius:8px; }
-.nlv-courseware .step button { border-radius:6px; } .nlv-courseware .step span { font-weight:500; }
-.nlv-courseware .msg { border-radius:8px; }
-.nlv-courseware .msg.p { background:var(--w-hover); color:var(--w-ink); }
-.nlv-courseware .msg.w { background:var(--w-side); color:var(--w-ink2); }
-.nlv-courseware .msg.n { color:var(--w-mute); }
-.nlv-courseware .sw { background:var(--w-line2); } .nlv-courseware .sw.on { background:var(--w-solid); }
-.nlv-courseware .sw::after { background:#fff; } .nlv-courseware .sw.on::after { background:var(--w-on); }
-.nlv-courseware .aibox { background:transparent; border:1px dashed var(--w-line2); border-radius:10px; }
-.nlv-courseware .aibox textarea { background:var(--w-bg); border:1px solid var(--w-line2); border-radius:8px; color:var(--w-ink); }
-.nlv-courseware .aibox .row .c { background:transparent; }
-.nlv-courseware .aibox .go { background:var(--w-solid); color:var(--w-on); border-radius:8px; }
-.nlv-courseware .req { background:var(--w-side); border-radius:8px; }
-.nlv-courseware .req .st { background:var(--w-bg); border:1px solid var(--w-line2); }
-.nlv-courseware .req .st.pending, .nlv-courseware .req .st.working { background:var(--w-solid); color:var(--w-on); border-color:var(--w-solid); }
-.nlv-courseware .req .st.failed { background:var(--w-hover); color:var(--w-ink); }
-.nlv-courseware .ai-wait { color:#1D1D1F; background-color:rgba(255,255,255,.72); }
-.nlv-courseware .brandlogo, .nlv-courseware .lawyer, .nlv-courseware .prov, .nlv-courseware kbd, .nlv-courseware .pinrow button { background:var(--w-side); }
-.nlv-courseware .toast { background:var(--w-solid); color:var(--w-on); border-radius:8px; }
-.nlv-courseware .provtip, .nlv-courseware .pop { background:var(--w-bg); color:var(--w-ink); border:1px solid var(--w-line); border-radius:10px; box-shadow:var(--w-pop); }
-.nlv-courseware .provtip q, .nlv-courseware .prov q { border-left:2px solid var(--w-line2); }
-.nlv-courseware .pinrow .n, .nlv-courseware .anc b { background:#1D1D1F; color:#fff; }
+.viz-courseware .insp { background:var(--w-bg); margin:0; border-radius:0; border-left:1px solid var(--w-line); padding:16px 14px; }
+.viz-courseware .ihead { background:transparent; color:var(--w-ink); border-radius:0; padding:2px 0 10px; border-bottom:1px solid var(--w-line); font-weight:500; }
+.viz-courseware .ihead svg.i { color:var(--w-ink2); }
+.viz-courseware .ihead button { border-radius:8px; } .viz-courseware .ihead button:hover { background:var(--w-hover); }
+.viz-courseware .field label { color:var(--w-mute); }
+.viz-courseware .field input, .viz-courseware .field textarea, .viz-courseware .field select { background:var(--w-bg); border:1px solid var(--w-line2); border-radius:8px; color:var(--w-ink); }
+.viz-courseware .field input:focus, .viz-courseware .field textarea:focus, .viz-courseware .field select:focus { outline:none; border-color:var(--w-mute); background:var(--w-bg); }
+.viz-courseware .c { height:28px; padding:0 12px; border-radius:999px; background:transparent; border:1px solid var(--w-line2); color:var(--w-ink2); font-size:12px; }
+.viz-courseware .c:hover { background:transparent; border-color:var(--w-mute); color:var(--w-ink); }
+.viz-courseware .c.on, .viz-courseware .aibox .row .c.on { background:var(--w-solid); color:var(--w-on); border-color:var(--w-solid); font-weight:400; box-shadow:none; }
+.viz-courseware .step { background:transparent; border:1px solid var(--w-line2); border-radius:8px; }
+.viz-courseware .step button { border-radius:6px; } .viz-courseware .step span { font-weight:500; }
+.viz-courseware .msg { border-radius:8px; }
+.viz-courseware .msg.p { background:var(--w-hover); color:var(--w-ink); }
+.viz-courseware .msg.w { background:var(--w-side); color:var(--w-ink2); }
+.viz-courseware .msg.n { color:var(--w-mute); }
+.viz-courseware .sw { background:var(--w-line2); } .viz-courseware .sw.on { background:var(--w-solid); }
+.viz-courseware .sw::after { background:#fff; } .viz-courseware .sw.on::after { background:var(--w-on); }
+.viz-courseware .aibox { background:transparent; border:1px dashed var(--w-line2); border-radius:10px; }
+.viz-courseware .aibox textarea { background:var(--w-bg); border:1px solid var(--w-line2); border-radius:8px; color:var(--w-ink); }
+.viz-courseware .aibox .row .c { background:transparent; }
+.viz-courseware .aibox .go { background:var(--w-solid); color:var(--w-on); border-radius:8px; }
+.viz-courseware .req { background:var(--w-side); border-radius:8px; }
+.viz-courseware .req .st { background:var(--w-bg); border:1px solid var(--w-line2); }
+.viz-courseware .req .st.pending, .viz-courseware .req .st.working { background:var(--w-solid); color:var(--w-on); border-color:var(--w-solid); }
+.viz-courseware .req .st.failed { background:var(--w-hover); color:var(--w-ink); }
+.viz-courseware .ai-wait { color:#1D1D1F; background-color:rgba(255,255,255,.72); }
+.viz-courseware .brandlogo, .viz-courseware .lawyer, .viz-courseware .prov, .viz-courseware kbd, .viz-courseware .pinrow button { background:var(--w-side); }
+.viz-courseware .toast { background:var(--w-solid); color:var(--w-on); border-radius:8px; }
+.viz-courseware .provtip, .viz-courseware .pop { background:var(--w-bg); color:var(--w-ink); border:1px solid var(--w-line); border-radius:10px; box-shadow:var(--w-pop); }
+.viz-courseware .provtip q, .viz-courseware .prov q { border-left:2px solid var(--w-line2); }
+.viz-courseware .pinrow .n, .viz-courseware .anc b { background:#1D1D1F; color:#fff; }
 
 /* ===================================================================================
    0.9 \xB7 \u7248\u9762\uFF08\u5B89\u9759\u7684\u5BF9\u8BDD\u5F0F\u5E03\u5C40\uFF09\uFF1A\u5DE6\u8FB9\u4E00\u6761\u4FA7\u680F\uFF08\u54C1\u724C\u3001\u5165\u53E3\u3001\u9875\u9762\uFF09\uFF0C\u4E2D\u95F4\u53EA\u6709\u8FD9\u4E00\u9875\uFF0C
    \u5E95\u4E0B\u4E00\u4E2A\u8F93\u5165\u6846\u4EA4\u7ED9 AI\uFF1B\u5DE5\u5177\u62BD\u5C49\u53EA\u5728\u70B9\u5F00\u65F6\u51FA\u73B0\uFF0C\u53F3\u680F\u53EA\u5728\u9009\u4E2D\u5361\u7247\u65F6\u51FA\u73B0\u3002
    \u4E0D\u5E38\u7528\u7684\uFF08\u7F51\u683C\u3001\u6574\u7406\u3001\u98CE\u683C\u5207\u6362\uFF09\u6536\u8FDB\u9876\u680F\u7684\u300C\u22EF\u300D\u3002
    =================================================================================== */
-.nlv-courseware .app { --rw:244px; --sw:304px; --iw:0px; }
-@media (max-width:1500px) { .nlv-courseware .app { --rw:228px; --sw:292px; } }
-@media (max-width:1280px) { .nlv-courseware .app { --rw:212px; --sw:280px; } }
-.nlv-courseware.insp-on .app { --iw:300px; }
-@media (max-width:1280px) { .nlv-courseware.insp-on .app { --iw:272px; } }
-.nlv-courseware:not(.insp-on) .insp { display:none; }
-.nlv-courseware .stash { display:none !important; }
+.viz-courseware .app { --rw:244px; --sw:304px; --iw:0px; }
+@media (max-width:1500px) { .viz-courseware .app { --rw:228px; --sw:292px; } }
+@media (max-width:1280px) { .viz-courseware .app { --rw:212px; --sw:280px; } }
+.viz-courseware.insp-on .app { --iw:300px; }
+@media (max-width:1280px) { .viz-courseware.insp-on .app { --iw:272px; } }
+.viz-courseware:not(.insp-on) .insp { display:none; }
+.viz-courseware .stash { display:none !important; }
 
 /* \u4FA7\u680F */
-.nlv-courseware .rail { align-items:stretch; gap:1px; padding:12px 10px 10px; overflow:hidden; border-right:1px solid var(--w-line); }
-.nlv-courseware .logo { text-align:left; padding:6px 10px 18px; margin:0; font-size:16px; white-space:nowrap; }
-.nlv-courseware .rail .rbtn { flex-direction:row; width:100%; height:34px; padding:0 10px; gap:10px; border-radius:8px; font-size:13px;
+.viz-courseware .rail { align-items:stretch; gap:1px; padding:12px 10px 10px; overflow:hidden; border-right:1px solid var(--w-line); }
+.viz-courseware .logo { text-align:left; padding:6px 10px 18px; margin:0; font-size:16px; white-space:nowrap; }
+.viz-courseware .rail .rbtn { flex-direction:row; width:100%; height:34px; padding:0 10px; gap:10px; border-radius:8px; font-size:13px;
   color:var(--w-ink); justify-content:flex-start; flex:none; }
-.nlv-courseware .rail .rbtn .pill { width:16px; height:16px; background:none; border-radius:0; color:var(--w-ink2); display:grid; place-items:center; flex:none; }
-.nlv-courseware .rail .rbtn:hover { background:var(--w-hover); }
-.nlv-courseware .rail .rbtn:hover .pill, .nlv-courseware .rail .rbtn.on .pill { background:none; color:var(--w-ink); }
-.nlv-courseware .rail .rbtn.on { background:var(--w-sel); font-weight:400; }
-.nlv-courseware.noside .rail .rbtn.on { background:none; }
-.nlv-courseware.noside .rail .rbtn.on:hover { background:var(--w-hover); }
-.nlv-courseware .rail .newpage { margin-bottom:6px; }
-.nlv-courseware .rail .newpage .pill.plus { width:16px; height:16px; border-radius:50%; background:var(--w-solid); color:var(--w-on); }
-.nlv-courseware .rail .newpage .pill.plus svg.i { width:10px; height:10px; stroke-width:2.2; }
-.nlv-courseware .sbsec { font-size:12px; color:var(--w-mute); padding:18px 10px 6px; flex:none; }
-.nlv-courseware .rail .film { flex:1 1 auto; min-height:0; flex-direction:column; align-items:stretch; overflow-y:auto; overflow-x:hidden;
+.viz-courseware .rail .rbtn .pill { width:16px; height:16px; background:none; border-radius:0; color:var(--w-ink2); display:grid; place-items:center; flex:none; }
+.viz-courseware .rail .rbtn:hover { background:var(--w-hover); }
+.viz-courseware .rail .rbtn:hover .pill, .viz-courseware .rail .rbtn.on .pill { background:none; color:var(--w-ink); }
+.viz-courseware .rail .rbtn.on { background:var(--w-sel); font-weight:400; }
+.viz-courseware.noside .rail .rbtn.on { background:none; }
+.viz-courseware.noside .rail .rbtn.on:hover { background:var(--w-hover); }
+.viz-courseware .rail .newpage { margin-bottom:6px; }
+.viz-courseware .rail .newpage .pill.plus { width:16px; height:16px; border-radius:50%; background:var(--w-solid); color:var(--w-on); }
+.viz-courseware .rail .newpage .pill.plus svg.i { width:10px; height:10px; stroke-width:2.2; }
+.viz-courseware .sbsec { font-size:12px; color:var(--w-mute); padding:18px 10px 6px; flex:none; }
+.viz-courseware .rail .film { flex:1 1 auto; min-height:0; flex-direction:column; align-items:stretch; overflow-y:auto; overflow-x:hidden;
   padding:2px 2px 8px; gap:10px; border-top:0; }
-.nlv-courseware .rail .thumb { width:100%; display:flex; align-items:flex-start; gap:8px; }
-.nlv-courseware .rail .thumb .no { position:static; background:none; padding:0; width:16px; flex:none; text-align:right; font-size:11px; color:var(--w-mute); margin-top:1px; }
-.nlv-courseware .rail .thumb.on .no { color:var(--w-ink); font-weight:600; }
+.viz-courseware .rail .thumb { width:100%; display:flex; align-items:flex-start; gap:8px; }
+.viz-courseware .rail .thumb .no { position:static; background:none; padding:0; width:16px; flex:none; text-align:right; font-size:11px; color:var(--w-mute); margin-top:1px; }
+.viz-courseware .rail .thumb.on .no { color:var(--w-ink); font-weight:600; }
 /* \u9009\u4E2D\u9875\uFF1A\u6574\u884C\u94FA\u4E00\u5C42\u6D45\u7070\u5E95\u3001\u7F29\u7565\u56FE\u672C\u8EAB\u4E0D\u52A0\u5916\u6846\uFF08\u5916\u6846\u4F1A\u88AB\u6EDA\u52A8\u533A\u7684\u53F3\u8FB9\u88C1\u6389\u4E00\u622A\uFF0C\u4F5C\u8005 10-28 \u6307\u51FA\uFF09 */
-.nlv-courseware .rail .thumb { padding:5px 6px 5px 2px; border-radius:8px; transition:background .12s; }
-.nlv-courseware .rail .thumb:hover { background:var(--w-hover); }
-.nlv-courseware .rail .thumb.on { background:var(--w-sel); }
-.nlv-courseware .rail .thumb.on .pic { outline:1px solid var(--w-line2); outline-offset:0; }
-.nlv-courseware .rail .thumb .pic { width:auto; flex:1; height:auto; aspect-ratio:16/9; }
-.nlv-courseware .rail .thumb .aib { left:30px; }
-.nlv-courseware .rail .addpage { display:none; }
-.nlv-courseware .sbfoot { display:flex; align-items:center; gap:4px; border-top:1px solid var(--w-line); padding-top:8px; margin-top:4px; flex:none; }
-.nlv-courseware .sbfoot .rbtn { flex:1 1 auto; width:auto; color:var(--w-ink2); }
-.nlv-courseware .sbfoot .ib { color:var(--w-mute); }
+.viz-courseware .rail .thumb { padding:5px 6px 5px 2px; border-radius:8px; transition:background .12s; }
+.viz-courseware .rail .thumb:hover { background:var(--w-hover); }
+.viz-courseware .rail .thumb.on { background:var(--w-sel); }
+.viz-courseware .rail .thumb.on .pic { outline:1px solid var(--w-line2); outline-offset:0; }
+.viz-courseware .rail .thumb .pic { width:auto; flex:1; height:auto; aspect-ratio:16/9; }
+.viz-courseware .rail .thumb .aib { left:30px; }
+.viz-courseware .rail .addpage { display:none; }
+.viz-courseware .sbfoot { display:flex; align-items:center; gap:4px; border-top:1px solid var(--w-line); padding-top:8px; margin-top:4px; flex:none; }
+.viz-courseware .sbfoot .rbtn { flex:1 1 auto; width:auto; color:var(--w-ink2); }
+.viz-courseware .sbfoot .ib { color:var(--w-mute); }
 
 /* \u5DE5\u5177\u62BD\u5C49\uFF08\u9009\u56FE\u3001\u6392\u6CD5\u3001\u8BF4\u660E\u3001\u9002\u914D\u3001\u5BFC\u51FA\u3001\u66F4\u591A\uFF09 */
-.nlv-courseware .side { background:var(--w-bg); border-right:1px solid var(--w-line); position:relative; padding:18px 16px 20px; }
-.nlv-courseware .dclose { position:absolute; right:10px; top:12px; width:28px; height:28px; border-radius:8px; display:grid; place-items:center; color:var(--w-mute); z-index:2; }
-.nlv-courseware .dclose:hover { background:var(--w-hover); color:var(--w-ink); }
+.viz-courseware .side { background:var(--w-bg); border-right:1px solid var(--w-line); position:relative; padding:18px 16px 20px; }
+.viz-courseware .dclose { position:absolute; right:10px; top:12px; width:28px; height:28px; border-radius:8px; display:grid; place-items:center; color:var(--w-mute); z-index:2; }
+.viz-courseware .dclose:hover { background:var(--w-hover); color:var(--w-ink); }
 
 /* \u9876\u680F\uFF1A\u6807\u9898\u3001\u8FD9\u4E00\u9875\u7684\u68C0\u67E5\u3001\u64A4\u9500\u4E0E\u300C\u22EF\u300D\u3001\u5BFC\u51FA */
-.nlv-courseware .main { padding:6px 22px 14px; gap:6px; }
-.nlv-courseware .bar { height:46px; gap:6px; }
-.nlv-courseware .title-in { flex:0 1 auto; max-width:420px; min-width:120px; }
-.nlv-courseware .pchk { flex:none; height:24px; padding:0 10px; border:1px solid var(--w-line2); border-radius:999px; font-size:12px; color:var(--w-ink2); white-space:nowrap; }
-.nlv-courseware .pchk:hover { border-color:var(--w-mute); color:var(--w-ink); }
-.nlv-courseware .pchk.ok { border-color:var(--w-line); color:var(--w-mute); }
-.nlv-courseware .bar .group { gap:0; }
-.nlv-courseware .bar .group .ib { color:var(--w-mute); }
-.nlv-courseware .bar .group .ib:hover { color:var(--w-ink); }
-.nlv-courseware #exportBtn { height:30px; padding:0 16px; margin-left:6px; }
+.viz-courseware .main { padding:6px 22px 14px; gap:6px; }
+.viz-courseware .bar { height:46px; gap:6px; }
+.viz-courseware .title-in { flex:0 1 auto; max-width:420px; min-width:120px; }
+.viz-courseware .pchk { flex:none; height:24px; padding:0 10px; border:1px solid var(--w-line2); border-radius:999px; font-size:12px; color:var(--w-ink2); white-space:nowrap; }
+.viz-courseware .pchk:hover { border-color:var(--w-mute); color:var(--w-ink); }
+.viz-courseware .pchk.ok { border-color:var(--w-line); color:var(--w-mute); }
+.viz-courseware .bar .group { gap:0; }
+.viz-courseware .bar .group .ib { color:var(--w-mute); }
+.viz-courseware .bar .group .ib:hover { color:var(--w-ink); }
+.viz-courseware #exportBtn { height:30px; padding:0 16px; margin-left:6px; }
 
 /* \u753B\u5E03\uFF1A\u7F29\u653E\u6309\u94AE\u5E73\u65F6\u6DE1\u4E00\u4E9B\uFF0C\u9F20\u6807\u8FC7\u6765\u518D\u663E\u51FA\u6765 */
-.nlv-courseware .zoombar { box-shadow:none; border:1px solid var(--w-line); opacity:.55; transition:opacity .15s; }
-.nlv-courseware .stagebox:hover .zoombar { opacity:1; }
+.viz-courseware .zoombar { box-shadow:none; border:1px solid var(--w-line); opacity:.55; transition:opacity .15s; }
+.viz-courseware .stagebox:hover .zoombar { opacity:1; }
 
 /* \u5E95\u90E8\u8F93\u5165\u6846\uFF08\u4EA4\u7ED9 AI\uFF09 */
-.nlv-courseware .composer { flex:none; display:flex; flex-direction:column; align-items:center; gap:6px; padding:2px 0 0; }
-.nlv-courseware .composer:empty { display:none; }
-.nlv-courseware .composer .req { width:min(680px, 100%); margin:0; }
-.nlv-courseware .cbox { width:min(680px, 100%); border:1px solid var(--w-line2); border-radius:12px; background:var(--w-bg); padding:6px 8px 8px 14px; }
-.nlv-courseware .cbox:focus-within { border-color:var(--w-mute); }
-.nlv-courseware .ckinds { display:flex; gap:2px; margin:0 0 2px -6px; }
-.nlv-courseware .ck { font-size:12px; color:var(--w-mute); padding:1px 8px; border-radius:6px; }
-.nlv-courseware .ck:hover { color:var(--w-ink); }
-.nlv-courseware .ck.on { background:var(--w-side); color:var(--w-ink); }
-.nlv-courseware .crow { display:flex; align-items:flex-end; gap:8px; }
-.nlv-courseware .crow textarea { flex:1; border:0; outline:0; resize:none; background:transparent; color:var(--w-ink); font:inherit; line-height:1.6;
+.viz-courseware .composer { flex:none; display:flex; flex-direction:column; align-items:center; gap:6px; padding:2px 0 0; }
+.viz-courseware .composer:empty { display:none; }
+.viz-courseware .composer .req { width:min(680px, 100%); margin:0; }
+.viz-courseware .cbox { width:min(680px, 100%); border:1px solid var(--w-line2); border-radius:12px; background:var(--w-bg); padding:6px 8px 8px 14px; }
+.viz-courseware .cbox:focus-within { border-color:var(--w-mute); }
+.viz-courseware .ckinds { display:flex; gap:2px; margin:0 0 2px -6px; }
+.viz-courseware .ck { font-size:12px; color:var(--w-mute); padding:1px 8px; border-radius:6px; }
+.viz-courseware .ck:hover { color:var(--w-ink); }
+.viz-courseware .ck.on { background:var(--w-side); color:var(--w-ink); }
+.viz-courseware .crow { display:flex; align-items:flex-end; gap:8px; }
+.viz-courseware .crow textarea { flex:1; border:0; outline:0; resize:none; background:transparent; color:var(--w-ink); font:inherit; line-height:1.6;
   padding:3px 0; min-height:28px; max-height:120px; }
-.nlv-courseware .crow textarea::placeholder { color:var(--w-mute); }
-.nlv-courseware .crow .go { flex:none; width:30px; height:30px; border-radius:8px; background:var(--w-solid); color:var(--w-on); display:grid; place-items:center; }
-.nlv-courseware .crow .go:hover { opacity:.88; }
+.viz-courseware .crow textarea::placeholder { color:var(--w-mute); }
+.viz-courseware .crow .go { flex:none; width:30px; height:30px; border-radius:8px; background:var(--w-solid); color:var(--w-on); display:grid; place-items:center; }
+.viz-courseware .crow .go:hover { opacity:.88; }
 
 /* \u300C\u22EF\u300D\u83DC\u5355\u4E0E\u5C0F\u5F39\u5C42 */
-.nlv-courseware .pop:has(.menu) { padding:6px; }
-.nlv-courseware .menu button { display:flex; align-items:center; gap:10px; width:100%; padding:6px 10px; border-radius:6px; font-size:13px; color:var(--w-ink); text-align:left; }
-.nlv-courseware .menu button:hover { background:var(--w-hover); }
-.nlv-courseware .menu button span { flex:1; }
-.nlv-courseware .menu button.cur { color:var(--w-ink); }
-.nlv-courseware .menu svg.i { color:var(--w-ink2); }
-.nlv-courseware .menu kbd { background:none; color:var(--w-mute); }
-.nlv-courseware .msep { height:1px; background:var(--w-line); margin:4px 6px; }
-.nlv-courseware .mlabel { font-size:11.5px; color:var(--w-mute); padding:6px 10px 2px; }
+.viz-courseware .pop:has(.menu) { padding:6px; }
+.viz-courseware .menu button { display:flex; align-items:center; gap:10px; width:100%; padding:6px 10px; border-radius:6px; font-size:13px; color:var(--w-ink); text-align:left; }
+.viz-courseware .menu button:hover { background:var(--w-hover); }
+.viz-courseware .menu button span { flex:1; }
+.viz-courseware .menu button.cur { color:var(--w-ink); }
+.viz-courseware .menu svg.i { color:var(--w-ink2); }
+.viz-courseware .menu kbd { background:none; color:var(--w-mute); }
+.viz-courseware .msep { height:1px; background:var(--w-line); margin:4px 6px; }
+.viz-courseware .mlabel { font-size:11.5px; color:var(--w-mute); padding:6px 10px 2px; }
 
 /* \u7EC6\u8282\uFF1A\u5C11\u4E00\u6839\u7EBF\u3001\u5C11\u4E00\u5708\u6846 */
-.nlv-courseware .logo { display:block; }
+.viz-courseware .logo { display:block; }
 /* \u54C1\u724C\uFF1A\u4F5C\u8005\u5934\u50CF + \u4EA7\u54C1\u540D\u300C\u6CD5\u5F8B\u8BFE\u4EF6\u5927\u5E08\u300D\uFF0C\u4E00\u884C\u3001\u65E0\u886C\u7EBF\uFF08\u4F5C\u8005 10-28 \u5B9A\uFF1A\u64CD\u4F5C\u754C\u9762\u4E0D\u7528\u5B8B\u4F53\uFF0C\u4FA7\u680F\u4E0D\u518D\u653E\u300C\u65B0\u8BC9\u8BBC\u53EF\u89C6\u5316\u300D\u5B57\u6807\uFF09 */
-.nlv-courseware .logo.bmark { display:flex; align-items:center; gap:10px; padding:6px 10px 20px; font-weight:400; }
-.nlv-courseware .bm-av { width:28px; height:28px; border-radius:50%; flex:none; display:block; background:#fff;
+.viz-courseware .logo.bmark { display:flex; align-items:center; gap:10px; padding:6px 10px 20px; font-weight:400; }
+.viz-courseware .bm-av { width:28px; height:28px; border-radius:50%; flex:none; display:block; background:#fff;
   box-shadow:0 0 0 1px var(--w-line); }
-.nlv-courseware .bm-txt { display:flex; align-items:center; min-width:0; line-height:1; }
-.nlv-courseware .bm-name { font-family:var(--sans); font-size:14.5px; font-weight:600; letter-spacing:.02em; color:var(--w-ink); white-space:nowrap; }
-.nlv-courseware .rail .thumb .no { order:-1; }
-.nlv-courseware .sec::after { display:none; }
-.nlv-courseware .sec { margin:18px 4px 6px; }
-.nlv-courseware .mod.sel { outline-width:1.5px; }
-.nlv-courseware .h { width:10px; height:10px; border-width:1.5px; }
-.nlv-courseware .h.e { right:-7px; top:calc(50% - 5px); } .nlv-courseware .h.w { left:-7px; top:calc(50% - 5px); }
-.nlv-courseware .h.s { bottom:-7px; left:calc(50% - 5px); } .nlv-courseware .h.n { top:-7px; left:calc(50% - 5px); }
-.nlv-courseware .h.se { right:-7px; bottom:-7px; }
+.viz-courseware .bm-txt { display:flex; align-items:center; min-width:0; line-height:1; }
+.viz-courseware .bm-name { font-family:var(--sans); font-size:14.5px; font-weight:600; letter-spacing:.02em; color:var(--w-ink); white-space:nowrap; }
+.viz-courseware .rail .thumb .no { order:-1; }
+.viz-courseware .sec::after { display:none; }
+.viz-courseware .sec { margin:18px 4px 6px; }
+.viz-courseware .mod.sel { outline-width:1.5px; }
+.viz-courseware .h { width:10px; height:10px; border-width:1.5px; }
+.viz-courseware .h.e { right:-7px; top:calc(50% - 5px); } .viz-courseware .h.w { left:-7px; top:calc(50% - 5px); }
+.viz-courseware .h.s { bottom:-7px; left:calc(50% - 5px); } .viz-courseware .h.n { top:-7px; left:calc(50% - 5px); }
+.viz-courseware .h.se { right:-7px; bottom:-7px; }
 
 /* 0.9.0 \xB7 \u56FE\u8868\u5E93\u3001\u7F29\u7565\u56FE\u3001\u5361\u7247\u6837\u5F20\uFF08\u7F2A\u5F8B\u5E08\uFF1A\u793A\u610F\u56FE\u8981\u6709\u6781\u7B80\u7684\u9AD8\u7EA7\u611F\uFF0C\u4E0D\u8981\u7070\u5757\u62FC\u7EBF\u6846\u3001\u5C0F\u56FE\u6807\u6324\u4E00\u5806\uFF09 */
-.nlv-courseware { --title:"\u65B9\u6B63\u5C0F\u6807\u5B8B\u7B80\u4F53","FZXiaoBiaoSong-B05S","\u534E\u6587\u4E2D\u5B8B","STZhongsong","\u601D\u6E90\u5B8B\u4F53 SemiBold","Source Han Serif SC SemiBold","Noto Serif CJK SC SemiBold","\u601D\u6E90\u5B8B\u4F53","Source Han Serif SC","Noto Serif CJK SC",serif; }
-.nlv-courseware .app { --sw:340px; }
-@media (max-width:1500px) { .nlv-courseware .app { --sw:328px; } }
-@media (max-width:1280px) { .nlv-courseware .app { --sw:300px; } }
-.nlv-courseware .rail .rbtn .rcount { margin-left:auto; font-size:11px; color:var(--w-mute); }
-.nlv-courseware .side .msg.n { color:var(--w-mute); }
-.nlv-courseware .side .sec { font-size:11.5px; color:var(--w-mute); margin:20px 2px 10px; }
+.viz-courseware { --title:"\u65B9\u6B63\u5C0F\u6807\u5B8B\u7B80\u4F53","FZXiaoBiaoSong-B05S","\u534E\u6587\u4E2D\u5B8B","STZhongsong","\u601D\u6E90\u5B8B\u4F53 SemiBold","Source Han Serif SC SemiBold","Noto Serif CJK SC SemiBold","\u601D\u6E90\u5B8B\u4F53","Source Han Serif SC","Noto Serif CJK SC",serif; }
+.viz-courseware .app { --sw:340px; }
+@media (max-width:1500px) { .viz-courseware .app { --sw:328px; } }
+@media (max-width:1280px) { .viz-courseware .app { --sw:300px; } }
+.viz-courseware .rail .rbtn .rcount { margin-left:auto; font-size:11px; color:var(--w-mute); }
+.viz-courseware .side .msg.n { color:var(--w-mute); }
+.viz-courseware .side .sec { font-size:11.5px; color:var(--w-mute); margin:20px 2px 10px; }
 /* \u7248\u5F0F\u3001\u573A\u666F\u7F29\u7565\u56FE\uFF1A16:9 \u7684\u5C0F\u9875\u9762 */
-.nlv-courseware .tpls { gap:16px 12px; }
-.nlv-courseware .tpl { background:none !important; border:0 !important; padding:0; text-align:left; font-size:12.5px; color:var(--w-ink); box-shadow:none !important; }
-.nlv-courseware .tpl .th, .nlv-courseware .tile.pv .pvb.th { aspect-ratio:16/9; background:#fff; border:1px solid var(--w-line2); border-radius:9px; overflow:hidden; line-height:0;
+.viz-courseware .tpls { gap:16px 12px; }
+.viz-courseware .tpl { background:none !important; border:0 !important; padding:0; text-align:left; font-size:12.5px; color:var(--w-ink); box-shadow:none !important; }
+.viz-courseware .tpl .th, .viz-courseware .tile.pv .pvb.th { aspect-ratio:16/9; background:#fff; border:1px solid var(--w-line2); border-radius:9px; overflow:hidden; line-height:0;
   transition:border-color .15s, box-shadow .15s; }
-.nlv-courseware .tpl .th svg, .nlv-courseware .tile.pv .pvb.th svg { width:100%; height:100%; display:block; }
-.nlv-courseware .tpl span { display:block; margin-top:7px; line-height:1.35; }
-.nlv-courseware .tpl:hover .th, .nlv-courseware .tile.pv:hover .pvb { border-color:var(--w-mute); }
-.nlv-courseware .tpl:active .th, .nlv-courseware .tile.pv:active .pvb { box-shadow:0 0 0 1px var(--w-ink); border-color:var(--w-ink); }
+.viz-courseware .tpl .th svg, .viz-courseware .tile.pv .pvb.th svg { width:100%; height:100%; display:block; }
+.viz-courseware .tpl span { display:block; margin-top:7px; line-height:1.35; }
+.viz-courseware .tpl:hover .th, .viz-courseware .tile.pv:hover .pvb { border-color:var(--w-mute); }
+.viz-courseware .tpl:active .th, .viz-courseware .tile.pv:active .pvb { box-shadow:0 0 0 1px var(--w-ink); border-color:var(--w-ink); }
 /* \u5361\u7247\u6837\u5F20 */
-.nlv-courseware .tiles.pv { grid-template-columns:1fr 1fr; gap:16px 12px; }
-.nlv-courseware .tile.pv { background:none !important; border:0 !important; box-shadow:none !important; padding:0; display:block; text-align:left; transform:none !important; }
-.nlv-courseware .tile.pv .pvb { height:88px; border:1px solid var(--w-line2); border-radius:9px; background:#F5F5F7; padding:11px 12px; color:#1D1D1F;
+.viz-courseware .tiles.pv { grid-template-columns:1fr 1fr; gap:16px 12px; }
+.viz-courseware .tile.pv { background:none !important; border:0 !important; box-shadow:none !important; padding:0; display:block; text-align:left; transform:none !important; }
+.viz-courseware .tile.pv .pvb { height:88px; border:1px solid var(--w-line2); border-radius:9px; background:#F5F5F7; padding:11px 12px; color:#1D1D1F;
   display:flex; flex-direction:column; justify-content:center; overflow:hidden; line-height:1.4; transition:border-color .15s, box-shadow .15s; }
-.nlv-courseware .tile.pv[data-part="conclusion"] .pvb, .nlv-courseware .tile.pv[data-part="stat"] .pvb, .nlv-courseware .tile.pv[data-part="title"] .pvb, .nlv-courseware .tile.pv[data-part="note"] .pvb, .nlv-courseware .tile.pv[data-part="quote"] .pvb, .nlv-courseware .tile.pv[data-part="logo"] .pvb, .nlv-courseware .tile.pv[data-part="contact"] .pvb { background:#fff; }
-.nlv-courseware .tile.pv .pvl { margin-top:7px; line-height:1.35; }
-.nlv-courseware .tiles.pv > .tile { min-width:0; }
-.nlv-courseware .tile.pv .pvb.th { height:auto; padding:0; background:#fff; display:block; }
-.nlv-courseware .pvb .pv-s { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.nlv-courseware .pvb .pv-c b { white-space:nowrap; }
-.nlv-courseware .tile.pv .pvl span { font-size:12.5px; color:var(--w-ink); }
-.nlv-courseware .tile.pv .pvl small { display:block; font-size:11.5px; color:var(--w-mute); margin-top:1px; }
-.nlv-courseware .pvb .pv-c { display:flex; align-items:center; gap:8px; } .nlv-courseware .pvb .pv-c i { width:2px; height:20px; background:var(--pacc); flex:none; }
-.nlv-courseware .pvb .pv-c b { font-weight:400; font-size:14px; line-height:1.3; }
-.nlv-courseware .pvb .pv-li { display:flex; align-items:center; gap:6px; font-size:10.5px; color:#3A3A3C; margin:2px 0; white-space:nowrap; }
-.nlv-courseware .pvb .pv-li i { width:4px; height:4px; background:var(--pacc); flex:none; }
-.nlv-courseware .pvb .pv-big { font-size:30px; line-height:1; letter-spacing:-.01em; }
-.nlv-courseware .pvb .pv-no { font-size:18px; line-height:1; color:var(--pacc); }
-.nlv-courseware .pvb .pv-h { font-size:17px; line-height:1.25; }
-.nlv-courseware .pvb .pv-t { font-size:11px; margin-top:4px; } .nlv-courseware .pvb .pv-t2 { font-size:10.5px; line-height:1.5; color:#3A3A3C; margin-top:3px; }
-.nlv-courseware .pvb .pv-s { font-size:9.5px; color:#8E8E93; margin-top:4px; } .nlv-courseware .pvb .pv-k { font-size:9.5px; color:var(--pacc); margin-top:3px; display:flex; align-items:center; gap:5px; }
-.nlv-courseware .pvb .pv-sq { width:5px; height:5px; background:var(--pacc); display:inline-block; }
-.nlv-courseware .pvb .pv-ev { display:flex; gap:8px; font-size:10px; margin:2px 0; } .nlv-courseware .pvb .pv-ev span { color:var(--pacc); width:30px; flex:none; }
-.nlv-courseware .pvb .pv-q { font-size:13px; line-height:1.45; }
-.nlv-courseware .pvb .pv-logo { width:26px; height:26px; border-radius:6px; background:#1D1D1F; color:#fff; display:grid; place-items:center; font-size:13px; }
+.viz-courseware .tile.pv[data-part="conclusion"] .pvb, .viz-courseware .tile.pv[data-part="stat"] .pvb, .viz-courseware .tile.pv[data-part="title"] .pvb, .viz-courseware .tile.pv[data-part="note"] .pvb, .viz-courseware .tile.pv[data-part="quote"] .pvb, .viz-courseware .tile.pv[data-part="logo"] .pvb, .viz-courseware .tile.pv[data-part="contact"] .pvb { background:#fff; }
+.viz-courseware .tile.pv .pvl { margin-top:7px; line-height:1.35; }
+.viz-courseware .tiles.pv > .tile { min-width:0; }
+.viz-courseware .tile.pv .pvb.th { height:auto; padding:0; background:#fff; display:block; }
+.viz-courseware .pvb .pv-s { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.viz-courseware .pvb .pv-c b { white-space:nowrap; }
+.viz-courseware .tile.pv .pvl span { font-size:12.5px; color:var(--w-ink); }
+.viz-courseware .tile.pv .pvl small { display:block; font-size:11.5px; color:var(--w-mute); margin-top:1px; }
+.viz-courseware .pvb .pv-c { display:flex; align-items:center; gap:8px; } .viz-courseware .pvb .pv-c i { width:2px; height:20px; background:var(--pacc); flex:none; }
+.viz-courseware .pvb .pv-c b { font-weight:400; font-size:14px; line-height:1.3; }
+.viz-courseware .pvb .pv-li { display:flex; align-items:center; gap:6px; font-size:10.5px; color:#3A3A3C; margin:2px 0; white-space:nowrap; }
+.viz-courseware .pvb .pv-li i { width:4px; height:4px; background:var(--pacc); flex:none; }
+.viz-courseware .pvb .pv-big { font-size:30px; line-height:1; letter-spacing:-.01em; }
+.viz-courseware .pvb .pv-no { font-size:18px; line-height:1; color:var(--pacc); }
+.viz-courseware .pvb .pv-h { font-size:17px; line-height:1.25; }
+.viz-courseware .pvb .pv-t { font-size:11px; margin-top:4px; } .viz-courseware .pvb .pv-t2 { font-size:10.5px; line-height:1.5; color:#3A3A3C; margin-top:3px; }
+.viz-courseware .pvb .pv-s { font-size:9.5px; color:#8E8E93; margin-top:4px; } .viz-courseware .pvb .pv-k { font-size:9.5px; color:var(--pacc); margin-top:3px; display:flex; align-items:center; gap:5px; }
+.viz-courseware .pvb .pv-sq { width:5px; height:5px; background:var(--pacc); display:inline-block; }
+.viz-courseware .pvb .pv-ev { display:flex; gap:8px; font-size:10px; margin:2px 0; } .viz-courseware .pvb .pv-ev span { color:var(--pacc); width:30px; flex:none; }
+.viz-courseware .pvb .pv-q { font-size:13px; line-height:1.45; }
+.viz-courseware .pvb .pv-logo { width:26px; height:26px; border-radius:6px; background:#1D1D1F; color:#fff; display:grid; place-items:center; font-size:13px; }
 /* \u56FE\u8868\u5E93\uFF1A\u76D6\u4F4F\u753B\u5E03\u7684\u4E00\u6574\u9875 */
-.nlv-courseware .libsheet { position:fixed; top:0; bottom:0; left:var(--rw); right:0; z-index:40; background:var(--w-bg); overflow-y:auto; display:none; }
-.nlv-courseware.libon:not(.noside) .libsheet { display:block; }
-.nlv-courseware.libon .side { display:none; }
-.nlv-courseware .libsheet .dclose { position:fixed; right:22px; top:16px; }
-.nlv-courseware .lbody { max-width:1320px; margin:0 auto; padding:34px 40px 60px; }
-.nlv-courseware .lh1 { font-family:var(--sans); font-size:26px; font-weight:600; line-height:1.25; color:var(--w-ink); letter-spacing:.01em; }
-.nlv-courseware .lsub { color:var(--w-mute); font-size:13px; margin-top:8px; max-width:860px; }
-.nlv-courseware .lsearch { margin-top:22px; height:42px; max-width:620px; border-radius:12px; background:var(--w-side); display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--w-mute); border:1px solid transparent; }
-.nlv-courseware .lsearch:focus-within { border-color:var(--w-line2); background:var(--w-bg); }
-.nlv-courseware .lsearch input { flex:1; border:0; outline:0; background:transparent; font:inherit; font-size:14px; color:var(--w-ink); }
-.nlv-courseware .lsearch input::placeholder { color:var(--w-mute); }
-.nlv-courseware .ltabs { display:flex; align-items:flex-end; gap:22px; margin-top:22px; border-bottom:1px solid var(--w-line); flex-wrap:wrap; }
-.nlv-courseware .ltabs button { padding:0 0 10px; font-size:13.5px; color:var(--w-mute); border-bottom:1.5px solid transparent; margin-bottom:-1px; }
-.nlv-courseware .ltabs button:hover { color:var(--w-ink); } .nlv-courseware .ltabs button.on { color:var(--w-ink); border-bottom-color:var(--w-ink); }
-.nlv-courseware .ltabs select { margin-left:auto; margin-bottom:6px; border:0; background:transparent; color:var(--w-ink2); font:inherit; font-size:13px; cursor:pointer; }
-.nlv-courseware .lcount { color:var(--w-mute); font-size:12px; margin-top:14px; min-height:18px; }
-.nlv-courseware .lgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:34px 26px; margin-top:22px; }
-.nlv-courseware .lsteps { display:flex; gap:22px; margin-top:16px; font-size:12.5px; color:var(--w-ink2); }
-.nlv-courseware .lsteps span { display:flex; align-items:center; gap:7px; }
-.nlv-courseware .lsteps b { width:18px; height:18px; border-radius:50%; border:1px solid var(--w-line2); display:grid; place-items:center; font-size:11px; font-weight:500; color:var(--w-ink); }
-.nlv-courseware .lint { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
-.nlv-courseware .lint button { height:30px; padding:0 12px; border-radius:999px; border:1px solid var(--w-line2); font-size:13px; color:var(--w-ink2); display:flex; align-items:center; gap:6px; }
-.nlv-courseware .lint button i { font-style:normal; font-size:11px; color:var(--w-mute); }
-.nlv-courseware .lint button:hover { border-color:var(--w-mute); color:var(--w-ink); }
-.nlv-courseware .lint button.on { background:var(--w-solid); border-color:var(--w-solid); color:var(--w-on); }
-.nlv-courseware .lint button.on i { color:var(--w-on); opacity:.65; }
-.nlv-courseware .lfil { display:flex; align-items:center; gap:14px; margin-top:14px; padding-bottom:12px; border-bottom:1px solid var(--w-line); }
-.nlv-courseware .lfil select { border:0; background:transparent; color:var(--w-ink2); font:inherit; font-size:13px; cursor:pointer; padding:0; }
-.nlv-courseware .lfil .lcount { margin:0 0 0 auto; min-height:0; }
-.nlv-courseware .lcard { cursor:pointer; }
-.nlv-courseware .lth { position:relative; aspect-ratio:16/9; border-radius:10px; background:#fff; border:1px solid var(--w-line); overflow:hidden;
+.viz-courseware .libsheet { position:fixed; top:0; bottom:0; left:var(--rw); right:0; z-index:40; background:var(--w-bg); overflow-y:auto; display:none; }
+.viz-courseware.libon:not(.noside) .libsheet { display:block; }
+.viz-courseware.libon .side { display:none; }
+.viz-courseware .libsheet .dclose { position:fixed; right:22px; top:16px; }
+.viz-courseware .lbody { max-width:1320px; margin:0 auto; padding:34px 40px 60px; }
+.viz-courseware .lh1 { font-family:var(--sans); font-size:26px; font-weight:600; line-height:1.25; color:var(--w-ink); letter-spacing:.01em; }
+.viz-courseware .lsub { color:var(--w-mute); font-size:13px; margin-top:8px; max-width:860px; }
+.viz-courseware .lsearch { margin-top:22px; height:42px; max-width:620px; border-radius:12px; background:var(--w-side); display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--w-mute); border:1px solid transparent; }
+.viz-courseware .lsearch:focus-within { border-color:var(--w-line2); background:var(--w-bg); }
+.viz-courseware .lsearch input { flex:1; border:0; outline:0; background:transparent; font:inherit; font-size:14px; color:var(--w-ink); }
+.viz-courseware .lsearch input::placeholder { color:var(--w-mute); }
+.viz-courseware .ltabs { display:flex; align-items:flex-end; gap:22px; margin-top:22px; border-bottom:1px solid var(--w-line); flex-wrap:wrap; }
+.viz-courseware .ltabs button { padding:0 0 10px; font-size:13.5px; color:var(--w-mute); border-bottom:1.5px solid transparent; margin-bottom:-1px; }
+.viz-courseware .ltabs button:hover { color:var(--w-ink); } .viz-courseware .ltabs button.on { color:var(--w-ink); border-bottom-color:var(--w-ink); }
+.viz-courseware .ltabs select { margin-left:auto; margin-bottom:6px; border:0; background:transparent; color:var(--w-ink2); font:inherit; font-size:13px; cursor:pointer; }
+.viz-courseware .lcount { color:var(--w-mute); font-size:12px; margin-top:14px; min-height:18px; }
+.viz-courseware .lgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:34px 26px; margin-top:22px; }
+.viz-courseware .lsteps { display:flex; gap:22px; margin-top:16px; font-size:12.5px; color:var(--w-ink2); }
+.viz-courseware .lsteps span { display:flex; align-items:center; gap:7px; }
+.viz-courseware .lsteps b { width:18px; height:18px; border-radius:50%; border:1px solid var(--w-line2); display:grid; place-items:center; font-size:11px; font-weight:500; color:var(--w-ink); }
+.viz-courseware .lint { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
+.viz-courseware .lint button { height:30px; padding:0 12px; border-radius:999px; border:1px solid var(--w-line2); font-size:13px; color:var(--w-ink2); display:flex; align-items:center; gap:6px; }
+.viz-courseware .lint button i { font-style:normal; font-size:11px; color:var(--w-mute); }
+.viz-courseware .lint button:hover { border-color:var(--w-mute); color:var(--w-ink); }
+.viz-courseware .lint button.on { background:var(--w-solid); border-color:var(--w-solid); color:var(--w-on); }
+.viz-courseware .lint button.on i { color:var(--w-on); opacity:.65; }
+.viz-courseware .lfil { display:flex; align-items:center; gap:14px; margin-top:14px; padding-bottom:12px; border-bottom:1px solid var(--w-line); }
+.viz-courseware .lfil select { border:0; background:transparent; color:var(--w-ink2); font:inherit; font-size:13px; cursor:pointer; padding:0; }
+.viz-courseware .lfil .lcount { margin:0 0 0 auto; min-height:0; }
+.viz-courseware .lcard { cursor:pointer; }
+.viz-courseware .lth { position:relative; aspect-ratio:16/9; border-radius:10px; background:#fff; border:1px solid var(--w-line); overflow:hidden;
   transition:border-color .15s, box-shadow .15s; }
-.nlv-courseware .lth img { width:100%; height:100%; object-fit:contain; display:block; }
-.nlv-courseware .lcard:hover .lth { box-shadow:0 6px 20px rgba(0,0,0,.06); }
-.nlv-courseware .lcard:hover .lth { border-color:var(--w-ink); }
-.nlv-courseware .lact { position:absolute; right:10px; bottom:10px; display:flex; gap:6px; opacity:0; transform:translateY(4px); transition:opacity .15s, transform .15s; }
-.nlv-courseware .lcard:hover .lact, .nlv-courseware .lcard:focus-within .lact { opacity:1; transform:none; }
-.nlv-courseware .lact button { font-size:12px; padding:5px 10px; border-radius:7px; background:#1D1D1F; color:#fff; }
-.nlv-courseware .lact button + button { background:#fff; color:#1D1D1F; box-shadow:0 0 0 1px #DCDCE0; }
-.nlv-courseware .lcard .lq { margin-top:14px; font-family:var(--sans); font-size:15px; font-weight:600; line-height:1.45; color:var(--w-ink); }
-.nlv-courseware .lcard .ln { margin-top:5px; font-size:12.5px; color:var(--w-ink2); }
-.nlv-courseware .lcard .ln span { color:var(--w-mute); margin-left:8px; }
-.nlv-courseware .lcard .lx { margin-top:7px; font-size:12px; line-height:1.55; color:var(--w-mute); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.nlv-courseware .lcard .lg { margin-top:7px; font-size:11.5px; color:var(--w-ink2); display:flex; align-items:center; gap:5px; }
-.nlv-courseware .lcard .lg svg.i { width:13px; height:13px; color:var(--w-mute); flex:none; }
+.viz-courseware .lth img { width:100%; height:100%; object-fit:contain; display:block; }
+.viz-courseware .lcard:hover .lth { box-shadow:0 6px 20px rgba(0,0,0,.06); }
+.viz-courseware .lcard:hover .lth { border-color:var(--w-ink); }
+.viz-courseware .lact { position:absolute; right:10px; bottom:10px; display:flex; gap:6px; opacity:0; transform:translateY(4px); transition:opacity .15s, transform .15s; }
+.viz-courseware .lcard:hover .lact, .viz-courseware .lcard:focus-within .lact { opacity:1; transform:none; }
+.viz-courseware .lact button { font-size:12px; padding:5px 10px; border-radius:7px; background:#1D1D1F; color:#fff; }
+.viz-courseware .lact button + button { background:#fff; color:#1D1D1F; box-shadow:0 0 0 1px #DCDCE0; }
+.viz-courseware .lcard .lq { margin-top:14px; font-family:var(--sans); font-size:15px; font-weight:600; line-height:1.45; color:var(--w-ink); }
+.viz-courseware .lcard .ln { margin-top:5px; font-size:12.5px; color:var(--w-ink2); }
+.viz-courseware .lcard .ln span { color:var(--w-mute); margin-left:8px; }
+.viz-courseware .lcard .lx { margin-top:7px; font-size:12px; line-height:1.55; color:var(--w-mute); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.viz-courseware .lcard .lg { margin-top:7px; font-size:11.5px; color:var(--w-ink2); display:flex; align-items:center; gap:5px; }
+.viz-courseware .lcard .lg svg.i { width:13px; height:13px; color:var(--w-mute); flex:none; }
 /* \u7A7A\u9875\uFF1A\u5148\u53BB\u56FE\u8868\u5E93 */
-.nlv-courseware .emptypage .golib { display:flex; align-items:center; gap:10px; margin-top:6px; padding:11px 18px; border-radius:10px; background:#1D1D1F; color:#fff; font-size:13.5px; }
-.nlv-courseware .emptypage .golib small { color:rgba(255,255,255,.6); font-size:12px; }
-.nlv-courseware .emptypage .golib svg.i { color:#fff; }
-.nlv-courseware .pop .golib.pg { display:flex; align-items:center; gap:10px; width:100%; padding:10px 12px; border-radius:10px; background:var(--w-solid); color:var(--w-on); font-size:13px; text-align:left; }
-.nlv-courseware .pop .golib.pg small { margin-left:auto; opacity:.65; font-size:12px; }
-.nlv-courseware .pop .golib.pg svg.i { color:var(--w-on); }
-.nlv-courseware .emptypage .scns { grid-template-columns:repeat(5, auto); gap:8px; margin-top:6px; }
-.nlv-courseware .emptypage .scn { flex-direction:row; padding:7px 12px; font-size:12.5px; gap:6px; }
+.viz-courseware .emptypage .golib { display:flex; align-items:center; gap:10px; margin-top:6px; padding:11px 18px; border-radius:10px; background:#1D1D1F; color:#fff; font-size:13.5px; }
+.viz-courseware .emptypage .golib small { color:rgba(255,255,255,.6); font-size:12px; }
+.viz-courseware .emptypage .golib svg.i { color:#fff; }
+.viz-courseware .pop .golib.pg { display:flex; align-items:center; gap:10px; width:100%; padding:10px 12px; border-radius:10px; background:var(--w-solid); color:var(--w-on); font-size:13px; text-align:left; }
+.viz-courseware .pop .golib.pg small { margin-left:auto; opacity:.65; font-size:12px; }
+.viz-courseware .pop .golib.pg svg.i { color:var(--w-on); }
+.viz-courseware .emptypage .scns { grid-template-columns:repeat(5, auto); gap:8px; margin-top:6px; }
+.viz-courseware .emptypage .scn { flex-direction:row; padding:7px 12px; font-size:12.5px; gap:6px; }
 
 /* ===== 0.9.2 \xB7 \u5B57\u4E0E\u7248\u6743\uFF08\u4F5C\u8005 10-28\uFF1A\u5B57\u592A\u7C97\u663E\u5F97\u5EC9\u4EF7\uFF1B\u5B66\u5927\u5382\u2014\u2014\u7CFB\u7EDF\u5B57\u3001\u9760\u5B57\u53F7\u4E0E\u7070\u5EA6\u5206\u5C42\uFF0C\u4E0D\u9760\u52A0\u7C97\uFF09 =====
    \u754C\u9762\u5B57\uFF1A\u62C9\u4E01\u5B57\u6BCD\u4E0E\u6570\u5B57\u5148\u7528\u7CFB\u7EDF\u7684 Segoe UI / San Francisco\uFF0C\u6C49\u5B57\u843D\u5230\u82F9\u65B9 / \u5FAE\u8F6F\u96C5\u9ED1 UI\u3002
    \u5B57\u91CD\u53EA\u7528 400 \u4E0E 500\uFF1A\u5FAE\u8F6F\u96C5\u9ED1\u6CA1\u6709 500\uFF0C\u4F1A\u6309\u5E38\u89C4\u5B57\u91CD\u663E\u793A\uFF0C\u4E0D\u4F1A\u50CF 600 \u90A3\u6837\u88AB\u6E32\u67D3\u6210\u7C97\u4F53\u3002 */
-.nlv-courseware { --sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Helvetica Neue","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+.viz-courseware { --sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Helvetica Neue","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
   --brand-song:"\u65B9\u6B63\u5C0F\u6807\u5B8B\u7B80\u4F53","FZXiaoBiaoSong-B05S","FZXiaoBiaoSong-B05","STZhongsong","\u534E\u6587\u4E2D\u5B8B","Source Han Serif SC","Noto Serif CJK SC","Songti SC","SimSun",serif; }
-.nlv-courseware, .nlv-courseware { font-family:var(--sans); font-weight:400; }
-.nlv-courseware .lh1 { font-size:26px; font-weight:500; letter-spacing:0; color:var(--w-ink); }
-.nlv-courseware .lsub { color:var(--w-mute); font-size:13px; line-height:1.7; }
-.nlv-courseware .lcard .lq { font-size:15px; font-weight:500; letter-spacing:0; color:var(--w-ink); }
-.nlv-courseware .lcard .ln { color:var(--w-ink2); }
-.nlv-courseware .emptypage b { font-weight:500; letter-spacing:0; }
-.nlv-courseware .rail .thumb.on .no { font-weight:500; }
-.nlv-courseware .title-in, .nlv-courseware .step span, .nlv-courseware .c.on, .nlv-courseware .ib.ai, .nlv-courseware .req b, .nlv-courseware .lawyer summary, .nlv-courseware .provtip b, .nlv-courseware .prov b, .nlv-courseware .ai-wait, .nlv-courseware .rbtn.on { font-weight:500; }
+.viz-courseware, .viz-courseware { font-family:var(--sans); font-weight:400; }
+.viz-courseware .lh1 { font-size:26px; font-weight:500; letter-spacing:0; color:var(--w-ink); }
+.viz-courseware .lsub { color:var(--w-mute); font-size:13px; line-height:1.7; }
+.viz-courseware .lcard .lq { font-size:15px; font-weight:500; letter-spacing:0; color:var(--w-ink); }
+.viz-courseware .lcard .ln { color:var(--w-ink2); }
+.viz-courseware .emptypage b { font-weight:500; letter-spacing:0; }
+.viz-courseware .rail .thumb.on .no { font-weight:500; }
+.viz-courseware .title-in, .viz-courseware .step span, .viz-courseware .c.on, .viz-courseware .ib.ai, .viz-courseware .req b, .viz-courseware .lawyer summary, .viz-courseware .provtip b, .viz-courseware .prov b, .viz-courseware .ai-wait, .viz-courseware .rbtn.on { font-weight:500; }
 /* \u6B65\u9AA4\u5706\u5708\u91CC\u7684\u6570\u5B57\u5C45\u4E2D\uFF1A\u6570\u5B57\u7528\u7CFB\u7EDF\u5B57\uFF08\u5FAE\u8F6F\u96C5\u9ED1\u7684\u6570\u5B57\u4E0A\u4E0B\u7559\u767D\u4E0D\u5BF9\u79F0\uFF0C\u4F1A\u504F\uFF09\uFF0C\u884C\u9AD8\u7B49\u4E8E\u5706\u7684\u9AD8\u5EA6 */
-.nlv-courseware .lsteps b { width:18px; height:18px; padding:0; display:inline-flex; align-items:center; justify-content:center;
+.viz-courseware .lsteps b { width:18px; height:18px; padding:0; display:inline-flex; align-items:center; justify-content:center;
   font:500 10.5px/18px -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;
   font-variant-numeric:tabular-nums; text-align:center; }
 
 /* \u54C1\u724C\uFF1A\u4E0A\u9762\u4E00\u884C\u662F\u4EA7\u54C1\u540D\uFF08\u5C0F\u6807\u5B8B\uFF0C\u7F51\u9875\u80FD\u4FDD\u8BC1\u7684\u6807\u51C6\u6807\u9898\u5B57\uFF1B\u6CA1\u88C5\u5C0F\u6807\u5B8B\u5C31\u843D\u5230\u534E\u6587\u4E2D\u5B8B / \u601D\u6E90\u5B8B\u4F53\uFF09\uFF0C\u4E0B\u9762\u4E00\u884C\u5C0F\u5B57\u662F\u9879\u76EE\u540D\u4E0E\u6A21\u5757\u53F7\uFF08\u4F5C\u8005 10-28 \u9009 B\uFF1A\u4E2D\u6587\uFF09 */
-.nlv-courseware .logo.bmark { align-items:center; gap:11px; padding:8px 10px 20px; }
-.nlv-courseware .bm-av { width:34px; height:34px; }
-.nlv-courseware .bm-txt { flex-direction:column; align-items:flex-start; gap:5px; }
-.nlv-courseware .bm-name { font-family:var(--brand-song); font-size:17.5px; font-weight:700; letter-spacing:.06em; color:var(--w-ink); line-height:1.05; }
-.nlv-courseware.has-xbs .bm-name { font-weight:400; }          /* \u65B9\u6B63\u5C0F\u6807\u5B8B\u672C\u8EAB\u5C31\u91CD\uFF1A\u4E0D\u518D\u4F2A\u52A0\u7C97 */
-.nlv-courseware .bm-sub { font-family:var(--sans); font-size:8.6px; font-weight:400; letter-spacing:.07em; color:var(--w-mute); line-height:1; text-transform:uppercase; white-space:nowrap; }
-.nlv-courseware .bm-sub.zh { font-size:11px; letter-spacing:.08em; text-transform:none; }
+.viz-courseware .logo.bmark { align-items:center; gap:11px; padding:8px 10px 20px; }
+.viz-courseware .bm-av { width:34px; height:34px; }
+.viz-courseware .bm-txt { flex-direction:column; align-items:flex-start; gap:5px; }
+.viz-courseware .bm-name { font-family:var(--brand-song); font-size:17.5px; font-weight:700; letter-spacing:.06em; color:var(--w-ink); line-height:1.05; }
+.viz-courseware.has-xbs .bm-name { font-weight:400; }          /* \u65B9\u6B63\u5C0F\u6807\u5B8B\u672C\u8EAB\u5C31\u91CD\uFF1A\u4E0D\u518D\u4F2A\u52A0\u7C97 */
+.viz-courseware .bm-sub { font-family:var(--sans); font-size:8.6px; font-weight:400; letter-spacing:.07em; color:var(--w-mute); line-height:1; text-transform:uppercase; white-space:nowrap; }
+.viz-courseware .bm-sub.zh { font-size:11px; letter-spacing:.08em; text-transform:none; }
 
 /* \u4FA7\u680F\u5E95\u90E8\uFF1A\u7248\u672C\u4E0E\u7248\u6743\u4E00\u884C\u5C0F\u5B57\uFF0C\u70B9\u5F00\u662F\u300C\u5173\u4E8E\u300D */
-.nlv-courseware .sbabout { display:block; width:100%; text-align:left; padding:8px 10px 2px; font-size:11px; line-height:1.5; color:var(--w-faint);
+.viz-courseware .sbabout { display:block; width:100%; text-align:left; padding:8px 10px 2px; font-size:11px; line-height:1.5; color:var(--w-faint);
   font-variant-numeric:tabular-nums; }
-.nlv-courseware .sbabout:hover { color:var(--w-ink2); }
+.viz-courseware .sbabout:hover { color:var(--w-ink2); }
 /* \u300C\u5173\u4E8E\u300D\u9762\u677F */
-.nlv-courseware .about-mask { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.18); display:grid; place-items:center; }
-.nlv-courseware .about { width:min(520px, calc(100vw - 32px)); max-height:calc(100vh - 64px); overflow:auto; background:var(--w-bg); color:var(--w-ink);
+.viz-courseware .about-mask { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.18); display:grid; place-items:center; }
+.viz-courseware .about { width:min(520px, calc(100vw - 32px)); max-height:calc(100vh - 64px); overflow:auto; background:var(--w-bg); color:var(--w-ink);
   border-radius:14px; box-shadow:var(--w-pop); padding:28px 30px 24px; position:relative; }
-.nlv-courseware .about .ab-h { display:flex; align-items:center; gap:12px; }
-.nlv-courseware .about .ab-h img { width:40px; height:40px; border-radius:50%; box-shadow:0 0 0 1px var(--w-line); }
-.nlv-courseware .about .ab-name { font-family:var(--brand-song); font-size:20px; font-weight:700; letter-spacing:.05em; }
-.nlv-courseware.has-xbs .about .ab-name { font-weight:400; }
-.nlv-courseware .about .ab-en { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--w-mute); margin-top:5px; }
-.nlv-courseware .about dl { display:grid; grid-template-columns:72px 1fr; gap:9px 14px; margin:22px 0 0; font-size:13px; }
-.nlv-courseware .about dt { color:var(--w-mute); }
-.nlv-courseware .about dd { margin:0; color:var(--w-ink); font-variant-numeric:tabular-nums; }
-.nlv-courseware .about dd a { color:var(--w-ink); text-decoration:underline; text-decoration-color:var(--w-line2); text-underline-offset:3px; }
-.nlv-courseware .about .ab-ip { margin-top:20px; padding-top:16px; border-top:1px solid var(--w-line); font-size:12px; line-height:1.8; color:var(--w-ink2); }
-.nlv-courseware .about .ab-ip b { display:block; font-weight:500; color:var(--w-ink); margin-bottom:4px; font-size:12.5px; }
-.nlv-courseware .about .ab-ip p { margin:0 0 6px; }
-.nlv-courseware .about .ab-copy { margin-top:14px; font-size:11px; color:var(--w-mute); }
+.viz-courseware .about .ab-h { display:flex; align-items:center; gap:12px; }
+.viz-courseware .about .ab-h img { width:40px; height:40px; border-radius:50%; box-shadow:0 0 0 1px var(--w-line); }
+.viz-courseware .about .ab-name { font-family:var(--brand-song); font-size:20px; font-weight:700; letter-spacing:.05em; }
+.viz-courseware.has-xbs .about .ab-name { font-weight:400; }
+.viz-courseware .about .ab-en { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--w-mute); margin-top:5px; }
+.viz-courseware .about dl { display:grid; grid-template-columns:72px 1fr; gap:9px 14px; margin:22px 0 0; font-size:13px; }
+.viz-courseware .about dt { color:var(--w-mute); }
+.viz-courseware .about dd { margin:0; color:var(--w-ink); font-variant-numeric:tabular-nums; }
+.viz-courseware .about dd a { color:var(--w-ink); text-decoration:underline; text-decoration-color:var(--w-line2); text-underline-offset:3px; }
+.viz-courseware .about .ab-ip { margin-top:20px; padding-top:16px; border-top:1px solid var(--w-line); font-size:12px; line-height:1.8; color:var(--w-ink2); }
+.viz-courseware .about .ab-ip b { display:block; font-weight:500; color:var(--w-ink); margin-bottom:4px; font-size:12.5px; }
+.viz-courseware .about .ab-ip p { margin:0 0 6px; }
+.viz-courseware .about .ab-copy { margin-top:14px; font-size:11px; color:var(--w-mute); }
 
-.nlv-courseware{position:relative;height:100%;min-height:640px;color-scheme:light}
-.nlv-courseware .app{height:100%;min-height:640px}
-.nlv-courseware .nlv-conflict-mask{position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:24px}
-.nlv-courseware .nlv-conflict{background:var(--panel,#fff);color:var(--ink,#1F2933);border:1px solid var(--line,#D6DAE0);border-radius:12px;max-width:1200px;width:100%;max-height:88vh;overflow:auto;padding:20px 24px;box-shadow:0 18px 50px rgba(0,0,0,.28)}
-.nlv-courseware .nlv-conflict h3{margin:0 0 6px;font-size:18px}
-.nlv-courseware .nlv-conflict h4{margin:16px 0 8px;font-size:14px}
-.nlv-courseware .nlv-conflict h5{margin:0 0 6px;font-size:12px;color:var(--ink2,#6B7280)}
-.nlv-courseware .nlv-conflict-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.nlv-courseware .nlv-conflict-cols>div{border:1px solid var(--line,#D6DAE0);border-radius:8px;padding:8px;background:var(--bg,#ECEEF1);min-width:0}
-.nlv-courseware .nlv-conflict-json{margin:0;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;background:var(--panel,#fff);border-radius:6px;padding:6px}
-.nlv-courseware .nlv-conflict-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.nlv-courseware .nlv-conflict-actions button{font:inherit;font-size:13px;min-height:32px;padding:6px 12px;border:1px solid var(--line,#D6DAE0);border-radius:6px;background:var(--panel,#fff);color:var(--ink,#1F2933);cursor:pointer}
-.nlv-courseware .nlv-conflict-actions button.on,.nlv-courseware .nlv-conflict-actions button#nlv-conflict-apply{background:var(--acc,#991B1B);color:#fff;border-color:var(--acc,#991B1B)}
-.nlv-courseware .nlv-conflict-actions button:disabled{opacity:.45;cursor:default}
-.nlv-courseware .nlv-export-status{font-size:13px;margin:8px 0}
-.nlv-courseware .nlv-export-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.viz-courseware{position:relative;height:100%;min-height:640px;color-scheme:light}
+.viz-courseware .app{height:100%;min-height:640px}
+.viz-courseware .viz-conflict-mask{position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:24px}
+.viz-courseware .viz-conflict{background:var(--panel,#fff);color:var(--ink,#1F2933);border:1px solid var(--line,#D6DAE0);border-radius:12px;max-width:1200px;width:100%;max-height:88vh;overflow:auto;padding:20px 24px;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+.viz-courseware .viz-conflict h3{margin:0 0 6px;font-size:18px}
+.viz-courseware .viz-conflict h4{margin:16px 0 8px;font-size:14px}
+.viz-courseware .viz-conflict h5{margin:0 0 6px;font-size:12px;color:var(--ink2,#6B7280)}
+.viz-courseware .viz-conflict-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.viz-courseware .viz-conflict-cols>div{border:1px solid var(--line,#D6DAE0);border-radius:8px;padding:8px;background:var(--bg,#ECEEF1);min-width:0}
+.viz-courseware .viz-conflict-json{margin:0;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;background:var(--panel,#fff);border-radius:6px;padding:6px}
+.viz-courseware .viz-conflict-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.viz-courseware .viz-conflict-actions button{font:inherit;font-size:13px;min-height:32px;padding:6px 12px;border:1px solid var(--line,#D6DAE0);border-radius:6px;background:var(--panel,#fff);color:var(--ink,#1F2933);cursor:pointer}
+.viz-courseware .viz-conflict-actions button.on,.viz-courseware .viz-conflict-actions button#viz-conflict-apply{background:var(--acc,#991B1B);color:#fff;border-color:var(--acc,#991B1B)}
+.viz-courseware .viz-conflict-actions button:disabled{opacity:.45;cursor:default}
+.viz-courseware .viz-export-status{font-size:13px;margin:8px 0}
+.viz-courseware .viz-export-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 `;
 var TEMPLATE = `
 <div class="app">
@@ -218673,12 +218673,12 @@ function mountCourseware(root2, api3) {
   const doc = root2.ownerDocument;
   const win2 = doc.defaultView || (typeof window !== "undefined" ? window : globalThis);
   const wrap = doc.createElement("div");
-  wrap.className = "nlv-courseware";
+  wrap.className = "viz-courseware";
   wrap.dataset.style = "\u5947\u5DDD\u98CE";
   wrap.innerHTML = TEMPLATE;
   root2.appendChild(wrap);
   const styleEl = doc.createElement("style");
-  styleEl.dataset.plugin = "nlv-courseware";
+  styleEl.dataset.plugin = "viz-courseware";
   styleEl.textContent = SCOPED_CSS;
   doc.head.appendChild(styleEl);
   const $ = (sel, el = wrap) => el.querySelector(sel);
@@ -218948,31 +218948,31 @@ function mountCourseware(root2, api3) {
   function resolveConflicts(conflicts) {
     return new Promise((resolve) => {
       const hostEl = $("#conflictHost");
-      const block = (s) => s == null ? '<p class="jv-muted">\uFF08\u6B64\u9875\u5DF2\u5220\u9664\uFF09</p>' : `<pre class="nlv-conflict-json">${esc(JSON.stringify(s, null, 1))}</pre>`;
-      hostEl.innerHTML = `<div class="nlv-conflict-mask" role="dialog" aria-label="\u540C\u9875\u51B2\u7A81">
-        <div class="nlv-conflict">
+      const block = (s) => s == null ? '<p class="jv-muted">\uFF08\u6B64\u9875\u5DF2\u5220\u9664\uFF09</p>' : `<pre class="viz-conflict-json">${esc(JSON.stringify(s, null, 1))}</pre>`;
+      hostEl.innerHTML = `<div class="viz-conflict-mask" role="dialog" aria-label="\u540C\u9875\u51B2\u7A81">
+        <div class="viz-conflict">
           <h3>\u540C\u4E00\u9875\u5728\u53E6\u4E00\u4E2A\u7A97\u53E3\u4E5F\u88AB\u6539\u4E86\uFF1A\u8BF7\u9009\u62E9\u4FDD\u7559\u54EA\u4E00\u4EFD</h3>
           <p class="jv-muted">\u5F02\u9875\u6539\u52A8\u5DF2\u81EA\u52A8\u5408\u5E76\u3002\u4E0B\u9762\u6BCF\u4E00\u5904\u540C\u9875\u51B2\u7A81\u90FD\u7531\u60A8\u70B9\u9009\uFF0C\u4E0D\u4F1A\u9759\u9ED8\u8986\u76D6\u4EFB\u4F55\u4E00\u65B9\u3002</p>
-          ${conflicts.map((c, i) => `<section class="nlv-conflict-item" data-conflict="${i}" data-key="${esc(c.key)}">
+          ${conflicts.map((c, i) => `<section class="viz-conflict-item" data-conflict="${i}" data-key="${esc(c.key)}">
             <h4>${c.kind === "slide" ? "\u7B2C " + (c.index != null ? Number(c.index) + 1 : "?") + " \u9875 \xB7 " + esc(c.id) : "\u8BFE\u4EF6\u5C5E\u6027 \xB7 " + esc(c.field)}</h4>
-            <div class="nlv-conflict-cols">
+            <div class="viz-conflict-cols">
               <div><h5>base\uFF08\u4E0A\u6B21\u540C\u6B65\uFF09</h5>${c.kind === "slide" ? block(c.base) : esc(JSON.stringify(c.base))}</div>
               <div><h5>mine\uFF08\u672C\u7A97\u53E3\uFF09</h5>${c.kind === "slide" ? block(c.mine) : esc(JSON.stringify(c.mine))}</div>
               <div><h5>theirs\uFF08\u5BF9\u65B9\u7A97\u53E3\uFF09</h5>${c.kind === "slide" ? block(c.theirs) : esc(JSON.stringify(c.theirs))}</div>
             </div>
-            <div class="nlv-conflict-actions">
+            <div class="viz-conflict-actions">
               <button type="button" data-choice="mine" data-i="${i}">\u91C7\u7528\u672C\u7A97\u53E3\uFF08mine\uFF09</button>
               <button type="button" data-choice="theirs" data-i="${i}">\u91C7\u7528\u5BF9\u65B9\uFF08theirs\uFF09</button>
             </div>
           </section>`).join("")}
-          <div class="nlv-conflict-actions">
-            <button type="button" id="nlv-conflict-apply" disabled>\u6309\u6240\u9009\u5408\u5E76\u5E76\u4FDD\u5B58</button>
-            <button type="button" id="nlv-conflict-cancel">\u5148\u4E0D\u4FDD\u5B58</button>
+          <div class="viz-conflict-actions">
+            <button type="button" id="viz-conflict-apply" disabled>\u6309\u6240\u9009\u5408\u5E76\u5E76\u4FDD\u5B58</button>
+            <button type="button" id="viz-conflict-cancel">\u5148\u4E0D\u4FDD\u5B58</button>
           </div>
         </div>
       </div>`;
       const picks = {};
-      const applyBtn = $("#nlv-conflict-apply", hostEl);
+      const applyBtn = $("#viz-conflict-apply", hostEl);
       $$("[data-choice]", hostEl).forEach((btn) => btn.addEventListener("click", () => {
         const i = Number(btn.dataset.i);
         picks[conflicts[i].key] = btn.dataset.choice;
@@ -218984,7 +218984,7 @@ function mountCourseware(root2, api3) {
         resolve(value2);
       };
       if (applyBtn) applyBtn.addEventListener("click", () => done({ ...picks }));
-      const cancelBtn = $("#nlv-conflict-cancel", hostEl);
+      const cancelBtn = $("#viz-conflict-cancel", hostEl);
       if (cancelBtn) cancelBtn.addEventListener("click", () => done(null));
     });
   }
@@ -219181,13 +219181,13 @@ function mountCourseware(root2, api3) {
       const n = S.deck.slides.length;
       const bad = S.deck.slides.map((s_, i) => [i, (S.reps[s_.id] && S.reps[s_.id].problems || []).length, (S.reps[s_.id] && S.reps[s_.id].warnings || []).length]).filter(([, p_, w_]) => p_ || w_);
       el.innerHTML = `<h3>\u5BFC\u51FA</h3><div class="msg n">\u5BFC\u51FA\u8D70\u672C\u673A\u53D7\u63A7\u547D\u4EE4\uFF08studio.py \u65E0\u5934\u6A21\u5F0F\uFF09\u3002DOCX \u8D70\u73B0 DOCX \u901A\u9053\uFF0CCSV \u4ECD\u6807 CSV \u4E0D\u5192 DOC\uFF0CPPTX \u5E26\u51FA\u5904\u5907\u6CE8\u3002</div>
-        <div class="nlv-export-actions">
+        <div class="viz-export-actions">
           <button class="c" id="exPptx">\u5BFC\u51FA\u5168\u90E8 ${n} \u9875 PPTX</button>
           <button class="c" id="exDocx">\u5BFC\u51FA DOCX</button>
           <button class="c" id="exCsv">\u5BFC\u51FA CSV</button>
           ${S.exporting ? '<button class="c" id="exCancel">\u53D6\u6D88\u5BFC\u51FA</button>' : ""}
         </div>
-        <div class="nlv-export-status" id="exStatus">${S.exporting ? "\u6B63\u5728\u5BFC\u51FA " + esc(S.exporting) + "\u2026" : "\u672A\u5728\u5BFC\u51FA"}</div>
+        <div class="viz-export-status" id="exStatus">${S.exporting ? "\u6B63\u5728\u5BFC\u51FA " + esc(S.exporting) + "\u2026" : "\u672A\u5728\u5BFC\u51FA"}</div>
         <div class="sec">\u5BFC\u51FA\u524D\u68C0\u67E5</div>
         ${bad.length ? bad.map(([i, p_, w_]) => `<div class="msg ${p_ ? "p" : "w"}" data-goto-page="${i}" style="cursor:pointer">\u7B2C ${i + 1} \u9875\uFF1A${p_ ? p_ + " \u5904\u8981\u6539" : ""}${p_ && w_ ? "\uFF0C" : ""}${w_ ? w_ + " \u5904\u8BF7\u6838" : ""}</div>`).join("") : '<div class="msg n">\u6BCF\u4E00\u9875\u90FD\u53EF\u4EE5\u5BFC\u51FA\u3002</div>'}`;
       const bindEx = (id3, fn) => {
@@ -220554,7 +220554,7 @@ function VizPage(props) {
     h("button", { type: "button", "aria-pressed": nlvTab === "courseware", onClick: () => setNlvTab("courseware") }, "\u8BFE\u4EF6\u753B\u5E03"),
     h("button", { type: "button", "aria-pressed": nlvTab === "confrontation", onClick: () => setNlvTab("confrontation") }, "\u5BF9\u6297\u4E3B\u56FE")
   );
-  if (caseId && closed !== caseId && nlvTab !== "brief" && nlvTab !== "courseware" && nlvTab !== "confrontation") return h(import_react21.default.Fragment, null, nav, h(CaseBoard, { caseId, key: caseId, onClose: () => setClosed(caseId) }));
+  if (caseId && closed !== caseId && nlvTab !== "brief" && nlvTab !== "courseware" && nlvTab !== "confrontation") return h(import_react21.default.Fragment, null, nav, h(CaseGraphHost, { caseId, key: caseId, onClose: () => setClosed(caseId) }));
   return h(
     import_react21.default.Fragment,
     null,
@@ -220797,7 +220797,7 @@ function RelationWorkbenchSection({ threadId, title, entities, relations, close 
   }
   const outOfTable = scale5.n > 16 || scale5.maxdeg > 12;
   async function file(runId, name) {
-    const result = await api2("nlv/artifact?" + query(runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+    const result = await api2("viz-run/artifact?" + query(runId) + "&encoding=base64&name=" + encodeURIComponent(name));
     return result.contentBase64;
   }
   useEffect13(() => {
@@ -220805,7 +220805,7 @@ function RelationWorkbenchSection({ threadId, title, entities, relations, close 
     let stopped = false, timer2;
     const tick = async () => {
       try {
-        const value2 = await api2("nlv/status?" + query(task.runId));
+        const value2 = await api2("viz-run/status?" + query(task.runId));
         if (stopped) return;
         setTask(value2);
         if (value2.status === "running") timer2 = setTimeout(tick, 600);
@@ -220843,7 +220843,7 @@ function RelationWorkbenchSection({ threadId, title, entities, relations, close 
     startPending(true);
     try {
       const relationSpec = { ...JSON.parse(draft), planOnly };
-      const result = await api2("nlv/start", { threadId, confirmed: agreed, relationSpec, timeoutSeconds: Number(budget) });
+      const result = await api2("viz-run/start", { threadId, confirmed: agreed, relationSpec, timeoutSeconds: Number(budget) });
       setPreview("");
       setTask({ ...result, status: "running" });
     } finally {
@@ -220890,7 +220890,7 @@ function RelationWorkbenchSection({ threadId, title, entities, relations, close 
       "div",
       null,
       h("p", { role: "status" }, "\u672C\u6B21\u63D0\u4EA4 \xB7 " + task.status + " " + (active ? task.stage || stage || "\u67E5\u8868\u4E2D" : task.error || "")),
-      active && h("button", { onClick: () => act(async () => setTask(await api2("nlv/cancel", { threadId, runId: task.runId }))) }, "\u53D6\u6D88\u6C42\u89E3"),
+      active && h("button", { onClick: () => act(async () => setTask(await api2("viz-run/cancel", { threadId, runId: task.runId }))) }, "\u53D6\u6D88\u6C42\u89E3"),
       index2?.n && h("p", null, [index2.source || "\u672A\u547D\u4E2D", "\u8282\u70B9 " + index2.n, "\u6700\u5927\u5EA6 " + index2.maxdeg, "\u8FB9 " + index2.edgecount, index2.coarseKey, index2.note, r.elapsedMs + " ms", r.cacheHit ? "\u590D\u7528\u5E03\u5C40" : ""].filter(Boolean).join(" \xB7 ")),
       task.error && h("p", { role: "alert" }, "\u672A\u901A\u8FC7\uFF0C\u8BF7\u6838\u5B9E\u660E\u7EC6\u3002\u672A\u8FC7\u68C0\u7684\u56FE\u4EC5\u4E3A\u8349\u7A3F\u3002\u8D85\u8303\u56F4\u6216\u6709\u5B64\u7ACB\u70B9\u65F6\u8BF7\u6309\u4E89\u70B9\u62C6\u56FE\uFF0C\u6216\u8FD4\u56DE\u5F53\u524D\u5173\u7CFB\u89C6\u56FE\u3002"),
       ...[...r?.repairs || []].map((row) => h("p", { key: row.tier }, row.tier + " \xB7 " + row.reasons + " \xB7 " + row.elapsedMs + " ms \xB7 \u4EA4\u53C9 " + row.cross)),
@@ -220926,14 +220926,14 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
   const setStep = (runId, patch3) => setSteps((prev) => prev.map((r) => r.runId === runId ? { ...r, ...patch3 } : r));
   async function waitRun(runId, label) {
     for (; ; ) {
-      const value2 = await api2("nlv/status?" + query(runId));
+      const value2 = await api2("viz-run/status?" + query(runId));
       setStep(runId, { status: value2.status, tail: String(value2.stdoutTail || "") + (value2.stderrTail ? "\n" + value2.stderrTail : ""), error: value2.error });
       if (value2.status !== "running") return value2;
       await new Promise((r) => setTimeout(r, 600));
     }
   }
   async function startWait(label, body) {
-    const started = await api2("nlv/start", { threadId, confirmed: true, timeoutSeconds: Number(budget), ...body });
+    const started = await api2("viz-run/start", { threadId, confirmed: true, timeoutSeconds: Number(budget), ...body });
     setSteps((prev) => [...prev, { label, runId: started.runId, status: "running", tail: "" }]);
     const rec = await waitRun(started.runId, label);
     if (rec.status !== "done") {
@@ -220960,7 +220960,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     try {
       const spec = JSON.parse(draft);
       const rec = await startWait("\u843D\u6863\u4E0E\u89C4\u6A21\u5224\u65AD", { relationSpec: { ...spec, planOnly: true, slug: "chain" } });
-      await trimStage("nlv-runs/" + rec.runId + "/relation.json");
+      await trimStage("viz-runs/" + rec.runId + "/relation.json");
     } catch (e2) {
       setError(e2.message);
     } finally {
@@ -220968,7 +220968,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     }
   }
   async function trimStage(rel) {
-    const rec = await startWait("\u7B2C\u3007\u8F6E\u88C1\u526A\u95EE\u8F6E", { skill: "mqc-legal-relation-master", script: "scripts/ask.py", args: ["trim", "@material:" + rel] });
+    const rec = await startWait("\u7B2C\u3007\u8F6E\u88C1\u526A\u95EE\u8F6E", { skill: "viz-legal-relation-master", script: "scripts/ask.py", args: ["trim", "@material:" + rel] });
     const q = askJson(rec, "\u7B2C\u3007\u8F6E\u88C1\u526A");
     if (q.options) {
       setTrimSel([]);
@@ -220983,14 +220983,14 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     setBusy(true);
     try {
       const rec = await startWait("\u7B2C\u3007\u8F6E\u88C1\u526A\u786E\u8BA4", {
-        skill: "mqc-legal-relation-master",
+        skill: "viz-legal-relation-master",
         script: "scripts/ask.py",
         args: ["trim", "@material:" + stage.rel, q.what === "node" ? "--keep" : "--keep-edges", keep, "--out", "trimmed.json"]
       });
       const m2 = String(rec.stdoutTail || "").match(/未入图累计[^\n]*/);
       if (m2) setDropped(m2[0]);
       setStage(null);
-      await trimStage("nlv-runs/" + rec.runId + "/trimmed.json");
+      await trimStage("viz-runs/" + rec.runId + "/trimmed.json");
     } catch (e2) {
       setError(e2.message);
     } finally {
@@ -220998,7 +220998,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     }
   }
   async function askStage(rel) {
-    const rec = await startWait("\u4EA4\u4E92\u95EE\u8F6E\uFF08\u98CE\u683C/\u5F3A\u8C03/\u683C\u5F0F\uFF09", { skill: "mqc-legal-relation-master", script: "scripts/ask.py", args: ["ask", "@material:" + rel] });
+    const rec = await startWait("\u4EA4\u4E92\u95EE\u8F6E\uFF08\u98CE\u683C/\u5F3A\u8C03/\u683C\u5F0F\uFF09", { skill: "viz-legal-relation-master", script: "scripts/ask.py", args: ["ask", "@material:" + rel] });
     setStage({ phase: "ask", rel, q: askJson(rec, "\u4EA4\u4E92\u95EE\u8F6E") });
     setMarks([]);
     setFmt("svg,pptx");
@@ -221015,7 +221015,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
       if (!style2) throw new Error("\u8BF7\u9009\u62E9\u4EA4\u4ED8\u5BF9\u8C61\uFF08\u98CE\u683C\uFF09");
       const markArg = style2 === "\u5947\u5DDD\u98CE" && marks.length ? ["--mark", marks.join(",")] : [];
       const rec = await startWait("resolve \u51FA choice", {
-        skill: "mqc-legal-relation-master",
+        skill: "viz-legal-relation-master",
         script: "scripts/ask.py",
         args: ["resolve", "@material:" + stage.rel, "--style", style2, ...markArg, "--formats", fmt, "--out", "choice.json"]
       });
@@ -221043,14 +221043,14 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     const rec = await startWait(
       "make \u5168\u94FE\uFF08\u5E03\u5C40\u2192\u6E32\u67D3\u2192\u98CE\u683C\u2192\u683C\u5F0F\u2192G/E\u2192trace/\u6307\u7EB9/\u4EA4\u4ED8\u8BF4\u660E\uFF09",
       {
-        skill: "mqc-legal-relation-master",
+        skill: "viz-legal-relation-master",
         script: "scripts/make.py",
         args: [
           "@material:" + rel,
           "--out",
           "out",
           "--choice",
-          "@material:nlv-runs/" + choiceRunId + "/choice.json",
+          "@material:viz-runs/" + choiceRunId + "/choice.json",
           "--formats",
           ans.fmt,
           "--shape",
@@ -221080,7 +221080,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     const checksName = pick("-checks.txt");
     if (checksName) {
       try {
-        const b64 = (await api2("nlv/artifact?" + query(rec.runId) + "&encoding=base64&name=" + encodeURIComponent(checksName))).contentBase64;
+        const b64 = (await api2("viz-run/artifact?" + query(rec.runId) + "&encoding=base64&name=" + encodeURIComponent(checksName))).contentBase64;
         const ct = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
         product.echecks = [...ct.matchAll(/^\[导出物判据 (\w+)\] (通过|未过)$/gm)].map((m2) => ({ fmt: m2[1], ok: m2[2] === "\u901A\u8FC7" }));
         product.route = (ct.match(/^\[路线判据\].*$/m) || [])[0] || "";
@@ -221091,7 +221091,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     const svg = files.find((f) => f.startsWith("out/") && f.endsWith(".svg"));
     if (svg) {
       try {
-        const data = await api2("nlv/artifact?" + query(rec.runId) + "&encoding=base64&name=" + encodeURIComponent(svg));
+        const data = await api2("viz-run/artifact?" + query(rec.runId) + "&encoding=base64&name=" + encodeURIComponent(svg));
         product.preview = "data:image/svg+xml;base64," + data.contentBase64;
       } catch (e2) {
         setError(e2.message);
@@ -221108,7 +221108,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
   }
   async function download2(name) {
     try {
-      const data = await api2("nlv/artifact?" + query(products.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+      const data = await api2("viz-run/artifact?" + query(products.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
       const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0))]));
       const link2 = document.createElement("a");
       link2.href = url;
@@ -221123,7 +221123,7 @@ function RelationFullChain({ threadId, draft, agreed, agree, budget }) {
     const run = [...steps].reverse().find((s) => s.status === "running");
     if (!run) return;
     try {
-      await api2("nlv/cancel", { threadId, runId: run.runId });
+      await api2("viz-run/cancel", { threadId, runId: run.runId });
     } catch (e2) {
       setError(e2.message);
     }
@@ -221311,7 +221311,7 @@ function ConfrontationSection({ caseId, threadId }) {
     let stopped = false, timer2;
     const tick = async () => {
       try {
-        const value2 = await api2("nlv/status?" + query(task.runId));
+        const value2 = await api2("viz-run/status?" + query(task.runId));
         if (stopped) return;
         setTask(value2);
         if (value2.status === "running") timer2 = setTimeout(tick, 450);
@@ -221329,7 +221329,7 @@ function ConfrontationSection({ caseId, threadId }) {
   useEffect13(() => {
     let stopped = false;
     if (!svgName || !task?.runId) return;
-    api2("nlv/artifact?" + query(task.runId) + "&encoding=base64&name=" + encodeURIComponent(svgName)).then((value2) => {
+    api2("viz-run/artifact?" + query(task.runId) + "&encoding=base64&name=" + encodeURIComponent(svgName)).then((value2) => {
       if (!stopped) setPreview("data:image/svg+xml;base64," + value2.contentBase64);
     }).catch((e2) => {
       if (!stopped) setError(e2.message);
@@ -221342,9 +221342,9 @@ function ConfrontationSection({ caseId, threadId }) {
   const stages = (() => {
     const rows = [];
     for (const line of String(task?.stdoutTail || "").split(/\r?\n/)) {
-      if (!line.startsWith("NLV_STAGE ")) continue;
+      if (!line.startsWith("VIZ_STAGE ")) continue;
       try {
-        rows.push(JSON.parse(line.slice("NLV_STAGE ".length)));
+        rows.push(JSON.parse(line.slice("VIZ_STAGE ".length)));
       } catch {
       }
     }
@@ -221355,9 +221355,9 @@ function ConfrontationSection({ caseId, threadId }) {
   const result = (() => {
     let value2 = null;
     for (const line of String(task?.stdoutTail || "").split(/\r?\n/)) {
-      if (!line.startsWith("NLV_RESULT ")) continue;
+      if (!line.startsWith("VIZ_RESULT ")) continue;
       try {
-        value2 = JSON.parse(line.slice("NLV_RESULT ".length));
+        value2 = JSON.parse(line.slice("VIZ_RESULT ".length));
       } catch {
       }
     }
@@ -221382,7 +221382,7 @@ function ConfrontationSection({ caseId, threadId }) {
     setTask(null);
     setPreview("");
     try {
-      const started = await api2("nlv/start", { threadId, confirmed: agreed, skill: "mqc-trial-confrontation-master", script: "scripts/pipeline.py", trialSpec: { matrix: data.trialInput, formats: requestedFormats } });
+      const started = await api2("viz-run/start", { threadId, confirmed: agreed, skill: "viz-trial-confrontation-master", script: "scripts/pipeline.py", trialSpec: { matrix: data.trialInput, formats: requestedFormats } });
       setTask({ runId: started.runId, status: "running", stdoutTail: "", stderrTail: "", files: [] });
       setAgreed(false);
     } catch (e2) {
@@ -221394,14 +221394,14 @@ function ConfrontationSection({ caseId, threadId }) {
   async function cancel() {
     if (!task?.runId) return;
     try {
-      setTask(await api2("nlv/cancel", { threadId, runId: task.runId }));
+      setTask(await api2("viz-run/cancel", { threadId, runId: task.runId }));
     } catch (e2) {
       setError(e2.message);
     }
   }
   async function download2(name) {
     try {
-      const value2 = await api2("nlv/artifact?" + query(task.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+      const value2 = await api2("viz-run/artifact?" + query(task.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
       const bytes = Uint8Array.from(atob(value2.contentBase64), (c) => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes]));
       const link2 = document.createElement("a");
@@ -221931,7 +221931,7 @@ function FactBoardSection({ threadId, caseId }) {
       }
       const name = filename.endsWith("\u4E8B\u5B9E\u7ECF\u8FC7.doc") ? filename.slice(0, -".doc".length) + ".html" : filename;
       await api2("factboard/save", { threadId, runId: m2.runId, name, text: text2, mime: filename.endsWith("\u4E8B\u5B9E\u7ECF\u8FC7.doc") ? "text/html" : mime });
-      const data = await api2("nlv/artifact?encoding=base64&" + new URLSearchParams({ threadId, runId: m2.runId }) + "&name=" + encodeURIComponent(name));
+      const data = await api2("viz-run/artifact?encoding=base64&" + new URLSearchParams({ threadId, runId: m2.runId }) + "&name=" + encodeURIComponent(name));
       download2(Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0)), name);
     } catch (e2) {
       setNotice(e2.message || "\u4FDD\u5B58\u672A\u5B8C\u6210");
@@ -221945,8 +221945,8 @@ function FactBoardSection({ threadId, caseId }) {
     setNotice("");
     try {
       const query = new URLSearchParams({ threadId, runId: row.runId });
-      const html = await api2("nlv/artifact?encoding=base64&" + query + "&name=" + encodeURIComponent(row.html));
-      if (row.base) await api2("nlv/artifact?encoding=base64&" + query + "&name=" + encodeURIComponent(row.base));
+      const html = await api2("viz-run/artifact?encoding=base64&" + query + "&name=" + encodeURIComponent(row.html));
+      if (row.base) await api2("viz-run/artifact?encoding=base64&" + query + "&name=" + encodeURIComponent(row.base));
       meta.current = { runId: row.runId, title: row.title, baseMtime: row.baseMtime };
       board.current?.destroy?.();
       board.current = mountFactBoard(host.current, { save });
@@ -222051,20 +222051,20 @@ function CoursewareSection({ threadId }) {
 }
 function AdvancedScripts({ threadId }) {
   const examples = [
-    ["mqc-legal-chart-master", "\u56FE\u8868", "make.py", ["@example:bar-filings.json", "-o", "\u56FE\u8868"]],
-    ["mqc-fact-chronology-master", "\u4E8B\u5B9E\u65F6\u95F4\u7EBF", "build_page.py", ["@example:lending.base.json", "-o", "\u4E8B\u5B9E.html"]],
-    ["mqc-trial-confrontation-master", "\u5EAD\u5BA1\u77E9\u9635", "build_matrix.py", ["@example:matrix-input.json", "\u77E9\u9635.xlsx"]],
-    ["mqc-litigation-visual-redraw", "\u65F6\u95F4\u8F74\u73AF\u5883\u68C0\u67E5", "doctor.py", ["--for", "timeline"]],
-    ["mqc-chronicle-master", "\u5927\u4E8B\u8BB0", "build_xlsx.py", ["@material:\u6E32\u67D3\u8F93\u5165.json", "\u6BCD\u8868.xlsx"]],
-    ["mqc-legal-relation-master", "\u5173\u7CFB\u56FE", "make.py", ["--help"]],
-    ["mqc-litigation-visual-redraw", "\u8BC9\u8BBC\u56FE\u4EF6", "render.py", ["--help"]],
-    ["mqc-timeline-master", "\u65F6\u95F4\u7EBF", "pipeline.py", ["--help"]],
-    ["mqc-legal-courseware-master", "\u8BFE\u4EF6\uFF08\u5F53\u524D\u672A\u968F\u5305\uFF09", "make.py", []]
+    ["viz-legal-chart-master", "\u56FE\u8868", "make.py", ["@example:bar-filings.json", "-o", "\u56FE\u8868"]],
+    ["viz-fact-chronology-master", "\u4E8B\u5B9E\u65F6\u95F4\u7EBF", "build_page.py", ["@example:lending.base.json", "-o", "\u4E8B\u5B9E.html"]],
+    ["viz-trial-confrontation-master", "\u5EAD\u5BA1\u77E9\u9635", "build_matrix.py", ["@example:matrix-input.json", "\u77E9\u9635.xlsx"]],
+    ["viz-litigation-redraw", "\u65F6\u95F4\u8F74\u73AF\u5883\u68C0\u67E5", "doctor.py", ["--for", "timeline"]],
+    ["viz-chronicle-master", "\u5927\u4E8B\u8BB0", "build_xlsx.py", ["@material:\u6E32\u67D3\u8F93\u5165.json", "\u6BCD\u8868.xlsx"]],
+    ["viz-legal-relation-master", "\u5173\u7CFB\u56FE", "make.py", ["--help"]],
+    ["viz-litigation-redraw", "\u8BC9\u8BBC\u56FE\u4EF6", "render.py", ["--help"]],
+    ["viz-timeline-master", "\u65F6\u95F4\u7EBF", "pipeline.py", ["--help"]],
+    ["viz-legal-courseware-master", "\u8BFE\u4EF6\uFF08\u5F53\u524D\u672A\u968F\u5305\uFF09", "make.py", []]
   ];
   const [index2, choose] = useState16(0), [script, scriptName] = useState16("make.py");
   const [args, edit] = useState16(JSON.stringify(examples[0][3], null, 2)), [seconds, limit] = useState16(300);
   const [job, show] = useState16(null), [busy, lock] = useState16(false), [error3, warn2] = useState16(""), [agreed, agree] = useState16(false);
-  const key = "juscite-nlv-last:" + threadId;
+  const key = "juscite-viz-last:" + threadId;
   const query = (runId) => new URLSearchParams({ threadId, runId }).toString();
   async function run(fn) {
     lock(true);
@@ -222086,7 +222086,7 @@ function AdvancedScripts({ threadId }) {
     let stop2 = false, timer2;
     const poll = async () => {
       try {
-        const next = await api2("nlv/status?" + query(job.runId));
+        const next = await api2("viz-run/status?" + query(job.runId));
         if (!stop2) {
           show(next);
           if (next.status === "running") timer2 = setTimeout(poll, 650);
@@ -222105,7 +222105,7 @@ function AdvancedScripts({ threadId }) {
     };
   }, [job?.runId, job?.status]);
   async function start3() {
-    const result = await api2("nlv/start", {
+    const result = await api2("viz-run/start", {
       skill: examples[index2][0],
       script: "scripts/" + script,
       args: JSON.parse(args),
@@ -222118,7 +222118,7 @@ function AdvancedScripts({ threadId }) {
     agree(false);
   }
   async function download2(name) {
-    const data = await api2("nlv/artifact?encoding=base64&" + query(job.runId) + "&name=" + encodeURIComponent(name));
+    const data = await api2("viz-run/artifact?encoding=base64&" + query(job.runId) + "&name=" + encodeURIComponent(name));
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0))]));
     const link2 = document.createElement("a");
     link2.href = url;
@@ -222140,20 +222140,20 @@ function AdvancedScripts({ threadId }) {
         choose(n);
         scriptName(examples[n][2]);
         edit(JSON.stringify(examples[n][3], null, 2));
-      } }, examples.map(([id3, label], i) => h("option", { key: id3, value: i, disabled: id3 === "mqc-legal-courseware-master" }, label)))),
+      } }, examples.map(([id3, label], i) => h("option", { key: id3, value: i, disabled: id3 === "viz-legal-courseware-master" }, label)))),
       h("label", null, " \u811A\u672C scripts/", h("input", { value: script, readOnly: index2 === 3, onChange: (e2) => scriptName(e2.target.value) })),
       index2 === 3 ? h("p", null, "\u53EA\u68C0\u6D4B\u672C\u673A\u80FD\u529B\uFF0C\u4E0D\u8054\u7F51\u3001\u4E0D\u5B89\u88C5\u3002\u53EF\u4E0B\u8F7D\u68C0\u67E5\u62A5\u544A\uFF0C\u542B\u672C\u673A\u8DEF\u5F84\uFF0C\u8BF7\u52FF\u76F4\u63A5\u5916\u53D1\u3002") : h("p", null, "\u53C2\u6570\u6309 JSON \u6570\u7EC4\u4F20\u9012\u3002@material: \u540E\u586B\u672C\u5DE5\u4F5C\u533A\u5185\u660E\u786E\u9009\u5B9A\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF0C@example: \u540E\u586B\u968F\u5305\u793A\u4F8B\u540D\u3002\u5199\u51FA\u6587\u4EF6\u8BF7\u7528\u76F8\u5BF9\u540D\u3002"),
       h("textarea", { value: args, readOnly: index2 === 3, rows: 5, style: { width: "100%" }, "aria-label": "\u811A\u672C\u53C2\u6570", onChange: (e2) => edit(e2.target.value) }),
       h("label", null, "\u8D85\u65F6\uFF08\u79D2\uFF09", h("input", { type: "number", min: 5, max: 1800, value: seconds, onChange: (e2) => limit(e2.target.value) }))
     ),
-    h("p", null, "\u8F93\u51FA\u76EE\u5F55\u4E3A\u5F53\u524D\u5DE5\u4F5C\u533A\u7684 nlv-runs/\u4EFB\u52A1\u7F16\u53F7\u3002\u6B64\u64CD\u4F5C\u6CA1\u6709\u64CD\u4F5C\u7CFB\u7EDF\u7EA7\u6C99\u7BB1\uFF0C\u7A0B\u5E8F\u53EF\u80FD\u8BBF\u95EE\u5176\u4ED6\u76EE\u5F55\u3002"),
+    h("p", null, "\u8F93\u51FA\u76EE\u5F55\u4E3A\u5F53\u524D\u5DE5\u4F5C\u533A\u7684 viz-runs/\u4EFB\u52A1\u7F16\u53F7\u3002\u6B64\u64CD\u4F5C\u6CA1\u6709\u64CD\u4F5C\u7CFB\u7EDF\u7EA7\u6C99\u7BB1\uFF0C\u7A0B\u5E8F\u53EF\u80FD\u8BBF\u95EE\u5176\u4ED6\u76EE\u5F55\u3002"),
     h("label", null, h("input", { type: "checkbox", checked: agreed, disabled: busy || active, onChange: (e2) => agree(e2.target.checked) }), "\u6211\u5DF2\u6838\u5BF9\u811A\u672C\u548C\u6750\u6599\uFF0C\u5141\u8BB8\u672C\u6B21\u6267\u884C"),
     h("button", { disabled: !threadId || !agreed || busy || active, onClick: () => run(start3) }, "\u8FD0\u884C\u9009\u5B9A\u811A\u672C"),
     job && h(
       "section",
       null,
       h("p", { role: "status" }, job.runId, " \xB7 ", job.status, " \xB7 \u9000\u51FA\u7801 ", job.exitCode ?? "\u672A\u77E5", " ", job.error),
-      (active || job.status === "unknown") && h("button", { disabled: busy, onClick: () => run(async () => show(await api2("nlv/cancel", { threadId, runId: job.runId }))) }, "\u53D6\u6D88\u4EFB\u52A1"),
+      (active || job.status === "unknown") && h("button", { disabled: busy, onClick: () => run(async () => show(await api2("viz-run/cancel", { threadId, runId: job.runId }))) }, "\u53D6\u6D88\u4EFB\u52A1"),
       job.status === "unknown" && h("button", { onClick: () => show({ ...job, status: "running" }) }, "\u91CD\u65B0\u67E5\u8BE2"),
       job.script === "scripts/doctor.py" && job.status === "done" ? h(
         "section",
@@ -222266,4 +222266,4 @@ lucide-react/dist/esm/lucide-react.js:
    *)
 */
 
-const __plugin=module.exports.default??module.exports;const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin="@juscite/dsh-viz/client";style.textContent="/* plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/style.css */\n.react-flow {\n  direction: ltr;\n  --xy-edge-stroke-default: #b1b1b7;\n  --xy-edge-stroke-width-default: 1;\n  --xy-edge-stroke-selected-default: #555;\n  --xy-connectionline-stroke-default: #b1b1b7;\n  --xy-connectionline-stroke-width-default: 1;\n  --xy-attribution-background-color-default: rgba(255, 255, 255, 0.5);\n  --xy-minimap-background-color-default: #fff;\n  --xy-minimap-mask-background-color-default: rgba(240, 240, 240, 0.6);\n  --xy-minimap-mask-stroke-color-default: transparent;\n  --xy-minimap-mask-stroke-width-default: 1;\n  --xy-minimap-node-background-color-default: #e2e2e2;\n  --xy-minimap-node-stroke-color-default: transparent;\n  --xy-minimap-node-stroke-width-default: 2;\n  --xy-background-color-default: transparent;\n  --xy-background-pattern-dots-color-default: #91919a;\n  --xy-background-pattern-lines-color-default: #eee;\n  --xy-background-pattern-cross-color-default: #e2e2e2;\n  background-color: var(--xy-background-color, var(--xy-background-color-default));\n  --xy-node-color-default: inherit;\n  --xy-node-border-default: 1px solid #1a192b;\n  --xy-node-background-color-default: #fff;\n  --xy-node-group-background-color-default: rgba(240, 240, 240, 0.25);\n  --xy-node-boxshadow-hover-default: 0 1px 4px 1px rgba(0, 0, 0, 0.08);\n  --xy-node-boxshadow-selected-default: 0 0 0 0.5px #1a192b;\n  --xy-node-border-radius-default: 3px;\n  --xy-handle-background-color-default: #1a192b;\n  --xy-handle-border-color-default: #fff;\n  --xy-selection-background-color-default: rgba(0, 89, 220, 0.08);\n  --xy-selection-border-default: 1px dotted rgba(0, 89, 220, 0.8);\n  --xy-controls-button-background-color-default: #fefefe;\n  --xy-controls-button-background-color-hover-default: #f4f4f4;\n  --xy-controls-button-color-default: inherit;\n  --xy-controls-button-color-hover-default: inherit;\n  --xy-controls-button-border-color-default: #eee;\n  --xy-controls-box-shadow-default: 0 0 2px 1px rgba(0, 0, 0, 0.08);\n  --xy-edge-label-background-color-default: #ffffff;\n  --xy-edge-label-color-default: inherit;\n  --xy-resize-background-color-default: #3367d9;\n}\n.react-flow.dark {\n  --xy-edge-stroke-default: #3e3e3e;\n  --xy-edge-stroke-width-default: 1;\n  --xy-edge-stroke-selected-default: #727272;\n  --xy-connectionline-stroke-default: #b1b1b7;\n  --xy-connectionline-stroke-width-default: 1;\n  --xy-attribution-background-color-default: rgba(150, 150, 150, 0.25);\n  --xy-minimap-background-color-default: #141414;\n  --xy-minimap-mask-background-color-default: rgba(60, 60, 60, 0.6);\n  --xy-minimap-mask-stroke-color-default: transparent;\n  --xy-minimap-mask-stroke-width-default: 1;\n  --xy-minimap-node-background-color-default: #2b2b2b;\n  --xy-minimap-node-stroke-color-default: transparent;\n  --xy-minimap-node-stroke-width-default: 2;\n  --xy-background-color-default: #141414;\n  --xy-background-pattern-dots-color-default: #555;\n  --xy-background-pattern-lines-color-default: #333;\n  --xy-background-pattern-cross-color-default: #333;\n  --xy-node-color-default: #f8f8f8;\n  --xy-node-border-default: 1px solid #3c3c3c;\n  --xy-node-background-color-default: #1e1e1e;\n  --xy-node-group-background-color-default: rgba(240, 240, 240, 0.25);\n  --xy-node-boxshadow-hover-default: 0 1px 4px 1px rgba(255, 255, 255, 0.08);\n  --xy-node-boxshadow-selected-default: 0 0 0 0.5px #999;\n  --xy-handle-background-color-default: #bebebe;\n  --xy-handle-border-color-default: #1e1e1e;\n  --xy-selection-background-color-default: rgba(200, 200, 220, 0.08);\n  --xy-selection-border-default: 1px dotted rgba(200, 200, 220, 0.8);\n  --xy-controls-button-background-color-default: #2b2b2b;\n  --xy-controls-button-background-color-hover-default: #3e3e3e;\n  --xy-controls-button-color-default: #f8f8f8;\n  --xy-controls-button-color-hover-default: #fff;\n  --xy-controls-button-border-color-default: #5b5b5b;\n  --xy-controls-box-shadow-default: 0 0 2px 1px rgba(0, 0, 0, 0.08);\n  --xy-edge-label-background-color-default: #141414;\n  --xy-edge-label-color-default: #f8f8f8;\n}\n.react-flow__background {\n  background-color: var(--xy-background-color-props, var(--xy-background-color, var(--xy-background-color-default)));\n  pointer-events: none;\n  z-index: -1;\n}\n.react-flow__container {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  top: 0;\n  left: 0;\n}\n.react-flow__pane {\n  z-index: 1;\n  touch-action: none;\n}\n.react-flow__pane.draggable {\n  cursor: grab;\n}\n.react-flow__pane.dragging {\n  cursor: grabbing;\n}\n.react-flow__pane.selection {\n  cursor: pointer;\n}\n.react-flow__viewport {\n  transform-origin: 0 0;\n  z-index: 2;\n  pointer-events: none;\n}\n.react-flow__renderer {\n  z-index: 4;\n}\n.react-flow__selection {\n  z-index: 6;\n}\n.react-flow__nodesselection-rect:focus,\n.react-flow__nodesselection-rect:focus-visible {\n  outline: none;\n}\n.react-flow__edge-path {\n  stroke: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n  stroke-width: var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default));\n  fill: none;\n}\n.react-flow__connection-path {\n  stroke: var(--xy-connectionline-stroke, var(--xy-connectionline-stroke-default));\n  stroke-width: var(--xy-connectionline-stroke-width, var(--xy-connectionline-stroke-width-default));\n  fill: none;\n}\n.react-flow .react-flow__edges {\n  position: absolute;\n}\n.react-flow .react-flow__edges svg {\n  overflow: visible;\n  position: absolute;\n  pointer-events: none;\n}\n.react-flow__edge {\n  pointer-events: visibleStroke;\n}\n.react-flow__edge.selectable {\n  cursor: pointer;\n}\n.react-flow__edge.animated path {\n  stroke-dasharray: 5;\n  animation: dashdraw 0.5s linear infinite;\n}\n.react-flow__edge.animated path.react-flow__edge-interaction {\n  stroke-dasharray: none;\n  animation: none;\n}\n.react-flow__edge.inactive {\n  pointer-events: none;\n}\n.react-flow__edge.selected,\n.react-flow__edge:focus,\n.react-flow__edge:focus-visible {\n  outline: none;\n}\n.react-flow__edge.selected .react-flow__edge-path,\n.react-flow__edge.selectable:focus .react-flow__edge-path,\n.react-flow__edge.selectable:focus-visible .react-flow__edge-path {\n  stroke: var(--xy-edge-stroke-selected, var(--xy-edge-stroke-selected-default));\n}\n.react-flow__edge-textwrapper {\n  pointer-events: all;\n}\n.react-flow__edge .react-flow__edge-text {\n  pointer-events: none;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__arrowhead polyline {\n  stroke: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n}\n.react-flow__arrowhead polyline.arrowclosed {\n  fill: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n}\n.react-flow__connection {\n  pointer-events: none;\n}\n.react-flow__connection .animated {\n  stroke-dasharray: 5;\n  animation: dashdraw 0.5s linear infinite;\n}\nsvg.react-flow__connectionline {\n  z-index: 1001;\n  overflow: visible;\n  position: absolute;\n}\n.react-flow__nodes {\n  pointer-events: none;\n  transform-origin: 0 0;\n}\n.react-flow__node {\n  position: absolute;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  pointer-events: all;\n  transform-origin: 0 0;\n  box-sizing: border-box;\n  cursor: default;\n}\n.react-flow__node.selectable {\n  cursor: pointer;\n}\n.react-flow__node.draggable {\n  cursor: grab;\n  pointer-events: all;\n}\n.react-flow__node.draggable.dragging {\n  cursor: grabbing;\n}\n.react-flow__nodesselection {\n  z-index: 3;\n  transform-origin: left top;\n  pointer-events: none;\n}\n.react-flow__nodesselection-rect {\n  position: absolute;\n  pointer-events: all;\n  cursor: grab;\n}\n.react-flow__handle {\n  position: absolute;\n  pointer-events: none;\n  min-width: 5px;\n  min-height: 5px;\n  width: 6px;\n  height: 6px;\n  background-color: var(--xy-handle-background-color, var(--xy-handle-background-color-default));\n  border: 1px solid var(--xy-handle-border-color, var(--xy-handle-border-color-default));\n  border-radius: 100%;\n}\n.react-flow__handle.connectingfrom {\n  pointer-events: all;\n}\n.react-flow__handle.connectionindicator {\n  pointer-events: all;\n  cursor: crosshair;\n}\n.react-flow__handle-bottom {\n  top: auto;\n  left: 50%;\n  bottom: 0;\n  transform: translate(-50%, 50%);\n}\n.react-flow__handle-top {\n  top: 0;\n  left: 50%;\n  transform: translate(-50%, -50%);\n}\n.react-flow__handle-left {\n  top: 50%;\n  left: 0;\n  transform: translate(-50%, -50%);\n}\n.react-flow__handle-right {\n  top: 50%;\n  right: 0;\n  transform: translate(50%, -50%);\n}\n.react-flow__edgeupdater {\n  cursor: move;\n  pointer-events: all;\n}\n.react-flow__pane.selection .react-flow__panel {\n  pointer-events: none;\n}\n.react-flow__panel {\n  position: absolute;\n  z-index: 5;\n  margin: 15px;\n}\n.react-flow__panel.top {\n  top: 0;\n}\n.react-flow__panel.bottom {\n  bottom: 0;\n}\n.react-flow__panel.top.center,\n.react-flow__panel.bottom.center {\n  left: 50%;\n  transform: translateX(-15px) translateX(-50%);\n}\n.react-flow__panel.left {\n  left: 0;\n}\n.react-flow__panel.right {\n  right: 0;\n}\n.react-flow__panel.left.center,\n.react-flow__panel.right.center {\n  top: 50%;\n  transform: translateY(-15px) translateY(-50%);\n}\n.react-flow__attribution {\n  font-size: 10px;\n  background: var(--xy-attribution-background-color, var(--xy-attribution-background-color-default));\n  padding: 2px 3px;\n  margin: 0;\n}\n.react-flow__attribution a {\n  text-decoration: none;\n  color: #999;\n}\n@keyframes dashdraw {\n  from {\n    stroke-dashoffset: 10;\n  }\n}\n.react-flow__edgelabel-renderer {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  pointer-events: none;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  left: 0;\n  top: 0;\n}\n.react-flow__viewport-portal {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  left: 0;\n  top: 0;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__minimap {\n  background: var( --xy-minimap-background-color-props, var(--xy-minimap-background-color, var(--xy-minimap-background-color-default)) );\n}\n.react-flow__minimap-svg {\n  display: block;\n}\n.react-flow__minimap-mask {\n  fill: var( --xy-minimap-mask-background-color-props, var(--xy-minimap-mask-background-color, var(--xy-minimap-mask-background-color-default)) );\n  stroke: var( --xy-minimap-mask-stroke-color-props, var(--xy-minimap-mask-stroke-color, var(--xy-minimap-mask-stroke-color-default)) );\n  stroke-width: var( --xy-minimap-mask-stroke-width-props, var(--xy-minimap-mask-stroke-width, var(--xy-minimap-mask-stroke-width-default)) );\n}\n.react-flow__minimap-node {\n  fill: var( --xy-minimap-node-background-color-props, var(--xy-minimap-node-background-color, var(--xy-minimap-node-background-color-default)) );\n  stroke: var( --xy-minimap-node-stroke-color-props, var(--xy-minimap-node-stroke-color, var(--xy-minimap-node-stroke-color-default)) );\n  stroke-width: var( --xy-minimap-node-stroke-width-props, var(--xy-minimap-node-stroke-width, var(--xy-minimap-node-stroke-width-default)) );\n}\n.react-flow__background-pattern.dots {\n  fill: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-dots-color-default)) );\n}\n.react-flow__background-pattern.lines {\n  stroke: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-lines-color-default)) );\n}\n.react-flow__background-pattern.cross {\n  stroke: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-cross-color-default)) );\n}\n.react-flow__controls {\n  display: flex;\n  flex-direction: column;\n  box-shadow: var(--xy-controls-box-shadow, var(--xy-controls-box-shadow-default));\n}\n.react-flow__controls.horizontal {\n  flex-direction: row;\n}\n.react-flow__controls-button {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  height: 26px;\n  width: 26px;\n  padding: 4px;\n  border: none;\n  background: var(--xy-controls-button-background-color, var(--xy-controls-button-background-color-default));\n  border-bottom: 1px solid var( --xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)) );\n  color: var( --xy-controls-button-color-props, var(--xy-controls-button-color, var(--xy-controls-button-color-default)) );\n  cursor: pointer;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__controls-button svg {\n  width: 100%;\n  max-width: 12px;\n  max-height: 12px;\n  fill: currentColor;\n}\n.react-flow__edge.updating .react-flow__edge-path {\n  stroke: #777;\n}\n.react-flow__edge-text {\n  font-size: 10px;\n}\n.react-flow__node.selectable:focus,\n.react-flow__node.selectable:focus-visible {\n  outline: none;\n}\n.react-flow__node-input,\n.react-flow__node-default,\n.react-flow__node-output,\n.react-flow__node-group {\n  padding: 10px;\n  border-radius: var(--xy-node-border-radius, var(--xy-node-border-radius-default));\n  width: 150px;\n  font-size: 12px;\n  color: var(--xy-node-color, var(--xy-node-color-default));\n  text-align: center;\n  border: var(--xy-node-border, var(--xy-node-border-default));\n  background-color: var(--xy-node-background-color, var(--xy-node-background-color-default));\n}\n.react-flow__node-input.selectable:hover,\n.react-flow__node-default.selectable:hover,\n.react-flow__node-output.selectable:hover,\n.react-flow__node-group.selectable:hover {\n  box-shadow: var(--xy-node-boxshadow-hover, var(--xy-node-boxshadow-hover-default));\n}\n.react-flow__node-input.selectable.selected,\n.react-flow__node-input.selectable:focus,\n.react-flow__node-input.selectable:focus-visible,\n.react-flow__node-default.selectable.selected,\n.react-flow__node-default.selectable:focus,\n.react-flow__node-default.selectable:focus-visible,\n.react-flow__node-output.selectable.selected,\n.react-flow__node-output.selectable:focus,\n.react-flow__node-output.selectable:focus-visible,\n.react-flow__node-group.selectable.selected,\n.react-flow__node-group.selectable:focus,\n.react-flow__node-group.selectable:focus-visible {\n  box-shadow: var(--xy-node-boxshadow-selected, var(--xy-node-boxshadow-selected-default));\n}\n.react-flow__node-group {\n  background-color: var(--xy-node-group-background-color, var(--xy-node-group-background-color-default));\n}\n.react-flow__nodesselection-rect,\n.react-flow__selection {\n  background: var(--xy-selection-background-color, var(--xy-selection-background-color-default));\n  border: var(--xy-selection-border, var(--xy-selection-border-default));\n}\n.react-flow__nodesselection-rect:focus,\n.react-flow__nodesselection-rect:focus-visible,\n.react-flow__selection:focus,\n.react-flow__selection:focus-visible {\n  outline: none;\n}\n.react-flow__controls-button:hover {\n  background: var( --xy-controls-button-background-color-hover-props, var(--xy-controls-button-background-color-hover, var(--xy-controls-button-background-color-hover-default)) );\n  color: var( --xy-controls-button-color-hover-props, var(--xy-controls-button-color-hover, var(--xy-controls-button-color-hover-default)) );\n}\n.react-flow__controls-button:disabled {\n  pointer-events: none;\n}\n.react-flow__controls-button:disabled svg {\n  fill-opacity: 0.4;\n}\n.react-flow__controls-button:last-child {\n  border-bottom: none;\n}\n.react-flow__controls.horizontal .react-flow__controls-button {\n  border-bottom: none;\n  border-right: 1px solid var( --xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)) );\n}\n.react-flow__controls.horizontal .react-flow__controls-button:last-child {\n  border-right: none;\n}\n.react-flow__resize-control {\n  position: absolute;\n}\n.react-flow__resize-control.left,\n.react-flow__resize-control.right {\n  cursor: ew-resize;\n}\n.react-flow__resize-control.top,\n.react-flow__resize-control.bottom {\n  cursor: ns-resize;\n}\n.react-flow__resize-control.top.left,\n.react-flow__resize-control.bottom.right {\n  cursor: nwse-resize;\n}\n.react-flow__resize-control.bottom.left,\n.react-flow__resize-control.top.right {\n  cursor: nesw-resize;\n}\n.react-flow__resize-control.handle {\n  width: 5px;\n  height: 5px;\n  border: 1px solid #fff;\n  border-radius: 1px;\n  background-color: var(--xy-resize-background-color, var(--xy-resize-background-color-default));\n  translate: -50% -50%;\n}\n.react-flow__resize-control.handle.left {\n  left: 0;\n  top: 50%;\n}\n.react-flow__resize-control.handle.right {\n  left: 100%;\n  top: 50%;\n}\n.react-flow__resize-control.handle.top {\n  left: 50%;\n  top: 0;\n}\n.react-flow__resize-control.handle.bottom {\n  left: 50%;\n  top: 100%;\n}\n.react-flow__resize-control.handle.top.left {\n  left: 0;\n}\n.react-flow__resize-control.handle.bottom.left {\n  left: 0;\n}\n.react-flow__resize-control.handle.top.right {\n  left: 100%;\n}\n.react-flow__resize-control.handle.bottom.right {\n  left: 100%;\n}\n.react-flow__resize-control.line {\n  border-color: var(--xy-resize-background-color, var(--xy-resize-background-color-default));\n  border-width: 0;\n  border-style: solid;\n}\n.react-flow__resize-control.line.left,\n.react-flow__resize-control.line.right {\n  width: 1px;\n  transform: translate(-50%, 0);\n  top: 0;\n  height: 100%;\n}\n.react-flow__resize-control.line.left {\n  left: 0;\n  border-left-width: 1px;\n}\n.react-flow__resize-control.line.right {\n  left: 100%;\n  border-right-width: 1px;\n}\n.react-flow__resize-control.line.top,\n.react-flow__resize-control.line.bottom {\n  height: 1px;\n  transform: translate(0, -50%);\n  left: 0;\n  width: 100%;\n}\n.react-flow__resize-control.line.top {\n  top: 0;\n  border-top-width: 1px;\n}\n.react-flow__resize-control.line.bottom {\n  border-bottom-width: 1px;\n  top: 100%;\n}\n.react-flow__edge-textbg {\n  fill: var(--xy-edge-label-background-color, var(--xy-edge-label-background-color-default));\n}\n.react-flow__edge-text {\n  fill: var(--xy-edge-label-color, var(--xy-edge-label-color-default));\n}\n\n/* plugins/dsh-engine/viz/client/src/casegraph.css */\n.case-board {\n  height: 100%;\n  min-height: 580px;\n  position: relative;\n  isolation: isolate;\n  background: var(--ds-surface-card,#fff);\n  color: var(--ds-text,#1a2530);\n  font-size: 14px;\n  --border:var(--ds-border,#d3dbe1);\n  --background:var(--ds-surface-card,#fff);\n}\n.case-board > section {\n  height: 100%;\n  min-height: 580px;\n}\n.case-board * {\n  box-sizing: border-box;\n  border-width: 0;\n  border-style: solid;\n  border-color: var(--border);\n}\n.case-board pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  font-size: 12px;\n  line-height: 1.6;\n}\n.case-board p,\n.case-board h1,\n.case-board h2,\n.case-board h3 {\n  margin: 0;\n}\n.case-board button,\n.case-board select,\n.case-board input,\n.case-board textarea {\n  font: inherit;\n  color: inherit;\n  background: var(--background);\n}\n.case-board button,\n.case-board summary,\n.case-board select {\n  cursor: pointer;\n}\n.case-board button:disabled {\n  opacity: .5;\n  cursor: default;\n}\n.case-board .cg-button,\n.case-board select,\n.case-board textarea,\n.case-board input:not([type=checkbox]) {\n  display: inline-flex;\n  gap: 5px;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 9px;\n  border: 1px solid var(--border);\n  border-radius: 6px;\n  font-size: 12px;\n  white-space: nowrap;\n}\n.case-board button[aria-pressed=true],\n.case-board button:not(:disabled):hover {\n  background: #e6eff9;\n  color: #174270;\n}\n.case-board .cg-actions {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  padding: 6px 14px;\n  border-bottom: 1px solid var(--border);\n  font-size: 12px;\n}\n.case-board .cg-actions details[open],\n.case-board .cg-source,\n.case-board > [role=alert] {\n  position: absolute;\n  top: 66px;\n  right: 16px;\n  z-index: 200;\n  max-height: 80%;\n  width: min(560px, 90%);\n  padding: 18px;\n  background: var(--background);\n  box-shadow: 0 5px 32px #17243933;\n  overflow: auto;\n}\n.case-board > [role=alert] {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board [data-testid=visual-panel-drawer] > aside {\n  width: 100%;\n  overflow: auto;\n}\n.case-board [role=menu] {\n  background: var(--background);\n  box-shadow: 0 6px 18px #15223132;\n}\n.case-board .bg-background,\n.case-board .bg-card {\n  background: var(--background);\n}\n.case-board .bg-surface-muted {\n  background: var(--ds-surface-subtle,#f1f4f7);\n}\n.case-board .text-muted-foreground {\n  color: var(--ds-text-muted,#586978);\n}\n.case-board .text-destructive {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board .text-brand {\n  color: var(--ds-accent,#255e95);\n}\n.case-board [class*=\"bg-brand/\"] {\n  background: var(--ds-accent,#255e95);\n}\n.case-board [role=alert] {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board .visible {\n  visibility: visible;\n}\n.case-board .static {\n  position: static;\n}\n.case-board .fixed {\n  position: fixed;\n}\n.case-board .absolute {\n  position: absolute;\n}\n.case-board .relative {\n  position: relative;\n}\n.case-board .inset-0 {\n  inset: 0px;\n}\n.case-board .-top-\\[27px\\] {\n  top: -27px;\n}\n.case-board .bottom-0 {\n  bottom: 0px;\n}\n.case-board .left-5 {\n  left: 1.25rem;\n}\n.case-board .right-0 {\n  right: 0px;\n}\n.case-board .right-2 {\n  right: 0.5rem;\n}\n.case-board .top-14 {\n  top: 3.5rem;\n}\n.case-board .top-2 {\n  top: 0.5rem;\n}\n.case-board .top-4 {\n  top: 1rem;\n}\n.case-board .z-10 {\n  z-index: 10;\n}\n.case-board .z-\\[150\\] {\n  z-index: 150;\n}\n.case-board .z-\\[160\\] {\n  z-index: 160;\n}\n.case-board .z-\\[180\\] {\n  z-index: 180;\n}\n.case-board .mx-auto {\n  margin-left: auto;\n  margin-right: auto;\n}\n.case-board .mb-1\\.5 {\n  margin-bottom: 0.375rem;\n}\n.case-board .mb-2 {\n  margin-bottom: 0.5rem;\n}\n.case-board .mb-5 {\n  margin-bottom: 1.25rem;\n}\n.case-board .ml-3 {\n  margin-left: 0.75rem;\n}\n.case-board .mt-0\\.5 {\n  margin-top: 0.125rem;\n}\n.case-board .mt-1 {\n  margin-top: 0.25rem;\n}\n.case-board .mt-1\\.5 {\n  margin-top: 0.375rem;\n}\n.case-board .mt-2 {\n  margin-top: 0.5rem;\n}\n.case-board .mt-3 {\n  margin-top: 0.75rem;\n}\n.case-board .mt-5 {\n  margin-top: 1.25rem;\n}\n.case-board .line-clamp-2 {\n  overflow: hidden;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n}\n.case-board .line-clamp-3 {\n  overflow: hidden;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 3;\n}\n.case-board .block {\n  display: block;\n}\n.case-board .flex {\n  display: flex;\n}\n.case-board .inline-flex {\n  display: inline-flex;\n}\n.case-board .table {\n  display: table;\n}\n.case-board .grid {\n  display: grid;\n}\n.case-board .hidden {\n  display: none;\n}\n.case-board .\\!size-2 {\n  width: 0.5rem !important;\n  height: 0.5rem !important;\n}\n.case-board .size-3 {\n  width: 0.75rem;\n  height: 0.75rem;\n}\n.case-board .size-3\\.5 {\n  width: 0.875rem;\n  height: 0.875rem;\n}\n.case-board .size-4 {\n  width: 1rem;\n  height: 1rem;\n}\n.case-board .size-5 {\n  width: 1.25rem;\n  height: 1.25rem;\n}\n.case-board .h-2\\.5 {\n  height: 0.625rem;\n}\n.case-board .h-5 {\n  height: 1.25rem;\n}\n.case-board .h-6 {\n  height: 1.5rem;\n}\n.case-board .h-full {\n  height: 100%;\n}\n.case-board .min-h-0 {\n  min-height: 0px;\n}\n.case-board .min-h-14 {\n  min-height: 3.5rem;\n}\n.case-board .min-h-\\[360px\\] {\n  min-height: 360px;\n}\n.case-board .w-44 {\n  width: 11rem;\n}\n.case-board .w-64 {\n  width: 16rem;\n}\n.case-board .w-\\[220px\\] {\n  width: 220px;\n}\n.case-board .w-\\[24\\%\\] {\n  width: 24%;\n}\n.case-board .w-\\[25\\%\\] {\n  width: 25%;\n}\n.case-board .w-\\[26\\%\\] {\n  width: 26%;\n}\n.case-board .w-\\[52\\%\\] {\n  width: 52%;\n}\n.case-board .w-\\[min\\(360px\\,calc\\(100vw-20px\\)\\)\\] {\n  width: min(360px, calc(100vw - 20px));\n}\n.case-board .w-auto {\n  width: auto;\n}\n.case-board .w-full {\n  width: 100%;\n}\n.case-board .w-px {\n  width: 1px;\n}\n.case-board .min-w-0 {\n  min-width: 0px;\n}\n.case-board .min-w-28 {\n  min-width: 7rem;\n}\n.case-board .min-w-\\[860px\\] {\n  min-width: 860px;\n}\n.case-board .min-w-max {\n  min-width: max-content;\n}\n.case-board .min-w-px {\n  min-width: 1px;\n}\n.case-board .max-w-4xl {\n  max-width: 56rem;\n}\n.case-board .flex-1 {\n  flex: 1 1 0%;\n}\n.case-board .shrink-0 {\n  flex-shrink: 0;\n}\n.case-board .border-separate {\n  border-collapse: separate;\n}\n.case-board .border-spacing-0 {\n  --tw-border-spacing-x: 0px;\n  --tw-border-spacing-y: 0px;\n  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);\n}\n@keyframes spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n.case-board .animate-spin {\n  animation: spin 1s linear infinite;\n}\n.case-board .cursor-default {\n  cursor: default;\n}\n.case-board .cursor-pointer {\n  cursor: pointer;\n}\n.case-board .resize-y {\n  resize: vertical;\n}\n.case-board .resize {\n  resize: both;\n}\n.case-board .grid-cols-1 {\n  grid-template-columns: repeat(1, minmax(0, 1fr));\n}\n.case-board .grid-cols-2 {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n.case-board .grid-cols-\\[140px_24px_minmax\\(0\\,1fr\\)\\] {\n  grid-template-columns: 140px 24px minmax(0, 1fr);\n}\n.case-board .grid-rows-\\[auto_minmax\\(0\\,1fr\\)\\] {\n  grid-template-rows: auto minmax(0, 1fr);\n}\n.case-board .flex-col {\n  flex-direction: column;\n}\n.case-board .flex-wrap {\n  flex-wrap: wrap;\n}\n.case-board .items-start {\n  align-items: flex-start;\n}\n.case-board .items-center {\n  align-items: center;\n}\n.case-board .justify-center {\n  justify-content: center;\n}\n.case-board .justify-between {\n  justify-content: space-between;\n}\n.case-board .gap-1 {\n  gap: 0.25rem;\n}\n.case-board .gap-1\\.5 {\n  gap: 0.375rem;\n}\n.case-board .gap-2 {\n  gap: 0.5rem;\n}\n.case-board .gap-2\\.5 {\n  gap: 0.625rem;\n}\n.case-board .gap-3 {\n  gap: 0.75rem;\n}\n.case-board .gap-4 {\n  gap: 1rem;\n}\n.case-board :is(.space-y-1\\.5 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(0.375rem * var(--tw-space-y-reverse));\n}\n.case-board :is(.space-y-4 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(1rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(1rem * var(--tw-space-y-reverse));\n}\n.case-board :is(.space-y-5 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(1.25rem * var(--tw-space-y-reverse));\n}\n.case-board .overflow-auto {\n  overflow: auto;\n}\n.case-board .overflow-hidden {\n  overflow: hidden;\n}\n.case-board .overflow-x-auto {\n  overflow-x: auto;\n}\n.case-board .overflow-y-auto {\n  overflow-y: auto;\n}\n.case-board .truncate {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.case-board .rounded {\n  border-radius: 0.25rem;\n}\n.case-board .rounded-full {\n  border-radius: 9999px;\n}\n.case-board .rounded-md {\n  border-radius: 0.375rem;\n}\n.case-board .rounded-sm {\n  border-radius: 0.125rem;\n}\n.case-board .\\!border-0 {\n  border-width: 0px !important;\n}\n.case-board .border {\n  border-width: 1px;\n}\n.case-board .border-2 {\n  border-width: 2px;\n}\n.case-board .border-b {\n  border-bottom-width: 1px;\n}\n.case-board .border-l {\n  border-left-width: 1px;\n}\n.case-board .border-l-2 {\n  border-left-width: 2px;\n}\n.case-board .border-t {\n  border-top-width: 1px;\n}\n.case-board .border-dashed {\n  border-style: dashed;\n}\n.case-board .border-amber-700\\/20 {\n  border-color: rgb(180 83 9 / 0.2);\n}\n.case-board .bg-amber-50 {\n  --tw-bg-opacity: 1;\n  background-color: rgb(255 251 235 / var(--tw-bg-opacity, 1));\n}\n.case-board .bg-amber-50\\/70 {\n  background-color: rgb(255 251 235 / 0.7);\n}\n.case-board .bg-black\\/15 {\n  background-color: rgb(0 0 0 / 0.15);\n}\n.case-board .p-1 {\n  padding: 0.25rem;\n}\n.case-board .p-4 {\n  padding: 1rem;\n}\n.case-board .p-6 {\n  padding: 1.5rem;\n}\n.case-board .px-1 {\n  padding-left: 0.25rem;\n  padding-right: 0.25rem;\n}\n.case-board .px-1\\.5 {\n  padding-left: 0.375rem;\n  padding-right: 0.375rem;\n}\n.case-board .px-2 {\n  padding-left: 0.5rem;\n  padding-right: 0.5rem;\n}\n.case-board .px-2\\.5 {\n  padding-left: 0.625rem;\n  padding-right: 0.625rem;\n}\n.case-board .px-3 {\n  padding-left: 0.75rem;\n  padding-right: 0.75rem;\n}\n.case-board .px-4 {\n  padding-left: 1rem;\n  padding-right: 1rem;\n}\n.case-board .px-5 {\n  padding-left: 1.25rem;\n  padding-right: 1.25rem;\n}\n.case-board .px-6 {\n  padding-left: 1.5rem;\n  padding-right: 1.5rem;\n}\n.case-board .px-8 {\n  padding-left: 2rem;\n  padding-right: 2rem;\n}\n.case-board .py-0\\.5 {\n  padding-top: 0.125rem;\n  padding-bottom: 0.125rem;\n}\n.case-board .py-1 {\n  padding-top: 0.25rem;\n  padding-bottom: 0.25rem;\n}\n.case-board .py-1\\.5 {\n  padding-top: 0.375rem;\n  padding-bottom: 0.375rem;\n}\n.case-board .py-2 {\n  padding-top: 0.5rem;\n  padding-bottom: 0.5rem;\n}\n.case-board .py-2\\.5 {\n  padding-top: 0.625rem;\n  padding-bottom: 0.625rem;\n}\n.case-board .py-3 {\n  padding-top: 0.75rem;\n  padding-bottom: 0.75rem;\n}\n.case-board .py-4 {\n  padding-top: 1rem;\n  padding-bottom: 1rem;\n}\n.case-board .py-7 {\n  padding-top: 1.75rem;\n  padding-bottom: 1.75rem;\n}\n.case-board .py-8 {\n  padding-top: 2rem;\n  padding-bottom: 2rem;\n}\n.case-board .pb-1 {\n  padding-bottom: 0.25rem;\n}\n.case-board .pr-4 {\n  padding-right: 1rem;\n}\n.case-board .pt-1 {\n  padding-top: 0.25rem;\n}\n.case-board .pt-3 {\n  padding-top: 0.75rem;\n}\n.case-board .pt-5 {\n  padding-top: 1.25rem;\n}\n.case-board .text-left {\n  text-align: left;\n}\n.case-board .text-center {\n  text-align: center;\n}\n.case-board .text-right {\n  text-align: right;\n}\n.case-board .align-top {\n  vertical-align: top;\n}\n.case-board .font-mono {\n  font-family:\n    ui-monospace,\n    SFMono-Regular,\n    Menlo,\n    Monaco,\n    Consolas,\n    \"Liberation Mono\",\n    \"Courier New\",\n    monospace;\n}\n.case-board .text-\\[10px\\] {\n  font-size: 10px;\n}\n.case-board .text-\\[11px\\] {\n  font-size: 11px;\n}\n.case-board .text-\\[9px\\] {\n  font-size: 9px;\n}\n.case-board .text-sm {\n  font-size: 0.875rem;\n  line-height: 1.25rem;\n}\n.case-board .text-xs {\n  font-size: 0.75rem;\n  line-height: 1rem;\n}\n.case-board .font-medium {\n  font-weight: 500;\n}\n.case-board .font-semibold {\n  font-weight: 600;\n}\n.case-board .tabular-nums {\n  --tw-numeric-spacing: tabular-nums;\n  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);\n}\n.case-board .leading-4 {\n  line-height: 1rem;\n}\n.case-board .leading-5 {\n  line-height: 1.25rem;\n}\n.case-board .text-amber-800 {\n  --tw-text-opacity: 1;\n  color: rgb(146 64 14 / var(--tw-text-opacity, 1));\n}\n.case-board .text-amber-900 {\n  --tw-text-opacity: 1;\n  color: rgb(120 53 15 / var(--tw-text-opacity, 1));\n}\n.case-board .shadow-2xl {\n  --tw-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);\n  --tw-shadow-colored: 0 25px 50px -12px var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .shadow-lg {\n  --tw-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);\n  --tw-shadow-colored: 0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .shadow-sm {\n  --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);\n  --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .outline-none {\n  outline: 2px solid transparent;\n  outline-offset: 2px;\n}\n.case-board .outline {\n  outline-style: solid;\n}\n.case-board .ring-2 {\n  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);\n  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow),\n    var(--tw-ring-shadow),\n    var(--tw-shadow, 0 0 #0000);\n}\n.case-board .filter {\n  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);\n}\n.case-board .transition-colors {\n  transition-property:\n    color,\n    background-color,\n    border-color,\n    text-decoration-color,\n    fill,\n    stroke;\n  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);\n  transition-duration: 150ms;\n}\n.case-board .hover\\:underline:hover {\n  text-decoration-line: underline;\n}\n.case-board .focus\\:ring-2:focus {\n  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);\n  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow),\n    var(--tw-ring-shadow),\n    var(--tw-shadow, 0 0 #0000);\n}\n.case-board .disabled\\:opacity-50:disabled {\n  opacity: 0.5;\n}\n.case-board .disabled\\:opacity-60:disabled {\n  opacity: 0.6;\n}\n@media (min-width: 640px) {\n  .case-board .sm\\:h-14 {\n    height: 3.5rem;\n  }\n  .case-board .sm\\:w-auto {\n    width: auto;\n  }\n  .case-board .sm\\:flex-nowrap {\n    flex-wrap: nowrap;\n  }\n  .case-board .sm\\:gap-3 {\n    gap: 0.75rem;\n  }\n  .case-board .sm\\:px-4 {\n    padding-left: 1rem;\n    padding-right: 1rem;\n  }\n  .case-board .sm\\:py-0 {\n    padding-top: 0px;\n    padding-bottom: 0px;\n  }\n}\n@media (min-width: 1024px) {\n  .case-board .lg\\:mb-2 {\n    margin-bottom: 0.5rem;\n  }\n  .case-board .lg\\:block {\n    display: block;\n  }\n  .case-board .lg\\:w-full {\n    width: 100%;\n  }\n  .case-board .lg\\:min-w-0 {\n    min-width: 0px;\n  }\n  .case-board .lg\\:grid-cols-\\[220px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 220px minmax(0, 1fr);\n  }\n  .case-board .lg\\:grid-rows-1 {\n    grid-template-rows: repeat(1, minmax(0, 1fr));\n  }\n  .case-board :is(.lg\\:space-y-1 > :not([hidden]) ~ :not([hidden])) {\n    --tw-space-y-reverse: 0;\n    margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));\n    margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));\n  }\n  .case-board .lg\\:overflow-y-auto {\n    overflow-y: auto;\n  }\n  .case-board .lg\\:border-b-0 {\n    border-bottom-width: 0px;\n  }\n  .case-board .lg\\:border-r {\n    border-right-width: 1px;\n  }\n  .case-board .lg\\:py-3 {\n    padding-top: 0.75rem;\n    padding-bottom: 0.75rem;\n  }\n}\n@media (min-width: 1280px) {\n  .case-board .xl\\:static {\n    position: static;\n  }\n  .case-board .xl\\:z-auto {\n    z-index: auto;\n  }\n  .case-board .xl\\:flex {\n    display: flex;\n  }\n  .case-board .xl\\:hidden {\n    display: none;\n  }\n  .case-board .xl\\:w-auto {\n    width: auto;\n  }\n  .case-board .xl\\:grid-cols-\\[220px_minmax\\(0\\,1fr\\)_310px\\] {\n    grid-template-columns: 220px minmax(0, 1fr) 310px;\n  }\n  .case-board .xl\\:shadow-none {\n    --tw-shadow: 0 0 #0000;\n    --tw-shadow-colored: 0 0 #0000;\n    box-shadow:\n      var(--tw-ring-offset-shadow, 0 0 #0000),\n      var(--tw-ring-shadow, 0 0 #0000),\n      var(--tw-shadow);\n  }\n}\n\n/* plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet.css */\n.leaflet-pane,\n.leaflet-tile,\n.leaflet-marker-icon,\n.leaflet-marker-shadow,\n.leaflet-tile-container,\n.leaflet-pane > svg,\n.leaflet-pane > canvas,\n.leaflet-zoom-box,\n.leaflet-image-layer,\n.leaflet-layer {\n  position: absolute;\n  left: 0;\n  top: 0;\n}\n.leaflet-container {\n  overflow: hidden;\n}\n.leaflet-tile,\n.leaflet-marker-icon,\n.leaflet-marker-shadow {\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  -webkit-user-drag: none;\n}\n.leaflet-tile::selection {\n  background: transparent;\n}\n.leaflet-safari .leaflet-tile {\n  image-rendering: -webkit-optimize-contrast;\n}\n.leaflet-safari .leaflet-tile-container {\n  width: 1600px;\n  height: 1600px;\n  -webkit-transform-origin: 0 0;\n}\n.leaflet-marker-icon,\n.leaflet-marker-shadow {\n  display: block;\n}\n.leaflet-container .leaflet-overlay-pane svg {\n  max-width: none !important;\n  max-height: none !important;\n}\n.leaflet-container .leaflet-marker-pane img,\n.leaflet-container .leaflet-shadow-pane img,\n.leaflet-container .leaflet-tile-pane img,\n.leaflet-container img.leaflet-image-layer,\n.leaflet-container .leaflet-tile {\n  max-width: none !important;\n  max-height: none !important;\n  width: auto;\n  padding: 0;\n}\n.leaflet-container img.leaflet-tile {\n  mix-blend-mode: plus-lighter;\n}\n.leaflet-container.leaflet-touch-zoom {\n  -ms-touch-action: pan-x pan-y;\n  touch-action: pan-x pan-y;\n}\n.leaflet-container.leaflet-touch-drag {\n  -ms-touch-action: pinch-zoom;\n  touch-action: none;\n  touch-action: pinch-zoom;\n}\n.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {\n  -ms-touch-action: none;\n  touch-action: none;\n}\n.leaflet-container {\n  -webkit-tap-highlight-color: transparent;\n}\n.leaflet-container a {\n  -webkit-tap-highlight-color: rgba(51, 181, 229, 0.4);\n}\n.leaflet-tile {\n  filter: inherit;\n  visibility: hidden;\n}\n.leaflet-tile-loaded {\n  visibility: inherit;\n}\n.leaflet-zoom-box {\n  width: 0;\n  height: 0;\n  -moz-box-sizing: border-box;\n  box-sizing: border-box;\n  z-index: 800;\n}\n.leaflet-overlay-pane svg {\n  -moz-user-select: none;\n}\n.leaflet-pane {\n  z-index: 400;\n}\n.leaflet-tile-pane {\n  z-index: 200;\n}\n.leaflet-overlay-pane {\n  z-index: 400;\n}\n.leaflet-shadow-pane {\n  z-index: 500;\n}\n.leaflet-marker-pane {\n  z-index: 600;\n}\n.leaflet-tooltip-pane {\n  z-index: 650;\n}\n.leaflet-popup-pane {\n  z-index: 700;\n}\n.leaflet-map-pane canvas {\n  z-index: 100;\n}\n.leaflet-map-pane svg {\n  z-index: 200;\n}\n.leaflet-vml-shape {\n  width: 1px;\n  height: 1px;\n}\n.lvml {\n  behavior: url(#default#VML);\n  display: inline-block;\n  position: absolute;\n}\n.leaflet-control {\n  position: relative;\n  z-index: 800;\n  pointer-events: visiblePainted;\n  pointer-events: auto;\n}\n.leaflet-top,\n.leaflet-bottom {\n  position: absolute;\n  z-index: 1000;\n  pointer-events: none;\n}\n.leaflet-top {\n  top: 0;\n}\n.leaflet-right {\n  right: 0;\n}\n.leaflet-bottom {\n  bottom: 0;\n}\n.leaflet-left {\n  left: 0;\n}\n.leaflet-control {\n  float: left;\n  clear: both;\n}\n.leaflet-right .leaflet-control {\n  float: right;\n}\n.leaflet-top .leaflet-control {\n  margin-top: 10px;\n}\n.leaflet-bottom .leaflet-control {\n  margin-bottom: 10px;\n}\n.leaflet-left .leaflet-control {\n  margin-left: 10px;\n}\n.leaflet-right .leaflet-control {\n  margin-right: 10px;\n}\n.leaflet-fade-anim .leaflet-popup {\n  opacity: 0;\n  -webkit-transition: opacity 0.2s linear;\n  -moz-transition: opacity 0.2s linear;\n  transition: opacity 0.2s linear;\n}\n.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {\n  opacity: 1;\n}\n.leaflet-zoom-animated {\n  -webkit-transform-origin: 0 0;\n  -ms-transform-origin: 0 0;\n  transform-origin: 0 0;\n}\nsvg.leaflet-zoom-animated {\n  will-change: transform;\n}\n.leaflet-zoom-anim .leaflet-zoom-animated {\n  -webkit-transition: -webkit-transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n  -moz-transition: -moz-transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n}\n.leaflet-zoom-anim .leaflet-tile,\n.leaflet-pan-anim .leaflet-tile {\n  -webkit-transition: none;\n  -moz-transition: none;\n  transition: none;\n}\n.leaflet-zoom-anim .leaflet-zoom-hide {\n  visibility: hidden;\n}\n.leaflet-interactive {\n  cursor: pointer;\n}\n.leaflet-grab {\n  cursor: -webkit-grab;\n  cursor: -moz-grab;\n  cursor: grab;\n}\n.leaflet-crosshair,\n.leaflet-crosshair .leaflet-interactive {\n  cursor: crosshair;\n}\n.leaflet-popup-pane,\n.leaflet-control {\n  cursor: auto;\n}\n.leaflet-dragging .leaflet-grab,\n.leaflet-dragging .leaflet-grab .leaflet-interactive,\n.leaflet-dragging .leaflet-marker-draggable {\n  cursor: move;\n  cursor: -webkit-grabbing;\n  cursor: -moz-grabbing;\n  cursor: grabbing;\n}\n.leaflet-marker-icon,\n.leaflet-marker-shadow,\n.leaflet-image-layer,\n.leaflet-pane > svg path,\n.leaflet-tile-container {\n  pointer-events: none;\n}\n.leaflet-marker-icon.leaflet-interactive,\n.leaflet-image-layer.leaflet-interactive,\n.leaflet-pane > svg path.leaflet-interactive,\nsvg.leaflet-image-layer.leaflet-interactive path {\n  pointer-events: visiblePainted;\n  pointer-events: auto;\n}\n.leaflet-container {\n  background: #ddd;\n  outline-offset: 1px;\n}\n.leaflet-container a {\n  color: #0078A8;\n}\n.leaflet-zoom-box {\n  border: 2px dotted #38f;\n  background: rgba(255, 255, 255, 0.5);\n}\n.leaflet-container {\n  font-family:\n    \"Helvetica Neue\",\n    Arial,\n    Helvetica,\n    sans-serif;\n  font-size: 12px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n}\n.leaflet-bar {\n  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);\n  border-radius: 4px;\n}\n.leaflet-bar a {\n  background-color: #fff;\n  border-bottom: 1px solid #ccc;\n  width: 26px;\n  height: 26px;\n  line-height: 26px;\n  display: block;\n  text-align: center;\n  text-decoration: none;\n  color: black;\n}\n.leaflet-bar a,\n.leaflet-control-layers-toggle {\n  background-position: 50% 50%;\n  background-repeat: no-repeat;\n  display: block;\n}\n.leaflet-bar a:hover,\n.leaflet-bar a:focus {\n  background-color: #f4f4f4;\n}\n.leaflet-bar a:first-child {\n  border-top-left-radius: 4px;\n  border-top-right-radius: 4px;\n}\n.leaflet-bar a:last-child {\n  border-bottom-left-radius: 4px;\n  border-bottom-right-radius: 4px;\n  border-bottom: none;\n}\n.leaflet-bar a.leaflet-disabled {\n  cursor: default;\n  background-color: #f4f4f4;\n  color: #bbb;\n}\n.leaflet-touch .leaflet-bar a {\n  width: 30px;\n  height: 30px;\n  line-height: 30px;\n}\n.leaflet-touch .leaflet-bar a:first-child {\n  border-top-left-radius: 2px;\n  border-top-right-radius: 2px;\n}\n.leaflet-touch .leaflet-bar a:last-child {\n  border-bottom-left-radius: 2px;\n  border-bottom-right-radius: 2px;\n}\n.leaflet-control-zoom-in,\n.leaflet-control-zoom-out {\n  font:\n    bold 18px \"Lucida Console\",\n    Monaco,\n    monospace;\n  text-indent: 1px;\n}\n.leaflet-touch .leaflet-control-zoom-in,\n.leaflet-touch .leaflet-control-zoom-out {\n  font-size: 22px;\n}\n.leaflet-control-layers {\n  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);\n  background: #fff;\n  border-radius: 5px;\n}\n.leaflet-control-layers-toggle {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAaCAQAAAADQ4RFAAACf0lEQVR4AY1UM3gkARTePdvdoTxXKc+qTl3aU5U6b2Kbkz3Gtq3Zw6ziLGNPzrYx7946Tr6/ee/XeCQ4D3ykPtL5tHno4n0d/h3+xfuWHGLX81cn7r0iTNzjr7LrlxCqPtkbTQEHeqOrTy4Yyt3VCi/IOB0v7rVC7q45Q3Gr5K6jt+3Gl5nCoDD4MtO+j96Wu8atmhGqcNGHObuf8OM/x3AMx38+4Z2sPqzCxRFK2aF2e5Jol56XTLyggAMTL56XOMoS1W4pOyjUcGGQdZxU6qRh7B9Zp+PfpOFlqt0zyDZckPi1ttmIp03jX8gyJ8a/PG2yutpS/Vol7peZIbZcKBAEEheEIAgFbDkz5H6Zrkm2hVWGiXKiF4Ycw0RWKdtC16Q7qe3X4iOMxruonzegJzWaXFrU9utOSsLUmrc0YjeWYjCW4PDMADElpJSSQ0vQvA1Tm6/JlKnqFs1EGyZiFCqnRZTEJJJiKRYzVYzJck2Rm6P4iH+cmSY0YzimYa8l0EtTODFWhcMIMVqdsI2uiTvKmTisIDHJ3od5GILVhBCarCfVRmo4uTjkhrhzkiBV7SsaqS+TzrzM1qpGGUFt28pIySQHR6h7F6KSwGWm97ay+Z+ZqMcEjEWebE7wxCSQwpkhJqoZA5ivCdZDjJepuJ9IQjGGUmuXJdBFUygxVqVsxFsLMbDe8ZbDYVCGKxs+W080max1hFCarCfV+C1KATwcnvE9gRRuMP2prdbWGowm1KB1y+zwMMENkM755cJ2yPDtqhTI6ED1M/82yIDtC/4j4BijjeObflpO9I9MwXTCsSX8jWAFeHr05WoLTJ5G8IQVS/7vwR6ohirYM7f6HzYpogfS3R2OAAAAAElFTkSuQmCC);\n  width: 36px;\n  height: 36px;\n}\n.leaflet-retina .leaflet-control-layers-toggle {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADQAAAA0CAQAAABvcdNgAAAEsklEQVR4AWL4TydIhpZK1kpWOlg0w3ZXP6D2soBtG42jeI6ZmQTHzAxiTbSJsYLjO9HhP+WOmcuhciVnmHVQcJnp7DFvScowZorad/+V/fVzMdMT2g9Cv9guXGv/7pYOrXh2U+RRR3dSd9JRx6bIFc/ekqHI29JC6pJ5ZEh1yWkhkbcFeSjxgx3L2m1cb1C7bceyxA+CNjT/Ifff+/kDk2u/w/33/IeCMOSaWZ4glosqT3DNnNZQ7Cs58/3Ce5HL78iZH/vKVIaYlqzfdLu8Vi7dnvUbEza5Idt36tquZFldl6N5Z/POLof0XLK61mZCmJSWjVF9tEjUluu74IUXvgttuVIHE7YxSkaYhJZam7yiM9Pv82JYfl9nptxZaxMJE4YSPty+vF0+Y2up9d3wwijfjZbabqm/3bZ9ecKHsiGmRflnn1MW4pjHf9oLufyn2z3y1D6n8g8TZhxyzipLNPnAUpsOiuWimg52psrTZYnOWYNDTMuWBWa0tJb4rgq1UvmutpaYEbZlwU3CLJm/ayYjHW5/h7xWLn9Hh1vepDkyf7dE7MtT5LR4e7yYpHrkhOUpEfssBLq2pPhAqoSWKUkk7EDqkmK6RrCEzqDjhNDWNE+XSMvkJRDWlZTmCW0l0PHQGRZY5t1L83kT0Y3l2SItk5JAWHl2dCOBm+fPu3fo5/3v61RMCO9Jx2EEYYhb0rmNQMX/vm7gqOEJLcXTGw3CAuRNeyaPWwjR8PRqKQ1PDA/dpv+on9Shox52WFnx0KY8onHayrJzm87i5h9xGw/tfkev0jGsQizqezUKjk12hBMKJ4kbCqGPVNXudyyrShovGw5CgxsRICxF6aRmSjlBnHRzg7Gx8fKqEubI2rahQYdR1YgDIRQO7JvQyD52hoIQx0mxa0ODtW2Iozn1le2iIRdzwWewedyZzewidueOGqlsn1MvcnQpuVwLGG3/IR1hIKxCjelIDZ8ldqWz25jWAsnldEnK0Zxro19TGVb2ffIZEsIO89EIEDvKMPrzmBOQcKQ+rroye6NgRRxqR4U8EAkz0CL6uSGOm6KQCdWjvjRiSP1BPalCRS5iQYiEIvxuBMJEWgzSoHADcVMuN7IuqqTeyUPq22qFimFtxDyBBJEwNyt6TM88blFHao/6tWWhuuOM4SAK4EI4QmFHA+SEyWlp4EQoJ13cYGzMu7yszEIBOm2rVmHUNqwAIQabISNMRstmdhNWcFLsSm+0tjJH1MdRxO5Nx0WDMhCtgD6OKgZeljJqJKc9po8juskR9XN0Y1lZ3mWjLR9JCO1jRDMd0fpYC2VnvjBSEFg7wBENc0R9HFlb0xvF1+TBEpF68d+DHR6IOWVv2BECtxo46hOFUBd/APU57WIoEwJhIi2CdpyZX0m93BZicktMj1AS9dClteUFAUNUIEygRZCtik5zSxI9MubTBH1GOiHsiLJ3OCoSZkILa9PxiN0EbvhsAo8tdAf9Seepd36lGWHmtNANTv5Jd0z4QYyeo/UEJqxKRpg5LZx6btLPsOaEmdMyxYdlc8LMaJnikDlhclqmPiQnTEpLUIZEwkRagjYkEibQErwhkTAKCLQEbUgkzJQWc/0PstHHcfEdQ+UAAAAASUVORK5CYII=);\n  background-size: 26px 26px;\n}\n.leaflet-touch .leaflet-control-layers-toggle {\n  width: 44px;\n  height: 44px;\n}\n.leaflet-control-layers .leaflet-control-layers-list,\n.leaflet-control-layers-expanded .leaflet-control-layers-toggle {\n  display: none;\n}\n.leaflet-control-layers-expanded .leaflet-control-layers-list {\n  display: block;\n  position: relative;\n}\n.leaflet-control-layers-expanded {\n  padding: 6px 10px 6px 6px;\n  color: #333;\n  background: #fff;\n}\n.leaflet-control-layers-scrollbar {\n  overflow-y: scroll;\n  overflow-x: hidden;\n  padding-right: 5px;\n}\n.leaflet-control-layers-selector {\n  margin-top: 2px;\n  position: relative;\n  top: 1px;\n}\n.leaflet-control-layers label {\n  display: block;\n  font-size: 13px;\n  font-size: 1.08333em;\n}\n.leaflet-control-layers-separator {\n  height: 0;\n  border-top: 1px solid #ddd;\n  margin: 5px -10px 5px -6px;\n}\n.leaflet-default-icon-path {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAApCAYAAADAk4LOAAAFgUlEQVR4Aa1XA5BjWRTN2oW17d3YaZtr2962HUzbDNpjszW24mRt28p47v7zq/bXZtrp/lWnXr337j3nPCe85NcypgSFdugCpW5YoDAMRaIMqRi6aKq5E3YqDQO3qAwjVWrD8Ncq/RBpykd8oZUb/kaJutow8r1aP9II0WmLKLIsJyv1w/kqw9Ch2MYdB++12Onxee/QMwvf4/Dk/Lfp/i4nxTXtOoQ4pW5Aj7wpici1A9erdAN2OH64x8OSP9j3Ft3b7aWkTg/Fm91siTra0f9on5sQr9INejH6CUUUpavjFNq1B+Oadhxmnfa8RfEmN8VNAsQhPqF55xHkMzz3jSmChWU6f7/XZKNH+9+hBLOHYozuKQPxyMPUKkrX/K0uWnfFaJGS1QPRtZsOPtr3NsW0uyh6NNCOkU3Yz+bXbT3I8G3xE5EXLXtCXbbqwCO9zPQYPRTZ5vIDXD7U+w7rFDEoUUf7ibHIR4y6bLVPXrz8JVZEql13trxwue/uDivd3fkWRbS6/IA2bID4uk0UpF1N8qLlbBlXs4Ee7HLTfV1j54APvODnSfOWBqtKVvjgLKzF5YdEk5ewRkGlK0i33Eofffc7HT56jD7/6U+qH3Cx7SBLNntH5YIPvODnyfIXZYRVDPqgHtLs5ABHD3YzLuespb7t79FY34DjMwrVrcTuwlT55YMPvOBnRrJ4VXTdNnYug5ucHLBjEpt30701A3Ts+HEa73u6dT3FNWwflY86eMHPk+Yu+i6pzUpRrW7SNDg5JHR4KapmM5Wv2E8Tfcb1HoqqHMHU+uWDD7zg54mz5/2BSnizi9T1Dg4QQXLToGNCkb6tb1NU+QAlGr1++eADrzhn/u8Q2YZhQVlZ5+CAOtqfbhmaUCS1ezNFVm2imDbPmPng5wmz+gwh+oHDce0eUtQ6OGDIyR0uUhUsoO3vfDmmgOezH0mZN59x7MBi++WDL1g/eEiU3avlidO671bkLfwbw5XV2P8Pzo0ydy4t2/0eu33xYSOMOD8hTf4CrBtGMSoXfPLchX+J0ruSePw3LZeK0juPJbYzrhkH0io7B3k164hiGvawhOKMLkrQLyVpZg8rHFW7E2uHOL888IBPlNZ1FPzstSJM694fWr6RwpvcJK60+0HCILTBzZLFNdtAzJaohze60T8qBzyh5ZuOg5e7uwQppofEmf2++DYvmySqGBuKaicF1blQjhuHdvCIMvp8whTTfZzI7RldpwtSzL+F1+wkdZ2TBOW2gIF88PBTzD/gpeREAMEbxnJcaJHNHrpzji0gQCS6hdkEeYt9DF/2qPcEC8RM28Hwmr3sdNyht00byAut2k3gufWNtgtOEOFGUwcXWNDbdNbpgBGxEvKkOQsxivJx33iow0Vw5S6SVTrpVq11ysA2Rp7gTfPfktc6zhtXBBC+adRLshf6sG2RfHPZ5EAc4sVZ83yCN00Fk/4kggu40ZTvIEm5g24qtU4KjBrx/BTTH8ifVASAG7gKrnWxJDcU7x8X6Ecczhm3o6YicvsLXWfh3Ch1W0k8x0nXF+0fFxgt4phz8QvypiwCCFKMqXCnqXExjq10beH+UUA7+nG6mdG/Pu0f3LgFcGrl2s0kNNjpmoJ9o4B29CMO8dMT4Q5ox8uitF6fqsrJOr8qnwNbRzv6hSnG5wP+64C7h9lp30hKNtKdWjtdkbuPA19nJ7Tz3zR/ibgARbhb4AlhavcBebmTHcFl2fvYEnW0ox9xMxKBS8btJ+KiEbq9zA4RthQXDhPa0T9TEe69gWupwc6uBUphquXgf+/FrIjweHQS4/pduMe5ERUMHUd9xv8ZR98CxkS4F2n3EUrUZ10EYNw7BWm9x1GiPssi3GgiGRDKWRYZfXlON+dfNbM+GgIwYdwAAAAASUVORK5CYII=);\n}\n.leaflet-container .leaflet-control-attribution {\n  background: #fff;\n  background: rgba(255, 255, 255, 0.8);\n  margin: 0;\n}\n.leaflet-control-attribution,\n.leaflet-control-scale-line {\n  padding: 0 5px;\n  color: #333;\n  line-height: 1.4;\n}\n.leaflet-control-attribution a {\n  text-decoration: none;\n}\n.leaflet-control-attribution a:hover,\n.leaflet-control-attribution a:focus {\n  text-decoration: underline;\n}\n.leaflet-attribution-flag {\n  display: inline !important;\n  vertical-align: baseline !important;\n  width: 1em;\n  height: 0.6669em;\n}\n.leaflet-left .leaflet-control-scale {\n  margin-left: 5px;\n}\n.leaflet-bottom .leaflet-control-scale {\n  margin-bottom: 5px;\n}\n.leaflet-control-scale-line {\n  border: 2px solid #777;\n  border-top: none;\n  line-height: 1.1;\n  padding: 2px 5px 1px;\n  white-space: nowrap;\n  -moz-box-sizing: border-box;\n  box-sizing: border-box;\n  background: rgba(255, 255, 255, 0.8);\n  text-shadow: 1px 1px #fff;\n}\n.leaflet-control-scale-line:not(:first-child) {\n  border-top: 2px solid #777;\n  border-bottom: none;\n  margin-top: -2px;\n}\n.leaflet-control-scale-line:not(:first-child):not(:last-child) {\n  border-bottom: 2px solid #777;\n}\n.leaflet-touch .leaflet-control-attribution,\n.leaflet-touch .leaflet-control-layers,\n.leaflet-touch .leaflet-bar {\n  box-shadow: none;\n}\n.leaflet-touch .leaflet-control-layers,\n.leaflet-touch .leaflet-bar {\n  border: 2px solid rgba(0, 0, 0, 0.2);\n  background-clip: padding-box;\n}\n.leaflet-popup {\n  position: absolute;\n  text-align: center;\n  margin-bottom: 20px;\n}\n.leaflet-popup-content-wrapper {\n  padding: 1px;\n  text-align: left;\n  border-radius: 12px;\n}\n.leaflet-popup-content {\n  margin: 13px 24px 13px 20px;\n  line-height: 1.3;\n  font-size: 13px;\n  font-size: 1.08333em;\n  min-height: 1px;\n}\n.leaflet-popup-content p {\n  margin: 17px 0;\n  margin: 1.3em 0;\n}\n.leaflet-popup-tip-container {\n  width: 40px;\n  height: 20px;\n  position: absolute;\n  left: 50%;\n  margin-top: -1px;\n  margin-left: -20px;\n  overflow: hidden;\n  pointer-events: none;\n}\n.leaflet-popup-tip {\n  width: 17px;\n  height: 17px;\n  padding: 1px;\n  margin: -10px auto 0;\n  pointer-events: auto;\n  -webkit-transform: rotate(45deg);\n  -moz-transform: rotate(45deg);\n  -ms-transform: rotate(45deg);\n  transform: rotate(45deg);\n}\n.leaflet-popup-content-wrapper,\n.leaflet-popup-tip {\n  background: white;\n  color: #333;\n  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);\n}\n.leaflet-container a.leaflet-popup-close-button {\n  position: absolute;\n  top: 0;\n  right: 0;\n  border: none;\n  text-align: center;\n  width: 24px;\n  height: 24px;\n  font:\n    16px/24px Tahoma,\n    Verdana,\n    sans-serif;\n  color: #757575;\n  text-decoration: none;\n  background: transparent;\n}\n.leaflet-container a.leaflet-popup-close-button:hover,\n.leaflet-container a.leaflet-popup-close-button:focus {\n  color: #585858;\n}\n.leaflet-popup-scrolled {\n  overflow: auto;\n}\n.leaflet-oldie .leaflet-popup-content-wrapper {\n  -ms-zoom: 1;\n}\n.leaflet-oldie .leaflet-popup-tip {\n  width: 24px;\n  margin: 0 auto;\n  -ms-filter: \"progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678)\";\n  filter: progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678);\n}\n.leaflet-oldie .leaflet-control-zoom,\n.leaflet-oldie .leaflet-control-layers,\n.leaflet-oldie .leaflet-popup-content-wrapper,\n.leaflet-oldie .leaflet-popup-tip {\n  border: 1px solid #999;\n}\n.leaflet-div-icon {\n  background: #fff;\n  border: 1px solid #666;\n}\n.leaflet-tooltip {\n  position: absolute;\n  padding: 6px;\n  background-color: #fff;\n  border: 1px solid #fff;\n  border-radius: 3px;\n  color: #222;\n  white-space: nowrap;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  -ms-user-select: none;\n  user-select: none;\n  pointer-events: none;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);\n}\n.leaflet-tooltip.leaflet-interactive {\n  cursor: pointer;\n  pointer-events: auto;\n}\n.leaflet-tooltip-top:before,\n.leaflet-tooltip-bottom:before,\n.leaflet-tooltip-left:before,\n.leaflet-tooltip-right:before {\n  position: absolute;\n  pointer-events: none;\n  border: 6px solid transparent;\n  background: transparent;\n  content: \"\";\n}\n.leaflet-tooltip-bottom {\n  margin-top: 6px;\n}\n.leaflet-tooltip-top {\n  margin-top: -6px;\n}\n.leaflet-tooltip-bottom:before,\n.leaflet-tooltip-top:before {\n  left: 50%;\n  margin-left: -6px;\n}\n.leaflet-tooltip-top:before {\n  bottom: 0;\n  margin-bottom: -12px;\n  border-top-color: #fff;\n}\n.leaflet-tooltip-bottom:before {\n  top: 0;\n  margin-top: -12px;\n  margin-left: -6px;\n  border-bottom-color: #fff;\n}\n.leaflet-tooltip-left {\n  margin-left: -6px;\n}\n.leaflet-tooltip-right {\n  margin-left: 6px;\n}\n.leaflet-tooltip-left:before,\n.leaflet-tooltip-right:before {\n  top: 50%;\n  margin-top: -6px;\n}\n.leaflet-tooltip-left:before {\n  right: 0;\n  margin-right: -12px;\n  border-left-color: #fff;\n}\n.leaflet-tooltip-right:before {\n  left: 0;\n  margin-left: -12px;\n  border-right-color: #fff;\n}\n@media print {\n  .leaflet-control {\n    -webkit-print-color-adjust: exact;\n    print-color-adjust: exact;\n  }\n}\n\n/* plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/MarkerCluster.css */\n.leaflet-cluster-anim .leaflet-marker-icon,\n.leaflet-cluster-anim .leaflet-marker-shadow {\n  -webkit-transition: -webkit-transform 0.3s ease-out, opacity 0.3s ease-in;\n  -moz-transition: -moz-transform 0.3s ease-out, opacity 0.3s ease-in;\n  -o-transition: -o-transform 0.3s ease-out, opacity 0.3s ease-in;\n  transition: transform 0.3s ease-out, opacity 0.3s ease-in;\n}\n.leaflet-cluster-spider-leg {\n  -webkit-transition: -webkit-stroke-dashoffset 0.3s ease-out, -webkit-stroke-opacity 0.3s ease-in;\n  -moz-transition: -moz-stroke-dashoffset 0.3s ease-out, -moz-stroke-opacity 0.3s ease-in;\n  -o-transition: -o-stroke-dashoffset 0.3s ease-out, -o-stroke-opacity 0.3s ease-in;\n  transition: stroke-dashoffset 0.3s ease-out, stroke-opacity 0.3s ease-in;\n}\n\n/* plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/MarkerCluster.Default.css */\n.marker-cluster-small {\n  background-color: rgba(181, 226, 140, 0.6);\n}\n.marker-cluster-small div {\n  background-color: rgba(110, 204, 57, 0.6);\n}\n.marker-cluster-medium {\n  background-color: rgba(241, 211, 87, 0.6);\n}\n.marker-cluster-medium div {\n  background-color: rgba(240, 194, 12, 0.6);\n}\n.marker-cluster-large {\n  background-color: rgba(253, 156, 115, 0.6);\n}\n.marker-cluster-large div {\n  background-color: rgba(241, 128, 23, 0.6);\n}\n.leaflet-oldie .marker-cluster-small {\n  background-color: rgb(181, 226, 140);\n}\n.leaflet-oldie .marker-cluster-small div {\n  background-color: rgb(110, 204, 57);\n}\n.leaflet-oldie .marker-cluster-medium {\n  background-color: rgb(241, 211, 87);\n}\n.leaflet-oldie .marker-cluster-medium div {\n  background-color: rgb(240, 194, 12);\n}\n.leaflet-oldie .marker-cluster-large {\n  background-color: rgb(253, 156, 115);\n}\n.leaflet-oldie .marker-cluster-large div {\n  background-color: rgb(241, 128, 23);\n}\n.marker-cluster {\n  background-clip: padding-box;\n  border-radius: 20px;\n}\n.marker-cluster div {\n  width: 30px;\n  height: 30px;\n  margin-left: 5px;\n  margin-top: 5px;\n  text-align: center;\n  border-radius: 15px;\n  font:\n    12px \"Helvetica Neue\",\n    Arial,\n    Helvetica,\n    sans-serif;\n}\n.marker-cluster span {\n  line-height: 30px;\n}\n";document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};return __plugin;}});
+const __plugin=module.exports.default??module.exports;const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin="@juscite/dsh-viz/client";style.textContent="/* absorb/plugins/dsh-engine/viz/node_modules/@xyflow/react/dist/style.css */\n.react-flow {\n  direction: ltr;\n  --xy-edge-stroke-default: #b1b1b7;\n  --xy-edge-stroke-width-default: 1;\n  --xy-edge-stroke-selected-default: #555;\n  --xy-connectionline-stroke-default: #b1b1b7;\n  --xy-connectionline-stroke-width-default: 1;\n  --xy-attribution-background-color-default: rgba(255, 255, 255, 0.5);\n  --xy-minimap-background-color-default: #fff;\n  --xy-minimap-mask-background-color-default: rgba(240, 240, 240, 0.6);\n  --xy-minimap-mask-stroke-color-default: transparent;\n  --xy-minimap-mask-stroke-width-default: 1;\n  --xy-minimap-node-background-color-default: #e2e2e2;\n  --xy-minimap-node-stroke-color-default: transparent;\n  --xy-minimap-node-stroke-width-default: 2;\n  --xy-background-color-default: transparent;\n  --xy-background-pattern-dots-color-default: #91919a;\n  --xy-background-pattern-lines-color-default: #eee;\n  --xy-background-pattern-cross-color-default: #e2e2e2;\n  background-color: var(--xy-background-color, var(--xy-background-color-default));\n  --xy-node-color-default: inherit;\n  --xy-node-border-default: 1px solid #1a192b;\n  --xy-node-background-color-default: #fff;\n  --xy-node-group-background-color-default: rgba(240, 240, 240, 0.25);\n  --xy-node-boxshadow-hover-default: 0 1px 4px 1px rgba(0, 0, 0, 0.08);\n  --xy-node-boxshadow-selected-default: 0 0 0 0.5px #1a192b;\n  --xy-node-border-radius-default: 3px;\n  --xy-handle-background-color-default: #1a192b;\n  --xy-handle-border-color-default: #fff;\n  --xy-selection-background-color-default: rgba(0, 89, 220, 0.08);\n  --xy-selection-border-default: 1px dotted rgba(0, 89, 220, 0.8);\n  --xy-controls-button-background-color-default: #fefefe;\n  --xy-controls-button-background-color-hover-default: #f4f4f4;\n  --xy-controls-button-color-default: inherit;\n  --xy-controls-button-color-hover-default: inherit;\n  --xy-controls-button-border-color-default: #eee;\n  --xy-controls-box-shadow-default: 0 0 2px 1px rgba(0, 0, 0, 0.08);\n  --xy-edge-label-background-color-default: #ffffff;\n  --xy-edge-label-color-default: inherit;\n  --xy-resize-background-color-default: #3367d9;\n}\n.react-flow.dark {\n  --xy-edge-stroke-default: #3e3e3e;\n  --xy-edge-stroke-width-default: 1;\n  --xy-edge-stroke-selected-default: #727272;\n  --xy-connectionline-stroke-default: #b1b1b7;\n  --xy-connectionline-stroke-width-default: 1;\n  --xy-attribution-background-color-default: rgba(150, 150, 150, 0.25);\n  --xy-minimap-background-color-default: #141414;\n  --xy-minimap-mask-background-color-default: rgba(60, 60, 60, 0.6);\n  --xy-minimap-mask-stroke-color-default: transparent;\n  --xy-minimap-mask-stroke-width-default: 1;\n  --xy-minimap-node-background-color-default: #2b2b2b;\n  --xy-minimap-node-stroke-color-default: transparent;\n  --xy-minimap-node-stroke-width-default: 2;\n  --xy-background-color-default: #141414;\n  --xy-background-pattern-dots-color-default: #555;\n  --xy-background-pattern-lines-color-default: #333;\n  --xy-background-pattern-cross-color-default: #333;\n  --xy-node-color-default: #f8f8f8;\n  --xy-node-border-default: 1px solid #3c3c3c;\n  --xy-node-background-color-default: #1e1e1e;\n  --xy-node-group-background-color-default: rgba(240, 240, 240, 0.25);\n  --xy-node-boxshadow-hover-default: 0 1px 4px 1px rgba(255, 255, 255, 0.08);\n  --xy-node-boxshadow-selected-default: 0 0 0 0.5px #999;\n  --xy-handle-background-color-default: #bebebe;\n  --xy-handle-border-color-default: #1e1e1e;\n  --xy-selection-background-color-default: rgba(200, 200, 220, 0.08);\n  --xy-selection-border-default: 1px dotted rgba(200, 200, 220, 0.8);\n  --xy-controls-button-background-color-default: #2b2b2b;\n  --xy-controls-button-background-color-hover-default: #3e3e3e;\n  --xy-controls-button-color-default: #f8f8f8;\n  --xy-controls-button-color-hover-default: #fff;\n  --xy-controls-button-border-color-default: #5b5b5b;\n  --xy-controls-box-shadow-default: 0 0 2px 1px rgba(0, 0, 0, 0.08);\n  --xy-edge-label-background-color-default: #141414;\n  --xy-edge-label-color-default: #f8f8f8;\n}\n.react-flow__background {\n  background-color: var(--xy-background-color-props, var(--xy-background-color, var(--xy-background-color-default)));\n  pointer-events: none;\n  z-index: -1;\n}\n.react-flow__container {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  top: 0;\n  left: 0;\n}\n.react-flow__pane {\n  z-index: 1;\n  touch-action: none;\n}\n.react-flow__pane.draggable {\n  cursor: grab;\n}\n.react-flow__pane.dragging {\n  cursor: grabbing;\n}\n.react-flow__pane.selection {\n  cursor: pointer;\n}\n.react-flow__viewport {\n  transform-origin: 0 0;\n  z-index: 2;\n  pointer-events: none;\n}\n.react-flow__renderer {\n  z-index: 4;\n}\n.react-flow__selection {\n  z-index: 6;\n}\n.react-flow__nodesselection-rect:focus,\n.react-flow__nodesselection-rect:focus-visible {\n  outline: none;\n}\n.react-flow__edge-path {\n  stroke: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n  stroke-width: var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default));\n  fill: none;\n}\n.react-flow__connection-path {\n  stroke: var(--xy-connectionline-stroke, var(--xy-connectionline-stroke-default));\n  stroke-width: var(--xy-connectionline-stroke-width, var(--xy-connectionline-stroke-width-default));\n  fill: none;\n}\n.react-flow .react-flow__edges {\n  position: absolute;\n}\n.react-flow .react-flow__edges svg {\n  overflow: visible;\n  position: absolute;\n  pointer-events: none;\n}\n.react-flow__edge {\n  pointer-events: visibleStroke;\n}\n.react-flow__edge.selectable {\n  cursor: pointer;\n}\n.react-flow__edge.animated path {\n  stroke-dasharray: 5;\n  animation: dashdraw 0.5s linear infinite;\n}\n.react-flow__edge.animated path.react-flow__edge-interaction {\n  stroke-dasharray: none;\n  animation: none;\n}\n.react-flow__edge.inactive {\n  pointer-events: none;\n}\n.react-flow__edge.selected,\n.react-flow__edge:focus,\n.react-flow__edge:focus-visible {\n  outline: none;\n}\n.react-flow__edge.selected .react-flow__edge-path,\n.react-flow__edge.selectable:focus .react-flow__edge-path,\n.react-flow__edge.selectable:focus-visible .react-flow__edge-path {\n  stroke: var(--xy-edge-stroke-selected, var(--xy-edge-stroke-selected-default));\n}\n.react-flow__edge-textwrapper {\n  pointer-events: all;\n}\n.react-flow__edge .react-flow__edge-text {\n  pointer-events: none;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__arrowhead polyline {\n  stroke: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n}\n.react-flow__arrowhead polyline.arrowclosed {\n  fill: var(--xy-edge-stroke, var(--xy-edge-stroke-default));\n}\n.react-flow__connection {\n  pointer-events: none;\n}\n.react-flow__connection .animated {\n  stroke-dasharray: 5;\n  animation: dashdraw 0.5s linear infinite;\n}\nsvg.react-flow__connectionline {\n  z-index: 1001;\n  overflow: visible;\n  position: absolute;\n}\n.react-flow__nodes {\n  pointer-events: none;\n  transform-origin: 0 0;\n}\n.react-flow__node {\n  position: absolute;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  pointer-events: all;\n  transform-origin: 0 0;\n  box-sizing: border-box;\n  cursor: default;\n}\n.react-flow__node.selectable {\n  cursor: pointer;\n}\n.react-flow__node.draggable {\n  cursor: grab;\n  pointer-events: all;\n}\n.react-flow__node.draggable.dragging {\n  cursor: grabbing;\n}\n.react-flow__nodesselection {\n  z-index: 3;\n  transform-origin: left top;\n  pointer-events: none;\n}\n.react-flow__nodesselection-rect {\n  position: absolute;\n  pointer-events: all;\n  cursor: grab;\n}\n.react-flow__handle {\n  position: absolute;\n  pointer-events: none;\n  min-width: 5px;\n  min-height: 5px;\n  width: 6px;\n  height: 6px;\n  background-color: var(--xy-handle-background-color, var(--xy-handle-background-color-default));\n  border: 1px solid var(--xy-handle-border-color, var(--xy-handle-border-color-default));\n  border-radius: 100%;\n}\n.react-flow__handle.connectingfrom {\n  pointer-events: all;\n}\n.react-flow__handle.connectionindicator {\n  pointer-events: all;\n  cursor: crosshair;\n}\n.react-flow__handle-bottom {\n  top: auto;\n  left: 50%;\n  bottom: 0;\n  transform: translate(-50%, 50%);\n}\n.react-flow__handle-top {\n  top: 0;\n  left: 50%;\n  transform: translate(-50%, -50%);\n}\n.react-flow__handle-left {\n  top: 50%;\n  left: 0;\n  transform: translate(-50%, -50%);\n}\n.react-flow__handle-right {\n  top: 50%;\n  right: 0;\n  transform: translate(50%, -50%);\n}\n.react-flow__edgeupdater {\n  cursor: move;\n  pointer-events: all;\n}\n.react-flow__pane.selection .react-flow__panel {\n  pointer-events: none;\n}\n.react-flow__panel {\n  position: absolute;\n  z-index: 5;\n  margin: 15px;\n}\n.react-flow__panel.top {\n  top: 0;\n}\n.react-flow__panel.bottom {\n  bottom: 0;\n}\n.react-flow__panel.top.center,\n.react-flow__panel.bottom.center {\n  left: 50%;\n  transform: translateX(-15px) translateX(-50%);\n}\n.react-flow__panel.left {\n  left: 0;\n}\n.react-flow__panel.right {\n  right: 0;\n}\n.react-flow__panel.left.center,\n.react-flow__panel.right.center {\n  top: 50%;\n  transform: translateY(-15px) translateY(-50%);\n}\n.react-flow__attribution {\n  font-size: 10px;\n  background: var(--xy-attribution-background-color, var(--xy-attribution-background-color-default));\n  padding: 2px 3px;\n  margin: 0;\n}\n.react-flow__attribution a {\n  text-decoration: none;\n  color: #999;\n}\n@keyframes dashdraw {\n  from {\n    stroke-dashoffset: 10;\n  }\n}\n.react-flow__edgelabel-renderer {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  pointer-events: none;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  left: 0;\n  top: 0;\n}\n.react-flow__viewport-portal {\n  position: absolute;\n  width: 100%;\n  height: 100%;\n  left: 0;\n  top: 0;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__minimap {\n  background: var( --xy-minimap-background-color-props, var(--xy-minimap-background-color, var(--xy-minimap-background-color-default)) );\n}\n.react-flow__minimap-svg {\n  display: block;\n}\n.react-flow__minimap-mask {\n  fill: var( --xy-minimap-mask-background-color-props, var(--xy-minimap-mask-background-color, var(--xy-minimap-mask-background-color-default)) );\n  stroke: var( --xy-minimap-mask-stroke-color-props, var(--xy-minimap-mask-stroke-color, var(--xy-minimap-mask-stroke-color-default)) );\n  stroke-width: var( --xy-minimap-mask-stroke-width-props, var(--xy-minimap-mask-stroke-width, var(--xy-minimap-mask-stroke-width-default)) );\n}\n.react-flow__minimap-node {\n  fill: var( --xy-minimap-node-background-color-props, var(--xy-minimap-node-background-color, var(--xy-minimap-node-background-color-default)) );\n  stroke: var( --xy-minimap-node-stroke-color-props, var(--xy-minimap-node-stroke-color, var(--xy-minimap-node-stroke-color-default)) );\n  stroke-width: var( --xy-minimap-node-stroke-width-props, var(--xy-minimap-node-stroke-width, var(--xy-minimap-node-stroke-width-default)) );\n}\n.react-flow__background-pattern.dots {\n  fill: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-dots-color-default)) );\n}\n.react-flow__background-pattern.lines {\n  stroke: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-lines-color-default)) );\n}\n.react-flow__background-pattern.cross {\n  stroke: var( --xy-background-pattern-color-props, var(--xy-background-pattern-color, var(--xy-background-pattern-cross-color-default)) );\n}\n.react-flow__controls {\n  display: flex;\n  flex-direction: column;\n  box-shadow: var(--xy-controls-box-shadow, var(--xy-controls-box-shadow-default));\n}\n.react-flow__controls.horizontal {\n  flex-direction: row;\n}\n.react-flow__controls-button {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  height: 26px;\n  width: 26px;\n  padding: 4px;\n  border: none;\n  background: var(--xy-controls-button-background-color, var(--xy-controls-button-background-color-default));\n  border-bottom: 1px solid var( --xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)) );\n  color: var( --xy-controls-button-color-props, var(--xy-controls-button-color, var(--xy-controls-button-color-default)) );\n  cursor: pointer;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n}\n.react-flow__controls-button svg {\n  width: 100%;\n  max-width: 12px;\n  max-height: 12px;\n  fill: currentColor;\n}\n.react-flow__edge.updating .react-flow__edge-path {\n  stroke: #777;\n}\n.react-flow__edge-text {\n  font-size: 10px;\n}\n.react-flow__node.selectable:focus,\n.react-flow__node.selectable:focus-visible {\n  outline: none;\n}\n.react-flow__node-input,\n.react-flow__node-default,\n.react-flow__node-output,\n.react-flow__node-group {\n  padding: 10px;\n  border-radius: var(--xy-node-border-radius, var(--xy-node-border-radius-default));\n  width: 150px;\n  font-size: 12px;\n  color: var(--xy-node-color, var(--xy-node-color-default));\n  text-align: center;\n  border: var(--xy-node-border, var(--xy-node-border-default));\n  background-color: var(--xy-node-background-color, var(--xy-node-background-color-default));\n}\n.react-flow__node-input.selectable:hover,\n.react-flow__node-default.selectable:hover,\n.react-flow__node-output.selectable:hover,\n.react-flow__node-group.selectable:hover {\n  box-shadow: var(--xy-node-boxshadow-hover, var(--xy-node-boxshadow-hover-default));\n}\n.react-flow__node-input.selectable.selected,\n.react-flow__node-input.selectable:focus,\n.react-flow__node-input.selectable:focus-visible,\n.react-flow__node-default.selectable.selected,\n.react-flow__node-default.selectable:focus,\n.react-flow__node-default.selectable:focus-visible,\n.react-flow__node-output.selectable.selected,\n.react-flow__node-output.selectable:focus,\n.react-flow__node-output.selectable:focus-visible,\n.react-flow__node-group.selectable.selected,\n.react-flow__node-group.selectable:focus,\n.react-flow__node-group.selectable:focus-visible {\n  box-shadow: var(--xy-node-boxshadow-selected, var(--xy-node-boxshadow-selected-default));\n}\n.react-flow__node-group {\n  background-color: var(--xy-node-group-background-color, var(--xy-node-group-background-color-default));\n}\n.react-flow__nodesselection-rect,\n.react-flow__selection {\n  background: var(--xy-selection-background-color, var(--xy-selection-background-color-default));\n  border: var(--xy-selection-border, var(--xy-selection-border-default));\n}\n.react-flow__nodesselection-rect:focus,\n.react-flow__nodesselection-rect:focus-visible,\n.react-flow__selection:focus,\n.react-flow__selection:focus-visible {\n  outline: none;\n}\n.react-flow__controls-button:hover {\n  background: var( --xy-controls-button-background-color-hover-props, var(--xy-controls-button-background-color-hover, var(--xy-controls-button-background-color-hover-default)) );\n  color: var( --xy-controls-button-color-hover-props, var(--xy-controls-button-color-hover, var(--xy-controls-button-color-hover-default)) );\n}\n.react-flow__controls-button:disabled {\n  pointer-events: none;\n}\n.react-flow__controls-button:disabled svg {\n  fill-opacity: 0.4;\n}\n.react-flow__controls-button:last-child {\n  border-bottom: none;\n}\n.react-flow__controls.horizontal .react-flow__controls-button {\n  border-bottom: none;\n  border-right: 1px solid var( --xy-controls-button-border-color-props, var(--xy-controls-button-border-color, var(--xy-controls-button-border-color-default)) );\n}\n.react-flow__controls.horizontal .react-flow__controls-button:last-child {\n  border-right: none;\n}\n.react-flow__resize-control {\n  position: absolute;\n}\n.react-flow__resize-control.left,\n.react-flow__resize-control.right {\n  cursor: ew-resize;\n}\n.react-flow__resize-control.top,\n.react-flow__resize-control.bottom {\n  cursor: ns-resize;\n}\n.react-flow__resize-control.top.left,\n.react-flow__resize-control.bottom.right {\n  cursor: nwse-resize;\n}\n.react-flow__resize-control.bottom.left,\n.react-flow__resize-control.top.right {\n  cursor: nesw-resize;\n}\n.react-flow__resize-control.handle {\n  width: 5px;\n  height: 5px;\n  border: 1px solid #fff;\n  border-radius: 1px;\n  background-color: var(--xy-resize-background-color, var(--xy-resize-background-color-default));\n  translate: -50% -50%;\n}\n.react-flow__resize-control.handle.left {\n  left: 0;\n  top: 50%;\n}\n.react-flow__resize-control.handle.right {\n  left: 100%;\n  top: 50%;\n}\n.react-flow__resize-control.handle.top {\n  left: 50%;\n  top: 0;\n}\n.react-flow__resize-control.handle.bottom {\n  left: 50%;\n  top: 100%;\n}\n.react-flow__resize-control.handle.top.left {\n  left: 0;\n}\n.react-flow__resize-control.handle.bottom.left {\n  left: 0;\n}\n.react-flow__resize-control.handle.top.right {\n  left: 100%;\n}\n.react-flow__resize-control.handle.bottom.right {\n  left: 100%;\n}\n.react-flow__resize-control.line {\n  border-color: var(--xy-resize-background-color, var(--xy-resize-background-color-default));\n  border-width: 0;\n  border-style: solid;\n}\n.react-flow__resize-control.line.left,\n.react-flow__resize-control.line.right {\n  width: 1px;\n  transform: translate(-50%, 0);\n  top: 0;\n  height: 100%;\n}\n.react-flow__resize-control.line.left {\n  left: 0;\n  border-left-width: 1px;\n}\n.react-flow__resize-control.line.right {\n  left: 100%;\n  border-right-width: 1px;\n}\n.react-flow__resize-control.line.top,\n.react-flow__resize-control.line.bottom {\n  height: 1px;\n  transform: translate(0, -50%);\n  left: 0;\n  width: 100%;\n}\n.react-flow__resize-control.line.top {\n  top: 0;\n  border-top-width: 1px;\n}\n.react-flow__resize-control.line.bottom {\n  border-bottom-width: 1px;\n  top: 100%;\n}\n.react-flow__edge-textbg {\n  fill: var(--xy-edge-label-background-color, var(--xy-edge-label-background-color-default));\n}\n.react-flow__edge-text {\n  fill: var(--xy-edge-label-color, var(--xy-edge-label-color-default));\n}\n\n/* plugins/dsh-engine/viz/client/src/casegraph.css */\n.case-board {\n  height: 100%;\n  min-height: 580px;\n  position: relative;\n  isolation: isolate;\n  background: var(--ds-surface-card,#fff);\n  color: var(--ds-text,#1a2530);\n  font-size: 14px;\n  --border:var(--ds-border,#d3dbe1);\n  --background:var(--ds-surface-card,#fff);\n}\n.case-board > section {\n  height: 100%;\n  min-height: 580px;\n}\n.case-board * {\n  box-sizing: border-box;\n  border-width: 0;\n  border-style: solid;\n  border-color: var(--border);\n}\n.case-board pre {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  font-size: 12px;\n  line-height: 1.6;\n}\n.case-board p,\n.case-board h1,\n.case-board h2,\n.case-board h3 {\n  margin: 0;\n}\n.case-board button,\n.case-board select,\n.case-board input,\n.case-board textarea {\n  font: inherit;\n  color: inherit;\n  background: var(--background);\n}\n.case-board button,\n.case-board summary,\n.case-board select {\n  cursor: pointer;\n}\n.case-board button:disabled {\n  opacity: .5;\n  cursor: default;\n}\n.case-board .cg-button,\n.case-board select,\n.case-board textarea,\n.case-board input:not([type=checkbox]) {\n  display: inline-flex;\n  gap: 5px;\n  align-items: center;\n  justify-content: center;\n  padding: 6px 9px;\n  border: 1px solid var(--border);\n  border-radius: 6px;\n  font-size: 12px;\n  white-space: nowrap;\n}\n.case-board button[aria-pressed=true],\n.case-board button:not(:disabled):hover {\n  background: #e6eff9;\n  color: #174270;\n}\n.case-board .cg-actions {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  padding: 6px 14px;\n  border-bottom: 1px solid var(--border);\n  font-size: 12px;\n}\n.case-board .cg-actions details[open],\n.case-board .cg-source,\n.case-board > [role=alert] {\n  position: absolute;\n  top: 66px;\n  right: 16px;\n  z-index: 200;\n  max-height: 80%;\n  width: min(560px, 90%);\n  padding: 18px;\n  background: var(--background);\n  box-shadow: 0 5px 32px #17243933;\n  overflow: auto;\n}\n.case-board > [role=alert] {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board [data-testid=visual-panel-drawer] > aside {\n  width: 100%;\n  overflow: auto;\n}\n.case-board [role=menu] {\n  background: var(--background);\n  box-shadow: 0 6px 18px #15223132;\n}\n.case-board .bg-background,\n.case-board .bg-card {\n  background: var(--background);\n}\n.case-board .bg-surface-muted {\n  background: var(--ds-surface-subtle,#f1f4f7);\n}\n.case-board .text-muted-foreground {\n  color: var(--ds-text-muted,#586978);\n}\n.case-board .text-destructive {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board .text-brand {\n  color: var(--ds-accent,#255e95);\n}\n.case-board [class*=\"bg-brand/\"] {\n  background: var(--ds-accent,#255e95);\n}\n.case-board [role=alert] {\n  color: var(--ds-danger,#ad3c28);\n}\n.case-board .visible {\n  visibility: visible;\n}\n.case-board .static {\n  position: static;\n}\n.case-board .fixed {\n  position: fixed;\n}\n.case-board .absolute {\n  position: absolute;\n}\n.case-board .relative {\n  position: relative;\n}\n.case-board .inset-0 {\n  inset: 0px;\n}\n.case-board .-top-\\[27px\\] {\n  top: -27px;\n}\n.case-board .bottom-0 {\n  bottom: 0px;\n}\n.case-board .left-5 {\n  left: 1.25rem;\n}\n.case-board .right-0 {\n  right: 0px;\n}\n.case-board .right-2 {\n  right: 0.5rem;\n}\n.case-board .top-14 {\n  top: 3.5rem;\n}\n.case-board .top-2 {\n  top: 0.5rem;\n}\n.case-board .top-4 {\n  top: 1rem;\n}\n.case-board .z-10 {\n  z-index: 10;\n}\n.case-board .z-\\[150\\] {\n  z-index: 150;\n}\n.case-board .z-\\[160\\] {\n  z-index: 160;\n}\n.case-board .z-\\[180\\] {\n  z-index: 180;\n}\n.case-board .mx-auto {\n  margin-left: auto;\n  margin-right: auto;\n}\n.case-board .mb-1\\.5 {\n  margin-bottom: 0.375rem;\n}\n.case-board .mb-2 {\n  margin-bottom: 0.5rem;\n}\n.case-board .mb-5 {\n  margin-bottom: 1.25rem;\n}\n.case-board .ml-3 {\n  margin-left: 0.75rem;\n}\n.case-board .mt-0\\.5 {\n  margin-top: 0.125rem;\n}\n.case-board .mt-1 {\n  margin-top: 0.25rem;\n}\n.case-board .mt-1\\.5 {\n  margin-top: 0.375rem;\n}\n.case-board .mt-2 {\n  margin-top: 0.5rem;\n}\n.case-board .mt-3 {\n  margin-top: 0.75rem;\n}\n.case-board .mt-5 {\n  margin-top: 1.25rem;\n}\n.case-board .line-clamp-2 {\n  overflow: hidden;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n}\n.case-board .line-clamp-3 {\n  overflow: hidden;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 3;\n}\n.case-board .block {\n  display: block;\n}\n.case-board .flex {\n  display: flex;\n}\n.case-board .inline-flex {\n  display: inline-flex;\n}\n.case-board .table {\n  display: table;\n}\n.case-board .grid {\n  display: grid;\n}\n.case-board .hidden {\n  display: none;\n}\n.case-board .\\!size-2 {\n  width: 0.5rem !important;\n  height: 0.5rem !important;\n}\n.case-board .size-3 {\n  width: 0.75rem;\n  height: 0.75rem;\n}\n.case-board .size-3\\.5 {\n  width: 0.875rem;\n  height: 0.875rem;\n}\n.case-board .size-4 {\n  width: 1rem;\n  height: 1rem;\n}\n.case-board .size-5 {\n  width: 1.25rem;\n  height: 1.25rem;\n}\n.case-board .h-2\\.5 {\n  height: 0.625rem;\n}\n.case-board .h-5 {\n  height: 1.25rem;\n}\n.case-board .h-6 {\n  height: 1.5rem;\n}\n.case-board .h-full {\n  height: 100%;\n}\n.case-board .min-h-0 {\n  min-height: 0px;\n}\n.case-board .min-h-14 {\n  min-height: 3.5rem;\n}\n.case-board .min-h-\\[360px\\] {\n  min-height: 360px;\n}\n.case-board .w-44 {\n  width: 11rem;\n}\n.case-board .w-64 {\n  width: 16rem;\n}\n.case-board .w-\\[220px\\] {\n  width: 220px;\n}\n.case-board .w-\\[24\\%\\] {\n  width: 24%;\n}\n.case-board .w-\\[25\\%\\] {\n  width: 25%;\n}\n.case-board .w-\\[26\\%\\] {\n  width: 26%;\n}\n.case-board .w-\\[52\\%\\] {\n  width: 52%;\n}\n.case-board .w-\\[min\\(360px\\,calc\\(100vw-20px\\)\\)\\] {\n  width: min(360px, calc(100vw - 20px));\n}\n.case-board .w-auto {\n  width: auto;\n}\n.case-board .w-full {\n  width: 100%;\n}\n.case-board .w-px {\n  width: 1px;\n}\n.case-board .min-w-0 {\n  min-width: 0px;\n}\n.case-board .min-w-28 {\n  min-width: 7rem;\n}\n.case-board .min-w-\\[860px\\] {\n  min-width: 860px;\n}\n.case-board .min-w-max {\n  min-width: max-content;\n}\n.case-board .min-w-px {\n  min-width: 1px;\n}\n.case-board .max-w-4xl {\n  max-width: 56rem;\n}\n.case-board .flex-1 {\n  flex: 1 1 0%;\n}\n.case-board .shrink-0 {\n  flex-shrink: 0;\n}\n.case-board .border-separate {\n  border-collapse: separate;\n}\n.case-board .border-spacing-0 {\n  --tw-border-spacing-x: 0px;\n  --tw-border-spacing-y: 0px;\n  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);\n}\n@keyframes spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n.case-board .animate-spin {\n  animation: spin 1s linear infinite;\n}\n.case-board .cursor-default {\n  cursor: default;\n}\n.case-board .cursor-pointer {\n  cursor: pointer;\n}\n.case-board .resize-y {\n  resize: vertical;\n}\n.case-board .resize {\n  resize: both;\n}\n.case-board .grid-cols-1 {\n  grid-template-columns: repeat(1, minmax(0, 1fr));\n}\n.case-board .grid-cols-2 {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n.case-board .grid-cols-\\[140px_24px_minmax\\(0\\,1fr\\)\\] {\n  grid-template-columns: 140px 24px minmax(0, 1fr);\n}\n.case-board .grid-rows-\\[auto_minmax\\(0\\,1fr\\)\\] {\n  grid-template-rows: auto minmax(0, 1fr);\n}\n.case-board .flex-col {\n  flex-direction: column;\n}\n.case-board .flex-wrap {\n  flex-wrap: wrap;\n}\n.case-board .items-start {\n  align-items: flex-start;\n}\n.case-board .items-center {\n  align-items: center;\n}\n.case-board .justify-center {\n  justify-content: center;\n}\n.case-board .justify-between {\n  justify-content: space-between;\n}\n.case-board .gap-1 {\n  gap: 0.25rem;\n}\n.case-board .gap-1\\.5 {\n  gap: 0.375rem;\n}\n.case-board .gap-2 {\n  gap: 0.5rem;\n}\n.case-board .gap-2\\.5 {\n  gap: 0.625rem;\n}\n.case-board .gap-3 {\n  gap: 0.75rem;\n}\n.case-board .gap-4 {\n  gap: 1rem;\n}\n.case-board :is(.space-y-1\\.5 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(0.375rem * var(--tw-space-y-reverse));\n}\n.case-board :is(.space-y-4 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(1rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(1rem * var(--tw-space-y-reverse));\n}\n.case-board :is(.space-y-5 > :not([hidden]) ~ :not([hidden])) {\n  --tw-space-y-reverse: 0;\n  margin-top: calc(1.25rem * calc(1 - var(--tw-space-y-reverse)));\n  margin-bottom: calc(1.25rem * var(--tw-space-y-reverse));\n}\n.case-board .overflow-auto {\n  overflow: auto;\n}\n.case-board .overflow-hidden {\n  overflow: hidden;\n}\n.case-board .overflow-x-auto {\n  overflow-x: auto;\n}\n.case-board .overflow-y-auto {\n  overflow-y: auto;\n}\n.case-board .truncate {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.case-board .rounded {\n  border-radius: 0.25rem;\n}\n.case-board .rounded-full {\n  border-radius: 9999px;\n}\n.case-board .rounded-md {\n  border-radius: 0.375rem;\n}\n.case-board .rounded-sm {\n  border-radius: 0.125rem;\n}\n.case-board .\\!border-0 {\n  border-width: 0px !important;\n}\n.case-board .border {\n  border-width: 1px;\n}\n.case-board .border-2 {\n  border-width: 2px;\n}\n.case-board .border-b {\n  border-bottom-width: 1px;\n}\n.case-board .border-l {\n  border-left-width: 1px;\n}\n.case-board .border-l-2 {\n  border-left-width: 2px;\n}\n.case-board .border-t {\n  border-top-width: 1px;\n}\n.case-board .border-dashed {\n  border-style: dashed;\n}\n.case-board .border-amber-700\\/20 {\n  border-color: rgb(180 83 9 / 0.2);\n}\n.case-board .bg-amber-50 {\n  --tw-bg-opacity: 1;\n  background-color: rgb(255 251 235 / var(--tw-bg-opacity, 1));\n}\n.case-board .bg-amber-50\\/70 {\n  background-color: rgb(255 251 235 / 0.7);\n}\n.case-board .bg-black\\/15 {\n  background-color: rgb(0 0 0 / 0.15);\n}\n.case-board .p-1 {\n  padding: 0.25rem;\n}\n.case-board .p-4 {\n  padding: 1rem;\n}\n.case-board .p-6 {\n  padding: 1.5rem;\n}\n.case-board .px-1 {\n  padding-left: 0.25rem;\n  padding-right: 0.25rem;\n}\n.case-board .px-1\\.5 {\n  padding-left: 0.375rem;\n  padding-right: 0.375rem;\n}\n.case-board .px-2 {\n  padding-left: 0.5rem;\n  padding-right: 0.5rem;\n}\n.case-board .px-2\\.5 {\n  padding-left: 0.625rem;\n  padding-right: 0.625rem;\n}\n.case-board .px-3 {\n  padding-left: 0.75rem;\n  padding-right: 0.75rem;\n}\n.case-board .px-4 {\n  padding-left: 1rem;\n  padding-right: 1rem;\n}\n.case-board .px-5 {\n  padding-left: 1.25rem;\n  padding-right: 1.25rem;\n}\n.case-board .px-6 {\n  padding-left: 1.5rem;\n  padding-right: 1.5rem;\n}\n.case-board .px-8 {\n  padding-left: 2rem;\n  padding-right: 2rem;\n}\n.case-board .py-0\\.5 {\n  padding-top: 0.125rem;\n  padding-bottom: 0.125rem;\n}\n.case-board .py-1 {\n  padding-top: 0.25rem;\n  padding-bottom: 0.25rem;\n}\n.case-board .py-1\\.5 {\n  padding-top: 0.375rem;\n  padding-bottom: 0.375rem;\n}\n.case-board .py-2 {\n  padding-top: 0.5rem;\n  padding-bottom: 0.5rem;\n}\n.case-board .py-2\\.5 {\n  padding-top: 0.625rem;\n  padding-bottom: 0.625rem;\n}\n.case-board .py-3 {\n  padding-top: 0.75rem;\n  padding-bottom: 0.75rem;\n}\n.case-board .py-4 {\n  padding-top: 1rem;\n  padding-bottom: 1rem;\n}\n.case-board .py-7 {\n  padding-top: 1.75rem;\n  padding-bottom: 1.75rem;\n}\n.case-board .py-8 {\n  padding-top: 2rem;\n  padding-bottom: 2rem;\n}\n.case-board .pb-1 {\n  padding-bottom: 0.25rem;\n}\n.case-board .pr-4 {\n  padding-right: 1rem;\n}\n.case-board .pt-1 {\n  padding-top: 0.25rem;\n}\n.case-board .pt-3 {\n  padding-top: 0.75rem;\n}\n.case-board .pt-5 {\n  padding-top: 1.25rem;\n}\n.case-board .text-left {\n  text-align: left;\n}\n.case-board .text-center {\n  text-align: center;\n}\n.case-board .text-right {\n  text-align: right;\n}\n.case-board .align-top {\n  vertical-align: top;\n}\n.case-board .font-mono {\n  font-family:\n    ui-monospace,\n    SFMono-Regular,\n    Menlo,\n    Monaco,\n    Consolas,\n    \"Liberation Mono\",\n    \"Courier New\",\n    monospace;\n}\n.case-board .text-\\[10px\\] {\n  font-size: 10px;\n}\n.case-board .text-\\[11px\\] {\n  font-size: 11px;\n}\n.case-board .text-\\[9px\\] {\n  font-size: 9px;\n}\n.case-board .text-sm {\n  font-size: 0.875rem;\n  line-height: 1.25rem;\n}\n.case-board .text-xs {\n  font-size: 0.75rem;\n  line-height: 1rem;\n}\n.case-board .font-medium {\n  font-weight: 500;\n}\n.case-board .font-semibold {\n  font-weight: 600;\n}\n.case-board .tabular-nums {\n  --tw-numeric-spacing: tabular-nums;\n  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);\n}\n.case-board .leading-4 {\n  line-height: 1rem;\n}\n.case-board .leading-5 {\n  line-height: 1.25rem;\n}\n.case-board .text-amber-800 {\n  --tw-text-opacity: 1;\n  color: rgb(146 64 14 / var(--tw-text-opacity, 1));\n}\n.case-board .text-amber-900 {\n  --tw-text-opacity: 1;\n  color: rgb(120 53 15 / var(--tw-text-opacity, 1));\n}\n.case-board .shadow-2xl {\n  --tw-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);\n  --tw-shadow-colored: 0 25px 50px -12px var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .shadow-lg {\n  --tw-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);\n  --tw-shadow-colored: 0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .shadow-sm {\n  --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);\n  --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow, 0 0 #0000),\n    var(--tw-ring-shadow, 0 0 #0000),\n    var(--tw-shadow);\n}\n.case-board .outline-none {\n  outline: 2px solid transparent;\n  outline-offset: 2px;\n}\n.case-board .outline {\n  outline-style: solid;\n}\n.case-board .ring-2 {\n  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);\n  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow),\n    var(--tw-ring-shadow),\n    var(--tw-shadow, 0 0 #0000);\n}\n.case-board .filter {\n  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);\n}\n.case-board .transition-colors {\n  transition-property:\n    color,\n    background-color,\n    border-color,\n    text-decoration-color,\n    fill,\n    stroke;\n  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);\n  transition-duration: 150ms;\n}\n.case-board .hover\\:underline:hover {\n  text-decoration-line: underline;\n}\n.case-board .focus\\:ring-2:focus {\n  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);\n  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);\n  box-shadow:\n    var(--tw-ring-offset-shadow),\n    var(--tw-ring-shadow),\n    var(--tw-shadow, 0 0 #0000);\n}\n.case-board .disabled\\:opacity-50:disabled {\n  opacity: 0.5;\n}\n.case-board .disabled\\:opacity-60:disabled {\n  opacity: 0.6;\n}\n@media (min-width: 640px) {\n  .case-board .sm\\:h-14 {\n    height: 3.5rem;\n  }\n  .case-board .sm\\:w-auto {\n    width: auto;\n  }\n  .case-board .sm\\:flex-nowrap {\n    flex-wrap: nowrap;\n  }\n  .case-board .sm\\:gap-3 {\n    gap: 0.75rem;\n  }\n  .case-board .sm\\:px-4 {\n    padding-left: 1rem;\n    padding-right: 1rem;\n  }\n  .case-board .sm\\:py-0 {\n    padding-top: 0px;\n    padding-bottom: 0px;\n  }\n}\n@media (min-width: 1024px) {\n  .case-board .lg\\:mb-2 {\n    margin-bottom: 0.5rem;\n  }\n  .case-board .lg\\:block {\n    display: block;\n  }\n  .case-board .lg\\:w-full {\n    width: 100%;\n  }\n  .case-board .lg\\:min-w-0 {\n    min-width: 0px;\n  }\n  .case-board .lg\\:grid-cols-\\[220px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 220px minmax(0, 1fr);\n  }\n  .case-board .lg\\:grid-rows-1 {\n    grid-template-rows: repeat(1, minmax(0, 1fr));\n  }\n  .case-board :is(.lg\\:space-y-1 > :not([hidden]) ~ :not([hidden])) {\n    --tw-space-y-reverse: 0;\n    margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));\n    margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));\n  }\n  .case-board .lg\\:overflow-y-auto {\n    overflow-y: auto;\n  }\n  .case-board .lg\\:border-b-0 {\n    border-bottom-width: 0px;\n  }\n  .case-board .lg\\:border-r {\n    border-right-width: 1px;\n  }\n  .case-board .lg\\:py-3 {\n    padding-top: 0.75rem;\n    padding-bottom: 0.75rem;\n  }\n}\n@media (min-width: 1280px) {\n  .case-board .xl\\:static {\n    position: static;\n  }\n  .case-board .xl\\:z-auto {\n    z-index: auto;\n  }\n  .case-board .xl\\:flex {\n    display: flex;\n  }\n  .case-board .xl\\:hidden {\n    display: none;\n  }\n  .case-board .xl\\:w-auto {\n    width: auto;\n  }\n  .case-board .xl\\:grid-cols-\\[220px_minmax\\(0\\,1fr\\)_310px\\] {\n    grid-template-columns: 220px minmax(0, 1fr) 310px;\n  }\n  .case-board .xl\\:shadow-none {\n    --tw-shadow: 0 0 #0000;\n    --tw-shadow-colored: 0 0 #0000;\n    box-shadow:\n      var(--tw-ring-offset-shadow, 0 0 #0000),\n      var(--tw-ring-shadow, 0 0 #0000),\n      var(--tw-shadow);\n  }\n}\n\n/* absorb/plugins/dsh-engine/viz/node_modules/leaflet/dist/leaflet.css */\n.leaflet-pane,\n.leaflet-tile,\n.leaflet-marker-icon,\n.leaflet-marker-shadow,\n.leaflet-tile-container,\n.leaflet-pane > svg,\n.leaflet-pane > canvas,\n.leaflet-zoom-box,\n.leaflet-image-layer,\n.leaflet-layer {\n  position: absolute;\n  left: 0;\n  top: 0;\n}\n.leaflet-container {\n  overflow: hidden;\n}\n.leaflet-tile,\n.leaflet-marker-icon,\n.leaflet-marker-shadow {\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  user-select: none;\n  -webkit-user-drag: none;\n}\n.leaflet-tile::selection {\n  background: transparent;\n}\n.leaflet-safari .leaflet-tile {\n  image-rendering: -webkit-optimize-contrast;\n}\n.leaflet-safari .leaflet-tile-container {\n  width: 1600px;\n  height: 1600px;\n  -webkit-transform-origin: 0 0;\n}\n.leaflet-marker-icon,\n.leaflet-marker-shadow {\n  display: block;\n}\n.leaflet-container .leaflet-overlay-pane svg {\n  max-width: none !important;\n  max-height: none !important;\n}\n.leaflet-container .leaflet-marker-pane img,\n.leaflet-container .leaflet-shadow-pane img,\n.leaflet-container .leaflet-tile-pane img,\n.leaflet-container img.leaflet-image-layer,\n.leaflet-container .leaflet-tile {\n  max-width: none !important;\n  max-height: none !important;\n  width: auto;\n  padding: 0;\n}\n.leaflet-container img.leaflet-tile {\n  mix-blend-mode: plus-lighter;\n}\n.leaflet-container.leaflet-touch-zoom {\n  -ms-touch-action: pan-x pan-y;\n  touch-action: pan-x pan-y;\n}\n.leaflet-container.leaflet-touch-drag {\n  -ms-touch-action: pinch-zoom;\n  touch-action: none;\n  touch-action: pinch-zoom;\n}\n.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {\n  -ms-touch-action: none;\n  touch-action: none;\n}\n.leaflet-container {\n  -webkit-tap-highlight-color: transparent;\n}\n.leaflet-container a {\n  -webkit-tap-highlight-color: rgba(51, 181, 229, 0.4);\n}\n.leaflet-tile {\n  filter: inherit;\n  visibility: hidden;\n}\n.leaflet-tile-loaded {\n  visibility: inherit;\n}\n.leaflet-zoom-box {\n  width: 0;\n  height: 0;\n  -moz-box-sizing: border-box;\n  box-sizing: border-box;\n  z-index: 800;\n}\n.leaflet-overlay-pane svg {\n  -moz-user-select: none;\n}\n.leaflet-pane {\n  z-index: 400;\n}\n.leaflet-tile-pane {\n  z-index: 200;\n}\n.leaflet-overlay-pane {\n  z-index: 400;\n}\n.leaflet-shadow-pane {\n  z-index: 500;\n}\n.leaflet-marker-pane {\n  z-index: 600;\n}\n.leaflet-tooltip-pane {\n  z-index: 650;\n}\n.leaflet-popup-pane {\n  z-index: 700;\n}\n.leaflet-map-pane canvas {\n  z-index: 100;\n}\n.leaflet-map-pane svg {\n  z-index: 200;\n}\n.leaflet-vml-shape {\n  width: 1px;\n  height: 1px;\n}\n.lvml {\n  behavior: url(#default#VML);\n  display: inline-block;\n  position: absolute;\n}\n.leaflet-control {\n  position: relative;\n  z-index: 800;\n  pointer-events: visiblePainted;\n  pointer-events: auto;\n}\n.leaflet-top,\n.leaflet-bottom {\n  position: absolute;\n  z-index: 1000;\n  pointer-events: none;\n}\n.leaflet-top {\n  top: 0;\n}\n.leaflet-right {\n  right: 0;\n}\n.leaflet-bottom {\n  bottom: 0;\n}\n.leaflet-left {\n  left: 0;\n}\n.leaflet-control {\n  float: left;\n  clear: both;\n}\n.leaflet-right .leaflet-control {\n  float: right;\n}\n.leaflet-top .leaflet-control {\n  margin-top: 10px;\n}\n.leaflet-bottom .leaflet-control {\n  margin-bottom: 10px;\n}\n.leaflet-left .leaflet-control {\n  margin-left: 10px;\n}\n.leaflet-right .leaflet-control {\n  margin-right: 10px;\n}\n.leaflet-fade-anim .leaflet-popup {\n  opacity: 0;\n  -webkit-transition: opacity 0.2s linear;\n  -moz-transition: opacity 0.2s linear;\n  transition: opacity 0.2s linear;\n}\n.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {\n  opacity: 1;\n}\n.leaflet-zoom-animated {\n  -webkit-transform-origin: 0 0;\n  -ms-transform-origin: 0 0;\n  transform-origin: 0 0;\n}\nsvg.leaflet-zoom-animated {\n  will-change: transform;\n}\n.leaflet-zoom-anim .leaflet-zoom-animated {\n  -webkit-transition: -webkit-transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n  -moz-transition: -moz-transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);\n}\n.leaflet-zoom-anim .leaflet-tile,\n.leaflet-pan-anim .leaflet-tile {\n  -webkit-transition: none;\n  -moz-transition: none;\n  transition: none;\n}\n.leaflet-zoom-anim .leaflet-zoom-hide {\n  visibility: hidden;\n}\n.leaflet-interactive {\n  cursor: pointer;\n}\n.leaflet-grab {\n  cursor: -webkit-grab;\n  cursor: -moz-grab;\n  cursor: grab;\n}\n.leaflet-crosshair,\n.leaflet-crosshair .leaflet-interactive {\n  cursor: crosshair;\n}\n.leaflet-popup-pane,\n.leaflet-control {\n  cursor: auto;\n}\n.leaflet-dragging .leaflet-grab,\n.leaflet-dragging .leaflet-grab .leaflet-interactive,\n.leaflet-dragging .leaflet-marker-draggable {\n  cursor: move;\n  cursor: -webkit-grabbing;\n  cursor: -moz-grabbing;\n  cursor: grabbing;\n}\n.leaflet-marker-icon,\n.leaflet-marker-shadow,\n.leaflet-image-layer,\n.leaflet-pane > svg path,\n.leaflet-tile-container {\n  pointer-events: none;\n}\n.leaflet-marker-icon.leaflet-interactive,\n.leaflet-image-layer.leaflet-interactive,\n.leaflet-pane > svg path.leaflet-interactive,\nsvg.leaflet-image-layer.leaflet-interactive path {\n  pointer-events: visiblePainted;\n  pointer-events: auto;\n}\n.leaflet-container {\n  background: #ddd;\n  outline-offset: 1px;\n}\n.leaflet-container a {\n  color: #0078A8;\n}\n.leaflet-zoom-box {\n  border: 2px dotted #38f;\n  background: rgba(255, 255, 255, 0.5);\n}\n.leaflet-container {\n  font-family:\n    \"Helvetica Neue\",\n    Arial,\n    Helvetica,\n    sans-serif;\n  font-size: 12px;\n  font-size: 0.75rem;\n  line-height: 1.5;\n}\n.leaflet-bar {\n  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);\n  border-radius: 4px;\n}\n.leaflet-bar a {\n  background-color: #fff;\n  border-bottom: 1px solid #ccc;\n  width: 26px;\n  height: 26px;\n  line-height: 26px;\n  display: block;\n  text-align: center;\n  text-decoration: none;\n  color: black;\n}\n.leaflet-bar a,\n.leaflet-control-layers-toggle {\n  background-position: 50% 50%;\n  background-repeat: no-repeat;\n  display: block;\n}\n.leaflet-bar a:hover,\n.leaflet-bar a:focus {\n  background-color: #f4f4f4;\n}\n.leaflet-bar a:first-child {\n  border-top-left-radius: 4px;\n  border-top-right-radius: 4px;\n}\n.leaflet-bar a:last-child {\n  border-bottom-left-radius: 4px;\n  border-bottom-right-radius: 4px;\n  border-bottom: none;\n}\n.leaflet-bar a.leaflet-disabled {\n  cursor: default;\n  background-color: #f4f4f4;\n  color: #bbb;\n}\n.leaflet-touch .leaflet-bar a {\n  width: 30px;\n  height: 30px;\n  line-height: 30px;\n}\n.leaflet-touch .leaflet-bar a:first-child {\n  border-top-left-radius: 2px;\n  border-top-right-radius: 2px;\n}\n.leaflet-touch .leaflet-bar a:last-child {\n  border-bottom-left-radius: 2px;\n  border-bottom-right-radius: 2px;\n}\n.leaflet-control-zoom-in,\n.leaflet-control-zoom-out {\n  font:\n    bold 18px \"Lucida Console\",\n    Monaco,\n    monospace;\n  text-indent: 1px;\n}\n.leaflet-touch .leaflet-control-zoom-in,\n.leaflet-touch .leaflet-control-zoom-out {\n  font-size: 22px;\n}\n.leaflet-control-layers {\n  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);\n  background: #fff;\n  border-radius: 5px;\n}\n.leaflet-control-layers-toggle {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAaCAQAAAADQ4RFAAACf0lEQVR4AY1UM3gkARTePdvdoTxXKc+qTl3aU5U6b2Kbkz3Gtq3Zw6ziLGNPzrYx7946Tr6/ee/XeCQ4D3ykPtL5tHno4n0d/h3+xfuWHGLX81cn7r0iTNzjr7LrlxCqPtkbTQEHeqOrTy4Yyt3VCi/IOB0v7rVC7q45Q3Gr5K6jt+3Gl5nCoDD4MtO+j96Wu8atmhGqcNGHObuf8OM/x3AMx38+4Z2sPqzCxRFK2aF2e5Jol56XTLyggAMTL56XOMoS1W4pOyjUcGGQdZxU6qRh7B9Zp+PfpOFlqt0zyDZckPi1ttmIp03jX8gyJ8a/PG2yutpS/Vol7peZIbZcKBAEEheEIAgFbDkz5H6Zrkm2hVWGiXKiF4Ycw0RWKdtC16Q7qe3X4iOMxruonzegJzWaXFrU9utOSsLUmrc0YjeWYjCW4PDMADElpJSSQ0vQvA1Tm6/JlKnqFs1EGyZiFCqnRZTEJJJiKRYzVYzJck2Rm6P4iH+cmSY0YzimYa8l0EtTODFWhcMIMVqdsI2uiTvKmTisIDHJ3od5GILVhBCarCfVRmo4uTjkhrhzkiBV7SsaqS+TzrzM1qpGGUFt28pIySQHR6h7F6KSwGWm97ay+Z+ZqMcEjEWebE7wxCSQwpkhJqoZA5ivCdZDjJepuJ9IQjGGUmuXJdBFUygxVqVsxFsLMbDe8ZbDYVCGKxs+W080max1hFCarCfV+C1KATwcnvE9gRRuMP2prdbWGowm1KB1y+zwMMENkM755cJ2yPDtqhTI6ED1M/82yIDtC/4j4BijjeObflpO9I9MwXTCsSX8jWAFeHr05WoLTJ5G8IQVS/7vwR6ohirYM7f6HzYpogfS3R2OAAAAAElFTkSuQmCC);\n  width: 36px;\n  height: 36px;\n}\n.leaflet-retina .leaflet-control-layers-toggle {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADQAAAA0CAQAAABvcdNgAAAEsklEQVR4AWL4TydIhpZK1kpWOlg0w3ZXP6D2soBtG42jeI6ZmQTHzAxiTbSJsYLjO9HhP+WOmcuhciVnmHVQcJnp7DFvScowZorad/+V/fVzMdMT2g9Cv9guXGv/7pYOrXh2U+RRR3dSd9JRx6bIFc/ekqHI29JC6pJ5ZEh1yWkhkbcFeSjxgx3L2m1cb1C7bceyxA+CNjT/Ifff+/kDk2u/w/33/IeCMOSaWZ4glosqT3DNnNZQ7Cs58/3Ce5HL78iZH/vKVIaYlqzfdLu8Vi7dnvUbEza5Idt36tquZFldl6N5Z/POLof0XLK61mZCmJSWjVF9tEjUluu74IUXvgttuVIHE7YxSkaYhJZam7yiM9Pv82JYfl9nptxZaxMJE4YSPty+vF0+Y2up9d3wwijfjZbabqm/3bZ9ecKHsiGmRflnn1MW4pjHf9oLufyn2z3y1D6n8g8TZhxyzipLNPnAUpsOiuWimg52psrTZYnOWYNDTMuWBWa0tJb4rgq1UvmutpaYEbZlwU3CLJm/ayYjHW5/h7xWLn9Hh1vepDkyf7dE7MtT5LR4e7yYpHrkhOUpEfssBLq2pPhAqoSWKUkk7EDqkmK6RrCEzqDjhNDWNE+XSMvkJRDWlZTmCW0l0PHQGRZY5t1L83kT0Y3l2SItk5JAWHl2dCOBm+fPu3fo5/3v61RMCO9Jx2EEYYhb0rmNQMX/vm7gqOEJLcXTGw3CAuRNeyaPWwjR8PRqKQ1PDA/dpv+on9Shox52WFnx0KY8onHayrJzm87i5h9xGw/tfkev0jGsQizqezUKjk12hBMKJ4kbCqGPVNXudyyrShovGw5CgxsRICxF6aRmSjlBnHRzg7Gx8fKqEubI2rahQYdR1YgDIRQO7JvQyD52hoIQx0mxa0ODtW2Iozn1le2iIRdzwWewedyZzewidueOGqlsn1MvcnQpuVwLGG3/IR1hIKxCjelIDZ8ldqWz25jWAsnldEnK0Zxro19TGVb2ffIZEsIO89EIEDvKMPrzmBOQcKQ+rroye6NgRRxqR4U8EAkz0CL6uSGOm6KQCdWjvjRiSP1BPalCRS5iQYiEIvxuBMJEWgzSoHADcVMuN7IuqqTeyUPq22qFimFtxDyBBJEwNyt6TM88blFHao/6tWWhuuOM4SAK4EI4QmFHA+SEyWlp4EQoJ13cYGzMu7yszEIBOm2rVmHUNqwAIQabISNMRstmdhNWcFLsSm+0tjJH1MdRxO5Nx0WDMhCtgD6OKgZeljJqJKc9po8juskR9XN0Y1lZ3mWjLR9JCO1jRDMd0fpYC2VnvjBSEFg7wBENc0R9HFlb0xvF1+TBEpF68d+DHR6IOWVv2BECtxo46hOFUBd/APU57WIoEwJhIi2CdpyZX0m93BZicktMj1AS9dClteUFAUNUIEygRZCtik5zSxI9MubTBH1GOiHsiLJ3OCoSZkILa9PxiN0EbvhsAo8tdAf9Seepd36lGWHmtNANTv5Jd0z4QYyeo/UEJqxKRpg5LZx6btLPsOaEmdMyxYdlc8LMaJnikDlhclqmPiQnTEpLUIZEwkRagjYkEibQErwhkTAKCLQEbUgkzJQWc/0PstHHcfEdQ+UAAAAASUVORK5CYII=);\n  background-size: 26px 26px;\n}\n.leaflet-touch .leaflet-control-layers-toggle {\n  width: 44px;\n  height: 44px;\n}\n.leaflet-control-layers .leaflet-control-layers-list,\n.leaflet-control-layers-expanded .leaflet-control-layers-toggle {\n  display: none;\n}\n.leaflet-control-layers-expanded .leaflet-control-layers-list {\n  display: block;\n  position: relative;\n}\n.leaflet-control-layers-expanded {\n  padding: 6px 10px 6px 6px;\n  color: #333;\n  background: #fff;\n}\n.leaflet-control-layers-scrollbar {\n  overflow-y: scroll;\n  overflow-x: hidden;\n  padding-right: 5px;\n}\n.leaflet-control-layers-selector {\n  margin-top: 2px;\n  position: relative;\n  top: 1px;\n}\n.leaflet-control-layers label {\n  display: block;\n  font-size: 13px;\n  font-size: 1.08333em;\n}\n.leaflet-control-layers-separator {\n  height: 0;\n  border-top: 1px solid #ddd;\n  margin: 5px -10px 5px -6px;\n}\n.leaflet-default-icon-path {\n  background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAApCAYAAADAk4LOAAAFgUlEQVR4Aa1XA5BjWRTN2oW17d3YaZtr2962HUzbDNpjszW24mRt28p47v7zq/bXZtrp/lWnXr337j3nPCe85NcypgSFdugCpW5YoDAMRaIMqRi6aKq5E3YqDQO3qAwjVWrD8Ncq/RBpykd8oZUb/kaJutow8r1aP9II0WmLKLIsJyv1w/kqw9Ch2MYdB++12Onxee/QMwvf4/Dk/Lfp/i4nxTXtOoQ4pW5Aj7wpici1A9erdAN2OH64x8OSP9j3Ft3b7aWkTg/Fm91siTra0f9on5sQr9INejH6CUUUpavjFNq1B+Oadhxmnfa8RfEmN8VNAsQhPqF55xHkMzz3jSmChWU6f7/XZKNH+9+hBLOHYozuKQPxyMPUKkrX/K0uWnfFaJGS1QPRtZsOPtr3NsW0uyh6NNCOkU3Yz+bXbT3I8G3xE5EXLXtCXbbqwCO9zPQYPRTZ5vIDXD7U+w7rFDEoUUf7ibHIR4y6bLVPXrz8JVZEql13trxwue/uDivd3fkWRbS6/IA2bID4uk0UpF1N8qLlbBlXs4Ee7HLTfV1j54APvODnSfOWBqtKVvjgLKzF5YdEk5ewRkGlK0i33Eofffc7HT56jD7/6U+qH3Cx7SBLNntH5YIPvODnyfIXZYRVDPqgHtLs5ABHD3YzLuespb7t79FY34DjMwrVrcTuwlT55YMPvOBnRrJ4VXTdNnYug5ucHLBjEpt30701A3Ts+HEa73u6dT3FNWwflY86eMHPk+Yu+i6pzUpRrW7SNDg5JHR4KapmM5Wv2E8Tfcb1HoqqHMHU+uWDD7zg54mz5/2BSnizi9T1Dg4QQXLToGNCkb6tb1NU+QAlGr1++eADrzhn/u8Q2YZhQVlZ5+CAOtqfbhmaUCS1ezNFVm2imDbPmPng5wmz+gwh+oHDce0eUtQ6OGDIyR0uUhUsoO3vfDmmgOezH0mZN59x7MBi++WDL1g/eEiU3avlidO671bkLfwbw5XV2P8Pzo0ydy4t2/0eu33xYSOMOD8hTf4CrBtGMSoXfPLchX+J0ruSePw3LZeK0juPJbYzrhkH0io7B3k164hiGvawhOKMLkrQLyVpZg8rHFW7E2uHOL888IBPlNZ1FPzstSJM694fWr6RwpvcJK60+0HCILTBzZLFNdtAzJaohze60T8qBzyh5ZuOg5e7uwQppofEmf2++DYvmySqGBuKaicF1blQjhuHdvCIMvp8whTTfZzI7RldpwtSzL+F1+wkdZ2TBOW2gIF88PBTzD/gpeREAMEbxnJcaJHNHrpzji0gQCS6hdkEeYt9DF/2qPcEC8RM28Hwmr3sdNyht00byAut2k3gufWNtgtOEOFGUwcXWNDbdNbpgBGxEvKkOQsxivJx33iow0Vw5S6SVTrpVq11ysA2Rp7gTfPfktc6zhtXBBC+adRLshf6sG2RfHPZ5EAc4sVZ83yCN00Fk/4kggu40ZTvIEm5g24qtU4KjBrx/BTTH8ifVASAG7gKrnWxJDcU7x8X6Ecczhm3o6YicvsLXWfh3Ch1W0k8x0nXF+0fFxgt4phz8QvypiwCCFKMqXCnqXExjq10beH+UUA7+nG6mdG/Pu0f3LgFcGrl2s0kNNjpmoJ9o4B29CMO8dMT4Q5ox8uitF6fqsrJOr8qnwNbRzv6hSnG5wP+64C7h9lp30hKNtKdWjtdkbuPA19nJ7Tz3zR/ibgARbhb4AlhavcBebmTHcFl2fvYEnW0ox9xMxKBS8btJ+KiEbq9zA4RthQXDhPa0T9TEe69gWupwc6uBUphquXgf+/FrIjweHQS4/pduMe5ERUMHUd9xv8ZR98CxkS4F2n3EUrUZ10EYNw7BWm9x1GiPssi3GgiGRDKWRYZfXlON+dfNbM+GgIwYdwAAAAASUVORK5CYII=);\n}\n.leaflet-container .leaflet-control-attribution {\n  background: #fff;\n  background: rgba(255, 255, 255, 0.8);\n  margin: 0;\n}\n.leaflet-control-attribution,\n.leaflet-control-scale-line {\n  padding: 0 5px;\n  color: #333;\n  line-height: 1.4;\n}\n.leaflet-control-attribution a {\n  text-decoration: none;\n}\n.leaflet-control-attribution a:hover,\n.leaflet-control-attribution a:focus {\n  text-decoration: underline;\n}\n.leaflet-attribution-flag {\n  display: inline !important;\n  vertical-align: baseline !important;\n  width: 1em;\n  height: 0.6669em;\n}\n.leaflet-left .leaflet-control-scale {\n  margin-left: 5px;\n}\n.leaflet-bottom .leaflet-control-scale {\n  margin-bottom: 5px;\n}\n.leaflet-control-scale-line {\n  border: 2px solid #777;\n  border-top: none;\n  line-height: 1.1;\n  padding: 2px 5px 1px;\n  white-space: nowrap;\n  -moz-box-sizing: border-box;\n  box-sizing: border-box;\n  background: rgba(255, 255, 255, 0.8);\n  text-shadow: 1px 1px #fff;\n}\n.leaflet-control-scale-line:not(:first-child) {\n  border-top: 2px solid #777;\n  border-bottom: none;\n  margin-top: -2px;\n}\n.leaflet-control-scale-line:not(:first-child):not(:last-child) {\n  border-bottom: 2px solid #777;\n}\n.leaflet-touch .leaflet-control-attribution,\n.leaflet-touch .leaflet-control-layers,\n.leaflet-touch .leaflet-bar {\n  box-shadow: none;\n}\n.leaflet-touch .leaflet-control-layers,\n.leaflet-touch .leaflet-bar {\n  border: 2px solid rgba(0, 0, 0, 0.2);\n  background-clip: padding-box;\n}\n.leaflet-popup {\n  position: absolute;\n  text-align: center;\n  margin-bottom: 20px;\n}\n.leaflet-popup-content-wrapper {\n  padding: 1px;\n  text-align: left;\n  border-radius: 12px;\n}\n.leaflet-popup-content {\n  margin: 13px 24px 13px 20px;\n  line-height: 1.3;\n  font-size: 13px;\n  font-size: 1.08333em;\n  min-height: 1px;\n}\n.leaflet-popup-content p {\n  margin: 17px 0;\n  margin: 1.3em 0;\n}\n.leaflet-popup-tip-container {\n  width: 40px;\n  height: 20px;\n  position: absolute;\n  left: 50%;\n  margin-top: -1px;\n  margin-left: -20px;\n  overflow: hidden;\n  pointer-events: none;\n}\n.leaflet-popup-tip {\n  width: 17px;\n  height: 17px;\n  padding: 1px;\n  margin: -10px auto 0;\n  pointer-events: auto;\n  -webkit-transform: rotate(45deg);\n  -moz-transform: rotate(45deg);\n  -ms-transform: rotate(45deg);\n  transform: rotate(45deg);\n}\n.leaflet-popup-content-wrapper,\n.leaflet-popup-tip {\n  background: white;\n  color: #333;\n  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);\n}\n.leaflet-container a.leaflet-popup-close-button {\n  position: absolute;\n  top: 0;\n  right: 0;\n  border: none;\n  text-align: center;\n  width: 24px;\n  height: 24px;\n  font:\n    16px/24px Tahoma,\n    Verdana,\n    sans-serif;\n  color: #757575;\n  text-decoration: none;\n  background: transparent;\n}\n.leaflet-container a.leaflet-popup-close-button:hover,\n.leaflet-container a.leaflet-popup-close-button:focus {\n  color: #585858;\n}\n.leaflet-popup-scrolled {\n  overflow: auto;\n}\n.leaflet-oldie .leaflet-popup-content-wrapper {\n  -ms-zoom: 1;\n}\n.leaflet-oldie .leaflet-popup-tip {\n  width: 24px;\n  margin: 0 auto;\n  -ms-filter: \"progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678)\";\n  filter: progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678);\n}\n.leaflet-oldie .leaflet-control-zoom,\n.leaflet-oldie .leaflet-control-layers,\n.leaflet-oldie .leaflet-popup-content-wrapper,\n.leaflet-oldie .leaflet-popup-tip {\n  border: 1px solid #999;\n}\n.leaflet-div-icon {\n  background: #fff;\n  border: 1px solid #666;\n}\n.leaflet-tooltip {\n  position: absolute;\n  padding: 6px;\n  background-color: #fff;\n  border: 1px solid #fff;\n  border-radius: 3px;\n  color: #222;\n  white-space: nowrap;\n  -webkit-user-select: none;\n  -moz-user-select: none;\n  -ms-user-select: none;\n  user-select: none;\n  pointer-events: none;\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);\n}\n.leaflet-tooltip.leaflet-interactive {\n  cursor: pointer;\n  pointer-events: auto;\n}\n.leaflet-tooltip-top:before,\n.leaflet-tooltip-bottom:before,\n.leaflet-tooltip-left:before,\n.leaflet-tooltip-right:before {\n  position: absolute;\n  pointer-events: none;\n  border: 6px solid transparent;\n  background: transparent;\n  content: \"\";\n}\n.leaflet-tooltip-bottom {\n  margin-top: 6px;\n}\n.leaflet-tooltip-top {\n  margin-top: -6px;\n}\n.leaflet-tooltip-bottom:before,\n.leaflet-tooltip-top:before {\n  left: 50%;\n  margin-left: -6px;\n}\n.leaflet-tooltip-top:before {\n  bottom: 0;\n  margin-bottom: -12px;\n  border-top-color: #fff;\n}\n.leaflet-tooltip-bottom:before {\n  top: 0;\n  margin-top: -12px;\n  margin-left: -6px;\n  border-bottom-color: #fff;\n}\n.leaflet-tooltip-left {\n  margin-left: -6px;\n}\n.leaflet-tooltip-right {\n  margin-left: 6px;\n}\n.leaflet-tooltip-left:before,\n.leaflet-tooltip-right:before {\n  top: 50%;\n  margin-top: -6px;\n}\n.leaflet-tooltip-left:before {\n  right: 0;\n  margin-right: -12px;\n  border-left-color: #fff;\n}\n.leaflet-tooltip-right:before {\n  left: 0;\n  margin-left: -12px;\n  border-right-color: #fff;\n}\n@media print {\n  .leaflet-control {\n    -webkit-print-color-adjust: exact;\n    print-color-adjust: exact;\n  }\n}\n\n/* absorb/plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/MarkerCluster.css */\n.leaflet-cluster-anim .leaflet-marker-icon,\n.leaflet-cluster-anim .leaflet-marker-shadow {\n  -webkit-transition: -webkit-transform 0.3s ease-out, opacity 0.3s ease-in;\n  -moz-transition: -moz-transform 0.3s ease-out, opacity 0.3s ease-in;\n  -o-transition: -o-transform 0.3s ease-out, opacity 0.3s ease-in;\n  transition: transform 0.3s ease-out, opacity 0.3s ease-in;\n}\n.leaflet-cluster-spider-leg {\n  -webkit-transition: -webkit-stroke-dashoffset 0.3s ease-out, -webkit-stroke-opacity 0.3s ease-in;\n  -moz-transition: -moz-stroke-dashoffset 0.3s ease-out, -moz-stroke-opacity 0.3s ease-in;\n  -o-transition: -o-stroke-dashoffset 0.3s ease-out, -o-stroke-opacity 0.3s ease-in;\n  transition: stroke-dashoffset 0.3s ease-out, stroke-opacity 0.3s ease-in;\n}\n\n/* absorb/plugins/dsh-engine/viz/node_modules/leaflet.markercluster/dist/MarkerCluster.Default.css */\n.marker-cluster-small {\n  background-color: rgba(181, 226, 140, 0.6);\n}\n.marker-cluster-small div {\n  background-color: rgba(110, 204, 57, 0.6);\n}\n.marker-cluster-medium {\n  background-color: rgba(241, 211, 87, 0.6);\n}\n.marker-cluster-medium div {\n  background-color: rgba(240, 194, 12, 0.6);\n}\n.marker-cluster-large {\n  background-color: rgba(253, 156, 115, 0.6);\n}\n.marker-cluster-large div {\n  background-color: rgba(241, 128, 23, 0.6);\n}\n.leaflet-oldie .marker-cluster-small {\n  background-color: rgb(181, 226, 140);\n}\n.leaflet-oldie .marker-cluster-small div {\n  background-color: rgb(110, 204, 57);\n}\n.leaflet-oldie .marker-cluster-medium {\n  background-color: rgb(241, 211, 87);\n}\n.leaflet-oldie .marker-cluster-medium div {\n  background-color: rgb(240, 194, 12);\n}\n.leaflet-oldie .marker-cluster-large {\n  background-color: rgb(253, 156, 115);\n}\n.leaflet-oldie .marker-cluster-large div {\n  background-color: rgb(241, 128, 23);\n}\n.marker-cluster {\n  background-clip: padding-box;\n  border-radius: 20px;\n}\n.marker-cluster div {\n  width: 30px;\n  height: 30px;\n  margin-left: 5px;\n  margin-top: 5px;\n  text-align: center;\n  border-radius: 15px;\n  font:\n    12px \"Helvetica Neue\",\n    Arial,\n    Helvetica,\n    sans-serif;\n}\n.marker-cluster span {\n  line-height: 30px;\n}\n";document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};return __plugin;}});

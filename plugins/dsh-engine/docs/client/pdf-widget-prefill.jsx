@@ -1,11 +1,11 @@
 /**
  * P13-W156（U0307 / U0314）：PDF 控件值预填面板与纯函数。
  *
- * 来源：esign（**AGPL-3.0**，见 client/upstream/esign/LICENSE.txt，不得标为 MIT）。
+ * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
  * 原路径参考：
- * - `apps/esign/src/constant/Utils.js:1475-1488`（`widgetDataValue`）
- * - `apps/esign/src/constant/Utils.js:4314-4383`（`updateDateWidgetsRes`）
- * - `apps/esign/src/components/pdf/WidgetsValueModal.jsx:98-122`（`isSave` 同值编辑器两入口语义）
+ * - `apps/Esign/src/constant/Utils.js:1475-1488`（`widgetDataValue`）
+ * - `apps/Esign/src/constant/Utils.js:4314-4383`（`updateDateWidgetsRes`）
+ * - `apps/Esign/src/components/pdf/WidgetsValueModal.jsx:98-122`（`isSave` 同值编辑器两入口语义）
  *
  * 适配说明：
  * 1. 移除全局 `localStorage.Extand_Class` 优先级，改用显式 `roleProfile`；
@@ -20,7 +20,7 @@ import React from 'react'
 const h = React.createElement
 const Y_TOLERANCE = 5
 
-/** 原 esign Utils.js:1475 widgetDataValue + 预填控件类型规范化。 */
+/** 原 Esign Utils.js:1475 widgetDataValue + 预填控件类型规范化。 */
 export function widgetDataValue(type, value) {
   const t = String(type || '').toLowerCase()
   if (t === 'name') return value?.Name || value?.name || (typeof value === 'string' ? value : '')

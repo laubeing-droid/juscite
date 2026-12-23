@@ -1,8 +1,8 @@
 /**
  * Juscite docs — 模板访谈向导状态机与模板学习字段识别确认流（P02-W52 / A0090, K0270, M022）。
  *
- * 来源：case-access-ref（AGPL-3.0 — 许可原文见 upstream/prism-interview/LICENSE.txt，**不得重新标注为 MIT**）
- *   原文件：backend/src/lib/templateInterview.ts（逐字节副本见 upstream/prism-interview/templateInterview.ts）
+ * 来源：doc-context（AGPL-3.0 — 许可原文见 upstream/template-interview/LICENSE.txt，**不得重新标注为 MIT**）
+ *   原文件：backend/src/lib/templateInterview.ts（逐字节副本见 upstream/template-interview/templateInterview.ts）
  *   改了什么：
  *     - TS→JS 完整转写 InterviewState 状态机（getNextField / buildFieldQuestion / getNextQuestion /
  *       isInterviewComplete / advanceInterview / applySkip / extractFieldAnswer / save/load/cancel/complete）。
@@ -24,7 +24,7 @@ function interviewError(message, status = 400, code = 'interview_error', extra =
 }
 
 /**
- * Unicode 安全字段键归一（替代 Prism 原仅保留 [a-z0-9] 的 normalizeFieldName，防止中文字段碰撞）。
+ * Unicode 安全字段键归一（替代 DocContext 原仅保留 [a-z0-9] 的 normalizeFieldName，防止中文字段碰撞）。
  * @param {string} value
  * @returns {string}
  */

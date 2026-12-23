@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import JSZip from 'jszip'
 import { businessRequest } from './playbooks.js'
-import { allocateFilename, DOCUMENT_ZIP_REPORT_FILENAME } from './upstream/prism/p11-document-zip/filenames.js'
+import { allocateFilename, DOCUMENT_ZIP_REPORT_FILENAME } from './upstream/doc-context/p11-document-zip/filenames.js'
 
 const fail = (code, message, docsStatus) => { throw Object.assign(new Error(message), { code, docsStatus }) }
 

@@ -3,7 +3,7 @@
  * （docs/index.js 只在 config.wopiEnabled 为真时创建本服务并注册路由）。
  *
  * 来源登记（登记集中 PROVENANCE.md 本包节，成品代码不加文件头声明）：
- *   court-directory-org（AGPL-3.0）WopiEndpoint.java 的四端点合同（CheckFileInfo/GetFile/
+ *   wopi-spec（AGPL-3.0）WopiEndpoint.java 的四端点合同（CheckFileInfo/GetFile/
  *   PutFile/lockOperation）与「令牌绑定文档（jti）+用户（sub）、无角色令牌重放无处
  *   可用」的授权面转写；原 EJB/WildFly/JWT-Elytron 容器面、内存锁 ConcurrentHashMap
  *   不照搬——锁落 docs 同库表（进程重启后锁到期行为一致），签名用 node:crypto HMAC。
@@ -48,7 +48,7 @@ export function createWopiService({ db, docs, docx, apiRoute, json, providerUrl 
     return { token: `${payload}.${signature}`, expires_at: expires, ttl_seconds: ttl }
   }
 
-  /** 校验令牌并核对文档绑定（court-directory validate 同构：签名→过期→jti=documentId）。 */
+  /** 校验令牌并核对文档绑定（wopi-spec validate 同构：签名→过期→jti=documentId）。 */
   const verifyToken = (token, documentId) => {
     if (typeof token !== 'string' || token === '') fail('缺少 access_token')
     const dot = token.indexOf('.')
@@ -66,7 +66,7 @@ export function createWopiService({ db, docs, docx, apiRoute, json, providerUrl 
     return user
   }
 
-  /** 当前未过期锁；到期即清（court-directory currentLock 同语义，落库保重启一致）。 */
+  /** 当前未过期锁；到期即清（wopi-spec currentLock 同语义，落库保重启一致）。 */
   const currentLock = fileId => {
     const row = db.prepare('SELECT lock_id, expires_at FROM wopi_locks WHERE file_id=?').get(fileId)
     if (!row) return null
@@ -91,7 +91,7 @@ export function createWopiService({ db, docs, docx, apiRoute, json, providerUrl 
 
   const queryOf = request => new URL(request.url).searchParams
 
-  // ---- CheckFileInfo（court-directory @GET /{id} 合同；路径参数改 query——同插件 apiRoute 面为精确路由）----
+  // ---- CheckFileInfo（wopi-spec @GET /{id} 合同；路径参数改 query——同插件 apiRoute 面为精确路由）----
   apiRoute('/wopi/token', ['POST'], async request => {
     const body = await request.json().catch(() => null)
     const documentId = String(body?.documentId ?? body?.document_id ?? '')

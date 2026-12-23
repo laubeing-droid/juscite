@@ -21,10 +21,10 @@ import { inflateRawSync } from 'node:zlib'
 // 直接加载）；extractTrackedChangeIds/readDocxParagraphTexts 供 docx_read 诊断面。
 import { resolveTrackedChange, extractTrackedChangeDetails, extractTrackedChangeIds, readDocxParagraphTexts } from './upstream/mike/docx-tracked-changes.mjs'
 import { applyDocxEdits } from './upstream/mike/docx-edit-engine.mjs'
-import { findPastListLabel } from './upstream/redline/list-label.js'
-import { readComparisonParagraphs } from './upstream/redline/version-compare.js'
+import { findPastListLabel } from './upstream/ooxml-redline/list-label.js'
+import { readComparisonParagraphs } from './upstream/ooxml-redline/version-compare.js'
 import { createKeyedLock } from './upstream/mike/documentLocks.ts'
-// P02-W10 U0142：外边界预算校验（doc-bridge plugins/office/docx.js 原函数照搬，
+// P02-W10 U0142：外边界预算校验（OfficeDoc plugins/office/docx.js 原函数照搬，
 // 见 upstream/doc-bridge/docx-validation.js 头注；≤64MiB 原件、展开 ≤128MiB、≤10000
 // 部件、15s inflate 时限；超预算抛 OFFICE_INVALID_DOCX 同名错误）。
 import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
@@ -51,7 +51,7 @@ const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 // P02-W10 U0142：外边界预算校验的边界划分（单次中央目录遍历，decode 与 index.js
 // 模板暂存守卫共用）。返回 { legacyBackslash, declarationOk }：
 //   · legacyBackslash=true：条目名含 '\' 的老版 Windows Word 归档（A0058 等价查找
-//     兼容面，P01-W12 已落地「导入原字节保留」语义）——doc-bridge 原 validateDocx 对反斜杠
+//     兼容面，P01-W12 已落地「导入原字节保留」语义）——OfficeDoc 原 validateDocx 对反斜杠
 //     条目名一律抛 OFFICE_INVALID_DOCX，硬上会推翻该兼容语义；此类件走原读链。
 //   · declarationOk：document.xml 的 XML 声明检查结果（false=尝试写了声明但非法，
 //     具名拒绝 OFFICE_INVALID_DOCX_XML_DECLARATION；XML 声明按规范可选——无声明
@@ -880,7 +880,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     },
   }
   /* ── P07-W14（A0962）：文书要素与要素-证据关联（docs 同库两附属表 doc_elements /
-   * doc_element_sources）。行为素材来源 juscite-doc-heuristics-261205-v0.3.24（无许可文件）
+   * doc_element_sources）。行为素材来源 juscite-文书规则-261205-v0.3.24（无许可文件）
    * 的 document-elements.ts / element-evidence.ts；按现 docs 版本库重写：
    * element_id 稳定（不以显示顺序做身份）、同事务更新要素与所选证据、换版标待复核
    * 不悄悄沿用 isConfirmed、删除要素才级联删其引用、跨 case 证据拒绝、模型摘录
@@ -1090,7 +1090,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       throw error
     }
   }
-  // P12-W22（A0041）：文档跨案转移（move）与复制（copy，review-anchor assign-or-copy + mike copyFiles 控制流）。
+  // P12-W22（A0041）：文档跨案转移（move）与复制（copy，reviewAnchor assign-or-copy + mike copyFiles 控制流）。
   const transferDocument = input => {
     const documentId = String(input?.documentId ?? input?.document_id ?? '').trim()
     const targetCaseId = String(input?.targetCaseId ?? input?.target_case_id ?? '').trim()

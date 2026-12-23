@@ -1,7 +1,7 @@
 /**
  * 工作台证据导出族（P02-W08：A0244 四类导出 = 目录/质证/组卷/署名）。
  *
- * 来源：doc-heuristics juscite-doc-heuristics-261205-v0.3.24 source/out/main/index.js（无许可文件，
+ * 来源：文书规则 juscite-文书规则-261205-v0.3.24 source/out/main/index.js（无许可文件，
  * 未授予复制权；业主 2026-12-08 授权范围；登记见 PROVENANCE.md 本包节）
  *   EXPORT_EXECUTE（证据目录：列选择/组头行/组证明目的/落款投影）→ buildCatalogMarkdown
  *   CROSS_EXAM_EXPORT_DOCX（质证意见：单元头/三性/证明目的两段式/落款）→ buildCrossExamMarkdown
@@ -12,7 +12,7 @@
  * 产物 DOCX 由 index.js 沿现 docx_worker from-markdown 出件，PDF 合卷走 P01 A0252
  * 的 merge-supplement 两遍目录（同一冻结快照，目录页码绑定冻结 revision）。
  *
- * 修原编号 prefix 双重添加：doc-heuristics把 numberingPrefix 与已含前缀的 serialNumber
+ * 修原编号 prefix 双重添加：文书规则把 numberingPrefix 与已含前缀的 serialNumber
  * 直接拼接导致「证据证据1」；本实现 evidenceSerial 只在前缀尚未存在时补一次。
  *
  * @module @juscite/dsh-docs/evidence-export
@@ -42,7 +42,7 @@ function table(headers, rows) {
 }
 
 /**
- * 证据目录投影（doc-heuristics EXPORT_EXECUTE 列/组/落款；证据内容/证明对象/证明目的各列
+ * 证据目录投影（文书规则 EXPORT_EXECUTE 列/组/落款；证据内容/证明对象/证明目的各列
  * 保留，已组条目证明目的不重复——组行已给出共同目的时条目目的列留空）。
  * entries: [{ serialNumber, displayName, evidenceContent, evidenceType, evidenceSource,
  *            proofObject, proofContent, pageRange }]
@@ -61,7 +61,7 @@ export function buildCatalogMarkdown(snapshot = {}) {
     entry.evidenceType ?? '',
     entry.evidenceSource ?? '',
     entry.proofObject ?? '',
-    // 已组条目的共同目的由组行给出，条目列不重复（doc-heuristics组内 proofContent 置空同款）。
+    // 已组条目的共同目的由组行给出，条目列不重复（文书规则组内 proofContent 置空同款）。
     inGroup ? '' : entry.proofContent ?? '',
     entry.pageRange ?? '',
   ]
@@ -81,7 +81,7 @@ export function buildCatalogMarkdown(snapshot = {}) {
 }
 
 /**
- * 质证意见投影（doc-heuristics CROSS_EXAM_EXPORT_DOCX：单元标题 +【质证意见】三性段+证明目的段，
+ * 质证意见投影（文书规则 CROSS_EXAM_EXPORT_DOCX：单元标题 +【质证意见】三性段+证明目的段，
  * 引用证据列表带原编号/页码）。
  * units: [{ title, opinionText, authenticity, legality, relevance,
  *           entries: [{ name, originalNumber, page }], references: [...] }]
@@ -110,7 +110,7 @@ export function buildCrossExamMarkdown(snapshot = {}) {
   return assembleDocument(snapshot, body)
 }
 
-/** 署名/落款页投影（doc-heuristics落款段：提交人/委托诉讼代理人/提交日期）。 */
+/** 署名/落款页投影（文书规则落款段：提交人/委托诉讼代理人/提交日期）。 */
 export function buildSignatureMarkdown(snapshot = {}) {
   const body = [
     `提交人：${snapshot.party ?? ''}`, '',
@@ -122,7 +122,7 @@ export function buildSignatureMarkdown(snapshot = {}) {
 }
 
 /**
- * 组卷合卷计划（doc-heuristics EXPORT_MERGE_PDF 数据投影 + 缺件对账）：
+ * 组卷合卷计划（文书规则 EXPORT_MERGE_PDF 数据投影 + 缺件对账）：
  * 返回 merge-supplement（P01 A0252 两遍目录）所需 files/sourceIds/名称清单；
  * 缺件不是静默全绿——missing 非空且 requireComplete 时具名失败。
  * files: [{ name, kind: 'pdf'|'image', title, serialNumber, contentBase64?, path? }]

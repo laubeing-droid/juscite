@@ -3,7 +3,7 @@
 //   CITE_TABLE_CELLS_TOOL 形状、tabularCitations 的 build/verify/sourceOf 闭包、
 //   createCitationRecorder（ref 去重/MAX_CITATIONS 上限/未找到提示/gap 提示/
 //   uniqueSources/unrecordedMarkerRefs）；本文件去 TypeScript 类型改写为 ESM。
-// - review-anchor backend/src/routes/tabular.ts:910-945（AGPL-3.0）：旧 <CITATIONS>
+// - reviewAnchor backend/src/routes/tabular.ts:910-945（AGPL-3.0）：旧 <CITATIONS>
 //   尾块 parseTabularCitations 仅作存量兼容面；按本包验收补坏尾块/越界/
 //   重复 ref/未读格的具名拒绝且保留其余合法引用。
 // 本仓适配：行列读取按矩阵 (row_id, column_id) 稳定身份（col_index/row_index 仅作
@@ -600,7 +600,7 @@ export function unrecordedMarkersNotice(refs) {
 }
 
 // ---------------------------------------------------------------------------
-// Legacy <CITATIONS> tail block (review-anchor 存量兼容面；解析后先验结构再映快照)
+// Legacy <CITATIONS> tail block (reviewAnchor 存量兼容面；解析后先验结构再映快照)
 // ---------------------------------------------------------------------------
 
 const TABULAR_CITATIONS_BLOCK_RE = /<CITATIONS>\s*([\s\S]*?)\s*<\/CITATIONS>/

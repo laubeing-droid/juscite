@@ -3,12 +3,12 @@
  * 叶子 fillTemplateDocx），产物按 role=deliverable 登记回原行号，失败行可只
  * 重试。字段/SQL/状态机/调用顺序/固定样本期望照抄固定决定
  * DOCS-TEMPLATE-BATCH-01 的 fixed_contract（施工方案-逐条归位/
- * 低成本施工-固定技术决定-docs.json）；三位置职责固定：upstream/redline/
+ * 低成本施工-固定技术决定-docs.json）；三位置职责固定：upstream/ooxml-redline/
  * template-batch.js 只有原纯映射，本文件只有本地批次业务，client/docs-client.js
- * 是编辑源。合成来源（见 PROVENANCE.md P02-W01 节）：redline
+ * 是编辑源。合成来源（见 PROVENANCE.md P02-W01 节）：ooxml-redline
  * template-batch-routes.ts 的 read/preview/sample/create 语义与缺项/逐行结果、
- * response-schema documents.ex bulk_build 的每实例构建日志语义与 pipeline_runner.ex 的
- * 阶段顺序/部分成功/ZIP 排除失败项语义、element-templates fingerprint_service 的结构
+ * responseSchema documents.ex bulk_build 的每实例构建日志语义与 pipeline_runner.ex 的
+ * 阶段顺序/部分成功/ZIP 排除失败项语义、elementTemplates fingerprint_service 的结构
  * 指纹纯函数（删 Django ORM/云 LLM）。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,9 +18,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { read, utils } from 'xlsx'
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom'
-import { autoMatch, batchDocumentName, identifyingKey, rowFill, templateBatchFields } from './upstream/redline/template-batch.js'
-import { fillTemplateDocx } from './upstream/redline/template-fill-leaf.mjs'
-import { docxodus } from './upstream/redline/docxodus.js'
+import { autoMatch, batchDocumentName, identifyingKey, rowFill, templateBatchFields } from './upstream/ooxml-redline/template-batch.js'
+import { fillTemplateDocx } from './upstream/ooxml-redline/template-fill-leaf.mjs'
+import { docxodus } from './upstream/ooxml-redline/docxodus.js'
 import { csvFormulaGuard } from './tabular-export-guard.mjs'
 import { documentSkillExecute } from './tools.js'
 
@@ -131,18 +131,18 @@ export function readSpreadsheet(fileName, buffer, encoding) {
   return { columns, rows, dropped }
 }
 
-/* ─────────────────────── 外部模板结构指纹（element-templates fingerprint_service 纯函数） ─────────────────────── */
+/* ─────────────────────── 外部模板结构指纹（elementTemplates fingerprint_service 纯函数） ─────────────────────── */
 
-// 需要忽略的样式属性名后缀（字体、颜色、大小等；element-templates _STYLE_ATTR_PATTERNS）。
+// 需要忽略的样式属性名后缀（字体、颜色、大小等；elementTemplates _STYLE_ATTR_PATTERNS）。
 const STYLE_ATTR_RE = /(?:rFonts|sz|szCs|color|highlight|shd|lang|b|bCs|i|iCs|u|strike|dstrike|vanish|caps|smallCaps|spacing|kern|position|vertAlign|em|fitText)$/
-// 需要移除的样式元素（element-templates _STYLE_ELEMENT_TAGS）。
+// 需要移除的样式元素（elementTemplates _STYLE_ELEMENT_TAGS）。
 const STYLE_ELEMENT_TAGS = new Set(['rFonts', 'sz', 'szCs', 'color', 'highlight', 'shd', 'lang', 'b', 'bCs', 'i', 'iCs', 'u',
   'strike', 'dstrike', 'vanish', 'caps', 'smallCaps', 'spacing', 'kern', 'position', 'vertAlign', 'em', 'fitText'])
 const localTag = (name) => (name.indexOf(':') >= 0 ? name.slice(name.indexOf(':') + 1) : name)
 
 /** 结构指纹：解析 word/document.xml → 清空全部文本内容（ElementTree
  * text/tail 清空语义）→ 移除样式元素与样式属性 → SHA-256。同结构模板同指纹，
- * 用于复用已确认映射（element-templates compute_fingerprint；删 Django ORM/云 LLM/文件
+ * 用于复用已确认映射（elementTemplates compute_fingerprint；删 Django ORM/云 LLM/文件
  * 读取——输入即 XML 文本）。 */
 export function templateFingerprint(documentXml) {
   const doc = new DOMParser().parseFromString(documentXml, 'text/xml')
@@ -384,7 +384,7 @@ export function createTemplateBatchesService({ db, docs, docx, executeTemplateFi
   }
 
   /* — 映射记忆（doc_template_batch_mappings；原 readMappings 语义 +
-     element-templates matching_service「同指纹复用已确认映射」语义）— */
+     elementTemplates matching_service「同指纹复用已确认映射」语义）— */
   const rememberedMapping = (templateId) => {
     const row = db.prepare('SELECT mapping_json FROM doc_template_batch_mappings WHERE template_id = ?').get(templateId)
     const value = row ? parseJsonObject(row.mapping_json, null) : null
@@ -884,10 +884,10 @@ export function mountTemplateBatches(ctx, { db, docs, docxService, apiRoute, jso
 }
 
 /* ─────────────────── P02-W05：专用材料包（A0653） ───────────────────
- * element-templates authorization/preservation/supplementary 三服务函数转写：上下文选择/
+ * 要素模板 authorization/preservation/supplementary 三服务函数转写：上下文选择/
  * 模板选择/缺件清单语义保原，宿主依赖换成现 docxtpl worker + docs 登记 +
  * 律师确认输入。六份真实模板与字段映射在 packaging/assets-src/skills/
- * legal_document_formatting/templates/element-templates-specialized（SOURCE.md 登记）。
+ * legal_document_formatting/templates/cn-specialized（SOURCE.md 登记）。
  * 边界：缺项标 partial 不整套假成功；一次落盘失败不返回上次路径（每次落盘
  * 返回本次真实 documentId/revision）；授权权限（代理事项）空白阻止外发；
  * 保全不自动决定冻结额或送达；补充协议参与方由律师确认、可不同于主合同；
@@ -914,7 +914,7 @@ const SPECIALIZED_KINDS = ['authorization', 'preservation', 'supplementary']
 let specializedTemplatesRootCache
 function specializedTemplatesRoot() {
   if (specializedTemplatesRootCache) return specializedTemplatesRootCache
-  const relative = join('packaging', 'assets-src', 'skills', 'legal_document_formatting', 'templates', 'element-templates-specialized')
+  const relative = join('packaging', 'assets-src', 'skills', 'legal_document_formatting', 'templates', 'cn-specialized')
   let dir = dirname(fileURLToPath(import.meta.url))
   for (let level = 0; level < 9; level++) {
     const candidate = join(dir, relative)
@@ -967,7 +967,7 @@ export function createSpecializedPackagesService({ db, docs, docx, executeTempla
   // worker 失败具名）。模板名限六份白名单，路径由服务端定位，不接受客户端路径。
   const renderSpecialized = async (templateName, values, exec) => {
     const root = specializedTemplatesRoot()
-    if (!root) specializedFail('专用材料模板目录缺失（element-templates-specialized）', 'specialized_templates_missing', 503)
+    if (!root) specializedFail('专用材料模板目录缺失（cn-specialized）', 'specialized_templates_missing', 503)
     const available = Array.isArray(exec?.availableTemplates) ? exec.availableTemplates : null
     if (available && !available.includes(templateName)) {
       specializedFail(`未绑定模板「${SPECIALIZED_TEMPLATE_LABELS[templateName] ?? templateName}」`, 'specialized_template_missing', 409)

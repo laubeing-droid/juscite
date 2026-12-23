@@ -53,12 +53,12 @@ const DOCUMENT_PROFILES = new Set(['legal-default', 'academic', 'litigation'])
 const PATH_ARGUMENTS = new Set(['--input', '--output', '--output-dir', '--reference', '--spec', '--structure', '--structure-spec', '--values', '--classification', '--manifest', '--sources-meta'])
 
 const OPERATIONS = {
-  // P02-W06：docx 白名单加 legal-opinion / case-ref-filing / format-audit /
+  // P02-W06：docx 白名单加 legal-opinion / court-filing / format-audit /
   // format-normalize / word-to-markdown（同 worker 派生操作，仍同唯一工具）。
-  // P01-W15：docx/document-list（卷宗文档清单 DOCX 生成器，经 cn-doc-document-organization
+  // P01-W15：docx/document-list（卷宗文档清单 DOCX 生成器，经 cn-document-organization
   // 脚本同 worker 通道；产物登记现 docs 导入面）。
   docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill', 'fields',
-    'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown', 'document-list']),
+    'legal-opinion', 'court-filing', 'format-audit', 'format-normalize', 'word-to-markdown', 'document-list']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
   // P01-W15：bates（有序源 PDF 连续 Bates 编号，upstream/marisol/bates_number）。
@@ -893,7 +893,7 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   if (kind === 'docx' && operation === 'replace') required.push('--input', '--output', '--old', '--new')
   if (kind === 'docx' && operation === 'template-fill') required.push('--input', '--output', '--values')
   // P02-W06：新增派生操作同样必须指明受控输入/输出路径。
-  if (kind === 'docx' && (operation === 'legal-opinion' || operation === 'case-ref-filing')) required.push('--input', '--output')
+  if (kind === 'docx' && (operation === 'legal-opinion' || operation === 'court-filing')) required.push('--input', '--output')
   if (kind === 'docx' && operation === 'format-audit') required.push('--input')
   if (kind === 'docx' && (operation === 'format-normalize' || operation === 'word-to-markdown')) required.push('--input', '--output')
   if (kind === 'xlsx' && operation === 'inspect') required.push('--input')
@@ -1638,8 +1638,8 @@ async function executeDocumentListOperation(workerArgs, exec, pdfTools, workspac
     }
     const skillRoot = documentSkillRoot()
     if (!skillRoot) return errorOutcome('legal-document-formatting Skill is unavailable')
-    const organizer = join(dirname(skillRoot), 'cn-doc-document-organization', 'scripts', 'organize_document.py')
-    if (!existsSync(organizer)) return errorOutcome('cn-doc-document-organization Skill is unavailable (organize_document.py missing)')
+    const organizer = join(dirname(skillRoot), 'cn-document-organization', 'scripts', 'organize_document.py')
+    if (!existsSync(organizer)) return errorOutcome('cn-document-organization Skill is unavailable (organize_document.py missing)')
     const python = await findPython(skillRoot, exec?.signal)
     if (!python) return exec?.signal?.aborted ? cancelledOutcome() : errorOutcome('Bundled Office Python runtime is missing or cannot start. Reinstall Juscite; end-user runtime setup is disabled.')
     const result = await runProcess(python.command, [...python.prefix, organizer, ...positional, ...passthrough],

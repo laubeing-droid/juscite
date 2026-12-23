@@ -2,9 +2,9 @@
  * P02-W03（G013 / K0547）：占位符展示目录 DTO 与模板树构建（zh-CN 排序）。
  *
  * 语义参考：
- * - court-directory-org PlaceHolderCatalog.java（**AGPL-3.0**，仅引用分类语义，未复制源码）：
+ * - wopi-spec PlaceHolderCatalog.java（**AGPL-3.0**，仅引用分类语义，未复制源码）：
  *   key/label/category/subCategory/context/alias 统一 DTO，German Collator 改为 zh-CN。
- * - court-directory-org TemplatesTreePanel.java traverseFolders（**AGPL-3.0**，仅引用排序/选中刷新规则）：
+ * - wopi-spec TemplatesTreePanel.java traverseFolders（**AGPL-3.0**，仅引用排序/选中刷新规则）：
  *   按 folder_path 派生有序树，兼容根目录模板。
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -132,7 +132,7 @@ export function buildTemplateTree(templates = []) {
 }
 
 /* ── P12-W22（K0568）：模板资产 ZIP 导入导出与必需项检查 ──
- * 语义转写自 response-schema `lib/response-schema_doc/template_assets/template_assets.ex:178-272`
+ * 语义转写自 responseSchema `lib/responseSchema_doc/template_assets/template_assets.ex:178-272`
  * 及 `global_file.ex:64`（AGPL-3.0，仅取纯分派/必需项检查语义，不标 MIT）。
  */
 const REQUIRED_ASSET_ITEMS = ['name', 'fields', 'assets']

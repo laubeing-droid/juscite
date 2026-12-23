@@ -8,11 +8,11 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   import { ActionsPanel } from './actions-panel.js'
   import { CaseBriefCard } from '../../legal/client/casebrief-card.js'
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
-  // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
+  // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；HtmlImport 白名单配置 + DOMPurify 3.5.1 固定模块）。
   const { sanitizeImportedHtml } = require('./html-import.js')
   // P13-W157（K0144）：共享组卡组件（mike EditCardsSection 同构建落地；契约缺失渲染空态）。
   const { EditCardsSection, EditCardsSectionContext } = require('./edit-cards-section.tsx')
-  // P06-W51（A0048）：矩阵单元格组件（review-anchor TabularCell 复制适配，同构建内联；React 宿主 external）。
+  // P06-W51（A0048）：矩阵单元格组件（reviewAnchor TabularCell 复制适配，同构建内联；React 宿主 external）。
   const { MatrixCell } = require('./matrix-cell.tsx')
   // P02-W58（A0720/A0816）：法研结果工具栏 Word/HTML 导出动作（同 owner 源，与 entry.tsx 同一 factory）。
   const { registerHtmlExportAction, ExportHtmlAction } = require('./src/entry.tsx')
@@ -20,7 +20,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   // P04-W11：规则库页组件（./playbooks.js，登记见 PROVENANCE.md「docs 包 P04-W11」节）；
   // 同 owner 内部 import，随本 factory 一并打包，React 仍宿主 external。
   const { PlaybookPage } = require('./playbooks.js')
-  // P04-W12：表格交错定位 DP（../upstream/doc-heuristics 纯函数）与八阶段质量纯函数
+  // P04-W12：表格交错定位 DP（../upstream/docHeuristics 纯函数）与八阶段质量纯函数
   // （../review-delivery.js 无 import 依赖）；同 owner 内联打包，React 仍宿主 external。
   const { locateTableQuote } = require('../upstream/doc-heuristics/table-quote-locator.js')
   const { qualityStages, qualityVerdict } = require('../review-delivery.js')
@@ -37,7 +37,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
     if (!response.ok || value.ok === false) throw new Error(value.message || value.error || '文书操作未完成')
     return value
   }
-  // A0056：按 documentId:revision 做模块级字节缓存并共享在途请求（来源：review-anchor frontend/src/app/hooks/useFetchDocxBytes.ts:14 逻辑适配）。
+  // A0056：按 documentId:revision 做模块级字节缓存并共享在途请求（来源：reviewAnchor frontend/src/app/hooks/useFetchDocxBytes.ts:14 逻辑适配）。
   const docxBytesCache = new Map(), docxBytesInFlight = new Map()
   const docxCacheKey = (documentId, revision) => `${documentId}:${revision ?? 'latest'}`
   function invalidateDocxBytesCache(documentId) {
@@ -119,7 +119,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
     return { documentId: snapshot.documentId ?? locator.documentId ?? null, revision: snapshot.revision ?? locator.sourceRevision ?? null, locator, text: lines.join('\n') }
   }
   // PPTX 方法（A0945）：与 packaging/assets-src/skills/legal_document_formatting/SKILL.md
-  // 追加节同源的要义；cn-doc 233 行指南只作方法参照（专有许可，不复制原文）。
+  // 追加节同源的要义；CnDocGuide 233 行指南只作方法参照（专有许可，不复制原文）。
   const PPTX_METHOD_GUIDE = [
     'PPTX 方法（本机流程）',
     '1. 新建演示文稿：统一走 open-kimi-ppt 技能（可编辑 PPTD 项目 → 统一 runner 导出），不要在 document_skill_execute 里新建 PPTX。',
@@ -129,7 +129,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
     '5. 检查：逐页看真实渲染的文字遮挡/截断/占位，有问题只改受影响页并同版本报告；没有发现问题不人为改一处刷检查；原文引用保来源，文字与渲染分别验。',
   ].join('\n')
 
-  // P03-W13（A0167）：5 秒停顿保存计时器（response-schema AutoSaveManager 的 idle-debounce 行为
+  // P03-W13（A0167）：5 秒停顿保存计时器（responseSchema AutoSaveManager 的 idle-debounce 行为
   // 转写：输入重置计时；停满 idleMs 且 dirty 且无在途保存/操作时调用现 save()）。
   // 与既有 30s 周期 autosave、blur 保存并联，同一 dirty/operation 条件；卸载 cancel。
   // 保存失败或 409 时 error 由 onError 上升、dirtyRef 保持 true（本地字与提示不丢）。
@@ -145,7 +145,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
     }
     return { reset: arm, cancel: () => { if (timer) { clearTimeout(timer); timer = null } } }
   }
-  // P03-W13（A0178/A0535）：doc-bridge recovery UX——上次未保存外部编辑会话检测与
+  // P03-W13（A0178/A0535）：OfficeDoc recovery UX——上次未保存外部编辑会话检测与
   // 恢复/丢弃两钮。恢复只载已保存内容（重新打开当前版本；会话副本继续由服务端
   // 观察器接管），不谎称回收未发送字节。状态/动作在 DocsPage，此处纯渲染
   // （沿 renderCopyTemplateDialog 同款）。
@@ -260,7 +260,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
     if (!innerFramePresent) return { code: 'vendor_missing', detail: assetBase + 'onlyoffice/web-apps/（编辑器内层框架未建立）' }
     return { code: 'document_open_failed', detail: message }
   }
-  // doc-worker's shipped ranuts/document wrapper owns the complete OnlyOffice editing/conversion UI.
+  // DocFormatter's shipped ranuts/document wrapper owns the complete OnlyOffice editing/conversion UI.
   async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError, readyTimeoutMs = 60000, fileType = '' }) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     const declaredKind = String(fileType || '').toLowerCase()
@@ -1498,7 +1498,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   //    表格定位四组件。报告一律是独立附件（POST /review-reports 存档，固定源
   //    revision），律师逐条人工采纳才走 docx_comments/docx_edit tracked 面；未采纳
   //    不改正文；对抗报告完成前后显示 DOCX bytes(sha256)/revision 核对值，变化即示
-  //    异常。表格唯一行定位走 docs/upstream/doc-heuristics DP（唯一行才选中；失败显示
+  //    异常。表格唯一行定位走 docs/upstream/docHeuristics DP（唯一行才选中；失败显示
   //    not_found/ambiguous/limit 准确原因，不返回首命中伪范围）。──
   const P04W12_CATEGORIES = ['Definitions', 'Cross-References', 'Internal Consistency', 'Parties and Entity Names', 'Numbers, Dates, and Calculations', 'Grammar and Typos', 'Numbering', 'Formatting']
   const P04W12_SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 }
@@ -6013,7 +6013,7 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   function resolveCommentThreadForSelection(comments, selectionText) {
     const normalized = collapseSpace(String(selectionText ?? ''))
     if (!normalized) return { status: 'empty' }
-    // 已解决线程不作回复目标（redline 回复规则：resolved 不再接受回复）。
+    // 已解决线程不作回复目标（ooxml-redline 回复规则：resolved 不再接受回复）。
     const roots = (Array.isArray(comments) ? comments : []).filter(row => row && row.parent === null && !row.detached && row.resolved !== true)
     const candidates = roots.filter(row => {
       const quote = collapseSpace(String(row.quote ?? ''))
@@ -7227,9 +7227,9 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   const MATRIX_COLUMN_FORMATS = ['text', 'date', 'monetary_amount', 'percentage', 'bulleted_list', 'yes_no', 'tag', 'number', 'currency']
   const MATRIX_COLUMN_ASSETS = [
     { id: 'nda-tabular-review', label: 'NDA 审查列组（9 列 · mike-workflows）' },
-    { id: 'commercial-agreement-tabular-review', label: '商业合同审查列组（18 列 · workflow-schema-workflows）' },
-    { id: 'diligence/ma-diligence', label: 'M&A 尽调标准列组（21 列 · diligence）' },
-    { id: 'diligence/ma-diligence-quick', label: 'M&A 尽调快速列组（6 列 · diligence）' },
+    { id: 'commercial-agreement-tabular-review', label: '商业合同审查列组（18 列 · tabular-schemas）' },
+    { id: 'diligence/ma-diligence', label: 'M&A 尽调标准列组（21 列 · diligence-schema）' },
+    { id: 'diligence/ma-diligence-quick', label: 'M&A 尽调快速列组（6 列 · diligence-schema）' },
   ]
   function renderMatrixTable({ columns = [], rows = [], cells = [], selectedRows = [], onToggleRow, onLoadMore, visibleRows = 20, onRegenerateCell, locatedCell, onCitationClick } = {}) {
     const lookup = new Map()

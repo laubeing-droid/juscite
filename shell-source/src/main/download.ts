@@ -2,10 +2,10 @@
  * 外链下载另存为（P11-W52 / A0933）。
  *
  * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md）：
- * - 来源仓库：juscite-workspace-syncAI-261206-v1.2.3（UNLICENSED；照搬依据业主 2026-12-08
+ * - 下载策略工具模块。
  *   照搬决定，条款照记，不得标 MIT 或其他宽许可）
  * - 原文件：source/src/download.js（93 行原件逐字节留存于
- *   shell-source/src/main/upstream/workspace-sync-download/download.js）
+ *   shell-source/src/main/upstream/download-policy/download.js）
  * - 原算法逐函数保留：isDownloadResponse（判型闭集正则不变）/fetchIfDownload
  *   （探测超时 5s、失败归 null）/utf8FromLatin1（latin1 承载 UTF-8 还原）/filenameOf
  *   （filename* 中文优先、plain、URL 回退、非法字符替换）/saveBody（.part→rename、

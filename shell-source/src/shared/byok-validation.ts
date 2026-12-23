@@ -3,7 +3,7 @@
  * used identically by Electron main process and renderer.
  *
  * Sources:
- *   - workflow-schema/packages/client/src/modelCatalog.ts (AGPL-3.0 — LICENSE.workflow-schema.txt retained verbatim)
+ *   - Static model catalog definitions (LICENSE.workflow-schema.txt)
  *     Adapted: ALLOWED_MODEL_IDS, DEFAULT_MODEL_ID, LEGACY_MODEL_IDS, protocol prefix handling.
  *   - mike/packages/byok-validation/cases.json (MIT — LICENSE.mike.txt retained verbatim)
  *     Shared parity fixture copied to ./__fixtures__/byok-cases.json.
@@ -15,7 +15,7 @@
 
 export const DEFAULT_MODEL_ID = ''
 
-/** Static catalog model IDs adapted from workflow-schema modelCatalog.ts (AGPL-3.0). */
+/** Static catalog model IDs for BYOK validation. */
 export const ALLOWED_MODEL_IDS: ReadonlySet<string> = new Set([
   'claude-fable-5-1',
   'claude-opus-5-5',

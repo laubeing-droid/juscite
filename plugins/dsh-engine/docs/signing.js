@@ -5,9 +5,9 @@
  * 以及签署生命周期动作（延期/撤回/拒签/重建/改名/归档，owner 强校验）。
  *
  * 来源与许可：
- * - esign（**AGPL-3.0**，见 client/upstream/esign/LICENSE.txt，不得标为 MIT）
+ * - Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）
  * - docassemble（**MIT**，仅参照字段递归遍历规则 parse.py:3297 / pdftk.py:132）
- * - doc-bridge office-pdf（**AGPL-3.0 / Apache-2.0**，见 client/vendor/doc-bridge-pdf/SOURCE.md）
+ * - OfficeDoc office-pdf（**AGPL-3.0 / Apache-2.0**，见 client/vendor/office-pdf/SOURCE.md）
  *
  * 注意：不声明 P12/CA 身份验证成功；未比对库内 hash 时返回 hashComparison='not_compared' 且 allGreen=false。
  * 离线说明：pkijs@3.4.3 未安装于离线 node_modules，本模块以本机随包 Python cryptography 执行真实 CMS/DER/X.509 密码学验签。
@@ -20,7 +20,7 @@ import {
   addWidgetSelfsignOptions,
   handleCheckResponse,
   validateSignatureImageData,
-} from './client/upstream/esign/pdf-widgets.js'
+} from './client/upstream/esign-prep/pdf-widgets.js'
 import { createSignaturesService, stampPdfWithWidgets, verifyStampedPdf } from './signatures.js'
 
 export const DOCX_READONLY_HINT = '完整编辑请用文书页'
@@ -460,7 +460,7 @@ print(json.dumps({
 `
 
 /**
- * 真实 PKCS#7 / CMS 密码学验签器（替代原 esign VerifyDocument.jsx:502-512 仅按日期落 isValid 的缺陷）。
+ * 真实 PKCS#7 / CMS 密码学验签器（替代原 Esign VerifyDocument.jsx:502-512 仅按日期落 isValid 的缺陷）。
  * 支持：
  * - 多签名逐个验签（双签）
  * - ByteRange 边界/重叠校验

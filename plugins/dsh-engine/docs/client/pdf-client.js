@@ -1,6 +1,6 @@
 /**
  * P03-W12（A0099 / A0215 / A0273 / A0393 / A0507）：
- * PDF 批注/表单查看器挂载桥（包装 doc-bridge office-pdf vendor 资源，AGPL-3.0 / Apache-2.0）、
+ * PDF 批注/表单查看器挂载桥（包装 OfficeDoc office-pdf vendor 资源，AGPL-3.0 / Apache-2.0）、
  * 自签面板、PKCS#7/CMS 验签面板（含「未比对」状态，绝不伪造全绿章）。
  *
  * 边界（DOCS-ONLYOFFICE-PRESERVE-01）：
@@ -10,7 +10,7 @@ import React from 'react'
 
 const h = React.createElement
 export const DOCX_READONLY_HINT = '完整编辑请用文书页'
-export const VENDOR_BASE = './vendor/doc-bridge-pdf'
+export const VENDOR_BASE = './vendor/office-pdf'
 const API_PREFIX = '/v1/dsh/plugin-api/api/juscite-docs/'
 
 function defaultRequest(path, method = 'GET', body) {

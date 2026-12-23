@@ -7,10 +7,10 @@
 // 不支持的单元返回具体 diagnostic，原件仍能主编辑器打开人工编辑；同名作者的
 // 对方改动仍可见且不算我方批准（本服务无「我方作者」名单，默认全可见）；
 // 决定事件与 new revision 绑定当前 save 事务（P03-W04 锁/信号边界一致）。
-import { addCommentReplies, replyInitials } from './upstream/redline/docx-comment-replies.js'
-import { applyMarkupDecisions, MarkupDecisionError } from './upstream/redline/markup-decisions.js'
-import { commentReferences, counterpartyItems, readDocxMarkup } from './upstream/redline/docx-markup.js'
-// P03-W08（A0131）：批注写面直改 DOCX XML 所需（同 redline 家族已用依赖，无新增）。
+import { addCommentReplies, replyInitials } from './upstream/ooxml-redline/docx-comment-replies.js'
+import { applyMarkupDecisions, MarkupDecisionError } from './upstream/ooxml-redline/markup-decisions.js'
+import { commentReferences, counterpartyItems, readDocxMarkup } from './upstream/ooxml-redline/docx-markup.js'
+// P03-W08（A0131）：批注写面直改 DOCX XML 所需（同 ooxml-redline 家族已用依赖，无新增）。
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 
@@ -22,9 +22,9 @@ const REPLY_LIMIT = 4000
 // ===== P03-W08（A0131 主项；A0064/A0133/A0134/A0136/A0138 服务端承接）：批注操作族
 // ——ms-word-addin src/office/comments.ts 五函数（insertRationaleComments/locateComment/
 // resolveComment/replyToComment/deleteAllComments）按卡转录换字节面：原 Word.run +
-// Comment API → docx bytes + @xmldom/xmldom/fflate XML 直写（与 redline 家族同款
+// Comment API → docx bytes + @xmldom/xmldom/fflate XML 直写（与 ooxml-redline 家族同款
 // 依赖，无新增）。来源仓库/版本/原路径/改法登记见 PROVENANCE.md P03-W08 节。
-// 回复写线程沿 P03-W03 已复制的 redline docx-comment-replies.js（addCommentReplies，
+// 回复写线程沿 P03-W03 已复制的 ooxml-redline docx-comment-replies.js（addCommentReplies，
 // 含回读核验）；resolve 写 commentsExtended（w15:done），批注文本/线程零改动；
 // deleteAll 仅 body 范围（原实现同此范围，不冒称全文件清理）；outcomeDto 统一
 // {id,status,reason} 形状。
@@ -48,7 +48,7 @@ const parseXmlPart = text => {
   return new DOMParser({ errorHandler: { warning: bail, error: bail, fatalError: bail } }).parseFromString(text, 'application/xml')
 }
 const serializeXmlPart = doc => new XMLSerializer().serializeToString(doc)
-// 与 redline afterThreads 同款重打包约定（固定 mtime，避免每次保存字节漂移）。
+// 与 ooxml-redline afterThreads 同款重打包约定（固定 mtime，避免每次保存字节漂移）。
 const rezipParts = parts => zipSync(parts, { mtime: new Date(1980, 0, 1) })
 
 // 修订单元可见文字（ins→w:t、del→w:delText 连接），用于 (kind,author,text) 定位。

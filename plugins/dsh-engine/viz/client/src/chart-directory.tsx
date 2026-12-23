@@ -42,7 +42,7 @@ function CatalogSection({threadId,api,call}){
   }
   const query=id=>'?threadId='+encodeURIComponent(threadId)+'&runId='+id
   async function file(id,name){
-    const response=await api('viz/artifact'+query(id)+'&encoding=base64&name='+encodeURIComponent(name))
+    const response=await api('viz-run/artifact'+query(id)+'&encoding=base64&name='+encodeURIComponent(name))
     return Uint8Array.from(atob(response.contentBase64),c=>c.charCodeAt(0))
   }
   async function show(job){
@@ -60,7 +60,7 @@ function CatalogSection({threadId,api,call}){
     let done=false,timer
     async function poll(){
       try{
-        const job=await api('viz/status'+query(record.runId))
+        const job=await api('viz-run/status'+query(record.runId))
         if(done)return
         if(job.status==='running')timer=setTimeout(poll,500)
         else await show(job)
@@ -79,7 +79,7 @@ function CatalogSection({threadId,api,call}){
       catch{throw Error('请检查 '+k+' 的 JSON 格式')}
     }
     await call('validate',{spec:input})
-    const {runId}=await api('viz/start',{threadId,chartSpec:input,confirmed:agreed})
+    const {runId}=await api('viz-run/start',{threadId,chartSpec:input,confirmed:agreed})
     agree(false);setSvg('');setRecord({status:'running',runId})
   }
   const names={title:'标题',source:'来源',scope:'样本口径',unit:'单位',n:'样本量',data:'图表数据',dataset:'逐件记录',view:'分组与筛选'}
@@ -104,7 +104,7 @@ function CatalogSection({threadId,api,call}){
       <button disabled={!agreed} onClick={()=>run(submit)}>校验并出图</button>
       <button onClick={()=>run(reopen)}>重开最近图表</button>
     </fieldset>}
-    {(active||record?.status==='unknown')&&<button onClick={()=>run(async()=>show(await api('viz/cancel',{threadId,runId:record.runId})))}>取消出图</button>}
+    {(active||record?.status==='unknown')&&<button onClick={()=>run(async()=>show(await api('viz-run/cancel',{threadId,runId:record.runId})))}>取消出图</button>}
     {error}<Preview svg={svg}/>
     {record&&<><strong>任务状态 · {record.status}</strong><pre>{pretty(record)}</pre>
       {record.files?.map(name=><button key={name} onClick={()=>run(async()=>download(name,await file(record.runId,name),'application/octet-stream'))}>下载 {name}</button>)}</>}

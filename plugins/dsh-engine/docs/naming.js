@@ -1,7 +1,7 @@
 /**
  * Juscite docs — 文档命名模板服务（P12-W21 / A0459）。
  *
- * 来源语义参考：court-directory-org `FileNameGenerator.java` / `DocumentNameTemplate.java` /
+ * 来源语义参考：wopi-spec `FileNameGenerator.java` / `DocumentNameTemplate.java` /
  * `BulkSaveEntry.setNameTemplate`（AGPL-3.0，仅参考设计语义，未复制源码）。
  *
  * 特点：

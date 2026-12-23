@@ -10,7 +10,7 @@ export function SourcePages({threadId,api,attachSourcePage,adopt,disabled}){
     setBusy(true);setError('')
     try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}
   }
-  const load=runId=>api('viz/status?'+new URLSearchParams({threadId,runId}))
+  const load=runId=>api('viz-run/status?'+new URLSearchParams({threadId,runId}))
   useEffect(()=>{
     let live=true
     const id=localStorage.getItem(storageKey)
@@ -28,14 +28,14 @@ export function SourcePages({threadId,api,attachSourcePage,adopt,disabled}){
   async function launch(mode){
     const readSources=mode==='probe'?{mode,paths:paths.split('\n').map(x=>x.trim()).filter(Boolean)}:
       {mode,previousRunId:task.runId,manual,numbering:Object.fromEntries(Object.entries(numbering).filter(([,v])=>v).map(([k,v])=>[k,JSON.parse(String(v))]))}
-    const {runId}=await api('viz/start',{threadId,confirmed:true,readSources})
+    const {runId}=await api('viz-run/start',{threadId,confirmed:true,readSources})
     if(mode==='probe'){setManual({});setNumbering({})}
     setDirty(false);setPreview(null)
     localStorage.setItem(storageKey,runId)
     setTask({runId,status:'running'})
   }
   async function get(name,view=false){
-    const {contentBase64}=await api('viz/artifact?'+new URLSearchParams({threadId,runId:task.runId,name,encoding:'base64'}))
+    const {contentBase64}=await api('viz-run/artifact?'+new URLSearchParams({threadId,runId:task.runId,name,encoding:'base64'}))
     if(view){setPreview({name,url:'data:image/jpeg;base64,'+contentBase64});return}
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(contentBase64),s=>s.charCodeAt(0))]))
@@ -48,7 +48,7 @@ export function SourcePages({threadId,api,attachSourcePage,adopt,disabled}){
     </label>
     <p>预检仅取可读文字。扫描页先停下，确认后在本机生成 150 DPI 的 PDF 页图。文字与图像并存的页请对照原件核查。</p>
     {btn('确认复制到本次任务并预检',()=>launch('probe'))}
-    {running&&<button type="button" onClick={()=>perform(async()=>setTask(await api('viz/cancel',{threadId,runId:task.runId})))}>停止读图，保留已成页</button>}
+    {running&&<button type="button" onClick={()=>perform(async()=>setTask(await api('viz-run/cancel',{threadId,runId:task.runId})))}>停止读图，保留已成页</button>}
     {task&&<p role="status">{({running:'处理中',done:'处理结束，请检查缺项',cancelled:'已停止',failed:'任务未完成',awaiting_choice:'待选择读图方式'})[task.status]} · {task.stdoutTail?.trim().split('\n').at(-1)} {task.error}</p>}
     {error&&<p role="alert">{error}</p>}
     {report&&<>

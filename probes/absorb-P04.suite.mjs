@@ -2217,7 +2217,7 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
   const { resolve, join } = await import('node:path');
   const { SkillsCatalog } = await import('../plugins/dsh-engine/skills/catalog.js');
   const { createCitationAuditService } = await import('../plugins/dsh-engine/legal/citation-audit.js');
-  const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+  const { createLegalSidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
   const { createRequire } = await import('node:module');
   const JSZip = createRequire(resolve('shell-source/package.json'))('jszip');
   const scope = await mkdtemp(resolve('probes/out/abs-p04-w14-skills-'));
@@ -2346,7 +2346,7 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
     assert.equal(audits.reviewFinding(score.id, 2, 'reject', '合成操作员').decisions.at(-1).decision, 'reject');
 
     const dataDir = join(process.env.JUSCITE_DATA_DIR, 'legal');
-    const home = join(dataDir, 'legal-sidecar');
+    const home = join(dataDir, 'legal_sidecar');
     const inbox = join(home, 'inbox', 'synthetic');
     const sources = join(inbox, 'sources');
     await mkdir(sources, { recursive: true });
@@ -2361,38 +2361,38 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
     }
     await writeFile(join(inbox, 'manifest.json'), JSON.stringify({ package: { name: '合成法源', documentCount: documents.length }, documents }));
     const badData = join(rig.root, 'sidecar-link-test');
-    const badHome = join(badData, 'legal-sidecar');
+    const badHome = join(badData, 'legal_sidecar');
     const outsideRelease = join(rig.root, 'outside-sidecar');
     await cp(inbox, join(badHome, 'inbox', 'synthetic'), { recursive: true });
     await mkdir(outsideRelease);
     await symlink(outsideRelease, join(badHome, 'releases'), process.platform === 'win32' ? 'junction' : 'dir');
-    await assert.rejects(createlegal-sidecarService({ dataDir: badData }).build({ inputId: 'synthetic' }),
-      { code: 'legal-sidecar_path_invalid' });
+    await assert.rejects(createLegalSidecarService({ dataDir: badData }).build({ inputId: 'synthetic' }),
+      { code: 'legal_sidecar_path_invalid' });
     assert.deepEqual(await readdir(outsideRelease), []);
-    const sidecarBuild = await rig.request('/legal-sidecar/build', { inputId: 'synthetic' });
+    const sidecarBuild = await rig.request('/legal_sidecar/build', { inputId: 'synthetic' });
     assert.equal(sidecarBuild.status, 200, JSON.stringify(sidecarBuild.body));
     const build = sidecarBuild.body;
     assert.match(build.releaseId, /^lawrel_[a-f0-9]{32}$/);
     assert.equal(build.changes.length, 5);
-    const active = await api('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId });
+    const active = await api('/legal_sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId });
     assert.equal(active.status, 'active');
-    assert.equal((await api('/legal-sidecar/query?query=' + encodeURIComponent('合成法源'))).releaseId, build.releaseId);
+    assert.equal((await api('/legal_sidecar/query?query=' + encodeURIComponent('合成法源'))).releaseId, build.releaseId);
     const pointer = join(home, 'ACTIVE');
     const prior = await readFile(pointer, 'utf8');
     const source = join(sources, documents[0].path);
     const original = await readFile(source);
     await writeFile(source, Buffer.from('同名换字节'));
-    assert.equal((await rig.request('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId })).body.error,
-      'legal-sidecar_source_hash_mismatch');
+    assert.equal((await rig.request('/legal_sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId })).body.error,
+      'legal_sidecar_source_hash_mismatch');
     assert.equal(await readFile(pointer, 'utf8'), prior);
     await writeFile(source, original);
     await rename(source, join(inbox, 'held.docx'));
-    assert.deepEqual((await api('/legal-sidecar/build', { inputId: 'synthetic' })).missing, [documents[0].path]);
+    assert.deepEqual((await api('/legal_sidecar/build', { inputId: 'synthetic' })).missing, [documents[0].path]);
     await rename(join(inbox, 'held.docx'), source);
     const requested = { releaseId: build.releaseId, sourceSha256: documents[0].sha256, basis: '合成依据',
       validFrom: '2026-01-01', validTo: '2027-01-01', reviewerKind: 'human', actor: '自称人类' };
     const proof = Symbol('合成确认');
-    const sidecar = createlegal-sidecarService({ dataDir, verifyOperator: async (input, context) =>
+    const sidecar = createLegalSidecarService({ dataDir, verifyOperator: async (input, context) =>
       input.operation === 'admission' && context === proof ? { actor: '合成操作员', date: '2026-12-13' } : null });
     const ai = await sidecar.review(requested);
     assert.equal(ai.current[0].admission, 'unverified');
@@ -2402,7 +2402,7 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
     assert.equal(human.history[1].actor, '合成操作员');
     assert.equal(human.history[1].reviewDate, '2026-12-13');
     assert.equal((await sidecar.query({ asOf: '2027-01-02' })).current[0].admission, 'unverified');
-    const overlay = { schemaVersion: 'legal-sidecar.review-overlay/v1',
+    const overlay = { schemaVersion: 'legal_sidecar.review-overlay/v1',
       package: { reviewedAsOf: '2026-12-13', reviewerKind: 'ai_precheck', reviewScope: '合成预检', temporalStatus: 'requires_human_review',
         redistributionStatus: 'not_assessed' },
       documents: [{ sourceSha256: documents[0].sha256, path: documents[0].path, title: '合成修订标题', status: 'unverified_current', documentType: 'law', issuer: '合成机构',
@@ -2410,13 +2410,13 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
         sourceReviewStatus: 'ai_prechecked', temporalReviewStatus: 'unreviewed', extractionReviewStatus: 'unreviewed',
         redistributionStatus: 'not_assessed', statusAsOf: '2026-12-13', evidenceUrls: ['https://fixture.invalid/law/1'], relations: [] }] };
     await writeFile(join(inbox, 'overlay.json'), JSON.stringify(overlay));
-    const revised = await api('/legal-sidecar/build', { inputId: 'synthetic' });
+    const revised = await api('/legal_sidecar/build', { inputId: 'synthetic' });
     assert.notEqual(revised.releaseId, build.releaseId);
     assert.equal(revised.changes[0].after.title, '合成修订标题');
     assert.equal(await readFile(pointer, 'utf8'), prior);
     overlay.documents[0].text = '不得替换正文';
     await writeFile(join(inbox, 'overlay.json'), JSON.stringify(overlay));
-    assert.equal((await rig.request('/legal-sidecar/build', { inputId: 'synthetic' })).body.error, 'legal-sidecar_leaf_failed');
+    assert.equal((await rig.request('/legal_sidecar/build', { inputId: 'synthetic' })).body.error, 'legal_sidecar_leaf_failed');
 
     const catalog = new SkillsCatalog({ roots: [assets], nativeRoots: [assets], legacySkillMd: true,
       customRoot: process.env.JUSCITE_SKILLS_CUSTOM_ROOT, userSkillRoot: process.env.JUSCITE_USER_SKILL_ROOT, assetsSkillRoot: assets });
@@ -2475,13 +2475,13 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
       const state = await load('plugin-client-boot').bootPluginClientBundles();
       const pages = load('slot-registry').listFamilyEntries('sidebar.pages');
       assert.equal(state.failed.length, 0, JSON.stringify(state.failed));
-      return Object.fromEntries(pages.filter(page => ['legal-audit', 'legal-legal-sidecar'].includes(page.decl.key))
+      return Object.fromEntries(pages.filter(page => ['legal-audit', 'legal-legal_sidecar'].includes(page.decl.key))
         .map(page => [page.decl.key, renderToStaticMarkup(page.component({}))]));
     }
     const clientRow = { plugin: entry.plugin, platform: null, code: clientCode, error: null };
     const rendered = await bootLegal([clientRow]);
     assert.match(rendered['legal-audit'] ?? '', /data-citation-audit/, JSON.stringify(rendered));
-    assert.match(rendered['legal-legal-sidecar'], /data-legal-sidecar-release/);
+    assert.match(rendered['legal-legal_sidecar'], /data-legal_sidecar-release/);
     assert.deepEqual(await bootLegal([]), {}, '冷启动禁用清单没有 legal 页面');
     assert.deepEqual(await bootLegal([clientRow]), rendered, '重新启用后同真客户端构件接入两页面');
     console.log('P04-W14 真实 DOCX 指定版本与隔离 Office Python DOCX 法源闭环；客观核对面、四角色 transport、人工身份合成。');
@@ -3591,7 +3591,7 @@ section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Pro
   // 纯函数/库直 import（离线零模型）
   const locator = await import('../plugins/dsh-engine/docs/upstream/doc-heuristics/table-quote-locator.js');
   const trackedMjs = await import('../plugins/dsh-engine/docs/upstream/mike/docx-tracked-changes.mjs');
-  const search = await import('../plugins/dsh-engine/workspace/upstream/review-anchor/document-search.js');
+  const search = await import('../plugins/dsh-engine/workspace/upstream/workspace-review-ref/document-search.js');
   const rd = await import('../plugins/dsh-engine/docs/review-delivery.js');
   const repo = dirname(dirname(fileURLToPath(import.meta.url)));
   // 临时资料根：包号+随机后缀目录（不落 worktree；收工即删）
@@ -4450,7 +4450,7 @@ section('P04-W06', 'element-templates事实/争点/法律分析工作单元、�
       {op:'filter_claims',candidate:filterCandidate,keptClaimKeys:['claim_payment']},
       {op:'filter_claims',candidate:filterCandidate,keptClaimKeys:[]},
     ]
-    const workerRun=spawnSync(officePython,['-B',workerPath],{input:directRequests.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
+    const workerRun=spawnSync(officePython,['-B',workerPath],{input:directRequests.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,REASONING_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
     assert.equal(workerRun.status,0,workerRun.stderr)
     const directOut=workerRun.stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line))
     assert.equal(directOut.length,7)
@@ -4466,10 +4466,10 @@ section('P04-W06', 'element-templates事实/争点/法律分析工作单元、�
     assert.equal(directOut[5].candidate.issue_nodes.length,1)
     assert.equal(directOut[5].candidate.fact_links.length,1)
     assert.equal(directOut[6].ok,false);assert.equal(directOut[6].code,'claims_none_selected')
-    const dangling=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',candidate:directOut[5].candidate,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
+    const dangling=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',candidate:directOut[5].candidate,allowedFactIds:validReq.allowedFactIds,allowedFactReferences:factRefs})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,REASONING_ADDON_SITE:addonSite,PYTHONDONTWRITEBYTECODE:'1'}})
     assert.equal(dangling.status,0,dangling.stderr)
     assert.ok(JSON.parse(dangling.stdout).issues.some(i=>i.code==='unknown_parent_node'),'过滤后悬空父节点被 validator 具名拒绝')
-    const envMissing=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',...validReq})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,legal-reasoning_ADDON_SITE:'',PYTHONPATH:''}})
+    const envMissing=spawnSync(officePython,['-B',workerPath],{input:JSON.stringify({op:'validate',...validReq})+'\n',encoding:'utf8',windowsHide:true,env:{...process.env,REASONING_ADDON_SITE:'',PYTHONPATH:''}})
     assert.equal(envMissing.status,2,'缺 addon site 时 worker_env_missing 退出 2')
     assert.equal(JSON.parse(envMissing.stdout).code,'worker_env_missing')
     const siteEntries=readdirSync(addonSite)
@@ -4481,12 +4481,12 @@ section('P04-W06', 'element-templates事实/争点/法律分析工作单元、�
     const workerDirect=await runPureWorker('validate',validReq)
     assert.equal(workerDirect.ok,true)
     assert.equal(workerDirect.worker_env_missing,undefined)
-    const savedSite=process.env.legal-reasoning_ADDON_SITE
+    const savedSite=process.env.REASONING_ADDON_SITE
     try{
-      process.env.legal-reasoning_ADDON_SITE=join(rig.root,'not-a-site.txt')
+      process.env.REASONING_ADDON_SITE=join(rig.root,'not-a-site.txt')
       writeFileSync(join(rig.root,'not-a-site.txt'),'x')
       await assert.rejects(()=>runPureWorker('validate',validReq),error=>error.code==='worker_failed'&&error.status===500)
-    }finally{if(savedSite===undefined)delete process.env.legal-reasoning_ADDON_SITE;else process.env.legal-reasoning_ADDON_SITE=savedSite}
+    }finally{if(savedSite===undefined)delete process.env.REASONING_ADDON_SITE;else process.env.REASONING_ADDON_SITE=savedSite}
     console.log('pure worker direct probe/4 wheels/worker_failed PASS')
 
     // ── 12. 客户端真实 boot 链：装载/禁用/重新启用 + 案件分析 tab 打开 ──
@@ -4570,7 +4570,7 @@ section('P04-W06', 'element-templates事实/争点/法律分析工作单元、�
         await mount('juscite-cases-workbench')
         await page.getByRole('tab',{name:'案件分析',exact:true}).click()
         const panel=page.getByRole('region',{name:'案件分析记录'})
-        await panel.getByText('element-templates分析工作单元',{exact:true}).waitFor()
+        await panel.getByText('上游参考分析工作单元',{exact:true}).waitFor()
         for(const label of ['事实提取（分批·质量后验）','争点识别与人工复核','逐争点法律分析','推理复核台','请求权过滤','交付与重试'])await panel.getByText(label,{exact:true}).waitFor()
         assert.deepEqual(errors,[])
         console.log('client real boot/disable/re-enable + W06 panels PASS')
@@ -5220,7 +5220,7 @@ section('P04-W08', '模拟庭审四模式、显式等待协议与执行立场编
     const rolesPath = join(rig.repo, 'packaging/assets-src/skills/trial-rehearsal/references/roles.md');
     assert.ok(existsSync(rolesPath), 'roles.md 资产存在');
     const rolesMd = readFileSync(rolesPath, 'utf8');
-    assert.ok(rolesMd.includes('element-templatesHybridSystem') && rolesMd.includes('agents.py:') && rolesMd.includes('adversarial_service.py:'));
+    assert.ok(rolesMd.includes('litigation-ref') && rolesMd.includes('agents.py:') && rolesMd.includes('adversarial_service.py:'));
     assert.ok(rolesMd.includes('推演估计（未经校准）'));
     assert.ok(rolesMd.includes('已删除/改写'));
     assert.ok(existsSync(join(rig.repo, 'packaging/assets-src/skills/trial-rehearsal/LICENSE.txt')));
@@ -5567,28 +5567,28 @@ section('P04-W13', '专项领域审查方法资产与案型技能映射（解雇
     // ── 3) Check all 19 md asset landings exist, non-empty, and carry source headers ──
     const mdChecks = [
       // 5 diligence (Apache-2.0) references
-      ['contract-domain-labor/references/termination-review.md', /diligence.*Apache-2\.0/s],
-      ['contract-domain-labor/references/handbook-updates.md', /diligence.*Apache-2\.0/s],
-      ['compliance_review/references/launch-review.md', /diligence.*Apache-2\.0/s],
+      ['contract-domain-labor/references/termination-review.md', /legal-work-methods.*Apache-2\.0/s],
+      ['contract-domain-labor/references/handbook-updates.md', /legal-work-methods.*Apache-2\.0/s],
+      ['compliance_review/references/launch-review.md', /legal-work-methods.*Apache-2\.0/s],
       ['compliance_review/references/eight-category-framework.md', /seven-category-framework\.md.*eight-category-framework\.md/s],
-      ['compliance_review/references/marketing-claims-review.md', /diligence.*Apache-2\.0/s],
+      ['compliance_review/references/marketing-claims-review.md', /legal-work-methods.*Apache-2\.0/s],
       // 10 doc-worker references/doc-worker/*.md
-      ['legal-case-analysis/references/doc-worker/case-context-overview.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['legal-case-analysis/references/doc-worker/case-summary.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['document_drafting/references/doc-worker/complaint-draft.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['contract_risk_review/references/doc-worker/contract-review-opinion.md', /quote.*occurrence/s],
-      ['document_drafting/references/doc-worker/defense-draft.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['due_diligence/references/doc-worker/due-diligence-report.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['document_drafting/references/doc-worker/lawyer-letter.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['document_drafting/references/doc-worker/legal-document-formatting.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['legal_risk_assessment/references/doc-worker/legal-risk-alert.md', /juscite-doc-worker-261205-v1\.3\.7/],
-      ['evidence_evaluation/references/doc-worker/missing-materials.md', /juscite-doc-worker-261205-v1\.3\.7/],
+      ['legal-case-analysis/references/doc-practice/case-context-overview.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['legal-case-analysis/references/doc-practice/case-summary.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-practice/complaint-draft.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['contract_risk_review/references/doc-practice/contract-review-opinion.md', /quote.*occurrence/s],
+      ['document_drafting/references/doc-practice/defense-draft.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['due_diligence/references/doc-practice/due-diligence-report.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-practice/lawyer-letter.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['document_drafting/references/doc-practice/legal-document-formatting.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['legal_risk_assessment/references/doc-practice/legal-risk-alert.md', /juscite-doc-practice-261205-v1\.3\.7/],
+      ['evidence_evaluation/references/doc-practice/missing-materials.md', /juscite-doc-practice-261205-v1\.3\.7/],
       // 1 consolidated 5-prompts file (U0064)
-      ['contract_risk_review/references/doc-worker/contract-review-prompts.md', /partyExtract.*plan.*reviewCheck.*fullReview.*aggregate/s],
+      ['contract_risk_review/references/doc-practice/contract-review-prompts.md', /partyExtract.*plan.*reviewCheck.*fullReview.*aggregate/s],
       // 3 host SKILL.md indexes
       ['contract-domain-labor/SKILL.md', /references\/termination-review\.md.*references\/handbook-updates\.md/s],
       ['compliance_review/SKILL.md', /references\/launch-review\.md.*references\/eight-category-framework\.md.*references\/marketing-claims-review\.md/s],
-      ['contract_risk_review/SKILL.md', /references\/doc-worker\/contract-review-prompts\.md/],
+      ['contract_risk_review/SKILL.md', /references\/doc-practice\/contract-review-prompts\.md/],
     ]
     assert.equal(mdChecks.length, 19, '必须核对 19 个 md 落点')
     for (const [rel, pattern] of mdChecks) {

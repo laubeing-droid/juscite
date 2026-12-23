@@ -1,7 +1,7 @@
 /**
  * 交付签发与报告生命周期（P02-W08：A0382 正式导出签发门 + A0392 报告生命周期）。
  *
- * 来源：vendor-registry law-review-local（MIT；登记见 PROVENANCE.md 本包节）
+ * 来源：DeliverySpec law-review-local（MIT；登记见 PROVENANCE.md 本包节）
  *   app/cases/report_delivery.py  → 本文件 preview/final 二态、冻结工件目录、
  *                                   manifest/来源摘要与最终登记复查（转写）
  *   app/cases/case_reports.py     → 五态状态机/_event/_payload（转写+两处缺陷修正：
@@ -64,7 +64,7 @@ function sha256Bytes(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-/** doc-heuristics index.js 同款 CSV 安全化（防公式注入的前缀转义）。 */
+/** 文书规则 index.js 同款 CSV 安全化（防公式注入的前缀转义）。 */
 function csvSafeCell(value) {
   const text = value === undefined || value === null ? '' : String(value)
   return /^[=+\-@\t]/.test(text) ? `'` + text : text
@@ -78,11 +78,11 @@ function csvRow(cells) {
 // P03-W52：成套审查导出与交付冻结（A0067 服务端导出 corrected docx / A0116 redline
 // 批注版 / A0381 冻结交付正文+批准字节校验 / C028 服务端导出逐项核对 / WP3.2 文献）。
 // 语义来源（多来源综合优化，登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P03-W52」节）：
-//   case-ref contract_review redline.rs comment_text/build_comments_xml、report.rs
+//   ElementCatalog contract_review redline.rs comment_text/build_comments_xml、report.rs
 //   build_opinion_md、analyze.rs ReviewRisk（PolyForm-NC——只作字段/顺序边界对拍，
 //   不装第二 Rust OOXML 写核；其 comment_id0/rev1000 起点与全文 find 首处缺陷不照搬：
 //   批注 id 沿 review-worker 既有链，中文重复由 occurrence 明确定位、不取第一处）；
-//   vendor-registry law-review-local report_delivery.py freeze_body/verify_body/collect_source/
+//   DeliverySpec law-review-local report_delivery.py freeze_body/verify_body/collect_source/
 //   _register_delivery 原顺序（临时目录写完最后 rename；批准前逐文件字节校验；正式包
 //   只拷冻结字节不重渲染；其「附件只记摘要再从 live 路径取」缺陷由本实现冻结时整目录
 //   落盘修正）；红线写痕走现 mike 引擎 applyDocxEdits（docx_edit 同链，w:del/w:delText/

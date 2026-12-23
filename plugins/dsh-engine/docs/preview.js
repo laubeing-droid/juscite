@@ -20,7 +20,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { documentSkillExecute } from './tools.js'
-import { buildPreviewSummary } from './upstream/prism/previewSummary.mjs'
+import { buildPreviewSummary } from './upstream/doc-context/previewSummary.mjs'
 
 const fail = (code, message, status = 400) => {
   const error = new Error(message)
@@ -66,7 +66,7 @@ export async function extractDocumentText({ document, docs, signal }) {
     if (/\.xlsx?$/i.test(attachment)) return { text: null, format: 'spreadsheet' }
     if (/\.(txt|md|csv)$/i.test(attachment)) return { text: readFileSync(attachment, 'utf8').slice(0, 120_000), format: 'text' }
   }
-  // 真空文书（无正文无附件）：无意义文本 → Prism empty 态 + 原因。
+  // 真空文书（无正文无附件）：无意义文本 → DocContext empty 态 + 原因。
   return { text: null, format: 'text' }
 }
 

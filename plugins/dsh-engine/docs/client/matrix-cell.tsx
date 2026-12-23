@@ -1,5 +1,5 @@
 // 来源登记（P06-W51 / A0048；细目见 plugins/dsh-engine/PROVENANCE.md 本包节）：
-// 单元格 UI 母本 = review-anchor frontend/src/app/components/tabular/TabularCell.tsx
+// 单元格 UI 母本 = reviewAnchor frontend/src/app/components/tabular/TabularCell.tsx
 // （AGPL-3.0，20261206_克隆）+ citation-utils.ts preprocessCitations + pillUtils.ts
 // getPillClass；本文件复制适配为现仓 client TSX 组件：React/react-markdown/
 // remark-gfm/lucide-react 走现 client 构建（react 保持宿主 external），原 Tailwind
@@ -87,7 +87,7 @@ function validFlag(value: unknown): CellFlag | undefined {
     : undefined
 }
 
-/** review-anchor citation-utils.ts preprocessCitations 扩展：支持 page 与 sheet/cell 引文形状。 */
+/** reviewAnchor citation-utils.ts preprocessCitations 扩展：支持 page 与 sheet/cell 引文形状。 */
 function preprocessCitations(text: string): { processed: string; citations: ParsedCitation[] } {
   const citations: ParsedCitation[] = []
   const processed = String(text ?? '').replace(/\[\[([^\]]+)\]\]/g, (raw, content: string) => {

@@ -2,7 +2,7 @@
  * Juscite docs — 文书域统一标签面（P12-W10 / A0528）。
  *
  * 来源参照（只引用算法与约束，未逐字节复制 Java 原码）：
- *   court-directory-org (AGPL-3.0) openspec/specs/tagging/spec.md:7
+ *   wopi-spec (AGPL-3.0) openspec/specs/tagging/spec.md:7
  *   - domain 固定 'document'（与 cases/tagging.js 的 'case'/'contact' 隔离）
  *   - 多值选项一行一值存 tag_def_values（值含逗号/冒号/等号/emoji 原样保存）
  *   - 同域 name 不得同时 boolean/enum（409 tag_kind_conflict）
@@ -205,7 +205,7 @@ export function createDocsTaggingService(db) {
         storedValue = null
       } else {
         if (value === undefined || value === null || String(value) === '') {
-          // 空值等同清除赋值（兼容 court-directory 语义）
+          // 空值等同清除赋值（兼容 wopi-spec 语义）
           db.prepare('DELETE FROM tag_assignments WHERE domain = ? AND entity_id = ? AND tag_id = ?')
             .run(DOMAIN, docId, def.id)
           return { domain: DOMAIN, entityId: docId, tagId: def.id, cleared: true }

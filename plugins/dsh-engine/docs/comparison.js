@@ -4,7 +4,7 @@
  * reference bytes), runs the original version-compare algorithm, and stores the
  * blackline as a NEW document copy. Neither input is ever modified. */
 import { createHash } from 'node:crypto'
-import { compareDocuments, readComparisonParagraphs } from './upstream/redline/version-compare.js'
+import { compareDocuments, readComparisonParagraphs } from './upstream/ooxml-redline/version-compare.js'
 
 const fail = (message, status = 400, code = '') => {
   const error = new Error(message)

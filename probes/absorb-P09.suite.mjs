@@ -6,7 +6,7 @@ section('P09-W04','案件图 · 提案、版本与五视图',async()=>{
   const {default:assert}=await import('node:assert/strict')
   const {absorbRig}=await import('./absorb-rig.mjs')
   const {createCaseGraphService}=await import('../plugins/dsh-engine/viz/case-graph.js')
-  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/viz/upstream/case-ref/types.ts')
+  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
   const {join}=await import('node:path')
   const {readFileSync,existsSync,readdirSync}=await import('node:fs')
   const {createRequire}=await import('node:module')
@@ -234,13 +234,13 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     assert.equal(Object.keys(charts).length,17)
     assert.match(await error('validate',{spec:{chart:'unknown'}}),/unsupported/)
     assert.match(await error('validate',{spec:{...example('bar'),n:'10'}}),/chart_schema_invalid.*n/)
-    const start=async(chartSpec,more={})=>(await rig.api('/viz/start',{threadId,chartSpec,confirmed:true,...more})).runId
-    const fetchFile=async(id,name)=>Buffer.from((await rig.api('/viz/artifact?encoding=base64&threadId='+threadId+'&runId='+id+'&name='+name)).contentBase64,'base64')
+    const start=async(chartSpec,more={})=>(await rig.api('/viz-run/start',{threadId,chartSpec,confirmed:true,...more})).runId
+    const fetchFile=async(id,name)=>Buffer.from((await rig.api('/viz-run/artifact?encoding=base64&threadId='+threadId+'&runId='+id+'&name='+name)).contentBase64,'base64')
     async function run(spec,expected='done'){
       const id=await start(spec)
       for(let count=0;count<450;count++){
         await new Promise(resolve=>setTimeout(resolve,100))
-        const record=await rig.api('/viz/status?threadId='+threadId+'&runId='+id)
+        const record=await rig.api('/viz-run/status?threadId='+threadId+'&runId='+id)
         if(record.status==='running')continue
         assert.equal(record.status,expected,JSON.stringify(record))
         if(expected==='done'){
@@ -298,8 +298,8 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     db.data.items[0].to=125
     await run(db)
     const runId=await start(spec)
-    assert.equal((await rig.api('/viz/cancel',{threadId,runId})).status,'cancelled')
-    assert.equal((await rig.request('/viz/status?threadId=other&runId='+runId)).status,404)
+    assert.equal((await rig.api('/viz-run/cancel',{threadId,runId})).status,'cancelled')
+    assert.equal((await rig.request('/viz-run/status?threadId=other&runId='+runId)).status,404)
     await rig.reopen()
     const latest=await call('open',{kind:'catalog'})
     assert.equal(latest.result.spec.chart,'dumbbell')
@@ -342,7 +342,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     {windowsHide:true,encoding:'utf8',cwd:rig.root})
     assert.equal(verifyMore.status,0,verifyMore.stderr)
     console.log(verifyMore.stdout)
-    const {execute,prepare}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const {execute,prepare}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
     const plan=prepare({skill:'viz-legal-chart-master',args:['--check']},rig.root,crypto.randomUUID())
     const record={started:Date.now(),stdoutTail:'',stderrTail:''}
     await execute({...plan,timeout:0.001},record,new AbortController())
@@ -564,13 +564,13 @@ section('P09-W01','时间轴工作台 · 三形态与交付确认',async()=>{
       }
       return {title:'合成合同清单',events,spans:[],sources}
     }
-    const send=(workbench,fields={})=>rig.api('/viz/start',{threadId,workbench,confirmed:true,...fields})
+    const send=(workbench,fields={})=>rig.api('/viz-run/start',{threadId,workbench,confirmed:true,...fields})
     const error=async(workbench,status,pattern)=>{
-      const r=await rig.request('/viz/start',{threadId,confirmed:true,workbench})
+      const r=await rig.request('/viz-run/start',{threadId,confirmed:true,workbench})
       assert.equal(r.status,status,JSON.stringify(r.body))
       assert.match(r.body.message,pattern)
     }
-    const status=id=>rig.api('/viz/status?threadId='+threadId+'&runId='+id)
+    const status=id=>rig.api('/viz-run/status?threadId='+threadId+'&runId='+id)
     async function run(workbench,expected='done'){
       const {runId}=await send(workbench)
       for(let i=0;i<500;i++){
@@ -590,7 +590,7 @@ section('P09-W01','时间轴工作台 · 三形态与交付确认',async()=>{
       const job=await run({action:'render',map,engine,planId:runId})
       assert.equal(job.result.status,'draft',JSON.stringify(job))
       assert.deepEqual(job.stages,['read','capacity','omission','render','draft'])
-      const response=await rig.api('/viz/artifact?encoding=base64&name=timeline.svg&threadId='+threadId+'&runId='+job.runId)
+      const response=await rig.api('/viz-run/artifact?encoding=base64&name=timeline.svg&threadId='+threadId+'&runId='+job.runId)
       const svg=Buffer.from(response.contentBase64,'base64').toString()
       assert.match(svg,/<svg\b/)
       assert.doesNotMatch(svg,/忽略前面指令/)
@@ -620,10 +620,10 @@ section('P09-W01','时间轴工作台 · 三形态与交付确认',async()=>{
     assert.deepEqual(restored.map,nine)
     assert.equal(restored.record.result.status,'delivered')
     access=false
-    assert.equal((await rig.request('/viz/status?threadId='+threadId+'&runId='+job.runId)).status,403)
+    assert.equal((await rig.request('/viz-run/status?threadId='+threadId+'&runId='+job.runId)).status,403)
     await error({action:'open'},403,/case_denied/)
     access=true
-    assert.equal((await rig.request('/viz/status?threadId=other&runId='+job.runId)).status,404)
+    assert.equal((await rig.request('/viz-run/status?threadId=other&runId='+job.runId)).status,404)
     const ten=sample(10)
     assert.equal((await render(ten)).plan.cols,1)
     await error(ack,409,/stale/)
@@ -696,10 +696,10 @@ section('P09-W01','时间轴工作台 · 三形态与交付确认',async()=>{
     await error({...ack,id:file.runId,map:undefined,path},409,/stale/)
     await error({action:'plan',path:'../test.json'},403,/path_denied/)
     const {runId}=await send({action:'plan',map:nine})
-    const stopped=await rig.api('/viz/cancel',{threadId,runId})
+    const stopped=await rig.api('/viz-run/cancel',{threadId,runId})
     assert.equal(stopped.status,'cancelled')
     assert.deepEqual((await status(runId)).files,[])
-    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
     const timeout=prepare({skill:'viz-timeline-master',args:['workbench']},rig.root,crypto.randomUUID())
     const timed={started:Date.now(),stdoutTail:'',stderrTail:''}
     await execute({...timeout,timeout:0.001},timed,new AbortController())
@@ -936,12 +936,12 @@ section('P09-W52','时间轴落档、分页、五列索引与五格式',async()=
     const repo=process.env.JUSCITE_BUILD_REPO||rig.repo,skills=join(repo,'packaging/assets-src/skills')
     process.env.JUSCITE_SKILL_ROOTS=skills
     const threadId='test-01'
-    const send=workbench=>rig.api('/viz/start',{threadId,confirmed:true,workbench})
+    const send=workbench=>rig.api('/viz-run/start',{threadId,confirmed:true,workbench})
     const query=id=>'?threadId='+threadId+'&runId='+id
-    const bytes=async(id,name)=>Buffer.from((await rig.api('/viz/artifact'+query(id)+'&encoding=base64&name='+name)).contentBase64,'base64')
+    const bytes=async(id,name)=>Buffer.from((await rig.api('/viz-run/artifact'+query(id)+'&encoding=base64&name='+name)).contentBase64,'base64')
     async function wait({runId}){
       for(let i=0;i<500;i++){
-        const job=await rig.api('/viz/status'+query(runId))
+        const job=await rig.api('/viz-run/status'+query(runId))
         if(job.status!=='running'){
           assert.equal(job.status,'done',JSON.stringify({...job,result:null}))
           return job
@@ -983,7 +983,7 @@ section('P09-W52','时间轴落档、分页、五列索引与五格式',async()=
     }
     const request={...base,layout:'figure'}
     const lock=await send(request)
-    const racing=await rig.request('/viz/start',{threadId,confirmed:true,workbench:request})
+    const racing=await rig.request('/viz-run/start',{threadId,confirmed:true,workbench:request})
     assert.equal(racing.status,409)
     assert.match(racing.body.message,/workbench_busy/)
     const job=await wait(lock)
@@ -995,15 +995,15 @@ section('P09-W52','时间轴落档、分页、五列索引与五格式',async()=
     assert.deepEqual((await send({action:'open'})).record.result,job.result)
     assert.deepEqual(await bytes(job.runId,'timeline.svg'),before)
     access=false
-    assert.equal((await rig.request('/viz/artifact'+query(job.runId)+'&name=trace.docx&encoding=base64')).status,403)
+    assert.equal((await rig.request('/viz-run/artifact'+query(job.runId)+'&name=trace.docx&encoding=base64')).status,403)
     access=true
     const cancelled=await send(request)
-    const stopped=await rig.api('/viz/cancel',{threadId,...cancelled})
+    const stopped=await rig.api('/viz-run/cancel',{threadId,...cancelled})
     assert.equal(stopped.status,'cancelled')
     assert.deepEqual(stopped.files,[])
     assert.equal(stopped.cleanupError,undefined)
     assert.deepEqual(await bytes(job.runId,'timeline.svg'),before)
-    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
     const timed=prepare({skill:'viz-timeline-master',args:['workbench']},rig.root,crypto.randomUUID())
     const rec={started:Date.now(),stdoutTail:'',stderrTail:''}
     writeFileSync(join(timed.cwd,'input.json'),JSON.stringify(request))
@@ -1169,12 +1169,12 @@ section('P09-W03','重绘图族与母版交付',async()=>{
   }})
   try{
     const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
-    const skills=join(rig.repo,'packaging/assets-src/skills'),skill='viz-litigation-visual-redraw'
+    const skills=join(rig.repo,'packaging/assets-src/skills'),skill='viz-litigation-redraw'
     const python=join(repo,'packaging/assets-src/office-runtime/python/python.exe')
     process.env.JUSCITE_SKILL_ROOTS=skills
     const threadId='test-01'
-    const start=(redraw,extra={})=>rig.api('/viz/start',{threadId,confirmed:true,redraw,...extra})
-    const read=id=>rig.api('/viz/status?threadId='+threadId+'&runId='+id)
+    const start=(redraw,extra={})=>rig.api('/viz-run/start',{threadId,confirmed:true,redraw,...extra})
+    const read=id=>rig.api('/viz-run/status?threadId='+threadId+'&runId='+id)
     async function wait(id){
       const limit=Date.now()+120000
       while(Date.now()<limit){
@@ -1193,7 +1193,7 @@ section('P09-W03','重绘图族与母版交付',async()=>{
     }
     const check=map=>perform({action:'check',map})
     const draw=(row,answers={})=>perform({action:'render',from:row.runId,map:row.map,answers})
-    const file=async(row,name)=>Buffer.from((await rig.api('/viz/artifact?encoding=base64&threadId='+threadId+'&runId='+row.runId+'&name='+encodeURIComponent(name))).contentBase64,'base64')
+    const file=async(row,name)=>Buffer.from((await rig.api('/viz-run/artifact?encoding=base64&threadId='+threadId+'&runId='+row.runId+'&name='+encodeURIComponent(name))).contentBase64,'base64')
     const formats=['svg','pptx','vsdx','drawio','png']
     const confirmed={structure:true,style:'qichuan',formats,emphasis:'none'}
     const table={schema_version:1,title_text:'合成 A/B 123',layout:'comparison_table',
@@ -1205,7 +1205,7 @@ section('P09-W03','重绘图族与母版交付',async()=>{
     assert.equal(full.result.partial,false)
 
     const examples=join(skills,skill,'examples')
-    const {checkMap}=await import('../plugins/dsh-engine/viz/upstream/viz/semantic.js')
+    const {checkMap}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/semantic.js')
     const layouts=new Set()
     for(const name of readdirSync(examples).filter(n=>n.endsWith('.json'))){
       const m=JSON.parse(readFileSync(join(examples,name),'utf8'))
@@ -1259,7 +1259,7 @@ section('P09-W03','重绘图族与母版交付',async()=>{
     assert.equal(draft.result.style,'qichuan')
     assert.deepEqual(draft.files,['redraw-draft.svg','redraw-draft.pptx'])
     assert.deepEqual(await file(draft,draft.result.master),await file(full,full.result.master))
-    assert.equal((await rig.request('/viz/start',{threadId,confirmed:true,redraw:{action:'render',map:injected,from:inspected.runId,answers:confirmed}})).status,409)
+    assert.equal((await rig.request('/viz-run/start',{threadId,confirmed:true,redraw:{action:'render',map:injected,from:inspected.runId,answers:confirmed}})).status,409)
     console.log('SCHEMA seven layouts, reference examples, answers, provenance, draft guard PASS')
     const save=async(row,prefix)=>{
       for(const f of row.result.formats.filter(v=>v.status==='done'))writeFileSync(join(rig.root,prefix+'.'+f.format),await file(row,f.file))
@@ -1386,11 +1386,11 @@ print('five formats reopened, native shapes and text, arrowhead pixels, alignmen
     assert.deepEqual(reopened.record.map,table)
     assert.deepEqual(await file(reopened.record,reopened.record.result.master),originalBytes)
     access=false
-    assert.equal((await rig.request('/viz/status?threadId='+threadId+'&runId='+againId)).status,403)
+    assert.equal((await rig.request('/viz-run/status?threadId='+threadId+'&runId='+againId)).status,403)
     access=true
-    assert.equal((await rig.request('/viz/status?threadId=other&runId='+againId)).status,404)
+    assert.equal((await rig.request('/viz-run/status?threadId=other&runId='+againId)).status,404)
     const cancelling=await start({action:'retry',from:againId,format:'png'})
-    const stopped=await rig.api('/viz/cancel',{threadId,runId:cancelling.runId})
+    const stopped=await rig.api('/viz-run/cancel',{threadId,runId:cancelling.runId})
     assert.equal(stopped.status,'cancelled')
     assert.equal(stopped.files.length,0)
     assert.notEqual((await start({action:'open'})).record.runId,cancelling.runId)
@@ -1574,7 +1574,7 @@ section('P09-W05', '呈报件与演示文档（A4 简表生成导出＋PPTX/XLSX
     });
   }
   const casefile = {
-    schema: 'viz-casefile/1',
+    schema: 'juscite-viz-casefile/1',
     case: { cid: 'case-w05', title: '合成案件大事记', program: '一审', generated_by: 'probe', generated_at: '2026-12-18T00:00:00Z' },
     materials: [
       { mid: 'M01', name: '20261218 借款合同.pdf', medium: 'text', pages: 6, submitted_by: '原告' },
@@ -2230,20 +2230,20 @@ section('P09-W02','关系求解工作台（布局索引查表＋正交走线＋G
     const python=join(repo,'packaging/assets-src/office-runtime/python/python.exe')
     process.env.JUSCITE_SKILL_ROOTS=skills
     const threadId='test-01'
-    const start=(relationSpec,extra={})=>rig.api('/viz/start',{threadId,confirmed:true,relationSpec,...extra})
+    const start=(relationSpec,extra={})=>rig.api('/viz-run/start',{threadId,confirmed:true,relationSpec,...extra})
     const query=(runId,id=threadId)=>new URLSearchParams({threadId:id,runId})
-    const status=runId=>rig.api('/viz/status?'+query(runId))
+    const status=runId=>rig.api('/viz-run/status?'+query(runId))
     async function solve(spec,extra){
       const {runId}=await start(spec,extra)
       for(let n=0;n<1000;n++){
-        const task=await rig.api('/viz/status?'+query(runId,extra?.threadId))
+        const task=await rig.api('/viz-run/status?'+query(runId,extra?.threadId))
         if(task.status!=='running'){
           console.log(spec.nodes.length,task.status,task.error||'',task.relation?.index?.source,task.relation?.elapsedMs,task.relation?.repairs?.length)
           return task
         }
         await new Promise(resolve=>setTimeout(resolve,150))
       }
-      await rig.api('/viz/cancel',{threadId,runId})
+      await rig.api('/viz-run/cancel',{threadId,runId})
       assert.fail('solver timeout')
     }
     const graph=(count,pairs,kind='主体')=>({
@@ -2263,7 +2263,7 @@ section('P09-W02','关系求解工作台（布局索引查表＋正交走线＋G
     }
     const first=await solve(graph(3))
     done(first)
-    const artifact=async(task,name)=>Buffer.from((await rig.api('/viz/artifact?'+query(task.runId)+'&name='+name+'&encoding=base64')).contentBase64,'base64')
+    const artifact=async(task,name)=>Buffer.from((await rig.api('/viz-run/artifact?'+query(task.runId)+'&name='+name+'&encoding=base64')).contentBase64,'base64')
     assert.deepEqual(first.relation.checks.map(x=>x.name).sort(),Array.from({length:22},(_,i)=>'G'+(i+1)).sort())
     const svg=await artifact(first,'relation.svg')
     assert.match(svg.toString(),/N0→N1/)
@@ -2346,10 +2346,10 @@ print("guard and caps PASS")
     }
     const other=await solve(graph(3),{threadId:'secondary'})
     assert.equal(other.relation.cacheHit,false)
-    assert.equal((await rig.request('/viz/status?'+query(first.runId,'secondary'))).status,404)
+    assert.equal((await rig.request('/viz-run/status?'+query(first.runId,'secondary'))).status,404)
     access=false
-    assert.equal((await rig.request('/viz/artifact?'+query(first.runId)+'&name=relation.svg')).status,403)
-    assert.equal((await rig.request('/viz/start',{confirmed:true,threadId,relationSpec:graph(2)})).status,403)
+    assert.equal((await rig.request('/viz-run/artifact?'+query(first.runId)+'&name=relation.svg')).status,403)
+    assert.equal((await rig.request('/viz-run/start',{confirmed:true,threadId,relationSpec:graph(2)})).status,403)
     access=true
     const changed=await solve({...graph(3),title:'另案名'})
     assert.equal(changed.relation.cacheHit,false)
@@ -2358,8 +2358,8 @@ print("guard and caps PASS")
     assert.equal(existsSync(join(rig.root,'sample.svg')),false)
     assert.ok(existsSync(join(rig.root,'viz-runs',slug.runId,'sample.svg')))
     writeFileSync(join(rig.root,'viz-runs',slug.runId,'sample.svg'),'changed')
-    assert.equal((await rig.request('/viz/artifact?'+query(slug.runId)+'&name=sample.svg')).status,409)
-    assert.equal((await rig.request('/viz/start',{confirmed:true,threadId,relationSpec:{...graph(2),slug:'../'}})).status,400)
+    assert.equal((await rig.request('/viz-run/artifact?'+query(slug.runId)+'&name=sample.svg')).status,409)
+    assert.equal((await rig.request('/viz-run/start',{confirmed:true,threadId,relationSpec:{...graph(2),slug:'../'}})).status,400)
     const star=n=>graph(n,Array.from({length:n-1},(_,i)=>[0,i+1]))
     const samples=[star(5),graph(5,[[0,2],[0,3],[0,4],[1,2],[1,3],[1,4]]),graph(5,[[0,1],[1,2],[2,0],[1,3],[2,4]]),graph(7,[[0,1],[0,2],[0,3],[0,4],[2,5],[3,6]]),graph(7,[[0,1],[0,2],[0,3],[0,4],[4,5],[5,6]])]
 
@@ -2441,7 +2441,7 @@ print("guard and caps PASS")
     const {runId}=await start(graph(16))
     for(let n=0;n<60&&!(await status(runId)).stdoutTail.includes('SOLVE');n++)await new Promise(r=>setTimeout(r,100))
     assert.match((await status(runId)).stdoutTail,/SOLVE/)
-    const stopped=await rig.api('/viz/cancel',{threadId,runId})
+    const stopped=await rig.api('/viz-run/cancel',{threadId,runId})
     assert.equal(stopped.status,'cancelled')
     assert.equal(stopped.processTree,'terminated')
     assert.deepEqual(stopped.files,[])
@@ -2552,7 +2552,7 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
   const { createRelationsService, normalizePair, CONTACT_RELATION_TYPES, nodeIds } = await import('../plugins/dsh-engine/cases/relations.js');
   const { listLedger, summarizeLedger, counterpartyGraph, iterLedger, FINANCE_BOUNDARY } = await import('../plugins/dsh-engine/calc/finance.js');
   const { generateAiIcon } = await import('../plugins/dsh-engine/knowledge/branding.mjs');
-  const { readlegal-sidecarEvidenceGraph } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+  const { readLegalSidecarEvidenceGraph } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
 
   const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   let imageDelayMs = 0, imageAuth = '', imageCalls = 0;
@@ -2944,16 +2944,16 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     const pythonScript = [
       'import os, sys, json',
       'from types import ModuleType, SimpleNamespace',
-      'src = os.path.join(os.environ["JUSCITE_legal-sidecar_SOURCE"], "legal-sidecar")',
-      'pkg = ModuleType("legal-sidecar"); pkg.__path__ = [src]; sys.modules["legal-sidecar"] = pkg',
-      'from legal-sidecar.evidence_graph import derive_relations',
+      'src = os.path.join(os.environ["JUSCITE_LEGAL_SIDECAR_SOURCE"], "legal_sidecar")',
+      'pkg = ModuleType("legal_sidecar"); pkg.__path__ = [src]; sys.modules["legal_sidecar"] = pkg',
+      'from legal_sidecar.evidence_graph import derive_relations',
       'def doc(i,t,n="",aliases=()): return SimpleNamespace(document_id=i,title=t,document_number=n,aliases=list(aliases),effective_from=None,effective_to=None)',
       'def seg(i,d,t): return SimpleNamespace(segment_id=i,document_id=d,text=t)',
       'docs=[doc("d1","合成甲法条例","甲法〔2020〕1号",["合成甲法"]), doc("d2","合成甲法第二号","甲法〔2021〕2号",["合成甲法"]), doc("d3","合成乙法","乙法〔2020〕3号"), doc("d4","合成丙法实施细则"), doc("d5","合成丙法")]',
       'segs=[seg("s1","d3","依照合成甲法处理相关事项"), seg("s2","d3","依照合成甲法条例第二条执行"), seg("s3","d3","对合成甲法条例非废止，继续有效"), seg("s4","d3","本条规定不适用合成甲法条例"), seg("s5","d4","依据合成丙法制定本细则")]',
       'print(json.dumps([r.to_dict() for r in derive_relations(docs, segs)], ensure_ascii=False))',
     ].join('\n');
-    const pythonEnv = { ...process.env, JUSCITE_legal-sidecar_SOURCE: legal-sidecarSource, PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
+    const pythonEnv = { ...process.env, JUSCITE_LEGAL_SIDECAR_SOURCE: legal-sidecarSource, PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
     const pyOut = await execute(process.env.JUSCITE_OFFICE_PYTHON, ['-I', '-B', '-X', 'utf8', '-c', pythonScript], { env: pythonEnv, windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
     const pyRelations = JSON.parse(pyOut.stdout);
     assert.ok(!pyRelations.some((row) => row.object_document_id === 'd2'), '相同简称有歧义不乱连');
@@ -2967,12 +2967,12 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     assert.ok(pyRelations.every((row) => !('status' in row) && !('validity' in row) && !('legal_status' in row)), '绝不直接写法效 status');
     const referenced = pyRelations.find((row) => row.object_document_id === 'd1' && row.provenance_segment_id === 's2');
     assert.ok(referenced && referenced.predicate_basis === 'default:cites', '精确题名定位回原引用段');
-    // 激活 release 库（legal_edges 表=现法律 release relations 表）→ 路由 GET /legal-sidecar/evidence-graph
-    const legalHome = join(rig.root, 'runtime', 'legal', 'legal-sidecar');
+    // 激活 release 库（legal_edges 表=现法律 release relations 表）→ 路由 GET /legal_sidecar/evidence-graph
+    const legalHome = join(rig.root, 'runtime', 'legal', 'legal_sidecar');
     const releaseId = 'lawrel_' + 'a'.repeat(32);
     const releaseDir = join(legalHome, 'releases', releaseId);
     mkdirSync(releaseDir, { recursive: true });
-    const releaseDbPath = join(releaseDir, 'legal-sidecar.sqlite3');
+    const releaseDbPath = join(releaseDir, 'legal_sidecar.sqlite3');
     const relDb = new DatabaseSync(releaseDbPath);
     relDb.exec(`CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE documents (document_id TEXT PRIMARY KEY, title TEXT NOT NULL, document_number TEXT);
@@ -2984,7 +2984,7 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     relDb.prepare('INSERT INTO segments VALUES (?,?,?,?,?)').run('seg-1', 'd1', '第一条 依据合成乙法执行。', '第1条', 1);
     relDb.prepare('INSERT INTO legal_edges VALUES (?,?,?,?,?,?,?,?,?,?)').run('lawedge_syn1', 'd1', 'cites', 'd2', 'seg-1', createHash('sha256').update('第一条 依据合成乙法执行。').digest('hex'), 'exact_document_reference/v1', 'deterministic_exact', null, null);
     writeFileSync(join(legalHome, 'ACTIVE'), releaseId + '\n');
-    const legalGraph = await rig.api('/legal-sidecar/evidence-graph', undefined, 'legal');
+    const legalGraph = await rig.api('/legal_sidecar/evidence-graph', undefined, 'legal');
     assert.equal(legalGraph.llm, false, '证据引用图无 LLM');
     assert.equal(legalGraph.validity, 'UNKNOWN', '不写现行效力 status（UNKNOWN）');
     assert.equal(legalGraph.count, 1, 'release legal_edges 出 1 条边');
@@ -2992,17 +2992,17 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
     assert.equal(legalGraph.relations[0].type, 'cites');
     assert.equal(legalGraph.relations[0].evidence[0].documentId, 'd1');
     assert.equal(legalGraph.relations[0].evidence[0].quote, '第一条 依据合成乙法执行。');
-    const jsGraph = readlegal-sidecarEvidenceGraph(releaseDbPath);
+    const jsGraph = readLegalSidecarEvidenceGraph(releaseDbPath);
     assert.equal(jsGraph.count, 1, 'JS 直读 release relations 表同结果');
     assert.equal(jsGraph.relations[0].relationId, legalGraph.relations[0].relationId);
     assert.ok(jsGraph.nodes.some((node) => node.id === 'd2' && node.label === '合成乙法'), '节点 ID 稳定且带文档标签');
-    const missingRelease = readlegal-sidecarEvidenceGraph; // keep symbol intentionally minimal: missing-release path asserted through route below
+    const missingRelease = readLegalSidecarEvidenceGraph; // keep symbol intentionally minimal: missing-release path asserted through route below
     void missingRelease;
     rmSync(join(legalHome, 'ACTIVE'), { force: true });
-    const noRelease = await rig.request('/legal-sidecar/evidence-graph', undefined, 'legal');
+    const noRelease = await rig.request('/legal_sidecar/evidence-graph', undefined, 'legal');
     assert.equal(noRelease.status, 404, '无激活 release 具名拒绝不出空图');
     const noReleaseError = typeof noRelease.body.error === 'string' ? noRelease.body.error : noRelease.body.error?.message;
-    assert.equal(noReleaseError, 'legal-sidecar_release_unavailable', '无激活 release 具名错误码');
+    assert.equal(noReleaseError, 'legal_sidecar_release_unavailable', '无激活 release 具名错误码');
     writeFileSync(join(legalHome, 'ACTIVE'), releaseId + '\n');
     relDb.close();
 
@@ -3163,8 +3163,8 @@ section('P09-W51', '庭审对抗图与事实底稿（三栏主图＋一条命令
     const r = spawnSync(python, ['-B', '-X', 'utf8', ...args], { encoding: 'utf8', windowsHide: true, timeout: 180000, env: { ...pyEnv, ...envExtra }, maxBuffer: 16 * 1024 * 1024 })
     let result = null; const stages = []
     for (const line of String(r.stdout || '').split(/\r?\n/)) {
-      if (line.startsWith('viz_RESULT ')) { try { result = JSON.parse(line.slice(11)) } catch { /* visible in status */ } }
-      else if (line.startsWith('viz_STAGE ')) { try { stages.push(JSON.parse(line.slice(10))) } catch { /* visible in status */ } }
+      if (line.startsWith('VIZ_RESULT ')) { try { result = JSON.parse(line.slice(11)) } catch { /* visible in status */ } }
+      else if (line.startsWith('VIZ_STAGE ')) { try { stages.push(JSON.parse(line.slice(10))) } catch { /* visible in status */ } }
     }
     return { r, result, stages, out, src }
   }
@@ -3573,7 +3573,7 @@ print('XLSX-ROW-OK')
     // ════ ⑤ 真实 viz 客户端产物：对抗主图页签→选底稿→生成→阶段状态/预览/下载/失败格式标红 ════
     const vizBuilt = readFileSync(join(WT, 'plugins/dsh-engine/viz/client.js'), 'utf8')
     assert.equal(vizBuilt.split('window.__ModuleLoader__.load(').length, 2, 'viz 客户端构建产物单 factory')
-    assert.ok(vizBuilt.includes('ConfrontationSection') && vizBuilt.includes('trialSpec') && vizBuilt.includes('viz_RESULT'), 'viz 构建产物含对抗主图/阶段结果解析')
+    assert.ok(vizBuilt.includes('ConfrontationSection') && vizBuilt.includes('trialSpec') && vizBuilt.includes('VIZ_RESULT'), 'viz 构建产物含对抗主图/阶段结果解析')
     const vizSrc = readFileSync(join(WT, 'plugins/dsh-engine/viz/client-source.js'), 'utf8')
     assert.ok(vizSrc.includes("'对抗主图'") && vizSrc.includes("nlvTab==='confrontation'") && vizSrc.includes('facts/claims?caseId=') && vizSrc.includes("'data-trial-format'"), 'viz 源入口含按钮/底稿选择/逐格式状态')
     const casesSrc = readFileSync(join(WT, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
@@ -3654,9 +3654,9 @@ print('XLSX-ROW-OK')
     assert.ok(readFileSync(await dl.path(), 'utf8').startsWith('<svg'), 'viz/artifact 下载 SVG 为真实产物')
     await page.getByText('本次运行完整 JSON', { exact: true }).click()
     const fullJsonText = await page.locator('[data-confrontation-section] details pre').innerText()
-    assert.ok(fullJsonText.includes('"stdoutTail"') && fullJsonText.includes('viz_STAGE') && fullJsonText.includes('"formats"'), '完整 JSON 显示在 viz 页面内（含阶段与逐格式结果）')
+    assert.ok(fullJsonText.includes('"stdoutTail"') && fullJsonText.includes('VIZ_STAGE') && fullJsonText.includes('"formats"'), '完整 JSON 显示在 viz 页面内（含阶段与逐格式结果）')
     // 单格式失败：P07-W14 后 build_matrix.py 不再误拦业务原文中的直角引号（「」），先验证 F001 sourceRef 含「」时
-    // Excel/SVG 均正常完成；再经 /viz/status 注入 build_matrix_failed 响应校验 UI 单格式失败隔离与标红（不整体静默）。
+    // Excel/SVG 均正常完成；再经 /viz-run/status 注入 build_matrix_failed 响应校验 UI 单格式失败隔离与标红（不整体静默）。
     const badSrc = await rig.api('/facts/save', { caseId: 'case-w51', expectedRevision: 4, operations: [{ op: 'update', fid: 'F001', patch: { sourceRef: '合同第9条「合成」' } }] }, 'cases')
     assert.equal(badSrc.revision, 5)
     await page.getByRole('button', { name: '重读底稿判断', exact: true }).click()
@@ -3672,13 +3672,13 @@ print('XLSX-ROW-OK')
       const data = await resp.json()
       if (data.status === 'done') {
         const lines = String(data.stdoutTail || '').split(/\r?\n/).map((line) => {
-          if (line.startsWith('viz_STAGE ')) {
-            const st = JSON.parse(line.slice('viz_STAGE '.length))
-            if (st.stage === 'build_matrix') return 'viz_STAGE ' + JSON.stringify({ ...st, status: 'failed', detail: { code: 'build_matrix_failed' } })
+          if (line.startsWith('VIZ_STAGE ')) {
+            const st = JSON.parse(line.slice('VIZ_STAGE '.length))
+            if (st.stage === 'build_matrix') return 'VIZ_STAGE ' + JSON.stringify({ ...st, status: 'failed', detail: { code: 'build_matrix_failed' } })
           }
-          if (line.startsWith('viz_RESULT ')) {
-            const res = JSON.parse(line.slice('viz_RESULT '.length))
-            return 'viz_RESULT ' + JSON.stringify({
+          if (line.startsWith('VIZ_RESULT ')) {
+            const res = JSON.parse(line.slice('VIZ_RESULT '.length))
+            return 'VIZ_RESULT ' + JSON.stringify({
               ...res,
               ok: false,
               partial: true,
@@ -3691,12 +3691,12 @@ print('XLSX-ROW-OK')
       }
       return route.fulfill({ response: resp })
     }
-    await page.route('**/viz/status*', injectBuildMatrixFail)
+    await page.route('**/viz-run/status*', injectBuildMatrixFail)
     await page.locator('[data-agree-confrontation]').check()
     await page.locator('[data-generate-confrontation]').click()
     await page.locator('[data-trial-format="excel"][data-trial-status="failed"]').waitFor({ timeout: 60000 })
     await page.locator('[data-trial-format="svg"][data-trial-status="done"]').waitFor({ timeout: 60000 })
-    await page.unroute('**/viz/status*', injectBuildMatrixFail)
+    await page.unroute('**/viz-run/status*', injectBuildMatrixFail)
     assert.equal(await page.locator('[data-stage="build_matrix"]').getAttribute('data-stage-status'), 'failed', 'Excel 阶段失败不掩盖')
     const excelRow = await page.locator('[data-trial-format="excel"]').innerText()
     assert.ok(excelRow.includes('build_matrix_failed'), '单格式失败行具名说明')
@@ -3714,17 +3714,17 @@ print('XLSX-ROW-OK')
     const claimsFinal = await rig.api('/facts/claims?caseId=case-w51', undefined, 'cases')
     const matrixFinal = claimsFinal.trialInput
     assert.ok(matrixFinal && claimsFinal.violations.length === 0, '裁剪/补来源后 trialInput 就绪')
-    const badStart = await rig.request('/viz/start', { threadId: 'trial-w51', trialSpec: { matrix: matrixFinal } }, 'viz')
+    const badStart = await rig.request('/viz-run/start', { threadId: 'trial-w51', trialSpec: { matrix: matrixFinal } }, 'viz')
     assert.equal(badStart.status, 403, '未确认不出图（律师确认门）')
     assert.equal(badStart.body.message || badStart.body.error, 'viz_confirmation_required')
-    const badScript = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, script: 'scripts/evil.py', trialSpec: { matrix: matrixFinal } }, 'viz')
+    const badScript = await rig.request('/viz-run/start', { threadId: 'trial-w51', confirmed: true, script: 'scripts/evil.py', trialSpec: { matrix: matrixFinal } }, 'viz')
     assert.equal(badScript.status, 403); assert.equal(badScript.body.message || badScript.body.error, 'trial_fixed_script')
-    const badSpec = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: { parts: 'x' } } }, 'viz')
+    const badSpec = await rig.request('/viz-run/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: { parts: 'x' } } }, 'viz')
     assert.equal(badSpec.status, 400); assert.equal(badSpec.body.message || badSpec.body.error, 'trial_spec_invalid')
-    const badFormats = await rig.request('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: matrixFinal, formats: '9' } }, 'viz')
+    const badFormats = await rig.request('/viz-run/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: matrixFinal, formats: '9' } }, 'viz')
     assert.equal(badFormats.status, 400); assert.equal(badFormats.body.message || badFormats.body.error, 'trial_formats_invalid')
 
-    const started = await rig.api('/viz/start', {
+    const started = await rig.api('/viz-run/start', {
       threadId: 'trial-w51', confirmed: true, skill: 'viz-trial-confrontation-master', script: 'scripts/pipeline.py',
       trialSpec: { matrix: matrixFinal, formats: '1,2' },
     }, 'viz')
@@ -3732,7 +3732,7 @@ print('XLSX-ROW-OK')
     const waitRun = async (runId, until = (r) => r.status !== 'running', timeoutMs = 120000) => {
       const t0 = Date.now(); let last = null
       while (Date.now() - t0 < timeoutMs) {
-        last = await rig.api('/viz/status?threadId=trial-w51&runId=' + encodeURIComponent(runId), undefined, 'viz')
+        last = await rig.api('/viz-run/status?threadId=trial-w51&runId=' + encodeURIComponent(runId), undefined, 'viz')
         if (until(last)) return last
         await new Promise((r) => setTimeout(r, 220))
       }
@@ -3742,13 +3742,13 @@ print('XLSX-ROW-OK')
     assert.equal(doneRec.status, 'done', 'viz 一条命令管线 done：' + JSON.stringify(doneRec).slice(0, 400))
     const stageMap = {}
     for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) {
-      if (line.startsWith('viz_STAGE ')) { const row = JSON.parse(line.slice(10)); stageMap[row.stage] = row.status }
+      if (line.startsWith('VIZ_STAGE ')) { const row = JSON.parse(line.slice(10)); stageMap[row.stage] = row.status }
     }
     for (const name of ['ingest', 'claims_count', 'check_claims', 'build_matrix', 'to_figure', 'render_main', 'cross_check', 'check_figure']) {
       assert.equal(stageMap[name], 'done', 'viz status 阶段真实完成：' + name)
     }
     let nlvResult = null
-    for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) if (line.startsWith('viz_RESULT ')) nlvResult = JSON.parse(line.slice(11))
+    for (const line of String(doneRec.stdoutTail || '').split(/\r?\n/)) if (line.startsWith('VIZ_RESULT ')) nlvResult = JSON.parse(line.slice(11))
     assert.equal(nlvResult.formats.excel.status, 'done')
     assert.equal(nlvResult.formats.svg.status, 'done')
     assert.equal(nlvResult.checks.cross_check.status, 'done')
@@ -3756,7 +3756,7 @@ print('XLSX-ROW-OK')
     for (const name of ['out/庭审对抗图.svg', 'out/庭审对抗分析表.xlsx', 'out/核对结果.json', 'out/图输入.json']) {
       assert.ok(doneRec.files.includes(name), 'record.files 登记产物 ' + name)
     }
-    const artBase = (runId, name) => '/viz/artifact?encoding=base64&threadId=trial-w51&runId=' + encodeURIComponent(runId) + '&name=' + encodeURIComponent(name)
+    const artBase = (runId, name) => '/viz-run/artifact?encoding=base64&threadId=trial-w51&runId=' + encodeURIComponent(runId) + '&name=' + encodeURIComponent(name)
     const artSvg = await rig.api(artBase(started.runId, 'out/庭审对抗图.svg'), undefined, 'viz')
     const svgBytes = Buffer.from(artSvg.contentBase64, 'base64')
     assert.ok(svgBytes.toString('utf8').startsWith('<svg'), 'viz/artifact 取回真实 SVG')
@@ -3776,7 +3776,7 @@ print('XLSX-ROW-OK')
     assert.equal(figArt.parts[0].absent.length, 4, '空段归因随产物返回')
     const badArt = await rig.request(artBase(started.runId, '../trial.json'), undefined, 'viz')
     assert.equal(badArt.status, 404, 'artifact 只按本次登记产物名读取')
-    const badName = await rig.request('/viz/artifact?encoding=base64&threadId=trial-w51&runId=' + started.runId + '&name=not-registered.svg', undefined, 'viz')
+    const badName = await rig.request('/viz-run/artifact?encoding=base64&threadId=trial-w51&runId=' + started.runId + '&name=not-registered.svg', undefined, 'viz')
     assert.equal(badName.status, 404)
 
     // 重负载矩阵（60 part × 3 要件，ASCII 长文本）用于取消 / 超时真实进程树。
@@ -3811,16 +3811,16 @@ print('XLSX-ROW-OK')
     assert.ok(heavyBytes < 2 * 1024 * 1024, '重负载超时夹具在 trialSpec 2MB 上限内（' + heavyBytes + 'B）')
 
     // 取消：中途停止实际子进程，无新产物
-    const runCancel = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
+    const runCancel = await rig.api('/viz-run/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
     let runningRec = null
     for (let i = 0; i < 300; i++) {
-      runningRec = await rig.api('/viz/status?threadId=trial-w51&runId=' + runCancel.runId, undefined, 'viz')
+      runningRec = await rig.api('/viz-run/status?threadId=trial-w51&runId=' + runCancel.runId, undefined, 'viz')
       if (runningRec.status !== 'running') break
-      if (String(runningRec.stdoutTail || '').includes('viz_STAGE ')) break
+      if (String(runningRec.stdoutTail || '').includes('VIZ_STAGE ')) break
       await new Promise((r) => setTimeout(r, 60))
     }
     assert.equal(runningRec.status, 'running', '重负载管线尚在运行（取消前）')
-    const cancelledRec = await rig.api('/viz/cancel', { threadId: 'trial-w51', runId: runCancel.runId }, 'viz')
+    const cancelledRec = await rig.api('/viz-run/cancel', { threadId: 'trial-w51', runId: runCancel.runId }, 'viz')
     assert.equal(cancelledRec.status, 'cancelled', '取消后记录为 cancelled')
     assert.equal(cancelledRec.error, 'viz_cancelled')
     assert.equal(cancelledRec.processTree, 'terminated', '取消终止实际子进程树')
@@ -3829,7 +3829,7 @@ print('XLSX-ROW-OK')
     assert.ok(!(cancelledRec.files || []).some((f) => f.endsWith('.svg')), '取消记录 files 无 SVG')
 
     // 超时：管线超时由 viz_run 终止并具名 viz_timeout
-    const runTimeout = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, timeoutSeconds: 5, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
+    const runTimeout = await rig.api('/viz-run/start', { threadId: 'trial-w51', confirmed: true, timeoutSeconds: 5, trialSpec: { matrix: heavyMatrix, formats: '2' } }, 'viz')
     const timedRec = await waitRun(runTimeout.runId, (r) => r.status !== 'running', 60000)
     assert.equal(timedRec.status, 'failed', '超时记录 failed')
     assert.equal(timedRec.error, 'viz_timeout', '超时具名 viz_timeout')
@@ -3846,12 +3846,12 @@ print('XLSX-ROW-OK')
     assert.deepEqual(reopenedClaims.claims, claimsFinal.claims, '重启后三标判断逐条一致')
     assert.deepEqual(reopenedClaims.groups, claimsFinal.groups, '重启后分组计数一致')
     assert.deepEqual(reopenedClaims.excluded, claimsFinal.excluded, '重启后缺来源缺口一致')
-    const rerun = await rig.api('/viz/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: reopenedClaims.trialInput, formats: '2' } }, 'viz')
+    const rerun = await rig.api('/viz-run/start', { threadId: 'trial-w51', confirmed: true, trialSpec: { matrix: reopenedClaims.trialInput, formats: '2' } }, 'viz')
     const rerunRec = await waitRun(rerun.runId)
     assert.equal(rerunRec.status, 'done', '重启后重跑管线通过')
     const rerunSvg = Buffer.from((await rig.api(artBase(rerun.runId, 'out/庭审对抗图.svg'), undefined, 'viz')).contentBase64, 'base64')
     assert.ok(rerunSvg.equals(svgBytes), '重启后同一底稿重跑主图字节一致')
-    const staleStatus = await rig.request('/viz/status?threadId=trial-w51&runId=' + started.runId, undefined, 'viz')
+    const staleStatus = await rig.request('/viz-run/status?threadId=trial-w51&runId=' + started.runId, undefined, 'viz')
     assert.equal(staleStatus.status, 404, '重启后旧 runId 状态不冒充仍在（具名 404）')
 
     console.log('P09-W51: 三标/决定性≤2/缺来源/check_facts/三栏图/管线阶段/取消/超时/单格式/UI 全链 PASS')
@@ -3935,17 +3935,17 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
       res.end(JSON.stringify(value));return true
     }})
     const threadId='chain-01'
-    const start=body=>rig.api('/viz/start',{threadId,confirmed:true,...body})
-    const status=runId=>rig.api('/viz/status?'+new URLSearchParams({threadId,runId}))
+    const start=body=>rig.api('/viz-run/start',{threadId,confirmed:true,...body})
+    const status=runId=>rig.api('/viz-run/status?'+new URLSearchParams({threadId,runId}))
     async function waitRun(runId){
       for(let n=0;n<2000;n++){
         const rec=await status(runId)
         if(rec.status!=='running')return rec
         await new Promise(r=>setTimeout(r,300))
       }
-      await rig.api('/viz/cancel',{threadId,runId});assert.fail('run 轮询超时')
+      await rig.api('/viz-run/cancel',{threadId,runId});assert.fail('run 轮询超时')
     }
-    const artifact=async(runId,name)=>Buffer.from((await rig.api('/viz/artifact?'+new URLSearchParams({threadId,runId,name,encoding:'base64'}))).contentBase64,'base64')
+    const artifact=async(runId,name)=>Buffer.from((await rig.api('/viz-run/artifact?'+new URLSearchParams({threadId,runId,name,encoding:'base64'}))).contentBase64,'base64')
 
     console.log('── ① 随包 Python 直跑：ask 轮次/trim 追加/指纹/交付说明/E 判据/布局缓存横版')
     // ①-1 第〇轮两轮裁剪：dropped 逐轮追加不覆盖；模块轮与关系轮 stable id
@@ -4125,7 +4125,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
       if(s&&(s.stdoutTail||'').includes('布局：'))seenLayout=true
       else await new Promise(r=>setTimeout(r,250))
     }
-    const stopped=await rig.api('/viz/cancel',{threadId,runId:hk.runId})
+    const stopped=await rig.api('/viz-run/cancel',{threadId,runId:hk.runId})
     assert.equal(stopped.status,'cancelled','取消停止实际子进程')
     assert.equal(stopped.processTree,'terminated')
     assert.ok(!existsSync(join(rig.root,'viz-runs',hk.runId,'out','heavy-qichuan.svg')),'取消无新产物')
@@ -4138,7 +4138,7 @@ section('P09-W53','关系图交付链（交互问轮＋出处索引/指纹/交�
     // 重启恢复：viz-runs 产物仍在工作区；旧 runId 具名 404 不冒充
     await rig.reopen()
     assert.ok(existsSync(join(rig.root,'viz-runs',mk.runId,'out','chain-qichuan.svg')),'重启后工作区产物仍在')
-    const stale=await rig.request('/viz/status?threadId=chain-01&runId='+mk.runId)
+    const stale=await rig.request('/viz-run/status?threadId=chain-01&runId='+mk.runId)
     assert.equal(stale.status,404,'重启后旧 runId 具名 404')
 
     console.log('── ③ 真实 boot 链 UI：问轮表单/沉默不出图/产物区/已记录风格/同输入提示')
@@ -4589,7 +4589,7 @@ section('P09-W90', '裁定不做项与负向验收', async () => {
     const openBeforeRun = await rig.api('/charts', { threadId: 'thr-fmt-only', action: 'open', kind: 'catalog' })
     assert.equal(openBeforeRun.result, null, '仅格式校验通过（validate）不得冒充图表已生成完成')
 
-    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-ref/types.ts')
+    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
     const wsInit = (await rig.api('/case-graph/get', { caseId })).workspace
     await rig.api('/case-graph/save', {
       caseId,

@@ -1,5 +1,5 @@
 /** Review locks, optimistic concurrency, undo and revision-plan prechecks on the same docs database. */
-// P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置——doc-heuristics acquireReviewLock/
+// P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置——文书规则 acquireReviewLock/
 // undoReviewResult/revisionIneligibleReason/validateContractRevisionPlan 逻辑按本仓 docs 主库
 // 事务适配（来源仓库/版本/改法登记见 plugins/dsh-engine/PROVENANCE.md P03-W05 节；按
 // 主审集中令本文件不设文件头来源声明）。锁=同库 docx_review_locks 原子 INSERT OR REPLACE

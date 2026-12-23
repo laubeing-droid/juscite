@@ -1,9 +1,9 @@
 /**
  * P02-W53（A0462）：文本块（邮件 / 信函短语库）。
  *
- * 来源：court-directory-org（**AGPL-3.0**，不得改标为 MIT）
- * 原路径：court-directory-server-entities/.../persistence/TextBlock.java:693-780
- *         court-directory-server-api/.../services/IntegrationServiceRemote.java:740-779
+ * 来源：wopi-spec（**AGPL-3.0**，不得改标为 MIT）
+ * 原路径：wopi-spec-server-entities/.../persistence/TextBlock.java:693-780
+ *         wopi-spec-server-api/.../services/IntegrationServiceRemote.java:740-779
  *
  * 适配说明：
  * - 转写 `normalizeFolder`、`getFolderSegments`、summary/full 两级查询（summary 绝不带全文）与目录树；

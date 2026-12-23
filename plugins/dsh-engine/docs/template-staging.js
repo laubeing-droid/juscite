@@ -6,12 +6,12 @@
  * 被替换的老解析任务晚回按 generation 过滤丢弃，不回写新 slot。
  *
  * 来源登记（plugins/dsh-engine/PROVENANCE.md「docs 包 P01-W11」节同文）：
- *   来源仓库 juscite-doc-heuristics-261205-v0.3.24（无许可文件=未授予复制权）；
+ *   来源仓库 juscite-文书规则-261205-v0.3.24（无许可文件=未授予复制权）；
  *   原文件 source/out/main/index.js（stage 通道 :2050 通道名、:2671 建表、
  *   :30958-31091 状态机、:37318 commitStagedTemplate）。
  *   转写口径（工单 A0603）：临时副本状态机 staged/error/ready/committed 与
  *   处理代次过滤保留；DAO/文件归现 docs 同库（node:sqlite template_stagings
- *   表 + dbPath 邻接 template-staging/ 目录）；doc-heuristics按 session 单行 upsert 改为
+ *   表 + dbPath 邻接 template-staging/ 目录）；文书规则按 session 单行 upsert 改为
  *   每上传一行（工单列闭集 + file_name），替换=旧行标 discarded；原
  *   updateCurrentStagedTemplate 的空 catch 按工单改直抛（DB 写失败具名
  *   「模板暂存数据库写入失败」）；云 contract 规则不搬（docs 模板域无对应
@@ -42,7 +42,7 @@ const LIBREOFFICE_OFFICIAL_URL = 'https://www.libreoffice.org/'
 const STAGE_LIMITS = '仅接受 .docx 原件（≤64MiB）；需含「标签：值」字段行，采纳时才学成正式模板'
 const WORKER_TIMEOUT_MS = 120_000
 
-/** doc-heuristics stagingRoot 同款：临时副本落 dbPath 邻接目录（docs.exportRoot() 反推 dbPath 目录）。 */
+/** 文书规则 stagingRoot 同款：临时副本落 dbPath 邻接目录（docs.exportRoot() 反推 dbPath 目录）。 */
 function stagingRootOf(docs) {
   const dir = join(dirname(docs.exportRoot()), 'template-staging')
   mkdirSync(dir, { recursive: true })
@@ -229,7 +229,7 @@ export function mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDoc
   /* ------------------------------------------------------ 解析状态机 ---- */
 
   // 会话内进行中的解析任务（id → promise）。commit 显式等待；重启后 map 失忆，
-  // 列表读面把无主 staged 行标 error 可重试（doc-heuristics getStagedTemplate 同语义）。
+  // 列表读面把无主 staged 行标 error 可重试（文书规则 getStagedTemplate 同语义）。
   const processing = new Map()
 
   /** 解析确认（复用 learn_template 的 docx 解析链；只确认结构，不建模板不落正文）。 */
@@ -368,7 +368,7 @@ export function mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDoc
   }
 
   const list = (query) => {
-    // 重启自愈（doc-heuristics getStagedTemplate 同语义）：无主 staged 行=上次解析中断。
+    // 重启自愈（文书规则 getStagedTemplate 同语义）：无主 staged 行=上次解析中断。
     for (const row of db.prepare("SELECT id FROM template_stagings WHERE status='staged'").all()) {
       if (!processing.has(row.id)) {
         dbWrite(() => db.prepare("UPDATE template_stagings SET status='error', error_code='PARSE_INTERRUPTED: 上次解析未完成（进程重启），可重试', updated_at=? WHERE id=? AND status='staged'")
@@ -384,7 +384,7 @@ export function mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDoc
 
   /* ------------------------------------------------ LibreOffice 状态面 ---- */
 
-  // 短缓存（doc-heuristics NEGATIVE_CACHE_TTL 同量级）：页面轮询不反复全盘探测。
+  // 短缓存（文书规则 NEGATIVE_CACHE_TTL 同量级）：页面轮询不反复全盘探测。
   let libreCache
   let libreCacheAt = 0
   const LIBRE_CACHE_MS = 10_000
@@ -450,7 +450,7 @@ export function mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDoc
 
 /* ======================================================================
  * P02-W51 A0604：AI 要素预填候选 → 律师逐字段确认 → 生成请求（不写正式文书）
- * 来源：doc-heuristics out/main/index.js:28634（prefill 投影语义），按工单改为同库
+ * 来源：文书规则 out/main/index.js:28634（prefill 投影语义），按工单改为同库
  * template_staging 邻接表 element_field_stagings；候选只在显式投影给值且
  * 来源可回查时成立，缺值留 missing，绝不猜姓名/金额/日期；确认只收律师
  * explicit confirmed !== false 且非空白的值，空字符串不算补齐。

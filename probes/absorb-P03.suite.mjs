@@ -1266,7 +1266,7 @@ section('P03-W50', '文书产出规范五件套＋补丁预览与审批 grants�
     const gateF = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
     assert.equal(gateF.hasGrant('docx_format'), undefined, '撤销状态应持久（重启不得复活旧授权）');
     step('7 SKILL 五件套改点与客户端构建产物标记');
-    const skill = readFileSync(join(repo, 'packaging/assets-src/skills/cn-doc-doc-writer/SKILL.md'), 'utf8');
+    const skill = readFileSync(join(repo, 'packaging/assets-src/skills/cn-doc-writer/SKILL.md'), 'utf8');
     assert.ok(skill.includes('docx_edit') && skill.includes('docx_read'), 'SKILL 写入工具应统一为现 docx_edit/docx_read');
     assert.ok(skill.includes('w:u') && skill.includes('真下划线'), '待填横线应为 w:u 真格式（禁 _ 字符冒充）');
     assert.ok(skill.includes('docx_changes'), '版本链应引用 docx_changes');
@@ -1803,7 +1803,7 @@ section('P03-W03', '文档往来回稿七信号＋条款历史＋对方markup处
     await saveDoc(main.id, v2Bytes, 'v2 改两处');
     await saveDoc(main.id, v3Bytes, 'v3 拆一条款');
     await saveDoc(main.id, v4Bytes, 'v4 改编号');
-    const { stampDocumentReturnMarker } = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-matching.js')).href);
+    const { stampDocumentReturnMarker } = await import(pathToFileURL(join(docsDir, 'upstream/ooxml-redline/document-return-matching.js')).href);
     // 1a 带 marker 的副本（prepareDownload 通道出的字节）→ matched
     const prepared = await rig.api('/exchanges-prepare', { documentId: main.id, revision: 2, party: '对方公司', marker: true });
     assert.equal(prepared.ok, true, 'prepareDownload 应登记精确发件 revision 与副本路径');
@@ -2060,12 +2060,12 @@ section('P03-W03', '文档往来回稿七信号＋条款历史＋对方markup处
     const ghostEmail = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', emailName: '不存在邮件.eml',
       filename: '合成合同-回稿.docx', contentBase64: returnBytes.toString('base64') });
     assert.equal(ghostEmail.status, 404, '库外邮件名拒来源证明（404 receipt_email_missing）');
-    const tb = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-tie-break.js')).href);
+    const tb = await import(pathToFileURL(join(docsDir, 'upstream/ooxml-redline/document-return-tie-break.js')).href);
     await assert.rejects(async () => tb.checkReturnTieBreak('not-json', [], []), error => error && /not valid JSON/.test(error.message), 'checkReturnTieBreak 非法 JSON 具名拒');
     await assert.rejects(() => tb.tieBreakDocumentReturn(
       { inspectDocumentReturn: async () => ({ kind: 'matched', complete: true, candidates: [{ versionId: 'a' }] }), readVersion: () => undefined, readVersionBytes: () => undefined, readHistory: () => ({ events: [] }), versions: () => [], paragraphs: async () => [], compareParagraphs: async () => ({ left: [], right: [], changes: [] }), generate: async () => ({ text: '', model: {} }), modelConcurrency: () => 1 },
       { name: 'x.docx', bytes: new Uint8Array(10) }), error => error && error.code === 'match_not_ambiguous', '非歧义候选集 tie-break 具名 400 match_not_ambiguous（无模型调用）');
-    const bc = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-base-contrast.js')).href);
+    const bc = await import(pathToFileURL(join(docsDir, 'upstream/ooxml-redline/document-return-base-contrast.js')).href);
     const sameSide = { anchorId: 'x1', story: 'body', location: { scope: 'body', paragraph: 1 }, text: '同一句', comments: [] };
     const identical = { left: [sameSide], right: [{ ...sameSide }], changes: [] };
     const plan = bc.planBaseContrast('L', 'R', identical, identical, identical);
@@ -4749,7 +4749,7 @@ section('P03-W06', '文档内 AI 会话与智能动作（每文书持久侧栏�
     assert.equal(canApplyAssistantPreview(preview, { userConfirmed: true, currentSource: sourceCase, currentRevision: 3 }).ok, true, '确认+同源+同版才允许应用');
 
     // 校验工具与文档上游来源登记文件在位
-    for (const rel of ['plugins/dsh-engine/docs/upstream/response-schema/response-models.json', 'plugins/dsh-engine/docs/upstream/response-schema/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/response-schema/SOURCE.md', 'plugins/dsh-engine/docs/upstream/ms-word-addin/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/NOTICE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/SOURCE.md', 'plugins/dsh-engine/docs/matrix.js', 'plugins/dsh-engine/docs/docx-chat.js']) {
+    for (const rel of ['plugins/dsh-engine/docs/upstream/response-schemas/response-models.json', 'plugins/dsh-engine/docs/upstream/response-schemas/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/response-schemas/SOURCE.md', 'plugins/dsh-engine/docs/upstream/ms-word-addin/LICENSE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/NOTICE.txt', 'plugins/dsh-engine/docs/upstream/ms-word-addin/SOURCE.md', 'plugins/dsh-engine/docs/matrix.js', 'plugins/dsh-engine/docs/docx-chat.js']) {
       assert.ok(readFileSync(join(repo, rel), 'utf8').length > 50, '来源/资产/服务文件在位：' + rel);
     }
     const prov = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
@@ -5539,7 +5539,7 @@ print(json.dumps({'png': png_b64, 'jpeg': jpg_b64}))
     const samples = JSON.parse(genOut.trim().split(/\r?\n/).at(-1))
     const badImg = 'data:image/png;base64,' + Buffer.from('not-a-real-png-binary-payload').toString('base64')
 
-    const pw = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/client/upstream/esign/pdf-widgets.js')).href)
+    const pw = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/client/upstream/esign-canvas/pdf-widgets.js')).href)
     const {
       OPEN_SIGN_WIDGETS, addWidgetOptions, validateWidgetValue,
       createWidgetHistory, shouldHandleHistoryShortcut,
@@ -6663,11 +6663,11 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
     console.log('[P03-W90] 1) U0159 complex DOCX / missing refusal / XML escape / w:delText isolation PASS')
 
     // ── 3) U0210: redline/agent 65 个 md 编译为 presets（绝非 65 个模型核），assumption-challenger 约束与权限边界 ──
-    const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/redline/agent')
+    const agentMdDir = join(repo, 'plugins/dsh-engine/skills/upstream/ooxml-redline/agent')
     const agentMds = readdirSync(agentMdDir).filter((f) => f.endsWith('.md'))
     assert.equal(agentMds.length, 65, 'redline/agent 原件须为 65 个 md')
     assert.equal(presets.length, 65, '65 个 md 须编译进单一 presets 数组')
-    assert.ok(presets.every((p) => p.source === `redline/agent/${p.id}.md`))
+    assert.ok(presets.every((p) => p.source === `citation-ref/agent/${p.id}.md`))
 
     // Negative assertion: NOT 65 independent model cores or 65 DSH plugins
     const enginePkgs = readdirSync(join(repo, 'plugins/dsh-engine'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
@@ -6691,7 +6691,7 @@ print(json.dumps({'ok': True, 'bracketTpl': str(b_path)}))
 
     // Non-hidden redline agent rows in skills/assets expose ONLY read-only case/workspace tools
     const allowedReadOnly = new Set(['case_files_list', 'case_file_read', 'workspace_search'])
-    const redlineRows = assetsHttp.assets.filter((a) => a.assetId.startsWith('redline-'))
+    const redlineRows = assetsHttp.assets.filter((a) => a.assetId.startsWith('citation-ref-'))
     assert.ok(redlineRows.length > 0)
     for (const row of redlineRows) {
       for (const t of row.tools || []) {

@@ -1,12 +1,12 @@
 /**
  * Windows 通知 AUMID 登记（P13-W33 / A0578）。
  *
- * 来源：juscite-workspace-syncAI-261206-v1.2.3 `source/src/aumid.js:15-33` 的
+ * 桌面应用 Windows AUMID 绑定工具。
  * `registerAumid(app, iconPath)` 短逻辑（该仓 package.json 标 UNLICENSED，
  * source 目录无 LICENSE/NOTICE/AUTHOR 文件；按业主 2026-12-08 取材决定复制原件后
  * 适配；完整来源登记见 plugins/dsh-engine/PROVENANCE.md 的 P13-W33 节）。
  * 适配点：
- *   - APP_ID 取本产品打包真源（electron-builder.yml appId），不引workspace-sync ID；
+ *   - APP_ID 取本产品打包真源（electron-builder.yml appId），统一使用本产品 appId；
  *   - 图标由调用方复制到 userData 真实文件后传入（asar 内系统读不到）；
  *   - 开始菜单已有匹配快捷方式时跳过 HKCU 兜底（不重写；沿用源只查存在不验内部 AUMID 的口径）；
  *   - execFile 回调错误落本地具名诊断，不吞、不谎报登记成功；

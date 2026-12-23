@@ -1,10 +1,10 @@
 /**
  * 来源登记（来源义务，Apache-2.0）：
- *   来源仓库：doc-bridge（doc-bridge 20261206_克隆，plugins/office，Apache-2.0，LICENSE.txt 同目录保留）
+ *   来源仓库：officeDoc（OfficeDoc 20261206_克隆，plugins/office，Apache-2.0，LICENSE.txt 同目录保留）
  *   原文件：  plugins/office/docx.js（1–94 行）与其 vendor/fflate.js（+fflate-LICENSE.txt，原样复制）
  *   本文件改了什么：只取 MAX_DOCX_BYTES/MAX_EXPANDED_BYTES/MAX_ENTRIES 常量、invalid、
  *   checkInflated、validateDocx 原函数照搬（import 路径 './vendor/fflate.js' 原样）；
- *   未搬原 readDocx（doc-bridge 资源读取器，属其编辑器资源系统）；其余逐字未改。
+ *   未搬原 readDocx（OfficeDoc 资源读取器，属其编辑器资源系统）；其余逐字未改。
  *   接线：docs/docx.js decode() 在现 extractDocxParagraphs 之前调用 validateDocx(bytes)
  *   （U0142 外边界预算校验：≤64MiB 原件、展开 ≤128MiB、≤10000 部件、15s inflate 时限，
  *   超限抛 OFFICE_INVALID_DOCX 同名错误）；不重写原 CAS，不建第二编辑器。

@@ -17,7 +17,7 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 /** 样本进入 prompt 的上限（A0325 差异原值）。 */
 export const RULEBOOK_SAMPLE_MAX_CHARS = 80_000
 
-/** case-access-ref rulebook.service.ts FORMATS 原值：8 种格式闭集。 */
+/** doc-context rulebook.service.ts FORMATS 原值：8 种格式闭集。 */
 export const FORMATS = ['text', 'bulleted_list', 'number', 'currency', 'yes_no', 'date', 'tag', 'percentage']
 
 const SYSTEM_PROMPT = `You create legal compliance rulebooks for document review. Return ONLY valid JSON with this exact shape:

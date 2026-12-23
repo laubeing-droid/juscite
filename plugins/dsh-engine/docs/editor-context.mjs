@@ -1,9 +1,9 @@
 /**
  * P13-W152 A0861/A0870：编辑器上下文封套（工作台变体）与写区动作映射。
  *
- * 来源：legal-sidecar（Apache-2.0）contracts/editor-context-envelope.v1.schema.json
+ * 来源：editorBridge（Apache-2.0）contracts/editor-context-envelope.v1.schema.json
  * （原样随迁为同目录 editor-context-envelope.v1.schema.json，字节未改）与
- * src/legal-sidecar/editor_bridge.py 的 validate_editor_context /
+ * src/editorBridge/editor_bridge.py 的 validate_editor_context /
  * validate_editor_write_target（段级白名单语义母本）。
  * 改动：删除 Obsidian/Tolaria 专用图字段，改为当前文书 ID/版本、显式意图、可选选区与
  * 预算的封闭工作台变体；选区统一按 Unicode 码点计数并绑定当前文书 revision；不放宽
@@ -314,10 +314,10 @@ export function validateEnvelope(envelope, options = {}) {
 }
 
 /**
- * 段级写区白名单映射（语义母本 legal-sidecar editor_bridge.validate_editor_write_target）：
+ * 段级写区白名单映射（语义母本 editorBridge editor_bridge.validate_editor_write_target）：
  *   drafts/** -> {action:'drafts'}；notes/** -> {action:'notes'}；
  *   sources/inbox/**（及显式 inbox/**）-> {action:'inbox'}；
- *   其余（.legal-sidecar/canvas/knowledge/memory/wiki、sources 其他分支、未知根）-> {action:'readonly'}。
+ *   其余（.editorBridge/canvas/knowledge/memory/wiki、sources 其他分支、未知根）-> {action:'readonly'}。
  * 只返回逻辑动作，不返回文件系统路径写权；真实写入沿现所属插件受控 ID 调用。
  * 注意：纯词法判定不是 Windows 文件安全边界，绝不用于直接路径落盘。
  */

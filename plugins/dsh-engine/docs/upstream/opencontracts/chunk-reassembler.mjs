@@ -18,7 +18,7 @@
  *   3) 残余孤儿引用不再只 warning：finalize 产物返回 unresolved 列表与 partial 状态，候选保留供人修；
  *   4) 坏 page key / 坏 PAWLs page index 不静默默认 0：抛具名 invalid_page_key / invalid_page_index；
  *   5) 重复 chunk index、跨源版本（revision）缺省具名拒绝；finalize 二次调用抛具名 finalize_called_twice；
- *   6) TXT/MD 分片用 doc-worker 绝对 source range：mode:'text' 时 pageOffset 必须为 0（不拿 PDF 页 offset 冒文本坐标），
+ *   6) TXT/MD 分片用 DocFormatter 绝对 source range：mode:'text' 时 pageOffset 必须为 0（不拿 PDF 页 offset 冒文本坐标），
  *      span 的 start/end 原样保留，不按块从 0 重算。
  */
 export const MAX_RANGE_SPAN = 10_000
@@ -318,7 +318,7 @@ export class ChunkReassembler {
     if (!Number.isInteger(pageOffset) || pageOffset < 0) fail('invalid_page_offset', `pageOffset 必须是非负整数：${String(pageOffset)}`)
     const textMode = chunk.source_type === 'text' || chunk.source_format === 'text' || chunk.mode === 'text'
     if (textMode && pageOffset !== 0) {
-      fail('text_mode_page_offset', 'TXT/MD 分片用 doc-worker 绝对字符范围，不得拿 PDF 页 offset 冒文本坐标')
+      fail('text_mode_page_offset', 'TXT/MD 分片用 DocFormatter 绝对字符范围，不得拿 PDF 页 offset 冒文本坐标')
     }
     if (textMode) this._textMode = true
     const version = versionKeyOf(chunk)

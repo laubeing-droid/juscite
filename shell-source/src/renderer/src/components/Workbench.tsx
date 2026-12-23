@@ -765,7 +765,7 @@ export function Workbench(): ReactElement {
             attachingTranscript.current = true
             try {
               const query = new URLSearchParams({threadId: thread, runId, name: page, encoding: 'base64', sourcePage: '1'})
-              const response = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-viz/viz/artifact?' + query, 'GET')
+              const response = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-viz/viz-run/artifact?' + query, 'GET')
               if (!response.ok || !current()) throw Error('会话已切换或该页不可导出')
               const data = JSON.parse(response.body).contentBase64
               if (typeof data !== 'string' || !data.startsWith('/9j/') || data.length > 12 * 1024 * 1024)

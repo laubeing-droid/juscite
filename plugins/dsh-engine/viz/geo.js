@@ -1,4 +1,4 @@
-import {fail} from './upstream/viz/env.js'
+import {fail} from './upstream/litigation-charts/env.js'
 
 export const providers=['google','azure']
 const tiles={offline:null,osm:'https://tile.openstreetmap.org/{z}/{x}/{y}.png'}

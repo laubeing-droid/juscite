@@ -1,11 +1,23 @@
 {
   "project": "doc-bridge plugins/office（doc-bridge 对 genspark-ai/genoffice 的整包再发行；doc-bridge 仓自带 provenance.json 记 upstream=https://github.com/genspark-ai/genoffice/ commit=19a389b39be75f611ec21dcda4a7b91a658239d2）",
-  "source": "<local>/1.法律工作区\\竞品情报工作区\\产品\\juscite线\\1-关注\\doc-bridge\\20261206_克隆\\doc-bridge\\plugins\\office\\docx.js",
+  "source": "<local>",
   "license": "Apache-2.0（doc-bridge plugins/office/LICENSE 全文复制为本目录 LICENSE.txt；vendor/fflate.js 的 MIT 许可随 vendor/fflate-LICENSE.txt 原样保留）",
   "copied": [
-    { "file": "docx-validation.js", "original": "plugins/office/docx.js:1-94", "note": "MAX_DOCX_BYTES/MAX_EXPANDED_BYTES/MAX_ENTRIES/INFLATE_CHUNK 常量、invalid、checkInflated、validateDocx 原函数照搬；未搬原 readDocx（doc-bridge 资源读取器，属其编辑器资源系统）；import 路径 './vendor/fflate.js' 原样" },
-    { "file": "vendor/fflate.js", "original": "plugins/office/vendor/fflate.js", "note": "原样复制（fflate 0.8.x 构建；validateDocx 仅用其同步流式 Inflate 类，不走 Worker）" },
-    { "file": "vendor/fflate-LICENSE.txt", "original": "plugins/office/vendor/fflate-LICENSE.txt", "note": "原样保留" }
+    {
+      "file": "docx-validation.js",
+      "original": "plugins/office/docx.js:1-94",
+      "note": "MAX_DOCX_BYTES/MAX_EXPANDED_BYTES/MAX_ENTRIES/INFLATE_CHUNK 常量、invalid、checkInflated、validateDocx 原函数照搬；未搬原 readDocx（doc-bridge 资源读取器，属其编辑器资源系统）；import 路径 './vendor/fflate.js' 原样"
+    },
+    {
+      "file": "vendor/fflate.js",
+      "original": "plugins/office/vendor/fflate.js",
+      "note": "原样复制（fflate 0.8.x 构建；validateDocx 仅用其同步流式 Inflate 类，不走 Worker）"
+    },
+    {
+      "file": "vendor/fflate-LICENSE.txt",
+      "original": "plugins/office/vendor/fflate-LICENSE.txt",
+      "note": "原样保留"
+    }
   ],
   "wiring": "docs/docx.js decode() 在现 extractDocxParagraphs 之前调用 validateDocx(bytes)（P02-W10 U0142 外边界预算校验）；docs/index.js 模板暂存解析链入口（guardedExtractDocxParagraphs）同面调用；边界划分（A0058 反斜杠老归档走原链）见 docx.js inspectDocxBoundary",
   "copied_by": "P02-W10（2026-12-10）"

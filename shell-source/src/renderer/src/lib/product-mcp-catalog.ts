@@ -1,7 +1,7 @@
 /**
  * P12-W23 (A1047)：桌面插件目录与 MCP 设置共享的三张产品 MCP 卡常量。
  *
- * 元数据照抄自 agentor-ref juscite-agentor-ref-261206-v3.0.6
+ * 内置法律 MCP 服务目录元数据。
  * source/assets/product-mcps/{yuandian,aixllaw,open-agreements}/manifest.yaml
  * 的 transport/auth 提示/suggest 字段；免费额度/价格是 2026 原快照，UI 标注
  * 「非实时承诺」。token 沿现 SettingsStore secure-store 修补保存，不落 .env 明文。

@@ -1,0 +1,291 @@
+{
+  "name": "M&A Diligence — Standard",
+  "source": "diligence-schema/ma-diligence.json",
+  "quick": {
+    "name": "M&A Diligence — Quick",
+    "columns": [
+      {
+        "index": 0,
+        "name": "Counterparty",
+        "format": "text",
+        "prompt": "Name the contracting party other than the target entity, exactly as it appears."
+      },
+      {
+        "index": 1,
+        "name": "Effective Date",
+        "format": "date",
+        "prompt": "When did this agreement become effective?"
+      },
+      {
+        "index": 2,
+        "name": "Term",
+        "format": "text",
+        "prompt": "What is the initial term?"
+      },
+      {
+        "index": 3,
+        "name": "Change of Control",
+        "format": "tag",
+        "prompt": "Does the agreement address a change of control of the target? What triggers and what happens?",
+        "tags": [
+          "silent",
+          "consent_required",
+          "consent_not_unreasonably_withheld",
+          "automatic_termination",
+          "notice_only",
+          "counterparty_right_to_terminate"
+        ]
+      },
+      {
+        "index": 4,
+        "name": "Assignment",
+        "format": "tag",
+        "prompt": "Can the target assign this agreement? What restrictions apply?",
+        "tags": [
+          "silent",
+          "consent_required",
+          "consent_not_unreasonably_withheld",
+          "freely_assignable",
+          "assignable_to_affiliates",
+          "non_assignable"
+        ]
+      },
+      {
+        "index": 5,
+        "name": "Termination for Convenience",
+        "format": "tag",
+        "prompt": "Can either party terminate without cause? Who?",
+        "tags": [
+          "none",
+          "either_party",
+          "target_only",
+          "counterparty_only"
+        ]
+      }
+    ]
+  },
+  "columns": [
+    {
+      "index": 0,
+      "name": "Counterparty",
+      "format": "text",
+      "prompt": "Name the contracting party other than the target entity, exactly as it appears."
+    },
+    {
+      "index": 1,
+      "name": "Agreement Type",
+      "format": "tag",
+      "prompt": "What kind of agreement is this?",
+      "tags": [
+        "msa",
+        "purchase_order",
+        "license_in",
+        "license_out",
+        "lease",
+        "services",
+        "supply",
+        "distribution",
+        "nda",
+        "joint_venture",
+        "loan",
+        "guaranty",
+        "employment",
+        "other"
+      ]
+    },
+    {
+      "index": 2,
+      "name": "Effective Date",
+      "format": "date",
+      "prompt": "When did this agreement become effective?"
+    },
+    {
+      "index": 3,
+      "name": "Term",
+      "format": "text",
+      "prompt": "What is the initial term?"
+    },
+    {
+      "index": 4,
+      "name": "Auto-Renewal",
+      "format": "tag",
+      "prompt": "Does the agreement auto-renew? On what cycle?",
+      "tags": [
+        "none",
+        "annual",
+        "fixed_period",
+        "evergreen"
+      ]
+    },
+    {
+      "index": 5,
+      "name": "Termination for Convenience",
+      "format": "tag",
+      "prompt": "Can either party terminate without cause? Who?",
+      "tags": [
+        "none",
+        "either_party",
+        "target_only",
+        "counterparty_only"
+      ]
+    },
+    {
+      "index": 6,
+      "name": "Termination Notice Period",
+      "format": "text",
+      "prompt": "How much notice is required to terminate?"
+    },
+    {
+      "index": 7,
+      "name": "Change of Control",
+      "format": "tag",
+      "prompt": "Does the agreement address a change of control of the target? What triggers and what happens?",
+      "tags": [
+        "silent",
+        "consent_required",
+        "consent_not_unreasonably_withheld",
+        "automatic_termination",
+        "notice_only",
+        "counterparty_right_to_terminate"
+      ]
+    },
+    {
+      "index": 8,
+      "name": "Assignment",
+      "format": "tag",
+      "prompt": "Can the target assign this agreement? What restrictions apply?",
+      "tags": [
+        "silent",
+        "consent_required",
+        "consent_not_unreasonably_withheld",
+        "freely_assignable",
+        "assignable_to_affiliates",
+        "non_assignable"
+      ]
+    },
+    {
+      "index": 9,
+      "name": "Exclusivity / Non-Compete",
+      "format": "tag",
+      "prompt": "Does the agreement restrict either party from competing or contracting with others?",
+      "tags": [
+        "none",
+        "exclusive_supplier",
+        "exclusive_customer",
+        "non_compete",
+        "non_solicit",
+        "territory_restriction",
+        "most_favored_nation"
+      ]
+    },
+    {
+      "index": 10,
+      "name": "Liability Cap",
+      "format": "monetary_amount",
+      "prompt": "Is there a cap on liability? What is the amount or multiplier?"
+    },
+    {
+      "index": 11,
+      "name": "Indemnification",
+      "format": "tag",
+      "prompt": "Who indemnifies whom, and for what?",
+      "tags": [
+        "none",
+        "mutual",
+        "target_indemnifies",
+        "counterparty_indemnifies",
+        "ip_only",
+        "third_party_claims_only"
+      ]
+    },
+    {
+      "index": 12,
+      "name": "Governing Law",
+      "format": "text",
+      "prompt": "What jurisdiction's law governs?"
+    },
+    {
+      "index": 13,
+      "name": "Dispute Resolution",
+      "format": "tag",
+      "prompt": "How are disputes resolved?",
+      "tags": [
+        "litigation",
+        "arbitration_binding",
+        "arbitration_nonbinding",
+        "mediation_first",
+        "silent"
+      ]
+    },
+    {
+      "index": 14,
+      "name": "MFN / Pricing Protection",
+      "format": "tag",
+      "prompt": "Is there a most-favored-nation or pricing protection clause?",
+      "tags": [
+        "none",
+        "mfn_pricing",
+        "price_matching",
+        "benchmarking_right"
+      ]
+    },
+    {
+      "index": 15,
+      "name": "Minimum Purchase / Volume Commitments",
+      "format": "monetary_amount",
+      "prompt": "Are there minimum purchase, volume, or spend commitments?"
+    },
+    {
+      "index": 16,
+      "name": "IP Ownership",
+      "format": "tag",
+      "prompt": "Who owns intellectual property created or used under the agreement?",
+      "tags": [
+        "each_owns_own",
+        "target_owns_work_product",
+        "counterparty_owns_work_product",
+        "joint",
+        "license_only",
+        "silent"
+      ]
+    },
+    {
+      "index": 17,
+      "name": "Confidentiality Survival",
+      "format": "text",
+      "prompt": "How long do confidentiality obligations survive termination?"
+    },
+    {
+      "index": 18,
+      "name": "Insurance Requirements",
+      "format": "tag",
+      "prompt": "What insurance must be maintained?",
+      "tags": [
+        "none",
+        "general_liability",
+        "professional_liability",
+        "cyber",
+        "workers_comp",
+        "umbrella"
+      ]
+    },
+    {
+      "index": 19,
+      "name": "Audit Rights",
+      "format": "tag",
+      "prompt": "Does either party have audit rights?",
+      "tags": [
+        "none",
+        "counterparty_may_audit_target",
+        "target_may_audit_counterparty",
+        "mutual"
+      ]
+    },
+    {
+      "index": 20,
+      "name": "Notice Requirements",
+      "format": "text",
+      "prompt": "What is the notice address and method for the target?"
+    }
+  ]
+}

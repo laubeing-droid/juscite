@@ -1,5 +1,5 @@
 // P02-W51 / C017：要素式产物卷宗命名适配（纯函数，时钟注入）。
-// 来源：element-templates element-templatesHybridSystem 后端转换链的卷宗命名语义（见 upstream/element-templates/SOURCE.md）；
+// 来源：要素模板 elementTemplates 后端转换链的卷宗命名语义（见 upstream/element-templates/SOURCE.md）；
 // 仅做小型纯命名，不引任何转换/OCR/云服务；文件名安全约束沿 docs/index.js safeExportName 同风格。
 //
 // 规则（C017 施工单）：

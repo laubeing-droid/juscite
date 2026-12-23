@@ -5,7 +5,7 @@ import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const output = resolve(root, 'test/output')
-const onlyOffice = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/doc-worker/juscite-doc-worker-261205-v1.3.7/source/resources/onlyoffice'
+const onlyOffice = process.env.ONLYOFFICE_DIR || ''
 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
 createServer(async (request, response) => {
   try {
@@ -16,7 +16,7 @@ createServer(async (request, response) => {
       await mkdir(output, { recursive: true }); await writeFile(resolve(output, url.pathname.slice(6)), Buffer.concat(chunks))
       response.end('saved'); return
     }
-    // The original doc-worker onlyoffice-local-server uses these absolute SDK asset fallbacks.
+    // The original DocFormatter onlyoffice-local-server uses these absolute SDK asset fallbacks.
     const directory = /^\/(onlyoffice|sdkjs|wasm|web-apps|assets|img|fonts|libs)\//.test(url.pathname) ? resolve(onlyOffice) : root
     const path = resolve(directory, '.' + decodeURIComponent(url.pathname.replace(/^\/onlyoffice/, '')))
     if (!path.startsWith(directory + sep)) { response.writeHead(404); response.end(); return }

@@ -1,7 +1,7 @@
 /**
  * P02-W54 C046：按段对照人工确认翻译草稿（辅助面，不覆盖原件）。
  *
- * 取workspace-syncAI legacyTaskTypes 的「按段任务对照」工作流语义（只取工作流，不取其
+ * 取翻译网关AI legacyTaskTypes 的「按段任务对照」工作流语义（只取工作流，不取其
  * 私有翻译后端）；原文一律按 documentId/revision 从现 docx 服务读回准确版本
  * （不走 docx_edit 写翻译），译文存独立辅助草稿表，原 DOCX 不变。
  *

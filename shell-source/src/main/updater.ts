@@ -133,16 +133,16 @@ type ManifestPolicyModule = {
 };
 
 /**
- * P13-W36：定位desktop-helpers bridge 策略模块（cjs 为原码资产不进 tsc 编译面，按 printing.cjs 同款
- * createRequire 两级候选加载：编译产物同级 out/main/upstream/desktop-helpers/bridge/ → 源码树
- * src/main/upstream/desktop-helpers/bridge/）。找不到时具名抛错，不静默降级。
+ * P13-W36：定位更新与清单策略模块（cjs 为原码资产不进 tsc 编译面，按 printing.cjs 同款
+ * createRequire 两级候选加载：编译产物同级 out/main/upstream/window-lifecycle/bridge/ → 源码树
+ * src/main/upstream/window-lifecycle/bridge/）。找不到时具名抛错，不静默降级。
  */
-function resolvedesktop-helpersBridgeModule<T>(fileName: string): T {
+function resolveWindowBridgeModule<T>(fileName: string): T {
   const { createRequire } = require('node:module') as typeof import('node:module');
   const localRequire = createRequire(__filename);
   const candidates = [
-    join(__dirname, 'upstream', 'desktop-helpers', 'bridge', fileName),
-    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'bridge', fileName)
+    join(__dirname, 'upstream', 'window-lifecycle', 'bridge', fileName),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'window-lifecycle', 'bridge', fileName)
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return localRequire(candidate) as T;
@@ -241,7 +241,7 @@ export class Updater {
     try {
       // P13-W36 (A1080)：更新请求带 no-store 请求选项 + 时间戳防缓存参数，代理不缓存 latest.json。
       const manifestUrl = `${base.replace(/\/+$/, '')}/latest.json`;
-      const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
+      const policy = resolveWindowBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
       const res = await net.fetch(
         policy.appendUpdateManifestCacheBuster(manifestUrl),
         policy.createUpdateManifestRequestOptions({ method: 'GET', signal: AbortSignal.timeout(8_000) })
@@ -275,7 +275,7 @@ export class Updater {
       }
       // P13-W36 (A1066)：可信更新流程显式传 signatureVerified；unsupported 按『无有效策略』处理，
       // 一切本地功能照常——校验结论只进 lastStatus/诊断，不改检查流。
-      const manifestPolicy = resolvedesktop-helpersBridgeModule<ManifestPolicyModule>('manifest-policy.cjs');
+      const manifestPolicy = resolveWindowBridgeModule<ManifestPolicyModule>('manifest-policy.cjs');
       const policyResult = manifestPolicy.validateDesktopManifest(manifest, UPDATER_MANIFEST_ENVIRONMENT, {
         signatureVerified,
         currentBridgeVersion: app.getVersion()
@@ -497,7 +497,7 @@ export class Updater {
     try {
       // P13-W36 (A1080)：与 check() 同款 no-store 请求选项 + 时间戳防缓存参数。
       const manifestUrl = `${base.replace(/\/+$/, '')}/latest.json`;
-      const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
+      const policy = resolveWindowBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
       const res = await net.fetch(
         policy.appendUpdateManifestCacheBuster(manifestUrl),
         policy.createUpdateManifestRequestOptions({ method: 'GET', signal: AbortSignal.timeout(8_000) })
@@ -521,7 +521,7 @@ export class Updater {
       }
       // P13-W36 (A1066)：可信更新流程显式传 signatureVerified；unsupported/阻断按『无有效策略』
       // 处理——下载流照常，只把原因（不带原文）经脱敏落诊断日志。
-      const policyResult = resolvedesktop-helpersBridgeModule<ManifestPolicyModule>('manifest-policy.cjs')
+      const policyResult = resolveWindowBridgeModule<ManifestPolicyModule>('manifest-policy.cjs')
         .validateDesktopManifest(manifest, UPDATER_MANIFEST_ENVIRONMENT, { signatureVerified, currentBridgeVersion: app.getVersion() });
       if (policyResult.accepted === false || policyResult.block === true) {
         this.options.log(redactSecretText(`update manifest policy: ${policyResult.reason}`));

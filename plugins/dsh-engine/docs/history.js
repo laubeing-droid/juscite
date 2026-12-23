@@ -7,9 +7,9 @@
 // 决定事件接现 docx_changes（boundDecision 的 accepted/rejected 状态行）。
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { readComparisonParagraphs, compareParagraphs } from './upstream/redline/version-compare.js'
-import { readDocxMarkup } from './upstream/redline/docx-markup.js'
-import { correspondHistoryParagraphs, historyParagraph, resolveHistoryAnchor } from './upstream/redline/clause-history.js'
+import { readComparisonParagraphs, compareParagraphs } from './upstream/ooxml-redline/version-compare.js'
+import { readDocxMarkup } from './upstream/ooxml-redline/docx-markup.js'
+import { correspondHistoryParagraphs, historyParagraph, resolveHistoryAnchor } from './upstream/ooxml-redline/clause-history.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 const named = (message, code, status = 400) => { const error = new Error(message); error.docsStatus = status; error.code = code; error.reasonCode = code; throw error }

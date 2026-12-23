@@ -1287,7 +1287,7 @@ section('P13-W36', '更新器策略三件：desktop-manifest 启动校验、Wind
   const requireJsdom = createRequire(join(here, 'absorb-rig.mjs'));
   const { JSDOM, VirtualConsole } = requireJsdom('jsdom');
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-  const bridgeDir = join(repoRoot, 'shell-source', 'src', 'main', 'upstream', 'desktop-helpers', 'bridge');
+  const bridgeDir = join(repoRoot, 'shell-source', 'src', 'main', 'upstream', 'window-lifecycle', 'bridge');
 
   // ===== 预期1：semver 在 shell-source dependencies 显式可见 =====
   const pkgJson = JSON.parse(readFileSync(join(repoRoot, 'shell-source', 'package.json'), 'utf8'));
@@ -5451,7 +5451,7 @@ section('P13-W43', '材料检索页锚、场景扩词、条号与原页回验', 
     const { DatabaseSync } = await import('node:sqlite');
     const { createMaterialService, openMaterialsDatabase, queryExpand } = await import('../plugins/dsh-engine/knowledge/materials.mjs');
     const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
-    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/chunking/legalChunker.js');
+    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-formatter/main/knowledge/chunking/legalChunker.js');
     const { createRequire } = await import('node:module');
     const clientRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
     const quoteBundle = await clientRequire('esbuild').build({
@@ -6889,8 +6889,8 @@ section('P13-W09', '案卷授权隔离、沙箱协议、撤销及缺原生件拒
   const { default: assert } = await import('node:assert/strict')
   const { join } = await import('node:path')
   const { mkdirSync, writeFileSync, renameSync, unlinkSync, symlinkSync, readFileSync, existsSync } = await import('node:fs')
-  const { SandboxDirectoryPermissions } = await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js')
-  const { runWindowsSandboxProcess } = await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/windows-sandbox.js')
+  const { SandboxDirectoryPermissions } = await import('../plugins/dsh-engine/workspace/upstream/transport-core/directory-permissions.js')
+  const { runWindowsSandboxProcess } = await import('../plugins/dsh-engine/workspace/upstream/transport-core/windows-sandbox.js')
   const { absorbRig } = await import('./absorb-rig.mjs')
   const owner = 'juscite.bridge.juscite-workspace'
   const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace', toolOwner: owner })
@@ -6931,7 +6931,7 @@ section('P13-W09', '案卷授权隔离、沙箱协议、撤销及缺原生件拒
     const { spawn } = await import('node:child_process')
     const { once } = await import('node:events')
     const before = readFileSync(permissions.file, 'utf8')
-    const moduleUrl = new URL('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js', import.meta.url)
+    const moduleUrl = new URL('../plugins/dsh-engine/workspace/upstream/transport-core/directory-permissions.js', import.meta.url)
     const writer = spawn(process.execPath, ['--input-type=module','-e', [
       "import fs from 'node:fs'",
       "import { syncBuiltinESMExports } from 'node:module'",
@@ -7877,9 +7877,9 @@ section('P13-W03','命令边界、代码计算、权限与停机竞争',async()=
   const {createRequire}=await import('node:module')
   const {createCodeExecution,registerCodeExecution}=await import('../plugins/dsh-engine/workspace/code-execution.js')
   const {commandSettings}=await import('../plugins/dsh-engine/workspace/commands.js')
-  const {SandboxDirectoryPermissions}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js')
-  const {buildShellInvocation,runWindowsSandboxProcess,sandboxGrants}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/windows-sandbox.js')
-  const {parseWslPath}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/shared/files/wslPath.ts')
+  const {SandboxDirectoryPermissions}=await import('../plugins/dsh-engine/workspace/upstream/transport-core/directory-permissions.js')
+  const {buildShellInvocation,runWindowsSandboxProcess,sandboxGrants}=await import('../plugins/dsh-engine/workspace/upstream/transport-core/windows-sandbox.js')
+  const {parseWslPath}=await import('../plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/shared/files/wslPath.ts')
   const owner='juscite.bridge.juscite-workspace'
   const rig=await absorbRig({plugins:['workspace'],domain:'workspace',toolOwner:owner})
   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
@@ -7933,7 +7933,7 @@ section('P13-W03','命令边界、代码计算、权限与停机竞争',async()=
     assert.equal(permissions.require(scope,project,A).access,'read')
     assert.equal(parseWslPath(A),null)
     assert.deepEqual(parseWslPath('\\\\wsl.localhost\\合成发行版\\home\\合成 文件'),{distribution:'合成发行版',linuxPath:'/home/合成 文件'})
-    const {WslHostPool}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/wsl/WslHostPool.ts')
+    const {WslHostPool}=await import('../plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/service/src/wsl/WslHostPool.ts')
     const {spawn}=await import('node:child_process')
     const stopped=join(rig.root,'cancelled.json')
     const helper=new WslHostPool({spawnProcess:(_,args)=>{
@@ -9690,10 +9690,10 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
   const {mkdirSync,copyFileSync,readFileSync,readdirSync,writeFileSync}=await import('node:fs')
   const {default:cp}=await import('node:child_process')
   const {syncBuiltinESMExports}=await import('node:module')
-  const {resolveScript,prepare}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
-  const {launcher}=await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
-  const {environment}=await import('../plugins/dsh-engine/viz/upstream/viz/env.js')
-  const saved=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON','PATH','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'].map(key=>[key,process.env[key]]))
+  const {resolveScript,prepare}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
+  const {launcher}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js')
+  const {environment}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js')
+  const saved=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','VIZ_PYTHON','PATH','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'].map(key=>[key,process.env[key]]))
   function restore(){
     for(const [key,value] of saved)if(value===undefined)delete process.env[key];else process.env[key]=value
   }
@@ -9715,7 +9715,7 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
     workspace=dir(join(rig.root,'检查 工作区'))
     rig.store.createThread({id:threadId,title:'synthetic',status:'idle',mode:'agent',workspace})
     rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
-    const assets=join(rig.repo,'packaging/assets-src'),skills=join(assets,'skills'),skill='viz-litigation-visual-redraw',script='scripts/doctor.py'
+    const assets=join(rig.repo,'packaging/assets-src'),skills=join(assets,'skills'),skill='viz-litigation-redraw',script='scripts/doctor.py'
     const python=join(assets,'office-runtime/python/python.exe'),path=dir(join(rig.root,'占位 PATH'))
     process.env.JUSCITE_SKILL_ROOTS=skills
     process.env.JUSCITE_OFFICE_PYTHON=python
@@ -9731,7 +9731,7 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
     dir(join(empty,'office-fonts'))
     writeFileSync(join(empty,'office-fonts','Arial.ttf'),'not a font')
     process.env.JUSCITE_SKILL_ROOTS=join(empty,'skills')
-    for(const key of ['JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'])delete process.env[key]
+    for(const key of ['JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','VIZ_PYTHON','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'])delete process.env[key]
     process.env.PATH=path
     const fake=join(path,'python.exe')
     writeFileSync(fake,'fixture only')
@@ -9837,7 +9837,7 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
     assert.match(readFileSync(js.files.find(f=>f.format==='svg').path,'utf8'),/<svg/)
     const input={threadId,skill,script,confirmed:true,args:['--for','timeline','--fix-fonts']}
     const before=readdirSync(workspace)
-    const denied=await rig.request('/viz/start',input)
+    const denied=await rig.request('/viz-run/start',input)
     assert.equal(denied.status,403,JSON.stringify(denied))
     assert.match(JSON.stringify(denied.body),/随包字体/)
     assert.throws(()=>prepare({...input,script:'scripts\\doctor.py'},workspace,'bad'),/viz_doctor_denied/)
@@ -9944,7 +9944,7 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
      await page.goto('about:blank')
      await rig.host.disposeAllAsync()
      assert.ok(!checkTool())
-     assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz/start'))
+     assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz-run/start'))
      await launch(0)
      await rig.reopen()
      assert.deepEqual(await launch(4),first)
@@ -10537,7 +10537,7 @@ section('P13-W28','子代理授权、并发与取消围栏',async()=>{
     await assert.rejects(defaults.runChild(stopping),{code:'turn_not_running'})
     console.log('W28 budgets and cancellation passed')
 
-    const directory=join(rig.repo,'packaging/assets-src/skills/cfl-work-methods/references')
+    const directory=join(rig.repo,'packaging/assets-src/skills/legal-work-methods/references')
     const read=name=>readFileSync(join(directory,name),'utf8')
     const yaml=read('agent.yaml')
     const allowed=text=>{
@@ -11678,14 +11678,14 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     assert.deepEqual(Object.keys(fresh.servers), ['tolaria'], '不导入外来整个 mcpServers/额外字段')
     assert.ok(!('extra' in fresh), '外来字段不导入')
     // 原选装 CLI merge-mcp 隔离语义：同值合并/异值拒绝/无关设置保留/输入不就地改写/独占输出不覆盖
-    const existingMcp = { mcpServers: { legal-sidecar_a: { command: 'a' } }, theme: 'dark' }
+    const existingMcp = { mcpServers: { juscite_a: { command: 'a' } }, theme: 'dark' }
     const existingSnapshot = JSON.stringify(existingMcp)
-    const mergedMcp = mergeStandardMcpConfig(existingMcp, { legal-sidecar_a: { command: 'a' }, legal-sidecar_b: { command: 'b', args: ['x'] } })
+    const mergedMcp = mergeStandardMcpConfig(existingMcp, { juscite_a: { command: 'a' }, juscite_b: { command: 'b', args: ['x'] } })
     assert.equal(mergedMcp.theme, 'dark', '原选装 CLI 合并保留无关设置')
-    assert.deepEqual(mergedMcp.mcpServers.legal-sidecar_a, { command: 'a' }, '原选装 CLI 同值合并通过')
-    assert.deepEqual(mergedMcp.mcpServers.legal-sidecar_b, { command: 'b', args: ['x'] }, '原选装 CLI 合并新增命名空间条目')
+    assert.deepEqual(mergedMcp.mcpServers.juscite_a, { command: 'a' }, '原选装 CLI 同值合并通过')
+    assert.deepEqual(mergedMcp.mcpServers.juscite_b, { command: 'b', args: ['x'] }, '原选装 CLI 合并新增命名空间条目')
     assert.equal(JSON.stringify(existingMcp), existingSnapshot, '原选装 CLI 合并不改写已有对象')
-    assert.throws(() => mergeStandardMcpConfig(existingMcp, { legal-sidecar_a: { command: 'different' } }),
+    assert.throws(() => mergeStandardMcpConfig(existingMcp, { juscite_a: { command: 'different' } }),
       error => error.code === 'mcp_entry_conflict' || /different settings/.test(error.message), '原选装 CLI 异值拒绝')
     assert.throws(() => mergeStandardMcpConfig(existingMcp, { evil: { command: 'x' } }),
       /namespaced MCP entries/, '原选装 CLI 只允许命名空间条目')
@@ -11846,7 +11846,7 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     // 来源与许可登记核对
     const provenance = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8')
     assert.ok(provenance.includes('## P13-W152 '), 'PROVENANCE.md 含 P13-W152 节')
-    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/legal-sidecar-editor/LICENSE.txt')), 'legal-sidecar 许可副本保留')
+    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/editor-context/LICENSE.txt')), 'legal-sidecar 许可副本保留')
     assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/editor-context-envelope.v1.schema.json')), 'legal-sidecar 原件 schema 随迁')
     console.log('PASS client-bundle-jsdom-render/CSS-effect/slot/host-reopen/provenance')
   } finally {
@@ -12294,7 +12294,7 @@ section('P13-W38', '界面小面：审批卡来源/到期/IME 防误提交、会
   const provenance = fs.readFileSync(path.join(shellRoot, '..', 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
   assert.ok(provenance.includes('## P13-W38 '), 'PROVENANCE.md 含 P13-W38 节');
   assert.ok(provenance.includes('get_deepseek_balance') && provenance.includes('0007_deepseek_balance.sql') && provenance.includes('0009_deepseek_day_start_balance.sql'), 'A0441 来源逐件保留 lib.rs get_deepseek_balance + migrations 0007/0009');
-  const upstreamDir = path.join(shellRoot, 'src/main/upstream/case-ref');
+  const upstreamDir = path.join(shellRoot, 'src/main/upstream/billing-ref');
   for (const file of ['mod.rs', 'LICENSE.txt', 'NOTICE', 'SOURCE.md', 'migrations/0007_deepseek_balance.sql', 'migrations/0009_deepseek_day_start_balance.sql']) {
     assert.ok(fs.existsSync(path.join(upstreamDir, file)), 'case-ref 原件/许可留存 ' + file);
   }
@@ -13983,10 +13983,10 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js');
-  const { environment, skillRoot } = await import('../plugins/dsh-engine/viz/upstream/viz/env.js');
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js');
+  const { environment, skillRoot } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js');
   const tempRoot = mkdtempSync(join(tmpdir(), 'P13-W182-'));
-  const saved = new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON'].map(key=>[key,process.env[key]]));
+  const saved = new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','VIZ_PYTHON'].map(key=>[key,process.env[key]]));
   let workspace, owner = true;
   const threadId = 'factboard182', runId = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
   const rig = await absorbRig({ prefix: 'viz182-', plugins: ['viz'], domain: 'viz', extra(req, res, url) {
@@ -14122,7 +14122,7 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
     assert.equal((await api('/factboard/runs?threadId=')).status, 403, '缺 threadId 拒绝');
 
     // ── iframe 隔离（源码级）：sandbox 无 allow-same-origin ──
-    const board = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'viz-fact-board.js'), 'utf8');
+    const board = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'fact-board-builder.js'), 'utf8');
     assert.ok(board.includes("'allow-scripts allow-downloads allow-modals'"), 'sandbox 固定为 allow-scripts allow-downloads allow-modals');
     assert.ok(!board.includes('allow-same-origin'), '不给 allow-same-origin');
 
@@ -15715,10 +15715,10 @@ section('P13-W06', '用量分析视图（任务占用合一）、模型角色分
     assert.ok(!clientSrc.includes('/settings/model-auth/') && !clientSrc.includes('model-auth/begin'), '服务商区不含登录/取消/登出（P14-W51 独占 model-auth）');
     // 来源资产保留（AGPL 原件与 LICENSE 原样在位）
     for (const file of ['NativeWebSearch.ts', 'webSearchBackends.ts', 'deepseekNativeSearch.ts', 'piNativeSearch.ts', 'LICENSE.txt', 'SOURCE.md']) {
-      const p = 'plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/web/' + file;
+      const p = 'plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/service/src/web/' + file;
       assert.ok(existsSync(p), 'doc-bridge 原件/许可/来源登记在位：' + file);
     }
-    assert.ok(readFileSync('plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/web/LICENSE.txt', 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'AGPL-3.0 许可全文保留');
+    assert.ok(readFileSync('plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/service/src/web/LICENSE.txt', 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'AGPL-3.0 许可全文保留');
     assert.ok(readFileSync('plugins/dsh-engine/PROVENANCE.md', 'utf8').includes('P13-W06'), 'PROVENANCE 登记 P13-W06');
   } finally {
     if (rig) await rig.close();
@@ -17733,7 +17733,7 @@ section('P13-W19', '系统薄补：密钥设置沿用裁定、AI 执行审计台
     assert.equal(accountsAfterFail.accounts.length, 1, '凭据不可用失败不建半条账户');
     const regBytes2 = Buffer.concat([readFileSync(regFile), existsSync(regFile + '-wal') ? readFileSync(regFile + '-wal') : Buffer.alloc(0)]);
     assert.ok(!regBytes2.includes(Buffer.from(SECRET2)), '失败路径亦不落明文密码');
-    for (const rel of ['plugins/dsh-engine/cases/telemetry.js', 'plugins/dsh-engine/cases/upstream/redline/telemetry-store.js']) {
+    for (const rel of ['plugins/dsh-engine/cases/telemetry.js', 'plugins/dsh-engine/cases/upstream/ooxml-redline/telemetry-store.js']) {
       const source = readFileSync(join(repo, rel), 'utf8');
       assert.ok(!/keychain|api[_-]?key|secret|password/i.test(source), rel + ' 无 keychain/密钥取值拼进日志或响应');
     }
@@ -19035,7 +19035,7 @@ section('P13-W21', '意图路由方法资产与案件页快捷搜索面板', asy
   const { setTimeout: delay } = await import('node:timers/promises');
   const { ROUTING_CONFIDENCE_THRESHOLD, VALID_TASK_TYPES } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/intent-router.types.js');
   const { routeIntent, inferContextScope, fallbackRoute, __test__ } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/intent-router.js');
-  const { detectChatIntent, INTENT_EXAMPLES, intentAdvice } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/prism-intents.js');
+  const { detectChatIntent, INTENT_EXAMPLES, intentAdvice } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/intent-catalog.js');
   const { CAPABILITY_MAP, mapTaskType } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/capability-map.js');
   const { createPiLlmClient, INTENT_MODEL_TIMEOUT_MS } = await import('../plugins/dsh-engine/cases/assets/methods/intent-route/pi-llm-client.js');
 
@@ -22210,9 +22210,9 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js');
-  const { environment } = await import('../plugins/dsh-engine/viz/upstream/viz/env.js');
-  const { mountCourseware, mergeDeck } = await import('../plugins/dsh-engine/viz/client/upstream/viz-courseware.js');
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js');
+  const { environment } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js');
+  const { mountCourseware, mergeDeck } = await import('../plugins/dsh-engine/viz/client/upstream/courseware-builder.js');
   const AdmZip = createRequire(import.meta.url)('adm-zip');
   const { JSDOM, VirtualConsole } = createRequire(import.meta.url)('jsdom');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22227,7 +22227,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     const FLOW_TRACE = JSON.stringify({ rows: [{ no: '1', head: '付款节点', file: '合同.pdf', locator: '第 3 页', quote: '乙方应支付 136900.34 元' }] });
     const assetsInput = () => ({ 'flow.svg': FLOW_SVG, 'flow-trace.json': FLOW_TRACE });
     const syntheticDeck = () => ({
-      schema: 'viz-viz/deck@2', title: '合成课件', style: '奇川风',
+      schema: 'juscite-viz/deck@2', title: '合成课件', style: '奇川风',
       slides: [
         { id: 's1', modules: [
           { id: 'm1', type: 'title', x: 0, y: 0, w: 12, h: 1, text: '合同学费纠纷' },
@@ -22347,7 +22347,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     const studioExports = readdirSync(join(studioJob, 'exports')).sort();
     assert.deepEqual(studioExports, ['合成课件.csv', '合成课件.pptx'], 'studio 目录只产出 pptx/csv（无 .doc、无 .viz-new 半成品）: ' + JSON.stringify(studioExports));
     const studioJobFiles = readdirSync(studioJob);
-    assert.ok(!studioJobFiles.some((n) => n.endsWith('.viz-new') || n.startsWith('viz-')), 'job 目录无临时半成品: ' + JSON.stringify(studioJobFiles));
+    assert.ok(!studioJobFiles.some((n) => n.endsWith('.viz-new') || n.startsWith('viz7-')), 'job 目录无临时半成品: ' + JSON.stringify(studioJobFiles));
     assert.ok(!existsSync(join(studioJob, '.viz-studio.json')) && !existsSync(join(studioJob, '.viz-studio.log')), '无 HTTP Studio 状态文件/日志（未启 serve）');
     const pptxZip = new AdmZip(join(studioJob, 'exports', '合成课件.pptx'));
     const pptxNames = pptxZip.getEntries().map((e) => e.entryName);
@@ -22507,7 +22507,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     const cancelExports = existsSync(cancelExportsDir) ? readdirSync(cancelExportsDir) : [];
     assert.deepEqual(cancelExports, [], '取消后无半成品文件（exports 为空）: ' + JSON.stringify(cancelExports));
     const cancelJobFiles = readdirSync(join(artifactsDir, cancelOutcome.jobId));
-    assert.ok(!cancelJobFiles.some((n) => n.startsWith('viz-') || n.endsWith('.viz-new') || n.startsWith('.tmp-') || n.startsWith('.courseware-')), '取消后 job 目录无临时件残留: ' + JSON.stringify(cancelJobFiles));
+    assert.ok(!cancelJobFiles.some((n) => n.startsWith('viz7-') || n.endsWith('.viz-new') || n.startsWith('.tmp-') || n.startsWith('.courseware-')), '取消后 job 目录无临时件残留: ' + JSON.stringify(cancelJobFiles));
     const cancelStatus = await ok('/courseware/status?jobId=' + cancelOutcome.jobId);
     assert.equal(cancelStatus.running, null);
     assert.equal(cancelStatus.last.status, 'cancelled', 'status 记录 cancelled');
@@ -22550,7 +22550,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     assert.ok(builtClient.includes('mountCourseware') && builtClient.includes('CoursewareSection') && (builtClient.includes('课件画布') || builtClient.includes('\\u8BFE\\u4EF6\\u753B\\u5E03')), '构建产物含 mountCourseware/CoursewareSection/课件画布页签（esbuild 转义）');
     assert.ok(builtClient.includes('viz-conflict'), '构建产物含 base/mine/theirs 三栏冲突界面');
     assert.ok(builtClient.includes('require("react")') && !builtClient.includes('react.production.min'), 'React 保持宿主 external（未打第二份）');
-    const cwSource = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'viz-courseware.js'), 'utf8');
+    const cwSource = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'courseware-builder.js'), 'utf8');
     assert.ok(cwSource.includes('export function mountCourseware(root, api)') && cwSource.includes('export function mergeDeck'), '包装模块导出 mountCourseware 与 mergeDeck');
     assert.ok(cwSource.includes("from '../../../calc/arithmetic.js'") && cwSource.includes('parseYuanToCents') && cwSource.includes('centsToYuanString'), '金额字段复用 calc 整数分（parseYuanToCents/centsToYuanString）');
     assert.ok(!cwSource.includes('qichuan') && !cwSource.includes('document.querySelector'), '不复制品牌资源、查询限 root（无全局 document.querySelector）');
@@ -22842,7 +22842,7 @@ section('P13-W181','只按已核工具事件准备闭集交接',async()=>{
       'sys.argv[1]=str(Path(sys.argv[1])/"validate.py")',
       'sys.argv=sys.argv[1:]',
       'runpy.run_path(sys.argv[0],run_name="__main__")',
-    ].join('\n'),join(flow,'upstream/cfl'),payload,schema])
+    ].join('\n'),join(flow,'upstream/workflow-gates'),payload,schema])
     writeFileSync(payload,JSON.stringify({intent:sample.intent,params:sample.params}))
     assert.equal(validate().status,0)
     writeFileSync(payload,JSON.stringify({intent:'unknown',params:{}}))
@@ -22961,7 +22961,7 @@ section('P13-W20','审查租约、真实回合前预算、并发与停机',async
   const {spawn}=await import('node:child_process')
   const {setTimeout:delay}=await import('node:timers/promises')
   const {createJobsLease}=await import('../plugins/dsh-engine/cases/jobs-lease.js')
-  const {ReviewUsageBudget,UsagePolicyService,UsagePolicyError,mapWithConcurrency,createUsagePolicy}=await import('../plugins/dsh-engine/cases/upstream/prism/usagePolicy.mjs')
+  const {ReviewUsageBudget,UsagePolicyService,UsagePolicyError,mapWithConcurrency,createUsagePolicy}=await import('../plugins/dsh-engine/cases/upstream/case-access-ref/usagePolicy.mjs')
   const policy=new ReviewUsageBudget({modelCalls:64,outputTokens:70000,concurrency:3})
   for(let i=0;i<64;i++)policy.reserve(1024)
   assert.throws(()=>policy.reserve(1024),UsagePolicyError)
@@ -24711,7 +24711,7 @@ section('P13-W41', '截图选择器交互脚本与样式（随 P11 截图闭包�
 
   // 合成 DOM 直载本包真实四件闭包文件；captureSelector/capturePreview 用合成桩记录调用，
   // 对象 URL 用合成 registry 记活。只用合成材料，无真实屏幕/窗口。
-  const DIR = 'shell-source/src/main/upstream/desktop-helpers/electron/screen-capture';
+  const DIR = 'shell-source/src/main/upstream/window-lifecycle/electron/screen-capture';
   const asset = (name) => readFileSync(join(process.cwd(), DIR, name), 'utf8');
   const selectorHtml = asset('selector.html');
   const selectorJs = asset('selector.js');
@@ -24890,7 +24890,7 @@ section('P13-W52', '项目域与非诉薄补：项目关联计数、项目会话
   const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
   // ── C014 转录件六条规则纯函数合成断言（不触网）──
-  const { FALLBACK_RULES, getAffectedSnapshots, checkStale, RULE_VERSION, derivedSnapshotOf } = await import('../plugins/dsh-engine/cases/upstream/doc-heuristics/stale-rules.js')
+  const { FALLBACK_RULES, getAffectedSnapshots, checkStale, RULE_VERSION, derivedSnapshotOf } = await import('../plugins/dsh-engine/cases/upstream/stale-case-rules/stale-rules.js')
   assert.equal(FALLBACK_RULES.length, 6)
   assert.ok(FALLBACK_RULES.every(r => r.productRuleVersion === 'local-1.0'))
   for (const subtype of ['timeline', 'keyFacts', 'legalRelationship']) assert.deepEqual(getAffectedSnapshots('skillOutput', subtype), ['analysis_summary'])
@@ -25704,7 +25704,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
   const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { DatabaseSync } = await import('node:sqlite');
-  const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+  const { createLegalSidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
 
   const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const canonicalJson = (value) => {
@@ -25766,14 +25766,14 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     // 0) 校验五件工具均已在 legal 插件挂载且策略符合要求
     const legalTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-legal');
     const toolMap = new Map(legalTools.map((t) => [t.name, t]));
-    assert.equal(toolMap.get('legal-sidecar_build_release')?.policy, 'on-request', 'legal-sidecar_build_release 须为 on-request');
-    assert.equal(toolMap.get('legal-sidecar_activate_release')?.policy, 'on-request', 'legal-sidecar_activate_release 须为 on-request');
-    assert.equal(toolMap.get('legal-sidecar_verify_signature')?.policy, 'auto', 'legal-sidecar_verify_signature 须为 auto');
-    assert.equal(toolMap.get('legal-sidecar_capabilities')?.policy, 'auto', 'legal-sidecar_capabilities 须为 auto');
-    assert.equal(toolMap.get('legal-sidecar_challenge')?.policy, 'on-request', 'legal-sidecar_challenge 须为 on-request');
+    assert.equal(toolMap.get('juscite_build_release')?.policy, 'on-request', 'juscite_build_release 须为 on-request');
+    assert.equal(toolMap.get('juscite_activate_release')?.policy, 'on-request', 'juscite_activate_release 须为 on-request');
+    assert.equal(toolMap.get('legal_sidecar_verify_signature')?.policy, 'auto', 'legal_sidecar_verify_signature 须为 auto');
+    assert.equal(toolMap.get('legal_sidecar_capabilities')?.policy, 'auto', 'legal_sidecar_capabilities 须为 auto');
+    assert.equal(toolMap.get('legal_sidecar_challenge')?.policy, 'on-request', 'legal_sidecar_challenge 须为 on-request');
 
     // 准备隔离合成 inbox（宿主工具共用 <root>/runtime/legal/legal-sidecar）
-    const dlHome = join(rig.root, 'runtime', 'legal', 'legal-sidecar');
+    const dlHome = join(rig.root, 'runtime', 'legal', 'legal_sidecar');
     const inboxV1 = join(dlHome, 'inbox', 'synth-v1');
     mkdirSync(join(inboxV1, 'sources'), { recursive: true });
     const docxPath = join(inboxV1, 'sources', 'law.docx');
@@ -25816,7 +25816,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     writeFileSync(join(inboxV1, 'manifest.json'), JSON.stringify(manifestV1, null, 2));
 
     // 1) A0255：构建 release，校验段计数、重复构建复用同 ID、改一字节生成新 ID 且旧版仍可读
-    const built1 = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v1' });
+    const built1 = await rig.tool('juscite_build_release', { inputId: 'synth-v1' });
     assert.equal(built1.status, 'built', '首次构建返回 built');
     assert.match(built1.releaseId, /^lawrel_[0-9a-f]{32}$/, 'releaseId 格式合法');
     assert.equal(built1.report.document_count, 2, 'build report 文档计数与输入一致');
@@ -25824,10 +25824,10 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const sumSegs = built1.report.documents.reduce((acc, d) => acc + d.segments, 0);
     assert.equal(built1.report.segment_count, sumSegs, 'build report 总段计数与各文档段数之和一致');
 
-    const built1Again = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v1' });
+    const built1Again = await rig.tool('juscite_build_release', { inputId: 'synth-v1' });
     assert.equal(built1Again.releaseId, built1.releaseId, '同清单重复构建复用同 release ID');
 
-    const activated1 = await rig.tool('legal-sidecar_activate_release', { inputId: 'synth-v1', releaseId: built1.releaseId });
+    const activated1 = await rig.tool('juscite_activate_release', { inputId: 'synth-v1', releaseId: built1.releaseId });
     assert.equal(activated1.status, 'active', '合法 release 激活成功');
     const activePointerPath = join(dlHome, 'ACTIVE');
     const activeIdBefore = readFileSync(activePointerPath, 'utf8').trim();
@@ -25848,9 +25848,9 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     manifestV2.documents[0].byteSize = docxV2Bytes.length;
     manifestV2.documents[0].sha256 = sha256(docxV2Bytes);
     writeFileSync(join(inboxV2, 'manifest.json'), JSON.stringify(manifestV2, null, 2));
-    const built2 = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-v2' });
+    const built2 = await rig.tool('juscite_build_release', { inputId: 'synth-v2' });
     assert.notEqual(built2.releaseId, built1.releaseId, '改一字生成新 release ID');
-    const oldDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const oldDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const oldSeg = oldDb.prepare('SELECT segment_id FROM segments LIMIT 1').get();
     oldDb.close();
     assert.ok(oldSeg?.segment_id, '旧 release 仍可读且含原段');
@@ -25862,7 +25862,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const manifestTamper = structuredClone(manifestV1);
     manifestTamper.documents = [{ ...manifestV1.documents[0], sha256: '0'.repeat(64) }];
     writeFileSync(join(inboxTamper, 'manifest.json'), JSON.stringify(manifestTamper, null, 2));
-    await assert.rejects(() => rig.tool('legal-sidecar_build_release', { inputId: 'synth-tamper' }), (e) => e.code === 'legal-sidecar_source_hash_mismatch', '输入字节失配具名拒绝');
+    await assert.rejects(() => rig.tool('juscite_build_release', { inputId: 'synth-tamper' }), (e) => e.code === 'legal_sidecar_source_hash_mismatch', '输入字节失配具名拒绝');
 
     const inboxOcr = join(dlHome, 'inbox', 'synth-ocr');
     mkdirSync(join(inboxOcr, 'sources'), { recursive: true });
@@ -25882,20 +25882,20 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
       }],
     };
     writeFileSync(join(inboxOcr, 'manifest.json'), JSON.stringify(manifestOcr, null, 2));
-    await assert.rejects(() => rig.tool('legal-sidecar_build_release', { inputId: 'synth-ocr' }), (e) => e.code === 'legal-sidecar_leaf_failed', '默认构建拒接需 OCR PDF');
-    const builtOcr = await rig.tool('legal-sidecar_build_release', { inputId: 'synth-ocr', allowNeedsOcr: true });
+    await assert.rejects(() => rig.tool('juscite_build_release', { inputId: 'synth-ocr' }), (e) => e.code === 'legal_sidecar_leaf_failed', '默认构建拒接需 OCR PDF');
+    const builtOcr = await rig.tool('juscite_build_release', { inputId: 'synth-ocr', allowNeedsOcr: true });
     assert.equal(builtOcr.report.documents[0].needs_ocr, true, '候选 build report 保留 needs_ocr=true');
     assert.ok(builtOcr.report.documents[0].review_required_segments >= 1, '候选报告保留 review_required 段计数');
-    await assert.rejects(() => rig.tool('legal-sidecar_activate_release', { inputId: 'synth-ocr', releaseId: builtOcr.releaseId }), (e) => e.code === 'legal-sidecar_leaf_failed' && /PDF text quality gate failed|legal-sidecar_release_needs_ocr/.test(e.message), '需 OCR 的 release 激活具名拒绝（经宿主工具）');
+    await assert.rejects(() => rig.tool('juscite_activate_release', { inputId: 'synth-ocr', releaseId: builtOcr.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /PDF text quality gate failed|legal_sidecar_release_needs_ocr/.test(e.message), '需 OCR 的 release 激活具名拒绝（经宿主工具）');
     assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', builtOcr.releaseId], {
-      env: { ...process.env, legal-sidecar_HOME: dlHome, JUSCITE_legal-sidecar_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
+      env: { ...process.env, LEGAL_SIDECAR_HOME: dlHome, JUSCITE_LEGAL_SIDECAR_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
       stdio: 'pipe', encoding: 'utf8', windowsHide: true,
-    }), (e) => /legal-sidecar_release_needs_ocr/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活需 OCR release 具名拒绝');
+    }), (e) => /legal_sidecar_release_needs_ocr/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活需 OCR release 具名拒绝');
     assert.equal(readFileSync(activePointerPath, 'utf8').trim(), built1.releaseId, '激活失败后原 ACTIVE 不变');
 
     // 坏段 release（tampered text with updated db sha256）激活被拒且原 ACTIVE 不变
     const badRelDir = join(dlHome, 'releases', built2.releaseId);
-    const badDbPath = join(badRelDir, 'legal-sidecar.sqlite3');
+    const badDbPath = join(badRelDir, 'legal_sidecar.sqlite3');
     const badDb = new DatabaseSync(badDbPath);
     badDb.prepare("UPDATE segments SET text = 'CORRUPTED' WHERE segment_id = (SELECT segment_id FROM segments LIMIT 1)").run();
     badDb.close();
@@ -25903,11 +25903,11 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const badRelMeta = JSON.parse(readFileSync(badRelMetaPath, 'utf8'));
     badRelMeta.database_sha256 = sha256(readFileSync(badDbPath));
     writeFileSync(badRelMetaPath, JSON.stringify(badRelMeta, null, 2) + '\n');
-    await assert.rejects(() => rig.tool('legal-sidecar_activate_release', { inputId: 'synth-v2', releaseId: built2.releaseId }), (e) => e.code === 'legal-sidecar_leaf_failed' && /existing immutable release failed verification|legal-sidecar_release_bad_segment/.test(e.message), '坏段 release 经宿主激活具名拒绝');
+    await assert.rejects(() => rig.tool('juscite_activate_release', { inputId: 'synth-v2', releaseId: built2.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /existing immutable release failed verification|legal_sidecar_release_bad_segment/.test(e.message), '坏段 release 经宿主激活具名拒绝');
     assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', built2.releaseId], {
-      env: { ...process.env, legal-sidecar_HOME: dlHome, JUSCITE_legal-sidecar_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
+      env: { ...process.env, LEGAL_SIDECAR_HOME: dlHome, JUSCITE_LEGAL_SIDECAR_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
       stdio: 'pipe', encoding: 'utf8', windowsHide: true,
-    }), (e) => /legal-sidecar_release_bad_segment/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活坏段 release 具名拒绝');
+    }), (e) => /legal_sidecar_release_bad_segment/.test(String(e.stderr ?? '')), 'store.activate_release 直接激活坏段 release 具名拒绝');
     assert.equal(readFileSync(activePointerPath, 'utf8').trim(), built1.releaseId, '坏段激活失败后原 ACTIVE 不变');
 
     // 3) A0197：Ed25519 签名验证与信任库（含带空格路径、改单字节、换 key、revoked、禁传私钥）
@@ -25927,9 +25927,9 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     };
     const key1 = makeKey();
     const key2 = makeKey();
-    const sigRaw = cryptoSign(null, Buffer.concat([Buffer.from('legal-sidecar.catalog-signature/v1\0'), catalogBytes]), key1.privateKey);
+    const sigRaw = cryptoSign(null, Buffer.concat([Buffer.from('legal_sidecar.catalog-signature/v1\0'), catalogBytes]), key1.privateKey);
     const sigObj = {
-      schemaVersion: 'legal-sidecar.catalog-signature/v1',
+      schemaVersion: 'legal_sidecar.catalog-signature/v1',
       algorithm: 'Ed25519',
       keyId: key1.keyId,
       catalogSha256: sha256(catalogBytes),
@@ -25938,37 +25938,37 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     writeFileSync(signaturePath, JSON.stringify(sigObj, null, 2) + '\n');
     const trustActivePath = join(sigDir, 'trust-active.json');
     writeFileSync(trustActivePath, JSON.stringify({
-      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      schemaVersion: 'legal_sidecar.catalog-trust/v1',
       keys: [{ keyId: key1.keyId, algorithm: 'Ed25519', publicKey: key1.rawPub.toString('base64'), status: 'active' }],
     }, null, 2));
     const trustOtherPath = join(sigDir, 'trust-other.json');
     writeFileSync(trustOtherPath, JSON.stringify({
-      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      schemaVersion: 'legal_sidecar.catalog-trust/v1',
       keys: [{ keyId: key2.keyId, algorithm: 'Ed25519', publicKey: key2.rawPub.toString('base64'), status: 'active' }],
     }, null, 2));
     const trustRevokedPath = join(sigDir, 'trust-revoked.json');
     writeFileSync(trustRevokedPath, JSON.stringify({
-      schemaVersion: 'legal-sidecar.catalog-trust/v1',
+      schemaVersion: 'legal_sidecar.catalog-trust/v1',
       keys: [{ keyId: key1.keyId, algorithm: 'Ed25519', publicKey: key1.rawPub.toString('base64'), status: 'revoked' }],
     }, null, 2));
 
-    const verifiedSig = await rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath });
+    const verifiedSig = await rig.tool('legal_sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath });
     assert.equal(verifiedSig.verified, true, '受信 active key + 原目录验签通过（含空格路径）');
     assert.equal(verifiedSig.key_id, key1.keyId, 'key_id 匹配');
     assert.equal(JSON.stringify(verifiedSig).includes('PRIVATE KEY'), false, '返回不含私钥');
 
     const tamperedCatalogPath = join(sigDir, 'tampered-catalog.json');
     writeFileSync(tamperedCatalogPath, Buffer.concat([catalogBytes, Buffer.from(' ')]));
-    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath: tamperedCatalogPath, signaturePath, trustStorePath: trustActivePath }), (e) => /SHA-256/.test(e.message), '改单字节验签具名拒绝');
-    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustOtherPath }), (e) => /unknown key/.test(e.message), '换 key 验签具名拒绝');
-    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustRevokedPath }), (e) => /revoked key/.test(e.message), 'revoked key 验签具名拒绝');
-    await assert.rejects(() => rig.tool('legal-sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath, privateKey: 'forbidden' }), (e) => e.code === 'legal-sidecar_private_key_forbidden', '拒绝私钥入参');
+    await assert.rejects(() => rig.tool('legal_sidecar_verify_signature', { catalogPath: tamperedCatalogPath, signaturePath, trustStorePath: trustActivePath }), (e) => /SHA-256/.test(e.message), '改单字节验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal_sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustOtherPath }), (e) => /unknown key/.test(e.message), '换 key 验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal_sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustRevokedPath }), (e) => /revoked key/.test(e.message), 'revoked key 验签具名拒绝');
+    await assert.rejects(() => rig.tool('legal_sidecar_verify_signature', { catalogPath, signaturePath, trustStorePath: trustActivePath, privateKey: 'forbidden' }), (e) => e.code === 'legal_sidecar_private_key_forbidden', '拒绝私钥入参');
 
     // 4) A0194：能力清单（六面 + duty 缺口 + OCR review_required + 超 reviewed_on 为 unverified）
-    const activeDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const activeDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const firstSegId = activeDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
     activeDb.close();
-    const capRes = await rig.tool('legal-sidecar_capabilities', {
+    const capRes = await rig.tool('legal_sidecar_capabilities', {
       segment_id: firstSegId,
       as_of: '2026-05-01',
       duties: ['primary_rule', 'temporal_status_version', 'exact_citation'],
@@ -25984,19 +25984,19 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     assert.ok(temporalDuty.missing_capabilities.includes('temporal:verified_at'), '列出缺失谓词');
 
     // OCR 候选 release 段显示 extraction review_required
-    const ocrDb = new DatabaseSync(join(dlHome, 'releases', builtOcr.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const ocrDb = new DatabaseSync(join(dlHome, 'releases', builtOcr.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const ocrSegId = ocrDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
     ocrDb.close();
-    const ocrCap = await rig.tool('legal-sidecar_capabilities', { release_id: builtOcr.releaseId, segment_id: ocrSegId });
+    const ocrCap = await rig.tool('legal_sidecar_capabilities', { release_id: builtOcr.releaseId, segment_id: ocrSegId });
     assert.equal(ocrCap.extraction_review_required, true, 'OCR 未复核段标记 extraction_review_required=true');
     assert.equal(ocrCap.extraction_status, 'review_required', 'OCR 未复核段显示 review_required');
 
     // 经 review overlay 确认时间 metadata 后：as_of <= reviewed_on 为 verified_at，> reviewed_on 为 unverified
-    const reviewedService = createlegal-sidecarService({
+    const reviewedService = createLegalSidecarService({
       dataDir: join(rig.root, 'reviewed-legal'),
       verifyOperator: async () => ({ actor: '合成律师', date: '2026-06-01' }),
     });
-    const revInbox = join(rig.root, 'reviewed-legal', 'legal-sidecar', 'inbox', 'rev-v1');
+    const revInbox = join(rig.root, 'reviewed-legal', 'legal_sidecar', 'inbox', 'rev-v1');
     mkdirSync(join(revInbox, 'sources'), { recursive: true });
     writeFileSync(join(revInbox, 'sources', 'law.docx'), readFileSync(docxPath));
     const revManifest = {
@@ -26013,7 +26013,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
       }],
     };
     const revOverlay = {
-      schemaVersion: 'legal-sidecar.review-overlay/v1',
+      schemaVersion: 'legal_sidecar.review-overlay/v1',
       package: {
         reviewedAsOf: '2026-06-01',
         reviewerKind: 'human',
@@ -26046,7 +26046,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     writeFileSync(join(revInbox, 'overlay.json'), JSON.stringify(revOverlay, null, 2));
     const revBuilt = await reviewedService.build({ inputId: 'rev-v1' });
     await reviewedService.activate({ inputId: 'rev-v1', releaseId: revBuilt.releaseId });
-    const revDb = new DatabaseSync(join(rig.root, 'reviewed-legal', 'legal-sidecar', 'releases', revBuilt.releaseId, 'legal-sidecar.sqlite3'), { readOnly: true });
+    const revDb = new DatabaseSync(join(rig.root, 'reviewed-legal', 'legal-sidecar', 'releases', revBuilt.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const revSegId = revDb.prepare('SELECT segment_id FROM segments LIMIT 1').get().segment_id;
     revDb.close();
     const capInRange = await reviewedService.capabilities({ segment_id: revSegId, as_of: '2026-05-01' });
@@ -26106,7 +26106,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     assert.equal(forgedRes.reason, 'receipt_mismatch', '伪造 receipt 具名 receipt_mismatch');
 
     // 错 release
-    const wrongRelRes = await rig.tool('legal-sidecar_challenge', { mode: 'replay', release_id: built1.releaseId, trace: builtTrace1.trace });
+    const wrongRelRes = await rig.tool('legal_sidecar_challenge', { mode: 'replay', release_id: built1.releaseId, trace: builtTrace1.trace });
     assert.equal(wrongRelRes.valid, false, '错 release 拒绝');
     assert.equal(wrongRelRes.reason, 'release_mismatch', '错 release 具名 release_mismatch');
 
@@ -27138,7 +27138,7 @@ section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同�
   const cpTools = reqCjs('../plugins/dsh-engine/workspace/vendor/desktop-helpers/electron/bridge/download-checkpoint.cjs')
 
   // 1. Verify upstream license artifacts (AGPL-3.0 & UNLICENSED/NONE preserved verbatim)
-  const xtDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/doc-bridge')
+  const xtDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/transport-core')
   assert.match(readFileSync(join(xtDir, 'LICENSE.txt'), 'utf8'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
   for (const f of ['apps/buddy/electron/main/sync/BackupScheduler.ts', 'apps/buddy/shared/sync/backupSchedule.ts', 'apps/buddy/electron/main/sync/SyncHub.ts', 'apps/buddy/platform/sync/WebDavAdapter.ts']) {
     assert.ok(existsSync(join(xtDir, f)), `missing doc-bridge ${f}`)
@@ -28164,7 +28164,7 @@ section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、w
 
     // 3. U0096 / U0266 / K0258：资产清点、列集与许可完整性
     const root = process.cwd()
-    const workflow-schemaDir = join(root, 'packaging/assets-src/skills/workflow-schema-workflows')
+    const workflow-schemaDir = join(root, 'packaging/assets-src/skills/enterprise-legal-workflows')
     const assistantDirs = readdirSync(join(workflow-schemaDir, 'assistant-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'assistant-workflows', n, 'SKILL.md')))
     const tabularDirs = readdirSync(join(workflow-schemaDir, 'tabular-review-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'tabular-review-workflows', n, 'SKILL.md')))
     assert.equal(assistantDirs.length, 7, 'workflow-schema assistant SKILL 须为 7 份')
@@ -28269,7 +28269,7 @@ section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子
   const rig = await absorbRig({ plugins: ['skills'] })
   try {
     // 1. doc-bridge docs/ 192 件 + LICENSE.txt (AGPL-3.0) + SOURCE.md 原样在位
-    const xtDocs = join(root, 'plugins/dsh-engine/skills/legal-research/upstream/doc-bridge-docs')
+    const xtDocs = join(root, 'plugins/dsh-engine/skills/legal-research/upstream/research-docs')
     assert.equal(existsSync(join(xtDocs, 'README.md')), true)
     assert.equal(existsSync(join(xtDocs, 'architecture/overview.md')), true)
     assert.equal(existsSync(join(xtDocs, 'LICENSE.txt')), true)
@@ -28291,12 +28291,12 @@ section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子
       assert.ok(lrSkill.includes(marker), `legal-research/SKILL.md 缺 ${marker}`)
     }
     for (const rel of [
-      'upstream/doc-bridge-docs/README.md',
-      'upstream/doc-bridge-docs/architecture/overview.md',
-      'upstream/doc-bridge-docs/specs/feature-033-document-plugin-contract.md',
-      'upstream/doc-bridge-docs/specs/feature-047-plugin-chat-actions.md',
-      'upstream/doc-bridge-docs/specs/feature-049-plugin-composer-submit.md',
-      'upstream/doc-bridge-docs/upstream/WORKFLOW.md',
+      'upstream/research-docs/README.md',
+      'upstream/research-docs/architecture/overview.md',
+      'upstream/research-docs/specs/feature-033-document-plugin-contract.md',
+      'upstream/research-docs/specs/feature-047-plugin-chat-actions.md',
+      'upstream/research-docs/specs/feature-049-plugin-composer-submit.md',
+      'upstream/research-docs/upstream/WORKFLOW.md',
     ]) {
       assert.equal(existsSync(join(root, 'plugins/dsh-engine/skills/legal-research', rel)), true, `相对引用不存在：${rel}`)
     }
@@ -30058,7 +30058,7 @@ section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收�
   const { computeGenericRule } = await import('../plugins/dsh-engine/schedule-links/period.js')
   const { createScheduledJobsService, prepareFromText } = await import('../plugins/dsh-engine/schedule-links/scheduled-jobs.js')
   const { rateData, rateDate, ratesSummary, lookupRate } = await import('../plugins/dsh-engine/calc/rates.js')
-  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/case-ref/interest-calc.js')
+  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/element-catalog/interest-calc.js')
   const { revenueSummary, businessStatistics } = await import('../plugins/dsh-engine/calc/finance.js')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -31011,14 +31011,14 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
 
   const { createMaterialService } = await import('../plugins/dsh-engine/knowledge/materials.mjs')
   const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs')
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
+  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js')
   const {
     applyCaseGraphPatch,
     selectCaseGraphPatchChanges,
     pushHistory,
     undoHistory,
     redoHistory,
-  } = await import('../plugins/dsh-engine/viz/upstream/case-ref/graphReducer.ts')
+  } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/graphReducer.ts')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w93-'))
@@ -32212,7 +32212,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
       }
 
       // ── U0213 畸形 SVG 解析失败不能全过（同时实测 V6 lint.py 与 viz editable-worker.py）──
-      const lintPy = join(repo, 'packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/lint.py')
+      const lintPy = join(repo, 'packaging/assets-src/skills/viz-litigation-redraw/scripts/lint.py')
       const editableWorkerPy = join(repo, 'plugins/dsh-engine/viz/editable-worker.py')
       assert.equal(existsSync(lintPy), true)
       assert.equal(existsSync(editableWorkerPy), true)
@@ -32419,15 +32419,15 @@ section('P13-W159', '裁定不做项与负向验收（esign 配额/白标/多租
     renderEmailLogo,
     renderEmailHeading,
     colorToPdfRgb,
-  } = await import('../plugins/dsh-engine/docs/upstream/esign/brand-context.js')
-  const { GenerateCertificate } = await import('../plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js')
+  } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/brand-context.js')
+  const { GenerateCertificate } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/GenerateCertificate.js')
   const {
     generateSyntheticP12,
     processPdf,
     signPdfWithP12,
     verifySignedPdfBytes,
     sha256Hex,
-  } = await import('../plugins/dsh-engine/docs/upstream/esign/pdf-process.js')
+  } = await import('../plugins/dsh-engine/docs/upstream/esign-prep/pdf-process.js')
 
   const stripJsComments = (src) => src
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -32437,9 +32437,9 @@ section('P13-W159', '裁定不做项与负向验收（esign 配额/白标/多租
   const docsIndexSrc = readFileSync(join(root, 'plugins/dsh-engine/docs/index.js'), 'utf8')
   const docsIndexCode = stripJsComments(docsIndexSrc)
   const tplAssetsCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/template-assets.js'), 'utf8'))
-  const genCertCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/GenerateCertificate.js'), 'utf8'))
-  const brandCtxCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/brand-context.js'), 'utf8'))
-  const pdfProcCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign/pdf-process.js'), 'utf8'))
+  const genCertCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign-prep/GenerateCertificate.js'), 'utf8'))
+  const brandCtxCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign-prep/brand-context.js'), 'utf8'))
+  const pdfProcCode = stripJsComments(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/esign-prep/pdf-process.js'), 'utf8'))
   const docsClientBundle = readFileSync(join(root, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
 
   const req = createRequire(join(root, 'plugins/dsh-engine/docs/package.json'))
@@ -32876,7 +32876,7 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
   const { runPureWorker } = await import('../plugins/dsh-engine/cases/case-analysis.js')
   const { createGovernanceService } = await import('../plugins/dsh-engine/docs/governance.js')
   const { createCaseGraphService } = await import('../plugins/dsh-engine/viz/case-graph.js')
-  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-ref/types.ts')
+  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/element-catalog/types.ts')
 
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w114-'))
   const outboundCalls = []

@@ -1,5 +1,5 @@
 // P03-W10（A0094/INH-15）：合同修订条款级追溯——输入组装与确定性 trace。方法母本：
-// diligence（Apache-2.0）commercial-legal/skills/amendment-history/SKILL.md
+// diligence-schema（Apache-2.0）commercial-legal/skills/amendment-history/SKILL.md
 // （299 行双模式：全变更摘要 / 单条款逐修订 trace；已整取为
 // packaging/assets-src/skills/contract_review_playbook/references/amendment-history.md
 // 方法参考，本文件只做输入组装与 trace 数据结构，不把方法指令当已执行自动化）。

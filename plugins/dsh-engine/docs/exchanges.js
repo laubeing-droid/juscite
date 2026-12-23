@@ -12,7 +12,7 @@
 //     docx.save CAS 成新版本，旧 main 保历史；
 //   · relinkBranch 只改 link 与记录原因（baseCorrections 留痕），不搬/覆写两个
 //     物理文书；
-//   · 七信号候选来自 upstream/redline/document-return-matching.js，候选行由
+//   · 七信号候选来自 upstream/ooxml-redline/document-return-matching.js，候选行由
 //     adapter（index.js 注入：readVersion=readBytes 现读面、suggest=现 Pi 薄口）
 //     供给；模型建议只是建议，人工确认与七信号不受其阻塞（suggest 无会话时
 //     返回 null，不影响候选与确认流程）。
@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { inspectDocumentReturn, sha256Hex, stampDocumentReturnMarker } from './upstream/redline/document-return-matching.js'
+import { inspectDocumentReturn, sha256Hex, stampDocumentReturnMarker } from './upstream/ooxml-redline/document-return-matching.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 // 与 docx.js 同款错误形状（code 供 apiRoute 透传）。

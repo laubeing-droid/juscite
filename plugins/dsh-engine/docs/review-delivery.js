@@ -5,11 +5,11 @@
  * 条件表分列、上游版本推进后旧件标 stale、内部意见与员工正文分离核销），不另建正文库。
  *
  * 语义来源（多来源综合，函数级引用非复制，均不逐字节复制来源文件）：
- * - diligence commercial-legal stakeholder-summary（长度阈值 Under 200 words/Slack 150、
+ * - diligence-schema commercial-legal stakeholder-summary（长度阈值 Under 200 words/Slack 150、
  *   收件人核销、未真实登记不写 tracked 的断言纪律、受众×术语表）；
- * - diligence corporate-legal written-consent（重大动作+当天急签不产出假 ready、
+ * - diligence-schema corporate-legal written-consent（重大动作+当天急签不产出假 ready、
  *   无 seed 不自称 house format、未收签字仍是草稿/待签）；
- * - diligence corporate-legal board-minutes（实际出席覆盖邀请、材料为空留 placeholder、
+ * - diligence-schema corporate-legal board-minutes（实际出席覆盖邀请、材料为空留 placeholder、
  *   回避/弃权使各议题人数可核、quorum 未知不写 confirmed、清洁纪要与内部核对稿分离）。
  * 落地口径见各 SKILL.md 资产（packaging/assets-src/skills/claude-*）与其 SOURCE.md。
  *

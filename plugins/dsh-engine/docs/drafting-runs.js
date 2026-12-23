@@ -1,4 +1,4 @@
-// 来源：redline services/ingest/src/lean-drafting.ts + redline/workflows/lean/session-port.ts
+// 来源：ooxml-redline services/ingest/src/lean-drafting.ts + ooxmlRedline/workflows/lean/session-port.ts
 // （GPL-3.0，20261206 克隆）；Juscite docs 宿主适配（P02-W04 A0179/A0950）。
 // 单写者：协调器是 run 状态唯一写者；start/resume/answer 只建 run 首态或追加请求文件。
 // 完成后 apply 经 deps.registerDeliverable 走现 docs documents/doc_versions CAS 交付。
@@ -11,17 +11,17 @@ import {
   initLeanState, readLeanState, leanStateExists, writeLeanState, readLeanJson, readLeanText, writeLeanText,
   readQuestions, answerWith, validateAnswerText, LeanQuestionError, currentOpenItems, leanDir,
   matterRelative, readOpenItems,
-} from "./upstream/redline/redline/workflows/lean/state.js"
+} from "./upstream/ooxml-redline/core/workflows/lean/state.js"
 import {
   enqueueLeanRequest, pendingLeanRequests, queuedAnswerIDs, isLeanModel, draftingRunStopped,
   leanUserUpdates,
-} from "./upstream/redline/redline/workflows/lean/requests.js"
-import { runLean, stopLeanRun } from "./upstream/redline/redline/workflows/lean/runner.js"
-import { engineSessionPort, createPiTurnClient } from "./upstream/redline/redline/workflows/lean/session-port.js"
-import { readLeanPlan } from "./upstream/redline/redline/workflows/lean/plan.js"
-import { issueRegister } from "./upstream/redline/redline/workflows/lean/register.js"
-import { lastLeanEventAt } from "./upstream/redline/redline/workflows/lean/events.js"
-import { LEAN_STAGES } from "./upstream/redline/redline/workflows/lean/state.js"
+} from "./upstream/ooxml-redline/core/workflows/lean/requests.js"
+import { runLean, stopLeanRun } from "./upstream/ooxml-redline/core/workflows/lean/runner.js"
+import { engineSessionPort, createPiTurnClient } from "./upstream/ooxml-redline/core/workflows/lean/session-port.js"
+import { readLeanPlan } from "./upstream/ooxml-redline/core/workflows/lean/plan.js"
+import { issueRegister } from "./upstream/ooxml-redline/core/workflows/lean/register.js"
+import { lastLeanEventAt } from "./upstream/ooxml-redline/core/workflows/lean/events.js"
+import { LEAN_STAGES } from "./upstream/ooxml-redline/core/workflows/lean/state.js"
 
 export class DraftingRunsError extends Error {
   constructor(message, code = "drafting_error", status = 409) {
@@ -396,7 +396,7 @@ export function createDraftingRunsService({
         const materialPlan = planDraftingMaterials(rawMaterials, { budget: materialBudget })
         ownerSessionID = await sessions.createSession({
           directory, agent: "lean-drafting-owner", title: "Lean drafting", model: model ?? null,
-          metadata: { redline_role: "lean-drafting-owner", lean_run_id: runId },
+          metadata: { lean_role: "lean-drafting-owner", lean_run_id: runId },
         })
         initLeanState(directory, {
           runId, caseId: str(input.caseId), documentId: str(input.documentId),

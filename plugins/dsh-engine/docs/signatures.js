@@ -1,7 +1,7 @@
 /**
  * P01-W16（A0276 / A0446）：签署准备（PDF 页重排/删页/待签副本清理）与批量下载 ZIP。
  *
- * 来源：esign（**AGPL-3.0**，见 client/upstream/esign/LICENSE.txt，不得标为 MIT）。
+ * 来源：Esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
  * 语义：
  * - 页操作产生新 draft revision（同库 doc_drafts），原件 PDF 字节永存，不写回 DOCX canonical；
  * - 清理/移除旧 AcroForm 数字签名仅在用户显式「生成待签副本」时执行并记录 removed_fields；
@@ -13,27 +13,27 @@
  * 不阻塞主体交付。
  */
 import { randomUUID, randomBytes, randomInt, createHash, timingSafeEqual } from 'node:crypto'
-import { findPlaceholderIndex, findPendingPriorSigner } from './upstream/esign/workflow-utils.js'
+import { findPlaceholderIndex, findPendingPriorSigner } from './upstream/esign-prep/workflow-utils.js'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { processPdf, signPdfWithP12, verifySignedPdfBytes, sha256Hex } from './upstream/esign/pdf-process.js'
-import { generateSignedCertificate } from './upstream/esign/GenerateCertificate.js'
+import { processPdf, signPdfWithP12, verifySignedPdfBytes, sha256Hex } from './upstream/esign-prep/pdf-process.js'
+import { generateSignedCertificate } from './upstream/esign-prep/GenerateCertificate.js'
 import {
   normalizePageOrder,
   reorderWidgets,
   removeWidgetsForDeletedPage,
   assertDraftEditable,
   buildBatchZipPlan,
-} from './client/upstream/esign/pdf-widgets.js'
+} from './client/upstream/esign-prep/pdf-widgets.js'
 import {
   mapWithConcurrency,
   buildOwnerSummary,
   exportBatchFailureCsv,
   buildNotificationDraft,
   MAX_BATCH_CONCURRENCY,
-} from './upstream/esign/batch-signing.js'
+} from './upstream/esign-prep/batch-signing.js'
 
 function sigError(code, message, status = 400, extra = {}) {
   return Object.assign(new Error(message), { code, docsStatus: status, reasonCode: status === 400 ? code : undefined, ...extra })
@@ -367,10 +367,10 @@ export function mountSignatures(ctx, { db, apiRoute, json, docs, buildZip }) {
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * P03-W53（A0218/A0219/A0220/A0272/A0274/A0295/A0296）：
- * esign 16 类签署控件族服务端主档（docx_signature_requests / docx_signature_fields）
+ * Esign 16 类签署控件族服务端主档（docx_signature_requests / docx_signature_fields）
  * 与真实 Python pymupdf+pypdf+Pillow 盖章引擎（中文字体子集、坏图/缺字体 fail-closed、
  * 非零 CropBox x0+y0 与 0/90/180/270 四旋转、保留已有链接/评论/旧签名不静默消失）。
- * 来源：esign（**AGPL-3.0**，见 client/upstream/esign/LICENSE.txt，不得标为 MIT）。
+ * 来源：esign（**AGPL-3.0**，见 client/upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 import {
@@ -389,7 +389,7 @@ import {
   embedPrefilllWidgets,
   copyPlaceholder,
   computeStampRect,
-} from './client/upstream/esign/pdf-widgets.js'
+} from './client/upstream/esign-prep/pdf-widgets.js'
 
 const DEFAULT_CJK_FONTS = [
   'C:\\Windows\\Fonts\\simhei.ttf',
@@ -997,7 +997,7 @@ export function mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs }) {
 }
 
 /* ── P14-W08（A0280 / A0221 / A0362）：对外签署请求主链、严格按序门与邮箱规范化 ──
- * 来源：response-schema signatures.ex（AGPL-3.0 业务语义）+ esign workflowUtils.js（AGPL-3.0）。
+ * 来源：ResponseSchema signatures.ex（AGPL-3.0 业务语义）+ Esign workflowUtils.js（AGPL-3.0）。
  * 均不得改标为 MIT。复用 docs 同库 SQLite（sign_requests/sign_participants/sign_fields/sign_events）。 */
 
 const SIGN_ROLES = new Set(['signer', 'approver', 'viewer', 'prefill'])
@@ -1555,7 +1555,7 @@ export function createSignWorkflowService({ db, docs, mailer = null, keychain = 
     })
   }
 
-  // ── P14-W09 (A0222): OTP 发放与一次性验证（esign AGPL-3.0 语义，node:crypto.randomInt 替换 Math.random） ──
+  // ── P14-W09 (A0222): OTP 发放与一次性验证（Esign AGPL-3.0 语义，node:crypto.randomInt 替换 Math.random） ──
   const issueOtp = async (requestId, participantId, { token, sendMail } = {}) => {
     const reqRow = getRequestRow(requestId)
     if (!reqRow) throw wfErr('sign_request_not_found', `未找到签署请求：${requestId}`, 404)
@@ -2289,7 +2289,7 @@ export function mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, mailer 
 }
 
 /* ── P12-W22（A0443）：签署六分类视图服务端谓词与分页查询 ──
- * 来源：esign apps/esign/src/json/menuJson.js:82-139（AGPL-3.0，仅取六类语义，不标 MIT）。
+ * 来源：esign apps/Esign/src/json/menuJson.js:82-139（AGPL-3.0，仅取六类语义，不标 MIT）。
  */
 export const SIX_VIEWS = Object.freeze(['awaiting_me', 'in_progress', 'completed', 'draft', 'rejected', 'expired'])
 
@@ -2978,7 +2978,7 @@ export function mountBatchAndReminderRoutes(ctx, { db, apiRoute, json, mailTrans
   return svc
 }
 
-/* ── P14-W13（A0504 / C033）：esign createDocumentFromApp 适配（AGPL-3.0） ── */
+/* ── P14-W13（A0504 / C033）：Esign createDocumentFromApp 适配（AGPL-3.0） ── */
 
 export function ensureApiCreateSchema(db) {
   db.exec(`
@@ -3029,7 +3029,7 @@ export function registerApiFolder(db, { folderId, ownerId = 'local', orgId = 'de
   return { ok: true, folder: db.prepare('SELECT * FROM sign_api_folders WHERE folder_id = ?').get(id) }
 }
 
-/** 适配 esign getOwnedDocumentFolder（AGPL-3.0）：owner 为主，legacy 无 extUserId 可通过，有但不匹配拒绝。 */
+/** 适配 Esign getOwnedDocumentFolder（AGPL-3.0）：owner 为主，legacy 无 extUserId 可通过，有但不匹配拒绝。 */
 export function getOwnedDocumentFolder(db, { targetId, actorId, orgId = 'default', extUserId = '' } = {}) {
   const folder = db.prepare('SELECT * FROM sign_api_folders WHERE folder_id = ?').get(String(targetId || ''))
   if (!folder) throw sigError('folder_not_found', '授权目标文件夹不存在', 404)
@@ -3044,7 +3044,7 @@ export function getOwnedDocumentFolder(db, { targetId, actorId, orgId = 'default
   return folder
 }
 
-/** 适配 esign createDocumentFromApp（AGPL-3.0）：幂等 (principal,targetId,submissionId)，零邮件零签署。 */
+/** 适配 Esign createDocumentFromApp（AGPL-3.0）：幂等 (principal,targetId,submissionId)，零邮件零签署。 */
 export function createDocumentFromAppApi(db, input = {}) {
   ensureApiCreateSchema(db)
   const actorId = String(input.actorId || input.ownerId || '').trim()
@@ -3128,12 +3128,12 @@ export function createDocumentFromAppApi(db, input = {}) {
   }
 }
 
-/* ── P02-W53（A0278 / A0502 / A0505）：签署模板、9 操作管理与发送方邮箱预验证（esign AGPL-3.0） ──
+/* ── P02-W53（A0278 / A0502 / A0505）：签署模板、9 操作管理与发送方邮箱预验证（Esign AGPL-3.0） ──
  * 来源：esign
- *   - apps/esignServer/cloud/parsefunction/saveAsTemplate.js（角色重置 + 过滤 prefill）
- *   - apps/esignServer/cloud/parsefunction/TemplateAfterSave.js（NextReminderDate + ACL 映射）
- *   - apps/esign/src/reports/template/TemplatesReport.jsx:345-387（管理 9 操作）
- *   - apps/esign/src/components/pdf/CustomizeMail.jsx & SendEmailVerification.jsx（服务端强制验证）
+ *   - apps/EsignServer/cloud/parsefunction/saveAsTemplate.js（角色重置 + 过滤 prefill）
+ *   - apps/EsignServer/cloud/parsefunction/TemplateAfterSave.js（NextReminderDate + ACL 映射）
+ *   - apps/Esign/src/reports/template/TemplatesReport.jsx:345-387（管理 9 操作）
+ *   - apps/Esign/src/components/pdf/CustomizeMail.jsx & SendEmailVerification.jsx（服务端强制验证）
  */
 
 export const SIGN_TEMPLATE_ADMIN_ACTIONS = Object.freeze([
@@ -3240,7 +3240,7 @@ function assertTemplateOwner(row, actorPrincipal) {
   throw sigError('template_forbidden', '仅模板所有者可执行此管理操作', 403)
 }
 
-/** 忠实转写 esign saveAsTemplate.js 角色重置与 prefill 过滤 + TemplateAfterSave NextReminderDate 映射。 */
+/** 忠实转写 Esign saveAsTemplate.js 角色重置与 prefill 过滤 + TemplateAfterSave NextReminderDate 映射。 */
 function resetPlaceholdersForTemplate(placeholders = [], isSelfSign = false) {
   const arr = Array.isArray(placeholders) ? placeholders : []
   if (isSelfSign) {
@@ -3642,7 +3642,7 @@ export function mountSigningTemplateRoutes(ctx, { db, apiRoute, json, nowFn = ()
   return verifier
 }
 
-/* ── P10-W58（A0217）：个人默认签名资产 profile 管理（esign Managesign.jsx AGPL-3.0） ──
+/* ── P10-W58（A0217）：个人默认签名资产 profile 管理（Esign Managesign.jsx AGPL-3.0） ──
  * 注意：与 P01-W16 的签署请求服务 createSignaturesService / /signatures/get 命名分离，
  * 避免覆盖既有签署请求路由；本服务挂 /signatures/profile/{get,save,clear}，严格按 actor+org 隔离。
  */

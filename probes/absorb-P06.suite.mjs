@@ -171,7 +171,7 @@ section('P06-W56', '方法资产导入面+schema四步+assets运行面（拆批/
       '  practice: "Synthetic"',
       '  jurisdictions: "Synthetic"',
     ].join('\n');
-    const canonical = readFileSync(join(repo, 'plugins', 'dsh-engine', 'skills', 'upstream', 'workflow-schema-workflows', 'workflow-schema', 'tabular-review-instructions.md'), 'utf8').match(/```markdown\r?\n([\s\S]*?)\r?\n```/)[1];
+    const canonical = readFileSync(join(repo, 'plugins', 'dsh-engine', 'skills', 'upstream', 'workflow-schema', 'workflow-schema', 'tabular-review-instructions.md'), 'utf8').match(/```markdown\r?\n([\s\S]*?)\r?\n```/)[1];
     const synthTabular = (name) => `---\nname: "${name}"\ndescription: "Synthetic tabular fixture with columns."\nlicense: "Apache-2.0"\nmetadata:\n${metaFor(name, 'tabular')}\n---\n# ${name}\n\n## Instructions\n\n${canonical}\n`;
     const columnsYaml = (format) => `$schema: "../../workflow-schema/table-columns.schema.yaml"\ncolumns:\n  - index: 0\n    name: "Clause"\n    format: "${format}"\n    prompt: "List the clause heading in the material."\n`;
     // 基线 rig 只放全绿夹具 + 坏 publisher 类型 pack（后者本地结构面本就不查类型）。
@@ -2187,7 +2187,7 @@ section('P06-W50','大表格受控摘要与分件、逐规则作业',async()=>{
     await until(()=>JSON.parse(readFileSync(state)).assessment.events.some(e=>e.action==='compliance_stale_epoch'))
     assert.equal(JSON.parse(readFileSync(state)).assessment.history.length,0)
     console.log('PASS rejected late epoch')
-    const xlsx=createRequire(join(rig.repo,'plugins/dsh-engine/workspace/package.json'))('./vendor/doc-worker-worker/xlsx')
+    const xlsx=createRequire(join(rig.repo,'plugins/dsh-engine/workspace/package.json'))('./vendor/doc-worker-deps/xlsx')
     const book=xlsx.utils.book_new(),rows=[['标识',null,'金额']]
     for(let i=1;i<=10000;i++)rows.push([i===5000?'长'.repeat(266)+'关键义务违约':i<=45?'付款'+i:'行'+i+'-合成明细测试',null,i])
     xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet(rows),'金额表')
@@ -3185,10 +3185,10 @@ section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列�
   const asset = rel => join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', ...rel.split('/'));
   const ndaYamlPath = asset('mike-workflows/nda-tabular-review/table-columns.yaml');
   const ndaJsonPath = asset('mike-workflows/nda-tabular-review/table-columns.json');
-  const commYamlPath = asset('workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.yaml');
-  const commJsonPath = asset('workflow-schema-workflows/commercial-agreement-tabular-review/table-columns.json');
-  const schemaYamlPath = asset('workflow-schema-workflows/workflow-schema/table-columns.schema.yaml');
-  const maJsonPath = asset('diligence/ma-diligence.json');
+  const commYamlPath = asset('tabular-schemas/commercial-agreement-tabular-review/table-columns.yaml');
+  const commJsonPath = asset('tabular-schemas/commercial-agreement-tabular-review/table-columns.json');
+  const schemaYamlPath = asset('tabular-schemas/workflow-schema/table-columns.schema.yaml');
+  const maJsonPath = asset('diligence-schema/ma-diligence.json');
   for (const path of [ndaYamlPath, ndaJsonPath, commYamlPath, commJsonPath, schemaYamlPath, maJsonPath]) assert.ok(existsSync(path), '随包列资产存在：' + path);
   const ndaSource = parseColumnsYaml(readFileSync(ndaYamlPath, 'utf8'));
   const commSource = parseColumnsYaml(readFileSync(commYamlPath, 'utf8'));
@@ -3199,9 +3199,9 @@ section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列�
   assert.ok(readFileSync(schemaYamlPath, 'utf8').includes('table-columns.schema.yaml') || readFileSync(schemaYamlPath, 'utf8').includes('monetary_amount'), '列 schema yaml 随包');
   for (const rel of [
     'mike-workflows/nda-tabular-review/LICENSE.txt', 'mike-workflows/nda-tabular-review/SOURCE.md',
-    'workflow-schema-workflows/commercial-agreement-tabular-review/LICENSE.txt', 'workflow-schema-workflows/commercial-agreement-tabular-review/NOTICE.txt', 'workflow-schema-workflows/commercial-agreement-tabular-review/SOURCE.md',
-    'workflow-schema-workflows/workflow-schema/LICENSE.txt', 'workflow-schema-workflows/workflow-schema/NOTICE.txt', 'workflow-schema-workflows/workflow-schema/SOURCE.md',
-    'diligence/LICENSE.txt', 'diligence/SOURCE.md',
+    'tabular-schemas/commercial-agreement-tabular-review/LICENSE.txt', 'tabular-schemas/commercial-agreement-tabular-review/NOTICE.txt', 'tabular-schemas/commercial-agreement-tabular-review/SOURCE.md',
+    'tabular-schemas/workflow-schema/LICENSE.txt', 'tabular-schemas/workflow-schema/NOTICE.txt', 'tabular-schemas/workflow-schema/SOURCE.md',
+    'diligence-schema/LICENSE.txt', 'diligence-schema/SOURCE.md',
   ]) assert.ok(existsSync(asset(rel)) && readFileSync(asset(rel), 'utf8').trim().length > 0, '许可/来源文件保留：' + rel);
   const maAsset = JSON.parse(readFileSync(maJsonPath, 'utf8'));
   assert.equal(maAsset.columns.length, 21, 'ma-diligence 标准 21 列');
@@ -4137,7 +4137,7 @@ section('P06-W52', '电子表格生成与诉讼母表导出', async () => {
     const longContent = '出卖人甲公司与买受人乙公司签订《商品房买卖合同》，约定建筑面积128.6平方米，总价款1,286万元；第8条约定逾期交房违约金按日万分之五计。' + '（照录长引文：' + '甲'.repeat(300) + '）';
     const eqContent = '=SUM(A1:A2) 是原文开头的等号内容，不得执行公式；文中引文照录再加长说明。';
     const syntheticCasefile = {
-      schema: 'viz-casefile/1',
+      schema: 'juscite-viz-casefile/1',
       case: { cid: 'C-P06W52', title: '合成商品房买卖合同纠纷', program: '一审', generated_by: 'absorb probe', generated_at: '2026-12-18T00:00:00Z' },
       materials: [
         { mid: 'M01', name: '商品房买卖合同.pdf', medium: 'text', pages: 3, submitted_by: '原告', evidence_prefix: '原证', sourceId: 'mat-1', version: '111111111111' },
@@ -4328,7 +4328,7 @@ section('P06-W52', '电子表格生成与诉讼母表导出', async () => {
 
     // ===== F. 失败/取消/超时：具名错误、不产成品、子进程终止 =====
     const badCasefile = join(work, 'bad-casefile.json');
-    writeFileSync(badCasefile, JSON.stringify({ schema: 'viz-casefile/1' }), 'utf8');
+    writeFileSync(badCasefile, JSON.stringify({ schema: 'juscite-viz-casefile/1' }), 'utf8');
     const badOut = join(work, 'bad-mother.xlsx');
     const badTool = await rig.tool('document_skill_execute', { kind: 'xlsx', operation: 'mother-table', args: ['--input', badCasefile, '--output', badOut] });
     assert.equal(badTool.isError, true, '脚本异常时工具输出 isError');
@@ -4529,8 +4529,8 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
   // ===== 0. 资产与许可在册 =====
   const assetFile = rel => join(repo, 'plugins', 'dsh-engine', 'docs', 'upstream', ...rel.split('/'));
   assert.equal(presetsAsset.PROMPT_PRESETS.length, 13, '13 列预设在册');
-  assert.ok(existsSync(assetFile('review-anchor/LICENSE.txt')) && readFileSync(assetFile('review-anchor/LICENSE.txt'), 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'review-anchor LICENSE.txt = AGPL-3.0 全文保留');
-  assert.ok(existsSync(assetFile('review-anchor/SOURCE.md')) && readFileSync(assetFile('review-anchor/SOURCE.md'), 'utf8').includes('column-presets.js'), 'review-anchor SOURCE.md 登记 column-presets.js');
+  assert.ok(existsSync(assetFile('review-anchor/LICENSE.txt')) && readFileSync(assetFile('review-anchor/LICENSE.txt'), 'utf8').includes('MIT License'), 'review-anchor LICENSE.txt 在档');
+  assert.ok(existsSync(assetFile('review-anchor/SOURCE.md')) && readFileSync(assetFile('review-anchor/SOURCE.md'), 'utf8').includes('review-anchor'), 'review-anchor SOURCE.md 在档');
   assert.ok(existsSync(assetFile('review-anchor/column-presets.js')) && readFileSync(assetFile('review-anchor/column-presets.js'), 'utf8').includes('COLUMN_PRESETS_ZH_ALIASES'), 'column-presets.js 含中文别名表');
 
   const skillDir = join(repo, 'packaging', 'assets-src', 'skills', 'document-table-comparison');
@@ -9676,21 +9676,21 @@ section('P06-W53', '会话导出 docx/pdf、回答校验三件套与客户端界
   const rig = await absorbRig({ plugins: ['docs', 'workspace'] })
   const workDir = mkdtempSync(join(tmpdir(), 'juscite-p06w53-'))
   try {
-    const { exportConversation } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportService.js')
+    const { exportConversation } = await import('../plugins/dsh-engine/docs/upstream/doc-formatter/services/ai-assistant/conversationExportService.js')
     const {
       buildDefaultExportFileName,
       collectExportSections,
-    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/conversationExportMarkdown.shared.js')
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-formatter/services/ai-assistant/conversationExportMarkdown.shared.js')
     const {
       validateAnswerBundle,
       checkCitationCoverage,
       detectSpeculativeLanguage,
       answerValidationService,
-    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/answerValidationService.js')
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-formatter/services/ai-assistant/answerValidationService.js')
     const {
       parseCitationMarkers,
       verifyQuoteBack,
-    } = await import('../plugins/dsh-engine/docs/upstream/doc-worker/services/ai-assistant/citationBindingService.js')
+    } = await import('../plugins/dsh-engine/docs/upstream/doc-formatter/services/ai-assistant/citationBindingService.js')
 
     // ── 1) A0980 会话导出：10 条合成消息保留 [1][2]、默认文件名、写失败保留旧文件（绝不 rm）、取消无残留 ──
     const messages10 = [

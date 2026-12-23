@@ -2,7 +2,7 @@
  * 系统托盘未读计数与闪烁状态管理（主进程 OS 面）。
  *
  * 来源登记：
- * - 来源仓库与版本：juscite-doc-worker-261205-v1.3.7（无许可文件，按业主 2026-12-08 照搬并综合优化决定）
+ * - 桌面托盘状态管理模块。
  * - 原文件路径：source/out-tests/main/trayService.js、source/out-tests/main/trayService.shared.js
  * - 改动说明：提取 buildTrayTooltip / stopFlash / toggleFlash / syncTrayState 四函数，
  *   移除原 db/reminderService/deadlineService/settingsService/SQL 依赖，

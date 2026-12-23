@@ -1,6 +1,6 @@
 /**
  * P04-W10 A0089：AI 文档洞察→注意项自动登记（文档快览）。
- * 原件 case-access-ref documents.insights.service.ts 未在竞品树中定位到
+ * 原件 doc-context documents.insights.service.ts 未在竞品树中定位到
  * （施工单备注：parseRisks 原件路径未定位，实现以记录卡行为规格为准，未虚构
  * 原码出处）。行为规格（记录卡为权威）：
  * - parseRisks(text)：模型文本→风险数组 {level: high|medium|low, category,

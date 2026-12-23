@@ -1,7 +1,7 @@
 /**
  * Tamper-evident export manifest for a fixed set of document revisions.
  *
- * P13-W158（A0245）新建文件。来源：workflow-schema backend/src/modules/projects/
+ * P13-W158（A0245）新建文件。来源：workflowSchema backend/src/modules/projects/
  * projects.export.ts `buildProjectExportManifest`（20261206_克隆在档，AGPL-3.0）
  * 复制后适配——Supabase projects/documents/document_versions/document_edits 查询
  * 换现 docs 表（documents/doc_versions/docx_changes）；memory 导出不搬（现库无

@@ -1,7 +1,7 @@
 /**
  * P01-W16（A0276 / A0446）：签署准备面板（页面工具栏/重排弹层/待签副本确认）与批量下载 ZIP 入口。
  *
- * 来源：esign（**AGPL-3.0**，见 upstream/esign/LICENSE.txt，不得标为 MIT）。
+ * 来源：Esign（**AGPL-3.0**，见 upstream/esign-prep/LICENSE.txt，不得标为 MIT）。
  */
 import React from 'react'
 
@@ -95,7 +95,7 @@ export const documentReportHandlers = {
 }
 
 export function SignaturesPage(props = {}) {
-  const { request = null, onCopy, onUndo, onRedo, onesignatureModal, busy = false } = props
+  const { request = null, onCopy, onUndo, onRedo, onShowSignatureModal, busy = false } = props
   const [penColor, setPenColor] = React.useState('blue')
   const [captureTab, setCaptureTab] = React.useState('draw')
   const frozen = Boolean(request && request.status && request.status !== 'draft')
@@ -106,7 +106,7 @@ export function SignaturesPage(props = {}) {
       h('button', { type: 'button', disabled: busy || frozen, onClick: () => onUndo?.() }, '撤销'),
       h('button', { type: 'button', disabled: busy || frozen, onClick: () => onRedo?.() }, '重做'),
       h('button', { type: 'button', disabled: busy || frozen, onClick: () => onCopy?.() }, '批量复制占位'),
-      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onesignatureModal?.({ mode: captureTab, penColor }) }, '打开签名采集板')),
+      h('button', { type: 'button', disabled: busy || frozen, onClick: () => onShowSignatureModal?.({ mode: captureTab, penColor }) }, '打开签名采集板')),
     h('div', { 'data-p03-w53-capture-tabs': '1', style: { display: 'flex', gap: 6, marginBottom: 8 } },
       ['draw', 'type', 'upload'].map((tab) => h('button', { key: tab, type: 'button', 'aria-pressed': captureTab === tab, onClick: () => setCaptureTab(tab) },
         tab === 'draw' ? '手绘' : tab === 'type' ? '打字' : '上传')),
@@ -285,11 +285,11 @@ export function ReminderSettingsPanel(props = {}) {
 }
 
 /* ── P14-W11（A0216 / A0271 / A0275）：草稿六分支路由、签署人不可变排序列表与收件人在线签署页 ──
- * 来源：esign（**AGPL-3.0**，全文见 ../upstream/esign/LICENSE.txt，不得改标为 MIT）
+ * 来源：Esign（**AGPL-3.0**，全文见 ../upstream/esign-prep/LICENSE.txt，不得改标为 MIT）
  * 原路径：
- *   - apps/esign/src/components/pdf/DraftDocument.jsx:50-86（handleDraftDoc）
- *   - apps/esign/src/components/pdf/RecipientList.jsx:39-86 & SignerListComponent.jsx
- *   - apps/esign/src/pages/PlaceHolderSign.jsx
+ *   - apps/Esign/src/components/pdf/DraftDocument.jsx:50-86（handleDraftDoc）
+ *   - apps/Esign/src/components/pdf/RecipientList.jsx:39-86 & SignerListComponent.jsx
+ *   - apps/Esign/src/pages/PlaceHolderSign.jsx
  */
 
 /** A0216：六分支草稿状态路由（明确终态优先于布尔组合，绝不无限 loading）。 */
@@ -333,7 +333,7 @@ export function routeDraftState(state = {}) {
   return { view: 'unknown-diagnostic', status: status || 'unknown', canSubmit: false, canPlace: false, diagnostic: '空签署人/占位或未知状态组合，请检查请求配置' }
 }
 
-/** A0275：修复 esign RecipientList.jsx:76 原地 sort 缺陷，返回新数组并保持 prefill 独立。 */
+/** A0275：修复 Esign RecipientList.jsx:76 原地 sort 缺陷，返回新数组并保持 prefill 独立。 */
 export function reorderRecipientsImmutable(signers = [], signerPos = [], fromIndex, toIndex) {
   const prefill = signers.filter((s) => String(s?.role || s?.Role || '').toLowerCase() === 'prefill')
   const active = signers.filter((s) => String(s?.role || s?.Role || '').toLowerCase() !== 'prefill')
@@ -447,7 +447,7 @@ export default {
   },
 }
 
-/* ── P02-W53（A0278 / A0502 / A0505）：签署模板面板、9 操作管理菜单与邀请邮件对话框（esign AGPL-3.0） ── */
+/* ── P02-W53（A0278 / A0502 / A0505）：签署模板面板、9 操作管理菜单与邀请邮件对话框（Esign AGPL-3.0） ── */
 
 export function renderSigningPanel({ template = null, onInstantiate, onSave } = {}) {
   const roles = Array.isArray(template?.roles) ? template.roles : []
@@ -491,7 +491,7 @@ export function renderInviteMailDialog({
     h('button', { type: 'button', disabled: !verified, onClick: () => onSend?.() }, '发送邀请'))
 }
 
-/* ── P10-W58（A0217）：个人默认签名资产面板（esign Managesign.jsx AGPL-3.0） ── */
+/* ── P10-W58（A0217）：个人默认签名资产面板（Esign Managesign.jsx AGPL-3.0） ── */
 export function DefaultSignatureProfilePanel({ profile = null, onSave, onClear, busy = false } = {}) {
   const enabled = Array.isArray(profile?.enabledTypes) ? profile.enabledTypes : ['draw']
   const hasNonDefault = enabled.some((t) => t !== 'default')

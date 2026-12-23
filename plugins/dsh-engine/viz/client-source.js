@@ -2,12 +2,12 @@ import {RedrawSection} from './client/src/redraw.tsx'
 import React from 'react'
 import {NlvTimelineSection} from './client/src/timeline-workbench.tsx'
 import {TimelineJob} from './client/src/timeline-job.tsx'
-import {case-ref} from './client/src/casegraph-host.tsx'
+import { CaseGraphHost } from './client/src/casegraph-host.tsx'
 import {SelfprintPanel} from './client/src/selfprint.tsx'
 import {SceneLibrary} from './client/src/scene-library.tsx'
 import { ChartDirectory } from './client/src/chart-directory.tsx'
-import { mountFactBoard } from './client/upstream/viz-fact-board.js'
-import { mountCourseware } from './client/upstream/viz-courseware.js'
+import { mountFactBoard } from './client/upstream/fact-board-builder.js'
+import { mountCourseware } from './client/upstream/courseware-builder.js'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
   const formats = { svg: '矢量图 SVG', html: '离线 HTML', drawio: '可编辑 draw.io', vsdx: '可编辑 Visio', mmd: 'Mermaid 源码', pptx: '可编辑 PowerPoint', trace: '来源索引' }
@@ -27,14 +27,14 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     // 渲染 BriefSection（事实/争点选择→生成→导出→预览/下载）；默认仍为可视化图件页。
     // P13-W179：加第三个页签「课件画布」→ CoursewareSection（建 job → mountCourseware 挂原 V7 画布）。
     // P09-W51（A1158）：在 jv-tabs nav 后加按钮「对抗主图」，置 state nlvTab='confrontation'，
-    // 渲染 ConfrontationSection（选底稿→viz/start pipeline.py→各阶段真实状态→产物下载/失败格式标红）。
+    // 渲染 ConfrontationSection（选底稿→viz-run/start pipeline.py→各阶段真实状态→产物下载/失败格式标红）。
     const [nlvTab,setNlvTab]=useState('main')
     const nav=h('nav',{className:'jv-tabs','aria-label':'可视化视图'},
       h('button',{type:'button','aria-pressed':nlvTab==='main',onClick:()=>setNlvTab('main')},'可视化图件'),
       h('button',{type:'button','aria-pressed':nlvTab==='brief',onClick:()=>setNlvTab('brief')},'呈报简表'),
       h('button',{type:'button','aria-pressed':nlvTab==='courseware',onClick:()=>setNlvTab('courseware')},'课件画布'),
       h('button',{type:'button','aria-pressed':nlvTab==='confrontation',onClick:()=>setNlvTab('confrontation')},'对抗主图'))
-    if(caseId&&closed!==caseId&&nlvTab!=='brief'&&nlvTab!=='courseware'&&nlvTab!=='confrontation')return h(React.Fragment,null,nav,h(case-ref,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
+    if(caseId&&closed!==caseId&&nlvTab!=='brief'&&nlvTab!=='courseware'&&nlvTab!=='confrontation')return h(React.Fragment,null,nav,h(CaseGraphHost,{caseId,key:caseId,onClose:()=>setClosed(caseId)}))
     return h(React.Fragment,null,
       nav,
       nlvTab==='brief'?h(BriefSection,{key:'brief-'+props?.activeThreadId,threadId:props?.activeThreadId,caseId}):
@@ -166,8 +166,8 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
         h('details',null,h('summary',null,'导出完整 JSON'),h('pre',{style:{overflow:'auto',maxHeight:260}},JSON.stringify(exportResult,null,2)))))
   }
   /* P09-W02：关系求解工作台。当前关系视图的 entities/relations 转成可编辑副本，
-   * 经 viz/start 的 relationSpec 交随包 make.py --workbench（固定技能脚本、需勾选确认），
-   * 轮询 viz/status 显示查表路径/阶段/G 判据/补救；完成后经 viz/artifact 取回并下载 SVG/PNG。 */
+   * 经 viz-run/start 的 relationSpec 交随包 make.py --workbench（固定技能脚本、需勾选确认），
+   * 轮询 viz-run/status 显示查表路径/阶段/G 判据/补救；完成后经 viz-run/artifact 取回并下载 SVG/PNG。 */
   function RelationWorkbenchSection({threadId,title,entities,relations,close}){
     const [task,setTask]=useState(null), [error,setError]=useState(''), [starting,startPending]=useState(false)
     const [agreed,agree]=useState(false), [budget,setBudget]=useState('300')
@@ -189,7 +189,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     }catch{}
     const outOfTable=scale.n>16||scale.maxdeg>12
     async function file(runId,name){
-      const result=await api('viz/artifact?'+query(runId)+'&encoding=base64&name='+encodeURIComponent(name))
+      const result=await api('viz-run/artifact?'+query(runId)+'&encoding=base64&name='+encodeURIComponent(name))
       return result.contentBase64
     }
     useEffect(()=>{
@@ -197,7 +197,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       let stopped=false,timer
       const tick=async()=>{
         try{
-          const value=await api('viz/status?'+query(task.runId))
+          const value=await api('viz-run/status?'+query(task.runId))
           if(stopped)return
           setTask(value)
           if(value.status==='running')timer=setTimeout(tick,600)
@@ -217,7 +217,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       startPending(true)
       try{
         const relationSpec={...JSON.parse(draft),planOnly}
-        const result=await api('viz/start',{threadId,confirmed:agreed,relationSpec,timeoutSeconds:Number(budget)})
+        const result=await api('viz-run/start',{threadId,confirmed:agreed,relationSpec,timeoutSeconds:Number(budget)})
         setPreview('')
         setTask({...result,status:'running'})
       }finally{startPending(false);agree(false)}
@@ -248,7 +248,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       error&&h('p',{role:'alert'},error),
       task&&h('div',null,
         h('p',{role:'status'},'本次提交 · '+task.status+' '+(active?task.stage||stage||'查表中':task.error||'')),
-        active&&h('button',{onClick:()=>act(async()=>setTask(await api('viz/cancel',{threadId,runId:task.runId})))},'取消求解'),
+        active&&h('button',{onClick:()=>act(async()=>setTask(await api('viz-run/cancel',{threadId,runId:task.runId})))},'取消求解'),
         index?.n&&h('p',null,[index.source||'未命中','节点 '+index.n,'最大度 '+index.maxdeg,'边 '+index.edgecount,index.coarseKey,index.note,r.elapsedMs+' ms',r.cacheHit?'复用布局':''].filter(Boolean).join(' · ')),
         task.error&&h('p',{role:'alert'},'未通过，请核实明细。未过检的图仅为草稿。超范围或有孤立点时请按争点拆图，或返回当前关系视图。'),
         ...[...r?.repairs||[]].map(row=>h('p',{key:row.tier},row.tier+' · '+row.reasons+' · '+row.elapsedMs+' ms · 交叉 '+row.cross)),
@@ -279,14 +279,14 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     const setStep=(runId,patch)=>setSteps(prev=>prev.map(r=>r.runId===runId?{...r,...patch}:r))
     async function waitRun(runId,label){
       for(;;){
-        const value=await api('viz/status?'+query(runId))
+        const value=await api('viz-run/status?'+query(runId))
         setStep(runId,{status:value.status,tail:String(value.stdoutTail||'')+(value.stderrTail?'\n'+value.stderrTail:''),error:value.error})
         if(value.status!=='running')return value
         await new Promise(r=>setTimeout(r,600))
       }
     }
     async function startWait(label,body){
-      const started=await api('viz/start',{threadId,confirmed:true,timeoutSeconds:Number(budget),...body})
+      const started=await api('viz-run/start',{threadId,confirmed:true,timeoutSeconds:Number(budget),...body})
       setSteps(prev=>[...prev,{label,runId:started.runId,status:'running',tail:''}])
       const rec=await waitRun(started.runId,label)
       if(rec.status!=='done'){
@@ -369,14 +369,14 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       // E 判据/路线判据逐条在 checks.txt（stdout 只有结论行）：真实回读后展示
       const checksName=pick('-checks.txt')
       if(checksName){try{
-        const b64=(await api('viz/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(checksName))).contentBase64
+        const b64=(await api('viz-run/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(checksName))).contentBase64
         const ct=new TextDecoder().decode(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)))
         product.echecks=[...ct.matchAll(/^\[导出物判据 (\w+)\] (通过|未过)$/gm)].map(m=>({fmt:m[1],ok:m[2]==='通过'}))
         product.route=(ct.match(/^\[路线判据\].*$/m)||[])[0]||''
       }catch(e){setError(e.message)}}
       const svg=files.find(f=>f.startsWith('out/')&&f.endsWith('.svg'))
       if(svg){try{
-        const data=await api('viz/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(svg))
+        const data=await api('viz-run/artifact?'+query(rec.runId)+'&encoding=base64&name='+encodeURIComponent(svg))
         product.preview='data:image/svg+xml;base64,'+data.contentBase64
       }catch(e){setError(e.message)}}
       setProducts(product)
@@ -386,7 +386,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     }
     async function download(name){
       try{
-        const data=await api('viz/artifact?'+query(products.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+        const data=await api('viz-run/artifact?'+query(products.runId)+'&encoding=base64&name='+encodeURIComponent(name))
         const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
         const link=document.createElement('a');link.href=url;link.download=name.split('/').at(-1);link.click()
         setTimeout(()=>URL.revokeObjectURL(url),3000)
@@ -395,7 +395,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     async function cancelActive(){
       const run=[...steps].reverse().find(s=>s.status==='running')
       if(!run)return
-      try{await api('viz/cancel',{threadId,runId:run.runId})}catch(e){setError(e.message)}
+      try{await api('viz-run/cancel',{threadId,runId:run.runId})}catch(e){setError(e.message)}
     }
     function clearStyle(){setAnswers(null);try{localStorage.removeItem(store)}catch{}}
     const rounds=stage?.phase==='ask'?Object.fromEntries(stage.q.rounds.map(r=>[r.kind,r])):null
@@ -466,10 +466,10 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
   }
   /* P09-W51（A1158/A1312）：对抗主图页签。
    * 底稿选择下拉 → GET /api/juscite-cases/facts/claims（按 caseId 过滤；缺来源引用不上图、
-   * 决定性>2 具名拒绝）→ 律师勾选确认 → viz/start（固定 skill/script，trialSpec 传投影矩阵）
-   * → 轮询 viz/status：viz_STAGE 各阶段真实状态（check_claims/to_figure/render_main/
-   * check_figure/cross_check）+ viz_RESULT 逐格式状态（单格式失败标红说明，不整体静默）
-   * → 产物 viz/artifact 下载与预览；运行中可取消（viz/cancel）；完整 JSON 留在本页。 */
+   * 决定性>2 具名拒绝）→ 律师勾选确认 → viz-run/start（固定 skill/script，trialSpec 传投影矩阵）
+   * → 轮询 viz-run/status：VIZ_STAGE 各阶段真实状态（check_claims/to_figure/render_main/
+   * check_figure/cross_check）+ VIZ_RESULT 逐格式状态（单格式失败标红说明，不整体静默）
+   * → 产物 viz-run/artifact 下载与预览；运行中可取消（viz-run/cancel）；完整 JSON 留在本页。 */
   function ConfrontationSection({caseId, threadId}){
     const [data,setData]=useState(null)
     const [selected,setSelected]=useState('')
@@ -502,7 +502,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       let stopped=false,timer
       const tick=async()=>{
         try{
-          const value=await api('viz/status?'+query(task.runId))
+          const value=await api('viz-run/status?'+query(task.runId))
           if(stopped)return
           setTask(value)
           if(value.status==='running')timer=setTimeout(tick,450)
@@ -515,7 +515,7 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     useEffect(()=>{
       let stopped=false
       if(!svgName||!task?.runId)return
-      api('viz/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(svgName))
+      api('viz-run/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(svgName))
         .then(value=>{if(!stopped)setPreview('data:image/svg+xml;base64,'+value.contentBase64)})
         .catch(e=>{if(!stopped)setError(e.message)})
       return ()=>{stopped=true}
@@ -524,8 +524,8 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     const stages=(()=>{
       const rows=[]
       for(const line of String(task?.stdoutTail||'').split(/\r?\n/)){
-        if(!line.startsWith('viz_STAGE '))continue
-        try{rows.push(JSON.parse(line.slice('viz_STAGE '.length)))}catch{}
+        if(!line.startsWith('VIZ_STAGE '))continue
+        try{rows.push(JSON.parse(line.slice('VIZ_STAGE '.length)))}catch{}
       }
       const last={};for(const row of rows)last[row.stage]=row
       return last
@@ -533,8 +533,8 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
     const result=(()=>{
       let value=null
       for(const line of String(task?.stdoutTail||'').split(/\r?\n/)){
-        if(!line.startsWith('viz_RESULT '))continue
-        try{value=JSON.parse(line.slice('viz_RESULT '.length))}catch{}
+        if(!line.startsWith('VIZ_RESULT '))continue
+        try{value=JSON.parse(line.slice('VIZ_RESULT '.length))}catch{}
       }
       return value
     })()
@@ -544,15 +544,15 @@ import { mountCourseware } from './client/upstream/viz-courseware.js'
       if(!data?.trialInput){setError('当前底稿没有可出图的判断（或事实底稿未加载）');return}
       setStarting(true);setError('');setNotice('');setTask(null);setPreview('')
       try{
-        const started=await api('viz/start',{threadId,confirmed:agreed,skill:'viz-trial-confrontation-master',script:'scripts/pipeline.py',trialSpec:{matrix:data.trialInput,formats:requestedFormats}})
+        const started=await api('viz-run/start',{threadId,confirmed:agreed,skill:'viz-trial-confrontation-master',script:'scripts/pipeline.py',trialSpec:{matrix:data.trialInput,formats:requestedFormats}})
         setTask({runId:started.runId,status:'running',stdoutTail:'',stderrTail:'',files:[]})
         setAgreed(false)
       }catch(e){setError(e.message)}finally{setStarting(false)}
     }
-    async function cancel(){if(!task?.runId)return;try{setTask(await api('viz/cancel',{threadId,runId:task.runId}))}catch(e){setError(e.message)}}
+    async function cancel(){if(!task?.runId)return;try{setTask(await api('viz-run/cancel',{threadId,runId:task.runId}))}catch(e){setError(e.message)}}
     async function download(name){
       try{
-        const value=await api('viz/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+        const value=await api('viz-run/artifact?'+query(task.runId)+'&encoding=base64&name='+encodeURIComponent(name))
         const bytes=Uint8Array.from(atob(value.contentBase64),c=>c.charCodeAt(0))
         const url=URL.createObjectURL(new Blob([bytes]))
         const link=document.createElement('a');link.href=url;link.download=name.split('/').at(-1);link.click()
@@ -790,7 +790,7 @@ function FactBoardSection({threadId,caseId}){
       }
       const name=filename.endsWith('事实经过.doc')?filename.slice(0,-'.doc'.length)+'.html':filename
       await api('factboard/save',{threadId,runId:m.runId,name,text,mime:filename.endsWith('事实经过.doc')?'text/html':mime})
-      const data=await api('viz/artifact?encoding=base64&'+new URLSearchParams({threadId,runId:m.runId})+'&name='+encodeURIComponent(name))
+      const data=await api('viz-run/artifact?encoding=base64&'+new URLSearchParams({threadId,runId:m.runId})+'&name='+encodeURIComponent(name))
       download(Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0)),name)
     }catch(e){ setNotice(e.message||'保存未完成') }
   }
@@ -800,8 +800,8 @@ function FactBoardSection({threadId,caseId}){
     lock(true);warn('');setNotice('')
     try{
       const query=new URLSearchParams({threadId,runId:row.runId})
-      const html=await api('viz/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.html))
-      if(row.base)await api('viz/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.base))
+      const html=await api('viz-run/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.html))
+      if(row.base)await api('viz-run/artifact?encoding=base64&'+query+'&name='+encodeURIComponent(row.base))
       meta.current={runId:row.runId,title:row.title,baseMtime:row.baseMtime}
       board.current?.destroy?.()
       board.current=mountFactBoard(host.current,{save})
@@ -826,7 +826,7 @@ function FactBoardSection({threadId,caseId}){
 /* P13-W179 课件画布页签：按钮建 job（POST /api/juscite-viz/courseware/start）→ mountCourseware 挂到本页容器；
  * 保存/导出走 /command 白名单四命令（open/save/compose/export），DOCX 目标格式由服务端走现 docs 真正 DOCX
  * 通道（/write/export from-markdown）；产物经 /artifact（jobId+文件名白名单）取回；金额字段回填由
- * viz-courseware.js 用 calc 整数分（parseYuanToCents/centsToYuanString）换算，零浮点。 */
+ * courseware-builder.js 用 calc 整数分（parseYuanToCents/centsToYuanString）换算，零浮点。 */
 function CoursewareSection({threadId}){
   const [jobId,setJobId]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -878,10 +878,10 @@ function AdvancedScripts({threadId}){
     ['viz-legal-chart-master','图表','make.py',['@example:bar-filings.json','-o','图表']],
     ['viz-fact-chronology-master','事实时间线','build_page.py',['@example:lending.base.json','-o','事实.html']],
     ['viz-trial-confrontation-master','庭审矩阵','build_matrix.py',['@example:matrix-input.json','矩阵.xlsx']],
-    ['viz-litigation-visual-redraw','时间轴环境检查','doctor.py',['--for','timeline']],
+    ['viz-litigation-redraw','时间轴环境检查','doctor.py',['--for','timeline']],
     ['viz-chronicle-master','大事记','build_xlsx.py',['@material:渲染输入.json','母表.xlsx']],
     ['viz-legal-relation-master','关系图','make.py',['--help']],
-    ['viz-litigation-visual-redraw','诉讼图件','render.py',['--help']],
+    ['viz-litigation-redraw','诉讼图件','render.py',['--help']],
     ['viz-timeline-master','时间线','pipeline.py',['--help']],
     ['viz-legal-courseware-master','课件（当前未随包）','make.py',[]]]
   const [index,choose]=useState(0),[script,scriptName]=useState('make.py')
@@ -902,7 +902,7 @@ function AdvancedScripts({threadId}){
     let stop=false,timer
     const poll=async()=>{
       try{
-        const next=await api('viz/status?'+query(job.runId))
+        const next=await api('viz-run/status?'+query(job.runId))
         if(!stop){show(next);if(next.status==='running')timer=setTimeout(poll,650)}
       }catch(error){if(!stop){warn(error.message);show({...job,status:'unknown'})}}
     }
@@ -910,13 +910,13 @@ function AdvancedScripts({threadId}){
     return ()=>{stop=true;clearTimeout(timer)}
   },[job?.runId,job?.status])
   async function start(){
-    const result=await api('viz/start',{skill:examples[index][0],script:'scripts/'+script,args:JSON.parse(args),
+    const result=await api('viz-run/start',{skill:examples[index][0],script:'scripts/'+script,args:JSON.parse(args),
       threadId,confirmed:agreed,timeoutSeconds:Number(seconds)})
     localStorage.setItem(key,result.runId)
     show({runId:result.runId,status:'running'});agree(false)
   }
   async function download(name){
-    const data=await api('viz/artifact?encoding=base64&'+query(job.runId)+'&name='+encodeURIComponent(name))
+    const data=await api('viz-run/artifact?encoding=base64&'+query(job.runId)+'&name='+encodeURIComponent(name))
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
     const link=document.createElement('a')
     link.href=url;link.download=name.split('/').at(-1);link.click()
@@ -937,7 +937,7 @@ function AdvancedScripts({threadId}){
     h('label',null,h('input',{type:'checkbox',checked:agreed,disabled:busy||active,onChange:e=>agree(e.target.checked)}),'我已核对脚本和材料，允许本次执行'),
     h('button',{disabled:!threadId||!agreed||busy||active,onClick:()=>run(start)},'运行选定脚本'),
     job&&h('section',null,h('p',{role:'status'},job.runId,' · ',job.status,' · 退出码 ',job.exitCode??'未知',' ',job.error),
-      (active||job.status==='unknown')&&h('button',{disabled:busy,onClick:()=>run(async()=>show(await api('viz/cancel',{threadId,runId:job.runId})))},'取消任务'),
+      (active||job.status==='unknown')&&h('button',{disabled:busy,onClick:()=>run(async()=>show(await api('viz-run/cancel',{threadId,runId:job.runId})))},'取消任务'),
       job.status==='unknown'&&h('button',{onClick:()=>show({...job,status:'running'})},'重新查询'),
       job.script==='scripts/doctor.py'&&job.status==='done'
         ?h('section',{'aria-label':'时间轴诊断报告'},h('h3',null,'时间轴诊断报告'),

@@ -2,9 +2,9 @@
  * P03-W13 外部编辑观察器（A0535）：受管副本 session（open/watch/finish/recover/listSessions）。
  *
  * 来源登记（登记集中 PROVENANCE.md 本包节，成品代码不加文件头声明）：
- *   court-directory-org（AGPL-3.0）DocumentObserver/ObservedDocumentStore 的「外部 Office 保存
+ *   wopi-spec（AGPL-3.0）DocumentObserver/ObservedDocumentStore 的「外部 Office 保存
  *   自动回库」职责转写为 Node fs；原 mtime 提前 ack / 目录任意 ~$ 锁判已保存不照搬
- *   （A0535 差异明示）。juscite-channel（无许可文件）dist-electron/workspace.js 的
+ *   （A0535 差异明示）。juscite-docs）dist-electron/workspace.js 的
  *   syncCaseWorkspaceTodos 不在本文件（本文件只做外部编辑回写）。
  *
  * 行为合同（施工单照做清单 2 与验收五节）：

@@ -24,14 +24,14 @@ export function RedrawSection({api,threadId}){
     try{await task()}catch(error){warn([error.message])}finally{lock(false);request.current=false}
   }
   async function artifact(id,name){
-    const data=await api('viz/artifact?encoding=base64&'+query(id)+'&name='+encodeURIComponent(name))
+    const data=await api('viz-run/artifact?encoding=base64&'+query(id)+'&name='+encodeURIComponent(name))
     return data.contentBase64
   }
   function submit(action,format?){
     return act(async()=>{
       const body=action==='open'?{action}:action==='retry'?{action,format,from:run,width}:
         {action,map:JSON.parse(text),answers,from:run,width}
-      const task=await api('viz/start',{threadId,confirmed:true,redraw:body})
+      const task=await api('viz-run/start',{threadId,confirmed:true,redraw:body})
       if(task.empty)throw Error('本会话没有已保存的重绘任务')
       if(task.errors){warn(task.errors);return}
       view('')
@@ -40,7 +40,7 @@ export function RedrawSection({api,threadId}){
       while(next.status==='running'){
         await new Promise(resolve=>setTimeout(resolve,300))
         if(!mounted.current)return
-        next=await api('viz/status?'+query(next.runId))
+        next=await api('viz-run/status?'+query(next.runId))
       }
       if(!mounted.current)return
       show(next)
@@ -102,7 +102,7 @@ export function RedrawSection({api,threadId}){
           <button type="button" onClick={()=>submit('render')}>生成图件</button>
         </>}
       </fieldset>
-      {busy&&record?.status==='running'&&<button type="button" onClick={()=>api('viz/cancel',{threadId,runId:run}).catch(e=>warn([e.message]))}>取消重绘</button>}
+      {busy&&record?.status==='running'&&<button type="button" onClick={()=>api('viz-run/cancel',{threadId,runId:run}).catch(e=>warn([e.message]))}>取消重绘</button>}
       {errors.length>0&&<ul role="alert">{errors.map((e,i)=><li key={i}>{e}</li>)}</ul>}
       {record&&<p role="status">{busy?'处理中':record.status==='cancelled'?'已取消':record.status==='failed'?'处理失败':!result?.master?'待逐项核对':result.draft?'草稿 · 尚未逐项确认':'已按选择生成'}</p>}
       {record?.stdoutTail?.includes('graphviz 未安装')&&<p>本机未安装 Graphviz，已用内置分层布局。请人工检查分叉与回边。</p>}

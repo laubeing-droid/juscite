@@ -1,12 +1,20 @@
 {
   "project": "DOMPurify 3.5.1（Cure53）",
   "upstream": "https://github.com/cure53/DOMPurify/tree/3.5.1",
-  "source": "D:\\Codex\\1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\补读源码\\DOMPurify-3.5.1-64db5871\\dist\\purify.es.mjs",
+  "source": "<local>",
   "license": "Apache-2.0（与 MPL-2.0 双许可；发行 LICENSE 全文复制为本目录 LICENSE，未标任何其他宽许可）",
   "copied": [
-    { "file": "purify.es.mjs", "original": "dist/purify.es.mjs", "note": "原发行 ESM 模块原样复制（89,068 字节），固定版本不改底层解析器" },
-    { "file": "LICENSE", "original": "LICENSE", "note": "原样保留" }
+    {
+      "file": "purify.es.mjs",
+      "original": "dist/purify.es.mjs",
+      "note": "原发行 ESM 模块原样复制（89,068 字节），固定版本不改底层解析器"
+    },
+    {
+      "file": "LICENSE",
+      "original": "LICENSE",
+      "note": "原样保留"
+    }
   ],
-  "wiring": "docs/client/html-import.js（P02-W10/A0585）以 DOMPurify(root) 建实例并挂 uponSanitizeAttribute 钩子承接 LawX sanitizeHtml.js 的标签/属性/四种版式 class 白名单；浏览器默认当前 window，Node 探针传 jsdom window",
+  "wiring": "docs/client/html-import.js（P02-W10/A0585）以 DOMPurify(root) 建实例并挂 uponSanitizeAttribute 钩子承接 Juscite sanitizeHtml.js 的标签/属性/四种版式 class 白名单；浏览器默认当前 window，Node 探针传 jsdom window",
   "copied_by": "P02-W10（2026-12-10）"
 }

@@ -26,7 +26,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, isFallbackOnlyChannel, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // P11-W51（A0924/A0574/A0575）：本地路径嗅探与授权范围闸纯函数（fs 探测注入式；
-// 上游原件留存 shell-source/src/main/upstream/workspace-sync-hintpath/）。
+// 上游原件留存 shell-source/src/main/upstream/path-hint/）。
 import { decideWorkspaceRootAdmission, detectLocalPath, resolveHint, type LocalPathProbeOps } from '../shared/local-path-hint.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。
@@ -119,7 +119,7 @@ export interface TerminalIpcController {
 type Handler = (payload: unknown, event?: IpcMainInvokeEvent) => Promise<unknown> | unknown;
 
 // ---- P11-W52（A1076 系统打印 / A0933 下载 reveal / A1036 终端 / A1077 截图）----
-// 系统打印原语：desktop-helpers printing.cjs 适配版（openPrintDialog/inspectPrinters/
+// 系统打印原语：本地打印模块适配版（openPrintDialog/inspectPrinters/
 // classifyPrintFailure/canonicalizeLocalPath；原件留存与改动说明见该目录 SOURCE.md）。
 // cjs 原件不进 tsc 编译面，按 resolvePrintingPrimitive 同款 createRequire 两级候选加载。
 interface PrintDialogPrimitive {
@@ -138,8 +138,8 @@ function resolvePrintDialogPrimitive(): PrintDialogPrimitive {
   const { createRequire } = require('node:module') as typeof import('node:module');
   const localRequire = createRequire(__filename);
   const candidates = [
-    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'bridge', 'printing.cjs'),
-    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'bridge', 'printing.cjs')
+    join(__dirname, 'upstream', 'window-lifecycle', 'electron', 'bridge', 'printing.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'window-lifecycle', 'electron', 'bridge', 'printing.cjs')
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return localRequire(candidate);
@@ -320,8 +320,8 @@ function registerWriteIpc(ctx: ShellContext, put: (channel: InvokeChannel, handl
 }
 
 // ---- P13-W38 A0441: DeepSeek 余额快照（仅官方端点显式刷新）----------------
-// 来源：case-ref src-tauri/src/deepseek/mod.rs（PolyForm-Noncommercial-1.0.0，
-// 原件留存 shell-source/src/main/upstream/case-ref；来源登记见
+// 模型余额与计费查询适配层：
+// 原件留存 shell-source/src/main/upstream/billing-ref；来源登记见
 // plugins/dsh-engine/PROVENANCE.md 的 P13-W38 节）。原 SQLite 快照表薄转本机
 // userData JSON：按 sha256(baseUrl + apiKey).slice(0,16) 分键（Key 原文不落文件、
 // 不回 renderer、不写日志）；当天首查为 baseline，同日只更新 current。
@@ -438,9 +438,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   registerDesktopOutputIpc(ctx, put);
 
   // ---- P11-W51（A0574/A0575/A0576/A0924）：授权入口统一 ---------------------
-  // 来源：workspace-syncAI src/main.js tooBroadDir(147-150)/warnTooBroad(154-166)/
+  // 工作区目录准入校验（tooBroadDir / warnTooBroad）：
   // setWorkspaceFromHint(240-274) 等价小函数；纯决策面在 shared/local-path-hint.ts
-  // （decideWorkspaceRootAdmission/isTooBroadDir，原件留存在 upstream/workspace-sync-hintpath/）。
+  // （decideWorkspaceRootAdmission/isTooBroadDir，原件留存在 upstream/path-hint/）。
   // 判定在主进程做不在渲染层做：渲染层是模型正文能到达的地方，渲染层传来的
   // confirmed=true 字段一律不跳过 OS 确认框。
   const admissionOps = {
@@ -2261,7 +2261,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
 
 // ===========================================================================
 // P10-W06（A0659）：统一 IPC 入口的发送方核验——本机 IPC 面只认真实主窗主
-// frame 的调用（参照desktop-helpers阅卷 pristine-tree-snapshot 的 exactMainWindow /
+// frame 的调用（参照窗口生命周期管理的 exactMainWindow /
 // allowedOrigin 原则在本仓现设置上落写，不整搬其代码）。
 // ===========================================================================
 

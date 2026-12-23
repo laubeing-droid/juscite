@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { parseCaseGraph, parseWorkspace, parseProposal } from './upstream/case-ref/validate.ts'
-import { applyCaseGraphPatch } from './upstream/case-ref/graphReducer.ts'
+import { parseCaseGraph, parseWorkspace, parseProposal } from './upstream/case-graph/validate.ts'
+import { applyCaseGraphPatch } from './upstream/case-graph/graphReducer.ts'
 
 function fail(message, vizStatus = 400) { throw Object.assign(new Error(message), { vizStatus }) }
 const clean = x => JSON.parse(JSON.stringify(x))

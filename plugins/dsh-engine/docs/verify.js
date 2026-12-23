@@ -1,9 +1,9 @@
 /**
- * P04-W10 A0105：交付前核查六闸（redline redline/lib/verification-loop.ts 的
+ * P04-W10 A0105：交付前核查六闸（ooxml-redline ooxmlRedline/lib/verification-loop.ts 的
  * runVerificationGates/computeOverall/formatReport/Gate DTO 编排骨架转写，六闸输入
  * 改接现仓真实产物）。语义来源（编排骨架函数级引用非逐字节复制，原仓 GPL-3.0，
  * 许可义务见 plugins/dsh-engine/PROVENANCE.md「docs 包 P04-W10」节）：
- * redline 20261206_克隆 redline/lib/verification-loop.ts（Gate/GateResult/
+ * ooxml-redline 20261206_克隆 ooxmlRedline/lib/verification-loop.ts（Gate/GateResult/
  * VerificationReport DTO 原顺序与文件组织、computeOverall 抛错→BLOCKED 语义、
  * formatReport 逐闸列明）。
  *

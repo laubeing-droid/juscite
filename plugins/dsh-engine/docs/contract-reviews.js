@@ -1,13 +1,13 @@
 // P03-W10（A0177/U0231/A0182）：docs 插件合同 Track Changes 审查流水线服务。
 // 多来源综合（业主 2026-12-08 取材方式综合优化成一套，不逐家堆砌）：
-// - element-templates element-templatesHybridSystem（MIT）backend/apps/contract_review：typo/审查 20 段批处理、
+// - 要素模板 elementTemplates（MIT）backend/apps/contract_review：typo/审查 20 段批处理、
 //   批状态可重跑不重复计费段、意见格式错按失败不按零风险（review_service.py/
 //   contract_reviewer.py/typo_checker.py 方法语义）；
-// - agentor-ref（MIT）ai-lawyer-contract-review：立场/尺度 schema（C/D 方、
+// - ContractReview（MIT）ai-lawyer-contract-review：立场/尺度 schema（C/D 方、
 //   Light/Standard/Full、PIPL/三观维度；contract_analyzer.py 分析面语义）；
-// - case-access-ref（AGPL-3.0）backend/src/lib/docxTrackedChangeResolution.ts：锚定
+// - doc-context（AGPL-3.0）backend/src/lib/docxTrackedChangeResolution.ts：锚定
 //   逻辑仅复用现已修版本（docx.js applyDocxEdits 即 W04 落地版，本文件不复制第二份）；
-// - workflow-schema-workflows（Apache-2.0）contract-markup SKILL：清洁稿是派生副本、对方旧修订
+// - tabular-schemas（Apache-2.0）contract-markup SKILL：清洁稿是派生副本、对方旧修订
 //   不被隐式接受、内部策略不进对外件（原则约束，主体行为随 W11）。
 // 审查回合执行器由挂载方注入（现 Pi 通道），本文件只做任务/批状态机与确定性定位，
 // 不引第二模型。登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P03-W10」节。
@@ -22,7 +22,7 @@ const invalid = (message, status = 400) => { const error = new Error(message); e
 // 由 SKILL 资产引用，服务端只校验形态不猜维度）。
 const STANCES = ['C', 'D']
 const DEPTHS = ['Light', 'Standard', 'Full']
-// element-templates 20 段批处理切分常数。
+// 要素模板 20 段批处理切分常数。
 export const REVIEW_BATCH_PARAGRAPHS = 20
 
 export function createDocContractReviews({ db, docs, docx }) {
@@ -87,7 +87,7 @@ export function createDocContractReviews({ db, docs, docx }) {
     })
   }
 
-  // 20 段批切分（element-templates typo 批处理常数）：按段落序每 20 段一批，段落文本从 docx.read
+  // 20 段批切分（要素模板 typo 批处理常数）：按段落序每 20 段一批，段落文本从 docx.read
   // 的 paragraphs 读取；PDF/DOCX/TXT/扫描图均已由既有导入链转成 docs 文书+解析段，
   // OCR 来源的批照常出意见（format 记录来源形态，不假称 PDF 已 tracked 修改）。
   const sliceBatches = (id, paragraphs) => {

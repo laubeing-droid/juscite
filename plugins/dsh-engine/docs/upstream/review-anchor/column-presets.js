@@ -1,6 +1,6 @@
 // 来源登记（P06-W51 / A0050；细目见 plugins/dsh-engine/PROVENANCE.md 本包节，
-// 许可见本目录 LICENSE.txt = review-anchor 仓库根 AGPL-3.0 全文原样复制）：
-// 来源仓库 review-anchor @ c49b6d09c28b374b915fd0753b74d3d6b6b69caf（AGPL-3.0）；
+// 许可见本目录 LICENSE.txt = reviewAnchor 仓库根 AGPL-3.0 全文原样复制）：
+// 来源仓库 reviewAnchor @ c49b6d09c28b374b915fd0753b74d3d6b6b69caf（AGPL-3.0）；
 // 原文件 frontend/src/app/components/tabular/columnPresets.ts（104 行）。
 // 本文件改动 = 去 TypeScript 类型标注改 ESM 导出；原 13 预设名称/正则/prompt/format
 // 逐字保留；文末追加 COLUMN_PRESETS_ZH_ALIASES 中文别名表，getPresetConfig /

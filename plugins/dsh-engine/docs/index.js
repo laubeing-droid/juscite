@@ -79,12 +79,12 @@ import { buildXlsxWorkbook, sheetNamesOf } from './xlsx.mjs'
 import { createStructuralProposalService } from './structural-proposals.js'
 import { mountDocumentOperations } from './document-operations.js'
 import { createComparisonService } from './comparison.js'
-// P02-W10 U0142：doc-bridge plugins/office/docx.js 有界原校验原函数（validateDocx）；
+// P02-W10 U0142：OfficeDoc plugins/office/docx.js 有界原校验原函数（validateDocx）；
 // U0070：提案去重服务（anchor+kind pending 幂等；变 base_revision 重核）。
 import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 // P03-W03（A0110-A0113）：文档往来 exchanges/returns、条款历史、对方 markup
-// 处置与 amendments 修订登记四服务（upstream/redline 原件照搬件在其 upstream/
-// redline/ 目录，来源登记见 PROVENANCE.md P03-W03 节）。
+// 处置与 amendments 修订登记四服务（upstream/ooxml-redline 原件照搬件在其 upstream/
+// ooxml-redline/ 目录，来源登记见 PROVENANCE.md P03-W03 节）。
 import { createExchangesService } from './exchanges.js'
 import { createClauseHistoryService } from './history.js'
 import { createMarkupService } from './markup.js'
@@ -96,12 +96,12 @@ import { mountProposals, mountProposalsService } from './proposals.js'
 // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置服务（/reviews/{lock,undo,precheck}）。
 import { createReviewsService } from './reviews.js'
 // P03-W09（A0139/A0062/A0140/A0269）：审查状态 DOCX 部件读写面（docProps stamp/customXml
-// 快照·谈判·台账；python-docx OPC part 走 review-worker 受管 Python）+ Prism 变更请求流
+// 快照·谈判·台账；python-docx OPC part 走 review-worker 受管 Python）+ DocContext 变更请求流
 // 四函数（create/approve/reject/listPending；pending 条件更新、第二决定具名 409）。
 import { createDocxMetadata, projectClauses, claimsSignedOff, cleanForExport } from './docx-metadata.js'
 import { createChangeRequestService } from './change-requests.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
-// 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
+// 用 reviewAnchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
 // P02-W07（K0510）：指定版本 docx→PDF 走本机 LibreOffice 串行转换服务
 // （esign convertLibre 机制转写；无 soffice 具名 unsupported，不开云端点）。
@@ -122,7 +122,7 @@ import { mountDocsTagging } from './tagging.js'
 import { createInterviewService } from './template-interview.js'
 import { createDraftsService } from './drafts.js'
 import { CONTRACT_DOC_TYPES, CONTRACT_DOC_TYPE_LABELS, CONTRACT_REVIEW_DOC_TYPE, CONTRACT_SUBCATEGORIES, isContractDocType, isContractReviewDocType, isContractModuleDocType } from './upstream/doc-heuristics/contract-doc-types.js'
-import { parseFolderPath, validateFolderMove } from './upstream/workflow-schema/folderTree.js'
+import { parseFolderPath, validateFolderMove } from './upstream/workflow-assets/folderTree.js'
 import { extractFields, saveFieldValues, readFieldValues, applyFields, catalogFromPlaceholders, findSlotPaths, resolveSlotDestination } from './template-fields.js'
 import { catalogFromTemplate, buildTemplateTree, PLACEHOLDER_ALIASES, resolvePlaceholderAlias } from './template-assets.js'
 import { createNamingService, renderDocumentName } from './naming.js'
@@ -137,13 +137,13 @@ import { mountTranslation } from './translation.js'
 // 核销/待签/已发送 + 白话解释派生文档路由）；登记走现 documents/doc_versions，
 // 不另起文书主库；确定性长度/收件人核销函数在 review-delivery.js。
 import { mountReviewDelivery } from './review-delivery.js'
-import { assembleConversationMarkdown, exportConversation } from './upstream/doc-worker/services/ai-assistant/conversationExportService.js'
-import { validateAnswerBundle } from './upstream/doc-worker/services/ai-assistant/answerValidationService.js'
+import { assembleConversationMarkdown, exportConversation } from './upstream/doc-formatter/services/ai-assistant/conversationExportService.js'
+import { validateAnswerBundle } from './upstream/doc-formatter/services/ai-assistant/answerValidationService.js'
 // P04-W10 A0083/A0146：红线归约与 review memo 纯函数（deal-redux 六类效应/守恒对账/
 // response 恒空 + ReviewMemo.tsx Substantive/Housekeeping/Flag 分组语义；纯函数体在
 // review-delivery.js 同文件尾部，登记见 PROVENANCE.md「docs 包 P04-W10」节）。
 import { buildNativeInventory, clusterPositions, reconcileCounts, onePageTable, buildGroups, memoToMarkdown } from './review-delivery.js'
-// P04-W10 A0105：交付前核查六闸（redline verification-loop.ts 编排骨架转写，六闸接
+// P04-W10 A0105：交付前核查六闸（ooxml-redline verification-loop.ts 编排骨架转写，六闸接
 // 现仓真实产物；空输入/坏 ledger 一律 blocked，报告只列已核范围不宣称法律有效）。
 import { runVerificationGates } from './verify.js'
 // P04-W10 A0089：文档快览（parseRisks 15k/2–5、缺模型/读取失败标未分析；原件未定位，
@@ -175,7 +175,7 @@ import { createContractHistoryService } from './contract-history.js'
 // revision/源版本 409；只追加本挂载，不改通用 render/exportRender）。
 import { mountChronologyExport } from './chronology-export.js'
 import { createResearchReportService } from './research-report.js'
-// P11-W52（A0546）：打印桩与打印机收藏（court-directory 字段映射转写；收藏存现 docs 库）。
+// P11-W52（A0546）：打印桩与打印机收藏（wopi-spec 字段映射转写；收藏存现 docs 库）。
 import { registerPrintTools } from './print.js'
 // P02-W04：起草管线与多阶段方法（单写者 lean run / 无状态生成 / 三观四步法 /
 // 答复草拟 / 行内补全 / 断电恢复文档链接；来源登记见 PROVENANCE.md 本包节）。
@@ -194,22 +194,22 @@ import { createMatrixService, mountMatrix, extractJsonObjectFromText, applyOutpu
 import { createExtractsService, mountExtracts, registerExtractTools } from './extracts.js'
 import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W08（A0382/A0392/A0389/A0489/A0244/A0413）：交付签发门与报告五态生命周期
-//（deliveries.js；vendor-registry 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
-// 与工作台证据导出族四投影（evidence-export.js；doc-heuristics导出投影转写+prefix 单次修正）。
+//（deliveries.js；DeliverySpec 交付族转写+两处缺陷修正，登记见 PROVENANCE.md 本包节）
+// 与工作台证据导出族四投影（evidence-export.js；文书规则导出投影转写+prefix 单次修正）。
 import { createDeliveriesService } from './deliveries.js'
 import { buildEvidenceExports, planBundleExport } from './evidence-export.js'
 // P02-W51：要素式模板与模板工具（62 类要素模板库+抽取预填+输出语言）。
 // 来源登记见 plugins/dsh-engine/PROVENANCE.md「P02-W51」节与 upstream/*/SOURCE.md。
 import { createHash, randomUUID } from 'node:crypto'
 // P02-W05：诉讼文书与专用材料生成（起诉/答辩 schema 起草面 + 借贷起诉状管线预填/
-// 模板导出；来源登记见 PROVENANCE.md「P02-W05」节与 upstream/doc-worker/*/SOURCE.md）。
+// 模板导出；来源登记见 PROVENANCE.md「P02-W05」节与 upstream/doc-formatter/*/SOURCE.md）。
 import {
   buildCasePrefillSuggestion, getComplaintFormConfig,
   getComplaintExportBaseName, exportComplaintFromTemplate, buildComplaintExportHtml,
   ensureComplaintSchema, saveComplaintDocument, listComplaintDocumentsByCase,
   markComplaintDocumentReviewed,
-} from './upstream/doc-worker/main/services/complaintService.js'
-import { createPiTurnClient } from './upstream/redline/redline/workflows/lean/session-port.js'
+} from './upstream/doc-formatter/main/services/complaintService.js'
+import { createPiTurnClient } from './upstream/ooxml-redline/core/workflows/lean/session-port.js'
 // P13-W152 A0861/A0870/M016：封闭工作台封套校验与写区动作映射（只内存单次传递，不写库）。
 import { buildEnvelope, validateEnvelope, EditorContextError } from './editor-context.mjs'
 import { elementalName, elementalOutputFilename, shanghaiDate } from './upstream/element-templates/elemental-naming.js'
@@ -218,7 +218,7 @@ import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, ge
 // 资产用静态 JSON import（Node/esbuild 按模块位置解析/内联），不在模块加载时按 import.meta.url
 // 读磁盘——避免 docx.js 被 esbuild 到 probes/out 临时目录时因资产不在 work 目录而 ENOENT。
 import ELEMENT_TYPES_ASSET from './upstream/element-templates/elemental-types.json' with { type: 'json' }
-import ELEMENT_CATALOG_ASSET from './upstream/case-ref/element-catalog.json' with { type: 'json' }
+import ELEMENT_CATALOG_ASSET from './upstream/element-catalog/element-catalog.json' with { type: 'json' }
 import { mountSignatures, mountSignatureWidgetsRoutes, mountSignWorkflowRoutes, mountSignatureViews, mountSignatureProfileRoutes, ensureSignatureViewsSchema } from './signatures.js'
 import { mountTextBlockRoutes } from './text-blocks.js'
 import { mountSigningRoutes } from './signing.js'
@@ -234,7 +234,7 @@ export const name = 'juscite-docs'
 /* ======================================================================
  * P02-W51：要素式模板资产 + 抽取/合并/校验 + 模板制作预览/确认登记
  * 资产：upstream/element-templates/elemental-types.json（A0411 62 键映射）、
- *       upstream/case-ref/element-catalog.json（case-ref catalog 62 类/12 精校）。
+ *       upstream/element-catalog/element-catalog.json（ElementCatalog catalog 62 类/12 精校）。
  * 本区函数为纯服务函数（由 apply() 路由/工具装配），不做隐式 IO 写。
  * ==================================================================== */
 
@@ -265,7 +265,7 @@ export function getElementTypesAsset() { return ELEMENT_TYPES_ASSET }
 export function getElementCatalogAsset() { return ELEMENT_CATALOG_ASSET }
 export { elementalName, elementalOutputFilename, shanghaiDate, applyOutputLanguage }
 
-/** 解析 mbid / catalog id → 统一模板描述（62 键与 case-ref 62 类按名称一一对应）。 */
+/** 解析 mbid / catalog id → 统一模板描述（62 键与 ElementCatalog 62 类按名称一一对应）。 */
 export function resolveElementTemplate(input = {}) {
   const mbid = String(input?.mbid ?? '').trim()
   const templateId = String(input?.templateId ?? input?.template_id ?? input?.catalogId ?? input?.catalog_id ?? input?.typeId ?? input?.type_id ?? '').trim()
@@ -1005,7 +1005,7 @@ export function safeExportName(filename, fallbackBase, extension = 'md') {
 }
 
 /* --------------------------------------------------- A0877 下载头（RFC 5987）--
- * P13-W158：只取 review-anchor backend/src/lib/storage.ts:149-172 四个纯函数（AGPL-3.0，
+ * P13-W158：只取 reviewAnchor backend/src/lib/storage.ts:149-172 四个纯函数（AGPL-3.0，
  * 20261206_克隆在档）复制后并入 /export 头生成：normalizeDownloadFilename /
  * sanitizeDispositionFilename / encodeRFC5987 / buildContentDisposition。
  * 适配：①清洗名沿用现 safeExportName 的 Windows 非法名/路径约束产物（本函数只做
@@ -1690,7 +1690,7 @@ export function openDocsDatabase(dbPath) {
       display_no TEXT NOT NULL DEFAULT ''
     );
 
-    -- P02-W54 A0072：per 内容类型展示编号序列（response-schema counter.ex/documents.ex
+    -- P02-W54 A0072：per 内容类型展示编号序列（responseSchema counter.ex/documents.ex
     -- prefix+四位补零格式；分配一律走原子 UPSERT ... RETURNING，与文书插入同事务）。
     CREATE TABLE IF NOT EXISTS doc_type_sequences (
       kind TEXT PRIMARY KEY,
@@ -2650,7 +2650,7 @@ export function createDocsService(db, dbPath, options = {}) {
      * P02-W54 A0036：显式登记 artifact_role（source|deliverable|unknown；缺省 unknown，
      * 未知旧数据不自动当原证据）+ source_of 生成/复制来源 + deliverable_batch 批关联。
      * P02-W54 A0072：kind 非空时同事务原子取展示编号（doc_type_sequences 原子
-     * UPSERT ... RETURNING，response-schema prefix+四位补零格式；取号与插入同一 SAVEPOINT，
+     * UPSERT ... RETURNING，responseSchema prefix+四位补零格式；取号与插入同一 SAVEPOINT，
      * 失败回滚后 seq 一并回滚，再建不碰重号；老 UUID 与引用不变）。
      * @param {{ title: string, content?: string, kind?: string, case_id?: string,
      *   caseId?: string, attachment_path?: string, attachmentPath?: string,
@@ -5058,7 +5058,7 @@ export function apply(ctx, config) {
   })
   // ===== P02-W05：诉讼文书与专用材料生成（A1023/A1299/A0991/A0940/A0653 路由面） =====
   // 起草：类型/目标/双方材料选择 → 生成（现 Pi responseSchema 结构化回合，schema 契约
-  // 见 packaging/assets-src/skills/litigation-drafting/references/element-templates-drafting.md）
+  // 见 packaging/assets-src/skills/litigation-drafting/references/cn-litigation-drafting.md）
   // → 改稿（精炼轮）→ 引用回读（workspace 现材料索引/FTS，A0968）。证据正文只取
   // 选中 FID/revision 范围，引用不在选择范围拒采纳；同名不同 FID 各自定位；跨案
   // 材料由 workspace 块索引按 case_id 具名拒绝。缺事实标缺不编诉请（不取原默认
@@ -5122,7 +5122,7 @@ export function apply(ctx, config) {
     }
   }
   const WORKSPACE_HEADERS = undefined
-  // 诉讼输出 schema（element-templates-drafting.md 契约的机器可校验子集；严格结构校验在本地做）。
+  // 诉讼输出 schema（elementTemplates-drafting.md 契约的机器可校验子集；严格结构校验在本地做）。
   const litigationDraftSchemas = {
     complaint: {
       name: 'litigation-complaint-draft-v1',
@@ -5206,7 +5206,7 @@ export function apply(ctx, config) {
       }).join('\n\n')
       const contract = litigationDraftSchemas[row.doc_type]
       const system = [
-        '你是 Juscite 诉讼文书起草助手（方法资产 litigation-drafting/references/element-templates-drafting.md）。',
+        '你是 Juscite 诉讼文书起草助手（方法资产 litigation-drafting/references/cn-litigation-drafting.md）。',
         `只输出一个 JSON 对象，符合契约 ${contract.name}；不要输出 Markdown 或多余文字。`,
         '只生成文书可变内容，不改写当事人身份信息、审理机构、签名盖章等固定块。',
         '未确认事实原样标缺（____ 或 待核实）并列 missing，不编案情/诉请，不写默认立场（如「请求依法判决」「不同意全部诉讼请求」）。',
@@ -5612,7 +5612,7 @@ export function apply(ctx, config) {
     return json({ ok: true, stamp, snapshot: { present: snapshot.present, snapshot: snapshot.snapshot },
       negotiation: { present: negotiation.present, state: negotiation.state }, ledger })
   })
-  // P03-W09（A0025）：变更请求流（Prism 四函数语义；create/approve/reject/pending）。
+  // P03-W09（A0025）：变更请求流（DocContext 四函数语义；create/approve/reject/pending）。
   apiRoute('/change-requests/create', ['POST'], async request => json(changeRequests.create(await request.json())))
   apiRoute('/change-requests/approve', ['POST'], async request => json(changeRequests.approve(await request.json())))
   apiRoute('/change-requests/reject', ['POST'], async request => json(changeRequests.reject(await request.json())))
@@ -5655,7 +5655,7 @@ export function apply(ctx, config) {
   //                        守恒对账打印在面；unaccounted≠0 → complete=false 不发全量页）
   //   POST /review/memo    意见书（ReviewMemo 分组语义+完整理由不截断；memo DOCX 走现
   //                        documentSkillExecute docx from-markdown，abort 无半截文件）
-  //   POST /verify/run     交付前六闸（redline 骨架接现仓真实产物；只在用户要求交付
+  //   POST /verify/run     交付前六闸（ooxml-redline 骨架接现仓真实产物；只在用户要求交付
   //                        检查或导出动作需要时运行一次；报告含 verification-report.md 文本）
   //   GET  /insights       文档快览清单（15k/2–5；缺模型/读取失败标未分析不冒充无风险）
   //   POST /insights/generate  快览生成（模型回合走现 Pi completeViaPi；同轮同风险
@@ -5852,7 +5852,7 @@ export function apply(ctx, config) {
   // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
   apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
-  // P02-W10 U0142：暂存/学习导入入口同面预算校验——注入前先过 doc-bridge 有界原校验
+  // P02-W10 U0142：暂存/学习导入入口同面预算校验——注入前先过 OfficeDoc 有界原校验
   // （≤10000 部件、实际 inflate 输出 ≤128MiB、15s 时限）与非法 XML 声明具名拒绝；
   // 反斜杠老归档同 docx.js decode 划界（inspectDocxBoundary）走原链。正常有表格
   // 模板学习不退化（合法件先纯字节校验后原解析）。
@@ -5967,7 +5967,7 @@ export function apply(ctx, config) {
     ok: true,
     ...ELEMENT_CATALOG_ASSET,
     disclaimer: '仅 complaint_private_lending 有专用要素式 Word 模板（private_lending_element.docx）；其余 61 类实际版式为通用要素表（generic_element_table），不冒称都有官方专用模板。',
-    dedicated_word_template: 'upstream/case-ref/private_lending_element.docx',
+    dedicated_word_template: 'upstream/element-catalog/private_lending_element.docx',
   }))
 
   apiRoute('/element/extract', ['POST'], async (request) => {
@@ -8889,7 +8889,7 @@ export function apply(ctx, config) {
   })
   // ── P01-W16（A0276/A0446）：签署准备（PDF 页操作/草稿冻结）与批量下载 ZIP ──
   mountSignatures(ctx, { db, apiRoute, json, docs, buildZip })
-  // ── P03-W53（A0295/A0296/A0272/A0274/A0218/A0219/A0220）：esign 16 类签署控件族与盖章引擎 ──
+  // ── P03-W53（A0295/A0296/A0272/A0274/A0218/A0219/A0220）：Esign 16 类签署控件族与盖章引擎 ──
   mountSignatureWidgetsRoutes(ctx, { db, apiRoute, json, docs })
   // ── P14-W08（A0280/A0221/A0362）：对外签署请求主链、严格按序签署门与邮箱规范化 ──
   mountSignWorkflowRoutes(ctx, { db, docs, apiRoute, json, defineTool })

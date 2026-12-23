@@ -1,9 +1,9 @@
 // 来源与职责（P02-W04）：
-// - A0103 无状态生成：redline document-amendment-legal-contract.ts 的 zod schema（GPL-3.0）
-//   + redline generateText 输入/失败合同；每次新建空侧会话/线程，toolPolicy:none +
+// - A0103 无状态生成：ooxml-redline document-amendment-legal-contract.ts 的 zod schema（GPL-3.0）
+//   + ooxml-redline generateText 输入/失败合同；每次新建空侧会话/线程，toolPolicy:none +
 //   memoryPolicy:none + responseSchema 送现 Pi turn，沿现 queue/usage/取消，不另加 runtime
 //   端点；坏 JSON/跨界字段/NaN/unsupported strict 具名失败并保诊断；结构成功不等法律正确。
-// - A0117 合同起草三观四步法：case-ref src-tauri/src/contract_draft/generate.rs +
+// - A0117 合同起草三观四步法：ElementCatalog src-tauri/src/contract_draft/generate.rs +
 //   db/contract_drafts.rs + db/contract_preferences.rs（PolyForm-Noncommercial-1.0.0）
 //   三 prompt / Plan / Result / Revise 结构与引导交互薄转；正文只落现 docs canonical
 //   documents/doc_versions（CAS 单事务），不建第二 draft_md 正文库；偏好同库小表按所选
@@ -13,10 +13,10 @@
 //   replyOne），不改正文；内部底线备注不进外发；无完整 fallback 不声称 grounded。
 import { randomUUID, createHash } from "node:crypto"
 import { unzipSync } from "fflate"
-import { createPiTurnClient } from "./upstream/redline/redline/workflows/lean/session-port.js"
+import { createPiTurnClient } from "./upstream/ooxml-redline/core/workflows/lean/session-port.js"
 import {
   DOCUMENT_AMENDMENT_LEGAL_OUTPUT, documentAmendmentLegalJsonSchema, documentAmendmentLegalSchema,
-} from "./upstream/redline/document-amendment-legal-contract.js"
+} from "./upstream/ooxml-redline/document-amendment-legal-contract.js"
 
 export class DraftingError extends Error {
   constructor(message, code = "drafting_error", status = 400, diagnostics, details) {
@@ -256,7 +256,7 @@ function abortPromise(signal) {
 }
 
 // ---------------------------------------------------------------------------
-// A0117 合同起草三观四步法（case-ref generate.rs / contract_drafts.rs /
+// A0117 合同起草三观四步法（ElementCatalog generate.rs / contract_drafts.rs /
 // contract_preferences.rs 薄转；正文只落 docs canonical）
 // ---------------------------------------------------------------------------
 const STANCE_LABELS = {

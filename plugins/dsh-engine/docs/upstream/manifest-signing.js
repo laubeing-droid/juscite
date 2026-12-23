@@ -2,14 +2,14 @@
  * Ed25519 signing for document export manifests (pure functions, zero IO).
  *
  * P13-W158（A0245）新建文件。来源（照做清单第 2 步合成件）：
- *   - workflow-schema backend/src/lib/manifestSigning.ts（20261206_克隆在档，AGPL-3.0）：
+ *   - workflowSchema backend/src/lib/manifestSigning.ts（20261206_克隆在档，AGPL-3.0）：
  *     canonicalize / digestManifestBody / sealManifest / PKCS8 Ed25519 前缀 /
  *     域分隔签名载荷逐段照搬后去类型编译（node:crypto 同款原语）。
- *   - legal-sidecar src/legal-sidecar/catalog_signing.py（Apache-2.0）：公钥 ID 算法母本——
- *     `ed25519:` + sha256(公钥原始 32 字节) hex 全长（workflow-schema 原件取前 16 位，按
- *     legal-sidecar 口径改全长；域分隔上下文串换本产品自有名）。
+ *   - editorBridge src/editorBridge/catalog_signing.py（Apache-2.0）：公钥 ID 算法母本——
+ *     `ed25519:` + sha256(公钥原始 32 字节) hex 全长（workflowSchema 原件取前 16 位，按
+ *     editorBridge 口径改全长；域分隔上下文串换本产品自有名）。
  * 逐件登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P13-W158」节与
- * upstream/workflow-schema/SOURCE.md（该目录已存 workflow-schema 根 LICENSE 全文副本）。
+ * upstream/workflow-assets/SOURCE.md（该目录已存 workflowSchema 根 LICENSE 全文副本）。
  *
  * 签名覆盖 SIGNING_CONTEXT + NUL + manifest digest 原始 32 字节，独立验证方持
  * 部署公钥用任意 Ed25519 实现（含 node:crypto）即可核验，不依赖本文件任何代码。
@@ -89,7 +89,7 @@ export function signedPayload(digestHex) {
   ])
 }
 
-/** legal-sidecar public_key_id 口径：'ed25519:' + sha256(公钥原始字节) hex 全长。 */
+/** editorBridge public_key_id 口径：'ed25519:' + sha256(公钥原始字节) hex 全长。 */
 export function publicKeyId(publicKeyHex) {
   return 'ed25519:' + createHash('sha256').update(Buffer.from(publicKeyHex, 'hex')).digest('hex')
 }

@@ -1,7 +1,7 @@
 /**
  * Document change-request flow on the docs database (P03-W09 / A0025).
  *
- * 来源=case-access-ref（AGPL-3.0，20261206_克隆在档）changeRequests.ts + documents.changes.service.ts
+ * 来源=doc-context（AGPL-3.0，20261206_克隆在档）changeRequests.ts + documents.changes.service.ts
  * 四函数语义照搬适配（createDocumentChangeRequest/approveChangeRequest/rejectChangeRequest/
  * listPendingChangeRequests；Drizzle 写面改同 docs 主库 node:sqlite；来源登记见
  * plugins/dsh-engine/PROVENANCE.md P03-W09 节；按主审集中令本文件不设文件头来源声明）。

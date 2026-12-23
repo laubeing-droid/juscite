@@ -60,11 +60,11 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { registerNlv } from './upstream/viz/index.js'
-import { registerTimelineJobs } from './upstream/viz/timeline-job.js'
-import { findPython, launcher } from './upstream/viz/python.js'
-import { stopTree } from './upstream/viz/env.js'
-import { resolveScript } from './upstream/viz/run.js'
+import { registerVizRunner } from './upstream/litigation-charts/index.js'
+import { registerTimelineJobs } from './upstream/litigation-charts/timeline-job.js'
+import { findPython, launcher } from './upstream/litigation-charts/python.js'
+import { stopTree } from './upstream/litigation-charts/env.js'
+import { resolveScript } from './upstream/litigation-charts/run.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
@@ -947,7 +947,7 @@ export function createVizService() {
 }
 
 /* ------------------------------------------------------- P13-W179 课件画布 -- */
-/* 四个叶子：/start 建 job、/command 白名单闭集（open/save/compose/export）经现 viz 通道跑
+/* 四个叶子：/start 建 job、/command 白名单闭集（open/save/compose/export）经现 vizRunner 通道跑
  * studio.py --request 模式（随包解释器、无端口/无监听）、/status、/artifact（jobId+文件名白名单）。
  * 输入/项目 ID/输出全部限定在 resolveArtifactsDir()/courseware/<jobId>/ 内；DOCX 目标格式走现
  * docs 真正 DOCX 通道（/write/export from-markdown），CSV 仍标 CSV 不冒 DOC。 */
@@ -1039,9 +1039,9 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
-  const viz=registerNlv(ctx,{route,defineTool,chartDir:join(resolveArtifactsDir(),'chart-directory')})
-  registerTimelineJobs(ctx,route,viz,join(resolveArtifactsDir(),'viz-timeline'))
-  /* P13-W182 案件看板：运行目录解析与 viz（run.js prepare）同走工作区 viz-runs/<runId>，不另写一套。 */
+  const vizRunner=registerVizRunner(ctx,{route,defineTool,chartDir:join(resolveArtifactsDir(),'chart-directory')})
+  registerTimelineJobs(ctx,route,vizRunner,join(resolveArtifactsDir(),'viz-timeline'))
+  /* P13-W182 案件看板：运行目录解析与 vizRunner（run.js prepare）同走工作区 viz-runs/<runId>，不另写一套。 */
   const factboardRunDir=(workspace,runId)=>{
     if(typeof runId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(runId))throw vizError('未找到该次运行',404)
     const dir=join(workspace,'viz-runs',runId)
@@ -1050,7 +1050,7 @@ export function apply(ctx) {
   }
   route('factboard/runs',['GET','HEAD'],async request=>{
     const input=Object.fromEntries(new URL(request.url).searchParams)
-    const {workspace}=await viz.scope(input.threadId,request)
+    const {workspace}=await vizRunner.scope(input.threadId,request)
     const root=join(workspace,'viz-runs')
     const runs=[]
     if(existsSync(root)){
@@ -1070,7 +1070,7 @@ export function apply(ctx) {
   })
   route('factboard/save',['POST'],async request=>{
     const body=await request.json()
-    const {workspace}=await viz.scope(body.threadId,request)
+    const {workspace}=await vizRunner.scope(body.threadId,request)
     const dir=factboardRunDir(workspace,body.runId)
     if(typeof body.name!=='string'||/[\\/]/.test(body.name)||body.name.includes('..')||
       !/\.(?:json|svg|png|csv|html|docx|txt)$/i.test(body.name))throw vizError('文件名无效',400)
@@ -1104,7 +1104,7 @@ export function apply(ctx) {
     return job
   }
   async function cleanupCoursewareTemp(dir) {
-    for (const [folder, pattern] of [[join(dir, 'exports'), /^(?:\.tmp-|.*\.viz-new)$/], [dir, /^(?:viz-|\.courseware-)/]]) {
+    for (const [folder, pattern] of [[join(dir, 'exports'), /^(?:\.tmp-|.*\.viz-new)$/], [dir, /^(?:viz7-|\.courseware-)/]]) {
       try {
         for (const row of await readdir(folder, { withFileTypes: true })) {
           if (pattern.test(row.name)) await rm(join(folder, row.name), { recursive: true, force: true })
@@ -1207,7 +1207,7 @@ export function apply(ctx) {
       await writeFile(join(dir, 'deck.json'), JSON.stringify(project), 'utf8')
     } else {
       const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 80) : '未命名课件'
-      await writeFile(join(dir, 'deck.json'), JSON.stringify({ schema: 'viz-viz/deck@2', title, style: '奇川风', slides: [{ id: 's1', modules: [] }] }), 'utf8')
+      await writeFile(join(dir, 'deck.json'), JSON.stringify({ schema: 'juscite-viz/deck@2', title, style: '奇川风', slides: [{ id: 's1', modules: [] }] }), 'utf8')
     }
     if (body.assets !== undefined) {
       if (!body.assets || typeof body.assets !== 'object' || Array.isArray(body.assets)) throw vizError('assets 要是文件名→文本的表', 400)

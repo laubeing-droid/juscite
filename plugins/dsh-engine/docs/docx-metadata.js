@@ -447,10 +447,10 @@ export function createDocxMetadata({ reviewWorkerPath } = {}) {
 // ============================================================================
 // P10-W08：文书真删脱敏与副本级清理（A0063 主项 + A0294/G034 并入 + A1062/A1255 verify）
 // 来源：ms-word-addin src/office/redact.ts（redactValues/barFor，Apache-2.0）与
-// redline redline/lib/redactions.ts（scrubDocxPackage/docxPackageResidue，GPL-3.0）
+// ooxml-redline ooxmlRedline/lib/redactions.ts（scrubDocxPackage/docxPackageResidue，GPL-3.0）
 // 原件照搬后适配为 OOXML 字节面（fflate + @xmldom/xmldom，与 docs/markup.js 同款
 // 既有依赖）；登记见 plugins/dsh-engine/PROVENANCE.md P10-W08 节与
-// docs/upstream/{ms-word-addin,redline}/SOURCE.md。改法：Office JS 的 Word.run/
+// docs/upstream/{ms-word-addin,ooxml-redline}/SOURCE.md。改法：Office JS 的 Word.run/
 // changeTrackingMode/body.search 换成 ZIP/XML 读写；保留最长优先、选区冻结、保护
 // 错误非 not_found、追踪模式 try/finally 还原（含进设置前异常）、拆 run/属性与
 // URL 编码目标/残修订分级；清理范围扩为多值并加逐部件复扫与零残留交付闸。
@@ -458,7 +458,7 @@ export function createDocxMetadata({ reviewWorkerPath } = {}) {
 
 const REDACT_W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const REDACT_XMLNS_NS = 'http://www.w3.org/2000/xmlns/'
-// 与 redline redactions.ts 同款：修订编号/颜色/尺寸等 typed token（纯数字/十六进制）。
+// 与 ooxml-redline redactions.ts 同款：修订编号/颜色/尺寸等 typed token（纯数字/十六进制）。
 const REDACT_NUMERIC_TOKEN = /^(?=.*\d)[-+.{}0-9A-Fa-f]+$/
 const REDACT_REVISION_TAGS = new Set(['ins', 'del', 'moveFrom', 'moveTo'])
 const REDACT_STORY_PART = /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i
@@ -502,7 +502,7 @@ export function normalizeRedactValues(values) {
   return [...unique].sort((a, b) => b.length - a.length)
 }
 
-// ---- XML / ZIP 基础（redline redactions.ts 同款解析面适配） -------------------------
+// ---- XML / ZIP 基础（ooxml-redline redactions.ts 同款解析面适配） -------------------------
 
 const parseXmlStrict = (text) => new DOMParser({
   errorHandler: {
@@ -565,7 +565,7 @@ function bytesContain(data, needle) {
 }
 
 /**
- * 逐值枚举部件（redline values() 适配）：文本/注释/处理指令/属性。属性 `exact`=typed
+ * 逐值枚举部件（ooxml-redline values() 适配）：文本/注释/处理指令/属性。属性 `exact`=typed
  * 数字串只做整值相等判定；`set` 缺省=结构性不可改写（关系 Id/Type/非外部 Target、
  * Content_Types、typed 数值）或修订内文本（残修订不可静默改写，留作复扫残留）。
  */
@@ -619,7 +619,7 @@ function holdsValue(value, needle) {
   return undefined
 }
 
-// ---- 段落文本/拆 run（redline leafText/splitRunHits 适配 + 真删除重写） ---------------
+// ---- 段落文本/拆 run（ooxml-redline leafText/splitRunHits 适配 + 真删除重写） ---------------
 
 function paragraphEntries(paragraph) {
   const entries = []
@@ -900,7 +900,7 @@ export function redactValues(bytes, values, opts = {}) {
 }
 
 /**
- * scrubDocxPackage（redline redactions.ts:239 起整函数复制后适配）：清除 DOCX 包每个
+ * scrubDocxPackage（ooxml-redline redactions.ts:239 起整函数复制后适配）：清除 DOCX 包每个
  * 可读值里的 needle 并报移除位置计数；不可改写值（结构性关系属性/修订文本等）留着
  * 交 collectPartResiduals 报残留阻断。百分号编码 URL 副本改写为百分号编码 label。
  */

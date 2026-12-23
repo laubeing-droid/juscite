@@ -1,7 +1,7 @@
 /**
  * 来源登记（P01-W12；细目见 plugins/dsh-engine/PROVENANCE.md，许可见本目录
- * LICENSE.txt = review-anchor 仓库根 AGPL-3.0 全文原样复制，原目录无 LICENSE/NOTICE）：
- * 来源仓库 review-anchor @ c49b6d09c28b374b915fd0753b74d3d6b6b69caf（AGPL-3.0）；
+ * LICENSE.txt = reviewAnchor 仓库根 AGPL-3.0 全文原样复制，原目录无 LICENSE/NOTICE）：
+ * 来源仓库 reviewAnchor @ c49b6d09c28b374b915fd0753b74d3d6b6b69caf（AGPL-3.0）；
  * 原文件 backend/src/lib/convert.ts。本文件改动 = 仅取原 23–45 行
  * normalizeDocxZipPaths 转写为 ESM 导出（JSZip 逻辑原样保留，剥 TypeScript
  * 标注）；不复制原文件的 SaaS 存储键（convertedPdfKey/storageKey）与

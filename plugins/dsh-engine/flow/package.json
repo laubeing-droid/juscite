@@ -15,7 +15,7 @@
     "quote-back.mjs",
     "handoff.js",
     "handoff.py",
-    "upstream/cfl/",
+    "upstream/workflow-gates/",
     "citation-recorder.js",
     "citation-verify.mjs",
     "upstream/mike/**",

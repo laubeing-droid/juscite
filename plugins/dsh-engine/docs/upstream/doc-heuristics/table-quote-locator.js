@@ -1,7 +1,7 @@
 /**
  * 表格交错引文定位（纯函数 DP 闭包，无 IO、无 Word writer 依赖）。
  *
- * 来源：juscite-doc-heuristics-261205-v0.3.24（无许可文件，未授予复制权；业主自有授权范围内取
+ * 来源：juscite-文书规则-261205-v0.3.24（无许可文件，未授予复制权；业主自有授权范围内取
  * 用）。原文件：`source/out/main/index.js`（打包后 bundle）内 `reviewWordTableRows` /
  * `interleaves` / `locateInterleavedReviewTableRow` / `compactReviewQuote` /
  * `wordComparable` 闭包段（约 33491–33608 行）。

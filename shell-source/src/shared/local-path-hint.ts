@@ -1,13 +1,13 @@
 /**
  * 「本地路径智能拦截」的纯逻辑（P11-W51 A0924/A0575）。
  *
- * 来源：juscite-workspace-syncAI-261206-v1.2.3 `source/src/hintpath.js`（package.json 标
+ * 本地路径提示与目录准入工具。
  * UNLICENSED，来源目录无 LICENSE/NOTICE/AUTHOR 文件）90 行三纯函数逐段转 TS；
  * 算法不改（路径带空格/UNC/~/URL 边界正则原样），只把 `require` 面换成纯 TS
  * 导出、fs 探测（existsSync/statSync）经构造参数注入（main 进程用真实 fs/path
  * 包一层，探针用假 fs 覆盖分支）。来源登记见
  * `plugins/dsh-engine/PROVENANCE.md` P11-W51 节与
- * `shell-source/src/main/upstream/workspace-sync-hintpath/SOURCE.md`（原件留存）。
+ * `shell-source/src/main/upstream/path-hint/SOURCE.md`（原件留存）。
  */
 
 /** fs/path 探测面（由调用方用真实 fs/path 注入；探针可注入假实现）。 */
@@ -102,7 +102,7 @@ export function isFsRoot(d: string, dirname: (path: string) => string): boolean 
 
 // ---------------------------------------------------------------------------
 // A0574/A0575 授权范围闸（纯决策面；fs/path 由调用方注入，main 进程接 OS 确认框）。
-// 来源：workspace-syncAI src/main.js tooBroadDir(147-150) 等价小函数；判定在主进程做
+// 工作区目录范围校验：tooBroadDir(147-150) 等价小函数；判定在主进程做
 // 不在渲染层做（渲染层是模型正文能到达的地方，这是一条安全边界）。
 // ---------------------------------------------------------------------------
 

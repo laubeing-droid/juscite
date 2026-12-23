@@ -11,7 +11,7 @@ import {
   docxTableRowDeletionTargets, authorDocxTableRowDeletionReview, resolveDocxTableRowDeletionReview,
   inspectExactParagraphSpacing, authorExactParagraphSpacingReview, resolveExactParagraphSpacingReview,
   validateDocxRowReviewReason,
-} from './upstream/redline/structural-leaf.mjs'
+} from './upstream/ooxml-redline/structural-leaf.mjs'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 

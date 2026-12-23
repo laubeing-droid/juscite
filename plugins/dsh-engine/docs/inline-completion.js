@@ -5,7 +5,7 @@
 // 中旧建议不覆盖（同 scope 后发请求使旧在途/迟到结果标 stale 且不返回文本）；关闭开关
 // 零请求（enabled:false 在发任何 Pi 请求前返回）；未复制的原后端直连 HTTP/密钥/调试正文
 // 落盘逻辑不在本文件。
-import { createPiTurnClient } from "./upstream/redline/redline/workflows/lean/session-port.js"
+import { createPiTurnClient } from "./upstream/ooxml-redline/core/workflows/lean/session-port.js"
 import {
   INLINE_COMPLETION_TIMEOUT_MS, buildWriteInlineCompletionChatMessages, buildWriteInlineCompletionPrompt,
   parseWriteInlineAction, resolveMode,

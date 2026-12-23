@@ -2428,10 +2428,10 @@ var init_edit_cards_section = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js
 var toKebabCase, toCamelCase, toPascalCase, mergeClasses, hasA11yProp;
 var init_utils = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/shared/src/utils.js"() {
     init_define_import_meta_env();
     toKebabCase = (string3) => string3.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
     toCamelCase = (string3) => string3.replace(
@@ -2455,10 +2455,10 @@ var init_utils = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js
 var defaultAttributes;
 var init_defaultAttributes = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/defaultAttributes.js"() {
     init_define_import_meta_env();
     defaultAttributes = {
       xmlns: "http://www.w3.org/2000/svg",
@@ -2474,10 +2474,10 @@ var init_defaultAttributes = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js
 var import_react10, Icon;
 var init_Icon = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/Icon.js"() {
     init_define_import_meta_env();
     import_react10 = require("react");
     init_defaultAttributes();
@@ -2514,10 +2514,10 @@ var init_Icon = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js
 var import_react11, createLucideIcon;
 var init_createLucideIcon = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/createLucideIcon.js"() {
     init_define_import_meta_env();
     import_react11 = require("react");
     init_utils();
@@ -2541,10 +2541,10 @@ var init_createLucideIcon = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js
 var __iconNode, CircleAlert;
 var init_circle_alert = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/icons/circle-alert.js"() {
     init_define_import_meta_env();
     init_createLucideIcon();
     __iconNode = [
@@ -2556,10 +2556,10 @@ var init_circle_alert = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/icons/expand.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/icons/expand.js
 var __iconNode2, Expand;
 var init_expand = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/icons/expand.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/icons/expand.js"() {
     init_define_import_meta_env();
     init_createLucideIcon();
     __iconNode2 = [
@@ -2576,27 +2576,27 @@ var init_expand = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/lucide-react/dist/esm/lucide-react.js
+// absorb/shell-source/node_modules/lucide-react/dist/esm/lucide-react.js
 var init_lucide_react = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/lucide-react/dist/esm/lucide-react.js"() {
+  "absorb/shell-source/node_modules/lucide-react/dist/esm/lucide-react.js"() {
     init_define_import_meta_env();
     init_circle_alert();
     init_expand();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/devlop/lib/default.js
+// absorb/shell-source/node_modules/devlop/lib/default.js
 function ok() {
 }
 function unreachable() {
 }
 var init_default = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/devlop/lib/default.js"() {
+  "absorb/shell-source/node_modules/devlop/lib/default.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/comma-separated-tokens/index.js
+// absorb/shell-source/node_modules/comma-separated-tokens/index.js
 function stringify(values, options) {
   const settings = options || {};
   const input = values[values.length - 1] === "" ? [...values, ""] : values;
@@ -2605,12 +2605,12 @@ function stringify(values, options) {
   ).trim();
 }
 var init_comma_separated_tokens = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/comma-separated-tokens/index.js"() {
+  "absorb/shell-source/node_modules/comma-separated-tokens/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/estree-util-is-identifier-name/lib/index.js
+// absorb/shell-source/node_modules/estree-util-is-identifier-name/lib/index.js
 function name(name2, options) {
   const settings = options || emptyOptions;
   const re2 = settings.jsx ? nameReJsx : nameRe;
@@ -2618,7 +2618,7 @@ function name(name2, options) {
 }
 var nameRe, nameReJsx, emptyOptions;
 var init_lib = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/estree-util-is-identifier-name/lib/index.js"() {
+  "absorb/shell-source/node_modules/estree-util-is-identifier-name/lib/index.js"() {
     init_define_import_meta_env();
     nameRe = /^[$_\p{ID_Start}][$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;
     nameReJsx = /^[$_\p{ID_Start}][-$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;
@@ -2626,15 +2626,15 @@ var init_lib = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/estree-util-is-identifier-name/index.js
+// absorb/shell-source/node_modules/estree-util-is-identifier-name/index.js
 var init_estree_util_is_identifier_name = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/estree-util-is-identifier-name/index.js"() {
+  "absorb/shell-source/node_modules/estree-util-is-identifier-name/index.js"() {
     init_define_import_meta_env();
     init_lib();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/hast-util-whitespace/lib/index.js
+// absorb/shell-source/node_modules/hast-util-whitespace/lib/index.js
 function whitespace(thing) {
   return typeof thing === "object" ? thing.type === "text" ? empty(thing.value) : false : empty(thing);
 }
@@ -2643,24 +2643,24 @@ function empty(value) {
 }
 var re;
 var init_lib2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/hast-util-whitespace/lib/index.js"() {
+  "absorb/shell-source/node_modules/hast-util-whitespace/lib/index.js"() {
     init_define_import_meta_env();
     re = /[ \t\n\f\r]/g;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/hast-util-whitespace/index.js
+// absorb/shell-source/node_modules/hast-util-whitespace/index.js
 var init_hast_util_whitespace = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/hast-util-whitespace/index.js"() {
+  "absorb/shell-source/node_modules/hast-util-whitespace/index.js"() {
     init_define_import_meta_env();
     init_lib2();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/schema.js
+// absorb/shell-source/node_modules/property-information/lib/util/schema.js
 var Schema;
 var init_schema = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/schema.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/schema.js"() {
     init_define_import_meta_env();
     Schema = class {
       /**
@@ -2687,7 +2687,7 @@ var init_schema = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/merge.js
+// absorb/shell-source/node_modules/property-information/lib/util/merge.js
 function merge(definitions, space2) {
   const property = {};
   const normal = {};
@@ -2698,26 +2698,26 @@ function merge(definitions, space2) {
   return new Schema(property, normal, space2);
 }
 var init_merge = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/merge.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/merge.js"() {
     init_define_import_meta_env();
     init_schema();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/normalize.js
+// absorb/shell-source/node_modules/property-information/lib/normalize.js
 function normalize(value) {
   return value.toLowerCase();
 }
 var init_normalize = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/normalize.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/normalize.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/info.js
+// absorb/shell-source/node_modules/property-information/lib/util/info.js
 var Info;
 var init_info = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/info.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/info.js"() {
     init_define_import_meta_env();
     Info = class {
       /**
@@ -2748,7 +2748,7 @@ var init_info = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/types.js
+// absorb/shell-source/node_modules/property-information/lib/util/types.js
 var types_exports = {};
 __export(types_exports, {
   boolean: () => boolean,
@@ -2764,7 +2764,7 @@ function increment() {
 }
 var powers, boolean, booleanish, overloadedBoolean, number, spaceSeparated, commaSeparated, commaOrSpaceSeparated;
 var init_types = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/types.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/types.js"() {
     init_define_import_meta_env();
     powers = 0;
     boolean = increment();
@@ -2777,7 +2777,7 @@ var init_types = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/defined-info.js
+// absorb/shell-source/node_modules/property-information/lib/util/defined-info.js
 function mark(values, key, value) {
   if (value) {
     values[key] = value;
@@ -2785,7 +2785,7 @@ function mark(values, key, value) {
 }
 var checks, DefinedInfo;
 var init_defined_info = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/defined-info.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/defined-info.js"() {
     init_define_import_meta_env();
     init_info();
     init_types();
@@ -2821,7 +2821,7 @@ var init_defined_info = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/create.js
+// absorb/shell-source/node_modules/property-information/lib/util/create.js
 function create2(definition3) {
   const properties = {};
   const normals = {};
@@ -2842,7 +2842,7 @@ function create2(definition3) {
   return new Schema(properties, normals, definition3.space);
 }
 var init_create = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/create.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/create.js"() {
     init_define_import_meta_env();
     init_normalize();
     init_defined_info();
@@ -2850,10 +2850,10 @@ var init_create = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/aria.js
+// absorb/shell-source/node_modules/property-information/lib/aria.js
 var aria;
 var init_aria = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/aria.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/aria.js"() {
     init_define_import_meta_env();
     init_create();
     init_types();
@@ -2916,31 +2916,31 @@ var init_aria = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js
+// absorb/shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js
 function caseSensitiveTransform(attributes, attribute) {
   return attribute in attributes ? attributes[attribute] : attribute;
 }
 var init_case_sensitive_transform = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/case-sensitive-transform.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js
+// absorb/shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js
 function caseInsensitiveTransform(attributes, property) {
   return caseSensitiveTransform(attributes, property.toLowerCase());
 }
 var init_case_insensitive_transform = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/util/case-insensitive-transform.js"() {
     init_define_import_meta_env();
     init_case_sensitive_transform();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/html.js
+// absorb/shell-source/node_modules/property-information/lib/html.js
 var html2;
 var init_html = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/html.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/html.js"() {
     init_define_import_meta_env();
     init_case_insensitive_transform();
     init_create();
@@ -3320,10 +3320,10 @@ var init_html = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/svg.js
+// absorb/shell-source/node_modules/property-information/lib/svg.js
 var svg2;
 var init_svg = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/svg.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/svg.js"() {
     init_define_import_meta_env();
     init_case_sensitive_transform();
     init_create();
@@ -3893,10 +3893,10 @@ var init_svg = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/xlink.js
+// absorb/shell-source/node_modules/property-information/lib/xlink.js
 var xlink;
 var init_xlink = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/xlink.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/xlink.js"() {
     init_define_import_meta_env();
     init_create();
     xlink = create2({
@@ -3917,10 +3917,10 @@ var init_xlink = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/xmlns.js
+// absorb/shell-source/node_modules/property-information/lib/xmlns.js
 var xmlns;
 var init_xmlns = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/xmlns.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/xmlns.js"() {
     init_define_import_meta_env();
     init_create();
     init_case_insensitive_transform();
@@ -3933,10 +3933,10 @@ var init_xmlns = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/xml.js
+// absorb/shell-source/node_modules/property-information/lib/xml.js
 var xml2;
 var init_xml = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/xml.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/xml.js"() {
     init_define_import_meta_env();
     init_create();
     xml2 = create2({
@@ -3949,10 +3949,10 @@ var init_xml = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/hast-to-react.js
+// absorb/shell-source/node_modules/property-information/lib/hast-to-react.js
 var hastToReact;
 var init_hast_to_react = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/hast-to-react.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/hast-to-react.js"() {
     init_define_import_meta_env();
     hastToReact = {
       classId: "classID",
@@ -3976,7 +3976,7 @@ var init_hast_to_react = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/lib/find.js
+// absorb/shell-source/node_modules/property-information/lib/find.js
 function find(schema, value) {
   const normal = normalize(value);
   let property = value;
@@ -4010,7 +4010,7 @@ function camelcase($0) {
 }
 var cap, dash, valid;
 var init_find = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/lib/find.js"() {
+  "absorb/shell-source/node_modules/property-information/lib/find.js"() {
     init_define_import_meta_env();
     init_defined_info();
     init_info();
@@ -4021,10 +4021,10 @@ var init_find = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/property-information/index.js
+// absorb/shell-source/node_modules/property-information/index.js
 var html3, svg3;
 var init_property_information = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/property-information/index.js"() {
+  "absorb/shell-source/node_modules/property-information/index.js"() {
     init_define_import_meta_env();
     init_merge();
     init_aria();
@@ -4040,17 +4040,17 @@ var init_property_information = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/space-separated-tokens/index.js
+// absorb/shell-source/node_modules/space-separated-tokens/index.js
 function stringify2(values) {
   return values.join(" ").trim();
 }
 var init_space_separated_tokens = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/space-separated-tokens/index.js"() {
+  "absorb/shell-source/node_modules/space-separated-tokens/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/inline-style-parser/esm/index.mjs
+// absorb/shell-source/node_modules/inline-style-parser/esm/index.mjs
 function index(style, options) {
   if (typeof style !== "string") {
     throw new TypeError("First argument must be a string");
@@ -4162,7 +4162,7 @@ function index(style, options) {
 }
 var COMMENT_REGEX, NEWLINE_REGEX, WHITESPACE_REGEX, PROPERTY_REGEX, COLON_REGEX, VALUE_REGEX, SEMICOLON_REGEX, NEWLINE, FORWARD_SLASH, ASTERISK, EMPTY_STRING, TYPE_COMMENT, TYPE_DECLARATION;
 var init_esm = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/inline-style-parser/esm/index.mjs"() {
+  "absorb/shell-source/node_modules/inline-style-parser/esm/index.mjs"() {
     init_define_import_meta_env();
     COMMENT_REGEX = /\/\*(?:[^*]|\*(?!\/))*\*\//g;
     NEWLINE_REGEX = /\n/g;
@@ -4180,7 +4180,7 @@ var init_esm = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/style-to-object/esm/index.mjs
+// absorb/shell-source/node_modules/style-to-object/esm/index.mjs
 function StyleToObject(style, iterator) {
   let styleObject = null;
   if (!style || typeof style !== "string") return styleObject;
@@ -4198,13 +4198,13 @@ function StyleToObject(style, iterator) {
   return styleObject;
 }
 var init_esm2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/style-to-object/esm/index.mjs"() {
+  "absorb/shell-source/node_modules/style-to-object/esm/index.mjs"() {
     init_define_import_meta_env();
     init_esm();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-position/lib/index.js
+// absorb/shell-source/node_modules/unist-util-position/lib/index.js
 function point(type) {
   return point4;
   function point4(node2) {
@@ -4227,22 +4227,22 @@ function position(node2) {
 }
 var pointEnd, pointStart;
 var init_lib3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-position/lib/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-position/lib/index.js"() {
     init_define_import_meta_env();
     pointEnd = point("end");
     pointStart = point("start");
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-position/index.js
+// absorb/shell-source/node_modules/unist-util-position/index.js
 var init_unist_util_position = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-position/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-position/index.js"() {
     init_define_import_meta_env();
     init_lib3();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-stringify-position/lib/index.js
+// absorb/shell-source/node_modules/unist-util-stringify-position/lib/index.js
 function stringifyPosition(value) {
   if (!value || typeof value !== "object") {
     return "";
@@ -4268,23 +4268,23 @@ function index2(value) {
   return value && typeof value === "number" ? value : 1;
 }
 var init_lib4 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-stringify-position/lib/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-stringify-position/lib/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-stringify-position/index.js
+// absorb/shell-source/node_modules/unist-util-stringify-position/index.js
 var init_unist_util_stringify_position = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-stringify-position/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-stringify-position/index.js"() {
     init_define_import_meta_env();
     init_lib4();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile-message/lib/index.js
+// absorb/shell-source/node_modules/vfile-message/lib/index.js
 var VFileMessage;
 var init_lib5 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile-message/lib/index.js"() {
+  "absorb/shell-source/node_modules/vfile-message/lib/index.js"() {
     init_define_import_meta_env();
     init_unist_util_stringify_position();
     VFileMessage = class extends Error {
@@ -4451,15 +4451,15 @@ var init_lib5 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile-message/index.js
+// absorb/shell-source/node_modules/vfile-message/index.js
 var init_vfile_message = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile-message/index.js"() {
+  "absorb/shell-source/node_modules/vfile-message/index.js"() {
     init_define_import_meta_env();
     init_lib5();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js
+// absorb/shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js
 function toJsxRuntime(tree, options) {
   if (!options || options.Fragment === void 0) {
     throw new TypeError("Expected `Fragment` in options");
@@ -4848,7 +4848,7 @@ function toCamel(_, $1) {
 }
 var own, emptyMap, cap2, dashLetter, tableElements, tableCellElement, docs;
 var init_lib6 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js"() {
+  "absorb/shell-source/node_modules/hast-util-to-jsx-runtime/lib/index.js"() {
     init_define_import_meta_env();
     init_comma_separated_tokens();
     init_default();
@@ -4869,18 +4869,18 @@ var init_lib6 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/hast-util-to-jsx-runtime/index.js
+// absorb/shell-source/node_modules/hast-util-to-jsx-runtime/index.js
 var init_hast_util_to_jsx_runtime = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/hast-util-to-jsx-runtime/index.js"() {
+  "absorb/shell-source/node_modules/hast-util-to-jsx-runtime/index.js"() {
     init_define_import_meta_env();
     init_lib6();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/html-url-attributes/lib/index.js
+// absorb/shell-source/node_modules/html-url-attributes/lib/index.js
 var urlAttributes;
 var init_lib7 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/html-url-attributes/lib/index.js"() {
+  "absorb/shell-source/node_modules/html-url-attributes/lib/index.js"() {
     init_define_import_meta_env();
     urlAttributes = {
       action: ["form"],
@@ -4908,15 +4908,15 @@ var init_lib7 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/html-url-attributes/index.js
+// absorb/shell-source/node_modules/html-url-attributes/index.js
 var init_html_url_attributes = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/html-url-attributes/index.js"() {
+  "absorb/shell-source/node_modules/html-url-attributes/index.js"() {
     init_define_import_meta_env();
     init_lib7();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-string/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-to-string/lib/index.js
 function toString(value, options) {
   const settings = options || emptyOptions2;
   const includeImageAlt = typeof settings.includeImageAlt === "boolean" ? settings.includeImageAlt : true;
@@ -4953,21 +4953,21 @@ function node(value) {
 }
 var emptyOptions2;
 var init_lib8 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-string/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-string/lib/index.js"() {
     init_define_import_meta_env();
     emptyOptions2 = {};
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-string/index.js
+// absorb/shell-source/node_modules/mdast-util-to-string/index.js
 var init_mdast_util_to_string = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-string/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-string/index.js"() {
     init_define_import_meta_env();
     init_lib8();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/decode-named-character-reference/index.dom.js
+// absorb/shell-source/node_modules/decode-named-character-reference/index.dom.js
 function decodeNamedCharacterReference(value) {
   const characterReference2 = "&" + value + ";";
   element2.innerHTML = characterReference2;
@@ -4979,13 +4979,13 @@ function decodeNamedCharacterReference(value) {
 }
 var element2;
 var init_index_dom = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/decode-named-character-reference/index.dom.js"() {
+  "absorb/shell-source/node_modules/decode-named-character-reference/index.dom.js"() {
     init_define_import_meta_env();
     element2 = document.createElement("i");
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-chunked/index.js
+// absorb/shell-source/node_modules/micromark-util-chunked/index.js
 function splice(list4, start2, remove, items) {
   const end = list4.length;
   let chunkStart = 0;
@@ -5019,12 +5019,12 @@ function push(list4, items) {
   return items;
 }
 var init_micromark_util_chunked = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-chunked/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-chunked/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-combine-extensions/index.js
+// absorb/shell-source/node_modules/micromark-util-combine-extensions/index.js
 function combineExtensions(extensions) {
   const all2 = {};
   let index3 = -1;
@@ -5064,14 +5064,14 @@ function constructs(existing, list4) {
 }
 var hasOwnProperty;
 var init_micromark_util_combine_extensions = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-combine-extensions/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-combine-extensions/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_chunked();
     hasOwnProperty = {}.hasOwnProperty;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js
+// absorb/shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js
 function decodeNumericCharacterReference(value, base) {
   const code4 = Number.parseInt(value, base);
   if (
@@ -5089,22 +5089,22 @@ function decodeNumericCharacterReference(value, base) {
   return String.fromCodePoint(code4);
 }
 var init_micromark_util_decode_numeric_character_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-decode-numeric-character-reference/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-normalize-identifier/index.js
+// absorb/shell-source/node_modules/micromark-util-normalize-identifier/index.js
 function normalizeIdentifier(value) {
   return value.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "").toLowerCase().toUpperCase();
 }
 var init_micromark_util_normalize_identifier = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-normalize-identifier/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-normalize-identifier/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-character/index.js
+// absorb/shell-source/node_modules/micromark-util-character/index.js
 function asciiControl(code4) {
   return (
     // Special whitespace codes (which have negative values), C0 and Control
@@ -5129,7 +5129,7 @@ function regexCheck(regex) {
 }
 var asciiAlpha, asciiAlphanumeric, asciiAtext, asciiDigit, asciiHexDigit, asciiPunctuation, unicodePunctuation, unicodeWhitespace;
 var init_micromark_util_character = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-character/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-character/index.js"() {
     init_define_import_meta_env();
     asciiAlpha = regexCheck(/[A-Za-z]/);
     asciiAlphanumeric = regexCheck(/[\dA-Za-z]/);
@@ -5142,7 +5142,7 @@ var init_micromark_util_character = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-sanitize-uri/index.js
+// absorb/shell-source/node_modules/micromark-util-sanitize-uri/index.js
 function normalizeUri(value) {
   const result = [];
   let index3 = -1;
@@ -5181,13 +5181,13 @@ function normalizeUri(value) {
   return result.join("") + value.slice(start2);
 }
 var init_micromark_util_sanitize_uri = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-sanitize-uri/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-sanitize-uri/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-factory-space/index.js
+// absorb/shell-source/node_modules/micromark-factory-space/index.js
 function factorySpace(effects, ok3, type, max) {
   const limit = max ? max - 1 : Infinity;
   let size = 0;
@@ -5232,13 +5232,13 @@ function factorySpaceMinMax(effects, ok3, nok, type, min, max) {
   }
 }
 var init_micromark_factory_space = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-factory-space/index.js"() {
+  "absorb/shell-source/node_modules/micromark-factory-space/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/initialize/content.js
+// absorb/shell-source/node_modules/micromark/lib/initialize/content.js
 function initializeContent(effects) {
   const contentStart = effects.attempt(this.parser.constructs.contentInitial, afterContentStartConstruct, paragraphInitial);
   let previous3;
@@ -5286,7 +5286,7 @@ function initializeContent(effects) {
 }
 var content;
 var init_content = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/initialize/content.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/initialize/content.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -5296,7 +5296,7 @@ var init_content = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-edit-map/index.js
+// absorb/shell-source/node_modules/micromark-util-edit-map/index.js
 function addImplementation(editMap, at, remove, add, before) {
   if (remove === 0 && add.length === 0) {
     return;
@@ -5318,7 +5318,7 @@ function addImplementation(editMap, at, remove, add, before) {
 }
 var EditMap;
 var init_micromark_util_edit_map = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-edit-map/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-edit-map/index.js"() {
     init_define_import_meta_env();
     EditMap = class {
       /**
@@ -5400,7 +5400,7 @@ var init_micromark_util_edit_map = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/initialize/document.js
+// absorb/shell-source/node_modules/micromark/lib/initialize/document.js
 function initializeDocument(effects) {
   const self2 = this;
   const stack = [];
@@ -5589,7 +5589,7 @@ function tokenizeContainer(effects, ok3, nok) {
 }
 var document2, containerConstruct;
 var init_document = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/initialize/document.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/initialize/document.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -5603,7 +5603,7 @@ var init_document = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-classify-character/index.js
+// absorb/shell-source/node_modules/micromark-util-classify-character/index.js
 function classifyCharacter(code4) {
   if (code4 === null || markdownLineEndingOrSpace(code4) || unicodeWhitespace(code4)) {
     return 1;
@@ -5613,13 +5613,13 @@ function classifyCharacter(code4) {
   }
 }
 var init_micromark_util_classify_character = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-classify-character/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-classify-character/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-resolve-all/index.js
+// absorb/shell-source/node_modules/micromark-util-resolve-all/index.js
 function resolveAll(constructs2, events2, context) {
   const called = [];
   let index3 = -1;
@@ -5633,12 +5633,12 @@ function resolveAll(constructs2, events2, context) {
   return events2;
 }
 var init_micromark_util_resolve_all = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-resolve-all/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-resolve-all/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/attention.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/attention.js
 function resolveAllAttention(events2, context) {
   let index3 = -1;
   let nextEvents;
@@ -5757,7 +5757,7 @@ function movePoint(point4, offset) {
 }
 var attention;
 var init_attention = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/attention.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/attention.js"() {
     init_define_import_meta_env();
     init_micromark_util_chunked();
     init_micromark_util_classify_character();
@@ -5770,7 +5770,7 @@ var init_attention = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/autolink.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/autolink.js
 function tokenizeAutolink(effects, ok3, nok) {
   let size = 0;
   return start2;
@@ -5868,7 +5868,7 @@ function tokenizeAutolink(effects, ok3, nok) {
 }
 var autolink;
 var init_autolink = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/autolink.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/autolink.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     autolink = {
@@ -5878,7 +5878,7 @@ var init_autolink = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js
 function tokenizeBlankLine(effects, ok3, nok) {
   return start2;
   function start2(code4) {
@@ -5890,7 +5890,7 @@ function tokenizeBlankLine(effects, ok3, nok) {
 }
 var blankLine;
 var init_blank_line = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/blank-line.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -5901,7 +5901,7 @@ var init_blank_line = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js
 function tokenizeBlockQuoteStart(effects, ok3, nok) {
   const self2 = this;
   return start2;
@@ -5952,7 +5952,7 @@ function exit(effects) {
 }
 var blockQuote;
 var init_block_quote = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/block-quote.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -5967,7 +5967,7 @@ var init_block_quote = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js
 function tokenizeCharacterEscape(effects, ok3, nok) {
   return start2;
   function start2(code4) {
@@ -5990,7 +5990,7 @@ function tokenizeCharacterEscape(effects, ok3, nok) {
 }
 var characterEscape;
 var init_character_escape = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-escape.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     characterEscape = {
@@ -6000,7 +6000,7 @@ var init_character_escape = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js
 function tokenizeCharacterReference(effects, ok3, nok) {
   const self2 = this;
   let size = 0;
@@ -6062,7 +6062,7 @@ function tokenizeCharacterReference(effects, ok3, nok) {
 }
 var characterReference;
 var init_character_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/character-reference.js"() {
     init_define_import_meta_env();
     init_index_dom();
     init_micromark_util_character();
@@ -6073,7 +6073,7 @@ var init_character_reference = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js
 function tokenizeNonLazyContinuation(effects, ok3, nok) {
   const self2 = this;
   return start2;
@@ -6092,7 +6092,7 @@ function tokenizeNonLazyContinuation(effects, ok3, nok) {
 }
 var nonLazyContinuation;
 var init_partial_non_lazy_continuation = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/partial-non-lazy-continuation.js"() {
     init_define_import_meta_env();
     nonLazyContinuation = {
       partial: true,
@@ -6101,7 +6101,7 @@ var init_partial_non_lazy_continuation = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js
 function tokenizeCodeFenced(effects, ok3, nok) {
   const self2 = this;
   const closeStart = {
@@ -6260,7 +6260,7 @@ function tokenizeCodeFenced(effects, ok3, nok) {
 }
 var codeFenced;
 var init_code_fenced = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-fenced.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -6273,7 +6273,7 @@ var init_code_fenced = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js
 function tokenizeCodeIndented(effects, ok3, nok) {
   return start2;
   function start2(code4) {
@@ -6324,7 +6324,7 @@ function tokenizeFurtherStart(effects, ok3, nok) {
 }
 var codeIndented, furtherStart;
 var init_code_indented = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-indented.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -6339,7 +6339,7 @@ var init_code_indented = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-text.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-text.js
 function resolveCodeText(events2) {
   let tailExitIndex = events2.length - 4;
   let headEnterIndex = 3;
@@ -6449,7 +6449,7 @@ function tokenizeCodeText(effects, ok3, nok) {
 }
 var codeText;
 var init_code_text = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-text.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/code-text.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     codeText = {
@@ -6461,7 +6461,7 @@ var init_code_text = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js
+// absorb/shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js
 function chunkedPush(list4, right) {
   let chunkStart = 0;
   if (right.length < 1e4) {
@@ -6475,7 +6475,7 @@ function chunkedPush(list4, right) {
 }
 var SpliceBuffer;
 var init_splice_buffer = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js"() {
+  "absorb/shell-source/node_modules/micromark-util-subtokenize/lib/splice-buffer.js"() {
     init_define_import_meta_env();
     SpliceBuffer = class {
       /**
@@ -6660,7 +6660,7 @@ var init_splice_buffer = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-subtokenize/index.js
+// absorb/shell-source/node_modules/micromark-util-subtokenize/index.js
 function subtokenize(eventsArray) {
   const jumps = {};
   let index3 = -1;
@@ -6813,14 +6813,14 @@ function subcontent(events2, eventIndex) {
   return gaps;
 }
 var init_micromark_util_subtokenize = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-subtokenize/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-subtokenize/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_chunked();
     init_splice_buffer();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/content.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/content.js
 function resolveContent(events2) {
   subtokenize(events2);
   return events2;
@@ -6884,7 +6884,7 @@ function tokenizeContinuation(effects, ok3, nok) {
 }
 var content2, continuationConstruct;
 var init_content2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/content.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/content.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -6900,7 +6900,7 @@ var init_content2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-factory-destination/index.js
+// absorb/shell-source/node_modules/micromark-factory-destination/index.js
 function factoryDestination(effects, ok3, nok, type, literalType, literalMarkerType, rawType, stringType, max) {
   const limit = max || Number.POSITIVE_INFINITY;
   let balance = 0;
@@ -6992,13 +6992,13 @@ function factoryDestination(effects, ok3, nok, type, literalType, literalMarkerT
   }
 }
 var init_micromark_factory_destination = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-factory-destination/index.js"() {
+  "absorb/shell-source/node_modules/micromark-factory-destination/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-factory-label/index.js
+// absorb/shell-source/node_modules/micromark-factory-label/index.js
 function factoryLabel(effects, ok3, nok, type, markerType, stringType) {
   const self2 = this;
   let size = 0;
@@ -7059,13 +7059,13 @@ function factoryLabel(effects, ok3, nok, type, markerType, stringType) {
   }
 }
 var init_micromark_factory_label = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-factory-label/index.js"() {
+  "absorb/shell-source/node_modules/micromark-factory-label/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-factory-title/index.js
+// absorb/shell-source/node_modules/micromark-factory-title/index.js
 function factoryTitle(effects, ok3, nok, type, markerType, stringType) {
   let marker;
   return start2;
@@ -7127,14 +7127,14 @@ function factoryTitle(effects, ok3, nok, type, markerType, stringType) {
   }
 }
 var init_micromark_factory_title = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-factory-title/index.js"() {
+  "absorb/shell-source/node_modules/micromark-factory-title/index.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-factory-whitespace/index.js
+// absorb/shell-source/node_modules/micromark-factory-whitespace/index.js
 function factoryWhitespace(effects, ok3) {
   let seen;
   return start2;
@@ -7153,14 +7153,14 @@ function factoryWhitespace(effects, ok3) {
   }
 }
 var init_micromark_factory_whitespace = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-factory-whitespace/index.js"() {
+  "absorb/shell-source/node_modules/micromark-factory-whitespace/index.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/definition.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/definition.js
 function tokenizeDefinition(effects, ok3, nok) {
   const self2 = this;
   let identifier;
@@ -7239,7 +7239,7 @@ function tokenizeTitleBefore(effects, ok3, nok) {
 }
 var definition, titleBefore;
 var init_definition = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/definition.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/definition.js"() {
     init_define_import_meta_env();
     init_micromark_factory_destination();
     init_micromark_factory_label();
@@ -7259,7 +7259,7 @@ var init_definition = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js
 function tokenizeHardBreakEscape(effects, ok3, nok) {
   return start2;
   function start2(code4) {
@@ -7277,7 +7277,7 @@ function tokenizeHardBreakEscape(effects, ok3, nok) {
 }
 var hardBreakEscape;
 var init_hard_break_escape = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/hard-break-escape.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     hardBreakEscape = {
@@ -7287,7 +7287,7 @@ var init_hard_break_escape = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js
 function resolveHeadingAtx(events2, context) {
   let contentEnd = events2.length - 2;
   let contentStart = 3;
@@ -7372,7 +7372,7 @@ function tokenizeHeadingAtx(effects, ok3, nok) {
 }
 var headingAtx;
 var init_heading_atx = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/heading-atx.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -7385,10 +7385,10 @@ var init_heading_atx = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-html-tag-name/index.js
+// absorb/shell-source/node_modules/micromark-util-html-tag-name/index.js
 var htmlBlockNames, htmlRawNames;
 var init_micromark_util_html_tag_name = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-html-tag-name/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-html-tag-name/index.js"() {
     init_define_import_meta_env();
     htmlBlockNames = [
       "address",
@@ -7458,7 +7458,7 @@ var init_micromark_util_html_tag_name = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js
 function resolveToHtmlFlow(events2) {
   let index3 = events2.length;
   while (index3--) {
@@ -7808,7 +7808,7 @@ function tokenizeBlankLineBefore(effects, ok3, nok) {
 }
 var htmlFlow, blankLineBefore;
 var init_html_flow = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-flow.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     init_micromark_util_html_tag_name();
@@ -7827,7 +7827,7 @@ var init_html_flow = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-text.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-text.js
 function tokenizeHtmlText(effects, ok3, nok) {
   const self2 = this;
   let marker;
@@ -8130,7 +8130,7 @@ function tokenizeHtmlText(effects, ok3, nok) {
 }
 var htmlText;
 var init_html_text = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-text.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/html-text.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -8141,7 +8141,7 @@ var init_html_text = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-end.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-end.js
 function resolveAllLabelEnd(events2) {
   let index3 = -1;
   const newEvents = [];
@@ -8353,7 +8353,7 @@ function tokenizeReferenceCollapsed(effects, ok3, nok) {
 }
 var labelEnd, resourceConstruct, referenceFullConstruct, referenceCollapsedConstruct;
 var init_label_end = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-end.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-end.js"() {
     init_define_import_meta_env();
     init_micromark_factory_destination();
     init_micromark_factory_label();
@@ -8381,7 +8381,7 @@ var init_label_end = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js
 function tokenizeLabelStartImage(effects, ok3, nok) {
   const self2 = this;
   let labelImage;
@@ -8414,7 +8414,7 @@ function tokenizeLabelStartImage(effects, ok3, nok) {
 }
 var labelStartImage;
 var init_label_start_image = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-image.js"() {
     init_define_import_meta_env();
     init_label_end();
     labelStartImage = {
@@ -8425,7 +8425,7 @@ var init_label_start_image = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js
 function tokenizeLabelStartLink(effects, ok3, nok) {
   const self2 = this;
   let labelLink;
@@ -8449,7 +8449,7 @@ function tokenizeLabelStartLink(effects, ok3, nok) {
 }
 var labelStartLink;
 var init_label_start_link = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/label-start-link.js"() {
     init_define_import_meta_env();
     init_label_end();
     labelStartLink = {
@@ -8460,7 +8460,7 @@ var init_label_start_link = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js
 function tokenizeLineEnding(effects, ok3) {
   return start2;
   function start2(code4) {
@@ -8472,7 +8472,7 @@ function tokenizeLineEnding(effects, ok3) {
 }
 var lineEnding;
 var init_line_ending = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/line-ending.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     lineEnding = {
@@ -8482,7 +8482,7 @@ var init_line_ending = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js
 function tokenizeThematicBreak(effects, ok3, nok) {
   let size = 0;
   let marker;
@@ -8518,7 +8518,7 @@ function tokenizeThematicBreak(effects, ok3, nok) {
 }
 var thematicBreak;
 var init_thematic_break = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/thematic-break.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -8529,7 +8529,7 @@ var init_thematic_break = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/list.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/list.js
 function tokenizeListStart(effects, ok3, nok) {
   const self2 = this;
   const tail = self2.events[self2.events.length - 1];
@@ -8644,7 +8644,7 @@ function tokenizeListItemPrefixWhitespace(effects, ok3, nok) {
 }
 var list, listItemPrefixWhitespaceConstruct, indentConstruct;
 var init_list = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/list.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/list.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -8669,7 +8669,7 @@ var init_list = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js
 function resolveToSetextUnderline(events2, context) {
   const editMap = new EditMap();
   let index3 = events2.length;
@@ -8759,7 +8759,7 @@ function tokenizeSetextUnderline(effects, ok3, nok) {
 }
 var setextUnderline;
 var init_setext_underline = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/lib/setext-underline.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -8772,9 +8772,9 @@ var init_setext_underline = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-core-commonmark/index.js
+// absorb/shell-source/node_modules/micromark-core-commonmark/index.js
 var init_micromark_core_commonmark = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-core-commonmark/index.js"() {
+  "absorb/shell-source/node_modules/micromark-core-commonmark/index.js"() {
     init_define_import_meta_env();
     init_attention();
     init_autolink();
@@ -8801,7 +8801,7 @@ var init_micromark_core_commonmark = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/initialize/flow.js
+// absorb/shell-source/node_modules/micromark/lib/initialize/flow.js
 function initializeFlow(effects) {
   const self2 = this;
   const initial2 = effects.attempt(
@@ -8837,7 +8837,7 @@ function initializeFlow(effects) {
 }
 var flow;
 var init_flow = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/initialize/flow.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/initialize/flow.js"() {
     init_define_import_meta_env();
     init_micromark_core_commonmark();
     init_micromark_factory_space();
@@ -8847,7 +8847,7 @@ var init_flow = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/initialize/text.js
+// absorb/shell-source/node_modules/micromark/lib/initialize/text.js
 function initializeFactory(field3) {
   return {
     resolveAll: createResolver(field3 === "text" ? resolveAllLineSuffixes : void 0),
@@ -8985,7 +8985,7 @@ function resolveAllLineSuffixes(events2, context) {
 }
 var resolver, string, text4;
 var init_text = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/initialize/text.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/initialize/text.js"() {
     init_define_import_meta_env();
     init_micromark_util_edit_map();
     resolver = {
@@ -8996,7 +8996,7 @@ var init_text = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/constructs.js
+// absorb/shell-source/node_modules/micromark/lib/constructs.js
 var constructs_exports = {};
 __export(constructs_exports, {
   attentionMarkers: () => attentionMarkers,
@@ -9011,7 +9011,7 @@ __export(constructs_exports, {
 });
 var document3, contentInitial, flowInitial, flow2, string2, text5, insideSpan, attentionMarkers, disable;
 var init_constructs = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/constructs.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/constructs.js"() {
     init_define_import_meta_env();
     init_micromark_core_commonmark();
     init_text();
@@ -9079,7 +9079,7 @@ var init_constructs = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/create-tokenizer.js
+// absorb/shell-source/node_modules/micromark/lib/create-tokenizer.js
 function createTokenizer(parser, initialize, from) {
   let point4 = {
     _bufferIndex: -1,
@@ -9405,7 +9405,7 @@ function serializeChunks(chunks, expandTabs) {
   return result.join("");
 }
 var init_create_tokenizer = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/create-tokenizer.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/create-tokenizer.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     init_micromark_util_chunked();
@@ -9413,7 +9413,7 @@ var init_create_tokenizer = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/parse.js
+// absorb/shell-source/node_modules/micromark/lib/parse.js
 function parse(options) {
   const settings = options || {};
   const constructs2 = (
@@ -9439,7 +9439,7 @@ function parse(options) {
   }
 }
 var init_parse = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/parse.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/parse.js"() {
     init_define_import_meta_env();
     init_micromark_util_combine_extensions();
     init_content();
@@ -9451,20 +9451,20 @@ var init_parse = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/postprocess.js
+// absorb/shell-source/node_modules/micromark/lib/postprocess.js
 function postprocess(events2) {
   while (!subtokenize(events2)) {
   }
   return events2;
 }
 var init_postprocess = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/postprocess.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/postprocess.js"() {
     init_define_import_meta_env();
     init_micromark_util_subtokenize();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/lib/preprocess.js
+// absorb/shell-source/node_modules/micromark/lib/preprocess.js
 function preprocess() {
   let column = 1;
   let buffer = "";
@@ -9544,15 +9544,15 @@ function preprocess() {
 }
 var search;
 var init_preprocess = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/lib/preprocess.js"() {
+  "absorb/shell-source/node_modules/micromark/lib/preprocess.js"() {
     init_define_import_meta_env();
     search = /[\0\t\n\r]/g;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark/index.js
+// absorb/shell-source/node_modules/micromark/index.js
 var init_micromark = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark/index.js"() {
+  "absorb/shell-source/node_modules/micromark/index.js"() {
     init_define_import_meta_env();
     init_parse();
     init_postprocess();
@@ -9560,7 +9560,7 @@ var init_micromark = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-util-decode-string/index.js
+// absorb/shell-source/node_modules/micromark-util-decode-string/index.js
 function decodeString(value) {
   return value.replace(characterEscapeOrReference, decode);
 }
@@ -9578,7 +9578,7 @@ function decode($0, $1, $2) {
 }
 var characterEscapeOrReference;
 var init_micromark_util_decode_string = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-util-decode-string/index.js"() {
+  "absorb/shell-source/node_modules/micromark-util-decode-string/index.js"() {
     init_define_import_meta_env();
     init_index_dom();
     init_micromark_util_decode_numeric_character_reference();
@@ -9586,7 +9586,7 @@ var init_micromark_util_decode_string = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-from-markdown/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-from-markdown/lib/index.js
 function fromMarkdown(value, encoding, options) {
   if (encoding && typeof encoding === "object") {
     options = encoding;
@@ -10356,7 +10356,7 @@ function defaultOnError(left, right) {
 }
 var own2;
 var init_lib9 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-from-markdown/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-from-markdown/lib/index.js"() {
     init_define_import_meta_env();
     init_mdast_util_to_string();
     init_micromark();
@@ -10369,15 +10369,15 @@ var init_lib9 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-from-markdown/index.js
+// absorb/shell-source/node_modules/mdast-util-from-markdown/index.js
 var init_mdast_util_from_markdown = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-from-markdown/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-from-markdown/index.js"() {
     init_define_import_meta_env();
     init_lib9();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-parse/lib/index.js
+// absorb/shell-source/node_modules/remark-parse/lib/index.js
 function remarkParse(options) {
   const self2 = this;
   self2.parser = parser;
@@ -10394,21 +10394,21 @@ function remarkParse(options) {
   }
 }
 var init_lib10 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-parse/lib/index.js"() {
+  "absorb/shell-source/node_modules/remark-parse/lib/index.js"() {
     init_define_import_meta_env();
     init_mdast_util_from_markdown();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-parse/index.js
+// absorb/shell-source/node_modules/remark-parse/index.js
 var init_remark_parse = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-parse/index.js"() {
+  "absorb/shell-source/node_modules/remark-parse/index.js"() {
     init_define_import_meta_env();
     init_lib10();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js
 function blockquote(state2, node2) {
   const result = {
     type: "element",
@@ -10420,24 +10420,24 @@ function blockquote(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_blockquote = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/blockquote.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js
 function hardBreak(state2, node2) {
   const result = { type: "element", tagName: "br", properties: {}, children: [] };
   state2.patch(node2, result);
   return [state2.applyData(node2, result), { type: "text", value: "\n" }];
 }
 var init_break = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/break.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js
 function code(state2, node2) {
   const value = node2.value ? node2.value + "\n" : "";
   const properties = {};
@@ -10461,12 +10461,12 @@ function code(state2, node2) {
   return result;
 }
 var init_code = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/code.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js
 function strikethrough(state2, node2) {
   const result = {
     type: "element",
@@ -10478,12 +10478,12 @@ function strikethrough(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_delete = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/delete.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js
 function emphasis(state2, node2) {
   const result = {
     type: "element",
@@ -10495,12 +10495,12 @@ function emphasis(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_emphasis = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/emphasis.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js
 function footnoteReference(state2, node2) {
   const clobberPrefix = typeof state2.options.clobberPrefix === "string" ? state2.options.clobberPrefix : "user-content-";
   const id = String(node2.identifier).toUpperCase();
@@ -10539,13 +10539,13 @@ function footnoteReference(state2, node2) {
   return state2.applyData(node2, sup);
 }
 var init_footnote_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js"() {
     init_define_import_meta_env();
     init_micromark_util_sanitize_uri();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js
 function heading(state2, node2) {
   const result = {
     type: "element",
@@ -10557,12 +10557,12 @@ function heading(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_heading = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/heading.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js
 function html4(state2, node2) {
   if (state2.options.allowDangerousHtml) {
     const result = { type: "raw", value: node2.value };
@@ -10572,12 +10572,12 @@ function html4(state2, node2) {
   return void 0;
 }
 var init_html2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/html.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/revert.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/revert.js
 function revert(state2, node2) {
   const subtype = node2.referenceType;
   let suffix = "]";
@@ -10605,12 +10605,12 @@ function revert(state2, node2) {
   return contents;
 }
 var init_revert = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/revert.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/revert.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js
 function imageReference(state2, node2) {
   const id = String(node2.identifier).toUpperCase();
   const definition3 = state2.definitionById.get(id);
@@ -10629,14 +10629,14 @@ function imageReference(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_image_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image-reference.js"() {
     init_define_import_meta_env();
     init_micromark_util_sanitize_uri();
     init_revert();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js
 function image(state2, node2) {
   const properties = { src: normalizeUri(node2.url) };
   if (node2.alt !== null && node2.alt !== void 0) {
@@ -10650,13 +10650,13 @@ function image(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_image = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/image.js"() {
     init_define_import_meta_env();
     init_micromark_util_sanitize_uri();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js
 function inlineCode(state2, node2) {
   const text9 = { type: "text", value: node2.value.replace(/\r?\n|\r/g, " ") };
   state2.patch(node2, text9);
@@ -10670,12 +10670,12 @@ function inlineCode(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_inline_code = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/inline-code.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js
 function linkReference(state2, node2) {
   const id = String(node2.identifier).toUpperCase();
   const definition3 = state2.definitionById.get(id);
@@ -10696,14 +10696,14 @@ function linkReference(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_link_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link-reference.js"() {
     init_define_import_meta_env();
     init_micromark_util_sanitize_uri();
     init_revert();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js
 function link(state2, node2) {
   const properties = { href: normalizeUri(node2.url) };
   if (node2.title !== null && node2.title !== void 0) {
@@ -10719,13 +10719,13 @@ function link(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_link = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/link.js"() {
     init_define_import_meta_env();
     init_micromark_util_sanitize_uri();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js
 function listItem(state2, node2, parent) {
   const results = state2.all(node2);
   const loose = parent ? listLoose(parent) : listItemLoose(node2);
@@ -10788,12 +10788,12 @@ function listItemLoose(node2) {
   return spread === null || spread === void 0 ? node2.children.length > 1 : spread;
 }
 var init_list_item = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list-item.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js
 function list2(state2, node2) {
   const properties = {};
   const results = state2.all(node2);
@@ -10818,12 +10818,12 @@ function list2(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_list2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/list.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js
 function paragraph(state2, node2) {
   const result = {
     type: "element",
@@ -10835,24 +10835,24 @@ function paragraph(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_paragraph = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/paragraph.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js
 function root2(state2, node2) {
   const result = { type: "root", children: state2.wrap(state2.all(node2)) };
   state2.patch(node2, result);
   return state2.applyData(node2, result);
 }
 var init_root = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/root.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js
 function strong(state2, node2) {
   const result = {
     type: "element",
@@ -10864,12 +10864,12 @@ function strong(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_strong = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/strong.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js
 function table(state2, node2) {
   const rows = state2.all(node2);
   const firstRow = rows.shift();
@@ -10906,13 +10906,13 @@ function table(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_table = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table.js"() {
     init_define_import_meta_env();
     init_unist_util_position();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js
 function tableRow(state2, node2, parent) {
   const siblings = parent ? parent.children : void 0;
   const rowIndex = siblings ? siblings.indexOf(node2) : 1;
@@ -10946,12 +10946,12 @@ function tableRow(state2, node2, parent) {
   return state2.applyData(node2, result);
 }
 var init_table_row = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-row.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js
 function tableCell(state2, node2) {
   const result = {
     type: "element",
@@ -10964,12 +10964,12 @@ function tableCell(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_table_cell = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/table-cell.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/trim-lines/index.js
+// absorb/shell-source/node_modules/trim-lines/index.js
 function trimLines(value) {
   const source = String(value);
   const search2 = /\r?\n|\r/g;
@@ -11008,27 +11008,27 @@ function trimLine(value, start2, end) {
 }
 var tab, space;
 var init_trim_lines = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/trim-lines/index.js"() {
+  "absorb/shell-source/node_modules/trim-lines/index.js"() {
     init_define_import_meta_env();
     tab = 9;
     space = 32;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js
 function text6(state2, node2) {
   const result = { type: "text", value: trimLines(String(node2.value)) };
   state2.patch(node2, result);
   return state2.applyData(node2, result);
 }
 var init_text2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/text.js"() {
     init_define_import_meta_env();
     init_trim_lines();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js
 function thematicBreak2(state2, node2) {
   const result = {
     type: "element",
@@ -11040,18 +11040,18 @@ function thematicBreak2(state2, node2) {
   return state2.applyData(node2, result);
 }
 var init_thematic_break2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js
 function ignore() {
   return void 0;
 }
 var handlers;
 var init_handlers = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/handlers/index.js"() {
     init_define_import_meta_env();
     init_blockquote();
     init_break();
@@ -11109,10 +11109,10 @@ var init_handlers = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@ungap/structured-clone/esm/types.js
+// absorb/shell-source/node_modules/@ungap/structured-clone/esm/types.js
 var VOID, PRIMITIVE, ARRAY, OBJECT, DATE, REGEXP, MAP, SET, ERROR, BIGINT;
 var init_types2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@ungap/structured-clone/esm/types.js"() {
+  "absorb/shell-source/node_modules/@ungap/structured-clone/esm/types.js"() {
     init_define_import_meta_env();
     VOID = -1;
     PRIMITIVE = 0;
@@ -11127,10 +11127,10 @@ var init_types2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js
+// absorb/shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js
 var defineProperty, env, guard, deserializer, deserialize;
 var init_deserialize = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js"() {
+  "absorb/shell-source/node_modules/@ungap/structured-clone/esm/deserialize.js"() {
     init_define_import_meta_env();
     init_types2();
     ({ defineProperty } = Object);
@@ -11226,10 +11226,10 @@ var init_deserialize = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@ungap/structured-clone/esm/serialize.js
+// absorb/shell-source/node_modules/@ungap/structured-clone/esm/serialize.js
 var EMPTY, toString2, keys, is, typeOf, shouldSkip, serializer, serialize;
 var init_serialize = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@ungap/structured-clone/esm/serialize.js"() {
+  "absorb/shell-source/node_modules/@ungap/structured-clone/esm/serialize.js"() {
     init_define_import_meta_env();
     init_types2();
     EMPTY = "";
@@ -11370,10 +11370,10 @@ var init_serialize = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/@ungap/structured-clone/esm/index.js
+// absorb/shell-source/node_modules/@ungap/structured-clone/esm/index.js
 var esm_default;
 var init_esm3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/@ungap/structured-clone/esm/index.js"() {
+  "absorb/shell-source/node_modules/@ungap/structured-clone/esm/index.js"() {
     init_define_import_meta_env();
     init_deserialize();
     init_serialize();
@@ -11384,7 +11384,7 @@ var init_esm3 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/footer.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/footer.js
 function defaultFootnoteBackContent(_, rereferenceIndex) {
   const result = [{ type: "text", value: "\u21A9" }];
   if (rereferenceIndex > 1) {
@@ -11504,14 +11504,14 @@ function footer(state2) {
   };
 }
 var init_footer = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/footer.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/footer.js"() {
     init_define_import_meta_env();
     init_esm3();
     init_micromark_util_sanitize_uri();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-is/lib/index.js
+// absorb/shell-source/node_modules/unist-util-is/lib/index.js
 function anyFactory(tests) {
   const checks2 = [];
   let index3 = -1;
@@ -11573,7 +11573,7 @@ function looksLikeANode(value) {
 }
 var convert2;
 var init_lib11 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-is/lib/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-is/lib/index.js"() {
     init_define_import_meta_env();
     convert2 = // Note: overloads in JSDoc can’t yet use different `@template`s.
     /**
@@ -11614,25 +11614,25 @@ var init_lib11 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-is/index.js
+// absorb/shell-source/node_modules/unist-util-is/index.js
 var init_unist_util_is = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-is/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-is/index.js"() {
     init_define_import_meta_env();
     init_lib11();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-visit-parents/lib/color.js
+// absorb/shell-source/node_modules/unist-util-visit-parents/lib/color.js
 function color(d) {
   return d;
 }
 var init_color = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-visit-parents/lib/color.js"() {
+  "absorb/shell-source/node_modules/unist-util-visit-parents/lib/color.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-visit-parents/lib/index.js
+// absorb/shell-source/node_modules/unist-util-visit-parents/lib/index.js
 function visitParents(tree, testOrEnterOrVisitors, enterOrVisitorsOrReverse, reverse) {
   if (!tree || typeof tree !== "object") {
     throw new Error("Unexpected value `" + tree + "` for `tree`, expected node");
@@ -11749,7 +11749,7 @@ function toResult(value) {
 }
 var empty2, CONTINUE, EXIT, SKIP;
 var init_lib12 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-visit-parents/lib/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-visit-parents/lib/index.js"() {
     init_define_import_meta_env();
     init_unist_util_is();
     init_color();
@@ -11760,15 +11760,15 @@ var init_lib12 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-visit-parents/index.js
+// absorb/shell-source/node_modules/unist-util-visit-parents/index.js
 var init_unist_util_visit_parents = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-visit-parents/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-visit-parents/index.js"() {
     init_define_import_meta_env();
     init_lib12();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-visit/lib/index.js
+// absorb/shell-source/node_modules/unist-util-visit/lib/index.js
 function visit(tree, testOrEnterOrVisitors, enterOrVisitorsOrReverse, maybeReverse) {
   let check2;
   let visitors;
@@ -11803,22 +11803,22 @@ function wrap(visitor) {
   }
 }
 var init_lib13 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-visit/lib/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-visit/lib/index.js"() {
     init_define_import_meta_env();
     init_unist_util_visit_parents();
     init_unist_util_visit_parents();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unist-util-visit/index.js
+// absorb/shell-source/node_modules/unist-util-visit/index.js
 var init_unist_util_visit = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unist-util-visit/index.js"() {
+  "absorb/shell-source/node_modules/unist-util-visit/index.js"() {
     init_define_import_meta_env();
     init_lib13();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/state.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/state.js
 function createState(tree, options) {
   const settings = options || emptyOptions3;
   const definitionById = /* @__PURE__ */ new Map();
@@ -11958,7 +11958,7 @@ function trimMarkdownSpaceStart(value) {
 }
 var own3, emptyOptions3;
 var init_state = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/state.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/state.js"() {
     init_define_import_meta_env();
     init_esm3();
     init_unist_util_visit();
@@ -11969,7 +11969,7 @@ var init_state = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/lib/index.js
 function toHast(tree, options) {
   const state2 = createState(tree, options);
   const node2 = state2.one(tree, void 0);
@@ -11982,7 +11982,7 @@ function toHast(tree, options) {
   return result;
 }
 var init_lib14 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/lib/index.js"() {
     init_define_import_meta_env();
     init_default();
     init_footer();
@@ -11990,15 +11990,15 @@ var init_lib14 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-hast/index.js
+// absorb/shell-source/node_modules/mdast-util-to-hast/index.js
 var init_mdast_util_to_hast = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-hast/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-hast/index.js"() {
     init_define_import_meta_env();
     init_lib14();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-rehype/lib/index.js
+// absorb/shell-source/node_modules/remark-rehype/lib/index.js
 function remarkRehype(destination, options) {
   if (destination && "run" in destination) {
     return async function(tree, file) {
@@ -12017,35 +12017,35 @@ function remarkRehype(destination, options) {
   };
 }
 var init_lib15 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-rehype/lib/index.js"() {
+  "absorb/shell-source/node_modules/remark-rehype/lib/index.js"() {
     init_define_import_meta_env();
     init_mdast_util_to_hast();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-rehype/index.js
+// absorb/shell-source/node_modules/remark-rehype/index.js
 var init_remark_rehype = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-rehype/index.js"() {
+  "absorb/shell-source/node_modules/remark-rehype/index.js"() {
     init_define_import_meta_env();
     init_lib15();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/bail/index.js
+// absorb/shell-source/node_modules/bail/index.js
 function bail(error) {
   if (error) {
     throw error;
   }
 }
 var init_bail = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/bail/index.js"() {
+  "absorb/shell-source/node_modules/bail/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/extend/index.js
+// absorb/shell-source/node_modules/extend/index.js
 var require_extend = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/extend/index.js"(exports, module2) {
+  "absorb/shell-source/node_modules/extend/index.js"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var hasOwn = Object.prototype.hasOwnProperty;
@@ -12135,7 +12135,7 @@ var require_extend = __commonJS({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/is-plain-obj/index.js
+// absorb/shell-source/node_modules/is-plain-obj/index.js
 function isPlainObject2(value) {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -12144,12 +12144,12 @@ function isPlainObject2(value) {
   return (prototype === null || prototype === Object.prototype || Object.getPrototypeOf(prototype) === null) && !(Symbol.toStringTag in value) && !(Symbol.iterator in value);
 }
 var init_is_plain_obj = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/is-plain-obj/index.js"() {
+  "absorb/shell-source/node_modules/is-plain-obj/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/trough/lib/index.js
+// absorb/shell-source/node_modules/trough/lib/index.js
 function trough() {
   const fns = [];
   const pipeline = { run, use };
@@ -12233,20 +12233,20 @@ function wrap3(middleware, callback) {
   }
 }
 var init_lib16 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/trough/lib/index.js"() {
+  "absorb/shell-source/node_modules/trough/lib/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/trough/index.js
+// absorb/shell-source/node_modules/trough/index.js
 var init_trough = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/trough/index.js"() {
+  "absorb/shell-source/node_modules/trough/index.js"() {
     init_define_import_meta_env();
     init_lib16();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/lib/minpath.browser.js
+// absorb/shell-source/node_modules/vfile/lib/minpath.browser.js
 function basename(path2, extname2) {
   if (extname2 !== void 0 && typeof extname2 !== "string") {
     throw new TypeError('"ext" argument must be a string');
@@ -12459,25 +12459,25 @@ function assertPath(path2) {
 }
 var minpath;
 var init_minpath_browser = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/lib/minpath.browser.js"() {
+  "absorb/shell-source/node_modules/vfile/lib/minpath.browser.js"() {
     init_define_import_meta_env();
     minpath = { basename, dirname, extname, join, sep: "/" };
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/lib/minproc.browser.js
+// absorb/shell-source/node_modules/vfile/lib/minproc.browser.js
 function cwd() {
   return "/";
 }
 var minproc;
 var init_minproc_browser = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/lib/minproc.browser.js"() {
+  "absorb/shell-source/node_modules/vfile/lib/minproc.browser.js"() {
     init_define_import_meta_env();
     minproc = { cwd };
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/lib/minurl.shared.js
+// absorb/shell-source/node_modules/vfile/lib/minurl.shared.js
 function isUrl(fileUrlOrPath) {
   return Boolean(
     fileUrlOrPath !== null && typeof fileUrlOrPath === "object" && "href" in fileUrlOrPath && fileUrlOrPath.href && "protocol" in fileUrlOrPath && fileUrlOrPath.protocol && // @ts-expect-error: indexing is fine.
@@ -12485,12 +12485,12 @@ function isUrl(fileUrlOrPath) {
   );
 }
 var init_minurl_shared = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/lib/minurl.shared.js"() {
+  "absorb/shell-source/node_modules/vfile/lib/minurl.shared.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/lib/minurl.browser.js
+// absorb/shell-source/node_modules/vfile/lib/minurl.browser.js
 function urlToPath(path2) {
   if (typeof path2 === "string") {
     path2 = new URL(path2);
@@ -12533,14 +12533,14 @@ function getPathFromURLPosix(url) {
   return decodeURIComponent(pathname);
 }
 var init_minurl_browser = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/lib/minurl.browser.js"() {
+  "absorb/shell-source/node_modules/vfile/lib/minurl.browser.js"() {
     init_define_import_meta_env();
     init_minurl_shared();
     init_minurl_shared();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/lib/index.js
+// absorb/shell-source/node_modules/vfile/lib/index.js
 function assertPart(part, name2) {
   if (part && part.includes(minpath.sep)) {
     throw new Error(
@@ -12565,7 +12565,7 @@ function isUint8Array(value) {
 }
 var order, VFile;
 var init_lib17 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/lib/index.js"() {
+  "absorb/shell-source/node_modules/vfile/lib/index.js"() {
     init_define_import_meta_env();
     init_vfile_message();
     init_minpath_browser();
@@ -13004,18 +13004,18 @@ var init_lib17 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/vfile/index.js
+// absorb/shell-source/node_modules/vfile/index.js
 var init_vfile = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/vfile/index.js"() {
+  "absorb/shell-source/node_modules/vfile/index.js"() {
     init_define_import_meta_env();
     init_lib17();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unified/lib/callable-instance.js
+// absorb/shell-source/node_modules/unified/lib/callable-instance.js
 var CallableInstance;
 var init_callable_instance = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unified/lib/callable-instance.js"() {
+  "absorb/shell-source/node_modules/unified/lib/callable-instance.js"() {
     init_define_import_meta_env();
     CallableInstance = /**
      * @type {new <Parameters extends Array<unknown>, Result>(property: string | symbol) => (...parameters: Parameters) => Result}
@@ -13045,7 +13045,7 @@ var init_callable_instance = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unified/lib/index.js
+// absorb/shell-source/node_modules/unified/lib/index.js
 function assertParser(name2, value) {
   if (typeof value !== "function") {
     throw new TypeError("Cannot `" + name2 + "` without `parser`");
@@ -13093,7 +13093,7 @@ function isUint8Array2(value) {
 }
 var import_extend, own4, Processor, unified;
 var init_lib18 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unified/lib/index.js"() {
+  "absorb/shell-source/node_modules/unified/lib/index.js"() {
     init_define_import_meta_env();
     init_bail();
     import_extend = __toESM(require_extend(), 1);
@@ -13694,15 +13694,15 @@ var init_lib18 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/unified/index.js
+// absorb/shell-source/node_modules/unified/index.js
 var init_unified = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/unified/index.js"() {
+  "absorb/shell-source/node_modules/unified/index.js"() {
     init_define_import_meta_env();
     init_lib18();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/react-markdown/lib/index.js
+// absorb/shell-source/node_modules/react-markdown/lib/index.js
 function Markdown(options) {
   const processor = createProcessor(options);
   const file = createFile(options);
@@ -13851,7 +13851,7 @@ function defaultUrlTransform(value) {
 }
 var import_jsx_runtime2, import_react12, changelog, emptyPlugins, emptyRemarkRehypeOptions, safeProtocol, deprecations;
 var init_lib19 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/react-markdown/lib/index.js"() {
+  "absorb/shell-source/node_modules/react-markdown/lib/index.js"() {
     init_define_import_meta_env();
     init_default();
     init_hast_util_to_jsx_runtime();
@@ -13904,7 +13904,7 @@ var init_lib19 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/react-markdown/index.js
+// absorb/shell-source/node_modules/react-markdown/index.js
 var react_markdown_exports = {};
 __export(react_markdown_exports, {
   MarkdownAsync: () => MarkdownAsync,
@@ -13913,13 +13913,13 @@ __export(react_markdown_exports, {
   defaultUrlTransform: () => defaultUrlTransform
 });
 var init_react_markdown = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/react-markdown/index.js"() {
+  "absorb/shell-source/node_modules/react-markdown/index.js"() {
     init_define_import_meta_env();
     init_lib19();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/ccount/index.js
+// absorb/shell-source/node_modules/ccount/index.js
 function ccount(value, character) {
   const source = String(value);
   if (typeof character !== "string") {
@@ -13934,12 +13934,12 @@ function ccount(value, character) {
   return count;
 }
 var init_ccount = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/ccount/index.js"() {
+  "absorb/shell-source/node_modules/ccount/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js
+// absorb/shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js
 function escapeStringRegexp(string3) {
   if (typeof string3 !== "string") {
     throw new TypeError("Expected a string");
@@ -13947,12 +13947,12 @@ function escapeStringRegexp(string3) {
   return string3.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&").replace(/-/g, "\\x2d");
 }
 var init_escape_string_regexp = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-find-and-replace/node_modules/escape-string-regexp/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-find-and-replace/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-find-and-replace/lib/index.js
 function findAndReplace(tree, list4, options) {
   const settings = options || {};
   const ignored = convert2(settings.ignore || []);
@@ -14053,7 +14053,7 @@ function toFunction(replace2) {
   };
 }
 var init_lib20 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-find-and-replace/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-find-and-replace/lib/index.js"() {
     init_define_import_meta_env();
     init_escape_string_regexp();
     init_unist_util_visit_parents();
@@ -14061,15 +14061,15 @@ var init_lib20 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-find-and-replace/index.js
+// absorb/shell-source/node_modules/mdast-util-find-and-replace/index.js
 var init_mdast_util_find_and_replace = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-find-and-replace/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-find-and-replace/index.js"() {
     init_define_import_meta_env();
     init_lib20();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
 function gfmAutolinkLiteralFromMarkdown() {
   return {
     transforms: [transformGfmAutolinkLiterals],
@@ -14262,7 +14262,7 @@ function previous2(match) {
 }
 var inConstruct, notInConstruct;
 var init_lib21 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/lib/index.js"() {
     init_define_import_meta_env();
     init_ccount();
     init_default();
@@ -14273,15 +14273,15 @@ var init_lib21 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js
 var init_mdast_util_gfm_autolink_literal = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-autolink-literal/index.js"() {
     init_define_import_meta_env();
     init_lib21();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js
 function enterFootnoteCallString() {
   this.buffer();
 }
@@ -14393,7 +14393,7 @@ function mapAll(line, index3, blank) {
   return (blank ? "" : "    ") + line;
 }
 var init_lib22 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-footnote/lib/index.js"() {
     init_define_import_meta_env();
     init_default();
     init_micromark_util_normalize_identifier();
@@ -14401,15 +14401,15 @@ var init_lib22 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-footnote/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-footnote/index.js
 var init_mdast_util_gfm_footnote = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-footnote/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-footnote/index.js"() {
     init_define_import_meta_env();
     init_lib22();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js
 function gfmStrikethroughFromMarkdown() {
   return {
     canContainEols: ["delete"],
@@ -14457,7 +14457,7 @@ function peekDelete() {
 }
 var constructsWithoutStrikethrough;
 var init_lib23 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/lib/index.js"() {
     init_define_import_meta_env();
     constructsWithoutStrikethrough = [
       "autolink",
@@ -14472,15 +14472,15 @@ var init_lib23 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/index.js
 var init_mdast_util_gfm_strikethrough = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-strikethrough/index.js"() {
     init_define_import_meta_env();
     init_lib23();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/markdown-table/index.js
+// absorb/shell-source/node_modules/markdown-table/index.js
 function defaultStringLength(value) {
   return value.length;
 }
@@ -14623,15 +14623,15 @@ function toAlignment(value) {
   return code4 === 67 || code4 === 99 ? 99 : code4 === 76 || code4 === 108 ? 108 : code4 === 82 || code4 === 114 ? 114 : 0;
 }
 var init_markdown_table = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/markdown-table/index.js"() {
+  "absorb/shell-source/node_modules/markdown-table/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-phrasing/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-phrasing/lib/index.js
 var phrasing;
 var init_lib24 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-phrasing/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-phrasing/lib/index.js"() {
     init_define_import_meta_env();
     init_unist_util_is();
     phrasing = /** @type {(node?: unknown) => node is Exclude<PhrasingContent, Html>} */
@@ -14661,15 +14661,15 @@ var init_lib24 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-phrasing/index.js
+// absorb/shell-source/node_modules/mdast-util-phrasing/index.js
 var init_mdast_util_phrasing = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-phrasing/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-phrasing/index.js"() {
     init_define_import_meta_env();
     init_lib24();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js
 function blockquote2(node2, _, state2, info) {
   const exit3 = state2.enter("blockquote");
   const tracker = state2.createTracker(info);
@@ -14686,12 +14686,12 @@ function map(line, _, blank) {
   return ">" + (blank ? "" : " ") + line;
 }
 var init_blockquote2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/blockquote.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js
 function patternInScope(stack, pattern) {
   return listInScope(stack, pattern.inConstruct, true) && !listInScope(stack, pattern.notInConstruct, false);
 }
@@ -14711,12 +14711,12 @@ function listInScope(stack, list4, none) {
   return false;
 }
 var init_pattern_in_scope = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/pattern-in-scope.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js
 function hardBreak2(_, _1, state2, info) {
   let index3 = -1;
   while (++index3 < state2.unsafe.length) {
@@ -14728,13 +14728,13 @@ function hardBreak2(_, _1, state2, info) {
   return "\\\n";
 }
 var init_break2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/break.js"() {
     init_define_import_meta_env();
     init_pattern_in_scope();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/longest-streak/index.js
+// absorb/shell-source/node_modules/longest-streak/index.js
 function longestStreak(value, substring) {
   const source = String(value);
   let index3 = source.indexOf(substring);
@@ -14758,12 +14758,12 @@ function longestStreak(value, substring) {
   return max;
 }
 var init_longest_streak = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/longest-streak/index.js"() {
+  "absorb/shell-source/node_modules/longest-streak/index.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js
 function formatCodeAsIndented(node2, state2) {
   return Boolean(
     state2.options.fences === false && node2.value && // If there’s no info…
@@ -14773,12 +14773,12 @@ function formatCodeAsIndented(node2, state2) {
   );
 }
 var init_format_code_as_indented = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-code-as-indented.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js
 function checkFence(state2) {
   const marker = state2.options.fence || "`";
   if (marker !== "`" && marker !== "~") {
@@ -14789,12 +14789,12 @@ function checkFence(state2) {
   return marker;
 }
 var init_check_fence = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-fence.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js
 function code2(node2, _, state2, info) {
   const marker = checkFence(state2);
   const raw = node2.value || "";
@@ -14846,7 +14846,7 @@ function map2(line, _, blank) {
   return (blank ? "" : "    ") + line;
 }
 var init_code2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/code.js"() {
     init_define_import_meta_env();
     init_longest_streak();
     init_format_code_as_indented();
@@ -14854,7 +14854,7 @@ var init_code2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js
 function checkQuote(state2) {
   const marker = state2.options.quote || '"';
   if (marker !== '"' && marker !== "'") {
@@ -14865,12 +14865,12 @@ function checkQuote(state2) {
   return marker;
 }
 var init_check_quote = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-quote.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js
 function definition2(node2, _, state2, info) {
   const quote = checkQuote(state2);
   const suffix = quote === '"' ? "Quote" : "Apostrophe";
@@ -14926,13 +14926,13 @@ function definition2(node2, _, state2, info) {
   return value;
 }
 var init_definition2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/definition.js"() {
     init_define_import_meta_env();
     init_check_quote();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js
 function checkEmphasis(state2) {
   const marker = state2.options.emphasis || "*";
   if (marker !== "*" && marker !== "_") {
@@ -14943,12 +14943,12 @@ function checkEmphasis(state2) {
   return marker;
 }
 var init_check_emphasis = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-emphasis.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js
 function firstCharacter(value) {
   const code4 = value.codePointAt(0);
   return code4 === void 0 ? "" : String.fromCodePoint(code4);
@@ -14958,22 +14958,22 @@ function lastCharacter(value) {
   return code4 !== void 0 && code4 > 65535 ? value.slice(-2) : value.slice(-1);
 }
 var init_character = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/character.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js
 function encodeCharacterReference(code4) {
   return "&#x" + code4.toString(16).toUpperCase() + ";";
 }
 var init_encode_character_reference = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-character-reference.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js
 function encodeInfo(outside, inside, marker) {
   const outsideKind = classifyCharacter(outside);
   const insideKind = classifyCharacter(inside);
@@ -15015,13 +15015,13 @@ function encodeInfo(outside, inside, marker) {
   );
 }
 var init_encode_info = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/encode-info.js"() {
     init_define_import_meta_env();
     init_micromark_util_classify_character();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js
 function htmlKind(value) {
   if (value.charCodeAt(0) !== 60) return;
   const next = value.charCodeAt(1);
@@ -15048,14 +15048,14 @@ function htmlKind(value) {
   return htmlBlockNames.includes(name2) ? 6 : 7;
 }
 var init_html_kind = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/html-kind.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     init_micromark_util_html_tag_name();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js
 function candidates(tokens, involved, runOf) {
   const related = /* @__PURE__ */ new Set();
   for (const token of tokens) {
@@ -15425,7 +15425,7 @@ function serialize3(items, before, after) {
 }
 var builtins;
 var init_container_phrasing = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/container-phrasing.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     init_micromark_util_classify_character();
@@ -15440,7 +15440,7 @@ var init_container_phrasing = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js
 function emphasis2(node2, _, state2, info) {
   const exit3 = state2.enter("phrasing");
   const item = attentionItem(node2, attention2, state2, state2.createTracker(info));
@@ -15460,7 +15460,7 @@ function peek(_, _1, state2) {
   return state2.options.emphasis || "*";
 }
 var init_emphasis2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/emphasis.js"() {
     init_define_import_meta_env();
     init_check_emphasis();
     init_container_phrasing();
@@ -15469,7 +15469,7 @@ var init_emphasis2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js
 function formatHeadingAsSetext(node2, state2) {
   let literalWithBreak = false;
   visit(node2, function(node3) {
@@ -15483,14 +15483,14 @@ function formatHeadingAsSetext(node2, state2) {
   );
 }
 var init_format_heading_as_setext = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-heading-as-setext.js"() {
     init_define_import_meta_env();
     init_unist_util_visit();
     init_mdast_util_to_string();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js
 function heading2(node2, _, state2, info) {
   const rank = Math.max(Math.min(6, node2.depth || 1), 1);
   const tracker = state2.createTracker(info);
@@ -15533,14 +15533,14 @@ function heading2(node2, _, state2, info) {
   return value;
 }
 var init_heading2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/heading.js"() {
     init_define_import_meta_env();
     init_encode_character_reference();
     init_format_heading_as_setext();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js
 function html5(node2) {
   return node2.value || "";
 }
@@ -15548,13 +15548,13 @@ function htmlPeek() {
   return "<";
 }
 var init_html3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/html.js"() {
     init_define_import_meta_env();
     html5.peek = htmlPeek;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js
 function image2(node2, _, state2, info) {
   const quote = checkQuote(state2);
   const suffix = quote === '"' ? "Quote" : "Apostrophe";
@@ -15610,14 +15610,14 @@ function imagePeek() {
   return "!";
 }
 var init_image2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image.js"() {
     init_define_import_meta_env();
     init_check_quote();
     image2.peek = imagePeek;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js
 function imageReference2(node2, _, state2, info) {
   const type = node2.referenceType;
   const exit3 = state2.enter("imageReference");
@@ -15657,13 +15657,13 @@ function imageReferencePeek() {
   return "!";
 }
 var init_image_reference2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/image-reference.js"() {
     init_define_import_meta_env();
     imageReference2.peek = imageReferencePeek;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js
 function inlineCode2(node2, _, state2) {
   let value = node2.value || "";
   let sequence = "`";
@@ -15693,13 +15693,13 @@ function inlineCodePeek() {
   return "`";
 }
 var init_inline_code2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/inline-code.js"() {
     init_define_import_meta_env();
     inlineCode2.peek = inlineCodePeek;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js
 function formatLinkAsAutolink(node2, state2) {
   const raw = toString(node2);
   return Boolean(
@@ -15714,13 +15714,13 @@ function formatLinkAsAutolink(node2, state2) {
   );
 }
 var init_format_link_as_autolink = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/format-link-as-autolink.js"() {
     init_define_import_meta_env();
     init_mdast_util_to_string();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js
 function link2(node2, _, state2, info) {
   const quote = checkQuote(state2);
   const suffix = quote === '"' ? "Quote" : "Apostrophe";
@@ -15808,7 +15808,7 @@ function linkPeek(node2, _, state2) {
   return formatLinkAsAutolink(node2, state2) ? "<" : "[";
 }
 var init_link2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link.js"() {
     init_define_import_meta_env();
     init_check_quote();
     init_format_link_as_autolink();
@@ -15816,7 +15816,7 @@ var init_link2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js
 function linkReference2(node2, _, state2, info) {
   const type = node2.referenceType;
   const exit3 = state2.enter("linkReference");
@@ -15856,13 +15856,13 @@ function linkReferencePeek() {
   return "[";
 }
 var init_link_reference2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/link-reference.js"() {
     init_define_import_meta_env();
     linkReference2.peek = linkReferencePeek;
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js
 function checkBullet(state2) {
   const marker = state2.options.bullet || "*";
   if (marker !== "*" && marker !== "+" && marker !== "-") {
@@ -15873,12 +15873,12 @@ function checkBullet(state2) {
   return marker;
 }
 var init_check_bullet = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js
 function checkBulletOther(state2) {
   const bullet = checkBullet(state2);
   const bulletOther = state2.options.bulletOther;
@@ -15898,13 +15898,13 @@ function checkBulletOther(state2) {
   return bulletOther;
 }
 var init_check_bullet_other = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-other.js"() {
     init_define_import_meta_env();
     init_check_bullet();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js
 function checkBulletOrdered(state2) {
   const marker = state2.options.bulletOrdered || ".";
   if (marker !== "." && marker !== ")") {
@@ -15915,12 +15915,12 @@ function checkBulletOrdered(state2) {
   return marker;
 }
 var init_check_bullet_ordered = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-bullet-ordered.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js
 function checkRule(state2) {
   const marker = state2.options.rule || "*";
   if (marker !== "*" && marker !== "-" && marker !== "_") {
@@ -15931,12 +15931,12 @@ function checkRule(state2) {
   return marker;
 }
 var init_check_rule = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js
 function list3(node2, parent, state2, info) {
   const exit3 = state2.enter("list");
   const bulletCurrent = state2.bulletCurrent;
@@ -15976,7 +15976,7 @@ function list3(node2, parent, state2, info) {
   return value;
 }
 var init_list3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list.js"() {
     init_define_import_meta_env();
     init_check_bullet();
     init_check_bullet_other();
@@ -15985,7 +15985,7 @@ var init_list3 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js
 function checkListItemIndent(state2) {
   const style = state2.options.listItemIndent || "one";
   if (style !== "tab" && style !== "one" && style !== "mixed") {
@@ -15996,12 +15996,12 @@ function checkListItemIndent(state2) {
   return style;
 }
 var init_check_list_item_indent = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-list-item-indent.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js
 function listItem2(node2, parent, state2, info) {
   const listItemIndent = checkListItemIndent(state2);
   let bullet = state2.bulletCurrent || checkBullet(state2);
@@ -16030,14 +16030,14 @@ function listItem2(node2, parent, state2, info) {
   }
 }
 var init_list_item2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/list-item.js"() {
     init_define_import_meta_env();
     init_check_bullet();
     init_check_list_item_indent();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js
 function paragraph2(node2, _, state2, info) {
   const exit3 = state2.enter("paragraph");
   const subexit = state2.enter("phrasing");
@@ -16047,12 +16047,12 @@ function paragraph2(node2, _, state2, info) {
   return value;
 }
 var init_paragraph2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/paragraph.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js
 function root3(node2, _, state2, info) {
   const hasPhrasing = node2.children.some(function(d) {
     return phrasing(d);
@@ -16064,13 +16064,13 @@ function root3(node2, _, state2, info) {
   return value;
 }
 var init_root2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/root.js"() {
     init_define_import_meta_env();
     init_mdast_util_phrasing();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js
 function checkStrong(state2) {
   const marker = state2.options.strong || "*";
   if (marker !== "*" && marker !== "_") {
@@ -16081,12 +16081,12 @@ function checkStrong(state2) {
   return marker;
 }
 var init_check_strong = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-strong.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js
 function strong2(node2, _, state2, info) {
   const exit3 = state2.enter("phrasing");
   const item = attentionItem(node2, attention3, state2, state2.createTracker(info));
@@ -16106,7 +16106,7 @@ function peek2(_, _1, state2) {
   return state2.options.strong || "*";
 }
 var init_strong2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/strong.js"() {
     init_define_import_meta_env();
     init_check_strong();
     init_container_phrasing();
@@ -16115,7 +16115,7 @@ var init_strong2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js
 function text7(node2, parent, state2, info) {
   const siblings = parent ? parent.children : [];
   const index3 = state2.indexStack[state2.indexStack.length - 1];
@@ -16126,12 +16126,12 @@ function text7(node2, parent, state2, info) {
   });
 }
 var init_text3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/text.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js
 function checkRuleRepetition(state2) {
   const repetition = state2.options.ruleRepetition || 3;
   if (repetition < 3) {
@@ -16142,28 +16142,28 @@ function checkRuleRepetition(state2) {
   return repetition;
 }
 var init_check_rule_repetition = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/util/check-rule-repetition.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js
 function thematicBreak3(_, _1, state2) {
   const value = (checkRule(state2) + (state2.options.ruleSpaces ? " " : "")).repeat(checkRuleRepetition(state2));
   return state2.options.ruleSpaces ? value.slice(0, -1) : value;
 }
 var init_thematic_break3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/thematic-break.js"() {
     init_define_import_meta_env();
     init_check_rule_repetition();
     init_check_rule();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js
 var handle;
 var init_handle = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/lib/handle/index.js"() {
     init_define_import_meta_env();
     init_blockquote2();
     init_break2();
@@ -16209,15 +16209,15 @@ var init_handle = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-to-markdown/index.js
+// absorb/shell-source/node_modules/mdast-util-to-markdown/index.js
 var init_mdast_util_to_markdown = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-to-markdown/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-to-markdown/index.js"() {
     init_define_import_meta_env();
     init_handle();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-table/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-table/lib/index.js
 function gfmTableFromMarkdown() {
   return {
     enter: {
@@ -16413,7 +16413,7 @@ function formatHeadingAsSetext2(node2, state2) {
   );
 }
 var init_lib25 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-table/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-table/lib/index.js"() {
     init_define_import_meta_env();
     init_default();
     init_markdown_table();
@@ -16423,15 +16423,15 @@ var init_lib25 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-table/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-table/index.js
 var init_mdast_util_gfm_table = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-table/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-table/index.js"() {
     init_define_import_meta_env();
     init_lib25();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js
 function gfmTaskListItemFromMarkdown() {
   return {
     exit: {
@@ -16521,22 +16521,22 @@ function taskListItemParagraph(node2) {
   }
 }
 var init_lib26 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/lib/index.js"() {
     init_define_import_meta_env();
     init_default();
     init_mdast_util_to_markdown();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/index.js
 var init_mdast_util_gfm_task_list_item = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm-task-list-item/index.js"() {
     init_define_import_meta_env();
     init_lib26();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm/lib/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm/lib/index.js
 function gfmFromMarkdown() {
   return [
     gfmAutolinkLiteralFromMarkdown(),
@@ -16558,7 +16558,7 @@ function gfmToMarkdown(options) {
   };
 }
 var init_lib27 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm/lib/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm/lib/index.js"() {
     init_define_import_meta_env();
     init_mdast_util_gfm_autolink_literal();
     init_mdast_util_gfm_footnote();
@@ -16568,15 +16568,15 @@ var init_lib27 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/mdast-util-gfm/index.js
+// absorb/shell-source/node_modules/mdast-util-gfm/index.js
 var init_mdast_util_gfm = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/mdast-util-gfm/index.js"() {
+  "absorb/shell-source/node_modules/mdast-util-gfm/index.js"() {
     init_define_import_meta_env();
     init_lib27();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
 function gfmAutolinkLiteral() {
   return {
     text: text8
@@ -16868,7 +16868,7 @@ function previousUnbalanced(events2) {
 }
 var wwwPrefix, domain, path, trail, emailDomainDotTrail, wwwAutolink, protocolAutolink, emailAutolink, text8, code3;
 var init_syntax = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js"() {
     init_define_import_meta_env();
     init_micromark_util_character();
     wwwPrefix = {
@@ -16925,15 +16925,15 @@ var init_syntax = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js
 var init_micromark_extension_gfm_autolink_literal = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-autolink-literal/index.js"() {
     init_define_import_meta_env();
     init_syntax();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js
 function gfmFootnote() {
   return {
     document: {
@@ -17205,7 +17205,7 @@ function tokenizeIndent2(effects, ok3, nok) {
 }
 var indent;
 var init_syntax2 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-footnote/lib/syntax.js"() {
     init_define_import_meta_env();
     init_micromark_core_commonmark();
     init_micromark_factory_space();
@@ -17218,15 +17218,15 @@ var init_syntax2 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-footnote/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-footnote/index.js
 var init_micromark_extension_gfm_footnote = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-footnote/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-footnote/index.js"() {
     init_define_import_meta_env();
     init_syntax2();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js
 function gfmStrikethrough(options) {
   const options_ = options || {};
   let single = options_.singleTilde;
@@ -17320,7 +17320,7 @@ function gfmStrikethrough(options) {
   }
 }
 var init_syntax3 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/lib/syntax.js"() {
     init_define_import_meta_env();
     init_micromark_util_chunked();
     init_micromark_util_classify_character();
@@ -17328,15 +17328,15 @@ var init_syntax3 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js
 var init_micromark_extension_gfm_strikethrough = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-strikethrough/index.js"() {
     init_define_import_meta_env();
     init_syntax3();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js
 function addImplementation2(editMap, at, remove, add) {
   if (remove === 0 && add.length === 0) {
     return;
@@ -17353,7 +17353,7 @@ function addImplementation2(editMap, at, remove, add) {
 }
 var EditMap2;
 var init_edit_map = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/edit-map.js"() {
     init_define_import_meta_env();
     EditMap2 = class {
       /**
@@ -17428,7 +17428,7 @@ var init_edit_map = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js
 function gfmTableAlign(events2, index3) {
   let inDelimiterRow = false;
   const align = [];
@@ -17455,12 +17455,12 @@ function gfmTableAlign(events2, index3) {
   return align;
 }
 var init_infer = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/infer.js"() {
     init_define_import_meta_env();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js
 function gfmTable() {
   return {
     flow: {
@@ -17851,7 +17851,7 @@ function getPoint(events2, index3) {
   return event[1][side];
 }
 var init_syntax4 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-table/lib/syntax.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -17860,15 +17860,15 @@ var init_syntax4 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-table/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-table/index.js
 var init_micromark_extension_gfm_table = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-table/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-table/index.js"() {
     init_define_import_meta_env();
     init_syntax4();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js
 function gfmTaskListItem() {
   return {
     text: {
@@ -17939,7 +17939,7 @@ function spaceThenNonSpace(effects, ok3, nok) {
 }
 var tasklistCheck;
 var init_syntax5 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/lib/syntax.js"() {
     init_define_import_meta_env();
     init_micromark_factory_space();
     init_micromark_util_character();
@@ -17950,15 +17950,15 @@ var init_syntax5 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js
 var init_micromark_extension_gfm_task_list_item = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm-task-list-item/index.js"() {
     init_define_import_meta_env();
     init_syntax5();
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/micromark-extension-gfm/index.js
+// absorb/shell-source/node_modules/micromark-extension-gfm/index.js
 function gfm(options) {
   return combineExtensions([
     gfmAutolinkLiteral(),
@@ -17969,7 +17969,7 @@ function gfm(options) {
   ]);
 }
 var init_micromark_extension_gfm = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/micromark-extension-gfm/index.js"() {
+  "absorb/shell-source/node_modules/micromark-extension-gfm/index.js"() {
     init_define_import_meta_env();
     init_micromark_util_combine_extensions();
     init_micromark_extension_gfm_autolink_literal();
@@ -17980,7 +17980,7 @@ var init_micromark_extension_gfm = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-gfm/lib/index.js
+// absorb/shell-source/node_modules/remark-gfm/lib/index.js
 function remarkGfm(options) {
   const self2 = (
     /** @type {Processor<Root>} */
@@ -17997,7 +17997,7 @@ function remarkGfm(options) {
 }
 var emptyOptions4;
 var init_lib28 = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-gfm/lib/index.js"() {
+  "absorb/shell-source/node_modules/remark-gfm/lib/index.js"() {
     init_define_import_meta_env();
     init_mdast_util_gfm();
     init_micromark_extension_gfm();
@@ -18005,13 +18005,13 @@ var init_lib28 = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/remark-gfm/index.js
+// absorb/shell-source/node_modules/remark-gfm/index.js
 var remark_gfm_exports = {};
 __export(remark_gfm_exports, {
   default: () => remarkGfm
 });
 var init_remark_gfm = __esm({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/remark-gfm/index.js"() {
+  "absorb/shell-source/node_modules/remark-gfm/index.js"() {
     init_define_import_meta_env();
     init_lib28();
   }
@@ -18399,9 +18399,9 @@ var init_matrix_cell = __esm({
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/react-dom/cjs/react-dom-server-legacy.browser.production.js
+// absorb/shell-source/node_modules/react-dom/cjs/react-dom-server-legacy.browser.production.js
 var require_react_dom_server_legacy_browser_production = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/react-dom/cjs/react-dom-server-legacy.browser.production.js"(exports) {
+  "absorb/shell-source/node_modules/react-dom/cjs/react-dom-server-legacy.browser.production.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var React10 = require("react");
@@ -23561,9 +23561,9 @@ A.finished.finally(function(){document.__reactViewTransition===A&&(document.__re
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/react-dom/cjs/react-dom-server.browser.production.js
+// absorb/shell-source/node_modules/react-dom/cjs/react-dom-server.browser.production.js
 var require_react_dom_server_browser_production = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/react-dom/cjs/react-dom-server.browser.production.js"(exports) {
+  "absorb/shell-source/node_modules/react-dom/cjs/react-dom-server.browser.production.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var React10 = require("react");
@@ -29432,9 +29432,9 @@ A.finished.finally(function(){document.__reactViewTransition===A&&(document.__re
   }
 });
 
-// <local>/1.法律工作区/juscite工作区/absorb/shell-source/node_modules/react-dom/server.browser.js
+// shell-source/node_modules/react-dom/server.browser.js
 var require_server_browser = __commonJS({
-  "<local>/1.\u6CD5\u5F8B\u5DE5\u4F5C\u533A/juscite\u5DE5\u4F5C\u533A/absorb/shell-source/node_modules/react-dom/server.browser.js"(exports) {
+  "shell-source/node_modules/react-dom/server.browser.js"(exports) {
     "use strict";
     init_define_import_meta_env();
     var l;
@@ -29646,7 +29646,7 @@ var init_report_html = __esm({
     import_react14 = require("react");
     _reportMdDeps = null;
     REPORT_CSS = `
-/* P02-W58 A0816\uFF1Aparchment/ink-blue \u7248\u5F0F\u53D6\u81EA case-ref export.rs REPORT_CSS\uFF1B
+/* P02-W58 A0816\uFF1Aparchment/ink-blue \u7248\u5F0F\u53D6\u81EA ElementCatalog export.rs REPORT_CSS\uFF1B
    \u5B57\u4F53\u6539\u672C\u673A\u886C\u7EBF fallback \u6808\uFF08\u79BB\u7EBF\u5355\u6587\u4EF6\u96F6\u5916\u90E8\u8BF7\u6C42\uFF09\u3002 */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -32215,7 +32215,7 @@ function BatchDownloadPanel(props = {}) {
   );
 }
 function SignaturesPage(props = {}) {
-  const { request = null, onCopy, onUndo, onRedo, onesignatureModal, busy = false } = props;
+  const { request = null, onCopy, onUndo, onRedo, onShowSignatureModal, busy = false } = props;
   const [penColor, setPenColor] = import_react2.default.useState("blue");
   const [captureTab, setCaptureTab] = import_react2.default.useState("draw");
   const frozen = Boolean(request && request.status && request.status !== "draft");
@@ -32230,7 +32230,7 @@ function SignaturesPage(props = {}) {
       h3("button", { type: "button", disabled: busy || frozen, onClick: () => onUndo?.() }, "\u64A4\u9500"),
       h3("button", { type: "button", disabled: busy || frozen, onClick: () => onRedo?.() }, "\u91CD\u505A"),
       h3("button", { type: "button", disabled: busy || frozen, onClick: () => onCopy?.() }, "\u6279\u91CF\u590D\u5236\u5360\u4F4D"),
-      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onesignatureModal?.({ mode: captureTab, penColor }) }, "\u6253\u5F00\u7B7E\u540D\u91C7\u96C6\u677F")
+      h3("button", { type: "button", disabled: busy || frozen, onClick: () => onShowSignatureModal?.({ mode: captureTab, penColor }) }, "\u6253\u5F00\u7B7E\u540D\u91C7\u96C6\u677F")
     ),
     h3(
       "div",
@@ -32730,7 +32730,7 @@ init_define_import_meta_env();
 var import_react3 = __toESM(require("react"), 1);
 var h4 = import_react3.default.createElement;
 var DOCX_READONLY_HINT = "\u5B8C\u6574\u7F16\u8F91\u8BF7\u7528\u6587\u4E66\u9875";
-var VENDOR_BASE = "./vendor/doc-bridge-pdf";
+var VENDOR_BASE = "./vendor/office-pdf";
 var API_PREFIX = "/v1/dsh/plugin-api/api/juscite-docs/";
 function defaultRequest(path2, method = "GET", body) {
   const fn = typeof window !== "undefined" && (window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest);
@@ -44893,9 +44893,9 @@ function MatrixPage({ api: api2, current } = {}) {
 var MATRIX_COLUMN_FORMATS = ["text", "date", "monetary_amount", "percentage", "bulleted_list", "yes_no", "tag", "number", "currency"];
 var MATRIX_COLUMN_ASSETS = [
   { id: "nda-tabular-review", label: "NDA \u5BA1\u67E5\u5217\u7EC4\uFF089 \u5217 \xB7 mike-workflows\uFF09" },
-  { id: "commercial-agreement-tabular-review", label: "\u5546\u4E1A\u5408\u540C\u5BA1\u67E5\u5217\u7EC4\uFF0818 \u5217 \xB7 workflow-schema-workflows\uFF09" },
-  { id: "diligence/ma-diligence", label: "M&A \u5C3D\u8C03\u6807\u51C6\u5217\u7EC4\uFF0821 \u5217 \xB7 diligence\uFF09" },
-  { id: "diligence/ma-diligence-quick", label: "M&A \u5C3D\u8C03\u5FEB\u901F\u5217\u7EC4\uFF086 \u5217 \xB7 diligence\uFF09" }
+  { id: "commercial-agreement-tabular-review", label: "\u5546\u4E1A\u5408\u540C\u5BA1\u67E5\u5217\u7EC4\uFF0818 \u5217 \xB7 tabular-schemas\uFF09" },
+  { id: "diligence/ma-diligence", label: "M&A \u5C3D\u8C03\u6807\u51C6\u5217\u7EC4\uFF0821 \u5217 \xB7 diligence-schema\uFF09" },
+  { id: "diligence/ma-diligence-quick", label: "M&A \u5C3D\u8C03\u5FEB\u901F\u5217\u7EC4\uFF086 \u5217 \xB7 diligence-schema\uFF09" }
 ];
 function renderMatrixTable({ columns = [], rows = [], cells = [], selectedRows = [], onToggleRow, onLoadMore, visibleRows = 20, onRegenerateCell, locatedCell, onCitationClick } = {}) {
   const lookup = /* @__PURE__ */ new Map();

@@ -38,7 +38,7 @@ export async function businessRequest(path, body, requestHeaders, signal) {
   return result
 }
 
-// workflow-schema playbooks.operations.ts 作业心跳常量与判定，原值保留。
+// workflowSchema playbooks.operations.ts 作业心跳常量与判定，原值保留。
 const PLAYBOOK_HEARTBEAT_MS = 30_000
 const PLAYBOOK_SILENT_MS = 2 * 60_000
 const PLAYBOOK_MAX_ATTENDED_MS = 60 * 60_000
@@ -61,7 +61,7 @@ export const INTERRUPTED_IMPORT_ERROR = '导入在完成前停止，请重新导
 export const PLAYBOOK_BEING_REPLACED_ERROR = '该规则库正在被替换导入，请等待导入完成。'
 export const PLAYBOOK_EDITED_DURING_REPLACEMENT_ERROR = '替换编译期间规则库被编辑过，请重新替换。'
 
-// workflow-schema runFailureMessage 原语义：只透传本模块写给人看的消息。
+// workflowSchema runFailureMessage 原语义：只透传本模块写给人看的消息。
 export function runFailureMessage(error) {
   if (error instanceof PlaybookRequestError) return error.message
   if (error instanceof Error && error.name === 'TimeoutError')
@@ -71,7 +71,7 @@ export function runFailureMessage(error) {
   return '审查失败，请重试。'
 }
 
-// workflow-schema withCompilationTimeout 原样：到点抛 TimeoutError（不取消已发出请求，
+// workflowSchema withCompilationTimeout 原样：到点抛 TimeoutError（不取消已发出请求，
 // 由调用方接 Pi interrupt；interrupt 未确认时计费状态标 UNKNOWN）。
 async function withCompilationTimeout(promise, timeoutMs) {
   let timer
@@ -94,7 +94,7 @@ function playbookCompilationTimeoutMs(configured = process.env.PLAYBOOK_COMPILAT
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : DEFAULT_PLAYBOOK_COMPILATION_TIMEOUT_MS
 }
 
-/** Playbooks are prose; anything this large is not one.（workflow-schema 原值） */
+/** Playbooks are prose; anything this large is not one.（workflowSchema 原值） */
 export const MAX_PLAYBOOK_IMPORT_BYTES = 25 * 1024 * 1024
 
 export function playbookImportFileType(filename) {
@@ -116,7 +116,7 @@ export function playbookImportFailureMessage(stage, error, timeoutMs = playbookC
 }
 
 // ---------------------------------------------------------------------------
-// workflow-schema playbooks.access.ts resolvePlaybookRole 原顺序编译（组织分支保留结构；
+// workflowSchema playbooks.access.ts resolvePlaybookRole 原顺序编译（组织分支保留结构；
 // 本地无组织时走 personal 语义：creator→owner，其余按直接授权）。hasPlaybookRole
 // 同原 RANK。
 // ---------------------------------------------------------------------------
@@ -137,13 +137,13 @@ export function resolveRole(input) {
 }
 
 // ---------------------------------------------------------------------------
-// workflow-schema playbooks.word.ts extractPlaybookWordStructure 去类型编译（docx 分支；
+// workflowSchema playbooks.word.ts extractPlaybookWordStructure 去类型编译（docx 分支；
 // PDF 分支依赖原仓库 pdfText 链，本环境未接入——指南导入按具名边界只收 .docx）。
 // 实现已移至 ./upstream/playbooks.word.js，此处仅转发。
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// workflow-schema playbooks.operations.ts 审查侧原函数：reviewPrompt /
+// workflowSchema playbooks.operations.ts 审查侧原函数：reviewPrompt /
 // supplementaryDocumentList / ISSUE_STATUSES / normalizeFindings /
 // actualDocumentQuote / playbookFindingEdits，逐函数保留（仅去类型）。
 // ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ const REVIEW_SYSTEM_PROMPT =
 /** Statuses a review reports when its scope is issues only. */
 const ISSUE_STATUSES = new Set(['unacceptable', 'missing_required', 'needs_review'])
 
-/** Long sources are read into the prompt in pieces of at most this many characters.（workflow-schema sourceStore 原值） */
+/** Long sources are read into the prompt in pieces of at most this many characters.（workflowSchema sourceStore 原值） */
 export const SOURCE_TEXT_PAGE_CHARS = 40_000
 
 function supplementaryDocumentList(sources) {
@@ -262,7 +262,7 @@ export function normalizeFindings(content, documentText, findings, options = {})
   return normalized
 }
 
-/** workflow-schema playbookFindingEdits 原样：每条发现的建议语言，一条一个 finding 下标。 */
+/** workflowSchema playbookFindingEdits 原样：每条发现的建议语言，一条一个 finding 下标。 */
 export function playbookFindingEdits(findings) {
   const planned = []
   findings.forEach((finding, index) => {
@@ -300,7 +300,7 @@ export function playbookFindingEdits(findings) {
   return planned
 }
 
-// workflow-schema compilationPrompt / compilationRetryPrompt 原样（requestedName 已清洗）。
+// workflowSchema compilationPrompt / compilationRetryPrompt 原样（requestedName 已清洗）。
 function compilationPrompt(structure, requestedName) {
   return `Convert the supplied human-authored legal playbook into structured rules. Preserve concepts and sample clauses; do not invent policy. A source marker such as [P4] or [T2R3C1] identifies the exact paragraph or table cell. Every rule and sample clause must cite the relevant sourceRefs.
 
@@ -465,7 +465,7 @@ export function createPlaybooksService({ db, docs, docx, defineTool }) {
     }
   }
 
-  /** Bump a running row's heartbeat until the returned stop is called.（workflow-schema 原样） */
+  /** Bump a running row's heartbeat until the returned stop is called.（workflowSchema 原样） */
   const keepWorkAttended = (table, id) => {
     let reported = false
     const heartbeat = setInterval(() => {
@@ -479,7 +479,7 @@ export function createPlaybooksService({ db, docs, docx, defineTool }) {
     return () => clearInterval(heartbeat)
   }
 
-  /** A silent running row with no live claim is interrupted（workflow-schema 语义，行内判定）。 */
+  /** A silent running row with no live claim is interrupted（workflowSchema 语义，行内判定）。 */
   const interruptedWork = rows => new Set(
     rows.filter(row => row.status === 'running' && !playbookWorkAttended(row)).map(row => String(row.id)))
 

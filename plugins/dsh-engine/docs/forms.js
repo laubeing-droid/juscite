@@ -48,7 +48,7 @@ function parseJsonArrayOrEmpty(value) {
 }
 
 /* ---------------------------------------------------------------- 17 规则验证引擎 ---- */
-// 原 response-schema validator.ex：validate(validation, user_input) → :ok | {:error, error_message}。
+// 原 responseSchema validator.ex：validate(validation, user_input) → :ok | {:error, error_message}。
 // 17 种里 7 种真实规则照原逻辑（required/email/url/max_length/min_length/min_value/max_value），
 // 10 种原件是 true 桩（regex/range/decimal/date/date_min/date_max/date_range/options/
 // phone_number/file_size），按标准库等价真实现；未知 rule 具名失败不放行。
@@ -363,7 +363,7 @@ export function ensureFormsSchema(db) {
 
 /* ---------------------------------------------------------------- 工具 ---- */
 
-/** machineName 归一：response-schema 原样保留，仅要求非空且不含空白。 */
+/** machineName 归一：responseSchema 原样保留，仅要求非空且不含空白。 */
 function normalizeMachineName(value, label = 'machineName') {
   const name = str(value).trim()
   if (name === '') throw formsError(`${label} 不能为空`)
@@ -865,7 +865,7 @@ export function createFormsService({ db }) {
         db.prepare(`UPDATE docs_forms SET ${fields.join(', ')} WHERE id = ?`).run(...params)
       }
       if (Array.isArray(patch.fields)) {
-        // response-schema 语义：形如 { fieldId } 单键条目=删除该表单字段，其余建/改；order 重排。
+        // responseSchema 语义：形如 { fieldId } 单键条目=删除该表单字段，其余建/改；order 重排。
         const kept = patch.fields.filter((entry) => !(entry && str(entry.fieldId ?? entry.field_id) !== '' && Object.keys(entry).length === 1))
         for (const entry of patch.fields) {
           const fieldId = str(entry?.fieldId ?? entry?.field_id)
@@ -1194,7 +1194,7 @@ function assertFrameFieldNamesUnique(fields) {
   }
 }
 
-/** response-schema frames format_name 语义（lower+空格转下划线）——只用于碰撞检测报告。 */
+/** responseSchema frames format_name 语义（lower+空格转下划线）——只用于碰撞检测报告。 */
 function formatFrameName(value) {
   return str(value).toLowerCase().replace(/ /g, '_')
 }
@@ -1385,7 +1385,7 @@ export function renderSmartTableMarkdown(data) {
 }
 
 /**
- * 旧 response-schema 模板 token 导入归一：tokens 数组逐个按类型分发到当前 Word 模板值/表行/
+ * 旧 ResponseSchema 模板 token 导入归一：tokens 数组逐个按类型分发到当前 Word 模板值/表行/
  * 签名占位。未知类型列 unresolved（保原标记，不显示已签署，不静默丢弃）。
  * @param {Array<{ type: string, params?: object }>} tokens
  * @param {{ context?: Record<string, any> }} [options] - context=SMART_TABLE 表数据与
@@ -1544,7 +1544,7 @@ export function mountFormsRoutes(ctx, { formsService, apiRoute, json }) {
   })
   apiRoute('/forms/validate', ['POST'], async (request) => {
     const body = await request.json()
-    // 收两种形：response-schema 原形 { validation: { rule, value }, error_message, field_id }
+    // 收两种形：responseSchema 原形 { validation: { rule, value }, error_message, field_id }
     // 与裸规则形 { rule, value, error_message?, field_id? }（外层或内层任一）。
     const spec = body?.validation ?? {}
     const validation = spec.validation ? spec : {

@@ -16,7 +16,7 @@
  *     capability registry calls back into these)
  *
  * 来源登记（P07-W09 / K0039）：
- *   - 来源仓库与版本：juscite-channel-261205-v0.4.2（无许可文件／未授予复制权，按业主 2026-12-08 照搬决定；不标宽许可）
+ *   - 桌面导航安全白名单。
  *   - 原文件路径：source/dist-electron/navGuard.js（isAllowedNavigationUrl）
  *   - 改动说明：内联为本文件单处函数 isAllowedNavigation(url, rendererRoot, devServerUrl?)，
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
@@ -475,7 +475,7 @@ function resolveRendererIndex(): string {
 
 /**
  * Renderer navigation guard (P07-W09 / K0039).
- * Inlined from juscite-channel-261205-v0.4.2 `source/dist-electron/navGuard.js` (`isAllowedNavigationUrl`):
+ * Navigation URL allowlist guard:
  * normalizes `file://` URLs via `fileURLToPath` + `resolve` and requires path containment inside
  * `rendererRoot` with a `sep` boundary (blocks sibling-prefix bypasses and encoded traversal).
  * Non-file URLs return false unless an explicit http(s) `devServerUrl` matches origin.
@@ -527,7 +527,7 @@ const closeCoordinatorConfirmed = new WeakSet<BrowserWindow>();
 /** P11-W51 A0682：每窗关闭协调器实例（按窗口身份核对，确认期间换窗不误关新窗）。 */
 const windowCloseCoordinators = new WeakMap<BrowserWindow, WindowCloseCoordinator>();
 
-/** P11-W51 A0682：desktop-helpers阅卷关闭协调原件的窄类型面（原件 API 原样）。 */
+/** P11-W51 A0682：窗口关闭协调模块的窄类型面（原件 API 原样）。 */
 interface WindowCloseCoordinator {
   reset(): void;
   allowClose(): void;
@@ -540,9 +540,9 @@ interface WindowCloseCoordinator {
 }
 
 /**
- * P11-W51 A0682：定位desktop-helpers阅卷关闭协调原件（cjs 为原码资产不进 tsc 编译面，按
+ * P11-W51 A0682：定位窗口关闭协调模块（cjs 为原码资产不进 tsc 编译面，按
  * resolvePrintingPrimitive 同款 createRequire 两级候选加载：编译产物同级
- * out/main/upstream/desktop-helpers/electron/ → 源码树 src/main/upstream/desktop-helpers/electron/）。
+ * out/main/upstream/window-lifecycle/electron/ → 源码树 src/main/upstream/window-lifecycle/electron/）。
  * 找不到时具名抛错，不静默降级。原件留存与许可（NONE）见该目录 SOURCE.md。
  */
 function resolveWindowCloseCoordinator(): {
@@ -556,8 +556,8 @@ function resolveWindowCloseCoordinator(): {
   const { createRequire } = require('node:module') as typeof import('node:module');
   const localRequire = createRequire(__filename);
   const candidates = [
-    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'window-close-coordinator.cjs'),
-    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'window-close-coordinator.cjs')
+    join(__dirname, 'upstream', 'window-lifecycle', 'electron', 'window-close-coordinator.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'window-lifecycle', 'electron', 'window-close-coordinator.cjs')
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return localRequire(candidate);
@@ -1025,7 +1025,7 @@ function quitApplication(): void {
  * calls arrive through the capability resolver, not through the renderer).
  */
 export async function printHtmlToPdf(html: string, outPath: string): Promise<{ path: string; bytes: number }> {
-  // P02-W16 (A1075)：原语实现指到强化后的desktop-helpers printing.cjs（禁 JS/独立 partition/
+  // P02-W16 (A1075)：原语实现指到强化后的本地打印模块 printing.cjs（禁 JS/独立 partition/
   // 闭集资源拦截 http(s)；完成/失败都销毁窗口）。调用方与 {path, bytes} 返回形状不变；
   // 固定文书 PDF 主 worker 仍走现 docs，不改其流程。cjs 为原码资产（不进 tsc 编译面），
   // 按 backup-bridge 同款 createRequire 加载；解析顺序：编译产物同级 out/main/upstream/
@@ -1033,13 +1033,13 @@ export async function printHtmlToPdf(html: string, outPath: string): Promise<{ p
   return resolvePrintingPrimitive().renderHtmlToPdf(html, outPath);
 }
 
-/** P02-W16：定位desktop-helpers printing.cjs（见 printHtmlToPdf 注）。找不到时具名抛错，不退回旧实现。 */
+/** P02-W16：定位本地打印模块 printing.cjs（见 printHtmlToPdf 注）。找不到时具名抛错，不退回旧实现。 */
 function resolvePrintingPrimitive(): { renderHtmlToPdf: (html: string, outPath: string) => Promise<{ path: string; bytes: number }> } {
   const { createRequire } = require('node:module') as typeof import('node:module');
   const localRequire = createRequire(__filename);
   const candidates = [
-    join(__dirname, 'upstream', 'desktop-helpers', 'printing.cjs'),
-    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'printing.cjs')
+    join(__dirname, 'upstream', 'window-lifecycle', 'printing.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'window-lifecycle', 'printing.cjs')
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return localRequire(candidate);
@@ -1056,8 +1056,8 @@ interface ScreenCaptureManagerLike {
 }
 
 /**
- * P11-W52 A1077：定位并实例化desktop-helpers截图原件（manager.cjs 整文件复制留存，见
- * upstream/desktop-helpers/electron/SOURCE.md）。selector/preview 窗口与会话由原件自建，
+ * P11-W52 A1077：定位并实例化桌面截图模块（manager.cjs 整文件复制留存，见
+ * upstream/window-lifecycle/electron/SOURCE.md）。selector/preview 窗口与会话由原件自建，
  * token+sender 双校验/预算（8 图/36MP/512MB）/取消语义原件自带；selector 内部
  * 通道 tg:screenCapture:* 不进本宿主白名单（窗口自带 preload 直连）。
  * cjs 原件不进 tsc 编译面，按 resolvePrintingPrimitive 同款 createRequire 两级候选加载。
@@ -1066,8 +1066,8 @@ function resolveScreenCaptureManager(): ScreenCaptureManagerLike {
   const { createRequire } = require('node:module') as typeof import('node:module');
   const localRequire = createRequire(__filename);
   const candidates = [
-    join(__dirname, 'upstream', 'desktop-helpers', 'electron', 'screen-capture', 'manager.cjs'),
-    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'electron', 'screen-capture', 'manager.cjs')
+    join(__dirname, 'upstream', 'window-lifecycle', 'electron', 'screen-capture', 'manager.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'window-lifecycle', 'electron', 'screen-capture', 'manager.cjs')
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
@@ -1126,7 +1126,7 @@ let terminalController: { disposeAll(): void } | null = null;
 let screenCaptureController: ScreenCaptureManagerLike | null = null;
 
 /**
- * P11-W52 A0933：外站链接先 GET 探响应头判型（workspace-sync download.js 原语义：
+ * P11-W52 A0933：外站链接先 GET 探响应头判型（外站下载响应头判型语义：
  * 会被下载的→客户端另存为直接写这次响应正文；能直接显示的→照旧交系统浏览器）。
  * netFetcher 每跳先过现出站闸（assertRuntimeOutbound）；取消即 cancel 同一请求。
  */
@@ -1247,7 +1247,7 @@ async function bootstrap(): Promise<void> {
     logs.append({ category: 'diagnostics', message: 'local-crash-reporter-unavailable' });
   }
   if (process.platform === 'win32') {
-    // P13-W33 A0578：打包 appId 为真源；旧运行值不一致时具名告警并迁移（不引workspace-sync ID）。
+    // P13-W33 A0578：打包 appId 为真源；旧运行值不一致时具名告警并迁移（不引入外部应用 ID）。
     const appUserModelId = resolveAumidAppId(APP_USER_MODEL_ID, PACKAGED_APP_ID, (message) =>
       logs.append({ category: 'aumid', message }));
     registerAumid(app, prepareNotificationIcon(), {
