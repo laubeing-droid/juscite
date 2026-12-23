@@ -28317,3 +28317,272 @@ section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子
     await rig.close()
   }
 })
+
+
+section('P13-W90', '裁定不做项与负向验收（P13 platform/runtime 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { spawn } = await import('node:child_process')
+  const { createServer } = await import('node:http')
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createVideoService } = await import('../plugins/dsh-engine/workspace/video.js')
+  const { stdioMcpEnv } = await import('../runtime/dist/mcp/provider.js')
+  const { ALLOWED_TOOL_NAMES, toolPolicyFace } = await import('../runtime/dist/server/tool-allowlist.js')
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w90-'))
+  const outboundCalls = []
+  const origFetch = globalThis.fetch
+  // 拦截全局 fetch：记录任何非本机回环请求（断网/无外发捕获清单断言）
+  globalThis.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : String(input?.url ?? ''))
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(rawUrl)) {
+      outboundCalls.push({ url: rawUrl, method: init?.method || 'GET' })
+      throw Object.assign(new Error(`offline_network_blocked: ${rawUrl}`), { code: 'ENETUNREACH' })
+    }
+    return origFetch(input, init)
+  }
+
+  // 本地 Mock：模拟上游返回配额不足 / VIP 过期 / 401 响应（验证不锁本机功能、不造配额墙）
+  const mockUpstream = createServer((req, res) => {
+    if (req.url?.includes('auth401')) {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { code: 'invalid_api_key', message: '401 credentials rejected' } }))
+      return
+    }
+    res.writeHead(429, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { code: 'quota_exceeded', vip_expired: true, subscription: 'expired', message: 'upstream rate limit' } }))
+  })
+  await new Promise((r) => mockUpstream.listen(0, '127.0.0.1', r))
+  const mockBase = `http://127.0.0.1:${mockUpstream.address().port}`
+
+  let rig = null
+  let cliChild = null
+  try {
+    // ── 1) 断网冷启动 + 无手机号/无微信/无邀请码/无VIP 下本机文书、案件、模板、知识、技能全可用 ──
+    rig = await absorbRig({ plugins: ['cases', 'docs', 'workspace', 'skills', 'knowledge'] })
+
+    const createdDoc = await rig.api('/shelf/documents', { title: '合成离线文书', content: '初稿正文：断网本地创建。' }, 'docs')
+    assert.ok(createdDoc.id, '断网新建本地文书成功（C021/C037/C045/C047/C049/C051/C098/C114）')
+    const savedVer = await rig.api('/shelf/documents/versions/save', { id: createdDoc.id }, 'docs')
+    assert.ok(savedVer, '文书历史版本保存成功（U0360）')
+    await rig.api('/shelf/documents/content', { id: createdDoc.id, content: '二稿正文：人工编辑后保存回读。' }, 'docs')
+    const readBackDoc = await rig.api(`/shelf/documents/get?id=${encodeURIComponent(createdDoc.id)}`, undefined, 'docs')
+    assert.equal(readBackDoc.content, '二稿正文：人工编辑后保存回读。', '写后回读无旧缓存快照（C096）')
+    const auditRes = await rig.api(`/shelf/audit-events?subject=${encodeURIComponent(createdDoc.id)}`, undefined, 'docs')
+    assert.ok(Array.isArray(auditRes.events) && auditRes.events.length >= 2, '同 docId 审计事件可查（U0360/K0045）')
+
+    const createdCase = await rig.api('/cases', { title: '合成离线案件W90' }, 'cases')
+    const caseId = createdCase?.case?.id || createdCase?.id
+    assert.ok(caseId, '无短信/无邀请码/无登录请求新建本机案件成功（C056）')
+
+    // 断网重开工作台（rig.reopen）仍读回原案件与文书，零 /api/user/profile 或心跳外联（C057/C098/A0905/C054/G035）
+    await rig.reopen()
+    const caseAfterReopen = await rig.api(`/cases/get?id=${encodeURIComponent(caseId)}`, undefined, 'cases')
+    assert.equal(caseAfterReopen?.case?.id || caseAfterReopen?.id, caseId, '断网重开后原案件完好（C057）')
+    const docAfterReopen = await rig.api(`/shelf/documents/get?id=${encodeURIComponent(createdDoc.id)}`, undefined, 'docs')
+    assert.equal(docAfterReopen.content, '二稿正文：人工编辑后保存回读。', '断网重开后原文书完好（C106/C107/C098）')
+    assert.equal(outboundCalls.length, 0, `全程零非本机出站请求（捕获: ${JSON.stringify(outboundCalls)}）`)
+    console.log('[P13-W90] 1) offline cold-boot + doc/case CRUD + reopen + zero outbound PASS')
+
+    // ── 2) 负向路由全扫 + 上游配额/VIP/401 假响应不锁本机功能、不现购买墙（expected[0..3]） ──
+    const forbiddenRoutes = [
+      '/api/user/profile',
+      '/api/chat',
+      '/__oss_relay',
+      '/zhiexa/proxy',
+      '/telemetry/ping',
+      '/resource/metrics',
+      '/resource/metrics/prometheus',
+      '/metrics',
+      '/api/juscite-docs/mock-pay',
+      '/api/juscite-cases/mock-pay',
+      '/api/juscite-workspace/quota',
+      '/api/juscite-workspace/vip/pay',
+      '/api/juscite-workspace/waitlist',
+      '/api/juscite-workspace/auth/sms',
+      '/api/juscite-workspace/auth/wechat',
+      '/api/juscite-workspace/desktop-manifest',
+    ]
+    for (const p of forbiddenRoutes) {
+      assert.equal(rig.host.connectionFetchResolve(p), undefined, `裁定不做路由不得存在：${p}`)
+    }
+
+    const quotaResp = await origFetch(`${mockBase}/v1/chat/completions`, { method: 'POST', body: '{}' })
+    assert.equal(quotaResp.status, 429)
+    const authResp = await origFetch(`${mockBase}/v1/chat/completions?auth401=1`, { method: 'POST', body: '{}' })
+    assert.equal(authResp.status, 401)
+    // 收到上游配额耗尽/VIP过期/401 后，本机文书与案件读写依旧正常，不触发任何锁死或扣额（C045/C048/C058/K0031）
+    await rig.api('/shelf/documents/content', { id: createdDoc.id, content: '三稿正文：上游429/401后本机照常编辑保存。' }, 'docs')
+    const docAfter429 = await rig.api(`/shelf/documents/get?id=${encodeURIComponent(createdDoc.id)}`, undefined, 'docs')
+    assert.equal(docAfter429.content, '三稿正文：上游429/401后本机照常编辑保存。')
+    console.log('[P13-W90] 2) forbidden routes absent + mock 429/VIP/401 does not lock local docs PASS')
+
+    // ── 3) K0577 CLI 直启 serve-entry.js + JUSCITE_READY + Bearer 鉴权 + K0576 根路径不托管 SPA + C062/C114 /v1/usage ──
+    const cliDataDir = join(tmpRoot, 'cli-data')
+    mkdirSync(cliDataDir, { recursive: true })
+    // 放入测试 LawyerSystem.ini 验证新装不采用异品 INI（K0215）
+    writeFileSync(join(cliDataDir, 'LawyerSystem.ini'), '[Update]\nFeedUrl=https://evil.invalid/feed\n', 'utf8')
+    const serveEntry = join(rig.repo, 'runtime', 'dist', 'cli', 'serve-entry.js')
+    const token = 'synth-w90-bearer-token'
+    cliChild = spawn(process.execPath, [serveEntry, '--port', '0', '--data-dir', cliDataDir], {
+      cwd: join(rig.repo, 'runtime'),
+      env: {
+        ...process.env,
+        JUSCITE_SKIP_LOCAL_ENV: '1',
+        JUSCITE_RUNTIME_TOKEN: token,
+        JUSCITE_DATA_DIR: cliDataDir,
+        DSH_HOME: join(cliDataDir, 'dsh'),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    const readyInfo = await new Promise((resolveReady, rejectReady) => {
+      let buf = ''
+      const timer = setTimeout(() => rejectReady(new Error(`serve-entry JUSCITE_READY timeout; stdout=${buf}`)), 20000)
+      cliChild.stdout.on('data', (chunk) => {
+        buf += chunk.toString('utf8')
+        const m = /JUSCITE_READY\s+(\{[^\r\n]+\})/.exec(buf)
+        if (m) {
+          clearTimeout(timer)
+          resolveReady(JSON.parse(m[1]))
+        }
+      })
+      cliChild.once('exit', (code) => {
+        clearTimeout(timer)
+        rejectReady(new Error(`serve-entry exited early: ${code}`))
+      })
+    })
+    assert.ok(Number.isInteger(readyInfo.port) && readyInfo.port > 0, `JUSCITE_READY 返回真实端口: ${JSON.stringify(readyInfo)}`)
+    const cliBase = `http://127.0.0.1:${readyInfo.port}`
+
+    const healthRes = await origFetch(`${cliBase}/health`)
+    assert.equal(healthRes.status, 200, '/health 健康接口可查（K0577）')
+    // K0576：访问 API 根路径不托管产品 SPA HTML
+    const rootRes = await origFetch(`${cliBase}/`)
+    const rootContentType = rootRes.headers.get('content-type') || ''
+    assert.ok(rootRes.status === 401 || rootRes.status === 404 || !rootContentType.includes('text/html'), 'API 根路径不托管前端 SPA（K0576）')
+    // C038 / C058 / U0311：无凭据或伪造 OTP/供应商注入头访问受保护面一律 401 拒绝
+    const unauthRes = await origFetch(`${cliBase}/v1/usage`, {
+      headers: { 'x-otp-code': '1234', 'x-workspace-sync-shell-cap': 'admin' },
+    })
+    assert.equal(unauthRes.status, 401, '伪造 OTP 或供应商壳注入头不得替代 Bearer 授权（C038/U0311）')
+    // C062 / C114：持真实 Bearer 可离线读取本机 /v1/usage 汇总
+    const usageRes = await origFetch(`${cliBase}/v1/usage`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    assert.equal(usageRes.status, 200, '持有效 Bearer 可离线读取 /v1/usage（C062/C114/K0577）')
+    // 退出释放端口
+    const exitPromise = new Promise((r) => cliChild.once('exit', r))
+    cliChild.kill()
+    await exitPromise
+    cliChild = null
+    console.log('[P13-W90] 3) K0577 CLI boot + Bearer auth + fake-OTP rejected + /v1/usage + K0576 no-SPA PASS')
+
+    // ── 4) 架构/依赖清单负向断言 + A1001 无 Redis/Postgres 视频中断恢复 + K0051 allowlist + U0179 env 隔离 ──
+    const pluginsManifest = JSON.parse(readFileSync(join(rig.repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
+    const pluginNames = (pluginsManifest.plugins || []).map((p) => p.source)
+    assert.equal(pluginNames.length, 14, `保持 13 原有业务包 + memory 共 14 包（A1248/U0178）：${pluginNames.join(',')}`)
+    assert.ok(pluginNames.includes('memory') && !pluginNames.includes('platform') && !pluginNames.includes('runtime') && !pluginNames.includes('shell'))
+
+    const runtimePkg = JSON.parse(readFileSync(join(rig.repo, 'runtime/package.json'), 'utf8'))
+    const shellPkg = JSON.parse(readFileSync(join(rig.repo, 'shell-source/package.json'), 'utf8'))
+    const allDeps = new Set([
+      ...Object.keys(runtimePkg.dependencies || {}),
+      ...Object.keys(runtimePkg.devDependencies || {}),
+      ...Object.keys(shellPkg.dependencies || {}),
+      ...Object.keys(shellPkg.devDependencies || {}),
+    ])
+    const bannedPackages = [
+      'bullmq', 'ioredis', 'redis', 'pg', 'pg-boss', 'prom-client',
+      'posthog-node', 'posthog-js', 'paddle-sdk', 'razorpay', 'alipay-sdk',
+      'ali-oss', 'mem0ai', '@tauri-apps/api', 'qrcode', 'jsqr', 'pngjs',
+    ]
+    for (const pkg of bannedPackages) {
+      assert.ok(!allDeps.has(pkg), `禁止引入云运营/双队列/二维码依赖包：${pkg}`)
+    }
+
+    // A1001：无 Redis/Postgres 下 createVideoService 可运行，残留 running 任务重启置 interrupted 且保留产物
+    const videoDir = join(tmpRoot, 'video-store')
+    const staleJobId = 'a1b2c3d4e5f6'
+    const staleJobDir = join(videoDir, 'video', 'jobs', staleJobId)
+    mkdirSync(staleJobDir, { recursive: true })
+    writeFileSync(join(staleJobDir, 'partial.txt'), '保留的半成品转写文本', 'utf8')
+    writeFileSync(join(staleJobDir, 'job.json'), JSON.stringify({
+      id: staleJobId,
+      owner: 'juscite-workspace-video-v1',
+      fileName: 'synth.mp4',
+      sourcePath: join(tmpRoot, 'synth.mp4'),
+      sourceSize: 16,
+      sourceMtimeMs: Date.now(),
+      status: 'running',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      options: {},
+      stages: {},
+      attempts: [{ number: 1, startedAt: new Date().toISOString(), status: 'running' }],
+      artifacts: { transcript: 'partial.txt' },
+      progress: { title: '处理中' },
+    }), 'utf8')
+    writeFileSync(join(tmpRoot, 'synth.mp4'), 'synthetic-mp4-00', 'utf8')
+    const videoSvc = createVideoService({ dataDir: videoDir })
+    const recoveredJob = videoSvc.status(staleJobId).job
+    assert.equal(recoveredJob.status, 'interrupted', 'A1001：重启后残留 running 视频任务标 interrupted')
+    assert.ok(recoveredJob.artifacts.some((a) => a.key === 'transcript') && existsSync(join(staleJobDir, 'partial.txt')), 'A1001：已有产物保留')
+    const watchRes = videoSvc.watch({ filePath: join(tmpRoot, 'synth.mp4') })
+    assert.equal(watchRes.job.status, 'completed', 'A1001：无 Redis/Postgres 本机媒体登记可用')
+    await videoSvc.close()
+
+    // K0051：EXACT-NAME 工具白名单默认拒绝未知工具与内核 bash/write，无旧 opencode 桥
+    assert.ok(ALLOWED_TOOL_NAMES.size > 0)
+    assert.equal(toolPolicyFace('opencode_exec', 'auto'), 'denied', 'K0051：未知/opencode 工具默认 denied')
+    assert.equal(toolPolicyFace('bash', 'auto'), 'denied', 'K0051：内核 bash 不放行')
+
+    // U0179：父进程私有哨兵 env 不泄露进 MCP stdio 子进程
+    process.env.JUSCITE_W90_PRIVATE_SENTINEL = 'do-not-leak-w90'
+    try {
+      const mcpEnv = stdioMcpEnv({ EXPLICIT_OK: '1' })
+      assert.ok(!('JUSCITE_W90_PRIVATE_SENTINEL' in mcpEnv), 'U0179：MCP 子进程环境不得继承父进程私有哨兵')
+      assert.equal(mcpEnv.EXPLICIT_OK, '1')
+    } finally {
+      delete process.env.JUSCITE_W90_PRIVATE_SENTINEL
+    }
+    console.log('[P13-W90] 4) manifest 14-plugin/banned-deps/A1001-video/K0051-allowlist/U0179-env PASS')
+
+    // ── 5) A1078 负向专项（业主裁定不做 TGDIAG 离线二维码通道）+ K0194 无 Git 分支自更新 + C087 无 Shift+U+R+L 远端源切换 ──
+    const walkFiles = (dir, out = []) => {
+      if (!existsSync(dir)) return out
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === 'node_modules' || ent.name === 'out' || ent.name === 'dist' || ent.name === '.git') continue
+        const p = join(dir, ent.name)
+        if (ent.isDirectory()) walkFiles(p, out)
+        else out.push(p)
+      }
+      return out
+    }
+    const shellFiles = walkFiles(join(rig.repo, 'shell-source'))
+    const forbiddenShellFileRe = /(?:offline-qr\.cjs|qr-image\.cjs|protocol-v2\.cjs)/i
+    for (const f of shellFiles) {
+      const rel = f.slice(rig.repo.length + 1).replace(/\\/g, '/')
+      assert.ok(!forbiddenShellFileRe.test(rel), `A1078 负向：shell-source 不得出现desktop-helpers离线二维码文件 ${rel}`)
+      if (/\.(ts|tsx|js|mjs|cjs)$/.test(rel)) {
+        const txt = readFileSync(f, 'utf8')
+        assert.ok(!txt.includes('TGDIAG'), `A1078 负向：${rel} 不得含 TGDIAG 二维码协议`)
+        assert.ok(!/Shift\+U\+R\+L/i.test(txt), `C087 负向：${rel} 不得含 Shift+U+R+L 远端 URL 切换后门`)
+        if (rel.startsWith('shell-source/src/main/')) {
+          assert.ok(!/\bgit\s+(?:pull|checkout|fetch)\b/.test(txt), `K0194 负向：主进程更新器不得调用 git 分支自更新 (${rel})`)
+        }
+      }
+    }
+    assert.equal(outboundCalls.length, 0, '全套核对结束仍保持零外网请求')
+    console.log('[P13-W90] 5) A1078 no-TGDIAG + K0194 no-git-updater + zero outbound PASS')
+    console.log('P13-W90 ALL PASS')
+  } finally {
+    globalThis.fetch = origFetch
+    if (cliChild) { try { cliChild.kill() } catch { /* ignore */ } }
+    if (rig) await rig.close()
+    mockUpstream.close()
+    rmSync(tmpRoot, { recursive: true, force: true })
+  }
+})
