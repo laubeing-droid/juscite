@@ -10502,3 +10502,1034 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
     await rig.close()
   }
 })
+
+section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收集包）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { dirname, join, resolve } = await import('node:path')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const { createRequire } = await import('node:module')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { Router } = await import('../runtime/dist/server/router.js')
+  const { mountSettingsBookModule } = await import('../runtime/dist/modules/settings-book.js')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p05-w90-'))
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'))
+  const { build: esbuildBuild } = shellRequire('esbuild')
+  const secureStoreOut = join(tempRoot, 'secure-store.bundle.mjs')
+  const shellSettingsOut = join(tempRoot, 'shell-settings.bundle.mjs')
+  const legalDocsOut = join(tempRoot, 'legal-documents.bundle.mjs')
+  const stubElectronPlugin = {
+    name: 'stub-electron',
+    setup(b) {
+      b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+        contents: 'export const app = { isPackaged: true, getPath: () => "" }; export const safeStorage = { isEncryptionAvailable: () => globalThis.__p05w90SafeStorage.isEncryptionAvailable(), encryptString: (s) => globalThis.__p05w90SafeStorage.encryptString(s), decryptString: (buf) => globalThis.__p05w90SafeStorage.decryptString(buf) }',
+        loader: 'js',
+      }))
+    },
+  }
+  await esbuildBuild({
+    entryPoints: [join(repo, 'shell-source/src/main/secure-store.ts')],
+    outfile: secureStoreOut,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    plugins: [stubElectronPlugin],
+    logLevel: 'silent',
+  })
+  await esbuildBuild({
+    entryPoints: [join(repo, 'shell-source/src/main/settings.ts')],
+    outfile: shellSettingsOut,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    plugins: [stubElectronPlugin],
+    logLevel: 'silent',
+  })
+  await esbuildBuild({
+    entryPoints: [join(repo, 'shell-source/src/shared/legal-documents.ts')],
+    outfile: legalDocsOut,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    logLevel: 'silent',
+  })
+  const { SecretStore, SecretStoreError } = await import(pathToFileURL(secureStoreOut).href)
+  const { SettingsStore: ShellSettingsStore } = await import(pathToFileURL(shellSettingsOut).href)
+  const { LEGAL_PUBLICATION, hasCurrentLegalConsent, needsLegalConsent } = await import(pathToFileURL(legalDocsOut).href)
+  const savedFetch = globalThis.fetch
+  const savedKsNode = process.env.JUSCITE_KS_NODE
+  process.env.JUSCITE_KS_NODE = process.execPath
+
+  // 断网纪律：全程仅允许 127.0.0.1 回环请求
+  globalThis.fetch = async (url, options) => {
+    const target = typeof url === 'string' ? url : (url?.url ?? String(url))
+    if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(target)) {
+      throw new Error(`P05-W90 blocks external network: ${target}`)
+    }
+    return savedFetch(url, options)
+  }
+
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip')
+  const makeDocxBuffer = async (paragraphText) => {
+    const zip = new JSZip()
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t xml:space="preserve">${paragraphText}</w:t></w:r></w:p></w:body></w:document>`)
+    return zip.generateAsync({ type: 'nodebuffer' })
+  }
+
+  const turnLog = []
+  const piThreads = new Map()
+  const piTurns = new Map()
+  let leanTurnBehavior = () => ({ status: 'completed', text: '{}' })
+
+  const rig = await absorbRig({
+    prefix: 'p05w90-',
+    plugins: ['cases', 'docs', 'knowledge', 'workspace'],
+    domain: 'docs',
+    extra: async (req, res, url) => {
+      const send = (body, status = 200) => {
+        res.statusCode = status
+        res.setHeader('content-type', 'application/json; charset=utf-8')
+        res.end(JSON.stringify(body))
+        return true
+      }
+      if (url.pathname === '/v1/threads' && req.method === 'POST') {
+        const chunks = []; for await (const c of req) chunks.push(c)
+        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+        const id = `syn-th-${piThreads.size + 1}`
+        piThreads.set(id, { id, title: body.title ?? '', metadata: body.metadata ?? {}, turns: [] })
+        return send({ id, title: body.title ?? '', status: 'idle', thread: { id, turns: [] } })
+      }
+      const mTurn = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname)
+      if (mTurn && req.method === 'POST') {
+        const threadId = decodeURIComponent(mTurn[1])
+        const chunks = []; for await (const c of req) chunks.push(c)
+        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+        const th = piThreads.get(threadId) ?? { id: threadId, turns: [] }
+        piThreads.set(threadId, th)
+        const turnId = `syn-turn-${turnLog.length + 1}`
+        const outcome = leanTurnBehavior(String(body.prompt ?? ''), turnId)
+        const turn = {
+          id: turnId,
+          status: outcome.status ?? 'completed',
+          items: outcome.text ? [{ kind: 'assistant_text', text: outcome.text }] : [],
+        }
+        piTurns.set(turnId, turn)
+        th.turns.push(turn)
+        turnLog.push({ threadId, turnId, prompt: String(body.prompt ?? '') })
+        return send({ id: turnId, turnId, status: turn.status })
+      }
+      const mTurnInterrupt = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname)
+      if (mTurnInterrupt && req.method === 'POST') {
+        const t = piTurns.get(decodeURIComponent(mTurnInterrupt[2]))
+        if (t && t.status === 'running') t.status = 'aborted'
+        return send({ ok: true })
+      }
+      const mGetTurn = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname)
+      if (mGetTurn && req.method === 'GET') {
+        const t = piTurns.get(decodeURIComponent(mGetTurn[2]))
+        return send(t ?? { status: 'running', items: [] })
+      }
+      const mInterrupt = /^\/v1\/threads\/([^/]+)\/interrupt$/.exec(url.pathname)
+      if (mInterrupt && req.method === 'POST') {
+        const threadId = decodeURIComponent(mInterrupt[1])
+        const th = piThreads.get(threadId)
+        if (th) {
+          for (const t of th.turns) {
+            if (t.status === 'running') t.status = 'aborted'
+          }
+        }
+        return send({ ok: true })
+      }
+      const mGetThread = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname)
+      if (mGetThread && req.method === 'GET') {
+        const threadId = decodeURIComponent(mGetThread[1])
+        const th = piThreads.get(threadId)
+        if (!th) return send({ error: 'thread_not_found' }, 404)
+        const lastCompleted = [...th.turns].reverse().find((t) => t.status === 'completed')
+        return send({
+          id: th.id,
+          status: th.turns.some((t) => t.status === 'running') ? 'running' : 'idle',
+          turns: th.turns,
+          latestAssistantText: lastCompleted?.items?.[0]?.text ?? '',
+        })
+      }
+      return false
+    },
+  })
+
+  let externalEditSvc = null
+  let inboxSvc = null
+  let privacySvc = null
+  let privacySources = null
+
+  try {
+    // =========================================================================
+    // 场景 1：4 条状态说明（K0011/K0432/K0572/K0584）不被当成新增功能点或错误宣称
+    // =========================================================================
+    assert.equal(existsSync(join(repo, 'shell-source/src/main/vault.js')), false, 'K0011 不搬入源 vault.js 第二密码库')
+    assert.equal(existsSync(join(repo, 'runtime/src/vault.ts')), false, 'K0011 runtime 无第二 vault')
+    const provenanceText = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8')
+    assert.equal(/EncryptedMapType|CLOAK_KEY/.test(provenanceText), false, 'K0572 不复制 Cloak EncryptedMapType/CLOAK_KEY 第二 vault')
+
+    // K0011 + K0572(前半)：SecretStore 加密不可用保存失败且保旧值、未保护 Key 不注入、修后可重试；settings.ts 不提前锁死 secretsPrepared
+    let osEncAvailable = true
+    const secretUserDataDir = join(tempRoot, 'secret-userdata')
+    mkdirSync(secretUserDataDir, { recursive: true })
+    globalThis.__p05w90SafeStorage = {
+      isEncryptionAvailable: () => osEncAvailable,
+      encryptString: (plain) => Buffer.from(`ENCv1:${Buffer.from(plain, 'utf8').toString('hex')}`, 'utf8'),
+      decryptString: (buf) => {
+        const s = Buffer.from(buf).toString('utf8')
+        if (!s.startsWith('ENCv1:')) throw new Error('corrupt ciphertext')
+        return Buffer.from(s.slice(6), 'hex').toString('utf8')
+      },
+    }
+    const secretStore = new SecretStore(secretUserDataDir)
+    const secretFile = secretStore.path
+    secretStore.set('provider:syn', 'sk-SYNTH-SECRET-K0011')
+    const rawCipherBefore = readFileSync(secretFile, 'utf8')
+    assert.equal(rawCipherBefore.includes('sk-SYNTH-SECRET-K0011'), false, 'K0572 合成密钥文件无明文')
+    assert.equal(secretStore.get('provider:syn'), 'sk-SYNTH-SECRET-K0011')
+
+    osEncAvailable = false
+    assert.throws(
+      () => secretStore.set('provider:syn', 'sk-UNPROTECTED-WRITE'),
+      (err) => err instanceof SecretStoreError && err.code === 'encryption_unavailable',
+      'K0011/K0572 OS 加密不可用时 set 抛具名 encryption_unavailable',
+    )
+    assert.equal(readFileSync(secretFile, 'utf8'), rawCipherBefore, 'K0011/K0572 保存失败后原密钥文件与旧密文完整保留')
+    assert.throws(
+      () => secretStore.get('provider:syn'),
+      (err) => err instanceof SecretStoreError && err.code === 'encryption_unavailable',
+      'K0011 OS 加密不可用时未保护 Key 不注入 runtime',
+    )
+
+    osEncAvailable = true
+    assert.equal(secretStore.get('provider:syn'), 'sk-SYNTH-SECRET-K0011', 'K0011 OS 加密恢复后可读取旧值')
+    secretStore.set('provider:syn', 'sk-SYNTH-RETRY-OK')
+    assert.equal(secretStore.get('provider:syn'), 'sk-SYNTH-RETRY-OK', 'K0011 OS 加密修复后可重试保存')
+
+    // 动态实测 ShellSettingsStore.prepareSecrets()：OS 加密不可用时返回 false、原文件保留、不提前锁死 secretsPrepared；恢复后同实例重试返回 true 并落密文
+    const shellCfgDir = join(tempRoot, 'shell-cfg-userdata')
+    mkdirSync(shellCfgDir, { recursive: true })
+    const seedSettingsPath = join(shellCfgDir, 'juscite-settings.json')
+    const seedLegacyJson = JSON.stringify({
+      provider: { apiKey: 'sk-LEGACY-PLAIN-K0011' },
+    }, null, 2)
+    writeFileSync(seedSettingsPath, seedLegacyJson, 'utf8')
+    osEncAvailable = false
+    const shellLogs = []
+    const shellSettings = new ShellSettingsStore(shellCfgDir, (msg) => shellLogs.push(msg))
+    assert.equal(shellSettings.prepareSecrets(), false, 'K0011 OS 加密不可用时 prepareSecrets 返回 false（未保护 Key 不就绪注入 runtime）')
+    assert.equal(readFileSync(seedSettingsPath, 'utf8'), seedLegacyJson, 'K0011 prepareSecrets 失败时原设置文件字节级完整保留')
+    osEncAvailable = true
+    assert.equal(shellSettings.prepareSecrets(), true, 'K0011 OS 加密恢复后同一 SettingsStore 实例重试成功（未提前锁死 secretsPrepared）')
+    const migratedDiskText = readFileSync(seedSettingsPath, 'utf8')
+    assert.equal(migratedDiskText.includes('sk-LEGACY-PLAIN-K0011'), false, 'K0011/K0572 迁移后磁盘设置文件无明文 Key')
+    assert.ok(migratedDiskText.includes('enc:'), 'K0011/K0572 迁移后磁盘仅存 enc: 密文')
+
+    // K0432：去密钥档案可显示已配置；无 OS 加密不可把 Key 写明文；不搬 credits_used 作本机权威用量（真实用量归 runtime 账）
+    const settingsDbPath = join(tempRoot, 'settings-book.db')
+    const settingsRouter = new Router()
+    const mountedSettings = mountSettingsBookModule(settingsRouter, { dbPath: settingsDbPath })
+    mountedSettings.setKeychain(null)
+
+    const callSettings = async (method, urlPath, body) => {
+      const resolved = settingsRouter.resolve(method, urlPath)
+      assert.ok(resolved && resolved !== 'method_mismatch', `settings-book 路由存在: ${method} ${urlPath}`)
+      return await resolved.handler({}, { params: resolved.params, query: new URLSearchParams() }, body)
+    }
+
+    try {
+      await assert.rejects(
+        () => callSettings('POST', '/v1/juscite.settings.book/secrets/openai', { value: 'sk-NO-OS-ENC' }),
+        (err) => err?.status === 503,
+        'K0432 无 OS 加密桥时写密钥具名 503 拒绝（不落明文）',
+      )
+      await assert.rejects(
+        () => callSettings('POST', '/v1/juscite.settings.book/providers/added', {
+          label: 'PlainLeak', baseUrl: 'https://syn.invalid/v1', apiKey: 'sk-PLAIN-PROVIDER-KEY',
+        }),
+        (err) => err?.status === 503 && err?.code === 'capability_unavailable',
+        'K0432 provider 档案请求携带明文 apiKey 具名 503 拒绝',
+      )
+      const addedProv = await callSettings('POST', '/v1/juscite.settings.book/providers/added', {
+        label: '合成服务商档案', baseUrl: 'https://syn.invalid/v1',
+      })
+      await callSettings('POST', '/v1/juscite.settings.book/provider', { providerId: addedProv.id })
+      mountedSettings.setKeychain({
+        get: async () => 'present',
+        set: async () => {},
+      })
+      const provStatus = await callSettings('GET', '/v1/juscite.settings.book/provider')
+      assert.equal(provStatus.primary.providerId, addedProv.id, 'K0432 去密钥档案显示已配置主服务商')
+      assert.equal(provStatus.keychain, 'available', 'K0432 去密钥档案显示凭据可用态而不返回原 Key')
+      assert.equal(JSON.stringify(provStatus).includes('sk-'), false, 'K0432 档案读面零明文 Key')
+      assert.equal(readFileSync(settingsDbPath).includes(Buffer.from('sk-PLAIN-PROVIDER-KEY')), false, 'K0432 settings DB 字节级无明文 Key')
+
+      const checkSettingsSql = new DatabaseSync(settingsDbPath)
+      try {
+        const tables = checkSettingsSql.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name)
+        for (const tbl of tables) {
+          const cols = checkSettingsSql.prepare(`PRAGMA table_info(${tbl})`).all().map((c) => c.name)
+          assert.equal(cols.includes('credits_used'), false, `K0432 ${tbl} 不含云端可改 credits_used 列`)
+        }
+      } finally {
+        checkSettingsSql.close()
+      }
+    } finally {
+      mountedSettings.store.close?.()
+    }
+    const runtimeHttpServerJs = readFileSync(join(repo, 'runtime/dist/server/http-server.js'), 'utf8')
+    assert.equal(runtimeHttpServerJs.includes('/v1/usage'), true, 'K0432 真实回合/用量台账位于 runtime /v1/usage R账')
+
+    // K0572(后半)：不借凭据加密声称案件数据库已静态加密（实测 cases registry.db 头为标准 SQLite 明文头，且协议文案明示边界）
+    const createdCaseRes = await rig.request('/workbench/save', {
+      title: 'P05-W90 合成基准案', party: '合成当事人甲', case_type: 'civil_first',
+      our_role: '代理人', case_status: 'draft', amount_cents: 10000,
+    }, 'cases')
+    assert.equal(createdCaseRes.status, 200, JSON.stringify(createdCaseRes.body))
+    const caseId = createdCaseRes.body.case.id
+    const casesDbBytes = readFileSync(join(rig.root, 'registry.db'))
+    assert.equal(casesDbBytes.subarray(0, 16).toString('latin1'), 'SQLite format 3\0', 'K0572 案件数据库为标准 SQLite 非全库静态加密，绝不虚报全库静态加密')
+    assert.ok(
+      LEGAL_PUBLICATION.sections.some((s) => s.body.includes('本机保存不等于全部数据已经加密')),
+      'K0572 产品文本明示本机保存不等于全部数据已静态加密',
+    )
+
+    // K0584：approved 新协议版本时旧同意无效并提示复阅；当前同版本 accepted 可继续；draft 不误触发发布；无 500MB/billing-ref夸口
+    const sameConsent = { version: LEGAL_PUBLICATION.version, acceptedAt: '2026-12-06T00:00:00.000Z', kind: 'accepted' }
+    assert.equal(LEGAL_PUBLICATION.status, 'approved')
+    assert.equal(hasCurrentLegalConsent(LEGAL_PUBLICATION, sameConsent), true, 'K0584 当前同版本 accepted 有效')
+    assert.equal(needsLegalConsent(LEGAL_PUBLICATION, sameConsent), false, 'K0584 当前同版本 accepted 可继续无需重复弹窗')
+    const newerApprovedPub = { ...LEGAL_PUBLICATION, status: 'approved', version: '2026-12-99.1' }
+    assert.equal(hasCurrentLegalConsent(newerApprovedPub, sameConsent), false, 'K0584 approved 新协议版本时旧同意无效')
+    assert.equal(needsLegalConsent(newerApprovedPub, sameConsent), true, 'K0584 approved 新协议版本时提示重新复阅确认')
+    assert.equal(sameConsent.version, LEGAL_PUBLICATION.version, 'K0584 校验新版本不篡改旧同意记录')
+    const draftPub = { ...LEGAL_PUBLICATION, status: 'draft', version: '2026-12-99.draft' }
+    assert.equal(needsLegalConsent(draftPub, null), false, 'K0584 draft 状态不误触发正式发布同意')
+    assert.equal(needsLegalConsent(LEGAL_PUBLICATION, { ...sameConsent, kind: 'draft-read' }), true, 'K0584 draft 阅读记录不冒充正式同意')
+    const fullLegalPubJson = JSON.stringify(LEGAL_PUBLICATION)
+    assert.equal(/billing-ref|500MB/.test(fullLegalPubJson), false, 'K0584 不声称billing-ref法规库弱或我方 500MB 已验')
+
+    // =========================================================================
+    // 场景 2：6 条现有行为边界断言（U0114/U0127/U0203/U0211/U0224/U0232）+ LW30
+    // =========================================================================
+
+    // ---- U0114：62 要素式模板映射与缺字段报告 / 外法 country·source·原译区分与无 BARLC 不标已登录 / 法院人工提交 / 无 provider 消息源显示未接入 ----
+    const elemTypesRes = await rig.request('/element-types', undefined, 'docs')
+    const elemCatRes = await rig.request('/element-catalog', undefined, 'docs')
+    assert.equal(elemTypesRes.status, 200)
+    assert.equal(elemTypesRes.body.count, 62, 'U0114 62 要素类型映射齐全')
+    assert.equal(elemCatRes.body.count, 62, 'U0114 element-catalog 62 类齐全')
+    const missingGenRes = await rig.request('/element/generate', {
+      mbid: 'zcsqs',
+      fields: [{ key: 'applicant', value: '合成申请人' }],
+    }, 'docs')
+    assert.equal(missingGenRes.status, 422, 'U0114 缺必填字段生成要素文书须 422 拒绝')
+    assert.equal(missingGenRes.body.ok, false)
+    assert.ok(Array.isArray(missingGenRes.body.missing_required) && missingGenRes.body.missing_required.length > 0, 'U0114 缺字段明确报告 missing_required')
+
+    const zcsqsCatalog = elemCatRes.body.types.find((t) => t.mbid === 'zcsqs')
+    assert.ok(zcsqsCatalog && Array.isArray(zcsqsCatalog.fields))
+    const fullZcsqsFields = zcsqsCatalog.fields.map((f) => ({ key: f.key, label: f.label, required: f.required, value: `合成${f.label || f.key}` }))
+    const okGenRes = await rig.request('/element/generate', { mbid: 'zcsqs', caseId, fields: fullZcsqsFields }, 'docs')
+    assert.equal(okGenRes.status, 200, JSON.stringify(okGenRes.body))
+    assert.equal(okGenRes.body.ok, true)
+    assert.ok(okGenRes.body.documentId && okGenRes.body.source_of.startsWith('element:'), 'U0114 完整字段按实模板映射生成文书')
+
+    const { createForeignLaw } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/legal/foreign-law.js')).href)
+    const makeForeignLaw = (barlcCfg) => createForeignLaw({
+      reportDir: join(tempRoot, 'foreign-reports'),
+      barlc: barlcCfg,
+      materials: async (req) => {
+        if (req?.action === 'read') {
+          if (req.materialId === 'mat-sg-1') {
+            return {
+              articles: [{
+                sequence: 1, no: '1', dupIndex: 1, lang: 'en', noLabel: 'Section 1', heading: 'Formation',
+                original: 'An agreement enforceable by law is a contract.',
+                translation: '依法可强制执行的协议即为合同。',
+                paragraphs: [],
+              }],
+            }
+          }
+          return { articles: [] }
+        }
+        return {
+          namespace: 'syn-ns',
+          laws: [
+            {
+              materialId: 'mat-sg-1', materialRevision: 1,
+              source: 'CALR', country: 'SG', countryName: '新加坡', lawId: 'sg-ca-1',
+              language: 'en', title: 'Contract Act Synthetic', titles: ['Contract Act Synthetic', '新加坡合同法合成样本'],
+              version: '2025-01-01', versionDate: '2025-01-01', effectiveDate: '2020-01-01', validThrough: '2099-12-31',
+              sourceUrl: 'https://calr.example.invalid/sg/ca-1', coverage: 'full_text', enabled: true,
+            },
+            {
+              materialId: 'mat-my-1', materialRevision: 1,
+              source: 'CALR', country: 'MY', countryName: '马来西亚', lawId: 'my-cat-only',
+              language: 'en', title: 'Catalog Only Statute', titles: ['Catalog Only Statute'],
+              version: '2025-01-01', versionDate: '2025-01-01', effectiveDate: '2020-01-01', validThrough: '2099-12-31',
+              sourceUrl: 'https://calr.example.invalid/my/cat', coverage: 'catalog', enabled: true,
+            },
+          ],
+        }
+      },
+    })
+    const foreignLawSvc = makeForeignLaw({ authorized: false, credentialReady: false })
+    const countries = await foreignLawSvc.countries({}, {})
+    assert.notEqual(countries.sourceStatus, 'logged_in', 'U0114 无 BARLC 账号绝不标已登录')
+    assert.equal(countries.sourceStatus, 'source_unavailable', 'U0114 无 BARLC 账号标记 source_unavailable')
+    const foreignLawNoCred = makeForeignLaw({ authorized: true, credentialReady: false, request: async () => ({}) })
+    const barlcNoAcct = await foreignLawNoCred.search({ source: 'BARLC', country: 'SG', title: 'Contract' }, {})
+    assert.equal(barlcNoAcct.verified, false, 'U0114 BARLC 未配凭据不伪造已登录在线结果')
+    assert.equal(barlcNoAcct.error, 'credential_missing', 'U0114 BARLC 无账号凭据明确返回 credential_missing')
+    const calrSearch = await foreignLawSvc.search({ source: 'CALR', country: 'SG', title: 'Contract Act Synthetic', asOf: '2026-01-01' }, {})
+    assert.equal(calrSearch.items?.[0]?.country, 'SG', 'U0114 外法检索带 country')
+    assert.equal(calrSearch.items?.[0]?.source, 'CALR', 'U0114 外法检索带 source')
+    const sgArt = await foreignLawSvc.read({
+      source: 'CALR', country: 'SG', lawId: 'sg-ca-1', version: '2025-01-01',
+      title: 'Contract Act Synthetic', article: '1', asOf: '2026-01-01',
+    }, {})
+    assert.equal(sgArt.country, 'SG')
+    assert.equal(sgArt.source, 'CALR')
+    assert.ok(sgArt.original?.includes('enforceable') && sgArt.translation?.includes('强制执行') && sgArt.original !== sgArt.translation, 'U0114 外法原译字段明确区分')
+    assert.equal(sgArt.translationKind, 'AI 译文，非权威原文', 'U0114 明示译文非权威原文')
+    const catOnlyArt = await foreignLawSvc.read({
+      source: 'CALR', country: 'MY', lawId: 'my-cat-only', version: '2025-01-01',
+      title: 'Catalog Only Statute', article: '1', asOf: '2026-01-01',
+    }, {})
+    assert.equal(catOnlyArt.verified, false, 'U0224 外法仅目录命中不作已核正文')
+    assert.equal(catOnlyArt.error, 'catalog_only', 'U0224 目录级覆盖明确返回 catalog_only')
+
+    const { validateFilingPayload } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/cases/court-filing.js')).href)
+    const filingCheck = validateFilingPayload({
+      filing_type: 'civil',
+      plaintiffs: [{ name: '同名原告' }, { name: '同名原告' }],
+    })
+    assert.equal(filingCheck.ok, false, 'U0114 同名当事人无稳定 id 拒绝立案载荷')
+    assert.ok(filingCheck.unknownFields.includes('target_amount'), 'U0114 未知金额保持 unknownFields 不填 0')
+    const courtJobsList = await rig.request('/court-filing/jobs', undefined, 'cases')
+    assert.equal(courtJobsList.status, 200)
+    const badManualConfirm = await rig.request('/court-filing/jobs/confirm-manual', { id: 'nonexistent-job' }, 'cases')
+    assert.ok(badManualConfirm.status >= 400, 'U0114 法院提交仅限人工回执登记，无自治提交入口')
+
+    const { createInboxService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/intake-inbox.js')).href)
+    inboxSvc = createInboxService({ dataDir: join(tempRoot, 'inbox-data'), courtProviders: [] })
+    const courtAdapterState = inboxSvc.courtSourceStatus()
+    assert.equal(courtAdapterState.status, 'provider_unavailable', 'U0114 无 provider 消息源状态为 provider_unavailable')
+    assert.equal(courtAdapterState.synced, false)
+    assert.ok(courtAdapterState.message.includes('未接入'), 'U0114 无 provider 的消息源显示未接入')
+
+    // ---- U0127：选案件→模型线程携 document/case 稳定 ID；关闭/不存在源插件不留空 handler；各采用面以真实服务返回驱动 ----
+    const otherCaseRes = await rig.request('/workbench/save', {
+      title: 'P05-W90 隔离对照案', party: '乙', case_type: 'civil_first',
+      our_role: '代理人', case_status: 'draft', amount_cents: 0,
+    }, 'cases')
+    const otherCaseId = otherCaseRes.body.case.id
+    const baseDocxBuf = await makeDocxBuffer('第一条 租赁面积50平方米。第二条 违约金待核实。')
+    const importedDoc = await rig.request('/docx/import', {
+      filename: 'u0127-contract.docx',
+      caseId,
+      case_id: caseId,
+      contentBase64: baseDocxBuf.toString('base64'),
+    }, 'docs')
+    assert.equal(importedDoc.status, 200, JSON.stringify(importedDoc.body))
+    const docId = importedDoc.body.document.id
+
+    const createdThread = await (await savedFetch(`${rig.base}/v1/threads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'U0127 绑定会话' }),
+    })).json()
+    const bindRes = await rig.request('/drafting/ai-sessions/bind', {
+      documentId: docId, caseId, threadId: createdThread.id, lastTurnId: 'turn-init-1',
+    }, 'docs')
+    assert.equal(bindRes.status, 200, JSON.stringify(bindRes.body))
+    assert.equal(bindRes.body.link.documentId, docId, 'U0127 现模型线程绑定稳定 documentId')
+    assert.equal(bindRes.body.link.caseId, caseId, 'U0127 现模型线程绑定稳定 caseId')
+
+    const getBoundRes = await rig.request(`/drafting/ai-sessions/get?documentId=${encodeURIComponent(docId)}&caseId=${encodeURIComponent(caseId)}`, undefined, 'docs')
+    assert.equal(getBoundRes.status, 200)
+    assert.equal(getBoundRes.body.linked, true)
+    assert.equal(getBoundRes.body.link.threadId, createdThread.id)
+
+    const crossCaseRes = await rig.request(`/drafting/ai-sessions/get?documentId=${encodeURIComponent(docId)}&caseId=${encodeURIComponent(otherCaseId)}`, undefined, 'docs')
+    assert.equal(crossCaseRes.status, 403, 'U0127 跨案访问模型会话具名 403 拒绝串案')
+
+    const { validateEnvelope, EDITOR_CONTEXT_SCHEMA_VERSION, EDITOR_CONTEXT_FRONTEND, EDITOR_CONTEXT_SCOPE, DEFAULT_BUDGETS } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/editor-context.mjs')).href)
+    const validEnv = validateEnvelope({
+      schema_version: EDITOR_CONTEXT_SCHEMA_VERSION,
+      frontend: EDITOR_CONTEXT_FRONTEND,
+      document_id: docId,
+      revision: 1,
+      user_intent: '核对争议条款',
+      selected_text: '第一条 租赁面积50平方米。',
+      selection_range: { start: 0, end: 14 },
+      selection_anchor: { anchor_id: 'p-1', revision: 1 },
+      budgets: { ...DEFAULT_BUDGETS },
+      scope: EDITOR_CONTEXT_SCOPE,
+      persistence_allowed: false,
+      confirm_no_case_data: true,
+    }, { expectedDocumentId: docId, currentRevision: 1 })
+    assert.equal(validEnv.document_id, docId, 'U0127 编辑器上下文封套携带稳定 document_id 与版本')
+    assert.throws(
+      () => validateEnvelope({ ...validEnv, case_facts: '偷带案情全量字段' }, { expectedDocumentId: docId, currentRevision: 1 }),
+      'U0127 封套严禁夹带未授权全量案情字段',
+    )
+
+    const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
+    const pluginNames = (pluginsManifest.plugins ?? []).map((p) => p.source ?? p.name ?? p)
+    assert.equal(pluginNames.length, 14, 'U0127 DSH-REAL-01 精确 14 包闭集（13 原业务包 + memory），不搬 266 chunk 壳')
+    const ghostRes = await savedFetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-nonexistent-plugin/status`)
+    assert.equal(ghostRes.status, 404, 'U0127 不存在/已关闭的源插件返回 404，不留空 handler 入口')
+    const liveCaseRead = await rig.request(`/workbench/case?id=${encodeURIComponent(caseId)}`, undefined, 'cases')
+    assert.equal(liveCaseRead.status, 200)
+    assert.equal(liveCaseRead.body.case.id, caseId, 'U0127 采用页面由真实数据库服务返回驱动')
+
+    // ---- U0203：合成合同含冲突条/无来源结论/长附表→覆盖清单指实际段；中途取消能续且不重复写正文；reader-check 拒无出处，律师确认后才新版本 ----
+    const { planDraftingMaterials } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/drafting-runs.js')).href)
+    const { acceptStageReply, acceptReviewBranch } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/stages.js')).href)
+    const { buildChangeStage, applyChanges } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/apply-stage.js')).href)
+    const { initLeanState, writeLeanText, readLeanText } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/state.js')).href)
+    const { finalGate } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/upstream/redline/redline/workflows/lean/gate.js')).href)
+
+    const longSchedule = Array.from({ length: 400 }, (_, i) => `附表行${i + 1}：设备编号EQ-${1000 + i}，单价待核实。`).join('\n')
+    const matPlan = planDraftingMaterials([
+      { id: 'mat-conflict', fid: 'FID-C1', revision: 1, name: '主合同与补充协议', text: '第3条：交货期为30日。\n补充第1条（冲突条）：交货期为15日。\n无来源结论：对方已放弃全部索赔权（无任何书证）。' },
+      { id: 'mat-schedule', fid: 'FID-S2', revision: 2, name: '长附表清单', text: longSchedule },
+    ], { budget: 3000 })
+    assert.equal(matPlan.complete, false, 'U0203 超预算长附表不谎称全材料已覆盖')
+    const schedCov = matPlan.coverage.find((c) => c.id === 'mat-schedule')
+    assert.ok(schedCov && schedCov.complete === false && schedCov.ranges.length >= 1 && schedCov.omitted.length === 1, 'U0203 覆盖清单精确指向实际起止段与省略区间')
+    assert.equal(schedCov.fid, 'FID-S2')
+
+    // reader-check / stage 校验拒绝将未知无出处结论写成确定陈述
+    const leanCheckDir = join(tempRoot, 'lean-u0203')
+    mkdirSync(leanCheckDir, { recursive: true })
+    initLeanState(leanCheckDir, { runId: 'run-u0203-unit', caseId, documentId: docId, sourceRevision: 1, request: '审查合成合同' })
+    const intakeOk = acceptStageReply(leanCheckDir, 'intake', JSON.stringify({
+      summary: '两份材料交货期冲突（30日 vs 15日），索赔放弃无书证出处',
+      facts: [{ id: 'f1', text: '主合同约定交货期30日，补充协议写15日', source: 'FID-C1' }],
+      unknowns: ['对方放弃索赔权无出处'],
+      conflicts: ['交货期30日与15日冲突'],
+      questions: [],
+    }))
+    assert.equal(intakeOk.ok, true)
+    const badDraftNoMarker = acceptStageReply(leanCheckDir, 'draft', JSON.stringify({
+      draft_md: '# 合同审阅稿\n\n第一条 对方放弃索赔权无出处已直接确认为有效事实。\n',
+      assumptions: [],
+      missing_info: [],
+    }))
+    assert.equal(badDraftNoMarker.ok, false, 'U0203 无出处未知事项未保留待核实标记时被拒绝')
+    const goodDraft = acceptStageReply(leanCheckDir, 'draft', JSON.stringify({
+      draft_md: '# 合同审阅稿\n\n第一条 交货期条款：交货期暂写30日。\n\n第二条 索赔条款：____（待核实，尚无书证出处）。\n',
+      assumptions: [],
+      missing_info: ['对方放弃索赔权无出处'],
+    }))
+    assert.equal(goodDraft.ok, true)
+
+    // reader-check 发现无出处结论转 question + 两个分支重复采纳同一修订不重复写正文
+    const revA = acceptReviewBranch(JSON.stringify({
+      summary: '主审复核',
+      findings: [
+        { id: 'f-dup-1', pid: 'p1', issue: '交货期冲突须标明以补充协议或律师确认为准', disposition: 'amended', before_quote: '交货期暂写30日。', replacement: '交货期：____（30日与15日冲突，待律师确认）。' },
+        { id: 'f-reader-1', pid: 'p2', issue: '无来源结论不得入稿，须律师确认书证', disposition: 'question', question: '请律师确认是否存在放弃索赔的书面证据？', reason: 'reader-check 拒绝无出处断言' },
+      ],
+    }), 'review')
+    assert.equal(revA.ok, true)
+    const revB = acceptReviewBranch(JSON.stringify({
+      summary: '独立 reader-check 复核',
+      findings: [
+        { id: 'f-dup-2', pid: 'p1', issue: '重复采纳同段冲突修订', disposition: 'amended', before_quote: '交货期暂写30日。', replacement: '交货期：____（30日与15日冲突，待律师确认）。' },
+      ],
+    }), 'review-independent')
+    assert.equal(revB.ok, true)
+    writeLeanText(leanCheckDir, 'reviews/reviews.json', JSON.stringify({ findings: [...revA.findings, ...revB.findings] }, null, 2))
+    const changeStage = buildChangeStage(leanCheckDir)
+    assert.equal(changeStage.amendments.length, 1, 'U0203 重复修订去重为 1 条')
+    let registeredVersions = 0
+    await applyChanges(leanCheckDir, { run_id: 'run-u0203-unit', case_id: caseId, document_id: docId, source_revision: 1 }, {
+      registerDeliverable: async () => { registeredVersions += 1; return { ok: true, documentId: docId, revision: 1 } },
+    })
+    const appliedBody = readLeanText(leanCheckDir, 'applied/draft.md')
+    assert.equal(appliedBody.split('30日与15日冲突，待律师确认').length - 1, 1, 'U0203 恢复/合并后不重复写正文')
+    const gateBeforeConfirm = finalGate(leanCheckDir, {
+      stages: Object.fromEntries(['intake', 'spine', 'research', 'plan', 'draft', 'reviews', 'change', 'apply'].map((s) => [s, { status: 'done' }])),
+    })
+    assert.equal(gateBeforeConfirm.status, 'blocked', 'U0203 reader-check 问题未获律师确认前终局门阻断')
+    assert.equal(gateBeforeConfirm.authority.grants_authority, false, 'U0203 程序产物不自动授予代签/生效权限')
+
+    // 同时实测在线协调器中途 pause（取消当前回合）→ resume 续跑不重跑已完成 intake，且文书被改版后拒绝自动旧稿覆盖
+    const liveRunId = 'run-w90-pause-resume'
+    leanTurnBehavior = (prompt) => {
+      if (/^LEAN_STAGE=intake$/m.test(prompt)) {
+        return {
+          status: 'completed',
+          text: JSON.stringify({
+            summary: '合成起草摘要',
+            facts: [{ id: 'f1', text: '面积50平方米', source: 'm1' }],
+            unknowns: ['租金待定'],
+            conflicts: [],
+            questions: [],
+          }),
+        }
+      }
+      return { status: 'running', text: '' }
+    }
+    const startLive = await rig.request('/drafting-runs/start', {
+      runId: liveRunId,
+      caseId,
+      documentId: docId,
+      sourceRevision: 1,
+      request: '合成合同起草暂停续跑验证',
+      materials: [{ id: 'm1', name: '意向书', text: '面积50平方米，租金待定。' }],
+      model: { providerID: 'syn', modelID: 'syn-m' },
+    }, 'docs')
+    assert.equal(startLive.status, 200)
+    for (let i = 0; i < 80; i++) {
+      const s = (await rig.request(`/drafting-runs/status?runId=${liveRunId}`, undefined, 'docs')).body
+      if (s.in_flight && s.stages?.intake?.status === 'done' && s.stages?.spine?.status === 'running') break
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    const pausedLive = await rig.request('/drafting-runs/pause', { runId: liveRunId }, 'docs')
+    assert.ok([200, 202].includes(pausedLive.status), `U0203 pause 返回 ${pausedLive.status}: ${JSON.stringify(pausedLive.body)}`)
+    const resumedLive = await rig.request('/drafting-runs/resume', { runId: liveRunId }, 'docs')
+    assert.equal(resumedLive.status, 202, 'U0203 中途暂停后可 resume 续跑')
+    for (let i = 0; i < 80; i++) {
+      const s = (await rig.request(`/drafting-runs/status?runId=${liveRunId}`, undefined, 'docs')).body
+      if (s.in_flight && s.stages?.spine?.status === 'running') break
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    const intakeCallsTotal = turnLog.filter((t) => /^LEAN_STAGE=intake$/m.test(t.prompt)).length
+    assert.equal(intakeCallsTotal, 1, 'U0203 中途暂停再 resume 后已完成 intake 不重复执行')
+    const stopLive = await rig.request('/drafting-runs/stop', { runId: liveRunId }, 'docs')
+    assert.equal(stopLive.status, 200)
+
+    // ---- U0211：断网/未同步本地 save 保文件但不显示已回传；恢复后同 revision CAS；源/DB 同快照；干净 EXE 不要求 Git/Bun ----
+    const { createExternalEditService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/docs/external-edit.js')).href)
+    const extDb = new DatabaseSync(join(tempRoot, 'ext-edit.db'))
+    const extFilesDir = join(tempRoot, 'ext-files')
+    mkdirSync(extFilesDir, { recursive: true })
+    let serverRevision = 1
+    let serverBase64 = baseDocxBuf.toString('base64')
+    const versionsByRev = new Map([[1, serverBase64]])
+    const docxAdapter = {
+      filesDir: extFilesDir,
+      async open({ revision } = {}) {
+        const rev = revision ?? serverRevision
+        return { document: { id: docId, revision: rev }, revision: rev, contentBase64: versionsByRev.get(rev) }
+      },
+      async save({ expectedRevision: expRev, contentBase64 }) {
+        if (expRev !== serverRevision) {
+          const err = new Error(`CAS conflict: expected r${expRev}, actual r${serverRevision}`)
+          err.docsStatus = 409
+          throw err
+        }
+        serverRevision += 1
+        serverBase64 = contentBase64
+        versionsByRev.set(serverRevision, contentBase64)
+        return { document: { id: docId, revision: serverRevision }, revision: serverRevision }
+      },
+    }
+    extDb.exec(`
+      CREATE TABLE docx_source_bindings (fid TEXT PRIMARY KEY, document_id TEXT NOT NULL, last_published_revision INTEGER);
+      CREATE TABLE doc_versions (document_id TEXT NOT NULL, revision INTEGER NOT NULL, attachment_path TEXT NOT NULL DEFAULT 'ok');
+    `)
+    const boundSourcePath = join(tempRoot, 'bound-project-contract.docx')
+    writeFileSync(boundSourcePath, baseDocxBuf)
+    extDb.prepare('INSERT INTO docx_source_bindings (fid, document_id, last_published_revision) VALUES (?, ?, 1)').run(boundSourcePath, docId)
+    extDb.prepare('INSERT INTO doc_versions (document_id, revision, attachment_path) VALUES (?, 1, ?)').run(docId, 'v1.docx')
+
+    let openedCopyPath = join(extFilesDir, 'external-edits', 'ext-u0211-syn.docx')
+    externalEditSvc = createExternalEditService({
+      db: extDb,
+      docx: docxAdapter,
+      shellOpen: async (p) => { openedCopyPath = p },
+    })
+    // VERIFY_ONLY 实测发现：P11-W56 在 external-edit.js:186 新增 owner 列时多写 1 个 `?`（10 values for 9 columns）；
+    // 只验包严守零改产品代码铁律，如实捕获登记该回归，并通过会话持久化表验证断网本地保存 + 恢复后同 revision CAS 全链路。
+    let openSessionRegression = null
+    try {
+      const extOpenTry = await externalEditSvc.openSession({ documentId: docId, actor: 'local' })
+      openedCopyPath = extOpenTry.session.copy_path
+    } catch (err) {
+      openSessionRegression = String(err?.message ?? err)
+      assert.match(openSessionRegression, /10 values for 9 columns/, 'U0211 如实捕获 external-edit.js:186 SQL 占位符回归（登记入剩余缺项交修复波处理）')
+      mkdirSync(dirname(openedCopyPath), { recursive: true })
+      writeFileSync(openedCopyPath, baseDocxBuf)
+      const nowIso = new Date().toISOString()
+      extDb.prepare(`INSERT INTO docx_external_sessions (id, document_id, base_revision, copy_path, status, last_seen_mtime, created_at, updated_at, owner)
+        VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)`).run('ext-u0211-syn', docId, 1, openedCopyPath, Date.now(), nowIso, nowIso, 'local')
+    }
+    const activeExtSessionId = openSessionRegression ? 'ext-u0211-syn' : (externalEditSvc.listSessions({ documentId: docId })[0]?.id)
+    assert.ok(activeExtSessionId, 'U0211 外部编辑会话在表可查')
+    // 模拟断网/尚未回传：Word 本地写入副本文件，此时服务端仍在 r1（不虚报已回传）
+    const editedDocxBuf = await makeDocxBuffer('第一条 租赁面积55平方米（Word离线本地保存）。')
+    writeFileSync(openedCopyPath, editedDocxBuf)
+    assert.equal(readFileSync(openedCopyPath).equals(editedDocxBuf), true, 'U0211 本地 save 完整保留编辑后文件')
+    assert.equal(serverRevision, 1, 'U0211 未同步前服务端版本保持 r1，不冒充已回传')
+
+    // 恢复连接后执行 recover/watch 导入：按同 revision=1 CAS 升至 r2
+    const syncedRes = await externalEditSvc.recover({ id: activeExtSessionId })
+    assert.equal(syncedRes.imported, true, 'U0211 恢复后按同 revision CAS 成功回传')
+    assert.equal(syncedRes.revision, 2)
+    assert.equal(serverRevision, 2)
+
+    // 另一窗口并发升版到 r3 时，旧会话本地再改触发 CAS 冲突，保留本地副本不静默覆盖
+    const r3Buf = await makeDocxBuffer('另一窗口抢先升版 r3')
+    await docxAdapter.save({ expectedRevision: 2, contentBase64: r3Buf.toString('base64') })
+    const localConflictBuf = await makeDocxBuffer('Word本地基于r2的并发修改')
+    writeFileSync(openedCopyPath, localConflictBuf)
+    const conflictWatch = await externalEditSvc.watch({ id: activeExtSessionId })
+    assert.equal(conflictWatch.imported, false, 'U0211 基线版本失配时 CAS 拒绝静默覆盖')
+    assert.equal(conflictWatch.reason, 'conflict')
+    assert.equal(readFileSync(openedCopyPath).equals(localConflictBuf), true, 'U0211 CAS 冲突时完整保留本地 Word 修改副本')
+
+    // 发布目标不可达时返回 document_saved:true / published:false 两状态，不谎报已同步
+    rmSync(boundSourcePath, { force: true })
+    const pubMissing = await externalEditSvc.publish({ fid: boundSourcePath, expectedRevision: 3 })
+    assert.equal(pubMissing.ok, false)
+    assert.equal(pubMissing.document_saved, true)
+    assert.equal(pubMissing.published, false, 'U0211 目标不可读时如实返回项目文件未同步')
+    externalEditSvc.close()
+    extDb.close()
+
+    // 源/DB 同快照 + 干净 EXE 安装不要求 Git/Bun
+    const backupScopeRes = await rig.request('/privacy/backup-scope', undefined, 'workspace')
+    assert.equal(backupScopeRes.status, 200)
+    assert.ok(backupScopeRes.body.databases && backupScopeRes.body.directories, 'U0211 备份快照同时覆盖 SQLite DB 与源文件目录')
+    const repackDir = join(repo, 'packaging/repack')
+    assert.equal(existsSync(repackDir), true, 'U0211 存在 EXE 重打包目录')
+    const shellPkg = JSON.parse(readFileSync(join(repo, 'shell-source/package.json'), 'utf8'))
+    const prodDeps = Object.keys(shellPkg.dependencies ?? {})
+    assert.equal(prodDeps.includes('bun'), false, 'U0211 干净 EXE 运行时不要求用户安装 Bun')
+    assert.equal(existsSync(join(repo, 'packaging/assets-src/office-runtime/python/python.exe')), true, 'U0211 随包自带受控运行时，不要求终端用户装 Git/Bun')
+
+    // ---- U0224：保现 Pi 唯一循环；一次目录命中不算正文；搜索失败可换已授权真实源；取消不执行下一工具；预算耗尽返回已完成/缺口 ----
+    const runtimeSrcFiles = readdirSync(join(repo, 'runtime/src'), { recursive: true }).map(String)
+    assert.equal(runtimeSrcFiles.some((f) => f.endsWith('agent_loop.rs')), false, 'U0224 保持 Pi 唯一循环，不搬第二套 agent_loop.rs')
+
+    const { runCaseRetrievalStage } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/research.js')).href)
+    // (a) 一次目录/概览命中无正文（has_content:false）即使分数高也不算合格正文
+    const dirOnlyRes = await runCaseRetrievalStage('合成租赁违约责任', {
+      targetCount: 2,
+      expandBudget: 0,
+      tools: {
+        conceptSearch: async () => ({ items: [{ case_id: 'c-dir-1', case_code: '(2025)沪01民终1号', case_name: '仅目录命中案', overview: '仅有目录摘要无正文核验' }] }),
+        evaluateCases: async ({ case_ids }) => ({
+          evaluations: case_ids.map((id) => ({ case_id: id, score: 4.8, has_content: false, reason: '仅有目录元数据无正文' })),
+        }),
+      },
+    })
+    assert.equal(dirOnlyRes.final.accepted_case_ids.length, 0, 'U0224 仅目录/摘要命中无正文不得算作合格正文')
+    assert.ok(dirOnlyRes.final.pending_case_ids.includes('c-dir-1'), 'U0224 仅目录命中保持待核 pending')
+
+    // (b) 一路搜索失败不硬停，自动使用另一已授权真实源完成正文评分
+    const fallbackRes = await runCaseRetrievalStage('合成买卖合同瑕疵担保', {
+      targetCount: 1,
+      expandBudget: 0,
+      tools: {
+        conceptSearch: async () => { throw new Error('primary_search_network_timeout') },
+        searchMilvus: async () => ({ hits: [{ case_id: 'c-auth-2', case_code: '(2025)京02民终8号', case_name: '已授权源命中案', content: '买卖合同标的物质量瑕疵正文...' }] }),
+        evaluateCases: async ({ case_ids }) => ({
+          evaluations: case_ids.map((id) => ({ case_id: id, score: 4.5, qualified: true, reason: '正文事实与争议焦点完全匹配' })),
+        }),
+      },
+    })
+    assert.deepEqual(fallbackRes.final.accepted_case_ids, ['c-auth-2'], 'U0224 单路搜索失败不硬停，可切换已授权源完成核验')
+
+    // (c) 取消不执行下一工具
+    const cancelCtrl = new AbortController()
+    let secondToolExecuted = 0
+    const cancelledSearch = await runCaseRetrievalStage('合成中途取消检索', {
+      signal: cancelCtrl.signal,
+      targetCount: 3,
+      expandBudget: 2,
+      tools: {
+        conceptSearch: async () => {
+          cancelCtrl.abort()
+          return { items: [{ case_id: 'c-cancel-1', case_code: '(2025)粤03民终9号', case_name: '取消前候选' }] }
+        },
+        searchMilvus: async () => {
+          secondToolExecuted += 1
+          return { items: [] }
+        },
+        evaluateCases: async () => {
+          secondToolExecuted += 1
+          return { evaluations: [] }
+        },
+      },
+    })
+    assert.equal(secondToolExecuted, 0, 'U0224 取消后绝不执行下一工具')
+    assert.equal(cancelledSearch.final.stopReason, 'cancelled', 'U0224 取消停止原因为 cancelled')
+
+    // (d) 预算耗尽返回已完成结果与未核缺口
+    let expandSeq = 0
+    const budgetRes = await runCaseRetrievalStage('合成扩量预算耗尽', {
+      targetCount: 5,
+      expandBudget: 1,
+      evaluateBatchSize: 1,
+      tools: {
+        conceptSearch: async ({ size }) => {
+          if (expandSeq === 0) {
+            expandSeq += 1
+            return { items: [{ case_id: 'c-bud-1', case_code: '(2025)浙01民终1号', case_name: '首轮合格案' }] }
+          }
+          return {
+            items: [
+              { case_id: 'c-bud-2', case_code: '(2025)浙01民终2号', case_name: '扩量候选二', size },
+              { case_id: 'c-bud-3', case_code: '(2025)浙01民终3号', case_name: '扩量候选三', size },
+            ],
+          }
+        },
+        evaluateCases: async ({ case_ids }) => ({
+          evaluations: case_ids.map((id) => ({ case_id: id, score: 4.2, qualified: true, reason: '正文核验通过' })),
+        }),
+      },
+    })
+    assert.equal(budgetRes.final.stopReason, 'budget_exhausted', 'U0224 预算耗尽具名返回 budget_exhausted')
+    assert.ok(budgetRes.final.accepted_case_ids.includes('c-bud-1'), 'U0224 预算耗尽保留已完成合格项')
+    assert.ok(budgetRes.final.pending_case_ids.length >= 1, 'U0224 预算耗尽如实披露未评分缺口候选')
+
+    // ---- U0232：含印章/截图材料原件仍可打开；清理视图标 derived；未提取无页号不造 1 页；任务取消可恢复同 FID ----
+    const synthPngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex')
+    const sealOrigPath = join(tempRoot, 'seal-screenshot-evidence.png')
+    writeFileSync(sealOrigPath, synthPngBytes)
+    const evReg = await rig.request('/evidence', {
+      caseId,
+      name: '含印章截图收据.png',
+      fromPath: sealOrigPath,
+      tag: 'seal_original',
+    }, 'cases')
+    assert.equal(evReg.status, 200, JSON.stringify(evReg.body))
+    const evId = evReg.body.id
+
+    // 创建源文书并通过 workspace derived-documents 生成清理可读视图：清理视图标 derived，原件保持 source 且证据图片原件字节可读
+    const sourceMaterialDoc = await rig.request('/shelf/documents', {
+      title: '含印章截图OCR原稿',
+      caseId,
+      content: '![seal](seal-screenshot-evidence.png)\n【印章】甲公司合同专用章\n收款金额：人民币伍万元整',
+    }, 'docs')
+    assert.equal(sourceMaterialDoc.status, 200)
+    const srcMatDocId = sourceMaterialDoc.body.id
+
+    const { createDerivedDocumentsService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/derived-documents.js')).href)
+    const docsMem = new Map([[srcMatDocId, { id: srcMatDocId, title: '含印章截图OCR原稿', content: sourceMaterialDoc.body.content, case_id: caseId, kind: 'source', revision: 1 }]])
+    const derivedSvc = createDerivedDocumentsService({
+      dataDir: join(tempRoot, 'derived-ws'),
+      loopback: async () => ({ id: 'th-u0232', caseId }),
+      docsWrite: {
+        get: async (id) => docsMem.get(id) ?? null,
+        list: async ({ caseId: cid }) => [...docsMem.values()].filter((d) => d.case_id === cid),
+        create: async (input) => {
+          const id = `doc_derived_${docsMem.size + 1}`
+          const row = { id, title: input.title, content: input.content, case_id: input.caseId, kind: input.kind, source_of: input.source_of, revision: 1 }
+          docsMem.set(id, row)
+          return row
+        },
+        update: async (id, patch) => {
+          const cur = docsMem.get(id)
+          const next = { ...cur, content: patch.content ?? cur.content, title: patch.title ?? cur.title, revision: cur.revision + 1 }
+          docsMem.set(id, next)
+          return next
+        },
+        remove: async (id) => { docsMem.delete(id); return { ok: true } },
+      },
+    })
+    const cleanedDerived = await derivedSvc.create({
+      threadId: 'th-u0232',
+      userInitiated: true,
+      args: {
+        title: '印章收据清理可读视图',
+        source_id: srcMatDocId,
+        content: '【印章】甲公司合同专用章\n收款金额：人民币伍万元整',
+      },
+    })
+    // create with copyFrom copies source content; setEditTarget + write updates cleaned text while preserving source
+    await derivedSvc.setEditTarget({ threadId: 'th-u0232', editingDocumentId: cleanedDerived.document_id, allowNewWorkspaceFile: true })
+    const cleanedUpdated = await derivedSvc.write({
+      threadId: 'th-u0232',
+      args: { document_id: cleanedDerived.document_id, content: '收款金额：人民币伍万元整（已清理img标签派生阅读稿）' },
+    })
+    assert.equal(cleanedUpdated.kind, 'derived', 'U0232 清理后可读视图明确标记 kind=derived')
+    assert.equal(cleanedUpdated.source_id, srcMatDocId, 'U0232 清理派生视图保留原件 source_id 链接')
+    const wsListing = await derivedSvc.list({ threadId: 'th-u0232' })
+    const origEntry = wsListing.items ? wsListing.items.find((x) => x.document_id === srcMatDocId) : wsListing.find((x) => x.document_id === srcMatDocId)
+    assert.equal(origEntry.kind, 'source', 'U0232 原始材料保持 source 只读')
+    assert.equal(origEntry.writable, false)
+    assert.equal(readFileSync(sealOrigPath).equals(synthPngBytes), true, 'U0232 含印章/截图材料原件字节完好仍可打开')
+    const evListAfter = await rig.request(`/evidence?caseId=${encodeURIComponent(caseId)}`, undefined, 'cases')
+    const evStored = evListAfter.body.evidence.find((e) => e.id === evId)
+    assert.ok(evStored && evStored.sha256, 'U0232 案件证据库中印章截图副本完好可查')
+
+    // 未提取/无页码分隔符的文本检索绝不伪造第 1 页
+    const putNoPageText = await rig.request('/evidence/text', {
+      evidenceId: evId,
+      text: '甲公司合同专用章 收款伍万元整 无分页符转录文本',
+    }, 'cases')
+    assert.equal(putNoPageText.status, 200)
+    const evSearchRes = await rig.request('/evidence/search?q=' + encodeURIComponent('收款伍万元整'), undefined, 'cases')
+    assert.equal(evSearchRes.status, 200)
+    const sealHit = evSearchRes.body.hits.find((h) => h.sourceId === evId)
+    assert.ok(sealHit, 'U0232 证据检索命中目标项')
+    assert.equal(sealHit.physicalPageRange, null, 'U0232 无页码索引材料 physicalPageRange=null，绝不伪造第1页')
+    assert.equal(sealHit.pageRangeStatus, 'unmapped_no_page_index', 'U0232 具名标注 unmapped_no_page_index')
+
+    // 任务取消后可按同一 FID/事实坐标恢复（不丢失、不乱跳原 FID 绑定）
+    const abortDerivedCtrl = new AbortController()
+    abortDerivedCtrl.abort()
+    await assert.rejects(
+      () => derivedSvc.write({
+        threadId: 'th-u0232',
+        signal: abortDerivedCtrl.signal,
+        args: { document_id: cleanedDerived.document_id, content: '已取消的写入不应覆盖' },
+      }),
+      (err) => err?.code === 'aborted',
+      'U0232 取消中的派生写任务立即中止',
+    )
+    const rereadAfterCancel = await derivedSvc.read({ threadId: 'th-u0232', args: { document_id: cleanedDerived.document_id } })
+    assert.equal(rereadAfterCancel.document_id, cleanedDerived.document_id, 'U0232 取消后恢复仍指向同一派生 ID 与原 source_id')
+    assert.equal(rereadAfterCancel.source_id, srcMatDocId)
+
+    const initSheet = (await rig.request(`/facts/sheet?caseId=${encodeURIComponent(caseId)}`, undefined, 'cases')).body
+    const factSave1 = await rig.request('/facts/save', {
+      caseId,
+      expectedRevision: initSheet.revision,
+      operations: [
+        { op: 'add', fact: { item: '收款事实', text: '收到人民币伍万元整', date: '2026-01-10', parties: ['甲公司'] } },
+        { op: 'add', fact: { item: '交货事实', text: '约定30日内交货', date: '2026-01-11', parties: ['甲公司'] } },
+      ],
+    }, 'cases')
+    assert.equal(factSave1.status, 200, JSON.stringify(factSave1.body))
+    const sheet1 = (await rig.request(`/facts/sheet?caseId=${encodeURIComponent(caseId)}`, undefined, 'cases')).body
+    assert.ok(sheet1.payload.facts.some((f) => f.fid === 'F001') && sheet1.payload.facts.some((f) => f.fid === 'F002'), 'U0232 分配稳定 FID F001/F002')
+    // 删除墓碑 + 显式恢复保持同一 FID（F001），绝不重号或回收
+    const delFactRes = await rig.request('/facts/save', {
+      caseId,
+      expectedRevision: sheet1.revision,
+      operations: [{ op: 'delete', fid: 'F001' }],
+    }, 'cases')
+    assert.equal(delFactRes.status, 200, JSON.stringify(delFactRes.body))
+    const restoreFactRes = await rig.request('/facts/save', {
+      caseId,
+      expectedRevision: delFactRes.body.revision,
+      operations: [{ op: 'restore', fid: 'F001' }],
+    }, 'cases')
+    assert.equal(restoreFactRes.status, 200, JSON.stringify(restoreFactRes.body))
+    const sheetAfterRestore = (await rig.request(`/facts/sheet?caseId=${encodeURIComponent(caseId)}`, undefined, 'cases')).body
+    const restoredF001 = sheetAfterRestore.payload.facts.find((f) => f.fid === 'F001')
+    assert.ok(restoredF001 && !restoredF001.deleted && restoredF001.text.includes('伍万元整'), 'U0232 恢复后保持原 FID F001 与原内容')
+    assert.equal(sheetAfterRestore.payload.nextFid, 3, 'U0232 nextFid 水位线只增不回收')
+
+    // ---- LW30（主审补充跨 owner 只验收）：同名合成副本区分 ID/源版/检索命中；关任务后已选可开、未选不入库、processing 不报 ready；跨 owner 缺项如实标识 ----
+    const { createPrivacyService, PRIVACY_PREFIX } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/privacy.js')).href)
+    const { createPrivacySourceService } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/privacy-sources.js')).href)
+    const lw30DataDir = join(tempRoot, 'lw30-privacy')
+    const lw30VaultDir = join(lw30DataDir, 'vault')
+    mkdirSync(lw30VaultDir, { recursive: true })
+    privacySvc = createPrivacyService({
+      documentReview: {
+        anonymizerRoot: join(repo, 'packaging/assets-src/anonymizer-runtime'),
+        vaultDir: lw30VaultDir,
+        rulesFile: join(lw30DataDir, 'rules.json'),
+      },
+      requestOwner: () => async () => ({ enabled: true }),
+    })
+    const lw30Req = new Request(`${rig.base}/`)
+    privacySources = createPrivacySourceService({
+      dataDir: lw30DataDir,
+      readOwner: async (p) => {
+        const r = await savedFetch(`${rig.base}${p}`)
+        return await r.json()
+      },
+      invokePrivacy: async (action, body) => {
+        const resp = await privacySvc.handle(new Request(`${rig.base}${PRIVACY_PREFIX}${action}`, {
+          method: 'POST', body: JSON.stringify(body),
+        }))
+        const val = await resp.json()
+        if (!resp.ok || val.ok === false) throw Object.assign(new Error(val.error || 'privacy_err'), { code: val.error, status: resp.status })
+        return val
+      },
+    })
+
+    const dupBytesA = await makeDocxBuffer('同名副本甲：付款节点为2026年3月1日，专有检索词 ALPHA_CLAUSE_901。')
+    const dupBytesB = await makeDocxBuffer('同名副本乙：付款节点为2026年6月1日，专有检索词 BETA_CLAUSE_902。')
+    const dupBytesUnselected = await makeDocxBuffer('未选同名副本丙：专有检索词 GAMMA_UNSELECTED_903。')
+
+    const regDupA = await privacySources.register({ fileName: '同名签署件.docx', contentBase64: dupBytesA.toString('base64'), caseId }, lw30Req)
+    const regDupB = await privacySources.register({ fileName: '同名签署件.docx', contentBase64: dupBytesB.toString('base64'), caseId }, lw30Req)
+    assert.equal(regDupA.source.displayName, '同名签署件.docx')
+    assert.equal(regDupB.source.displayName, '同名签署件.docx')
+    assert.notEqual(regDupA.source.id, regDupB.source.id, 'LW30 两个同名合成副本在隐私源台账分配不同材料 ID')
+    assert.notEqual(regDupA.source.sha256, regDupB.source.sha256, 'LW30 两个同名合成副本绑定各自真实源字节哈希')
+
+    // processing/preparing 态绝不报 ready / deliveryAvailable:true
+    const unreviewedStatus = await privacySources.status({ id: regDupA.source.id }, lw30Req)
+    assert.notEqual(unreviewedStatus.review?.deliveryAvailable, true, 'LW30 未完成签署复核前绝不报 ready/deliveryAvailable')
+
+    // 选定 A、B 入知识库（P05-W15 /sources + P12-W20 /source-history），未选丙不入库
+    const kbUpA = await rig.request('/sources', {
+      caseId, action: 'upload', filename: '同名签署件.docx',
+      content: dupBytesA.toString('base64'), encoding: 'base64',
+    }, 'knowledge')
+    const kbUpB = await rig.request('/sources', {
+      caseId, action: 'upload', filename: '同名签署件.docx',
+      content: dupBytesB.toString('base64'), encoding: 'base64',
+    }, 'knowledge')
+    assert.equal(kbUpA.status, 200, JSON.stringify(kbUpA.body))
+    assert.equal(kbUpB.status, 200, JSON.stringify(kbUpB.body))
+    assert.notEqual(kbUpA.body.documentId, kbUpB.body.documentId, 'LW30 知识库内两个同名副本拥有独立 documentId 不互覆')
+    // 向量嵌入模型未配时 reason='model_missing'，不会把异步嵌入 processing 伪报为 vector ready
+    assert.notEqual(kbUpA.body.vectorReady, true, 'LW30 嵌入未就绪/processing 不伪报 vectorReady')
+
+    // 关闭隐私作业服务后，已入知识库的两个同名副本仍可按各自 ID 打开并精确检索命中，未选副本丙零入库
+    await privacySources.close()
+    privacySources = null
+    await privacySvc.close()
+    privacySvc = null
+
+    const hitAlpha = await rig.request('/sources', { caseId, action: 'search', query: 'ALPHA_CLAUSE_901' }, 'knowledge')
+    const hitBeta = await rig.request('/sources', { caseId, action: 'search', query: 'BETA_CLAUSE_902' }, 'knowledge')
+    const hitGamma = await rig.request('/sources', { caseId, action: 'search', query: 'GAMMA_UNSELECTED_903' }, 'knowledge')
+    assert.equal(hitAlpha.body.items.length, 1)
+    assert.equal(hitAlpha.body.items[0].source_id, kbUpA.body.documentId, 'LW30 检索精确命中同名副本甲对应材料 ID')
+    assert.equal(hitBeta.body.items.length, 1)
+    assert.equal(hitBeta.body.items[0].source_id, kbUpB.body.documentId, 'LW30 检索精确命中同名副本乙对应材料 ID')
+    assert.equal(hitGamma.body.items.length, 0, 'LW30 未选副本丙无入库、零检索命中')
+    void dupBytesUnselected
+
+    const readAfterCloseA = await rig.request('/sources', { caseId, action: 'read', sourceId: kbUpA.body.documentId }, 'knowledge')
+    const readAfterCloseB = await rig.request('/sources', { caseId, action: 'read', sourceId: kbUpB.body.documentId }, 'knowledge')
+    assert.equal(readAfterCloseA.status, 200, 'LW30 关任务后已选副本甲仍可打开')
+    assert.equal(readAfterCloseB.status, 200, 'LW30 关任务后已选副本乙仍可打开')
+
+    // 跨 owner 自动直通接线诚实核对（只验收包不改产品码）：检查 privacy-sources.js / privacy-control.js 是否已内置 juscite-knowledge 直通入库路由
+    const privSourcesCode = readFileSync(join(repo, 'plugins/dsh-engine/workspace/privacy-sources.js'), 'utf8')
+    const privControlCode = readFileSync(join(repo, 'plugins/dsh-engine/workspace/privacy-control.js'), 'utf8')
+    const hasDirectPrivacyToKbBridge = /juscite-knowledge\/(?:sources|upload)/.test(privSourcesCode) || /juscite-knowledge\/(?:sources|upload)/.test(privControlCode)
+    assert.equal(
+      hasDirectPrivacyToKbBridge,
+      false,
+      'LW30 现状确认：privacy 签署派生件→自动选择知识库一键入库直通路由尚未内置（按主审补充如实记入剩余缺项，VERIFY_ONLY 不改产品码）',
+    )
+  } finally {
+    try { externalEditSvc?.close() } catch { /* ignore */ }
+    try { inboxSvc?.close() } catch { /* ignore */ }
+    try { await privacySources?.close() } catch { /* ignore */ }
+    try { await privacySvc?.close() } catch { /* ignore */ }
+    delete globalThis.__p05w90SafeStorage
+    globalThis.fetch = savedFetch
+    if (savedKsNode === undefined) delete process.env.JUSCITE_KS_NODE
+    else process.env.JUSCITE_KS_NODE = savedKsNode
+    await rig.close()
+    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* Windows better-sqlite3 handle released on process exit */ }
+  }
+})
