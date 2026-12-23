@@ -1,5 +1,7 @@
+import {fork} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import {extname} from 'node:path'
-import {Worker} from 'node:worker_threads'
+import {fileURLToPath} from 'node:url'
 import {DOMParser} from '@xmldom/xmldom'
 import {unzipSync} from 'fflate'
 
@@ -101,18 +103,32 @@ export async function extractOriginal(filename,bytes,signal){
   if(!bytes.length)return {quality:'empty',chunks:[]}
   if(ext==='.docx'||ext==='.xlsx')rows=office(bytes,ext)
   else if(ext==='.pdf'){
-    // PDF.js 缓存在 globalThis 的 worker 可能属于另一个版本，隔离每次读取。
+    // PDF.js 缓存在 globalThis 的 worker 可能属于另一个版本，且其按需加载的
+    // @napi-rs/canvas 原生模块在 Windows worker_threads 退出时会触发 0xC0000005；
+    // 改用独立子进程 fork 隔离每次读取，兼保 globalThis 与原生崩溃隔离。
     signal?.throwIfAborted()
+    const override=process.env.JUSCITE_KS_NODE
+    const execPath=typeof override==='string'&&override.trim()&&existsSync(override.trim())?override.trim():process.execPath
     rows=await new Promise((resolve,reject)=>{
-      const child=new Worker(new URL('./pdf-source-worker.mjs',import.meta.url),{workerData:bytes,execArgv:[]})
-      const abort=()=>{reject(signal.reason);void child.terminate()}
-      signal?.addEventListener('abort',abort,{once:true})
-      child.once('message',resolve)
-      child.once('error',reject)
-      child.once('exit',code=>{
-        signal?.removeEventListener('abort',abort)
-        reject(Error('pdf_worker_exited: '+code))
+      let settled=false
+      const child=fork(fileURLToPath(new URL('./pdf-source-worker.mjs',import.meta.url)),[],{
+        execPath,
+        execArgv:[],
+        env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},
+        stdio:['ignore','ignore','ignore','ipc'],
+        serialization:'advanced',
+        windowsHide:true
       })
+      const finish=(fn,value)=>{if(settled)return;settled=true;signal?.removeEventListener('abort',abort);fn(value)}
+      const abort=()=>{finish(reject,signal.reason);child.kill()}
+      signal?.addEventListener('abort',abort,{once:true})
+      child.once('message',msg=>{
+        if(msg&&msg.ok)finish(resolve,msg.rows)
+        else finish(reject,Error(msg?.message||'pdf_worker_failed'))
+      })
+      child.once('error',err=>finish(reject,err))
+      child.once('exit',(code,sig)=>finish(reject,Error('pdf_worker_exited: '+(code??sig))))
+      child.send(bytes,err=>{if(err)finish(reject,err)})
     })
   }else if(['.txt','.md','.markdown','.csv'].includes(ext)){
     let text,encoding='utf-8'
