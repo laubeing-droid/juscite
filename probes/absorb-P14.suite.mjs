@@ -9634,3 +9634,539 @@ section('P14-W13', 'API 建档、预签名 URL 外发分享与外部签章递送
   }
 })
 
+section('P14-W90', '状态说明、边界声明与现有行为核对（P14 收集包）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { request: httpRequest } = await import('node:http')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { dirname, join, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { createRequire, stripTypeScriptTypes } = await import('node:module')
+  const { runInNewContext } = await import('node:vm')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { openStore } = await import('../runtime/dist/store/db.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js')
+  const { requestCredentials, currentRequestPrincipal } = await import('../runtime/dist/server/request-context.js')
+  const { normalizeMcpServer } = await import('../runtime/dist/mcp/config.js')
+  const { mcpOauthKeyBase } = await import('../runtime/dist/mcp/oauth-provider.js')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p14-w90-'))
+  const savedFetch = globalThis.fetch
+
+  // 断网纪律：全程仅允许 127.0.0.1 回环请求
+  globalThis.fetch = async (url, options) => {
+    const target = typeof url === 'string' ? url : (url?.url ?? String(url))
+    if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(target)) {
+      throw new Error(`P14-W90 blocks external network: ${target}`)
+    }
+    return savedFetch(url, options)
+  }
+
+  let server = null
+  let store = null
+  let rig = null
+
+  try {
+    // =========================================================================
+    // 场景 1：2 条状态说明（U0297 / U0319）不被当成新增功能点或搬入第二套壳/服务
+    // =========================================================================
+    const docsFiles = readdirSync(join(repo, 'plugins/dsh-engine/docs'), { recursive: true }).map(String)
+    assert.equal(
+      docsFiles.some((f) => /tour[\\/]tours|usePopover\.(js|ts|tsx)|ViewHeader\.(js|ts|tsx)/i.test(f)),
+      false,
+      'U0297 不复制源 20 个共享 UI 组件与 16 个 tour 脚本形成第二套前端壳',
+    )
+    const docsClientBundle = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+    assert.equal(
+      (docsClientBundle.match(/window\.__ModuleLoader__\.load\(/g) || []).length,
+      1,
+      'U0297 docs/client/index.js 保持单一 ModuleLoader factory，不另起第二 UI 壳',
+    )
+
+    const runtimeFiles = readdirSync(join(repo, 'runtime/src'), { recursive: true }).map(String)
+    assert.equal(
+      runtimeFiles.some((f) => /mcp[\\/]server\.py$/i.test(f)),
+      false,
+      'U0319 不复制源 2451 行 mcp/server.py 或公开匿名 /mcp 服务端',
+    )
+
+    // =========================================================================
+    // 场景 2：现有行为边界逐条核对（含失败路径）—— U0297 & U0319
+    // =========================================================================
+
+    // ---- 1) 启动真实 Runtime HTTP 服务（含 Bearer 鉴权、DNS Rebinding 防护、Onboarding、MCP Center、Airplane Gate、多请求 ALS 身份隔离） ----
+    const rtDataDir = join(tempRoot, 'rt-data')
+    mkdirSync(rtDataDir, { recursive: true })
+    store = openStore(rtDataDir)
+    const bus = new EventBus(store)
+    const gate = new ApprovalGate(store, bus)
+    const userInputGate = new UserInputGate()
+
+    const concurrentTraces = []
+    const overlappingDelegate = {
+      abort: async () => {},
+      execute: async (input) => {
+        const beforeYieldActor = currentRequestPrincipal()
+        const beforeCookie = requestCredentials.getStore()?.cookie
+        // 故意交错异步等待 45ms，检验并发回合在同一事件循环内 AsyncLocalStorage 身份是否互串
+        await new Promise((r) => setTimeout(r, 45))
+        const afterYieldActor = currentRequestPrincipal()
+        const afterCookie = requestCredentials.getStore()?.cookie
+        const oauthKey = mcpOauthKeyBase('external-oc-mcp', afterYieldActor)
+        concurrentTraces.push({
+          turnId: input.turnId,
+          threadId: input.threadId,
+          beforeYieldActor,
+          afterYieldActor,
+          beforeCookie,
+          afterCookie,
+          oauthKey,
+        })
+      },
+    }
+
+    const turns = new TurnManager(store, bus, overlappingDelegate, 'auto')
+    const sessionDirectory = new Map([
+      ['sid=lawyer-A', 'principal-lawyer-A'],
+      ['sid=lawyer-B', 'principal-lawyer-B'],
+    ])
+    turns.setIdentityVerifier(async (creds) => {
+      if (!creds.identityRequired) return { ok: true }
+      if (!creds.cookie || !creds.principalId) return { ok: false, error: 'principal_authorization_missing' }
+      if (![...sessionDirectory.values()].includes(creds.principalId)) return { ok: false, error: 'principal_revoked' }
+      return { ok: true, principalId: creds.principalId }
+    })
+
+    const TOKEN = 'syn-p14-w90-runtime-token'
+    server = createHttpServer({
+      store,
+      bus,
+      gate,
+      userInputGate,
+      turns,
+      servedModel: 'deepseek-chat',
+      config: {
+        host: '127.0.0.1',
+        port: 0,
+        dataDir: rtDataDir,
+        token: TOKEN,
+        insecure: false,
+        startedAt: new Date(),
+      },
+      authorizeRequest: async (req, bindIdentity) => {
+        const cookie = String(req.headers.cookie ?? '').trim()
+        if (req.headers['x-enforce-team-identity'] === '1') {
+          const pid = sessionDirectory.get(cookie)
+          if (!pid) {
+            return Response.json({ ok: false, code: 'identity_required', message: '未认证请求禁止调用案件/会话' }, { status: 401 })
+          }
+          bindIdentity?.({ principalId: pid, identityRequired: true })
+        } else if (sessionDirectory.has(cookie)) {
+          bindIdentity?.({ principalId: sessionDirectory.get(cookie), identityRequired: true })
+        }
+        return undefined
+      },
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    const port = server.address().port
+    const base = `http://127.0.0.1:${port}`
+    const authHeaders = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }
+
+    // ---- U0297(a)：引导不得替用户点完成 ----
+    const obInitRes = await savedFetch(`${base}/v1/juscite.onboarding.checklist/state`, { headers: authHeaders })
+    assert.equal(obInitRes.status, 200)
+    const obInit = await obInitRes.json()
+    assert.equal(obInit.completed, false, 'U0297 首启引导初始 completed=false，绝不自动替用户点完成')
+    assert.equal(obInit.steps.length, 3)
+    assert.ok(obInit.steps.every((s) => s.done === false && s.doneAt === null), 'U0297 默认三步初始全部未勾选')
+
+    const obFakeTourRes = await savedFetch(`${base}/v1/juscite.onboarding.checklist/steps/tour-auto-complete/complete`, {
+      method: 'POST', headers: authHeaders, body: '{}',
+    })
+    assert.equal(obFakeTourRes.status, 404, 'U0297 非清单/自动 tour 步骤具名 404 拒绝，不造假完成步骤')
+    const obAfterFake = await (await savedFetch(`${base}/v1/juscite.onboarding.checklist/state`, { headers: authHeaders })).json()
+    assert.equal(obAfterFake.completed, false, 'U0297 失败请求后引导仍保持未完成')
+
+    const obStep1Res = await savedFetch(`${base}/v1/juscite.onboarding.checklist/steps/workspace/complete`, {
+      method: 'POST', headers: authHeaders, body: '{}',
+    })
+    assert.equal(obStep1Res.status, 200)
+    const obAfterOne = await (await savedFetch(`${base}/v1/juscite.onboarding.checklist/state`, { headers: authHeaders })).json()
+    assert.equal(obAfterOne.steps.find((s) => s.stepId === 'workspace')?.done, true, 'U0297 用户显式点击的步骤才置 done=true')
+    assert.equal(obAfterOne.steps.find((s) => s.stepId === 'first-case')?.done, false, 'U0297 用户未点的其余步骤绝不连带自动完成')
+    assert.equal(obAfterOne.completed, false)
+
+    // ---- U0319(a)：匿名网页无法读本机案件工具（无 Bearer 401 + 无宽松 CORS + DNS Rebinding 403 + 无匿名 /mcp 或 /mcp/me） ----
+    for (const probeTarget of [
+      { method: 'GET', path: '/v1/threads' },
+      { method: 'GET', path: '/v1/juscite.cases.registry/cases' },
+      { method: 'GET', path: '/v1/dsh/plugin-api/api/juscite-cases/cases' },
+      { method: 'POST', path: '/v1/juscite.mcp.jc/tools/check/invoke' },
+      { method: 'GET', path: '/mcp' },
+      { method: 'GET', path: '/mcp/me' },
+    ]) {
+      const anonRes = await savedFetch(`${base}${probeTarget.path}`, {
+        method: probeTarget.method,
+        headers: { origin: 'https://malicious-webpage.example' },
+      })
+      assert.equal(anonRes.status, 401, `U0319 匿名网页访问 ${probeTarget.path} 必须 401 拒绝`)
+      const acao = anonRes.headers.get('access-control-allow-origin')
+      assert.equal(acao, null, `U0319 ${probeTarget.path} 不向匿名外部网页授予 Access-Control-Allow-Origin`)
+    }
+
+    // 即使持本地 Bearer，也不存在公开匿名 /mcp 或 /mcp/me 第二协议端点，且数据库无第二 OAuth 账户表
+    const mcpRootWithToken = await savedFetch(`${base}/mcp`, { headers: authHeaders })
+    const mcpMeWithToken = await savedFetch(`${base}/mcp/me`, { headers: authHeaders })
+    assert.equal(mcpRootWithToken.status, 404, 'U0319 不挂载源 server.py 公开 /mcp 端点')
+    assert.equal(mcpMeWithToken.status, 404, 'U0319 不挂载源 server.py /mcp/me 挑战端点')
+
+    // DNS Rebinding 防护：即使携带 Bearer，非回环 Host 头仍被 403 拦截
+    const rebindCheck = await new Promise((resolveReq, rejectReq) => {
+      const r = httpRequest({
+        hostname: '127.0.0.1',
+        port,
+        path: '/v1/threads',
+        method: 'GET',
+        headers: { host: 'evil.rebind.attacker.invalid', authorization: `Bearer ${TOKEN}` },
+      }, (resp) => {
+        let body = ''
+        resp.setEncoding('utf8')
+        resp.on('data', (c) => { body += c })
+        resp.on('end', () => resolveReq({ status: resp.statusCode, body }))
+      })
+      r.on('error', rejectReq)
+      r.end()
+    })
+    assert.equal(rebindCheck.status, 403, 'U0319 DNS Rebinding 伪造 Host 访问本机 API 被 403 拒绝')
+
+    // ---- U0319(b)：外部 MCP 过现配置权限 / 出站闸 ----
+    const mcpReadiness0 = await (await savedFetch(`${base}/v1/juscite.mcp.center/readiness`, { headers: authHeaders })).json()
+    assert.equal(mcpReadiness0.ready, false, 'U0319 未安装/未授权外部 MCP 默认 ready=false')
+
+    const mcpCenterRes = await savedFetch(`${base}/v1/juscite.mcp.center/center`, { headers: authHeaders })
+    assert.equal(mcpCenterRes.status, 200)
+    const mcpCenter0 = await mcpCenterRes.json()
+    assert.equal(mcpCenter0.keychain, 'unavailable', 'U0319 未注入 keychain 时 mcp-center 如实报告 unavailable')
+    const pkulawSlot = mcpCenter0.plugins.find((p) => p.id === 'pkulaw')
+    assert.equal(pkulawSlot?.installed, false, 'U0319 第三方远程 MCP 槽位默认未安装不启用')
+    assert.equal(pkulawSlot?.enabled, false, 'U0319 第三方远程 MCP 槽位默认 enabled=false')
+
+    // 未注入安全 keychain 时安装/配置外部 MCP 凭据直接 fail-closed 503，绝不落明文
+    const installWithoutKeychain = await savedFetch(`${base}/v1/juscite.mcp.center/plugins`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ pluginId: 'pkulaw', fields: { token: 'sk-MCP-PLAIN-FORBIDDEN' } }),
+    })
+    assert.equal(installWithoutKeychain.status, 503, 'U0319 无安全凭据桥时安装外部 MCP 密钥 503 fail-closed')
+    const customWithoutKeychain = await savedFetch(`${base}/v1/juscite.mcp.center/custom`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'ExtOC',
+        transport: 'remote',
+        endpoint: 'https://ext-mcp.example.invalid/mcp',
+        headers: [{ key: 'Authorization', value: 'Bearer sk-MCP-PLAIN-FORBIDDEN', secret: true }],
+      }),
+    })
+    assert.equal(customWithoutKeychain.status, 503, 'U0319 无安全凭据桥时登记自定义远程 MCP 密钥同样 503 fail-closed')
+    const mcpDbPath = join(rtDataDir, 'modules', 'juscite.mcp.center.db')
+    assert.equal(readFileSync(mcpDbPath).includes(Buffer.from('sk-MCP-PLAIN-FORBIDDEN')), false, 'U0319 MCP 注册表 DB 零明文凭据')
+
+    const inspectMcpDb = new DatabaseSync(mcpDbPath)
+    try {
+      const mcpTables = inspectMcpDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name)
+      assert.equal(mcpTables.some((n) => /oauth_user|oauth_account/i.test(n)), false, 'U0319 不建第二套 OAuth 用户账户库')
+    } finally {
+      inspectMcpDb.close()
+    }
+
+    const strippedMcpCfg = normalizeMcpServer('ext-oc', {
+      transport: 'streamable-http',
+      url: 'http://127.0.0.1:19999/mcp',
+      oauth: {
+        issuer: 'http://127.0.0.1:19999/',
+        clientId: 'cid-1',
+        scopes: ['cases:read'],
+        clientSecret: 'MUST_STRIP_SECRET',
+        accessToken: 'MUST_STRIP_AT',
+      },
+    })
+    assert.equal('clientSecret' in strippedMcpCfg.oauth, false, 'U0319 MCP 配置面剥离内联 clientSecret')
+    assert.equal('accessToken' in strippedMcpCfg.oauth, false, 'U0319 MCP 配置面剥离内联 accessToken')
+
+    // 开启飞行模式出站闸后，出站闸与自定义远端探测统一拦截（403 policy_blocked / 503 capability_unavailable）
+    const addCustomProv = await (await savedFetch(`${base}/v1/juscite.settings.book/providers/custom`, {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ label: 'ExtProbe', baseUrl: 'https://ext.example.invalid/v1' }),
+    })).json()
+    const setOfflineRes = await savedFetch(`${base}/v1/juscite.airplane.gate/state`, {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ enabled: true }),
+    })
+    assert.equal(setOfflineRes.status, 200)
+    const mcpOutboundGateCheck = await savedFetch(`${base}/v1/juscite.airplane.gate/outbound-check`, {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ domain: 'ext-mcp.example.invalid' }),
+    })
+    assert.equal(mcpOutboundGateCheck.status, 403, 'U0319 远程 MCP 域名过现 airplane-gate 出站闸被 403 policy_blocked 拦截')
+    const outboundBlocked = await savedFetch(`${base}/v1/juscite.settings.book/providers/custom/${encodeURIComponent(addCustomProv.id)}/models`, {
+      headers: authHeaders,
+    })
+    assert.equal(outboundBlocked.status, 503, 'U0319 出站探测请求受现 airplane-gate 统一拦截（503）')
+
+    // ---- U0319(c)：多请求身份不互串（并发交错 HTTP 请求 + 伪造/未认证请求拒绝） ----
+    const baseThreadInit = {
+      status: 'idle', mode: 'agent', workspace: null, model: null, opencode_session: null,
+      relation: null, parent_thread_id: null, forked_from_thread_id: null, forked_from_title: null,
+      forked_at: null, forked_from_message_count: null, forked_from_turn_count: null,
+      goal: null, todos: null, case_id: null, scope: null, document_id: null,
+    }
+    const thA = store.createThread({ ...baseThreadInit, id: 'thr-u0319-a', title: '律师A并发会话' })
+    const thB = store.createThread({ ...baseThreadInit, id: 'thr-u0319-b', title: '律师B并发会话' })
+
+    const [turnResA, turnResB, turnResUnauth] = await Promise.all([
+      savedFetch(`${base}/v1/threads/${thA.id}/turns`, {
+        method: 'POST',
+        headers: { ...authHeaders, cookie: 'sid=lawyer-A', 'x-enforce-team-identity': '1' },
+        body: JSON.stringify({ prompt: 'A 并发请求', mode: 'agent' }),
+      }),
+      savedFetch(`${base}/v1/threads/${thB.id}/turns`, {
+        method: 'POST',
+        headers: { ...authHeaders, cookie: 'sid=lawyer-B', 'x-enforce-team-identity': '1' },
+        body: JSON.stringify({ prompt: 'B 并发请求', mode: 'agent' }),
+      }),
+      savedFetch(`${base}/v1/threads/${thA.id}/turns`, {
+        method: 'POST',
+        headers: { ...authHeaders, cookie: 'sid=unknown-intruder', 'x-enforce-team-identity': '1' },
+        body: JSON.stringify({ prompt: '未授权并发请求', mode: 'agent' }),
+      }),
+    ])
+    assert.equal(turnResA.status, 200)
+    assert.equal(turnResB.status, 200)
+    assert.equal(turnResUnauth.status, 401, 'U0319 并发中的未授权身份直接 401 拒绝，绝不借相邻请求身份放行')
+
+    for (let i = 0; i < 40 && concurrentTraces.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    assert.equal(concurrentTraces.length, 2, 'U0319 仅已认证 A/B 两个并发回合进入执行器')
+    const traceA = concurrentTraces.find((t) => t.threadId === thA.id)
+    const traceB = concurrentTraces.find((t) => t.threadId === thB.id)
+    assert.equal(traceA?.beforeYieldActor, 'principal-lawyer-A')
+    assert.equal(traceA?.afterYieldActor, 'principal-lawyer-A', 'U0319 跨异步 await 后 A 请求身份仍为 lawyer-A 不串 B')
+    assert.equal(traceB?.beforeYieldActor, 'principal-lawyer-B')
+    assert.equal(traceB?.afterYieldActor, 'principal-lawyer-B', 'U0319 跨异步 await 后 B 请求身份仍为 lawyer-B 不串 A')
+    assert.notEqual(traceA?.oauthKey, traceB?.oauthKey, 'U0319 不同请求身份的外部 MCP OAuth 凭据键严格分域隔离')
+
+    // ---- U0297(b)：忙态禁重复提交、失败可重试 ----
+    const piThreads = new Map()
+    const piTurns = new Map()
+    let piMode = 'hang'
+    rig = await absorbRig({
+      prefix: 'p14w90-',
+      plugins: ['docs'],
+      domain: 'docs',
+      extra: async (req, res, url) => {
+        const send = (body, status = 200) => {
+          res.statusCode = status
+          res.setHeader('content-type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify(body))
+          return true
+        }
+        if (url.pathname === '/v1/threads' && req.method === 'POST') {
+          const id = `syn-th-${piThreads.size + 1}`
+          piThreads.set(id, { id, turns: [] })
+          return send({ id, status: 'idle', thread: { id, turns: [] } })
+        }
+        const mPostTurn = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname)
+        if (mPostTurn && req.method === 'POST') {
+          const tid = `syn-tu-${piTurns.size + 1}`
+          const turn = piMode === 'hang'
+            ? { id: tid, status: 'running', items: [] }
+            : piMode === 'fail'
+              ? { id: tid, status: 'failed', items: [], error: 'synthetic_provider_failure' }
+              : {
+                  id: tid,
+                  status: 'completed',
+                  items: [{
+                    kind: 'assistant_text',
+                    text: JSON.stringify({
+                      summary: '重试成功摘要',
+                      facts: [{ id: 'f1', text: '标的额100万元', source: 'm1' }],
+                      unknowns: [],
+                      conflicts: [],
+                      questions: [{ id: 'q-after-intake', question: '请确认履行期限？', options: [{ id: 'o1', label: '30日' }, { id: 'o2', label: '60日' }] }],
+                    }),
+                  }],
+                }
+          piTurns.set(tid, turn)
+          return send({ id: tid, turnId: tid, status: turn.status })
+        }
+        const mInt = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname)
+        if (mInt && req.method === 'POST') {
+          const t = piTurns.get(decodeURIComponent(mInt[2]))
+          if (t && t.status === 'running') t.status = 'aborted'
+          return send({ ok: true })
+        }
+        const mGet = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname)
+        if (mGet && req.method === 'GET') {
+          return send(piTurns.get(decodeURIComponent(mGet[2])) ?? { status: 'running', items: [] })
+        }
+        return false
+      },
+    })
+
+    // 忙态禁重复提交：同一 runId 运行中再次提交返回 409
+    piMode = 'hang'
+    const busyStart1 = await rig.request('/drafting-runs/start', {
+      runId: 'u0297-busy-guard',
+      request: '忙态防重提交验证',
+      materials: [{ id: 'm1', name: '合同底稿', text: '标的额100万元' }],
+      model: { providerID: 'syn', modelID: 'syn-m' },
+    }, 'docs')
+    assert.equal(busyStart1.status, 200)
+    const busyDup = await rig.request('/drafting-runs/start', {
+      runId: 'u0297-busy-guard',
+      request: '忙态重复点击提交',
+      materials: [{ id: 'm1', name: '合同底稿', text: '标的额100万元' }],
+      model: { providerID: 'syn', modelID: 'syn-m' },
+    }, 'docs')
+    assert.equal(busyDup.status, 409, 'U0297 忙态重复提交具名 409 拒绝，绝不并发双跑')
+    await rig.request('/drafting-runs/stop', { runId: 'u0297-busy-guard' }, 'docs')
+
+    // 失败可重试：首轮上游失败落 failed 后，同一 runId 可重新发起并推进成功
+    piMode = 'fail'
+    const failStart = await rig.request('/drafting-runs/start', {
+      runId: 'u0297-fail-retry',
+      request: '失败后重试验证',
+      materials: [{ id: 'm1', name: '合同底稿', text: '标的额100万元' }],
+      model: { providerID: 'syn', modelID: 'syn-m' },
+    }, 'docs')
+    assert.equal(failStart.status, 200)
+    let failedStatus = null
+    for (let i = 0; i < 80; i++) {
+      const s = (await rig.request('/drafting-runs/status?runId=u0297-fail-retry', undefined, 'docs')).body
+      if (s.status === 'failed' && !s.in_flight) { failedStatus = s; break }
+      await new Promise((r) => setTimeout(r, 30))
+    }
+    assert.equal(failedStatus?.status, 'failed', 'U0297 故障如实落 failed 终态且释放运行锁')
+
+    piMode = 'ok'
+    const retryStart = await rig.request('/drafting-runs/start', {
+      runId: 'u0297-fail-retry',
+      request: '失败后同单重试成功验证',
+      materials: [{ id: 'm1', name: '合同底稿', text: '标的额100万元' }],
+      model: { providerID: 'syn', modelID: 'syn-m' },
+    }, 'docs')
+    assert.equal(retryStart.status, 200, 'U0297 失败后同一 runId 可正常重试')
+    let retriedStatus = null
+    for (let i = 0; i < 80; i++) {
+      const s = (await rig.request('/drafting-runs/status?runId=u0297-fail-retry', undefined, 'docs')).body
+      if (s.stages?.intake?.status === 'done' && s.status === 'blocked') { retriedStatus = s; break }
+      await new Promise((r) => setTimeout(r, 30))
+    }
+    assert.equal(retriedStatus?.stages?.intake?.status, 'done', 'U0297 失败重试后正常完成阶段推进')
+
+    // ---- U0297(c)：客户端装载自适应小窗口样式保护与卸载监听/样式完整释放 ----
+    const savedWindow = globalThis.window
+    const savedDocument = globalThis.document
+    const styles = new Set()
+    const disposers = []
+    const winListeners = new Map()
+    const docListeners = new Map()
+    const trackAdd = (map) => (type, fn) => {
+      if (!map.has(type)) map.set(type, new Set())
+      map.get(type).add(fn)
+    }
+    const trackRemove = (map) => (type, fn) => {
+      map.get(type)?.delete(fn)
+    }
+    const countListeners = (map) => [...map.values()].reduce((n, set) => n + set.size, 0)
+
+    const registry = await import('../shell-source/src/renderer/src/slots/slot-registry.ts')
+    const beforeSlots = registry.slotsSnapshot()
+    const bootSrc = readFileSync(join(repo, 'shell-source/src/renderer/src/slots/plugin-client-boot.ts'), 'utf8')
+    const buildClientCtx = runInNewContext(
+      stripTypeScriptTypes(bootSrc.slice(bootSrc.indexOf('function buildLocaleFace'), bootSrc.indexOf('function loaderRegisteredIds'))) + '\nbuildClientCtx',
+      { ...registry },
+    )
+    const clientCtx = buildClientCtx('juscite-docs-client', disposers, [])
+    const shellLookup = createRequire(join(repo, 'shell-source/package.json'))
+
+    try {
+      globalThis.window = {
+        addEventListener: trackAdd(winListeners),
+        removeEventListener: trackRemove(winListeners),
+        navigator: globalThis.navigator ?? { userAgent: 'Node' },
+        location: { origin: 'http://127.0.0.1' },
+      }
+      const appendStyle = (el) => styles.add(el)
+      globalThis.document = {
+        addEventListener: trackAdd(docListeners),
+        removeEventListener: trackRemove(docListeners),
+        documentElement: { dataset: {} },
+        createElement: () => ({
+          dataset: {},
+          textContent: '',
+          style: {},
+          setAttribute() {},
+          remove() { styles.delete(this) },
+        }),
+        head: { append: appendStyle, appendChild: appendStyle },
+      }
+      const { installModuleLoader, materializeModule } = await import('../shell-source/src/renderer/src/slots/dsh-module-loader.ts')
+      installModuleLoader({
+        react: shellLookup('react'),
+        'react/jsx-runtime': shellLookup('react/jsx-runtime'),
+        'react-dom': shellLookup('react-dom'),
+        'react-dom/client': shellLookup('react-dom/client'),
+        'qrcode.react': { QRCodeSVG: () => null },
+        'juscite/mermaid': { render: async () => '' },
+        'juscite/pdf-preview': () => null,
+        'juscite/knowledge-pdf-preview': () => null,
+        'juscite/docs-pdf-page': { slotKey: 'docs-pdf', category: 'documents' },
+      })
+      new Function('window', 'document', docsClientBundle)(globalThis.window, globalThis.document)
+      assert.ok(globalThis.window.__ModuleLoader__.registered().includes('@juscite/dsh-docs/client'))
+      materializeModule('@juscite/dsh-docs/client').apply(clientCtx)
+      // 同时验证通过现 effect 生命周期注册的窗口缩放/滚动监听在卸载时同步释放
+      clientCtx.effect(() => {
+        const onResize = () => {}
+        const onScroll = () => {}
+        globalThis.window.addEventListener('resize', onResize)
+        globalThis.document.addEventListener('scroll', onScroll)
+        return () => {
+          globalThis.window.removeEventListener('resize', onResize)
+          globalThis.document.removeEventListener('scroll', onScroll)
+        }
+      }, 'u0297-resize-listener-check')
+      assert.ok(countListeners(winListeners) >= 1 && countListeners(docListeners) >= 1)
+
+      assert.ok(styles.size > 0, 'U0297 docs 客户端挂载注入样式表')
+      const combinedCss = [...styles].map((s) => String(s.textContent ?? '')).join('\n')
+      assert.ok(
+        /overflow|flex-wrap|min-width\s*:\s*0|max-width/i.test(combinedCss),
+        'U0297 客户端样式包含缩放/小窗口弹性换行与滚动防裁切规则',
+      )
+    } finally {
+      for (const dispose of disposers.reverse()) dispose()
+      if (savedWindow === undefined) delete globalThis.window
+      else globalThis.window = savedWindow
+      if (savedDocument === undefined) delete globalThis.document
+      else globalThis.document = savedDocument
+    }
+    assert.equal(styles.size, 0, 'U0297 卸载后注入样式节点全部释放')
+    assert.equal(countListeners(winListeners), 0, 'U0297 卸载后 window 监听器零泄漏')
+    assert.equal(countListeners(docListeners), 0, 'U0297 卸载后 document 监听器零泄漏')
+    assert.deepEqual(registry.slotsSnapshot(), beforeSlots, 'U0297 卸载后插槽注册表完整还原')
+  } finally {
+    globalThis.fetch = savedFetch
+    if (rig) await rig.close()
+    if (server) await new Promise((r) => server.close(r))
+    try { store?.close?.() } catch { /* ignore */ }
+    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* Windows SQLite handle release on exit */ }
+  }
+})
+
