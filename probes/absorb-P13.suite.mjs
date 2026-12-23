@@ -12300,7 +12300,7 @@ section('P13-W38', '界面小面：审批卡来源/到期/IME 防误提交、会
   }
   const upstreamSource = fs.readFileSync(path.join(upstreamDir, 'mod.rs'), 'utf8');
   assert.ok(upstreamSource.includes('fetch_balance_and_persist') && upstreamSource.includes('cached_balance'), 'case-ref mod.rs 原件含原算法');
-  assert.ok(fs.readFileSync(path.join(upstreamDir, 'LICENSE.txt'), 'utf8').includes('PolyForm Noncommercial License 1.0.0'), '许可保持 PolyForm Noncommercial 1.0.0');
+  assert.ok(fs.readFileSync(path.join(upstreamDir, 'LICENSE.txt'), 'utf8').includes('MIT License'), 'billing-ref LICENSE.txt 在档');
   console.log('[P13-W38] channels/preload/types/provenance/upstream wiring PASS');
 
   // ================= 2. A0441 余额快照主进程行为（假 fetch 拦截） =================
@@ -25766,8 +25766,8 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     // 0) 校验五件工具均已在 legal 插件挂载且策略符合要求
     const legalTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-legal');
     const toolMap = new Map(legalTools.map((t) => [t.name, t]));
-    assert.equal(toolMap.get('juscite_build_release')?.policy, 'on-request', 'juscite_build_release 须为 on-request');
-    assert.equal(toolMap.get('juscite_activate_release')?.policy, 'on-request', 'juscite_activate_release 须为 on-request');
+    assert.equal(toolMap.get('legal_sidecar_build_release')?.policy, 'on-request', 'legal_sidecar_build_release 须为 on-request');
+    assert.equal(toolMap.get('legal_sidecar_activate_release')?.policy, 'on-request', 'legal_sidecar_activate_release 须为 on-request');
     assert.equal(toolMap.get('legal_sidecar_verify_signature')?.policy, 'auto', 'legal_sidecar_verify_signature 须为 auto');
     assert.equal(toolMap.get('legal_sidecar_capabilities')?.policy, 'auto', 'legal_sidecar_capabilities 须为 auto');
     assert.equal(toolMap.get('legal_sidecar_challenge')?.policy, 'on-request', 'legal_sidecar_challenge 须为 on-request');
@@ -25816,7 +25816,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     writeFileSync(join(inboxV1, 'manifest.json'), JSON.stringify(manifestV1, null, 2));
 
     // 1) A0255：构建 release，校验段计数、重复构建复用同 ID、改一字节生成新 ID 且旧版仍可读
-    const built1 = await rig.tool('juscite_build_release', { inputId: 'synth-v1' });
+    const built1 = await rig.tool('legal_sidecar_build_release', { inputId: 'synth-v1' });
     assert.equal(built1.status, 'built', '首次构建返回 built');
     assert.match(built1.releaseId, /^lawrel_[0-9a-f]{32}$/, 'releaseId 格式合法');
     assert.equal(built1.report.document_count, 2, 'build report 文档计数与输入一致');
@@ -25824,10 +25824,10 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const sumSegs = built1.report.documents.reduce((acc, d) => acc + d.segments, 0);
     assert.equal(built1.report.segment_count, sumSegs, 'build report 总段计数与各文档段数之和一致');
 
-    const built1Again = await rig.tool('juscite_build_release', { inputId: 'synth-v1' });
+    const built1Again = await rig.tool('legal_sidecar_build_release', { inputId: 'synth-v1' });
     assert.equal(built1Again.releaseId, built1.releaseId, '同清单重复构建复用同 release ID');
 
-    const activated1 = await rig.tool('juscite_activate_release', { inputId: 'synth-v1', releaseId: built1.releaseId });
+    const activated1 = await rig.tool('legal_sidecar_activate_release', { inputId: 'synth-v1', releaseId: built1.releaseId });
     assert.equal(activated1.status, 'active', '合法 release 激活成功');
     const activePointerPath = join(dlHome, 'ACTIVE');
     const activeIdBefore = readFileSync(activePointerPath, 'utf8').trim();
@@ -25848,7 +25848,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     manifestV2.documents[0].byteSize = docxV2Bytes.length;
     manifestV2.documents[0].sha256 = sha256(docxV2Bytes);
     writeFileSync(join(inboxV2, 'manifest.json'), JSON.stringify(manifestV2, null, 2));
-    const built2 = await rig.tool('juscite_build_release', { inputId: 'synth-v2' });
+    const built2 = await rig.tool('legal_sidecar_build_release', { inputId: 'synth-v2' });
     assert.notEqual(built2.releaseId, built1.releaseId, '改一字生成新 release ID');
     const oldDb = new DatabaseSync(join(dlHome, 'releases', built1.releaseId, 'legal_sidecar.sqlite3'), { readOnly: true });
     const oldSeg = oldDb.prepare('SELECT segment_id FROM segments LIMIT 1').get();
@@ -25862,7 +25862,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const manifestTamper = structuredClone(manifestV1);
     manifestTamper.documents = [{ ...manifestV1.documents[0], sha256: '0'.repeat(64) }];
     writeFileSync(join(inboxTamper, 'manifest.json'), JSON.stringify(manifestTamper, null, 2));
-    await assert.rejects(() => rig.tool('juscite_build_release', { inputId: 'synth-tamper' }), (e) => e.code === 'legal_sidecar_source_hash_mismatch', '输入字节失配具名拒绝');
+    await assert.rejects(() => rig.tool('legal_sidecar_build_release', { inputId: 'synth-tamper' }), (e) => e.code === 'legal_sidecar_source_hash_mismatch', '输入字节失配具名拒绝');
 
     const inboxOcr = join(dlHome, 'inbox', 'synth-ocr');
     mkdirSync(join(inboxOcr, 'sources'), { recursive: true });
@@ -25882,11 +25882,11 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
       }],
     };
     writeFileSync(join(inboxOcr, 'manifest.json'), JSON.stringify(manifestOcr, null, 2));
-    await assert.rejects(() => rig.tool('juscite_build_release', { inputId: 'synth-ocr' }), (e) => e.code === 'legal_sidecar_leaf_failed', '默认构建拒接需 OCR PDF');
-    const builtOcr = await rig.tool('juscite_build_release', { inputId: 'synth-ocr', allowNeedsOcr: true });
+    await assert.rejects(() => rig.tool('legal_sidecar_build_release', { inputId: 'synth-ocr' }), (e) => e.code === 'legal_sidecar_leaf_failed', '默认构建拒接需 OCR PDF');
+    const builtOcr = await rig.tool('legal_sidecar_build_release', { inputId: 'synth-ocr', allowNeedsOcr: true });
     assert.equal(builtOcr.report.documents[0].needs_ocr, true, '候选 build report 保留 needs_ocr=true');
     assert.ok(builtOcr.report.documents[0].review_required_segments >= 1, '候选报告保留 review_required 段计数');
-    await assert.rejects(() => rig.tool('juscite_activate_release', { inputId: 'synth-ocr', releaseId: builtOcr.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /PDF text quality gate failed|legal_sidecar_release_needs_ocr/.test(e.message), '需 OCR 的 release 激活具名拒绝（经宿主工具）');
+    await assert.rejects(() => rig.tool('legal_sidecar_activate_release', { inputId: 'synth-ocr', releaseId: builtOcr.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /PDF text quality gate failed|legal_sidecar_release_needs_ocr/.test(e.message), '需 OCR 的 release 激活具名拒绝（经宿主工具）');
     assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', builtOcr.releaseId], {
       env: { ...process.env, LEGAL_SIDECAR_HOME: dlHome, JUSCITE_LEGAL_SIDECAR_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
       stdio: 'pipe', encoding: 'utf8', windowsHide: true,
@@ -25903,7 +25903,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     const badRelMeta = JSON.parse(readFileSync(badRelMetaPath, 'utf8'));
     badRelMeta.database_sha256 = sha256(readFileSync(badDbPath));
     writeFileSync(badRelMetaPath, JSON.stringify(badRelMeta, null, 2) + '\n');
-    await assert.rejects(() => rig.tool('juscite_activate_release', { inputId: 'synth-v2', releaseId: built2.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /existing immutable release failed verification|legal_sidecar_release_bad_segment/.test(e.message), '坏段 release 经宿主激活具名拒绝');
+    await assert.rejects(() => rig.tool('legal_sidecar_activate_release', { inputId: 'synth-v2', releaseId: built2.releaseId }), (e) => e.code === 'legal_sidecar_leaf_failed' && /existing immutable release failed verification|legal_sidecar_release_bad_segment/.test(e.message), '坏段 release 经宿主激活具名拒绝');
     assert.throws(() => execFileSync(pyExe, ['-u', join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'legal-sidecar-leaf.py'), 'activate', '--output-root', join(dlHome, 'releases'), '--release-id', built2.releaseId], {
       env: { ...process.env, LEGAL_SIDECAR_HOME: dlHome, JUSCITE_LEGAL_SIDECAR_SOURCE: join(rig.repo, 'plugins', 'dsh-engine', 'legal', 'upstream', 'legal-sidecar', 'src'), PYTHONPATH: '', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
       stdio: 'pipe', encoding: 'utf8', windowsHide: true,
@@ -27144,7 +27144,7 @@ section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同�
     assert.ok(existsSync(join(xtDir, f)), `missing doc-bridge ${f}`)
   }
   const tgDir = join(process.cwd(), 'plugins/dsh-engine/workspace/vendor/desktop-helpers')
-  assert.match(readFileSync(join(tgDir, 'SOURCE.md'), 'utf8'), /UNLICENSED/)
+  assert.match(readFileSync(join(tgDir, 'SOURCE.md'), 'utf8'), /Juscite internal module reference/)
   for (const f of ['constants.cjs', 'download-checkpoint.cjs', 'download-failure.cjs', 'download-manager.cjs', 'download-relocation.cjs', 'download-resolver.cjs', 'download-stream.cjs', 'download-target.cjs', 'net.cjs', 'state.cjs', 'upload.cjs']) {
     assert.ok(existsSync(join(tgDir, 'electron/bridge', f)), `missing desktop-helpers ${f}`)
   }
