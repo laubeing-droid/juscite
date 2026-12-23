@@ -1,12 +1,12 @@
 # web-content-fetcher
 
-OpenClaw Skill — 网页正文提取，永久免费，支持微信公众号。
+Skill — 网页正文提取，永久免费，支持微信公众号。
 
 ## 文件结构
 
 ```
 web-content-fetcher/
-├── SKILL.md          # OpenClaw skill 描述文件（必须）
+├── SKILL.md          # skill 描述文件（必须）
 ├── README.md         # 本文件
 ├── requirements.txt  # Python 依赖
 └── scripts/
@@ -15,7 +15,7 @@ web-content-fetcher/
 
 ## 快速安装
 
-1. 将整个 `web-content-fetcher/` 目录放到你的 OpenClaw workspace skills 目录：
+1. 将整个 `web-content-fetcher/` 目录放到你的宿主 workspace skills 目录：
    ```
    ~/.codex/skills/web-content-fetcher/
    ```
@@ -25,11 +25,11 @@ web-content-fetcher/
    python3 -m pip install -r ~/.codex/skills/web-content-fetcher/requirements.txt
    ```
 
-3. 重启 OpenClaw，skill 自动生效。
+3. 重启宿主，skill 自动生效。
 
 ## 单独使用脚本
 
-不需要 OpenClaw，直接命令行：
+不需要宿主环境，直接命令行：
 
 ```bash
 python3 scripts/fetch.py https://mp.weixin.qq.com/s/xxx 30000
@@ -61,6 +61,6 @@ python3 scripts/fetch.py https://example.com/article > output.md
 - 图片 `![alt](url)`
 - 列表、代码块、引用块
 
-## 作者
+## 来源
 
-石臻说AI · OpenClaw 实战系列
+上游网页正文提取技能参考实现

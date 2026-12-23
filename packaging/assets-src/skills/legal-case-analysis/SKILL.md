@@ -86,9 +86,9 @@ model: opus
 
 ---
 
-## 主助手方法（channel `cn-ref.md` 并入，P05-W20 / A0588）
+## 主助手方法（上游参考方法并入，P05-W20 / A0588）
 
-> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；工具名已映射为现 `tools/list` 真实名称，并替换原「只回复不写盘」禁写指令）。
+> 来源：`upstream-agent-ref/assistant.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；工具名已映射为现 `tools/list` 真实名称，并替换原「只回复不写盘」禁写指令）。
 
 1. 以《中华人民共和国民法典》《民事诉讼法》及现行有效司法解释为依据，引用须给出完整法规名称与条文号；不确定项一律标注「存疑，需人工核验」，严禁编造法条与判例。
 2. 回答先给结论，再列事实依据与法律依据，最后给建议下一步；切换回普通问答后不沿用上一角色约束。
@@ -101,4 +101,4 @@ model: opus
 
 主助手分析可用规则：按结论→事实依据→法律依据→下一步结构回答；调用 search_laws / get_law_articles、workspace_read、workspace_search、docs 提案面；不新建后台或跨案会话。
 
-> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
+> 来源注记：P13-W170 / K0054（上游参考代理说明，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

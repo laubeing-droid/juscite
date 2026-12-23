@@ -80,9 +80,9 @@ description: 律师时间管理：多案件并行时间规划、倒排工期与�
 
 ---
 
-## 日程方法（channel `cn-ref-schedule.md` 并入，P05-W20 / A0588）
+## 日程方法（上游参考方法并入，P05-W20 / A0588）
 
-> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref-schedule.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；已移除旧工具名并按现 `tools/list` 映射）。
+> 来源：`upstream-agent-ref/schedule.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；已移除旧工具名并按现 `tools/list` 映射）。
 
 1. 梳理案件关键节点（开庭、举证期限、上诉期限等），输出时间线与庭前准备清单建议。
 2. 期限计算须注明起算依据与未确认项；无可靠起算日时保持待核，不臆算截止日。
@@ -93,4 +93,4 @@ description: 律师时间管理：多案件并行时间规划、倒排工期与�
 
 日程期限可用规则：节点/期限计算注明起算依据，经确认写入现 `butler` 日程接口；旧工具名已按现 `tools/list` 映射清除。
 
-> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
+> 来源注记：P13-W170 / K0054（上游参考代理说明，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

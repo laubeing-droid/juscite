@@ -158,7 +158,7 @@ def test_template_fill_non_ascii(workdir):
 
     values = workdir / "values.json"
     write_json(values, {"city": "Z\u00fcrich \u2014 \u2018Bericht\u2019",
-                        "author": "Beispiel GmbH"})
+                        "author": "Juscite Contributors"})
     out = workdir / "filled.pptx"
     result = run("pptx_from_template.py", str(template), str(out),
                  "--values", str(values))

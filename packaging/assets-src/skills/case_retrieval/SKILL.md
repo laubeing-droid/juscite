@@ -959,9 +959,9 @@ description: 案例检索：查找与当前法律问题相关的类似案例、�
 
 ---
 
-## 判例方法（channel `cn-ref-precedent.md` 并入，P05-W20 / A0588）
+## 判例方法（上游参考方法并入，P05-W20 / A0588）
 
-> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref-precedent.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记）。
+> 来源：`upstream-agent-ref/precedent.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记）。
 
 1. 根据案情检索类案并归纳裁判要旨；必须调用当前已连接的案例检索工具取得真实结果。
 2. 工商查询仅用于企业主体与涉诉风险尽调，**不得冒充判例检索数据源**。
@@ -973,4 +973,4 @@ description: 案例检索：查找与当前法律问题相关的类似案例、�
 
 判例检索可用规则：仅调用已连接的 legal.case.search / pkulaw 或 yuandian 检索工具；工商查询不冒判例；无连接不编案号。
 
-> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
+> 来源注记：P13-W170 / K0054（上游参考代理说明，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

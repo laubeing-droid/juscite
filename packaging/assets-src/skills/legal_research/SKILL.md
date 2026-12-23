@@ -467,9 +467,9 @@ description: 法律研究：进行系统性法律检索、法规分析、类案�
 
 ---
 
-## 法规方法（channel `cn-ref-statute.md` 并入，P05-W20 / A0588）
+## 法规方法（上游参考方法并入，P05-W20 / A0588）
 
-> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref-statute.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；仅增量追加，不重写既有正文）。
+> 来源：`upstream-agent-ref/statute.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记；仅增量追加，不重写既有正文）。
 
 1. 法规核验优先调用现 `search_laws` / `get_law_articles` 等法规检索工具；按用户事实动态拆解概念，结合 `coverage` 判断层级覆盖缺口，不得以单次零命中断言未收录。
 2. 逐项读取效力状态 `status`：`unknown` 仅作待核线索并明示，不得表述为已确认现行有效；复杂问题按十二类规范角色做完整性审计，区分「明文禁止」与「本次已核验资料中未找到」。
@@ -481,4 +481,4 @@ description: 法律研究：进行系统性法律检索、法规分析、类案�
 子代理仅现 delegation 单通道，标签数量不是并行实现数。
 - 法规研究可用规则：优先调用 search_laws / get_law_articles 与 legal.statute.search，核验 coverage 与 status；未配置渠道标未启用。
 
-> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
+> 来源注记：P13-W170 / K0054（上游参考代理说明，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

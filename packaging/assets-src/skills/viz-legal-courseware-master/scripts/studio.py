@@ -171,7 +171,7 @@ def about_info():
             break
     return {"module": "法律课件大师", "module_version": skill_version(), "suite": "新诉讼可视化",
             "suite_en": "New Litigation Visualization", "suite_version": suite,
-            "author": "viz", "license": "AGPL-3.0-only", "year": 2026,
+            "author": "Juscite Contributors", "license": "AGPL-3.0-only", "year": 2026,
             "source": "https://github.com/MiaoQichuan/new-litigation-visualization"}
 
 

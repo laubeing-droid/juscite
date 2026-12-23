@@ -4,7 +4,7 @@
 Spec format (UTF-8 JSON):
 {
   "title": "Example Report",
-  "author": "example-author",
+  "author": "Juscite Contributors",
   "page_size": "A4",            // or "letter" (default: A4)
   "page_numbers": true,          // default true
   "elements": [

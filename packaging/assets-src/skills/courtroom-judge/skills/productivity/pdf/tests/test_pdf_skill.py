@@ -40,7 +40,7 @@ def sample_image(workdir: Path) -> Path:
 def report_pdf(workdir: Path, sample_image: Path) -> Path:
     spec = {
         "title": "Quarterly Example Report",
-        "author": "example-author",
+        "author": "Juscite Contributors",
         "elements": [
             {"type": "heading", "text": "Quarterly Example Report", "level": 1},
             {"type": "paragraph", "text": "This is the introduction paragraph with a marker UNIQUEMARK42."},

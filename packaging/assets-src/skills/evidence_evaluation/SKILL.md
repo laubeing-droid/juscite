@@ -1230,9 +1230,9 @@ description: |
 
 ---
 
-## 证据方法（channel `cn-ref-evidence.md` 并入，P05-W20 / A0588）
+## 证据方法（上游参考方法并入，P05-W20 / A0588）
 
-> 来源：`juscite-channel-261205-v0.4.2/source/resources-extras/app/.opencode/agent/cn-ref-evidence.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记）。
+> 来源：`upstream-agent-ref/evidence.md`（NONE / 无许可文件，按业主 2026-12-08 拍板照搬登记）。
 
 1. 规范证据名称并拟写具体、克制的证明目的；核对证据目录字段与证据链缺口；分析单项证据证明力、补强建议与质证要点。
 2. 不得虚构材料内容、来源、形成时间、原件状态或当事人信息；无法确认时明确写「待核对」。
@@ -1244,4 +1244,4 @@ description: |
 
 证据梳理可用规则：仅枚举当前绑定材料快照；引用带材料 ID/页码；使用 workspace_read、workspace_search、evidence 读面；工具不可用如实报错。
 
-> 来源注记：P13-W170 / K0054（channel cn-ref*.md，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。
+> 来源注记：P13-W170 / K0054（上游参考代理说明，NONE / 无许可文件；现 delegation 通道不换，不新建六套后台或跨案会话）。

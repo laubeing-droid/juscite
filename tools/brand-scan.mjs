@@ -76,7 +76,7 @@ const AUTHOR_FIELD = /"(author|CompanyName|LegalCopyright)"\s*:\s*"([^"]*)"/g;
 
 // exempt directory names at any depth (matched against path segments)
 const EXEMPT_DIR_SEGMENTS = new Set([
-  'node_modules', 'office-runtime', 'office-fonts', 'archaeology',
+  'node_modules', 'office-runtime', 'interview-runtime', 'watermark', 'office-fonts', 'archaeology',
   '此前工作文档', 'data-compliance-review-codex',
 ]);
 const VENDORED_PKG = '@tencent-weixin/openclaw-weixin';

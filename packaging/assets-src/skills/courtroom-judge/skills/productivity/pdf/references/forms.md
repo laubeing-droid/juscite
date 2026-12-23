@@ -10,7 +10,7 @@ letter is 612 x 792).
 ```json
 {
   "title": "Example Intake Form",
-  "author": "example-author",
+  "author": "Juscite Contributors",
   "page_size": "A4",
   "page_count": 1,
   "fields": [

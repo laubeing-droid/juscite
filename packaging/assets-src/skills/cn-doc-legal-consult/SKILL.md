@@ -19,8 +19,8 @@ description: >-
 
 ## 固定编排四步（legal_consult 工具已固化；不要散写替代）
 
-1. **门控（是否需要外部网络检索）**：先过新鲜度路由（upstream-doc-tools 原函数
-   requiresWebSearch，见 legal/upstream/upstream-doc-tools/）——只传可信用户任务文本。
+1. **门控（是否需要外部网络检索）**：先过新鲜度路由（原函数
+   requiresWebSearch，见 legal/upstream/research-ref/）——只传可信用户任务文本。
    命中最新/截至/新修订等信号且主体是法规/政策/案例 → 网络路发起；用户明示
    仅附件时关闭三路检索。用户明确不联网时关闭外部类案路和公开网络路。
    指定专用源时不另开公开网络路。外部路使用律师确认的检索词并经过既有隐私审查。

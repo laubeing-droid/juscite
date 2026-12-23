@@ -296,7 +296,7 @@ class TestRevisions:
         res = run("docx_revisions.py", "list", tracked)
         revs = {r["id"]: r for r in res["revisions"]}
         assert len(revs) == 4
-        assert revs["1"] == {"id": "1", "author": "Editor",
+        assert revs["1"] == {"id": "1", "author": "Juscite Contributors",
                              "date": "2026-01-02T03:04:05Z",
                              "type": "insertion", "text": "ADDED"}
         assert revs["2"]["type"] == "deletion"

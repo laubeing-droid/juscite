@@ -437,7 +437,7 @@ def test_names_hyperlinks_notes(tmp_path):
             "A1": {"value": "docs",
                    "hyperlink": "https://example.com/docs"},
             "B1": {"value": 0.07, "note": "quarterly rate"},
-            "C1": {"value": 1, "note": {"text": "check", "author": "QA"}},
+            "C1": {"value": 1, "note": {"text": "check", "author": "Juscite Contributors"}},
         }}],
     }
     spec_path = tmp_path / "nspec.json"
