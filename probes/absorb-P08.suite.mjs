@@ -2133,3 +2133,237 @@ section('P08-W03', '外部日历连接与增量同步（CalDAV/Google/本地/ICS
     await rig.close()
   }
 })
+
+section('P08-W90', '裁定不做项与负向验收（P08 收集包）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { execFileSync } = await import('node:child_process')
+  const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { runInNewContext } = await import('node:vm')
+  const { CLEANUP_DOMAINS, createCleanupService } = await import('../plugins/dsh-engine/workspace/data-cleanup.js')
+  const { openCaseDatabase, createCaseService } = await import('../plugins/dsh-engine/cases/upstream/index.js')
+
+  const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+  const forbiddenLogOrScratch = /(^|[\\/])(\.tmp-bughunt|\.local|\.zcode)([\\/]|$)|(^|[\\/])debug\.log$/i
+
+  const userWs = mkdtempSync(join(tmpdir(), 'p08-w90-ws-'))
+  const rig = await absorbRig({
+    plugins: ['workspace', 'cases', 'schedule-links', 'butler', 'data-provider', 'calc', 'patent'],
+    domain: 'cases',
+  })
+  const candidateRepo = rig.repo
+  const buildRepo = process.env.JUSCITE_BUILD_REPO || rig.repo
+  let engineDb = null
+  let dshCasesDb = null
+  try {
+    // ── 1) U0012 (1): 包内无历史工作日志/私人材料；不打包旧 debug/临时缓存；真实用户材料不当测试输入 ──
+    const trackedOut = execFileSync('git', ['-C', candidateRepo, '--no-optional-locks', 'ls-files'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+    const trackedFiles = trackedOut.split(/\r?\n/).filter(Boolean)
+    assert.ok(trackedFiles.length > 1000, 'git ls-files 应覆盖完整候选仓跟踪清单')
+    const leakedTracked = trackedFiles.filter((p) => forbiddenLogOrScratch.test(p))
+    assert.deepEqual(leakedTracked, [], '跟踪文件内严禁混入 .tmp-bughunt / .local / .zcode / debug.log')
+
+    // 核查全部 DSH 插件 package.json 的 files 清单与随包 assets-manifest.json 不打包旧 debug/临时目录
+    const pluginRoot = join(candidateRepo, 'plugins', 'dsh-engine')
+    for (const dir of readdirSync(pluginRoot, { withFileTypes: true })) {
+      if (!dir.isDirectory()) continue
+      const pkgPath = join(pluginRoot, dir.name, 'package.json')
+      if (!existsSync(pkgPath)) continue
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+      for (const entry of pkg.files || []) {
+        assert.ok(!forbiddenLogOrScratch.test(String(entry)), `${dir.name}/package.json files 不得打包 ${entry}`)
+      }
+    }
+    const assetsManifestPath = join(candidateRepo, 'packaging', 'assets-manifest.json')
+    if (existsSync(assetsManifestPath)) {
+      const manifestRaw = readFileSync(assetsManifestPath, 'utf8')
+      assert.ok(!/\.tmp-bughunt|\.zcode|debug\.log/i.test(manifestRaw), 'assets-manifest.json 不得收录工作日志或临时目录')
+    }
+
+    // 核查 P08 套件历史段落未读取真实用户个人目录或历史工作日志作测试输入，且未将日志做成产品路由
+    const p08BeforeSelf = readFileSync(join(candidateRepo, 'probes', 'absorb-P08.suite.mjs'), 'utf8').split("section('P08-W90'")[0]
+    assert.ok(!/\.tmp-bughunt|\.zcode|debug\.log/i.test(p08BeforeSelf), 'P08 验收套件不以工作日志/临时缓存为功能点或测试输入')
+    for (const route of ['/tmp-bughunt', '/debug-log', '/zcode']) {
+      assert.equal((await rig.request(route, undefined, 'workspace')).status, 404, `不将 ${route} 当功能点暴露`)
+    }
+    console.log('[P08-W90] 1) U0012 zero work-logs/private-materials packaged & zero feature bloat PASS')
+
+    // ── 2) U0012 (2): 当前产品代码与用户未提交 WIP/本地临时目录原样保留；无顺手删文件或清理临时目录 ──
+    const gitDiffLines = execFileSync('git', ['-C', candidateRepo, '--no-optional-locks', 'diff', '--name-status', 'HEAD'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    }).split(/\r?\n/).filter(Boolean)
+    for (const line of gitDiffLines) {
+      assert.ok(!line.startsWith('D\t'), `禁止借施工顺手删跟踪文件: ${line}`)
+    }
+
+    // 在合成用户案卷根预置模拟未提交 WIP 与历史临时目录（.tmp-bughunt/.local/.zcode/debug.log）
+    const untouchedTargets = [
+      ['.tmp-bughunt/trace.txt', 'bughunt-local-log-keep\n'],
+      ['.local/cache.json', '{"localOnly":true}\n'],
+      ['.zcode/index.dat', 'zcode-scratch-keep\n'],
+      ['debug.log', '2026-12-06 debug line keep\n'],
+      ['WIP-uncommitted-notes.md', '# 用户未提交 WIP 草稿\n原样保留不得顺手清理\n'],
+    ]
+    const expectedDigests = new Map()
+    for (const [rel, content] of untouchedTargets) {
+      const full = join(userWs, rel)
+      mkdirSync(join(full, '..'), { recursive: true })
+      const buf = Buffer.from(content, 'utf8')
+      writeFileSync(full, buf)
+      expectedDigests.set(full, sha256(buf))
+    }
+    mkdirSync(join(userWs, 'notes'), { recursive: true })
+    writeFileSync(join(userWs, 'notes', 'synthetic-memo.txt'), '合成案卷办案纪要锚点U0012', 'utf8')
+
+    // workspace 数据清理服务必须具名拒绝任意临时目录/通配符/日志路径（400 cleanup_domain_invalid）
+    assert.deepEqual([...CLEANUP_DOMAINS], ['conversations', 'cases-projects', 'tabular', 'memory'])
+    const cleanup = createCleanupService({ dataDir: join(userWs, '_cleanup_meta') })
+    for (const illegal of ['.tmp-bughunt', '.local', '.zcode', 'debug.log', '*', '../']) {
+      await assert.rejects(
+        () => cleanup.preview([illegal]),
+        (err) => err?.code === 'cleanup_domain_invalid' && err?.status === 400,
+        `cleanup.preview 必须拒绝非白名单路径 ${illegal}`,
+      )
+      await assert.rejects(
+        () => cleanup.executeDomain(illegal, { confirm: true }),
+        (err) => err?.code === 'cleanup_domain_invalid' && err?.status === 400,
+        `cleanup.executeDomain 必须拒绝顺手清理 ${illegal}`,
+      )
+    }
+
+    // 将案卷目录接入 workspace 真实读面并执行列目录、检索与 butler 维护查询，核验 WIP 与临时目录字节零改动
+    dshCasesDb = openCaseDatabase(join(process.env.DSH_HOME, 'data', 'juscite-cases'))
+    const wsCase = createCaseService(dshCasesDb).createCase({
+      title: '合成案卷U0012',
+      case_type: '民事',
+      status: '进行中',
+    })
+    dshCasesDb.prepare('UPDATE cases SET workspace_path = ? WHERE id = ?').run(userWs, wsCase.id)
+
+    const listed = await rig.api(`/files?caseId=${encodeURIComponent(wsCase.id)}`, undefined, 'workspace')
+    assert.ok(Array.isArray(listed.entries) && listed.entries.some((f) => String(f.path || f.name || '').includes('synthetic-memo.txt')))
+    const scanned = await rig.api(`/files?caseId=${encodeURIComponent(wsCase.id)}&mode=scan`, undefined, 'workspace')
+    assert.ok(Array.isArray(scanned.entries) && scanned.entries.every((f) => !/^\.(tmp-bughunt|local|zcode)(\/|$)/.test(String(f.path || ''))), 'scan 入库发现跳过隐藏临时目录且不删除原目录')
+    const searched = await rig.api(`/search?caseId=${encodeURIComponent(wsCase.id)}&q=${encodeURIComponent('办案纪要锚点U0012')}`, undefined, 'workspace')
+    assert.ok((searched.matches || []).length >= 1, 'workspace 案卷检索正常命中合成纪要')
+    await rig.api('/maint/tasks', undefined, 'butler')
+
+    for (const [full, digest] of expectedDigests.entries()) {
+      assert.ok(existsSync(full), `运行 workspace/butler 后不得顺手删除 ${full}`)
+      assert.equal(sha256(readFileSync(full)), digest, `运行后文件字节须原样保留 ${full}`)
+    }
+    console.log('[P08-W90] 2) U0012 user WIP & local scratch directories byte-identical (no opportunistic cleanup) PASS')
+
+    // ── 3) U0012 (3): 勘误注记基线补录 6 点（#133–#138）以当前拥有者成品原样保留并实测可用 ──
+    // #133 非 keyed 槽插件渲染面（§2.1 slot-registry.ts & SlotOutlet.tsx）
+    const shellRoot = join(buildRepo, 'shell-source')
+    const { build } = createRequire(join(shellRoot, 'package.json'))('esbuild')
+    const slotBundle = await build({
+      entryPoints: [join(shellRoot, 'src/renderer/src/slots/slot-registry.ts')],
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      write: false,
+    })
+    const slotExports = {}
+    const slotMod = { exports: slotExports }
+    runInNewContext(slotBundle.outputFiles[0].text, { module: slotMod, exports: slotExports })
+    const { KEYED_SLOT_KEYS, registerSlot, listSlotEntries } = slotMod.exports
+    assert.equal(KEYED_SLOT_KEYS.has('application.toolbar'), false, '#133 application.toolbar 属非 keyed list 槽')
+    assert.equal(KEYED_SLOT_KEYS.has('sidebar.identity'), false, '#133 sidebar.identity 属非 keyed list 槽')
+    const unregB = registerSlot('application.toolbar', 'p08-w90', { name: 'application.toolbar', id: 'btn-b', order: 20 }, () => 'B')
+    const unregA = registerSlot('application.toolbar', 'p08-w90', { name: 'application.toolbar', id: 'btn-a', order: 5 }, () => 'A')
+    const toolbarEntries = listSlotEntries('application.toolbar')
+    assert.deepEqual([...toolbarEntries.map((e) => e.decl.id)], ['btn-a', 'btn-b'], '#133 非 keyed 槽无须 keyedValue 且按 order 升序分发')
+    unregA()
+    unregB()
+
+    // #134 cases 证据材料路由族（§2.4 /api/juscite-cases/evidence*）
+    const regCase = await rig.api('/cases', { title: '合成主档案件134' }, 'cases')
+    const mainCaseId = regCase.id || regCase.case?.id
+    assert.ok(mainCaseId, '#134 案件主档登记成功')
+    const evFile = join(userWs, 'notes', 'synthetic-evidence.txt')
+    writeFileSync(evFile, '合成证据原文134', 'utf8')
+    const evCreated = await rig.api('/evidence', { caseId: mainCaseId, name: '合成证据134.txt', fromPath: evFile }, 'cases')
+    assert.ok(evCreated.id)
+    await rig.api('/evidence/text', { evidenceId: evCreated.id, text: '合成证据全文检索唯一词U0012E134' }, 'cases')
+    const evList = await rig.api(`/evidence?caseId=${encodeURIComponent(mainCaseId)}`, undefined, 'cases')
+    assert.equal(evList.count, 1)
+    const evHits = await rig.api(`/evidence/search?q=${encodeURIComponent('唯一词U0012E134')}`, undefined, 'cases')
+    assert.ok((evHits.items || evHits.evidence || evHits.results || []).length >= 1 || evHits.count >= 1, '#134 证据材料路由族检索可用')
+
+    // #135 cases upstream G2 HTTP 读面（/api/juscite-cases/cases/risk）
+    assert.equal((await rig.request('/cases/risk', undefined, 'cases')).status, 400, '#135 缺 id 具名 400')
+    assert.equal((await rig.request('/cases/risk?id=nonexistent-case', undefined, 'cases')).status, 404, '#135 未知案件 404')
+    engineDb = openCaseDatabase(process.env.JUSCITE_CASES_DIR)
+    const engCase = createCaseService(engineDb).createCase({ title: '合成风险体检案件135', case_type: '民事', status: '进行中' })
+    const riskRes = await rig.api(`/cases/risk?id=${encodeURIComponent(engCase.id)}`, undefined, 'cases')
+    assert.equal(riskRes.ok, true)
+    assert.equal(typeof riskRes.risk?.score, 'number', '#135 upstream 风险体检 HTTP 读面返回确定性分值')
+
+    // #136 schedule-links 日历/ICS 路由族（schedule-links/calendar.js & board.js）
+    const sampleIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Juscite//P08W90//ZH-CN',
+      'BEGIN:VEVENT',
+      'UID:p08-w90-ics-136',
+      'DTSTART:20261224T090000Z',
+      'DTEND:20261224T100000Z',
+      'SUMMARY:合成ICS核验日程136',
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n')
+    const icsPreview = await rig.api('/ics/preview', { text: sampleIcs, sourceId: 'p08-w90-src' }, 'schedule-links')
+    assert.equal(icsPreview.preview, true)
+    assert.equal(icsPreview.items.length, 1)
+    const icsImported = await rig.api('/ics/import', { text: sampleIcs, sourceId: 'p08-w90-src' }, 'schedule-links')
+    assert.equal(icsImported.created, 1)
+    const icsExported = await rig.api('/ics/export', undefined, 'schedule-links')
+    assert.match(icsExported.text, /BEGIN:VCALENDAR/, '#136 ICS 导出返回有效 VCALENDAR')
+    const calDelta = await rig.api('/calendar/delta?from=2026-12-01&to=2026-12-31', undefined, 'schedule-links')
+    assert.equal(calDelta.ok, true)
+
+    // #137 butler /notifications/mail 与 /settings
+    const settingsInit = await rig.api('/settings', undefined, 'butler')
+    assert.equal(settingsInit.ok, true)
+    assert.equal(settingsInit.settings.dailyTime, '09:00')
+    const settingsSaved = await rig.api('/settings', { dailyTime: '08:45' }, 'butler')
+    assert.equal(settingsSaved.settings.dailyTime, '08:45')
+    const mailMissingId = await rig.request('/notifications/mail', {}, 'butler')
+    assert.equal(mailMissingId.status, 400)
+    assert.match(String(mailMissingId.body?.error || ''), /来源标识/)
+    const mailUnverified = await rig.request('/notifications/mail', { sourceId: 'synthetic-unregistered-mail' }, 'butler')
+    assert.equal(mailUnverified.status, 503, '#137 /notifications/mail 走真实回环核验邮件来源身份，未认证时 fail-closed 返 503')
+    assert.match(String(mailUnverified.body?.error || ''), /邮件来源尚未提供可核实身份/)
+
+    // #138 data-provider /dashboard 与 /patents
+    const dash = await rig.api('/dashboard', undefined, 'data-provider')
+    assert.equal(dash.ok, true)
+    assert.equal(dash.calculation, 'live-owning-sources')
+    assert.equal(dash.sources?.cases?.state, 'available')
+    assert.equal(dash.sources?.schedule?.state, 'available')
+    const patents = await rig.api('/patents?q=%E5%90%88%E6%88%90', undefined, 'data-provider')
+    assert.equal(patents.ok, true)
+    assert.equal(patents.scope, 'user-imported-local-bibliography')
+    assert.equal(patents.legalIdentity, 'UNVERIFIED')
+
+    console.log('[P08-W90] 3) U0012 baseline #133-#138 six owner surfaces intact & verified PASS')
+    console.log('P08-W90 ALL PASS')
+  } finally {
+    try { engineDb?.close() } catch { /* ignore */ }
+    try { dshCasesDb?.close() } catch { /* ignore */ }
+    try { rmSync(userWs, { recursive: true, force: true }) } catch { /* ignore */ }
+    await rig.close()
+  }
+})
