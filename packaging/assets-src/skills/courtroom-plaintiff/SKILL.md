@@ -1,4 +1,4 @@
-﻿---
+---
 name: courtroom-plaintiff
 description: 庭审模拟角色（plaintiff）
 ---

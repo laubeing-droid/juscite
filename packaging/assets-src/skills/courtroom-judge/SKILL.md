@@ -1,4 +1,4 @@
-﻿---
+---
 name: courtroom-judge
 description: 庭审模拟角色（judge）
 ---

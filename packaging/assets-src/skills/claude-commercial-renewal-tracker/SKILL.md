@@ -1,11 +1,3 @@
-<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/renewal-tracker/SKILL.md（P08-W06/A0028 复制适配）。
-     仅三处适配，其余全文未删改：
-     ①本地工具调用名接现 skills/Pi 约定（/commercial-legal:renewal-tracker → renewal-tracker）；
-     ②持久登记走 Juscite cases 合同登记（contract_deals/deal_contracts 共享主档，不维护 YAML 第二真相源）；
-     ③节假日未知时写 UNKNOWN 并显示原始日期，不套美国联邦日历或诉讼顺延。
-     文末附 references/renewal-register.yaml 字段参考（复制件；YAML 仅作字段命名参考，
-     持久事实不落 YAML）。 -->
-
 ---
 name: renewal-tracker
 description: >
@@ -16,6 +8,14 @@ description: >
   saas-msa-review.
 argument-hint: "[--days N to change window | --missed for lapsed windows]"
 ---
+
+<!-- 来源：diligence（Apache-2.0）@ 20261206_克隆 · commercial-legal/skills/renewal-tracker/SKILL.md（P08-W06/A0028 复制适配）。
+     仅三处适配，其余全文未删改：
+     ①本地工具调用名接现 skills/Pi 约定（/commercial-legal:renewal-tracker → renewal-tracker）；
+     ②持久登记走 Juscite cases 合同登记（contract_deals/deal_contracts 共享主档，不维护 YAML 第二真相源）；
+     ③节假日未知时写 UNKNOWN 并显示原始日期，不套美国联邦日历或诉讼顺延。
+     文末附 references/renewal-register.yaml 字段参考（复制件；YAML 仅作字段命名参考，
+     持久事实不落 YAML）。 -->
 
 # renewal-tracker
 

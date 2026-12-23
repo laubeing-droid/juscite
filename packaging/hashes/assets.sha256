@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 23713 files, 1295937426 bytes
+# 23713 files, 1295937414 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -19719,7 +19719,7 @@ b84702ce9c27dbfb2aade784482eee97b6c365ff682f6ed89f4bfd6e9e6af699  packaging/asse
 8a29e3eac8fcbc312f888d07043e12e5a117c295711cb774f8bf2575ec47b588  packaging/assets-src/skills/claude-commercial-nda-triage/SKILL.md
 d880ab3f4ef026222ac6db689ac117ad4d2696b70d56cacf8b15cfb3bcc170fd  packaging/assets-src/skills/claude-commercial-nda-triage/SOURCE.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/claude-commercial-renewal-tracker/LICENSE.txt
-e81dfa89675ff3c4bce00b26a36de7f533537dc27346fba93252088eafccbe1b  packaging/assets-src/skills/claude-commercial-renewal-tracker/SKILL.md
+07953364c545468218ffef328bba11e4867c5ba76b1599923f789a874e2b8430  packaging/assets-src/skills/claude-commercial-renewal-tracker/SKILL.md
 99ac987786851af0590128934868f761b9b4b8fd4cae982ef201c5c12cfb570d  packaging/assets-src/skills/claude-commercial-renewal-tracker/SOURCE.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/claude-commercial-review-router/LICENSE.txt
 b37dd58a5e782eca1e7bb9663d92a5cdf51584f0fec419512814c866d5688117  packaging/assets-src/skills/claude-commercial-review-router/SKILL.md
@@ -19876,7 +19876,7 @@ bd84e2b40ce4f330dbb6b1c3db2a3bbc1fcb5a959a5ec5830a5afa6c688fb623  packaging/asse
 8352f87c0f88efd6ab67d949f693b6bacc3e0fc7ca1f6258ce8036eb6f0dd6e5  packaging/assets-src/skills/court-sms/references/report-format.md
 4351d25c1af5dd0f8f4dcb54742a104d5c8dbf0eb248d0d590445ebf368f8886  packaging/assets-src/skills/court-sms/references/sms-patterns.json
 97746aaafd7928bb83b5417674b4e583f905583af45cb7f440ea71528b02327c  packaging/assets-src/skills/court-sms/skill.json
-7305ea32f0c41641647766ae6d35a05938e4ea876939d868b0d037587bc75932  packaging/assets-src/skills/courtroom-defendant/SKILL.md
+db7f330bf206a99ca6f308b527878d3424e309fe8b8d0fe1a2c7a24d39322004  packaging/assets-src/skills/courtroom-defendant/SKILL.md
 41ab30e900348d1c25af14393ecf51bec644cef1a2ac5b4c85f131eeb80935fd  packaging/assets-src/skills/courtroom-defendant/SOURCE.md
 fe4b2722d7ec0c8e887a45eb492e327a26f4c3f71c31d39f09bad0b51849633b  packaging/assets-src/skills/courtroom-defendant/skills/legal/contract-management/NDA快筛/SKILL.md
 a5f3dd7113b7d4521195581c14bcd2a15965fd348d08474a2468e4d362c1e173  packaging/assets-src/skills/courtroom-defendant/skills/legal/contract-management/合同台账提醒/SKILL.md
@@ -20365,7 +20365,7 @@ e61d8ab12a330a1efd4339bcc419a2a2793bd9a64b87f264580f732cae62dbfa  packaging/asse
 1be6a866b20199e2b42e8937ad2ecfa2055c9877a34dac1b597bfa1d930720ea  packaging/assets-src/skills/courtroom-defendant/skills/productivity/xlsx/scripts/xlsx_to_csv.py
 b842edca940a1daf30aa141d4240fe815c85e37638d6784e7b1c539fa1665797  packaging/assets-src/skills/courtroom-defendant/skills/productivity/xlsx/tests/test_xlsx_skill.py
 13aa4abdff2e0849af53d8bbc433893bb71e8173a13ad1d2219c76a5c9f44298  packaging/assets-src/skills/courtroom-defendant/template.json
-1a8e7946f7804419a276d04d6a1d00260e14298c4c920c4e7e7712e772305159  packaging/assets-src/skills/courtroom-judge/SKILL.md
+6e0acbd9474db21ee4a2ab5ee5a3446ecd54d81eb58f0bc2ed9b2ea2f17d2136  packaging/assets-src/skills/courtroom-judge/SKILL.md
 0660bd4baffe063c08f5b603285149dcd5f428662e7a42ce93e7880a720f8c49  packaging/assets-src/skills/courtroom-judge/SOURCE.md
 fe4b2722d7ec0c8e887a45eb492e327a26f4c3f71c31d39f09bad0b51849633b  packaging/assets-src/skills/courtroom-judge/skills/legal/contract-management/NDA快筛/SKILL.md
 a5f3dd7113b7d4521195581c14bcd2a15965fd348d08474a2468e4d362c1e173  packaging/assets-src/skills/courtroom-judge/skills/legal/contract-management/合同台账提醒/SKILL.md
@@ -20854,7 +20854,7 @@ e61d8ab12a330a1efd4339bcc419a2a2793bd9a64b87f264580f732cae62dbfa  packaging/asse
 1be6a866b20199e2b42e8937ad2ecfa2055c9877a34dac1b597bfa1d930720ea  packaging/assets-src/skills/courtroom-judge/skills/productivity/xlsx/scripts/xlsx_to_csv.py
 b842edca940a1daf30aa141d4240fe815c85e37638d6784e7b1c539fa1665797  packaging/assets-src/skills/courtroom-judge/skills/productivity/xlsx/tests/test_xlsx_skill.py
 e862ee68da94f16bc9efe1da1c8844f777b5a03708f5786dbb8aafee29836030  packaging/assets-src/skills/courtroom-judge/template.json
-acba476e1afdb4829482c94ed0bf36c1f0277b5aae330b85f4cb2c499c7242d0  packaging/assets-src/skills/courtroom-plaintiff/SKILL.md
+8c9020f6134d3ebd60f0a5640b4fc416ba1dd32f17fe9fddd95866d3153ce6c1  packaging/assets-src/skills/courtroom-plaintiff/SKILL.md
 3f8b886e44f5f3087e8cb5057ae3fc3d51cafc624a0eed0eb9a0b32a27d55180  packaging/assets-src/skills/courtroom-plaintiff/SOURCE.md
 fe4b2722d7ec0c8e887a45eb492e327a26f4c3f71c31d39f09bad0b51849633b  packaging/assets-src/skills/courtroom-plaintiff/skills/legal/contract-management/NDA快筛/SKILL.md
 a5f3dd7113b7d4521195581c14bcd2a15965fd348d08474a2468e4d362c1e173  packaging/assets-src/skills/courtroom-plaintiff/skills/legal/contract-management/合同台账提醒/SKILL.md
@@ -21780,7 +21780,7 @@ fe3bb76b61d37d325cbcb1bfcdf8636516d14e47d59731782c729b3a70587787  packaging/asse
 c4178c4146120fa6ae366873ce65a9c6c74e3f8778fc2bd9dc5247c071d715de  packaging/assets-src/skills/legal-content-studio/SKILL.md
 187d763fc385800f6883cec3829b83d18fe0b9d391122e18c9cb503a866b5f88  packaging/assets-src/skills/legal-content-studio/SOURCE.md
 9af3fa5b7f4aef9e749013a1ed8d68a02b28a9966e19b559c57128a0e390c94d  packaging/assets-src/skills/legal-content-studio/scripts/compose.py
-1e9157a1326bd6a0e32f7a382e25f076ad0c0d5fb07faa2e13a665d6e331a269  packaging/assets-src/skills/legal-doc-from-evidence/SKILL.md
+bc7e6134a9567132ce493ad98a95a8eedb809da1239f452db09395db09a12516  packaging/assets-src/skills/legal-doc-from-evidence/SKILL.md
 430720373d4719aeceec4c7220e01aaf29c343aa2b23a7bf385be56ba41a7a63  packaging/assets-src/skills/legal-doc-from-evidence/SOURCE.md
 376666b16d5e552181dc3ff6af6a48a38524537b55681b7ea2bfbd4479b3f5c6  packaging/assets-src/skills/legal-doc-from-evidence/references/case_facts_template.md
 1536b767ae6cc9a7dad86d0077f71cc244cec94d9d5e10e5ffd748393697cb52  packaging/assets-src/skills/legal-doc-from-evidence/references/民事答辩状格式规范.md

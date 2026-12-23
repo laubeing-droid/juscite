@@ -1,4 +1,4 @@
-﻿---
+---
 name: courtroom-defendant
 description: 庭审模拟角色（defendant）
 ---
