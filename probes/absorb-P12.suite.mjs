@@ -12510,3 +12510,433 @@ section('P12-W90', '裁定不做项与负向验收（学习迭代不复活；展
     }
   }
 })
+
+section('P12-W93', 'butler 指挥中心/starmap/多档案页：裁定不做的负向验收', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { existsSync, readFileSync, readdirSync, rmSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { join } = await import('node:path')
+  const { PROFILE_FIELDS } = await import('../plugins/dsh-engine/workspace/profile.js')
+
+  const secrets = new Map()
+  const keychain = {
+    has: async (k) => secrets.has(k),
+    get: async (k) => secrets.get(k) ?? null,
+    set: async (k, v) => { secrets.set(k, v) },
+    delete: async (k) => { secrets.delete(k) },
+  }
+
+  let refreshHitCount = 0
+  let browser = null
+  const rig = await absorbRig({
+    plugins: ['butler', 'workspace', 'cases', 'data-provider'],
+    domain: 'butler',
+    prefix: 'p12w93-',
+    keychain,
+    extra: async (_req, res, url) => {
+      const p = url.pathname
+      if (p.endsWith('/api/juscite-butler/notifications/refresh')) {
+        refreshHitCount++
+      }
+      const send = (data) => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(data))
+        return true
+      }
+      // 为客户端 UI 页（docs / knowledge）提供空列表只读回执，避免无 KS sidecar 时网络报错
+      if (p.includes('/api/juscite-docs/')) return send({ ok: true, documents: [], items: [], templates: [], total: 0 })
+      if (p.includes('/api/juscite-knowledge/')) return send({ ok: true, wikis: [], pages: [], sources: [], items: [], ready: false, total: 0 })
+      return false
+    },
+  })
+
+  try {
+    const repo = rig.repo
+
+    // ===== 1) check_entry 与源码/IPC 负向全扫：零 starmap / command-center / profile:get|remember|set =====
+    const walkFiles = (dir, extRe, out = []) => {
+      if (!existsSync(dir)) return out
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', 'dist', 'out', 'vendor'].includes(ent.name) || ent.name.startsWith('.')) continue
+        const full = join(dir, ent.name)
+        if (ent.isDirectory()) walkFiles(full, extRe, out)
+        else if (extRe.test(ent.name)) out.push(full)
+      }
+      return out
+    }
+
+    const checkEntryRe = /starmap|profile:get|profile:remember|profile:set|command-center|readActiveDesktopProfile|writeActiveDesktopProfile/
+    for (const dir of [
+      join(repo, 'plugins/dsh-engine/butler'),
+      join(repo, 'plugins/dsh-engine/workspace'),
+    ]) {
+      for (const file of walkFiles(dir, /\.(js|mjs|ts|tsx|json|yml)$/)) {
+        const txt = readFileSync(file, 'utf8')
+        assert.equal(checkEntryRe.test(txt), false, `A1039 check_entry: butler/workspace 不得含 ${checkEntryRe}: ${file}`)
+      }
+    }
+    const desktopProfileIpcRe = /profile:get|profile:remember|profile:set|readActiveDesktopProfile|writeActiveDesktopProfile/
+    for (const dir of [join(repo, 'shell-source/src'), join(repo, 'runtime/src')]) {
+      for (const file of walkFiles(dir, /\.(ts|tsx|js|mjs)$/)) {
+        const txt = readFileSync(file, 'utf8')
+        assert.equal(desktopProfileIpcRe.test(txt), false, `A1039: shell/runtime 不得注册竞品逐档案切换 IPC: ${file}`)
+      }
+    }
+    for (const file of walkFiles(join(repo, 'plugins/dsh-engine/butler'), /\.(js|mjs)$/)) {
+      const txt = readFileSync(file, 'utf8')
+      assert.equal(/远端调试分享|shareDebugBundle|factoryResetAll|删除全部运行日志/.test(txt), false, `A1039: butler 无竞品远端调试分享/重置/删日志面板: ${file}`)
+    }
+
+    // 核对各插件 package.json exports["./client"] 构建产物：单 factory 且宿主 React external 不打第二份
+    const clientTargets = [
+      { dir: 'butler', pkgName: '@juscite/dsh-butler' },
+      { dir: 'workspace', pkgName: '@juscite/dsh-workspace' },
+      { dir: 'docs', pkgName: '@juscite/dsh-docs' },
+      { dir: 'knowledge', pkgName: '@juscite/dsh-knowledge' },
+    ]
+    const clientBundles = []
+    for (const t of clientTargets) {
+      const pjson = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine', t.dir, 'package.json'), 'utf8'))
+      const relClient = pjson.exports?.['./client']
+      assert.ok(relClient, `${t.pkgName} package.json 必须声明 exports["./client"]`)
+      const absClient = join(repo, 'plugins/dsh-engine', t.dir, relClient)
+      assert.equal(existsSync(absClient), true, `${t.pkgName} 构建后 client 产物必须存在: ${absClient}`)
+      const code = readFileSync(absClient, 'utf8')
+      assert.equal(code.split('window.__ModuleLoader__.load(').length, 2, `${t.pkgName} client 产物须为单 factory`)
+      assert.equal(code.includes('__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'), false, `${t.pkgName} React 保持宿主 external 不打第二份`)
+      clientBundles.push({ plugin: pjson.name, platform: 'web', code, error: null })
+    }
+    console.log('[P12-W93] 1) check_entry grep, zero profile IPC & exports["./client"] single-factory check PASS')
+
+    // ===== 2) HTTP 路由负向核验 + butler 待办/提醒真实数据与空/错区分 + workspace PROFILE_FIELDS 单执业语义与重启稳定 =====
+    for (const badButlerPath of ['/starmap', '/command-center', '/profiles', '/debug-share', '/logs/delete', '/reset']) {
+      const r = await rig.request(badButlerPath, undefined, 'butler')
+      assert.equal(r.status, 404, `butler 不得注册 ${badButlerPath}`)
+    }
+    for (const badWsPath of ['/starmap', '/command-center', '/profiles']) {
+      const r = await rig.request(badWsPath, undefined, 'workspace')
+      assert.equal(r.status, 404, `workspace 顶层不得注册竞品路由 ${badWsPath}`)
+    }
+
+    // 空待办列表与读取失败严格区分：无数据时 200 total=0 tasks=[]
+    const emptyBoard = await rig.api('/tasks/board?status=queued&page=1&pageSize=20', undefined, 'butler')
+    assert.equal(emptyBoard.total, 0)
+    assert.deepEqual(emptyBoard.tasks, [])
+
+    const kase = (await rig.api('/workbench/save', {
+      title: 'P12-W93 待办关联案件',
+      party: '合成委托人甲',
+      opponent: '合成相对人乙',
+      caseNo: '(2026)合成民初93号',
+      owner: '主办律师',
+      case_type: 'civil_first',
+      cause: '服务合同纠纷',
+      court: '合成基层法院',
+      our_role: '原告代理人',
+      opened_on: '2026-12-10',
+      closed_on: '',
+      amount_cents: 1000000,
+      agency_fee_cents: '',
+      case_status: 'active',
+      conflictReviewed: true,
+      conflictReason: '',
+    }, 'cases')).case
+
+    const createdTask = await rig.api('/tasks', {
+      title: '提交答辩状与证据目录',
+      caseId: kase.id,
+      due: '2026-12-30',
+      priority: 'high',
+    }, 'butler')
+    const taskId = createdTask.task?.id ?? createdTask.id
+    assert.ok(taskId)
+    const filledBoard = await rig.api('/tasks/board?status=queued&page=1&pageSize=20', undefined, 'butler')
+    assert.equal(filledBoard.total, 1)
+    assert.equal(filledBoard.tasks[0].caseId, kase.id, '待办保持案件关联')
+    assert.equal(filledBoard.tasks[0].due, '2026-12-30', '待办保持到期日')
+    assert.equal(typeof filledBoard.tasks[0].remainingDays, 'number', '待办计算剩余天数')
+    assert.equal(filledBoard.tasks[0].status, 'queued', '待办保持状态')
+
+    const notifSummary = await rig.api('/notifications/refresh', {}, 'butler')
+    assert.equal(typeof notifSummary.unread, 'number')
+    const notifList = await rig.api('/notifications?page=1&pageSize=20', undefined, 'butler')
+    assert.ok(Array.isArray(notifList.items))
+
+    // workspace PROFILE_FIELDS 清单：精确 10 字段，塞入连接/提示词/凭据/多 Agent 字段一律剥离，不触发 runtime 重启
+    const expectedProfileFields = ['name', 'role', 'firm', 'license', 'phone', 'city', 'jurisdiction', 'timeEffectiveness', 'email', 'wechat']
+    assert.deepEqual([...PROFILE_FIELDS], expectedProfileFields)
+
+    const portBeforeSave = rig.server.address().port
+    const savedProf = await rig.api('/profile', {
+      name: '陈执业律师',
+      role: '执业律师',
+      firm: '合成正道律师事务所',
+      license: '11101202610993311',
+      phone: '13800009393',
+      city: '上海',
+      jurisdiction: 'CN',
+      timeEffectiveness: 'current',
+      email: 'chen@synthetic-firm.invalid',
+      wechat: 'wx_chen93',
+      // 以下竞品多档案连接/提示词/凭据/Agent 状态字段严禁被采纳落入 profile
+      apiKey: 'sk-forbidden-credential-93',
+      baseURL: 'https://api.forbidden.invalid/v1',
+      systemPrompt: '覆盖全局系统提示词',
+      agentId: 'agent-starmap-2',
+      connectionConfig: { provider: 'openai' },
+    }, 'workspace')
+    assert.equal(rig.server.address().port, portBeforeSave, '保存档案不得重启 runtime 服务')
+    assert.deepEqual(Object.keys(savedProf.profile).sort(), [...expectedProfileFields].sort(), 'profile 字段仅含原 PROFILE_FIELDS')
+    assert.deepEqual(savedProf.contexts, { sidebar: 'primary', documentSignature: 'primary', template: 'primary' })
+    for (const bannedKey of ['apiKey', 'baseURL', 'systemPrompt', 'agentId', 'connectionConfig']) {
+      assert.equal(Object.hasOwn(savedProf.profile, bannedKey), false, `profile 不得混入 ${bannedKey}`)
+      assert.equal(Object.hasOwn(savedProf.profiles?.[0] || {}, bannedKey), false, `profiles[0] 不得混入 ${bannedKey}`)
+    }
+
+    // 重启应用（rig.reopen）复核：待办/提醒与档案字段稳定保持
+    await rig.reopen()
+    const profAfterReopen = await rig.api('/profile', undefined, 'workspace')
+    assert.equal(profAfterReopen.profile.name, '陈执业律师')
+    assert.equal(profAfterReopen.profile.firm, '合成正道律师事务所')
+    assert.equal(profAfterReopen.complete, true)
+    assert.deepEqual(Object.keys(profAfterReopen.profile).sort(), [...expectedProfileFields].sort())
+    const boardAfterReopen = await rig.api('/tasks/board?status=queued&page=1&pageSize=20', undefined, 'butler')
+    assert.equal(boardAfterReopen.total, 1)
+    assert.equal(boardAfterReopen.tasks[0].title, '提交答辩状与证据目录')
+    assert.equal((await rig.request('/starmap', undefined, 'butler')).status, 404)
+    console.log('[P12-W93] 2) negative routes, tasks/notifications, PROFILE_FIELDS & reopen stability PASS')
+
+    // ===== 3) 真实壳 boot 链（Playwright + bootPluginClientBundles + SlotOutlet）：核对 butler 恰为 1 工具栏 + 2 侧栏页、exports 无新增总览组件、原 concat 具名失败、workspace-video 含在单 factory 槽内、CSS ctx.effect 挂载/卸载、离开重进不重注、业务事实变更刷新、禁用/重新启用及文书/知识/视频界面实际打开 =====
+    const { chromium } = createRequire(join(repo, '../.tools/package.json'))('playwright-core')
+    const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || join(process.env.LOCALAPPDATA, 'ms-playwright')
+    const executablePath = existsSync(chromium.executablePath())
+      ? undefined
+      : readdirSync(cache)
+          .filter((s) => s.startsWith('chromium_headless_shell-'))
+          .sort()
+          .reverse()
+          .map((s) => join(cache, s, 'chrome-headless-shell-win64/chrome-headless-shell.exe'))
+          .find(existsSync)
+
+    const shellDir = join(repo, 'shell-source')
+    const { build } = createRequire(join(shellDir, 'package.json'))('esbuild')
+    const harnessBuild = await build({
+      stdin: {
+        resolveDir: join(shellDir, 'src/renderer/src'),
+        loader: 'tsx',
+        contents: `
+          import React from 'react'
+          import { createRoot } from 'react-dom/client'
+          import { bootPluginClientBundles } from './slots/plugin-client-boot'
+          import { SlotOutlet } from './slots/SlotOutlet'
+          import { listFamilyEntries, registerSlot, SLOT_KEYS } from './slots/slot-registry'
+          import { materializeModule } from './slots/dsh-module-loader'
+          import './i18n'
+
+          const reqFn = async (path, method = 'GET', body) => {
+            const r = await fetch(path, {
+              method,
+              ...(body !== undefined ? { body, headers: { 'content-type': 'application/json' } } : {}),
+            })
+            return { ok: r.ok, status: r.status, body: await r.text() }
+          }
+          window.jusciteRuntimeRequest = reqFn
+          window.dsGui = { runtimeRequest: reqFn }
+
+          const root = createRoot(document.querySelector('#root'))
+          window.__harness = {
+            boot: () => bootPluginClientBundles(),
+            listSlots: (slot) => listFamilyEntries(slot).map((e) => ({
+              entryId: e.entryId,
+              pluginId: e.pluginId,
+              id: e.decl.id,
+              key: e.decl.key ?? null,
+              label: typeof e.decl.label === 'function' ? e.decl.label() : (e.decl.label ?? null),
+              category: e.decl.category ?? null,
+              scope: e.decl.scope ?? null,
+            })),
+            butlerExportKeys: () => {
+              const ids = window.__ModuleLoader__?.registered() ?? []
+              const bid = ids.find((x) => x.includes('butler'))
+              return bid ? Object.keys(materializeModule(bid)) : []
+            },
+            mountPage: (pageKey) => {
+              if (!pageKey) { root.render(<div data-empty="1">empty</div>); return }
+              root.render(
+                <SlotOutlet
+                  key={pageKey}
+                  slot="sidebar.pages"
+                  keyedValue={pageKey}
+                  ownerProps={{ activeThreadId: 'thr-p12-w93', navigationTarget: {}, onNavigateApplication: () => true }}
+                />
+              )
+            },
+            testDisableReenableButler: () => {
+              const ids = window.__ModuleLoader__?.registered() ?? []
+              const bid = ids.find((x) => x.includes('butler'))
+              const mod = materializeModule(bid)
+              const disposers = []
+              const ctx = {
+                slots: {
+                  register: (decl, comp) => {
+                    const rm = registerSlot(decl.name, 'butler-toggle-test', { ...decl, id: 'toggle-' + decl.id, ...(decl.key ? { key: 'toggle-' + decl.key } : {}) }, comp)
+                    disposers.push(rm)
+                    return rm
+                  },
+                  inject: (_n, fn) => fn(),
+                },
+                effect: (fn) => {
+                  const d = fn()
+                  if (typeof d === 'function') disposers.push(d)
+                },
+              }
+              const stylesBefore = document.head.querySelectorAll('style').length
+              mod.apply(ctx)
+              const stylesMounted = document.head.querySelectorAll('style').length
+              const pagesMounted = listFamilyEntries('sidebar.pages').filter((e) => e.pluginId === 'butler-toggle-test').length
+              for (let i = disposers.length - 1; i >= 0; i--) disposers[i]()
+              const stylesAfterDisable = document.head.querySelectorAll('style').length
+              const pagesAfterDisable = listFamilyEntries('sidebar.pages').filter((e) => e.pluginId === 'butler-toggle-test').length
+              // 重新启用
+              const disposers2 = []
+              ctx.slots.register = (decl, comp) => {
+                const rm = registerSlot(decl.name, 'butler-toggle-test', { ...decl, id: 'toggle2-' + decl.id, ...(decl.key ? { key: 'toggle2-' + decl.key } : {}) }, comp)
+                disposers2.push(rm)
+                return rm
+              }
+              ctx.effect = (fn) => { const d = fn(); if (typeof d === 'function') disposers2.push(d) }
+              mod.apply(ctx)
+              const stylesReenabled = document.head.querySelectorAll('style').length
+              const pagesReenabled = listFamilyEntries('sidebar.pages').filter((e) => e.pluginId === 'butler-toggle-test').length
+              for (let i = disposers2.length - 1; i >= 0; i--) disposers2[i]()
+              return { stylesBefore, stylesMounted, pagesMounted, stylesAfterDisable, pagesAfterDisable, stylesReenabled, pagesReenabled }
+            },
+          }
+        `,
+      },
+      bundle: true,
+      platform: 'browser',
+      write: false,
+      jsx: 'automatic',
+      alias: { '@shared': join(shellDir, 'src/shared') },
+      logLevel: 'error',
+    })
+
+    // 附带一条旧式多文件直接 concat 坏包（第二段覆盖/未导出 apply），验证原 concat 具名失败入 failed 而单 factory 全部成功
+    const brokenConcatBundle = {
+      plugin: '@juscite/broken-legacy-concat',
+      platform: 'web',
+      code: [
+        'window.__ModuleLoader__.load({ id: "@juscite/broken-legacy-concat/part1", factory: () => ({ notApply: true }) });',
+        'window.__ModuleLoader__.load({ id: "@juscite/broken-legacy-concat/part2", factory: () => ({ alsoNoApply: true }) });',
+      ].join('\n'),
+      error: null,
+    }
+
+    browser = await chromium.launch({
+      headless: true,
+      executablePath,
+      args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+    })
+    const page = await browser.newPage()
+    page.setDefaultTimeout(15000)
+    await page.route('**/*', async (rr) => {
+      const u = new URL(rr.request().url())
+      if (u.origin !== rig.base) return rr.abort()
+      if (u.pathname === '/') return rr.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body><main id="root"></main></body></html>' })
+      if (u.pathname === '/v1/dsh/client-bundles') {
+        return rr.fulfill({ json: { phase: 'final', bundles: [...clientBundles, brokenConcatBundle] } })
+      }
+      return rr.continue()
+    })
+
+    await page.goto(rig.base + '/')
+    await page.addScriptTag({ content: harnessBuild.outputFiles[0].text })
+    const bootRes = await page.evaluate(() => window.__harness.boot())
+
+    // 原 concat 具名失败，4 个真实单 factory 插件全部成功应用
+    assert.equal(bootRes.failed.length, 1, `仅合成旧 concat 应具名失败: ${JSON.stringify(bootRes.failed)}`)
+    assert.equal(bootRes.failed[0].plugin, '@juscite/broken-legacy-concat')
+    assert.match(bootRes.failed[0].error, /bridge_plugin_failed/)
+    assert.equal(bootRes.applied.length, 4, 'butler / workspace / docs / knowledge 四个单 factory 全部装载成功')
+
+    // butler-client 构建产物 exports 无新增总览组件（仅 name / inject / apply）
+    const butlerExportKeys = await page.evaluate(() => window.__harness.butlerExportKeys())
+    assert.deepEqual(butlerExportKeys.sort(), ['apply', 'inject', 'name'], 'butler-client exports 无新增总览组件')
+
+    // 核对 butler 注册的槽位恰为：application.toolbar 通知铃 (1) + sidebar.pages 提醒中心 & 待办事项 (2)
+    const toolbarSlots = await page.evaluate(() => window.__harness.listSlots('application.toolbar'))
+    const sidebarSlots = await page.evaluate(() => window.__harness.listSlots('sidebar.pages'))
+    const butlerToolbar = toolbarSlots.filter((s) => s.pluginId === 'juscite-butler-client')
+    const butlerSidebar = sidebarSlots.filter((s) => s.pluginId === 'juscite-butler-client')
+    assert.deepEqual(butlerToolbar.map((s) => s.id), ['butler-notification-bell'], 'butler 工具栏仅通知铃 1 项')
+    assert.deepEqual(
+      butlerSidebar.map((s) => ({ key: s.key, label: s.label })),
+      [
+        { key: 'butler-notifications', label: '提醒中心' },
+        { key: 'butler-tasks', label: '待办事项' },
+      ],
+      'butler 侧栏页恰为提醒中心与待办事项 2 项，无 starmap/command-center/profiles'
+    )
+    assert.equal(
+      sidebarSlots.some((s) => /starmap|command-center|profiles/i.test(`${s.id}|${s.key}|${s.label}`)),
+      false,
+      '全局 sidebar.pages 零 starmap / command-center / profiles 页签或别名'
+    )
+
+    // workspace 单 factory 注册槽位 >= 9 且包含 workspace-video
+    const wsSidebar = sidebarSlots.filter((s) => s.pluginId.includes('workspace'))
+    assert.ok(wsSidebar.length >= 9, `workspace 单 factory 注册侧栏槽位应 >= 9（实得 ${wsSidebar.length}）`)
+    assert.equal(sidebarSlots.some((s) => s.key === 'workspace-video'), true, 'workspace-video 必须成功登记在 sidebar.pages')
+
+    // 实际打开 butler 提醒中心、待办事项（离开重进不重复注册提醒，业务事实变更触发刷新）
+    await page.evaluate(() => window.__harness.mountPage('butler-notifications'))
+    await page.getByRole('heading', { name: '提醒中心' }).waitFor()
+    await page.evaluate(() => window.__harness.mountPage('butler-tasks'))
+    await page.getByRole('heading', { name: '待办事项' }).waitFor()
+    await page.getByText('提交答辩状与证据目录').waitFor()
+    await page.getByText(/2026-12-30/).waitFor()
+
+    // 离开再重进提醒中心，槽位数不膨胀；派发 juscite-business-facts-changed 触发真实刷新
+    await page.evaluate(() => window.__harness.mountPage(''))
+    await page.evaluate(() => window.__harness.mountPage('butler-notifications'))
+    await page.getByRole('heading', { name: '提醒中心' }).waitFor()
+    const butlerSidebarAfterReenter = (await page.evaluate(() => window.__harness.listSlots('sidebar.pages'))).filter((s) => s.pluginId === 'juscite-butler-client')
+    assert.equal(butlerSidebarAfterReenter.length, 2, '离开重进不重复注册入口')
+
+    // 等待重进时首次自动 refresh 收口（pending 归零），再派发 juscite-business-facts-changed 验证独立触发新一次刷新
+    await new Promise((r) => setTimeout(r, 300))
+    const beforeRefreshHits = refreshHitCount
+    await page.evaluate(() => { window.dispatchEvent(new Event('juscite-business-facts-changed')) })
+    for (let i = 0; i < 40 && refreshHitCount === beforeRefreshHits; i++) {
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    assert.ok(refreshHitCount > beforeRefreshHits, 'juscite-business-facts-changed 事件仍触发提醒刷新')
+
+    // CSS 由 ctx.effect 注册并随禁用卸载、重新启用恢复
+    const toggleStats = await page.evaluate(() => window.__harness.testDisableReenableButler())
+    assert.equal(toggleStats.stylesMounted, toggleStats.stylesBefore + 1, '启用时 ctx.effect 挂载 style')
+    assert.equal(toggleStats.pagesMounted, 2)
+    assert.equal(toggleStats.stylesAfterDisable, toggleStats.stylesBefore, '禁用时 ctx.effect 清理卸载 style')
+    assert.equal(toggleStats.pagesAfterDisable, 0, '禁用时移除侧栏槽位')
+    assert.equal(toggleStats.stylesReenabled, toggleStats.stylesBefore + 1, '重新启用恢复 style')
+    assert.equal(toggleStats.pagesReenabled, 2, '重新启用恢复两处侧栏槽位')
+
+    // 实际打开 workspace 专业档案页、文书（docs-writing）、知识（juscite-knowledge）、视频（workspace-video）界面
+    for (const pageKey of ['juscite-workspace-profile', 'docs-writing', 'juscite-knowledge', 'workspace-video']) {
+      await page.evaluate((k) => window.__harness.mountPage(k), pageKey)
+      await page.waitForFunction(() => {
+        const el = document.querySelector('#root')
+        return Boolean(el && el.innerText.trim().length > 0)
+      })
+      const renderedText = await page.locator('#root').innerText()
+      assert.ok(renderedText.trim().length > 4, `${pageKey} 界面实际渲染非空白壳`)
+    }
+    console.log('[P12-W93] 3) real shell boot chain (butler 1+2 slots, concat fail, CSS effect, disable/re-enable & profile/docs/knowledge/video UI open) PASS')
+    console.log('P12-W93 ALL PASS')
+  } finally {
+    if (browser) { try { await browser.close() } catch { /* ignore */ } }
+    await rig.close()
+  }
+})
