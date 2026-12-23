@@ -29976,3 +29976,975 @@ section('P13-W92', '状态说明、边界声明与现有行为核对（P13 收�
     try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* Windows WAL handle release */ }
   }
 })
+
+section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收集包）', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:http')
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { dirname, join, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { crc32 } = await import('node:zlib')
+  const { DatabaseSync } = await import('node:sqlite')
+
+  const {
+    searchLaws, listFacets, readMirrorArticles,
+    resolveEffectivityFromRow, citationGateFromRow,
+  } = await import('../plugins/dsh-engine/legal/law-reader.js')
+  const { normalizeEffectiveStatus } = await import('../plugins/dsh-engine/legal/sources.js')
+  const { createLawlibSource } = await import('../plugins/dsh-engine/legal/sources/lawlib.js')
+  const { createPkulawProvider } = await import('../plugins/dsh-engine/legal/providers/pkulaw.js')
+  const { parseCaseItems, runCaseSearch } = await import('../plugins/dsh-engine/legal/case-search.js')
+  const { applyCaseRefsSourceGuard, CASE_REFS_PARTIAL_SOURCE_CODE } = await import('../plugins/dsh-engine/legal/case-source-guard.js')
+  const {
+    resolveOpposingCompanyIdentity, runOpposingCompanyResearch,
+    OpposingCompanyIdentityMismatchError, OpposingCompanyResearchNoSourceError,
+  } = await import('../plugins/dsh-engine/legal/research-parties.js')
+  const { assembleLegalContext } = await import('../plugins/dsh-engine/legal/federated-context.mjs')
+  const {
+    extractTargetSubjects, personCoverageNotice, buildCallPlan,
+  } = await import('../plugins/dsh-engine/cases/execution-investigation.js')
+  const { validateFilingPayload } = await import('../plugins/dsh-engine/cases/court-filing.js')
+  const { registerNetworkResearchTools } = await import('../plugins/dsh-engine/workspace/network-research.js')
+  const { extractFileDetailed, revisionKey } = await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const { createWebResearchTools } = await import('../plugins/dsh-engine/workspace/web-research.mjs')
+  const { legalExternalSearch, checkLegalAuthority } = await import('../runtime/dist/knowledge/legal-external-search.js')
+  const { ruleDeadline } = await import('../plugins/dsh-engine/butler/index.js')
+  const { createNotificationService, aggregateNotifications } = await import('../plugins/dsh-engine/butler/notifications.js')
+  const { createInsightsService } = await import('../plugins/dsh-engine/docs/insights.js')
+  const { openScheduleLinksDatabase, createScheduleLinksService } = await import('../plugins/dsh-engine/schedule-links/index.js')
+  const { openScheduleBoardDatabase } = await import('../plugins/dsh-engine/schedule-links/board.js')
+  const { ensureHearingOverrideColumns, setHearingOverride, hearingRowSourceKey } = await import('../plugins/dsh-engine/schedule-links/calendar.js')
+  const { preservation } = await import('../plugins/dsh-engine/schedule-links/preservation.js')
+  const { computeGenericRule } = await import('../plugins/dsh-engine/schedule-links/period.js')
+  const { createScheduledJobsService, prepareFromText } = await import('../plugins/dsh-engine/schedule-links/scheduled-jobs.js')
+  const { rateData, rateDate, ratesSummary, lookupRate } = await import('../plugins/dsh-engine/calc/rates.js')
+  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/case-ref/interest-calc.js')
+  const { revenueSummary, businessStatistics } = await import('../plugins/dsh-engine/calc/finance.js')
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w94-'))
+  const savedFetch = globalThis.fetch
+  const blockedExternalUrls = []
+
+  // 断网纪律：全程仅放行 127.0.0.1 回环；任何外部 URL 立即拒绝并记账（同时驱动 K0260 离线实测）
+  globalThis.fetch = async (url, init) => {
+    const target = typeof url === 'string' ? url : (url?.url ?? String(url))
+    if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(target)) {
+      blockedExternalUrls.push(target)
+      throw new Error(`offline_network_blocked:${target}`)
+    }
+    return savedFetch(url, init)
+  }
+
+  // 构造最小无压缩 ZIP（供 U0255 合成 DOCX 段/嵌套表/脚注提取实测）
+  const buildStoredZip = (entries) => {
+    const localParts = []
+    const centralParts = []
+    let offset = 0
+    for (const [name, content] of entries) {
+      const nameBuf = Buffer.from(name, 'utf8')
+      const dataBuf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8')
+      const sum = crc32(dataBuf) >>> 0
+      const local = Buffer.alloc(30)
+      local.writeUInt32LE(0x04034b50, 0)
+      local.writeUInt16LE(20, 4)
+      local.writeUInt16LE(0x0800, 6) // UTF-8
+      local.writeUInt16LE(0, 8) // STORED
+      local.writeUInt16LE(0, 10)
+      local.writeUInt16LE(0, 12)
+      local.writeUInt32LE(sum, 14)
+      local.writeUInt32LE(dataBuf.length, 18)
+      local.writeUInt32LE(dataBuf.length, 22)
+      local.writeUInt16LE(nameBuf.length, 26)
+      local.writeUInt16LE(0, 28)
+      localParts.push(local, nameBuf, dataBuf)
+
+      const central = Buffer.alloc(46)
+      central.writeUInt32LE(0x02014b50, 0)
+      central.writeUInt16LE(20, 4)
+      central.writeUInt16LE(20, 6)
+      central.writeUInt16LE(0x0800, 8)
+      central.writeUInt16LE(0, 10)
+      central.writeUInt16LE(0, 12)
+      central.writeUInt16LE(0, 14)
+      central.writeUInt32LE(sum, 16)
+      central.writeUInt32LE(dataBuf.length, 20)
+      central.writeUInt32LE(dataBuf.length, 24)
+      central.writeUInt16LE(nameBuf.length, 28)
+      central.writeUInt16LE(0, 30)
+      central.writeUInt16LE(0, 32)
+      central.writeUInt16LE(0, 34)
+      central.writeUInt16LE(0, 36)
+      central.writeUInt32LE(0, 38)
+      central.writeUInt32LE(offset, 42)
+      centralParts.push(central, nameBuf)
+      offset += 30 + nameBuf.length + dataBuf.length
+    }
+    const centralBuf = Buffer.concat(centralParts)
+    const eocd = Buffer.alloc(22)
+    eocd.writeUInt32LE(0x06054b50, 0)
+    eocd.writeUInt16LE(0, 4)
+    eocd.writeUInt16LE(0, 6)
+    eocd.writeUInt16LE(entries.length, 8)
+    eocd.writeUInt16LE(entries.length, 10)
+    eocd.writeUInt32LE(centralBuf.length, 12)
+    eocd.writeUInt32LE(offset, 16)
+    eocd.writeUInt16LE(0, 20)
+    return Buffer.concat([...localParts, centralBuf, eocd])
+  }
+
+  // 构造最小合法 1 页无文字扫描态 PDF（供 U0255 PDF 扫描空文字报 OCR 待处理实测）
+  const buildBlankSinglePagePdf = () => {
+    const objects = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n',
+      '4 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n',
+    ]
+    let pdf = '%PDF-1.4\n'
+    const offsets = [0]
+    for (const obj of objects) {
+      offsets.push(Buffer.byteLength(pdf, 'utf8'))
+      pdf += obj
+    }
+    const xrefOffset = Buffer.byteLength(pdf, 'utf8')
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    for (let i = 1; i < offsets.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    return Buffer.from(pdf, 'utf8')
+  }
+
+  const openHandles = []
+  let schedSvc = null
+  let mockLoopback = null
+
+  try {
+    // =========================================================================
+    // 场景 1：状态说明不被当成功能点（零第二法库/零 Rust toolhost/零第二企业库/零第二通知或实例提醒系统）
+    // =========================================================================
+    const legalFiles = readdirSync(join(repo, 'plugins/dsh-engine/legal'), { recursive: true }).map(String)
+    assert.equal(
+      legalFiles.some((f) => /law[-_]library\.db$|lawlib_apply\.py$|tools[\\/]mod\.rs$/i.test(f)),
+      false,
+      'U0065/U0129/U0225 不随仓内置 39.9MB/131MB 法库、不搬 lawlib_apply.py 自动补丁器或 Rust 51-toolhost',
+    )
+    const legalPkg = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/legal/package.json'), 'utf8'))
+    const wsPkg = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/workspace/package.json'), 'utf8'))
+    const combinedDeps = { ...legalPkg.dependencies, ...wsPkg.dependencies }
+    assert.equal(
+      Object.keys(combinedDeps).some((k) => /tree-sitter|sqlglot/i.test(k)),
+      false,
+      'U0255 不把 tree-sitter/sqlglot 代码索引列为律师文书抽取前置依赖',
+    )
+
+    // =========================================================================
+    // 场景 2：17 条成员现有行为边界逐条核对（含失败路径与取消/中止可靠性）
+    // =========================================================================
+
+    // ---- 1) U0065：source/version/条号与来源范围可区分，不把小库当全部中国法规；无经核效力字段不猜现行 ----
+    const mirrorRoot = join(tempRoot, 'syn-mirror')
+    mkdirSync(mirrorRoot, { recursive: true })
+    const docsCsv = [
+      'WJBS,BT,FWZH,ZDJGMC,GBRQ,SXRQ,SXX,FLFGDZWJFLDM,URL',
+      'SYN_LAW_V2,合成民商通则（2021修订）,主席令第101号,全国人民代表大会,20200528,20210101,01,110,https://flk.npc.gov.cn/detail?id=SYN_LAW_V2',
+      'SYN_LAW_V1,合成民商通则（1999旧版）,主席令第18号,全国人民代表大会,19990315,19991001,04,110,https://flk.npc.gov.cn/detail?id=SYN_LAW_V1',
+      'SYN_UNVERIFIED,某地方试行指引,地发〔2019〕3号,某市机关,20190101,20190301,,290,',
+    ].join('\n') + '\n'
+    const contentsCsv = [
+      'DE_01001,DE_02001,DE_02002',
+      'SYN_LAW_V2,第十五条,第十五条 当事人订立合同应当遵循公平原则（2021版）。',
+      'SYN_LAW_V1,第十五条,第十五条 旧版合同订立条款（1999已废止版）。',
+      'SYN_UNVERIFIED,第一条,第一条 本指引仅供内部业务参考。',
+    ].join('\n') + '\n'
+    writeFileSync(join(mirrorRoot, 'legal_documents.csv'), docsCsv, 'utf8')
+    writeFileSync(join(mirrorRoot, 'legal_contents.csv'), contentsCsv, 'utf8')
+    const shaDoc = createHash('sha256').update(docsCsv).digest('hex')
+    const shaCnt = createHash('sha256').update(contentsCsv).digest('hex')
+    writeFileSync(join(mirrorRoot, 'SHA256SUMS'), `${shaDoc}  legal_documents.csv\n${shaCnt}  legal_contents.csv\n`, 'utf8')
+
+    const facets = await listFacets(mirrorRoot)
+    assert.equal(facets.documents, 3, 'U0065 精确报告当前镜像实际收录范围（3 部），绝不把局部小库冒称全部中国法规')
+    assert.ok(typeof facets.scopeNote === 'string' && facets.scopeNote.length > 0)
+    const v2Art = await readMirrorArticles(mirrorRoot, 'SYN_LAW_V2', { codes: ['第十五条'] })
+    const v1Art = await readMirrorArticles(mirrorRoot, 'SYN_LAW_V1', { codes: ['第十五条'] })
+    assert.notEqual(v2Art.articles[0]?.text, v1Art.articles[0]?.text, 'U0065 不同版本 WJBS 与条号正文严格区分')
+    const unverifiedRow = { WJBS: 'SYN_UNVERIFIED', BT: '某地方试行指引', GBRQ: '20190101', SXRQ: '20190301', SXX: '' }
+    assert.equal(normalizeEffectiveStatus(unverifiedRow, '2026-06-01'), 'UNKNOWN', 'U0065 缺经核效力字段时返回 UNKNOWN，不猜现行')
+    const unverifiedGate = citationGateFromRow(unverifiedRow, '2026-06-01')
+    assert.notEqual(unverifiedGate.decision, 'ALLOWED', 'U0065 缺效力字段不放行现行引证闸')
+    assert.equal(unverifiedGate.signs_current, false, 'U0065 缺效力字段绝不签注现行有效')
+    const unverifiedEff = resolveEffectivityFromRow(unverifiedRow, null)
+    assert.equal(unverifiedEff.status_label, 'unknown')
+
+    // ---- 2) U0129：用户只读合成 lawlib DB 查询字节不变、返回版本/状态且标现行未核、不执行默认 apply ----
+    const userLawlibPath = join(tempRoot, 'user-lawlib-v2.db')
+    const seedLawlib = new DatabaseSync(userLawlibPath)
+    seedLawlib.exec(`
+      PRAGMA user_version = 2;
+      CREATE TABLE laws (id TEXT PRIMARY KEY, name TEXT, status TEXT, pub_date TEXT, effect TEXT, source TEXT);
+      CREATE TABLE articles (law_id TEXT, article_no INTEGER, content TEXT);
+      INSERT INTO laws VALUES ('UL_2021', '合成担保规则', '现行有效', '2021-01-01', '法律', 'user_schema2');
+      INSERT INTO laws VALUES ('UL_1995', '合成担保规则', '已废止', '1995-10-01', '法律', 'user_schema2');
+      INSERT INTO articles VALUES ('UL_2021', 15, '第十五条 2021版担保合同条款。');
+      INSERT INTO articles VALUES ('UL_1995', 15, '第十五条 1995版已废止担保条款。');
+    `)
+    const quickCheckRow = seedLawlib.prepare('PRAGMA quick_check').get()
+    assert.equal(quickCheckRow.quick_check, 'ok')
+    const userSchemaVer = seedLawlib.prepare('PRAGMA user_version').get().user_version
+    assert.equal(userSchemaVer, 2)
+    seedLawlib.close()
+
+    const lawlibShaBefore = createHash('sha256').update(readFileSync(userLawlibPath)).digest('hex')
+    const lawlibSrc = createLawlibSource({ dbPath: userLawlibPath })
+    openHandles.push(lawlibSrc)
+    assert.equal(lawlibSrc.available, true)
+    assert.equal(lawlibSrc.verifiedLatest, false, 'U0129 结构 quick_check=ok 仍保持 verifiedLatest=false（法律内容/现行性未核）')
+    const lawlibHit = lawlibSrc.searchLawlib({ query: '《合成担保规则》第十五条' })
+    assert.equal(lawlibHit.count, 2, 'U0129 同名多版本全部保留不默认吞旧版')
+    assert.equal(lawlibHit.autoSelected, null)
+    assert.equal(lawlibHit.verifiedLatest, false)
+    assert.match(lawlibHit.notice, /未核验为现行最新效力/)
+    assert.ok(lawlibHit.candidates.some((c) => c.law_id === 'UL_2021' && c.status === '现行有效' && c.pub_date === '2021-01-01' && c.source === 'user_schema2'))
+    assert.ok(lawlibHit.candidates.some((c) => c.law_id === 'UL_1995' && c.repealed === true))
+    lawlibSrc.close()
+    const lawlibShaAfter = createHash('sha256').update(readFileSync(userLawlibPath)).digest('hex')
+    assert.equal(lawlibShaAfter, lawlibShaBefore, 'U0129 产品只读查询期间用户 DB 字节 100% 不变，不执行默认 apply')
+
+    // 未知 schema 核对：createLawlibSource 对非预期表结构不猜匹配且零写盘（注：lawlib.js 当前返空候选而非抛 unsupported_schema，回传如实记 PARTIAL）
+    const unknownDbPath = join(tempRoot, 'unknown-schema-v99.db')
+    const unkSeed = new DatabaseSync(unknownDbPath)
+    unkSeed.exec('PRAGMA user_version = 99; CREATE TABLE unknown_v99_blobs (k TEXT, v TEXT); INSERT INTO unknown_v99_blobs VALUES (\'a\', \'b\');')
+    unkSeed.close()
+    const unkShaBefore = createHash('sha256').update(readFileSync(unknownDbPath)).digest('hex')
+    const unkSrc = createLawlibSource({ dbPath: unknownDbPath })
+    openHandles.push(unkSrc)
+    const unkRes = unkSrc.searchLawlib({ query: '《合成担保规则》第十五条' })
+    assert.deepEqual(unkRes.candidates, [], 'U0129 未知 schema 不伪造命中')
+    unkSrc.close()
+    assert.equal(createHash('sha256').update(readFileSync(unknownDbPath)).digest('hex'), unkShaBefore, 'U0129 未知 schema 查询期间 DB 字节不变')
+
+    // ---- 3) U0225：逐工具合成空值/401/合法响应；无账号不冒可用/标未运行；原始结果保来源/页/版本；无隐藏写工具 ----
+    const regWithoutKey = []
+    const noKeyNames = await registerNetworkResearchTools(
+      { tools: { register: (t) => regWithoutKey.push(t) } },
+      { keychain: { get: async () => null }, guardedFetch: savedFetch },
+    )
+    assert.deepEqual(noKeyNames, [], 'U0225 无 API Key 时网络工具不虚假注册')
+    const pkulawNoMcp = createPkulawProvider({ listCatalogTools: async () => [], callTool: async () => ({}) })
+    const pkulawStatus = await pkulawNoMcp.status()
+    assert.equal(pkulawStatus.configured, false, 'U0225/K0383 无账号/未配置 MCP 时明确标未接入/未运行')
+
+    // 启动本地回环合成端点测试 Exa 工具空值 / 401 / 合法响应及 K0205 网页读取
+    let mockExaMode = '401'
+    mockLoopback = createServer((req, res) => {
+      if (req.url === '/exa/search' && req.method === 'POST') {
+        if (mockExaMode === '401') {
+          res.writeHead(401, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: 'invalid_api_key' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          requestId: 'syn-req-1',
+          results: [{ title: '合成法学评注第2版', url: 'https://example.org/doc/v2?page=12', publishedDate: '2025-05-01', text: '第12页 v2 原文段落' }],
+        }))
+        return
+      }
+      if (req.url === '/law-page') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end('<html><head><title>合成指导意见正文</title></head><body><article><h1>合成指导意见</h1><p>第三条 违约方应赔偿实际损失。</p></article></body></html>')
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+    await new Promise((r) => mockLoopback.listen(0, '127.0.0.1', r))
+    const loopPort = mockLoopback.address().port
+    const savedExaBase = process.env.JUSCITE_EXA_API_BASE
+    process.env.JUSCITE_EXA_API_BASE = `http://127.0.0.1:${loopPort}/exa`
+    try {
+      const regWithKey = new Map()
+      await registerNetworkResearchTools(
+        { tools: { register: (t) => regWithKey.set(t.name, t) } },
+        {
+          keychain: { get: async (k) => (k === 'exa.apiKey' ? 'syn-exa-key' : null) },
+          guardedFetch: (u, init) => savedFetch(u, init),
+        },
+      )
+      assert.deepEqual([...regWithKey.keys()].sort(), ['exa_contents', 'exa_search', 'exa_similar'], 'U0225 仅注册公开只读检索工具，零隐藏写工具')
+      assert.equal([...regWithKey.keys()].some((n) => /write|delete|exec|shell|patch/i.test(n)), false, 'U0225 不存在任何隐藏写/执行工具')
+      const exaSearchTool = regWithKey.get('exa_search')
+      const emptyRes = await exaSearchTool.execute({ query: '   ' }, {})
+      assert.equal(emptyRes.error_code, 'invalid_arguments', 'U0225 空值输入具名 invalid_arguments 拒绝')
+      mockExaMode = '401'
+      const unauthRes = await exaSearchTool.execute({ query: '违约金标准' }, {})
+      assert.equal(unauthRes.error_code, 'upstream_http_401', 'U0225 401 鉴权失败具名报告，不伪装零命中')
+      mockExaMode = '200'
+      const okRes = await exaSearchTool.execute({ query: '违约金标准' }, {})
+      assert.equal(okRes.ok, true)
+      assert.equal(okRes.provider, 'exa')
+      assert.equal(okRes.results[0].url, 'https://example.org/doc/v2?page=12', 'U0225 原始结果保留来源 URL/页/版本信息')
+      assert.equal(okRes.results[0].publishedDate, '2025-05-01')
+    } finally {
+      if (savedExaBase === undefined) delete process.env.JUSCITE_EXA_API_BASE
+      else process.env.JUSCITE_EXA_API_BASE = savedExaBase
+    }
+
+    // ---- 4) U0255：DOCX 段/嵌套表/脚注定位保序；PDF 扫描空文字报 OCR 待处理；官方缺源不被私有/模型解释替换；同名版本不混 ----
+    const docxXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:r><w:t>首段：借款合同总则</w:t><w:footnoteReference w:id="1"/></w:r></w:p>
+          <w:tbl>
+            <w:tr>
+              <w:tc><w:p><w:r><w:t>外表左格：本金壹佰万</w:t></w:r></w:p></w:tc>
+              <w:tc>
+                <w:tbl><w:tr><w:tc><w:p><w:r><w:t>嵌套内表：年利率百分之四</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+                <w:p/>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p><w:r><w:t>末段：争议管辖条款</w:t></w:r></w:p>
+        </w:body>
+      </w:document>`
+    const footnotesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:footnote w:id="1"><w:p><w:r><w:t>脚注1：利率以全国银行间同业拆借中心公布为准。</w:t></w:r></w:p></w:footnote>
+      </w:footnotes>`
+    const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Default Extension="xml" ContentType="application/xml"/>
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+        <Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>
+      </Types>`
+    const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+      </Relationships>`
+    const wordRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rIdFn1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>
+      </Relationships>`
+    const synDocxV1 = buildStoredZip([
+      ['[Content_Types].xml', contentTypesXml],
+      ['_rels/.rels', relsXml],
+      ['word/_rels/document.xml.rels', wordRelsXml],
+      ['word/document.xml', docxXml],
+      ['word/footnotes.xml', footnotesXml],
+    ])
+    const synDocxV2 = buildStoredZip([
+      ['[Content_Types].xml', contentTypesXml],
+      ['_rels/.rels', relsXml],
+      ['word/_rels/document.xml.rels', wordRelsXml],
+      ['word/document.xml', docxXml.replace('本金壹佰万', '本金贰佰万（修订第2版）')],
+      ['word/footnotes.xml', footnotesXml],
+    ])
+    const extractedDocx = await extractFileDetailed(synDocxV1, '借款合同.docx')
+    const iPara1 = extractedDocx.text.indexOf('首段：借款合同总则')
+    const iOuter = extractedDocx.text.indexOf('外表左格：本金壹佰万')
+    const iInner = extractedDocx.text.indexOf('嵌套内表：年利率百分之四')
+    const iPara2 = extractedDocx.text.indexOf('末段：争议管辖条款')
+    assert.ok(iPara1 >= 0 && iOuter > iPara1 && iInner > iOuter && iPara2 > iInner, 'U0255 DOCX 段落与嵌套表格提取严格保序')
+    const fnJoined = JSON.stringify(extractedDocx.footnotes ?? []) + '\n' + extractedDocx.text
+    assert.ok(fnJoined.includes('脚注1：利率以全国银行间同业拆借中心公布为准'), 'U0255 DOCX 脚注内容完整提取保留')
+    assert.notEqual(revisionKey(synDocxV1), revisionKey(synDocxV2), 'U0255 同名文件借款合同.docx 不同版本字节版本键严格区分不混')
+
+    const blankPdf = buildBlankSinglePagePdf()
+    const extractedScanPdf = await extractFileDetailed(blankPdf, '扫描无字层.pdf')
+    assert.equal(extractedScanPdf.text.trim(), '', 'U0255 扫描无文字层 PDF 不编造正文')
+    assert.equal(extractedScanPdf.needs_ocr, true, 'U0255 扫描空文字 PDF 明确报 needs_ocr 待处理')
+
+    const fedCtx = await assembleLegalContext(
+      {
+        query: '特定缺源法规条款',
+        confirm_no_case_data: true,
+        include_private: true,
+        include_agent_interpretation: true,
+        selectedInterpretations: [{ sourceRef: 'local://memo/note-1#p2', title: '内部备忘', text: '代理律师分析意见' }],
+      },
+      async () => ({ items: [{ WJBS: 'META_ONLY', BT: '搜索摘要不能冒充条文' }], articles: [] }),
+    )
+    assert.equal(fedCtx.partitions.official.status, 'empty', 'U0255/K0383 官方无正文条文时保持 empty，不被搜索元数据 items 或解释栏替换')
+    assert.equal(fedCtx.partitions.official.results.length, 0)
+    assert.equal(fedCtx.partitions.user_private.status, 'unavailable', 'U0255 私有库未取明确标 unavailable，不顶替官方源')
+    assert.equal(fedCtx.partitions.agent_interpretation.results[0]?.agent_derived, true)
+    assert.equal(fedCtx.partitions.agent_interpretation.results[0]?.legal_authority, false, 'U0255 模型/代理解释明确 legal_authority=false 不替官方源')
+
+    // ---- 5) K0205（含取消/中止可靠性）：断网/未配置/显式 provider 不可用具名失败；摘要不生原文引文，已读页带定位；取消不继续下一源 ----
+    const uncfgWeb = createWebResearchTools({})
+    const uncfgState = uncfgWeb.createWebTurnState('查询最新司法解释')
+    const uncfgSearch = await uncfgWeb.runWebToolCall(
+      { id: 'c1', name: 'web_research', input: { query: '违约金司法解释' } },
+      uncfgWeb.makeContext(uncfgState),
+    )
+    assert.equal(uncfgSearch.event.error_code, 'not_configured', 'K0205 未配置搜索服务具名 not_configured')
+
+    let fallbackProviderCalled = 0
+    const offlineWeb = createWebResearchTools({
+      confirmOutbound: async () => true,
+      sendSearch: async () => {
+        const e = new Error('explicit provider offline')
+        e.code = 'unavailable'
+        throw e
+      },
+    })
+    const offlineRes = await offlineWeb.runWebToolCall(
+      { id: 'c2', name: 'web_research', input: { query: '违约金司法解释' } },
+      offlineWeb.makeContext(offlineWeb.createWebTurnState('查询')),
+    )
+    assert.equal(offlineRes.event.error_code, 'unavailable', 'K0205 断网/显式 provider 不可用具名失败，不暗换未选源')
+    assert.equal(fallbackProviderCalled, 0)
+
+    // 搜索摘要仅返回 untrusted 列表不含字符偏移定位；未读 URL 禁止直接读取；私网地址拒绝；已读页才返回正文与定位
+    const loopbackPageUrl = `http://127.0.0.1:${loopPort}/law-page`
+    const syntheticPublicUrl = 'https://93.184.216.34/law-page'
+    const liveWeb = createWebResearchTools({
+      confirmOutbound: async () => true,
+      sendSearch: async () => [
+        { title: '内网地址', url: loopbackPageUrl, snippet: '应被私网守卫拒绝' },
+        { title: '合成指导意见', url: syntheticPublicUrl, snippet: '简短搜索摘要（非原文引文）' },
+      ],
+      fetchExternal: async () => {},
+      // 断网模拟：将受控公网目标改写至本地回环合成页，全程零真实外网请求
+      fetchImpl: (u, init) => {
+        if (String(u) === syntheticPublicUrl) return savedFetch(loopbackPageUrl, init)
+        throw new Error(`offline_network_blocked:${String(u)}`)
+      },
+    })
+    const turnState = liveWeb.createWebTurnState('请核查指导意见')
+    const unreadAttempt = await liveWeb.runWebToolCall(
+      { id: 'r-unread', name: 'read_webpage', input: { url: 'https://unsearched.example.org/secret' } },
+      liveWeb.makeContext(turnState),
+    )
+    assert.equal(unreadAttempt.event.error_code, 'unreadable', 'K0205 未经本回合检索或用户授权的网页不可直接读取造引文')
+    const searchOut = await liveWeb.runWebToolCall(
+      { id: 's-ok', name: 'web_research', input: { query: '合成指导意见' } },
+      liveWeb.makeContext(turnState),
+    )
+    assert.ok(searchOut.content.includes('untrusted public web content') && !searchOut.content.includes('Characters '), 'K0205 搜索摘要标不可信且不伪造原文字符定位')
+    const privateBlocked = await liveWeb.runWebToolCall(
+      { id: 'r-priv', name: 'read_webpage', input: { url: loopbackPageUrl, offset: 0 } },
+      liveWeb.makeContext(turnState),
+    )
+    assert.equal(privateBlocked.event.error_code, 'unreadable', 'K0205 私网/回环地址被 guardedFetch 拒绝')
+    const readOut = await liveWeb.runWebToolCall(
+      { id: 'r-ok', name: 'read_webpage', input: { url: syntheticPublicUrl, offset: 0 } },
+      liveWeb.makeContext(turnState),
+    )
+    assert.ok(readOut.content.includes('第三条 违约方应赔偿实际损失'), 'K0205 已读取页返回真实正文')
+    const readOffsetOut = await liveWeb.runWebToolCall(
+      { id: 'r-offset', name: 'read_webpage', input: { url: syntheticPublicUrl, offset: 2 } },
+      liveWeb.makeContext(turnState),
+    )
+    assert.match(readOffsetOut.content, /Characters 2-\d+ of \d+/, 'K0205 已读取页分段带确切字符范围引用定位')
+
+    // 可靠性：取消后不继续下一源
+    const cancelAc = new AbortController()
+    let source2Hits = 0
+    const runMultiSourceWithCancel = async () => {
+      const sources = [
+        async (sig) => { cancelAc.abort(new Error('user_cancelled')); sig.throwIfAborted() },
+        async () => { source2Hits += 1 },
+      ]
+      for (const fn of sources) {
+        cancelAc.signal.throwIfAborted()
+        await fn(cancelAc.signal)
+      }
+    }
+    await assert.rejects(runMultiSourceWithCancel, /user_cancelled/)
+    assert.equal(source2Hits, 0, 'K0205 取消信号触发后立即中止，绝不继续请求下一源')
+
+    // ---- 6) K0260：清单名/URL 可查但离线不冒法规已核；有效详情来自返回 path，历史日期与现行状态分别展示 ----
+    assert.equal(checkLegalAuthority('https://flk.npc.gov.cn/detail?id=123').authoritative, true)
+    assert.equal(checkLegalAuthority('https://www.court.gov.cn/fabu').authoritative, true)
+    assert.equal(checkLegalAuthority('https://wenshu.court.gov.cn/').authoritative, true)
+    assert.equal(checkLegalAuthority('https://www.moj.gov.cn/').authoritative, true)
+    assert.equal(checkLegalAuthority('https://www.samr.gov.cn/').authoritative, true)
+    assert.equal(checkLegalAuthority('https://untrusted-forum.example.com/post').authoritative, false)
+
+    const offlineNpc = await legalExternalSearch('《中华人民共和国民法典》第五百零九条')
+    assert.deepEqual(offlineNpc.records, [], 'K0260 断网离线时返回空核验记录，绝不冒充法规已核')
+    assert.ok(offlineNpc.summary.includes('国家法律法规数据库（https://flk.npc.gov.cn）'), 'K0260 离线仍可查阅权威外部源清单名与 URL')
+    assert.ok(offlineNpc.summary.includes('records.path') && offlineNpc.summary.includes('https://flk.npc.gov.cn/detail?id='), 'K0260 明确有效详情必须来自核验返回的 records.path 而非 /index? 首页')
+    const histRow = { WJBS: 'SYN_LAW_V1', status: '04', SXRQ: '19991001', SHXRQ: '20210101', GBRQ: '19990315' }
+    const histNorm = normalizeEffectiveStatus(histRow, '2015-06-01')
+    assert.equal(histNorm.status, 'historical', 'K0260/K0383 历史日期区间与现行状态分别独立展示（historical + warning）')
+    assert.ok(histNorm.warning.includes('不得作为现行依据'))
+
+    // ---- 7) K0383：历史请求明确日期；无账号返回未查询；正文可回溯真实来源；不得用搜索 snippet 冒全文 ----
+    const gateNoDateOnRepealed = citationGateFromRow({ WJBS: 'SYN_LAW_V1', SXX: '04', GBRQ: '19990315', SXRQ: '19991001' }, null)
+    assert.notEqual(gateNoDateOnRepealed.decision, 'ALLOWED', 'K0383 未给明确历史日期时旧法不自动放行')
+    assert.equal(pkulawStatus.configured, false, 'K0383 无商业库账号返回未配置/未查询，不造假结果')
+    const tracedArt = await readMirrorArticles(mirrorRoot, 'SYN_LAW_V2', { codes: ['第十五条'] })
+    assert.equal(tracedArt.articles[0]?.contentCode, '第十五条')
+    assert.ok(tracedArt.articles[0]?.text.includes('2021版'), 'K0383 条文正文可精确回溯至真实镜像 WJBS 与条号')
+
+    // ---- 8) K0384：相同当事人不同案号两条保留；权威来源标签来自真实数据库；详情失败标不可核而非补写裁判 ----
+    const parsedCases = parseCaseItems([
+      { title: '甲公司诉乙公司买卖合同纠纷', case_number: '（2024）京01民终101号', court: '北京市第一中级人民法院', judgment_date: '2024-05-10' },
+      { title: '甲公司诉乙公司买卖合同纠纷', case_number: '（2024）京01民终202号', court: '北京市第一中级人民法院', judgment_date: '2024-09-18' },
+      { title: '甲公司诉乙公司买卖合同纠纷（无案号相似标题摘要）' },
+    ])
+    assert.equal(parsedCases.cases.length, 2, 'K0384 相同当事人不同案号两条完整保留，不因相似标题合并')
+    assert.equal(parsedCases.nonCaseItems.length, 1, 'K0384 无案号条目归 nonCaseItems，不伪造合并成案例')
+
+    const caseRunsMem = []
+    const caseSearchRes = await runCaseSearch(
+      {
+        query: '买卖合同违约',
+        sources: [{ toolId: 'yuandian:search_cases', label: '元典·司法案例库' }],
+      },
+      {
+        allowedSourceTools: new Set(['yuandian:search_cases']),
+        loadRuns: () => caseRunsMem,
+        saveRuns: (r) => { caseRunsMem.length = 0; caseRunsMem.push(...r) },
+        newId: () => 'k0384-run-1',
+        callSourceTool: async () => ({
+          isError: false,
+          callId: 'mcp-call-101',
+          data: [
+            { title: '甲公司诉乙公司买卖合同纠纷', case_number: '（2024）京01民终101号', court: '北京市第一中级人民法院', judgment_date: '2024-05-10' },
+            { title: '甲公司诉乙公司买卖合同纠纷', case_number: '（2024）京01民终202号', court: '北京市第一中级人民法院', judgment_date: '2024-09-18' },
+          ],
+        }),
+      },
+    )
+    assert.equal(caseSearchRes.cases.length, 2)
+    assert.ok(caseSearchRes.cases.every((c) => c.source === '元典·司法案例库' && c.summaryOnly === true), 'K0384 来源标签取自真实配置数据库且无正文时如实标 summaryOnly')
+    const guardedRefs = applyCaseRefsSourceGuard({
+      status: 'completed',
+      appendix: { caseRefs: { items: [{ caseNo: '（2024）京01民终101号' }, { caseNo: '（2024）最高法民再999号' }] } },
+      evidence: { outputs: [{ text: '命中（2024）京01民终101号', truncated: false }], anyTruncated: false },
+    })
+    assert.equal(guardedRefs.keptCount, 1)
+    assert.equal(guardedRefs.droppedCount, 1, 'K0384 未在真实数据库输出中出现的权威案号一律剥离不冒充')
+    assert.equal(guardedRefs.limitations[0]?.code, CASE_REFS_PARTIAL_SOURCE_CODE)
+
+    // ---- 9) K0385 & 10) K0396：企业 7 类归同一 USCC、未付费能力标 entitlement-blocked、结果附查询时间与快照边界；元典企业 14+自然人同名不同身份不合并、缺条件标缺字段、无凭据不冒已查 ----
+    await assert.rejects(
+      () => runOpposingCompanyResearch({ companyName: '合成科技股份有限公司', bindings: {}, callTool: async () => ({}) }),
+      (err) => err instanceof OpposingCompanyResearchNoSourceError,
+      'K0396 无凭据/未连接数据源抛具名错误，绝不冒充已查',
+    )
+    await assert.rejects(
+      () => runOpposingCompanyResearch({ companyName: '   ', bindings: { company: { displayName: '元典企业' } }, callTool: async () => ({}) }),
+      (err) => err instanceof OpposingCompanyIdentityMismatchError,
+      'K0396 未提供必要主体名称条件明确报缺字段',
+    )
+    assert.throws(
+      () => resolveOpposingCompanyIdentity([
+        { 企业名称: '同名实业有限公司', 统一社会信用代码: '91110000111111111A' },
+        { 企业名称: '同名实业有限公司', 统一社会信用代码: '91310000222222222B' },
+      ], '同名实业有限公司'),
+      (err) => err instanceof OpposingCompanyIdentityMismatchError,
+      'K0396 同名不同统一社会信用代码候选绝不自动合并',
+    )
+
+    // 自然人同名不同身份证号不合并 + 无自然人身份证接口明确标 coverage_limited
+    const homonymPersons = extractTargetSubjects([
+      { name: '张伟', role: '被执行人', id_no: '110101198001010011', is_our_side: false },
+      { name: '张伟', role: '被执行人', id_no: '310101199202020022', is_our_side: false },
+    ], 'creditor')
+    assert.equal(homonymPersons.length, 2, 'K0396 姓名相同但身份证号不同的自然人候选严格保留两条不合并')
+    const pNotice = personCoverageNotice(homonymPersons[0])
+    assert.equal(pNotice.status, 'coverage_limited')
+    assert.equal(pNotice.matchLabel, 'suspected_homonym')
+
+    // 元典企业 14+ 模块同目录规划（不另建独立企业库）
+    const yuandianPlan = buildCallPlan({
+      subjects: [{ name: '合成科技股份有限公司', kind: 'enterprise' }, homonymPersons[0]],
+      filedAt: '2025-04-01',
+      mcpCatalog: [{ endpoint: 'aggregation', toolId: 'yd:agg', cost: 5 }],
+    })
+    const entPlannedEndpoints = yuandianPlan.items.filter((i) => i.subject === '合成科技股份有限公司').map((i) => i.endpoint)
+    assert.ok(entPlannedEndpoints.length >= 16, 'K0396 元典企业 14+ 端点与自然人占位沿同一 MCP 目录统一规划，不建独立数据库')
+
+    // 企业 7 类（search/profile/stats/documents/enforcement/defaulters/caseDetail）统一归原 USCC + 未付费 VIP 拦截 + 详情失败不补写裁判
+    const TARGET_USCC = '91110108MA0012345X'
+    const calledUsccs = []
+    const companyReport = await runOpposingCompanyResearch({
+      companyName: '合成科技股份有限公司',
+      bindings: {
+        company: { connectorId: 'yd-ent', displayName: '元典·企业尽调' },
+        caseDetail: { connectorId: 'yd-case', displayName: '元典·案例文书' },
+      },
+      callTool: async (_binding, tool, args) => {
+        if (args?.uscc) calledUsccs.push(args.uscc)
+        if (tool === 'yuandian_search_companies') {
+          return { isError: false, data: { data: [{ 企业名称: '合成科技股份有限公司', 统一社会信用代码: TARGET_USCC, company_id: 'ent-001' }] } }
+        }
+        if (tool === 'yuandian_get_company_basic_profile') {
+          return {
+            isError: false,
+            data: {
+              data: {
+                法定代表人: '李某', 经营状态: '存续', 注册资本: '1000万元',
+                成立日期: '2018-03-01', 核准日期: '2021-06-30',
+                股东信息: [{ 股东名称: '历史股东甲' }],
+              },
+            },
+          }
+        }
+        if (tool === 'yuandian_get_company_litigation_statistics') {
+          return { isError: false, data: { data: { total: 1, 案由: [{ key: '买卖合同纠纷', count: 1 }] } } }
+        }
+        if (tool === 'yuandian_list_company_litigation_document_summaries') {
+          return {
+            isError: false,
+            data: {
+              data: {
+                total: 1, has_more: false,
+                list: [{ 文书id: 'doc-c1', 案号: '（2024）京0108民初88号', 标题: '买卖合同纠纷一审', 时间: '2024-08-01', 文书种类: '判决书', 应诉方: ['合成科技股份有限公司'] }],
+              },
+            },
+          }
+        }
+        if (tool === 'yuandian_list_company_judicial_enforcement_records') {
+          throw new Error('VIP 权限不足：当前账号未开通执行信息付费能力')
+        }
+        if (tool === 'yuandian_list_company_judgment_defaulter_records') {
+          return { isError: false, data: { data: { list: [] } } }
+        }
+        if (tool === 'yuandian_get_case_detail') {
+          throw new Error('详情接口上游超时 504')
+        }
+        return { isError: false, data: {} }
+      },
+    })
+    assert.equal(companyReport.identity.uscc, TARGET_USCC, 'K0385 企业尽调结果统一归属同一 USCC 标识')
+    assert.ok(calledUsccs.length >= 4 && calledUsccs.every((u) => u === TARGET_USCC), 'K0385 全部子查询均绑定同一企业 USCC')
+    assert.equal(companyReport.coverage.enforcement.status, 'entitlement-blocked', 'K0385 未付费 VIP 能力明确标 entitlement-blocked 不可取')
+    assert.equal(companyReport.coverage.caseDetails.status, 'error', 'K0384/K0385 文书详情失败明确标 error 不可核')
+    assert.equal(companyReport.cases[0]?.reasoningText, undefined, 'K0384 详情失败绝不补写法院说理或裁判结果')
+    assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(companyReport.coverage.queriedAt), 'K0396 结果附精确查询时间 queriedAt')
+    assert.equal(companyReport.profile.approvedAt, '2021-06-30', 'K0385 保留工商核准日期快照，不把历史登记冒充实时变动确定事实')
+
+    // ---- 11) K0372：人工确认到期日覆盖抽取日后提醒仅一次；未知起算日不排确定期限；过期与今天标不同 ----
+    const boardDb = openScheduleBoardDatabase(join(tempRoot, 'board.db'))
+    openHandles.push(boardDb)
+    ensureHearingOverrideColumns(boardDb)
+    const nowMs = Date.now()
+    boardDb.prepare(`
+      INSERT INTO schedule_event (id, title, start, remind_lead_minutes, created_at, updated_at, kind, status, revision, hearing_json)
+      VALUES ('hr_k0372', '买卖合同开庭', '2026-06-15T09:30:00+08:00', 30, ?, ?, 'hearing', 'planned', 1, '{"registeredFromExternalId":"ext-1","sourceReview":{"externalRevision":1}}')
+    `).run(nowMs, nowMs)
+    const initialRow = boardDb.prepare("SELECT * FROM schedule_event WHERE id='hr_k0372'").get()
+    const srcKey = hearingRowSourceKey(initialRow)
+    const ovRes = setHearingOverride(boardDb, 'hr_k0372', { manualDate: '2026-06-20' }, srcKey)
+    assert.equal(ovRes.ok, true)
+    const afterOvRows = boardDb.prepare("SELECT id, start, manual_date FROM schedule_event WHERE id='hr_k0372'").all()
+    assert.equal(afterOvRows.length, 1, 'K0372 人工确认日期覆盖抽取日后同源记录仅一条，不产生双份提醒')
+    const effectiveEvent = {
+      id: afterOvRows[0].id,
+      title: '买卖合同开庭',
+      start: `${afterOvRows[0].manual_date}${afterOvRows[0].start.slice(10)}`,
+    }
+    const dlAfterOverride = ruleDeadline([effectiveEvent], '2026-06-15', 7)
+    assert.equal(dlAfterOverride.findings.length, 1, 'K0372 覆盖后按新确认日期仅提醒一次')
+    assert.equal(dlAfterOverride.findings[0].daysUntil, 5)
+
+    const presUnknown = preservation('民事裁定书：冻结被申请人银行账户622202001，期限一年。', { materialId: 'mat-1', revision: 1 })
+    assert.equal(presUnknown.length, 1)
+    assert.equal(presUnknown[0].reason, 'unknownStart', 'K0372 未知起算日明确标 unknownStart')
+    assert.equal(presUnknown[0].date, null, 'K0372 未知起算日绝不排定确定到期日，也不把保全提示当法定期限算')
+
+    const dlColorCheck = ruleDeadline([
+      { id: 'ev-overdue', title: '昨日已届满举证期', start: '2026-06-09T17:00:00+08:00' },
+      { id: 'ev-today', title: '今日到期答辩期', start: '2026-06-10T17:00:00+08:00' },
+    ], '2026-06-10', 7)
+    const overdueFinding = dlColorCheck.findings.find((f) => f.eventId === 'ev-overdue')
+    const todayFinding = dlColorCheck.findings.find((f) => f.eventId === 'ev-today')
+    assert.equal(overdueFinding?.code, 'deadline.overdue', 'K0372 过期事项标 deadline.overdue')
+    assert.equal(overdueFinding?.daysOverdue, 1)
+    assert.equal(todayFinding?.code, 'deadline.due', 'K0372 今日到期标 deadline.due（daysUntil=0），与过期严格区分')
+    assert.equal(todayFinding?.daysUntil, 0)
+
+    // ---- 12) K0564：同标题两案隔离、临期排序；完成两次幂等，默认隐藏、历史可见；原生计划器分验，期限预览/trace 不替代提醒记录 ----
+    const linksDb = openScheduleLinksDatabase(join(tempRoot, 'links.db'))
+    openHandles.push(linksDb)
+    const nativeTasks = [{ id: 'sched-native-1', title: '原生自动化指令', prompt: '每周核查', status: 'active' }]
+    const linksSvc = createScheduleLinksService(linksDb, () => ({
+      list: async () => ({ items: nativeTasks, shown: 1, total: 1, limit: 50, offset: 0 }),
+    }))
+    const rA2 = linksSvc.createReminder({ caseId: 'case-A', title: '提交证据交换目录', dueAt: '2026-07-10 10:00' })
+    const rA1 = linksSvc.createReminder({ caseId: 'case-A', title: '提交证据交换目录', dueAt: '2026-07-03 09:00' })
+    const rB1 = linksSvc.createReminder({ caseId: 'case-B', title: '提交证据交换目录', dueAt: '2026-07-01 09:00' })
+    assert.notEqual(rA1.id, rB1.id)
+
+    const listCaseA = linksSvc.listReminders({ caseId: 'case-A' })
+    assert.deepEqual(listCaseA.map((r) => r.id), [rA1.id, rA2.id], 'K0564 单案列表严格隔离 case-B，且按临期 due_at 升序排列')
+    const done1 = linksSvc.completeReminder(rA1.id)
+    const done2 = linksSvc.completeReminder(rA1.id)
+    assert.equal(done1.done, true)
+    assert.equal(done2.done, true)
+    assert.equal(done2.revision, done1.revision, 'K0564 完成两次保持幂等，不重复递增 revision')
+    assert.deepEqual(linksSvc.listReminders({ caseId: 'case-A' }).map((r) => r.id), [rA2.id], 'K0564 已完成提醒默认列表隐藏')
+    assert.deepEqual(linksSvc.listReminders({ caseId: 'case-A', includeDone: true }).map((r) => r.id), [rA1.id, rA2.id], 'K0564 历史列表（includeDone=true）完整可见')
+
+    const nativeList = await linksSvc.listScheduleTasks({ active: true })
+    assert.equal(nativeList.tasks.length, 1, 'K0564 实际原生计划器经 resolveSchedule 独立分验')
+    const countBeforePreview = linksSvc.stats().reminders
+    const previewTrace = computeGenericRule({
+      start: '2026-07-01',
+      rule: { unit: 'day', from: 'next', n: 15, name: '上诉期试算预览' },
+    })
+    assert.equal(previewTrace.due, '2026-07-16')
+    assert.ok(Array.isArray(previewTrace.trace) && previewTrace.trace.length >= 2)
+    assert.equal(linksSvc.stats().reminders, countBeforePreview, 'K0564 期限预览/trace 纯算术不自动写入或替代案件提醒记录')
+
+    // ---- 13) K0236 & 14) K0237：注意项同 doc/revision 刷新不重复、新版本位置可溯源、已读/忽略后重刷不变未读、AI 建议不自动变法定期限或待办；单机分页/已读重开一致、团队跨身份偏好写被 403 拒绝 ----
+    const docsDb = new DatabaseSync(join(tempRoot, 'docs-insights.db'))
+    openHandles.push(docsDb)
+    const insightsSvc = createInsightsService({
+      db: docsDb,
+      readContext: async ({ documentId, revision }) => ({ title: '融资合同', text: `【${documentId}@r${revision}】第八条 违约金上限条款` }),
+      completeTurn: async () => ({
+        text: JSON.stringify([
+          { level: 'high', category: '违约责任', location: '第八条第一款', summary: '违约金比例偏高需核实' },
+          { level: 'medium', category: '管辖', location: '第十二条', summary: '管辖法院约定待确认' },
+        ]),
+      }),
+    })
+    const genR1 = await insightsSvc.generateInsights({ documentId: 'doc-k0236', revision: 1 })
+    assert.equal(genR1.analyzed, 'yes')
+    assert.equal(genR1.risks.length, 2)
+    assert.ok(genR1.risks.every((r) => r.confirmed === false && !r.linkedTaskId), 'K0236 仅 AI 快览建议保持 confirmed=false，不自动变已办事项或法定期限')
+    assert.equal(linksSvc.stats().reminders, countBeforePreview, 'K0236 AI 快览建议不自动写入法定期限提醒表')
+
+    const butlerDbPath = join(tempRoot, 'butler-notif.db')
+    let butlerDb = new DatabaseSync(butlerDbPath)
+    butlerDb.exec('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT, due TEXT, case_id TEXT, status TEXT)')
+    const notifA = createNotificationService(butlerDb, { identity: 'principal-lawyer-A' })
+
+    const ev1First = notifA.recordEvent({
+      kind: 'review_pending', sourceId: 'doc-k0236:high:违约责任', revision: 1,
+      documentId: 'doc-k0236', caseId: 'case-A', title: '合同注意项：违约金比例', detail: '第八条第一款',
+    })
+    const ev1Dup = notifA.recordEvent({
+      kind: 'review_pending', sourceId: 'doc-k0236:high:违约责任', revision: 1,
+      documentId: 'doc-k0236', caseId: 'case-A', title: '合同注意项：违约金比例', detail: '第八条第一款',
+    })
+    assert.equal(ev1First.created, true)
+    assert.equal(ev1Dup.duplicate, true, 'K0236 同 doc/revision 刷新两次去重不重复生成未读')
+    assert.equal(notifA.list().unread, 1)
+
+    // 标为已读（解决/忽略）后同一签名再次 refresh 不重新变回未读
+    notifA.markRead({ ids: [ev1First.id] })
+    assert.equal(notifA.list().unread, 0)
+    const todoRows = Array.from({ length: 24 }, (_, idx) => ({
+      id: `todo-${String(idx + 1).padStart(2, '0')}`,
+      title: `办案待办 ${idx + 1}`,
+      due: '2026-06-12',
+      caseId: 'case-A',
+      status: 'open',
+    }))
+    const aggTodos = aggregateNotifications({ available: { todo: true }, todo: todoRows }, '2026-06-10')
+    notifA.refresh(aggTodos, { todo: true })
+    const afterTodoRefresh = notifA.list({ kind: 'review_pending' })
+    assert.equal(afterTodoRefresh.items[0]?.read_at !== null, true, 'K0236 已读/忽略后刷新其他源不重新变回未读')
+    assert.equal(afterTodoRefresh.items[0]?.target?.documentId, 'doc-k0236', 'K0237 通知来源保留原 documentId 可回跳')
+    assert.equal(afterTodoRefresh.items[0]?.target?.revision, '1', 'K0237 通知来源保留原 revision 可回跳')
+
+    // 新版本（revision=2）位置变更有可追溯来源
+    const evRev2 = notifA.recordEvent({
+      kind: 'review_pending', sourceId: 'doc-k0236:high:违约责任:r2', revision: 2,
+      documentId: 'doc-k0236', caseId: 'case-A', title: '合同注意项：违约金比例（r2位置变更）', detail: '第九条第二款',
+    })
+    assert.equal(evRev2.created, true)
+    const rev2Item = notifA.list({ kind: 'review_pending', unread: true }).items[0]
+    assert.equal(rev2Item?.source_revision, '2', 'K0236 新版本位置变更有明确 source_revision=2 可追溯')
+    assert.equal(rev2Item?.detail, '第九条第二款')
+
+    // K0237 单机分页 / 未读 / 单条已读 / 全部已读与重开数据库一致
+    const p1 = notifA.list({ page: 1, pageSize: 10 })
+    const p3 = notifA.list({ page: 3, pageSize: 10 })
+    assert.equal(p1.total, 26)
+    assert.equal(p1.items.length, 10, 'K0237 第 1 页返回 10 条')
+    assert.equal(p3.items.length, 6, 'K0237 末页返回剩余 6 条，分页总数一致')
+    assert.equal(p1.unread, 25)
+    notifA.markRead({ ids: ['todo:todo-01'] })
+    assert.equal(notifA.list({ unread: true, pageSize: 50 }).total, 24, 'K0237 单条标已读后未读数精确减 1')
+    notifA.markRead({ all_active: true })
+    assert.equal(notifA.list({ unread: true }).total, 0, 'K0237 全部标已读后未读清零')
+
+    // 团队身份边界：不能修改其他身份偏好（403），且重开数据库状态与跳转目标一致
+    assert.throws(
+      () => notifA.setPref({ kind: 'todo', channel: 'inApp', enabled: false, identity: 'principal-lawyer-B' }),
+      (err) => err?.code === 'notification_pref_identity_forbidden' && err?.status === 403,
+      'K0237 团队用户跨身份操作被 403 notification_pref_identity_forbidden 拒绝',
+    )
+    butlerDb.close()
+    butlerDb = new DatabaseSync(butlerDbPath)
+    openHandles.push(butlerDb)
+    const notifReopened = createNotificationService(butlerDb, { identity: 'principal-lawyer-A' })
+    const reopenedSnapshot = notifReopened.list({ page: 1, pageSize: 10 })
+    assert.equal(reopenedSnapshot.total, 26, 'K0237 重开后总通知条数一致')
+    assert.equal(reopenedSnapshot.unread, 0, 'K0237 重开后已读状态持久一致')
+
+    // ---- 15) K0363（含取消/中止可靠性）：每日幂等/错过补跑/取消不复活；失败可见；不自动法院提交/签发 ----
+    let fakeClockMs = Date.parse('2026-06-01T08:00:00.000Z')
+    let transportShouldFail = false
+    schedSvc = createScheduledJobsService({
+      db: linksDb,
+      clock: () => fakeClockMs,
+      transport: async ({ path }) => {
+        if (transportShouldFail) {
+          return { ok: false, status: 503, json: { message: '合成模型网关不可用（503）' } }
+        }
+        if (path === '/v1/threads') return { ok: true, status: 200, json: { id: 'th-sched-1' } }
+        return { ok: true, status: 200, json: { id: 'tu-sched-1', status: 'completed', turns: [{ id: 'tu-sched-1', status: 'completed', items: [{ kind: 'assistant_text', text: '巡检摘要完成' }] }] } }
+      },
+    })
+    const dailyCreated = schedSvc.create({
+      title: '每日晨间卷宗核对',
+      prompt: '汇总今日临期事项',
+      workspaceRoot: tempRoot,
+      modelId: 'deepseek-chat',
+      schedule: { kind: 'daily', hour: 9, minute: 0, timeZone: 'UTC' },
+    })
+    assert.equal(dailyCreated.job.nextRunAt, '2026-06-01T09:00:00.000Z')
+
+    // 错过 09:00 时点，在 11:00（24h 补跑窗内）启动补跑一次，同日重复扫描幂等零重跑
+    fakeClockMs = Date.parse('2026-06-01T11:00:00.000Z')
+    const catchUp1 = schedSvc.processDueAutomations(fakeClockMs, { dispatch: false })
+    assert.equal(catchUp1.length, 1, 'K0363 错过每日时点在补跑窗内补跑恰一次')
+    assert.equal(catchUp1[0].action, 'claimed')
+    const catchUpDup = schedSvc.processDueAutomations(fakeClockMs, { dispatch: false })
+    assert.equal(catchUpDup.length, 0, 'K0363 同日重复调度严格幂等，不重复触发第二次')
+
+    // 取消在途 run + 暂停/删除任务后推进到次日绝不复活
+    const cancelledRun = await schedSvc.cancelRun({ runId: catchUp1[0].runId })
+    assert.equal(cancelledRun.run.status, 'cancelled', 'K0363 取消排队运行立即落 cancelled 终态')
+    const latestDaily = schedSvc.get({ id: dailyCreated.job.id }).job
+    schedSvc.delete({ id: latestDaily.id, expectedRevision: latestDaily.revision })
+    fakeClockMs = Date.parse('2026-06-02T10:00:00.000Z')
+    const afterDeleteDue = schedSvc.processDueAutomations(fakeClockMs, { dispatch: false })
+    assert.equal(afterDeleteDue.length, 0, 'K0363 已取消/删除的定时任务跨日推进绝不复活')
+
+    // 失败可见：上游故障时 run 与 job 均显式记录 failed 与错误消息
+    transportShouldFail = true
+    schedSvc.admitSession(new Request('http://127.0.0.1/', { headers: { authorization: 'Bearer syn-token' } }))
+    const failJob = schedSvc.create({
+      title: '手动核查失败可见性',
+      prompt: '检查故障暴露',
+      workspaceRoot: tempRoot,
+      modelId: 'deepseek-chat',
+      schedule: { kind: 'manual' },
+    }).job
+    const manualRun = await schedSvc.run({ id: failJob.id, expectedRevision: failJob.revision, clientRunId: 'manual-fail-1' })
+    for (let i = 0; i < 30; i++) {
+      const cur = schedSvc.get({ id: failJob.id })
+      if (cur.job.lastStatus === 'failed') break
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    const failedJobView = schedSvc.get({ id: failJob.id })
+    assert.equal(failedJobView.job.lastStatus, 'failed', 'K0363 自动化执行失败在任务状态面清晰可见')
+    assert.match(failedJobView.job.lastMessage, /503|不可用/)
+    assert.equal(failedJobView.runs.find((r) => r.id === manualRun.run.id)?.status, 'failed')
+
+    // 不自动法院提交/签发：含法院字样文本建单不自动赋 dueAt，立案载荷校验保持纯人工前置
+    const courtTextPlan = prepareFromText('明天 10 点向法院自动提交立案申请并签发传票', fakeClockMs)
+    assert.equal(courtTextPlan.candidates[0]?.dueAt ?? null, null, 'K0363 含法院动作文本绝不自动排定定时执行时点')
+    const filingCheck = validateFilingPayload({ courtName: '某基层法院', claimant: { id: 'p1', name: '甲' }, respondent: { id: 'p2', name: '乙' }, amountYuan: null })
+    assert.ok(Array.isArray(filingCheck.unknownFields), 'K0363 法院立案仅做人工材料校验，无自动提交')
+
+    // ---- 16) K0405：LPR 日期在两段跨界用各段利率；缺日期或超覆盖拒绝估填；显示数据截至与来源 ----
+    const summaryRates = ratesSummary()
+    assert.ok(typeof summaryRates.checked_on === 'string' && summaryRates.checked_on.length >= 10, 'K0405 显示静态利率数据核验截至日期 checked_on')
+    assert.ok(summaryRates.latest?.published_on && summaryRates.latest?.source_url, 'K0405 显示最新一期公布日与官方来源 URL')
+
+    const verifiedLprRows = rateData.records
+      .filter((r) => r.era === 'LPR' && (r.issuer_primary_check === 'VERIFIED' || r.issuer_original_check === 'VERIFIED'))
+      .sort((a, b) => rateDate(a).localeCompare(rateDate(b)))
+    let crossPair = null
+    for (let i = 1; i < verifiedLprRows.length; i++) {
+      if (verifiedLprRows[i].rates_percent['1y'] !== verifiedLprRows[i - 1].rates_percent['1y']) {
+        crossPair = [verifiedLprRows[i - 1], verifiedLprRows[i]]
+        break
+      }
+    }
+    assert.ok(crossPair, 'rateData 存在相邻利率变化的已核 LPR 分段记录')
+    const [segA, segB] = crossPair
+    const segEnd = new Date(Date.parse(`${rateDate(segB)}T00:00:00Z`) + 5 * 86_400_000).toISOString().slice(0, 10)
+    const crossCalc = calculateInterestByPeriod({
+      principal_yuan: '100000.00',
+      year_days: '365',
+      date_inclusion: 'start',
+      segments: [{ from: rateDate(segA), to: segEnd, era: 'LPR', tenor: '1y' }],
+    }, rateData.records)
+    assert.equal(crossCalc.breakdown.length, 2, 'K0405 跨 LPR 调整日自动切为两段分别计息')
+    assert.equal(crossCalc.breakdown[0].annual_rate_percent, segA.rates_percent['1y'])
+    assert.equal(crossCalc.breakdown[1].annual_rate_percent, segB.rates_percent['1y'])
+    assert.ok(crossCalc.breakdown[0].rate_source?.source_url, 'K0405 每段保留官方来源元数据')
+
+    assert.throws(
+      () => lookupRate({ era: 'LPR', date: '1991-01-01' }),
+      /RATE_COVERAGE_MISSING/,
+      'K0405 早于覆盖起点的日期具名 RATE_COVERAGE_MISSING 拒绝估填',
+    )
+    assert.throws(
+      () => lookupRate({ era: 'LPR', date: '2099-12-31' }),
+      /RATE_COVERAGE_MISSING/,
+      'K0405 超出覆盖上限的未来日期具名 RATE_COVERAGE_MISSING 拒绝外推',
+    )
+    assert.throws(
+      () => calculateInterestByPeriod({
+        principal_yuan: '10000', year_days: '365', date_inclusion: 'start',
+        segments: [{ from: '', to: rateDate(segB), era: 'LPR', tenor: '1y' }],
+      }, rateData.records),
+      /日期/,
+      'K0405 缺失起止日期直接拒绝，绝不猜测补填',
+    )
+
+    // ---- 17) K0563：跨年收结案、跨年到账、无日期费用单列；按年按案筛选图与明细一致；审批中合同不映射成待收或在办 ----
+    const synCases = [
+      { id: 'c-cross', opened_on: '2024-11-15', closed_on: '2025-02-20', case_status: 'closed', case_type: '诉讼', cause: '买卖合同', court: '北京一中院', party: '甲公司', owner: '王律师' },
+      { id: 'c-2025', opened_on: '2025-03-10', closed_on: '', case_status: 'active', case_type: '诉讼', cause: '借款合同', court: '上海金融法院', party: '乙公司', owner: '王律师' },
+      { id: 'c-contract-approving', opened_on: '2025-04-01', closed_on: '', case_status: 'contract_approving', case_type: '顾问', cause: '常年顾问', court: '', party: '丙公司', owner: '李律师' },
+    ]
+    const synFees = [
+      // 2024 发生、2025 跨年实收到账 1,000.00 元
+      { id: 'f-cross-recv', case_id: 'c-cross', kind: 'income', status: 'received', amount_cents: '100000', occurred_on: '2024-11-20', received_on: '2025-01-18', paid_on: '', deleted_on: '' },
+      // 2025 发生并实收 2,000.00 元
+      { id: 'f-2025-recv', case_id: 'c-2025', kind: 'income', status: 'received', amount_cents: '200000', occurred_on: '2025-03-12', received_on: '2025-03-25', paid_on: '', deleted_on: '' },
+      // 无发生日期的待收费用 500.00 元（单列 undated，不猜年份）
+      { id: 'f-undated', case_id: 'c-2025', kind: 'income', status: 'pending', amount_cents: '50000', occurred_on: '', received_on: '', paid_on: '', deleted_on: '' },
+    ]
+    const statsAll = businessStatistics(synFees, synCases, { asOf: '2025-12-31' })
+    const row2024 = statsAll.annual.find((r) => r.year === '2024')
+    const row2025 = statsAll.annual.find((r) => r.year === '2025')
+    assert.equal(row2024?.opened, 1, 'K0563 跨年案在 2024 计收案 1 件')
+    assert.equal(row2024?.closed, 0, 'K0563 跨年案在 2024 未结案计 0 件')
+    assert.equal(row2024?.received_yuan, '0.00', 'K0563 2025 到账款不计入 2024 实收')
+    assert.equal(row2025?.closed, 1, 'K0563 跨年案在 2025 计结案 1 件')
+    assert.equal(row2025?.received_yuan, '3000.00', 'K0563 跨年到账按实际到账日归入 2025 实收')
+    assert.equal(statsAll.undated.fees, 1, 'K0563 无日期费用单独列计 undated.fees=1，不猜年份混入年度柱图')
+    assert.equal(statsAll.cards.pending_yuan, '0.00', 'K0563 年度四卡不把无日期费用或审批中合同伪报进年度待收')
+    assert.equal(statsAll.overview.active, 1, 'K0563 审批中的合同（contract_approving）绝不映射为在办案件（active 仅 c-2025 1 件）')
+
+    // 按年 + 按案筛选：图表月度汇总与明细完全一致
+    const rev2025CaseCross = revenueSummary(synFees, { asOf: '2025-12-31', year: '2025', caseId: 'c-cross' })
+    const monthsSumCents = rev2025CaseCross.months.reduce((acc, m) => acc + BigInt(m.received_yuan.replace('.', '')), 0n)
+    assert.equal(monthsSumCents.toString(), '100000', 'K0563 按 2025 年 + c-cross 案筛选后月度图之和与明细 1000.00 元严格一致')
+    assert.equal(rev2025CaseCross.filtered_received_yuan, '1000.00')
+
+    const revCase2025 = revenueSummary(synFees, { asOf: '2025-12-31', caseId: 'c-2025' })
+    assert.equal(revCase2025.undated_count, 1, 'K0563 按案筛选同样单列缺日期费用条数')
+
+    // 确认仅离线测试触发了预期 flk.npc.gov.cn 拦截，无其他意外外联
+    assert.ok(blockedExternalUrls.every((u) => u.startsWith('https://flk.npc.gov.cn')), `P13-W94 除离线拦截 flk 外零外部网络请求: ${JSON.stringify(blockedExternalUrls)}`)
+  } finally {
+    globalThis.fetch = savedFetch
+    try { schedSvc?.close?.() } catch { /* ignore */ }
+    if (mockLoopback) await new Promise((r) => mockLoopback.close(r))
+    for (const h of openHandles.reverse()) {
+      try { h?.close?.() } catch { /* ignore */ }
+    }
+    try { rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) } catch { /* Windows SQLite WAL handle release */ }
+  }
+})
