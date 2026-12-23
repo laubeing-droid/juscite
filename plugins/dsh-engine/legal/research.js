@@ -12,7 +12,7 @@
  * （由挂载方 index.js 注入 ports 承接）。来源登记见 PROVENANCE.md 本包节。
  */
 
-import { requiresWebSearch, buildWebSearchQuery } from './upstream/upstream-doc-tools/fact-verification.mjs'
+import { requiresWebSearch, buildWebSearchQuery } from './upstream/research-ref/fact-verification.mjs'
 
 export const consultError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
 
@@ -165,7 +165,7 @@ function assembleDraft({ question, asOf, routes, citations, missingSources }) {
  * @param ports {statutes:{search({query,asOf,signal})}, cases:{...}, web:{...},
  *   requiresWebSearch?, buildWebSearchQuery?}
  *   statutes/cases/web 三路注入（挂载方接现法条链/类案链/web_search provider）；
- *   新鲜度路由缺省用 upstream upstream-doc-tools 原函数（A0724 只传可信用户任务文本）。
+ *   新鲜度路由缺省用 upstream research-ref 原函数（A0724 只传可信用户任务文本）。
  * @returns {question, caseId, asOf, webRequired, routes, citations, missingSources, draft}
  */
 export async function runLegalConsult(input, ports) {

@@ -1,7 +1,7 @@
 {
   "name": "docxtemplater",
   "version": "3.69.3",
-  "author": "Edgar Hipp",
+  "author": "Juscite Contributors",
   "description": "Generate docx, pptx, and xlsx from templates (Word, Powerpoint and Excel documents), from Node.js, the Browser and the command line",
   "main": "js/docxtemplater.js",
   "types": "./js/docxtemplater.d.ts",

@@ -10152,7 +10152,7 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     isPublishedLegalResearchPlan,
     isCompleteLegalResearchReport,
     hasUsablePrimaryLegalDatabaseEvidence,
-  } = await import('../plugins/dsh-engine/docs/upstream/upstream-doc-tools/legal-research-workflow.mjs')
+  } = await import('../plugins/dsh-engine/docs/upstream/inline-assist/legal-research-workflow.mjs')
   const { assessReportCompleteness, createResearchReportService, MAX_CONTINUE_ROUNDS } = await import('../plugins/dsh-engine/docs/research-report.js')
   const { createResearchLog, appendLogSection, replyToAnnotation, readLog, summarizeLogStatus } = await import('../plugins/dsh-engine/workspace/research-log.js')
 
@@ -10363,7 +10363,7 @@ section('P05-W81', '研究报告续写与检索日志：调研报告完整性判
     assert.ok(tmpl.includes('F01') && tmpl.includes('C01') && tmpl.includes('> 用户：') && tmpl.includes('> 已处理：') && tmpl.includes('../SKILL.md'))
     const skillMd = readFileSync(join(rig.repo, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
     assert.ok(skillMd.includes('doc-bridge-research-log-template.md') && skillMd.includes('case_research_get'))
-    assert.ok(existsSync(join(rig.repo, 'plugins/dsh-engine/docs/upstream/upstream-doc-tools/LICENSE.txt')))
+    assert.ok(existsSync(join(rig.repo, 'plugins/dsh-engine/docs/upstream/inline-assist/LICENSE.txt')))
     console.log('[P05-W81] 5) workspace /research log_id compat + template + SKILL + LICENSE PASS')
     console.log('P05-W81 ALL PASS')
   } finally {

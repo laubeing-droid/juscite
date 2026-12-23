@@ -12,7 +12,7 @@
   "format": "source",
   "id": "<plugin-id>",
   "name": "插件名称",
-  "author": "作者署名",
+  "author": "Juscite Contributors",
   "description": "插件完成的用户行为。",
   "version": "1.0.0",
   "apiVersion": 4,

@@ -1,6 +1,6 @@
 /**
  * 法律页数据通道（P05-W61）：createLawApi(runtimeRequest) 用现壳
- * window.dsGui.runtimeRequest 封装本插件 HTTP 面，不设全局 cn-ref。
+ * window.dsGui.runtimeRequest 封装本插件 HTTP 面，不设全局 legacy-host。
  *
  * 通道对应：
  *   - /api/juscite-legal/laws/{status,search,facets,documents/:id,articles}

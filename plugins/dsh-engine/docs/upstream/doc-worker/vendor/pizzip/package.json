@@ -1,7 +1,7 @@
 {
   "name": "pizzip",
   "version": "3.2.0",
-  "author": "Edgar Hipp",
+  "author": "Juscite Contributors",
   "description": "Create, read and edit .zip files synchronously with Javascript",
   "main": "./js/index.js",
   "repository": {

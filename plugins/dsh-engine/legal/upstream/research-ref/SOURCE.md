@@ -1,8 +1,8 @@
-# upstream/upstream-doc-tools — upstream-doc-tools 事实核验新鲜度路由纯函数原件（P05-W06 / A0724）来源登记
+# upstream/research-ref — research-ref 事实核验新鲜度路由纯函数原件（P05-W06 / A0724）来源登记
 
 | 来源仓库 | 许可 | 取材方式 | 落点 |
 |---|---|---|---|
-| upstream-doc-tools（20261206_克隆 `<local>/1.法律工作区\竞品情报工作区\产品\juscite线\1-关注\upstream-doc-tools\20261206_克隆\upstream-doc-tools`，apps/desktop-upstream-doc-tools/upstream-doc-tools@src/loop） | PolyForm-Noncommercial-1.0.0（只许非商业使用；用于经营性产品须另获授权） | 取复制原件（TS→ESM 转写：仅剥离类型标注，逻辑/注释逐行同源——源件为 .ts，宿主 node22 不能 import） | `fact-verification.mjs`（原 `fact-verification.ts` 356 行全量转写）、`legal-research-workflow.mjs`（原 `legal-research-workflow.ts` 156 行全量转写）；`LICENSE.txt`＝来源仓库根 LICENSE 全文（原目录无 LICENSE 文件，许可证义务第 1 条） |
+| research-ref（20261206_克隆 `<local>/1.法律工作区\竞品情报工作区\产品\juscite线\1-关注\Upstream\20261206_克隆\research-ref`，upstream-desktop-app/core@src/loop） | PolyForm-Noncommercial-1.0.0（只许非商业使用；用于经营性产品须另获授权） | 取复制原件（TS→ESM 转写：仅剥离类型标注，逻辑/注释逐行同源——源件为 .ts，宿主 node22 不能 import） | `fact-verification.mjs`（原 `fact-verification.ts` 356 行全量转写）、`legal-research-workflow.mjs`（原 `legal-research-workflow.ts` 156 行全量转写）；`LICENSE.txt`＝来源仓库根 LICENSE 全文（原目录无 LICENSE 文件，许可证义务第 1 条） |
 
 ## 明细
 
@@ -18,5 +18,5 @@
 
 ## P05-W62 补充取材
 
-- 同克隆 c3b0dc6c536825f099d984b2ab13db308f9e38dc，apps/desktop-upstream-doc-tools/src/main/pkulaw-auth-manager.ts → shell-source/src/main/remote-window.ts、legal/client/pkulaw-claim.js。pkulaw-auto-claim.ts → legal/client/pkulaw-auto-claim.js、legal/source-settings.js。
+- 同克隆 c3b0dc6c536825f099d984b2ab13db308f9e38dc，upstream-desktop-app/src/main/pkulaw-auth-manager.ts → shell-source/src/main/remote-window.ts、legal/client/pkulaw-claim.js。pkulaw-auto-claim.ts → legal/client/pkulaw-auto-claim.js、legal/source-settings.js。
 - 本目录现有 LICENSE.txt 保留原始根许可全文及 Required Notice。W62 文件仅供本地非商业候选，沿同一许可边界。

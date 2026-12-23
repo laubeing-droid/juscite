@@ -2504,7 +2504,7 @@ section('P13-W35', '系统代理检测、运行时子进程治理与模型 provi
   assert.deepEqual([macProxy.HTTP_PROXY, macProxy.HTTPS_PROXY], ['http://[::1]:10808', 'http://127.0.0.1:10809']);
   assert.equal(osCalls.at(-1).command, 'scutil');
 
-  const policy = evaluate('export * from "./src/main/upstream/upstream-doc-tools/process-gone-policy.ts"');
+  const policy = evaluate('export * from "./src/main/upstream/process-gone-policy.ts"');
   for (const type of ['GPU', 'Utility']) {
     const watchdog = new policy.ChildProcessGoneReportPolicy();
     const crashed = { reason: 'crashed', type, exitCode: 7 };

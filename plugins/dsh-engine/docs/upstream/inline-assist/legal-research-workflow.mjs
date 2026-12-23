@@ -1,6 +1,6 @@
 /**
- * 来源仓库：upstream-doc-tools（PolyForm-Noncommercial-1.0.0，原 LICENSE 见同目录 LICENSE.txt，禁止改标 MIT）
- * 原文件路径：apps/desktop-upstream-doc-tools/upstream-doc-tools/src/loop/legal-research-workflow.ts
+ * 来源仓库：Upstream Research Workflow（PolyForm-Noncommercial-1.0.0，原 LICENSE 见同目录 LICENSE.txt，禁止改标 MIT）
+ * 原文件路径：upstream-desktop-app/core/src/loop/legal-research-workflow.ts
  * 改动：去除 TypeScript 类型标注转为 ESM .mjs，保留全部导出函数原语义；
  *       本包 docs/research-report.js 只调用结构/阶段判断函数，
  *       不采用 vendor 名字+160 字符抑制官方检索或引文核验的启发式。

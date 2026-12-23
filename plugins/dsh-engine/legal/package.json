@@ -63,7 +63,7 @@
     "federated-context.mjs",
     "upstream/element-templates",
     "upstream/legal-reasoning",
-    "upstream/upstream-doc-tools",
+    "upstream/research-ref",
     "client",
     "client/law-library-view.js",
     "client/law-api.js",

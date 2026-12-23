@@ -1,5 +1,5 @@
-// 来源：upstream-doc-tools write-inline-completion-service.ts（PolyForm-Noncommercial-1.0.0）
-// 纯 prompt/parse 闭包在 upstream/upstream-doc-tools/inline-completion.js；本文件是现 Pi 请求/
+// 来源：上游行内补全参考 write-inline-completion-service.ts（PolyForm-Noncommercial-1.0.0）
+// 纯 prompt/parse 闭包在 upstream/inline-assist/inline-completion.js；本文件是现 Pi 请求/
 // 12 秒超时/取消薄接与单作业状态（D011）。
 // 修正分支：空响应不删原段；无 editTarget 的 EDIT 拒(edit_target_missing)；输入过程
 // 中旧建议不覆盖（同 scope 后发请求使旧在途/迟到结果标 stale 且不返回文本）；关闭开关
@@ -9,7 +9,7 @@ import { createPiTurnClient } from "./upstream/redline/redline/workflows/lean/se
 import {
   INLINE_COMPLETION_TIMEOUT_MS, buildWriteInlineCompletionChatMessages, buildWriteInlineCompletionPrompt,
   parseWriteInlineAction, resolveMode,
-} from "./upstream/upstream-doc-tools/inline-completion.js"
+} from "./upstream/inline-assist/inline-completion.js"
 
 export { INLINE_COMPLETION_TIMEOUT_MS }
 

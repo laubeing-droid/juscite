@@ -1,7 +1,7 @@
 /**
  * P05-W81（A0723）：法律调研报告结构完整性判定与受控续写（至多 5 次）。
  *
- * 复用来源：upstream/upstream-doc-tools/legal-research-workflow.mjs（upstream-doc-tools，PolyForm-Noncommercial-1.0.0）
+ * 复用来源：upstream/inline-assist/legal-research-workflow.mjs（上游研究流程参考，PolyForm-Noncommercial-1.0.0）
  * 固定红线：
  *   - 四段标题 + 300 字仅算结构完整（structureComplete），绝不自动标来源/法律已核（sourcesAssessed 恒 false）
  *   - PKU/元典名称 + 160 字符不证明拿到正文，绝不抑制官方检索或引文核验
@@ -16,7 +16,7 @@ import {
   isCompleteLegalResearchReport,
   hasCompleteLegalResearchReport,
   legalResearchStageInstruction,
-} from './upstream/upstream-doc-tools/legal-research-workflow.mjs'
+} from './upstream/inline-assist/legal-research-workflow.mjs'
 
 export const MAX_CONTINUE_ROUNDS = 5
 

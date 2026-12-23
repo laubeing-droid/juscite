@@ -1,6 +1,6 @@
 PolyForm Noncommercial License 1.0.0
 
-Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors
+Required Notice: Copyright (c) 2026 Upstream Contributors
 Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Copyright (c) 2026 xingyu
 
 This repository is available for noncommercial use under the PolyForm

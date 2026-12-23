@@ -3,11 +3,11 @@
  * links.db (SCHEDULE-JOBS-SQL-01 fixed contract, package P08-W01).
  *
  * 来源登记（许可证义务第 2 条）：本文件为「复制后适配」件。
- *   来源仓库：upstream-doc-tools（PolyForm-Noncommercial-1.0.0；许可证全文见本目录
- *   LICENSE-upstream-doc-tools.txt）
+ *   来源仓库：upstream-scheduler（PolyForm-Noncommercial-1.0.0；许可证全文见本目录
+ *   LICENSE-upstream.txt）
  *   原文件：
- *     apps/desktop-upstream-doc-tools/src/main/schedule-runtime.ts（55–694 行）
- *     apps/desktop-upstream-doc-tools/src/main/schedule-runtime-helpers.ts（73–172 行）
+ *     upstream-desktop-app/src/main/schedule-runtime.ts（55–694 行）
+ *     upstream-desktop-app/src/main/schedule-runtime-helpers.ts（73–172 行）
  *   改了什么：转写母本 ScheduleRuntime 的任务状态机（tick 重入布尔＋per-job
  *   在途 Set、ensureNextRuns、runTaskInternal→POST thread/turn→monitorTaskTurn
  *   轮询真实终态）为 ESM 工厂 createScheduledJobsService；持久层由 AppSettings

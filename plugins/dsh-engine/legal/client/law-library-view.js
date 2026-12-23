@@ -1,21 +1,21 @@
 /**
  * 法律法规页视图（P05-W61）。
  *
- * 来源（SOURCE.md / PROVENANCE.md 为正本）：channel 桌面客户端 renderer 提取件
- * `补读源码/channel-law-view-original.mjs`（竞品观察件，无 LICENSE/NOTICE，闭源
+ * 来源（SOURCE.md / PROVENANCE.md 为正本）：legacy-host 桌面客户端 renderer 提取件
+ * `补读源码/legacy-host-law-view-original.mjs`（竞品观察件，无 LICENSE/NOTICE，闭源
  * 应用提取件不标任何宽许可）。PREP-01 曾逐字节照搬本文件；本包按施工单做
  * lawApi 适配，改动点全部列名如下（其余逻辑/结构保持原提取件）：
- *   1. 原 mk() → LawLibraryView({ lawApi })；全部 window.cn-ref.invoke/on
+ *   1. 原 mk() → LawLibraryView({ lawApi })；全部 window.<legacy-host>.invoke/on
  *      通道改为局部 lawApi 调用（status/facets/search/get/updateCheck/
  *      updateInstall/openSource，见 ./law-api.js）。
- *   2. 删除 channel 壳耦合段（provider 清单 $d 与 AI 徽章 store ci/qj/Ad/ol/lm/
+ *   2. 删除 legacy-host 壳耦合段（provider 清单 $d 与 AI 徽章 store ci/qj/Ad/ol/lm/
  *      xl/rm/Vj/Yj、页头框架 Nm/Os 的 titlebar 拖锚逻辑）——juscite 壳无这些
  *      DOM/通道；页头换本文件内 PageHeader（保标题/描述/操作插槽）。
  *   3. 效力状态组吸收 K0059 差异：ck 删母本 'effective' 重复组、增 'expired'
  *      （05 已失效）；默认组 current 只含官方标注现行（母本默认混入 unknown
  *      ——此处改为 unknown 独立可筛、不冒现行）。
- *   4. 文案去 channel 化（「channel 本地法规库」等 → 本机法规镜像口径），不要求
- *      channel 账号；缺镜像显示真实安装/失败状态。
+ *   4. 文案去 legacy-host 化（「legacy-host 本地法规库」等 → 本机法规镜像口径），不要求
+ *      legacy-host 账号；缺镜像显示真实安装/失败状态。
  *   5. import './law-library.css'（作用域 .juscite-law-library，构建器经
  *      ctx.effect 注册并随卸载清理）。
  * 保原功能：目录检索、关键词高亮（mark/上下匹配定位）、字号（16-24px）、
@@ -121,8 +121,8 @@ function w({
 function mt(e) {
   return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "");
 }
-/** 页头（juscite 侧替代 channel 的 Os 页头框架：仅保标题/描述/操作/子内容插槽，
- * 无 titlebar 拖锚与 AI 徽章——那些依赖 channel 壳 DOM 与 settings 通道）。 */
+/** 页头（juscite 侧替代 legacy-host 的 Os 页头框架：仅保标题/描述/操作/子内容插槽，
+ * 无 titlebar 拖锚与 AI 徽章——那些依赖 legacy-host 壳 DOM 与 settings 通道）。 */
 function PageHeader({
   title: e,
   description: n,
@@ -178,7 +178,7 @@ const Sr = {
   expired: "已失效",
   unknown: "官方未标注"
 };
-const ev = "channel.legal-reader.font-size";
+const ev = "juscite.legal-reader.font-size";
 const tv = [16, 18, 20, 22, 24];
 function dk() {
   try {

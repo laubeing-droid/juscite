@@ -1,7 +1,7 @@
 /**
  * 格式检查引擎（Story fmt-1-2；AD-4 / FR-18）
  *
- * 语义唯一来源：upstream-doc-tools/skills/legal_document_formatting/scripts/audit_docx_format.py
+ * 语义唯一来源：upstream/skills/legal_document_formatting/scripts/audit_docx_format.py
  * —— 31 code 逐函数对照移植（severity / 正则 / 阈值 / 容差 1:1）+ 4 项【校准】扩展
  * （profile-line-spacing / profile-indent / field-complex / embedded-object）。
  * 档位数值一律读 formatProfiles.shared.ts 的 PROFILE_RULES（AD-1 单源，零数值复制）。

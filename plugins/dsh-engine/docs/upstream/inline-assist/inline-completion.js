@@ -1,4 +1,4 @@
-// 来源：upstream-doc-tools apps/desktop-upstream-doc-tools/src/main/services/write-inline-completion-service.ts
+// 来源：inline-assist upstream-desktop-app/src/main/services/write-inline-completion-service.ts
 // （PolyForm-Noncommercial-1.0.0，20261206 克隆）。取原文件 46-51/119-374/382-522 的
 // 纯 prompt 与 action 解析闭包，去类型转 ESM；不搬 535 行后的直接 HTTP/密钥/第二
 // retrieval 库。按 D011 修正三处：空响应不再落到 edit 空 replacement；EDIT 缺
@@ -96,7 +96,7 @@ export function buildWriteInlineCompletionPrompt(request, retrieval = null) {
   const mode = resolveMode(request)
   const context = request.context ?? {}
   const lines = [
-    '<!-- upstream-doc-tools inline completion.', 'Complete the text at the cursor.',
+    '<!-- juscite inline completion.', 'Complete the text at the cursor.',
     'The boundary blocks below identify local context, but the response must be plain insertable text only.',
     'Return only the text to insert at the cursor.',
     'Do not wrap the answer in quotes, Markdown fences, XML, JSON, or action markers.',
@@ -147,7 +147,7 @@ export function buildWriteInlineCompletionChatMessages(request, retrieval = null
     '', buildChatPromptSection('PREFIX', request.prefix), buildChatPromptSection('SUFFIX', request.suffix),
   ]
   return [
-    { role: 'system', content: ['You are upstream-doc-tools inline writing. You perform local writing completion and in-place text edits.',
+    { role: 'system', content: ['You are juscite inline writing. You perform local writing completion and in-place text edits.',
       'For edit tasks, reason from <<<PREFIX ... >>>, <<<EDIT_SCOPE ... >>>, and <<<SUFFIX ... >>>, then return only the replacement inside <<<EDIT ... >>>.',
       'Do not include explanations, markdown fences outside the marked action, before/after labels, or unchanged surrounding text outside the chosen action.'].join('\n') },
     { role: 'user', content: userLines.join('\n') },

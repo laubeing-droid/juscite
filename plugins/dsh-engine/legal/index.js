@@ -78,9 +78,9 @@ import {
   runOpposingCompanyResearch,
 } from './research-parties.js'
 // P05-W06：法律咨询 RAG 编排链（A0938）+ 深度研究四动作与 14 项分流（C023）+
-// 联邦上下文三分区（A1187）；新鲜度路由取 upstream upstream-doc-tools 原函数（A0724）。
+// 联邦上下文三分区（A1187）；新鲜度路由取 upstream research-ref 原函数（A0724）。
 import { runLegalConsult, consultError } from './research.js'
-import { buildWebSearchQuery } from './upstream/upstream-doc-tools/fact-verification.mjs'
+import { buildWebSearchQuery } from './upstream/research-ref/fact-verification.mjs'
 import {
   startDeepResearch, getDeepResearchStatus, getDeepResearchReport, cancelDeepResearch,
 } from './deep-research.js'
@@ -157,7 +157,7 @@ export function mountLawLibrary(ctx) {
     },
   }), `juscite-legal: ${path}`)
 
-  // GET /laws/status —— 镜像真实安装/失败状态（缺镜像 200+available:false，不要求 channel 账号）
+  // GET /laws/status —— 镜像真实安装/失败状态（缺镜像 200+available:false，不要求 外部 账号）
   route('/api/juscite-legal/laws/status', ['GET', 'HEAD'], async request => {
     const update = await mirrorRequest('/v1/juscite.law.library/update', request.headers).catch(error => ({ phase: 'error', error: error.message }))
     try {

@@ -6317,7 +6317,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
       return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ reply: reply.text, used_rung: reply.rung ?? null }) }] };
     }
     // inline completion
-    if (title === 'Inline completion' || prompt.includes('upstream-doc-tools inline completion.') || prompt.includes('You are upstream-doc-tools inline writing')) {
+    if (title === 'Inline completion' || prompt.includes('juscite inline completion.') || prompt.includes('You are juscite inline writing')) {
       if (s.inlineHangNext) { s.inlineHangNext = false; inlineHangTurn = { threadId: info.threadId, turnId: info.turnId }; return { status: 'running', items: [] }; }
       const text = s.inlineReply !== undefined ? String(s.inlineReply) : '<<<SHORT\n续写内容\n>>>';
       return { status: 'completed', items: [{ kind: 'assistant_text', text }] };
@@ -7129,7 +7129,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     assert.equal(inlineTurn.body.toolPolicy, 'none', '行内补全 toolPolicy none');
     assert.equal(inlineTurn.body.memoryPolicy, 'none', '行内补全 memoryPolicy none');
     assert.equal(inlineTurn.body.responseSchema, undefined, '行内补全不带 responseSchema');
-    assert.ok(inlineTurn.prompt.includes('upstream-doc-tools inline completion.') || inlineTurn.prompt.includes('upstream-doc-tools inline writing'), '行内补全使用复制 prompt 闭包');
+    assert.ok(inlineTurn.prompt.includes('juscite inline completion.') || inlineTurn.prompt.includes('juscite inline writing'), '行内补全使用复制 prompt 闭包');
     // 空响应不删原段（即使 mode=edit 且带 editCandidate）
     scenario.current = { inlineReply: '' };
     const inlineEmpty = await docsApi('/inline-completion', inlineBody({
@@ -7245,13 +7245,13 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     const reloaded = await docsApi('/drafting-runs/list');
     assert.equal(reloaded.ok, true, '宿主重挂 docs 插件后起草路由可用（装载/禁用/再启用）');
     const pkg = JSON.parse(readFileSync(join(docsDir, 'package.json'), 'utf8'));
-    for (const entry of ['drafting-runs.js', 'drafting.js', 'inline-completion.js', 'upstream/redline/document-amendment-legal-contract.js', 'upstream/upstream-doc-tools/inline-completion.js', 'upstream/redline/redline/workflows/lean']) {
+    for (const entry of ['drafting-runs.js', 'drafting.js', 'inline-completion.js', 'upstream/redline/document-amendment-legal-contract.js', 'upstream/inline-assist/inline-completion.js', 'upstream/redline/redline/workflows/lean']) {
       assert.ok(pkg.files.includes(entry), 'docs/package.json files 含 ' + entry);
       assert.ok(existsSync(join(docsDir, entry)), '包内文件存在: ' + entry);
     }
     assert.ok(existsSync(join(docsDir, 'upstream/redline/redline/workflows/lean/fixtures/start.json')), 'lean 原 fixtures 在档');
     assert.ok(existsSync(join(docsDir, 'upstream/redline/redline/workflows/lean/LICENSE.txt')), 'redline GPL-3.0 LICENSE.txt 在档');
-    assert.ok(existsSync(join(docsDir, 'upstream/upstream-doc-tools/LICENSE.txt')), 'upstream-doc-tools PolyForm-NC LICENSE.txt 在档');
+    assert.ok(existsSync(join(docsDir, 'upstream/inline-assist/LICENSE.txt')), 'inline-assist PolyForm-NC LICENSE.txt 在档');
     assert.ok(readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8').includes('## P02-W04'), 'PROVENANCE.md 含 P02-W04 节');
     const skillRef = readFileSync(join(repo, 'packaging/assets-src/skills/contract-domain-general/references/case-ref-drafting.md'), 'utf8');
     assert.ok(skillRef.includes('三观') && skillRef.includes('case-ref') && skillRef.includes('PolyForm-Noncommercial'), 'case-ref-drafting 方法资产保来源与许可边界');

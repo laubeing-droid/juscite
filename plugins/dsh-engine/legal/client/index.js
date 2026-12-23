@@ -607,7 +607,7 @@ var Sr = {
   expired: "\u5DF2\u5931\u6548",
   unknown: "\u5B98\u65B9\u672A\u6807\u6CE8"
 };
-var ev = "channel.legal-reader.font-size";
+var ev = "juscite.legal-reader.font-size";
 var tv = [16, 18, 20, 22, 24];
 function dk() {
   try {

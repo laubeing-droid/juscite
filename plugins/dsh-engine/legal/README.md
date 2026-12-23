@@ -126,7 +126,7 @@ subscriptionUiModel）与 `src/panels/` 全部渲染面（client 半）+ `test/`
   原真实三路检索的这些能力不宣称具备，回执按实际能力出具。
 
 **新鲜度路由（A0724）**：`requiresWebSearch`/`buildWebSearchQuery` 取
-upstream-doc-tools 原纯函数（`upstream/upstream-doc-tools/`，PolyForm-NC，见该目录 SOURCE.md
+upstream-research 原纯函数（`upstream/research-ref/`，PolyForm-NC，见该目录 SOURCE.md
 与 PROVENANCE.md），**只在用户启动的法律咨询中决定公开网络路**（legal_consult）——普通 Pi 聊天不因该 helper 存在宣称全局强制联网；
 显式不联网 / 专用源优先按原函数 optsOut/dedicatedSource 分支语义；原模块
 「配置商业源即免法律核验」分支不采用（not_adopted，原件保留备读）。

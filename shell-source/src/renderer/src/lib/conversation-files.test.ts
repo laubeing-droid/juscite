@@ -131,7 +131,7 @@ describe('deriveConversationFiles', () => {
   it('dedups the same produced file referenced with different path spellings, keeping the latest', () => {
     const blocks: ChatBlock[] = [
       { kind: 'tool', id: 't1', summary: '生成', status: 'success', toolKind: 'file_change', filePath: '/workspace/行政法选题建议.docx' },
-      { kind: 'assistant', id: 'a1', text: '已生成：`/Users/legacy-e/Desktop/行政法选题建议.docx`' }
+      { kind: 'assistant', id: 'a1', text: '已生成：`/Users/demo/Desktop/行政法选题建议.docx`' }
     ]
 
     const files = deriveConversationFiles(blocks)

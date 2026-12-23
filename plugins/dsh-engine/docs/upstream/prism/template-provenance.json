@@ -4,7 +4,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/01_Rent_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/01_Rent_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -13,7 +13,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/02_Residential_Lease_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/02_Residential_Lease_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -22,7 +22,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/03_Commercial_Lease_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/03_Commercial_Lease_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -31,7 +31,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/04_Lease_Extension_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/04_Lease_Extension_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -40,7 +40,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/05_Lease_Renewal_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/05_Lease_Renewal_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -49,7 +49,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/06_Lease_Termination_Notice_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/06_Lease_Termination_Notice_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -58,7 +58,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/07_Sale_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/07_Sale_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -67,7 +67,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/08_Agreement_to_Sell_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/08_Agreement_to_Sell_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -76,7 +76,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/09_Sale_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/09_Sale_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -85,7 +85,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/10_Gift_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/10_Gift_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -94,7 +94,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/11_Release_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/11_Release_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -103,7 +103,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/12_Relinquishment_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/12_Relinquishment_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -112,7 +112,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/13_Partition_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/13_Partition_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -121,7 +121,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/14_Family_Settlement_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/14_Family_Settlement_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -130,7 +130,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/15_Mortgage_Deed_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/15_Mortgage_Deed_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -139,7 +139,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/16_Simple_Mortgage_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/16_Simple_Mortgage_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -148,7 +148,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/17_Equitable_Mortgage_Declaration_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/17_Equitable_Mortgage_Declaration_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -157,7 +157,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/18_Power_of_Attorney_for_Property_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/18_Power_of_Attorney_for_Property_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -166,7 +166,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/19_Special_POA_for_Sale_of_Property_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/19_Special_POA_for_Sale_of_Property_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -175,7 +175,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/20_General_POA_for_Property_Management_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/20_General_POA_for_Property_Management_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -184,7 +184,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/21_Board_Meeting_Notice_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/21_Board_Meeting_Notice_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -193,7 +193,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/22_Board_Resolution_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/22_Board_Resolution_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -202,7 +202,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/23_Ordinary_Resolution_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/23_Ordinary_Resolution_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -211,7 +211,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/24_Special_Resolution_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/24_Special_Resolution_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -220,7 +220,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/25_Shareholder_Resolution_Sheet_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/25_Shareholder_Resolution_Sheet_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -229,7 +229,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Drag_Along_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Drag_Along_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -238,7 +238,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/ESOP_Exercise_Notice_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/ESOP_Exercise_Notice_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -247,7 +247,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/ESOP_Grant_Letter_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/ESOP_Grant_Letter_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -256,7 +256,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/ESOP_Policy_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/ESOP_Policy_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -265,7 +265,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Equity_Split_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Equity_Split_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -274,7 +274,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Founder_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Founder_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -283,7 +283,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Founders_IP_Assignment_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Founders_IP_Assignment_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -292,7 +292,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Investor_Rights_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Investor_Rights_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -301,7 +301,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Breach_of_Contract_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Breach_of_Contract_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -310,7 +310,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Cheque_Bounce_Sec138_NI_Act_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Cheque_Bounce_Sec138_NI_Act_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -319,7 +319,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Copyright_Infringement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Copyright_Infringement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -328,7 +328,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Defamation_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Defamation_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -337,7 +337,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Non_Payment_of_Rent_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Non_Payment_of_Rent_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -346,7 +346,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Payment_Recovery_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Payment_Recovery_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -355,7 +355,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Recovery_of_Loan_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Recovery_of_Loan_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -364,7 +364,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Termination_of_Services_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Termination_of_Services_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -373,7 +373,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_Trademark_Infringement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_Trademark_Infringement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -382,7 +382,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_for_Refund_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_for_Refund_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -391,7 +391,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_to_Employee_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_to_Employee_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -400,7 +400,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Legal_Notice_to_Employer_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Legal_Notice_to_Employer_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -409,7 +409,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Notice_Invoking_Arbitration_Sec21_AC_Act_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Notice_Invoking_Arbitration_Sec21_AC_Act_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -418,7 +418,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Notice_for_Termination_of_Contract_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Notice_for_Termination_of_Contract_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -427,7 +427,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Public_Notice_Format_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Public_Notice_Format_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -436,7 +436,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/ROFO_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/ROFO_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -445,7 +445,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/ROFR_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/ROFR_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -454,7 +454,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Share_Subscription_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Share_Subscription_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -463,7 +463,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Sweat_Equity_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Sweat_Equity_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -472,7 +472,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Tag_Along_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Tag_Along_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",
@@ -481,7 +481,7 @@
     {
       "path": "backend/data/seed-packs/docx/v1/futurixai-legal/Technology_Assignment_Agreement_Template.docx",
       "source": "https://github.com/FuturixAI-and-Quantum-Works/legalCloneBE/blob/e7be6ac7480a5611e2f204382d20014cb8327861/backend/Templates/Technology_Assignment_Agreement_Template.docx",
-      "author": "FuturixAI-and-Quantum-Works",
+      "author": "Juscite Contributors",
       "license": "AGPL-3.0-only",
       "redistributionGrant": "docs/template-license.md",
       "attribution": "FuturixAI-and-Quantum-Works. Licensed under AGPL-3.0-only; retain the license and provenance notices.",

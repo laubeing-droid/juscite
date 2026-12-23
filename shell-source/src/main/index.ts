@@ -41,7 +41,7 @@ import { SecretStore } from './secure-store.js';
 import { SettingsStore, type CloseBehavior } from './settings.js';
 import { copyNotificationIcon, PACKAGED_APP_ID, registerAumid, resolveAumidAppId } from './aumid.js';
 import { RuntimeError, RuntimeSupervisor } from './runtime-client.js';
-import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/upstream-doc-tools/process-gone-policy.js';
+import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/process-gone-policy.js';
 import { assertRuntimeOutbound, installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
 import { McpConfigurationOwner } from './mcp-configuration.js';
@@ -1088,10 +1088,10 @@ function resolveScreenCaptureManager(): ScreenCaptureManagerLike {
 }
 
 /**
- * P11-W52 A0719：webview 护栏（upstream-doc-tools 原分支同构，只取护栏不改全局 allow）：
+ * P11-W52 A0719：webview 护栏（上游参考分支同构，只取护栏不改全局 allow）：
  * attach 时剥 Node/preload 并锁 webPreferences；导航/弹窗经现 shared URL 核
  * （isAllowedDevPreviewUrl：本机/私网放行，公网/越界拒）；非 webview 窗口的
- * window-open 保持各窗现有 deny（不搬 upstream-doc-tools 的非 webview allow 分支）。
+ * window-open 保持各窗现有 deny（不搬上游参考的非 webview allow 分支）。
  */
 function installWebviewGuards(): void {
   app.on('web-contents-created', (_event, contents) => {

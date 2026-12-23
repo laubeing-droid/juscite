@@ -2,7 +2,7 @@
  * 规范档规则单源（Story fmt-1-1；AD-1 规则单源；FR-1 ~ FR-4）
  *
  * 六档中文法律文书规范档：litigation / report / contract / evidence / academic / govdoc。
- * 数值 1:1 直译 `format-profiles.md` FR-2 与 upstream-doc-tools 审计常量
+ * 数值 1:1 直译 `format-profiles.md` FR-2 与 upstream 审计常量
  * （`audit_docx_format.py` PROFILE_RULES / 字体白名单 / 容差），不自创数值。
  *
  * 单位约定（与来源文档原生单位一致，不预换算、不发明第二套单位）：
@@ -406,7 +406,7 @@ export const PROFILE_RULES = {
         id: 'govdoc',
         displayName: '党政机关公文档（GB/T 9704）',
         description: '仅适用公文，不与法律文书混用',
-        auditProfile: 'govdoc', // upstream-doc-tools 审计无此档【校准：1.2 校准期扩展审计】
+        auditProfile: 'govdoc', // upstream 审计无此档【校准：1.2 校准期扩展审计】
         paper: { ...A4_PORTRAIT },
         // 版心为上 3.7 / 下 3.5 / 左 2.8 / 右 2.6 cm【编 2c】【核 §2.1】
         margins: { topCm: 3.7, bottomCm: 3.5, leftCm: 2.8, rightCm: 2.6 },
@@ -466,7 +466,7 @@ export const PROFILE_RULES = {
     }
 };
 /**
- * 档位 → upstream-doc-tools 审计 profile 映射（单源派生自各档 auditProfile）。
+ * 档位 → upstream 审计 profile 映射（单源派生自各档 auditProfile）。
  * report 对应审计 'professional'；govdoc 审计无此档（1.2 校准期扩展）。
  */
 export const AUDIT_PROFILE_MAP = Object.fromEntries(FORMAT_PROFILE_IDS.map((id) => [id, PROFILE_RULES[id].auditProfile]));

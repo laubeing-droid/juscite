@@ -4,7 +4,7 @@
  * 固定顺序：①安全校验 → ②docDefaults 重写 → ③全样式归一 → ④全部件段落/run 归一
  * → ⑤伪格式清理（docxPseudoClean）→ ⑥序列化回写。
  *
- * 语义来源：upstream-doc-tools/tools/docx_format_fix/Program.cs（NormalizeStyles /
+ * 语义来源：upstream/tools/docx_format_fix/Program.cs（NormalizeStyles /
  * NormalizeTextContainer / SetSongtiSmallFour / SetOnePointFiveSpacing 1:1），
  * 数值一律读 PROFILE_RULES[profileId]（AD-1 单源，禁止内嵌平行数值）。
  * 跳过即报告（AD-5 ⑦）：修订段 / 复杂域段整段不动，嵌入对象 run 不写 rPr。
