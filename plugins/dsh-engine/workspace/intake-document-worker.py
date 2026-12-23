@@ -452,7 +452,13 @@ def main():
             return {'ok': False, 'code': 'material_watermark_invalid', 'message': '无法读取 PDF 或区域模板'}
     if mode in ("validate_review_answer", "parse_answerability", "validate_grounding", "build_collaboration"):
         try:
-            sys.path.insert(0, str(Path(__file__).resolve().parent / "upstream"))
+            import types
+            rev_dir = Path(__file__).resolve().parent / "upstream" / "review-collab-ref"
+            if "review_graph" not in sys.modules:
+                pkg = types.ModuleType("review_graph")
+                pkg.__path__ = [str(rev_dir)]
+                pkg.__package__ = "review_graph"
+                sys.modules["review_graph"] = pkg
             from review_graph.review_contract import validate_review_answer
             from review_graph.answerability import parse_decision
             from review_graph.review_collaboration import (
@@ -493,8 +499,14 @@ def main():
         except (ValueError, OSError, csv.Error):
             return {'ok': False, 'code': 'electronic_csv_invalid', 'message': 'CSV 无法读取或编码错误'}
     if request.get('mode') == 'law-review':
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from upstream.review_graph.review_agents import LawReviewCoordinator
+        import types
+        rev_dir = Path(__file__).resolve().parent / "upstream" / "review-collab-ref"
+        if "review_graph" not in sys.modules:
+            pkg = types.ModuleType("review_graph")
+            pkg.__path__ = [str(rev_dir)]
+            pkg.__package__ = "review_graph"
+            sys.modules["review_graph"] = pkg
+        from review_graph.review_agents import LawReviewCoordinator
         try:
             return {'ok': True, 'output': LawReviewCoordinator(request.get('caseType')).run(request)}
         except Exception as exc:

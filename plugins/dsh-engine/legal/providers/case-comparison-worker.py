@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 WORKER_ROOT = Path(__file__).resolve().parent
-UPSTREAM_ROOT = WORKER_ROOT.parent / "upstream" / "case_compare"
+UPSTREAM_ROOT = WORKER_ROOT.parent / "upstream" / "case-comparison-engine"
 
 try:
     sys.path.insert(0, str(UPSTREAM_ROOT))

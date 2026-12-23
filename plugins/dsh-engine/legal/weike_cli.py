@@ -22,7 +22,7 @@ import logging
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upstream", "legal_rules"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "upstream", "legal-rules-cn"))
 
 logging.basicConfig(level=logging.ERROR, stream=sys.stderr, format="%(levelname)s %(name)s %(message)s")
 

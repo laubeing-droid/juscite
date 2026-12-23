@@ -200,7 +200,7 @@ section('P11-W04', '同案原件复制、比较、提案及逐项 ZIP', async ()
   }
 })
 
-section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一运行器',async()=>{
+section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一运行器',async()=>{
   const {default:assert}=await import('node:assert/strict')
   const {createRequire}=await import('node:module')
   const {Socket}=await import('node:net')
@@ -530,7 +530,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
       actor='another'
       assert.equal((await rig.request('/viz-run/status?threadId='+threadId+'&runId='+id)).status,403)
       actor='owner'
-      console.log('L53 authenticated viz outputs',names)
+      console.log('L53 authenticated NLV outputs',names)
     }
 
     const fixtures=join(rig.root,'fixtures'),skillDir=join(fixtures,selected),scripts=join(skillDir,'scripts')
@@ -614,7 +614,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一�
       }
       await until(()=>!alive(pid),4000)
     }
-    console.log('L53 viz task scope, argv, failed artifacts, scan limits, process tree and release passed')
+    console.log('L53 NLV task scope, argv, failed artifacts, scan limits, process tree and release passed')
 
 
   }finally{
@@ -2063,7 +2063,7 @@ section('P11-W05','案卷文件整理与安全边界：两段式整理／文件�
     const p=url.pathname
     const send=(status,body,headers={})=>{res.writeHead(status,{'content-type':'application/json',...headers});res.end(typeof body==='string'?body:JSON.stringify(body));return true}
     if(p.startsWith('/api/workspace/')||p.startsWith('/api/files/')||p.startsWith('/download/')||p.startsWith('/put/')){
-      const token=request.headers.token||'',ws=request.headers['x-workspace-sync-workspace']||'',authorization=request.headers.authorization||''
+      const token=request.headers.token||'',ws=request.headers['x-workspacesync-workspace']||'',authorization=request.headers.authorization||''
       if(p==='/api/workspace/changes'&&request.method==='POST'){
         const body=JSON.parse((await collect(request)).toString()||'{}');changesCalls++
         syncLog.push({kind:'changes',token,ws,authorization,bodyKeys:Object.keys(body)})
@@ -4491,7 +4491,7 @@ console.log('W56 phase: weather start')
     assert.ok(weatherText.includes('web-content-fetcher') && weatherText.includes('web-access'), '工具调用名换现真实网络工具')
     assert.ok(weatherText.includes('不取精确定位') && weatherText.includes('不作为停庭、交通或法定期限的认定事实'), '两行约束在位（地点/按需/不当作事实）')
     assert.ok(weatherText.includes('wttr.in') && weatherText.includes('open-meteo'), '原 wttr.in / Open-Meteo 两源方法保留（复制原件）')
-    assert.equal(existsSync(join(rig.repo, 'packaging/assets-src/skills/optional/weather/SOURCE.md')), true, 'SOURCE.md 来源登记在位（cn-doc NONE 许可）')
+    assert.equal(existsSync(join(rig.repo, 'packaging/assets-src/skills/optional/weather/SOURCE.md')), true, 'SOURCE.md 来源登记在位（LexLex NONE 许可）')
     assert.ok(readFileSync(join(rig.repo, 'packaging/hashes/assets.sha256'), 'utf8').includes('skills/optional/weather/SKILL.md'), '资产哈希基线已刷新（含两件新件）')
 console.log('W56 phase: reopen start')
     // 真实宿主链：全部插件卸载（禁用）→ 重新挂载（再启用）→ 寄收与朗读面仍可用
@@ -4717,7 +4717,7 @@ section('P11-W07', '导出下载任务族：任务化保存／同名发布围栏
   }
 })
 
-section('P11-W54', '律所 OA 集成（element-templates JTN 闭包）：立案草稿／字段同步与 GUID 查询／盖章归档／半自动利冲预检', async () => {
+section('P11-W54', '律所 OA 集成（法穿 JTN 闭包）：立案草稿／字段同步与 GUID 查询／盖章归档／半自动利冲预检', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
   const { createServer } = await import('node:http')
@@ -4793,7 +4793,7 @@ section('P11-W54', '律所 OA 集成（element-templates JTN 闭包）：立案�
     const cliPath = join(repo, 'packaging/assets-src/skills/law-firm-oa/scripts/oa_cli.py')
     assert.ok(existsSync(cliPath), 'oa_cli.py 应存在')
     assert.ok(existsSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/LICENSE.txt')), 'LICENSE.txt 应保留')
-    assert.ok(readFileSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/LICENSE.txt'), 'utf8').includes('附加限制条款'), 'LICENSE.txt 须原样保留element-templates附加限制条款')
+    assert.ok(readFileSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/LICENSE.txt'), 'utf8').includes('附加限制条款'), 'LICENSE.txt 须原样保留法穿附加限制条款')
     assert.ok(existsSync(join(repo, 'packaging/assets-src/skills/law-firm-oa/scripts/jtn/adapter.py')), 'jtn 闭包应已复制')
 
     const runCli = (inputObj, extraEnv = {}) => new Promise((resolveRun) => {

@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const GROUP_KEY_NAME = 'workspace.devicesync.groupkey'
-const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'tabular_ref-device-sync', 'worker.mjs')
+const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), 'upstream', 'device-sync', 'worker.mjs')
 
 const sha256 = (s) => createHash('sha256').update(String(s ?? ''), 'utf8').digest('hex')
 const makePairingCode = () => {
