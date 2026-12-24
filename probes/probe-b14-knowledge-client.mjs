@@ -191,8 +191,9 @@ let rt = null;
       row ? `plugin=${row.plugin} platform=${row.platform} codeLen=${row.code?.length ?? 0}` : JSON.stringify(res.json).slice(0, 200));
     check('R4-wire', 'bundle wire 形状 = load({id, factory}) + sidebar.pages keyed 登记 + G2 API 基座',
       typeof row?.code === 'string'
-      && row.code.includes("id: 'juscite-knowledge-client'")
-      && row.code.includes("'sidebar.pages'")
+      // 打包器换过：模块 id 与登记族名现在以双引号输出（build-dsh-client.mjs），单双引号都认
+      && /id:\s*["']juscite-knowledge-client["']/.test(row.code)
+      && /["']sidebar\.pages["']/.test(row.code)
       && row.code.includes('/api/juscite-knowledge'),
       typeof row?.code === 'string' ? 'ok' : 'no code');
 
