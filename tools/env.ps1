@@ -31,6 +31,10 @@ $env:GIT_OPTIONAL_LOCKS = '0'
 $env:UV_THREADPOOL_SIZE = '8'
 if (-not $env:JUSCITE_PROBE_DATA_ROOT) { $env:JUSCITE_PROBE_DATA_ROOT = Join-Path $env:TEMP 'juscite-tests' }
 if (-not $env:JUSCITE_PROBE_STAGE_ROOT) { $env:JUSCITE_PROBE_STAGE_ROOT = Join-Path $env:TEMP 'juscite-stage' }
+# Node 的 os.tmpdir() 只读路径、不建目录；目录不存在时 mkdtemp 直接 ENOENT
+foreach ($d in @($env:JUSCITE_PROBE_DATA_ROOT, $env:JUSCITE_PROBE_STAGE_ROOT)) {
+  if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+}
 $env:TEMP = $env:JUSCITE_PROBE_DATA_ROOT
 $env:TMP = $env:JUSCITE_PROBE_DATA_ROOT
 $env:JUSCITE_BUILD_REPO = $repoRoot
