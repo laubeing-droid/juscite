@@ -6,7 +6,7 @@ import { section } from './absorb-suite.mjs';
 section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起停与清理', async () => {
   const { default: assert } = await import('node:assert/strict');
   const { spawnSync } = await import('node:child_process');
-  const { existsSync, readFileSync, renameSync } = await import('node:fs');
+  const { existsSync, readFileSync, renameSync, writeFileSync, rmSync } = await import('node:fs');
   const { join, resolve, dirname } = await import('node:path');
   const { fileURLToPath, pathToFileURL } = await import('node:url');
   const { absorbRig } = await import('./absorb-rig.mjs');
@@ -24,11 +24,14 @@ section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起�
     assert.equal(r.status, 0, 'node --check ' + f + ' 失败: ' + (r.stderr || r.stdout));
   }
 
-  // 运行入口：空套件 ABSORB P01 0/0 且 exit 0；组名不存在、包号不存在都 exit 2
+  // 运行入口：空套件 ABSORB T0 0/0 且 exit 0（P01 已有 28 段，空套件另备一个临时文件 T0，用完即删）；组名不存在、包号不存在都 exit 2
   const run = (args) => spawnSync(process.execPath, [join(here, 'absorb-run.mjs'), ...args], { encoding: 'utf8', cwd: repo });
-  const empty = run(['P01']);
+  const emptySuite = join(here, 'absorb-T0.suite.mjs');
+  let empty;
+  try { writeFileSync(emptySuite, '/** PREP-03 自测用的临时空套件：由该段写入并删除。 */\n'); empty = run(['T0']); }
+  finally { rmSync(emptySuite, { force: true }); }
   assert.equal(empty.status, 0, empty.stderr || empty.stdout);
-  assert.match(empty.stdout, /ABSORB P01 0\/0/);
+  assert.match(empty.stdout, /ABSORB T0 0\/0/);
   const noGroup = run(['NOPE']);
   assert.equal(noGroup.status, 2, noGroup.stderr || noGroup.stdout);
   assert.match(noGroup.stderr, /absorb_suite_missing: NOPE/);
