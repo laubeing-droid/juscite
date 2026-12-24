@@ -68,7 +68,6 @@ function resolveChildNode() {
   } catch {
     const candidates = [
       join(process.env.USERPROFILE ?? '', 'AppData', 'Local', 'hermes', 'node', 'node.exe'),
-      '<home>//AppData/Local/hermes/node/node.exe',
     ];
     for (const candidate of candidates) {
       if (candidate && existsSync(candidate)) return candidate;

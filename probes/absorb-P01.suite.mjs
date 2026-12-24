@@ -94,7 +94,7 @@ section('P01-W11', 'LibreOffice 检测下载引导与模板 stage 准入通道',
 
     // 断言④：注册表/PATH/非 C 盘枚举（合成注册表+合成 Q: 盘+真实 PATH 注入，白盒直调枚举函数；
     // 直调返回 (path, source) 元组数组；PATH 注入目录放纯 ASCII 临时目录——worker 的 where
-    // 输出按 UTF-8 解码（doc-heuristics原件同款），非 ASCII 路径会 U+FFFD 化，不属本包修复面）
+    // 输出按 UTF-8 解码（和讼原件同款），非 ASCII 路径会 U+FFFD 化，不属本包修复面）
     const fakePathDir = mkdtempSync(join(tmpdir(), 'w11-path-inject-'));
     writeFileSync(join(fakePathDir, 'soffice.com'), '');
     writeFileSync(join(fakePathDir, 'soffice.exe'), '');
@@ -656,7 +656,7 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     const fixtureRoot = mkdtempSync(join(rig.root, 'w12-'));
     const BS = String.fromCharCode(92);
 
-    /* ① review-anchor 原件闭包（staged harness：与 host stage() 同款 jszip junction 注入） */
+    /* ① emilie 原件闭包（staged harness：与 host stage() 同款 jszip junction 注入） */
     const convertStage = mkdtempSync(join(rig.root, 'w12-convert-'));
     mkdirSync(join(convertStage, 'node_modules'), { recursive: true });
     symlinkSync(join(repo, 'runtime', 'node_modules', 'jszip'), join(convertStage, 'node_modules', 'jszip'), 'junction');
@@ -2970,7 +2970,8 @@ section('P01-W54', 'AI 设置保存不中断回合（监督器租约裁定落地
   }
 
   // ===== verify U0183：10 个原 UNKNOWN 行的 aliases 指向可导航；未实跑项保持 NOT_RUN =====
-  const planRoot = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/分包施工/施工包';
+  const planRoot = process.env.JUSCITE_PLAN_ROOT || '';
+  if (!planRoot) throw new Error('缺少施工包根目录，请设置 JUSCITE_PLAN_ROOT');
   const aliases = ['K0257', 'K0261', 'K0262', 'K0269', 'K0270', 'K0276', 'K0279', 'K0285', 'K0292', 'M021'];
   assert.equal(aliases.length, 10, 'U0183：10 个原 UNKNOWN 行全列');
   const u0183 = JSON.parse(readFileSync(join(planRoot, 'P01-W54', '记录', 'U0183.json'), 'utf8'));
@@ -5430,7 +5431,7 @@ section('P01-W06','本地语音、视频问答、热词建议与图像分路',as
     assert.equal(number,retired)
     await spawned.dispose()
     console.log('V06 timeout partial watchdog cancel and restart passed')
-    const archive=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||'<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/doc-heuristicsASR原闭包/sensevoice-small-int8-2024-07-17.tar.gz'
+    const archive=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||''
     assert.ok(existsSync(archive),'缺少 W06 固定模型测试归档，请设置 JUSCITE_SPEECH_TEST_ARCHIVE')
     const {open}=await import('node:fs/promises')
     const dataDir=join(rig.root,'runtime')
@@ -10300,7 +10301,7 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
         .run('task-expired', 'task', 'acc_synthetic', 'lawyer-self', 'lawyer-self', caseA.id, JSON.stringify({ id: 'task-expired', kind: 'task', expiresAt: Date.now() - 1000, title: '过期草稿', caseId: caseA.id, caseTitle: '合成前缀案件甲' }), 1, Date.now() - 1000, Date.now());
       seedInbound('msg_confirm_expired', '确认');
       const confirmedExpired = await inboxPost('msg_confirm_expired');
-      assert.match(String(confirmedExpired.body.reply), /没有待确认|过期/, '过期草稿确认不落库（channel 同款失效即清、如实告知无待确认）');
+      assert.match(String(confirmedExpired.body.reply), /没有待确认|过期/, '过期草稿确认不落库（LawX 同款失效即清、如实告知无待确认）');
       // 他人/他 chat：不同 sender 的 pending 不被本渠道草稿面读取
       const pendingStore = mountChannelPendingStore({ run: (sql, ...a) => seed.prepare(sql).run(...a), get: (sql, ...a) => seed.prepare(sql).get(...a) }, { now: Date.now });
       seed.prepare("INSERT INTO channel_pending(id,kind,account_id,chat_id,sender,case_id,payload,version,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")

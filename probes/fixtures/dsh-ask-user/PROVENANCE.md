@@ -3,7 +3,7 @@
 - **来源（真插件本体）**：`@deepseek-ai/dsh-tool-ask-user` 官方 DSH 生态工具插件
   （安装版 DSH 发行物中的编译产物 index.js，与官方仓
   `packages/interaction/tool-ask-user` 同源）。
-- **本地原件**：`<local>/1.法律工作区\juscite工作区\dsh-askuser-index.js`
+- **本地原件**：`<local>\dsh-askuser-index.js`
   （批1 深挖期留档，docs/module-contract-20261117.md §0.1 以其为实测活样例）。
 - **逐字节保真**：`index.js` 为原样拷贝（零修改）；
   SHA-256 = `bd67c94dcecde5c8c0211a5f347fd28ae9c650d631a5d7f4d6f285dd13250438`，

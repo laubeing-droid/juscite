@@ -108,8 +108,7 @@ function Step-Mirror {
 
 function Step-Deps {
   Write-Output '=== [deps] node packaging\scripts\cve-deps.mjs --apply (face <- runtime prod 闭包同源，#165 S6) ==='
-  $nodeExe = '<home>/\AppData\Local\hermes\node\node.exe'
-  if (-not (Test-Path -LiteralPath $nodeExe)) { $nodeExe = 'node' }
+  $nodeExe = 'node'
   & $nodeExe (Join-Path $repoRoot 'packaging\scripts\cve-deps.mjs') --apply
   if ($LASTEXITCODE -ne 0) { Write-Fail "cve-deps --apply failed: exit $LASTEXITCODE" }
   Write-Pass 'deps ok (asar-src face = runtime prod 树候选闭包；bs3 13.2.0 prebuilds 口径)'
@@ -291,8 +290,7 @@ function Step-Assets {
   # tree. Writing scope (repair) = packaging\out\app-dir only.
   Write-Output ("=== [assets] gen-assets-manifest.mjs " + $AssetsMode + " (assets-src canonical vs app-dir) ===")
   if (@('verify','repair') -notcontains $AssetsMode.ToLower()) { Write-Fail "unknown -AssetsMode: $AssetsMode (verify|repair)" }
-  $nodeExe = '<home>/\AppData\Local\hermes\node\node.exe'
-  if (-not (Test-Path -LiteralPath $nodeExe)) { $nodeExe = 'node' }
+  $nodeExe = 'node'
   & $nodeExe (Join-Path $repoRoot 'packaging\scripts\gen-assets-manifest.mjs') $AssetsMode.ToLower()
   if ($LASTEXITCODE -ne 0) { Write-Fail "assets $AssetsMode failed: exit $LASTEXITCODE" }
   Write-Pass "assets ok ($AssetsMode; canonical tree vs app-dir full compare)"

@@ -40,7 +40,7 @@
  * DSH_HOME/JUSCITE_* 临时重定向（b7-02/probe-122 同款，防合成写穿用户机
  * ~/.dsh）；法源=合成 lccc 镜像（b3 makeMirror 同款口径，只服务 effectivity
  * 读面，不冒充真镜像）。运行：
- * <home>//AppData/Local/hermes/node/node.exe probes/probe-114-butler-patrol.mjs
+ * node probes/probe-114-butler-patrol.mjs
  * （先 npm run build in runtime/）。
  */
 import { spawn } from 'node:child_process';

@@ -159,7 +159,8 @@ section('P06-W56', '方法资产导入面+schema四步+assets运行面（拆批/
     }
     cpSync(join(assetsDir, 'commercial-agreement-tabular-review'), join(rigTabular, 'commercial-agreement-tabular-review'), { recursive: true });
     // REQUIRED_SYSTEM_WORKFLOWS 五件之 extract-key-terms 本包按排除清单未导入——rig 里从源克隆只读复制（保持原布局可整跑）。
-    cpSync('<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/workflow-schema-workflows/assistant-workflows/extract-key-terms', join(rigAssistant, 'extract-key-terms'), { recursive: true });
+    if (!process.env.JUSCITE_TABULAR_WORKFLOWS_SRC) throw new Error('缺少外部工作流源目录，请设置 JUSCITE_TABULAR_WORKFLOWS_SRC');
+    cpSync(join(process.env.JUSCITE_TABULAR_WORKFLOWS_SRC, 'extract-key-terms'), join(rigAssistant, 'extract-key-terms'), { recursive: true });
     const synthSkill = (name, metadataYaml) => `---\nname: "${name}"\ndescription: "Synthetic layout fixture for the validator four-step checks."\nlicense: "Apache-2.0"\nmetadata:\n${metadataYaml}\n---\n# ${name}\n\n检查合成材料并逐条引用原文。\n`;
     const metaFor = (name, type = 'assistant') => [
       '  version: "1.0.0"',
@@ -9947,7 +9948,7 @@ section('P06-W90', '状态说明、边界声明与现有行为核对（P06 收�
   let opsHttp = null
   const handlesToClose = []
   try {
-    // ── 0) Negative check: no second channel SQLite differential law-library or applyLegalDelta introduced ──
+    // ── 0) Negative check: no second LawX SQLite differential law-library or applyLegalDelta introduced ──
     const repo = process.env.JUSCITE_BUILD_REPO || rig.repo
     const lawLibSrc = readFileSync(join(repo, 'runtime/src/modules/law-library.ts'), 'utf8')
     assert.ok(!lawLibSrc.includes('function applyLegalDelta'), '不搬第二套 SQLite 64KiB 块差分实现')

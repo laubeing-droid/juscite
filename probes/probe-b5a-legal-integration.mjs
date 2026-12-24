@@ -35,7 +35,7 @@ ensureAbiCompatibleNode();
 const { check, finish } = makeChecks();
 
 // lccc 唯一镜像入口（本机实测 2026-11-18 同款；效力 face 真数据真入口）
-const LCCC_ROOT = '<local>/1.法律工作区/legal-cn-core-codices工作区/legal-cn-core-codices';
+const LCCC_ROOT = process.env.JUSCITE_LCCC_ROOT || ''; // 镜像根只经环境变量指定，不设即不可达
 // zcode 旧仓检出（对拍 D 段；缺席=SKIP 具名）
 const ZCODE_ROOT = join(fileURLToPath(new URL('../..', import.meta.url)), '.tmp-dsh-study', 'juscite-zcode');
 

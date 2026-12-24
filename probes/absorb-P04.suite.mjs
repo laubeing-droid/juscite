@@ -3595,7 +3595,7 @@ section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Pro
   const rd = await import('../plugins/dsh-engine/docs/review-delivery.js');
   const repo = dirname(dirname(fileURLToPath(import.meta.url)));
   // 临时资料根：包号+随机后缀目录（不落 worktree；收工即删）
-  const testsRoot = '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const testsRoot = process.env.JUSCITE_PROBE_DATA_ROOT || process.env.TEMP || process.env.TMP;
   const tmpRoot = join(testsRoot, 'P04-W12-suite-' + Math.random().toString(36).slice(2, 8));
   mkdirSync(tmpRoot, { recursive: true });
   process.env.JUSCITE_PROBE_DATA_ROOT = join(tmpRoot, 'probe-out');
@@ -3911,7 +3911,7 @@ section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Pro
   }
 })
 
-section('P04-W06', 'element-templates事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与受控推理快照复核台', async () => {
+section('P04-W06', '法穿事实/争点/法律分析工作单元、复核-发布链、请求权过滤闸与受控推理快照复核台', async () => {
   const {absorbRig}=await import('./absorb-rig.mjs')
   const {default:assert}=await import('node:assert/strict')
   const {join,dirname}=await import('node:path')
@@ -5566,13 +5566,13 @@ section('P04-W13', '专项领域审查方法资产与案型技能映射（解雇
 
     // ── 3) Check all 19 md asset landings exist, non-empty, and carry source headers ──
     const mdChecks = [
-      // 5 diligence (Apache-2.0) references
+      // 5 claude-for-legal (Apache-2.0) references
       ['contract-domain-labor/references/termination-review.md', /legal-work-methods.*Apache-2\.0/s],
       ['contract-domain-labor/references/handbook-updates.md', /legal-work-methods.*Apache-2\.0/s],
       ['compliance_review/references/launch-review.md', /legal-work-methods.*Apache-2\.0/s],
       ['compliance_review/references/eight-category-framework.md', /seven-category-framework\.md.*eight-category-framework\.md/s],
       ['compliance_review/references/marketing-claims-review.md', /legal-work-methods.*Apache-2\.0/s],
-      // 10 doc-worker references/doc-worker/*.md
+      // 10 πLex references/pilex/*.md
       ['legal-case-analysis/references/doc-practice/case-context-overview.md', /juscite-doc-practice-261205-v1\.3\.7/],
       ['legal-case-analysis/references/doc-practice/case-summary.md', /juscite-doc-practice-261205-v1\.3\.7/],
       ['document_drafting/references/doc-practice/complaint-draft.md', /juscite-doc-practice-261205-v1\.3\.7/],

@@ -39,7 +39,7 @@
  * 口径：进程内（真实 dist DshPluginHost/ModuleHost/Store/EventBus/ApprovalGate，
  * 零端口零配额）；测试一律合成材料；DSH_HOME/JUSCITE_* 八键全部重定向临时目录
  * （先设 env 后挂载；真实 ~/.dsh 零接触）。运行：
- * <home>//AppData/Local/hermes/node/node.exe probes/probe-116-docs-learn.mjs
+ * node probes/probe-116-docs-learn.mjs
  * （全绿 exit 0；破线 exit 1）。
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

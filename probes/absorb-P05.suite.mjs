@@ -1059,7 +1059,8 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
   const { DatabaseSync } = await import('node:sqlite');
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const mod = (p) => pathToFileURL(join(repo, p)).href;
-  const BGE_DIR = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件';
+  const BGE_DIR = process.env.JUSCITE_BGE_M3_FIXTURE_DIR || '';
+  if (!BGE_DIR) throw new Error('缺少 BGE-M3 分词夹具目录，请设置 JUSCITE_BGE_M3_FIXTURE_DIR');
 
   const rig = await absorbRig({ plugins: ['knowledge'] });
   try {
@@ -2756,7 +2757,7 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
   const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
   const { reciprocalRankFusion } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/retrieval/fusion.js');
   const { rerankChunks } = await import('../plugins/dsh-engine/knowledge/upstream/knowledge-store-ref/main/knowledge/retrieval/rerankService.js');
-  const modelDir = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件';
+  const modelDir = process.env.JUSCITE_BGE_M3_FIXTURE_DIR || '';
   let probeCaseId, watchOwner;
   let nativeHttp;
   const rig = await absorbRig({ plugins: ['cases', 'knowledge'], domain: 'knowledge',
@@ -8126,7 +8127,7 @@ section('P05-W17', '检索交付链：法条四步交付、类案检索编排、
     if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(String(url))) throw new Error('probe blocks external network')
     return nativeFetch(url, options)
   }
-  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64'
+  const tempRoot = process.env.TEMP || process.env.TMP
   const temps = []
   const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W17-' + tag + '-')); temps.push(dir); return dir }
   const research = await import('../plugins/dsh-engine/workspace/research.js')
@@ -8972,7 +8973,7 @@ section('P05-W59', '材料域收口：法院文书爬取入库与视频材料回
   const { createRequire } = await import('node:module');
   const { runInNewContext } = await import('node:vm');
   const repo = resolve(rig.repo);
-  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const tempRoot = process.env.TEMP || process.env.TMP;
   const temps = [];
   const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W59-' + tag + '-')); temps.push(dir); return dir; };
   const evidence = [];
@@ -9284,7 +9285,7 @@ section('P05-W80', '本地配方步骤执行器：DynamicWorkflow 七类步骤�
   const { fileURLToPath } = await import('node:url');
   const { createHash } = await import('node:crypto');
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const tempRoot = process.env.TEMP || process.env.TMP || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const tempRoot = process.env.TEMP || process.env.TMP;
   const temps = [];
   const makeTemp = (tag) => { const dir = mkdtempSync(join(tempRoot, 'P05-W80-' + tag + '-')); temps.push(dir); return dir; };
   const evidence = [];

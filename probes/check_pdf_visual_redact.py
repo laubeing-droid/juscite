@@ -50,7 +50,6 @@ def ensure_env() -> None:
     candidates += [
         REPO / "packaging/assets-src/watermark/py311-site",
         REPO / "packaging/out/app-dir/resources/watermark/py311-site",
-        Path(r"<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/混合水印现成方案/py311-site"),
     ]
     for candidate in candidates:
         if candidate.is_dir() and str(candidate) not in sys.path:

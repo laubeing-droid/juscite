@@ -6,7 +6,7 @@
  * 不导 opencode 版 legal.db、不复制数据面）。
  *
  * 本机公开入口（探针直接打真镜像）：
- *   <local>/1.法律工作区/legal-cn-core-codices工作区/legal-cn-core-codices/
+ *   <JUSCITE_LCCC_ROOT>/
  *
  * 断言：
  *   1. build          HEAD 临时 tsc 构建；
@@ -39,7 +39,7 @@ ensureAbiCompatibleNode();
 const { check, finish } = makeChecks();
 
 // lccc 唯一镜像入口（本机实测 2026-11-18；探针=真数据真入口）
-const LCCC_ROOT = '<local>/1.法律工作区/legal-cn-core-codices工作区/legal-cn-core-codices';
+const LCCC_ROOT = process.env.JUSCITE_LCCC_ROOT || ''; // 镜像根只经环境变量指定，不设即不可达
 const LCCC_SHA_ENTRIES = 40872; // SHA256SUMS 条目数（本机实测）
 
 const BASELINE_SHA256 = 'edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173' // T08 review 桩退役重锚（core 68→65，2026-11-24 #103）;

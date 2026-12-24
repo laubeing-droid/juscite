@@ -25,7 +25,7 @@
  *
  * 口径：Phase 实跑=dev dist serve-entry（hermes node26.13.1）；数据卫生=
  * DSH_HOME/JUSCITE_* 八键临时重定向（b7-02/b7-05 先例；防合成写穿用户机 ~/.dsh）。
- * 运行：<home>//AppData/Local/hermes/node/node.exe probes/probe-122-data-provider.mjs
+ * 运行：node probes/probe-122-data-provider.mjs
  * （先 npm run build in runtime/）。
  */
 import { spawn } from 'node:child_process';

@@ -40,7 +40,7 @@
  * 口径：进程内（真实 dist DshPluginHost/ModuleHost/Store/EventBus/ApprovalGate，
  * 零端口零配额）；测试一律合成材料（图数据为合成购销合同/当事人/流程，非真
  * 案数据）；DSH_HOME/JUSCITE_* 九键全部重定向临时目录（真实 ~/.dsh 零接触）。
- * 运行：<home>//AppData/Local/hermes/node/node.exe probes/probe-115-viz-export.mjs
+ * 运行：node probes/probe-115-viz-export.mjs
  * （全绿 exit 0；破线 exit 1）。
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -203,7 +203,7 @@ console.log('[p115] M 挂载段');
   const vizTools = host.moduleHost().toolsOf(VIZ_MODULE).map((t) => t.name);
   console.log('POOL_OWNER_COUNTS=' + JSON.stringify({ tools: Object.fromEntries(report.started.map(row => [row.module, host.moduleHost().toolsOf(row.module).length])), routes: host.connectionFetchRoutesList().reduce((counts, route) => { const key = route.path.split('/')[2]; counts[key] = (counts[key] || 0) + 1; return counts }, {}) }));
   const allVizTools=['render_timeline','render_relation_graph','render_flowchart','get_case_visualization','propose_case_visual_update','viz_run','viz_status','viz_check']
-  check('M3/viz八工具', '原三工具、案件图与 viz 工具逐名匹配',
+  check('M3/viz八工具', '原三工具、案件图与 NLV 工具逐名匹配',
     JSON.stringify(vizTools.sort())===JSON.stringify(allVizTools.sort()),vizTools.join(','))
   check('M4/出线面', 'viz 八工具与 14 包全池 363 个注册工具（362 唯一名 + workspace/docs 双端登记 evidence_list）',
     allVizTools.every(n=>externalNames.filter(x=>x===n).length===1) && externalPolicies.some(([k,p])=>k==='viz_check'&&p==='auto') && externalNames.filter(x=>x==='evidence_get_page_index').length===1 &&

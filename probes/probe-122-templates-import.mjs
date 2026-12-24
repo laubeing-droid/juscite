@@ -27,7 +27,7 @@
  * 口径：实跑段=dev dist serve-entry（hermes node26.13.1）+ 壳正式导入逻辑直驱
  * （Electron IPC 外壳由 shell-tsc 门禁+本探针 W 段静态对表覆盖）；数据卫生=
  * DSH_HOME/JUSCITE_* 八键临时重定向。运行：
- * <home>//AppData/Local/hermes/node/node.exe probes/probe-122-templates-import.mjs
+ * node probes/probe-122-templates-import.mjs
  * （先 npm run build in runtime/ 与 shell-source tsc -p tsconfig.node.json）。
  */
 import { spawn } from 'node:child_process';

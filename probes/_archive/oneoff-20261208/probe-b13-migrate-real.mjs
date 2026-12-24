@@ -34,7 +34,7 @@
  * 不入 Git（回执仅记文件名与字节数）。进程卫生：KS 短驻（起-迁-停）；生产库
  * SQLite WAL 多进程既有口径（.ks-ready 历史面同款）。
  *
- * 运行：<home>//AppData/Local/hermes/node/node.exe
+ * 运行：node
  *   probes/probe-b13-migrate-real.mjs
  * 环境缝：JUSCITE_B5_ORPHAN_DIR（语料替身）/ JUSCITE_B5_KS_DATA_DIR（KS 数据
  * 目录替身——他机复现用；缺省=生产落点，语义即真迁移）。
@@ -51,7 +51,7 @@ ensureAbiCompatibleNode();
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const KNOWLEDGE_PKG = join(REPO, 'plugins', 'dsh-engine', 'knowledge');
 const ORPHAN_DIR = process.env.JUSCITE_B5_ORPHAN_DIR?.trim()
-  || String.raw`<home>/\AppData\Roaming\Juscite\v0.3\runtime\knowledge`;
+  || join(homedir(), 'AppData', 'Roaming', 'Juscite', 'v0.3', 'runtime', 'knowledge');
 const KS_DATA_DIR = process.env.JUSCITE_B5_KS_DATA_DIR?.trim()
   || join(homedir(), '.dsh', 'data', 'dsh-plugins', 'knowledge', 'data');
 /** 旧语料自证关键词锚（index.json keywords 具名锚——验收②的检索词）。 */

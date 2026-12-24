@@ -87,7 +87,7 @@ const POISON = [
   'api_key=AKIAIOSFODNN7EXAMPLE',
   '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   'Authorization: Bearer sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
-  '文件 C:\\Users\\being\\my docs\\张三诉李四案\\起诉状.docx',
+  '文件 C:\\Users\\zhangsan\\my docs\\张三诉李四案\\起诉状.docx',
   '日志 /home/user/legal/证据目录/合同.txt',
   '当事人王小红 借条载明还款期限。本院经审理查明：原告与被告签订合同'
 ].join(' ');

@@ -994,7 +994,7 @@ def check_browser_unavailable(work: Path, checks: Checks):
 def main():
     if hasattr(time, "sleep"):
         time.sleep = lambda *_args, **_kwargs: None  # 合成夹具不等待真实退避
-    temp_root = Path(os.environ.get("TEMP") or os.environ.get("TMP") or "<home>//Downloads/Programs/juscite-tests-81c84f64")
+    temp_root = Path(os.environ.get("TEMP") or os.environ.get("TMP") or os.path.expanduser("~/juscite-tests"))
     temp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="P05-W59-court-", dir=str(temp_root)))
     previous_tempdir = tempfile.tempdir

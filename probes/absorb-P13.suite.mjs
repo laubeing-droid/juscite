@@ -7964,7 +7964,7 @@ section('P13-W03','命令边界、代码计算、权限与停机竞争',async()=
     mkdirSync(legacy)
     writeFileSync(join(legacy,'run'),[
       "const rl=require('node:readline').createInterface({input:process.stdin})",
-      "rl.once('line',s=>console.error(JSON.stringify({type:'supervisor',protocol:1,identity:{...JSON.parse(s).launch,pid:process.pid,version:3,jobName:'Global\\\\doc-bridge.Buddy.Shell.v2.'+require('node:crypto').randomUUID()}})))"
+      "rl.once('line',s=>console.error(JSON.stringify({type:'supervisor',protocol:1,identity:{...JSON.parse(s).launch,pid:process.pid,version:3,jobName:'Global\\\\XTLaw.Buddy.Shell.v2.'+require('node:crypto').randomUUID()}})))"
     ].join('\n'))
     await assert.rejects(runWindowsSandboxProcess(process.execPath,{privateRoot:legacy,command},AbortSignal.timeout(4000)),/沙箱拒绝运行/)
     const transport={async ready(){throw Error('offline')}}
@@ -10827,7 +10827,8 @@ section('P13-W04','浏览器同页观察、图片与变更、口述生命周期�
       return models.status()
     }
     try{
-      const source=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||'<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/doc-heuristicsASR原闭包/sensevoice-small-int8-2024-07-17.tar.gz'
+      const source=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||''
+      if(!source)throw Error('缺少语音模型测试归档，请设置 JUSCITE_SPEECH_TEST_ARCHIVE')
       const manifest=readSpeechCatalog()
       await assert.rejects(models.model(),/missing/)
       const installed=await install(source)
@@ -11201,7 +11202,7 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     assert.deepEqual(mapWriteTarget('notes/会议.md'), { action: 'notes' }, 'notes 映射笔记动作')
     assert.deepEqual(mapWriteTarget('sources/inbox/来件.pdf'), { action: 'inbox' }, 'sources/inbox 映射显式收件动作')
     assert.deepEqual(mapWriteTarget('inbox/收件.txt'), { action: 'inbox' }, 'inbox 映射显式收件动作')
-    for (const readonlyPath of ['.legal-sidecar/x', 'canvas/x', 'knowledge/x', 'memory/x', 'wiki/x', 'sources/other/x', 'sources', 'random/file']) {
+    for (const readonlyPath of ['.deeplaw/x', 'canvas/x', 'knowledge/x', 'memory/x', 'wiki/x', 'sources/other/x', 'sources', 'random/file']) {
       assert.deepEqual(mapWriteTarget(readonlyPath), { action: 'readonly' }, '只读/未授权根映射 readonly：' + readonlyPath)
     }
     assert.throws(() => mapWriteTarget('../escape'), error => error.code === 'editor_write_target_invalid', '路径穿越拒绝')
@@ -11846,8 +11847,8 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     // 来源与许可登记核对
     const provenance = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8')
     assert.ok(provenance.includes('## P13-W152 '), 'PROVENANCE.md 含 P13-W152 节')
-    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/editor-context/LICENSE.txt')), 'legal-sidecar 许可副本保留')
-    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/editor-context-envelope.v1.schema.json')), 'legal-sidecar 原件 schema 随迁')
+    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/upstream/editor-context/LICENSE.txt')), 'deeplaw 许可副本保留')
+    assert.ok(existsSync(join(repo, 'plugins/dsh-engine/docs/editor-context-envelope.v1.schema.json')), 'deeplaw 原件 schema 随迁')
     console.log('PASS client-bundle-jsdom-render/CSS-effect/slot/host-reopen/provenance')
   } finally {
     await rig.close()
@@ -12296,10 +12297,10 @@ section('P13-W38', '界面小面：审批卡来源/到期/IME 防误提交、会
   assert.ok(provenance.includes('get_deepseek_balance') && provenance.includes('0007_deepseek_balance.sql') && provenance.includes('0009_deepseek_day_start_balance.sql'), 'A0441 来源逐件保留 lib.rs get_deepseek_balance + migrations 0007/0009');
   const upstreamDir = path.join(shellRoot, 'src/main/upstream/billing-ref');
   for (const file of ['mod.rs', 'LICENSE.txt', 'NOTICE', 'SOURCE.md', 'migrations/0007_deepseek_balance.sql', 'migrations/0009_deepseek_day_start_balance.sql']) {
-    assert.ok(fs.existsSync(path.join(upstreamDir, file)), 'case-ref 原件/许可留存 ' + file);
+    assert.ok(fs.existsSync(path.join(upstreamDir, file)), 'CaseBoard 原件/许可留存 ' + file);
   }
   const upstreamSource = fs.readFileSync(path.join(upstreamDir, 'mod.rs'), 'utf8');
-  assert.ok(upstreamSource.includes('fetch_balance_and_persist') && upstreamSource.includes('cached_balance'), 'case-ref mod.rs 原件含原算法');
+  assert.ok(upstreamSource.includes('fetch_balance_and_persist') && upstreamSource.includes('cached_balance'), 'CaseBoard mod.rs 原件含原算法');
   assert.ok(fs.readFileSync(path.join(upstreamDir, 'LICENSE.txt'), 'utf8').includes('MIT License'), 'billing-ref LICENSE.txt 在档');
   console.log('[P13-W38] channels/preload/types/provenance/upstream wiring PASS');
 
@@ -14006,7 +14007,7 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
   const skillDir = join(rig.repo, 'packaging', 'assets-src', 'skills', 'viz-fact-chronology-master');
   try {
     const runDir = join(workspace = join(rig.root, '工作区'), 'viz-runs', runId);
-    // 材料目录在运行目录外（ingest.py 原件 os.walk 跳过工作目录内路径；viz_run 链路下材料入不了库的矛盾见回传卡点）
+    // 材料目录在运行目录外（ingest.py 原件 os.walk 跳过工作目录内路径；nlv_run 链路下材料入不了库的矛盾见回传卡点）
     const materials = join(workspace, '材料');
     mkdirSync(runDir, { recursive: true });
     mkdirSync(materials, { recursive: true });
@@ -15716,7 +15717,7 @@ section('P13-W06', '用量分析视图（任务占用合一）、模型角色分
     // 来源资产保留（AGPL 原件与 LICENSE 原样在位）
     for (const file of ['NativeWebSearch.ts', 'webSearchBackends.ts', 'deepseekNativeSearch.ts', 'piNativeSearch.ts', 'LICENSE.txt', 'SOURCE.md']) {
       const p = 'plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/service/src/web/' + file;
-      assert.ok(existsSync(p), 'doc-bridge 原件/许可/来源登记在位：' + file);
+      assert.ok(existsSync(p), 'XTLaw 原件/许可/来源登记在位：' + file);
     }
     assert.ok(readFileSync('plugins/dsh-engine/workspace/upstream/transport-core/apps/buddy/service/src/web/LICENSE.txt', 'utf8').includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'AGPL-3.0 许可全文保留');
     assert.ok(readFileSync('plugins/dsh-engine/PROVENANCE.md', 'utf8').includes('P13-W06'), 'PROVENANCE 登记 P13-W06');
@@ -21419,7 +21420,7 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     assert.ok(w1.loadCalls.length >= 1 && w1.loadCalls[0].filePath.endsWith(join('renderer-vendored', 'index.html')), '主窗本地页面已加载（页面入口可用）');
 
     // 预期 6：bootstrap AUMID——打包 appId 为真源、图标复制 userData 真实文件、reg 参数正确
-    assert.deepEqual(st.setAppUserModelIdCalls, ['com.laubeing-droid.juscite'], 'bootstrap 以打包 appId 设 AppUserModelId（不引workspace-sync ID）');
+    assert.deepEqual(st.setAppUserModelIdCalls, ['com.laubeing-droid.juscite'], 'bootstrap 以打包 appId 设 AppUserModelId（不引智合 ID）');
     const userDataIcon = join(userData, 'juscite-notification-icon.png');
     assert.ok(existsSync(userDataIcon), '通知图标复制为 userData 真实文件 juscite-notification-icon.png');
     assert.deepEqual(readFileSync(userDataIcon), readFileSync(syntheticIconPath), 'userData 图标与来源图标字节一致（非 asar 内路径）');
@@ -21771,7 +21772,7 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     const ymlProduct = /^productName:\s*(\S+)/m.exec(builderYml)?.[1];
     assert.equal(aumid.PACKAGED_APP_ID, ymlAppId, '打包 appId 真源与 electron-builder.yml 一致');
     assert.equal(aumid.APP_DISPLAY_NAME, ymlProduct, '显示名与打包 productName 一致（Juscite）');
-    assert.notEqual(aumid.PACKAGED_APP_ID, 'com.zhiexa.workspace-sync.agents', '不引workspace-sync ID');
+    assert.notEqual(aumid.PACKAGED_APP_ID, 'com.zhiexa.zhihe.agents', '不引智合 ID');
     const srcIcon = join(tempRoot, 'src-icon.png');
     writeFileSync(srcIcon, Buffer.from([0x89, 0x50, 0x4e, 0x47, 7, 8, 9]));
     const aumidUserData = join(tempRoot, 'aumid-userdata');
@@ -21875,7 +21876,7 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     assert.ok(ipcSrc.includes('ctx.isShellWindow?.(senderWindow)') && ipcSrc.includes('ctx.isShellWindow?.(host)'), '多窗口发送方核验接线在位');
     assert.ok(ipcSrc.includes('BrowserWindow.fromWebContents(event.sender)') && ipcSrc.includes('handler(payload, event)'), 'desktop 命令按发送方窗口与 handler 透传 event 在位');
     const provSrc = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
-    assert.ok(provSrc.includes('## P13-W33 ') && provSrc.includes('aumid.js:15-33') && provSrc.includes('window-close-coordinator.cjs'), 'PROVENANCE.md 登记 P13-W33 来源节（workspace-syncAI/doc-worker/desktop-helpers）');
+    assert.ok(provSrc.includes('## P13-W33 ') && provSrc.includes('aumid.js:15-33') && provSrc.includes('window-close-coordinator.cjs'), 'PROVENANCE.md 登记 P13-W33 来源节（智合AI/πLex/天工）');
     for (const rel of ['aumid.js', 'main.js']) {
       assert.ok(provSrc.includes(rel), 'PROVENANCE 来源文件登记: ' + rel);
     }
@@ -22257,7 +22258,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
       return out;
     };
 
-    // ══ A. 直接跑 studio.py --request 四命令（隔离目录；viz launcher 审计钩子禁端口/联网；断言退出码与产物）══
+    // ══ A. 直接跑 studio.py --request 四命令（隔离目录；nlv launcher 审计钩子禁端口/联网；断言退出码与产物）══
     const skillScripts = join(repoRoot, 'packaging', 'assets-src', 'skills', 'viz-legal-courseware-master', 'scripts');
     process.env.JUSCITE_OFFICE_PYTHON = join(repoRoot, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe');
     assert.ok(existsSync(join(skillScripts, 'studio.py')), 'studio.py 已随包（assets-src/skills/viz-legal-courseware-master）');
@@ -22369,7 +22370,7 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
     assert.deepEqual([...snapTree(skillScripts)], [...skillBefore], '技能目录零写入（无 __pycache__ 等）');
     console.log('[P13-W179] A PASS studio.py --request 四命令：open/save(冲突2)/compose/export(pptx/csv/docx)，退出码 0/2/3/1、整数分、无端口/无越界写入');
 
-    // ══ B. viz 四叶子经真实宿主路由（absorbRig：docs + viz；studio.py 随包解释器 + viz 通道）══
+    // ══ B. viz 四叶子经真实宿主路由（absorbRig：docs + viz；studio.py 随包解释器 + nlv 通道）══
     rig = await absorbRig({ prefix: 'viz179-', plugins: ['docs', 'viz'], domain: 'viz' });
     const req = (path, body) => rig.request(path, body, 'viz');
     const ok = async (path, body) => { const r = await req(path, body); assert.equal(r.status, 200, path + ' → ' + JSON.stringify(r.body).slice(0, 300)); return r.body; };
@@ -25696,7 +25697,7 @@ section('P13-W158', '导出防篡改清单与 Ed25519 签名、下载头 RFC5987
 })
 
 
-section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信任库、能力清单与挑战回放', async () => {
+section('P13-W171', 'deeplaw 法源证据链：release 构建、签名信任库、能力清单与挑战回放', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs');
   const { default: assert } = await import('node:assert/strict');
   const { execFileSync } = await import('node:child_process');
@@ -25772,7 +25773,7 @@ section('P13-W171', 'legal-sidecar 法源证据链：release 构建、签名信�
     assert.equal(toolMap.get('legal_sidecar_capabilities')?.policy, 'auto', 'legal_sidecar_capabilities 须为 auto');
     assert.equal(toolMap.get('legal_sidecar_challenge')?.policy, 'on-request', 'legal_sidecar_challenge 须为 on-request');
 
-    // 准备隔离合成 inbox（宿主工具共用 <root>/runtime/legal/legal-sidecar）
+    // 准备隔离合成 inbox（宿主工具共用 <root>/runtime/legal/deeplaw）
     const dlHome = join(rig.root, 'runtime', 'legal', 'legal_sidecar');
     const inboxV1 = join(dlHome, 'inbox', 'synth-v1');
     mkdirSync(join(inboxV1, 'sources'), { recursive: true });
@@ -27141,12 +27142,12 @@ section('P13-W05', '备份自动化、WebDAV 快照同步、案件文件夹同�
   const xtDir = join(process.cwd(), 'plugins/dsh-engine/workspace/upstream/transport-core')
   assert.match(readFileSync(join(xtDir, 'LICENSE.txt'), 'utf8'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
   for (const f of ['apps/buddy/electron/main/sync/BackupScheduler.ts', 'apps/buddy/shared/sync/backupSchedule.ts', 'apps/buddy/electron/main/sync/SyncHub.ts', 'apps/buddy/platform/sync/WebDavAdapter.ts']) {
-    assert.ok(existsSync(join(xtDir, f)), `missing doc-bridge ${f}`)
+    assert.ok(existsSync(join(xtDir, f)), `missing xtlaw ${f}`)
   }
   const tgDir = join(process.cwd(), 'plugins/dsh-engine/workspace/vendor/desktop-helpers')
   assert.match(readFileSync(join(tgDir, 'SOURCE.md'), 'utf8'), /Juscite internal module reference/)
   for (const f of ['constants.cjs', 'download-checkpoint.cjs', 'download-failure.cjs', 'download-manager.cjs', 'download-relocation.cjs', 'download-resolver.cjs', 'download-stream.cjs', 'download-target.cjs', 'net.cjs', 'state.cjs', 'upload.cjs']) {
-    assert.ok(existsSync(join(tgDir, 'electron/bridge', f)), `missing desktop-helpers ${f}`)
+    assert.ok(existsSync(join(tgDir, 'electron/bridge', f)), `missing tiangong ${f}`)
   }
 
   const box = mkdtempSync(join(tmpdir(), 'p13w05-'))
@@ -28032,7 +28033,7 @@ section('P13-W53', '立案环境一键安装（仅环境检测与修复；不含
   }
 })
 
-section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、workflow-schema/内置工作流资产、模板包预检差异与冻结导出验收', async () => {
+section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、mikegc/内置工作流资产、模板包预检差异与冻结导出验收', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
   const { existsSync, readFileSync, readdirSync } = await import('node:fs')
@@ -28164,26 +28165,26 @@ section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、w
 
     // 3. U0096 / U0266 / K0258：资产清点、列集与许可完整性
     const root = process.cwd()
-    const workflow-schemaDir = join(root, 'packaging/assets-src/skills/enterprise-legal-workflows')
-    const assistantDirs = readdirSync(join(workflow-schemaDir, 'assistant-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'assistant-workflows', n, 'SKILL.md')))
-    const tabularDirs = readdirSync(join(workflow-schemaDir, 'tabular-review-workflows')).filter((n) => existsSync(join(workflow-schemaDir, 'tabular-review-workflows', n, 'SKILL.md')))
-    assert.equal(assistantDirs.length, 7, 'workflow-schema assistant SKILL 须为 7 份')
-    assert.equal(tabularDirs.length, 1, 'workflow-schema tabular SKILL 须为 1 份')
-    assert.equal(existsSync(join(workflow-schemaDir, '.git')), false, '不得携带嵌套 .git 目录')
+    const mikegcDir = join(root, 'packaging/assets-src/skills/enterprise-legal-workflows')
+    const assistantDirs = readdirSync(join(mikegcDir, 'assistant-workflows')).filter((n) => existsSync(join(mikegcDir, 'assistant-workflows', n, 'SKILL.md')))
+    const tabularDirs = readdirSync(join(mikegcDir, 'tabular-review-workflows')).filter((n) => existsSync(join(mikegcDir, 'tabular-review-workflows', n, 'SKILL.md')))
+    assert.equal(assistantDirs.length, 7, 'mikegc assistant SKILL 须为 7 份')
+    assert.equal(tabularDirs.length, 1, 'mikegc tabular SKILL 须为 1 份')
+    assert.equal(existsSync(join(mikegcDir, '.git')), false, '不得携带嵌套 .git 目录')
     for (const f of ['LICENSE', 'NOTICE', 'PROVENANCE.md', 'SOURCE.md']) {
-      assert.equal(existsSync(join(workflow-schemaDir, f)), true, `workflow-schema 缺 ${f}`)
+      assert.equal(existsSync(join(mikegcDir, f)), true, `mikegc 缺 ${f}`)
     }
-    const mgProv = readFileSync(join(workflow-schemaDir, 'PROVENANCE.md'), 'utf8')
+    const mgProv = readFileSync(join(mikegcDir, 'PROVENANCE.md'), 'utf8')
     assert.ok(mgProv.includes('Apache-2.0') && mgProv.includes('mike-workflows'))
 
-    const review-anchorList = JSON.parse(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/review-anchor/builtinWorkflowsData.json'), 'utf8'))
-    assert.equal(review-anchorList.length, 14)
-    assert.equal(review-anchorList.filter((w) => w.type === 'assistant').length, 3)
-    assert.equal(review-anchorList.filter((w) => w.type === 'tabular').length, 11)
-    const cp = review-anchorList.find((w) => w.id === 'builtin-cp-checklist')
+    const emilieList = JSON.parse(readFileSync(join(root, 'plugins/dsh-engine/docs/upstream/review-anchor/builtinWorkflowsData.json'), 'utf8'))
+    assert.equal(emilieList.length, 14)
+    assert.equal(emilieList.filter((w) => w.type === 'assistant').length, 3)
+    assert.equal(emilieList.filter((w) => w.type === 'tabular').length, 11)
+    const cp = emilieList.find((w) => w.id === 'builtin-cp-checklist')
     assert.ok(cp && cp.prompt_md.includes("orientation: 'landscape'") && cp.prompt_md.includes('sections[].table'))
     assert.ok(cp.prompt_md.includes('Index') && cp.prompt_md.includes('Clause Number') && cp.prompt_md.includes('Clause') && cp.prompt_md.includes('Status'))
-    const credit = review-anchorList.find((w) => w.id === 'builtin-credit-summary')
+    const credit = emilieList.find((w) => w.id === 'builtin-credit-summary')
     assert.ok(credit && credit.prompt_md.includes('21. **Dispute Resolution**'))
     const wfRoute = await rig.api('/matrix/builtin-workflows', undefined, 'docs')
     assert.equal(wfRoute.ok, true)
@@ -28214,7 +28215,7 @@ section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、w
     assert.equal(impFail.body.ok, false)
     assert.equal((await rig.api('/state', undefined, 'docs')).stats.templates, tplCountBefore, '导入失败不得创建空模板')
 
-    // 5. U0356：response-schema 向量（引号/控制字符 / read('/etc/passwd') 无执行 / 缺签名图不伪造已签）
+    // 5. U0356：wraft 向量（引号/控制字符 / read('/etc/passwd') 无执行 / 缺签名图不伪造已签）
     const safe1 = sanitizeTemplateInputs({ party_name: '张三 "引号" \u0000\u0007', amount: '10000元' })
     assert.equal(safe1.values.party_name.includes('\u0000'), false)
     assert.equal(safe1.values.party_name.includes('"引号"'), true)
@@ -28268,7 +28269,7 @@ section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子
   const root = process.cwd()
   const rig = await absorbRig({ plugins: ['skills'] })
   try {
-    // 1. doc-bridge docs/ 192 件 + LICENSE.txt (AGPL-3.0) + SOURCE.md 原样在位
+    // 1. XTLaw docs/ 192 件 + LICENSE.txt (AGPL-3.0) + SOURCE.md 原样在位
     const xtDocs = join(root, 'plugins/dsh-engine/skills/legal-research/upstream/research-docs')
     assert.equal(existsSync(join(xtDocs, 'README.md')), true)
     assert.equal(existsSync(join(xtDocs, 'architecture/overview.md')), true)
@@ -28283,7 +28284,7 @@ section('P13-W170', 'legal-research 技能补齐（方法索引/报告引用/子
       }
     }
     walk(xtDocs)
-    assert.ok(xtCount >= 194, `doc-bridge-docs 文件数须含 192 原件 + LICENSE.txt + SOURCE.md，实测 ${xtCount}`)
+    assert.ok(xtCount >= 194, `xtlaw-docs 文件数须含 192 原件 + LICENSE.txt + SOURCE.md，实测 ${xtCount}`)
 
     // 2. legal-research/SKILL.md 六节齐备（方法索引相对路径真实存在 + 文档纪律两说并存）
     const lrSkill = readFileSync(join(root, 'plugins/dsh-engine/skills/legal-research/SKILL.md'), 'utf8')
@@ -28506,7 +28507,7 @@ section('P13-W90', '裁定不做项与负向验收（P13 platform/runtime 收集
     assert.ok(rootRes.status === 401 || rootRes.status === 404 || !rootContentType.includes('text/html'), 'API 根路径不托管前端 SPA（K0576）')
     // C038 / C058 / U0311：无凭据或伪造 OTP/供应商注入头访问受保护面一律 401 拒绝
     const unauthRes = await origFetch(`${cliBase}/v1/usage`, {
-      headers: { 'x-otp-code': '1234', 'x-workspace-sync-shell-cap': 'admin' },
+      headers: { 'x-otp-code': '1234', 'x-zhihe-shell-cap': 'admin' },
     })
     assert.equal(unauthRes.status, 401, '伪造 OTP 或供应商壳注入头不得替代 Bearer 授权（C038/U0311）')
     // C062 / C114：持真实 Bearer 可离线读取本机 /v1/usage 汇总
@@ -28606,7 +28607,7 @@ section('P13-W90', '裁定不做项与负向验收（P13 platform/runtime 收集
     const forbiddenShellFileRe = /(?:offline-qr\.cjs|qr-image\.cjs|protocol-v2\.cjs)/i
     for (const f of shellFiles) {
       const rel = f.slice(rig.repo.length + 1).replace(/\\/g, '/')
-      assert.ok(!forbiddenShellFileRe.test(rel), `A1078 负向：shell-source 不得出现desktop-helpers离线二维码文件 ${rel}`)
+      assert.ok(!forbiddenShellFileRe.test(rel), `A1078 负向：shell-source 不得出现天工离线二维码文件 ${rel}`)
       if (/\.(ts|tsx|js|mjs|cjs)$/.test(rel)) {
         const txt = readFileSync(f, 'utf8')
         assert.ok(!txt.includes('TGDIAG'), `A1078 负向：${rel} 不得含 TGDIAG 二维码协议`)
@@ -29559,7 +29560,7 @@ section('P13-W92', '状态说明、边界声明与现有行为核对（P13 收�
     const pluginFiles = walkDir(join(repo, 'plugins/dsh-engine'))
     for (const f of [...shellMainFiles, ...pluginFiles]) {
       const rel = f.slice(repo.length + 1).replace(/\\/g, '/')
-      assert.ok(!/(?:macos-dmg-updater\.sh|macos-auto-updater-runtime\.cjs|macos-dmg-updater-runtime\.cjs)/i.test(rel), `U0145/U0150：不携带 Mac DMG 破坏式替换或desktop-helpers更新器脚本 (${rel})`)
+      assert.ok(!/(?:macos-dmg-updater\.sh|macos-auto-updater-runtime\.cjs|macos-dmg-updater-runtime\.cjs)/i.test(rel), `U0145/U0150：不携带 Mac DMG 破坏式替换或天工更新器脚本 (${rel})`)
       if (rel.startsWith('plugins/dsh-engine/docs/')) {
         assert.ok(!/(?:court_zxfw_filing|filing_steps\.py|party_info_handler\.py)/i.test(rel), `U0235：docs 包不搬法院网上立案状态机 (${rel})`)
       }
@@ -31512,7 +31513,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
       unlinkSync(join(folderA, '供货主合同原件.txt'))
       const afterUnlinkSearch = await rig.api('/materials/search', { caseId: caseA, query: '百分之十', scope: 'current_case' }, 'knowledge')
       assert.equal(afterUnlinkSearch.items.some((i) => i.documentId === matSelected.documentId), false, 'K0292：原件物理删除后不再静默召回旧材料')
-      assert.equal(existsSync(join(repo, 'plugins/dsh-engine/knowledge/upstream-doc-tools-kb.js')), false, 'K0292：未复活旧 upstream-doc-tools KB')
+      assert.equal(existsSync(join(repo, 'plugins/dsh-engine/knowledge/legalwork-kb.js')), false, 'K0292：未复活旧 LegalWork KB')
 
       // ── K0238：同合成文档关键词/同义改写分别可比较 dense 与 FTS；未配 embedding 明确 keyword-only；scope 外 0 命中；结果含稳定 chunk/source/revision 且可定位原件 ──
       const defaultMatDir = normalizeKsConfig().dataDir
@@ -31788,7 +31789,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
       assert.equal(rawBack.items[0].filename, 'wiki-source.txt', 'K0421：从普通 KS 导出引用可回读原文件')
 
       // K0238 续：同合成文档对比 dense 与 FTS（本地 LanceDB + 确定性语义 encoder，零外部 Qdrant/OpenAI 服务；置于 KS sidecar 调用完成后避免原生阻塞撞 5s keepAliveTimeout）
-      const bgeTokenizerDir = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件'
+      const bgeTokenizerDir = process.env.JUSCITE_BGE_M3_FIXTURE_DIR || ''
       assert.equal(existsSync(join(bgeTokenizerDir, 'tokenizer.json')), true, '本地 BGE-M3 分词夹具在位')
       let lastEncodedText = ''
       const hybridBox = join(tmpRoot, 'hybrid-compare')
@@ -32406,7 +32407,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
   }
 })
 
-section('P13-W159', '裁定不做项与负向验收（esign 配额/白标/多租户与公开模板市场）', async () => {
+section('P13-W159', '裁定不做项与负向验收（opensign 配额/白标/多租户与公开模板市场）', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
   const { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs')
@@ -33076,7 +33077,7 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
     )
     assert.deepEqual(straySandboxBins, [], 'expected[0]/U0025：零自创 node_repl/talon-sandbox 二进制协议')
 
-    // expected[1] & K0112：解析文件族单一事实源（P02-W17 parsing/doc-worker/documentWorker.js 唯一，P13-W13 intake-document/uploads/material-jobs 只管队列/状态/重试）
+    // expected[1] & K0112：解析文件族单一事实源（P02-W17 parsing/pilex/documentWorker.js 唯一，P13-W13 intake-document/uploads/material-jobs 只管队列/状态/重试）
     const docWorkers = walkFiles(
       join(repo, 'plugins/dsh-engine'),
       (_full, name) => /^documentWorker\.(js|mjs|cjs|ts)$/i.test(name),
@@ -33188,7 +33189,7 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
     assert.ok(pluginIds.length >= 14 && pluginIds.every((id) => typeof id === 'string' && id.length > 0), 'U0011：DSH 插件清单完整')
     assert.equal(new Set(pluginIds).size, pluginIds.length, 'U0011：插件 ID 全局唯一零重名')
     assert.ok(existsSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md')), 'U0011：PROVENANCE 许可与来源台账在档')
-    const briefAcceptPath = '<local>/1.法律工作区\\竞品情报工作区\\流程\\代码精读-20261206\\施工方案-逐条归位\\分包施工\\施工包\\P13-W114\\验收.json'
+    const briefAcceptPath = process.env.JUSCITE_W114_ACCEPT_JSON || ''
     if (existsSync(briefAcceptPath)) {
       const briefAccept = JSON.parse(readFileSync(briefAcceptPath, 'utf8'))
       assert.equal(briefAccept.member_assertions.length, 50, 'U0011/expected[4]：P13-W114 50 条成员断言齐备')
@@ -33237,18 +33238,18 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
     assert.ok(['configured', 'not_configured'].includes(realVideoEnv.forensics?.status), 'U0068：真实环境取证状态如实反映磁盘模型分片存在性')
     await videoSvc.close?.()
 
-    // U0195 & U0282：仓库零 legacy/web-stack 旧栈残留、零 legal-reasoning.db 等竞品业务库文件随包混入
+    // U0195 & U0282：仓库零 legacy/web-stack 旧栈残留、零 lexflow.db 等竞品业务库文件随包混入
     for (const legacyRel of ['legacy', 'web-stack', 'plugins/dsh-engine/legacy', 'runtime/legacy']) {
       assert.equal(existsSync(join(repo, legacyRel)), false, `U0195：不存在旧栈目录 ${legacyRel}`)
     }
     for (const scanDir of ['plugins/dsh-engine', 'runtime/src', 'shell-source/src', 'packaging/assets-src']) {
       const badDbs = walkFiles(
         join(repo, scanDir),
-        (_full, name) => /^(legal-reasoning|competitor|sample_prod)\.(db|sqlite|sqlite3)$/i.test(name),
+        (_full, name) => /^(lexflow|competitor|sample_prod)\.(db|sqlite|sqlite3)$/i.test(name),
       )
-      assert.deepEqual(badDbs, [], `U0282：${scanDir} 零 legal-reasoning.db / 竞品业务数据文件混入`)
+      assert.deepEqual(badDbs, [], `U0282：${scanDir} 零 lexflow.db / 竞品业务数据文件混入`)
     }
-    console.log('[P13-W114] 1) Cross-brief ownership, single documentWorker, single-factory client bundles, channel store idempotency/cursor, zero legacy/legal-reasoning.db PASS')
+    console.log('[P13-W114] 1) Cross-brief ownership, single documentWorker, single-factory client bundles, channel store idempotency/cursor, zero legacy/lexflow.db PASS')
 
     // ── 2) workspace 访问门锁 / OAuth 残留清零 / SecretStore 密文 / TOTP 防重放 / 本机备份恢复（K0429, K0430, K0431, K0497, K0498, K0499, K0551, K0525, K0552）──
     const accessDir = join(tmpRoot, 'access-gate')

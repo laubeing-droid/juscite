@@ -58,7 +58,7 @@ const { check, finish } = makeChecks();
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const RT = join(REPO_ROOT, 'runtime');
 const TSC = join(RT, 'node_modules', 'typescript', 'bin', 'tsc');
-const LCCC_ROOT = '<local>/1.法律工作区/legal-cn-core-codices工作区/legal-cn-core-codices';
+const LCCC_ROOT = process.env.JUSCITE_LCCC_ROOT || ''; // 镜像根只经环境变量指定，不设即不可达
 
 // ---------------------------------------------------------------------------
 // 1) HEAD 源码临时构建（probe-b7-06 同款）

@@ -19,7 +19,9 @@ const ASAR_SRC = p('packaging', 'out', 'asar-src');
 const APP_RES = p('packaging', 'out', 'app-dir', 'resources');
 const OUT_ASAR = p('packaging', 'out', 'b9x-app.asar');
 const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
-const ASAR_CLI = asarCli('<local>/1.法律工作区/juscite工作区/.tools/node_modules/@electron/asar/bin/asar.mjs');
+// 工作区工具目录（asar、unzipper、rcedit 等装机件）：JUSCITE_TOOLS_ROOT 指定，缺省取仓库同级的 .tools。
+const TOOLS_ROOT = process.env.JUSCITE_TOOLS_ROOT || fileURLToPath(new URL('../../.tools', import.meta.url));
+const ASAR_CLI = asarCli(join(TOOLS_ROOT, 'node_modules/@electron/asar/bin/asar.mjs'));
 // repack-lite 基线九项 unpack glob（construction-log §⑧）
 const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
 const BASELINE_ASAR_BYTES = 78_557_839; // 2026-12-04 source candidate: original MiSans fonts embedded, unused root deps removed; measured header/content comparison in current VERIFICATION.

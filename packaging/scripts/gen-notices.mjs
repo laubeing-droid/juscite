@@ -29,7 +29,7 @@ const die = (msg) => { console.error(`GEN-NOTICES FAIL: ${msg}`); process.exit(1
 // ---------------------------------------------------------------- wheels → METADATA
 
 async function readWheelMetadata(whl) {
-  const unzipper = (await import(pathToFileURL('<local>/1.法律工作区/juscite工作区/.tools/node_modules/unzipper/unzip.js').href)).default;
+  const unzipper = (await import(pathToFileURL(join(process.env.JUSCITE_TOOLS_ROOT || fileURLToPath(new URL('../../.tools', import.meta.url)), 'node_modules/unzipper/unzip.js')).href)).default;
   return new Promise((resolve, reject) => {
     const chunks = [];
     let hit = false;

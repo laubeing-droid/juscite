@@ -1,4 +1,4 @@
---- <local>/1.法律工作区/juscite工作区/.tmp-dsh-study/juscite-engine/packages/juscite/skills/index.js	2026-11-21 14:21:46.564798200 +0800
+--- dsh-engine/packages/juscite/skills/index.js	2026-11-21 14:21:46.564798200 +0800
 +++ plugins/dsh-engine/skills/index.js	2026-11-21 15:56:44.859925600 +0800
 @@ -535,12 +535,19 @@
  /* ------------------------------------------------------------------ tools -- */

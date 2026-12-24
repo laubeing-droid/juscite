@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DOCX_WORKER = join(repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/docx_worker.py');
 const SKILL_RUNNER = join(repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py');
-const doc-worker_ZEROCCHANGE = join(repo, 'plugins/dsh-engine/docs/upstream/doc-formatter/main/services/documentFormat/docxZeroChange.shared.js');
+const PILEX_ZEROCCHANGE = join(repo, 'plugins/dsh-engine/docs/upstream/doc-formatter/main/services/documentFormat/docxZeroChange.shared.js');
 
 function runWorker(python, args, cwd) {
   const result = spawnSync(python, ['-X', 'utf8', DOCX_WORKER, ...args], { cwd, encoding: 'utf8', timeout: 120000 });
@@ -146,7 +146,7 @@ print(json.dumps({'missing': r['checks']['missing_sections'], 'issues': r['issue
     assert.ok(missing.missing.length === 7 && missing.missing.includes('二、案件基本情况') && missing.issues.some((i) => i.includes('缺节')),
       `缺节逐节具名（got ${JSON.stringify(missing)}）`);
 
-    // ── ③ A0421 case-ref-filing：XML 版式/页眉页脚真实域/只出新稿 ──
+    // ── ③ A0421 caseboard-filing：XML 版式/页眉页脚真实域/只出新稿 ──
     const filingMd = fixture('filing.md', [
       '# 起诉状', '', '原告张三，被告李四。', '', '## 诉讼请求', '', '- 请求判令被告返还借款', '',
       '> 事实与理由摘引段', '', '---', '', '正文继续。', '',
@@ -194,7 +194,7 @@ print(json.dumps({
     const filingReject = runWorker(python, ['court-filing', '--input', filingDocx, '--output', join(work, 'nope.docx')], work);
     assert.ok(filingReject.status !== 0 && !existsSync(join(work, 'nope.docx')), 'filing 只导出新文稿（拒收 DOCX 输入，原件不被覆盖）');
 
-    // ── ④ A0400 doc-bridge-report：公文版式/奇偶页码/摘引分样式/链接可点 ──
+    // ── ④ A0400 xtlaw-report：公文版式/奇偶页码/摘引分样式/链接可点 ──
     const reportMd = fixture('report.md', [
       '# 类案检索报告', '', '## 一、检索目的', '', '正文段（归纳用正文样式）。', '',
       '### （一）争点分组', '', '> 裁判原文摘引：法院认为交付迟延成立。', '',
@@ -268,7 +268,7 @@ d.save(${JSON.stringify(dirtyDocx).replace(/\\\\/g, '\\\\')})
     assert.equal(auditRun.payload?.status, 'ok', `format-audit 直跑成功：${auditRun.lastLine.slice(0, 160)}`);
     const auditCodes = (auditRun.payload?.report?.findings || []).map((f) => f.code);
     assert.ok(auditCodes.includes('fake-numbering'), `审计出手打编号 finding（got ${JSON.stringify(auditCodes)}）`);
-    assert.ok((auditRun.payload?.report?.cleanup_preview?.fake_indent || 0) >= 1, '伪缩进计入 cleanupPreview（doc-worker 语义：清理预览项非审计 finding）');
+    assert.ok((auditRun.payload?.report?.cleanup_preview?.fake_indent || 0) >= 1, '伪缩进计入 cleanupPreview（πLex 语义：清理预览项非审计 finding）');
     const auditSummary = auditRun.payload?.report?.summary || {};
     assert.ok(auditSummary.compliant === false && typeof auditSummary.error === 'number', '审计 summary 合规判定输出');
     assert.ok((auditRun.payload?.report?.cleanup_preview?.fake_numbering || 0) >= 2, 'cleanupPreview 与执行清单同源计数');
@@ -317,7 +317,7 @@ ok = assert_text_zero_change('第一段甲内容。', '第一段乙内容。', [
 print(json.dumps({'ok': ok['ok']}, ensure_ascii=False))
 `], { encoding: 'utf8' });
     assert.equal(JSON.parse(zeroNegPy.stdout.trim().split(/\r?\n/).pop()).ok, false, '未选 cleanup：可见文本改变拒绝输出（端口负例 ok=false）');
-    const zeroJs = await import(pathToFileURL(doc-worker_ZEROCCHANGE).href);
+    const zeroJs = await import(pathToFileURL(PILEX_ZEROCCHANGE).href);
     const jsPositive = zeroJs.assertTextZeroChange('1.条款甲内容条款乙内容2.条款乙', '条款甲内容条款乙内容条款乙', [
       { location: '第 1 段', before: '1.' }, { location: '第 2 段', before: '2.' },
     ]);
@@ -501,7 +501,8 @@ section('P02-W13', '合规分诊与事件应对族（九方法 SKILL 资产 + co
     assert.ok(piplRights.status === 200 && piplRights.body.matter.toVerify === true, '死者近亲属请求带关系/目的字段与 TO VERIFY 旗');
 
     // ⑭ 原九份 SKILL 资产与复制目标逐字 diff 校验（无工具转接段可改 → 全逐字节同）
-    const cloneRoot = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows/assistant-workflows';
+    const cloneRoot = process.env.JUSCITE_ASSISTANT_WORKFLOWS_SRC || '';
+    if (!cloneRoot) throw new Error('缺少外部工作流源目录，请设置 JUSCITE_ASSISTANT_WORKFLOWS_SRC');
     const pairs = [
       ['china-pipl-pack/pipl-cross-border-triage/SKILL.md', 'pipl-cross-border-triage'],
       ['china-pipl-pack/pipl-impact-assessment/SKILL.md', 'pipl-impact-assessment'],
@@ -1918,8 +1919,9 @@ section('P02-W56', '技能快捷动作与技能资产补齐（动作 CRUD/权限
   const work = join(repo, 'probes/out', 'abs-p02w56-' + Date.now());
   mkdirSync(work, { recursive: true });
   const ASSETS = join(repo, 'packaging', 'assets-src', 'skills');
-  const MIKE = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows/assistant-workflows';
-  const GERMAN_SRC = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/德国现金流缺项原件/liquiditaetsplanung/skills';
+  const MIKE = process.env.JUSCITE_ASSISTANT_WORKFLOWS_SRC || '';
+  const GERMAN_SRC = process.env.JUSCITE_GERMAN_SKILLS_SRC || '';
+  if (!MIKE || !GERMAN_SRC) throw new Error('缺少外部源目录，请设置 JUSCITE_ASSISTANT_WORKFLOWS_SRC 与 JUSCITE_GERMAN_SKILLS_SRC');
   const GERMAN = ['liquiditaetsvorschau-3wochen', 'liquiditaetsvorschau-insolvenzrechtlich'];
   const TEMPLATES = ['design-partner-draft', 'design-partner-review', 'dpa-draft', 'dpa-review', 'msa-draft', 'msa-review'];
 
@@ -2529,7 +2531,7 @@ section('P02-W10', '文书编辑边界与提案（DOCX 校验预算/HTML 导入�
     /* ③ 预期 1 续：A0058 反斜杠老归档兼容不回归（划界走原链；导入原字节保留） */
     const backslashDocx = buildDocx([['word\\document.xml', docXmlOf([paraOf('老归档样本：交货日期前。')])]]);
     const backslashImport = await request('/docx/import', { filename: '老归档.docx', contentBase64: backslashDocx.toString('base64') });
-    assert.equal(backslashImport.body.ok, true, '反斜杠老归档导入成功（doc-bridge 反斜杠拒绝与 A0058 兼容面划界，见 docx.js inspectDocxBoundary）');
+    assert.equal(backslashImport.body.ok, true, '反斜杠老归档导入成功（XTLaw 反斜杠拒绝与 A0058 兼容面划界，见 docx.js inspectDocxBoundary）');
 
     /* ④ 预期 2：HTML 净化（jsdom 直跑 sanitizeImportedHtml 白名单断言） */
     const { JSDOM } = await import('jsdom');
@@ -3170,7 +3172,7 @@ section('P02-W01', '模板批处理与数据驱动生成（批次三表/逐行�
     assert.equal(legacyRead.status, 200, 'legacy 批次 read 成功: ' + JSON.stringify(legacyRead.body).slice(0, 400));
     assert.ok(legacyRead.body.fields.some(f => f.key === '[委托人]') && legacyRead.body.fields.some(f => f.kind === 'optional'),
       'legacy 模板字段经 docxodus 分类（fill+optional）');
-    assert.ok(/^[0-9a-f]{64}$/.test(legacyRead.body.fingerprint), '外部模板结构指纹已计算（element-templates compute_fingerprint 语义）');
+    assert.ok(/^[0-9a-f]{64}$/.test(legacyRead.body.fingerprint), '外部模板结构指纹已计算（fachuan compute_fingerprint 语义）');
     assert.ok(legacyRead.body.rows.length === 3 && legacyRead.body.rows[1].row === 3, '数据 3 行且回原表格行号（首行表头 r1，数据 r2-r4）');
     assert.equal(legacyRead.body.identifyingKey, '[委托人]', 'identifyingKey=委托人（IDENTIFYING 词表命中）');
     // 手工补一处映射：显式确认「金额」列绑定（不无意覆盖有值格）。
@@ -3231,7 +3233,7 @@ section('P02-W01', '模板批处理与数据驱动生成（批次三表/逐行�
     assert.ok(xlsxRead.body.rows[0].values.includes('0012') && xlsxRead.body.rows[0].values[2] === '0', 'xlsx 前导零 0012 与 0 值不丢（显示值 raw:false）');
     assert.equal(xlsxRead.body.rows[1].row, 3, 'xlsx 行号=原表格行号');
 
-    // 映射记忆（doc_template_batch_mappings + element-templates matching 语义）：已确认映射复用。
+    // 映射记忆（doc_template_batch_mappings + fachuan matching 语义）：已确认映射复用。
     const secondRead = await readBatch(legacy.template, legacyCsvPath, 'utf-8');
     assert.equal(secondRead.body.remembered, true, '已确认映射经 mappings 表复用（remembered=true）');
     assert.equal(secondRead.body.fingerprint, legacyRead.body.fingerprint, '同模板同结构指纹（复用映射避免重复匹配）');
@@ -7250,7 +7252,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
       assert.ok(existsSync(join(docsDir, entry)), '包内文件存在: ' + entry);
     }
     assert.ok(existsSync(join(docsDir, 'upstream/ooxml-redline/core/workflows/lean/fixtures/start.json')), 'lean 原 fixtures 在档');
-    assert.ok(existsSync(join(docsDir, 'upstream/ooxml-redline/core/workflows/lean/LICENSE.txt')), 'redline GPL-3.0 LICENSE.txt 在档');
+    assert.ok(existsSync(join(docsDir, 'upstream/ooxml-redline/core/workflows/lean/LICENSE.txt')), 'doc-haus GPL-3.0 LICENSE.txt 在档');
     assert.ok(existsSync(join(docsDir, 'upstream/inline-assist/LICENSE.txt')), 'inline-assist PolyForm-NC LICENSE.txt 在档');
     assert.ok(readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8').includes('## P02-W04'), 'PROVENANCE.md 含 P02-W04 节');
     const skillRef = readFileSync(join(repo, 'packaging/assets-src/skills/contract-domain-general/references/contract-drafting-method.md'), 'utf8');
@@ -7259,7 +7261,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     const counterAsset = readFileSync(join(repo, 'packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md'), 'utf8');
     assert.ok(counterAsset.includes('Keep it under 60 words.') && counterAsset.includes('standard + dealBreaker') && counterAsset.includes('不声称 grounded'), 'counterparty-reply 方法资产如实标注 60 词与 positionsSummary 边界');
     const assetsHash = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8');
-    assert.ok(assetsHash.includes('packaging/assets-src/skills/contract-domain-general/references/contract-drafting-method.md'), '资产哈希基线含 case-ref-drafting.md');
+    assert.ok(assetsHash.includes('packaging/assets-src/skills/contract-domain-general/references/contract-drafting-method.md'), '资产哈希基线含 caseboard-drafting.md');
     assert.ok(assetsHash.includes('packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md'), '资产哈希基线含 counterparty-reply.md');
     const clientSource = readFileSync(join(docsDir, 'client/docs-client.js'), 'utf8');
     assert.ok(clientSource.includes('renderDraftingRunPanel') && clientSource.includes('renderCounterReplyCard') && clientSource.includes('DraftingRunPanel'), 'docs-client.js 追加两区块导出函数');
@@ -7366,7 +7368,7 @@ section('P02-W51', '要素式模板与模板工具（62 类要素模板库+抽�
   // private_lending_element.docx：15 parts / 1 table / 19 tokens
   const plPath = join(docsDir, 'upstream/element-catalog/private_lending_element.docx');
   const plBytes = readFileSync(plPath);
-  assert.equal(sha(plBytes), 'd1c855b7e8c57e8753c3d40bd597dfc58cd438c19d83b27dae62f2701b109f4f', 'private_lending_element.docx 字节与 case-ref 原件一致');
+  assert.equal(sha(plBytes), 'd1c855b7e8c57e8753c3d40bd597dfc58cd438c19d83b27dae62f2701b109f4f', 'private_lending_element.docx 字节与 CaseBoard 原件一致');
   const plZip = await JSZip.loadAsync(plBytes);
   assert.equal(Object.keys(plZip.files).length, 15, '私贷模板 15 parts');
   const plXml = await plZip.file('word/document.xml').async('string');
@@ -7381,8 +7383,8 @@ section('P02-W51', '要素式模板与模板工具（62 类要素模板库+抽�
   }
   assert.equal(pkg.dependencies['@earendil-works/pi-schema'], '1.7.0', 'dependencies 精确声明 pi-schema 1.7.0');
   assert.ok(readFileSync(join(docsDir, 'upstream/element-catalog/SOURCE.md'), 'utf8').includes('Juscite'), 'element-catalog SOURCE.md 在档');
-  assert.ok(existsSync(join(docsDir, 'upstream/element-catalog/LICENSE.txt')) && existsSync(join(docsDir, 'upstream/element-catalog/NOTICE.txt')), 'case-ref LICENSE/NOTICE 原样保留');
-  assert.ok(existsSync(join(docsDir, 'upstream/element-templates/LICENSE.txt')) && existsSync(join(docsDir, 'upstream/element-templates/SOURCE.md')), 'element-templates LICENSE/SOURCE 在档');
+  assert.ok(existsSync(join(docsDir, 'upstream/element-catalog/LICENSE.txt')) && existsSync(join(docsDir, 'upstream/element-catalog/NOTICE.txt')), 'caseboard LICENSE/NOTICE 原样保留');
+  assert.ok(existsSync(join(docsDir, 'upstream/element-templates/LICENSE.txt')) && existsSync(join(docsDir, 'upstream/element-templates/SOURCE.md')), 'fachuan LICENSE/SOURCE 在档');
   assert.ok(readFileSync(join(docsDir, 'upstream/contextgem/SOURCE.md'), 'utf8').includes('extraction-prompts.js'), 'contextgem SOURCE.md 追加 extraction-prompts.js');
   assert.ok(existsSync(join(assetRoot, 'SOURCE.md')) && existsSync(join(assetRoot, 'LICENSE.txt')), '模板库 SOURCE.md/LICENSE.txt 在档');
   const provenance = readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8');
@@ -8267,9 +8269,9 @@ section('P02-W05', '诉讼文书与专用材料生成（起诉/答辩 schema、�
   assert.equal(boundaryMissing.matched, true, '既有匹配行为不受影响');
   const boundaryGiven = await rig.tool('resolve_legal_document_template', { query: '物业服务合同纠纷', documentType: 'complaint', representingParty: '合成原告甲' });
   assert.equal(boundaryGiven.factBoundary.ok, true, '用户立场明确优先');
-  const element-templatesAsset = readFileSync(join(repo, 'packaging/assets-src/skills/litigation-drafting/references/cn-litigation-drafting.md'), 'utf8');
-  assert.ok(element-templatesAsset.includes('请求依法判决'), 'element-templates-drafting 资产在位并写明弃用默认立场');
-  assert.ok(element-templatesAsset.includes('当事人自述') || element-templatesAsset.includes('材料载明'), 'K0265 事实边界（当事人陈述/材料载明分类）');
+  const fachuanAsset = readFileSync(join(repo, 'packaging/assets-src/skills/litigation-drafting/references/cn-litigation-drafting.md'), 'utf8');
+  assert.ok(fachuanAsset.includes('请求依法判决'), 'fachuan-drafting 资产在位并写明弃用默认立场');
+  assert.ok(fachuanAsset.includes('当事人自述') || fachuanAsset.includes('材料载明'), 'K0265 事实边界（当事人陈述/材料载明分类）');
   const evidenceAsset = join(repo, 'packaging/assets-src/skills/legal-doc-from-evidence');
   assert.ok(existsSync(join(evidenceAsset, 'SKILL.md')), 'legal-doc-from-evidence SKILL.md 在位');
   const refsDir = join(evidenceAsset, 'references');
@@ -8926,12 +8928,12 @@ section('P02-W58', '案件报告导出（单文件 HTML/Word/内置报告模板�
   assert.ok(python && existsSync(python), 'python 解释器可用');
   process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
   process.env.JUSCITE_OFFICE_PYTHON = python;
-  const dataRoot = process.env.JUSCITE_PROBE_DATA_ROOT || '<home>//Downloads/Programs/juscite-tests-81c84f64';
+  const dataRoot = process.env.JUSCITE_PROBE_DATA_ROOT || (process.env.TEMP || process.env.TMP);
   // 负向 skill 缺失用例需在仓库树之外装载（docs/tools.js:977 会从 staged 目录向上 8 级找
   // packaging/out/app-dir/resources/skills；absorb 共享树/带 packaging/out 的隔离树会命中该回退）。
-  // 不隐藏/不改共享树，只把本段临时装载根固定到允许的 <home>//Downloads/Programs 下。
+  // 不隐藏/不改共享树，只把本段临时装载根固定到允许的系统临时目录下。
   const safeTempBase = (() => {
-    const fallback = '<home>//Downloads/Programs/juscite-tests-81c84f64';
+    const fallback = join(process.env.TEMP || process.env.TMP, 'juscite-tests-fallback');
     const sep = String.fromCharCode(92);
     const norm = String(dataRoot).split(sep).join('/').toLowerCase();
     const repoNorm = String(repo).split(sep).join('/').toLowerCase();
@@ -10195,7 +10197,7 @@ section('P02-W03', '模板库管理与占位符（目录树/克隆/33 类目录/
     assert.equal(isContractModuleDocType('contract_review'), true)
     console.log('[P02-W03] 1) A0001 33 contract doc types PASS')
 
-    // ===== 2) K0158：workflow-schema folderTree 两层路径解析/父移入子拒 + 1001 批量删不漏尾项 =====
+    // ===== 2) K0158：mikegc folderTree 两层路径解析/父移入子拒 + 1001 批量删不漏尾项 =====
     const parsed = parseFolderPath({ segments: ['合同库', '买卖类'], conflict_resolution: 'rename' })
     assert.deepEqual(parsed.segments, ['合同库', '买卖类'])
     const folderRows = new Map([
@@ -11153,7 +11155,7 @@ section('P02-W90', '裁定不做项与负向验收（P02 非 docs 拥有者范�
     console.log('[P02-W90] 3) K0104 access lock/unlock boundary & intact business files PASS')
 
     // ===== 4) U0007（note）：不出现旧多文件结构叶落点，由 structural-leaf.mjs 单实件承担，CAS 409 与单 factory 构建在位 =====
-    const redlineDir = join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline')
+    const docHausDir = join(repo, 'plugins/dsh-engine/docs/upstream/ooxml-redline')
     const forbiddenOldLeaves = [
       'docx-paragraph-insertion.js',
       'docx-table-row-insertion.js',
@@ -11169,7 +11171,7 @@ section('P02-W90', '裁定不做项与负向验收（P02 非 docs 拥有者范�
       'table-row-proposal.js',
     ]
     for (const oldLeaf of forbiddenOldLeaves) {
-      assert.equal(existsSync(join(redlineDir, oldLeaf)), false, `旧多文件叶落点不得出现: ${oldLeaf}`)
+      assert.equal(existsSync(join(docHausDir, oldLeaf)), false, `旧多文件叶落点不得出现: ${oldLeaf}`)
     }
     const leafMod = await import('../plugins/dsh-engine/docs/upstream/ooxml-redline/structural-leaf.mjs')
     for (const fn of [
@@ -11235,9 +11237,9 @@ section('P02-W90', '裁定不做项与负向验收（P02 非 docs 拥有者范�
     assert.equal(r500.delivery_unknown, true, '5xx 投递未知标 delivery_unknown 待核，不盲目换 key 重发')
     console.log('[P02-W90] 5) U0156 zero unconfirmed send, 400 no-retry & 5xx delivery_unknown boundary PASS')
 
-    // ===== 6) U0202（verify）：不整搬 redline/lib 232 件；后继修订定位、提取 degraded 提示、现稿/旧版分明、假引用/无引用拒过 =====
-    const redlineFiles = readdirSync(redlineDir)
-    assert.ok(redlineFiles.length < 40, `docs/upstream/redline 仅保留精简必用闭包（实测 ${redlineFiles.length} 项），不整搬 232 件`)
+    // ===== 6) U0202（verify）：不整搬 dochaus/lib 232 件；后继修订定位、提取 degraded 提示、现稿/旧版分明、假引用/无引用拒过 =====
+    const docHausFiles = readdirSync(docHausDir)
+    assert.ok(docHausFiles.length < 40, `docs/upstream/doc-haus 仅保留精简必用闭包（实测 ${docHausFiles.length} 项），不整搬 232 件`)
 
     const citeFmt = await import('../plugins/dsh-engine/workspace/upstream/quote-locator/citation-format.js')
     // 假引用 / 未核验引用 / 空引用绝不通过 formatCitations

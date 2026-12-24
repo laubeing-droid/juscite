@@ -2774,7 +2774,7 @@ section('P10-W54', '案件摘录锚定、当庭出示、会话加密与办案检
     const outsideDir = mkdtempSync(join(scratch, 'outside-'));
     writeFileSync(join(outsideDir, 'escape.txt'), 'OUTSIDE-CONTENT', 'utf8');
     const escapeTargets = [
-      { relativePath: '<home>//Downloads/Programs/juscite-tests-81c84f64/outside-abs.txt', label: '绝对路径' },
+      { relativePath: 'C:/outside-juscite-test/outside-abs.txt', label: '绝对路径' },
       { relativePath: 'cases/w54-main/evidence/../../../outside-dir-escape.txt', label: '上级穿越' },
     ];
     const symlinkPath = join(rig.root, 'evidence', 'cases', 'w54-main', 'evidence', sourceRow.fileName + '.lnk');
