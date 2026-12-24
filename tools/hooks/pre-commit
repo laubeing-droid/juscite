@@ -1,0 +1,3 @@
+#!/bin/sh
+# 出域防线·提交层：内部文档、本机配置、密钥、旧竞品名、本机路径不得入库。规则见 tools/publish-rules.json。
+node tools/publish-guard.mjs --staged

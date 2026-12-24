@@ -1,0 +1,378 @@
+{
+  "note": "Juscite 历史清洗词表（审计与清洗共用）。桶：闭源无许可竞品 / 问题许可竞品（非商用、AGPL、GPL）/ 业主点名四仓 / 旧出身ID / 本机路径。不含 OpenClaw 与 DSH（业主 2026-12-24 裁定不洗）。正则需同时兼容 JavaScript 与 Python 3，flags 只用 i。needles＝预筛字面量（小写；中文按 UTF-8 比对），任一命中才跑正则——清洗驱动用它提速，改正则时必须同步改 needles。skipBinary＝三字母短词在二进制里会随机撞上，二进制文件跳过该规则。",
+  "rules": [
+    {
+      "id": "legalwork",
+      "bucket": "非商用竞品",
+      "re": "legalwork",
+      "flags": "i",
+      "to": "upstream-doc-tools",
+      "needles": [
+        "legalwork"
+      ]
+    },
+    {
+      "id": "lawx",
+      "bucket": "闭源竞品",
+      "re": "(?<![A-Za-z0-9])(?:LawX|lawx|LAWX)(?![A-Za-z0-9])",
+      "flags": "",
+      "to": "channel",
+      "needles": [
+        "LawX",
+        "lawx",
+        "LAWX"
+      ],
+      "note": "区分大小写＋两侧不留字母数字，避免撞 base64 里的 laWx/lAWx/LAWX"
+    },
+    {
+      "id": "lvjian",
+      "bucket": "闭源竞品",
+      "re": "lvjian|律见",
+      "flags": "i",
+      "to": "cn-ref",
+      "needles": [
+        "lvjian",
+        "律见"
+      ]
+    },
+    {
+      "id": "xingpanyun",
+      "bucket": "旧出身ID",
+      "re": "xingpanyun",
+      "flags": "i",
+      "to": "legacy-a",
+      "needles": [
+        "xingpanyun"
+      ]
+    },
+    {
+      "id": "lawyerai",
+      "bucket": "旧出身ID",
+      "re": "lawyerai",
+      "flags": "i",
+      "to": "legacy-b",
+      "needles": [
+        "lawyerai"
+      ]
+    },
+    {
+      "id": "sunyifeisb",
+      "bucket": "旧出身ID",
+      "re": "sunyifeisb",
+      "flags": "i",
+      "to": "legacy-c",
+      "needles": [
+        "sunyifeisb"
+      ]
+    },
+    {
+      "id": "zhongxingyuemail",
+      "bucket": "旧出身ID",
+      "re": "zhongxingyuemail",
+      "flags": "i",
+      "to": "legacy-d",
+      "needles": [
+        "zhongxingyuemail"
+      ]
+    },
+    {
+      "id": "xiangyang",
+      "bucket": "旧出身ID",
+      "re": "xiangyang",
+      "flags": "i",
+      "to": "legacy-e",
+      "needles": [
+        "xiangyang"
+      ]
+    },
+    {
+      "id": "pilex",
+      "bucket": "闭源竞品",
+      "re": "(?<!El)(?<!Com)pilex|π\\s*lex",
+      "flags": "i",
+      "to": "doc-worker",
+      "needles": [
+        "pilex",
+        "π"
+      ],
+      "note": "排除 CompileXPath、ElpiLexer 这类正常单词"
+    },
+    {
+      "id": "lexlex",
+      "bucket": "闭源竞品",
+      "re": "lexlex",
+      "flags": "i",
+      "to": "cn-doc",
+      "needles": [
+        "lexlex"
+      ]
+    },
+    {
+      "id": "tiangong",
+      "bucket": "闭源竞品",
+      "re": "tiangong(?!kaiwu)|(?<!航)天工(?!开物)",
+      "flags": "i",
+      "to": "desktop-helpers",
+      "needles": [
+        "tiangong",
+        "天工"
+      ]
+    },
+    {
+      "id": "zhihe",
+      "bucket": "闭源竞品",
+      "re": "zhihe|智合",
+      "flags": "i",
+      "to": "workspace-sync",
+      "needles": [
+        "zhihe",
+        "智合"
+      ]
+    },
+    {
+      "id": "hesong",
+      "bucket": "闭源竞品",
+      "re": "hesong|和讼",
+      "flags": "i",
+      "to": "doc-heuristics",
+      "needles": [
+        "hesong",
+        "和讼"
+      ]
+    },
+    {
+      "id": "lawbster",
+      "bucket": "闭源竞品",
+      "re": "lawbster|律小虾",
+      "flags": "i",
+      "to": "billing-ref",
+      "needles": [
+        "lawbster",
+        "律小虾"
+      ]
+    },
+    {
+      "id": "lawyer-agentor",
+      "bucket": "闭源竞品",
+      "re": "lawyer[-_ ]?agentor",
+      "flags": "i",
+      "to": "agentor-ref",
+      "needles": [
+        "agentor"
+      ]
+    },
+    {
+      "id": "lexflow",
+      "bucket": "闭源竞品",
+      "re": "(?<![a-z])lexflow",
+      "flags": "i",
+      "to": "legal-reasoning",
+      "needles": [
+        "lexflow"
+      ],
+      "note": "排除 CSS 的 flexFlow"
+    },
+    {
+      "id": "caseboard",
+      "bucket": "非商用竞品",
+      "re": "caseboard|漫修|刘成律师",
+      "flags": "i",
+      "to": "case-ref",
+      "needles": [
+        "caseboard",
+        "漫修",
+        "刘成律师"
+      ]
+    },
+    {
+      "id": "legal-visualization",
+      "bucket": "非商用竞品",
+      "re": "legal[-_ ]visualization|杨卫薪",
+      "flags": "i",
+      "to": "viz-guide",
+      "needles": [
+        "visualiz",
+        "杨卫薪"
+      ]
+    },
+    {
+      "id": "cat-xierluo",
+      "bucket": "非商用竞品",
+      "re": "cat[-_ ]?xierluo",
+      "flags": "i",
+      "to": "cat-ref",
+      "needles": [
+        "xierluo"
+      ]
+    },
+    {
+      "id": "xtlaw",
+      "bucket": "AGPL竞品",
+      "re": "xtlaw|信天律",
+      "flags": "i",
+      "to": "doc-bridge",
+      "needles": [
+        "xtlaw",
+        "信天律"
+      ]
+    },
+    {
+      "id": "nlv",
+      "bucket": "AGPL竞品",
+      "re": "(?<![a-z0-9])nlv\\d*(?![a-z0-9])",
+      "flags": "i",
+      "to": "viz",
+      "needles": [
+        "nlv"
+      ],
+      "skipBinary": true
+    },
+    {
+      "id": "mqc",
+      "bucket": "AGPL竞品",
+      "re": "(?<![a-z0-9])mqc\\d*(?![a-z0-9])|缪奇川",
+      "flags": "i",
+      "to": "viz",
+      "needles": [
+        "mqc",
+        "缪奇川"
+      ],
+      "skipBinary": true
+    },
+    {
+      "id": "doc-haus",
+      "bucket": "AGPL竞品",
+      "re": "doc[-_]?haus",
+      "flags": "i",
+      "to": "redline",
+      "needles": [
+        "haus"
+      ]
+    },
+    {
+      "id": "prism-legal-os",
+      "bucket": "AGPL竞品",
+      "re": "prism[-_ ]legal[-_ ]os",
+      "flags": "i",
+      "to": "case-access-ref",
+      "needles": [
+        "prism"
+      ]
+    },
+    {
+      "id": "mikegc",
+      "bucket": "AGPL竞品",
+      "re": "mikegc",
+      "flags": "i",
+      "to": "workflow-schema",
+      "needles": [
+        "mikegc"
+      ]
+    },
+    {
+      "id": "opensign",
+      "bucket": "AGPL竞品",
+      "re": "opensign",
+      "flags": "i",
+      "to": "esign",
+      "needles": [
+        "opensign"
+      ]
+    },
+    {
+      "id": "wraft",
+      "bucket": "AGPL竞品",
+      "re": "wraft",
+      "flags": "i",
+      "to": "response-schema",
+      "needles": [
+        "wraft"
+      ]
+    },
+    {
+      "id": "emilie",
+      "bucket": "AGPL竞品",
+      "re": "emilie",
+      "flags": "i",
+      "to": "review-anchor",
+      "needles": [
+        "emilie"
+      ]
+    },
+    {
+      "id": "j-lawyer",
+      "bucket": "GPL竞品",
+      "re": "(?<![a-z0-9])j[-_]?lawyer",
+      "flags": "i",
+      "to": "court-directory",
+      "needles": [
+        "lawyer"
+      ],
+      "note": "排除 moj-lawyer（司法部律师收费标准编号）"
+    },
+    {
+      "id": "deeplaw",
+      "bucket": "业主点名",
+      "re": "deeplaw",
+      "flags": "i",
+      "to": "legal-sidecar",
+      "needles": [
+        "deeplaw"
+      ]
+    },
+    {
+      "id": "claude-for-legal",
+      "bucket": "业主点名",
+      "re": "claude[-_ ]for[-_ ]legal",
+      "flags": "i",
+      "to": "diligence",
+      "needles": [
+        "claude"
+      ],
+      "note": "不收 cfl- 缩写：那是视频编码术语（色度预测），ffmpeg/PIL 里都有"
+    },
+    {
+      "id": "fachuan",
+      "bucket": "业主点名",
+      "re": "fachuan|法穿(?!越|着)",
+      "flags": "i",
+      "to": "element-templates",
+      "needles": [
+        "fachuan",
+        "法穿"
+      ],
+      "note": "排除法条里的“非法穿越国境”“违法穿着军服”"
+    },
+    {
+      "id": "lexvault",
+      "bucket": "业主点名",
+      "re": "lexvault",
+      "flags": "i",
+      "to": "vendor-registry",
+      "needles": [
+        "lexvault"
+      ]
+    },
+    {
+      "id": "local-path",
+      "bucket": "本机路径",
+      "re": "[A-Za-z]:[\\\\/]+Codex[\\\\/]+",
+      "flags": "i",
+      "to": "<local>/",
+      "needles": [
+        "codex"
+      ]
+    },
+    {
+      "id": "user-home",
+      "bucket": "本机路径",
+      "re": "(?:[A-Za-z]:[\\\\/]+|/)Users[\\\\/]+being(?=[\\\\/\\s\"'`)，。]|$)",
+      "flags": "i",
+      "to": "<home>/",
+      "needles": [
+        "users\\being",
+        "users/being"
+      ]
+    }
+  ]
+}

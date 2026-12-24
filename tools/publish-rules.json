@@ -1,0 +1,91 @@
+{
+  "note": "出域防线规则（单一来源，由 tools/publish-guard.mjs 读取）。denyPaths＝这些路径根本不许入库（denyExceptions 是例外）；exemptContent＝第三方原件与守卫工具自身，内容规则不查；exemptSecrets＝只是密钥样式不查的第三方包目录（base64 与符号表会撞样式），其余照查；syntheticSecrets＝探针里测脱敏用的合成假密钥原文；secretAllow＝某文件某一种密钥样式的既有登记；legacyResidue＝既有欠账冻结：按文件、按词登记现有处数，只许少不许多，清掉一处就改小一处，全部清零即删行；emails＝作者与提交者邮箱白名单。",
+  "denyPaths": [
+    { "glob": "docs/absorption/**", "why": "内部工作文档（吸收底稿）" },
+    { "glob": "docs/archaeology/**", "why": "内部工作文档（竞品考古）" },
+    { "glob": "docs/archive-0.2.0/**", "why": "内部工作文档（旧档案）" },
+    { "glob": "docs/audit/**", "why": "内部工作文档（早期审计）" },
+    { "glob": "docs/bug-hunt/**", "why": "内部工作文档（缺陷调查）" },
+    { "glob": "docs/internal/**", "why": "内部工作文档（本地留档区）" },
+    { "glob": "**/env.local.ps1", "why": "本机环境配置" },
+    { "glob": ".env*", "why": "环境变量文件" },
+    { "glob": "**/.env*", "why": "环境变量文件" },
+    { "glob": "**/*.pem", "why": "证书或私钥" },
+    { "glob": "**/*.key", "why": "私钥" },
+    { "glob": "**/*.pfx", "why": "证书" },
+    { "glob": "**/__pycache__/**", "why": "运行时缓存" },
+    { "glob": "**/*.pyc", "why": "字节码缓存" }
+  ],
+  "denyExceptions": [
+    { "glob": "**/.env.example", "why": "环境变量样例模板（只有占位符），内容规则照查" },
+    { "glob": "packaging/assets-src/office-runtime/**", "why": "发行 Python 运行时自带的字节码，受管且有哈希清单" }
+  ],
+  "exemptContent": [
+    { "path": "tools/brand-scan.mjs", "why": "扫描词表即内容" },
+    { "path": "tools/scrub-words.json", "why": "清洗词表即内容" },
+    { "path": "tools/publish-rules.json", "why": "本规则文件" },
+    { "path": "tools/publish-guard.mjs", "why": "闸工具自身：源码里有密钥样式正则与自测样例" },
+    { "path": "probes/probe-b7-12-skills-salvage.mjs", "why": "扫描词表即内容" },
+    { "path": "packaging/scripts/neutralize-legacy-names.mjs", "why": "旧名中性化工具，词表即内容" },
+    { "path": "plugins/dsh-engine/viz/client.js", "why": "第三方压缩包里的 mqc 是混淆后的标识符" },
+    { "path": "probes/repromats/issue6-cve-deps/npm-audit-before.dry-run.json", "why": "GitHub 安全通告编号里的 mqc4" },
+    { "glob": "**/node_modules/**", "why": "第三方包原样" },
+    { "glob": "plugins/dsh-engine/docs/client/vendor/**", "why": "第三方原件原样" },
+    { "glob": "plugins/dsh-engine/docs/client/test/vendor/**", "why": "第三方原件原样" },
+    { "glob": "plugins/dsh-engine/workspace/video/vendor/**", "why": "第三方原件原样" },
+    { "glob": "plugins/dsh-engine/workspace/upstream/device-sync/**", "why": "第三方原件原样（设备同步；含对端互通的协议标识）" },
+    { "path": "plugins/dsh-engine/cases/upstream/case-team-collab/Cargo.lock", "why": "第三方原件原样（依赖锁文件里的包名）" },
+    { "path": "plugins/dsh-engine/legal/upstream/legal-sidecar/catalogs/official-cn.json.sig", "why": "第三方原件原样（带签名，改一字即失效）" },
+    { "glob": "packaging/assets-src/office-runtime/forensics/**", "why": "模型权重等二进制，随机字节会撞短词" }
+  ],
+  "exemptSecrets": [
+    { "glob": "**/node_modules/**", "why": "第三方包原样" },
+    { "glob": "plugins/dsh-engine/docs/client/vendor/**", "why": "第三方原件原样" },
+    { "glob": "plugins/dsh-engine/docs/client/test/vendor/**", "why": "第三方原件原样" },
+    { "glob": "plugins/dsh-engine/workspace/video/vendor/**", "why": "第三方原件原样" },
+    { "glob": "packaging/assets-src/office-runtime/**", "why": "发行用 Python 运行时与第三方二进制原样（本机路径、旧名照查）" }
+  ],
+  "syntheticSecrets": [
+    "sk-synth-probe-62-not-a-key", "sk-synth-never-plaintext-w92", "sk-synth-runtime-0123456789abcdef-B0R3",
+    "sk-synth-provider-fedcba9876543210-B0R3", "sk-synth-rotated-9988776655443322", "sk-synth-c5-legacy-0123456789abcdef",
+    "sk-synth-c5-shell-0123456789abcdef-B", "sk-abcdefghijklmnopqrstuvwxyz123456",
+    "sk-live-secret-keychain-u0261-DO-NOT-LEAK", "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", "sk-PREFIXSHAPEaaaaaaaaaaaa12",
+    "AKIAIOSFODNN7EXAMPLE", "AKIAFAKEPROBEXYABCDE", "xoxb-fake-probe-12345", "ghp_abcdefghijklmnop1234567890abcdef"
+  ],
+  "secretAllow": [
+    { "path": "probes/absorb-P13.suite.mjs", "id": "private-key", "why": "探针自起本机测试 TLS 服务用的自签私钥（合成材料）；改成运行时生成后删此行" }
+  ],
+  "legacyResidue": [
+    { "path": "probes/absorb-P01.suite.mjs", "words": { "lawx": 1, "hesong": 1, "emilie": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P02.suite.mjs", "words": { "pilex": 3, "caseboard": 4, "xtlaw": 2, "doc-haus": 9, "mikegc": 1, "fachuan": 8 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P03.suite.mjs", "words": { "doc-haus": 7, "opensign": 2, "wraft": 2 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P04.suite.mjs", "words": { "pilex": 2, "claude-for-legal": 1, "fachuan": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P05.suite.mjs", "words": { "lawx": 4, "pilex": 3, "lexlex": 1, "hesong": 1, "lawbster": 4, "deeplaw": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P06.suite.mjs", "words": { "lawx": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P09.suite.mjs", "words": { "nlv": 17, "deeplaw": 3 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P11.suite.mjs", "words": { "lexlex": 1, "nlv": 3, "fachuan": 2 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P13.suite.mjs", "words": { "legalwork": 2, "pilex": 2, "tiangong": 4, "zhihe": 5, "lexflow": 4, "caseboard": 2, "xtlaw": 5, "nlv": 3, "mikegc": 12, "opensign": 1, "wraft": 1, "emilie": 6, "deeplaw": 5 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/absorb-P14.suite.mjs", "words": { "lawyer-agentor": 1, "opensign": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/probe-115-viz-export.mjs", "words": { "nlv": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/probe-128-viz-expansion.mjs", "words": { "nlv": 1 }, "why": "探针源码里的旧名，另案清理" },
+    { "path": "probes/probe-b7-04-quote-anchor.mjs", "words": { "doc-haus": 2 }, "why": "探针源码里的旧名，另案清理" }
+  ],
+  "narrative": [
+    { "name": "换皮", "re": "换皮" },
+    { "name": "只读取证", "re": "只读取证" },
+    { "name": "考古", "re": "考古|archaeolog" },
+    { "name": "组员跑路", "re": "组员跑路" },
+    { "name": "逆向", "re": "逆向" },
+    { "name": "原版", "re": "原版(?![式本])" },
+    { "name": "金标准", "re": "金标准" }
+  ],
+  "emails": ["laubeing-droid@users.noreply.github.com"],
+  "secrets": [
+    { "id": "github-token", "re": "gh[po]_[A-Za-z0-9]{30,}" },
+    { "id": "github-fine-grained-token", "re": "github_pat_[A-Za-z0-9_]{30,}" },
+    { "id": "api-key", "re": "(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{24,}" },
+    { "id": "aws-access-key", "re": "AKIA[0-9A-Z]{16}" },
+    { "id": "slack-token", "re": "xox[baprs]-[A-Za-z0-9-]{10,}" },
+    { "id": "private-key", "re": "-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\\s|\\\\[rn])*[A-Za-z0-9+/=]{32,}" }
+  ]
+}
