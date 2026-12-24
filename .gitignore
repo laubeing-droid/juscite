@@ -41,12 +41,15 @@ docs/internal/
 !packaging/assets-src/mcp/flint-chart-mcp/node_modules/
 !packaging/assets-src/mcp/flint-chart-mcp/node_modules/**
 
-# P02-W05: vendored pizzip/docxtemplater 的内嵌运行依赖（doc-worker 原样复制钉版，属包内资产而非安装工件；
-# pizzip/js/flate.js require pako、docxtemplater require @xmldom/xmldom——缺件即 docs 插件导入失败）
-!plugins/dsh-engine/docs/upstream/doc-worker/vendor/pizzip/node_modules/
-!plugins/dsh-engine/docs/upstream/doc-worker/vendor/pizzip/node_modules/**
-!plugins/dsh-engine/docs/upstream/doc-worker/vendor/docxtemplater/node_modules/
-!plugins/dsh-engine/docs/upstream/doc-worker/vendor/docxtemplater/node_modules/**
+# 内部工作文档（竞品考古/吸收底稿/0.2.0 档案/早期审计/缺陷调查）：本地留档，不入库、不随仓分发；新写的内部文档进 docs/internal/
+docs/absorption/
+docs/archaeology/
+docs/archive-0.2.0/
+docs/audit/
+docs/bug-hunt/
+docs/internal/
+# 本机环境配置（机器相关路径只进这一份，示例见 env.local.example.ps1）
+/tools/env.local.ps1
 .zcode/
 shell-source/public/dsh/docs/
 
