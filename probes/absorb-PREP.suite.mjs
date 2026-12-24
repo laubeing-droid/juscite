@@ -60,7 +60,8 @@ section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起�
     assert.match(rig.base, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.ok(rig.host);
     assert.ok(Array.isArray(rig.names) && Array.isArray(rig.policies));
-    assert.ok(rig.root.startsWith(join(repo, 'probes/out', 'abs-')), '临时目录应在 probes/out/abs-* 下: ' + rig.root);
+    // 数据根目录可由 JUSCITE_PROBE_DATA_ROOT 指到仓外（环境启动器会设），临时目录应落在该根目录的 abs-* 下
+    assert.ok(rig.root.startsWith(join(process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes/out'), 'abs-')), '临时目录应在探针数据根目录的 abs-* 下: ' + rig.root);
     assert.equal(process.env.JUSCITE_RUNTIME_TOKEN, 'synthetic-abs');
     const miss = await rig.request('/_absorb_no_route');
     assert.equal(miss.status, 404);
