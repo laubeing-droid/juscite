@@ -48,13 +48,12 @@ export function verifyQuote(value, quote, candidate = false) {
  *   - 仅收文本类文件（md/txt/html/json/csv/log/xml/yml；PDF/DOCX 需抽取管道，
  *     KS raw 通道不提供 → UI 具名跳过，不留死按钮）。
  *   - 上传平铺文件名（KS raw/write 同名覆盖语义；文件夹上传去目录前缀）。
- *   - 会话级 slot 语义：壳 AppShell thread 切换 clearSessionScope 清空全部
- *     登记（批4-01 钉定 scope，re-register 事件面=design.md v2 具名残项）——
- *     本插件以 2s 周期「行在场守卫式」自愈：侧栏插件行（宿主公开渲染面）在=
- *     登记活着零扰动；行消失=被清空才 disposer 先行+重登记（恰一登记项）。
- *     早期无条件周期换登记每次生成新 entryId → React key 变化 → 页体整组件
- *     周期重挂、状态清零（probe-b14 多轮随机步骤失败的已证根因）——已废。
- *     卸载插件=清单去行后 boot 不再 apply，循环随页面终止，无死入口。
+ *   - application scope：本页登记声明 scope: 'application'，壳 AppShell thread
+ *     切换 clearSessionScope 会保留它，插件侧不需要自愈。早期两版周期自愈
+ *     （无条件换登记；2s「行在场守卫式」换登记）都生成新 entryId 与新组件
+ *     工厂 → 页体整组件重挂、状态清零；后者在侧栏无「知识库」行时（折叠、
+ *     独立窗口、窄屏）必然触发（P05-W15 间歇失败的已证根因，ISS-183）——已删。
+ *     卸载插件=清单去行后 boot 不再 apply，无死入口。
  *   - 模型名取壳设置 agents.juscite.model（bundle 无 chat store 访问权；
  *     cut-120 的 composerModel 链路在 bundle 形态不可达，具名降级）。
  *
@@ -1724,46 +1723,16 @@ import ResearchPanel from './research-panel.tsx';
     }
 
     // ------------------------------------------------------------------
-    // apply：sidebar.pages keyed slot 登记 + 会话域清空自愈（具名边界见头注）
+    // apply：sidebar.pages keyed slot 登记（application scope；见头注具名边界）
     // ------------------------------------------------------------------
-
-    var keepAliveTimers = [];
-    var registeredDisposers = [];
-
-    function registerOnce(ctx) {
-      var dispose = ctx.slots.register(SLOT_DECL, function (props) {
-        return h(KnowledgeApp, props || {});
-      });
-      registeredDisposers.push(dispose);
-      return dispose;
-    }
 
     export default {
       name: 'juscite-knowledge-client',
       inject: ['slots'],
       apply: function (ctx) {
-        var current = registerOnce(ctx);
-        // 会话域自愈（行在场守卫式）：壳 AppShell 于 thread 切换 clearSessionScope
-        // 清空全部登记（批4-01 钉定 scope，re-register 事件面=design.md v2 残项）。
-        // 检测信号=侧栏插件行在 DOM 的在场性（宿主公开渲染面，零壳内省）：行在
-        // =登记活着，零扰动（早期无条件 dispose+register 每次生成新 entryId →
-        // React key 变化 → 页体整组件周期重挂、状态清零——probe-b14 多轮随机步
-        // 骤失败的已证根因，故只补登记不做周期性换登记）；行消失=被清空，disposer
-        // 先行 + 重登记（恰一登记项，零重复）。
-        var timer = setInterval(function () {
-          var alive = false;
-          try {
-            var btns = document.querySelectorAll('button[data-sidebar-hover-target]');
-            for (var i = 0; i < btns.length; i++) {
-              if ((btns[i].textContent || '').indexOf('知识库') >= 0) { alive = true; break; }
-            }
-          } catch (e) { alive = true; /* DOM 不可读时不扰动 */ }
-          if (alive) return;
-          try { current(); } catch (e) { /* 已被清空的登记项 disposer 幂等 */ }
-          registeredDisposers = [];
-          current = registerOnce(ctx);
-        }, 2000);
-        keepAliveTimers.push(timer);
+        ctx.slots.register(SLOT_DECL, function (props) {
+          return h(KnowledgeApp, props || {});
+        });
 
         // 探针诊断面（非产品功能）：renderMarkdown/markSourceReferences 纯函数
         // + 最近来源映射读面。卸载（清单去行）后本面随 bundle 消失=无死入口。

@@ -3782,42 +3782,13 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     sourceOverlay
   );
 }
-var keepAliveTimers = [];
-var registeredDisposers = [];
-function registerOnce(ctx) {
-  var dispose = ctx.slots.register(SLOT_DECL, function(props) {
-    return h2(KnowledgeApp, props || {});
-  });
-  registeredDisposers.push(dispose);
-  return dispose;
-}
 var knowledge_client_source_default = {
   name: "juscite-knowledge-client",
   inject: ["slots"],
   apply: function(ctx) {
-    var current = registerOnce(ctx);
-    var timer = setInterval(function() {
-      var alive = false;
-      try {
-        var btns = document.querySelectorAll("button[data-sidebar-hover-target]");
-        for (var i = 0; i < btns.length; i++) {
-          if ((btns[i].textContent || "").indexOf("\u77E5\u8BC6\u5E93") >= 0) {
-            alive = true;
-            break;
-          }
-        }
-      } catch (e) {
-        alive = true;
-      }
-      if (alive) return;
-      try {
-        current();
-      } catch (e) {
-      }
-      registeredDisposers = [];
-      current = registerOnce(ctx);
-    }, 2e3);
-    keepAliveTimers.push(timer);
+    ctx.slots.register(SLOT_DECL, function(props) {
+      return h2(KnowledgeApp, props || {});
+    });
     if (typeof window !== "undefined") {
       window.__JUSCITE_KB_DEBUG__ = {
         version: 1,

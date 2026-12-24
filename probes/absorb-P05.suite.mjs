@@ -177,7 +177,7 @@ section('P05-W61', '法规库阅读页与法源读取（CSV 镜像、facets/效�
     const afterReopen = await lawApi.search({ q: '检索关键词', status: 'all', pageSize: 50, page: 2 });
     assert.ok(JSON.stringify(afterReopen.items.map(r => r.id)) === JSON.stringify(beforeReopen.items.map(r => r.id)) && afterReopen.total === 120, '重启恢复：游标链重建后第 2 页 ID 序列与重开前一致');
 
-    // ⑫ 缺镜像：显示真实安装/失败状态，不要求 channel 账号；禁用后请求面卸载
+    // ⑫ 缺镜像：显示真实安装/失败状态，不要求 LawX 账号；禁用后请求面卸载
     await rig.close();
     const rig2 = await absorbRig({ plugins: ['legal'], extra: makeExtra(null, join(workRoot, 'laws2.db')), domain: 'legal' });
     try {
@@ -187,7 +187,7 @@ section('P05-W61', '法规库阅读页与法源读取（CSV 镜像、facets/效�
       };
       const lawApi2 = createLawApi(runtimeRequest2);
       const status2 = await lawApi2.status();
-      assert.ok(status2.available === false && status2.complete === false && typeof status2.error === 'string' && status2.error.length > 0, `缺镜像：真实失败状态（error=${status2.error.slice(0, 40)}…），无 channel 账号要求`);
+      assert.ok(status2.available === false && status2.complete === false && typeof status2.error === 'string' && status2.error.length > 0, `缺镜像：真实失败状态（error=${status2.error.slice(0, 40)}…），无 LawX 账号要求`);
       await assert.rejects(() => lawApi2.search({ q: '检索关键词' }), (error) => error.status === 503, '缺镜像检索：503 具名（law_mirror_unavailable）');
       assert.ok(!!rig2.host.connectionFetchResolve('/api/juscite-legal/laws/status'), '禁用前：法律请求面已注册');
       await rig2.host.disposeAllAsync();
@@ -2089,8 +2089,8 @@ section('P05-W04', '类案检索引擎与对手/法官分析（来源硬约束�
   const rp = await mod('research-parties.js');
   const cs = await mod('case-search.js');
 
-  // ── A1 doc-worker guard：归一边界（防 123 匹 1234）＋假案号/仅 case_list/网页案号全部去除并计数 ──
-  assert.equal(guard.normalizeCaseNo('（２０２４）京０１民初１２３号'), '(2024)京01民初123号', '全角归一＋小写（doc-worker 原件口径）');
+  // ── A1 πLex guard：归一边界（防 123 匹 1234）＋假案号/仅 case_list/网页案号全部去除并计数 ──
+  assert.equal(guard.normalizeCaseNo('（２０２４）京０１民初１２３号'), '(2024)京01民初123号', '全角归一＋小写（πLex 原件口径）');
   const hayBoth = guard.normalizeCaseNo('（2024）京01民初123号与（2024）京01民初1234号均系合成案号');
   assert.equal(guard.containsCaseNoWithBoundary(hayBoth, guard.normalizeCaseNo('（2024）京01民初123号')), true, '123 号独立出现命中');
   assert.equal(guard.containsCaseNoWithBoundary(guard.normalizeCaseNo('（2024）京01民初1234号'), guard.normalizeCaseNo('（2024）京01民初123号')), false, '边界防 123 匹配 1234（重复案号边界正确）');
@@ -2125,7 +2125,7 @@ section('P05-W04', '类案检索引擎与对手/法官分析（来源硬约束�
   assert.equal(gCancel.appendix.caseRefs, undefined, '取消：整删 caseRefs 不展示类案卡');
   assert.equal(gCancel.droppedCount, 4, '取消：丢弃计数=全部（不遗留新卡）');
 
-  // ── A2 doc-heuristics登记簿：真实单案完整 holding 通过；短否定/金额/跨案拼句各拒；造案号/假层级/URL/标题去除或降级计数 ──
+  // ── A2 和讼登记簿：真实单案完整 holding 通过；短否定/金额/跨案拼句各拒；造案号/假层级/URL/标题去除或降级计数 ──
   const registry = new guard.McpCaseRegistry();
   registry.record('（2024）京01民初123号：本院认为，合同解除后，已付款项应当返还，并支付资金占用利息。', 'yuandian-case', { connectorSlug: 'yuandian-case', toolName: 'yuandian_rh_case_details' });
   registry.record('（2023）沪02民初555号一审判决：驳回全部诉讼请求。', 'pkulaw-case-keyword', {});
@@ -3922,7 +3922,7 @@ section('P05-W05', '引用提取、固定版本核对、案例简报与样式', 
   }
 })
 
-section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查询计划', async () => {
+section('P05-W02', 'DeepLaw 本机发布检索、证据回执和义务查询计划', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
   const { createHash } = await import('node:crypto')
@@ -6707,6 +6707,11 @@ writeFileSync(join(model,'model_quantized.onnx'),weights)
      await legacy()
 
      await mount('juscite-knowledge')
+     // ISS-183 守卫：合成壳没有侧栏“知识库”行。页体在 5s 内必须恒等——客户端旧实现在这种
+     // 场景下每 2 秒注销重登记一次（新登记号 + 新组件工厂），整页重挂、状态清零。
+     const kbRoot=await page.evaluate(()=>{const el=document.querySelector('[data-kb-app]');if(el)el.__kbRootMark='p05-w15';return Boolean(el)})
+     await page.waitForTimeout(5000)
+     assert.ok(kbRoot&&await page.evaluate(()=>document.querySelector('[data-kb-app]')?.__kbRootMark==='p05-w15'),'知识库页体 5s 内被重挂载（侧栏无“知识库”行时不得注销重登记）')
      const panel=page.locator('[data-kb-sources]')
      await panel.locator('summary').first().click()
      await panel.getByLabel('原件案件编号').fill(caseId)
@@ -10384,7 +10389,7 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
   const rig = await absorbRig({ plugins: ['skills'] })
   const tempDir = mkdtempSync(join(tmpdir(), 'p05-w20-meth-'))
   try {
-    // 1. 14 个 doc-worker 变体全部落盘 references/doc-practice/，且无旧 law_search 或虚假保证
+    // 1. 14 个 πLex 变体全部落盘 references/doc-practice/，且无旧 law_search 或虚假保证
     const expectedVariants = [
       'legal-case-analysis/references/doc-practice/case-context-overview.md',
       'legal-case-analysis/references/doc-practice/case-summary.md',
@@ -10409,7 +10414,7 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
       assert.equal(txt.includes('单次检索即覆盖全部匹配材料'), false, `${rel} 不得保留虚假保证`)
     }
 
-    // 2. 六份角色 SKILL.md 均已并入 channel 方法段（保留既有正文）
+    // 2. 六份角色 SKILL.md 均已并入 LawX 方法段（保留既有正文）
     const roleChecks = [
       ['legal-case-analysis', '主助手方法'],
       ['document_drafting', '文书方法'],
@@ -10421,10 +10426,10 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
     for (const [skill, marker] of roleChecks) {
       const txt = readFileSync(join(root, 'packaging/assets-src/skills', skill, 'SKILL.md'), 'utf8')
       assert.ok(txt.includes(marker), `${skill}/SKILL.md 缺 ${marker}`)
-      assert.ok(txt.includes('P13-W170 / K0054'), `${skill}/SKILL.md 缺 channel 来源标注`)
+      assert.ok(txt.includes('P13-W170 / K0054'), `${skill}/SKILL.md 缺 LawX 来源标注`)
     }
     const lrTxt = readFileSync(join(root, 'packaging/assets-src/skills/legal_research/SKILL.md'), 'utf8')
-    assert.ok(lrTxt.includes('references/cn-research/fact_search.md'), 'legal_research 必须保留既有 cn-doc 引用')
+    assert.ok(lrTxt.includes('references/cn-research/fact_search.md'), 'legal_research 必须保留既有 lexlex 引用')
 
     // 3. chinese-legal-citation：MIT LICENSE + 10 refs + 宿主接线约束
     const citDir = join(root, 'packaging/assets-src/skills/chinese-legal-citation')
@@ -10458,7 +10463,7 @@ section('P05-W20', '技能方法资产并入与选用：六助手方法、52 法
     assert.equal(emptyRes.empty, true)
 
     const builtinRes = searchMethodEntries('', { rootDir: tempDir })
-    assert.ok(builtinRes.total >= 13, '须读取内置 13 条 billing-ref methodology')
+    assert.ok(builtinRes.total >= 13, '须读取内置 13 条 lawbster methodology')
     assert.ok(builtinRes.items.every((it) => it.legalVerified === false))
 
     const imp1 = importMethodEntry({
@@ -10809,7 +10814,7 @@ section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收�
       'K0572 产品文本明示本机保存不等于全部数据已静态加密',
     )
 
-    // K0584：approved 新协议版本时旧同意无效并提示复阅；当前同版本 accepted 可继续；draft 不误触发发布；无 500MB/billing-ref夸口
+    // K0584：approved 新协议版本时旧同意无效并提示复阅；当前同版本 accepted 可继续；draft 不误触发发布；无 500MB/律小虾夸口
     const sameConsent = { version: LEGAL_PUBLICATION.version, acceptedAt: '2026-12-06T00:00:00.000Z', kind: 'accepted' }
     assert.equal(LEGAL_PUBLICATION.status, 'approved')
     assert.equal(hasCurrentLegalConsent(LEGAL_PUBLICATION, sameConsent), true, 'K0584 当前同版本 accepted 有效')
@@ -10822,7 +10827,7 @@ section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收�
     assert.equal(needsLegalConsent(draftPub, null), false, 'K0584 draft 状态不误触发正式发布同意')
     assert.equal(needsLegalConsent(LEGAL_PUBLICATION, { ...sameConsent, kind: 'draft-read' }), true, 'K0584 draft 阅读记录不冒充正式同意')
     const fullLegalPubJson = JSON.stringify(LEGAL_PUBLICATION)
-    assert.equal(/billing-ref|500MB/.test(fullLegalPubJson), false, 'K0584 不声称billing-ref法规库弱或我方 500MB 已验')
+    assert.equal(/律小虾|500MB/.test(fullLegalPubJson), false, 'K0584 不声称律小虾法规库弱或我方 500MB 已验')
 
     // =========================================================================
     // 场景 2：6 条现有行为边界断言（U0114/U0127/U0203/U0211/U0224/U0232）+ LW30
