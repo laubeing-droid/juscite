@@ -176,7 +176,12 @@ const manifest = {
   counts,
   probes,
 };
-writeFileSync(OUT, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+// 内容没变就不动文件：只变生成日期会让每次回归都弄脏工作树（#181）
+let unchanged = false;
+try {
+  unchanged = JSON.stringify({ ...JSON.parse(readFileSync(OUT, 'utf8')), generated: '' }) === JSON.stringify({ ...manifest, generated: '' });
+} catch { /* 首次生成或旧文件读不出：照常写 */ }
+if (!unchanged) writeFileSync(OUT, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
 console.log(`GEN-MANIFEST-OK ${OUT}`);
 console.log(`  total=${probes.length} ` + CATEGORIES.map((c) => `${c}=${counts[c]}`).join(' ') + ` 底座=${probes.filter((p) => p.role === '底座').length}`);
