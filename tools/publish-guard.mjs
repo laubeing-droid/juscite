@@ -147,7 +147,9 @@ function runPush() {
   }
   // 区间里引入的全部对象：树对象也带路径，先用 batch-check 定类型
   const entries = git(['rev-list', '--objects', ...fresh]).toString('utf8').split('\n').map((l) => ({ sha: l.slice(0, 40), path: l.slice(41) })).filter((e) => /^[0-9a-f]{40}$/.test(e.sha) && e.path);
-  const types = spawnSync('git', ['-C', REPO, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: entries.map((e) => e.sha).join('\n') + '\n', maxBuffer: 1 << 30 }).toString('utf8').split('\n');
+  const typed = spawnSync('git', ['-C', REPO, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: entries.map((e) => e.sha).join('\n') + '\n', maxBuffer: 1 << 30 });
+  if (typed.status !== 0) throw new Error('git cat-file --batch-check failed: ' + (typed.error || typed.stderr.toString()));
+  const types = typed.stdout.toString('utf8').split('\n');
   const typeOf = new Map(types.map((t) => [t.slice(0, 40), t.slice(41).trim()]));
   const blobs = entries.filter((e) => typeOf.get(e.sha) === 'blob');
   for (const e of blobs) denyCheck(e.path, out);
@@ -267,6 +269,18 @@ function selftest() {
     put('vendor/a/node_modules/p/q.js', 'made with LawX\n');
     r = commit('chore: vendored');
     expect('第三方包目录下任意深度的文件放行', r.status === 0, tail(r));
+
+    // 推送层：历史上曾有、后来删掉的脏文件也要被拦（--push 对全历史 blob 做内容检查；
+    // 造这段历史要暂时摘掉钩子，否则加脏文件那一步就被提交前拦下了）
+    git(['config', 'core.hooksPath', '']);
+    put('hist/gone.md', 'made with LawX at some point\n');
+    commit('chore: historical dirty file');
+    sh('git rm -q hist/gone.md');
+    commit('chore: drop the dirty file');
+    git(['config', 'core.hooksPath', 'tools/hooks']);
+    const p3 = push();
+    expect('历史里删掉的脏文件在推送前仍被拦（--push 扫全历史 blob）', p3.status !== 0 && /hist\/gone\.md/.test(p3.stdout + p3.stderr), tail(p3));
+    sh('git reset -q --hard HEAD~2');
   } finally {
     REPO = process.env.PUBLISH_GUARD_REPO || process.cwd();
     rmSync(dir, { recursive: true, force: true });
