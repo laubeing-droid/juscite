@@ -9743,7 +9743,7 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
   const Module = (await import('node:module')).default;
   const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
-  const { dirname, join, resolve } = await import('node:path');
+  const { dirname, join, resolve, isAbsolute } = await import('node:path');
   const { fileURLToPath, pathToFileURL } = await import('node:url');
   const { DatabaseSync } = await import('node:sqlite');
   const { createHash } = await import('node:crypto');
@@ -9862,6 +9862,7 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
     writeFileSync(join(dirname(rendererRoot), 'outside.html'), '<html>outside</html>', 'utf8');
     const savedUserData = process.env.JUSCITE_USER_DATA_DIR;
     process.env.JUSCITE_USER_DATA_DIR = shellUserData;
+    const savedOrgDb = process.env.JUSCITE_ORGANIZATIONS_DB;
     const origLoad = Module._load;
     const fakeElectron = {
       app: {
@@ -9896,6 +9897,10 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
       };
       const req = createRequire(join(repo, 'shell-source', 'package.json'));
       const mainIndexMod = req(join(shellOutMain, 'index.js'));
+      // 守卫：旧缝（JUSCITE_USER_DATA_DIR）下壳不得把组织库路径设成相对路径——曾拼出 modules/organizations.sqlite
+      // 落到进程当前目录（仓库根），随后同进程里起的工作台插件就照着它落库。
+      assert.ok(!process.env.JUSCITE_ORGANIZATIONS_DB || (isAbsolute(process.env.JUSCITE_ORGANIZATIONS_DB) && process.env.JUSCITE_ORGANIZATIONS_DB.startsWith(join(workRoot, 'shell-rt'))),
+        '壳设定的组织库路径须为绝对路径且落在本段数据根下：' + process.env.JUSCITE_ORGANIZATIONS_DB);
       assert.equal(typeof mainIndexMod.isAllowedNavigation, 'function', 'isAllowedNavigation 从壳主进程编译产物导出');
       const guard = (url) => mainIndexMod.isAllowedNavigation(url, rendererRoot);
       // 1) 根内 index.html（含 hash/query）
@@ -9918,6 +9923,8 @@ section('P01-W05', '助理渠道、社区页与系统守卫（导航/飞行模�
       Module._load = origLoad;
       if (savedUserData === undefined) delete process.env.JUSCITE_USER_DATA_DIR;
       else process.env.JUSCITE_USER_DATA_DIR = savedUserData;
+      if (savedOrgDb === undefined) delete process.env.JUSCITE_ORGANIZATIONS_DB;
+      else process.env.JUSCITE_ORGANIZATIONS_DB = savedOrgDb;
       rmSync(workRoot, { recursive: true, force: true });
     }
     console.log('PASS P01-W05 A0584 五种 URL 判定：根内放行；根外/同名前缀/编码越界/https 全拒；dev 同源');

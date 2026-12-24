@@ -178,8 +178,11 @@ const pendingOrgRoot = typeof initialSettings.agents.juscite.pendingOrgDataRoot 
   ? initialSettings.agents.juscite.pendingOrgDataRoot.trim()
   : '';
 const runtimeDataDir = resolveRuntimeDataDir(pendingOrgRoot || initialSettings.agents.juscite.dataDir, dataRoot.runtimeDir);
-if (!process.env.JUSCITE_ORGANIZATIONS_DB) {
-  process.env.JUSCITE_ORGANIZATIONS_DB = join(dataRoot.runtimeDir, 'modules', 'organizations.sqlite');
+// 组织库路径取已解析的 runtimeDataDir（settings 的 dataDir，缺省回落 runtimeDir）：旧缝
+// JUSCITE_USER_DATA_DIR 下 dataRoot.runtimeDir 为空串，直接拼会得到相对路径，插件侧按进程
+// 当前目录落库（P01-W05 曾在仓库根写出 modules/organizations.sqlite）；解析不出目录就不设。
+if (!process.env.JUSCITE_ORGANIZATIONS_DB && runtimeDataDir) {
+  process.env.JUSCITE_ORGANIZATIONS_DB = join(runtimeDataDir, 'modules', 'organizations.sqlite');
 }
 const mcpConfiguration = new McpConfigurationOwner(resolve(appRoot, process.env.JUSCITE_MCP_CONFIG || join(runtimeDataDir, 'mcp.json')),
   join(appRoot, app.isPackaged ? 'juscite/plugins/dsh-engine/workspace' : '../plugins/dsh-engine/workspace'));
