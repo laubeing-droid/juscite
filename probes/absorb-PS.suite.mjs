@@ -309,15 +309,17 @@ section('PS04', '重任务、资源与费用：额度双层准入、视频并发
     }
     console.log(`PS04-PENDING(P13-W06): 界面注明「取消后已发出的请求仍可能计费，以服务商账单为准」与任务占用并进用量视图——归 P13-W06 A1123(b)，未施工；「仍可能计费」匹配文件数=${inflight}。非验收通过项，见施工记录剩余缺项。`);
 
-    // N：负向（预期7）——不出现全局金额硬停（业主 2026-12-08 决定不做）
-    let hardStop = 0;
+    // N：负向（预期7）——不出现全局金额硬停（业主 2026-12-08 决定不做）。
+    // 只查代码文件：来源登记等文档里写的「无金额硬停」是合规声明，不是实现。
+    const hardStopFiles = [];
     for (const dir of ['runtime/src', 'plugins']) {
       try {
-        const out = execSync(`grep -rliE "maxCost|costLimit|cost_limit|金额上限|金额硬停|usdCap|spendLimit|hardCapUsd" "${join(process.cwd(), dir)}" 2>NUL`, { encoding: 'utf8' }).trim();
-        hardStop += out ? out.split(/\r?\n/).filter(Boolean).length : 0;
+        const out = execSync(`grep -rliE "maxCost|costLimit|cost_limit|金额上限|金额硬停|usdCap|spendLimit|hardCapUsd" --include="*.js" --include="*.mjs" --include="*.cjs" --include="*.ts" --include="*.tsx" --include="*.py" --exclude-dir=node_modules "${join(process.cwd(), dir)}" 2>NUL`, { encoding: 'utf8' }).trim();
+        hardStopFiles.push(...(out ? out.split(/\r?\n/).filter(Boolean) : []));
       } catch { /* 零匹配 exit 1 → 计 0 */ }
     }
-    check('N1 负向：全仓（runtime/plugins）无全局金额硬停实现', hardStop === 0, '硬停模式匹配文件数=' + hardStop);
+    check('N1 负向：全仓（runtime/plugins 的代码文件）无全局金额硬停实现', hardStopFiles.length === 0,
+      hardStopFiles.length ? '硬停模式匹配文件=' + hardStopFiles.join('；') : '硬停模式在代码文件中零匹配');
     check('N2 负向佐证：现有预算字段是 token 预算非金额（contract/types.ts tokenBudget）',
       read('runtime/src/contract/types.ts').includes('tokenBudget?: number | null;'));
   }
