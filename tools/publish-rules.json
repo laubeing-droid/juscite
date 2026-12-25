@@ -132,6 +132,10 @@
     {
       "glob": "packaging/assets-src/office-runtime/forensics/**",
       "why": "模型权重等二进制，随机字节会撞短词"
+    },
+    {
+      "path": "tools/narrative-cleanup.mjs",
+      "why": "叙述词清理脚本：替换逻辑含搜索词字面量"
     }
   ],
   "exemptSecrets": [
