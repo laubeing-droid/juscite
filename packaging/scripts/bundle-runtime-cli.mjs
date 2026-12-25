@@ -11,7 +11,11 @@ const esbuild = createRequire(new URL('../../shell-source/package.json', import.
 // PS01 候选构建审读登记（2026-12-14）：modules/support-diagnostics.js（P13-W32 引入，
 // e81040a4）在启动图内用 import.meta.url 构造静态模块身份 URL（CPU 采样帧命名表，
 // support-diagnostics.ts:59–66；无动态加载、无路径外泄），与既有四锚同类，准予改写。
-const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js', 'modules/support-diagnostics.js']);
+// 审读登记（2026-12-26）：tools/local-command.js（#189 沙箱执行体引入，3d2ec61a6）用
+// import.meta.url 定位 sibling 文件 sandbox_executor.py（external-sandbox 执行体，
+// ADR 0001）；静态身份解析、无动态加载；juscite 整树在 unpack glob 内，打包态执行体
+// 为盘上实文件，改写锚点语义（../dist/tools/）与 sibling 查找兼容，准予改写。
+const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js', 'modules/support-diagnostics.js', 'tools/local-command.js']);
 
 /** Also accepts a temporary runtimeBuild/cli input and sibling bundle outfile.
  * write:false computes the exact same bytes without refreshing an installed artifact.
