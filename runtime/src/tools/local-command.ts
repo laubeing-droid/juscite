@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { resolveUnderRoot } from '../server/path-guard.js';
 
@@ -39,15 +38,11 @@ function cleanEnv() {
   return env;
 }
 
-/** external-sandbox（ADR 0001）：经随包 Python 执行体（AppContainer 默认拒绝、白名单放行）
- *  运行已解析的程序；子进程 stdio 经执行体透传；取消/超时＝杀执行体进程树。 */
-function spawnViaExecutor(o: {python: string; executor: string; workspace: string; dataDir?: string;
-  cwd: string; argv: string[]}, opts: {signal?: AbortSignal}): ChildProcess {
-  const roots = JSON.stringify({writable: [o.workspace, o.dataDir, tmpdir()].filter(Boolean)});
-  const rootsFile = join(tmpdir(), `juscite-sandbox-roots-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
-  writeFileSync(rootsFile, roots);
-  opts.signal?.addEventListener('abort', () => { try { rmSync(rootsFile, {force: true}); } catch { /* tmp 垃圾可忍 */ } }, {once: true});
-  return spawn(o.python, [o.executor, '--roots', rootsFile, '--cwd', o.cwd, '--', ...o.argv],
+/** external-sandbox（ADR 0001）：经随包 Python 执行体（受限令牌特权剥离，
+ *  契约见 docs/adr/0001-sandbox-executor-contract.md）运行已解析的程序；
+ *  子进程 stdout/stderr 经执行体泵送透传；取消/超时＝杀执行体进程树。 */
+function spawnViaExecutor(o: {python: string; executor: string; cwd: string; argv: string[]}): ChildProcess {
+  return spawn(o.python, [o.executor, '--cwd', o.cwd, '--', ...o.argv],
     {cwd: o.cwd, windowsHide: true, shell: false, detached: false, stdio: ['ignore', 'pipe', 'pipe']});
 }
 
@@ -98,7 +93,7 @@ export async function run(args: Record<string, unknown>, ctx: {workspace?: strin
   const stdout = makeTailSink(), stderr = makeTailSink();
   const externalExecutor = join(dirname(fileURLToPath(import.meta.url)), 'sandbox_executor.py');
   const child = (external
-    ? spawnViaExecutor({python: process.env.JUSCITE_OFFICE_PYTHON || 'py', executor: externalExecutor, workspace: root, dataDir: ctx.dataDir, cwd: directory, argv}, {signal})
+    ? spawnViaExecutor({python: process.env.JUSCITE_OFFICE_PYTHON || 'py', executor: externalExecutor, cwd: directory, argv})
     : spawn(program, argv.slice(1), {cwd: directory, env, windowsHide: true, shell: false, detached: !windows,
       stdio: ['ignore', 'pipe', 'pipe']})) as ChildProcessWithoutNullStreams;
   child.stdout.on('data', stdout.push);

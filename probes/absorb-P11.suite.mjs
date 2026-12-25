@@ -285,13 +285,66 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     // ADR 0001：workspace-write 放行（cwd 锁工作区）；external-sandbox 在原生执行体缺位时具名拒绝
     const wsWrite=await run({argv:node('console.log("ws-write ok")')},{workspace,sandboxMode:'workspace-write'})
     assert.equal(wsWrite.exitCode,0,'workspace-write 应可执行（ADR 0001 联动矩阵）')
-    // ADR 0001/契约：external-sandbox＝经 Python 执行体运行（策略级隔离：cwd 锁＋逐条审批）。
-    // OS 级 AppContainer 隔离为后续增强（ctypes 兼容性留项）。当前验证执行体正链路。
+    // ADR 0001/契约：external-sandbox＝经 Python 执行体运行（OS 级受限令牌：
+    // 特权删除＋stdout 泵送透传；契约见 docs/adr/0001-sandbox-executor-contract.md）。
     {
       const okExec=await run({argv:[process.execPath,'-e','console.log("external-sandbox-exec-ok")']},{workspace,sandboxMode:'external-sandbox'})
       assert.equal(okExec.exitCode,0,'external-sandbox 命令应可执行（经 Python 执行体）：'+JSON.stringify(okExec).slice(0,200))
-      assert.ok(okExec.stdout.includes('external-sandbox-exec-ok'),'external-sandbox 执行体 stdout 透传正常')
+      assert.ok(okExec.stdout.includes('external-sandbox-exec-ok'),'external-sandbox 执行体 stdout 泵送透传正常')
       assert.equal(await run({argv:node('')},{workspace,sandboxMode:'external-sandbox'}).then(r=>r.exitCode).catch(e=>1),0,'external-sandbox 空命令退出码 0')
+      // OS 级负链路：受限令牌子进程的特权被删除（SeTimeZonePrivilege 不在特权表、不可启用）；
+      // 对照组（workspace-write，不经执行体）同探针特权可启用——证明判别器本身有效。
+      const privProbe=join(workspace,'sandbox-priv-probe.py')
+      writeFileSync(privProbe,[
+        "import ctypes, sys",
+        "from ctypes import wintypes",
+        "adv = ctypes.WinDLL('advapi32.dll', use_last_error=True)",
+        "ker = ctypes.WinDLL('kernel32.dll', use_last_error=True)",
+        "class LUID(ctypes.Structure):",
+        "    _fields_ = [('LowPart', wintypes.DWORD), ('HighPart', wintypes.LONG)]",
+        "class LUID_AND_ATTRIBUTES(ctypes.Structure):",
+        "    _fields_ = [('Luid', LUID), ('Attributes', wintypes.DWORD)]",
+        "ker.GetCurrentProcess.restype = wintypes.HANDLE",
+        "adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]",
+        "adv.GetTokenInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]",
+        "h = wintypes.HANDLE()",
+        "if not adv.OpenProcessToken(ker.GetCurrentProcess(), 0x8 | 0x20, ctypes.byref(h)):",
+        "    print('TOKENERR open'); sys.exit(2)",
+        "ret = wintypes.DWORD()",
+        "adv.GetTokenInformation(h, 3, None, 0, ctypes.byref(ret))",
+        "raw = ctypes.create_string_buffer(ret.value)",
+        "if not adv.GetTokenInformation(h, 3, raw, ret.value, ctypes.byref(ret)):",
+        "    print('TOKENERR info'); sys.exit(2)",
+        "n = wintypes.DWORD.from_buffer_copy(raw).value",
+        "names = []",
+        "for i in range(n):",
+        "    e = LUID_AND_ATTRIBUTES.from_buffer_copy(raw, 4 + i * ctypes.sizeof(LUID_AND_ATTRIBUTES))",
+        "    nm = ctypes.create_unicode_buffer(64); sz = wintypes.DWORD(64)",
+        "    if adv.LookupPrivilegeNameW(None, ctypes.byref(e.Luid), nm, ctypes.byref(sz)):",
+        "        names.append(nm.value)",
+        "print('PRILIST=' + ','.join(names))",
+        "luid = LUID()",
+        "if not adv.LookupPrivilegeValueW(None, 'SeTimeZonePrivilege', ctypes.byref(luid)):",
+        "    print('TZENABLE=missing'); sys.exit(0)",
+        "class TP1(ctypes.Structure):",
+        "    _fields_ = [('PrivilegeCount', wintypes.DWORD), ('Privileges', LUID_AND_ATTRIBUTES * 1)]",
+        "p = TP1(1); p.Privileges[0].Luid = luid; p.Privileges[0].Attributes = 2",
+        "adv.AdjustTokenPrivileges.argtypes = [wintypes.HANDLE, wintypes.BOOL, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]",
+        "adv.AdjustTokenPrivileges.restype = wintypes.BOOL",
+        "r2 = adv.AdjustTokenPrivileges(h, False, ctypes.byref(p), 0, None, None)",
+        "err = ctypes.get_last_error()",
+        "print('TZCHECK=ret=%d err=%d present=%d' % (r2, err, int('SeTimeZonePrivilege' in names)))",
+        "print('TZENABLE=' + ('denied' if err == 1300 else 'ok'))",
+        "sys.exit(0)",
+      ].join('\n'))
+      const ctrl=await run({argv:['py',privProbe]},{workspace,sandboxMode:'workspace-write'})
+      assert.equal(ctrl.exitCode,0,'对照组探针（workspace-write）应可执行：'+JSON.stringify(ctrl).slice(0,200))
+      assert.ok(ctrl.stdout.includes('SeTimeZonePrivilege'),'对照组令牌持有 SeTimeZonePrivilege：'+ctrl.stdout)
+      assert.ok(ctrl.stdout.includes('TZENABLE=ok'),'对照组（不经执行体）可启用已持有特权，判别器有效：'+ctrl.stdout)
+      const sandboxed=await run({argv:['py',privProbe]},{workspace,sandboxMode:'external-sandbox'})
+      assert.equal(sandboxed.exitCode,0,'执行体探针应可执行：'+JSON.stringify(sandboxed).slice(0,200))
+      assert.ok(sandboxed.stdout.includes('TZENABLE=denied'),'OS 级特权剥离生效（受限令牌不可启用已持有特权）：'+sandboxed.stdout)
+      assert.ok(!sandboxed.stdout.includes('SeTimeZonePrivilege'),'执行体子进程令牌特权表无 SeTimeZonePrivilege：'+sandboxed.stdout)
     }
     assert.equal(await killTree({}),false)
     if(process.platform==='win32'){
