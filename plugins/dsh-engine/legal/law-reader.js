@@ -165,7 +165,7 @@ function scanCsvRows(
   })
 }
 
-/** 确定性分词：分隔符切分 + 去非字母数字 + 去重 + 上限 8（原版 queryTerms 的
+/** 确定性分词：分隔符切分 + 去非字母数字 + 去重 + 上限 8（技术储备原型 queryTerms 的
  * 概念提升链属 FTS 形态不搬，头注具名）。 */
 function splitSearchTerms(q) {
   const terms = q

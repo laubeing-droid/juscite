@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""防改差 · 金标准账本。
+"""防改差 · 基准参照账本。
 
 改 V6 最怕的不是新功能没做好，而是**修一处、坏一处**：为了拦一种错写法，把正常写法也拦了；
 改了排版，某张图悄悄变了样。这个脚本把「现在的行为」记成账，任何变化都要**明说、记理由**才能过。
@@ -140,7 +140,7 @@ def check_outputs():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="防改差：金标准账本")
+    ap = argparse.ArgumentParser(description="防改差：基准参照账本")
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--reason")
     a = ap.parse_args(argv)

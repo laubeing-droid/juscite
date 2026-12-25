@@ -6,7 +6,7 @@
  *   归位——研究状态只在计划（plan）或阶段（phase）变化刷新；远端轮询退避规格
  *   （首等约 10 秒、服务端 backoff、两次进度相同加 5 秒）**仅在显式配置远端时**
  *   启用；本机任务直接复用任务事件，不起 Bash sleep。
- * - 仅终态完成（done）时呈现原版本报告内容（不让二次模型改写）；终态失败或取消
+ * - 仅终态完成（done）时呈现技术储备原型本报告内容（不让二次模型改写）；终态失败或取消
  *   不拉报告（具名 reason）；渲染保留引用锚点（[n]/[^key] 原样保留）而禁主动 HTML
  *   （全部标签转义，引用只作可读文本，不渲染成可点击外链）。
  * - 研究主方法仍归 legal；不接 CMA SDK（记录卡 U0170 明确否决）。任务事件源接线
@@ -101,7 +101,7 @@ export function mountDeepResearch(ctx, { now = defaultNow, remoteConfigured = fa
   }))
   ctx.tools.register(defineTool({
     name: 'deep_research_report',
-    description: '读取一个已完成深度调研任务的终态报告原文（原版本呈现，不改写；未完成/失败/取消时不返回报告）。',
+    description: '读取一个已完成深度调研任务的终态报告原文（技术储备原型本呈现，不改写；未完成/失败/取消时不返回报告）。',
     parameters: { task_id: { type: 'string', required: true, description: '深度调研任务 id.' } },
     execute(args) {
       const task = tasks.get(String(args?.task_id ?? ''))

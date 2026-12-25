@@ -22,7 +22,7 @@
  *      显式 keep_recent 优先、短上下文 noop；kernel_folded 如实 false（stub）。
  *   E. 三名进具名白名单 + policy 面（data_compliance=on-request→审批门；
  *      fact/compress=auto→asking 策略下 whitelist-fallback，untrusted 仍过门）；
- *      MCP tools/list 三工具在册且 inputSchema 对齐原版；GUI 上下文解析器覆盖。
+ *      MCP tools/list 三工具在册且 inputSchema 对齐技术储备原型；GUI 上下文解析器覆盖。
  *
  * 探针自带假 compliance worker（python：读 payload → 写 task_state/结果文件），
  * 全程零外网零模型配额。端口占用等 3 秒重试一次。
@@ -411,7 +411,7 @@ try {
   const reviewId = createdReview.json?.task_id;
   check(
     'A3',
-    'POST tasks JSON → 201 {task_id}（10-hex，原版双协议之一）',
+    'POST tasks JSON → 201 {task_id}（10-hex，技术储备原型双协议之一）',
     createdReview.status === 201 && /^[a-f0-9]{10}$/.test(String(reviewId)),
     createdReview.text.slice(0, 160),
   );
@@ -480,7 +480,7 @@ try {
   const inputDl = await rawGet(rt, `/data-compliance/tasks/${desId}/input`);
   check(
     'A9',
-    '4 段 input 流：inline + 原始输入内容（原版 tasks/:id/input）',
+    '4 段 input 流：inline + 原始输入内容（技术储备原型 tasks/:id/input）',
     inputDl.status === 200 &&
       /inline; filename=/i.test(inputDl.headers.get('content-disposition') ?? '') &&
       inputDl.body.toString('utf8').includes('110101199001011234'),
@@ -791,7 +791,7 @@ try {
   );
   check(
     'E5',
-    'inputSchema 对齐原版：data_compliance action enum+required；fact claims required；compress mode enum/no required',
+    'inputSchema 对齐技术储备原型：data_compliance action enum+required；fact claims required；compress mode enum/no required',
     byName.data_compliance?.inputSchema?.required?.includes('action') &&
       ['review', 'desensitize', 'poll'].every((value) => byName.data_compliance.inputSchema.properties.action.enum.includes(value)) &&
       byName.fact_verification_finalize?.inputSchema?.required?.includes('claims') &&

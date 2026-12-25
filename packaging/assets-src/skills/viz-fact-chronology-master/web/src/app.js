@@ -508,7 +508,7 @@ function relRoute(pa,pb){
   return roundedPath(pts,R);
 }
 function stateMark(e,x,y,r,c){
-  /* 照原版图例：待审 = 浅填充加同色描边；已确认 = 实心；有争议 = 带斜线的圈；大致日期 = 菱形；把握较低 = 记号缩小 */
+  /* 照技术储备原型图例：待审 = 浅填充加同色描边；已确认 = 实心；有争议 = 带斜线的圈；大致日期 = 菱形；把握较低 = 记号缩小 */
   if(e.est||e.stmtOnly) r=r*.78;
   const done=e.rev==='done', fill=done?c:tint(c,.42), st=done?'':`stroke="${c}" stroke-width="1.6"`;
   if(e.disp==='有争议') return `<circle cx="${x}" cy="${y}" r="${r-.3}" fill="${tint(c,.42)}" stroke="${c}" stroke-width="1.6"/><path d="M${x-r*.62} ${y+r*.62} L${x+r*.62} ${y-r*.62}" stroke="${c}" stroke-width="1.6"/>`;

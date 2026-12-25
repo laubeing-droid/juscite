@@ -7,7 +7,7 @@
  * docs/internal/research/2026-11-19-DSH-compat-and-absorb/
  * absorb-opencode-line.md:76 + port-plan-modular-20261117.md:520）。
  *
- * 架构翻译（原版六独立 stdio server → 本仓既有链）：原版经 opencode.json
+ * 架构翻译（技术储备原型六独立 stdio server → 本仓既有链）：技术储备原型经 opencode.json
  * mcp 段 spawn 六个进程、直开 App DB；本仓执行器全部落在 juscite-gui 这一个
  * MCP stdio server（TOOLS 表追加，tools/mcp-server.ts），经 runtime HTTP 面
  * 调各模块——cases/evidence/skills/documents/attachments/schedule/tasks 七面
@@ -650,7 +650,7 @@ export const FIRST_PARTY_TOOL_DEFS: ToolDef[] = [
   },
   {
     name: 'list_tasks',
-    description: '倒序列出案件待办；caseId 在场按案件过滤（原版缺案返空数组语义同款）。',
+    description: '倒序列出案件待办；caseId 在场按案件过滤（技术储备原型缺案返空数组语义同款）。',
     inputSchema: {
       type: 'object',
       properties: {

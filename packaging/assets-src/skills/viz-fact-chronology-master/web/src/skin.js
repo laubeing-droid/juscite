@@ -143,7 +143,7 @@ function playTools(){
 }
 
 /* =====================================================================
-   新建：上传材料之前的界面（照原版 New chronology 的结构）
+   新建：上传材料之前的界面（照技术储备原型 New chronology 的结构）
    ===================================================================== */
 const NEW={name:'',src:'firm',q:'',files:[],seq:0};
 const EXTN=f=>{ const m=/\.([a-z0-9]+)$/i.exec(f); return m?m[1].toUpperCase():'文本'; };
@@ -185,7 +185,7 @@ function addPaste(){ const n=$('#pname').value.trim()||'粘贴的文字', t=$('#
   NEW.seq++; NEW.files.push({id:'L-'+String(NEW.seq).padStart(2,'0'),name:n,size:new Blob([t]).size,ext:'文本',kind:'',date:'',dsrc:'',read:true,text:t});
   $('#pastem').remove(); S.view='stage'; render(); }
 function copyText(t){ try{ navigator.clipboard.writeText(t).then(()=>toast('已复制'),()=>toast('复制未成功，请手动选取')); }catch(e){ toast('复制未成功，请手动选取'); } }
-/* 材料清单：上传之后、读取之前（照原版 Documents 表） */
+/* 材料清单：上传之后、读取之前（照技术储备原型 Documents 表） */
 function viewStage(){
   const fs=NEW.files, n=fs.filter(f=>f.read).length;
   return `<div class="nw">

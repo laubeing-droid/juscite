@@ -669,7 +669,7 @@ export function createShelfService(config = {}) {
     },
 
     /**
-     * apply：AI 产出并入正文（append 语义，原版 docs:ai:apply 同款「插入文档」）。
+     * apply：AI 产出并入正文（append 语义，技术储备原型 docs:ai:apply 同款「插入文档」）。
      * P13-W150（K0053）：同 turn 双投只落一次——开头先 SELECT applied_at，非 NULL
      * 直接返回既有已应用结果（不再 append/update）；其后读轮次/正文、核对期望版本、
      * 写正文与 applied_at 包进同库 SAVEPOINT apply_ai_turn（异常 ROLLBACK TO+RELEASE

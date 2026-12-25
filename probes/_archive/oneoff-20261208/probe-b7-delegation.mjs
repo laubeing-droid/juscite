@@ -7,7 +7,7 @@
  *       事件→子会话在 UI 可见」；验收底册 .tmp-bughunt/audit/named-caliber-1.md
  *       『全量目标深度』+ 逐工具形状表口径（B1 十二工具的逐字段纪律同型适用）。
  *
- * 原版语义锚点（只读取证，逻辑改写非复制）：
+ * 技术储备原型语义锚点（只读审读，逻辑改写非复制）：
  *   - delegation/delegation-runtime.js：ChildRunRecord/预算三门（enabled/
  *     maxParallel/maxChildRuns 每父线程）/FileDelegationStore(<dataDir>/
  *     child-runs)/aggregateChildRuns/recordExternalUsage（子用量记父线程账）；
@@ -37,7 +37,7 @@
  *      （milestone item_updated ×2 + 完成帧 item_created/tool_call_finished）
  *      载荷对齐 normalizeChildMetadata → 子用量记父账（usage 事件）→
  *      diagnostics 面 spawns 计数 + 二次 spawn 警告。
- *   C. 预算门与归属门（具名拒绝，原版 message 原文）：disabled→403
+ *   C. 预算门与归属门（具名拒绝，技术储备原型 message 原文）：disabled→403
  *      policy_blocked / maxParallel 并发→409 / maxChildRuns 每父线程→409 /
  *      无 running turn→409 turn_not_running；capability 三态真面。
  *   D. policy 字段接 B2 审批门（真 MCP 子进程）：untrusted→approval_requested
@@ -136,7 +136,7 @@ const isFullChildWire = (child, { parentThreadId, parentTurnId, childId }) =>
     && (gui.MCP_CONTEXT_TOOL_NAMES ?? []).includes(CALL_TOOL),
     `bare=${gui.mcpContextToolNameOf(CALL_TOOL)} prefixed=${gui.mcpContextToolNameOf(`juscite-gui_${CALL_TOOL}`)}`);
 
-  check('A3b', '不进 GUI_TOOL_NAMES（原版注册为独立 delegation provider；diagnostics allowList.gui 8 名不漂移）',
+  check('A3b', '不进 GUI_TOOL_NAMES（技术储备原型注册为独立 delegation provider；diagnostics allowList.gui 8 名不漂移）',
     !(gui.GUI_TOOL_NAMES ?? []).includes(CALL_TOOL),
     `gui=${JSON.stringify(gui.GUI_TOOL_NAMES)}`);
 
@@ -467,7 +467,7 @@ try {
   await mcpB.init();
   const list = await mcpB.rpc('tools/list', {});
   const byName = Object.fromEntries((list.result?.tools ?? []).map((t) => [t.name, t]));
-  check('B1', 'tools/list 含 delegate_task，inputSchema 与原版逐字段（{label,prompt,workspace,model} required[prompt] additionalProperties:false）+ policy 在位',
+  check('B1', 'tools/list 含 delegate_task，inputSchema 与技术储备原型逐字段（{label,prompt,workspace,model} required[prompt] additionalProperties:false）+ policy 在位',
     Boolean(byName[CALL_TOOL])
     && JSON.stringify(byName[CALL_TOOL]?.inputSchema?.required) === JSON.stringify(['prompt'])
     && byName[CALL_TOOL]?.inputSchema?.properties?.prompt?.type === 'string'
@@ -532,7 +532,7 @@ try {
     && metaOfMilestone?.childId === childId && metaOfMilestone?.childLabel === '调研',
     `milestones=${JSON.stringify(milestoneFrames.map((e) => e.child?.childStatus))} resultChild=${JSON.stringify(resultFrames[0]?.child)} normalized=${JSON.stringify(metaOfMilestone)}`);
 
-  check('B5b', 'childSeq 帧间单调递增（原版 ++childSeq 语义）',
+  check('B5b', 'childSeq 帧间单调递增（技术储备原型 ++childSeq 语义）',
     milestoneFrames.length >= 2 && milestoneFrames[0].child.childSeq < milestoneFrames[1].child.childSeq,
     `seq=${milestoneFrames.map((e) => e.child?.childSeq).join(',')}`);
 
@@ -543,15 +543,15 @@ try {
     && String(streamItem?.output?.summary ?? '') === CHILD_ANSWER,
     `status=${streamItem?.status} output=${JSON.stringify(streamItem?.output).slice(0, 200)}`);
 
-  // 子用量记父账（原版 recordExternalUsage：usage 事件 + child 归因）
+  // 子用量记父账（技术储备原型 recordExternalUsage：usage 事件 + child 归因）
   const usageFrames = parentEvents.filter((e) => e.kind === 'usage' && e.child?.childId === childId);
   check('B7', '子用量记父线程账：usage 事件 tokens.input=100/output=20（子会话真实 token）+ child.childId 归因 + /v1/usage 聚合含父线程',
     usageFrames.length === 1 && usageFrames[0].tokens?.input === 100 && usageFrames[0].tokens?.output === 20,
     `usage=${JSON.stringify(usageFrames[0]?.tokens)} child=${JSON.stringify(usageFrames[0]?.child)}`);
 
-  // diagnostics 面（原版形状）
+  // diagnostics 面（技术储备原型形状）
   const diag = await diagRoute(faceB, parentId);
-  check('B8', 'diagnostics 面原版形状 {enabled,active,childRuns,aggregates}：childRuns=1（completed）+ aggregates 桶键 调研:default',
+  check('B8', 'diagnostics 面技术储备原型形状 {enabled,active,childRuns,aggregates}：childRuns=1（completed）+ aggregates 桶键 调研:default',
     diag.status === 200 && diag.body?.enabled === true && Array.isArray(diag.body?.childRuns) && diag.body.childRuns.length === 1
     && diag.body.childRuns[0]?.status === 'completed' && diag.body.childRuns[0]?.id === childId
     && Array.isArray(diag.body?.aggregates) && diag.body.aggregates[0]?.key === '调研:default' && diag.body.aggregates[0]?.runs === 1,
@@ -561,7 +561,7 @@ try {
   const callId2 = faceB.pushToolPart(CALL_TOOL, { label: '调研' });
   const run2 = await mcpB.callTool(CALL_TOOL, { label: '调研', prompt: '再调研一次' });
   faceB.completeToolPart(callId2, run2.parsed ?? {});
-  check('B9', 'spawn 警告：同线程第二次 spawn 输出 warning 含 spawn #2（原版 spawnIndex 语义）',
+  check('B9', 'spawn 警告：同线程第二次 spawn 输出 warning 含 spawn #2（技术储备原型 spawnIndex 语义）',
     !run2.isError && String(run2.parsed?.warning ?? '').includes('#2'),
     `warning=${JSON.stringify(run2.parsed?.warning)}`);
 
@@ -569,7 +569,7 @@ try {
   faceB.settleParent();
   await sleep(400);
 
-  // 父线程 usage 聚合含子用量（父10 + 子100×2次spawn = 210；原版
+  // 父线程 usage 聚合含子用量（父10 + 子100×2次spawn = 210；技术储备原型
   // recordExternalUsage 语义：每次子 run 的用量都记父账）
   const usageAgg = await req({ base: faceB.base, token: '' }, `/v1/usage?threadId=${parentId}`, { token: false });
   check('B7b', '/v1/usage 聚合父线程含子用量：inputTokens=210（父10+子100×2）、turns=3（父1+子2）——每次子 run 记父账',
@@ -593,7 +593,7 @@ try {
 }
 
 // ===========================================================================
-// C. 预算门与归属门（具名拒绝，原版 message 原文）+ capability 三态真面
+// C. 预算门与归属门（具名拒绝，技术储备原型 message 原文）+ capability 三态真面
 // ===========================================================================
 {
   // C1 disabled（JUSCITE_SUBAGENTS=off 的配置面）
@@ -603,7 +603,7 @@ try {
     const refused = await childRunRoute(faceC1, { threadId: `thread_b7_c1_1`, prompt: 'x' });
     const info = await req({ base: faceC1.base, token: '' }, '/v1/runtime/info', { token: false });
     const cap = info.json?.capabilities?.delegation;
-    check('C1', 'disabled 门：child-run → 403 policy_blocked "delegation is disabled by config"（原版 message 原文）+ capability face {status:disabled,enabled:false}',
+    check('C1', 'disabled 门：child-run → 403 policy_blocked "delegation is disabled by config"（技术储备原型 message 原文）+ capability face {status:disabled,enabled:false}',
       refused.status === 403 && refused.body?.code === 'policy_blocked' && refused.body?.message === 'delegation is disabled by config'
       && cap?.status === 'disabled' && cap?.enabled === false,
       `status=${refused.status} body=${JSON.stringify(refused.body)} cap=${JSON.stringify(cap)}`);
@@ -617,7 +617,7 @@ try {
     await faceC2.startTurn('C2 cap');
     const first = await childRunRoute(faceC2, { threadId: 'thread_b7_c2_1', prompt: '第一个子任务' });
     const second = await childRunRoute(faceC2, { threadId: 'thread_b7_c2_1', prompt: '第二个子任务' });
-    check('C2', 'maxChildRuns 门：首个 child-run 200 后，同线程第二次 → 409 conflict "delegation child-run budget exhausted"（原版 message 原文）',
+    check('C2', 'maxChildRuns 门：首个 child-run 200 后，同线程第二次 → 409 conflict "delegation child-run budget exhausted"（技术储备原型 message 原文）',
       first.status === 200 && first.body?.status === 'completed'
       && second.status === 409 && second.body?.code === 'conflict' && second.body?.message === 'delegation child-run budget exhausted',
       `first=${first.status}/${first.body?.status} second=${second.status}/${JSON.stringify(second.body?.message)}`);
@@ -633,7 +633,7 @@ try {
     await sleep(200); // let run #1 register as active
     const p2 = childRunRoute(faceC3, { threadId: 'thread_b7_c3_1', prompt: '并发子任务' });
     const [r1, r2] = await Promise.all([p1, p2]);
-    check('C3', 'maxParallel 门：并发第二请求 → 409 conflict "delegation parallel budget exhausted"（原版 message 原文），首个照常完成',
+    check('C3', 'maxParallel 门：并发第二请求 → 409 conflict "delegation parallel budget exhausted"（技术储备原型 message 原文），首个照常完成',
       r1.status === 200 && r1.body?.status === 'completed'
       && r2.status === 409 && r2.body?.message === 'delegation parallel budget exhausted',
       `r1=${r1.status}/${r1.body?.status} r2=${r2.status}/${JSON.stringify(r2.body?.message)}`);

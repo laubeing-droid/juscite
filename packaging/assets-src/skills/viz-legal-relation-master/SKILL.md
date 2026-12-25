@@ -250,7 +250,7 @@ drawio 未过同样撤下。不拿一份歪线的文件糊弄过去。
 ```
 python tests/export_checks.py      导出物判据、改坏验证、交互边界
 python tests/make_checks.py        一条命令出图、缓存、拒绝错误输入、长名称、第〇轮
-python tests/layout_regression.py  17 个 6 到 9 主体的案例，与改动前的原版逐例比，不许有一例更差
+python tests/layout_regression.py  17 个 6 到 9 主体的案例，与改动前的技术储备原型逐例比，不许有一例更差
 ```
 
 踩过的坑：本 skill 的 SVG 拐角是圆弧（A 命令）、虚线属性用单引号，

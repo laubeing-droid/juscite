@@ -14,7 +14,7 @@
  *       验收底册 .tmp-bughunt/audit/named-caliber-1.md §B1『全量目标深度』+
  *       逐工具形状表（载体 data_compliance 终态形状不回归）。
  *
- * 原版语义锚点（只读取证，逻辑改写非复制）：
+ * 技术储备原型语义锚点（只读审读，逻辑改写非复制）：
  *   - onUpdate 载荷=累积快照、标 partial:true、工具侧 ≥100ms 节流
  *     （adapters/tool/builtin-bash-tool.js:43-56,101-118；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）；
  *   - host 把 onUpdate 包装为 status:'running' 的 tool_result item 持久化
@@ -347,7 +347,7 @@ try {
   const partialFrames = streamFrames.filter((e) => e.item?.status === 'running');
   const finalFrames = streamFrames.filter((e) => e.item?.status === 'completed');
 
-  check('A1', '部分帧 ≥2：kind tool_result / callId 关联 / status running / output.partial:true（原版快照语义）',
+  check('A1', '部分帧 ≥2：kind tool_result / callId 关联 / status running / output.partial:true（技术储备原型快照语义）',
     partialFrames.length >= 2
     && partialFrames.every((e) => e.item?.kind === 'tool_result')
     && partialFrames.every((e) => e.item?.output?.partial === true)

@@ -5,7 +5,7 @@
  * 修复档案（improvement-log 2026-11-15「本轮最大缺陷」+ FIX-02/BH-02 增量语义翻转）：
  *   - 判别字段 kind、时间戳 ISO 字符串、字段 camelCase 平铺（无 data 包装）
  *   - delta 携带完整合同 item 对象（id/kind/role/status/createdAt），item.text 为增量
- *     （FIX-02/BH-02：消费链三方——渲染端追加/壳代理拼接/原版 runtime——均按增量设计）
+ *     （FIX-02/BH-02：消费链三方——渲染端追加/壳代理拼接/技术储备原型 runtime——均按增量设计）
  *   - 收尾以 delta 形式补发剩余增量（渲染端只认 delta 画气泡；增量拼接==落库全文）
  *   - 心跳 = 完整事件帧（event: heartbeat + seq），非注释行
  *   - events.created_at 库内整型毫秒（线材仍 ISO）
@@ -128,7 +128,7 @@ try {
     const full = rig.store.eventsSince(rig.thread.id, 0);
     const tStart = full.find((e) => e.kind === 'tool_call_started');
     const tFin = full.find((e) => e.kind === 'tool_call_finished');
-    check('tool-1', 'tool_call_started/finished 携带完整 item 合同对象（原版 ItemEvent 要求 item: TurnItem；无 item 渲染端整帧丢弃——FIX-22 死帧修复）',
+    check('tool-1', 'tool_call_started/finished 携带完整 item 合同对象（技术储备原型 ItemEvent 要求 item: TurnItem；无 item 渲染端整帧丢弃——FIX-22 死帧修复）',
       Boolean(tStart?.item) && tStart.item.kind === 'tool_call' && tStart.item.callId === 'tool1' && tStart.item.toolName === 'pkulaw-search' && ISO.test(tStart.item.createdAt ?? '')
         && Boolean(tFin?.item) && tFin.item.kind === 'tool_result' && tFin.item.callId === 'tool1' && tFin.item.output === 'ok' && tFin.item.isError === false,
       `started.item=${tStart?.item ? 'ok(tool_call)' : 'MISSING'} finished.item=${tFin?.item ? 'ok(tool_result,output)' : 'MISSING'}`);

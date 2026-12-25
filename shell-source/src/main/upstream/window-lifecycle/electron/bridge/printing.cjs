@@ -16,7 +16,7 @@
  *   A4 pageSize、10 分钟超时兜底、closed 等同取消、finally 回收窗与临时目录）。
  * - 适配改了什么（施工单 A1076「只原生手动打印函数/局部依赖」）：
  *   1) 删 ./download-manager.cjs、./download-stream.cjs、./state.cjs 三个依赖
- *      （原 printHtmlToPdf 下载会话 wrapper 与 renderHtmlToPdf 原版不搬——本宿主
+ *      （原 printHtmlToPdf 下载会话 wrapper 与 renderHtmlToPdf 技术储备原型不搬——本宿主
  *      HTML→PDF 主路径由 P02-W16 强化版 upstream/window-lifecycle/printing.cjs 承接，
  *      不留两份重复实现；normalizePdfFileName/validatePrintRequest/validateImageAssets
  *      随 wrapper 删）。

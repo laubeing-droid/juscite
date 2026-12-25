@@ -1535,7 +1535,7 @@ export function versionedFilename(document, revision, displayTitle) {
   const stem = String(document?.title ?? '').trim().replace(/\.(docx|doc|pdf|xlsx|pptx)$/i, '') || '文书'
   const rev = Number(revision)
   if (!Number.isSafeInteger(rev) || rev < 1) return `${stem}（未保存）${ext}`
-  // 版本 1 恒为导入原版（mike edited=false 语义）：不带 Edited 标记。
+  // 版本 1 恒为导入技术储备原型（mike edited=false 语义）：不带 Edited 标记。
   if (rev === 1) return `${stem}${ext}`
   return `${stem} [Edited V${rev}]${ext}`
 }

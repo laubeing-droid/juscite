@@ -49,7 +49,7 @@
  * 移植）：目录=<JUSCITE_DATA_DIR>/modules/juscite.cases.registry/cases/<id>
  * （runtime 装配段同式推导；JUSCITE_DATA_DIR 缺失=不同步 fail-silent——同步是
  * 附属面，不阻断主操作），标题经 /cases?id= 同面取回；缺文件建 `# <案件标题>`
- * 骨架、空清单「- （暂无待办）」；只写「## 待办」节不越界。触发序照原版：
+ * 骨架、空清单「- （暂无待办）」；只写「## 待办」节不越界。触发序照技术储备原型：
  * create/complete/due/remove 同步本案、update 旧案先同步换案再同步。
  *
  * 错误面：RuntimeApiError 同语义具名面 {code,message}+HTTP status（validation_
@@ -392,7 +392,7 @@ async function caseExistsOf(config, caseId, request) {
 }
 
 /** 案件文件区定位：dir=案件文件区根/<id>（JUSCITE_DATA_DIR 同式推导），title
- * 经提供方同面取回；任一不着落 = null（同步 fail-silent 照原版）。 */
+ * 经提供方同面取回；任一不着落 = null（同步 fail-silent 照技术储备原型）。 */
 async function caseWorkspaceOf(config, caseId, request) {
   const dataDir = typeof process.env.JUSCITE_DATA_DIR === 'string' ? process.env.JUSCITE_DATA_DIR.trim() : ''
   if (dataDir === '') return null
@@ -557,7 +557,7 @@ export function createTasksBoardService(db, deps = {}) {
       return rows.map(rowToTask)
     },
 
-    /** #108 caseList（原版 ORDER BY done ASC, (due IS NULL OR due = ''), due
+    /** #108 caseList（技术储备原型 ORDER BY done ASC, (due IS NULL OR due = ''), due
      * ASC, rowid 同款——done 未完成排前；rowid 对齐 created_at, id 插入序）。 */
     listByCase(caseId, limit = 500) {
       return db.prepare(
@@ -577,7 +577,7 @@ export function createTasksBoardService(db, deps = {}) {
       return { task: this.get(id) }
     },
 
-    /** #110 update（原版 tasks:update 语义：title/due/caseId 三字段全量替换；
+    /** #110 update（技术储备原型 tasks:update 语义：title/due/caseId 三字段全量替换；
      * 不限状态——done 任务标题/期限仍可改，完成推进只走 complete）。 */
     update(id, input) {
       const cur = this.get(id)
@@ -588,7 +588,7 @@ export function createTasksBoardService(db, deps = {}) {
       return { task: this.get(id) }
     },
 
-    /** #111 setDue（原版 tasks:setDue 语义：只动 due 列）。 */
+    /** #111 setDue（技术储备原型 tasks:setDue 语义：只动 due 列）。 */
     setDue(id, due) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
@@ -597,7 +597,7 @@ export function createTasksBoardService(db, deps = {}) {
       return { task: this.get(id) }
     },
 
-    /** #112 remove（原版 tasks:remove 语义：删行；返回删前快照供同步/审计）。 */
+    /** #112 remove（技术储备原型 tasks:remove 语义：删行；返回删前快照供同步/审计）。 */
     remove(id) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
@@ -631,7 +631,7 @@ export function createTasksBoardService(db, deps = {}) {
     },
   }
 
-  /** 原版 syncCaseTodos 收敛语义：附属面失败不阻断主操作（fail-silent）。 */
+  /** 技术储备原型 syncCaseTodos 收敛语义：附属面失败不阻断主操作（fail-silent）。 */
   svc.syncTodos = async (caseId, request) => {
     if (!caseId) return
     try {
@@ -642,7 +642,7 @@ export function createTasksBoardService(db, deps = {}) {
         .map((t) => ({ title: t.title, done: t.status === 'done', due: t.due }))
       syncCaseWorkspaceTodos(ws.dir, ws.title || '未命名案件', todos)
     } catch {
-      // 原版 console.warn 同款 fail-silent：同步失败不回滚主操作
+      // 技术储备原型 console.warn 同款 fail-silent：同步失败不回滚主操作
     }
   }
 
@@ -773,7 +773,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
   const bodyId = (body, request) => String(body?.id ?? q(request, 'id') ?? '')
 
   // POST /tasks 建待办 + GET /tasks 列表（双面合一条注册；caseId 在场 = #108
-  // caseList 语义，原版缺案返空数组不校验存在性，同款）。
+  // caseList 语义，技术储备原型缺案返空数组不校验存在性，同款）。
   tasksRoute('/tasks', ['GET', 'HEAD', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const b = await readBody(request)
@@ -838,7 +838,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
     await svc.syncTodos(res.task.caseId, request)
     return res.task
   })
-  // POST /tasks/update —— #110（title 必填 / due / caseId ''→null；原版触发序：
+  // POST /tasks/update —— #110（title 必填 / due / caseId ''→null；技术储备原型触发序：
   // 旧案先同步，换案再同步新案）。
   tasksRoute('/tasks/update', ['POST'], async (request) => {
     const b = await readBody(request)

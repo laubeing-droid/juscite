@@ -14,24 +14,24 @@ const PRIVACY_RULE_TREATMENTS = ['mask', 'partial', 'pseudonym'];
 const PRIVACY_RULE_KINDS = ['blacklist', 'whitelist'];
 const PRIVACY_RULE_SCOPES = ['global', 'context'];
 const PRIVACY_PENDING_SCOPES = ['chat', 'document'];
-/** 脱敏策略版本（原版 REDACTION_POLICY_VERSION 同值；resume 校验口径）。 */
+/** 脱敏策略版本（技术储备原型 REDACTION_POLICY_VERSION 同值；resume 校验口径）。 */
 export const PRIVACY_POLICY_VERSION = 'document-redaction-v1';
-/** preflight grant TTL（原版 PREFLIGHT_TTL_MS = 15min）。 */
+/** preflight grant TTL（技术储备原型 PREFLIGHT_TTL_MS = 15min）。 */
 export const PRIVACY_PREFLIGHT_TTL_MS = 15 * 60 * 1000;
-/** pending_ai_request 保留期（原版 list 面 -30 days 清账口径）。 */
+/** pending_ai_request 保留期（技术储备原型 list 面 -30 days 清账口径）。 */
 export const PRIVACY_PENDING_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-/** pending prompt 上限（原版 1e5）。 */
+/** pending prompt 上限（技术储备原型 1e5）。 */
 export const PRIVACY_PENDING_PROMPT_MAX = 100_000;
-/** 单次 preflight/pending 附件上限（原版 30）。 */
+/** 单次 preflight/pending 附件上限（技术储备原型 30）。 */
 export const PRIVACY_MAX_SOURCES = 30;
-/** 数据密钥名（原版 RedactionCrypto KEY_NAME 同名——与原版 vault 数据兼容）。 */
+/** 数据密钥名（技术储备原型 RedactionCrypto KEY_NAME 同名——与技术储备原型 vault 数据兼容）。 */
 export const PRIVACY_DATA_KEY_NAME = 'redaction.dataKey.v1';
 const PRIVACY_DATA_MAGIC = Buffer.from('LVRD1', 'ascii');
-/** .lvrules 加密规则包 framing（原版 strategyCodec 同口径）。 */
+/** .lvrules 加密规则包 framing（技术储备原型 strategyCodec 同口径）。 */
 const RULE_PACKAGE_MAGIC = Buffer.from('LVRULE1', 'ascii');
 const RULE_PACKAGE_AAD = Buffer.from('juscite-rule-package-v1', 'utf8');
 // ---------------------------------------------------------------------------
-// 密文盒（原版 RedactionCrypto 同 framing：LVRD1|iv12|tag16|ct AES-256-GCM；
+// 密文盒（技术储备原型 RedactionCrypto 同 framing：LVRD1|iv12|tag16|ct AES-256-GCM；
 // digest = HMAC-SHA256(dataKey, namespace + \0 + value)）
 // ---------------------------------------------------------------------------
 export class PrivacyVaultCipher {
@@ -100,7 +100,7 @@ export class PrivacyVaultCipher {
         return createHmac('sha256', key).update(namespace).update('\0').update(value).digest('hex');
     }
 }
-/** .lvrules 规则包加密（原版 encryptRulePackage 同 framing：LVRULE1|salt16|iv12|tag16|ct；
+/** .lvrules 规则包加密（技术储备原型 encryptRulePackage 同 framing：LVRULE1|salt16|iv12|tag16|ct；
  * scryptSync(password, salt, 32) + AES-256-GCM，AAD=juscite-rule-package-v1）。 */
 export function encryptRulePackage(value, password) {
     const salt = randomBytes(16);
@@ -111,7 +111,7 @@ export function encryptRulePackage(value, password) {
     const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
     return Buffer.concat([RULE_PACKAGE_MAGIC, salt, iv, cipher.getAuthTag(), ciphertext]);
 }
-/** .lvrules 规则包解密（原版 decryptRulePackage 同口径：magic 不对/解密失败具名
+/** .lvrules 规则包解密（技术储备原型 decryptRulePackage 同口径：magic 不对/解密失败具名
  * 分歧文案）。 */
 export function decryptRulePackage(value, password) {
     const minimum = RULE_PACKAGE_MAGIC.length + 16 + 12 + 16;
@@ -183,7 +183,7 @@ export class PrivacyVaultStore {
     `);
     }
     // ---- context ----
-    /** 幂等 upsert（原版 createPrivacyContext ON CONFLICT DO UPDATE 同语义）。 */
+    /** 幂等 upsert（技术储备原型 createPrivacyContext ON CONFLICT DO UPDATE 同语义）。 */
     ensureContext(input) {
         const now = Date.now();
         this.db
@@ -205,7 +205,7 @@ export class PrivacyVaultStore {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(row.id, row.contextId, row.scope, row.kind, row.entityType, row.valueHash, row.valueCipher, row.note, row.treatment, row.enabled, now, now);
     }
-    /** 导入去重插（原版 INSERT OR IGNORE 同语义；返回 changes）。 */
+    /** 导入去重插（技术储备原型 INSERT OR IGNORE 同语义；返回 changes）。 */
     insertRuleIgnore(row) {
         const now = Date.now();
         const info = this.db
@@ -245,7 +245,7 @@ export class PrivacyVaultStore {
     deleteRule(id) {
         this.db.prepare('DELETE FROM privacy_rule WHERE id = ?').run(id);
     }
-    /** #87 台账（含 context_name 投影 + 同哈希反类冲突检测，原版 SQL 同构）。 */
+    /** #87 台账（含 context_name 投影 + 同哈希反类冲突检测，技术储备原型 SQL 同构）。 */
     listRuleRows() {
         return this.db
             .prepare(`SELECT r.*, c.name AS context_name,
@@ -259,7 +259,7 @@ export class PrivacyVaultStore {
         ORDER BY r.updated_at DESC`)
             .all();
     }
-    /** #91 按 ids 导出序（updated_at ASC，原版同口径；ids 已去重截 5000）。 */
+    /** #91 按 ids 导出序（updated_at ASC，技术储备原型同口径；ids 已去重截 5000）。 */
     listRulesByIds(ids) {
         if (ids.length === 0)
             return [];
@@ -273,7 +273,7 @@ export class PrivacyVaultStore {
             .prepare(`SELECT * FROM privacy_rule WHERE scope IN ('global','context') ORDER BY updated_at`)
             .all();
     }
-    /** 规则变更 → rule_version bump（contextId=null = 全量；原版联动 stale
+    /** 规则变更 → rule_version bump（contextId=null = 全量；技术储备原型联动 stale
      * redaction_source 属 M06 域，不跨模块写，具名适配）。 */
     bumpRuleVersion(contextId) {
         const now = Date.now();
@@ -288,7 +288,7 @@ export class PrivacyVaultStore {
         return Number(this.db.prepare('SELECT COUNT(*) AS n FROM privacy_rule').get().n);
     }
     /** 导入事务（同步 SQL；密文预处理在调用方完成）。ignored = OR IGNORE 去重
-     * 未插行数（原版 else skipped++ 同构，由调用方并入 skipped）。 */
+     * 未插行数（技术储备原型 else skipped++ 同构，由调用方并入 skipped）。 */
     importPrepared(rows) {
         let imported = 0;
         let ignored = 0;
@@ -325,7 +325,7 @@ export class PrivacyVaultStore {
             : this.db.prepare('SELECT * FROM pending_ai_request ORDER BY created_at DESC').all());
         return rows.map(pendingToRow);
     }
-    /** 超 30 天清账（原版 list 面 DELETE WHERE created_at < datetime('now','-30 days') 同口径）。 */
+    /** 超 30 天清账（技术储备原型 list 面 DELETE WHERE created_at < datetime('now','-30 days') 同口径）。 */
     purgeExpiredPending(cutoffMs) {
         this.db.prepare('DELETE FROM pending_ai_request WHERE created_at < ?').run(cutoffMs);
     }

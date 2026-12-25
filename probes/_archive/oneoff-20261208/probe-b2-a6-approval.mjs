@@ -32,7 +32,7 @@
  *   A 放行：permission.updated → approval_requested（含 SSE live 帧）→ POST
  *     allow → 200 {status:'allowed'} → 内核收 'once' → approval_resolved
  *     allowed → 工具继续（tool part 完成）→ turn completed；allow 路径无
- *     approval item（原版语义：allow 放行执行，工具事件自证）
+ *     approval item（技术储备原型语义：allow 放行执行，工具事件自证）
  *   B 拒绝：POST deny → 200 {status:'denied'} → 内核收 'reject'（工具不执
  *     行）→ approval item（kind:'approval', status:'denied'）落库可查 → 重复
  *     裁决 409 conflict
@@ -90,7 +90,7 @@ try {
   const ready = await waitReady(rt, 45_000);
   check('A6-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
   const unknown = await req(rt, '/v1/approvals/appr_none_1', { method: 'POST', body: { decision: 'allow' } });
-  check('EP-1', 'POST /v1/approvals/{未知id} → 404 not_found（原版语义，非 501）', unknown.status === 404 && unknown.json?.code === 'not_found' && /approval not found/.test(String(unknown.json?.message)), `${unknown.status} ${unknown.json?.code}`);
+  check('EP-1', 'POST /v1/approvals/{未知id} → 404 not_found（技术储备原型语义，非 501）', unknown.status === 404 && unknown.json?.code === 'not_found' && /approval not found/.test(String(unknown.json?.message)), `${unknown.status} ${unknown.json?.code}`);
   const bad = await req(rt, '/v1/approvals/appr_none_1', { method: 'POST', body: { decision: 'approve' } });
   check('EP-2', '非法 decision → 400 validation_error', bad.status === 400 && bad.json?.code === 'validation_error', `${bad.status} ${bad.json?.code}`);
   const info = await req(rt, '/v1/runtime/info');
@@ -229,7 +229,7 @@ try {
         JSON.stringify(reqFrame?.data ?? null));
 
       const allow = await req(rig.localRt, '/v1/approvals/appr_call_a1', { method: 'POST', body: { decision: 'allow' } });
-      check('ALW-2', 'POST allow → 200 {approvalId,decision,status:"allowed"}（原版 ApprovalDecisionResponse）',
+      check('ALW-2', 'POST allow → 200 {approvalId,decision,status:"allowed"}（技术储备原型 ApprovalDecisionResponse）',
         allow.status === 200 && allow.json?.approvalId === 'appr_call_a1' && allow.json?.decision === 'allow' && allow.json?.status === 'allowed',
         `${allow.status} ${allow.text.slice(0, 120)}`);
       check('ALW-3', '内核收到放行应答 sessionPermissionReply(once)（仅本次，不持久扩权）',
@@ -246,7 +246,7 @@ try {
       rig.push('session.idle', {});
       const done = await rig.waitTurn('thread_a', started.turnId, 'completed');
       check('ALW-5', '放行后继续执行：工具完成 + turn completed', done, JSON.stringify(rig.store.getTurn(started.turnId)));
-      check('ALW-6', 'allow 路径不产 approval item（原版语义：放行执行，工具事件自证）',
+      check('ALW-6', 'allow 路径不产 approval item（技术储备原型语义：放行执行，工具事件自证）',
         !rig.items(started.turnId).some((i) => i.kind === 'approval'),
         JSON.stringify(rig.items(started.turnId).map((i) => i.kind)));
     } finally {

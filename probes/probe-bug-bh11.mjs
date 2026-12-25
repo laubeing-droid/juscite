@@ -11,7 +11,7 @@
  *
  * 修复后载荷：{model, usage:{promptTokens,completionTokens,reasoningTokens,
  * totalTokens,cachedTokens,cacheHitTokens,cacheMissTokens,cacheHitRate,turns,
- * costUsd}, tokens:{...}, cost}（usage 子对象字段名对齐原版
+ * costUsd}, tokens:{...}, cost}（usage 子对象字段名对齐技术储备原型
  * UsageSnapshotSchema，juscite/dist/contracts/usage.js；平铺 tokens/cost 镜像
  * 留给 /v1/usage 聚合与既有探针读点）。
  *
@@ -20,14 +20,14 @@
  * use-thread-usage-s-7Tv2Z3.js 读 parsed.buckets[]（thread_id|key|id|label
  * 匹配 + input_tokens/output_tokens/… 蛇形字段；全零桶=null →「暂无用量」）。
  * 旧 shim 自说自话回 {threads,total} 驼峰形 → buckets undefined → 永远
- * 「暂无用量」。修复：http-server.ts group_by=thread 回原版
- * {group_by,buckets[],totals} 形状（对齐原版 buildThreadUsageResponse）。
+ * 「暂无用量」。修复：http-server.ts group_by=thread 回技术储备原型
+ * {group_by,buckets[],totals} 形状（对齐技术储备原型 buildThreadUsageResponse）。
  *
  * 本探针两档：
  * A 档（stub 诚实零值，原守卫不动）：spawn stub runtime 跑一轮 turn，SSE 收
  *   usage 事件帧，断言（1）event.usage 子对象存在且携带 UsageSnapshot 必填
  *   字段；（2）平铺 tokens/cost 镜像仍在；（3）group_by=thread 聚合回
- *   buckets/totals 原版形状（零值桶照发，turns≥1 —— 形状档与数值无关）。
+ *   buckets/totals 技术储备原型形状（零值桶照发，turns≥1 —— 形状档与数值无关）。
  * B 档（非零档）：JUSCITE_STUB_USAGE_FIXTURE=120,34,0.05 显式测试夹具重跑，
  *   断言 SSE 事件与聚合桶数值逐项相等且非零 —— 数值从 delegate → 事件账本
  *   → /v1/usage 聚合全链不丢。stub 默认仍诚实零值（A 档就是证据）。
@@ -109,7 +109,7 @@ async function runTier(label, { extraEnv = {}, fixture = null } = {}) {
 
     const guard = snapshotOk && totalOk && flatMirrorOk && shapeOk && bucketOk && bucketFieldsOk && valueOk && stubHonest;
     if (guard) {
-      console.log(`REGRESSION-GUARD [BH-11 已修/${label}]: usage 事件 event.usage 子对象 + 平铺镜像 + group_by=thread 原版 buckets/totals 形状${fixture ? ' + 非零数值全链到位' : ' + stub 诚实零值'} —— 全部断言过`);
+      console.log(`REGRESSION-GUARD [BH-11 已修/${label}]: usage 事件 event.usage 子对象 + 平铺镜像 + group_by=thread 技术储备原型 buckets/totals 形状${fixture ? ' + 非零数值全链到位' : ' + stub 诚实零值'} —— 全部断言过`);
     } else {
       console.log(`DEFECT-RECURRED [BH-11/${label}]: snapshotOk=${snapshotOk} totalOk=${totalOk} flatMirrorOk=${flatMirrorOk} shapeOk=${shapeOk} bucketOk=${bucketOk} bucketFieldsOk=${bucketFieldsOk} valueOk=${valueOk} stubHonest=${stubHonest}`);
     }

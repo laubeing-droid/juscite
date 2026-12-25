@@ -7,7 +7,7 @@
  * 永久 running 僵尸（事件流 completed、库 running，两套真相）。
  * runtime/src/store/db.ts + delegate/turn-manager.ts。
  * 修复（FIX-12）：Store 加 updateItem 回写；emit 面对 item_updated 回写库；
- * finishTurn/interruptTurn 收敛该 turn 全部 open items（原版 finalizeOpenItems
+ * finishTurn/interruptTurn 收敛该 turn 全部 open items（技术储备原型 finalizeOpenItems
  * 语义：open item 取 turn 终态 + finishedAt）。
  *
  * 本探针（回归守卫语义，全绿 = 缺陷不在）：
@@ -15,7 +15,7 @@
  *   (b) 失败路径：turn failed 后库内 tool_call 收敛 failed；
  *   (c) interrupt 路径：turn aborted 后库内 tool_call 收敛 aborted；
  *   (d) Store.updateItem 回写 API 往返可用（item_updated 回写的落点）；
- *   (e) 收敛补 finishedAt（对齐原版 finalizeOpenItem）。
+ *   (e) 收敛补 finishedAt（对齐技术储备原型 finalizeOpenItem）。
  */
 import { makeRig, sleep, makeChecks } from './rig.mjs';
 
@@ -43,7 +43,7 @@ const { check, finish } = makeChecks();
     check('bh12-success', '成功路径守卫：事件流推进 + turn completed 后库内 tool_call 收敛 completed（无 running 僵尸）',
       turnStatus === 'completed' && sawUpdated && sawFinished && stored?.status === 'completed', `stored=${stored?.status}`);
     const fullItem = rig.store.listItemsOfTurn(started.turnId).find((i) => i.kind === 'tool_call');
-    check('bh12-finishedat', '收敛 item 补 finishedAt（原版 finalizeOpenItem 语义）',
+    check('bh12-finishedat', '收敛 item 补 finishedAt（技术储备原型 finalizeOpenItem 语义）',
       typeof fullItem?.finishedAt === 'string' && fullItem.finishedAt.length > 0, `finishedAt=${JSON.stringify(fullItem?.finishedAt)}`);
   } finally {
     rig.done();
@@ -87,7 +87,7 @@ const { check, finish } = makeChecks();
     const stored = rig.itemsOf(started.turnId).find((i) => i.kind === 'tool_call');
     const turnStatus = rig.store.getTurn(started.turnId).status;
     console.log(`[打断路径] turn=${turnStatus} stored tool_call status=${stored?.status}`);
-    check('bh12-interrupt', '打断路径守卫：interrupt 后 open tool_call 收敛 aborted（原版 interruptTurn 也收敛）',
+    check('bh12-interrupt', '打断路径守卫：interrupt 后 open tool_call 收敛 aborted（技术储备原型 interruptTurn 也收敛）',
       turnStatus === 'aborted' && stored?.status === 'aborted', `stored=${stored?.status}`);
   } finally {
     rig.done();

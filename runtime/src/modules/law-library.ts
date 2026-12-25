@@ -26,7 +26,7 @@
  *   #94 facets    GET /facets —— documents CSV 全量流式单遍聚合（制定机关
  *                 ZDJGMC top20 / 公布年份 GBRQ / FLFGDZWJFLDM·SXX 原码直方图
  *                 ——列义仅取表头自明字段，GB/T 数据元语义不猜测；lccc 无逐件
- *                 效力状态列 → 原版 legal_document.status 分面具名缺省）。
+ *                 效力状态列 → 技术储备原型 legal_document.status 分面具名缺省）。
  *                 聚合缓存落模块 DB（facets_cache，键=镜像指纹 docsBytes:sha 条
  *                 数，可随时重建的派生面，镜像仍是唯一事实源）。
  *   #95 search    GET /search —— documents CSV 全量流式确定性子串检索（标题
@@ -36,12 +36,12 @@
  *                 文档元数据经既有 GET /documents/:id 按 WJBS 组合（不做第二
  *                 次全库 join）。**具名分歧（ER-C4-d 消解注记）**：FTS5 为原
  *                 版 legal.db 四表形态；lccc 唯一镜像形态下检索面=流式确定性
- *                 匹配（不建倒排副本、不落第二份数据），原版 queryTerms 概念
+ *                 匹配（不建倒排副本、不落第二份数据），技术储备原型 queryTerms 概念
  *                 提升链与 bm25 排序属该形态不搬。
  *   #97/#98       POST /update/check + POST /update/install + GET /update（状
- *                 态面）——原版 legalData.js 远端更新链全量移植：签名清单
+ *                 态面）——技术储备原型 legalData.js 远端更新链全量移植：签名清单
  *                 Ed25519 验签（schemaVersion=1 字段校验 EXACT；验签公钥缺省
- *                 = 原版 LICENSE_PUBLIC_KEY 同值，Config.manifestVerifyKeyHex
+ *                 = 技术储备原型 LICENSE_PUBLIC_KEY 同值，Config.manifestVerifyKeyHex
  *                 可注入测试键）、版本比较、204=current、磁盘空间闸、Range
  *                 断点续传下载（meta 记账 + 字节/SHA256 双校验）、gunzip 落
  *                 staged、integrity_check + legal_meta 版本 + legal_document
@@ -85,7 +85,7 @@
  *
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.law.library/；批6 五条追加在本模块既有 3 条之后（I-1 模块段尾，
- * probe-host-route-table B6_LAW_APPEND_TAIL 逐位钉住）。原版 BrowserWindow
+ * probe-host-route-table B6_LAW_APPEND_TAIL 逐位钉住）。技术储备原型 BrowserWindow
  * 广播语义（laws:changed 类）runtime 无窗域、零新增 SSE kind 铁律 → 不搬，
  * UI 面经 HTTP 轮询语义（头注具名）。
  */
@@ -526,7 +526,7 @@ export async function scanMirrorFacets(root: string): Promise<MirrorFacets> {
 }
 
 // ---------------------------------------------------------------------------
-// 批6 · #95 search：流式确定性检索（具名分歧见头注——FTS5 属原版 legal.db 形态）
+// 批6 · #95 search：流式确定性检索（具名分歧见头注——FTS5 属技术储备原型 legal.db 形态）
 // ---------------------------------------------------------------------------
 
 export interface MirrorSearchHit {
@@ -561,7 +561,7 @@ export interface MirrorSearchResult {
   note: string;
 }
 
-/** 确定性分词：分隔符切分 + 去非字母数字 + 去重 + 上限 8（原版 queryTerms 的
+/** 确定性分词：分隔符切分 + 去非字母数字 + 去重 + 上限 8（技术储备原型 queryTerms 的
  * 概念提升链属 FTS 形态不搬，头注具名）。 */
 export function splitSearchTerms(q: string): string[] {
   const terms = q
@@ -706,8 +706,8 @@ export async function searchMirrorArticles(
 // 批6 · #97/#98 远端更新链（legalData.js 全量移植，桩测形态见头注）
 // ---------------------------------------------------------------------------
 
-/** 原版 license.ts LICENSE_PUBLIC_KEY 同值（Ed25519 SPKI DER hex；清单验签
- * 公钥缺省与原版字节一致，Config.manifestVerifyKeyHex 可注入测试键）。 */
+/** 技术储备原型 license.ts LICENSE_PUBLIC_KEY 同值（Ed25519 SPKI DER hex；清单验签
+ * 公钥缺省与技术储备原型字节一致，Config.manifestVerifyKeyHex 可注入测试键）。 */
 const DEFAULT_MANIFEST_VERIFY_KEY_HEX =
   '302a300506032b6570032100e401e6b42039e1e4590be666aa7115400576ca2e4043b99aa1efb6c0142d3f7f';
 // 品牌中性措辞（legal-block-delta-v1）：本标记为本仓内部格式闸（正本参照源与 lccc 镜像
@@ -758,7 +758,7 @@ export interface SignedLegalManifest {
 
 // ---------------------------------------------------------------------------
 // 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 更新链
-// （opsBase=原版 legal-data 服务形态之外的第二个远端形态；四层哈希链核对——
+// （opsBase=技术储备原型 legal-data 服务形态之外的第二个远端形态；四层哈希链核对——
 // 公库无签名服务，验签语义具名降级，模块头注消解注记）
 // ---------------------------------------------------------------------------
 
@@ -812,7 +812,7 @@ function decodeBase64Url(value: string): Buffer {
 }
 
 /** 签名清单验签（legalData.js verifyLegalManifest EXACT 移植；错误消息原文
- * 保留——原版 IPC throw 语义 → HTTP 具名 400）。 */
+ * 保留——技术储备原型 IPC throw 语义 → HTTP 具名 400）。 */
 export function verifyLegalManifest(token: string, verifyKeyHex = DEFAULT_MANIFEST_VERIFY_KEY_HEX): SignedLegalManifest {
   const fail = (message: string): RuntimeApiError => new RuntimeApiError('validation_error', message, 400);
   const parts = token.split('.');
@@ -1498,7 +1498,7 @@ export interface LawLibraryModuleHandle {
 /** 工厂：deps.dbPath = 模块自有 DB；deps.mirrorRoot = lccc 镜像根（Config
  * 初值，缺省 = 模块起但面 fail-closed unavailable）；deps.opsBase = 远端更新
  * 链出口（缺省 = update 三面 503 fail-closed）；deps.manifestVerifyKeyHex =
- * 清单验签公钥（缺省 = 原版 LICENSE_PUBLIC_KEY 同值）。 */
+ * 清单验签公钥（缺省 = 技术储备原型 LICENSE_PUBLIC_KEY 同值）。 */
 export function createLawLibraryModule(deps: {
   dbPath: string;
   mirrorRoot?: string;
@@ -1520,7 +1520,7 @@ export function createLawLibraryModule(deps: {
    * 镜像的「本机承载位」；install 语义=原子换目录（.bak 回滚）。 */
   const lcccMirrorDir = join(dirname(deps.dbPath), 'law-mirror');
 
-  // ---- #97/#98 更新状态机（原版 snap 内存语义同款：不落库） ----
+  // ---- #97/#98 更新状态机（技术储备原型 snap 内存语义同款：不落库） ----
   let pendingManifest: SignedLegalManifest | null = null;
   /** lccc 发布件计划（issue #10：check 阶段锚定，install 阶段消费；形状见 LcccPlan）。 */
   let pendingLcccPlan: LcccPlan | null = null;
@@ -1579,11 +1579,11 @@ export function createLawLibraryModule(deps: {
   };
 
   /** #97 checkForUpdate（legalData.js 语义移植：下载/安装态幂等返回；其余错
-   * 误收敛为 phase=error 状态面而非 throw——原版 IPC 状态机同款）。
+   * 误收敛为 phase=error 状态面而非 throw——技术储备原型 IPC 状态机同款）。
    * lccc 分支（issue #10 Part B）：lcccReleaseBase 在场时走公库 dataset-latest
    * Release——release-SHA256SUMS → dataset-manifest.json 第一/二层核对；
    * SHA256SUMS→文件 两层在 install 阶段逐条核对。版本语义=tree_sha256
-   * （内容派生；与原版 semver 比较不同形，同值=current）。 */
+   * （内容派生；与技术储备原型 semver 比较不同形，同值=current）。 */
   async function checkForUpdate(): Promise<LawUpdateState> {
     if (updatePhase === 'downloading' || updatePhase === 'installing') return updateState();
     if (lcccReleaseBase) return checkForUpdateLccc();
@@ -1632,9 +1632,9 @@ export function createLawLibraryModule(deps: {
     }
   }
 
-  /** lccc check 分支：四层链前两层核对 + 计划锚定（状态机语义与原版一致）。
+  /** lccc check 分支：四层链前两层核对 + 计划锚定（状态机语义与技术储备原型一致）。
    * 具名降级注记：公库无 Ed25519 签名服务，本路径完整性=哈希链核对（防损坏
-   * 不防伪造上游），不冒充原版签名安全级。 */
+   * 不防伪造上游），不冒充技术储备原型签名安全级。 */
   async function checkForUpdateLccc(): Promise<LawUpdateState> {
     const base = lcccReleaseBase!;
     requireOutbound();
@@ -2092,11 +2092,11 @@ export function createLawLibraryModule(deps: {
         },
         manifestVerifyKeyHex: {
           type: 'string',
-          description: '签名清单 Ed25519 验签公钥（SPKI DER hex）；缺省 = 原版 LICENSE_PUBLIC_KEY 同值',
+          description: '签名清单 Ed25519 验签公钥（SPKI DER hex）；缺省 = 技术储备原型 LICENSE_PUBLIC_KEY 同值',
         },
         lcccReleaseBase: {
           type: 'string',
-          description: 'lccc 公库 dataset-latest Release 基址（issue #10 Part B：全量更新链；release-SHA256SUMS→dataset-manifest.json→SHA256SUMS→文件 四层哈希链核对——公库无签名服务，验签语义=哈希链核对具名降级，不冒充签名安全级）；设置后 update/check+install 走 lccc 发布件路径（opsBase 原版 legal-data 服务形态不受影响）',
+          description: 'lccc 公库 dataset-latest Release 基址（issue #10 Part B：全量更新链；release-SHA256SUMS→dataset-manifest.json→SHA256SUMS→文件 四层哈希链核对——公库无签名服务，验签语义=哈希链核对具名降级，不冒充签名安全级）；设置后 update/check+install 走 lccc 发布件路径（opsBase 技术储备原型 legal-data 服务形态不受影响）',
         },
       },
     },
@@ -2237,7 +2237,7 @@ export function createLawLibraryModule(deps: {
         path: '/v1/juscite.law.library/update',
         handler: async () => updateState(),
       });
-      // POST /update/check —— #97 远端签名清单检查（原版状态机语义：fetch 类
+      // POST /update/check —— #97 远端签名清单检查（技术储备原型状态机语义：fetch 类
       // 错误收敛 phase=error 而非 throw；未配置/离线 = 具名 throw fail-closed）
       ctx.routes.register({
         method: 'POST',
@@ -2463,9 +2463,9 @@ export function createLawLibraryModule(deps: {
   };
 }
 
-/** #94 分面缺省注记（lccc 无逐件效力状态列；原版 statuses 分面具名缺省）。 */
+/** #94 分面缺省注记（lccc 无逐件效力状态列；技术储备原型 statuses 分面具名缺省）。 */
 const FACETS_STATUS_NOTE =
-  'lccc 镜像 documents CSV 无逐件效力状态列——原版 legal_document.status 分面在该形态具名缺省（GB/T 数据元语义不猜测）；SXX/FLFGDZWJFLDM 仅原码直方图不赋义';
+  'lccc 镜像 documents CSV 无逐件效力状态列——技术储备原型 legal_document.status 分面在该形态具名缺省（GB/T 数据元语义不猜测）；SXX/FLFGDZWJFLDM 仅原码直方图不赋义';
 
 /** #95 检索形态注记（ER-C4-d 消解注记，头注同款）。 */
 const SEARCH_NOTE =

@@ -443,7 +443,7 @@ import React from 'react'
       h('details', { style: { marginTop: 10 } },
         h('summary', { style: { fontSize: 13, cursor: 'pointer' } }, '工作流方法 Pack（共 ' + packs.length + ' 份，可选资产）'),
         packs.map(p => h('div', { key: p.packPath, style: { borderTop: '1px solid var(--ds-border)', padding: '6px 0', fontSize: 12 } },
-          h('strong', null, p.title || p.id), ' · ' + p.category + ' · ' + (p.originKind === 'local_modified' ? '个人修改' : '上游原件'),
+          h('strong', null, p.title || p.id), ' · ' + p.category + ' · ' + (p.originKind === 'local_modified' ? '个人修改' : '技术储备'),
           !p.runnable && h('span', { style: { marginLeft: 8, color: 'var(--ds-danger, #c00)' } }, '缺成员不可运行：' + (p.missingMembers || []).join(', ')),
           h('div', { style: { color: 'var(--ds-text-muted)' } }, p.sourcePath + ' · ' + p.connectorWarning)))))
   }

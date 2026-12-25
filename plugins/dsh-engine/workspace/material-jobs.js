@@ -1094,9 +1094,9 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         const id = historical ? archiveId : randomBytes(16).toString('hex')
         const path = manifestPath(caseId) + '.' + Buffer.from(document).toString('hex') + '.' + id + '.revision'
         if (historical) {
-          if (!existsSync(path)) fail('citation_deleted','原版本已删除',404)
+          if (!existsSync(path)) fail('citation_deleted','技术储备原型本已删除',404)
           bytes = readFileSync(path)
-          if (revisionKey(bytes) !== revision) fail('citation_unavailable','原版本无法核对',409)
+          if (revisionKey(bytes) !== revision) fail('citation_unavailable','技术储备原型本无法核对',409)
           if (citationAction === 'forget') {
             unlinkSync(path)
             return { deleted:true }

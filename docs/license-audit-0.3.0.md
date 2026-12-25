@@ -4,7 +4,7 @@
 - 审计人：B10施工-许可审计（施工代理，只改工单改动面）
 - 日期：2026-11-17（全部核对当日实跑）
 - 姊妹篇：CVE/许可证扫描方法与全表见 `docs/dependency-audit-0.3.0.md`；原始证据 `probes/repromats/b10-licenses/`（probe-b10-licenses.mjs 断言对象）
-- 审计对象：分发资源树 `packaging/out/app-dir/resources/**`（壳 out/ **只读取证，零改动**，含 app.asar 只读直读）+ `vendor/**` + `.tools`（仓外工具区）
+- 审计对象：分发资源树 `packaging/out/app-dir/resources/**`（壳 out/ **只读审读，零改动**，含 app.asar 只读直读）+ `vendor/**` + `.tools`（仓外工具区）
 - 红线遵守：四参照目录只读零写入；KEY 未读未录；不 git commit；「禁动第三方开源许可声明」（construction-playbook §六）——本单只核对，不动任何声明文件
 
 ---

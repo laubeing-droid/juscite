@@ -3,7 +3,7 @@ name: 法条速查
 description: >
   输入业务问题或法律关键词，检索匹配的法律条文、司法解释和典型案例要点，输出实务解读和操作建议。
   当用户要求"查法条"、"这个违法吗"、"相关法律规定"、"法律依据"、"司法解释"、"民法典第几条"、"劳动法规定"、"法律问题"、"这样做合法吗"时触发此技能。
-argument-hint: "输入业务问题或法律关键词，如：竞业限制补偿金标准"
+argument-hint: "输入业务问题或法律关键词，如：竞业限制补偿基准参照"
 name_en: "legal-lookup"
 description_en: >
   Enter a business question or legal keyword to retrieve matching legal provisions, judicial

@@ -148,7 +148,7 @@ function truncateLabel(label: string, max = MAX_MAP_HEADING_CHARS): string {
 }
 
 /**
- * 渲染地图为人类可读文本（原版 renderDocumentMapText）。小文档（全文已全部
+ * 渲染地图为人类可读文本（技术储备原型 renderDocumentMapText）。小文档（全文已全部
  * 落在 head 预览内）省略冗余索引。
  */
 export function renderDocumentMapText(map: DocumentMap, fileName?: string, totalCharsOverride?: number): string {

@@ -403,7 +403,7 @@ export function recordComplaintExport(db, input) {
         input.revision ?? existing.last_export_revision ?? null, now, now, input.documentId);
     return getComplaintDocument(db, input.documentId);
 }
-// 纯文本整稿导出（原 buildComplaintParagraphs 用 docx 包；此窄路径按原版式生成
+// 纯文本整稿导出（原 buildComplaintParagraphs 用 docx 包；此窄路径按技术储备原型式生成
 // DOCX 字节，由调用方登记现 docs documents，不直接写盘）。
 export async function exportComplaintToDocx(documentText) {
     const { Document, HeadingLevel, Packer, Paragraph, TextRun } = await import('docx');

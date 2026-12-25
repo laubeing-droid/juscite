@@ -5289,7 +5289,7 @@ section('P03-W14', '案件简报更正链、结构化法律分析报告与会话
     assert.ok(stored2.content.startsWith(opinion.content), '编辑保留原文');
     assert.ok(stored2.content.includes('律师补充：已复核原件。'));
     const storedOld = (await request('/documents/get?id=' + encodeURIComponent(opinion.documentId) + '&revision=1', undefined, 'docs')).body.document;
-    assert.equal(storedOld.content, opinion.content, '原版本仍可回读');
+    assert.equal(storedOld.content, opinion.content, '技术储备原型本仍可回读');
     // worker 直测：output_path 临时文件原子替换；明确源 revision/快照
     const workerPath = join(rig.repo, 'plugins/dsh-engine/cases/analysis-worker.py');
     const python = process.env.JUSCITE_OFFICE_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');

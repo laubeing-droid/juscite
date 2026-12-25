@@ -5,7 +5,7 @@
 - 日期：2026-11-17
 - 对象：runtime 现状（本批修复后工作树）× HEAD 修复前代码（`git show HEAD:` 取证，工作树未回退）
 - 探针底座口径：`<home>//AppData/Local/hermes/node/node.exe`（v22.23.5，better-sqlite3 ABI 匹配，同 .tmp-bughunt/b8-gate-runner.mjs 的 NODE22；PATH 上的 node v26.13.1 与 better-sqlite3 的 NODE_MODULE_VERSION 127 不兼容，spawn serve-entry 必挂——环境事实，非本批缺陷）
-- 红线遵守：四参照目录只读零写入；壳 packaging/out 零改动（只读取证）；KEY（runtime/.env）未读未录；不 git commit；全量口径无 501/stub/降级新增
+- 红线遵守：四参照目录只读零写入；壳 packaging/out 零改动（只读审读）；KEY（runtime/.env）未读未录；不 git commit；全量口径无 501/stub/降级新增
 
 ---
 
@@ -112,7 +112,7 @@ compliance（受管根：dataDir ∪ workspace）：
 | 注入通道 | 进入方式 | 护栏 |
 |---|---|---|
 | 技能注入（D3） | 触发词命中 → catalog instructions 进 kernel prompt | 仅显式 trigger 命中（无泛关键词注入）；token 预算超限按优先级截断并 ANNOTATE（tools/skill-injection.ts:14-30）；技能入驻靠 install_skill（人工审批卡片） |
-| 记忆注入（C1） | 每轮 retrieve ≤ maxInjectedRecords（8）→ `Relevant long-term memories for this turn:` 块 | 写入面：秘密内容 400 拒、automatic 低置信/敏感标识 409 confirmation_required（server/memory.ts 族，原版策略照抄）；更新/删除 on-request 过门 |
+| 记忆注入（C1） | 每轮 retrieve ≤ maxInjectedRecords（8）→ `Relevant long-term memories for this turn:` 块 | 写入面：秘密内容 400 拒、automatic 低置信/敏感标识 409 confirmation_required（server/memory.ts 族，技术储备原型策略照抄）；更新/删除 on-request 过门 |
 | 知识检索（C2） | 模型经 knowledge 检索工具**主动调用**（无自动预注入——delegate 侧预注入通道仅 skill/memory/attachment/plan 四族，opencode-delegate.ts:104-158）；检索结果以工具输出回灌 | chunk 源 = 受管根（写面收口 → 注入内容受"谁能写知识库"约束 = 本机受信通道 + 人工 install 卡片）；输出经 §11 工具输出护栏 |
 | 法律调研工作流指引 | 命中调研 prompt → 系统级指引（首选源/换源/web 兜底标注"未经权威数据库核实"） | mcp/research-workflow.ts:14-16,33+——确定性正则触发，非模型自评 |
 | 工具输出回灌 | MCP 结果流式帧 | §11 输出护栏（>8000 截断、>100KB 计数摘要，tools/output-guard.ts 族）+ 审批门在前 |
@@ -148,4 +148,4 @@ compliance（受管根：dataDir ∪ workspace）：
 
 1. **依赖 CVE（npm audit）+ node_modules 许可证审计 + 字体 OFL/vendor 声明核对**：B10 行的后半段，不在本单 ①②③④ 内，未执行——需独立工单（涉 vendor 树遍历与网络审计通道）。
 2. §1.4/§3.3 残余风险三项（--insecure 覆盖已配 token 的 spec 语义、知识库写信任边界、install 卡片内容预览）需业主裁定是否立后续工单。
-3. 壳（packaging/out）为只读取证对象；壳侧若要在设置页展示"本次 boot 为 ephemeral token 模式"的标识，属壳工单。
+3. 壳（packaging/out）为只读审读对象；壳侧若要在设置页展示"本次 boot 为 ephemeral token 模式"的标识，属壳工单。

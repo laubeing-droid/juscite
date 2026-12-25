@@ -109,7 +109,7 @@ export function createTranslationService({ db, docx, translate }) {
   }
 
   return {
-    /** 按段翻译：读回准确原版本 → 一次一批短段发模型会话 → 段号对照/差异标记 → 存辅助草稿。 */
+    /** 按段翻译：读回准确技术储备原型本 → 一次一批短段发模型会话 → 段号对照/差异标记 → 存辅助草稿。 */
     async translateSegments(input) {
       if (typeof translate !== 'function') fail('模型会话未配置（translation_session_unavailable）：翻译需要用户已配置并授权发送选段的模型会话', 503)
       // docx.read 返回顶层为 { document, revision, paragraphs, text }——document 本体在其下。

@@ -7,7 +7,7 @@
  *       guiPlan 渲染 → .juscitesdd/plan 落盘实测」；逐工具形状纪律同
  *       audit named-caliber-1.md §B1『全量目标深度』（A9 无专章，同型适用）。
  *
- * 原版语义锚点（只读取证，逻辑改写非复制）：
+ * 技术储备原型语义锚点（只读审读，逻辑改写非复制）：
  *   - shared/gui-plan.js：GUI_PLAN_RELATIVE_DIR='.juscitesdd/plan'+legacy
  *     '.deepseekgui/plan'、isGuiPlan(Relative|Current)RelativePath、
  *     buildGuiPlanId（workspace:小写相对路径）、nextAvailablePlanRelativePath
@@ -165,13 +165,13 @@ function extractPlanMetadata(item) {
     && plan.buildGuiPlanId('D:\\Works\\案卷', '.juscitesdd/Plan/A.md') === 'D:/Works/案卷:.juscitesdd/plan/a.md',
     `legacy=${plan.isGuiPlanRelativePath('.deepseekgui/plan/legacy.md')} traversal=${plan.isGuiPlanRelativePath('.juscitesdd/plan/../evil.md')}`);
 
-  check('A5', '撞名分配（原版 nextAvailablePlanRelativePath）：首个无后缀、首个撞名吃 -2、50 次后时间戳兜底',
+  check('A5', '撞名分配（技术储备原型 nextAvailablePlanRelativePath）：首个无后缀、首个撞名吃 -2、50 次后时间戳兜底',
     plan.nextAvailablePlanRelativePath('feat', []) === '.juscitesdd/plan/feat.md'
     && plan.nextAvailablePlanRelativePath('feat', ['.juscitesdd/plan/feat.md']) === '.juscitesdd/plan/feat-2.md'
     && plan.nextAvailablePlanRelativePath('feat', Array.from({ length: 60 }, (_, i) => `.juscitesdd/plan/feat${i > 0 ? `-${i + 1}` : ''}.md`)).includes('-17'),
     JSON.stringify([plan.nextAvailablePlanRelativePath('feat', []), plan.nextAvailablePlanRelativePath('feat', ['.juscitesdd/plan/feat.md'])]));
 
-  check('A6', 'guiPlan 上下文校验（原版 GuiPlanContextSchema 口径）：畸形 operation/空 workspaceRoot/穿越 relativePath/缺 planId 各出 issue',
+  check('A6', 'guiPlan 上下文校验（技术储备原型 GuiPlanContextSchema 口径）：畸形 operation/空 workspaceRoot/穿越 relativePath/缺 planId 各出 issue',
     plan.validateGuiPlanContext({ operation: 'draft', workspaceRoot: 'D:\\w', relativePath: '.juscitesdd/plan/a.md', planId: 'p1' }).ok === true
     && plan.validateGuiPlanContext({ operation: 'ship', workspaceRoot: 'D:\\w', relativePath: '.juscitesdd/plan/a.md', planId: 'p1' }).issues?.some((s) => s.includes('operation')) === true
     && plan.validateGuiPlanContext({ operation: 'draft', relativePath: '.juscitesdd/plan/a.md', planId: 'p1' }).issues?.some((s) => s.includes('workspaceRoot')) === true
@@ -437,7 +437,7 @@ try {
   await mcpB.init();
   const list = await mcpB.rpc('tools/list', {});
   const byName = Object.fromEntries((list.result?.tools ?? []).map((t) => [t.name, t]));
-  check('B1', 'tools/list 含 create_plan，inputSchema 与原版逐字段（markdown/source_request/title/operation[draft|refine]/plan_id/plan_relative_path，required=[markdown,operation]，additionalProperties:false）',
+  check('B1', 'tools/list 含 create_plan，inputSchema 与技术储备原型逐字段（markdown/source_request/title/operation[draft|refine]/plan_id/plan_relative_path，required=[markdown,operation]，additionalProperties:false）',
     Boolean(byName[CALL_TOOL])
     && byName[CALL_TOOL]?.inputSchema?.required?.length === 2
     && byName[CALL_TOOL]?.inputSchema?.required?.[0] === 'markdown' && byName[CALL_TOOL]?.inputSchema?.required?.[1] === 'operation'
@@ -482,7 +482,7 @@ try {
   check('B3', '.juscitesdd/plan 落盘实测：文件存在于 <workspace>/.juscitesdd/plan/ 且内容与 markdown 字节全等（原子写终点）',
     diskSame, `path=${savedPath}`);
 
-  // 自由层撞名：同标题第二次 draft → -2 后缀新文件（原版 nextAvailable 语义）
+  // 自由层撞名：同标题第二次 draft → -2 后缀新文件（技术储备原型 nextAvailable 语义）
   const callId2 = faceB.pushToolPart(parentSession, CALL_TOOL, {});
   const run2 = await mcpB.callTool(CALL_TOOL, { markdown: '# 第二版', operation: 'refine', title: '诉讼时效补正计划' });
   const secondPath = join(wsB, String(run2.parsed?.relative_path ?? ''));
@@ -577,7 +577,7 @@ try {
     const t2 = await faceC.startTurn({ title: '失配线程', guiPlan: reserved, workspace: wsC });
     faceC.pushToolPart(t2.session, CALL_TOOL, {});
     const run2 = await mcpC.callTool(CALL_TOOL, { markdown: '# x', operation: 'refine' });
-    check('C2', 'operation 失配具名拒绝：refine vs 保留上下文 draft → isError "operation does not match the active juscite plan operation"（原版 message 原文）',
+    check('C2', 'operation 失配具名拒绝：refine vs 保留上下文 draft → isError "operation does not match the active juscite plan operation"（技术储备原型 message 原文）',
       run2.isError && String(run2.parsed?.error ?? '').includes('operation does not match the active juscite plan operation'),
       String(run2.parsed?.error ?? '').slice(0, 160));
 
@@ -587,12 +587,12 @@ try {
     const run3a = await mcpC.callTool(CALL_TOOL, { markdown: '# x', operation: 'draft', plan_id: 'wrong-id' });
     faceC.pushToolPart(t3.session, CALL_TOOL, {});
     const run3b = await mcpC.callTool(CALL_TOOL, { markdown: '# x', operation: 'draft', plan_relative_path: '.juscitesdd/plan/other.md' });
-    check('C3', '显式实参失配具名拒绝：plan_id≠保留 id → "plan_id does not match…"；plan_relative_path≠保留路径 → "plan_relative_path does not match…"（原版 message 原文）',
+    check('C3', '显式实参失配具名拒绝：plan_id≠保留 id → "plan_id does not match…"；plan_relative_path≠保留路径 → "plan_relative_path does not match…"（技术储备原型 message 原文）',
       run3a.isError && String(run3a.parsed?.error ?? '').includes('plan_id does not match the reserved juscite plan id')
       && run3b.isError && String(run3b.parsed?.error ?? '').includes('plan_relative_path does not match the reserved juscite plan path'),
       `a=${String(run3a.parsed?.error ?? '').slice(0, 100)} b=${String(run3b.parsed?.error ?? '').slice(0, 100)}`);
 
-    // C 组 4：legacy .deepseekgui/plan —— draft 拒（draft 上下文命中原版 legacy
+    // C 组 4：legacy .deepseekgui/plan —— draft 拒（draft 上下文命中技术储备原型 legacy
     // 检查）、refine 收（refine 上下文）
     const legacyDraft = { operation: 'draft', workspaceRoot: wsC, relativePath: '.deepseekgui/plan/legacy.md', planId: 'wsC:legacy' };
     const t4 = await faceC.startTurn({ title: 'legacy draft 线程', guiPlan: legacyDraft, workspace: wsC });
@@ -602,7 +602,7 @@ try {
     const t4b = await faceC.startTurn({ title: 'legacy refine 线程', guiPlan: legacyRefine, workspace: wsC });
     faceC.pushToolPart(t4b.session, CALL_TOOL, {});
     const run4b = await mcpC.callTool(CALL_TOOL, { markdown: '# legacy 精修', operation: 'refine' });
-    check('C4', 'legacy .deepseekgui/plan：draft → isError "legacy .deepseekgui/plan paths can only be refined"；refine → 写入 legacy 保留路径（原版兼容语义）',
+    check('C4', 'legacy .deepseekgui/plan：draft → isError "legacy .deepseekgui/plan paths can only be refined"；refine → 写入 legacy 保留路径（技术储备原型兼容语义）',
       run4a.isError && String(run4a.parsed?.error ?? '').includes('legacy .deepseekgui/plan paths can only be refined')
       && !run4b.isError && run4b.parsed?.relative_path === '.deepseekgui/plan/legacy.md',
       `a=${String(run4a.parsed?.error ?? '').slice(0, 90)} b=${run4b.parsed?.relative_path}`);
@@ -613,16 +613,16 @@ try {
     const t5 = await faceC.startTurn({ title: '工作区失配线程', guiPlan: mismatch, workspace: wsC });
     faceC.pushToolPart(t5.session, CALL_TOOL, {});
     const run5 = await mcpC.callTool(CALL_TOOL, { markdown: '# x', operation: 'draft' });
-    check('C5', '工作区失配具名拒绝：线程工作区≠保留上下文 workspaceRoot → isError "tool workspace does not match the active juscite plan workspace"（原版 message 原文）+ 零落盘',
+    check('C5', '工作区失配具名拒绝：线程工作区≠保留上下文 workspaceRoot → isError "tool workspace does not match the active juscite plan workspace"（技术储备原型 message 原文）+ 零落盘',
       run5.isError && String(run5.parsed?.error ?? '').includes('tool workspace does not match the active juscite plan workspace')
       && !existsSync(join(wsC, '.juscitesdd', 'plan', 'x.md')),
       String(run5.parsed?.error ?? '').slice(0, 140));
 
-    // C 组 6：模式门——纯 agent 线程（无 guiPlan）→ 原版 message 原文拒绝
+    // C 组 6：模式门——纯 agent 线程（无 guiPlan）→ 技术储备原型 message 原文拒绝
     const t6 = await faceC.startTurn({ title: 'agent 线程', workspace: wsC });
     faceC.pushToolPart(t6.session, CALL_TOOL, {});
     const run6 = await mcpC.callTool(CALL_TOOL, { markdown: '# 不该写', operation: 'draft' });
-    check('C6', '模式门（isPlanToolContextActive 译面）：纯 agent 线程 create_plan → isError "create_plan requires Plan mode or an active juscite plan context"（原版 message 原文）',
+    check('C6', '模式门（isPlanToolContextActive 译面）：纯 agent 线程 create_plan → isError "create_plan requires Plan mode or an active juscite plan context"（技术储备原型 message 原文）',
       run6.isError && String(run6.parsed?.error ?? '') === 'create_plan requires Plan mode or an active juscite plan context',
       String(run6.parsed?.error ?? '').slice(0, 120));
 
@@ -659,7 +659,7 @@ try {
     await sleep(200);
     const planPrompt = faceD.prompts.find((p) => p.sessionId === `ses_d_1`)?.text ?? '';
     const agentPrompt = faceD.prompts.find((p) => p.sessionId === `ses_d_2`)?.text ?? '';
-    check('D1', 'PLAN_MODE_INSTRUCTION 注入（原版 modeInstruction 通道译面）：plan 线程 kernel prompt 含「你现在处于计划模式…调用 `create_plan` 工具」指导块；agent 线程零注入',
+    check('D1', 'PLAN_MODE_INSTRUCTION 注入（技术储备原型 modeInstruction 通道译面）：plan 线程 kernel prompt 含「你现在处于计划模式…调用 `create_plan` 工具」指导块；agent 线程零注入',
       planPrompt.includes('你现在处于计划模式') && planPrompt.includes('create_plan') && planPrompt.includes('operation: "draft"')
       && !agentPrompt.includes('计划模式'),
       `planPrompt=${JSON.stringify(planPrompt.slice(-160))} agentHasIt=${agentPrompt.includes('计划模式')}`);

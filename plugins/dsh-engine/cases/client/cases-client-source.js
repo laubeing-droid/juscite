@@ -2331,7 +2331,7 @@
           ['L0', 'L1', 'L2', 'L3'].map(v => h('option', { key: v, value: v }, '成熟度 ' + v))),
         ['jurisdiction', 'parties', 'resJudicata'].map(key => h('select', { key, style: control, 'aria-label': '程序·' + key, value: proc[key], onChange: e => setProc({ ...proc, [key]: e.target.value }) },
           [['已过', key + ' 已过'], ['unknown', key + ' unknown（待核）'], ['有瑕疵', key + ' 有瑕疵']].map(([v, t]) => h('option', { key: v, value: v }, t)))),
-        button('保存分析' + (saved && !analysis.exported ? '（原版本）' : '（新版本）'), () => saveAnalysis({}), busy || !claimsInfo?.trialInput)),
+        button('保存分析' + (saved && !analysis.exported ? '（技术储备原型本）' : '（新版本）'), () => saveAnalysis({}), busy || !claimsInfo?.trialInput)),
       ['jurisdiction', 'parties', 'resJudicata'].map(key => h('input', { key: 'b-' + key, style: { ...control, width: '100%', marginBottom: 4 }, 'aria-label': '程序依据·' + key, placeholder: '程序三项依据（unknown 时必填依据）：' + { jurisdiction: '管辖', parties: '主体', resJudicata: '重复起诉' }[key], value: procBasis[key], onChange: e => setProcBasis({ ...procBasis, [key]: e.target.value }) })),
       saved && h('div', { 'data-trial-state': analysis.analysisId, style: { border: '1px solid ' + color.border, borderRadius: 6, padding: 8, marginBottom: 8 } },
         h('strong', null, '当前分析 ' + analysis.analysisId + ' · 所据底稿 r' + analysis.basisRevision + (analysis.basisRevision < sheet.revision ? '（底稿已到 r' + sheet.revision + '，保存即显式刷新）' : '')),
@@ -5015,7 +5015,7 @@
       ...result.items.map(m=>h('article',{key:m.id},h('p',null,m.sender_principal+' · '+m.body),
         m.document_id&&act('查看 '+m.document_id+' r'+m.revision+' '+m.locator,async()=>{
           const res=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/documents/get?'+new URLSearchParams({id:m.document_id,revision:m.revision,caseId}),'GET')
-          if(!res.ok)throw Error('无权访问或原版本不存在')
+          if(!res.ok)throw Error('无权访问或技术储备原型本不存在')
           open(JSON.parse(res.body).document)
         }),
         ...m.mentions.map(n=>h('span',{key:n.id},' @'+n.mentionee_principal+' · '+n.state+' ',

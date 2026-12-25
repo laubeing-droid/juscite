@@ -3,7 +3,7 @@
  * probe-bug-bh02 — 已修缺陷回归守卫（台账 BH-02，高；修复 FIX-02：emittedLength 差分增量语义）。
  *
  * 原缺陷：流式 delta 携带全文，而消费链三方（渲染端 onDeltas 追加、壳代理拼接、
- * 原版 runtime 增量）全部按【增量】设计 → 回复文本按帧数重复膨胀（O(n²)）。
+ * 技术储备原型 runtime 增量）全部按【增量】设计 → 回复文本按帧数重复膨胀（O(n²)）。
  * runtime/src/delegate/opencode-delegate.ts text/reasoning 分支 + delegate/types.ts stub。
  *
  * 回归守卫口径（修复后翻转）：spawn stub runtime 收全 SSE 流，按渲染端语义

@@ -345,7 +345,7 @@ export class TurnManager {
         // door validated is what the wire face echoes and what the delegates
         // inject at session assembly).
         ...(quoted ? { quoted } : {}),
-        // C4 继承通道（原版 attachmentIdsForTurn 的 persisted 面）: the
+        // C4 继承通道（技术储备原型 attachmentIdsForTurn 的 persisted 面）: the
         // reference ids persist on the user_message item - later turns in
         // this thread inherit them regardless of prompt wording.
         ...(params.attachmentIds && params.attachmentIds.length > 0 ? { attachmentIds: params.attachmentIds } : {}),

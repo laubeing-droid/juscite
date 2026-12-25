@@ -1,7 +1,7 @@
 // ── P13-W10（K0311 主项 + U0193 并入）：per-host 网络授权运输与 DNS 重绑定防护 ──
 // ── P13-W06（A1121 并入差异）：resolvedAddressFetch 公网抓取统一 pinning ──
 // 授权权威仍是装配处注入的 ctx.connection.assertOutbound 前置闸（index.js 不改其语义）；
-// 本文件只加运输层防护，URL/字节/地址 guard 全部复用上游原件
+// 本文件只加运输层防护，URL/字节/地址 guard 全部复用技术储备
 // upstream/transport-core/apps/buddy/platform/network/publicWebTransport.ts（publicWebUrl /
 // readResponseBytes / WebError），不另设第二份地址表。
 //

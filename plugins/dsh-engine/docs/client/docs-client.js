@@ -4455,13 +4455,13 @@ import { WidgetPrefillPanel, widgetDataValue, syncDateWidgets, validatePrefillWi
   }
 
   // P03-W02 C029：双版本比对入口——当前稿为基准 + 本地选参考 DOCX，按次创建可取消
-  // worker（vendor 原版 docxodus.worker.js 同源加载，消息协议照 vendor/worker-proxy.js
+  // worker（vendor 技术储备原型 docxodus.worker.js 同源加载，消息协议照 vendor/worker-proxy.js
   // 同款：{id,type,…}→{id,type,success,…}），compareDocuments(当前稿,参考稿,
   // {authorName:'juscite'}) 出真实红线字节，getRevisions 出侧栏预览条目；无网络上传/
   // 轮询。异常、取消终止 worker 并释放结果；当前版本或参考改变即作废预览。
   // 打包注记：worker 与 wasm 从插件静态资产目录加载（不依赖根 node_modules）；
   // worker-proxy.js 的模块相对 import 在打包产物内不可靠，故此处按同一协议直连
-  // 原版 worker 脚本，协议字段与取消语义与其保持一致。
+  // 技术储备原型 worker 脚本，协议字段与取消语义与其保持一致。
   function createWorkerDocxodus({ wasmBasePath, signal, requestTimeoutMs = 120000 } = {}) {
     if (!wasmBasePath) throw new Error('缺少 docxodus wasm 资源地址（wasmBasePath）')
     const workerUrl = new URL('vendor/docxodus/dist/docxodus.worker.js', assetBase).href

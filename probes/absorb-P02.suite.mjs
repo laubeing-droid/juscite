@@ -1324,7 +1324,7 @@ section('P02-W54', '模板副本与文书版本登记（copy-template 源只读/
     const openV1 = await rig.request('/docx/open?documentId=' + encodeURIComponent(dlId) + '&revision=1');
     assert.equal(openV1.body.contentBase64, templateBytes.toString('base64'), '选 V1 字节一致');
     assert.equal(openV1.body.revision, 1, '选 V1 版本一致');
-    assert.equal(openV1.body.filename, '对账单.docx', 'V1（原版）用 doc_versions.title 原名不加 Edited');
+    assert.equal(openV1.body.filename, '对账单.docx', 'V1（技术储备原型）用 doc_versions.title 原名不加 Edited');
     const downloadPath = join(work, 'download-v2.docx');
     writeFileSync(downloadPath, Buffer.from(openV2.body.contentBase64, 'base64'));
     const reopenNative = spawnSync(python, ['-X', 'utf8', '-c', 'import sys; from docx import Document; d = Document(sys.argv[1]); print(len(d.paragraphs))', downloadPath], { encoding: 'utf8', timeout: 60000 });
@@ -1404,7 +1404,7 @@ section('P02-W54', '模板副本与文书版本登记（copy-template 源只读/
     const t1 = await service.translateSegments({ documentId: 'doc-w54', revision: 3, targetLanguage: '英文', jurisdiction: '中国内地' });
     assert.equal(t1.status, 'complete', '全段返回时翻译完成');
     const seg2 = t1.draft.segments.find(s => s.paragraphIndex === 2);
-    assert.equal(seg2.source, '代理费：人民币 120,000.00 元，于 2026年3月15日 前支付', '按段回到准确原版本');
+    assert.equal(seg2.source, '代理费：人民币 120,000.00 元，于 2026年3月15日 前支付', '按段回到准确技术储备原型本');
     assert.ok(t1.warnings.some(w => w.type === 'value_missing' && w.value === '120,000.00'), '金额原值差异标记');
     assert.ok(t1.warnings.some(w => w.type === 'date_changed' && w.value === '2026年3月15日'), '日期形式差异标记');
     assert.equal(t1.draft.auxiliary, true, '草稿为辅助稿');
@@ -2928,7 +2928,7 @@ section('P02-W16', '调研研判报告落盘与安全导出原语（reportPersis
     assert.equal(st2.refreshed, true, '阶段变化才刷新');
     const repText = '结论 [1]：见 [^note-1]。<script>alert(1)</script>正文。';
     const repDone = policy.renderReport(repText, 'done');
-    assert.ok(repDone.ok && repDone.text === repText, '仅完成时呈现原版本报告内容（原样不改写）');
+    assert.ok(repDone.ok && repDone.text === repText, '仅完成时呈现技术储备原型本报告内容（原样不改写）');
     assert.ok(repDone.html.includes('[1]') && repDone.html.includes('[^note-1]'), '渲染保留引用锚点');
     assert.ok(!repDone.html.includes('<script>') && repDone.html.includes('&lt;script&gt;'), '渲染禁主动 HTML（标签转义）');
     assert.equal(policy.renderReport(repText, 'failed').ok, false, '终态失败不拉报告');
@@ -6949,7 +6949,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     // =====================================================================
     scenario.current = {};
     const playbook = { clause: '续租', rungs: [
-      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租金标准执行。', authorized: true, source: 'playbook:续租#standard' },
+      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租基准参照执行。', authorized: true, source: 'playbook:续租#standard' },
       { id: 'rung-fallback', label: '备选24月', months: 24, text: '可接受续租24个月，租金按市场评估价调整。', authorized: true, source: 'playbook:续租#fallback' },
       { id: 'rung-floor', label: '底线36月', months: 36, text: '底线为不超过36个月，超过须合伙人审批。', authorized: true, source: 'playbook:续租#floor' },
       { id: 'rung-unauthorized', label: '越权60月', months: 60, text: '越权同意60个月且免租金。', authorized: false, source: 'playbook:续租#unauth' },
@@ -6974,7 +6974,7 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     assert.ok(turnLog.length === turnsBeforeCounter + 1, '一次草拟一条 Pi 请求');
     // 无 fallback：不编造 fallback，不声称 grounded
     const noFallbackBook = { clause: '续租', rungs: [
-      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租金标准执行。', authorized: true, source: 'playbook:续租#standard' },
+      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租基准参照执行。', authorized: true, source: 'playbook:续租#standard' },
       { id: 'rung-floor', label: '底线36月', months: 36, text: '底线为不超过36个月。', authorized: true, source: 'playbook:续租#floor' },
     ] };
     scenario.current = { counterReply: { text: 'We accept a 12-month renewal.', rung: 'rung-standard' } };

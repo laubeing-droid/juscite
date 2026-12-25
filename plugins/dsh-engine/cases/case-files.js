@@ -7,14 +7,14 @@
  * 无许可文件（未授予复制权）；业主 2026-12-08 授权综合优化取材，登记见
  * plugins/dsh-engine/PROVENANCE.md 本包节。
  *
- * 复制后适配（来源卡 A0190 的修正项；原版静态缺陷不照搬）：
- *  - 原版验收要求"拒绝绝对路径"但实现未拒——本面入口先拒绝对路径与含 .. 段；
- *  - 原版只做 lexical relative 检查，未处理 symlink/junction 越界——本面
+ * 复制后适配（来源卡 A0190 的修正项；技术储备原型静态缺陷不照搬）：
+ *  - 技术储备原型验收要求"拒绝绝对路径"但实现未拒——本面入口先拒绝对路径与含 .. 段；
+ *  - 技术储备原型只做 lexical relative 检查，未处理 symlink/junction 越界——本面
  *    realpath 后必须仍在选定根（案件材料根）内；
- *  - 原版 uniqueDest 用 existsSync 探测 + copyFileSync 后写，同名并发呈示会
+ *  - 技术储备原型 uniqueDest 用 existsSync 探测 + copyFileSync 后写，同名并发呈示会
  *    互相覆盖——本面用独占创建（open 'wx'）占名，序号唯一化沿原 `stem (n)ext`
  *    规则；
- *  - 原版只返回副本路径不登记——本面登记 presentedMaterialId→sourceMaterialId/
+ *  - 技术储备原型只返回副本路径不登记——本面登记 presentedMaterialId→sourceMaterialId/
  *    sourceRevision/party/time/sessionNode（同 registry DB），重复呈示不复制
  *    第二份，retract 只改本次可见性不删来源历史。
  *
@@ -59,7 +59,7 @@ export function isParty(value) {
 /**
  * 唯一化占名（原 uniqueDest 序号规则 + 独占创建）：
  * 先试原名，被占则沿原规则 `stem (2)ext`、`stem (3)ext`… 逐个试；每一步都用
- * open 'wx' 独占创建（原版 existsSync 探测与后续写之间的同名并发竞态在这里被
+ * open 'wx' 独占创建（技术储备原型 existsSync 探测与后续写之间的同名并发竞态在这里被
  * 消除），占住的空文件由调用方立即填入副本字节、失败负责清理——同名并发两份
  * 各得各名、完整字节互不覆盖。
  * @param {string} dir - 目标目录（调用方保证已存在）。
@@ -173,7 +173,7 @@ export function createCaseFiles({ cases }) {
     if (await cases.access?.ownerCaseOf?.('evidence', materialId) !== caseId) {
       throw new NamedApiError('not_found', `材料不存在或不属于本案: ${materialId}`, 404)
     }
-    // ── (1) 路径入口：绝对路径与 .. 一律拒（原版漏项修正；无公开副本产生）。──
+    // ── (1) 路径入口：绝对路径与 .. 一律拒（技术储备原型漏项修正；无公开副本产生）。──
     const cleaned = typeof relativePath === 'string' ? relativePath.trim().replaceAll('\\', '/') : ''
     if (!cleaned) throw rejectedPath('呈示须携带材料相对路径')
     if (isAbsolute(cleaned) || /^[A-Za-z]:[\\/]/.test(relativePath.trim()) || cleaned.includes('\0') || cleaned.includes(':')) {

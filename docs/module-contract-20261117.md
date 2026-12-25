@@ -3,7 +3,7 @@
 > 文档性质：**只读分析与设计**（不改代码、不跑构建、不装依赖、不 commit、不 push）。
 > 版本：v1（2026-11-17）。归属：接 `docs/port-plan-modular-20261117.md` v2 的 C1 工单。
 > 前置裁定：B0 三闸已闭（壳全量逆向 `shell-source/`、目标 UI = Kun 壳、自有仓公开面适配）。本文件**不改**该 v2 的 249 项清单与四态事实层。
-> 产物：本文件为唯一产出。参照目录（`juscite-opencode版`/`juscite-opencode-组员跑路前作品`/`juscite-Kun版`/`juscite-kun-组员跑路前作品`）全程只读。
+> 产物：本文件为唯一产出。参照目录（`juscite-opencode版`/`juscite-opencode-成员交接前作品`/`juscite-Kun版`/`juscite-kun-成员交接前作品`）全程只读。
 
 ---
 
@@ -568,7 +568,7 @@ export { name, Config, inject, apply }
 | 红线 | 遵守 |
 |---|---|
 | 只读分析、不改代码、不跑构建、不装依赖、不 commit、不 push | ✅ 全程只读；唯一写操作是本文件 |
-| 四参照目录只读 | ✅ `juscite-opencode版`/`juscite-opencode-组员跑路前作品`/`juscite-Kun版`/`juscite-kun-组员跑路前作品` 未读改；本工单只读 `dsh-askuser-*.{js,md}`（工作区根，非四参照目录）+ DSH 安装目录文档 |
+| 四参照目录只读 | ✅ `juscite-opencode版`/`juscite-opencode-成员交接前作品`/`juscite-Kun版`/`juscite-kun-成员交接前作品` 未读改；本工单只读 `dsh-askuser-*.{js,md}`（工作区根，非四参照目录）+ DSH 安装目录文档 |
 | 不改 249 项清单与四态事实层 | ✅ 未触碰 `docs/port-plan-modular-20261117.md`；本文件只在 §6.3 引用其模块归属 |
 | 产出唯一文件 | ✅ `docs/module-contract-20261117.md` |
 | 不确定标 UNKNOWN | ✅ U-C1-01…07 + 主项 §7.1 |

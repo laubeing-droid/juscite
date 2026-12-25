@@ -26,7 +26,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, isFallbackOnlyChannel, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // P11-W51（A0924/A0574/A0575）：本地路径嗅探与授权范围闸纯函数（fs 探测注入式；
-// 上游原件留存 shell-source/src/main/upstream/path-hint/）。
+// 技术储备留存 shell-source/src/main/upstream/path-hint/）。
 import { decideWorkspaceRootAdmission, detectLocalPath, resolveHint, type LocalPathProbeOps } from '../shared/local-path-hint.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
 // 连通——type-only import 图仅 editor/diagnostics-contract/write-export 三叶）。

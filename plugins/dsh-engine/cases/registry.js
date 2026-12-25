@@ -2832,7 +2832,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   // P03-W13（A0587）：建案/改名后同步一次案件工作区 AGENTS.md 待办块——经回环投
   // butler /tasks/workspace-sync（其内用现 syncCaseWorkspaceTodos，待办清单以 butler
   // 库为准）。附属面 fail-silent：同步失败不阻断建案/改名主操作（回环未接通/但ler
-  // 未挂载时静默，与原版 syncCaseTodos 收敛语义一致）。
+  // 未挂载时静默，与技术储备原型 syncCaseTodos 收敛语义一致）。
   const syncWorkspaceAfterCaseWrite = caseId => {
     try {
       const headers = { ...(ctx.connection?.requestHeaders?.() ?? {}) }

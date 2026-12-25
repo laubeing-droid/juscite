@@ -11,7 +11,7 @@
  *       A6/A7/B1/B5/C1 + C2/C3/C4/D2/I1），本探针全量深度锚点 = ROADMAP B7
  *       行 + 清单 A3/K1 行 + 壳消费端逐行取证（打包壳 out/main/index.cjs
  *       parseClawCommand :7410-7433、runPrompt turnBody.model :9941-9960、
- *       AppShell sendUserMessage body.model :4762；runtime 只读侧原版（Kun 线，参照目录已归档 _archive-legacy/，考古 docs/archaeology/01-kun-shell-runtime.md）
+ *       AppShell sendUserMessage body.model :4762；runtime 只读侧技术储备原型（Kun 线，参照目录已归档 _archive-legacy/，考古 docs/archaeology/01-kun-shell-runtime.md）
  *       loop/agent-loop.js resolveTurnModel :4473-4506 + auto-model-router.js
  *       autoModelHeuristic :60-84）。
  *
@@ -37,7 +37,7 @@
  *      B1 model=pro → prompt_async body.model = {glm-coding-plan, glm-5.3}
  *         （sidecar 实收模型变更的线材通道）；
  *      B2 auto 短 prompt → flash；auto 强复杂长 prompt（关键词+>800 字）→
- *         pro（原版 heuristic 判据移植，确定性路由）；
+ *         pro（技术储备原型 heuristic 判据移植，确定性路由）；
  *      B3 无 params.model → thread 行模型（glm-5.3）ride；行值 "auto" → 按
  *         prompt 路由（短 → flash）；
  *      B4 steer 交换重发同一 live.model（同 turn 同模型）；
@@ -271,7 +271,7 @@ try {
   await waitCalls(3);
   await settleExchange();
   await sleep(120);
-  check('B2', 'auto 路由：短 prompt → flash；强复杂长 prompt（重构+架构+>800字）→ pro（原版 heuristic 判据移植）',
+  check('B2', 'auto 路由：短 prompt → flash；强复杂长 prompt（重构+架构+>800字）→ pro（技术储备原型 heuristic 判据移植）',
     prompts[1]?.model?.modelID === DEFAULT_FLASH && prompts[2]?.model?.modelID === DEFAULT_PRO &&
     prompts[1]?.model?.providerID === PROVIDER_ID,
     `short=${JSON.stringify(prompts[1]?.model)} long=${JSON.stringify(prompts[2]?.model)} longLen=${[...longPrompt].length}`);

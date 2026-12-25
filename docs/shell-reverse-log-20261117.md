@@ -18,7 +18,7 @@
 | 主进程 | `out/main/index.cjs`（872,533 B / **22,259 行**） | `.NET` LF 计数 |
 | preload | `out/preload/index.cjs`（13,613 B / **186 行**） | 与工单「186 行」一致 ✓ |
 | renderer | `out/renderer/`（**702 文件 / 27.4 MiB**：`assets/` 516 + `pdfjs/` 簇 + `index.html`） | 实测；并用 `scripts/vendor-renderer.mjs` 实跑复核 |
-| 行为金标准 | `juscite-Kun版` / `juscite-kun-组员跑路前作品` | 业主确认保留，只读 |
+| 行为基准参照 | `juscite-Kun版` / `juscite-kun-成员交接前作品` | 业主确认保留，只读 |
 
 **等价性说明（诚实标注）**：`asar-src/` 合计 829 MB（含 `node_modules` 671 MB），而 `app.asar` 仅 171 MB，两者**非整树相等**；但 `asar-src/out/*` 与 asar 内 `out/*` 是同一份壳代码的打包前/后形态——**preload 行数（186）与工单对 asar 的描述逐字吻合**。本批据此把 `asar-src/out/` 作为可读的壳代码面，未做字节级比对（见 U-01）。
 

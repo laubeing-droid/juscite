@@ -8,7 +8,7 @@
  *      contract/types kind 全集、dist/src 字面、仓内回归守卫探针）
  *   ② 壳侧 vendored 产物命中（shell-source/renderer-vendored 资产 + 打包 app-dir
  *      pristine main 代理的字面检索——I-6 只读，零改动）
- *   ③ N/A（结构行 / 元信息行 / 原版考古锚行 / 壳 UI 内部行——具名原因）
+ *   ③ N/A（结构行 / 元信息行 / 技术储备原型考古锚行 / 壳 UI 内部行——具名原因）
  *
  * 分歧行（对表记载与现实现不一致）**不修**，记 erratum candidate（沿用既有口径：
  * 消费端代码 > 考古实测 > SPEC 文字）。本探针实测到的 erratum 簇（全部为
@@ -168,7 +168,7 @@ const SHELL_ONLY = new Set([
   'loadThreadUsage', 'use-thread-usage', 'userMessageEventFromItem', 'liveAssistant', 'appliedSeq',
   'onApproval', 'onThreadUsage',
 ]);
-// 原版考古锚（业主仓 artifacts 行号/文件）——红线不外读，只作 ③ 具名注记
+// 技术储备原型考古锚（业主仓 artifacts 行号/文件）——红线不外读，只作 ③ 具名注记
 const ARCH_RE = /(agent-loop|contracts\/|local-tool-host|thread-service|turn-service|routes\/threads|dist\/services)/i;
 // 通用噪声词（两仓无处不在，作证据无区分度）
 const NOISE = new Set([
@@ -344,10 +344,10 @@ let routeFailed = [];
       const trim = line.trim();
       if (trim === '' || /^(-{3,}|\|[\s:|-]+\|)$/.test(trim)) reason = '结构行（空白/分隔线/表格线）';
       else if (/^#{1,6}\s/.test(trim)) reason = '章节标题行（无契约 token）';
-      else if (arch.length > 0) reason = `原版考古锚行（${arch.slice(0, 3).join(',')}——业主仓 artifacts，红线不外读；对应语义由现实现行/erratum 覆盖）`;
+      else if (arch.length > 0) reason = `技术储备原型考古锚行（${arch.slice(0, 3).join(',')}——业主仓 artifacts，红线不外读；对应语义由现实现行/erratum 覆盖）`;
       else if (/^\|/.test(trim) && trim.replace(/[|\s:<>+|-]/g, '').length <= 30) reason = '表头行（无独立契约 token）';
       else if (/^\s*[-*|]/.test(trim) && !/[A-Za-z]{4}/.test(trim)) reason = '表头/元数据行（无契约 token）';
-      else if (/日期|编制|裁定基准|三态记号|数据来源|对表两端|真规格|只读取证/.test(trim)) reason = '元信息/方法论行（编制元数据，非契约面）';
+      else if (/日期|编制|裁定基准|三态记号|数据来源|对表两端|真规格|只读审读/.test(trim)) reason = '元信息/方法论行（编制元数据，非契约面）';
       else reason = `叙述行（无命中 token${toks.length ? `：候选 ${toks.slice(0, 4).join(',')} 均双侧零命中` : ''}）`;
     }
     rows.push({ no, cls, reason, rt: rtEv, sh: shEv, notes, errata: LINE_ERRATA[no] ?? [] });
@@ -465,7 +465,7 @@ check('FLB/attachmentids-read', `POST turns 读 attachmentIds 引用通道+具�
   distHttp.includes('body.attachmentIds') && distHttp.includes('attachment_validation_failed'));
 check('FLB/guiplan-read', `POST turns 读 guiPlan 并透传校验（A9，§4.1 分歧依据）`,
   distHttp.includes('body.guiPlan') && distText('delegate/turn-manager').includes('gui_plan'));
-check('FLB/usage-groupby', `GET /v1/usage?group_by=thread 回原版 {group_by,buckets[],totals} 蛇形；无参默认 {threads[],total} 保留（§4.1 行 243）`,
+check('FLB/usage-groupby', `GET /v1/usage?group_by=thread 回技术储备原型 {group_by,buckets[],totals} 蛇形；无参默认 {threads[],total} 保留（§4.1 行 243）`,
   distHttp.includes('buildThreadUsageGrouping') && distHttp.includes("group_by: 'thread', buckets"));
 
 // SH: 壳侧 dispatch 读取面（vendored 字面）

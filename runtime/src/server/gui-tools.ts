@@ -114,7 +114,7 @@ export type DelegationToolName = (typeof DELEGATION_TOOL_NAMES)[number];
 // #100 业主终裁砍除 A04 登录面）：工具三件随 /v1/runtime/auth/* 面出册，
 // tool-allowlist/上下文梯子/审批对表同步退项（零残留=probe-b2-a4 负向断言）。
 
-/** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面; 原版
+/** 批3-01 一方 24 工具 (issue #3① EXACT-NAME 注册面; 技术储备原型
  * dist-electron/mcp/firstPartyServer.js 六 server 24 工具的 EXACT 名清点,
  * docs/internal/research/2026-11-19-DSH-compat-and-absorb/absorb-opencode-line.md:76
  * + docs/internal/port-plan-modular-20261117.md:520 双源一致):

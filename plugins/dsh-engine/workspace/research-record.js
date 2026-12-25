@@ -5,7 +5,7 @@
  * - 来源仓库：upstream-research-ref（无许可文件，未授予复制权；照搬须自有授权）
  *   原文件：source/dist-electron/main.js 内 electron/legalResearchRecord.ts 编译段
  *   （原账登记 main.js:156502-157957, 157967-158094；record/events/notes/render 原语义）。
- * - 改了什么：原版事件文件 {id,at,tool,input,output} 之上新增 raw（完整原 JSON
+ * - 改了什么：技术储备原型事件文件 {id,at,tool,input,output} 之上新增 raw（完整原 JSON
  *   stringify，防 [object Object]）、图片附件只存 ID（stripImageAttachments）、
  *   listResearchEvents 字符分页（items/next_offset/total_chars）、
  *   appendNoteRevision（同 run 串行单写者 + pending 落盘 + 重启回读收尾 +
@@ -28,9 +28,9 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-/** 原版笔记五节（electron/legalResearchRecord.ts RESEARCH_NOTE_SECTIONS 原样）。 */
+/** 技术储备原型笔记五节（electron/legalResearchRecord.ts RESEARCH_NOTE_SECTIONS 原样）。 */
 export const RESEARCH_NOTE_SECTIONS = ['facts', 'issues', 'plan', 'findings', 'gaps']
-/** 原版分页字符上限（LEGAL_RESEARCH_RECORD_PAGE_CHARS 原样）。 */
+/** 技术储备原型分页字符上限（LEGAL_RESEARCH_RECORD_PAGE_CHARS 原样）。 */
 export const RESEARCH_RECORD_PAGE_CHARS = 12000
 
 function recordDirectory(root, id) {
@@ -81,7 +81,7 @@ function stripImageAttachments(event) {
   return { ...strip(event), input: strip(event.input), output: strip(event.output) }
 }
 
-/** 原版 render（目录 → 研究记录.md 文本）原样移植。 */
+/** 技术储备原型 render（目录 → 研究记录.md 文本）原样移植。 */
 function render(directory) {
   const header = load(join(directory, 'request.json'))
   const notes = load(join(directory, 'notes.json'))
@@ -158,7 +158,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
   }
 
   return {
-    /** 原版 createLegalResearchRecord；增收 caseId 仅作引用（manifest 不复制事实数据）。 */
+    /** 技术储备原型 createLegalResearchRecord；增收 caseId 仅作引用（manifest 不复制事实数据）。 */
     createResearchRecord(request, caseId = '') {
       mkdirSync(root, { recursive: true })
       const id = randomUUID()
@@ -170,7 +170,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       return { id, file: join(directory, '研究记录.md') }
     },
 
-    /** 原版 reopenLegalResearchRecord（request 不一致具名拒绝——同 rrId 同原始问题）。 */
+    /** 技术储备原型 reopenLegalResearchRecord（request 不一致具名拒绝——同 rrId 同原始问题）。 */
     reopenResearchRecord(id, request) {
       const directory = recordDirectory(root, id)
       ensureRecovered(id)
@@ -255,7 +255,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       }
     },
 
-    /** 原版 readLegalResearchRecord（text 字符分页 + event_id 全文读取）原样。 */
+    /** 技术储备原型 readLegalResearchRecord（text 字符分页 + event_id 全文读取）原样。 */
     readResearchRecord(id, eventId, offset = 0, maxChars = RESEARCH_RECORD_PAGE_CHARS) {
       ensureRecovered(id)
       const directory = recordDirectory(root, id)
@@ -282,7 +282,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       }
     },
 
-    /** 原版 updateLegalResearchRecord 语义（revision 检查 + 历史快照）原样。 */
+    /** 技术储备原型 updateLegalResearchRecord 语义（revision 检查 + 历史快照）原样。 */
     updateResearchNoteSection(id, section, content, expectedRevision) {
       if (!RESEARCH_NOTE_SECTIONS.includes(section) || typeof content !== 'string' || !content.trim() || content.length > 40000) {
         throw new Error('研究笔记章节或内容无效')
@@ -351,7 +351,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       })
     },
 
-    /** 原版 saveLegalResearchReport 原样（report.json + semanticAcceptance 如实标注）。 */
+    /** 技术储备原型 saveLegalResearchReport 原样（report.json + semanticAcceptance 如实标注）。 */
     saveResearchReport(id, report) {
       const directory = recordDirectory(root, id)
       atomicJson(join(directory, 'report.json'), { report, savedAt: new Date().toISOString(), semanticAcceptance: 'requires_separate_review' })

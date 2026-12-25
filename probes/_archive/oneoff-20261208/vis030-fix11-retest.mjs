@@ -8,7 +8,7 @@
  *
  * 断言（全部过才 exit 0）：
  *  1) 真内核 GLM 回复正常渲染（有正文字）；
- *  2) /v1/usage?group_by=thread 返回原版形状 buckets[]，且本会话桶
+ *  2) /v1/usage?group_by=thread 返回技术储备原型形状 buckets[]，且本会话桶
  *     input_tokens/output_tokens 非零、total=input+output、turns>=1；
  *  3) 气泡底部用量条翻数字：.ds-composer-usage-tokens 存在、可见、文本含数字
  *     （修复前实测=「暂无用量」，见 vis030-c2-usage-footer.png）；

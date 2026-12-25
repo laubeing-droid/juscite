@@ -32,7 +32,7 @@
  *
  * 收敛口径（审计 §A7 ②-4）：interrupt/护栏/hardcap → delegate 收尾
  * cancelTurn → pending 输入 cancelled + user_input_resolved，迟到裁决 409。
- * 静默护栏豁免：挂起等用户 ≠ 内核静默（原版 150s 只罩 model.stream()，
+ * 静默护栏豁免：挂起等用户 ≠ 内核静默（技术储备原型 150s 只罩 model.stream()，
  * agent-loop.js:169-178）；硬上限仍兜底 —— 本探针以 pendingOfTurn 谐振检查
  * （watchdog tick 实际咨询 gate）+ hardcap 收敛子进程档覆盖；150s 真值不重测
  * （probe-stress-longsession 口径，见 probe-regress-guardrails 头注）。
@@ -86,7 +86,7 @@ try {
   const ready = await waitReady(rt);
   check('A7-BOOT', 'runtime ready', Boolean(ready), rt.stderr.slice(-200));
   const unknown = await req(rt, '/v1/user-inputs/in_none_1', { method: 'POST', body: { answers: [{ id: 'q1', label: 'Q1', value: 'v' }] } });
-  check('EP-1', 'POST /v1/user-inputs/{未知id} → 404 not_found（原版语义，非 501）',
+  check('EP-1', 'POST /v1/user-inputs/{未知id} → 404 not_found（技术储备原型语义，非 501）',
     unknown.status === 404 && unknown.json?.code === 'not_found' && /user input not found/.test(String(unknown.json?.message)), `${unknown.status} ${unknown.json?.code}`);
   const legacy = await req(rt, '/v1/user-input/in_none_1', { method: 'POST', body: { cancelled: true } });
   check('EP-2', '旧拼写 POST /v1/user-input/{id} 同面孔（404，非 501）',
@@ -207,7 +207,7 @@ try {
         questions: [
           { header: '文书', id: 'doc_type', question: '需要哪种文书?', options: [{ label: '起诉状', description: '民事起诉状' }, { label: '答辩状' }] },
           { question: '标的额是多少?' },
-          { header: '非法问', question: '' }, // 无问句 → 丢弃（原版 normalizeUserInputQuestion null 路径）
+          { header: '非法问', question: '' }, // 无问句 → 丢弃（技术储备原型 normalizeUserInputQuestion null 路径）
         ],
       });
       const reqEv = await rig.waitRequested('thread_a');
@@ -219,7 +219,7 @@ try {
           && liveFrames[0].data?.threadId === 'thread_a' && liveFrames[0].data?.turnId === started.turnId && liveFrames[0].data?.itemId !== undefined,
         JSON.stringify(liveFrames[0]?.data ?? null).slice(0, 220));
       const qs = reqEv?.questions ?? [];
-      check('UI-2', 'questions 归一化对齐原版：显式 header/id 保留 + options 补 description 缺省；缺省 header=Question N、id={inputId}_n；非法问丢弃',
+      check('UI-2', 'questions 归一化对齐技术储备原型：显式 header/id 保留 + options 补 description 缺省；缺省 header=Question N、id={inputId}_n；非法问丢弃',
         qs[0]?.header === '文书' && qs[0]?.id === 'doc_type' && qs[0]?.options?.[0]?.label === '起诉状' && qs[0]?.options?.[0]?.description === '民事起诉状'
           && qs[0]?.options?.[1]?.label === '答辩状' && qs[0]?.options?.[1]?.description === ''
           && qs[1]?.header === 'Question 2' && qs[1]?.id === `${reqEv?.inputId}_2` && qs[1]?.options?.length === 0,
@@ -234,7 +234,7 @@ try {
       // ---- B. 裁决回填 → 对话继续（同 turn 不失上下文）----
       const q2id = `${reqEv.inputId}_2`;
       const resolve1 = await req(rig.localRt, `/v1/user-inputs/${reqEv.inputId}`, { method: 'POST', body: { answers: [{ id: 'doc_type', label: '起诉状', value: '起诉状' }, { id: q2id, label: '标的额', value: '50万元' }] } });
-      check('UI-4', 'POST answers → 200 {inputId,status:"submitted",answers}（原版 UserInputResolveResponse）',
+      check('UI-4', 'POST answers → 200 {inputId,status:"submitted",answers}（技术储备原型 UserInputResolveResponse）',
         resolve1.status === 200 && resolve1.json?.inputId === reqEv.inputId && resolve1.json?.status === 'submitted' && resolve1.json?.answers?.length === 2
           && resolve1.json?.answers?.[1]?.value === '50万元',
         `${resolve1.status} ${resolve1.text.slice(0, 160)}`);
@@ -271,7 +271,7 @@ try {
       await sleep(200);
       const askPromise = rig.ask({ threadId: 'thread_d', message: '请补充当事人身份信息' });
       const reqEv = await rig.waitRequested('thread_d');
-      check('UI-9', '自由问（message 别名）→ 默认单问 {header:"Input",id=inputId,question=prompt,options:[]}（原版 normalize 路径）',
+      check('UI-9', '自由问（message 别名）→ 默认单问 {header:"Input",id=inputId,question=prompt,options:[]}（技术储备原型 normalize 路径）',
         Boolean(reqEv) && reqEv?.questions?.length === 1 && reqEv?.questions?.[0]?.header === 'Input'
           && reqEv?.questions?.[0]?.id === reqEv?.inputId && reqEv?.questions?.[0]?.question === '请补充当事人身份信息' && reqEv?.questions?.[0]?.options?.length === 0,
         JSON.stringify(reqEv?.questions ?? null));
@@ -515,7 +515,7 @@ try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
       const list = await rpc('tools/list', {});
       const names = (list.result?.tools ?? []).map((t) => t.name);
       const uiTool = (list.result?.tools ?? []).find((t) => t.name === 'user_input');
-      check('MCP-1', 'MCP 目录含 user_input + request_user_input（双名同实现，原版面）且 schema 声明 questions[] 结构问',
+      check('MCP-1', 'MCP 目录含 user_input + request_user_input（双名同实现，技术储备原型面）且 schema 声明 questions[] 结构问',
         names.includes('user_input') && names.includes('request_user_input')
           && uiTool?.inputSchema?.properties?.questions?.type === 'array' && uiTool?.inputSchema?.properties?.prompt?.type === 'string',
         JSON.stringify(names));

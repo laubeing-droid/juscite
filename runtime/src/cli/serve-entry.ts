@@ -226,7 +226,7 @@ function main(): void {
   if (lawOpsBase && lawOpsBase.trim()) config.lawOpsBase = lawOpsBase.trim();
   // 批5-03（issue #10 Part B）：lccc 公库 dataset-latest Release 基址——
   // update/check+install 走公库发布件路径（四层哈希链核对）；与 opsBase
-  // （原版 legal-data 服务形态）互不影响。
+  // （技术储备原型 legal-data 服务形态）互不影响。
   const lawLcccReleaseBase = process.env.JUSCITE_LCCC_RELEASE_BASE;
   if (lawLcccReleaseBase && lawLcccReleaseBase.trim()) config.lawLcccReleaseBase = lawLcccReleaseBase.trim();
 

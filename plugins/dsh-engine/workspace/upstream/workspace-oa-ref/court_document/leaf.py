@@ -1,4 +1,4 @@
-"""P05-W59 法院文书下载同步叶子（新文件，非上游原件）。
+"""P05-W59 法院文书下载同步叶子（新文件，非技术储备）。
 
 由现 Office runner（Node material-jobs.js / index.js）以随包 Python 启动：
 stdin = JSON 任务 DTO，stdout = JSON 结果。只做：任务 DTO → 现爬虫闭包 → 结果/FID 登记。

@@ -3,7 +3,7 @@
  * DoD ROADMAP.md:59 「工具目录变更事件+指纹」; audit named-caliber-1.md §B1 ②-6
  * 「B4（tool_catalog_changed+指纹）随动」+ §B1『全量目标深度』).
  *
- * 指纹算法 = 原版 cache/tool-catalog-fingerprint.js（只读取证 2026-11-16）：
+ * 指纹算法 = 技术储备原型 cache/tool-catalog-fingerprint.js（只读审读 2026-11-16）：
  * 每条目录目 - 归一为 {name,description,inputSchema} 再 canonicalize JSON 键序，
  * 按 name 排序，sha256(JSON) 取前 16 位 hex。此处目录面扩为 runtime 可观测
  * 真值的并集（逻辑改写，非复制）：
@@ -16,7 +16,7 @@
  *     install_skill 改变技能集 = 目录变化）。
  *
  * 发射语义 = 工具集变化 → 指纹变化 → tool_catalog_changed 事件。三个触发点
- * （工单口径，全部在触发点当场 sync，非原版的逐 turn 漂移检测 - kernel 管
+ * （工单口径，全部在触发点当场 sync，非技术储备原型的逐 turn 漂移检测 - kernel 管
  * MCP 后 runtime 的事实来源是 provider 记录 + 共享技能目录）：
  *   1. refresh_skills / install_skill：HTTP /v1/skills/* 面直发（server/skills.ts）；
  *      juscite-gui MCP 工具执行器（另一进程）经 POST /v1/runtime/tool-catalog/
@@ -25,16 +25,16 @@
  *      settle / refreshCatalog 漂移 / reconnect 重列；未变的重列不钩 =
  *      指纹不变→不发射）。
  *
- * 事件线材 = 原版 ToolCatalogEvent（juscite-Kun版 dist/contracts/events.js:138-145
- * 只读取证）：{fingerprint(min1), toolCount(int>=0), changeKind?:'additive'|
+ * 事件线材 = 技术储备原型 ToolCatalogEvent（juscite-Kun版 dist/contracts/events.js:138-145
+ * 只读审读）：{fingerprint(min1), toolCount(int>=0), changeKind?:'additive'|
  * 'breaking', toolNames?(<=50), message?} + `trigger`（我方具名来源）。壳消费端
  * （AppShell runtimeStatusFromEvent）实读 fingerprint/changeKind/message。
- * changeKind 判定 = 原版 isAdditiveToolCatalogChange（新增且既有条目哈希全不变
- * = additive，否则 breaking）；message = 原版 buildToolCatalogDriftMessage 同构
+ * changeKind 判定 = 技术储备原型 isAdditiveToolCatalogChange（新增且既有条目哈希全不变
+ * = additive，否则 breaking）；message = 技术储备原型 buildToolCatalogDriftMessage 同构
  * （含 12 名样本 + additive/breaking 政策句）。首测无前像 = 只立基线不发射
- * （原版 `!previous → 'none'` 同语义）；serve-entry 启动即立基线。
+ * （技术储备原型 `!previous → 'none'` 同语义）；serve-entry 启动即立基线。
  *
- * 线程归属（events 表 PK(thread_id,seq) 强制线程作用域；原版
+ * 线程归属（events 表 PK(thread_id,seq) 强制线程作用域；技术储备原型
  * recordToolCatalogDrift 同样按 threadId 落账）：显式 threadId（触发点归属）>
  * 最新 updated_at 线程（壳 runtime status 挂在用户当前线程视图）；无线程则只
  * 推进基线不发射（目录真值已推进，绝不假发）。

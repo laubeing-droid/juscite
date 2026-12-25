@@ -64,7 +64,7 @@ export function createChangeRequestService({ db, docs }) {
     if (!CHANGE_REQUEST_CATEGORIES.includes(category)) fail('category 必须是 ' + CHANGE_REQUEST_CATEGORIES.join('/') + '（意见分类闭集）')
     const document = docs.getDocument(documentId)
     if (!document || document.deleted_at) fail('文书不存在', 404)
-    // 当前版本恒属本文书；历史版本以 doc_versions 快照为准（r1 导入原版在首次保存前无快照行）。
+    // 当前版本恒属本文书；历史版本以 doc_versions 快照为准（r1 导入技术储备原型在首次保存前无快照行）。
     const versionRow = baseRevision === Number(document.revision)
       ? { revision: baseRevision }
       : db.prepare('SELECT revision FROM doc_versions WHERE document_id=? AND revision=?').get(documentId, baseRevision)

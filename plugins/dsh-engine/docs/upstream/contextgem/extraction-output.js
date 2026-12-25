@@ -648,10 +648,10 @@ export function validateExtractionOutput({
 // ---------------------------------------------------------------------------
 
 /**
- * 把当前 chunk 的提示 ID（A0/C0/P0/P0-S0）映射回原版本真实位置。
+ * 把当前 chunk 的提示 ID（A0/C0/P0/P0-S0）映射回技术储备原型本真实位置。
  * 返回对象数组：aspect 阶段为 [{id,name,promptId,extractedItems,refs,zeroItems}]；
  * concept 阶段为 [{id,name,promptId,extractedItems,zeroItems}]。
- * 每个 ref 均带 sourceId / sourceRevision（引用指向原版本，不重标版本）。
+ * 每个 ref 均带 sourceId / sourceRevision（引用指向技术储备原型本，不重标版本）。
  */
 export function mapRefsToLocalIds({
   extractedItemType,

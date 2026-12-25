@@ -40,7 +40,7 @@ import { createLegalSidecarService, mountLegalSidecar } from './legal-sidecar.js
 import { mountSourceSettingsRoutes } from './source-settings.js'
 import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
-// 远端退避仅配置远端时启用；仅完成时呈现原版本报告）。
+// 远端退避仅配置远端时启用；仅完成时呈现技术储备原型本报告）。
 import { assembleJurisdictionContext, getJurisdictionProfile, listJurisdictions, buildRuleTable } from './jurisdictions.js'
 import { mountDeepResearch } from './deep-research.js'
 import {

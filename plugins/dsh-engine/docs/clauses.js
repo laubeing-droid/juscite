@@ -3,7 +3,7 @@
 // src/features/integration/SaveAsClause.tsx（UI 动作 createClause{name,clauseType,content}）
 // + src/api/playbooks.ts addToPlaybook/clauseKey（单条 non-destructive 追加与 clause key
 // 归一化），按业主 2026-12-08 取材方式复制后适配：UI 组件逻辑并入 docs-client 卡区，
-// 本文件承接其服务端存储面（同 docs DB，不另开插件）；clauseKey 原版 `[^a-z0-9]+`
+// 本文件承接其服务端存储面（同 docs DB，不另开插件）；clauseKey 技术储备原型 `[^a-z0-9]+`
 // 归一会把中文标题全折成 "clause" 两条款碰撞，按 A0153 差异修复为保留中文并加序号唯一化。
 // 登记见 plugins/dsh-engine/PROVENANCE.md「docs 包 P03-W10」节。
 
@@ -17,9 +17,9 @@ const invalid = (message, status = 400) => {
 }
 
 // P03-W10（A0153）：clause key 归一化——修复原 clauseKey 丢非 ASCII 缺陷：
-// 原版 `clauseName.toLowerCase().replace(/[^a-z0-9]+/g,'_')` 把「保密条款」「担保条款」
+// 技术储备原型 `clauseName.toLowerCase().replace(/[^a-z0-9]+/g,'_')` 把「保密条款」「担保条款」
 // 都折成 "clause"，中文条款互相碰撞。修复版保留中文字符（\p{Script=Han}）与字母数字，
-// 其余折叠为 '_'，截断 60，空结果回 'clause'（原版同款兜底）。
+// 其余折叠为 '_'，截断 60，空结果回 'clause'（技术储备原型同款兜底）。
 export function clauseKeyBase(title) {
   const key = str(title)
     .toLowerCase()

@@ -32,7 +32,7 @@ export function normalizeWithMap(text) {
                 prevSpace = true;
             }
         } else {
-            // 就近修正（原版 ch.toLowerCase() 整体 push 一项，多码元展开时错位）：
+            // 就近修正（技术储备原型 ch.toLowerCase() 整体 push 一项，多码元展开时错位）：
             // 展开后的每个码元单独入列，全部映射回同一原字符下标。
             const lower = ch.toLowerCase();
             for (const part of Array.from(lower)) {

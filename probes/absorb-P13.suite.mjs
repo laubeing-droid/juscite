@@ -30320,10 +30320,10 @@ section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收�
       const emptyRes = await exaSearchTool.execute({ query: '   ' }, {})
       assert.equal(emptyRes.error_code, 'invalid_arguments', 'U0225 空值输入具名 invalid_arguments 拒绝')
       mockExaMode = '401'
-      const unauthRes = await exaSearchTool.execute({ query: '违约金标准' }, {})
+      const unauthRes = await exaSearchTool.execute({ query: '违约基准参照' }, {})
       assert.equal(unauthRes.error_code, 'upstream_http_401', 'U0225 401 鉴权失败具名报告，不伪装零命中')
       mockExaMode = '200'
-      const okRes = await exaSearchTool.execute({ query: '违约金标准' }, {})
+      const okRes = await exaSearchTool.execute({ query: '违约基准参照' }, {})
       assert.equal(okRes.ok, true)
       assert.equal(okRes.provider, 'exa')
       assert.equal(okRes.results[0].url, 'https://example.org/doc/v2?page=12', 'U0225 原始结果保留来源 URL/页/版本信息')

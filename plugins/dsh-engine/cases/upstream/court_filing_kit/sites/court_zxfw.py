@@ -3,7 +3,7 @@
 提供登录、立案、查询等功能
 
 从上游参考 backend/apps/automation/services/scraper/sites/court_zxfw.py 抽取。
-改动记录（相对于上游参考原版）：
+改动记录（相对于上游参考技术储备原型）：
   - TYPE_CHECKING import 改为 CLI 包内路径
   - 构造函数新增 debug_dir 参数，替代 Django settings.MEDIA_ROOT
   - _recognize_captcha / _save_screenshot 的 settings.MEDIA_ROOT 改为 self._debug_dir

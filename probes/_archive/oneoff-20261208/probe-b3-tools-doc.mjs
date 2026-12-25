@@ -13,7 +13,7 @@
  *
  * 守卫面（原探针语义逐段对表；回归守卫语义不变：三工具若回退为缺失/501/stub/
  * 跳过用户输入门/不产真实 docx/xlsx/pdf，本探针即 FAIL）：
- *   A. 目录面：catalog 三记录在册（inputSchema required/enum 对齐原版）+
+ *   A. 目录面：catalog 三记录在册（inputSchema required/enum 对齐技术储备原型）+
  *      policy=auto（原具名放行面静态表出册→池挂载 EXACT-NAME 动态面，
  *      probe-b3-mcp A1 负向 + probe-122-model-outlet B1 正向分账守卫）。
  *   B. document_skill_execute 逐字段（真 bundled Office Python runtime）：
@@ -339,7 +339,7 @@ const callResolve = (args) => callPluginTool(rt, 'juscite-dsh/resolve_legal_docu
 const callPrefs = (args) => callPluginTool(rt, 'juscite-dsh/request_document_preferences', threadId, turnId, args);
 
 // ===========================================================================
-// A. 目录面（inputSchema/policy 对齐原版）
+// A. 目录面（inputSchema/policy 对齐技术储备原型）
 // ===========================================================================
 console.log('== A) catalog records ==');
 {
@@ -352,7 +352,7 @@ console.log('== A) catalog records ==');
   const resolve = records.resolve_legal_document_template;
   check(
     'A1',
-    'catalog 三记录在册：inputSchema required/enum 对齐原版 + policy=auto（原具名放行静态表出册→池 EXACT-NAME 动态面）',
+    'catalog 三记录在册：inputSchema required/enum 对齐技术储备原型 + policy=auto（原具名放行静态表出册→池 EXACT-NAME 动态面）',
     Boolean(dsx) && Boolean(prefs) && Boolean(resolve)
       && JSON.stringify(dsx?.inputSchema?.required) === JSON.stringify(['kind', 'operation'])
       && JSON.stringify(dsx?.inputSchema?.properties?.kind?.enum) === JSON.stringify(['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'])

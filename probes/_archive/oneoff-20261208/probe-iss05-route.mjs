@@ -9,9 +9,9 @@
  *
  * 取证锚点（2026-11-19 二进制取证，本探针断言其落地）：
  *   - 内核 opencode 1.19.5 本体无 ChatGPT 后端路由（oauth 需 npm 外挂插件
- *     opencode-openai-codex-auth）→ 通道 = codex app-server 执行器（原版
+ *     opencode-openai-codex-auth）→ 通道 = codex app-server 执行器（技术储备原型
  *     runtime-factory createModelClient 同构）；
- *   - 金标准 = 原版 dist/adapters/model/（参照目录 juscite-kun-组员跑路前作品已归档 _archive-legacy/，考古 docs/archaeology/02-kun-packaging-line.md）
+ *   - 基准参照 = 技术储备原型 dist/adapters/model/（参照目录 juscite-kun-成员交接前作品已归档 _archive-legacy/，考古 docs/archaeology/02-kun-packaging-line.md）
  *     codex-account-model-client.js（selectCodexModel 陈旧 slug 不上车 /
  *     looksLikeCodexModel / named failure codes）。
  *
@@ -384,7 +384,7 @@ async function makeFace(port, { label, scenario, accountType = 'chatgpt' } = {})
     const textItem = evs.find((e) => e.kind === 'item_completed' && e.item?.kind === 'assistant_text');
     const rawUsage = face.store.eventsSince(threadId, 0).find((e) => e.kind === 'usage');
 
-    check('B2', 'thread/start model=gpt-5.2（智谱 slug glm-5.3-flash 被 selectCodexModel 钳到账号默认——陈旧 provider slug 永不上车，金标准口径）',
+    check('B2', 'thread/start model=gpt-5.2（智谱 slug glm-5.3-flash 被 selectCodexModel 钳到账号默认——陈旧 provider slug 永不上车，基准参照口径）',
       settled && threadStart?.model === 'gpt-5.2' && threadStart?.serviceName === 'juscite' && threadStart?.approvalPolicy === 'never' && threadStart?.sandbox === 'read-only',
       `model=${threadStart?.model} service=${threadStart?.serviceName} sandbox=${threadStart?.sandbox}`);
 

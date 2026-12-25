@@ -14,7 +14,7 @@
 - 改了什么：零改动逐字节复制（复制后 `diff` 逐位核验全同）。原目录无 LICENSE/NOTICE，
   按许可义务把仓库根 LICENSE（Apache-2.0）全文复制为 `LICENSE.txt`、NOTICE 复制为 `NOTICE.txt`。
 - 用法：`python -X utf8 validate-workflows.py`（对脚本上两级目录按 assistant-workflows/
-  tabular-review-workflows 原版布局做 metaschema/frontmatter/columns/pack 四步结构检查）；
+  tabular-review-workflows 技术储备原型布局做 metaschema/frontmatter/columns/pack 四步结构检查）；
   `python -X utf8 test_workflow_validation.py`＝原 7 项 unittest 独立测试（含非法 XML 反例）。
 - 边界（U0102 原账）：`generate-tabular-skills.py` 会改写原 SKILL，**未纳入本目录**，不用来
   覆盖手工已审方法；JSON-Schema 实例校验（如 pack.yaml 的 publisher 类型、maxLength）依赖

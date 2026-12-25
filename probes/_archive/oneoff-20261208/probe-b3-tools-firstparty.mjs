@@ -6,7 +6,7 @@
  * 8 个法规研究查询直连可用 + law-library 零回归）；工具名 EXACT 清点双源 =
  * docs/internal/research/2026-11-19-DSH-compat-and-absorb/absorb-opencode-line.md:76
  * + docs/internal/port-plan-modular-20261117.md:520；officecli 直连注入形状 =
- * packaging/out/asar-pristine main index.cjs:6423/6472 只读取证。
+ * packaging/out/asar-pristine main index.cjs:6423/6472 只读审读。
  *
  * 断言面：
  *   A. 具名放行表：stub runtime /v1/runtime/tools allowList.firstParty =
@@ -442,7 +442,7 @@ try {
   const stubBin = join(vendorDir, process.platform === 'win32' ? 'officecli.exe' : 'officecli');
   writeFileSync(stubBin, 'stub binary payload (synthetic)\n', 'utf8');
   const withBin = run(binDir);
-  check('E2', '二进制在场 → officecli 条目：type local + command=[vendor 二进制, mcp] + SKIP_UPDATE/NO_AUTO_RESIDENT + timeout 30000（原版 buildOfficeCliJusciteMcpServer 形状）',
+  check('E2', '二进制在场 → officecli 条目：type local + command=[vendor 二进制, mcp] + SKIP_UPDATE/NO_AUTO_RESIDENT + timeout 30000（技术储备原型 buildOfficeCliJusciteMcpServer 形状）',
     withBin.cfg.mcp?.officecli?.type === 'local'
       && JSON.stringify(withBin.cfg.mcp.officecli.command) === JSON.stringify([stubBin, 'mcp'])
       && withBin.cfg.mcp.officecli.environment?.OFFICECLI_SKIP_UPDATE === '1'
@@ -456,7 +456,7 @@ try {
   const shimPath = join(shimDir, 'officecli.js');
   writeFileSync(shimPath, '// stub shim (synthetic)\n', 'utf8');
   const withShim = run(shimDir);
-  check('E3', '仅 shim 在场 → command=[execPath, officecli.js, mcp] + ELECTRON_RUN_AS_NODE（原版 fallback 分支）',
+  check('E3', '仅 shim 在场 → command=[execPath, officecli.js, mcp] + ELECTRON_RUN_AS_NODE（技术储备原型 fallback 分支）',
     withShim.cfg.mcp?.officecli?.type === 'local'
       && withShim.cfg.mcp.officecli.command[1] === shimPath && withShim.cfg.mcp.officecli.command[2] === 'mcp'
       && withShim.cfg.mcp.officecli.environment?.ELECTRON_RUN_AS_NODE === '1',

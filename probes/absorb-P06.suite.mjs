@@ -3305,10 +3305,10 @@ section('P06-W02', '表格审查矩阵基座：审查 CRUD、稳定行源与列�
   assert.deepEqual(direct.rows.map(row => row.label), ['A-合同甲', 'B-合同乙', 'C-合同丙'], '行按标签稳定排序');
   for (const [index, row] of direct.rows.entries()) {
     assert.deepEqual(row.sourceIds, ['d' + (index + 1)], '行 row_sources 完整有序：' + row.label);
-    assert.deepEqual(row.sources.map(source => source.sourceRevision), [1], '行来源带原版本 r1');
+    assert.deepEqual(row.sources.map(source => source.sourceRevision), [1], '行来源带技术储备原型本 r1');
   }
   assert.equal(new Set(direct.cells.map(cell => cell.rowId + ':' + cell.columnId)).size, 27, '每格有唯一 (row_id,column_id) 身份');
-  assert.ok(direct.cells.every(cell => cell.id && cell.status === 'queued' && cell.generation === 0 && cell.sourceRevision === 1), '初始 27 格 queued / generation 0 / 原版本 r1');
+  assert.ok(direct.cells.every(cell => cell.id && cell.status === 'queued' && cell.generation === 0 && cell.sourceRevision === 1), '初始 27 格 queued / generation 0 / 技术储备原型本 r1');
   assert.equal(direct.diff.columns, 9, 'diff 列数 9');
   assert.equal(direct.diff.rows, 3, 'diff 行数 3');
   assert.equal(direct.diff.cells, 27, 'diff 格数 27');
@@ -5297,7 +5297,7 @@ section('P06-W51', '矩阵列内容层：格式后缀、列预设、列提示生
     assert.equal(sourceRows.length, 15, '附页 3 行×5 列 = 15 条来源记录');
     const sA0 = sourceRows.find(row => row[0].v === row0.id && row[4].v === cols[0].id);
     assert.equal(sA0[2].v, docA.id, '附页 Document ID 可回原件');
-    assert.equal(sA0[3].v, '1', '附页 Source Revision 记录原版本');
+    assert.equal(sA0[3].v, '1', '附页 Source Revision 记录技术储备原型本');
     assert.ok(String(sA0[12].v).includes('document:' + docA.id), '附页 Citations 保留引用清单');
     assert.ok(String(sA0[11].v).includes('依据'), '附页 Reasoning 保留解释');
     const sQueued = sourceRows.find(row => row[0].v === row2.id && row[4].v === cols[1].id);
@@ -9782,7 +9782,7 @@ section('P06-W53', '会话导出 docx/pdf、回答校验三件套与客户端界
     assert.ok(detectSpeculativeLanguage('据推测可能是对方违约').includes('据推测'))
     const covPartial = checkCitationCoverage({}, [
       { name: '管辖法院', required: true, status: 'partial' },
-      { name: '违约金标准', required: true, status: 'missing' },
+      { name: '违约基准参照', required: true, status: 'missing' },
       { name: '签约日期', required: true, status: 'covered' },
     ])
     assert.equal(covPartial.length, 2, 'partial 与 missing 的 required 目标必须全部列出')

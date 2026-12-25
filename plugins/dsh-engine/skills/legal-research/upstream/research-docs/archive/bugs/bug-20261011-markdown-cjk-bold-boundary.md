@@ -212,7 +212,7 @@ In Chinese Markdown, put punctuation outside emphasis markers: write `**结论**
 
 ### 13.4 上游跟进
 
-- 已向渲染组件作者提交 issue：[Simon-He95/markstream-vue#786](https://github.com/Simon-He95/markstream-vue/issues/786)。内容包括错位实例，以及建议 `markdown-it-ts` 像原版 markdown-it 一样改用 `new this.State(...)`，让 `markdown-it-cjk-friendly` 能直接接入。
+- 已向渲染组件作者提交 issue：[Simon-He95/markstream-vue#786](https://github.com/Simon-He95/markstream-vue/issues/786)。内容包括错位实例，以及建议 `markdown-it-ts` 像技术储备原型 markdown-it 一样改用 `new this.State(...)`，让 `markdown-it-cjk-friendly` 能直接接入。
 - 同一行提示词以 PR 形式提交给上游 useLexora，并说明这只是缓解措施，根治要等渲染层修复。
 - 上游支持插件接入后，渲染层只需在 `DesktopMarkdownContent.vue` 的 `customMarkdownIt` 里加 `md.use(markdownItCjkFriendly)`；届时再评估是否保留这行提示词。
 

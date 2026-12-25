@@ -1083,7 +1083,7 @@ def main() -> None:
         sources_meta=sources_meta,
         manifest_path=Path(args.manifest) if args.manifest else None,
     )
-    # 单行 JSON：经 skill_runner 同 worker 通道回传（原版多行缩进会被取末行破坏）。
+    # 单行 JSON：经 skill_runner 同 worker 通道回传（技术储备原型多行缩进会被取末行破坏）。
     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     if result["errors"]:
         sys.exit(2)

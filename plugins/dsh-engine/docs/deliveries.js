@@ -1025,7 +1025,7 @@ export function createDeliveriesService({ db, docs, docx, exportDir, now = () =>
           if (currentSourceHash(db, row.set_id, row.template) !== versionRow.source_hash) {
             throw deliveryError('提交复核后集合内文书或模板已变化，请退回并要求重新提交', 409, 'source_changed')
           }
-          // 修正②：新批准只作废同一交付集合的已批准前版（原版全案清场不照搬）。
+          // 修正②：新批准只作废同一交付集合的已批准前版（技术储备原型全案清场不照搬）。
           db.prepare(
             `UPDATE doc_deliveries SET status='已作废', superseded_by=?, updated_at=?, row_version=row_version+1
              WHERE set_id=? AND status='已批准' AND id<>?`,

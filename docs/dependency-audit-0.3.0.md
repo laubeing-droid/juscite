@@ -8,7 +8,7 @@
   - `npm-audit-shipped-snapshot.json` + `shipped-snapshot-synthetic-lock.json`（**分发树实装版本**的合成 lock audit，207 包，见 §3）
   - `npm-audit-shell-manifest.json`（壳 manifest 若今日全新安装的假想视图，守门参考，非实装口径，见 §3.3）
   - `license-inventory.json`（许可证扫描全量输出，tools/license-scan.mjs 生成）
-- 红线遵守：四参照目录只读零写入；壳 `packaging/out` 只读取证零改动；KEY（runtime/.env）未读未录；不 git commit
+- 红线遵守：四参照目录只读零写入；壳 `packaging/out` 只读审读零改动；KEY（runtime/.env）未读未录；不 git commit
 
 ---
 

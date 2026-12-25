@@ -3,9 +3,9 @@
  * FALSIFY R1 — assistant_text_delta 语义失配（spawned runtime + stub delegate，零额度）。
  *
  * 反例假设：渲染端把 delta.item.text 当【增量】消费——
- *   壳代理 mergeAdjacentDelta: text = prev.text + cur.text （原版壳 out/main/index.cjs:19798，参照目录已归档 _archive-legacy/juscite-Kun版/）
+ *   壳代理 mergeAdjacentDelta: text = prev.text + cur.text （技术储备原型壳 out/main/index.cjs:19798，参照目录已归档 _archive-legacy/juscite-Kun版/）
  *   渲染端 onDeltas: liveAssistant += delta.text （AppShell-CPumORKe.js:7656 一带）
- *   原版 runtime 发的是增量（agent-loop.js:3096 slice(emittedVisibleTextLength)）
+ *   技术储备原型 runtime 发的是增量（agent-loop.js:3096 slice(emittedVisibleTextLength)）
  * 我方 runtime 每个 delta 携带【完整累积文本】（opencode-delegate.ts:217 / types.ts stub）。
  * 复现：收全 SSE 流，按渲染端语义重放 delta，比对最终文本。
  */

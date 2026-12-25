@@ -6,7 +6,7 @@
  *
  * 数据面（§5.4.2 第三层）：模块自有 DB <dataDir>/modules/juscite.airplane.gate.db，
  * 单表单行开关（离线状态是配置，不是业务数据——port-plan §5.3 M21 数据边界）。
- * 原版（opencode 0.1.0）落 JSON `airplane.json`，迁移后收敛进模块库，零双写（R3）。
+ * 技术储备原型（opencode 0.1.0）落 JSON `airplane.json`，迁移后收敛进模块库，零双写（R3）。
  *
  * 出站过闸（批6 出站穷举收口——原「具名落 B7 收口」顺延已消账）：
  *   - store.assertOutboundAllowed(domain) 是全 runtime 出站调用点的唯一过闸
@@ -17,7 +17,7 @@
  *
  * 出站点全量清单（2026-11-19 代码实测穷举；编号跨模块引用，逐点接线态）：
  *   O1 law-library 远端更新链（modules/law-library.ts 清单 fetch + 包下载
- *      fetch，原版 legalData.js 移植）→ ✅ 批6 M08 残余批接线（setIsOffline
+ *      fetch，技术储备原型 legalData.js 移植）→ ✅ 批6 M08 残余批接线（setIsOffline
  *      两段式 → policy_blocked 403；probe-m08-search-facets 离线 403 在案）。
  *   O2 settings-book 远端模型探测（modules/settings-book.ts provider models
  *      probe fetch）→ ✅ C3 乙批接线（setIsOffline 两段式；probe-c3-settings）。
@@ -54,7 +54,7 @@
  *   （opencode/codex 二进制自有 HTTP 出站、runtime 仅下发配置无逐点拦截点）
  *   随 #165 S2 清退退役，该形态已不存在。
  *
- * 审计联动（原版 airplane:set 写 audit_log 的迁移语义）：状态变更经宿主装配
+ * 审计联动（技术储备原型 airplane:set 写 audit_log 的迁移语义）：状态变更经宿主装配
  * 注入 auditAppend 回调落 M19 哈希链（跨模块审计只走 host 装配注入，模块不
  * 自建 audit 表——§5.4.2 第三层）。
  *

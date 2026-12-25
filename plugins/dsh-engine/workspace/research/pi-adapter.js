@@ -127,7 +127,7 @@ export async function completeTurn(input = {}) {
   signal?.addEventListener('abort', onAbort, { once: true })
   const controller = { threadId: threadId ?? '', turnId: '', text: '', usage: null, toolEvents: [], status: 'failed', error: undefined }
   let stoppedByToolResult = false
-  // 原版语义：取消/超时先真实终结后台 turn，再把取消结果返回给调用方。
+  // 技术储备原型语义：取消/超时先真实终结后台 turn，再把取消结果返回给调用方。
   const finalizeCancel = async (reason) => {
     if (controller.turnId && controller.threadId) {
       try { await callJson(`/v1/threads/${controller.threadId}/turns/${controller.turnId}/interrupt`, { method:'POST', body:{discard:false,reason} }) }
@@ -236,7 +236,7 @@ export async function completeTurn(input = {}) {
       return controller
     }
     if (stoppedByToolResult) {
-      // stopAfterToolResult 触发的主动取消（非外部取消）：照原版 ChatAbortedError 语义上抛。
+      // stopAfterToolResult 触发的主动取消（非外部取消）：照技术储备原型 ChatAbortedError 语义上抛。
       await finalizeCancel('disposed')
       const error = new ResearchTransportError('已停止', { cancelled: true })
       error.stoppedAfterToolResult = true

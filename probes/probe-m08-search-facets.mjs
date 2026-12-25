@@ -237,7 +237,7 @@ console.log('== 2-4) facets + search (synthetic mini-mirror) ==');
   check('update/unconfigured-503', 'opsBase 缺省 → POST update/check 503 capability_unavailable（桩测形态 fail-closed，零外网）',
     noOps?.code === 'capability_unavailable' && noOps?.status === 503, JSON.stringify({ code: noOps?.code, status: noOps?.status }));
   const noOpsInstall = await call('POST', `${LP}/update/install`, undefined);
-  check('update/install-noop', 'phase≠available 时 install 幂等返回现态（原版语义同款）',
+  check('update/install-noop', 'phase≠available 时 install 幂等返回现态（技术储备原型语义同款）',
     noOpsInstall?.phase === 'idle' || noOpsInstall?.phase === 'error', `phase=${noOpsInstall?.phase}`);
 }
 
@@ -335,7 +335,7 @@ const mkManifestToken = (over = {}) => {
     check('update/bundle-valid', 'bundle 直读：legal_meta.data_version=20261119.1 + legal_document=3（三重库校验后产物可用）',
       dv === '20261119.1' && dc === 3, `dv=${dv} dc=${dc}`);
     const inst2 = await callA('POST', `${LP}/update/install`, undefined);
-    check('update/install-idempotent', '无 pending 清单再 install → 幂等返回 current 态（原版语义）',
+    check('update/install-idempotent', '无 pending 清单再 install → 幂等返回 current 态（技术储备原型语义）',
       inst2?.phase === 'current', `phase=${inst2?.phase}`);
 
     // 9. 篡改 payload（签名沿用）→ 验签必败 + bundle 不动

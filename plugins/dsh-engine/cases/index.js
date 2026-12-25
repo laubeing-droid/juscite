@@ -2087,7 +2087,7 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
         hitType,
         fullVolumeRead: false,
         pageRangeStatus: pageRange ? 'mapped' : 'unmapped_no_page_index',
-        staleRevisionNotice: revision < currentRevision ? '旧版命中：可回原版查看，不静默跳转最新同页' : null,
+        staleRevisionNotice: revision < currentRevision ? '旧版命中：可回技术储备原型查看，不静默跳转最新同页' : null,
       }
     })
     return { query: q, hits, count: hits.length, fullVolumeRead: false }
@@ -2114,7 +2114,7 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
       currentRevision,
       staleRevision: stale,
       silentJumpBlocked: stale,
-      staleRevisionNotice: stale ? `当前已是 r${currentRevision}，命中来自旧版 r${reqRev}；已提供回原版入口，不静默跳转最新同页` : null,
+      staleRevisionNotice: stale ? `当前已是 r${currentRevision}，命中来自旧版 r${reqRev}；已提供回技术储备原型入口，不静默跳转最新同页` : null,
       targetPage: firstPage ?? 1,
       physicalPageRange: firstPage ? { firstPage, lastPage } : null,
       fallbackToFirstPage: !firstPage,

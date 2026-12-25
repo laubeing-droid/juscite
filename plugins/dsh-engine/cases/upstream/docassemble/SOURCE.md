@@ -35,6 +35,6 @@ P14-W56 / A0518、A0523。docassemble 12332fcfe7bc992cff96c4b4ab993949bb632412 �
 ## P13-W130 合成示例资产与包导出补段（2026-12-19）
 
 - `demo/income.py`：`docassemble_demo/docassemble/demo/income.py` 整份逐字节复制（17 行；SHA-256 `e49ddc5bdb5be6e24cb18bb145c1d5e0829e9cf198fb803593edc18f9365f230`；原文件不加头注；MIT 许可沿用本目录 `LICENSE.txt`）。
-- `demo/hook-on-gather.yml`、`demo/preview.yml`：本包拟新增合成示例问卷（非上游原件复制；metadata 分别「收入示例（合成）」「预览示例（合成）」；阈值 1200 标明为合成数字，非中国法律标准；preview 值只在预览屏、终稿由已答值生成并要求显式提交）。
+- `demo/hook-on-gather.yml`、`demo/preview.yml`：本包拟新增合成示例问卷（非技术储备复制；metadata 分别「收入示例（合成）」「预览示例（合成）」；阈值 1200 标明为合成数字，非中国法律标准；preview 值只在预览屏、终稿由已答值生成并要求显式提交）。
 - `package_export.py`：在 P12-W53 既有 `make_package_zip`/`read_package` 之后追加 `PACKAGE_SKELETON`/`build_package_zip`，转录自 `develop/views.py:4864-5105 create_package` 纯生成段与 `savedfile.py:33 DEFAULT_GITIGNORE`（MIT；去掉 Flask/SavedFile/用户会话/在线查询，不安装/不发布）。
 - 插件级登记见 `plugins/dsh-engine/PROVENANCE.md`「P13-W130」节。

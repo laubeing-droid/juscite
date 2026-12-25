@@ -7,7 +7,7 @@ viewer's *Help* page at runtime — it ships with the plugin's `viewer/` bundle.
 
 | File                          | What it covers                                          |
 |-------------------------------|---------------------------------------------------------|
-| `Reflect2Skill_算法设计核心.md` | Reflect2Evolve V7 算法规范（中文原版）。               |
+| `Reflect2Skill_算法设计核心.md` | Reflect2Evolve V7 算法规范（中文技术储备原型）。               |
 | `ALGORITHM_ALIGNMENT.md`      | 算法 ↔ 实现的逐节对照表，标记 ✅/⚠️/❌。              |
 | **`GRANULARITY-AND-MEMORY-LAYERS.md`** | **术语与粒度对齐：小步 / 轮 / 任务、经验 / 环境认知 / 技能 之间的关系，打分与检索的粒度选择。读其它文档前先看这一篇。** |
 | `DATA-MODEL.md`               | Every SQLite table, column, and index.                  |

@@ -239,7 +239,7 @@ let importedCaseId = null;
   mkdirSync(emptyDir, { recursive: true });
   const before = await casesCount();
   const empty = await call('POST', `${API}/import`, { folderPath: emptyDir });
-  check('ch11/import-empty-400', '#11 空目录 → validation_error(400)（原版 importCaseFromFolder 同款抛错）且零建案',
+  check('ch11/import-empty-400', '#11 空目录 → validation_error(400)（技术储备原型 importCaseFromFolder 同款抛错）且零建案',
     empty?.code === 'validation_error' && String(empty?.message).includes('未找到可解析') && (await casesCount()) === before,
     JSON.stringify({ code: empty?.code, msg: empty?.message, cases: await casesCount() }));
 }
@@ -258,7 +258,7 @@ console.log('== 6) #16 cases:createFromFolder ==');
     created?.ok === true && created?.case?.title === basename(wsDir) && created?.case?.owner === '律师乙' && created?.case?.stage === 'intake'
       && created?.import?.files?.length === 1 && created?.import?.files?.[0]?.name === 'real.txt',
     JSON.stringify(created).slice(0, 300));
-  check('ch16/create-skipdirs', '#16 扫描 skipDirs=四子目录（documents/notes 脚手架不回吞——原版 importFolderMaterials 同款）',
+  check('ch16/create-skipdirs', '#16 扫描 skipDirs=四子目录（documents/notes 脚手架不回吞——技术储备原型 importFolderMaterials 同款）',
     existsSync(join(caseRoot, wsCaseId, 'evidence', 'real.txt')) && !existsSync(join(caseRoot, wsCaseId, 'evidence', 'scaffold.txt')),
     join(caseRoot, wsCaseId, 'evidence'));
   const createAudit = await auditOf('case.create');
@@ -285,7 +285,7 @@ console.log('== 6) #16 cases:createFromFolder ==');
   const emptyish = await call('POST', `${API}/import/create`, { folderPath: scaffoldOnly });
   const scaffoldAudit = await auditOf('case.create');
   const scaffoldRow = scaffoldAudit.find((e) => e.subject === emptyish?.case?.id);
-  check('ch16/create-empty-null', '#16 空（仅脚手架名目录）→ ok:true + import:null 不抛（原版 importFolderMaterials 空返 void 0 同款——与 #11 的差异照搬）',
+  check('ch16/create-empty-null', '#16 空（仅脚手架名目录）→ ok:true + import:null 不抛（技术储备原型 importFolderMaterials 空返 void 0 同款——与 #11 的差异照搬）',
     emptyish?.ok === true && emptyish?.import === null && typeof emptyish?.case?.id === 'string' && scaffoldRow?.payload?.files === 0,
     JSON.stringify(emptyish).slice(0, 200));
 }

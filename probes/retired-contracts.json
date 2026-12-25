@@ -375,7 +375,7 @@
         },
         {
           "id": "w/source-not-in-list",
-          "description": "source 行 #87 面不投影（原版 list 口径 WHERE scope IN (global,context)；具名不冒充，DB 直查见下行）",
+          "description": "source 行 #87 面不投影（技术储备原型 list 口径 WHERE scope IN (global,context)；具名不冒充，DB 直查见下行）",
           "sourceLine": 306,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -679,7 +679,7 @@
         },
         {
           "id": "rule/dup-409",
-          "description": "同 scope/kind/type/value 重复 → 409 conflict 具名（原版 UNIQUE 同构）",
+          "description": "同 scope/kind/type/value 重复 → 409 conflict 具名（技术储备原型 UNIQUE 同构）",
           "sourceLine": 309,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -703,7 +703,7 @@
         },
         {
           "id": "rule/highrisk-400",
-          "description": "高风险七类禁入白名单 → 400 具名（原版同构）",
+          "description": "高风险七类禁入白名单 → 400 具名（技术储备原型同构）",
           "sourceLine": 315,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -763,7 +763,7 @@
         },
         {
           "id": "rule/list-conflict",
-          "description": "同哈希反类双 enabled → conflict flag 双真（原版 EXISTS 子查询同构）",
+          "description": "同哈希反类双 enabled → conflict flag 双真（技术储备原型 EXISTS 子查询同构）",
           "sourceLine": 340,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -775,7 +775,7 @@
         },
         {
           "id": "rule/toggle",
-          "description": "#89 toggle enabled=false → ok；list enabled=false 且 version=2（原版 version+1 同构）",
+          "description": "#89 toggle enabled=false → ok；list enabled=false 且 version=2（技术储备原型 version+1 同构）",
           "sourceLine": 346,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -980,7 +980,7 @@
         },
         {
           "id": "pending/ready-reject",
-          "description": "全部就绪再投递 → 409 具名（附件已全部就绪，可直接确认发送；原版同构）",
+          "description": "全部就绪再投递 → 409 具名（附件已全部就绪，可直接确认发送；技术储备原型同构）",
           "sourceLine": 438,
           "notCountedAsLegacyPass": true,
           "status": "partial",
@@ -2096,7 +2096,7 @@
           "id": "review/save",
           "sourceLine": 308,
           "notCountedAsLegacyPass": true,
-          "description": "#74 复核草案保存（全量替换语义，原版同构）：7 项在案、显式禁用不计 newlyDisabled",
+          "description": "#74 复核草案保存（全量替换语义，技术储备原型同构）：7 项在案、显式禁用不计 newlyDisabled",
           "status": "partial",
           "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
           "currentAssertions": [
@@ -2122,7 +2122,7 @@
           "id": "review/save-omit-disable",
           "sourceLine": 316,
           "notCountedAsLegacyPass": true,
-          "description": "未提交的既有 enabled 候选 → 置 disabled + 记 delete_false_positive（原版 newlyDisabled 同构）",
+          "description": "未提交的既有 enabled 候选 → 置 disabled + 记 delete_false_positive（技术储备原型 newlyDisabled 同构）",
           "status": "partial",
           "reason": "Old internal review/save/finalize/self-confirm/raw-map and timeout mechanics differ from public independent signed review. Human signing/NER and original full editing parity are not certified by these lifecycle tests.",
           "currentAssertions": [
@@ -2284,7 +2284,7 @@
           "id": "confirm/temp-cleaned",
           "sourceLine": 368,
           "notCountedAsLegacyPass": true,
-          "description": "确认后临时件清理（评审页目录已删，原版 cleanTemporaryArtifacts 同构）",
+          "description": "确认后临时件清理（评审页目录已删，技术储备原型 cleanTemporaryArtifacts 同构）",
           "status": "historical",
           "reason": "Retired R mounting/hash/self-confirm and former unwired-scope expectation are not restored. Current P has real encrypted three-scope rules and independent review ownership.",
           "currentAssertions": [
@@ -2486,7 +2486,7 @@
           "id": "document/new-version-new-source",
           "sourceLine": 471,
           "notCountedAsLegacyPass": true,
-          "description": "内容变更 → 新源（原版语义），同源不误复用",
+          "description": "内容变更 → 新源（技术储备原型语义），同源不误复用",
           "status": "partial",
           "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
           "currentAssertions": [
@@ -2499,7 +2499,7 @@
           "id": "document/old-stale",
           "sourceLine": 474,
           "notCountedAsLegacyPass": true,
-          "description": "旧源标记 stale（原版 stale-marking 同构）",
+          "description": "旧源标记 stale（技术储备原型 stale-marking 同构）",
           "status": "partial",
           "reason": "Current source upload/text/document ownership, scopes and hashes are verified by canonical P source/control coverage; old path picker/source-version UI is not claimed identical.",
           "currentAssertions": [
@@ -2586,7 +2586,7 @@
           "id": "cancel/source-recomputed",
           "sourceLine": 551,
           "notCountedAsLegacyPass": true,
-          "description": "源状态回算（无派生 → none；原版 cancelled 语义同构）",
+          "description": "源状态回算（无派生 → none；技术储备原型 cancelled 语义同构）",
           "status": "partial",
           "reason": "Current P lifecycle/boundary evidence is named. Whole retired-R HTTP/SSE/audit sequences and automatic signed delivery are not asserted as equivalent.",
           "currentAssertions": [

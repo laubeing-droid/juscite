@@ -259,7 +259,7 @@ try {
     const detail = await req(rt, `/v1/threads/${rs.json.thread_id}`);
     const items = (detail.json.turns ?? []).flatMap((t) => t.items);
     check('RSM-2', '重挂历史：新线程 turns[].items 可读（user_message+assistant_text）+ mode 覆盖生效', detail.status === 200 && items.some((i) => i.kind === 'user_message' && i.text === '历史消息甲') && items.some((i) => i.kind === 'assistant_text') && detail.json.mode === 'plan', `${detail.status} mode=${detail.json.mode} items=${items.length}`);
-    check('RSM-3', 'resume 血缘：forkedFromThreadId 指向源线程，relation 默认 primary（原版 createThreadRecord 语义）', detail.json.forkedFromThreadId === tid && detail.json.relation === 'primary', JSON.stringify({ from: detail.json.forkedFromThreadId, relation: detail.json.relation }));
+    check('RSM-3', 'resume 血缘：forkedFromThreadId 指向源线程，relation 默认 primary（技术储备原型 createThreadRecord 语义）', detail.json.forkedFromThreadId === tid && detail.json.relation === 'primary', JSON.stringify({ from: detail.json.forkedFromThreadId, relation: detail.json.relation }));
     const ghost = await req(rt, '/v1/sessions/ses_none/resume-thread', { method: 'POST', body: {} });
     check('RSM-4', '未知 session → 404 not_found', ghost.status === 404 && ghost.json?.code === 'not_found', `${ghost.status} ${ghost.json?.code}`);
   }
@@ -451,7 +451,7 @@ try {
       // JUSCITE_GUI_TOOL_DEFS 就近加入（runtime/src/tools/juscite-gui-tools.ts；
       // 结果按现 tool_result 持久化，call_id=稳定 card ID）——census +1。
       const A0626_CARD = ['create_text_card'];
-      // 批3-01（issue #3①，2026-11-20）：一方 24 工具（原版 firstPartyServer.js
+      // 批3-01（issue #3①，2026-11-20）：一方 24 工具（技术储备原型 firstPartyServer.js
       // 六 server/24 工具 EXACT 名，定义 tools/firstparty-tools.ts，守卫
       // probe-b3-tools-firstparty.mjs）同 server 入册——census 49→73（同
       // fix-queue 探针翻转纪律；request_office_fallback 资格显隐口径不变）。

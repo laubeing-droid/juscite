@@ -5,10 +5,10 @@
  *
  * 守卫语义（缺陷已不在）：改动前四个 kind 全部零发射（contract-alignment-table
  * §3 缺失面；风暴断路器只断流不出事件）。本探针断言四个 kind 全部在位、载荷
- * 对齐原版 contracts/events.js 与渲染端实读点、触发点在真实业务路径上。任一回退
+ * 对齐技术储备原型 contracts/events.js 与渲染端实读点、触发点在真实业务路径上。任一回退
  * （kind 缺席/载荷字段失配/触发点悬空/风暴只断流不出事件）→ FAIL + exit 1。
  *
- * 载荷契约（原版 dist/contracts/events.js 只读取证；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
+ * 载荷契约（技术储备原型 dist/contracts/events.js 只读审读；考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）：
  *   - tool_call_ready        {toolName(min1), callId(min1), readyCount(int>0)}
  *     （:123-128；渲染端 toolReadyFromEvent 读 callId/toolName，缺一整帧丢弃）
  *   - tool_result_upload_wait {status:'waiting', toolResultCount(int>=0)}
@@ -16,17 +16,17 @@
  *   - tool_storm_suppressed  {toolName(min1), callId(min1), message}
  *     （:134-139；渲染端读 callId/toolName/message/itemId）
  *   - pipeline_stage         {stage(12 值枚举 :43-56), label(min1)?, details?}
- *     （:172-177；渲染端 dispatch 无 case——原版同构死重量，seq 仍推水位）
+ *     （:172-177；渲染端 dispatch 无 case——技术储备原型同构死重量，seq 仍推水位）
  *
  * 触发点（真实业务路径，非合成广播）：
  *   - pipeline_stage：delegate 交换生命周期 setup→input_received→pre_send→
- *     post_send→response_received（原版 agent-loop.js:1618/:1822/:3039/:3068/:3264；
+ *     post_send→response_received（技术储备原型 agent-loop.js:1618/:1822/:3039/:3068/:3264；
  *     stub 回退档同发——stub 也是真实路径）
- *   - tool_call_ready：内核工具 part 首见（调用已决定待执行；原版 item 落账后
+ *   - tool_call_ready：内核工具 part 首见（调用已决定待执行；技术储备原型 item 落账后
  *     dispatch 前发射，agent-loop.js:3213-3219）
  *   - tool_result_upload_wait：同 turn 的 steer 续轮（step>0 交换）携带既有
  *     tool_result 再上传（agent-loop.js:1835-1845，toolResultCount>0 才发）
- *   - tool_storm_suppressed：FIX-19/BH-20 事件风暴断路器 trip 当刻（我方无原版
+ *   - tool_storm_suppressed：FIX-19/BH-20 事件风暴断路器 trip 当刻（我方无技术储备原型
  *     dispatch 级断路器——内核自执行工具；具名映射到我们拥有的断路器，
  *     归因风暴现场的工具身份）
  *
@@ -91,12 +91,12 @@ try {
   check('PS-1', 'stub 档全程 pipeline_stage：setup→input_received→pre_send→post_send→response_received 有序子序列（5 段齐）',
     ps.length >= 5 && subsequence(ps.map((f) => f.data?.stage), ['setup', 'input_received', 'pre_send', 'post_send', 'response_received']),
     `stages=${ps.map((f) => f.data?.stage).join('>')}`);
-  check('PS-2', '每帧载荷对齐 PipelineStageEvent：stage∈原版 12 值枚举 + label 非空串 + 平铺 camelCase（无 snake_case/无 payload 包装）+ ISO 时间戳',
+  check('PS-2', '每帧载荷对齐 PipelineStageEvent：stage∈技术储备原型 12 值枚举 + label 非空串 + 平铺 camelCase（无 snake_case/无 payload 包装）+ ISO 时间戳',
     ps.every((f) => STAGE_ENUM.has(f.data?.stage) && typeof f.data?.label === 'string' && f.data.label.trim().length > 0
       && typeof f.data?.threadId === 'string' && typeof f.data?.turnId === 'string' && ISO.test(f.data?.timestamp ?? '')
       && f.data.payload === undefined && snakeKeys(f.data, `seq${f.seq}`, []).length === 0),
     ps.length ? JSON.stringify(ps[0].data).slice(0, 160) : 'no pipeline_stage frames');
-  check('PS-3', 'details 键 camelCase（stepIndex/stopReason/toolCallCount 原版口径）且 input_received 携带 stepIndex=0',
+  check('PS-3', 'details 键 camelCase（stepIndex/stopReason/toolCallCount 技术储备原型口径）且 input_received 携带 stepIndex=0',
     ps.filter((f) => f.data?.stage === 'input_received').every((f) => f.data?.details?.stepIndex === 0)
       && ps.every((f) => f.data?.details === undefined || snakeKeys(f.data.details, `seq${f.details ?? f.seq}`, []).length === 0),
     `inputReceived=${ps.filter((f) => f.data?.stage === 'input_received').length}`);
@@ -174,7 +174,7 @@ try {
     await sleep(200); // delegate wires session + fires prompt_async
     const evA = ledger('thread_a');
     const stagesA = evA.filter((e) => e.kind === 'pipeline_stage');
-    check('A-1', '初始交换 stages 有序：setup→input_received{stepIndex:0}→pre_send→post_send（原版每步序，agent-loop.js:1822/:3039/:3068）',
+    check('A-1', '初始交换 stages 有序：setup→input_received{stepIndex:0}→pre_send→post_send（技术储备原型每步序，agent-loop.js:1822/:3039/:3068）',
       subsequence(stagesA.map((e) => e.stage), ['setup', 'input_received', 'pre_send', 'post_send'])
         && stagesA.find((e) => e.stage === 'input_received')?.details?.stepIndex === 0
         && stagesA.every((e) => e.turnId === a.turnId),
@@ -189,7 +189,7 @@ try {
     await sleep(120);
     const ready = ledger('thread_a').filter((e) => e.kind === 'tool_call_ready');
     const started1 = ledger('thread_a').find((e) => e.kind === 'tool_call_started');
-    check('B-1', '工具 part 首见 → tool_call_ready{toolName,callId,readyCount}（原版 ToolCallReadyEvent :123-128；itemId=工具 item id；位于 tool_call_started 之后）',
+    check('B-1', '工具 part 首见 → tool_call_ready{toolName,callId,readyCount}（技术储备原型 ToolCallReadyEvent :123-128；itemId=工具 item id；位于 tool_call_started 之后）',
       ready.length === 2 && ready[0]?.toolName === 'pkulaw-search' && ready[0]?.callId === 'tool1' && ready[0]?.readyCount === 1
         && ready[1]?.toolName === 'yuandian_search' && ready[1]?.callId === 'tool2' && ready[1]?.readyCount === 2
         && typeof ready[0]?.itemId === 'string' && ready[0].itemId === started1?.item?.id && (ready[0].seq ?? 0) > (started1?.seq ?? 0),
@@ -212,7 +212,7 @@ try {
     const idx = (seq) => evC.findIndex((e) => e.seq === seq);
     const inRecv1 = evC.filter((e) => e.kind === 'pipeline_stage' && e.stage === 'input_received').at(-1);
     const preSend1 = evC.filter((e) => e.kind === 'pipeline_stage' && e.stage === 'pre_send').at(-1);
-    check('C-1', 'steer 续轮（step>0）携带既有 tool_result：tool_result_upload_wait{status:"waiting",toolResultCount>=1}，序位 input_received 之后、pre_send 之前（原版 agent-loop.js:1835-1845）',
+    check('C-1', 'steer 续轮（step>0）携带既有 tool_result：tool_result_upload_wait{status:"waiting",toolResultCount>=1}，序位 input_received 之后、pre_send 之前（技术储备原型 agent-loop.js:1835-1845）',
       statusC === 'completed' && waitEv?.status === 'waiting' && typeof waitEv?.toolResultCount === 'number' && waitEv.toolResultCount >= 1
         && inRecv1?.details?.stepIndex === 1 && idx(waitEv.seq) > idx(inRecv1.seq) && idx(waitEv.seq) < idx(preSend1.seq),
       `status=${statusC} upload=${JSON.stringify(waitEv ?? null)} step=${inRecv1?.details?.stepIndex}`);
@@ -220,7 +220,7 @@ try {
       promptCalls.length === 2 && promptCalls[1]?.text === 'steer 续轮' && typeof waitEv?.turnId === 'string' && ISO.test(waitEv?.timestamp ?? ''),
       `prompts=${JSON.stringify(promptCalls.map((c) => c.text))}`);
     const respRecv = evC.filter((e) => e.kind === 'pipeline_stage' && e.stage === 'response_received');
-    check('C-3', 'response_received 每交换一发（2 交换 2 帧）携 {stopReason,toolCallCount}（原版 :3264 口径）',
+    check('C-3', 'response_received 每交换一发（2 交换 2 帧）携 {stopReason,toolCallCount}（技术储备原型 :3264 口径）',
       respRecv.length === 2 && respRecv[0]?.details?.stopReason === 'stop' && respRecv.every((e) => typeof e.details?.toolCallCount === 'number' && e.details.toolCallCount >= 1),
       `resp=${JSON.stringify(respRecv.map((e) => e.details))}`);
     sseA.abort();
@@ -241,7 +241,7 @@ try {
     push('message.updated', { info: { id: 'msgD2', role: 'assistant', finish: 'stop' } });
     const statusD = await waitTurn(d.turnId);
     const evD = ledger('thread_d');
-    check('D-1', '无工具结果的 steer 续轮：不发 tool_result_upload_wait（原版 toolResultCount>0 才发）但 stages 照常（input_received stepIndex=1）',
+    check('D-1', '无工具结果的 steer 续轮：不发 tool_result_upload_wait（技术储备原型 toolResultCount>0 才发）但 stages 照常（input_received stepIndex=1）',
       statusD === 'completed' && evD.filter((e) => e.kind === 'tool_result_upload_wait').length === 0
         && evD.filter((e) => e.kind === 'pipeline_stage' && e.stage === 'input_received').some((e) => e.details?.stepIndex === 1),
       `status=${statusD} uploadWait=${evD.filter((e) => e.kind === 'tool_result_upload_wait').length}`);
@@ -267,7 +267,7 @@ try {
     check('E-1', '万帧工具事件风暴 → 断路器 trip：turn failed + 单终态 turn_failed + 具名 error（"event storm breaker"）',
       statusE === 'failed' && terminals.length === 1 && terminals[0]?.kind === 'turn_failed' && /event storm breaker/.test(String(errE?.message ?? '')),
       `status=${statusE} terminals=${terminals.map((t) => t.kind).join(',')} err=${JSON.stringify(errE?.message ?? null)}`);
-    check('E-2', '断路器 trip 发射 tool_storm_suppressed{toolName,callId,message}（原版 ToolStormSuppressedEvent :134-139；归因风暴现场工具；序位先于 error 帧）',
+    check('E-2', '断路器 trip 发射 tool_storm_suppressed{toolName,callId,message}（技术储备原型 ToolStormSuppressedEvent :134-139；归因风暴现场工具；序位先于 error 帧）',
       supp?.toolName === 'pkulaw-search' && supp?.callId === 'toolS' && typeof supp?.message === 'string' && /tool storm suppressed/.test(supp.message)
         && supp.turnId === e.turnId && typeof supp?.itemId === 'string' && supp.seq < (errE?.seq ?? Infinity),
       `suppressed=${JSON.stringify(supp ? { toolName: supp.toolName, callId: supp.callId, message: supp.message } : null)}`);

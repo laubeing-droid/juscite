@@ -50,7 +50,7 @@ export interface LegalTemplate {
   legalBasis?: string[]
   /** 图标emoji */
   icon: string
-  /** 是否保留了原始 DOCX，可按原版式导出 */
+  /** 是否保留了原始 DOCX，可按技术储备原型式导出 */
   hasSourceDocument?: boolean
 }
 

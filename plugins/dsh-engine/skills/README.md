@@ -54,7 +54,7 @@
 - 不变量：PIT #49 entry/assets containment（词法+realpath）、PIT #70
   stage-verify-replace 安装、批7-12 #30 渠道声明契约（无 catalog.json 拒装
   fail-closed）、D3 注入口径（活动上限 3 / 预算 24KB / 外语门 / supplemental
-  仅显式）逐项保持 runtime 原版。
+  仅显式）逐项保持 runtime 技术储备原型。
 
 ## 本机技能启停
 

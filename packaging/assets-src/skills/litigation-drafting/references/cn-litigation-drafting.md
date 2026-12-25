@@ -83,7 +83,7 @@ litigation_context_builder.py`（上下文选择与占位键）。本资产整�
 
 ## 三、上下文选择（原 litigation_context_builder 语义）
 
-- 当事人取当前案件当事人档案（原告/被告按角色），无该角色时原版写「未指定」；
+- 当事人取当前案件当事人档案（原告/被告按角色），无该角色时技术储备原型写「未指定」；
   现接法：未确认主体原样标缺【待核实】，不猜原告/被告（A0726）。
 - 起诉状占位键：PLAINTIFF/DEFENDANT/CAUSE_OF_ACTION/DATE/COMPLAINT_PARTY/COURT/
   COMPLAINT_SIGNATURE + VARIABLE_LITIGATION_REQUEST/VARIABLE_FACTS_AND_REASONS。

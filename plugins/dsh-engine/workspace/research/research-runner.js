@@ -57,7 +57,7 @@ import {
 } from './upstream/legalResearchGraph.mjs'
 import { completeTurn } from './pi-adapter.js'
 
-/** 原版 ChatAbortedError 语义：取消/停止经具名错误沿原重试链传导。 */
+/** 技术储备原型 ChatAbortedError 语义：取消/停止经具名错误沿原重试链传导。 */
 class ChatAbortedError extends Error {
   constructor() {
     super('研究已取消')

@@ -100,7 +100,7 @@
     },
     {
       "key": "f014",
-      "label": "约定的逾期支付物业费违约金标准",
+      "label": "约定的逾期支付物业费违约基准参照",
       "section": "事实与理由",
       "required": false,
       "type": "string"

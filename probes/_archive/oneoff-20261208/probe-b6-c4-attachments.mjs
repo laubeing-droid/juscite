@@ -4,7 +4,7 @@
  *
  * 验收底册：.tmp-bughunt/audit/named-caliber-2.md §3（第 141-149 行）
  * 『全量目标深度』7 条 + 工单附加面（MCP 工具/审批门/白名单/路径防护）：
- *   1. 端点族按原版形状（诊断为集合级路径 /v1/attachments/diagnostics）
+ *   1. 端点族按技术储备原型形状（诊断为集合级路径 /v1/attachments/diagnostics）
  *      + 201/403/404 语义逐条断言（POST /v1/attachments、POST from-file、
  *      GET /:id、GET /:id/content、GET diagnostics）；
  *   2. 上传→(同内容)再上传→幂等同 id 且 scope 合并；声明 MIME 与 PNG 内容
@@ -14,7 +14,7 @@
  *   5. turn 链路：带附件 turn → 模型收到 image parts（视觉模型）或
  *      textFallback + documentMap + OCR 注入块（非视觉，真实内核 prompt
  *      实参捕获面）；线程第二轮不带附件仍继承第一轮附件上下文；
- *   6. capabilities.attachments=available（原版 RuntimeCapabilityState.attachments
+ *   6. capabilities.attachments=available（技术储备原型 RuntimeCapabilityState.attachments
  *      形状）；
  *   7. StartTurnRequest 同时接受 attachments（内联 {path,name}）与
  *      attachmentIds（引用）两通道；attachmentIds 从 FIX-20 的 501 摘除接真。
@@ -26,7 +26,7 @@
  *     线程 workspace ∪ workspace 参数；越界→400 具名拒绝）；
  *   - bogus attachmentIds → 400 attachment_validation_failed（绝不静默丢）；
  *   - 关面（JUSCITE_ATTACHMENTS=off）：路由 503 + diagnostics 全零 200 +
- *     capabilities disabled；GET /v1/attachments（原版契约没有的 list 面）
+ *     capabilities disabled；GET /v1/attachments（技术储备原型契约没有的 list 面）
  *     保持具名 501 纪律。
  *
  * 运行：node probes/probe-b6-c4-attachments.mjs（端口冲突等 3 秒重试一次）
@@ -186,7 +186,7 @@ try {
   // ⑥ capabilities.attachments real face
   const info = await get('/v1/runtime/info');
   const cap = info.json?.capabilities?.attachments;
-  check('B1', 'capabilities.attachments 真面（原版 RuntimeCapabilityState.attachments 形状）：{status:available,enabled:true,available:true,maxImageBytes:5MB,maxImageDimension:4096,allowedMimeTypes,textFallback* 512KiB/1280/webp}',
+  check('B1', 'capabilities.attachments 真面（技术储备原型 RuntimeCapabilityState.attachments 形状）：{status:available,enabled:true,available:true,maxImageBytes:5MB,maxImageDimension:4096,allowedMimeTypes,textFallback* 512KiB/1280/webp}',
     info.status === 200 && cap?.status === 'available' && cap?.enabled === true && cap?.available === true
       && cap?.maxImageBytes === 5 * 1024 * 1024 && cap?.maxImageDimension === 4096
       && Array.isArray(cap?.allowedMimeTypes)
@@ -211,7 +211,7 @@ try {
   // ② 声明 MIME 与图片内容不符 → 400 attachment_validation_failed
   const badMime = await post('/v1/attachments', { name: '伪装.png', mimeType: 'text/plain', dataBase64: PNG_B64 });
   const badB64 = await post('/v1/attachments', { dataBase64: PNG_B64 });
-  check('B3', '② 声明 MIME 与 PNG 内容不符 → 400 attachment_validation_failed（原版 ERRORS.attachmentValidation 面）；坏 body（缺 name/dataBase64）→ 400 同码',
+  check('B3', '② 声明 MIME 与 PNG 内容不符 → 400 attachment_validation_failed（技术储备原型 ERRORS.attachmentValidation 面）；坏 body（缺 name/dataBase64）→ 400 同码',
     badMime.status === 400 && badMime.json?.code === 'attachment_validation_failed'
       && /declared MIME type does not match image content/.test(String(badMime.json?.message ?? ''))
       && badB64.status === 400 && badB64.json?.code === 'attachment_validation_failed'
@@ -291,9 +291,9 @@ try {
       && escape2.status === 400 && /escapes the managed roots/.test(String(escape2.json?.message ?? '')),
     `inbox=${fromStoreRoot.status} ws=${fromWs.status} esc1=${escape1.status}/${escape1.json?.code} esc2=${escape2.status}`);
 
-  // 原版契约没有的 GET list 面保持具名 501 纪律
+  // 技术储备原型契约没有的 GET list 面保持具名 501 纪律
   const listFace = await get('/v1/attachments');
-  check('B9', 'GET /v1/attachments（原版 routes/index.js 未契约的 list 面）保持具名 501 not_implemented 纪律（绝不裸 404）',
+  check('B9', 'GET /v1/attachments（技术储备原型 routes/index.js 未契约的 list 面）保持具名 501 not_implemented 纪律（绝不裸 404）',
     listFace.status === 501 && listFace.json?.code === 'not_implemented',
     `${listFace.status}/${listFace.json?.code}`);
 
@@ -323,7 +323,7 @@ try {
     JSON.stringify(preSend1?.details)?.slice(0, 200));
   const t1Items = (await get(`/v1/threads/${threadA}/turns/${t1.json.turnId}`)).json;
   const userItem1 = (t1Items.items ?? []).find((i) => i.kind === 'user_message');
-  check('C1b', 'turn JSON 的 user_message item 携带 attachmentIds（原版 attachmentIdsForTurn persisted 面）；第一轮 turn 收敛 completed（附件解析成功）',
+  check('C1b', 'turn JSON 的 user_message item 携带 attachmentIds（技术储备原型 attachmentIdsForTurn persisted 面）；第一轮 turn 收敛 completed（附件解析成功）',
     JSON.stringify(userItem1?.attachmentIds) === JSON.stringify([cDocId, cImgId]) && t1Items?.status === 'completed',
     `ids=${JSON.stringify(userItem1?.attachmentIds)} status=${t1Items?.status}`);
 
@@ -346,7 +346,7 @@ try {
     bogus.status === 400 && bogus.json?.code === 'attachment_validation_failed' && /attachment not found/.test(String(bogus.json?.message ?? '')),
     `${bogus.status}/${bogus.json?.code}`);
 
-  // ⑦ 内联通道（原版 StartTurnRequest.attachments: [{path,name}]）接真：
+  // ⑦ 内联通道（技术储备原型 StartTurnRequest.attachments: [{path,name}]）接真：
   // 工作区内文件经 from-file 面受控入库（路径防护同 B8）
   const thInline = await post('/v1/threads', { title: 'c4-inline', workspace: WORKSPACE });
   const tInline = await post(`/v1/threads/${thInline.json.id}/turns`, {
@@ -424,7 +424,7 @@ try {
   const scoped = await attStore.create({ name: '他案材料.txt', mimeType: 'text/plain', data: Buffer.from('他案材料内容', 'utf8'), threadId: 'thread_other_scope' });
 
   // ⑤ 非视觉：documentMap + file access 注入块进内核 prompt（用户 item 不动）。
-  // .txt 不在 extractDocumentText 可提取扩展名集（原版同口径）→ 文档地图条目
+  // .txt 不在 extractDocumentText 可提取扩展名集（技术储备原型同口径）→ 文档地图条目
   // 以具名「未提取到可读文本」行出现（不静默吞）。
   const tDoc = turns.startTurn('thread_rig_doc', { prompt: '请总结这份判决书', attachmentIds: [doc.id] });
   await sleep(400);
@@ -441,9 +441,9 @@ try {
       && docUserItem?.text === '请总结这份判决书' && !docUserItem?.text?.includes('uploaded_document_map'),
     `prompt=${JSON.stringify(docCall?.text?.slice(0, 220))}… userKeep=${docUserItem?.text === '请总结这份判决书'}`);
 
-  // documentMap 结构锚点（原版 document-map.js 移植面直测）：超过 head 预算的
+  // documentMap 结构锚点（技术储备原型 document-map.js 移植面直测）：超过 head 预算的
   // 文档渲染结构索引（[行号] 标题锚点，判决书关键章节优先保留）；小文档省略
-  // 冗余索引（原版 fullTextIncluded 规则）。
+  // 冗余索引（技术储备原型 fullTextIncluded 规则）。
   const { buildDocumentMap, renderDocumentMapText, DEFAULT_MAP_HEAD_CHARS } = await imp('attachments/document-map.js');
   const filler = Array.from({ length: 60 }, (_, i) => `第${i + 1}段填充事实描述，用于把文档撑过头部预览预算。`).join('\n');
   const longDoc = ['# 起诉状', '', '本院认为', '', filler, '', '## 事实与理由', filler, '', '判决如下', '', '被告偿还本金壹万元整。'].join('\n');
@@ -491,7 +491,7 @@ try {
   await sleep(400);
   const scopeEvents = store.eventsSince('thread_rig_scope', 0).map((e) => e.kind);
   const scopeTurn = store.getTurn(tScope.turnId);
-  check('D4', '④ scope 越权 turn 链路：turn 收敛 failed + error 事件携带 /not authorized/（原版 loop 语义；绝不静默吞）',
+  check('D4', '④ scope 越权 turn 链路：turn 收敛 failed + error 事件携带 /not authorized/（技术储备原型 loop 语义；绝不静默吞）',
     scopeTurn?.status === 'failed' && scopeEvents.includes('error')
       && JSON.stringify(store.eventsSince('thread_rig_scope', 0).map((e) => e.message ?? '')).match(/not authorized/i) !== null,
     `status=${scopeTurn?.status} events=${JSON.stringify(scopeEvents)}`);
@@ -692,12 +692,12 @@ try {
   const diag = await get('/v1/attachments/diagnostics');
   const info = await get('/v1/runtime/info');
   const cap = info.json?.capabilities?.attachments;
-  check('F1', '关面（JUSCITE_ATTACHMENTS=off）：upload/from-file/meta/content → 503 capability_unavailable "attachment store is unavailable"（原版 store-undefined 分支）',
+  check('F1', '关面（JUSCITE_ATTACHMENTS=off）：upload/from-file/meta/content → 503 capability_unavailable "attachment store is unavailable"（技术储备原型 store-undefined 分支）',
     up.status === 503 && up.json?.code === 'capability_unavailable'
       && fromFile.status === 503 && meta.status === 503 && content.status === 503
       && /attachment store is unavailable/.test(String(up.json?.message ?? '')),
     `up=${up.status} fromFile=${fromFile.status} meta=${meta.status} content=${content.status}`);
-  check('F2', '关面：diagnostics 全零形状 200（原版口径 enabled:false/rootDir:""）+ capabilities.attachments={status:disabled,enabled:false,available:false}',
+  check('F2', '关面：diagnostics 全零形状 200（技术储备原型口径 enabled:false/rootDir:""）+ capabilities.attachments={status:disabled,enabled:false,available:false}',
     diag.status === 200 && diag.json?.enabled === false && diag.json?.rootDir === ''
       && diag.json?.count === 0 && diag.json?.totalBytes === 0
       && cap?.status === 'disabled' && cap?.enabled === false && cap?.available === false,

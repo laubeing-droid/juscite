@@ -110,7 +110,7 @@ export const commitReviewInputs=(existing,inputs,primaryIndex=0)=>{
 }
 
 // P04-W01（A0142）：长文分节——从 ms-word-addin src/lib/sections.ts:14 splitIntoSections
-// 转写并修两点：只在段落边界（\n）落刀（原版按 /\n{2,}/ 空行切、重组时改写换行，单换行
+// 转写并修两点：只在段落边界（\n）落刀（技术储备原型按 /\n{2,}/ 空行切、重组时改写换行，单换行
 // 文本会漂移）；单段（含其换行）超限时才硬切且各片按原顺序拼接后与原文逐字一致，分节
 // 偏移可由累计长度回算。每节长度不超过 maxChars。
 export const splitIntoSections=(text,maxChars)=>{

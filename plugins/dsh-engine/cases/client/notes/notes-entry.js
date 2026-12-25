@@ -692,7 +692,7 @@ const NOTES_CSS = `/* UpstreamDoc 语义 token → 产品壳 --ds-* 映射（b3-
   color: var(--danger, #c0392b);
 }
 
-/* v0.3.2 换皮：工具条＝图标按钮组，正文＝无框纸页（仍只消费平台 token，不新造色值） */
+/* v0.3.2 适配改造：工具条＝图标按钮组，正文＝无框纸页（仍只消费平台 token，不新造色值） */
 
 .nre-toolbar {
   display: inline-flex;

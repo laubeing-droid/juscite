@@ -9,7 +9,7 @@
  *     24KB 截断标注/外语门）——同文件移植。
  *   - runtime/src/modules/skills-custombin.ts M13 自定义技能+回收站（磁盘自持，
  *     目录即数据面）——同文件移植。
- *   - runtime/src/server/skills.ts        /v1/skills* 四路 HTTP 面（原版线形）+
+ *   - runtime/src/server/skills.ts        /v1/skills* 四路 HTTP 面（技术储备原型线形）+
  *     capabilities.skills 块 + /v1/runtime/tools skills 块——响应 JSON 逐字段
  *     保持 runtime 版。
  *

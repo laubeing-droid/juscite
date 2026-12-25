@@ -7,7 +7,7 @@
  * - nextRemotePollDelay：远端轮询退避仅显式配置远端时启用（首等约 10 秒、
  *   两次进度相同加 5 秒、服务端 backoff 取大）；本机任务返回 null（直接复用任务事件，
  *   不起 Bash sleep）。
- * - renderReport：仅终态完成（done/succeeded）时呈现原版本报告内容（不让二次模型
+ * - renderReport：仅终态完成（done/succeeded）时呈现技术储备原型本报告内容（不让二次模型
  *   改写）；终态失败或取消不拉报告；渲染保留引用锚点（[n]/[^key]）而禁主动 HTML。
  */
 

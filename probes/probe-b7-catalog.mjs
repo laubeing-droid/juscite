@@ -7,7 +7,7 @@
  *       审计底册 .tmp-bughunt/audit/named-caliber-1.md §B1『全量目标深度』②-6
  *       「B4（tool_catalog_changed+指纹）随动」+ 逐工具形状表（目录面 = 注册进
  *       juscite-gui MCP server 的具名放行表 + 外部 MCP catalog 记录 + 技能目录）；
- *       原版只读取证：dist/contracts/events.js:138-145（考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）
+ *       技术储备原型只读审读：dist/contracts/events.js:138-145（考古 docs/archaeology/01-kun-shell-runtime.md，参照目录已归档 _archive-legacy/juscite-Kun版/）
  *       ToolCatalogEvent（fingerprint/toolCount/changeKind: additive|breaking/
  *       toolNames≤50/message）+ dist/cache/tool-catalog-fingerprint.js（canonical
  *       JSON 键序 + 按名排序 + sha256 前 16 hex）+ dist/loop/agent-loop.js
@@ -22,11 +22,11 @@
  * 守卫面：
  *   A. 指纹单元语义（dist/server/tool-catalog.js）：确定性 + 序不敏感（乱序同
  *      指纹）+ 16 hex；工具集变化（增/删/描述改/policy 改）→ 指纹变化；
- *      additive/breaking 判定（原版 isAdditiveToolCatalogChange 同构）。
+ *      additive/breaking 判定（技术储备原型 isAdditiveToolCatalogChange 同构）。
  *   B. HTTP 触发面（spawnRt stub delegate + 合成技能树，零配额）：
  *      B1 GET /v1/runtime/tool-catalog 指纹诊断面（fingerprint/toolCount/
  *      toolNames/entries/lastTrigger）；B2 无线程时变更只推进基线（不假发）；
- *      B3 refresh_skills 触发 → SSE live + 重放双可见，载荷对齐原版
+ *      B3 refresh_skills 触发 → SSE live + 重放双可见，载荷对齐技术储备原型
  *      ToolCatalogEvent（fingerprint==面值、additive、toolNames≤50 含新技能、
  *      message 含指纹）；B4 install_skill 触发同构；B5 无变化 refresh 不发射
  *      （指纹不变→不发射）；B6 内部面线程归属（显式 threadId 胜 latest）；
@@ -159,7 +159,7 @@ async function listenWithRetry(server, port, label) {
   ];
   const fp1 = buildToolCatalogFingerprint(base);
   const fp2 = buildToolCatalogFingerprint([...base].reverse());
-  check('A1', '指纹确定性 + 序不敏感（乱序同指纹）+ 16 hex（原版 cache/tool-catalog-fingerprint.js 口径）',
+  check('A1', '指纹确定性 + 序不敏感（乱序同指纹）+ 16 hex（技术储备原型 cache/tool-catalog-fingerprint.js 口径）',
     HEX16.test(fp1.fingerprint) && fp1.fingerprint === fp2.fingerprint
       && fp1.toolCount === 4 && JSON.stringify(fp1.toolNames) === JSON.stringify(['alpha-skill', 'load_skill', 'mcp_lawsrc_alpha_search', 'search_skills'])
       && fp1.toolHashes['tool:load_skill'] && fp1.toolHashes['skill:alpha-skill'],
@@ -176,7 +176,7 @@ async function listenWithRetry(server, port, label) {
     `added=${withAdded.fingerprint !== fp1.fingerprint} desc=${withDescChanged.fingerprint !== fp1.fingerprint} policy=${withPolicyChanged.fingerprint !== fp1.fingerprint} removed=${withRemoved.fingerprint !== fp1.fingerprint}`);
 
   const prev = fp1.toolHashes;
-  check('A3', 'additive/breaking 判定（原版 isAdditiveToolCatalogChange 同构）：纯新增=additive；删改任一既有条目=breaking',
+  check('A3', 'additive/breaking 判定（技术储备原型 isAdditiveToolCatalogChange 同构）：纯新增=additive；删改任一既有条目=breaking',
     isAdditiveToolCatalogChange(prev, withAdded.toolHashes) === true
       && isAdditiveToolCatalogChange(prev, withRemoved.toolHashes) === false
       && isAdditiveToolCatalogChange(prev, withDescChanged.toolHashes) === false
@@ -214,7 +214,7 @@ try {
   const th1 = await req(rt, '/v1/threads', { method: 'POST', body: { title: 'b7-catalog-t1' } });
   const T1 = th1.json.id;
 
-  // B3: refresh_skills 触发 → SSE live + 重放双可见，载荷对齐原版 ToolCatalogEvent
+  // B3: refresh_skills 触发 → SSE live + 重放双可见，载荷对齐技术储备原型 ToolCatalogEvent
   const sseB3 = await openSse(rt, T1, { sinceSeq: 0 });
   writeSkill(FIXTURE_ROOT, 'eta_skill', { name: 'eta-skill', description: 'refresh 触发用例', entry: 'SKILL.md', priority: 0 }, '# Eta\n\nB3 用例。\n');
   const refresh1 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
@@ -224,7 +224,7 @@ try {
   const liveB3 = catalogEvents(parseFrames(sseB3));
   const ev1 = catalogEvents(await eventsReplay(rt, T1));
   const e1 = ev1.at(-1);
-  check('B3', 'refresh_skills 触发 → tool_catalog_changed SSE live 推送 + 重放可见；载荷对齐原版 ToolCatalogEvent：fingerprint==面值、changeKind=additive、toolCount int、toolNames≤50 含 eta-skill、message 含指纹（壳 runtimeStatusFromEvent 实读字段齐）',
+  check('B3', 'refresh_skills 触发 → tool_catalog_changed SSE live 推送 + 重放可见；载荷对齐技术储备原型 ToolCatalogEvent：fingerprint==面值、changeKind=additive、toolCount int、toolNames≤50 含 eta-skill、message 含指纹（壳 runtimeStatusFromEvent 实读字段齐）',
     refresh1.status === 200 && ev1.length === 1 && liveB3.length === 1
       && e1?.data?.fingerprint === face1.json?.fingerprint && e1?.data?.changeKind === 'additive'
       && Number.isInteger(e1?.data?.toolCount) && e1.data.toolCount === face1.json.toolCount
@@ -277,7 +277,7 @@ try {
       && unknownThread.status === 404 && unknownThread.json?.code === 'not_found',
     `bad=${badTrigger.status}/${badTrigger.json?.code} unknown=${unknownThread.status}/${unknownThread.json?.code}`);
 
-  // B8: 技能集缩减 → breaking（原版 isAdditive：无新增且既有条目缺失）。
+  // B8: 技能集缩减 → breaking（技术储备原型 isAdditive：无新增且既有条目缺失）。
   // 无归属触发落 latest 线程 = T2（B6 建的，比 T1 新）
   rmSync(join(USER_ROOT, 'delta_skill'), { recursive: true, force: true });
   const refresh8 = await req(rt, '/v1/dsh/plugin-api/api/juscite-skills-catalog/refresh', { method: 'POST', body: {} });
@@ -349,7 +349,7 @@ try {
   };
 
   // C1: 逐 server settle → reason=connected → additive 事件。2026-11-20 批3-01
-  // 注记：一方 24 静态名入放行表后全目录名 >50，事件载荷 toolNames（原版 ≤50
+  // 注记：一方 24 静态名入放行表后全目录名 >50，事件载荷 toolNames（技术储备原型 ≤50
   // 上限的排序样本）不再触及外部名——外部名成员资格改经 provider 目录记录
   // 断言（同一真值：fingerprint 即由这些记录算出），载荷断言改钉 ≤50 上限与
   // additive/trigger 机械面。
@@ -509,7 +509,7 @@ try {
 
   try {
     // D1: 插件 refresh_skills（线程归属回传，aether-skill 靠前——事件 toolNames
-    // 沿原版 ≤50 截断，靠后名字会被切片裁掉，不进断言）。
+    // 沿技术储备原型 ≤50 截断，靠后名字会被切片裁掉，不进断言）。
     writeSkill(FIXTURE_ROOT, 'aether_skill', { name: 'aether-skill', description: '执行器 refresh 用例', entry: 'SKILL.md', priority: 0 }, '# Aether\n\nD1 用例。\n');
     const t1 = await openTurn('b7-d1');
     const refresh = await callDsh(t1.threadId, 'refresh_skills', {}, t1.turnId);

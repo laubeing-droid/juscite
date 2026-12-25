@@ -1,6 +1,6 @@
-"""P05-W59 法院文书爬虫薄适配运行时（非上游原件；来源登记见 PROVENANCE.md 与 SOURCE.md）。
+"""P05-W59 法院文书爬虫薄适配运行时（非技术储备；来源登记见 PROVENANCE.md 与 SOURCE.md）。
 
-上游原件依赖 Django（task/storage/ServiceLocator）、httpx 与 Playwright；随包 Office Python
+技术储备依赖 Django（task/storage/ServiceLocator）、httpx 与 Playwright；随包 Office Python
 没有这些包。本模块只提供最小替换层：
 - 现任务 DTO（Task）与 FID（result FID = 与 workspace materialId 同式的 path 稳定键）；
 - 本地 media 目录存储（default_storage 代理）与文件名清理函数；

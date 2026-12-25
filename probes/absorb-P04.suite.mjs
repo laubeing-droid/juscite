@@ -3785,7 +3785,7 @@ section('P04-W12', '文书取证校对、成稿质量审查与检索定位（Pro
     }
     const turk = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: 'SİGORTA' }, 'workspace');
     assert.equal(turk.body.total_matches, 1);
-    assert.equal(fullText.slice(turk.body.hits[0].start, turk.body.hits[0].end), 'SİGORTA', 'İ 命中偏移精确（原版 map 错位会右移）');
+    assert.equal(fullText.slice(turk.body.hits[0].start, turk.body.hits[0].end), 'SİGORTA', 'İ 命中偏移精确（技术储备原型 map 错位会右移）');
     const crlf = await rig.request('/documents/find-in-document', { case_id: caseId, doc_id: '合同正文.txt', query: '付款期限 三十日' }, 'workspace');
     assert.ok(crlf.body.total_matches >= 2, 'CRLF/多空白规范化命中: ' + crlf.body.total_matches);
     const fileShaAfterFind = sha256(readFileSync(txtPath));

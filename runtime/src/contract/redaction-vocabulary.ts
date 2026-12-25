@@ -9,7 +9,7 @@
  *     mapping.py `_PREFIX`/`_CONTACT_PREFIX`/PERSON_NEW_PREFIX/OPAQUE_PREFIX +
  *     spans.py 闭集 9 category（person/org/location/role/project/date/
  *     contact/id/other）。
- *   - M07 15 类：原版 DEFAULT_REDACTION_STRATEGY.enabledTypes（OCR 时代契约），
+ *   - M07 15 类：技术储备原型 DEFAULT_REDACTION_STRATEGY.enabledTypes（OCR 时代契约），
  *     modules/privacy-vault.ts PRIVACY_RULE_TYPES 同值镜像（本文件 = 单一定义
  *     源，privacy-vault re-export）。
  *
@@ -25,7 +25,7 @@
  *     不对称处不硬凑）。
  */
 
-/** M07 privacy_rule entity_type 白名单 15 类（原版 enabledTypes 同序）。 */
+/** M07 privacy_rule entity_type 白名单 15 类（技术储备原型 enabledTypes 同序）。 */
 export const PRIVACY_RULE_TYPES = [
   'person_name', 'organization', 'case_number', 'id_card', 'mobile', 'landline',
   'bank_card', 'email', 'address', 'passport', 'credit_code', 'vehicle_plate',

@@ -1,4 +1,4 @@
-"""P05-W59 法院文书下载同步叶子命令行入口（新文件，非上游原件）。
+"""P05-W59 法院文书下载同步叶子命令行入口（新文件，非技术储备）。
 
 用法：<随包 Office Python> -I -B -X utf8 cli.py  （stdin JSON → stdout JSON）
 """

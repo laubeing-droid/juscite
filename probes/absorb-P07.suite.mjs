@@ -4105,14 +4105,14 @@ section('P07-W03', '事实底稿（FID/来源锚/成对留痕/三重哈希）与
     const cross = await request('/facts/source', { caseId: caseB.id, fid: 'F001', anchor: { sourceId: matA1.id, relation: 'support' } })
     assert.equal(cross.status, 404, '跨案引用具名失败（B 案引用 A 案材料 404）')
 
-    // ════════ 预期 2（A0206）：来源锚三关系定位原版本；修正文不悄移旧锚 ════════
+    // ════════ 预期 2（A0206）：来源锚三关系定位技术储备原型本；修正文不悄移旧锚 ════════
     await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA1.id, page: 1, startOffset: 0, endOffset: 14, quote: '合同金额为50000.00元。', relation: 'support', factStatus: 'material' } })
     await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA3.id, paragraph: 2, startOffset: 0, quote: '双方确认：货款已付清，收到发票。', relation: 'supplement', factStatus: 'statement' } })
     await api('/facts/source', { caseId: caseA.id, fid: 'F001', anchor: { sourceId: matA2.id, page: 1, startOffset: 0, quote: '合同金额为80000.00元。', relation: 'conflict', factStatus: 'statement' } })
     sheet = await api('/facts/sheet?caseId=' + encodeURIComponent(caseA.id))
     const anchors = sheet.payload.facts.find(f => f.fid === 'F001').sources
     assert.equal(anchors.length, 3, '同一事实三锚（两支持一冲突）')
-    assert.equal(anchors[0].sourceRevision, matA1.sha256, '锚定位对应原件原版本（字节摘要）')
+    assert.equal(anchors[0].sourceRevision, matA1.sha256, '锚定位对应原件技术储备原型本（字节摘要）')
     assert.equal(anchors[2].relation, 'conflict', '冲突锚逐个定位到对应原件')
     const textBefore = sheet.payload.facts.find(f => f.fid === 'F001').text
     const anchorsBefore = JSON.stringify(anchors)

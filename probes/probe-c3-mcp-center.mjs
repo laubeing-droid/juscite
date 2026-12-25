@@ -233,12 +233,12 @@ console.log('== 3) catalog: full-list semantics (ER-C4-k) ==');
     JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 4, 1, 1]),
     JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).map((s) => s.key))));
   const raw = JSON.stringify(r);
-  check('catalog/no-urltemplate', '插件视图零 urlTemplate、零凭据值出面（registry-only 红线；fields.help 的 Bearer/Authorization 字样属原版目录 UI 文本，非凭据材料）',
+  check('catalog/no-urltemplate', '插件视图零 urlTemplate、零凭据值出面（registry-only 红线；fields.help 的 Bearer/Authorization 字样属技术储备原型目录 UI 文本，非凭据材料）',
     !raw.includes('urlTemplate') && !raw.includes('PROBE-') && !raw.includes('••••••••'),
     raw.includes('PROBE-') ? 'SECRET VALUE LEAK' : '');
   check('catalog/keychain-unavailable', 'keychain 缺省投影 = unavailable 具名', r.keychain === 'unavailable', String(r.keychain));
   const health0 = await call('GET', `${CP}/health`);
-  check('health/default', '#140 缺省 getHealth → {ready:false, servers:{}}（原版语义 EXACT）',
+  check('health/default', '#140 缺省 getHealth → {ready:false, servers:{}}（技术储备原型语义 EXACT）',
     health0.ready === false && health0.servers && Object.keys(health0.servers).length === 0, JSON.stringify(health0));
   const readiness0 = await call('GET', `${CP}/readiness`);
   check('readiness/keychain-unavailable', '#141 keychain 不可达 → issue=keychain_unavailable 具名（不谎报缺少凭据）',
@@ -337,7 +337,7 @@ console.log('== 5) plugins: install/configure/toggle/uninstall ==');
 // ---------------------------------------------------------------------------
 console.log('== 6) custom: add/update/toggle/remove ==');
 {
-  // 单元级 parseCommandLine（EXACT 原版语义）
+  // 单元级 parseCommandLine（EXACT 技术储备原型语义）
   let pc1 = null;
   try { pc1 = parseCommandLine('"C:/Program Files/probe stub/server.mjs" --port 9'); } catch (e) { pc1 = `THREW ${e.message}`; }
   check('custom/parse-quoted', 'parseCommandLine 引号分词（空格保留路径 + 参数分段）',
@@ -354,7 +354,7 @@ console.log('== 6) custom: add/update/toggle/remove ==');
   const e3 = await call('POST', `${CP}/custom`, { name: 'x', endpoint: 'y', transport: 'ssh' });
   check('custom/transport-guard', 'transport 白名单 → 400 类型仅支持 remote 或 local', e3.thrown === true && e3.status === 400 && e3.message === '类型仅支持 remote 或 local', JSON.stringify(e3));
   const e4 = await call('POST', `${CP}/custom`, { name: 'x', endpoint: '', transport: 'local' });
-  check('custom/local-empty', 'local 空端点 → 400 名称与端点不能为空（原版守卫序：名称端点先行；「本地启动命令不能为空」为防御分支）',
+  check('custom/local-empty', 'local 空端点 → 400 名称与端点不能为空（技术储备原型守卫序：名称端点先行；「本地启动命令不能为空」为防御分支）',
     e4.thrown === true && e4.status === 400 && e4.message === '名称与端点不能为空', JSON.stringify(e4));
   const e5 = await call('POST', `${CP}/custom`, { name: 'x', endpoint: 'n s', headers: Array.from({ length: 17 }, (_, i) => ({ key: `k${i}`, value: 'v' })) });
   check('custom/kv-limit', 'headers 17 组 → 400 请求头最多 16 组', e5.thrown === true && e5.status === 400 && e5.message === '请求头最多 16 组', JSON.stringify(e5));
@@ -436,7 +436,7 @@ console.log('== 7) legacy: import-legacy ==');
       && JSON.parse(mcpCenter.store.get('plugin:pkulaw', 'plugin').configJson).servers.length === 4
       && (await keychain.get('mcp.plugin.pkulaw.token')) === LEGACY_TOKEN,
     JSON.stringify(JSON.parse(mcpCenter.store.get('plugin:pkulaw', 'plugin')?.configJson ?? '{}').servers));
-  check('legacy/source-kept', 'legacy 原键不删不改（pkulaw.token 仍在 = 原版同语义）', (await keychain.get('pkulaw.token')) === LEGACY_TOKEN, 'pkulaw.token kept');
+  check('legacy/source-kept', 'legacy 原键不删不改（pkulaw.token 仍在 = 技术储备原型同语义）', (await keychain.get('pkulaw.token')) === LEGACY_TOKEN, 'pkulaw.token kept');
   const dup = await call('POST', `${CP}/plugins/import-legacy`, { pluginId: 'pkulaw' });
   check('legacy/dup-409', '重复导入 → 409 该插件已安装', dup.thrown === true && dup.status === 409 && dup.message === '该插件已安装', JSON.stringify(dup));
   const auditLegacy = auditMounted.store.verify();
@@ -548,7 +548,7 @@ console.log('== 10) audit: nine kinds EXACT ==');
 {
   const kinds = new Set(auditLog.map((a) => a.kind));
   const want = ['mcp.plugin.install', 'mcp.plugin.uninstall', 'mcp.plugin.configure', 'mcp.plugin.toggle', 'mcp.plugin.import-legacy', 'mcp.custom.add', 'mcp.custom.update', 'mcp.custom.remove', 'mcp.custom.toggle'];
-  check('audit/kinds', '九类 kind EXACT 沿原版 action 名', want.every((k) => kinds.has(k)), `missing=${want.filter((k) => !kinds.has(k)).join(',')}`);
+  check('audit/kinds', '九类 kind EXACT 沿技术储备原型 action 名', want.every((k) => kinds.has(k)), `missing=${want.filter((k) => !kinds.has(k)).join(',')}`);
 }
 
 // ---------------------------------------------------------------------------

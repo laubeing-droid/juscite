@@ -3,7 +3,7 @@
  * 模块 id = juscite.mcp.center，目标落点「mcp-center 模块（注册表 + 插件 +
  * 自定义服务器）」）。
  *
- * 通道映射（§3.2 M14 #134-146 → 本模块 13 条路由；原版 electron/mcp/ipc.ts
+ * 通道映射（§3.2 M14 #134-146 → 本模块 13 条路由；技术储备原型 electron/mcp/ipc.ts
  * 逐通道对账移植，EXACT 名守卫照旧——server key/regName/凭据键/env 名全部
  * 以本模块目录常量为单一事实源，不接受前缀猜测）：
  *   mcp:center:list                  → GET    /center（含 #147 全量清单语义：
@@ -44,24 +44,24 @@
  *      configured/masked 布尔，值零出面。
  *   ③ legacy 导入：LEGACY_SECRET_KEYS = { pkulaw: 'pkulaw.token' } EXACT 名；
  *      导入 = keychain 内键复制（pkulaw.token → mcp.plugin.pkulaw.token），
- *      原值不删不改（原版同语义）。
+ *      原值不删不改（技术储备原型同语义）。
  *
- * readiness 面按原版 getCaseSearchMcpReadiness 状态机全量移植（not_installed /
+ * readiness 面按技术储备原型 getCaseSearchMcpReadiness 状态机全量移植（not_installed /
  * disabled / missing_key / case_service_disabled / health_unavailable /
  * needs_auth / connection_failed / connecting / ready）；runtime 具名适配一档：
  * keychain 不可达 → issue='keychain_unavailable' 具名（凭据存在性不可见即不可
  * 谎报「缺少凭据」，settings secrets:list 具名空表同型）。
  *
- * 错误映射（原版 IPC throw → HTTP 具名）：未知插件/未知自接 → 404 not_found；
+ * 错误映射（技术储备原型 IPC throw → HTTP 具名）：未知插件/未知自接 → 404 not_found；
  * 尚未安装/已安装/无可导入历史凭据/未检测到历史凭据/缺凭据字段 → 409 conflict；
  * 格式类（名称端点空、transport 非法、未闭合引号、kv 超 16 组、键名空、勾选
  * 加密未填值、远端点非 http(s)）→ 400 validation_error；keychain 不可达 → 503
- * capability_unavailable。具名修正一档：custom id 生成沿原版
- * mcp-custom-<Date.now 基36> 形状，但同毫秒两次 add 会撞主键（原版缺陷）——
+ * capability_unavailable。具名修正一档：custom id 生成沿技术储备原型
+ * mcp-custom-<Date.now 基36> 形状，但同毫秒两次 add 会撞主键（技术储备原型缺陷）——
  * 碰撞时补 4 位随机基36 后缀，形状前缀不变。
  *
  * 契约四件套：name / Config / inject / apply。审计经宿主装配 auditAppend 落
- * M19 哈希链（九类 kind EXACT 沿原版 action 名，payload 只带 servers 选择/
+ * M19 哈希链（九类 kind EXACT 沿技术储备原型 action 名，payload 只带 servers 选择/
  * 名称等非密摘要）。
  */
 import { mkdirSync } from 'node:fs';
@@ -84,7 +84,7 @@ import type { McpOauthTransport, McpToolProvider } from '../mcp/provider.js';
 export const MCP_CENTER_MODULE_NAME = 'juscite.mcp.center';
 
 // ---------------------------------------------------------------------------
-// 目录常量（原版 electron/mcp/registry.ts + plugins.ts EXACT 移植；单一事实源）
+// 目录常量（技术储备原型 electron/mcp/registry.ts + plugins.ts EXACT 移植；单一事实源）
 // ---------------------------------------------------------------------------
 
 /** #147/ER-C4-k 全量清单之一：一方 6 server（目录声明面，transport stdio）。 */
@@ -320,7 +320,7 @@ export function getPluginDef(id: string): McpRemotePluginDef | undefined {
 export const LEGACY_SECRET_KEYS: Readonly<Record<string, string>> = { pkulaw: 'pkulaw.token' } as const;
 
 // ---------------------------------------------------------------------------
-// 命令行解析（原版 electron/mcp/command.ts parseCommandLine EXACT：引号/转义
+// 命令行解析（技术储备原型 electron/mcp/command.ts parseCommandLine EXACT：引号/转义
 // 分词，未闭合引号具名拒绝——port-plan M14 验收探针点名语义）
 // ---------------------------------------------------------------------------
 
@@ -383,7 +383,7 @@ export function parseCommandLine(input: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// 存储（mcp_registry，schema EXACT 原版 main.js:154817；唯一写者 = 本模块）
+// 存储（mcp_registry，schema EXACT 技术储备原型 main.js:154817；唯一写者 = 本模块）
 // ---------------------------------------------------------------------------
 
 export interface McpRegistryRow {
@@ -418,7 +418,7 @@ export class McpCenterStore {
     `);
   }
 
-  /** plugin install 的 UPSERT（原版 ON CONFLICT DO UPDATE 语义 EXACT）。 */
+  /** plugin install 的 UPSERT（技术储备原型 ON CONFLICT DO UPDATE 语义 EXACT）。 */
   upsert(row: { id: string; name: string; transport: string; endpoint: string | null; enabled: boolean; kind: string; configJson: string }): void {
     this.db
       .prepare(
@@ -477,7 +477,7 @@ function rowToRegistry(r: any): McpRegistryRow {
 }
 
 // ---------------------------------------------------------------------------
-// config_json 形状（原版 parsePluginConfig/parseCustomConfig 同构）
+// config_json 形状（技术储备原型 parsePluginConfig/parseCustomConfig 同构）
 // ---------------------------------------------------------------------------
 
 export interface PluginConfig {
@@ -527,7 +527,7 @@ export function parseCustomConfig(raw: string | null | undefined): CustomConfig 
   };
 }
 
-/** kv 组归一（原版 normalizeKv ≤16 组、键名非空、secret 无值复用既有 id）。
+/** kv 组归一（技术储备原型 normalizeKv ≤16 组、键名非空、secret 无值复用既有 id）。
  * PIT #69（RV-22）id 生成修正：同一请求的 headers/env 两桶共用一个唯一 id
  * 序源（KvIdSource，递增同序列跨桶不重号）——原实现各桶独立 `f<毫秒><桶内
  * 下标>`，同毫秒时 header[0]/env[0] 同 id，values/secretValues 合并互相覆盖
@@ -564,7 +564,7 @@ function normalizeKv(input: unknown, label: string, reuse: KvSpec[] | undefined,
   return { specs, secretValues, plainValues };
 }
 
-/** 勾选加密但既没填值也不在 keychain → 具名拒绝（原版 assertSecretValues）。 */
+/** 勾选加密但既没填值也不在 keychain → 具名拒绝（技术储备原型 assertSecretValues）。 */
 async function assertSecretValues(normalized: { specs: KvSpec[]; secretValues: Record<string, string> }, secrets: McpKeychain, customId: string, label: string): Promise<void> {
   for (const spec of normalized.specs) {
     if (!spec.secret) continue;
@@ -598,7 +598,7 @@ export type McpHealthLookup = () => Promise<Record<string, McpHealthEntry> | nul
 export type McpCenterAuditAppend = (input: { threadId?: string; kind: string; subject?: string; payload?: unknown }) => unknown;
 
 // ---------------------------------------------------------------------------
-// readiness（原版 getCaseSearchMcpReadiness 状态机全量移植）
+// readiness（技术储备原型 getCaseSearchMcpReadiness 状态机全量移植）
 // ---------------------------------------------------------------------------
 
 const CASE_SEARCH_SERVER_KEYS: Record<string, string[]> = {
@@ -1125,7 +1125,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         }),
       });
 
-      // GET /health —— #140（内存健康表；原版语义：无 getHealth → ready:false 空表）
+      // GET /health —— #140（内存健康表；技术储备原型语义：无 getHealth → ready:false 空表）
       ctx.routes.register({
         method: 'GET',
         path: '/v1/juscite.mcp.center/health',
@@ -1147,7 +1147,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       // ---- plugins 5 ----
 
       // POST /plugins —— #142 install（required secret → keychain；EXACT server
-      // key 白名单；UPSERT 原版 ON CONFLICT 语义）
+      // key 白名单；UPSERT 技术储备原型 ON CONFLICT 语义）
       ctx.routes.register({
         method: 'POST',
         path: '/v1/juscite.mcp.center/plugins',
@@ -1218,7 +1218,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       });
 
       // POST /plugins/:id/configure —— #144（部分字段更新 + server 选择；
-      // 无变化不落库不落账，原版 changed 语义）
+      // 无变化不落库不落账，技术储备原型 changed 语义）
       ctx.routes.register({
         method: 'POST',
         path: '/v1/juscite.mcp.center/plugins/:id/configure',
@@ -1294,8 +1294,8 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           const idSource: KvIdSource = { taken: new Set(), seq: 0 };
           const headers = normalizeKv(b.headers, '请求头', undefined, idSource);
           const env = normalizeKv(b.env, '环境变量', undefined, idSource);
-          // id 形状沿原版 mcp-custom-<Date.now 基36>；同毫秒碰撞缺陷具名修正：
-          // 碰撞时补 4 位随机基36 后缀（原版同毫秒两次 add 会撞主键，批5 修正）
+          // id 形状沿技术储备原型 mcp-custom-<Date.now 基36>；同毫秒碰撞缺陷具名修正：
+          // 碰撞时补 4 位随机基36 后缀（技术储备原型同毫秒两次 add 会撞主键，批5 修正）
           let id = `mcp-custom-${Date.now().toString(36)}`;
           for (let attempt = 0; store.get(id, 'custom') !== undefined; attempt += 1) {
             if (attempt >= 5) throw new RuntimeApiError('conflict', '自接 MCP id 生成冲突，请重试', 409);

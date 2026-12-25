@@ -127,7 +127,7 @@ function Panel({api,caseId}) {
         s.archiveId&&['法规','判例','企业制度','律师参考清单'].includes(s.type)&&s.maintainer&&s.profile.checkedAt&&
           h('label',null,toggle(selected,setSelected,s.id),'此条已人工审定，选入本机包'),
         button('回到原件',()=>view(s),busy),
-        s.archiveId&&button('删除此版引用留存',()=>{if(window.confirm('删除此回答引用的原版本？同版引文将无法回跳。'))act(async()=>{
+        s.archiveId&&button('删除此版引用留存',()=>{if(window.confirm('删除此回答引用的技术储备原型本？同版引文将无法回跳。'))act(async()=>{
           await qa('forget',{messageId:message.id,citationId:s.id});const r=await qa('get',{messageId:message.id});return ()=>show(r.message)
         })},busy))),
       selected.length>0&&button('导出选定审定条目（仅本机，不共享）',()=>act(async()=>{

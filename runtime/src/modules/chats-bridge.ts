@@ -15,7 +15,7 @@
  *                  「新增可选字段 caseId」原文；投影 ContractThread.caseId
  *                  有值才出现，既有响应形状零变化）
  *   chats:append   → POST   /v1/juscite.chats.bridge/append = **具名拒绝面**
- *                  （原版直接往 chat_message 插一行、绕过内核；按 port-plan
+ *                  （技术储备原型直接往 chat_message 插一行、绕过内核；按 port-plan
  *                  §5.3 M11「按 M4 红线『会话确实经内核』应拒绝此通道」，
  *                  返回 409 conflict 具名 message——本路由就是那条具名拒绝
  *                  的可机检落点，探针逐字断言）

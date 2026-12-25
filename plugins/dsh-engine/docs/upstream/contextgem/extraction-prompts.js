@@ -196,7 +196,7 @@ export function buildLanguagePrompt(outputLanguage, input = {}) {
 //   contextgem/internal/prompts/extract_concept_items.j2（496 行）
 // 转写口径：Jinja 动态分支薄转为 JS 条件拼接，占位为参数替换；私有推理分支
 // （<private_reasoning> / supports_reasoning）一律不输出，不保存私有推理过程。
-// 模板中的段/句 ID 只属当前 chunk（A0/C0/P0/P0-S0），输出映射回原版本真实位置
+// 模板中的段/句 ID 只属当前 chunk（A0/C0/P0/P0-S0），输出映射回技术储备原型本真实位置
 // 由 extraction.js / matrix.js 完成。失败/缺省值保持原模板的空列表约定。
 // ===========================================================================
 

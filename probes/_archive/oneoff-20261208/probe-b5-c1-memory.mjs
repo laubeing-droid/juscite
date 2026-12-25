@@ -70,7 +70,7 @@ if (!existsSync(MCP_ENTRY)) {
   const allow = await imp('server/tool-allowlist.js');
   const guiTools = await imp('server/gui-tools.js');
   const MEMORY_4 = [...guiTools.MEMORY_TOOL_NAMES];
-  check('A1', 'C1 工具名单口径：MEMORY_TOOL_NAMES 恰 4 名且与原版 memory-tool-provider 逐字一致',
+  check('A1', 'C1 工具名单口径：MEMORY_TOOL_NAMES 恰 4 名且与技术储备原型 memory-tool-provider 逐字一致',
     MEMORY_4.length === 4
       && JSON.stringify(MEMORY_4) === JSON.stringify(['memory_search', 'memory_create', 'memory_update', 'memory_delete']),
     JSON.stringify(MEMORY_4));
@@ -83,7 +83,7 @@ if (!existsSync(MCP_ENTRY)) {
       && allow.LEGAL_TOOL_NAMES.length === 11,
     `legal=${allow.LEGAL_TOOL_NAMES.length}`);
 
-  // policy 字段接 B2 审批门（原版 defineTool 表：search/create=auto，
+  // policy 字段接 B2 审批门（技术储备原型 defineTool 表：search/create=auto，
   // update/delete=on-request）
   check('A3', 'policy 面接 B2 审批门：search/create=auto（on-request/suggest 不挂门=whitelist-fallback，untrusted 挂门）；update/delete=on-request（全 asking 挂门=approval-gate）；auto 档全放行',
     allow.toolPolicyFace('memory_search', 'on-request') === 'whitelist-fallback'
@@ -168,7 +168,7 @@ try {
   // capabilities.memory 真面（decision-#9 unavailable 档退役）
   const info = await get('/v1/runtime/info');
   const cap = info.json?.capabilities?.memory;
-  check('B1', 'capabilities.memory={status:available,enabled:true,available:true,scopes:[user,workspace,project],maxInjectedRecords:8}（原版 capabilities.js:300-303 形状）',
+  check('B1', 'capabilities.memory={status:available,enabled:true,available:true,scopes:[user,workspace,project],maxInjectedRecords:8}（技术储备原型 capabilities.js:300-303 形状）',
     info.status === 200 && cap?.status === 'available' && cap?.enabled === true && cap?.available === true
       && JSON.stringify(cap?.scopes) === JSON.stringify(['user', 'workspace', 'project'])
       && cap?.maxInjectedRecords === 8,
@@ -306,7 +306,7 @@ try {
   const badScope = await get('/v1/memory?scope=galaxy');
   const badLimit = await get('/v1/memory?limit=-5');
   const badOffset = await get('/v1/memory?offset=abc');
-  check('B12', '错误语义（原版口径）：坏枚举→400 invalid memory list filter；坏分页→400 invalid memory list pagination',
+  check('B12', '错误语义（技术储备原型口径）：坏枚举→400 invalid memory list filter；坏分页→400 invalid memory list pagination',
     badScope.status === 400 && /invalid memory list filter/.test(String(badScope.json?.message ?? ''))
       && badLimit.status === 400 && badOffset.status === 400,
     `scope=${badScope.status} limit=${badLimit.status} offset=${badOffset.status}`);
@@ -408,7 +408,7 @@ try {
   );
   const turns = new TurnManager(store, bus, delegate, 'auto');
 
-  // 会话 A：写入记忆（原版 DoD 第一步）
+  // 会话 A：写入记忆（技术储备原型 DoD 第一步）
   store.createThread({ id: 'thread_A', title: 'case A', status: 'idle', mode: 'agent', workspace: WORKSPACE });
   const turnA = turns.startTurn('thread_A', { prompt: '无关问候开场白' });
   await sleep(300);
@@ -621,7 +621,7 @@ try {
     pushToolPart('memory_create');
     const tLow = await rpc('tools/call', { name: 'memory_create', arguments: { content: '工具面低置信自动捕获标记词己', scope: 'workspace', capture_source: 'automatic', confidence: 0.4, category: 'profile' } });
     const lowP = parseTool(tLow);
-    check('E5', 'memory_create policy 拒绝面（原版 execute catch 语义）：secret → isError {code:secret_rejected}；automatic 低置信 → isError {code:confirmation_required,confirmationRequired:true}（模型可据此改走 confirmed）',
+    check('E5', 'memory_create policy 拒绝面（技术储备原型 execute catch 语义）：secret → isError {code:secret_rejected}；automatic 低置信 → isError {code:confirmation_required,confirmationRequired:true}（模型可据此改走 confirmed）',
       secretP.isError === true && secretP.parsed?.code === 'secret_rejected' && secretP.parsed?.confirmationRequired === false
         && lowP.isError === true && lowP.parsed?.code === 'confirmation_required' && lowP.parsed?.confirmationRequired === true,
       `secret=${JSON.stringify(secretP.parsed)} low=${JSON.stringify(lowP.parsed)}`);
@@ -661,12 +661,12 @@ try {
   const diag = await get('/v1/memory/diagnostics');
   const info = await get('/v1/runtime/info');
   const cap = info.json?.capabilities?.memory;
-  check('F1', '关面（JUSCITE_MEMORY=off）：list/create/patch/delete → 503 capability_unavailable "memory store is unavailable"（原版 store-undefined 分支）',
+  check('F1', '关面（JUSCITE_MEMORY=off）：list/create/patch/delete → 503 capability_unavailable "memory store is unavailable"（技术储备原型 store-undefined 分支）',
     list.status === 503 && list.json?.code === 'capability_unavailable'
       && create.status === 503 && patch.status === 503 && del.status === 503
       && /memory store is unavailable/.test(String(list.json?.message ?? '')),
     `list=${list.status} create=${create.status} patch=${patch.status} del=${del.status}`);
-  check('F2', '关面：diagnostics 全零形状 200（原版口径 enabled:false/rootDir:""）+ capabilities.memory={status:disabled,enabled:false,available:false}',
+  check('F2', '关面：diagnostics 全零形状 200（技术储备原型口径 enabled:false/rootDir:""）+ capabilities.memory={status:disabled,enabled:false,available:false}',
     diag.status === 200 && diag.json?.enabled === false && diag.json?.rootDir === ''
       && diag.json?.activeCount === 0 && diag.json?.tombstoneCount === 0 && Array.isArray(diag.json?.lastInjectedIds)
       && cap?.status === 'disabled' && cap?.enabled === false && cap?.available === false,

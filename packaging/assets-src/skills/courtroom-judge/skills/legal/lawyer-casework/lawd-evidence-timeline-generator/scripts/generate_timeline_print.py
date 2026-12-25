@@ -241,7 +241,7 @@ def build_mindmap_html(timeline: list, case_name: str) -> tuple:
 
 
 # ══════════════════════════════════════════════
-#  MODE: timeline — 纵向 A4 时间轴（原版保留）
+#  MODE: timeline — 纵向 A4 时间轴（技术储备原型保留）
 # ══════════════════════════════════════════════
 
 def build_event_html(event: dict) -> str:
@@ -402,7 +402,7 @@ def generate_html(case_name: str, data, output_path: str,
     generated_date = date.today().strftime("%Y年%m月%d日")
 
     if mode == "timeline":
-        # ── 纵向时间轴模式（原版）──
+        # ── 纵向时间轴模式（技术储备原型）──
         template = load_timeline_template(template_path)
         timeline_html, total_events = build_timeline_html(timeline)
 

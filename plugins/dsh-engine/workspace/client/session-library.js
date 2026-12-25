@@ -166,7 +166,7 @@ function AgentChanges({caseId,threadId,request,onNavigateApplication}){
     rows.map((r,i)=>h('div',{key:r.id||i,style:card},
       [r.turn_id,r.call_id,r.path||'未跟踪路径',r.status,r.kind==='conflict'?'写入冲突':r.settlement].join(' · '),
       r.id&&button('前后对照',()=>load(r.id),busy),
-      r.documentId&&button('原版本 '+r.base,()=>revision({...r,revision:r.base}),busy),
+      r.documentId&&button('技术储备原型本 '+r.base,()=>revision({...r,revision:r.base}),busy),
       r.documentId&&button('文书版本 '+r.revision,()=>revision(r),busy),
       detail&&detail.id===r.id&&h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},
         ['修改前',detail.before.text??detail.before.state,'修改后',detail.after.text??detail.after.state,detail.diff].join('\n')))))

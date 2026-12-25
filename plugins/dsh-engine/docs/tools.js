@@ -25,7 +25,7 @@
  *     `legal-document-formatting`（runtime SkillCatalog 同发现口径，进程内
  *     缓存一次；原实现同款 process 内缓存）。
  *   - bundled Office Python（resources/office-runtime/python）优先；打包态
- *     无 bundled runtime = 具名 reinstall 错误（终用户运行时装配禁用，原版
+ *     无 bundled runtime = 具名 reinstall 错误（终用户运行时装配禁用，技术储备原型
  *     同款）；开发态环境变量链 JUSCITE_OFFICE_PYTHON/JUSCITE_SKILL_PYTHON/
  *     JUSCITE_PYTHON/JUSCITE_OCR_PYTHON/python3/python/py -3。
  *
@@ -456,7 +456,7 @@ const CAUSE_TEMPLATES = [
         '约定的物业费标准',
         '约定的物业服务期限',
         '约定的物业费支付方式',
-        '约定的逾期支付物业费违约金标准',
+        '约定的逾期支付物业费违约基准参照',
         '被告欠付物业费数额及计算方式',
         '被告应付违约金数额及计算方式',
         '催缴情况',
@@ -472,7 +472,7 @@ const CAUSE_TEMPLATES = [
         '对物业费标准有无异议',
         '对物业服务期限有无异议',
         '对物业费支付方式有无异议',
-        '对逾期支付物业费违约金标准有无异议',
+        '对逾期支付物业费违约基准参照有无异议',
         '对欠付物业费数额及计算方式有无异议',
         '对应付违约金数额及计算方式有无异议',
         '对催缴情况有无异议',
@@ -602,7 +602,7 @@ function resolveEmbeddedLegalDocumentTemplate(input) {
   }
 }
 
-/** Tool wrapper：非法 documentType = isError（原版 {matched:false, reason} + isError true）；
+/** Tool wrapper：非法 documentType = isError（技术储备原型 {matched:false, reason} + isError true）；
  * 代表方未明确时附具名事实边界（A0726，不改变既有匹配行为）。 */
 function resolveLegalDocumentTemplateTool(args) {
   const documentType = normalizeLegalTemplateDocumentType(args?.documentType)
@@ -1054,7 +1054,7 @@ function bundledOfficePython(skillRoot) {
 }
 
 /** 打包态（app.asar / app.asar.unpacked 邻接 resources/）缺 bundled runtime =
- * 具名 reinstall 错误（终用户运行时装配禁用，原版同款）。 */
+ * 具名 reinstall 错误（终用户运行时装配禁用，技术储备原型同款）。 */
 function isPackagedSkillRoot(skillRoot) {
   const resourcesRoot = join(skillRoot, '..', '..')
   return existsSync(join(resourcesRoot, 'app.asar')) || existsSync(join(resourcesRoot, 'app.asar.unpacked'))
@@ -1491,7 +1491,7 @@ function parseWorkerJson(stdout) {
   return undefined
 }
 
-/** 原版 deterministicPdfPayloadError。 */
+/** 技术储备原型 deterministicPdfPayloadError。 */
 function deterministicPdfPayloadError(payload) {
   if (payload.status !== 'ok') return undefined
   const verification = payload.verification && typeof payload.verification === 'object' && !Array.isArray(payload.verification)
@@ -1506,7 +1506,7 @@ function deterministicPdfPayloadError(payload) {
   return undefined
 }
 
-/** 原版 hasStructuralOfficeFallbackEvidence 逐行移植（runtime server/
+/** 技术储备原型 hasStructuralOfficeFallbackEvidence 逐行移植（runtime server/
  * office-fallback.ts:41 同判定闭集）。 */
 function hasStructuralOfficeFallbackEvidence(detail) {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return false
@@ -1852,7 +1852,7 @@ export async function documentSkillExecute(args, exec, pdfTools) {
     }
   }
   // 旧版 worker 兼容清理。Fallback 授权本身是 runtime 内存面；模型造的文件
-  // 解不了锁（原版同款）。
+  // 解不了锁（技术储备原型同款）。
   const fallbackTicket = typeof payload.fallback_ticket === 'string' ? payload.fallback_ticket : ''
   if (fallbackTicket) {
     try {

@@ -9,14 +9,14 @@
  * 约束（实测：声明 [document_skill_execute, resolve_legal_document_template]
  * 后 data_compliance/load_skill 照旧放行）。
  *
- * 原版语义（对齐基准）：agent-loop.js:1959 allowedToolNamesWithGuiStateTools
+ * 技术储备原型语义（对齐基准）：agent-loop.js:1959 allowedToolNamesWithGuiStateTools
  * （合并 GUI 常备件）→ toolContext.allowedToolNames → capability-registry.js
  * :105-107 `return !allowed || allowed.includes(toolName)` 硬过滤模型可见面。
  *
  * 修复：OpenCodeDelegate.restrictedTools(skillResolution?.allowedToolNames)
  * —— 声明窄面与静态具名白名单取交集（静态面=安全上限，声明面=能力收窄；
- * 技能声明 bash 也放不出 bash）；原版恒加常备件照抄（todo_list/todo_write +
- * resolve_legal_document_template）；原版条件件（activeGoal/planTurn/web_search
+ * 技能声明 bash 也放不出 bash）；技术储备原型恒加常备件照抄（todo_list/todo_write +
+ * resolve_legal_document_template）；技术储备原型条件件（activeGoal/planTurn/web_search
  * 等）不搬——本侧无激活信号源，不发明新语义。内核 id 带前缀或裸名均可命中
  * （own-server 前缀 strip）。无声明/空数组 = 零窄化（仓内 346 份 skill.json
  * allowedTools 全空 → 既有 turn 形状逐字节不变）。
@@ -123,7 +123,7 @@ try {
       check('TF2-2', '声明窄面硬过滤：名单外 legal/gui 工具全拒（compress_context/create_goal/create_plan）',
         t.compress_context === false
           && t['juscite-gui_create_goal'] === false && t['juscite-gui_create_plan'] === false, JSON.stringify(t));
-      check('TF2-3', '常备件恒加（原版 allowedToolNamesWithGuiStateTools 无条件 rung）：todo_list/todo_write 在窄面轮仍放行',
+      check('TF2-3', '常备件恒加（技术储备原型 allowedToolNamesWithGuiStateTools 无条件 rung）：todo_list/todo_write 在窄面轮仍放行',
         t['juscite-gui_todo_write'] === true && t['juscite-gui_todo_list'] === true, JSON.stringify(t));
       check('TF2-4', '危险内置不受声明影响：bash/edit/webfetch 恒拒',
         t.bash === false && t.edit === false && t.webfetch === false, JSON.stringify(t));
