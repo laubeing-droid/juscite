@@ -1,5 +1,5 @@
 {
-  "note": "Juscite 历史清洗词表（审计与清洗共用）。桶：闭源无许可竞品 / 问题许可竞品（非商用、AGPL、GPL）/ 业主点名四仓 / 旧出身ID / 本机路径。不含 OpenClaw 与 DSH（业主 2026-12-24 裁定不洗）。正则需同时兼容 JavaScript 与 Python 3，flags 只用 i。needles＝预筛字面量（小写；中文按 UTF-8 比对），任一命中才跑正则——清洗驱动用它提速，改正则时必须同步改 needles。skipBinary＝三字母短词在二进制里会随机撞上，二进制文件跳过该规则。",
+  "note": "Juscite 历史清洗词表（审计与清洗共用）。桶：闭源无许可竞品 / 问题许可竞品（非商用、AGPL、GPL）/ 业主点名四仓 / 旧出身ID / 本机路径 / 旧叙述词。不含 OpenClaw 与 DSH（业主 2026-12-24 裁定不洗）。正则需同时兼容 JavaScript 与 Python 3，flags 只用 i。needles＝预筛字面量（小写；中文按 UTF-8 比对），任一命中才跑正则——清洗驱动用它提速，改正则时必须同步改 needles。skipBinary＝三字母短词在二进制里会随机撞上，二进制文件跳过该规则。",
   "rules": [
     {
       "id": "legalwork",
@@ -373,6 +373,88 @@
         "users\\being",
         "users/being"
       ]
+    },
+    {
+      "id": "yuanban",
+      "bucket": "旧叙述词",
+      "re": "原版",
+      "flags": "i",
+      "to": "技术储备原型",
+      "needles": [
+        "原版"
+      ]
+    },
+    {
+      "id": "shangyouyuanjian",
+      "bucket": "旧叙述词",
+      "re": "上游原件",
+      "flags": "i",
+      "to": "技术储备",
+      "needles": [
+        "上游原件"
+      ]
+    },
+    {
+      "id": "huanpi",
+      "bucket": "旧叙述词",
+      "re": "换皮",
+      "flags": "i",
+      "to": "适配改造",
+      "needles": [
+        "换皮"
+      ]
+    },
+    {
+      "id": "zhiduquzheng",
+      "bucket": "旧叙述词",
+      "re": "只读取证",
+      "flags": "i",
+      "to": "只读审读",
+      "needles": [
+        "只读取证"
+      ]
+    },
+    {
+      "id": "jinbiaozhun",
+      "bucket": "旧叙述词",
+      "re": "金标准",
+      "flags": "i",
+      "to": "基准参照",
+      "needles": [
+        "金标准"
+      ]
+    },
+    {
+      "id": "zuyuanpaolu",
+      "bucket": "旧叙述词",
+      "re": "组员跑路",
+      "flags": "i",
+      "to": "成员交接",
+      "needles": [
+        "组员跑路"
+      ]
+    },
+    {
+      "id": "nixiang-fenxi",
+      "bucket": "旧叙述词",
+      "re": "逆向分析",
+      "flags": "i",
+      "to": "拆解分析",
+      "needles": [
+        "逆向分析"
+      ],
+      "note": "整体形态先行：清洗驱动按数组顺序替换，先整体替换逆向分析再跑窄词 nixiang，避免产出「拆解分析分析」（与 tools/narrative-cleanup.mjs 同口径）"
+    },
+    {
+      "id": "nixiang",
+      "bucket": "旧叙述词",
+      "re": "逆向(?=[工分]|\\n?$)",
+      "flags": "i",
+      "to": "拆解分析",
+      "needles": [
+        "逆向"
+      ],
+      "note": "只拦旧叙述形态（后接工/分，或居文末含换行结尾）；\\n?$ 是为对齐 JS 与 Python 的 $ 语义分叉（JS 的 $ 不吃文末换行）；逆向行驶、只能逆向、行中行尾等正当用法放行；勿加 /m。替换口径见 tools/narrative-cleanup.mjs"
     }
   ]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// publish-guard.mjs —— 出域防线：内部文档、本机配置、密钥、旧竞品名、本机路径不得进入将要推送的历史。
+// publish-guard.mjs —— 出域防线：内部文档、本机配置、密钥、旧竞品名、旧叙述词、本机路径不得进入将要推送的历史。
 // 检查范围（五选一）：
 //   --staged             提交前：暂存区里新增/修改的文件
 //   --push               推送前：读 stdin 的「本地分支 本地提交 远端分支 远端提交」，检查将推上去而任何远端都还没有的提交
@@ -38,7 +38,7 @@ const listed = (listName, path) => (rules[listName] || []).some((e) => (e.path ?
 // path → Map(词 id → 登记的处数)
 const legacy = () => new Map((rules.legacyResidue || []).map((r) => [r.path, new Map(Object.entries(r.words))]));
 
-const warnings = new Set(); // 叙述提醒：只报不拦；清零后把 narrative 并入词表转为拦截
+const warnings = new Set(); // 叙述新词监控：只报不拦；旧叙述六词已并入 scrub-words.json 词表，三层一律拦截（2026-12-26）
 
 function checkContent(path, buf, out, allow) {
   const binary = buf.subarray(0, 8192).includes(0);
@@ -179,7 +179,22 @@ function snapshotResidue(rev) {
 function selftest() {
   const dir = mkdtempSync(join(tmpdir(), 'publish-guard-selftest-'));
   REPO = dir; // 自测期间所有 git 调用都指向临时仓
-  const sh = (cmd, input) => spawnSync('sh', ['-c', cmd], { cwd: dir, input: input || '', encoding: 'utf8' });
+  // 验收进程的 PATH 可能不带 Git Bash（git 本体在、钩子链也照常工作）：先探 PATH 里的 sh，
+  // 不在就从 git --exec-path 相邻的 usr/bin 兜底找（覆盖 <git>/usr/bin 与 <git>/mingw64|ucrt64/usr/bin 两种布局）；
+  // 都没有就明确报错，而不是留下 (null+null).slice 的 cryptic TypeError。
+  const shExe = (() => {
+    if (!spawnSync('sh', ['-c', 'exit 0'], { encoding: 'utf8' }).error) return 'sh';
+    const exe = process.platform === 'win32' ? 'sh.exe' : 'sh';
+    const probe = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+    const base = probe.status === 0 ? probe.stdout.toString().trim() : '';
+    const cands = base
+      ? [join(base, '..', '..', 'usr', 'bin', exe), join(base, '..', '..', '..', 'usr', 'bin', exe)]
+      : [];
+    for (const cand of cands) if (!spawnSync(cand, ['-c', 'exit 0'], { encoding: 'utf8' }).error) return cand;
+    throw new Error('selftest 依赖 sh 解释器：PATH 与 ' + (base || 'git --exec-path') + ' 相邻 usr/bin 都没有可用的 sh');
+  })();
+  // sh 只剩一个职责：替自测执行 pre-push 钩子脚本（git 操作一律走上面的 git 助手、删文件走 rmSync，不依赖 PATH 里有 sh/rm/seq）
+  const sh = (script, args, input) => spawnSync(shExe, [script, ...args], { cwd: dir, input: input || '', encoding: 'utf8' });
   const tail = (r) => (r.stdout + r.stderr).slice(0, 300);
   let failed = 0, n = 0;
   const expect = (name, ok, detail) => { n++; console.log((ok ? 'PASS ' : 'FAIL ') + String(n).padStart(2, '0') + ' ' + name + (ok ? '' : '\n      ' + String(detail).replace(/\n/g, '\n      '))); if (!ok) failed++; };
@@ -192,9 +207,9 @@ function selftest() {
     git(['config', 'user.email', rules.emails[0]]);
     git(['config', 'core.hooksPath', 'tools/hooks']);
     const put = (rel, text) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), text); };
-    const commit = (msg, extraEnv = {}) => { sh('git add -A -f'); return spawnSync('git', ['commit', '-q', '-m', msg], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...extraEnv } }); };
-    const push = () => sh('printf "refs/heads/main %s refs/heads/main %s\\n" "$(git rev-parse HEAD)" "$(printf "0%.0s" $(seq 1 40))" | sh tools/hooks/pre-push origin url');
-    const drop = (rels) => { sh('git reset -q'); sh('rm -rf ' + rels.join(' ')); };
+    const commit = (msg, extraEnv = {}) => { git(['add', '-A', '-f']); return spawnSync('git', ['commit', '-q', '-m', msg], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...extraEnv } }); };
+    const push = () => sh('tools/hooks/pre-push', ['origin', 'url'], 'refs/heads/main ' + git(['rev-parse', 'HEAD']).toString().trim() + ' refs/heads/main ' + '0'.repeat(40) + '\n');
+    const drop = (rels) => { git(['reset', '-q']); for (const rel of rels) rmSync(join(dir, rel), { recursive: true, force: true }); };
     const rejected = (name, rel, text, want) => { put(rel, text); const c = commit('chore: ' + rel); expect(name, c.status !== 0 && want.test(c.stdout + c.stderr), tail(c)); drop([rel]); };
 
     put('README.md', '# clean\n');
@@ -241,17 +256,38 @@ function selftest() {
     r = commit('chore: scanner only');
     expect('扫描词表文件自身可提交', r.status === 0, tail(r));
 
+    // 内容层：旧叙述词（2026-12-26 起从 narrative 只报并入词表，三层一律拦截；考古与新词只报不拦）
+    rejected('旧叙述词字面命中被拒', 'narr.md', 'guideline ' + k('金', '标准') + ' inside\n', /旧叙述词：jinbiaozhun/);
+    rejected(k('逆', '向') + '工程形态被拒', 'nx.md', '进行' + k('逆', '向') + '工程验证\n', /旧叙述词：nixiang/);
+    rejected(k('逆', '向') + '分析形态被拒', 'nx.md', '进行' + k('逆', '向') + '分析验证\n', /旧叙述词：nixiang/);
+    rejected('句尾逆向形态被拒', 'nx.md', '历史' + k('逆', '向'), /旧叙述词：nixiang/);
+    rejected('句尾逆向换行结尾被拒', 'nx.md', '历史' + k('逆', '向') + '\n', /旧叙述词：nixiang/);
+    put('nx-ok.md', '不得' + k('逆', '向') + '行驶，只能' + k('逆', '向') + '竞标；考古记录保留；技术储备原型、适配改造、只读审读、成员交接、基准参照均为新词\n');
+    r = commit('chore: narrative-safe wording');
+    expect('考古、新词、逆向正当用法不拦', r.status === 0, tail(r));
+    drop(['nx-ok.md']);
+    // 规则描述文档的既定口径：闸规则四文件自身的旧词字面量走 exemptContent 豁免放行
+    put('tools/narrative-cleanup.mjs', 'const MAP = [[' + k('金', '标准') + ',\'基准参照\'],[\'' + k('逆', '向') + '分析\',\'拆解分析\']];\n');
+    r = commit('chore: rule-source literals');
+    expect('词表工具自身的旧词字面量按豁免放行', r.status === 0, tail(r));
+
     // 推送层
     put('a.md', 'ok\n');
     r = commit('chore: foreign author', { GIT_AUTHOR_EMAIL: 'someone@gmail.com' });
     const p1 = push();
     expect('异邮箱的提交能落下，但推不出去', r.status === 0 && p1.status !== 0 && /someone@gmail\.com/.test(p1.stdout + p1.stderr), tail(p1));
-    sh('git reset -q --hard HEAD~1');
+    git(['reset', '-q', '--hard', 'HEAD~1']);
 
     put('b.md', 'ok\n');
     r = commit('chore: message with local path D:/Codex/x');
     const p2 = push();
     expect('提交说明含本机路径推不出去', r.status === 0 && p2.status !== 0 && /提交说明/.test(p2.stdout + p2.stderr), tail(p2));
+
+    put('c.md', 'ok\n');
+    r = commit('chore: refs the ' + k('金', '标准') + ' doc');
+    const p4 = push();
+    expect('提交说明含旧叙述词推不出去', r.status === 0 && p4.status !== 0 && /提交说明/.test(p4.stdout + p4.stderr), tail(p4));
+    git(['reset', '-q', '--hard', 'HEAD~1']);
 
     // 既有欠账：登记了几处就只许几处
     const rulesFile = join(dir, 'tools', 'publish-rules.json');
@@ -266,6 +302,17 @@ function selftest() {
     drop(['old/x.md']);
     setLegacy([]);
 
+    // 旧叙述词同走 legacyResidue 冻结通道：登记处数只减不增
+    setLegacy([{ path: 'old/n.md', words: { jinbiaozhun: 1 } }]);
+    put('old/n.md', 'the ' + k('金', '标准') + ' of tests\n');
+    r = commit('chore: registered narrative residue');
+    expect('旧叙述词既有欠账按登记处数放行', r.status === 0, tail(r));
+    put('old/n.md', 'the ' + k('金', '标准') + ' of tests and the ' + k('金', '标准') + '\n');
+    r = commit('chore: narrative residue grows');
+    expect('旧叙述词欠账多一处即拦（只减不增）', r.status !== 0 && /只减不增/.test(r.stdout + r.stderr), tail(r));
+    drop(['old/n.md']);
+    setLegacy([]);
+
     put('vendor/a/node_modules/p/q.js', 'made with LawX\n');
     r = commit('chore: vendored');
     expect('第三方包目录下任意深度的文件放行', r.status === 0, tail(r));
@@ -275,12 +322,12 @@ function selftest() {
     git(['config', 'core.hooksPath', '']);
     put('hist/gone.md', 'made with LawX at some point\n');
     commit('chore: historical dirty file');
-    sh('git rm -q hist/gone.md');
+    git(['rm', '-q', 'hist/gone.md']);
     commit('chore: drop the dirty file');
     git(['config', 'core.hooksPath', 'tools/hooks']);
     const p3 = push();
     expect('历史里删掉的脏文件在推送前仍被拦（--push 扫全历史 blob）', p3.status !== 0 && /hist\/gone\.md/.test(p3.stdout + p3.stderr), tail(p3));
-    sh('git reset -q --hard HEAD~2');
+    git(['reset', '-q', '--hard', 'HEAD~2']);
   } finally {
     REPO = process.env.PUBLISH_GUARD_REPO || process.cwd();
     rmSync(dir, { recursive: true, force: true });
@@ -303,7 +350,7 @@ if (out.length) {
   process.exit(1);
 }
 if (warnings.size) {
-  console.error(`publish-guard: 叙述提醒 ${warnings.size} 处（只报不拦；清零后转为拦截）`);
+  console.error(`publish-guard: 叙述新词监控 ${warnings.size} 处（只报不拦）`);
   for (const w of [...warnings].sort().slice(0, 12)) console.error('  ' + w);
 }
 console.log('publish-guard: 通过');

@@ -7,10 +7,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dry = process.argv.includes('--dry-run');
 const repo = process.cwd();
-const tracked = execFileSync('git', ['-C', repo, 'ls-files'], { maxBuffer: 1 << 28 }).toString('utf8').split('\n').filter(Boolean);
+// 非 ASCII 路径必须关掉 quotepath 并用 -z：否则 git 返回 C 转义引号路径，readFileSync 找不到文件，
+// 2026-12-26 前曾因此静默漏掉 725 个中文路径受管文件（禁词升级拦截前必须清干净）。
+const tracked = execFileSync('git', ['-C', repo, '-c', 'core.quotepath=false', 'ls-files', '-z'], { maxBuffer: 1 << 28 }).toString('utf8').split('\0').filter(Boolean);
 
-// 排除二进制/锁文件/内部文档/构建产物
-const skip = /(\.lock$|\.png$|\.jpg$|\.woff|\.ttf|\.node$|\.exe$|\.dll$|\.whl$|\.onnx$|\.pdf$|^docs\/internal\/|^docs\/absorption\/|^docs\/archaeology\/|^docs\/archive-0\.2\.0\/|^docs\/audit\/|^docs\/bug-hunt\/|node_modules|pnpm-lock|\.svg$)/;
+// 排除二进制/锁文件/内部文档/构建产物；四份闸规则文件自身是尺子不是灰尘（与 publish-rules.json exemptContent 同口径）
+const skip = /(\.lock$|\.png$|\.jpg$|\.woff|\.ttf|\.node$|\.exe$|\.dll$|\.whl$|\.onnx$|\.pdf$|^docs\/internal\/|^docs\/absorption\/|^docs\/archaeology\/|^docs\/archive-0\.2\.0\/|^docs\/audit\/|^docs\/bug-hunt\/|node_modules|pnpm-lock|\.svg$|^tools\/(narrative-cleanup\.mjs|publish-guard\.mjs|publish-rules\.json|scrub-words\.json)$)/;
 
 const replacements = [
   // 原版→技术储备（安全：名词→名词，语境兼容）
@@ -21,8 +23,10 @@ const replacements = [
   [/换皮/g, '适配改造'],
   // 只读取证→只读审读
   [/只读取证/g, '只读审读'],
-  // 逆向→拆解分析（逆向工程→拆解分析工程）
-  [/逆向(?=[工分]|$)/g, '拆解分析'],
+  // 逆向分析→拆解分析（先整体替换，避免逐词替换产出「拆解分析分析」）
+  [/逆向分析/g, '拆解分析'],
+  // 逆向→拆解分析（逆向工程→拆解分析工程）；\n?$ 对齐 JS/Python 的 $ 语义分叉（JS 的 $ 不吃文末换行）
+  [/逆向(?=[工分]|\n?$)/g, '拆解分析'],
   // 金标准→基准参照
   [/金标准/g, '基准参照'],
   // 组员跑路→成员交接
@@ -32,8 +36,7 @@ const replacements = [
 const changed = [];
 for (const f of tracked) {
   if (skip.test(f)) continue;
-  let text;
-  try { text = readFileSync(f, 'utf8'); } catch { continue; }
+  let text = readFileSync(f, 'utf8'); // 读不到就抛：静默跳过曾把 quotepath 漏掉的残留藏了一整轮
   let orig = text;
   for (const [rx, to] of replacements) text = text.replace(rx, to);
   if (text !== orig) {

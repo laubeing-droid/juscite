@@ -307,6 +307,14 @@
         "doc-haus": 2
       },
       "why": "探针源码里的旧名，另案清理"
+    },
+    {
+      "path": "packaging/assets-src/skills/8203/类案纠纷案例库加强版/08-案例库裁判规则部/侵害商业秘密纠纷/SKILL.md",
+      "words": {
+        "nixiang": 1,
+        "nixiang-fenxi": 1
+      },
+      "why": "HEAD 旧 blob 的「逆向＋分析」一处（工作区已改写拆解分析）：拦截化提交落地前冻结 --tree HEAD 门；落地即现 0 处，按只减不增口径删行"
     }
   ],
   "narrative": [
