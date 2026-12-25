@@ -464,6 +464,7 @@ function main(): void {
     //（stub 分支无 summarizer；本分支经 PiDelegate opts.compaction 接入）。
     const piToolCatalog = createPiToolCatalog({
       sandboxMode: config.sandboxMode,
+      dataDir: config.dataDir,
       store,
       bus,
       approvalPolicy: config.approvalPolicy ?? 'auto',

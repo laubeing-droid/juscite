@@ -9,7 +9,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "node scripts/apply-pi-sdk-patches.mjs --package-root . && tsc -p tsconfig.json",
+    "build": "node scripts/apply-pi-sdk-patches.mjs --package-root . && tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('src/tools/sandbox_executor.py','dist/tools/sandbox_executor.py')\"",
     "start": "node dist/cli/serve-entry.js",
     "typecheck": "node scripts/apply-pi-sdk-patches.mjs --package-root . && tsc -p tsconfig.json --noEmit"
   },

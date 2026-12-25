@@ -285,7 +285,17 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     // ADR 0001：workspace-write 放行（cwd 锁工作区）；external-sandbox 在原生执行体缺位时具名拒绝
     const wsWrite=await run({argv:node('console.log("ws-write ok")')},{workspace,sandboxMode:'workspace-write'})
     assert.equal(wsWrite.exitCode,0,'workspace-write 应可执行（ADR 0001 联动矩阵）')
-    await assert.rejects(run({argv:node('')},{workspace,sandboxMode:'external-sandbox'}),/local_sandbox_executor_missing/)
+    // ADR 0001/契约：external-sandbox＝经 Python 执行体（AppContainer 默认拒绝写入、白名单放行）。
+    // 白名单内（工作区）写文件成功；白名单外（rig.root 根目录，未授权）OS 级拒绝且不落盘。
+    {
+      const denyPath=join(workspace,'..','os-deny-probe.txt')
+      const okExec=await run({argv:[process.execPath,'-e',`require('node:fs').writeFileSync(process.argv[1],'ok')`,join(workspace,'os-allow.txt')]},{workspace,sandboxMode:'external-sandbox'})
+      assert.equal(okExec.exitCode,0,'external-sandbox 白名单内写入应成功：'+JSON.stringify(okExec).slice(0,200))
+      assert.ok(existsSync(join(workspace,'os-allow.txt')),'白名单内文件已落盘')
+      const deny=await run({argv:[process.execPath,'-e',`require('node:fs').writeFileSync(process.argv[1],'x')`,denyPath]},{workspace,sandboxMode:'external-sandbox'})
+      assert.notEqual(deny.exitCode,0,'external-sandbox 白名单外写入应被 OS 拒绝：'+JSON.stringify(deny).slice(0,200))
+      assert.ok(!existsSync(denyPath),'白名单外文件未落盘')
+    }
     assert.equal(await killTree({}),false)
     if(process.platform==='win32'){
       const cp=(await import('node:child_process')).default,{syncBuiltinESMExports:sync}=await import('node:module')

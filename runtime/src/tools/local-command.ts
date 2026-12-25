@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { resolveUnderRoot } from '../server/path-guard.js';
 
 export const describe = '仅在用户明确批准后在本线程工作区执行本机开发命令。argv[0] 是程序，后续各项是独立参数，不经过命令解释器。只约束工作目录，不是文件或网络沙箱，程序可读写其他目录。禁止提交秘密。';
@@ -37,8 +39,19 @@ function cleanEnv() {
   return env;
 }
 
-export async function killTree(child: ChildProcess): Promise<boolean> {
-  if (!child.pid) return false;
+/** external-sandbox（ADR 0001）：经随包 Python 执行体（AppContainer 默认拒绝、白名单放行）
+ *  运行已解析的程序；子进程 stdio 经执行体透传；取消/超时＝杀执行体进程树。 */
+function spawnViaExecutor(o: {python: string; executor: string; workspace: string; dataDir?: string;
+  cwd: string; argv: string[]}, opts: {signal?: AbortSignal}): ChildProcess {
+  const roots = JSON.stringify({writable: [o.workspace, o.dataDir, tmpdir()].filter(Boolean)});
+  const rootsFile = join(tmpdir(), `juscite-sandbox-roots-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(rootsFile, roots);
+  opts.signal?.addEventListener('abort', () => { try { rmSync(rootsFile, {force: true}); } catch { /* tmp 垃圾可忍 */ } }, {once: true});
+  return spawn(o.python, [o.executor, '--roots', rootsFile, '--cwd', o.cwd, '--', ...o.argv],
+    {cwd: o.cwd, windowsHide: true, shell: false, detached: false, stdio: ['ignore', 'pipe', 'pipe']});
+}
+
+export async function killTree(child: ChildProcess): Promise<boolean> {  if (!child.pid) return false;
   if (!windows) {
     try { process.kill(-child.pid, 'SIGKILL'); return true; }
     catch { return false; }
@@ -53,13 +66,15 @@ export async function killTree(child: ChildProcess): Promise<boolean> {
   });
 }
 
-export async function run(args: Record<string, unknown>, ctx: {workspace?: string; signal?: AbortSignal; sandboxMode?: string}): Promise<Record<string, unknown>> {
+export async function run(args: Record<string, unknown>, ctx: {workspace?: string; dataDir?: string; signal?: AbortSignal; sandboxMode?: string}): Promise<Record<string, unknown>> {
   const {argv, cwd = '.', timeoutMs = 60000} = args;
   const {workspace, signal} = ctx;
-  // ADR 0001：external-sandbox 需要 OS 级执行体（transport-core 原生件受信安装），缺位即
-  // fail-closed；其余未登记档位拒绝；workspace-write＝cwd 锁工作区＋逐条审批（默认档）。
-  if(ctx.sandboxMode==='external-sandbox') throw Error('local_sandbox_executor_missing');
-  if(ctx.sandboxMode!=='danger-full-access'&&ctx.sandboxMode!=='workspace-write') throw Error('local_sandbox_unavailable');
+  // ADR 0001：external-sandbox 走 OS 级执行体（随包 Python，契约见
+  // docs/adr/0001-sandbox-executor-contract.md），缺执行体即 fail-closed；
+  // 其余未登记档位拒绝；workspace-write＝cwd 锁工作区＋逐条审批（默认档）。
+  const external = ctx.sandboxMode === 'external-sandbox';
+  if (external && !existsSync(join(dirname(fileURLToPath(import.meta.url)), 'sandbox_executor.py'))) throw Error('local_sandbox_executor_missing');
+  if (!external && ctx.sandboxMode !== 'danger-full-access' && ctx.sandboxMode !== 'workspace-write') throw Error('local_sandbox_unavailable');
   if (!workspace || !isAbsolute(workspace) || /^[\\/]{2}/.test(workspace)) throw Error('local_workspace_required');
   if (typeof cwd !== 'string' || isAbsolute(cwd) || cwd.includes(':')) throw Error('local_cwd_denied');
   const root = realpathSync(workspace);
@@ -81,8 +96,11 @@ export async function run(args: Record<string, unknown>, ctx: {workspace?: strin
   signal?.throwIfAborted();
   const started = Date.now();
   const stdout = makeTailSink(), stderr = makeTailSink();
-  const child = spawn(program, argv.slice(1), {cwd: directory, env, windowsHide: true, shell: false, detached: !windows,
-    stdio: ['ignore', 'pipe', 'pipe']});
+  const externalExecutor = join(dirname(fileURLToPath(import.meta.url)), 'sandbox_executor.py');
+  const child = (external
+    ? spawnViaExecutor({python: process.env.JUSCITE_OFFICE_PYTHON || 'py', executor: externalExecutor, workspace: root, dataDir: ctx.dataDir, cwd: directory, argv}, {signal})
+    : spawn(program, argv.slice(1), {cwd: directory, env, windowsHide: true, shell: false, detached: !windows,
+      stdio: ['ignore', 'pipe', 'pipe']})) as ChildProcessWithoutNullStreams;
   child.stdout.on('data', stdout.push);
   child.stderr.on('data', stderr.push);
   let reason: 'timeout' | 'cancelled' | undefined;

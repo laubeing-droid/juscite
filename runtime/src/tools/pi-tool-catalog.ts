@@ -118,6 +118,8 @@ export interface PiTurnToolContext {
 
 export interface PiToolCatalogDeps {
   sandboxMode?: string;
+  /** external-sandbox（ADR 0001）可写白名单之一：运行时数据根。 */
+  dataDir?: string;
   store: Store;
   bus: EventBus;
   approvalPolicy: string;
@@ -276,6 +278,7 @@ export class PiToolCatalog {
         if (signal?.aborted || turn.signal.aborted) return cancelledResult(def.name, toolCallId);
         const ctx = {
           sandboxMode:this.deps.sandboxMode,
+          dataDir:this.deps.dataDir,
           signal: signal ? AbortSignal.any([signal,turn.signal]) : turn.signal,
           threadId: turn.threadId,
           turnId: turn.turnId,
