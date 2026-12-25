@@ -282,6 +282,10 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     symlinkSync(outside,join(workspace,'jump'),'junction')
     for(const cwd of ['..','jump'])await assert.rejects(run({argv:node(''),cwd},ctx),/local_cwd_denied/)
     await assert.rejects(run({argv:node('')},{workspace}),/sandbox_unavailable/)
+    // ADR 0001：workspace-write 放行（cwd 锁工作区）；external-sandbox 在原生执行体缺位时具名拒绝
+    const wsWrite=await run({argv:node('console.log("ws-write ok")')},{workspace,sandboxMode:'workspace-write'})
+    assert.equal(wsWrite.exitCode,0,'workspace-write 应可执行（ADR 0001 联动矩阵）')
+    await assert.rejects(run({argv:node('')},{workspace,sandboxMode:'external-sandbox'}),/local_sandbox_native_missing/)
     assert.equal(await killTree({}),false)
     if(process.platform==='win32'){
       const cp=(await import('node:child_process')).default,{syncBuiltinESMExports:sync}=await import('node:module')
@@ -493,7 +497,14 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     for(const script of ['../scripts/make.py','scripts/../../viz-chronicle-master/scripts/build_brief.py','scripts/build.js'])
       assert.throws(()=>resolveScript(selected,script),/denied/)
     sandboxMode='workspace-write'
-    assert.equal((await post({})).status,403)
+    {
+      // ADR 0001：workspace-write 下受管 viz 任务放行（写入限 runner 受管工作目录）
+      const id=await begin(selected,'make.py',['@example:bar-filings.json','-o','图表'])
+      const result=await finish(id)
+      assert.equal(result.status,'done','workspace-write 下 viz 任务应完整跑通（ADR 0001 联动矩阵）')
+      assert.equal(result.exitCode,0)
+      assert.ok(result.files.includes('图表.svg'))
+    }
     sandboxMode='danger-full-access'
     const doc=new JSZip()
     const word='http://schemas.openxmlformats.org/wordprocessingml/2006/main'

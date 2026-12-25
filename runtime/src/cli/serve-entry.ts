@@ -97,7 +97,7 @@ function parseCli() {
       port: { type: 'string', default: String(process.env.JUSCITE_PORT ?? DEFAULT_PORT) },
       'data-dir': { type: 'string', default: process.env.JUSCITE_DATA_DIR ?? join(homedir(), '.juscite', 'juscite') },
       'approval-policy': { type: 'string', default: process.env.JUSCITE_APPROVAL_POLICY ?? 'auto' },
-      'sandbox-mode': { type: 'string', default: process.env.JUSCITE_SANDBOX_MODE ?? 'danger-full-access' },
+      'sandbox-mode': { type: 'string', default: process.env.JUSCITE_SANDBOX_MODE ?? 'workspace-write' }, // ADR 0001：默认收紧；OS 级隔离走 external-sandbox
       'token-economy-mode': { type: 'string', default: process.env.JUSCITE_TOKEN_ECONOMY_MODE ?? 'false' },
       model: { type: 'string' },
       'base-url': { type: 'string' },

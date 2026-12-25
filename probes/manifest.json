@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 235,
+  "total": 239,
   "counts": {
     "门禁": 7,
     "复现": 1,
-    "守卫": 206,
+    "守卫": 210,
     "一次性": 2,
     "视觉": 9
   },
@@ -536,6 +536,17 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-136-native-ipc.mjs",
+      "name": "probe-136-native-ipc.mjs",
+      "title": "Real IPC registry + SettingsStore, synthetic credentials and isolated files.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
     },
     {
       "file": "probe-137-gateway-ui.mjs",
@@ -1300,6 +1311,17 @@
       "file": "probe-98-side-session.mjs",
       "name": "probe-98-side-session.mjs",
       "title": "#98 票面验收：侧边会话（zcode 式并排第二会话，",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-a1-model-face.mjs",
+      "name": "probe-a1-model-face.mjs",
+      "title": "A1 模型目录族守卫（2026-11-17，业主 ISSUES-04/05/06）。",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -2386,6 +2408,17 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-mcp-sdk-lazy-loading.mjs",
+      "name": "probe-mcp-sdk-lazy-loading.mjs",
+      "title": "Real SDK transports; synthetic homes/accounts and127.0.0.1 only.",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
       "file": "probe-privacy-compliance-pi.mjs",
       "name": "probe-privacy-compliance-pi.mjs",
       "title": "Current P worker request capture + actual Python public helper -> production bootstrap -> Pi SDK -> synthetic SSE; no credentials.",
@@ -2471,6 +2504,17 @@
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": "node probes/probe-s2-pi-delegate.mjs [--runtime-dist runtime/dist]",
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-s3-serialized-tools.mjs",
+      "name": "probe-s3-serialized-tools.mjs",
+      "title": "#165 S3（串案、审批和停止）具名验收探针。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {

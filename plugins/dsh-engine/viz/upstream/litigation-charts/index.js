@@ -53,7 +53,10 @@ export function registerVizRunner(ctx,{route,defineTool,chartDir}){
     return {workspace,key:JSON.stringify([threadId,thread.caseId,workspace,actor.principalId]),caseId:thread.caseId,read}
   }
   async function start(input,binding,signal,stage){
-    if((await binding.read('/v1/runtime/info')).sandboxMode!=='danger-full-access')fail('viz_sandbox_unavailable',403)
+    // ADR 0001：workspace-write 与 danger-full-access 放行（写入限本 runner 受管工作目录）；
+    // read-only／external-sandbox 拒绝（external-sandbox 的 OS 级执行面未接入受管 runner）。
+    const sandbox=(await binding.read('/v1/runtime/info')).sandboxMode
+    if(sandbox!=='danger-full-access'&&sandbox!=='workspace-write')fail('viz_sandbox_unavailable',403)
     signal?.throwIfAborted()
     if(closed)fail('viz_closed',503)
     const runId=input.runId??randomUUID()
