@@ -285,7 +285,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     // ADR 0001：workspace-write 放行（cwd 锁工作区）；external-sandbox 在原生执行体缺位时具名拒绝
     const wsWrite=await run({argv:node('console.log("ws-write ok")')},{workspace,sandboxMode:'workspace-write'})
     assert.equal(wsWrite.exitCode,0,'workspace-write 应可执行（ADR 0001 联动矩阵）')
-    await assert.rejects(run({argv:node('')},{workspace,sandboxMode:'external-sandbox'}),/local_sandbox_native_missing/)
+    await assert.rejects(run({argv:node('')},{workspace,sandboxMode:'external-sandbox'}),/local_sandbox_executor_missing/)
     assert.equal(await killTree({}),false)
     if(process.platform==='win32'){
       const cp=(await import('node:child_process')).default,{syncBuiltinESMExports:sync}=await import('node:module')

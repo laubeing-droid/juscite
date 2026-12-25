@@ -58,7 +58,7 @@ export async function run(args: Record<string, unknown>, ctx: {workspace?: strin
   const {workspace, signal} = ctx;
   // ADR 0001：external-sandbox 需要 OS 级执行体（transport-core 原生件受信安装），缺位即
   // fail-closed；其余未登记档位拒绝；workspace-write＝cwd 锁工作区＋逐条审批（默认档）。
-  if(ctx.sandboxMode==='external-sandbox') throw Error('local_sandbox_native_missing');
+  if(ctx.sandboxMode==='external-sandbox') throw Error('local_sandbox_executor_missing');
   if(ctx.sandboxMode!=='danger-full-access'&&ctx.sandboxMode!=='workspace-write') throw Error('local_sandbox_unavailable');
   if (!workspace || !isAbsolute(workspace) || /^[\\/]{2}/.test(workspace)) throw Error('local_workspace_required');
   if (typeof cwd !== 'string' || isAbsolute(cwd) || cwd.includes(':')) throw Error('local_cwd_denied');

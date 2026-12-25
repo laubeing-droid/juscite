@@ -17,7 +17,7 @@
 | external-sandbox | OS 级 AppContainer 执行；执行体缺位时具名拒绝 local_sandbox_native_missing | 拒绝 viz_sandbox_unavailable（受管 runner 无 OS 隔离面） | AppContainer+DACL（transport-core） |
 
 3. **可写白名单（workspace-write 的语义边界）**：进程 cwd 锁工作区；命令产物登记面逐条把关；运行时数据根与系统临时目录属于自用写，不计入限制。OS 级写入隔离由 external-sandbox 档承担（下条）。
-4. **external-sandbox 契约**：执行体＝transport-core 原生件（`juscite-sandbox.exe` / `juscite-process-control.exe`），受信安装于 `%ProgramFiles%\Juscite Sandbox`，协议 version 7 / protocol 1，stdio JSON，**零端口**；运行时在执行体缺位时 fail-closed（`local_sandbox_native_missing`）。原生件编译与受信安装为 #189 余项（需 Rust 工具链与管理员安装，本机暂缺）。
+4. **external-sandbox 契约（2026-12-25 修订：语言收束 TS/Python，不做 Rust 构建）**：执行体用**随包 Python 运行时实现**（office-runtime Python，ctypes 调 AppContainer/受限令牌/DACL），设计参考＝transport-core 的 .rs 原件与 #182 证据表（AppContainer+DACL、BaseContainer 回退、受限令牌、可写根白名单）；执行体与 runtime 之间 stdio JSON，**零端口**；执行体缺位时运行时 fail-closed（`local_sandbox_native_missing`）。Python 执行体实现为 #189 余项。
 
 ## 后果
 
