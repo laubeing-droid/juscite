@@ -1387,6 +1387,11 @@ section('P01-W61', '语音输入族（录音→转写→受控插入＋本地 Pi
       log.push('预期2 受控插入/晚回 pending 静态断言：通过');
     }
 
+    // ===== 模型出库（ADR：不随包）：按 SOURCE.json 拉取并校验（幂等，已有即跳过） =====
+    {
+      const fetch=spawnSync(process.execPath,[join(repo,'tools','fetch-voice-model.mjs'),'--quiet'],{cwd:repo,windowsHide:true,timeout:600_000,encoding:'utf8'});
+      assert.equal(fetch.status,0,'语音模型拉取失败：'+(fetch.stderr||fetch.stdout).slice(-300));
+    }
     // ===== voice/environment：如实报告；TTS 显式默认本地 Piper =====
     {
       const environment = await voice('environment');

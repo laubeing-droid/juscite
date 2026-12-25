@@ -56,3 +56,6 @@ shell-source/public/dsh/docs/
 # 探针/构建再生的 Python 缓存件不入库（office-runtime 发行 Python 的 pyc 已跟踪，不受影响）
 __pycache__/
 *.pyc
+
+# 语音模型出库（ADR：安装/测试时经 tools/fetch-voice-model.mjs 按 SOURCE.json 拉取）
+plugins/dsh-engine/workspace/voice/models/*.onnx
