@@ -1234,6 +1234,7 @@ section('P01-W61', '语音输入族（录音→转写→受控插入＋本地 Pi
   const { DatabaseSync } = await import('node:sqlite');
   const { existsSync, readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
   const { join, resolve, dirname } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
   const { crc32 } = await import('node:zlib');
   const { createHash } = await import('node:crypto');
