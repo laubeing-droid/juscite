@@ -1,6 +1,8 @@
 ---
 name: plugin-creator
 description: 创建、修改并验证可安装的 Juscite DSH 插件源码（Host half 四件套：package.json、cordis.patch.yml、index.js apply、根 plugins.json 登记）。也响应 $plugin-creator。普通任务执行、使用现有插件、其他产品的插件开发不属于此技能。方法底本为 ResearchCore plugin-creator（AGPL-3.0，原件在 ../upstream/persona-presets/…/plugin-creator/）；references/ 为原方法专题参照（Lexora 协议语义），本机协议以本文件与现 docs/skills 包源码为准，两者冲突时以本文件为准。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 创建 Juscite DSH 插件

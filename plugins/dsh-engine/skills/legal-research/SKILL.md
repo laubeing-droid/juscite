@@ -1,6 +1,8 @@
 ---
 name: legal-research
 description: 中国大陆法律检索。用户需要查找或核对法条、案例，检索明确法律问题的答案，结合具体案情开展实务研究，或制作法律检索报告时使用。整取自 ResearchCore legal-research（MIT），本机版为渠道映射与交付纪律适配；原方法与模板原件在 upstream/persona-presets/。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 法律检索（本机版）
