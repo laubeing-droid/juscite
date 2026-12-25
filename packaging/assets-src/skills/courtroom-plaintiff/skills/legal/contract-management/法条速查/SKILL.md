@@ -11,6 +11,8 @@ description_en: >
   recommendations. Trigger when the user asks to "look up a law", "is this legal", "relevant legal
   provisions", "legal basis", "judicial interpretation", "what does Article X of the Civil Code
   say", "Labor Law provisions", "legal question", or "is this lawful".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 <!-- 优化：1.扩展智能关联检索规则（新增4个法律领域的自动关联）；2.增加高频企业法律问题速查索引（12类常见问题直达法条）；3.补充法条时效性校验逻辑（区分现行有效/已修订/已废止）；4.增加"实务要点"的裁判大数据视角说明；5.增加多法条竞合时的适用优先级判定框架；6.优化触发词 -->

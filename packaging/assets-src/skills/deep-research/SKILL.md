@@ -9,6 +9,8 @@ trigger_commands:
   - 全面调研
   - 研究报告
   - deep research
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # Deep Research — 深度调研 Skill

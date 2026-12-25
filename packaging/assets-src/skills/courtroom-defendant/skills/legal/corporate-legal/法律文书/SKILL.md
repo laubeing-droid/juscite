@@ -15,6 +15,8 @@ description_en: >
   demand letter", "complaint", "defense statement", "legal opinion", "agency brief", "arbitration
   application", "enforcement application", "collection letter", "termination notice", "breach
   notice", "legal letter", "write a contract", "draft an agreement".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /法律文书 -- 法律文书自动适配与生成

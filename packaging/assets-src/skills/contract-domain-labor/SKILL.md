@@ -2,6 +2,8 @@
 id: contract-domain-labor
 name: 劳动用工审阅
 description: Juscite 预装技能：劳动合同域专项——合同期限、岗位报酬、社保与离职竞业的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 劳动用工审阅

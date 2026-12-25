@@ -2,6 +2,8 @@
 id: meeting-minutes
 name: 会议纪要
 description: 会议记录：法律会议/案件讨论会的结构化记录与待办追踪
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 会议记录

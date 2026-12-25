@@ -2,6 +2,8 @@
 id: evidence-catalog
 name: 证据目录
 description: 证据目录生成：对案件证据材料进行系统化整理、分类、编号，生成标准化证据目录
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 证据目录生成

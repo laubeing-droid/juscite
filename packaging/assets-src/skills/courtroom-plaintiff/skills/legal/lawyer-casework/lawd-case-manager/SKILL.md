@@ -5,6 +5,8 @@ displayName: 案件管家
 description_en: "Full case-lifecycle management skill with six submodes: intake (basic info collection, conflict-of-interest gate, ledger entry, case dossier), follow-up (append events to the case history and refresh stage, risk, and next step), deadlines (extract service date and document type from court papers, script-computed expiry dates, four-tier to-do view), panorama (single-case brief, portfolio dashboard, anomaly patrol), closure (capture closure date and outcome, compare with intake forecast), and archiving (dossier inventory, completeness check, missing-item flags). Triggered when users mention case management, intake, follow-up, ledgers, closure, archiving, or any deadline such as appeal period, evidence deadline, defense period, retrial application, or enforcement application periods. Delivers ledger records, case profile and case-history files, deadline calculation sheets with full reasoning and forfeiture warnings, portfolio dashboards, and dossier inventories."
 argument-hint: 案件名称与基本信息
 description: "案件全生命周期管理技能，六个子模式：建档（采集基础信息+利益冲突门禁+写台账+生成案件档案）、跟进（向办案历程追加事件并刷新阶段风险下一步）、期限（从法院文书提取送达日与文书类型后由脚本计算届满日，起算日不计入、末日遇节假日顺延，按过期/今日/7天内/30天内四档呈现待办）、全景（单案简报+组合看板+异常巡检）、结案（捕获结案日与结果并与建档预判对比）、归档（案卷目录清单+完整性核对+缺失项标注）。TRIGGER when: 用户说案件管家、建档、收案、新案子、案件登记、案件跟进、案件全景、台账、结案、归档，或问期限、上诉期、举证期限、答辩期、管辖异议期限、申请再审期限、申请执行期限、保全冻结届满、临期、待办、提醒、我手上有哪些案子、这个案子到哪一步了。NOT for: 起草任何文书（起诉状/答辩状/代理词/上诉状/执行申请走对应文书技能）、做法律分析与攻防策略（走起诉状分析与攻防策略、案情法律分析报告）、检索法条与类案（走法规检索、类案检索）、核验法条引用（走法条案例一键验真）、替律师决定是否上诉或是否申请执行、自动向法院申报或代提交任何材料。输出：台账记录 + cases/{案件简称}/案件画像.md 与 办案历程.md + 期限计算单（含完整推算过程与失权警示）+ 组合看板 + 案卷目录清单，正式交付物落 outputs/。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 案件管家

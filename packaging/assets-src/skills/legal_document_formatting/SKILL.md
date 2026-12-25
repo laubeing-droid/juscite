@@ -1,6 +1,8 @@
 ---
 name: legal-document-formatting
 description: Juscite 的 Word/DOCX、PDF 与 Excel/XLSX 确定性执行技能。PPT/PPTX 统一由 open-kimi-ppt Skill 负责；本技能不得新建演示文稿。Office MCP 仅在受信任执行器确认本地方法遇到结构性能力边界后最后兜底。Word 中文正文默认宋体、小四 12pt。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # Juscite 文档格式 Skill

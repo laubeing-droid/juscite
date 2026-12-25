@@ -5,6 +5,8 @@ displayName: 律师庭前准备
 description_en: "Lawyer pre-trial preparation skill blending the dual perspectives of a senior civil-commercial litigation lawyer and a senior judge, with two modes. Mode A orchestrates evidence analysis, dispute-focus analysis, courtroom questioning strategy, and mock adjudication into one deduplicated Pre-trial Preparation Report; Mode B delivers a standalone Courtroom Questioning Strategy Report with dual-perspective questioning design, judge-question anticipation, response preparation, and a prohibited-question list. Triggered by phrases like 'trial preparation', 'prepare for the hearing', or 'pre-trial checklist' (Mode A) and 'courtroom questioning', 'questioning outline', or 'cross-examination' (Mode B); outputs a Word (.docx) report."
 argument-hint: 起诉状、答辩状与证据材料
 description: "律师庭前准备技能，融合资深民商事诉讼律师与资深员额法官双重视角，含两个模式：模式A 完整庭前准备报告（编排证据分析、争议焦点分析、庭审发问策略、模拟裁判四项工作，集中检索一次后统一整合去重，输出一份《庭前准备报告》）；模式B 庭审发问策略（双视角发问设计、法官发问预判、应答准备、禁止发问清单，输出独立《庭审发问策略报告》）。当用户提及“庭审准备”“庭前准备”“开庭准备”“准备开庭”“马上开庭”“全面准备”“庭前分析”“庭审材料准备”“诉讼准备”“庭前清单”“庭前 Checklist”“一站式庭前”时走模式A；当用户提及“庭审发问”“发问策略”“发问提纲”“发问设计”“交叉询问”“询问策略”“怎么问对方”“庭审怎么问”“发问准备”“问话设计”“庭审问答”“质询”“应答准备”时走模式B。模式A 内部已自动产出发问章节，用户单独只要发问时走模式B，避免重复劳动。NOT for：案件结案后的办案小结（应使用 律师办案小结）、仅需合同审查（应使用 律师合同预审）、仅需类案检索（应使用 律师类案检索与报告）、仅需争议焦点分析而不做庭前准备（应使用 起诉状分析与攻防策略 模式B）、仅需证据专项分析或质证意见（应使用 综合证据策略）、仅需模拟裁判预判（应使用 律师模拟裁判报告）。输出：Word 格式（.docx）庭前准备报告或庭审发问策略报告。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 律师庭前准备

@@ -11,6 +11,8 @@ description_en: >
   NDA", "check this NDA", "can I sign this NDA", "screen this confidentiality agreement", "NDA
   review", "confidentiality clause review", "look at this NDA before signing", "counterparty sent an
   NDA", or "is this NDA safe to sign".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /NDA快筛 -- 保密协议快速分诊

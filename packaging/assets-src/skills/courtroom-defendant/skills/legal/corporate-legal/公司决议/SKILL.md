@@ -17,6 +17,8 @@ description_en: >
   representative", "dividend resolution", "external guarantee resolution", "outbound investment
   resolution", "company liquidation resolution", "profit distribution", "company deregistration",
   "partner resolution".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /公司决议 -- 股东会/董事会决议及章程修正案生成

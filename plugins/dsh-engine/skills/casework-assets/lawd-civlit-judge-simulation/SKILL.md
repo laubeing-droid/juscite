@@ -5,6 +5,8 @@ displayName: 律师模拟裁判报告
 description_en: "Mock adjudication report and pre-trial prediction assistant from a senior judge's perspective. From the dual perspectives of a senior civil-commercial trial judge and a senior litigation lawyer, it simulates the court's adjudication reasoning and predicts the judgment outcome. Triggered when users mention mock adjudication, outcome prediction, the judge's perspective, win probability, or case direction; delivers a Word-format mock adjudication report covering fact-finding simulation, issue framing, claim-support assessment, simulated judgment document, case weaknesses with reinforcement advice, and outcome prediction."
 argument-hint: 诉讼文书与核心证据材料
 description: "模拟裁判报告——资深法官视角庭前预判助手。基于20年资深民商事审判法官与资深诉讼律师的双重视角，模拟法庭裁判思路，预判裁判结果，帮助律师在庭前精准把握案件走向。TRIGGER when: (1) 用户提及模拟裁判、裁判预判、法官视角、裁判分析、胜诉概率、胜算分析、预判结果、能不能赢、胜诉几率、法官怎么判、案件走向、赢面多大、有没有把握、胜诉可能性、判决预测等关键词，(2) 用户需要从法官角度评估案件走向，(3) 用户需要预判裁判结果和胜诉概率，(4) 用户需要识别案件弱点并获取补强建议。输出：Word格式模拟裁判报告。"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 模拟裁判报告

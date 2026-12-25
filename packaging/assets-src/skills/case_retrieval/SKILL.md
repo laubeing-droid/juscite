@@ -3,6 +3,8 @@ id: case-retrieval
 
 name: 案例检索
 description: 案例检索：查找与当前法律问题相关的类似案例、相关判决与裁判规则，支撑法律论点与司法实践趋势分析。TRIGGER when 要类案线索/裁判立场对比。NOT for: 需要正式类案检索报告或按案号取全文的三模式交付（已启用 lawd 技能时→lawd-case-retrieval），文书起草（→对应文书技能）。输出：案例线索+出处链接，检索摘要只作线索。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 

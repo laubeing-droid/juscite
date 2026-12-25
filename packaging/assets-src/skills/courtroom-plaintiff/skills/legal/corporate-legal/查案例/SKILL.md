@@ -15,6 +15,8 @@ description_en: >
   "litigation strategy", "can we win this", "lawsuit", "arbitration case", "risk of losing", "labor
   arbitration", "litigation risk assessment", "case analysis", "how would the court rule", "damages
   standard".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /查案例 -- 类案匹配与裁判观点分析

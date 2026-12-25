@@ -3,6 +3,8 @@ id: ocr-extraction
 name: OCR提取
 description: OCR 文字提取：对扫描件、图片、无文字层的 PDF 进行 OCR，提取可编辑文本
 version: 0.1.0
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # OCR 文字提取

@@ -4,6 +4,8 @@ id: legal-risk-assessment
 name: 法律风险评估
 description: |
   从许可资质、监管法规遵循及历史处罚记录四个维度评估企业面临的监管处罚风险。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 

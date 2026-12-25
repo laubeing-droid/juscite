@@ -2,6 +2,8 @@
 id: contract-domain-service
 name: 服务交易审阅
 description: Juscite 预装技能：服务类合同域专项——服务范围、验收标准、服务费用与成果权属的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 服务交易审阅

@@ -9,6 +9,8 @@ version: "1.0.0"
 categories: ["法律", "文档生成", "律师服务"]
 tags: ["律师报价", "法律服务", "报价方案", "收费模式", "委托代理"]
 icon: "📋"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 法律服务方案生成器

@@ -15,6 +15,8 @@ description_en: >
   signing", "signing workflow", "e-sign", "start e-sign", "company seal", "arrange signatures",
   "signing configuration", "electronic seal", "bulk signing", "signing status", "follow up on
   signing", "signing reminder".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /电子签发起 -- 合同电子签署流程

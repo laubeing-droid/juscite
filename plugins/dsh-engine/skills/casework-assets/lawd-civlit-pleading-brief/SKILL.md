@@ -5,6 +5,8 @@ displayName: 代理词生成
 description_en: "Civil and commercial litigation and arbitration brief drafting skill: integrates facts, evidence, legal opinions, and issue-based attack-defense into a submittable brief presented in trial logic, supporting first-instance plaintiff/defendant, second-instance appellant/appellee, and arbitration applicant/respondent roles. Triggered when users mention keywords such as brief, agency opinion, or court debate, need a submittable brief drafted from case files, or want a brief outline before expansion. Output: Word formal brief plus Markdown outline version."
 argument-hint: "案卷材料与我方诉讼立场"
 description: '民商事诉讼与仲裁代理词起草专家。综合事实、证据、法律意见与争点攻防，按庭审逻辑系统呈现己方主张。支持一审原告/被告、二审（上诉人/被上诉人）、仲裁（申请人/被申请人）。TRIGGER when: (1) 用户提及"代理词""代理意见""庭审发言""法庭辩论""辩论意见""开庭陈述""出庭意见""仲裁代理意见""二审代理词""上诉代理词"等，(2) 用户需要基于案卷材料起草可提交的代理词，(3) 用户需要代理词提纲后再扩写正文。input/ 含 PDF/扫描件时须先或并行完成材料文字化（读 input/_text/；材料解析为独立技能，未安装时请用户先提供可读文本）。输出：Word 正式代理词 + Markdown 提纲版。NOT for: 仅 PDF 转文本（材料解析技能）、律师函（律师函撰写）、对内法律分析建议书（案情法律分析报告）、纯争议焦点分析报告（起诉状分析与攻防策略 模式B）、纯庭前准备整合报告（律师庭前准备）、起诉状/答辩状/上诉状首次起草（可辅助润色但非本技能主场景）。'
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 代理词生成（民商事诉讼与仲裁）

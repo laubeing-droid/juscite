@@ -2,6 +2,8 @@
 id: contract-domain-general
 name: 通用交易审阅
 description: Juscite 预装技能：合同类型不明或跨域交易时的通用审阅入口——类型判定、核心条款清单、通用法源锚与域风险骨架
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 通用交易审阅

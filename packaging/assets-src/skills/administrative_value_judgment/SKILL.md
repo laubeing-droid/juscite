@@ -3,6 +3,8 @@ id: administrative-value-judgment
 
 name: 行政价值判断
 description: 辅助中国大陆行政机关法律工作人员，根据一段行政案情，按行政法基本原则进行价值判断、利益衡量，并形成倾向性裁量结论。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 

@@ -5,6 +5,8 @@ displayName: 诉讼风险与清偿评估
 description_en: "Dual-mode assessment for lawyers' filing and preservation decisions: Mode A evaluates the counterparty's litigation risk landscape, winning probability, and enforcement risk rating; Mode B assesses the defendant's debt-repayment capacity, identifies enforceable assets, and estimates recovery rates with a preservation-target list. Use when a user asks about litigation risk, winning odds, enforcement risk, solvency, or asset preservation before filing suit. Delivers a nine-chapter litigation risk or debt recovery assessment report."
 argument-hint: 对方企业名称与案情背景
 description: "诉讼风险与清偿评估（双模式：诉讼风险评估 / 债务清偿能力评估）。Use when 律师立案前评估对手方诉讼风险全景、企业司法状态、胜诉概率研判、执行风险评级、应诉策略制定，或诉前评估被告偿债能力、识别可执行资产、制定财产保全策略、测算追偿清偿率。TRIGGER when 用户提及诉讼风险/应诉策略/胜诉概率/执行风险/立案评估/对手方分析/司法状态/涉诉分析/诉前评估（→ 模式A 诉讼风险评估）；用户提及偿债能力/债务清偿/财产保全/保全标的/追偿/清偿率/可执行资产/强制执行/诉前保全/追偿评级（→ 模式B 债务清偿能力评估）；用户想了解对方企业司法状态与涉诉历史；用户准备起诉某企业需要评估可行性或对方还款能力。TRIGGER keywords: 诉讼风险、对手方分析、立案评估、应诉策略、执行风险、胜诉概率、司法状态、涉诉分析、诉前评估、债务清偿、偿债能力、财产保全、保全标的、可执行资产、追偿、清偿率、追偿评级、诉前保全、强制执行。NOT for: 综合企业尽调(→律师企业尽调报告)、签约前快速核验(→合同相对方主体核验)、合同条款审查(→律师合同预审)。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 诉讼风险与清偿评估

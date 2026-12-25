@@ -2,6 +2,8 @@
 id: contract-risk-deep
 name: 履约违约与履行深评
 description: Juscite 预装技能：合同履约/违约/履行障碍/违约争议的深度评估——三层风险结构、七类扫描卡、3×3 风险矩阵与置信度标注
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 履约违约与履行深评

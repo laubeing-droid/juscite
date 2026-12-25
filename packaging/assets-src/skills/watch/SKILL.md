@@ -7,6 +7,8 @@ trigger_commands:
   - 分析视频
   - video analysis
   - watch video
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # Watch — 视频分析 Skill

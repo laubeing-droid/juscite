@@ -5,6 +5,8 @@ displayName: 起诉状分析与攻防策略
 description_en: "Complaint analysis and attack-defense strategy with two modes: Mode A dissects the plaintiff's claims item by item from the defendant's perspective, scores claim risks, spots evidence weaknesses, and produces a defense action checklist; Mode B identifies core disputes, decomposes legal elements, and simulates courtroom attack and defense. Use when a user receives a complaint and asks for risk assessment, response strategy, or dispute-focus analysis. Delivers a complaint risk analysis report and/or a dispute-focus analysis report."
 argument-hint: 起诉状、答辩状及证据材料
 description: "起诉状分析与攻防策略技能，含两个模式：模式A 从被告及应诉方视角逐项拆解原告诉讼请求、评估各项诉请风险、识别原告证据薄弱点与抗辩空间并生成防御行动清单；模式B 从起诉状、答辩状、证据材料和当事人主张中识别核心争议、拆解法律要件、归纳双方分歧并进行攻防推演，交付完整版或简易版争议焦点分析报告。当用户收到起诉状并要求分析、评估风险、判断怎么应诉、研究原告胜算或制定初步防御方案（即使只说“帮我看看这份起诉状”）时走模式A；当用户要求梳理争议焦点、法律争点、核心争议、诉讼请求要件、要件拆解、双方攻防或庭审争点时走模式B；两类需求同时提出时按模式A→模式B 连做。不用于代替用户起草起诉状、答辩状或上诉状（文书起草请用对应文书技能）；不适用于仅需合同条款修改的纯文书工作（律师合同预审）、案件结案后的办案小结（律师办案小结）、仅需查询企业信息（律师企业尽调报告）；仅需类案检索不需要争议焦点分析时使用类案检索（律师类案检索与报告）。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 起诉状分析与攻防策略

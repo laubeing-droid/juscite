@@ -11,6 +11,8 @@ description_en: >
   two contracts", "contract redline comparison", "see what clauses changed", "what is different
   between the two versions", "contract version comparison", "contract differences", or "clause
   changes".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 <!-- 优化：1.连接器精简为Notion；2.增加变更影响量化评分矩阵；3.细化联动分析的检测规则（7组高频联动）；4.增加对方修改动机分析框架；5.补充数字变更的绝对值+百分比双维度对比要求；6.优化触发词 -->

@@ -11,6 +11,8 @@ description_en: >
   a contract", "contract review", "help me review this contract", "can I sign this contract", "are
   there problems with this contract", "look at this contract", "contract risks", or "are there traps
   in this contract".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /审查合同 -- 合同风险审查

@@ -2,6 +2,8 @@
 id: legal-professional-philosophy
 name: 法律职业理念
 description: 律师职业理念：以终为始、共情之心、综合智慧、全程担当的执业哲学
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 律师职业理念

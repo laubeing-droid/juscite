@@ -1,6 +1,8 @@
 ---
 name: 技能创建
 description: Create or update AgentSkills. Use when designing, structuring, or packaging skills with scripts, references, and assets.
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # Skill Creator

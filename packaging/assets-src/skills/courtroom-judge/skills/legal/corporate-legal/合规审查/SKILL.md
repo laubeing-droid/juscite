@@ -18,6 +18,8 @@ description_en: >
   review", "data compliance", "product compliance check", "privacy policy review", "GDPR
   compliance", "cross-border compliance", "going overseas compliance", "overseas data protection",
   "CCPA compliance", "cross-border data transfer", "DPA review", "privacy impact assessment".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /合规审查 -- 综合合规审查

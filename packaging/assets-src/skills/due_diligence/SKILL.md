@@ -2,6 +2,8 @@
 id: due-diligence
 name: 尽职调查
 description: 尽职调查：对目标企业或项目进行法律尽职调查，识别法律风险和合规问题
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 法律尽职调查

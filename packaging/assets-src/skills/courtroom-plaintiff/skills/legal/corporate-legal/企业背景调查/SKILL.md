@@ -15,6 +15,8 @@ description_en: >
   "due diligence", "counterparty investigation", "company credit check", "what's their company
   situation", "vendor screening", "pre-investment check", "check before signing", "company
   qualifications", "supplier onboarding", "customer creditworthiness".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /企业背景调查 -- 企业信用与风险调查

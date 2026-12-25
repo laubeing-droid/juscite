@@ -14,6 +14,8 @@ description_en: >
   assessment", "legal risk", "risk analysis", "compliance risk", "transaction risk", "layoff risk",
   "investment risk", "M&A risk", "contract signing risk", "project risk assessment", "equity change
   risk", "risk matrix", "risk register".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /风险评估 -- 法律风险矩阵分析

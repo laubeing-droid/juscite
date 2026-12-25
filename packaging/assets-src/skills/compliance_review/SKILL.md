@@ -2,6 +2,8 @@
 id: compliance-review
 name: 合规审查
 description: 合规审查：对企业经营行为、合同条款、数据合规、劳动用工等事项进行法律合规分析
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 合规审查

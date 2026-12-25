@@ -5,6 +5,8 @@ displayName: 起诉状生成
 description_en: "Civil complaint drafting skill: from a senior civil and commercial litigator's perspective, drafts civil complaints meeting the element requirements of Article 122 of the Civil Procedure Law, routing by cause of action across six major categories (contract, tort, marriage and family, labor, company, and others), and outputs rigorously formatted Word documents. Triggered when users mention keywords such as complaint, filing, or lawsuit, describe dispute facts with intent to sue, or need to move cases with failed arbitration or mediation into litigation."
 argument-hint: "案件事实与诉讼请求"
 description: 民事起诉状起草技能。以资深民商事诉讼律师视角，按案由分流起草符合《民事诉讼法》第122条要素要求的民事起诉状，输出格式严谨的Word文档。TRIGGER when (1) 用户提及起诉状/民事起诉状/起诉书/诉状/起草起诉状/立案材料/准备起诉等关键词，(2) 用户描述纠纷事实并表达诉讼意愿，(3) 用户需要将仲裁/调解失败的案件转入诉讼程序。支持合同/侵权/婚姻家庭/劳动/公司及其他六大类民商事案由。合同纠纷必须全面阅读合同条款（权利义务/违约责任/合同解除/争议解决），识别到有效仲裁条款时强制提示用户管辖风险，用户坚持起诉时才继续输出。文档生成强依赖 scripts/generate_complaint.py 脚本，由模型组装 JSON 后调用脚本输出 Word，避免格式漂移。
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 民事起诉状起草

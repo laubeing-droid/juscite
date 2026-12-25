@@ -5,6 +5,8 @@ displayName: 证据清单生成
 description_en: "Compiles case materials into a court-submittable, editable standard evidence list, extracting evidence names, page numbers, original-or-copy status, and proof objects with automatic page renumbering. Use when a user asks to generate an evidence list or catalogue, or to organize evidence into a table. Delivers a standard five-column evidence list as a Word (.docx) document."
 argument-hint: 案件证据材料或证据描述
 description: "证据清单生成技能，用于将用户提供的案件材料整理为可提交、可编辑的标准证据清单。当用户要求生成证据清单、证据目录、证据列表，或整理证据名称、页码、原件状态和证明对象时应触发，即使用户只说“帮我把这些证据整理成表”。核心交付物为证据清单 Word 文档。不用于判断证据真实性、合法性、关联性和证明力，不负责举证策略、证据补强或质证意见。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 证据清单生成技能

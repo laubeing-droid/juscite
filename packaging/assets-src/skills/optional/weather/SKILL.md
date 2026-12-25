@@ -4,6 +4,8 @@ description: "Get current weather and forecasts (no API key required)."
 description_zh: "查询天气预报，无需 API 密钥"
 description_en: "Weather forecasts, no API key needed"
 builtin: true
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # Weather

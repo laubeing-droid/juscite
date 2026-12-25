@@ -9,6 +9,8 @@ version: "1.1.0"
 categories: ["法律", "证据整理", "时间线", "可视化"]
 tags: ["证据时间线", "事件排序", "思维导图", "可视化", "案件梳理"]
 icon: "📅"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 证据时间线生成技能

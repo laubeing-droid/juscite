@@ -8,6 +8,8 @@ dependency:
     - python-docx==0.8.11
     - pandas==2.0.3
   system: []
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 类案检索工具

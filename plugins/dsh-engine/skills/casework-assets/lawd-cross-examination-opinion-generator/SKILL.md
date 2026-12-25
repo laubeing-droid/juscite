@@ -5,6 +5,8 @@ displayName: 质证意见生成
 description_en: "Cross-examination opinion generation skill: reviews each piece of evidence submitted by the opposing party from the four dimensions of authenticity, legality, relevance, and probative value, and delivers an item-by-item cross-examination opinion document (DOCX) usable at trial, optionally with preliminary evidence assessment and counter-evidence suggestions. Triggered when users ask to write cross-examination opinions, rebut opposing evidence, or examine evidence item by item. Not for mere evidence catalog generation or overall evidence organization without a specific cross-examination need."
 argument-hint: "对方证据材料要点"
 description: "对方证据质证意见专项生成技能，用于针对对方提交的证据逐份形成可用于庭审的质证意见。当用户要求写质证意见、生成质证意见书、逐项质证、反驳对方证据，或从真实性、合法性、关联性和证明力角度逐份审查对方证据时应触发。核心交付物为逐项质证意见书，并可附证据初步判断和反证建议。不用于仅生成证据目录，也不用于没有明确质证需求的案件整体证据梳理。"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 质证意见生成

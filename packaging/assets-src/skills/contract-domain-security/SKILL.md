@@ -2,6 +2,8 @@
 id: contract-domain-security
 name: 担保审阅
 description: Juscite 预装技能：担保合同域专项——担保范围、登记公示、担保实现与保证期间的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 担保审阅

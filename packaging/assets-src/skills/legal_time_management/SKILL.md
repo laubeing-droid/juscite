@@ -2,6 +2,8 @@
 id: legal-time-management
 name: 法律时间管理
 description: 律师时间管理：多案件并行时间规划、倒排工期与效率提升方法
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 律师时间管理

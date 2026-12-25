@@ -1,6 +1,8 @@
 ---
 name: site-publishing
 description: 从选定文章生成可离线预览的个人/律所静态网站产物并按用户显式确认导出发布包
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # site-publishing

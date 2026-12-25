@@ -5,6 +5,8 @@ displayName: 强制执行申请书
 description_en: "Compulsory enforcement application generator. From an effective legal instrument, property clues, and required attachments, it auto-calculates the enforcement amount (including double interest for delayed performance), classifies property clues, and generates a full document set of compulsory enforcement application, property preservation application, and calculation schedule. Triggered when users mention applying for compulsory enforcement, filing enforcement with the court, or calculating delayed-performance interest; supports six enforcement bases (judgments, rulings, mediation statements, arbitral awards, notarized debt documents, payment orders) and delivers a complete Word document set plus Markdown preview."
 argument-hint: 生效判决书与执行线索
 description: '强制执行申请书生成专家。根据生效法律文书+财产线索+必要附件，自动计算执行标的（含迟延履行利息），智能分类财产线索，生成强制执行申请书+财产保全申请书+计算明细表全套文书。支持六类执行依据：判决书、裁定书、调解书、仲裁裁决书、公证债权文书、支付令。TRIGGER when: (1) 用户提及"强制执行""执行申请""申请执行""执行立案""申请法院执行""强执"等，(2) 用户持有生效法律文书需要申请强制执行，(3) 用户需要计算迟延履行利息/加倍利息，(4) 用户需要整理财产线索申请执行。input/ 含 PDF/扫描件时须先或并行完成材料文字化（读 input/_text/；材料解析为独立技能，未安装时请用户先提供可读文本）。输出：Word 全套文书 + Markdown 预览版。NOT for: 追加/变更被执行人（后续单独技能）、执行异议/复议（后续单独技能）、起诉状/答辩状、代理词（代理词生成）、律师函（律师函撰写）、对内分析报告（案情法律分析报告）。'
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 强制执行申请书生成（全类型执行依据）

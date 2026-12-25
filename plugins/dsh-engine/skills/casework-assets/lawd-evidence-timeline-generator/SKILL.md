@@ -9,6 +9,8 @@ version: "1.1.0"
 categories: ["法律", "证据整理", "时间线", "可视化"]
 tags: ["证据时间线", "事件排序", "思维导图", "可视化", "案件梳理"]
 icon: "📅"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 证据时间线生成技能

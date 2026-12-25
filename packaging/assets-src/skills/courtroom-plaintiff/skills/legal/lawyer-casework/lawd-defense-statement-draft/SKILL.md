@@ -5,6 +5,8 @@ displayName: 答辩状一键起草
 description_en: "Civil defense statement drafting skill for defendants: responds to the plaintiff's claims item by item and produces a traditional narrative defense statement plus defense assistance hints across 12 common causes of action, with an optional element-based statement on request. Triggered when users ask to write or generate a defense statement or how to respond to a received complaint; accepts natural language case descriptions, uploaded complaints, or structured outputs from upstream skills."
 argument-hint: "起诉状要点与被告答辩立场"
 description: 当律师需要为被告起草民事答辩状时使用。支持买卖合同、民间借贷、劳动争议、离婚、交通事故、物业服务、金融借款、信用卡、融资租赁、保证保险、证券虚假陈述、教育培训合同共12种案由。默认输出传统叙事式答辩状 + 答辩辅助提示；律师要求时可附加输出法院要素式答辩状。输入可以是自然语言描述或上传起诉状；也可接收上游 Skill（如起诉状分析与攻防策略（模式B）、综合证据策略（模式C））的结构化输出作为增强输入。触发条件如：写答辩状、帮我答辩、生成答辩状、收到起诉状怎么应诉。常见误触发如：分析答辩策略（不含文书生成）、写起诉状、写上诉状。
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 民事答辩状生成

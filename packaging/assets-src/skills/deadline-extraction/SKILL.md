@@ -1,6 +1,8 @@
 ---
 name: deadline-extraction
 description: 从本案经授权的已编号摘录提取期限候选，保留起算事件和原文供人工复核。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 期限候选

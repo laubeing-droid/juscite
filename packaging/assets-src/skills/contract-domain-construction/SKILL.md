@@ -2,6 +2,8 @@
 id: contract-domain-construction
 name: 建设工程审阅
 description: Juscite 预装技能：建设工程合同域专项——工期、质量、结算调价、签证变更与保修的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 建设工程审阅

@@ -3,6 +3,8 @@ id: chinese-law-verifier
 
 name: 中国法核验
 description: 中国法核验：逐条检索并核验中国大陆现行法律法规原文，输出中包含法条时先经本技能核对，避免幻觉条文。TRIGGER when 输出含具体法条且需确认原文/时效。NOT for: 批量文书引用验真与四级判定（→casework_citation_review 或 lawd-legal-citation-verifier），单纯查条文位置（→legal-research）。输出：逐条原文+效力状态，未核验标「未能验证」不编造。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 ## 概述

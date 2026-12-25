@@ -1,6 +1,8 @@
 ---
 name: legal-writing-style
 description: 团队法律写作风格规范（TEAM_WRITING_STYLE）：论点/论证/结构/出处四结构与引用规范，默认中国法语境，支持用户确认版本覆盖默认。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 团队写作风格规范（TEAM_WRITING_STYLE）

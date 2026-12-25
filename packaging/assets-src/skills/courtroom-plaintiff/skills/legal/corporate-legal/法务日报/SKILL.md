@@ -15,6 +15,8 @@ description_en: >
   "legal weekly report", "legal summary", "legal roundup", "this week's legal", "legal work
   summary", "legal updates", "legal work report", "what did legal do this week", "send legal daily
   briefing".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # /法务日报 -- 法务工作简报生成

@@ -2,6 +2,8 @@
 id: contract-risk-review
 name: 合同风险审查
 description: 合同风险审查：对合同文本进行系统性法律风险识别、评估和修改建议输出
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 合同风险审查

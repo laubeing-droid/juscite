@@ -1,6 +1,8 @@
 ---
 name: courtroom-plaintiff
 description: 庭审模拟角色（plaintiff）
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 <!-- courtroom-soul: v2 -->

@@ -2,6 +2,8 @@
 id: contract-domain-lease
 name: 租赁专项审阅
 description: Juscite 预装技能：租赁合同域专项——租赁物交付、租金押金、维修责任与提前解约的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 租赁专项审阅

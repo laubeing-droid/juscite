@@ -5,6 +5,8 @@ displayName: 律师办案中枢
 description_en: "Unified entry and dispatch hub for the 23 skills of the lawyer casework suite: loads suite rules and lawyer/case profiles, runs data-connection health checks, shows the skill landscape, routes lawyer intent and orchestrates multi-step pipelines by risk level. TRIGGER when the lawyer asks what the suite can do, where to start, or gives unclear or cross-skill requests; outputs routing decisions, skill overview, orchestration plans and health-check conclusions, never legal deliverables itself."
 argument-hint: "办案需求描述或技能名"
 description: "「律师办案大管家」23 个 Skill 的统一入口与调度中枢。先加载套件运行规则，再按需读取办案画像与已激活案件画像、做数据连接健康检查、展示 23 项 Skill 全景、按律师意图路由，多步任务则按风险分级编排并在满足条件时回写案件台账。TRIGGER when: (1) 律师说\"有什么功能\"、\"帮助\"、\"help\"、\"技能列表\"、\"能力导览\"、\"这套东西怎么用\"；(2) 律师问\"该用哪个\"、\"从哪开始\"、\"我该怎么办\"、\"下一步做什么\"、\"帮我安排一下\"；(3) 律师首次使用本套件，或工作目录下没有 办案画像.md；(4) 律师描述了办案需求但意图不明、跨多个技能或无法判断归属——意图不明时默认由本技能接住。NOT for: 起草文书、做法律分析、跑检索或核验引用（一律路由给对应技能，本技能自身不产出任何交付物）。输出：意图判定与路由说明；按需附 Skill 全景表、流水线编排计划、数据连接健康检查结论与降级影响说明。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 律师办案中枢

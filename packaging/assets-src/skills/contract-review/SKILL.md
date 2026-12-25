@@ -2,6 +2,8 @@
 id: contract-review
 name: 合同审查助手
 description: Juscite 预装技能：合同逐条审查的十列审查模板、四级风险分级与执行合同结构
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 合同审查助手

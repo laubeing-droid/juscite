@@ -2,6 +2,8 @@
 id: contract-domain-sale
 name: 买卖交易审阅
 description: Juscite 预装技能：买卖合同域专项——交付验收、所有权与风险转移、质量检验与价款支付的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 买卖交易审阅

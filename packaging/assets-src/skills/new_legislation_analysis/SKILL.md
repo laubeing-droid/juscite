@@ -2,6 +2,8 @@
 id: new-legislation-analysis
 name: 新法分析
 description: 新法分析：新法出台后的分析文章撰写与业务影响评估
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 新法分析

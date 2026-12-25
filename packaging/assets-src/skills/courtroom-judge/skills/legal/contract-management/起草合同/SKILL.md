@@ -13,6 +13,8 @@ description_en: >
   pre-filled with industry norms and highlighted. Trigger when the user asks to "write a contract",
   "draft a contract", "help me prepare an agreement", "generate a contract draft", "contract
   template", "draft an agreement", "write an agreement", or "how to write a contract".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 <!-- 优化：1.连接器精简为Notion；2.将Word排版规范拆分至references/word-format-spec.md以控制篇幅；3.保留全部7大合同类型知识库和法条映射；4.增加违约金设计的司法安全区间校验；5.增加财税条款一体化设计；6.优化触发词 -->

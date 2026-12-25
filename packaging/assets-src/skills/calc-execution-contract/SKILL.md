@@ -2,6 +2,8 @@
 id: calc-execution-contract
 name: 计算执行合同
 description: Juscite 预装技能：计算步骤声明经既有确定性计算面真实计算与执行合同结构
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 计算执行合同

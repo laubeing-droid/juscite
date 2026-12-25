@@ -2,6 +2,8 @@
 id: contract-domain-equity
 name: 股权投资审阅
 description: Juscite 预装技能：股权转让与投资合同域专项——标的股权、估值对价、陈述保证与交割条件的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 股权投资审阅

@@ -2,6 +2,8 @@
 id: legal-professional-growth
 name: 法律职业成长
 description: 律师成长进阶：经验转化、知识沉淀、复盘反思与AI时代法律人发展路径
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 律师成长进阶

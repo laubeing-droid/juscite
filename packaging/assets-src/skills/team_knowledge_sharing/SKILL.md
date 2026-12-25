@@ -2,6 +2,8 @@
 id: team-knowledge-sharing
 name: 团队知识分享
 description: 团队知识共享：知识整理表格、一问一答式沉淀、团队内共享机制
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 团队知识共享

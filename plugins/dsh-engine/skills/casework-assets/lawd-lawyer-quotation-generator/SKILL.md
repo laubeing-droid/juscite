@@ -9,6 +9,8 @@ version: "1.0.0"
 categories: ["法律", "文档生成", "律师服务"]
 tags: ["律师报价", "法律服务", "报价方案", "收费模式", "委托代理"]
 icon: "📋"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 法律服务方案生成器

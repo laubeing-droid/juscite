@@ -4,6 +4,8 @@ id: legal-case-analysis
 name: 案例分析
 description: Emulates a Senior Partner (20+ years exp) in Civil & Commercial Litigation. Specializes in Construction Engineering, Contract Disputes, and Retrial Strategy. Focuses on substantive justice, evidence logic, and overturning erroneous judgments.
 model: opus
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 ## 概述

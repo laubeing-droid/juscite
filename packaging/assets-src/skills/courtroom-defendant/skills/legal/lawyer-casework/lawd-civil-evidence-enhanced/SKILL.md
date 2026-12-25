@@ -5,6 +5,8 @@ displayName: 综合证据策略
 description_en: "One-stop civil litigation evidence expertise with three modes: comprehensive evidence analysis (admissibility, probative force, burden of proof, evidence-chain gaps and reinforcement), itemized cross-examination opinions on opposing evidence, and evidence-chain building mapped to legal claims with an evidence catalogue. Use when a user asks for evidence analysis, cross-examination opinions, or evidence-chain organization. Delivers evidence-strategy reports in Word (.docx)."
 argument-hint: 双方证据清单及证据材料
 description: "资深民商事诉讼律师证据专家，一个入口三种模式：综合证据分析（整体审查己方及对方证据，三性与证明力分析、举证责任分配、证据链缺口、补强方案、举证顺序、庭审证据应对）、逐份质证意见、证据链构建与举证要点映射（证据对应法律主张、缺口识别、证据目录编制）。TRIGGER when: 用户提及“证据分析”“证据审查”“证据梳理”“举证策略”“三性分析”“真实性合法性关联性”“证明力”“庭前证据准备”“举证责任”→模式A；“质证”“质证意见”“对对方证据发表意见”“逐份质证”→模式B；“证据链”“证据对应主张”“举证要点”“证据缺口”“证据目录”“证据清单”→模式C；用户只说“帮我看下证据”等模糊表述→默认模式A并提示可切换。NOT for：法律法规条文检索（用 律师法规检索）、类案判例检索（用 律师类案检索与报告）、发问与交叉询问提纲（用 律师庭前准备）、争议焦点归纳与攻防推演（用 起诉状分析与攻防策略）。输出：Word 格式（.docx）证据类报告。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 综合证据策略

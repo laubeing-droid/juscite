@@ -5,6 +5,8 @@ displayName: 冷启动访谈
 description_en: "A 5-minute onboarding interview that builds the lawyer's personal casework profile (办案画像.md at the workspace root), covering identity and practice, risk and document style, case-management settings and data-connection status. TRIGGER on first-time suite use, initialization, reset or profile edits; outputs the profile file with any unfilled items marked [待补]."
 argument-hint: "初始化、重置或要修改的画像项"
 description: "5 分钟访谈建立律师个人办案画像，在工作目录根生成 办案画像.md，供办案中枢、案件管家和套件内业务技能按需读取。TRIGGER when: 律师首次使用本套件、说初始化/重新配置/配置画像/重置/改一下画像里的某项、传入 --reset，或办案中枢发现工作目录根没有 办案画像.md 而引导进入。NOT for: 已有画像且只想干活（直接找对应技能）、单个案件建档与台账维护（交案件管家）、具体案件的策略与文书（交对应业务技能）。输出：工作目录根的 办案画像.md（身份与执业、风险与文书风格、案件管理配置、三类数据能力状态记录），未填项标 [待补]。"
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 # 冷启动访谈

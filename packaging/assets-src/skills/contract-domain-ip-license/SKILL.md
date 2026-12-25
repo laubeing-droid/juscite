@@ -2,6 +2,8 @@
 id: contract-domain-ip-license
 name: 知产许可审阅
 description: Juscite 预装技能：知识产权许可合同域专项——许可范围、许可费、改进成果与分许可的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 知产许可审阅

@@ -2,6 +2,8 @@
 id: contract-domain-loan
 name: 借贷审阅
 description: Juscite 预装技能：借款合同域专项——本金利率、利息计算、担保安排与逾期处置的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 借贷审阅

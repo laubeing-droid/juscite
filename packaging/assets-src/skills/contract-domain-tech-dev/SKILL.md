@@ -2,6 +2,8 @@
 id: contract-domain-tech-dev
 name: 技术开发审阅
 description: Juscite 预装技能：技术开发合同域专项——开发节点、成果知识产权、验收交付与保密的逐条审阅
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 技术开发审阅

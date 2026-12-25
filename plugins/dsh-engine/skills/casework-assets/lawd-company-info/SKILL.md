@@ -5,6 +5,8 @@ displayName: 律师企业尽调报告
 description_en: "All-in-one corporate entity information query and due diligence: probes enterprise-info connectors at runtime to collect registry, shareholder, judicial, enforcement, and compliance data, supplemented by web search. Use when a user wants to check a company's background or cooperation risk, or requests a due diligence report. Delivers a quick-check card, a single-dimension summary, or a 13-chapter due diligence report."
 argument-hint: 企业全称或统一社会信用代码
 description: "企业主体信息全能查询。Use when 用户提及企业信息查询、工商信息、查企业、尽调、背景调查,或询问某企业是否靠谱、合作风险、当事人企业背景,或要求出一份企业尽调报告。依赖「企业工商信息查询」能力,运行时探测已启用的企业信息类连接器,不绑定任何数据供应商。TRIGGER when 用户调查合同对方/合作伙伴/上下游/被告/原告/投融资标的的工商与风险;用户问某公司怎么样/能不能合作/有没有风险;用户给出企业全称或统一社会信用代码要求查询;用户在尽调、背调、立案前对手核查等法律场景需要企业画像。TRIGGER keywords: 企业查询、工商、工商登记、股东、股权结构、风险、涉诉、被执行、尽调、查公司、企业背景、企业信用、企业画像、合同对方、合作伙伴、投融资标的、上下游。"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 企业主体信息全能查询

@@ -1,6 +1,8 @@
 ---
 name: legal-content-studio
 description: 把办案材料与逐字稿整理为选题/文章/口播/多受众专业内容
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # legal-content-studio

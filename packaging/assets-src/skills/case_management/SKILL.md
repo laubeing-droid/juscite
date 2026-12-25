@@ -2,6 +2,8 @@
 id: case-management
 name: 案件管理
 description: 案件管理：对诉讼和仲裁案件做档案管理、进度跟踪、期限监控与团队协作。TRIGGER when 管理案件档案/团队协作。NOT for: 民诉办案套件的建档/期限回写/结案台账（已启用 lawd 技能时→lawd-case-manager），单案法律分析（→对应分析技能）。输出：案件档案与期限提醒，不产出法律意见。
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 案件管理

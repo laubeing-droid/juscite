@@ -2,6 +2,8 @@
 id: timeline-generation
 name: 时间线生成
 description: 案件时间线生成：从案件材料中抽取事件时间节点，生成结构化可视化时间线
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 案件事实时间线生成

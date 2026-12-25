@@ -2,6 +2,8 @@
 id: legal-research
 name: 法律研究
 description: 法律研究：进行系统性法律检索、法规分析、类案研究和综合法律分析，输出结构化研究报告
+license: MIT
+来源: 本产品自写技能（业主自有）
 ---
 
 # 法律研究

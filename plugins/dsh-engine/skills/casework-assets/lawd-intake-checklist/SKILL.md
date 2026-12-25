@@ -5,6 +5,8 @@ displayName: 咨询信息采集清单
 description_en: "Intake checklist generator that produces a customized information-collection checklist by legal problem type (8 major categories), with must-ask questions ranked by importance plus follow-up hints, and required materials annotated with purpose and sourcing guidance. TRIGGER when preparing a first consultation, collecting information or materials before engagement; outputs the collection framework only, without analyzing the collected content."
 argument-hint: "法律问题类型，可选案情描述"
 description: "咨询信息采集清单生成器。根据法律问题类型（民事纠纷、劳动争议、婚姻家事等 8 大类型）自动生成定制化信息采集清单，含必问问题（按重要性排序、附追问提示）和必备材料（标注用途与来源指引）。TRIGGER when: 用户说首次咨询准备、咨询前信息采集、咨询中信息补全、委托前材料收集、生成咨询问题清单、案件信息缺口梳理时立即使用；输入为问题类型，可选案情描述。NOT for: 已完整采集后的信息整理、证据分析或事实认定、非中国法律场景不要触发；本技能仅生成采集框架，不分析信息内容。"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 > 脚本化状态：✅ 已实现（v1.4）；脚本入口 `scripts/processors/intake_checklist_generator.py`；支持 8 大法律问题类型 + 合同纠纷 4 个子类（建设工程/买卖/租赁/服务）；输出含问题逻辑关系、材料关联关系、升级提示与法律依据字段。

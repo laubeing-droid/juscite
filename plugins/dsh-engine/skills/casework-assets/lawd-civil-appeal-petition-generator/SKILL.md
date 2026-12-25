@@ -9,6 +9,8 @@ version: "1.0.0"
 categories: ["法律", "诉讼文书", "民事二审", "文档起草"]
 tags: ["上诉状", "民事上诉", "二审", "改判", "发回重审", "诉讼文书"]
 icon: "⚖️"
+license: MIT
+来源: juscite-expert-catalog-ref-261206-v3.0.6（施工单来源许可表定 MIT，P12-W05 整树复制）；随包登记见本包 SOURCE.md
 ---
 
 # 民事上诉状生成技能

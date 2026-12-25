@@ -11,6 +11,8 @@ description_en: >
   "contract expiring soon", "contract ledger", "renewal reminder", "contract expiry management",
   "contract validity period", "contract renewal", "performance tracking", "contract due date", or
   "contract reminder".
+license: MIT
+来源: 本产品 0.x 期 product-templates（庭审模拟三角色，业主自有）；随包登记见本包 SOURCE.md
 ---
 
 <!-- 主要修改：1.连接器精简为Notion；2.增加法定节假日提前提醒决策逻辑；3.补充自动续约条款的司法效力说明；4.优化批量导入的数据校验规则；5.增加合同生命周期状态管理；6.优化触发词 -->
