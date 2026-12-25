@@ -138,7 +138,12 @@ function scanFence(relPath, text) {
   }
 }
 
+// vendored 第三方扩展编译文档（shell-source/public/dsh/docs/*，盘面第三方原样、不入 git；
+// asar 内路径形如 out/renderer/dsh/docs/<ext>/…）。manifest 的 author 字段＝第三方自述
+// 出处（如 xtlaw-pdf 的「XTLaw官方」），非本产品身份声明——AUTHOR 白名单不适用，豁免。
+const VENDORED_DOCS_RE = /(?:^|\/)dsh\/docs\//;
 function scanAuthor(relPath, text) {
+  if (VENDORED_DOCS_RE.test(relPath.split('\\').join('/'))) return;
   AUTHOR_FIELD.lastIndex = 0;
   let m;
   while ((m = AUTHOR_FIELD.exec(text)) !== null) {

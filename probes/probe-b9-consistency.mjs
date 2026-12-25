@@ -52,7 +52,7 @@
  * 用法：node probes/probe-b9-consistency.mjs   （全绿 exit 0；破线 exit 1 逐条列明）
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, createReadStream, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, createReadStream, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -328,6 +328,10 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
       check('I6b/tsc', 'HEAD 源码 tsc 构建成功（exit 0）', r.status === 0,
         `exit=${r.status} ${String(r.stderr ?? '').slice(0, 200)}`);
       if (r.status === 0) {
+        // 复刻正式构建链第三步（runtime package.json build）：#189 起执行体随构建复制进 dist，
+        // fresh 面不复制则与 dist 恒差一件（tools/sandbox_executor.py）。
+        mkdirSync(join(out, 'tools'), { recursive: true });
+        copyFileSync(join(ROOT, 'runtime/src/tools/sandbox_executor.py'), join(out, 'tools/sandbox_executor.py'));
         const fresh = listRel(out);
         const freshKeys = [...fresh.keys()].sort();
         check('I6b/文件集', `HEAD 新构建文件集 == runtime/dist（fresh=${freshKeys.length} dist=${srcKeys.length}）`,
