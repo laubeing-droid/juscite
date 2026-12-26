@@ -1326,10 +1326,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // 逻辑全在插件内，壳只做转发与取消传递。渲染端传 timeoutMs 时超时 abort 并调
   // intake/cancel 真取消（AbortController 控制轮询，插件侧 fetch 随作业取消中断），
   // 不留后台任务。
+  // #201：入参按 shared 合同 DocumentMaterialExtractionPayload 读 fileName（渲染端
+  // /preload 均发 fileName；mimeType 为可选透传，插件 document 管线不消费），转发
+  // intake/document-text 时映射回插件合同字段 name。双重形参缺陷修复：①字段名错位
+  // （原读 name，渲染端发 fileName）；②requireString 参数错位（原把整个 input 容器
+  // 当 value 传，requireString 收「值本身」，两行恒抛 missing or empty，docx/pdf
+  // 材料导入 100% 不可用——本仓其余调用点均为 requireString(input.x, 'x') 形状）。
   put('document:material:extract', async (payload) => {
-    const input = (typeof payload === 'object' && payload !== null ? payload : {}) as { name?: unknown; mime?: unknown; dataBase64?: unknown; timeoutMs?: unknown };
-    const name = requireString(input, 'name');
-    const dataBase64 = requireString(input, 'dataBase64');
+    const input = (typeof payload === 'object' && payload !== null ? payload : {}) as { fileName?: unknown; dataBase64?: unknown; timeoutMs?: unknown };
+    const fileName = requireString(input.fileName, 'fileName');
+    const dataBase64 = requireString(input.dataBase64, 'dataBase64');
     const timeoutMs = typeof input.timeoutMs === 'number' && input.timeoutMs > 0 && input.timeoutMs <= 180_000 ? input.timeoutMs : 100_000;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error('document_extract_timeout')), timeoutMs);
@@ -1339,7 +1345,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     };
     let jobId = '';
     try {
-      const started = await ctx.runtime.request(`${intakeRoot}/document-text`, 'POST', JSON.stringify({ name, dataBase64 }));
+      const started = await ctx.runtime.request(`${intakeRoot}/document-text`, 'POST', JSON.stringify({ name: fileName, dataBase64 }));
       const startBody = parseBody(started);
       const startJob = startBody.job as { id?: unknown } | undefined;
       if (!started.ok || startBody.ok === false || typeof startJob?.id !== 'string') {
@@ -1361,7 +1367,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
             ok: true,
             content: typeof result.sourceText === 'string' ? result.sourceText : '',
             source: {
-              name: typeof document.name === 'string' ? document.name : name,
+              name: typeof document.name === 'string' ? document.name : fileName,
               kind: document.kind, method: document.method, pages: document.pages, coverage: document.coverage,
             },
           };

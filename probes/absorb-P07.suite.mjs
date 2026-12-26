@@ -7854,3 +7854,99 @@ section('P07-W90', '状态说明、边界声明与现有行为核对（P07 收�
     await rig.close()
   }
 })
+
+// ==== P07-W201：#201 IPC 通道 document:material:extract 形参缺陷回归（2026-12-27 登记）====
+// 缺陷：渲染端按 shared 合同 DocumentMaterialExtractionPayload 发 {fileName,mimeType?,dataBase64}
+// （DocumentWritingContext.tsx extractMaterialText），壳 main 曾读 requireString(input,'name')
+// → 通道恒抛 missing or empty name，docx/pdf 材料导入 100% 不可用。修复：main 按
+// ds-gui-api.ts 合同读 fileName，转发插件 intake/document-text 时映射回插件合同字段 name
+// （intake-document.js extractIntakeBody 读 input.name/input.dataBase64）。本段 esbuild 直编
+// src/main/ipc.ts＋最小 electron mock＋内存 runtime stub 实跑通道：渲染端原样 payload 必须
+// 拿到正文与来源，插件侧必须收到 name（不是 fileName）。
+section('P07-W201', 'document:material:extract 渲染端 fileName 合同对齐（main 读 fileName、转发插件 name）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join, normalize } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const here = normalize(dirname(fileURLToPath(import.meta.url)));
+  const repo = normalize(join(here, '..'));
+  const shell = createRequire(join(repo, 'shell-source', 'package.json'));
+
+  // 渲染端实发形状（DocumentWritingContext.tsx extractMaterialText → dsGui.extractDocumentMaterial）
+  const rendererPayload = {
+    fileName: '民事起诉状（合成）.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    dataBase64: 'UEsDBBQAAAAIAAA=', // 合成占位：壳通道只透传给插件解析，不在壳内解码
+  };
+
+  // intake 插件合同：document-text 收 {name,dataBase64} 开作业；jobs?id= 轮询状态
+  const startBodies = [];
+  const intake = '/v1/dsh/plugin-api/api/juscite-workspace/intake';
+  const runtime = {
+    checkAccess: async () => ({ ok: true }),
+    request: async (path, method, body) => {
+      const url = new URL(path, 'http://runtime.local');
+      if (url.pathname === `${intake}/document-text` && method === 'POST') {
+        startBodies.push(JSON.parse(body));
+        return { ok: true, body: JSON.stringify({ ok: true, job: { id: 'intake_201' } }) };
+      }
+      if (url.pathname === `${intake}/jobs` && method === 'GET') {
+        assert.equal(url.searchParams.get('id'), 'intake_201', 'poll must track the started job id');
+        return { ok: true, body: JSON.stringify({ ok: true, job: { status: 'completed', result: {
+          sourceText: '民事起诉状（合成正文）',
+          document: { name: rendererPayload.fileName, kind: 'docx', method: 'text-layer', pages: 2, coverage: 1 },
+        } } }) };
+      }
+      return { ok: false, body: JSON.stringify({ ok: false, error: `unexpected_probe_request:${url.pathname}` }) };
+    },
+  };
+
+  // 最小 electron 面（P14-T52 同款）：ipcMain.handle 收集注册回调 → 直调即过
+  // registerIpc 的 sender 守卫全套；senderFrame.url 需为 renderer 入口路径
+  // （isRendererEntryUrl 按编译时 __dirname=out/main 归一化比较，不要求磁盘存在）。
+  const win = { id: 201, webContents: { mainFrame: { url: pathToFileURL(join(repo, 'shell-source', 'out', 'renderer', 'index.html')).href } } };
+  const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const entries = new Map();
+  const electron = {
+    app: { isPackaged: false },
+    BrowserWindow: { fromWebContents: () => win },
+    ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
+  };
+  const compile = (name, deps) => {
+    const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
+    const mod = { exports: {} };
+    const dep = (key) => key === 'electron' ? electron
+      : key.startsWith('node:') ? shell(key)
+      : key.endsWith('channels.js') ? table
+      : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
+      : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
+      : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+      : (deps?.(key) ?? {});
+    new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+    return mod.exports;
+  };
+  let table;
+  table = compile(join('shared', 'channels'));
+  const { registerIpc } = compile(join('main', 'ipc'));
+  assert.ok(table.INVOKE_CHANNELS.includes('document:material:extract'), 'channel stays in INVOKE_CHANNELS');
+  registerIpc({ runtime, getMainWindow: () => win, mainWindowId: win.id, logs: { append() {} } });
+
+  const invoke = (payload) => entries.get('document:material:extract')(event, payload);
+
+  // R1 回归主断言：渲染端合同 payload 直驱 → 解析作业启动、正文与来源回壳
+  // （修复前此处恒抛 missing or empty name，即本段防复发的靶点）
+  const result = await invoke(rendererPayload);
+  assert.deepEqual(result, { ok: true, content: '民事起诉状（合成正文）', source: { name: rendererPayload.fileName, kind: 'docx', method: 'text-layer', pages: 2, coverage: 1 } });
+  // R2 插件侧合同：壳负责 fileName→name 映射，转发体恰为 {name,dataBase64}（不夹带渲染端扩展字段）
+  assert.equal(startBodies.length, 1, 'exactly one intake start request');
+  assert.deepEqual(startBodies[0], { name: rendererPayload.fileName, dataBase64: rendererPayload.dataBase64 });
+
+  // R3 fail-fast 不回退：缺/空 fileName 必须响亮抛合同字段名（不许静默吞或换字段名）
+  await assert.rejects(invoke({ dataBase64: rendererPayload.dataBase64 }), /missing or empty fileName/);
+  await assert.rejects(invoke({ fileName: '   ', dataBase64: rendererPayload.dataBase64 }), /missing or empty fileName/);
+
+  console.log('P07-W201 ALL PASS');
+})
+
