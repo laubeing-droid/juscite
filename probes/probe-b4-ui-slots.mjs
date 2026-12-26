@@ -38,7 +38,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const FIXTURE = join(REPO, 'probes', 'fixtures', 'dsh-ui-five-slots');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, '.electron-dist', 'electron.exe');
+const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
 const require = createRequire(join(REPO, '..', '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
@@ -95,9 +95,9 @@ let rt = null;
   console.log('== Phase S: dev shell five-family smoke ==');
   const results = [];
   if (!existsSync(ELECTRON) || !existsSync(join(SHELL_DIR, 'out', 'renderer', 'index.html'))) {
-    check('S-prebuild', '壳构建产物在位（.electron-dist + out/renderer）', false, '先构建 shell-source');
+    check('S-prebuild', '壳构建产物在位（electron/dist + out/renderer）', false, '先构建 shell-source');
   } else {
-    check('S-prebuild', '壳构建产物在位（.electron-dist + out/renderer）', true);
+    check('S-prebuild', '壳构建产物在位（electron/dist + out/renderer）', true);
     const PORT = 9387;
     const SMOKETAG = 'juscite-b4-ui-slots';
     const killByCmdline = (match) => {
@@ -128,7 +128,7 @@ let rt = null;
       const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
       delete env.ELECTRON_RUN_AS_NODE;
       child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-        cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+        cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: true
       });
 
       let page = null;

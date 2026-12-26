@@ -56,7 +56,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, '.electron-dist', 'electron.exe');
+const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
 const WORKSPACE = join(REPO, '..');
 const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
@@ -267,7 +267,7 @@ let tmpRoot = null;
 
 try {
   if (!existsSync(ELECTRON) || !existsSync(join(SHELL_DIR, 'out', 'renderer', 'index.html'))) {
-    throw new Error('.electron-dist 或 out/renderer 缺失；先构建（npm run build && npm run build:renderer）');
+    throw new Error('electron/dist（node_modules 供体）或 out/renderer 缺失；先构建（npm run build && npm run build:renderer）');
   }
   staticWiring();
   pureSegment();
@@ -290,7 +290,7 @@ try {
   delete env.ELECTRON_RUN_AS_NODE;
   const t0 = Date.now();
   child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-    cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false
+    cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: false
   });
 
   // S1 窗框出 + CDP attach

@@ -288,7 +288,7 @@ describe('chat-store-maintenance-actions goal actions', () => {
 
     await actions.interrupt()
 
-    expect(provider.interruptTurn).toHaveBeenCalledWith('thr_existing', 'turn-1', { discard: false })
+    expect(provider.interruptTurn).toHaveBeenCalledWith('thr_existing', 'turn-1', { discard: false, reason: 'user-stop' })
     expect(busyWhenBackendCalled).toBe(false)
     expect(state.busy).toBe(false)
     expect(state.currentTurnId).toBeNull()

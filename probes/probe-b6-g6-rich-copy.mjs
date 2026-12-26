@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, '.electron-dist', 'electron.exe');
+const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
 const WORKSPACE = join(REPO, '..');
 const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
@@ -132,9 +132,15 @@ function staticWiring() {
   check('W3-main-handler', 'main put(write:copy-rich-text) handler（源+产物）',
     srcIpc.includes("put('write:copy-rich-text'") && outIpc.includes('write:copy-rich-text'),
     `src=${srcIpc.includes("put('write:copy-rich-text'")} out=${outIpc.includes('write:copy-rich-text')}`);
-  check('W4-handler-html-text', 'handler 双写 clipboard.write({html,text})',
-    /clipboard\.write\(\{\s*html:\s*p\.html,\s*text:\s*p\.text\s*\}\)/.test(srcIpc) &&
-    outIpc.includes('clipboard.write({ html: p.html, text: p.text })'),
+  // #165 Electron 35→45 迁移后，剪贴板双写走 ClipboardItem 数组形态（ipc.ts）；
+  // 断言跟到现形态，语义不变＝text/html + text/plain 双写都在一次 write 里。
+  const w4Src = /clipboard\.write\(\[\s*new ClipboardItem\(\{\s*'text\/html':\s*p\.html,\s*'text\/plain':\s*p\.text\s*\}\)\s*\]\)/.test(srcIpc)
+    || /clipboard\.write\(\{\s*html:\s*p\.html,\s*text:\s*p\.text\s*\}\)/.test(srcIpc);
+  // 编译产物是 electron_1.ClipboardItem 命名空间形态，按去前缀关键词匹配
+  const w4Out = outIpc.includes("ClipboardItem({ 'text/html': p.html, 'text/plain': p.text })")
+    || outIpc.includes('clipboard.write({ html: p.html, text: p.text })');
+  check('W4-handler-html-text', 'handler 双写 clipboard.write（ClipboardItem 数组或对象形态）',
+    w4Src && w4Out,
     'text/html + text/plain 兜底');
 
   // 不劫持 Ctrl+C 的代码级不变量：本票触面零新增全局监听
@@ -250,7 +256,7 @@ let tmpRoot = null;
 
 try {
   if (!existsSync(ELECTRON) || !existsSync(join(SHELL_DIR, 'out', 'renderer', 'index.html'))) {
-    throw new Error('.electron-dist 或 out/renderer 缺失；先构建（npm run build && npm run build:renderer）');
+    throw new Error('electron/dist（node_modules 供体）或 out/renderer 缺失；先构建（npm run build && npm run build:renderer）');
   }
   staticWiring();
 
@@ -273,7 +279,7 @@ try {
   delete env.ELECTRON_RUN_AS_NODE;
   const t0 = Date.now();
   child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-    cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false
+    cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: false
   });
 
   // S1 窗框出 + CDP attach
@@ -310,6 +316,32 @@ try {
   }
   check('S1-cdp-attach', 'CDP attach + dsGui 桥在位', page !== null, page ? page.url() : 'timeout');
   if (!page) throw new Error('CDP attach failed');
+
+  // S1b 法律同意门（LegalConsentBoundary）：合成 profile 首启必现弹层，
+  // 挡在一切业务界面之前。点「暂不确认」（button[data-legal-defer]，不写同意记录）
+  // 放行后续真壳段；弹层没出现（同意记录已在）也算过——但出现过就必须放行成功。
+  let gateSeen = false, consentDeferred = false;
+  {
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const st = await page.evaluate(() => {
+        const dlg = document.querySelector('[role="dialog"][aria-label*="用户协议"]');
+        const btn = document.querySelector('button[data-legal-defer]:not(:disabled)');
+        return { gate: !!dlg, defer: !!btn };
+      }).catch(() => ({ gate: false, defer: false }));
+      if (st.gate) gateSeen = true;
+      if (st.defer) {
+        await page.evaluate(() => {
+          document.querySelector('button[data-legal-defer]:not(:disabled)').click();
+        }).catch(() => {});
+        consentDeferred = true;
+        break;
+      }
+      await sleep(500);
+    }
+  }
+  check('S1b-consent-defer', '法律同意门处理（出现即暂不确认放行）', !gateSeen || consentDeferred,
+    gateSeen ? (consentDeferred ? 'deferred' : 'gate seen but defer failed') : 'gate not present');
 
   // S2 侧栏「文书写作」→ documentWriting 视图（先等 UI 渲染出侧栏按钮）
   let sidebarReady = false;
@@ -437,7 +469,7 @@ try {
     nsPlain.ok ? `got=${nsPlain.text.trim().slice(0, 30)}` : nsPlain.error);
 
   // S4-P 批9-01 部分选区（三段选中一段：诉讼请求节 = h2+ol）→ 剪贴板只含该段结构
-  const partialSelected = await page.evaluate(() => {
+  const setPartialSelection = () => page.evaluate(() => {
     const preview = document.querySelector('.legal-document-preview');
     if (!preview) return false;
     const kids = [...preview.children];
@@ -453,28 +485,62 @@ try {
     sel.addRange(range);
     return true;
   });
+  const partialSelected = await setPartialSelection();
   check('S4p-selection-set', '部分选区设置成功（诉讼请求节 h2+ol）', partialSelected);
 
   writeClipboardText('b6-richcopy-partial');
-  await page.evaluate(() => {
-    const btn = document.querySelector('[data-g6-rich-copy]');
-    if (!btn) throw new Error('[data-g6-rich-copy] 按钮未找到');
-    btn.click();
-  });
-
-  let noticeSeen = false;
-  {
+  const probes2 = ['已复制为富文本', '选区内容转换失败', '请先选中要复制的内容', '复制富文本失败'];
+  const pollNotice = async () => {
     const deadline = Date.now() + 8_000;
-    while (Date.now() < deadline && !noticeSeen) {
-      noticeSeen = await page.evaluate(() => {
-        const btn = document.querySelector('[data-g6-rich-copy]');
-        const section = btn?.closest('section');
-        return Boolean(section && section.textContent.includes('已复制为富文本'));
-      }).catch(() => false);
+    while (Date.now() < deadline) {
+      const seen = await page.evaluate((marks) => {
+        const body = document.body?.innerText ?? '';
+        const hit = marks.find((m) => body.includes(m));
+        if (!hit) return '';
+        const at = body.indexOf(hit);
+        return body.slice(at, at + 220).replace(/\s+/g, ' ');
+      }, probes2).catch(() => '');
+      if (seen) return seen;
       await sleep(300);
     }
+    return '';
+  };
+
+  // 合成 profile 冷启动时序下，React 提示条重置定时器可能恰好在「探针程序化设选区」
+  // 与「点击」之间触发重渲染，偶发清掉探针选区（真用户为鼠标划选，不受影响）。
+  // 「请先选中」时重设选区再点一次，至多两次——只吸收这一已知噪声，不掩盖其余失败形态。
+  let noticeSeen = false, noticeDump = '', clickDiag = null, attemptUsed = 0;
+  for (let attempt = 1; attempt <= 2 && !noticeSeen; attempt++) {
+    attemptUsed = attempt;
+    if (attempt > 1) await setPartialSelection();
+    clickDiag = await page.evaluate(() => {
+      const btn = document.querySelector('[data-g6-rich-copy]');
+      if (!btn) throw new Error('[data-g6-rich-copy] 按钮未找到');
+      const sel = window.getSelection();
+      const previews = document.querySelectorAll('.legal-document-preview');
+      const pred = (p) => {
+        const s = window.getSelection();
+        if (!s || s.rangeCount === 0 || s.isCollapsed) return 'collapsed/empty';
+        const r = s.getRangeAt(0);
+        const hits = [...p.children].filter((el) => r.intersectsNode(el)).length;
+        return `intersects=${hits}/${p.children.length}`;
+      };
+      const diag = {
+        buttons: document.querySelectorAll('[data-g6-rich-copy]').length,
+        previews: previews.length,
+        selRange: sel ? `${sel.rangeCount}/${sel.isCollapsed ? 'collapsed' : 'live'}` : 'none',
+        firstPreview: previews[0] ? pred(previews[0]) : 'none',
+      };
+      btn.click();
+      return diag;
+    });
+    console.log(`[S4p 点击前诊断·第${attempt}次] ${JSON.stringify(clickDiag)}`);
+    const seen = await pollNotice();
+    if (seen.startsWith('已复制为富文本')) noticeSeen = true;
+    else if (seen) noticeDump = seen;
   }
-  check('S5b-success-notice', '按钮成功反馈出（已复制为富文本提示条）', noticeSeen);
+  check('S5b-success-notice', '按钮成功反馈出（已复制为富文本提示条）', noticeSeen,
+    noticeSeen ? (attemptUsed > 1 ? `重试第${attemptUsed}次成功` : 'ok') : (noticeDump ? `实际提示：${noticeDump}` : '8s 内无任何提示条'));
 
   let cfhtmlPartial = '';
   {

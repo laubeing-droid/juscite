@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "dev": "npm run build && electron .",
     "start": "electron .",
+    "test:pdf-text-order": "node --test src/renderer/src/lib/pdf-text-order.test.ts",
     "vendor:renderer": "node scripts/vendor-renderer.mjs",
     "ledger": "node scripts/channel-ledger.mjs"
   },

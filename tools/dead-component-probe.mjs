@@ -43,7 +43,7 @@ const SELF_REL = 'tools/dead-component-probe.mjs';
 const SHELL_DIR = join(REPO, 'shell-source');
 const COMPONENTS_DIR = join(SHELL_DIR, 'src', 'renderer', 'src', 'components');
 const OUT_RENDERER = join(SHELL_DIR, 'out', 'renderer');
-const ELECTRON = join(SHELL_DIR, '.electron-dist', 'electron.exe');
+const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
 const TEXT_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.md', '.html', '.htm',
   '.css', '.scss', '.ps1', '.py', '.sh', '.yml', '.yaml', '.txt', '.svg', '.xml', '.csv']);
 const CONTROLS = ['shell-source/src/renderer/src/components/RuntimeBanner.tsx',
@@ -285,7 +285,9 @@ async function runtimePhase() {
     const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
     delete env.ELECTRON_RUN_AS_NODE;
     child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-      cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+      // windowsHide 与 b6-g6/b0r7 对齐（false）：Electron 45 下 true 会让壳停在
+      // StartupShell（35 时代无此现象），真壳遍历没有主界面可走。
+      cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: false
     });
     let page = null;
     {
@@ -330,7 +332,34 @@ async function runtimePhase() {
       allButtons: document.querySelectorAll('button, a, [role="tab"], [role="menuitem"], [role="option"], [data-sidebar-hover-target]').length,
       visibleButtons: [...document.querySelectorAll('button')].filter((b) => b.offsetParent).length
     })).catch((e) => ({ err: String(e).slice(0, 160) }));
-    console.log(`boot 诊断: ${JSON.stringify(bootDiag)}`);
+    // UI 就绪等待 + 法律同意门放行（LegalConsentBoundary）：合成 profile 冷启动在
+    // Electron 45 上比 35 慢（Loading→设置读取→同意门→主界面），门出现就「暂不确认」
+    // 放行（不写同意记录），侧栏可点即就绪；120s 等不到=大声失败，不带病产出证据。
+    let uiReady = false, consentDeferred = false;
+    {
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline && !uiReady) {
+        const st = await page.evaluate(() => {
+          const deferBtn = document.querySelector('button[data-legal-defer]:not(:disabled)');
+          if (deferBtn) { deferBtn.click(); return 'deferred'; }
+          const gate = document.querySelector('[role="dialog"][aria-label*="用户协议"]');
+          if (gate) return 'gate';
+          const clickable = document.querySelector('button, [role="tab"], [data-sidebar-hover-target]');
+          return clickable ? 'ready' : 'loading';
+        }).catch(() => 'loading');
+        if (st === 'deferred') consentDeferred = true;
+        if (st === 'ready') uiReady = true;
+        await new Promise((r) => setTimeout(r, st === 'loading' ? 1000 : 500));
+      }
+    }
+    if (!uiReady) {
+      const diag = await page.evaluate(() => ({
+        text: (document.body?.innerText || '').slice(0, 300),
+        buttons: document.querySelectorAll('button').length
+      })).catch((e) => ({ err: String(e).slice(0, 160) }));
+      fail(`真壳 120s 未到主界面（同意门处理=${consentDeferred ? 'deferred' : '未出现'}）诊断=${JSON.stringify(diag)}`);
+    }
+    console.log(`UI 就绪（同意门${consentDeferred ? '已放行' : '未出现'}）；boot 诊断: ${JSON.stringify(bootDiag)}`);
     console.log(`boot 挂载名(${bootNames.length}): ${JSON.stringify(bootNames.slice(0, 25))}${bootNames.length > 25 ? ' …' : ''}`);
     const union = new Set(bootNames);
     const merge = () => page.evaluate(collectFn).then((c) => {

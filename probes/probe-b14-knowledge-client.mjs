@@ -45,7 +45,7 @@ const KNOWLEDGE_PKG = join(REPO, 'plugins', 'dsh-engine', 'knowledge');
 const CLIENT_ENTRY = join(KNOWLEDGE_PKG, 'client', 'knowledge-client.js');
 const DIST = join(REPO, 'runtime', 'dist');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, '.electron-dist', 'electron.exe');
+const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
 const require = createRequire(join(REPO, '..', '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
@@ -265,9 +265,9 @@ let rt = null;
 {
   console.log('== Phase S/U: dev shell smoke + uninstall dead-entry ==');
   if (!existsSync(ELECTRON) || !existsSync(join(SHELL_DIR, 'out', 'renderer', 'index.html'))) {
-    check('S-prebuild', '壳构建产物在位（.electron-dist + out/renderer）', false, '先构建 shell-source');
+    check('S-prebuild', '壳构建产物在位（electron/dist + out/renderer）', false, '先构建 shell-source');
   } else {
-    check('S-prebuild', '壳构建产物在位（.electron-dist + out/renderer）', true);
+    check('S-prebuild', '壳构建产物在位（electron/dist + out/renderer）', true);
     const PORT = 9393;
     const SMOKETAG = 'juscite-b14-kb-client';
     const killByCmdline = (match) => {
@@ -315,7 +315,7 @@ let rt = null;
       const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, JUSCITE_PLUGINS_MANIFEST: manifestPath, JUSCITE_DELEGATE: 'stub', JUSCITE_KS_NODE: process.execPath };
       delete env.ELECTRON_RUN_AS_NODE;
       const child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-        cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+        cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: true
       });
       child.stdout.on('data', (d) => { if (diag) diag.out += String(d); });
       child.stderr.on('data', (d) => { if (diag) diag.err += String(d); });

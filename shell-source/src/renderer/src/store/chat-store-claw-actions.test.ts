@@ -131,6 +131,9 @@ describe('chat-store Claw actions helpers', () => {
       }
     }
     const dsGui = {
+      // hasNativeDsGui() 以 runtimeRequest 判原生通道；缺了它会掉进浏览器 fetch
+      // 相对路径（jsdom 下 ERR_INVALID_URL）。本用例走 getSettings 面，此桩不该被调。
+      runtimeRequest: vi.fn(async () => ({ ok: false, status: 404, body: '' })),
       getSettings: vi.fn(async () => settings),
       setSettings: vi.fn(async (patch: { claw?: { channels?: ClawImChannelV1[] } }) => {
         settings = {
