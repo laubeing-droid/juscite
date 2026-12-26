@@ -6665,12 +6665,16 @@ export function apply(ctx, config) {
       items.push(item)
       if(item.status==='applied')kept.push(edit)
     }
-    if(!kept.length){
+    // 首版不导出且明示：docs 自己的审查流（未勾选任何修订）拒绝导出，防止误以为
+    // 带修订痕迹。跨域调用方（如专利工作台的草稿导出，天然零修订）如确要导出
+    // 干净首版，必须显式传 allowCleanExport:true——响应带 clean:true 明示无修订。
+    const cleanExport=kept.length===0&&input.allowCleanExport===true
+    if(!kept.length&&!cleanExport){
       const empty=docsErrorNamed('所选修订无一可落痕（缺条款/跨段/定位缺失）：首版不导出且明示',400,'review_export_empty')
       empty.reasonCode='review_export_empty'// 400 闭集归一后经 reason_code 透传（apiRoute 样板）
       throw empty
     }
-    const payload=buildTrackedDocx({...input,edits:kept}),filename=safeExportName(input.filename,'合同所选修订','docx')
+    const payload=buildTrackedDocx({...input,edits:kept}),filename=safeExportName(input.filename,cleanExport?'文档导出':'合同所选修订','docx')
     if(request.signal.aborted)throw docsError('导出已取消',400)
     mkdirSync(docs.exportRoot(),{recursive:true})
     const path=join(docs.exportRoot(),filename)
@@ -6680,7 +6684,7 @@ export function apply(ctx, config) {
       if(error&&error.code==='EEXIST')throw docsErrorNamed(`同名导出文件已存在：${filename}（不覆盖已出副本，请换名或删除旧件）`,409,'same_name_conflict')
       throw error
     }
-    return json({ok:true,path,filename,bytes:payload.length,base64:payload.toString('base64'),applied_ids:kept.map(edit=>edit.id),items})
+    return json({ok:true,path,filename,bytes:payload.length,base64:payload.toString('base64'),applied_ids:kept.map(edit=>edit.id),items,clean:cleanExport})
   })
   // ===== P03-W52：成套审查导出与交付冻结（A0381 冻结交付与 A0067/A0116 成套导出）。
   // collect=逐项预检不落盘；freeze=导出+冻结（写盘中断留草稿）；verify=字节校验
