@@ -1,4 +1,42 @@
 import type { ThemeRegistration } from 'shiki'
+// 精简面（前端瘦身 §3.4）：不再 import('shiki') 全语言主入口（200+ 语种全进安装包），
+// 只引本产品实际会出现的语种（见下方 LANG_GRAMMARS，与 FILE_EXTENSION_LANGUAGES 同表）；
+// 引擎用 JavaScript 正则（forgiving），wasm 608KB 随之出包。
+import langBash from '@shikijs/langs/bash'
+import langC from '@shikijs/langs/c'
+import langCpp from '@shikijs/langs/cpp'
+import langCsharp from '@shikijs/langs/csharp'
+import langCss from '@shikijs/langs/css'
+import langDiff from '@shikijs/langs/diff'
+import langDockerfile from '@shikijs/langs/dockerfile'
+import langGo from '@shikijs/langs/go'
+import langHtml from '@shikijs/langs/html'
+import langJava from '@shikijs/langs/java'
+import langJavaScript from '@shikijs/langs/javascript'
+import langJson from '@shikijs/langs/json'
+import langJsonc from '@shikijs/langs/jsonc'
+import langJsx from '@shikijs/langs/jsx'
+import langKotlin from '@shikijs/langs/kotlin'
+import langLua from '@shikijs/langs/lua'
+import langMakefile from '@shikijs/langs/makefile'
+import langMarkdown from '@shikijs/langs/markdown'
+import langPhp from '@shikijs/langs/php'
+import langPython from '@shikijs/langs/python'
+import langRuby from '@shikijs/langs/ruby'
+import langRust from '@shikijs/langs/rust'
+import langScss from '@shikijs/langs/scss'
+import langShellscript from '@shikijs/langs/shellscript'
+import langSql from '@shikijs/langs/sql'
+import langSwift from '@shikijs/langs/swift'
+import langToml from '@shikijs/langs/toml'
+import langTypescript from '@shikijs/langs/typescript'
+import langTsx from '@shikijs/langs/tsx'
+import langVue from '@shikijs/langs/vue'
+import langXml from '@shikijs/langs/xml'
+import langYaml from '@shikijs/langs/yaml'
+import themeGithubLight from '@shikijs/themes/github-light'
+import { createHighlighterCore } from 'shiki/core'
+import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 const CODEX_CODE_THEME = {
   name: 'codex',
@@ -110,7 +148,7 @@ const CODEX_CODE_THEME = {
 
 const SHIKI_THEMES = {
   light: 'github-light',
-  dark: CODEX_CODE_THEME
+  dark: 'codex'
 } as const
 
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -207,7 +245,45 @@ const DOWNLOAD_EXTENSIONS: Record<string, string> = {
 const MAX_HIGHLIGHT_CHARS = 250_000
 export const MAX_HIGHLIGHT_CACHE_ENTRIES = 120
 
-let shikiPromise: Promise<typeof import('shiki')> | null = null
+// 语种→语法注册表：键＝normalizeCodeLanguage 的输出值。表外语种走纯文本兜底（行为
+// 与旧版超长兜底一致，如实不假成功）。
+const LANG_GRAMMARS: Record<string, unknown> = {
+  bash: langBash,
+  c: langC,
+  cpp: langCpp,
+  cs: langCsharp,
+  css: langCss,
+  diff: langDiff,
+  dockerfile: langDockerfile,
+  go: langGo,
+  html: langHtml,
+  java: langJava,
+  js: langJavaScript,
+  json: langJson,
+  jsonc: langJsonc,
+  jsx: langJsx,
+  kotlin: langKotlin,
+  lua: langLua,
+  makefile: langMakefile,
+  markdown: langMarkdown,
+  php: langPhp,
+  python: langPython,
+  ruby: langRuby,
+  rust: langRust,
+  scss: langScss,
+  shell: langShellscript,
+  sql: langSql,
+  swift: langSwift,
+  toml: langToml,
+  ts: langTypescript,
+  tsx: langTsx,
+  vue: langVue,
+  xml: langXml,
+  yaml: langYaml
+}
+
+type ShikiHighlighter = Awaited<ReturnType<typeof createHighlighterCore>>
+let shikiPromise: Promise<ShikiHighlighter> | null = null
 const highlightCache = new Map<string, string>()
 const inflightHighlights = new Map<string, Promise<string>>()
 
@@ -247,8 +323,12 @@ export function hasCachedHighlightCode(code: string, language: string): boolean 
   return highlightCache.has(highlightCacheKey(code, language))
 }
 
-function loadShiki(): Promise<typeof import('shiki')> {
-  shikiPromise ??= import('shiki')
+function loadShiki(): Promise<ShikiHighlighter> {
+  shikiPromise ??= createHighlighterCore({
+    themes: [themeGithubLight, CODEX_CODE_THEME],
+    langs: Object.values(LANG_GRAMMARS) as never[],
+    engine: createJavaScriptRegexEngine({ forgiving: true })
+  })
   return shikiPromise
 }
 
@@ -298,15 +378,16 @@ export async function highlightCodeHtml(code: string, language: string): Promise
   if (inflight) return inflight
 
   const task = (async () => {
-    if (!normalized || code.length > MAX_HIGHLIGHT_CHARS) {
+    // 表外语种直接纯文本兜底（不再全量加载语法），超长代码照旧兜底
+    if (!normalized || !LANG_GRAMMARS[normalized] || code.length > MAX_HIGHLIGHT_CHARS) {
       const fallback = renderFallbackCodeHtml(code)
       writeHighlightCache(cacheKey, fallback)
       return fallback
     }
 
     try {
-      const { codeToHtml } = await loadShiki()
-      const html = await codeToHtml(code, {
+      const highlighter = await loadShiki()
+      const html = highlighter.codeToHtml(code, {
         lang: normalized,
         themes: SHIKI_THEMES
       })
