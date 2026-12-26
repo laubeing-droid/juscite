@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 const repo = fileURLToPath(new URL('..', import.meta.url)), args = process.argv.slice(2)
 const option = (name, fallback) => args.includes(name) ? resolve(args[args.indexOf(name) + 1]) : fallback
-const dist = option('--runtime-dir', join(repo, '../juscite/runtime/dist')), calc = option('--calc-root', join(repo, 'plugins/dsh-engine/calc'))
+const dist = option('--runtime-dir', join(repo, 'runtime/dist')), calc = option('--calc-root', join(repo, 'plugins/dsh-engine/calc'))
 const legal = option('--legal-root', join(repo, 'plugins/dsh-engine/legal'))
 const mirror = option('--mirror-root', join(repo, 'packaging/out/app-dir/resources/law-data-subset'))
 if (!args.includes('--worker')) {

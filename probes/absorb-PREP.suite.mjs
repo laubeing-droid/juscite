@@ -84,3 +84,30 @@ section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起�
   renameSync(childRoot, childRoot + '-freed');
   renameSync(childRoot + '-freed', childRoot);
 });
+
+// ==== PREP-04 跨仓路径守卫（2026-12-26 登记）：探针/工具不得引用主仓 juscite ====
+// 历史：patent-rig/probe-137/probe-144 曾把 data-provider、node 运行时、CSS、runtime/dist
+// 回退或默认指到 ../juscite（主仓），导致测试串仓、结果不可信。已全部改回 absorb 自身。
+// 本段静态扫描活跃探针与工具，禁止再次出现主仓相对路径（检测字面量由拼接构造，
+// 守卫文件自身排除；_archive 归档不在此列）。
+section('PREP-04', '跨仓路径守卫：活跃探针/工具零主仓引用', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+  // 两种形态都盖：字面串 '../juscite' 与拼接式 join(repo,'..','juscite'…)
+  const crossRepo = new RegExp('\\.\\.\\s*,\\s*[\'"]juscite(?![\\w-])|\\.\\./juscite(?![\\w-])');
+  const offenders = [];
+  for (const dir of ['probes', 'tools']) {
+    for (const name of readdirSync(join(repo, dir))) {
+      if (!name.endsWith('.mjs') && !name.endsWith('.ps1')) continue;
+      const rel = `${dir}/${name}`;
+      if (rel.startsWith('probes/_archive')) continue;
+      if (rel === 'probes/absorb-PREP.suite.mjs') continue; // 守卫自身：检测模式由构造 RegExp 承载
+      const text = readFileSync(join(repo, rel), 'utf8');
+      if (crossRepo.test(text)) offenders.push(rel);
+    }
+  }
+  assert.equal(offenders.length, 0, '活跃探针/工具引用主仓路径: ' + offenders.join(', '));
+});

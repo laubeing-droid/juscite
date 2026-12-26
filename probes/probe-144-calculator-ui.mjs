@@ -21,7 +21,7 @@ import { mountLawLibraryModule } from '../runtime/dist/modules/law-library.js'
 import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/calc/rates.js'
 import { makeChecks } from './rig.mjs'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), shell = join(repo, 'shell-source')
-const installedShell = existsSync(join(shell, 'node_modules')) ? shell : join(repo, '..', 'juscite', 'shell-source')
+const installedShell = shell
 const shellRequire = createRequire(join(installedShell, 'package.json')), toolsRequire = createRequire(join(repo, '..', '.tools', 'package.json'))
 const { build } = shellRequire('esbuild'), { chromium } = toolsRequire('playwright-core')
 const root = mkdtempSync(join(repo, 'probes/out/p144-calc-ui-'))

@@ -37,11 +37,11 @@ if(process.argv[2]!=='--worker'){
   const appRoot=join(root,'app');mkdirSync(join(appRoot,'juscite/dist/cli'),{recursive:true});writeFileSync(join(appRoot,'juscite/package.json'),'{"type":"module"}');
   writeFileSync(join(appRoot,'juscite/dist/cli/serve-entry.js'),`await import(${JSON.stringify(pathToFileURL(join(repo,'runtime/dist/cli/serve-entry.js')).href)})`);
   const mcp=new McpConfigurationOwner(join(root,'config','mcp.json'));
-  native=new RuntimeSupervisor({appRoot,nodeExecutable:existsSync(join(repo,'vendor/node-runtime/node.exe'))?join(repo,'vendor/node-runtime/node.exe'):join(repo,'../juscite/vendor/node-runtime/node.exe'),pluginsManifestPath:()=>manifest,mcpConfigurationPath:()=>mcp.ensure(),dataDir:data,preferredPort:0,approvalPolicy:'auto',
+  native=new RuntimeSupervisor({appRoot,nodeExecutable:join(repo,'vendor/node-runtime/node.exe'),pluginsManifestPath:()=>manifest,mcpConfigurationPath:()=>mcp.ensure(),dataDir:data,preferredPort:0,approvalPolicy:'auto',
    provider:()=>{const s=settings.get(),a=s.agents.juscite;return{apiKey:a.apiKey||'',baseUrl:a.baseUrl||'',model:a.model||'',endpointFormat:a.endpointFormat||'chat_completions',imageInput:Array.isArray(s.provider.providers)&&s.provider.providers.some(p=>p.id===a.providerId&&p.imageInput===true)}},onChildMessage:async()=>null,onLog:v=>logs.push(v)});
   registerIpc({settings,mcpConfiguration:mcp,runtime:native,logs:{append:v=>logs.push(v),getPath:()=>''},diagnostics:{record:()=>{}},getMainWindow:()=>null,broadcast:()=>{}});
   const ipc=(channel,payload)=>handlers.get(channel)({},payload),request=async(path,body)=>{const r=await native.request(path,body===undefined?'GET':'POST',body===undefined?undefined:JSON.stringify(body));assert.ok(r.ok,r.body);return JSON.parse(r.body)};
-  const cssDir=existsSync(join(shell,'out/renderer/assets'))?join(shell,'out/renderer/assets'):join(repo,'../juscite/shell-source/out/renderer/assets');const css=readdirSync(cssDir).filter(name=>name.endsWith('.css')).map(name=>readFileSync(join(cssDir,name),'utf8')).join('\n');
+  const cssDir=join(shell,'out/renderer/assets');const css=readdirSync(cssDir).filter(name=>name.endsWith('.css')).map(name=>readFileSync(join(cssDir,name),'utf8')).join('\n');
   server=createServer(async(req,res)=>{try{
    const url=new URL(req.url,'http://127.0.0.1');let chunks=[];for await(const c of req)chunks.push(c);const raw=Buffer.concat(chunks).toString('utf8');
    if(url.pathname==='/mcp'){
