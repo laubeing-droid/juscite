@@ -139,85 +139,62 @@ function saveLedger(path, map) {
  *   total, migrated, skipped, failed:[{filename,error}], files:[{filename,bytes,result,error?}],
  *   companions, indexDocs, walkErrors, ingest:{queued,status,error?}|null }
  */
+async function migrateSingleFile(ks, wikiId, ledger, f, log) {
+  const prev = ledger[f.filename];
+  if (prev && typeof prev === 'object' && prev.wikiId === wikiId && f.sha256 && prev.sha256 === f.sha256) {
+    return { status: 'skipped', face: { filename: f.filename, bytes: f.bytes, result: 'skipped' } };
+  }
+  if (f.bytes < 0 || !f.sha256) {
+    const error = f.error ?? 'unreadable';
+    return { status: 'failed', error, face: { filename: f.filename, bytes: f.bytes, result: 'failed', error } };
+  }
+  let content;
+  try { content = readFileSync(f.absPath).toString('base64'); }
+  catch (err) {
+    const error = `read failed: ${String(err?.message ?? err)}`;
+    return { status: 'failed', error, face: { filename: f.filename, bytes: f.bytes, result: 'failed', error } };
+  }
+  try {
+    await ks.call('/wiki/raw/write', { team_id: 'local', wiki_id: wikiId, files: [{ filename: f.filename, content, encoding: 'base64' }] });
+    ledger[f.filename] = { sha256: f.sha256, bytes: f.bytes, migratedAt: new Date().toISOString(), wikiId };
+    log(`migrated: ${f.filename} (${f.bytes}B)`);
+    return { status: 'migrated', face: { filename: f.filename, bytes: f.bytes, result: 'migrated' } };
+  } catch (err) {
+    const error = String(err?.message ?? err);
+    log(`failed: ${f.filename} — ${error}`);
+    return { status: 'failed', error, face: { filename: f.filename, bytes: f.bytes, result: 'failed', error } };
+  }
+}
+
 export async function migrateOrphanCorpus(ks, opts) {
   const log = opts.log ?? (() => {});
   const found = discoverOrphanCorpus(opts.sourceDir);
   const ledgerPath = opts.ledgerPath ?? join(ks.cfg.dataDir, 'migrate-ledger.json');
   const { map: ledger, note: ledgerNote } = loadLedger(ledgerPath);
   const wikiId = await ks.ensureWiki(typeof opts.wikiId === 'string' && opts.wikiId ? opts.wikiId : undefined);
-
   const migrated = [];
   const failed = [];
   const skipped = [];
   const filesFace = [];
   for (const f of found.files) {
-    const prev = ledger[f.filename];
-    const prevWiki = prev && typeof prev === 'object' ? prev.wikiId : undefined;
-    if (prev && prevWiki === wikiId && f.sha256 && prev.sha256 === f.sha256) {
-      skipped.push(f.filename);
-      filesFace.push({ filename: f.filename, bytes: f.bytes, result: 'skipped' });
-      continue;
-    }
-    if (f.bytes < 0 || !f.sha256) {
-      // 发现期已具名的读失败件（error 在 f.error）
-      failed.push({ filename: f.filename, error: f.error ?? 'unreadable' });
-      filesFace.push({ filename: f.filename, bytes: f.bytes, result: 'failed', error: f.error ?? 'unreadable' });
-      continue;
-    }
-    let content;
-    try {
-      content = readFileSync(f.absPath).toString('base64');
-    } catch (err) {
-      const error = `read failed: ${String(err?.message ?? err)}`;
-      failed.push({ filename: f.filename, error });
-      filesFace.push({ filename: f.filename, bytes: f.bytes, result: 'failed', error });
-      continue;
-    }
-    try {
-      // 单件单调用：KS 校验（档位上限/编码）失败只标本件；同名覆盖旧源（幂等重迁）
-      await ks.call('/wiki/raw/write', {
-        team_id: 'local',
-        wiki_id: wikiId,
-        files: [{ filename: f.filename, content, encoding: 'base64' }],
-      });
-      ledger[f.filename] = { sha256: f.sha256, bytes: f.bytes, migratedAt: new Date().toISOString(), wikiId };
-      migrated.push(f.filename);
-      filesFace.push({ filename: f.filename, bytes: f.bytes, result: 'migrated' });
-      log(`migrated: ${f.filename} (${f.bytes}B)`);
-    } catch (err) {
-      const error = String(err?.message ?? err);
-      failed.push({ filename: f.filename, error });
-      filesFace.push({ filename: f.filename, bytes: f.bytes, result: 'failed', error });
-      log(`failed: ${f.filename} — ${error}`);
-    }
+    const out = await migrateSingleFile(ks, wikiId, ledger, f, log);
+    filesFace.push(out.face);
+    if (out.status === 'skipped') skipped.push(f.filename);
+    else if (out.status === 'migrated') migrated.push(f.filename);
+    else failed.push({ filename: f.filename, error: out.error });
   }
   if (migrated.length > 0) saveLedger(ledgerPath, ledger);
-
   let ingest = null;
   if (migrated.length > 0) {
     try {
       const queued = await ks.call('/wiki/ingest', { team_id: 'local', wiki_id: wikiId });
       ingest = { queued: queued.queued === true, status: queued.status ?? null };
-    } catch (err) {
-      ingest = { queued: false, status: null, error: String(err?.message ?? err) };
-    }
+    } catch (err) { ingest = { queued: false, status: null, error: String(err?.message ?? err) }; }
   }
-
   return {
-    sourceDir: found.sourceDir,
-    wiki_id: wikiId,
-    ledger: ledgerPath,
-    ledgerNote,
-    total: found.files.length,
-    migrated: migrated.length,
-    skipped: skipped.length,
-    failed,
-    files: filesFace,
-    companions: found.companions,
-    indexDocs: found.indexDocs,
-    manifestError: found.manifestError,
-    walkErrors: found.walkErrors,
-    ingest,
+    sourceDir: found.sourceDir, wiki_id: wikiId, ledger: ledgerPath, ledgerNote, total: found.files.length,
+    migrated: migrated.length, skipped: skipped.length, failed, files: filesFace, companions: found.companions,
+    indexDocs: found.indexDocs, manifestError: found.manifestError, walkErrors: found.walkErrors, ingest,
   };
 }
 

@@ -1,162 +1,47 @@
 /**
  * [juscite] 来源：juscite-internal-memory-ref（无许可文件，未授予复制权——自有授权范围内使用）
- * 原文件：runtime/src/memory/contracts.ts（原文复制）；P15-W01 改动：仅加本来源声明头，
- * 枚举/校验语义不变，无相对 import 需改。
- *
- * C1 记忆 contracts (ROADMAP B5; port of the original
- * juscite-Kun版 dist/contracts/memory.js field by field - audit
- * docs/audit/named-caliber-1.md §C1 记录形状行).
- * This runtime has no zod dependency of its own, so validation is explicit
- * with the same strict semantics: unknown keys rejected, declared defaults
- * applied on parse (original zod .default()).
+ * 原文件：runtime/src/memory/contracts.ts（保留运行时消费的枚举与 parseMemoryRecord 严格校验）。
  */
 
-export const MEMORY_SCOPES = ['user', 'workspace', 'project'] as const;
-export const MEMORY_CATEGORIES = ['profile', 'preference', 'workflow', 'project', 'interest', 'matter', 'other'] as const;
-export const MEMORY_RECALL_POLICIES = ['always', 'relevant'] as const;
-export const MEMORY_CAPTURE_SOURCES = ['automatic', 'explicit', 'confirmed', 'manual', 'legacy'] as const;
-export const MEMORY_STATES = ['active', 'disabled', 'deleted'] as const;
-export const MEMORY_ORIGINS = ['manual', 'agent', 'learning-iteration', 'legacy'] as const;
+import {
+  MEMORY_SCOPES,
+  MEMORY_CATEGORIES,
+  MEMORY_RECALL_POLICIES,
+  MEMORY_CAPTURE_SOURCES,
+  MEMORY_STATES,
+  MEMORY_ORIGINS,
+} from '../../lib/shared.js';
 
-export type MemoryScope = (typeof MEMORY_SCOPES)[number];
-export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
-export type MemoryRecallPolicy = (typeof MEMORY_RECALL_POLICIES)[number];
-export type MemoryCaptureSource = (typeof MEMORY_CAPTURE_SOURCES)[number];
-export type MemoryRecordState = (typeof MEMORY_STATES)[number];
-export type MemoryOrigin = (typeof MEMORY_ORIGINS)[number];
-
-export interface MemoryEvidence {
-  sourceKey: string;
-  note?: string;
-}
-
-/** The strict record shape (original MemoryRecord zod object). */
-export interface MemoryRecord {
-  id: string;
-  content: string;
-  scope: MemoryScope;
-  category: MemoryCategory;
-  recallPolicy: MemoryRecallPolicy;
-  workspace?: string;
-  project?: string;
-  sourceThreadId?: string;
-  sourceTurnId?: string;
-  origin: MemoryOrigin;
-  sourceIterationId?: string;
-  evidence: MemoryEvidence[];
-  tags: string[];
-  confidence: number;
-  createdAt: string;
-  updatedAt: string;
-  disabledAt?: string;
-  deletedAt?: string;
-}
-
-export interface MemoryCreateRequest {
-  content: string;
-  scope: MemoryScope;
-  category: MemoryCategory;
-  recallPolicy: MemoryRecallPolicy;
-  captureSource: Exclude<MemoryCaptureSource, 'legacy'>;
-  workspace?: string;
-  project?: string;
-  sourceThreadId?: string;
-  sourceTurnId?: string;
-  origin: Exclude<MemoryOrigin, 'legacy'>;
-  sourceIterationId?: string;
-  evidence: MemoryEvidence[];
-  tags: string[];
-  confidence: number;
-}
-
-export interface MemoryUpdateRequest {
-  content?: string;
-  scope?: MemoryScope;
-  category?: MemoryCategory;
-  recallPolicy?: MemoryRecallPolicy;
-  workspace?: string;
-  project?: string;
-  tags?: string[];
-  confidence?: number;
-  disabled?: boolean;
-  restore?: true;
-}
-
-export interface MemoryDiagnostics {
-  enabled: boolean;
-  rootDir: string;
-  activeCount: number;
-  tombstoneCount: number;
-  lastInjectedIds: string[];
-}
-
-export interface MemoryListPage {
-  memories: MemoryRecord[];
-  total: number;
-}
-
-export interface ValidationFailure {
-  ok: false;
-  issues: { path: string[]; message: string }[];
-}
-export interface ValidationSuccess<T> {
-  ok: true;
-  value: T;
-  issues: [];
-}
-export type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure;
-
-type Check<T> = (raw: Record<string, unknown>) => { value?: unknown; issue?: { path: string[]; message: string } };
-
-/** Build a strict-object validator: unknown keys are rejected, declared fields
- * run their checks (original zod `.strict()` semantics). Defaults are applied
- * through the check functions themselves. */
-function strictObject<T>(checks: Record<string, Check<T>>): (body: unknown) => ValidationResult<T> {
-  return (body: unknown): ValidationResult<T> => {
-    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-      return { ok: false, issues: [{ path: [], message: 'expected an object' }] };
-    }
-    const raw = body as Record<string, unknown>;
-    const issues: { path: string[]; message: string }[] = [];
-    const out: Record<string, unknown> = {};
-    for (const [key, check] of Object.entries(checks)) {
-      const result = check(raw);
-      if (result.issue) issues.push(result.issue);
-      else if (result.value !== undefined) out[key] = result.value;
-    }
-    for (const key of Object.keys(raw)) {
-      if (!(key in checks)) issues.push({ path: [key], message: 'unrecognized key' });
-    }
-    if (issues.length > 0) return { ok: false, issues };
-    return { ok: true, value: out as unknown as T, issues: [] };
-  };
-}
+export {
+  MEMORY_SCOPES,
+  MEMORY_CATEGORIES,
+  MEMORY_RECALL_POLICIES,
+  MEMORY_CAPTURE_SOURCES,
+  MEMORY_STATES,
+  MEMORY_ORIGINS,
+};
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
-const enumIn = <const E extends readonly string[]>(options: E, value: unknown, path: string[], message: string) => {
+function enumIn(options: readonly string[], value: unknown, path: string[], message: string) {
   if (value === undefined) return {};
-  if (typeof value === 'string' && (options as readonly string[]).includes(value)) return { value: value as E[number] };
+  if (typeof value === 'string' && options.includes(value)) return { value };
   return { issue: { path, message } };
-};
+}
 
-const optionalStr = (raw: Record<string, unknown>, key: string) => {
+function optionalStr(raw: Record<string, unknown>, key: string) {
   const v = raw[key];
   if (v === undefined) return {};
-  if (!isStr(v)) return { issue: { path: [key], message: 'optional string' } };
-  return { value: v };
-};
+  return isStr(v) ? { value: v } : { issue: { path: [key], message: 'optional string' } };
+}
 
-const evidenceCheck = (raw: Record<string, unknown>, key: string, required: boolean) => {
+function evidenceCheck(raw: Record<string, unknown>, key: string) {
   const v = raw[key];
-  if (v === undefined) {
-    return required ? { value: [] } : {};
-  }
+  if (v === undefined) return { value: [] };
   if (!Array.isArray(v)) return { issue: { path: [key], message: 'expected an array' } };
-  const items: MemoryEvidence[] = [];
+  const items: { sourceKey: string; note?: string }[] = [];
   for (const item of v) {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
       return { issue: { path: [key], message: 'expected evidence objects' } };
     }
     const entry = item as Record<string, unknown>;
@@ -169,114 +54,60 @@ const evidenceCheck = (raw: Record<string, unknown>, key: string, required: bool
     items.push(entry.note === undefined ? { sourceKey: entry.sourceKey } : { sourceKey: entry.sourceKey, note: String(entry.note) });
   }
   return { value: items };
-};
+}
 
-const tagsCheck = (raw: Record<string, unknown>, key: string, required: boolean) => {
+function tagsCheck(raw: Record<string, unknown>, key: string) {
   const v = raw[key];
-  if (v === undefined) return required ? { value: [] } : {};
-  if (!Array.isArray(v) || !v.every(isStr)) return { issue: { path: [key], message: 'expected an array of strings' } };
-  return { value: v as string[] };
-};
+  if (v === undefined) return { value: [] };
+  return Array.isArray(v) && v.every(isStr) ? { value: v } : { issue: { path: [key], message: 'expected an array of strings' } };
+}
 
-const confidenceCheck = (raw: Record<string, unknown>, key: string, fallback?: number) => {
+function confidenceCheck(raw: Record<string, unknown>, key: string) {
   const v = raw[key];
-  if (v === undefined) return fallback === undefined ? {} : { value: fallback };
+  if (v === undefined) return { value: 1 };
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) {
     return { issue: { path: [key], message: 'expected a number between 0 and 1' } };
   }
   return { value: v };
+}
+
+const RECORD_CHECKS: Record<string, (raw: Record<string, unknown>) => { value?: unknown; issue?: { path: string[]; message: string } }> = {
+  id: (raw) => (isStr(raw.id) && raw.id.length >= 1 ? { value: raw.id } : { issue: { path: ['id'], message: 'required string' } }),
+  content: (raw) => (isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'required string' } }),
+  scope: (raw) => (raw.scope === undefined ? { issue: { path: ['scope'], message: 'required' } } : enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope')),
+  category: (raw) => (raw.category === undefined ? { value: 'other' } : enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category')),
+  recallPolicy: (raw) => (raw.recallPolicy === undefined ? { value: 'relevant' } : enumIn(MEMORY_RECALL_POLICIES, raw.recallPolicy, ['recallPolicy'], 'invalid recallPolicy')),
+  captureSource: (raw) => (raw.captureSource === undefined ? { value: 'legacy' } : enumIn(MEMORY_CAPTURE_SOURCES, raw.captureSource, ['captureSource'], 'invalid captureSource')),
+  workspace: (raw) => optionalStr(raw, 'workspace'),
+  project: (raw) => optionalStr(raw, 'project'),
+  sourceThreadId: (raw) => optionalStr(raw, 'sourceThreadId'),
+  sourceTurnId: (raw) => optionalStr(raw, 'sourceTurnId'),
+  origin: (raw) => (raw.origin === undefined ? { value: 'legacy' } : enumIn(MEMORY_ORIGINS, raw.origin, ['origin'], 'invalid origin')),
+  sourceIterationId: (raw) => optionalStr(raw, 'sourceIterationId'),
+  evidence: (raw) => evidenceCheck(raw, 'evidence'),
+  tags: (raw) => tagsCheck(raw, 'tags'),
+  confidence: (raw) => confidenceCheck(raw, 'confidence'),
+  createdAt: (raw) => (isStr(raw.createdAt) ? { value: raw.createdAt } : { issue: { path: ['createdAt'], message: 'required string' } }),
+  updatedAt: (raw) => (isStr(raw.updatedAt) ? { value: raw.updatedAt } : { issue: { path: ['updatedAt'], message: 'required string' } }),
+  disabledAt: (raw) => optionalStr(raw, 'disabledAt'),
+  deletedAt: (raw) => optionalStr(raw, 'deletedAt'),
 };
 
-/** Original MemoryRecord.parse: id/content/scope/createdAt/updatedAt required;
- * category/recallPolicy/captureSource/origin default; evidence/tags default [];
- * confidence default 1; unknown keys rejected (strict). */
-export function parseMemoryRecord(body: unknown): ValidationResult<MemoryRecord> {
-  return strictObject<MemoryRecord>({
-    id: (raw) => (isStr(raw.id) && raw.id.length >= 1 ? { value: raw.id } : { issue: { path: ['id'], message: 'required string' } }),
-    content: (raw) => (isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'required string' } }),
-    scope: (raw) => (raw.scope === undefined ? { issue: { path: ['scope'], message: 'required' } } : enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope')),
-    category: (raw) => (raw.category === undefined ? { value: 'other' } : enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category')),
-    recallPolicy: (raw) => (raw.recallPolicy === undefined ? { value: 'relevant' } : enumIn(MEMORY_RECALL_POLICIES, raw.recallPolicy, ['recallPolicy'], 'invalid recallPolicy')),
-    captureSource: (raw) => (raw.captureSource === undefined ? { value: 'legacy' } : enumIn(MEMORY_CAPTURE_SOURCES, raw.captureSource, ['captureSource'], 'invalid captureSource')),
-    workspace: (raw) => optionalStr(raw, 'workspace'),
-    project: (raw) => optionalStr(raw, 'project'),
-    sourceThreadId: (raw) => optionalStr(raw, 'sourceThreadId'),
-    sourceTurnId: (raw) => optionalStr(raw, 'sourceTurnId'),
-    origin: (raw) => (raw.origin === undefined ? { value: 'legacy' } : enumIn(MEMORY_ORIGINS, raw.origin, ['origin'], 'invalid origin')),
-    sourceIterationId: (raw) => optionalStr(raw, 'sourceIterationId'),
-    evidence: (raw) => evidenceCheck(raw, 'evidence', true),
-    tags: (raw) => tagsCheck(raw, 'tags', true),
-    confidence: (raw) => confidenceCheck(raw, 'confidence', 1),
-    createdAt: (raw) => (isStr(raw.createdAt) ? { value: raw.createdAt } : { issue: { path: ['createdAt'], message: 'required string' } }),
-    updatedAt: (raw) => (isStr(raw.updatedAt) ? { value: raw.updatedAt } : { issue: { path: ['updatedAt'], message: 'required string' } }),
-    disabledAt: (raw) => optionalStr(raw, 'disabledAt'),
-    deletedAt: (raw) => optionalStr(raw, 'deletedAt'),
-  })(body);
+/** Strict MemoryRecord parser (unknown keys rejected, declared defaults applied). */
+export function parseMemoryRecord(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false as const, issues: [{ path: [] as string[], message: 'expected an object' }] };
+  }
+  const raw = body as Record<string, unknown>;
+  const issues: { path: string[]; message: string }[] = [];
+  const value: Record<string, unknown> = {};
+  for (const [key, check] of Object.entries(RECORD_CHECKS)) {
+    const result = check(raw);
+    if (result.issue) issues.push(result.issue);
+    else if (result.value !== undefined) value[key] = result.value;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(key in RECORD_CHECKS)) issues.push({ path: [key], message: 'unrecognized key' });
+  }
+  return issues.length > 0 ? { ok: false as const, issues } : { ok: true as const, value, issues: [] as const };
 }
-
-/** Original MemoryCreateRequest: captureSource/origin exclude 'legacy' and
- * default to 'manual'; scope defaults 'workspace'; content required. */
-export function validateMemoryCreateRequest(body: unknown): ValidationResult<MemoryCreateRequest> {
-  return strictObject<MemoryCreateRequest>({
-    content: (raw) => (isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'required string' } }),
-    scope: (raw) => (raw.scope === undefined ? { value: 'workspace' } : enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope')),
-    category: (raw) => (raw.category === undefined ? { value: 'other' } : enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category')),
-    recallPolicy: (raw) => (raw.recallPolicy === undefined ? { value: 'relevant' } : enumIn(MEMORY_RECALL_POLICIES, raw.recallPolicy, ['recallPolicy'], 'invalid recallPolicy')),
-    captureSource: (raw) => {
-      if (raw.captureSource === undefined) return { value: 'manual' };
-      const parsed = enumIn(MEMORY_CAPTURE_SOURCES, raw.captureSource, ['captureSource'], 'invalid captureSource');
-      if (parsed.value === 'legacy') return { issue: { path: ['captureSource'], message: "'legacy' is not allowed here" } };
-      return parsed;
-    },
-    workspace: (raw) => optionalStr(raw, 'workspace'),
-    project: (raw) => optionalStr(raw, 'project'),
-    sourceThreadId: (raw) => optionalStr(raw, 'sourceThreadId'),
-    sourceTurnId: (raw) => optionalStr(raw, 'sourceTurnId'),
-    origin: (raw) => {
-      if (raw.origin === undefined) return { value: 'manual' };
-      const parsed = enumIn(MEMORY_ORIGINS, raw.origin, ['origin'], 'invalid origin');
-      if (parsed.value === 'legacy') return { issue: { path: ['origin'], message: "'legacy' is not allowed here" } };
-      return parsed;
-    },
-    sourceIterationId: (raw) => optionalStr(raw, 'sourceIterationId'),
-    evidence: (raw) => evidenceCheck(raw, 'evidence', true),
-    tags: (raw) => tagsCheck(raw, 'tags', true),
-    confidence: (raw) => confidenceCheck(raw, 'confidence', 1),
-  })(body);
-}
-
-/** Original MemoryUpdateRequest: all optional; restore is literal true. */
-export function validateMemoryUpdateRequest(body: unknown): ValidationResult<MemoryUpdateRequest> {
-  return strictObject<MemoryUpdateRequest>({
-    content: (raw) => (raw.content === undefined ? {} : isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'optional string (min 1)' } }),
-    scope: (raw) => enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope'),
-    category: (raw) => enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category'),
-    recallPolicy: (raw) => enumIn(MEMORY_RECALL_POLICIES, raw.recallPolicy, ['recallPolicy'], 'invalid recallPolicy'),
-    workspace: (raw) => optionalStr(raw, 'workspace'),
-    project: (raw) => optionalStr(raw, 'project'),
-    tags: (raw) => tagsCheck(raw, 'tags', false),
-    confidence: (raw) => confidenceCheck(raw, 'confidence'),
-    disabled: (raw) => (raw.disabled === undefined ? {} : typeof raw.disabled === 'boolean' ? { value: raw.disabled } : { issue: { path: ['disabled'], message: 'optional boolean' } }),
-    restore: (raw) => {
-      if (raw.restore === undefined) return {};
-      if (raw.restore !== true) return { issue: { path: ['restore'], message: 'literal true only' } };
-      return { value: true as const };
-    },
-  })(body);
-}
-
-/** List filter enum/pagination validation (original routes/memory.js
- * optionalEnum + optionalInteger semantics). */
-export function memoryEnumParam(options: readonly string[], value: string | null): { ok: true; value?: MemoryScope | MemoryCategory | MemoryRecordState } | { ok: false } {
-  if (value === null || value === '') return { ok: true };
-  if ((options as readonly string[]).includes(value)) return { ok: true, value: value as MemoryScope & MemoryCategory & MemoryRecordState };
-  return { ok: false };
-}
-
-export function memoryIntegerParam(value: string | null): { ok: true; value?: number } | { ok: false } {
-  if (value === null || value === '') return { ok: true };
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 0 ? { ok: true, value: parsed } : { ok: false };
-}
-
-export { isInt as isMemoryIntParam };

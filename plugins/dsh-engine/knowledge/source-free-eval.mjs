@@ -77,65 +77,61 @@ function expression(query){
   return tokens.map(t=>'"'+t.replaceAll('"','""')+'"*').join(' OR ')
 }
 
-function run(){
-  let options
-  try{
-    options=parseArgs({options:Object.fromEntries(['wiki','limit','cases','report','data-dir','anchor-id'].map(key=>[key,{type:'string'}]))}).values
-  }catch{fail('invalid_arguments')}
-  const {wiki,cases,report,limit='20'}=options
-  if(!/^[a-z0-9_-]{1,200}$/i.test(wiki||'')||!cases||!report)fail('arguments_required')
-  if(!/^(?:[1-9]\d?|100)$/.test(limit))fail('invalid_limit')
-  const rows=parseCases(readFileSync(cases,'utf8'))
-  const root=options['data-dir']||(process.env.DSH_HOME&&join(process.env.DSH_HOME,'data/dsh-plugins/knowledge/data'))
-  if(!root||!isAbsolute(root)||/^[/\\]{2}/.test(root))fail('test_data_dir_required')
-  const dir=resolve(root)
-  const dbFile=(...parts)=>{
-    const file=join(dir,...parts)
-    if(realpathSync(file)!==file||!lstatSync(file).isFile())fail('unsafe_index_path')
-    return file
-  }
-  const output=existsSync(report)&&statSync(report).isDirectory()?join(report,'source-free-'+wiki+'.json'):resolve(report)
-  if(!output.endsWith('.json')||output===resolve(cases)||!existsSync(dirname(output))||existsSync(output)&&realpathSync(output)===realpathSync(cases))fail('report_path')
-  const rel=relative(dir,realpathSync(dirname(output)))
-  if(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep))fail('report_inside_index')
-  const lock=output+'.lock'
-  let handle,registry,index
-  const temp=output+'.'+randomUUID()+'.tmp'
-  try{
-    try{handle=openSync(lock,'wx')}catch(e){if(e.code==='EEXIST')fail('report_busy');throw e}
-    registry=new DatabaseSync(dbFile('knowledge.db'),{readOnly:true})
-    const current=registry.prepare("SELECT version,status FROM knowledge_wiki WHERE wiki_id=? AND service_id='juscite' AND team_id='local' AND deleted_at IS NULL")
-    function revision(){
-      const row=current.get(wiki)
-      if(row?.status!=='ready')fail('wiki_not_ready')
-      return row.version
-    }
-    revision()
-    const indexPath=dbFile('juscite','local',wiki,'index.db')
-    index=new DatabaseSync(indexPath,{readOnly:true})
-    index.exec('PRAGMA query_only=ON')
-    const seeds=index.prepare('SELECT page_id,bm25(wiki_fts,5.0,1.0) AS score FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY score LIMIT ?')
-    const meta=index.prepare('SELECT rel_path FROM page_meta WHERE page_id=?')
-    const version=()=>index.prepare('PRAGMA data_version').get().data_version
-    const prior=version()
-    const snapshot=statSync(indexPath)
-    const data=evaluate(rows,q=>{
-      const expr=expression(q)
-      if(!expr)return []
-      return seeds.all(expr,Number(limit)).map(({page_id})=>{
-        const path=meta.get(page_id)?.rel_path
-        if(!path)fail('missing_path')
-        return path
-      })
-    },revision,options['anchor-id'])
-    if(version()!==prior||statSync(indexPath).ino!==snapshot.ino)fail('index_changed')
-    const result={wiki_id:wiki,limit:Number(limit),hop:0,...data}
-    writeFileSync(temp,JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600})
-    renameSync(temp,output)
-    console.log(JSON.stringify(result.summary))
-  }finally{
-    index?.close();registry?.close()
-    if(handle!==undefined){closeSync(handle);rmSync(temp,{force:true});rmSync(lock,{force:true})}
+function parseCliConfig() {
+  let options;
+  try {
+    options = parseArgs({ options: Object.fromEntries(['wiki', 'limit', 'cases', 'report', 'data-dir', 'anchor-id'].map((k) => [k, { type: 'string' }])) }).values;
+  } catch { fail('invalid_arguments'); }
+  const { wiki, cases, report, limit = '20' } = options;
+  if (!/^[a-z0-9_-]{1,200}$/i.test(wiki || '') || !cases || !report) fail('arguments_required');
+  if (!/^(?:[1-9]\d?|100)$/.test(limit)) fail('invalid_limit');
+  const root = options['data-dir'] || (process.env.DSH_HOME && join(process.env.DSH_HOME, 'data/dsh-plugins/knowledge/data'));
+  if (!root || !isAbsolute(root) || /^[/\\]{2}/.test(root)) fail('test_data_dir_required');
+  const dir = resolve(root);
+  const output = existsSync(report) && statSync(report).isDirectory() ? join(report, 'source-free-' + wiki + '.json') : resolve(report);
+  if (!output.endsWith('.json') || output === resolve(cases) || !existsSync(dirname(output)) || (existsSync(output) && realpathSync(output) === realpathSync(cases))) fail('report_path');
+  const rel = relative(dir, realpathSync(dirname(output)));
+  if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) fail('report_inside_index');
+  return { wiki, cases, limit: Number(limit), dir, output, anchorId: options['anchor-id'] };
+}
+
+function run() {
+  const { wiki, cases, limit, dir, output, anchorId } = parseCliConfig();
+  const rows = parseCases(readFileSync(cases, 'utf8'));
+  const dbFile = (...parts) => {
+    const file = join(dir, ...parts);
+    if (realpathSync(file) !== file || !lstatSync(file).isFile()) fail('unsafe_index_path');
+    return file;
+  };
+  const lock = output + '.lock';
+  const temp = output + '.' + randomUUID() + '.tmp';
+  let handle, registry, index;
+  try {
+    try { handle = openSync(lock, 'wx'); } catch (e) { if (e.code === 'EEXIST') fail('report_busy'); throw e; }
+    registry = new DatabaseSync(dbFile('knowledge.db'), { readOnly: true });
+    const current = registry.prepare("SELECT version,status FROM knowledge_wiki WHERE wiki_id=? AND service_id='juscite' AND team_id='local' AND deleted_at IS NULL");
+    const revision = () => { const row = current.get(wiki); if (row?.status !== 'ready') fail('wiki_not_ready'); return row.version; };
+    revision();
+    const indexPath = dbFile('juscite', 'local', wiki, 'index.db');
+    index = new DatabaseSync(indexPath, { readOnly: true });
+    index.exec('PRAGMA query_only=ON');
+    const seeds = index.prepare('SELECT page_id,bm25(wiki_fts,5.0,1.0) AS score FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY score LIMIT ?');
+    const meta = index.prepare('SELECT rel_path FROM page_meta WHERE page_id=?');
+    const version = () => index.prepare('PRAGMA data_version').get().data_version;
+    const prior = version();
+    const snapshot = statSync(indexPath);
+    const data = evaluate(rows, (q) => {
+      const expr = expression(q);
+      return expr ? seeds.all(expr, limit).map(({ page_id }) => { const p = meta.get(page_id)?.rel_path; if (!p) fail('missing_path'); return p; }) : [];
+    }, revision, anchorId);
+    if (version() !== prior || statSync(indexPath).ino !== snapshot.ino) fail('index_changed');
+    const result = { wiki_id: wiki, limit, hop: 0, ...data };
+    writeFileSync(temp, JSON.stringify(result, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    renameSync(temp, output);
+    console.log(JSON.stringify(result.summary));
+  } finally {
+    index?.close(); registry?.close();
+    if (handle !== undefined) { closeSync(handle); rmSync(temp, { force: true }); rmSync(lock, { force: true }); }
   }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

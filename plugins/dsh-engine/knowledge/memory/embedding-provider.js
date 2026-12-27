@@ -15,8 +15,8 @@
  * @module @juscite/dsh-memory/embedding-provider
  */
 
-export const DENSE_MODEL_ID = 'aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe';
-export const DENSE_DIMENSIONS = 1024;
+import { DENSE_MODEL_ID, DENSE_DIMENSIONS } from '../lib/shared.js';
+export { DENSE_MODEL_ID, DENSE_DIMENSIONS };
 const DENSE_ROUTE = '/v1/dsh/plugin-api/api/juscite-knowledge/embedding/dense';
 
 export function createLocalEmbeddingProvider({ getHeaders } = {}) {

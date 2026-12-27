@@ -124,85 +124,48 @@ export function buildProjectionPreview(sources = [], { previousManifest = null, 
 /**
  * 同插件 knowledge.db 内的派生页持久存储（与 patrol_candidates 同库）。
  */
-export function createProjectionStore({ dataDir = null } = {}) {
+function openProjectionDb(dataDir) {
   let dbPath = ':memory:';
   if (typeof dataDir === 'string' && dataDir.trim()) {
     mkdirSync(dataDir, { recursive: true });
     dbPath = join(dataDir, 'knowledge.db');
   }
   const db = new DatabaseSync(dbPath);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS projection_pages (
-      path TEXT PRIMARY KEY,
-      identity TEXT NOT NULL,
-      title TEXT NOT NULL DEFAULT '',
-      sha256 TEXT NOT NULL,
-      byte_size INTEGER NOT NULL,
-      content TEXT NOT NULL,
-      input_refs_json TEXT NOT NULL,
-      authority TEXT NOT NULL DEFAULT 'derived',
-      revision INTEGER NOT NULL DEFAULT 1,
-      updated_at TEXT NOT NULL
-    )
-  `);
+  db.exec(`CREATE TABLE IF NOT EXISTS projection_pages (
+    path TEXT PRIMARY KEY, identity TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, content TEXT NOT NULL,
+    input_refs_json TEXT NOT NULL, authority TEXT NOT NULL DEFAULT 'derived',
+    revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)`);
+  return { db, dbPath };
+}
+
+export function createProjectionStore({ dataDir = null } = {}) {
+  const { db, dbPath } = openProjectionDb(dataDir);
   const listStmt = db.prepare('SELECT * FROM projection_pages ORDER BY path ASC');
   const getStmt = db.prepare('SELECT * FROM projection_pages WHERE path = ?');
-  const upsertStmt = db.prepare(`
-    INSERT INTO projection_pages (path, identity, title, sha256, byte_size, content, input_refs_json, authority, revision, updated_at)
+  const upsertStmt = db.prepare(`INSERT INTO projection_pages (path, identity, title, sha256, byte_size, content, input_refs_json, authority, revision, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'derived', ?, ?)
-    ON CONFLICT(path) DO UPDATE SET
-      identity = excluded.identity,
-      title = excluded.title,
-      sha256 = excluded.sha256,
-      byte_size = excluded.byte_size,
-      content = excluded.content,
-      input_refs_json = excluded.input_refs_json,
-      authority = 'derived',
-      revision = excluded.revision,
-      updated_at = excluded.updated_at
-  `);
+    ON CONFLICT(path) DO UPDATE SET identity = excluded.identity, title = excluded.title, sha256 = excluded.sha256,
+      byte_size = excluded.byte_size, content = excluded.content, input_refs_json = excluded.input_refs_json,
+      authority = 'derived', revision = excluded.revision, updated_at = excluded.updated_at`);
   return {
     dbPath,
-    getManifest() {
-      const rows = listStmt.all();
-      return {
-        schema: 'juscite.projection-manifest/v1',
-        authority: 'derived',
-        pages: rows.map((r) => ({
-          path: r.path,
-          identity: r.identity,
-          title: r.title,
-          sha256: r.sha256,
-          byte_size: r.byte_size,
-          content: r.content,
-          input_refs: JSON.parse(r.input_refs_json || '[]'),
-          revision: r.revision,
-          metadata: { authority: 'derived', legal_authority: false, official_evidence: false, verification: 'projection_only' },
-        })),
-      };
-    },
-    getPage(path) {
-      return getStmt.get(path) ?? null;
-    },
+    getManifest: () => ({
+      schema: 'juscite.projection-manifest/v1', authority: 'derived',
+      pages: listStmt.all().map((r) => ({
+        path: r.path, identity: r.identity, title: r.title, sha256: r.sha256, byte_size: r.byte_size, content: r.content,
+        input_refs: JSON.parse(r.input_refs_json || '[]'), revision: r.revision,
+        metadata: { authority: 'derived', legal_authority: false, official_evidence: false, verification: 'projection_only' },
+      })),
+    }),
+    getPage: (path) => getStmt.get(path) ?? null,
     savePage(page) {
       const prev = getStmt.get(page.path);
       const rev = prev ? Number(prev.revision) + 1 : 1;
-      upsertStmt.run(
-        page.path,
-        page.identity,
-        page.title ?? page.path,
-        page.sha256,
-        page.byte_size,
-        page.content,
-        JSON.stringify(page.input_refs ?? []),
-        rev,
-        new Date().toISOString(),
-      );
+      upsertStmt.run(page.path, page.identity, page.title ?? page.path, page.sha256, page.byte_size, page.content, JSON.stringify(page.input_refs ?? []), rev, new Date().toISOString());
       return rev;
     },
-    close() {
-      try { db.close(); } catch { /* idempotent */ }
-    },
+    close: () => { try { db.close(); } catch { /* idempotent */ } },
   };
 }
 

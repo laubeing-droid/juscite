@@ -109,76 +109,55 @@ export class KsHost {
     this.readyFile = join(cfg.dataDir, `.ks-ready-${process.pid}-${Date.now()}`);
   }
 
-  /** spawn KS 子进程并等待就绪（垫片端口回写 + /health 200）。失败=具名抛错
-   * （宿主 mountRow 捕获 → 该行 failed 其余继续，host.ts:384-389 既有语义）。 */
+  _buildEnv() {
+    const keep = ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'ProgramFiles(x86)', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'];
+    return {
+      ...Object.fromEntries(keep.filter((n) => process.env[n]).map((n) => [n, process.env[n]])),
+      DOTENV_CONFIG_PATH: devNull, PORT: String(this.cfg.port), KNOWLEDGE_DATA_DIR: this.cfg.dataDir,
+      KNOWLEDGE_DB_PATH: this.cfg.dbPath, LOG_LEVEL: this.cfg.logLevel, KS_READY_FILE: this.readyFile,
+      LLM_MODE: 'custom', LLM_PROTOCOL: this.cfg.llm.protocol, LLM_BASE_URL: this.cfg.llm.baseUrl,
+      LLM_API_KEY: this.cfg.llm.apiKey, LLM_MODEL: this.cfg.llm.model,
+    };
+  }
+
+  _wireChild(child) {
+    this.closed = Promise.all([
+      new Promise((resolve) => { child.once('exit', resolve); child.once('error', resolve); }),
+      new Promise((resolve) => child.stderr.once('close', resolve)),
+    ]);
+    child.once('error', (err) => { this.ready = false; this.deadReason = `ks sidecar spawn failed (${err.code || 'unknown'})`; });
+    child.on('message', (msg) => {
+      if (msg?.type === 'juscite-knowledge-phase') {
+        if (msg.pid === child.pid && Number.isSafeInteger(msg.at) && ['import-before', 'import-after', 'create-app-after', 'telemetry-after', 'listen'].includes(msg.phase)) {
+          console.error(`[juscite-knowledge-phase] child-${msg.phase} at=${msg.at} pid=${process.pid} childPid=${child.pid}`);
+        }
+        return;
+      }
+      if (msg?.type !== 'juscite-outbound-check' || typeof msg.id !== 'string' || typeof msg.domain !== 'string') return;
+      let allowed = false;
+      try { if (!this.assertOutbound) throw unreachable('outbound policy unavailable'); this.assertOutbound(msg.domain); allowed = true; }
+      catch { allowed = false; }
+      if (child.connected) child.send({ type: 'juscite-outbound-result', id: msg.id, allowed }, () => {});
+    });
+    child.stderr?.on('data', () => {});
+    child.on('exit', (code) => { this.ready = false; this.deadReason = `ks sidecar exited (pid=${child.pid} code=${code})`; });
+  }
+
   async start() {
     if (this.child) throw unreachable('start() called twice');
     mkdirSync(this.cfg.dataDir, { recursive: true });
     rmSync(this.readyFile, { force: true });
-    const env = {
-      ...Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROGRAMFILES', 'ProgramFiles(x86)', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'].filter(name => process.env[name]).map(name => [name, process.env[name]])),
-      // KS bundles dotenv/config. The owning config below is its only source;
-      // neither the parent environment nor a source-adjacent .env may supply it.
-      DOTENV_CONFIG_PATH: devNull,
-      PORT: String(this.cfg.port),
-      KNOWLEDGE_DATA_DIR: this.cfg.dataDir,
-      KNOWLEDGE_DB_PATH: this.cfg.dbPath,
-      LOG_LEVEL: this.cfg.logLevel,
-      KS_READY_FILE: this.readyFile,
-      // U5（业主 2026-11-24）：KS 的 LLM 绑定=壳设置既有 LLM 配置同源注入，custom 直连
-      LLM_MODE: 'custom',
-      LLM_PROTOCOL: this.cfg.llm.protocol,
-      LLM_BASE_URL: this.cfg.llm.baseUrl,
-      LLM_API_KEY: this.cfg.llm.apiKey,
-      LLM_MODEL: this.cfg.llm.model,
-    };
     console.error(`[juscite-knowledge-phase] spawn-before at=${Date.now()} pid=${process.pid}`);
-    const child = spawn(ksExecPath(), [KS_ENTRY], {
-      cwd: KS_DIR, // ks/node_modules 外置闭包相对解析（better-sqlite3/@hono/node-server）
-      env,
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-      windowsHide: true,
-    });
+    const child = spawn(ksExecPath(), [KS_ENTRY], { cwd: KS_DIR, env: this._buildEnv(), stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true });
     console.error(`[juscite-knowledge-phase] spawn-returned at=${Date.now()} pid=${process.pid} childPid=${child.pid ?? 0}`);
     this.child = child;
-    // In the pinned Windows Node build, explicit IPC disconnect can leave the
-    // aggregate 'close' event pending after exit=0 and stderr.closed=true.
-    // Wait for those two concrete resources instead.
-    this.closed = Promise.all([
-      new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); }),
-      new Promise(resolve => child.stderr.once('close', resolve)),
-    ]);
-    child.once('error', error => { this.ready = false; this.deadReason = `ks sidecar spawn failed (${error.code || 'unknown'})`; });
-    child.on('message', message => {
-      if (message?.type === 'juscite-knowledge-phase') {
-        if (message.pid === child.pid && Number.isSafeInteger(message.at)
-          && ['import-before', 'import-after', 'create-app-after', 'telemetry-after', 'listen'].includes(message.phase)) {
-          console.error(`[juscite-knowledge-phase] child-${message.phase} at=${message.at} pid=${process.pid} childPid=${child.pid}`);
-        }
-        return;
-      }
-      if (message?.type !== 'juscite-outbound-check' || typeof message.id !== 'string' || typeof message.domain !== 'string') return;
-      let allowed = false;
-      try {
-        if (!this.assertOutbound) throw unreachable('outbound policy unavailable');
-        this.assertOutbound(message.domain); allowed = true;
-      } catch { allowed = false; }
-      if (child.connected) child.send({ type: 'juscite-outbound-result', id: message.id, allowed }, () => {});
-    });
-    child.stderr?.on('data', () => { /* 排水防背压；KS 自身日志落 LOG_LEVEL 面 */ });
-    child.on('exit', (code) => {
-      this.ready = false;
-      this.deadReason = `ks sidecar exited (pid=${child.pid} code=${code})`;
-    });
+    this._wireChild(child);
     const t0 = Date.now();
     let readyFileSeen = false;
     for (;;) {
       if (this.deadReason) throw unreachable(`start failed: ${this.deadReason}`);
       if (existsSync(this.readyFile)) {
-        if (!readyFileSeen) {
-          readyFileSeen = true;
-          console.error(`[juscite-knowledge-phase] ready-file-first-seen at=${Date.now()} pid=${process.pid}`);
-        }
+        if (!readyFileSeen) { readyFileSeen = true; console.error(`[juscite-knowledge-phase] ready-file-first-seen at=${Date.now()} pid=${process.pid}`); }
         const bound = Number(readFileSync(this.readyFile, 'utf8').trim());
         if (Number.isInteger(bound) && bound > 0) this.port = bound;
       }
@@ -187,9 +166,7 @@ export class KsHost {
         console.error(`[juscite-knowledge-phase] health-passed at=${Date.now()} pid=${process.pid}`);
         return { pid: child.pid, port: this.port };
       }
-      if (Date.now() - t0 > READY_TIMEOUT_MS) {
-        throw unreachable(`start timed out after ${READY_TIMEOUT_MS}ms (port=${this.port}, pid=${child.pid})`);
-      }
+      if (Date.now() - t0 > READY_TIMEOUT_MS) throw unreachable(`start timed out after ${READY_TIMEOUT_MS}ms (port=${this.port}, pid=${child.pid})`);
       await new Promise((r) => setTimeout(r, 250));
     }
   }

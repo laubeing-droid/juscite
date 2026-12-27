@@ -282,6 +282,52 @@ def _emit(payload: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+def _write_out(out_path: Any, image_bytes: bytes) -> None:
+    if out_path:
+        target = Path(str(out_path))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(image_bytes)
+
+
+def _handle_local_logo(request: dict[str, Any]) -> int:
+    title = str(request.get("title") or "语料库")
+    seed = str(request["seed"]) if request.get("seed") is not None else None
+    image_bytes, ext = generate_monogram_logo(title, seed)
+    _write_out(request.get("out_path"), image_bytes)
+    details = monogram_details(title, seed)
+    _emit({
+        "ok": True, "source": "local", "format": ext, "initials": details["initials"],
+        "color": details["color"], "bytes": len(image_bytes),
+        "sha256": hashlib.sha256(image_bytes).hexdigest(), "font_candidates": len(_font_candidates()),
+    })
+    return 0
+
+
+def _handle_ai_logo(request: dict[str, Any]) -> int:
+    ai = request.get("ai") or {}
+    api_key = str(ai.get("api_key") or "").strip()
+    if not api_key:
+        _emit({"ok": False, "code": "branding_ai_unconfigured", "message": "未配置图像生成密钥（无 key 态，保留本地图标）"})
+        return 0
+    endpoint = str(ai.get("endpoint") or _images_endpoint(ai.get("base_url")))
+    try:
+        image_bytes, ext = _generate_ai_logo(
+            build_logo_prompt(request), api_key, endpoint,
+            model=str(ai.get("model") or IMAGE_MODEL),
+            size=str(ai.get("size") or IMAGE_SIZE),
+            timeout=float(ai.get("timeout_seconds") or IMAGE_TIMEOUT_SECONDS),
+        )
+    except BrandingError as error:
+        _emit({"ok": False, "code": error.code, "message": error.message})
+        return 0
+    _write_out(request.get("out_path"), image_bytes)
+    _emit({
+        "ok": True, "source": "ai", "format": ext, "bytes": len(image_bytes),
+        "sha256": hashlib.sha256(image_bytes).hexdigest(), "endpoint": endpoint,
+    })
+    return 0
+
+
 def main() -> int:
     try:
         request = json.loads(sys.stdin.read() or "{}")
@@ -291,53 +337,9 @@ def main() -> int:
     action = str(request.get("action") or "monogram")
     try:
         if action in ("monogram", "local"):
-            title = str(request.get("title") or "语料库")
-            seed = request.get("seed")
-            image_bytes, ext = generate_monogram_logo(title, str(seed) if seed is not None else None)
-            out_path = request.get("out_path")
-            if out_path:
-                target = Path(str(out_path))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(image_bytes)
-            details = monogram_details(title, str(seed) if seed is not None else None)
-            _emit({
-                "ok": True, "source": "local", "format": ext, "initials": details["initials"],
-                "color": details["color"], "bytes": len(image_bytes),
-                "sha256": hashlib.sha256(image_bytes).hexdigest(), "font_candidates": len(_font_candidates()),
-            })
-            return 0
+            return _handle_local_logo(request)
         if action == "logo":
-            mode = str(request.get("mode") or "local")
-            if mode != "ai":
-                request = {**request, "action": "local"}
-                return main()
-            ai = request.get("ai") or {}
-            api_key = str(ai.get("api_key") or "").strip()
-            if not api_key:
-                _emit({"ok": False, "code": "branding_ai_unconfigured", "message": "未配置图像生成密钥（无 key 态，保留本地图标）"})
-                return 0
-            endpoint = str(ai.get("endpoint") or _images_endpoint(ai.get("base_url")))
-            timeout = float(ai.get("timeout_seconds") or IMAGE_TIMEOUT_SECONDS)
-            try:
-                image_bytes, ext = _generate_ai_logo(
-                    build_logo_prompt(request), api_key, endpoint,
-                    model=str(ai.get("model") or IMAGE_MODEL),
-                    size=str(ai.get("size") or IMAGE_SIZE),
-                    timeout=timeout,
-                )
-            except BrandingError as error:
-                _emit({"ok": False, "code": error.code, "message": error.message})
-                return 0
-            out_path = request.get("out_path")
-            if out_path:
-                target = Path(str(out_path))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(image_bytes)
-            _emit({
-                "ok": True, "source": "ai", "format": ext, "bytes": len(image_bytes),
-                "sha256": hashlib.sha256(image_bytes).hexdigest(), "endpoint": endpoint,
-            })
-            return 0
+            return _handle_ai_logo(request) if str(request.get("mode") or "local") == "ai" else _handle_local_logo(request)
         if action == "readme":
             _emit({"ok": True, "candidate": build_readme_candidate(request)})
             return 0
@@ -345,8 +347,7 @@ def main() -> int:
             _emit({"ok": True, "auto_branded": corpus_readme_will_be_auto_branded(request)})
             return 0
         if action == "run":
-            summary = asyncio.run(run_corpus_branding_async(request))
-            _emit({"ok": True, **summary})
+            _emit({"ok": True, **asyncio.run(run_corpus_branding_async(request))})
             return 0
         _emit({"ok": False, "code": "branding_unknown_action", "message": f"未知动作：{action}"})
         return 2

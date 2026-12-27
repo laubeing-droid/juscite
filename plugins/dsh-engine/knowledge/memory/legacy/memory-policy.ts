@@ -1,17 +1,12 @@
 /**
  * [juscite] 来源：juscite-internal-memory-ref（无许可文件，未授予复制权——自有授权范围内使用）
- * 原文件：runtime/src/memory/memory-policy.ts（原文复制）；P15-W01 改动：仅加本来源声明头，
- * 敏感内容检查语义不变（保原三态：显式确认、敏感/凭据拒写、0.8 仅政策阈值）。
- *
- * C1 记忆捕获策略 (ROADMAP B5; faithful port of the original
- * juscite-Kun版 dist/memory/memory-policy.js - audit named-caliber-1.md §C1
- * 捕获策略行): secret patterns -> reject; automatic captures are limited to
- * four categories, need confidence >= 0.8, and park on sensitive identifiers.
+ * 原文件：runtime/src/memory/memory-policy.ts（保原三态：显式确认、敏感/凭据拒写、0.8 政策阈值）。
  */
 
-export const AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD = 0.8;
+import { AUTOMATIC_MEMORY_CATEGORIES } from '../../lib/shared.js';
 
-const AUTOMATIC_CATEGORIES = new Set(['profile', 'preference', 'workflow', 'project']);
+export const AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD = 0.8;
+const AUTOMATIC_CATEGORIES = new Set<string>(AUTOMATIC_MEMORY_CATEGORIES);
 
 const SECRET_PATTERNS = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
@@ -29,6 +24,8 @@ const SENSITIVE_PATTERNS = [
   /(?:身份证|手机号|电话号码|银行卡|账号标识|账号|账户|用户名|住址|客户|当事人|证人|案号)/,
 ];
 
+const SECRET_MESSAGE = 'Secrets such as passwords, API keys, tokens, and verification codes cannot be stored in memory.';
+
 export class MemoryPolicyError extends Error {
   code: string;
   constructor(code: string, message: string) {
@@ -38,67 +35,29 @@ export class MemoryPolicyError extends Error {
   }
 }
 
-export interface MemoryCaptureAssessment {
-  content: string;
-  captureSource: string;
-  category: string;
-  confidence: number;
-}
-
-export type MemoryCaptureDecision = { status: 'allow' } | { status: 'reject' | 'confirmation_required'; reason: string };
-
-export function assessMemoryCapture(input: MemoryCaptureAssessment): MemoryCaptureDecision {
-  if (containsSecret(input.content)) {
-    return {
-      status: 'reject',
-      reason: 'Secrets such as passwords, API keys, tokens, and verification codes cannot be stored in memory.',
-    };
-  }
-  if (input.captureSource !== 'automatic') return { status: 'allow' };
-  if (!AUTOMATIC_CATEGORIES.has(input.category)) {
-    return {
-      status: 'confirmation_required',
-      reason: `Automatic capture is not allowed for memory category "${input.category}".`,
-    };
-  }
-  if (input.confidence < AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD) {
-    return {
-      status: 'confirmation_required',
-      reason: `Memory confidence must be at least ${AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD} for automatic capture.`,
-    };
-  }
-  if (containsSensitiveIdentifier(input.content)) {
-    return {
-      status: 'confirmation_required',
-      reason: 'This memory may contain client, matter, or account-identifying information.',
-    };
-  }
-  return { status: 'allow' };
-}
-
-export function assertMemoryCaptureAllowed(input: MemoryCaptureAssessment): void {
-  const decision = assessMemoryCapture(input);
-  if (decision.status === 'allow') return;
-  throw new MemoryPolicyError(decision.status === 'reject' ? 'secret_rejected' : 'confirmation_required', decision.reason);
-}
-
-export function assertMemoryContentHasNoSecrets(content: string): void {
-  if (!containsSecret(content)) return;
-  throw new MemoryPolicyError('secret_rejected', 'Secrets such as passwords, API keys, tokens, and verification codes cannot be stored in memory.');
-}
-
-export function normalizeMemoryText(value: string): string {
-  return value
-    .normalize('NFKC')
-    .toLocaleLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 export function containsSecret(content: string): boolean {
   return SECRET_PATTERNS.some((pattern) => pattern.test(content));
 }
 
 export function containsSensitiveIdentifier(content: string): boolean {
   return SENSITIVE_PATTERNS.some((pattern) => pattern.test(content));
+}
+
+export function assessMemoryCapture(input: { content: string; captureSource: string; category: string; confidence: number }) {
+  if (containsSecret(input.content)) return { status: 'reject' as const, reason: SECRET_MESSAGE };
+  if (input.captureSource !== 'automatic') return { status: 'allow' as const };
+  if (!AUTOMATIC_CATEGORIES.has(input.category)) {
+    return { status: 'confirmation_required' as const, reason: `Automatic capture is not allowed for memory category "${input.category}".` };
+  }
+  if (input.confidence < AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD) {
+    return { status: 'confirmation_required' as const, reason: `Memory confidence must be at least ${AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD} for automatic capture.` };
+  }
+  if (containsSensitiveIdentifier(input.content)) {
+    return { status: 'confirmation_required' as const, reason: 'This memory may contain client, matter, or account-identifying information.' };
+  }
+  return { status: 'allow' as const };
+}
+
+export function assertMemoryContentHasNoSecrets(content: string): void {
+  if (containsSecret(content)) throw new MemoryPolicyError('secret_rejected', SECRET_MESSAGE);
 }
