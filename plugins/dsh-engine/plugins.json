@@ -9,9 +9,6 @@
     { "source": "schedule-links" },
     { "source": "cases" },
     { "source": "knowledge" },
-    { "source": "calc" },
-    { "source": "butler" },
-    { "source": "viz" },
-    { "source": "memory" }
+    { "source": "butler" }
   ]
 }

@@ -39,7 +39,7 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
  }catch(error){sendJson(res,error.status||500,{message:error.message})}})
  server.keepAliveTimeout=120_000;server.headersTimeout=125_000 // P01-W58：段内长间隔（如 W52 的 node --test ~7s）超 node 默认 5s keep-alive 会让下一请求 ECONNRESET；调大只影响空闲连接复用，不改任何断言
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;process.env.JUSCITE_RUNTIME_URL=base
- const mount=async()=>{const mounted=new Set();for(const raw of plugins){const name=raw==='patent'&&!existsSync(join(repo,'plugins/dsh-engine/patent'))?'legal':raw==='data-provider'&&!existsSync(join(repo,'plugins/dsh-engine/data-provider'))?'workspace':raw;if(mounted.has(name))continue;mounted.add(name);const value=await host.mountPackage(join(repo,'plugins/dsh-engine',name));assert.equal(value[0].status,'started',JSON.stringify(value))}}
+ const mount=async()=>{const mounted=new Set();for(const raw of plugins){const aliasMap={patent:'legal',calc:'legal','data-provider':'workspace',memory:'knowledge',viz:'cases'};const name=aliasMap[raw]&&!existsSync(join(repo,'plugins/dsh-engine',raw))?aliasMap[raw]:raw;if(mounted.has(name))continue;mounted.add(name);const value=await host.mountPackage(join(repo,'plugins/dsh-engine',name));assert.equal(value[0].status,'started',JSON.stringify(value))}}
  async function close(){
    try{
      server.closeAllConnections()

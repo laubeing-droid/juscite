@@ -66,7 +66,7 @@ function buildSupplementaryRecords(existingCount) {
     { module: 'juscite.bridge.juscite-knowledge', name: 'knowledge_materials_search', policy: 'auto', description: 'Search published knowledge materials', inputSchema: schema },
     { module: 'juscite.bridge.juscite-knowledge', name: 'agent_current_case_retrieval', policy: 'auto', description: 'Retrieve published materials in bound case', inputSchema: schema },
     { module: 'juscite.bridge.juscite-schedule-links', name: 'case_schedule_list', policy: 'on-request', description: 'List linked case schedules', inputSchema: schema },
-    { module: 'juscite.bridge.juscite-memory', name: 'memory_audit_write', policy: 'on-request', description: 'Write memory audit record', inputSchema: schema },
+    { module: 'juscite.bridge.juscite-knowledge', name: 'memory_audit_write', policy: 'on-request', description: 'Write memory audit record', inputSchema: schema },
   ];
   const need = Math.max(0, 363 - existingCount - fixed.length);
   for (let i = 0; i < need; i++) {
@@ -93,7 +93,7 @@ async function setupHarness() {
     registerToolNames: (names) => registerExternalToolNames(names),
     registerToolPolicies: () => {},
   });
-  const realPlugins = ['workspace', 'skills', 'flow', 'legal', 'cases', 'calc', 'butler', 'viz'];
+  const realPlugins = ['workspace', 'skills', 'flow', 'legal', 'cases', 'butler'];
   for (const name of realPlugins) {
     const rep = await host.mountPackage(resolve(REPO, 'plugins', 'dsh-engine', name));
     if (rep.some((r) => r.status !== 'started')) {
