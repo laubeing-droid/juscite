@@ -4719,3 +4719,152 @@ section('P10-W58', '交付准备与来源边界：默认签名、PDF 加密导�
     await rig.close()
   }
 })
+
+// P10-W206（2026-12-27，#206）：intake document-text 单件文档车道——解析层
+// （plugins/dsh-engine/workspace/extract.mjs MAX_EXTRACT_BYTES=20MiB）宣告 20MiB
+// 原件上限，但该入口只有 base64-in-JSON 单车道，通用 8MiB 窄档未计 4/3 膨胀，
+// >≈6MiB 原件（基线 blind-4 SX-8mib-lane：≈9MiB base64 body→413 body_too_large）
+// 在到达解析层 20MiB 校验之前即被传输层拒。修复＝http-server.ts 开 intake
+// document-text 专用车道（上限=解析层 base64 接纳式 Math.ceil(20MiB/3)*4 + 4KiB
+// 信封余量），其余写入口 8MiB 窄档/2MiB 回执车道不变。防复发四断言：S1 跨文件
+// 公式对账（车道≥解析层接纳上限且通用档原样）；R1 真机票面 repro 同形（≈9MiB
+// base64 body→200 开作业、终态为解析层具名结果，非 413）；R2 车道字节精确边界
+// （体=车道上限→传输放行、解析层自身 20MiB 门槛作业内具名拒绝）；R3 车道上限+1→413
+// body_too_large（车道真实在位，非形同虚设）。零新增 skip/xfail。
+section('P10-W206', 'intake document-text 单件文档车道：base64 4/3 膨胀计入，解析层 20MiB 门槛经传输可达且车道上限真实在位', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn } = await import('node:child_process');
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const root = mkdtempSync(join(tmpdir(), 'juscite-p10-w206-'));
+  const children = [];
+
+  // ---- S1 跨文件公式对账（静态）：车道上限由解析层 20MiB 声明推出，两侧任一
+  //         改动脱节即红；通用 8MiB 窄档与选档顺序原样。----
+  const serverSource = readFileSync(join(repo, 'runtime', 'src', 'server', 'http-server.ts'), 'utf8');
+  const extractSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'workspace', 'extract.mjs'), 'utf8');
+  const intakeDocSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'workspace', 'intake-document.js'), 'utf8');
+  const declared = /MAX_EXTRACT_BYTES = (\d+) \* 1024 \* 1024/.exec(extractSource);
+  assert.ok(declared, 'extract.mjs MAX_EXTRACT_BYTES 声明不可读（解析层门槛面被改）');
+  const maxExtractBytes = Number(declared[1]) * 1024 * 1024;
+  assert.equal(maxExtractBytes, 20 * 1024 * 1024, '解析层宣告门槛不再是 20MiB（#206 口径失配，需同步车道）');
+  assert.ok(
+    intakeDocSource.includes('Math.ceil(MAX_EXTRACT_BYTES/3)*4'),
+    'intake-document.js 入口 base64 接纳式（Math.ceil(MAX_EXTRACT_BYTES/3)*4）不在位'
+  );
+  const base64Accept = Math.ceil(maxExtractBytes / 3) * 4;
+  const laneExpr = /const INTAKE_DOCUMENT_JSON_POLICY: BodyReadPolicy = \{ maxBytes: Math\.ceil\(20 \* 1024 \* 1024 \/ 3\) \* 4 \+ (\d+), idleTimeoutMs: 30_000, allowTransferEncoding: false \}/.exec(serverSource);
+  assert.ok(laneExpr, 'intake document-text 专用车道档位（Math.ceil(20MiB/3)*4+余量）不在位');
+  const laneHeadroom = Number(laneExpr[1]);
+  const laneMaxBytes = Math.ceil(maxExtractBytes / 3) * 4 + laneHeadroom;
+  assert.ok(laneHeadroom >= 64, '车道信封余量不足以容纳 name/JSON 语法（<64B）');
+  assert.ok(laneMaxBytes > base64Accept, '车道未计入 4/3 膨胀后的信封余量');
+  assert.ok(laneMaxBytes > 8 * 1024 * 1024, '专用车道不大于通用 8MiB 窄档（膨胀未生效）');
+  assert.ok(
+    serverSource.includes("const INTAKE_DOCUMENT_JSON_ROUTE = '/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text';"),
+    'intake document-text 专用车道路由常量不在位'
+  );
+  const policyFn = serverSource.slice(serverSource.indexOf('function narrowBodyPolicy'), serverSource.indexOf('async function handle'));
+  assert.ok(
+    policyFn.indexOf('INTAKE_DOCUMENT_JSON_POLICY') > -1 && policyFn.indexOf('INTAKE_DOCUMENT_JSON_POLICY') < policyFn.indexOf('NARROW_WORKSPACE_API_PREFIX'),
+    'intake 车道选档未先于通用 workspace 前缀分支（会被 8MiB 档截走）'
+  );
+  assert.ok(
+    serverSource.includes('const NARROW_JSON_WRITE_POLICY: BodyReadPolicy = { maxBytes: 8 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };'),
+    '通用 8MiB 窄档被顺手放宽（#206 只开单车道，不放宽通用档）'
+  );
+
+  // ---- 真机 E2E（真起 runtime 子进程，127.0.0.1 insecure 本地测试路径）----
+  const serveEntry = join(repo, 'runtime', 'dist', 'cli', 'serve-entry.js');
+  const waitReady = (args, timeoutMs = 180000) => new Promise((done, fail) => {
+    const child = spawn(process.execPath, [serveEntry, ...args], { env: { ...process.env, JUSCITE_SKIP_LOCAL_ENV: '1' }, windowsHide: true });
+    children.push(child);
+    let out = '', errOut = '';
+    const tail = () => 'stdout尾=' + JSON.stringify(out.slice(-300)) + ' stderr尾=' + JSON.stringify(errOut.slice(-400));
+    const guard = setTimeout(() => { try { child.kill(); } catch { /* disposable */ } fail(new Error('serve-entry 未就绪: ' + tail())); }, timeoutMs);
+    child.stdout.on('data', (d) => {
+      out += d;
+      const m = /JUSCITE_READY (\{[^\n]*\})/.exec(out);
+      if (m) {
+        clearTimeout(guard);
+        done({ child, base: 'http://127.0.0.1:' + JSON.parse(m[1]).port, logs: () => out + errOut, tail });
+      }
+    });
+    child.stderr.on('data', (d) => { errOut += d; });
+    child.on('close', (code) => { clearTimeout(guard); fail(new Error('serve-entry 提前退出 code=' + code + ': ' + tail())); });
+  });
+  const waitPluginsFinal = (handle, timeoutMs = 180000) => new Promise((done, fail) => {
+    const startedAt = Date.now();
+    const poll = () => {
+      if (/dsh plugins ready: phase=final/.test(handle.logs())) return done();
+      if (Date.now() - startedAt > timeoutMs) return fail(new Error('等待插件装配超时: ' + handle.tail()));
+      setTimeout(poll, 500);
+    };
+    poll();
+  });
+
+  const e = await waitReady(['--host', '127.0.0.1', '--insecure', '--port', '0', '--data-dir', join(root, 'e')]);
+  try {
+    await waitPluginsFinal(e);
+    const route = '/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text';
+
+    // R1 票面 repro 同形：≈9MiB base64 body（原件 >6MiB）——旧 8MiB 窄档必 413 的体量
+    const decodeBytes = Math.ceil(6.75 * 1024 * 1024);
+    const r1Body = JSON.stringify({ name: 'p10-w206-synthetic.txt', dataBase64: Buffer.alloc(decodeBytes, 0x41).toString('base64') });
+    assert.ok(Buffer.byteLength(r1Body) > 8 * 1024 * 1024 && Buffer.byteLength(r1Body) < laneMaxBytes,
+      'R1 体量构造失真（应 > 8MiB 旧窄档且 < 新车道）');
+    const r1 = await fetch(e.base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r1Body });
+    const r1Json = await r1.json().catch(() => ({}));
+    assert.ok(r1.status === 200 && r1Json.ok === true && typeof r1Json.job?.id === 'string' && r1Json.job.id.startsWith('intake_'),
+      'R1 票面 repro 体量（≈9MiB base64）仍被传输层拒（应 200 开作业）: status=' + r1.status + ' body=' + JSON.stringify(r1Json).slice(0, 120));
+    // 终态为解析层具名结果（6.75MiB 全 A 的 .txt 提取文字超 10 万字→具名拆分提示；
+    // 无论 completed/failed，绝不允许传输层 body_too_large 顶到作业上）
+    const jobId = r1Json.job.id;
+    let terminal = null;
+    for (let i = 0; i < 120 && !terminal; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const poll = await fetch(e.base + '/v1/dsh/plugin-api/api/juscite-workspace/intake/jobs?id=' + encodeURIComponent(jobId));
+      const pollJson = await poll.json().catch(() => ({}));
+      if (poll.ok && pollJson.job && (pollJson.job.status === 'completed' || pollJson.job.status === 'failed' || pollJson.job.status === 'cancelled')) terminal = pollJson.job;
+    }
+    assert.ok(terminal, 'R1 作业 60 秒内未达终态: ' + JSON.stringify(r1Json.job));
+    assert.ok(terminal.status !== 'failed' || terminal.error?.code === 'intake_document_text_too_long',
+      'R1 作业失败码非解析层具名拆分提示（疑似传输层错误顶替）: ' + JSON.stringify(terminal));
+
+    // R2 车道字节精确边界：体=车道上限 → 传输放行开作业，解析层自身 20MiB 门槛
+    // 在作业内异步具名拒绝（document-text 校验在作业 promise 内跑，同步回执恒 200）
+    const r2Fixed = Buffer.byteLength('{"name":"p10-w206-over.txt","dataBase64":""}');
+    const r2Body = '{"name":"p10-w206-over.txt","dataBase64":"' + 'A'.repeat(laneMaxBytes - r2Fixed) + '"}';
+    assert.equal(Buffer.byteLength(r2Body), laneMaxBytes, 'R2 边界体构造字节数不符');
+    const r2 = await fetch(e.base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r2Body });
+    const r2Json = await r2.json().catch(() => ({}));
+    assert.ok(r2.status === 200 && r2Json.ok === true && typeof r2Json.job?.id === 'string',
+      'R2 体=车道上限应传输放行开作业（非 413）: status=' + r2.status + ' body=' + JSON.stringify(r2Json).slice(0, 120));
+    let r2Terminal = null;
+    for (let i = 0; i < 120 && !r2Terminal; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const poll = await fetch(e.base + '/v1/dsh/plugin-api/api/juscite-workspace/intake/jobs?id=' + encodeURIComponent(r2Json.job.id));
+      const pollJson = await poll.json().catch(() => ({}));
+      if (poll.ok && pollJson.job && (pollJson.job.status === 'completed' || pollJson.job.status === 'failed' || pollJson.job.status === 'cancelled')) r2Terminal = pollJson.job;
+    }
+    assert.ok(r2Terminal && r2Terminal.status === 'failed' && r2Terminal.error?.code === 'intake_document_invalid',
+      'R2 体=车道上限应由解析层 20MiB 门槛在作业内具名拒绝（intake_document_invalid）: ' + JSON.stringify(r2Terminal));
+
+    // R3 车道上限+1 → 413 body_too_large（车道真实在位）
+    const r3Body = '{"name":"p10-w206-over.txt","dataBase64":"' + 'A'.repeat(laneMaxBytes + 1 - r2Fixed) + '"}';
+    assert.equal(Buffer.byteLength(r3Body), laneMaxBytes + 1, 'R3 边界体构造字节数不符');
+    const r3 = await fetch(e.base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: r3Body });
+    const r3Json = await r3.json().catch(() => ({}));
+    assert.ok(r3.status === 413 && r3Json.code === 'body_too_large',
+      'R3 车道上限+1 未 413 body_too_large: status=' + r3.status + ' body=' + JSON.stringify(r3Json).slice(0, 120));
+
+    console.log('P10-W206 ALL PASS: lane=' + laneMaxBytes + 'B R1=' + r1.status + '/' + terminal.status + ' R2=' + r2.status + ' R3=' + r3.status);
+  } finally {
+    for (const child of children) { try { child.kill(); } catch { /* disposable */ } }
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* disposable */ }
+  }
+});

@@ -1095,12 +1095,21 @@ const NARROW_JSON_WRITE_POLICY: BodyReadPolicy = { maxBytes: 8 * 1024 * 1024, id
 // 其他通用请求限额（8MiB 窄档/64MiB 原核保持不变）。
 const DOC_RECEIPT_JSON_ROUTE = '/v1/dsh/plugin-api/api/juscite-docs/docx/chat/receipt';
 const DOC_RECEIPT_JSON_POLICY: BodyReadPolicy = { maxBytes: 2 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };
+// #206：intake 单件文档入口专用车道——解析层（workspace/extract.mjs
+// MAX_EXTRACT_BYTES=20MiB）宣告 20MiB 原件上限，而该入口只有 base64-in-JSON
+// 单车道：原件 base64 后 4/3 膨胀（20MiB→约 26.7MiB），通用 8MiB 窄档把 >≈6MiB
+// 的原件在到达解析层 20MiB 校验之前一律 413。车道上限＝解析层 base64 接纳上限
+// （intake-document.js 入口同式 Math.ceil(20MiB/3)*4）+4KiB 信封余量（name/JSON
+// 语法）；其余写入口 8MiB 窄档与 2MiB 回执车道保持不变。
+const INTAKE_DOCUMENT_JSON_ROUTE = '/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text';
+const INTAKE_DOCUMENT_JSON_POLICY: BodyReadPolicy = { maxBytes: Math.ceil(20 * 1024 * 1024 / 3) * 4 + 4096, idleTimeoutMs: 30_000, allowTransferEncoding: false };
 
 /** 命中 P workspace 写入口窄档的判定：POST + G2 connection exact 表在该后缀上
  * 声明了 POST 的 buffered JSON 路由；未命中（含 requestBody 非 buffered 的未来
  * 上传入口）返回 undefined，走 A0896 原核。 */
 function narrowBodyPolicy(ctx: RuntimeContext, method: string, pathname: string): BodyReadPolicy | undefined {
   if (method === 'POST' && pathname === DOC_RECEIPT_JSON_ROUTE) return DOC_RECEIPT_JSON_POLICY;
+  if (method === 'POST' && pathname === INTAKE_DOCUMENT_JSON_ROUTE) return INTAKE_DOCUMENT_JSON_POLICY;
   if (method !== 'POST' || !pathname.startsWith(NARROW_WORKSPACE_API_PREFIX)) return undefined;
   const route = ctx.dshPluginApi?.connectionResolve(pathname.slice('/v1/dsh/plugin-api'.length) || '/');
   if (!route || !route.methods.includes('POST') || route.requestBody !== 'buffered') return undefined;
