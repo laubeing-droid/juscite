@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatBlock, NormalizedThread, ThreadGoal, ThreadGoalStatus } from '../agent/types'
 import type { ChatState, ChatStoreGet, ChatStoreSet, SendMessageOverrides } from './chat-store-types'
 
@@ -337,5 +337,71 @@ describe('chat-store-maintenance-actions goal actions', () => {
     } finally {
       delete (globalThis as { window?: unknown }).window
     }
+  })
+})
+
+// #216：停止点击落在发送 POST 在飞窗内（currentTurnId 尚未由 sendMessage 落位）
+// 不得静默丢弃——基线 flow-F run1..run3 三遍实录：停止 +213ms（POST 在飞）点击
+// 无 turn_aborted，回合照常跑完、模型请求未取消，取消不生效且零可见反馈。
+describe('chat-store-maintenance-actions #216 interrupt during in-flight send', () => {
+  beforeEach(() => {
+    registryMock.getProvider.mockReset()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function busyInFlightState(state: ChatState): void {
+    Object.assign(state, {
+      blocks: [{ kind: 'user', id: 'user-1', text: 'in-flight message' }],
+      busy: true,
+      currentTurnId: null,
+      currentTurnUserId: 'user-1',
+      liveAssistant: '',
+      liveReasoning: '',
+      queuedMessages: [],
+      turnStartedAtByUserId: { 'user-1': Date.now() - 1000 },
+      turnDurationByUserId: {},
+      turnReasoningFirstAtByUserId: {},
+      turnReasoningLastAtByUserId: {}
+    })
+  }
+
+  it('interrupts the turn once the in-flight send surfaces its id instead of dropping the click', async () => {
+    const { actions, provider, recoverActiveTurn, state } = buildHarness()
+    busyInFlightState(state)
+
+    const pending = actions.interrupt()
+    // 首个轮询 tick：发送 POST 仍未返回，回合 id 未浮出——不得提前误调
+    await vi.advanceTimersByTimeAsync(250)
+    expect(provider.interruptTurn).not.toHaveBeenCalled()
+    // 发送 POST 返回：sendMessage 落位回合 id（与真实 continuation 同面）
+    state.currentTurnId = 'turn-inflight'
+    await vi.advanceTimersByTimeAsync(250)
+    await pending
+
+    expect(provider.interruptTurn).toHaveBeenCalledWith('thr_existing', 'turn-inflight', {
+      discard: false,
+      reason: 'user-stop'
+    })
+    expect(state.busy).toBe(false)
+    expect(state.currentTurnId).toBeNull()
+    expect(recoverActiveTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('settles honestly when the in-flight send never surfaces a turn', async () => {
+    const { actions, provider, recoverActiveTurn, state } = buildHarness()
+    busyInFlightState(state)
+
+    const pending = actions.interrupt()
+    await vi.advanceTimersByTimeAsync(16_000)
+    await pending
+
+    // 回合 id 始终未浮出：不得调用取消，也不得无声吞掉点击（本地结算＋重同步）
+    expect(provider.interruptTurn).not.toHaveBeenCalled()
+    expect(state.busy).toBe(false)
+    expect(recoverActiveTurn).toHaveBeenCalledTimes(1)
   })
 })

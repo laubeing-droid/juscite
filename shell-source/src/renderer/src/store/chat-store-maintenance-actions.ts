@@ -86,6 +86,17 @@ type StoreActionContext = {
   sseAbortRef: SseAbortRef
 }
 
+/**
+ * #216：停止点击落在发送 POST 在飞窗内（sendMessage 尚未拿到回合 id 落位
+ * currentTurnId）时，早先的直接 return 把这次取消静默丢弃——回合随后照常在
+ * 服务端跑完（基线 flow-F run1..run3 三遍实录：停止后无 turn_aborted、回合
+ * completed、模型请求未取消）。等待窗覆盖在飞发送浮出回合 id 的实际耗时
+ * （同实录 4.2~4.9s，忙时运行时/主进程事件循环被插件装载占住）；到点仍未
+ * 浮出则本地结算＋快照重同步，不再无声吞掉点击。
+ */
+const INTERRUPT_PENDING_SEND_WAIT_MS = 15_000
+const INTERRUPT_PENDING_SEND_POLL_MS = 250
+
 function applyGoalSnapshot(
   set: ChatStoreSet,
   threadId: string,
@@ -783,9 +794,27 @@ export function createMaintenanceActions(
   },
 
   interrupt: async (options) => {
-    const { activeThreadId, currentTurnId } = get()
-    if (!activeThreadId || !currentTurnId) return
+    const { activeThreadId } = get()
+    if (!activeThreadId) return
     const p = getProvider()
+    let currentTurnId = get().currentTurnId
+    // #216：发送 POST 在飞（currentTurnId 未落位）时的停止点击不再静默丢弃——
+    // 短暂等待在飞发送浮出回合 id 后走下方既有取消链路；发送先失败或回合先
+    // 完成（busy 落 false）则无事可取消；到点仍未浮出则本地结算＋快照重同步。
+    if (!currentTurnId) {
+      const deadline = Date.now() + INTERRUPT_PENDING_SEND_WAIT_MS
+      while (!currentTurnId && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, INTERRUPT_PENDING_SEND_POLL_MS))
+        if (get().activeThreadId !== activeThreadId) return
+        if (!get().busy) return
+        currentTurnId = get().currentTurnId
+      }
+      if (!currentTurnId) {
+        settleInterruptedTurn(set, get)
+        await get().recoverActiveTurn()
+        return
+      }
+    }
     // Settle the UI before notifying the runtime: a slow or hung
     // interruptTurn must not keep the stop button unresponsive. The event
     // stream is aborted first because onDeltas/onTool flip `busy` back on
