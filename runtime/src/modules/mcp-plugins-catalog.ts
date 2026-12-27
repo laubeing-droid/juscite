@@ -264,4 +264,33 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
       },
     ],
   }),
+  makeRemotePlugin({
+    id: 'wk',
+    name: '威科先行',
+    tagline: '法律法规、司法案例与法律引用核对（官方综合服务，支持 OAuth 授权登录）',
+    homepage: 'https://mcp.wkinfo.com.cn/docs',
+    urlTemplate: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/',
+    authMode: 'oauth',
+    oauth: { issuer: 'https://mcp.wkinfo.com.cn' },
+    fields: [
+      {
+        key: 'token',
+        label: 'Access Token（可选，推荐 OAuth 授权）',
+        placeholder: '推荐使用 OAuth 授权登录；也可粘贴手动 Token',
+        required: false,
+        secret: true,
+        help: '支持威科先行 OAuth 授权登录（凭据由 host.keychain 加密托管），也可手动粘贴 Bearer Token',
+        applyUrl: 'https://mcp.wkinfo.com.cn/docs',
+      },
+    ],
+    servers: [
+      {
+        key: 'integrated',
+        regName: 'wk-integrated',
+        label: '威科先行综合服务',
+        defaultOn: true,
+        url: 'https://mcp.wkinfo.com.cn/mcp-servers/integrated/',
+      },
+    ],
+  }, { Accept: 'application/json, text/event-stream' }),
 ];

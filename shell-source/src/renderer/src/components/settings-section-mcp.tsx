@@ -9,7 +9,7 @@ type Document = Record<string, any> & { servers: Record<string, Server> }
 type Preset = { id: string; name: string; description: string; help: string; build: (token: string) => Record<string, unknown>; needsToken?: boolean; supportsOauth?: boolean }
 const presets: Preset[] = [
   { id: 'pkulaw', name: '北大法宝', description: '法规、案例与法条检索', help: 'https://mcp.pkulaw.com/docs', build: buildPkulawMcpConfig },
-  { id: 'wk', name: '威科先行', description: '法规、案例与法律引用核对', help: 'https://mcp.wkinfo.com.cn/docs', build: buildWkMcpConfig },
+  { id: 'wk', name: '威科先行', description: '法规、案例与法律引用核对（支持 OAuth 授权登录）', help: 'https://mcp.wkinfo.com.cn/docs', build: buildWkMcpConfig, supportsOauth: true },
   { id: 'qcc', name: '企查查', description: '企业、风险与司法信息', help: 'https://agent.qcc.com/guide', build: buildQccMcpConfig },
   { id: 'tyc', name: '天眼查', description: '企业信息与风险查询', help: 'https://github.com/tyc-tech/tyc-cli', build: buildTycMcpConfig },
   // P12-W23 + S2-C2：元典/爱小律/OpenAgreements 三卡与插件目录共享同一常量模块；元典单卡附统一+三路流式端点。
@@ -182,7 +182,22 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
       void ctx.refreshJusciteDiagnostics()
     } else setNotice(mode === 'off' ? '连接已停用并重新连接。' : mode === 'on' ? '连接已启用；请测试实际服务状态。' : '连接配置已保存在本机，已重新连接。')
   }
-  const connection = (id: string, server: Server, label: string, rawAuth = false): ReactElement => {
+  const startOauthLogin = async (id: string, server: Server, label: string): Promise<void> => {
+    const issuer = typeof server.oauth?.issuer === 'string' && server.oauth.issuer
+      ? server.oauth.issuer
+      : (typeof server.url === 'string' ? new URL(server.url).origin : '')
+    const withOauth = { ...server, enabled: true, oauth: { ...(server.oauth || {}), ...(issuer ? { issuer } : {}) } }
+    if (!Object.hasOwn(document.servers, id) || !document.servers[id]?.oauth?.issuer) {
+      await persist({ ...document, enabled: true, servers: { ...document.servers, [id]: withOauth } })
+    }
+    const res = await request('/v1/runtime/mcp/oauth/start', { serverId: id })
+    if (res.status === 'connected') {
+      setNotice(`${label} OAuth 授权已完成并已连接。`)
+      return
+    }
+    setNotice(res.authorizationUrl ? `已发起 ${label} OAuth 授权，请在浏览器完成登录：${String(res.authorizationUrl)}` : `已发起 ${label} OAuth 授权流程。`)
+  }
+  const connection = (id: string, server: Server, label: string, rawAuth = false, supportsOauth = false): ReactElement => {
     const diagnostic = diagnostics.find(row => row.id === id) || ctx.toolDiagnostics?.mcpServers?.find((row: Server) => row.id === id), exists = Object.hasOwn(document.servers, id)
     const live = exists && enabled(server) && document.enabled !== false && tokens[id] === undefined
     const row = live && diagnostics.find(item => item.id === id)
@@ -196,7 +211,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
       <p className="break-all text-[12px] text-ds-muted">{server.url || '本机程序 · ' + String(server.command || '')}</p>
       {needsTokenIds.has(id) && !auth(server) && tokens[id] === undefined && server.transport !== 'stdio' && <p className="text-[12px] text-ds-faint">未配置凭据——启用后才会连接。</p>}
       {server.transport !== 'stdio' && <label className="block text-[13px]">{rawAuth ? 'API Key' : builtinIds.has(id) ? 'Bearer Key' : 'Bearer Key（可选）'}<SecretInput value={tokens[id] ?? auth(server)} onChange={value => { setTokens(old => ({ ...old, [id]: value })); setNotice('') }} visible={visible[id] === true} onToggleVisibility={() => setVisible(old => ({ ...old, [id]: !old[id] }))} autoComplete="off" placeholder="粘贴此连接的 Token" showLabel={'显示' + label + '密钥'} hideLabel={'隐藏' + label + '密钥'} /></label>}
-      <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'save', rawAuth))}>保存{label}</button><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'test', rawAuth))}>启用并测试{label}</button>{exists && <button type="button" className={button} disabled={busy} onClick={() => setRemove(id)}>移除{label}</button>}</div>
+      <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'save', rawAuth))}>保存{label}</button><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'test', rawAuth))}>启用并测试{label}</button>{supportsOauth && <button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => startOauthLogin(id, server, label))}>授权登录{label}</button>}{exists && <button type="button" className={button} disabled={busy} onClick={() => setRemove(id)}>移除{label}</button>}</div>
       <div className="space-y-2 text-[12px] text-ds-muted" data-mcp-capability={id}>
         <p>连接状态 · {connected ? '已连接' : row ? '连接未就绪' : '未核验'}</p>
         <label className="block">目标工具
@@ -277,7 +292,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     </section>
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">{presets.map(preset => {
       const defaults = preset.build('').servers as Record<string, Server>, ids = Object.keys(defaults), id = selected[preset.id] || ids.find(id => Object.hasOwn(document.servers, id)) || ids[0], server = document.servers[id] || defaults[id]
-      return <section key={preset.id} aria-label={preset.name + '连接器'} className="min-w-0 space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-[15px] font-semibold text-ds-ink">{preset.name}</h2>{exposureBadge(id, Object.hasOwn(document.servers, id))}</div><p className="mt-1 text-[12px] text-ds-muted">{preset.description}</p></div><div className="text-right"><span className="block text-[11px] text-ds-faint">来源：内置预设</span><a className="text-[12px] text-ds-muted underline" href={preset.help} target="_blank" rel="noreferrer">申请 Token · 官方说明</a></div></div>{ids.length > 1 && <label className="block text-[13px]">服务<select aria-label={preset.name + '服务'} className={input} value={id} disabled={busy} onChange={e => { setNotice(''); setSelected(old => ({ ...old, [preset.id]: e.target.value })) }}>{ids.map(id => <option key={id} value={id}>{services[id] || id}{Object.hasOwn(document.servers, id) ? ' · 已添加' : ''}</option>)}</select></label>}{connection(id, server, preset.name, preset.id === 'tyc')}</section>
+      return <section key={preset.id} aria-label={preset.name + '连接器'} className="min-w-0 space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><div className="flex flex-wrap items-center gap-2"><h2 className="text-[15px] font-semibold text-ds-ink">{preset.name}</h2>{exposureBadge(id, Object.hasOwn(document.servers, id))}</div><p className="mt-1 text-[12px] text-ds-muted">{preset.description}</p></div><div className="text-right"><span className="block text-[11px] text-ds-faint">来源：内置预设</span><a className="text-[12px] text-ds-muted underline" href={preset.help} target="_blank" rel="noreferrer">申请 Token · 官方说明</a></div></div>{ids.length > 1 && <label className="block text-[13px]">服务<select aria-label={preset.name + '服务'} className={input} value={id} disabled={busy} onChange={e => { setNotice(''); setSelected(old => ({ ...old, [preset.id]: e.target.value })) }}>{ids.map(id => <option key={id} value={id}>{services[id] || id}{Object.hasOwn(document.servers, id) ? ' · 已添加' : ''}</option>)}</select></label>}{connection(id, server, preset.name, preset.id === 'tyc', preset.supportsOauth === true)}</section>
     })}</div>
     <section aria-label="自定义 MCP 连接" className="space-y-4 rounded-md border border-ds-border p-4"><h2 className="text-[15px] font-semibold text-ds-ink">自定义 MCP Server</h2><p className="text-[13px] text-ds-muted">连接支持 Streamable HTTP 的服务。名称与地址由你提供，Bearer Key 可留空。</p><div className="grid gap-3 sm:grid-cols-2"><label className="text-[13px]">连接名称<input aria-label="自定义MCP名称" className={input} value={custom.name} onChange={e => setCustom({ ...custom, name: e.target.value })} /></label><label className="text-[13px]">Server URL<input aria-label="自定义MCP地址" className={input} value={custom.url} onChange={e => setCustom({ ...custom, url: e.target.value })} placeholder="https://你的服务/mcp" /></label></div><label className="block text-[13px]">Bearer Key（可选）<SecretInput value={custom.token} onChange={token => setCustom({ ...custom, token })} visible={visible.custom === true} onToggleVisibility={() => setVisible(old => ({ ...old, custom: !old.custom }))} showLabel="显示自定义密钥" hideLabel="隐藏自定义密钥" autoComplete="off" /></label><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(addCustom)}>保存自定义连接</button></section>
     {Object.entries(document.servers).filter(([id]) => !builtinIds.has(id)).map(([id, server]) => <section key={id} aria-label={'已添加连接' + id} className="space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-center gap-2"><h2 className="text-[15px] font-semibold text-ds-ink">{server.name || id}</h2>{exposureBadge(id, true)}</div>{connection(id, server, String(server.name || id))}</section>)}

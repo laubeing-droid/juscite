@@ -831,20 +831,12 @@ export class McpToolProvider {
     return existing;
   }
 
-  /** Finish OAuth on the pending transport and reconnect for the exact same (principalId, serverId). */
-  async completeOAuth(serverId: string, authorizationCode: string, principalId?: string): Promise<void> {
-    const key = this.identityScopeKey(serverId, principalId);
-    const transport = this.pendingTransports.get(key);
-    this.pendingTransports.delete(key);
-    if (!transport) throw new Error(`MCP server ${serverId}: no pending OAuth transport`);
-    try {
-      await transport.finishAuth(authorizationCode);
-    } finally {
-      await closeMcpClient(transport);
-    }
+  /** Reconnect an enabled OAuth server after tokens are persisted in host.keychain. */
+  async reconnectOAuthServer(serverId: string, principalId?: string): Promise<void> {
     const server = this.config.servers[serverId];
     if (!server || !server.enabled) return;
     if (principalId && principalId.trim()) {
+      const key = this.identityScopeKey(serverId, principalId);
       const old = this.principalStates.get(key);
       if (old) {
         this.principalStates.delete(key);
@@ -859,6 +851,20 @@ export class McpToolProvider {
       }
       await this.ensureServerConnected(serverId);
     }
+  }
+
+  /** Finish OAuth on the pending transport and reconnect for the exact same (principalId, serverId). */
+  async completeOAuth(serverId: string, authorizationCode: string, principalId?: string): Promise<void> {
+    const key = this.identityScopeKey(serverId, principalId);
+    const transport = this.pendingTransports.get(key);
+    this.pendingTransports.delete(key);
+    if (!transport) throw new Error(`MCP server ${serverId}: no pending OAuth transport`);
+    try {
+      await transport.finishAuth(authorizationCode);
+    } finally {
+      await closeMcpClient(transport);
+    }
+    await this.reconnectOAuthServer(serverId, principalId);
   }
 
   /** M21 离线闸两段式回接（law-library setIsOffline 同款：装配段在 airplane

@@ -1003,6 +1003,7 @@ export function createMcpCenterModule(deps: {
       const secrets = requireKeychain();
       const server = requireOauthServer(serverId);
       const issuer = server.oauth!.issuer!;
+      await mcpProvider?.clearPendingTransport(serverId, principalId)?.close().catch(() => {});
       const key = oauthScopeKey(serverId, principalId);
       const provider = createKeychainOAuthProvider({
         serverId,
@@ -1074,6 +1075,7 @@ export function createMcpCenterModule(deps: {
           await mcpProvider!.completeOAuth(serverId, code.trim(), principalId);
         } else {
           await mcpSdkAuth(provider, { serverUrl: server.url!, authorizationCode: code.trim() });
+          await mcpProvider?.reconnectOAuthServer(serverId, principalId).catch(() => {});
         }
         await provider.invalidateCredentials?.('verifier');
       } catch (err) {

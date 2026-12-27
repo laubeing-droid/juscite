@@ -220,17 +220,17 @@ console.log('== 3) catalog: full-list semantics (ER-C4-k) ==');
   check('catalog/remoteslots', 'remoteSlots 4 键 EXACT（legal.statute.search/case.search/citation.verify/doc.annotate）',
     r.remoteSlots && JSON.stringify(Object.keys(r.remoteSlots).sort()) === JSON.stringify(['legal.case.search', 'legal.citation.verify', 'legal.doc.annotate', 'legal.statute.search']),
     JSON.stringify(Object.keys(r.remoteSlots ?? {})));
-  check('catalog/plugins-matrix', 'plugins 6 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 10 / yuandian 4 / tyc 1 / anysearch 1 / cn-law-hub 1；S2-C4）',
-    Array.isArray(r.plugins) && r.plugins.length === 6
-      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 10, 4, 1, 1, 1])
-      && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian,tyc,anysearch,cn-law-hub',
+  check('catalog/plugins-matrix', 'plugins 7 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 10 / yuandian 4 / tyc 1 / anysearch 1 / cn-law-hub 1 / wk 1；S2-C5）',
+    Array.isArray(r.plugins) && r.plugins.length === 7
+      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 10, 4, 1, 1, 1, 1])
+      && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian,tyc,anysearch,cn-law-hub,wk',
     JSON.stringify(r.plugins?.map((p) => [p.id, p.servers.length])));
   check('catalog/qcc-regnames', 'qcc regName EXACT 前段（qcc-company/qcc-risk/qcc-legal-regulation/qcc-legal-case）',
     r.plugins[0]?.servers?.[0]?.regName === 'qcc-company' && r.plugins[0]?.servers?.[1]?.regName === 'qcc-risk'
       && r.plugins[0]?.servers?.[6]?.regName === 'qcc-legal-regulation' && r.plugins[0]?.servers?.[7]?.regName === 'qcc-legal-case',
     JSON.stringify(r.plugins[0]?.servers?.map((s) => s.regName)));
-  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 5 / yuandian 1 / tyc 1 / anysearch 1 / cn-law-hub 1；S2-C4）',
-    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 5, 1, 1, 1, 1]),
+  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 5 / yuandian 1 / tyc 1 / anysearch 1 / cn-law-hub 1 / wk 1；S2-C5）',
+    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 5, 1, 1, 1, 1, 1]),
     JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).map((s) => s.key))));
   const raw = JSON.stringify(r);
   check('catalog/no-urltemplate', '插件视图零 urlTemplate、零凭据值出面（registry-only 红线；fields.help 的 Bearer/Authorization 字样属技术储备原型目录 UI 文本，非凭据材料）',
@@ -581,9 +581,9 @@ console.log('== 11) spawn: HTTP full chain (HEAD build serve-entry) ==');
     // 2026-11-24 #103 批注：就绪窗口 15s→90s（家族口径同 probe-host-route-table/b2-a4）——DSH 池 12 包首启 staging（knowledge vendor 树 7,575 文件 cpSync）在慢速盘/AV 节流下实测 >90s，冷启动就绪超窗假红，断言面零弱化。
     if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY）', Boolean(ready), rt.stderr.slice(-200))) {
       const center = await req(rt, `${CP}/center`);
-      check('spawn/center-200', 'HTTP GET center → 200 全量清单（firstParty 6 + remoteSlots 4 + plugins 6 + customs [] + keychain unavailable）',
+      check('spawn/center-200', 'HTTP GET center → 200 全量清单（firstParty 6 + remoteSlots 4 + plugins 7 + customs [] + keychain unavailable）',
         center.status === 200 && center.json?.firstParty?.length === 6 && Object.keys(center.json?.remoteSlots ?? {}).length === 4
-          && center.json?.plugins?.length === 6 && Array.isArray(center.json?.customs) && center.json?.keychain === 'unavailable',
+          && center.json?.plugins?.length === 7 && Array.isArray(center.json?.customs) && center.json?.keychain === 'unavailable',
         `${center.status} ${JSON.stringify(center.json).slice(0, 160)}`);
       const readiness = await req(rt, `${CP}/readiness`);
       check('spawn/readiness-named', 'HTTP readiness → 200 issue=keychain_unavailable（fail-closed 具名 over wire）',
