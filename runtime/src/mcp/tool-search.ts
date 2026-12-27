@@ -316,11 +316,16 @@ function extractSchemaText(schema: unknown): string {
   return pieces.join(' ');
 }
 
-export function summarizeSchema(schema: unknown): McpSearchResult['inputSummary'] {
-  if (!schema || typeof schema !== 'object') return { required: [], parameters: [] };
+function schemaFields(schema: unknown): { properties: Record<string, any>; required: string[] } {
   const obj = schema as any;
   const properties = obj.properties && typeof obj.properties === 'object' && !Array.isArray(obj.properties) ? obj.properties : {};
-  const required: string[] = Array.isArray(obj.required) ? obj.required.filter((item: unknown): item is string => typeof item === 'string') : [];
+  const required = Array.isArray(obj.required) ? obj.required.filter((item: unknown): item is string => typeof item === 'string') : [];
+  return { properties, required };
+}
+
+export function summarizeSchema(schema: unknown): McpSearchResult['inputSummary'] {
+  if (!schema || typeof schema !== 'object') return { required: [], parameters: [] };
+  const { properties, required } = schemaFields(schema);
   return {
     required,
     parameters: Object.entries(properties).slice(0, 12).map(([name, raw]: [string, any]) => {
@@ -342,12 +347,7 @@ export function summarizeSchema(schema: unknown): McpSearchResult['inputSummary'
 export function validateMcpArguments(value: Record<string, unknown>, schema: unknown): string[] {
   if (!schema || !isObjectSchema(schema)) return [];
   const issues: string[] = [];
-  const properties = (schema as any).properties && typeof (schema as any).properties === 'object' && !Array.isArray((schema as any).properties)
-    ? (schema as any).properties
-    : {};
-  const required: string[] = Array.isArray((schema as any).required)
-    ? (schema as any).required.filter((item: unknown): item is string => typeof item === 'string')
-    : [];
+  const { properties, required } = schemaFields(schema);
   for (const name of required) {
     if (!(name in value) || value[name] === undefined || value[name] === null || value[name] === '') {
       issues.push(`missing required parameter: ${name}`);
@@ -379,19 +379,14 @@ function hasMeaningfulArgument(value: unknown): boolean {
 
 function isObjectSchema(schema: any): boolean {
   if (schema.type === undefined) return Boolean(schema.properties) || Array.isArray(schema.required);
-  if (schema.type === 'object') return true;
-  return Array.isArray(schema.type) && schema.type.includes('object');
+  return schema.type === 'object' || (Array.isArray(schema.type) && schema.type.includes('object'));
 }
 
-function actionWords(name: string): string {
-  return expandQueryTokens(tokenizeMcpSearchText(name.replace(/[._:/-]+/g, ' '))).join(' ');
-}
+const actionWords = (name: string): string => expandQueryTokens(tokenizeMcpSearchText(name.replace(/[._:/-]+/g, ' '))).join(' ');
 
 function repeatTokens(tokens: Iterable<string>, count: number): string[] {
   const out: string[] = [];
-  for (const token of tokens) {
-    for (let index = 0; index < count; index += 1) out.push(token);
-  }
+  for (const token of tokens) for (let i = 0; i < count; i += 1) out.push(token);
   return out;
 }
 

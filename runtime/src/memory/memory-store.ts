@@ -26,10 +26,19 @@ import {
   type MemoryUpdateRequest,
 } from './contracts.js';
 import {
+  assertExpectedRevision,
   assertMemoryCaptureAllowed,
   assertMemoryContentHasNoSecrets,
+  assertScopeContext,
+  formatMemoryIssues,
+  inScope,
   MemoryPolicyError,
-  normalizeMemoryText,
+  memoryState,
+  mergeEvidence,
+  normalizedTags,
+  revisionOf,
+  sameMemory,
+  scoreMemory,
 } from './memory-policy.js';
 
 export interface FileMemoryStoreConfig {
@@ -342,133 +351,22 @@ async function atomicWriteFile(path: string, data: string): Promise<void> {
 
 function parseMemoryRecordOrThrow(body: unknown): MemoryRecord {
   const parsed = parseMemoryRecord(body);
-  if (!parsed.ok) {
-    const detail = parsed.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
-    throw new Error(`invalid memory record: ${detail}`);
-  }
+  if (!parsed.ok) throw new Error(`invalid memory record: ${formatMemoryIssues(parsed.issues)}`);
   return parsed.value;
 }
 
 function validateUpdateOrThrow(patch: MemoryUpdateRequest): MemoryUpdateRequest {
   const parsed = validateMemoryUpdateRequest(patch);
-  if (!parsed.ok) {
-    const detail = parsed.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
-    throw new Error(`invalid memory update body: ${detail}`);
-  }
+  if (!parsed.ok) throw new Error(`invalid memory update body: ${formatMemoryIssues(parsed.issues)}`);
   return parsed.value;
-}
-
-/** P15-W02: revision reader — records without the field (pre-P15-W02 files) read as 0. */
-function revisionOf(record: MemoryRecord): number {
-  return Number(record.revision ?? 0);
-}
-
-/**
- * P15-W02 CAS guard (named throw in the existing MemoryPolicyError style):
- * absent expectedRevision = skip the comparison (back-compat client
- * semantics); a mismatch throws before any field is written.
- */
-function assertExpectedRevision(current: MemoryRecord, expectedRevision: number | undefined): void {
-  if (expectedRevision === undefined) return;
-  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
-    throw new MemoryPolicyError('validation_error', `expectedRevision must be a non-negative integer: ${expectedRevision}`);
-  }
-  if (revisionOf(current) !== expectedRevision) {
-    throw new MemoryPolicyError(
-      'memory_revision_conflict',
-      `memory was modified by another session (revision ${revisionOf(current)}, expected ${expectedRevision}); re-read the current version and resubmit with a fresh expectedRevision`,
-    );
-  }
 }
 
 function normalizeCreateInput(input: MemoryCreateInput): MemoryCreateInput {
   const parsed = validateMemoryCreateRequest(input);
-  if (!parsed.ok) {
-    const detail = parsed.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
-    throw new Error(`invalid memory create body: ${detail}`);
-  }
+  if (!parsed.ok) throw new Error(`invalid memory create body: ${formatMemoryIssues(parsed.issues)}`);
   const value = parsed.value;
-  const content = value.content.trim();
   const workspace = value.workspace?.trim() || undefined;
   const project = value.project?.trim() || workspace;
   assertScopeContext(value.scope, workspace, project);
-  return {
-    ...value,
-    content,
-    workspace,
-    project,
-    tags: normalizedTags(value.tags),
-  };
-}
-
-function assertScopeContext(scope: MemoryRecord['scope'], workspace?: string, project?: string): void {
-  if (scope === 'workspace' && !workspace) {
-    throw new Error('workspace is required for workspace-scoped memory');
-  }
-  if (scope === 'project' && !project) {
-    throw new Error('project is required for project-scoped memory');
-  }
-}
-
-function normalizedTags(tags: string[]): string[] {
-  return [...new Set(tags.map((tag) => normalizeMemoryText(tag)).filter(Boolean))];
-}
-
-function mergeEvidence(current: MemoryEvidence[], incoming: MemoryEvidence[]): MemoryEvidence[] {
-  const merged = new Map(current.map((item) => [item.sourceKey, item]));
-  for (const item of incoming) merged.set(item.sourceKey, item);
-  return [...merged.values()].slice(-20);
-}
-
-function sameMemory(record: MemoryRecord, input: MemoryCreateInput): boolean {
-  if (record.scope !== input.scope) return false;
-  if (record.scope === 'workspace' && record.workspace !== input.workspace) return false;
-  if (record.scope === 'project' && (record.project ?? record.workspace) !== input.project) return false;
-  return normalizeMemoryText(record.content) === normalizeMemoryText(input.content);
-}
-
-function inScope(record: MemoryRecord, workspace?: string, project?: string): boolean {
-  if (record.scope === 'user') return true;
-  if (record.scope === 'workspace') return Boolean(workspace && record.workspace === workspace);
-  const projectKey = project ?? workspace;
-  return Boolean(projectKey && (record.project ?? record.workspace) === projectKey);
-}
-
-function scoreMemory(record: MemoryRecord, query: string): number {
-  const normalizedQuery = normalizeMemoryText(query);
-  if (!normalizedQuery) return 0;
-  const normalizedText = normalizeMemoryText(`${record.content} ${record.tags.join(' ')}`);
-  let score = normalizedText.includes(normalizedQuery) ? 4 : 0;
-  const queryTokens = memoryTokens(normalizedQuery);
-  const textTokens = memoryTokens(normalizedText);
-  for (const token of queryTokens) {
-    if (textTokens.has(token)) {
-      score += token.length >= 4 ? 1.5 : 1;
-    }
-  }
-  return score;
-}
-
-function memoryTokens(value: string): Set<string> {
-  const tokens = new Set<string>();
-  for (const token of value.match(/[a-z0-9_]{2,}/g) ?? []) tokens.add(token);
-  for (const run of value.match(/\p{Script=Han}+/gu) ?? []) {
-    if (run.length <= 4) tokens.add(run);
-    for (let index = 0; index < run.length - 1; index += 1) {
-      tokens.add(run.slice(index, index + 2));
-    }
-  }
-  const Segmenter = Intl.Segmenter;
-  if (Segmenter) {
-    for (const part of new Segmenter('zh-CN', { granularity: 'word' }).segment(value)) {
-      if (part.isWordLike && part.segment.length >= 2) tokens.add(part.segment);
-    }
-  }
-  return tokens;
-}
-
-function memoryState(record: MemoryRecord): 'active' | 'disabled' | 'deleted' {
-  if (record.deletedAt) return 'deleted';
-  if (record.disabledAt) return 'disabled';
-  return 'active';
+  return { ...value, content: value.content.trim(), workspace, project, tags: normalizedTags(value.tags) };
 }

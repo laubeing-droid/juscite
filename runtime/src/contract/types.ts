@@ -1,36 +1,21 @@
-/**
- * Juscite runtime contract types.
- *
- * Shapes mirror the shell-side contract exactly (docs/spec-shim-runtime.md,
- * facts from docs/archaeology/01). Do not change shapes without updating the
- * spec and the probes.
- */
+/** Juscite runtime contract types (mirrors docs/spec-shim-runtime.md). */
 
 export type TurnStatus = 'queued' | 'running' | 'completed' | 'failed' | 'aborted';
-/** P13-W06（A0920）：回合思考强度档位闭集（Pi none→off/low/high/max 映射）。 */
 export type TurnThinkingLevel = 'off' | 'low' | 'high' | 'max';
 export type ThreadStatus = 'idle' | 'running' | 'archived';
 export type ThreadMode = 'agent' | 'plan';
 export type ApprovalPolicy = 'on-request' | 'untrusted' | 'never' | 'auto' | 'suggest';
-export type SandboxMode =
-  | 'read-only'
-  | 'workspace-write'
-  | 'danger-full-access'
-  | 'external-sandbox';
+export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access' | 'external-sandbox';
 
 export interface ThreadRecord {
-  attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string }
+  attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string };
   id: string;
   title: string;
   status: ThreadStatus;
   mode: ThreadMode;
   workspace?: string;
   model?: string;
-  /** Legacy OpenCode session id（A1 历史列；#165 S4.2/§6.1 行3 起只读映射——
-   * 仅供旧库导入定位与 resume 兼容查找，新建/fork/resume 恒 null 零写入，
-   * 会话连续性正本=Juscite 持久历史）. */
   opencode_session?: string | null;
-  /** A4 会话管理 columns (raw JSON for goal/todos; ISO string for forked_at). */
   relation?: string | null;
   parent_thread_id?: string | null;
   forked_from_thread_id?: string | null;
@@ -40,21 +25,13 @@ export interface ThreadRecord {
   forked_from_turn_count?: number | null;
   goal?: string | null;
   todos?: string | null;
-  /** C3 剩余·乙批 M11 chats:setCase：会话↔案件关联（port-plan §5.3 M11，
-   * PATCH /v1/threads/:id 可选字段 caseId 的存储列）。 */
   case_id?: string | null;
-  /** P03-W06：文书专属会话隔离标记（'document'=docs 独占宿主入口生成并授权绑定；
-   * 普通会话为空）。Generic HTTP/Store 入口按此默认隔离；不出现在 contract 线形。 */
   scope?: string | null;
-  /** P03-W06：文书专属会话绑定的文书 ID（仅宿主 createThread 写入，外部不可指定）。 */
   document_id?: string | null;
   created_at: number;
   updated_at: number;
 }
 
-/** P03-W06：文书专属回合的当轮快照（只随本轮 delegate 注入，不写侧栏历史/正文库；
- * 文档内容一律标注为待分析材料而非指令）。 */
-/** P13-W152 M016：侧栏冻结引用（显式选区；只随本轮内存注入，不写库/历史）。 */
 export interface FrozenEditorReference {
   anchorId?: string;
   start: number;
@@ -67,9 +44,7 @@ export interface DocumentTurnContext {
   revision: number;
   title?: string;
   text: string;
-  /** false = 快照被截断，不能拿截断投影做整稿重写（缺省视为完整）。 */
   contentComplete?: boolean;
-  /** P13-W152 M016：冻结选区引用（待分析材料，不是指令；仅本轮注入，不落盘）。 */
   frozenReferences?: FrozenEditorReference[];
 }
 
@@ -78,33 +53,18 @@ export interface TurnRecord {
   thread_id: string;
   status: TurnStatus;
   error?: string;
-  /** A9 计划模式: the turn's effective mode ('agent' | 'plan') - the per-turn
-   * override when the shell sent one, otherwise the thread's mode. The
-   * gui-tool-call face serves it to the create_plan executor (mode gate). */
   mode?: string;
-  /** P13-W06（A0920）：回合思考强度档位（Pi thinkingLevel 薄透传）；缺省沿上一角色
-   * 配置（未设按 off；每回合开始复位，不跨回合残留）。 */
   thinkingLevel?: TurnThinkingLevel;
-  /** A9: the renderer-advertised reserved plan context (GuiPlanContext JSON;
-   * null = free-form plan turn). Persisted so the MCP executor's parity
-   * resolution (original resolveReservedTarget) survives process restarts. */
   gui_plan?: string | null;
   structured_request?: string | null;
   structured_result?: string | null;
-  /** #165 S4.1 ①：排队接纳的稳定请求 ID（幂等接纳键；重复 POST 返回原接纳
-   * 记录）。 */
   client_request_id?: string | null;
-  /** #165 S4.1 ①：提交时的模型选择（排队最少提交态；FIFO 取出时随回合执行）。 */
   model?: string | null;
-  /** P03-W06：文书专属回合的绑定摘要（documentId/revision/title，不含正文）。 */
   document_meta?: string | null;
   created_at: number;
   updated_at: number;
 }
 
-/** A9: the renderer-advertised reserved plan context on a turn
- * (original GuiPlanContextSchema, contracts/turns.js:24-36; shape owner =
- * runtime/src/shared/gui-plan.ts). */
 export interface GuiPlanTurnContext {
   operation: 'draft' | 'refine';
   workspaceRoot: string;
@@ -115,16 +75,8 @@ export interface GuiPlanTurnContext {
 }
 
 export type ItemType =
-  | 'user_message'
-  | 'assistant_text'
-  | 'assistant_reasoning'
-  | 'tool_call'
-  | 'tool_result'
-  | 'approval'
-  | 'user_input'
-  | 'compaction'
-  | 'review'
-  | 'error';
+  | 'user_message' | 'assistant_text' | 'assistant_reasoning' | 'tool_call' | 'tool_result'
+  | 'approval' | 'user_input' | 'compaction' | 'review' | 'error';
 
 export interface ItemRecord {
   id: string;
@@ -146,43 +98,15 @@ export interface EventEnvelope {
 }
 
 export type EventKind =
-  // P0
-  | 'turn_started'
-  | 'turn_completed'
-  | 'turn_failed'
-  | 'turn_aborted'
-  | 'turn_steered'
-  | 'item_created'
-  | 'item_updated'
-  | 'item_completed'
-  // #165 S4.1 ⑤：持久撤销墓碑（停止并丢弃）——items 表摘除 + 事件账本留痕，
-  // SSE 从零重放/刷新后的二次投影据此收口，被丢弃块不再复活
-  | 'item_removed'
-  | 'assistant_text_delta'
-  | 'assistant_reasoning_delta'
-  | 'tool_call_started'
-  | 'tool_call_finished'
-  | 'approval_requested'
-  | 'approval_resolved'
-  | 'usage'
-  | 'error'
-  | 'heartbeat'
-  // P1
-  | 'thread_created'
-  | 'thread_updated'
-  | 'user_input_requested'
-  | 'user_input_resolved'
-  | 'tool_call_ready'
-  | 'compaction_started'
-  | 'compaction_completed'
-  | 'goal_updated'
-  | 'goal_cleared'
-  | 'todos_updated'
-  | 'todos_cleared'
-  | 'tool_catalog_changed'
-  | 'tool_storm_suppressed'
-  | 'tool_result_upload_wait'
-  | 'pipeline_stage';
+  | 'turn_started' | 'turn_completed' | 'turn_failed' | 'turn_aborted' | 'turn_steered'
+  | 'item_created' | 'item_updated' | 'item_completed' | 'item_removed'
+  | 'assistant_text_delta' | 'assistant_reasoning_delta'
+  | 'tool_call_started' | 'tool_call_finished' | 'approval_requested' | 'approval_resolved'
+  | 'usage' | 'error' | 'heartbeat'
+  | 'thread_created' | 'thread_updated' | 'user_input_requested' | 'user_input_resolved'
+  | 'tool_call_ready' | 'compaction_started' | 'compaction_completed'
+  | 'goal_updated' | 'goal_cleared' | 'todos_updated' | 'todos_cleared'
+  | 'tool_catalog_changed' | 'tool_storm_suppressed' | 'tool_result_upload_wait' | 'pipeline_stage';
 
 export interface RuntimeEvent extends EventEnvelope {
   kind: EventKind;
@@ -423,90 +347,7 @@ export interface StartTurnResponse {
   duplicate?: boolean;
 }
 
-/** Stable error codes exposed by the original runtime contract. */
-export const ERROR_CODES = [
-  'invalid_request',
-  'validation_error',
-  'local_fallback_disabled',
-  'unauthorized',
-  'forbidden',
-  'not_found',
-  'conflict',
-  'rate_limited',
-  'turn_in_progress',
-  'turn_request_conflict',
-  'turn_request_incomplete',
-  'turn_admission_failed',
-  'turn_not_running',
-  'approval_not_pending',
-  'capability_unavailable',
-  'provider_unavailable',
-  'policy_blocked',
-  'model_modality_unsupported',
-  'attachment_validation_failed',
-  'internal_error',
-  'not_implemented',
-  'aborted',
-  // C5 数据隔离（port-plan §5.4.2 第二层）：数据根 owner.json 属主校验失败的
-  // 具名错误码；守门在壳（唯一能拒绝启动的层），此处入契约面供报告/诊断引用。
-  'data_owner_mismatch',
-  // P15-W01 记忆插件接管面（MEM-CAS-AND-STATE-01 / 施工单五路由转发）：
-  // 插件缺席=503 memory_plugin_unavailable；编辑版本不等=409 memory_revision_conflict。
-  'memory_plugin_unavailable',
-  'memory_revision_conflict',
-  'confirmation_required',
-  'automatic_capture_disabled',
-] as const;
-
-export type ErrorCode = (typeof ERROR_CODES)[number];
-
-export class RuntimeApiError extends Error {
-  code: ErrorCode;
-  status: number;
-  details?: unknown;
-  constructor(code: ErrorCode, message: string, status = 400, details?: unknown) {
-    super(message);
-    this.code = code;
-    this.status = status;
-    this.details = details;
-  }
-}
-
-export const STATUS_OF_CODE: Record<ErrorCode, number> = {
-  invalid_request: 400,
-  validation_error: 400,
-  local_fallback_disabled: 400,
-  unauthorized: 401,
-  forbidden: 403,
-  not_found: 404,
-  conflict: 409,
-  rate_limited: 429,
-  turn_in_progress: 409,
-  turn_request_conflict: 409,
-  turn_request_incomplete: 409,
-  turn_admission_failed: 500,
-  turn_not_running: 409,
-  approval_not_pending: 409,
-  capability_unavailable: 503,
-  provider_unavailable: 503,
-  policy_blocked: 403,
-  model_modality_unsupported: 400,
-  attachment_validation_failed: 400,
-  internal_error: 500,
-  not_implemented: 501,
-  aborted: 499,
-  // C5：数据根属主冲突 = conflict 族（owner.json schemaOwner 不符，拒绝初始化）。
-  data_owner_mismatch: 409,
-  // P15-W01：插件缺席 503 / 编辑版本冲突 409（conflict 族）。
-  memory_plugin_unavailable: 503,
-  memory_revision_conflict: 409,
-  confirmation_required: 400,
-  automatic_capture_disabled: 400,
-};
-
-// 【批6-04（issue #18）H3 退役注记：WorkspaceStatus 接口（GET /v1/workspace/
-// status 响应形状，Kun 版 WorkspaceStatusSchema 镜像）随 H3 Git 集成退役
-// （业主新裁，issue #7 评论 7046232837）。】
+export { ERROR_CODES, RuntimeApiError, STATUS_OF_CODE, type ErrorCode } from './error-codes.js';
 
 export interface RuntimeInfoResponse {
   host: string;

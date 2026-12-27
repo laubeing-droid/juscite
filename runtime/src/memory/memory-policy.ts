@@ -95,6 +95,95 @@ export function containsSecret(content: string): boolean {
   return SECRET_PATTERNS.some((pattern) => pattern.test(content));
 }
 
+import type { MemoryEvidence, MemoryRecord, MemoryScope } from './contracts.js';
+
 export function containsSensitiveIdentifier(content: string): boolean {
   return SENSITIVE_PATTERNS.some((pattern) => pattern.test(content));
+}
+
+export function formatMemoryIssues(issues: readonly { path: (string | number)[]; message: string }[]): string {
+  return issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
+}
+
+export function revisionOf(record: MemoryRecord): number {
+  return Number(record.revision ?? 0);
+}
+
+export function assertExpectedRevision(current: MemoryRecord, expectedRevision: number | undefined): void {
+  if (expectedRevision === undefined) return;
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new MemoryPolicyError('validation_error', `expectedRevision must be a non-negative integer: ${expectedRevision}`);
+  }
+  if (revisionOf(current) !== expectedRevision) {
+    throw new MemoryPolicyError(
+      'memory_revision_conflict',
+      `memory was modified by another session (revision ${revisionOf(current)}, expected ${expectedRevision}); re-read the current version and resubmit with a fresh expectedRevision`,
+    );
+  }
+}
+
+export function assertScopeContext(scope: MemoryScope, workspace?: string, project?: string): void {
+  if (scope === 'workspace' && !workspace) throw new Error('workspace is required for workspace-scoped memory');
+  if (scope === 'project' && !project) throw new Error('project is required for project-scoped memory');
+}
+
+export function normalizedTags(tags: string[]): string[] {
+  return [...new Set(tags.map((tag) => normalizeMemoryText(tag)).filter(Boolean))];
+}
+
+export function mergeEvidence(current: MemoryEvidence[], incoming: MemoryEvidence[]): MemoryEvidence[] {
+  const merged = new Map(current.map((item) => [item.sourceKey, item]));
+  for (const item of incoming) merged.set(item.sourceKey, item);
+  return [...merged.values()].slice(-20);
+}
+
+export function sameMemory(
+  record: MemoryRecord,
+  input: { scope: MemoryScope; workspace?: string; project?: string; content: string },
+): boolean {
+  if (record.scope !== input.scope) return false;
+  if (record.scope === 'workspace' && record.workspace !== input.workspace) return false;
+  if (record.scope === 'project' && (record.project ?? record.workspace) !== input.project) return false;
+  return normalizeMemoryText(record.content) === normalizeMemoryText(input.content);
+}
+
+export function inScope(record: MemoryRecord, workspace?: string, project?: string): boolean {
+  if (record.scope === 'user') return true;
+  if (record.scope === 'workspace') return Boolean(workspace && record.workspace === workspace);
+  const projectKey = project ?? workspace;
+  return Boolean(projectKey && (record.project ?? record.workspace) === projectKey);
+}
+
+export function memoryTokens(value: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const token of value.match(/[a-z0-9_]{2,}/g) ?? []) tokens.add(token);
+  for (const run of value.match(/\p{Script=Han}+/gu) ?? []) {
+    if (run.length <= 4) tokens.add(run);
+    for (let i = 0; i < run.length - 1; i += 1) tokens.add(run.slice(i, i + 2));
+  }
+  const Segmenter = Intl.Segmenter;
+  if (Segmenter) {
+    for (const part of new Segmenter('zh-CN', { granularity: 'word' }).segment(value)) {
+      if (part.isWordLike && part.segment.length >= 2) tokens.add(part.segment);
+    }
+  }
+  return tokens;
+}
+
+export function scoreMemory(record: MemoryRecord, query: string): number {
+  const normalizedQuery = normalizeMemoryText(query);
+  if (!normalizedQuery) return 0;
+  const normalizedText = normalizeMemoryText(`${record.content} ${record.tags.join(' ')}`);
+  let score = normalizedText.includes(normalizedQuery) ? 4 : 0;
+  const textTokens = memoryTokens(normalizedText);
+  for (const token of memoryTokens(normalizedQuery)) {
+    if (textTokens.has(token)) score += token.length >= 4 ? 1.5 : 1;
+  }
+  return score;
+}
+
+export function memoryState(record: MemoryRecord): 'active' | 'disabled' | 'deleted' {
+  if (record.deletedAt) return 'deleted';
+  if (record.disabledAt) return 'disabled';
+  return 'active';
 }

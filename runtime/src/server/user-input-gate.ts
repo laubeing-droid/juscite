@@ -236,84 +236,34 @@ function normalizeQuestion(value: unknown, index: number, fallbackId: string): U
   };
 }
 
-export function normalizeUserInputQuestions(
-  args: { questions?: unknown; id?: unknown },
-  fallbackId: string,
-  fallbackPrompt: string,
-): UserInputQuestion[] {
+export function normalizeUserInputQuestions(args: { questions?: unknown; id?: unknown }, fallbackId: string, fallbackPrompt: string): UserInputQuestion[] {
   const rawQuestions = Array.isArray(args.questions) ? args.questions : null;
   if (rawQuestions && rawQuestions.length > 0) {
-    const questions = rawQuestions
-      .map((q, index) => normalizeQuestion(q, index, fallbackId))
-      .filter((q): q is UserInputQuestion => q !== null);
+    const questions = rawQuestions.map((q, index) => normalizeQuestion(q, index, fallbackId)).filter((q): q is UserInputQuestion => q !== null);
     if (questions.length > 0) return questions;
   }
   return [{ header: 'Input', id: String(args.id ?? fallbackId), question: fallbackPrompt, options: [] }];
 }
 
-// ---------------------------------------------------------------------------
-// the ask flow (executor-side; original agent-loop awaitUserInput + the
-// local-tool-host execute merged into the runtime HTTP face)
-// ---------------------------------------------------------------------------
-
-/**
- * A7 MCP-executor ask: park a user input for the running turn of a thread,
- * emit the event pair, and long-poll until the shell adjudicates (POST
- * /v1/user-inputs/{id}) or the turn ends (→ cancelled). The resolution is
- * the tool output the kernel conversation continues with.
- *
- * #165 S3（方案 §3.3 入口归属）：`input.turnId` 在场时归属走**显式绑定回合**
- * （Pi 进程内执行臂在回合执行时已绑定精确 threadId/turnId——不再按「当前活
- * 跃回合」反查；同 askToolApproval 同款 fail-closed 校验）。缺席=旧反查。
- */
+/** A7 MCP-executor ask: park a user input for the running turn of a thread, emit event pair, and long-poll until adjudicated or cancelled. */
 export async function askUserInput(
-  gate: UserInputGate,
-  store: Store,
-  bus: EventBus,
+  gate: UserInputGate, store: Store, bus: EventBus,
   input: { threadId: string; prompt?: unknown; question?: unknown; message?: unknown; questions?: unknown; turnId?: string },
 ): Promise<UserInputResolution & { inputId: string }> {
   const turn = input.turnId ? store.getTurn(input.turnId) : store.runningTurnOfThread(input.threadId);
   if (!turn || turn.thread_id !== input.threadId || (input.turnId !== undefined && turn.status !== 'running')) {
-    // a parked ask with no owning running turn is orphaned - fail closed
-    // (same face as the A6 approval ask)
     throw new RuntimeApiError('turn_not_running', `no running turn on thread ${input.threadId} to ask user input`, 409);
   }
-  // original id format (local-tool-host.js:268): in_<random 8>
   const inputId = `in_${Math.random().toString(36).slice(2, 10)}`;
   const itemId = `item_${inputId}`;
   const prompt = String(input.prompt ?? input.question ?? input.message ?? 'Input requested');
   const questions = normalizeUserInputQuestions(input as { questions?: unknown; id?: unknown }, inputId, prompt);
-  const item: TurnItem = {
-    id: itemId,
-    turnId: turn.id,
-    threadId: input.threadId,
-    role: 'tool',
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    kind: 'user_input',
-    inputId,
-    prompt,
-    questions,
-  };
+  const item: TurnItem = { id: itemId, turnId: turn.id, threadId: input.threadId, role: 'tool', status: 'pending', createdAt: new Date().toISOString(), kind: 'user_input', inputId, prompt, questions };
   store.createItem(item);
   bus.emit(input.threadId, 'item_created', { item }, { turnId: turn.id, itemId: item.id });
   bus.emit(input.threadId, 'user_input_requested', { inputId, status: 'pending', prompt, questions }, { turnId: turn.id, itemId: item.id });
-  const resolution = await gate.request({
-    id: inputId,
-    itemId,
-    threadId: input.threadId,
-    turnId: turn.id,
-    prompt,
-    questions,
-    status: 'pending',
-    createdAt: item.createdAt,
-  });
-  store.updateItem(itemId, {
-    status: resolution.status,
-    finishedAt: new Date().toISOString(),
-    // A0634：skipped 列表与提交答案随 item 持久化（刷新历史后映射面仍可透传）
-    ...(resolution.status === 'submitted' ? { answers: resolution.answers, skipped: resolution.skipped } : {}),
-  });
+  const resolution = await gate.request({ id: inputId, itemId, threadId: input.threadId, turnId: turn.id, prompt, questions, status: 'pending', createdAt: item.createdAt });
+  store.updateItem(itemId, { status: resolution.status, finishedAt: new Date().toISOString(), ...(resolution.status === 'submitted' ? { answers: resolution.answers, skipped: resolution.skipped } : {}) });
   bus.emit(input.threadId, 'user_input_resolved', { inputId, status: resolution.status, prompt, questions }, { turnId: turn.id, itemId: item.id });
   return { inputId, ...resolution };
 }
@@ -324,103 +274,76 @@ export async function askUserInput(
 // answers with)
 // ---------------------------------------------------------------------------
 
-/**
- * A0634 扩充后的提交体解析：逐题答案支持 values 数组（多选，保 Other 文本）
- * 与 attachments（documents 项的 immutable attachmentID+只展示的文件名），
- * 支持 skipped 列表；同一 question ID 既重复作答、或既作答又跳过，在入口拒绝。
- * 上传失败的文件只有 filename 没有 attachmentID —— 不得凭 filename 提交成功。
- */
+type ValidationIssue = { path: (string | number)[]; message: string };
+
+function parseAnswerAttachments(rawAttachments: unknown, i: number, issues: ValidationIssue[]): UserInputAnswerAttachment[] | undefined {
+  if (rawAttachments === undefined) return undefined;
+  if (!Array.isArray(rawAttachments)) {
+    issues.push({ path: ['answers', i, 'attachments'], message: 'must be an array of {attachmentId, name?}' });
+    return undefined;
+  }
+  const attachments: UserInputAnswerAttachment[] = [];
+  rawAttachments.forEach((upload, j) => {
+    if (!upload || typeof upload !== 'object' || Array.isArray(upload)) {
+      issues.push({ path: ['answers', i, 'attachments', j], message: 'must be an object {attachmentId, name?}' });
+      return;
+    }
+    const u = upload as Record<string, unknown>;
+    const attachmentId = typeof u.attachmentId === 'string' ? u.attachmentId.trim() : '';
+    if (!attachmentId) {
+      issues.push({ path: ['answers', i, 'attachments', j, 'attachmentId'], message: 'required non-empty string (a filename alone cannot be submitted; upload the file first)' });
+      return;
+    }
+    attachments.push({ attachmentId, ...(typeof u.name === 'string' && u.name.trim() ? { name: u.name.trim() } : {}) });
+  });
+  return attachments;
+}
+
+function parseAnswerEntry(entry: unknown, i: number, seenIds: Set<string>, issues: ValidationIssue[]): UserInputAnswer | null {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    issues.push({ path: ['answers', i], message: 'must be an object {id,label,value?}' });
+    return null;
+  }
+  const a = entry as Record<string, unknown>;
+  const id = typeof a.id === 'string' ? a.id.trim() : '';
+  const labelOk = typeof a.label === 'string' && a.label.trim().length > 0;
+  if (!id) issues.push({ path: ['answers', i, 'id'], message: 'required non-empty string' });
+  if (!labelOk) issues.push({ path: ['answers', i, 'label'], message: 'required non-empty string' });
+  if (id && seenIds.has(id)) { issues.push({ path: ['answers', i, 'id'], message: `duplicate answer for question id "${id}"` }); return null; }
+  if (!id) return null;
+  seenIds.add(id);
+  let values: string[] | undefined;
+  if (a.values !== undefined) {
+    if (!Array.isArray(a.values) || !a.values.every((v) => typeof v === 'string')) issues.push({ path: ['answers', i, 'values'], message: 'must be an array of strings' });
+    else if (a.values.length > 0) values = (a.values as string[]).map((v) => v.trim()).filter((v) => v.length > 0);
+  }
+  const attachments = parseAnswerAttachments(a.attachments, i, issues);
+  if (!labelOk) return null;
+  const label = (a.label as string).trim();
+  if (attachments && attachments.length > 0) return { id, label, value: JSON.stringify(attachments.map((u) => u.attachmentId)), attachments };
+  if (values && values.length > 0) return { id, label, value: JSON.stringify(values), values };
+  return { id, label, value: typeof a.value === 'string' ? a.value : '' };
+}
+
+/** A0634 提交体解析：支持 values 多选、attachments（必填 attachmentId）与 skipped 列表。 */
 export function parseUserInputResolveBody(
   body: unknown,
-): { ok: true; resolution: UserInputResolution } | { ok: false; issues: { path: (string | number)[]; message: string }[] } {
+): { ok: true; resolution: UserInputResolution } | { ok: false; issues: ValidationIssue[] } {
   if (body === null || body === undefined || typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, issues: [{ path: [], message: 'body must be a JSON object {answers?, skipped?, cancelled?}' }] };
   }
   const raw = body as Record<string, unknown>;
-  const issues: { path: (string | number)[]; message: string }[] = [];
-  if (raw.cancelled !== undefined && typeof raw.cancelled !== 'boolean') {
-    issues.push({ path: ['cancelled'], message: 'must be a boolean' });
-  }
+  const issues: ValidationIssue[] = [];
+  if (raw.cancelled !== undefined && typeof raw.cancelled !== 'boolean') issues.push({ path: ['cancelled'], message: 'must be a boolean' });
   let answers: UserInputAnswer[] | undefined;
   if (raw.answers !== undefined) {
-    if (!Array.isArray(raw.answers)) {
-      issues.push({ path: ['answers'], message: 'must be an array of {id,label,value?}' });
-    } else {
+    if (!Array.isArray(raw.answers)) issues.push({ path: ['answers'], message: 'must be an array of {id,label,value?}' });
+    else {
       answers = [];
       const seenIds = new Set<string>();
-      raw.answers.forEach((entry, i) => {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-          issues.push({ path: ['answers', i], message: 'must be an object {id,label,value?}' });
-          return;
-        }
-        const a = entry as Record<string, unknown>;
-        const id = typeof a.id === 'string' ? a.id.trim() : '';
-        const idOk = id.length > 0;
-        const labelOk = typeof a.label === 'string' && a.label.trim().length > 0;
-        if (!idOk) issues.push({ path: ['answers', i, 'id'], message: 'required non-empty string' });
-        if (!labelOk) issues.push({ path: ['answers', i, 'label'], message: 'required non-empty string' });
-        if (idOk && seenIds.has(id)) {
-          // 重复 question ID 入口拒绝
-          issues.push({ path: ['answers', i, 'id'], message: `duplicate answer for question id "${id}"` });
-          return;
-        }
-        if (!idOk) return;
-        seenIds.add(id);
-        // 多选答案数组（选中 label 列表，含 Other 的自由文本）
-        let values: string[] | undefined;
-        if (a.values !== undefined) {
-          if (!Array.isArray(a.values) || !a.values.every((v) => typeof v === 'string')) {
-            issues.push({ path: ['answers', i, 'values'], message: 'must be an array of strings' });
-          } else if (a.values.length > 0) {
-            values = (a.values as string[]).map((v) => v.trim()).filter((v) => v.length > 0);
-          }
-        }
-        // documents 项附件引用：attachmentID 必填；只有文件名不得提交成功
-        let attachments: UserInputAnswerAttachment[] | undefined;
-        if (a.attachments !== undefined) {
-          if (!Array.isArray(a.attachments)) {
-            issues.push({ path: ['answers', i, 'attachments'], message: 'must be an array of {attachmentId, name?}' });
-          } else {
-            attachments = [];
-            a.attachments.forEach((upload, j) => {
-              if (!upload || typeof upload !== 'object' || Array.isArray(upload)) {
-                issues.push({ path: ['answers', i, 'attachments', j], message: 'must be an object {attachmentId, name?}' });
-                return;
-              }
-              const uploadRecord = upload as Record<string, unknown>;
-              const attachmentId = typeof uploadRecord.attachmentId === 'string' ? uploadRecord.attachmentId.trim() : '';
-              if (!attachmentId) {
-                issues.push({ path: ['answers', i, 'attachments', j, 'attachmentId'], message: 'required non-empty string (a filename alone cannot be submitted; upload the file first)' });
-                return;
-              }
-              attachments!.push({ attachmentId, ...(typeof uploadRecord.name === 'string' && uploadRecord.name.trim() ? { name: uploadRecord.name.trim() } : {}) });
-            });
-          }
-        }
-        if (!labelOk) return;
-        if (attachments && attachments.length > 0) {
-          const names = attachments.map((upload) => upload.name ?? upload.attachmentId);
-          answers!.push({
-            id,
-            label: labelOk ? (a.label as string).trim() : names.join(', '),
-            value: JSON.stringify(attachments.map((upload) => upload.attachmentId)),
-            attachments,
-          });
-        } else if (values && values.length > 0) {
-          answers!.push({
-            id,
-            label: (a.label as string).trim(),
-            value: JSON.stringify(values),
-            values,
-          });
-        } else {
-          answers!.push({ id, label: (a.label as string).trim(), value: typeof a.value === 'string' ? a.value : '' });
-        }
-      });
+      raw.answers.forEach((entry, i) => { const parsed = parseAnswerEntry(entry, i, seenIds, issues); if (parsed) answers!.push(parsed); });
     }
   }
-  // 逐题 skip 列表（A0634：单项 skip 与整次取消区分；skip 的题不再出现在
-  // answers 里，同一题既作答又跳过在入口拒绝）
   let skipped: string[] | undefined;
   if (raw.skipped !== undefined) {
     if (!Array.isArray(raw.skipped) || !raw.skipped.every((id) => typeof id === 'string')) {
@@ -429,9 +352,7 @@ export function parseUserInputResolveBody(
       skipped = [...new Set((raw.skipped as string[]).map((id) => id.trim()).filter((id) => id.length > 0))];
       if (answers) {
         const answered = new Set(answers.map((a) => a.id));
-        skipped.forEach((id, i) => {
-          if (answered.has(id)) issues.push({ path: ['skipped', i], message: `question "${id}" is both answered and skipped` });
-        });
+        skipped.forEach((id, i) => { if (answered.has(id)) issues.push({ path: ['skipped', i], message: `question "${id}" is both answered and skipped` }); });
       }
     }
   }
