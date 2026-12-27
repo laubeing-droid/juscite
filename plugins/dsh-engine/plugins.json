@@ -8,12 +8,10 @@
     { "source": "legal" },
     { "source": "schedule-links" },
     { "source": "cases" },
-    { "source": "data-provider" },
     { "source": "knowledge" },
     { "source": "calc" },
     { "source": "butler" },
     { "source": "viz" },
-    { "source": "patent" },
     { "source": "memory" }
   ]
 }

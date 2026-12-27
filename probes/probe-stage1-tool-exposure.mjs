@@ -93,7 +93,7 @@ async function setupHarness() {
     registerToolNames: (names) => registerExternalToolNames(names),
     registerToolPolicies: () => {},
   });
-  const realPlugins = ['workspace', 'skills', 'flow', 'legal', 'cases', 'data-provider', 'calc', 'butler', 'viz', 'patent'];
+  const realPlugins = ['workspace', 'skills', 'flow', 'legal', 'cases', 'calc', 'butler', 'viz'];
   for (const name of realPlugins) {
     const rep = await host.mountPackage(resolve(REPO, 'plugins', 'dsh-engine', name));
     if (rep.some((r) => r.status !== 'started')) {

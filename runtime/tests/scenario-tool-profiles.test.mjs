@@ -25,7 +25,7 @@ test('selectDefaultProgressiveTools strictly enforces policy === auto and scenar
     { name: 'docx_edit', module: 'juscite.bridge.juscite-docs', policy: 'auto' },
     { name: 'case_documents_list', module: 'juscite.bridge.juscite-workspace', policy: 'auto' },
     { name: 'case_file_read', module: 'juscite.bridge.juscite-workspace', policy: 'on-request' },
-    { name: 'patent_search', module: 'juscite.bridge.juscite-patent', policy: 'auto' },
+    { name: 'patent_search', module: 'juscite.bridge.juscite-legal', policy: 'auto' },
   ];
 
   const general = selectDefaultProgressiveTools(records, { mode: 'agent', hasCaseId: false });
