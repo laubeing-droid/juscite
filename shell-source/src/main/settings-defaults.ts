@@ -210,7 +210,7 @@ export function defaultSettings(): ShellSettings {
     uiFontScale: DEFAULT_UI_FONT_SCALE,
     documentLayoutEngine: 'modern',
     legalConsent: null,
-    provider: {},
+    provider: { providers: [] },
     agents: { juscite: defaultJusciteRuntimeSettings() },
     workspaceRoot: join(homedir(), 'Desktop'),
     log: { enabled: true, retentionDays: 2 },

@@ -25,7 +25,7 @@ export function buildCommandPaletteItems(): CommandPaletteItem[] {
     { id: 'doc-writing', label: '起草文书', description: '打开文书起草与模板工作区', keywords: ['doc', 'write', 'draft', '文书', '起草', '模板'], run: () => s.openDocumentWriting() },
     { id: 'legal-research', label: '查法规与案例', description: '打开法规检索与类案研究面板', keywords: ['law', 'research', 'statute', '法规', '案例', '检索'], run: () => s.openLegalResearch() },
     { id: 'desensitize', label: '本地脱敏', description: '在本机对文书或案卷材料进行脱敏处理', keywords: ['privacy', 'redact', '脱敏', '隐私'], run: () => s.setRoute('desensitize') },
-    { id: 'data-compliance', label: '数据合规', description: '打开数据合规检查工作区', keywords: ['compliance', '合规', '审查'], run: () => s.setRoute('data-compliance') },
+    { id: 'data-compliance', label: '数据合规', description: '打开数据合规检查工作区', keywords: ['compliance', '合规', '审查'], run: () => s.setRoute('dataCompliance') },
     { id: 'schedule', label: '日程与任务', description: '查看或新建开庭、期限与待办日程', keywords: ['schedule', 'calendar', 'task', '日程', '期限', '任务'], run: () => s.openSchedule() },
     { id: 'side-chat', label: '新建侧栏对话', description: '在右侧打开一条独立并行问答', keywords: ['side', '侧栏', '并行'], run: () => s.openSideConversationDraft() },
     { id: 'workspace', label: '切换工作区目录', description: '选择案件或文书所在本地文件夹', keywords: ['workspace', 'folder', '工作区', '目录'], shortcut: 'Ctrl+O', run: () => { void s.chooseWorkspace() } },
@@ -128,19 +128,38 @@ function CommandPaletteDialog({
   onClose: () => void
   onExecute: (item: CommandPaletteItem | undefined) => void
 }): ReactElement {
+  const dialogRef = useRef<HTMLDivElement>(null)
   const activeOption = filtered[activeIndex]
   const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
+    if (event.key === 'Tab') {
+      const container = dialogRef.current
+      if (!container) return
+      const focusables = [...container.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )].filter((el) => !el.hasAttribute('hidden') && el.getAttribute('aria-hidden') !== 'true')
+      event.preventDefault()
+      if (focusables.length === 0) return
+      const active = document.activeElement as HTMLElement | null
+      const currentIndex = active ? focusables.indexOf(active) : -1
+      const nextIndex = event.shiftKey
+        ? (currentIndex <= 0 ? focusables.length - 1 : currentIndex - 1)
+        : (currentIndex < 0 || currentIndex >= focusables.length - 1 ? 0 : currentIndex + 1)
+      focusables[nextIndex].focus()
+      return
+    }
     if (!filtered.length) return
     if (event.key === 'ArrowDown') { event.preventDefault(); setActiveIndex((i) => (i + 1) % filtered.length); return }
     if (event.key === 'ArrowUp') { event.preventDefault(); setActiveIndex((i) => (i - 1 + filtered.length) % filtered.length); return }
     if (event.key === 'Home') { event.preventDefault(); setActiveIndex(0); return }
     if (event.key === 'End') { event.preventDefault(); setActiveIndex(filtered.length - 1); return }
-    if (event.key === 'Enter') { event.preventDefault(); onExecute(filtered[activeIndex]) }
+    if (event.key === 'Enter' && (event.target as HTMLElement | null)?.tagName !== 'BUTTON') {
+      event.preventDefault(); onExecute(filtered[activeIndex])
+    }
   }
   return (
     <div className="ds-no-drag fixed inset-0 z-[110] flex items-start justify-center bg-slate-950/35 px-4 pt-[12vh] backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="command-palette-title" data-command-palette="true" onKeyDown={onDialogKeyDown} className="w-full max-w-[540px] overflow-hidden rounded-2xl border border-ds-border bg-ds-card shadow-[0_26px_80px_rgba(15,23,42,0.28)]">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="command-palette-title" data-command-palette="true" onKeyDown={onDialogKeyDown} className="w-full max-w-[540px] overflow-hidden rounded-2xl border border-ds-border bg-ds-card shadow-[0_26px_80px_rgba(15,23,42,0.28)]">
         <div className="flex items-center gap-2.5 border-b border-ds-border-muted px-3.5 py-2.5">
           <Search className="h-4 w-4 shrink-0 text-ds-muted" aria-hidden="true" />
           <label id="command-palette-title" htmlFor="command-palette-input" className="sr-only">命令面板</label>

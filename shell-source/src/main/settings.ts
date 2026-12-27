@@ -87,11 +87,24 @@ function applyPatchGroups(current: ShellSettings, next: ShellSettings, incomingP
       next.write = nextWrite as ShellSettings['write'];
     } else if (PATCH_MERGE_GROUPS.has(key) && isPlainRecord(value)) {
       const existing = current[key];
-      next[key] = { ...(isPlainRecord(existing) ? existing : {}), ...value };
+      const merged: Record<string, unknown> = { ...(isPlainRecord(existing) ? existing : {}), ...value };
+      if (key === 'provider' && !Array.isArray(merged['providers'])) {
+        merged['providers'] = isPlainRecord(existing) && Array.isArray(existing['providers']) ? existing['providers'] : [];
+      }
+      next[key] = merged;
     } else {
       (next as Record<string, unknown>)[key] = value;
     }
   }
+}
+
+function normalizeProviderRecord(raw: unknown, defaults: Record<string, unknown>): Record<string, unknown> {
+  const rec = isPlainRecord(raw) ? raw : {};
+  return {
+    ...defaults,
+    ...rec,
+    providers: Array.isArray(rec['providers']) ? rec['providers'] : []
+  };
 }
 
 function hydrateParsedSettings(
@@ -121,7 +134,7 @@ function hydrateParsedSettings(
   return {
     ...defaults,
     ...parsedRest,
-    provider: (parsed['provider'] as Record<string, unknown> | undefined) ?? {},
+    provider: normalizeProviderRecord(parsed['provider'], defaults.provider),
     log: { ...defaults.log, ...((parsed['log'] as object | undefined) ?? {}) },
     notifications: { ...defaults.notifications, ...((parsed['notifications'] as object | undefined) ?? {}) },
     guiUpdate: { ...defaults.guiUpdate, ...((parsed['guiUpdate'] as object | undefined) ?? {}) },
@@ -226,6 +239,7 @@ export class SettingsStore {
       delete doc.credentialStatus;
     }
     applyPatchGroups(this.value, next, incomingPatch);
+    next.provider = normalizeProviderRecord(next.provider, defaultSettings().provider);
     reconcileSecretMasks(this.value, next, partial);
     next.agents.juscite.dataDir = upgradeLegacyDataDir(next.agents.juscite.dataDir);
     next.agents.juscite.port = upgradeLegacyPort(next.agents.juscite.port);

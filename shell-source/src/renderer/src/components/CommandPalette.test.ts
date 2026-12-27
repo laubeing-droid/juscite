@@ -104,4 +104,51 @@ describe('CommandPalette (#177 item 9)', () => {
     expect(filterCommandPaletteItems(items, 'law').map((i) => i.id)).toEqual(['legal-research'])
     expect(filterCommandPaletteItems(items, '不存在的命令xyz')).toEqual([])
   })
+
+  it('routes data-compliance item to valid AppRoute "dataCompliance" (BUG-05)', async () => {
+    await mountPalette(true)
+    const option = document.querySelector<HTMLButtonElement>('#command-palette-option-data-compliance')
+    expect(option).not.toBeNull()
+    await act(async () => { option!.click() })
+    expect(storeActions.setRoute).toHaveBeenCalledWith('dataCompliance')
+    expect(document.querySelector('[data-command-palette="true"]')).toBeNull()
+  })
+
+  it('traps Tab and Shift+Tab focus strictly inside the aria-modal dialog (BUG-07)', async () => {
+    const bgMenuButton = document.createElement('button')
+    bgMenuButton.type = 'button'
+    bgMenuButton.textContent = '编辑'
+    document.body.appendChild(bgMenuButton)
+
+    await mountPalette(true)
+    const dialog = document.querySelector<HTMLElement>('[data-command-palette="true"]')!
+    const input = dialog.querySelector<HTMLInputElement>('#command-palette-input')!
+    const focusables = [...dialog.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')]
+    expect(focusables.length).toBeGreaterThan(2)
+    expect(document.activeElement).toBe(input)
+
+    // Shift+Tab from first focusable wraps to the last focusable inside dialog
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(focusables[focusables.length - 1])
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    // Tab from last focusable wraps back to the first focusable (input), never escaping to bgMenuButton
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement).toBe(input)
+    expect(document.activeElement).not.toBe(bgMenuButton)
+
+    // Repeated Tab presses stay strictly inside dialog across a full cycle
+    for (let i = 0; i < focusables.length + 3; i += 1) {
+      await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      })
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement).not.toBe(bgMenuButton)
+    }
+  })
 })
+

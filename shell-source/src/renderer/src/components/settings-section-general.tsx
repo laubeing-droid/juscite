@@ -80,7 +80,7 @@ export function AppearanceSettingsSection({ ctx }: { ctx: Record<string, any> })
       <AppearanceCards ctx={ctx} />
       <details className="rounded-md border border-ds-border p-4">
         <summary className="cursor-pointer text-[14px] font-medium text-ds-ink">通用与高级设置</summary>
-        <div className="mt-4"><GeneralSettingsSection ctx={{ ...ctx, hideAppearance: true }} /></div>
+        <div className="mt-4"><GeneralSettingsSectionBody ctx={{ ...ctx, hideAppearance: true, appearanceWrapper: false }} /></div>
       </details>
       <p className="text-xs leading-6 text-ds-muted">本软件界面使用小米提供的 MiSans 与 MiSans L3 字体，保留原字体及其许可协议。</p>
     </div>
@@ -290,5 +290,7 @@ function GeneralSettingsSectionBody({ ctx }: { ctx: Record<string, any> }): Reac
 }
 
 export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
-  return ctx.appearanceWrapper ? <AppearanceSettingsSection ctx={ctx} /> : <GeneralSettingsSectionBody ctx={ctx} />
+  return ctx.appearanceWrapper && !ctx.hideAppearance
+    ? <AppearanceSettingsSection ctx={ctx} />
+    : <GeneralSettingsSectionBody ctx={ctx} />
 }
