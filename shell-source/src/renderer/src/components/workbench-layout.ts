@@ -2,21 +2,11 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkspaceFileTarget } from '@shared/workspace-file'
 import type { AppRoute } from '../store/chat-store-types'
-import {
-  readBrowserStorageItem,
-  writeBrowserStorageItem
-} from '../lib/browser-storage'
+import { readBrowserStorageItem, writeBrowserStorageItem } from '../lib/browser-storage'
 import { WORKSPACE_FILE_PREVIEW_EVENT, type WorkspaceFilePreviewDetail } from '../lib/workspace-file-preview'
 import {
-  activateTab,
-  closeTab,
-  createTab,
-  normalizeWorkspaceKey,
-  restoreFileTabs,
-  openTab,
-  type RightPanelTab,
-  type RightPanelTabType,
-  type RightPanelTabsState
+  activateTab, closeTab, createTab, normalizeWorkspaceKey, openTab, restoreFileTabs,
+  type RightPanelTab, type RightPanelTabType, type RightPanelTabsState
 } from '../lib/right-panel-tabs'
 import type { RightPanelMode } from './chat/WorkbenchTopBar'
 
@@ -25,463 +15,202 @@ const LEFT_PANEL_COLLAPSED_KEY = 'juscite.layout.leftSidebarCollapsed'
 const RIGHT_PANEL_WIDTH_KEY = 'juscite.layout.rightInspectorWidth'
 const LEFT_PANEL_DEFAULT = 256
 export const CODE_PANEL_PREFERRED = 560
-const LEFT_PANEL_MIN = 224
-const LEFT_PANEL_MAX = 384
-/** v3 布局：并排时主区至少 480px，右栏至少 320px，首次并排开启取 45%。 */
-const RIGHT_PANEL_MIN = 320
-const RIGHT_PANEL_MAX = 760
-const RIGHT_PANEL_FIRST_OPEN_RATIO = 0.45
-const MAIN_MIN_WIDTH = 480
-const SIDEBAR_HARD_MIN = 180
-const LEFT_RESIZE_HANDLE_WIDTH = 4
-const RIGHT_RESIZE_HANDLE_WIDTH = 3
-const ACTIVITY_RAIL_WIDTH = 48
-// 先收项目列（四列最小宽 1079px），再在原生可达的 1024px 以下覆盖右栏。
+const LEFT_PANEL_MIN = 224, LEFT_PANEL_MAX = 384, RIGHT_PANEL_MIN = 320, RIGHT_PANEL_MAX = 760
+const RIGHT_PANEL_FIRST_OPEN_RATIO = 0.45, MAIN_MIN_WIDTH = 480, SIDEBAR_HARD_MIN = 180
+const LEFT_RESIZE_HANDLE_WIDTH = 4, RIGHT_RESIZE_HANDLE_WIDTH = 3, ACTIVITY_RAIL_WIDTH = 48
 const FOUR_COLUMN_MIN_WIDTH = ACTIVITY_RAIL_WIDTH + LEFT_PANEL_MIN + LEFT_RESIZE_HANDLE_WIDTH + MAIN_MIN_WIDTH + RIGHT_RESIZE_HANDLE_WIDTH + RIGHT_PANEL_MIN
 const RIGHT_PANEL_OVERLAY_WIDTH = 1024
 
-export function workbenchPanelMode(containerWidth: number, rightPanelVisible: boolean) {
-  return {
-    autoCollapseLeft: rightPanelVisible && containerWidth < FOUR_COLUMN_MIN_WIDTH,
-    rightPanelOverlay: rightPanelVisible && containerWidth < RIGHT_PANEL_OVERLAY_WIDTH
-  }
-}
+export const workbenchPanelMode = (containerWidth: number, rightPanelVisible: boolean) => ({
+  autoCollapseLeft: rightPanelVisible && containerWidth < FOUR_COLUMN_MIN_WIDTH,
+  rightPanelOverlay: rightPanelVisible && containerWidth < RIGHT_PANEL_OVERLAY_WIDTH
+})
 
-function clampWidth(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
+const clampWidth = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+const readStoredWidth = (k: string, fb: number): number => { const n = Number(readBrowserStorageItem(k)); return Number.isFinite(n) && n > 0 ? Math.round(n) : fb }
+const readStoredBoolean = (k: string, fb: boolean): boolean => { const r = readBrowserStorageItem(k); return r === '1' ? true : r === '0' ? false : fb }
 
-function readStoredWidth(key: string, fallback: number): number {
-  const raw = readBrowserStorageItem(key)
-  if (!raw) return fallback
-  const parsed = Number(raw)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.round(parsed)
-}
-
-function persistWidth(key: string, width: number): void {
-  writeBrowserStorageItem(key, String(Math.round(width)))
-}
-
-function readStoredBoolean(key: string, fallback: boolean): boolean {
-  const raw = readBrowserStorageItem(key)
-  if (raw === '1') return true
-  if (raw === '0') return false
-  return fallback
-}
-
-function persistBoolean(key: string, value: boolean): void {
-  writeBrowserStorageItem(key, value ? '1' : '0')
+function fitSingleSide(usableWidth: number, target: number, min: number, max: number): number {
+  const safe = Math.max(usableWidth, MAIN_MIN_WIDTH + SIDEBAR_HARD_MIN)
+  const floor = safe - MAIN_MIN_WIDTH >= min ? min : SIDEBAR_HARD_MIN
+  return clampWidth(target, floor, Math.min(max, Math.max(floor, safe - MAIN_MIN_WIDTH)))
 }
 
 export function fitWorkbenchWidths(
-  containerWidth: number,
-  leftWidth: number,
-  rightWidth: number,
+  containerWidth: number, leftWidth: number, rightWidth: number,
   panels: { leftPanelVisible: boolean; rightPanelVisible: boolean }
 ): { left: number; right: number } {
-  const handleWidth =
-    (panels.leftPanelVisible ? LEFT_RESIZE_HANDLE_WIDTH : 0) +
-    (panels.rightPanelVisible ? RIGHT_RESIZE_HANDLE_WIDTH : 0)
-  const usableWidth = Math.max(0, containerWidth - ACTIVITY_RAIL_WIDTH - handleWidth)
+  const handle = (panels.leftPanelVisible ? LEFT_RESIZE_HANDLE_WIDTH : 0) + (panels.rightPanelVisible ? RIGHT_RESIZE_HANDLE_WIDTH : 0)
+  const usable = Math.max(0, containerWidth - ACTIVITY_RAIL_WIDTH - handle)
+  if (!panels.leftPanelVisible && !panels.rightPanelVisible) return { left: clampWidth(leftWidth, LEFT_PANEL_MIN, LEFT_PANEL_MAX), right: clampWidth(rightWidth, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX) }
+  if (!panels.leftPanelVisible) return { left: clampWidth(leftWidth, LEFT_PANEL_MIN, LEFT_PANEL_MAX), right: fitSingleSide(usable, rightWidth, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX) }
+  if (!panels.rightPanelVisible) return { left: fitSingleSide(usable, leftWidth, LEFT_PANEL_MIN, LEFT_PANEL_MAX), right: clampWidth(rightWidth, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX) }
 
-  if (!panels.leftPanelVisible) {
-    if (!panels.rightPanelVisible) {
-      return {
-        left: clampWidth(leftWidth, LEFT_PANEL_MIN, LEFT_PANEL_MAX),
-        right: clampWidth(rightWidth, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX)
-      }
-    }
-    const safeContainer = Math.max(usableWidth, MAIN_MIN_WIDTH + SIDEBAR_HARD_MIN)
-    const rightFloor =
-      safeContainer - MAIN_MIN_WIDTH >= RIGHT_PANEL_MIN ? RIGHT_PANEL_MIN : SIDEBAR_HARD_MIN
-    const rightCeil = Math.min(
-      RIGHT_PANEL_MAX,
-      Math.max(rightFloor, safeContainer - MAIN_MIN_WIDTH)
-    )
-    return {
-      left: clampWidth(leftWidth, LEFT_PANEL_MIN, LEFT_PANEL_MAX),
-      right: clampWidth(rightWidth, rightFloor, rightCeil)
-    }
+  const safe = Math.max(usable, MAIN_MIN_WIDTH + SIDEBAR_HARD_MIN * 2)
+  const avail = Math.max(SIDEBAR_HARD_MIN * 2, safe - MAIN_MIN_WIDTH)
+  const lFloor = avail - SIDEBAR_HARD_MIN >= LEFT_PANEL_MIN ? LEFT_PANEL_MIN : SIDEBAR_HARD_MIN
+  const rFloor = avail - SIDEBAR_HARD_MIN >= RIGHT_PANEL_MIN ? RIGHT_PANEL_MIN : SIDEBAR_HARD_MIN
+  let nextLeft = clampWidth(leftWidth, lFloor, LEFT_PANEL_MAX), nextRight = clampWidth(rightWidth, rFloor, RIGHT_PANEL_MAX)
+  if (nextLeft + nextRight > avail) {
+    const overflow = nextLeft + nextRight - avail, rShrink = Math.min(overflow, nextRight - rFloor)
+    nextRight -= rShrink
+    if (overflow - rShrink > 0) nextLeft = Math.max(lFloor, nextLeft - (overflow - rShrink))
   }
-
-  const safeContainer = Math.max(
-    usableWidth,
-    MAIN_MIN_WIDTH + SIDEBAR_HARD_MIN + (panels.rightPanelVisible ? SIDEBAR_HARD_MIN : 0)
-  )
-  if (!panels.rightPanelVisible) {
-    const leftFloor =
-      safeContainer - MAIN_MIN_WIDTH >= LEFT_PANEL_MIN ? LEFT_PANEL_MIN : SIDEBAR_HARD_MIN
-    const leftCeil = Math.min(
-      LEFT_PANEL_MAX,
-      Math.max(leftFloor, safeContainer - MAIN_MIN_WIDTH)
-    )
-    return {
-      left: clampWidth(leftWidth, leftFloor, leftCeil),
-      right: clampWidth(rightWidth, RIGHT_PANEL_MIN, RIGHT_PANEL_MAX)
-    }
-  }
-
-  const availableSides = Math.max(
-    SIDEBAR_HARD_MIN * 2,
-    safeContainer - MAIN_MIN_WIDTH
-  )
-  const leftFloor =
-    availableSides - SIDEBAR_HARD_MIN >= LEFT_PANEL_MIN ? LEFT_PANEL_MIN : SIDEBAR_HARD_MIN
-  const rightFloor =
-    availableSides - SIDEBAR_HARD_MIN >= RIGHT_PANEL_MIN ? RIGHT_PANEL_MIN : SIDEBAR_HARD_MIN
-
-  let nextLeft = clampWidth(leftWidth, leftFloor, LEFT_PANEL_MAX)
-  let nextRight = clampWidth(rightWidth, rightFloor, RIGHT_PANEL_MAX)
-
-  if (nextLeft + nextRight > availableSides) {
-    const overflow = nextLeft + nextRight - availableSides
-    const rightShrink = Math.min(overflow, nextRight - rightFloor)
-    nextRight -= rightShrink
-    const remaining = overflow - rightShrink
-    if (remaining > 0) {
-      nextLeft = Math.max(leftFloor, nextLeft - remaining)
-    }
-  }
-
-  const maxLeft = Math.min(LEFT_PANEL_MAX, availableSides - rightFloor)
-  nextLeft = clampWidth(nextLeft, leftFloor, Math.max(leftFloor, maxLeft))
-  const maxRight = Math.min(RIGHT_PANEL_MAX, availableSides - nextLeft)
-  nextRight = clampWidth(nextRight, rightFloor, Math.max(rightFloor, maxRight))
-
+  nextLeft = clampWidth(nextLeft, lFloor, Math.max(lFloor, Math.min(LEFT_PANEL_MAX, avail - rFloor)))
+  nextRight = clampWidth(nextRight, rFloor, Math.max(rFloor, Math.min(RIGHT_PANEL_MAX, avail - nextLeft)))
   return { left: nextLeft, right: nextRight }
 }
 
 export function resizeWorkbenchPane(
-  containerWidth: number,
-  leftWidth: number,
-  rightWidth: number,
-  panels: { leftPanelVisible: boolean; rightPanelVisible: boolean },
-  pane: 'left' | 'right',
-  key: string
+  containerWidth: number, leftWidth: number, rightWidth: number,
+  panels: { leftPanelVisible: boolean; rightPanelVisible: boolean }, pane: 'left' | 'right', key: string
 ): { left: number; right: number } | null {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return null
-  const current = pane === 'left' ? leftWidth : rightWidth
-  const delta = (key === 'ArrowRight' ? 16 : -16) * (pane === 'left' ? 1 : -1)
-  const target = key === 'Home' ? 0 : key === 'End' ? Number.MAX_SAFE_INTEGER : current + delta
+  const cur = pane === 'left' ? leftWidth : rightWidth
+  const target = key === 'Home' ? 0 : key === 'End' ? Number.MAX_SAFE_INTEGER : cur + (key === 'ArrowRight' ? 16 : -16) * (pane === 'left' ? 1 : -1)
   return fitWorkbenchWidths(containerWidth, pane === 'left' ? target : leftWidth, pane === 'right' ? target : rightWidth, panels)
 }
 
-export function useWorkbenchLayout({
-  activeThreadId,
-  latestAutoOpenDevPreviewUrl,
-  latestDevPreviewUrl,
-  route,
-  workspaceRoot
-}: {
-  activeThreadId: string | null
-  latestAutoOpenDevPreviewUrl: string | null
-  latestDevPreviewUrl: string | null
-  route: AppRoute
-  workspaceRoot: string
-}) {
-  const workspaceKey = normalizeWorkspaceKey(workspaceRoot)
-  const tabKey = workspaceKey && activeThreadId
-    ? 'juscite.layout.fileTabs.' + JSON.stringify([workspaceKey, activeThreadId])
-    : ''
+function startColumnDrag(
+  event: ReactPointerEvent<HTMLDivElement>, shellRef: React.RefObject<HTMLDivElement | null>,
+  onDelta: (containerWidth: number, delta: number) => void
+): void {
+  event.preventDefault()
+  const startX = event.clientX, prevCursor = document.body.style.cursor, prevSelect = document.body.style.userSelect
+  document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none'
+  const onMove = (e: PointerEvent): void => onDelta(shellRef.current?.clientWidth ?? window.innerWidth, e.clientX - startX)
+  const onUp = (): void => {
+    document.body.style.cursor = prevCursor; document.body.style.userSelect = prevSelect
+    window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp)
+  }
+  window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp)
+}
+
+function useRightPanelTabState(workspaceRoot: string, workspaceKey: string, activeThreadId: string | null, latestAutoOpenDevPreviewUrl: string | null, route: AppRoute) {
+  const tabKey = workspaceKey && activeThreadId ? 'juscite.layout.fileTabs.' + JSON.stringify([workspaceKey, activeThreadId]) : ''
   const [scope, setScope] = useState(tabKey)
   const readFiles = () => restoreFileTabs(tabKey ? readBrowserStorageItem(tabKey) : null, workspaceKey)
   const [rightPanelTabs, setRightPanelTabs] = useState<RightPanelTabsState>(readFiles)
   const [filePreviewTarget, setFilePreviewTarget] = useState<WorkspaceFileTarget | null>(null)
+  const previewThreadId = useRef<string | null>(activeThreadId), autoOpenedPreviewUrlRef = useRef<string | null>(null)
+
   if (scope !== tabKey) {
     setScope(tabKey)
     const loaded = readFiles()
-    setRightPanelTabs(state => {
-      const retained = state.tabs.filter(tab => tab.type !== 'file' && tab.workspace === workspaceKey)
-      return { tabs: [...retained, ...loaded.tabs],
-        activeTabId: retained.find(tab => tab.id === state.activeTabId)?.id ?? null }
+    setRightPanelTabs((s) => {
+      const retained = s.tabs.filter((t) => t.type !== 'file' && t.workspace === workspaceKey)
+      return { tabs: [...retained, ...loaded.tabs], activeTabId: retained.find((t) => t.id === s.activeTabId)?.id ?? null }
     })
     setFilePreviewTarget(null)
   }
+  const activeTab = rightPanelTabs.tabs.find((t) => t.id === rightPanelTabs.activeTabId) ?? null
+  const rightPanelMode = (activeTab?.type as RightPanelMode | null) ?? null
+  const openTabOfType = (type: RightPanelTabType, extras?: { filePath?: string; threadId?: string }): void =>
+    setRightPanelTabs((s) => openTab(s, createTab(type, workspaceKey, extras)))
+
   useEffect(() => {
     if (!tabKey) return
-    const files = rightPanelTabs.tabs
-      .filter(tab => tab.type === 'file' && tab.workspace === workspaceKey && tab.filePath)
-      .map(tab => tab.filePath)
-    writeBrowserStorageItem(tabKey, JSON.stringify(files))
+    writeBrowserStorageItem(tabKey, JSON.stringify(rightPanelTabs.tabs.filter((t) => t.type === 'file' && t.workspace === workspaceKey && t.filePath).map((t) => t.filePath)))
   }, [tabKey, workspaceKey, rightPanelTabs.tabs])
-  const [preferredLeftWidth, setLeftSidebarWidth] = useState(() =>
-    readStoredWidth(LEFT_PANEL_WIDTH_KEY, LEFT_PANEL_DEFAULT)
-  )
-  const [userLeftSidebarCollapsed, setLeftSidebarCollapsed] = useState(() =>
-    readStoredBoolean(LEFT_PANEL_COLLAPSED_KEY, false)
-  )
-  // v3：宽度偏好持久（用户拖动优先）；无偏好时首开按 45% 现算。
-  const hasStoredRightWidth = useRef(Boolean(readBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY)))
-  const [preferredRightWidth, setPreferredRightWidth] = useState(() =>
-    readStoredWidth(RIGHT_PANEL_WIDTH_KEY, RIGHT_PANEL_MIN)
-  )
-  const setRightSidebarWidth = (width: number | ((current: number) => number)): void => {
-    hasStoredRightWidth.current = true
-    setPreferredRightWidth(width)
-  }
-  const shellRef = useRef<HTMLDivElement | null>(null)
-  const previewThreadId = useRef<string | null>(activeThreadId)
-  const autoOpenedPreviewUrlRef = useRef<string | null>(null)
-  const activeTab = rightPanelTabs.tabs.find((tab) => tab.id === rightPanelTabs.activeTabId) ?? null
-  const rightPanelMode: RightPanelMode | null = (activeTab?.type as RightPanelMode | null) ?? null
-  const rightPanelVisible = activeTab !== null
-  const [containerWidth, setContainerWidth] = useState(() => window.innerWidth)
-  const [showNarrowSidebar, setShowNarrowSidebar] = useState(false)
-  const { autoCollapseLeft, rightPanelOverlay } = workbenchPanelMode(containerWidth, rightPanelVisible)
-  const leftSidebarCollapsed = userLeftSidebarCollapsed || (autoCollapseLeft && !showNarrowSidebar)
-  const resizePanels = { leftPanelVisible: !leftSidebarCollapsed, rightPanelVisible: rightPanelVisible && !rightPanelOverlay }
-  const { left: leftSidebarWidth, right: rightSidebarWidth } = fitWorkbenchWidths(containerWidth, preferredLeftWidth, preferredRightWidth, resizePanels)
-  const leftResizeMin = fitWorkbenchWidths(containerWidth, 0, rightSidebarWidth, resizePanels).left
-  const leftResizeMax = fitWorkbenchWidths(containerWidth, LEFT_PANEL_MAX, rightSidebarWidth, resizePanels).left
-  const rightResizeMin = fitWorkbenchWidths(containerWidth, leftSidebarWidth, 0, resizePanels).right
-  const rightResizeMax = fitWorkbenchWidths(containerWidth, leftSidebarWidth, RIGHT_PANEL_MAX, resizePanels).right
-
-  useLayoutEffect(() => setShowNarrowSidebar(false), [autoCollapseLeft])
-
   useEffect(() => {
-    persistWidth(LEFT_PANEL_WIDTH_KEY, preferredLeftWidth)
-  }, [preferredLeftWidth])
-
-  useEffect(() => {
-    persistBoolean(LEFT_PANEL_COLLAPSED_KEY, userLeftSidebarCollapsed)
-  }, [userLeftSidebarCollapsed])
-
-  useEffect(() => {
-    persistWidth(RIGHT_PANEL_WIDTH_KEY, preferredRightWidth)
-  }, [preferredRightWidth])
-
-  // 从关闭态打开首个 tab：v3 首开比率 45%（无持久偏好时），夹在 [320, 760]。
-  useEffect(() => {
-    if (!rightPanelVisible || hasStoredRightWidth.current) return
-    hasStoredRightWidth.current = true
-    const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
-    const desired = clampWidth(
-      Math.round(containerWidth * RIGHT_PANEL_FIRST_OPEN_RATIO),
-      RIGHT_PANEL_MIN,
-      RIGHT_PANEL_MAX
-    )
-    setPreferredRightWidth((current) => (current === desired ? current : desired))
-    // 只在首开动作时计算一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightPanelVisible])
-
-  useEffect(() => {
-    const onPreview = (event: Event): void => {
-      const detail = (event as CustomEvent<WorkspaceFilePreviewDetail>).detail
+    const onPreview = (ev: Event): void => {
+      const detail = (ev as CustomEvent<WorkspaceFilePreviewDetail>).detail
       if (!detail?.path) return
-      setFilePreviewTarget({
-        ...detail,
-        workspaceRoot: detail.workspaceRoot ?? workspaceRoot
-      })
+      setFilePreviewTarget({ ...detail, workspaceRoot: detail.workspaceRoot ?? workspaceRoot })
       openTabOfType('file', { filePath: detail.path })
     }
-
-    window.addEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview)
-    return () => window.removeEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    window.addEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview); return () => window.removeEventListener(WORKSPACE_FILE_PREVIEW_EVENT, onPreview)
   }, [workspaceRoot])
-
   useEffect(() => {
     if (previewThreadId.current === activeThreadId) return
-    previewThreadId.current = activeThreadId
-    autoOpenedPreviewUrlRef.current = null
+    previewThreadId.current = activeThreadId; autoOpenedPreviewUrlRef.current = null
     if (rightPanelMode === 'browser' || rightPanelMode === 'file') {
-      setRightPanelTabs((state) => {
-        let next = state
-        if (rightPanelMode === 'browser') next = closeTab(next, state.activeTabId ?? '')
-        if (rightPanelMode === 'file') next = closeTab(next, state.activeTabId ?? '')
-        return next
-      })
-      setFilePreviewTarget(null)
+      setRightPanelTabs((s) => closeTab(s, s.activeTabId ?? '')); setFilePreviewTarget(null)
     }
   }, [activeThreadId, rightPanelMode])
-
   useEffect(() => {
-    if (!latestAutoOpenDevPreviewUrl || route !== 'chat') return
-    if (autoOpenedPreviewUrlRef.current === latestAutoOpenDevPreviewUrl) return
-    autoOpenedPreviewUrlRef.current = latestAutoOpenDevPreviewUrl
-    openTabOfType('browser')
+    if (!latestAutoOpenDevPreviewUrl || route !== 'chat' || autoOpenedPreviewUrlRef.current === latestAutoOpenDevPreviewUrl) return
+    autoOpenedPreviewUrlRef.current = latestAutoOpenDevPreviewUrl; openTabOfType('browser')
   }, [latestAutoOpenDevPreviewUrl, route])
 
+  return { rightPanelTabs, setRightPanelTabs, filePreviewTarget, setFilePreviewTarget, activeTab, rightPanelMode, openTabOfType, autoOpenedPreviewUrlRef }
+}
+
+function useWorkbenchPanelWidths(shellRef: React.RefObject<HTMLDivElement | null>, rightPanelVisible: boolean) {
+  const [preferredLeftWidth, setLeftSidebarWidth] = useState(() => readStoredWidth(LEFT_PANEL_WIDTH_KEY, LEFT_PANEL_DEFAULT))
+  const [userLeftCollapsed, setLeftSidebarCollapsed] = useState(() => readStoredBoolean(LEFT_PANEL_COLLAPSED_KEY, false))
+  const hasStoredRight = useRef(Boolean(readBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY)))
+  const [preferredRightWidth, setPreferredRightWidth] = useState(() => readStoredWidth(RIGHT_PANEL_WIDTH_KEY, RIGHT_PANEL_MIN))
+  const [containerWidth, setContainerWidth] = useState(() => window.innerWidth), [showNarrowSidebar, setShowNarrowSidebar] = useState(false)
+  const setRightSidebarWidth = (w: number | ((c: number) => number)): void => { hasStoredRight.current = true; setPreferredRightWidth(w) }
+  const { autoCollapseLeft, rightPanelOverlay } = workbenchPanelMode(containerWidth, rightPanelVisible)
+  const leftSidebarCollapsed = userLeftCollapsed || (autoCollapseLeft && !showNarrowSidebar)
+
+  useLayoutEffect(() => setShowNarrowSidebar(false), [autoCollapseLeft])
+  useEffect(() => writeBrowserStorageItem(LEFT_PANEL_WIDTH_KEY, String(Math.round(preferredLeftWidth))), [preferredLeftWidth])
+  useEffect(() => writeBrowserStorageItem(LEFT_PANEL_COLLAPSED_KEY, userLeftCollapsed ? '1' : '0'), [userLeftCollapsed])
+  useEffect(() => writeBrowserStorageItem(RIGHT_PANEL_WIDTH_KEY, String(Math.round(preferredRightWidth))), [preferredRightWidth])
+  useEffect(() => {
+    if (!rightPanelVisible || hasStoredRight.current) return
+    hasStoredRight.current = true
+    const desired = clampWidth(Math.round((shellRef.current?.clientWidth ?? window.innerWidth) * RIGHT_PANEL_FIRST_OPEN_RATIO), RIGHT_PANEL_MIN, RIGHT_PANEL_MAX)
+    setPreferredRightWidth((c) => (c === desired ? c : desired))
+  }, [rightPanelVisible, shellRef])
   useLayoutEffect(() => {
-    const sync = (): void => {
-      setContainerWidth(shellRef.current?.clientWidth ?? window.innerWidth)
-    }
+    const sync = (): void => setContainerWidth(shellRef.current?.clientWidth ?? window.innerWidth)
     sync()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
-    if (shellRef.current) observer?.observe(shellRef.current)
-    window.addEventListener('resize', sync)
-    return () => { observer?.disconnect(); window.removeEventListener('resize', sync) }
-  }, [])
+    const obs = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+    if (shellRef.current) obs?.observe(shellRef.current)
+    window.addEventListener('resize', sync); return () => { obs?.disconnect(); window.removeEventListener('resize', sync) }
+  }, [shellRef])
 
-  /** #150 U1：按类型开 tab（同型已开→激活不重复；file 型同路径去重）。 */
-  const openTabOfType = (type: RightPanelTabType, extras?: { filePath?: string; threadId?: string }): void => {
-    setRightPanelTabs((state) => openTab(state, createTab(type, workspaceKey, extras)))
-  }
+  return { preferredLeftWidth, setLeftSidebarWidth, setLeftSidebarCollapsed, preferredRightWidth, setRightSidebarWidth, containerWidth, autoCollapseLeft, rightPanelOverlay, leftSidebarCollapsed, setShowNarrowSidebar }
+}
 
-  const toggleRightPanelMode = (nextMode: Exclude<RightPanelMode, null>): void => {
-    setRightPanelTabs((state) => {
-      const current = state.tabs.find((tab) => tab.id === state.activeTabId) ?? null
-      if (current && current.type === nextMode) return closeTab(state, current.id)
-      return openTab(state, createTab(nextMode, workspaceKey))
-    })
-  }
+export function useWorkbenchLayout({ activeThreadId, latestAutoOpenDevPreviewUrl, latestDevPreviewUrl, route, workspaceRoot }: {
+  activeThreadId: string | null; latestAutoOpenDevPreviewUrl: string | null; latestDevPreviewUrl: string | null; route: AppRoute; workspaceRoot: string
+}) {
+  const workspaceKey = normalizeWorkspaceKey(workspaceRoot), shellRef = useRef<HTMLDivElement | null>(null)
+  const tabs = useRightPanelTabState(workspaceRoot, workspaceKey, activeThreadId, latestAutoOpenDevPreviewUrl, route)
+  const rightPanelVisible = tabs.activeTab !== null
+  const w = useWorkbenchPanelWidths(shellRef, rightPanelVisible)
+  const resizePanels = { leftPanelVisible: !w.leftSidebarCollapsed, rightPanelVisible: rightPanelVisible && !w.rightPanelOverlay }
+  const { left: leftSidebarWidth, right: rightSidebarWidth } = fitWorkbenchWidths(w.containerWidth, w.preferredLeftWidth, w.preferredRightWidth, resizePanels)
 
-  /** 兼容缝（计划控制器/事件面沿用旧形态）：null=收面板，非 null=开对应 tab。 */
-  const setRightPanelMode = (mode: RightPanelMode): void => {
-    if (mode === null) {
-      setRightPanelTabs((state) => ({ tabs: state.tabs, activeTabId: null }))
-      return
-    }
-    openTabOfType(mode)
-  }
-
-  const selectRightPanelTab = (tabId: string): void => {
-    setRightPanelTabs((state) => activateTab(state, tabId))
-  }
-
-  const closeRightPanelTab = (tabId: string): void => {
-    setRightPanelTabs((state) => closeTab(state, tabId))
-  }
-
-  const closeRightPanel = (): void => {
-    setRightPanelTabs((state) => ({ tabs: state.tabs, activeTabId: null }))
-    setFilePreviewTarget(null)
-  }
-
-  const toggleLeftSidebar = (): void => {
-    if (autoCollapseLeft) {
-      setLeftSidebarCollapsed(false)
-      setShowNarrowSidebar(leftSidebarCollapsed)
-    } else setLeftSidebarCollapsed((current) => !current)
-  }
-
-  const resizeWithKeyboard = (pane: 'left' | 'right', event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
-    const next = resizeWorkbenchPane(containerWidth, leftSidebarWidth, rightSidebarWidth, resizePanels, pane, event.key)
+  const resizeWithKeyboard = (pane: 'left' | 'right', ev: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (ev.nativeEvent.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return
+    const next = resizeWorkbenchPane(w.containerWidth, leftSidebarWidth, rightSidebarWidth, resizePanels, pane, ev.key)
     if (!next) return
-    event.preventDefault()
-    event.stopPropagation()
-    if (pane === 'left' || next.left !== leftSidebarWidth) setLeftSidebarWidth(next.left)
-    if (pane === 'right' || next.right !== rightSidebarWidth) setRightSidebarWidth(next.right)
-  }
-
-  const openDevPreview = (): void => {
-    if (latestDevPreviewUrl) {
-      autoOpenedPreviewUrlRef.current = latestDevPreviewUrl
-    }
-    openTabOfType('browser')
-  }
-
-  const beginLeftResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (leftSidebarCollapsed || event.button !== 0) return
-    event.preventDefault()
-    const startX = event.clientX
-    const startLeft = leftSidebarWidth
-    const startRight = rightSidebarWidth
-    const prevCursor = document.body.style.cursor
-    const prevUserSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    const onMove = (moveEvent: PointerEvent): void => {
-      const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
-      const delta = moveEvent.clientX - startX
-      const next = fitWorkbenchWidths(
-        containerWidth,
-        startLeft + delta,
-        startRight,
-        {
-          leftPanelVisible: true,
-          rightPanelVisible: rightPanelVisible && !rightPanelOverlay
-        }
-      )
-      setLeftSidebarWidth(next.left)
-      if (next.right !== rightSidebarWidth) setRightSidebarWidth(next.right)
-    }
-
-    const onUp = (): void => {
-      document.body.style.cursor = prevCursor
-      document.body.style.userSelect = prevUserSelect
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }
-
-  const beginRightResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0 || !rightPanelVisible || rightPanelOverlay) return
-    event.preventDefault()
-    const startX = event.clientX
-    const startLeft = leftSidebarWidth
-    const startRight = rightSidebarWidth
-    const prevCursor = document.body.style.cursor
-    const prevUserSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    const onMove = (moveEvent: PointerEvent): void => {
-      const containerWidth = shellRef.current?.clientWidth ?? window.innerWidth
-      const delta = moveEvent.clientX - startX
-      const next = fitWorkbenchWidths(
-        containerWidth,
-        startLeft,
-        startRight - delta,
-        {
-          leftPanelVisible: !leftSidebarCollapsed,
-          rightPanelVisible: true
-        }
-      )
-      if (next.left !== leftSidebarWidth) setLeftSidebarWidth(next.left)
-      setRightSidebarWidth(next.right)
-    }
-
-    const onUp = (): void => {
-      document.body.style.cursor = prevCursor
-      document.body.style.userSelect = prevUserSelect
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
+    ev.preventDefault(); ev.stopPropagation()
+    if (pane === 'left' || next.left !== leftSidebarWidth) w.setLeftSidebarWidth(next.left)
+    if (pane === 'right' || next.right !== rightSidebarWidth) w.setRightSidebarWidth(next.right)
   }
 
   return {
-    beginLeftResize,
-    beginRightResize,
-    resizeLeftWithKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('left', event),
-    resizeRightWithKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('right', event),
-    leftResizeMin,
-    leftResizeMax,
-    rightResizeMin,
-    rightResizeMax,
-    containerWidth,
-    closeRightPanel,
-    closeRightPanelTab,
-    filePreviewTarget: activeTab?.type === 'file' && activeTab.filePath && activeTab.filePath !== filePreviewTarget?.path
-      ? { path: activeTab.filePath, workspaceRoot }
-      : filePreviewTarget,
-    leftSidebarCollapsed,
-    leftSidebarWidth,
-    openDevPreview,
-    openTabOfType,
-    rightPanelMode,
-    rightPanelTab: activeTab as RightPanelTab | null,
-    rightPanelTabs,
-    rightPanelVisible,
-    rightPanelOverlay,
-    rightSidebarWidth,
-    selectRightPanelTab,
-    setFilePreviewTarget,
-    setRightPanelMode,
-    setRightPanelTabs,
-    setRightSidebarWidth,
-    shellRef,
-    toggleLeftSidebar,
-    toggleRightPanelMode
+    beginLeftResize: (ev: ReactPointerEvent<HTMLDivElement>) => {
+      if (w.leftSidebarCollapsed || ev.button !== 0) return
+      startColumnDrag(ev, shellRef, (cw, dx) => { const n = fitWorkbenchWidths(cw, leftSidebarWidth + dx, rightSidebarWidth, { leftPanelVisible: true, rightPanelVisible: rightPanelVisible && !w.rightPanelOverlay }); w.setLeftSidebarWidth(n.left); if (n.right !== rightSidebarWidth) w.setRightSidebarWidth(n.right) })
+    },
+    beginRightResize: (ev: ReactPointerEvent<HTMLDivElement>) => {
+      if (ev.button !== 0 || !rightPanelVisible || w.rightPanelOverlay) return
+      startColumnDrag(ev, shellRef, (cw, dx) => { const n = fitWorkbenchWidths(cw, leftSidebarWidth, rightSidebarWidth - dx, { leftPanelVisible: !w.leftSidebarCollapsed, rightPanelVisible: true }); if (n.left !== leftSidebarWidth) w.setLeftSidebarWidth(n.left); w.setRightSidebarWidth(n.right) })
+    },
+    resizeLeftWithKeyboard: (ev: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('left', ev),
+    resizeRightWithKeyboard: (ev: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('right', ev),
+    leftResizeMin: fitWorkbenchWidths(w.containerWidth, 0, rightSidebarWidth, resizePanels).left,
+    leftResizeMax: fitWorkbenchWidths(w.containerWidth, LEFT_PANEL_MAX, rightSidebarWidth, resizePanels).left,
+    rightResizeMin: fitWorkbenchWidths(w.containerWidth, leftSidebarWidth, 0, resizePanels).right,
+    rightResizeMax: fitWorkbenchWidths(w.containerWidth, leftSidebarWidth, RIGHT_PANEL_MAX, resizePanels).right,
+    containerWidth: w.containerWidth, leftSidebarCollapsed: w.leftSidebarCollapsed, leftSidebarWidth, rightSidebarWidth, rightPanelVisible, rightPanelOverlay: w.rightPanelOverlay, shellRef,
+    rightPanelMode: tabs.rightPanelMode, rightPanelTab: tabs.activeTab as RightPanelTab | null, rightPanelTabs: tabs.rightPanelTabs,
+    setRightPanelTabs: tabs.setRightPanelTabs, setFilePreviewTarget: tabs.setFilePreviewTarget, setRightSidebarWidth: w.setRightSidebarWidth, openTabOfType: tabs.openTabOfType,
+    filePreviewTarget: tabs.activeTab?.type === 'file' && tabs.activeTab.filePath && tabs.activeTab.filePath !== tabs.filePreviewTarget?.path ? { path: tabs.activeTab.filePath, workspaceRoot } : tabs.filePreviewTarget,
+    closeRightPanel: () => { tabs.setRightPanelTabs((s) => ({ tabs: s.tabs, activeTabId: null })); tabs.setFilePreviewTarget(null) },
+    closeRightPanelTab: (id: string) => tabs.setRightPanelTabs((s) => closeTab(s, id)),
+    selectRightPanelTab: (id: string) => tabs.setRightPanelTabs((s) => activateTab(s, id)),
+    setRightPanelMode: (mode: RightPanelMode) => { if (mode === null) tabs.setRightPanelTabs((s) => ({ tabs: s.tabs, activeTabId: null })); else tabs.openTabOfType(mode) },
+    toggleRightPanelMode: (m: Exclude<RightPanelMode, null>) => tabs.setRightPanelTabs((s) => { const cur = s.tabs.find((t) => t.id === s.activeTabId); return cur?.type === m ? closeTab(s, cur.id) : openTab(s, createTab(m, workspaceKey)) }),
+    toggleLeftSidebar: () => { if (w.autoCollapseLeft) { w.setLeftSidebarCollapsed(false); w.setShowNarrowSidebar(w.leftSidebarCollapsed) } else w.setLeftSidebarCollapsed((c) => !c) },
+    openDevPreview: () => { if (latestDevPreviewUrl) tabs.autoOpenedPreviewUrlRef.current = latestDevPreviewUrl; tabs.openTabOfType('browser') }
   }
 }

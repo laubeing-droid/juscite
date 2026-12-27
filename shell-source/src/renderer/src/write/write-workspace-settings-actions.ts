@@ -1,121 +1,56 @@
 import { resolveWriteInlineCompletionApiKey } from '@shared/app-settings'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import type { WriteWorkspaceGet, WriteWorkspaceSet, WriteWorkspaceState } from './write-workspace-store-types'
-import {
-  compactWorkspaceRoots,
-  normalizePath,
-  normalizeWriteSettings,
-  withResolvedInlineCompletionSettings
-} from './write-workspace-store-helpers'
+import { compactWorkspaceRoots, normalizePath, normalizeWriteSettings, withResolvedInlineCompletionSettings } from './write-workspace-store-helpers'
 
-type WriteSettingsActions = Pick<
-  WriteWorkspaceState,
-  'loadWriteSettings' | 'selectWriteWorkspace' | 'addWriteWorkspace' | 'removeWriteWorkspace'
->
+type WriteSettingsActions = Pick<WriteWorkspaceState, 'loadWriteSettings' | 'selectWriteWorkspace' | 'addWriteWorkspace' | 'removeWriteWorkspace'>
+type Ctx = { set: WriteWorkspaceSet; get: WriteWorkspaceGet }
 
-type WriteSettingsActionContext = {
-  set: WriteWorkspaceSet
-  get: WriteWorkspaceGet
-}
-
-function applyWriteSettingsState(
-  set: WriteWorkspaceSet,
-  settings: Awaited<ReturnType<typeof rendererRuntimeClient.getSettings>>
-): ReturnType<typeof withResolvedInlineCompletionSettings> {
+function applyWriteSettingsState(set: WriteWorkspaceSet, settings: Awaited<ReturnType<typeof rendererRuntimeClient.getSettings>>) {
   const write = withResolvedInlineCompletionSettings(normalizeWriteSettings(settings.write), settings)
   set({
-    defaultWorkspaceRoot: write.defaultWorkspaceRoot,
-    workspaceRoots: write.workspaces,
-    inlineCompletion: write.inlineCompletion,
-    inlineCompletionApiReady: Boolean(resolveWriteInlineCompletionApiKey(settings).trim()),
-    settingsError: null
+    defaultWorkspaceRoot: write.defaultWorkspaceRoot, workspaceRoots: write.workspaces,
+    inlineCompletion: write.inlineCompletion, inlineCompletionApiReady: Boolean(resolveWriteInlineCompletionApiKey(settings).trim()), settingsError: null
   })
   return write
 }
 
-export function createWriteSettingsActions({ set, get }: WriteSettingsActionContext): WriteSettingsActions {
+async function activateWorkspace(ctx: Ctx, workspaceRoot: string, optimistic: boolean): Promise<void> {
+  const normalized = normalizePath(workspaceRoot)
+  if (!normalized) return
+  const roots = compactWorkspaceRoots([normalized, ...ctx.get().workspaceRoots])
+  if (optimistic) ctx.set({ workspaceRoots: roots })
+  try {
+    const settings = await rendererRuntimeClient.setSettings({ write: { activeWorkspaceRoot: normalized, workspaces: roots } })
+    const write = applyWriteSettingsState(ctx.set, settings)
+    await ctx.get().initializeWorkspace(write.activeWorkspaceRoot)
+  } catch (e) { ctx.set({ settingsError: e instanceof Error ? e.message : String(e) }) }
+}
+
+export function createWriteSettingsActions(ctx: Ctx): WriteSettingsActions {
   return {
     loadWriteSettings: async () => {
-      if (get().settingsLoading) return
-      set({ settingsLoading: true, settingsError: null })
+      if (ctx.get().settingsLoading) return
+      ctx.set({ settingsLoading: true, settingsError: null })
       try {
-        const settings = await rendererRuntimeClient.getSettings({ forceRefresh: true })
-        const write = applyWriteSettingsState(set, settings)
-        set({ settingsLoading: false })
-        await get().initializeWorkspace(write.activeWorkspaceRoot)
-      } catch (error) {
-        set({
-          settingsLoading: false,
-          settingsError: error instanceof Error ? error.message : String(error)
-        })
-      }
+        const write = applyWriteSettingsState(ctx.set, await rendererRuntimeClient.getSettings({ forceRefresh: true }))
+        ctx.set({ settingsLoading: false })
+        await ctx.get().initializeWorkspace(write.activeWorkspaceRoot)
+      } catch (e) { ctx.set({ settingsLoading: false, settingsError: e instanceof Error ? e.message : String(e) }) }
     },
-
-    selectWriteWorkspace: async (workspaceRoot) => {
-      const normalized = normalizePath(workspaceRoot)
+    selectWriteWorkspace: (ws) => activateWorkspace(ctx, ws, true),
+    addWriteWorkspace: (ws) => activateWorkspace(ctx, ws, false),
+    removeWriteWorkspace: async (ws) => {
+      const normalized = normalizePath(ws)
       if (!normalized) return
-      const roots = compactWorkspaceRoots([normalized, ...get().workspaceRoots])
-      set({ workspaceRoots: roots })
+      const s = ctx.get()
+      const fallback = s.defaultWorkspaceRoot || s.workspaceRoots.find((i) => i !== normalized) || s.workspaceRoot
+      const roots = compactWorkspaceRoots([fallback, ...s.workspaceRoots.filter((i) => normalizePath(i) !== normalized)])
+      const activeWorkspaceRoot = normalizePath(s.workspaceRoot) === normalized ? fallback : s.workspaceRoot
       try {
-        const settings = await rendererRuntimeClient.setSettings({
-          write: {
-            activeWorkspaceRoot: normalized,
-            workspaces: roots
-          }
-        })
-        const write = applyWriteSettingsState(set, settings)
-        await get().initializeWorkspace(write.activeWorkspaceRoot)
-      } catch (error) {
-        set({ settingsError: error instanceof Error ? error.message : String(error) })
-      }
-    },
-
-    addWriteWorkspace: async (workspaceRoot) => {
-      const normalized = normalizePath(workspaceRoot)
-      if (!normalized) return
-      const roots = compactWorkspaceRoots([normalized, ...get().workspaceRoots])
-      try {
-        const settings = await rendererRuntimeClient.setSettings({
-          write: {
-            activeWorkspaceRoot: normalized,
-            workspaces: roots
-          }
-        })
-        const write = applyWriteSettingsState(set, settings)
-        await get().initializeWorkspace(write.activeWorkspaceRoot)
-      } catch (error) {
-        set({ settingsError: error instanceof Error ? error.message : String(error) })
-      }
-    },
-
-    removeWriteWorkspace: async (workspaceRoot) => {
-      const normalized = normalizePath(workspaceRoot)
-      if (!normalized) return
-      const state = get()
-      const fallback = state.defaultWorkspaceRoot ||
-        state.workspaceRoots.find((item) => item !== normalized) ||
-        state.workspaceRoot
-      const roots = compactWorkspaceRoots([
-        fallback,
-        ...state.workspaceRoots.filter((item) => normalizePath(item) !== normalized)
-      ])
-      const activeWorkspaceRoot = normalizePath(state.workspaceRoot) === normalized
-        ? fallback
-        : state.workspaceRoot
-      try {
-        const settings = await rendererRuntimeClient.setSettings({
-          write: {
-            activeWorkspaceRoot,
-            workspaces: roots
-          }
-        })
-        const write = applyWriteSettingsState(set, settings)
-        if (normalizePath(get().workspaceRoot) === normalized) {
-          await get().initializeWorkspace(write.activeWorkspaceRoot)
-        }
-      } catch (error) {
-        set({ settingsError: error instanceof Error ? error.message : String(error) })
-      }
+        const write = applyWriteSettingsState(ctx.set, await rendererRuntimeClient.setSettings({ write: { activeWorkspaceRoot, workspaces: roots } }))
+        if (normalizePath(ctx.get().workspaceRoot) === normalized) await ctx.get().initializeWorkspace(write.activeWorkspaceRoot)
+      } catch (e) { ctx.set({ settingsError: e instanceof Error ? e.message : String(e) }) }
     }
   }
 }

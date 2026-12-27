@@ -137,48 +137,19 @@ function contextNotes(context: InlineCompletionRequestContext): string[] {
   return notes
 }
 
-export function buildInlineCompletionPayload(
-  context: InlineCompletionRequestContext,
-  options: {
-    model?: string
-    workspaceRoot?: string
-    mode?: WriteInlineCompletionMode
-    recentEdits?: WriteRecentEdit[]
-    now?: number
-  } = {}
-): InlineCompletionPayload {
-  const mode = options.mode ?? 'short'
-  const candidate = phraseCandidateFromRecentEdits(context, options.recentEdits)
-  const scopedRecentEdits = candidate && options.recentEdits
-    ? recentEditsForInlineEdit(options.recentEdits, {
-        currentFilePath: context.filePath,
-        scope: candidate,
-        now: options.now
-      })
-    : undefined
-  const hasInlineRewriteSignal = Boolean(
-    scopedRecentEdits?.some(editHasExplicitRewriteIntent) ||
-    candidateMatchesRecentEditTerm(candidate, scopedRecentEdits)
-  )
-  const recentEdits = hasInlineRewriteSignal ? scopedRecentEdits : undefined
-  const editCandidate = hasInlineRewriteSignal ? candidate : undefined
-  const notes = contextNotes(context)
-  const editInstructions = editCandidate
-    ? [
-        'A small local editable scope is available because the user recently changed existing text in this area.',
-        'You may return <<<EDIT ... >>> with replacement text for that exact small scope when replacing the scope is more helpful than inserting at the cursor.',
-        'Do not use <<<EDIT ... >>> to rewrite, summarize, or collapse an entire sentence or paragraph when the scope is only a word or short phrase.',
-        'Choose <<<SHORT ... >>> or <<<LONG ... >>> when the user is simply continuing from the cursor.'
-      ]
-    : []
-  const longInstructions = mode === 'long'
-    ? [
-        'The user has paused for inspiration. You may suggest a richer continuation, but keep it directly grounded in the existing draft.',
-        'Prefer one compact paragraph or a short list continuation. Do not produce a full article, outline, or generic brainstorm.',
-        'Use retrieved references as style and terminology hints when they fit the current passage.'
-      ]
-    : []
-  const policy = {
+function buildInlineCompletionPolicy(mode: WriteInlineCompletionMode, hasEditCandidate: boolean, notes: string[]) {
+  const editInstructions = hasEditCandidate ? [
+    'A small local editable scope is available because the user recently changed existing text in this area.',
+    'You may return <<<EDIT ... >>> with replacement text for that exact small scope when replacing the scope is more helpful than inserting at the cursor.',
+    'Do not use <<<EDIT ... >>> to rewrite, summarize, or collapse an entire sentence or paragraph when the scope is only a word or short phrase.',
+    'Choose <<<SHORT ... >>> or <<<LONG ... >>> when the user is simply continuing from the cursor.'
+  ] : []
+  const longInstructions = mode === 'long' ? [
+    'The user has paused for inspiration. You may suggest a richer continuation, but keep it directly grounded in the existing draft.',
+    'Prefer one compact paragraph or a short list continuation. Do not produce a full article, outline, or generic brainstorm.',
+    'Use retrieved references as style and terminology hints when they fit the current passage.'
+  ] : []
+  return {
     name: mode === 'long' ? 'inspiration-inline-v1' : 'precision-inline-v2',
     instruction: [
       'Return exactly one TextIDE-style marked action block for the current writing moment.',
@@ -189,18 +160,14 @@ export function buildInlineCompletionPayload(
       'Treat this as inline editing plus completion, not open-ended writing.',
       'Keep completions short, local, and structurally aligned with the current markdown block.',
       'Do not invent new sections, summaries, or generic filler when the nearby context does not justify them.',
-      ...editInstructions,
-      ...longInstructions,
-      ...notes
+      ...editInstructions, ...longInstructions, ...notes
     ].join('\n'),
     acceptanceCriteria: [
       'The returned action should be locally useful for this exact cursor position.',
       'Completion actions should look like the most likely next keystrokes for this exact cursor position.',
       'Edit actions should improve the provided editable scope without adding unchanged surrounding text.',
       'The action should preserve indentation, markdown markers, and local phrasing.',
-      ...(mode === 'long'
-        ? ['The completion may provide a useful next thought without taking over the whole draft.']
-        : []),
+      ...(mode === 'long' ? ['The completion may provide a useful next thought without taking over the whole draft.'] : []),
       'The completion should be safe to hide completely if confidence is low.'
     ],
     rejectionCriteria: [
@@ -209,44 +176,35 @@ export function buildInlineCompletionPayload(
       'Skip completions that are long, generic, or speculative.'
     ]
   }
+}
+
+export function buildInlineCompletionPayload(
+  context: InlineCompletionRequestContext,
+  options: { model?: string; workspaceRoot?: string; mode?: WriteInlineCompletionMode; recentEdits?: WriteRecentEdit[]; now?: number } = {}
+): InlineCompletionPayload {
+  const mode = options.mode ?? 'short'
+  const candidate = phraseCandidateFromRecentEdits(context, options.recentEdits)
+  const scopedRecentEdits = candidate && options.recentEdits ? recentEditsForInlineEdit(options.recentEdits, { currentFilePath: context.filePath, scope: candidate, now: options.now }) : undefined
+  const hasRewrite = Boolean(scopedRecentEdits?.some(editHasExplicitRewriteIntent) || candidateMatchesRecentEditTerm(candidate, scopedRecentEdits))
+  const recentEdits = hasRewrite ? scopedRecentEdits : undefined
+  const editCandidate = hasRewrite ? candidate : undefined
 
   return {
-    prefix: context.prefixWindow,
-    suffix: context.suffixWindow,
-    mode,
-    workspaceRoot: options.workspaceRoot,
-    currentFilePath: context.filePath,
-    cursor: {
-      line: context.lineNumber,
-      column: context.column
-    },
+    prefix: context.prefixWindow, suffix: context.suffixWindow, mode, workspaceRoot: options.workspaceRoot,
+    currentFilePath: context.filePath, cursor: { line: context.lineNumber, column: context.column },
     context: {
-      language: context.language,
-      currentLinePrefix: context.currentLinePrefix,
-      currentLineSuffix: context.currentLineSuffix,
-      previousLine: context.previousLineText,
-      previousNonEmptyLine: context.previousNonEmptyLineText,
-      nextLine: context.nextLineText,
+      language: context.language, currentLinePrefix: context.currentLinePrefix, currentLineSuffix: context.currentLineSuffix,
+      previousLine: context.previousLineText, previousNonEmptyLine: context.previousNonEmptyLineText, nextLine: context.nextLineText,
       indentation: context.indentation,
       signals: {
-        list: context.hasListContext,
-        quote: context.hasQuoteContext,
-        heading: context.hasHeadingContext,
-        table: context.hasTableContext,
-        atLineEnd: context.isAtLineEnd,
-        endsWithSentencePunctuation: context.endsWithSentencePunctuation,
+        list: context.hasListContext, quote: context.hasQuoteContext, heading: context.hasHeadingContext, table: context.hasTableContext,
+        atLineEnd: context.isAtLineEnd, endsWithSentencePunctuation: context.endsWithSentencePunctuation,
         previousLineEndsWithSentencePunctuation: context.previousLineEndsWithSentencePunctuation,
-        prefersNewLineCompletion: context.prefersNewLineCompletion,
-        paragraphBreakOpportunity: context.isParagraphBreakOpportunity
+        prefersNewLineCompletion: context.prefersNewLineCompletion, paragraphBreakOpportunity: context.isParagraphBreakOpportunity
       }
     },
-    policy,
-    preview: {
-      local: compactText(context.currentLineText).slice(0, 120),
-      documentTail: compactText(context.docPreview).slice(0, 180)
-    },
-    editCandidate,
-    recentEdits: recentEdits?.length ? recentEdits : undefined,
-    model: options.model
+    policy: buildInlineCompletionPolicy(mode, Boolean(editCandidate), contextNotes(context)),
+    preview: { local: compactText(context.currentLineText).slice(0, 120), documentTail: compactText(context.docPreview).slice(0, 180) },
+    editCandidate, recentEdits: recentEdits?.length ? recentEdits : undefined, model: options.model
   }
 }

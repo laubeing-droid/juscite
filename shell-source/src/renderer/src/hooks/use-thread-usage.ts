@@ -123,84 +123,34 @@ async function loadThreadCacheStats(threadId: string): Promise<CacheStats | null
   return hasCacheTelemetry ? { hitTokens, missTokens } : null
 }
 
-export async function loadThreadUsage(threadId: string): Promise<ThreadUsageSummary | null> {
-  if (typeof window.dsGui?.runtimeRequest !== 'function') return null
-  const [r, cacheStats] = await Promise.all([
-    window.dsGui.runtimeRequest('/v1/usage?group_by=thread', 'GET'),
-    loadThreadCacheStats(threadId).catch(() => null)
-  ])
-  if (!r.ok || !r.body.trim()) return null
-  const parsed = parseUsageResponse<{
-    buckets?: Array<Record<string, unknown>>
-  }>(r.body, 'thread usage')
-  const bucket = parsed.buckets?.find((item) => {
-    const candidates = [item.thread_id, item.key, item.id, item.label]
-    return candidates.some((candidate) => candidate === threadId)
-  })
-  if (!bucket) return null
-  const inputTokens = usageNumber(bucket.input_tokens)
-  const outputTokens = usageNumber(bucket.output_tokens)
-  const reasoningTokens = usageNumber(bucket.reasoning_tokens)
-  const bucketCacheHitRate = usageRate(bucket.cache_hit_rate)
-  const hasBucketCacheTelemetry = bucketCacheHitRate !== null
-  const cachedTokens = cacheStats
-    ? cacheStats.hitTokens
-    : hasBucketCacheTelemetry
-      ? usageNumber(bucket.cached_tokens)
-      : 0
-  const cacheMissTokens = cacheStats
-    ? cacheStats.missTokens
-    : hasBucketCacheTelemetry
-      ? usageNumber(bucket.cache_miss_tokens)
-      : 0
+function buildThreadUsageSummary(bucket: Record<string, unknown>, cacheStats: { hitTokens: number; missTokens: number } | null): ThreadUsageSummary | null {
+  const inputTokens = usageNumber(bucket.input_tokens), outputTokens = usageNumber(bucket.output_tokens), reasoningTokens = usageNumber(bucket.reasoning_tokens)
+  const bucketRate = usageRate(bucket.cache_hit_rate), hasTelemetry = bucketRate !== null
+  const cachedTokens = cacheStats ? cacheStats.hitTokens : hasTelemetry ? usageNumber(bucket.cached_tokens) : 0
+  const cacheMissTokens = cacheStats ? cacheStats.missTokens : hasTelemetry ? usageNumber(bucket.cache_miss_tokens) : 0
   const cacheTotal = cachedTokens + cacheMissTokens
-  const cacheHitRate = cacheStats
-    ? cacheTotal > 0 ? cachedTokens / cacheTotal : null
-    : bucketCacheHitRate
-  const accounting = usageAccounting(bucket)
-  const modelCalls = usageNumber(bucket.modelCalls)
-  const totalTokens = modelCalls > 0 && accounting.unreportedCount === modelCalls
-    ? null : (hasFiniteNumber(bucket, 'total_tokens') ? usageNumber(bucket.total_tokens) : inputTokens + outputTokens)
-  const costUsd = usageMoney(bucket.cost_usd, accounting.costs?.some((entry) => entry.currency === 'USD') === true)
-  const costCny = usageMoney(bucket.cost_cny, accounting.costs?.some((entry) => entry.currency === 'CNY') === true)
+  const cacheHitRate = cacheStats ? (cacheTotal > 0 ? cachedTokens / cacheTotal : null) : bucketRate
+  const accounting = usageAccounting(bucket), modelCalls = usageNumber(bucket.modelCalls)
+  const totalTokens = modelCalls > 0 && accounting.unreportedCount === modelCalls ? null : (hasFiniteNumber(bucket, 'total_tokens') ? usageNumber(bucket.total_tokens) : inputTokens + outputTokens)
+  const costUsd = usageMoney(bucket.cost_usd, accounting.costs?.some((e) => e.currency === 'USD') === true)
+  const costCny = usageMoney(bucket.cost_cny, accounting.costs?.some((e) => e.currency === 'CNY') === true)
   const cacheSavingsUsd = usageNumber(bucket.cache_savings_usd)
   const cacheSavingsCny = hasFiniteNumber(bucket, 'cache_savings_cny') ? usageNumber(bucket.cache_savings_cny) : null
   const tokenEconomySavingsTokens = usageNumber(bucket.token_economy_savings_tokens)
   const tokenEconomySavingsUsd = usageNumber(bucket.token_economy_savings_usd)
-  const tokenEconomySavingsCny = hasFiniteNumber(bucket, 'token_economy_savings_cny')
-    ? usageNumber(bucket.token_economy_savings_cny)
-    : null
+  const tokenEconomySavingsCny = hasFiniteNumber(bucket, 'token_economy_savings_cny') ? usageNumber(bucket.token_economy_savings_cny) : null
   const turns = usageNumber(bucket.turns)
-  if (
-    (totalTokens ?? 0) <= 0 &&
-    cachedTokens <= 0 &&
-    (costUsd ?? 0) <= 0 &&
-    (costCny ?? 0) <= 0 &&
-    cacheSavingsUsd <= 0 &&
-    (cacheSavingsCny ?? 0) <= 0 &&
-    tokenEconomySavingsTokens <= 0 &&
-    tokenEconomySavingsUsd <= 0 &&
-    (tokenEconomySavingsCny ?? 0) <= 0 &&
-    turns <= 0
-  ) return null
-  return {
-    inputTokens,
-    outputTokens,
-    reasoningTokens,
-    cachedTokens,
-    cacheMissTokens,
-    cacheHitRate,
-    totalTokens,
-    ...accounting,
-    costUsd,
-    costCny,
-    cacheSavingsUsd,
-    cacheSavingsCny,
-    tokenEconomySavingsTokens,
-    tokenEconomySavingsUsd,
-    tokenEconomySavingsCny,
-    turns
-  }
+  if ((totalTokens ?? 0) <= 0 && cachedTokens <= 0 && (costUsd ?? 0) <= 0 && (costCny ?? 0) <= 0 && cacheSavingsUsd <= 0 && (cacheSavingsCny ?? 0) <= 0 && tokenEconomySavingsTokens <= 0 && tokenEconomySavingsUsd <= 0 && (tokenEconomySavingsCny ?? 0) <= 0 && turns <= 0) return null
+  return { inputTokens, outputTokens, reasoningTokens, cachedTokens, cacheMissTokens, cacheHitRate, totalTokens, ...accounting, costUsd, costCny, cacheSavingsUsd, cacheSavingsCny, tokenEconomySavingsTokens, tokenEconomySavingsUsd, tokenEconomySavingsCny, turns }
+}
+
+export async function loadThreadUsage(threadId: string): Promise<ThreadUsageSummary | null> {
+  if (typeof window.dsGui?.runtimeRequest !== 'function') return null
+  const [r, cacheStats] = await Promise.all([window.dsGui.runtimeRequest('/v1/usage?group_by=thread', 'GET'), loadThreadCacheStats(threadId).catch(() => null)])
+  if (!r.ok || !r.body.trim()) return null
+  const parsed = parseUsageResponse<{ buckets?: Array<Record<string, unknown>> }>(r.body, 'thread usage')
+  const bucket = parsed.buckets?.find((item) => [item.thread_id, item.key, item.id, item.label].includes(threadId))
+  return bucket ? buildThreadUsageSummary(bucket, cacheStats) : null
 }
 
 export function useThreadUsageState(

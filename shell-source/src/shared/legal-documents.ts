@@ -6,7 +6,7 @@ export const LEGAL_SECTIONS = [
   {
     "title": "适用范围与文本版本",
     "kind": "normal",
-    "body": "本说明适用于 Juscite 0.4 系列 Windows 桌面软件。项目维护入口为 https://github.com/laubeing-droid/juscite 。请在使用前阅读当前版本的用户协议、免责声明和隐私说明。正式文本变更时，软件按新版本重新请求确认；草案阅读记录与旧版同意不等于接受新版条款。"
+    "body": "本说明适用于 Juscite 0.9 系列 Windows 桌面软件。项目维护入口为 https://github.com/laubeing-droid/juscite 。请在使用前阅读当前版本的用户协议、免责声明和隐私说明。正式文本变更时，软件按新版本重新请求确认；草案阅读记录与旧版同意不等于接受新版条款。"
   },
   {
     "title": "产品性质与专业边界",

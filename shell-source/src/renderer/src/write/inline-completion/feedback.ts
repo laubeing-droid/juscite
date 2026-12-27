@@ -166,140 +166,56 @@ function reject(
   }
 }
 
+function evaluateEditCandidate(
+  context: InlineCompletionRequestContext,
+  action: Extract<WriteInlineCompletionAction, { kind: 'edit' }>,
+  text: string,
+  mode: WriteInlineCompletionMode | 'edit',
+  effectiveMinAcceptScore: number
+) {
+  if (action.from < 0 || action.to < action.from) return reject('invalid-edit-range', context, text, 0.05, mode)
+  if (compactText(sanitizeText(action.original)) === compactText(text)) return reject('unchanged-edit', context, text, 0.08, mode)
+  if (text.length > INLINE_LONG_COMPLETION_MAX_VISIBLE_CHARS) return reject('edit-too-long', context, text, 0.08, mode)
+  if (text.split('\n').length > INLINE_LONG_COMPLETION_MAX_VISIBLE_LINES) return reject('edit-too-many-lines', context, text, 0.08, mode)
+  const score = mode === 'long' ? 0.64 : 0.58
+  if (score < effectiveMinAcceptScore) return reject('low-confidence', context, text, score, mode)
+  return {
+    accepted: true, text, action: { ...action, replacement: text },
+    feedback: { phase: 'candidate' as const, decision: 'show' as const, reason: 'model-selected-edit', score, preview: clipPreview(text), mode, cursor: { line: context.lineNumber, column: context.column } }
+  }
+}
+
 export function evaluateInlineCompletionCandidate(
   context: InlineCompletionRequestContext,
   suggestion: InlineCompletionSuggestion | string | null,
-  options: {
-    minAcceptScore?: number
-    longMinAcceptScore?: number
-    mode?: WriteInlineCompletionMode
-  } = {}
-): {
-  accepted: boolean
-  text: string
-  action?: WriteInlineCompletionAction
-  feedback: InlineCompletionFeedback
-} {
+  options: { minAcceptScore?: number; longMinAcceptScore?: number; mode?: WriteInlineCompletionMode } = {}
+): { accepted: boolean; text: string; action?: WriteInlineCompletionAction; feedback: InlineCompletionFeedback } {
   const requestedMode = options.mode ?? (typeof suggestion === 'string' ? 'short' : suggestion?.mode) ?? 'short'
   const rawAction = actionFromSuggestion(suggestion, requestedMode)
-  const isEditAction = rawAction?.kind === 'edit'
   const structuredModelAction = hasStructuredModelAction(suggestion)
   const text = sanitizeText(rawAction ? actionText(rawAction) : '')
   const mode = rawAction?.kind ?? requestedMode
-  const minAcceptScore = Number.isFinite(options.minAcceptScore)
-    ? Number(options.minAcceptScore)
-    : mode === 'long'
-      ? INLINE_LONG_COMPLETION_MIN_ACCEPT_SCORE
-      : INLINE_COMPLETION_MIN_ACCEPT_SCORE
-  const effectiveMinAcceptScore = mode === 'long' && Number.isFinite(options.longMinAcceptScore)
-    ? Number(options.longMinAcceptScore)
-    : minAcceptScore
+  const minScore = Number.isFinite(options.minAcceptScore) ? Number(options.minAcceptScore) : (mode === 'long' ? INLINE_LONG_COMPLETION_MIN_ACCEPT_SCORE : INLINE_COMPLETION_MIN_ACCEPT_SCORE)
+  const effectiveMin = mode === 'long' && Number.isFinite(options.longMinAcceptScore) ? Number(options.longMinAcceptScore) : minScore
   if (!text) return reject('empty-candidate', context, text, 0, mode)
-  if (!compactText(text) && !usefulSingleToken(text, context)) {
-    return reject('blank-candidate', context, text, 0, mode)
-  }
+  if (!compactText(text) && !usefulSingleToken(text, context)) return reject('blank-candidate', context, text, 0, mode)
+  if (rawAction?.kind === 'edit') return evaluateEditCandidate(context, rawAction, text, mode, effectiveMin)
 
-  if (isEditAction) {
-    const action = rawAction
-    const original = sanitizeText(action.original)
-    if (action.from < 0 || action.to < action.from) {
-      return reject('invalid-edit-range', context, text, 0.05, mode)
-    }
-    if (compactText(original) === compactText(text)) {
-      return reject('unchanged-edit', context, text, 0.08, mode)
-    }
+  const maxChars = mode === 'long' ? INLINE_LONG_COMPLETION_MAX_VISIBLE_CHARS : INLINE_COMPLETION_MAX_VISIBLE_CHARS
+  const maxLines = mode === 'long' ? INLINE_LONG_COMPLETION_MAX_VISIBLE_LINES : INLINE_COMPLETION_MAX_VISIBLE_LINES
+  if (text.length > maxChars) return reject('too-long', context, text, 0.08, mode)
+  if (text.split('\n').length > maxLines) return reject('too-many-lines', context, text, 0.08, mode)
+  const dupPen = redundancyPenalty(context, text)
+  if (dupPen >= 1) return reject('already-in-suffix', context, text, 0.05, mode)
+  const bndPen = sentenceBoundaryPenalty(context, text)
+  if (bndPen >= 0.4) return reject('sentence-boundary', context, text, 0.04, mode)
 
-    const charCount = text.length
-    const lineCount = text.split('\n').length
-    if (charCount > INLINE_LONG_COMPLETION_MAX_VISIBLE_CHARS) {
-      return reject('edit-too-long', context, text, 0.08, mode)
-    }
-    if (lineCount > INLINE_LONG_COMPLETION_MAX_VISIBLE_LINES) {
-      return reject('edit-too-many-lines', context, text, 0.08, mode)
-    }
-
-    const score = mode === 'long' ? 0.64 : 0.58
-    if (score < effectiveMinAcceptScore) {
-      return reject('low-confidence', context, text, score, mode)
-    }
-
-    return {
-      accepted: true,
-      text,
-      action: {
-        ...action,
-        replacement: text
-      },
-      feedback: {
-        phase: 'candidate',
-        decision: 'show',
-        reason: 'model-selected-edit',
-        score,
-        preview: clipPreview(text),
-        mode,
-        cursor: {
-          line: context.lineNumber,
-          column: context.column
-        }
-      }
-    }
-  }
-
-  const charCount = text.length
-  const lineCount = text.split('\n').length
-  const maxVisibleChars = mode === 'long'
-    ? INLINE_LONG_COMPLETION_MAX_VISIBLE_CHARS
-    : INLINE_COMPLETION_MAX_VISIBLE_CHARS
-  const maxVisibleLines = mode === 'long'
-    ? INLINE_LONG_COMPLETION_MAX_VISIBLE_LINES
-    : INLINE_COMPLETION_MAX_VISIBLE_LINES
-  if (charCount > maxVisibleChars) {
-    return reject('too-long', context, text, 0.08, mode)
-  }
-  if (lineCount > maxVisibleLines) {
-    return reject('too-many-lines', context, text, 0.08, mode)
-  }
-
-  const duplicatePenalty = redundancyPenalty(context, text)
-  if (duplicatePenalty >= 1) {
-    return reject('already-in-suffix', context, text, 0.05, mode)
-  }
-
-  const boundaryPenalty = sentenceBoundaryPenalty(context, text)
-  if (boundaryPenalty >= 0.4) {
-    return reject('sentence-boundary', context, text, 0.04, mode)
-  }
-
-  let score = mode === 'long'
-    ? (structuredModelAction ? 0.48 : 0.4)
-    : (structuredModelAction ? 0.58 : 0.34)
-  score += continuityBoost(context, text)
-  score += structuralBoost(context, text)
-  score += paragraphStartBoost(context, text)
-  score -= duplicatePenalty
-  score -= boundaryPenalty
-  score -= genericPenalty(context, text)
-  score -= lengthPenalty(text, mode)
-
-  if (score < effectiveMinAcceptScore) {
-    return reject('low-confidence', context, text, Number(score.toFixed(2)), mode)
-  }
-
+  let score = (mode === 'long' ? (structuredModelAction ? 0.48 : 0.4) : (structuredModelAction ? 0.58 : 0.34))
+    + continuityBoost(context, text) + structuralBoost(context, text) + paragraphStartBoost(context, text)
+    - dupPen - bndPen - genericPenalty(context, text) - lengthPenalty(text, mode)
+  if (score < effectiveMin) return reject('low-confidence', context, text, Number(score.toFixed(2)), mode)
   return {
-    accepted: true,
-    text,
-    action: { kind: mode === 'long' ? 'long' : 'short', text },
-    feedback: {
-      phase: 'candidate',
-      decision: 'show',
-      reason: structuredModelAction ? 'model-returned-action' : 'high-confidence',
-      score: Number(score.toFixed(2)),
-      preview: clipPreview(text),
-      mode,
-      cursor: {
-        line: context.lineNumber,
-        column: context.column
-      }
-    }
+    accepted: true, text, action: { kind: mode === 'long' ? 'long' : 'short', text },
+    feedback: { phase: 'candidate', decision: 'show', reason: structuredModelAction ? 'model-returned-action' : 'high-confidence', score: Number(score.toFixed(2)), preview: clipPreview(text), mode, cursor: { line: context.lineNumber, column: context.column } }
   }
 }

@@ -50,76 +50,38 @@ export function normalizeClawImAgentProfile(input: unknown): ClawImAgentProfileV
   }
 }
 
+const trimStr = (v: unknown) => typeof v === 'string' ? v.trim() : ''
+
 export function normalizeClawImPlatformCredential(input: unknown): ClawImPlatformCredentialV1 | undefined {
   const raw = typeof input === 'object' && input !== null && !Array.isArray(input)
     ? input as Partial<ClawImPlatformCredentialV1>
     : {}
+  const createdAt = typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
   if (raw.kind === 'weixin') {
-    const accountId = typeof raw.accountId === 'string' ? raw.accountId.trim() : ''
-    if (!accountId) return undefined
-    return {
-      kind: raw.kind,
-      accountId,
-      sessionKey: typeof raw.sessionKey === 'string' ? raw.sessionKey.trim() : '',
-      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
-    }
+    const accountId = trimStr(raw.accountId)
+    return accountId ? { kind: raw.kind, accountId, sessionKey: trimStr(raw.sessionKey), createdAt } : undefined
   }
   if (raw.kind === 'qq') {
-    const appId = typeof raw.appId === 'string' ? raw.appId.trim() : ''
-    const appSecret = typeof raw.appSecret === 'string' ? raw.appSecret.trim() : ''
-    const markdownTemplateId = typeof raw.markdownTemplateId === 'string'
-      ? raw.markdownTemplateId.trim()
-      : ''
-    const markdownTemplateKey = typeof raw.markdownTemplateKey === 'string'
-      ? raw.markdownTemplateKey.trim()
-      : ''
+    const appId = trimStr(raw.appId), appSecret = trimStr(raw.appSecret)
+    const markdownTemplateId = trimStr(raw.markdownTemplateId)
     if (!appId || !appSecret) return undefined
     return {
-      kind: raw.kind,
-      appId,
-      appSecret,
-      ...(markdownTemplateId
-        ? {
-            markdownTemplateId,
-            markdownTemplateKey: markdownTemplateKey || 'content'
-          }
-        : {}),
-      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
+      kind: raw.kind, appId, appSecret, createdAt,
+      ...(markdownTemplateId ? { markdownTemplateId, markdownTemplateKey: trimStr(raw.markdownTemplateKey) || 'content' } : {})
     }
   }
   if (raw.kind === 'dingtalk') {
-    const clientId = typeof raw.clientId === 'string' ? raw.clientId.trim() : ''
-    const clientSecret = typeof raw.clientSecret === 'string' ? raw.clientSecret.trim() : ''
-    if (!clientId || !clientSecret) return undefined
-    return {
-      kind: raw.kind,
-      clientId,
-      clientSecret,
-      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
-    }
+    const clientId = trimStr(raw.clientId), clientSecret = trimStr(raw.clientSecret)
+    return clientId && clientSecret ? { kind: raw.kind, clientId, clientSecret, createdAt } : undefined
   }
   if (raw.kind === 'wecom') {
-    const botId = typeof raw.botId === 'string' ? raw.botId.trim() : ''
-    const secret = typeof raw.secret === 'string' ? raw.secret.trim() : ''
-    if (!botId || !secret) return undefined
-    return {
-      kind: raw.kind,
-      botId,
-      secret,
-      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
-    }
+    const botId = trimStr(raw.botId), secret = trimStr(raw.secret)
+    return botId && secret ? { kind: raw.kind, botId, secret, createdAt } : undefined
   }
   if (raw.kind !== 'feishu') return undefined
-  const appId = typeof raw.appId === 'string' ? raw.appId.trim() : ''
-  const appSecret = typeof raw.appSecret === 'string' ? raw.appSecret.trim() : ''
+  const appId = trimStr(raw.appId), appSecret = trimStr(raw.appSecret)
   if (!appId || !appSecret) return undefined
-  return {
-    kind: raw.kind,
-    appId,
-    appSecret,
-    domain: typeof raw.domain === 'string' && raw.domain.trim() ? raw.domain.trim() : raw.kind,
-    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : new Date().toISOString()
-  }
+  return { kind: raw.kind, appId, appSecret, domain: trimStr(raw.domain) || raw.kind, createdAt }
 }
 
 export function normalizeClawImRemoteSession(input: unknown): ClawImRemoteSessionV1 | undefined {

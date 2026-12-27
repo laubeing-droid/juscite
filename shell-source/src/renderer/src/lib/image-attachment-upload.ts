@@ -245,163 +245,80 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(chunks.join(''))
 }
 
-async function encodeImageWithBitmap(
-  file: File,
-  bitmap: ImageBitmap,
-  originalBase64: string,
-  options: ImageAttachmentEncoderOptions
-): Promise<EncodedAttachmentImage | null> {
-  const sourceMimeType = resolveAttachmentMimeType(file) || options.preferredMimeType
-    if (imageFitsLimits({
-      base64: originalBase64,
-      byteSize: file.size,
-      mimeType: sourceMimeType,
-      width: bitmap.width,
-      height: bitmap.height,
-      options
-  })) {
-    return {
-      dataBase64: originalBase64,
-      mimeType: sourceMimeType,
-      byteSize: file.size,
-      width: bitmap.width,
-      height: bitmap.height,
-      wasCompressed: false
+async function tryCompressCanvasAtSize(
+  bitmap: ImageBitmap, width: number, height: number, options: ImageAttachmentEncoderOptions
+): Promise<EncodedAttachmentImage | null | 'no-context'> {
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return 'no-context'
+  ctx.drawImage(bitmap, 0, 0, width, height)
+  for (const quality of [0.86, 0.72, 0.58, 0.44, 0.32]) {
+    const blob = await canvasToBlob(canvas, options.preferredMimeType, quality)
+    if (!blob) continue
+    const dataBase64 = arrayBufferToBase64(await blob.arrayBuffer()), mimeType = blob.type || options.preferredMimeType
+    if (imageFitsLimits({ base64: dataBase64, byteSize: blob.size, mimeType, width, height, options })) {
+      return { dataBase64, mimeType, byteSize: blob.size, width, height, wasCompressed: true }
     }
   }
+  return null
+}
 
+async function encodeImageWithBitmap(file: File, bitmap: ImageBitmap, originalBase64: string, options: ImageAttachmentEncoderOptions): Promise<EncodedAttachmentImage | null> {
+  const sourceMimeType = resolveAttachmentMimeType(file) || options.preferredMimeType
+  if (imageFitsLimits({ base64: originalBase64, byteSize: file.size, mimeType: sourceMimeType, width: bitmap.width, height: bitmap.height, options })) {
+    return { dataBase64: originalBase64, mimeType: sourceMimeType, byteSize: file.size, width: bitmap.width, height: bitmap.height, wasCompressed: false }
+  }
   const largest = Math.max(bitmap.width, bitmap.height)
   let currentMax = Math.max(1, Math.min(options.maxDimension, largest))
   while (currentMax >= 1) {
     const scale = Math.min(1, currentMax / largest)
-    const width = Math.max(1, Math.round(bitmap.width * scale))
-    const height = Math.max(1, Math.round(bitmap.height * scale))
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const context = canvas.getContext('2d')
-    if (!context) return null
-    context.drawImage(bitmap, 0, 0, width, height)
-
-    for (const quality of [0.86, 0.72, 0.58, 0.44, 0.32]) {
-      const blob = await canvasToBlob(canvas, options.preferredMimeType, quality)
-      if (!blob) continue
-      const dataBase64 = arrayBufferToBase64(await blob.arrayBuffer())
-        if (imageFitsLimits({
-          base64: dataBase64,
-          byteSize: blob.size,
-          mimeType: blob.type || options.preferredMimeType,
-          width,
-          height,
-          options
-      })) {
-        return {
-          dataBase64,
-          mimeType: blob.type || options.preferredMimeType,
-          byteSize: blob.size,
-          width,
-          height,
-          wasCompressed: true
-        }
-      }
-    }
-
+    const encoded = await tryCompressCanvasAtSize(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)), options)
+    if (encoded === 'no-context') return null
+    if (encoded) return encoded
     const nextMax = Math.floor(currentMax * 0.75)
     currentMax = nextMax < currentMax ? nextMax : currentMax - 1
   }
   return null
 }
 
-function encoderOptionsKey(options: ImageAttachmentEncoderOptions): string {
-  return JSON.stringify({
-    maxDecodedBytes: options.maxDecodedBytes,
-    maxBase64Bytes: options.maxBase64Bytes,
-    maxDimension: options.maxDimension,
-    preferredMimeType: options.preferredMimeType,
-    allowedMimeTypes: options.allowedMimeTypes
-  })
-}
+const encoderOptionsKey = (o: ImageAttachmentEncoderOptions): string =>
+  JSON.stringify({ maxDecodedBytes: o.maxDecodedBytes, maxBase64Bytes: o.maxBase64Bytes, maxDimension: o.maxDimension, preferredMimeType: o.preferredMimeType, allowedMimeTypes: o.allowedMimeTypes })
 
-function resolvePreferredMimeType(capabilities: ImageAttachmentUploadCapabilities): string {
-  const preferred =
-    capabilities.textFallbackPreferredMimeType || DEFAULT_ATTACHMENT_TEXT_FALLBACK_PREFERRED_MIME_TYPE
-  if (!capabilities.allowedMimeTypes?.length) return preferred
-  if (capabilities.allowedMimeTypes.some((mimeType) => mimeType === '*/*' || mimeType.endsWith('/*'))) {
-    return preferred
-  }
-  return capabilities.allowedMimeTypes.includes(preferred)
-    ? preferred
-    : capabilities.allowedMimeTypes[0]!
+function resolvePreferredMimeType(cap: ImageAttachmentUploadCapabilities): string {
+  const preferred = cap.textFallbackPreferredMimeType || DEFAULT_ATTACHMENT_TEXT_FALLBACK_PREFERRED_MIME_TYPE
+  if (!cap.allowedMimeTypes?.length || cap.allowedMimeTypes.some((m) => m === '*/*' || m.endsWith('/*')) || cap.allowedMimeTypes.includes(preferred)) return preferred
+  return cap.allowedMimeTypes[0]!
 }
 
 export function resolveAttachmentMimeType(file: File): string {
   const declared = file.type.trim()
   if (declared) return declared
-  const lowerName = file.name.toLowerCase()
-  for (const [extension, mimeType] of MIME_TYPE_BY_EXTENSION) {
-    if (lowerName.endsWith(extension)) return mimeType
-  }
+  const lower = file.name.toLowerCase()
+  for (const [ext, mime] of MIME_TYPE_BY_EXTENSION) if (lower.endsWith(ext)) return mime
   return 'application/octet-stream'
 }
+
+const EXT_BY_MIME: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif' }
 
 export function resolveAttachmentUploadName(file: File): string {
   const name = file.name.trim()
   if (name) return name
-  const extensionByMimeType: Record<string, string> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-    'image/bmp': 'bmp',
-    'image/tiff': 'tiff',
-    'image/avif': 'avif',
-    'image/heic': 'heic',
-    'image/heif': 'heif'
-  }
-  const extension = extensionByMimeType[resolveAttachmentMimeType(file).toLowerCase()]
-  return extension ? `pasted-image.${extension}` : 'attachment'
+  const ext = EXT_BY_MIME[resolveAttachmentMimeType(file).toLowerCase()]
+  return ext ? `pasted-image.${ext}` : 'attachment'
 }
 
-function imageFitsLimits(input: {
-  base64: string
-  byteSize: number
-  mimeType: string
-  width: number
-  height: number
-  options: ImageAttachmentEncoderOptions
-}): boolean {
-  if (input.options.allowedMimeTypes?.length && !mimeTypeAllowed(input.mimeType, input.options.allowedMimeTypes)) return false
-  if (Math.max(input.width, input.height) > input.options.maxDimension) return false
-  if (input.options.maxDecodedBytes !== undefined && input.byteSize > input.options.maxDecodedBytes) return false
-  if (
-    input.options.maxBase64Bytes !== undefined &&
-    base64ByteLength(input.base64) > input.options.maxBase64Bytes
-  ) return false
-  return true
+function base64ByteLength(v: string): number { return new TextEncoder().encode(v).byteLength }
+
+function imageFitsLimits(i: { base64: string; byteSize: number; mimeType: string; width: number; height: number; options: ImageAttachmentEncoderOptions }): boolean {
+  if (i.options.allowedMimeTypes?.length && !mimeTypeAllowed(i.mimeType, i.options.allowedMimeTypes)) return false
+  if (Math.max(i.width, i.height) > i.options.maxDimension) return false
+  if (i.options.maxDecodedBytes !== undefined && i.byteSize > i.options.maxDecodedBytes) return false
+  return i.options.maxBase64Bytes === undefined || base64ByteLength(i.base64) <= i.options.maxBase64Bytes
 }
 
-function base64ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength
-}
+const mimeTypeAllowed = (mime: string, allowed: readonly string[]): boolean =>
+  allowed.some((a) => a === '*/*' || a === mime || (a.endsWith('/*') && mime.startsWith(a.slice(0, -1))))
 
-function mimeTypeAllowed(mimeType: string, allowedMimeTypes: readonly string[]): boolean {
-  return allowedMimeTypes.some((allowed) =>
-    allowed === '*/*' ||
-    allowed === mimeType ||
-    (allowed.endsWith('/*') && mimeType.startsWith(allowed.slice(0, -1)))
-  )
-}
-
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  mimeType: string,
-  quality: number
-): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    try {
-      canvas.toBlob((blob) => resolve(blob), mimeType, quality)
-    } catch {
-      resolve(null)
-    }
-  })
-}
+const canvasToBlob = (canvas: HTMLCanvasElement, mimeType: string, quality: number): Promise<Blob | null> =>
+  new Promise((resolve) => { try { canvas.toBlob((blob) => resolve(blob), mimeType, quality) } catch { resolve(null) } })

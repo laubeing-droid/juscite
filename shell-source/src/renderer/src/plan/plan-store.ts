@@ -251,83 +251,30 @@ export function readRememberedGuiPlan(
   return plan && guiPlanMatchesContext(plan, workspace, threadId) ? plan : null
 }
 
-export const useGuiPlanStore = create<GuiPlanState>((set) => ({
-  activePlan: null,
-  content: '',
-  lastSavedContent: '',
-  saveStatus: 'saved',
-  operationStatus: 'idle',
-  error: null,
-  previewMode: readPreviewMode(),
+const EMPTY_PLAN_STATE = { activePlan: null, content: '', lastSavedContent: '', saveStatus: 'saved' as const, operationStatus: 'idle' as const, error: null }
 
+export const useGuiPlanStore = create<GuiPlanState>((set) => ({
+  ...EMPTY_PLAN_STATE,
+  previewMode: readPreviewMode(),
   setActivePlan: (plan, content) => {
     rememberGuiPlan(plan)
-    set({
-      activePlan: plan,
-      content,
-      lastSavedContent: content,
-      saveStatus: 'saved',
-      operationStatus: 'ready',
-      error: null
-    })
+    set({ activePlan: plan, content, lastSavedContent: content, saveStatus: 'saved', operationStatus: 'ready', error: null })
   },
-
-  setContent: (content) =>
-    set((state) => ({
-      content,
-      saveStatus: content === state.lastSavedContent ? 'saved' : 'dirty',
-      error: state.saveStatus === 'error' ? null : state.error
-    })),
-
-  setGeneratedContent: (planId, content) =>
-    set((state) => {
-      if (state.activePlan?.id !== planId) return {}
-      return { content }
-    }),
-
-  setSaveStatus: (status, error = null) => set({ saveStatus: status, error }),
-
-  markSaved: (content) =>
-    set((state) => {
-      const activePlan = state.activePlan
-        ? { ...state.activePlan, updatedAt: new Date().toISOString() }
-        : state.activePlan
-      if (activePlan) rememberGuiPlan(activePlan)
-      return {
-        content,
-        lastSavedContent: content,
-        saveStatus: 'saved',
-        error: state.operationStatus === 'error' ? state.error : null,
-        activePlan
-      }
-    }),
-
-  setOperationStatus: (status, error = null) => set({ operationStatus: status, error }),
-
-  setPreviewMode: (mode) => {
-    persistPreviewMode(mode)
-    set({ previewMode: mode })
-  },
-
-  updateActivePlan: (planId, patch) =>
-    set((state) => {
-      if (state.activePlan?.id !== planId) return {}
-      const updated = {
-        ...state.activePlan,
-        ...patch,
-        updatedAt: new Date().toISOString()
-      }
-      rememberGuiPlan(updated)
-      return { activePlan: updated }
-    }),
-
-  clearActivePlan: () =>
-    set({
-      activePlan: null,
-      content: '',
-      lastSavedContent: '',
-      saveStatus: 'saved',
-      operationStatus: 'idle',
-      error: null
-    })
+  setContent: (content) => set((s) => ({ content, saveStatus: content === s.lastSavedContent ? 'saved' : 'dirty', error: s.saveStatus === 'error' ? null : s.error })),
+  setGeneratedContent: (planId, content) => set((s) => (s.activePlan?.id !== planId ? {} : { content })),
+  setSaveStatus: (saveStatus, error = null) => set({ saveStatus, error }),
+  markSaved: (content) => set((s) => {
+    const activePlan = s.activePlan ? { ...s.activePlan, updatedAt: new Date().toISOString() } : s.activePlan
+    if (activePlan) rememberGuiPlan(activePlan)
+    return { content, lastSavedContent: content, saveStatus: 'saved', error: s.operationStatus === 'error' ? s.error : null, activePlan }
+  }),
+  setOperationStatus: (operationStatus, error = null) => set({ operationStatus, error }),
+  setPreviewMode: (previewMode) => { persistPreviewMode(previewMode); set({ previewMode }) },
+  updateActivePlan: (planId, patch) => set((s) => {
+    if (s.activePlan?.id !== planId) return {}
+    const updated = { ...s.activePlan, ...patch, updatedAt: new Date().toISOString() }
+    rememberGuiPlan(updated)
+    return { activePlan: updated }
+  }),
+  clearActivePlan: () => set(EMPTY_PLAN_STATE)
 }))

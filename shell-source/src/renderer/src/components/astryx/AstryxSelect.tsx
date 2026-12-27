@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, SelectHTMLAttributes } from 'react'
+import { useId, type ReactElement, type SelectHTMLAttributes } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
 
@@ -21,18 +21,22 @@ export function AstryxSelect({
   hint,
   options,
   className,
+  id,
   ...props
 }: AstryxSelectProps): ReactElement {
+  const autoId = useId()
+  const selectId = id ?? autoId
   return (
     <div className={cn('grid gap-1.5', className)}>
       {label ? (
-        <label className="text-[13px] font-medium text-ds-ink">
+        <label htmlFor={selectId} className="text-[13px] font-medium text-ds-ink">
           {label}
           {props.required ? <span className="ml-0.5 text-red-500">*</span> : null}
         </label>
       ) : null}
       <div className="relative">
         <select
+          id={selectId}
           className={cn(
             'h-10 w-full appearance-none rounded-xl border bg-[color-mix(in_srgb,var(--ds-bg-main)_55%,transparent)] px-3 pr-9 text-[14px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_45%,transparent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:cursor-not-allowed disabled:opacity-60',
             error ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-200' : 'border-ds-border'

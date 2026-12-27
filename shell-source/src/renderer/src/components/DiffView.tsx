@@ -69,123 +69,62 @@ function badgeFor(name: string | null): { label: string; tone: string } {
  * Lightweight unified-diff renderer with a header (badge, filename, stats,
  * copy). Tints +/-/@@ lines and renders everything else as monospace context.
  */
-export function DiffView({
-  patch,
-  className = '',
-  maxHeight = 320,
-  filePath
-}: Props): ReactElement {
-  const lines = patch.split('\n')
-  const looksLikePatch = lines.some((l) => /^[+-]/.test(l) || l.startsWith('@@'))
-  const parsed = useMemo(() => parseDiff(patch, filePath), [patch, filePath])
-  const [copied, setCopied] = useState(false)
-
-  const fileLabel = parsed.filePath ?? filePath ?? null
-  const displayName = fileLabel ? fileLabel.split(/[/\\]/).pop() ?? fileLabel : null
-  const badge = badgeFor(fileLabel)
-  /** Sentinel: fill flex parent (inspector panel) instead of a fixed max-height box */
-  const fillParent = maxHeight >= 9000
-
-  const onCopy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(patch)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1400)
-    } catch {
-      /* clipboard unavailable */
-    }
-  }
-
-  if (!looksLikePatch) {
-    return (
-      <div
-        className={`ds-card-strong flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] ${className}`}
-      >
-        <DiffHeader
-          badge={badge}
-          name={displayName}
-          added={null}
-          removed={null}
-          onCopy={onCopy}
-          copied={copied}
-        />
-        <pre
-          className={`min-w-0 overflow-auto whitespace-pre p-3 font-mono text-[11.5px] leading-6 text-ds-ink ${
-            fillParent ? 'min-h-0 flex-1' : ''
-          }`}
-          style={fillParent ? undefined : { maxHeight }}
-        >
-          {patch}
-        </pre>
-      </div>
-    )
-  }
-
-  // Hide diff metadata lines (---, +++, diff --git, index) in the rendered body
-  // since they're surfaced in the header.
-  const bodyLines = lines.map((line, i) => ({ line, i })).filter(({ line }) => {
-    if (line.startsWith('--- ') || line.startsWith('+++ ')) return false
-    if (line.startsWith('diff --git ')) return false
-    if (line.startsWith('index ')) return false
-    return true
-  })
-
-  // Compute display line numbers using hunk headers (@@ -a,b +c,d @@).
+function buildNumberedDiffLines(lines: string[]): Array<{ key: number; line: string; lineNo: number | null; cls: string }> {
   const numbered: Array<{ key: number; line: string; lineNo: number | null; cls: string }> = []
   let newLineNo: number | null = null
-  for (const { line, i } of bodyLines) {
-    let cls: string
-    let displayedNo: number | null = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!
+    if (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff --git ') || line.startsWith('index ')) continue
+    let cls: string, displayedNo: number | null = null
     if (line.startsWith('@@')) {
       cls = 'bg-[color-mix(in_srgb,var(--ds-accent-soft)_60%,transparent)] text-ds-muted'
       const m = line.match(/\+(\d+)/)
       newLineNo = m ? parseInt(m[1], 10) : null
     } else if (line.startsWith('+')) {
-      cls = 'bg-ds-diff-added-soft text-ds-diff-added'
-      displayedNo = newLineNo
-      if (newLineNo != null) newLineNo += 1
+      cls = 'bg-ds-diff-added-soft text-ds-diff-added'; displayedNo = newLineNo; if (newLineNo != null) newLineNo += 1
     } else if (line.startsWith('-')) {
       cls = 'bg-ds-diff-removed-soft text-ds-diff-removed'
     } else {
-      cls = 'text-ds-ink'
-      displayedNo = newLineNo
-      if (newLineNo != null) newLineNo += 1
+      cls = 'text-ds-ink'; displayedNo = newLineNo; if (newLineNo != null) newLineNo += 1
     }
     numbered.push({ key: i, line, lineNo: displayedNo, cls })
   }
+  return numbered
+}
 
+export function DiffView({ patch, className = '', maxHeight = 320, filePath }: Props): ReactElement {
+  const lines = patch.split('\n')
+  const looksLikePatch = lines.some((l) => /^[+-]/.test(l) || l.startsWith('@@'))
+  const parsed = useMemo(() => parseDiff(patch, filePath), [patch, filePath])
+  const [copied, setCopied] = useState(false)
+  const fileLabel = parsed.filePath ?? filePath ?? null
+  const displayName = fileLabel ? fileLabel.split(/[/\\]/).pop() ?? fileLabel : null
+  const badge = badgeFor(fileLabel), fillParent = maxHeight >= 9000
+
+  const onCopy = async (): Promise<void> => {
+    try { await navigator.clipboard.writeText(patch); setCopied(true); window.setTimeout(() => setCopied(false), 1400) }
+    catch { /* clipboard unavailable */ }
+  }
+
+  if (!looksLikePatch) {
+    return (
+      <div className={`ds-card-strong flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] ${className}`}>
+        <DiffHeader badge={badge} name={displayName} added={null} removed={null} onCopy={onCopy} copied={copied} />
+        <pre className={`min-w-0 overflow-auto whitespace-pre p-3 font-mono text-[11.5px] leading-6 text-ds-ink ${fillParent ? 'min-h-0 flex-1' : ''}`} style={fillParent ? undefined : { maxHeight }}>{patch}</pre>
+      </div>
+    )
+  }
+
+  const numbered = buildNumberedDiffLines(lines)
   return (
-    <div
-      className={`ds-card-strong flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] ${className}`}
-    >
-      <DiffHeader
-        badge={badge}
-        name={displayName}
-        added={parsed.added}
-        removed={parsed.removed}
-        onCopy={onCopy}
-        copied={copied}
-      />
-      <div
-        className={`min-w-0 font-mono text-[11.5px] leading-6 ${
-          fillParent
-            ? 'min-h-0 flex-1 overflow-x-auto overflow-y-auto'
-            : 'overflow-x-auto overflow-y-auto'
-        }`}
-        style={fillParent ? undefined : { maxHeight }}
-      >
-        {/* Keep rows at least as wide as the viewport while still allowing long
-            lines to expand horizontally. */}
+    <div className={`ds-card-strong flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[14px] ${className}`}>
+      <DiffHeader badge={badge} name={displayName} added={parsed.added} removed={parsed.removed} onCopy={onCopy} copied={copied} />
+      <div className={`min-w-0 overflow-x-auto overflow-y-auto font-mono text-[11.5px] leading-6 ${fillParent ? 'min-h-0 flex-1' : ''}`} style={fillParent ? undefined : { maxHeight }}>
         <table className="w-max min-w-full border-collapse">
           <tbody>
             {numbered.map(({ key, line, lineNo, cls }) => (
               <tr key={key} className={cls}>
-                <td
-                  className="select-none px-2 text-right tabular-nums text-ds-faint"
-                  style={{ width: '2.75rem' }}
-                >
-                  {lineNo ?? ''}
-                </td>
+                <td className="select-none px-2 text-right tabular-nums text-ds-faint" style={{ width: '2.75rem' }}>{lineNo ?? ''}</td>
                 <td className="whitespace-pre px-3 pr-2">{line || ' '}</td>
               </tr>
             ))}

@@ -80,7 +80,7 @@ export function buildSidebarWorkspaceGroups(options: {
   }
 
   for (const th of options.threads) {
-    if (isHiddenWorkspace(th.workspace) || (th.archived === true) !== options.showArchived) continue
+    if (isHiddenWorkspace(th.workspace ?? '') || (th.archived === true) !== options.showArchived) continue
     const key = normalizeWorkspaceRoot(th.workspace)
     if (!key) continue
     if (query && ![th.title, th.preview, key, workspaceLabelFromPath(key)].filter(Boolean).join('\n').toLowerCase().includes(query)) continue

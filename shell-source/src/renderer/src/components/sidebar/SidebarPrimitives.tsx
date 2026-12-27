@@ -292,85 +292,30 @@ type SidebarTreeRowProps = {
 }
 
 export function SidebarTreeRow({
-  children,
-  onClick,
-  title,
-  ariaLabel,
-  onContextMenu,
-  disabled,
-  active = false,
-  activeVariant = 'rail',
-  trailing,
-  actions,
-  actionsVisibility = 'subtle',
-  actionsLayout = 'inline',
-  className,
-  buttonClassName,
-  buttonStyle
+  children, onClick, title, ariaLabel, onContextMenu, disabled, active = false, activeVariant = 'rail',
+  trailing, actions, actionsVisibility = 'subtle', actionsLayout = 'inline', className, buttonClassName, buttonStyle
 }: SidebarTreeRowProps): ReactElement {
-  const outlined = active && activeVariant === 'outline'
-  const rail = activeVariant === 'rail'
-  const actionsClass =
-    actionsVisibility === 'hidden'
-      ? 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
-      : actionsVisibility === 'visible'
-        ? 'opacity-100'
-        : 'opacity-55 group-hover:opacity-100 focus-within:opacity-100'
-  const actionsWrapClass =
-    actionsLayout === 'overlay'
-      ? 'absolute inset-y-0 right-1.5 flex items-center gap-0.5'
-      : 'mr-1.5 flex shrink-0 items-center gap-0.5'
-  const trailingWrapClass =
-    actionsLayout === 'overlay'
-      ? 'mr-1.5 flex shrink-0 items-center gap-0.5 transition group-hover:opacity-0 group-focus-within:opacity-0'
-      : 'flex shrink-0 items-center gap-0.5'
+  const actionsClass = actionsVisibility === 'hidden'
+    ? 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
+    : actionsVisibility === 'visible' ? 'opacity-100' : 'opacity-55 group-hover:opacity-100 focus-within:opacity-100'
+  const actionsWrapClass = actionsLayout === 'overlay' ? 'absolute inset-y-0 right-1.5 flex items-center gap-0.5' : 'mr-1.5 flex shrink-0 items-center gap-0.5'
+  const trailingWrapClass = actionsLayout === 'overlay' ? 'mr-1.5 flex shrink-0 items-center gap-0.5 transition group-hover:opacity-0 group-focus-within:opacity-0' : 'flex shrink-0 items-center gap-0.5'
 
   return (
     <div
-      data-sidebar-hover-target
-      data-sidebar-active={active ? 'true' : undefined}
+      data-sidebar-hover-target data-sidebar-active={active ? 'true' : undefined} title={title} onContextMenu={onContextMenu}
       className={cx(
         'group relative flex w-full items-center overflow-hidden rounded-[12px] text-[14px] font-medium transition',
-        outlined
-          ? 'bg-[var(--ds-sidebar-row-active)] text-[#1f1f1f] shadow-[inset_0_0_0_1px_var(--ds-sidebar-row-ring)] dark:text-white'
-          : active
-            ? 'bg-[var(--ds-sidebar-row-active)] text-[#1f1f1f] shadow-[inset_0_0_0_1px_var(--ds-sidebar-row-ring)] dark:text-white'
-            : 'text-[#343434] hover:bg-[var(--ds-sidebar-row-hover)] dark:text-white/75',
+        active ? 'bg-[var(--ds-sidebar-row-active)] text-[#1f1f1f] shadow-[inset_0_0_0_1px_var(--ds-sidebar-row-ring)] dark:text-white' : 'text-[#343434] hover:bg-[var(--ds-sidebar-row-hover)] dark:text-white/75',
         className
       )}
-      title={title}
-      onContextMenu={onContextMenu}
     >
-      {rail ? (
-        <span
-          aria-hidden
-          className={cx(
-            'absolute bottom-1 left-0 top-1 w-[2px] rounded-full transition',
-            active ? 'bg-transparent opacity-0' : 'bg-transparent opacity-0'
-          )}
-        />
-      ) : null}
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        className={cx(
-          'flex min-w-0 flex-1 text-left disabled:cursor-not-allowed',
-          buttonClassName ?? 'items-center gap-2 px-2.5 py-2'
-        )}
-        style={buttonStyle}
-      >
+      {activeVariant === 'rail' ? <span aria-hidden className="absolute bottom-1 left-0 top-1 w-[2px] rounded-full bg-transparent opacity-0 transition" /> : null}
+      <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel} className={cx('flex min-w-0 flex-1 text-left disabled:cursor-not-allowed', buttonClassName ?? 'items-center gap-2 px-2.5 py-2')} style={buttonStyle}>
         {children}
       </button>
       {trailing ? <div className={trailingWrapClass}>{trailing}</div> : null}
-      {actions ? (
-        <div className={actionsWrapClass}>
-          <div className={cx('flex shrink-0 items-center gap-0.5 transition', actionsClass)}>
-            {actions}
-          </div>
-        </div>
-      ) : null}
+      {actions ? <div className={actionsWrapClass}><div className={cx('flex shrink-0 items-center gap-0.5 transition', actionsClass)}>{actions}</div></div> : null}
     </div>
   )
 }

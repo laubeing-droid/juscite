@@ -77,72 +77,19 @@ function RailButton({
   )
 }
 
-export function ActivityRail({
-  activeView,
-  activeRoute,
-  appsDrawerOpen,
-  phoneActive,
-  onOpenWorkbench,
-  onToggleAppsDrawer,
-  onOpenAutomations,
-  onOpenPlugins,
-  onTogglePhone,
-  onOpenSettings
-}: Props): ReactElement {
+export function ActivityRail({ activeView, activeRoute, appsDrawerOpen, phoneActive, onOpenWorkbench, onToggleAppsDrawer, onOpenAutomations, onOpenPlugins, onTogglePhone, onOpenSettings }: Props): ReactElement {
   const { t } = useTranslation('common')
   const onChatLikeRoute = activeRoute === 'chat' && (activeView === 'chat' || activeView === 'claw')
-
   return (
-    <nav
-      aria-label={t('railLabel')}
-      data-u6-activity-rail="true"
-      className="ds-no-drag flex h-full w-[48px] shrink-0 flex-col items-center gap-1 border-r border-ds-border-muted bg-ds-sidebar px-2 py-3"
-    >
-      <RailButton
-        icon={<MessageSquareMore className="h-4 w-4" strokeWidth={1.75} />}
-        label={t('railWorkbench')}
-        onClick={onOpenWorkbench}
-        active={onChatLikeRoute}
-      />
-      <RailButton
-        icon={<LayoutGrid className="h-4 w-4" strokeWidth={1.75} />}
-        label={t('railApps')}
-        onClick={onToggleAppsDrawer}
-        active={appsDrawerOpen}
-      />
-      {/* 主动式机器人预留位（v3：能力可用时显示入口；当前未启用→禁用占位） */}
-      <RailButton
-        icon={<Bot className="h-4 w-4" strokeWidth={1.75} />}
-        label={t('railProactive')}
-        disabled
-        disabledHint={t('railProactiveUnavailable')}
-      />
-      <RailButton
-        icon={<Clock3 className="h-4 w-4" strokeWidth={1.75} />}
-        label={t('railAutomations')}
-        onClick={onOpenAutomations}
-        active={activeView === 'schedule'}
-      />
-      <RailButton
-        icon={<Puzzle className="h-4 w-4" strokeWidth={1.75} />}
-        label={t('railPlugins')}
-        onClick={onOpenPlugins}
-        active={activeRoute === 'plugins'}
-      />
-      {/* 一级入口合计 6 项活动 + 1 项预留 ≤ 7（Hick）；文书/法规研究等业务页
-          经「应用」抽屉进入（九域映射，v3 §应用抽屉）。 */}
+    <nav aria-label={t('railLabel')} data-u6-activity-rail="true" className="ds-no-drag flex h-full w-[48px] shrink-0 flex-col items-center gap-1 border-r border-ds-border-muted bg-ds-sidebar px-2 py-3">
+      <RailButton icon={<MessageSquareMore className="h-4 w-4" strokeWidth={1.75} />} label={t('railWorkbench')} onClick={onOpenWorkbench} active={onChatLikeRoute} />
+      <RailButton icon={<LayoutGrid className="h-4 w-4" strokeWidth={1.75} />} label={t('railApps')} onClick={onToggleAppsDrawer} active={appsDrawerOpen} />
+      <RailButton icon={<Bot className="h-4 w-4" strokeWidth={1.75} />} label={t('railProactive')} disabled disabledHint={t('railProactiveUnavailable')} />
+      <RailButton icon={<Clock3 className="h-4 w-4" strokeWidth={1.75} />} label={t('railAutomations')} onClick={onOpenAutomations} active={activeView === 'schedule'} />
+      <RailButton icon={<Puzzle className="h-4 w-4" strokeWidth={1.75} />} label={t('railPlugins')} onClick={onOpenPlugins} active={activeRoute === 'plugins'} />
       <div className="mt-auto flex w-full flex-col items-center gap-1">
-        <RailButton
-          icon={<Smartphone className="h-4 w-4" strokeWidth={1.75} />}
-          label={t('claw')}
-          onClick={onTogglePhone}
-          active={phoneActive}
-        />
-        <RailButton
-          icon={<Settings className="h-4 w-4" strokeWidth={1.75} />}
-          label={t('settings')}
-          onClick={onOpenSettings}
-        />
+        <RailButton icon={<Smartphone className="h-4 w-4" strokeWidth={1.75} />} label={t('claw')} onClick={onTogglePhone} active={phoneActive} />
+        <RailButton icon={<Settings className="h-4 w-4" strokeWidth={1.75} />} label={t('settings')} onClick={onOpenSettings} />
       </div>
     </nav>
   )

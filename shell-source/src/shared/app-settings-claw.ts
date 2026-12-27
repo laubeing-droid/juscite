@@ -97,27 +97,42 @@ export function defaultClawSettings(): ClawSettingsV1 {
   }
 }
 
+function normalizeClawChannel(channel: Partial<ClawImChannelV1>, index: number, now: string): ClawImChannelV1 {
+  const raw = channel as Record<string, unknown>
+  const provider = normalizeImProvider(raw.provider as ClawImProvider)
+  const directThreadId = typeof raw.threadId === 'string' ? raw.threadId.trim() : ''
+  const agentProfile = normalizeClawImAgentProfile(raw.agentProfile)
+  const label = normalizeClawChannelLabel(provider, typeof raw.label === 'string' ? raw.label : '')
+  const profileName = normalizeLegacyDefaultClawChannelName(provider, agentProfile.name)
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `im-${index + 1}`,
+    provider, label,
+    enabled: normalizeBoolean(raw.enabled, true),
+    model: normalizeClawModel(raw.model),
+    threadId: directThreadId || readLegacyAgentThreadId(raw.agentThreadIds),
+    workspaceRoot: typeof raw.workspaceRoot === 'string' ? raw.workspaceRoot.trim() : '',
+    agentProfile: { ...agentProfile, name: profileName || label },
+    platformCredential: normalizeClawImPlatformCredential(raw.platformCredential),
+    remoteSession: normalizeClawImRemoteSession(raw.remoteSession),
+    conversations: Array.isArray(raw.conversations)
+      ? raw.conversations.map(normalizeClawImConversation).filter((c): c is ClawImConversationV1 => c != null)
+      : [],
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now
+  }
+}
+
+const VALID_CLAW_PROVIDERS = new Set<unknown>([undefined, null, 'feishu', 'weixin', 'qq', 'dingtalk', 'wecom'])
+
 export function normalizeClawSettings(input: ClawSettingsPatchV1 | undefined): ClawSettingsV1 {
   const defaults = defaultClawSettings()
   const source = input ?? {}
   const skills = source.skills ?? defaults.skills
   const im = (source.im ?? defaults.im) as LegacyClawImSettingsPatch
   const weixinBridgeUrl = typeof im.weixinBridgeUrl === 'string' ? im.weixinBridgeUrl.trim() : ''
-  const legacyWeixinGatewayUrl =
-    typeof im.weixinGatewayUrl === 'string' ? im.weixinGatewayUrl.trim() : ''
+  const legacyWeixinGatewayUrl = typeof im.weixinGatewayUrl === 'string' ? im.weixinGatewayUrl.trim() : ''
   const rawChannels = Array.isArray(source.channels)
-    ? source.channels.filter((channel) => {
-        const raw = channel as Partial<ClawImChannelV1>
-        return (
-          raw.provider === undefined ||
-          raw.provider === null ||
-          raw.provider === 'feishu' ||
-          raw.provider === 'weixin' ||
-          raw.provider === 'qq' ||
-          raw.provider === 'dingtalk' ||
-          raw.provider === 'wecom'
-        )
-      })
+    ? source.channels.filter((ch) => VALID_CLAW_PROVIDERS.has((ch as Partial<ClawImChannelV1>).provider))
     : []
   const now = new Date().toISOString()
   return {
@@ -139,39 +154,7 @@ export function normalizeClawSettings(input: ClawSettingsPatchV1 | undefined): C
       mode: normalizeRunMode(im.mode),
       responseTimeoutMs: normalizePositiveInteger(im.responseTimeoutMs, defaults.im.responseTimeoutMs, 5_000, 600_000)
     },
-    channels: rawChannels
-      .map((channel, index): ClawImChannelV1 => {
-          const raw = channel as Record<string, unknown>
-          const provider = normalizeImProvider(raw.provider as ClawImProvider)
-          const directThreadId = typeof raw.threadId === 'string' ? raw.threadId.trim() : ''
-          const legacyAgentThreadId = readLegacyAgentThreadId(raw.agentThreadIds)
-          const threadId = directThreadId || legacyAgentThreadId
-          const agentProfile = normalizeClawImAgentProfile(raw.agentProfile)
-          const label = normalizeClawChannelLabel(provider, typeof raw.label === 'string' ? raw.label : '')
-          const profileName = normalizeLegacyDefaultClawChannelName(provider, agentProfile.name)
-          return {
-            id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `im-${index + 1}`,
-            provider,
-            label,
-            enabled: normalizeBoolean(raw.enabled, true),
-            model: normalizeClawModel(raw.model),
-            threadId,
-            workspaceRoot: typeof raw.workspaceRoot === 'string' ? raw.workspaceRoot.trim() : '',
-            agentProfile: {
-              ...agentProfile,
-              name: profileName || label
-            },
-            platformCredential: normalizeClawImPlatformCredential(raw.platformCredential),
-            remoteSession: normalizeClawImRemoteSession(raw.remoteSession),
-            conversations: Array.isArray(raw.conversations)
-              ? raw.conversations
-                  .map((conversation) => normalizeClawImConversation(conversation))
-                  .filter((conversation): conversation is ClawImConversationV1 => conversation != null)
-              : [],
-            createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
-            updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now
-          }
-        }),
+    channels: rawChannels.map((channel, index) => normalizeClawChannel(channel, index, now)),
     tasks: Array.isArray(source.tasks)
       ? source.tasks.map((task, index) => normalizeScheduledTask(task as Partial<ClawTaskV1>, index, now))
       : []

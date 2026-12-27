@@ -1,5 +1,7 @@
 import type { EditorOpenResult } from '@shared/editor'
-import { readPreferredEditorId } from './editor-preferences'
+import { readBrowserStorageItem } from './browser-storage'
+
+const PREFERRED_EDITOR_STORAGE_KEY = 'juscite.editor.preferredId'
 
 export type WorkspacePathTarget = {
   path: string
@@ -21,7 +23,7 @@ export async function openWorkspacePathInEditor(
       line: target.line,
       column: target.column,
       workspaceRoot,
-      editorId: readPreferredEditorId()
+      editorId: readBrowserStorageItem(PREFERRED_EDITOR_STORAGE_KEY)?.trim() || undefined
     })
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }

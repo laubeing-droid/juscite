@@ -44,33 +44,16 @@ export function defaultModelProviderSettings(): ModelProviderSettingsV1 {
   }
 }
 
-export function normalizeModelProviderSettings(
-  input: ModelProviderSettingsPatchV1 | undefined
-): ModelProviderSettingsV1 {
-  const defaults = defaultModelProviderSettings()
-  const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : defaults.apiKey
-  const baseUrl =
-    typeof input?.baseUrl === 'string' && input.baseUrl.trim()
-      ? normalizeDeepseekBaseUrl(input.baseUrl)
-      : defaults.baseUrl
-  const rawProviders = Array.isArray(input?.providers) ? input.providers : []
-  const providersById = new Map<string, ModelProviderProfileV1>()
-  // #132 首启错配修复（2026-11-29，#165 S2）：旧顶层 `provider.apiKey/baseUrl`
-  // 是厂商 profile 出现之前的遗留键。旧归一把这对键值无条件塞进默认
-  // （deepseek）profile——旧顶层 GLM coding 默认地址因此污染 DeepSeek 行，
-  // DeepSeek 显示 GLM coding 地址、保存后首次模型请求走错端点（原 #132 实测）。
-  // 修正：厂商 profile 是端点和凭据的归属来源。顶层键值对按「端点所属厂商」
-  // 归属——可明确识别 = baseUrl 与某个非 deepseek 内置预设端点精确匹配（旧配
-  // 置里的 GLM coding 地址归 GLM 行，凭据随行）；不可识别（deepseek 自身地址
-  // /自定义网关）维持既有默认归属 deepseek。只对可明确识别的历史错配做迁移。
-  const legacyAttribution = legacyProviderAttribution(baseUrl)
+function seedBuiltinProviderProfiles(
+  apiKey: string,
+  baseUrl: string,
+  legacyAttribution: string,
+  defaultProvider: ModelProviderProfileV1
+): Map<string, ModelProviderProfileV1> {
   const attributionIsDefault = legacyAttribution === DEFAULT_MODEL_PROVIDER_ID
-  const defaultProvider = attributionIsDefault
-    ? defaultModelProviderProfile(apiKey, baseUrl)
-    : defaultModelProviderProfile('', presetBaseUrlOf(DEFAULT_MODEL_PROVIDER_ID) ?? defaults.baseUrl)
+  const providersById = new Map<string, ModelProviderProfileV1>()
   for (const preset of BUILTIN_MODEL_PROVIDER_PRESETS) {
     if (preset.id === legacyAttribution && !attributionIsDefault) {
-      // 顶层遗留键值对归到端点所属厂商行（可明确识别的旧配置归属迁移）
       providersById.set(
         preset.id,
         defaultModelProviderProfile(apiKey, baseUrl, preset.id, preset.name, preset.models, preset.endpointFormat)
@@ -84,26 +67,33 @@ export function normalizeModelProviderSettings(
         : defaultModelProviderProfile('', preset.baseUrl, preset.id, preset.name, preset.models, preset.endpointFormat)
     )
   }
+  return providersById
+}
+
+export function normalizeModelProviderSettings(
+  input: ModelProviderSettingsPatchV1 | undefined
+): ModelProviderSettingsV1 {
+  const defaults = defaultModelProviderSettings()
+  const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : defaults.apiKey
+  const baseUrl = typeof input?.baseUrl === 'string' && input.baseUrl.trim()
+    ? normalizeDeepseekBaseUrl(input.baseUrl)
+    : defaults.baseUrl
+  const rawProviders = Array.isArray(input?.providers) ? input.providers : []
+  const legacyAttribution = legacyProviderAttribution(baseUrl)
+  const attributionIsDefault = legacyAttribution === DEFAULT_MODEL_PROVIDER_ID
+  const defaultProvider = attributionIsDefault
+    ? defaultModelProviderProfile(apiKey, baseUrl)
+    : defaultModelProviderProfile('', presetBaseUrlOf(DEFAULT_MODEL_PROVIDER_ID) ?? defaults.baseUrl)
+  const providersById = seedBuiltinProviderProfiles(apiKey, baseUrl, legacyAttribution, defaultProvider)
   for (const rawProvider of rawProviders) {
     const provider = normalizeModelProviderProfile(rawProvider)
     if (!provider) continue
-    providersById.set(provider.id, provider.id === DEFAULT_MODEL_PROVIDER_ID
-      ? attributionIsDefault
-        ? {
-            ...defaultProvider,
-            ...provider,
-            apiKey,
-            baseUrl
-          }
-        : provider
-      : provider)
+    const merged = provider.id === DEFAULT_MODEL_PROVIDER_ID && attributionIsDefault
+      ? { ...defaultProvider, ...provider, apiKey, baseUrl }
+      : provider
+    providersById.set(provider.id, merged)
   }
-  const providers = [...providersById.values()]
-  return {
-    apiKey,
-    baseUrl,
-    providers
-  }
+  return { apiKey, baseUrl, providers: [...providersById.values()] }
 }
 
 /**
@@ -382,31 +372,17 @@ function shouldUseOpenAiResponses(id: string, baseUrl: string, endpointFormat: s
   }
 }
 
-function normalizeProviderModels(
-  models: unknown,
-  fallback: readonly string[] = [],
-  providerId = ''
-): string[] {
+function normalizeProviderModels(models: unknown, fallback: readonly string[] = [], providerId = ''): string[] {
   if (!Array.isArray(models)) return [...fallback]
   const ids = new Set<string>()
+  const legacyDeepseek = new Set(['deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'])
   for (const model of models) {
     if (typeof model !== 'string') continue
     let trimmed = model.trim()
-    if (providerId === 'deepseek') {
-      const normalized = trimmed.toLowerCase()
-      if (
-        normalized === 'deepseek-v4-flash' ||
-        normalized === 'deepseek-chat' ||
-        normalized === 'deepseek-reasoner'
-      ) {
-        trimmed = 'deepseek-flash'
-      }
-    }
+    if (providerId === 'deepseek' && legacyDeepseek.has(trimmed.toLowerCase())) trimmed = 'deepseek-flash'
     if (trimmed) ids.add(trimmed)
   }
   return [...ids].sort((a, b) => a.localeCompare(b))
 }
 
-function normalizeProviderId(value: unknown): string {
-  return normalizeModelProviderId(value)
-}
+const normalizeProviderId = normalizeModelProviderId

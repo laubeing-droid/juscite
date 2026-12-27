@@ -169,73 +169,43 @@ function deliveredCandidates(
   return toolCandidates.filter((candidate) => !isLikelyIntermediateFile(candidate.name))
 }
 
-export function deriveConversationFiles(blocks: ChatBlock[]): ConversationFile[] {
-  const uploadedFiles = new Map<string, ConversationFile>()
-  const producedFiles = new Map<string, ConversationFile>()
-  // Basenames of user-uploaded attachments. When the agent merely opens or
-  // references one of those files (reading it, quoting it), it must not show
-  // up a second time as an "Agent 产出" entry.
-  const uploadedBasenames = new Set<string>()
-
-  // Collect every user attachment first. An attachment uploaded in a later
-  // turn must still win over an earlier agent reference to the same file.
+function collectUploadedFiles(blocks: ChatBlock[]) {
+  const uploadedFiles = new Map<string, ConversationFile>(), uploadedBasenames = new Set<string>()
   for (const block of blocks) {
     if (block.kind !== 'user') continue
-    for (const attachment of attachmentReferences(block.meta)) {
-      const name = attachment.name?.trim() || '未命名附件'
-      uploadedFiles.set(`attachment:${attachment.id}`, {
-        id: `attachment:${attachment.id}`,
-        kind: 'attachment',
-        attachmentId: attachment.id,
-        name,
-        ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
-        origin: 'user'
-      })
+    for (const att of attachmentReferences(block.meta)) {
+      const name = att.name?.trim() || '未命名附件'
+      uploadedFiles.set(`attachment:${att.id}`, { id: `attachment:${att.id}`, kind: 'attachment', attachmentId: att.id, name, ...(att.mimeType ? { mimeType: att.mimeType } : {}), origin: 'user' })
       const base = fileNameFromPath(name).toLowerCase()
       if (base) uploadedBasenames.add(base)
     }
   }
+  return { uploadedFiles, uploadedBasenames }
+}
 
-  let assistantCandidates: WorkspaceCandidate[] = []
-  let toolCandidates: WorkspaceCandidate[] = []
+export function deriveConversationFiles(blocks: ChatBlock[]): ConversationFile[] {
+  const { uploadedFiles, uploadedBasenames } = collectUploadedFiles(blocks)
+  const producedFiles = new Map<string, ConversationFile>()
+  let assistantCandidates: WorkspaceCandidate[] = [], toolCandidates: WorkspaceCandidate[] = []
 
   const flushTurn = (): void => {
-    for (const candidate of deliveredCandidates(assistantCandidates, toolCandidates)) {
-      const family = outputFamilyKey(candidate.name)
-      const key = `workspace:${family}`
-      // Delete first so a replacement also moves to its true latest position.
+    for (const c of deliveredCandidates(assistantCandidates, toolCandidates)) {
+      const key = `workspace:${outputFamilyKey(c.name)}`
       producedFiles.delete(key)
-      producedFiles.set(key, {
-        id: key,
-        kind: 'workspace',
-        path: candidate.path,
-        name: candidate.name,
-        origin: 'agent'
-      })
+      producedFiles.set(key, { id: key, kind: 'workspace', path: c.path, name: c.name, origin: 'agent' })
     }
-    assistantCandidates = []
-    toolCandidates = []
+    assistantCandidates = []; toolCandidates = []
   }
 
   for (const block of blocks) {
-    if (block.kind === 'user') {
-      flushTurn()
-      continue
-    }
+    if (block.kind === 'user') { flushTurn(); continue }
     if (block.kind === 'assistant') {
-      for (const rawPath of pathsFromText(block.text)) {
-        const candidate = workspaceCandidate(rawPath, uploadedBasenames)
-        if (candidate) assistantCandidates.push(candidate)
-      }
-      continue
-    }
-    if (block.kind === 'tool' && block.filePath && toolProducedFile(block)) {
-      const candidate = workspaceCandidate(block.filePath, uploadedBasenames)
-      if (candidate) toolCandidates.push(candidate)
+      for (const raw of pathsFromText(block.text)) { const c = workspaceCandidate(raw, uploadedBasenames); if (c) assistantCandidates.push(c) }
+    } else if (block.kind === 'tool' && block.filePath && toolProducedFile(block)) {
+      const c = workspaceCandidate(block.filePath, uploadedBasenames); if (c) toolCandidates.push(c)
     }
   }
   flushTurn()
-
   return [...uploadedFiles.values(), ...producedFiles.values()]
 }
 

@@ -111,80 +111,46 @@ function buildEditCandidate(
   }
 }
 
+function computeContextSignals(currentLinePrefix: string, currentLineSuffix: string, previousStructuredLine: string) {
+  const trimmedPre = currentLinePrefix.trim(), trimmedSuf = currentLineSuffix.trim()
+  const isAtLineEnd = currentLineSuffix.length === 0
+  const previousLineEndsWithSentencePunctuation = /[.!?。！？]$/.test(previousStructuredLine.trimEnd())
+  const hasListContext = /^([-*+]\s|\d+\.\s|\[[ xX]\]\s)/.test(trimmedPre) || /^(\s*[-*+]\s|\s*\d+\.\s|\s*\[[ xX]\]\s)/.test(previousStructuredLine)
+  const hasQuoteContext = /^>\s/.test(trimmedPre) || /^\s*>\s/.test(previousStructuredLine)
+  const hasHeadingContext = /^#{1,6}\s/.test(trimmedPre) || /^#{1,6}\s/.test(previousStructuredLine)
+  const hasTableContext = /^\|/.test(trimmedPre) || /^\|/.test(previousStructuredLine)
+  const endsWithSentencePunctuation = /[.!?。！？:：]$/.test(currentLinePrefix.trimEnd())
+  return {
+    currentLinePrefixTrimmed: trimmedPre, currentLineSuffixTrimmed: trimmedSuf, isAtLineEnd,
+    isBlankLine: !trimmedPre && !trimmedSuf,
+    hasStructuralContext: hasMarkdownStructure(trimmedPre) || hasMarkdownStructure(previousStructuredLine),
+    hasListContext, hasQuoteContext, hasHeadingContext, hasTableContext,
+    endsWithWordChar: /[\p{L}\p{N}_]$/u.test(currentLinePrefix), endsWithSentencePunctuation, previousLineEndsWithSentencePunctuation,
+    prefersNewLineCompletion: isAtLineEnd && endsWithSentencePunctuation && !hasHeadingContext && !hasTableContext,
+    isParagraphBreakOpportunity: !trimmedPre && !trimmedSuf && previousLineEndsWithSentencePunctuation,
+    looksLikeUrlTail: /https?:\/\/\S*$/i.test(currentLinePrefix)
+  }
+}
+
 export function buildInlineCompletionRequestContext(
-  state: EditorState,
-  options: { filePath?: string; language?: string } = {}
+  state: EditorState, options: { filePath?: string; language?: string } = {}
 ): InlineCompletionRequestContext {
-  const head = state.selection.main.head
-  const line = state.doc.lineAt(head)
-  const prefix = state.sliceDoc(0, head)
-  const suffix = state.sliceDoc(head, state.doc.length)
-  const currentLinePrefix = state.sliceDoc(line.from, head)
-  const currentLineSuffix = state.sliceDoc(head, line.to)
+  const head = state.selection.main.head, line = state.doc.lineAt(head)
+  const prefix = state.sliceDoc(0, head), suffix = state.sliceDoc(head, state.doc.length)
+  const currentLinePrefix = state.sliceDoc(line.from, head), currentLineSuffix = state.sliceDoc(head, line.to)
   const previousLineText = line.number > 1 ? state.doc.line(line.number - 1).text : ''
   const previousNonEmptyLineText = previousNonEmptyLine(state, line.number - 1)
   const nextLineText = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : ''
-  const indentation = (currentLinePrefix.match(/^\s*/) || [''])[0]
-  const trimmedLinePrefix = currentLinePrefix.trim()
-  const trimmedLineSuffix = currentLineSuffix.trim()
-  const docPreview = clipTail(prefix, 280)
-  const previousStructuredLine = previousNonEmptyLineText || previousLineText
-  const isAtLineEnd = currentLineSuffix.length === 0
-  const previousLineTrimmed = previousStructuredLine.trimEnd()
-  const previousLineEndsWithSentencePunctuation = /[.!?。！？]$/.test(previousLineTrimmed)
-  const hasListContext = /^([-*+]\s|\d+\.\s|\[[ xX]\]\s)/.test(trimmedLinePrefix) ||
-    /^(\s*[-*+]\s|\s*\d+\.\s|\s*\[[ xX]\]\s)/.test(previousStructuredLine)
-  const hasQuoteContext = /^>\s/.test(trimmedLinePrefix) || /^\s*>\s/.test(previousStructuredLine)
-  const hasHeadingContext = /^#{1,6}\s/.test(trimmedLinePrefix) || /^#{1,6}\s/.test(previousStructuredLine)
-  const hasTableContext = /^\|/.test(trimmedLinePrefix) || /^\|/.test(previousStructuredLine)
-  const endsWithSentencePunctuation = /[.!?。！？:：]$/.test(currentLinePrefix.trimEnd())
-  const prefersNewLineCompletion =
-    isAtLineEnd &&
-    endsWithSentencePunctuation &&
-    !hasHeadingContext &&
-    !hasTableContext
-  const isParagraphBreakOpportunity =
-    !trimmedLinePrefix &&
-    !trimmedLineSuffix &&
-    previousLineEndsWithSentencePunctuation
-
   return {
-    filePath: String(options.filePath || ''),
-    language: String(options.language || 'markdown'),
-    head,
-    lineNumber: line.number,
-    column: head - line.from,
-    docLength: state.doc.length,
-    prefix,
-    suffix,
-    prefixWindow: clipTail(prefix, INLINE_COMPLETION_PREFIX_WINDOW_CHARS),
+    filePath: String(options.filePath || ''), language: String(options.language || 'markdown'),
+    head, lineNumber: line.number, column: head - line.from, docLength: state.doc.length,
+    prefix, suffix, prefixWindow: clipTail(prefix, INLINE_COMPLETION_PREFIX_WINDOW_CHARS),
     suffixWindow: clipHead(suffix, INLINE_COMPLETION_SUFFIX_WINDOW_CHARS),
-    currentLinePrefix,
-    currentLineSuffix,
-    currentLineText: line.text,
-    previousLineText,
-    previousNonEmptyLineText,
-    nextLineText,
-    indentation,
-    isAtLineEnd,
-    currentLinePrefixTrimmed: trimmedLinePrefix,
-    currentLineSuffixTrimmed: trimmedLineSuffix,
-    docPreview,
-    isBlankLine: !trimmedLinePrefix && !trimmedLineSuffix,
+    currentLinePrefix, currentLineSuffix, currentLineText: line.text, previousLineText, previousNonEmptyLineText, nextLineText,
+    indentation: (currentLinePrefix.match(/^\s*/) || [''])[0], docPreview: clipTail(prefix, 280),
     hasMeaningfulPrefix: normalizeWhitespace(prefix).length >= 1,
-    hasStructuralContext:
-      hasMarkdownStructure(trimmedLinePrefix) || hasMarkdownStructure(previousStructuredLine),
-    hasListContext,
-    hasQuoteContext,
-    hasHeadingContext,
-    hasTableContext,
-    endsWithWordChar: /[\p{L}\p{N}_]$/u.test(currentLinePrefix),
-    endsWithSentencePunctuation,
-    previousLineEndsWithSentencePunctuation,
-    prefersNewLineCompletion,
-    isParagraphBreakOpportunity,
     nextCharIsWord: /[\p{L}\p{N}_]/u.test(state.sliceDoc(head, Math.min(state.doc.length, head + 1))),
-    looksLikeUrlTail: /https?:\/\/\S*$/i.test(currentLinePrefix),
-    editCandidate: buildEditCandidate(state, line.number, head)
+    editCandidate: buildEditCandidate(state, line.number, head),
+    ...computeContextSignals(currentLinePrefix, currentLineSuffix, previousNonEmptyLineText || previousLineText)
   }
 }

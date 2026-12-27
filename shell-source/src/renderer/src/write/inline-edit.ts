@@ -191,38 +191,21 @@ export function applyWriteInlineEditReplacement(
   return `${content.slice(0, scope.from)}${replacement}${content.slice(scope.to)}`
 }
 
-export function buildWriteInlineEditCompletionRequest(
-  request: WriteInlineEditRequest
-): WriteInlineCompletionRequest {
+const INLINE_EDIT_EMPTY_SIGNALS = {
+  list: false, quote: false, heading: false, table: false, atLineEnd: false,
+  endsWithSentencePunctuation: false, previousLineEndsWithSentencePunctuation: false,
+  prefersNewLineCompletion: false, paragraphBreakOpportunity: false
+}
+
+export function buildWriteInlineEditCompletionRequest(request: WriteInlineEditRequest): WriteInlineCompletionRequest {
   return {
-    prefix: request.prefix,
-    suffix: request.suffix,
-    mode: 'edit',
-    workspaceRoot: request.workspaceRoot,
-    currentFilePath: request.currentFilePath,
-    cursor: {
-      line: request.scope.startLine,
-      column: Math.max(0, request.scope.startColumn - 1)
-    },
+    prefix: request.prefix, suffix: request.suffix, mode: 'edit',
+    workspaceRoot: request.workspaceRoot, currentFilePath: request.currentFilePath,
+    cursor: { line: request.scope.startLine, column: Math.max(0, request.scope.startColumn - 1) },
     context: {
-      language: request.context.language,
-      currentLinePrefix: request.context.selectedText,
-      currentLineSuffix: '',
-      previousLine: request.context.previousLine,
-      previousNonEmptyLine: request.context.previousNonEmptyLine,
-      nextLine: request.context.nextLine,
-      indentation: '',
-      signals: {
-        list: false,
-        quote: false,
-        heading: false,
-        table: false,
-        atLineEnd: false,
-        endsWithSentencePunctuation: false,
-        previousLineEndsWithSentencePunctuation: false,
-        prefersNewLineCompletion: false,
-        paragraphBreakOpportunity: false
-      }
+      language: request.context.language, currentLinePrefix: request.context.selectedText, currentLineSuffix: '',
+      previousLine: request.context.previousLine, previousNonEmptyLine: request.context.previousNonEmptyLine,
+      nextLine: request.context.nextLine, indentation: '', signals: { ...INLINE_EDIT_EMPTY_SIGNALS }
     },
     policy: {
       name: 'precision-inline-edit-via-completion-v1',
@@ -243,18 +226,7 @@ export function buildWriteInlineEditCompletionRequest(
       ]
     },
     preview: request.preview,
-    editCandidate: {
-      kind: request.scope.kind,
-      from: request.scope.from,
-      to: request.scope.to,
-      startLine: request.scope.startLine,
-      startColumn: request.scope.startColumn,
-      endLine: request.scope.endLine,
-      endColumn: request.scope.endColumn,
-      original: request.original,
-      selectedText: request.context.selectedText
-    },
-    recentEdits: request.recentEdits,
-    model: request.model
+    editCandidate: { ...request.scope, original: request.original, selectedText: request.context.selectedText },
+    recentEdits: request.recentEdits, model: request.model
   }
 }

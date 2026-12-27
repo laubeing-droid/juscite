@@ -217,91 +217,62 @@ export function ConversationFilesFloating({
   )
 }
 
-export function ConversationFilesPanel({
-  files,
-  activeThreadId,
-  workspaceRoot,
-  className,
-  onClose,
-  onOpenWorkspaceFile,
-  initialAttachment
-}: Props): ReactElement {
+function AttachmentDetailAside({ name, loading, error, content, className, onBack, onClose }: {
+  name: string; loading: boolean; error: string | null; content: CoreAttachmentContentResponseJson | null
+  className?: string; onBack: () => void; onClose: () => void
+}): ReactElement {
+  return (
+    <aside className={`ds-no-drag flex min-h-0 flex-col border-l border-ds-border-muted bg-ds-main ${className ?? ''}`}>
+      <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-ds-border-muted px-3">
+        <button type="button" onClick={onBack} className="ds-code-sidebar-icon-button" aria-label="返回文件列表" title="返回文件列表"><ArrowLeft className="h-4 w-4" strokeWidth={1.8} /></button>
+        <FileTypeIcon name={name} className="h-5 w-5 shrink-0" />
+        <div className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ds-ink">{name}</div>
+        <button type="button" onClick={onClose} className="ds-code-sidebar-icon-button" aria-label="收起右侧栏" title="收起右侧栏"><PanelRightClose className="h-4 w-4" strokeWidth={1.8} /></button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {loading ? <div className="flex min-h-[320px] items-center justify-center gap-2 text-[12px] text-ds-muted"><Loader2 className="h-4 w-4 animate-spin" />正在还原文件…</div>
+          : error ? <div className="flex min-h-[320px] items-center justify-center px-8 text-center text-[12px] leading-6 text-red-700 dark:text-red-300">{error}</div>
+          : content ? <AttachmentPreview content={content} /> : null}
+      </div>
+    </aside>
+  )
+}
+
+export function ConversationFilesPanel({ files, activeThreadId, workspaceRoot, className, onClose, onOpenWorkspaceFile, initialAttachment }: Props): ReactElement {
   const [selectedAttachment, setSelectedAttachment] = useState<ConversationFile | null>(initialAttachment ?? null)
   const [attachmentContent, setAttachmentContent] = useState<CoreAttachmentContentResponseJson | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!selectedAttachment || selectedAttachment.kind !== 'attachment') return
     const provider = getProvider()
-    if (typeof provider.getAttachmentContent !== 'function') {
-      setError('当前运行环境无法读取这个附件。')
-      return
-    }
+    if (typeof provider.getAttachmentContent !== 'function') { setError('当前运行环境无法读取这个附件。'); return }
     let cancelled = false
-    setLoading(true)
-    setError(null)
-    setAttachmentContent(null)
-    void provider.getAttachmentContent(selectedAttachment.attachmentId, {
-      ...(activeThreadId ? { threadId: activeThreadId } : {}),
-      ...(workspaceRoot ? { workspace: workspaceRoot } : {})
-    }).then((content) => {
-      if (!cancelled) setAttachmentContent(content)
-    }).catch((fetchError) => {
-      if (!cancelled) setError(fetchError instanceof Error ? fetchError.message : String(fetchError))
-    }).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
+    setLoading(true); setError(null); setAttachmentContent(null)
+    void provider.getAttachmentContent(selectedAttachment.attachmentId, { ...(activeThreadId ? { threadId: activeThreadId } : {}), ...(workspaceRoot ? { workspace: workspaceRoot } : {}) })
+      .then((c) => { if (!cancelled) setAttachmentContent(c) })
+      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)) })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
   }, [activeThreadId, selectedAttachment, workspaceRoot])
 
   if (selectedAttachment?.kind === 'attachment') {
-    return (
-      <aside className={`ds-no-drag flex min-h-0 flex-col border-l border-ds-border-muted bg-ds-main ${className ?? ''}`}>
-        <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-ds-border-muted px-3">
-          <button type="button" onClick={() => setSelectedAttachment(null)} className="ds-code-sidebar-icon-button" aria-label="返回文件列表" title="返回文件列表">
-            <ArrowLeft className="h-4 w-4" strokeWidth={1.8} />
-          </button>
-          <FileTypeIcon name={selectedAttachment.name} className="h-5 w-5 shrink-0" />
-          <div className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ds-ink">{selectedAttachment.name}</div>
-          <button type="button" onClick={onClose} className="ds-code-sidebar-icon-button" aria-label="收起右侧栏" title="收起右侧栏">
-            <PanelRightClose className="h-4 w-4" strokeWidth={1.8} />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto">
-          {loading ? (
-            <div className="flex min-h-[320px] items-center justify-center gap-2 text-[12px] text-ds-muted"><Loader2 className="h-4 w-4 animate-spin" />正在还原文件…</div>
-          ) : error ? (
-            <div className="flex min-h-[320px] items-center justify-center px-8 text-center text-[12px] leading-6 text-red-700 dark:text-red-300">{error}</div>
-          ) : attachmentContent ? <AttachmentPreview content={attachmentContent} /> : null}
-        </div>
-      </aside>
-    )
+    return <AttachmentDetailAside name={selectedAttachment.name} loading={loading} error={error} content={attachmentContent} className={className} onBack={() => setSelectedAttachment(null)} onClose={onClose} />
   }
-
+  const onOpen = (f: ConversationFile): void => { if (f.kind === 'attachment') setSelectedAttachment(f); else onOpenWorkspaceFile(f.path) }
   return (
     <aside className={`ds-no-drag flex min-h-0 flex-col border-l border-ds-border-muted bg-ds-sidebar ${className ?? ''}`}>
       <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-ds-border-muted px-4">
         <Files className="h-[18px] w-[18px] text-ds-muted" strokeWidth={1.75} />
         <div className="min-w-0 flex-1 text-[14px] font-semibold text-ds-ink">对话文件</div>
         {files.length ? <span className="rounded-full bg-ds-subtle px-2 py-0.5 text-[10px] font-semibold text-ds-muted">{files.length}</span> : null}
-        <button type="button" onClick={onClose} className="ds-code-sidebar-icon-button" aria-label="收起右侧栏" title="收起右侧栏">
-          <PanelRightClose className="h-4 w-4" strokeWidth={1.8} />
-        </button>
+        <button type="button" onClick={onClose} className="ds-code-sidebar-icon-button" aria-label="收起右侧栏" title="收起右侧栏"><PanelRightClose className="h-4 w-4" strokeWidth={1.8} /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {files.length ? (
           <div className="space-y-5">
-            {renderFileGroup('用户文件', files.filter((file) => file.origin === 'user'), (file) => {
-              if (file.kind === 'attachment') setSelectedAttachment(file)
-              else onOpenWorkspaceFile(file.path)
-            })}
-            {renderFileGroup('Agent 产出', files.filter((file) => file.origin === 'agent'), (file) => {
-              if (file.kind === 'attachment') setSelectedAttachment(file)
-              else onOpenWorkspaceFile(file.path)
-            })}
+            {renderFileGroup('用户文件', files.filter((f) => f.origin === 'user'), onOpen)}
+            {renderFileGroup('Agent 产出', files.filter((f) => f.origin === 'agent'), onOpen)}
           </div>
         ) : (
           <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 px-6 text-center text-[12px] leading-6 text-ds-muted">

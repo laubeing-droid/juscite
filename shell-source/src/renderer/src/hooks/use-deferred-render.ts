@@ -34,84 +34,31 @@ function cancelIdle(handle: IdleCallbackHandle): void {
 }
 
 export function useDeferredRender<T extends Element>({
-  enabled,
-  immediate = false,
-  root,
-  rootMargin = '300px',
-  debounceMs = 300,
-  idleTimeoutMs = 500
-}: UseDeferredRenderOptions): {
-  ref: (node: T | null) => void
-  shouldRender: boolean
-} {
+  enabled, immediate = false, root, rootMargin = '300px', debounceMs = 300, idleTimeoutMs = 500
+}: UseDeferredRenderOptions): { ref: (node: T | null) => void; shouldRender: boolean } {
   const [node, setNode] = useState<T | null>(null)
   const [shouldRender, setShouldRender] = useState(() => enabled && immediate)
+  const ref = useCallback((nextNode: T | null) => setNode(nextNode), [])
 
-  const ref = useCallback((nextNode: T | null) => {
-    setNode(nextNode)
-  }, [])
-
-  useEffect(() => {
-    if (!enabled) {
-      setShouldRender(false)
-      return
-    }
-    if (immediate) {
-      setShouldRender(true)
-      return
-    }
-    setShouldRender(false)
-  }, [enabled, immediate, node])
+  useEffect(() => { setShouldRender(enabled && immediate) }, [enabled, immediate, node])
 
   useEffect(() => {
     if (!enabled || immediate || shouldRender || !node) return
-
-    let debounceId: number | null = null
-    let idleId: IdleCallbackHandle | null = null
-
+    let debounceId: number | null = null, idleId: IdleCallbackHandle | null = null
     const clearPending = (): void => {
-      if (debounceId !== null) {
-        window.clearTimeout(debounceId)
-        debounceId = null
-      }
-      if (idleId !== null) {
-        cancelIdle(idleId)
-        idleId = null
-      }
+      if (debounceId !== null) { window.clearTimeout(debounceId); debounceId = null }
+      if (idleId !== null) { cancelIdle(idleId); idleId = null }
     }
-
     const scheduleRender = (): void => {
       if (debounceId !== null || idleId !== null) return
       debounceId = window.setTimeout(() => {
         debounceId = null
-        idleId = scheduleIdle(() => {
-          idleId = null
-          setShouldRender(true)
-        }, idleTimeoutMs)
+        idleId = scheduleIdle(() => { idleId = null; setShouldRender(true) }, idleTimeoutMs)
       }, debounceMs)
     }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const isVisible = entries.some((entry) => entry.isIntersecting)
-        if (isVisible) {
-          scheduleRender()
-        } else {
-          clearPending()
-        }
-      },
-      {
-        root: root?.current ?? null,
-        rootMargin
-      }
-    )
-
+    const observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) scheduleRender(); else clearPending() }, { root: root?.current ?? null, rootMargin })
     observer.observe(node)
-
-    return () => {
-      observer.disconnect()
-      clearPending()
-    }
+    return () => { observer.disconnect(); clearPending() }
   }, [debounceMs, enabled, idleTimeoutMs, immediate, node, root, rootMargin, shouldRender])
 
   return { ref, shouldRender }

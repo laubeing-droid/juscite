@@ -1,17 +1,22 @@
-import { GUI_PLAN_CREATE_PLAN_TOOL_NAME } from '@shared/gui-plan'
+import type { ThreadGoal, ThreadGoalStatus, ThreadTodoItem, ThreadTodoList, ThreadTodoSource, ThreadTodoStatus } from './types'
+import type { CoreTurnJson } from './juscite-contract-events'
+
+export * from './juscite-contract-events'
 
 export type CoreThreadStatus = 'idle' | 'running' | 'archived' | 'deleted'
 export type CoreTurnStatus = 'queued' | 'running' | 'completed' | 'failed' | 'aborted'
-export type CoreItemStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'aborted'
-  | 'allowed'
-  | 'denied'
-  | 'expired'
-  | string
+export type CoreItemStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | 'allowed' | 'denied' | 'expired' | string
+
+export type CoreThreadGoalStatusJson = ThreadGoalStatus
+export type CoreThreadGoalJson = ThreadGoal
+export type CoreThreadGoalResponseJson = { goal: CoreThreadGoalJson | null }
+export type CoreClearThreadGoalResponseJson = { cleared: boolean }
+export type CoreThreadTodoStatusJson = ThreadTodoStatus
+export type CoreThreadTodoSourceJson = ThreadTodoSource
+export type CoreThreadTodoItemJson = ThreadTodoItem
+export type CoreThreadTodoListJson = ThreadTodoList
+export type CoreThreadTodosResponseJson = { todos: CoreThreadTodoListJson | null }
+export type CoreClearThreadTodosResponseJson = { cleared: boolean }
 
 export type CoreThreadSummaryJson = {
   attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string }
@@ -34,9 +39,15 @@ export type CoreThreadSummaryJson = {
   updatedAt: string
 }
 
-export type CoreThreadJson = CoreThreadSummaryJson & {
-  turns?: CoreTurnJson[]
-  latestSeq?: number
+export type CoreThreadJson = CoreThreadSummaryJson & { turns?: CoreTurnJson[]; latestSeq?: number }
+
+export type CoreAttachmentTextFallbackJson = {
+  dataBase64: string
+  mimeType: string
+  byteSize: number
+  width?: number
+  height?: number
+  wasCompressed?: boolean
 }
 
 export type CoreAttachmentMetadataJson = {
@@ -54,21 +65,7 @@ export type CoreAttachmentMetadataJson = {
   updatedAt: string
 }
 
-export type CoreAttachmentTextFallbackJson = {
-  dataBase64: string
-  mimeType: string
-  byteSize: number
-  width?: number
-  height?: number
-  wasCompressed?: boolean
-}
-
-export type CoreAttachmentDiagnosticsJson = {
-  enabled: boolean
-  rootDir: string
-  count: number
-  totalBytes: number
-}
+export type CoreAttachmentDiagnosticsJson = { enabled: boolean; rootDir: string; count: number; totalBytes: number }
 
 export type CoreMemoryRecordJson = {
   taskType?: 'documentGenerate'
@@ -84,72 +81,11 @@ export type CoreMemoryRecordJson = {
   sourceTurnId?: string
   tags?: string[]
   confidence?: number
-  /** P15-W02：编辑版本号（CAS 基线；旧记录缺省按 0）。 */
   revision?: number
   createdAt: string
   updatedAt: string
   disabledAt?: string
   deletedAt?: string
-}
-
-export type CoreThreadGoalStatusJson =
-  | 'active'
-  | 'paused'
-  | 'blocked'
-  | 'usageLimited'
-  | 'budgetLimited'
-  | 'complete'
-
-export type CoreThreadGoalJson = {
-  threadId: string
-  objective: string
-  status: CoreThreadGoalStatusJson
-  tokenBudget?: number | null
-  tokensUsed: number
-  timeUsedSeconds: number
-  createdAt: string
-  updatedAt: string
-}
-
-export type CoreThreadGoalResponseJson = {
-  goal: CoreThreadGoalJson | null
-}
-
-export type CoreClearThreadGoalResponseJson = {
-  cleared: boolean
-}
-
-export type CoreThreadTodoStatusJson = 'pending' | 'in_progress' | 'completed'
-
-export type CoreThreadTodoSourceJson = {
-  kind: 'plan'
-  planId: string
-  relativePath: string
-  ordinal: number
-  contentHash: string
-}
-
-export type CoreThreadTodoItemJson = {
-  id: string
-  content: string
-  status: CoreThreadTodoStatusJson
-  source?: CoreThreadTodoSourceJson
-  createdAt: string
-  updatedAt: string
-}
-
-export type CoreThreadTodoListJson = {
-  threadId: string
-  items: CoreThreadTodoItemJson[]
-  updatedAt: string
-}
-
-export type CoreThreadTodosResponseJson = {
-  todos: CoreThreadTodoListJson | null
-}
-
-export type CoreClearThreadTodosResponseJson = {
-  cleared: boolean
 }
 
 export type CoreMemoryDiagnosticsJson = {
@@ -195,14 +131,8 @@ export type CoreRuntimeCapabilityManifestJson = {
     search: CoreRuntimeCapabilityStateJson
     provider?: string
   }
-  skills: CoreRuntimeCapabilityStateJson & {
-    configuredRoots: number
-    discoveredSkills: number
-  }
-  subagents: CoreRuntimeCapabilityStateJson & {
-    maxParallel: number
-    maxChildRuns: number
-  }
+  skills: CoreRuntimeCapabilityStateJson & { configuredRoots: number; discoveredSkills: number }
+  subagents: CoreRuntimeCapabilityStateJson & { maxParallel: number; maxChildRuns: number }
   attachments: CoreRuntimeCapabilityStateJson & {
     maxImageBytes: number
     maxImageDimension: number
@@ -211,10 +141,7 @@ export type CoreRuntimeCapabilityManifestJson = {
     textFallbackMaxImageDimension?: number
     textFallbackPreferredMimeType?: string
   }
-  memory: CoreRuntimeCapabilityStateJson & {
-    scopes: Array<'user' | 'workspace' | 'project'>
-    maxInjectedRecords: number
-  }
+  memory: CoreRuntimeCapabilityStateJson & { scopes: Array<'user' | 'workspace' | 'project'>; maxInjectedRecords: number }
 }
 
 export type CoreRuntimeInfoJson = {
@@ -236,34 +163,18 @@ export type CoreRuntimeToolDiagnosticsJson = {
   providers?: Array<Record<string, unknown>>
   mcpServers?: Array<Record<string, unknown>>
   mcpSearch?: {
-    enabled?: boolean
-    mode?: 'direct' | 'search' | 'auto'
-    active?: boolean
-    indexedToolCount?: number
-    advertisedToolCount?: number
-    topKDefault?: number
-    topKMax?: number
-	    minScore?: number
-	    lastRefreshedAt?: string
-	    lastError?: string
-	    catalogFingerprint?: string
-	    catalogDrift?: boolean
-	  }
+    enabled?: boolean; mode?: 'direct' | 'search' | 'auto'; active?: boolean
+    indexedToolCount?: number; advertisedToolCount?: number; topKDefault?: number; topKMax?: number
+    minScore?: number; lastRefreshedAt?: string; lastError?: string; catalogFingerprint?: string; catalogDrift?: boolean
+  }
   webProviders?: Array<Record<string, unknown>>
   skills?: {
-    enabled?: boolean
-    roots?: Array<Record<string, unknown>>
-    skills?: Array<Record<string, unknown>>
-    validationErrors?: Array<Record<string, unknown> | string>
-    lastActivations?: Array<Record<string, unknown>>
+    enabled?: boolean; roots?: Array<Record<string, unknown>>; skills?: Array<Record<string, unknown>>
+    validationErrors?: Array<Record<string, unknown> | string>; lastActivations?: Array<Record<string, unknown>>
   }
   attachments?: CoreAttachmentDiagnosticsJson
   memory?: CoreMemoryDiagnosticsJson
-  subagents?: {
-    enabled?: boolean
-    active?: number
-    childRuns?: Array<Record<string, unknown>>
-  }
+  subagents?: { enabled?: boolean; active?: number; childRuns?: Array<Record<string, unknown>> }
 }
 
 export type CoreRuntimeSkillJson = {
@@ -274,11 +185,7 @@ export type CoreRuntimeSkillJson = {
   root?: string
   scope?: 'project' | 'global' | 'builtin'
   legacy?: boolean
-  triggers?: {
-    commands?: string[]
-    promptPatterns?: string[]
-    fileTypes?: string[]
-  }
+  triggers?: { commands?: string[]; promptPatterns?: string[]; fileTypes?: string[] }
   allowedTools?: string[]
 }
 
@@ -287,309 +194,4 @@ export type CoreRuntimeSkillsResponseJson = {
   roots?: string[]
   skills?: CoreRuntimeSkillJson[]
   validationErrors?: Array<Record<string, unknown> | string>
-}
-
-export type CoreChildRuntimeMetadataJson = {
-  parentThreadId: string
-  parentTurnId: string
-  childId: string
-  childLabel?: string
-  childStatus: 'queued' | 'running' | 'completed' | 'failed' | 'aborted'
-  childSeq: number
-}
-
-export type CoreWebSourceJson = {
-  sourceId?: string
-  url?: string
-  title?: string
-  retrievedAt?: string
-}
-
-export type CoreTurnJson = {
-  id: string
-  background?: boolean
-  threadId: string
-  status: CoreTurnStatus
-  reason?: import('./types').InterruptReason
-  prompt: string
-  model?: string
-  createdAt: string
-  startedAt?: string
-  finishedAt?: string
-  items?: CoreTurnItemJson[]
-  attachmentIds?: string[]
-  activeSkillIds?: string[]
-  injectedMemoryIds?: string[]
-  skillInjectionBytes?: number
-  error?: string
-}
-
-export type CoreQuotedRefJson = {
-  sourceThread: string
-  sourceSeq: number
-  text: string
-  comment?: string
-}
-
-export type CoreTurnItemJson = {
-  id: string
-  turnId: string
-  threadId: string
-  role: 'user' | 'assistant' | 'system' | 'tool'
-  status: CoreItemStatus
-  createdAt: string
-  finishedAt?: string
-  kind: string
-  text?: string
-  displayText?: string
-  quoted?: CoreQuotedRefJson[]
-  toolName?: string
-  callId?: string
-  toolKind?: 'tool_call' | 'command_execution' | 'file_change'
-  arguments?: Record<string, unknown>
-  output?: unknown
-  isError?: boolean
-  approvalId?: string
-  risk?: import('./types').ApprovalRisk | string
-  expiresAt?: number
-  source?: string
-  lane?: string
-  reason?: string
-  preview?: string
-  inputId?: string
-  prompt?: string
-  questions?: Array<{
-    header: string
-    id: string
-    question: string
-    options: Array<{ label: string; description: string }>
-    /** P02-W57 A0634 四型（可选；无 kind = legacy 单选/文本渲染不变）。 */
-    kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
-    /** documents 项的所需文件类别（文件名只展示）。 */
-    accept?: string[]
-    /** P07-W02 / K0340：参考文本仅供展示，不代答、不进已答字段。 */
-    note?: string
-  }>
-  /** A0634 逐项 skip：提交时用户跳过的 question ID。 */
-  skipped?: string[]
-  /** 提交后的答案（value 对多选/文件是 JSON 数组编码；P02-W57 持久化供刷新回显）。 */
-  answers?: Array<{
-    id: string
-    label: string
-    value: string
-    values?: string[]
-    attachments?: Array<{ attachmentId: string; name?: string }>
-  }>
-  summary?: string
-  replacedTokens?: number
-  pinnedConstraints?: string[]
-  sourceDigest?: string
-  digestMarker?: string
-  sourceItemIds?: string[]
-  message?: string
-  code?: string
-  details?: unknown
-  severity?: 'info' | 'warning' | 'error'
-  attachmentIds?: string[]
-  activeSkillIds?: string[]
-  injectedMemoryIds?: string[]
-  skillInjectionBytes?: number
-  target?: CoreReviewTargetJson
-  title?: string
-  reviewText?: string
-}
-
-export type CoreReviewTargetJson =
-  | { kind: 'uncommittedChanges' }
-  | { kind: 'baseBranch'; branch: string }
-  | { kind: 'commit'; sha: string }
-  | { kind: 'custom'; instructions: string }
-
-export type CoreReviewFindingJson = {
-  title: string
-  body: string
-  confidenceScore: number
-  priority: number
-  codeLocation: {
-    absoluteFilePath: string
-    lineRange: { start: number; end: number }
-  }
-}
-
-export type CoreReviewOutputJson = {
-  findings: CoreReviewFindingJson[]
-  overallCorrectness: 'patch is correct' | 'patch is incorrect'
-  overallExplanation: string
-  overallConfidenceScore: number
-}
-
-/**
- * Structured plan metadata the renderer expects on a successful
- * `create_plan` tool result. Mirrors the Juscite output contract
- * so the Workbench can reload the saved plan file and update the
- * Plan panel without parsing assistant prose.
- */
-export type CorePlanToolResultJson = {
-  summary?: string
-  plan_id: string
-  workspace_root: string
-  relative_path: string
-  absolute_path?: string
-  source_request?: string
-  title?: string
-  operation: 'draft' | 'refine'
-  saved_at: string
-  content_hash?: string
-  byte_size?: number
-}
-
-export type CoreStartTurnResponseJson = {
-  threadId: string
-  turnId: string
-  userMessageItemId?: string
-  /** #165 S4.1：true = 忙线程显式排队接纳（queued 接纳回执）。 */
-  queued?: boolean
-}
-
-export type CoreAttachmentUploadResponseJson = {
-  attachment: CoreAttachmentMetadataJson
-}
-
-export type CoreAttachmentContentResponseJson = {
-  attachment: CoreAttachmentMetadataJson
-  dataBase64: string
-}
-
-export type CoreMemoryListResponseJson = {
-  memories: CoreMemoryRecordJson[]
-  total: number
-}
-
-export type CoreResumeSessionResponseJson = {
-  thread_id?: string
-  threadId?: string
-  session_id?: string
-  sessionId?: string
-  message_count?: number
-  summary?: string
-}
-
-/**
- * Optional plan context attached to a start-turn request. Carries the
- * reserved plan id, workspace root, and relative path the Juscite
- * should expose to the model via the `create_plan` tool.
- */
-export type CoreStartTurnPlanContextJson = {
-  operation: 'draft' | 'refine'
-  workspaceRoot: string
-  relativePath: string
-  planId: string
-  sourceRequest?: string
-  title?: string
-}
-
-/**
- * Native Juscite plan tool name. Re-exported alongside the shared
- * constant for renderer consumers.
- */
-export const CORE_PLAN_TOOL_NAME = GUI_PLAN_CREATE_PLAN_TOOL_NAME
-
-export type CoreUsageSnapshotJson = {
-  promptTokens?: number
-  completionTokens?: number
-  totalTokens?: number
-  cachedTokens?: number
-  cacheHitTokens?: number
-  cacheMissTokens?: number
-  cacheHitRate?: number
-  turns?: number
-  costUsd?: number | null
-  costCny?: number | null
-  usageKnown?: boolean
-  usagePartial?: boolean
-  priceSource?: { currency: string; source: string; version: string } | null
-  estimatedCost?: { currency: string; amount: string } | null
-  cacheSavingsUsd?: number
-  cacheSavingsCny?: number
-  tokenEconomySavingsTokens?: number
-  tokenEconomySavingsUsd?: number
-  tokenEconomySavingsCny?: number
-}
-
-export type CoreRuntimeEventJson = {
-  reason?: string
-  kind?: string
-  seq?: number
-  timestamp?: string
-  threadId?: string
-  turnId?: string
-  itemId?: string
-  item?: CoreTurnItemJson
-  approvalId?: string
-  risk?: import('./types').ApprovalRisk | string
-  expiresAt?: number
-  source?: string
-  lane?: string
-  preview?: string
-  background?: boolean
-  toolName?: string
-  callId?: string
-  readyCount?: number
-  toolResultCount?: number
-	  fingerprint?: string
-	  toolCount?: number
-	  changeKind?: 'additive' | 'breaking'
-	  toolNames?: string[]
-  status?: string
-  stage?:
-    | 'setup'
-    | 'pre_start'
-    | 'post_start'
-    | 'input_received'
-    | 'input_cached'
-    | 'input_routed'
-    | 'input_compressed'
-    | 'input_remembered'
-    | 'pre_send'
-    | 'post_send'
-    | 'response_received'
-  label?: string
-  details?: unknown
-  summary?: string
-  prompt?: string
-  inputId?: string
-  questions?: Array<{
-    header: string
-    id: string
-    question: string
-    options: Array<{ label: string; description: string }>
-    /** P02-W57 A0634 四型（可选；无 kind = legacy 单选/文本渲染不变）。 */
-    kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
-    /** documents 项的所需文件类别（文件名只展示）。 */
-    accept?: string[]
-    /** P07-W02 / K0340：参考文本仅供展示，不代答、不进已答字段。 */
-    note?: string
-  }>
-  replacedTokens?: number
-  pinnedConstraints?: string[]
-  sourceDigest?: string
-  digestMarker?: string
-  sourceItemIds?: string[]
-  usage?: CoreUsageSnapshotJson
-  goal?: CoreThreadGoalJson | null
-  todos?: CoreThreadTodoListJson | null
-  cleared?: boolean
-  message?: string
-  text?: string
-  code?: string
-  severity?: 'info' | 'warning' | 'error'
-  child?: CoreChildRuntimeMetadataJson
-}
-
-export type RuntimeErrorJson = {
-  code?: string
-  error?: string | { message?: string; status?: number }
-  message?: string
-  details?: unknown
-  severity?: 'info' | 'warning' | 'error'
 }

@@ -251,17 +251,12 @@ function buildSectionContext(args: Record<string, any>): Record<string, any> {
 }
 
 export function SettingsView(): ReactElement {
-  const { t } = useTranslation('settings'), { t: tCommon } = useTranslation('common')
-  const store = useSettingsStoreSlice()
-  const [category, setCategory] = useState<SettingsCategory>('general')
-  const [pluginSettingsKey, setPluginSettingsKey] = useState<string | null>(null)
-  const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null)
-  const [clawWorkspacePickerError, setClawWorkspacePickerError] = useState<string | null>(null)
-  const agentsSectionRef = useRef<HTMLDivElement | null>(null), skillSectionRef = useRef<HTMLDivElement | null>(null)
-  const mcpSectionRef = useRef<HTMLDivElement | null>(null), permissionsSectionRef = useRef<HTMLDivElement | null>(null)
+  const { t } = useTranslation('settings'), { t: tCommon } = useTranslation('common'), store = useSettingsStoreSlice()
+  const [category, setCategory] = useState<SettingsCategory>('general'), [pluginSettingsKey, setPluginSettingsKey] = useState<string | null>(null)
+  const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null), [clawWorkspacePickerError, setClawWorkspacePickerError] = useState<string | null>(null)
+  const agentsSectionRef = useRef<HTMLDivElement | null>(null), skillSectionRef = useRef<HTMLDivElement | null>(null), mcpSectionRef = useRef<HTMLDivElement | null>(null), permissionsSectionRef = useRef<HTMLDivElement | null>(null)
   const sectionRefs = useMemo(() => ({ agents: agentsSectionRef, skill: skillSectionRef, mcp: mcpSectionRef, permissions: permissionsSectionRef }), [])
-  const slotPages = useSlotEntries('sidebar.pages')
-  const boot = useSettingsBootstrap(category)
+  const slotPages = useSlotEntries('sidebar.pages'), boot = useSettingsBootstrap(category)
   const persist = useSettingsFormPersistence(boot.form, boot.setForm, store.busy, store.applyI18n, store.reloadUiSettings, store.probeRuntime)
   const secrets = useSettingsSecrets(boot.form, persist.draftVersion, boot.setForm, persist.setSaveError)
   const diag = useSettingsDiagnostics(boot.form?.workspaceRoot, category)
@@ -282,26 +277,19 @@ export function SettingsView(): ReactElement {
     persist.scheduleSave(next)
   }
   const ctx = buildSectionContext({ t, tCommon, form: boot.form, update, store, persist, secrets, pickers: createWorkspacePickers(boot.form, update, setWorkspacePickerError, setClawWorkspacePickerError), guiUpdate, sectionRefs, skillRoots, mcp, diag, setCategory, portError, workspacePickerError, clawWorkspacePickerError, logPath: boot.logPath, logDirOpenError: boot.logDirOpenError, setLogDirOpenError: boot.setLogDirOpenError })
+  const pluginEntries = slotPages.filter((e) => e.decl.settingsTab).map((e) => ({ key: e.decl.key!, label: (typeof e.decl.label === 'function' ? e.decl.label() : e.decl.label) ?? e.decl.id, plugin: true }))
 
   return (
     <div className="ds-drag flex h-full min-h-0 w-full min-w-0 flex-col bg-ds-main">
       <header className="ds-no-drag flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-ds-border px-5 py-3">
         <div className="flex items-center gap-4"><button type="button" onClick={goBack} className="rounded-md px-2 py-1.5 text-[13px] text-ds-muted hover:bg-ds-hover">← {t('back')}</button><span className="font-medium text-ds-ink">{t('title')}</span></div>
       </header>
-      <SettingsTabsNav pluginEntries={slotPages.filter((e) => e.decl.settingsTab).map((e) => ({ key: e.decl.key!, label: typeof e.decl.label === 'function' ? e.decl.label() : e.decl.label, plugin: true }))} category={category} pluginSettingsKey={pluginSettingsKey} onSelectPlugin={setPluginSettingsKey} onSelectCategory={(cat) => { setPluginSettingsKey(null); setCategory(cat) }} t={t} />
+      <SettingsTabsNav pluginEntries={pluginEntries} category={category} pluginSettingsKey={pluginSettingsKey} onSelectPlugin={setPluginSettingsKey} onSelectCategory={(cat) => { setPluginSettingsKey(null); setCategory(cat) }} t={t} />
       <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${pluginSettingsKey || category}`} className="ds-no-drag min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-8">
         <div className="mx-auto w-full min-w-0 max-w-3xl">
           {!isJusciteModelAuthConfigured(boot.form) && !pluginSettingsKey && category === 'model' ? <div className="mb-6 rounded-2xl border border-amber-300/80 bg-amber-50/95 px-5 py-4 text-amber-950 shadow-sm dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-100"><div className="text-[15px] font-semibold">{t('apiKeyRequiredTitle')}</div><p className="mt-1 text-[13px] leading-6 text-amber-900/90 dark:text-amber-100/90">{t('apiKeyRequiredBody')}</p></div> : null}
           {!pluginSettingsKey ? (
-            <SettingsStatusHeader
-              t={t} portError={portError} saveStatus={persist.saveStatus} saveError={persist.saveError}
-              reconnectBadge={persist.pendingRuntimeReconnect ? (
-                <span role="status" className="flex items-center gap-2 rounded-full bg-amber-500/15 px-3 py-1 text-[12px] font-medium text-amber-700 dark:bg-amber-950/35 dark:text-amber-200">
-                  已保存·待重连生效
-                  <button type="button" className="rounded-full border border-amber-500/40 px-2 py-0.5 text-[12px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-200" onClick={() => void persist.applyPendingRuntimeReconnect()}>立即重连</button>
-                </span>
-              ) : null}
-            />
+            <SettingsStatusHeader t={t} portError={portError} saveStatus={persist.saveStatus} saveError={persist.saveError} reconnectBadge={persist.pendingRuntimeReconnect ? <span role="status" className="flex items-center gap-2 rounded-full bg-amber-500/15 px-3 py-1 text-[12px] font-medium text-amber-700 dark:bg-amber-950/35 dark:text-amber-200">已保存·待重连生效<button type="button" className="rounded-full border border-amber-500/40 px-2 py-0.5 text-[12px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-200" onClick={() => void persist.applyPendingRuntimeReconnect()}>立即重连</button></span> : null} />
           ) : null}
           {persist.saveError && <p role="alert" className="mb-4 rounded-md border border-ds-border p-3 text-[13px] text-ds-ink">{persist.saveStatus === 'partial' ? '部分完成：' : '设置操作未完成：'}{persist.saveError}</p>}
           {!pluginSettingsKey && (category === 'model' || category === 'agents') ? <BalanceCard /> : null}

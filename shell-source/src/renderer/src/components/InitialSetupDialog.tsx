@@ -95,8 +95,8 @@ function SetupProviderCredentialFields({
   return (
     <>
       <div className="space-y-2.5 sm:space-y-3.5">
-        <label className={SETUP_LABEL_CLASS}>{t('modelProvider')}</label>
-        <select value={activeProvider.id} onChange={(e) => onSelectProvider(e.target.value)} className={SETUP_FIELD_CLASS}>
+        <label htmlFor="initial-setup-provider" className={SETUP_LABEL_CLASS}>{t('modelProvider')}</label>
+        <select id="initial-setup-provider" value={activeProvider.id} onChange={(e) => onSelectProvider(e.target.value)} className={SETUP_FIELD_CLASS}>
           {BUILTIN_MODEL_PROVIDER_PRESETS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <p className="text-[12.5px] leading-5 text-slate-500 dark:text-slate-400">{t('modelProviderDesc')}</p>
@@ -136,8 +136,8 @@ function SetupProviderModelFields({
   return (
     <>
       <div className="space-y-2.5 sm:space-y-3.5">
-        <label className={SETUP_LABEL_CLASS}>{t('endpointFormat')}</label>
-        <select value={activeProvider.endpointFormat || 'chat_completions'} onChange={(e) => onUpdateProvider({ endpointFormat: e.target.value })} className={SETUP_FIELD_CLASS}>
+        <label htmlFor="initial-setup-endpoint-format" className={SETUP_LABEL_CLASS}>{t('endpointFormat')}</label>
+        <select id="initial-setup-endpoint-format" value={activeProvider.endpointFormat || 'chat_completions'} onChange={(e) => onUpdateProvider({ endpointFormat: e.target.value })} className={SETUP_FIELD_CLASS}>
           <option value="chat_completions">{t('endpointFormatChat')}</option>
           <option value="responses">{t('endpointFormatResponses')}</option>
           <option value="messages">{t('endpointFormatMessages')}</option>
@@ -150,8 +150,8 @@ function SetupProviderModelFields({
         <p className="text-[12.5px] leading-5 text-slate-500 dark:text-slate-400">{t('modelProviderModelsDesc')}</p>
       </div>
       <div className="space-y-2.5 sm:space-y-3.5">
-        <label className={SETUP_LABEL_CLASS}>{t('jusciteModel')}</label>
-        <select value={runtimeModel} onChange={(e) => onSelectModel(e.target.value)} className={SETUP_FIELD_CLASS}>
+        <label htmlFor="initial-setup-runtime-model" className={SETUP_LABEL_CLASS}>{t('jusciteModel')}</label>
+        <select id="initial-setup-runtime-model" value={runtimeModel} onChange={(e) => onSelectModel(e.target.value)} className={SETUP_FIELD_CLASS}>
           {runtimeModel && !activeProvider.models.includes(runtimeModel) ? <option value={runtimeModel}>{runtimeModel}</option> : null}
           {activeProvider.models.map((model) => <option key={model} value={model}>{model}</option>)}
         </select>

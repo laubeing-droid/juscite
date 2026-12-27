@@ -70,88 +70,60 @@ const MAX_MODEL_ID_LENGTH = 256
  * Rejects dot segments, path traversal, control chars, whitespace, URL metachars,
  * empty segments, backslashes, percent-encoded traversal, and excessive length.
  */
+function checkModelIdChars(id: string): string | null {
+  if (!id.trim()) return 'empty id'
+  if (id.length > MAX_MODEL_ID_LENGTH) return `model id exceeds ${MAX_MODEL_ID_LENGTH} characters`
+  if (CONTROL_CHAR_RE.test(id)) return 'control character'
+  if (WHITESPACE_RE.test(id)) return 'whitespace'
+  if (id.includes('?')) return 'query string'
+  if (id.includes('#')) return 'fragment'
+  if (id.includes('\\')) return 'backslash'
+  if (PERCENT_TRAVERSAL_RE.test(id)) return 'percent-encoded traversal'
+  return null
+}
+
+function checkModelIdSegments(body: string): { segments: string[]; error: string | null } {
+  if (body.startsWith('/')) return { segments: [], error: 'empty leading segment' }
+  if (body.endsWith('/')) return { segments: [], error: 'empty trailing segment' }
+  const segments = body.split('/')
+  for (const seg of segments) {
+    if (!seg) return { segments, error: 'empty segment' }
+    if (seg === '..') return { segments, error: 'dot-dot segment' }
+    if (seg === '.') return { segments, error: 'dot segment' }
+    if (/^\.+$/.test(seg)) return { segments, error: 'a segment made only of dots' }
+  }
+  return { segments, error: null }
+}
+
 export function validateModelId(
   rawId: string,
   options: { provider?: string } = {}
 ): ModelIdValidationResult {
-  if (typeof rawId !== 'string') {
-    return { valid: false, why: 'empty id' }
-  }
-  const id = rawId
-  if (!id.trim()) {
-    return { valid: false, why: 'empty id' }
-  }
-  if (id.length > MAX_MODEL_ID_LENGTH) {
-    return { valid: false, why: `model id exceeds ${MAX_MODEL_ID_LENGTH} characters` }
-  }
-  if (CONTROL_CHAR_RE.test(id)) {
-    return { valid: false, why: 'control character' }
-  }
-  if (WHITESPACE_RE.test(id)) {
-    return { valid: false, why: 'whitespace' }
-  }
-  if (id.includes('?')) {
-    return { valid: false, why: 'query string' }
-  }
-  if (id.includes('#')) {
-    return { valid: false, why: 'fragment' }
-  }
-  if (id.includes('\\')) {
-    return { valid: false, why: 'backslash' }
-  }
-  if (PERCENT_TRAVERSAL_RE.test(id)) {
-    return { valid: false, why: 'percent-encoded traversal' }
-  }
+  if (typeof rawId !== 'string') return { valid: false, why: 'empty id' }
+  const charErr = checkModelIdChars(rawId)
+  if (charErr) return { valid: false, why: charErr }
 
   let protocol: string | null = null
-  let body = id
-  const protoMatch = EXPLICIT_PROTOCOL_RE.exec(id)
+  let body = rawId
+  const protoMatch = EXPLICIT_PROTOCOL_RE.exec(rawId)
   if (protoMatch) {
     protocol = protoMatch[1] ?? null
-    body = id.slice(protoMatch[0].length)
-    if (!body) {
-      return { valid: false, why: 'empty model after removing the explicit protocol', protocol }
-    }
+    body = rawId.slice(protoMatch[0].length)
+    if (!body) return { valid: false, why: 'empty model after removing the explicit protocol', protocol }
   }
 
-  if (body.startsWith('/')) {
-    return { valid: false, why: 'empty leading segment', protocol }
-  }
-  if (body.endsWith('/')) {
-    return { valid: false, why: 'empty trailing segment', protocol }
-  }
-  const segments = body.split('/')
-  for (const seg of segments) {
-    if (!seg) {
-      return { valid: false, why: 'empty segment', protocol }
-    }
-    if (seg === '..') {
-      return { valid: false, why: 'dot-dot segment', protocol }
-    }
-    if (seg === '.') {
-      return { valid: false, why: 'dot segment', protocol }
-    }
-    if (/^\.+$/.test(seg)) {
-      return { valid: false, why: 'a segment made only of dots', protocol }
-    }
-  }
+  const { segments, error: segErr } = checkModelIdSegments(body)
+  if (segErr) return { valid: false, why: segErr, protocol }
 
   const provider = String(options.provider ?? '').trim().toLowerCase()
   if (provider === 'vertex') {
-    if (segments.length > 2) {
-      return { valid: false, why: 'Vertex ids have at most one slash', protocol }
-    }
+    if (segments.length > 2) return { valid: false, why: 'Vertex ids have at most one slash', protocol }
     if (segments.length > 1 && (protocol === 'anthropic' || /^claude-/i.test(body))) {
       return { valid: false, why: 'explicit Anthropic on Vertex needs a single model segment', protocol }
     }
   }
-
   return {
-    valid: true,
-    why: 'ok',
-    normalized: id,
-    protocol,
-    model: body,
+    valid: true, why: 'ok', normalized: rawId, protocol, model: body,
     ...(provider && isUnsupportedProvider(provider) ? { unsupported: true } : {}),
   }
 }
@@ -227,83 +199,47 @@ function isDisallowedIpv6(rawHost: string): string | null {
  * - mode = 'remote' (default): HTTPS only, no credentials/query/fragment, no loopback/private/metadata hosts.
  *   Note: static structural check only — does not perform DNS resolution.
  */
+function checkRemoteHost(rawHost: string): string | null {
+  const hostNoTrailingDots = rawHost.replace(/\.+$/, '')
+  if (!hostNoTrailingDots) return 'empty host'
+  if (hostNoTrailingDots === 'localhost') return 'loopback name'
+  if (hostNoTrailingDots.endsWith('.localhost')) return '.localhost name'
+  if (hostNoTrailingDots === 'metadata.google.internal') return 'cloud metadata name'
+  const v6Reason = isDisallowedIpv6(rawHost)
+  if (v6Reason) return v6Reason
+  const v4Int = parseIpv4Int(hostNoTrailingDots)
+  if (v4Int !== null) return isDisallowedIpv4(v4Int)
+  if (!rawHost.startsWith('[') && !hostNoTrailingDots.includes('.')) return 'single-label internal name'
+  return null
+}
+
 export function validateBaseUrl(
   rawUrl: string,
   mode: 'remote' | 'local' | 'ollama' = 'remote'
 ): BaseUrlValidationResult {
-  if (typeof rawUrl !== 'string') {
-    return { valid: false, normalized: null, why: 'empty' }
-  }
+  if (typeof rawUrl !== 'string') return { valid: false, normalized: null, why: 'empty' }
   const trimmed = rawUrl.trim()
-  if (!trimmed) {
-    return { valid: false, normalized: null, why: 'empty' }
-  }
-  if (CONTROL_CHAR_RE.test(trimmed)) {
-    return { valid: false, normalized: null, why: 'control character' }
-  }
+  if (!trimmed) return { valid: false, normalized: null, why: 'empty' }
+  if (CONTROL_CHAR_RE.test(trimmed)) return { valid: false, normalized: null, why: 'control character' }
   let parsed: URL
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return { valid: false, normalized: null, why: 'not a URL' }
-  }
-  if (parsed.username || parsed.password) {
-    return { valid: false, normalized: null, why: 'credentials in the URL' }
-  }
-  if (parsed.search || trimmed.includes('?')) {
-    return { valid: false, normalized: null, why: 'query string' }
-  }
-  if (parsed.hash || trimmed.includes('#')) {
-    return { valid: false, normalized: null, why: 'fragment' }
-  }
+  try { parsed = new URL(trimmed) } catch { return { valid: false, normalized: null, why: 'not a URL' } }
+  if (parsed.username || parsed.password) return { valid: false, normalized: null, why: 'credentials in the URL' }
+  if (parsed.search || trimmed.includes('?')) return { valid: false, normalized: null, why: 'query string' }
+  if (parsed.hash || trimmed.includes('#')) return { valid: false, normalized: null, why: 'fragment' }
 
-  const isLocalMode = mode === 'local' || mode === 'ollama'
-  if (isLocalMode) {
+  const normalized = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`
+  if (mode === 'local' || mode === 'ollama') {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { valid: false, normalized: null, why: 'local endpoint must be http or https' }
     }
     if (!isLoopbackHostname(parsed.hostname)) {
       return { valid: false, normalized: null, why: 'local mode allows loopback only (127.0.0.1/::1/localhost)' }
     }
-    const path = parsed.pathname.replace(/\/+$/, '')
-    const normalized = `${parsed.origin}${path}`
     return { valid: true, normalized, why: 'ok (local loopback)' }
   }
-
-  if (parsed.protocol !== 'https:') {
-    return { valid: false, normalized: null, why: 'not https' }
-  }
-
-  const rawHost = parsed.hostname.toLowerCase()
-  const hostNoTrailingDots = rawHost.replace(/\.+$/, '')
-  if (!hostNoTrailingDots) {
-    return { valid: false, normalized: null, why: 'empty host' }
-  }
-  if (hostNoTrailingDots === 'localhost') {
-    return { valid: false, normalized: null, why: 'loopback name' }
-  }
-  if (hostNoTrailingDots.endsWith('.localhost')) {
-    return { valid: false, normalized: null, why: '.localhost name' }
-  }
-  if (hostNoTrailingDots === 'metadata.google.internal') {
-    return { valid: false, normalized: null, why: 'cloud metadata name' }
-  }
-  const v6Reason = isDisallowedIpv6(rawHost)
-  if (v6Reason) {
-    return { valid: false, normalized: null, why: v6Reason }
-  }
-  const v4Int = parseIpv4Int(hostNoTrailingDots)
-  if (v4Int !== null) {
-    const v4Reason = isDisallowedIpv4(v4Int)
-    if (v4Reason) {
-      return { valid: false, normalized: null, why: v4Reason }
-    }
-  } else if (!rawHost.startsWith('[') && !hostNoTrailingDots.includes('.')) {
-    return { valid: false, normalized: null, why: 'single-label internal name' }
-  }
-
-  const path = parsed.pathname.replace(/\/+$/, '')
-  const normalized = `${parsed.origin}${path}`
+  if (parsed.protocol !== 'https:') return { valid: false, normalized: null, why: 'not https' }
+  const hostErr = checkRemoteHost(parsed.hostname.toLowerCase())
+  if (hostErr) return { valid: false, normalized: null, why: hostErr }
   return { valid: true, normalized, why: 'ok' }
 }
 

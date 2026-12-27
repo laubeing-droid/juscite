@@ -198,78 +198,42 @@ function itemWidth(item: TextItemGeometry): number {
  * Find the widest interior vertical strip that nearly every row leaves blank,
  * or null when the region has no column structure.
  */
-function findColumnGutter(
-  items: readonly TextItemGeometry[],
-  rows: readonly number[][],
-): Span | null {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  const heights: number[] = [];
+function buildCoverageProfile(items: readonly TextItemGeometry[], rows: readonly number[][]) {
+  let minX = Infinity, maxX = -Infinity
+  const heights: number[] = []
+  for (const row of rows) for (const idx of row) { const it = items[idx]; minX = Math.min(minX, it.x); maxX = Math.max(maxX, it.x + itemWidth(it)); heights.push(it.h) }
+  if (!(maxX > minX)) return null
+  const span = maxX - minX, bins = Math.min(2048, Math.max(1, Math.ceil(span))), perPoint = bins / span
+  const rowsCovering = new Array<number>(bins).fill(0)
   for (const row of rows) {
-    for (const index of row) {
-      const item = items[index];
-      minX = Math.min(minX, item.x);
-      maxX = Math.max(maxX, item.x + itemWidth(item));
-      heights.push(item.h);
+    const touched = new Set<number>()
+    for (const idx of row) {
+      const it = items[idx], from = Math.max(0, Math.floor((it.x - minX) * perPoint)), to = Math.min(bins - 1, Math.ceil((it.x + itemWidth(it) - minX) * perPoint))
+      for (let b = from; b <= to; b++) touched.add(b)
     }
+    for (const b of touched) rowsCovering[b] += 1
   }
-  if (!(maxX > minX)) return null;
+  return { minX, bins, perPoint, rowsCovering, heights }
+}
 
-  // Coverage profile over the region's width, roughly one bin per point. Bins
-  // rather than interval arithmetic because a gutter is a strip that rows
-  // agree on only approximately, and binning is what makes "the same strip"
-  // tolerant of a point of ragged alignment.
-  const span = maxX - minX;
-  const bins = Math.min(2048, Math.max(1, Math.ceil(span)));
-  const perPoint = bins / span;
-  const rowsCovering = new Array<number>(bins).fill(0);
-  for (const row of rows) {
-    const touched = new Set<number>();
-    for (const index of row) {
-      const item = items[index];
-      const from = Math.max(0, Math.floor((item.x - minX) * perPoint));
-      const to = Math.min(
-        bins - 1,
-        Math.ceil((item.x + itemWidth(item) - minX) * perPoint),
-      );
-      for (let bin = from; bin <= to; bin++) touched.add(bin);
-    }
-    for (const bin of touched) rowsCovering[bin] += 1;
-  }
-
-  const minWidth = Math.max(MIN_GUTTER_PT, median(heights) * MIN_GUTTER_EM);
-  // Floored to whole rows: the comparison counts rows, and deriving the bound
-  // in floating point puts an allowance of "one row" just under 1.
-  const maxCrossing = Math.floor(
-    rows.length * MAX_GUTTER_CROSSING_SHARE + 1e-9,
-  );
-
-  let best: Span | null = null;
-  let runStart: number | null = null;
+function findColumnGutter(items: readonly TextItemGeometry[], rows: readonly number[][]): Span | null {
+  const profile = buildCoverageProfile(items, rows)
+  if (!profile) return null
+  const { minX, bins, perPoint, rowsCovering, heights } = profile
+  const minWidth = Math.max(MIN_GUTTER_PT, median(heights) * MIN_GUTTER_EM)
+  const maxCrossing = Math.floor(rows.length * MAX_GUTTER_CROSSING_SHARE + 1e-9)
+  let best: Span | null = null, runStart: number | null = null
   for (let bin = 0; bin <= bins; bin++) {
-    if (bin < bins && rowsCovering[bin] <= maxCrossing) {
-      if (runStart === null) runStart = bin;
-      continue;
-    }
+    if (bin < bins && rowsCovering[bin] <= maxCrossing) { if (runStart === null) runStart = bin; continue }
     if (runStart !== null) {
-      // A blank run touching a region edge is a margin, not a gutter.
       if (runStart > 0 && bin < bins) {
-        const candidate = {
-          start: minX + runStart / perPoint,
-          end: minX + bin / perPoint,
-        };
-        if (
-          candidate.end - candidate.start >= minWidth &&
-          (!best || candidate.end - candidate.start > best.end - best.start)
-        ) {
-          best = candidate;
-        }
+        const cand = { start: minX + runStart / perPoint, end: minX + bin / perPoint }
+        if (cand.end - cand.start >= minWidth && (!best || cand.end - cand.start > best.end - best.start)) best = cand
       }
-      runStart = null;
+      runStart = null
     }
   }
-
-  return best && isColumnGutter(items, rows, best) ? best : null;
+  return best && isColumnGutter(items, rows, best) ? best : null
 }
 
 /**

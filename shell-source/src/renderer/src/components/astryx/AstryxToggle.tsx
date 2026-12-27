@@ -29,6 +29,7 @@ export function AstryxToggle({
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={props['aria-label'] ?? label}
         data-state={checked ? 'checked' : 'unchecked'}
         disabled={disabled}
         onClick={() => onChange(!checked)}

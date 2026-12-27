@@ -151,7 +151,7 @@ export function SettingsCategoryBody({
         )
       ) : null}
       {category === 'shortcuts' ? <KeyboardShortcutsSettingsSection ctx={ctx} /> : null}
-      {category === 'claw' ? <ClawSettingsSection ctx={ctx} /> : null}
+      {category === 'claw' ? <ClawSettingsSection ctx={ctx as any} /> : null}
       {category === 'guiUpdate' ? <GuiUpdateSettingsSection ctx={ctx} /> : null}
     </>
   )

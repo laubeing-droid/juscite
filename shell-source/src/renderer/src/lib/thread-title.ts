@@ -202,118 +202,66 @@ export type GenerateAndApplyThreadTitleInput = {
  * side 线程 → 发固定提示 → 取流式回复 → 截断到 64 token → 调现线程 rename。
  * 只改 title，不写主线程消息与主回合；失败/取消/手改名时不动旧标题。
  */
-export async function generateAndApplyThreadTitle(
-  input: GenerateAndApplyThreadTitleInput
-): Promise<ThreadTitleGenerationResult> {
-  const firstMessage = input.firstUserMessage.trim().slice(0, AI_TITLE_INPUT_MAX_CHARS)
-  if (!firstMessage) return { ok: false, code: 'empty_prompt' }
-  if (input.isManuallyTitled?.()) return { ok: false, code: 'manual_title' }
-  if (input.signal?.aborted) return { ok: false, code: 'cancelled' }
-  const provider = input.provider
-  let sideId: string
-  try {
-    const created = await provider.createThread({
-      ...(input.workspace ? { workspace: input.workspace } : {}),
-      title: '生成标题',
-      mode: 'agent',
-      ...(input.model ? { model: input.model } : {}),
-      sideParentId: input.threadId
-    })
-    sideId = created.id
-  } catch {
-    return { ok: false, code: 'side_thread_failed' }
-  }
-  const sideThreadId = sideId
-  let turnId: string | null = null
-  let settled = false
-  let assistantText = ''
-  let resolveDone!: (value: { status: 'completed' | 'aborted' | 'error'; code?: string }) => void
-  const done = new Promise<{ status: 'completed' | 'aborted' | 'error'; code?: string }>((resolve) => {
-    resolveDone = resolve
-  })
-  const finish = (value: { status: 'completed' | 'aborted' | 'error'; code?: string }): void => {
-    if (settled) return
-    settled = true
-    resolveDone(value)
-  }
+async function runSideTitleTurn(
+  provider: ThreadTitleProvider, sideThreadId: string, firstMessage: string,
+  model: string | undefined, signal: AbortSignal | undefined
+): Promise<{ ok: true; raw: string } | { ok: false; code: string }> {
+  let turnId: string | null = null, settled = false, assistantText = ''
+  let resolveDone!: (v: { status: 'completed' | 'aborted' | 'error'; code?: string }) => void
+  const done = new Promise<{ status: 'completed' | 'aborted' | 'error'; code?: string }>((r) => { resolveDone = r })
+  const finish = (v: { status: 'completed' | 'aborted' | 'error'; code?: string }): void => { if (!settled) { settled = true; resolveDone(v) } }
   const subAbort = new AbortController()
+  const noop = (): undefined => undefined
   const sink: ThreadEventSink = {
-    onSeq: () => undefined,
-    onDeltas: (deltas) => {
-      for (const delta of deltas) if (delta.kind === 'agent_message') assistantText += delta.text
-    },
-    onUserMessage: () => undefined,
-    onTool: () => undefined,
-    onCompaction: () => undefined,
-    onApproval: () => undefined,
-    onUserInput: () => undefined,
-    onUserInputStatus: () => undefined,
-    onGoal: () => undefined,
-    onTodos: () => undefined,
-    onTurnComplete: (status, reason) => {
-      if (status === 'completed') finish({ status: 'completed' })
-      else finish({ status: 'aborted', code: reason === 'user-stop' ? 'cancelled' : 'turn_aborted' })
-    },
+    onSeq: noop, onUserMessage: noop, onTool: noop, onCompaction: noop, onApproval: noop, onUserInput: noop, onUserInputStatus: noop, onGoal: noop, onTodos: noop,
+    onDeltas: (ds) => { for (const d of ds) if (d.kind === 'agent_message') assistantText += d.text },
+    onTurnComplete: (status, reason) => finish(status === 'completed' ? { status: 'completed' } : { status: 'aborted', code: reason === 'user-stop' ? 'cancelled' : 'turn_aborted' }),
     onError: () => finish({ status: 'error', code: 'turn_failed' })
   }
-  const interruptSide = async (): Promise<void> => {
-    if (!turnId) return
-    try {
-      await provider.interruptTurn(sideThreadId, turnId, { reason: 'user-stop', discard: true })
-    } catch {
-      /* side thread cleanup is best effort */
-    }
-  }
-  const onAbort = (): void => {
-    finish({ status: 'aborted', code: 'cancelled' })
-    void interruptSide()
-  }
-  if (input.signal) input.signal.addEventListener('abort', onAbort, { once: true })
-  void Promise.resolve(provider.subscribeThreadEvents(sideThreadId, 0, sink, subAbort.signal)).catch(() => {
-    finish({ status: 'error', code: 'turn_failed' })
-  })
+  const interruptSide = async (): Promise<void> => { if (turnId) try { await provider.interruptTurn(sideThreadId, turnId, { reason: 'user-stop', discard: true }) } catch { /* best effort */ } }
+  const onAbort = (): void => { finish({ status: 'aborted', code: 'cancelled' }); void interruptSide() }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  void Promise.resolve(provider.subscribeThreadEvents(sideThreadId, 0, sink, subAbort.signal)).catch(() => finish({ status: 'error', code: 'turn_failed' }))
   try {
-    const sent = await provider.sendUserMessage(sideThreadId, buildAiTitlePrompt(firstMessage), {
-      mode: 'agent',
-      ...(input.model ? { model: input.model } : {}),
-      toolPolicy: 'none',
-      memoryPolicy: 'none'
-    })
-    turnId = sent.turnId
-    if (input.signal?.aborted) {
-      finish({ status: 'aborted', code: 'cancelled' })
-      await interruptSide()
-    }
+    turnId = (await provider.sendUserMessage(sideThreadId, buildAiTitlePrompt(firstMessage), { mode: 'agent', ...(model ? { model } : {}), toolPolicy: 'none', memoryPolicy: 'none' })).turnId
+    if (signal?.aborted) { finish({ status: 'aborted', code: 'cancelled' }); await interruptSide() }
     const outcome = await done
     if (outcome.status !== 'completed') return { ok: false, code: outcome.code ?? 'turn_failed' }
     let raw = assistantText.trim()
     if (!raw) {
       try {
-        const detail = await provider.getThreadDetail(sideThreadId)
-        const last = [...detail.blocks].reverse().find((block) => block.kind === 'assistant')
-        if (last && last.kind === 'assistant') raw = last.text.trim()
-      } catch {
-        /* fall through to empty_title */
-      }
+        const last = [...(await provider.getThreadDetail(sideThreadId)).blocks].reverse().find((b) => b.kind === 'assistant')
+        if (last?.kind === 'assistant') raw = last.text.trim()
+      } catch { /* fall through */ }
     }
-    const title = normalizeAiGeneratedTitle(raw)
-    if (!title) return { ok: false, code: 'empty_title' }
-    if (input.isManuallyTitled?.()) return { ok: false, code: 'manual_title' }
-    try {
-      await input.renameThread(input.threadId, title)
-    } catch {
-      return { ok: false, code: 'rename_failed' }
-    }
-    return { ok: true, title }
-  } catch (error) {
-    if ((error as { name?: string })?.name === 'AbortError') return { ok: false, code: 'cancelled' }
-    return { ok: false, code: 'turn_failed' }
+    return { ok: true, raw }
+  } catch (e) {
+    return { ok: false, code: (e as { name?: string })?.name === 'AbortError' ? 'cancelled' : 'turn_failed' }
   } finally {
-    input.signal?.removeEventListener('abort', onAbort)
-    subAbort.abort()
-    // 侧线程保持 relation=side（不进主会话列表）：删线程会连带删除现 usage
-    // 事件，导致本次生成消耗不计入 /v1/usage，故不清理。
+    signal?.removeEventListener('abort', onAbort); subAbort.abort()
   }
+}
+
+export async function generateAndApplyThreadTitle(input: GenerateAndApplyThreadTitleInput): Promise<ThreadTitleGenerationResult> {
+  const firstMessage = input.firstUserMessage.trim().slice(0, AI_TITLE_INPUT_MAX_CHARS)
+  if (!firstMessage) return { ok: false, code: 'empty_prompt' }
+  if (input.isManuallyTitled?.()) return { ok: false, code: 'manual_title' }
+  if (input.signal?.aborted) return { ok: false, code: 'cancelled' }
+  let sideThreadId: string
+  try {
+    sideThreadId = (await input.provider.createThread({
+      ...(input.workspace ? { workspace: input.workspace } : {}), title: '生成标题', mode: 'agent',
+      ...(input.model ? { model: input.model } : {}), sideParentId: input.threadId
+    })).id
+  } catch { return { ok: false, code: 'side_thread_failed' } }
+
+  const turn = await runSideTitleTurn(input.provider, sideThreadId, firstMessage, input.model, input.signal)
+  if (!turn.ok) return turn
+  const title = normalizeAiGeneratedTitle(turn.raw)
+  if (!title) return { ok: false, code: 'empty_title' }
+  if (input.isManuallyTitled?.()) return { ok: false, code: 'manual_title' }
+  try { await input.renameThread(input.threadId, title); return { ok: true, title } }
+  catch { return { ok: false, code: 'rename_failed' } }
 }
 
 export function threadTitleFailureNotice(code: string): string {
