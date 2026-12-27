@@ -20,62 +20,32 @@
  * supersededFrom / SHXRQ；asOfVersion 取 version / WJBS / bbbs。
  */
 
-/** 未生效状态词闭集（镜像 EFFECT_CODES '02' 同义面） */
-const NOT_YET_CODES = new Set(['02', '尚未施行', 'not_yet_effective', '尚未生效']);
-/** 已被替代状态词闭集（镜像 SUPERSEDED_CODES '03'/'04'/'05' 同义面） */
-const SUPERSEDED_CODES = new Set(['03', '04', '05', '已修改', '已废止', '已失效', 'amended', 'repealed', 'expired']);
-/** 现行状态词闭集（镜像 '01' 同义面） */
-const CURRENT_CODES = new Set(['01', '有效', '现行', 'current']);
+import { SUPERSEDED_STATUS_WORDS, DATE8_RE } from './lib/shared.js'
 
-/** 历史签注警告文案（逐字稳定，供签注与探针对表） */
-export const HISTORICAL_WARNING = '该版本在查询时点已被废止/修订替代：仅可作历史材料回读，不得作为现行依据';
+const NOT_YET_CODES = new Set(['02', '尚未施行', 'not_yet_effective', '尚未生效'])
+const CURRENT_CODES = new Set(['01', '有效', '现行', 'current'])
+export const HISTORICAL_WARNING = '该版本在查询时点已被废止/修订替代：仅可作历史材料回读，不得作为现行依据'
 
-/**
- * 归一一行法源记录的效力状态（纯函数，永不抛错）。
- * @param row 行对象（状态列/施行日/替代时点字段，命名见文件头）；
- * @param asOf 查询时点（`YYYYMMDD` 或 `YYYY-MM-DD`；缺失/非法 = 未问时点，fail-closed）。
- * @returns `'UNKNOWN'` | `'not_yet_effective'` | `'current'` |
- *          `{ status:'historical', asOfVersion, warning }`
- */
 export function normalizeEffectiveStatus(row, asOf) {
-    const rawStatus = row?.status ?? row?.effectiveStatus ?? row?.SXX;
-    const status = rawStatus === null || rawStatus === undefined ? '' : String(rawStatus).trim();
-    if (status === '')
-        return 'UNKNOWN'; // 缺状态列：不猜
-    const effectiveFrom = pickDate(row?.effectiveFrom ?? row?.SXRQ);
-    const supersededFrom = pickDate(row?.supersededFrom ?? row?.SHXRQ);
-    const asOfNorm = pickDate(asOf);
-    // 时点早于施行日：任何状态都还不是适用版本（asOf 决定适用）
-    if (asOfNorm !== null && effectiveFrom !== null && asOfNorm < effectiveFrom) {
-        return 'not_yet_effective';
+  const rawStatus = row?.status ?? row?.effectiveStatus ?? row?.SXX
+  const status = rawStatus === null || rawStatus === undefined ? '' : String(rawStatus).trim()
+  if (status === '') return 'UNKNOWN'
+  const effectiveFrom = pickDate(row?.effectiveFrom ?? row?.SXRQ)
+  const supersededFrom = pickDate(row?.supersededFrom ?? row?.SHXRQ)
+  const asOfNorm = pickDate(asOf)
+  if (asOfNorm !== null && effectiveFrom !== null && asOfNorm < effectiveFrom) return 'not_yet_effective'
+  if (NOT_YET_CODES.has(status)) return 'UNKNOWN'
+  if (SUPERSEDED_STATUS_WORDS.has(status)) {
+    if (asOfNorm !== null && effectiveFrom !== null && supersededFrom !== null && asOfNorm < supersededFrom) {
+      return { status: 'historical', asOfVersion: row?.version ?? row?.WJBS ?? row?.bbbs ?? '', warning: HISTORICAL_WARNING }
     }
-    if (NOT_YET_CODES.has(status)) {
-        // 未生效：asOf 未到施行日已由上文返回；asOf 在施行日之后=数据滞后冲突、
-        // 缺 asOf/缺施行日=窗口不可定——一律 fail-closed UNKNOWN
-        return 'UNKNOWN';
-    }
-    if (SUPERSEDED_CODES.has(status)) {
-        // 历史区间=施行后且替代时点前；替代时点缺失=历史窗口不可定（不猜）
-        if (asOfNorm !== null && effectiveFrom !== null && supersededFrom !== null && asOfNorm < supersededFrom) {
-            return {
-                status: 'historical',
-                asOfVersion: row?.version ?? row?.WJBS ?? row?.bbbs ?? '',
-                warning: HISTORICAL_WARNING,
-            };
-        }
-        return 'UNKNOWN';
-    }
-    if (CURRENT_CODES.has(status)) {
-        // 现行状态：缺 asOf 只签基线状态行标签（不签「现行于任意时点」，时点闸另有 as_of 口径）
-        return 'current';
-    }
-    return 'UNKNOWN'; // 未知状态码：不赋义
+    return 'UNKNOWN'
+  }
+  return CURRENT_CODES.has(status) ? 'current' : 'UNKNOWN'
 }
 
-/** 日期字段归一：`YYYYMMDD`/`YYYY-MM-DD` → `YYYYMMDD` 比较键；其余/缺失 → null */
 function pickDate(value) {
-    if (value === null || value === undefined)
-        return null;
-    const folded = String(value).trim().replaceAll('-', '');
-    return /^\d{8}$/.test(folded) ? folded : null;
+  if (value === null || value === undefined) return null
+  const folded = String(value).trim().replaceAll('-', '')
+  return DATE8_RE.test(folded) ? folded : null
 }

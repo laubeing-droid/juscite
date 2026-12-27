@@ -85,81 +85,34 @@ function queryRows(db, name, article) {
   return []
 }
 
-/** 创建只读 lawlib 数据源适配器；dbPath 缺失或不存在时正常返回 { available: false }。 */
+function runLawlibQuery(db, { name = '', article = null, query = '', asOf = null } = {}) {
+  let targetName = String(name ?? '').trim()
+  let targetArticle = article !== null && article !== undefined && article !== '' ? cn2num(article) : null
+  if (!targetName && query) {
+    const parsed = parseArticleQuery(query)
+    if (!parsed) return { available: true, parsed: null, candidates: [], ambiguous: false, verifiedLatest: false, notice: '法名或条号无法解析，未猜测匹配；请以原法名与条号查询。' }
+    targetName = parsed.name; targetArticle = parsed.article
+  }
+  if (!targetName) return { available: true, candidates: [], ambiguous: false, verifiedLatest: false }
+  const candidates = queryRows(db, targetName, targetArticle).map((row) => ({
+    law_id: row.law_id ?? '', name: row.name ?? '', article_no: row.article_no ?? null, status: row.status ?? 'unknown',
+    pub_date: row.pub_date ?? '', effect: row.effect ?? 'unknown', source: row.source ?? 'user_lawlib', content: row.content ?? '',
+    repealed: /废止|失效|repeal|expired/i.test(String(row.status || '') + ' ' + String(row.effect || '')),
+  }))
+  return {
+    available: true, query: { name: targetName, article: targetArticle, asOf: asOf || null }, candidates, count: candidates.length,
+    ambiguous: candidates.length > 1, autoSelected: null, verifiedLatest: false,
+    notice: '用户自备 lawlib 只读候选；未核验为现行最新效力，历史案 as-of 须人工选定版本。',
+  }
+}
+
 export function createLawlibSource({ dbPath = '' } = {}) {
   const path = String(dbPath ?? '').trim()
   if (!path || !existsSync(path)) {
-    return {
-      available: false,
-      reason: 'lawlib_unconfigured',
-      verifiedLatest: false,
-      searchLawlib: () => ({
-        available: false,
-        reason: 'lawlib_unconfigured',
-        candidates: [],
-        verifiedLatest: false,
-      }),
-      close: () => {},
-    }
+    return { available: false, reason: 'lawlib_unconfigured', verifiedLatest: false, searchLawlib: () => ({ available: false, reason: 'lawlib_unconfigured', candidates: [], verifiedLatest: false }), close: () => {} }
   }
   const db = new DatabaseSync(path, { readOnly: true })
-  const searchLawlib = ({ name = '', article = null, query = '', asOf = null } = {}) => {
-    let targetName = String(name ?? '').trim()
-    let targetArticle = article !== null && article !== undefined && article !== '' ? cn2num(article) : null
-    if (!targetName && query) {
-      const parsed = parseArticleQuery(query)
-      if (!parsed) {
-        return {
-          available: true,
-          parsed: null,
-          candidates: [],
-          ambiguous: false,
-          verifiedLatest: false,
-          notice: '法名或条号无法解析，未猜测匹配；请以原法名与条号查询。',
-        }
-      }
-      targetName = parsed.name
-      targetArticle = parsed.article
-    }
-    if (!targetName) {
-      return {
-        available: true,
-        candidates: [],
-        ambiguous: false,
-        verifiedLatest: false,
-      }
-    }
-    const rawRows = queryRows(db, targetName, targetArticle)
-    const candidates = rawRows.map((row) => ({
-      law_id: row.law_id ?? '',
-      name: row.name ?? '',
-      article_no: row.article_no ?? null,
-      status: row.status ?? 'unknown',
-      pub_date: row.pub_date ?? '',
-      effect: row.effect ?? 'unknown',
-      source: row.source ?? 'user_lawlib',
-      content: row.content ?? '',
-      repealed: /废止|失效|repeal|expired/i.test(String(row.status || '') + ' ' + String(row.effect || '')),
-    }))
-    // Do NOT auto-select first row; preserve repealed records and all同名 versions.
-    return {
-      available: true,
-      query: { name: targetName, article: targetArticle, asOf: asOf || null },
-      candidates,
-      count: candidates.length,
-      ambiguous: candidates.length > 1,
-      autoSelected: null,
-      verifiedLatest: false,
-      notice: '用户自备 lawlib 只读候选；未核验为现行最新效力，历史案 as-of 须人工选定版本。',
-    }
-  }
-  return {
-    available: true,
-    dbPath: path,
-    verifiedLatest: false,
-    searchLawlib,
-    close: () => { try { db.close() } catch {} },
-  }
+  return { available: true, dbPath: path, verifiedLatest: false, searchLawlib: (params) => runLawlibQuery(db, params), close: () => { try { db.close() } catch {} } }
 }
 
 export function searchLawlib(dbPath, params = {}) {

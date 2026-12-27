@@ -24,6 +24,8 @@
     "upstream/vaquill",
     "upstream/legal-citation-engine",
     "law-reader.js",
+    "lib/",
+    "verify/lawVerificationQueue.shared.js",
     "verify/lawVerificationService.shared.js",
     "verify/lawReferenceExtractor.shared.js",
     "article-lookup.js",

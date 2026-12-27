@@ -83,101 +83,62 @@ function ComparisonRow({ row, disabled, save, openSource }) {
   </tr>
 }
 
+function ComparisonForm({ busy, matrix, caseId, setCaseId, model, setModel, items, selected, setSelected, facts, setFacts, approved, setApproved, generate }) {
+  const editFact = (index, key, value) => { setApproved(false); setFacts(cur => cur.map((f, pos) => pos === index ? { ...f, [key]: value } : f)) }
+  return <form onSubmit={generate}>
+    <fieldset disabled={busy}>
+      <legend>选择比较范围</legend>
+      <label>案卷 ID <input required disabled={Boolean(matrix)} value={caseId} onChange={e => { setCaseId(e.target.value); setApproved(false) }}/></label>{' '}
+      <label>模型 ID <input required value={model} onChange={e => { setModel(e.target.value); setApproved(false) }}/></label>
+      <fieldset><legend>案例（最多 12 个）</legend>
+        {items.map(item => <label key={itemKey(item)} style={{ display: 'block' }}>
+          <input type="checkbox" disabled={selected.length >= 12 && !selected.includes(itemKey(item))} checked={selected.includes(itemKey(item))}
+            onChange={e => { const k = itemKey(item); setSelected(cur => e.target.checked ? [...cur, k] : cur.filter(v => v !== k)); setApproved(false) }}/>
+          {item.title} · {item.sourceId} · {labels[item.verification]}
+        </label>)}
+      </fieldset>
+      <fieldset><legend>本案材料页引用</legend>
+        {facts.map((fact, i) => <div key={i}>
+          <label>材料 ID <input required value={fact.document} onChange={e => editFact(i, 'document', e.target.value)}/></label>{' '}
+          <label>版本 <input required value={fact.revision} onChange={e => editFact(i, 'revision', e.target.value)}/></label>{' '}
+          <label>页号 <input type="number" min={1} required value={fact.page} onChange={e => editFact(i, 'page', Number(e.target.value))}/></label>{' '}
+          {facts.length > 1 && <button type="button" onClick={() => { setFacts(facts.filter((_, r) => r !== i)); setApproved(false) }}>移除</button>}
+        </div>)}
+        <button type="button" disabled={facts.length >= 12} onClick={() => { setFacts([...facts, emptyFact()]); setApproved(false) }}>添加材料页</button>
+      </fieldset>
+      <label><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)}/> 确认将所选案例与材料页摘录发送给所选模型，内容须通过隐私审查</label>{' '}
+      <button disabled={!approved || !selected.length}>{matrix ? '重新生成' : '生成矩阵'}</button>
+    </fieldset>
+  </form>
+}
+
 export function CaseComparisonRegion({ lawApi }) {
-  const [items, setItems] = useState([])
-  const [selected, setSelected] = useState([])
-  const [facts, setFacts] = useState([emptyFact()])
-  const [caseId, setCaseId] = useState('')
-  const [model, setModel] = useState('')
-  const [approved, setApproved] = useState(false)
-  const [matrixId, setMatrixId] = useState('')
-  const [matrix, setMatrix] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [items, setItems] = useState([]), [selected, setSelected] = useState([]), [facts, setFacts] = useState([emptyFact()])
+  const [caseId, setCaseId] = useState(''), [model, setModel] = useState(''), [approved, setApproved] = useState(false)
+  const [matrixId, setMatrixId] = useState(''), [matrix, setMatrix] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    lawApi.caseMapList().then(data => { if (active) setItems(Object.values(data.groups).flat()) },
-      failure => { if (active) setError(failure.message) })
+    lawApi.caseMapList().then(d => { if (active) setItems(Object.values(d.groups).flat()) }, e => { if (active) setError(e.message) })
     return () => { active = false }
   }, [lawApi])
-  async function run(action) {
-    setBusy(true)
-    setError('')
-    try { await action() } catch (failure) { setError(failure.message) } finally { setBusy(false) }
-  }
-  function load(value) {
-    setMatrix(value)
-    setMatrixId(value.id)
-    setCaseId(value.caseId)
-    setModel(value.model)
-    setSelected(value.rows.map(itemKey))
-    setFacts(value.factRefs)
-    setApproved(false)
-  }
-  function generate(event) {
+  const run = async action => { setBusy(true); setError(''); try { await action() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+  const load = value => { setMatrix(value); setMatrixId(value.id); setCaseId(value.caseId); setModel(value.model); setSelected(value.rows.map(itemKey)); setFacts(value.factRefs); setApproved(false) }
+  const generate = event => {
     event.preventDefault()
-    run(async () => load(await lawApi.caseComparisonRun({
-      caseId, model, factRefs: facts, outboundApproved: approved,
-      caseIds: selected.map(key => {
-        const [sourceId, itemId] = JSON.parse(key)
-        return { sourceId, itemId }
-      }),
-      ...(matrix ? { matrixId: matrix.id, version: matrix.version } : {}),
-    })))
+    run(async () => load(await lawApi.caseComparisonRun({ caseId, model, factRefs: facts, outboundApproved: approved, caseIds: selected.map(k => { const [sourceId, itemId] = JSON.parse(k); return { sourceId, itemId } }), ...(matrix ? { matrixId: matrix.id, version: matrix.version } : {}) })))
   }
-  const editFact = (index, key, value) => {
-    setApproved(false)
-    setFacts(current => current.map((fact, position) => position === index ? { ...fact, [key]: value } : fact))
-  }
-  function save(row, relation, reason) {
-    run(async () => setMatrix(await lawApi.caseComparisonEdit({
-      id: matrix.id, version: matrix.version, itemId: row.itemId, sourceId: row.sourceId, relation, reason,
-    })))
-  }
-  async function exportDoc() {
+  const save = (row, relation, reason) => run(async () => setMatrix(await lawApi.caseComparisonEdit({ id: matrix.id, version: matrix.version, itemId: row.itemId, sourceId: row.sourceId, relation, reason })))
+  const exportDoc = async () => {
     const file = await lawApi.caseComparisonExport({ id: matrix.id, version: matrix.version })
-    const bytes = Uint8Array.from(atob(file.contentBase64), char => char.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([bytes], { type: file.mime }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = '案例比较矩阵-v' + file.version + '.docx'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64), c => c.charCodeAt(0))], { type: file.mime }))
+    const link = document.createElement('a'); link.href = url; link.download = '案例比较矩阵-v' + file.version + '.docx'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 0)
   }
   return <main className="juscite-law-library">
     <h2>案例比较矩阵</h2>
-    <p><label>已存矩阵 ID <input value={matrixId} onChange={event => setMatrixId(event.target.value)}/></label>{' '}
+    <p><label>已存矩阵 ID <input value={matrixId} onChange={e => setMatrixId(e.target.value)}/></label>{' '}
       <button disabled={busy || !matrixId.trim()} onClick={() => run(async () => load(await lawApi.caseComparisonGet({ id: matrixId })))}>打开矩阵</button>{' '}
       {matrix && <button disabled={busy} onClick={() => { setMatrix(null); setMatrixId(''); setApproved(false) }}>新建矩阵</button>}</p>
-    <form onSubmit={generate}>
-      <fieldset disabled={busy}>
-        <legend>选择比较范围</legend>
-        <label>案卷 ID <input required disabled={Boolean(matrix)} value={caseId} onChange={event => { setCaseId(event.target.value); setApproved(false) }}/></label>{' '}
-        <label>模型 ID <input required value={model} onChange={event => { setModel(event.target.value); setApproved(false) }}/></label>
-        <fieldset><legend>案例（最多 12 个）</legend>
-          {items.map(item => <label key={itemKey(item)} style={{ display: 'block' }}>
-            <input type="checkbox" disabled={selected.length >= 12 && !selected.includes(itemKey(item))}
-              checked={selected.includes(itemKey(item))} onChange={event => {
-                const key = itemKey(item)
-                setSelected(current => event.target.checked ? [...current, key] : current.filter(value => value !== key))
-                setApproved(false)
-              }}/>
-            {item.title} · {item.sourceId} · {labels[item.verification]}
-          </label>)}
-        </fieldset>
-        <fieldset><legend>本案材料页引用</legend>
-          {facts.map((fact, index) => <div key={index}>
-            <label>材料 ID <input required value={fact.document} onChange={event => editFact(index, 'document', event.target.value)}/></label>{' '}
-            <label>版本 <input required value={fact.revision} onChange={event => editFact(index, 'revision', event.target.value)}/></label>{' '}
-            <label>页号 <input type="number" min={1} required value={fact.page} onChange={event => editFact(index, 'page', Number(event.target.value))}/></label>{' '}
-            {facts.length > 1 && <button type="button" onClick={() => { setFacts(facts.filter((_, row) => row !== index)); setApproved(false) }}>移除</button>}
-          </div>)}
-          <button type="button" disabled={facts.length >= 12} onClick={() => { setFacts([...facts, emptyFact()]); setApproved(false) }}>添加材料页</button>
-        </fieldset>
-        <label><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)}/> 确认将所选案例与材料页摘录发送给所选模型，内容须通过隐私审查</label>{' '}
-        <button disabled={!approved || !selected.length}>{matrix ? '重新生成' : '生成矩阵'}</button>
-      </fieldset>
-    </form>
+    <ComparisonForm busy={busy} matrix={matrix} caseId={caseId} setCaseId={setCaseId} model={model} setModel={setModel} items={items} selected={selected} setSelected={setSelected} facts={facts} setFacts={setFacts} approved={approved} setApproved={setApproved} generate={generate}/>
     {error && <p role="alert">{error}</p>}
     {matrix && <section>
       <h3>已存矩阵 · 版本 {matrix.version}</h3>
@@ -185,7 +146,7 @@ export function CaseComparisonRegion({ lawApi }) {
       <p>{matrix.disclaimer}</p>
       <button disabled={busy} onClick={() => run(exportDoc)}>导出版本 {matrix.version}（DOCX）</button>
       <div style={{ overflowX: 'auto' }}><table>
-        <thead><tr>{['案例', '案号 / 法院 / 日期', '来源', '相似点', '区别', '适用限制', '模型判断', '人工判断与理由'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <thead><tr>{['案例', '案号 / 法院 / 日期', '来源', '相似点', '区别', '适用限制', '模型判断', '人工判断与理由'].map(l => <th scope="col" key={l}>{l}</th>)}</tr></thead>
         <tbody>{matrix.rows.map(row => <ComparisonRow key={itemKey(row) + ':' + matrix.version} row={row} disabled={busy} save={save} openSource={lawApi.openSource}/>)}</tbody>
       </table></div>
     </section>}

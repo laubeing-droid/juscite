@@ -46,14 +46,52 @@ def _open_session(client, params: dict):
     return session
 
 
-def main() -> None:
-    raw = sys.stdin.read()
+def _run_search(client, params: dict) -> dict:
+    session = _open_session(client, params)
     try:
-        request = json.loads(raw or "{}")
+        items = client.search_cases(
+            session=session,
+            keyword=str(params.get("keyword") or ""),
+            max_candidates=int(params.get("max_candidates") or 20),
+            max_pages=int(params.get("max_pages") or 10),
+            offset=int(params.get("offset") or 0),
+            advanced_query=params.get("advanced_query"),
+            court_filter=str(params.get("court_filter") or ""),
+            cause_of_action_filter=str(params.get("cause_of_action_filter") or ""),
+            date_from=str(params.get("date_from") or ""),
+            date_to=str(params.get("date_to") or ""),
+        )
+        return {"ok": True, "items": [dataclasses.asdict(item) for item in items]}
+    finally:
+        session.close()
+
+
+def _run_detail_action(client, action: str, params: dict) -> dict:
+    from weike.search import parse_detail_url
+
+    item = parse_detail_url(str(params.get("detailUrl") or ""))
+    if item is None:
+        _fail("detailUrl 不是 WKInfo 详情页 URL", kind="bad_input")
+    session = _open_session(client, params)
+    try:
+        detail = client.fetch_case_detail(session=session, item=item)
+        if action == "detail":
+            return {"ok": True, "detail": dataclasses.asdict(detail)}
+        result = client.download_pdf(session=session, detail=detail) if action == "download_pdf" else client.download_doc(session=session, detail=detail)
+        if result is None:
+            return {"ok": True, "downloaded": False}
+        content, filename = result
+        return {"ok": True, "downloaded": True, "filename": filename, "bytes_base64": base64.b64encode(content).decode("ascii")}
+    finally:
+        session.close()
+
+
+def main() -> None:
+    try:
+        request = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError as exc:
         _fail(f"stdin JSON 解析失败：{exc}", kind="bad_input")
-    action = str(request.get("action") or "")
-    params = request.get("params") or {}
+    action, params = str(request.get("action") or ""), request.get("params") or {}
     if not isinstance(params, dict):
         _fail("params 必须是对象", kind="bad_input")
 
@@ -61,60 +99,9 @@ def main() -> None:
 
     client = WeikeCaseClient()
     if action == "search":
-        session = _open_session(client, params)
-        try:
-            items = client.search_cases(
-                session=session,
-                keyword=str(params.get("keyword") or ""),
-                max_candidates=int(params.get("max_candidates") or 20),
-                max_pages=int(params.get("max_pages") or 10),
-                offset=int(params.get("offset") or 0),
-                advanced_query=params.get("advanced_query"),
-                court_filter=str(params.get("court_filter") or ""),
-                cause_of_action_filter=str(params.get("cause_of_action_filter") or ""),
-                date_from=str(params.get("date_from") or ""),
-                date_to=str(params.get("date_to") or ""),
-            )
-            payload = {"ok": True, "items": [dataclasses.asdict(item) for item in items]}
-        finally:
-            session.close()
-    elif action == "detail":
-        from weike.search import parse_detail_url
-
-        item = parse_detail_url(str(params.get("detailUrl") or ""))
-        if item is None:
-            _fail("detailUrl 不是 WKInfo 详情页 URL", kind="bad_input")
-        session = _open_session(client, params)
-        try:
-            detail = client.fetch_case_detail(session=session, item=item)
-            payload = {"ok": True, "detail": dataclasses.asdict(detail)}
-        finally:
-            session.close()
-    elif action in ("download_pdf", "download_doc"):
-        from weike.search import parse_detail_url
-
-        item = parse_detail_url(str(params.get("detailUrl") or ""))
-        if item is None:
-            _fail("detailUrl 不是 WKInfo 详情页 URL", kind="bad_input")
-        session = _open_session(client, params)
-        try:
-            detail = client.fetch_case_detail(session=session, item=item)
-            if action == "download_pdf":
-                result = client.download_pdf(session=session, detail=detail)
-            else:
-                result = client.download_doc(session=session, detail=detail)
-            if result is None:
-                payload = {"ok": True, "downloaded": False}
-            else:
-                content, filename = result
-                payload = {
-                    "ok": True,
-                    "downloaded": True,
-                    "filename": filename,
-                    "bytes_base64": base64.b64encode(content).decode("ascii"),
-                }
-        finally:
-            session.close()
+        payload = _run_search(client, params)
+    elif action in ("detail", "download_pdf", "download_doc"):
+        payload = _run_detail_action(client, action, params)
     else:
         _fail(f"未知 action：{action}（支持 search/detail/download_pdf/download_doc）", kind="bad_input")
 

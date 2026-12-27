@@ -14,12 +14,12 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { codedError } from './lib/shared.js'
 import { payloadRevisionOf } from './search-privacy.js'
 import { normalizeCaseNumber } from './case-source-guard.js'
 
-const caseError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
+const caseError = (code, message, status = 400) => codedError(message, code, status)
 
-/** 结果记录落点（legal dataDir case-search-runs.json；目录缺失具名失败）。 */
 export function caseSearchRunsFile(dataDir) {
   if (!dataDir) throw caseError('law_storage_unavailable', '数据目录未配置，类案检索记录无法落盘', 503)
   return join(dataDir, 'legal', 'case-search-runs.json')
@@ -28,11 +28,7 @@ export function caseSearchRunsFile(dataDir) {
 export function loadCaseSearchRuns(dataDir) {
   const file = caseSearchRunsFile(dataDir)
   let raw
-  try {
-    raw = readFileSync(file, 'utf8')
-  } catch {
-    return []
-  }
+  try { raw = readFileSync(file, 'utf8') } catch { return [] }
   const parsed = JSON.parse(raw)
   if (!Array.isArray(parsed)) throw caseError('case_search_store_corrupt', 'case-search-runs.json 不是数组，检索记录读取失败', 500)
   return parsed
@@ -44,35 +40,18 @@ export function saveCaseSearchRuns(dataDir, runs) {
   writeFileSync(file, JSON.stringify(runs), 'utf8')
 }
 
-/**
- * 案例条目解析（case-search 与 case-research 共用一份）：有案号字段的才算案例
- * （案号经 normalizeCaseNumber 归一），没有案号的一律 nonCaseItems——法规响应
- * 不可伪案例。字段名兼容 case_number/案号/caseNo 三种真实返回形状。
- * @returns {{cases: Array, nonCaseItems: Array}}
- */
 export function parseCaseItems(items) {
-  const cases = []
-  const nonCaseItems = []
+  const cases = [], nonCaseItems = []
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item !== 'object') continue
-    const rawNo =
-      (typeof item.case_number === 'string' && item.case_number.trim()) ||
-      (typeof item.caseNo === 'string' && item.caseNo.trim()) ||
-      (typeof item['案号'] === 'string' && item['案号'].trim()) ||
-      ''
-    if (!rawNo) {
-      nonCaseItems.push({ item, reason: 'no_case_number' })
-      continue
-    }
+    const rawNo = (typeof item.case_number === 'string' && item.case_number.trim()) || (typeof item.caseNo === 'string' && item.caseNo.trim()) || (typeof item['案号'] === 'string' && item['案号'].trim()) || ''
+    if (!rawNo) { nonCaseItems.push({ item, reason: 'no_case_number' }); continue }
     const caseNumber = normalizeCaseNumber(rawNo)
-    if (!caseNumber) {
-      nonCaseItems.push({ item, reason: 'case_number_unparsable' })
-      continue
-    }
+    if (!caseNumber) { nonCaseItems.push({ item, reason: 'case_number_unparsable' }); continue }
+    const hasFullText = typeof item.content_text === 'string' && item.content_text.trim().length > 0
     cases.push({
       docId: typeof item.doc_id === 'string' && item.doc_id.trim() ? item.doc_id.trim() : caseNumber,
-      caseNumber,
-      caseNumberRaw: rawNo,
+      caseNumber, caseNumberRaw: rawNo,
       title: typeof item.title === 'string' ? item.title : undefined,
       court: typeof item.court === 'string' ? item.court : typeof item.court_name === 'string' ? item.court_name : undefined,
       judgmentDate: typeof item.judgment_date === 'string' ? item.judgment_date : typeof item.decision_date === 'string' ? item.decision_date : undefined,
@@ -80,136 +59,63 @@ export function parseCaseItems(items) {
       url: typeof item.url === 'string' ? item.url : undefined,
       digest: typeof item.digest === 'string' ? item.digest : typeof item.case_digest === 'string' ? item.case_digest : undefined,
       contentText: typeof item.content_text === 'string' ? item.content_text : undefined,
-      hasFullText: typeof item.content_text === 'string' && item.content_text.trim().length > 0,
-      summaryOnly: !(typeof item.content_text === 'string' && item.content_text.trim().length > 0),
+      hasFullText, summaryOnly: !hasFullText,
     })
   }
   return { cases, nonCaseItems }
 }
 
-/**
- * 类案检索（A1217）：调现 MCP 已连接案例源，返回案例元数据/原文范围与覆盖说明。
- * @param input {query, sources:[{toolId, serverId?, label?}], runId?, signal?}
- * @param ports {callSourceTool(toolId,args,signal)→{data,isError,rawText,callId},
- *   allowedSourceTools:Set<string>, loadRuns(), saveRuns(runs), newId()}
- *   - sources 里不在 allowedSourceTools 的条目：具名跳过（not_case_source），不查。
- *   - 同 runId+同 queryRevision 重投：直接复用已存结果，不再实际检索（重投仅一次）。
- *   - 401/授权失败：failure 具名（kind='unauthorized'），不当零命中；全源失败=failed。
- */
-export async function runCaseSearch(input, ports) {
-  const query = typeof input?.query === 'string' ? input.query.trim() : ''
-  if (!query) throw caseError('validation_error', 'case_search 需要非空 query', 400)
-  const requested = Array.isArray(input?.sources) ? input.sources : []
-  const runs = ports.loadRuns()
-  const allowed = ports.allowedSourceTools instanceof Set ? ports.allowedSourceTools : new Set(ports.allowedSourceTools ?? [])
-  const usable = requested.filter((source) => source?.toolId && allowed.has(source.toolId))
-  const skipped = requested
-    .filter((source) => !source?.toolId || !allowed.has(source.toolId))
-    .map((source) => ({ toolId: source?.toolId ?? null, reason: 'not_case_source' }))
-  // K0028 负向验收：无已连接案例源=连接不可用具名失败，不当零命中/空结果
-  if (usable.length === 0) {
-    throw caseError('case_source_not_configured', '无已连接的司法案例源（目录未配置案例检索工具）：case_search 具名不可用（连接不可用≠空结果）', 503)
-  }
-  const queryRevision = payloadRevisionOf({ query, sources: usable.map((source) => source.toolId) })
+const SEARCH_STATUS_NOTES = {
+  results: '检索返回案例元数据；来源覆盖与原文范围随行（summaryOnly=只有摘要）。',
+  empty: '无结果是本次来源与本次查询为空，不是世上无类案；可改查询或显式确认空结果。',
+  partial_results: '部分来源具名失败（failures），命中结果不冒全量。',
+  failed: '来源调用失败（含授权失效）具名列出，不当零命中处理。',
+}
 
-  // 重投复用：同 runId 且同 revision → 不再实际检索（重投仅一次实际检索）
-  if (input?.runId) {
-    const existing = runs.find((run) => run.runId === input.runId)
-    if (existing) {
-      if (existing.queryRevision !== queryRevision) {
-        throw caseError('revision_mismatch', `该 run 记录的是另一版查询（存档 revision=${existing.queryRevision.slice(0, 8)}…，本次=${queryRevision.slice(0, 8)}…）；改条件后旧 run 不能续用，请开新 run`, 409)
-      }
-      return {
-        ok: true,
-        reused: true,
-        runId: existing.runId,
-        opId: existing.opId,
-        queryRevision: existing.queryRevision,
-        status: existing.status,
-        cases: existing.cases,
-        nonCaseItems: existing.nonCaseItems,
-        coverage: { sources: existing.sources, fetched: existing.fetched, failures: existing.failures ?? [], skippedSources: existing.skippedSources ?? [] },
-        confirmedNoResults: existing.confirmedNoResults,
-        note: '同操作 ID 重投：复用已落盘结果，未再次实际检索。',
-      }
-    }
-  }
-
-  const runId = input?.runId || ports.newId()
-  const opId = `csrun_${runId}`
-  const failures = []
-  const callIds = []
-  const cases = []
-  const nonCaseItems = []
+async function queryCaseSources(usable, query, signal, callSourceTool) {
+  const failures = [], callIds = [], cases = [], nonCaseItems = []
   let fetched = 0
   for (const source of usable) {
     let result
-    try {
-      result = await ports.callSourceTool(source.toolId, { query }, input?.signal)
-    } catch (error) {
-      const unauthorized = /AUTH|UNAUTHORIZED|401|403|授权/i.test(String(error?.code ?? '')) || /AUTH|授权|无权/i.test(String(error?.message ?? ''))
-      failures.push({ source: source.label ?? source.toolId, toolId: source.toolId, kind: unauthorized ? 'unauthorized' : 'error', code: String(error?.code ?? 'case_source_error'), message: String(error?.message ?? error).slice(0, 160) })
+    try { result = await callSourceTool(source.toolId, { query }, signal) } catch (error) {
+      const unauth = /AUTH|UNAUTHORIZED|401|403|授权/i.test(String(error?.code ?? '')) || /AUTH|授权|无权/i.test(String(error?.message ?? ''))
+      failures.push({ source: source.label ?? source.toolId, toolId: source.toolId, kind: unauth ? 'unauthorized' : 'error', code: String(error?.code ?? 'case_source_error'), message: String(error?.message ?? error).slice(0, 160) })
       continue
     }
     callIds.push(result?.callId ?? null)
-    if (result?.isError) {
-      failures.push({ source: source.label ?? source.toolId, toolId: source.toolId, kind: 'tool_error', code: 'case_source_tool_error', message: String(result?.rawText ?? '数据源返回错误').slice(0, 160) })
-      continue
-    }
-    const data = result?.data
-    const items = Array.isArray(data) ? data : Array.isArray(data?.lst) ? data.lst : Array.isArray(data?.items) ? data.items : Array.isArray(data?.Data) ? data.Data : []
+    if (result?.isError) { failures.push({ source: source.label ?? source.toolId, toolId: source.toolId, kind: 'tool_error', code: 'case_source_tool_error', message: String(result?.rawText ?? '数据源返回错误').slice(0, 160) }); continue }
+    const data = result?.data, items = Array.isArray(data) ? data : Array.isArray(data?.lst) ? data.lst : Array.isArray(data?.items) ? data.items : Array.isArray(data?.Data) ? data.Data : []
     fetched += items.length
     const parsed = parseCaseItems(items)
     for (const item of parsed.cases) cases.push({ ...item, source: source.label ?? source.toolId, toolId: source.toolId, callId: result?.callId ?? null })
     for (const entry of parsed.nonCaseItems) nonCaseItems.push({ ...entry, source: source.label ?? source.toolId, toolId: source.toolId })
   }
+  const status = cases.length > 0 && failures.length > 0 ? 'partial_results' : cases.length > 0 ? 'results' : failures.length > 0 ? 'failed' : 'empty'
+  return { failures, callIds, cases, nonCaseItems, fetched, status }
+}
 
-  // 状态判定：401/失败不当零命中——有失败且零命中 = failed，不出「无类案」口径
-  let status
-  if (cases.length > 0 && failures.length > 0) status = 'partial_results'
-  else if (cases.length > 0) status = 'results'
-  else if (failures.length > 0) status = 'failed'
-  else status = 'empty'
-
-  const record = {
-    runId,
-    opId,
-    queryRevision,
-    query,
-    sources: usable.map((source) => ({ toolId: source.toolId, label: source.label ?? source.toolId })),
-    skippedSources: skipped,
-    status,
-    caseCount: cases.length,
-    nonCaseCount: nonCaseItems.length,
-    fetched,
-    callIds,
-    failures,
-    cases,
-    nonCaseItems,
-    createdAt: new Date().toISOString(),
-    confirmedNoResults: null,
+export async function runCaseSearch(input, ports) {
+  const query = typeof input?.query === 'string' ? input.query.trim() : ''
+  if (!query) throw caseError('validation_error', 'case_search 需要非空 query', 400)
+  const requested = Array.isArray(input?.sources) ? input.sources : [], runs = ports.loadRuns()
+  const allowed = ports.allowedSourceTools instanceof Set ? ports.allowedSourceTools : new Set(ports.allowedSourceTools ?? [])
+  const usable = requested.filter((s) => s?.toolId && allowed.has(s.toolId))
+  const skipped = requested.filter((s) => !s?.toolId || !allowed.has(s.toolId)).map((s) => ({ toolId: s?.toolId ?? null, reason: 'not_case_source' }))
+  if (usable.length === 0) throw caseError('case_source_not_configured', '无已连接的司法案例源（目录未配置案例检索工具）：case_search 具名不可用（连接不可用≠空结果）', 503)
+  const queryRevision = payloadRevisionOf({ query, sources: usable.map((s) => s.toolId) })
+  if (input?.runId) {
+    const existing = runs.find((run) => run.runId === input.runId)
+    if (existing) {
+      if (existing.queryRevision !== queryRevision) throw caseError('revision_mismatch', `该 run 记录的是另一版查询（存档 revision=${existing.queryRevision.slice(0, 8)}…，本次=${queryRevision.slice(0, 8)}…）；改条件后旧 run 不能续用，请开新 run`, 409)
+      return { ok: true, reused: true, runId: existing.runId, opId: existing.opId, queryRevision: existing.queryRevision, status: existing.status, cases: existing.cases, nonCaseItems: existing.nonCaseItems, coverage: { sources: existing.sources, fetched: existing.fetched, failures: existing.failures ?? [], skippedSources: existing.skippedSources ?? [] }, confirmedNoResults: existing.confirmedNoResults, note: '同操作 ID 重投：复用已落盘结果，未再次实际检索。' }
+    }
   }
-  runs.push(record)
+  const runId = input?.runId || ports.newId(), opId = `csrun_${runId}`
+  const { failures, callIds, cases, nonCaseItems, fetched, status } = await queryCaseSources(usable, query, input?.signal, ports.callSourceTool)
+  const sources = usable.map((s) => ({ toolId: s.toolId, label: s.label ?? s.toolId }))
+  runs.push({ runId, opId, queryRevision, query, sources, skippedSources: skipped, status, caseCount: cases.length, nonCaseCount: nonCaseItems.length, fetched, callIds, failures, cases, nonCaseItems, createdAt: new Date().toISOString(), confirmedNoResults: null })
   ports.saveRuns(runs)
-  const notes = {
-    results: '检索返回案例元数据；来源覆盖与原文范围随行（summaryOnly=只有摘要）。',
-    empty: '无结果是本次来源与本次查询为空，不是世上无类案；可改查询或显式确认空结果。',
-    partial_results: '部分来源具名失败（failures），命中结果不冒全量。',
-    failed: '来源调用失败（含授权失效）具名列出，不当零命中处理。',
-  }
-  return {
-    ok: true,
-    reused: false,
-    runId,
-    opId,
-    queryRevision,
-    status,
-    cases,
-    nonCaseItems,
-    coverage: { sources: record.sources, fetched, failures, skippedSources: skipped },
-    confirmedNoResults: null,
-    note: notes[status],
-  }
+  return { ok: true, reused: false, runId, opId, queryRevision, status, cases, nonCaseItems, coverage: { sources, fetched, failures, skippedSources: skipped }, confirmedNoResults: null, note: SEARCH_STATUS_NOTES[status] }
 }
 
 /**

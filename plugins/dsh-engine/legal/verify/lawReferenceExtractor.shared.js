@@ -46,65 +46,32 @@ const foldDigits = (value) => value.replace(DIGIT_FOLD, (ch) => String.fromCharC
  *          unsupportedFormats 收录裸条号（无《》）出现，不算已核分母。
  */
 export function extractLawReferences(text) {
-    if (typeof text !== 'string' || text === '')
-        return { references: [], unsupportedFormats: [] };
-    const regex = new RegExp(LAW_ARTICLE_REFERENCE_PATTERN, 'g');
-    const references = [];
-    const spans = [];
-    let match;
-    while ((match = regex.exec(text)) !== null) {
-        const raw = match[0];
-        const lawName = normalizeLawName(match[1]);
-        if (lawName === '')
-            continue;
-        const articleToken = match[2].replace(/\s+/g, '');
-        const paragraphToken = typeof match[3] === 'string' ? match[3].replace(/\s+/g, '') : '';
-        // 主数字：去前导「第」后，截取首个「条」之前的内容（忽略其后的「之Y」）；
-        // 全角数字先折叠再判数字形态（原文 raw 不动）
-        const mainNumber = foldDigits(articleToken.replace(/^第/, '').replace(/条.*$/, ''));
-        // 仅当「不带之Y」且主数字为纯阿拉伯数字时走数字索引路径，并规范前导零；
-        // 其余（中文条号、或任何含「之Y」的形式）一律保留完整条号形态，避免丢失子条区分：
-        // `第188条之一` 绝不能与 `第188条` 归约为同一 sourceId
-        const hasSubArticle = articleToken.includes('之');
-        const articleInput = !hasSubArticle && PURE_DIGIT.test(mainNumber)
-            ? mainNumber.replace(/^0+(?=\d)/, '')
-            : articleToken;
-        const normalized = normalizeArticleNo(articleInput);
-        // 拒绝规则：条号无法归一（如 `第0条`/`第00条`）时该处不入池，避免污染匹配键
-        if (normalized.articleNo === null && normalized.articleIndex === null)
-            continue;
-        const articleNo = normalized.articleNo ?? articleInput;
-        const articleIndex = normalized.articleIndex;
-        const sourceId = buildLawArticleSourceId({ lawKey: lawName, articleNo, articleIndex });
-        if (sourceId === null)
-            continue;
-        const start = match.index;
-        const end = start + raw.length;
-        const line = text.slice(0, start).split('\n').length;
-        spans.push([start, end]);
-        references.push({
-            raw,
-            lawName,
-            lawKey: lawName,
-            articleNo,
-            articleIndex,
-            subArticle: hasSubArticle,
-            paragraph: paragraphToken === '' ? null : paragraphToken,
-            sourceId,
-            anchor: { start, end, line }
-        });
-    }
-    // 裸条号（无《》）：不支持形式单列，不当全稿无引用，也不计入已核分母
-    const bareRegex = new RegExp(BARE_ARTICLE_PATTERN, 'g');
-    const unsupportedFormats = [];
-    let bare;
-    while ((bare = bareRegex.exec(text)) !== null) {
-        const start = bare.index;
-        const end = start + bare[0].length;
-        if (spans.some(([s, e]) => start < e && s < end))
-            continue; // 已被成对引用覆盖
-        const line = text.slice(0, start).split('\n').length;
-        unsupportedFormats.push({ raw: bare[0], reason: '无《》法律名成对引用，条号无法可靠归属', anchor: { start, end, line } });
-    }
-    return { references, unsupportedFormats };
+  if (typeof text !== 'string' || text === '') return { references: [], unsupportedFormats: [] }
+  const regex = new RegExp(LAW_ARTICLE_REFERENCE_PATTERN, 'g'), references = [], spans = []
+  let match
+  while ((match = regex.exec(text)) !== null) {
+    const raw = match[0], lawName = normalizeLawName(match[1])
+    if (lawName === '') continue
+    const articleToken = match[2].replace(/\s+/g, '')
+    const paragraphToken = typeof match[3] === 'string' ? match[3].replace(/\s+/g, '') : ''
+    const mainNumber = foldDigits(articleToken.replace(/^第/, '').replace(/条.*$/, ''))
+    const hasSubArticle = articleToken.includes('之')
+    const articleInput = !hasSubArticle && PURE_DIGIT.test(mainNumber) ? mainNumber.replace(/^0+(?=\d)/, '') : articleToken
+    const normalized = normalizeArticleNo(articleInput)
+    if (normalized.articleNo === null && normalized.articleIndex === null) continue
+    const articleNo = normalized.articleNo ?? articleInput, articleIndex = normalized.articleIndex
+    const sourceId = buildLawArticleSourceId({ lawKey: lawName, articleNo, articleIndex })
+    if (sourceId === null) continue
+    const start = match.index, end = start + raw.length, line = text.slice(0, start).split('\n').length
+    spans.push([start, end])
+    references.push({ raw, lawName, lawKey: lawName, articleNo, articleIndex, subArticle: hasSubArticle, paragraph: paragraphToken === '' ? null : paragraphToken, sourceId, anchor: { start, end, line } })
+  }
+  const bareRegex = new RegExp(BARE_ARTICLE_PATTERN, 'g'), unsupportedFormats = []
+  let bare
+  while ((bare = bareRegex.exec(text)) !== null) {
+    const start = bare.index, end = start + bare[0].length
+    if (spans.some(([s, e]) => start < e && s < end)) continue
+    unsupportedFormats.push({ raw: bare[0], reason: '无《》法律名成对引用，条号无法可靠归属', anchor: { start, end, line: text.slice(0, start).split('\n').length } })
+  }
+  return { references, unsupportedFormats }
 }

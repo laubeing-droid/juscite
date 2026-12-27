@@ -202,71 +202,57 @@ export function extractCaseCitations(text        , cap = EXTRACT_CAP) {
   return { hits: capped, detected: unique.length };
 }
 
+function collectScanHits(text, jurisdiction, occurrences) {
+  if (jurisdiction === 'US') return extractCaseCitations(text)
+  const unique = new Map()
+  for (const occurrence of occurrences) {
+    if (/^(?:IdCitation|SupraCitation|SupraNote|Ibid)$/.test(occurrence.kind)) continue
+    const raw = occurrence.original.replace(/\s+/g, ' ').trim(), key = raw.toLowerCase(), previous = unique.get(key)
+    if (previous) previous.count++
+    else unique.set(key, { raw, count: 1, kind: /^(?:case_number|ECLI)$/.test(occurrence.kind) ? 'case' : 'statute', context: snippetAround(text, ...occurrence.span) })
+  }
+  return { hits: [...unique.values()].slice(0, EXTRACT_CAP), detected: unique.size }
+}
+
+async function verifySingleHit(hit, { jurisdiction, sources, signal, coverage, state }) {
+  const row = { ...hit, jurisdiction, existence: 'unknown', treatment: 'unknown', citationCount: null }
+  const read = sources[hit.kind]
+  if (state.rateLimited || !read) { row.reason = state.rateLimited ? 'rate_limited_unchecked' : 'source_unavailable'; return row }
+  coverage.attempted++
+  try {
+    const result = await read(hit, { jurisdiction, signal }); signal?.throwIfAborted()
+    if (result?.status === 429) throw Object.assign(new Error('rate limit'), { status: 429 })
+    if (result?.jurisdiction === jurisdiction && result?.exact === true && result?.sourceLocation && result?.sourceVersion) {
+      row.existence = 'verified'; row.sourceLocation = result.sourceLocation; row.sourceVersion = result.sourceVersion
+      row.citationCount = Number.isInteger(result.citationCount) ? result.citationCount : null; coverage.completed++
+      if (hit.kind === 'case' && sources.treatment) {
+        try {
+          const t = await sources.treatment(hit, { jurisdiction, signal, source: result }); signal?.throwIfAborted()
+          if (t?.jurisdiction === jurisdiction && t?.sourceLocation && t?.sourceVersion && ['good', 'caution', 'negative'].includes(t.status)) {
+            row.treatment = t.status; row.treatmentSource = t.sourceLocation; row.treatmentVersion = t.sourceVersion
+          }
+        } catch (error) {
+          signal?.throwIfAborted(); state.rateLimited ||= error.status === 429
+          row.treatmentReason = state.rateLimited ? 'rate_limited' : 'treatment_source_unavailable'
+        }
+      }
+    } else if (result?.jurisdiction === jurisdiction && result?.status === 'no_match' && result.complete === true) {
+      row.existence = 'no_match'; coverage.completed++
+    } else row.reason = result?.reason || 'source_did_not_confirm_identity'
+  } catch (error) {
+    signal?.throwIfAborted(); state.rateLimited = error.status === 429
+    row.reason = state.rateLimited ? 'rate_limited' : 'source_unavailable'
+  }
+  return row
+}
+
 /** Sequential scans expose each coverage boundary, with cancellation passed to the source. */
 export async function scanAuthority({ text, jurisdiction, occurrences = [], sources = {}, signal }) {
-  let extraction = jurisdiction === 'US' ? extractCaseCitations(text) : null
-  if (!extraction) {
-    const unique = new Map()
-    for (const occurrence of occurrences) {
-      if (/^(?:IdCitation|SupraCitation|SupraNote|Ibid)$/.test(occurrence.kind)) continue
-      const raw = occurrence.original.replace(/\s+/g, ' ').trim()
-      const key = raw.toLowerCase()
-      const previous = unique.get(key)
-      if (previous) previous.count++
-      else unique.set(key, { raw, count: 1, kind: /^(?:case_number|ECLI)$/.test(occurrence.kind) ? 'case' : 'statute',
-        context: snippetAround(text, ...occurrence.span) })
-    }
-    extraction = { hits: [...unique.values()].slice(0, EXTRACT_CAP), detected: unique.size }
-  }
-  const { hits, detected } = extraction
-  const rows = []
-  const coverage = { detected, attempted: 0, completed: 0, cap: EXTRACT_CAP }
-  let rateLimited = false
+  const { hits, detected } = collectScanHits(text, jurisdiction, occurrences)
+  const rows = [], coverage = { detected, attempted: 0, completed: 0, cap: EXTRACT_CAP }, state = { rateLimited: false }
   for (const hit of hits) {
     signal?.throwIfAborted()
-    const row = { ...hit, jurisdiction, existence: 'unknown', treatment: 'unknown', citationCount: null }
-    const read = sources[hit.kind]
-    if (rateLimited || !read) row.reason = rateLimited ? 'rate_limited_unchecked' : 'source_unavailable'
-    else {
-      coverage.attempted++
-      try {
-        const result = await read(hit, { jurisdiction, signal })
-        signal?.throwIfAborted()
-        if (result?.status === 429) throw Object.assign(new Error('rate limit'), { status: 429 })
-        if (result?.jurisdiction === jurisdiction && result?.exact === true &&
-            result?.sourceLocation && result?.sourceVersion) {
-          row.existence = 'verified'
-          row.sourceLocation = result.sourceLocation
-          row.sourceVersion = result.sourceVersion
-          row.citationCount = Number.isInteger(result.citationCount) ? result.citationCount : null
-          coverage.completed++
-          if (hit.kind === 'case' && sources.treatment) {
-            try {
-              const treatment = await sources.treatment(hit, { jurisdiction, signal, source: result })
-              signal?.throwIfAborted()
-              if (treatment?.jurisdiction === jurisdiction && treatment?.sourceLocation &&
-                  treatment?.sourceVersion && ['good', 'caution', 'negative'].includes(treatment.status)) {
-                row.treatment = treatment.status
-                row.treatmentSource = treatment.sourceLocation
-                row.treatmentVersion = treatment.sourceVersion
-              }
-            } catch (error) {
-              signal?.throwIfAborted()
-              rateLimited ||= error.status === 429
-              row.treatmentReason = rateLimited ? 'rate_limited' : 'treatment_source_unavailable'
-            }
-          }
-        } else if (result?.jurisdiction === jurisdiction && result?.status === 'no_match' && result.complete === true) {
-          row.existence = 'no_match'
-          coverage.completed++
-        } else row.reason = result?.reason || 'source_did_not_confirm_identity'
-      } catch (error) {
-        signal?.throwIfAborted()
-        rateLimited = error.status === 429
-        row.reason = rateLimited ? 'rate_limited' : 'source_unavailable'
-      }
-    }
-    rows.push(row)
+    rows.push(await verifySingleHit(hit, { jurisdiction, sources, signal, coverage, state }))
   }
   return { rows, coverage }
 }

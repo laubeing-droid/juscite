@@ -1,0 +1,526 @@
+[
+  {
+    "id": "labor.severance.n",
+    "category": "补偿赔偿",
+    "title": "经济补偿 N（每满一年一个月工资）",
+    "formula": "N = 月工资 × 计发年限（每满一年 1 个月；六个月以上不满一年按一年；不满六个月半个月）；月工资=解除/终止前 12 个月平均工资",
+    "keywords": [
+      "经济补偿",
+      "n",
+      "解除",
+      "终止",
+      "补偿金",
+      "年限"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动合同法》（2012 修正，现行有效）第 47 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "hire_date",
+      "end_date",
+      "monthly_wage_yuan",
+      "avg_wage_yuan（可选，三倍封顶判断）"
+    ],
+    "calc": {
+      "runner_target": "labor.severance_n",
+      "q03_method": "labor.severance",
+      "note": "三倍社平封顶+12 年年限封顶判断在 Q03 本体（avg_wage_yuan 参数）；本包 runner 核只做年限折算算术。"
+    }
+  },
+  {
+    "id": "labor.severance.2n",
+    "category": "补偿赔偿",
+    "title": "违法解除/终止赔偿金 2N",
+    "formula": "赔偿金 = 第 47 条经济补偿标准 × 2",
+    "keywords": [
+      "2n",
+      "违法解除",
+      "赔偿金",
+      "二倍"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动合同法》（2012 修正，现行有效）第 87 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "hire_date",
+      "end_date",
+      "monthly_wage_yuan",
+      "multiple=\"2n\""
+    ],
+    "calc": {
+      "q03_method": "labor.severance",
+      "note": "是否构成违法解除属法律判断，工具不代判（Q03 同纪律）。"
+    }
+  },
+  {
+    "id": "labor.severance.n_plus_1",
+    "category": "补偿赔偿",
+    "title": "代通知金（+1，额外支付一个月工资）",
+    "formula": "N+1：+1 = 一个月工资（替代提前 30 日书面通知）",
+    "keywords": [
+      "n+1",
+      "代通知金",
+      "提前三十日",
+      "额外支付"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动合同法》（2012 修正，现行有效）第 40 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "monthly_wage_yuan",
+      "multiple=\"n+1\""
+    ],
+    "calc": {
+      "q03_method": "labor.severance",
+      "note": "是否属于 40 条情形属法律判断，工具不代判。"
+    }
+  },
+  {
+    "id": "labor.unsigned_double",
+    "category": "补偿赔偿",
+    "title": "未签书面劳动合同二倍工资差额",
+    "formula": "二倍工资差额 = 月工资 × 未签月数（自用工之日起超一个月不满一年；法定最多 11 个月）",
+    "keywords": [
+      "二倍工资",
+      "未签",
+      "书面合同",
+      "双倍"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动合同法》（2012 修正，现行有效）第 82 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "monthly_wage_yuan",
+      "unsigned_months"
+    ],
+    "calc": {
+      "q03_method": "labor.severance",
+      "note": "未签起止与月数口径由调用方给定；11 个月上限=Q03 同口径。"
+    }
+  },
+  {
+    "id": "labor.overtime",
+    "category": "加班工资",
+    "title": "加班费三档（150%/200%/300%）",
+    "formula": "加班费 = 月工资 ÷ 21.75 ÷ 8 × 加班小时 × 档位倍率（工作日延时 150%；休息日不能补休 200%；法定休假日 300%；21.75=(365−104)÷12）",
+    "keywords": [
+      "加班",
+      "150",
+      "200",
+      "300",
+      "休息日",
+      "法定节假日",
+      "21.75"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动法》（2018 修正，现行有效）第 44 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      },
+      {
+        "source": "月计薪天数 21.75=(365−104)÷12 折算口径",
+        "nature": "转述口径（Q03 legal_calc SOURCES.overtime 同源）"
+      }
+    ],
+    "params": [
+      "monthly_wage_yuan",
+      "weekday_hours",
+      "rest_hours",
+      "holiday_hours"
+    ],
+    "calc": {
+      "runner_target": "labor.overtime_tier",
+      "q03_method": "labor.overtime",
+      "note": "休息日补休替代与加班费基数属地差异属人工核对，工具不代判。"
+    }
+  },
+  {
+    "id": "civil.penalty",
+    "category": "补偿赔偿",
+    "title": "违约金试算（算术暂算）",
+    "formula": "违约金 = 基数 × 约定比率 × 期间（按合同约定给定）；过分高于损失由法院/仲裁机构酌减",
+    "keywords": [
+      "违约金",
+      "酌减",
+      "585",
+      "迟延履行"
+    ],
+    "anchors": [
+      {
+        "source": "《民法典》（2020，现行有效）第 585 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "base_yuan",
+      "day_rate_percent 或 total_rate_percent",
+      "days"
+    ],
+    "calc": {
+      "q03_method": "civil.penalty",
+      "note": "过高酌减无固定比例线，法院酌定——工具不内置酌减线、不代判（Q03 同纪律）。"
+    }
+  },
+  {
+    "id": "interest.simple",
+    "category": "利息",
+    "title": "单利计息（365 日年化）",
+    "formula": "利息 = 本金 × 年利率 × 天数 ÷ 365（单利；利率数值由调用方提供并注明 rate_source）",
+    "keywords": [
+      "利息",
+      "单利",
+      "lpr",
+      "利率",
+      "本金"
+    ],
+    "anchors": [
+      {
+        "source": "365 日年化·单利算法口径（复利/日数约定须具名政策）",
+        "nature": "转述口径（Q03 legal_calc interest.segmented 同式；数学仓附录 J J.6.5 裁决沿承）"
+      }
+    ],
+    "params": [
+      "principal_yuan",
+      "annual_rate_percent",
+      "days",
+      "rate_source（必填）"
+    ],
+    "calc": {
+      "runner_target": "interest.simple",
+      "q03_method": "interest.segmented",
+      "note": "利率参照库见 rate_lookup：逐行官方银行对照，原发行方核验状态单列；超范围 fail-closed；LPR 四倍上限/砍头息/复利等借贷域规则=JC 完整档，不代判。"
+    }
+  },
+  {
+    "id": "interest.delay",
+    "category": "利息",
+    "title": "迟延履行加倍部分债务利息（日万分之一点七五）",
+    "formula": "加倍部分利息 = 本金 × 1.75/10000 × 天数（与生效文书确定的一般债务利息并列而非替代）",
+    "keywords": [
+      "迟延履行",
+      "加倍",
+      "1.75",
+      "万分之一点七五"
+    ],
+    "anchors": [
+      {
+        "source": "《最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释》（法释〔2014〕8 号）第一条",
+        "nature": "转述口径（Q03 legal_calc SOURCES.delay 同源；日万分之一点七五定值）"
+      }
+    ],
+    "params": [
+      "principal_yuan",
+      "days"
+    ],
+    "calc": {
+      "q03_method": "interest.delay",
+      "note": "起算日确定（履行期间届满次日等）属法律判断；多笔债务抵充顺序不代判。"
+    }
+  },
+  {
+    "id": "period.limitation.civil",
+    "category": "期限时效",
+    "title": "民事诉讼时效（三年；最长二十年）",
+    "formula": "诉讼时效期间 = 3 年，自权利人知道或应当知道权利受到损害以及义务人之日起计算；自权利受到损害之日起超过 20 年不予保护（特殊情况可申请延长）",
+    "keywords": [
+      "诉讼时效",
+      "三年",
+      "二十年",
+      "188"
+    ],
+    "anchors": [
+      {
+        "source": "《民法典》（2020，现行有效）第 188 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [],
+    "calc": {
+      "note": "起算日「知道或应当知道」的认定属法律判断，工具不代判。"
+    }
+  },
+  {
+    "id": "period.start_rule",
+    "category": "期限时效",
+    "title": "期间起算与届满（当日不计入；对应日/月末日）",
+    "formula": "按年月日计算的期间，开始的当日不计入自下一日开始计算（届满日 = 起算日 + 期间天数）；到期月的对应日为最后一日，无对应日的以月末日为最后一日",
+    "keywords": [
+      "起算",
+      "届满",
+      "对应日",
+      "期间",
+      "当日不计入"
+    ],
+    "anchors": [
+      {
+        "source": "《民法典》（2020，现行有效）第 201 条、第 202 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "start_date",
+      "days | months"
+    ],
+    "calc": {
+      "runner_target": "period.add_days",
+      "note": "runner 核=纯日历加法（届满=起算日+期间天数）；节假日顺延需法定节假日历（#99 管家底座范围，本包不内置）。"
+    }
+  },
+  {
+    "id": "period.labor_arbitration",
+    "category": "期限时效",
+    "title": "劳动仲裁申请时效（一年）",
+    "formula": "仲裁时效 = 1 年，自知道或应当知道权利被侵害之日起计算（可中断/中止）；劳动关系存续期间拖欠劳动报酬争议不受限，终止后应自终止之日起一年内提出",
+    "keywords": [
+      "仲裁时效",
+      "一年",
+      "劳动争议",
+      "27"
+    ],
+    "anchors": [
+      {
+        "source": "《劳动争议调解仲裁法》（2007，现行有效）第 27 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [],
+    "calc": {
+      "note": "中断/中止事由认定属法律判断，工具不代判。"
+    }
+  },
+  {
+    "id": "period.appeal",
+    "category": "期限时效",
+    "title": "上诉期（判决 15 日 / 裁定 10 日）",
+    "formula": "不服一审判决：判决书送达之日起 15 日内上诉；不服一审裁定：裁定书送达之日起 10 日内上诉（送达日不计入、自次日始算，届满=送达日+期间天数）",
+    "keywords": [
+      "上诉",
+      "十五日",
+      "十日",
+      "送达",
+      "171"
+    ],
+    "anchors": [
+      {
+        "source": "《民事诉讼法》（2023 修正，现行有效）第 171 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "served_date（送达日）"
+    ],
+    "calc": {
+      "runner_target": "period.add_days",
+      "note": "届满日为法定节假日的顺延规则需法定节假日历（本包不内置）。"
+    }
+  },
+  {
+    "id": "period.retrial",
+    "category": "期限时效",
+    "title": "申请再审期限（六个月）",
+    "formula": "当事人申请再审，应当在判决、裁定发生法律效力后 6 个月内提出；特定情形自知道或应当知道之日起 6 个月内提出",
+    "keywords": [
+      "再审",
+      "六个月",
+      "216",
+      "审判监督"
+    ],
+    "anchors": [
+      {
+        "source": "《民事诉讼法》（2023 修正，现行有效）第 216 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [
+      "effective_date（生效日）"
+    ],
+    "calc": {
+      "note": "特定情形的认定属法律判断；本条目为规则速查不做日历核。"
+    }
+  },
+  {
+    "id": "period.enforce",
+    "category": "期限时效",
+    "title": "申请执行期间（二年）",
+    "formula": "申请执行的期间 = 2 年（起算按生效文书履行期规则）；申请执行时效的中止、中断适用诉讼时效中止、中断的规定",
+    "keywords": [
+      "执行",
+      "二年",
+      "申请执行",
+      "250"
+    ],
+    "anchors": [
+      {
+        "source": "《民事诉讼法》（2023 修正，现行有效）第 250 条",
+        "nature": "法源仓逐字核验（2026-11-24）"
+      }
+    ],
+    "params": [],
+    "calc": {
+      "note": "起算日确定属法律判断，工具不代判。"
+    }
+  },
+  {
+    "id": "court_fee.court_fee",
+    "category": "诉讼费用",
+    "title": "案件受理费（财产案件，分段累进）",
+    "formula": "受理费按诉讼标的额分段累计交纳（10 万以下 2.5% 档起，逐段递减至 0.5%；1 万以下每件 50 元）；简易程序减半",
+    "keywords": [
+      "诉讼费",
+      "受理费",
+      "分段",
+      "481"
+    ],
+    "anchors": [
+      {
+        "source": "《诉讼费用交纳办法》（国务院令第 481 号）第十三条(一)",
+        "nature": "转述口径（Q03 legal_calc SOURCES.court_fee 同源；司法部 xzfg 官方 PDF 逐字核验 2026-11-08）"
+      }
+    ],
+    "params": [
+      "amount_yuan",
+      "simplified"
+    ],
+    "calc": {
+      "q03_method": "court_fee.court_fee",
+      "note": "分段累进表在 Q03 本体；本条目为速查指针。"
+    }
+  },
+  {
+    "id": "court_fee.preservation",
+    "category": "诉讼费用",
+    "title": "财产保全申请费（5000 元上限）",
+    "formula": "保全费按财产数额分段交纳（超 10 万元部分 0.5%）；累计超过 5000 元按 5000 元计",
+    "keywords": [
+      "保全",
+      "5000",
+      "担保"
+    ],
+    "anchors": [
+      {
+        "source": "《诉讼费用交纳办法》（国务院令第 481 号）第十四条(二)",
+        "nature": "转述口径（Q03 legal_calc SOURCES.preservation 同源；司法部 xzfg 官方 PDF 逐字核验 2026-11-08）"
+      }
+    ],
+    "params": [
+      "amount_yuan"
+    ],
+    "calc": {
+      "q03_method": "court_fee.preservation",
+      "note": "分段表与上限在 Q03 本体；保全担保费（保险保函费）另计。"
+    }
+  },
+  {
+    "id": "lawyer.contingency_fee",
+    "category": "收费与大写",
+    "title": "风险代理费上限（五档 18%-6%）",
+    "formula": "各环节服务费合计分段上限：100 万以下 ≤18%、100-500 万 ≤15%、500-1000 万 ≤12%、1000-5000 万 ≤9%、5000 万以上 ≤6%（另有「不超过标的额 30%」口径冲突并列，按更严者计）",
+    "keywords": [
+      "风险代理",
+      "律师费",
+      "上限",
+      "18%"
+    ],
+    "anchors": [
+      {
+        "source": "司发通〔2021〕律师服务收费规范意见五档上限 + 30% 口径（苏13民终7076 号评析引）",
+        "nature": "转述口径（Q03 legal_calc SOURCES.contingency 同源；两口径冲突如实并列）"
+      }
+    ],
+    "params": [
+      "amount_yuan",
+      "case_type"
+    ],
+    "calc": {
+      "q03_method": "lawyer.contingency_fee",
+      "note": "禁止风险代理案型（刑事/行政/婚姻继承等）由 Q03 具名拒（fail-closed）；收费标准属地差异以现行有效规范为准。"
+    }
+  },
+  {
+    "id": "amount.words",
+    "category": "收费与大写",
+    "title": "金额大写（F108 机制）",
+    "formula": "元/角/分大写（组间零一个、角空分补零、负数前缀「负」、上限 9999 万亿）",
+    "keywords": [
+      "大写",
+      "金额",
+      "壹贰叁",
+      "票据"
+    ],
+    "anchors": [
+      {
+        "source": "F108 金额大写机制（JC amount_words.py 等量自写口径）",
+        "nature": "转述口径（Q03 legal_calc SOURCES.amount_words 同源）"
+      }
+    ],
+    "params": [
+      "amount_yuan"
+    ],
+    "calc": {
+      "q03_method": "amount.words",
+      "note": "大写→数字换算见 calc_convert（money 面暂不含大写解析，具名边界见 README）。"
+    }
+  },
+  {
+    "id": "date.interval",
+    "category": "期限时效",
+    "title": "日期间隔",
+    "formula": "按 UTC 日序相减，整月从较早日期起算，无对应日取月末。",
+    "keywords": [
+      "日期",
+      "间隔",
+      "整周",
+      "整月"
+    ],
+    "anchors": [
+      {
+        "source": "日历算术",
+        "nature": "计算约定"
+      }
+    ],
+    "params": [
+      "start_date",
+      "end_date"
+    ],
+    "calc": {
+      "target": "date.interval",
+      "note": "天数不是法律期限，期限计算按法定规则另算。"
+    }
+  },
+  {
+    "id": "amount.reading",
+    "category": "收费与大写",
+    "title": "金额普通读法",
+    "formula": "整数按四位分组，小数逐位读出，精确到分。",
+    "keywords": [
+      "金额",
+      "普通读法",
+      "中文"
+    ],
+    "anchors": [
+      {
+        "source": "中文数字分组",
+        "nature": "读数约定"
+      }
+    ],
+    "params": [
+      "amount_yuan"
+    ],
+    "calc": {
+      "target": "amount.reading",
+      "note": "普通读法不是财务大写，票据用 amount.words。"
+    }
+  }
+]
