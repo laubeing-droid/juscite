@@ -478,6 +478,7 @@
   "firstRunBuyApiHint": "Don't have an API key yet? Open API access with the selected model provider, then come back here to paste it in.",
   "firstRunBuyApiAction": "Buy API access",
   "firstRunApiKeyValidation": "Please enter a model service API key before continuing.",
+  "firstRunModelListFetchFailed": "Could not read the model list from {{provider}} ({{message}}). Refresh the model list above or enter a model ID manually, then save again.",
   "autoStart": "Auto-start AI assistant service",
   "autoStartDesc": "Recommended. The app starts the local assistant service automatically when chats, writing, or phone connections need it.",
   "corsOrigins": "Extra CORS origins (comma-separated)",

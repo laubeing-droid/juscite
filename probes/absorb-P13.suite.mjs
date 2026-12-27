@@ -35203,3 +35203,121 @@ section('P13-W193', '#193 保存后 forceRestart 重连让新 spawn env 真进�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ==== P13-W194 #194（P1）首配保存落可发送模型清单（2026-12-27 登记）====
+// 票面：ollama/custom/google/siliconflow 预设不带模型清单，向导保存只写凭据+地址、
+// profile.models 留空 → composer 模型组只收非空清单（chat-store-app-actions
+// loadComposerModels）→ 发送守卫（Workbench/thread-actions 同款谓词）对一切发送
+// 具名拒绝「所选模型已失效…」且选择器无从选择（基线 flow-F run-guard-proof 实录：
+// 发送后 4.6s 命中具名拒绝）。修复（renderer 面，InitialSetupDialog.test.ts 防复发）：
+// 向导保存时现场经 fetchEndpointModels（与选择器刷新/设置页测试连接同一 IPC 通道）
+// 拉端点真实清单落盘，缺省残留模型收敛到清单首项。本段钉发送链 seam：真编译
+// loadComposerModels 吃「保存后落盘形态」，模型组与守卫谓词必须从死端翻为放行；
+// 红形态（清单留空的修复前落盘形态）在真产物上重现票面死端，钉住向导拉清单为何承重。
+section('P13-W194', '#194 保存后落盘形态→composer 模型组非空→发送守卫放行（红形态=空清单死端）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join } = await import('node:path');
+  const { runInNewContext } = await import('node:vm');
+  const { fileURLToPath } = await import('node:url');
+
+  const shellSourceDir = fileURLToPath(new URL('../shell-source', import.meta.url));
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+
+  // 真编译真产物（esbuild 直编 chat-store-app-actions.ts；runtime-client 桩——
+  // 本段只走 getSettings 读档 + loadComposerModels 模型组建模，W32 同款桩法；
+  // 桩要插件 → 异步 build API，buildSync 不收插件）。
+  const stubPlugin = { name: 'p13-w194-stub', setup(build) {
+    build.onResolve({ filter: /agent\/runtime-client/ }, args => ({ path: 'stub:' + args.path, namespace: 'stub' }));
+    build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const rendererRuntimeClient = { getSettings: async () => __p13w194Settings }', loader: 'ts' }));
+  } };
+  const compiled = (await shellRequire('esbuild').build({
+    stdin: { contents: 'export { createAppActions } from "./src/renderer/src/store/chat-store-app-actions.ts";', resolveDir: shellSourceDir, loader: 'ts' },
+    format: 'cjs', platform: 'node', bundle: true, write: false, logLevel: 'silent',
+    alias: { '@shared': join(shellSourceDir, 'src/shared') },
+    plugins: [stubPlugin]
+  })).outputFiles[0].text;
+
+  const module = { exports: {} };
+  const sandbox = {
+    module, exports: module.exports, process, console, performance, setTimeout, clearTimeout,
+    URL, URLSearchParams, AbortController, AbortSignal, Buffer,
+    window: { dsGui: {} },
+    __p13w194Settings: null,
+    require: name => shellRequire(name)
+  };
+  runInNewContext(compiled, sandbox);
+  const { createAppActions } = module.exports;
+
+  // 发送守卫谓词（Workbench.tsx:1436 / chat-store-thread-actions.ts:468 同款一行）。
+  const sendGuardBlocked = state => Boolean(
+    state.composerProviderId && state.composerModel && state.composerModel !== 'auto'
+    && !state.composerModelGroups.some(group => group.providerId === state.composerProviderId && group.modelIds.includes(state.composerModel))
+  );
+
+  const makeActions = () => {
+    let state = { composerModel: '', composerProviderId: '', composerModelGroups: [], composerPickList: [] };
+    const actions = createAppActions({
+      set: (partial) => { state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) } },
+      get: () => state,
+      i18n: { t: () => '' },
+      persistComposerModel: () => {},
+      readStoredComposerModel: () => '',
+      mergeComposerPickList: (_ok, ids) => ids,
+      getComposerModelLoadPromise: () => null,
+      setComposerModelLoadPromise: () => {},
+      applyTheme: () => {},
+      applyUiFontScale: () => {},
+      applyDocumentLocale: () => {},
+      workspaceLabelFromPath: (path) => path,
+      normalizeWorkspaceRoot: (path) => path ?? ''
+    });
+    return { actions, state: () => state };
+  };
+
+  try {
+    // ① 红形态＝修复前向导保存落盘形态（flow-F run-guard-proof 预写同款）：凭据/地址
+    //    在、profile.models 空 → 模型组为空、composer 停在缺省残留模型、守卫恒拒
+    //    （票面死端：一切发送被具名拒绝且选择器无从选择）。
+    sandbox.__p13w194Settings = {
+      agents: { juscite: { providerId: 'ollama', model: 'deepseek-flash', baseUrl: 'http://127.0.0.1:11434', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', endpointFormat: 'chat_completions' } },
+      provider: { providers: [{ id: 'ollama', name: '本地 Ollama', baseUrl: 'http://127.0.0.1:11434', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', models: [], endpointFormat: 'chat_completions' }] },
+      credentialStatus: {}
+    };
+    const red = makeActions();
+    await red.actions.loadComposerModels();
+    // 断言走 JSON 串比较：产物对象在 vm context 里造，跨 realm 原型不同，deepStrictEqual 会误红。
+    assert.equal(JSON.stringify(red.state().composerModelGroups), '[]', '红形态：空清单不得进模型组（守卫无从选择）');
+    assert.equal(red.state().composerModel, 'deepseek-flash', '红形态：composer 停在缺省残留模型');
+    assert.equal(sendGuardBlocked(red.state()), true, '红形态：发送守卫必须拒绝一切发送（票面死端）');
+
+    // ② 绿形态＝修复后向导保存落盘形态：拉到的端点真实清单落 profile.models，缺省残留
+    //    模型收敛到清单首项 → 模型组含 ollama、守卫翻假、选择器有货（保存后即可发送）。
+    const fetchedModels = ['flowf-synthetic-model-20261226'];
+    sandbox.__p13w194Settings = {
+      agents: { juscite: { providerId: 'ollama', model: fetchedModels[0], baseUrl: 'http://127.0.0.1:11434', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', endpointFormat: 'chat_completions' } },
+      provider: { providers: [{ id: 'ollama', name: '本地 Ollama', baseUrl: 'http://127.0.0.1:11434', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', models: fetchedModels, endpointFormat: 'chat_completions' }] },
+      credentialStatus: {}
+    };
+    const green = makeActions();
+    await green.actions.loadComposerModels();
+    assert.equal(JSON.stringify(green.state().composerModelGroups), JSON.stringify([{ providerId: 'ollama', label: '本地 Ollama', modelIds: fetchedModels }]), '绿形态：实拉清单进模型组');
+    assert.equal(sendGuardBlocked(green.state()), false, '绿形态：发送守卫放行（保存后即可发送）');
+    assert.equal(JSON.stringify(green.state().composerPickList), JSON.stringify(fetchedModels), '绿形态：选择器有实模型可选');
+
+    // ③ 邻面：预设自带清单的厂商（deepseek）路径零改动——配置即组、守卫放行。
+    sandbox.__p13w194Settings = {
+      agents: { juscite: { providerId: 'deepseek', model: 'deepseek-flash', baseUrl: 'https://api.deepseek.com', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', endpointFormat: 'chat_completions' } },
+      provider: { providers: [{ id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', models: ['deepseek-v4-pro', 'deepseek-flash'], endpointFormat: 'chat_completions' }] },
+      credentialStatus: {}
+    };
+    const adjacent = makeActions();
+    await adjacent.actions.loadComposerModels();
+    assert.equal(JSON.stringify(adjacent.state().composerModelGroups), JSON.stringify([{ providerId: 'deepseek', label: 'DeepSeek', modelIds: ['deepseek-v4-pro', 'deepseek-flash'] }]), '邻面：预设清单厂商照常进模型组');
+    assert.equal(sendGuardBlocked(adjacent.state()), false, '邻面：发送守卫放行');
+
+    console.log('P13-W194 ALL PASS: 红形态空清单死端复现（模型组空+守卫恒拒）＋绿形态实拉清单放行（组非空+守卫翻假+选择器有货）＋预设清单邻面零改动');
+  } finally {
+    sandbox.__p13w194Settings = null;
+  }
+});

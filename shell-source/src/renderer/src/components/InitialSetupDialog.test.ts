@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement, ReactNode } from 'react'
 import { defaultClawSettings, defaultKeyboardShortcuts, defaultJusciteRuntimeSettings, defaultModelProviderSettings, defaultScheduleSettings, defaultWriteSettings, isJusciteModelAuthConfigured, type AppSettingsV1 } from '@shared/app-settings'
 
@@ -124,5 +124,114 @@ describe('first-run save applies model config to the running runtime (#193)', ()
     expect(nativeSettings.reconnectRuntime).not.toHaveBeenCalled()
     expect(actions.closeInitialSetup).toHaveBeenCalledOnce()
     expect(actions.probeRuntime).toHaveBeenCalledExactlyOnceWith('background')
+  })
+})
+
+// ==== #194：向导保存必须落一份可发送的模型清单 ====
+// ollama/custom/google/siliconflow 预设不带模型清单——保存若不落 profile.models，
+// composer 模型组为空（loadComposerModels 只收非空清单），发送守卫对一切发送具名
+// 拒绝「所选模型已失效…」且选择器无从选择、零出路（基线 flow-F run-guard-proof 实录）。
+// 修复：保存时现场经 fetchEndpointModels（与模型清单选择器/设置页「测试连接」同一
+// IPC 通道）拉取端点真实清单落盘；失败具名抛出、向导保持打开（#193 同款失败面）。
+describe('first-run save lands a sendable model list (#194)', () => {
+  const fetchEndpointModels = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    hooks.stateIndex = 0
+    actions.busy = false
+    vi.stubGlobal('window', { dsGui: { fetchEndpointModels } })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // 照真实向导流造「清单为空」的已配置表单：本地 Ollama 预设（preset models=[]）
+  // + loopback http 端点 + 合成 Key + 缺省残留模型 deepseek-flash（切厂商后
+  // selectModelProviderPatch 对空 preset 清单沿旧模型——保存前真实落盘形态）。
+  function emptyModelListWizardForm(): AppSettingsV1 {
+    return {
+      ...unconfigured,
+      provider: {
+        ...unconfigured.provider,
+        providers: unconfigured.provider.providers.map((profile) => profile.id === 'ollama'
+          ? { ...profile, apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', baseUrl: 'http://127.0.0.1:11434', endpointFormat: 'chat_completions', models: [] }
+          : profile)
+      },
+      agents: {
+        juscite: {
+          ...defaultJusciteRuntimeSettings(),
+          providerId: 'ollama',
+          model: 'deepseek-flash'
+        }
+      }
+    }
+  }
+
+  function modelsPresentWizardForm(): AppSettingsV1 {
+    return {
+      ...unconfigured,
+      provider: {
+        ...unconfigured.provider,
+        providers: unconfigured.provider.providers.map((profile) => profile.id === 'ollama'
+          ? { ...profile, apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', baseUrl: 'http://127.0.0.1:11434', endpointFormat: 'chat_completions', models: ['synthetic-model'] }
+          : profile)
+      },
+      agents: {
+        juscite: {
+          ...defaultJusciteRuntimeSettings(),
+          providerId: 'ollama',
+          model: 'synthetic-model'
+        }
+      }
+    }
+  }
+
+  it('save fetches the endpoint model list when the provider ships none and lands it before saving', async () => {
+    hooks.form = emptyModelListWizardForm()
+    fetchEndpointModels.mockResolvedValue({ ok: true, modelIds: ['synthetic-model-a', 'synthetic-model-b'] })
+    nativeSettings.setSettings.mockResolvedValue(emptyModelListWizardForm())
+    nativeSettings.reconnectRuntime.mockResolvedValue({ ready: true, port: 38899, generation: 2 })
+    const button = saveButton(InitialSetupDialog())
+    await button!.props.onClick()
+    // 红对照（修复前）：保存不经拉清单直接落盘，本断言即红（fetch 未被调用）。
+    expect(fetchEndpointModels).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:11434',
+      'sk-synth-runtime-0123456789abcdef-B0R3',
+      { providerId: 'ollama', endpointFormat: 'chat_completions' }
+    )
+    expect(nativeSettings.setSettings).toHaveBeenCalledOnce()
+    const saved = nativeSettings.setSettings.mock.calls[0][0] as AppSettingsV1
+    const ollama = saved.provider.providers.find((profile) => profile.id === 'ollama')
+    expect(ollama?.models).toEqual(['synthetic-model-a', 'synthetic-model-b'])
+    // 缺省残留模型不在清单内 → 默认模型收敛到实拉清单首项（composer 模型组即非空）。
+    expect(saved.agents.juscite.model).toBe('synthetic-model-a')
+    expect(nativeSettings.reconnectRuntime).toHaveBeenCalledExactlyOnceWith({ forceRestart: true })
+    expect(actions.closeInitialSetup).toHaveBeenCalledOnce()
+    expect(actions.probeRuntime).toHaveBeenCalledExactlyOnceWith('background')
+  })
+
+  it('model-list fetch failure keeps the wizard open without saving (named error at save, not a dead session)', async () => {
+    hooks.form = emptyModelListWizardForm()
+    fetchEndpointModels.mockResolvedValue({ ok: false, message: '本地 Ollama：fetch failed' })
+    const button = saveButton(InitialSetupDialog())
+    await button!.props.onClick()
+    expect(fetchEndpointModels).toHaveBeenCalledOnce()
+    expect(nativeSettings.setSettings).not.toHaveBeenCalled()
+    expect(nativeSettings.reconnectRuntime).not.toHaveBeenCalled()
+    expect(actions.closeInitialSetup).not.toHaveBeenCalled()
+    expect(actions.probeRuntime).not.toHaveBeenCalled()
+  })
+
+  it('a provider that already carries models saves without a fetch (existing path untouched)', async () => {
+    hooks.form = modelsPresentWizardForm()
+    nativeSettings.setSettings.mockResolvedValue(modelsPresentWizardForm())
+    const button = saveButton(InitialSetupDialog())
+    await button!.props.onClick()
+    expect(fetchEndpointModels).not.toHaveBeenCalled()
+    expect(nativeSettings.setSettings).toHaveBeenCalledOnce()
+    expect(nativeSettings.reconnectRuntime).toHaveBeenCalledExactlyOnceWith({ forceRestart: true })
+    expect(actions.closeInitialSetup).toHaveBeenCalledOnce()
   })
 })

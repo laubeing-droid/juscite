@@ -478,6 +478,7 @@
   "firstRunBuyApiHint": "还没有 API Key？可以前往所选模型供应商平台开通 API，然后回到这里填入。",
   "firstRunBuyApiAction": "前往购买 API",
   "firstRunApiKeyValidation": "请先填写模型服务 API Key，再继续使用。",
+  "firstRunModelListFetchFailed": "未能读取 {{provider}} 的模型清单（{{message}}）。请在上方「模型清单」中刷新或手动填写模型 ID 后再保存。",
   "autoStart": "自动启动 AI 助手服务",
   "autoStartDesc": "建议开启。需要对话、写作或手机连接时，应用会自动启动本地助手服务。",
   "corsOrigins": "额外 CORS 来源（逗号分隔）",

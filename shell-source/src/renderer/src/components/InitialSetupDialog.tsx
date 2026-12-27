@@ -125,8 +125,34 @@ export function InitialSetupDialog(): ReactElement {
       const runtime = getJusciteRuntimeSettings(form)
       // #132：保存走同一归属来源（选择/保存/重开一致；显式 providerId 随保
       // 存落盘——后续重开/首请求读同一 profile）。
-      const activeProvider = resolveActiveModelProviderProfile(form)
-      const formWithRuntimeModel = mergeSettings(form, {
+      let activeProvider = resolveActiveModelProviderProfile(form)
+      let baseForm = form
+      // #194：ollama/custom/google/siliconflow 预设不带模型清单——保存若不落
+      // profile.models，composer 模型组为空（loadComposerModels 只收非空清单）、
+      // 发送守卫对一切发送具名拒绝且选择器无从选择、零出路（基线 flow-F
+      // run-guard-proof 实录）。保存时现场拉取端点真实清单（与模型清单选择器
+      // /设置页「测试连接」同一 IPC 通道），成功才落盘；失败具名抛出、向导保持
+      // 打开可改可重试（#193 同款失败面）——绝不落一份保存即死端的配置。清单
+      // 在手（预设自带或已在选择器中拉取/手填）时跳过，既有保存路径零改动。
+      if (!activeProvider.models.length) {
+        if (typeof window.dsGui?.fetchEndpointModels !== 'function') {
+          throw new Error(t('firstRunModelListFetchFailed', { provider: activeProvider.name, message: t('modelListFetchFailed') }))
+        }
+        const result = await window.dsGui.fetchEndpointModels(
+          activeProvider.baseUrl.trim(),
+          activeProvider.apiKey.trim(),
+          { providerId: activeProvider.id, endpointFormat: activeProvider.endpointFormat }
+        )
+        if (!result.ok || result.modelIds.length === 0) {
+          throw new Error(t('firstRunModelListFetchFailed', {
+            provider: activeProvider.name,
+            message: result.ok ? t('modelListFetchFailed') : result.message.trim()
+          }))
+        }
+        baseForm = mergeSettings(form, updateModelProviderProfilePatch(form, activeProvider.id, { models: result.modelIds }))
+        activeProvider = resolveActiveModelProviderProfile(baseForm)
+      }
+      const formWithRuntimeModel = mergeSettings(baseForm, {
         agents: jusciteSettingsPatch({
           providerId: activeProvider.id,
           apiKey: activeProvider.apiKey.trim(),
