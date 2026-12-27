@@ -26,9 +26,26 @@ export function LegalConsentBoundary({ children, publication = LEGAL_PUBLICATION
   useEffect(() => {
     if (!pending || loading) return
     const previous = document.activeElement as HTMLElement | null
-    const focus = (): void => { window.requestAnimationFrame(() => { if (panel.current?.getClientRects().length) panel.current.querySelector<HTMLElement>('h2')?.focus() }) }
-    focus(); window.addEventListener('juscite:access-state-refreshed', focus)
-    return () => { window.removeEventListener('juscite:access-state-refreshed', focus); if (previous?.isConnected) previous.focus() }
+    // #198：试焦此前只在 rAF 里单次执行，布局竞速失败（getClientRects 为空）即静默放弃，
+    // 冷启动焦点滞留 body、首 Tab 逃出遮罩；Escape 只挂面板 onKeyDown，点遮罩夺焦后
+    // 事件不经过面板、按 Escape 无任何反应。修复＝有界重试（250ms tick、4s 预算，
+    // 已在框内不夺焦）＋ window 级 Escape 兜底：焦点在面板内时仍由面板 onKeyDown
+    // 处理（此处让位防双触发），焦点在面板外（body/标题栏等）时走「暂不确认」。
+    const focus = (): void => { window.requestAnimationFrame(() => {
+      if (!panel.current?.getClientRects().length || panel.current.contains(document.activeElement)) return
+      panel.current.querySelector<HTMLElement>('h2')?.focus()
+    }) }
+    focus()
+    const retry = window.setInterval(focus, 250)
+    window.setTimeout(() => window.clearInterval(retry), 4000)
+    const escape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || panel.current?.contains(document.activeElement)) return
+      event.preventDefault()
+      panel.current?.querySelector<HTMLButtonElement>('button[data-legal-defer]:not(:disabled)')?.click()
+    }
+    window.addEventListener('juscite:access-state-refreshed', focus)
+    window.addEventListener('keydown', escape)
+    return () => { window.clearInterval(retry); window.removeEventListener('juscite:access-state-refreshed', focus); window.removeEventListener('keydown', escape); if (previous?.isConnected) previous.focus() }
   }, [pending, loading])
   if (publication.status === 'draft') return <>{children}</>
   return <div className="flex h-full min-h-0 flex-col">{notice && <p role="status" className="border-b border-ds-border bg-ds-main p-3 text-[13px] text-ds-ink">{notice}</p>}{!pending && !loading && children}{pending && !loading && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 p-5"><div ref={panel} role="dialog" aria-modal="true" aria-label="当前版本用户协议与免责" className="max-h-[88vh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-lg border border-ds-border bg-ds-main p-6 text-ds-ink" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.querySelector<HTMLButtonElement>('button[data-legal-defer]:not(:disabled)')?.click() } else if (event.key === 'Tab') { const nodes = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),a[href]')]; if (!nodes.length) return; const first = nodes[0], last = nodes.at(-1); if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget.querySelector('h2'))) { event.preventDefault(); last?.focus() } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() } } }}><h2 tabIndex={-1} className="text-lg font-semibold outline-none">用户协议与免责 · {publication.version}</h2><p className="text-[13px] text-ds-muted">请阅读此版本全文。未确认不会生成同意记录，可稍后在设置中查阅。</p><LegalText publication={publication} /><LegalText publication={publication} view="disclaimer" /><LegalText publication={publication} view="privacy" />{problem ? <div className="space-y-3"><p role="alert">{problem}；当前没有写入同意记录。</p><button className="rounded-md border border-ds-border px-3 py-2" onClick={() => setRetry(value => value + 1)}>重试读取</button><button data-legal-defer className="ml-2 rounded-md border border-ds-border px-3 py-2" onClick={() => setPending(false)}>暂不确认</button></div> : <FormalConsentActions key={publication.version} publication={publication} onDefer={() => setPending(false)} onSave={async consent => { const settings = await rendererRuntimeClient.setSettings({ legalConsent: consent }); if (settings.nativeAudit?.recorded === false) setNotice('同意记录已保存在本机，但审计记录未写入：' + (settings.nativeAudit.code || '审计通道不可用')); setPending(false) }} />}</div></div>}</div>
