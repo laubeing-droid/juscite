@@ -280,7 +280,11 @@ export class WorkspaceFiles {
       const stat = statSync(full);
       return {
         name: entry.name,
-        kind: entry.isDirectory() ? 'directory' : 'file',
+        // #204: Windows junction（reparse point）的 Dirent.isDirectory()=false
+        // （readdir 实测报 symlink），合法链接目录被误判成 file → 面板不可
+        // 浏览、点开按文件预览报 EISDIR。下面的 statSync 本就随行解析链接
+        // 目标，以其 isDirectory 兜底判型，零新增系统调用。
+        kind: (entry.isDirectory() || stat.isDirectory()) ? 'directory' : 'file',
         size: stat.size,
         modifiedMs: stat.mtimeMs
       } as DirEntry;

@@ -6413,3 +6413,110 @@ section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/
     try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
   }
 })
+
+// ==== P11-W204：#204 工作区目录列表把 junction 判成 file 回归（2026-12-27 登记）====
+// 缺陷：listDirectory 用 Dirent.isDirectory() 判型，而 Windows junction
+// （reparse point）的 Dirent.isDirectory()=false（readdir 实测报 symlink）→
+// 根内合法链接目录在 file:list-workspace-directory 通道侧 entries 里
+// type=file（基线 baseline-20261226/blind-6 R2b 取证：两枚 junction
+// type=file），面板按文件预览点开即 EISDIR 英文技术错（R2c/S2c 终跑取证）。
+// 修复：listDirectory 以既有随行 statSync（本就解析链接目标）的 isDirectory
+// 兜底判型，零新增系统调用；守卫面（resolveInside 对越根链接 fail-closed）
+// 不在本修复半径内，不在此段重复。
+// 本段 esbuild 直编 src/main/files.ts＋src/main/ipc.ts＋最小 electron mock＋真
+// WorkspaceFiles 实跑通道：junction 条目 type=directory、真实目录/普通文件两
+// 邻面不回归、链接目录按目录可列到内页文件（不再 EISDIR 死路）。
+section('P11-W204', '工作区目录列表 junction 判型（链接目录条目 type=directory 且可按目录浏览）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, normalize } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const here = normalize(dirname(fileURLToPath(import.meta.url)));
+  const repo = normalize(join(here, '..'));
+  const shell = createRequire(join(repo, 'shell-source', 'package.json'));
+
+  // 合成材料：配置根一枚＋根内真实目录/普通文件/指向根内目录的 junction；
+  // 全临时目录，finally 清理（junction 在删除树内会被一并摘除）。
+  const workspaceRoot = mkdtempSync(join(tmpdir(), 'p11-w204-root-'));
+  const realDir = join(workspaceRoot, '素材目录');
+  const linkedDir = join(workspaceRoot, '链接目录');
+  mkdirSync(realDir, { recursive: true });
+  writeFileSync(join(realDir, '内页.md'), '内页合成正文', 'utf8');
+  writeFileSync(join(workspaceRoot, '笔记.md'), '根内合成正文', 'utf8');
+  symlinkSync(realDir, linkedDir, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    const settingsState = { workspaceRoot };
+    const win = {
+      id: 204,
+      isDestroyed: () => false,
+      webContents: { mainFrame: { url: pathToFileURL(join(repo, 'shell-source', 'out', 'renderer', 'index.html')).href } },
+    };
+    const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    const entries = new Map();
+    const electron = {
+      app: { isPackaged: false, getPath: () => workspaceRoot },
+      BrowserWindow: { fromWebContents: () => win },
+      ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
+      dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
+      shell: { trashItem: async () => {} },
+    };
+    const compile = (name) => {
+      const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
+      const mod = { exports: {} };
+      const dep = (key) => key === 'electron' ? electron
+        : key.startsWith('node:') ? shell(key)
+        : key.endsWith('channels.js') ? table
+        : key.endsWith('local-path-hint.js') ? hintMod
+        : key.endsWith('files.js') ? filesMod
+        : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
+        : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
+        : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : {};
+      new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      return mod.exports;
+    };
+    let table;
+    table = compile(join('shared', 'channels'));
+    const hintMod = compile(join('shared', 'local-path-hint'));
+    const filesMod = compile(join('main', 'files'));
+    assert.ok(typeof filesMod.WorkspaceFiles === 'function', 'files.ts compiles and exports WorkspaceFiles');
+    const files = new filesMod.WorkspaceFiles(() => settingsState.workspaceRoot, () => {});
+    const runtime = { checkAccess: async () => ({ ok: true }), request: async () => ({ ok: true, body: '{}' }) };
+    const { registerIpc } = compile(join('main', 'ipc'));
+    const { restored } = registerIpc({
+      runtime,
+      getMainWindow: () => win,
+      mainWindowId: win.id,
+      logs: { append() {} },
+      settings: { get: () => settingsState, patch: (p) => { Object.assign(settingsState, p); } },
+      files,
+    });
+    assert.ok(restored.includes('file:list-workspace-directory'), 'list channel restored (not stubbed loud)');
+
+    const invoke = (channel, payload) => entries.get(channel)(event, payload);
+
+    // R1 票面主断言（基线 blind-6 R2b 同形调用）：junction 条目必须
+    // type=directory——修复前通道侧恰 type=file；真实目录/普通文件两邻面不回归。
+    const r1 = await invoke('file:list-workspace-directory', { path: '.' });
+    assert.ok(r1 && r1.ok === true, 'list channel ok: ' + JSON.stringify(r1).slice(0, 200));
+    const linked = r1.entries.find((entry) => entry.name === '链接目录');
+    assert.ok(linked && linked.type === 'directory', 'junction entry must be type=directory (was type=file), got: ' + JSON.stringify(linked));
+    const real = r1.entries.find((entry) => entry.name === '素材目录');
+    assert.ok(real && real.type === 'directory', 'real directory face unchanged');
+    const plain = r1.entries.find((entry) => entry.name === '笔记.md');
+    assert.ok(plain && plain.type === 'file', 'plain file face unchanged');
+
+    // R2 浏览面（gap 断言）：链接目录按目录展开可列到内页文件，不再走
+    // 「按文件预览 → EISDIR」死路。
+    const r2 = await invoke('file:list-workspace-directory', { path: '链接目录' });
+    assert.ok(r2 && r2.ok === true && r2.entries.some((entry) => entry.name === '内页.md' && entry.type === 'file'),
+      'linked directory must be browsable as a directory: ' + JSON.stringify(r2).slice(0, 200));
+
+    console.log('P11-W204 junction directory classification ALL PASS');
+  } finally {
+    try { rmSync(workspaceRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
+  }
+});
