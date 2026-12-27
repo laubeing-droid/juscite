@@ -1,9 +1,9 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 23763 files, 1294811636 bytes
+# 23763 files, 1294812586 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
-7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
+5b90b27d37e3a1f5ef93f96d098d60848e6b977a631a8573b2b2b04997726693  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
 a75a3033cfecf730639fbffc7d61e3e107f9c8f4e278f69022d760eb2a394b84  packaging/assets-src/anonymizer-runtime/dsh-bundle/index.js
 ff9c751dfc388e2fa4b13ee0390ebf923cae6fe004f9e2cf1cb42579deb644b1  packaging/assets-src/anonymizer-runtime/dsh-bundle/package.json
@@ -23707,7 +23707,7 @@ f7735da3b2531ddf451937117343cfadb853fd8054b499e7a70695dc57ffd184  packaging/asse
 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5  packaging/assets-src/vendor/script-sandbox/wasi-sdk-LICENSE.txt
 7f89c91796da1dd007ab42ae8909390894d24a5a72889712cc90deb492c79dcc  vendor/anonymizer-runtime/LICENSE
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  vendor/anonymizer-runtime/dsh-bundle/SOURCE.md
-7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  vendor/anonymizer-runtime/dsh-bundle/client/client.js
+5b90b27d37e3a1f5ef93f96d098d60848e6b977a631a8573b2b2b04997726693  vendor/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  vendor/anonymizer-runtime/dsh-bundle/cordis.patch.yml
 a75a3033cfecf730639fbffc7d61e3e107f9c8f4e278f69022d760eb2a394b84  vendor/anonymizer-runtime/dsh-bundle/index.js
 ff9c751dfc388e2fa4b13ee0390ebf923cae6fe004f9e2cf1cb42579deb644b1  vendor/anonymizer-runtime/dsh-bundle/package.json

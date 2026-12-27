@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { bootPluginClientBundles, resetClientSession, type SlotsBootDebug } from './plugin-client-boot'
 import { SLOT_KEYS, listFamilyEntries, removeSlotEntry } from './slot-registry'
 
@@ -194,5 +196,35 @@ describe('client re-adoption after the boot budget names the abandon (#211)', ()
     expect(debug.failed).toEqual([])
     expect(debug.bundles).toBe(1)
     expect(entries().filter(id => id === 'readopt-calc')).toHaveLength(1)
+  })
+})
+
+// ==== #214（P1）@juscite/dsh-anonymizer-bundle client 每次启动桥接失败 ====
+// 票面：每次启动 slots failed=1（bridge_unknown_module: '@juscite/dsh-anonymizer-bundle'
+// was never load()ed），错误横幅常驻、「重载插件」重放同一字节永不可恢复（基线 3/3 遍一致）。
+// 根因：bundle 正本 client/client.js 曾是 `export {}` 占位——经典 blob script 注入后零注册
+// （registered 差集空 → moduleId 回退 row.plugin → materializeModule 具名拒绝；票面猜测的
+// load()/注册时序不匹配不成立，根本没有 load() 调用）。修复后正本为自注册真半端。
+// 本用例把 canonical 正本字节（host 经 exports["./client"] 原样送达的面）喂进真 boot 链：
+// 仅 blob 派发倍增，ModuleLoader 注册/物化/ctx/registry 全真（同生产半端）。
+describe('#214 shipped anonymizer client asset mounts through the real boot wire', () => {
+  it('applies the shipped anonymizer client asset instead of failing bridge_unknown_module', async () => {
+    const code = readFileSync(fileURLToPath(new URL(
+      '../../../../../packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js', import.meta.url)), 'utf8')
+    vi.stubGlobal('document', {
+      createElement: () => ({ dataset: {} }),
+      head: { appendChild: (script: { src: string; onload: () => void; onerror: (error: unknown) => void }) => {
+        void fetch(script.src).then(reply => reply.text()).then(body => {
+          new Function('window', body)(window)
+          script.onload()
+        }).catch(error => script.onerror(error))
+      } }
+    })
+    runtimeRequest.mockResolvedValue(face({ phase: 'final', bundles: [
+      { plugin: '@juscite/dsh-anonymizer-bundle', platform: 'web', code, error: null }
+    ] }))
+    const result = await bootPluginClientBundles()
+    expect(result.failed).toEqual([])
+    expect(result.applied).toEqual(['@juscite/dsh-anonymizer-bundle/client'])
   })
 })

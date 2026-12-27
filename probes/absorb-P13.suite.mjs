@@ -35367,3 +35367,72 @@ section('P13-W211', '#211 boot 放弃后后台再采纳链：挂载完成即采�
 
   console.log('P13-W211 ALL PASS: S1 两个放弃出口武装再采纳链+代次防双链在档，S2 vitest 6/6（含 #211 mounting超窗放弃→不可达窗口→final 自动采纳）');
 });
+
+// ==== P13-W214 #214（P1）@juscite/dsh-anonymizer-bundle client 每次启动桥接失败（2026-12-27 登记）====
+// 票面：每次启动 slots failed=1（bridge_unknown_module: '@juscite/dsh-anonymizer-bundle'
+// was never load()ed (registered: …)），错误横幅常驻、「重载插件」重放同一字节永不可恢复，
+// 基线 3/3 遍一致（run1-metrics.json slotsFailedPlugins + pageErrors 含
+// SyntaxError: Unexpected token 'export'）。
+// 根因（源码级定位，票面猜测的 load()/注册时序不匹配不成立——根本没有 load() 调用）：
+// bundle 正本 client/client.js 是 `export {}` 占位——经典 blob script 注入后零注册。
+// Chromium 实证：经典脚本编译失败仍派发元素 onload（SyntaxError 走 pageerror），
+// registered 差集空 → moduleId 回退 row.plugin → materializeModule 具名拒绝。
+// 修复：正本改写真线格式 client 半端（window.__ModuleLoader__.load 自注册
+// id=@juscite/dsh-anonymizer-bundle/client，factory 返回 {name,inject:['slots'],apply}，
+// 与既有插件 client 同构）；脱敏本体仍是 index.js 三条本机路由（state/scrub/rehydrate，
+// runtime 侧消费），宿主无脱敏 slot/UI 声明，apply 空实现仅满足物化契约不发明产品面。
+// vendor/out 双派生副本与正本字节一致（SOURCE.md 一致性契约＝gen-assets-manifest
+// asset_target_conflict 同 face 等哈希守卫），assets.sha256 基线两行同步。
+// 本段 S1 资产面静态断言（线格式/经典脚本安全/派生副本一致/基线在册），S2 真 spawn
+// shell 侧 vitest 跑 plugin-client-boot.test.ts（#214 describe 把真正本字节喂进真
+// boot 链，修复前恰红在 failed 非空）。
+section('P13-W214', '#214 anonymizer bundle client 桥接线格式修复：自注册真半端落位、派生副本与基线一致', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { spawnSync } = await import('node:child_process');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const canonical = join(repo, 'packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js');
+  const source = readFileSync(canonical, 'utf8');
+
+  // S1a 线格式：自注册＋模块形状（与既有插件 client 同构）。
+  assert.ok(source.includes('window.__ModuleLoader__.load'), 'client 半端必须以 __ModuleLoader__.load 自注册');
+  assert.ok(source.includes("'@juscite/dsh-anonymizer-bundle/client'"), '注册 id 在档（registered 差集定位面）');
+  assert.ok(/apply\s*\(\s*\)\s*\{/.test(source) && /name:\s*'[^']+'/.test(source) && /inject:\s*\['slots'\]/.test(source),
+    'factory 返回 {name, inject, apply} 形状在档');
+  // S1b 经典脚本安全：禁 ESM 语句（import/export 在经典 blob script 编译失败零注册＝票面机制）。
+  assert.doesNotMatch(source, /^\s*(?:import|export)\b/m, 'client 半端禁用 ESM 语法');
+
+  // S1c 派生副本字节一致（vendor stage 缓存 / app-dir 分发面；均在场才断言——派生面冷树可缺席）。
+  const canonicalHash = createHash('sha256').update(readFileSync(canonical)).digest('hex');
+  for (const rel of ['vendor/anonymizer-runtime/dsh-bundle/client/client.js',
+    'packaging/out/app-dir/resources/anonymizer-runtime/dsh-bundle/client/client.js']) {
+    const copy = join(repo, rel);
+    if (!existsSync(copy)) continue;
+    assert.equal(createHash('sha256').update(readFileSync(copy)).digest('hex'), canonicalHash, `派生副本与正本字节一致：${rel}`);
+  }
+
+  // S1d 基线在册：assets.sha256 正本行＋vendor 行哈希均与实文件一致（sha256sum -c 口径）。
+  const baseline = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8');
+  for (const rel of ['packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js',
+    'vendor/anonymizer-runtime/dsh-bundle/client/client.js']) {
+    const line = baseline.split('\n').find((row) => row.endsWith('  ' + rel));
+    assert.ok(line, `assets.sha256 在册：${rel}`);
+    assert.equal(line.slice(0, 64), canonicalHash, `assets.sha256 行哈希与实文件一致：${rel}`);
+  }
+
+  // S2 行为面：shell 侧 vitest 真跑（#214 describe 用真 client.js 正本字节走真 boot 链）。
+  const testFile = 'src/renderer/src/slots/plugin-client-boot.test.ts';
+  const vitest = spawnSync(process.execPath,
+    [join(repo, 'shell-source', 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--reporter=verbose', testFile],
+    { cwd: join(repo, 'shell-source'), encoding: 'utf8', windowsHide: true });
+  const vitestOut = `${vitest.stdout}\n${vitest.stderr}`;
+  assert.equal(vitest.status, 0, `shell vitest 全绿（#214 anonymizer client 真资产入链）：${vitestOut.slice(-1200)}`);
+  assert.ok(vitestOut.includes('applies the shipped anonymizer client asset instead of failing bridge_unknown_module'),
+    '#214 防复发用例真跑在案');
+
+  console.log('P13-W214 ALL PASS: S1 线格式+经典脚本安全+派生副本一致+基线在册，S2 vitest 真资产入链 7/7');
+});
