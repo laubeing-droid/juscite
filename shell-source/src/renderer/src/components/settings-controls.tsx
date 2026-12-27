@@ -10,18 +10,18 @@ export type InlineNotice = {
   message: string
 }
 
-export function SecretInput({
-  value,
-  onChange,
-  visible,
-  onToggleVisibility,
-  placeholder,
-  autoComplete,
-  invalid = false,
-  showLabel,
-  hideLabel,
-  className = ''
-}: {
+async function revealSecretWithAudit(): Promise<string> {
+  if (!await ensureStepUp()) throw new Error('请先完成身份验证，密钥保持隐藏。')
+  const native = window.dsGui as unknown as {
+    recordSensitiveAction?: (action: 'credential-reveal') => Promise<{ recorded: boolean; code?: string }>
+  }
+  if (!native.recordSensitiveAction) throw new Error('显示凭据的原生审计通道尚未装配，密钥保持隐藏。')
+  const receipt = await native.recordSensitiveAction('credential-reveal')
+  if (receipt.code?.startsWith('access_')) throw new Error('身份验证已失效，密钥保持隐藏。')
+  return receipt.recorded ? '' : '此次显示操作未写入审计：' + (receipt.code || '审计通道不可用')
+}
+
+type SecretInputProps = {
   value: string
   onChange: (value: string) => void
   visible: boolean
@@ -32,52 +32,44 @@ export function SecretInput({
   showLabel: string
   hideLabel: string
   className?: string
-}): ReactElement {
-  const [revealBusy, setRevealBusy] = useState(false), [revealNotice, setRevealNotice] = useState('')
+}
+
+export function SecretInput({
+  value, onChange, visible, onToggleVisibility, placeholder, autoComplete,
+  invalid = false, showLabel, hideLabel, className = ''
+}: SecretInputProps): ReactElement {
+  const [revealBusy, setRevealBusy] = useState(false)
+  const [revealNotice, setRevealNotice] = useState('')
   const toggle = async (): Promise<void> => {
     if (visible) { onToggleVisibility(); return }
     setRevealBusy(true); setRevealNotice('')
     try {
-      if (!await ensureStepUp()) throw new Error('请先完成身份验证，密钥保持隐藏。')
-      const native = window.dsGui as unknown as { recordSensitiveAction?: (action: 'credential-reveal') => Promise<{ recorded: boolean; code?: string }> }
-      if (!native.recordSensitiveAction) throw new Error('显示凭据的原生审计通道尚未装配，密钥保持隐藏。')
-      const receipt = await native.recordSensitiveAction('credential-reveal')
-      if (receipt.code?.startsWith('access_')) throw new Error('身份验证已失效，密钥保持隐藏。')
-      if (!receipt.recorded) setRevealNotice('此次显示操作未写入审计：' + (receipt.code || '审计通道不可用'))
+      const warning = await revealSecretWithAudit()
+      if (warning) setRevealNotice(warning)
       onToggleVisibility()
-    } catch (error) { setRevealNotice(error instanceof Error ? error.message : '显示凭据操作未完成。') }
-    finally { setRevealBusy(false) }
+    } catch (error) {
+      setRevealNotice(error instanceof Error ? error.message : '显示凭据操作未完成。')
+    } finally {
+      setRevealBusy(false)
+    }
   }
   return (
     <>
-    <AstryxInput
-      type={visible ? 'text' : 'password'}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder={placeholder}
-      autoComplete={autoComplete}
-      className={className}
-      invalid={invalid}
-      endAdornment={
-        <AstryxButton
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          aria-label={visible ? hideLabel : showLabel}
-          title={visible ? hideLabel : showLabel}
-          disabled={revealBusy}
-          onClick={() => void toggle()}
-        >
-          {visible ? (
-            <EyeOff className="h-4 w-4" strokeWidth={1.75} />
-          ) : (
-            <Eye className="h-4 w-4" strokeWidth={1.75} />
-          )}
-        </AstryxButton>
-      }
-    />
-    {revealNotice && <p role="alert" className="mt-1 text-[12px] leading-5 text-ds-muted">{revealNotice}</p>}
+      <AstryxInput
+        type={visible ? 'text' : 'password'}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        className={className}
+        invalid={invalid}
+        endAdornment={
+          <AstryxButton type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={visible ? hideLabel : showLabel} title={visible ? hideLabel : showLabel} disabled={revealBusy} onClick={() => void toggle()}>
+            {visible ? <EyeOff className="h-4 w-4" strokeWidth={1.75} /> : <Eye className="h-4 w-4" strokeWidth={1.75} />}
+          </AstryxButton>
+        }
+      />
+      {revealNotice && <p role="alert" className="mt-1 text-[12px] leading-5 text-ds-muted">{revealNotice}</p>}
     </>
   )
 }
@@ -109,7 +101,11 @@ export function InlineNoticeView({
         : 'border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_50%,transparent)] text-ds-muted'
 
   return (
-    <div className={`rounded-xl border px-3 py-2 text-[12.5px] leading-5 ${className}`}>
+    <div
+      role={notice.tone === 'error' ? 'alert' : 'status'}
+      aria-live={notice.tone === 'error' ? 'assertive' : 'polite'}
+      className={`rounded-xl border px-3 py-2 text-[12.5px] leading-5 ${className}`}
+    >
       {notice.message}
     </div>
   )

@@ -173,6 +173,7 @@ export function WriteWorkspaceToolbar({
               type="button"
               onClick={onPickWorkspace}
               className={toolbarIconButtonClass()}
+              aria-label={t('changeWorkspace')}
               title={t('changeWorkspace')}
             >
               <FolderOpen className="h-4 w-4" strokeWidth={1.85} />

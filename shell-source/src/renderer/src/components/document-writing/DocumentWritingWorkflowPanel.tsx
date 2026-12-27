@@ -54,6 +54,7 @@ function GuidanceComposer(): ReactElement {
         type="submit"
         disabled={!text.trim()}
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-accent text-white transition hover:brightness-110 disabled:opacity-40"
+        aria-label="发送引导给 Agent"
         title="发送引导给 Agent"
       >
         <Send className="h-3.5 w-3.5" strokeWidth={2} />
@@ -90,7 +91,7 @@ export function DocumentWritingWorkflowPanel(): ReactElement | null {
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold text-ds-ink">AI 文书工作流</div>
-          <div className="mt-0.5 truncate text-[11px] text-ds-faint">
+          <div role="status" aria-live="polite" className="mt-0.5 truncate text-[11px] text-ds-faint">
             {workflow.status === 'running'
               ? activeStage?.detail || '正在准备文书'
               : workflow.status === 'error'
@@ -101,10 +102,10 @@ export function DocumentWritingWorkflowPanel(): ReactElement | null {
           </div>
         </div>
         <div data-control-hover-root className="flex items-center gap-1">
-          <button type="button" onClick={() => setWorkflowVisibility('minimized')} className="rounded-[7px] p-1.5 text-ds-faint hover:bg-ds-hover hover:text-ds-ink" title="最小化流程">
+          <button type="button" onClick={() => setWorkflowVisibility('minimized')} className="rounded-[7px] p-1.5 text-ds-faint hover:bg-ds-hover hover:text-ds-ink" aria-label="最小化流程" title="最小化流程">
             <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
-          <button type="button" onClick={() => setWorkflowVisibility('hidden')} className="rounded-[7px] p-1.5 text-ds-faint hover:bg-ds-hover hover:text-ds-ink" title="关闭流程">
+          <button type="button" onClick={() => setWorkflowVisibility('hidden')} className="rounded-[7px] p-1.5 text-ds-faint hover:bg-ds-hover hover:text-ds-ink" aria-label="关闭流程" title="关闭流程">
             <X className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
         </div>

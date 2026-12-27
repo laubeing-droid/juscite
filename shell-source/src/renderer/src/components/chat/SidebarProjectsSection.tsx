@@ -1,25 +1,7 @@
 import type { FormEvent, MouseEvent as ReactMouseEvent, ReactElement } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Folder,
-  FolderPlus,
-  FolderOpen,
-  GitFork,
-  Loader2,
-  PencilLine,
-  Plus,
-  RotateCcw,
-  Search,
-  Trash2
-} from 'lucide-react'
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Plus, Search, Trash2 } from 'lucide-react'
 import type { NormalizedThread } from '../../agent/types'
-import { ThreadMarks } from './ThreadMarks'
-import { useChatStore } from '../../store/chat-store'
-import { formatRelativeTime } from '../../lib/format-relative-time'
 import { workspaceLabelFromPath } from '../../lib/workspace-label'
 import {
   isClawWorkspacePath,
@@ -28,11 +10,20 @@ import {
   normalizeWorkspaceRoot,
   workspaceRootIdentityKey
 } from '../../lib/workspace-path'
+import { SidebarIconButton, SidebarSearchField, SidebarTreeRow } from '../sidebar/SidebarPrimitives'
 import {
-  SidebarIconButton,
-  SidebarSearchField,
-  SidebarTreeRow
-} from '../sidebar/SidebarPrimitives'
+  SidebarEmpty,
+  ThreadContextMenu,
+  ThreadRenameDialog,
+  ThreadRow,
+  workspaceContextLabel,
+  type RenameThreadDialogState,
+  type ThreadContextMenuState,
+  type TranslateFn
+} from './SidebarProjectsParts'
+
+export { ThreadRenameDialog, type RenameThreadDialogState }
+export type SidebarWorkspaceGroup = [workspacePath: string, threads: NormalizedThread[]]
 
 type SidebarProjectsSectionProps = {
   threads: NormalizedThread[]
@@ -57,22 +48,11 @@ type SidebarProjectsSectionProps = {
   onRestoreThread: (threadId: string) => Promise<void>
   onSearchQueryChange: (query: string) => void
   onShowArchivedChange: (show: boolean) => void
-  t: (k: string, opts?: Record<string, unknown>) => string
+  t: TranslateFn
 }
 
-export type SidebarWorkspaceGroup = [workspacePath: string, threads: NormalizedThread[]]
-
-type ThreadContextMenuState = {
-  thread: NormalizedThread
-  x: number
-  y: number
-}
-
-export type RenameThreadDialogState = {
-  thread: NormalizedThread
-  value: string
-  submitting: boolean
-}
+const isHiddenWorkspace = (path: string): boolean =>
+  isInternalTemporaryWorkspace(path) || isInternalDeepSeekGuiWorkspace(path) || isClawWorkspacePath(path)
 
 export function buildSidebarWorkspaceGroups(options: {
   threads: NormalizedThread[]
@@ -81,850 +61,181 @@ export function buildSidebarWorkspaceGroups(options: {
   workspaceRoot: string
   workspaceRoots: string[]
 }): SidebarWorkspaceGroup[] {
-  const map = new Map<string, { workspacePath: string, threads: NormalizedThread[] }>()
+  const map = new Map<string, { workspacePath: string; threads: NormalizedThread[] }>()
   const selectedWorkspace = normalizeWorkspaceRoot(options.workspaceRoot)
-  const selectedWorkspaceKey = workspaceRootIdentityKey(selectedWorkspace)
+  const selectedKey = workspaceRootIdentityKey(selectedWorkspace)
   const query = options.searchQuery.trim().toLowerCase()
 
-  const upsertWorkspace = (workspacePath: string, threads: NormalizedThread[] = []): void => {
+  const upsert = (workspacePath: string, threads: NormalizedThread[] = []): void => {
     const normalized = normalizeWorkspaceRoot(workspacePath)
     const key = workspaceRootIdentityKey(normalized)
     if (!key) return
     const existing = map.get(key)
     if (existing) {
       existing.threads.push(...threads)
-      if (key === selectedWorkspaceKey && normalized === selectedWorkspace) {
-        existing.workspacePath = normalized
-      }
+      if (key === selectedKey && normalized === selectedWorkspace) existing.workspacePath = normalized
       return
     }
     map.set(key, { workspacePath: normalized, threads: [...threads] })
   }
 
   for (const th of options.threads) {
-    if (isInternalTemporaryWorkspace(th.workspace)) continue
-    if (isInternalDeepSeekGuiWorkspace(th.workspace)) continue
-    if (isClawWorkspacePath(th.workspace)) continue
-    if ((th.archived === true) !== options.showArchived) continue
+    if (isHiddenWorkspace(th.workspace) || (th.archived === true) !== options.showArchived) continue
     const key = normalizeWorkspaceRoot(th.workspace)
     if (!key) continue
-    if (query) {
-      const haystack = [th.title, th.preview, key, workspaceLabelFromPath(key)]
-        .filter(Boolean)
-        .join('\n')
-        .toLowerCase()
-      if (!haystack.includes(query)) continue
-    }
-    upsertWorkspace(key, [th])
+    if (query && ![th.title, th.preview, key, workspaceLabelFromPath(key)].filter(Boolean).join('\n').toLowerCase().includes(query)) continue
+    upsert(key, [th])
   }
-
-  if (selectedWorkspace && !map.has(selectedWorkspaceKey)) {
-    upsertWorkspace(selectedWorkspace)
-  }
+  if (selectedWorkspace && !map.has(selectedKey)) upsert(selectedWorkspace)
   if (!query && !options.showArchived) {
-    for (const workspacePath of options.workspaceRoots) {
-      const key = normalizeWorkspaceRoot(workspacePath)
-      if (!key || map.has(workspaceRootIdentityKey(key))) continue
-      if (isInternalTemporaryWorkspace(key)) continue
-      if (isInternalDeepSeekGuiWorkspace(key)) continue
-      if (isClawWorkspacePath(key)) continue
-      upsertWorkspace(key)
+    for (const wp of options.workspaceRoots) {
+      const key = normalizeWorkspaceRoot(wp)
+      if (key && !map.has(workspaceRootIdentityKey(key)) && !isHiddenWorkspace(key)) upsert(key)
     }
   }
-
   return Array.from(map.values()).map(({ workspacePath, threads }): SidebarWorkspaceGroup => [workspacePath, threads]).sort(([a], [b]) => {
-    const aKey = workspaceRootIdentityKey(a)
-    const bKey = workspaceRootIdentityKey(b)
-    if (aKey === selectedWorkspaceKey && bKey !== selectedWorkspaceKey) return -1
-    if (bKey === selectedWorkspaceKey && aKey !== selectedWorkspaceKey) return 1
+    const aKey = workspaceRootIdentityKey(a), bKey = workspaceRootIdentityKey(b)
+    if (aKey === selectedKey && bKey !== selectedKey) return -1
+    if (bKey === selectedKey && aKey !== selectedKey) return 1
     return a.localeCompare(b)
   })
 }
 
-export function SidebarProjectsSection({
-  threads,
-  activeView,
-  activeThreadId,
-  runtimeReady,
-  searchQuery,
-  showArchived,
-  workspaceRoot,
-  workspaceRoots,
-  busy,
-  watchTurnCompletion,
-  unreadThreadIds,
-  locale,
-  onPickWorkspace,
-  onRemoveWorkspace,
-  onCreateThreadInWorkspace,
-  onSelectThread,
-  onRenameThread,
-  onArchiveThread,
-  onDeleteThread,
-  onRestoreThread,
-  onSearchQueryChange,
-  onShowArchivedChange,
-  t
-}: SidebarProjectsSectionProps): ReactElement {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, boolean>>({})
+type SidebarWorkspaceGroupItemProps = {
+  workspacePath: string; list: NormalizedThread[]; isCollapsed: boolean; workspaceExpanded: boolean
+  activeView: 'chat' | 'write' | 'claw'; activeThreadId: string | null; busy: boolean
+  watchTurnCompletion: Record<string, boolean>; unreadThreadIds: Record<string, boolean>
+  deletingThreadIds: Record<string, boolean>; locale: string; searchQuery: string; showArchived: boolean; t: TranslateFn
+  onToggleCollapse: () => void; onToggleExpand: () => void; onCreateThread: () => void; onRemoveWorkspace: () => void
+  onSelectThread: (id: string) => void; onOpenContextMenu: (e: ReactMouseEvent<HTMLDivElement>, th: NormalizedThread) => void
+  onRename: (th: NormalizedThread) => void; onArchive: (th: NormalizedThread) => void
+  onDelete: (th: NormalizedThread) => void; onRestore: (th: NormalizedThread) => void
+}
+
+function SidebarWorkspaceGroupItem(p: SidebarWorkspaceGroupItemProps): ReactElement {
+  const folderName = workspaceLabelFromPath(p.workspacePath)
+  const workspaceContext = workspaceContextLabel(p.workspacePath, folderName)
+  const sortedThreads = [...p.list].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  const visibleThreads = p.workspaceExpanded ? sortedThreads : sortedThreads.slice(0, 5)
+  return (
+    <div className="mb-2">
+      <SidebarTreeRow title={p.workspacePath} onClick={p.onToggleCollapse} className="min-h-[36px]" buttonClassName="items-center gap-2 px-2.5 py-2" actionsVisibility="hidden" actionsLayout="overlay" actions={
+        <>
+          <SidebarIconButton onClick={p.onCreateThread} title={p.t('sidebarWorkspaceNewThread')} ariaLabel={p.t('sidebarWorkspaceNewThread')} className="h-6 w-6" stopPropagation><Plus className="h-3.5 w-3.5" strokeWidth={1.9} /></SidebarIconButton>
+          <SidebarIconButton onClick={p.onRemoveWorkspace} title={p.t('sidebarWorkspaceRemove')} ariaLabel={p.t('sidebarWorkspaceRemove')} tone="danger" className="h-6 w-6" stopPropagation><Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} /></SidebarIconButton>
+        </>
+      }>
+        {p.isCollapsed ? <Folder className="h-4 w-4 shrink-0 text-ds-muted" strokeWidth={1.75} /> : <FolderOpen className="h-4 w-4 shrink-0 text-ds-muted" strokeWidth={1.75} />}
+        <span className="min-w-0 flex-1 truncate">{folderName}</span>
+        {workspaceContext ? <span className="min-w-0 max-w-[42%] shrink truncate text-[12.5px] text-ds-faint transition group-hover:opacity-0 group-focus-within:opacity-0">{workspaceContext}</span> : null}
+      </SidebarTreeRow>
+      {!p.isCollapsed ? (
+        <div className="mt-1 space-y-[3px] pl-4">
+          {sortedThreads.length === 0 ? (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+              <div className="text-[12.5px] leading-5 text-ds-faint">{p.searchQuery.trim() ? p.t('sidebarSearchEmpty') : p.showArchived ? p.t('sidebarArchiveEmpty') : p.t('sidebarWorkspaceEmpty')}</div>
+              {!p.showArchived && !p.searchQuery.trim() ? <button type="button" onClick={p.onCreateThread} className="shrink-0 rounded-md px-2 py-1 text-[12px] font-medium text-ds-faint transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink">{p.t('sidebarWorkspaceNewThread')}</button> : null}
+            </div>
+          ) : visibleThreads.map((thread) => (
+            <ThreadRow key={thread.id} thread={thread} active={(p.activeView === 'chat' || p.activeView === 'write') && p.activeThreadId === thread.id} deleting={p.deletingThreadIds[thread.id] === true} locale={p.locale} showRunning={thread.status?.trim().toLowerCase() === 'running' || (p.activeThreadId === thread.id && p.busy) || p.watchTurnCompletion[thread.id] === true} showUnread={thread.attention?.unread ?? (p.unreadThreadIds[thread.id] === true && p.activeThreadId !== thread.id)} onSelect={() => p.onSelectThread(thread.id)} onContextMenu={(e) => p.onOpenContextMenu(e, thread)} onRename={() => p.onRename(thread)} onArchive={() => p.onArchive(thread)} onDelete={() => p.onDelete(thread)} onRestore={() => p.onRestore(thread)} />
+          ))}
+          {sortedThreads.length > 5 ? <button type="button" onClick={p.onToggleExpand} className="ml-1 mt-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-ds-faint transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink">{p.workspaceExpanded ? p.t('sidebarWorkspaceShowLess') : p.t('sidebarWorkspaceShowMore', { count: sortedThreads.length - 5 })}</button> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function useThreadMutations(
+  onRenameThread: (id: string, title: string) => Promise<void>,
+  onArchiveThread: (id: string) => Promise<void>,
+  onDeleteThread: (id: string) => Promise<void>,
+  onRestoreThread: (id: string) => Promise<void>,
+  t: TranslateFn
+) {
   const [deletingThreadIds, setDeletingThreadIds] = useState<Record<string, boolean>>({})
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [threadContextMenu, setThreadContextMenu] = useState<ThreadContextMenuState | null>(null)
   const [renameThreadDialog, setRenameThreadDialog] = useState<RenameThreadDialogState | null>(null)
+  const setThreadBusy = (id: string, active: boolean): void =>
+    setDeletingThreadIds((prev) => { if (active) return { ...prev, [id]: true }; const next = { ...prev }; delete next[id]; return next })
 
-  const groups = useMemo(() => {
-    return buildSidebarWorkspaceGroups({
-      threads,
-      searchQuery,
-      showArchived,
-      workspaceRoot,
-      workspaceRoots
-    })
-  }, [searchQuery, showArchived, threads, workspaceRoot, workspaceRoots])
-
-  const searchVisible = searchOpen || searchQuery.trim().length > 0
-  const allGroupsCollapsed = groups.length > 0 && groups.every(([workspacePath]) => collapsed[workspacePath] === true)
-
-  useEffect(() => {
-    if (!threadContextMenu) return
-    const close = (): void => setThreadContextMenu(null)
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') close()
-    }
-    window.addEventListener('pointerdown', close)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', close)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [threadContextMenu])
-
-  const toggleAllGroups = (): void => {
-    if (groups.length === 0) return
-    if (allGroupsCollapsed) {
-      setCollapsed({})
-      return
-    }
-    setCollapsed(Object.fromEntries(groups.map(([workspacePath]) => [workspacePath, true])))
+  const runWithLock = async (thread: NormalizedThread, confirmKey: string | null, fn: (id: string) => Promise<void>): Promise<void> => {
+    const id = thread.id.trim()
+    if (!id || deletingThreadIds[id]) return
+    if (confirmKey && !window.confirm(t(confirmKey, { title: thread.title }))) return
+    setThreadBusy(id, true)
+    try { await fn(id) } finally { setThreadBusy(id, false) }
   }
-
-  const handleDeleteThread = async (thread: NormalizedThread): Promise<void> => {
-    const threadId = thread.id.trim()
-    if (!threadId || deletingThreadIds[threadId]) return
-    const confirmMessage = t('sidebarThreadDeleteConfirm', { title: thread.title })
-    if (!window.confirm(confirmMessage)) return
-    setDeletingThreadIds((prev) => ({ ...prev, [threadId]: true }))
-    try {
-      await onDeleteThread(threadId)
-    } finally {
-      setDeletingThreadIds((prev) => {
-        const next = { ...prev }
-        delete next[threadId]
-        return next
-      })
-    }
-  }
-
-  const handleArchiveThread = async (thread: NormalizedThread): Promise<void> => {
-    const threadId = thread.id.trim()
-    if (!threadId || deletingThreadIds[threadId]) return
-    const confirmMessage = t('sidebarThreadArchiveConfirm', { title: thread.title })
-    if (!window.confirm(confirmMessage)) return
-    setDeletingThreadIds((prev) => ({ ...prev, [threadId]: true }))
-    try {
-      await onArchiveThread(threadId)
-    } finally {
-      setDeletingThreadIds((prev) => {
-        const next = { ...prev }
-        delete next[threadId]
-        return next
-      })
-    }
-  }
-
-  const handleRestoreThread = async (thread: NormalizedThread): Promise<void> => {
-    const threadId = thread.id.trim()
-    if (!threadId || deletingThreadIds[threadId]) return
-    setDeletingThreadIds((prev) => ({ ...prev, [threadId]: true }))
-    try {
-      await onRestoreThread(threadId)
-    } finally {
-      setDeletingThreadIds((prev) => {
-        const next = { ...prev }
-        delete next[threadId]
-        return next
-      })
-    }
-  }
-
   const openRenameThreadDialog = (thread: NormalizedThread): void => {
-    const threadId = thread.id.trim()
-    if (!threadId || deletingThreadIds[threadId]) return
-    setRenameThreadDialog({
-      thread,
-      value: thread.title,
-      submitting: false
-    })
+    const id = thread.id.trim()
+    if (id && !deletingThreadIds[id]) setRenameThreadDialog({ thread, value: thread.title, submitting: false })
   }
-
-  const closeRenameThreadDialog = (): void => {
-    setRenameThreadDialog((current) => current?.submitting ? current : null)
-  }
-
   const submitRenameThreadDialog = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     const dialog = renameThreadDialog
     if (!dialog || dialog.submitting) return
-    const threadId = dialog.thread.id.trim()
-    const nextTitle = dialog.value.trim()
-    if (!threadId || deletingThreadIds[threadId]) return
-    if (!nextTitle) return
-    if (nextTitle === dialog.thread.title) {
-      setRenameThreadDialog(null)
-      return
-    }
-    setDeletingThreadIds((prev) => ({ ...prev, [threadId]: true }))
-    setRenameThreadDialog((current) =>
-      current?.thread.id === threadId ? { ...current, value: nextTitle, submitting: true } : current
-    )
-    try {
-      await onRenameThread(threadId, nextTitle)
-      setRenameThreadDialog(null)
-    } catch {
-      setRenameThreadDialog((current) =>
-        current?.thread.id === threadId ? { ...current, submitting: false } : current
-      )
-    } finally {
-      setDeletingThreadIds((prev) => {
-        const next = { ...prev }
-        delete next[threadId]
-        return next
-      })
-    }
+    const id = dialog.thread.id.trim(), nextTitle = dialog.value.trim()
+    if (!id || deletingThreadIds[id] || !nextTitle) return
+    if (nextTitle === dialog.thread.title) { setRenameThreadDialog(null); return }
+    setThreadBusy(id, true)
+    setRenameThreadDialog((c) => (c?.thread.id === id ? { ...c, value: nextTitle, submitting: true } : c))
+    try { await onRenameThread(id, nextTitle); setRenameThreadDialog(null) }
+    catch { setRenameThreadDialog((c) => (c?.thread.id === id ? { ...c, submitting: false } : c)) }
+    finally { setThreadBusy(id, false) }
   }
-
-  const openThreadContextMenu = (
-    event: ReactMouseEvent<HTMLDivElement>,
-    thread: NormalizedThread
-  ): void => {
-    event.preventDefault()
-    event.stopPropagation()
-    setThreadContextMenu({
-      thread,
-      x: Math.min(event.clientX, window.innerWidth - 180),
-      y: Math.min(event.clientY, window.innerHeight - 150)
-    })
+  return {
+    deletingThreadIds, renameThreadDialog, setRenameThreadDialog, openRenameThreadDialog, submitRenameThreadDialog,
+    closeRenameThreadDialog: () => setRenameThreadDialog((c) => (c?.submitting ? c : null)),
+    handleDeleteThread: (th: NormalizedThread) => void runWithLock(th, 'sidebarThreadDeleteConfirm', onDeleteThread),
+    handleArchiveThread: (th: NormalizedThread) => void runWithLock(th, 'sidebarThreadArchiveConfirm', onArchiveThread),
+    handleRestoreThread: (th: NormalizedThread) => void runWithLock(th, null, onRestoreThread)
   }
+}
 
-  const handleRemoveWorkspace = async (workspacePath: string): Promise<void> => {
-    const confirmMessage = t('sidebarWorkspaceRemoveConfirm', { path: workspacePath })
-    if (!window.confirm(confirmMessage)) return
-    await onRemoveWorkspace(workspacePath)
+export function SidebarProjectsSection(props: SidebarProjectsSectionProps): ReactElement {
+  const { threads, activeView, activeThreadId, runtimeReady, searchQuery, showArchived, workspaceRoot, workspaceRoots, busy, watchTurnCompletion, unreadThreadIds, locale, onPickWorkspace, onRemoveWorkspace, onCreateThreadInWorkspace, onSelectThread, onRenameThread, onArchiveThread, onDeleteThread, onRestoreThread, onSearchQueryChange, onShowArchivedChange, t } = props
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, boolean>>({})
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [threadContextMenu, setThreadContextMenu] = useState<ThreadContextMenuState | null>(null)
+  const mut = useThreadMutations(onRenameThread, onArchiveThread, onDeleteThread, onRestoreThread, t)
+  const groups = useMemo(() => buildSidebarWorkspaceGroups({ threads, searchQuery, showArchived, workspaceRoot, workspaceRoots }), [searchQuery, showArchived, threads, workspaceRoot, workspaceRoots])
+  const searchVisible = searchOpen || searchQuery.trim().length > 0
+  const allGroupsCollapsed = groups.length > 0 && groups.every(([wp]) => collapsed[wp] === true)
+
+  useEffect(() => {
+    if (!threadContextMenu) return
+    const close = (): void => setThreadContextMenu(null)
+    const onKeyDown = (e: KeyboardEvent): void => { if (e.key === 'Escape') close() }
+    window.addEventListener('pointerdown', close); window.addEventListener('scroll', close, true); window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('scroll', close, true); window.removeEventListener('keydown', onKeyDown) }
+  }, [threadContextMenu])
+
+  const openContextMenu = (e: ReactMouseEvent<HTMLDivElement>, thread: NormalizedThread): void => {
+    e.preventDefault(); e.stopPropagation()
+    setThreadContextMenu({ thread, x: Math.min(e.clientX, window.innerWidth - 180), y: Math.min(e.clientY, window.innerHeight - 150) })
   }
 
   return (
     <div className="ds-no-drag flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-[38px] items-center justify-between px-2 pb-1.5 pt-3">
-        <button
-          type="button"
-          onClick={toggleAllGroups}
-          className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-semibold text-ds-muted transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink"
-          title={t('sidebarProjects')}
-          aria-label={t('sidebarProjects')}
-        >
-          <span className="truncate">{t('sidebarProjects')}</span>
-          {allGroupsCollapsed ? (
-            <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2} />
-          ) : (
-            <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2} />
-          )}
+        <button type="button" onClick={() => setCollapsed(allGroupsCollapsed ? {} : Object.fromEntries(groups.map(([wp]) => [wp, true])))} className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] font-semibold text-ds-muted transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink" title={t('sidebarProjects')} aria-label={t('sidebarProjects')} aria-expanded={!allGroupsCollapsed}>
+          <span className="truncate">{t('sidebarProjects')}</span>{allGroupsCollapsed ? <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2} /> : <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2} />}
         </button>
         <div className="flex shrink-0 items-center gap-1">
-          <SidebarIconButton
-            onClick={() => setSearchOpen((open) => !open)}
-            active={searchVisible}
-            className="h-7 w-7"
-            title={t('sidebarSearchThreads')}
-            ariaLabel={t('sidebarSearchThreads')}
-          >
-            <Search className="h-3.5 w-3.5" strokeWidth={1.85} />
-          </SidebarIconButton>
-          <SidebarIconButton
-            onClick={() => onShowArchivedChange(!showArchived)}
-            active={showArchived}
-            className="h-7 w-7"
-            title={showArchived ? t('sidebarShowActiveThreads') : t('sidebarShowArchivedThreads')}
-            ariaLabel={showArchived ? t('sidebarShowActiveThreads') : t('sidebarShowArchivedThreads')}
-          >
-            <Archive className="h-3.5 w-3.5" strokeWidth={1.85} />
-          </SidebarIconButton>
-          <SidebarIconButton
-            onClick={onPickWorkspace}
-            className="h-7 w-7"
-            title={workspaceRoot ? t('changeWorkspace') : t('selectWorkspace')}
-            ariaLabel={workspaceRoot ? t('changeWorkspace') : t('selectWorkspace')}
-          >
-            <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </SidebarIconButton>
+          <SidebarIconButton onClick={() => setSearchOpen((o) => !o)} active={searchVisible} className="h-7 w-7" title={t('sidebarSearchThreads')} ariaLabel={t('sidebarSearchThreads')}><Search className="h-3.5 w-3.5" strokeWidth={1.85} /></SidebarIconButton>
+          <SidebarIconButton onClick={() => onShowArchivedChange(!showArchived)} active={showArchived} className="h-7 w-7" title={showArchived ? t('sidebarShowActiveThreads') : t('sidebarShowArchivedThreads')} ariaLabel={showArchived ? t('sidebarShowActiveThreads') : t('sidebarShowArchivedThreads')}><Archive className="h-3.5 w-3.5" strokeWidth={1.85} /></SidebarIconButton>
+          <SidebarIconButton onClick={onPickWorkspace} className="h-7 w-7" title={workspaceRoot ? t('changeWorkspace') : t('selectWorkspace')} ariaLabel={workspaceRoot ? t('changeWorkspace') : t('selectWorkspace')}><FolderPlus className="h-3.5 w-3.5" strokeWidth={1.75} /></SidebarIconButton>
         </div>
       </div>
-
-      {searchVisible ? (
-        <div className="mb-2 flex items-center gap-1 px-2">
-          <SidebarSearchField
-            value={searchQuery}
-            onChange={onSearchQueryChange}
-            placeholder={t('sidebarSearchThreads')}
-            clearLabel={t('clear')}
-          />
-        </div>
-      ) : null}
-
+      {searchVisible ? <div className="mb-2 flex items-center gap-1 px-2"><SidebarSearchField value={searchQuery} onChange={onSearchQueryChange} placeholder={t('sidebarSearchThreads')} clearLabel={t('clear')} /></div> : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2 pt-0.5">
-        {groups.length === 0 ? (
-          <SidebarEmpty
-            runtimeReady={runtimeReady}
-            hasWorkspace={!!workspaceRoot}
-            onPickWorkspace={onPickWorkspace}
-            t={t}
-          />
-        ) : null}
-
-        {groups.map(([workspacePath, list]) => {
-          const folderName = workspaceLabelFromPath(workspacePath)
-          const workspaceContext = workspaceContextLabel(workspacePath, folderName)
-          const isCollapsed = collapsed[workspacePath] === true
-          const sortedThreads = [...list].sort(
-            (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
-          )
-          const workspaceExpanded = expandedWorkspaces[workspacePath] === true
-          const hasOverflow = sortedThreads.length > 5
-          const visibleThreads = workspaceExpanded
-            ? sortedThreads
-            : sortedThreads.slice(0, 5)
-          return (
-            <div key={workspacePath} className="mb-2">
-              <SidebarTreeRow
-                title={workspacePath}
-                onClick={() =>
-                  setCollapsed((current) => ({ ...current, [workspacePath]: !current[workspacePath] }))
-                }
-                className="min-h-[36px]"
-                buttonClassName="items-center gap-2 px-2.5 py-2"
-                actionsVisibility="hidden"
-                actionsLayout="overlay"
-                actions={
-                  <>
-                    <SidebarIconButton
-                      onClick={() => onCreateThreadInWorkspace(workspacePath)}
-                      title={t('sidebarWorkspaceNewThread')}
-                      ariaLabel={t('sidebarWorkspaceNewThread')}
-                      className="h-6 w-6"
-                      stopPropagation
-                    >
-                      <Plus className="h-3.5 w-3.5" strokeWidth={1.9} />
-                    </SidebarIconButton>
-                    <SidebarIconButton
-                      onClick={() => void handleRemoveWorkspace(workspacePath)}
-                      title={t('sidebarWorkspaceRemove')}
-                      ariaLabel={t('sidebarWorkspaceRemove')}
-                      tone="danger"
-                      className="h-6 w-6"
-                      stopPropagation
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} />
-                    </SidebarIconButton>
-                  </>
-                }
-              >
-                {isCollapsed ? (
-                  <Folder className="h-4 w-4 shrink-0 text-ds-muted" strokeWidth={1.75} />
-                ) : (
-                  <FolderOpen className="h-4 w-4 shrink-0 text-ds-muted" strokeWidth={1.75} />
-                )}
-                <span className="min-w-0 flex-1 truncate">{folderName}</span>
-                {workspaceContext ? (
-                  <span className="min-w-0 max-w-[42%] shrink truncate text-[12.5px] text-ds-faint transition group-hover:opacity-0 group-focus-within:opacity-0">
-                    {workspaceContext}
-                  </span>
-                ) : null}
-              </SidebarTreeRow>
-
-              {!isCollapsed ? (
-                <div className="mt-1 space-y-[3px] pl-4">
-                  {sortedThreads.length === 0 ? (
-                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                      <div className="text-[12.5px] leading-5 text-ds-faint">
-                        {searchQuery.trim()
-                          ? t('sidebarSearchEmpty')
-                          : showArchived
-                            ? t('sidebarArchiveEmpty')
-                            : t('sidebarWorkspaceEmpty')}
-                      </div>
-                      {!showArchived && !searchQuery.trim() ? (
-                        <button
-                          type="button"
-                          onClick={() => onCreateThreadInWorkspace(workspacePath)}
-                          className="shrink-0 rounded-md px-2 py-1 text-[12px] font-medium text-ds-faint transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink"
-                        >
-                          {t('sidebarWorkspaceNewThread')}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : (
-                    visibleThreads.map((thread) => (
-                      <ThreadRow
-                        key={thread.id}
-                        thread={thread}
-                        active={(activeView === 'chat' || activeView === 'write') && activeThreadId === thread.id}
-                        deleting={deletingThreadIds[thread.id] === true}
-                        locale={locale}
-                        showRunning={
-                          thread.status?.trim().toLowerCase() === 'running' ||
-                          (activeThreadId === thread.id && busy) ||
-                          watchTurnCompletion[thread.id] === true
-                        }
-                        showUnread={
-                          thread.attention?.unread ?? (unreadThreadIds[thread.id] === true && activeThreadId !== thread.id)
-                        }
-                        onSelect={() => onSelectThread(thread.id)}
-                        onContextMenu={(event) => openThreadContextMenu(event, thread)}
-                        onRename={() => openRenameThreadDialog(thread)}
-                        onArchive={() => void handleArchiveThread(thread)}
-                        onDelete={() => void handleDeleteThread(thread)}
-                        onRestore={() => void handleRestoreThread(thread)}
-                      />
-                    ))
-                  )}
-                  {hasOverflow ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedWorkspaces((current) => ({
-                          ...current,
-                          [workspacePath]: !workspaceExpanded
-                        }))
-                      }
-                      className="ml-1 mt-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-ds-faint transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink"
-                    >
-                      {workspaceExpanded
-                        ? t('sidebarWorkspaceShowLess')
-                        : t('sidebarWorkspaceShowMore', {
-                            count: sortedThreads.length - 5
-                          })}
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
+        {groups.length === 0 ? <SidebarEmpty runtimeReady={runtimeReady} hasWorkspace={!!workspaceRoot} onPickWorkspace={onPickWorkspace} t={t} /> : null}
+        {groups.map(([workspacePath, list]) => (
+          <SidebarWorkspaceGroupItem key={workspacePath} workspacePath={workspacePath} list={list} isCollapsed={collapsed[workspacePath] === true} workspaceExpanded={expandedWorkspaces[workspacePath] === true} activeView={activeView} activeThreadId={activeThreadId} busy={busy} watchTurnCompletion={watchTurnCompletion} unreadThreadIds={unreadThreadIds} deletingThreadIds={mut.deletingThreadIds} locale={locale} searchQuery={searchQuery} showArchived={showArchived} t={t} onToggleCollapse={() => setCollapsed((c) => ({ ...c, [workspacePath]: !c[workspacePath] }))} onToggleExpand={() => setExpandedWorkspaces((c) => ({ ...c, [workspacePath]: !c[workspacePath] }))} onCreateThread={() => onCreateThreadInWorkspace(workspacePath)} onRemoveWorkspace={() => { if (window.confirm(t('sidebarWorkspaceRemoveConfirm', { path: workspacePath }))) void onRemoveWorkspace(workspacePath) }} onSelectThread={onSelectThread} onOpenContextMenu={openContextMenu} onRename={mut.openRenameThreadDialog} onArchive={mut.handleArchiveThread} onDelete={mut.handleDeleteThread} onRestore={mut.handleRestoreThread} />
+        ))}
       </div>
-
-      {threadContextMenu ? (
-        <ThreadContextMenu
-          state={threadContextMenu}
-          busy={deletingThreadIds[threadContextMenu.thread.id] === true}
-          onClose={() => setThreadContextMenu(null)}
-          onRename={() => openRenameThreadDialog(threadContextMenu.thread)}
-          onArchive={() => void handleArchiveThread(threadContextMenu.thread)}
-          onDelete={() => void handleDeleteThread(threadContextMenu.thread)}
-          onRestore={() => void handleRestoreThread(threadContextMenu.thread)}
-          t={t}
-        />
-      ) : null}
-
-      {renameThreadDialog ? (
-        <ThreadRenameDialog
-          state={renameThreadDialog}
-          onClose={closeRenameThreadDialog}
-          onValueChange={(value) =>
-            setRenameThreadDialog((current) => current ? { ...current, value } : current)
-          }
-          onSubmit={(event) => void submitRenameThreadDialog(event)}
-          t={t}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-type ThreadRowProps = {
-  thread: NormalizedThread
-  active: boolean
-  deleting: boolean
-  locale: string
-  showRunning: boolean
-  showUnread: boolean
-  onSelect: () => void
-  onContextMenu: (event: ReactMouseEvent<HTMLDivElement>) => void
-  onRename: () => void
-  onArchive: () => void
-  onDelete: () => void
-  onRestore: () => void
-}
-
-function ThreadRow({
-  thread,
-  active,
-  deleting,
-  locale,
-  showRunning,
-  showUnread,
-  onSelect,
-  onContextMenu,
-  onRename,
-  onArchive,
-  onDelete,
-  onRestore
-}: ThreadRowProps): ReactElement {
-  const { t } = useTranslation('common')
-  const showUnreadDot = showUnread && !showRunning
-  const archived = thread.archived === true
-  const forkedFromTitle = thread.forkedFromTitle?.trim() ?? ''
-  const forked = Boolean(thread.forkedFromThreadId)
-  const forkLabel = forked
-    ? forkedFromTitle
-      ? t('sidebarThreadForkedFrom', { title: forkedFromTitle })
-      : t('sidebarThreadForked')
-    : ''
-  const updatedLabel = formatRelativeTime(thread.updatedAt, locale)
-  const ariaLabel = [
-    thread.title,
-    updatedLabel,
-    showRunning ? t('sidebarThreadRunning') : '',
-    showUnreadDot ? t('sidebarThreadUnread') : '',
-    forkLabel
-  ].filter(Boolean).join(' — ')
-
-  return (
-    <SidebarTreeRow
-      active={active}
-      actionsVisibility={deleting ? 'visible' : 'hidden'}
-      actionsLayout="overlay"
-      actions={
-        <>
-          {!deleting && <ThreadMarks key={thread.id} thread={thread} refresh={()=>useChatStore.getState().refreshThreads()} />}
-          <SidebarIconButton
-            onClick={archived ? onRestore : onArchive}
-            disabled={deleting}
-            tone="accent"
-            title={archived ? t('sidebarThreadRestore') : t('sidebarThreadArchive')}
-            ariaLabel={archived ? t('sidebarThreadRestore') : t('sidebarThreadArchive')}
-            stopPropagation
-          >
-            {deleting ? (
-              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
-            ) : archived ? (
-              <RotateCcw className="h-3 w-3" strokeWidth={1.9} />
-            ) : (
-              <Archive className="h-3 w-3" strokeWidth={1.9} />
-            )}
-          </SidebarIconButton>
-          <SidebarIconButton
-            onClick={onDelete}
-            disabled={deleting}
-            tone="danger"
-            title={t('sidebarThreadDelete')}
-            ariaLabel={t('sidebarThreadDelete')}
-            stopPropagation
-          >
-            <Trash2 className="h-3 w-3" strokeWidth={1.9} />
-          </SidebarIconButton>
-        </>
-      }
-      className="min-h-[34px]"
-      buttonClassName="items-center gap-2 px-2.5 py-1.5"
-      disabled={deleting}
-      ariaLabel={ariaLabel}
-      title={forkLabel ? `${thread.title}\n${forkLabel}` : thread.title}
-      onClick={onSelect}
-      onContextMenu={onContextMenu}
-    >
-      {forked ? (
-        <GitFork
-          className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-[color-mix(in_srgb,var(--ds-text-faint)_90%,transparent)]'}`}
-          strokeWidth={1.8}
-        />
-      ) : null}
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span
-          className={`min-w-0 flex-1 truncate text-[13.5px] leading-5 ${
-            showUnreadDot && !active ? 'font-semibold text-ds-ink' : 'text-ds-ink'
-          }`}
-        >
-          {thread.attention?.marked && <span style={{color:thread.attention.markColor}}>★ {thread.attention.markName} </span>}
-          {thread.title}
-        </span>
-        {forked ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_8%,transparent)] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-accent">
-            <GitFork className="h-2.5 w-2.5" strokeWidth={1.8} />
-            {t('sidebarThreadForkBadge')}
-          </span>
-        ) : null}
-        <span
-          className={`ml-auto flex shrink-0 items-center gap-1.5 transition ${
-            deleting ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'
-          }`}
-        >
-          <span className="shrink-0 text-right text-[12px] leading-4 text-ds-faint tabular-nums">
-            {updatedLabel}
-          </span>
-          <ThreadActivityDot
-            running={showRunning}
-            unread={showUnreadDot}
-            unreadLabel={t('sidebarThreadUnread')}
-          />
-        </span>
-      </span>
-    </SidebarTreeRow>
-  )
-}
-
-export function ThreadRenameDialog({
-  state,
-  onClose,
-  onValueChange,
-  onSubmit,
-  t
-}: {
-  state: RenameThreadDialogState
-  onClose: () => void
-  onValueChange: (value: string) => void
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void
-  t: (k: string, opts?: Record<string, unknown>) => string
-}): ReactElement {
-  const nextTitle = state.value.trim()
-  const unchanged = nextTitle === state.thread.title
-  const canSubmit = Boolean(nextTitle) && !unchanged && !state.submitting
-
-  useEffect(() => {
-    if (state.submitting) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, state.submitting])
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="thread-rename-dialog-title"
-      className="ds-no-drag fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/18 px-4 backdrop-blur-[2px] dark:bg-black/35"
-      onMouseDown={onClose}
-    >
-      <form
-        onSubmit={onSubmit}
-        onMouseDown={(event) => event.stopPropagation()}
-        className="w-full max-w-sm rounded-[24px] border border-ds-border bg-ds-card p-5 shadow-[0_24px_72px_rgba(15,23,42,0.22)]"
-      >
-        <h2
-          id="thread-rename-dialog-title"
-          className="text-[18px] font-semibold tracking-[-0.035em] text-ds-ink"
-        >
-          {t('sidebarThreadRename')}
-        </h2>
-        <p className="mt-2 text-[13px] leading-6 text-ds-muted">
-          {t('sidebarThreadRenamePrompt')}
-        </p>
-        <input
-          autoFocus
-          aria-label={t('sidebarThreadRenamePrompt')}
-          disabled={state.submitting}
-          value={state.value}
-          onChange={(event) => onValueChange(event.target.value)}
-          onFocus={(event) => event.currentTarget.select()}
-          className="mt-4 w-full rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_65%,transparent)] px-3 py-2 text-[14px] text-ds-ink outline-none transition focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)] focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ds-accent)_25%,transparent)] disabled:cursor-wait disabled:opacity-70"
-        />
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            disabled={state.submitting}
-            onClick={onClose}
-            className="rounded-xl border border-ds-border bg-ds-card px-3 py-2 text-[13px] font-medium text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink disabled:cursor-wait disabled:opacity-60"
-          >
-            {t('cancel')}
-          </button>
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="rounded-xl bg-accent px-3 py-2 text-[13px] font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {state.submitting ? t('loading') : t('confirm')}
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
-function ThreadContextMenu({
-  state,
-  busy,
-  onClose,
-  onRename,
-  onArchive,
-  onDelete,
-  onRestore,
-  t
-}: {
-  state: ThreadContextMenuState
-  busy: boolean
-  onClose: () => void
-  onRename: () => void
-  onArchive: () => void
-  onDelete: () => void
-  onRestore: () => void
-  t: (k: string, opts?: Record<string, unknown>) => string
-}): ReactElement {
-  const archived = state.thread.archived === true
-  const run = (action: () => void): void => {
-    onClose()
-    action()
-  }
-
-  return (
-    <div
-      role="menu"
-      aria-label={state.thread.title}
-      className="ds-thread-context-menu ds-no-drag fixed z-50 min-w-[168px] rounded-lg border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_98%,transparent)] p-1 text-[13px] text-ds-ink shadow-[0_16px_42px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:bg-ds-card"
-      style={{ left: state.x, top: state.y }}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      <ThreadContextMenuItem
-        icon={<PencilLine className="h-3.5 w-3.5" strokeWidth={1.9} />}
-        label={t('sidebarThreadRename')}
-        disabled={busy}
-        onClick={() => run(onRename)}
-      />
-      <ThreadContextMenuItem
-        icon={
-          archived
-            ? <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.9} />
-            : <Archive className="h-3.5 w-3.5" strokeWidth={1.9} />
-        }
-        label={archived ? t('sidebarThreadRestore') : t('sidebarThreadArchive')}
-        disabled={busy}
-        onClick={() => run(archived ? onRestore : onArchive)}
-      />
-      <div className="my-1 h-px bg-ds-border-muted" />
-      <ThreadContextMenuItem
-        icon={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} />}
-        label={t('sidebarThreadDelete')}
-        disabled={busy}
-        danger
-        onClick={() => run(onDelete)}
-      />
-    </div>
-  )
-}
-
-function ThreadContextMenuItem({
-  icon,
-  label,
-  disabled,
-  danger = false,
-  onClick
-}: {
-  icon: ReactElement
-  label: string
-  disabled: boolean
-  danger?: boolean
-  onClick: () => void
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      disabled={disabled}
-      onClick={onClick}
-      className={`flex min-h-[30px] w-full items-center gap-2 rounded-md px-2 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-        danger
-          ? 'text-red-600 hover:bg-red-500/10 dark:text-red-300'
-          : 'text-ds-ink hover:bg-[var(--ds-sidebar-row-hover)]'
-      }`}
-    >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center text-current opacity-80">
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </button>
-  )
-}
-
-function workspaceContextLabel(workspacePath: string, folderName: string): string {
-  const normalized = workspacePath.replace(/[/\\]+$/, '')
-  const parts = normalized.split(/[/\\]/).filter(Boolean)
-  if (parts.length < 2) return ''
-  const parent = parts[parts.length - 2] ?? ''
-  if (!parent || parent.toLowerCase() === folderName.toLowerCase()) return ''
-  return parent
-}
-
-function ThreadActivityDot({
-  running,
-  unread,
-  unreadLabel
-}: {
-  running: boolean
-  unread: boolean
-  unreadLabel: string
-}): ReactElement | null {
-  if (running) {
-    return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" strokeWidth={2} />
-  }
-
-  if (unread) {
-    return (
-      <span
-        className="block h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_0_1px_color-mix(in_srgb,var(--ds-accent)_20%,transparent)]"
-        title={unreadLabel}
-      />
-    )
-  }
-
-  return null
-}
-
-type SidebarEmptyProps = {
-  runtimeReady: boolean
-  hasWorkspace: boolean
-  onPickWorkspace: () => void
-  t: (k: string, opts?: Record<string, unknown>) => string
-}
-
-function SidebarEmpty({
-  runtimeReady,
-  hasWorkspace,
-  onPickWorkspace,
-  t
-}: SidebarEmptyProps): ReactElement {
-  if (!hasWorkspace && runtimeReady) {
-    return (
-      <button
-        type="button"
-        onClick={onPickWorkspace}
-        className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ds-muted transition hover:bg-[var(--ds-sidebar-row-hover)] hover:text-ds-ink"
-      >
-        <FolderPlus className="h-4 w-4 shrink-0 text-accent" strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">
-          {t('selectWorkspace')}
-        </span>
-      </button>
-    )
-  }
-
-  return (
-    <div className="mx-2 mt-2 rounded-lg px-2 py-2">
-      <p className="text-[15px] font-medium text-ds-muted">{t('sidebarEmptyTitle')}</p>
-      <p className="mt-1 text-[13px] leading-5 text-ds-faint">
-        {runtimeReady ? t('sidebarEmptySub') : t('sidebarEmptySubOffline')}
-      </p>
+      {threadContextMenu ? <ThreadContextMenu state={threadContextMenu} busy={mut.deletingThreadIds[threadContextMenu.thread.id] === true} onClose={() => setThreadContextMenu(null)} onRename={() => mut.openRenameThreadDialog(threadContextMenu.thread)} onArchive={() => mut.handleArchiveThread(threadContextMenu.thread)} onDelete={() => mut.handleDeleteThread(threadContextMenu.thread)} onRestore={() => mut.handleRestoreThread(threadContextMenu.thread)} t={t} /> : null}
+      {mut.renameThreadDialog ? <ThreadRenameDialog state={mut.renameThreadDialog} onClose={mut.closeRenameThreadDialog} onValueChange={(value) => mut.setRenameThreadDialog((c) => (c ? { ...c, value } : c))} onSubmit={(e) => void mut.submitRenameThreadDialog(e)} t={t} /> : null}
     </div>
   )
 }

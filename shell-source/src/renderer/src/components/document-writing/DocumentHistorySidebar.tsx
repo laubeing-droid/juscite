@@ -122,6 +122,8 @@ export function DocumentHistorySidebar({ onRestore, onRefreshSignal }: Props): R
             <button
               type="button"
               onClick={() => setSearchQuery('')}
+              aria-label="清除搜索"
+              title="清除搜索"
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] p-0.5 text-[var(--ds-faint)] hover:text-[var(--ds-ink)]"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -134,7 +136,7 @@ export function DocumentHistorySidebar({ onRestore, onRefreshSignal }: Props): R
 
       {/* Error */}
       {error && (
-        <div className="mx-4 mb-2 flex items-start gap-2 rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+        <div role="alert" className="mx-4 mb-2 flex items-start gap-2 rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -186,7 +188,9 @@ export function DocumentHistorySidebar({ onRestore, onRefreshSignal }: Props): R
                     type="button"
                     onClick={(e) => void handleDelete(s.id, e)}
                     disabled={deletingId === s.id}
-                    className="absolute right-1.5 top-2 rounded-[4px] p-0.5 text-[var(--ds-faint)] opacity-0 hover:text-red-500 group-hover:opacity-100"
+                    aria-label={t('delete', { defaultValue: '删除历史记录' })}
+                    title={t('delete', { defaultValue: '删除历史记录' })}
+                    className="absolute right-1.5 top-2 rounded-[4px] p-0.5 text-[var(--ds-faint)] opacity-0 hover:text-red-500 group-hover:opacity-100 focus:opacity-100"
                   >
                     {deletingId === s.id ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

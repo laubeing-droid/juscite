@@ -38,11 +38,12 @@ import {
   MermaidDiagram
 } from './MermaidDiagram'
 
+import { COPY_RESET_MS } from '../../lib/ui-constants'
+
 const LANGUAGE_REGEX = /language-([^\s]+)/
 const TRAILING_NEWLINES_REGEX = /\n+$/
 const PLAIN_TEXT_LANGUAGES = new Set(['', 'plain', 'plaintext', 'text', 'txt'])
 const COLLAPSE_HEIGHT = 200
-const COPY_RESET_MS = 2000
 
 type CodeProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement> & {
   'data-block'?: string | boolean

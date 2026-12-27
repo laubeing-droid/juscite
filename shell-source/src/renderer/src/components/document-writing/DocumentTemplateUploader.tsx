@@ -120,6 +120,8 @@ export function DocumentTemplateUploader({
             type="button"
             onClick={onClose}
             disabled={uploading}
+            aria-label="关闭"
+            title="关闭"
             className="rounded-[6px] p-1 text-[var(--ds-faint)] transition hover:bg-[color-mix(in_srgb,var(--ds-sidebar-field-focus)_56%,transparent)] hover:text-[var(--ds-ink)]"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
@@ -142,11 +144,20 @@ export function DocumentTemplateUploader({
           ) : (
             <Upload className={`h-8 w-8 ${dragging ? 'text-[var(--ds-accent)]' : 'text-[var(--ds-faint)]'}`} strokeWidth={1.5} />
           )}
-          <p className="text-[13px] text-[var(--ds-ink)]">
+          <p role="status" aria-live="polite" className="text-[13px] text-[var(--ds-ink)]">
             {uploading ? t('documentWritingUploading') : t('documentWritingUploadDragHint')}
           </p>
+          {!uploading && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click() }}
+              className="rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface-card)] px-3 py-1.5 text-[12px] font-medium text-[var(--ds-ink)] transition hover:bg-[var(--ds-surface-hover)]"
+            >
+              选择模板文件
+            </button>
+          )}
           {uploadingHint ? (
-            <p className="text-[12px] text-[var(--ds-accent)]">
+            <p role="status" className="text-[12px] text-[var(--ds-accent)]">
               {uploadingHint}
             </p>
           ) : (
@@ -158,7 +169,7 @@ export function DocumentTemplateUploader({
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+          <div role="alert" className="flex items-start gap-2 rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-600 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{error}</span>
           </div>

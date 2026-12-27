@@ -76,6 +76,8 @@ export function DocumentTemplateLibrary({
             <button
               type="button"
               onClick={() => onSearchQueryChange('')}
+              aria-label="清除搜索"
+              title="清除搜索"
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] p-0.5 text-[var(--ds-faint)] hover:text-[var(--ds-ink)]"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -88,6 +90,7 @@ export function DocumentTemplateLibrary({
             <button
               type="button"
               onClick={onUploadTemplate}
+              aria-label={t('documentWritingUploadTemplate')}
               title={t('documentWritingUploadTemplate')}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--ds-sidebar-row-ring)] bg-[var(--ds-sidebar-field-bg)] text-[var(--ds-muted)] transition hover:bg-[var(--ds-sidebar-field-focus)] hover:text-[var(--ds-ink)]"
             >
@@ -187,7 +190,8 @@ export function DocumentTemplateLibrary({
                         onDeleteUserTemplate(tmpl.id)
                       }}
                       disabled={deletingTemplateId === tmpl.id}
-                      className="absolute right-2 top-2 rounded-[7px] p-1 text-[var(--ds-faint)] opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 dark:hover:bg-red-900/20"
+                      className="absolute right-2 top-2 rounded-[7px] p-1 text-[var(--ds-faint)] opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 focus:opacity-100 dark:hover:bg-red-900/20"
+                      aria-label={t('documentWritingDeleteTemplate')}
                       title={t('documentWritingDeleteTemplate')}
                     >
                       {deletingTemplateId === tmpl.id ? (
