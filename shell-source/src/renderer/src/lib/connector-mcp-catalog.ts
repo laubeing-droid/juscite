@@ -60,12 +60,29 @@ export function buildAnysearchPresetConfig(token: string): { servers: Record<str
   }
 }
 
+export function buildCnLawHubPresetConfig(): { servers: Record<string, Record<string, unknown>> } {
+  return {
+    servers: {
+      'cn-law-hub': {
+        name: '中国官方法规库',
+        enabled: false,
+        transport: 'stdio',
+        command: 'node',
+        args: ['juscite-bundled:cn-law-hub'],
+        trustScope: 'user',
+        timeoutMs: 30000
+      }
+    }
+  }
+}
+
 export const CONNECTOR_SERVICE_LABELS: Record<string, string> = {
   'pkulaw-law-agg': '法律综合聚合服务',
   'yuandian-law': '元典 · 法规流式',
   'yuandian-case': '元典 · 案例流式',
   'yuandian-company': '元典 · 企业流式',
-  anysearch: 'AnySearch 检索'
+  anysearch: 'AnySearch 检索',
+  'cn-law-hub': '中国官方法规库（免密）'
 }
 
 export const CONNECTOR_EXTRA_PRESETS: readonly ConnectorMcpPreset[] = [
@@ -76,5 +93,13 @@ export const CONNECTOR_EXTRA_PRESETS: readonly ConnectorMcpPreset[] = [
     help: 'https://anysearch.com',
     needsToken: false,
     build: buildAnysearchPresetConfig
+  },
+  {
+    id: 'cn-law-hub',
+    name: '中国官方法规库',
+    description: '10 个官方法律数据源只读检索（无密钥本机 stdio，默认关闭，受隐私离线闸门管控）',
+    help: 'https://flk.npc.gov.cn',
+    needsToken: false,
+    build: buildCnLawHubPresetConfig
   }
 ]

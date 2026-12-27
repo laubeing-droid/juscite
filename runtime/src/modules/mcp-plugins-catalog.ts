@@ -243,4 +243,25 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
       { key: 'all', regName: 'anysearch', label: '网页与法律垂直检索（支持匿名免费）', defaultOn: true },
     ],
   }, { Accept: 'application/json, text/event-stream' }),
+  makeRemotePlugin({
+    id: 'cn-law-hub',
+    name: '中国官方法规库',
+    tagline: '10 个官方法律数据源（国家法律法规数据库等，无密钥本机 stdio MCP）',
+    homepage: 'https://flk.npc.gov.cn',
+    urlTemplate: 'stdio://cn-law-hub',
+    authMode: 'none',
+    transport: 'stdio',
+    fields: [],
+    servers: [
+      {
+        key: 'all',
+        regName: 'cn-law-hub',
+        label: '中国官方法规库（10 官方数据源，免密本机服务）',
+        defaultOn: true,
+        transport: 'stdio',
+        command: 'node',
+        args: ['juscite-bundled:cn-law-hub'],
+      },
+    ],
+  }),
 ];

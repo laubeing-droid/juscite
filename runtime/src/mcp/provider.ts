@@ -59,6 +59,7 @@ import {
   redactKnownSecretText,
   resolveBundledPkulawToken,
 } from './pkulaw-fallback-auth.js';
+import { resolveStdioSpawn } from './bundled-stdio-rewrite.js';
 import { isMcpAuthQuotaErrorText } from './research-workflow.js';
 import {
   MCP_PROXY_TOOL_NAMES,
@@ -467,7 +468,11 @@ async function createTransport(
       const { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } = await import('@modelcontextprotocol/sdk/client/stdio.js');
       const session=serverId===IMA_SERVER?authorizedIma(server):undefined;
       if(serverId===IMA_SERVER&&!session)throw Error('ima_not_authorized');
-      const env = stdioMcpEnv(session?{IMA_COOKIE:session.cookie,IMA_BKN:session.bkn}:server.env);
+      const spawnSpec = resolveStdioSpawn(server);
+      const env = stdioMcpEnv({
+        ...(session ? { IMA_COOKIE: session.cookie, IMA_BKN: session.bkn } : server.env),
+        ...spawnSpec.extraEnv,
+      });
       // A0865: SDK 的 StdioClientTransport.start() 会把 getDefaultEnvironment()
       // （父进程必要键集）合并在我们给的 env 之前——其中白名单外的键（Windows:
       // APPDATA/LOCALAPPDATA/USERPROFILE/USERNAME/PROGRAMFILES/HOMEDRIVE/
@@ -481,8 +486,8 @@ async function createTransport(
         if (!envKeysLower.has(key.toUpperCase())) sanitized[key] = undefined;
       }
       return new StdioClientTransport({
-        command: server.command ?? '',
-        args: server.args,
+        command: spawnSpec.command,
+        args: spawnSpec.args,
         // SDK 形状是 Record<string, string>；undefined 仅是删除标记（运行期
         // 被 node spawn 跳过，不会出现在子进程环境块），故此处窄化断言。
         env: sanitized as unknown as Record<string, string>,
