@@ -13,6 +13,7 @@
  * 注意：产物哈希基线重建与 E-3 业主裁定联动（FIX-14 红线），本脚本不改任何哈希档案。
  */
 import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { stageShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -97,11 +98,21 @@ console.log('[stage-plugins]', JSON.stringify(plugins));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
 mirror(p('runtime', 'dsh-shims'), join(pluginStage, 'node_modules'));
 
+// #191（P0）：壳主进程生产依赖入 asar 顶层 node_modules（tsc 直出 CJS 不打包依赖；
+// 顶层裸 require 缺失即 boot 模态崩）。含 .node 原生包并入 unpack glob（glob 是单个
+// brace 组，追加项必须在组内；node_modules/node-pty 字面项已在，去重）。
+const shellDeps = await stageShellDeps();
+const extraNatives = shellDeps.natives.filter((n) => !UNPACK_GLOB.includes(`node_modules/${n}`));
+const unpackGlob = extraNatives.length
+  ? UNPACK_GLOB.replace(/\}$/, `,${extraNatives.map((n) => `node_modules/${n}`).join(',')}}`)
+  : UNPACK_GLOB;
+console.log(`[stage-shell-deps] faces=${shellDeps.faces.join(',')} closure=${shellDeps.staged.join(',')} natives=${shellDeps.natives.join(',') || 'none'} removed=${shellDeps.removed.join(',') || 'none'}`);
+
 // 2. 重打 asar（独立 lite 暂存名：不动历史 new-app.asar——它可能被索引器锁住，
 //    且作为首轮重打产物有留档价值；清自身旧产物防 unpacked 残留混入）
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
-sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', unpackGlob]);
 verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 // 3. app-dir 原位刷新（asar 单文件 copy + unpacked 镜像）

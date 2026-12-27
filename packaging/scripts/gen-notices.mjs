@@ -199,6 +199,13 @@ md.push('');
 md.push('- Microsoft Corporation · MIT. The unmodified npm package `flint-chart-mcp` **1.2.0** and its 196-package dependency closure ship at `resources/mcp/flint-chart-mcp/` (entry `dist/cli.js --transport stdio --disable-file-reference`). See that directory\'s `LICENSE`, `LICENSE.txt` and `SOURCE.md`; each dependency retains its own upstream license files under `node_modules/`.');
 md.push('- `@resvg/resvg-js-win32-x64-msvc` **2.6.2** declares **MPL-2.0** and `@napi-rs/canvas-win32-x64-msvc` **1.2.1** declares **MIT**; native binaries are unchanged. Chart rendering is local/in-process and collected data is never uploaded; no runtime npm/npx download is used.');
 md.push('');
+md.push('## 13. Shell main-process production dependencies (asar top-level node_modules, #191)');
+md.push('');
+md.push('- Unmodified npm packages ship at the asar root `node_modules/` and resolve for the compiled shell main process (tsc-emitted CJS keeps bare requires external). Each package retains its own upstream `LICENSE` file.');
+md.push('- `zod` **4.6.7** · MIT (runtime schema validation in `out/shared/contracts`).');
+md.push('- `semver` **7.8.6** · ISC (version comparison in the shell updater).');
+md.push('- `node-pty` **1.1.0** · MIT, with transitive `node-addon-api` **7.1.1** · MIT (terminal PTY; N-API prebuild for win32-x64 ships unpacked at `app.asar.unpacked/node_modules/node-pty/`, debug `.pdb` symbols and non-win32-x64 prebuilds are excluded at packaging).');
+md.push('');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 // The same generated declaration is the settings reader's shipped source.
 const documentAssets = p('packaging', 'assets-src', 'document');

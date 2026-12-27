@@ -6,6 +6,7 @@
  * unpacked 全树镜像。非批次分发门禁脚本（NSIS/zip 重出走 electron-builder）。
  */
 import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { stageShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -98,9 +99,19 @@ for (const name of ['@earendil-works/pi-codemode', 'quickjs-wasi']) {
   mirror(p('runtime', 'node_modules', name), join(ASAR_SRC, 'juscite', 'node_modules', name));
 }
 
+// #191（P0）：壳主进程生产依赖入 asar 顶层 node_modules——main/preload 是 tsc 直出
+// CJS，裸 require(zod/semver/node-pty) 打包态落顶层解析；2026-12-04 换源重排清空
+// 顶层树后 boot 即抛 Cannot find module 'zod' 弹模态 Error（基线走查三次复现）。
+// 含 .node 的原生包进 unpack glob 真盘外置（asar 内不可 dlopen）。
+const shellDeps = await stageShellDeps();
+const unpackGlob = shellDeps.natives.length
+  ? UNPACK_GLOB.replace(/\}$/, `,${shellDeps.natives.map((n) => `node_modules/${n}`).join(',')}}`)
+  : UNPACK_GLOB;
+console.log(`[stage-shell-deps] faces=${shellDeps.faces.join(',')} closure=${shellDeps.staged.join(',')} natives=${shellDeps.natives.join(',') || 'none'} removed=${shellDeps.removed.join(',') || 'none'}`);
+
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
-sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', unpackGlob]);
 verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 const stagedDist = listFiles(join(ASAR_SRC, 'juscite', 'dist'));
