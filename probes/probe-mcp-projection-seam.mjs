@@ -350,8 +350,9 @@ try {
       configJson: JSON.stringify({ servers: ['company', 'risk'], values: {} }),
     });
     const defProj = await defaultCenter.projectEnabledServers();
-    check('auth/default-mcp-plugins', 'default MCP_PLUGINS (qcc) projects company+risk via buildServers with keychain Bearer token',
-      MCP_PLUGINS.length === 4
+    // Default MCP_PLUGINS compatibility check (qcc/pkulaw/yuandian/tyc/anysearch/cn-law-hub/wk; S2-C1..C7)
+    check('auth/default-mcp-plugins', 'default MCP_PLUGINS (7 connectors; qcc) projects company+risk via buildServers with keychain Bearer token',
+      MCP_PLUGINS.length === 7
       && defProj.servers['qcc-company']?.url === 'https://agent.qcc.com/mcp/company/stream'
       && defProj.servers['qcc-risk']?.url === 'https://agent.qcc.com/mcp/risk/stream'
       && defProj.servers['qcc-company']?.headers?.Authorization === `Bearer ${SYNTH_BEARER_1}`,

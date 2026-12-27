@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 242,
+  "total": 250,
   "counts": {
     "门禁": 7,
     "复现": 1,
-    "守卫": 213,
+    "守卫": 221,
     "一次性": 2,
     "视觉": 9
   },
@@ -2419,9 +2419,53 @@
       "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
+      "file": "probe-mcp-anysearch.mjs",
+      "name": "probe-mcp-anysearch.mjs",
+      "title": "S2-C3 AnySearch 连接器验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-cn-law-hub.mjs",
+      "name": "probe-mcp-cn-law-hub.mjs",
+      "title": "S2-C4 中国官方法规库（cn-law-hub）验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-pkulaw.mjs",
+      "name": "probe-mcp-pkulaw.mjs",
+      "title": "S2-C1 北大法宝连接器验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
       "file": "probe-mcp-projection-seam.mjs",
       "name": "probe-mcp-projection-seam.mjs",
       "title": "S2-C0 安装即连接投影缝验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-qcc.mjs",
+      "name": "probe-mcp-qcc.mjs",
+      "title": "S2-C7 企查查（qcc）连接器验收门",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
@@ -2439,6 +2483,50 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-mcp-standard-batch.mjs",
+      "name": "probe-mcp-standard-batch.mjs",
+      "title": "S2-C8 标准批（Filesystem + GitHub + Context7 + Playwright）验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-tyc.mjs",
+      "name": "probe-mcp-tyc.mjs",
+      "title": "S2-C6 天眼查（tyc）连接器验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-wk.mjs",
+      "name": "probe-mcp-wk.mjs",
+      "title": "S2-C5 威科先行（wk）连接器验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-yuandian.mjs",
+      "name": "probe-mcp-yuandian.mjs",
+      "title": "S2-C2 元典连接器验收门",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
       "file": "probe-privacy-compliance-pi.mjs",
