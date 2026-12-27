@@ -45,7 +45,7 @@ import { saveDocumentZip } from './document-zip.js';
 import type { BackupBridge } from './backup-bridge.js';
 import type { McpConfigurationOwner } from './mcp-configuration.js';
 import type { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
-import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, type WorkspaceFiles } from './files.js';
+import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInside, userFacingWorkspaceError, type WorkspaceFiles } from './files.js';
 // 【批6-04（issue #18）H3 退役注记：git:* 3 通道（原经 ./git.js 承接）随业主
 // 圈定砍（issue #7 评论 7046232837）于 2026-11-21 退役；改稿留痕需求走文档
 // 历史形态（G6 族），不走 git。】
@@ -1027,10 +1027,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const p = (payload ?? {}) as { workspaceRoot?: unknown };
     return typeof p.workspaceRoot === 'string' && p.workspaceRoot ? p.workspaceRoot : undefined;
   };
-  const wsFail = (error: unknown): { ok: false; message: string } => ({
-    ok: false,
-    message: error instanceof Error ? error.message : String(error)
-  });
+  // #205: 失败支附带用户语言文案（files.ts userFacingWorkspaceError 映射；
+  // message 开发者串原样保留进 workspace 日志与既有探针锚），UI 只取 userMessage。
+  const wsFail = (error: unknown): { ok: false; message: string; userMessage?: string } => {
+    const userMessage = userFacingWorkspaceError(error) ?? undefined;
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : String(error),
+      ...(userMessage ? { userMessage } : {})
+    };
+  };
   const workspaceErrorEnvelope = async (channel: InvokeChannel, run: () => unknown): Promise<unknown> => {
     try {
       return await run();

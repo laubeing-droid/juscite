@@ -104,8 +104,11 @@ export function WorkspaceFilePreviewPanel({
       workspaceRoot: target.workspaceRoot ?? workspaceRoot
     }
     const richPreview = RICH_PREVIEW_EXTENSION.test(target.path)
-    const applyError = (message: string): void => {
-      const failed = { ok: false, message } as const
+    const applyError = (message: string, userMessage?: string): void => {
+      // #205: 失败支用户语言文案（无内部路径）优先直显，message 开发者串仅回退。
+      const failed: WorkspaceFileReadResult | WorkspaceBinaryReadResult = userMessage
+        ? { ok: false, message, userMessage }
+        : { ok: false, message }
       if (richPreview) setBinaryResult(failed)
       else setResult(failed)
     }
@@ -120,7 +123,7 @@ export function WorkspaceFilePreviewPanel({
         else if (!richPreview && 'content' in next) setResult(next)
         return
       }
-      applyError(next.message)
+      applyError(next.message, next.userMessage)
     })
 
     void readTask
@@ -394,7 +397,7 @@ export function WorkspaceFilePreviewPanel({
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center px-6 text-center text-[12px] leading-6 text-red-700 dark:text-red-300">
-            {result?.message ?? binaryResult?.message ?? t('filePreviewFailed')}
+            {result?.userMessage ?? result?.message ?? binaryResult?.userMessage ?? binaryResult?.message ?? t('filePreviewFailed')}
           </div>
         )}
       </div>

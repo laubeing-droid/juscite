@@ -6586,3 +6586,157 @@ section('P11-W208', 'docs 正本模板字段面：中文占位符推断（民事
 
   console.log('P11-W208 docs 中文占位符字段推断 ALL PASS');
 });
+
+// ==== P11-W205：#205 工作区越界/读目录错误直出英文开发者串并整段暴露本机完整路径（2026-12-27 登记）====
+// 缺陷：resolveInside/准入守卫的 PathGuardError 只有英文开发者 message（含完整
+// 机器路径，realpath 后盘符还小写），IPC 信封 wsFail 把 message 原样直通 UI，
+// 渲染层无 code→文案表 → 预览面板红字全文「path escapes the workspace root
+// (real location): d:\…\链接 根外（跨盘）」、读目录 EISDIR 同理（基线
+// baseline-20261226/blind-6 shots/u6-12、u6-13 终跑实拍）。
+// 修复：PathGuardError 增带 userMessage（中文人话、零内部路径）＋
+// userFacingWorkspaceError 把 fs 错误码（EISDIR/ENOENT/EACCES…）映射成人话；
+// wsFail 失败支附带 userMessage（message 开发者串原样保留进 workspace 日志与
+// P11-W203/P13/probe-56 既有锚，诊断面不受损）；共享契约失败支加 userMessage?；
+// 预览面板/文件树取 userMessage 直显。信封 message 内容不动——W203 五处
+// /workspace root override rejected/、/escapes the workspace root/ 锚零波及。
+// 本段 esbuild 直编 src/main/files.ts＋src/main/ipc.ts＋最小 electron mock＋真
+// WorkspaceFiles 实跑通道：junction 透根读/读目录 EISDIR/ENOENT/树 list 越界/
+// override 拒绝五面 userMessage 全为人话且零盘符路径，message 开发者串保留，
+// 成功回执不带 userMessage 键；渲染层取用为静态钉。
+section('P11-W205', '工作区文件通道失败回执用户语言文案（越界/EISDIR/ENOENT 人话直显、零内部路径；开发者串仅进日志）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, normalize } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const here = normalize(dirname(fileURLToPath(import.meta.url)));
+  const repo = normalize(join(here, '..'));
+  const shell = createRequire(join(repo, 'shell-source', 'package.json'));
+  const readSrc = (parts) => readFileSync(join(repo, 'shell-source', 'src', ...parts), 'utf8');
+
+  // 合成材料：配置根一枚＋根内目录/普通文件/指向根外的 junction（票面 repro
+  // 同形：根内 junction realpath 落根外）；外部 canary 断言零读取副作用。
+  // 全临时目录，finally 清理。
+  const fsRoot = mkdtempSync(join(tmpdir(), 'p11-w205-root-'));
+  const workspaceRoot = join(fsRoot, '授权根');
+  const outsideDir = join(fsRoot, '根外库');
+  const linkedDir = join(workspaceRoot, '链接 根外');
+  mkdirSync(workspaceRoot, { recursive: true });
+  mkdirSync(outsideDir, { recursive: true });
+  mkdirSync(join(workspaceRoot, '案卷 目录'), { recursive: true });
+  writeFileSync(join(outsideDir, '外部.txt'), 'FAKE_OUTSIDE_CANARY_205', 'utf8');
+  writeFileSync(join(workspaceRoot, '文书.md'), '根内合成正文', 'utf8');
+  symlinkSync(outsideDir, linkedDir, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    const settingsState = { workspaceRoot };
+    const win = {
+      id: 205,
+      isDestroyed: () => false,
+      webContents: { mainFrame: { url: pathToFileURL(join(repo, 'shell-source', 'out', 'renderer', 'index.html')).href } },
+    };
+    const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    const entries = new Map();
+    const electron = {
+      app: { isPackaged: false, getPath: () => fsRoot },
+      BrowserWindow: { fromWebContents: () => win },
+      ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
+      dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
+      shell: { trashItem: async () => {} },
+    };
+    const compile = (name) => {
+      const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
+      const mod = { exports: {} };
+      const dep = (key) => key === 'electron' ? electron
+        : key.startsWith('node:') ? shell(key)
+        : key.endsWith('channels.js') ? table
+        : key.endsWith('local-path-hint.js') ? hintMod
+        : key.endsWith('files.js') ? filesMod
+        : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
+        : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
+        : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : {};
+      new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      return mod.exports;
+    };
+    let table;
+    table = compile(join('shared', 'channels'));
+    const hintMod = compile(join('shared', 'local-path-hint'));
+    const filesMod = compile(join('main', 'files'));
+    assert.ok(typeof filesMod.userFacingWorkspaceError === 'function', 'files.ts compiles and exports userFacingWorkspaceError');
+    const files = new filesMod.WorkspaceFiles(() => settingsState.workspaceRoot, () => {});
+    const runtime = { checkAccess: async () => ({ ok: true }), request: async () => ({ ok: true, body: '{}' }) };
+    const { registerIpc } = compile(join('main', 'ipc'));
+    const { restored } = registerIpc({
+      runtime,
+      getMainWindow: () => win,
+      mainWindowId: win.id,
+      logs: { append() {} },
+      settings: { get: () => settingsState, patch: (p) => { Object.assign(settingsState, p); } },
+      files,
+    });
+    assert.ok(restored.includes('file:read-workspace') && restored.includes('file:list-workspace-directory'), 'file channels restored (not stubbed loud)');
+
+    const invoke = (channel, payload) => entries.get(channel)(event, payload);
+    const noDrivePath = (text) => !/[A-Za-z]:[\\/]/.test(text) && !text.includes(fsRoot) && !text.includes('..');
+
+    // R1 票面主断言（repro 同形：根内 junction 透根读 → realpath 面越界）：
+    // userMessage=中文人话且零盘符/零机器路径；message 开发者串原样保留完整
+    // 机器路径（workspace 日志与 W203/probe-56 锚的诊断面不受损）。
+    const r1 = await invoke('file:read-workspace', { path: linkedDir });
+    assert.ok(r1 && r1.ok === false, 'junction-through read refused: ' + JSON.stringify(r1).slice(0, 200));
+    assert.equal(r1.userMessage, '该位置已超出授权工作区范围，已拒绝访问', 'R1 userMessage must be the named zh copy, got: ' + String(r1.userMessage));
+    assert.ok(noDrivePath(r1.userMessage), 'R1 userMessage must not leak machine paths: ' + String(r1.userMessage));
+    assert.ok(/escapes the workspace root \(real location\)/.test(String(r1.message)) && String(r1.message).includes('链接 根外'), 'R1 developer message preserved for logs/anchors');
+    assert.ok(readFileSync(join(outsideDir, '外部.txt'), 'utf8') === 'FAKE_OUTSIDE_CANARY_205', 'R1 outside canary untouched (zero read side-effect)');
+
+    // R2 票面「同理」面：按文件读取目录（EISDIR）→ 人话直显，开发者串仅回退。
+    const r2 = await invoke('file:read-workspace', { path: join(workspaceRoot, '案卷 目录') });
+    assert.ok(r2 && r2.ok === false, 'directory-as-file read refused');
+    assert.equal(r2.userMessage, '该位置是文件夹，无法按文件打开', 'R2 EISDIR userMessage must be zh copy, got: ' + String(r2.userMessage));
+    assert.ok(String(r2.message).includes('EISDIR'), 'R2 developer message still names EISDIR for logs');
+    assert.ok(noDrivePath(r2.userMessage), 'R2 userMessage must not leak machine paths');
+
+    // R3 ENOENT 面：读不存在文件 → 人话（可能已被移动或删除）。
+    const r3 = await invoke('file:read-workspace', { path: '不存在.md' });
+    assert.ok(r3 && r3.ok === false && r3.userMessage === '文件或文件夹不存在，可能已被移动或删除',
+      'R3 ENOENT userMessage must be zh copy, got: ' + String(r3 && r3.userMessage));
+
+    // R4 树 face（目录读取失败横幅的 list 通道）：根外绝对路径越界 → 同票面文案。
+    const r4 = await invoke('file:list-workspace-directory', { path: join(outsideDir, '外部.txt') });
+    assert.ok(r4 && r4.ok === false && r4.userMessage === '该位置已超出授权工作区范围，已拒绝访问',
+      'R4 list-face escape userMessage must be zh copy, got: ' + String(r4 && r4.userMessage));
+    assert.ok(noDrivePath(r4.userMessage), 'R4 userMessage must not leak machine paths');
+
+    // R5 正对照：根内读取成功回执不带 userMessage 键（shape 面零污染）。
+    const r5 = await invoke('file:read-workspace', { path: '文书.md' });
+    assert.ok(r5 && r5.ok === true && r5.content === '根内合成正文' && !('userMessage' in r5),
+      'R5 success receipt carries no userMessage key: ' + JSON.stringify(Object.keys(r5 ?? {})));
+
+    // R6 override 准入拒绝面（原 message 整段带 C:\ 全路径）：人话拒绝且零盘符；
+    // message 仍具名 reason（W203 R1/R2 断言在其自身段继续成立）。
+    const hostileRoot = process.platform === 'win32' ? 'C:\\' : '/';
+    const r6 = await invoke('file:read-workspace', { path: 'x.txt', workspaceRoot: hostileRoot });
+    assert.ok(r6 && r6.ok === false, 'hostile override refused');
+    assert.equal(r6.userMessage, '所选文件夹不能作为授权工作区，已拒绝该操作', 'R6 override userMessage must be zh copy, got: ' + String(r6.userMessage));
+    assert.ok(!r6.userMessage.includes(hostileRoot) && !/[A-Za-z]:[\\/]/.test(r6.userMessage), 'R6 userMessage must not leak the rejected root');
+    assert.ok(/workspace root override rejected/.test(String(r6.message)), 'R6 developer message still names the admission reason');
+
+    // S 渲染层/契约静态钉：失败支 userMessage 进正典契约、wsFail 走映射、
+    // 预览面板与文件树直显 userMessage（防 UI 侧回退直出开发者串的回归）。
+    const sharedSrc = readSrc(['shared', 'workspace-file.ts']);
+    assert.equal((sharedSrc.match(/\{ ok: false; message: string; userMessage\?: string \}/g) ?? []).length, 13,
+      'S1 all 13 shared failure branches carry userMessage?');
+    const ipcSrc = readSrc(['main', 'ipc.ts']);
+    assert.ok(ipcSrc.includes('const userMessage = userFacingWorkspaceError(error) ?? undefined;'), 'S2 wsFail maps via userFacingWorkspaceError');
+    const previewSrc = readSrc(['renderer', 'src', 'components', 'WorkspaceFilePreviewPanel.tsx']);
+    assert.ok(previewSrc.includes('result?.userMessage ?? result?.message ?? binaryResult?.userMessage ?? binaryResult?.message'), 'S3 preview panel prefers userMessage');
+    const treeSrc = readSrc(['renderer', 'src', 'components', 'WorkspaceFileTreePanel.tsx']);
+    assert.ok(treeSrc.includes('setError(result.userMessage ?? result.message)'), 'S4 tree panel prefers userMessage');
+
+    console.log('P11-W205 workspace failure receipts user-language copy ALL PASS');
+  } finally {
+    try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
+  }
+});

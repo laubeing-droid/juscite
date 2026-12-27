@@ -82,7 +82,8 @@ export function WorkspaceFileTreePanel({
         .then((result) => {
           if (cancelled) return
           if (!result.ok) {
-            setError(result.message)
+            // #205: 目录读取失败面取用户语言文案（无内部路径），开发者串仅回退。
+            setError(result.userMessage ?? result.message)
             return
           }
           const entries = [...result.entries].sort((a, b) => {

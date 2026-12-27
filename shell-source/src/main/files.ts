@@ -17,10 +17,36 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { decideWorkspaceRootAdmission, type AdmissionProbeOps } from '../shared/local-path-hint.js';
 
 export class PathGuardError extends Error {
-  constructor(message: string) {
+  /** #205: 用户语言文案（无内部完整路径、无英文开发者串）。IPC 信封失败支
+   * 附带此字段供 UI 直显；message 保留开发者串（含完整路径）进 workspace 日志
+   * 与既有探针锚（probe-56/P11-W203/P13），诊断面不受损。 */
+  readonly userMessage: string;
+  constructor(message: string, userMessage?: string) {
     super(message);
     this.name = 'PathGuardError';
+    this.userMessage = userMessage ?? '工作区安全边界已拒绝该操作';
   }
+}
+
+/**
+ * #205: fs 错误码 → 用户语言文案（无内部路径、无英文开发者串）。
+ * PathGuardError 取自带有的 userMessage；未识别错误返回 null（信封回退原
+ * message），UI 文案面集中在这一张表。
+ */
+const FS_ERROR_USER_MESSAGES: Readonly<Record<string, string>> = {
+  EISDIR: '该位置是文件夹，无法按文件打开',
+  ENOENT: '文件或文件夹不存在，可能已被移动或删除',
+  EACCES: '没有访问该位置的权限',
+  EPERM: '没有访问该位置的权限',
+  EBUSY: '该文件正被其他程序占用，请关闭后重试',
+  ELOOP: '该位置存在循环链接，已停止访问',
+  EMFILE: '系统打开的文件过多，请稍后重试'
+};
+
+export function userFacingWorkspaceError(error: unknown): string | null {
+  if (error instanceof PathGuardError) return error.userMessage;
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' ? FS_ERROR_USER_MESSAGES[code] ?? null : null;
 }
 
 /**
@@ -128,11 +154,11 @@ function readTextCapped(absolute: string): TextRead {
 /** Reject `..`, separators, and Windows-illegal characters in one segment. */
 export function assertSafeSegment(segment: string): string {
   if (!segment || segment === '.' || segment === '..') {
-    throw new PathGuardError(`unsafe path segment: ${JSON.stringify(segment)}`);
+    throw new PathGuardError(`unsafe path segment: ${JSON.stringify(segment)}`, '该名称不能为空或「.」「..」，无法使用');
   }
-  if (/[\\/]/.test(segment)) throw new PathGuardError(`path segment must not contain separators: ${segment}`);
+  if (/[\\/]/.test(segment)) throw new PathGuardError(`path segment must not contain separators: ${segment}`, '该名称不能包含路径分隔符，无法使用');
   if (/[\u0000-\u001f<>:"|?*]/.test(segment)) {
-    throw new PathGuardError(`path segment contains illegal characters: ${segment}`);
+    throw new PathGuardError(`path segment contains illegal characters: ${segment}`, '该名称包含不合法字符，无法使用');
   }
   return segment;
 }
@@ -184,10 +210,10 @@ export function resolveInside(root: string, target: string): string {
   const absoluteRoot = resolve(root);
   const absoluteTarget = isAbsolute(target) ? resolve(target) : resolve(absoluteRoot, target);
   if (escapesBoundary(absoluteRoot, absoluteTarget)) {
-    throw new PathGuardError(`path escapes the workspace root: ${target}`);
+    throw new PathGuardError(`path escapes the workspace root: ${target}`, '该位置已超出授权工作区范围，已拒绝访问');
   }
   if (escapesBoundary(realLocation(absoluteRoot), realLocation(absoluteTarget))) {
-    throw new PathGuardError(`path escapes the workspace root (real location): ${target}`);
+    throw new PathGuardError(`path escapes the workspace root (real location): ${target}`, '该位置已超出授权工作区范围，已拒绝访问');
   }
   return absoluteTarget;
 }
@@ -243,7 +269,7 @@ export class WorkspaceFiles {
 
   private root(): string {
     const root = this.rootProvider();
-    if (!root) throw new PathGuardError('no workspace root is configured');
+    if (!root) throw new PathGuardError('no workspace root is configured', '尚未设置授权工作区，请先在工作区设置中选择根文件夹');
     return resolve(root);
   }
 
@@ -266,7 +292,7 @@ export class WorkspaceFiles {
     if (typeof overrideRoot === 'string' && overrideRoot.trim()) {
       const decision = decideWorkspaceRootAdmission(overrideRoot, overrideRootAdmissionOps);
       if (!decision.ok) {
-        throw new PathGuardError(`workspace root override rejected (${decision.reason}): ${overrideRoot}`);
+        throw new PathGuardError(`workspace root override rejected (${decision.reason}): ${overrideRoot}`, '所选文件夹不能作为授权工作区，已拒绝该操作');
       }
       return decision.path;
     }

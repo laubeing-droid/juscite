@@ -66,7 +66,7 @@ export type ClipboardImageReadResult =
       width?: number
       height?: number
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileReadResult =
   | {
@@ -78,7 +78,7 @@ export type WorkspaceFileReadResult =
       line?: number
       column?: number
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceImageReadResult =
   | {
@@ -88,7 +88,7 @@ export type WorkspaceImageReadResult =
       mimeType: string
       size: number
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceBinaryReadResult =
   | {
@@ -98,14 +98,14 @@ export type WorkspaceBinaryReadResult =
       mimeType: string
       size: number
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileResolveResult =
   | {
       ok: true
       path: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceDirectoryListResult =
   | {
@@ -113,7 +113,7 @@ export type WorkspaceDirectoryListResult =
       root: string
       entries: WorkspaceEntry[]
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileWriteResult =
   | {
@@ -121,7 +121,7 @@ export type WorkspaceFileWriteResult =
       path: string
       savedAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileCreateResult =
   | {
@@ -129,7 +129,7 @@ export type WorkspaceFileCreateResult =
       path: string
       createdAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceDirectoryCreateResult =
   | {
@@ -137,7 +137,7 @@ export type WorkspaceDirectoryCreateResult =
       path: string
       createdAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceEntryRenameResult =
   | {
@@ -146,7 +146,7 @@ export type WorkspaceEntryRenameResult =
       previousPath: string
       renamedAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceEntryDeleteResult =
   | {
@@ -154,7 +154,7 @@ export type WorkspaceEntryDeleteResult =
       path: string
       deletedAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileWatchResult =
   | {
@@ -166,7 +166,7 @@ export type WorkspaceFileWatchResult =
       truncated: boolean
       startedAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceClipboardImageSaveResult =
   | {
@@ -175,7 +175,7 @@ export type WorkspaceClipboardImageSaveResult =
       markdownPath: string
       createdAt: string
     }
-  | { ok: false; message: string }
+  | { ok: false; message: string; userMessage?: string }
 
 export type WorkspaceFileChangePayload =
   | {
