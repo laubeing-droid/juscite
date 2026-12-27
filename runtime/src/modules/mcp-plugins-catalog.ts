@@ -221,4 +221,26 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
       { key: 'all', regName: 'tyc', label: '企业大数据（工商/司法风险/知产等，官方统一服务）', defaultOn: true },
     ],
   }, { Accept: 'application/json, text/event-stream' }),
+  makeRemotePlugin({
+    id: 'anysearch',
+    name: 'AnySearch',
+    tagline: '网页与法律垂直检索（Apache-2.0，支持匿名免费 1000 次/天）',
+    homepage: 'https://anysearch.com',
+    urlTemplate: 'https://api.anysearch.com/mcp',
+    authMode: 'optional-bearer',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API Key（可选）',
+        placeholder: '留空即匿名免费使用；或粘贴 AnySearch API Key',
+        required: false,
+        secret: true,
+        help: '支持匿名免费（1000 次/天、10 QPS）；填写可选 API Key 时经密钥链保存并以 Bearer 方式随 Authorization 头发送',
+        applyUrl: 'https://anysearch.com',
+      },
+    ],
+    servers: [
+      { key: 'all', regName: 'anysearch', label: '网页与法律垂直检索（支持匿名免费）', defaultOn: true },
+    ],
+  }, { Accept: 'application/json, text/event-stream' }),
 ];
