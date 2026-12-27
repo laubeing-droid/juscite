@@ -82,7 +82,12 @@ export const CONNECTOR_SERVICE_LABELS: Record<string, string> = {
   'yuandian-case': '元典 · 案例流式',
   'yuandian-company': '元典 · 企业流式',
   anysearch: 'AnySearch 检索',
-  'cn-law-hub': '中国官方法规库（免密）'
+  'cn-law-hub': '中国官方法规库（免密）',
+  'qcc-ipr': '知产（专利/商标/软著）',
+  'qcc-operation': '经营罗盘（招投标/舆情）',
+  'qcc-history': '历史档案',
+  'qcc-executive': '董监高画像',
+  'qcc-document': '智能文档解析'
 }
 
 export const CONNECTOR_EXTRA_PRESETS: readonly ConnectorMcpPreset[] = [
