@@ -6290,3 +6290,126 @@ section('P11-W202', 'workspace:hint-root 两形 payload 兼容（裸字符串走
   try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
   console.log('P11-W202 hint-root dual-shape payload ALL PASS');
 })
+
+// ==== P11-W203：#203 工作区文件通道 overrideRoot 重定基越界（安全）回归（2026-12-27 登记）====
+// 缺陷：通道 payload 的 workspaceRoot（wsOverrideRoot 直取）进 rootFor 直信 resolve()，
+// 无 admitWorkspaceRoot 同款 realpath+范围闸校验 → 渲染层（不可信方，files.ts 头注）
+// 单次调用即可把守卫重定基到盘根/home 等任意目录读出盘外文件全文（基线
+// baseline-20261226/blind-6 三跑 R13 LEAK-CONFIRMED size=92：readWorkspaceFile
+// {path:'Windows\\win.ini', workspaceRoot:'C:\\'} 回传 win.ini 全文；写面同走 rootFor）。
+// 修复：rootFor 对 overrideRoot 先过 decideWorkspaceRootAdmission（realpath+范围闸，
+// 与设置根同一准入核心），拒绝具名 PathGuardError（通道族折成 {ok:false,message}）。
+// 本段 esbuild 直编 src/main/files.ts＋src/main/ipc.ts＋最小 electron mock＋真
+// WorkspaceFiles 实跑通道：盘根/home/unresolvable 三敌面具名拒绝且盘上无痕迹，
+// 授权类根重定基与配置根两合法面、越根逃逸面不回归。
+section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/unresolvable 具名拒绝；合法重定基面不回归）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } = await import('node:fs');
+  const { tmpdir, homedir } = await import('node:os');
+  const { dirname, join, normalize, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const here = normalize(dirname(fileURLToPath(import.meta.url)));
+  const repo = normalize(join(here, '..'));
+  const shell = createRequire(join(repo, 'shell-source', 'package.json'));
+
+  // 合成材料：授权类根两枚（重定基合法面）＋配置根一枚；全部临时目录，finally 清理。
+  const fsRoot = mkdtempSync(join(tmpdir(), 'p11-w203-root-'));
+  const configuredRoot = join(fsRoot, '已授权根');
+  const projectB = join(fsRoot, '另一个项目');
+  mkdirSync(configuredRoot, { recursive: true });
+  mkdirSync(projectB, { recursive: true });
+  writeFileSync(join(configuredRoot, '配置根内.txt'), '配置根合成正文', 'utf8');
+  writeFileSync(join(projectB, '项目b.txt'), '项目b合成正文', 'utf8');
+  // 敌面材料：不存在路径（path_unresolvable 面），指向临时根内、修复前写面会真落盘。
+  const unresolvableRoot = join(fsRoot, 'p11-w203-unresolvable', 'deep');
+  const driveRoot = process.platform === 'win32' ? 'C:\\' : '/';
+  try {
+    const settingsState = { workspaceRoot: configuredRoot };
+    const win = {
+      id: 203,
+      isDestroyed: () => false,
+      webContents: { mainFrame: { url: pathToFileURL(join(repo, 'shell-source', 'out', 'renderer', 'index.html')).href } },
+    };
+    const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    const entries = new Map();
+    const electron = {
+      app: { isPackaged: false, getPath: () => fsRoot },
+      BrowserWindow: { fromWebContents: () => win },
+      ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
+      dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
+      shell: { trashItem: async () => {} },
+    };
+    const compile = (name) => {
+      const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
+      const mod = { exports: {} };
+      const dep = (key) => key === 'electron' ? electron
+        : key.startsWith('node:') ? shell(key)
+        : key.endsWith('channels.js') ? table
+        : key.endsWith('local-path-hint.js') ? hintMod
+        : key.endsWith('files.js') ? filesMod
+        : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
+        : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
+        : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : {};
+      new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      return mod.exports;
+    };
+    let table;
+    table = compile(join('shared', 'channels'));
+    const hintMod = compile(join('shared', 'local-path-hint'));
+    const filesMod = compile(join('main', 'files'));
+    assert.ok(typeof filesMod.WorkspaceFiles === 'function', 'files.ts compiles and exports WorkspaceFiles');
+    const files = new filesMod.WorkspaceFiles(() => settingsState.workspaceRoot, () => {});
+    const runtime = { checkAccess: async () => ({ ok: true }), request: async () => ({ ok: true, body: '{}' }) };
+    const { registerIpc } = compile(join('main', 'ipc'));
+    const { restored } = registerIpc({
+      runtime,
+      getMainWindow: () => win,
+      mainWindowId: win.id,
+      logs: { append() {} },
+      settings: { get: () => settingsState, patch: (p) => { Object.assign(settingsState, p); } },
+      files,
+    });
+    assert.ok(restored.includes('file:read-workspace') && restored.includes('file:write-workspace'), 'file channels restored (not stubbed loud)');
+
+    const invoke = (channel, payload) => entries.get(channel)(event, payload);
+
+    // R1 票面主断言（基线 blind-6 R13 LEAK-CONFIRMED 同形调用）：盘根重定基必须
+    // 具名拒绝——修复前这里回传 ok:true + 盘外文件全文（size=92）。
+    const r1 = await invoke('file:read-workspace', { path: 'Windows\\win.ini', workspaceRoot: driveRoot });
+    assert.ok(r1 && r1.ok === false, 'drive-root override must NOT read (was LEAK-CONFIRMED): ' + JSON.stringify(r1).slice(0, 200));
+    assert.ok(/workspace root override rejected \(too_broad\)/.test(String(r1.message)), 'named too_broad rejection, got: ' + String(r1.message));
+    assert.ok(r1.content === undefined, 'no content escapes the channel');
+
+    // R2 敌面二：用户主目录重定基（范围闸 home 侧）同样具名拒绝
+    const r2 = await invoke('file:read-workspace', { path: 'p11w203-nonexistent.txt', workspaceRoot: homedir() });
+    assert.ok(r2 && r2.ok === false && /workspace root override rejected \(too_broad\)/.test(String(r2.message)), 'home-dir override named-rejected: ' + String(r2 && r2.message));
+
+    // R3 敌面三：realpath 解析不了的根具名 path_unresolvable
+    const r3 = await invoke('file:resolve-workspace', { path: '.', workspaceRoot: unresolvableRoot });
+    assert.ok(r3 && r3.ok === false && /workspace root override rejected \(path_unresolvable\)/.test(String(r3.message)), 'unresolvable root named-rejected: ' + String(r3 && r3.message));
+
+    // R4 敌面四（写面，修复前真落盘）：写通道对 unresolvable 根必须拒绝且盘上零痕迹
+    const r4 = await invoke('file:write-workspace', { path: 'p11w203-hostile.txt', content: '敌面合成写', workspaceRoot: unresolvableRoot });
+    assert.ok(r4 && r4.ok === false && /workspace root override rejected \(path_unresolvable\)/.test(String(r4.message)), 'write face named-rejected on unresolvable root: ' + String(r4 && r4.message));
+    assert.ok(!existsSync(unresolvableRoot), 'hostile write face must not materialize the unresolvable root');
+
+    // R5 合法面一：授权类根重定基（多工作区写读面）照常工作
+    const r5 = await invoke('file:write-workspace', { path: '项目b-新稿.md', content: '合法重定基写', workspaceRoot: projectB });
+    assert.ok(r5 && r5.ok === true && existsSync(join(projectB, '项目b-新稿.md')), 'admitted-class override keeps the multi-workspace write face working');
+    const r5r = await invoke('file:read-workspace', { path: '项目b-新稿.md', workspaceRoot: projectB });
+    assert.ok(r5r && r5r.ok === true && r5r.content === '合法重定基写', 'admitted-class override keeps the read face working');
+
+    // R6 合法面二：不携带 override 的配置根面零改动；授权类根下的越根逃逸仍具名拒绝
+    const r6 = await invoke('file:read-workspace', { path: '配置根内.txt' });
+    assert.ok(r6 && r6.ok === true && r6.content === '配置根合成正文', 'configured-root face unchanged');
+    const r6e = await invoke('file:read-workspace', { path: resolve(configuredRoot, '配置根内.txt'), workspaceRoot: projectB });
+    assert.ok(r6e && r6e.ok === false && /escapes the workspace root/.test(String(r6e.message)), 'cross-root escape still named-rejected: ' + String(r6e && r6e.message));
+
+    console.log('P11-W203 workspace file channel overrideRoot admission ALL PASS');
+  } finally {
+    try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
+  }
+})

@@ -12,7 +12,9 @@
  */
 import { app, shell } from 'electron';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, watch, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { decideWorkspaceRootAdmission, type AdmissionProbeOps } from '../shared/local-path-hint.js';
 
 export class PathGuardError extends Error {
   constructor(message: string) {
@@ -219,6 +221,16 @@ export interface WorkspaceChangedErrorPayload {
   changedAt: string;
 }
 
+/** #203: admission probes for renderer-supplied root overrides — real fs/real
+ * home, the same faces `ipc.ts` `admissionOps` feed `decideWorkspaceRootAdmission`
+ * with on the settings face. */
+const overrideRootAdmissionOps: AdmissionProbeOps = {
+  realpath: (p) => realpathSync(p),
+  resolve: (p) => resolve(p),
+  dirname: (p) => dirname(p),
+  home: () => homedir()
+};
+
 export type WorkspaceChangedEvent = WorkspaceChangedPayload | WorkspaceChangedErrorPayload;
 
 export class WorkspaceFiles {
@@ -241,9 +253,23 @@ export class WorkspaceFiles {
    * or empty override falls back to the configured root. The resolveInside
    * guard applies to both — an override only re-bases the boundary, it never
    * relaxes it.
+   *
+   * #203: the renderer is the untrusted side (file header), and the channel
+   * payload may carry any `workspaceRoot`. Before an override may re-base this
+   * guard it must pass the SAME admission a settings root passes
+   * (decideWorkspaceRootAdmission: realpath + scope gate) — otherwise one call
+   * could point the boundary at a drive/filesystem root or the user home and
+   * read/write outside every workspace. Rejections are named PathGuardErrors;
+   * the channel family turns them into `{ok:false,message}` envelopes.
    */
   private rootFor(overrideRoot?: string): string {
-    if (typeof overrideRoot === 'string' && overrideRoot.trim()) return resolve(overrideRoot);
+    if (typeof overrideRoot === 'string' && overrideRoot.trim()) {
+      const decision = decideWorkspaceRootAdmission(overrideRoot, overrideRootAdmissionOps);
+      if (!decision.ok) {
+        throw new PathGuardError(`workspace root override rejected (${decision.reason}): ${overrideRoot}`);
+      }
+      return decision.path;
+    }
     return this.root();
   }
 
