@@ -933,6 +933,13 @@ export class RuntimeSupervisor {
   async reconnect(options?: { forceRestart?: boolean }): Promise<{ ready: boolean; port: number; generation: number }> {
     this.assertCanStart();
     if (options?.forceRestart) {
+      // #193：provider env 在 spawnOnce 时刻取自 settings 快照——在途 boot 是
+      // 保存/切换之前 spawn 的，env 是旧值。restart() 对在途 boot 的契约是「join
+      // 不重复」，直接调它会以旧 env 的进程回报 ready，新配置从未进子进程（首配
+      // 向导在冷启动 boot 未落定时保存的实测面）。先结算这代旧 boot（其失败保底
+      // 留在 lastError/日志），再执行调用方明确要的那次真 respawn；新 boot 若因
+      // 新配置无效失败，会以它自己的具名错误浮出（如 byok_invalid_base_url）。
+      if (this.bootPromise) await this.bootPromise.catch(() => undefined);
       await this.restart();
       return { ready: this.ready, port: this.port, generation: this.generation };
     }

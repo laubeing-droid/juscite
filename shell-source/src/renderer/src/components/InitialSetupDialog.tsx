@@ -42,6 +42,9 @@ export function InitialSetupDialog(): ReactElement {
   const applyI18n = useChatStore((s) => s.applyI18nFromSettings)
   const reloadUiSettings = useChatStore((s) => s.reloadUiSettings)
   const probeRuntime = useChatStore((s) => s.probeRuntime)
+  // #193：保存后的「应用到运行中 runtime」判定与设置页同一把 busy 旗标（A0952：
+  // 有活动回合不静默杀回合；首配 required 模式不可能有回合，预览模式可能从设置页带回合打开）。
+  const busy = useChatStore((s) => s.busy)
 
   const [form, setForm] = useState<AppSettingsV1 | null>(null)
   const [showApiKey, setShowApiKey] = useState(false)
@@ -138,6 +141,16 @@ export function InitialSetupDialog(): ReactElement {
       setForm(next)
       await applyI18n(next.locale)
       void reloadUiSettings()
+      // #193：端点/凭据只经 runtime spawn env 注入（runtime-client providerEnv），
+      // settings:set 只落盘不触运行中进程——健康旧进程会带着保存前的空端点 env
+      // 继续跑，首次生成被阻断。保存后必须走一次显式 forceRestart 重连（与模型
+      // 切换 chat-store-app-actions、设置页 SettingsView 同一条既有通道）让新 env
+      // 真正进子进程；重连失败（如 byok_invalid_base_url）在此处具名抛出，向导
+      // 保持打开可改可重试，而不是关掉后让首次生成去撞失败。无活动回合才重启，
+      // 有回合（仅预览模式可能）保持现状，留给下次重连/重启生效（A0952 同款纪律）。
+      if (!busy) {
+        await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+      }
       void probeRuntime('background')
       closeInitialSetup()
     } catch (e) {

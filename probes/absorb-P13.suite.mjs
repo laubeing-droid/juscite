@@ -35032,3 +35032,174 @@ section('P13-W192', '#192 runtime 启动预算超时面有界重试兜底（冷�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ==== P13-W193 #193（P1）首配保存后模型端点配置即时生效（2026-12-27 登记）====
+// 票面：端点/凭据只经 spawn env 注入（runtime-client providerEnv），settings:set 只
+// 落盘，reconnect 无 forceRestart 保留健康旧进程，向导保存只 probe 不重启 → 保存后
+// 不重启首次生成被阻断（基线 run0-smoke-dev5/6/7 "runtime is not running"；dev8 warm
+// spawn byok_invalid_base_url: not https）。修复两面：①向导保存走显式 forceRestart
+// 重连（renderer 面，InitialSetupDialog.test.ts 防复发）；②reconnect({forceRestart:
+// true}) 对在途 boot 先结算再真 respawn——在途 boot 的 env 是保存前快照，join 它会把
+// 旧 env 进程当 ready 回报（本段面①钉死：恰 2 次 spawn 且第二代 env=保存后端点）。
+section('P13-W193', '#193 保存后 forceRestart 重连让新 spawn env 真进子进程（含在途 boot 结算与 byok 具名失败）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { once } = await import('node:events');
+  const { createServer } = await import('node:http');
+  const { createRequire } = await import('node:module');
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const { runInNewContext } = await import('node:vm');
+  const { fileURLToPath } = await import('node:url');
+
+  const shellSourceDir = fileURLToPath(new URL('../shell-source', import.meta.url));
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+
+  // 真编译真产物（esbuild 直编 runtime-client.ts）；启动预算不补丁——本段各面都在
+  // 秒级 READY 内收敛，无超时面，全部按源码实跑。
+  const compiled = shellRequire('esbuild').buildSync({
+    stdin: { contents: 'export { RuntimeSupervisor } from "./src/main/runtime-client.ts";', resolveDir: shellSourceDir, loader: 'ts' },
+    format: 'cjs', platform: 'node', bundle: true, external: ['electron'], write: false, logLevel: 'silent'
+  }).outputFiles[0].text;
+
+  const root = mkdtempSync(join(tmpdir(), 'juscite-p13-w193-'));
+  const entryDir = join(root, 'juscite', 'boot');
+  mkdirSync(entryDir, { recursive: true });
+  writeFileSync(join(entryDir, 'serve-entry.js'), 'process.exit(0)');
+
+  const health = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"status":"ok","service":"juscite","mode":"serve"}');
+  });
+  health.listen(0, '127.0.0.1');
+  await once(health, 'listening');
+  const healthPort = health.address().port;
+
+  const spawned = [];
+  const spawnEnvs = [];
+  let behavior = null; // (child, nth) => void：每个 spawn 出来的合成子进程怎么演
+  const mockSpawn = (_exec, _args, opts) => {
+    spawnEnvs.push({
+      JUSCITE_BASE_URL: opts.env.JUSCITE_BASE_URL,
+      JUSCITE_API_KEY: opts.env.JUSCITE_API_KEY,
+      JUSCITE_MODEL: opts.env.JUSCITE_MODEL,
+      JUSCITE_MODEL_PROFILE_ID: opts.env.JUSCITE_MODEL_PROFILE_ID
+    });
+    const child = Object.assign(new EventEmitter(), {
+      pid: 2000 + spawned.length + 1,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      exitCode: null,
+      signalCode: null,
+      connected: false,
+      kill: () => { setImmediate(() => child.emit('exit', null, 'SIGTERM')); return true; }
+    });
+    spawned.push(child);
+    if (behavior) behavior(child, spawned.length);
+    return child;
+  };
+  const module = { exports: {} };
+  runInNewContext(compiled, {
+    module, exports: module.exports, process, console, Buffer, URL, AbortController, AbortSignal,
+    performance, setTimeout, clearTimeout, setInterval, clearInterval,
+    require: name => {
+      if (name === 'electron') return { app: {} };
+      if (name === 'node:child_process') return { ...shellRequire(name), spawn: mockSpawn };
+      return shellRequire(name);
+    }
+  });
+  const { RuntimeSupervisor } = module.exports;
+  const readyLine = (child, port) => child.stdout.write(`JUSCITE_READY ${JSON.stringify({ port })}\n`);
+
+  // settings 真源替身：provider() 在 spawnOnce 时刻取快照（真实语义）——保存前空端点，
+  // 「保存」= 切成 ollama 档 loopback http + 合成 Key（票面配方，ollama 档放行 loopback）。
+  const saved = { baseUrl: 'http://127.0.0.1:11434', apiKey: 'sk-synth-runtime-0123456789abcdef-B0R3', model: 'synthetic-model', endpointFormat: 'chat_completions', profileId: 'ollama' };
+  const blank = { baseUrl: '', apiKey: '', model: '', endpointFormat: '', profileId: '' };
+  let settings = blank;
+  const makeSupervisor = () => new RuntimeSupervisor({
+    appRoot: root, dataDir: root, preferredPort: 38903,
+    provider: () => ({ ...settings }),
+    onLog: () => {}
+  });
+
+  const waitFor = async (predicate, what) => {
+    const deadline = Date.now() + 5000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error('P13-W193 waitFor 超时: ' + what);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  const closeServer = (srv) => new Promise((resolve) => { srv.closeAllConnections?.(); srv.close(() => resolve()); });
+
+  try {
+    // ① 票面主面：冷启动 boot 在途（READY 未落定）时向导保存 → reconnect({forceRestart:
+    //    true}) 必须结算旧 boot 再真 respawn；第二代子进程 env=保存后端点/凭据。登记时
+    //    旧代码 join 在途 boot：恰 1 次 spawn 且 env 为保存前空值（红面）。
+    spawned.length = 0; spawnEnvs.length = 0;
+    settings = { ...blank };
+    behavior = (child, nth) => { if (nth === 1) setTimeout(() => readyLine(child, healthPort), 150); else setImmediate(() => readyLine(child, healthPort)); };
+    const supervisor = makeSupervisor();
+    const boot = supervisor.start();
+    await waitFor(() => spawned.length === 1, 'spawn1（保存前旧 env 代的 spawn）');
+    settings = { ...saved }; // 用户此刻在首配向导点保存（settings:set 落盘完成）
+    const receipt = await supervisor.reconnect({ forceRestart: true });
+    await boot;
+    assert.equal(receipt.ready, true, '保存后重连必须回报在线');
+    assert.equal(spawned.length, 2, `保存后必须真 respawn 恰一次（spawn 总数 2），实得 ${spawned.length}`);
+    assert.equal(spawnEnvs[0].JUSCITE_BASE_URL, '', '第一代子进程必须是保存前的旧 env（票面：空端点）');
+    assert.equal(spawnEnvs[1].JUSCITE_BASE_URL, saved.baseUrl, '第二代子进程必须拿到保存后的端点（#193 核心）');
+    assert.equal(spawnEnvs[1].JUSCITE_API_KEY, saved.apiKey, '第二代子进程必须拿到保存后的凭据');
+    assert.equal(spawnEnvs[1].JUSCITE_MODEL, saved.model, '第二代子进程必须拿到保存后的模型');
+    assert.equal(spawnEnvs[1].JUSCITE_MODEL_PROFILE_ID, saved.profileId, '第二代子进程必须拿到保存后的厂商档（loopback 放行判定归属）');
+    assert.equal(supervisor.currentGeneration(), 2);
+    assert.equal(supervisor.isReady(), true);
+    await supervisor.stop();
+
+    // ② 已健康进程面：保存 → forceRestart → 真 respawn 带新 env（无 forceRestart 的
+    //    健康优先语义由面③钉住，此处只验显式通道真杀真换）。
+    spawned.length = 0; spawnEnvs.length = 0;
+    settings = { ...blank };
+    behavior = (child) => setImmediate(() => readyLine(child, healthPort));
+    const warm = makeSupervisor();
+    await warm.start();
+    assert.equal(spawnEnvs[0].JUSCITE_BASE_URL, '', '温启动首代 env 为保存前空端点');
+    settings = { ...saved };
+    const rec2 = await warm.reconnect({ forceRestart: true });
+    assert.equal(rec2.ready, true);
+    assert.equal(spawned.length, 2, `健康进程显式 forceRestart 必须 respawn（spawn 总数 2），实得 ${spawned.length}`);
+    assert.equal(spawnEnvs[1].JUSCITE_BASE_URL, saved.baseUrl, 'respawn 后子进程必须拿到保存后的端点');
+    assert.equal(warm.currentGeneration(), 2);
+    await warm.stop();
+
+    // ③ 健康优先语义保持：无 forceRestart 的重连不杀健康进程（#165 S1，防本修复外溢）。
+    spawned.length = 0; spawnEnvs.length = 0;
+    settings = { ...blank };
+    const calm = makeSupervisor();
+    await calm.start();
+    const rec3 = await calm.reconnect();
+    assert.equal(rec3.ready, true);
+    assert.equal(spawned.length, 1, `健康进程普通重连不得被杀（spawn 总数 1），实得 ${spawned.length}`);
+    assert.equal(calm.currentGeneration(), 1);
+    await calm.stop();
+
+    // ④ dev8 面：无效组合（remote 档强制 https + loopback http）在保存时刻具名失败
+    //    （byok_invalid_base_url），不得留下半代进程假在线。
+    spawned.length = 0; spawnEnvs.length = 0;
+    settings = { ...blank };
+    const byok = makeSupervisor();
+    await byok.start();
+    settings = { ...saved, profileId: '' }; // profileId 缺省 → remote 档 → loopback http 被拒
+    await assert.rejects(() => byok.reconnect({ forceRestart: true }), (error) => /byok_invalid_base_url/.test(error.message));
+    assert.equal(spawned.length, 1, `无效配置必须具名失败且不补 spawn（spawn 总数 1），实得 ${spawned.length}`);
+    assert.equal(byok.isReady(), false, '无效配置 respawn 失败不得虚报在线');
+    await byok.stop();
+
+    console.log('P13-W193 ALL PASS: 在途boot结算→真respawn恰2次且二代env=保存后值（面①）＋健康进程显式通道真换（面②）＋无forceRestart仍健康优先（面③）＋无效组合保存时具名失败不虚报（面④）');
+  } finally {
+    behavior = null;
+    await closeServer(health);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
