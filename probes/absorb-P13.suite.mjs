@@ -34892,11 +34892,12 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
 // 背景：2026-12-04 换源重排清空 asar-src 顶层 node_modules，壳 tsc 直出 CJS 的裸
 // require(zod/semver/node-pty) 打包态无处解析——主进程模块初始化即抛
 // Cannot find module 'zod' 弹模态 Error，app-dir 冷启动全堵（三次独立复现）。
-// 守卫三面：①双打包脚本结构不变量（补齐步在 pack 前＋pack 用原生包外置展开 glob）；
+// 守卫四面：①双打包脚本结构不变量（补齐步在 pack 前＋pack 用原生包外置展开 glob＋pack 后 verifyAsarShellDeps）；
 // ②补齐步功能面（合成 fixture：闭包递归/内建与相对过滤/native 检测/pdb 与异平台
-// prebuilds 裁剪/陈旧清理/缺供体 fail-closed）；③实面补齐（gate 链同款 CLI，冷树
-// 降级 NOT_RUN——同 JUSCITE_VERIFY_PLUGIN_TREE 口径，打包轮 warm tree 必跑）。
-section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在链、闭包自足、原生包外置与缺供体 fail-closed', async () => {
+// prebuilds 裁剪/陈旧清理/缺供体 fail-closed/buildUnpackGlob 去重/合成 ASAR header+unpacked 校验）；
+// ③userData 启动顺序守卫（user-data-boot.ts 零三方依赖且为 index.ts 首行 import，out/main/index.js 编译态先于 zod/semver require）；
+// ④实面补齐与实包 ASAR 校验（冷树降级 NOT_RUN——打包轮 warm tree 必跑）。
+section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在链、闭包自足、原生包外置、pack 后校验与 userData 首启隔离', async () => {
   const { default: assert } = await import('node:assert/strict')
   const { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync } = await import('node:fs')
   const { join, dirname, resolve } = await import('node:path')
@@ -34909,9 +34910,12 @@ section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在�
     const script = readFileSync(join(repo, 'packaging/scripts', name + '.mjs'), 'utf8')
     const stage = script.indexOf('await stageShellDeps(')
     const pack = script.indexOf("[ASAR_CLI, 'pack'")
+    const verify = script.indexOf('verifyAsarShellDeps(')
     assert.ok(stage > 0, `${name}: stageShellDeps 调用在位`)
     assert.ok(stage < pack, `${name}: 壳依赖补齐步必须先于 asar pack`)
+    assert.ok(script.includes('buildUnpackGlob('), `${name}: unpackGlob 必须经 buildUnpackGlob 去重构造`)
     assert.ok(script.includes("'--unpack-dir', unpackGlob"), `${name}: pack 必须用含原生包外置项的 unpackGlob`)
+    assert.ok(verify > pack, `${name}: verifyAsarShellDeps 必须在 asar pack 之后执行`)
   }
 
   // ② 功能面（合成 fixture，零实仓写面）
@@ -34956,7 +34960,125 @@ section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在�
     assert.deepEqual(readdirSync(join(nmDir, 'fake-native', 'prebuilds')), ['win32-x64'], 'prebuilds 平台只留 win32-x64（产品面）')
     assert.throws(() => mod.resolveClosure(['fake-broken'], shellNm), /shell dependency missing: synthetic-missing/, '缺供体 fail-closed')
 
-    // ③ 实面补齐（gate 链同款 CLI；冷树降级 NOT_RUN）
+    // buildUnpackGlob 去重单测
+    assert.equal(
+      mod.buildUnpackGlob('{juscite,node_modules/node-pty}', ['node-pty']),
+      '{juscite,node_modules/node-pty}',
+      'buildUnpackGlob 对已存在原生包精确去重'
+    )
+    assert.equal(
+      mod.buildUnpackGlob('{juscite,vendor}', ['node-pty']),
+      '{juscite,vendor,node_modules/node-pty}',
+      'buildUnpackGlob 追加缺失原生包至单大括号内'
+    )
+
+    // 合成 ASAR header + unpacked .node 校验单测（跨平台纯 Node）
+    const buildSyntheticAsar = (headerObj) => {
+      const jsonBuf = Buffer.from(JSON.stringify(headerObj), 'utf8')
+      const paddedJsonLen = Math.ceil(jsonBuf.length / 4) * 4
+      const headerPicklePayloadSize = 4 + paddedJsonLen
+      const headerPickleSize = 4 + headerPicklePayloadSize
+      const buf = Buffer.alloc(16 + paddedJsonLen)
+      buf.writeUInt32LE(4, 0)
+      buf.writeUInt32LE(headerPickleSize, 4)
+      buf.writeUInt32LE(headerPicklePayloadSize, 8)
+      buf.writeUInt32LE(jsonBuf.length, 12)
+      jsonBuf.copy(buf, 16)
+      return buf
+    }
+    const fakeAsar = join(tmp, 'synthetic-app.asar')
+    const fakeUnpackedNode = join(`${fakeAsar}.unpacked`, 'node_modules', 'fake-native', 'lib', 'pty.node')
+    writeFileSync(fakeAsar, buildSyntheticAsar({
+      files: {
+        node_modules: {
+          files: {
+            'fake-zod': { files: { 'package.json': { size: 2, offset: '0' } } },
+            'fake-native': {
+              files: {
+                'package.json': { size: 2, offset: '2' },
+                lib: { files: { 'pty.node': { size: 8, unpacked: true } } },
+              },
+            },
+          },
+        },
+      },
+    }))
+    mkdirSync(dirname(fakeUnpackedNode), { recursive: true })
+    writeFileSync(fakeUnpackedNode, Buffer.alloc(8))
+    const verified = mod.verifyAsarShellDeps(fakeAsar, ['fake-zod', 'fake-native'], ['fake-native'])
+    assert.deepEqual(verified.verifiedPkgs, ['fake-zod', 'fake-native'], 'verifyAsarShellDeps 合法合成包通过')
+    assert.throws(
+      () => mod.verifyAsarShellDeps(fakeAsar, ['fake-zod', 'missing-pkg'], []),
+      /asar shell dependency missing in header/,
+      'verifyAsarShellDeps 缺包 fail-closed'
+    )
+    rmSync(fakeUnpackedNode, { force: true })
+    assert.throws(
+      () => mod.verifyAsarShellDeps(fakeAsar, ['fake-zod', 'fake-native'], ['fake-native']),
+      /asar unpacked native binary missing on disk/,
+      'verifyAsarShellDeps 缺 unpacked .node 磁盘文件 fail-closed'
+    )
+    const packedNativeAsar = join(tmp, 'synthetic-packed-native.asar')
+    writeFileSync(packedNativeAsar, buildSyntheticAsar({
+      files: {
+        node_modules: {
+          files: {
+            'fake-native': {
+              files: {
+                'package.json': { size: 2, offset: '0' },
+                lib: { files: { 'pty.node': { size: 8, offset: '2' } } },
+              },
+            },
+          },
+        },
+      },
+    }))
+    assert.throws(
+      () => mod.verifyAsarShellDeps(packedNativeAsar, ['fake-native'], ['fake-native']),
+      /missing unpacked \.node in header/,
+      'verifyAsarShellDeps 原生 .node 未外置 fail-closed'
+    )
+
+    // ③ userData 启动顺序与零三方依赖守卫（always-run 源码面 + 已构建 shell-source/out 编译面）
+    const bootSrcPath = join(repo, 'shell-source', 'src', 'main', 'user-data-boot.ts')
+    assert.ok(existsSync(bootSrcPath), 'user-data-boot.ts 独立启动隔离模块在位')
+    const bootSrc = readFileSync(bootSrcPath, 'utf8')
+    assert.ok(bootSrc.includes("app.setPath('userData'"), 'user-data-boot.ts 必须调用 app.setPath(userData)')
+    for (const m of bootSrc.matchAll(/^\s*import\s+[\s\S]*?\s+from\s+['"]([^'"]+)['"]/gm)) {
+      const spec = m[1]
+      assert.ok(
+        spec === 'electron' || spec.startsWith('node:') || spec === './data-root.js',
+        `user-data-boot.ts 禁止引入三方依赖: ${spec}`
+      )
+    }
+    const indexTsSrc = readFileSync(join(repo, 'shell-source', 'src', 'main', 'index.ts'), 'utf8')
+    const firstImportMatch = indexTsSrc.match(/^\s*import\s+[^\n]+$/m)
+    assert.ok(
+      firstImportMatch && firstImportMatch[0].includes('./user-data-boot.js'),
+      `shell-source/src/main/index.ts 首条 import 必须为 ./user-data-boot.js，实为: ${firstImportMatch ? firstImportMatch[0] : 'none'}`
+    )
+    const compiledMain = join(repo, 'shell-source', 'out', 'main', 'index.js')
+    if (existsSync(compiledMain)) {
+      const compiledSrc = readFileSync(compiledMain, 'utf8')
+      const idxBoot = compiledSrc.indexOf('require("./user-data-boot.js")')
+      const idxProvider = compiledSrc.indexOf('app-settings-provider')
+      const idxUpdater = compiledSrc.indexOf('./updater.js')
+      assert.ok(idxBoot > 0, 'shell-source/out/main/index.js 必须含 require("./user-data-boot.js")')
+      assert.ok(idxBoot < idxProvider && idxBoot < idxUpdater, '编译态 user-data-boot.js 必须先于 app-settings-provider 与 updater 执行')
+      const realFaces = mod.scanBareRequires(join(repo, 'shell-source', 'out'))
+      for (const expectedFace of ['node-pty', 'semver', 'zod']) {
+        assert.ok(realFaces.includes(expectedFace), `真实 shell-source/out 扫描覆盖 ${expectedFace}`)
+      }
+      const realShellNm = join(repo, 'shell-source', 'node_modules')
+      if (existsSync(realShellNm)) {
+        const realClosure = [...mod.resolveClosure(realFaces, realShellNm).keys()].sort()
+        for (const expectedPkg of ['node-addon-api', 'node-pty', 'semver', 'zod']) {
+          assert.ok(realClosure.includes(expectedPkg), `真实 shell-source/node_modules 闭包覆盖 ${expectedPkg}`)
+        }
+      }
+    }
+
+    // ④ 实面补齐与打包态 app.asar 校验（gate 链同款 CLI；冷树降级 NOT_RUN）
     const asarOut = join(repo, 'packaging', 'out', 'asar-src', 'out')
     if (!existsSync(join(asarOut, 'main'))) {
       console.log('NOT_RUN: packaging/out/asar-src/out 不在（冷树无打包面），实面补齐断言另测——打包轮 warm tree 必跑')
@@ -34967,6 +35089,7 @@ section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在�
     const summary = (cli.stdout || '').match(/^SHELL-DEPS-STAGED faces=(\S+) closure=(\S+) natives=(\S+)/m)
     assert.ok(summary, 'CLI 摘要行在位: ' + (cli.stdout || '').slice(-400))
     const staged = summary[2].split(',')
+    const natives = summary[3] === 'none' ? [] : summary[3].split(',')
     for (const face of summary[1].split(',')) assert.ok(staged.includes(face), `closure 覆盖 face ${face}`)
     const nmReal = join(repo, 'packaging', 'out', 'asar-src', 'node_modules')
     for (const name of staged) assert.ok(existsSync(join(nmReal, ...name.split('/'), 'package.json')), `实面在位 ${name}`)
@@ -34978,6 +35101,10 @@ section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在�
     const zodShell = JSON.parse(readFileSync(join(repo, 'shell-source', 'node_modules', 'zod', 'package.json'), 'utf8'))
     assert.equal(zodStaged.version, zodShell.version, 'staged zod 与 shell-source 同版本')
     assert.ok(!existsSync(join(nmReal, 'node-pty', 'prebuilds', 'darwin-arm64')), '实面 node-pty 异平台 prebuilds 已裁')
+    const realAppAsar = join(repo, 'packaging', 'out', 'app-dir', 'resources', 'app.asar')
+    if (existsSync(realAppAsar)) {
+      mod.verifyAsarShellDeps(realAppAsar, staged, natives)
+    }
     console.log(`P13-W183 实面: faces=${summary[1]} closure=${summary[2]} natives=${summary[3]}`)
   } finally {
     rmSync(tmp, { recursive: true, force: true })

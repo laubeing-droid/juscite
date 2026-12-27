@@ -6,6 +6,7 @@
  * unpacked 全树镜像。非批次分发门禁脚本（NSIS/zip 重出走 electron-builder）。
  */
 import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { stageShellDeps, buildUnpackGlob, verifyAsarShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -22,8 +23,8 @@ const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
 // 工作区工具目录（asar、unzipper、rcedit 等装机件）：JUSCITE_TOOLS_ROOT 指定，缺省取仓库同级的 .tools。
 const TOOLS_ROOT = process.env.JUSCITE_TOOLS_ROOT || fileURLToPath(new URL('../../.tools', import.meta.url));
 const ASAR_CLI = asarCli(join(TOOLS_ROOT, 'node_modules/@electron/asar/bin/asar.mjs'));
-// repack-lite 基线九项 unpack glob（construction-log §⑧）
-const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse}';
+// repack-lite 基线 unpack glob（construction-log §⑧ + #191 node-pty 原生外置）
+const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse,node_modules/node-pty}';
 const BASELINE_ASAR_BYTES = 78_557_839; // 2026-12-04 source candidate: original MiSans fonts embedded, unused root deps removed; measured header/content comparison in current VERIFICATION.
 // baseline override（issue #6 批1-01）：批1收尾首包因 CVE 裁树大幅缩容，±15% drift guard
 // 必须能对准新基线——优先读 packaging/out/repack-baseline.json 的 baselineAsarBytes，
@@ -98,9 +99,18 @@ for (const name of ['@earendil-works/pi-codemode', 'quickjs-wasi']) {
   mirror(p('runtime', 'node_modules', name), join(ASAR_SRC, 'juscite', 'node_modules', name));
 }
 
+// #191（P0）：壳主进程生产依赖入 asar 顶层 node_modules——main/preload 是 tsc 直出
+// CJS，裸 require(zod/semver/node-pty) 打包态落顶层解析；2026-12-04 换源重排清空
+// 顶层树后 boot 即抛 Cannot find module 'zod' 弹模态 Error（基线走查三次复现）。
+// 含 .node 的原生包经 buildUnpackGlob() 去重并入 unpack glob 真盘外置（asar 内不可 dlopen）。
+const shellDeps = await stageShellDeps();
+const unpackGlob = buildUnpackGlob(UNPACK_GLOB, shellDeps.natives);
+console.log(`[stage-shell-deps] faces=${shellDeps.faces.join(',')} closure=${shellDeps.staged.join(',')} natives=${shellDeps.natives.join(',') || 'none'} removed=${shellDeps.removed.join(',') || 'none'}`);
+
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
-sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', UNPACK_GLOB]);
+sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', unpackGlob]);
+verifyAsarShellDeps(OUT_ASAR, shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 
 const stagedDist = listFiles(join(ASAR_SRC, 'juscite', 'dist'));
@@ -134,6 +144,7 @@ try {
   if (code >= 8) throw new Error(`robocopy /MIR failed: exit ${code}`);
 }
 
+verifyAsarShellDeps(join(APP_RES, 'app.asar'), shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(APP_RES, 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine'));
 
 // #93 落点4：托盘 icon 落位（组管线一处 copy 黑白主标）。trayIconPath() 三候选中

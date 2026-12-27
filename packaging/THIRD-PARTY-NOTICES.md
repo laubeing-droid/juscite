@@ -139,3 +139,10 @@ Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apa
 - Source: https://github.com/laubeing-droid/legal-cn-core-codices, `dataset-latest`; the exact accepted release commit, source checksums and selection are retained in `packaging/laws-subset/law-data-subset-manifest.json`.
 - Dataset license: **CC BY 4.0**. The complete unmodified upstream license and attribution ship at `resources/law-data-subset/LCCC-LICENSE`. The subset retains original encoded records; selection does not certify current legal effect or applicability to an individual matter.
 
+## 13. Shell main-process production dependencies (asar top-level node_modules, #191)
+
+- Unmodified npm packages ship at the asar root `node_modules/` and resolve for the compiled shell main process (tsc-emitted CJS keeps bare requires external). Each package retains its own upstream `LICENSE` file.
+- `zod` **4.6.7** · MIT (runtime schema validation in `out/shared/contracts`).
+- `semver` **7.8.6** · ISC (version comparison in the shell updater).
+- `node-pty` **1.1.0** · MIT, with transitive `node-addon-api` **7.1.1** · MIT (terminal PTY; N-API prebuild for win32-x64 ships unpacked at `app.asar.unpacked/node_modules/node-pty/`, debug `.pdb` symbols and non-win32-x64 prebuilds are excluded at packaging).
+

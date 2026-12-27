@@ -22,10 +22,11 @@
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
  *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
+import { dataRoot } from './user-data-boot.js';
 import { app, BrowserWindow, crashReporter, desktopCapturer, dialog, Menu, net, Notification, screen, session, shell, systemPreferences, Tray, nativeImage, ipcMain, type MenuItemConstructorOptions, type Session, type WebContents } from 'electron';
 import { accessSync, appendFileSync, existsSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { createQuickEntry } from './quick-entry.js';
 import { resolveKeyboardShortcutBindings } from '../shared/keyboard-shortcuts.js';
@@ -60,11 +61,9 @@ import { bindTrayInstance, clearTrayStatus } from './tray-status.js';
 import { isAllowedDevPreviewUrl } from '../shared/dev-preview-url.js';
 import { importTemplatesOnce } from './template-library.js';
 import {
-  resolveDataRoot,
   resolveRuntimeDataDir,
   resolveBackupDir,
-  prepareDataRoot,
-  type DataRoot
+  prepareDataRoot
 } from './data-root.js';
 
 /** Verified from the artifact: APP_PRODUCT_NAME / APP_USER_MODEL_ID. */
@@ -82,24 +81,6 @@ let ctx: ShellContext | null = null;
 let quickEntryController: ReturnType<typeof createQuickEntry> | undefined;
 let tray: Tray | null = null;
 let isQuitting = false;
-
-// B0-R3 probe seam: a named env override pins userData to a synthetic profile
-// so keychain-migration probes run against a temp dir and NEVER touch the real
-// `%APPDATA%` profile. Production is unaffected (variable unset).
-const userDataOverride = process.env['JUSCITE_USER_DATA_DIR']?.trim();
-
-// C5 数据隔离第一层（port-plan §5.4.2）：0.3.0 唯一根 <appData>\<壳名>\v0.3\，
-// userData 落 root\shell、runtime 落 root\runtime。旧缝 JUSCITE_USER_DATA_DIR
-// 语义不变（只钉 userData，根治理整体跳过，B0-R3 类探针零回归）。
-const defaultUserData = app.getPath('userData'); // must read BEFORE any setPath
-const dataRoot: DataRoot = resolveDataRoot({
-  appDataPath: app.getPath('appData'),
-  userDataBaseName: basename(defaultUserData),
-  homePath: homedir(),
-  env: process.env
-});
-if (userDataOverride) app.setPath('userData', userDataOverride);
-else app.setPath('userData', dataRoot.shellDir);
 
 const logs = new LogSink();
 
