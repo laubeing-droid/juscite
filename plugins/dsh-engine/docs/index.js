@@ -1160,8 +1160,20 @@ function documentXml(content) {
     + '</w:body></w:document>'
 }
 
+// #222 导出件属性身份面：buildDocx 产物（文本修订副本/渲染导出/会话导出）的
+// Author/Creator/上次修改者/公司统一 Juscite 口吻（平台署名，不随输入变化；常量
+// 字节保持 buildZip 确定性产出——固定 1980-01-01 戳、无时间戳字段）。与 deliveries.js
+// DELIVERY_DOC_* / pptx.mjs / xlsx.mjs 构建器同一署名口径。
+const DOCX_CORE_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+  + '<dc:creator>Juscite</dc:creator><cp:lastModifiedBy>Juscite</cp:lastModifiedBy></cp:coreProperties>'
+const DOCX_APP_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+  + '<Application>Juscite</Application><Company>Juscite</Company></Properties>'
+
 /**
- * Build the OOXML package (three parts) for one document body.
+ * Build the OOXML package (body plus Juscite docProps identity face, #222) for one
+ * document body.
  * @param {string} content - rendered document body.
  * @returns {Buffer} `.docx` bytes.
  */
@@ -1174,6 +1186,8 @@ function buildDocx(content, bodyXml) {
         + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         + '<Default Extension="xml" ContentType="application/xml"/>'
         + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+        + '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'
         + '</Types>',
     },
     {
@@ -1181,8 +1195,12 @@ function buildDocx(content, bodyXml) {
       data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
+        + '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'
         + '</Relationships>',
     },
+    { name: 'docProps/core.xml', data: DOCX_CORE_PROPS_XML },
+    { name: 'docProps/app.xml', data: DOCX_APP_PROPS_XML },
     { name: 'word/document.xml', data: bodyXml || documentXml(content) },
   ])
 }

@@ -141,7 +141,58 @@ async function stripInternalParts(bytes) {
   return { bytes: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), stripped }
 }
 
-/** 意见书 .docx（最小原生 OOXML 三部件，buildTrackedDocx 同款纪律：确定性、零依赖）。 */
+// ── #222 外发副本属性身份面：导出件 docProps 统一 Juscite 口吻 ──
+// 源件属性面（作者 dc:creator/cp:lastModifiedBy、单位 app:Company/Manager、编辑环境
+// Application 指纹）一律不随件带出，属性窗署名与修订/批注署名（REVIEW_AUTHOR=juscite）
+// 同一口吻；常量字节无时间戳，冻结哈希链（sha256）可复算。与 pptx.mjs/xlsx.mjs 构建
+// 器同一署名口径。
+const DELIVERY_DOC_AUTHOR = 'Juscite'
+const DELIVERY_CORE_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+  + `<dc:creator>${DELIVERY_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DELIVERY_DOC_AUTHOR}</cp:lastModifiedBy></cp:coreProperties>`
+const DELIVERY_APP_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>${DELIVERY_DOC_AUTHOR}</Application><Company>${DELIVERY_DOC_AUTHOR}</Company></Properties>`
+const DELIVERY_DOC_PROPS_OVERRIDES = [
+  { part: 'docProps/core.xml', contentType: 'application/vnd.openxmlformats-package.core-properties+xml', relType: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties' },
+  { part: 'docProps/app.xml', contentType: 'application/vnd.openxmlformats-officedocument.extended-properties+xml', relType: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties' },
+]
+
+/**
+ * 外发副本属性身份面整面换新：docProps/core.xml 与 docProps/app.xml 换成 Juscite 正本，
+ * 其余部件原字节保留；部件缺失时补齐正本并登记 [Content_Types].xml Override 与
+ * _rels/.rels 关系（不产生悬空部件）。
+ */
+async function applyDeliveryDocProps(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  const missing = DELIVERY_DOC_PROPS_OVERRIDES.filter((item) => !zip.file(item.part))
+  zip.file('docProps/core.xml', DELIVERY_CORE_PROPS_XML)
+  zip.file('docProps/app.xml', DELIVERY_APP_PROPS_XML)
+  if (missing.length) {
+    const types = zip.file('[Content_Types].xml')
+    const rels = zip.file('_rels/.rels')
+    if (types && rels) {
+      let typesText = await types.async('string')
+      let relsText = await rels.async('string')
+      let nextRelId = 0
+      for (const match of relsText.matchAll(/Id="rId(\d+)"/g)) nextRelId = Math.max(nextRelId, Number(match[1]))
+      for (const item of missing) {
+        if (!typesText.includes(`PartName="/${item.part}"`)) {
+          typesText = typesText.replace('</Types>', `<Override PartName="/${item.part}" ContentType="${item.contentType}"/></Types>`)
+        }
+        if (!relsText.includes(`Target="${item.part}"`)) {
+          nextRelId += 1
+          relsText = relsText.replace('</Relationships>', `<Relationship Id="rId${nextRelId}" Type="${item.relType}" Target="${item.part}"/></Relationships>`)
+        }
+      }
+      zip.file('[Content_Types].xml', typesText)
+      zip.file('_rels/.rels', relsText)
+    }
+  }
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+}
+
+/** 意见书 .docx（最小原生 OOXML 五部件，buildTrackedDocx 同款纪律：确定性、零依赖；
+ * docProps 身份面同 #222 Juscite 口吻）。 */
 async function buildOpinionDocx(markdown, title) {
   const bold = (text) => `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${xmlEscapeValue(text)}</w:t></w:r>`
   const plain = (text) => `<w:r><w:t xml:space="preserve">${xmlEscapeValue(text)}</w:t></w:r>`
@@ -161,8 +212,10 @@ async function buildOpinionDocx(markdown, title) {
     + body + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
     + '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>'
   const zip = new JSZip()
-  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
-  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>')
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>')
+  zip.file('docProps/core.xml', DELIVERY_CORE_PROPS_XML)
+  zip.file('docProps/app.xml', DELIVERY_APP_PROPS_XML)
   zip.file('word/document.xml', xml)
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }
@@ -844,6 +897,10 @@ export function createDeliveriesService({ db, docs, docx, exportDir, now = () =>
     const redlineStripped = want('redline') ? await stripInternalParts(redline) : null
     const cleanStripped = want('clean') && want('redline') ? await stripInternalParts(clean) : null
     const stripped = [...new Set([...(redlineStripped?.stripped ?? []), ...(cleanStripped?.stripped ?? [])])]
+    // ── 4.5) 属性身份面（#222）：导出件 docProps 整面 Juscite 口吻，源件外部作者
+    // 署名/单位不随件带出；后续回读与字节校验均以换新后字节为准 ──
+    if (redlineStripped) redlineStripped.bytes = await applyDeliveryDocProps(redlineStripped.bytes)
+    if (cleanStripped) cleanStripped.bytes = await applyDeliveryDocProps(cleanStripped.bytes)
     // ── 5) 回读修订与原包未改 part 后方发布副本（C028） ──
     const wIdOf = (ids) => ids.map((row) => String(row?.w_id ?? row))
     if (redlineStripped) {

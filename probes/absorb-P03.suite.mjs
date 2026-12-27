@@ -4804,15 +4804,24 @@ section('P03-W52', '成套审查导出与交付冻结（corrected docx 服务端
       + `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>标的额：壹佰万元整。</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
       + `<w:sectPr/></w:body></w:document>`;
     const commentsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}" xmlns:w14="${W14}"><w:comment w:id="10" w:author="对方律师" w:date="2026-12-08T00:00:00Z" w:initials="对方"><w:p><w:r><w:t>管辖约定需核实</w:t></w:r></w:p></w:comment></w:comments>`;
-    const buildSourceBytes = async () => {
+    // #222 防复发样张面：withExternalProps=true 时源件携带外部作者 docProps（作者/上次
+    // 修改者=外部合成律师、公司=外部合成律所、应用=外部合成样张生成器），验冻结产物
+    // 属性身份面整面换新、外部署名与单位不随件带出。
+    const EXTERNAL_CORE_PROPS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>P03W52 外部署名样张</dc:title><dc:creator>外部合成律师（走查样张）</dc:creator><cp:lastModifiedBy>外部合成律师（走查样张）</cp:lastModifiedBy></cp:coreProperties>';
+    const EXTERNAL_APP_PROPS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>外部合成样张生成器</Application><Company>外部合成律所（虚构）</Company></Properties>';
+    const buildSourceBytes = async (withExternalProps = false) => {
       const zip = new JSZip();
-      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/customXml/item1.xml" ContentType="application/xml"/></Types>');
-      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/customXml/item1.xml" ContentType="application/xml"/>' + (withExternalProps ? '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' : '') + '</Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' + (withExternalProps ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>' : '') + '</Relationships>');
       zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdC1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rIdN1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="../customXml/item1.xml"/></Relationships>');
       zip.file('word/document.xml', documentXml);
       zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style></w:styles>`);
       zip.file('word/comments.xml', commentsXml);
       zip.file('customXml/item1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><data xmlns="${NEGOTIATION_NS}"><row><clause>总价条款</clause><position>conceded</position><floor>内部底线：总价可下浮8%</floor></row></data>`);
+      if (withExternalProps) {
+        zip.file('docProps/core.xml', EXTERNAL_CORE_PROPS);
+        zip.file('docProps/app.xml', EXTERNAL_APP_PROPS);
+      }
       return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     };
     const sourceBytes = await buildSourceBytes();
@@ -4933,6 +4942,38 @@ section('P03-W52', '成套审查导出与交付冻结（corrected docx 服务端
     const opinionDoc = await opinionZip.file('word/document.xml').async('string');
     assert.ok(opinionDoc.includes('审查意见书') && opinionDoc.includes('juscite'), '意见书 docx 可解析且带署名');
 
+    // ── 预期 8.5（#222 防复发）：导出件属性身份面——源件无 docProps 时三件产物补齐
+    // Juscite 正本并登记 Content_Types Override 与 .rels 关系（Author/Creator 不全空）──
+    step('8.5 导出件属性身份面补齐（#222）');
+    const redTypes = await redZip.file('[Content_Types].xml').async('string');
+    const redRels = await redZip.file('_rels/.rels').async('string');
+    const redCore = await redZip.file('docProps/core.xml').async('string');
+    const redApp = await redZip.file('docProps/app.xml').async('string');
+    assert.ok(/<dc:creator>Juscite<\/dc:creator>/.test(redCore) && /<cp:lastModifiedBy>Juscite<\/cp:lastModifiedBy>/.test(redCore), '红线版属性 Author/上次修改者应统一 Juscite 口吻');
+    assert.ok(/<Application>Juscite<\/Application>/.test(redApp) && /<Company>Juscite<\/Company>/.test(redApp), '红线版属性公司/应用面应统一 Juscite 口吻');
+    assert.ok(redTypes.includes('PartName="/docProps/core.xml"') && redTypes.includes('PartName="/docProps/app.xml"') && redRels.includes('Target="docProps/core.xml"') && redRels.includes('Target="docProps/app.xml"'), '补齐的 docProps 应登记 Content_Types Override 与 .rels 关系（不产生悬空部件）');
+    const cleanCore = await cleanZip.file('docProps/core.xml').async('string');
+    const cleanApp = await cleanZip.file('docProps/app.xml').async('string');
+    assert.ok(/<dc:creator>Juscite<\/dc:creator>/.test(cleanCore) && /<cp:lastModifiedBy>Juscite<\/cp:lastModifiedBy>/.test(cleanCore) && /<Company>Juscite<\/Company>/.test(cleanApp), '清洁版属性身份面应统一 Juscite 口吻');
+    const opinionCore = await opinionZip.file('docProps/core.xml').async('string');
+    const opinionApp = await opinionZip.file('docProps/app.xml').async('string');
+    assert.ok(/<dc:creator>Juscite<\/dc:creator>/.test(opinionCore) && /<cp:lastModifiedBy>Juscite<\/cp:lastModifiedBy>/.test(opinionCore) && /<Company>Juscite<\/Company>/.test(opinionApp), '意见书属性身份面应统一 Juscite 口吻（docProps 补齐）');
+
+    // ── 预期 8.6（#222 防复发）：富样张（源件携带外部署名 docProps）→ 三件 docx 产物
+    // 属性整面换新为 Juscite 口吻，外部作者署名/单位/应用指纹不随件带出 ──
+    step('8.6 富样张外部署名不外泄（#222）');
+    const richImported = await rig.api('/docx/import', { filename: 'P03W52外部署名样张.docx', contentBase64: (await buildSourceBytes(true)).toString('base64') });
+    const richFrozen = await rig.api('/deliveries/review/freeze', { ...selectionOf(), documentId: richImported.document.id });
+    assert.equal(richFrozen.delivery.status, 'frozen', '富样张冻结应成功');
+    const richDir = join(rig.root, 'exports', richFrozen.delivery.artifactDir);
+    for (const label of ['红线批注版.docx', '清洁版.docx', '意见书.docx']) {
+      const richZip = await JSZip.loadAsync(readFileSync(join(richDir, label)));
+      const richCore = await richZip.file('docProps/core.xml').async('string');
+      const richApp = await richZip.file('docProps/app.xml').async('string');
+      assert.ok(/<dc:creator>Juscite<\/dc:creator>/.test(richCore) && /<cp:lastModifiedBy>Juscite<\/cp:lastModifiedBy>/.test(richCore) && /<Company>Juscite<\/Company>/.test(richApp), `${label}属性身份面应整面换新为 Juscite 口吻`);
+      assert.ok(!richCore.includes('外部合成律师') && !richApp.includes('外部合成律师') && !richApp.includes('外部合成律所') && !richApp.includes('外部合成样张生成器'), `${label}不得携带源件外部作者署名与单位（外发身份外泄面）`);
+    }
+
     // ── 预期 9：字节校验 + 具名 stale（冻结文件同长换字 → byte_verify_failed）──
     step('9 冻结文件同长换字节核验');
     const redlinePath = join(artifactDir, '红线批注版.docx');
@@ -5024,6 +5065,13 @@ section('P03-W52', '成套审查导出与交付冻结（corrected docx 服务端
     assert.ok(/跨段/.test(routeItems['cross-1'].reason), '跨段拒绝应具名跨段原因');
     assert.deepEqual(routeRes.body.applied_ids, ['ok-1'], '未落稿项绝不写已改（applied_ids 只含实际落痕）');
     const firstExportBytes = readFileSync(routeRes.body.path);
+    // #222 防复发：文本修订副本（buildTrackedDocx/buildDocx 产物）docProps 身份面补齐 Juscite
+    const trackedZip = await JSZip.loadAsync(firstExportBytes);
+    const trackedCore = await trackedZip.file('docProps/core.xml').async('string');
+    const trackedApp = await trackedZip.file('docProps/app.xml').async('string');
+    const trackedTypes = await trackedZip.file('[Content_Types].xml').async('string');
+    assert.ok(/<dc:creator>Juscite<\/dc:creator>/.test(trackedCore) && /<cp:lastModifiedBy>Juscite<\/cp:lastModifiedBy>/.test(trackedCore) && /<Company>Juscite<\/Company>/.test(trackedApp), '文本修订副本属性身份面应统一 Juscite 口吻（不再全空）');
+    assert.ok(trackedTypes.includes('PartName="/docProps/core.xml"') && trackedTypes.includes('PartName="/docProps/app.xml"'), '文本修订副本 docProps 应登记 Content_Types Override');
     const routeEmpty = await rig.request('/review/revisions', {
       text: routeText, author: 'juscite', filename: 'P03W52全拒.docx',
       edits: [{ id: 'x', start: crossStart, end: crossStart + 6, before: crossBefore, after: '仓库。三段' }],
