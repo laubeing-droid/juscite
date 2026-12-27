@@ -34888,6 +34888,189 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
   }
 })
 
+// ==== P13-W183 #191（P0）壳生产依赖入包守卫（2026-12-27 登记）====
+// 背景：2026-12-04 换源重排清空 asar-src 顶层 node_modules，壳 tsc 直出 CJS 的裸
+// require(zod/semver/node-pty) 打包态无处解析——主进程模块初始化即抛
+// Cannot find module 'zod' 弹模态 Error，app-dir 冷启动全堵（三次独立复现）。
+// 守卫三面：①双打包脚本结构不变量（补齐步在 pack 前＋pack 用原生包外置展开 glob）；
+// ②补齐步功能面（合成 fixture：闭包递归/内建与相对过滤/native 检测/pdb 与异平台
+// prebuilds 裁剪/陈旧清理/缺供体 fail-closed）；③实面补齐（gate 链同款 CLI，冷树
+// 降级 NOT_RUN——同 JUSCITE_VERIFY_PLUGIN_TREE 口径，打包轮 warm tree 必跑）。
+section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在链、闭包自足、原生包外置与缺供体 fail-closed', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync } = await import('node:fs')
+  const { join, dirname, resolve } = await import('node:path')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const { spawnSync } = await import('node:child_process')
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+  // ① 双打包脚本结构不变量（always-run）
+  for (const name of ['b9x-repack', 'repack-lite']) {
+    const script = readFileSync(join(repo, 'packaging/scripts', name + '.mjs'), 'utf8')
+    const stage = script.indexOf('await stageShellDeps(')
+    const pack = script.indexOf("[ASAR_CLI, 'pack'")
+    assert.ok(stage > 0, `${name}: stageShellDeps 调用在位`)
+    assert.ok(stage < pack, `${name}: 壳依赖补齐步必须先于 asar pack`)
+    assert.ok(script.includes("'--unpack-dir', unpackGlob"), `${name}: pack 必须用含原生包外置项的 unpackGlob`)
+  }
+
+  // ② 功能面（合成 fixture，零实仓写面）
+  const tmp = join(repo, 'probes', 'out', 'P13-W183-fixture')
+  rmSync(tmp, { recursive: true, force: true })
+  try {
+    const shellNm = join(tmp, 'shell-nm')
+    const pkg = (name, deps = {}) => {
+      const dir = join(shellNm, name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', dependencies: deps }))
+      return dir
+    }
+    pkg('fake-zod', { 'fake-dep': '^1' })
+    pkg('fake-dep')
+    const nativeDir = pkg('fake-native', { 'fake-zod': '^1' })
+    mkdirSync(join(nativeDir, 'lib'), { recursive: true })
+    writeFileSync(join(nativeDir, 'lib', 'pty.node'), Buffer.alloc(8))
+    for (const plat of ['win32-x64', 'linux-x64']) {
+      mkdirSync(join(nativeDir, 'prebuilds', plat), { recursive: true })
+      writeFileSync(join(nativeDir, 'prebuilds', plat, 'x.node'), Buffer.alloc(8))
+    }
+    writeFileSync(join(nativeDir, 'debug.pdb'), Buffer.alloc(8))
+    pkg('fake-broken', { 'synthetic-missing': '*' })
+    const outRoot = join(tmp, 'out')
+    mkdirSync(join(outRoot, 'main'), { recursive: true })
+    mkdirSync(join(outRoot, 'preload'), { recursive: true })
+    mkdirSync(join(outRoot, 'shared'), { recursive: true })
+    writeFileSync(join(outRoot, 'main', 'index.js'),
+      `const a=require('fake-zod')\nconst b=require('node:fs')\nconst c=require('electron')\nconst d=require('./helper')\nconst e=require('fake-native')\nmodule.exports={a,b,c,d,e}`)
+    const nmDir = join(tmp, 'nm')
+    mkdirSync(join(nmDir, 'stale-pkg'), { recursive: true })
+    writeFileSync(join(nmDir, 'stale-pkg', 'package.json'), '{"name":"stale-pkg"}')
+
+    const mod = await import(pathToFileURL(join(repo, 'packaging/scripts/stage-shell-deps.mjs')).href)
+    const r = await mod.stageShellDeps({ outRoot, shellNm, nmDir })
+    assert.deepEqual(r.faces, ['fake-native', 'fake-zod'], 'faces 只取裸第三方 require（内建/相对/node: 过滤）')
+    assert.deepEqual(r.staged, ['fake-dep', 'fake-native', 'fake-zod'], '闭包=face+dependencies 递归')
+    assert.deepEqual(r.natives, ['fake-native'], '含 .node 的包进 natives（交 unpack glob）')
+    assert.deepEqual(r.removed, ['stale-pkg'], '闭包外陈旧顶层包清理')
+    assert.ok(!existsSync(join(nmDir, 'fake-native', 'debug.pdb')), '*.pdb 不入包')
+    assert.deepEqual(readdirSync(join(nmDir, 'fake-native', 'prebuilds')), ['win32-x64'], 'prebuilds 平台只留 win32-x64（产品面）')
+    assert.throws(() => mod.resolveClosure(['fake-broken'], shellNm), /shell dependency missing: synthetic-missing/, '缺供体 fail-closed')
+
+    // ③ 实面补齐（gate 链同款 CLI；冷树降级 NOT_RUN）
+    const asarOut = join(repo, 'packaging', 'out', 'asar-src', 'out')
+    if (!existsSync(join(asarOut, 'main'))) {
+      console.log('NOT_RUN: packaging/out/asar-src/out 不在（冷树无打包面），实面补齐断言另测——打包轮 warm tree 必跑')
+      return
+    }
+    const cli = spawnSync(process.execPath, ['packaging/scripts/stage-shell-deps.mjs'], { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 300000 })
+    assert.equal(cli.status, 0, 'stage-shell-deps CLI 失败: ' + ((cli.stderr || '') + (cli.stdout || '')).slice(-800))
+    const summary = (cli.stdout || '').match(/^SHELL-DEPS-STAGED faces=(\S+) closure=(\S+) natives=(\S+)/m)
+    assert.ok(summary, 'CLI 摘要行在位: ' + (cli.stdout || '').slice(-400))
+    const staged = summary[2].split(',')
+    for (const face of summary[1].split(',')) assert.ok(staged.includes(face), `closure 覆盖 face ${face}`)
+    const nmReal = join(repo, 'packaging', 'out', 'asar-src', 'node_modules')
+    for (const name of staged) assert.ok(existsSync(join(nmReal, ...name.split('/'), 'package.json')), `实面在位 ${name}`)
+    // #191 崩溃链锚点：out/shared/contracts/policy.js 的 require("zod") 必须有实面供体
+    const policySrc = readFileSync(join(asarOut, 'shared', 'contracts', 'policy.js'), 'utf8')
+    assert.ok(policySrc.includes('require("zod")'), '历史崩溃锚点在位（policy.js 裸 require zod）')
+    assert.ok(staged.includes('zod'), 'zod 已入闭包')
+    const zodStaged = JSON.parse(readFileSync(join(nmReal, 'zod', 'package.json'), 'utf8'))
+    const zodShell = JSON.parse(readFileSync(join(repo, 'shell-source', 'node_modules', 'zod', 'package.json'), 'utf8'))
+    assert.equal(zodStaged.version, zodShell.version, 'staged zod 与 shell-source 同版本')
+    assert.ok(!existsSync(join(nmReal, 'node-pty', 'prebuilds', 'darwin-arm64')), '实面 node-pty 异平台 prebuilds 已裁')
+    console.log(`P13-W183 实面: faces=${summary[1]} closure=${summary[2]} natives=${summary[3]}`)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+// #200 防复发段：壳 httpRequest 写体缺 Content-Length → node:http 自动转 chunked
+// → 运行时窄档（readBodyWithPolicy allowTransferEncoding:false）见 TE 即 413
+// body_too_large，任意大小一律拒，经壳的全部 juscite-workspace POST 面不可用。
+section('P13-W184', '#200 壳 runtime 客户端 POST 显式 Content-Length：真产物真 node:http 链过窄档 TE 禁令', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createServer } = await import('node:http');
+  const { createRequire } = await import('node:module');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const req = createRequire(import.meta.url);
+  const Module = req('node:module');
+
+  // 直驱真产物 out/main/runtime-client.js（electron 桩最小面，仅模块顶层用到 app）。
+  const prevLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') return { app: { getVersion: () => '0.0.0-p13w184' } };
+    return prevLoad.apply(this, arguments);
+  };
+  let rcMod;
+  try {
+    const resolved = req.resolve(join(repoRoot, 'shell-source', 'out', 'main', 'runtime-client.js'));
+    delete req.cache[resolved];
+    rcMod = req(resolved);
+  } finally {
+    Module._load = prevLoad;
+  }
+
+  // 合成 runtime：逐字仿 juscite/dist/server/router.js readBodyWithPolicy 窄档——
+  // 请求头见 transfer-encoding 即 413 body_too_large（与体积无关），否则收体回 200。
+  const received = [];
+  const synthRuntime = createServer((synthReq, res) => {
+    if (synthReq.headers['transfer-encoding'] !== undefined) {
+      res.writeHead(413, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 'body_too_large', message: 'transfer-encoding not allowed' }));
+      synthReq.resume();
+      return;
+    }
+    const chunks = [];
+    synthReq.on('data', (c) => chunks.push(c));
+    synthReq.on('end', () => {
+      const bytes = Buffer.concat(chunks);
+      received.push({ url: synthReq.url, method: synthReq.method, contentLengthHeader: synthReq.headers['content-length'] ?? null, bytes });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, receivedBytes: bytes.length }));
+    });
+  });
+  await new Promise((r) => synthRuntime.listen(0, '127.0.0.1', r));
+  const synthPort = synthRuntime.address().port;
+
+  const logs = [];
+  const supervisor = new rcMod.RuntimeSupervisor({
+    appRoot: repoRoot,
+    dataDir: repoRoot, // 本段只直驱 request 面，从不 spawn 子进程
+    preferredPort: synthPort,
+    approvalPolicy: 'auto',
+    provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: '' }),
+    onLog: (line) => logs.push(line)
+  });
+  // request() 只读 ready/port/token/cookie 四个实例属性（编译产物为普通属性），直驱置就绪。
+  supervisor.ready = true;
+  supervisor.port = synthPort;
+  supervisor.token = '';
+  supervisor.accessCookie = '';
+
+  try {
+    // ① 票面 repro 体积、含多字节 UTF-8（.length≠字节数，钉死 byteLength 口径）：
+    // 修复前此调用必 413（自动 chunked），修复后必须 200 且字节精确。
+    const body = JSON.stringify({ name: '案例材料.pdf', dataBase64: 'A'.repeat(9_000) + '汉'.repeat(1_000) });
+    const reply = await supervisor.request('/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text', 'POST', body);
+    assert.equal(reply.status, 200, `窄档 POST 必须 200（修复前见 TE 即 413 body_too_large），实得 ${reply.status} ${String(reply.body).slice(0, 80)}`);
+    const posted = received[received.length - 1];
+    assert.ok(posted, 'POST 已达合成 runtime');
+    assert.equal(posted.contentLengthHeader, String(Buffer.byteLength(body)), 'content-length 头必须等于 UTF-8 字节数');
+    assert.equal(posted.bytes.length, Buffer.byteLength(body), '运行时实收字节数必须与声明一致');
+
+    // ② 无体 GET 不受影响（票面本就正常的面，回归守卫）。
+    const ping = await supervisor.request('/v1/runtime/models', 'GET');
+    assert.equal(ping.status, 200, '无体 GET 不受影响');
+    console.log(`P13-W184: POST ${Buffer.byteLength(body)}B 多字节 UTF-8 过窄档 200，content-length 精确，GET 200`);
+  } finally {
+    synthRuntime.close();
+    synthRuntime.closeAllConnections();
+  }
+});
+
 // ==== P13-W192：#192 runtime 冷启动超 10s 预算被杀后 start-failed 无兜底终身离线（2026-12-27 登记）====
 // 票面：重载机器首启 READY 15.2s/19.2s > 壳 10s 启动预算 → runtime_startup_timeout → 已在启动的
 // 子进程被收尾，start-failed 分支无任何 respawn（run-pM79kX 18:17→18:22 零 respawn；对照
@@ -35436,3 +35619,110 @@ section('P13-W214', '#214 anonymizer bundle client 桥接线格式修复：自�
 
   console.log('P13-W214 ALL PASS: S1 线格式+经典脚本安全+派生副本一致+基线在册，S2 vitest 真资产入链 7/7');
 });
+
+// #231 防复发段：中性化脚本自身零旧机路径字面（tier2 双品牌审计唯一 CONTENT 违例
+// 即本脚本 HOT-OUT 回退匹配串里写死的他人旧机绝对路径，禁词 token 本探针一律不直书）。
+// 修复=匹配面从字面
+// 串改任意单引号字面量正则。本段锚两条：①脚本源面零旧机路径 token（needle 运行时拼接，
+// 探针文件自身不携带禁词字面，避免扫描器自爆）；②沙箱合成 asar-src 真跑脚本字节，
+// 证明 HOT-OUT 回退中性化、L2/L3 下游守卫、PLAN rebrand 与 package.json 悬空依赖清理
+// 全链不回归（匹配面改写后能力等同，零新增 skip/xfail）。
+section('P13-W231', '#231 中性化脚本自身零旧机路径：HOT-OUT 回退改任意字面量正则，沙箱真跑中性化全链不回归', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, mkdirSync, writeFileSync, rmSync, copyFileSync } = await import('node:fs')
+  const { join, dirname, resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const { spawnSync } = await import('node:child_process')
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+  // ① 源面：脚本自身零旧机路径 token（#231 回归锚），HOT-OUT 环境覆盖机制仍在链
+  const scriptPath = join(repo, 'packaging/scripts/neutralize-legacy-names.mjs')
+  const src = readFileSync(scriptPath, 'utf8')
+  const legacyToken = ['xiang', 'yang'].join('')
+  assert.ok(!new RegExp(legacyToken, 'i').test(src), '中性化脚本源面零旧机路径 token（#231 回归锚）')
+  assert.ok(src.includes("process.env.JUSCITE_HOT_OUT"), 'HOT-OUT 环境覆盖机制仍在链')
+
+  // ② 沙箱真跑：脚本字节拷入沙箱（root 相对脚本自身解析→沙箱 asar-src），合成树全量
+  //    PLAN fixture（每条 before 各占一行=每规则恰 1 命中，无交叉子串），回退路径用合成值
+  const tmp = join(repo, 'probes', 'out', 'P13-W231-fixture')
+  rmSync(tmp, { recursive: true, force: true })
+  try {
+    const sandboxRoot = join(tmp, 'out', 'asar-src')
+    mkdirSync(join(sandboxRoot, 'out', 'main'), { recursive: true })
+    mkdirSync(join(sandboxRoot, 'out', 'renderer', 'assets'), { recursive: true })
+    mkdirSync(join(tmp, 'scripts'), { recursive: true })
+    copyFileSync(scriptPath, join(tmp, 'scripts', 'neutralize-legacy-names.mjs'))
+    writeFileSync(join(sandboxRoot, 'out', 'main', 'index.cjs'), [
+      'rebuild with @tencent-weixin/openclaw-weixin bundled.',
+      'legacyOpenClawGatewayUrl',
+      'openClawGatewayUrl',
+      '"已连接过此 OpenClaw"',
+      '"JUSCITE_OPENCLAW_GATEWAY_URL"',
+      '"OPENCLAW_GATEWAY_URL"',
+      '"openclaw-weixin"',
+      'legacyOpenClawConfigPath',
+      '"openclaw.json"',
+    ].join('\n'))
+    writeFileSync(join(sandboxRoot, 'out', 'renderer', 'assets', 'Workbench-D3nPo2ps.js'), [
+      '/OpenClaw Gateway/i',
+      'JUSCITE_OPENCLAW_GATEWAY_URL',
+      'openClaw',
+    ].join('\n'))
+    writeFileSync(join(sandboxRoot, 'out', 'renderer', 'assets', 'AppShell-CPumORKe.js'), 'openClaw')
+    writeFileSync(join(sandboxRoot, 'out', 'renderer', 'assets', 'SettingsView-DnppAe1o.js'), 'openClaw')
+    writeFileSync(join(sandboxRoot, 'out', 'renderer', 'assets', 'settings-model-list-picker-BLbxlgjy.js'), [
+      'legacyOpenClawGatewayUrl',
+      'openClawGatewayUrl',
+    ].join('\n'))
+    // dev-hot-entry.cjs 形状镜像 asar-pristine 实件（:11-24），回退路径用合成值（非禁词）
+    writeFileSync(join(sandboxRoot, 'dev-hot-entry.cjs'), [
+      "const fs = require('node:fs')",
+      "const path = require('node:path')",
+      'const EXTERNAL_OUT =',
+      "  process.env.JUSCITE_HOT_OUT || '/Users/synth-builder/Desktop/synth-juscite/out'",
+      '',
+      "const externalMain = path.join(EXTERNAL_OUT, 'main', 'index.cjs')",
+      '',
+      'if (fs.existsSync(externalMain)) {',
+      '  module.exports = require(externalMain)',
+      '} else {',
+      "  module.exports = require('./out/main/index.cjs')",
+      '}',
+      '',
+    ].join('\n'))
+    writeFileSync(join(sandboxRoot, 'package.json'), [
+      '{',
+      '  "name": "synth-app",',
+      '  "version": "0.0.0",',
+      '  "dependencies": {',
+      '    "openclaw": "file:vendor/openclaw-shim",',
+      '    "synth-dep": "^1.0.0"',
+      '  }',
+      '}',
+      '',
+    ].join('\n'))
+
+    const run = spawnSync(process.execPath, [join(tmp, 'scripts', 'neutralize-legacy-names.mjs')], { cwd: tmp, encoding: 'utf8', windowsHide: true })
+    assert.equal(run.status, 0, '沙箱真跑退出 0: ' + ((run.stderr || '') + (run.stdout || '')).slice(-800))
+    assert.ok((run.stdout || '').includes('TOTAL_REPLACEMENTS=18'), 'TOTAL_REPLACEMENTS=18（PLAN 16 + HOT-OUT 1 + package.json 1）: ' + (run.stdout || '').slice(-300))
+
+    const hot = readFileSync(join(sandboxRoot, 'dev-hot-entry.cjs'), 'utf8')
+    assert.ok(hot.includes("process.env.JUSCITE_HOT_OUT || ''"), '硬编码回退已中性化为空串（env 覆盖保留）')
+    assert.ok(!hot.includes('/Users/'), 'dev-hot-entry 零硬编码外部路径残留')
+    assert.ok(hot.includes("const externalMain = EXTERNAL_OUT ? path.join(EXTERNAL_OUT, 'main', 'index.cjs') : ''"), '空回退下游 L2 守卫在位')
+    assert.ok(hot.includes('if (externalMain && fs.existsSync(externalMain)) {'), '空回退下游 L3 existsSync 守卫在位')
+
+    const pkgText = readFileSync(join(sandboxRoot, 'package.json'), 'utf8')
+    assert.ok(!pkgText.includes('vendor/openclaw-shim'), '悬空 shim 依赖行已删')
+    const pkg = JSON.parse(pkgText)
+    assert.deepEqual(Object.keys(pkg.dependencies), ['synth-dep'], '其余依赖不受扰')
+
+    const mainOut = readFileSync(join(sandboxRoot, 'out', 'main', 'index.cjs'), 'utf8')
+    assert.ok(mainOut.includes('"juscite-weixin"') && !mainOut.includes('"openclaw-weixin"'), 'PLAN rebrand：插件 id 重命名在案')
+    assert.ok(mainOut.includes('"JUSCITE_WEIXIN_GATEWAY_URL"') && !mainOut.includes('OPENCLAW_GATEWAY_URL'), 'PLAN rebrand：环境回退键重命名在案')
+    assert.ok(!mainOut.includes('openclaw.json'), 'PLAN rebrand：旧状态文件名重命名在案')
+    console.log('P13-W231 ALL PASS: 源面零 token + 沙箱真跑中性化全链（PLAN 16/HOT-OUT 1/package.json 1）')
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})

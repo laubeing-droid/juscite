@@ -76,11 +76,14 @@ for (const [rel, rules] of PLAN) {
   const rel = 'dev-hot-entry.cjs';
   const file = join(root, rel);
   let data = readFileSync(file, 'utf8');
-  const before = "process.env.JUSCITE_HOT_OUT || '/Users/xiangyang/Desktop/juscite/apps/desktop-juscite/out'";
-  const after = "process.env.JUSCITE_HOT_OUT || ''";
-  const n = data.split(before).length - 1;
+  // Any hardcoded single-quoted fallback matches; the legacy personal path is
+  // never spelled here — packaging scripts are themselves under the tier2
+  // brand audit, so this file must not carry the old machine path either.
+  const hotRe = /process\.env\.JUSCITE_HOT_OUT \|\| '[^'\r\n]+'/g;
+  const matches = data.match(hotRe) || [];
+  const n = matches.length;
   if (n !== 1) throw new Error(`HOT-ENTRY MATCH != 1: ${n}`);
-  data = data.split(before).join(after);
+  data = data.replace(hotRe, "process.env.JUSCITE_HOT_OUT || ''");
   const b2 = "const externalMain = path.join(EXTERNAL_OUT, 'main', 'index.cjs')";
   const a2 = "const externalMain = EXTERNAL_OUT ? path.join(EXTERNAL_OUT, 'main', 'index.cjs') : ''";
   const n2 = data.split(b2).length - 1;
