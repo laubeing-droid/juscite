@@ -148,7 +148,12 @@ export function withInferredTemplateFields(template: LegalTemplate): LegalTempla
   // `?? ''` is type-level only (main tsconfig compiles this data module under
   // noUncheckedIndexedAccess; #122 步7 template-library imports it) — the regex
   // group always matches, so match[1] is a string at runtime.
-  const placeholders = [...template.content.matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g)]
+  // 占位符词面不限 ASCII：docs 正本 body 占位符已中文化（seed 民事起诉状
+  // {{当事人}}/{{案由}}…），此处与 docs 抽取面 placeholderPattern
+  // （plugins/dsh-engine/docs/index.js）同一 `[^{}\n]+?` 语义——docs 能抽取的
+  // 占位符渲染端必须能推断回字段，否则读回面 fields=[] 的重建管道整面丢失
+  //（#208：民事起诉状选中后 0 项信息）。
+  const placeholders = [...template.content.matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g)]
     .map((match) => match[1] ?? '')
     .filter((id, index, all) => all.indexOf(id) === index && !knownIds.has(id))
 

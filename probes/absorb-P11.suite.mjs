@@ -6520,3 +6520,69 @@ section('P11-W204', '工作区目录列表 junction 判型（链接目录条目 
     try { rmSync(workspaceRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
   }
 });
+
+section('P11-W208', 'docs 正本模板字段面：中文占位符推断（民事起诉状选中后字段可填，不再 0 项信息）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  // Node 26 原生 TS 直驱（P11-W51 devPreview 同款相对 import 面）；
+  // builtin-templates 是 main/renderer 共享零依赖数据模块，无需编译产物。
+  const { builtInTemplates, withInferredTemplateFields } = await import('../shell-source/src/shared/builtin-templates.ts');
+
+  // R1 票面主断言：docs 正本形 body（seed 民事起诉状同形：body 占位符已中文化）+
+  // 读回面 fields=[]（template-library.ts 交渲染端推断的既定契约）→
+  // withInferredTemplateFields 必须重建全部字段；修复前 ASCII-only 正则匹配不到
+  // 中文占位符 → 恰 0 字段（红形态=基线 flow-D「0 项信息」根因）。
+  const docsComplaintBody = [
+    '# 民事起诉状',
+    '',
+    '当事人：{{当事人}}',
+    '案由：{{案由}}',
+    '',
+    '## 诉讼请求',
+    '{{诉讼请求}}',
+    '',
+    '## 事实与理由',
+    '{{事实与理由}}',
+    '',
+    '具状人：{{具状人}}',
+    '',
+  ].join('\n');
+  const docsBacked = withInferredTemplateFields({
+    id: 'docs-complaint', name: '民事起诉状', category: 'litigation',
+    description: '', icon: '', content: docsComplaintBody, fields: [],
+  });
+  assert.ok(docsBacked.fields.length === 5,
+    'docs 正本中文占位符必须全部推断为字段（修复前 0），got: ' + JSON.stringify(docsBacked.fields.map((f) => f.id)));
+  assert.deepEqual(docsBacked.fields.map((f) => f.id), ['当事人', '案由', '诉讼请求', '事实与理由', '具状人'],
+    '字段 id=首现序逐一对齐 docs 抽取面');
+  for (const field of docsBacked.fields) {
+    assert.ok(field.label === field.id && field.type === 'textarea',
+      '中文占位符推断缺省面 label=词面/type=textarea，got: ' + JSON.stringify(field));
+  }
+
+  // R2 既有 ASCII 推断面不回归：{{claims}} 照旧推断、驼峰拆词 label 不变。
+  const ascii = withInferredTemplateFields({
+    id: 'ascii-case', name: '合成ASCII模板', category: 'custom',
+    description: '', icon: '', content: '请求：{{claims}}', fields: [],
+  });
+  assert.deepEqual(ascii.fields.map((f) => f.id), ['claims'], 'ASCII 占位符推断不回归');
+  assert.equal(ascii.fields[0].label, 'Claims', 'ASCII label 驼峰拆词不回归');
+
+  // R3 knownIds 去重面：元数据已有字段不重复推断、同名多现只补一枚、
+  // 中英混排同一 body 两面齐推、花括号内空格 trim 对齐 docs 抽取面。
+  const mixed = withInferredTemplateFields({
+    id: 'mixed-case', name: '合成混合模板', category: 'custom',
+    description: '', icon: '',
+    content: '{{claims}} 与 {{claims}} 与 {{原告信息}} 与 {{ 落款 }}',
+    fields: [{ id: 'claims', label: '诉讼请求', type: 'textarea', required: true }],
+  });
+  assert.deepEqual(mixed.fields.map((f) => f.id), ['claims', '原告信息', '落款'],
+    'knownIds 不重复推断＋中文/带空格占位符照推');
+  assert.equal(mixed.fields.find((f) => f.id === 'claims')?.label, '诉讼请求', '元数据字段原样保留');
+
+  // R4 内置 40 件常量面：民事起诉状元数据 8 字段照旧（推断只补缺、不删减）。
+  const civilComplaint = builtInTemplates.find((t) => t.id === 'civil-complaint');
+  const normalized = withInferredTemplateFields(civilComplaint);
+  assert.equal(normalized.fields.length, civilComplaint.fields.length, '内置元数据字段零删减');
+
+  console.log('P11-W208 docs 中文占位符字段推断 ALL PASS');
+});
