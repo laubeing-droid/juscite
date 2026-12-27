@@ -7,13 +7,10 @@ import { SETTINGS_CHANGED_EVENT } from '../lib/keyboard-shortcut-settings'
 import { parseClawCommand } from '@shared/claw-commands'
 import { DEFAULT_CLAW_MODEL } from '@shared/app-settings'
 import {
-  findKeyboardShortcutCommand,
-  keyboardEventToShortcut,
-  resolveKeyboardShortcutBindings,
-  type KeyboardShortcutCommandId
+  resolveKeyboardShortcutBindings
 } from '@shared/keyboard-shortcuts'
 import type { RuntimeCrashNotice } from '@shared/channels'
-import type { DesktopCommand, SkillListItem } from '@shared/ds-gui-api'
+import type { SkillListItem } from '@shared/ds-gui-api'
 import type { ClipboardImageReadResult, WorkspaceFileTarget } from '@shared/workspace-file'
 import type { AttachmentReference, ChatBlock, NormalizedThread } from '../agent/types'
 import type { CoreRuntimeInfoJson, CoreRuntimeSkillJson } from '../agent/juscite-contract'
@@ -106,6 +103,7 @@ export function buildDeepLinkSearch(state: DeepLinkState, currentSearch = ''): s
 }
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
+import { useWorkbenchShortcuts } from './workbench-shortcuts'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
 import { useLegalResearch } from './legal-research/useLegalResearch'
 import {
@@ -157,23 +155,6 @@ const COMPOSER_FILE_CONTEXT_MAX_CHARS_PER_FILE = 60_000
 const COMPOSER_FILE_CONTEXT_MAX_TOTAL_CHARS = 180_000
 const WINDOW_RESUME_RECOVERY_MIN_HIDDEN_MS = 1000
 const WINDOW_RESUME_RECOVERY_DEBOUNCE_MS = 1500
-const DESKTOP_SHORTCUT_COMMANDS: Partial<Record<KeyboardShortcutCommandId, DesktopCommand>> = {
-  quit: 'quit',
-  undo: 'undo',
-  redo: 'redo',
-  cut: 'cut',
-  copy: 'copy',
-  paste: 'paste',
-  'select-all': 'selectAll',
-  reload: 'reload',
-  'zoom-in': 'zoomIn',
-  'zoom-out': 'zoomOut',
-  'reset-zoom': 'resetZoom',
-  'toggle-devtools': 'toggleDevTools',
-  close: 'close',
-  minimize: 'minimize',
-  'toggle-maximize': 'toggleMaximize'
-}
 
 function fileNameFromPath(path: string): string {
   return path.replaceAll('\\', '/').split('/').filter(Boolean).pop() || 'image'
@@ -1014,52 +995,9 @@ export function Workbench(): ReactElement {
     workspaceRoot
   })
 
-  useEffect(() => {
-    const runDesktopShortcut = (command: DesktopCommand): void => {
-      if (typeof window.dsGui?.runDesktopCommand !== 'function') return
-      void window.dsGui.runDesktopCommand(command)
-    }
-
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.repeat || event.isComposing) return
-      const commandId = findKeyboardShortcutCommand(
-        keyboardShortcutBindings,
-        keyboardEventToShortcut(event)
-      )
-      if (!commandId || commandId === 'quick-entry') return
-      if (commandId === 'toggle-plan-mode' && event.key === 'Tab' &&
-        !(event.target instanceof HTMLTextAreaElement && event.target.closest('.ds-floating-composer'))) return
-      event.preventDefault()
-
-      if (commandId === 'toggle-plan-mode') {
-        if (mode === 'plan') {
-          setMode('agent')
-        } else {
-          setMode('plan')
-          void handleGuiPlanCommand()
-        }
-        return
-      }
-      if (commandId === 'new-chat') {
-        void createThread()
-        return
-      }
-      if (commandId === 'choose-workspace') {
-        void chooseWorkspace()
-        return
-      }
-      if (commandId === 'settings') {
-        openSettings()
-        return
-      }
-
-      const desktopCommand = DESKTOP_SHORTCUT_COMMANDS[commandId]
-      if (desktopCommand) runDesktopShortcut(desktopCommand)
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [
+  // #197：应用级快捷键监听移入 useWorkbenchShortcuts（窗口捕获级 keydown 在
+  // aria-modal 遮罩打开时让路，不再穿透首配向导改底层路由/会话）。
+  useWorkbenchShortcuts({
     chooseWorkspace,
     createThread,
     handleGuiPlanCommand,
@@ -1067,7 +1005,7 @@ export function Workbench(): ReactElement {
     mode,
     openSettings,
     setMode
-  ])
+  })
   const showDevPreviewCard =
     route === 'chat' &&
     latestDevPreviewUrl !== null
