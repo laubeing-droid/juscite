@@ -16,7 +16,7 @@
  * @module @juscite/dsh-memory
  */
 
-import { bootstrapMemoryCore } from './upstream/MemOS/dist/core/pipeline/memory-core.js';
+import { bootstrapMemoryCore } from '../upstream/MemOS/dist/core/pipeline/memory-core.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createScopedCoreResolver } from './scopes.js';
 import { createLocalEmbeddingProvider, DENSE_DIMENSIONS, DENSE_MODEL_ID } from './embedding-provider.js';
@@ -25,16 +25,10 @@ import { createNotesFace } from './notes.js';
 import { mountMemoryPanel } from './memory-panel.js';
 import { createLegalExperience, mountLegalExperience } from './legal-experience.js';
 
-/** Stable plugin name（cordis.patch.yml 行 id=juscite-memory 对应）。 */
-export const name = '@juscite/dsh-memory';
-
-/** 注入面（施工单固定五键；modelText 由宿主惰性 callback 提供，缺模型调用时抛 model_unavailable）。 */
-export const inject = ['tools', 'connection', 'events', 'keychain', 'modelText'];
-
 /** 工具 EXACT-NAME 名单（与 runtime/src/server/gui-tools.ts MEMORY_TOOL_NAMES 对表）。 */
 export const MEMORY_TOOL_NAMES = ['memory_search', 'memory_create', 'memory_update', 'memory_delete'];
 
-export async function apply(ctx, config) {
+export async function mountMemory(ctx, config) {
   // 每回合冻结的请求头（cookie 经 loopback 转给 dense 路由；无请求时无凭据）。
   let latestHeaders = undefined;
   const noteRequestHeaders = (headers) => {

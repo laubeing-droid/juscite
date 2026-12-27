@@ -45,6 +45,7 @@
     "regulatory-watch.js",
     "assets",
     "materials-owner.mjs",
+    "memory",
     "upstream",
     "client",
     "ks",

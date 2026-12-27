@@ -33,7 +33,7 @@ import { MemoryRevisionConflictError } from './legacy-memory.js';
 import { MemoryScopeError, resolveHomeForScope, scopeDirFor, BINDING_KEY_PREFIX } from './scopes.js';
 
 // better-sqlite3 是 upstream MemOS 的原生依赖（core 存储同款；panel 不装第二份）。
-const require = createRequire(new URL('./upstream/MemOS/package.json', import.meta.url));
+const require = createRequire(new URL('../upstream/MemOS/package.json', import.meta.url));
 const Database = require('better-sqlite3');
 
 const HISTORY_PREFIX = 'juscite.memory.history.';

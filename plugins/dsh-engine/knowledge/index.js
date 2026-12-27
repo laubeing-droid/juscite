@@ -53,12 +53,15 @@ import { createReceiptService } from './receipts.mjs';
 import { createImaResearch } from './ima-research.mjs';
 import { createRegulatoryWatch } from './regulatory-watch.js';
 import { knowledgeClientRoutes } from './client-api.mjs';
+import { mountMemory, MEMORY_TOOL_NAMES } from './memory/index.js';
+
+export { MEMORY_TOOL_NAMES };
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
 export const name = 'juscite-knowledge'
 
-/** 柜台依赖（批6 起 +connection：壳 client bundle 的六条 G2 出线路由）。 */
-export const inject = ['tools', 'connection', 'modelText']
+/** 柜台依赖（含 knowledge + memory 合入所需 tools/connection/events/keychain/modelText 五键）。 */
+export const inject = ['tools', 'connection', 'events', 'keychain', 'modelText']
 
 /**
  * Register the knowledge plugin：起 KS sidecar → 注册六件模型工具 → 挂退役
@@ -214,4 +217,5 @@ export async function apply(ctx, config) {
   for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch, brandingOptions)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
+  await mountMemory(ctx, config?.memory ?? config);
 }

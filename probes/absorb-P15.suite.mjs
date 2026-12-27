@@ -8,7 +8,7 @@ section('P15-W01', '律师记忆后端 Core 与案件隔离（memory 插件挂�
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
-  const rig = await absorbRig({ plugins: ['memory'] });
+  const rig = await absorbRig({ plugins: ['knowledge'] });
   try {
     // ① 插件挂载成功（rig mount 即校验 started）且 status 路由取 P 真实状态。
     const status = await rig.request('/status', undefined, 'memory');
@@ -167,7 +167,7 @@ section('P15-W01', '律师记忆后端 Core 与案件隔离（memory 插件挂�
     // ⑬ api_logs 无正文：直接开 personal home db 查 memory_add/memos_search 行无正文副本。
     const { createRequire } = await import('node:module');
     const require = createRequire(import.meta.url);
-    const Database = require('../plugins/dsh-engine/memory/upstream/MemOS/node_modules/better-sqlite3');
+    const Database = require('../plugins/dsh-engine/knowledge/upstream/MemOS/node_modules/better-sqlite3');
     const homeDb = join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite-memory', 'personal', 'data', 'memos.db');
     const db = new Database(homeDb, { readonly: true });
     try {
@@ -205,7 +205,7 @@ section('P15-W02', '记忆面板三作用域与编辑（三作用域列表＋409
   const parseJsonSafeRow = (text) => { try { return JSON.parse(String(text)); } catch { return null; } };
 
   // 预期⑧：构建产物 client/index.js 由构建生成，React 保持宿主 external（产物内无第二份 React）。
-  const built = readFileSync(join(repo, 'plugins/dsh-engine/memory/client/index.js'), 'utf8');
+  const built = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8');
   assert.ok(built.includes('window.__ModuleLoader__.load'), 'memory client 产物应是 ModuleLoader 单 factory bundle');
   assert.ok(!/react[.-](production|development)/.test(built) && !built.includes('Minified React error'), '产物不得内嵌第二份 React 实现');
   // 预期⑥（G2 无 UI 通道，源码级）：学习观察开关默认关、与单条静默分开标注。
@@ -247,8 +247,8 @@ section('P15-W02', '记忆面板三作用域与编辑（三作用域列表＋409
     rmSync(storeDir, { recursive: true, force: true });
   }
 
-  // G2 面板链（真实 DSH 挂载 cases+memory 插件）。
-  const rig = await absorbRig({ plugins: ['cases', 'memory'] });
+  // G2 面板链（真实 DSH 挂载 cases+knowledge 插件）。
+  const rig = await absorbRig({ plugins: ['cases', 'knowledge'] });
   try {
     // 合成材料：案件 A、案件 B（经现 cases G2 组合建档）。
     const bundleA = await rig.request('/cases/bundle', { title: 'A案买卖合同纠纷', party: '甲公司', opponent: '乙公司' }, 'cases');
@@ -389,7 +389,7 @@ section('P15-W02', '记忆面板三作用域与编辑（三作用域列表＋409
     {
       const { createRequire } = await import('node:module');
       const require = createRequire(import.meta.url);
-      const Database = require('../plugins/dsh-engine/memory/upstream/MemOS/node_modules/better-sqlite3');
+      const Database = require('../plugins/dsh-engine/knowledge/upstream/MemOS/node_modules/better-sqlite3');
       const homeDb = join(process.env.JUSCITE_DATA_DIR, 'modules', 'juscite-memory', 'personal', 'data', 'memos.db');
       const db = new Database(homeDb, { readonly: true });
       try {
@@ -441,9 +441,9 @@ section('P15-W03', '经验沉淀与注入配额', async () => {
   const { pathToFileURL } = await import('node:url');
   const { DatabaseSync } = await import('node:sqlite');
   const { existsSync, readFileSync, readdirSync } = await import('node:fs');
-  const { applyInjectionQuota, memoryInjectionLine } = await import('../plugins/dsh-engine/memory/scopes.js');
+  const { applyInjectionQuota, memoryInjectionLine } = await import('../plugins/dsh-engine/knowledge/memory/scopes.js');
   const { setTimeout: pause } = await import('node:timers/promises');
-  const { createLocalEmbeddingProvider } = await import('../plugins/dsh-engine/memory/embedding-provider.js');
+  const { createLocalEmbeddingProvider } = await import('../plugins/dsh-engine/knowledge/memory/embedding-provider.js');
   let dense;
   const rig = await absorbRig({ plugins: [], domain: 'memory', extra: async (request, response, url) => {
     if (!dense || url.pathname !== '/v1/dsh/plugin-api/api/juscite-knowledge/embedding/dense') return false;
@@ -476,7 +476,7 @@ section('P15-W03', '经验沉淀与注入配额', async () => {
     assert.equal(reports[0].status, 'started', JSON.stringify(reports));
   }
   try {
-    await mount('memory', { syntheticFormatObservations: true });
+    await mount('knowledge', { syntheticFormatObservations: true });
     await mount('skills');
     await mount('cases');
     const caseA = await api('/cases/bundle', { title: '合成案件甲', party: '同名公司' }, 'cases');
@@ -597,7 +597,7 @@ section('P15-W03', '经验沉淀与注入配额', async () => {
 
     const source = (await request('/records', { content: '合成条件50万', category: 'preference' })).body.memory;
     const staged = join(rig.root, 'runtime', 'dsh-plugins', 'staged');
-    const packageDir = readdirSync(staged).find((name) => name.startsWith('juscite-dsh-memory-'));
+    const packageDir = readdirSync(staged).find((name) => name.startsWith('juscite-dsh-knowledge-'));
     const guardModule = join(staged, packageDir, 'upstream', 'MemOS', 'dist', 'core', 'storage', 'repos', 'kv.js');
     const { guardDerivationSources } = await import(pathToFileURL(guardModule).href);
     const sameDb = new DatabaseSync(join(rig.root, 'runtime', 'modules', 'juscite-memory', 'personal', 'data', 'memos.db'), { readOnly: true });
@@ -784,7 +784,7 @@ section('P15-W03', '经验沉淀与注入配额', async () => {
       "const rig = await absorbRig({domain:'memory'});",
       "try {",
       "  process.env.JUSCITE_DATA_DIR = process.env.P15_TEST_DATA;",
-      "  for (const name of ['memory','skills']) {",
+      "  for (const name of ['knowledge','skills']) {",
       "    const reports = await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine',name));",
       "    assert.equal(reports[0].status,'started',JSON.stringify(reports));",
       "  }",

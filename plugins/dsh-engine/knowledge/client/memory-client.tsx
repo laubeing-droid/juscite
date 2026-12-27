@@ -77,7 +77,7 @@ type MemoryDraft = {
 const MEMORY_API = '/v1/dsh/plugin-api/api/juscite-memory'
 const CASES_API = '/v1/dsh/plugin-api/api/juscite-cases'
 const RUNTIME_DIAGNOSTICS_PATH = '/v1/memory/diagnostics'
-const SLOT_DECL = { name: 'sidebar.pages', key: 'memory-library', id: 'memory-library-page', scope: 'application' as const, order: 70, label: '记忆库' }
+export const MEMORY_SLOT_DECL = { name: 'sidebar.pages', key: 'memory-library', id: 'memory-library-page', scope: 'application' as const, order: 70, label: '记忆库' }
 
 const HOME_TABS: Array<{ key: HomeTab; label: string; hint: string }> = [
   { key: 'personal', label: '个人', hint: '个人偏好与写作习惯（跨案复用）' },
@@ -851,16 +851,3 @@ export function MemoryLibraryPage({ activeThreadId, onNavigateApplication }: { a
   )
 }
 
-/** 单 factory（公共构建入口；产物 client/index.js 由 packaging/scripts/build-dsh-client.mjs 生成）。 */
-export default {
-  name: '@juscite/dsh-memory/client',
-  inject: ['slots'],
-  apply(ctx: { effect: (setup: () => () => void) => void; slots: { register: (decl: typeof SLOT_DECL, factory: (ownerProps?: { activeThreadId?: string; onNavigateApplication?: (page: string, target?: unknown) => boolean }) => ReactElement) => () => void } }) {
-    ctx.effect(() => ctx.slots.register(SLOT_DECL, (ownerProps) => (
-      <MemoryLibraryPage
-        activeThreadId={ownerProps?.activeThreadId}
-        onNavigateApplication={ownerProps?.onNavigateApplication}
-      />
-    )))
-  },
-}

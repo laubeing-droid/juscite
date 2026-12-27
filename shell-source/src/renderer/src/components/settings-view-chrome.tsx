@@ -146,7 +146,7 @@ export function SettingsCategoryBody({
       {category === 'memory' ? (
         hasMemoryLibraryPage ? <SlotOutlet slot="sidebar.pages" keyedValue="memory-library" /> : (
           <div className="rounded-xl border border-ds-border px-4 py-6 text-[13px] leading-6 text-ds-muted" data-memory-plugin-missing role="status">
-            记忆插件未启用：记忆库页面由 memory 插件提供，当前未挂载或已禁用。请在插件管理中启用 juscite-memory 后重试。
+            记忆功能未启用：记忆库页面由知识库插件（juscite-knowledge）提供，当前未挂载或已禁用。请在插件管理中启用 juscite-knowledge 后重试。
           </div>
         )
       ) : null}

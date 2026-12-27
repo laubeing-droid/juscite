@@ -65,6 +65,7 @@ import ResearchPanel from './research-panel.tsx';
     import SourceManager from './source-manager.tsx';
     import Questions from './qa-panel.js';
     import catalogJson from '../assets/ai-law-catalog.json';
+    import { MemoryLibraryPage, MEMORY_SLOT_DECL } from './memory-client.tsx';
     var React = require('react');
 
     var h = React.createElement;
@@ -1732,6 +1733,12 @@ import ResearchPanel from './research-panel.tsx';
       apply: function (ctx) {
         ctx.slots.register(SLOT_DECL, function (props) {
           return h(KnowledgeApp, props || {});
+        });
+        ctx.slots.register(MEMORY_SLOT_DECL, function (props) {
+          return h(MemoryLibraryPage, {
+            activeThreadId: props && props.activeThreadId,
+            onNavigateApplication: props && props.onNavigateApplication
+          });
         });
 
         // 探针诊断面（非产品功能）：renderMarkdown/markSourceReferences 纯函数

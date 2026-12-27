@@ -1,9 +1,0 @@
-# Juscite memory bundle layer (P15-W01).
-#
-# Host half of the memory plugin: vendors the MemOS memos-local-plugin Core as the
-# lawyer memory backend (per-thread/case homes, edit CAS, privacy fence, legacy import).
-# Declares the injection face only — tools/connection/events/keychain/modelText — and
-# does NOT declare any service that does not exist.
-- insert:
-    - id: juscite-memory
-      name: '@juscite/dsh-memory'

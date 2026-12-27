@@ -127,14 +127,14 @@ async function pack(name,src,dst,scratch){
   const allowed=rel=>list.some(path=>rel===path||rel.startsWith(path+'/'))
   const input=join(scratch,'input',name)
   const selected=new Set()
-  const mem=name==='memory' && list.includes('upstream/MemOS')
+  const mem=name==='knowledge' && (list.includes('upstream/MemOS') || list.includes('upstream')) && existsSync(join(src,'upstream/MemOS'))
   const ks=name==='knowledge' && list.includes('ks')
   walk(src,rel=>{
     if(!allowed(rel))return
     copy(join(src,rel),join(input,rel))
     selected.add(rel)
   },'',rel=>{
-    if(rel==='node_modules' || (ks && rel==='ks/node_modules') || (name==='schedule-links' && rel==='vendor/@deepseek-ai/dsh-util-time/node_modules')){
+    if(rel==='node_modules' || (ks && rel==='ks/node_modules') || (mem && rel==='upstream/MemOS/node_modules') || (name==='schedule-links' && rel==='vendor/@deepseek-ai/dsh-util-time/node_modules')){
       if(existsSync(join(src,rel,'.cache')))fail('private_file',name+'/'+rel+'/.cache')
       return true
     }
