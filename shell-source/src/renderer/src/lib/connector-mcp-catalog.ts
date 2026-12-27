@@ -18,8 +18,36 @@ export function normalizeConnectorToken(token: string): string {
   return token.trim().replace(/^Bearer\s+/i, '').trim()
 }
 
+export const YUANDIAN_STREAM_ENDPOINTS = [
+  { id: 'yuandian-open-platform', name: '元典开放平台', url: 'https://open.chineselaw.com/mcp' },
+  { id: 'yuandian-law', name: '元典 · 法规流式', url: 'https://open.chineselaw.com/mcp/law/stream' },
+  { id: 'yuandian-case', name: '元典 · 案例流式', url: 'https://open.chineselaw.com/mcp/case/stream' },
+  { id: 'yuandian-company', name: '元典 · 企业流式', url: 'https://open.chineselaw.com/mcp/company/stream' }
+] as const
+
+export function buildYuandianEndpointsConfig(token: string): { servers: Record<string, Record<string, unknown>> } {
+  const normalized = normalizeConnectorToken(token)
+  const headers = normalized ? { Authorization: `Bearer ${normalized}` } : {}
+  const servers: Record<string, Record<string, unknown>> = {}
+  for (const ep of YUANDIAN_STREAM_ENDPOINTS) {
+    servers[ep.id] = {
+      name: ep.name,
+      enabled: false,
+      transport: 'streamable-http',
+      url: ep.url,
+      headers: { ...headers },
+      trustScope: 'user',
+      timeoutMs: 30000
+    }
+  }
+  return { servers }
+}
+
 export const CONNECTOR_SERVICE_LABELS: Record<string, string> = {
-  'pkulaw-law-agg': '法律综合聚合服务'
+  'pkulaw-law-agg': '法律综合聚合服务',
+  'yuandian-law': '元典 · 法规流式',
+  'yuandian-case': '元典 · 案例流式',
+  'yuandian-company': '元典 · 企业流式'
 }
 
 export const CONNECTOR_EXTRA_PRESETS: readonly ConnectorMcpPreset[] = []

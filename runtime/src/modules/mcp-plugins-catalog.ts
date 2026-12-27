@@ -189,12 +189,15 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
         placeholder: '粘贴在元典开放平台获取的 API Key',
         required: true,
         secret: true,
-        help: '登录元典开放平台获取 API Key；Juscite 将通过官方统一 MCP 入口连接，并以 Bearer 方式随 Authorization 头发送',
+        help: '登录元典开放平台获取 API Key；Juscite 将通过官方统一 MCP 入口或分端点流式入口连接，并以 Bearer 方式随 Authorization 头发送',
         applyUrl: 'https://open.chineselaw.com/',
       },
     ],
     servers: [
-      { key: 'all', regName: 'yuandian', label: '法律、案例、企业与证券合规（统一服务）', defaultOn: true },
+      { key: 'all', regName: 'yuandian', label: '法律、案例、企业与证券合规（统一服务）', defaultOn: true, url: 'https://open.chineselaw.com/mcp' },
+      { key: 'law', regName: 'yuandian-law', label: '法律法规（分端点流式服务）', defaultOn: false, url: 'https://open.chineselaw.com/mcp/law/stream' },
+      { key: 'case', regName: 'yuandian-case', label: '裁判案例（分端点流式服务）', defaultOn: false, url: 'https://open.chineselaw.com/mcp/case/stream' },
+      { key: 'company', regName: 'yuandian-company', label: '企业与主体信息（分端点流式服务）', defaultOn: false, url: 'https://open.chineselaw.com/mcp/company/stream' },
     ],
   }, { Accept: 'application/json, text/event-stream' }),
   makeRemotePlugin({

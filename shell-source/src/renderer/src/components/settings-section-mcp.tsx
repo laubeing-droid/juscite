@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { buildPkulawMcpConfig, buildWkMcpConfig, buildQccMcpConfig, buildTycMcpConfig } from './PluginMarketplaceView'
 import { PRODUCT_MCP_CARDS, buildProductMcpServerConfig } from '../lib/product-mcp-catalog'
-import { CONNECTOR_EXTRA_PRESETS, CONNECTOR_SERVICE_LABELS } from '../lib/connector-mcp-catalog'
+import { CONNECTOR_EXTRA_PRESETS, CONNECTOR_SERVICE_LABELS, buildYuandianEndpointsConfig } from '../lib/connector-mcp-catalog'
 import { SecretInput } from './settings-controls'
 
 type Server = Record<string, any>
@@ -12,15 +12,14 @@ const presets: Preset[] = [
   { id: 'wk', name: '威科先行', description: '法规、案例与法律引用核对', help: 'https://mcp.wkinfo.com.cn/docs', build: buildWkMcpConfig },
   { id: 'qcc', name: '企查查', description: '企业、风险与司法信息', help: 'https://agent.qcc.com/guide', build: buildQccMcpConfig },
   { id: 'tyc', name: '天眼查', description: '企业信息与风险查询', help: 'https://github.com/tyc-tech/tyc-cli', build: buildTycMcpConfig },
-  // P12-W23：元典/爱小律/OpenAgreements 三卡与插件目录共享同一常量模块（勿两处各写）。
-  // default disabled；未配置凭据时只显示提示，启用后才会真实连接。
+  // P12-W23 + S2-C2：元典/爱小律/OpenAgreements 三卡与插件目录共享同一常量模块；元典单卡附统一+三路流式端点。
   ...PRODUCT_MCP_CARDS.map((card): Preset => ({
     id: card.id,
     name: card.name,
     description: card.description,
     help: card.source,
     needsToken: card.needsToken,
-    build: (token: string) => buildProductMcpServerConfig(card, token)
+    build: (token: string) => card.id === 'yuandian-open-platform' ? buildYuandianEndpointsConfig(token) : buildProductMcpServerConfig(card, token)
   })),
   ...CONNECTOR_EXTRA_PRESETS
 ]

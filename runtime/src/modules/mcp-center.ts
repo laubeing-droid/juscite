@@ -481,7 +481,7 @@ export type McpCenterAuditAppend = (input: { threadId?: string; kind: string; su
 
 const CASE_SEARCH_SERVER_KEYS: Record<string, string[]> = {
   pkulaw: ['mcp-case-search-service', 'mcp-case'],
-  yuandian: ['all'],
+  yuandian: ['all', 'case'],
 };
 
 export interface CaseSearchReadiness {

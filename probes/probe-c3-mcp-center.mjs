@@ -220,9 +220,9 @@ console.log('== 3) catalog: full-list semantics (ER-C4-k) ==');
   check('catalog/remoteslots', 'remoteSlots 4 键 EXACT（legal.statute.search/case.search/citation.verify/doc.annotate）',
     r.remoteSlots && JSON.stringify(Object.keys(r.remoteSlots).sort()) === JSON.stringify(['legal.case.search', 'legal.citation.verify', 'legal.doc.annotate', 'legal.statute.search']),
     JSON.stringify(Object.keys(r.remoteSlots ?? {})));
-  check('catalog/plugins-matrix', 'plugins 4 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 10 / yuandian 1 / tyc 1；S2-C1 增补 pkulaw-law-agg）',
+  check('catalog/plugins-matrix', 'plugins 4 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 10 / yuandian 4 / tyc 1；S2-C1/C2）',
     Array.isArray(r.plugins) && r.plugins.length === 4
-      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 10, 1, 1])
+      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 10, 4, 1])
       && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian,tyc',
     JSON.stringify(r.plugins?.map((p) => [p.id, p.servers.length])));
   check('catalog/qcc-regnames', 'qcc regName EXACT 前段（qcc-company/qcc-risk/qcc-legal-regulation/qcc-legal-case）',
