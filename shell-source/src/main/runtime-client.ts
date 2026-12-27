@@ -55,6 +55,17 @@ export const WATCHDOG_FAILURE_LIMIT = 3;
  * failure"; the renderer's own probe loop keeps retrying afterwards.
  */
 export const STARTUP_BUDGET_MS = 10_000;
+/**
+ * #192: a loaded machine's FIRST boot can exceed one budget before READY
+ * (baseline 2026-12-26: 15.2s / 19.2s READY vs the 10s budget; the warm
+ * respawn after that failure converged in <1s). The supervisor therefore
+ * retries the preferred-port spawn ONCE with a fresh budget when an attempt
+ * dies by startup timeout with NO READY line observed - the start-failed
+ * watchdog fallback that keeps a slow-but-healthy boot from going lifetime
+ * offline. Bounded on purpose: crashes, port conflicts, cancellations and
+ * "READY seen but /health never passed" faces stay terminal, by name.
+ */
+export const STARTUP_BOOT_ATTEMPTS = 2;
 /** Owned P disposers may gracefully close review panels (up to 6s) and KS (5s). */
 export const SHUTDOWN_GRACE_MS = 15_000;
 
@@ -358,7 +369,12 @@ export class RuntimeSupervisor {
    * only a NAMED port conflict gets ONE fallback bind on an OS-assigned port
    * (`--port 0`, actual port read back from the READY line). Any other failure
    * (missing entry, crash, ABI failure, health never passing) reports by name
-   * without walking a port range.
+   * without walking a port range. #192: a preferred-port attempt that dies by
+   * startup timeout with NO READY line observed gets ONE retry with a fresh
+   * budget before that named failure - a loaded machine's first boot can
+   * exceed one budget (measured 15-19s READY) while a warm respawn converges
+   * fast, and without the retry the shell used to retire a child that was
+   * seconds from READY and stay offline for the whole session.
    */
   private async bootOnce(): Promise<void> {
     if (this.options.nodeExecutable && !existsSync(this.options.nodeExecutable)) {
@@ -384,22 +400,47 @@ export class RuntimeSupervisor {
 
     const bootController = new AbortController();
     this.bootAbortController = bootController;
-    const deadline = Date.now() + STARTUP_BUDGET_MS;
+    let deadline = Date.now() + STARTUP_BUDGET_MS;
     let preferredError: RuntimeError | null = null;
-    try {
-      await this.spawnOnce(entry, this.options.preferredPort, deadline, bootController.signal);
-      this.markReady(`port ${this.options.preferredPort}`);
-      return;
-    } catch (error) {
-      preferredError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
-      await this.killChild();
-      // A fallback bind only makes sense when the preferred port itself is
-      // taken; crashes / timeouts / missing entries / cancellations are terminal, by name.
-      if (this.stopping || bootController.signal.aborted || preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
-        this.lastError = preferredError.message;
-        throw preferredError;
+    let attempts = 0;
+    while (true) {
+      attempts += 1;
+      try {
+        await this.spawnOnce(entry, this.options.preferredPort, deadline, bootController.signal);
+        this.markReady(`port ${this.options.preferredPort}`);
+        return;
+      } catch (error) {
+        preferredError = error instanceof RuntimeError ? error : this.toRuntimeError(error);
+        await this.killChild();
+        // #192: ONE bounded retry for the slow-cold-start face only - the child
+        // was alive but never reached READY inside the budget. Crashes, port
+        // conflicts, cancellations, stops and "READY seen but /health never
+        // passed" faces are terminal, by name (a crash retry loop would spin;
+        // the watchdog owns recovery once a generation has gone ready).
+        if (
+          preferredError.code === 'runtime_startup_timeout' &&
+          (preferredError.detail as { readyObserved?: boolean } | undefined)?.readyObserved !== true &&
+          !this.stopping &&
+          !bootController.signal.aborted &&
+          attempts < STARTUP_BOOT_ATTEMPTS
+        ) {
+          this.options.onLog(
+            `runtime boot: no READY within the ${STARTUP_BUDGET_MS}ms budget (attempt ${attempts}/${STARTUP_BOOT_ATTEMPTS}); ` +
+              'retrying with a fresh budget - a loaded first boot can exceed one budget while a warm respawn converges fast'
+          );
+          deadline = Date.now() + STARTUP_BUDGET_MS;
+          continue;
+        }
+        // A fallback bind only makes sense when the preferred port itself is
+        // taken; crashes / exhausted startup timeouts / missing entries /
+        // cancellations are terminal, by name.
+        if (this.stopping || bootController.signal.aborted || preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
+          this.lastError = preferredError.message;
+          throw preferredError;
+        }
+        this.options.onLog(`runtime boot: preferred port ${this.options.preferredPort} conflicted; trying ONE fallback bind (OS-assigned) within the same budget`);
+        break;
       }
-      this.options.onLog(`runtime boot: preferred port ${this.options.preferredPort} conflicted; trying ONE fallback bind (OS-assigned) within the same budget`);
     }
 
     try {
@@ -625,7 +666,12 @@ export class RuntimeSupervisor {
             'runtime_startup_timeout',
             `runtime_startup_timeout: no ${readyPort === null ? 'READY line' : 'passing /health'} ` +
               `within the remaining startup budget (requested port ${port}${readyPort !== null ? `, READY reported ${readyPort}` : ''})` +
-              `${readyPort !== null && lastHealthNote ? ` (health: ${lastHealthNote})` : ''}${lastStderr()}`
+              `${readyPort !== null && lastHealthNote ? ` (health: ${lastHealthNote})` : ''}${lastStderr()}`,
+            // #192: lets bootOnce tell the slow-cold-start face (no READY ever
+            // seen - retryable) apart from "READY seen but /health never
+            // passed" (terminal; the child is up, a respawn would just repeat
+            // the same health answer).
+            { readyObserved: readyPort !== null }
           )
         );
       }, Math.max(1, deadline - Date.now()));

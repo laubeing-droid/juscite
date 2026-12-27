@@ -34888,3 +34888,147 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
   }
 })
 
+// ==== P13-W192：#192 runtime 冷启动超 10s 预算被杀后 start-failed 无兜底终身离线（2026-12-27 登记）====
+// 票面：重载机器首启 READY 15.2s/19.2s > 壳 10s 启动预算 → runtime_startup_timeout → 已在启动的
+// 子进程被收尾，start-failed 分支无任何 respawn（run-pM79kX 18:17→18:22 零 respawn；对照
+// run-heaxda 18:49:30 同机温启动 respawn 616ms 即 READY）。修复：bootOnce 对「预算耗尽且未见
+// READY」面做一次有界重试（新预算）；READY 已见但 /health 不过、崩溃、端口冲突、取消面不重试。
+section('P13-W192', '#192 runtime 启动预算超时面有界重试兜底（冷启动略慢不再终身离线）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { once } = await import('node:events');
+  const { createServer } = await import('node:http');
+  const { createRequire } = await import('node:module');
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { PassThrough } = await import('node:stream');
+  const { EventEmitter } = await import('node:events');
+  const { runInNewContext } = await import('node:vm');
+  const { fileURLToPath } = await import('node:url');
+
+  const shellSourceDir = fileURLToPath(new URL('../shell-source', import.meta.url));
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+
+  // 真编译真产物（esbuild 直编 runtime-client.ts），仅把启动预算面补丁成 400ms 让「超时→重试」
+  // 在秒级走完真路径；STARTUP_BOOT_ATTEMPTS/重试循环本身不补丁，全部按源码实跑。
+  const compiled = shellRequire('esbuild').buildSync({
+    stdin: { contents: 'export { RuntimeSupervisor, RuntimeError } from "./src/main/runtime-client.ts";', resolveDir: shellSourceDir, loader: 'ts' },
+    format: 'cjs', platform: 'node', bundle: true, external: ['electron'], write: false, logLevel: 'silent'
+  }).outputFiles[0].text;
+  const budgetHits = compiled.match(/STARTUP_BUDGET_MS = [0-9_.eE]+/g);
+  assert.ok(budgetHits && budgetHits.length === 1, `编译产物必须恰含一处 STARTUP_BUDGET_MS 常量赋值，实得 ${budgetHits && budgetHits.length}`);
+  const output = compiled.replace(budgetHits[0], 'STARTUP_BUDGET_MS = 400');
+  assert.notEqual(output, compiled, '预算补丁必须生效（否则本段会以真 10s 预算跑两遍，视为装配失败）');
+
+  const root = mkdtempSync(join(tmpdir(), 'juscite-p13-w192-'));
+  const entryDir = join(root, 'juscite', 'boot');
+  mkdirSync(entryDir, { recursive: true });
+  writeFileSync(join(entryDir, 'serve-entry.js'), 'process.exit(0)');
+
+  const health = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"status":"ok","service":"juscite","mode":"serve"}');
+  });
+  const impostor = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"status":"ok","service":"not-juscite","mode":"serve"}');
+  });
+  // 双服务器逐个 listen→await（并发 listen 后再补挂 once 会错过同批已发的 listening 事件而挂起）
+  health.listen(0, '127.0.0.1');
+  await once(health, 'listening');
+  impostor.listen(0, '127.0.0.1');
+  await once(impostor, 'listening');
+  const healthPort = health.address().port;
+  const impostorPort = impostor.address().port;
+
+  const spawned = [];
+  let behavior = null; // (child, nth) => void：每个 spawn 出来的合成子进程怎么演
+  const mockSpawn = () => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 1000 + spawned.length + 1,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      exitCode: null,
+      signalCode: null,
+      connected: false,
+      kill: () => { setImmediate(() => child.emit('exit', null, 'SIGTERM')); return true; }
+    });
+    spawned.push(child);
+    if (behavior) behavior(child, spawned.length);
+    return child;
+  };
+  const module = { exports: {} };
+  runInNewContext(output, {
+    module, exports: module.exports, process, console, Buffer, URL, AbortController, AbortSignal,
+    performance, setTimeout, clearTimeout, setInterval, clearInterval,
+    require: name => {
+      if (name === 'electron') return { app: {} };
+      if (name === 'node:child_process') return { ...shellRequire(name), spawn: mockSpawn };
+      return shellRequire(name);
+    }
+  });
+  const { RuntimeSupervisor } = module.exports;
+  const readyLine = (child, port) => child.stdout.write(`JUSCITE_READY ${JSON.stringify({ port })}\n`);
+  const makeSupervisor = () => new RuntimeSupervisor({
+    appRoot: root, dataDir: root, preferredPort: 38899,
+    provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: '' }),
+    onLog: (line) => logs.push(line)
+  });
+  let logs = [];
+
+  const closeServer = (srv) => new Promise((resolve) => { srv.closeAllConnections?.(); srv.close(() => resolve()); });
+  try {
+    // ① 票面主面：首启静默超预算 → 具名超时 → 有界重试 → 第二代子进程 READY+/health 过 → 采纳在线。
+    logs = [];
+    spawned.length = 0;
+    behavior = (child, nth) => {
+      if (nth === 1) return; // 冷启动慢：预算内无 READY（票面 15.2s 面）
+      setImmediate(() => readyLine(child, healthPort)); // 温启动秒级 READY
+    };
+    const supervisor = makeSupervisor();
+    const t0 = Date.now();
+    await supervisor.start();
+    assert.equal(supervisor.isReady(), true, '超时重试后必须恢复在线');
+    assert.equal(supervisor.currentGeneration(), 1);
+    assert.equal(supervisor.port, healthPort, '必须采纳第二子进程 READY 报告的端口');
+    assert.equal(supervisor.processId(), spawned[1].pid, '在线进程必须是重试出的第二代子进程');
+    assert.equal(spawned.length, 2, `超时后必须恰重试一次（spawn 总数 2），实得 ${spawned.length}`);
+    assert.ok(logs.some((line) => /attempt 1\/2.*retrying with a fresh budget|retrying with a fresh budget/.test(line)), '重试兜底必须落账（named log）');
+    assert.ok(Date.now() - t0 < 5_000, `400ms 快预算下重试兜底必须秒级收敛，实得 ${Date.now() - t0}ms`);
+    await supervisor.stop();
+
+    // ② 重试有界：两代都静默 → 具名 runtime_startup_timeout，spawn 恰 2 次，不得无限转。
+    logs = [];
+    spawned.length = 0;
+    behavior = () => {};
+    const bounded = makeSupervisor();
+    await assert.rejects(() => bounded.start(), (error) => error.code === 'runtime_startup_timeout' && /no READY line/.test(error.message));
+    assert.equal(spawned.length, 2, `重试必须有界（恰 2 次尝试），实得 ${spawned.length}`);
+    assert.equal(logs.filter((line) => /retrying with a fresh budget/.test(line)).length, 1, '重试日志必须恰一次');
+    await bounded.stop();
+
+    // ③ 崩溃面不重试（防崩溃循环自旋）：首启即退出 → 具名 runtime_child_exit，spawn 恰 1 次。
+    spawned.length = 0;
+    behavior = (child) => { setImmediate(() => child.emit('exit', 1, null)); };
+    const crasher = makeSupervisor();
+    await assert.rejects(() => crasher.start(), (error) => error.code === 'runtime_child_exit');
+    assert.equal(spawned.length, 1, `崩溃面不得重试，实得 ${spawned.length}`);
+    await crasher.stop();
+
+    // ④ READY 已见但 /health 不过（冒名服务）→ readyObserved=true → 不重试，具名超时。
+    //    钉死 detail.readyObserved 别面语义：票面只兜「从未 READY」的冷启动面。
+    spawned.length = 0;
+    behavior = (child) => { setImmediate(() => readyLine(child, impostorPort)); };
+    const impost = makeSupervisor();
+    await assert.rejects(() => impost.start(), (error) => error.code === 'runtime_startup_timeout' && /unexpected health response/.test(error.message));
+    assert.equal(spawned.length, 1, `READY 已见面不得重试，实得 ${spawned.length}`);
+    await impost.stop();
+
+    console.log('P13-W192 ALL PASS: 超时→重试→采纳第二代在线（面①恰 2 次 spawn）＋有界（面②恰 2 次）＋崩溃/READY已见均不重试（面③④各 1 次）');
+  } finally {
+    behavior = null;
+    await closeServer(health);
+    await closeServer(impostor);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
