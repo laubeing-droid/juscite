@@ -650,6 +650,7 @@
   "diagSaveTextAction": "Save as TXT",
   "diagTextCanceled": "Save canceled; no file was written.",
   "diagSaving": "Saving…",
+  "diagCollecting": "Collecting diagnostic information…",
   "diagSavedOk": "Saved: ",
   "diagClose": "Close",
   "diagRuntimeHealth": "Local API",

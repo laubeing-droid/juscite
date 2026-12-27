@@ -201,6 +201,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
   const [diagModalOpen, setDiagModalOpen] = useState(false)
   const [diagSummary, setDiagSummary] = useState<DiagnosticSummary | null>(null)
   const [diagBusy, setDiagBusy] = useState(false)
+  const [diagCollecting, setDiagCollecting] = useState(false)
   const [diagError, setDiagError] = useState<string | null>(null)
   const [diagSavedPath, setDiagSavedPath] = useState<string | null>(null)
   const [diagTextCanceled, setDiagTextCanceled] = useState(false)
@@ -227,15 +228,22 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
     }
   }
 
+  // #199（P2）：点击即开弹层——collectDiagnostics 慢（健康探针链路负载下可达几十
+  // 秒）或失败时反馈都落在弹层内（fixed 覆盖层），不再依赖「通用与高级设置」折叠
+  // details 是否展开；失败具名错误走弹层页脚既有 diagError 回执位。
   const openDiagModal = async (): Promise<void> => {
     setDiagError(null)
     setDiagSavedPath(null)
+    setDiagSummary(null)
+    setDiagCollecting(true)
+    setDiagModalOpen(true)
     try {
       const summary = await window.dsGui.collectDiagnostics()
       setDiagSummary(summary)
-      setDiagModalOpen(true)
     } catch (e) {
       setDiagError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDiagCollecting(false)
     }
   }
 
@@ -546,22 +554,27 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                   }
                 />
               </SettingsCard>
-              {diagModalOpen && diagSummary ? (
+              {diagModalOpen ? (
                 <div className="ds-no-drag fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm">
                   <div className="flex w-[min(560px,94vw)] flex-col overflow-hidden rounded-2xl border border-ds-border bg-ds-card shadow-[0_26px_80px_rgba(15,23,42,0.28)]">
                     <div className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-b border-ds-border-muted px-4 py-3">
                       <div className="min-w-0">
                         <h2 className="text-[15px] font-semibold text-ds-ink">{t('diagModalTitle')}</h2>
-                        <p className="mt-1 text-[12px] text-ds-muted">
-                          {t('diagModalMeta', {
-                            version: diagSummary.app.version,
-                            platform: diagSummary.system.platform,
-                            count: diagSummary.errors.length
-                          })}
-                        </p>
+                        {diagSummary ? (
+                          <p className="mt-1 text-[12px] text-ds-muted">
+                            {t('diagModalMeta', {
+                              version: diagSummary.app.version,
+                              platform: diagSummary.system.platform,
+                              count: diagSummary.errors.length
+                            })}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                     <div className="min-h-0 overflow-auto px-4 py-3">
+                      {/* #199：collect 未落位期间弹层不空白——具名收集态（role=status）；
+                          清单正文仍只在 summary 在场时渲染，成功路径逐字节不变。 */}
+                      {diagSummary ? <>
                       <p className="text-[12.5px] font-medium text-ds-ink">{t('diagIncludedTitle')}</p>
                       <ul className="mt-1.5 flex flex-col gap-1">
                         {[t('diagItemVersion'), t('diagItemSystem'), t('diagItemErrors'), t('diagItemSanitized')].map((item) => (
@@ -632,6 +645,9 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                         ))}
                       </ul>
                       <p className="mt-3 text-[12px] text-ds-muted">{t('diagModalNote')}</p>
+                      </> : diagCollecting ? (
+                        <p role="status" className="text-[12.5px] text-ds-muted">{t('diagCollecting')}</p>
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 flex-col gap-2 border-t border-ds-border-muted px-4 py-3">
                       {diagSavedPath ? (
@@ -657,6 +673,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                         >
                           {t('diagClose')}
                         </button>
+                        {diagSummary ? <>
                         <button
                           type="button"
                           data-p13-w37-diag-save-txt
@@ -679,6 +696,7 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                           )}
                           {diagBusy ? t('diagSaving') : t('diagSaveAction')}
                         </button>
+                        </> : null}
                       </div>
                     </div>
                   </div>

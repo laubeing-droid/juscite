@@ -650,6 +650,7 @@
   "diagSaveTextAction": "另存为 TXT",
   "diagTextCanceled": "已取消另存为，未写入任何文件。",
   "diagSaving": "正在保存…",
+  "diagCollecting": "正在收集诊断信息…",
   "diagSavedOk": "已保存：",
   "diagClose": "关闭",
   "diagRuntimeHealth": "本机 API",
