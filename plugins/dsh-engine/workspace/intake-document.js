@@ -154,6 +154,15 @@ export async function extractDocumentCitations(input,{signal}={}){
  return runOcrWorker({mode:'citation_extract',jurisdiction,...(Array.isArray(texts)?{texts}:{text})},{signal})
 }
 
+/** #207：document-text 自动路径整册识别分批调度。runOcrWorker 非 streaming 档 90s 硬超时
+ * （intake-document.js:100）对整册一次性路由无自适应——基线实测 ≈6.6s/页（probes/out/
+ * baseline-20261226/blind-4 S2b：3 页对照件 19.8s，百页件 91.078s 终态 intake_ocr_timeout，
+ * ≥约 15 页必超），90s ÷ 6.6s ≈ 13.6 页 ⇒ 每批 8 页（约 53s，留引擎冷启动余量）。
+ * 整册改为逐批 spawn（每批独立享有 90s 硬超时），pages_detail 按原页号顺序合并。 */
+export const OCR_PAGE_BATCH=8
+export function ocrPageBatches(pageNumbers){
+ return Array.from({length:Math.ceil(pageNumbers.length/OCR_PAGE_BATCH)},(_,index)=>pageNumbers.slice(index*OCR_PAGE_BATCH,(index+1)*OCR_PAGE_BATCH))
+}
 export function pdfPageRecognizer(bytes,{signal,renderScale}={}){
  return async (pageNumbers,abortSignal,pdfMode)=>{
   const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
@@ -162,8 +171,15 @@ export function pdfPageRecognizer(bytes,{signal,renderScale}={}){
   try{
    const source=join(directory,'source.pdf')
    await writeFile(source,bytes,{mode:0o600})
-   const result=await runOcrWorker({source,pages:pageNumbers,pdfMode,renderScale},{signal:abortSignal??signal})
-   return result.pages_detail??(Array.isArray(result.pages)?result.pages:[])
+   const aborted=abortSignal??signal
+   // #207 分批调度：每批独立 spawn；任一批失败即整体拒绝，与整册一次性语义一致
+   //（extract.mjs:308 catch 后按页具名落账，本函数不改该契约）。
+   const detail=[]
+   for(const batch of ocrPageBatches(pageNumbers)){
+    const result=await runOcrWorker({source,pages:batch,pdfMode,renderScale},{signal:aborted})
+    detail.push(...result.pages_detail??(Array.isArray(result.pages)?result.pages:[]))
+   }
+   return detail
   }finally{await rm(directory,{recursive:true,force:true})}
  }
 }

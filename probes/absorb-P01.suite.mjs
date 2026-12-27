@@ -3014,15 +3014,23 @@ section('P01-W55', '桌面外壳材料口：原生文件选择/附件上下文�
   const requireShell = createRequire(join(repo, 'shell-source/package.json'));
   const ts = requireShell('typescript');
   const stripTypes = (src) => ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  const runCjsSlice = (src) => {
+  // #203 起 files.ts 顶部 import '../shared/local-path-hint.js'，真源在 shell-source/src/shared/local-path-hint.ts
+  // （纯决策零 import）。本段无 bundler（P11-W203 走 esbuild 打包、probe-56 走真编译产物），直入加载按真实
+  // 源路径映射供应，断言吃到的模块面即真实现。
+  const loadSlice = (rel) => {
     const module = { exports: {} };
-    const fakeRequire = (spec) => (spec === 'electron' ? '' : requireShell(spec));
-    const factory = new Function('require', 'module', 'exports', stripTypes(src) + '\n;return module.exports;');
+    const fakeRequire = (spec) => {
+      if (spec === 'electron') return '';
+      const shared = spec.match(/^(?:\.\.\/)+shared\/(.+)\.js$/);
+      if (shared) return loadSlice('shell-source/src/shared/' + shared[1] + '.ts');
+      return requireShell(spec);
+    };
+    const factory = new Function('require', 'module', 'exports', stripTypes(read(rel)) + '\n;return module.exports;');
     return factory(fakeRequire, module, module.exports);
   };
 
   // ===== 预期1（A0685）：image/* 展开既有支持后缀；未知 MIME 不猜；取消零结果；现路径桥保留 =====
-  const filesExports = runCjsSlice(read('shell-source/src/main/files.ts'));
+  const filesExports = loadSlice('shell-source/src/main/files.ts');
   const extensionFilters = filesExports.extensionFilters;
   const mimeTypeFromPath = filesExports.mimeTypeFromPath;
   const resolveInside = filesExports.resolveInside;
@@ -3053,7 +3061,7 @@ section('P01-W55', '桌面外壳材料口：原生文件选择/附件上下文�
   assert.equal(testRun.status, 0, '预期2：node --test pdf-text-order.test.ts 全绿（11 份几何用例逐件 + 回归用例通过）');
   assert.ok(/pass 13/.test(testRun.stdout), '预期2：13 个用例全部 pass（11 共享 + 覆盖断言 + 列读回归）');
 
-  const orderExports = runCjsSlice(read('shell-source/src/renderer/src/lib/pdf-text-order.ts'));
+  const orderExports = loadSlice('shell-source/src/renderer/src/lib/pdf-text-order.ts');
   const orderTextItemLines = orderExports.orderTextItemLines;
   const pdfPreviewSource = read('shell-source/src/renderer/src/components/knowledge-base/PdfJsPreview.tsx');
   const rotStart = pdfPreviewSource.indexOf('function readingOrderedTextContent');
@@ -10609,4 +10617,88 @@ print('PDF_FIXTURES_OK')
   } finally {
     await rig.close()
   }
+})
+
+// ==== P01-W207（#207）：document-text 自动路径整册 OCR 分批调度防复发 ====
+section('P01-W207','#207 document-text 自动路径整册 OCR 分批调度（百页件 91.078s intake_ocr_timeout 防复发）',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {spawnSync}=await import('node:child_process')
+  const {existsSync,mkdtempSync,readFileSync,readdirSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join,resolve,dirname}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  const {OCR_PAGE_BATCH,ocrPageBatches,extractIntakeDocument}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+
+  // S1 端到端（真机 OCR，票面同因最小形态）：14 页合成扫描件走 extractIntakeDocument 自动路径
+  // （pdfMode auto ⇒ 全部页为 OCR 候选）。整册一次性 ≈14×6.9s≈97s 必撞 90s 硬超时（经
+  // extract.mjs 逐页落账 → intake-document.js no_readable_text 分支以 code=intake_ocr_timeout
+  // 具名逃逸，即 S2b 终态机制）；分批调度 ⇒ 两批各自 ≤90s 内完成，作业终态 completed。
+  const tempRoot=process.env.TEMP||process.env.TMP
+  assert.ok(existsSync(tempRoot),'temp root missing: '+tempRoot)
+  const seen=new Set()
+  for(const name of readdirSync(tempRoot))if(name.startsWith('juscite-intake-ocr-'))seen.add(name)
+  let polling=true
+  const poller=(async()=>{while(polling){for(const name of readdirSync(tempRoot))if(name.startsWith('juscite-intake-ocr-'))seen.add(name);await sleep(200)}})()
+  const work=mkdtempSync(join(tmpdir(),'p01-w207-'))
+  try{
+    const python=process.env.JUSCITE_OFFICE_PYTHON||join(resolve(dirname(fileURLToPath(import.meta.url)),'..'),'packaging','assets-src','office-runtime','python','python.exe')
+    const gen=`
+from PIL import Image,ImageDraw,ImageFont
+from reportlab.pdfgen import canvas
+from reportlab.lib.utils import ImageReader
+import sys
+W,H=1654,2338
+font=ImageFont.load_default(size=30)
+img=Image.new('RGB',(W,H),'white')
+d=ImageDraw.Draw(img)
+text='The party of the first part hereby agrees to deliver the documents numbered 0123456789 within ten days from the effective date of this agreement.'
+y=90
+while y<H-90:
+    d.text((110,y),text,fill='black',font=font)
+    y+=44
+img.save(sys.argv[1])
+c=canvas.Canvas(sys.argv[2],pagesize=(595.27,841.89))
+for i in range(14):
+    c.drawImage(ImageReader(sys.argv[1]),0,0,width=595.27,height=841.89)
+    c.showPage()
+c.save()
+`
+    const png=join(work,'page.png'),scanPath=join(work,'synthetic-scan-14p.pdf')
+    const r=spawnSync(python,['-I','-B','-X','utf8','-c',gen,png,scanPath],{encoding:'utf8',timeout:120000})
+    assert.equal(r.status,0,(r.stderr+r.stdout).slice(-400))
+    const bytes=readFileSync(scanPath)
+    assert.ok(bytes.length>0&&bytes.length<=20*1024*1024,'synthetic scan size '+bytes.length)
+    let result
+    try{result=await extractIntakeDocument({name:'synthetic-scan-14p.pdf'},{original:bytes})}
+    catch(error){assert.fail(`document-text 自动路径终态 ${error.code??error.name}：${error.message}`)}
+    assert.equal(result.document.pages,14)
+    assert.equal(result.document.method,'text-layer+local-ocr')
+    assert.ok(result.sourceText.trim().length>0,'OCR merged text empty')
+    polling=false
+    await poller
+    // 分批调度在位：外层 source 目录 + ≥2 个逐批 worker 目录；整册一次性路由只会看到 2 个。
+    assert.ok(seen.size>=3,`worker 目录数 ${seen.size}<3：整册一次性路由复发（无分批 spawn）`)
+    console.log(`[P01-W207] 14 页扫描件自动路径完成：pages=${result.document.pages} method=${result.document.method} textChars=${result.sourceText.length} workerDirs=${seen.size}`)
+  }finally{
+    polling=false
+    await poller.catch(()=>{})
+    rmSync(work,{recursive:true,force:true})
+  }
+
+  // S2 单元钉：批次切分保序 + 「每批时长处于 90s 硬超时内」不变量。
+  // 票面实测 ≈6.6s/页（probes/out/baseline-20261226/blind-4 run3 S2b：3 页对照件 19.8s、
+  // 百页件 91.078s 终态 intake_ocr_timeout）⇒ 90s ÷ 6.6s ≈ 13.6 页，批量 ≥14 即整册
+  // 一次性路由同因复发（runOcrWorker 非 streaming 档 90s 硬超时不可绕）。
+  assert.deepEqual(ocrPageBatches([]),[])
+  assert.deepEqual(ocrPageBatches([1,2,3]),[[1,2,3]])
+  assert.deepEqual(ocrPageBatches(Array.from({length:15},(_,i)=>i+1)),[Array.from({length:8},(_,i)=>i+1),Array.from({length:7},(_,i)=>i+9)])
+  const hundred=ocrPageBatches(Array.from({length:100},(_,i)=>i+1))
+  assert.equal(hundred.length,13)
+  assert.deepEqual(hundred.at(-1),[97,98,99,100])
+  assert.deepEqual(hundred.flat(),Array.from({length:100},(_,i)=>i+1))
+  const ticketMeasuredPerPageMs=6600
+  assert.ok(OCR_PAGE_BATCH>=1&&OCR_PAGE_BATCH*ticketMeasuredPerPageMs<90000,
+    `OCR_PAGE_BATCH=${OCR_PAGE_BATCH} 超出 90s 硬超时预算（票面实测 ≈${ticketMeasuredPerPageMs/1000}s/页）`)
+  console.log('P01-W207 ALL PASS')
 })
