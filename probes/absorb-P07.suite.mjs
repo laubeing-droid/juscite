@@ -8049,3 +8049,46 @@ section('P07-W226', '#226 合同导入回填卡无条件挂载：fresh 页（dra
   }
   console.log('P07-W226 contract-import unconditional mount ALL PASS');
 })
+
+// ==== P07-W210 #210（P2）「全部应用」披露展开挤压文书写作侧栏：模板库始终可操作（2026-12-27 登记）====
+// 票面：侧栏展开「全部应用」→点「文书写作」→ 插件页行占满侧栏，「模板库/文书记录」tab 挤到底、
+// 模板网格 0 高——模板卡在 DOM（button[title=民事起诉状] resolved）但不可见，真实用户无法点击
+// （baseline-20261226/flow-D run1 attempt2；收起披露后网格恢复可见=挤压机理旁证）。
+// 根因：侧栏顶块（新建会话行+披露行组）是普通 flex 项，min 高度地板=内容高（2137px 实测），
+// 下方 flex-1 basis-0 内容区在负余量下恒为 0 高。修复：Sidebar.tsx 顶块收敛为 min-h-0+
+// overflow-y-auto 可滚动区（空间不足顶块内部滚让位），DocumentWritingSidebarContent 根加
+// min-h-[220px] 地板（36 tabs+42 搜索+32 分类+≥100 首行卡，完整可点）。
+// 本段防复发：真壳 CDP 直驱 probe-210（flow-D 同款 donor electron+临时 profile+合成 settings，
+// 插件池收敛后导航；双阶段=票面原样态自然视口+Emulation 压 400px 视口机制钉），断言模板卡
+// 完整可见+中心点 elementFromPoint 可命中+点击选中闭环。修复前恰红（卡片 top=2327 在 1000px
+// 视口外、顶块 overflowY=visible 2137px 不让位，4/11 FAIL）；修复后全绿（顶块 overflowY=auto
+// scrollable、卡 top=807 在视口内，11/11 PASS）。
+section('P07-W210', '#210 披露展开挤压侧栏：文书写作模板库始终可操作（顶块滚动让位+min-h 地板）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shell = join(repo, 'shell-source');
+
+  // S1 源面钉：两处修复面在档（顶块滚动约束+内容区 min-h 地板）
+  const sidebarSrc = readFileSync(join(shell, 'src/renderer/src/components/chat/Sidebar.tsx'), 'utf8');
+  const contentSrc = readFileSync(join(shell, 'src/renderer/src/components/document-writing/DocumentWritingSidebarContent.tsx'), 'utf8');
+  assert.ok(/ds-no-drag flex min-h-0 flex-col overflow-y-auto px-1/.test(sidebarSrc),
+    'Sidebar 顶块必须带 min-h-0+overflow-y-auto（#210 滚动让位）');
+  assert.ok(sidebarSrc.includes('#210'), 'Sidebar.tsx #210 注记在档');
+  assert.ok(/flex min-h-\[220px\] flex-1 flex-col/.test(contentSrc),
+    'DocumentWritingSidebarContent 根必须带 min-h-[220px] 地板（#210 可操作保底）');
+
+  // S2 行为面：真壳 CDP 直驱 probe-210（红绿对照在案；修复前 4/11 FAIL）
+  const probe = spawnSync(process.execPath, [join(repo, 'probes', 'probe-210-sidebar-squeeze.mjs')],
+    { cwd: repo, encoding: 'utf8', timeout: 600_000, windowsHide: true });
+  const out = `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`;
+  assert.equal(probe.status, 0, `probe-210 全绿（#210 侧栏挤压）：${out.slice(-1500)}`);
+  assert.ok(out.includes('probe-210-sidebar-squeeze: ALL PASS'), '#210 防复发探针 ALL PASS 口径在案');
+  assert.ok(out.includes('s4/card-operable-natural'), '票面原样态（自然视口+披露展开+插件行）检查真跑在案');
+
+  console.log('P07-W210 sidebar squeeze floor ALL PASS');
+})

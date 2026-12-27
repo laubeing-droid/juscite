@@ -11,8 +11,10 @@ export function DocumentWritingSidebarContent(): ReactElement {
   const { t } = useTranslation('common')
   const documentWriting = useDocumentWriting()
 
+  // #210：min-h 地板保证「全部应用」披露展开挤压侧栏时，模板库 tab+首行模板卡
+  // 仍完整可点（36 tabs+42 搜索+32 分类+≥100 卡行）；挤压余量由顶块滚动让位
   return (
-    <div className="ds-no-drag flex min-h-0 flex-1 flex-col pt-0">
+    <div className="ds-no-drag flex min-h-[220px] flex-1 flex-col pt-0">
       <div className="flex items-center gap-2 px-1 pb-1">
         <AstryxSegmentedControl
           value={documentWriting.leftTab}
