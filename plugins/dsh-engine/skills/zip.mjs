@@ -8,15 +8,12 @@
  * @module @juscite/dsh-skills/zip
  */
 import { inflateRawSync } from 'node:zlib'
-
-const EOCD_SIGNATURE = 0x06054b50
-const CENTRAL_SIGNATURE = 0x02014b50
-const LOCAL_SIGNATURE = 0x04034b50
+import { ZIP_CENTRAL_SIGNATURE, ZIP_EOCD_SIGNATURE, ZIP_LOCAL_SIGNATURE } from './lib/constants.js'
 
 function findEocd(buffer) {
   const start = Math.max(0, buffer.length - 66_000)
   for (let offset = buffer.length - 22; offset >= start; offset -= 1) {
-    if (buffer.readUInt32LE(offset) === EOCD_SIGNATURE) return offset
+    if (buffer.readUInt32LE(offset) === ZIP_EOCD_SIGNATURE) return offset
   }
   return -1
 }
@@ -38,7 +35,7 @@ export function readZipEntries(buffer) {
   const entries = []
   let cursor = directoryOffset
   for (let index = 0; index < count; index += 1) {
-    if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== CENTRAL_SIGNATURE) {
+    if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== ZIP_CENTRAL_SIGNATURE) {
       throw new Error('ZIP 中央目录损坏')
     }
     const flags = buffer.readUInt16LE(cursor + 8)
@@ -55,7 +52,7 @@ export function readZipEntries(buffer) {
     cursor = nameStart + nameLength + extraLength + commentLength
     if (name.endsWith('/')) continue
     if ((flags & 0x1) !== 0) throw new Error(`ZIP 包含加密条目：${name}`)
-    if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== LOCAL_SIGNATURE) {
+    if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== ZIP_LOCAL_SIGNATURE) {
       throw new Error(`ZIP 条目头损坏：${name}`)
     }
     const localNameLength = buffer.readUInt16LE(localOffset + 26)

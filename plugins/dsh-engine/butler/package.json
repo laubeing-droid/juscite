@@ -23,6 +23,7 @@
     "notifications.js",
     "maintenance.js",
     "patrol-reports.js",
+    "lib",
     "client",
     "cordis.patch.yml",
     "README.md"

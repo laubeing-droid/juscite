@@ -93,17 +93,21 @@ export function parseFeishuResponse(status, body, secret = '') {
   return { ok: true, value }
 }
 
+function parseLarkCliResult(code, stdout, stderr) {
+  if (code !== 0) return { ok: false, status: 'failed', error: `lark_cli_exit_${code}:${stderr.trim().slice(0, 240)}` }
+  let value
+  try { value = JSON.parse(stdout) } catch { return { ok: false, status: 'failed', error: 'lark_cli_non_json' } }
+  const checked = parseFeishuResponse(200, JSON.stringify(value))
+  return checked.ok ? { ok: true, status: 'ok', data: checked.value } : { ok: false, status: 'failed', code: checked.code, error: checked.error }
+}
+
 export async function runLarkCli(bin, args, { timeoutMs = DEFAULT_TIMEOUT_MS, signal, spawnFn = spawn, env = process.env } = {}) {
   return await new Promise((resolvePromise) => {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs)
     const onExternalAbort = () => ctrl.abort(signal.reason || new Error('cancelled'))
     signal?.addEventListener('abort', onExternalAbort, { once: true })
-
-    let child
-    let stdout = ''
-    let stderr = ''
-    let settled = false
+    let child, stdout = '', stderr = '', settled = false
     const finish = (result) => {
       if (settled) return
       settled = true
@@ -111,18 +115,11 @@ export async function runLarkCli(bin, args, { timeoutMs = DEFAULT_TIMEOUT_MS, si
       signal?.removeEventListener('abort', onExternalAbort)
       resolvePromise(result)
     }
-
     ctrl.signal.addEventListener('abort', () => {
       try { child?.kill('SIGTERM') } catch {}
       const cancelled = signal?.aborted === true
-      finish({
-        ok: false,
-        status: cancelled ? 'cancelled' : 'unknown',
-        timedOut: !cancelled,
-        error: cancelled ? 'lark_cli_cancelled' : 'lark_cli_timeout_unknown',
-      })
+      finish({ ok: false, status: cancelled ? 'cancelled' : 'unknown', timedOut: !cancelled, error: cancelled ? 'lark_cli_cancelled' : 'lark_cli_timeout_unknown' })
     }, { once: true })
-
     try {
       // Preserve user proxy settings (do NOT force LARK_CLI_NO_PROXY=1).
       child = spawnFn(bin, args, { env: { ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -130,28 +127,10 @@ export async function runLarkCli(bin, args, { timeoutMs = DEFAULT_TIMEOUT_MS, si
       finish({ ok: false, status: 'failed', error: `lark_cli_spawn_failed:${err?.message || err}` })
       return
     }
-    child.stdout?.on('data', chunk => { stdout += chunk.toString('utf8') })
-    child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8') })
-    child.on('error', err => finish({ ok: false, status: 'failed', error: `lark_cli_error:${err?.message || err}` }))
-    child.on('close', code => {
-      if (code !== 0) {
-        finish({ ok: false, status: 'failed', error: `lark_cli_exit_${code}:${stderr.trim().slice(0, 240)}` })
-        return
-      }
-      let value
-      try {
-        value = JSON.parse(stdout)
-      } catch {
-        finish({ ok: false, status: 'failed', error: 'lark_cli_non_json' })
-        return
-      }
-      const checked = parseFeishuResponse(200, JSON.stringify(value))
-      if (!checked.ok) {
-        finish({ ok: false, status: 'failed', code: checked.code, error: checked.error })
-        return
-      }
-      finish({ ok: true, status: 'ok', data: checked.value })
-    })
+    child.stdout?.on('data', (chunk) => { stdout += chunk.toString('utf8') })
+    child.stderr?.on('data', (chunk) => { stderr += chunk.toString('utf8') })
+    child.on('error', (err) => finish({ ok: false, status: 'failed', error: `lark_cli_error:${err?.message || err}` }))
+    child.on('close', (code) => finish(parseLarkCliResult(code, stdout, stderr)))
   })
 }
 

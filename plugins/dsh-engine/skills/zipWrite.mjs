@@ -10,9 +10,8 @@
  * @module @juscite/dsh-skills/zipWrite
  */
 
-const LOCAL_SIGNATURE = 0x04034b50
-const CENTRAL_SIGNATURE = 0x02014b50
-const EOCD_SIGNATURE = 0x06054b50
+import { ZIP_CENTRAL_SIGNATURE, ZIP_EOCD_SIGNATURE, ZIP_LOCAL_SIGNATURE } from './lib/constants.js'
+
 const VERSION_NEEDED = 20
 const UTF8_FLAG = 0x0800
 /** 固定 DOS 时间（1980-01-01 00:00:00）：导出确定性，不随墙钟漂移。 */
@@ -54,7 +53,7 @@ export function writeZipEntries(files) {
     const size = data.length
     const crc = crc32(data)
     const local = Buffer.alloc(30 + name.length)
-    local.writeUInt32LE(LOCAL_SIGNATURE, 0)
+    local.writeUInt32LE(ZIP_LOCAL_SIGNATURE, 0)
     local.writeUInt16LE(VERSION_NEEDED, 4)
     local.writeUInt16LE(UTF8_FLAG, 6)
     local.writeUInt16LE(0, 8) // method = 0 stored
@@ -68,7 +67,7 @@ export function writeZipEntries(files) {
     name.copy(local, 30)
     parts.push(local, data)
     const entry = Buffer.alloc(46 + name.length)
-    entry.writeUInt32LE(CENTRAL_SIGNATURE, 0)
+    entry.writeUInt32LE(ZIP_CENTRAL_SIGNATURE, 0)
     entry.writeUInt16LE(VERSION_NEEDED, 4)
     entry.writeUInt16LE(VERSION_NEEDED, 6)
     entry.writeUInt16LE(UTF8_FLAG, 8)
@@ -91,7 +90,7 @@ export function writeZipEntries(files) {
   }
   const directory = Buffer.concat(central)
   const end = Buffer.alloc(22)
-  end.writeUInt32LE(EOCD_SIGNATURE, 0)
+  end.writeUInt32LE(ZIP_EOCD_SIGNATURE, 0)
   end.writeUInt16LE(0, 4)
   end.writeUInt16LE(0, 6)
   end.writeUInt16LE(files.length, 8)
