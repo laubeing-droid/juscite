@@ -8,10 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'node:http'
 import { spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS } from '../plugins/dsh-engine/calc/calculators.js'
-import { lookupRate, rateData, fetchOfficialLpr, LPR_SOURCE_URL } from '../plugins/dsh-engine/calc/rates.js'
+import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS } from '../plugins/dsh-engine/legal/calc/calculators.js'
+import { lookupRate, rateData, fetchOfficialLpr, LPR_SOURCE_URL } from '../plugins/dsh-engine/legal/calc/rates.js'
 import { computeGenericRule } from '../plugins/dsh-engine/schedule-links/period.js'
-import { calculationWorkbook } from '../plugins/dsh-engine/calc/workbook.js'
+import { calculationWorkbook } from '../plugins/dsh-engine/legal/calc/workbook.js'
 
 let total = 0, failed = 0
 const check = async (name, action) => { total++; try { await action(); console.log(`PASS ${name}`) } catch (error) { failed++; console.error(`FAIL ${name}: ${error.stack}`) } }
@@ -136,13 +136,14 @@ mkdirSync(env.JUSCITE_DATA_DIR, { recursive: true })
 const store = openStore(env.JUSCITE_DATA_DIR), bus = new EventBus(store), names = [], policies = []
 const host = new DshPluginHost({ dataDir: env.JUSCITE_DATA_DIR, store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto', registerToolNames: (v) => names.push(...v), registerToolPolicies: (v) => policies.push(...v) })
 let seq = 0
-const run = async (name, args) => { const id = `calc${++seq}`; store.createThread({ id, title: id, status: 'idle', mode: 'agent' }); store.createTurn({ id: `t${id}`, thread_id: id, status: 'running' }); return host.moduleHost().toolsOf('juscite.bridge.juscite-calc').find((tool) => tool.name === name).run(args, { threadId: id, turnId: `t${id}`, callId: id, mode: 'agent' }) }
+const run = async (name, args) => { const id = `calc${++seq}`; store.createThread({ id, title: id, status: 'idle', mode: 'agent' }); store.createTurn({ id: `t${id}`, thread_id: id, status: 'running' }); return host.moduleHost().toolsOf('juscite.bridge.juscite-legal').find((tool) => tool.name === name).run(args, { threadId: id, turnId: `t${id}`, callId: id, mode: 'agent' }) }
 const api = (name, options) => host.connectionFetchResolve(`/api/juscite-calc/${name.split('?')[0]}`).fetch(new Request(`http://127.0.0.1/api/juscite-calc/${name}`, options))
 const post = (name, input) => api(name, { method: 'POST', body: JSON.stringify(input), headers: { 'content-type': 'application/json' } })
 const fetchOriginal = globalThis.fetch
+const CALC_TOOL_NAMES = ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup', 'calc_invoice_next', 'calc_dunning_status']
 try {
-  await check('DSH-real-mount', async () => assert.equal((await host.mountPackage(join(repo, 'plugins', 'dsh-engine', 'calc')))[0].status, 'started'))
-  await check('seven-tools-exact-default-policy', () => { assert.equal(names.length, 7); for (const name of ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup', 'calc_invoice_next', 'calc_dunning_status']) { assert.ok(names.includes(name)); assert.ok(policies.some(([n, policy]) => n === name && policy === 'on-request')) } })
+  await check('DSH-real-mount', async () => assert.equal((await host.mountPackage(join(repo, 'plugins', 'dsh-engine', 'legal')))[0].status, 'started'))
+  await check('seven-tools-exact-default-policy', () => { const calcNames = names.filter((n) => CALC_TOOL_NAMES.includes(n)); assert.equal(calcNames.length, 7); for (const name of CALC_TOOL_NAMES) { assert.ok(names.includes(name)); assert.ok(policies.some(([n, policy]) => n === name && policy === 'on-request')) } })
   const baseline = JSON.parse(readFileSync(join(repo, 'docs', 'absorption', '104-calc-domain', '对拍基准-v1.json'), 'utf8'))
   await check('original-23-actual-runner', async () => { const result = await run('calc_crosscheck', { cases: baseline.cases }); assert.equal(result.total, 23); assert.equal(result.failed, 0); assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: baseline.cases }))); writeFileSync(join(root, 'original23.json'), JSON.stringify(result, null, 2)) })
   await check('extended-30-actual-runner', async () => { const result = await run('calc_crosscheck', { cases }); assert.equal(result.total, 30); assert.equal(result.failed, 0); writeFileSync(join(root, 'extended30.json'), JSON.stringify(result, null, 2)) })

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
-import { mountFinanceFace, revenueSummary, businessStatistics } from '../plugins/dsh-engine/calc/finance.js'
+import { mountFinanceFace, revenueSummary, businessStatistics } from '../plugins/dsh-engine/legal/calc/finance.js'
 let total = 0, failed = 0
 const check = async (name, action) => { total++; try { await action(); console.log(`PASS ${name}`) } catch (error) { failed++; console.error(`FAIL ${name}: ${error.stack}`) } }
 const fee = (id, kind, status, amount, occurred, received = '', paid = '', caseId = 'A') => ({ id, name: `合成${id}`, kind, status, amount_cents: amount, occurred_on: occurred, received_on: received, paid_on: paid, case_id: caseId, deleted_on: '' })

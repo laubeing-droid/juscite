@@ -18,7 +18,7 @@ import { sendDshPluginResponse, sendJson } from '../runtime/dist/server/http-ser
 import { calcRpc } from '../runtime/dist/modules/legal-calc.js'
 import { Router } from '../runtime/dist/server/router.js'
 import { mountLawLibraryModule } from '../runtime/dist/modules/law-library.js'
-import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/calc/rates.js'
+import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/legal/calc/rates.js'
 import { makeChecks } from './rig.mjs'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), shell = join(repo, 'shell-source')
 const installedShell = shell
@@ -52,20 +52,20 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/v1/juscite.legal.calc/rpc') { let body = ''; for await (const part of request) body += part; const input = JSON.parse(body); return sendJson(response, 200, calcRpc(input.method, input.params)) }
     if (url.pathname.startsWith('/v1/juscite.law.library/')) { const route = router.resolve(request.method, url.pathname); assert.ok(route && route !== 'method_mismatch'); return sendJson(response, 200, await route.handler(request, { params: route.params, query: url.searchParams }, undefined, response)) }
     if (url.pathname === '/entry.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(join(root, 'entry.js'))) }
-    if (url.pathname === '/client.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(host.clientBundles().find((entry) => entry.plugin === '@juscite/dsh-calc').file)) }
+    if (url.pathname === '/client.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(host.clientBundles().find((entry) => entry.plugin === '@juscite/dsh-legal').file)) }
     if (url.pathname === '/theme.css') { response.setHeader('content-type', 'text/css'); return response.end(theme) }
     response.setHeader('content-type', 'text/html; charset=utf-8'); response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,select,textarea{font:inherit}</style><div id="root"></div><script src="/entry.js"></script></html>')
   } catch (error) { sendJson(response, error.status || 400, { message: error.message }) }
 })
 try {
-  for (const name of ['cases', 'schedule-links', 'calc']) assert.equal((await host.mountPackage(join(repo, 'plugins/dsh-engine', name)))[0].status, 'started')
-  check('client-bundle', 'calc web client is discovered through actual package manifest', host.clientBundles().some((row) => row.plugin === '@juscite/dsh-calc' && row.platform === 'web'))
+  for (const name of ['cases', 'schedule-links', 'legal']) assert.equal((await host.mountPackage(join(repo, 'plugins/dsh-engine', name)))[0].status, 'started')
+  check('client-bundle', 'calc web client is discovered through actual legal package manifest', host.clientBundles().some((row) => row.plugin === '@juscite/dsh-legal' && row.platform === 'web'))
   const renderer = join(shell, 'src/renderer/src').replaceAll('\\', '/')
   await build({ stdin: { resolveDir: installedShell, loader: 'tsx', contents: `
-    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import '${renderer}/i18n.ts';
+    import React,{useState} from 'react';import * as jsxRuntime from 'react/jsx-runtime';import {createRoot} from 'react-dom/client';import '${renderer}/i18n.ts';
     import {AppDrawer} from '${renderer}/components/AppDrawer.tsx';import {SlotOutlet} from '${renderer}/slots/SlotOutlet.tsx';import {registerSlot,clearSessionScope} from '${renderer}/slots/slot-registry.ts';
     window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'calc-fixture',decl,component)},effect:(fn)=>fn()})};
+    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='react/jsx-runtime')return jsxRuntime;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'calc-fixture',decl,component)},effect:(fn)=>fn()})};
     function Harness(){const[drawer,setDrawer]=useState(true),[page,setPage]=useState(null);return <div style={{height:'100%',display:'flex',flexDirection:'column'}}><nav><button onClick={()=>setDrawer(true)}>应用</button><button onClick={()=>{clearSessionScope();setDrawer(true);setPage(null)}}>切换会话</button></nav><AppDrawer open={drawer} entries={[]} onClose={()=>setDrawer(false)} onOpenPluginPage={setPage}/><main style={{flex:1,minHeight:0}}>{page&&<SlotOutlet slot="sidebar.pages" keyedValue={page}/>}</main></div>}
     const script=document.createElement('script');script.src='/client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(root, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [join(installedShell, 'node_modules')], logLevel: 'warning' })

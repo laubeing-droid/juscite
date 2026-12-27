@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 const repo = fileURLToPath(new URL('..', import.meta.url)), args = process.argv.slice(2)
 const option = (name, fallback) => args.includes(name) ? resolve(args[args.indexOf(name) + 1]) : fallback
-const dist = option('--runtime-dir', join(repo, 'runtime/dist')), calc = option('--calc-root', join(repo, 'plugins/dsh-engine/calc'))
+const dist = option('--runtime-dir', join(repo, 'runtime/dist')), calc = option('--calc-root', join(repo, 'plugins/dsh-engine/legal/calc'))
 const legal = option('--legal-root', join(repo, 'plugins/dsh-engine/legal'))
 const mirror = option('--mirror-root', join(repo, 'packaging/out/app-dir/resources/law-data-subset'))
 if (!args.includes('--worker')) {
@@ -44,7 +44,7 @@ if (!args.includes('--worker')) {
     } catch (error) { sendJson(res, error.status || 400, { message: error.message }) }
   })
   try {
-    assert.equal((await host.mountPackage(legal))[0].status, 'started'); assert.equal((await host.mountPackage(calc))[0].status, 'started'); await new Promise(done => server.listen(0, '127.0.0.1', done)); process.env.JUSCITE_RUNTIME_URL = 'http://127.0.0.1:' + server.address().port
+    assert.equal((await host.mountPackage(legal))[0].status, 'started'); await new Promise(done => server.listen(0, '127.0.0.1', done)); process.env.JUSCITE_RUNTIME_URL = 'http://127.0.0.1:' + server.address().port
     const call = async (path, body) => { const response = await fetch(process.env.JUSCITE_RUNTIME_URL + path, { method: body ? 'POST' : 'GET', ...(body ? { body: JSON.stringify(body) } : {}) }); const data = await response.json(); assert.equal(response.status, 200, JSON.stringify(data)); return data }
     const calculate = async (method, params) => (await call('/v1/dsh/plugin-api/api/juscite-calc/calculate', { method, params })).result
     const penalty = await calculate('civil.penalty', { base_yuan: '100000', per: 'day', day_rate_percent: '0.01', days: 30 }), ref = penalty.law_references[0]

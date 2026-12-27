@@ -19,6 +19,7 @@ import { CaseMapHub, CaseComparisonRegion } from './case-map.tsx'
 import { claimDailyToken, openSourceConsole, sourceProfiles } from './pkulaw-claim.js'
 import { getAutoClaimState, setAutoClaimEnabled, startAutoClaim } from './pkulaw-auto-claim.js'
 import { PatentPage } from './patent-page.js'
+import { registerCalcSlots } from './calc/calc-client-source.js'
 
 const h = React.createElement
 
@@ -524,6 +525,7 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal_sidecar', id: 'legal-legal_sidecar', scope: 'application', category: 'knowledge', label: 'LegalSidecar 法源', order: 30 }, () => h(LegalSidecarPanel))
     ctx.slots.register({ name:'sidebar.pages', key:'legal-authorities', id:'legal-authorities', scope:'application', category:'knowledge', label:'权威引文', order:34 }, props => h(AuthorityPage, { ...props, runtimeRequest }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'case-patent', id: 'case-patent', scope: 'application', category: 'cases', order: 45, label: '专利工作台' }, props => h(PatentPage, { navigationTarget: props?.navigationTarget, onNavigateApplication: props?.onNavigateApplication }))
+    registerCalcSlots(ctx)
   },
 }
 

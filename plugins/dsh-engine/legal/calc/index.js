@@ -10,11 +10,6 @@ import { registerCalculatorFace } from './service.js'
 import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS, LEGACY_METHODS } from './calculators.js'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, gcd, reduce, fractionToDecimalString, fractionToRoundedString, parseDateStrict, isoOf, addDays, addMonths, servicePeriod } from './arithmetic.js'
 
-/** Stable Cordis plugin name; matches the profile patch row id. */
-export const name = 'juscite-calc'
-
-export const inject = ['tools', 'connection']
-
 /* ------------------------------------------------------------- 公式条目簿 -- */
 //
 // 闭集速查条目（id 稳定可对表）。锚性质两档：
@@ -528,7 +523,7 @@ function runConvert(args = {}) {
  * Register calculator tools and the existing-plugin HTTP face.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
-export function apply(ctx, config) {
+export function mountCalc(ctx, config = {}) {
   const calculate = registerCalculatorFace(ctx, config, calculateArithmetic)
   for (const write of [false,true]) {
     ctx.tools.register(defineTool({

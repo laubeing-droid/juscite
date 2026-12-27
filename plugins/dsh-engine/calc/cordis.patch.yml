@@ -1,4 +1,0 @@
-# Existing calc plugin: Q03 adapters + parameterized calculation/worksheet face.
-- insert:
-    - id: juscite-calc
-      name: '@juscite/dsh-calc'

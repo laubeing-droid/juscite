@@ -22,8 +22,8 @@ if (!existsSync(join(DIST, 'host', 'dsh', 'host.js'))) {
   console.error('FAIL: runtime/dist/host/dsh/host.js not found; build first (npm run build in runtime/)');
   process.exit(1);
 }
-if (!existsSync(join(REPO, 'plugins', 'dsh-engine', 'calc', 'index.js'))) {
-  console.error(`FAIL: plugins/dsh-engine/calc/index.js not found at ${join(REPO, 'plugins', 'dsh-engine', 'calc')}`);
+if (!existsSync(join(REPO, 'plugins', 'dsh-engine', 'legal', 'calc', 'index.js'))) {
+  console.error(`FAIL: plugins/dsh-engine/legal/calc/index.js not found at ${join(REPO, 'plugins', 'dsh-engine', 'legal', 'calc')}`);
   process.exit(1);
 }
 
@@ -103,7 +103,7 @@ const mkThread = () => {
   return { threadId: id, turnId: `turn_${id}`, mode: 'agent', callId: `c_${turnSeq}` };
 };
 
-const CALC_MODULE = 'juscite.bridge.juscite-calc';
+const CALC_MODULE = 'juscite.bridge.juscite-legal';
 const CALC_TOOLS = ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup', 'calc_invoice_next', 'calc_dunning_status'];
 
 const toolRun = async (module, name, args) => {
@@ -128,12 +128,12 @@ console.log('[p113] M 挂载段');
   check('M1/清单装配', '当前14个源码包含 patent、memory；全部started/failed0/skipped0',
     report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
-  check('M2/calc模块名', 'calc 模块 = juscite.bridge.juscite-calc 在 started（patch 行 id 推断）',
+  check('M2/calc模块名', 'calc 能力归并至 juscite.bridge.juscite-legal 在 started',
     report.started.some((r) => r.module === CALC_MODULE),
     report.started.map((r) => r.module).join(','));
 
-  const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
-  check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件',
+  const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name).filter((n) => CALC_TOOLS.includes(n));
+  check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件归属 juscite-legal',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
   check('M4/出线面', 'calc 七工具名称唯一，14 包共 363 个工具（P10-W04：workspace 9 只读闭集工具入池 +9；P02-W15：review_memo_status +1；P05-W50：legal_snapshot_import/regulatory_watch_run +2；P02-W51：template_preview/template_confirm +2；P06-W01：docs 矩阵抽取 matrix_extract_run/matrix_extract_status +2；P06-W02：docs 审查矩阵 matrix_review_create/matrix_review_read +2；P06-W52：docs 电子表格 generate_excel +1；P13-W153：docs 任务级模型偏好 review_model_preference +1；P06-W51：docs 矩阵内容层 cite_table_cells +1；P06-W03：docs 矩阵生成/聊天 read_table_cells +1；P02-W58：无新模型工具；P10-W08：docs 脱敏副本预览/应用与 PDF 大纲 +3；P06-W06：docs 抽取 extract_run_start/extract_run_status +2 及本轮收官全池合计 363）',
     [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','research_status','knowledge_research_start','knowledge_research_status','knowledge_research_cancel','knowledge_research_resume','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest','evidence_workbench_read','evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status','legal_snapshot_import','regulatory_watch_run','template_preview','template_confirm','matrix_extract_run','matrix_extract_status','matrix_review_create','matrix_review_read','generate_excel','review_model_preference','cite_table_cells','read_table_cells','docx_redact_preview','docx_redact_apply','pdf_outline','extract_run_start','extract_run_status'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((name) => name === 'evidence_list').length === 2,

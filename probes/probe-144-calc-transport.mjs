@@ -3,7 +3,7 @@
 // @cat:守卫
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { runtimeJson } from '../plugins/dsh-engine/calc/transport.js'
+import { runtimeJson } from '../plugins/dsh-engine/legal/calc/transport.js'
 const saved = new Map(['JUSCITE_RUNTIME_URL', 'JUSCITE_RUNTIME_TOKEN'].map((key) => [key, process.env[key]]))
 const received = []
 const server = createServer(async (request, response) => {
