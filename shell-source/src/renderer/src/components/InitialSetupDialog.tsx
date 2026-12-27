@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useEffect, useState } from 'react'
+import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BUILTIN_MODEL_PROVIDER_PRESETS,
@@ -70,6 +70,20 @@ export function InitialSetupDialog(): ReactElement {
       })
     return () => { cancelled = true }
   }, [])
+
+  // #196：aria-modal 遮罩语义（对照 settings-section-legal.tsx LegalConsentBoundary
+  // 同款实现）——表单就绪向导真正成形时把焦点移入对话框标题，键盘 Tab 从此在遮
+  // 罩内圈闭，不再落到被遮罩盖住的底层控件/窗口标题栏（基线 blind-1 S5.2 实测第
+  // 9 步逃到「最小化」）；向导随 initialSetupOpen 卸载时还原焦点到打开前元素。
+  // 依赖用布尔面不用 form 对象本身——每次键入都会 setForm，不能跟着重跑。
+  const dialogRef = useRef<HTMLElement>(null)
+  const hasForm = form !== null
+  useEffect(() => {
+    if (!hasForm) return
+    const previous = document.activeElement as HTMLElement | null
+    dialogRef.current?.querySelector<HTMLElement>('h1')?.focus()
+    return () => { if (previous?.isConnected) previous.focus() }
+  }, [hasForm])
 
   const updateForm = (patch: SetupFormPatch) => {
     if (!form) return
@@ -221,9 +235,32 @@ export function InitialSetupDialog(): ReactElement {
     <div className="ds-no-drag fixed inset-0 z-50 overflow-y-auto bg-[#eef2fb]/45 p-3 backdrop-blur-[18px] dark:bg-black/62 dark:backdrop-blur-[22px] sm:p-6">
       <div className="flex min-h-full items-center justify-center">
         <section
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="initial-setup-title"
+          onKeyDown={(event) => {
+            // #196：Escape 关闭（等价「关闭」按钮）＋ Tab 焦点圈闭（同
+            // settings-section-legal.tsx LegalConsentBoundary 实现；选择器含
+            // select——本向导有三个下拉停点）。圈闭只拦首尾两端，中间停点
+            // 照常走原生 Tab。
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              handleClose()
+            } else if (event.key === 'Tab') {
+              const nodes = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')]
+              if (!nodes.length) return
+              const first = nodes[0]
+              const last = nodes.at(-1)
+              if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget.querySelector('h1'))) {
+                event.preventDefault()
+                last?.focus()
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault()
+                first.focus()
+              }
+            }
+          }}
           className="flex h-[calc(100dvh-24px)] max-h-[calc(100dvh-24px)] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-white/75 bg-[rgba(255,255,255,0.94)] text-slate-900 shadow-[0_28px_86px_rgba(88,105,136,0.22)] backdrop-blur-2xl dark:border-white/10 dark:bg-[rgba(18,21,28,0.96)] dark:text-white dark:shadow-[0_28px_92px_rgba(0,0,0,0.55)] sm:h-auto sm:max-h-[calc(100dvh-48px)]"
         >
         <div className="shrink-0 border-b border-slate-200/72 bg-[linear-gradient(180deg,rgba(255,255,255,0.96),rgba(248,250,253,0.9))] px-5 py-4 dark:border-white/10 dark:bg-[linear-gradient(180deg,rgba(27,31,40,0.98),rgba(19,22,29,0.96))] sm:px-7 sm:py-6">
@@ -242,7 +279,7 @@ export function InitialSetupDialog(): ReactElement {
               <X className="h-[18px] w-[18px]" strokeWidth={1.8} />
             </button>
           </div>
-          <h1 id="initial-setup-title" className="mt-3 text-xl font-semibold leading-tight text-slate-900 dark:text-white sm:mt-4 sm:text-[22px]">
+          <h1 id="initial-setup-title" tabIndex={-1} className="mt-3 text-xl font-semibold leading-tight text-slate-900 outline-none dark:text-white sm:mt-4 sm:text-[22px]">
             {t('firstRunTitle')}
           </h1>
           <p className="mt-2.5 text-sm leading-6 text-slate-500 dark:text-slate-400 sm:text-[15px]">

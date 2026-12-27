@@ -10,7 +10,8 @@ const actions = vi.hoisted(() => ({
 const nativeSettings = vi.hoisted(() => ({ getSettings: vi.fn(), setSettings: vi.fn(), reconnectRuntime: vi.fn() }))
 const hooks = vi.hoisted(() => ({ form: null as unknown, stateIndex: 0 }))
 // Wiring-only unit: no renderer, native preload, model or privacy engine is mocked as accepted.
-vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useEffect: vi.fn(), useState: (initial: unknown) => [hooks.stateIndex++ === 0 ? hooks.form : initial, vi.fn()] }))
+// #196：组件新增 useRef（对话框焦点锚），wiring 无渲染器，桩面与 useState/useEffect 同口径。
+vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useEffect: vi.fn(), useRef: () => ({ current: null }), useState: (initial: unknown) => [hooks.stateIndex++ === 0 ? hooks.form : initial, vi.fn()] }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../store/chat-store', () => ({ useChatStore: (select: (value: typeof actions) => unknown) => select(actions) }))
 vi.mock('../agent/runtime-client', () => ({ rendererRuntimeClient: nativeSettings }))
