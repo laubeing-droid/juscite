@@ -65,11 +65,22 @@ import { registerTimelineJobs } from './upstream/litigation-charts/timeline-job.
 import { findPython, launcher } from './upstream/litigation-charts/python.js'
 import { stopTree } from './upstream/litigation-charts/env.js'
 import { resolveScript } from './upstream/litigation-charts/run.js'
+import { createRequire } from 'node:module'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
 import { sceneSvg, sceneDrawio, traceMarkdown } from './scene.js'
 import { visioParts } from './visio.js'
+import { registerVizClientBundleRoute } from './client-bundle-route.js'
+
+let cachedDagre = null
+function getDagre() {
+  if (!cachedDagre) {
+    const req = createRequire(import.meta.url)
+    try { cachedDagre = req('@dagrejs/dagre') }
+    catch { cachedDagre = createRequire(new URL('../../../../runtime/package.json', import.meta.url))('@dagrejs/dagre') }
+  }
+  return cachedDagre
+}
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-viz'
@@ -306,6 +317,7 @@ export function layoutFlowchart(input) {
 }
 
 function layoutDirectedFlow(input) {
+  const { Graph, layout: dagreLayout } = getDagre()
   const graph = new Graph({ multigraph: true }).setGraph({ rankdir: 'TB', nodesep: 64, edgesep: 26, ranksep: 84, marginx: 60, marginy: 40 })
   const nodes = input.steps.map((step, i) => ({ ...step, i, graphId: 'step-' + i }))
   const byId = new Map(nodes.map(node => [node.id, node])), edges = input.edges.map(edge => ({ ...edge, a: byId.get(edge.source), b: byId.get(edge.target) }))
@@ -1031,7 +1043,7 @@ function minimalDocxFromMarkdown(markdown) {
  * Register the viz plugin tool face（模型工具三件；零 HTTP 面）.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
-export function apply(ctx) {
+export function mountViz(ctx, _config) {
   const service = createVizService()
   ctx.effect(() => () => service.close())
   const mime = { svg: 'image/svg+xml', html: 'text/html;charset=utf-8', drawio: 'application/xml', vsdx: 'application/vnd.ms-visio.drawing', mmd: 'text/plain;charset=utf-8', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', md: 'text/markdown;charset=utf-8', json: 'application/json;charset=utf-8' }
@@ -1039,6 +1051,7 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
+  registerVizClientBundleRoute(route)
   const vizRunner=registerVizRunner(ctx,{route,defineTool,chartDir:join(resolveArtifactsDir(),'chart-directory')})
   registerTimelineJobs(ctx,route,vizRunner,join(resolveArtifactsDir(),'viz-timeline'))
   /* P13-W182 案件看板：运行目录解析与 vizRunner（run.js prepare）同走工作区 viz-runs/<runId>，不另写一套。 */
@@ -1519,3 +1532,5 @@ export function apply(ctx) {
     presentCall: () => ({ card: 'generic', title: '流程图渲染', kind: 'write' }),
   }))
 }
+
+export const apply = mountViz

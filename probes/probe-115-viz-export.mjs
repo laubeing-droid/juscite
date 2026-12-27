@@ -48,7 +48,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
-import { sceneFromSvg } from '../plugins/dsh-engine/viz/scene.js';
+import { sceneFromSvg } from '../plugins/dsh-engine/cases/viz/scene.js';
 
 ensureAbiCompatibleNode();
 
@@ -61,8 +61,8 @@ if (!existsSync(join(DIST, 'host', 'dsh', 'host.js'))) {
   console.error('FAIL: runtime/dist/host/dsh/host.js not found; build first (npm run build in runtime/)');
   process.exit(1);
 }
-if (!existsSync(join(REPO, 'plugins', 'dsh-engine', 'viz', 'index.js'))) {
-  console.error(`FAIL: plugins/dsh-engine/viz/index.js not found at ${join(REPO, 'plugins', 'dsh-engine', 'viz')}`);
+if (!existsSync(join(REPO, 'plugins', 'dsh-engine', 'cases', 'viz', 'index.js'))) {
+  console.error(`FAIL: plugins/dsh-engine/cases/viz/index.js not found at ${join(REPO, 'plugins', 'dsh-engine', 'cases', 'viz')}`);
   process.exit(1);
 }
 
@@ -135,7 +135,7 @@ const mkThread = () => {
   return { threadId: id, turnId: `turn_${id}`, mode: 'agent', callId: `c_${turnSeq}` };
 };
 
-const VIZ_MODULE = 'juscite.bridge.juscite-viz';
+const VIZ_MODULE = 'juscite.bridge.juscite-cases';
 const VIZ_TOOLS = ['render_timeline', 'render_relation_graph', 'render_flowchart'];
 const ALL_FORMATS = ['svg', 'html', 'drawio', 'vsdx', 'mmd'];
 
@@ -193,19 +193,20 @@ function vsdxEntry(buf, name) {
 console.log('[p115] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', '14 个源码包；全部started/failed0/skipped0',
-    report.started.length === 14 && new Set(report.started.map(r=>r.module)).size===14 && report.failed.length === 0 && report.skipped.length === 0,
-    JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
-  check('M2/viz模块名', 'viz 模块 = juscite.bridge.juscite-viz 在 started（patch 行 id 推断）',
+  const manifestCount = JSON.parse(readFileSync(POOL_MANIFEST, 'utf8')).plugins.length;
+  check('M1/清单装配', '源码包清单全部 started / failed=0 / skipped=0',
+    report.started.length === manifestCount && new Set(report.started.map(r=>r.module)).size===manifestCount && report.failed.length === 0 && report.skipped.length === 0,
+    JSON.stringify({ expected: manifestCount, started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
+  check('M2/viz模块名', 'viz 合并入 cases 模块 = juscite.bridge.juscite-cases 在 started',
     report.started.some((r) => r.module === VIZ_MODULE),
     report.started.map((r) => r.module).join(','));
 
-  const vizTools = host.moduleHost().toolsOf(VIZ_MODULE).map((t) => t.name);
-  console.log('POOL_OWNER_COUNTS=' + JSON.stringify({ tools: Object.fromEntries(report.started.map(row => [row.module, host.moduleHost().toolsOf(row.module).length])), routes: host.connectionFetchRoutesList().reduce((counts, route) => { const key = route.path.split('/')[2]; counts[key] = (counts[key] || 0) + 1; return counts }, {}) }));
   const allVizTools=['render_timeline','render_relation_graph','render_flowchart','get_case_visualization','propose_case_visual_update','viz_run','viz_status','viz_check']
-  check('M3/viz八工具', '原三工具、案件图与 NLV 工具逐名匹配',
+  const vizTools = host.moduleHost().toolsOf(VIZ_MODULE).map((t) => t.name).filter((n) => allVizTools.includes(n));
+  console.log('POOL_OWNER_COUNTS=' + JSON.stringify({ tools: Object.fromEntries(report.started.map(row => [row.module, host.moduleHost().toolsOf(row.module).length])), routes: host.connectionFetchRoutesList().reduce((counts, route) => { const key = route.path.split('/')[2]; counts[key] = (counts[key] || 0) + 1; return counts }, {}) }));
+  check('M3/viz八工具', '原三工具、案件图与 NLV 工具逐名由 juscite.bridge.juscite-cases 注册',
     JSON.stringify(vizTools.sort())===JSON.stringify(allVizTools.sort()),vizTools.join(','))
-  check('M4/出线面', 'viz 八工具与 14 包全池 363 个注册工具（362 唯一名 + workspace/docs 双端登记 evidence_list）',
+  check('M4/出线面', 'viz 八工具与全池 363 个注册工具（362 唯一名 + workspace/docs 双端登记 evidence_list）',
     allVizTools.every(n=>externalNames.filter(x=>x===n).length===1) && externalPolicies.some(([k,p])=>k==='viz_check'&&p==='auto') && externalNames.filter(x=>x==='evidence_get_page_index').length===1 &&
     externalNames.length===363 && new Set(externalNames).size===362 && externalNames.filter(x=>x==='evidence_list').length===2 && ['docx_redact_preview','docx_redact_apply','pdf_outline','extract_run_start','extract_run_status'].every(n=>externalNames.filter(x=>x===n).length===1),
     'pool='+externalNames.length)
@@ -213,8 +214,8 @@ console.log('[p115] M 挂载段');
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const routes=host.connectionFetchRoutesList().filter(r=>r.path.startsWith('/api/juscite-viz/')).map(r=>r.path.slice('/api/juscite-viz/'.length)+' '+r.methods.join(',')).sort()
-  check('M6/vizHTTP面', '26 条 viz 路由逐名逐法（含 courseware 四路由与 factboard 两路由），全池合计 2568 条',
-    JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','render POST',
+  check('M6/vizHTTP面', '27 条 viz 路由逐名逐法（含 client-bundle 懒加载路由、courseware 四路由与 factboard 两路由），全池合计 2569 条',
+    JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','client-bundle GET,HEAD','render POST',
     'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
     'courseware/artifact GET,HEAD','courseware/command POST','courseware/start POST','courseware/status GET,HEAD,POST',
     'factboard/runs GET,HEAD','factboard/save POST',
@@ -223,7 +224,7 @@ console.log('[p115] M 挂载段');
       host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/materials/'+op&&r.methods.join(',')==='POST').length===1) &&
     ['docx/redact-preview','docx/redact-apply','annotations/outline-ingest'].every(path=>host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path&&r.methods.join(',')==='POST').length===1) &&
     ['extracts/fieldsets','extracts/runs','extracts/runs/item','extracts/runs/clone','extracts/runs/cancel','extracts/runs/resume','extracts/cells/review','extracts/cells/manual','extracts/cells/retry'].every(path=>host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path).length===1) &&
-    host.connectionFetchRoutesList().length === 2568,
+    host.connectionFetchRoutesList().length === 2569,
     JSON.stringify({routes,total:host.connectionFetchRoutesList().length}));
 }
 

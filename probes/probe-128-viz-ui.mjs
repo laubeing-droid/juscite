@@ -13,7 +13,7 @@ import { UserInputGate } from '../runtime/dist/server/user-input-gate.js'
 import { DshPluginHost } from '../runtime/dist/host/dsh/host.js'
 import { sendDshPluginResponse, sendJson } from '../runtime/dist/server/http-server.js'
 import { makeChecks, REPO_ROOT as repo } from './rig.mjs'
-import {sceneFromSvg} from '../plugins/dsh-engine/viz/scene.js'
+import {sceneFromSvg} from '../plugins/dsh-engine/cases/viz/scene.js'
 const shell = join(repo, 'shell-source'), require = createRequire(join(shell, 'package.json')), { build } = require('esbuild')
 const { chromium } = createRequire(join(repo, '../.tools/package.json'))('playwright-core')
 const root = mkdtempSync(join(process.env.TEMP, 'juscite-128-ui-')), artifacts = mkdtempSync(join(repo, 'probes/out/p128-ui-'))
@@ -34,20 +34,22 @@ const server = createServer(async (request, response) => {
       return sendDshPluginResponse(response, await route.fetch(new Request(url, { method: request.method, ...(body.length ? { body, headers: { 'content-type': 'application/json' } } : {}) })))
     }
     if (url.pathname === '/entry.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(join(artifacts, 'entry.js'))) }
-    if (url.pathname === '/client.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(join(repo, 'plugins/dsh-engine/viz/client.js'))) }
+    if (url.pathname === '/client.js') { response.setHeader('content-type', 'text/javascript'); return response.end(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'))) }
     if (url.pathname === '/theme.css') { response.setHeader('content-type', 'text/css'); return response.end(css) }
     if (url.pathname.endsWith('.ttf')) { response.setHeader('content-type', 'font/ttf'); return response.end(readFileSync(join(assetsDir, basename(url.pathname)))) }
     response.setHeader('content-type', 'text/html;charset=utf-8'); response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}body{font-family:MiSans,"Microsoft YaHei",sans-serif}*{box-sizing:border-box}</style><div id="root"></div><script src="/entry.js"></script></html>')
   } catch (error) { sendJson(response, 500, { message: error.message }) }
 })
 try {
-  const report = await host.mountPackage(join(repo, 'plugins/dsh-engine/viz'))
-  check('real-host-and-client', 'actual P host and customer bundle are staged', report[0].status === 'started' && host.clientBundles().some(row => row.plugin === '@juscite/dsh-viz'))
+  const report = await host.mountPackage(join(repo, 'plugins/dsh-engine/cases'))
+  check('real-host-and-client', 'actual P host and customer bundle are staged', report[0].status === 'started' && host.clientBundles().some(row => row.plugin === '@juscite/dsh-cases'))
   const renderer = join(shell, 'src/renderer/src').replaceAll('\\', '/')
   await build({ stdin: { resolveDir: shell, loader: 'tsx', contents: `
     import React,{useState}from'react';import * as ReactJsx from 'react/jsx-runtime';import * as ReactDOM from 'react-dom';import{createRoot}from'react-dom/client';import'${renderer}/i18n.ts';import{AppDrawer}from'${renderer}/components/AppDrawer.tsx';import{SlotOutlet}from'${renderer}/slots/SlotOutlet.tsx';import{registerSlot}from'${renderer}/slots/slot-registry.ts';
     window.dsGui={runtimeRequest:async(path,method,body)=>{const response=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:response.ok,status:response.status,body:await response.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory(id=>{if(id==='react')return React;if(id==='react/jsx-runtime')return ReactJsx;if(id==='react-dom')return ReactDOM;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'viz-fixture',decl,component)},effect:fn=>fn()})};
+    const hostRequire=id=>{if(id==='react')return React;if(id==='react/jsx-runtime')return ReactJsx;if(id==='react-dom')return ReactDOM;throw Error(id)};
+    const regIds=[];
+    window.__ModuleLoader__={require:hostRequire,registered:()=>[...regIds],load:({id,factory})=>{regIds.push(id);if(id==='@juscite/dsh-cases/client')factory(hostRequire).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'cases-fixture',decl,component)},effect:fn=>fn()})}};
     function Harness(){const[drawer,setDrawer]=useState(true),[page,setPage]=useState(null);return <div style={{height:'100%',display:'flex',flexDirection:'column'}}><nav><button onClick={()=>setDrawer(true)}>应用</button></nav><AppDrawer open={drawer} entries={[]} onClose={()=>setDrawer(false)} onOpenPluginPage={setPage}/><section style={{flex:1,minHeight:0,overflow:'auto'}}>{page&&<SlotOutlet slot="sidebar.pages" keyedValue={page}/>}</section></div>}
     const script=document.createElement('script');script.src='/client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, logLevel: 'warning' })

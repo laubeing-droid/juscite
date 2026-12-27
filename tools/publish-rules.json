@@ -102,7 +102,7 @@
       "why": "旧名中性化工具，词表即内容"
     },
     {
-      "path": "plugins/dsh-engine/viz/client.js",
+      "path": "plugins/dsh-engine/cases/viz/client.js",
       "why": "第三方压缩包里的 mqc 是混淆后的标识符"
     },
     {

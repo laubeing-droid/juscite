@@ -12,7 +12,7 @@
  *   - 金额字段（module.amount）经 calc 整数分 parseYuanToCents/centsToYuanString 换算回填，零浮点；
  *   - 不复制品牌资源（头像/favicon），不新建 loader、不新建第二 React/第二库。
  */
-import { parseYuanToCents, centsToYuanString } from '../../../calc/arithmetic.js'
+import { parseYuanToCents, centsToYuanString } from '../../../../calc/arithmetic.js'
 
 /* ---------- 磁吸网格几何：web/grid.js 原样逻辑（只算几何，不碰 DOM） ---------- */
 export const NLVGrid = (() => {

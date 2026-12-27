@@ -16,6 +16,7 @@
   import { ReasoningStatusBadge } from './reasoning-panel-ui.tsx'
   // P13-W21（K0475/G026）：案件页快捷搜索面板与意图建议条（手工 h() 组件，无 Next router）。
   import { QuickSearchPanel, IntentSuggestBar } from './intent-search.js'
+  import { VizLazyPage } from './viz-lazy-page.js'
   const React = require('react')
   const h = React.createElement
   const { BriefCorrection, OpinionButton } = createBriefTools(React)
@@ -3740,6 +3741,11 @@
               if (onNavigateApplication?.('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' })) { setNotice('已打开本案办案日程（案卷目标 ' + selected.case.id + '）。'); return }
               setError('办案日程入口暂不可用，请刷新应用入口。')
             }, busy, { key: 'case-schedule-deadlines-entry', 'data-case-action': 'case-schedule-deadlines', 'aria-label': '同案动作 办案日程' }),
+            /* Stage 3 Batch 3：案件工作台语境入口直达案件可视化（按需懒加载，透传 caseId 与 view）。 */
+            [['timeline', '时间线'], ['relation_graph', '关系图'], ['charts', '图表与导出']].map(([view, label]) => button(label, () => {
+              if (onNavigateApplication?.('case-visualization', { caseId: selected.case.id, view })) { setNotice(`已打开本案${label}（案卷目标 ${selected.case.id}）。`); return }
+              setError(`${label}入口暂不可用，请刷新应用入口。`)
+            }, busy, { key: 'case-viz-' + view, 'data-case-action': 'viz-' + view, 'aria-label': '同案动作 ' + label })),
             /* P15-W02（C011）：把当前会话绑定到本案——绑定后新线程召回本案背景；
                成功后给「打开记忆库」（进 memory-library 插件页）。 */
             h('span', { key: 'bind-memory-group', style: { display: 'inline-flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
@@ -6218,6 +6224,7 @@
     ctx.effect(() => ctx.slots.register({ name:'sidebar.pages',key:'case-interviews',id:'case-interviews',scope:'application',category:'cases',order:8,label:'协作问卷' }, props=>h(InterviewRunner,{...props,api})))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-couriers', id: 'case-couriers', scope: 'application', category: 'cases', order: 60, label: '快递寄收' }, (ownerProps) => h(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-visualization', id: 'case-visualization', scope: 'application', category: 'cases', label: '案件可视化', order: 60 }, (ownerProps) => h(VizLazyPage, ownerProps)))
   } }
 
   const ddLine={display:'flex',flexWrap:'wrap',alignItems:'center',gap:8,margin:'10px 0'}

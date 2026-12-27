@@ -6,7 +6,8 @@
   "description": "Juscite案件域插件：案件、案源、咨询、非诉、当事人与利冲突、邮件、快递及人审来件。复用原案件/客户/证据库，任务、期限、庭期与费用由各既有拥有者保存。",
   "main": "index.js",
   "scripts": {
-    "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/cases/client/cases-client-source.js @juscite/dsh-cases/client plugins/dsh-engine/cases/client/cases-client.js"
+    "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/cases/client/cases-client-source.js @juscite/dsh-cases/client plugins/dsh-engine/cases/client/cases-client.js",
+    "build:viz-client": "node plugins/dsh-engine/cases/viz/build-client.mjs"
   },
   "exports": {
     ".": "./index.js",
@@ -132,7 +133,8 @@
     "upstream/chronology-engine/",
     "telemetry.js",
     "upstream/chronology-engine/telemetry-store.js",
-    "assets/methods/intent-route/"
+    "assets/methods/intent-route/",
+    "viz/"
   ],
   "license": "MIT",
   "dsh": {
@@ -145,6 +147,8 @@
     }
   },
   "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@napi-rs/canvas": "0.1.80",
     "@tiptap/core": "3.29.2",
     "@tiptap/extension-blockquote": "3.29.2",
     "@tiptap/extension-bold": "3.29.2",
@@ -160,5 +164,15 @@
     "@tiptap/extension-text": "3.29.2",
     "@tiptap/extensions": "3.29.2",
     "@tiptap/pm": "3.29.2"
+  },
+  "devDependencies": {
+    "@xyflow/react": "12.11.2",
+    "echarts": "5.6.0",
+    "elkjs": "0.11.1",
+    "html-to-image": "1.11.13",
+    "leaflet": "1.9.4",
+    "leaflet.markercluster": "1.5.3",
+    "lucide-react": "0.544.0",
+    "pdf-lib": "1.17.1"
   }
 }
