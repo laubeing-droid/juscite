@@ -954,11 +954,16 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   // 一律不跳过该框）；拒绝/取消保旧设置。threadId 携带时先做忙碌联动
   // （A0576：运行中拒改并提示先停止，忙碌事实来自运行核，页面值不作数）。
   put('workspace:hint-root', async (payload) => {
-    const p = (payload ?? {}) as { path?: unknown; threadId?: unknown };
+    // #202：payload 兼容两形——preload hintRoot 发裸字符串（4096 截断后），
+    // 对象形 {path?, threadId?} 为另一调用面；此前对裸字符串取 p.path 恒
+    // undefined → decideWorkspaceRootAdmission(undefined) 恒 path_required，
+    // 「手动选择根」的 OS 确认流成死路（对照上 931-933 pick-directory 同款兼容）。
+    const opts = (typeof payload === 'object' && payload !== null ? payload : {}) as { path?: unknown; threadId?: unknown };
+    const rawPath = typeof payload === 'string' ? payload : opts.path;
     const win = ctx.getMainWindow();
-    const admission = await admitWorkspaceRoot(p.path, win, {
+    const admission = await admitWorkspaceRoot(rawPath, win, {
       via: 'hint',
-      ...(typeof p.threadId === 'string' && p.threadId ? { threadId: p.threadId } : {})
+      ...(typeof opts.threadId === 'string' && opts.threadId ? { threadId: opts.threadId } : {})
     });
     if (!admission.admitted) return { admitted: false, reason: admission.reason ?? 'workspace_root_rejected' };
     ctx.settings.patch({ workspaceRoot: admission.path! });

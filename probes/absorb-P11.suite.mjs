@@ -6161,3 +6161,132 @@ section('P11-W90', '裁定不做项与负向验收（P11 收集包）', async ()
     try { rmSync(box, { recursive: true, force: true }) } catch { /* ignore */ }
   }
 })
+
+// ==== P11-W202：#202 workspace:hint-root 通道形参错位回归（2026-12-27 登记）====
+// 缺陷：preload hintRoot 发裸字符串（invoke('workspace:hint-root', path.slice(0,4096))；
+// FloatingComposer「手动选择根」pickHintRoot 实调面），main 曾把整个 payload 当
+// {path?,threadId?} 取 p.path → 裸字符串恒 undefined → decideWorkspaceRootAdmission
+// (undefined) 恒 path_required，OS 级确认框永不出现、授权入口成死路（基线 blind-6
+// 两跑 DEFECT-CONFIRMED：hintRoot(C_ROOT) → {"admitted":false,"reason":"path_required"}，
+// 只能回退 pick-directory）。修复：main 兼容两形（string=path；{path,threadId}=对象形），
+// 对照同族 workspace:pick-directory 的两形分支（ipc.ts pick-directory 形参面）。
+// 本段 esbuild 直编 src/main/ipc.ts＋最小 electron mock（dialog 计框）＋settings/runtime
+// stub 实跑通道：裸字符串必须走完 realpath+范围闸+OS 确认并落盘；对象形/拒绝/范围闸各面不回归。
+section('P11-W202', 'workspace:hint-root 两形 payload 兼容（裸字符串走完 realpath+范围闸+OS 确认授权流）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { mkdtempSync, mkdirSync, rmSync, readFileSync, realpathSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, normalize, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+
+  const here = normalize(dirname(fileURLToPath(import.meta.url)));
+  const repo = normalize(join(here, '..'));
+  const shell = createRequire(join(repo, 'shell-source', 'package.json'));
+
+  // 合成授权材料：真实存在目录（realpath/范围闸走真 fs），外加盘根做范围闸阴性面
+  const fsRoot = mkdtempSync(join(tmpdir(), 'p11-w202-root-'));
+  const hintDir = join(fsRoot, '授权根（合成）');
+  mkdirSync(hintDir, { recursive: true });
+  const driveRoot = process.platform === 'win32' ? 'C:\\' : '/';
+
+  const settingsState = {};
+  const patched = [];
+  const dialogBoxes = [];
+  let confirmResponse = 0;
+  const win = {
+    id: 202,
+    isDestroyed: () => false,
+    webContents: { mainFrame: { url: pathToFileURL(join(repo, 'shell-source', 'out', 'renderer', 'index.html')).href } },
+  };
+  const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const entries = new Map();
+  const electron = {
+    app: { isPackaged: false },
+    BrowserWindow: { fromWebContents: () => win },
+    ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
+    dialog: { showMessageBox: async (...args) => { dialogBoxes.push(args.length >= 2 ? args[1] : args[0]); return { response: confirmResponse }; } },
+  };
+  const runtime = {
+    checkAccess: async () => ({ ok: true }),
+    // threadBusyFact 面（A0576）：对象形 threadId 分支消费；本段只喂 idle 放行
+    request: async (path) => {
+      assert.ok(/^\/v1\/threads\/p11w202-[^/]+$/.test(path), 'busy face queries the hinted thread via runtime proxy');
+      return { ok: true, body: JSON.stringify({ busy: false, running: 0, queued: 0 }) };
+    },
+  };
+  const compile = (name) => {
+    const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
+    const mod = { exports: {} };
+    const dep = (key) => key === 'electron' ? electron
+      : key.startsWith('node:') ? shell(key)
+      : key.endsWith('channels.js') ? table
+      : key.endsWith('local-path-hint.js') ? hintMod
+      : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
+      : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
+      : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+      : {};
+    new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+    return mod.exports;
+  };
+  let table;
+  table = compile(join('shared', 'channels'));
+  const hintMod = compile(join('shared', 'local-path-hint'));
+  const { registerIpc } = compile(join('main', 'ipc'));
+  assert.ok(table.INVOKE_CHANNELS.includes('workspace:hint-root'), 'channel stays in INVOKE_CHANNELS');
+  const { restored } = registerIpc({
+    runtime,
+    getMainWindow: () => win,
+    mainWindowId: win.id,
+    logs: { append() {} },
+    settings: { get: () => settingsState, patch: (p) => { patched.push(p); Object.assign(settingsState, p); } },
+  });
+  assert.ok(restored.includes('workspace:hint-root'), 'channel restored (not stubbed loud)');
+
+  const invoke = (payload) => entries.get('workspace:hint-root')(event, payload);
+  const canonical = () => resolve(realpathSync(hintDir));
+
+  // R1 回归主断言（修复前恒 {"admitted":false,"reason":"path_required"}，即基线 blind-6
+  // DEFECT-CONFIRMED 面）：preload/渲染端原样裸字符串（4096 截断后）→ realpath+范围闸
+  // +OS 级确认框全走完，确认后 workspaceRoot 落盘为 realpath 解析后的最终目录
+  const r1 = await invoke(hintDir.slice(0, 4096));
+  assert.deepEqual(r1, { admitted: true, path: canonical() }, 'bare-string payload must complete the admission flow (was: path_required dead end)');
+  assert.equal(dialogBoxes.length, 1, 'exactly one OS confirm box for the hint admission');
+  assert.ok(String(dialogBoxes[0].detail).includes(canonical()), 'confirm box shows the realpath-resolved dir, not the typed string');
+  assert.deepEqual(patched, [{ workspaceRoot: canonical() }], 'confirmed → workspaceRoot written');
+
+  // R2 对象形 {path} 兼容面不回归（hint-root 的另一调用面）
+  const r2 = await invoke({ path: hintDir });
+  assert.deepEqual(r2, { admitted: true, path: canonical() }, 'object {path} face keeps working');
+  assert.equal(patched.length, 2, 'object face writes settings too');
+
+  // R3 对象形 {path, threadId}：threadId 分支走真 runtime proxy 忙碌面（idle 放行）
+  const r3 = await invoke({ path: hintDir, threadId: 'p11w202-thread' });
+  assert.deepEqual(r3, { admitted: true, path: canonical() }, 'object {path, threadId} face keeps working (idle thread admitted)');
+  assert.equal(patched.length, 3, 'threadId face writes settings on idle');
+
+  // R4 fail 面保持：空串/缺路径具名 path_required（不弹框、不落盘）
+  assert.deepEqual(await invoke(''), { admitted: false, reason: 'path_required' }, 'empty string still named-rejected');
+  assert.deepEqual(await invoke({ threadId: 'p11w202-thread' }), { admitted: false, reason: 'path_required' }, 'object face without path still named-rejected');
+  assert.equal(dialogBoxes.length, 3, 'no extra dialog on path_required');
+  assert.equal(patched.length, 3, 'no settings write on path_required');
+
+  // R5「确认才写」：OS 确认框取消 → declined，保旧设置（bare-string 面同样不得跳过框）
+  confirmResponse = 1;
+  const r5 = await invoke(hintDir.slice(0, 4096));
+  assert.deepEqual(r5, { admitted: false, reason: 'declined' }, 'declining the OS box keeps the old root');
+  assert.equal(patched.length, 3, 'decline writes nothing');
+  assert.equal(dialogBoxes.length, 4, 'decline path still showed the confirm box');
+  confirmResponse = 0;
+
+  // R6 范围闸阴性面：裸字符串盘根 → realpath 后 too_broad 具名拒绝＋警告框（无确认框）
+  const beforeRoot = driveRoot;
+  const r6 = await invoke(beforeRoot.slice(0, 4096));
+  assert.deepEqual(r6, { admitted: false, reason: 'too_broad' }, 'drive/filesystem root via bare string hits the scope gate');
+  assert.equal(patched.length, 3, 'too_broad writes nothing');
+  assert.equal(dialogBoxes.length, 5, 'too_broad shows the warning box');
+  assert.equal(dialogBoxes[4].type, 'warning', 'last box is the scope-gate warning, not the confirm box');
+
+  try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
+  console.log('P11-W202 hint-root dual-shape payload ALL PASS');
+})
