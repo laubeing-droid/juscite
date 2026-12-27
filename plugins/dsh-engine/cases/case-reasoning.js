@@ -5,14 +5,35 @@
  * 许可：无许可文件（未授予复制权，如实登记于 `PROVENANCE.md`，对外发布前待法务核查）。
  * 约束：只拦 `framework: 'legal_reasoning'` 自身产物，不拦人工手写文稿；int ID 改稳定 FID 字符串；禁止未核法条正则引用。
  */
+import { jsonResponse } from './lib/shared.js'
+
 const STATUTORY_REF_RE = /第[一二三四五六七八九十百千万零〇两0-9]+条|\b(?:article|art\.)\s*\d+/i
 const REQUIRED_KINDS = Object.freeze(['fact', 'claim', 'evidence'])
+
+function hasCycleInGraph(byId, adj) {
+  const state = new Map() // 0=unvisited, 1=visiting, 2=done
+  let hasCycle = false
+  const dfs = (u) => {
+    state.set(u, 1)
+    for (const v of (adj.get(u) || [])) {
+      const s = state.get(v) || 0
+      if (s === 1) { hasCycle = true; return }
+      if (s === 0) dfs(v)
+      if (hasCycle) return
+    }
+    state.set(u, 2)
+  }
+  for (const id of byId.keys()) {
+    if ((state.get(id) || 0) === 0) dfs(id)
+    if (hasCycle) return true
+  }
+  return false
+}
 
 export function validateReasoningGraph(graph = {}) {
   const items = Array.isArray(graph?.items) ? graph.items : []
   const edges = Array.isArray(graph?.edges) ? graph.edges : []
   const errors = []
-  const missing = []
   const byId = new Map()
   const kindsPresent = new Set()
 
@@ -27,9 +48,7 @@ export function validateReasoningGraph(graph = {}) {
       errors.push({ code: 'unverified_statutory_reference', fid: item.id, message: '方法论框架候选禁止内嵌未核法条引用' })
     }
   }
-  for (const k of REQUIRED_KINDS) {
-    if (!kindsPresent.has(k)) missing.push(k)
-  }
+  const missing = REQUIRED_KINDS.filter((k) => !kindsPresent.has(k))
   if (missing.length > 0) {
     errors.push({ code: 'missing_required_kind', missing, message: `缺少框架必要要件: ${missing.join(', ')}` })
   }
@@ -47,37 +66,13 @@ export function validateReasoningGraph(graph = {}) {
     adj.get(from).push(to)
   }
 
-  // DFS 环检测
-  const state = new Map() // 0=unvisited, 1=visiting, 2=done
-  let hasCycle = false
-  const dfs = (u) => {
-    state.set(u, 1)
-    for (const v of (adj.get(u) || [])) {
-      const s = state.get(v) || 0
-      if (s === 1) { hasCycle = true; return }
-      if (s === 0) dfs(v)
-      if (hasCycle) return
-    }
-    state.set(u, 2)
-  }
-  for (const id of byId.keys()) {
-    if ((state.get(id) || 0) === 0) dfs(id)
-    if (hasCycle) break
-  }
-  if (hasCycle) {
+  if (hasCycleInGraph(byId, adj)) {
     errors.push({ code: 'cycle', message: '方法论推理图存在环路' })
   }
-
-  return {
-    ok: errors.length === 0,
-    valid: errors.length === 0,
-    missing,
-    errors,
-  }
+  return { ok: errors.length === 0, valid: errors.length === 0, missing, errors }
 }
 
 export function mountReasoning(ctx, _registry) {
-  const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/juscite-cases/case-analysis/validate',
     methods: ['POST'],
@@ -85,10 +80,10 @@ export function mountReasoning(ctx, _registry) {
     async fetch(req) {
       const b = await req.json().catch(() => ({}))
       if (b?.framework !== 'legal_reasoning') {
-        return json({ ok: false, code: 'framework_required', error: '仅校验 framework="legal_reasoning" 产物；人工手写文稿不受本校验拦截' }, 400)
+        return jsonResponse({ ok: false, code: 'framework_required', error: '仅校验 framework="legal_reasoning" 产物；人工手写文稿不受本校验拦截' }, 400)
       }
       const res = validateReasoningGraph(b.graph || {})
-      return json(res, res.ok ? 200 : 422)
+      return jsonResponse(res, res.ok ? 200 : 422)
     },
   }), 'juscite-cases: case-analysis/validate')
 }

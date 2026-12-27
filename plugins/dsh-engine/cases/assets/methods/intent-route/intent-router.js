@@ -13,10 +13,17 @@ import {
   TASK_TYPE_ALIASES,
   CAPABILITY_MAPPING,
   ENTRY_ALIAS_CAPABILITY,
-} from './intent-router.types.js';
+} from './intent-router.types.js'
 
-const FINANCIAL_QUERY_PATTERN = /合计|统计|计算|金额.*多少|转账.*次数|最大|最小|平均|总共|共.*元|流水/;
-const ACCEPTED_SET = new Set(ACCEPTED_TASK_TYPES);
+const FINANCIAL_QUERY_PATTERN = /合计|统计|计算|金额.*多少|转账.*次数|最大|最小|平均|总共|共.*元|流水/
+const ACCEPTED_SET = new Set(ACCEPTED_TASK_TYPES)
+const CASE_HISTORY_SCOPE_TYPES = new Set([
+  'financial_query', 'case_context_overview', 'case_summary', 'timeline', 'evidence_catalog',
+  'missing_materials', 'factual_issue_analysis', 'complaint_draft', 'defense_draft',
+  'representation_outline', 'lawyer_letter', 'contract_review_opinion', 'contract_review',
+  'due_diligence_report', 'legal_risk_alert', 'trial_outline', 'trial_wakeup',
+  'document_draft', 'knowledge_search',
+])
 
 /** 分类 system prompt（独立撰写；覆盖 20 类与别名、范围要求与 JSON 输出约束）。 */
 export const INTENT_SYSTEM_PROMPT = `你是法律任务意图分类器。请把用户的明确请求归入以下任务类型之一，并只输出一个 JSON 对象。
@@ -60,110 +67,88 @@ export const INTENT_SYSTEM_PROMPT = `你是法律任务意图分类器。请把�
    - 其余案件级任务至少含 "case"。
 
 只输出如下结构的 JSON，不要输出其他文字：
-{"taskType":"freeform_chat","confidence":0.95,"reason":"简短中文理由","contextScope":[]}`;
+{"taskType":"freeform_chat","confidence":0.95,"reason":"简短中文理由","contextScope":[]}`
 
-export function buildIntentPrompt() {
-  return INTENT_SYSTEM_PROMPT;
-}
-
-export function buildUserMessage(message) {
-  return `用户消息：${message}\n\n请返回 JSON 分类结果：`;
-}
+export const buildIntentPrompt = () => INTENT_SYSTEM_PROMPT
+export const buildUserMessage = (message) => `用户消息：${message}\n\n请返回 JSON 分类结果：`
 
 /** 从模型响应中提取 JSON：直接 JSON / ```json 围栏 / 首个 { 到末个 }。 */
 export function extractJsonFromResponse(response) {
-  const text = String(response ?? '').trim();
-  if (!text) return null;
+  const text = String(response ?? '').trim()
+  if (!text) return null
   const tryParse = (value) => {
     try {
-      const parsed = JSON.parse(value);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  };
-  const direct = tryParse(text);
-  if (direct) return direct;
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
-  if (fenced) {
-    const parsed = tryParse(fenced[1].trim());
-    if (parsed) return parsed;
+      const parsed = JSON.parse(value)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+    } catch { return null }
   }
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start >= 0 && end > start) return tryParse(text.slice(start, end + 1));
-  return null;
+  const direct = tryParse(text)
+  if (direct) return direct
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
+  if (fenced) {
+    const parsed = tryParse(fenced[1].trim())
+    if (parsed) return parsed
+  }
+  const start = text.indexOf('{'), end = text.lastIndexOf('}')
+  return start >= 0 && end > start ? tryParse(text.slice(start, end + 1)) : null
 }
 
 /** 根据 taskType 推导上下文范围（固定口径，不读入额外正文）。 */
 export function inferContextScope(taskType) {
-  if (taskType === 'freeform_chat' || taskType === 'general_chat') return [];
-  switch (taskType) {
-    case 'current_material_analysis':
-      return ['case', 'currentMaterial'];
-    case 'selected_text_analysis':
-      return ['case', 'selectedText'];
-    case 'draft_revision':
-      return ['case', 'currentDraft'];
-    case 'financial_query':
-    case 'case_context_overview':
-    case 'case_summary':
-    case 'timeline':
-    case 'evidence_catalog':
-    case 'missing_materials':
-    case 'factual_issue_analysis':
-    case 'complaint_draft':
-    case 'defense_draft':
-    case 'representation_outline':
-    case 'lawyer_letter':
-    case 'contract_review_opinion':
-    case 'contract_review':
-    case 'due_diligence_report':
-    case 'legal_risk_alert':
-    case 'trial_outline':
-    case 'trial_wakeup':
-    case 'document_draft':
-    case 'knowledge_search':
-      return ['case', 'conversationHistory'];
-    default:
-      return [];
-  }
+  if (taskType === 'current_material_analysis') return ['case', 'currentMaterial']
+  if (taskType === 'selected_text_analysis') return ['case', 'selectedText']
+  if (taskType === 'draft_revision') return ['case', 'currentDraft']
+  return CASE_HISTORY_SCOPE_TYPES.has(taskType) ? ['case', 'conversationHistory'] : []
 }
 
 /** 降级路由结果（所有失败路径统一形状）。 */
-export function fallbackRoute(reason) {
-  return {
-    taskType: 'freeform_chat',
-    confidence: 0.3,
-    requiresCapability: false,
-    contextScope: [],
-    reason: String(reason ?? ''),
-  };
-}
-
-function isBlankMessage(message) {
-  return typeof message !== 'string' || message.trim().length === 0;
+export function fallbackRoute(reason, confidence = 0.3) {
+  return { taskType: 'freeform_chat', confidence, requiresCapability: false, contextScope: [], reason: String(reason ?? '') }
 }
 
 function normalizeTaskType(raw) {
-  if (typeof raw !== 'string') return null;
-  const value = raw.trim();
-  if (!value) return null;
-  if (TASK_TYPE_ALIASES[value]) return TASK_TYPE_ALIASES[value];
-  return VALID_TASK_TYPES.includes(value) || ACCEPTED_SET.has(value) ? value : null;
+  if (typeof raw !== 'string') return null
+  const value = raw.trim()
+  if (!value) return null
+  if (TASK_TYPE_ALIASES[value]) return TASK_TYPE_ALIASES[value]
+  return VALID_TASK_TYPES.includes(value) || ACCEPTED_SET.has(value) ? value : null
 }
 
-let financialAvailabilityChecker = async () => false;
+let financialAvailabilityChecker = async () => false
 
 /** 测试接口：与路由核心的失败降级、范围和阈值对表（兼容原 __test__ 形状）。 */
 export const __test__ = {
   setFinancialSheetAvailabilityChecker(checker) {
-    financialAvailabilityChecker = typeof checker === 'function' ? checker : async () => false;
+    financialAvailabilityChecker = typeof checker === 'function' ? checker : async () => false
   },
   resetFinancialSheetAvailabilityChecker() {
-    financialAvailabilityChecker = async () => false;
+    financialAvailabilityChecker = async () => false
   },
-};
+}
+
+async function isFinancialDataAvailable(input) {
+  try {
+    if (typeof input?.checkFinancialData === 'function') return (await input.checkFinancialData()) === true
+    if (input?.financialDataAvailable !== undefined) return input.financialDataAvailable === true
+    return (await financialAvailabilityChecker(input?.caseId)) === true
+  } catch { return false }
+}
+
+function parseClassification(parsed, message) {
+  if (!parsed) return { fallback: fallbackRoute('LLM 返回了无效的分类结果（无法解析 JSON），降级为自由对话') }
+  const taskTypeRaw = typeof parsed.taskType === 'string' ? parsed.taskType.trim() : ''
+  const normalized = normalizeTaskType(taskTypeRaw)
+  if (!normalized) return { fallback: fallbackRoute(`LLM 返回了无效的分类结果（未知任务类型：${taskTypeRaw.slice(0, 40)}），降级为自由对话`) }
+  const confidenceRaw = typeof parsed.confidence === 'number' ? parsed.confidence : Number(parsed.confidence)
+  if (!Number.isFinite(confidenceRaw)) return { fallback: fallbackRoute('LLM 返回了无效的分类结果（置信度缺失），降级为自由对话') }
+  const confidence = Math.min(1, Math.max(0, confidenceRaw))
+  const reason = typeof parsed.reason === 'string' ? parsed.reason : ''
+  // 财务问句优先（仅对非 freeform 且属于 20 类 canonical 的结果；仍走流水数据可用性复核）。
+  const taskType = FINANCIAL_QUERY_PATTERN.test(message) && normalized !== 'freeform_chat' && VALID_TASK_TYPES.includes(normalized)
+    ? 'financial_query'
+    : normalized
+  return { taskType, confidence, reason }
+}
 
 /**
  * 意图路由核心。
@@ -172,69 +157,31 @@ export const __test__ = {
  * @param {{ complete: (prompt: string) => Promise<string> }} [llmClient]
  */
 export async function routeIntent(input, llmClient) {
-  const message = typeof input?.message === 'string'
-    ? input.message
-    : (typeof input?.userMessage === 'string' ? input.userMessage : '');
-  if (isBlankMessage(message)) return fallbackRoute('用户消息为空，保持自由对话');
-  if (message.length > MAX_USER_MESSAGE_LENGTH) return fallbackRoute('用户消息超过 2000 字符上限，保持自由对话');
+  const message = typeof input?.message === 'string' ? input.message : (typeof input?.userMessage === 'string' ? input.userMessage : '')
+  if (!message.trim()) return fallbackRoute('用户消息为空，保持自由对话')
+  if (message.length > MAX_USER_MESSAGE_LENGTH) return fallbackRoute('用户消息超过 2000 字符上限，保持自由对话')
   try {
     if (!llmClient || typeof llmClient.complete !== 'function') {
-      return fallbackRoute('LLM 未配置，所有对话按自由模式处理，保持自由对话');
+      return fallbackRoute('LLM 未配置，所有对话按自由模式处理，保持自由对话')
     }
-    const responseText = await llmClient.complete(buildIntentPrompt() + '\n\n' + buildUserMessage(message));
-    const parsed = extractJsonFromResponse(responseText);
-    if (!parsed) return fallbackRoute('LLM 返回了无效的分类结果（无法解析 JSON），降级为自由对话');
-    const taskTypeRaw = typeof parsed.taskType === 'string' ? parsed.taskType.trim() : '';
-    const normalized = normalizeTaskType(taskTypeRaw);
-    if (!normalized) return fallbackRoute(`LLM 返回了无效的分类结果（未知任务类型：${taskTypeRaw.slice(0, 40)}），降级为自由对话`);
-    const confidenceRaw = typeof parsed.confidence === 'number' ? parsed.confidence : Number(parsed.confidence);
-    if (!Number.isFinite(confidenceRaw)) return fallbackRoute('LLM 返回了无效的分类结果（置信度缺失），降级为自由对话');
-    const confidence = Math.min(1, Math.max(0, confidenceRaw));
-    const reason = typeof parsed.reason === 'string' ? parsed.reason : '';
-    let taskType = normalized;
-    // 财务问句优先（仅对非 freeform 且属于 20 类 canonical 的结果；仍走流水数据可用性复核）。
-    if (FINANCIAL_QUERY_PATTERN.test(message) && taskType !== 'freeform_chat' && VALID_TASK_TYPES.includes(taskType)) {
-      taskType = 'financial_query';
-    }
+    const responseText = await llmClient.complete(buildIntentPrompt() + '\n\n' + buildUserMessage(message))
+    const classified = parseClassification(extractJsonFromResponse(responseText), message)
+    if (classified.fallback) return classified.fallback
+    const { taskType, confidence, reason } = classified
     if (confidence < ROUTING_CONFIDENCE_THRESHOLD) {
-      return {
-        taskType: 'freeform_chat',
-        confidence,
-        requiresCapability: false,
-        contextScope: [],
-        reason: `低置信度（${confidence}），降级为自由对话。原分类：${taskType}，原因：${reason}`,
-      };
+      return fallbackRoute(`低置信度（${confidence}），降级为自由对话。原分类：${taskType}，原因：${reason}`, confidence)
     }
-    if (taskType === 'financial_query') {
-      let available = false;
-      try {
-        if (typeof input?.checkFinancialData === 'function') available = (await input.checkFinancialData()) === true;
-        else if (input?.financialDataAvailable !== undefined) available = input.financialDataAvailable === true;
-        else available = (await financialAvailabilityChecker(input?.caseId)) === true;
-      } catch {
-        available = false;
-      }
-      if (!available) {
-        return {
-          taskType: 'freeform_chat',
-          confidence,
-          requiresCapability: false,
-          contextScope: [],
-          reason: '命中财务计算意图，但当前案件未启用或没有已导入流水数据，已降级为自由对话',
-        };
-      }
+    if (taskType === 'financial_query' && !(await isFinancialDataAvailable(input))) {
+      return fallbackRoute('命中财务计算意图，但当前案件未启用或没有已导入流水数据，已降级为自由对话', confidence)
     }
-    const capabilityId = CAPABILITY_MAPPING[taskType] ?? ENTRY_ALIAS_CAPABILITY[taskType];
+    const capabilityId = CAPABILITY_MAPPING[taskType] ?? ENTRY_ALIAS_CAPABILITY[taskType]
     return {
-      taskType,
-      confidence,
-      requiresCapability: capabilityId !== undefined,
+      taskType, confidence, requiresCapability: capabilityId !== undefined,
       ...(capabilityId !== undefined ? { preferredCapabilityId: capabilityId } : {}),
-      contextScope: inferContextScope(taskType),
-      reason,
-    };
+      contextScope: inferContextScope(taskType), reason,
+    }
   } catch (error) {
-    const detail = error?.code || error?.message || '';
-    return fallbackRoute(detail ? `LLM 调用失败（${detail}），降级为自由对话` : 'LLM 调用失败，降级为自由对话');
+    const detail = error?.code || error?.message || ''
+    return fallbackRoute(detail ? `LLM 调用失败（${detail}），降级为自由对话` : 'LLM 调用失败，降级为自由对话')
   }
 }

@@ -13,70 +13,53 @@ export function positions(rows){
   if(!points.length)return []
   const sorted=points.map(p=>p.lng).sort((a,b)=>a-b)
   let cut=sorted[0],gap=cut+360-sorted.at(-1)
-  for(let i=1;i<sorted.length;i++)if(sorted[i]-sorted[i-1]>gap){
-    gap=sorted[i]-sorted[i-1]
-    cut=sorted[i]
-  }
+  for(let i=1;i<sorted.length;i++)if(sorted[i]-sorted[i-1]>gap){gap=sorted[i]-sorted[i-1];cut=sorted[i]}
   return points.map(p=>({...p,x:p.lng<cut?p.lng+360:p.lng}))
+}
+
+function mountLeafletMap(el,data,onFocus,setStatus){
+  const pins=positions(data.pins.map((p,i)=>({...p,i})))
+  if(!pins.length){setStatus('未编码，没有可定位的标注');return {actions:null,cleanup:()=>{}}}
+  const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches
+  const map=L.map(el,{minZoom:1,maxZoom:18,zoomAnimation:animate,fadeAnimation:animate,markerZoomAnimation:animate})
+  if(data.template==='https://tile.openstreetmap.org/{z}/{x}/{y}.png')L.tileLayer(data.template,{attribution:'© OpenStreetMap contributors',referrerPolicy:'no-referrer'}).addTo(map)
+  const layer=L.markerClusterGroup({animate,showCoverageOnHover:false,maxClusterRadius:46,iconCreateFunction:group=>{
+    const docs=new Set(group.getAllChildMarkers().map(m=>m.options.doc))
+    return L.divIcon({className:'jv-bubble',iconSize:[64,38],html:group.getChildCount()+' 条<br>'+docs.size+' 份'})
+  }})
+  const coarsest=Object.keys(floors).find(key=>pins.some(p=>p.band===key))
+  const fitToPins=(band=coarsest)=>{
+    const rows=pins.filter(p=>p.band===band), box=L.latLngBounds(rows.map(p=>[p.lat,p.x]))
+    const cap=band==='country'?3:band==='state'?5:12
+    map.setView(box.getCenter(),Math.max(floors[band],Math.min(cap,map.getBoundsZoom(box,false,[60,60]))),{animate:false})
+  }
+  let displayed,warning=''
+  function refresh(){
+    const band=bandForZoom(map.getZoom()), rows=pins.filter(p=>p.band===band)
+    if(!rows.length){warning=labels[band]+'层没有数据，已返回'+labels[coarsest]+'层。';fitToPins();return}
+    setStatus(warning+labels[band]+' · '+rows.length+' 条标注 · '+new Set(rows.map(p=>p.document)).size+' 份文书')
+    warning=''
+    if(displayed===band)return
+    displayed=band; layer.clearLayers()
+    layer.addLayers(rows.map(pin=>{
+      const m=L.marker([pin.lat,pin.x],{doc:pin.document,title:pin.name,keyboard:true,icon:L.divIcon({className:'jv-pin',iconSize:[22,22]})})
+      m.on('click',()=>onFocus(pin.i)); return m
+    }))
+    if(!map.hasLayer(layer))map.addLayer(layer)
+  }
+  fitToPins(); refresh(); map.on('zoomend',refresh)
+  const actions={fitToPins,focusPin:i=>{const pin=pins.find(p=>p.i===i);if(pin)map.setView([pin.lat,pin.x],pin.band==='city'?12:floors[pin.band],{animate:false});onFocus(i)}}
+  const resize=new ResizeObserver(()=>map.invalidateSize({animate:false}))
+  resize.observe(el)
+  return {actions,cleanup:()=>{resize.disconnect();map.remove()}}
 }
 
 export function GeoMap({data,onFocus}){
   const el=useRef(null),actions=useRef(null),[status,setStatus]=useState('')
   useEffect(()=>{
-    const pins=positions(data.pins.map((p,i)=>({...p,i})))
-    if(!pins.length){setStatus('未编码，没有可定位的标注');return}
-    const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches
-    const map=L.map(el.current,{minZoom:1,maxZoom:18,zoomAnimation:animate,fadeAnimation:animate,markerZoomAnimation:animate})
-    if(data.template==='https://tile.openstreetmap.org/{z}/{x}/{y}.png')L.tileLayer(data.template,{
-      attribution:'© OpenStreetMap contributors',referrerPolicy:'no-referrer'
-    }).addTo(map)
-    const layer=L.markerClusterGroup({animate,showCoverageOnHover:false,maxClusterRadius:46,
-      iconCreateFunction:group=>{
-        const docs=new Set(group.getAllChildMarkers().map(m=>m.options.doc))
-        return L.divIcon({className:'jv-bubble',iconSize:[64,38],html:group.getChildCount()+' 条<br>'+docs.size+' 份'})
-      }})
-    const coarsest=Object.keys(floors).find(key=>pins.some(p=>p.band===key))
-    const fitToPins=(band=coarsest)=>{
-      const rows=pins.filter(p=>p.band===band)
-      const box=L.latLngBounds(rows.map(p=>[p.lat,p.x]))
-      const cap=band==='country'?3:band==='state'?5:12
-      const zoom=Math.max(floors[band],Math.min(cap,map.getBoundsZoom(box,false,[60,60])))
-      map.setView(box.getCenter(),zoom,{animate:false})
-    }
-    let displayed,warning=''
-    function refresh(){
-      const band=bandForZoom(map.getZoom())
-      const rows=pins.filter(p=>p.band===band)
-      if(!rows.length){
-        warning=labels[band]+'层没有数据，已返回'+labels[coarsest]+'层。'
-        fitToPins()
-        return
-      }
-      setStatus(warning+labels[band]+' · '+rows.length+' 条标注 · '+new Set(rows.map(p=>p.document)).size+' 份文书')
-      warning=''
-      if(displayed===band)return
-      displayed=band
-      layer.clearLayers()
-      const markers=rows.map(pin=>{
-        const marker=L.marker([pin.lat,pin.x],{doc:pin.document,title:pin.name,keyboard:true,
-          icon:L.divIcon({className:'jv-pin',iconSize:[22,22]})})
-        marker.on('click',()=>onFocus(pin.i))
-        return marker
-      })
-      layer.addLayers(markers)
-      if(!map.hasLayer(layer))map.addLayer(layer)
-    }
-    fitToPins()
-    refresh()
-    map.on('zoomend',refresh)
-    actions.current={fitToPins,focusPin:i=>{
-      const pin=pins.find(p=>p.i===i)
-      if(pin)map.setView([pin.lat,pin.x],pin.band==='city'?12:floors[pin.band],{animate:false})
-      onFocus(i)
-    }}
-    const resize=new ResizeObserver(()=>map.invalidateSize({animate:false}))
-    resize.observe(el.current)
-    return ()=>{resize.disconnect();actions.current=null;map.remove()}
+    const mounted=mountLeafletMap(el.current,data,onFocus,setStatus)
+    actions.current=mounted.actions
+    return ()=>{actions.current=null;mounted.cleanup()}
   },[data,onFocus])
   return <section>
     <p role="status">{status}</p>
@@ -93,8 +76,7 @@ export function GeoMap({data,onFocus}){
 export function offlineHTML(data){
   const pins=positions(data.pins)
   const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-  const x=pins.map(p=>p.x),y=pins.map(p=>p.lat)
-  const center=a=>(Math.min(...a)+Math.max(...a))/2
+  const x=pins.map(p=>p.x),y=pins.map(p=>p.lat), center=a=>(Math.min(...a)+Math.max(...a))/2
   const scale=Math.min(820/Math.max(.1,Math.max(...x)-Math.min(...x)),400/Math.max(.1,Math.max(...y)-Math.min(...y)))
   return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>离线地理标注</title>'+
     '<style>body{font:16px system-ui;color:#153247}#pane{overflow:auto;max-height:60vh;background:#ecf4f8}svg{width:100%;display:block}a:focus circle,:target{fill:orange;background:#fef0d3}li{white-space:pre-wrap;padding:8px}</style>'+

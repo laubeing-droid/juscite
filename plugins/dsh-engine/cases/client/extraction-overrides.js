@@ -177,14 +177,7 @@ export function centsTextOf(input) {
   return [...values][0]
 }
 
-/** 双层覆盖投影（AI 原值只读 + 人工差量合成；不修改 raw/overrides）。
- * 稳定实体 ID 定位子表行；重复候选/孤儿差量保留并标记待人核。 */
-export function aggregateEffectiveProfile(rawProfile, overrides = {}, meta = {}) {
-  const raw = rawProfile && typeof rawProfile === 'object' ? rawProfile : {}
-  const o = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {}
-  const fieldsOverride = o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields) ? o.fields : {}
-  const orphans = []
-  const aiFields = Array.isArray(raw.fields) ? raw.fields : []
+function projectScalars(aiFields, fieldsOverride, handledPaths) {
   const scalarBuckets = new Map()
   for (const field of aiFields) {
     if (!field || typeof field.path !== 'string' || field.path === '') continue
@@ -193,7 +186,6 @@ export function aggregateEffectiveProfile(rawProfile, overrides = {}, meta = {})
     scalarBuckets.get(key).push(field)
   }
   const scalars = {}
-  const handledPaths = new Set()
   for (const [key, list] of scalarBuckets) {
     const distinct = [...new Set(list.map((f) => String(f.value)))]
     const overrideKey = Object.hasOwn(fieldsOverride, key) ? key : list.find((f) => Object.hasOwn(fieldsOverride, f.path))?.path
@@ -203,78 +195,85 @@ export function aggregateEffectiveProfile(rawProfile, overrides = {}, meta = {})
     if (overrideKey !== undefined) {
       handledPaths.add(overrideKey)
       const ov = fieldsOverride[overrideKey]
-      if (ov === null) { value = null; origin = 'cleared' }
-      else { value = String(ov); origin = 'lawyer' }
+      if (ov === null) { value = null; origin = 'cleared' } else { value = String(ov); origin = 'lawyer' }
     }
     const sameValueDuplicates = aiValues.filter((entry) => entry.value === aiValues[0]?.value).length > 1
     scalars[key] = {
-      key, aiValues, value, origin,
-      source: list[0]?.source ?? null,
-      overridden: overrideKey !== undefined,
-      conflict: distinct.length > 1,
-      duplicate: sameValueDuplicates,
-      pendingReview: distinct.length > 1 || sameValueDuplicates,
+      key, aiValues, value, origin, source: list[0]?.source ?? null,
+      overridden: overrideKey !== undefined, conflict: distinct.length > 1,
+      duplicate: sameValueDuplicates, pendingReview: distinct.length > 1 || sameValueDuplicates,
     }
   }
-  const rawRows = raw.rows && typeof raw.rows === 'object' && !Array.isArray(raw.rows) ? raw.rows : {}
-  const rows = {}
-  const rowIndex = new Map()
+  return scalars
+}
+
+function projectSingleRow(table, row, o, fieldsOverride, handledPaths) {
+  const id = rowKeyOf(table, row)
+  const cells = {}
+  for (const [inner, aiValue] of Object.entries(row)) {
+    if (inner === 'id' || inner === 'stableId' || inner === 'entityId' || inner === 'source' || inner === 'sourceRefs') continue
+    const path = subtableFieldPath(table, id, inner)
+    const ov = fieldsOverride[path]
+    let value = aiValue === null || aiValue === undefined ? '' : String(aiValue), origin = 'ai'
+    if (ov !== undefined) {
+      handledPaths.add(path)
+      if (ov === null) { value = null; origin = 'cleared' } else { value = String(ov); origin = 'lawyer' }
+    }
+    const source = row.source?.[inner] ?? row.source?.[inner + 'Source'] ?? row.source ?? null
+    cells[inner] = { field: path, aiValue: String(aiValue ?? ''), value, origin, source }
+  }
+  return { id, deleted: isRowDeleted(o, table, id), duplicate: false, pendingReview: false, ai: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, v.aiValue])), cells }
+}
+
+function projectTableRows(rawRows, o, fieldsOverride, handledPaths) {
+  const rows = {}, rowIndex = new Map()
   for (const [table, list] of Object.entries(rawRows)) {
     if (!Array.isArray(list)) continue
-    const projected = list.map((row) => {
-      if (!row || typeof row !== 'object') return null
-      const id = rowKeyOf(table, row)
-      const cells = {}
-      for (const [inner, aiValue] of Object.entries(row)) {
-        if (inner === 'id' || inner === 'stableId' || inner === 'entityId' || inner === 'source' || inner === 'sourceRefs') continue
-        const path = subtableFieldPath(table, id, inner)
-        const ov = fieldsOverride[path]
-        let value = aiValue === null || aiValue === undefined ? '' : String(aiValue)
-        let origin = 'ai'
-        if (ov !== undefined) {
-          handledPaths.add(path)
-          if (ov === null) { value = null; origin = 'cleared' }
-          else { value = String(ov); origin = 'lawyer' }
-        }
-        const source = row.source?.[inner] ?? row.source?.[inner + 'Source'] ?? row.source ?? null
-        cells[inner] = { field: path, aiValue: String(aiValue ?? ''), value, origin, source }
-      }
-      return { id, deleted: isRowDeleted(o, table, id), duplicate: false, pendingReview: false, ai: Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, v.aiValue])), cells }
-    }).filter(Boolean)
-    const counts = new Map()
-    for (const row of projected) counts.set(row.id, (counts.get(row.id) ?? 0) + 1)
+    const projected = list.filter((row) => row && typeof row === 'object').map((row) => projectSingleRow(table, row, o, fieldsOverride, handledPaths))
+    const counts = new Map(), byId = new Map()
     for (const row of projected) {
-      if (counts.get(row.id) > 1) { row.duplicate = true; row.pendingReview = true }
+      counts.set(row.id, (counts.get(row.id) ?? 0) + 1)
+      if (!byId.has(row.id)) byId.set(row.id, [])
+      byId.get(row.id).push(row)
     }
-    const order = Array.isArray(o.row_order?.[table]) ? o.row_order[table].map(String) : []
-    const byId = new Map()
-    for (const row of projected) if (!byId.has(row.id)) byId.set(row.id, [])
-    for (const row of projected) byId.get(row.id).push(row)
+    for (const row of projected) if (counts.get(row.id) > 1) { row.duplicate = true; row.pendingReview = true }
     const ordered = []
-    for (const id of order) {
+    for (const id of Array.isArray(o.row_order?.[table]) ? o.row_order[table].map(String) : []) {
       if (byId.has(id)) { ordered.push(...byId.get(id)); byId.delete(id) }
     }
-    for (const row of projected) {
-      if (byId.has(row.id)) { ordered.push(...byId.get(row.id)); byId.delete(row.id) }
-    }
+    for (const row of projected) if (byId.has(row.id)) { ordered.push(...byId.get(row.id)); byId.delete(row.id) }
     rows[table] = ordered
     rowIndex.set(table, new Set(projected.map((row) => row.id)))
   }
+  return { rows, rowIndex }
+}
+
+function collectOrphans(fieldsOverride, handledPaths, rowIndex) {
+  const orphans = []
   for (const path of Object.keys(fieldsOverride)) {
     if (handledPaths.has(path)) continue
     const sub = parseSubtablePath(path)
-    if (sub) {
-      const knownRows = rowIndex.get(sub.field)
-      if (knownRows && knownRows.has(sub.rowKey)) handledPaths.add(path)
-    }
+    if (sub && rowIndex.get(sub.field)?.has(sub.rowKey)) handledPaths.add(path)
     if (!handledPaths.has(path)) orphans.push(path)
   }
+  return orphans
+}
+
+/** 双层覆盖投影（AI 原值只读 + 人工差量合成；不修改 raw/overrides）。
+ * 稳定实体 ID 定位子表行；重复候选/孤儿差量保留并标记待人核。 */
+export function aggregateEffectiveProfile(rawProfile, overrides = {}, meta = {}) {
+  const raw = rawProfile && typeof rawProfile === 'object' ? rawProfile : {}
+  const o = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {}
+  const fieldsOverride = o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields) ? o.fields : {}
+  const handledPaths = new Set()
+  const scalars = projectScalars(Array.isArray(raw.fields) ? raw.fields : [], fieldsOverride, handledPaths)
+  const rawRows = raw.rows && typeof raw.rows === 'object' && !Array.isArray(raw.rows) ? raw.rows : {}
+  const { rows, rowIndex } = projectTableRows(rawRows, o, fieldsOverride, handledPaths)
+  const orphans = collectOrphans(fieldsOverride, handledPaths, rowIndex)
   return {
-    scalars,
-    rows,
+    scalars, rows, orphans,
     hiddenSections: Array.isArray(o.hidden_sections) ? o.hidden_sections.map(String) : [],
     sectionOrder: Array.isArray(o.section_order) ? o.section_order.map(String) : [],
-    orphans,
     gaps: Array.isArray(raw.gaps) ? raw.gaps : [],
     report: raw.report ?? '',
     coverage: Array.isArray(raw.coverage) ? raw.coverage : [],

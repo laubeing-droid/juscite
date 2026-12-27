@@ -13,53 +13,46 @@
  * 登记见 plugins/dsh-engine/PROVENANCE.md P12-W11。
  */
 import { randomUUID } from 'node:crypto'
-import { NamedApiError } from './index.js'
+import { NamedApiError, apiError, missing, jsonResponse, parseJsonSafe, queryOf, trimStr } from './lib/shared.js'
 
 const VALID_SCOPE_KINDS = new Set(['function', 'territory'])
 
 export function ensureCourtsSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS courts (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      aliases_json TEXT NOT NULL DEFAULT '[]',
-      level TEXT NOT NULL DEFAULT '',
-      court_kind TEXT NOT NULL DEFAULT '',
-      address TEXT NOT NULL DEFAULT '',
-      contact TEXT NOT NULL DEFAULT '',
-      external_code TEXT NOT NULL DEFAULT '',
-      external_provider TEXT NOT NULL DEFAULT '',
-      valid_from TEXT NOT NULL DEFAULT '',
-      valid_to TEXT,
-      source_updated_at TEXT NOT NULL DEFAULT '',
-      deactivated INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, aliases_json TEXT NOT NULL DEFAULT '[]',
+      level TEXT NOT NULL DEFAULT '', court_kind TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '',
+      external_code TEXT NOT NULL DEFAULT '', external_provider TEXT NOT NULL DEFAULT '',
+      valid_from TEXT NOT NULL DEFAULT '', valid_to TEXT, source_updated_at TEXT NOT NULL DEFAULT '',
+      deactivated INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS court_scopes (
-      id TEXT PRIMARY KEY,
-      court_id TEXT NOT NULL,
+      id TEXT PRIMARY KEY, court_id TEXT NOT NULL,
       scope_kind TEXT NOT NULL CHECK(scope_kind IN ('function','territory')),
-      scope_value TEXT NOT NULL,
-      source_note TEXT NOT NULL DEFAULT '',
+      scope_value TEXT NOT NULL, source_note TEXT NOT NULL DEFAULT '',
       UNIQUE(court_id, scope_kind, scope_value)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_courts_external
-      ON courts(external_provider, external_code)
-      WHERE external_code <> '' AND deactivated = 0;
+      ON courts(external_provider, external_code) WHERE external_code <> '' AND deactivated = 0;
   `)
   const cols = new Set(db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name))
-  for (const [col, def] of [
-    ['court_id', "TEXT NOT NULL DEFAULT ''"],
-    ['court_name_snapshot', "TEXT NOT NULL DEFAULT ''"],
-    ['court_legacy_text', "TEXT NOT NULL DEFAULT ''"],
-  ]) {
-    if (!cols.has(col)) db.exec(`ALTER TABLE cases ADD COLUMN ${col} ${def}`)
+  for (const col of ['court_id', 'court_name_snapshot', 'court_legacy_text']) {
+    if (!cols.has(col)) db.exec(`ALTER TABLE cases ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`)
   }
 }
 
-function parseJson(raw, fallback) {
-  try { return JSON.parse(raw) ?? fallback } catch { return fallback }
+function withImmediateTx(db, fn) {
+  if (db.isTransaction) return fn()
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    if (db.isTransaction) { try { db.exec('ROLLBACK') } catch {} }
+    throw error
+  }
 }
 
 function formatCourt(db, row) {
@@ -67,69 +60,40 @@ function formatCourt(db, row) {
   const scopeRows = db.prepare(
     'SELECT id, scope_kind, scope_value, source_note FROM court_scopes WHERE court_id = ? ORDER BY scope_kind ASC, scope_value ASC',
   ).all(row.id)
-  const functions = scopeRows.filter((s) => s.scope_kind === 'function')
-    .map((s) => ({ id: s.id, value: s.scope_value, sourceNote: s.source_note || 'UNKNOWN' }))
-  const territories = scopeRows.filter((s) => s.scope_kind === 'territory')
-    .map((s) => ({ id: s.id, value: s.scope_value, sourceNote: s.source_note || 'UNKNOWN' }))
+  const mapScope = (s) => ({ id: s.id, value: s.scope_value, sourceNote: s.source_note || 'UNKNOWN' })
   return {
-    id: row.id,
-    name: row.name,
-    aliases: parseJson(row.aliases_json, []),
-    level: row.level,
-    courtKind: row.court_kind,
-    address: row.address,
-    contact: row.contact,
-    externalCode: row.external_code,
-    externalProvider: row.external_provider,
-    validFrom: row.valid_from,
-    validTo: row.valid_to ?? null,
-    sourceUpdatedAt: row.source_updated_at,
+    id: row.id, name: row.name, aliases: parseJsonSafe(row.aliases_json, []) ?? [],
+    level: row.level, courtKind: row.court_kind, address: row.address, contact: row.contact,
+    externalCode: row.external_code, externalProvider: row.external_provider,
+    validFrom: row.valid_from, validTo: row.valid_to ?? null, sourceUpdatedAt: row.source_updated_at,
     deactivated: Boolean(row.deactivated),
-    scopes: scopeRows.map((s) => ({
-      id: s.id,
-      kind: s.scope_kind,
-      value: s.scope_value,
-      sourceNote: s.source_note || 'UNKNOWN',
-    })),
-    functions,
-    territories,
-    jurisdictionSource: scopeRows.length && scopeRows.every((s) => String(s.source_note || '').trim())
-      ? 'verified'
-      : 'UNKNOWN',
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
+    scopes: scopeRows.map((s) => ({ id: s.id, kind: s.scope_kind, value: s.scope_value, sourceNote: s.source_note || 'UNKNOWN' })),
+    functions: scopeRows.filter((s) => s.scope_kind === 'function').map(mapScope),
+    territories: scopeRows.filter((s) => s.scope_kind === 'territory').map(mapScope),
+    jurisdictionSource: scopeRows.length && scopeRows.every((s) => trimStr(s.source_note)) ? 'verified' : 'UNKNOWN',
+    createdAt: Number(row.created_at), updatedAt: Number(row.updated_at),
   }
 }
 
 function writeScopes(db, courtId, scopes) {
   if (!Array.isArray(scopes)) return
   db.prepare('DELETE FROM court_scopes WHERE court_id = ?').run(courtId)
-  const ins = db.prepare(
-    'INSERT OR REPLACE INTO court_scopes (id, court_id, scope_kind, scope_value, source_note) VALUES (?, ?, ?, ?, ?)',
-  )
+  const ins = db.prepare('INSERT OR REPLACE INTO court_scopes (id, court_id, scope_kind, scope_value, source_note) VALUES (?, ?, ?, ?, ?)')
   for (const s of scopes) {
     if (!s || typeof s !== 'object') continue
-    const kind = String(s.kind ?? s.scopeKind ?? '').trim()
-    const value = String(s.value ?? s.scopeValue ?? '').trim()
-    if (!VALID_SCOPE_KINDS.has(kind) || !value) {
-      throw new NamedApiError('validation_error', `非法管辖域: kind=${kind}, value=${value}`, 400)
-    }
-    const sourceNote = typeof (s.sourceNote ?? s.source_note) === 'string'
-      ? String(s.sourceNote ?? s.source_note).trim()
-      : ''
-    ins.run(`cs_${randomUUID()}`, courtId, kind, value, sourceNote)
+    const kind = trimStr(s.kind ?? s.scopeKind), value = trimStr(s.value ?? s.scopeValue)
+    if (!VALID_SCOPE_KINDS.has(kind) || !value) throw apiError('validation_error', `非法管辖域: kind=${kind}, value=${value}`, 400)
+    const rawNote = s.sourceNote ?? s.source_note
+    ins.run(`cs_${randomUUID()}`, courtId, kind, value, typeof rawNote === 'string' ? rawNote.trim() : '')
   }
 }
 
 function assertUniqueExternal(db, provider, code, excludeId = null) {
   if (!code) return
-  const existing = excludeId
-    ? db.prepare('SELECT id, name FROM courts WHERE external_provider = ? AND external_code = ? AND deactivated = 0 AND id <> ?')
-      .get(provider, code, excludeId)
-    : db.prepare('SELECT id, name FROM courts WHERE external_provider = ? AND external_code = ? AND deactivated = 0')
-      .get(provider, code)
+  const sql = `SELECT id, name FROM courts WHERE external_provider = ? AND external_code = ? AND deactivated = 0${excludeId ? ' AND id <> ?' : ''}`
+  const existing = excludeId ? db.prepare(sql).get(provider, code, excludeId) : db.prepare(sql).get(provider, code)
   if (existing) {
-    throw new NamedApiError(
+    throw apiError(
       'external_code_conflict',
       `外部编码 (${provider || 'default'}:${code}) 已被有效法院「${existing.name}」占用`,
       409,
@@ -138,267 +102,178 @@ function assertUniqueExternal(db, provider, code, excludeId = null) {
   }
 }
 
+const getCourtRow = (db, id) => formatCourt(db, db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? '')))
+
+function listCourtRows(db, { q = '', includeDeactivated = false, scopeKind = '', scopeValue = '' } = {}) {
+  const where = [], params = []
+  if (!includeDeactivated) where.push('deactivated = 0')
+  if (trimStr(q)) {
+    const like = `%${trimStr(q).replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    where.push("(name LIKE ? ESCAPE '\\' OR aliases_json LIKE ? ESCAPE '\\' OR external_code LIKE ? ESCAPE '\\')")
+    params.push(like, like, like)
+  }
+  if (scopeKind && VALID_SCOPE_KINDS.has(scopeKind) && scopeValue) {
+    where.push('id IN (SELECT court_id FROM court_scopes WHERE scope_kind = ? AND scope_value = ?)')
+    params.push(scopeKind, trimStr(scopeValue))
+  }
+  const sql = `SELECT * FROM courts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY deactivated ASC, name ASC, id ASC`
+  const rows = db.prepare(sql).all(...params)
+  return { courts: rows.map((r) => formatCourt(db, r)), count: rows.length }
+}
+
+function createCourtRow(db, payload = {}) {
+  const name = typeof payload.name === 'string' ? payload.name.trim() : ''
+  if (!name) throw apiError('validation_error', '法院名称 name 必填', 400)
+  const rawCode = payload.externalCode ?? payload.external_code ?? payload.code
+  const externalCode = typeof rawCode === 'string' ? rawCode.trim() : ''
+  const rawProvider = payload.externalProvider ?? payload.external_provider ?? payload.provider
+  const externalProvider = typeof rawProvider === 'string' ? rawProvider.trim() : ''
+  assertUniqueExternal(db, externalProvider, externalCode)
+  const id = typeof payload.id === 'string' && payload.id.trim() ? payload.id.trim() : `court_${randomUUID()}`
+  const aliases = Array.isArray(payload.aliases) ? payload.aliases.map(String).filter(Boolean) : []
+  const now = Date.now()
+  withImmediateTx(db, () => {
+    db.prepare(`INSERT INTO courts (id, name, aliases_json, level, court_kind, address, contact, external_code, external_provider, valid_from, valid_to, source_updated_at, deactivated, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`).run(
+      id, name, JSON.stringify(aliases), trimStr(payload.level), trimStr(payload.courtKind ?? payload.court_kind ?? payload.kind),
+      trimStr(payload.address), trimStr(payload.contact), externalCode, externalProvider,
+      trimStr(payload.validFrom ?? payload.valid_from), payload.validTo ?? payload.valid_to ?? null,
+      trimStr(payload.sourceUpdatedAt ?? payload.source_updated_at), now, now,
+    )
+    if (Array.isArray(payload.scopes)) writeScopes(db, id, payload.scopes)
+  })
+  return getCourtRow(db, id)
+}
+
+function updateCourtRow(db, id, payload = {}) {
+  const cur = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? ''))
+  if (!cur) throw missing(`法院不存在: ${id}`)
+  const name = payload.name !== undefined ? String(payload.name).trim() : cur.name
+  if (!name) throw apiError('validation_error', '法院名称不能为空', 400)
+  const externalCode = (payload.externalCode !== undefined || payload.external_code !== undefined) ? trimStr(payload.externalCode ?? payload.external_code) : cur.external_code
+  const externalProvider = (payload.externalProvider !== undefined || payload.external_provider !== undefined) ? trimStr(payload.externalProvider ?? payload.external_provider) : cur.external_provider
+  if (!cur.deactivated && externalCode) assertUniqueExternal(db, externalProvider, externalCode, cur.id)
+  const aliases = Array.isArray(payload.aliases) ? payload.aliases.map(String).filter(Boolean) : (parseJsonSafe(cur.aliases_json, []) ?? [])
+  const courtKind = (payload.courtKind !== undefined || payload.court_kind !== undefined) ? trimStr(payload.courtKind ?? payload.court_kind) : cur.court_kind
+  withImmediateTx(db, () => {
+    db.prepare(`UPDATE courts SET name = ?, aliases_json = ?, level = ?, court_kind = ?, address = ?, contact = ?,
+      external_code = ?, external_provider = ?, valid_from = ?, source_updated_at = ?, updated_at = ? WHERE id = ?`).run(
+      name, JSON.stringify(aliases),
+      payload.level !== undefined ? String(payload.level).trim() : cur.level, courtKind,
+      payload.address !== undefined ? String(payload.address).trim() : cur.address,
+      payload.contact !== undefined ? String(payload.contact).trim() : cur.contact,
+      externalCode, externalProvider,
+      payload.validFrom !== undefined ? String(payload.validFrom).trim() : cur.valid_from,
+      payload.sourceUpdatedAt !== undefined ? String(payload.sourceUpdatedAt).trim() : cur.source_updated_at,
+      Date.now(), cur.id,
+    )
+    if (Array.isArray(payload.scopes)) writeScopes(db, cur.id, payload.scopes)
+  })
+  // 注意：绝不重写历史 cases.court_name_snapshot！
+  return getCourtRow(db, cur.id)
+}
+
+function deactivateCourtRow(db, id, validTo = new Date().toISOString().slice(0, 10)) {
+  const cur = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? ''))
+  if (!cur) throw missing(`法院不存在: ${id}`)
+  db.prepare('UPDATE courts SET deactivated = 1, valid_to = ?, updated_at = ? WHERE id = ?')
+    .run(String(validTo || new Date().toISOString().slice(0, 10)), Date.now(), cur.id)
+  return getCourtRow(db, cur.id)
+}
+
+function importCourtsCsvRows(db, rows = []) {
+  if (!Array.isArray(rows)) throw apiError('validation_error', 'rows 必须是数组', 400)
+  const imported = [], failed = []
+  rows.forEach((row, index) => {
+    try {
+      if (!row || typeof row !== 'object') { failed.push({ row: index + 1, error: '行数据必须为对象' }); return }
+      const name = typeof row.name === 'string' ? row.name.trim() : ''
+      if (!name) { failed.push({ row: index + 1, error: '缺少必填字段 name' }); return }
+      const created = createCourtRow(db, row)
+      imported.push({ row: index + 1, id: created.id, name: created.name })
+    } catch (error) {
+      failed.push({ row: index + 1, error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+  return { imported, failed, importedCount: imported.length, failedCount: failed.length, total: rows.length }
+}
+
+function resolveCourtForCaseRow(registry, caseId, courtId) {
+  const db = registry.cases.db
+  const c = registry.cases.get(String(caseId ?? ''))
+  if (!c) throw missing(`案件不存在: ${caseId}`)
+  const court = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(courtId ?? ''))
+  if (!court) throw missing(`法院不存在: ${courtId}`)
+  const rawCase = db.prepare('SELECT court, court_legacy_text FROM cases WHERE id = ?').get(c.id)
+  const legacy = rawCase?.court_legacy_text || rawCase?.court || ''
+  db.prepare('UPDATE cases SET court_id = ?, court_name_snapshot = ?, court_legacy_text = ?, updated_at = ? WHERE id = ?')
+    .run(court.id, court.name, legacy, Date.now(), c.id)
+  registry.cases.appendAudit?.('case.court.resolve', c.id, { courtId: court.id, courtNameSnapshot: court.name, legacyText: legacy })
+  return { caseId: c.id, courtId: court.id, courtNameSnapshot: court.name, courtLegacyText: legacy }
+}
+
 export function createCourtsService(registry) {
   const db = registry.cases.db
   ensureCourtsSchema(db)
-
-  function getCourt(id) {
-    const row = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? ''))
-    return formatCourt(db, row)
-  }
-
-  function listCourts({ q = '', includeDeactivated = false, scopeKind = '', scopeValue = '' } = {}) {
-    const where = []
-    const params = []
-    if (!includeDeactivated) where.push('deactivated = 0')
-    if (String(q || '').trim()) {
-      const like = `%${String(q).trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-      where.push("(name LIKE ? ESCAPE '\\' OR aliases_json LIKE ? ESCAPE '\\' OR external_code LIKE ? ESCAPE '\\')")
-      params.push(like, like, like)
-    }
-    if (scopeKind && VALID_SCOPE_KINDS.has(scopeKind) && scopeValue) {
-      where.push('id IN (SELECT court_id FROM court_scopes WHERE scope_kind = ? AND scope_value = ?)')
-      params.push(scopeKind, String(scopeValue).trim())
-    }
-    const sql = `SELECT * FROM courts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY deactivated ASC, name ASC, id ASC`
-    const rows = db.prepare(sql).all(...params)
-    return { courts: rows.map((r) => formatCourt(db, r)), count: rows.length }
-  }
-
-  function createCourt(payload = {}) {
-    const name = typeof payload.name === 'string' ? payload.name.trim() : ''
-    if (!name) throw new NamedApiError('validation_error', '法院名称 name 必填', 400)
-    const externalCode = typeof (payload.externalCode ?? payload.external_code ?? payload.code) === 'string'
-      ? String(payload.externalCode ?? payload.external_code ?? payload.code).trim()
-      : ''
-    const externalProvider = typeof (payload.externalProvider ?? payload.external_provider ?? payload.provider) === 'string'
-      ? String(payload.externalProvider ?? payload.external_provider ?? payload.provider).trim()
-      : ''
-    assertUniqueExternal(db, externalProvider, externalCode)
-
-    const id = typeof payload.id === 'string' && payload.id.trim() ? payload.id.trim() : `court_${randomUUID()}`
-    const aliases = Array.isArray(payload.aliases) ? payload.aliases.map(String).filter(Boolean) : []
-    const now = Date.now()
-    const tx = !db.isTransaction
-    if (tx) db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare(
-        `INSERT INTO courts
-         (id, name, aliases_json, level, court_kind, address, contact, external_code, external_provider,
-          valid_from, valid_to, source_updated_at, deactivated, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-      ).run(
-        id,
-        name,
-        JSON.stringify(aliases),
-        String(payload.level ?? '').trim(),
-        String(payload.courtKind ?? payload.court_kind ?? payload.kind ?? '').trim(),
-        String(payload.address ?? '').trim(),
-        String(payload.contact ?? '').trim(),
-        externalCode,
-        externalProvider,
-        String(payload.validFrom ?? payload.valid_from ?? '').trim(),
-        payload.validTo ?? payload.valid_to ?? null,
-        String(payload.sourceUpdatedAt ?? payload.source_updated_at ?? '').trim(),
-        now,
-        now,
-      )
-      if (Array.isArray(payload.scopes)) writeScopes(db, id, payload.scopes)
-      if (tx) db.exec('COMMIT')
-    } catch (error) {
-      if (tx && db.isTransaction) { try { db.exec('ROLLBACK') } catch {} }
-      throw error
-    }
-    return getCourt(id)
-  }
-
-  function updateCourt(id, payload = {}) {
-    const cur = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? ''))
-    if (!cur) throw new NamedApiError('not_found', `法院不存在: ${id}`, 404)
-    const name = payload.name !== undefined ? String(payload.name).trim() : cur.name
-    if (!name) throw new NamedApiError('validation_error', '法院名称不能为空', 400)
-    const externalCode = payload.externalCode !== undefined || payload.external_code !== undefined
-      ? String(payload.externalCode ?? payload.external_code ?? '').trim()
-      : cur.external_code
-    const externalProvider = payload.externalProvider !== undefined || payload.external_provider !== undefined
-      ? String(payload.externalProvider ?? payload.external_provider ?? '').trim()
-      : cur.external_provider
-    if (!cur.deactivated && externalCode) {
-      assertUniqueExternal(db, externalProvider, externalCode, cur.id)
-    }
-    const aliases = Array.isArray(payload.aliases) ? payload.aliases.map(String).filter(Boolean) : parseJson(cur.aliases_json, [])
-    const now = Date.now()
-    const tx = !db.isTransaction
-    if (tx) db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare(
-        `UPDATE courts
-         SET name = ?, aliases_json = ?, level = ?, court_kind = ?, address = ?, contact = ?,
-             external_code = ?, external_provider = ?, valid_from = ?, source_updated_at = ?, updated_at = ?
-         WHERE id = ?`,
-      ).run(
-        name,
-        JSON.stringify(aliases),
-        payload.level !== undefined ? String(payload.level).trim() : cur.level,
-        (payload.courtKind !== undefined || payload.court_kind !== undefined)
-          ? String(payload.courtKind ?? payload.court_kind ?? '').trim()
-          : cur.court_kind,
-        payload.address !== undefined ? String(payload.address).trim() : cur.address,
-        payload.contact !== undefined ? String(payload.contact).trim() : cur.contact,
-        externalCode,
-        externalProvider,
-        payload.validFrom !== undefined ? String(payload.validFrom).trim() : cur.valid_from,
-        payload.sourceUpdatedAt !== undefined ? String(payload.sourceUpdatedAt).trim() : cur.source_updated_at,
-        now,
-        cur.id,
-      )
-      if (Array.isArray(payload.scopes)) writeScopes(db, cur.id, payload.scopes)
-      if (tx) db.exec('COMMIT')
-    } catch (error) {
-      if (tx && db.isTransaction) { try { db.exec('ROLLBACK') } catch {} }
-      throw error
-    }
-    // 注意：绝不重写历史 cases.court_name_snapshot！
-    return getCourt(cur.id)
-  }
-
-  function deactivateCourt(id, validTo = new Date().toISOString().slice(0, 10)) {
-    const cur = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(id ?? ''))
-    if (!cur) throw new NamedApiError('not_found', `法院不存在: ${id}`, 404)
-    db.prepare('UPDATE courts SET deactivated = 1, valid_to = ?, updated_at = ? WHERE id = ?')
-      .run(String(validTo || new Date().toISOString().slice(0, 10)), Date.now(), cur.id)
-    return getCourt(cur.id)
-  }
-
-  function importCourtsCsv(rows = []) {
-    if (!Array.isArray(rows)) {
-      throw new NamedApiError('validation_error', 'rows 必须是数组', 400)
-    }
-    const imported = []
-    const failed = []
-    rows.forEach((row, index) => {
-      try {
-        if (!row || typeof row !== 'object') {
-          failed.push({ row: index + 1, error: '行数据必须为对象' })
-          return
-        }
-        const name = typeof row.name === 'string' ? row.name.trim() : ''
-        if (!name) {
-          failed.push({ row: index + 1, error: '缺少必填字段 name' })
-          return
-        }
-        const created = createCourt(row)
-        imported.push({ row: index + 1, id: created.id, name: created.name })
-      } catch (error) {
-        failed.push({ row: index + 1, error: error instanceof Error ? error.message : String(error) })
-      }
-    })
-    return { imported, failed, importedCount: imported.length, failedCount: failed.length, total: rows.length }
-  }
-
-  function resolveCourtForCase(caseId, courtId) {
-    const c = registry.cases.get(String(caseId ?? ''))
-    if (!c) throw new NamedApiError('not_found', `案件不存在: ${caseId}`, 404)
-    const court = db.prepare('SELECT * FROM courts WHERE id = ?').get(String(courtId ?? ''))
-    if (!court) throw new NamedApiError('not_found', `法院不存在: ${courtId}`, 404)
-    const rawCase = db.prepare('SELECT court, court_legacy_text FROM cases WHERE id = ?').get(c.id)
-    const legacy = rawCase?.court_legacy_text || rawCase?.court || ''
-    db.prepare(
-      'UPDATE cases SET court_id = ?, court_name_snapshot = ?, court_legacy_text = ?, updated_at = ? WHERE id = ?',
-    ).run(court.id, court.name, legacy, Date.now(), c.id)
-    registry.cases.appendAudit?.('case.court.resolve', c.id, {
-      courtId: court.id,
-      courtNameSnapshot: court.name,
-      legacyText: legacy,
-    })
-    return {
-      caseId: c.id,
-      courtId: court.id,
-      courtNameSnapshot: court.name,
-      courtLegacyText: legacy,
-    }
-  }
-
   return {
-    getCourt,
-    listCourts,
-    createCourt,
-    updateCourt,
-    deactivateCourt,
-    importCourtsCsv,
-    resolveCourtForCase,
+    getCourt: (id) => getCourtRow(db, id),
+    listCourts: (opts) => listCourtRows(db, opts),
+    createCourt: (payload) => createCourtRow(db, payload),
+    updateCourt: (id, payload) => updateCourtRow(db, id, payload),
+    deactivateCourt: (id, validTo) => deactivateCourtRow(db, id, validTo),
+    importCourtsCsv: (rows) => importCourtsCsvRows(db, rows),
+    resolveCourtForCase: (caseId, courtId) => resolveCourtForCaseRow(registry, caseId, courtId),
   }
 }
 
-export function createCourt(svc, payload) { return svc.createCourt(payload) }
-export function updateCourt(svc, id, payload) { return svc.updateCourt(id, payload) }
-export function deactivateCourt(svc, id, validTo) { return svc.deactivateCourt(id, validTo) }
-export function importCourtsCsv(svc, rows) { return svc.importCourtsCsv(rows) }
-export function resolveCourtForCase(svc, caseId, courtId) { return svc.resolveCourtForCase(caseId, courtId) }
+export const createCourt = (svc, payload) => svc.createCourt(payload)
+export const updateCourt = (svc, id, payload) => svc.updateCourt(id, payload)
+export const deactivateCourt = (svc, id, validTo) => svc.deactivateCourt(id, validTo)
+export const importCourtsCsv = (svc, rows) => svc.importCourtsCsv(rows)
+export const resolveCourtForCase = (svc, caseId, courtId) => svc.resolveCourtForCase(caseId, courtId)
 
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
-  status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-})
+const readCourtJson = async (req) => {
+  const raw = await req.text()
+  return raw.trim() ? JSON.parse(raw) : {}
+}
 
-export function mountCourts(ctx, registry) {
-  const svc = createCourtsService(registry)
-  const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
-    path: `/api/juscite-cases/courts${path}`,
-    methods,
-    requestBody: 'buffered',
+function registerCourtRoute(ctx, path, methods, handler) {
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-cases/courts${path}`, methods, requestBody: 'buffered',
     fetch: async (request) => {
-      try {
-        return json(await handler(request))
-      } catch (error) {
-        if (error instanceof NamedApiError) {
-          return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
-        }
-        if (error instanceof SyntaxError) {
-          return json({ code: 'invalid_json', message: error.message }, 400)
-        }
-        return json({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
+      try { return jsonResponse(await handler(request)) }
+      catch (error) {
+        if (error instanceof NamedApiError) return jsonResponse({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
+        if (error instanceof SyntaxError) return jsonResponse({ code: 'invalid_json', message: error.message }, 400)
+        return jsonResponse({ code: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500)
       }
     },
   }), `juscite-cases: /api/juscite-cases/courts${path}`)
+}
 
-  const readJson = async (req) => {
-    const raw = await req.text()
-    return raw.trim() ? JSON.parse(raw) : {}
-  }
-
-  route('', ['GET', 'HEAD', 'POST'], async (req) => {
-    if (req.method === 'POST') return svc.createCourt(await readJson(req))
-    const sp = new URL(req.url).searchParams
-    const id = sp.get('id')
-    if (id) {
-      const court = svc.getCourt(id)
-      if (!court) throw new NamedApiError('not_found', `法院不存在: ${id}`, 404)
-      return { court }
-    }
-    return svc.listCourts({
-      q: sp.get('q') || '',
-      includeDeactivated: sp.get('includeDeactivated') === '1' || sp.get('includeDeactivated') === 'true',
-      scopeKind: sp.get('scopeKind') || '',
-      scopeValue: sp.get('scopeValue') || '',
-    })
-  })
-  route('/update', ['POST'], async (req) => {
-    const b = await readJson(req)
-    return svc.updateCourt(b.id, b)
-  })
-  route('/deactivate', ['POST'], async (req) => {
-    const b = await readJson(req)
-    return svc.deactivateCourt(b.id, b.validTo)
-  })
-  route('/import-csv', ['POST'], async (req) => {
-    const b = await readJson(req)
-    return svc.importCourtsCsv(b.rows)
-  })
-  route('/resolve-case', ['POST'], async (req) => {
-    const b = await readJson(req)
-    return svc.resolveCourtForCase(b.caseId, b.courtId)
-  })
-
+export function mountCourts(ctx, registry) {
+  const svc = createCourtsService(registry)
+  const routes = [
+    ['', ['GET', 'HEAD', 'POST'], async (req) => {
+      if (req.method === 'POST') return svc.createCourt(await readCourtJson(req))
+      const sp = queryOf(req), id = sp.get('id')
+      if (id) {
+        const court = svc.getCourt(id)
+        if (!court) throw missing(`法院不存在: ${id}`)
+        return { court }
+      }
+      return svc.listCourts({
+        q: sp.get('q') || '',
+        includeDeactivated: sp.get('includeDeactivated') === '1' || sp.get('includeDeactivated') === 'true',
+        scopeKind: sp.get('scopeKind') || '',
+        scopeValue: sp.get('scopeValue') || '',
+      })
+    }],
+    ['/update', ['POST'], async (req) => { const b = await readCourtJson(req); return svc.updateCourt(b.id, b) }],
+    ['/deactivate', ['POST'], async (req) => { const b = await readCourtJson(req); return svc.deactivateCourt(b.id, b.validTo) }],
+    ['/import-csv', ['POST'], async (req) => svc.importCourtsCsv((await readCourtJson(req)).rows)],
+    ['/resolve-case', ['POST'], async (req) => { const b = await readCourtJson(req); return svc.resolveCourtForCase(b.caseId, b.courtId) }],
+  ]
+  for (const [path, methods, handler] of routes) registerCourtRoute(ctx, path, methods, handler)
   return svc
 }

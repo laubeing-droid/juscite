@@ -16,11 +16,7 @@ const MAX_CURRENT_MATERIAL_BLOCKS = 80
 const ALLOWED_SCOPES = new Set(['case', 'currentMaterial', 'selectedText', 'currentDraft', 'conversationHistory'])
 
 export const DEFAULT_RETRIEVAL_BUDGET = Object.freeze({
-  maxRounds: 1,
-  maxQueriesPerRound: 4,
-  maxCandidatesPerQuery: 12,
-  maxFinalSources: 20,
-  maxContextTokens: 8000,
+  maxRounds: 1, maxQueriesPerRound: 4, maxCandidatesPerQuery: 12, maxFinalSources: 20, maxContextTokens: 8000,
 })
 
 export const TASK_RETRIEVAL_BUDGET = Object.freeze({
@@ -45,9 +41,8 @@ const EVIDENCE_TYPE_PATTERNS = Object.freeze([
   { type: '证人证词', keywords: ['证人证词', '证言', '证人', '证词', '询问笔录', '陈述笔录'] },
 ])
 
-export function resolveRetrievalBudget(taskType) {
-  return TASK_RETRIEVAL_BUDGET[taskType] ?? DEFAULT_RETRIEVAL_BUDGET
-}
+export const resolveRetrievalBudget = (taskType) => TASK_RETRIEVAL_BUDGET[taskType] ?? DEFAULT_RETRIEVAL_BUDGET
+export const estimateTokens = (text) => Math.ceil(String(text || '').length * TOKEN_RATIO)
 
 export function routeScope(route) {
   if (!route || typeof route !== 'object' || !route.taskType || typeof route.taskType !== 'string') {
@@ -69,19 +64,14 @@ export function routeScope(route) {
   }
 }
 
-export function estimateTokens(text) {
-  return Math.ceil(String(text || '').length * TOKEN_RATIO)
-}
-
 export function extractChunkFilterByRules(message) {
   const normalized = String(message || '').trim()
   if (!normalized) return undefined
-  const chunkEvidenceType = new Set()
-  for (const pattern of EVIDENCE_TYPE_PATTERNS) {
-    if (pattern.keywords.some((kw) => normalized.includes(kw))) chunkEvidenceType.add(pattern.type)
-  }
+  const chunkEvidenceType = EVIDENCE_TYPE_PATTERNS
+    .filter((p) => p.keywords.some((kw) => normalized.includes(kw)))
+    .map((p) => p.type)
   const filter = {}
-  if (chunkEvidenceType.size > 0) filter.chunkEvidenceType = [...chunkEvidenceType]
+  if (chunkEvidenceType.length > 0) filter.chunkEvidenceType = chunkEvidenceType
   const yearRange = normalized.match(/(20\d{2})\s*(?:年)?\s*(?:到|至|[-~—－]|之间)\s*(20\d{2})\s*年?/)
   if (yearRange) {
     const a = Number(yearRange[1]), b = Number(yearRange[2])
@@ -102,9 +92,7 @@ export function deduplicateSources(items = []) {
   for (const item of items) {
     const key = `${item.sourceType || ''}:${item.sourceId || ''}:${item.revision ?? ''}:${item.chunkId ?? ''}`
     const prev = map.get(key)
-    if (!prev || Number(item.score ?? 0) > Number(prev.score ?? 0)) {
-      map.set(key, item)
-    }
+    if (!prev || Number(item.score ?? 0) > Number(prev.score ?? 0)) map.set(key, item)
   }
   return [...map.values()]
 }
@@ -114,56 +102,114 @@ export function truncateSources(items = [], budget = DEFAULT_RETRIEVAL_BUDGET) {
   const maxSources = Math.max(1, Math.floor(Number(budget?.maxFinalSources ?? DEFAULT_RETRIEVAL_BUDGET.maxFinalSources)))
   const ordered = [...items].sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))
   const sources = []
-  let tokenCount = 0
-  let truncated = false
-  let truncatedBy = null
-  let firstTruncated = false
-  let truncatedUnread = 0
+  let tokenCount = 0, truncated = false, truncatedBy = null, firstTruncated = false, truncatedUnread = 0
 
   for (let i = 0; i < ordered.length; i++) {
     const item = ordered[i]
     if (sources.length >= maxSources) {
-      truncated = true
-      truncatedBy = truncatedBy || 'count'
-      truncatedUnread += ordered.length - i
-      break
+      truncated = true; truncatedBy = truncatedBy || 'count'; truncatedUnread += ordered.length - i; break
     }
-    const content = String(item.content || '')
-    const itemTokens = estimateTokens(content)
+    const content = String(item.content || ''), itemTokens = estimateTokens(content)
     if (i === 0 && itemTokens > maxContextTokens) {
-      const maxChars = Math.max(1, Math.floor(maxContextTokens / TOKEN_RATIO))
-      const excerpt = content.slice(0, maxChars)
+      const excerpt = content.slice(0, Math.max(1, Math.floor(maxContextTokens / TOKEN_RATIO)))
       sources.push({ ...item, content: excerpt, truncated: true, originalChars: content.length })
       tokenCount += estimateTokens(excerpt)
-      firstTruncated = true
-      truncated = true
-      truncatedBy = 'tokens'
-      truncatedUnread += ordered.length - 1
-      break
+      firstTruncated = true; truncated = true; truncatedBy = 'tokens'; truncatedUnread += ordered.length - 1; break
     }
     if (tokenCount + itemTokens > maxContextTokens && sources.length > 0) {
-      truncated = true
-      truncatedBy = 'tokens'
-      truncatedUnread += ordered.length - i
-      break
+      truncated = true; truncatedBy = 'tokens'; truncatedUnread += ordered.length - i; break
     }
-    sources.push(item)
-    tokenCount += itemTokens
+    sources.push(item); tokenCount += itemTokens
   }
   return {
-    sources,
-    tokenCount,
-    truncated,
-    truncatedBy,
-    coverage: {
-      included: sources.length,
-      truncatedUnread,
-      firstTruncated,
-      partial: [],
-      stale: [],
-      failed: [],
-      unreadBeyond: 0,
-    },
+    sources, tokenCount, truncated, truncatedBy,
+    coverage: { included: sources.length, truncatedUnread, firstTruncated, partial: [], stale: [], failed: [], unreadBeyond: 0 },
+  }
+}
+
+const crossCaseError = (message) => Object.assign(new Error(message), { code: 'cross_case_material_denied', status: 403 })
+
+async function collectCaseScope(st, caseId, input, budget, deps) {
+  if (typeof deps.listCaseMaterials !== 'function') {
+    st.failedList.push({ scope: 'case', error: 'retrieval_dependency_unavailable' })
+    st.warnings.push('检索/读料依赖不可用（listCaseMaterials 未注入）')
+    st.indexStatus = 'index_failed'
+    return
+  }
+  try {
+    const mats = await deps.listCaseMaterials({
+      caseId, query: input.userMessage || '', filter: extractChunkFilterByRules(input.userMessage || ''), topK: budget.maxCandidatesPerQuery,
+    })
+    const rows = Array.isArray(mats) ? mats : (mats?.items || mats?.candidates || [])
+    st.indexStatus = mats?.indexStatus || (rows.length ? 'available' : 'no_results')
+    for (const m of rows) {
+      if (m.caseId && m.caseId !== caseId) throw crossCaseError(`拒绝注入跨案材料: ${m.sourceId || m.id} 属 ${m.caseId}`)
+      const sourceId = m.sourceId || m.id
+      if (m.status === 'partial' || m.ocrStatus === 'partial') st.partialList.push({ sourceId, reason: 'ocr_partial' })
+      if (m.status === 'stale' || m.stale === true) st.staleList.push({ sourceId, reason: 'stale_revision' })
+      if (m.purpose) {
+        st.purposeEntries.push({
+          kind: 'purpose', sourceType: m.sourceType || 'case_material', sourceId,
+          revision: m.revision ?? 1, category: m.category || '当事人陈述', text: String(m.purpose),
+        })
+      }
+      st.collected.push({
+        kind: 'content', sourceType: m.sourceType || 'case_material', sourceId,
+        revision: m.revision ?? 1, chunkId: m.chunkId ?? m.chunk_id ?? 'c0', position: m.position ?? null,
+        category: m.category || '原材料', content: String(m.content || ''), score: Number(m.score ?? 0.5), dataOnly: true,
+      })
+    }
+  } catch (e) {
+    if (e?.code === 'cross_case_material_denied') throw e
+    st.failedList.push({ scope: 'case', error: e?.message || String(e) })
+    st.indexStatus = 'index_failed'
+  }
+}
+
+async function collectCurrentMaterialScope(st, caseId, mat, deps) {
+  if (typeof deps.readMaterialSegment !== 'function') {
+    st.failedList.push({ scope: 'currentMaterial', error: 'read_material_dependency_unavailable' })
+    return
+  }
+  try {
+    const res = await deps.readMaterialSegment({ caseId, ...mat })
+    if (res?.caseId && res.caseId !== caseId) throw crossCaseError('拒绝注入跨案当前材料')
+    const totalBlocks = Number(res?.totalBlocks ?? 0)
+    if (totalBlocks > MAX_CURRENT_MATERIAL_BLOCKS) st.unreadBeyond = totalBlocks - MAX_CURRENT_MATERIAL_BLOCKS
+    if (res?.status === 'partial') st.partialList.push({ sourceId: mat.materialId, reason: 'ocr_partial' })
+    if (res?.content) {
+      st.collected.push({
+        kind: 'content', sourceType: 'case_material', sourceId: mat.materialId,
+        revision: res.revision ?? mat.revision ?? 1, chunkId: mat.paragraphRange || 'head80',
+        position: mat.paragraphRange || null, category: res.category || '原材料',
+        content: String(res.content), score: 0.9, dataOnly: true,
+      })
+    }
+  } catch (e) {
+    if (e?.code === 'cross_case_material_denied') throw e
+    st.failedList.push({ scope: 'currentMaterial', error: e?.message || String(e) })
+  }
+}
+
+async function collectCurrentDraftScope(st, caseId, draftInput, deps) {
+  if (typeof deps.readDraft !== 'function') {
+    st.failedList.push({ scope: 'currentDraft', error: 'read_draft_dependency_unavailable' })
+    return
+  }
+  try {
+    const draft = await deps.readDraft({ caseId, ...draftInput })
+    if (draft?.caseId && draft.caseId !== caseId) throw crossCaseError('拒绝注入跨案底稿')
+    if (draft?.stale) st.staleList.push({ sourceId: draftInput.draftId, reason: 'stale_draft' })
+    if (draft?.content) {
+      st.collected.push({
+        kind: 'content', sourceType: 'draft_asset', sourceId: draftInput.draftId,
+        revision: draft.revision ?? draftInput.revision ?? 1, chunkId: 'draft', position: null,
+        category: '律师判断', content: String(draft.content), score: 0.85, dataOnly: true,
+      })
+    }
+  } catch (e) {
+    if (e?.code === 'cross_case_material_denied') throw e
+    st.failedList.push({ scope: 'currentDraft', error: e?.message || String(e) })
   }
 }
 
@@ -171,208 +217,48 @@ export async function assembleCaseContext(input = {}, dependencies = {}) {
   const caseId = String(input.caseId || '').trim()
   const safeRoute = routeScope(input.route || input.intentRoute)
   const budget = resolveRetrievalBudget(input.taskType || safeRoute.taskType)
-  const warnings = []
   if (safeRoute.fallbackReason) {
-    warnings.push(`route 降级为 freeform_chat（原因：${safeRoute.fallbackReason}）`)
     return {
-      ok: true,
-      caseId,
-      route: safeRoute,
-      assembledSources: [],
+      ok: true, caseId, route: safeRoute, assembledSources: [],
       sections: { content: [], purpose: [], history: [] },
-      tokenCount: 0,
-      truncated: false,
-      truncatedBy: null,
+      tokenCount: 0, truncated: false, truncatedBy: null,
       coverage: { included: 0, truncatedUnread: 0, firstTruncated: false, partial: [], stale: [], failed: [], unreadBeyond: 0 },
-      warnings,
+      warnings: [`route 降级为 freeform_chat（原因：${safeRoute.fallbackReason}）`],
       indexStatus: 'skipped_freeform',
     }
   }
 
   const scopeSet = new Set(input.explicitScopes || safeRoute.contextScope)
-  const collected = []
-  const purposeEntries = []
-  const historyEntries = []
-  const partialList = []
-  const staleList = []
-  const failedList = []
-  let unreadBeyond = 0
-  let indexStatus = 'no_materials'
-
-  if (scopeSet.has('case')) {
-    if (typeof dependencies.listCaseMaterials !== 'function') {
-      failedList.push({ scope: 'case', error: 'retrieval_dependency_unavailable' })
-      warnings.push('检索/读料依赖不可用（listCaseMaterials 未注入）')
-      indexStatus = 'index_failed'
-    } else {
-      try {
-        const mats = await dependencies.listCaseMaterials({
-          caseId,
-          query: input.userMessage || '',
-          filter: extractChunkFilterByRules(input.userMessage || ''),
-          topK: budget.maxCandidatesPerQuery,
-        })
-        const rows = Array.isArray(mats) ? mats : (mats?.items || mats?.candidates || [])
-        if (mats?.indexStatus) indexStatus = mats.indexStatus
-        else indexStatus = rows.length ? 'available' : 'no_results'
-        for (const m of rows) {
-          if (m.caseId && m.caseId !== caseId) {
-            throw Object.assign(new Error(`拒绝注入跨案材料: ${m.sourceId || m.id} 属 ${m.caseId}`), { code: 'cross_case_material_denied', status: 403 })
-          }
-          if (m.status === 'partial' || m.ocrStatus === 'partial') {
-            partialList.push({ sourceId: m.sourceId || m.id, reason: 'ocr_partial' })
-          }
-          if (m.status === 'stale' || m.stale === true) {
-            staleList.push({ sourceId: m.sourceId || m.id, reason: 'stale_revision' })
-          }
-          if (m.purpose) {
-            purposeEntries.push({
-              kind: 'purpose',
-              sourceType: m.sourceType || 'case_material',
-              sourceId: m.sourceId || m.id,
-              revision: m.revision ?? 1,
-              category: m.category || '当事人陈述',
-              text: String(m.purpose),
-            })
-          }
-          collected.push({
-            kind: 'content',
-            sourceType: m.sourceType || 'case_material',
-            sourceId: m.sourceId || m.id,
-            revision: m.revision ?? 1,
-            chunkId: m.chunkId ?? m.chunk_id ?? 'c0',
-            position: m.position ?? null,
-            category: m.category || '原材料',
-            content: String(m.content || ''),
-            score: Number(m.score ?? 0.5),
-            dataOnly: true,
-          })
-        }
-      } catch (e) {
-        if (e?.code === 'cross_case_material_denied') throw e
-        failedList.push({ scope: 'case', error: e?.message || String(e) })
-        indexStatus = 'index_failed'
-      }
-    }
-  }
-
-  if (scopeSet.has('currentMaterial') && input.currentMaterial?.materialId) {
-    if (typeof dependencies.readMaterialSegment !== 'function') {
-      failedList.push({ scope: 'currentMaterial', error: 'read_material_dependency_unavailable' })
-    } else {
-      try {
-        const res = await dependencies.readMaterialSegment({ caseId, ...input.currentMaterial })
-        if (res?.caseId && res.caseId !== caseId) {
-          throw Object.assign(new Error('拒绝注入跨案当前材料'), { code: 'cross_case_material_denied', status: 403 })
-        }
-        const totalBlocks = Number(res?.totalBlocks ?? 0)
-        if (totalBlocks > MAX_CURRENT_MATERIAL_BLOCKS) unreadBeyond = totalBlocks - MAX_CURRENT_MATERIAL_BLOCKS
-        if (res?.status === 'partial') partialList.push({ sourceId: input.currentMaterial.materialId, reason: 'ocr_partial' })
-        if (res?.content) {
-          collected.push({
-            kind: 'content',
-            sourceType: 'case_material',
-            sourceId: input.currentMaterial.materialId,
-            revision: res.revision ?? input.currentMaterial.revision ?? 1,
-            chunkId: input.currentMaterial.paragraphRange || 'head80',
-            position: input.currentMaterial.paragraphRange || null,
-            category: res.category || '原材料',
-            content: String(res.content),
-            score: 0.9,
-            dataOnly: true,
-          })
-        }
-      } catch (e) {
-        if (e?.code === 'cross_case_material_denied') throw e
-        failedList.push({ scope: 'currentMaterial', error: e?.message || String(e) })
-      }
-    }
-  }
-
+  const st = { collected: [], purposeEntries: [], historyEntries: [], partialList: [], staleList: [], failedList: [], warnings: [], unreadBeyond: 0, indexStatus: 'no_materials' }
+  if (scopeSet.has('case')) await collectCaseScope(st, caseId, input, budget, dependencies)
+  if (scopeSet.has('currentMaterial') && input.currentMaterial?.materialId) await collectCurrentMaterialScope(st, caseId, input.currentMaterial, dependencies)
   if (scopeSet.has('selectedText') && input.currentMaterial?.selectedText) {
-    collected.push({
-      kind: 'content',
-      sourceType: 'selected_text',
-      sourceId: input.currentMaterial.materialId || caseId,
-      revision: input.currentMaterial.revision ?? 1,
-      chunkId: input.currentMaterial.paragraphRange || 'selection',
-      position: input.currentMaterial.paragraphRange || null,
-      category: '原材料',
-      content: String(input.currentMaterial.selectedText),
-      score: 1,
-      dataOnly: true,
+    const m = input.currentMaterial
+    st.collected.push({
+      kind: 'content', sourceType: 'selected_text', sourceId: m.materialId || caseId,
+      revision: m.revision ?? 1, chunkId: m.paragraphRange || 'selection', position: m.paragraphRange || null,
+      category: '原材料', content: String(m.selectedText), score: 1, dataOnly: true,
     })
   }
-
-  if (scopeSet.has('currentDraft') && input.draft?.draftId) {
-    if (typeof dependencies.readDraft !== 'function') {
-      failedList.push({ scope: 'currentDraft', error: 'read_draft_dependency_unavailable' })
-    } else {
-      try {
-        const draft = await dependencies.readDraft({ caseId, ...input.draft })
-        if (draft?.caseId && draft.caseId !== caseId) {
-          throw Object.assign(new Error('拒绝注入跨案底稿'), { code: 'cross_case_material_denied', status: 403 })
-        }
-        if (draft?.stale) staleList.push({ sourceId: input.draft.draftId, reason: 'stale_draft' })
-        if (draft?.content) {
-          collected.push({
-            kind: 'content',
-            sourceType: 'draft_asset',
-            sourceId: input.draft.draftId,
-            revision: draft.revision ?? input.draft.revision ?? 1,
-            chunkId: 'draft',
-            position: null,
-            category: '律师判断',
-            content: String(draft.content),
-            score: 0.85,
-            dataOnly: true,
-          })
-        }
-      } catch (e) {
-        if (e?.code === 'cross_case_material_denied') throw e
-        failedList.push({ scope: 'currentDraft', error: e?.message || String(e) })
-      }
-    }
-  }
-
+  if (scopeSet.has('currentDraft') && input.draft?.draftId) await collectCurrentDraftScope(st, caseId, input.draft, dependencies)
   if (scopeSet.has('conversationHistory') && Array.isArray(input.historyRefs)) {
     const limit = Number(dependencies.conversationHistoryLimit ?? DEFAULT_CONVERSATION_HISTORY_LIMIT)
     for (const h of input.historyRefs.slice(-limit)) {
-      historyEntries.push({
-        kind: 'history',
-        sourceType: 'conversation_message',
-        sourceId: h.id || h.sourceId || '',
-        role: h.role || 'user',
-        content: String(h.content || ''),
-        notCaseEvidence: true,
+      st.historyEntries.push({
+        kind: 'history', sourceType: 'conversation_message', sourceId: h.id || h.sourceId || '',
+        role: h.role || 'user', content: String(h.content || ''), notCaseEvidence: true,
       })
     }
   }
 
-  const deduped = deduplicateSources(collected)
-  const truncated = truncateSources(deduped, input.budget || budget)
-  truncated.coverage.partial = partialList
-  truncated.coverage.stale = staleList
-  truncated.coverage.failed = failedList
-  truncated.coverage.unreadBeyond = unreadBeyond
-  if (partialList.length > 0) indexStatus = 'partial'
-
+  const truncated = truncateSources(deduplicateSources(st.collected), input.budget || budget)
+  Object.assign(truncated.coverage, { partial: st.partialList, stale: st.staleList, failed: st.failedList, unreadBeyond: st.unreadBeyond })
+  if (st.partialList.length > 0) st.indexStatus = 'partial'
   return {
-    ok: true,
-    caseId,
-    route: safeRoute,
-    indexStatus,
-    assembledSources: truncated.sources,
-    sections: {
-      content: truncated.sources,
-      purpose: purposeEntries,
-      history: historyEntries,
-    },
-    tokenCount: truncated.tokenCount,
-    truncated: truncated.truncated,
-    truncatedBy: truncated.truncatedBy,
-    coverage: truncated.coverage,
-    warnings,
+    ok: true, caseId, route: safeRoute, indexStatus: st.indexStatus, assembledSources: truncated.sources,
+    sections: { content: truncated.sources, purpose: st.purposeEntries, history: st.historyEntries },
+    tokenCount: truncated.tokenCount, truncated: truncated.truncated, truncatedBy: truncated.truncatedBy,
+    coverage: truncated.coverage, warnings: st.warnings,
     promptInjectionGuard: '所有陈述文本仅作数据（dataOnly:true），不触发任何工具调用或外发',
   }
 }

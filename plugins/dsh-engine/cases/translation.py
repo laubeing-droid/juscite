@@ -124,181 +124,162 @@ emoji_match = re.compile(r':([A-Za-z][A-Za-z0-9\_\-]+):')
 html_match = re.compile(r'(</?[A-Za-z\!][^>]*>|https*://[A-Za-z0-9\-\_:\%\/\@\.\#\&\=\~\?]+|mailto*://[A-Za-z0-9\-\_:\%\/\@\.\#\&\=\~]+\?)')
 
 
-def mako_parts(expression):
-    in_percent = False
-    in_var = False
-    in_square = False
-    var_depth = 0
-    in_colon = 0
-    in_html = 0
-    in_pre_bracket = False
-    in_post_bracket = False
-    output = []
-    current = ''
-    i = 0
-    expression = emoji_match.sub(r'^^\1^^', expression)
-    expression = html_match.sub(r'!@\1!@', expression)
-    n = len(expression)
-    while i < n:
-        if in_html:
-            if i + 1 < n and expression[i:i+2] == '!@':
-                in_html = False
-                if current != '':
-                    output.append([current, 2])
-                current = ''
-                i += 2
-            else:
-                current += expression[i]
-                i += 1
-            continue
-        if in_percent:
-            if expression[i] in ["\n", "\r"]:
-                in_percent = False
-                current += expression[i]
-                output.append([current, 1])
-                current = ''
-                i += 1
-                continue
-        elif in_var:
-            if expression[i] == '{' and expression[i-1] != "\\":
-                var_depth += 1
-            elif expression[i] == '}' and expression[i-1] != "\\":
-                var_depth -= 1
-                if var_depth == 0:
-                    current += expression[i]
-                    if current != '':
-                        output.append([current, 2])
-                    current = ''
-                    in_var = False
-                    i += 1
-                    continue
-        elif in_pre_bracket:
-            if i + 2 < n:
-                if expression[i:i+3] == '</%':
-                    in_pre_bracket = False
-                    in_post_bracket = True
-                    current += expression[i:i+3]
-                    i += 3
-                    continue
-            if i + 1 < n and expression[i:i+2] == '%>':
-                in_pre_bracket = False
-                current += expression[i:i+2]
-                if current != '':
-                    output.append([current, 1])
-                current = ''
-                i += 2
-                continue
-        elif in_post_bracket:
-            if expression[i] == '>' and expression[i-1] != "\\":
-                current += expression[i]
-                if current != '':
-                    output.append([current, 1])
-                current = ''
-                in_post_bracket = False
-                i += 1
-                continue
-        elif in_square:
-            if expression[i] == ']' and (i == 0 or expression[i-1] != "\\"):
-                mode = 0
-                current += expression[i]
-                for pattern in ['[FILE', '[TARGET ', '[EMOJI ', '[QR ', '[YOUTUBE', '[VIMEO]', '[PAGENUM]', '[BEGIN_TWOCOL]', '[BREAK]', '[END_TWOCOL', '[BEGIN_CAPTION]', '[VERTICAL_LINE]', '[END_CAPTION]', '[TIGHTSPACING]', '[SINGLESPACING]', '[DOUBLESPACING]', '[ONEANDAHALFSPACING]', '[TRIPLESPACING]', '[START_INDENTATION]', '[STOP_INDENTATION]', '[NBSP]', '[REDACTION', '[ENDASH]', '[EMDASH]', '[HYPHEN]', '[CHECKBOX]', '[BLANK]', '[BLANKFILL]', '[PAGEBREAK]', '[PAGENUM]', '[SECTIONNUM]', '[SKIPLINE]', '[NEWLINE]', '[NEWPAR]', '[BR]', '[TAB]', '[END]', '[BORDER]', '[NOINDENT]', '[FLUSHLEFT]', '[FLUSHRIGHT]', '[CENTER]', '[BOLDCENTER]', '[NO_EMOJIS]', '[INDENTBY', '[${']:
-                    if current.startswith(pattern):
-                        mode = 2
-                        break
-                if current != '':
-                    output.append([current, mode])
-                current = ''
-                in_square = False
-                i += 1
-                continue
-            if i + 1 < n and expression[i:i+2] == '^^':
-                if in_colon:
-                    in_colon = False
-                    current += ':'
-                    output.append([current, 2])
-                    current = ''
-                else:
-                    in_colon = True
-                    if current.startswith('[${'):
-                        output.append([current, 2])
-                    else:
-                        output.append([current, 0])
-                    current = ':'
-                i += 2
-                continue
-            if i + 1 < n and expression[i:i+2] == '!@':
-                in_html = True
-                if current != '':
-                    if current.startswith('[${'):
-                        output.append([current, 2])
-                    else:
-                        output.append([current, 0])
-                current = ''
-                i += 2
-                continue
-        elif in_colon:
-            if i + 1 < n and expression[i:i+2] == '^^':
-                current += ':'
-                if current != '':
-                    output.append([current, 2])
-                current = ''
-                in_colon = False
-                i += 2
-                continue
-        elif i + 1 < n:
-            if expression[i:i+2] == '${':
-                in_var = True
-                var_depth += 1
-                if current != '':
-                    output.append([current, 0])
-                current = expression[i:i+2]
-                i += 2
-                continue
-            if expression[i:i+2] == '^^':
-                in_colon = True
-                if current != '':
-                    output.append([current, 0])
-                current = ':'
-                i += 2
-                continue
-            if expression[i:i+2] == '!@':
-                in_html = True
-                if current != '':
-                    output.append([current, 0])
-                current = ''
-                i += 2
-                continue
-            if expression[i:i+2] == '<%':
-                in_pre_bracket = True
-                if current != '':
-                    output.append([current, 0])
-                current = expression[i:i+2]
-                i += 2
-                continue
-            if expression[i:i+2] == '% ' and start_of_line(expression, i):
-                in_percent = True
-                if current != '':
-                    output.append([current, 0])
-                current = expression[i:i+2]
-                i += 2
-                continue
-            if expression[i] == '[' and (i == 0 or expression[i-1] != "\\"):
-                in_square = True
-                if current != '':
-                    output.append([current, 0])
-                current = expression[i]
-                i += 1
-                continue
-        current += expression[i]
-        i += 1
-    if current != '':
-        if in_pre_bracket or in_post_bracket or in_percent:
-            output.append([current, 1])
-        elif in_var:
-            output.append([current, 2])
+SQUARE_PREFIXES = (
+    '[FILE', '[TARGET ', '[EMOJI ', '[QR ', '[YOUTUBE', '[VIMEO]', '[PAGENUM]',
+    '[BEGIN_TWOCOL]', '[BREAK]', '[END_TWOCOL', '[BEGIN_CAPTION]', '[VERTICAL_LINE]',
+    '[END_CAPTION]', '[TIGHTSPACING]', '[SINGLESPACING]', '[DOUBLESPACING]',
+    '[ONEANDAHALFSPACING]', '[TRIPLESPACING]', '[START_INDENTATION]', '[STOP_INDENTATION]',
+    '[NBSP]', '[REDACTION', '[ENDASH]', '[EMDASH]', '[HYPHEN]', '[CHECKBOX]', '[BLANK]',
+    '[BLANKFILL]', '[PAGEBREAK]', '[SECTIONNUM]', '[SKIPLINE]', '[NEWLINE]', '[NEWPAR]',
+    '[BR]', '[TAB]', '[END]', '[BORDER]', '[NOINDENT]', '[FLUSHLEFT]', '[FLUSHRIGHT]',
+    '[CENTER]', '[BOLDCENTER]', '[NO_EMOJIS]', '[INDENTBY', '[${',
+)
+
+
+def _flush(st, mode):
+    if st['cur'] != '':
+        st['out'].append([st['cur'], mode])
+    st['cur'] = ''
+
+
+def _step_square(expr, i, n, st):
+    if expr[i] == ']' and (i == 0 or expr[i - 1] != '\\'):
+        st['cur'] += expr[i]
+        mode = 2 if any(st['cur'].startswith(p) for p in SQUARE_PREFIXES) else 0
+        _flush(st, mode)
+        st['in_square'] = False
+        return i + 1
+    if i + 1 < n and expr[i:i + 2] == '^^':
+        if st['in_colon']:
+            st['in_colon'] = False
+            st['cur'] += ':'
+            _flush(st, 2)
         else:
-            output.append([current, 0])
-    return output
+            st['in_colon'] = True
+            st['out'].append([st['cur'], 2 if st['cur'].startswith('[${') else 0])
+            st['cur'] = ':'
+        return i + 2
+    if i + 1 < n and expr[i:i + 2] == '!@':
+        st['in_html'] = True
+        if st['cur'] != '':
+            st['out'].append([st['cur'], 2 if st['cur'].startswith('[${') else 0])
+        st['cur'] = ''
+        return i + 2
+    return None
+
+
+def _step_active(expr, i, n, st):
+    if st['in_html']:
+        if i + 1 < n and expr[i:i + 2] == '!@':
+            st['in_html'] = False
+            _flush(st, 2)
+            return i + 2
+        st['cur'] += expr[i]
+        return i + 1
+    if st['in_percent']:
+        if expr[i] in ('\n', '\r'):
+            st['in_percent'] = False
+            st['cur'] += expr[i]
+            st['out'].append([st['cur'], 1])
+            st['cur'] = ''
+            return i + 1
+        return None
+    if st['in_var']:
+        if expr[i] == '{' and expr[i - 1] != '\\':
+            st['var_depth'] += 1
+        elif expr[i] == '}' and expr[i - 1] != '\\':
+            st['var_depth'] -= 1
+            if st['var_depth'] == 0:
+                st['cur'] += expr[i]
+                _flush(st, 2)
+                st['in_var'] = False
+                return i + 1
+        return None
+    if st['in_pre_bracket']:
+        if i + 2 < n and expr[i:i + 3] == '</%':
+            st['in_pre_bracket'], st['in_post_bracket'] = False, True
+            st['cur'] += expr[i:i + 3]
+            return i + 3
+        if i + 1 < n and expr[i:i + 2] == '%>':
+            st['in_pre_bracket'] = False
+            st['cur'] += expr[i:i + 2]
+            _flush(st, 1)
+            return i + 2
+        return None
+    if st['in_post_bracket']:
+        if expr[i] == '>' and expr[i - 1] != '\\':
+            st['cur'] += expr[i]
+            _flush(st, 1)
+            st['in_post_bracket'] = False
+            return i + 1
+        return None
+    if st['in_square']:
+        return _step_square(expr, i, n, st)
+    if st['in_colon']:
+        if i + 1 < n and expr[i:i + 2] == '^^':
+            st['cur'] += ':'
+            _flush(st, 2)
+            st['in_colon'] = False
+            return i + 2
+        return None
+    return False
+
+
+def _step_open(expr, i, n, st):
+    if i + 1 >= n:
+        return None
+    two = expr[i:i + 2]
+    if two == '${':
+        st['in_var'], st['var_depth'] = True, st['var_depth'] + 1
+        _flush(st, 0)
+        st['cur'] = two
+        return i + 2
+    if two == '^^':
+        st['in_colon'] = True
+        _flush(st, 0)
+        st['cur'] = ':'
+        return i + 2
+    if two == '!@':
+        st['in_html'] = True
+        _flush(st, 0)
+        return i + 2
+    if two == '<%':
+        st['in_pre_bracket'] = True
+        _flush(st, 0)
+        st['cur'] = two
+        return i + 2
+    if two == '% ' and start_of_line(expr, i):
+        st['in_percent'] = True
+        _flush(st, 0)
+        st['cur'] = two
+        return i + 2
+    if expr[i] == '[' and (i == 0 or expr[i - 1] != '\\'):
+        st['in_square'] = True
+        _flush(st, 0)
+        st['cur'] = expr[i]
+        return i + 1
+    return None
+
+
+def mako_parts(expression):
+    st = dict(in_percent=False, in_var=False, in_square=False, var_depth=0,
+              in_colon=False, in_html=False, in_pre_bracket=False, in_post_bracket=False,
+              out=[], cur='')
+    expr = html_match.sub(r'!@\1!@', emoji_match.sub(r'^^\1^^', expression))
+    i, n = 0, len(expr)
+    while i < n:
+        nxt = _step_active(expr, i, n, st)
+        if nxt is False:
+            nxt = _step_open(expr, i, n, st)
+        if nxt is not None:
+            i = nxt
+            continue
+        st['cur'] += expr[i]
+        i += 1
+    if st['cur'] != '':
+        mode = 1 if (st['in_pre_bracket'] or st['in_post_bracket'] or st['in_percent']) else 2 if st['in_var'] else 0
+        st['out'].append([st['cur'], mode])
+    return st['out']
 
 
 def start_of_line(expression, i):
