@@ -316,10 +316,10 @@ console.log('== 5) plugins: install/configure/toggle/uninstall ==');
       && auditLog.some((a) => a.kind === 'mcp.plugin.uninstall'),
     `qccRow=${Boolean(mcpCenter.store.get('plugin:qcc', 'plugin'))}`);
 
-  // 批6-03（issue #17）：tyc 目录条目装卸链（官方端点 EXACT 落行 + keychain 槽）
+  // S2-C6 重锚：天眼查官方端点为 https://mcp.tianyancha.com/mcp + 原始 Authorization（无 Bearer 前缀）
   const instTyc = await call('POST', `${CP}/plugins`, { pluginId: 'tyc', fields: { apiKey: TYC_KEY } });
-  check('plugins/tyc-install', '#142 install tyc → ok + 官方端点 EXACT 落行（endpoint=mcp.tianyancha.com/v1）+ keychain 槽 mcp.plugin.tyc.apiKey',
-    instTyc.ok === true && mcpCenter.store.get('plugin:tyc', 'plugin')?.endpoint === 'https://mcp.tianyancha.com/v1'
+  check('plugins/tyc-install', '#142 install tyc → ok + 官方端点 EXACT 落行（endpoint=mcp.tianyancha.com/mcp）+ keychain 槽 mcp.plugin.tyc.apiKey',
+    instTyc.ok === true && mcpCenter.store.get('plugin:tyc', 'plugin')?.endpoint === 'https://mcp.tianyancha.com/mcp'
       && (await keychain.get('mcp.plugin.tyc.apiKey')) === TYC_KEY, JSON.stringify(instTyc));
   const tycView = (await call('GET', `${CP}/center`)).plugins.find((p) => p.id === 'tyc');
   check('plugins/tyc-view', 'tyc 目录视图：name=天眼查 + homepage=open.tianyancha.com + 单 server 缺省全选 + secrets.apiKey configured/masked 值零出面',

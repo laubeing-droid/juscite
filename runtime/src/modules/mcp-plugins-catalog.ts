@@ -205,7 +205,8 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
     name: '天眼查',
     tagline: '企业工商、司法风险、知识产权等企业大数据检索',
     homepage: 'https://open.tianyancha.com',
-    urlTemplate: 'https://mcp.tianyancha.com/v1',
+    urlTemplate: 'https://mcp.tianyancha.com/mcp',
+    authMode: 'raw',
     fields: [
       {
         key: 'apiKey',
@@ -213,7 +214,7 @@ export const MCP_PLUGINS: readonly McpRemotePluginDef[] = [
         placeholder: '粘贴在天眼查开放平台获取的 API Key',
         required: true,
         secret: true,
-        help: '登录天眼查开放平台获取 API Key；Juscite 将通过官方 MCP 入口连接，并以 Bearer 方式随 Authorization 头发送',
+        help: '登录天眼查开放平台获取 API Key；Juscite 将通过官方 MCP 入口（https://mcp.tianyancha.com/mcp）连接，并以 API Key 原文随 Authorization 头发送（不加 Bearer 前缀）',
         applyUrl: 'https://open.tianyancha.com',
       },
     ],
