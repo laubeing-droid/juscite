@@ -20,7 +20,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 
-const CONVERT_TIMEOUT_MS = 120_000
+import { WORKER_TIMEOUT_MS } from './shared/constants.js'
 
 const errorMessage = (error) => (error instanceof Error ? error.message : String(error))
 
@@ -67,34 +67,26 @@ function runSofficeOnce(executable, args, timeoutMs, signal, isolated) {
       settle({ error: errorMessage(error) })
       return
     }
-    let stdout = ''
-    let stderr = ''
-    let settled = false
-    let timedOut = false
+    let stdout = '', stderr = '', settled = false, timedOut = false, stopping
     const finish = (result) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      signal?.removeEventListener('abort', abort)
-      Promise.resolve(stopping).then(()=>settle({ stdout, stderr, ...result }))
+      signal?.removeEventListener('abort', stop)
+      Promise.resolve(stopping).then(() => settle({ stdout, stderr, ...result }))
     }
-    let stopping
-    const stop=()=>{
-      if(stopping||child.exitCode!==null||child.signalCode!==null||!child.pid)return
-      if(!isolated||process.platform!=='win32'){child.kill();return}
-      stopping=new Promise(done=>{
-        const killer=spawn(join(process.env.SystemRoot,'System32','taskkill.exe'),['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'})
-        const finish=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();done()}
-        killer.once('error',finish)
-        killer.once('close',finish)
+    const stop = () => {
+      if (stopping || child.exitCode !== null || child.signalCode !== null || !child.pid) return
+      if (!isolated || process.platform !== 'win32') { child.kill(); return }
+      stopping = new Promise((done) => {
+        const killer = spawn(join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+        const end = () => { if (child.exitCode === null && child.signalCode === null) child.kill(); done() }
+        killer.once('error', end)
+        killer.once('close', end)
       })
     }
-    const timer = setTimeout(() => {
-      timedOut = true
-      stop()
-    }, timeoutMs)
-    const abort = stop
-    signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(() => { timedOut = true; stop() }, timeoutMs)
+    signal?.addEventListener('abort', stop, { once: true })
     child.stdout?.on('data', (chunk) => { stdout = (stdout + chunk).slice(-8_000) })
     child.stderr?.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8_000) })
     child.on('error', (error) => finish({ error: errorMessage(error) }))
@@ -123,6 +115,34 @@ function runSerialized(task) {
   })
 }
 
+async function tryCandidate(executable, { source, target, timeoutMs, signal, isolated }, lastErrors) {
+  const workDir = mkdtempSync(join(tmpdir(), 'juscite-docx-pdf-'))
+  try {
+    // 独立临时 UserInstallation：宏/配置不写用户全局 profile（U0343 同规矩）。
+    const userInstall = fileUri(join(workDir, 'lo-profile'))
+    const run = await runSofficeOnce(
+      executable,
+      ['--headless', `-env:UserInstallation=${userInstall}`, '--convert-to', 'pdf', '--outdir', workDir, source],
+      timeoutMs, signal, isolated,
+    )
+    if (isolated && run.error?.includes('timed out')) throw Object.assign(Error('PDF_TIMEOUT'), { code: 'PDF_TIMEOUT' })
+    if (run.error) { lastErrors.push(`${basename(executable)}: ${run.error}`); return null }
+    const generated = join(workDir, basename(source).replace(/\.docx$/i, '') + '.pdf')
+    if (run.exitCode === 0 && existsSync(generated) && statSync(generated).size > 4
+      && readFileSync(generated).subarray(0, 4).toString('ascii') === '%PDF') {
+      mkdirSync(dirname(target), { recursive: true })
+      const staged = join(dirname(target), `.${basename(target)}.juscite-converting`)
+      copyFileSync(generated, staged)
+      renameSync(staged, target)
+      return { status: 'ok', path: target, bytes: statSync(target).size, engine: `libreoffice (${basename(executable)})` }
+    }
+    lastErrors.push(`${basename(executable)}: exit ${run.exitCode} ${(run.stderr || run.stdout || 'no output').slice(-400)}`)
+    return null
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+}
+
 /**
  * 把一个已落盘 DOCX 用本机 LibreOffice 转成 PDF（受控输出路径，staged 原子发布）。
  * 坏 DOCX/取消/超时不产出成功件（无 staged/目标文件残留），源 DOCX 不被触碰。
@@ -130,68 +150,33 @@ function runSerialized(task) {
  * @returns {Promise<{status:'ok', path:string, bytes:number, engine:string}
  *   |{status:'unsupported', reason:string, detail:object}>}
  */
-export async function convertDocxToPdf({ input, output, signal, timeoutMs = CONVERT_TIMEOUT_MS, isolated = false } = {}) {
+export async function convertDocxToPdf({ input, output, signal, timeoutMs = WORKER_TIMEOUT_MS, isolated = false } = {}) {
   if (typeof input !== 'string' || !input.trim()) throw new Error('缺少输入 DOCX 路径（input）')
   if (typeof output !== 'string' || !output.trim()) throw new Error('缺少输出 PDF 路径（output）')
-  const source = resolve(input)
-  const target = resolve(output)
+  const source = resolve(input), target = resolve(output)
   if (!source.toLowerCase().endsWith('.docx') || !existsSync(source) || !statSync(source).isFile()) {
     throw new Error(`input must be an existing .docx: ${source}`)
   }
   if (!target.toLowerCase().endsWith('.pdf')) throw new Error('output must end with .pdf')
   if (target === source) throw new Error('output must not overwrite the input DOCX')
-  // K0510：坏 DOCX 无成功件——LibreOffice 对任意字节会用 TXT filter 兜底转出
-  // 「假 PDF」，spawn 之前必须验明输入确是 DOCX 包（PK 头 + word/document.xml
-  // 条目名明文存于 zip 目录），坏件具名 unsupported、零产物。
+  // K0510：坏 DOCX 无成功件——spawn 之前必须验明输入确是 DOCX 包（PK 头 + word/document.xml）。
   const sourceBytes = readFileSync(source)
   if (sourceBytes.subarray(0, 2).toString('ascii') !== 'PK' || !sourceBytes.includes('word/document.xml')) {
-    return {
-      status: 'unsupported',
-      reason: 'input is not a readable DOCX package (bad/corrupted .docx); no output produced',
-      engine: null,
-      detail: { bad_docx: true },
-    }
+    return { status: 'unsupported', reason: 'input is not a readable DOCX package (bad/corrupted .docx); no output produced', engine: null, detail: { bad_docx: true } }
   }
   return runSerialized(async () => {
     const lastErrors = []
     for (const executable of sofficeCandidates()) {
-      if(isolated&&process.platform==='win32'&&basename(executable).toLowerCase()!=='soffice.com')continue
+      if (isolated && process.platform === 'win32' && basename(executable).toLowerCase() !== 'soffice.com') continue
       if (signal?.aborted) throw new Error('docx→PDF 转换已取消')
-      const workDir = mkdtempSync(join(tmpdir(), 'juscite-docx-pdf-'))
-      try {
-        // 独立临时 UserInstallation：宏/配置不写用户全局 profile（U0343 同规矩）。
-        const userInstall = fileUri(join(workDir, 'lo-profile'))
-        const run = await runSofficeOnce(
-          executable,
-          ['--headless', `-env:UserInstallation=${userInstall}`, '--convert-to', 'pdf', '--outdir', workDir, source],
-          timeoutMs,
-          signal, isolated,
-        )
-        if(isolated&&run.error?.includes('timed out'))throw Object.assign(Error('PDF_TIMEOUT'),{code:'PDF_TIMEOUT'})
-        if (run.error) {
-          lastErrors.push(`${basename(executable)}: ${run.error}`)
-          continue
-        }
-        const generated = join(workDir, basename(source).replace(/\.docx$/i, '') + '.pdf')
-        if (run.exitCode === 0 && existsSync(generated) && statSync(generated).size > 4
-          && readFileSync(generated).subarray(0, 4).toString('ascii') === '%PDF') {
-          mkdirSync(dirname(target), { recursive: true })
-          const staged = join(dirname(target), `.${basename(target)}.juscite-converting`)
-          copyFileSync(generated, staged)
-          renameSync(staged, target)
-          return { status: 'ok', path: target, bytes: statSync(target).size, engine: `libreoffice (${basename(executable)})` }
-        }
-        lastErrors.push(`${basename(executable)}: exit ${run.exitCode} ${(run.stderr || run.stdout || 'no output').slice(-400)}`)
-      } finally {
-        rmSync(workDir, { recursive: true, force: true })
-      }
+      const ok = await tryCandidate(executable, { source, target, timeoutMs, signal, isolated }, lastErrors)
+      if (ok) return ok
     }
     if (signal?.aborted) throw new Error('docx→PDF 转换已取消')
     return {
       status: 'unsupported',
       reason: 'all available local LibreOffice/soffice DOCX→PDF attempts failed; the source DOCX is untouched',
-      engine: null,
-      detail: { converter_found: sofficeCandidates().length > 0, last_errors: lastErrors },
+      engine: null, detail: { converter_found: sofficeCandidates().length > 0, last_errors: lastErrors },
     }
   })
 }

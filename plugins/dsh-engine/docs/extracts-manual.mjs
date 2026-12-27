@@ -1,8 +1,6 @@
 /**
  * P06-W06（A0370）：抽取人工列值校验纯函数（服务端与 docs 客户端共用，无 Node 依赖）。
- * 来源：OpenContracts（MIT，20261206_克隆）opencontractserver/extracts/models.py:403-571
- * （Datacell._validate_manual_entry / _validate_numeric_range / _validate_string_constraints），
- * 机械转写并保留原规则；差异：false/0/""/null/缺字段明确区分（必填只拒缺字段与 null，
+ * 保留全部校验语义：false/0/""/null/缺字段明确区分（必填只拒缺字段与 null，
  * 0 与 false 不误判缺）；DATE 严格真实日历日并支持 min_value/max_value 越界拒绝；
  * JSON 只收对象/数组；金额与长 ID 由字段定义选 STRING 精确文本或 INTEGER 整数分，不自动转 FLOAT。
  */
@@ -41,11 +39,75 @@ const finish = errors => ({
   errors,
 })
 
+function validateNumericRange(value, config, fail) {
+  if (config.min_value !== undefined && value < config.min_value) fail('manual_value_range', `数值不能小于 ${config.min_value}`)
+  if (config.max_value !== undefined && value > config.max_value) fail('manual_value_range', `数值不能大于 ${config.max_value}`)
+}
+
+function validateStringType(dataType, value, config, fail) {
+  if (typeof value !== 'string') return fail('manual_value_type', '必须是字符串')
+  if (config.min_length !== undefined && value.length < config.min_length) fail('manual_value_length', `长度不能少于 ${config.min_length} 个字符`)
+  if (config.max_length !== undefined && value.length > config.max_length) fail('manual_value_length', `长度不能超过 ${config.max_length} 个字符`)
+  if (dataType === 'EMAIL' && !EMAIL_RE.test(value)) fail('manual_value_email', '不是有效邮箱地址')
+  if (dataType === 'URL' && !URL_RE.test(value)) fail('manual_value_url', '不是有效 URL')
+  if (typeof config.regex_pattern === 'string' && config.regex_pattern !== '') {
+    try {
+      if (!new RegExp(config.regex_pattern).test(value)) fail('manual_value_pattern', `格式不符合要求 ${config.regex_pattern}`)
+    } catch {
+      fail('manual_value_pattern', `regex_pattern 无效 ${config.regex_pattern}`)
+    }
+  }
+}
+
+function validateDateValue(value, config, fail) {
+  if (typeof value !== 'string') return fail('manual_value_type', '必须是日期字符串 YYYY-MM-DD')
+  if (!isIsoDate(value)) return fail('manual_value_date_format', '必须是有效的 YYYY-MM-DD 日期')
+  if (typeof config.min_value === 'string' && value < config.min_value) fail('manual_value_date_range', `日期不能早于 ${config.min_value}`)
+  if (typeof config.max_value === 'string' && value > config.max_value) fail('manual_value_date_range', `日期不能晚于 ${config.max_value}`)
+}
+
+function validateDateTimeValue(value, config, fail) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) || Number.isNaN(Date.parse(value))) {
+    return fail('manual_value_datetime_format', '必须是 ISO 日期时间')
+  }
+  if (typeof config.min_value === 'string' && config.min_value !== '' && Date.parse(value) < Date.parse(config.min_value)) {
+    fail('manual_value_range', `时间不能早于 ${config.min_value}`)
+  } else if (typeof config.max_value === 'string' && config.max_value !== '' && Date.parse(value) > Date.parse(config.max_value)) {
+    fail('manual_value_range', `时间不能晚于 ${config.max_value}`)
+  }
+}
+
+function validateTypedValue(dataType, value, config, fail) {
+  if (dataType === 'BOOLEAN') {
+    if (typeof value !== 'boolean') fail('manual_value_type', '必须是布尔值（true/false）')
+  } else if (dataType === 'INTEGER') {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) fail('manual_value_type', '必须是安全整数（金额请用整数分或 STRING 精确文本）')
+    else validateNumericRange(value, config, fail)
+  } else if (dataType === 'FLOAT') {
+    if (typeof value !== 'number' || !Number.isFinite(value)) fail('manual_value_type', '必须是有限数值')
+    else validateNumericRange(value, config, fail)
+  } else if (['STRING', 'TEXT', 'URL', 'EMAIL'].includes(dataType)) {
+    validateStringType(dataType, value, config, fail)
+  } else if (dataType === 'DATE') {
+    validateDateValue(value, config, fail)
+  } else if (dataType === 'DATETIME') {
+    validateDateTimeValue(value, config, fail)
+  } else if (dataType === 'CHOICE') {
+    const choices = Array.isArray(config.choices) ? config.choices : []
+    if (!choices.includes(value)) fail('manual_value_choice', `取值必须是以下之一：${choices.join(' / ')}`)
+  } else if (dataType === 'MULTI_CHOICE') {
+    if (!Array.isArray(value)) return fail('manual_value_type', '必须是选项列表')
+    const choices = Array.isArray(config.choices) ? config.choices : []
+    if (value.some(item => !choices.includes(item))) fail('manual_value_choice', `取值必须是以下之一：${choices.join(' / ')}`)
+  } else if (dataType === 'JSON') {
+    if (!isPlainObject(value) && !Array.isArray(value)) fail('manual_value_json', '必须是 JSON 对象或数组')
+  } else {
+    fail('manual_data_type_unknown', `未知人工数据类型 ${dataType || '(空)'}`)
+  }
+}
+
 /**
  * 校验人工列值。返回 { ok, code, message, errors:[{code,message}] }，不抛错。
- * column 需含 name、dataType/data_type 与 validationConfig/validation_config/manual_config。
- * 原规则：required、min_value/max_value（数值/日期）、min_length/max_length、choices（CHOICE/MULTI_CHOICE）、
- * EMAIL/URL 形态、regex_pattern；额外：false/0/"" 与 null/缺字段区分。
  */
 export function validateManualValue(column, value) {
   const name = text(column?.name) || '字段'
@@ -53,8 +115,6 @@ export function validateManualValue(column, value) {
   const dataType = manualDataTypeOf(column)
   const errors = []
   const fail = (code, detail) => errors.push({ code, message: `${name}: ${detail}` })
-
-  // 未传值（缺字段）与 null 区分：required 才拒；false/0/"" 不进入此分支。
   if (value === undefined) {
     if (config.required === true) fail('manual_value_required', '必填字段不能留空（缺字段）')
     return finish(errors)
@@ -63,76 +123,7 @@ export function validateManualValue(column, value) {
     if (config.required === true) fail('manual_value_required', '必填字段不能为 null')
     return finish(errors)
   }
-
-  if (dataType === 'BOOLEAN') {
-    if (typeof value !== 'boolean') fail('manual_value_type', '必须是布尔值（true/false）')
-  } else if (dataType === 'INTEGER') {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-      fail('manual_value_type', '必须是安全整数（金额请用整数分或 STRING 精确文本）')
-    } else {
-      if (config.min_value !== undefined && value < config.min_value) fail('manual_value_range', `数值不能小于 ${config.min_value}`)
-      if (config.max_value !== undefined && value > config.max_value) fail('manual_value_range', `数值不能大于 ${config.max_value}`)
-    }
-  } else if (dataType === 'FLOAT') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      fail('manual_value_type', '必须是有限数值')
-    } else {
-      if (config.min_value !== undefined && value < config.min_value) fail('manual_value_range', `数值不能小于 ${config.min_value}`)
-      if (config.max_value !== undefined && value > config.max_value) fail('manual_value_range', `数值不能大于 ${config.max_value}`)
-    }
-  } else if (['STRING', 'TEXT', 'URL', 'EMAIL'].includes(dataType)) {
-    if (typeof value !== 'string') {
-      fail('manual_value_type', '必须是字符串')
-    } else {
-      if (config.min_length !== undefined && value.length < config.min_length) fail('manual_value_length', `长度不能少于 ${config.min_length} 个字符`)
-      if (config.max_length !== undefined && value.length > config.max_length) fail('manual_value_length', `长度不能超过 ${config.max_length} 个字符`)
-      if (dataType === 'EMAIL' && !EMAIL_RE.test(value)) fail('manual_value_email', '不是有效邮箱地址')
-      if (dataType === 'URL' && !URL_RE.test(value)) fail('manual_value_url', '不是有效 URL')
-      if (typeof config.regex_pattern === 'string' && config.regex_pattern !== '') {
-        try {
-          if (!new RegExp(config.regex_pattern).test(value)) fail('manual_value_pattern', `格式不符合要求 ${config.regex_pattern}`)
-        } catch {
-          fail('manual_value_pattern', `regex_pattern 无效 ${config.regex_pattern}`)
-        }
-      }
-    }
-  } else if (dataType === 'DATE') {
-    if (typeof value !== 'string') {
-      fail('manual_value_type', '必须是日期字符串 YYYY-MM-DD')
-    } else if (!isIsoDate(value)) {
-      fail('manual_value_date_format', '必须是有效的 YYYY-MM-DD 日期')
-    } else {
-      if (typeof config.min_value === 'string' && value < config.min_value) fail('manual_value_date_range', `日期不能早于 ${config.min_value}`)
-      if (typeof config.max_value === 'string' && value > config.max_value) fail('manual_value_date_range', `日期不能晚于 ${config.max_value}`)
-    }
-  } else if (dataType === 'DATETIME') {
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) || Number.isNaN(Date.parse(value))) {
-      fail('manual_value_datetime_format', '必须是 ISO 日期时间')
-    } else if (typeof config.min_value === 'string' && config.min_value !== '' && Date.parse(value) < Date.parse(config.min_value)) {
-      fail('manual_value_range', `时间不能早于 ${config.min_value}`)
-    } else if (typeof config.max_value === 'string' && config.max_value !== '' && Date.parse(value) > Date.parse(config.max_value)) {
-      fail('manual_value_range', `时间不能晚于 ${config.max_value}`)
-    }
-  } else if (dataType === 'CHOICE') {
-    const choices = Array.isArray(config.choices) ? config.choices : []
-    if (!choices.includes(value)) fail('manual_value_choice', `取值必须是以下之一：${choices.join(' / ')}`)
-  } else if (dataType === 'MULTI_CHOICE') {
-    if (!Array.isArray(value)) {
-      fail('manual_value_type', '必须是选项列表')
-    } else {
-      const choices = Array.isArray(config.choices) ? config.choices : []
-      for (const item of value) {
-        if (!choices.includes(item)) {
-          fail('manual_value_choice', `取值必须是以下之一：${choices.join(' / ')}`)
-          break
-        }
-      }
-    }
-  } else if (dataType === 'JSON') {
-    if (!isPlainObject(value) && !Array.isArray(value)) fail('manual_value_json', '必须是 JSON 对象或数组')
-  } else {
-    fail('manual_data_type_unknown', `未知人工数据类型 ${dataType || '(空)'}`)
-  }
+  validateTypedValue(dataType, value, config, fail)
   return finish(errors)
 }
 

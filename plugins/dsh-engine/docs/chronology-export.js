@@ -75,95 +75,77 @@ function publicCoverage(source) {
   }
 }
 
-function snapshotFromSaved(casesBase, headers, signal, caseId, input, now, saved) {
-  if (saved.revision !== input.expectedRevision)
-    throw new ChronologyExportError(
-      'The chronology changed. Refresh the export preview before downloading.',
-      409,
-    )
-  const state = saved // 服务端投影（projectChronologySources）已含 freshness/unavailable 处理
-  const current = state.events.filter((event) => !event.supersededBy?.length)
+function selectChronologyEvents(current, input) {
   const byId = new Map(current.map((event) => [event.id, event]))
-  const selected =
-    input.scope === 'filtered'
-      ? input.eventIds.map((id) => {
-          const event = byId.get(id)
-          if (!event)
-            throw new ChronologyExportError(
-              'An export entry is no longer in the saved chronology. Refresh the preview.',
-              409,
-            )
-          if (event.hidden && !input.includeHidden)
-            throw new ChronologyExportError('Choose to include hidden entries explicitly before exporting them.')
-          return event
-        })
-      : current.filter((event) => input.includeHidden || !event.hidden)
+  const selected = input.scope === 'filtered'
+    ? input.eventIds.map((id) => {
+        const event = byId.get(id)
+        if (!event) throw new ChronologyExportError('An export entry is no longer in the saved chronology. Refresh the preview.', 409)
+        if (event.hidden && !input.includeHidden) throw new ChronologyExportError('Choose to include hidden entries explicitly before exporting them.')
+        return event
+      })
+    : current.filter((event) => input.includeHidden || !event.hidden)
   selected.sort(
-    (a, b) =>
-      (a.date.start ? (b.date.start ? a.date.start.localeCompare(b.date.start) : -1) : b.date.start ? 1 : 0) ||
-      a.id.localeCompare(b.id),
+    (a, b) => (a.date.start ? (b.date.start ? a.date.start.localeCompare(b.date.start) : -1) : b.date.start ? 1 : 0) || a.id.localeCompare(b.id),
   )
   if (!selected.length) throw new ChronologyExportError('There are no saved entries in this export scope.')
+  return selected
+}
+
+function scrubUnverifiedExcerpts(selected) {
   let omittedExcerpts = 0
-  for (const event of selected)
-    for (const account of event.accounts)
+  for (const event of selected) {
+    for (const account of event.accounts) {
       for (const evidence of account.evidence) {
         if (evidence.freshness === 'current' && evidence.verified) continue
         if (evidence.excerpt) omittedExcerpts++
         evidence.excerpt = ''
-        evidence.issue =
-          evidence.freshness === 'stale'
-            ? 'Historical excerpt omitted because the source changed. Check the current source.'
-            : evidence.issue ||
-              'Excerpt omitted because current source access and quotation verification are unavailable.'
+        evidence.issue = evidence.freshness === 'stale'
+          ? 'Historical excerpt omitted because the source changed. Check the current source.'
+          : evidence.issue || 'Excerpt omitted because current source access and quotation verification are unavailable.'
       }
-  const pendingProposals = state.proposals.filter((proposal) =>
-    ['pending', 'deferred'].includes(proposal.status),
-  ).length
+    }
+  }
+  return omittedExcerpts
+}
+
+function collectChronologyWarnings(state, selected, pendingProposals, omittedExcerpts) {
   const warnings = []
-  if (state.run?.status === 'running')
-    warnings.push('Chronology building is still in progress; this snapshot contains only entries already saved.')
-  if (state.run?.status === 'failed' || state.run?.status === 'stopped')
-    warnings.push(
-      `Chronology building ${state.run.status === 'failed' ? 'failed' : 'was stopped'}; saved entries may be incomplete.`,
-    )
+  if (state.run?.status === 'running') warnings.push('Chronology building is still in progress; this snapshot contains only entries already saved.')
+  if (state.run?.status === 'failed' || state.run?.status === 'stopped') {
+    warnings.push(`Chronology building ${state.run.status === 'failed' ? 'failed' : 'was stopped'}; saved entries may be incomplete.`)
+  }
   for (const error of new Set(state.run?.errors ?? [])) warnings.push(`Source processing issue: ${error}`)
   for (const gap of new Set(state.gaps)) warnings.push(`Chronology qualification: ${gap}`)
-  if (state.coverage.some((source) => source.status !== 'complete' || source.issues.length))
+  if (state.coverage.some((source) => source.status !== 'complete' || source.issues.length)) {
     warnings.push('Source coverage is incomplete or needs checking. This snapshot is not a complete record of events.')
-  if (pendingProposals)
-    warnings.push(
-      `${pendingProposals} pending or deferred proposal${pendingProposals === 1 ? ' is' : 's are'} excluded from this snapshot.`,
-    )
-  if (
-    selected.some((event) => event.accounts.some((account) => ['uncertain', 'privileged'].includes(account.privilege)))
-  )
-    warnings.push(
-      'Some source accounts have privilege qualifications. Review them before using or sharing this snapshot.',
-    )
-  if (omittedExcerpts)
-    warnings.push(
-      `${omittedExcerpts} cached source excerpt${omittedExcerpts === 1 ? ' was' : 's were'} omitted because current support could not be verified.`,
-    )
-  warnings.push(
-    'A verified quotation is a text match, not proof that an event occurred. This is a dated snapshot, not a live synchronized record.',
-  )
-  const title = typeof state.title === 'string' && state.title.trim() ? state.title.trim() : caseId
+  }
+  if (pendingProposals) warnings.push(`${pendingProposals} pending or deferred proposal${pendingProposals === 1 ? ' is' : 's are'} excluded from this snapshot.`)
+  if (selected.some((event) => event.accounts.some((account) => ['uncertain', 'privileged'].includes(account.privilege)))) {
+    warnings.push('Some source accounts have privilege qualifications. Review them before using or sharing this snapshot.')
+  }
+  if (omittedExcerpts) warnings.push(`${omittedExcerpts} cached source excerpt${omittedExcerpts === 1 ? ' was' : 's were'} omitted because current support could not be verified.`)
+  warnings.push('A verified quotation is a text match, not proof that an event occurred. This is a dated snapshot, not a live synchronized record.')
+  return warnings
+}
+
+function snapshotFromSaved(_casesBase, _headers, _signal, caseId, input, now, saved) {
+  if (saved.revision !== input.expectedRevision) {
+    throw new ChronologyExportError('The chronology changed. Refresh the export preview before downloading.', 409)
+  }
+  const current = saved.events.filter((event) => !event.supersededBy?.length)
+  const selected = selectChronologyEvents(current, input)
+  const omittedExcerpts = scrubUnverifiedExcerpts(selected)
+  const pendingProposals = saved.proposals.filter((p) => ['pending', 'deferred'].includes(p.status)).length
+  const warnings = collectChronologyWarnings(saved, selected, pendingProposals, omittedExcerpts)
+  const title = typeof saved.title === 'string' && saved.title.trim() ? saved.title.trim() : caseId
   const selectedIds = new Set(selected.map((event) => event.id))
   return {
-    schemaVersion: 1,
-    matterId: caseId,
-    title,
-    snapshotAt: now,
-    revision: saved.revision,
-    scope: input.scope,
-    includeHidden: input.includeHidden,
-    events: selected,
-    coverage: state.coverage.map(publicCoverage),
-    totalEvents: current.length,
+    schemaVersion: 1, matterId: caseId, title, snapshotAt: now, revision: saved.revision,
+    scope: input.scope, includeHidden: input.includeHidden, events: selected,
+    coverage: saved.coverage.map(publicCoverage), totalEvents: current.length,
     excludedHidden: current.filter((event) => event.hidden && !selectedIds.has(event.id)).length,
-    pendingProposals,
-    warnings,
+    pendingProposals, warnings,
   }
 }
 

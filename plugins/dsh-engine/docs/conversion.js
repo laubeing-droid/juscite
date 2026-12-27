@@ -104,191 +104,182 @@ async function attempt(backend,src,settings,signal,check,ctx,validate){
     return {record:{backend,status,error:code,classification:classifyConversionError(status,code)}}
   }
 }
-export function mountConversion(ctx,{apiRoute,json,docs,docxService,governance,businessRequest,settings={}}){
+async function listAvailableBackends(ctx,settings){
+  const configured=[]
+  for(const backend of providers){
+    if(backend==='gotenberg'&&!/^https:\/\/[a-z0-9.-]+$/i.test(settings.gotenberg||''))continue
+    try{if(await ctx.keychain.has('convert.'+backend))configured.push(backend)}catch{return []}
+  }
+  return configured
+}
+
+async function readConversionSource({q,ingest,signal,docs,docxService,governance,local,permission,state},recheck=false){
+  signal.throwIfAborted()
+  if(q.documentId){
+    const a=await governance.authorize(q.documentId,'export',signal,{exporting:true})
+    const key=JSON.stringify([a.id,a.org])
+    if(state.actor&&key!==state.actor)error('access_revoked',403)
+    state.actor=key
+    const doc=docs.getDocument(q.documentId)
+    if(doc.revision!==q.revision||doc.case_id!==q.caseId)error('source_changed',409)
+    if(doc.case_id)await permission(doc.case_id)
+    const bytes=Buffer.from(docxService.open({documentId:q.documentId,revision:q.revision}).contentBase64,'base64')
+    if(!bytes.length||bytes.length>52428800)error('input_limit')
+    if(recheck&&hash(bytes)!==state.src.sha)error('source_changed',409)
+    return {kind:'docx',bytes,revision:q.revision,sha:hash(bytes)}
+  }
+  await permission(q.caseId)
+  const input={batchId:q.batchId,itemId:q.materialId}
+  const list=await local('workspace/materials/jobs/list',input)
+  const item=list.items?.find(i=>i.itemId===q.materialId)
+  if(!item||list.target!=='registry:'+q.caseId||!item.originalSaved||item.version!==q.revision)error('source_changed',409)
+  const kind=extname(item.fileName).slice(1).toLowerCase()
+  if(!['doc','odt','docx'].includes(kind)&&!(ingest&&['pdf','txt','md'].includes(kind)))error('unsupported',415)
+  if(item.size>52428800)error('input_limit')
+  if(recheck&&item.version!==state.src.sha)error('source_changed',409)
+  const parts=[];let offset=0
+  while(offset!==null){
+    const part=await local('workspace/materials/jobs/original',{...input,offset})
+    const bytes=Buffer.from(part.dataBase64,'base64')
+    if(!bytes.length||offset+bytes.length>item.size||part.nextOffset!==null&&part.nextOffset!==offset+bytes.length)error('source_changed',409)
+    parts.push(bytes);offset=part.nextOffset
+  }
+  const bytes=Buffer.concat(parts)
+  if(hash(bytes)!==item.version)error('source_changed',409)
+  return {kind,bytes,revision:item.version,sha:item.version}
+}
+
+async function runCloudFlow({q,src,frozen,tickets,availableBackends,attempts,permission,check,validate,settings,signal,ctx,json}){
+  const selected=q.cloud,ticket=tickets.get(q.ticket)
+  tickets.delete(q.ticket)
+  if(!ticket||ticket.frozen!==frozen||q.action==='review'&&ticket.order||ticket.expires<Date.now()||!Array.isArray(selected)||!selected.length||
+    new Set(selected).size!==selected.length||selected.some(v=>!availableBackends.includes(v)))error('review_required',409)
+  attempts.push(ticket.attempt)
+  if(q.action==='review'){
+    await permission(q.caseId);await check()
+    const token=randomUUID()
+    tickets.set(token,{...ticket,order:JSON.stringify(selected)})
+    return json({ok:true,status:'review',ticket:token,attempts,cloud:selected,sourceRevision:src.revision,sha:src.sha,
+      original:src.bytes.toString('base64'),filename:'待核原件.'+src.kind,review:'unreviewed',automaticCloudSend:false})
+  }
+  if(q.confirmed!==true||ticket.order!==JSON.stringify(selected))error('review_required',409)
+  for(const backend of selected){
+    signal.throwIfAborted()
+    const {record,bytes}=await attempt(backend,src,settings,signal,check,ctx,validate)
+    attempts.push(record)
+    if(bytes){await check();return json({ok:true,status:'completed',attempts,sourceRevision:src.revision,sha:src.sha,base64:bytes.toString('base64')})}
+    if(record.classification!=='transient')break
+  }
+  return json({ok:true,status:signal.aborted?'cancelled':'failed',attempts,sourceRevision:src.revision})
+}
+
+async function runLocalFlow({q,src,folder,input,output,worker,frozen,tickets,availableBackends,attempts,validate,check,signal,json}){
+  const record={backend:src.kind==='docx'?'native-lo':'libreoffice',ok:false}
+  attempts.push(record)
+  try{
+    await worker({action:'check',source:input},signal)
+    if(src.kind==='docx'){
+      const result=await convertDocxToPdf({input,output,signal,isolated:true,timeoutMs:60000})
+      if(result.status!=='ok')error(result.detail?.converter_found?'conversion_failed':'unsupported')
+    }else{
+      const [state]=await worker({action:'office',target:'pdf',work:folder,items:[{source:input,id:'local',output}]},signal)
+      if(state.status!=='completed')error(state.error)
+    }
+    if((await stat(output)).size>104857600)error('output_limit')
+    const bytes=await readFile(output,{signal})
+    await validate(bytes);await check();record.ok=true
+    return json({ok:true,status:'completed',attempts,sourceRevision:src.revision,sha:src.sha,base64:bytes.toString('base64')})
+  }catch(e){
+    signal.throwIfAborted()
+    record.error=e.code==='PDF_TIMEOUT'?'conversion_timeout':e.docsStatus||['invalid_office','conversion_timeout','unsupported'].includes(e.code)?e.code:'conversion_failed'
+    await check()
+    const result={ok:true,status:'failed',attempts,sourceRevision:src.revision,sha:src.sha}
+    if(q.caseId&&availableBackends.length&&['conversion_failed','conversion_timeout','unsupported'].includes(record.error)){
+      for(const [id,t] of tickets)if(t.expires<Date.now()||t.frozen===frozen)tickets.delete(id)
+      if(tickets.size>=100)tickets.delete(tickets.keys().next().value)
+      const ticket=randomUUID()
+      tickets.set(ticket,{frozen,attempt:record,expires:Date.now()+300000})
+      Object.assign(result,{ticket,available:availableBackends})
+    }
+    return json(result)
+  }
+}
+
+async function executeConversionJob({ctx,deps,q,headers,scope,tag,ingest,tickets,active,request}){
+  const {json,docs,docxService,governance,businessRequest,settings={}}=deps
+  const control=new AbortController()
+  active.set(tag,control)
+  const signal=AbortSignal.any([request.signal,control.signal])
+  const local=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/juscite-'+path,body,headers,signal)
+  const permission=async caseId=>{
+    if(!caseId)error('case_required',403)
+    const r=await local('cases/access/check',{resourceType:'case',resourceId:caseId,caseId,action:'export'})
+    if(r?.allowed!==true||r.caseId!==caseId)error('export_denied',403)
+  }
+  const localOwner=async sig=>{
+    const user=await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status',undefined,headers,sig)
+    if(!user?.ok||process.env.JUSCITE_TEAM_MODE==='1'||
+      !(user.enabled===false&&user.initialized===false||user.authenticated===true&&user.localOwner===true&&user.stepUp===true))error('owner_step_up_required',403)
+    return user.principalId||'local_single_user'
+  }
+  const state={actor:undefined,src:undefined},attempts=[]
+  const read=(recheck=false)=>readConversionSource({q,ingest,signal,docs,docxService,governance,local,permission,state},recheck)
+  let folder
+  try{
+    const src=await read();state.src=src
+    if(ingest&&['pdf','txt','docx','md'].includes(src.kind))return json({ok:true,status:'unchanged',kind:src.kind,sourceRevision:src.revision,sha:src.sha,attempts})
+    const frozen=JSON.stringify([...scope,src.sha,src.revision,state.actor])
+    const check=async()=>{
+      await read(true)
+      if(q.allowCloud===true||q.action==='review'){
+        await localOwner(signal)
+        const s=await local('workspace/privacy/preflight',{texts:[src.kind+' · '+src.sha]})
+        if(s.ready!==false||s.review!=='unreviewed'||s.automaticCloudSend!==false)error('privacy_unavailable',403)
+      }
+      signal.throwIfAborted()
+    }
+    folder=await mkdtemp(join(tmpdir(),'juscite-convert-'))
+    const input=join(folder,'source.'+src.kind),output=join(folder,'result.pdf')
+    await writeFile(input,src.bytes,{flag:'wx',signal})
+    const worker=await engine()
+    const validate=async bytes=>{const p=join(folder,randomUUID()+'.pdf');await writeFile(p,bytes,{flag:'wx',signal});try{await worker({action:'pdf',source:p},signal)}catch{error('invalid_pdf')}}
+    const availableBackends=q.caseId?(await listAvailableBackends(ctx,settings)).filter(b=>!ingest||b==='gotenberg'):[]
+    const flow={q,src,folder,input,output,worker,frozen,tickets,availableBackends,attempts,permission,check,validate,settings,signal,ctx,json}
+    return q.allowCloud===true||q.action==='review'?await runCloudFlow(flow):await runLocalFlow(flow)
+  }catch(e){
+    if(signal.aborted)return json({ok:true,status:'cancelled',attempts})
+    const code=e.docsStatus?e.code||'conversion_forbidden':'conversion_unavailable'
+    return json({ok:false,code,error:code},e.docsStatus||e.status||503)
+  }finally{
+    active.delete(tag)
+    if(folder)await rm(folder,{recursive:true,force:true,maxRetries:3})
+  }
+}
+
+export function mountConversion(ctx,deps){
+  const {apiRoute,json,businessRequest,settings={}}=deps
   const tickets=new Map(),active=new Map()
   ctx.effect(()=>()=>{tickets.clear();for(const c of active.values())c.abort()})
-  async function available(){
-    const configured=[]
-    for(const backend of providers){
-      if(backend==='gotenberg'&&!/^https:\/\/[a-z0-9.-]+$/i.test(settings.gotenberg||''))continue
-      try{if(await ctx.keychain.has('convert.'+backend))configured.push(backend)}
-      catch{return []}
-    }
-    return configured
-  }
   apiRoute('/convert',['POST'],async request=>{
     if(request.headers.get('sec-fetch-site')==='cross-site'||request.headers.has('origin')&&request.headers.get('origin')!==new URL(request.url).origin||
       !request.headers.get('content-type')?.includes('application/json'))error('forbidden',403)
     const q=await request.json()
     const headers=new Headers(ctx.connection.requestHeaders?.()||request.headers)
     if(!headers.has('cookie')&&request.headers.has('cookie'))headers.set('cookie',request.headers.get('cookie'))
-    const owner=hash(headers.get('cookie')||'local_single_user')
-    const localOwner=async signal=>{
-      const user=await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status',undefined,headers,signal)
+    if(q.action==='configure'){
+      const user=await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/access/status',undefined,headers,request.signal)
       if(!user?.ok||process.env.JUSCITE_TEAM_MODE==='1'||
         !(user.enabled===false&&user.initialized===false||user.authenticated===true&&user.localOwner===true&&user.stepUp===true))error('owner_step_up_required',403)
-      return user.principalId||'local_single_user'
-    }
-    if(q.action==='configure'){
-      await localOwner(request.signal)
       if(!providers.includes(q.backend)||typeof q.credential!=='string'||q.credential.length>4096||/[\r\n]/.test(q.credential))error('invalid_credentials')
-      try{
-        const key='convert.'+q.backend
-        if(q.credential)await ctx.keychain.set(key,q.credential)
-        else await ctx.keychain.delete(key)
-      }catch{error('keychain_unavailable',503)}
+      try{if(q.credential)await ctx.keychain.set('convert.'+q.backend,q.credential);else await ctx.keychain.delete('convert.'+q.backend)}catch{error('keychain_unavailable',503)}
       tickets.clear()
-      return json({ok:true,configured:await available()})
+      return json({ok:true,configured:await listAvailableBackends(ctx,settings)})
     }
-    const ingest=q.action==='ingest'||q.ingest===true
-    const scope=[owner,q.caseId,q.documentId,q.batchId,q.materialId,ingest]
-    const tag=JSON.stringify([...scope,q.requestId])
-    if(q.action==='cancel'){
-      const c=active.get(tag)
-      if(!c)error('conversion_not_running',404)
-      c.abort()
-      return json({ok:true,cancelRequested:true})
-    }
+    const owner=hash(headers.get('cookie')||'local_single_user'),ingest=q.action==='ingest'||q.ingest===true
+    const scope=[owner,q.caseId,q.documentId,q.batchId,q.materialId,ingest],tag=JSON.stringify([...scope,q.requestId])
+    if(q.action==='cancel'){const c=active.get(tag);if(!c)error('conversion_not_running',404);c.abort();return json({ok:true,cancelRequested:true})}
     if(!/^[a-zA-Z0-9_-]{8,100}$/.test(q.requestId||'')||q.target!=='pdf'||!!q.documentId===!!q.materialId)error('invalid_conversion')
     if(active.has(tag)||active.size>=2)error('conversion_busy',409)
-    const control=new AbortController()
-    active.set(tag,control)
-    const signal=AbortSignal.any([request.signal,control.signal])
-    const local=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/juscite-'+path,body,headers,signal)
-    const permission=async caseId=>{
-      if(!caseId)error('case_required',403)
-      const r=await local('cases/access/check',{resourceType:'case',resourceId:caseId,caseId,action:'export'})
-      if(r?.allowed!==true||r.caseId!==caseId)error('export_denied',403)
-    }
-    const input={batchId:q.batchId,itemId:q.materialId}
-    let actor,src
-    async function read(recheck=false){
-      signal.throwIfAborted()
-      if(q.documentId){
-        const a=await governance.authorize(q.documentId,'export',signal,{exporting:true})
-        const key=JSON.stringify([a.id,a.org])
-        if(actor&&key!==actor)error('access_revoked',403)
-        actor=key
-        const doc=docs.getDocument(q.documentId)
-        if(doc.revision!==q.revision||doc.case_id!==q.caseId)error('source_changed',409)
-        if(doc.case_id)await permission(doc.case_id)
-        const opened=docxService.open({documentId:q.documentId,revision:q.revision})
-        const bytes=Buffer.from(opened.contentBase64,'base64')
-        if(!bytes.length||bytes.length>52428800)error('input_limit')
-        if(recheck&&hash(bytes)!==src.sha)error('source_changed',409)
-        return {kind:'docx',bytes,revision:q.revision,sha:hash(bytes)}
-      }
-      await permission(q.caseId)
-      const list=await local('workspace/materials/jobs/list',input)
-      const item=list.items?.find(i=>i.itemId===q.materialId)
-      if(!item||list.target!=='registry:'+q.caseId||!item.originalSaved||item.version!==q.revision)error('source_changed',409)
-      const kind=extname(item.fileName).slice(1).toLowerCase()
-      if(!['doc','odt','docx'].includes(kind)&&!(ingest&&['pdf','txt','md'].includes(kind)))error('unsupported',415)
-      if(item.size>52428800)error('input_limit')
-      if(recheck&&item.version!==src.sha)error('source_changed',409)
-      const parts=[]
-      let offset=0
-      while(offset!==null){
-        const part=await local('workspace/materials/jobs/original',{...input,offset})
-        const bytes=Buffer.from(part.dataBase64,'base64')
-        if(!bytes.length||offset+bytes.length>item.size||part.nextOffset!==null&&part.nextOffset!==offset+bytes.length)error('source_changed',409)
-        parts.push(bytes);offset=part.nextOffset
-      }
-      const bytes=Buffer.concat(parts)
-      if(hash(bytes)!==item.version)error('source_changed',409)
-      return {kind,bytes,revision:item.version,sha:item.version}
-    }
-    let folder
-    const attempts=[]
-    try{
-      src=await read()
-      if(ingest&&['pdf','txt','docx','md'].includes(src.kind))
-        return json({ok:true,status:'unchanged',kind:src.kind,sourceRevision:src.revision,sha:src.sha,attempts})
-      const frozen=JSON.stringify([...scope,src.sha,src.revision,actor])
-      const check=async()=>{
-        await read(true)
-        if(q.allowCloud===true||q.action==='review'){
-          await localOwner(signal)
-          const state=await local('workspace/privacy/preflight',{texts:[src.kind+' · '+src.sha]})
-          if(state.ready!==false||state.review!=='unreviewed'||state.automaticCloudSend!==false)error('privacy_unavailable',403)
-        }
-        signal.throwIfAborted()
-      }
-      folder=await mkdtemp(join(tmpdir(),'juscite-convert-'))
-      const input=join(folder,'source.'+src.kind),output=join(folder,'result.pdf')
-      await writeFile(input,src.bytes,{flag:'wx',signal})
-      const worker=await engine()
-      const validate=async bytes=>{
-        const path=join(folder,randomUUID()+'.pdf')
-        await writeFile(path,bytes,{flag:'wx',signal})
-        try{await worker({action:'pdf',source:path},signal)}catch{error('invalid_pdf')}
-      }
-      const availableBackends=q.caseId?(await available()).filter(b=>!ingest||b==='gotenberg'):[]
-      const selected=q.cloud
-      if(q.allowCloud===true||q.action==='review'){
-        const ticket=tickets.get(q.ticket)
-        tickets.delete(q.ticket)
-        if(!ticket||ticket.frozen!==frozen||q.action==='review'&&ticket.order||ticket.expires<Date.now()||!Array.isArray(selected)||!selected.length||
-          new Set(selected).size!==selected.length||selected.some(v=>!availableBackends.includes(v)))error('review_required',409)
-        attempts.push(ticket.attempt)
-        if(q.action==='review'){
-          await permission(q.caseId)
-          await check()
-          const token=randomUUID()
-          tickets.set(token,{...ticket,order:JSON.stringify(selected)})
-          return json({ok:true,status:'review',ticket:token,attempts,cloud:selected,sourceRevision:src.revision,sha:src.sha,
-            original:src.bytes.toString('base64'),filename:'待核原件.'+src.kind,review:'unreviewed',automaticCloudSend:false})
-        }
-        if(q.confirmed!==true||ticket.order!==JSON.stringify(selected))error('review_required',409)
-        for(const backend of selected){
-          signal.throwIfAborted()
-          const {record,bytes}=await attempt(backend,src,settings,signal,check,ctx,validate)
-          attempts.push(record)
-          if(bytes){
-            await check()
-            return json({ok:true,status:'completed',attempts,sourceRevision:src.revision,sha:src.sha,base64:bytes.toString('base64')})
-          }
-          if(record.classification!=='transient')break
-        }
-        return json({ok:true,status:signal.aborted?'cancelled':'failed',attempts,sourceRevision:src.revision})
-      }
-      const record={backend:src.kind==='docx'?'native-lo':'libreoffice',ok:false}
-      attempts.push(record)
-      try{
-        await worker({action:'check',source:input},signal)
-        if(src.kind==='docx'){
-          const result=await convertDocxToPdf({input,output,signal,isolated:true,timeoutMs:60000})
-          if(result.status!=='ok')error(result.detail?.converter_found?'conversion_failed':'unsupported')
-        }else{
-          const [state]=await worker({action:'office',target:'pdf',work:folder,items:[{source:input,id:'local',output}]},signal)
-          if(state.status!=='completed')error(state.error)
-        }
-        if((await stat(output)).size>104857600)error('output_limit')
-        const bytes=await readFile(output,{signal})
-        await validate(bytes)
-        await check()
-        record.ok=true
-        return json({ok:true,status:'completed',attempts,sourceRevision:src.revision,sha:src.sha,base64:bytes.toString('base64')})
-      }catch(e){
-        signal.throwIfAborted()
-        record.error=e.code==='PDF_TIMEOUT'?'conversion_timeout':e.docsStatus||['invalid_office','conversion_timeout','unsupported'].includes(e.code)?e.code:'conversion_failed'
-        await check()
-        const result={ok:true,status:'failed',attempts,sourceRevision:src.revision,sha:src.sha}
-        if(q.caseId&&availableBackends.length&&['conversion_failed','conversion_timeout','unsupported'].includes(record.error)){
-          for(const [id,t] of tickets)if(t.expires<Date.now()||t.frozen===frozen)tickets.delete(id)
-          if(tickets.size>=100)tickets.delete(tickets.keys().next().value)
-          const ticket=randomUUID()
-          tickets.set(ticket,{frozen,attempt:record,expires:Date.now()+300000})
-          Object.assign(result,{ticket,available:availableBackends})
-        }
-        return json(result)
-      }
-    }catch(e){
-      if(signal.aborted)return json({ok:true,status:'cancelled',attempts})
-      return json({ok:false,code:e.docsStatus?e.code||'conversion_forbidden':'conversion_unavailable',error:e.docsStatus?e.code||'conversion_forbidden':'conversion_unavailable'},e.docsStatus||e.status||503)
-    }finally{
-      active.delete(tag)
-      if(folder)await rm(folder,{recursive:true,force:true,maxRetries:3})
-    }
+    return executeConversionJob({ctx,deps,q,headers,scope,tag,ingest,tickets,active,request})
   })
 }

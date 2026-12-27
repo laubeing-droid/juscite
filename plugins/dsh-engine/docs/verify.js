@@ -33,7 +33,8 @@ export const ALL_GATES = [
   'placeholder-clearance',
 ]
 
-const str = (value, fallback = '') => (typeof value === 'string' ? value.trim() : fallback)
+import { str } from './shared/utils.js'
+
 const asArray = value => (Array.isArray(value) ? value : [])
 
 const pass = (id, summary, findings = []) => ({ id, status: 'pass', findings, summary })

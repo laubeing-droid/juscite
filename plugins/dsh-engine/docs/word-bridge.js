@@ -24,74 +24,66 @@
 
 export const WORD_BRIDGE_DEFAULT_TIMEOUT_MS = 65000
 
-export function createWordBridge({ apply, persist, usage, timeoutMs = WORD_BRIDGE_DEFAULT_TIMEOUT_MS } = {}) {
-  if (typeof apply !== 'function') throw new Error('WORD_BRIDGE_CONFIG_INVALID: 缺少底层 apply')
-  const pending = new Map()
-  let closed = false
-  let sequence = 0
+function stopTracking(pending, call) {
+  if (call.timer) { clearTimeout(call.timer); call.timer = null }
+  if (call.onAbort && call.signal) call.signal.removeEventListener('abort', call.onAbort)
+  pending.delete(call.callId)
+}
 
-  const stopTracking = (call, onAbort) => {
-    if (call.timer) { clearTimeout(call.timer); call.timer = null }
-    if (onAbort && call.signal) call.signal.removeEventListener('abort', onAbort)
-    pending.delete(call.callId)
-  }
+function cancelCall(pending, callId) {
+  const call = pending.get(String(callId))
+  if (!call) return false
+  call.status = 'cancelled'
+  stopTracking(pending, call)
+  call.reject(new Error(`WORD_BRIDGE_APPLY_CANCELLED: ${call.callId}`))
+  return true
+}
 
-  /** 取消一条在途调用（外部取消入口；迟到结果随后被丢弃）。 */
-  const cancel = callId => {
-    const call = pending.get(String(callId))
-    if (!call) return false
-    call.status = 'cancelled'
-    stopTracking(call, call.onAbort)
-    call.reject(new Error(`WORD_BRIDGE_APPLY_CANCELLED: ${call.callId}`))
-    return true
-  }
-
-  /** 本机关闭：在途调用全部按取消拒绝；此后 applyWithForkGuard 直接拒绝。 */
-  const close = () => {
-    closed = true
-    for (const callId of [...pending.keys()]) cancel(callId)
-  }
-
-  const applyWithForkGuard = (input, exec = {}) => new Promise((resolve, reject) => {
-    if (closed) {
-      reject(new Error('WORD_BRIDGE_CLOSED: 本机 Word 桥已关闭，不再执行 apply'))
-      return
-    }
-    const callId = String(exec.callId || `word-bridge-${++sequence}`)
+function runGuardedApply(state, input, exec = {}) {
+  return new Promise((resolve, reject) => {
+    if (state.closed) { reject(new Error('WORD_BRIDGE_CLOSED: 本机 Word 桥已关闭，不再执行 apply')); return }
+    const callId = String(exec.callId || `word-bridge-${++state.sequence}`)
     const signal = exec.signal || null
-    if (signal?.aborted) {
-      reject(new Error(`WORD_BRIDGE_APPLY_CANCELLED: ${callId}`))
-      return
-    }
-    const call = { callId, signal, status: 'running', timer: null, onAbort: null, reject: null }
-    call.reject = reject
-    pending.set(callId, call)
-    call.onAbort = () => cancel(callId)
+    if (signal?.aborted) { reject(new Error(`WORD_BRIDGE_APPLY_CANCELLED: ${callId}`)); return }
+    const call = { callId, signal, status: 'running', timer: null, onAbort: null, reject }
+    state.pending.set(callId, call)
+    call.onAbort = () => cancelCall(state.pending, callId)
     signal?.addEventListener('abort', call.onAbort, { once: true })
     call.timer = setTimeout(() => {
       if (call.status !== 'running') return
       call.status = 'timedout'
-      stopTracking(call, call.onAbort)
-      reject(new Error(`WORD_BRIDGE_APPLY_TIMEOUT: ${callId}（超过 ${timeoutMs}ms）`))
-    }, timeoutMs)
-
+      stopTracking(state.pending, call)
+      reject(new Error(`WORD_BRIDGE_APPLY_TIMEOUT: ${callId}（超过 ${state.timeoutMs}ms）`))
+    }, state.timeoutMs)
     Promise.resolve()
-      .then(() => apply(input, { ...exec, callId }))
+      .then(() => state.apply(input, { ...exec, callId }))
       .then(result => {
         // 迟到结果守门：取消/超时/关闭后的完成一律丢弃——不落盘、不记 usage、不重放。
-        if (call.status !== 'running' || closed) return null
-        stopTracking(call, call.onAbort)
-        persist?.(callId, result, input)   // 磁盘 Store 落正文的唯一入口（本机关闭后不触发）
-        usage?.(callId, result)            // usage 真实记账：只记真实完成的 apply
+        if (call.status !== 'running' || state.closed) return null
+        stopTracking(state.pending, call)
+        state.persist?.(callId, result, input)   // 磁盘 Store 落正文的唯一入口（本机关闭后不触发）
+        state.usage?.(callId, result)            // usage 真实记账：只记真实完成的 apply
         resolve(result)
         return result
       }, error => {
-        if (call.status !== 'running' || closed) return null
-        stopTracking(call, call.onAbort)
+        if (call.status !== 'running' || state.closed) return null
+        stopTracking(state.pending, call)
         reject(error)
         return null
       })
   })
+}
 
-  return { applyWithForkGuard, cancel, close, isClosed: () => closed, pendingCallIds: () => [...pending.keys()] }
+export function createWordBridge({ apply, persist, usage, timeoutMs = WORD_BRIDGE_DEFAULT_TIMEOUT_MS } = {}) {
+  if (typeof apply !== 'function') throw new Error('WORD_BRIDGE_CONFIG_INVALID: 缺少底层 apply')
+  const state = { apply, persist, usage, timeoutMs, pending: new Map(), closed: false, sequence: 0 }
+  /** 取消一条在途调用（外部取消入口；迟到结果随后被丢弃）。 */
+  const cancel = callId => cancelCall(state.pending, callId)
+  /** 本机关闭：在途调用全部按取消拒绝；此后 applyWithForkGuard 直接拒绝。 */
+  const close = () => {
+    state.closed = true
+    for (const callId of [...state.pending.keys()]) cancel(callId)
+  }
+  const applyWithForkGuard = (input, exec = {}) => runGuardedApply(state, input, exec)
+  return { applyWithForkGuard, cancel, close, isClosed: () => state.closed, pendingCallIds: () => [...state.pending.keys()] }
 }

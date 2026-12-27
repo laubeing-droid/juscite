@@ -136,6 +136,41 @@ function normalizeBudgets(raw) {
   return { max_selected_characters: sel, max_context_characters: ctx, max_provider_characters: prov, max_notes: notes }
 }
 
+function normalizeSelection(selection, docId, revision, budgets) {
+  if (selection === null || selection === undefined) {
+    return { selectedText: null, selectionRange: null, selectionAnchor: null }
+  }
+  if (typeof selection !== 'object' || Array.isArray(selection)) fail('editor_context_selection_invalid', '选区必须是对象')
+  if (selection.documentId !== undefined && selection.documentId !== docId) {
+    fail('editor_context_cross_document', '选区绑定的文书与封套当前文书不一致')
+  }
+  const boundRevision = selection.revision ?? selection.baseRevision
+  if (boundRevision !== undefined && Number(boundRevision) !== revision) {
+    fail('editor_context_stale_selection', '选区绑定的 revision 不是当前文书版本')
+  }
+  const text = selection.text
+  if (typeof text !== 'string') fail('editor_context_selection_invalid', '选区缺少 text')
+  const { start, end } = selection
+  if (text.trim() === '' || start === end || !text.length) fail('editor_context_empty_selection', '空选区不能进入封套')
+  if (hasLoneSurrogate(text)) fail('editor_context_invalid_unicode', '选区含残缺代理对（非法 Unicode）')
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < 0 || end <= start || start > 10000000 || end > 10000000) {
+    fail('editor_context_selection_range_invalid', '选区区间无效')
+  }
+  const points = unicodeLength(text)
+  if (points > budgets.max_selected_characters) {
+    fail('editor_context_selection_over_budget', `选区 ${points} 字符超过预算 ${budgets.max_selected_characters}`)
+  }
+  if (end - start !== points) fail('editor_context_selection_range_mismatch', '选区区间长度必须等于选区 Unicode 码点数')
+  let selectionAnchor = null
+  if (selection.anchorId !== undefined && selection.anchorId !== null) {
+    if (typeof selection.anchorId !== 'string' || !selection.anchorId.trim() || selection.anchorId.length > 200) {
+      fail('editor_context_selection_invalid', '选区 anchorId 无效')
+    }
+    selectionAnchor = { anchor_id: selection.anchorId.trim(), revision }
+  }
+  return { selectedText: text, selectionRange: { start, end }, selectionAnchor }
+}
+
 /** 构建工作台变体封套（纯内存对象；不写库、不进诊断、不附带正文）。 */
 export function buildEnvelope({
   documentId, revision, intent, selection = null, budgets, selectionDocumentId,
@@ -149,50 +184,7 @@ export function buildEnvelope({
   if (selectionDocumentId !== undefined && selectionDocumentId !== docId) {
     fail('editor_context_cross_document', '选区不属于当前文书（拒绝跨文书封套）')
   }
-
-  let selectedText = null
-  let selectionRange = null
-  let selectionAnchor = null
-  if (selection !== null && selection !== undefined) {
-    if (typeof selection !== 'object' || Array.isArray(selection)) fail('editor_context_selection_invalid', '选区必须是对象')
-    if (selection.documentId !== undefined && selection.documentId !== docId) {
-      fail('editor_context_cross_document', '选区绑定的文书与封套当前文书不一致')
-    }
-    const boundRevision = selection.revision ?? selection.baseRevision
-    if (boundRevision !== undefined && Number(boundRevision) !== revision) {
-      fail('editor_context_stale_selection', '选区绑定的 revision 不是当前文书版本')
-    }
-    const text = selection.text
-    if (typeof text !== 'string') fail('editor_context_selection_invalid', '选区缺少 text')
-    const start = selection.start, end = selection.end
-    if (text.trim() === '' || start === end || !text.length) {
-      fail('editor_context_empty_selection', '空选区不能进入封套')
-    }
-    if (hasLoneSurrogate(text)) {
-      fail('editor_context_invalid_unicode', '选区含残缺代理对（非法 Unicode）')
-    }
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < 0 || end <= start
-      || start > 10000000 || end > 10000000) {
-      fail('editor_context_selection_range_invalid', '选区区间无效')
-    }
-    const points = unicodeLength(text)
-    if (points > normalizedBudgets.max_selected_characters) {
-      fail('editor_context_selection_over_budget', `选区 ${points} 字符超过预算 ${normalizedBudgets.max_selected_characters}`)
-    }
-    if (end - start !== points) {
-      fail('editor_context_selection_range_mismatch', '选区区间长度必须等于选区 Unicode 码点数')
-    }
-    const anchorId = selection.anchorId
-    if (anchorId !== undefined && anchorId !== null) {
-      if (typeof anchorId !== 'string' || !anchorId.trim() || anchorId.length > 200) {
-        fail('editor_context_selection_invalid', '选区 anchorId 无效')
-      }
-      selectionAnchor = { anchor_id: anchorId.trim(), revision }
-    }
-    selectedText = text
-    selectionRange = { start, end }
-  }
-
+  const { selectedText, selectionRange, selectionAnchor } = normalizeSelection(selection, docId, revision, normalizedBudgets)
   const envelope = {
     schema_version: EDITOR_CONTEXT_SCHEMA_VERSION,
     frontend: EDITOR_CONTEXT_FRONTEND,

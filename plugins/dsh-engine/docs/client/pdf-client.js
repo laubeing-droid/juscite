@@ -7,17 +7,17 @@
  * DOCX 仍由 OnlyOffice 主编辑；本查看器遇到 DOCX 明确显示只读提示「完整编辑请用文书页」。
  */
 import React from 'react'
+import { DOCS_API_PREFIX, DOCX_READONLY_HINT, PDF_MIME } from '../shared/constants.js'
 
 const h = React.createElement
-export const DOCX_READONLY_HINT = '完整编辑请用文书页'
+export { DOCX_READONLY_HINT }
 export const VENDOR_BASE = './vendor/office-pdf'
-const API_PREFIX = '/v1/dsh/plugin-api/api/juscite-docs/'
+const API_PREFIX = `/v1/dsh/plugin-api${DOCS_API_PREFIX}/`
 
 function defaultRequest(path, method = 'GET', body) {
   const fn = (typeof window !== 'undefined' && (window.jusciteRuntimeRequest || window.dsGui?.runtimeRequest))
   if (!fn) return Promise.reject(new Error('runtimeRequest 不可用'))
-  return fn(API_PREFIX + path, method, body === undefined ? undefined : JSON.stringify(body))
-    .then((res) => JSON.parse(res.body))
+  return fn(API_PREFIX + path, method, body === undefined ? undefined : JSON.stringify(body)).then((res) => JSON.parse(res.body))
 }
 
 export function isDocxTarget({ fileName = '', mimeType = '' } = {}) {
@@ -26,38 +26,8 @@ export function isDocxTarget({ fileName = '', mimeType = '' } = {}) {
   return name.endsWith('.docx') || name.endsWith('.doc') || mime.includes('wordprocessingml') || mime === 'application/msword'
 }
 
-export function mountPdf({
-  element = null,
-  bytes = null,
-  mode = 'annotate',
-  fileName = 'document.pdf',
-  mimeType = 'application/pdf',
-  encrypted = false,
-  skipped = [],
-  onSave,
-  onExport,
-  createWorker,
-} = {}) {
-  if (isDocxTarget({ fileName, mimeType })) {
-    return {
-      ok: false,
-      mode: 'readonly',
-      readonly: true,
-      code: 'viewer_readonly_docx',
-      hint: DOCX_READONLY_HINT,
-      editorBase: VENDOR_BASE,
-    }
-  }
-  if (encrypted) {
-    return {
-      ok: false,
-      mode: 'readonly',
-      code: 'pdf_encrypted',
-      error: '加密 PDF 不可保存，已阻止假成功写入',
-      editorBase: VENDOR_BASE,
-    }
-  }
-  const assets = {
+function buildPdfAssets() {
+  return {
     base: VENDOR_BASE,
     editorCss: `${VENDOR_BASE}/editor/editor.css`,
     overridesCss: `${VENDOR_BASE}/pdf-overrides.css`,
@@ -66,41 +36,35 @@ export function mountPdf({
     hbSubsetWasm: `${VENDOR_BASE}/editor/runtime/hb-subset.wasm`,
     cjkFont: `${VENDOR_BASE}/editor/runtime/NotoSansCJKsc-Regular-subset.otf`,
   }
+}
+
+export function mountPdf({ element = null, bytes = null, mode = 'annotate', fileName = 'document.pdf', mimeType = PDF_MIME, encrypted = false, skipped = [], onSave, onExport, createWorker } = {}) {
+  if (isDocxTarget({ fileName, mimeType })) {
+    return { ok: false, mode: 'readonly', readonly: true, code: 'viewer_readonly_docx', hint: DOCX_READONLY_HINT, editorBase: VENDOR_BASE }
+  }
+  if (encrypted) {
+    return { ok: false, mode: 'readonly', code: 'pdf_encrypted', error: '加密 PDF 不可保存，已阻止假成功写入', editorBase: VENDOR_BASE }
+  }
+  const assets = buildPdfAssets()
   const worker = typeof createWorker === 'function' ? createWorker(assets.worker) : null
-  const handle = {
-    ok: true,
-    mode,
-    fileName,
+  return {
+    ok: true, mode, fileName, assets, worker,
     byteLength: bytes ? (bytes.byteLength ?? bytes.length ?? 0) : 0,
-    assets,
-    worker,
     skipped: Array.isArray(skipped) ? skipped : [],
     elementAttached: Boolean(element),
     save: async (payload = {}) => {
       if (encrypted) return { ok: false, code: 'pdf_encrypted', error: '加密 PDF 禁止保存' }
-      if (typeof onSave === 'function') return onSave({ ...payload, fileName, mimeType: 'application/pdf' })
+      if (typeof onSave === 'function') return onSave({ ...payload, fileName, mimeType: PDF_MIME })
       return defaultRequest('signing/annotations/save', 'POST', { ...payload, fileName })
     },
-    exportCopy: async (payload = {}) => {
-      if (typeof onExport === 'function') return onExport({ ...payload, copyOnly: true, overwriteOriginal: false })
-      return { ok: true, copyOnly: true, overwriteOriginal: false, fileName }
-    },
-    dispose: () => {
-      try { worker?.terminate?.() } catch { /* idempotent */ }
-    },
+    exportCopy: async (payload = {}) => (typeof onExport === 'function' ? onExport({ ...payload, copyOnly: true, overwriteOriginal: false }) : { ok: true, copyOnly: true, overwriteOriginal: false, fileName }),
+    dispose: () => { try { worker?.terminate?.() } catch { /* idempotent */ } },
   }
-  return handle
 }
 
 export function verifyPanel(props = {}) {
   const { result = null, onVerify, busy = false } = props
-  const hashLabel = !result
-    ? '未核验'
-    : result.hashComparison === 'match'
-      ? '库内哈希一致'
-      : result.hashComparison === 'mismatch'
-        ? '库内哈希不一致'
-        : '未比对（不得视为全绿通过）'
+  const hashLabel = !result ? '未核验' : result.hashComparison === 'match' ? '库内哈希一致' : result.hashComparison === 'mismatch' ? '库内哈希不一致' : '未比对（不得视为全绿通过）'
   const showGreen = Boolean(result && result.allGreen === true && result.hashComparison === 'match')
   return h('section', { className: 'jd-w12-verify-panel', 'data-p03-w12-verify': '1', 'data-all-green': showGreen ? '1' : '0' },
     h('h3', null, 'PDF 签署核验（PKCS#7 / CMS）'),
@@ -145,16 +109,7 @@ export function PdfViewerPage(props = {}) {
 export function registerPdfPage(ctx) {
   if (!ctx?.slots?.register) return
   ctx.slots.register(
-    {
-      name: 'sidebar.pages',
-      key: 'docs-pdf',
-      id: 'docs-pdf',
-      scope: 'application',
-      keepAlive: true,
-      category: 'documents',
-      label: 'PDF 批注与签署',
-      order: 26,
-    },
+    { name: 'sidebar.pages', key: 'docs-pdf', id: 'docs-pdf', scope: 'application', keepAlive: true, category: 'documents', label: 'PDF 批注与签署', order: 26 },
     (props) => h(PdfViewerPage, props),
   )
 }

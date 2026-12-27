@@ -20,6 +20,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { docsError, parseJson, str } from './shared/utils.js'
 
 /** 编号投影（修原双重前缀）：serialNumber 已带 prefix 时原样保留，否则补一次。 */
 export function evidenceSerial(serialNumber, numberingPrefix = '') {
@@ -159,12 +160,8 @@ export function planBundleExport(snapshot = {}, { requireComplete = true } = {})
   }
 }
 
-function exportError(message) {
-  const error = new Error(message)
-  error.docsStatus = 400
-  error.code = 'evidence_export_invalid'
-  return error
-}
+const exportError = (message, status = 400) => docsError(message, status, 'evidence_export_invalid')
+const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name))
 
 function assembleDocument(snapshot, body) {
   const head = [`# ${snapshot.title ?? '证据材料'}`, '']
@@ -188,9 +185,51 @@ export function buildEvidenceExports(snapshot = {}, { kind } = {}) {
   }
   if (kind === 'bundle') return planBundleExport(snapshot)
   const markdown = kind === 'catalog' ? buildCatalogMarkdown(snapshot)
-    : kind === 'cross-exam' ? buildCrossExamMarkdown(snapshot)
-      : buildSignatureMarkdown(snapshot)
+    : kind === 'cross-exam' ? buildCrossExamMarkdown(snapshot) : buildSignatureMarkdown(snapshot)
   return { markdown, revision: snapshot.revision ?? null, kind }
+}
+
+function listArchiveDerivatives(openReadonly, ownerType = '', ownerId = '') {
+  const db = openReadonly()
+  if (!db) return { derivatives: [], staging: null, available: false }
+  try {
+    const derivatives = hasTable(db, 'archive_derivatives')
+      ? (ownerId
+          ? db.prepare('SELECT id, source_evidence_id, source_revision, kind, page_map_json, file_name, sha256, created_at FROM archive_derivatives WHERE owner_type=? AND owner_id=? ORDER BY created_at DESC').all(ownerType || 'contract', ownerId)
+          : db.prepare('SELECT id, source_evidence_id, source_revision, kind, page_map_json, file_name, sha256, created_at FROM archive_derivatives ORDER BY created_at DESC LIMIT 200').all()
+        ).map((r) => ({ id: r.id, sourceEvidenceId: r.source_evidence_id, sourceRevision: r.source_revision, kind: r.kind, pageMap: parseJson(r.page_map_json, []), fileName: r.file_name, sha256: r.sha256, createdAt: r.created_at }))
+      : []
+    const stagingRow = hasTable(db, 'archive_staging') && ownerId
+      ? db.prepare('SELECT id, owner_type, owner_id, state, results_json, published_at FROM archive_staging WHERE owner_type=? AND owner_id=?').get(ownerType || 'contract', ownerId)
+      : null
+    const staging = stagingRow
+      ? { id: stagingRow.id, ownerType: stagingRow.owner_type, ownerId: stagingRow.owner_id, state: stagingRow.state, results: parseJson(stagingRow.results_json, []), publishedAt: stagingRow.published_at }
+      : null
+    return { derivatives, staging, available: true }
+  } finally {
+    db.close()
+  }
+}
+
+async function downloadArchiveDerivative(openReadonly, request) {
+  const body = await request.json().catch(() => { throw exportError('JSON 请求格式错误') })
+  const derivativeId = str(body?.derivativeId)
+  if (!derivativeId) throw exportError('缺少 derivativeId')
+  const db = openReadonly()
+  if (!db) throw exportError('归档库不可用', 503)
+  try {
+    if (!hasTable(db, 'archive_derivatives')) throw exportError('归档衍生件表不存在', 404)
+    const row = db.prepare('SELECT * FROM archive_derivatives WHERE id=?').get(derivativeId)
+    if (!row) throw exportError('未找到衍生件', 404)
+    if (!row.file_path || !existsSync(row.file_path)) throw exportError('衍生件文件已缺失', 404)
+    return {
+      derivativeId: row.id, fileName: row.file_name, sha256: row.sha256,
+      sourceEvidenceId: row.source_evidence_id, sourceRevision: row.source_revision,
+      contentBase64: readFileSync(row.file_path).toString('base64'),
+    }
+  } finally {
+    db.close()
+  }
 }
 
 /**
@@ -198,80 +237,23 @@ export function buildEvidenceExports(snapshot = {}, { kind } = {}) {
  * 仅以只读模式打开 cases 库（dbPath 由宿主装配传入），不写 cases 库，不复制原件。
  */
 export function mountEvidenceExport(ctx, options = {}) {
-  const dbPath = typeof options?.dbPath === 'string' ? options.dbPath.trim() : ''
-  const openReadonly = () => {
-    if (!dbPath || !existsSync(dbPath)) return null
-    return new DatabaseSync(dbPath, { readOnly: true })
-  }
-  const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name))
-  const parseJson = (raw, fallback) => { try { return JSON.parse(raw) } catch { return fallback } }
-
+  const dbPath = str(options?.dbPath)
+  const openReadonly = () => (dbPath && existsSync(dbPath) ? new DatabaseSync(dbPath, { readOnly: true }) : null)
   const register = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
-    path: `/api/juscite-docs/evidence-export${path}`,
-    methods,
-    requestBody: 'buffered',
+    path: `/api/juscite-docs/evidence-export${path}`, methods, requestBody: 'buffered',
     async fetch(request) {
       try {
-        const result = await handler(request)
-        return Response.json({ ok: true, ...result }, { headers: { 'cache-control': 'no-store' } })
+        return Response.json({ ok: true, ...(await handler(request)) }, { headers: { 'cache-control': 'no-store' } })
       } catch (error) {
-        const status = error?.docsStatus || error?.status || 500
-        return Response.json({ ok: false, error: error?.code || 'evidence_export_failed', message: error instanceof Error ? error.message : String(error) }, { status })
+        return Response.json({ ok: false, error: error?.code || 'evidence_export_failed', message: error instanceof Error ? error.message : String(error) }, { status: error?.docsStatus || error?.status || 500 })
       }
     },
   }), `juscite-docs: /api/juscite-docs/evidence-export${path}`)
-
-  const list = (ownerType = '', ownerId = '') => {
-    const db = openReadonly()
-    if (!db) return { derivatives: [], staging: null, available: false }
-    try {
-      const derivatives = hasTable(db, 'archive_derivatives')
-        ? (ownerId
-            ? db.prepare('SELECT id, source_evidence_id, source_revision, kind, page_map_json, file_name, sha256, created_at FROM archive_derivatives WHERE owner_type=? AND owner_id=? ORDER BY created_at DESC').all(ownerType || 'contract', ownerId)
-            : db.prepare('SELECT id, source_evidence_id, source_revision, kind, page_map_json, file_name, sha256, created_at FROM archive_derivatives ORDER BY created_at DESC LIMIT 200').all()
-          ).map((r) => ({ id: r.id, sourceEvidenceId: r.source_evidence_id, sourceRevision: r.source_revision, kind: r.kind, pageMap: parseJson(r.page_map_json, []), fileName: r.file_name, sha256: r.sha256, createdAt: r.created_at }))
-        : []
-      const stagingRow = hasTable(db, 'archive_staging') && ownerId
-        ? db.prepare('SELECT id, owner_type, owner_id, state, results_json, published_at FROM archive_staging WHERE owner_type=? AND owner_id=?').get(ownerType || 'contract', ownerId)
-        : null
-      const staging = stagingRow
-        ? { id: stagingRow.id, ownerType: stagingRow.owner_type, ownerId: stagingRow.owner_id, state: stagingRow.state, results: parseJson(stagingRow.results_json, []), publishedAt: stagingRow.published_at }
-        : null
-      return { derivatives, staging, available: true }
-    } finally {
-      db.close()
-    }
-  }
-
+  const list = (ownerType = '', ownerId = '') => listArchiveDerivatives(openReadonly, ownerType, ownerId)
   register('/list', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
     return list(q.get('ownerType') || 'contract', q.get('ownerId') || '')
   })
-
-  register('/download', ['POST'], async (request) => {
-    const body = await request.json().catch(() => { throw exportError('JSON 请求格式错误') })
-    const derivativeId = String(body?.derivativeId ?? '').trim()
-    if (!derivativeId) throw exportError('缺少 derivativeId')
-    const db = openReadonly()
-    if (!db) throw Object.assign(exportError('归档库不可用'), { docsStatus: 503 })
-    try {
-      if (!hasTable(db, 'archive_derivatives')) throw Object.assign(exportError('归档衍生件表不存在'), { docsStatus: 404 })
-      const row = db.prepare('SELECT * FROM archive_derivatives WHERE id=?').get(derivativeId)
-      if (!row) throw Object.assign(exportError('未找到衍生件'), { docsStatus: 404 })
-      if (!row.file_path || !existsSync(row.file_path)) throw Object.assign(exportError('衍生件文件已缺失'), { docsStatus: 404 })
-      const contentBase64 = readFileSync(row.file_path).toString('base64')
-      return {
-        derivativeId: row.id,
-        fileName: row.file_name,
-        sha256: row.sha256,
-        sourceEvidenceId: row.source_evidence_id,
-        sourceRevision: row.source_revision,
-        contentBase64,
-      }
-    } finally {
-      db.close()
-    }
-  })
-
+  register('/download', ['POST'], (request) => downloadArchiveDerivative(openReadonly, request))
   return { list }
 }

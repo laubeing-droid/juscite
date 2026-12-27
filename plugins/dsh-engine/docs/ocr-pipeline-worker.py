@@ -34,106 +34,92 @@ def _summary(entries):
     }
 
 
-def main():
+def _parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", required=True,
-                        choices=["scan", "batch", "pipeline", "auto", "engines"])
+    parser.add_argument("--mode", required=True, choices=["scan", "batch", "pipeline", "auto", "engines"])
     parser.add_argument("--input", default="")
     parser.add_argument("--out", required=True)
     parser.add_argument("--assets", default="")
     parser.add_argument("--profile", default="fast_local_ocr")
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def _named_fail(code, message, include_success=True):
+    out = {"ok": False, "code": code, "message": message, "exit_code": NAMED_FAILURE_EXIT}
+    if include_success:
+        out["success"] = False
+    return out
+
+
+def _run_batch(runner, source, job_dir):
+    # batch：input.json 清单（{"files":[...]}）或目录；同名文件落各自 slot 子目录
+    if source.suffix.lower() == ".json":
+        manifest = json.loads(source.read_text(encoding="utf-8"))
+        files = [Path(p) for p in manifest.get("files", []) if Path(p).exists()]
+    else:
+        files = sorted(f for f in source.iterdir() if f.is_file())
+    if not files:
+        return _named_fail("empty_input", "目录/清单中没有可处理文件")
+    entries = []
+    for index, item in enumerate(files):
+        slot = job_dir / f"{index:02d}_{item.stem}"
+        slot.mkdir(parents=True, exist_ok=True)
+        # 重试仅重跑失败件：已成功的 slot（report 存在且状态非 failed）跳过
+        prior = slot / "working" / f"{item.stem}_ocr_report.json"
+        if prior.is_file():
+            try:
+                prior_status = json.loads(prior.read_text(encoding="utf-8")).get("status")
+            except (OSError, ValueError):
+                prior_status = None
+            if prior_status in (None, "ok", "needs_review"):
+                entries.append({"file": item.name, "slot": slot.name, "success": True, "skipped": True})
+                continue
+        try:
+            entry = runner.process(str(item), matter_id=f"job{index:02d}", matter_dir=slot)
+            entries.append({
+                "file": item.name, "slot": slot.name, "success": bool(entry.get("success")),
+                "status": entry.get("status", ""), "failure": entry.get("failure", ""),
+                "outputs": entry.get("outputs", {}),
+            })
+        except Exception as error:  # 单件失败不断批，逐件具名
+            entries.append({"file": item.name, "slot": slot.name, "success": False, "failure": f"pipeline_error: {error}"})
+    summary = _summary(entries)
+    summary.setdefault("ok", summary["success"])
+    return summary
+
+
+def main():
+    args = _parse_args()
     job_dir = Path(args.out).resolve()
     tmp_dir = job_dir / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["TEMP"] = str(tmp_dir)
-    os.environ["TMP"] = str(tmp_dir)
-
+    os.environ["TEMP"] = os.environ["TMP"] = str(tmp_dir)
     # 库噪声/进度走 stderr；stdout 只留最终 JSON（写回前恢复）
     with contextlib.redirect_stdout(sys.stderr):
         assets = Path(args.assets).resolve() if args.assets else \
             Path(__file__).resolve().parents[3] / "packaging" / "assets-src"
         if not (assets / "ocr_agent.py").is_file():
-            return {
-                "ok": False,
-                "code": "engine_unavailable",
-                "message": f"随包 OCR 资产缺失: {assets}，请修复安装后重试",
-                "exit_code": NAMED_FAILURE_EXIT,
-            }
+            return _named_fail("engine_unavailable", f"随包 OCR 资产缺失: {assets}，请修复安装后重试", False)
         sys.path.insert(0, str(assets))
         from ocr_agent import auto_ocr, list_engines, scan_file
 
         if args.mode == "engines":
             return list_engines()
-
         source = Path(args.input).resolve() if args.input else None
         if source is None or not source.exists():
-            return {
-                "ok": False,
-                "success": False,
-                "code": "empty_input",
-                "message": "输入文件/目录不存在或为空",
-                "exit_code": NAMED_FAILURE_EXIT,
-            }
-
+            return _named_fail("empty_input", "输入文件/目录不存在或为空")
         if args.mode in ("scan", "auto"):
-            entry = scan_file(str(source), args.profile) if args.mode == "scan" \
-                else auto_ocr(str(source))
+            entry = scan_file(str(source), args.profile) if args.mode == "scan" else auto_ocr(str(source))
             entry.setdefault("ok", bool(entry.get("success")))
             return entry
-
         # pipeline / batch：逐件完整 DocumentPipeline，产物落各自子目录
         from document.pipeline import DocumentPipeline
         runner = DocumentPipeline()
-
         if args.mode == "pipeline":
             result = runner.process(str(source), matter_id="job", matter_dir=job_dir)
             result.setdefault("ok", bool(result.get("success")))
             return result
-
-        # batch：input.json 清单（{"files":[...]}）或目录；同名文件落各自 slot 子目录
-        if source.suffix.lower() == ".json":
-            manifest = json.loads(source.read_text(encoding="utf-8"))
-            files = [Path(p) for p in manifest.get("files", []) if Path(p).exists()]
-        else:
-            files = sorted(f for f in source.iterdir() if f.is_file())
-        if not files:
-            return {
-                "ok": False,
-                "success": False,
-                "code": "empty_input",
-                "message": "目录/清单中没有可处理文件",
-                "exit_code": NAMED_FAILURE_EXIT,
-            }
-        entries = []
-        for index, item in enumerate(files):
-            slot = job_dir / f"{index:02d}_{item.stem}"
-            slot.mkdir(parents=True, exist_ok=True)
-            # 重试仅重跑失败件：已成功的 slot（report 存在且状态非 failed）跳过
-            prior = slot / "working" / f"{item.stem}_ocr_report.json"
-            if prior.is_file():
-                try:
-                    prior_status = json.loads(prior.read_text(encoding="utf-8")).get("status")
-                except (OSError, ValueError):
-                    prior_status = None
-                if prior_status in (None, "ok", "needs_review"):
-                    entries.append({"file": item.name, "slot": slot.name,
-                                    "success": True, "skipped": True})
-                    continue
-            try:
-                entry = runner.process(str(item), matter_id=f"job{index:02d}", matter_dir=slot)
-                entries.append({"file": item.name, "slot": slot.name,
-                                "success": bool(entry.get("success")),
-                                "status": entry.get("status", ""),
-                                "failure": entry.get("failure", ""),
-                                "outputs": entry.get("outputs", {})})
-            except Exception as error:  # 单件失败不断批，逐件具名
-                entries.append({"file": item.name, "slot": slot.name,
-                                "success": False, "failure": f"pipeline_error: {error}"})
-        summary = _summary(entries)
-        summary.setdefault("ok", summary["success"])
-        return summary
+        return _run_batch(runner, source, job_dir)
 
 
 try:
