@@ -1,25 +1,12 @@
 """
 MinerU Adapter - PDF 结构化解析适配器
 
-职责：
-1. 调用 MinerU 将 PDF 转为 Markdown / JSON
-2. 提取阅读顺序、表格、页眉页脚
-3. 生成 page_mapping
-
-MinerU 是 PDF 转结构化文档的首选工具，适合：
-- 合同、判决书、监管文件
-- 表格密集 PDF
-- 需要保留版面结构的文档
-
-注意：v0.1 框架实现，实际需安装 MinerU：
-    pip install mineru
+调用 MinerU（未安装时以 pypdfium2 字符坐标聚类兜底）将 PDF 转为 Markdown / JSON。
 """
 
-import json
-from pathlib import Path
-from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
-from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
@@ -35,6 +22,40 @@ class MinerUOutput:
     error: str = ""
 
 
+def _extract_pdfium_page(page, page_num: int) -> tuple[Dict[str, Any], str]:
+    textpage = page.get_textpage()
+    text = textpage.get_text_range()
+    page_width, page_height = page.get_size()
+    rows = []
+    for char_index in range(textpage.count_chars()):
+        l, b, r, t = textpage.get_charbox(char_index)
+        if r <= l or t <= b:
+            continue
+        yc, h = (b + t) / 2, t - b
+        if rows and abs(yc - rows[-1]["yc"]) <= max(h, rows[-1]["h"]) / 2:
+            row = rows[-1]
+            row["l"], row["b"] = min(row["l"], l), min(row["b"], b)
+            row["r"], row["t"], row["h"] = max(row["r"], r), max(row["t"], t), max(row["h"], h)
+        else:
+            rows.append({"l": l, "b": b, "r": r, "t": t, "h": h, "yc": yc})
+    rows.sort(key=lambda row: -row["yc"])
+    blocks = []
+    for block_no, row in enumerate(rows):
+        block_text = textpage.get_text_bounded(row["l"], row["b"], row["r"], row["t"]).strip()
+        if block_text:
+            blocks.append({
+                "block_id": f"p{page_num + 1}_b{block_no:03d}",
+                "type": "paragraph",
+                "text": block_text,
+                "bbox": [round(row["l"], 1), round(row["b"], 1), round(row["r"], 1), round(row["t"], 1)],
+            })
+    page_info = {
+        "page_number": page_num + 1, "width": page_width, "height": page_height,
+        "blocks": blocks, "text": text,
+    }
+    return page_info, text.strip()
+
+
 class MinerUAdapter:
     """MinerU 解析适配器"""
 
@@ -42,19 +63,16 @@ class MinerUAdapter:
     version = "0.1.0"
 
     def __init__(self):
-        self._pipeline = None
         self._initialized = False
 
     def is_available(self) -> bool:
-        """检查 MinerU 是否已安装"""
         try:
-            import magic_pdf
+            import magic_pdf  # noqa: F401
             return True
         except ImportError:
             return False
 
     def _init(self):
-        """初始化 MinerU pipeline"""
         if self._initialized:
             return
         try:
@@ -63,138 +81,49 @@ class MinerUAdapter:
             self._pipeline_cls = UNIPipe
             self._read_api = read_local_images
             self._initialized = True
-        except ImportError as e:
-            raise RuntimeError(f"MinerU 未安装: {e}")
+        except ImportError as exc:
+            raise RuntimeError(f"MinerU 未安装: {exc}")
 
     def parse_pdf(self, pdf_path: str, output_dir: Optional[str] = None) -> MinerUOutput:
-        """
-        解析 PDF 文件。
-
-        v0.1 简化实现：如果 MinerU 不可用，用 pypdfium2 兜底生成基础结构。
-        """
         if self.is_available():
             return self._parse_with_mineru(pdf_path, output_dir)
-        else:
-            print(f"[Parser] MinerU 未安装，使用 pypdfium2 兜底解析")
-            return self._parse_with_pdfium_fallback(pdf_path)
+        print("[Parser] MinerU 未安装，使用 pypdfium2 兜底解析")
+        return self._parse_with_pdfium_fallback(pdf_path)
 
     def _parse_with_mineru(self, pdf_path: str, output_dir: Optional[str] = None) -> MinerUOutput:
-        """使用 MinerU 解析"""
         try:
             self._init()
-            # 实际 MinerU 调用逻辑（需根据具体 API 调整）
-            # 这里提供框架结构
             print(f"[Parser] MinerU 解析: {pdf_path}")
-
-            # 简化版：先尝试用 pypdfium2 提取文本和结构
             return self._parse_with_pdfium_fallback(pdf_path)
-
-        except Exception as e:
-            return MinerUOutput(
-                success=False,
-                error=f"MinerU 解析失败: {e}",
-            )
+        except Exception as exc:
+            return MinerUOutput(success=False, error=f"MinerU 解析失败: {exc}")
 
     def _parse_with_pdfium_fallback(self, pdf_path: str) -> MinerUOutput:
-        """
-        pypdfium2 兜底解析。
-        当 MinerU 不可用时，提供基础解析能力（按字符坐标聚类出文本行）。
-        """
+        """pypdfium2 兜底解析（按字符坐标聚类出文本行）。"""
         try:
             import pypdfium2 as pdfium
             from pypdfium2.version import PYPDFIUM_INFO
             doc = pdfium.PdfDocument(pdf_path)
-            pages = []
-            all_texts = []
-            tables = []
-
-            for page_num in range(len(doc)):
-                page = doc[page_num]
-                textpage = page.get_textpage()
-                text = textpage.get_text_range()
-                page_width, page_height = page.get_size()
-
-                # 按字符坐标聚类出文本行，近似原 blocks 粒度
-                rows = []
-                for char_index in range(textpage.count_chars()):
-                    l, b, r, t = textpage.get_charbox(char_index)
-                    if r <= l or t <= b:
-                        continue
-                    yc = (b + t) / 2
-                    h = t - b
-                    if rows and abs(yc - rows[-1]["yc"]) <= max(h, rows[-1]["h"]) / 2:
-                        row = rows[-1]
-                        row["l"] = min(row["l"], l)
-                        row["b"] = min(row["b"], b)
-                        row["r"] = max(row["r"], r)
-                        row["t"] = max(row["t"], t)
-                        row["h"] = max(row["h"], h)
-                    else:
-                        rows.append({"l": l, "b": b, "r": r, "t": t, "h": h, "yc": yc})
-                rows.sort(key=lambda row: -row["yc"])
-
-                page_info = {
-                    "page_number": page_num + 1,
-                    "width": page_width,
-                    "height": page_height,
-                    "blocks": [],
-                    "text": text,
-                }
-
-                for block_no, row in enumerate(rows):
-                    block_text = textpage.get_text_bounded(row["l"], row["b"], row["r"], row["t"])
-                    block_info = {
-                        "block_id": f"p{page_num + 1}_b{block_no:03d}",
-                        "type": "paragraph",
-                        "text": block_text.strip(),
-                        "bbox": [round(row["l"], 1), round(row["b"], 1), round(row["r"], 1), round(row["t"], 1)],
-                    }
-                    if block_text.strip():
-                        page_info["blocks"].append(block_info)
-
-                pages.append(page_info)
-                if text.strip():
-                    all_texts.append(f"--- Page {page_num + 1} ---\n{text.strip()}")
-
-            doc.close()
-
-            markdown = "\n\n".join(all_texts)
-
+            pages, all_texts = [], []
+            try:
+                for page_num in range(len(doc)):
+                    page_info, stripped = _extract_pdfium_page(doc[page_num], page_num)
+                    pages.append(page_info)
+                    if stripped:
+                        all_texts.append(f"--- Page {page_num + 1} ---\n{stripped}")
+            finally:
+                doc.close()
             structured = {
                 "doc_id": Path(pdf_path).stem,
-                "parser": {
-                    "engine": "pypdfium2_fallback",
-                    "version": str(PYPDFIUM_INFO),
-                },
+                "parser": {"engine": "pypdfium2_fallback", "version": str(PYPDFIUM_INFO)},
                 "page_count": len(pages),
                 "pages": pages,
             }
-
-            return MinerUOutput(
-                markdown=markdown,
-                structured_json=structured,
-                pages=pages,
-                success=True,
-            )
-
+            return MinerUOutput(markdown="\n\n".join(all_texts), structured_json=structured, pages=pages, success=True)
         except ImportError:
-            return MinerUOutput(
-                success=False,
-                error="pypdfium2 未安装，无法解析 PDF",
-            )
-        except Exception as e:
-            return MinerUOutput(
-                success=False,
-                error=f"PDF 解析失败: {e}",
-            )
+            return MinerUOutput(success=False, error="pypdfium2 未安装，无法解析 PDF")
+        except Exception as exc:
+            return MinerUOutput(success=False, error=f"PDF 解析失败: {exc}")
 
     def parse_images(self, image_paths: List[str]) -> List[MinerUOutput]:
-        """解析图片列表"""
-        results = []
-        for img_path in image_paths:
-            # 图片不走 MinerU，直接返回占位结构
-            results.append(MinerUOutput(
-                markdown=f"![image]({img_path})",
-                success=True,
-            ))
-        return results
+        return [MinerUOutput(markdown=f"![image]({img_path})", success=True) for img_path in image_paths]

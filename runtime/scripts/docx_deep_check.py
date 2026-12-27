@@ -1,29 +1,12 @@
 # -*- coding: utf-8 -*-
 """批5-02（issue #9）W7 文书交付深检七项 —— docx 深检 CLI（主仓自持脚本）。
 
-口径移植自 legal-harness src/legal_harness/word_template.py final_document_check
-（:320-381，SPLIT-LOCAL-3 §13）：检查的就是将要交付的那份实际文件——正文、
-表格、页眉脚、文本框、批注、修订、隐藏残留逐项真扫；占位符残留与禁值逐
-part 扫。只抄口径零 import（不引入 harness、不引入 python-docx；OOXML 结构
-用标准库 zipfile+ElementTree 直读，段落/表格计数取 word/document.xml 的
-<w:p>/<w:tbl> 元素计数）。
+检查将要交付的实际文件——正文、表格、页眉脚、文本框、批注、修订、隐藏残留逐项真扫；
+占位符残留与禁值逐 part 扫。纯标准库 zipfile + ElementTree 实现。
 
-协议（python-subprocess 通道，stdin JSON 进 / stdout JSON 出 / exit 0）：
+协议（stdin JSON 进 / stdout JSON 出 / exit 0）：
   入参 {"path": str, "forbidden_values": [str], "allow_comments": bool,
         "allow_revisions": bool}
-  PASS {"status": "PASS", "path": ..., "output_sha256": ...,
-        "scanned_parts": n, "paragraph_count": n, "table_count": n,
-        "hidden_text": false, "work_placeholders": false,
-        "forbidden_values_checked": n,
-        "checks": {"dtd": "pass", "ooxml": "pass", "placeholders": "pass",
-                   "forbidden_values": "pass", "comments": "pass",
-                   "hidden_text": "pass", "revisions": "pass"}}
-  FAIL {"status": "FAIL", "error": "delivery_check/<code>:<detail>",
-        "findings": [...]}   （ findings 具名到 part，篡改/残留保留现场）
-
-边界声明（harness 同款如实写明）：本检查只对「传入的那份文件」负责——调用
-方必须把真正交付的字节送进来（交付链在 rename 前后各检一次，见 documents-
-shelf delivery-check 端点），检查 A 交付 B 的用法在本 CLI 之外，不设防。
 """
 import hashlib
 import json
@@ -35,24 +18,12 @@ import unicodedata
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
-# 占位符残留口径（harness word_template.py UNRESOLVED 同款）：
-# {{...}} 或 【...】（NFC 归一后匹配）。
 UNRESOLVED = re.compile(r"\{\{[^{}]+\}\}|【[^】]+】")
-# DTD/ENTITY：合法 OOXML part 永不带（防 billion-laughs/外部实体）。
 DTD_MARKERS = re.compile(rb"(?i)<!DOCTYPE|<!ENTITY")
-# 隐藏文本与修订标记（word/* XML 体内直查）。
 VANISH_RE = re.compile(r"<w:vanish\b")
 REVISION_RE = re.compile(r"<w:(?:ins|del|moveFrom|moveTo)\b")
-# 批注三件 part（存在即算批注面在场）。
 COMMENT_PARTS = {"word/comments.xml", "word/commentsExtended.xml", "word/commentsIds.xml"}
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-
-
-class CheckError(Exception):
-    def __init__(self, code, detail):
-        super().__init__(f"{code}:{detail}")
-        self.code = code
-        self.detail = detail
 
 
 def emit(payload):
@@ -74,7 +45,7 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def main():
+def _parse_request():
     try:
         request = json.load(sys.stdin)
     except (ValueError, OSError) as exc:
@@ -89,14 +60,14 @@ def main():
         not isinstance(v, str) or not v.strip() for v in forbidden
     ):
         fail("forbidden_values_invalid", "forbidden_values must be unique non-empty strings", [])
-    forbidden_norm = [unicodedata.normalize("NFC", v) for v in forbidden]
     resolved = os.path.realpath(path)
     if not os.path.isfile(resolved) or os.path.islink(path):
         fail("file_invalid", resolved, [])
+    return resolved, [unicodedata.normalize("NFC", v) for v in forbidden], allow_comments, allow_revisions
 
-    findings = []
-    scanned_parts = 0
-    document_xml = None
+
+def _scan_archive(resolved, forbidden_norm, allow_comments, allow_revisions):
+    findings, scanned_parts = [], 0
     try:
         archive = zipfile.ZipFile(resolved, "r")
     except (zipfile.BadZipFile, OSError) as exc:
@@ -122,8 +93,7 @@ def main():
                 fail("work_placeholder_residue", name, findings)
             if any(v and v in text for v in forbidden_norm):
                 fail("forbidden_value_residue", name, findings)
-        comments_present = bool(names & COMMENT_PARTS)
-        if comments_present and not allow_comments:
+        if (names & COMMENT_PARTS) and not allow_comments:
             findings.append("comments_present")
         for name in sorted(names):
             if not name.endswith(".xml") or not posixpath.normpath(name).startswith("word/"):
@@ -135,22 +105,24 @@ def main():
                 findings.append(f"tracked_revision:{name}")
     if findings:
         fail("residue_found", ";".join(sorted(set(findings))), findings)
+    return document_xml, scanned_parts
 
-    # 正文可读性 + 段落/表格计数（word/document.xml 的 w:p/w:tbl 元素计数；
-    # python-docx 不在依赖树——结构计数同语义零新依赖）。
+
+def _count_elements(document_xml):
     try:
         root = ElementTree.fromstring(document_xml)
-        paragraph_count = 0
-        table_count = 0
-        for node in root.iter():
-            tag = node.tag
-            if tag == f"{W_NS}p":
-                paragraph_count += 1
-            elif tag == f"{W_NS}tbl":
-                table_count += 1
+        p_tag, tbl_tag = f"{W_NS}p", f"{W_NS}tbl"
+        paragraph_count = sum(1 for node in root.iter() if node.tag == p_tag)
+        table_count = sum(1 for node in root.iter() if node.tag == tbl_tag)
+        return paragraph_count, table_count
     except (ElementTree.ParseError, UnicodeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         fail("document_unreadable", f"word/document.xml: {exc}", [])
 
+
+def main():
+    resolved, forbidden_norm, allow_comments, allow_revisions = _parse_request()
+    document_xml, scanned_parts = _scan_archive(resolved, forbidden_norm, allow_comments, allow_revisions)
+    paragraph_count, table_count = _count_elements(document_xml)
     emit({
         "status": "PASS",
         "path": resolved,
@@ -162,13 +134,9 @@ def main():
         "work_placeholders": False,
         "forbidden_values_checked": len(forbidden_norm),
         "checks": {
-            "dtd": "pass",
-            "ooxml": "pass",
-            "placeholders": "pass",
-            "forbidden_values": "pass",
-            "comments": "pass",
-            "hidden_text": "pass",
-            "revisions": "pass",
+            "dtd": "pass", "ooxml": "pass", "placeholders": "pass",
+            "forbidden_values": "pass", "comments": "pass",
+            "hidden_text": "pass", "revisions": "pass",
         },
     })
     sys.exit(0)

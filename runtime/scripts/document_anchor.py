@@ -232,13 +232,32 @@ def locate(state_root: Path, document_id: str, anchor_id: str,
     }
 
 
+def _enqueue_manual_entry(state_root: Path, document_id: str, record: dict,
+                          anchor_id: str, reason: str, replacement: str,
+                          text_sha256: str) -> dict:
+    entry_id = _manual_entry_id(anchor_id, reason, replacement, text_sha256)
+    entry = {
+        "schema": SCHEMA, "manual_entry_id": entry_id, "anchor_id": anchor_id,
+        "document_id": document_id, "matter_id": record.get("matter_id"),
+        "reason": reason, "quote": record["quote"], "replacement": replacement,
+        "text_sha256": text_sha256, "status": "pending", "created_utc": _now_utc(),
+    }
+    with _LOCK:
+        queue = _load_manual_queue(state_root, document_id)
+        existing = next((e for e in queue if e.get("manual_entry_id") == entry_id), None)
+        if existing is not None:
+            return existing
+        queue.append(entry)
+        doc_dir = _document_dir(state_root, document_id)
+        doc_dir.mkdir(parents=True, exist_ok=True)
+        _atomic_write_json(doc_dir / "manual-queue.json",
+                           {"schema": SCHEMA, "document_id": document_id, "entries": queue})
+    return entry
+
+
 def gate_edit(state_root: Path, document_id: str, anchor_id: str, text: str,
               replacement) -> dict:
-    """F51 引用前逐字核验＋改动闸。无 replacement＝纯核验（引用呈现闸，
-    NOT_FOUND 禁呈现——状态字段使误呈现不可表达；不落人工入口）；有
-    replacement＝改动闸：唯一命中才 PROCEED（span＋proposed_text）；零/
-    多命中拒自动修改并落人工入口（quote＋拟改文＋具名理由，append-only
-    同内容幂等）。不就近匹配：模糊匹配代码在本面结构性缺席。"""
+    """F51 引用前逐字核验＋改动闸。无 replacement＝纯核验；有 replacement＝唯一命中才 PROCEED，零/多命中拒改并落人工入口。"""
     if not isinstance(text, str):
         raise _fail("f50_text_required")
     if replacement is not None and not isinstance(replacement, str):
@@ -247,11 +266,8 @@ def gate_edit(state_root: Path, document_id: str, anchor_id: str, text: str,
     block = _verbatim_block(record["quote"], text, with_span=True,
                             registered_span=record["registered_span"])
     out: dict = {
-        "schema": SCHEMA,
-        "anchor_id": anchor_id,
-        "document_id": document_id,
-        "text_sha256": _sha256_text(text),
-        "verbatim": block,
+        "schema": SCHEMA, "anchor_id": anchor_id, "document_id": document_id,
+        "text_sha256": _sha256_text(text), "verbatim": block,
     }
     if replacement is None:
         out["gate"] = {"mode": "verify_only", "auto_edit": None}
@@ -259,49 +275,17 @@ def gate_edit(state_root: Path, document_id: str, anchor_id: str, text: str,
     if block["status"] == "LOCATED":
         start, end = block["span"]
         out["gate"] = {
-            "mode": "edit",
-            "status": "PROCEED",
-            "auto_edit": "permitted_verbatim_located",
-            "proposed_text": text[:start] + replacement + text[end:],
-            "replacement_span": block["span"],
+            "mode": "edit", "status": "PROCEED", "auto_edit": "permitted_verbatim_located",
+            "proposed_text": text[:start] + replacement + text[end:], "replacement_span": block["span"],
         }
         return out
-    reason = ("not_found" if block["status"] == "NOT_FOUND" else "ambiguous")
-    if reason not in MANUAL_REASONS:          # 理由闭集守门（防御性）
+    reason = "not_found" if block["status"] == "NOT_FOUND" else "ambiguous"
+    if reason not in MANUAL_REASONS:
         raise _fail("f51_reason_invalid")
-    entry_id = _manual_entry_id(anchor_id, reason, replacement,
-                                out["text_sha256"])
-    entry = {
-        "schema": SCHEMA,
-        "manual_entry_id": entry_id,
-        "anchor_id": anchor_id,
-        "document_id": document_id,
-        "matter_id": record.get("matter_id"),
-        "reason": reason,
-        "quote": record["quote"],
-        "replacement": replacement,
-        "text_sha256": out["text_sha256"],
-        "status": "pending",                  # 人工处置在宿主/人侧，本面不代决
-        "created_utc": _now_utc(),
-    }
-    with _LOCK:
-        queue = _load_manual_queue(state_root, document_id)
-        existing = next((e for e in queue
-                         if e.get("manual_entry_id") == entry_id), None)
-        if existing is None:
-            queue.append(entry)
-            doc_dir = _document_dir(state_root, document_id)
-            doc_dir.mkdir(parents=True, exist_ok=True)
-            _atomic_write_json(doc_dir / "manual-queue.json",
-                               {"schema": SCHEMA,
-                                "document_id": document_id,
-                                "entries": queue})
-        else:
-            entry = existing
+    entry = _enqueue_manual_entry(state_root, document_id, record, anchor_id, reason, replacement, out["text_sha256"])
     out["gate"] = {
         "mode": "edit",
-        "status": "NOT_FOUND_REFUSED" if reason == "not_found"
-        else "AMBIGUOUS_REFUSED",
+        "status": "NOT_FOUND_REFUSED" if reason == "not_found" else "AMBIGUOUS_REFUSED",
         "auto_edit": "refused",
         "manual_entry_id": entry["manual_entry_id"],
         "manual_reason": reason,
