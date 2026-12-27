@@ -221,6 +221,8 @@ function selftest() {
     rejected('内部文档路径被拒', 'docs/archaeology/x.md', 'internal\n', /不得入库：内部工作文档/);
     rejected('本机环境文件被拒', 'tools/env.local.ps1', "$env:X = 'y'\n", /不得入库：本机环境配置/);
     rejected('字节码缓存被拒', 'a/b/__pycache__/x/y.pyc', 'x', /不得入库：(运行时|字节码)缓存/);
+    rejected('探针临时调试目录被拒（仓库根）', 'probe-dbg-fVJHTb/learn-source.docx', 'debug\n', /不得入库：探针临时调试目录/);
+    rejected('探针临时调试目录被拒（嵌套路径）', 'sub/probe-dbg-abc/tmp.txt', 'debug\n', /不得入库：探针临时调试目录/);
 
     // 内容层：本机路径
     rejected('新文件含本机路径被拒', 'notes.md', 'path = "D:\\Codex\\x"\n', /本机路径：local-path.*notes\.md/);

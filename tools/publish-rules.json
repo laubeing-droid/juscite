@@ -56,6 +56,14 @@
     {
       "glob": "**/*.pyc",
       "why": "字节码缓存"
+    },
+    {
+      "glob": "probe-dbg-*/**",
+      "why": "探针临时调试目录"
+    },
+    {
+      "glob": "**/probe-dbg-*/**",
+      "why": "探针临时调试目录"
     }
   ],
   "denyExceptions": [
