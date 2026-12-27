@@ -193,7 +193,14 @@ function httpRequest(options: {
         port: options.port,
         path: options.path,
         method: options.method,
-        headers: options.headers ?? {},
+        // #200: 写体必须显式声明 Content-Length —— 缺省时 node:http 自动转
+        // `Transfer-Encoding: chunked`，而运行时窄档 JSON 写策略
+        // （readBodyWithPolicy allowTransferEncoding:false）见 TE 即 413
+        // body_too_large，与体积无关。长度由本函数按 UTF-8 字节数计算并
+        // 最终生效（覆盖调用方同名头，保证与实际写出的字节一致）。
+        headers: options.body !== undefined
+          ? { ...options.headers, 'content-length': String(Buffer.byteLength(options.body)) }
+          : options.headers ?? {},
         signal: options.signal
       },
       (res) => {
