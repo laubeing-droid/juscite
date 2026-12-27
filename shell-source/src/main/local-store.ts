@@ -10,8 +10,8 @@
  *
  * Format: `{ version, items: T[] }`, atomic write (tmp + rename), mode 0600.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from './main-utils.js';
 
 const FORMAT_VERSION = 1;
 
@@ -81,13 +81,7 @@ export class JsonCollection<T extends StoredRecord = StoredRecord> {
   }
 
   private persist(): void {
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: FORMAT_VERSION, items: this.items }, null, 2), {
-      encoding: 'utf8',
-      mode: 0o600
-    });
-    renameSync(tmp, this.path);
+    writeFileAtomic(this.path, JSON.stringify({ version: FORMAT_VERSION, items: this.items }, null, 2), { mode: 0o600 });
   }
 }
 

@@ -1,7 +1,7 @@
 /** Native owner of the existing DSH manifest; bundled defaults remain immutable. */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { writeFileAtomic } from './main-utils.js';
 
 export interface PluginManifest {
   version: 1;
@@ -68,8 +68,6 @@ export class PluginManifestOwner {
     const next = checked(value); this.ensure(); this.write(next);
   }
   private write(next: PluginManifest): void {
-    const temporary = this.path + '.' + randomUUID() + '.tmp';
-    try { writeFileSync(temporary, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 }); renameSync(temporary, this.path); }
-    finally { rmSync(temporary, { force: true }); }
+    writeFileAtomic(this.path, JSON.stringify(next, null, 2) + '\n', { mode: 0o600, uniqueTmp: true });
   }
 }

@@ -15,8 +15,9 @@
  * that behavior rather than invent a new scheme.
  */
 import { app, safeStorage } from 'electron';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { errorMessage, writeFileAtomic } from './main-utils.js';
 
 export const SECRETS_FILE_NAME = 'secrets.json';
 const FORMAT_VERSION = 1;
@@ -87,10 +88,7 @@ export class SecretStore {
     try {
       return safeStorage.decryptString(Buffer.from(encoded, 'base64'));
     } catch (error) {
-      throw new SecretStoreError(
-        'decrypt_failed',
-        `failed to decrypt secret ${key}: ${error instanceof Error ? error.message : String(error)}`
-      );
+      throw new SecretStoreError('decrypt_failed', `failed to decrypt secret ${key}: ${errorMessage(error)}`);
     }
   }
 
@@ -120,18 +118,11 @@ export class SecretStore {
       return { version: parsed.version ?? FORMAT_VERSION, entries: parsed.entries };
     } catch (error) {
       if (error instanceof SecretStoreError) throw error;
-      // Never silently drop a corrupt secret file: the user must see it.
-      throw new SecretStoreError(
-        'malformed_file',
-        `secrets.json is not readable: ${error instanceof Error ? error.message : String(error)}`
-      );
+      throw new SecretStoreError('malformed_file', `secrets.json is not readable: ${errorMessage(error)}`);
     }
   }
 
   private persist(): void {
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.data, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, this.path);
+    writeFileAtomic(this.path, JSON.stringify(this.data, null, 2), { mode: 0o600 });
   }
 }

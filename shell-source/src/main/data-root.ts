@@ -39,12 +39,9 @@
  *   迁移一次性：owner.json 在位后不再触发。
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, cpSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-/** 壳设置文件名（与 settings.ts 的 SETTINGS_FILE_NAME 同名；此处不 import 该
- *  electron 模块——data-root 是零 electron 依赖的纯 Node 模块，探针直驱）。 */
-const SETTINGS_FILE = 'juscite-settings.json';
+import { errorMessage, expandHome, SETTINGS_FILE_NAME } from './main-utils.js';
 
 /** owner.json 的 schemaOwner 值 = 工程里程碑版本号（port-plan §1.1）。 */
 export const SCHEMA_OWNER = '0.3.0';
@@ -163,13 +160,6 @@ export function resolveRuntimeDataDir(settingValue: string, runtimeDir: string):
   return expandHome(trimmed);
 }
 
-function expandHome(p: string): string {
-  const t = p.trim();
-  if (t === '~') return homedir();
-  if (t.startsWith('~/') || t.startsWith('~\\')) return join(homedir(), t.slice(2));
-  return t;
-}
-
 /** 具名错误：owner.json 存在但 schemaOwner 不符（或文件损坏）。绝不静默覆盖。 */
 export class DataOwnerMismatchError extends Error {
   readonly code = 'data_owner_mismatch';
@@ -186,7 +176,7 @@ export function ensureOwner(root: string, ownerFile: string): 'initialized' | 'o
     try {
       parsed = JSON.parse(readFileSync(ownerFile, 'utf8')) as Record<string, unknown>;
     } catch (error) {
-      throw new DataOwnerMismatchError(`owner.json unreadable (${error instanceof Error ? error.message : String(error)})`);
+      throw new DataOwnerMismatchError(`owner.json unreadable (${errorMessage(error)})`);
     }
     if (parsed['schemaOwner'] !== SCHEMA_OWNER) {
       throw new DataOwnerMismatchError(`schemaOwner=${JSON.stringify(parsed['schemaOwner'])} expected ${JSON.stringify(SCHEMA_OWNER)} at ${ownerFile}`);
@@ -211,13 +201,10 @@ export function detectLegacyData(legacyUserDataDir: string | null, legacyRuntime
   if (legacyUserDataDir) {
     probe(join(legacyUserDataDir, 'app.db'), '0.1.0-app-db');
     probe(join(legacyUserDataDir, 'legal-data', 'legal.db'), '0.1.0-legal-db');
-    probe(join(legacyUserDataDir, SETTINGS_FILE), '0.2.0-shell-settings');
+    probe(join(legacyUserDataDir, SETTINGS_FILE_NAME), '0.2.0-shell-settings');
   }
   if (legacyRuntimeDir) {
     probe(join(legacyRuntimeDir, 'store.db'), '0.2.0-runtime-store');
-    // 业主现役实测：0.2.0 runtime 主库实际文件名是 juscite.db（runtime/src/store/db.ts:238，
-    // WAL 伴生 -shm/-wal 不单列）。设计名单原文只写 store.db，在业主机器上会探测落空——
-    // 具名补齐，仍只 existsSync、仍绝不 open、仍绝不迁移。
     probe(join(legacyRuntimeDir, 'juscite.db'), '0.2.0-runtime-store');
   }
   return hits;
@@ -225,7 +212,6 @@ export function detectLegacyData(legacyUserDataDir: string | null, legacyRuntime
 
 export interface MigrationOutcome {
   migrated: boolean;
-  /** 具名结果：no-legacy / backup-failed / legacy-settings-unreadable / rolled-back / done。 */
   reason: 'no-legacy' | 'backup-failed' | 'legacy-settings-unreadable' | 'rolled-back' | 'done';
   backupDir?: string;
 }
@@ -239,29 +225,60 @@ export interface MigrateOpts {
   log: (message: string) => void;
 }
 
-/**
- * 兼容迁移（语义见文件头）。全程只复制、绝不写旧根——旧根原样保留即回滚缝；
- * 半途失败清掉新根半成品并具名回滚。
- */
-export function migrateLegacyShellState(opts: MigrateOpts): MigrationOutcome {
-  const legacySettings = join(opts.legacyUserDataDir, SETTINGS_FILE);
-  if (!existsSync(legacySettings)) {
-    return { migrated: false, reason: 'no-legacy' };
+function rollbackMigratedShellDir(opts: MigrateOpts): void {
+  for (const name of [SETTINGS_FILE_NAME, ...SHELL_STATE_FILES]) {
+    try {
+      const p = join(opts.shellDir, name);
+      if (existsSync(p) && statSync(p).isFile()) rmSync(p, { force: true });
+    } catch { /* 单项清理失败不阻断其余 */ }
   }
-  // 1) 整目录备份（复制）。失败 → 不搬迁（fail-closed），旧根从未被写。
+  for (const dir of SHELL_STATE_DIRS) {
+    try {
+      const p = join(opts.shellDir, dir);
+      if (existsSync(p) && statSync(p).isDirectory()) rmSync(p, { recursive: true, force: true });
+    } catch { /* 单项清理失败不阻断其余 */ }
+  }
+  try {
+    if (existsSync(opts.shellDir) && readdirSync(opts.shellDir).length === 0) rmSync(opts.shellDir, { recursive: true, force: true });
+  } catch { /* 空目录回收失败不影响回滚语义 */ }
+  opts.log('migration_rolled_back: new-root half-state removed; legacy root untouched');
+}
+
+function copyLegacyShellEntries(opts: MigrateOpts, legacySettings: string, upgraded: Record<string, unknown>): void {
+  mkdirSync(opts.shellDir, { recursive: true });
+  const targetSettings = join(opts.shellDir, SETTINGS_FILE_NAME);
+  writeFileSync(targetSettings, JSON.stringify(upgraded, null, 2), 'utf8');
+  opts.log(`migration_settings_moved: ${legacySettings} -> ${targetSettings}`);
+  for (const name of SHELL_STATE_FILES) {
+    const from = join(opts.legacyUserDataDir, name);
+    if (!existsSync(from)) continue;
+    cpSync(from, join(opts.shellDir, name), { force: false });
+    opts.log(`migration_state_moved: ${name}`);
+  }
+  for (const dir of SHELL_STATE_DIRS) {
+    const from = join(opts.legacyUserDataDir, dir);
+    if (!existsSync(from)) continue;
+    cpSync(from, join(opts.shellDir, dir), { recursive: true, force: false });
+    opts.log(`migration_state_dir_moved: ${dir}`);
+  }
+}
+
+/** 兼容迁移：全程只复制、绝不写旧根；半途失败清掉新根半成品并具名回滚。 */
+export function migrateLegacyShellState(opts: MigrateOpts): MigrationOutcome {
+  const legacySettings = join(opts.legacyUserDataDir, SETTINGS_FILE_NAME);
+  if (!existsSync(legacySettings)) return { migrated: false, reason: 'no-legacy' };
   try {
     cpSync(opts.legacyUserDataDir, opts.backupDir, { recursive: true, force: false });
     opts.log(`migration_backup_done: ${opts.backupDir}`);
   } catch (error) {
-    opts.log(`migration_backup_failed: ${error instanceof Error ? error.message : String(error)}`);
+    opts.log(`migration_backup_failed: ${errorMessage(error)}`);
     return { migrated: false, reason: 'backup-failed' };
   }
-  // 2) 读旧 settings（0.2.0 壳自己的 JSON 明文设置；坏文件绝不带入新根）。
   let doc: Record<string, unknown>;
   try {
     doc = JSON.parse(readFileSync(legacySettings, 'utf8')) as Record<string, unknown>;
   } catch (error) {
-    opts.log(`migration_legacy_settings_unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    opts.log(`migration_legacy_settings_unreadable: ${errorMessage(error)}`);
     return { migrated: false, reason: 'legacy-settings-unreadable' };
   }
   const upgraded: Record<string, unknown> = {
@@ -276,54 +293,12 @@ export function migrateLegacyShellState(opts: MigrateOpts): MigrationOutcome {
     }
   };
   try {
-    mkdirSync(opts.shellDir, { recursive: true });
-    // 3) 搬迁 settings + 伴生壳属 JSON（逐个具名）。
-    const targetSettings = join(opts.shellDir, SETTINGS_FILE);
-    writeFileSync(targetSettings, JSON.stringify(upgraded, null, 2), 'utf8');
-    opts.log(`migration_settings_moved: ${legacySettings} -> ${targetSettings}`);
-    for (const name of SHELL_STATE_FILES) {
-      const from = join(opts.legacyUserDataDir, name);
-      if (!existsSync(from)) continue;
-      const to = join(opts.shellDir, name);
-      cpSync(from, to, { force: false });
-      opts.log(`migration_state_moved: ${name}`);
-    }
-    for (const dir of SHELL_STATE_DIRS) {
-      const from = join(opts.legacyUserDataDir, dir);
-      if (!existsSync(from)) continue;
-      const to = join(opts.shellDir, dir);
-      cpSync(from, to, { recursive: true, force: false });
-      opts.log(`migration_state_dir_moved: ${dir}`);
-    }
+    copyLegacyShellEntries(opts, legacySettings, upgraded);
     opts.log(`migration_done: legacy=${opts.legacyUserDataDir} newRoot=${opts.root} backup=${opts.backupDir}`);
     return { migrated: true, reason: 'done', backupDir: opts.backupDir };
   } catch (error) {
-    // 4) 失败自动回滚：只清迁移自己写的具名产物（绝不 rm 整个 shellDir——
-    //    里面若有第三方内容不得误伤）；旧根从未被写。
-    opts.log(`migration_failed: ${error instanceof Error ? error.message : String(error)}`);
-    // 逐项独立清理（force 单删文件；目录态为本迁移写入的渲染层存储，recursive 删）。
-    for (const name of [SETTINGS_FILE, ...SHELL_STATE_FILES]) {
-      try {
-        const p = join(opts.shellDir, name);
-        if (existsSync(p) && statSync(p).isFile()) rmSync(p, { force: true });
-      } catch {
-        /* 单项清理失败不阻断其余 */
-      }
-    }
-    for (const dir of SHELL_STATE_DIRS) {
-      try {
-        const p = join(opts.shellDir, dir);
-        if (existsSync(p) && statSync(p).isDirectory()) rmSync(p, { recursive: true, force: true });
-      } catch {
-        /* 单项清理失败不阻断其余 */
-      }
-    }
-    try {
-      if (existsSync(opts.shellDir) && readdirSync(opts.shellDir).length === 0) rmSync(opts.shellDir, { recursive: true, force: true });
-    } catch {
-      /* 空目录回收失败不影响回滚语义 */
-    }
-    opts.log('migration_rolled_back: new-root half-state removed; legacy root untouched');
+    opts.log(`migration_failed: ${errorMessage(error)}`);
+    rollbackMigratedShellDir(opts);
     return { migrated: false, reason: 'rolled-back' };
   }
 }
@@ -355,7 +330,7 @@ export function prepareDataRoot(opts: PrepareDataRootOpts): PrepareDataRootResul
   if (existsSync(dataRoot.ownerFile)) {
     return { owner: ensureOwner(dataRoot.root, dataRoot.ownerFile), migration: null };
   }
-  const legacySettings = dataRoot.legacyUserDataDir ? join(dataRoot.legacyUserDataDir, SETTINGS_FILE) : null;
+  const legacySettings = dataRoot.legacyUserDataDir ? join(dataRoot.legacyUserDataDir, SETTINGS_FILE_NAME) : null;
   const migration = legacySettings && existsSync(legacySettings)
     ? migrateLegacyShellState({
         root: dataRoot.root,

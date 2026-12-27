@@ -23,6 +23,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
+import { errorMessage } from './main-utils.js';
 import type { WebContents } from 'electron';
 
 export interface PtyProcess {
@@ -196,11 +197,57 @@ function clampSize(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) && parsed >= 2 ? Math.min(parsed, 500) : fallback;
 }
 
+function disposeSessionById(sessions: Map<string, TerminalSessionInfo>, id: string): boolean {
+  const key = String(id || '');
+  const sessionInfo = sessions.get(key);
+  if (!sessionInfo) return false;
+  sessions.delete(key);
+  try { sessionInfo.pty.kill(); } catch { /* Process may already be gone. */ }
+  return true;
+}
+
+function getOwnedSession(sessions: Map<string, TerminalSessionInfo>, event: TerminalEvent, id: unknown): TerminalSessionInfo | null {
+  const sessionInfo = sessions.get(String(id || ''));
+  if (!sessionInfo || !event.sender || event.sender.id !== sessionInfo.ownerWebContentsId) return null;
+  return sessionInfo;
+}
+
+async function spawnTerminalSession(
+  deps: TerminalIpcDeps,
+  sessions: Map<string, TerminalSessionInfo>,
+  event: TerminalEvent,
+  payload: { cwd?: unknown; cols?: unknown; rows?: unknown } = {}
+): Promise<TerminalStartResult> {
+  const sender = event.sender;
+  const spec = terminalShellCommand(deps);
+  const cwd = safeTerminalCwd(payload?.cwd, deps.homePath);
+  const cols = clampSize(payload?.cols, 80);
+  const rows = clampSize(payload?.rows, 24);
+  const id = randomUUID();
+  let pty: PtyProcess;
+  try {
+    pty = deps.createPty(spec.command, spec.args, { cols, rows, cwd, env: terminalShellEnv(deps), name: 'xterm-256color' });
+  } catch (error) {
+    deps.rememberLog(`[terminal] spawn failed: ${errorMessage(error)}`);
+    return { id: '', cwd: null, shell: spec.name, error: 'terminal_spawn_failed' };
+  }
+  const send = (suffix: 'terminal:data' | 'terminal:exit', payloadBody: unknown): void => {
+    if (!sender.isDestroyed()) deps.sendToSender(sender, suffix, payloadBody);
+  };
+  sessions.set(id, { id, ownerWebContentsId: sender.id, cwd, shellName: spec.name, pty });
+  pty.onData((data) => send('terminal:data', { id, data }));
+  pty.onExit(({ exitCode, signal }) => {
+    send('terminal:exit', { id, code: exitCode, signal: signal == null ? null : String(signal) });
+    try { pty.kill(); } catch { /* Already reaped. */ }
+    sessions.delete(id);
+  });
+  sender.once('destroyed' as never, (() => disposeSessionById(sessions, id)) as never);
+  return { id, cwd, shell: spec.name };
+}
+
 /**
  * 终端 IPC 处理器集（owner 校验在写/关/改尺寸三动作最前）。返回的四个 handler 由
- * 挂接处（src/main/ipc.ts buildHandlers）以 put() 注册进统一白名单（本宿主 ipcMain
- * 单点 handle，terminal:* 不单独 ipcMain.handle——防双注册冲突）；探针传假
- * event={sender} 直接调用，不依赖 electron。
+ * 挂接处以 put() 注册进统一白名单；探针传假 event={sender} 直接调用，不依赖 electron。
  */
 export function registerTerminalIpc(deps: TerminalIpcDeps): {
   sessions: Map<string, TerminalSessionInfo>;
@@ -211,98 +258,29 @@ export function registerTerminalIpc(deps: TerminalIpcDeps): {
   kill(event: TerminalEvent, id: unknown): boolean;
 } {
   const sessions = new Map<string, TerminalSessionInfo>();
-
-  function disposeTerminalSession(id: string): boolean {
-    const sessionInfo = sessions.get(String(id || ''));
-    if (!sessionInfo) return false;
-    sessions.delete(String(id || ''));
-    try {
-      sessionInfo.pty.kill();
-    } catch {
-      // Process may already be gone.
-    }
-    return true;
-  }
-
-  // App shutdown: kill every open PTY before environment teardown.
-  function disposeAll(): void {
-    for (const [id] of [...sessions.entries()]) disposeTerminalSession(id);
-  }
-
-  const start = async (event: TerminalEvent, payload: { cwd?: unknown; cols?: unknown; rows?: unknown } = {}): Promise<TerminalStartResult> => {
-    const sender = event.sender;
-    const spec = terminalShellCommand(deps);
-    const cwd = safeTerminalCwd(payload?.cwd, deps.homePath);
-    const cols = clampSize(payload?.cols, 80);
-    const rows = clampSize(payload?.rows, 24);
-    const id = randomUUID();
-    let pty: PtyProcess;
-    try {
-      pty = deps.createPty(spec.command, spec.args, { cols, rows, cwd, env: terminalShellEnv(deps), name: 'xterm-256color' });
-    } catch (error) {
-      deps.rememberLog(`[terminal] spawn failed: ${error instanceof Error ? error.message : String(error)}`);
-      return { id: '', cwd: null, shell: spec.name, error: 'terminal_spawn_failed' };
-    }
-
-    const send = (suffix: 'terminal:data' | 'terminal:exit', payloadBody: unknown): void => {
-      if (sender.isDestroyed()) return;
-      deps.sendToSender(sender, suffix, payloadBody);
-    };
-
-    const info: TerminalSessionInfo = {
-      id, ownerWebContentsId: sender.id, cwd, shellName: spec.name, pty,
-    };
-    sessions.set(id, info);
-
-    pty.onData((data) => send('terminal:data', { id, data }));
-    pty.onExit(({ exitCode, signal }) => {
-      // node-pty keeps the master fd open until kill() runs; release it here
-      // instead of waiting for the panel to close (hermes #128942 order kept).
-      send('terminal:exit', { id, code: exitCode, signal: signal == null ? null : String(signal) });
-      try { pty.kill(); } catch { /* Already reaped. */ }
-      sessions.delete(id);
-    });
-    // 归属窗口销毁即回收 PTY（关闭面板/关窗不留进程）。
-    sender.once('destroyed' as never, (() => disposeTerminalSession(id)) as never);
-
-    return { id, cwd, shell: spec.name };
-  };
-
-  const write = (event: TerminalEvent, id: unknown, data: unknown): boolean => {
-    const sessionInfo = sessions.get(String(id || ''));
-    if (!sessionInfo) return false;
-    // owner 校验（A1036 适配核心）：第二窗口拿到 id 也不能写。
-    if (!event.sender || event.sender.id !== sessionInfo.ownerWebContentsId) return false;
-    const text = String(data ?? '');
-    if (Buffer.byteLength(text, 'utf8') > TERMINAL_WRITE_LIMIT_BYTES) return false;
-    sessionInfo.pty.write(text);
-    return true;
-  };
-
-  const resize = (event: TerminalEvent, id: unknown, size: { cols?: unknown; rows?: unknown } = {}): boolean => {
-    const sessionInfo = sessions.get(String(id || ''));
-    if (!sessionInfo) return false;
-    if (!event.sender || event.sender.id !== sessionInfo.ownerWebContentsId) return false;
-    const cols = clampSize(size?.cols, 80);
-    const rows = clampSize(size?.rows, 24);
-    try {
-      sessionInfo.pty.resize(cols, rows);
+  return {
+    sessions,
+    disposeAll: () => { for (const [id] of [...sessions.entries()]) disposeSessionById(sessions, id); },
+    start: (event, payload) => spawnTerminalSession(deps, sessions, event, payload),
+    write(event, id, data) {
+      const sessionInfo = getOwnedSession(sessions, event, id);
+      if (!sessionInfo) return false;
+      const text = String(data ?? '');
+      if (Buffer.byteLength(text, 'utf8') > TERMINAL_WRITE_LIMIT_BYTES) return false;
+      sessionInfo.pty.write(text);
       return true;
-    } catch (error) {
-      deps.rememberLog(`[terminal] resize failed: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
+    },
+    resize(event, id, size = {}) {
+      const sessionInfo = getOwnedSession(sessions, event, id);
+      if (!sessionInfo) return false;
+      try { sessionInfo.pty.resize(clampSize(size?.cols, 80), clampSize(size?.rows, 24)); return true; }
+      catch (error) { deps.rememberLog(`[terminal] resize failed: ${errorMessage(error)}`); return false; }
+    },
+    kill(event, id) {
+      if (!getOwnedSession(sessions, event, id)) return false;
+      return disposeSessionById(sessions, String(id || ''));
     }
   };
-
-  const kill = (event: TerminalEvent, id: unknown): boolean => {
-    const sessionInfo = sessions.get(String(id || ''));
-    if (!sessionInfo) return false;
-    if (!event.sender || event.sender.id !== sessionInfo.ownerWebContentsId) return false;
-    disposeTerminalSession(String(id || ''));
-    return true;
-  };
-
-  return { sessions, disposeAll, start, write, resize, kill };
 }
 
 /** Windows 无廉价 per-process cwd 查询（原件同语义）：返回 null，面板显示「未知」。 */

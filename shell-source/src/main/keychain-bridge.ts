@@ -24,6 +24,7 @@
  * 任何 SecretStore 错误（encryption_unavailable/decrypt_failed/malformed_file）
  * 都以 ok:false 具名回包——绝不静默假成功、绝不回明文错误值。
  */
+import { errorMessage } from './main-utils.js';
 import type { SecretStore } from './secure-store.js';
 
 export const KEYCHAIN_WIRE_TAG = 1;
@@ -91,7 +92,7 @@ export async function handleRuntimeKeychainRequest(msg: RuntimeKeychainRequest, 
       jusciteKeychain: KEYCHAIN_WIRE_TAG,
       id: msg.id,
       ok: false,
-      error: `keychain ${msg.op} failed: ${error instanceof Error ? error.message : String(error)}`,
+      error: `keychain ${msg.op} failed: ${errorMessage(error)}`
     };
   }
 }
