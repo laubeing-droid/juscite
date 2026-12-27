@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { buildPkulawMcpConfig, buildWkMcpConfig, buildQccMcpConfig, buildTycMcpConfig } from './PluginMarketplaceView'
 import { PRODUCT_MCP_CARDS, buildProductMcpServerConfig } from '../lib/product-mcp-catalog'
+import { CONNECTOR_EXTRA_PRESETS, CONNECTOR_SERVICE_LABELS } from '../lib/connector-mcp-catalog'
 import { SecretInput } from './settings-controls'
 
 type Server = Record<string, any>
 type Document = Record<string, any> & { servers: Record<string, Server> }
-type Preset = { id: string; name: string; description: string; help: string; build: (token: string) => Record<string, unknown>; needsToken?: boolean }
+type Preset = { id: string; name: string; description: string; help: string; build: (token: string) => Record<string, unknown>; needsToken?: boolean; supportsOauth?: boolean }
 const presets: Preset[] = [
   { id: 'pkulaw', name: '北大法宝', description: '法规、案例与法条检索', help: 'https://mcp.pkulaw.com/docs', build: buildPkulawMcpConfig },
   { id: 'wk', name: '威科先行', description: '法规、案例与法律引用核对', help: 'https://mcp.wkinfo.com.cn/docs', build: buildWkMcpConfig },
@@ -20,9 +21,10 @@ const presets: Preset[] = [
     help: card.source,
     needsToken: card.needsToken,
     build: (token: string) => buildProductMcpServerConfig(card, token)
-  }))
+  })),
+  ...CONNECTOR_EXTRA_PRESETS
 ]
-const services: Record<string, string> = { 'pkulaw-law-keyword': '法规关键词', 'pkulaw-case-keyword': '案例关键词', 'pkulaw-law-search': '法规检索', 'pkulaw-case-semantic-search': '案例语义检索', 'pkulaw-law-item-keyword': '法条关键词', 'pkulaw-law-recognition': '法规识别', 'pkulaw-case-number-recognition': '案号识别', 'pkulaw-citation-validator': '引用核对', 'pkulaw-doc-link': '原文链接', 'wk-integrated': '综合服务', 'qcc-company': '企业信息', 'qcc-risk': '企业风险', 'qcc-legal-regulation': '法规', 'qcc-legal-case': '案例', 'qcc-tender': '招投标', 'tyc-mcp': '企业信息服务', 'yuandian-open-platform': '元典开放平台', 'aixllaw': '爱小律', 'open-agreements': 'OpenAgreements 合同模板' }
+const services: Record<string, string> = { 'pkulaw-law-keyword': '法规关键词', 'pkulaw-case-keyword': '案例关键词', 'pkulaw-law-search': '法规检索', 'pkulaw-case-semantic-search': '案例语义检索', 'pkulaw-law-item-keyword': '法条关键词', 'pkulaw-law-recognition': '法规识别', 'pkulaw-case-number-recognition': '案号识别', 'pkulaw-citation-validator': '引用核对', 'pkulaw-doc-link': '原文链接', 'wk-integrated': '综合服务', 'qcc-company': '企业信息', 'qcc-risk': '企业风险', 'qcc-legal-regulation': '法规', 'qcc-legal-case': '案例', 'qcc-tender': '招投标', 'tyc-mcp': '企业信息服务', 'yuandian-open-platform': '元典开放平台', 'aixllaw': '爱小律', 'open-agreements': 'OpenAgreements 合同模板', ...CONNECTOR_SERVICE_LABELS }
 const button = 'rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink hover:bg-ds-hover disabled:opacity-40'
 const input = 'w-full min-w-0 rounded-md border border-ds-border bg-ds-card px-3 py-2 text-[13px] text-ds-ink'
 const enabled = (server: Server): boolean => server.enabled !== false && server.disabled !== true

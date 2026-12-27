@@ -43,6 +43,7 @@ export const PKULAW_MCP_ENDPOINTS: ReadonlySet<string> = new Set([
   'https://apim-gateway.pkulaw.com/case_number_recognition',
   'https://apim-gateway.pkulaw.com/mcp-case',
   'https://apim-gateway.pkulaw.com/mcp-case-search-service',
+  'https://apim-gateway.pkulaw.com/mcp-law-agg/mcp',
 ]);
 
 export function normalizePkulawToken(value: string | undefined): string | undefined {

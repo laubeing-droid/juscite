@@ -230,7 +230,8 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     const config = buildPkulawMcpConfig('token')
     const servers = config.servers as Record<string, any>
 
-    expect(Object.keys(servers)).toHaveLength(9)
+    expect(Object.keys(servers)).toHaveLength(10)
+    expect(servers['pkulaw-law-agg']?.url).toBe('https://apim-gateway.pkulaw.com/mcp-law-agg/mcp')
     expect(Object.values(servers).every((server) => server.enabled === false)).toBe(true)
   })
 
@@ -238,7 +239,7 @@ describe('PluginMarketplaceView MCP config helpers', () => {
     const config = buildPkulawMcpConfig('')
     const servers = config.servers as Record<string, any>
 
-    expect(Object.keys(servers)).toHaveLength(9)
+    expect(Object.keys(servers)).toHaveLength(10)
     expect(Object.values(servers).every((server) =>
       Object.keys(server.headers).length === 0
     )).toBe(true)

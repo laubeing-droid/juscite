@@ -139,7 +139,8 @@ const PKULAW_MCP_ENDPOINTS = [
   { id: 'pkulaw-law-recognition', url: 'https://apim-gateway.pkulaw.com/law_recognition' },
   { id: 'pkulaw-case-number-recognition', url: 'https://apim-gateway.pkulaw.com/case_number_recognition' },
   { id: 'pkulaw-citation-validator', url: 'https://apim-gateway.pkulaw.com/pku_citation_validator' },
-  { id: 'pkulaw-doc-link', url: 'https://apim-gateway.pkulaw.com/add-doc-link' }
+  { id: 'pkulaw-doc-link', url: 'https://apim-gateway.pkulaw.com/add-doc-link' },
+  { id: 'pkulaw-law-agg', url: 'https://apim-gateway.pkulaw.com/mcp-law-agg/mcp' }
 ] as const
 const PKULAW_MCP_ENDPOINT_IDS = new Set(PKULAW_MCP_ENDPOINTS.map((endpoint) => endpoint.id))
 const YUANDIAN_MCP_GROUP_ID = 'yuandian'

@@ -220,17 +220,17 @@ console.log('== 3) catalog: full-list semantics (ER-C4-k) ==');
   check('catalog/remoteslots', 'remoteSlots 4 键 EXACT（legal.statute.search/case.search/citation.verify/doc.annotate）',
     r.remoteSlots && JSON.stringify(Object.keys(r.remoteSlots).sort()) === JSON.stringify(['legal.case.search', 'legal.citation.verify', 'legal.doc.annotate', 'legal.statute.search']),
     JSON.stringify(Object.keys(r.remoteSlots ?? {})));
-  check('catalog/plugins-matrix', 'plugins 4 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 9 / yuandian 1 / tyc 1）',
+  check('catalog/plugins-matrix', 'plugins 4 定义 + server 矩阵 EXACT（qcc 10 / pkulaw 10 / yuandian 1 / tyc 1；S2-C1 增补 pkulaw-law-agg）',
     Array.isArray(r.plugins) && r.plugins.length === 4
-      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 9, 1, 1])
+      && JSON.stringify(r.plugins.map((p) => p.servers.length)) === JSON.stringify([10, 10, 1, 1])
       && r.plugins.map((p) => p.id).join(',') === 'qcc,pkulaw,yuandian,tyc',
     JSON.stringify(r.plugins?.map((p) => [p.id, p.servers.length])));
   check('catalog/qcc-regnames', 'qcc regName EXACT 前段（qcc-company/qcc-risk/qcc-legal-regulation/qcc-legal-case）',
     r.plugins[0]?.servers?.[0]?.regName === 'qcc-company' && r.plugins[0]?.servers?.[1]?.regName === 'qcc-risk'
       && r.plugins[0]?.servers?.[6]?.regName === 'qcc-legal-regulation' && r.plugins[0]?.servers?.[7]?.regName === 'qcc-legal-case',
     JSON.stringify(r.plugins[0]?.servers?.map((s) => s.regName)));
-  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 4 / yuandian 1 / tyc 1）',
-    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 4, 1, 1]),
+  check('catalog/defaulton', 'defaultOn 矩阵 EXACT（qcc 2 / pkulaw 5 / yuandian 1 / tyc 1；S2-C1 含 pkulaw-law-agg）',
+    JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).length)) === JSON.stringify([2, 5, 1, 1]),
     JSON.stringify(r.plugins.map((p) => p.servers.filter((s) => s.defaultOn).map((s) => s.key))));
   const raw = JSON.stringify(r);
   check('catalog/no-urltemplate', '插件视图零 urlTemplate、零凭据值出面（registry-only 红线；fields.help 的 Bearer/Authorization 字样属技术储备原型目录 UI 文本，非凭据材料）',
@@ -431,9 +431,9 @@ console.log('== 7) legacy: import-legacy ==');
   check('legacy/yuandian-409', 'yuandian 无可导入历史凭据 → 409 该插件没有可导入的历史凭据',
     noLegacy.thrown === true && noLegacy.status === 409 && noLegacy.message === '该插件没有可导入的历史凭据', JSON.stringify(noLegacy));
   const ok = await call('POST', `${CP}/plugins/import-legacy`, { pluginId: 'pkulaw' });
-  check('legacy/import-ok', '#146 pkulaw 导入 → ok + 行 installed（缺省矩阵 4 server）+ 新键复制',
+  check('legacy/import-ok', '#146 pkulaw 导入 → ok + 行 installed（缺省矩阵 5 server，含 pkulaw-law-agg）+ 新键复制',
     ok.ok === true && mcpCenter.store.get('plugin:pkulaw', 'plugin')?.enabled === true
-      && JSON.parse(mcpCenter.store.get('plugin:pkulaw', 'plugin').configJson).servers.length === 4
+      && JSON.parse(mcpCenter.store.get('plugin:pkulaw', 'plugin').configJson).servers.length === 5
       && (await keychain.get('mcp.plugin.pkulaw.token')) === LEGACY_TOKEN,
     JSON.stringify(JSON.parse(mcpCenter.store.get('plugin:pkulaw', 'plugin')?.configJson ?? '{}').servers));
   check('legacy/source-kept', 'legacy 原键不删不改（pkulaw.token 仍在 = 技术储备原型同语义）', (await keychain.get('pkulaw.token')) === LEGACY_TOKEN, 'pkulaw.token kept');
