@@ -293,10 +293,6 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
     setFieldValues((prev) => ({ ...prev, [fieldId]: value }))
   }, [])
 
-  const handleGeneratedContentChange = useCallback((content: string) => {
-    setGeneratedContent(content)
-  }, [])
-
   const saveCurrentToHistory = useCallback(
     async (contentOverride?: string) => {
       if (!activeTemplate) return
@@ -320,6 +316,19 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
       }
     },
     [activeTemplate, fieldValues, generatedContent, instruction, uploadedMaterials]
+  )
+
+  // #209（P1）：「编辑文书」保存不能只写内存态——此前全渲染树唯一 history
+  // 落盘通道在生成完成路径（finishWithAvailableContent），编辑保存仅
+  // setState，重启后编辑内容丢失（基线 flow-D 三遍 preRestartEditKept=false）。
+  // 编辑保存复用同一条落盘通道，显式传编辑后正文（不依赖尚未提交的
+  // generatedContent 闭包状态），与生成完成路径同语义新成一条记录。
+  const handleGeneratedContentChange = useCallback(
+    (content: string) => {
+      setGeneratedContent(content)
+      void saveCurrentToHistory(content)
+    },
+    [saveCurrentToHistory]
   )
 
   const handleGenerate = useCallback(async () => {

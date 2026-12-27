@@ -7950,3 +7950,43 @@ section('P07-W201', 'document:material:extract 渲染端 fileName 合同对齐�
   console.log('P07-W201 ALL PASS');
 })
 
+
+// ==== P07-W209：#209 「编辑文书」保存只写内存态回归（2026-12-27 登记）====
+// 缺陷：编辑对话框 onSave 仅经 onGeneratedContentChange→setGeneratedContent 写
+// 内存态，全渲染树唯一 history 落盘通道在生成完成路径（DocumentWritingContext
+// finishWithAvailableContent→saveCurrentToHistory），编辑后关闭应用重开，
+// 重启前编辑内容丢失（基线 baseline-20261226/flow-D 三遍
+// metrics.restoreCheck.preRestartEditKept=false 一致）。修复：handleGeneratedContentChange
+// 复用同一条 saveCurrentToHistory 落盘通道，显式传编辑后正文（不依赖尚未提交的
+// generatedContent 闭包状态），与生成完成路径同语义新成一条记录（历史追加）。
+// 本段真跑 shell 侧 vitest（jsdom＋真 Provider＋探针子组件捕获上下文直驱
+// 「生成正文在位→编辑保存」两步，P12-W23 vitest 真跑同款），并对落盘接线做
+// 源面静态断言兜底。
+section('P07-W209', '「编辑文书」保存落盘文书记录（编辑保存复用 saveCurrentToHistory 通道）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shell = join(repo, 'shell-source');
+  const contextSource = readFileSync(join(shell, 'src/renderer/src/components/document-writing/DocumentWritingContext.tsx'), 'utf8');
+
+  // S1 源面兜底：编辑保存入口必须接线 saveCurrentToHistory（落盘通道唯一真身）
+  const handlerBody = contextSource.slice(contextSource.indexOf('const handleGeneratedContentChange'));
+  assert.ok(/saveCurrentToHistory\(content\)/.test(handlerBody.slice(0, 400)),
+    'handleGeneratedContentChange must persist via saveCurrentToHistory(content)');
+
+  // S2 行为面：shell 侧 vitest 真跑（jsdom 真 Provider，修复前恰 0 次落盘调用＝红）
+  const testFile = 'src/renderer/src/components/document-writing/DocumentWritingContext.test.ts';
+  const vitest = spawnSync(process.execPath,
+    [join(shell, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--reporter=verbose', testFile],
+    { cwd: shell, encoding: 'utf8', windowsHide: true });
+  const vitestOut = `${vitest.stdout}\n${vitest.stderr}`;
+  assert.equal(vitest.status, 0, `shell vitest 全绿（#209 编辑保存落盘）：${vitestOut.slice(-1200)}`);
+  assert.ok(vitestOut.includes('「编辑文书」保存写入文书记录且携带编辑后正文'),
+    '#209 防复发用例真跑在案');
+
+  console.log('P07-W209 edit-save persists history record ALL PASS');
+})
