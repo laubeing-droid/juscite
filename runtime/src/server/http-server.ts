@@ -850,6 +850,25 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // P14-W61 (K0204): attach mcpProvider to mcp-center OAuth orchestrator and register
   // the three named runtime OAuth routes on the SAME HTTP listener (no second server).
   mcpCenterMounted.setOauthProvider(effectiveCtx.mcpProvider ?? null);
+  // S2-C0: "install = connect" projection seam (mcp_registry -> buildServers -> McpToolProvider).
+  // Syncs enabled plugin/custom registry rows into effectiveCtx.mcpProvider with host.keychain
+  // resolution (fail-closed when keychain is absent), preserving mcp.json overrides and M21 gates.
+  if (effectiveCtx.mcpProvider) {
+    const syncProjectedMcpServers = async (): Promise<void> => {
+      const provider = effectiveCtx.mcpProvider;
+      if (!provider) return;
+      const projected = await mcpCenterMounted.projectEnabledServers();
+      await provider.syncProjectedServers(projected.servers, {
+        awaitConnect: false,
+        secretValues: projected.secretValues,
+      });
+    };
+    mcpCenterMounted.setOnRegistryChanged(syncProjectedMcpServers);
+    const bootProjectionTimer = setTimeout(() => {
+      void syncProjectedMcpServers().catch(() => {});
+    }, 0);
+    bootProjectionTimer.unref?.();
+  }
   router.post('/v1/runtime/mcp/oauth/start', async (_req, _m, body: any) => {
     const serverId = typeof body?.serverId === 'string' ? body.serverId.trim() : '';
     if (!serverId) throw new RuntimeApiError('validation_error', 'oauth/start requires serverId', 400);

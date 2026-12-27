@@ -72,7 +72,12 @@ import { RuntimeApiError } from '../contract/types.js';
 import { ModuleHost, ModuleHostError, ServiceRegistry } from '../host/registry.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
 import type { Router } from '../server/router.js';
-import type { McpServerConfig } from '../mcp/config.js';
+import {
+  DEFAULT_MCP_SERVER_TIMEOUT_MS,
+  normalizeMcpServer,
+  type McpOauthConfig,
+  type McpServerConfig,
+} from '../mcp/config.js';
 import {
   McpOauthFlowError,
   PendingOAuthStateStore,
@@ -124,11 +129,45 @@ export interface McpPluginField {
   applyUrl: string;
 }
 
+export type McpPluginAuthMode = 'bearer' | 'raw' | 'optional-bearer' | 'oauth' | 'none';
+
 export interface McpPluginServerTpl {
   key: string;
   regName: string;
   label: string;
   defaultOn: boolean;
+  /** Optional per-server URL override (e.g. unified vs split endpoints). */
+  url?: string;
+  transport?: 'streamable-http' | 'sse' | 'stdio';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
+export interface McpBuiltPluginServer {
+  regName: string;
+  transport?: 'streamable-http' | 'sse' | 'stdio';
+  url: string;
+  headers: Record<string, string>;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  oauth?: McpOauthConfig;
+  prewarm?: boolean;
+}
+
+export interface McpProjectionDiagnostic {
+  sourceKind: 'plugin' | 'custom';
+  sourceId: string;
+  code: 'keychain_unavailable' | 'missing_secret' | 'unknown_plugin' | 'invalid_config';
+  message: string;
+}
+
+export interface McpProjectionResult {
+  servers: Record<string, McpServerConfig>;
+  diagnostics: McpProjectionDiagnostic[];
+  /** Resolved keychain secret values (in-memory only for provider redaction; never serialized). */
+  secretValues: string[];
 }
 
 export interface McpRemotePluginDef {
@@ -137,15 +176,23 @@ export interface McpRemotePluginDef {
   tagline: string;
   homepage: string;
   urlTemplate: string;
+  authMode?: McpPluginAuthMode;
+  transport?: 'streamable-http' | 'sse' | 'stdio';
+  oauth?: McpOauthConfig;
+  prewarm?: boolean;
   fields: McpPluginField[];
   servers: McpPluginServerTpl[];
   staticHeaders: Record<string, string>;
-  /** {server} 槽位展开 + 凭据 {env:...} 占位符投影（不连通；regName EXACT）。 */
-  buildServers(selected: string[], ref: (fieldKey: string) => string): { regName: string; url: string; headers: Record<string, string> }[];
+  /** {server} 槽位展开 + 凭据投影（供投影缝转 McpServerConfig；regName EXACT）。 */
+  buildServers(selected: string[], ref: (fieldKey: string) => string): McpBuiltPluginServer[];
 }
 
 function sanitizeEnvToken(s: string): string {
   return s.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+function stripBearerPrefix(raw: string): string {
+  return raw.replace(/^Bearer\s+/i, '').trim();
 }
 
 export function pluginRowId(pluginId: string): string {
@@ -179,22 +226,45 @@ export function validateSelection(def: Pick<McpRemotePluginDef, 'servers'>, sele
   return unique.length > 0 ? unique : defaultSelection(def);
 }
 
-function makeRemotePlugin(base: Omit<McpRemotePluginDef, 'staticHeaders' | 'buildServers'>, staticHeaders: Record<string, string> = {}): McpRemotePluginDef {
+export function makeRemotePlugin(
+  base: Omit<McpRemotePluginDef, 'staticHeaders' | 'buildServers'>,
+  staticHeaders: Record<string, string> = {},
+): McpRemotePluginDef {
+  const authMode: McpPluginAuthMode = base.authMode ?? 'bearer';
   const authField = base.fields.find((f) => f.secret);
-  if (!authField) throw new Error(`插件 ${base.id} 缺少 secret 凭据字段`);
-  const fieldKey = authField.key;
+  if ((authMode === 'bearer' || authMode === 'raw') && !authField) {
+    throw new Error(`插件 ${base.id} 缺少 secret 凭据字段`);
+  }
+  const fieldKey = authField?.key;
   return {
     ...base,
+    authMode,
     staticHeaders,
     buildServers: (selected, ref) => {
-      const token = ref(fieldKey);
+      const rawToken = fieldKey ? ref(fieldKey).trim() : '';
+      const token = rawToken ? stripBearerPrefix(rawToken) : '';
       return validateSelection(base, selected).map((key) => {
         const tpl = base.servers.find((s) => s.key === key);
         if (!tpl) throw new Error(`插件 ${base.id} 的 server 不存在: ${key}`);
+        const headers: Record<string, string> = { ...staticHeaders };
+        if (authMode === 'bearer') {
+          headers.Authorization = `Bearer ${token}`;
+        } else if (authMode === 'raw') {
+          if (token) headers.Authorization = token;
+        } else if (authMode === 'optional-bearer' || authMode === 'oauth') {
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+        const transport = tpl.transport ?? base.transport ?? 'streamable-http';
         return {
           regName: tpl.regName,
-          url: base.urlTemplate.replace('{server}', key),
-          headers: { ...staticHeaders, Authorization: `Bearer ${token}` },
+          transport,
+          url: tpl.url ?? base.urlTemplate.replace('{server}', key),
+          headers,
+          ...(tpl.command ? { command: tpl.command } : {}),
+          ...(tpl.args ? { args: tpl.args } : {}),
+          ...(tpl.env ? { env: tpl.env } : {}),
+          ...(base.oauth ? { oauth: base.oauth } : {}),
+          ...(base.prewarm === false ? { prewarm: false } : {}),
         };
       });
     },
@@ -467,6 +537,14 @@ export class McpCenterStore {
     return (this.db.prepare(`SELECT * FROM mcp_registry WHERE kind = 'custom' ORDER BY rowid`).all() as any[]).map(rowToRegistry);
   }
 
+  listPlugins(): McpRegistryRow[] {
+    return (this.db.prepare(`SELECT * FROM mcp_registry WHERE kind = 'plugin' ORDER BY rowid`).all() as any[]).map(rowToRegistry);
+  }
+
+  listAll(): McpRegistryRow[] {
+    return (this.db.prepare(`SELECT * FROM mcp_registry ORDER BY rowid`).all() as any[]).map(rowToRegistry);
+  }
+
   close(): void {
     this.db.close();
   }
@@ -618,6 +696,7 @@ async function getCaseSearchReadiness(
   store: McpCenterStore,
   secrets: McpKeychain | null,
   getHealth: McpHealthLookup | null,
+  plugins: readonly McpRemotePluginDef[] = MCP_PLUGINS,
 ): Promise<CaseSearchReadiness> {
   const format = (issue: string, title: string, explanation: string, providers: { id: string; name: string; status: string; detail?: string }[], steps: string[]): CaseSearchReadiness => ({
     ready: false,
@@ -659,7 +738,7 @@ async function getCaseSearchReadiness(
   }
 
   const installed = await Promise.all(
-    MCP_PLUGINS.map(async (def) => {
+    plugins.map(async (def) => {
       const caseKeys = CASE_SEARCH_SERVER_KEYS[def.id];
       if (!caseKeys) return [];
       const row = store.get(pluginRowId(def.id), 'plugin');
@@ -803,6 +882,8 @@ export interface McpCenterOauthActions {
   providerFor(serverId: string, server: McpServerConfig, principalId?: string): KeychainOAuthProviderHandle | undefined;
 }
 
+export type McpRegistryChangedHook = () => Promise<void> | void;
+
 export interface McpCenterModuleHandle {
   module: RuntimeModule;
   store: McpCenterStore;
@@ -810,7 +891,56 @@ export interface McpCenterModuleHandle {
   setHealth(fn: McpHealthLookup | null): void;
   setAuditAppend(fn: McpCenterAuditAppend): void;
   setOauthProvider(fn: McpToolProvider | null): void;
+  setOnRegistryChanged(fn: McpRegistryChangedHook | null): void;
+  projectEnabledServers(): Promise<McpProjectionResult>;
+  lastProjectionDiagnostics(): readonly McpProjectionDiagnostic[];
   oauth: McpCenterOauthActions;
+}
+
+/** Pure projection helper: converts one plugin definition + selection + resolved secrets
+ * via `def.buildServers` into normalized `McpServerConfig` entries. */
+export function projectPluginToMcpServers(
+  def: McpRemotePluginDef,
+  cfg: Pick<PluginConfig, 'servers' | 'values'>,
+  resolvedSecrets: Readonly<Record<string, string>>,
+): { servers: Record<string, McpServerConfig>; diagnostics: McpProjectionDiagnostic[] } {
+  const servers: Record<string, McpServerConfig> = {};
+  const diagnostics: McpProjectionDiagnostic[] = [];
+  const built = def.buildServers(cfg.servers, (fieldKey) => resolvedSecrets[fieldKey] ?? cfg.values[fieldKey] ?? '');
+  for (const item of built) {
+    const transport = item.transport ?? def.transport ?? 'streamable-http';
+    const raw: Record<string, unknown> = {
+      enabled: true,
+      transport,
+      ...(transport === 'stdio'
+        ? {
+            command: item.command,
+            args: item.args ?? [],
+            env: item.env ?? {},
+          }
+        : {
+            url: item.url,
+            headers: item.headers ?? {},
+            env: item.env ?? {},
+          }),
+      trustScope: 'user',
+      trustedWorkspaceRoots: [],
+      timeoutMs: DEFAULT_MCP_SERVER_TIMEOUT_MS,
+      ...(item.prewarm === false ? { prewarm: false } : {}),
+      ...(item.oauth ? { oauth: item.oauth } : {}),
+    };
+    try {
+      servers[item.regName] = normalizeMcpServer(item.regName, raw);
+    } catch (err) {
+      diagnostics.push({
+        sourceKind: 'plugin',
+        sourceId: `${def.id}:${item.regName}`,
+        code: 'invalid_config',
+        message: `projected server ${item.regName} rejected by config normalizer: ${err instanceof Error ? err.name : 'invalid_config'}`,
+      });
+    }
+  }
+  return { servers, diagnostics };
 }
 
 function oauthErrorStatus(code: McpOauthFlowError['code']): number {
@@ -830,14 +960,28 @@ function oauthErrorStatus(code: McpOauthFlowError['code']): number {
   }
 }
 
-export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModuleHandle {
+export function createMcpCenterModule(deps: {
+  dbPath: string;
+  plugins?: readonly McpRemotePluginDef[];
+}): McpCenterModuleHandle {
   const store = new McpCenterStore(deps.dbPath);
+  const pluginDefs = deps.plugins ?? MCP_PLUGINS;
   let keychain: McpKeychain | null = null;
   let getHealth: McpHealthLookup | null = null;
   let auditAppend: McpCenterAuditAppend = () => undefined;
   let mcpProvider: McpToolProvider | null = null;
+  let onRegistryChanged: McpRegistryChangedHook | null = null;
+  let lastDiagnostics: McpProjectionDiagnostic[] = [];
   const pendingStates = new PendingOAuthStateStore();
   const oauthProviders = new Map<string, KeychainOAuthProviderHandle>();
+
+  const findPluginDef = (id: string): McpRemotePluginDef | undefined =>
+    pluginDefs.find((p) => p.id === id);
+
+  const notifyRegistryChanged = async (): Promise<void> => {
+    if (!onRegistryChanged) return;
+    await onRegistryChanged();
+  };
 
   const requireKeychain = (): McpKeychain => {
     if (!keychain) {
@@ -848,6 +992,171 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       );
     }
     return keychain;
+  };
+
+  /** S2-C0 projection seam: projects enabled plugin + custom registry rows into normalized
+   * McpServerConfig entries using def.buildServers and host.keychain credential resolution.
+   * Strictly fail-closed when host.keychain is unavailable or required secrets are absent. */
+  const projectEnabledServers = async (): Promise<McpProjectionResult> => {
+    const servers: Record<string, McpServerConfig> = {};
+    const diagnostics: McpProjectionDiagnostic[] = [];
+    const secretSet = new Set<string>();
+
+    for (const row of store.listPlugins()) {
+      if (!row.enabled) continue;
+      const pluginId = row.id.startsWith('plugin:') ? row.id.slice('plugin:'.length) : row.id;
+      const def = findPluginDef(pluginId);
+      if (!def) {
+        diagnostics.push({
+          sourceKind: 'plugin',
+          sourceId: pluginId,
+          code: 'unknown_plugin',
+          message: `enabled plugin row ${row.id} has no matching definition`,
+        });
+        continue;
+      }
+      const cfg = parsePluginConfig(row.configJson);
+      const authMode: McpPluginAuthMode = def.authMode ?? 'bearer';
+      const secretFields = def.fields.filter((f) => f.secret);
+      const requiresSecret = secretFields.some((f) => f.required);
+      const requiresKeychain = requiresSecret || authMode === 'oauth';
+      if (requiresKeychain && !keychain) {
+        diagnostics.push({
+          sourceKind: 'plugin',
+          sourceId: def.id,
+          code: 'keychain_unavailable',
+          message: `host.keychain unavailable; plugin ${def.id} projection skipped fail-closed`,
+        });
+        continue;
+      }
+      const resolvedSecrets: Record<string, string> = {};
+      const missingRequired: string[] = [];
+      for (const field of secretFields) {
+        if (!keychain) {
+          if (field.required) missingRequired.push(field.key);
+          continue;
+        }
+        const value = await keychain.get(pluginSecretKey(def.id, field.key));
+        const trimmed = typeof value === 'string' ? value.trim() : '';
+        if (trimmed) {
+          resolvedSecrets[field.key] = trimmed;
+          secretSet.add(trimmed);
+          const stripped = stripBearerPrefix(trimmed);
+          if (stripped) secretSet.add(stripped);
+        } else if (field.required) {
+          missingRequired.push(field.key);
+        }
+      }
+      if (missingRequired.length > 0) {
+        diagnostics.push({
+          sourceKind: 'plugin',
+          sourceId: def.id,
+          code: 'missing_secret',
+          message: `plugin ${def.id} missing required secret fields in host.keychain: ${missingRequired.join(', ')}`,
+        });
+        continue;
+      }
+      const projected = projectPluginToMcpServers(def, cfg, resolvedSecrets);
+      Object.assign(servers, projected.servers);
+      diagnostics.push(...projected.diagnostics);
+    }
+
+    for (const row of store.listCustom()) {
+      if (!row.enabled) continue;
+      const cfg = parseCustomConfig(row.configJson);
+      const hasSecretSpecs = [...cfg.headers, ...cfg.env].some((s) => s.secret);
+      if (hasSecretSpecs && !keychain) {
+        diagnostics.push({
+          sourceKind: 'custom',
+          sourceId: row.id,
+          code: 'keychain_unavailable',
+          message: `host.keychain unavailable; custom MCP ${row.id} projection skipped fail-closed`,
+        });
+        continue;
+      }
+      const headers: Record<string, string> = {};
+      const env: Record<string, string> = {};
+      let missingSecret = false;
+      for (const spec of cfg.headers) {
+        if (spec.secret) {
+          const val = await keychain!.get(customSecretKey(row.id, spec.id));
+          const trimmed = typeof val === 'string' ? val.trim() : '';
+          if (!trimmed) {
+            missingSecret = true;
+            break;
+          }
+          headers[spec.key] = trimmed;
+          secretSet.add(trimmed);
+          const stripped = stripBearerPrefix(trimmed);
+          if (stripped) secretSet.add(stripped);
+        } else {
+          headers[spec.key] = cfg.values[spec.id] ?? '';
+        }
+      }
+      if (!missingSecret) {
+        for (const spec of cfg.env) {
+          if (spec.secret) {
+            const val = await keychain!.get(customSecretKey(row.id, spec.id));
+            const trimmed = typeof val === 'string' ? val.trim() : '';
+            if (!trimmed) {
+              missingSecret = true;
+              break;
+            }
+            env[spec.key] = trimmed;
+            secretSet.add(trimmed);
+          } else {
+            env[spec.key] = cfg.values[spec.id] ?? '';
+          }
+        }
+      }
+      if (missingSecret) {
+        diagnostics.push({
+          sourceKind: 'custom',
+          sourceId: row.id,
+          code: 'missing_secret',
+          message: `custom MCP ${row.id} missing required secret value in host.keychain`,
+        });
+        continue;
+      }
+      try {
+        if (row.transport === 'remote') {
+          servers[row.id] = normalizeMcpServer(row.id, {
+            enabled: true,
+            transport: 'streamable-http',
+            url: row.endpoint ?? '',
+            headers,
+            env,
+            trustScope: 'user',
+            trustedWorkspaceRoots: [],
+            timeoutMs: DEFAULT_MCP_SERVER_TIMEOUT_MS,
+          });
+        } else {
+          const argv = parseCommandLine(row.endpoint ?? '');
+          if (argv.length === 0) throw new Error('empty stdio command');
+          servers[row.id] = normalizeMcpServer(row.id, {
+            enabled: true,
+            transport: 'stdio',
+            command: argv[0],
+            args: argv.slice(1),
+            headers,
+            env,
+            trustScope: 'workspace',
+            trustedWorkspaceRoots: [],
+            timeoutMs: DEFAULT_MCP_SERVER_TIMEOUT_MS,
+          });
+        }
+      } catch (err) {
+        diagnostics.push({
+          sourceKind: 'custom',
+          sourceId: row.id,
+          code: 'invalid_config',
+          message: `custom MCP ${row.id} rejected by config normalizer: ${err instanceof Error ? err.name : 'invalid_config'}`,
+        });
+      }
+    }
+
+    lastDiagnostics = diagnostics;
+    return { servers, diagnostics, secretValues: [...secretSet] };
   };
 
   const oauthScopeKey = (serverId: string, principalId?: string): string =>
@@ -1021,7 +1330,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       };
 
       const requirePluginDef = (pluginId: string): McpRemotePluginDef => {
-        const def = getPluginDef(pluginId ?? '');
+        const def = findPluginDef(pluginId ?? '');
         if (!def) throw new RuntimeApiError('not_found', `未知插件：${pluginId}`, 404);
         return def;
       };
@@ -1119,7 +1428,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         handler: async () => ({
           firstParty: FIRST_PARTY_MCPS,
           remoteSlots: REMOTE_SLOT_MAP,
-          plugins: await Promise.all(MCP_PLUGINS.map((def) => pluginView(def, pluginRowOf(def.id)))),
+          plugins: await Promise.all(pluginDefs.map((def) => pluginView(def, pluginRowOf(def.id)))),
           customs: await Promise.all(store.listCustom().map((r) => customView(r))),
           keychain: keychain ? 'available' : 'unavailable',
         }),
@@ -1141,7 +1450,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       ctx.routes.register({
         method: 'GET',
         path: '/v1/juscite.mcp.center/readiness',
-        handler: async () => getCaseSearchReadiness(store, keychain, getHealth),
+        handler: async () => getCaseSearchReadiness(store, keychain, getHealth, pluginDefs),
       });
 
       // ---- plugins 5 ----
@@ -1153,25 +1462,37 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         path: '/v1/juscite.mcp.center/plugins',
         handler: async (_req, _match, body) => {
           const b = (body ?? {}) as Record<string, unknown>;
-          const secrets = requireKeychain();
-          const def = requirePluginDef(typeof b.pluginId === 'string' ? b.pluginId : '');
+          const pluginId = typeof b.pluginId === 'string' ? b.pluginId : '';
           const fields = (b.fields ?? {}) as Record<string, unknown>;
+          const maybeDef = findPluginDef(pluginId);
+          const keylessAllowed = maybeDef !== undefined
+            && (maybeDef.authMode === 'none' || maybeDef.authMode === 'optional-bearer')
+            && !maybeDef.fields.some((f) => {
+              if (!f.secret) return false;
+              if (f.required) return true;
+              const raw = fields[f.key];
+              return typeof raw === 'string' && raw.trim().length > 0;
+            });
+          const secrets = keylessAllowed ? keychain : requireKeychain();
+          const def = requirePluginDef(pluginId);
           const values: Record<string, string> = {};
           for (const f of def.fields) {
             const raw = fields[f.key];
             const v = typeof raw === 'string' ? raw.trim() : '';
-            if (f.required && !v && !(await secrets.has(pluginSecretKey(def.id, f.key)))) {
+            if (f.required && !v && !(secrets && (await secrets.has(pluginSecretKey(def.id, f.key))))) {
               throw new RuntimeApiError('validation_error', `请输入${f.label}`, 400);
             }
             if (v) {
-              if (f.secret) await secrets.set(pluginSecretKey(def.id, f.key), v);
+              if (f.secret) await requireKeychain().set(pluginSecretKey(def.id, f.key), v);
               else values[f.key] = v;
             }
           }
           const servers = validateSelection(def, b.servers);
           const config = JSON.stringify({ servers, values });
-          store.upsert({ id: pluginRowId(def.id), name: def.name, transport: 'remote', endpoint: def.urlTemplate, enabled: true, kind: 'plugin', configJson: config });
+          const rowTransport = def.transport === 'stdio' ? 'local' : 'remote';
+          store.upsert({ id: pluginRowId(def.id), name: def.name, transport: rowTransport, endpoint: def.urlTemplate, enabled: true, kind: 'plugin', configJson: config });
           audit('mcp.plugin.install', def.id, { servers });
+          await notifyRegistryChanged();
           return { ok: true, servers };
         },
       });
@@ -1196,6 +1517,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           const config = JSON.stringify({ servers: defaultSelection(def), values: {} });
           store.insert({ id: pluginRowId(def.id), name: def.name, transport: 'remote', endpoint: def.urlTemplate, enabled: true, kind: 'plugin', configJson: config });
           audit('mcp.plugin.import-legacy', def.id, { source: legacyKey });
+          await notifyRegistryChanged();
           return { ok: true };
         },
       });
@@ -1205,14 +1527,20 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         method: 'POST',
         path: '/v1/juscite.mcp.center/plugins/:id/uninstall',
         handler: async (_req, match) => {
-          const secrets = requireKeychain();
-          const def = requirePluginDef(match.params.id ?? '');
+          const pluginId = match.params.id ?? '';
+          const maybeDef = findPluginDef(pluginId);
+          const hasSecrets = !maybeDef || maybeDef.fields.some((f) => f.secret) || maybeDef.authMode === 'oauth';
+          const secrets = hasSecrets ? requireKeychain() : keychain;
+          const def = requirePluginDef(pluginId);
           if (!pluginRowOf(def.id)) throw new RuntimeApiError('conflict', '该插件尚未安装', 409);
-          for (const f of def.fields) {
-            if (f.secret) await secrets.delete(pluginSecretKey(def.id, f.key));
+          if (secrets) {
+            for (const f of def.fields) {
+              if (f.secret) await secrets.delete(pluginSecretKey(def.id, f.key));
+            }
           }
           store.remove(pluginRowId(def.id));
           audit('mcp.plugin.uninstall', def.id, { detail: '已卸载并清除凭据' });
+          await notifyRegistryChanged();
           return { ok: true };
         },
       });
@@ -1224,19 +1552,28 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         path: '/v1/juscite.mcp.center/plugins/:id/configure',
         handler: async (_req, match, body) => {
           const b = (body ?? {}) as Record<string, unknown>;
-          const secrets = requireKeychain();
-          const def = requirePluginDef(match.params.id ?? '');
+          const pluginId = match.params.id ?? '';
+          const fields = (b.fields ?? {}) as Record<string, unknown>;
+          const maybeDef = findPluginDef(pluginId);
+          const keylessConfigure = maybeDef !== undefined
+            && (maybeDef.authMode === 'none' || maybeDef.authMode === 'optional-bearer')
+            && !maybeDef.fields.some((f) => {
+              if (!f.secret) return false;
+              const raw = fields[f.key];
+              return typeof raw === 'string' && raw.trim().length > 0;
+            });
+          const secrets = keylessConfigure ? keychain : requireKeychain();
+          const def = requirePluginDef(pluginId);
           const row = pluginRowOf(def.id);
           if (!row) throw new RuntimeApiError('conflict', '该插件尚未安装', 409);
           const cur = parsePluginConfig(row.configJson);
           const values = { ...cur.values };
           let changed = false;
-          const fields = (b.fields ?? {}) as Record<string, unknown>;
           for (const f of def.fields) {
             const raw = fields[f.key];
             const v = typeof raw === 'string' ? raw.trim() : '';
             if (!v) continue;
-            if (f.secret) await secrets.set(pluginSecretKey(def.id, f.key), v);
+            if (f.secret) await (secrets ?? requireKeychain()).set(pluginSecretKey(def.id, f.key), v);
             else values[f.key] = v;
             changed = true;
           }
@@ -1246,6 +1583,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
             const config = JSON.stringify({ servers, values });
             store.update(pluginRowId(def.id), { configJson: config });
             audit('mcp.plugin.configure', def.id, { servers });
+            await notifyRegistryChanged();
           }
           return { ok: true, servers };
         },
@@ -1260,8 +1598,12 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           const def = requirePluginDef(match.params.id ?? '');
           if (!pluginRowOf(def.id)) throw new RuntimeApiError('conflict', '该插件尚未安装', 409);
           const enabled = b.enabled === true;
+          if (enabled && (def.fields.some((f) => f.secret && f.required) || def.authMode === 'oauth')) {
+            requireKeychain();
+          }
           store.update(pluginRowId(def.id), { enabled });
           audit('mcp.plugin.toggle', def.id, { detail: enabled ? '启用' : '停用' });
+          await notifyRegistryChanged();
           return { ok: true, enabled };
         },
       });
@@ -1309,6 +1651,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
             await secrets.set(customSecretKey(id, fid), v);
           }
           audit('mcp.custom.add', id, { detail: `${name}（${transport}）` });
+          await notifyRegistryChanged();
           return { id, name, transport, endpoint, enabled: 1 };
         },
       });
@@ -1361,6 +1704,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           store.rewrite(id, { name, transport, endpoint });
           store.update(id, { configJson: config });
           audit('mcp.custom.update', id, { detail: name });
+          await notifyRegistryChanged();
           return { ok: true };
         },
       });
@@ -1379,6 +1723,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           }
           store.remove(id);
           audit('mcp.custom.remove', id, { detail: row.name });
+          await notifyRegistryChanged();
           return { ok: true };
         },
       });
@@ -1390,10 +1735,15 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         handler: async (_req, match, body) => {
           const b = (body ?? {}) as Record<string, unknown>;
           const id = match.params.id ?? '';
-          customRowOf(id);
+          const row = customRowOf(id);
           const enabled = b.enabled === true;
+          if (enabled) {
+            const cfg = parseCustomConfig(row.configJson);
+            if ([...cfg.headers, ...cfg.env].some((s) => s.secret)) requireKeychain();
+          }
           store.update(id, { enabled });
           audit('mcp.custom.toggle', id, { detail: enabled ? '启用' : '停用' });
+          await notifyRegistryChanged();
           return { ok: true, enabled };
         },
       });
@@ -1416,6 +1766,13 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
       mcpProvider = fn;
       fn?.setOauthProviderFactory((serverId, server, principalId) => providerFor(serverId, server, principalId));
     },
+    setOnRegistryChanged(fn: McpRegistryChangedHook | null): void {
+      onRegistryChanged = fn;
+    },
+    projectEnabledServers,
+    lastProjectionDiagnostics(): readonly McpProjectionDiagnostic[] {
+      return lastDiagnostics;
+    },
     oauth,
   };
 }
@@ -1427,7 +1784,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
 /** 宿主装配：追加序由 http-server 装配段决定（I-1 追加，本批表尾）。失败即抛。 */
 export function mountMcpCenterModule(
   router: Router,
-  deps: { dbPath: string },
+  deps: { dbPath: string; plugins?: readonly McpRemotePluginDef[] },
 ): {
   host: ModuleHost;
   store: McpCenterStore;
@@ -1435,6 +1792,9 @@ export function mountMcpCenterModule(
   setHealth(fn: McpHealthLookup | null): void;
   setAuditAppend(fn: McpCenterAuditAppend): void;
   setOauthProvider(fn: McpToolProvider | null): void;
+  setOnRegistryChanged(fn: McpRegistryChangedHook | null): void;
+  projectEnabledServers(): Promise<McpProjectionResult>;
+  lastProjectionDiagnostics(): readonly McpProjectionDiagnostic[];
   oauth: McpCenterOauthActions;
 } {
   const services = new ServiceRegistry();
@@ -1452,6 +1812,9 @@ export function mountMcpCenterModule(
     setHealth: handle.setHealth,
     setAuditAppend: handle.setAuditAppend,
     setOauthProvider: handle.setOauthProvider,
+    setOnRegistryChanged: handle.setOnRegistryChanged,
+    projectEnabledServers: handle.projectEnabledServers,
+    lastProjectionDiagnostics: handle.lastProjectionDiagnostics,
     oauth: handle.oauth,
   };
 }

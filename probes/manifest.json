@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 241,
+  "total": 242,
   "counts": {
     "门禁": 7,
     "复现": 1,
-    "守卫": 212,
+    "守卫": 213,
     "一次性": 2,
     "视觉": 9
   },
@@ -2411,6 +2411,17 @@
       "file": "probe-m08-search-facets.mjs",
       "name": "probe-m08-search-facets.mjs",
       "title": "批6 M08 残余 4 通道落地门（juscite.law.library",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-mcp-projection-seam.mjs",
+      "name": "probe-mcp-projection-seam.mjs",
+      "title": "S2-C0 安装即连接投影缝验收门",
       "category": "守卫",
       "role": "探针",
       "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",

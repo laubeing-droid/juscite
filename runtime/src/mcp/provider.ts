@@ -583,7 +583,7 @@ async function listAllTools(client: McpClientLike, timeout: number): Promise<Mcp
 
 export function policyForMcpTool(descriptor: McpListedTool): 'auto' | 'on-request' {
   const annotation = descriptor.annotations;
-  if (annotation?.readOnlyHint && !annotation.openWorldHint && !annotation.destructiveHint) return 'auto';
+  if (annotation?.readOnlyHint === true && !annotation.openWorldHint && !annotation.destructiveHint) return 'auto';
   // The original emitted `untrusted` for open-world tools; the B2 approval
   // gate's executor policy space is auto|on-request|never, so open-world maps
   // to the conservative park (on-request) instead of inventing a fourth value.
@@ -598,21 +598,30 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function redactMcpErrorMessage(error: unknown, servers: readonly McpServerConfig[]): string {
-  const secrets=mcpServerSecretValues(servers);
-  if(nativeIma&&servers.some(s=>s.command===nativeIma.command))secrets.push(nativeIma.cookie,nativeIma.bkn);
-  return redactKnownSecretText(errorMessage(error), secrets);
+function collectSecrets(servers: readonly McpServerConfig[], extraSecrets?: readonly string[]): string[] {
+  const secrets = mcpServerSecretValues(servers);
+  if (nativeIma && servers.some(s => s.command === nativeIma.command)) secrets.push(nativeIma.cookie, nativeIma.bkn);
+  if (extraSecrets && extraSecrets.length > 0) {
+    for (const value of extraSecrets) {
+      const trimmed = value.trim();
+      if (trimmed.length >= 8) secrets.push(trimmed);
+    }
+  }
+  return secrets;
 }
 
-function redactedMcpError(error: unknown, servers: readonly McpServerConfig[]): Error {
-  const safe = new Error(redactMcpErrorMessage(error, servers));
+function redactMcpErrorMessage(error: unknown, servers: readonly McpServerConfig[], extraSecrets?: readonly string[]): string {
+  return redactKnownSecretText(errorMessage(error), collectSecrets(servers, extraSecrets));
+}
+
+function redactedMcpError(error: unknown, servers: readonly McpServerConfig[], extraSecrets?: readonly string[]): Error {
+  const safe = new Error(redactMcpErrorMessage(error, servers, extraSecrets));
   safe.name = error instanceof Error ? error.name : 'Error';
   return safe;
 }
 
-function redactMcpPayload(value: unknown, servers: readonly McpServerConfig[]): unknown {
-  const secrets = mcpServerSecretValues(servers);
-  if(nativeIma&&servers.some(s=>s.command===nativeIma.command))secrets.push(nativeIma.cookie,nativeIma.bkn);
+function redactMcpPayload(value: unknown, servers: readonly McpServerConfig[], extraSecrets?: readonly string[]): unknown {
+  const secrets = collectSecrets(servers, extraSecrets);
   const visit = (input: unknown): unknown => {
     if (typeof input === 'string') return redactKnownSecretText(input, secrets);
     if (Array.isArray(input)) return input.map(visit);
@@ -663,8 +672,34 @@ export function shouldAwaitPkulawMcpInitialization(prompt: string, config: McpCa
   return /北大法宝|PKULaw|法律调研|多源调研/i.test(prompt);
 }
 
+export interface McpSyncProjectedOptions {
+  /** Wait for newly added/updated eager projected servers to finish initial connection settlement (default: true). */
+  awaitConnect?: boolean;
+  /** Additional in-memory secret values resolved from host.keychain for redaction (never serialized). */
+  secretValues?: readonly string[];
+}
+
+export interface McpProjectionSyncResult {
+  added: string[];
+  updated: string[];
+  removed: string[];
+  skippedCollisions: string[];
+}
+
+function projectedConfigSignature(server: McpServerConfig): string {
+  return createHash('sha256').update(JSON.stringify(server)).digest('hex');
+}
+
 export class McpToolProvider {
   private readonly config: McpCapabilityConfig;
+  private readonly initialConfigEnabled: boolean;
+  /** Server IDs sourced from mcp.json / initial config — projected servers never overwrite or remove these. */
+  private readonly fileServerIds: ReadonlySet<string>;
+  private readonly projectedServerIds = new Set<string>();
+  private readonly projectedSignatures = new Map<string, string>();
+  private projectedSecretValues: string[] = [];
+  private projectionQueue: Promise<void> = Promise.resolve();
+  private lastProjectedConnects: Promise<void> = Promise.resolve();
   private readonly clientFactory: McpClientFactory;
   private readonly resolveFallbackToken: () => string | undefined;
   private readonly nowIso: () => string;
@@ -706,6 +741,8 @@ export class McpToolProvider {
 
   constructor(options: McpProviderOptions) {
     this.config = options.config;
+    this.initialConfigEnabled = options.config.enabled;
+    this.fileServerIds = new Set(Object.keys(options.config.servers));
     this.oauthProviderFactory = options.oauthProviderFactory;
     this.resolvePrincipalHeaders = options.resolvePrincipalHeaders;
     this.clientFactory = options.clientFactory ?? (async (serverId, server, factoryOpts) => {
@@ -1069,7 +1106,7 @@ export class McpToolProvider {
         return;
       } catch (error) {
         await closeMcpClient(client);
-        lastError = redactMcpErrorMessage(error, [...candidates, ...this.candidateSecrets()]);
+        lastError = redactMcpErrorMessage(error, [...candidates, ...this.candidateSecrets()], this.projectedSecretValues);
       } finally {
         if (client) this.connectingClients.delete(client);
       }
@@ -1169,14 +1206,32 @@ export class McpToolProvider {
   }
 
   async waitForPkulawReady(timeoutMs: number = MCP_PKULAW_AWAIT_TIMEOUT_MS): Promise<'ready' | 'timeout'> {
-    if (this.pendingPkulawServerIds.size === 0) return 'ready';
+    const activeProjectedPkulaw = Object.entries(this.config.servers)
+      .filter(([serverId, server]) => {
+        if (!server.enabled || !/^pkulaw/i.test(serverId) || this.states.has(serverId)) return false;
+        return this.diagnostics.get(serverId)?.status !== 'error';
+      })
+      .map(([serverId]) => serverId);
+    if (this.pendingPkulawServerIds.size === 0 && activeProjectedPkulaw.length === 0) return 'ready';
     void this.startInitialization();
     // 批7-10 懒连接：pending 里的懒 pkulaw server 冷启动不建连，研究提示等待
     // 即首次调用——按需触发建连后照旧等结算（settlePkulaw 在 connectOne 结算）。
+    const extraConnects: Promise<void>[] = [];
     for (const serverId of this.pendingPkulawServerIds) {
       if (this.isLazyServer(serverId) && !this.states.has(serverId)) void this.ensureServerConnected(serverId);
     }
-    return waitForAtMost(this.pkulawInitializationPromise, timeoutMs);
+    for (const serverId of activeProjectedPkulaw) {
+      if (!this.pendingPkulawServerIds.has(serverId) && !this.states.has(serverId)) {
+        extraConnects.push(this.ensureServerConnected(serverId));
+      }
+    }
+    const waitTarget: Promise<void> = extraConnects.length > 0
+      ? Promise.all([
+          this.pendingPkulawServerIds.size > 0 ? this.pkulawInitializationPromise : Promise.resolve(),
+          ...extraConnects,
+        ]).then(() => undefined)
+      : this.pkulawInitializationPromise;
+    return waitForAtMost(waitTarget, timeoutMs);
   }
 
   /** Delegate entry: start (if needed) and synchronously wait up to 30s. */
@@ -1428,12 +1483,12 @@ export class McpToolProvider {
       // M21 O4：已连 transport 上的工具调用仍是出站请求（离线具名拒绝）
       this.gateOutbound(record.serverId, state.server.transport);
       const result = await this.callTracked(state, state.client, { name: record.toolName, arguments: args }, { signal: options.signal, timeout });
-      return redactMcpPayload(result, servers);
+      return redactMcpPayload(result, servers, this.projectedSecretValues);
     } catch (error) {
       if (options.signal?.aborted) throw error;
-      if(record.serverId===IMA_SERVER)throw redactedMcpError(error,servers);
-      const safeMessage = redactMcpErrorMessage(error, servers);
-      if (isMcpAuthQuotaErrorText(safeMessage)) throw redactedMcpError(error, servers);
+      if(record.serverId===IMA_SERVER)throw redactedMcpError(error,servers, this.projectedSecretValues);
+      const safeMessage = redactMcpErrorMessage(error, servers, this.projectedSecretValues);
+      if (isMcpAuthQuotaErrorText(safeMessage)) throw redactedMcpError(error, servers, this.projectedSecretValues);
       // PIT #61（RV-14）：透明重连重试只对只读/明确幂等工具开放——其余工具的
       // 首次调用可能已在远端生效（先写入后断连），自动重放=重复提交非幂等写
       // （票面锚：上层 1 次调用、合成远端写 2 次）。结果不明时具名抛
@@ -1447,7 +1502,7 @@ export class McpToolProvider {
           `MCP_WRITE_RESULT_UNKNOWN: 工具 ${record.toolId} 首次调用失败且远端结果未知（可能已生效），`
           + `为防重复提交未自动重试；请先核实远端状态再决定是否重发。原始错误：${safeMessage}`,
         );
-        throw redactedMcpError(unknown, servers);
+        throw redactedMcpError(unknown, servers, this.projectedSecretValues);
       }
       try {
         // S3 single-flight：读重试与其他会话共享同一次重连（不并发关两个
@@ -1456,9 +1511,9 @@ export class McpToolProvider {
         const client = await this.reconnect(state);
         this.gateOutbound(record.serverId, state.server.transport);
         const retried = await this.callTracked(state, client, { name: record.toolName, arguments: args }, { signal: options.signal, timeout });
-        return redactMcpPayload(retried, servers);
+        return redactMcpPayload(retried, servers, this.projectedSecretValues);
       } catch (retryError) {
-        throw redactedMcpError(retryError, servers);
+        throw redactedMcpError(retryError, servers, this.projectedSecretValues);
       }
     }
   }
@@ -1584,6 +1639,7 @@ export class McpToolProvider {
     const safeError = redactMcpErrorMessage(
       lastError ?? new Error(`MCP server ${state.serverId}: all connection candidates failed`),
       [...state.candidates, ...this.candidateSecrets()],
+      this.projectedSecretValues,
     );
     if (!state.principalId) {
       this.lastProviderError = safeError;
@@ -1594,10 +1650,14 @@ export class McpToolProvider {
         lastError: safeError,
       });
     }
-    throw redactedMcpError(lastError ?? new Error(safeError), [...state.candidates, ...this.candidateSecrets()]);
+    throw redactedMcpError(
+      lastError ?? new Error(safeError),
+      [...state.candidates, ...this.candidateSecrets()],
+      this.projectedSecretValues,
+    );
   }
 
-  async stopDisabledServer(serverId: string): Promise<void> {
+  private async teardownServerState(serverId: string, options: { deleteConfig: boolean }): Promise<void> {
     const server = this.config.servers[serverId];
     if (!Object.hasOwn(this.config.servers, serverId) || !server) return;
     server.enabled = false;
@@ -1613,8 +1673,16 @@ export class McpToolProvider {
       }
     }
     this.records = this.records.filter(record => record.serverId !== serverId);
-    this.diagnostics.set(serverId, { id: serverId, transport: server.transport, trustScope: server.trustScope,
-      enabled: false, status: 'disabled', available: false, toolCount: 0 });
+    if (options.deleteConfig) {
+      delete this.config.servers[serverId];
+      this.diagnostics.delete(serverId);
+      this.projectedServerIds.delete(serverId);
+      this.projectedSignatures.delete(serverId);
+    } else {
+      this.diagnostics.set(serverId, { id: serverId, transport: server.transport, trustScope: server.trustScope,
+        enabled: false, status: 'disabled', available: false, toolCount: 0 });
+      this.projectedSignatures.delete(serverId);
+    }
     this.publishCatalogNames();
     this.onCatalogChanged?.({ reason: 'refresh', serverId });
     const reconnect = this.reconnectsInFlight.get(this.identityScopeKey(serverId));
@@ -1622,10 +1690,118 @@ export class McpToolProvider {
       // Reconnect owns the old client and closes a replacement if the state
       // has already been detached. Wait for that cleanup before confirming.
       const [attempt] = await Promise.allSettled([reconnect]);
-      if (attempt.status === 'fulfilled') await attempt.value.close();
-    } else if (state) await state.client.close();
+      if (attempt.status === 'fulfilled') await closeMcpClient(attempt.value);
+    } else if (state) await closeMcpClient(state.client);
     await Promise.all(matchingPrincipalClients.map(closeMcpClient));
     await this.lazyConnects.get(serverId);
+  }
+
+  async stopDisabledServer(serverId: string): Promise<void> {
+    await this.teardownServerState(serverId, { deleteConfig: false });
+  }
+
+  projectedIds(): string[] {
+    return [...this.projectedServerIds];
+  }
+
+  awaitProjectedConnections(): Promise<void> {
+    return this.lastProjectedConnects;
+  }
+
+  /**
+   * S2-C0 projection seam: synchronize servers projected from mcp-center's
+   * `mcp_registry` into this provider without clobbering `mcp.json` file-configured
+   * servers (`fileServerIds`). Removes/closes disabled or uninstalled projected
+   * servers, reconnects reconfigured ones, and connects eager newly enabled ones
+   * through the exact same M21 outbound gate + policyForMcpTool + allowlist chain.
+   */
+  async syncProjectedServers(
+    projected: Record<string, McpServerConfig>,
+    options: McpSyncProjectedOptions = {},
+  ): Promise<McpProjectionSyncResult> {
+    if (this.closing) {
+      return { added: [], updated: [], removed: [], skippedCollisions: [] };
+    }
+    const awaitConnect = options.awaitConnect !== false;
+    let connectWait: Promise<void> = Promise.resolve();
+    let result: McpProjectionSyncResult = { added: [], updated: [], removed: [], skippedCollisions: [] };
+
+    const step = this.projectionQueue.then(async () => {
+      if (this.closing) return;
+      if (options.secretValues) {
+        const merged = new Set<string>(this.projectedSecretValues);
+        for (const value of options.secretValues) {
+          const trimmed = value.trim();
+          if (trimmed.length >= 8) merged.add(trimmed);
+        }
+        this.projectedSecretValues = [...merged];
+      }
+      const desired = new Map<string, McpServerConfig>();
+      const skippedCollisions: string[] = [];
+      for (const [serverId, server] of Object.entries(projected)) {
+        if (this.fileServerIds.has(serverId)) {
+          skippedCollisions.push(serverId);
+          continue;
+        }
+        if (!server || !server.enabled) continue;
+        desired.set(serverId, server);
+      }
+
+      const removed: string[] = [];
+      const added: string[] = [];
+      const updated: string[] = [];
+      for (const existingId of [...this.projectedServerIds]) {
+        if (!desired.has(existingId)) removed.push(existingId);
+      }
+      for (const [serverId, server] of desired.entries()) {
+        const nextSig = projectedConfigSignature(server);
+        if (!this.projectedServerIds.has(serverId)) {
+          added.push(serverId);
+        } else if (this.projectedSignatures.get(serverId) !== nextSig || this.config.servers[serverId]?.enabled === false) {
+          updated.push(serverId);
+        }
+      }
+
+      for (const serverId of removed) {
+        await this.teardownServerState(serverId, { deleteConfig: true });
+      }
+      for (const serverId of updated) {
+        await this.teardownServerState(serverId, { deleteConfig: true });
+      }
+
+      const toConnect: string[] = [];
+      for (const serverId of [...added, ...updated]) {
+        const server = desired.get(serverId)!;
+        this.config.servers[serverId] = server;
+        this.projectedServerIds.add(serverId);
+        this.projectedSignatures.set(serverId, projectedConfigSignature(server));
+        const lazy = this.isLazyServer(serverId);
+        this.diagnostics.set(serverId, {
+          id: serverId,
+          enabled: true,
+          transport: server.transport,
+          trustScope: server.trustScope,
+          available: false,
+          status: lazy ? 'deferred' : 'connecting',
+          toolCount: 0,
+        });
+        if (!lazy) toConnect.push(serverId);
+      }
+
+      this.config.enabled = this.initialConfigEnabled || this.projectedServerIds.size > 0;
+      if (toConnect.length > 0 && !this.closing) {
+        connectWait = Promise.allSettled(toConnect.map((serverId) => this.ensureServerConnected(serverId))).then(() => undefined);
+        this.lastProjectedConnects = connectWait;
+      } else {
+        connectWait = Promise.resolve();
+      }
+      result = { added, updated, removed, skippedCollisions };
+    });
+
+    this.projectionQueue = step.catch(() => {});
+    await step;
+    if (awaitConnect) await connectWait;
+    return result;
   }
 
   async close(): Promise<void> {
