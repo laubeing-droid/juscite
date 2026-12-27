@@ -123,3 +123,76 @@ describe('real client boot resource lifetimes', () => {
     expect(effects).toHaveLength(2)
   })
 })
+
+// #211 防复发：插件客户端池空包竞态——整池 90s 预算具名放弃后不得「会话内零再
+// 采纳」。票面：host 串行挂载 45~155s 波动 + watchdog 重启重置挂载链，挂载完成
+// 晚于预算时渲染层具名放弃且不再重试（不可达遍侧栏「法律计算器」入口永不出现，
+// 业务流 E 无法进入计算器）。修复：放弃行照旧记账，后台再采纳链在 face 回答
+// phase=final 时照常采纳整池——入口出现不依赖挂载时长竞态。
+describe('client re-adoption after the boot budget names the abandon (#211)', () => {
+  const entries = () => SLOT_KEYS.flatMap(key => listFamilyEntries(key).map(entry => entry.decl.id))
+
+  // 同款真链翻倍面：blob 送达同步化（Blob/URL/document 桩，P04-W14 同形），
+  // boot、模块物化、client ctx、registry 全走真实现。
+  const stubSyncBlobDelivery = (): void => {
+    const blobs = new Map<string, string>()
+    let blobSeq = 0
+    vi.stubGlobal('Blob', class { code: string; constructor(parts: BlobPart[]) { this.code = String(parts[0]) } })
+    vi.stubGlobal('URL', {
+      createObjectURL: (blob: { code: string }) => {
+        const key = `blob:readopt-${blobSeq++}`
+        blobs.set(key, blob.code)
+        return key
+      },
+      revokeObjectURL: (key: string) => { blobs.delete(key) }
+    })
+    vi.stubGlobal('document', {
+      createElement: () => ({ dataset: {} }),
+      head: { appendChild: (script: { src: string; onload: () => void; onerror: (error: unknown) => void }) => {
+        const code = blobs.get(script.src)
+        if (code === undefined) { script.onerror(new Error('synthetic blob missing')); return }
+        new Function('window', code)(window)
+        script.onload()
+      } }
+    })
+  }
+
+  it('re-adopts the whole pool once the face settles final, surviving a watchdog-unreachable window', async () => {
+    stubSyncBlobDelivery()
+    let phase: 'mounting' | 'down' | 'final' = 'mounting'
+    runtimeRequest.mockImplementation(async () => {
+      if (phase === 'mounting') return face({ phase: 'mounting', bundles: [] })
+      if (phase === 'down') return { ok: false, status: 503, body: '' }
+      return face({ phase: 'final', bundles: [{
+        plugin: 'readopt-calc', error: null,
+        code: `window.__ModuleLoader__.load({id:'readopt-calc',factory(require){
+          const React=require('react'); return {name:'readopt-calc',apply(ctx){
+            const component=()=>React.createElement('span');
+            ctx.slots.register({name:'sidebar.pages',scope:'application',key:'law-calculator',id:'readopt-calc'},component);
+          }};
+        }});`
+      }] })
+    })
+
+    // 阶段1：face 恒 mounting → 90s 预算具名放弃（诊断行语义不变）、零采纳。
+    const boot = bootPluginClientBundles()
+    await vi.advanceTimersByTimeAsync(95_000)
+    const abandoned = await boot
+    expect(abandoned.failed).toEqual([{ plugin: '<boot>', error: expect.stringContaining('phase=mounting') }])
+    expect(entries()).toEqual([])
+
+    // 阶段2：watchdog 重启窗口 face 不可达 → 再采纳链继续等、不终局（run3 面）。
+    phase = 'down'
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(entries()).toEqual([])
+
+    // 阶段3：gen2 挂载完成 phase=final → 链自动采纳：放弃行清除、入口槽位登记。
+    phase = 'final'
+    await vi.advanceTimersByTimeAsync(10_000)
+    const debug = (window as unknown as { __JUSCITE_SLOTS_DEBUG__: SlotsBootDebug }).__JUSCITE_SLOTS_DEBUG__
+    expect(debug.applied).toEqual(['readopt-calc'])
+    expect(debug.failed).toEqual([])
+    expect(debug.bundles).toBe(1)
+    expect(entries().filter(id => id === 'readopt-calc')).toHaveLength(1)
+  })
+})

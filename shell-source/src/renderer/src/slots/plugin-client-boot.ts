@@ -272,8 +272,35 @@ async function injectBundleScript(plugin: string, code: string, force = false): 
   }
 }
 
-/** boot 入口（AppShell mount 一次性调用；重复调用幂等）。 */
+/** 采纳一个 phase=final 快照（boot 主路径与 #211 再采纳链共用）：装模块 loader、
+ * 逐行 applyBundleRow（失败具名记账不拦其余），返回 debug 增量。 */
+async function adoptClientBundleRows(rows: ClientBundleRow[]): Promise<{
+  bundles: number
+  applied: string[]
+  failed: Array<{ plugin: string; error: string }>
+}> {
+  const applied: string[] = []
+  const failed: Array<{ plugin: string; error: string }> = []
+  const withCode = rows.filter((r) => typeof r.code === 'string' && r.code)
+  if (withCode.length > 0) {
+    installModuleLoader({
+      react: React,
+      'react/jsx-runtime': ReactJsx,
+      'react-dom': ReactDOM,
+      'qrcode.react': { QRCodeSVG },
+      'juscite/mermaid': chartRenderer
+    })
+  }
+  for (const row of rows) {
+    await applyBundleRow(row, applied, failed)
+  }
+  return { bundles: rows.length, applied, failed }
+}
+
+/** boot 入口（AppShell mount 一次性调用；重复调用幂等——新调用递增再采纳链代次，
+ * 旧链自止，见 readoptClientBundlesAfterBootBudget）。 */
 export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
+  const epoch = ++bootEpoch
   debugState({ status: 'running' })
   let rows: ClientBundleRow[] = []
   // runtime 冷启动竞争：壳渲染端先于 runtime 监听就绪是常态（spawn+装配秒级），
@@ -313,39 +340,60 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
       status: 'done',
       failed: [{ plugin: '<boot>', error: `client-bundles face unreachable: ${lastError}` }]
     })
+    // #211：放弃 ≠ 终局——武装后台再采纳链（含 watchdog 重启窗口后挂载完成面）。
+    void readoptClientBundlesAfterBootBudget(epoch)
     return debugState({})
   }
   // #165 S1：整个 boot 预算耗尽 face 仍报挂载中——如实记账（零采纳），绝不
   // 冒充「空集终结」；已成功的其它插件不受影响（此刻本插件也没有可挂载面）。
+  // #211：具名放弃行保留，后台再采纳链在挂载完成后照常采纳（入口随之出现）。
   if (mounting) {
     debugState({
       status: 'done',
       failed: [{ plugin: '<boot>', error: 'client-bundles face stayed phase=mounting past the boot budget; no bundles adopted' }]
     })
+    void readoptClientBundlesAfterBootBudget(epoch)
     return debugState({})
   }
 
-  const applied: string[] = []
-  const failed: Array<{ plugin: string; error: string }> = []
-
-  const withCode = rows.filter((r) => typeof r.code === 'string' && r.code)
-  if (withCode.length > 0) {
-    installModuleLoader({
-      react: React,
-      'react/jsx-runtime': ReactJsx,
-      'react-dom': ReactDOM,
-      'qrcode.react': { QRCodeSVG },
-      'juscite/mermaid': chartRenderer
-    })
-  }
-
-  for (const row of rows) {
-    await applyBundleRow(row, applied, failed)
-  }
-
-  debugState({ status: 'done', bundles: rows.length, applied, failed, snapshot: slotsSnapshot() })
+  debugState({ status: 'done', ...(await adoptClientBundleRows(rows)), snapshot: slotsSnapshot() })
   installRenderProbe()
   return debugState({})
+}
+
+/** #211 再采纳链代次：boot 入口递增；链持旧代次即自止（新 boot 调用取代旧链，
+ * 防双链并发对同批行重复 apply）。watchdog 重启 runtime 不产生新 boot 调用，
+ * 链存活直至首个 phase=final 快照被采纳。 */
+let bootEpoch = 0
+
+const READOPT_POLL_INTERVAL_MS = 5_000
+
+/** #211 防复发：整池预算耗尽（phase=mounting 超窗 / face 不可达）不再一次性放弃
+ * 到底——放弃行照旧具名记账（有界诊断窗语义不变），本链低频轮询，face 回答首个
+ * phase=final 快照即照常采纳整池并替换 debug 面（放弃行清除、侧栏入口出现）：
+ * 插件页入口可达性不再依赖挂载时长竞态（host 串行挂载 45~155s 波动、watchdog
+ * 重启重置挂载链均不再吃掉入口）。face 不可达（watchdog 重启窗口）与
+ * phase=mounting 都继续等；链只在首个 final 快照采纳一次即返回（已应用插件重
+ * apply 会重复登记 slot，故链单飞且不循环采纳）。 */
+async function readoptClientBundlesAfterBootBudget(epoch: number): Promise<void> {
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, READOPT_POLL_INTERVAL_MS))
+    if (epoch !== bootEpoch) return
+    try {
+      const result = await rendererRuntimeClient.runtimeRequest('/v1/dsh/client-bundles')
+      if (!result.ok) continue
+      const parsed: unknown = JSON.parse(result.body)
+      if ((parsed as { phase?: unknown })?.phase === 'mounting') continue
+      const rows: ClientBundleRow[] = Array.isArray((parsed as { bundles?: ClientBundleRow[] })?.bundles)
+        ? (parsed as { bundles: ClientBundleRow[] }).bundles
+        : []
+      debugState({ status: 'done', ...(await adoptClientBundleRows(rows)), snapshot: slotsSnapshot() })
+      installRenderProbe()
+      return
+    } catch {
+      // face 不可达（watchdog 重启窗口）或答非 JSON：链继续等，不终局
+    }
+  }
 }
 
 /** P13-W157：失败插件重载（Workbench 占位块「重载插件」按钮调用）——沿现 boot 链

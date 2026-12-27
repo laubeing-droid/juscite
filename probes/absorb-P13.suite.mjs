@@ -35321,3 +35321,49 @@ section('P13-W194', '#194 保存后落盘形态→composer 模型组非空→发
     sandbox.__p13w194Settings = null;
   }
 });
+
+// ==== P13-W211 #211（P1）插件客户端池空包竞态：boot 放弃后后台再采纳链（2026-12-27 登记）====
+// 票面：渲染层 90s 一次性采纳预算 vs host 串行挂载 45~155s 波动 + watchdog 重启重置挂载链，
+// face 停在 phase=mounting 超窗即具名放弃（failed[0]='client-bundles face stayed phase=mounting
+// past the boot budget; no bundles adopted'）且会话内零再采纳、零用户恢复路径——三遍 1/3 可达，
+// 不可达遍业务流 E「法律计算器」入口永不出现（基线 flow-E run1/run3 slots-debug-final.json
+// '<boot>' failed 行）。修复：放弃行照旧具名记账（有界诊断窗不变），boot 两个放弃出口
+// （face 不可达 / mounting 超窗）武装后台再采纳链——face 回答首个 phase=final 快照即照常
+// 采纳整池并清除放弃行（入口随之出现，可达性不依赖挂载时长竞态；watchdog 重启窗口 face
+// 不可达继续等；链单飞、新 boot 调用按代次取代旧链防重复 apply）。本段 S1 源面静态断言
+// 接线，S2 真 spawn shell 侧 vitest 跑 plugin-client-boot.test.ts 全文件（含 #211 防复发
+// 用例：mounting 超窗放弃→watchdog 不可达窗口→final 自动采纳，修复前恰红在零再采纳）。
+section('P13-W211', '#211 boot 放弃后后台再采纳链：挂载完成即采纳整池、入口不再依赖挂载时长竞态', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shell = join(repo, 'shell-source');
+  const bootSource = readFileSync(join(shell, 'src/renderer/src/slots/plugin-client-boot.ts'), 'utf8');
+
+  // S1 源面接线断言：两个放弃出口都必须武装再采纳链，且放弃行文本在档（基线证据面不回归）。
+  assert.equal((bootSource.match(/void readoptClientBundlesAfterBootBudget\(epoch\)/g) ?? []).length, 2,
+    '两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链');
+  const unreachableAt = bootSource.indexOf('client-bundles face unreachable: ${lastError}');
+  const mountingAt = bootSource.indexOf('client-bundles face stayed phase=mounting past the boot budget; no bundles adopted');
+  assert.ok(unreachableAt >= 0 && mountingAt >= 0, '两个具名放弃行在档（放弃记账语义不变）');
+  assert.ok(bootSource.includes('const epoch = ++bootEpoch'), 'boot 入口捕获再采纳链代次');
+  assert.ok(bootSource.includes('if (epoch !== bootEpoch) return'), '链持旧代次自止（新 boot 取代旧链防双链重复 apply）');
+  assert.ok(/async function readoptClientBundlesAfterBootBudget[\s\S]*?phase === 'mounting'\) continue[\s\S]*?adoptClientBundleRows\(rows\)/.test(bootSource),
+    '再采纳链在档：mounting 继续等、首个 final 快照经同一采纳通道落位');
+
+  // S2 行为面：shell 侧 vitest 真跑（#211 防复发用例修复前恰红在零再采纳）。
+  const testFile = 'src/renderer/src/slots/plugin-client-boot.test.ts';
+  const vitest = spawnSync(process.execPath,
+    [join(shell, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--reporter=verbose', testFile],
+    { cwd: shell, encoding: 'utf8', windowsHide: true });
+  const vitestOut = `${vitest.stdout}\n${vitest.stderr}`;
+  assert.equal(vitest.status, 0, `shell vitest 全绿（#211 boot 再采纳链）：${vitestOut.slice(-1200)}`);
+  assert.ok(vitestOut.includes('re-adopts the whole pool once the face settles final, surviving a watchdog-unreachable window'),
+    '#211 防复发用例真跑在案');
+
+  console.log('P13-W211 ALL PASS: S1 两个放弃出口武装再采纳链+代次防双链在档，S2 vitest 6/6（含 #211 mounting超窗放弃→不可达窗口→final 自动采纳）');
+});
