@@ -5194,7 +5194,7 @@ function AgentChanges({ caseId, threadId, request: request6, onNavigateApplicati
       { key: r.id || i, style: card },
       [r.turn_id, r.call_id, r.path || "\u672A\u8DDF\u8E2A\u8DEF\u5F84", r.status, r.kind === "conflict" ? "\u5199\u5165\u51B2\u7A81" : r.settlement].join(" \xB7 "),
       r.id && button9("\u524D\u540E\u5BF9\u7167", () => load(r.id), busy),
-      r.documentId && button9("\u539F\u7248\u672C " + r.base, () => revision({ ...r, revision: r.base }), busy),
+      r.documentId && button9("\u6280\u672F\u50A8\u5907\u539F\u578B\u672C " + r.base, () => revision({ ...r, revision: r.base }), busy),
       r.documentId && button9("\u6587\u4E66\u7248\u672C " + r.revision, () => revision(r), busy),
       detail3 && detail3.id === r.id && h18(
         "pre",
@@ -11164,7 +11164,7 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
           setPattern("");
           setValue("");
           setLabel("");
-          setNotice("\u4E13\u7528\u89C4\u5219\u5DF2\u4FDD\u5B58\uFF1B\u73B0\u6709\u5728\u5BA1\u4EFB\u52A1\u4ECD\u4F7F\u7528\u539F\u7248\u672C\u3002");
+          setNotice("\u4E13\u7528\u89C4\u5219\u5DF2\u4FDD\u5B58\uFF1B\u73B0\u6709\u5728\u5BA1\u4EFB\u52A1\u4ECD\u4F7F\u7528\u6280\u672F\u50A8\u5907\u539F\u578B\u672C\u3002");
         });
       } }, h25("label", null, "\u4E13\u7528\u89C4\u5219\u7C7B\u578B", h25("select", { style: control2, value: type, onChange: (event) => setType(event.target.value), "aria-label": "\u4E13\u7528\u89C4\u5219\u7C7B\u578B" }, h25("option", { value: "regex" }, "\u6B63\u5219"), h25("option", { value: "blacklist" }, "\u7CBE\u786E\u9ED1\u540D\u5355"), h25("option", { value: "whitelist" }, "\u7CBE\u786E\u767D\u540D\u5355"))), type === "regex" ? h25(React16.Fragment, null, h25("label", null, "\u4E13\u7528\u5339\u914D\u6B63\u5219", h25("input", { style: control2, value: pattern, onChange: (event) => setPattern(event.target.value), "aria-label": "\u4E13\u7528\u5339\u914D\u6B63\u5219", required: true })), h25("label", null, "\u4E13\u7528\u89C4\u5219\u540D\u79F0", h25("input", { style: control2, value: label2, onChange: (event) => setLabel(event.target.value) })), h25("label", null, "\u4E13\u7528\u5904\u7406\u8F68\u9053", h25("select", { style: control2, value: track, onChange: (event) => setTrack(event.target.value) }, h25("option", { value: "mask" }, "\u906E\u76D6"), h25("option", { value: "replace" }, "\u4EE3\u53F7\u66FF\u6362")))) : h25("label", null, "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", h25("input", { style: control2, value, onChange: (event) => setValue(event.target.value), "aria-label": "\u4E13\u7528\u7CBE\u786E\u5339\u914D\u503C", required: true })), h25("label", null, h25("input", { type: "checkbox", checked: enabled, onChange: (event) => setEnabled(event.target.checked) }), "\u542F\u7528\u6B64\u4E13\u7528\u89C4\u5219"), h25("button", { type: "submit", className: "juscite-privacy-button primary", disabled: busy }, id ? "\u4FDD\u5B58\u4E13\u7528\u89C4\u5219\u4FEE\u6539" : "\u6DFB\u52A0\u4E13\u7528\u89C4\u5219")),
       h25("details", null, h25("summary", null, "\u4E13\u7528\u89C4\u5219\u52A0\u5BC6\u5305"), h25("label", null, "\u4E13\u7528\u89C4\u5219\u5305\u5BC6\u7801", h25("input", { style: control2, type: "password", autoComplete: "new-password", value: password, onChange: (event) => setPassword(event.target.value), "aria-label": "\u4E13\u7528\u89C4\u5219\u5305\u5BC6\u7801" })), button13("\u5BFC\u51FA\u5F53\u524D\u4E13\u7528\u89C4\u5219", async () => {
@@ -13930,7 +13930,6 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
             }
           }),
           row10 && h25(FactCandidatesPanel, { key: "facts-" + row10.id, intakeId: row10.id, caseId: row10.case_id || "" }),
-          h25(ContractImportPanel, { key: "contract-import", onNavigate: navigate }),
           row10 && h25("section", { className: "juscite-intake-receipt", "aria-label": "\u6765\u4EF6\u5904\u7406\u56DE\u6267" }, h25("h3", null, locked ? "\u5DF2\u5173\u8054\u771F\u5B9E\u6848\u4EF6" : "\u6765\u4EF6\u5DF2\u767B\u8BB0"), h25("p", null, "\u6765\u6E90\u72B6\u6001\uFF1A" + { pending: "\u5F85\u590D\u6838", converted: "\u5DF2\u5EFA\u6863", cancelled: "\u5DF2\u53D6\u6D88" }[row10.status] + (row10.archived ? " \xB7 \u5DF2\u5F52\u6863" : "")), locked && button13("\u6253\u5F00\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: row10.case_id })), row10.task_links?.length > 0 && h25("ul", null, row10.task_links.map((link) => h25("li", { key: link.key }, (draft.tasks.find((task) => task.key === link.key)?.title || "\u65E2\u6709\u5DE5\u4F5C\u8282\u70B9") + " \xB7 " + (link.task_id ? "\u5DF2\u5173\u8054\u5F8B\u5E08\u5F85\u529E" : "\u5C1A\u5F85\u540C\u6B65"), link.task_id && button13("\u67E5\u770B\u5F85\u529E", () => navigate("butler-tasks", { sourceId: link.task_id, caseId: row10.case_id })), link.error && h25("p", null, "\u5F85\u529E\u62E5\u6709\u8005\u6682\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5\u65E2\u6709\u6765\u6E90\u3002")))), detail3?.pendingTasks > 0 && button13("\u91CD\u8BD5\u65E2\u6709\u5F85\u529E\u540C\u6B65", () => run(async () => {
             const value = await api2("/convert", { id: row10.id, expectedRevision: row10.revision, confirm_review: true });
             load(value);
@@ -13938,7 +13937,8 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
             await refreshList();
             setNotice(value.pendingTasks ? "\u4ECD\u6709\u5F85\u529E\u5C1A\u5F85\u540C\u6B65\uFF0C\u5DF2\u4FDD\u7559\u539F\u6848\u4EF6\u4E0E\u6765\u6E90\u8282\u70B9\u3002" : "\u65E2\u6709\u5F85\u529E\u5DF2\u5173\u8054\uFF1B\u672A\u91CD\u590D\u5EFA\u6848\u6216\u5DE5\u4F5C\u8282\u70B9\u3002");
           })), detail3?.partial?.hearing && h25("p", null, detail3.partial.hearing, button13("\u5230\u5F00\u5EAD\u65E5\u5386\u6838\u5BF9", () => navigate("hearing-calendar", { caseId: row10.case_id }))), h25("div", { className: "juscite-intake-actions" }, row10.status !== "converted" && button13(row10.status === "cancelled" ? "\u6062\u590D\u5F85\u590D\u6838" : "\u53D6\u6D88\u6765\u4EF6", () => changeState({ status: row10.status === "cancelled" ? "pending" : "cancelled" })), button13(row10.archived ? "\u6062\u590D\u5F52\u6863\u6765\u4EF6" : "\u5F52\u6863\u6765\u4EF6", () => changeState({ archived: !row10.archived }))))
-        )
+        ),
+        h25(ContractImportPanel, { key: "contract-import", onNavigate: navigate })
       )
     )
   );

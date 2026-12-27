@@ -7990,3 +7990,62 @@ section('P07-W209', '「编辑文书」保存落盘文书记录（编辑保存�
 
   console.log('P07-W209 edit-save persists history record ALL PASS');
 })
+
+// ==== P07-W226 #226（P1）case-intake 合同导入回填卡导航后不渲染（2026-12-27 登记）====
+// 票面：抽屉点「智能录入建档」行后 [data-contract-import] 90s/30s 始终不存在，UI 导入/
+// 识别/回填整段不可用（基线 flow-B run1 最终尝试；≥3 次独立 boot 一致）；渲染层零
+// console error 零 pageerror；run1-intake-face.png 实证页面本体（头部/已登记来件/批量卡/
+// 识别来源卡）渲染正常，唯独回填卡不在 DOM。
+// 根因（源码级定位，票面「源码为无条件挂载」系单行误读）：挂载行
+// workspace-client.js:2213 实际嵌在 `draft&&h('section',…'人审草稿'…)` 的 children 里
+// （待办草稿/收案复核/IntakeExtraction/FactCandidates/回执同块），新导航进页 draft=null
+// ⇒ 整块不挂载且条件渲染零报错。修复：挂载行移出条件块，成为 juscite-intake-work 的
+// 无条件子节点（MaterialJobsPanel/人审草稿块之后），fresh 页即刻渲染回填卡。
+// 本段防复发：真执行宿主实际下发的构建产物 client/index.js（__ModuleLoader 缝捕获），
+// react-dom/server 真渲染 case-intake slot（fresh 页 draft=null、零交互零请求），断言
+// 回填卡在 DOM 且页面本体面在档防假绿。修复前恰红：html 无 data-contract-import。
+section('P07-W226', '#226 合同导入回填卡无条件挂载：fresh 页（draft=null）也必须在 DOM', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const bundle = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+  assert.ok(/data-contract-import/.test(bundle), '构建产物含 data-contract-import 卡面（源修复已编译进下发字节）');
+
+  // 经典 blob script 的 Node 侧等价执行：window.__ModuleLoader__ 缝捕获注册，factory 经
+  // 同一 require 外部面（react/react/jsx-runtime/qrcode.react 走 shell 依赖，juscite/pdf-preview
+  // 为宿主别名给桩——均不在本渲染路径内实际消费）。
+  const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+  const requireShim = (spec) => (spec === 'juscite/pdf-preview' ? {} : shellRequire(spec));
+  const lsStore = new Map();
+  const prevWindow = globalThis.window;
+  const prevLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => lsStore.get(k) ?? null, setItem: (k, v) => lsStore.set(k, String(v)), removeItem: (k) => lsStore.delete(k) };
+  globalThis.window = { __ModuleLoader__: { load(def) { captured = def } }, localStorage: globalThis.localStorage };
+  let captured = null;
+  try {
+    new Function('require', 'window', bundle)(requireShim, globalThis.window);
+    assert.ok(captured, '构建产物经 __ModuleLoader__.load 自注册在档');
+    assert.equal(captured.id, '@juscite/dsh-workspace/client', '注册 id 面不回归');
+    const plugin = captured.factory(requireShim);
+    const registered = [];
+    plugin.apply({ slots: { register: (decl, fn) => registered.push([decl, fn]) }, effect: () => () => {} });
+    const intake = registered.find(([decl]) => decl.key === 'case-intake');
+    assert.ok(intake, 'case-intake slot（智能录入建档页）已登记');
+    const React = shellRequire('react');
+    const { renderToString } = shellRequire('react-dom/server');
+    const html = renderToString(React.createElement(intake[1], {}));
+    assert.ok(html.includes('智能录入建档'), '页面本体真渲染在档（防假绿：空树不得通过）');
+    assert.ok(html.includes('<h2>已登记来件</h2>'), '登记列表列真渲染在档');
+    assert.ok(html.includes('data-contract-import'), '#226 主断言：fresh 页（draft=null）合同导入回填卡必须在 DOM（修复前恰红）');
+    assert.ok(html.includes('合同导入回填'), '回填卡标题面在档');
+    assert.ok(html.includes('识别合同'), '卡内识别合同入口面在档');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.localStorage = prevLocalStorage;
+  }
+  console.log('P07-W226 contract-import unconditional mount ALL PASS');
+})
