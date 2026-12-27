@@ -40,7 +40,7 @@ const REPO = normalize(join(HERE, '..'));
 const DEV_ENTRY = join(REPO, 'runtime', 'dist', 'cli', 'serve-entry.js');
 const HTTP_SERVER_TS = join(REPO, 'runtime', 'src', 'server', 'http-server.ts');
 const RUNTIME_SRC = join(REPO, 'runtime', 'src');
-const PROVIDER_INDEX = join(REPO, 'plugins', 'dsh-engine', 'data-provider', 'index.js');
+const PROVIDER_INDEX = join(REPO, 'plugins', 'dsh-engine', 'workspace', 'data-provider', 'index.js');
 const POOL_MANIFEST = join(REPO, 'plugins', 'dsh-engine', 'plugins.json');
 
 if (!existsSync(DEV_ENTRY)) {
@@ -141,8 +141,9 @@ const report = await waitMountReport(rt);
 check('M1/装配报告', 'fresh 冷启装配报告 started=12 failed=0 skipped=0（池增 data-provider 包，步2 基线 7→8；#121 批2 池增 knowledge 包，基线 8→9；#113 池增 calc 包，基线 9→10；#114 池增 butler 包，基线 10→11；#115 池增 viz 包，基线 11→12）',
   !!report && report.started === 12 && report.failed === 0 && report.skipped === 0,
   report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
-check('M2/具名挂载', 'data-provider 包具名 mounted（juscite.bridge.juscite-data-provider stderr 行）',
-  rt.stderr.includes('[dsh-host] juscite.bridge.juscite-data-provider mounted'));
+check('M2/具名挂载', 'workspace 承接 data-provider 具名 mounted（juscite.bridge.juscite-workspace stderr 行；旧 juscite-data-provider 不再独立挂载）',
+  rt.stderr.includes('[dsh-host] juscite.bridge.juscite-workspace mounted')
+  && !rt.stderr.includes('[dsh-host] juscite.bridge.juscite-data-provider mounted'));
 check('M3/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态候选命中）',
   !!report && normalize(report.manifest).toLowerCase() === normalize(POOL_MANIFEST).toLowerCase(), report?.manifest);
 
@@ -150,7 +151,7 @@ const catalog = await req(rt, '/v1/runtime/mcp/catalog');
 const dshTools = Array.isArray(catalog.json?.tools) ? catalog.json.tools.filter((t) => t?.serverId === 'juscite-dsh') : [];
 check('M4/catalog基线', 'catalog juscite-dsh 记录=65（#121 批3 knowledge 六工具入册 41→47；#116 docs 三件 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 50→53；#114 butler 二件 53→55；#115 viz 三件 55→58；技能域搬迁 skills 四件 58→65【本批既存漂移归位：技能域搬迁未随批重锚本探针，日程待办域搬迁随票归位具名，2026-11-25】；提供方零模型工具不漂移）',
   catalog.status === 200 && dshTools.length === 65, `dshTools=${dshTools.length}`);
-check('M5/无data-provider工具', '53 名单内零 data-provider 出线（读面面向插件/壳消费方）',
+check('M5/无data-provider工具', '工具名单内零旧 juscite-data-provider 出线（data-provider 已并入 workspace）',
   dshTools.every((t) => String(t?.module ?? '') !== 'juscite.bridge.juscite-data-provider'));
 
 console.log('== Phase E: env loopback channel ==');
@@ -167,6 +168,19 @@ check('E2/providers面', '/state 具名上游源（cases=/v1/dsh/plugin-api/api/
   const src = existsSync(PROVIDER_INDEX) ? readFileSync(PROVIDER_INDEX, 'utf8') : '';
   check('E3/未配置503分支', '插件源具名未配置 503 分支在位（JUSCITE_RUNTIME_URL 缺省不冒充空数据）',
     src.includes('JUSCITE_RUNTIME_URL 未设置') && src.includes('503'));
+}
+{
+  const manifestBad = await req(rt, `${API}/api/juscite-data-provider/manifest`);
+  const lawBad = await req(rt, `${API}/api/juscite-data-provider/law`);
+  const dashboard = await req(rt, `${API}/api/juscite-data-provider/dashboard`);
+  const patents = await req(rt, `${API}/api/juscite-data-provider/patents?q=synthetic`);
+  const authFetch = await req(rt, `${API}/api/juscite-data/authority/fetch`, { method: 'POST', body: {} });
+  check('E4/扩展读面在位', 'manifest/law/dashboard/patents 全部由 workspace 承接在位（无 404）',
+    manifestBad.status === 400 && lawBad.status === 400 && dashboard.status === 200 && dashboard.json?.ok === true && patents.status !== 404,
+    `manifest=${manifestBad.status} law=${lawBad.status} dash=${dashboard.status} patents=${patents.status}`);
+  check('E5/权威源路由保留', 'POST /api/juscite-data/authority/fetch 异名前缀路由在位（空请求返回 400 authority_budget_invalid）',
+    authFetch.status === 400 && authFetch.json?.error === 'authority_budget_invalid',
+    `status=${authFetch.status} err=${authFetch.json?.error}`);
 }
 
 console.log('== Phase D: case read face (loopback same-source) ==');

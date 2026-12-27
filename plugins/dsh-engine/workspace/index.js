@@ -1322,6 +1322,7 @@ import { mountCourtSms } from './court-sms.js'
 import { createCloudDrivesService, mountCloudRoutes } from './cloud-drives.js'
 import { createGoogleWorkspaceService, mountGoogleRoutes } from './google-workspace.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
+import { mountDataProvider } from './data-provider/index.js'
 
 let integrations, hooks
 export const registerHandler = (provider, handler) => integrations.registerHandler(provider, handler)
@@ -1348,6 +1349,7 @@ export async function apply(ctx, config = {}) {
   const ownershipCheck = async (caseId, args) => {
     for (const object of ownershipObjects(args)) await assertObjectOwnership(caseId, object)
   }
+  mountDataProvider(ctx, config?.dataProvider ?? config)
   mountProfileRoutes(ctx)
   mountProfilePreferences(ctx)
   // ── P13-W16（K0072/K0512）引导三态真实就绪检测：只读现状态，不建新状态库。

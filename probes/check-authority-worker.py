@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 
 repo = Path(__file__).resolve().parents[1]
-worker = repo / "plugins/dsh-engine/data-provider/authority-worker.py"
+worker = repo / "plugins/dsh-engine/workspace/data-provider/authority-worker.py"
 python = repo / "packaging/assets-src/office-runtime/python/python.exe"
 
 

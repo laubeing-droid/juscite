@@ -51,15 +51,11 @@
  *
  * 原聚合路由只读；单独登记的权威源入口通过案件原件面持久化。
  *
- * @module @juscite/dsh-data-provider
+ * @module @juscite/dsh-workspace/data-provider
  */
-
-/** Stable Cordis plugin name; matches the profile patch row id. */
-export const name = 'juscite-data-provider'
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountAuthority } from './authority.js'
-export const inject = ['connection','tools']
 
 // #124 案件域搬迁批1b：cases 上游=插件承接面（经 plugin-api 分派行；形状零变）。
 const CASES_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases'
@@ -154,42 +150,102 @@ function filterEventsByDate(events, date) {
   return events.filter((event) => str(event?.start).slice(0, 10) === date)
 }
 
+function forwardedHeaders(ctx, request) {
+  const cookie = request?.headers?.get('cookie')
+  return { ...(ctx.connection.requestHeaders?.() ?? {}), ...(cookie ? { cookie } : {}) }
+}
+
 /** Home is a read model of the existing owners, never a statistics snapshot ledger. */
-export async function dashboardProjection(readOwner,now=new Date()) {
-  const asOf=now.toLocaleDateString('sv-SE'),fromMonth=new Date(Date.UTC(now.getFullYear(),now.getMonth()-5,1)).toISOString().slice(0,7)
-  const paths={caseMeta:'/v1/dsh/plugin-api/api/juscite-cases/workbench/meta',cases:'/v1/dsh/plugin-api/api/juscite-cases/dashboard-summary?'+new URLSearchParams({asOf,fromMonth}),tasks:'/v1/dsh/plugin-api/api/juscite-butler/tasks/dashboard',schedule:'/v1/dsh/plugin-api/api/juscite-schedule-links/dashboard',finance:'/v1/dsh/plugin-api/api/juscite-calc/revenue',rates:'/v1/dsh/plugin-api/api/juscite-calc/rates',profile:'/v1/dsh/plugin-api/api/juscite-workspace/profile'}
-  const results=await Promise.allSettled(Object.entries(paths).map(async([key,path])=>[key,await readOwner(path)])),sources={}
-  for(let index=0;index<results.length;index++){
-    const outcome=results[index],key=Object.keys(paths)[index]
-    if(outcome.status==='fulfilled'&&outcome.value[1]?.ok!==false&&outcome.value[1]&&typeof outcome.value[1]==='object'){
-      const value=outcome.value[1]
-      sources[key]={state:'available',path:paths[key],data:key==='profile'?{name:value.profile?.name??'',firm:value.profile?.firm??''}:key==='rates'?{latest:value.latest??null,checked_on:value.checked_on,last_checked_on:value.last_checked_on,issuer_verification:value.issuer_verification}:value}
-    }else{
-      const status=outcome.status==='rejected'?outcome.reason?.dataProviderStatus:503
-      sources[key]={state:status===401||status===403?'authorization_required':'unavailable',path:paths[key],data:null,reason:status===401||status===403?'请登录后刷新此来源':'此业务来源暂不可读取；未用零值替代'}
+export async function dashboardProjection(readOwner, now = new Date()) {
+  const asOf = now.toLocaleDateString('sv-SE')
+  const fromMonth = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5, 1)).toISOString().slice(0, 7)
+  const paths = {
+    caseMeta: '/v1/dsh/plugin-api/api/juscite-cases/workbench/meta',
+    cases: '/v1/dsh/plugin-api/api/juscite-cases/dashboard-summary?' + new URLSearchParams({ asOf, fromMonth }),
+    tasks: '/v1/dsh/plugin-api/api/juscite-butler/tasks/dashboard',
+    schedule: '/v1/dsh/plugin-api/api/juscite-schedule-links/dashboard',
+    finance: '/v1/dsh/plugin-api/api/juscite-calc/revenue',
+    rates: '/v1/dsh/plugin-api/api/juscite-calc/rates',
+    profile: '/v1/dsh/plugin-api/api/juscite-workspace/profile',
+  }
+  const entries = Object.entries(paths)
+  const results = await Promise.allSettled(entries.map(async ([key, path]) => [key, await readOwner(path)]))
+  const sources = {}
+  for (let index = 0; index < results.length; index++) {
+    const outcome = results[index]
+    const [key, path] = entries[index]
+    if (outcome.status === 'fulfilled' && outcome.value[1]?.ok !== false && outcome.value[1] && typeof outcome.value[1] === 'object') {
+      const value = outcome.value[1]
+      const data = key === 'profile'
+        ? { name: value.profile?.name ?? '', firm: value.profile?.firm ?? '' }
+        : key === 'rates'
+          ? { latest: value.latest ?? null, checked_on: value.checked_on, last_checked_on: value.last_checked_on, issuer_verification: value.issuer_verification }
+          : value
+      sources[key] = { state: 'available', path, data }
+    } else {
+      const status = outcome.status === 'rejected' ? outcome.reason?.dataProviderStatus : 503
+      const auth = status === 401 || status === 403
+      sources[key] = { state: auth ? 'authorization_required' : 'unavailable', path, data: null, reason: auth ? '请登录后刷新此来源' : '此业务来源暂不可读取；未用零值替代' }
     }
   }
-  return{ok:true,asOf,fromMonth,calculation:'live-owning-sources',sources,complete:Object.values(sources).every(row=>row.state==='available')}
+  return { ok: true, asOf, fromMonth, calculation: 'live-owning-sources', sources, complete: Object.values(sources).every((row) => row.state === 'available') }
+}
+
+async function handleCasesRoute(ctx, base, request) {
+  const url = new URL(request.url)
+  const id = str(url.searchParams.get('id'))
+  const q = str(url.searchParams.get('q'))
+  const limit = limitParam(url)
+  const headers = ctx.connection.requestHeaders?.() ?? {}
+  if (id !== '') {
+    const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/get?id=${encodeURIComponent(id)}`, headers)
+    return json({ ok: true, source: `${CASES_SOURCE}/cases/get?id=`, case: single })
+  }
+  if (q !== '') {
+    const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`, headers)
+    return json({ ok: true, source: `${CASES_SOURCE}/cases/search`, ...search })
+  }
+  const query = limit === undefined ? '' : `?limit=${limit}`
+  const list = await loopbackRead(base(), `${CASES_SOURCE}/cases${query}`, headers)
+  return json({ ok: true, source: `${CASES_SOURCE}/cases`, ...list })
+}
+
+async function handleScheduleRoute(ctx, base, request) {
+  const url = new URL(request.url)
+  const limit = limitParam(url)
+  const date = str(url.searchParams.get('date'))
+  const query = limit === undefined ? '' : `?limit=${limit}`
+  const list = await loopbackRead(base(), `${SCHEDULE_SOURCE}/events${query}`, ctx.connection.requestHeaders?.() ?? {})
+  const events = Array.isArray(list?.events) ? list.events : []
+  const filtered = date === '' ? events : filterEventsByDate(events, date)
+  return json({
+    ok: true,
+    source: `${SCHEDULE_SOURCE}/events`,
+    events: filtered,
+    count: filtered.length,
+    ...(date === '' ? {} : { date }),
+  })
+}
+
+async function handlePatentsRoute(ctx, base, request) {
+  const query = new URL(request.url).searchParams
+  const forwarded = new URLSearchParams()
+  for (const key of ['q', 'field', 'page', 'pageSize']) {
+    if (query.has(key)) forwarded.set(key, query.get(key))
+  }
+  return json(await loopbackRead(base(), `${PATENTS_SOURCE}?${forwarded.toString()}`, forwardedHeaders(ctx, request)))
 }
 
 /**
- * Register the data-provider plugin: the read-only provider HTTP API.
+ * Mount the read-only data-provider HTTP API and authority_fetch surface onto workspace.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ baseUrl?: string }} [config] - optional runtime base URL override.
  */
-export function apply(ctx, config) {
+export function mountDataProvider(ctx, config) {
   /** Base is resolved lazily per request (see resolveRuntimeBase comment). */
   const base = () => resolveRuntimeBase(config)
-  mountAuthority(ctx,defineTool,base)
+  mountAuthority(ctx, defineTool, base)
 
-  /**
-   * Register one read-only JSON route on the shared API channel. The G2
-   * dispatch path (步3 http-server 分派行) already applies the connection
-   * requestRejection Host barrier before resolving this table - same posture
-   * as the other pool packages.
-   * @param {string} path - suffix below `/api/juscite-data-provider`.
-   * @param {(request: Request) => Promise<Response>} handler - route body.
-   */
   const apiRoute = (path, handler) => ctx.effect(() => ctx.connection.fetch.register({
     path: `/api/juscite-data-provider${path}`,
     methods: ['GET', 'HEAD'],
@@ -204,60 +260,19 @@ export function apply(ctx, config) {
     },
   }), `juscite-data-provider: /api/juscite-data-provider${path}`)
 
-  apiRoute('/state', async () => {
-    const runtimeBase = base()
-    return json({
-      ok: true,
-      runtime: runtimeBase === '' ? 'missing' : 'configured',
-      providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE, manifest: MANIFEST_SOURCE, law: LAW_SOURCE, patents: PATENTS_SOURCE },
-    })
-  })
-
-  apiRoute('/cases', async (request) => {
-    const url = new URL(request.url)
-    const id = str(url.searchParams.get('id'))
-    const q = str(url.searchParams.get('q'))
-    const limit = limitParam(url)
-    if (id !== '') {
-      const single = await loopbackRead(base(), `${CASES_SOURCE}/cases/get?id=${encodeURIComponent(id)}`, ctx.connection.requestHeaders?.() ?? {})
-      return json({ ok: true, source: `${CASES_SOURCE}/cases/get?id=`, case: single })
-    }
-    if (q !== '') {
-      const search = await loopbackRead(base(), `${CASES_SOURCE}/cases/search?q=${encodeURIComponent(q)}`, ctx.connection.requestHeaders?.() ?? {})
-      return json({ ok: true, source: `${CASES_SOURCE}/cases/search`, ...search })
-    }
-    const query = limit === undefined ? '' : `?limit=${limit}`
-    const list = await loopbackRead(base(), `${CASES_SOURCE}/cases${query}`, ctx.connection.requestHeaders?.() ?? {})
-    return json({ ok: true, source: `${CASES_SOURCE}/cases`, ...list })
-  })
-
-  apiRoute('/schedule', async (request) => {
-    const url = new URL(request.url)
-    const limit = limitParam(url)
-    const date = str(url.searchParams.get('date'))
-    const query = limit === undefined ? '' : `?limit=${limit}`
-    const list = await loopbackRead(base(), `${SCHEDULE_SOURCE}/events${query}`, ctx.connection.requestHeaders?.() ?? {})
-    const events = Array.isArray(list?.events) ? list.events : []
-    const filtered = date === '' ? events : filterEventsByDate(events, date)
-    return json({
-      ok: true,
-      source: `${SCHEDULE_SOURCE}/events`,
-      events: filtered,
-      count: filtered.length,
-      ...(date === '' ? {} : { date }),
-    })
-  })
-
-  // #114 本票追加：案件准入 manifest 读面（无在案 manifest=上游 404 原样透传）。
+  apiRoute('/state', async () => json({
+    ok: true,
+    runtime: base() === '' ? 'missing' : 'configured',
+    providers: { cases: CASES_SOURCE, schedule: SCHEDULE_SOURCE, manifest: MANIFEST_SOURCE, law: LAW_SOURCE, patents: PATENTS_SOURCE },
+  }))
+  apiRoute('/cases', (request) => handleCasesRoute(ctx, base, request))
+  apiRoute('/schedule', (request) => handleScheduleRoute(ctx, base, request))
   apiRoute('/manifest', async (request) => {
     const caseId = str(new URL(request.url).searchParams.get('caseId'))
     if (caseId === '') throw providerError('manifest 需要 caseId', 400)
     const manifest = await loopbackRead(base(), `${CASES_SOURCE}/manifest?caseId=${encodeURIComponent(caseId)}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: `${CASES_SOURCE}/manifest?caseId=`, manifest })
   })
-
-  // #114 本票追加：法规效力判定读面（as_of 闭式校验在上游 requireAsOf；
-  // 镜像未命中=上游 found:false 具名缺口，本面原样透传不加工）。
   apiRoute('/law', async (request) => {
     const url = new URL(request.url)
     const wjbs = str(url.searchParams.get('wjbs'))
@@ -266,15 +281,7 @@ export function apply(ctx, config) {
     const effectivity = await loopbackRead(base(), `${LAW_SOURCE}?wjbs=${encodeURIComponent(wjbs)}&as_of=${encodeURIComponent(asOf)}`, ctx.connection.requestHeaders?.() ?? {})
     return json({ ok: true, source: LAW_SOURCE, effectivity })
   })
-  apiRoute('/dashboard',async request=>{
-    const requestHeaders={...(ctx.connection.requestHeaders?.()??{}),...(request.headers.get('cookie')?{cookie:request.headers.get('cookie')}:{})}
-    return json(await dashboardProjection(path=>loopbackRead(base(),path,requestHeaders)))
-  })
-  apiRoute('/patents', async request => {
-    const query = new URL(request.url).searchParams;
-    const forwarded = new URLSearchParams();
-    for (const key of ['q', 'field', 'page', 'pageSize']) if (query.has(key)) forwarded.set(key, query.get(key));
-    const headers = { ...(ctx.connection.requestHeaders?.() ?? {}), ...(request.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}) };
-    return json(await loopbackRead(base(), PATENTS_SOURCE + '?' + forwarded.toString(), headers));
-  })
+  apiRoute('/dashboard', (request) => dashboardProjection((path) => loopbackRead(base(), path, forwardedHeaders(ctx, request))).then(json))
+  apiRoute('/patents', (request) => handlePatentsRoute(ctx, base, request))
 }
+
