@@ -52,9 +52,9 @@ section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起�
     assert.equal(p.category, '守卫', p.file + ' category=' + p.category);
   }
 
-  // 隔离环境：boot patent 插件、默认 domain/owner 生效、close 释放端口与环境
+  // 隔离环境：boot legal 插件、默认 domain/owner 生效、close 释放端口与环境
   const hadToken = process.env.JUSCITE_RUNTIME_TOKEN, hadUrl = process.env.JUSCITE_RUNTIME_URL;
-  const rig = await absorbRig({ plugins: ['patent'] });
+  const rig = await absorbRig({ plugins: ['legal'] });
   let closed = false;
   try {
     assert.match(rig.base, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -76,7 +76,7 @@ section('PREP-03', '吸收套件底座：登记处/运行入口/隔离环境起�
 
   // 清理场景：boot+close 后进程退出，临时目录不再被占用（父进程可自由改名）
   const childCode = 'import { absorbRig } from ' + JSON.stringify(pathToFileURL(join(here, 'absorb-rig.mjs')).href) + ';\n'
-    + 'const r = await absorbRig({ plugins: [\'patent\'] });\nawait r.close();\nconsole.log("CHILDROOT=" + r.root);\n';
+    + 'const r = await absorbRig({ plugins: [\'legal\'] });\nawait r.close();\nconsole.log("CHILDROOT=" + r.root);\n';
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], { encoding: 'utf8', cwd: repo });
   assert.equal(child.status, 0, child.stderr || child.stdout);
   const childRoot = child.stdout.split(/\r?\n/).find((l) => l.startsWith('CHILDROOT=')).slice('CHILDROOT='.length);

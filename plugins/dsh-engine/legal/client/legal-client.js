@@ -18,6 +18,7 @@ import { createLawApi } from './law-api.js'
 import { CaseMapHub, CaseComparisonRegion } from './case-map.tsx'
 import { claimDailyToken, openSourceConsole, sourceProfiles } from './pkulaw-claim.js'
 import { getAutoClaimState, setAutoClaimEnabled, startAutoClaim } from './pkulaw-auto-claim.js'
+import { PatentPage } from './patent-page.js'
 
 const h = React.createElement
 
@@ -522,6 +523,7 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-brief', id: 'legal-brief', scope: 'application', category: 'knowledge', label: '案例简报', order: 31 }, () => h(CaseBriefCard, { request: legalCaseBriefRequest }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal_sidecar', id: 'legal-legal_sidecar', scope: 'application', category: 'knowledge', label: 'LegalSidecar 法源', order: 30 }, () => h(LegalSidecarPanel))
     ctx.slots.register({ name:'sidebar.pages', key:'legal-authorities', id:'legal-authorities', scope:'application', category:'knowledge', label:'权威引文', order:34 }, props => h(AuthorityPage, { ...props, runtimeRequest }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'case-patent', id: 'case-patent', scope: 'application', category: 'cases', order: 45, label: '专利工作台' }, props => h(PatentPage, { navigationTarget: props?.navigationTarget, onNavigateApplication: props?.onNavigateApplication }))
   },
 }
 

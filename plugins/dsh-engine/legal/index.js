@@ -91,6 +91,7 @@ export const name = 'juscite-legal'
 
 import { mountAuthorities } from './authorities.js'
 import { createLawlibSource } from './sources/lawlib.js'
+import { mountPatent } from './patent/index.js'
 export const inject = ['tools', 'connection', 'modelText', 'keychain']
 
 const lawError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
@@ -1722,6 +1723,7 @@ export function apply(ctx, config = {}) {
   mountDeepResearch(ctx)
   mountCaseResearch(ctx) // ── P05-W04：类案检索/来源硬约束/对手·法官研究（六工具）──
   mountLegalResearch(ctx) // ── P05-W06：咨询 RAG 编排/深度研究四动作/三分区上下文（六工具+两读面路由）──
+  mountPatent(ctx, config?.patent ?? config) // ── #131 专利工作台（12 路由 + 6 auto 工具，patent.db 路径原样保留）──
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/juscite-legal/csv-export-guard',
     methods: ['POST'],

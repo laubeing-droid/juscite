@@ -1,4 +1,4 @@
-/** #131 clean-room patent P package. All persistent rows are drafts or user-imported bibliography. */
+/** #131 clean-room patent capability hosted under legal. All persistent rows are drafts or user-imported bibliography. */
 import {DatabaseSync} from 'node:sqlite'
 import {mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
@@ -7,13 +7,12 @@ import {randomUUID} from 'node:crypto'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {KINDS,TYPES,FIELDS,invalid,object,text,date,normalizeDraft,auditClaims,renderDraft} from './drafts.js'
 import {calculatePatent,calculationCatalog,FEE_SOURCE,VERIFIED_ON} from './calculations.js'
-export const name='juscite-patent'
-export const inject=['tools','connection']
 const fail=(message,code,status)=>Object.assign(new Error(message),{code,status})
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}})
 const pageValue=(raw,fallback,max)=>{if(raw===null)return fallback;const n=Number(raw);if(!Number.isSafeInteger(n)||n<1||n>max)throw invalid('分页参数无效');return n}
-export function apply(ctx,config={}){
-  const dbPath=config.dbPath||process.env.JUSCITE_PATENT_DB||join(process.env.DSH_HOME||join(homedir(),'.dsh'),'data/juscite-patent/patent.db')
+export function mountPatent(ctx,config={}){
+  const opts=config||{}
+  const dbPath=opts.dbPath||process.env.JUSCITE_PATENT_DB||join(process.env.DSH_HOME||join(homedir(),'.dsh'),'data/juscite-patent/patent.db')
   mkdirSync(dirname(dbPath),{recursive:true});const db=new DatabaseSync(dbPath);db.exec(`PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS patent_documents(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,kind TEXT NOT NULL,patent_type TEXT NOT NULL,title TEXT NOT NULL,input_json TEXT NOT NULL,body TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS patent_versions(document_id TEXT NOT NULL,revision INTEGER NOT NULL,snapshot_json TEXT NOT NULL,reason TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(document_id,revision));
