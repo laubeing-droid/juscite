@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-25",
+  "generated": "2026-12-27",
   "generator": "probes/gen-probe-manifest.mjs（gate.ps1 manifest 步；D1-3）",
   "legend": {
     "categories": [
@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 239,
+  "total": 240,
   "counts": {
     "门禁": 7,
     "复现": 1,
-    "守卫": 210,
+    "守卫": 211,
     "一次性": 2,
     "视觉": 9
   },
@@ -833,6 +833,17 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": null,
       "basis": "R1 显式标签 @cat:守卫"
+    },
+    {
+      "file": "probe-210-sidebar-squeeze.mjs",
+      "name": "probe-210-sidebar-squeeze.mjs",
+      "title": "probe-210-sidebar-squeeze — #210（P2）防复发：「全部应用」披露展开＋侧栏顶块内容",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": "defect-probe-map §七 批次清单 + §六 cleared 面守卫",
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R6 默认守卫：批次/功能回归探针"
     },
     {
       "file": "probe-48-skill-ipc-envelope.mjs",

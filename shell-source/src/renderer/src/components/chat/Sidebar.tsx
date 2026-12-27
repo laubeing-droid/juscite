@@ -200,7 +200,10 @@ export function Sidebar({
         </div>
       }
     >
-      <div className="ds-no-drag flex flex-col px-1">
+      {/* #210：顶块是普通 flex 项时 min 高度地板=内容高，披露展开＋插件页行多时
+          顶块吃光侧栏高度，下方 flex-1 内容区（文书写作模板库等）被压到 0 高。
+          收敛为可滚动区：空间不足时顶块内部滚让位，下方内容区始终有高度。 */}
+      <div className="ds-no-drag flex min-h-0 flex-col overflow-y-auto px-1">
         {isAgentWorkspaceView(activeView) ? (
           <>
             <SidebarCommandRow
