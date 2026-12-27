@@ -46,6 +46,7 @@ import type { McpToolProvider } from '../mcp/provider.js';
 import type { McpCatalogRecord } from '../mcp/tool-search.js';
 import type { ToolDiscoveryScope } from '../server/tool-allowlist.js';
 import { createScriptTool } from './script-tool.js';
+import { formatLoadToolsDescription, selectDefaultProgressiveTools } from './scenario-tool-profiles.js';
 import { boundToolPayloadText, truncateToolText } from './output-guard.js';
 import { createToolStream, finalizeToolStream, JUSCITE_GUI_TOOL_DEFS, type ToolDef } from './juscite-gui-tools.js';
 import { ToolResultIsError } from './tool-result.js';
@@ -203,21 +204,9 @@ export class PiToolCatalog {
     const discovery = turn.discovery;
     if (!discovery) return out;
     const allowed = out.filter(decl => discovery.allows(decl.name) && dsh.get(decl)?.policy !== 'never');
-    const owners = new Map<string, string[]>();
-    for (const decl of allowed) {
-      const owner = dsh.get(decl)?.module;
-      if (!owner) continue;
-      const names = owners.get(owner) ?? [];
-      names.push(decl.name);
-      owners.set(owner, names);
-    }
-    const ownedCount = allowed.filter(decl => dsh.has(decl)).length;
-    const progressive = ownedCount > 0 && (ownedCount > 60 || process.env.JUSCITE_PROGRESSIVE_TOOLS === 'on');
-    const shown = progressive
-      ? allowed.filter(decl => !dsh.has(decl) || discovery.loadedOwners.has(dsh.get(decl)!.module))
-      : allowed;
     const currentCase = () => this.deps.store.getThread(turn.threadId)?.case_id ?? undefined;
     const caseId = currentCase();
+    const { owners, progressive, shown } = this.applyProgressiveExposure(allowed, dsh, turn, discovery, Boolean(caseId));
     if (caseId && !seen.has('run_script')) {
       const script = await createScriptTool({
         caseId,
@@ -238,29 +227,72 @@ export class PiToolCatalog {
       if (script) shown.push(script);
     }
     if (progressive && !seen.has('load_tools')) {
-      shown.push({
-        name: 'load_tools',
-        requestLocal: true,
-        description: 'Show a group of existing tools on the next request. ' +
-          [...owners].map(([owner, names]) => `${owner} (${names.length} tools)`).join(', '),
-        parameters: {
-          type: 'object', additionalProperties: false, required: ['group'],
-          properties: { group: { type: 'string' } },
-        },
-        execute: async (callId, args, signal) => {
-          if (signal?.aborted || turn.signal.aborted) return cancelledResult('load_tools', callId);
-          const group = typeof args.group === 'string' ? args.group : '';
-          if (!owners.has(group) || !this.deps.dshToolCatalogRecords().some(record =>
-            record.module === group && owners.get(group)!.includes(record.name) &&
-            discovery.allows(record.name) && record.policy !== 'never')) {
-            return { content: JSON.stringify({ error: 'unknown_tool_group', group }), isError: true };
-          }
-          discovery.loadedOwners.add(group);
-          return { content: JSON.stringify({ loadedOwner: group }) };
-        },
-      });
+      shown.push(this.loadToolsDeclaration(owners, shown, turn, discovery));
     }
     return shown;
+  }
+
+  private applyProgressiveExposure(
+    allowed: PiToolDeclaration[],
+    dsh: ReadonlyMap<PiToolDeclaration, DshCatalogToolRecord>,
+    turn: PiTurnToolContext,
+    discovery: ToolDiscoveryScope,
+    hasCaseId: boolean,
+  ): { owners: Map<string, string[]>; progressive: boolean; shown: PiToolDeclaration[] } {
+    const owners = new Map<string, string[]>();
+    const allowedDshRecords: DshCatalogToolRecord[] = [];
+    for (const decl of allowed) {
+      const record = dsh.get(decl);
+      if (!record) continue;
+      allowedDshRecords.push(record);
+      const names = owners.get(record.module) ?? [];
+      names.push(decl.name);
+      owners.set(record.module, names);
+    }
+    const ownedCount = allowedDshRecords.length;
+    const progressive = ownedCount > 0 && (ownedCount > 60 || process.env.JUSCITE_PROGRESSIVE_TOOLS === 'on');
+    if (!progressive) return { owners, progressive, shown: allowed };
+    const scenarioDefaults = selectDefaultProgressiveTools(allowedDshRecords, {
+      mode: turn.mode,
+      hasCaseId,
+      isPlanMode: turn.mode === 'plan' || Boolean(turn.guiPlan),
+    });
+    const shown = allowed.filter(decl => {
+      const record = dsh.get(decl);
+      if (!record) return true;
+      if (discovery.loadedOwners.has(record.module)) return true;
+      return record.policy === 'auto' && scenarioDefaults.has(record.name);
+    });
+    return { owners, progressive, shown };
+  }
+
+  private loadToolsDeclaration(
+    owners: ReadonlyMap<string, string[]>,
+    shown: readonly PiToolDeclaration[],
+    turn: PiTurnToolContext,
+    discovery: ToolDiscoveryScope,
+  ): PiToolDeclaration {
+    const shownNames = new Set(shown.map(decl => decl.name));
+    return {
+      name: 'load_tools',
+      requestLocal: true,
+      description: formatLoadToolsDescription(owners, shownNames, discovery.loadedOwners),
+      parameters: {
+        type: 'object', additionalProperties: false, required: ['group'],
+        properties: { group: { type: 'string' } },
+      },
+      execute: async (callId, args, signal) => {
+        if (signal?.aborted || turn.signal.aborted) return cancelledResult('load_tools', callId);
+        const group = typeof args.group === 'string' ? args.group : '';
+        if (!owners.has(group) || !this.deps.dshToolCatalogRecords().some(record =>
+          record.module === group && owners.get(group)!.includes(record.name) &&
+          discovery.allows(record.name) && record.policy !== 'never')) {
+          return { content: JSON.stringify({ error: 'unknown_tool_group', group }), isError: true };
+        }
+        discovery.loadedOwners.add(group);
+        return { content: JSON.stringify({ loadedOwner: group }) };
+      },
+    };
   }
 
   // ------------------------------------------------------------------

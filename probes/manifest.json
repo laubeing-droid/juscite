@@ -11,11 +11,11 @@
     ],
     "note": "分类口径映射 defect-probe-map（复现=§一 / 守卫=§二§三§六§七 / 门禁=交付账实机检 / 一次性=历史取证 / 视觉=装机 CDP 验收）；basis 字段留痕命中规则"
   },
-  "total": 240,
+  "total": 241,
   "counts": {
     "门禁": 7,
     "复现": 1,
-    "守卫": 211,
+    "守卫": 212,
     "一次性": 2,
     "视觉": 9
   },
@@ -2549,6 +2549,17 @@
       "runSemantics": "跑绿=缺陷不在（exit 0）",
       "usage": "node probes/probe-sse.mjs [--runtime-dist runtime/dist] [--port 18906]",
       "basis": "R6 默认守卫：批次/功能回归探针"
+    },
+    {
+      "file": "probe-stage1-tool-exposure.mjs",
+      "name": "probe-stage1-tool-exposure.mjs",
+      "title": "Stage 1 / S2-T1 场景化渐进工具暴露守卫探针。",
+      "category": "守卫",
+      "role": "探针",
+      "defectMap": null,
+      "runSemantics": "跑绿=缺陷不在（exit 0）",
+      "usage": null,
+      "basis": "R1 显式标签 @cat:守卫"
     },
     {
       "file": "probe-stress-concurrency.mjs",
