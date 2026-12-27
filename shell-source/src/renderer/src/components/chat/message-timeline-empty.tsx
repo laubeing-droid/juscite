@@ -71,23 +71,32 @@ function ClawEmptyHero({
 
 function RuntimeWakeHero({
   runtimeError,
+  idle,
   onRetry,
   onOpenSettings
 }: {
   runtimeError?: string | null
+  idle: boolean
   onRetry: () => void
   onOpenSettings: () => void
 }): ReactElement {
   const { t } = useTranslation('common')
-  const detail = runtimeError?.trim() || t('runtimeOfflineHeroSub')
+  // #195：idle（未配 Key、boot 不调度探针）不是「正在唤醒」——图标静止、
+  // 文案说人话（尚未连接＋去设置），恢复入口（重试/打开设置）与 offline 同款。
+  const detail = idle
+    ? t('runtimeIdleHeroSub')
+    : runtimeError?.trim() || t('runtimeOfflineHeroSub')
 
   return (
     <div className="ds-runtime-wake-hero ds-no-drag flex flex-col items-center justify-center px-6 py-12 text-center">
       <div className="flex max-w-[420px] flex-col items-center gap-4">
-        <RefreshCw className="h-5 w-5 animate-spin text-ds-muted" strokeWidth={1.8} />
+        <RefreshCw
+          className={`h-5 w-5 text-ds-muted ${idle ? '' : 'animate-spin'}`}
+          strokeWidth={1.8}
+        />
         <div>
           <p className="text-[13px] font-medium text-ds-ink">
-            {t('runtimeOfflineHeroTitle')}
+            {t(idle ? 'runtimeIdleHeroTitle' : 'runtimeOfflineHeroTitle')}
           </p>
           <p className="mt-1 text-[12px] leading-5 text-ds-muted">
             {detail}
@@ -118,6 +127,7 @@ export function MessageTimelineEmptyHero({
   route,
   ready,
   showRuntimeWake,
+  idle,
   hasWorkspace,
   runtimeError,
   activeClawChannel,
@@ -130,6 +140,7 @@ export function MessageTimelineEmptyHero({
   route: 'chat' | 'claw'
   ready: boolean
   showRuntimeWake: boolean
+  idle: boolean
   hasWorkspace: boolean
   runtimeError?: string | null
   activeClawChannel: ClawImChannelV1 | null
@@ -145,6 +156,7 @@ export function MessageTimelineEmptyHero({
     return (
       <RuntimeWakeHero
         runtimeError={runtimeError}
+        idle={idle}
         onRetry={onRetry}
         onOpenSettings={onOpenSettings}
       />

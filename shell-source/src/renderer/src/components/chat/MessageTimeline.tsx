@@ -139,10 +139,17 @@ export function MessageTimeline({
     <div ref={containerRef} className="ds-no-drag flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
       <div className="ds-message-timeline-content ds-chat-column-inset mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-8 pb-10 pt-8">
         {!hasContent || !activeThreadId ? (
+          // #195：idle（未配 Key 关闭首配向导后 boot 不调度探针）也要有
+          // 「重试连接/打开设置」恢复入口——否则全工作台零跳设置路径。
           <MessageTimelineEmptyHero
             route={heroRoute}
             ready={runtimeConnection === 'ready'}
-            showRuntimeWake={runtimeConnection === 'checking' || Boolean(runtimeError?.trim())}
+            showRuntimeWake={
+              runtimeConnection === 'idle' ||
+              runtimeConnection === 'checking' ||
+              Boolean(runtimeError?.trim())
+            }
+            idle={runtimeConnection === 'idle'}
             hasWorkspace={!!workspaceRoot}
             runtimeError={runtimeError}
             activeClawChannel={activeClawChannel}

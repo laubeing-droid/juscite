@@ -156,7 +156,10 @@ export function Sidebar({
     setPluginPageId(null)
   }, [activeView])
   const showPluginPage = pluginPageId != null && pluginPages.some((e) => e.decl.key === pluginPageId)
-  const showAgentStartingHint = !runtimeReady && (runtimeConnection === 'idle' || runtimeConnection === 'checking')
+  // #195：idle（未配 Key、boot 不调度探针）≠ 启动中——「正在启动」只留给
+  // checking；idle 说人话并指去设置，否则关掉首配向导后侧栏在空转撒谎。
+  const showAgentStartingHint = !runtimeReady && runtimeConnection === 'checking'
+  const showAgentSetupHint = !runtimeReady && runtimeConnection === 'idle'
   const showAgentRetryingHint = !runtimeReady && runtimeConnection === 'offline'
 
   const activeClawChannel = useMemo(
@@ -213,6 +216,16 @@ export function Sidebar({
                 <LoaderCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-accent" strokeWidth={2} />
                 <span className="min-w-0">{t('sidebarAgentStarting')}</span>
               </div>
+            ) : null}
+            {showAgentSetupHint ? (
+              <button
+                type="button"
+                onClick={() => onOpenSettings('agents')}
+                className="mx-2 mb-1 mt-1 flex w-[calc(100%-16px)] items-start gap-2 rounded-[8px] border border-ds-border-muted bg-ds-subtle px-2.5 py-2 text-left text-[12px] leading-5 text-ds-muted transition hover:text-ds-ink"
+              >
+                <Settings className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+                <span className="min-w-0">{t('sidebarAgentNeedsSetup')}</span>
+              </button>
             ) : null}
             {showAgentRetryingHint ? (
               <div className="mx-2 mb-1 mt-1 flex items-start gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-2.5 py-2 text-[12px] leading-5 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
