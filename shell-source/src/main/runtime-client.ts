@@ -175,25 +175,44 @@ interface SupervisorOptions {
  * `node:http` has no proxy/dispatcher layer to surprise us and honours an
  * explicit socket timeout deterministically.
  */
-function httpRequest(options: {
+export function httpRequest(options: {
   port: number;
   path: string;
   method: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Buffer;
   timeoutMs: number;
   signal?: AbortSignal;
   bodyEncoding?: 'base64';
   onSetCookie?: (cookies: string[]) => void;
 }): Promise<{ ok: boolean; status: number; body: string; contentType?: string; filename?: string }> {
   return new Promise((resolve, reject) => {
+    const payload = options.body !== undefined
+      ? (Buffer.isBuffer(options.body) ? options.body : Buffer.from(options.body, 'utf8'))
+      : undefined;
+    const headers: Record<string, string> = {};
+    if (options.headers) {
+      for (const [key, value] of Object.entries(options.headers)) {
+        const lower = key.toLowerCase();
+        if (payload !== undefined && (lower === 'content-length' || lower === 'transfer-encoding')) continue;
+        headers[key] = value;
+      }
+    }
+    if (payload !== undefined) {
+      // #200: 写体必须显式声明 Content-Length —— 缺省时 node:http 自动转
+      // `Transfer-Encoding: chunked`，而运行时窄档 JSON 写策略
+      // （readBodyWithPolicy allowTransferEncoding:false）见 TE 即 413
+      // body_too_large，与体积无关。单次 UTF-8 编码并剔除任意大小写同名头，
+      // 保证声明长度与实际落线字节逐字节一致。
+      headers['content-length'] = String(payload.byteLength);
+    }
     const req = http.request(
       {
         host: '127.0.0.1',
         port: options.port,
         path: options.path,
         method: options.method,
-        headers: options.headers ?? {},
+        headers,
         signal: options.signal
       },
       (res) => {
@@ -213,8 +232,8 @@ function httpRequest(options: {
       req.destroy(new Error(`loopback request timed out after ${options.timeoutMs}ms: ${options.method} ${options.path}`));
     });
     req.on('error', reject);
-    if (options.body !== undefined) req.write(options.body);
-    req.end();
+    if (payload !== undefined) req.end(payload);
+    else req.end();
   });
 }
 

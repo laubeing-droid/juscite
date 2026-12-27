@@ -34987,87 +34987,247 @@ section('P13-W183', '#191 打包装配守卫：asar 顶层壳依赖补齐步在�
 // #200 防复发段：壳 httpRequest 写体缺 Content-Length → node:http 自动转 chunked
 // → 运行时窄档（readBodyWithPolicy allowTransferEncoding:false）见 TE 即 413
 // body_too_large，任意大小一律拒，经壳的全部 juscite-workspace POST 面不可用。
-section('P13-W184', '#200 壳 runtime 客户端 POST 显式 Content-Length：真产物真 node:http 链过窄档 TE 禁令', async () => {
+section('P13-W184', '#200 壳 runtime 客户端 POST 显式 Content-Length：实时编译 + 真 readBodyWithPolicy 过 2KB-2.64MB 梯度', async () => {
   const { default: assert } = await import('node:assert/strict');
-  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { createServer, request: httpReq } = await import('node:http');
+  const { createConnection } = await import('node:net');
   const { createRequire } = await import('node:module');
-  const { join, resolve, dirname } = await import('node:path');
+  const { runInNewContext } = await import('node:vm');
   const { fileURLToPath } = await import('node:url');
 
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const req = createRequire(import.meta.url);
-  const Module = req('node:module');
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const shellSourceDir = fileURLToPath(new URL('../shell-source', import.meta.url));
+  const runtimeDir = fileURLToPath(new URL('../runtime', import.meta.url));
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+  const esbuild = shellRequire('esbuild');
 
-  // 直驱真产物 out/main/runtime-client.js（electron 桩最小面，仅模块顶层用到 app）。
-  const prevLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request === 'electron') return { app: { getVersion: () => '0.0.0-p13w184' } };
-    return prevLoad.apply(this, arguments);
-  };
-  let rcMod;
-  try {
-    const resolved = req.resolve(join(repoRoot, 'shell-source', 'out', 'main', 'runtime-client.js'));
-    delete req.cache[resolved];
-    rcMod = req(resolved);
-  } finally {
-    Module._load = prevLoad;
-  }
-
-  // 合成 runtime：逐字仿 juscite/dist/server/router.js readBodyWithPolicy 窄档——
-  // 请求头见 transfer-encoding 即 413 body_too_large（与体积无关），否则收体回 200。
-  const received = [];
-  const synthRuntime = createServer((synthReq, res) => {
-    if (synthReq.headers['transfer-encoding'] !== undefined) {
-      res.writeHead(413, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ code: 'body_too_large', message: 'transfer-encoding not allowed' }));
-      synthReq.resume();
-      return;
+  // 实时编译壳源码 runtime-client.ts（不依赖 gitignored out/ 产物，防陈旧构建假绿）
+  const rcCompiled = esbuild.buildSync({
+    stdin: { contents: 'export * from "./src/main/runtime-client.ts";', resolveDir: shellSourceDir, loader: 'ts' },
+    format: 'cjs', platform: 'node', bundle: true, external: ['electron'], write: false, logLevel: 'silent'
+  }).outputFiles[0].text;
+  const rcModule = { exports: {} };
+  runInNewContext(rcCompiled, {
+    module: rcModule, exports: rcModule.exports, process, console, Buffer, URL, AbortController, AbortSignal,
+    performance, setTimeout, clearTimeout, setInterval, clearInterval,
+    require: (name) => {
+      if (name === 'electron') return { app: { getVersion: () => '0.0.0-p13w184' } };
+      return shellRequire(name);
     }
-    const chunks = [];
-    synthReq.on('data', (c) => chunks.push(c));
-    synthReq.on('end', () => {
-      const bytes = Buffer.concat(chunks);
-      received.push({ url: synthReq.url, method: synthReq.method, contentLengthHeader: synthReq.headers['content-length'] ?? null, bytes });
+  });
+  const rcMod = rcModule.exports;
+
+  // 实时编译运行时真 readBodyWithPolicy（与 http-server.ts NARROW_JSON_WRITE_POLICY 一致）
+  const routerCompiled = esbuild.buildSync({
+    stdin: { contents: 'export { readBodyWithPolicy } from "./src/server/router.ts";', resolveDir: runtimeDir, loader: 'ts' },
+    format: 'cjs', platform: 'node', bundle: true, write: false, logLevel: 'silent'
+  }).outputFiles[0].text;
+  const routerModule = { exports: {} };
+  runInNewContext(routerCompiled, {
+    module: routerModule, exports: routerModule.exports, process, console, Buffer, URL,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    require: (name) => shellRequire(name)
+  });
+  const { readBodyWithPolicy } = routerModule.exports;
+  assert.equal(typeof readBodyWithPolicy, 'function', 'router.ts 必须导出真 readBodyWithPolicy');
+
+  const NARROW_JSON_WRITE_POLICY = { maxBytes: 8 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false };
+  const received = [];
+  const synthRuntime = createServer(async (synthReq, res) => {
+    try {
+      if (synthReq.method === 'GET' || synthReq.method === 'HEAD') {
+        received.push({
+          url: synthReq.url,
+          method: synthReq.method,
+          contentLengthHeader: synthReq.headers['content-length'] ?? null,
+          transferEncodingHeader: synthReq.headers['transfer-encoding'],
+          customHeader: synthReq.headers['x-custom-header'] ?? null,
+          bytes: Buffer.alloc(0)
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, receivedBytes: 0 }));
+        return;
+      }
+      const bytes = await readBodyWithPolicy(synthReq, NARROW_JSON_WRITE_POLICY);
+      received.push({
+        url: synthReq.url,
+        method: synthReq.method,
+        contentLengthHeader: synthReq.headers['content-length'] ?? null,
+        transferEncodingHeader: synthReq.headers['transfer-encoding'],
+        customHeader: synthReq.headers['x-custom-header'] ?? null,
+        bytes
+      });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, receivedBytes: bytes.length }));
-    });
+    } catch (err) {
+      if (err?.httpStatus === 413 || err?.code === 'body_too_large') {
+        res.setHeader('connection', 'close');
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ code: 'body_too_large', message: String(err?.message ?? err) }));
+        return;
+      }
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 'internal_error', message: String(err?.message ?? err) }));
+    }
   });
-  await new Promise((r) => synthRuntime.listen(0, '127.0.0.1', r));
+  synthRuntime.listen(0, '127.0.0.1');
+  await once(synthRuntime, 'listening');
   const synthPort = synthRuntime.address().port;
 
   const logs = [];
   const supervisor = new rcMod.RuntimeSupervisor({
     appRoot: repoRoot,
-    dataDir: repoRoot, // 本段只直驱 request 面，从不 spawn 子进程
+    dataDir: repoRoot,
     preferredPort: synthPort,
     approvalPolicy: 'auto',
     provider: () => ({ apiKey: '', baseUrl: '', model: '', endpointFormat: '' }),
     onLog: (line) => logs.push(line)
   });
-  // request() 只读 ready/port/token/cookie 四个实例属性（编译产物为普通属性），直驱置就绪。
   supervisor.ready = true;
   supervisor.port = synthPort;
   supervisor.token = '';
   supervisor.accessCookie = '';
 
+  const closeServer = (srv) => new Promise((resolve) => { srv.closeAllConnections?.(); srv.close(() => resolve()); });
   try {
-    // ① 票面 repro 体积、含多字节 UTF-8（.length≠字节数，钉死 byteLength 口径）：
-    // 修复前此调用必 413（自动 chunked），修复后必须 200 且字节精确。
-    const body = JSON.stringify({ name: '案例材料.pdf', dataBase64: 'A'.repeat(9_000) + '汉'.repeat(1_000) });
-    const reply = await supervisor.request('/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text', 'POST', body);
-    assert.equal(reply.status, 200, `窄档 POST 必须 200（修复前见 TE 即 413 body_too_large），实得 ${reply.status} ${String(reply.body).slice(0, 80)}`);
-    const posted = received[received.length - 1];
-    assert.ok(posted, 'POST 已达合成 runtime');
-    assert.equal(posted.contentLengthHeader, String(Buffer.byteLength(body)), 'content-length 头必须等于 UTF-8 字节数');
-    assert.equal(posted.bytes.length, Buffer.byteLength(body), '运行时实收字节数必须与声明一致');
+    // S1 阴性对照：裸 TCP 发送 Transfer-Encoding: chunked → 真 readBodyWithPolicy 必回 413 body_too_large
+    const rawResp = await new Promise((resolve, reject) => {
+      const sock = createConnection({ host: '127.0.0.1', port: synthPort }, () => {
+        sock.write(
+          'POST /v1/dsh/plugin-api/api/juscite-workspace/materials/jobs HTTP/1.1\r\n' +
+          `Host: 127.0.0.1:${synthPort}\r\n` +
+          'Content-Type: application/json\r\n' +
+          'Transfer-Encoding: chunked\r\n' +
+          'Connection: close\r\n' +
+          '\r\n' +
+          '2\r\n{}\r\n0\r\n\r\n'
+        );
+      });
+      const chunks = [];
+      sock.on('data', (c) => chunks.push(c));
+      sock.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      sock.on('error', reject);
+    });
+    assert.ok(/^HTTP\/1\.1 413\b/.test(rawResp), `裸 chunked 对照必回 413，实得：${rawResp.slice(0, 120)}`);
+    assert.ok(rawResp.includes('"code":"body_too_large"'), '裸 chunked 413 必须带具名 code: body_too_large');
 
-    // ② 无体 GET 不受影响（票面本就正常的面，回归守卫）。
+    // S2 体积梯度（2KB / 10KB 多字节 UTF-8 / 83KB / 817KB / 2.64MB）＋直连 HTTP 对等校验
+    const gradient = [
+      { label: '2KB', body: JSON.stringify({ name: 'case-2kb.txt', dataBase64: 'A'.repeat(2_000) }) },
+      { label: '10KB-UTF8', body: JSON.stringify({ name: '案例材料.pdf', dataBase64: 'A'.repeat(9_000) + '汉'.repeat(1_000) }), expectMultibyte: true, directParity: true },
+      { label: '83KB', body: JSON.stringify({ name: 'case-83kb.txt', dataBase64: 'B'.repeat(85_000) }) },
+      { label: '817KB', body: JSON.stringify({ name: 'case-817kb.txt', dataBase64: 'C'.repeat(836_608) }) },
+      { label: '2.64MB', body: JSON.stringify({ name: 'case-264mb.txt', dataBase64: 'D'.repeat(2_768_240) }) },
+    ];
+    for (const item of gradient) {
+      const expectedBytes = Buffer.byteLength(item.body, 'utf8');
+      if (item.expectMultibyte) {
+        assert.ok(expectedBytes > item.body.length, `${item.label} 必须为多字节 UTF-8（byteLength > .length）`);
+      }
+      const reply = await supervisor.request('/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text', 'POST', item.body);
+      assert.equal(reply.status, 200, `${item.label} 窄档 POST 必须 200（修复前见 TE 即 413），实得 ${reply.status} ${String(reply.body).slice(0, 80)}`);
+      assert.equal(reply.ok, true, `${item.label} reply.ok 必须为 true`);
+      const posted = received[received.length - 1];
+      assert.ok(posted, `${item.label} POST 已达服务端`);
+      assert.equal(posted.transferEncodingHeader, undefined, `${item.label} 绝不得发送 transfer-encoding`);
+      assert.equal(posted.contentLengthHeader, String(expectedBytes), `${item.label} content-length 头必须精确等于 UTF-8 字节数`);
+      assert.equal(posted.bytes.length, expectedBytes, `${item.label} 服务端实收字节数必须与声明一致`);
+
+      if (item.directParity) {
+        const directBuf = Buffer.from(item.body, 'utf8');
+        const directRes = await new Promise((resolve, reject) => {
+          const req = httpReq(
+            {
+              host: '127.0.0.1',
+              port: synthPort,
+              path: '/v1/dsh/plugin-api/api/juscite-workspace/intake/document-text',
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'content-length': String(directBuf.byteLength) }
+            },
+            (res) => {
+              const chunks = [];
+              res.on('data', (c) => chunks.push(c));
+              res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+            }
+          );
+          req.on('error', reject);
+          req.end(directBuf);
+        });
+        assert.equal(directRes.status, 200, '直连 HTTP 对照必须 200');
+        assert.equal(directRes.body.receivedBytes, expectedBytes, '壳通道与直连 HTTP 实收字节必须一致');
+      }
+    }
+
+    // S3 空体 POST（undefined 与 ''）均不触发 chunked，实收 0B 返回 200
+    for (const [label, emptyBody] of [['POST-undefined', undefined], ['POST-empty-string', '']]) {
+      const reply = await supervisor.request('/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs/cancel', 'POST', emptyBody);
+      assert.equal(reply.status, 200, `${label} 必须 200，实得 ${reply.status}`);
+      const posted = received[received.length - 1];
+      assert.equal(posted.transferEncodingHeader, undefined, `${label} 不得带 transfer-encoding`);
+      assert.equal(posted.bytes.length, 0, `${label} 实收必须为 0B`);
+    }
+
+    // S4 httpRequest 大小写头清洗 + Buffer 体 + 空串体 + PUT/PATCH 回归守卫
+    assert.equal(typeof rcMod.httpRequest, 'function', 'runtime-client.ts 必须导出 httpRequest 以覆盖头清洗单测');
+    const utf8Body = JSON.stringify({ title: '合同审查条款', note: '多字节校验' });
+    const utf8Expected = Buffer.byteLength(utf8Body, 'utf8');
+    const overrideRes = await rcMod.httpRequest({
+      port: synthPort,
+      path: '/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': '999999',
+        'Transfer-Encoding': 'chunked',
+        'X-Custom-Header': 'keep'
+      },
+      body: utf8Body,
+      timeoutMs: 10_000
+    });
+    assert.equal(overrideRes.status, 200, `大小写污染头 POST 必须 200，实得 ${overrideRes.status}`);
+    const overrideRec = received[received.length - 1];
+    assert.equal(overrideRec.transferEncodingHeader, undefined, '调用方大写 Transfer-Encoding 必须被剥离');
+    assert.equal(overrideRec.contentLengthHeader, String(utf8Expected), '调用方大写 Content-Length 必须被精确字节长覆盖');
+    assert.equal(overrideRec.customHeader, 'keep', '其他自定义请求头必须保留');
+    assert.equal(overrideRec.bytes.length, utf8Expected, '大小写头清洗后实收字节必须精确匹配');
+
+    const bufBody = Buffer.from(JSON.stringify({ kind: 'buffer', text: '法条验证' }), 'utf8');
+    const putRes = await rcMod.httpRequest({
+      port: synthPort,
+      path: '/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs',
+      method: 'PUT',
+      headers: { 'CONTENT-LENGTH': '1', 'TRANSFER-ENCODING': 'chunked', 'content-type': 'application/json' },
+      body: bufBody,
+      timeoutMs: 10_000
+    });
+    assert.equal(putRes.status, 200, `Buffer PUT 必须 200，实得 ${putRes.status}`);
+    const putRec = received[received.length - 1];
+    assert.equal(putRec.transferEncodingHeader, undefined, 'Buffer PUT 不得带 transfer-encoding');
+    assert.equal(putRec.contentLengthHeader, String(bufBody.byteLength), 'Buffer PUT content-length 必须等于 byteLength');
+    assert.equal(putRec.bytes.length, bufBody.byteLength);
+
+    const patchEmptyRes = await rcMod.httpRequest({
+      port: synthPort,
+      path: '/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs',
+      method: 'PATCH',
+      headers: { 'Transfer-Encoding': 'chunked' },
+      body: '',
+      timeoutMs: 10_000
+    });
+    assert.equal(patchEmptyRes.status, 200, `空串 PATCH 必须 200，实得 ${patchEmptyRes.status}`);
+    const patchRec = received[received.length - 1];
+    assert.equal(patchRec.transferEncodingHeader, undefined, '空串 PATCH 不得带 transfer-encoding');
+    assert.equal(patchRec.contentLengthHeader, '0', '空串 PATCH content-length 必须为 0');
+    assert.equal(patchRec.bytes.length, 0);
+
+    // S5 无体 GET 不受影响
     const ping = await supervisor.request('/v1/runtime/models', 'GET');
     assert.equal(ping.status, 200, '无体 GET 不受影响');
-    console.log(`P13-W184: POST ${Buffer.byteLength(body)}B 多字节 UTF-8 过窄档 200，content-length 精确，GET 200`);
+    assert.equal(received[received.length - 1].transferEncodingHeader, undefined, 'GET 不得带 transfer-encoding');
+    console.log('P13-W184: raw-chunked=413; gradient 2KB/10KB-UTF8/83KB/817KB/2.64MB + direct parity + empty POST + case-insensitive header strip + Buffer PUT/PATCH + GET ALL 200');
   } finally {
-    synthRuntime.close();
-    synthRuntime.closeAllConnections();
+    await closeServer(synthRuntime);
   }
 });
 
